@@ -61,8 +61,11 @@ scenarioDrafts.get('/api/scenario-drafts/:key', async (c) => {
   )
     .bind(account, c.req.param('key'), new Date().toISOString())
     .first<DraftRow>();
-  return row
-    ? c.json({ success: true, data: serialize(row) })
+  if (row) return c.json({ success: true, data: serialize(row) });
+  // 任意の下書きの有無を調べる要求だけ、未保存・期限切れを正常な空として返す。
+  // アカウントと権限の検査は、この分岐より前に終えておく。
+  return c.req.query('allowMissing') === '1'
+    ? c.json({ success: true, data: null })
     : c.json({ success: false, error: 'not_found' }, 404);
 });
 scenarioDrafts.put(

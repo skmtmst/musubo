@@ -5,6 +5,7 @@ import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from './auth/principal/auth.js';
 import { featureEnforcementMiddleware } from '../middleware/feature-enforcement.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { affiliateOffers } from '../routes/affiliate-offers.js';
 
 /*
  * WRITE-01: 更新系APIはpayloadにaccountを載せない口が多い
@@ -36,6 +37,7 @@ function routeApp(current: AuthenticatedStaff | undefined) {
     await next();
   });
   instance.use('/api/*', featureEnforcementMiddleware);
+  instance.route('/', affiliateOffers);
   // 判定までが対象なので、handler は素通しの stub で足りる。
   instance.put('/api/templates/:id', (c) => c.json({ success: true }));
   instance.patch('/api/rich-menu-groups/:id', (c) => c.json({ success: true }));
@@ -71,6 +73,8 @@ function seedAccounts(testDb: SqliteD1): void {
 
 function seedResources(testDb: SqliteD1): void {
   const now = '2026-09-22T00:00:00.000+09:00';
+  testDb.raw.prepare(`INSERT INTO affiliate_offers (id, name, line_account_id, is_active, created_at)
+    VALUES ('offer-1', '案件', 'account-1', 1, ?)`).run(now);
   testDb.raw.prepare(`
     INSERT INTO templates
       (id, name, category, message_type, message_content, line_account_id, created_at, updated_at)
@@ -159,6 +163,42 @@ describe('WRITE-01: 対象IDからの所属account解決', () => {
   });
 
   afterEach(() => testDb.raw.close());
+
+  it('案件の公開停止は本文にアカウントがなくても所属先で判定し保存する', async () => {
+    const response = await routeApp(staff('env-owner')).request('/api/affiliate-offers/offer-1', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ isActive: false }),
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: { isActive: false } });
+    expect(testDb.raw.prepare('SELECT is_active FROM affiliate_offers WHERE id = ?').get('offer-1')).toMatchObject({ is_active: 0 });
+  });
+
+  it('案件の所属と異なるアカウントを指定した更新は拒否する', async () => {
+    const response = await routeApp(staff('env-owner')).request('/api/affiliate-offers/offer-1?accountId=account-2', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ isActive: false }),
+    }, env);
+    expect(response.status).toBe(403);
+    expect(testDb.raw.prepare('SELECT is_active FROM affiliate_offers WHERE id = ?').get('offer-1')).toMatchObject({ is_active: 1 });
+  });
+
+  it('所属先の機能がオフなら案件を停止できない', async () => {
+    setFeature(testDb, 'account-1', 'affiliates', false);
+    const response = await routeApp(staff('env-owner')).request('/api/affiliate-offers/offer-1', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ isActive: false }),
+    }, env);
+    expect(response.status).toBe(403);
+    expect(testDb.raw.prepare('SELECT is_active FROM affiliate_offers WHERE id = ?').get('offer-1')).toMatchObject({ is_active: 1 });
+  });
+
+  it('所属のない案件を本文にアカウントを付けずに更新することはできない', async () => {
+    testDb.raw.prepare('UPDATE affiliate_offers SET line_account_id = NULL WHERE id = ?').run('offer-1');
+    const response = await routeApp(staff('env-owner')).request('/api/affiliate-offers/offer-1', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ isActive: false }),
+    }, env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'LINE_ACCOUNT_REQUIRED' });
+    expect(testDb.raw.prepare('SELECT is_active FROM affiliate_offers WHERE id = ?').get('offer-1')).toMatchObject({ is_active: 1 });
+  });
 
   it('更新payloadにaccountが無くても、対象の所属accountで機能設定を照合して更新できる', async () => {
     const app = routeApp(staff('env-owner'));

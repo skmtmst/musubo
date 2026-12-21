@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * R23横展開: 流入リンク作成の候補は、いま選んでいるアカウントのものだけ。
+ * R23横展開: 友だち追加URL作成の候補は、いま選んでいるアカウントのものだけ。
  * 本物のReactで動かして見る。
  * - タグ・シナリオ・テンプレート・タグフォルダの取得に選択accountが付く
  * - アカウントを切り替えたら、前の候補にしかない選択を外して知らせる
@@ -113,7 +113,7 @@ async function addAction(kind: string, name: string) {
   fireEvent.click(await screen.findByRole('menuitem', { name: kind }))
   const dialog = await screen.findByRole('dialog', { name: kind + '対象を選ぶ' })
   fireEvent.click(within(dialog).getByText(name))
-  fireEvent.click(within(dialog).getByRole('button', { name: '選ぶ', exact: true }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '選択する', exact: true }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 beforeEach(() => {
@@ -130,7 +130,7 @@ afterEach(async () => {
   host.remove()
 })
 
-describe('R23横展開 流入リンク作成の候補は選択accountで絞る', () => {
+describe('R23横展開 友だち追加URL作成の候補は選択accountで絞る', () => {
   it('候補の取得に選択accountが付く', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle()

@@ -262,6 +262,7 @@
   display: flex;
   justify-content: center;
   margin: 0;
+  font-size: var(--tpl-tg2-swipe-size);
 }
 
 .swipe > span {

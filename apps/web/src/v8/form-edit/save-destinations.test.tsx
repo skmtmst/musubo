@@ -7,3 +7,10 @@ it('WEB-144：「保存しない」は友だち情報・本名・表示名・メ
   fireEvent.change(screen.getByLabelText('答えを保存する先'), { target: { value: '' } })
   expect(onPatchBlock).toHaveBeenCalledWith('q', expect.objectContaining({ destinations: { friendFieldIds: [] } }))
 })
+
+it('答えを保存する先の説明を開いて用途を確認でき、閉じても設定は変わらない', () => {
+  const { onPatchBlock } = mount([{ id: 'q', kind: 'input', type: 'text', name: 'q', label: '質問', destinations: { friendFieldIds: ['A'] } }])
+  fireEvent.click(screen.getByRole('button', { name: '答えを保存する先の説明' }))
+  expect(screen.getByText(/残すと絞り込みや差し込みに使えます/)).toBeTruthy()
+  expect(onPatchBlock).not.toHaveBeenCalled()
+})

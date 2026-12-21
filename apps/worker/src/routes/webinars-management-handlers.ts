@@ -97,7 +97,7 @@ export const put__api_webinars_id_2 = async (c: Context<Env, "/api/webinars/:id"
   if (!row) return c.json({ success: false, error: 'Not found' }, 404);
   const body = await c.req.json<WebinarBody>();
   if (!Number.isInteger(body.expectedVersion) || body.expectedVersion! < 0) return inputError(c, { success: false, code: 'EXPECTED_VERSION_REQUIRED', error: '確認した版が必要です' }, 400, ['expectedVersion']);
-  // R95: 下書きから公開中への切替は通常更新では受けない。公開前検査と
+  // 下書きから公開中への切替は通常更新では受けない。公開前検査と
   // 公開版の固定を通す公開専用口（POST /:id/publish）へ寄せる。
   // 公開中のまま他項目を直す保存は通す。
   if (body.status === 'active' && row.status !== 'active') {
@@ -270,24 +270,21 @@ export const put__api_webinars_id_ctas_8 = async (c: Context<Env, "/api/webinars
       url: kind === 'url' ? url : null,
     });
   }
-  const forms = await Promise.all(
-    [...formIdsToCheck].map((fid) => getFormById(c.env.DB, fid)),
-  );
-  if (forms.some((f) => !f)) {
-    return inputError(c, { success: false, error: 'form_not_found' }, 400, ["ctas"]);
-  }
-  if (forms.some((f) => f && !f.is_active)) {
-    return inputError(c, { success: false, error: 'form_inactive' }, 400, ["ctas"]);
-  }
-  if (
-    formIdsToCheck.size > 0 &&
-    (!row.account_id || !(await Promise.all(
-      [...formIdsToCheck].map((formId) =>
-        formBelongsToLineAccount(c.env.DB, formId, row.account_id!),
-      ),
-    )).every(Boolean))
-  ) {
-    return inputError(c, { success: false, error: 'form_account_mismatch' }, 400, ["ctas"]);
+  if (formIdsToCheck.size > 0) {
+    if (!row.account_id) {
+      return inputError(c, { success: false, error: 'form_not_found' }, 400, ["ctas"]);
+    }
+    const ids = [...formIdsToCheck];
+    const [belongs, forms] = await Promise.all([
+      Promise.all(ids.map((formId) => formBelongsToLineAccount(c.env.DB, formId, row.account_id!))),
+      Promise.all(ids.map((fid) => getFormById(c.env.DB, fid))),
+    ]);
+    if (ids.some((_, index) => !belongs[index] || !forms[index])) {
+      return inputError(c, { success: false, error: 'form_not_found' }, 400, ["ctas"]);
+    }
+    if (forms.some((f) => f && !f.is_active)) {
+      return inputError(c, { success: false, error: 'form_inactive' }, 400, ["ctas"]);
+    }
   }
   const count = await replaceWebinarCtas(c.env.DB, id, cleaned, { expectedVersion, updatedBy: c.get('staff').id });
   if (count === null) return c.json({ success: false, error: 'version_conflict' }, 409);

@@ -67,6 +67,12 @@ describe('migration 323 店舗共通の予約設定', () => {
         line_account_id TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1
       );
+      CREATE TABLE folders (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL
+      );
       CREATE TABLE menus (
         id TEXT PRIMARY KEY,
         line_account_id TEXT NOT NULL,
@@ -74,6 +80,7 @@ describe('migration 323 店舗共通の予約設定', () => {
         -- 版の写しが読む列 (036・091 の本番定義に合わせる)。
         -- duration_minutes の既定 60 は fixture 専用（本番は 036 で必須・既定なし）。
         category_label TEXT,
+        folder_id TEXT REFERENCES folders(id),
         description TEXT,
         duration_minutes INTEGER NOT NULL DEFAULT 60,
         buffer_after_minutes INTEGER NOT NULL DEFAULT 0,
@@ -109,6 +116,8 @@ describe('migration 323 店舗共通の予約設定', () => {
     sqlite.exec(liffDateViewMigration);
     sqlite.exec(waitlistHoldMigration);
     sqlite.exec(menuVersionsMigration);
+    // 保存時の版履歴は、現在の所属と名称も写す。
+    sqlite.exec('ALTER TABLE menu_versions ADD COLUMN folder_id TEXT; ALTER TABLE menu_versions ADD COLUMN folder_name TEXT;');
     sqlite.exec(`
       INSERT INTO booking_business_hours
         (id, booking_settings_id, weekday, start_time, end_time)

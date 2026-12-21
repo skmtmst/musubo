@@ -8,6 +8,11 @@ import { PREPARING_TITLE } from './preparing-dialog'
 
 const fixture = vi.hoisted(() => ({ path: '/restaurant-test/delivery', replace: vi.fn() }))
 vi.mock('next/navigation', () => ({ usePathname: () => fixture.path, useRouter: () => ({ replace: fixture.replace }) }))
+// 店のスタイルの門（StyleGate）は別の試験で見る。ここでは飲食店の店として環境の旗だけを確かめる。
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'restaurant-account' }) }))
+vi.mock('@/hooks/use-account-style', () => ({
+  useAccountStyle: () => ({ status: 'ready', stale: false, reload: vi.fn(), error: null, data: { style: 'restaurant', styleSelected: true } }),
+}))
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 function configure(environment: 'production' | 'staging') {

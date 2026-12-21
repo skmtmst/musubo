@@ -324,7 +324,9 @@ booking.post('/api/booking/admin/bookings', requireRole('owner', 'admin', 'staff
          customer_note, price_at_booking, requested_at, decided_at,
          source, created_by_staff_id, notification_policy_snapshot,
          menu_version_number, menu_snapshot_json)
-       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+       -- 作成者のログインIDが予約担当にも存在する場合だけ参照する。
+       -- 実際の作成者は予約の監査履歴に必ず残す。
+       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT id FROM staff WHERE id = ?),?,?,?
         WHERE NOT EXISTS (
           -- 別メニューの予約は、定員に関係なく1件でも塞ぐ。
           -- 1対1の施術とグループを同じ時間に入れることはできない。

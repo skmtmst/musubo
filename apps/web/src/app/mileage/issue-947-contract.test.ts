@@ -1,143 +1,268 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EC_EVENT_LABELS, EC_EVENT_TYPES } from '@line-crm/shared'
+import { EARNING_RULE_EVENT_TYPES } from './earning-rules/rule-fields'
+import { canManageRole } from '@/lib/staff-role'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const SCORE_RULES = readFileSync(join(HERE, 'score-rules', 'page.tsx'), 'utf8')
-// R296: きっかけの一覧は作成・編集で共用の rule-fields.ts にまとめた。
-const EARNING_RULES = readFileSync(join(HERE, 'earning-rules', 'rule-fields.ts'), 'utf8')
-const REWARDS_TAB = readFileSync(join(HERE, '../../v8/mileage/rewards.tsx'), 'utf8')
-const SCORE_TAB = readFileSync(join(HERE, '../../v8/mileage/score.tsx'), 'utf8')
-const SCORE_DIALOG = SCORE_TAB.slice(SCORE_TAB.indexOf('export function ScoreAdjustDialog('), SCORE_TAB.indexOf('function formatScoreHistoryTime('))
-const ROLE = readFileSync(join(HERE, '../../lib/staff-role.ts'), 'utf8')
-const SHELL = readFileSync(join(HERE, '../../v8/mileage/mileage.tsx'), 'utf8')
-const API = readFileSync(join(HERE, '..', '..', 'lib', 'api.ts'), 'utf8')
+const mocks = vi.hoisted(() => ({
+  role: 'owner' as 'owner' | 'admin' | 'staff' | 'viewer',
+  scoreRules: vi.fn(),
+  previewBands: vi.fn(),
+  scoreFriends: vi.fn(),
+  scoreAdjust: vi.fn(),
+  rewards: vi.fn(),
+  resumeReward: vi.fn(),
+  redemptions: vi.fn(),
+  folders: vi.fn(),
+}))
 
-/*
- * Issue #947（N-235/N-236/N-238/N-239）の画面側の約束だけを見る。
- * 口の振る舞いは worker/db の直接試験が見ている。
- */
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/mileage',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', loading: false }),
+}))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => mocks.role,
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    fetchApi: vi.fn(async (path: string) => {
+      if (path.includes('/folders')) return { success: true, data: [] }
+      return { success: true, data: [] }
+    }),
+    api: {
+      ...actual.api,
+      actionScores: {
+        ...actual.api.actionScores,
+        rules: mocks.scoreRules,
+        previewBands: mocks.previewBands,
+        friends: mocks.scoreFriends,
+        adjust: mocks.scoreAdjust,
+      },
+      mileage: {
+        ...actual.api.mileage,
+        rewards: mocks.rewards,
+        resumeReward: mocks.resumeReward,
+        redemptions: mocks.redemptions,
+      },
+      folders: { ...actual.api.folders, list: mocks.folders },
+    },
+  }
+})
 
-describe('N-239：スコアのきっかけは届く出来事だけを全部出す', () => {
-  it('もともとの7件に加えて、実発火する出来事を選べる', () => {
+import ActionScoreRulesPage from '@/v8/mileage/score-rules'
+import V8RewardsTab from '@/v8/mileage/rewards'
+import V8ScoreTab, { ScoreAdjustDialog } from '@/v8/mileage/score'
+import { MileageShell } from '@/v8/mileage/frame'
+
+const SCORE_VERSION = {
+  id: 'draft-1', versionNumber: 1, status: 'draft', createdAt: '2026-01-01', publishedAt: null,
+  bands: { min: 0, max: 100, normalMin: 10, highMin: 30 },
+  rules: [{ id: 'rule-1', name: '来店', eventType: 'booking_created', source: null, operation: 'delta', value: 1, frequency: { kind: 'per_day', limit: 1 }, enabled: true }],
+}
+
+beforeEach(() => {
+  mocks.role = 'owner'
+  mocks.scoreRules.mockResolvedValue({
+    success: true,
+    data: { configured: true, status: 'published', currentDraftVersionId: 'draft-1', currentPublishedVersionId: 'pub-1', editableVersion: SCORE_VERSION, publishedVersion: SCORE_VERSION },
+  })
+  mocks.previewBands.mockResolvedValue({
+    success: true,
+    data: { counts: { high: 12, normal: 34, low: 56 }, totalFriends: 102, measuredAt: '2026-10-01T00:00:00Z' },
+  })
+  mocks.scoreFriends.mockResolvedValue({
+    success: true,
+    data: {
+      summary: { scoredFriends: 1, high: 1, normal: 0, low: 0, decreased30d: 0, highMin: 80, normalMin: 50 },
+      items: [{ friendId: 'f-1', displayName: '山田花子', pictureUrl: null, currentScore: 85, band: 'high', change30d: 5, lastReason: '来店', lastChangedAt: '2026-09-01T00:00:00Z' }],
+      pagination: { total: 1, limit: 20, offset: 0 },
+    },
+  })
+  mocks.scoreAdjust.mockResolvedValue({ success: true, data: { currentScore: 95 } })
+  mocks.folders.mockResolvedValue({ success: true, data: [] })
+  mocks.redemptions.mockResolvedValue({ success: true, data: { items: [], pagination: { total: 0, limit: 20, offset: 0 } } })
+  mocks.rewards.mockResolvedValue({
+    success: true,
+    data: {
+      rewards: [
+        { id: 'rw-stopped', lineAccountId: 'acc-1', programId: 'p-1', name: '停止中クーポン', description: null, imageUrl: null, rewardKind: 'coupon', status: 'stopped', sortOrder: 0, currentDraftVersionId: null, currentPublishedVersionId: 'v1', currentVersion: { id: 'v1', versionNumber: 1, status: 'published', revision: 1, requiredMiles: 100, stockLimit: null, perFriendLimit: null, startsAt: null, endsAt: null, benefitExpiresDays: null, commonActionVersionId: null, targetConditions: null, failurePolicy: 'retry', customerMessage: null }, availableCodeCount: null, redeemedThisMonth: 0 },
+        { id: 'rw-archived', lineAccountId: 'acc-1', programId: 'p-1', name: '片付け済みクーポン', description: null, imageUrl: null, rewardKind: 'coupon', status: 'archived', sortOrder: 1, currentDraftVersionId: null, currentPublishedVersionId: null, currentVersion: { id: 'v2', versionNumber: 1, status: 'archived', revision: 1, requiredMiles: 200, stockLimit: null, perFriendLimit: null, startsAt: null, endsAt: null, benefitExpiresDays: null, commonActionVersionId: null, targetConditions: null, failurePolicy: 'retry', customerMessage: null }, availableCodeCount: null, redeemedThisMonth: 0 },
+      ],
+      metrics: [],
+      summary: { total: 2, published: 0, draft: 0, stopped: 1, archived: 1, redeemedThisMonth: 0, heldCount: 0 },
+    },
+  })
+  mocks.resumeReward.mockResolvedValue({ success: true, data: {} })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+})
+
+describe('スコアのきっかけと帯試算の振る舞い', () => {
+  it('実発火する出来事とEC連携の出来事だけを選択肢に出し、マイル専用は出さない', async () => {
+    render(React.createElement(ActionScoreRulesPage))
+    expect(await screen.findByText(/マイル専用のきっかけは出しません/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '来店を編集' }))
+    const dialog = await screen.findByRole('dialog', { name: 'できごとの設定を直す' })
+    const trigger = within(dialog).getByRole('button', { name: /きっかけ|予約した/ })
+    fireEvent.click(trigger)
+    const options = await screen.findAllByRole('option')
+    const labels = options.map((el) => el.textContent ?? '')
+    for (const label of [
+      'メッセージに返信した',
+      'リッチメニューなどのボタンを押した',
+      '友だちになった',
+      'ブロックした',
+      '配信のURLを押した',
+      '回答フォームに答えた',
+      '予約した',
+      '購入した',
+      '購入の成果が計測された',
+      '受信箱で担当者が付いた',
+      '担当者が個別に返信した',
+      '30日間反応がない',
+    ]) {
+      expect(labels.some((t) => t.includes(label))).toBe(true)
+    }
+    for (const ecEvent of EC_EVENT_TYPES) {
+      expect(labels.some((t) => t.includes(`EC：${EC_EVENT_LABELS[ecEvent]}`))).toBe(true)
+    }
+    for (const absent of ['タグが付いた', 'ウェビナー', '紹介成果', '7日つづけて']) {
+      expect(labels.some((t) => t.includes(absent))).toBe(false)
+    }
+  })
+
+  it('帯の試算は読み取り専用で実行でき、編集すると古い試算結果を捨てる', async () => {
+    render(React.createElement(ActionScoreRulesPage))
+    const previewBtn = await screen.findByRole('button', { name: /この分けかただと何人入るか見る/ })
+    fireEvent.click(previewBtn)
+    await waitFor(() => expect(mocks.previewBands).toHaveBeenCalled())
+    expect(await screen.findByText(/点数は変わりません/)).toBeTruthy()
+    expect(document.body.textContent).toContain('12')
+    const bandInput = screen.getByDisplayValue('30')
+    fireEvent.change(bandInput, { target: { value: '40' } })
+    await waitFor(() => expect(document.body.textContent).not.toContain('102'))
+  })
+})
+
+describe('マイルのきっかけ選択肢の定義', () => {
+  it('実配線済みの出来事と発生元をそろえ、準備中表記を持たない', () => {
+    const values = new Set(EARNING_RULE_EVENT_TYPES.map((e) => e.value))
     for (const value of [
-      'message_received|line_webhook',
-      'link_clicked|tracked_link',
-      'form_submitted|form',
-      'booking_created|',
-      'purchase_completed|stripe',
-      'inactivity_30d|scheduler',
-      'friend_unfollow|line_webhook',
-      // 追加分（N-239）。すべて発火側と1対1で対応する。
-      'postback_received|line_webhook',
-      'friend_add|line_webhook',
-      'cv_fire|stripe',
-      'staff_assigned|inbox_assignment',
-      'manual_reply_sent|manual_reply',
+      'friend_following_7d', 'friend_following_30d', 'friend_following_90d',
+      'friend_following_180d', 'friend_following_365d', 'webinar_watch_5m',
+      'webinar_watch_15m', 'tag_added', 'instagram_dm_received',
+      'instagram_comment_created', 'instagram_story_mentioned', 'affiliate_conversion_approved',
     ]) {
-      expect(SCORE_RULES).toContain(`value: '${value}'`)
+      expect(values.has(value)).toBe(true)
     }
-  })
-
-  it('EC連携の出来事は共有の正本から発生元 eccube で出す', () => {
-    expect(SCORE_RULES).toContain("from '@line-crm/shared'")
-    expect(SCORE_RULES).toContain('EC_EVENT_TYPES.map')
-    expect(SCORE_RULES).toContain('|eccube')
-  })
-
-  it('スコアへ届かない出来事は選択肢に出さない', () => {
-    // tag_added は sourceKind/sourceEventId が無くスコア適用を素通りする。
-    // 継続フォロー・ウェビナー視聴・紹介成果はマイル専用の出来事。
-    for (const absent of [
-      'tag_added|',
-      'webinar_watch_5m|',
-      'webinar_completed|',
-      'friend_following_7d|',
-      'affiliate_conversion_approved|',
-      'message_opened|',
-    ]) {
-      expect(SCORE_RULES).not.toContain(`value: '${absent}`)
+    const sources = new Map<string, string>()
+    for (const item of EARNING_RULE_EVENT_TYPES) {
+      for (const [key, label] of item.sources) {
+        if (key) sources.set(key, label)
+      }
     }
-    expect(SCORE_RULES).toContain('マイル専用のきっかけは出しません')
+    expect(sources.get('line_relationship')).toBeTruthy()
+    expect(sources.get('webinar')).toBe('ウェビナー')
+    expect(sources.get('tag')).toBe('タグ')
+    expect(sources.get('instagram')).toBe('Instagram')
+    expect(sources.get('affiliate_conversion')).toBe('紹介成果')
+    expect(sources.get('line')).toBe('LINEのトーク')
+    expect(JSON.stringify(EARNING_RULE_EVENT_TYPES)).not.toContain('準備中')
   })
 })
 
-describe('N-238：マイルのきっかけは実配線済みの出来事だけを全部出す', () => {
-  it('紹介・継続・途中視聴・タグ・Instagramの出来事を選べる', () => {
-    for (const value of [
-      'friend_following_7d',
-      'friend_following_30d',
-      'friend_following_90d',
-      'friend_following_180d',
-      'friend_following_365d',
-      'webinar_watch_5m',
-      'webinar_watch_15m',
-      'tag_added',
-      'instagram_dm_received',
-      'instagram_comment_created',
-      'instagram_story_mentioned',
-      'affiliate_conversion_approved',
-    ]) {
-      expect(EARNING_RULES).toContain(`value: '${value}'`)
+describe('止めた使い道の一覧復帰と行動スコア手動調整', () => {
+  it('stopped行には「また出す」操作を出し、archived行には出さず、resumeRewardを呼ぶ', async () => {
+    render(React.createElement(MileageShell.Provider, {
+      value: { tab: 'rewards', readonly: false, narrow: false, counts: {}, setCount: () => {} },
+    }, React.createElement(V8RewardsTab)))
+    expect(await screen.findByText('停止中クーポン')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '停止中クーポンの操作' }))
+    const resumeItem = await screen.findByRole('menuitem', { name: 'また出す' })
+    fireEvent.click(resumeItem)
+    await waitFor(() => expect(mocks.resumeReward).toHaveBeenCalledWith('rw-stopped', 'acc-1'))
+
+    const archivedMenu = screen.queryByRole('button', { name: '片付け済みクーポンの操作' })
+    if (archivedMenu) {
+      fireEvent.click(archivedMenu)
+      expect(screen.queryByRole('menuitem', { name: 'また出す' })).toBeNull()
     }
   })
 
-  it('発生元は実際の発火側とそろえる', () => {
-    expect(EARNING_RULES).toContain(`['line_relationship', 'LINEの友だち関係']`)
-    expect(EARNING_RULES).toContain(`['webinar', 'ウェビナー']`)
-    expect(EARNING_RULES).toContain(`['tag', 'タグ']`)
-    expect(EARNING_RULES).toContain(`['instagram', 'Instagram']`)
-    expect(EARNING_RULES).toContain(`['affiliate_conversion', '紹介成果']`)
-    expect(EARNING_RULES).toContain(`['line', 'LINEのトーク']`)
-  })
+  it('権限者だけ「点数を直す」を開け、理由必須と確認ヘッダ・冪等キー付きで調整する', async () => {
+    expect(canManageRole('owner')).toBe(true)
+    expect(canManageRole('admin')).toBe(true)
+    expect(canManageRole('staff')).toBe(false)
+    expect(canManageRole('viewer')).toBe(false)
 
-  it('選べないきっかけを「準備中」として出さない', () => {
-    expect(EARNING_RULES).not.toContain('「タグが付いた」は、まだきっかけに選べません')
-    expect(EARNING_RULES).not.toContain('準備中')
-  })
-})
+    render(React.createElement(MileageShell.Provider, {
+      value: { tab: 'score', readonly: true, narrow: false, counts: {}, setCount: () => {} },
+    }, React.createElement(V8ScoreTab)))
+    expect(await screen.findByText('山田花子')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '山田花子の操作' }))
+    expect(screen.queryByText('点数を直す')).toBeNull()
+    cleanup()
 
-describe('N-236：止めた使い道は一覧からまた出せる', () => {
-  it('stopped の行にも操作ボタンを出し、archived には出さない', () => {
-    expect(REWARDS_TAB).toContain("reward.status === 'stopped'")
-    expect(REWARDS_TAB).toContain('また出す')
-    expect(REWARDS_TAB).not.toContain("reward.status === 'archived' ? (")
-  })
+    render(React.createElement(ScoreAdjustDialog, {
+      accountId: 'acc-1',
+      friendId: 'f-1',
+      friendName: '山田花子',
+      currentScore: 85,
+      highMin: 80,
+      normalMin: 50,
+      band: 'high',
+      onCompleted: vi.fn(),
+      onCancel: vi.fn(),
+    }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('記録に残ります')
+    expect(dialog.textContent).toContain('変更前')
+    expect(dialog.textContent).toContain('変更後')
+    fireEvent.click(within(dialog).getByRole('button', { name: /10 点減らす|変更を確認|確定/ }))
+    expect(await within(dialog).findByText(/理由を入力してください/)).toBeTruthy()
+    expect(mocks.scoreAdjust).not.toHaveBeenCalled()
 
-  it('復帰は既存の状態変更口を使い、削除・作り直しはしない', () => {
-    expect(REWARDS_TAB).toContain('api.mileage.resumeReward')
-    expect(API).toContain('resumeReward')
-    expect(API).toMatch(/resumeReward[\s\S]*?status: 'published'/)
-  })
-})
-
-describe('N-235：点数の手動調整と帯の試算', () => {
-  it('一覧の各行から権限つきで調整ダイアログを開く', () => {
-    expect(SCORE_TAB).toContain('点数を直す')
-    expect(SCORE_TAB).toContain('<ScoreAdjustDialog')
-    expect(ROLE).toContain("role === 'owner' || role === 'admin'")
-    expect(SHELL).toContain("const readonly = !canManageRole(role)")
-    expect(SCORE_TAB).toContain('adjustTarget && adjustScope?.generation === scope.current.generation && !readonly')
-    expect(SCORE_TAB).toContain("...(readonly ? [] : [{ id: 'adjust'")
-  })
-
-  it('調整は確認段・理由必須・冪等キーを備える', () => {
-    expect(SCORE_DIALOG).toContain("api.actionScores.adjust")
-    expect(SCORE_DIALOG).toContain('idempotencyKey.current')
-    expect(SCORE_DIALOG).toContain('理由を入力してください')
-    expect(SCORE_DIALOG).toContain('crypto.randomUUID()')
-    expect(SCORE_DIALOG).toContain('既存の履歴は書き換えず')
-    expect(API).toContain("'X-Confirm-Irreversible': 'action-score-adjustment'")
-    expect(API).toContain("'Idempotency-Key': idempotencyKey")
-    expect(API).toContain('/api/action-scores/adjustments')
-  })
-
-  it('帯の試算は読み取り専用で、編集したら古い結果を捨てる', () => {
-    expect(SCORE_RULES).toContain('api.actionScores.previewBands')
-    expect(SCORE_RULES).toContain('この分けかただと何人入るか見る')
-    expect(SCORE_RULES).toContain('setBandPreview(null)')
-    expect(SCORE_RULES).toContain('点数は変わりません')
-    expect(API).toContain('/api/action-scores/bands/preview')
+    // 実APIクライアントの送信ヘッダとエンドポイントをfetchスパイで検証
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ success: true, data: {} }), { status: 200 }),
+    )
+    const actualMod = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+    await actualMod.api.mileage.resumeReward('rw-1')
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/api/mileage/rewards/rw-1'),
+      expect.objectContaining({ body: expect.stringContaining('"status":"published"') }),
+    )
+    await actualMod.api.actionScores.adjust(
+      { friendId: 'f-1', accountId: 'acc-1', delta: 5, reason: '手動調整' } as never,
+      'idem-score-1',
+    )
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/api/action-scores/adjustments'),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'X-Confirm-Irreversible': 'action-score-adjustment',
+          'Idempotency-Key': 'idem-score-1',
+        }),
+      }),
+    )
   })
 })

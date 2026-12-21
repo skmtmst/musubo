@@ -13,14 +13,14 @@
 
 ## 外に見せる名前（index.ts）
 
-- [index.ts](index.ts)：`BookingGroupSection`・`useMenuPayment`・`MenuPaymentCard`・`PaymentConflictError`・`PaymentSideCard`・`MenuPaymentFields`・`BookingMenuPaymentCard`・`useMenuDeposit`・`AssignmentConflict`・`AssignmentRowDialog`・`AssignmentSection`・`PRIORITY`・`useAssignment`・`BookingChargesSection`
+- [index.ts](index.ts)：`BookingGroupSection`・`useMenuPayment`・`MenuPaymentCard`・`PaymentConflictError`・`PaymentSideCard`・`PaymentUnconnectedSideCard`・`MenuPaymentFields`・`BookingMenuPaymentCard`・`useMenuDeposit`・`AssignmentConflict`・`AssignmentRowDialog`・`AssignmentSection`・`PRIORITY`・`useAssignment`・`BookingChargesSection`
 - [payments-side/index.ts](payments-side/index.ts)：`default`
 - [payments-tab/index.ts](payments-tab/index.ts)：`PaymentsTabV8`
 - [public/assignment/index.ts](public/assignment/index.ts)：`AssignmentConflict`・`AssignmentRowDialog`・`AssignmentSection`・`PRIORITY`・`useAssignment`
 - [public/booking-charges/index.ts](public/booking-charges/index.ts)：`BookingChargesSection`
 - [public/booking-group/index.ts](public/booking-group/index.ts)：`BookingGroupSection`
 - [public/menu-deposit/index.ts](public/menu-deposit/index.ts)：`BookingMenuPaymentCard`・`useMenuDeposit`
-- [public/menu-payment/index.ts](public/menu-payment/index.ts)：`MenuPaymentCard`・`MenuPaymentFields`・`PaymentConflictError`・`PaymentSideCard`・`useMenuPayment`
+- [public/menu-payment/index.ts](public/menu-payment/index.ts)：`MenuPaymentCard`・`MenuPaymentFields`・`PaymentConflictError`・`PaymentSideCard`・`PaymentUnconnectedSideCard`・`useMenuPayment`
 
 機能の内部は宣言元を直接読み、外部は明示された公開入口を使います。Nextのpage・layoutとWorkerのroute登録は直接接続します。決まりは [コードの構成と名前](../../../../../docs/code-structure.md)。
 

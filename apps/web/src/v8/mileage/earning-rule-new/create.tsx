@@ -86,19 +86,20 @@ function conflictWho(data: unknown): { who: string | null; at: string | null } {
 
 export default function EarningRuleCreateV8() {
   const canManage = canManageRole(useStaffRole())
+  const inFlightSaveAccountsRef = useRef(new Set<string>())
   usePageTitle('たまる決めごとを作る')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'マイル', href: LIST_HREF }])
   if (!canManage) return <CreatePage boardId="ctLwT" title="たまる決めごとを作る" readOnly dirty={false}
     footerActions={<Button href={LIST_HREF}>一覧へ戻る</Button>}>{null}</CreatePage>
-  return <EarningRuleCreateBody />
+  return <EarningRuleCreateBody inFlightSaveAccounts={inFlightSaveAccountsRef.current} />
 }
 
-function EarningRuleCreateBody() {
+function EarningRuleCreateBody({ inFlightSaveAccounts }: { inFlightSaveAccounts: Set<string> }) {
   const [formNumber, setFormNumber] = useState(0)
-  return <EarningRuleForm key={formNumber} focusName={formNumber > 0} onContinue={() => setFormNumber((number) => number + 1)} />
+  return <EarningRuleForm key={formNumber} focusName={formNumber > 0} inFlightSaveAccounts={inFlightSaveAccounts} onContinue={() => setFormNumber((number) => number + 1)} />
 }
 
-function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onContinue: () => void }) {
+function EarningRuleForm({ focusName, inFlightSaveAccounts, onContinue }: { focusName: boolean; inFlightSaveAccounts: Set<string>; onContinue: () => void }) {
   const nameRef = useRef<HTMLInputElement>(null)
   useEffect(() => { if (focusName) nameRef.current?.focus() }, [focusName])
   const saveErrors = useSaveFormErrors()
@@ -123,11 +124,24 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   const [notifyFriend, setNotifyFriend] = useState(true)
   const [tags, setTags] = useState<Tag[]>([])
   const [saving, setSaving] = useState(false)
+  const [savingKind, setSavingKind] = useState<'continue' | 'finish' | null>(null)
+  const saveLockRef = useRef<object | null>(null)
+  const inFlightSaveAccountsRef = { current: inFlightSaveAccounts }
   const [saveError, setSaveError] = useState('')
   const [touched, setTouched] = useState(false)
   /** ：保存が 409 で返ったとき。口が返した「だれが・いつ」を持つ。 */
   const [conflict, setConflict] = useState<{ who: string | null; at: string | null } | null>(null)
   const [trialBusy, setTrialBusy] = useState(false)
+  const trialLockRef = useRef<object | null>(null)
+  const accountGenerationRef = useRef(0)
+  useEffect(() => {
+    accountGenerationRef.current += 1
+    saveLockRef.current = null
+    trialLockRef.current = null
+    setSaving(false)
+    setSavingKind(null)
+    setTrialBusy(false)
+  }, [selectedAccountId])
   const [trialError, setTrialError] = useState('')
   const [trial, setTrial] = useState<{ matchedFriends: number; estimatedTotalMiles: number } | null>(null)
   const createKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
@@ -201,7 +215,15 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
   })
 
   const save = async (continueAfter: boolean) => {
+    if (saving || saveLockRef.current) return
     if (!validate()) return
+    const targetAccountId = selectedAccountId!
+    if (inFlightSaveAccountsRef.current.has(targetAccountId)) return
+    const generation = accountGenerationRef.current
+    const lockToken = {}
+    saveLockRef.current = lockToken
+    inFlightSaveAccountsRef.current.add(targetAccountId)
+    setSavingKind(continueAfter ? 'continue' : 'finish')
     setSaving(true)
     setSaveError('')
     setConflict(null)
@@ -212,7 +234,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
         source: source || null,
         amount: value,
         initialStatus,
-        lineAccountId: selectedAccountId!,
+        lineAccountId: targetAccountId,
         conditions: {
           ...(dailyCap ? { dailyCapActions: Number(dailyCap) } : {}),
           ...(uniqueMode === 'subject' ? { uniquePerSubject: true } : {}),
@@ -231,7 +253,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
       const res = await api.mileage.createRule(payload, { idempotencyKey: createKeyRef.current.key })
       if (!res.success) throw new Error(res.error)
       const draftResponse = await api.mileage.saveEarningRuleDraft(res.data.id, {
-        accountId: selectedAccountId!,
+        accountId: targetAccountId,
         expectedVersion: 0,
         draft: {
           ...draftBody(),
@@ -246,9 +268,11 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
         }
         throw new Error(draftResponse.error)
       }
+      if (generation !== accountGenerationRef.current) return
       if (continueAfter) onContinue()
       else router.push(createPageReturnHref(LIST_HREF, res.data.id))
     } catch (caught) {
+      if (generation !== accountGenerationRef.current) return
       const fieldFailure = saveErrors.capture(caught)
       /* ：同時に作られた・版がずれたときは競合の帯で知らせる。 */
       if (caught instanceof ApiError && caught.status === 409) {
@@ -261,26 +285,41 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
         setSaveError(describeApiFailure(caught, '保存')) }
       }
     } finally {
-      setSaving(false)
+      inFlightSaveAccountsRef.current.delete(targetAccountId)
+      if (saveLockRef.current === lockToken) saveLockRef.current = null
+      if (generation === accountGenerationRef.current && saveLockRef.current === null) {
+        setSavingKind(null)
+        setSaving(false)
+      }
     }
   }
 
   const runTrial = async () => {
-    if (!selectedAccountId || trialBusy) return
+    const trialKey = `trial:${selectedAccountId ?? ''}`
+    if (!selectedAccountId || trialBusy || trialLockRef.current || inFlightSaveAccountsRef.current.has(trialKey)) return
     if (!validate()) return
+    const targetAccount = selectedAccountId
+    const generation = accountGenerationRef.current
+    const lockToken = {}
+    trialLockRef.current = lockToken
+    inFlightSaveAccountsRef.current.add(trialKey)
     setTrialBusy(true)
     setTrialError('')
     try {
-      const response = await api.mileage.testEarningRule(selectedAccountId, draftBody())
+      const response = await api.mileage.testEarningRule(targetAccount, draftBody())
+      if (generation !== accountGenerationRef.current) return
       if (!response.success) throw new Error(response.error)
       setTrial({ matchedFriends: response.data.matchedFriends, estimatedTotalMiles: response.data.estimatedTotalMiles })
     } catch (caught) {
+      if (generation !== accountGenerationRef.current) return
       const fieldFailure = saveErrors.capture(caught)
       setTrial(null)
       { if (!fieldFailure)
       setTrialError(describeApiFailure(caught, '試算')) }
     } finally {
-      setTrialBusy(false)
+      inFlightSaveAccountsRef.current.delete(trialKey)
+      if (trialLockRef.current === lockToken) trialLockRef.current = null
+      if (generation === accountGenerationRef.current && trialLockRef.current === null) setTrialBusy(false)
     }
   }
 
@@ -297,11 +336,11 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
       <Card variant="aside" aria-labelledby="er-new-trial">
         <div className={styles.sideHead}>
           <h2 className={styles.sideTitle} id="er-new-trial">この設定だとこう貯まります</h2>
-          <Button variant="text" onClick={() => void runTrial()} disabled={trialBusy}>
-            {trialBusy ? '数えています' : '試算する'}
+          <Button variant="text" onClick={() => runTrial()} disabled={trialBusy} busy={trialBusy} busyLabel="数えています…" widthReserve="idle">
+            試算する
           </Button>
         </div>
-        <p className={styles.sideNote}>この30日にあてはめた見込み</p>
+        <p className={styles.sideNote}>過去30日にあてはめた見込み</p>
         {trialError ? <Notice tone="danger" message={trialError} /> : null}
         <dl className={styles.trialRows}>
           <div className={styles.trialRow}>
@@ -348,10 +387,10 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
       footerActions={(
         <>
           <Button href={LIST_HREF}>キャンセル</Button>
-          <Button onClick={() => void save(true)} disabled={saving} busy={saving} busyLabel="保存しています">
+          <Button onClick={() => save(true)} disabled={saving} busy={savingKind === 'continue'} busyLabel="保存しています…" widthReserve="idle">
             保存して続けて作る
           </Button>
-          <Button variant="primary" onClick={() => void save(false)} disabled={saving} busy={saving} busyLabel="保存しています">
+          <Button variant="primary" onClick={() => save(false)} disabled={saving} busy={savingKind === 'finish'} busyLabel="保存しています…" widthReserve="idle">
             <Check size={16} aria-hidden="true" />{conflict ? '比べてから保存' : isActive ? '保存して動かす' : '停止して保存'}
           </Button>
         </>
@@ -414,13 +453,13 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
 
       <Card variant="form" aria-labelledby="er-new-who">
         <CardHeader size="stacked" titleId="er-new-who" title="受け取る人・使えるまで" />
-        <SaveErrorField names={["beneficiary"]}><RadioCardGroup legend="受け取る人" className={styles.choiceRow}>
+        <SaveErrorField names={["beneficiary"]}><RadioCardGroup legend="受け取る人" legendVisible className={styles.choiceRow}>
           <RadioCard name="beneficiary" value="actor" checked={beneficiary === 'actor'} onChange={() => setBeneficiary('actor')}
             icon={<User size={16} />} title="行動した本人" note="そのまま本人の残高に" />
           <RadioCard name="beneficiary" value="referrer" checked={beneficiary === 'referrer'} onChange={() => setBeneficiary('referrer')}
             icon={<Share2 size={16} />} title="紹介した人" note="この人を紹介した相手に" />
         </RadioCardGroup></SaveErrorField>
-        <SaveErrorField names={["initial-status","initialStatus"]}><RadioCardGroup legend="使えるまで" className={styles.choiceRow}>
+        <SaveErrorField names={["initial-status","initialStatus"]}><RadioCardGroup legend="使えるまで" legendVisible className={styles.choiceRow}>
           <RadioCard name="initial-status" value="available" checked={initialStatus === 'available'} onChange={() => setInitialStatus('available')}
             icon={<Zap size={16} />} title="すぐ使える" note="その場で残高に入る" />
           <RadioCard name="initial-status" value="pending" checked={initialStatus === 'pending'} onChange={() => setInitialStatus('pending')}

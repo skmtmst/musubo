@@ -1,3 +1,5 @@
+import { checkoutAnalytics } from './analytics-checkout'
+import { knownValue } from '@/lib/known-value'
 import { reservationBookingState } from '@/components/shared/booking-state'
 import { formatYen as yen } from '@line-crm/shared';
 import { styleTerm, term } from '@/lib/terms'
@@ -5,10 +7,11 @@ import { paymentAnalytics, paymentAnalyticsSide } from './analytics-payments'
 import { dailyAnalyticsSeries } from './analytics-daily'
 import type { StyleAnalyticsData, StyleBooking, StyleCard, StyleMetric, StyleSchedule, StyleScheduleEntry, StyleSnapshot } from '@line-crm/shared'
 import type {
-  DashboardRange, IndustryStyle, StyleAnalytics, StyleBadge, StyleBoard, StyleKpi, StyleLayout, StyleMonth, StyleMonthDay, StyleRow, StyleSideCard, StyleToday, StyleWeek,
+  DashboardRange, IndustryStyle, StyleAnalytics, StyleBadge, StyleBoard, StyleKpi, StyleLayout, StyleMonth, StyleMonthDay, StyleRow, StyleSideBooking, StyleSideCard, StyleToday, StyleWeek,
 } from './model'
-import { formatNumber } from '@/lib/format'
+import { formatCount, formatListTimestamp, formatNumber } from '@/lib/format'
 import { withHonorific } from '@line-crm/shared'
+import { sourceName as ledgerSourceName } from '@/v8/restaurant/reservations/public/format/index'
 
 /*
  * 口（API 組4）の生の値 → 画面の形（API-CONTRACT-4 §10 の「共通のアダプター」）。
@@ -26,7 +29,6 @@ function parts(iso: string, tz: string) {
   return { date, time: `${p.hour}:${p.minute}`, month: Number(p.month), day: Number(p.day), week: WEEK[new Date(`${date}T00:00:00Z`).getUTCDay()] }
 }
 export const hm = (iso: string, tz: string) => parts(iso, tz).time
-const md = (iso: string, tz: string) => { const p = parts(iso, tz); return `${p.month}/${String(p.day).padStart(2, '0')}（${p.week}）` }
 const dayLabel = (date: string) => { const d = new Date(`${date}T00:00:00Z`); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${WEEK[d.getUTCDay()]}）` }
 
 const isRate = (m?: StyleMetric) => Boolean(m && (m.unit === '' || m.unit === 'ratio' || m.unit === '%' || m.unit === '率' || m.unit === '割合') && m.denominator !== undefined)
@@ -35,7 +37,7 @@ const isYen = (m?: StyleMetric) => m?.unit === '円'
 /** 数のマスの値・単位（率は 0〜1 を %、円は ¥）。 */
 export function metricValue(m?: StyleMetric): { value: number | null; valueText?: string; unit: string; reason: string } {
   if (!m) return { value: null, unit: '', reason: '口から返っていません' }
-  const reason = m.value === null ? STATUS_TEXT[m.status] || '取れませんでした' : ''
+  const reason = m.value === null ? knownValue(STATUS_TEXT, m.status, '取れませんでした') || '取れませんでした' : ''
   if (m.value === null) return { value: null, unit: isRate(m) ? '%' : isYen(m) ? '' : m.unit, reason }
   if (isRate(m)) {
     const rounded = Math.round(m.value * 1000) / 10
@@ -73,6 +75,7 @@ function kpi(spec: KpiSpec, s: StyleSnapshot): StyleKpi {
 }
 
 const NEW_HELP = '予約が入った日で数えます。来店日・面談日で数えるほかの数とは別です。'
+const RESTAURANT_NEW_HELP = '店の時間帯で今日入った予約のうち、まだ誰も確認済みにしていない予約です。確認済みは店の全員で共有します。来店日で数えるほかの数とは別です。'
 const num = (s: StyleSnapshot, k: string) => s.metrics[k]?.value
 
 function newKpi(s: StyleSnapshot, href: string, range: DashboardRange): StyleKpi {
@@ -91,7 +94,8 @@ export function kpisFor(style: IndustryStyle, s: StyleSnapshot, range: Dashboard
     kpi({ id: 'waiting', key: 'attention', title: '対応待ち', detail: () => `未配席 ${num(s, 'unseated') ?? '—'}・枠閉じ ${num(s, 'mediaCloseTasks') ?? '—'}`, link: { label: '内訳', href: '/restaurant-test/reservations' }, help: '承認待ち・卓が決まっていない予約・他の予約サイトの枠を閉じる知らせの数です。' }, s),
     kpi({ id: 'free', key: 'freeTables', title: '空席（いま）', unit: '卓', detail: (x) => { const total = x.metrics.freeTables?.totalTables; return total !== undefined && Number.isInteger(total) && total >= 0 ? `動いている${formatNumber(total)}卓中` : '卓の総数は未取得' }, link: { label: '座席表', href: '/restaurant-test/tables' }, help: '動いている卓のうち、いま予約が重なっていない卓の数です。' }, s),
     kpi({ id: 'noshow', key: 'noShowRate', title: '無断キャンセル率', lower: true, detail: () => '期間内', link: { label: '人を見る', href: '/friends' }, help: '無断キャンセルの割合です。' }, s),
-    newKpi(s, '/restaurant-test/reservations', range),
+    // 飲食の newBookings は今日の未確認だけなので、数の帯は口が数えた期間の件数を読む。未取得・欠測は「—」と理由のまま（行の数で埋めない）。
+    kpi({ id: 'new', key: 'newBookings', title: '新着予約', unit: '件', detail: () => `${r}入った予約`, link: { label: '一覧', href: '/restaurant-test/reservations' }, help: NEW_HELP }, s),
   ]
   if (style === 'salon') return [
     kpi({ id: 'today', key: 'bookings', title: `${r}の予約`, detail: (x) => { const e = metricValue(x.metrics.estimatedRevenue); return e.valueText ? `見込み ${e.valueText}` : '見込み —' }, link: { label: '一覧', href: '/booking/bookings' }, help: '取消を除く予約です。来店日で数えます。' }, s),
@@ -123,14 +127,16 @@ const STATE: Record<string, StyleBadge> = {
 }
 const ACTIVE: Record<IndustryStyle, string> = { restaurant: styleTerm('restaurant', 'V15'), salon: styleTerm('salon', 'V15'), consult: styleTerm('consult', 'V15'), lesson: styleTerm('lesson', 'V15') }
 export function bookingStatus(b: StyleBooking, style: IndustryStyle = 'restaurant'): StyleBadge {
+  if(style==='restaurant'&&b.departedAt)return {label:'退店済み',tone:'neutral'}
+  if(style==='restaurant'&&b.visited)return {label:'来店中',tone:'success'}
   if (b.status === 'seated' || (b.attendance === 'visited' && !b.visited)) return { label: ACTIVE[style], tone: 'success' }
   if (b.status === 'no_show') return { label: styleTerm(style, 'V17'), tone: 'danger' }
   if (b.visited || b.status === 'completed' || b.status === 'attended') return { label: styleTerm(style, 'V16'), tone: b.status === 'attended' ? 'success' : 'neutral' }
-  return STATE[b.status] ?? { label: b.status, tone: 'neutral' }
+  return knownValue(STATE, b.status, { label: '状態を確認できません', tone: 'neutral' })
 }
 
 const MEET: Record<string, StyleBadge> = { online: { label: 'オンライン', tone: 'info' }, in_person: { label: '対面', tone: 'neutral' }, customer_choice: { label: 'お客さまが選ぶ', tone: 'neutral' } }
-const SOURCE: Record<string, string> = { line: 'LINE', liff: 'LINE', phone: '電話', manual: '電話', walk_in: 'ウォークイン', web: 'Web', hotpepper: 'ホットペッパー', tabelog: '食べログ', restaurant_board: 'レストランボード' }
+const SOURCE: Record<string, string> = { line: 'LINE', liff: 'LINE', phone: '電話', manual: '電話', other: 'その他', walk_in: 'ウォークイン', web: 'Web', hotpepper: 'ホットペッパー', tabelog: '食べログ', restaurant_board: 'レストランボード', gurunavi: 'ぐるなび', ikyu: '一休', retty: 'Retty', reszaiko: 'レスザイコ', counter: '店頭', operator: 'スタッフ入力', import: '取り込み', '': '' }
 
 /** 古い応答でも、顧客名や担当名をメニュー・卓の代わりにしない。 */
 function entryMenuTitle(entry: StyleScheduleEntry): string {
@@ -145,7 +151,7 @@ function rowOf(style: IndustryStyle, e: StyleScheduleEntry, sch: StyleSchedule, 
   const b = e.booking
   const tz = sch.timeZone
   const columnNames = e.columnIds.map((id) => sch.columns.find((c) => c.id === id)?.name).filter(Boolean).join('・')
-  const base: StyleRow = { id: e.id, time: hm(e.startsAt, tz), endTime: `〜${hm(e.endsAt, tz)}`, name: b?.name ?? e.title, sub: b ? [b.designation === 'designated' ? '指名' : null, SOURCE[b.source] ?? b.source].filter(Boolean).join('・') : columnNames }
+  const base: StyleRow = { id: e.id, time: hm(e.startsAt, tz), endTime: `〜${hm(e.endsAt, tz)}`, name: b?.name ?? e.title, sub: b ? [b.designation === 'designated' ? '指名' : null, b.entryPoint === 'other' ? 'その他' : knownValue(SOURCE, b.source, '受付元を確認できません')].filter(Boolean).join('・') : columnNames }
   if (e.kind === 'class' || !b) {
     const slot = sch.availability.slots.find((x) => x.entryId === e.id)
     const remaining = slot ? slot.remaining : undefined
@@ -155,8 +161,8 @@ function rowOf(style: IndustryStyle, e: StyleScheduleEntry, sch: StyleSchedule, 
   const live = !['cancelled', 'rejected', 'expired', 'no_show'].includes(b.status)
   const past = Date.parse(b.startsAt) <= now.getTime()
   const extra = { past, live, booking: { id: b.id, friendId: b.friendId, storeId: b.storeId, kind: b.kind, version: b.version, confirmationRevision: b.confirmationRevision, updatedAt: b.updatedAt, price: b.price, partySize: b.partySize, startsAt: b.startsAt, meetingUrl: b.meetingUrl } }
-  if (style === 'restaurant') return { ...base, ...extra, reservationId: b.id, people: b.partySize, seat: (e.tableNames ?? e.columnIds.map(id => sch.columns.find(column => column.id === id && column.kind === 'table')?.name).filter(Boolean)).join('・') || '—', course: entryMenuTitle(e), courseNote: b.price ? `1人 ${yen(b.price)}` : '—', state, action: !live ? null : b.visited ? 'undo' : 'visit' }
-  if (style === 'consult') return { ...base, ...extra, sub: entryMenuTitle(e), meet: b.meetingMode ? MEET[b.meetingMode] : undefined, staff: columnNames || '—', state: b.visited && !b.outcome ? { label: '結果待ち', tone: 'warning' } : state, action: b.visited ? (b.outcome ? 'done' : 'result') : !live ? null : b.meetingUrl ? 'meet' : b.location ? 'place' : null, actionHref: b.meetingUrl ?? (b.location ? `https://maps.google.com/?q=${encodeURIComponent(b.location)}` : undefined) }
+  if (style === 'restaurant') return { ...base, ...extra, reservationId: b.id, people: b.partySize, seat: (e.tableNames ?? e.columnIds.map(id => sch.columns.find(column => column.id === id && column.kind === 'table')?.name).filter(Boolean)).join('・') || '—', course: entryMenuTitle(e), courseNote: b.price ? `1人 ${yen(b.price)}` : '—', state, pay:b.departedAt&&b.checkoutAmount!=null?{label:yen(b.checkoutAmount),tone:'neutral'}:undefined, action: !live||b.departedAt ? null : b.visited ? 'depart' : 'visit' }
+  if (style === 'consult') return { ...base, ...extra, sub: entryMenuTitle(e), meet: b.meetingMode ? knownValue(MEET, b.meetingMode, { label: '面談方法を確認できません', tone: 'neutral' }) : undefined, staff: columnNames || '—', state: b.visited && !b.outcome ? { label: '結果待ち', tone: 'warning' } : state, action: b.visited ? (b.outcome ? 'done' : 'result') : !live ? null : b.meetingUrl ? 'meet' : b.location ? 'place' : null, actionHref: b.meetingUrl ?? (b.location ? `https://maps.google.com/?q=${encodeURIComponent(b.location)}` : undefined) }
   return { ...base, ...extra, course: entryMenuTitle(e), courseNote: b.price ? yen(b.price) : undefined, staff: columnNames || '—', state, action: b.visited ? 'done' : !live ? null : ['requested', 'pending'].includes(b.status) ? 'approve' : 'visit' }
 }
 
@@ -268,22 +274,106 @@ function monthOf(sch: StyleSchedule, selected: string, now: Date, rows: StyleRow
   }
 }
 
-function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, href: string): StyleSideCard[] {
-  const tz = s.timeZone
-  const fresh: StyleSideCard = {
-    id: 'new', title: '新着予約（今日入った）', help: NEW_HELP, link: { label: '一覧', href },
-    rows: s.newBookings.length ? s.newBookings.slice(0, 3).map((b) => ({ label: `${md(b.startsAt, tz)} ${hm(b.startsAt, tz)}`, value: style === 'restaurant' ? `${withHonorific(b.name, 'さま')} ${b.partySize}名` : `${withHonorific(b.name, 'さま')}` })) : [{ label: 'まだありません', value: '' }],
+/** 右の列に出す新着予約の行の数。総数は別に持つ（行の数で数えない）。 */
+const SIDE_BOOKINGS = 3
+
+/** 新着予約を予約が入った新しい順に並べる。口が来店の順で返しても「最新」を取り違えない。読めない日時は最後。 */
+export function newestRequestedFirst(bookings: readonly StyleBooking[]): StyleBooking[] {
+  const at = (b: StyleBooking) => { const t = Date.parse(b.requestedAt); return Number.isFinite(t) ? t : -Infinity }
+  return bookings.slice().sort((a, b) => (at(b) - at(a)) || a.id.localeCompare(b.id))
+}
+
+const peopleText = (b: StyleSideBooking) => (b.people === null ? null : formatCount(b.people, '名'))
+
+/*
+ * 右の列の見出しの期間の言葉は、数えた元（口が返した期間と範囲）から決める。今を含む期間だけ「今日・今週・今月」と呼び、
+ * 過去や先の日・週・月を選んだ時は「この日・この週・この月」にする（見出しと数えた期間を食い違わせない）。
+ * 期間が読めない時も「今日」とは言い切らない。
+ */
+const SELECTED_WORD: Record<DashboardRange, string> = { today: 'この日', week: 'この週', month: 'この月' }
+export function periodWord(window: { from: string; to: string; range?: string }, fallback: DashboardRange, now: Date): { word: string; current: boolean } {
+  const range: DashboardRange = window.range === 'today' || window.range === 'week' || window.range === 'month' ? window.range : fallback
+  const from = Date.parse(window.from), to = Date.parse(window.to), at = now.getTime()
+  const current = Number.isFinite(from) && Number.isFinite(to) && from <= at && at < to
+  return { word: (current ? RANGE_WORD : SELECTED_WORD)[range], current }
+}
+
+/** 新着予約の見出しの期間（「今日入った」「この日に入った」など）。 */
+export function newBookingsPeriod(s: Pick<StyleSnapshot, 'from' | 'to' | 'range'>, range: DashboardRange, now: Date): string {
+  const { word, current } = periodWord(s, range, now)
+  return current ? `${word}入った` : `${word}に入った`
+}
+
+/** 経路の札の名前。飲食は予約台帳と同じ言葉（手入力の予約＝手動・その他・Google など）。台帳に無い値とほかの業種は共通の札の言葉に任せる。 */
+export function sideSourceName(style: IndustryStyle, source: string, entryPoint?: string | null): string | undefined {
+  if (style !== 'restaurant' || !source) return undefined
+  if (entryPoint === 'other') return 'その他'
+  const name = ledgerSourceName(source)
+  return name === source ? undefined : name
+}
+
+/** 中身が無い（なし・—）要約。灰色で出し、閉じていても中身のある項目と見分けられるようにする。 */
+const NONE_SUMMARY = { text: 'なし', empty: true } as const
+const UNKNOWN_SUMMARY = { text: '—', empty: true } as const
+
+/** 新着予約の代表の行・本当の件数・閉じた時の要約（件数と最新の1件。0件は「なし」）を、入った新しい順の予約から作る。 */
+function newBookingsBody(list: readonly StyleSideBooking[], count: number): Pick<StyleSideCard, 'rows' | 'count' | 'bookings' | 'summary'> {
+  const bookings = list.slice(0, SIDE_BOOKINGS)
+  const latest = bookings[0]
+  return {
+    rows: bookings.length ? bookings.map((b) => ({ label: b.when, value: [b.name, peopleText(b)].filter(Boolean).join(' ') })) : [{ label: 'まだありません', value: '' }],
+    count, bookings,
+    summary: latest ? { text: `${formatCount(count, '件')}・最新 ${[latest.when, latest.name, peopleText(latest)].filter(Boolean).join(' ')}` } : count > 0 ? { text: formatCount(count, '件') } : NONE_SUMMARY,
   }
-  const pay: StyleSideCard = { id: 'pay', title: 'お支払い（今日）', help: '今日の入金はオンライン（Stripe）で受け取った額です。売上（料金×確定数）とは別の数です。', rows: [{ label: '今日の入金・未払い・返金', value: '—' }], action: { label: 'お支払いを見る', icon: 'send' } }
+}
+
+/**
+ * 新着予約：本当の件数・入った新しい順の代表の行・閉じた時の要約。
+ * 飲食は口が「店の時間帯で今日入った未確認の予約」だけを返す（選んだ日・期間に関係しない）ので、見出しは今日に固定し、
+ * 件数は口が数えた未確認の総数を使う。確認済みにする対象として、未確認の全部を店舗つきで持つ。
+ */
+function freshSide(style: IndustryStyle, s: StyleSnapshot, href: string, range: DashboardRange, now: Date): StyleSideCard {
+  const restaurant = style === 'restaurant'
+  const sorted = newestRequestedFirst(s.newBookings)
+  const list: StyleSideBooking[] = (restaurant ? sorted : sorted.slice(0, SIDE_BOOKINGS)).map((b) => ({
+    id: b.id, when: formatListTimestamp(b.startsAt, { timeZone: s.timeZone, now }), name: withHonorific(b.name, 'さま'),
+    people: restaurant ? b.partySize : null, source: b.source, sourceName: sideSourceName(style, b.source, b.entryPoint),
+    ...(restaurant ? { storeId: b.storeId } : {}),
+  }))
+  const count = restaurant ? (s.unconfirmedNewBookingsCount ?? sorted.length) : sorted.length
+  return {
+    id: 'new', title: `新着予約（${restaurant ? `${RANGE_WORD.today}入った` : newBookingsPeriod(s, range, now)}）`, help: restaurant ? RESTAURANT_NEW_HELP : NEW_HELP, link: { label: '一覧', href },
+    ...newBookingsBody(list, count),
+    ...(restaurant ? { unconfirmed: list } : {}),
+  }
+}
+
+/** 飲食の新着予約から、画面で確認済みにした（送っている途中を含む）予約を外して、行・件数・要約を数え直す。 */
+export function withoutAcknowledged(card: StyleSideCard, hidden: ReadonlySet<string>): StyleSideCard {
+  if (!card.unconfirmed || !hidden.size) return card
+  const rest = card.unconfirmed.filter((b) => !hidden.has(b.id))
+  const removed = card.unconfirmed.length - rest.length
+  if (!removed) return card
+  return { ...card, ...newBookingsBody(rest, Math.max(0, (card.count ?? card.unconfirmed.length) - removed)), unconfirmed: rest }
+}
+
+function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, href: string, range: DashboardRange, now: Date): StyleSideCard[] {
+  const tz = s.timeZone
+  const fresh = freshSide(style, s, href, range, now)
+  const pay: StyleSideCard = { id: 'pay', title: 'お支払い（今日）', help: '今日の入金はオンライン（Stripe）で受け取った額です。売上（料金×確定数）とは別の数です。', rows: [{ label: '今日の入金・未払い・返金', value: '—' }], action: { label: 'お支払いを見る', icon: 'send' }, summary: UNKNOWN_SUMMARY }
   const cards = [fresh, pay]
   // 口（summary・schedule）から返らないカードは消さずに置き、値は「—」。押すと準備中の窓（口が要る）。
-  const waiting = (id: string, title: string, rows: string[], action: string): StyleSideCard => ({ id, title, rows: rows.map((label) => ({ label, value: '—' })), action: { label: action, icon: 'send' } })
-  if (style === 'restaurant') cards.push(waiting('care', '今日気をつけること', ['アレルギー', '記念日', '無断歴あり'], 'くわしく見る'), waiting('waitlist', '席のキャンセル待ち', ['待っている人'], '空きを知らせる'))
+  const waiting = (id: string, title: string, rows: string[], action: string): StyleSideCard => ({ id, title, rows: rows.map((label) => ({ label, value: '—' })), action: { label: action, icon: 'send' }, summary: UNKNOWN_SUMMARY })
+  // 席のキャンセル待ちは予約の口とは別の口（キャンセル待ちの一覧）から画面が読む。ここは読めるまでの形（「—」と一覧への行き先）。
+  const seatWaitlist: StyleSideCard = { id: 'waitlist', title: '席のキャンセル待ち', rows: [{ label: '待っている人', value: '—' }], link: { label: 'すべて見る', href: '/restaurant-test/reservations/waitlist' }, summary: UNKNOWN_SUMMARY }
+  if (style === 'restaurant') cards.push(waiting('care', '今日気をつけること', ['アレルギー', '記念日', '無断歴あり'], 'くわしく見る'), seatWaitlist)
   if (style === 'salon') cards.push(waiting('rebook', '次回予約がまだ', ['今日来た人のうち次の予約がまだ'], 'LINE で次回を案内する'))
   if (style === 'consult') {
     const availableSlots = bookableScheduleSlots(sch)
     const byCol = sch.columns.map((c) => { const slots = availableSlots.filter((x) => x.columnId === c.id).sort((a, b) => a.startsAt.localeCompare(b.startsAt)); return slots.length ? { label: c.name, value: `${hm(slots[0].startsAt, tz)}〜${hm(slots.at(-1)!.endsAt, tz)}` } : null }).filter((x): x is { label: string; value: string } => Boolean(x))
-    cards.push({ id: 'free', title: '今日の空き', rows: byCol.length ? byCol : [{ label: sch.availability.status === 'available' ? '空きはありません' : '空きを出せません', value: '' }] })
+    // 開いた中身は理由の文、閉じた要約は空の値の言葉（空き0は「なし」、出せない時は「—」）。見出しの期間は予定表の期間から。
+    const known = sch.availability.status === 'available'
+    cards.push({ id: 'free', title: `${periodWord(sch, range, now).word}の空き`, rows: byCol.length ? byCol : [{ label: known ? '空きはありません' : '空きを出せません', value: '' }], summary: byCol.length ? { text: byCol.map((x) => `${x.label} ${x.value}`).join('・') } : known ? NONE_SUMMARY : UNKNOWN_SUMMARY })
   }
   return cards
 }
@@ -307,7 +397,7 @@ export function toToday(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedu
     week: sch.calendarView === 'week' || range === 'week' || (sch.display === 'calendar' && sch.calendarView === 'day') ? weekOf(sch, now) : null,
     month: range === 'month' ? monthOf(sch, selected, now, dayRows) : null,
     roster: null,
-    side: sideFor(style, s, sch, LINKS[style]),
+    side: sideFor(style, s, sch, LINKS[style], range, now),
   }
 }
 
@@ -317,7 +407,7 @@ type Staff = { staffId: string; bookings: number; utilization?: StyleMetric; des
 type Funnel = { route: string; friends?: number; bookings: number; performed: number; won: number }
 
 const TABS: Record<IndustryStyle, [string, string][]> = {
-  restaurant: [['reservations', '予約'], ['seats', '来店と席'], ['lost', '取りこぼし'], ['customers', 'お客さま'], ['line', 'LINE の効果'], ['payments', 'お支払い']],
+  restaurant: [['reservations', '予約'], ['seats', '来店と席'], ['lost', '取りこぼし'], ['customers', 'お客さま'], ['line', 'LINE の効果'], ['payments', 'お支払い'], ['checkout','お会計']],
   salon: [['overview', '概要'], ['customers', 'お客さま'], ['staff', styleTerm('salon', 'V29')], ['menu', 'メニュー'], ['route', '経路と LINE'], ['cancel', 'キャンセル'], ['payments', 'お支払い']],
   consult: [['overview', '概要'], ['staff', '担当者'], ['kinds', '面談の種類'], ['funnel', '流入と成果'], ['time', '時間帯'], ['cancel', '取消と無断'], ['payments', 'お支払い']],
   lesson: [['overview', '概要'], ['classes', '出席とクラス'], ['retention', '継続と退会'], ['trial', '体験と入会'], ['teachers', '講師'], ['line', 'LINE の効果'], ['payments', 'お支払い']],
@@ -332,6 +422,7 @@ const cell = (m?: StyleMetric | number | null) => {
 
 export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics: StyleAnalyticsData }, tab: string, names: Record<string, string>): StyleAnalytics {
   const tabs = TABS[style].map(([id, label]) => ({ id, label }))
+  if(style==='restaurant'&&tab==='checkout')return checkoutAnalytics(s.analytics.checkout,tabs)
   if (tab === 'payments') return paymentAnalytics(s, tabs)
   const a = s.analytics
   const pm = (a.periodMetrics as Record<string, StyleMetric> | undefined) ?? s.metrics

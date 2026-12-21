@@ -68,7 +68,7 @@ test.each([0, 1])('existing store value %s and metadata win over repeated answer
   storeChoice(enabled);
   const before = rows();
   expect((await save(1, { booking: configured(!enabled) })).status).toBe(200);
-  expect((await save(2, { booking: configured(!!enabled) }, 'ec')).status).toBe(200);
+  expect((await save(2, { booking: configured(!!enabled) }, 'restaurant')).status).toBe(200);
   expect((await save(3, { booking: configured(!enabled) })).status).toBe(200);
   expect(rows()).toEqual(before);
 });

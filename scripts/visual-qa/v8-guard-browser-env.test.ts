@@ -16,7 +16,15 @@ function stubBrowser(options: { fontsReady?: boolean } = {}) {
   let initFn: ((arg: unknown) => void) | null = null
   let initArg: unknown = null
   let fixedAt: unknown = null
+  const routes: Array<{ matcher: unknown; handler: unknown }> = []
   const page = {
+    route: async (matcher: unknown, handler: unknown) => {
+      calls.push('route')
+      routes.push({ matcher, handler })
+    },
+    close: async () => {
+      calls.push('close')
+    },
     clock: {
       setFixedTime: async (when: unknown) => {
         calls.push('setFixedTime')
@@ -45,18 +53,25 @@ function stubBrowser(options: { fontsReady?: boolean } = {}) {
   }
   return {
     calls,
+    routes,
     fixedTime() {
       return fixedAt instanceof Date ? fixedAt.toISOString() : fixedAt
     },
-    runInit(store: Record<string, string>) {
+    runInit(store: Record<string, string>, iframe = false) {
       if (!initFn) throw new Error('合言葉が置かれていない')
       const g = globalThis as Record<string, unknown>
+      const prevWindow = g['window']
+      const browserWindow: { top?: unknown } = {}
+      browserWindow.top = iframe ? {} : browserWindow
+      g['window'] = browserWindow
       const prev = g['localStorage']
       g['localStorage'] = { setItem: (k: string, v: string) => { store[k] = v } }
       try {
         initFn(initArg)
       } finally {
         g['localStorage'] = prev
+        if (prevWindow === undefined) delete g['window']
+        else g['window'] = prevWindow
       }
     },
     browser: {
@@ -86,6 +101,14 @@ describe('ガードの撮影準備', () => {
     expect(store['lh_csrf']).toBe('visual-qa-csrf')
   })
 
+  it('見本のiframeには偽ログインと選択中アカウントを置かない', async () => {
+    const stub = stubBrowser()
+    await openPage(stub.browser, { baseUrl: 'http://127.0.0.1:4310', route: '/settings/customer-look', width: 1440 })
+    const store: Record<string, string> = {}
+    stub.runInit(store, true)
+    expect(store).toEqual({})
+  })
+
   it('フォントなし環境でも落とさない', async () => {
     const stub = stubBrowser({ fontsReady: false })
     const page = await openPage(stub.browser, { baseUrl: 'http://127.0.0.1:4310', route: '/friends', width: 1152, stable: true })
@@ -104,5 +127,26 @@ describe('ガードの撮影準備', () => {
     await openPage(stub.browser, { baseUrl: 'http://127.0.0.1:4310', route: '/friends', width: 1152 })
     expect(stub.calls).not.toContain('setFixedTime')
     expect(stub.calls).toContain('evaluate:fonts')
+  })
+
+  it('店のスタイルの読みを差し替える口を、画面を開く前に置く', async () => {
+    const stub = stubBrowser()
+    await openPage(stub.browser, { baseUrl: 'http://127.0.0.1:4310', route: '/ec-commerce', width: 1440 })
+    expect(stub.routes).toHaveLength(1)
+    const matcher = stub.routes[0].matcher as (url: URL) => boolean
+    expect(matcher(new URL('http://127.0.0.1:8788/api/dashboard/style?accountId=a'))).toBe(true)
+    expect(matcher(new URL('http://127.0.0.1:8788/api/friends'))).toBe(false)
+    const routeAt = stub.calls.indexOf('route')
+    const gotoAt = stub.calls.findIndex(call => call.startsWith('goto:'))
+    expect(routeAt).toBeGreaterThanOrEqual(0)
+    expect(routeAt).toBeLessThan(gotoAt)
+  })
+
+  it('開く途中で失敗したらページを閉じて失敗を返す', async () => {
+    const stub = stubBrowser()
+    const page = await stub.browser.newPage() as Record<string, unknown>
+    page.goto = async () => { throw new Error('goto failed') }
+    await expect(openPage(stub.browser, { baseUrl: 'http://127.0.0.1:4310', route: '/friends', width: 1152 })).rejects.toThrow('goto failed')
+    expect(stub.calls).toContain('close')
   })
 })

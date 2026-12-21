@@ -4,7 +4,7 @@
  * 下書きの決めごとは 管理画面（column-form）と同じ。節の並びと保存の口を見る。
  */
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const role = vi.hoisted(() => ({ value: 'owner' as string | null }))
@@ -43,7 +43,9 @@ describe('コラムを書く V8', () => {
     }
     expect(screen.getByText('LINEでの見え方')).toBeTruthy()
     expect(screen.getByText('この画面でできないこと')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '下書きを保存' })).toBeTruthy()
+    const footer = container.querySelector('[data-template-region="footer"]') as HTMLElement | null
+    expect(footer).not.toBeNull()
+    expect(within(footer!).getByRole('button', { name: '下書きを保存' })).toBeTruthy()
   })
 })
 

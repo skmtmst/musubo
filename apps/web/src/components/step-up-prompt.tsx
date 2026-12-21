@@ -3,6 +3,7 @@
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import React, { useCallback, useState } from 'react'
 import { api, ApiError, type StepUpPurpose } from '@/lib/api'
+export { isStepUpRequired } from '@/lib/api/transport/errors'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
 import StepUpDialog from '@/components/shared/step-up-dialog'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -15,10 +16,6 @@ export type StepUpRequest = {
   retry: (token: string) => Promise<void>
 }
 
-/** STEP_UP_REQUIRED で止まったか。401/428 両方でこの code が来る。 */
-export function isStepUpRequired(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'STEP_UP_REQUIRED'
-}
 
 /*
  * R503: 入力上限（429）は回数制限と待ち時間の案内にする。

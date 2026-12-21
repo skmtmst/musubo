@@ -112,3 +112,37 @@ it('全文を開く操作が別にある群は重複するTab停止を作らず�
   rerender(<TruncatedTextFocus.Provider value={true}><TruncatedText value={value} /></TruncatedTextFocus.Provider>)
   expect(screen.getByText(value).tabIndex).toBe(0)
 })
+
+describe('全文を別に渡す（fullText）', () => {
+  it('表示は value のまま、文字そのものの吹き出しと読み上げに fullText を出す。渡さなければ今までどおり value', () => {
+    const { rerender } = render(<TruncatedText value="そのほかの操作" fullText="そのほかの操作（future.unknown_action）" />)
+    const text = screen.getByText('そのほかの操作')
+    expect(text.getAttribute('title')).toBe('そのほかの操作（future.unknown_action）')
+    expect(text.getAttribute('aria-label')).toBe('そのほかの操作（future.unknown_action）')
+    rerender(<TruncatedText value="個人情報の表示" />)
+    const plain = screen.getByText('個人情報の表示')
+    expect(plain.getAttribute('title')).toBe('個人情報の表示')
+    expect(plain.getAttribute('aria-label')).toBeNull()
+  })
+})
+
+describe('全文を別に渡す（fullText）のキーボード操作', () => {
+  it('省略していなくても、fullText があればキーボードで焦点を当てて吹き出しを開ける', () => {
+    render(<TruncatedText value="そのほかの操作" fullText="そのほかの操作（future.unknown_action）" />)
+    const text = screen.getByText('そのほかの操作')
+    expect(text.getAttribute('tabindex')).toBe('0')
+    act(() => { text.focus() })
+    expect(document.activeElement).toBe(text)
+    expect(screen.getByRole('tooltip').textContent).toBe('そのほかの操作（future.unknown_action）')
+    act(() => { text.blur() })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('fullText を渡さず省略もしていないときは、今までどおり焦点を当てず吹き出しも開かない', () => {
+    render(<TruncatedText value="個人情報の表示" />)
+    const text = screen.getByText('個人情報の表示')
+    expect(text.getAttribute('tabindex')).toBeNull()
+    act(() => { fireEvent.focus(text) })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+})

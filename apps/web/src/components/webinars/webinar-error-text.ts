@@ -24,7 +24,7 @@ const WEBINAR_ERROR_TEXT: Record<string, string> = {
   ctas_required: '案内ボタンのカードが必要です。',
   too_many_ctas: '案内ボタンのカードは20件までです。',
   form_id_required: 'フォームを選んでください。',
-  form_not_found: '選んだフォームが見つかりません。',
+  form_not_found: 'このフォームは使えません。一覧を読み直して選び直してください。',
   form_inactive: '選んだフォームは停止中です。',
   form_inactive_or_missing: 'フォームが無効か見つかりません。',
   form_account_mismatch: '別のアカウントのフォームは使えません。',
@@ -44,6 +44,6 @@ export function webinarErrorText(error: unknown, fallback: string): string {
   const code = error instanceof ApiError
     ? error.code
     : extractApiErrorCode(error instanceof Error ? error.message : String(error))
-  if (code && WEBINAR_ERROR_TEXT[code]) return WEBINAR_ERROR_TEXT[code]
+  if (code && Object.prototype.hasOwnProperty.call(WEBINAR_ERROR_TEXT, code)) return WEBINAR_ERROR_TEXT[code]
   return fallback
 }

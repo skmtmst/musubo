@@ -137,7 +137,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
     try {
       const result = await api.tags.list({ accountId: ownerAccountId })
       if (request !== tagRequestRef.current || ownerId !== tagScopeRef.current.friendId || ownerAccountId !== tagScopeRef.current.accountId) return
-      if (result.success) setAvailableTags(result.data)
+      if (result.success) setAvailableTags(result.data.filter(tag => (tag.status ?? 'active') === 'active' && tag.manualAssignmentAllowed !== false))
       else setTagError('タグを読み込めませんでした')
     } catch {
       if (request !== tagRequestRef.current) return
@@ -183,20 +183,26 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
   /* ★V8 mAbif：配信の受け取り（段と右の引き出し）と、会員ランクの1行。 */
   const consents = useDeliveryConsents(friendId)
   const [consentOpen, setConsentOpen] = useState(false)
-  const [rankLine, setRankLine] = useState<string | null>(null)
+  const [rankRetry, setRankRetry] = useState(0)
+  const [rankState, setRankState] = useState<{ key: string; status: 'loading' | 'ready' | 'error'; name: string | null } | null>(null)
+  const rankKey = JSON.stringify([selectedAccountId, friendId])
+  const visibleRank = rankState?.key === rankKey ? rankState : null
   useEffect(() => {
     if (!selectedAccountId) return
     let alive = true
+    setRankState({ key: rankKey, status: 'loading', name: null })
     void memberRanksApi.friend(selectedAccountId, friendId).then((response) => {
-      if (!alive || !response.success) return
+      if (!alive) return
+      if (!response.success) throw new Error('rank unavailable')
       const current = (response.data as { current?: { name?: string } | null } | null)?.current
-      setRankLine(current?.name ? `会員ランク：${current.name}` : null)
-    }).catch(() => undefined)
+      setRankState({ key: rankKey, status: 'ready', name: current?.name ?? null })
+    }).catch(() => { if (alive) setRankState({ key: rankKey, status: 'error', name: null }) })
     return () => { alive = false }
-  }, [selectedAccountId, friendId])
+  }, [selectedAccountId, friendId, rankKey, rankRetry])
   return (
   <><CustomerInfoRail><aside className={styles.summary} data-design="Left" data-friend-profile-panel>
     <CustomerInfoPanel
+      accountId={friend.lineAccountId}
       friendId={friendId}
       fields={fields}
       includeDiningFields={accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant'}
@@ -217,7 +223,8 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
           : <span className={`${styles.memo} ${styles.faint}`}>タグはありません</span>}
         {<PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={() => void openTagEditor()}>＋ 追加</PermissionGatedButton>}
       </div></> },
-        { key: 'mileage', label: 'マイル', action: <TextLink inline href={`/mileage/friends/detail?id=${encodeURIComponent(friendId)}`}>詳細を見る</TextLink>, content: <>{mileageStatus === 'error' ? (
+        /* マイルを使っていない店は、失敗や読み直し・マイル画面への入口を出さず、使っていないとだけ伝える。 */
+        { key: 'mileage', label: 'マイル', action: mileageStatus === 'disabled' ? undefined : <TextLink inline href={`/mileage/friends/detail?id=${encodeURIComponent(friendId)}`}>詳細を見る</TextLink>, content: mileageStatus === 'disabled' ? <p className={`${styles.memo} ${styles.faint}`}>マイルは使っていません</p> : <>{mileageStatus === 'error' ? (
         <p className={`${styles.memo} ${styles.faint}`}>
           マイルを読み込めませんでした
           <button type="button" className={styles.retry} onClick={() => void data.loadMileage()}>もう一度読み込む</button>
@@ -229,9 +236,9 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
             マイル使える{mileage?.balanceSource === 'ec' ? '（ECと同期）' : mileage && mileage.pending > 0 ? `・確定待ち ${formatNumber(mileage.pending)}` : ''}
           </span>
         </div>
-      )}{mileageStatus === 'ready' && mileage?.balanceSource === 'ec' ? <p className={styles.memo}>会員ランク：{mileage.ecRank ?? '未設定'}（ECと同期）</p> : mileageStatus === 'ready' && mileage?.balanceSource !== 'ec' && rankLine ? <p className={styles.memo}>{rankLine}</p> : null}</> },
-        { key: 'delivery', label: '配信の受け取り', action: <Button variant="text" size="inline" actionWording onClick={() => setConsentOpen(true)}>{perms.manage ? '変える' : '見る'}</Button>, content: <DeliveryConsentSummary status={consents.status} rows={consents.rows} /> },
-        { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <Button variant="text" size="inline" href="/rich-menus">変える</Button> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>変える</Button>, content: <>{richMenuStatus === 'error' ? (
+      )}{mileageStatus === 'ready' && mileage?.balanceSource === 'ec' ? <p className={styles.memo}>会員ランク：{mileage.ecRank ?? '未設定'}（ECと同期）</p> : mileageStatus === 'ready' && mileage?.balanceSource !== 'ec' && selectedAccountId ? visibleRank?.status === 'error' ? <p className={`${styles.memo} ${styles.faint}`}>会員ランクを読み込めませんでした <Button variant="text" size="inline" onClick={() => setRankRetry(value => value + 1)}>もう一度読み込む</Button></p> : visibleRank?.status === 'ready' && visibleRank.name ? <p className={styles.memo}>{`会員ランク：${visibleRank.name}`}</p> : null : null}</> },
+        { key: 'delivery', label: '配信の受け取り', action: <Button variant="text" size="inline" actionWording onClick={() => setConsentOpen(true)} disabled={consents.status !== 'ready'} disabledReason={consents.status === 'error' ? '読み直してから開いてください。' : '読み込み中です。'}>{perms.manage ? '変更する' : '見る'}</Button>, content: <DeliveryConsentSummary status={consents.status} rows={consents.rows} onRetry={() => consents.reload()} /> },
+        { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <TextLink inline href="/rich-menus">変更する</TextLink> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>変更する</Button>, content: <>{richMenuStatus === 'error' ? (
         <p className={`${styles.memo} ${styles.faint}`}>
           読み込めませんでした
           <button type="button" className={styles.retry} onClick={() => void data.loadRichMenu()}>もう一度読み込む</button>
@@ -277,7 +284,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
         </section>
       </div>}
     />
-  </aside></CustomerInfoRail><DeliveryConsentDrawer open={consentOpen} friendId={friendId} friendName={realName || friend.displayName} friendAccountId={friend.lineAccountId ?? null} selectedAccountId={selectedAccountId} rows={consents.rows} canEdit={perms.manage} onClose={() => setConsentOpen(false)} onSaved={consents.reload} />
+  </aside></CustomerInfoRail><DeliveryConsentDrawer open={consentOpen} friendId={friendId} friendName={realName || friend.displayName} friendAccountId={friend.lineAccountId ?? null} selectedAccountId={selectedAccountId} rows={consents.rows} canEdit={perms.manage} status={consents.status} onRetry={() => consents.reload()} onClose={() => setConsentOpen(false)} onSaved={consents.reload} />
     <SaveErrorScope errors={saveErrors}><Dialog open={tagDialogOpen && perms.editSupport} title="タグを編集" designWidth={480} busy={tagBusy} error={tagError} confirmLabel="保存する" onConfirm={() => void saveTags()} onCancel={() => setTagDialogOpen(false)}>
       <div className={styles.dialogBody} data-friend-tag-editor>
         {availableTags.map((tag) => <Checkbox key={tag.id} checked={selectedTagIds.includes(tag.id)} disabled={tagBusy} onCheckedChange={(checked) => setSelectedTagIds((current) => checked ? [...current, tag.id] : current.filter((id) => id !== tag.id))}>{tag.name}</Checkbox>)}
@@ -312,6 +319,12 @@ export default function OverviewTab({
   scenarioNotice: string
 }) {
   const { upcoming, upcomingStatus, mileageStatus, mileageInsights, mileageConnections } = data
+  const upcomingLock = useRef(false)
+  const retryUpcoming = async () => {
+    if (upcomingLock.current) return
+    upcomingLock.current = true
+    try { await data.loadUpcoming() } finally { upcomingLock.current = false }
+  }
   const nextDelivery = upcoming?.nextAutoDelivery ?? null
   const deliveryFailed = upcomingStatus === 'error' || !!upcoming?.nextAutoDeliveryError
   const bookingFailed = upcomingStatus === 'error' || !!upcoming?.nextBookingError
@@ -356,7 +369,7 @@ export default function OverviewTab({
             valueText={upcoming?.nextBooking && !upcoming.nextBookingError ? formatDay(upcoming.nextBooking.startsAt).replace(/（.）$/, '') : undefined}
             detail={bookingFailed ? '読み込めませんでした' : upcoming?.nextBooking ? '' : upcoming ? '予定なし' : ''}
             help={upcoming?.nextBooking && !bookingFailed ? `${upcoming.nextBooking.title}・${formatDay(upcoming.nextBooking.startsAt)}` : undefined}
-            onRetry={bookingFailed ? () => void data.loadUpcoming() : undefined}
+            onRetry={bookingFailed ? () => void retryUpcoming() : undefined}
           />
         </KpiBand>
 
@@ -370,11 +383,11 @@ export default function OverviewTab({
             <DetailLoading />
           ) : deliveryFailed ? (
             <Notice tone="danger" className={styles.secNoteNoticePlacement} >配信予定を読み込めませんでした
-              <Button variant="text" size="inline" type="button" onClick={() => void data.loadUpcoming()} data-notice-inline-action>もう一度読み込む</Button></Notice>
+              <Button variant="text" size="inline" type="button" onClick={retryUpcoming} data-notice-inline-action>もう一度読み込む</Button></Notice>
           ) : nextDelivery ? (
             <IconRow
               surface="card"
-              href={nextDelivery.kind === 'scenario' ? `/scenarios/detail?id=${encodeURIComponent(nextDelivery.id)}` : `/reminders/detail?id=${encodeURIComponent(nextDelivery.id)}`}
+              href={nextDelivery.kind === 'booking_reminder' ? `/booking/bookings/detail?id=${encodeURIComponent(nextDelivery.id)}` : nextDelivery.kind === 'scenario' ? `/scenarios/detail?id=${encodeURIComponent(nextDelivery.id)}` : `/reminders/detail?id=${encodeURIComponent(nextDelivery.id)}`}
               icon={nextDelivery.kind === 'scenario' ? <Workflow size={16} aria-hidden /> : <Bell size={16} aria-hidden />}
               title={<TruncatedText value={String(nextDelivery.name ?? '')} />}
               end={`${formatDateTime(nextDelivery.scheduledAt)} に送信予定`}
@@ -391,6 +404,8 @@ export default function OverviewTab({
           title="同じ人としてつながる情報"
           sub={<>{mileageStatus === 'loading' || mileageStatus === 'idle'
                 ? 'つながり情報を読み込んでいます…'
+                : mileageStatus === 'disabled'
+                  ? 'マイルを使っていないため、つながり情報は表示しません。'
                 : mileageStatus === 'error'
                   ? <>つながり情報を読み込めませんでした<button type="button" className={styles.retry} onClick={() => void data.loadMileage()}>もう一度読み込む</button></>
                   : mileageInsights && mileageInsights.accountCount > 1

@@ -1177,7 +1177,7 @@ describe('#678 実DOMへマウントした画面全体', () => {
     expect(screen.getByText('運用者へのお知らせ 0')).toBeTruthy()
   })
 
-  it('今日・この30日は送信履歴の数（取り込み累計やLINE集計の合計ではない）', async () => {
+  it('今日・過去30日は送信履歴の数（取り込み累計やLINE集計の合計ではない）', async () => {
     fixture.settings.mockResolvedValue({ success: true, data: [setting()] })
     // 取り込みは5件・LINE集計の合計は9件でも、行には出さない。
     fixture.overview.mockResolvedValue({
@@ -1210,8 +1210,8 @@ describe('#678 実DOMへマウントした画面全体', () => {
     render(<LineNotificationsPage />)
 
     await waitFor(() => expect(screen.getByRole('button', { name: '「注文受付」が起きたときの内容を編集' })).toBeTruthy())
-    // 板 ：行は「この30日」だけ（送信履歴の7通）。「今日」の列は置かない。
-    // 数カード「この30日」も同じ7通。
+    // 板 ：行は「過去30日」だけ（送信履歴の7通）。「今日」の列は置かない。
+    // 数カード「過去30日」も同じ7通。
     // V8は数字と単位を別要素へ出す。表と数カードの両方の実データを守る。
     expect(screen.getByRole('table', { name: '顧客へのお知らせ' }).textContent).toContain('7')
     const number = document.querySelector('[data-kpi-number]')

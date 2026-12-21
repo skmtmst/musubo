@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { DEFAULT_TENANT_ID, FEATURE_IDS } from '@line-crm/shared';
+import { DEFAULT_TENANT_ID, FEATURE_IDS, featureIsRequired } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import type { StaffRole } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
@@ -318,7 +318,9 @@ describe('feature off impact check', () => {
       const features = Object.fromEntries(FEATURE_IDS.map((feature) => [feature, false]));
       const { status, body } = await postImpact(testDb, { expectedVersion: 0, features });
       expect(status).toBe(200);
-      const expectedOffs = FEATURE_IDS.filter((feature) => !DEFAULT_DISABLED_FEATURES.has(feature));
+      // 消せない機能（友だち追加URL）はオフが届いてもオンのままなので、遷移の対象にならない。
+      const expectedOffs = FEATURE_IDS.filter((feature) => !DEFAULT_DISABLED_FEATURES.has(feature) && !featureIsRequired(feature));
+      expect(expectedOffs).not.toContain('inflow_tracking');
       expect(body.data.impacts).toHaveLength(expectedOffs.length);
       expect(new Set(
         (body.data.impacts as Array<{ feature: string }>).map((impact) => impact.feature),
@@ -705,10 +707,8 @@ describe('feature off impact check', () => {
         (body.data.impacts as Array<{ feature: string; items: Array<{ targetType: string; count: number; ids: string[] }> }>)
           .map((impact) => [impact.feature, impact.items]),
       );
-      expect(byFeature.inflow_tracking).toEqual(expect.arrayContaining([
-        expect.objectContaining({ targetType: '公開中の計測リンク', count: 1, ids: ['tl-1'] }),
-        expect.objectContaining({ targetType: '公開中の流入経路', count: 1, ids: ['er-1'] }),
-      ]));
+      // 友だち追加URL（inflow_tracking）は消せない機能。オフを送っても止まらないので、影響確認にも出ない。
+      expect(byFeature.inflow_tracking).toBeUndefined();
       expect(byFeature.photo_review).toEqual([
         expect.objectContaining({ targetType: '審査待ちの写真', count: 1, ids: ['ps-1'] }),
       ]);

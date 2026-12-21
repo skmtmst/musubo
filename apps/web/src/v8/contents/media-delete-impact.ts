@@ -4,7 +4,7 @@ import { mediaUsageKindText } from './media-usage-display'
 import { formatDateTime, formatNumber } from '@/lib/format'
 
 /**
- * メディアを消したときの影響（設計 `YfTfJ` 15-1-C／契約 #610）。
+ * メディア削除時の影響表示ロジック。
  *
  * **消せるかどうかを画面が推測しない。** 使用先は7種類（テンプレート・
  * 一斉配信・リッチメニュー・シナリオ・コラム・イベント・ウェビナー）に

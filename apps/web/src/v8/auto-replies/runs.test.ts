@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { matchesFilter, periodFrom, statusView } from './runs'
 
 describe('自動応答の実行結果（nWmLg）', () => {
-  it('期間「今月」は月の初日から、「この7日」「この30日」は今日を含めて数える', () => {
+  it('期間「今月」は月の初日から、「過去7日」「過去30日」は今日を含めて数える', () => {
     const now = new Date('2026-10-06T06:00:00Z') // 日本時間10月6日15時
     expect(periodFrom('month', now)).toBe('2026-10-01')
     expect(periodFrom('last7', now)).toBe('2026-09-30')

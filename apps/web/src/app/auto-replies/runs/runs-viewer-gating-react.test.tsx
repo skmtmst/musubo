@@ -5,8 +5,6 @@
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const runsMock = vi.hoisted(() => vi.fn())
@@ -261,16 +259,24 @@ describe('R530 実行結果の出し分け（役割×操作）', () => {
   })
 })
 
-/*
- * 変更の可否は共通の出し分け（useStaffRole・canManageRole）で決める。上の描画の試験が
- * 役割ごとに押して見る。403 の権限の説明は auto-reply-runs-retry.test.tsx が見る。
- * ここは手元の保存値で決める古い形に戻さない見張りだけ。
- */
-const PAGE = readFileSync(join(__dirname, '../../../v8/auto-replies/runs.tsx'), 'utf8')
-
-describe('R530 実行結果の出し分け契約', () => {
-  it('変更の可否を手元の保存値で決めない', () => {
-    expect(PAGE).not.toContain("localStorage.getItem('lh_staff_role')")
+describe('実行結果の出し分け契約', () => {
+  it('localStorage の役割偽装を信用せず、サーバ権限が閲覧者なら再試行・停止を出さない', async () => {
+    const store = new Map<string, string>([['lh_staff_role', 'owner']])
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+      removeItem: (k: string) => { store.delete(k) },
+    })
+    try {
+      staffMeMock.mockResolvedValue({ success: true, data: { role: 'staff' } })
+      await renderPage()
+      await openMenu()
+      const items = [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent ?? '')
+      expect(items.some((t) => t.includes('もう一度試す') || t.includes('再試行'))).toBe(false)
+      expect(items.some((t) => t.includes('ルールを停止'))).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

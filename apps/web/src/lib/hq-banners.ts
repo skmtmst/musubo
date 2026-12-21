@@ -28,9 +28,13 @@ export interface BannerUsageBucket {
   remaining: number
 }
 
+/** 月の上限の決め方。accounts はLINEアカウント数に比例、trial はトライアル中、exempt は運営用。 */
+export type BannerLimitBasis = 'accounts' | 'trial' | 'exempt'
+
 export interface BannerUsage {
-  month: BannerUsageBucket
-  today: BannerUsageBucket
+  month: BannerUsageBucket & { basis?: BannerLimitBasis; accountCount?: number | null }
+  /** 今日作った枚数。1日の上限は無い。 */
+  today: { used: number }
   paused: boolean
   pausedReason: string | null
   /** 課金の状態（トライアル終了・解約）で止まっているか。理由は blockedReason。 */
@@ -348,17 +352,21 @@ export function usageRefusal(usage: BannerUsage | null, needed: number): string 
   if (needed > usage.month.remaining) {
     return `今月の生成上限（${usage.month.limit}枚）に達します（残り ${usage.month.remaining}枚・必要 ${needed}枚）`
   }
-  if (needed > usage.today.remaining) {
-    return `今日の生成上限（1日 ${usage.today.limit}枚）に達します（残り ${usage.today.remaining}枚・必要 ${needed}枚）`
-  }
   return null
 }
 
-/** 下部追従バーの左に出す文。「今月の残り 108枚・今日の残り 22枚。この生成で 2枚使います」 */
+/** 下部追従バーの左に出す文。「今月の残り 108枚。この生成で 2枚使います」 */
 export function usageStatusText(usage: BannerUsage | null, needed: number): string {
   if (!usage) return '利用量を確認しています…'
-  const base = `今月の残り ${usage.month.remaining}枚・今日の残り ${usage.today.remaining}枚`
+  const base = `今月の残り ${usage.month.remaining}枚`
   return needed > 0 ? `${base}。この生成で ${needed}枚使います` : base
+}
+
+/** 数値カード「今月の残り」の下の文。「上限 90枚（3アカウント）・1/1 に戻る」 */
+export function monthLimitDetail(usage: BannerUsage): string {
+  const { limit, basis, accountCount } = usage.month
+  const note = basis === 'trial' ? '（トライアル中）' : basis === 'accounts' && accountCount ? `（${accountCount}アカウント）` : ''
+  return `上限 ${limit}枚${note}・${nextMonthResetLabel()} に戻る`
 }
 
 /** 数値カード「今月の残り」の札。上限に対する残りの割合。 */

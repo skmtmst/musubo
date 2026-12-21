@@ -16,12 +16,16 @@ export function useInsertReferences(accountId: string | null) {
     if (!accountId) return
     void requestTemplateReferences({ accountId, load: loadTemplateReferences, generation: current, currentGeneration: () => generation.current }).then(result => {
       if (result !== null) setLoaded({ scope: requestScope, references: result === 'failed' ? EMPTY_REFERENCES : result, state: result === 'failed' ? 'failed' : 'ready' })
+    }).catch(() => {
+      if (current === generation.current) setLoaded({ scope: requestScope, references: EMPTY_REFERENCES, state: 'failed' })
     })
     return () => { generation.current = current + 1 }
   }, [accountId, requestScope])
   return loaded.scope === requestScope ? loaded : { accountId, references: EMPTY_REFERENCES, state: accountId ? 'loading' as const : 'idle' as const }
 }
 
+/** 札の名前の表。共通情報を読み終えたときだけ、一覧に無いキーを「名前なし」と言い切れる。 */
 export function useInsertTokenNames(accountId: string | null) {
-  return referenceTokenNames(useInsertReferences(accountId).references)
+  const { references, state } = useInsertReferences(accountId)
+  return { ...referenceTokenNames(references), varsComplete: state === 'ready' }
 }

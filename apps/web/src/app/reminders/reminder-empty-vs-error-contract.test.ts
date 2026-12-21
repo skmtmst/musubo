@@ -1,50 +1,81 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-
-const HERE = dirname(fileURLToPath(import.meta.url))
-/* 完全切り替え：管理画面 の page.tsx は捨て、V8 の list-v8.tsx を見る。 */
-const LIST = readFileSync(new URL('../../v8/reminders/list.tsx', import.meta.url), 'utf8')
-const LIST_STATE = readFileSync(
-  join(HERE, '..', '..', 'components', 'shared', 'list-state.tsx'),
-  'utf8',
-)
-
-/**
- * リマインダ一覧の「無い」と「読めない」（設計 `dC0yg` 7-1-J）。
- *
- * **失敗を「ありません」と言わない。** 上に「読み込めませんでした」を
- * 出しているのに、一覧の中で「ありません。作成してください」と並ぶと、
- * **登録済みのものが消えたように読める。**
- *
- * **言い方は共通部品から引く。** 画面ごとに書くと、同じ事故が画面に
- * よって違う言葉になる。ここは「リマインダの読み込みに失敗しました。
- * もう一度お試しください。」で、ほかの画面は「表示できませんでした」だった。
+// @vitest-environment happy-dom
+/*
+ * リマインダ一覧の共通フォルダ欄（権限別）と共通 ListState のエラー報告案内を実描画で確かめる。
  */
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ListState, { PRESETS } from '@/components/shared/list-state'
+
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
+})
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/reminders',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: null, loading: false }),
+}))
+
+import RemindersPage from './page'
+
+const response = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+
+let staffRole = 'owner'
+
+beforeEach(() => {
+  staffRole = 'owner'
+  document.documentElement.dataset.theme = 'v8'
+  const store = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+    key: (i: number) => [...store.keys()][i] ?? null,
+    get length() { return store.size },
+  })
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    if (url.pathname === '/api/staff/me') return response({ success: true, data: { role: staffRole } })
+    if (url.pathname === '/api/folders') return response({ success: true, data: [], unfiledCount: 0 })
+    if (url.pathname === '/api/list-stats') return response({ success: true, data: { reminders: { total: 0, active: 0, waiting: 0, sentThisMonth: 0, failed: 0 } } })
+    if (url.pathname === '/api/reminders') return response({ success: true, data: { items: [], total: 0, limit: 20 } })
+    return response({ success: true, data: {} })
+  }))
+})
+
+afterEach(() => {
+  cleanup()
+  delete document.documentElement.dataset.theme
+  vi.unstubAllGlobals()
+})
+
 describe('リマインダ一覧の空と失敗', () => {
-  it('一覧のフォルダ欄を共通パネルの統一幅で表示する', () => {
-    expect(LIST).toContain('FolderPanel')
-    // 追加の窓は共通のフォルダの列（ManagedFolderPanel）が変えてよい人にだけ出す。
-    expect(LIST).toMatch(/<ManagedFolderPanel[\s\S]*?canManage=\{canEdit\}/)
-    expect(LIST).not.toContain('lg:grid-cols-[13rem_minmax(0,1fr)]')
+  it('一覧のフォルダ欄を共通パネルで表示し、閲覧のみではフォルダ追加をロックする', async () => {
+    const ownerView = render(React.createElement(RemindersPage))
+    await screen.findByText('まだリマインダがありません')
+    expect(document.querySelector('aside[data-shared-part="folder-column"] aside[aria-label="フォルダ"]')).not.toBeNull()
+    const ownerAdd = screen.getByRole('button', { name: /フォルダを追加/ })
+    expect(ownerAdd.getAttribute('aria-disabled')).not.toBe('true')
+    ownerView.unmount()
+
+    staffRole = 'viewer'
+    render(React.createElement(RemindersPage))
+    await screen.findByText('まだリマインダがありません')
+    const viewerAdd = screen.getByRole('button', { name: /フォルダを追加/ })
+    expect(viewerAdd.getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('共通部品が、直らないときの行き先を持っている', () => {
-    // 「もう一度お試しください」だけだと、押し直しても直らないとき詰まる。
-    expect(LIST_STATE).toContain('再読み込みしても直らない場合はエラー報告へ。')
-    // 画面から読めるように出ていること（`export` を外すと引けなくなる）。
-    expect(LIST_STATE).toMatch(/export const PRESETS/)
-  })
-
-  it('3つの状態を言い分ける', () => {
-    // 読めない / そもそも0件 / 絞り込みで0件 は、運用者にとって意味が違う。
-    // 見える文言で言い分ける。ページ上の帯は出さず、1枚だけにまとめる。
-    // 空の一覧は共通部品（修正案 D-2）。絞り込みで0件は「条件に合うものがありません」を部品が出す。
-    expect(LIST).toContain('<EmptyList')
-    expect(LIST).toContain('filtered={filterActive}')
-    expect(LIST).toContain('まだリマインダがありません')
-    expect(LIST).toContain('リマインダを読み込めませんでした')
-    expect(LIST).toContain('onClick={reminderList.retry}')
+  it('共通部品が直らないときの行き先を持ち、PRESETS から参照できる', () => {
+    expect(PRESETS.error.description).toContain('再読み込みしても直らない場合はエラー報告へ。')
+    render(React.createElement(ListState, { kind: 'error', onRetry: () => {} }))
+    expect(document.body.textContent).toContain('読み込めていないため件数は分かりません。')
+    expect(document.body.textContent).toContain('管理者にお問い合わせください。')
+    expect(screen.getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
   })
 })

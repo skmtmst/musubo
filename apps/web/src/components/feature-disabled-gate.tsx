@@ -32,6 +32,18 @@ export function FeatureDisabledScreen({ featureId }: { featureId?: string }) {
 }
 
 /**
+ * 左のメニューに項目が無いのに、画面まるごとが1つの機能に属するもの（その下の画面も含む）。
+ * メニューから機能を引けないと、機能オフ（403 FEATURE_DISABLED）を画面が「権限がありません」と出してしまう。
+ */
+const UNLISTED_PAGE_FEATURES: ReadonlyArray<readonly [string, string]> = [
+  ['/line-notifications', 'line_notifications'],
+]
+
+export function unlistedPageFeature(pathname: string): string | undefined {
+  return UNLISTED_PAGE_FEATURES.find(([prefix]) => pathname === prefix || pathname.startsWith(`${prefix}/`))?.[1]
+}
+
+/**
  * URLを直接開いた場合も、ページ固有の失敗表示へ落とさず本文を差し替える。
  * 通常の403はイベントが来ないため、各画面の従来の権限案内を保つ。
  */
@@ -58,7 +70,7 @@ export default function FeatureDisabledGate({ children }: { children: React.Reac
       const detail = (event as CustomEvent<FeatureDisabledEventDetail>).detail
       // 必須画面の補助APIがオフでも画面全体を閉じない。
       // 任意機能の画面では、その画面自身の機能だけを案内する。
-      const pageFeature = menuItemForPath(pathname)?.featureKey
+      const pageFeature = menuItemForPath(pathname)?.featureKey ?? unlistedPageFeature(pathname)
       if (!pageFeature || detail?.featureId !== pageFeature) return
       if (detail?.accountId != null && detail.accountId !== selectedAccountId) return
       if (detail?.featureContext && (detail.featureContext.generation !== context.current?.generation

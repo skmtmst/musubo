@@ -1,57 +1,56 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 /*
-  上の帯の「開店準備 N/9」の札（承認済み Pen
-  /Users/masatosakamoto/Documents/musubo-course-media-upload-20261110.pen
-  枠 02 (C5i3rw) の IJocF / XzDt5）と、その札から初回ポップアップを開き直す合図。
+  上の帯の「開店準備 N/M」の札から、開店準備の初回ポップアップを開き直す合図
+  （承認済み Pen 枠 02 (C5i3rw) の足の注記どおり）。
 
-  帯（AppTopBar）はダッシュボードの親にあるので、React の文脈では値を上へ渡せない。
-  左メニューの畳む合図（SIDEBAR_TOGGLE_EVENT）と同じ作りで、窓の合図でつなぐ。
-  札を出すのは値を出した画面の間だけ。関係ない画面で「はじめにやること」を読み直さない。
+  札は全画面の帯にあり、ポップアップはダッシュボードにある。帯は画面の親なので値を上へ渡せず、
+  左メニューの畳む合図と同じく窓の合図でつなぐ。ダッシュボード以外で押したときは、
+  「開き直す」の印を残してダッシュボードへ移り、ポップアップが出たときに印を受け取って開く。
 */
 
-export type SetupChipState = { accountId: string; done: number; total: number }
-
-export const SETUP_CHIP_EVENT = 'lh:v8:setup-chip'
 export const SETUP_CHIP_REOPEN_EVENT = 'lh:v8:setup-chip-reopen'
+const PENDING_KEY = 'lh:v8:setup-chip-reopen-pending'
 
-let current: SetupChipState | null = null
+type ReopenDetail = { accountId: string | null }
 
-export function readSetupChip(): SetupChipState | null {
-  return current
+/** 札を押した。ダッシュボードにいれば、出ているポップアップがその場で開き直す（同じ店のときだけ）。 */
+export function requestSetupChipReopen(accountId: string | null): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<ReopenDetail>(SETUP_CHIP_REOPEN_EVENT, { detail: { accountId } }))
 }
 
-/** 画面が値を出す（`null` で札を下げる）。同じ値なら合図を出さない。 */
-export function publishSetupChip(next: SetupChipState | null): void {
-  const same = current === next
-    || (current && next && current.accountId === next.accountId && current.done === next.done && current.total === next.total)
-  if (same) return
-  current = next
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(SETUP_CHIP_EVENT))
+/** ダッシュボードへ移ってから開き直すための印を、押した店の ID 付きで残す（同じタブの中だけ）。 */
+export function markSetupChipReopenPending(accountId: string): void {
+  try { window.sessionStorage.setItem(PENDING_KEY, accountId) } catch { /* 保存できない端末では、移った先で札をもう一度押す */ }
 }
 
-/** 札を押した。値を出した画面が受けて、初回ポップアップを開き直す。 */
-export function requestSetupChipReopen(): void {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(SETUP_CHIP_REOPEN_EVENT))
+/**
+ * 印を受け取る。店が決まる前（accountId が無い）は印を残して待つ。
+ * 店が決まったら、押した店と同じなら消して開く・違えば消して開かない。
+ */
+export function consumeSetupChipReopenPending(accountId: string | null | undefined): boolean {
+  if (!accountId) return false
+  try {
+    const pending = window.sessionStorage.getItem(PENDING_KEY)
+    if (pending === null) return false
+    window.sessionStorage.removeItem(PENDING_KEY)
+    return pending === accountId
+  } catch { return false }
 }
 
-export function useSetupChipState(): SetupChipState | null {
-  const [state, setState] = useState<SetupChipState | null>(null)
+/** ポップアップの側：札の合図（その場で押された・移る前に押された）を、今の店のものだけ受け取る。 */
+export function useSetupChipReopen(accountId: string | null, onReopen: () => void): void {
   useEffect(() => {
-    const read = () => setState(readSetupChip())
-    read()
-    window.addEventListener(SETUP_CHIP_EVENT, read)
-    return () => window.removeEventListener(SETUP_CHIP_EVENT, read)
-  }, [])
-  return state
-}
-
-export function useSetupChipReopen(onReopen: () => void): void {
+    if (consumeSetupChipReopenPending(accountId)) onReopen()
+  }, [accountId, onReopen])
   useEffect(() => {
-    const handle = () => onReopen()
+    const handle = (event: Event) => {
+      const target = (event as CustomEvent<ReopenDetail>).detail?.accountId ?? null
+      if (accountId && target === accountId) onReopen()
+    }
     window.addEventListener(SETUP_CHIP_REOPEN_EVENT, handle)
     return () => window.removeEventListener(SETUP_CHIP_REOPEN_EVENT, handle)
-  }, [onReopen])
+  }, [accountId, onReopen])
 }

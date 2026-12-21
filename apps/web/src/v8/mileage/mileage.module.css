@@ -134,9 +134,6 @@
   align-items: center;
   gap: var(--tpl-toolbar-gap);
 }
-.narrowFolder { width: var(--tpl-narrow-folder-w); }
-.narrowFolder :global(*) { max-width: 100%; }
-.narrowFolder :global(button) { width: 100%; }
 .narrowSearch { width: var(--tpl-ml-search-w); }
 .spacer { flex: 1 1 0; }
 
@@ -578,16 +575,6 @@
 .dlgPersonSub { margin: 0; }
 
 /* 友だちのマイル詳細。 */
-.backLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tpl-ml-back-gap);
-  width: fit-content;
-  color: var(--color-action);
-  font-size: var(--text-label);
-  text-decoration: none;
-}
-.backLink:hover { text-decoration: underline; }
 .historyTools {
   display: flex;
   align-items: center;
@@ -670,6 +657,7 @@
   display: flex;
   justify-content: flex-end;
   margin-top: var(--tpl-sub-gap);
+  font-size: var(--text-caption);
 }
 
 

@@ -2,6 +2,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
   background: var(--color-canvas);
   white-space: nowrap;
   cursor: pointer;
@@ -42,6 +43,9 @@
 }
 
 .v6-filter-chip__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
 }
 
@@ -104,7 +108,8 @@
 /* 道具の文字は13/500。選択は色を増やさず面の違いで伝える。 */
 :root .v6-filter-chip { font-size: var(--polish-control-text); font-weight: var(--polish-control-weight); outline-color: var(--color-control-border); box-shadow: none; background: var(--color-canvas); }
 :root .v6-filter-chip:not([aria-pressed='true']):hover:not(:disabled) { background: var(--polish-control-hover); }
-:root .v6-filter-chip__icon svg { width: var(--polish-icon-control); height: var(--polish-icon-control); }
+:root .v6-filter-chip__icon svg { display: block; width: var(--polish-icon-control); height: var(--polish-icon-control); }
+:root svg.v6-filter-chip__icon { display: block; }
 
 :root .v6-filter-chip { padding-block: 0; }
 

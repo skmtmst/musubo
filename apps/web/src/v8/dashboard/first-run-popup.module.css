@@ -103,6 +103,12 @@
 /* 一言はPCの言い方を既定にして、スマホ幅だけ枠02bの短い言い方へ差し替える。 */
 .leadSp { display: none; }
 
+/* 説明の下の1行（スタイルの入口）。説明とは一段離し、別の情報と分かるようにする。 */
+.styleLine {
+  display: flex;
+  margin-block-start: var(--space-8);
+}
+
 /* 一覧 LcMa3: 縦 gap4 */
 .rows {
   display: flex;

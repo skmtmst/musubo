@@ -7,7 +7,8 @@ import {
   type MusuboIndividualQuote, type MusuboPriceSchedule,
 } from '@line-crm/shared'
 import ListState from '@/components/shared/list-state'
-import { PageFrame } from '@/components/templates/page-frame'
+import TargetMissing from '@/components/shared/target-missing'
+import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { api, type OpsApplication } from '@/lib/api'
 import IndividualQuoteEditor, { type QuoteMailPreview } from './individual-quote-editor'
 import QuoteDeliveryReview from './quote-delivery-review'
@@ -93,7 +94,12 @@ export default function IndividualQuoteFlow() {
     if (!result.success) throw new Error(result.error)
   }
 
-  return <PageFrame kind="detail" standalone>
+  /* 申込の id が無い直開きは、読み込みの失敗ではなく「どの申込か決まっていない」と案内して一覧へ戻す。 */
+  if (!applicationId) return <PageFrame kind="detail" standalone><PageHeading title="個別見積もり" />
+    <TargetMissing kind="unspecified" title="見積もりを作る申込が指定されていません" description="申込アカウントの一覧から、見積もりを作る申込を選び直してください。" backHref="/ops/applications" backLabel="申込アカウントへ" />
+  </PageFrame>
+
+  return <PageFrame kind="detail" standalone>{loading || error || !application || !quote ? <PageHeading title="個別見積もり" /> : null}
     {loading ? <ListState kind="loading" title="個別見積もりを読み込んでいます" />
       : error || !application || !quote ? <ListState kind="error" title="個別見積もりを表示できませんでした" onRetry={() => void load()} />
         : sendingQuote ? <QuoteDeliveryReview applicationId={applicationId} quote={sendingQuote} />

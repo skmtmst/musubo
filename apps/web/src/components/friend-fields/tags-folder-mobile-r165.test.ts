@@ -1,25 +1,84 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import FolderPanel from '@/components/shared/folder-panel'
+import { FolderManagementDialog } from '@/components/shared/managed-folder-panel'
 
-const page = readFileSync(resolve(process.cwd(), 'src/v8/tags/tags-tab.tsx'), 'utf8')
-const panel = readFileSync(resolve(process.cwd(), 'src/components/shared/folder-panel.tsx'), 'utf8')
+const mocks = vi.hoisted(() => ({
+  tagsList: vi.fn(async () => ({ success: true as const, data: [] })),
+  tagGroupsList: vi.fn(async () => ({
+    success: true as const,
+    data: [{ id: 'g-1', name: 'VIP', color: '#087a3e', accountId: 'acc-1' }],
+  })),
+  listStats: vi.fn(async () => ({ success: false as const, error: 'none' })),
+}))
 
-describe('R165 狭い画面のフォルダ管理導線', () => {
-  it('畳まれたフォルダ選択から同じ管理操作を開ける', () => {
-    expect(page).toContain("value: '__manage_folders__', label: 'フォルダを管理'")
-    expect(page).toContain("next === '__manage_folders__' ? setManageFoldersOpen(true) : setFolder(next)")
-    expect(page).toContain('<FolderManagementDialog open={manageFoldersOpen} rows={folderRows}')
-    const dialog = readFileSync(resolve(process.cwd(), 'src/components/shared/managed-folder-panel.tsx'), 'utf8')
-    expect(dialog).toContain('title="フォルダを管理"')
-    expect(dialog).toContain('<FolderPanel')
-    expect(page.match(/rows=\{folderRows\}/g)).toHaveLength(2)
-    for (const action of ['onEdit:', 'onMoveUp:', 'onMoveDown:', 'onDelete:']) expect(page).toContain(action)
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/tags',
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      tags: { ...actual.api.tags, list: mocks.tagsList },
+      tagGroups: { ...actual.api.tagGroups, list: mocks.tagGroupsList },
+      listStats: { ...actual.api.listStats, get: mocks.listStats },
+    },
+  }
+})
+
+import TagsTab from '@/v8/tags/tags-tab'
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('狭い画面のフォルダ管理導線', () => {
+  it('狭幅のフォルダ選択から管理ダイアログを開き、編集・並替・削除の操作を出せる', async () => {
+    render(React.createElement(TagsTab, { accountId: 'acc-1', canEdit: true, narrow: true, csvOpen: false, onCsvClose: () => {} }))
+    const folderTrigger = await screen.findByRole('button', { name: 'フォルダ' })
+    fireEvent.click(folderTrigger)
+    const manageOption = await screen.findByRole('option', { name: 'フォルダを管理' })
+    fireEvent.click(manageOption.querySelector('button') ?? manageOption)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('フォルダを管理')
+    expect(dialog.textContent).toContain('VIP')
   })
 
-  it('フォルダの操作ボタンはホバーがない画面でも使える', () => {
-    expect(panel).toContain('aria-label={`フォルダ「${row.label}」の操作`}')
-    expect(panel).not.toContain('invisible group-hover:visible')
-    expect(panel).toContain('onClick={() => setOpenMenuId((current) => (current === row.id ? null : row.id))}')
+  it('フォルダの操作ボタンはホバーなしでも押せてメニューを開閉できる', () => {
+    const onEdit = vi.fn()
+    const onDelete = vi.fn()
+    render(React.createElement(FolderPanel, {
+      rows: [{ id: 'g-1', label: 'VIP', count: 2, color: '#087a3e', onEdit, onDelete }],
+      selected: '__all__',
+      onSelect: () => {},
+    }))
+    const menuBtn = screen.getByRole('button', { name: 'フォルダ「VIP」の操作' })
+    expect(menuBtn.className).not.toContain('invisible')
+    fireEvent.click(menuBtn)
+    expect(screen.getAllByRole('menuitem').length).toBeGreaterThan(0)
+    fireEvent.click(menuBtn)
+    expect(screen.queryByRole('menu')).toBeNull()
+
+    cleanup()
+    render(React.createElement(FolderManagementDialog, {
+      open: true,
+      onClose: () => {},
+      rows: [{ id: 'g-1', label: 'VIP', count: 2, color: '#087a3e', onEdit, onDelete }],
+    }))
+    expect(screen.getByRole('dialog', { name: 'フォルダを管理' })).toBeTruthy()
   })
 })

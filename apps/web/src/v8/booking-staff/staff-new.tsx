@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import ImageUploader from '@/components/shared/image-uploader'
@@ -49,7 +51,7 @@ export default function StaffNewV8() {
   const router = useRouter()
   // /booking/staff/new はメニューの接頭辞に当たらず上部バーが空になるため、画面名を明示する。
   usePageTitle('予約スタッフを登録')
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上の帯のパンくずで戻る。 */
   usePageCrumbs([{ label: '予約設定', href: '/booking/menus?tab=staff' }])
   const [name, setName] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -63,7 +65,7 @@ export default function StaffNewV8() {
   const [nominationFee, setNominationFee] = useState('0')
   const [menus, setMenus] = useState<BookingMenu[]>([])
   const [offered, setOffered] = useState<Set<string>>(new Set())
-  // N-411 本人勤務: 登録と同時にログインユーザーへひも付けられるようにする。
+  // 本人勤務機能のため、登録と同時にログインユーザーへひも付けられるようにする。
   const [staffMemberId, setStaffMemberId] = useState('')
   const [members, setMembers] = useState<StaffMember[]>([])
   // 右のスマホの見本に出す、登録済みの担当。
@@ -72,7 +74,7 @@ export default function StaffNewV8() {
   const [staffPreviewLoading,setStaffPreviewLoading]=useState(true)
   const [staffPreviewRetry,setStaffPreviewRetry]=useState(0)
   /**
-   * R310: 登録は済んだが担当メニューの設定が残っているスタッフのID。
+   * 登録は済んだが担当メニューの設定が残っているスタッフのID。
    * ここにIDがある間は createStaff を二度と呼ばず、残りの割当だけをやり直す。
    */
   const [createdStaffId, setCreatedStaffId] = useState<string | null>(null)
@@ -84,14 +86,14 @@ export default function StaffNewV8() {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
-  // R310: 控えた登録済みIDは作ったアカウントのもの。切替後は使い回さない。
+  // 控えた登録済みIDは作成元アカウントのものなので、アカウント切替後は使い回さない。
   useEffect(() => {
     setCreatedStaffId(null)
     createdInput.current = null
     setSaving(false)
   }, [selectedAccountId])
 
-  /* R578: 担当メニューの取得失敗と本当の0件を言い分ける。失敗しても入力は残る。 */
+  /* 担当メニューの取得失敗と本当の0件を区別して表示する。失敗しても入力は残す。 */
   const [menusLoading, setMenusLoading] = useState(true)
   const [menusError, setMenusError] = useState<unknown>(null)
   const [menusReloadKey, setMenusReloadKey] = useState(0)
@@ -135,7 +137,12 @@ export default function StaffNewV8() {
       .list()
       .then((res) => {
         if (!alive) return
-        if (res.success) setMembers(res.data.filter((m) => m.isActive))
+        if (!res.success) {
+          setMembersError(new Error(res.error || 'ログインユーザーを読み込めませんでした'))
+          setMembersLoading(false)
+          return
+        }
+        setMembers(res.data.filter((m) => m.isActive))
         setMembersError(null)
         setMembersLoading(false)
       })
@@ -151,7 +158,10 @@ export default function StaffNewV8() {
 
   /* 見本の取得失敗と空を分ける。登録中の入力は残して読み直す。 */
   useEffect(() => {
-    if (!selectedAccountId) return
+    if (!selectedAccountId) {
+      setStaffPreviewLoading(false)
+      return
+    }
     let alive = true
     setStaffPreviewError(false)
     setStaffPreviewLoading(true)
@@ -168,7 +178,7 @@ export default function StaffNewV8() {
     }
   }, [selectedAccountId,staffPreviewRetry])
 
-  // N-411: 予約スタッフ登録は 'booking.settings' の実効 permission 必須。
+  // 予約スタッフ登録は 'booking.settings' の実効 permission を必要とする。
   const canManageStaff = usePermissionAccess('booking.settings')
   const staffLockedReason = usePermissionLockReason(canManageStaff)
 
@@ -239,7 +249,7 @@ export default function StaffNewV8() {
     setSaveError(null)
     setFieldErrors({})
     try {
-      // R310: 割当だけ失敗して戻ってきた再試行では、スタッフを作り直さない。
+      // 割当だけ失敗して戻ってきた再試行では、スタッフを重複作成せず既存IDを更新する。
       let staffId = createdStaffId
       if (staffId == null) {
         const res = await bookingApi.createStaff(accountId, parsed.value)
@@ -323,12 +333,12 @@ export default function StaffNewV8() {
           contentDisabled={saving} contentLabel="登録するスタッフ"
           previewLabel="予約画面での見え方を見る" previewTitle="予約画面での見え方"
           preview={<>
-            {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
-            <CardHeader size="stacked" title="予約画面での見え方" />
+            <PreviewFirst preview={<><CardHeader size="stacked" title="予約画面での見え方" />
             {staffPreviewError ? <ListState kind="error" title="担当の見本を読み込めませんでした" onRetry={() => setStaffPreviewRetry(value => value + 1)} /> : null}
             <PhoneStaffStep menu={previewMenu} staff={previewStaff} draft={draftStaff} designationFree={designationFree}
-              status={menusLoading || staffPreviewLoading ? 'loading' : menusError || staffPreviewError ? 'error' : 'ready'} />
-            {previewUrl ? null : <Notice tone="info">このアカウントには予約画面のURLがまだありません</Notice>}
+              status={menusLoading || staffPreviewLoading ? 'loading' : menusError || staffPreviewError ? 'error' : 'ready'} /></>}>{previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
+
+            {previewUrl ? null : <Notice tone="info">このアカウントには予約画面のURLがまだありません</Notice>}</PreviewFirst>
           </>}
           footerActions={<>
             <Button href="/booking/menus?tab=staff">キャンセル</Button>
@@ -383,9 +393,9 @@ export default function StaffNewV8() {
               error={menusError} onRetry={() => setMenusReloadKey(value => value + 1)} />
             : menus.length === 0 ? <Notice tone="info" action={<Button variant="text" size="inline" href="/booking/menus">メニューへ →</Button>}>まだメニューがありません。先に予約設定の「メニュー」から登録してください。</Notice>
             : <Field label="予約を受けられるメニュー" required error={fieldErrors.menus && offered.size === 0 ? fieldErrors.menus : undefined}>
-                <EntitySelect aria-label="予約を受けられるメニュー" noun="予約メニュー" size="full" values={[...offered]}
+                <EntitySelect kind="booking_menu" aria-label="予約を受けられるメニュー" noun="予約メニュー" size="full" values={[...offered]}
                   onChange={(ids) => setOffered(new Set(ids))} invalid={!!fieldErrors.menus && offered.size === 0}
-                  options={menus.map(m => ({ value: m.id, label: m.name, description: `${m.duration_minutes}分・${priceLabel(m)}` }))} />
+                  options={menus.map(m => ({ ...entityOptionMetadata(m), value: m.id, label: m.name, description: `${m.duration_minutes}分・${priceLabel(m)}` }))} />
               </Field>}
           </Card>
 

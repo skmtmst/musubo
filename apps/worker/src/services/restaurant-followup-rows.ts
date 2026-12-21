@@ -8,7 +8,7 @@ const initialRows: Record<RestaurantFollowupTrigger, { offset: number; message: 
   post_visit: { offset: 180, message: '本日はご来店ありがとうございました。またのお越しをお待ちしています。' },
   review_request: { offset: 1440, message: 'よろしければ口コミの投稿をお願いします。' },
   waitlist_invited: { offset: 0, message: 'お席のご用意ができました。ご案内します。\nこの時間で予約する：{{var.waitlist_book_url}}\n今回は見送る：{{var.waitlist_decline_url}}' },
-  anniversary_before: { offset: -10080, message: 'もうすぐ記念日ですね。お祝いのご用意はいかがですか。' },
+  anniversary_before: { offset: -10080, message: 'もうすぐお誕生日ですね。お祝いのご用意はいかがですか。' },
 };
 export function restaurantFollowupInitialValues(trigger:RestaurantFollowupTrigger){return {...initialRows[trigger]};}
 export function isRestaurantFollowupTrigger(value: unknown): value is RestaurantFollowupTrigger {
@@ -34,7 +34,7 @@ function initialMessage(trigger: RestaurantFollowupTrigger) {
   const message=initialRows[trigger].message;
   if(trigger!=='reservation_24h')return {type:'text',content:message};
   // 予約確認の返事を本文の編集で失わないよう、既存の前日確認と同じ導線を持つ。
-  return {type:'flex',content:JSON.stringify({type:'bubble',body:{type:'box',layout:'vertical',contents:[{type:'text',text:message,wrap:true}]},footer:{type:'box',layout:'vertical',contents:[
+  return {type:'flex',content:JSON.stringify({type:'bubble',body:{type:'box',layout:'vertical',contents:[{type:'text',text:message,wrap:true}]},footer:{type:'box',layout:'vertical',spacing:'sm',contents:[
     {type:'button',action:{type:'postback',label:'行きます',data:'{{var.restaurant_going}}'}},
     {type:'button',action:{type:'postback',label:'変更したい',data:'{{var.restaurant_change}}'}},
     {type:'button',action:{type:'postback',label:'取り消す',data:'{{var.restaurant_cancel}}'}},

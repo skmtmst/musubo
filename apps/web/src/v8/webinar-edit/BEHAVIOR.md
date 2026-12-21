@@ -25,7 +25,8 @@
 - ③CTA：`ctas`／`saveCtas`、申込フォームの候補 `/api/forms?account_id=`、申込フォームの保存 `saveEditor({ registrationFormId, expectedUpdatedAt })`。
   409（版の食い違い）は同時編集の帯（pvimJ）：「違いを比べる」（最新の editor と ctas を読み直して並べる）・「最新を読み込んで続ける」。
 - ④通知：`notifications`／`saveNotifications`、視聴後の動き `actions`／`saveActions`、本文・取れないとき `saveEditor({ actionTemplateBody, missingResultPolicy })`、テスト `testNotifications`。
-- ⑤確認：`publishValidation`、ページのテスト `testPublicPage`、通知のテスト `testNotifications`、公開 `publish` → `/webinars/published?id=`。
+- ⑤確認：`publishValidation`（公開に要るものを読むだけ。一覧は出さない・C05）、通知のテスト `testNotifications`（右の［テストを送る］）、公開 `publish` → `/webinars/published?id=`。
+  ［この版を公開］は読み込み中と閲覧のみのとき以外は押せる。足りない物（動画・申込フォーム・案内ボタン・配信枠・通知の重なり・参照先）があれば、押したときに「このままでは公開できません：…」を赤字で出す。通知のテスト送信と公開ページの確認は公開の条件にしない（2026-12-15 承認）。
 - 参加者：`participants`（50件ずつ・`nextCursor` で続き・分類で絞り込み）、CSV `participantsCsvUrl`。
 - 分析：CSV の権限を `participants(limit 1)` で確かめてから CSV の口を出す。視聴者コメント `userComments`。
 - コメント演出：`comments`／`saveComments`（秒の順に並べて保存・200件まで・JSON の貼り付け）。
@@ -68,3 +69,8 @@
 - プレビューは入力に連動し、動画なしには再生の見本を、空のCTAには仮のボタンを作らない。設定済み動画の視聴計測は既存の説明で伝える。
 - 公開前の既存の説明に動画・公開・配信枠・申込数をまとめる。申込を読めていないときは「—」、0人は0人とし、動画・枠がない理由も残す。
 - 比較のカードにはボタンの言葉も出す。最新が未取得なら「無し」とせず「—」を出し、自分の未保存の時刻はそのまま比較する。
+
+- 動画の登録情報を読み込めないときは、設定済みの動画を保持して知らせ、その場で動画情報だけを読み直せる。
+
+- 保存時の入力不足（Lark c615fc48・案A）：入力不足だけでは保存ボタンを無効にしない。共通 Button の `missingInput` で、押した後に「保存できません。〜」を表示し、既存の欄チェックで赤枠と最初の不足欄への移動を行う。入力を直すと赤枠と不足の表示を消す。権限・保存中・読み込み失敗・競合の制限と、自動保存の条件は維持する。
+- 新規ウェビナーの公開ページURL末尾は空欄なら自動採番を維持する。入力済みで形式が不正なときは「保存できません」と赤枠・URL欄への移動を出す（2026-12-16確認）。

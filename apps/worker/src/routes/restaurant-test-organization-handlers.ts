@@ -1,3 +1,4 @@
+import { reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { parseReservationFilter } from './restaurant-reservation-filter.js';
@@ -17,13 +18,14 @@ import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { processBookingWaitlists } from '../services/waitlist-tick.js';
 import { dbFor } from '../services/db-router.js';
 import { issueRestaurantIntakeAddress, listRestaurantIntakeAddresses, RestaurantIntakeConfigurationError } from '../services/restaurant-email-intake.js';
+import { loadStoreMediaEmailImportStates } from '../services/restaurant-media-email-import.js';
 import { issueLineAccessToken, LineTokenIssueError } from '../services/token-refresh.js';
 import { fetchBotProfile } from '../lib/bot-profile.js';
-import { restaurantTestEnabled } from '../lib/environment-features.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds } from '../services/restaurant-booking.js';
 import { restaurantChannelState, restaurantDayBounds } from '../services/restaurant-channels.js';
+import { listMediaVerifications, startMediaVerification } from '../services/restaurant-media-verification.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import { tenantHasFeaturePack } from '../services/tenant-features.js';
+import { restaurantAccessMode, hasPastRestaurantAccess, isPastRestaurantReservationRoute } from '../services/tenant-features.js';
 import { organizationFor, tenantId, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo, publicOrganization, selectedRestaurantStore, organizationByTenantId, authenticatedTenantId, RESTAURANT_TERMS_DOCUMENT_KEY, RESTAURANT_TERMS_DOCUMENT_VERSION, ensureOrganizationForAuthenticatedTenant, updateSelectedRestaurantStore, lineConnectionMessage, validateStoreLineAccount } from './restaurant-test-definition.js';
 import type { Context, Next } from 'hono';
 
@@ -46,34 +48,31 @@ export const onError_route_2 = (error: Error, c: Context<Env>) => {
   throw error;
 };
 
-export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
+export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.get('restaurantPastAccess')&&!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
 
 export const use__api_restaurant_test__4 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
   // Google の各ルートは専用の旗・ログイン・統括・アカウントの guard で守る。
   if (c.req.path.startsWith('/api/restaurant-test/google/')) return next();
-  if (!restaurantTestEnabled(c.env)) {
-    return c.json({ success: false, error: 'Not found' }, 404);
-  }
-
-  const staffTenant = c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
-  // 統括に飲食店機能パックが付いていない場合、環境が無効な場合と同じ404で
-  // 返す。機能の存在自体を、権限が無い呼び出し元に漏らさないため。
-  if (!(await tenantHasFeaturePack(dbFor(c.env), staffTenant, 'restaurant'))) {
+  const selectedAccount = accountId(c);
+  const mode = await restaurantAccessMode(c, selectedAccount);
+  const past = !mode && selectedAccount ? await hasPastRestaurantAccess(c, selectedAccount) : false;
+  if ((!mode && !past) || (past && !isPastRestaurantReservationRoute(c.req.path, c.req.method, c.req.query('excludeReservationId')))) {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
 
   const requestedTenant = tenantId(c);
-  if (requestedTenant && requestedTenant !== staffTenant) {
+  if (requestedTenant && requestedTenant !== authenticatedTenantId(c)) {
     return c.json({ success: false, error: 'この統括を操作する権限がありません' }, 403);
   }
 
   // 既存の account_id の可視範囲検査を維持する。
-  const selectedAccount = accountId(c);
   if (!selectedAccount) return next();
   const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
   if (!scope.ids.includes(selectedAccount)) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
+  if (mode === 'account' || past) c.set('restaurantScopedAccountId', selectedAccount);
+  if (past) c.set('restaurantPastAccess', true);
   return next();
 };
 
@@ -97,16 +96,18 @@ export const get__api_restaurant_test_stores_7 = async (c: Context<Env, "/api/re
   if (!organization) {
     return c.json({ success: true, data: { organization: null, stores: [] } });
   }
+  const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   const stores = await dbFor(c.env).prepare(`SELECT
       s.*, la.name AS line_account_name,
+      (SELECT token FROM rt_reservation_links WHERE store_id = s.id) AS reservation_token,
       CASE WHEN s.line_account_id IS NULL THEN NULL ELSE (
         SELECT COUNT(*) FROM friends f
         WHERE f.line_account_id = s.line_account_id AND f.is_following = 1
       ) END AS friend_count
     FROM rt_stores s
     LEFT JOIN line_accounts la ON la.id = s.line_account_id
-    WHERE s.organization_id = ?
-    ORDER BY s.name COLLATE NOCASE ASC, s.id ASC`).bind(organization.id)
+    WHERE s.organization_id = ? AND (? IS NULL OR s.line_account_id = ?)
+    ORDER BY s.name COLLATE NOCASE ASC, s.id ASC`).bind(organization.id, scopedAccountId, scopedAccountId)
     .all<RestaurantStoreRow>();
   const withStatuses = await deriveStoreLineStatuses(c, stores.results);
   return c.json({
@@ -129,7 +130,7 @@ export const get__api_restaurant_test_store_context_8 = async (c: Context<Env, "
 };
 
 export const get__api_restaurant_test_terms_agreement_9 = async (c: Context<Env, "/api/restaurant-test/terms-agreement">) => {
-  const organization = hasOrganizationSelector(c)
+  const organization = hasOrganizationSelector(c) && !c.get('restaurantScopedAccountId')
     ? await organizationFor(c, { ignoreSession: true })
     : await organizationByTenantId(c, authenticatedTenantId(c));
   if (!organization) {
@@ -207,7 +208,7 @@ export const post__api_restaurant_test_stores_id_select_11 = async (c: Context<E
   const store = await dbFor(c.env, storeId).prepare(
     'SELECT id, organization_id, name, status FROM rt_stores WHERE id = ? LIMIT 1',
   ).bind(storeId).first<SelectedRestaurantStore & { status: string }>();
-  if (!store || store.organization_id !== organization.id) {
+  if (!store || store.organization_id !== organization.id || (c.get('restaurantScopedAccountId') && store.id !== organization.scopedStoreId)) {
     return c.json({ success: false, error: 'この店舗を表示することはできません' }, 403);
   }
   if (store.status === 'archived') {
@@ -247,6 +248,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
   await applyDueRestaurantMenuPrices(dbFor(c.env), organization.id, organization.scopedStoreId ?? undefined);
   const orgId = organization.id;
   const scopedStoreId = organization.scopedStoreId;
+  const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   // 予約台帳の絞り込み（期間・状態）とページ切替。既定は従来どおり先頭300件。
   const reservationFilter = parseReservationFilter(c, orgId, scopedStoreId);
   if (!reservationFilter.ok) return c.json({ success: false, error: reservationFilter.error }, 400);
@@ -258,10 +260,11 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       ORDER BY s.code`).bind(orgId, scopedStoreId, scopedStoreId).all<RestaurantStoreRow>(),
     dbFor(c.env).prepare(`SELECT m.*, sm.name AS loginName, sm.role AS loginRole, sm.access_level AS loginAccessLevel,
       sm.is_active AS loginActive, sm.policy_version AS loginPolicyVersion, sm.account_scope AS loginAccountScope,
-      (SELECT json_group_array(line_account_id) FROM staff_account_scopes WHERE staff_id=m.staff_id) AS loginAccountIdsJson
+      (SELECT json_group_array(line_account_id) FROM staff_account_scopes
+        WHERE staff_id=m.staff_id AND (? IS NULL OR line_account_id=?)) AS loginAccountIdsJson
       FROM rt_memberships m LEFT JOIN staff_members sm ON sm.id=m.staff_id
       WHERE m.organization_id = ? AND (? IS NULL OR m.store_id = ?)
-      ORDER BY m.role, m.staff_name`).bind(orgId, scopedStoreId, scopedStoreId).all(),
+      ORDER BY m.role, m.staff_name`).bind(scopedAccountId, scopedAccountId, orgId, scopedStoreId, scopedStoreId).all(),
     dbFor(c.env).prepare(`SELECT * FROM rt_approval_requests
       WHERE organization_id = ? AND (? IS NULL OR store_id = ?)
       ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'returned' THEN 1 ELSE 2 END,
@@ -269,7 +272,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
     dbFor(c.env).prepare(`SELECT COUNT(*) AS total FROM rt_reservations r
       JOIN rt_stores s ON s.id = r.store_id
       WHERE ${reservationFilter.where}`).bind(...reservationFilter.params).first<{ total: number }>(),
-    dbFor(c.env).prepare(`SELECT r.*, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, t.label AS table_label, m.name AS course_name
+    dbFor(c.env).prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, t.label AS table_label, m.name AS course_name
       FROM rt_reservations r
       JOIN rt_stores s ON s.id = r.store_id
       LEFT JOIN rt_tables t ON t.id = r.table_id
@@ -309,7 +312,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       stores: storesWithLineStatus,
       memberships: memberships.results,
       approvals: approvals.results,
-      reservations: reservations.results,
+      reservations: reservations.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })),
       reservationTotal: reservationTotal?.total ?? 0,
       tables: tables.results,
       inventory: inventory.results.map((slot) => ({ ...slot, total_capacity: tables.results
@@ -320,7 +323,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       reviews: reviews.results,
       posts: posts.results,
       lineFlows: lineFlows.results,
-      items: reservations.results, total: reservationTotal?.total ?? 0, paging: reservationFilter, sort: [{ field: 'starts_at', direction: 'asc' }],
+      items: reservations.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })), total: reservationTotal?.total ?? 0, paging: reservationFilter, sort: [{ field: 'starts_at', direction: 'asc' }],
     }),
   });
 };
@@ -340,20 +343,34 @@ export const post__api_restaurant_test_stores_connect_14 = async (c: Context<Env
   if (!channelId) return inputError(c, { success: false, error: 'チャネルIDを入力してください' }, 400, ["channelId"]);
   if (!channelSecret) return inputError(c, { success: false, error: 'チャネルシークレットを入力してください' }, 400, ["channelSecret"]);
 
-  const organization = await ensureOrganizationForAuthenticatedTenant(c);
-  if (!organization) return c.json({ success: false, error: '統括情報を確認できません' }, 404);
+  const scopedAccountId = c.get('restaurantScopedAccountId');
+  const selectedAccount = scopedAccountId ?? accountId(c);
+  const registered = selectedAccount ? await dbFor(c.env).prepare(`SELECT a.id FROM line_accounts a
+    JOIN account_styles p ON p.line_account_id=a.id
+    WHERE a.id=? AND a.channel_id=? AND COALESCE(a.tenant_id,?)=? AND a.is_active=1 AND a.archived_at IS NULL
+      AND p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL`)
+    .bind(selectedAccount, channelId, DEFAULT_TENANT_ID, authenticatedTenantId(c)).first<{ id: string }>() : null;
+  if (scopedAccountId && !registered) {
+    return inputError(c, { success: false, error: '選択中のLINEアカウントのチャネルIDを入力してください' }, 400, ['channelId']);
+  }
+  const existingOrganization = registered
+    ? await organizationByTenantId(c, authenticatedTenantId(c))
+    : await ensureOrganizationForAuthenticatedTenant(c);
+  if (!existingOrganization && !registered) return c.json({ success: false, error: '統括情報を確認できません' }, 404);
 
   const code = alias || name;
-  const [sameCode, sameChannel] = await Promise.all([
-    dbFor(c.env).prepare(
+  const [sameCode, existingLink] = await Promise.all([
+    existingOrganization && dbFor(c.env).prepare(
       'SELECT 1 AS found FROM rt_stores WHERE organization_id = ? AND code = ? LIMIT 1',
-    ).bind(organization.id, code).first<{ found: number }>(),
-    dbFor(c.env).prepare(
-      'SELECT 1 AS found FROM line_accounts WHERE channel_id = ? LIMIT 1',
-    ).bind(channelId).first<{ found: number }>(),
+    ).bind(existingOrganization.id, code).first(),
+    registered
+      ? dbFor(c.env).prepare('SELECT 1 FROM rt_stores WHERE line_account_id=?').bind(registered.id).first()
+      : dbFor(c.env).prepare('SELECT 1 FROM line_accounts WHERE channel_id=?').bind(channelId).first(),
   ]);
   if (sameCode) return c.json({ success: false, error: '同じ店舗の略称が既に使用されています' }, 409);
-  if (sameChannel) return c.json({ success: false, error: 'このLINE公式アカウントは既に登録されています' }, 409);
+  if (existingLink) return c.json({ success: false, error: registered
+    ? 'このLINE公式アカウントは別の店舗で使用されています'
+    : 'このLINE公式アカウントは既に登録されています' }, 409);
 
   let createdLineAccountId: string | null = null;
   try {
@@ -366,17 +383,28 @@ export const post__api_restaurant_test_stores_connect_14 = async (c: Context<Env
       }, 400, ["channelId","channelSecret"]);
     }
 
-    const lineAccount = await createLineAccount(dbFor(c.env), {
+    const organization = existingOrganization ?? await ensureOrganizationForAuthenticatedTenant(c);
+    if (!organization) return c.json({ success: false, error: '統括情報を確認できません' }, 404);
+    const lineAccount = registered ?? await createLineAccount(dbFor(c.env), {
       channelId,
       name: profile.displayName.trim(),
       channelAccessToken: token.access_token,
       channelSecret,
       tenantId: organization.tenant_id ?? DEFAULT_TENANT_ID,
     }, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY);
-    createdLineAccountId = lineAccount.id;
+    if (!registered) createdLineAccountId = lineAccount.id;
     const storeId = crypto.randomUUID();
-    await dbFor(c.env, storeId).prepare(`INSERT INTO rt_stores
-      (id, organization_id, name, code, capacity, timezone, line_account_id)
+    const db = dbFor(c.env, storeId);
+    const insertStore = `INSERT INTO rt_stores
+      (id, organization_id, name, code, capacity, timezone, line_account_id)`;
+    const result = registered ? await db.prepare(`${insertStore}
+      SELECT ?, ?, ?, ?, 0, 'Asia/Tokyo', a.id FROM line_accounts a
+      JOIN account_styles p ON p.line_account_id=a.id
+      WHERE a.id=? AND a.channel_id=? AND COALESCE(a.tenant_id,?)=?
+        AND a.is_active=1 AND a.archived_at IS NULL
+        AND p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL`)
+      .bind(storeId, organization.id, name, code, registered.id, channelId, DEFAULT_TENANT_ID, authenticatedTenantId(c)).run()
+      : await db.prepare(`${insertStore}
       VALUES (?, ?, ?, ?, 0, 'Asia/Tokyo', ?)`).bind(
         storeId,
         organization.id,
@@ -384,6 +412,7 @@ export const post__api_restaurant_test_stores_connect_14 = async (c: Context<Env
         code,
         lineAccount.id,
       ).run();
+    if (!result.meta.changes) return c.json({ success: false, error: 'LINEアカウントの状態が変わりました。もう一度確認してください' }, 409);
     return c.json({
       success: true,
       data: { store: { id: storeId, name }, lineAccountName: profile.displayName.trim() },
@@ -419,8 +448,9 @@ export const post__api_restaurant_test_stores_connect_14 = async (c: Context<Env
 
 export const post__api_restaurant_test_stores_15 = async (c: Context<Env, "/api/restaurant-test/stores">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
-  const organization = await organizationFor(c);
-  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
+  const scopedAccountId = c.get('restaurantScopedAccountId');
+  const existingOrganization = await organizationFor(c);
+  if (!existingOrganization && !scopedAccountId) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
   const body: {
     name?: unknown;
     code?: unknown;
@@ -448,6 +478,8 @@ export const post__api_restaurant_test_stores_15 = async (c: Context<Env, "/api/
   if (!await validateStoreLineAccount(c, lineAccountId)) {
     return inputError(c, { success: false, error: 'LINEアカウントが正しくありません' }, 400, ["lineAccountId"]);
   }
+  const organization = existingOrganization ?? await ensureOrganizationForAuthenticatedTenant(c);
+  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
 
   const id = crypto.randomUUID();
   try {
@@ -606,24 +638,65 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
   const store = await db.prepare('SELECT timezone FROM rt_stores WHERE id = ?').bind(storeId).first<{ timezone: string }>();
   const [from, to] = restaurantDayBounds(store!.timezone);
   const media = await db.prepare(`SELECT m.id, m.code, m.name, m.is_active,
-    (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND datetime(e.received_at) >= datetime(?) AND datetime(e.received_at) < datetime(?)) AS todayCount,
-    (SELECT MAX(received_at) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id) AS lastReceivedAt,
-    (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.status = 'quarantined') AS unreadableCount
+    (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND datetime(e.received_at) >= datetime(?) AND datetime(e.received_at) < datetime(?)) AS todayCount,
+    (SELECT MAX(received_at) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0) AS lastReceivedAt,
+    (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND e.status = 'quarantined') AS unreadableCount
     FROM rt_media m ORDER BY m.code`).bind(storeId, from, to, storeId, storeId)
     .all<{ id: string; code: string; name: string; is_active: number; todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
-  const data = media.results.map(({ is_active, ...row }) => ({ ...row, receiveMethod: 'email_forward', ...restaurantChannelState(row.lastReceivedAt, is_active === 1) }));
+  // 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに出す。
+  const [importStates, verifications] = await Promise.all([
+    loadStoreMediaEmailImportStates(db, storeId),
+    listMediaVerifications(c.env, storeId),
+  ]);
+  const canSeeSecrets = ['owner', 'admin'].includes(c.get('staff')?.role ?? '');
+  const unsupportedImportState = {
+    emailImportSupported: false,
+    emailImportEnabled: false,
+    emailImportVersion: 0,
+    heldCount: 0,
+    expiringHeldCount: 0,
+    nearestHeldExpiresAt: null as string | null,
+    daysUntilNearestHeldExpiry: null as number | null,
+    overdueCount: 0,
+    upcomingExpiringCount: 0,
+    daysUntilNearestUpcomingHeldExpiry: null as number | null,
+  };
+  const data = media.results.map(({ is_active, ...row }) => {
+    const found = verifications.get(row.id);
+    const verification = found ? { ...found, pin: canSeeSecrets ? found.pin : null, url: canSeeSecrets ? found.url : null } : null;
+    return {
+      ...row,
+      receiveMethod: 'email_forward',
+      verification,
+      ...restaurantChannelState(row.lastReceivedAt, is_active === 1),
+      ...(importStates.get(row.id) ?? unsupportedImportState),
+    };
+  });
   for (const [code, name] of [['restaurant_board', 'レストランボード'], ['reszaiko', 'レス在庫']] as const) {
     const row = await db.prepare(`SELECT COUNT(CASE WHEN datetime(received_at) >= datetime(?) AND datetime(received_at) < datetime(?) THEN 1 END) AS todayCount,
       MAX(received_at) AS lastReceivedAt, COUNT(CASE WHEN status = 'failed' THEN 1 END) AS unreadableCount
       FROM rt_sync_events WHERE store_id = ? AND provider = ?`).bind(from, to, storeId, code)
       .first<{ todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
-    data.push({ id: code, code, name, ...row!, receiveMethod: 'direct', ...restaurantChannelState(row!.lastReceivedAt, true) });
+    data.push({ id: code, code, name, ...row!, receiveMethod: 'direct', verification: null, ...restaurantChannelState(row!.lastReceivedAt, true), ...unsupportedImportState });
   }
   const manual = await db.prepare(`SELECT COUNT(CASE WHEN datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?) THEN 1 END) AS todayCount,
     MAX(created_at) AS lastReceivedAt FROM rt_reservations WHERE store_id = ? AND source IN ('manual', 'phone', 'line') AND inbound_email_id IS NULL`)
     .bind(from, to, storeId).first<{ todayCount: number; lastReceivedAt: string | null }>();
-  data.push({ id: 'manual', code: 'manual', name: '手入力・電話・LINE', ...manual!, unreadableCount: 0, receiveMethod: 'manual', ...restaurantChannelState(manual!.lastReceivedAt, true) });
+  data.push({ id: 'manual', code: 'manual', name: '手入力・電話・LINE', ...manual!, unreadableCount: 0, receiveMethod: 'manual', verification: null, ...restaurantChannelState(manual!.lastReceivedAt, true), ...unsupportedImportState });
   return c.json({ success: true, data });
+};
+
+export const post__api_restaurant_test_media_verifications_id_start_21 = async (c: Context<Env, "/api/restaurant-test/media-verifications/:id/start">) => {
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const organization = await organizationFor(c);
+  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
+  const body: { storeId?: string } = await c.req.json<{ storeId?: string }>().catch(() => ({}));
+  if (!body.storeId || !await storeBelongsTo(c, organization.id, body.storeId)) {
+    return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  }
+  const started = await startMediaVerification(c.env, body.storeId, c.req.param('id'));
+  if (!started) return c.json({ success: false, error: '確認の期限が切れたか、すでに終わっています。画面を読み直してください。' }, 409);
+  return c.json({ success: true });
 };
 
 export const get__api_restaurant_test_inbound_emails_20 = async (c: Context<Env, "/api/restaurant-test/inbound-emails">) => {
@@ -637,9 +710,9 @@ export const get__api_restaurant_test_inbound_emails_20 = async (c: Context<Env,
   const rows = await dbFor(c.env, storeId).prepare(`SELECT e.id, e.store_id AS storeId, e.received_at AS receivedAt,
     e.status, e.quarantine_reason AS reason, m.code AS mediaCode, m.name AS mediaName
     FROM rt_inbound_emails e LEFT JOIN rt_media m ON m.id = e.media_id
-    WHERE e.store_id = ? AND e.status = 'quarantined' ORDER BY e.received_at DESC, e.id LIMIT ? OFFSET ?`)
+    WHERE e.store_id = ? AND e.status = 'quarantined' AND e.is_verification = 0 ORDER BY e.received_at DESC, e.id LIMIT ? OFFSET ?`)
     .bind(storeId, limit, offset).all();
-  const count = await dbFor(c.env, storeId).prepare("SELECT COUNT(*) AS total FROM rt_inbound_emails WHERE store_id = ? AND status = 'quarantined'").bind(storeId).first<{ total: number }>();
+  const count = await dbFor(c.env, storeId).prepare("SELECT COUNT(*) AS total FROM rt_inbound_emails WHERE store_id = ? AND status = 'quarantined' AND is_verification = 0").bind(storeId).first<{ total: number }>();
   const responseItems = rows.results;
   return c.json(buildOffsetListResponse({ success: true, data: responseItems, total: count!.total, items: responseItems, paging: { limit, offset }, sort: [{ field: 'received_at', direction: 'desc' }, { field: 'id', direction: 'asc' }] }));
 };

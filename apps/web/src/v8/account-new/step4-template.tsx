@@ -5,11 +5,7 @@ import { CreateStepColumns } from '@/components/templates/create-step-columns'
 import { STYLE_EXPERIENCE_SCRIPT } from '@/v8/onboarding/style-experience-player'
 import styles from './register.module.css'
 
-/*
- * ★LINE新規追加_v07.pen（2026-10-18承認）④使い方を選ぶ X0pGdw の描画だけ。
- * register.tsx が行数の関所（apps/web/scripts/v8-guard/code-size.mjs）を越えたので
- * 切り出した。登録④の背景画面だけを描き、選択は共通のスタイル体験を使うポップアップで行う。
- */
+/** 登録④の背景画面だけを描き、実際の選択は共通のスタイル体験ダイアログで行う。 */
 export default function Step4Template({ templateKey, onOpen }: {
   templateKey: AccountStyle | ''
   onOpen: () => void
@@ -26,7 +22,7 @@ export default function Step4Template({ templateKey, onOpen }: {
         <h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>使い方のスタイルを選ぶ</h2>
         <p className={styles.asideP}>見本を見て、お店に近いスタイルを選んでください。あとから設定で変更できます。</p>
         {templateKey ? <p className={styles.asideP}>選択中：{STYLE_EXPERIENCE_SCRIPT.styles[templateKey].label}（まだ保存していません）</p> : null}
-        <Button type="button" onClick={onOpen}>スタイルを選ぶ</Button>
+        <Button type="button" onClick={onOpen}>スタイルを選択する</Button>
       </Card>
     </CreateStepColumns>
   )

@@ -3,6 +3,22 @@ import { buildSegmentWhere, parseCondition, type Broadcast } from '@line-crm/db'
 import type { FriendUpcomingItem } from '@line-crm/shared';
 import { computeDedupBroadcastPreview } from '../../services/dedup-broadcast.js';
 
+export async function getBookingReminderUpcomingItems(db: D1Database, friendId: string, accountId: string | null, evaluatedAt: string) {
+  return await db.prepare(`
+    SELECT br.id, b.id AS bookingId, m.name, br.scheduled_at AS scheduledAt
+    FROM booking_reminders br JOIN bookings b ON b.id=br.booking_id
+    JOIN menus m ON m.id=b.menu_id
+    JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
+    WHERE b.friend_id=? AND b.line_account_id=? AND b.status='confirmed'
+      AND b.starts_at>? AND f.is_following=1
+      AND br.status IN ('pending','failed') AND br.retry_count<3
+      AND CASE br.kind WHEN 'day_before' THEN json_extract(b.notification_policy_snapshot,'$.day_before')
+        ELSE json_extract(b.notification_policy_snapshot,'$.hours_before') END IS NOT 0
+    ORDER BY julianday(br.scheduled_at),br.id LIMIT 20
+  `).bind(friendId,accountId,evaluatedAt).all<{id:string;bookingId:string;name:string;scheduledAt:string}>();
+
+}
+
 /** 送信処理と同じ対象条件で、現在この友だちに予約されている配信を読む。 */
 export async function getFriendUpcomingItems(
   db: D1Database, friendId: string, accountId: string | null, evaluatedAt: string,
@@ -42,6 +58,7 @@ export async function getFriendUpcomingItems(
   `).bind(friendId, accountId).all<{
     id: string; reminder_id: string; name: string; scheduledAt: string | null; sentCount: number; totalCount: number;
   }>();
+  const bookingReminders = await getBookingReminderUpcomingItems(db,friendId,accountId,evaluatedAt);
   const runs = await db.prepare(`
     SELECT ar.id, ad.name, ar.resume_at AS scheduledAt
     FROM automation_runs ar JOIN automation_definitions ad ON ad.id = ar.automation_id
@@ -54,6 +71,9 @@ export async function getFriendUpcomingItems(
       href: `/scenarios/detail?id=${encodeURIComponent(row.scenario_id)}` })),
     ...reminders.results.map(row => ({ ...row, kind: 'reminder' as const,
       href: `/reminders/detail?id=${encodeURIComponent(row.reminder_id)}` })),
+    ...bookingReminders.results.map(row => ({id:row.id,kind:'reminder' as const,
+      name:`予約のお知らせ：${row.name}`,scheduledAt:row.scheduledAt,sentCount:0,totalCount:1,
+      href:`/booking/bookings/detail?id=${encodeURIComponent(row.bookingId)}` })),
     ...runs.results.map(row => ({ ...row, kind: 'automation' as const, sentCount: null, totalCount: null,
       href: `/automations/runs?run=${encodeURIComponent(row.id)}` })),
   ];

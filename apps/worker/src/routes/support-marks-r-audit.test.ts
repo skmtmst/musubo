@@ -258,3 +258,42 @@ describe('R544 編集の空名・範囲外の順序は400で止める', () => {
       .toEqual({ o: 10000 });
   });
 });
+
+describe('既定の対応マークは新しいアカウントにだけ作り、利用者が変えたマークを上書きしない', () => {
+  it('既存アカウントで変更したマークは再取得でも維持され、新規アカウントにだけ既定3件を作る', async () => {
+    sqlite.prepare(
+      `INSERT INTO line_accounts (id, name, channel_id, channel_access_token, channel_secret)
+       VALUES ('acc-new', '新規アカウント', 'ch-new', 'token', 'secret')`,
+    ).run();
+    const app = setupApp();
+
+    // 既存アカウントのマークを利用者が名前・色ともに変更する
+    const edited = await app.request(...Object.values(
+      jpatch(`/api/support-marks/mk-own${A}`, { name: '要折り返し', color: '#2563EB' }),
+    ) as [string, RequestInit]);
+    expect(edited.status).toBe(200);
+
+    // 既存アカウントを再取得しても、変更済みマークが上書きされず既定3件も勝手に増えない
+    const existingRes = await app.request(`/api/support-marks${A}`, {
+      headers: { Authorization: `Bearer ${OWNER_KEY}` },
+    });
+    expect(existingRes.status).toBe(200);
+    const existingBody = await existingRes.json() as { data: Array<{ id: string; name: string; color: string }> };
+    expect(existingBody.data.map(m => [m.id, m.name, m.color])).toEqual([
+      ['mk-own', '要折り返し', '#2563EB'],
+      ['mk-def', '既定マーク', '#EF4B55'],
+    ]);
+
+    // マークが0件の新しいアカウントを取得すると既定3件（未対応・対応中・対応済み）だけが作られる
+    const newRes = await app.request('/api/support-marks?lineAccountId=acc-new', {
+      headers: { Authorization: `Bearer ${OWNER_KEY}` },
+    });
+    expect(newRes.status).toBe(200);
+    const newBody = await newRes.json() as { data: Array<{ name: string; color: string }> };
+    expect(newBody.data.map(m => [m.name, m.color])).toEqual([
+      ['未対応', '#ef4444'],
+      ['対応中', '#f97316'],
+      ['対応済み', '#16a34a'],
+    ]);
+  });
+});

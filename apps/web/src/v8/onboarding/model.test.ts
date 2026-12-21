@@ -83,7 +83,7 @@ describe('はじめにやること（Bdfxm）', () => {
   })
 })
 
-describe('開き直したときの保存', () => {
+describe('再度開いたときの保存', () => {
   it('変えた答えだけを送り、予約設定が変わる答えは確かめの文を作る', async () => {
     const { changedAnswers, settingsChanges, isBookingConfirmSample } = await import('./model')
     const saved = { approval: { mode: 'configured' as const, value: 'automatic' }, reminders: { mode: 'configured' as const, value: true } }

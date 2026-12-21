@@ -35,7 +35,7 @@ export default function SegmentedControl<T extends string>({
   id?: string
   selectionMode?: 'buttons' | 'radio'
   invalid?: boolean
-  options: { value: T; label: ReactNode; ariaLabel?: string; title?: string; count?: number | string }[]
+  options: { value: T; label: ReactNode; ariaLabel?: string; title?: string; count?: number | string; disabled?: boolean }[]
   value: T
   onChange: (value: T) => void
   /** 選択中をもう一度押したときだけ解除する。キーボードの移動では解除しない。 */
@@ -76,7 +76,13 @@ export default function SegmentedControl<T extends string>({
 
   const thumbRef = useRef(thumb)
   const queueMeasure = useRef<() => void>(() => {})
+  const skipNextPropMeasure = useRef(false)
   const optionKeys = JSON.stringify(options.map(option => option.value))
+  const hasRichLabel = options.some(option => option.label !== null && typeof option.label === 'object')
+  const optionContentKey = hasRichLabel
+    ? null
+    : JSON.stringify(options.map(option => [option.value, option.label, option.count ?? null, Boolean(option.disabled)]))
+  const optionDependency = hasRichLabel ? options : optionContentKey
 
   // Observe option geometry as well as the root: labels/counts can change at fixed root width.
   useLayoutEffect(() => {
@@ -94,10 +100,11 @@ export default function SegmentedControl<T extends string>({
     }
     const update = () => { if (active) scheduleMeasurement(key, read) }
     queueMeasure.current = update
+    skipNextPropMeasure.current = true
     update()
     const stopObserving = observeElementResize([rootRef.current, ...itemRefs.current].filter((node): node is HTMLDivElement | HTMLButtonElement => node !== null), update)
     const fonts = document.fonts
-    void fonts?.ready.then(update)
+    if (fonts && fonts.status !== 'loaded') void fonts.ready.then(update)
     fonts?.addEventListener?.('loadingdone', update)
     return () => {
       active = false
@@ -109,16 +116,23 @@ export default function SegmentedControl<T extends string>({
   }, [selectedIndex, optionKeys, appearance])
 
   // New labels/counts or presentation changes queue a read, without rebuilding observers.
-  useLayoutEffect(() => { queueMeasure.current() }, [options, selectedIndex, appearance, size, className, disabled, equalWidth, fit, bad])
+  useLayoutEffect(() => {
+    if (skipNextPropMeasure.current) {
+      skipNextPropMeasure.current = false
+      return
+    }
+    queueMeasure.current()
+  }, [optionDependency, selectedIndex, appearance, size, className, disabled, equalWidth, fit, bad])
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (disabled || options.length === 0) return
-    let next: number
-    if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = options.length - 1
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = (selectedIndex + (event.key === 'ArrowRight' ? 1 : -1) + options.length) % options.length
-    else return
+    if (disabled || !['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+    const available = options.flatMap((option, index) => option.disabled ? [] : [index])
+    if (!available.length) return
     event.preventDefault()
+    const current = available.indexOf(selectedIndex)
+    const offset = event.key === 'ArrowLeft' ? -1 : 1
+    const next = event.key === 'Home' ? available[0] : event.key === 'End' ? available.at(-1)!
+      : current < 0 ? available[0] : available[(current + offset + available.length) % available.length]
     onChange(options[next].value)
     itemRefs.current[next]?.focus()
   }
@@ -126,6 +140,7 @@ export default function SegmentedControl<T extends string>({
   return (
     <div
       data-segmented-control
+      data-disabled={disabled || undefined}
       data-sliding={thumb.width > 0 || undefined}
       ref={rootRef}
       id={id ?? field?.controlId}
@@ -149,7 +164,7 @@ export default function SegmentedControl<T extends string>({
             itemRefs.current[index] = el
           }}
           type="button"
-          disabled={disabled}
+          disabled={disabled || option.disabled}
           className={[styles.item, option.value === value ? styles.selected : null]
             .filter(Boolean)
             .join(' ')}

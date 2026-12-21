@@ -15,7 +15,7 @@ const initialRows = [
   ['reservation_created', 0, 'ご予約ありがとうございます。当日のご来店をお待ちしています。'],
   ['reservation_24h', -1440], ['reservation_2h', -120], ['post_visit', 180], ['review_request', 1440],
   ['waitlist_invited', 0, 'お席のご用意ができました。ご案内します。'],
-  ['anniversary_before', -10080, 'もうすぐ記念日ですね。お祝いのご用意はいかがですか。'],
+  ['anniversary_before', -10080, 'もうすぐお誕生日ですね。お祝いのご用意はいかがですか。'],
 ]
 
 export function restaurantFollowupRead(method, pathname) {

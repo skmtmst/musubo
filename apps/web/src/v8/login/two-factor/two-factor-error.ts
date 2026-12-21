@@ -2,14 +2,14 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import { ApiError } from '@/lib/api'
 
 /**
- * 二段階認証の失敗の扱い（R506・R508）。
+ * 二段階認証の失敗時の扱い。
  *
  * page.tsx は default 以外を export できないので、試験で使う関数は
  * このファイルに置き、画面と試験の両方から import する。
  */
 
 /*
- * R506: 通信断の技術文言や予期しない応答本文をそのまま出さない。
+ * 通信断の技術文言や予期しない応答本文をそのまま画面に出さない。
  *
  * fetch の通信断は TypeError（'Failed to fetch' など）で届く。
  * 応答が JSON ではない（障害時の HTML など）と SyntaxError になる。
@@ -38,7 +38,7 @@ function isNetworkFailure(caught: unknown): boolean {
 }
 
 /*
- * R508: 合言葉が使えなくなった確認応答（期限切れ401・回数制限429）。
+ * 合言葉が使えなくなった確認応答（期限切れ401・回数制限429）。
  *
  * サーバーはこのとき合言葉を消しているので、再試行は通らない。
  * 入力欄を終わらせてログインへ戻す。誤コード400などは入力を直せるままにする。

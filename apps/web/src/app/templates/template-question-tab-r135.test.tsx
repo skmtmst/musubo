@@ -118,7 +118,10 @@ describe('R135 質問タブと絞り込み札の分離', () => {
       fireEvent.click(screen.getByRole('tab', { name: /質問/ }))
     })
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '使っていない' }))
+      fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: '使っていない' }))
     })
     // タブは質問のまま。
     expect(screen.getByRole('tab', { name: /質問/ }).getAttribute('aria-selected')).toBe('true')

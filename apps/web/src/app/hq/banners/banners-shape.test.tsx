@@ -61,7 +61,7 @@ describe('hq/banners の形違い応答', () => {
       data: {
         presets: [],
         maxCount: 4,
-        usage: { month: { used: 7, limit: 100, remaining: 93 }, today: { used: 1, limit: 4, remaining: 3 }, paused: false, pausedReason: null },
+        usage: { month: { used: 7, limit: 100, remaining: 93 }, today: { used: 1 }, paused: false, pausedReason: null },
       },
     })
     apiMocks.stats.mockResolvedValue({ success: true, data: { projects: { active: 2, archived: 1 }, deliveredImages: 18, deliveredAccounts: 3 } })

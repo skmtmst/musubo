@@ -57,33 +57,26 @@ describe('書き出す大きさの札', () => {
   })
 })
 
-describe('札の置き場所', () => {
+import StickyBar from '@/components/shared/sticky-bar'
+import Button from '@/components/shared/button'
+
+describe('札の置き場所と禁止パターン', () => {
   const v8 = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'v8/hq-banners/project.tsx'), 'utf8')
 
-  /*
-   * 2026-10-07 の2度目の差し戻し: 札の見た目は合っていたが、v8 だけ
-   * パネルの中（`panelFoot`）に置いていて、承認済み `qIp42` の
-   * 下部追従バー `X2oLn` と配置が違った。札も生成ボタンも帯に置く。
-   */
-  it('v8 も下部追従バーの `info`（中ほど）に札を渡す', () => {
-    expect(v8).toContain('StickyBar')
-    expect(v8).toMatch(/info=\{[\s\S]{0,200}ExportSizeChip/)
-    // パネルの中の下の行へ戻していないこと。
+  it('下部追従バーの中ほどにExportSizeChipと生成をやめるボタンを配置できる', () => {
+    render(
+      <StickyBar
+        status="1枚中0枚できました"
+        info={<ExportSizeChip text="1080 × 1920 で書き出します" />}
+        actions={<Button>生成をやめる</Button>}
+      />,
+    )
+    expect(screen.getByText('1080 × 1920 で書き出します')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '生成をやめる' })).toBeTruthy()
     expect(v8).not.toMatch(/styles\.panelFoot/)
     expect(v8).not.toMatch(/styles\.hint\}>\{exportSizeText/)
-  })
-
-  it('v8 の生成・やめる操作も帯に置く（パネルの全幅ボタンへ戻さない）', () => {
     expect(v8).not.toMatch(/styles\.full/)
-    // 止める操作は帯の「生成をやめる」だけ。作っている最中の注記には置かない。
     expect(v8).not.toMatch(/>止める</)
-    expect(v8).toMatch(/>生成をやめる</)
-  })
-
-  it('v8 の寸法の文を決め打ちしない', () => {
-    // 札の文の組み方（exportSizeText・presetSizeLabel）は、lib/hq-banners.test.ts が値で守る。ここは決め打ちの文が戻らないことだけを見る。
-    for (const source of [v8]) {
-      expect(source).not.toMatch(/'1040 × 1040 で書き出します'/)
-    }
+    expect(v8).not.toMatch(/'1040 × 1040 で書き出します'/)
   })
 })

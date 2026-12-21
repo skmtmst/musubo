@@ -1,7 +1,7 @@
 import { savedStyleMenuPreview } from '../services/style-menu-preview.js';
 import { starterCatalogRuntime } from './style-starter-runtime.js';
 import { styleEcSummary } from './style-ec-summary.js';
-import { styleMenuButtons } from '../services/style-menu-buttons.js';
+import { newStyleMenuButtons } from '../services/style-new-menu-buttons.js';
 import {styleTemplateSamples} from './style-template-samples-api.js';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
 import {
@@ -9,9 +9,11 @@ import {
   paymentSummary,
   paymentSummaryInWindow,
 } from '../features/booking/booking-payment-admin/index.js';
+import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { accountFeatureIsEnabled } from '../services/feature-enforcement.js';
-import { restaurantEffectivelyEnabledForTenant } from '../services/tenant-features.js';
-import { Hono } from 'hono';
+import { restaurantEffectivelyEnabledForAccount } from '../services/tenant-features.js';
+import { restaurantTestEnabled } from '../lib/environment-features.js';
+import { Hono, type Context } from 'hono';
 
 import type { Env } from '../worker-env.js';
 import { hasPendingStyleSelection } from '../services/style-profile.js';
@@ -51,8 +53,24 @@ import {
 export const styles = new Hono<Env>();
 styles.route('/', styleEcSummary);
 
+async function accountForStyle(c: Context<Env>) {
+  const id = await account(c);
+  if (c.req.query('registration') !== '1') return id;
+  edit(c);
+  const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
+  if (scope.isAccountScoped) throw new StyleError('forbidden', 403);
+  const row = await c.env.DB.prepare(
+    'SELECT is_active, archived_at, created_by_staff_id FROM line_accounts WHERE id = ?',
+  ).bind(id).first<{ is_active: number; archived_at: string | null; created_by_staff_id: string | null }>();
+  if (!row || row.archived_at || (row.created_by_staff_id && row.created_by_staff_id !== c.get('staff').id)) {
+    throw new StyleError('not_found', 404);
+  }
+  if (!row.is_active) throw new StyleError('LINE_ACCOUNT_INACTIVE', 409);
+  return id;
+}
+
 styles.get(base, async (c) => {
-  const id = await account(c),
+  const id = await accountForStyle(c),
     p = await profile(c.env.DB, id),
     style = p?.style ?? 'standard';
   return c.json({
@@ -85,7 +103,7 @@ styles.get(base, async (c) => {
 
 styles.put(base, async (c) => {
   edit(c);
-  const id = await account(c);
+  const id = await accountForStyle(c);
   return c.json({
     success: true,
     data: await saveProfile(
@@ -94,7 +112,11 @@ styles.put(base, async (c) => {
       c.get('staff').tenantId ?? null,
       c.get('staff').id,
       await json(c),
-      { images: c.env.IMAGES, catalogRuntime: starterCatalogRuntime(c) },
+      {
+        images: c.env.IMAGES,
+        catalogRuntime: starterCatalogRuntime(c),
+        provisionRestaurantWorkspace: restaurantTestEnabled(c.env),
+      },
     ),
   });
 });
@@ -114,7 +136,7 @@ styles.get(base + '/starter-set', async (c) => {
   const set = await starter(c.env.DB, c.get('staff').tenantId ?? null, style, c.req.query('initialMenu') === 'true' || answers.image?.value === 'simple');
   let preview = await Promise.all(set.definition.items.filter(item=>item.kind==='rich_menu').map(async item=>{
     const saved=c.req.query('initialMenu')==='true'?null:await savedStyleMenuPreview(c.env.DB,id,style,item);
-    return saved??{key:item.key,initialMenu:item.initialMenu,buttons:await styleMenuButtons(c.env.DB,id,style,item,answers)};
+    return saved??{key:item.key,initialMenu:item.initialMenu,buttons:await newStyleMenuButtons(c.env.DB,id,style,item,answers)};
   }));
   if(answers.image?.value==='existing'&&answers.image.resourceId)preview=preview.filter(menu=>'targetId' in menu&&menu.targetId===answers.image.resourceId);
   return c.json({ success: true, data: { ...set, preview } });
@@ -240,24 +262,20 @@ for (const path of [
   '/schedule',
 ])
   styles.get(base + path, async (c) => {
-    const id = await account(c),
-      p = await profile(c.env.DB, id),
-      style = checkStyle(c.req.query('style') ?? p?.style);
+    const id = await account(c);
+    // 確認に使う読み取りは互いに依存しないので、まとめて同時に読む（確認の順番は下で今までどおり）。
+    const [p, restaurantOn, bookingOn, eventsOn] = await Promise.all([
+      profile(c.env.DB, id),
+      restaurantEffectivelyEnabledForAccount(c, id),
+      accountFeatureIsEnabled(c.env.DB, id, 'booking'),
+      accountFeatureIsEnabled(c.env.DB, id, 'events'),
+    ]);
+    const style = checkStyle(c.req.query('style') ?? p?.style);
     if (style === 'standard' || style === 'ec')
       throw new StyleError('industry_required');
-    if (
-      style === 'restaurant' &&
-      !(await restaurantEffectivelyEnabledForTenant(c))
-    )
+    if (style === 'restaurant' && !restaurantOn)
       throw new StyleError('not_found', 404);
-    if (
-      style !== 'restaurant' &&
-      !(await accountFeatureIsEnabled(
-        c.env.DB,
-        id,
-        style === 'lesson' ? 'events' : 'booking',
-      ))
-    )
+    if (style !== 'restaurant' && !(style === 'lesson' ? eventsOn : bookingOn))
       throw new StyleError('feature_disabled', 403);
     const permission =
       style === 'restaurant'
@@ -269,20 +287,11 @@ for (const path of [
       throw new StyleError('forbidden', 403);
     const staffId = await staffFilter(c, id, style);
     const kinds: import('@line-crm/shared').StyleBooking['kind'][] = [];
-    if (
-      hasStaffPermission(c, '/booking/bookings') &&
-      (await accountFeatureIsEnabled(c.env.DB, id, 'booking'))
-    )
+    if (hasStaffPermission(c, '/booking/bookings') && bookingOn)
       kinds.push('booking', 'meet');
-    if (
-      hasStaffPermission(c, '/events') &&
-      (await accountFeatureIsEnabled(c.env.DB, id, 'events'))
-    )
+    if (hasStaffPermission(c, '/events') && eventsOn)
       kinds.push('event');
-    if (
-      (await restaurantEffectivelyEnabledForTenant(c)) &&
-      hasStaffPermission(c, '/restaurant-test/reservations')
-    )
+    if (restaurantOn && hasStaffPermission(c, '/restaurant-test/reservations'))
       kinds.push('restaurant');
     let ownMeetStaffId: string | undefined;
     if (c.get('staff').role === 'staff' && kinds.includes('meet')) {
@@ -331,6 +340,12 @@ for (const path of [
       }));
       return c.json({ success: true, data });
     }
+    const canSeePayments = hasStaffPermission(c, '/booking/bookings');
+    // 今日の支払いの集計は期間の計算に依存しないので、まとめの計算と同時に読み始める。
+    const todayPayments = canSeePayments && path !== '/analytics'
+      ? paymentSummary(c.env.DB, id, new Date(), 'today', staffId)
+      : null;
+    todayPayments?.catch(() => undefined);
     const data = await styleSnapshot(
       c.env.DB,
       id,
@@ -339,16 +354,24 @@ for (const path of [
       staffId,
       Date.now(),
       bookingAccess,
+      path === '/summary' ? 'summary' : 'full',
     );
-    const badges = hasStaffPermission(c, '/booking/bookings')
-      ? await paymentBadges(
-          c.env.DB,
-          id,
-          [...data.items, ...data.newBookings]
-            .filter((r) => r.kind === 'booking')
-            .map((r) => r.id),
-        )
-      : new Map();
+    const [badges, paymentTotals] = await Promise.all([
+      canSeePayments
+        ? paymentBadges(
+            c.env.DB,
+            id,
+            [...data.items, ...data.newBookings]
+              .filter((r) => r.kind === 'booking')
+              .map((r) => r.id),
+          )
+        : Promise.resolve(new Map()),
+      canSeePayments
+        ? path === '/analytics'
+          ? paymentSummaryInWindow(c.env.DB, id, data, staffId)
+          : todayPayments
+        : Promise.resolve(null),
+    ]);
     data.items = data.items.map((r) => ({
       ...r,
       payment: r.kind === 'booking' ? (badges.get(r.id) ?? null) : null,
@@ -357,12 +380,12 @@ for (const path of [
       ...r,
       payment: r.kind === 'booking' ? (badges.get(r.id) ?? null) : null,
     }));
-    const payments = hasStaffPermission(c, '/booking/bookings')
+    const payments = canSeePayments
       ? {
           status: 'available',
           ...(path === '/analytics'
-            ? { ...(await paymentSummaryInWindow(c.env.DB, id, data, staffId)), period: { from: data.from, to: data.to, timeZone: data.timeZone, dateBasis: 'payment' } }
-            : await paymentSummary(c.env.DB, id, new Date(), 'today', staffId)),
+            ? { ...paymentTotals, period: { from: data.from, to: data.to, timeZone: data.timeZone, dateBasis: 'payment' } }
+            : paymentTotals),
           source: '/api/booking/admin/payments',
         }
       : { status: 'forbidden' };

@@ -12,7 +12,7 @@ export interface RestaurantClosure extends RestaurantClosureInput {
 }
 export interface RestaurantClosureReservation {
   id: string; startsAt: string; endsAt: string; guestCount: number; customerName: string; confirmationRevision?: number;
-  customerPhone: string | null; contacted: boolean; source: string; tableId: string | null; friendId: string | null; isLineFriend: boolean;
+  customerPhone: string | null; contacted: boolean; source: string; entryPoint?: string | null; tableId: string | null; friendId: string | null; isLineFriend: boolean;
 }
 export interface RestaurantClosurePreview {
   contactedCount: number; reservations: RestaurantClosureReservation[]; waitlistCount: number; conflicts: RestaurantClosure[]; confirmationSnapshot?: string;

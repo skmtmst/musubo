@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -41,7 +43,7 @@ beforeEach(() => {
   nav.query = 'tab=library'
   vi.spyOn(api.hqBanners, 'presets').mockResolvedValue({ success: true, data: {
     presets: [], maxCount: 10, engineReady: true,
-    usage: { month: { used: 0, limit: 100, remaining: 100 }, today: { used: 0, limit: 10, remaining: 10 }, paused: false, pausedReason: null },
+    usage: { month: { used: 0, limit: 100, remaining: 100 }, today: { used: 0 }, paused: false, pausedReason: null },
   } })
   vi.spyOn(api.hqBanners, 'stats').mockResolvedValue({ success: true, data: { projects: { active: 0, archived: 0 }, deliveredImages: 0, deliveredAccounts: 0 } })
   vi.spyOn(api.lineAccounts, 'list').mockResolvedValue({ success: true, data: [] })
@@ -146,7 +148,7 @@ it('検索・渡し済み条件をAPIへ送り、続きにも同じ条件を送�
   await open()
   fireEvent.change(screen.getByRole('searchbox', { name: 'テキスト・指示で探す' }), { target: { value: '全件の検索' } })
   await waitFor(() => expect(list).toHaveBeenLastCalledWith({ favorite: false, limit: 12, q: '全件の検索', withCounts: true }))
-  fireEvent.click(screen.getByRole('button', { name: '配布済み' }))
+  fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: '配布済み' }))
   await waitFor(() => expect(list).toHaveBeenLastCalledWith({ favorite: false, limit: 12, q: '全件の検索', delivered: true, withCounts: true }))
   fireEvent.click(await screen.findByRole('button', { name: '次の 12 件' }))
   await waitFor(() => expect(list).toHaveBeenLastCalledWith({ favorite: false, before: 'cursor', limit: 12, q: '全件の検索', delivered: true, withCounts: true }))

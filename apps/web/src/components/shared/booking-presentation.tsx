@@ -26,8 +26,14 @@ export function BookingLegend({ dense = false, states, label = '予約の状態'
 }
 
 /** 表に現れる状態の見本と、全状態を開く共通の入口。 */
-export function BookingVisibleLegend({ states, inline = false, dense = true }: { states: readonly BookingState[]; inline?: boolean; dense?: boolean }) {
-  return <div className={inline ? styles.visibleLegendInline : styles.visibleLegend}><BookingLegend dense={dense} states={states} /><span className={styles.legendHelp}><HelpTip label="予約の印の見方" trigger={<span className={styles.legendItem}><CircleHelp size={14} aria-hidden="true" />印の見方</span>}><BookingLegend dense label="予約の印の見方" /></HelpTip></span></div>
+/** ［印の見方］の吹き出し。compact は文字を出さず「？」だけにして、操作の行に収める。 */
+export function BookingLegendHelp({ compact = false }: { compact?: boolean }) {
+  if (compact) return <span className={`${styles.legendHelp} ${styles.legendHelpControl}`}><HelpTip label="予約の印の見方"><BookingLegend dense label="予約の印の見方" /></HelpTip></span>
+  return <span className={styles.legendHelp}><HelpTip label="予約の印の見方" trigger={<span className={styles.legendItem}><CircleHelp size={14} aria-hidden="true" />印の見方</span>}><BookingLegend dense label="予約の印の見方" /></HelpTip></span>
+}
+
+export function BookingVisibleLegend({ states, inline = false, dense = true, help = true }: { states: readonly BookingState[]; inline?: boolean; dense?: boolean; help?: boolean }) {
+  return <div className={inline ? styles.visibleLegendInline : styles.visibleLegend}><BookingLegend dense={dense} states={states} />{help ? <BookingLegendHelp /> : null}</div>
 }
 
 /** 種類名を文字で伝え、分類色を装飾の丸だけに使う。 */
@@ -35,11 +41,12 @@ export function BookingCategory({ name, color }: { name: string; color?: string 
   return <span className={styles.category} title={name}><TagColorDot color={color} /><span className={styles.categoryText}>{name}</span></span>
 }
 
-const sourceNames: Record<string, string> = { line: 'LINE', liff: 'LINE', restaurant_board: 'レストランボード', tabelog: '食べログ', hotpepper: 'ホットペッパー', ikyu: '一休', phone: '電話', manual: '電話', walk_in: 'ウォークイン', counter: '店頭', operator: '手入力', import: '取り込み' }
+const sourceNames: Record<string, string> = { line: 'LINE', liff: 'LINE', restaurant_board: 'レストランボード', tabelog: '食べログ', hotpepper: 'ホットペッパー', ikyu: '一休', phone: '電話', manual: '電話', other: 'その他', walk_in: 'ウォークイン', counter: '店頭', operator: '手入力', import: '取り込み' }
 const sourceColors: Record<string, string> = { phone: 'var(--color-status-info)', manual: 'var(--color-status-info)', line: 'var(--color-accent-deep)', liff: 'var(--color-accent-deep)', restaurant_board: 'var(--color-accent-deep)', tabelog: 'var(--color-danger)', hotpepper: 'var(--color-danger)', ikyu: 'var(--color-danger)' }
-export function ReservationSource({ value, note, label }: { value: string; note?: string | null; label?: string }) {
-  const name = label ?? (value === 'manual' && note?.startsWith('ウォークイン') ? 'ウォークイン' : sourceNames[value] ?? value)
-  return <span data-source={value}><BookingCategory name={name} color={sourceColors[value]} /></span>
+export function ReservationSource({ value, entryPoint, note, label }: { value: string; entryPoint?: string | null; note?: string | null; label?: string }) {
+  const isOtherEntry = entryPoint === 'other' || value === 'other'
+  const name = label ?? (isOtherEntry ? 'その他' : value === 'manual' && note?.startsWith('ウォークイン') ? 'ウォークイン' : sourceNames[value] ?? value)
+  return <span data-source={value} data-entry-point={entryPoint || undefined}><BookingCategory name={name} color={isOtherEntry ? undefined : sourceColors[value]} /></span>
 }
 
 export function BookingSourceLegend({ sources }: { sources: string[] }) {

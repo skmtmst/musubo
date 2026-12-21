@@ -138,13 +138,13 @@ describe('読み込み・空・失敗を分け、未取得を0件と見せない
   it('平均の時間が取れない期間は「未取得」と書き、行に時間が無いときは処理時間と書く', async () => {
     summary = { ...SUMMARY, averageDurationMs: null as unknown as number }
     await render()
-    expect(titles().some((title) => title.includes('この30日は未取得'))).toBe(true)
+    expect(titles().some((title) => title.includes('過去30日は未取得'))).toBe(true)
     act(() => { root.unmount() })
     root = createRoot(host)
     summary = SUMMARY
     items = [interaction({ durationMs: null })]
     await render()
-    expect(titles().some((title) => title.includes('この30日の送受信の処理時間'))).toBe(true)
+    expect(titles().some((title) => title.includes('過去30日の送受信の処理時間'))).toBe(true)
   })
 })
 
@@ -261,10 +261,12 @@ describe('やり直せる範囲とつながりを業務の言葉で示す', () =
     const rows = Object.fromEntries([...box.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]))
     expect(rows['きっかけ']).toBe('予約が入った（Masato S.）')
     expect(rows['かかった時間']).toBe('返事まで 1.2 秒')
-    expect(rows['出来事の種類']).toBe('booking_created')
+    expect(rows['出来事の種類']).toBe('予約が入った')
+    expect(box.textContent).not.toContain('booking_created')
     expect(rows['返事']).toBe('500 エラー（相手の応答番号 500）')
     expect(rows['やり直し元の記録']).toBeUndefined()
     await act(async () => { buttonByText('技術的な記録を開く', box)!.click() })
+    expect(box.textContent).toContain('booking_created')
     const opened = Object.fromEntries([...designDialog()!.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]))
     expect(opened['やり直し元の記録']).toBe('wi-0')
   })

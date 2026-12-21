@@ -1,3 +1,4 @@
+import {HqMediaMessageUrlError} from '../services/hq-media-message-url.js';
 import {requestMcpBroadcast} from '../services/mcp-broadcast-request.js';
 import {mcpBroadcastDraft} from '../services/mcp-broadcast-drafts.js';
 import {canAccessAllLineAccounts} from '../services/account-access.js';
@@ -40,7 +41,7 @@ mcpRpc.post('/mcp',async c=>{
  if(b.method!=='tools/call')return c.json({jsonrpc:'2.0',id,error:{code:-32601,message:'Method not found'}});
  const tool=typeof params?.name==='string'?params.name:'',args=params?.arguments&&typeof params.arguments==='object'&&!Array.isArray(params.arguments)?params.arguments:{},account=String(args.accountId??''),allowed=JSON.parse(row.account_ids_json) as string[];
  if(!tools.some(t=>t.name===tool)||(tool.endsWith('_draft')&&row.level==='read')||(tool==='request_broadcast_send'&&row.level!=='send_request')||!allowed.includes(account)||!await canAccessAllLineAccounts(c.env.DB,{id:row.created_by,tenantId:row.organization_id,role:'owner',name:'',readOnly:true},[account])||!await c.env.DB.prepare('SELECT id FROM line_accounts WHERE id=? AND tenant_id=? AND is_active=1 AND archived_at IS NULL').bind(account,row.organization_id).first()){
- await log('refused',tool);return finish({isError:true,content:[{type:'text',text:'この操作は許可されていません'}]});}
+ await log('refused',tool,allowed.includes(account)?account:null);return finish({isError:true,content:[{type:'text',text:'この操作は許可されていません'}]});}
  try{
  let data:unknown;
  if(tool==='request_broadcast_send'){data=await requestMcpBroadcast(c.env.DB,{connectionId:row.id,account,actor:row.created_by,args,now});return finish({content:[{type:'text',text:JSON.stringify(data)}]});}
@@ -54,5 +55,5 @@ mcpRpc.post('/mcp',async c=>{
  else if(tool==='get_broadcast_result')data=await c.env.DB.prepare('SELECT id,status,total_count totalRecipients,success_count sent,MAX(0,total_count-success_count) failed FROM broadcasts WHERE id=? AND line_account_id=?').bind(String(args.broadcastId??''),account).first();
  else {const period=comparisonPeriod(typeof args.from==='string'?args.from:undefined,typeof args.to==='string'?args.to:undefined),n=await storeNumbers(c.env.DB,account,period);data=tool==='get_booking_counts'?{bookings:n.values.bookings,visits:n.values.visits,noShowRate:n.values.noShowRate,computedAt:n.computedAt}:n.values;}
  await log('ok',tool,account);return finish({content:[{type:'text',text:JSON.stringify(data)}]});
- }catch{await log('error',tool,account);return finish({isError:true,content:[{type:'text',text:'操作を完了できませんでした'}]});}
+ }catch(error){await log('error',tool,account);return finish({isError:true,content:[{type:'text',text:error instanceof HqMediaMessageUrlError?error.message:'操作を完了できませんでした'}]});}
 });

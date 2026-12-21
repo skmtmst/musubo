@@ -66,12 +66,22 @@ describe('MJoJR メニュー管理のV8', () => {
     expect(screen.getAllByRole('button', { name: '再開' })).toHaveLength(1)
   })
 
+  it('編集ページの右の説明は、決済のつなぎ方を利用者向けの言葉で伝える', async () => {
+    render(<MenuEditV8 />)
+    await screen.findByDisplayValue('秋の鹿肉コース')
+    const card = screen.getByRole('heading', { name: 'お支払いをつないでいないとき' }).closest('section')
+    expect(card?.textContent).toContain('「お支払いをつなぐ」')
+    expect(document.body.textContent).not.toContain('押せない形にしない')
+  })
+
   it('変更のない編集は保存せず理由を知らせる', async () => {
     render(<MenuEditV8 />)
     await screen.findByDisplayValue('秋の鹿肉コース')
-    const save = screen.getByRole('button', { name: '保存する' })
-    expect(save.hasAttribute('disabled')).toBe(true)
-    expect(screen.getByText('変更していません')).toBeTruthy()
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    expect(save.getAttribute('aria-description')).toBe('変更していません')
+    expect(save.title).toBe('変更していません')
+    expect(screen.queryByText('変更していません')).toBeNull()
     fireEvent.click(save)
     expect(fixture.updateMenu).not.toHaveBeenCalled()
   })
@@ -85,27 +95,34 @@ describe('MJoJR メニュー管理のV8', () => {
 
   it('コースの所要時間を編集して保存する', async () => {
     render(<MenuEditV8 />)
-    const duration = await screen.findByLabelText('所要時間')
-    expect((duration as HTMLInputElement).value).toBe('120')
-    fireEvent.change(duration, { target: { value: '90' } })
+    const duration = await screen.findByRole('button', { name: '所要時間' })
+    expect(duration.textContent).toContain('2時間（120分）')
+    fireEvent.click(duration)
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('button', { name: '1時間30分（90分）' }))
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fixture.updateMenu).toHaveBeenCalledWith('account-1', 'm1', expect.objectContaining({ durationMinutes: 90 })))
   })
 
-  it('新規コースの所要時間は入力した値を保存する', async () => {
+  it('新規コースの所要時間は選んだ値を保存する', async () => {
     nav.params = new URLSearchParams('store=store-1')
     try {
       render(<MenuEditV8 />)
-      const duration = await screen.findByLabelText('所要時間')
-      expect((duration as HTMLInputElement).value).toBe('')
+      const duration = await screen.findByRole('button', { name: '所要時間' })
+      expect(duration.textContent).toContain('所要時間を選ぶ')
       expect(screen.getByRole('button', { name: '提供時間', exact: true }).textContent).toContain('提供時間帯を選ぶ')
       fireEvent.change(screen.getByLabelText('メニュー名'), { target: { value: '新コース' } })
       fireEvent.change(screen.getByLabelText('価格（税込）'), { target: { value: '5000' } })
-      fireEvent.click(screen.getByRole('button', { name: '保存して追加する' }))
-      expect(screen.getByText('所要時間を入力してください。')).toBeTruthy()
+      /* 押せる保存：所要時間が空でも押せ、押すと保存せずに「保存できません」と所要時間の赤枠を出す。 */
+      const submit = screen.getByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
+      expect(submit.disabled).toBe(false)
+      expect(submit.getAttribute('aria-description')).toBeNull()
+      fireEvent.click(submit)
       expect(fixture.createMenu).not.toHaveBeenCalled()
+      expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。所要時間を入れてください。')
+      expect(screen.getByText('所要時間を入力してください。')).toBeTruthy()
       expect((screen.getByLabelText('メニュー名') as HTMLInputElement).value).toBe('新コース')
-      fireEvent.change(duration, { target: { value: '150' } })
+      fireEvent.click(duration)
+      fireEvent.click(within(screen.getByRole('listbox')).getByRole('button', { name: '2時間30分（150分）' }))
       fireEvent.click(screen.getByRole('button', { name: '保存して追加する' }))
       await waitFor(() => expect(fixture.createMenu).toHaveBeenCalledWith('account-1', expect.objectContaining({ durationMinutes: 150, servicePeriods: [] })))
     } finally { nav.params = new URLSearchParams('id=m1') }
@@ -116,8 +133,9 @@ describe('MJoJR メニュー管理のV8', () => {
     vi.spyOn(api.media, 'list').mockResolvedValue({ success:true, data:{ items:[{id:'media-test',filename:'架空.png',lineAccountId:'account-1',kind:'image'}], total:1, limit:20, offset:0 } } as never)
     render(<MenuEditV8 />)
     fireEvent.change(await screen.findByLabelText('メニューの説明'), { target: { value: '季節の説明' } })
-    fireEvent.click(screen.getByRole('button', { name: '登録メディアから選ぶ' }))
-    fireEvent.click(await screen.findByRole('option', { name: /架空.png/ }))
+    fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /架空.png/ }))
+    fireEvent.click(screen.getByRole('button', { name: /を使う$/ }))
     expect(screen.getByText('選択中の画像名を確認しています')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fixture.updateMenu).toHaveBeenCalledWith('account-1','m2',expect.objectContaining({ description:'季節の説明', imageMediaId:'media-test', expectedVersion: 1 })))
@@ -138,6 +156,7 @@ describe('MJoJR メニュー管理のV8', () => {
   it('コースの既存画像を読めない場合は外し、店舗の登録写真を選び直せる', async () => {
     fixture.snapshot.mockResolvedValue({ data: { ...data, menuItems: data.menuItems.map(item =>
       item.id === 'm1' ? { ...item, image_media_id: 'missing-image' } : item) } })
+    vi.spyOn(api.folders, 'list').mockResolvedValue({ success: true, data: [] })
     vi.spyOn(api.media, 'list').mockResolvedValue({ success: true, data: {
       items: [
         { id: 'media-test', filename: '料理.png', lineAccountId: 'account-1', kind: 'image' },
@@ -156,10 +175,13 @@ describe('MJoJR メニュー管理のV8', () => {
     fireEvent.click(screen.getByRole('button', { name: '写真を外す' }))
     expect(screen.queryByText(warning)).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: '写真を追加' }))
-    const photo = await screen.findByRole('option', { name: /料理.png/ })
-    expect(screen.queryByRole('option', { name: /別の店舗.png/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' }))
+    const gallery = within(screen.getByRole('dialog', { name: 'コースの写真を選ぶ' }))
+    const photo = await gallery.findByRole('checkbox', { name: '料理.png' })
+    expect(gallery.queryByRole('checkbox', { name: '別の店舗.png' })).toBeNull()
     fireEvent.click(photo)
+    expect((photo as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(gallery.getByRole('button', { name: '1枚を追加' }))
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fixture.updateMenu).toHaveBeenCalledExactlyOnceWith('account-1', 'm1',
       expect.objectContaining({ photos: [{ mediaId: 'media-test', x: 50, y: 50 }], expectedVersion: 1 })))
@@ -174,12 +196,21 @@ describe('MJoJR メニュー管理のV8', () => {
     expect(screen.getByDisplayValue('変更した名前')).toBeTruthy()
   })
 
-  it('必須項目がない時は保存できない理由を表示する', async () => {
+  /* 押せる保存：必須が空でも押せ、押すと保存せずに足りない欄を赤くして名前へ移る。 */
+  it('メニューを追加する：必須項目が空でも押せ、押すと保存せずに「保存できません」と足りない欄の赤枠を出して名前へ移る', async () => {
     nav.params = new URLSearchParams('store=store-1')
     try {
       render(<MenuEditV8 />)
-      expect(await screen.findByText('名前と値段を入力してください。')).toBeTruthy()
-      expect((screen.getByRole('button', { name:'保存して追加する' }) as HTMLButtonElement).disabled).toBe(true)
+      const submit = await screen.findByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
+      await waitFor(() => expect(submit.disabled).toBe(false))
+      expect(submit.getAttribute('aria-description')).toBeNull()
+      fireEvent.click(submit)
+      expect(fixture.createMenu).not.toHaveBeenCalled()
+      expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。コースの名前・1名の値段・所要時間を入れてください。')
+      const name = screen.getByLabelText('メニュー名')
+      await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
+      expect(screen.getByLabelText('価格（税込）').getAttribute('aria-invalid')).toBe('true')
+      await waitFor(() => expect(document.activeElement).toBe(name))
     } finally { nav.params = new URLSearchParams('id=m1') }
   })
 

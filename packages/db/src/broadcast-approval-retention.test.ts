@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { expect, it } from 'vitest';
 
 const migrationDir = join(import.meta.dirname, '../migrations');
-const preflight = readFileSync(join(import.meta.dirname, '../../../scripts/check-785-broadcast-approval-orphans.sql'), 'utf8');
+const preflight = readFileSync(join(import.meta.dirname, '../../../scripts/check-824-broadcast-approval-orphans.sql'), 'utf8');
 
 function oldSchema(): Database.Database {
   const db = new Database(':memory:');
@@ -13,7 +13,7 @@ function oldSchema(): Database.Database {
   return db;
 }
 
-it('785 の事前点検は空の表では 0 件、孤児を含めるとその件数だけ数える', () => {
+it('824 の事前点検は空の表では 0 件、孤児を含めるとその件数だけ数える', () => {
   const db = oldSchema();
   expect(db.prepare(preflight).get()).toEqual({ orphan_count: 0 });
   db.pragma('foreign_keys = OFF');
@@ -29,7 +29,7 @@ it('孤児があっても履歴を保ち、存在しない参照だけ NULL に�
   db.exec("INSERT INTO broadcasts VALUES ('b1'); INSERT INTO broadcast_approval_events(id,broadcast_id,actor_staff_id,action,reason,created_at) VALUES ('orphan','missing','staff','approved','reason','2026-01-01'),('valid','b1','other','rejected',NULL,'2026-01-02')");
   db.pragma('foreign_keys = ON');
   expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
-  db.exec(readFileSync(join(migrationDir, '785_broadcast_approval_retention.sql'), 'utf8'));
+  db.exec(readFileSync(join(migrationDir, '824_broadcast_approval_retention.sql'), 'utf8'));
   expect(db.prepare('SELECT id,broadcast_id,actor_staff_id,action,reason,created_at FROM broadcast_approval_events ORDER BY id').all()).toEqual([
     { id: 'orphan', broadcast_id: null, actor_staff_id: 'staff', action: 'approved', reason: 'reason', created_at: '2026-01-01' },
     { id: 'valid', broadcast_id: 'b1', actor_staff_id: 'other', action: 'rejected', reason: null, created_at: '2026-01-02' },
@@ -39,7 +39,7 @@ it('孤児があっても履歴を保ち、存在しない参照だけ NULL に�
   db.close();
 });
 
-it('785 は既存の承認履歴を保ち、配信削除時は参照だけ外す', () => {
+it('824 は既存の承認履歴を保ち、配信削除時は参照だけ外す', () => {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   db.exec('CREATE TABLE broadcasts (id TEXT PRIMARY KEY)');
@@ -50,7 +50,7 @@ it('785 は既存の承認履歴を保ち、配信削除時は参照だけ外す
   const beforeIndexDetails = db.pragma('index_xinfo(idx_broadcast_approval_events_broadcast)');
   const beforeForeignKeys = db.pragma('foreign_key_list(broadcast_approval_events)') as { on_delete: string }[];
   const beforeRows = db.prepare('SELECT * FROM broadcast_approval_events ORDER BY id').all();
-  db.exec(readFileSync(join(migrationDir, '785_broadcast_approval_retention.sql'), 'utf8'));
+  db.exec(readFileSync(join(migrationDir, '824_broadcast_approval_retention.sql'), 'utf8'));
   const afterColumns = db.pragma('table_info(broadcast_approval_events)') as typeof beforeColumns;
   expect(afterColumns).toEqual(beforeColumns.map(column => column.name === 'broadcast_id' ? { ...column, notnull: 0 } : column));
   expect(db.pragma('index_list(broadcast_approval_events)')).toEqual(beforeIndexes);

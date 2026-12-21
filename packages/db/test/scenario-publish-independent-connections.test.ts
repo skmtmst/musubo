@@ -85,7 +85,7 @@ describe('同時公開（独立接続 / 実D1相当）', () => {
   test('別々の接続から同時に公開しても、公開版は常に1つだけ', async () => {
     const { scenario, step } = await seed();
     await publishScenarioVersion(a.db, scenario.id, { staffId: null, idempotencyKey: 'base' });
-    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' });
+    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' }, step.scenario_id);
 
     // 2本の接続で同時に公開する。文と文のあいだで処理が入れ替わるので、
     // 版番号の読みと INSERT が本当に交差する。
@@ -109,7 +109,7 @@ describe('同時公開（独立接続 / 実D1相当）', () => {
   test('別々の接続が同じ確認キーで同時に公開しても、版は増えない', async () => {
     const { scenario, step } = await seed();
     await publishScenarioVersion(a.db, scenario.id, { staffId: null, idempotencyKey: 'base' });
-    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' });
+    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' }, step.scenario_id);
 
     const results = await Promise.allSettled([
       publishScenarioVersion(a.db, scenario.id, { staffId: null, idempotencyKey: 'same-key' }),
@@ -138,7 +138,7 @@ describe('同時公開（独立接続 / 実D1相当）', () => {
   test('版番号を読んだ直後に相手が公開を終えても、敗者版も指針の移動も残らない', async () => {
     const { scenario, step } = await seed();
     await publishScenarioVersion(a.db, scenario.id, { staffId: null, idempotencyKey: 'base' });
-    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' });
+    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' }, step.scenario_id);
 
     // A が「次の版番号」を読む直前で止め、その隙に B（別接続）が公開を
     // 最後まで終える。A は再開して版番号 UNIQUE で弾かれ、取り直す。
@@ -163,7 +163,7 @@ describe('同時公開（独立接続 / 実D1相当）', () => {
   test('同じ確認キーの相手が先に終えると、こちらの書き込みは丸ごと巻き戻る', async () => {
     const { scenario, step } = await seed();
     await publishScenarioVersion(a.db, scenario.id, { staffId: null, idempotencyKey: 'base' });
-    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' });
+    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' }, step.scenario_id);
 
     // A が版番号を読む直前で、B が**同じ確認キー・同じ内容**で公開を
     // 終える。A の batch は最後のキー予約で弾かれる。原子でなければ
@@ -202,7 +202,7 @@ describe('同時公開（独立接続 / 実D1相当）', () => {
       idempotencyKey: 'reused',
     });
 
-    await updateScenarioStep(b.db, step.id, { message_content: '別の内容' });
+    await updateScenarioStep(b.db, step.id, { message_content: '別の内容' }, step.scenario_id);
     await expect(
       publishScenarioVersion(b.db, scenario.id, { staffId: null, idempotencyKey: 'reused' }),
     ).rejects.toThrow('SCENARIO_PUBLISH_KEY_CONFLICT');
@@ -255,7 +255,7 @@ describe('同時公開（独立接続 / 実D1相当）', () => {
       )
       .run(scenario.id, step.id);
     await publishScenarioVersion(a.db, scenario.id, { staffId: null, idempotencyKey: 'act-base' });
-    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' });
+    await updateScenarioStep(a.db, step.id, { message_content: '直した1通目' }, step.scenario_id);
 
     await Promise.all([
       publishScenarioVersion(a.db, scenario.id, { staffId: null, idempotencyKey: 'act-a' }),

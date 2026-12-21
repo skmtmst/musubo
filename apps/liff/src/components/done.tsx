@@ -1,7 +1,8 @@
 import { useCustomerWords } from './customer-style-scope.js';
 import PaymentPreparingNote from './payment-preparing-note.js';
 import { PAYMENT_UNKNOWN } from '../lib/customer-words.js';
-import { useState } from 'react';
+import { isCalendarDate } from '@line-crm/shared';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import liff from '@line/liff';
 import { addMinutesHm, formatJpLong } from '../lib/datetime.js';
@@ -14,12 +15,13 @@ import OnlineMeetingCard from './online-meeting-card.js';
 import type { SlotPick } from './date-time-picker.js';
 
 /**
- * 1-e 受け付けました (★V8・)。緑の丸の印＋題＋送った内容のカード。
+ * 1-e 受け付けました (★V8・)。緑の丸の印＋題＋送った内容のカード（日時・予約内容・担当・状態）。
  * 下の帯は「LINEに戻る」(主) と「予約の履歴を見る」(副)。
  * (撮影: ボタン名は「予約の履歴を見る」のまま)
  */
 export default function Done({
   menuName,
+  staffName,
   slot,
   durationMinutes,
   status,
@@ -27,6 +29,8 @@ export default function Done({
   prepayNotice,
 }: {
   menuName: string;
+  /** 予約した担当（指名なしは「指名なし」）。担当を1人に決められない予約は渡さず、行を出さない。 */
+  staffName?: string | null;
   slot: SlotPick;
   /** 所要時間（分）。渡したときは日時に終わりの時刻も出す（★V8 sjkwK・I5hxa）。 */
   durationMinutes?: number;
@@ -42,8 +46,29 @@ export default function Done({
   // search を維持しないと「予約の履歴を見る」→ WebView 再読み込みで liffId が失われる。
   const { search } = useLocation();
   const navigate = useNavigate();
+  const knownStatus = status === 'confirmed' || status === 'requested';
+  const staffLabel = staffName?.trim() || null;
+  const validSlot = isCalendarDate(slot.date) && typeof slot.start === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(slot.start);
   /** お支払いへ進む：starting | phone（決済が無い店）| failed。 */
   const [payState, setPayState] = useState<'idle' | 'starting' | 'phone' | 'failed'>('idle');
+
+  const [reminderNotice, setReminderNotice] = useState('お知らせの予定を確認しています。');
+  useEffect(() => {
+    let alive = true;
+    setReminderNotice('お知らせの予定を確認しています。');
+    if (status !== 'confirmed' || !bookingId) {
+      setReminderNotice('お知らせの予定は予約の履歴をご確認ください。');
+      return;
+    }
+    void Promise.resolve().then(() => api.bookingReminders(bookingId)).then((result) => {
+      const format = new Intl.DateTimeFormat('ja-JP', {timeZone:result.timeZone,month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+      const dates = result.reminders.map(r => format.format(new Date(r.scheduled_at)));
+      if (alive) setReminderNotice(dates.length ? `${dates.join('・')}に LINE でお知らせします。` : '予約前のお知らせは予定されていません。');
+    }).catch(() => {
+      if (alive) setReminderNotice('お知らせの予定を取得できませんでした。予約の履歴をご確認ください。');
+    });
+    return () => { alive = false; };
+  }, [bookingId, status]);
 
   async function startPayment() {
     if (!bookingId || (payState === 'starting' || payState === 'failed')) return;
@@ -70,25 +95,25 @@ export default function Done({
           className="mt-3.5 flex h-18 w-18 items-center justify-center rounded-full bg-liff-soft text-liff-primary"
           aria-hidden="true"
         >
-          <Icon name="check" className="h-9 w-9" />
+          <Icon name={knownStatus ? 'check' : 'alert-triangle'} className="h-9 w-9" />
         </span>
         <p className="mt-3.5 text-xl font-bold text-ink">
-          {status === 'confirmed' ? '予約が確定しました' : 'リクエストを受け付けました'}
+          {status === 'confirmed' ? '予約が確定しました' : status === 'requested' ? 'リクエストを受け付けました' : '予約の状態を確認できません'}
         </p>
         <p className="mt-3.5 text-[13px] leading-[21px] text-pretty text-liff-sub">
           {status === 'confirmed' ? (
             <>
-              前日と 1 時間前に LINE でお知らせします。
+              {reminderNotice}
               <br />
               この画面は閉じてかまいません。
             </>
-          ) : (
+          ) : status === 'requested' ? (
             <>
               {`${words.contact}が確かめたら、LINE でお知らせします。`}
               <br />
               この画面は閉じてかまいません。
             </>
-          )}
+          ) : '予約の履歴をご確認ください。'}
         </p>
       </div>
       <dl data-liff-card className="divide-y divide-liff-divider rounded-(--liff-radius-lg) bg-canvas px-3.5 py-1 outline outline-1 -outline-offset-1 outline-liff-line">
@@ -96,7 +121,7 @@ export default function Done({
           <dt className="w-18 shrink-0 text-xs text-liff-sub">日時</dt>
           <dd className="min-w-0 flex-1 text-sm font-semibold text-ink">
             {/* 終わりの時刻まで出す（★V8 sjkwK・I5hxa）。所要時間が分からないときは始まりだけ。 */}
-            {`${formatJpLong(slot.date)}${slot.start}〜${durationMinutes ? addMinutesHm(slot.start, durationMinutes) : ''}`}
+            {validSlot ? `${formatJpLong(slot.date)}${slot.start}〜${durationMinutes && Number.isFinite(durationMinutes) && durationMinutes > 0 ? addMinutesHm(slot.start, durationMinutes) : ''}` : '予約日時を確認できません'}
           </dd>
         </div>
         <div className="flex h-10 items-start gap-2 py-2.5">
@@ -105,10 +130,18 @@ export default function Done({
             {menuName}
           </dd>
         </div>
+        {staffLabel && (
+          <div className="flex h-10 items-start gap-2 py-2.5">
+            <dt className="w-18 shrink-0 text-xs text-liff-sub">{words.staff}</dt>
+            <dd className="min-w-0 flex-1 truncate text-sm font-semibold text-ink" title={staffLabel}>
+              {staffLabel}
+            </dd>
+          </div>
+        )}
         <div className="flex h-10 items-start gap-2 py-2.5">
           <dt className="w-18 shrink-0 text-xs text-liff-sub">状態</dt>
           <dd className="min-w-0 flex-1 text-sm font-semibold text-ink">
-            {status === 'confirmed' ? '確定' : words.approvalPending}
+            {status === 'confirmed' ? '確定' : status === 'requested' ? words.approvalPending : '確認できません'}
           </dd>
         </div>
       </dl>

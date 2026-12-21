@@ -7,14 +7,18 @@ import { formatNumber } from '@/lib/format'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import { PageHeading } from '@/components/templates/page-frame';
 import DateField from '@/components/shared/date-field';
+import { Field as SharedField } from '@/components/shared/form-controls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAccount } from '@/contexts/account-context';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import Button from '@/components/shared/button';
+import SegmentedControl from '@/components/shared/segmented';
 import MenuPortal from '@/components/shared/menu-portal';
 import Notice from '@/components/shared/notice';
 import Select from '@/components/shared/select';
 import StickyBar from '@/components/shared/sticky-bar';
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import LinePreview from '@/components/shared/line-preview';
 import { api, ApiError, bookingApi, type BookingAvailabilitySlot, type BookingConflictAlternatives, type BookingCustomerContext, type BookingMenu, type BookingMenuStaff, type BookingCustomerSummary, type FriendListItem, type ProxyBookingResult } from '@/lib/api';
 import { describeApiFailure, isForbidden, isForbiddenOrRateLimited, loadFailureNotice } from '@/components/shared/api-error-message';
@@ -241,6 +245,25 @@ export default function NewProxyBookingPage() {
   // N-390: LINEと結びついているか。友だち選択か、台帳上で連携済みの顧客か。
   // 新しく作る電話客（customer 未保存）は必ず未連携。
   const isLineLinked = friend != null || customer?.is_line_linked === true
+  const hasUnsavedBooking = step !== 'done' && draftHasContent({
+    phoneCustomer,
+    customerName,
+    customerPhone,
+    petName,
+    friend: friend ? { id: friend.id } : null,
+    customer: customer ? { id: customer.id } : null,
+    menuId,
+    staffId,
+    date,
+    time,
+    customerNote,
+    notification,
+  })
+  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
+    dirty: hasUnsavedBooking,
+    busy: loading,
+    subject: '入力中の予約内容',
+  })
 
   function resetForm() {
     setStep('input')
@@ -801,15 +824,24 @@ export default function NewProxyBookingPage() {
         <div data-design="Body" className="grid gap-4 xl:flex">
           <div className="min-w-0 flex-1 space-y-4">
             <Card title="だれの予約ですか" note="LINEの友だちなら、名前で探して結びつけてください。LINE未連携の電話客も登録できます。">
-              <div className="mb-3 flex gap-2">
-                <Button className="text-xs" variant={!phoneCustomer ? 'primary' : 'secondary'} onClick={() => { setPhoneCustomer(false); setCustomer(null) }}>LINEの友だち</Button>
-                <Button className="text-xs" variant={phoneCustomer ? 'primary' : 'secondary'} onClick={() => { setPhoneCustomer(true); setFriend(null) }}>LINE未連携の電話客</Button>
+              <div className="mb-3">
+                <SegmentedControl
+                  aria-label="予約するお客さまの種類"
+                  selectionMode="radio"
+                  fit="content"
+                  value={phoneCustomer ? 'phone' : 'line'}
+                  onChange={(value) => { setPhoneCustomer(value === 'phone'); if (value === 'phone') setFriend(null); else setCustomer(null) }}
+                  options={[
+                    { value: 'line', label: 'LINEの友だち' },
+                    { value: 'phone', label: 'LINE未連携の電話客' },
+                  ]}
+                />
               </div>
               {phoneCustomer ? (
                 <div className="space-y-2">
-                  <SharedTextField aria-label="電話客の名前" value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="お客様の名前" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
-                  <SharedTextField aria-label="電話客の電話番号" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="電話番号" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
-                  <SharedTextField aria-label="電話客のペット名" value={petName} onChange={(event) => setPetName(event.target.value)} placeholder="ペットの名前（任意）" className="border-hairline rounded-control w-full border px-3 py-2 text-sm" />
+                  <SharedTextField aria-label="電話客の名前" value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="お客様の名前" bordered padding="md" textSize="body" lineHeight="body" />
+                  <SharedTextField aria-label="電話客の電話番号" value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="電話番号" bordered padding="md" textSize="body" lineHeight="body" />
+                  <SharedTextField aria-label="電話客のペット名" value={petName} onChange={(event) => setPetName(event.target.value)} placeholder="ペットの名前（任意）" bordered padding="md" textSize="body" lineHeight="body" />
                   {customer && savedMatchesInput ? <p className="text-success text-xs">顧客台帳に保存済み（電話末尾 {customer.phone_last4}）</p> : <p className="text-ink-faint text-xs">「この内容で予約を入れる」を押すと顧客台帳へ保存します。入力へ戻って直せます。</p>}
                 </div>
               ) : friend ? (
@@ -833,7 +865,10 @@ export default function NewProxyBookingPage() {
                       setFriendSuggestOpen(true)
                     }}
                     placeholder="名前・電話番号で探す"
-                    className="border-hairline rounded-control w-full border px-3 py-2 text-sm"
+                    bordered
+                    padding="md"
+                    textSize="body"
+                    lineHeight="body"
                   />
                   <MenuPortal
                     open={friendSuggestOpen && friends.length > 0}
@@ -875,9 +910,9 @@ export default function NewProxyBookingPage() {
                     size="full"
                   />
                 </Field>
-                <Field label="スタッフ">
+                <Field label="担当">
                   <EntitySelect
-                    aria-label="スタッフ"
+                    aria-label="担当"
                     value={staffId}
                     onChange={setStaffId}
                     options={[{ value: '', label: '選択してください' }, ...staff.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.display_name }))]}
@@ -910,7 +945,7 @@ export default function NewProxyBookingPage() {
             </Card>
 
             <Card title="お客様からの要望">
-              <SharedTextArea aria-label="お客様からの要望" value={customerNote} onChange={(event) => setCustomerNote(event.target.value)} rows={4} className="border-hairline rounded-control w-full border px-3 py-2 text-sm" placeholder="予約時に確認した内容を入力" />
+              <SharedTextArea aria-label="お客様からの要望" value={customerNote} onChange={(event) => setCustomerNote(event.target.value)} rows={4} textSize="body" placeholder="予約時に確認した内容を入力" />
             </Card>
 
             <Card title="お客様に何を送りますか" note="LINEと結びついている方には、予約後の案内を送ります。送らない選択もできます。">
@@ -1073,7 +1108,7 @@ export default function NewProxyBookingPage() {
             <aside data-design="Right" className="space-y-4">
               <Card title="空いている時間" note={`${selectedStaff.display_name}の ${date || '選択日'} で、続けて取れるところです。`}>
                 <div className="space-y-2">
-                  {(conflictAlternatives?.nearbySlots ?? slots.filter((slot) => slot.date === date && slot.start !== time).slice(0, 3)).map((slot) => <div key={slot.start} className="border-hairline flex items-center justify-between gap-3 border-b pb-2 last:border-0 last:pb-0"><span className="text-sm font-semibold">{slot.start} 〜 {slot.end}</span><Button onClick={() => { setTime(slot.start); setStep('input'); setConflictAlternatives(null); setError('') }}>この時間に変える</Button></div>)}
+                  {(conflictAlternatives?.nearbySlots ?? slots.filter((slot) => slot.date === date && slot.start !== time).slice(0, 3)).map((slot) => <div key={slot.start} className="border-hairline flex items-center justify-between gap-3 border-b pb-2 last:border-0 last:pb-0"><span className="text-sm font-semibold">{slot.start} 〜 {slot.end}</span><Button onClick={() => { setTime(slot.start); setStep('input'); setConflictAlternatives(null); setError('') }}>この時間に変更する</Button></div>)}
                 </div>
               </Card>
               <Card title="ほかの担当なら入れられます">
@@ -1081,7 +1116,7 @@ export default function NewProxyBookingPage() {
                   <div className="space-y-2">{conflictAlternatives.alternateStaff.map((candidate) => (
                     <div key={candidate.staffId} className="border-hairline flex items-center justify-between gap-3 border-b pb-2 last:border-0 last:pb-0">
                       <span className="text-sm font-semibold">{candidate.displayName}　{candidate.slot.start}〜{candidate.slot.end}</span>
-                      <Button onClick={() => { pendingSelect.current = { staffId: candidate.staffId, date: candidate.slot.date, time: candidate.slot.start }; setStaffId(candidate.staffId); setTime(''); setStep('input'); setConflictAlternatives(null); setError('') }}>この担当に変える</Button>
+                      <Button onClick={() => { pendingSelect.current = { staffId: candidate.staffId, date: candidate.slot.date, time: candidate.slot.start }; setStaffId(candidate.staffId); setTime(''); setStep('input'); setConflictAlternatives(null); setError('') }}>この担当に変更する</Button>
                     </div>
                   ))}</div>
                 ) : <p className="text-ink-faint text-xs">同じ時刻に空いている別担当はいません。</p>}
@@ -1150,12 +1185,19 @@ export default function NewProxyBookingPage() {
           )}
         />
       )}
+      <UnsavedLeaveDialog
+        open={leaveTarget !== null}
+        subject="入力中の予約内容"
+        busy={loading}
+        onConfirm={confirmLeave}
+        onCancel={cancelLeave}
+      />
     </div>
   )
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="text-ink-secondary block text-xs"><span className="mb-1.5 block font-medium">{label}</span>{children}</label>
+  return <SharedField label={label} required>{children}</SharedField>
 }
 
 function Summary({ label, value }: { label: string; value: string }) {

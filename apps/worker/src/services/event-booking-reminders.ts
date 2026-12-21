@@ -1,3 +1,5 @@
+import { eventNoticeMessages } from './event-notice-template.js';
+import { renderEventNotificationText } from './event-booking-notifier.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { recoverEventTransitions } from './event-transition-recovery.js';
 import type { AccountStyle } from '@line-crm/shared';
@@ -84,7 +86,7 @@ export async function processDueEventReminders(
               s.starts_at,
               la.channel_access_token,
               la.channel_access_token_encrypted,
-              f.line_user_id, ast.style AS notification_style
+              f.line_platform_user_id AS line_user_id, ast.style AS notification_style
          FROM event_booking_reminders r
          INNER JOIN event_bookings b ON b.id = r.booking_id
          INNER JOIN events e ON e.id = b.event_id
@@ -121,9 +123,16 @@ export async function processDueEventReminders(
     }
     const ref = { scopeId: `line:${row.line_account_id}`, processKind: 'event_reminder', subjectId: row.id, stepKey: 'send' };
     const now = params.now.getTime();
+    const kind = notificationKindFor(row.kind);
+    const ctx = { style: row.notification_style ?? 'standard', eventName: row.event_name, startsAtJst: startsAtJstFmt(row.starts_at),
+      venueName: row.venue_name, venueUrl: row.venue_url, hoursBefore: row.reminder_hours_before ?? 0, reminderExtra: row.reminder_message_extra };
+    const messages = await eventNoticeMessages(db, { accountId: row.line_account_id, to: row.line_user_id, kind, ctx,
+      bookingId: row.booking_id, now: params.now,
+      fallback: [{ type: 'text', text: renderEventNotificationText(kind, ctx) }] });
     const snapshot = await ensureWorkflowStep(db, ref, {
       now, maxAttempts: REMINDER_MAX_RETRY, initialAttempts:row.retry_count,
       input: {
+        messages,
         toLineUserId: row.line_user_id,
         kind: notificationKindFor(row.kind),
         ctx: { style:row.notification_style??'standard',eventName: row.event_name, startsAtJst: startsAtJstFmt(row.starts_at),
@@ -167,13 +176,13 @@ export async function processDueEventReminders(
           && !!await db.prepare(`SELECT 1 ok FROM event_booking_reminders r JOIN event_bookings b ON b.id=r.booking_id
             JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
             WHERE r.id=? AND r.status IN ('pending','failed') AND b.status='confirmed' AND b.lock_version=r.booking_version
-              AND f.is_following=1 AND f.line_user_id=? AND b.line_account_id=?
+              AND f.is_following=1 AND f.line_platform_user_id=? AND b.line_account_id=?
               AND ${activeTenantLineAccountSql('b.line_account_id')}`).bind(row.id,saved.toLineUserId,row.line_account_id).first(),
         statements: next => next.phase==='started'?[db.prepare(`SELECT json(CASE WHEN EXISTS(
           SELECT 1 FROM event_booking_reminders r JOIN event_bookings b ON b.id=r.booking_id
           JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
           WHERE r.id=? AND r.status IN ('pending','failed') AND b.status='confirmed' AND b.lock_version=r.booking_version AND b.line_account_id=?
-            AND f.is_following=1 AND f.line_user_id=? AND ${activeTenantLineAccountSql('b.line_account_id')})
+            AND f.is_following=1 AND f.line_platform_user_id=? AND ${activeTenantLineAccountSql('b.line_account_id')})
           THEN 'true' ELSE 'event_reminder_obsolete' END)`).bind(row.id,row.line_account_id,input.toLineUserId)]
           : next.phase==='succeeded' ? [db.prepare(`UPDATE event_booking_reminders
               SET status='sent',sent_at=?,retry_count=?,last_error=NULL

@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 
 import { useGooglePermission } from './use-google-permission'
@@ -15,10 +17,9 @@ import { ApiError } from '@/lib/api'
 import Card from '@/components/shared/card'
 import SectionHeader from '@/components/shared/section-header'
 import Button from '@/components/shared/button'
-import { DataTable, TableHeadRow, Th, Td, Tr, ActionCell } from '@/components/shared/table'
+import { GridTable, GridHeadRow, GridRow, GridCell, type GridTableDesign } from '@/components/shared/grid-table'
 import { TextArea } from '@/components/shared/text-field'
-import Checkbox from '@/components/shared/checkbox'
-import IconButton from '@/components/shared/icon-button'
+import LastChecked from '@/components/shared/last-checked'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
@@ -67,6 +68,15 @@ const RATING_OPTIONS: Array<{ value: string; label: string }> = [
   { value: '', label: 'すべて' },
   ...[5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `★${n}` })),
 ]
+
+const REVIEW_TABLE_DESIGN: GridTableDesign = {
+  columns: 'var(--tpl-rt-col-150) minmax(0, 1fr) var(--tpl-rt-col-130) var(--tpl-rt-col-130) var(--tpl-rt-col-130)',
+  gap: 'var(--tpl-rt-col-gap)',
+  rowPadding: 'var(--space-12) var(--tpl-list-inset)',
+  headPadding: '0 var(--tpl-list-inset)',
+  rowHeight: 'auto',
+  fontSize: 'var(--text-caption)',
+}
 
 export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: string; data: GoogleConnectionData; go: GoogleNav; onSynced: () => void }) {
   const { allowed: canEdit, lockedReason } = useGooglePermission()
@@ -137,33 +147,33 @@ export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: str
         <KpiCard density="compact" title="平均の評価" valueText={average === null || average === undefined ? '—' : `${Math.round(average * 10) / 10}`} detail={`総合・${polishFormatNumber(reviewTotal)}件`} icon={<Inbox size={16} />} presentation="band" value={null} unit="" />
         <KpiCard density="compact" title="要確認" valueText={`${data.summary.attentionCount}`} detail="評価2以下" icon={<Inbox size={16} />} presentation="band" value={null} unit="" />
         {/* Google経由の予約：結ぶ口がまだ無いので「—」（数を推測しない）。 */}
-        <KpiCard density="compact" title="Google経由の予約" valueText="—" detail="この30日" help="予約の連携サービスと結ぶと数えます。いまは取れないので「—」です。" icon={<Inbox size={16} />} presentation="band" value={null} unit="" />
+        <KpiCard density="compact" title="Google経由の予約" valueText="—" detail="過去30日" help="予約の連携サービスと結ぶと数えます。いまは取れないので「—」です。" icon={<Inbox size={16} />} presentation="band" value={null} unit="" />
       </StatRow>
       <ListToolbar
         search={{ placeholder: '口コミを探す', label: '口コミを探す', value: search, onChange: setSearch }}
         filters={<>
           <Select label="評価" aria-label="評価で絞り込み" value={rating} onChange={(value) => { setRating(value); setPage(1) }} options={RATING_OPTIONS} />
-          <Select label="状態" aria-label="状態で絞り込み" value={filter} onChange={(value) => { setFilter(value as GoogleReviewFilter); setPage(1) }} options={STATE_OPTIONS} />
+
         </>}
-        trailing={<>
-          <IconButton
-            aria-label={syncing ? 'Googleから取得中…' : 'Googleから同期する'}
+        trailing={<><>
+          <Button
             onClick={() => void sync()}
             disabled={!canEdit || syncing || connection.status !== 'connected'} lockedReason={lockedReason}
-            title={syncing ? '口コミを取得しています' : connection.status !== 'connected' ? 'Googleとの接続を確認してください' : undefined}
+            busy={syncing} busyLabel="取り込み中…"
           >
-            <RefreshCw aria-hidden className={`${styles.icon16} ${syncing ? styles.spin : ''}`} />
-          </IconButton>
+            <RefreshCw aria-hidden className={styles.icon16} />今すぐ取り込む
+          </Button>
           <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
           <ListToolbarSort aria-label="並び順" value={order} onChange={(value) => { setOrder(value as GoogleReviewOrder); setPage(1) }} options={ORDER_OPTIONS} />
-        </>}
+        </><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "reviews-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: STATE_OPTIONS, onChange: (value) => { setFilter(value as GoogleReviewFilter); setPage(1) } })]} /></>}
       />
+      <LastChecked at={connection.lastSyncedAt ?? null} label="最後に取り込んだ時刻" />
       {connection.status === 'expired' ? <Notice tone="danger" action={<TextLink inline href="/settings/sns">SNS連携で再接続</TextLink>}>Googleとの接続を確認してください（認可切れ）。前回取得した口コミを表示しています。</Notice> : null}
       {connection.status === 'no_permission' ? <Notice tone="danger" action={<TextLink inline href="/settings/sns">SNS連携で接続を確認する</TextLink>}>この店舗を操作する権限がありません。</Notice> : null}
       {syncError ? <Notice tone="warn" action={<Button variant="text" disabled={!canEdit} lockedReason={lockedReason} onClick={() => sync()} busy={syncing} busyLabel="取得中…">もう一度</Button>}>{syncError}</Notice> : null}
       {syncing && (list?.total ?? 0) === 0 ? <Notice tone="info">口コミを取得中… すべてのページを取得してから表示します。</Notice> : null}
       {listLoading && !list ? <div className={styles.stateBox}><ListState kind="loading" title="口コミを読み込んでいます" /></div> : null}
-      {listError ? <div className={styles.stateBox}><ListState kind="error" title="口コミを表示できませんでした" description={listError} onRetry={() => void load()} /></div> : null}
+      {listError ? <div className={styles.stateBox}><ListState kind="error" title="口コミを表示できませんでした" description={listError} onRetry={() => load()} /></div> : null}
       {list && list.total === 0 && !listLoading ? (
         <div className={styles.stateBox}>
           <ListState
@@ -175,36 +185,39 @@ export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: str
         </div>
       ) : null}
       {list && list.total > 0 ? (
-        /* 絵 ：口コミの表は角丸の枠のカードに入る。 */
-        <Card overflow="hidden"><DataTable density="reviews" columnSizing="controls" data-design="google-reviews"><thead>
-          <TableHeadRow data-table-layout="columns">
-            <Th>投稿者・評価</Th>
-            <Th grow>口コミ</Th>
-            <Th>受信</Th>
-            <Th>状態</Th>
-            <Th><span className="sr-only">操作</span></Th>
-          </TableHeadRow></thead><tbody>
-          {list.reviews.map((review) => {
-            const badge = replyBadge(review)
-            const actionable = review.replyStatus === 'unreplied' || review.replyStatus === 'draft' || review.replyStatus === 'pending_confirm'
-            return (
-              <Tr key={review.id} data-row-id={review.id} data-table-layout="columns">
-                <Td>
-                  <span className={styles.reviewer}>{review.reviewerDisplayName ?? '匿名'}</span>
-                  <Stars rating={review.starRating} />
-                </Td>
-                <Td grow>
-                  <span className={styles.comment} title={review.comment ?? undefined}>{review.comment ?? '（本文なし・評価のみ）'}</span>
-                </Td>
-                <Td>{formatShortStamp(reviewReceivedAt(review))}</Td>
-                <Td><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></Td>
-                <ActionCell>
-                  <Button disabled={actionable && !review.replyDraft && !canEdit} lockedReason={actionable && !review.replyDraft ? lockedReason : undefined} onClick={() => { if (canEdit || !actionable || review.replyDraft) go({ tab: 'reviews', view: 'draft', id: review.id }) }}>{actionable && !review.replyDraft ? '下書きを作る' : '返信を見る'}</Button>
-                </ActionCell>
-              </Tr>
-            )
-          })}
-        </tbody></DataTable></Card>
+        /* 絵 ：口コミの表は角丸の枠のカードに入る。列幅を固定して投稿者名・年付き日時で列がずれないようにする。 */
+        <Card overflow="hidden">
+          <GridTable label="口コミ一覧" framed={false} design={REVIEW_TABLE_DESIGN} data-design="google-reviews">
+            <GridHeadRow>
+              <GridCell role="columnheader">投稿者・評価</GridCell>
+              <GridCell role="columnheader">口コミ</GridCell>
+              <GridCell role="columnheader" align="right">受信</GridCell>
+              <GridCell role="columnheader">状態</GridCell>
+              <GridCell role="columnheader" actionHeader>操作</GridCell>
+            </GridHeadRow>
+            {list.reviews.map((review) => {
+              const badge = replyBadge(review)
+              const reviewerName = review.reviewerDisplayName ?? '匿名'
+              const actionable = review.replyStatus === 'unreplied' || review.replyStatus === 'draft' || review.replyStatus === 'pending_confirm'
+              return (
+                <GridRow key={review.id} data-row-id={review.id}>
+                  <GridCell stack>
+                    <span className={styles.reviewer} title={reviewerName}>{reviewerName}</span>
+                    <Stars rating={review.starRating} />
+                  </GridCell>
+                  <GridCell>
+                    <span className={styles.comment} title={review.comment ?? undefined}>{review.comment ?? '（本文なし・評価のみ）'}</span>
+                  </GridCell>
+                  <GridCell align="right"><span className={styles.reviewDate}>{formatShortStamp(reviewReceivedAt(review))}</span></GridCell>
+                  <GridCell><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></GridCell>
+                  <GridCell data-list-action-cell="">
+                    <Button disabled={actionable && !review.replyDraft && !canEdit} lockedReason={actionable && !review.replyDraft ? lockedReason : undefined} onClick={() => { if (canEdit || !actionable || review.replyDraft) go({ tab: 'reviews', view: 'draft', id: review.id }) }}>{actionable && !review.replyDraft ? '下書きを作る' : '返信を見る'}</Button>
+                  </GridCell>
+                </GridRow>
+              )
+            })}
+          </GridTable>
+        </Card>
       ) : null}
       {list && pageCount > 1 ? (
         <Pagination page={page} pageCount={pageCount} onPageChange={setPage} summary={`${polishFormatNumber(list.total)} 件・新着と未返信は別に管理`} />
@@ -228,7 +241,6 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
   const [actionError, setActionError] = useState('')
   const [saved, setSaved] = useState('')
   const [confirming, setConfirming] = useState(false)
-  const [checked, setChecked] = useState(false)
   const [conflict, setConflict] = useState<string | null>(null)
   const [done, setDone] = useState<{ comment: string } | null>(null)
   // 未保存の下書きがあるまま一覧や他画面へ移ろうとしたら止める（今の画面と同じ）。
@@ -326,7 +338,7 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
 
   if (loading) return <SaveErrorScope errors={saveErrors}><div className={styles.stateBox}><ListState kind="loading" title="口コミを読み込んでいます" /></div></SaveErrorScope>
   if (loadError || !review) {
-    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="口コミを表示できませんでした" description={loadError} onRetry={() => void load()} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="口コミを表示できませんでした" description={loadError} onRetry={() => load()} /></SaveErrorScope>
   }
 
   const reviewer = review.reviewerDisplayName ?? '匿名'
@@ -334,11 +346,11 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
   const alreadyReplied = review.replyStatus === 'published' || review.replyStatus === 'replied' || Boolean(done)
   const pendingConfirm = review.replyStatus === 'pending_confirm'
   const textLength = text.trim().length
-  const canOpenConfirm = canEdit && canPublish && data.writeEnabled && textLength > 0 && textLength <= 4096 && !alreadyReplied && conflict === null && busy === null
+  const canOpenConfirm = canEdit && canPublish && textLength > 0 && textLength <= 4096 && !alreadyReplied && conflict === null && busy === null
   const sourceUrl = data.connection.locationMapsUrl
     ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(storeTitle)}`
 
-  if (confirming && canEdit && canPublish && data.writeEnabled) {
+  if (confirming && canEdit && canPublish) {
     return (
       <SaveErrorScope errors={saveErrors}><div className={styles.split} data-design-node="xSudF">
         <div className={styles.mainColumn}>
@@ -354,13 +366,12 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
             <p className={styles.muted}>{`元の口コミ：${review.comment ?? '（本文なし・評価のみ）'}`}</p>
           </Card>
         </div>
-        <Card appearance="outlined" layout="vertical" padding="default" gap="normal" className={styles.sideColumn} aria-label="公開前の確認">
-          <SectionHeader size="small" title="公開前の確認" />
-          <SaveErrorField names={["checked"]}><Checkbox checked={checked} onCheckedChange={setChecked}>返信先・内容・個人情報の有無を確認しました</Checkbox></SaveErrorField>
-          <p className={styles.checklist}>{'・予約内容や来店履歴などを追記していません\n・返信は店舗を代表して公開されます\n・通信結果が不明な場合はGoogle側を先に確認します'}</p>
+        <Card appearance="outlined" layout="vertical" padding="default" gap="normal" className={styles.sideColumn} aria-label="返信する">
+          <SectionHeader size="small" title="返信する" />
+          {!data.writeEnabled ? <Notice tone="warn">この環境ではGoogleへの返信が許可されていません。内容の確認まではできます。</Notice> : null}
           {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
           <Button onClick={() => setConfirming(false)} disabled={busy !== null} className={styles.fullButton}>修正する</Button>
-          <Button variant="primary" onClick={() => void publish()} disabled={!checked || busy !== null} busy={busy === 'publish'} busyLabel="送信中…" className={styles.fullButton}>この内容で返信する</Button>
+          <Button variant="primary" widthReserve="idle" onClick={() => publish()} disabled={busy !== null || !data.writeEnabled} lockedReason={data.writeEnabled ? undefined : '検証環境ではGoogleへ送信できません。'} busy={busy === 'publish'} busyLabel="送信中…" className={styles.fullButton}>この内容で返信する</Button>
         </Card>
       </div></SaveErrorScope>
     )
@@ -370,67 +381,51 @@ export function ReviewDraft({ accountId, reviewId, data, go, onPublished }: { ac
     <SaveErrorScope errors={saveErrors}><>
       {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       {done ? <Notice tone="success">Googleに返信を送信しました。反映を確認できるまで「反映確認中」と表示します。</Notice> : null}
-      {conflict !== null ? <SaveConflictBand title="別の担当者がすでに返信しています。" description={`表示されている返信：「${conflict}」。重ねて送信せず、最新の内容を読み込んで確認してください。`} onReload={() => void load()} /> : null}
+      {conflict !== null ? <SaveConflictBand title="別の担当者がすでに返信しています。" description={`表示されている返信：「${conflict}」。重ねて送信せず、最新の内容を読み込んで確認してください。`} onReload={() => load()} /> : null}
       {pendingConfirm && !done ? <Notice tone="warn">{canEdit ? '前回の送信結果を確認できていません。「この内容で返信する」を押すと、先にGoogle側の状態を照合してから送信します。' : '前回の送信結果を確認できていません。オーナーか管理者にGoogle側の状態の確認を頼んでください。'}</Notice> : null}
-      <div className={styles.split}>
-        <div className={styles.mainColumn}>
-          <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
-            <SectionHeader size="small" title={<>返信する口コミ</>} />
-            <p className={styles.reviewMeta}>
-              <span className={styles.reviewMetaName}>{reviewer}</span>
-              <Stars rating={review.starRating} small />
-              <span className={styles.reviewMetaDate}>{formatShortStamp(reviewReceivedAt(review))}</span>
-              <TextLink external href={sourceUrl}   className={styles.textLink}>Googleで原文を確認</TextLink>
-            </p>
-            <p className={styles.reviewText}>{review.comment ?? '（本文なし・評価のみ）'}</p>
-            {alreadyReplied && (review.replyComment || done) ? (
-              <p className={styles.repliedBox}>{`公開済みの返信：${done?.comment ?? review.replyComment}`}</p>
-            ) : null}
-          </Card>
-          {!alreadyReplied ? (
-            <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
-              <SectionHeader size="small" title={<>{aiGenerated ? 'AIが作った返信の下書き' : '返信の下書き'}</>} />
-              <SaveErrorField names={["text"]}><TextArea
-                density="compact" height="reply"
-                value={text}
-                onChange={(event) => { setText(event.target.value); setSaved('') }}
-                placeholder="返信文を入力するか、AIで下書きを作ります。"
-                aria-label="返信文" readOnly={!canEdit}
-                aria-invalid={textLength > 4096 || undefined}
-              /></SaveErrorField>
-              <div className={styles.draftTools}>
-                {data.aiAvailable ? (
-                  <Button onClick={() => void generate()} lockedReason={lockedReason} disabled={!canEdit || busy !== null} busy={busy === 'generate'} busyLabel="作成中…"><Sparkles aria-hidden className={styles.icon15} />AIで下書きを作る</Button>
-                ) : <span className={styles.muted}>この環境ではAI下書きは使えません。</span>}
-                <span className={styles.spacer} aria-hidden="true" />
-                <span className={textLength > 4096 ? styles.countOver : styles.count}>{`${polishFormatNumber(textLength)} / 4,096`}</span>
-              </div>
-              {saved ? <p className={styles.saved} role="status">{saved}</p> : null}
-            </Card>
-          ) : (
-            <Card appearance="outlined" layout="vertical" padding="default" gap="normal"><p className={styles.muted}>この口コミへの返信は公開済みです。</p></Card>
-          )}
-        </div>
-        <Card appearance="outlined" layout="vertical" padding="default" gap="normal" className={styles.sideColumn} aria-label="公開前の確認">
-          <SectionHeader size="small" title="公開前の確認" />
-          <p className={styles.checklist}>{'・返信先が合っている\n・お客さまの個人情報を書いていない\n・お店の約束（値引きなど）を書いていない'}</p>
-          <p className={styles.grayNote}>
-            {!data.writeEnabled
-              ? '検証環境では Google へは送りません。下書きと承認まで。'
-              : canPublish ? '確認してから Google へ公開します。' : 'Googleへの公開は店舗管理者以上が行います。下書きを保存しておくと、管理者が確認して公開できます。'}
+      <div className={styles.mainColumn}>
+        <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
+          <SectionHeader size="small" title={<>返信する口コミ</>} />
+          <p className={styles.reviewMeta}>
+            <span className={styles.reviewMetaName}>{reviewer}</span>
+            <Stars rating={review.starRating} small />
+            <span className={styles.reviewMetaDate}>{formatShortStamp(reviewReceivedAt(review))}</span>
+            <TextLink external href={sourceUrl}   className={styles.textLink}>Googleで原文を確認</TextLink>
           </p>
-          {!alreadyReplied ? (
-            <>
-              <Button onClick={() => void save()} lockedReason={lockedReason} disabled={!canEdit || busy !== null || textLength === 0 || textLength > 4096} busy={busy === 'save'} className={styles.fullButton}>下書きを保存する</Button>
-              {data.writeEnabled ? (
-                <Button variant="primary" lockedReason={publishReason} onClick={() => { if (canOpenConfirm) { setChecked(false); setActionError(''); setConfirming(true) } }} disabled={!canOpenConfirm} className={styles.fullButton}>返信内容を確認する</Button>
-              ) : (
-                /* 送れない設定（検証環境・権限なし）のときは送信へ進むボタンを出さない。場所だけ空ける。 */
-                <span className={styles.buttonSpace} aria-hidden="true" />
-              )}
-            </>
+          <p className={styles.reviewText}>{review.comment ?? '（本文なし・評価のみ）'}</p>
+          {alreadyReplied && (review.replyComment || done) ? (
+            <p className={styles.repliedBox}>{`公開済みの返信：${done?.comment ?? review.replyComment}`}</p>
           ) : null}
         </Card>
+        {!alreadyReplied ? (
+          <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
+            <SectionHeader size="small" title={<>{aiGenerated ? 'AIが作った返信の下書き' : '返信の下書き'}</>} />
+            <SaveErrorField names={["text"]}><TextArea
+              density="compact" height="reply"
+              value={text}
+              onChange={(event) => { setText(event.target.value); setSaved('') }}
+              placeholder="返信文を入力するか、AIで下書きを作ります。"
+              aria-label="返信文" readOnly={!canEdit}
+              aria-invalid={textLength > 4096 || undefined}
+            /></SaveErrorField>
+            <div className={styles.draftTools}>
+              {data.aiAvailable ? (
+                <Button onClick={() => void generate()} lockedReason={lockedReason} disabled={!canEdit || busy !== null} busy={busy === 'generate'} busyLabel="作成中…"><Sparkles aria-hidden className={styles.icon15} />AIで下書きを作る</Button>
+              ) : <span className={styles.muted}>この環境ではAI下書きは使えません。</span>}
+              <span className={styles.spacer} aria-hidden="true" />
+              <span className={textLength > 4096 ? styles.countOver : styles.count}>{`${polishFormatNumber(textLength)} / 4,096`}</span>
+            </div>
+            <p className={styles.muted}>下書きは公開されません。</p>
+            <div className={styles.draftTools}>
+              <span className={styles.spacer} aria-hidden="true" />
+              <Button onClick={() => void save()} lockedReason={lockedReason} disabled={!canEdit || busy !== null || textLength === 0 || textLength > 4096} busy={busy === 'save'}>下書きを保存</Button>
+              <Button variant="primary" lockedReason={lockedReason || publishReason} onClick={() => { if (canOpenConfirm) { setActionError(''); setConfirming(true) } }} disabled={!canOpenConfirm}>返信する</Button>
+            </div>
+            {saved ? <p className={styles.saved} role="status">{saved}</p> : null}
+          </Card>
+        ) : (
+          <Card appearance="outlined" layout="vertical" padding="default" gap="normal"><p className={styles.muted}>この口コミへの返信は公開済みです。</p></Card>
+        )}
       </div>
       <UnsavedLeaveDialog
         open={leaveTarget !== null}

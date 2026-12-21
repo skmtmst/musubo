@@ -11,7 +11,7 @@ export interface AdminPaymentRecord {
   bookingStartsAt: string | null; bookingLabel: string | null; bookingNote: string | null;
   amount: number; status: 'paid' | 'partially_refunded' | 'pending' | 'refunded' | 'expired' | 'onsite';
   method: string | null; createdAt: string; receiptUrl: string | null;
-  refundedAmount: number; actorLabel: string | null; reason: string | null; confirmationRevision: number | null;
+  refundedAmount: number; actorLabel: string | null; reason: string | null; confirmationRevision: number | null; customerRedacted: number;
 }
 export function paymentRecordFilter(query: Record<string, string>): PaymentRecordFilter | null {
   const integer = (value: string | undefined, fallback: number, max: number) => value === undefined ? fallback
@@ -29,14 +29,14 @@ const recordsCte = `WITH records AS (
  SELECT p.id,p.booking_id AS bookingId,b.friend_id AS friendId,f.display_name AS friendName,
  b.starts_at AS bookingStartsAt,m.name AS bookingLabel,b.internal_note AS bookingNote,p.amount,
  CASE WHEN p.status IN ('unpaid','pending') THEN 'pending' WHEN p.status='paid' AND p.refunded_amount>0 THEN 'partially_refunded' ELSE p.status END AS status,
- 'online' AS method,p.created_at AS createdAt,p.receipt_url AS receiptUrl,p.refunded_amount AS refundedAmount,p.actor_label AS actorLabel,p.action_reason AS reason,p.confirmation_revision AS confirmationRevision
+ 'online' AS method,p.created_at AS createdAt,p.receipt_url AS receiptUrl,p.refunded_amount AS refundedAmount,p.actor_label AS actorLabel,p.action_reason AS reason,p.confirmation_revision AS confirmationRevision,CASE WHEN p.customer_redacted_at IS NOT NULL THEN 1 ELSE 0 END AS customerRedacted
  FROM booking_payments p LEFT JOIN bookings b ON b.id=p.booking_id AND b.line_account_id=p.line_account_id
  LEFT JOIN friends f ON f.id=b.friend_id AND f.line_account_id=p.line_account_id
  LEFT JOIN menus m ON m.id=b.menu_id AND m.line_account_id=p.line_account_id
  WHERE p.line_account_id=? AND p.status IN ('unpaid','pending','paid','refunded','expired')
  UNION ALL
  SELECT 'onsite:'||b.id,b.id,b.friend_id,f.display_name,b.starts_at,m.name,b.internal_note,b.price_at_booking,
- 'onsite','onsite',b.requested_at,NULL,0,NULL,NULL,NULL
+ 'onsite','onsite',b.requested_at,NULL,0,NULL,NULL,NULL,0
  FROM booking_payment_choices ch JOIN bookings b ON b.id=ch.booking_id AND b.line_account_id=ch.line_account_id
  LEFT JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
  LEFT JOIN menus m ON m.id=b.menu_id AND m.line_account_id=b.line_account_id
@@ -73,7 +73,8 @@ export async function paymentSummaryInWindow(db: D1Database, account: string, wi
   const { from, to } = window;
   const start = Date.parse(from), end = Date.parse(to);
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) throw new Error('invalid_payment_window');
-  const rows = await db.prepare(`SELECT p.id,EXISTS(SELECT 1 FROM booking_payment_refunds r WHERE r.payment_id=p.id) AS has_refunds,p.amount,p.status,p.paid_at,p.updated_at,COALESCE(p.refunded_at,p.updated_at) AS refunded_at,p.created_at,b.status AS booking_status
+  // 支払い・設定・返金の3つの読み取りは互いに依存しないので、同時に読む。
+  const [rows, config, ledger] = await Promise.all([db.prepare(`SELECT p.id,EXISTS(SELECT 1 FROM booking_payment_refunds r WHERE r.payment_id=p.id) AS has_refunds,p.amount,p.status,p.paid_at,p.updated_at,COALESCE(p.refunded_at,p.updated_at) AS refunded_at,p.created_at,b.status AS booking_status
     FROM booking_payments p LEFT JOIN bookings b ON b.id=p.booking_id AND b.line_account_id=p.line_account_id
     WHERE p.line_account_id=? AND (? IS NULL OR b.staff_id=?) AND (
       (julianday(p.paid_at)>=julianday(?) AND julianday(p.paid_at)<julianday(?)) OR
@@ -81,12 +82,14 @@ export async function paymentSummaryInWindow(db: D1Database, account: string, wi
       (julianday(p.created_at)>=julianday(?) AND julianday(p.created_at)<julianday(?)))`)
     .bind(account, staffId??null, staffId??null, from, to, from, to, from, to).all<{
       id:string; has_refunds:number; amount:number; status:string; paid_at:string|null; updated_at:string; refunded_at:string; created_at:string; booking_status:string|null;
-    }>();
+    }>(),
+    getBookingPaymentConfig(db, account),
+    db.prepare(`SELECT r.payment_id,r.amount,r.created_at FROM booking_payment_refunds r LEFT JOIN booking_payments p ON p.id=r.payment_id LEFT JOIN bookings b ON b.id=p.booking_id AND b.line_account_id=p.line_account_id WHERE r.line_account_id=? AND (? IS NULL OR b.staff_id=?) AND julianday(r.created_at)>=julianday(?) AND julianday(r.created_at)<julianday(?)`)
+      .bind(account,staffId??null,staffId??null,from,to).all<{payment_id:string;amount:number;created_at:string}>(),
+  ]);
   const inWindow = (at: string | null) => at !== null && Date.parse(at) >= start && Date.parse(at) < end;
   const summary = { paidAmount:0, paidCount:0, refundedAmount:0, refundedCount:0, expiredCount:0, pendingCount:0,
-    holdMinutes:(await getBookingPaymentConfig(db, account)).holdMinutes };
-  const ledger = await db.prepare(`SELECT r.payment_id,r.amount,r.created_at FROM booking_payment_refunds r LEFT JOIN booking_payments p ON p.id=r.payment_id LEFT JOIN bookings b ON b.id=p.booking_id AND b.line_account_id=p.line_account_id WHERE r.line_account_id=? AND (? IS NULL OR b.staff_id=?) AND julianday(r.created_at)>=julianday(?) AND julianday(r.created_at)<julianday(?)`)
-    .bind(account,staffId??null,staffId??null,from,to).all<{payment_id:string;amount:number;created_at:string}>();
+    holdMinutes:config.holdMinutes };
   const refundedPayments = new Set<string>();
   for (const row of ledger.results) if (inWindow(row.created_at)) {
     summary.refundedAmount+=row.amount; refundedPayments.add(row.payment_id);

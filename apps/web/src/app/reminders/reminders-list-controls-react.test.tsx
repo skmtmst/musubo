@@ -140,13 +140,21 @@ describe('一覧の操作が実クエリへつながる (N-072)', () => {
     expect(latest).toContain('page=1')
   })
 
-  it('状態は「すべて」と4つのすべる切り替え（apLqS）', async () => {
+  it('状態の5択をメニューへ入れ、選んだ値と解除を実クエリへ渡す', async () => {
     await act(async () => { root.render(<RemindersPage />) })
     await flush()
-    const control = host.querySelector('[data-segmented-control][aria-label="状態で絞り込む"]')
-    expect(control).toBeTruthy()
-    const names = [...control!.querySelectorAll('button')].map((button) => button.textContent?.trim())
-    expect(names).toEqual(['すべて', '有効', '下書き', '停止中', '失敗あり'])
+    expect(host.querySelector('[data-segmented-control][aria-label="状態で絞り込む"]')).toBeNull()
+    for (const [label, value] of [['有効', 'active'], ['下書き', 'draft'], ['停止中', 'stopped'], ['失敗あり', 'failed'], ['すべて', null]] as const) {
+      act(() => { (host.querySelector('button[aria-label^="よく使う絞り込み"]') as HTMLButtonElement).click() })
+      await flush()
+      const options = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      expect(options.slice(0, 5).map(item => item.textContent?.trim())).toEqual(['すべて', '有効', '下書き', '停止中', '失敗あり'])
+      const selected = options.find(item => item.textContent?.trim() === label)
+      expect(selected).toBeTruthy()
+      act(() => { selected!.click() })
+      await flush()
+      expect(new URL(listCalls().at(-1)!, 'http://fixture.test').searchParams.get('status')).toBe(value)
+    }
   })
 
   it('実データに対応しない「基準日」の日付入力は置かない', async () => {
@@ -198,4 +206,31 @@ describe('一覧もフォルダも失敗したら読み直しは1枚だけ', () 
       .filter((button) => button.textContent?.trim() === 'もう一度試す')
     expect(fullRetries).toHaveLength(1)
   })
+})
+
+it('一覧を読み込めないとき空と誤認させず、もう一度試すと復帰する', async () => {
+  let fail = true
+  fetchApi.mockImplementation(async (url: string) => {
+    calls.push(url)
+    if (url.startsWith('/api/folders')) return { success: true, data: [], unfiledCount: 0 }
+    if (url.startsWith('/api/reminders?') && fail) return { success: false, error: '失敗' }
+    return { success: true, data: { items: [reminder('r-1', '予約前のお知らせ')], total: 1, limit: 20, sort: [] } }
+  })
+  await act(async () => { root.render(<RemindersPage />) })
+  for (let i = 0; i < 30 && !host.textContent?.includes('リマインダを読み込めませんでした'); i++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  }
+  expect(host.textContent).toContain('リマインダを読み込めませんでした')
+  expect(host.textContent).not.toContain('まだリマインダがありません')
+  const retry = [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === 'もう一度試す')!
+  expect(retry).toBeTruthy()
+  const before = listCalls().length
+  fail = false
+  await act(async () => { retry.click() })
+  for (let i = 0; i < 30 && !host.textContent?.includes('予約前のお知らせ'); i++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  }
+  expect(listCalls().length).toBeGreaterThan(before)
+  expect(host.textContent).toContain('予約前のお知らせ')
+  expect(host.textContent).not.toContain('リマインダを読み込めませんでした')
 })

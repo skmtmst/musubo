@@ -977,12 +977,12 @@ describe('クーポンQRからの初回追加', () => {
     raw.prepare(`INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,published_version,created_at,updated_at)
       VALUES('entry-coupon','account-1','coupon','店頭10%オフ',?,1,'2026-10-01','2026-10-01')`)
       .run(JSON.stringify({ description: '10%オフ', startsAt: '2020-01-01', endsAt: '2099-01-01', oncePerFriend: true }));
-    raw.exec("UPDATE entry_routes SET coupon_enabled=1,coupon_asset_id='entry-coupon' WHERE id='route-1'");
+    raw.exec("UPDATE entry_routes SET coupon_enabled=1,coupon_asset_id='entry-coupon' WHERE id='route-1'; UPDATE line_accounts SET liff_id='liff-1' WHERE id='account-1'");
   }
   test('追加時にこの経路のクーポンを送る。別IDのfollowが再び届いても2枚目は送らない', async () => {
     seedEntryCoupon();
     await postFollow('coupon-follow');
-    const coupons = () => lineClientMocks.pushMessage.mock.calls.filter((call) => JSON.stringify(call).includes('coupon_use:entry-coupon:'));
+    const coupons = () => lineClientMocks.pushMessage.mock.calls.filter((call) => JSON.stringify(call).includes('https://liff.line.me/liff-1/?page=coupons&couponId=entry-coupon'));
     expect(coupons()).toHaveLength(1);
     const receipt = raw.prepare('SELECT id,status FROM entry_route_coupon_receipts').get() as { id: string; status: string };
     expect(receipt.status).toBe('sent');
@@ -995,7 +995,7 @@ describe('クーポンQRからの初回追加', () => {
     if (kind === 'draft') raw.exec("UPDATE broadcast_message_assets SET published_version=0 WHERE id='entry-coupon'");
     else raw.exec("UPDATE friends SET unfollow_count=1 WHERE id='friend-1'");
     await postFollow('coupon-blocked');
-    expect(lineClientMocks.pushMessage.mock.calls.filter((call) => JSON.stringify(call).includes('coupon_use:entry-coupon:'))).toHaveLength(0);
+    expect(lineClientMocks.pushMessage.mock.calls.filter((call) => JSON.stringify(call).includes('https://liff.line.me/liff-1/?page=coupons&couponId=entry-coupon'))).toHaveLength(0);
     expect(raw.prepare('SELECT COUNT(*) AS n FROM entry_route_coupon_receipts').get()).toEqual({ n: 0 });
   });
   test('追加イベントの到着が遅れ、送信時に期限切れなら発行しない', async () => {
@@ -1003,7 +1003,7 @@ describe('クーポンQRからの初回追加', () => {
     raw.prepare("UPDATE broadcast_message_assets SET payload_json=? WHERE id='entry-coupon'")
       .run(JSON.stringify({ description: '10%オフ', startsAt: '2020-01-01', endsAt: new Date(Date.now() - 60_000).toISOString(), oncePerFriend: true }));
     await postFollow('coupon-delayed', db, {}, Date.now() - 120_000);
-    expect(lineClientMocks.pushMessage.mock.calls.filter((call) => JSON.stringify(call).includes('coupon_use:entry-coupon:'))).toHaveLength(0);
+    expect(lineClientMocks.pushMessage.mock.calls.filter((call) => JSON.stringify(call).includes('https://liff.line.me/liff-1/?page=coupons&couponId=entry-coupon'))).toHaveLength(0);
     expect(raw.prepare('SELECT COUNT(*) AS n FROM entry_route_coupon_receipts').get()).toEqual({ n: 0 });
   });
 });

@@ -77,7 +77,9 @@ export default function GenerationPanel({
   usageHeading,
   monthRemaining,
   v8Layout = false,
+  accountSelector,
 }: {
+  accountSelector?: ReactNode
   presets: BannerPreset[]
   maxCount: number
   value: BannerGenerationInput
@@ -120,7 +122,7 @@ export default function GenerationPanel({
       variant="form"
       gap="normal"
       data-design-node="GcJHv"
-      className="w-full shrink-0 self-start xl:sticky xl:top-4"
+      className="w-full shrink-0 self-start"
       style={{ maxWidth: 390 }}
       aria-label="画像を生成"
     >
@@ -136,6 +138,7 @@ export default function GenerationPanel({
       </div>
 
       <div data-design-node="E8oZc" className="flex flex-col gap-4">
+        {accountSelector}
         <Field v8Layout={v8Layout} label="作りたい内容" note={`任意・${CUSTOM_PROMPT_MAX}文字まで`} htmlFor={`${uid}-custom`}>
           <SaveErrorField names={["customPrompt", "value.customPrompt", "custom_prompt", "value.custom_prompt"]}>
             <TextArea id={`${uid}-custom`} rows={3} maxLength={CUSTOM_PROMPT_MAX} disabled={disabled}
@@ -204,10 +207,10 @@ export default function GenerationPanel({
                 ) : <div className="grid grid-cols-2 gap-2">
                   <Button disabled={disabled || referenceBusy} onClick={onPickReference} className="w-full">
                     <Images aria-hidden="true" className="h-4 w-4" />
-                    ライブラリから選ぶ
+                    ライブラリから選択する
                   </Button>
                   <Button disabled={disabled || referenceBusy} onClick={() => fileRef.current?.click()} className="w-full" busy={referenceBusy} busyLabel="取り込んでいます…">
-                    <Upload aria-hidden="true" className="h-4 w-4" />ファイルを選ぶ
+                    <Upload aria-hidden="true" className="h-4 w-4" />ファイルを選択する
                   </Button>
                   <input
                     ref={fileRef}
@@ -544,7 +547,7 @@ function OutputSize({
       <p className="truncate text-caption text-ink" title={selected ? `${presetCardLabel(selected)}・${presetSizeLabel(selected)}` : undefined}>
         {selected ? `${presetCardLabel(selected)}・${presetSizeLabel(selected)}` : '用途と大きさを選んでください'}
       </p>
-      <div className="flex justify-center"><Button disabled={disabled} onClick={() => setOpened(true)}>大きさを変える</Button></div>
+      <div className="flex justify-center"><Button disabled={disabled} onClick={() => setOpened(true)}>大きさを変更する</Button></div>
       <Dialog footerAlign="center" open={opened} title="用途と大きさを選ぶ" onCancel={() => setOpened(false)} cancelLabel="閉じる">
         <SaveErrorField names={["key", "preset.key", "value"]}>
           <RadioCardGroup legend="出力サイズ" columns={2}>

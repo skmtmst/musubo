@@ -7,6 +7,7 @@ import { DetailContent, DetailField, DetailInlineEdit } from '@/components/share
 import type { CommonVarDeleteImpactItem } from '@line-crm/shared'
 
 import Button from '@/components/shared/button'
+import TextLink from '@/components/shared/text-link'
 import ConfirmDialog, { deleteConfirmationTitle } from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import DetailPanel from '@/components/shared/detail-panel'
@@ -25,7 +26,7 @@ import { formatStamp } from '@/lib/common-vars'
 import { formatNumber } from '@/lib/format'
 import type { CommonVar,CommonVarDeleteImpact } from '@line-crm/shared'
 import { Pause,TriangleAlert } from 'lucide-react'
-import type { Dispatch,RefObject,SetStateAction } from 'react'
+import { useTransition,type Dispatch,type RefObject,type SetStateAction } from 'react'
 import { formatListDate,formatVarValue } from './list-model'
 import styles from './list.module.css'
 import { blockedReason,canDelete as canDeleteVar,checkedAtText,consequenceText,placeholderText,reasonRequirement,splitItems,unavailableText,usageText } from './model'
@@ -95,7 +96,12 @@ type RenderCommonVarDialogsContext = {
   protect: (action: () => void) => void
 }
 
-export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus, batchReason, batchRequestRef, canWrite, closeDelete, closeStatusDialog, confirmDirectDelete, confirmReplacement, confirmStopInstead, current, deleteBatchError, deleteBusy, deleteChoice, deleteError, deleteImpact, deletePhase, deleteReason, deleteTarget, deleteTargets, deleting, folderDotOf, items, openDelete, openStatusDialog, panelStatus, removeSelected, renameVar, replacementCandidates, replacementId, replacementImpact, replacementPhase, router, selectedAccountId, selectReplacement, setActiveId, setBatchReason, setDeleteBatchError, setDeleteChoice, setDeleteReason, setDeleteTargets, setPanelStatus, setStatusError, setStatusReason, setTypedKey, setUsageExpanded, statusAction, statusBusy, statusError, statusReason, statusScheduled, statusTarget, typedKey, usageExpanded, nameSaving, nameReset, setNameDirty, setNameSaving, protect }: RenderCommonVarDialogsContext) {
+export function renderCommonVarDialogs(ctx: RenderCommonVarDialogsContext) {
+  return <CommonVarDialogs {...ctx} />
+}
+
+function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus, batchReason, batchRequestRef, canWrite, closeDelete, closeStatusDialog, confirmDirectDelete, confirmReplacement, confirmStopInstead, current, deleteBatchError, deleteBusy, deleteChoice, deleteError, deleteImpact, deletePhase, deleteReason, deleteTarget, deleteTargets, deleting, folderDotOf, items, openDelete, openStatusDialog, panelStatus, removeSelected, renameVar, replacementCandidates, replacementId, replacementImpact, replacementPhase, router, selectedAccountId, selectReplacement, setActiveId, setBatchReason, setDeleteBatchError, setDeleteChoice, setDeleteReason, setDeleteTargets, setPanelStatus, setStatusError, setStatusReason, setTypedKey, setUsageExpanded, statusAction, statusBusy, statusError, statusReason, statusScheduled, statusTarget, typedKey, usageExpanded, nameSaving, nameReset, setNameDirty, setNameSaving, protect }: RenderCommonVarDialogsContext) {
+  const [editNavPending, startEditNav] = useTransition()
   return ((
     <>
       {/* 止める窓（板 `Hhl9M`）。下の窓を隠すため、削除の窓とは同時に出さない。 */}
@@ -155,7 +161,8 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                 value={statusReason}
                 onChange={(e) => { setStatusError(''); setStatusReason(e.target.value) }}
                 placeholder={statusAction === 'stop' ? 'キャンペーンが終わったため' : '新しい期間の案内を始めるため'}
-                className={styles.dialogInput}
+                bordered
+                textSize="caption"
               /></SaveErrorField></Field>
             {statusAction === 'stop' && statusScheduled.length > 0 ? (
               <Notice tone="warn" appearance="soft" icon={<TriangleAlert size={16} aria-hidden="true" />}>
@@ -190,6 +197,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                 variant="danger"
                 onClick={() => void confirmReplacement()}
                 disabled={deleteBusy || replacementPhase !== 'ready' || !replacementImpact?.canReplace || !deleteReason.trim()}
+                disabledReason={replacementPhase !== 'ready' ? '差し替え後の影響を確認してください。' : !replacementImpact?.canReplace ? '差し替えられない箇所を確認してください。' : !deleteReason.trim() ? '消した理由・止める理由を入力してください。' : undefined}
                 title={deleteBusy ? '差し替えています' : replacementPhase !== 'ready' ? '差し替え後の影響を確認してください' : !replacementImpact?.canReplace ? '差し替えられない箇所を確認してください' : !deleteReason.trim() ? '消した理由・止める理由を入力してください' : undefined}
                 busy={deleteBusy}
                 busyLabel="差し替え中…"
@@ -201,6 +209,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                 variant="primary"
                 onClick={() => void confirmStopInstead()}
                 disabled={deleteBusy || !deleteReason.trim()}
+                disabledReason={!deleteReason.trim() ? '消した理由・止める理由を入力してください。' : undefined}
                 title={deleteBusy ? '止めています' : !deleteReason.trim() ? '消した理由・止める理由を入力してください' : undefined}
                 busy={deleteBusy}
                 busyLabel="止めています…"
@@ -263,7 +272,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                             <span className={styles.usageItemName}>
                               {`${usageItem.kindLabel}「${usageItem.name}」`}
                             </span>
-                            <a href={usageItem.href} className={styles.usageItemLink}>開いて外す</a>
+                            <TextLink inline href={usageItem.href}>開いて外す</TextLink>
                           </li>
                         ))}
                       </ul>
@@ -314,7 +323,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                           value={replacementId}
                           disabled={deleteBusy || replacementCandidates.length === 0}
                           onChange={(value) => void selectReplacement(value)}
-                          aria-label="差し替え先"
+                          kind="common_var" aria-label="差し替え先"
                           options={replacementCandidates.length > 0
                             ? replacementCandidates.map((candidate) => {
                               const item = items.find((row) => row.id === candidate.id), folder = item ? folderDotOf(item) : null
@@ -401,7 +410,8 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
             value={batchReason}
             onChange={(e) => setBatchReason(e.target.value)}
             placeholder="店舗情報の変更のため"
-            className={styles.dialogInput}
+            bordered
+            textSize="caption"
           /></SaveErrorField></Field>
       </ConfirmDialog>
 
@@ -419,7 +429,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
           hasNext={activeIndex >= 0 && activeIndex < current.length - 1}
           onPrev={() => setActiveId(current[activeIndex - 1]?.id ?? null)}
           onNext={() => setActiveId(current[activeIndex + 1]?.id ?? null)}
-          actions={{ primary: <Button type="button" variant="primary" onClick={() => protect(() => withViewTransition(() => router.push(`/contents/vars/edit?id=${activeItem.id}`)))} busyLabel="移動中…">
+          actions={{ primary: <Button type="button" variant="primary" busy={editNavPending} widthReserve="idle" onClick={() => protect(() => startEditNav(() => withViewTransition(() => router.push(`/contents/vars/edit?id=${activeItem.id}`))))} busyLabel="移動中…">
                 編集する
               </Button>,
     menuItems: [...([{ allowed: canWrite, id: 'detail-0', label: (activeStopped ? '再開する' : '止める'), onSelect: () => protect(() => openStatusDialog(activeItem, activeStopped ? 'resume' : 'stop')) }]),
@@ -463,7 +473,8 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                     placeholder={statusAction === 'stop' ? 'キャンペーンが終わったため' : '新しい期間の案内を始めるため'}
                     aria-label={statusAction === 'stop' ? '止める理由' : '再開する理由'}
                     disabled={statusBusy}
-                    className={styles.dialogInput}
+                    bordered
+                    textSize="caption"
                   /></SaveErrorField>
                   <Button
                     type="button"

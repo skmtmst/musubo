@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { EntryRoute } from '@line-crm/shared'
-import { becameLines, buildRows, isUnconfigured, matchesFilter } from './rows'
+import { becameLines, buildRows, isUnconfigured, matchesFilter, routeStatus } from './rows'
 
 const route = (overrides: Partial<EntryRoute>): EntryRoute => ({
   id: 'er-1', refCode: 'r1', genre: null, name: '経路', tagId: null, scenarioId: null,
@@ -16,13 +16,13 @@ describe('流入経路の「動き」（WEB033）', () => {
   it('テンプレートだけの経路は未設定ではなく、「テンプレートを送る」と出す', () => {
     const [row] = buildRows([route({ introTemplateId: 'tpl-1' })], [], null)
     expect(isUnconfigured(row)).toBe(false)
-    expect(becameLines(row, undefined, undefined, 'ようこそ')).toEqual(['—', 'テンプレート「ようこそ」を送る'])
+    expect(becameLines(row, undefined, undefined, 'ようこそ')).toEqual(['テンプレート「ようこそ」を送る', '未設定'])
   })
 
   it('何も無い経路は今までどおり未設定（対照）', () => {
     const [row] = buildRows([route({})], [], null)
     expect(isUnconfigured(row)).toBe(true)
-    expect(becameLines(row, undefined, undefined)).toEqual(['—', '何も付けない'])
+    expect(becameLines(row, undefined, undefined)).toEqual(['未設定', '未設定'])
   })
 })
 
@@ -41,4 +41,20 @@ it('集計を取得できない経路は追加ありにも追加なしにも含�
   expect(matchesFilter(stale, 'has-friends', false)).toBe(false)
   expect(matchesFilter(stale, 'has-friends', true)).toBe(true)
   expect(matchesFilter(stale, 'no-friends', true)).toBe(false)
+})
+
+
+describe('受付と計測の状態表示', () => {
+  it('計測記録のない有効経路は受付中、停止経路は停止中になる', () => {
+    const [active, stopped] = buildRows([route({}), route({ id: 'er-2', refCode: 'r2', isActive: false })], [], null)
+    expect(routeStatus(active)).toBe('active')
+    expect(routeStatus(stopped)).toBe('stopped')
+  })
+
+  it('実績のある経路と未登録REFは受付中と混同しない', () => {
+    const [active] = buildRows([route({})], [], null)
+    expect(routeStatus({ ...active, stats: { refCode: 'r1', name: null, friendCount: 1, clickCount: 1, latestAt: null } })).toBe('measured')
+    expect(routeStatus({ ...active, source: 'orphan', isActive: null })).toBe('unregistered')
+    expect(routeStatus({ ...active, isActive: null })).toBeNull()
+  })
 })

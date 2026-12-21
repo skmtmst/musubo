@@ -12,7 +12,7 @@ import { mockFetch } from './mock-local.mjs'
  * 数の帯の補足＋行き先は1行。同じ意味の知らせの重複と素の期限切れを見張る。
  */
 const EXPIRED_LABEL = 'トークンの期限が切れています'
-const EXPIRING_LABEL = 'トークンの期限が近づいています'
+const EXPIRING_LABEL = 'LINE のトークンを自動で取り替えられていません'
 
 async function hqTokenFetch(method, path) {
   const answered = await mockFetch(method, path)
@@ -27,7 +27,7 @@ async function hqTokenFetch(method, path) {
     return rewrite((data) => {
       if (!Array.isArray(data) || data.length < 5) return
       data[0].tokenExpiry = { status: 'expired', label: EXPIRED_LABEL, daysLeft: null }
-      data[1].tokenExpiry = { status: 'expiring', label: EXPIRING_LABEL, daysLeft: 7 }
+      data[1].tokenExpiry = { status: 'expiring', label: EXPIRING_LABEL, daysLeft: 5 }
       delete data[2].tokenExpiry
       data[4].connection = undefined
     })
@@ -46,7 +46,8 @@ function bandDetailState() {
   const note = detail?.querySelector('[role="note"]')
   const valueRow = target.querySelector('[data-kpi-fit]')
   const number = valueRow?.querySelector('p')
-  const action = target.querySelector('[data-kpi-action-slot] a[href*="/hq/attention"]')
+  const action = target.querySelector('[data-kpi-action-slot] button[aria-label^="接続に問題："]')
+  const oldLink = [...target.querySelectorAll('a')].some((a) => (a.textContent ?? '').includes('対応が要るものへ'))
   const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height, left: b.left, right: b.right } }
   return {
     card: r(target),
@@ -54,7 +55,8 @@ function bandDetailState() {
     clipped: note ? note.scrollWidth > note.clientWidth + 1 : null,
     number: number ? r(number) : null,
     textRight: Math.max(...[...valueRow.querySelectorAll('[data-kpi-number], [data-kpi-unit]')].map(el => el.getBoundingClientRect().right)),
-    action: action ? { ...r(action), href: action.getAttribute('href') } : null,
+    action: action ? { ...r(action), label: action.textContent ?? '' } : null,
+    oldLink,
   }
 }
 
@@ -83,8 +85,9 @@ function checkBand(band) {
   assert.ok(band?.detail, '接続に問題のカードの補足行がある')
   assert.ok(band.detail.height <= 20, `補足は1行に収まる（行の高さ ${band.detail.height}）`)
   assert.equal(band.clipped, false, '補足は切らない')
-  assert.ok(band.action, '共通の行き先が値の行にある')
-  assert.equal(band.action.href, '/hq/attention?kind=connections', '接続の絞り込みへ進む')
+  assert.ok(band.action, '要確認・未確認の札が値の行にある')
+  assert.match(band.action.label, /要確認|未確認/, '札に要確認・未確認の数が出る')
+  assert.equal(band.oldLink, false, '「対応が要るものへ」の行き先は置かない')
   assert.ok(band.action.right <= band.card.right + 1, '行き先はカードの右端以内')
   assert.ok(Number.isFinite(band.textRight) && band.textRight <= band.action.left + 1, '数字と行き先は重ならない')
   assert.ok(band.number && band.action.top >= band.number.top - 1 && band.action.top < band.number.bottom,
@@ -103,7 +106,7 @@ function checkTable(rows) {
   assert.ok(rows.length > 0, '表の行がある')
   for (const text of rows) assert.ok(!text.includes(EXPIRED_LABEL) && !text.includes(EXPIRING_LABEL), '素の期限の文字は無い')
   assert.ok(rows.some(text => text.includes('期限切れ')), '期限切れの札がある')
-  assert.ok(rows.some(text => text.includes('期限が近い')), '期限が近い札がある')
+  assert.ok(rows.some(text => text.includes('更新未完了')), '自動取り替え未完了札がある')
 }
 
 function checkClips(clips) {
@@ -180,6 +183,19 @@ for (const width of [1152, 1440]) test(`統括のアカウントは知らせの�
     await page.locator('[data-bare-fault]').evaluate(el => el.remove())
     checkCards(await page.evaluate(cardNoticeState, labels))
 
+    const tableControlPositions = await page.locator('button[aria-label="表"]').evaluate(async element => {
+      await document.fonts.ready
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      const positions = []
+      for (let frame = 0; frame < 16; frame++) {
+        await new Promise(requestAnimationFrame)
+        const { x, y, width, height } = element.getBoundingClientRect()
+        positions.push(JSON.stringify({ x, y, width, height }))
+      }
+      return positions
+    })
+    assert.equal(new Set(tableControlPositions).size, 1, '表の切り替えが段を往復せず、位置が安定する')
     await page.locator('button[aria-label="表"]').click()
     await page.locator('tbody tr').first().waitFor()
     checkTable(await page.evaluate(tableTokenState))

@@ -1,7 +1,7 @@
 /*
- * ★V8 流入と計測の一覧の行づくり（データの形と並べ方だけ。見た目は持たない）。
+ * ★V8 友だち追加URLの一覧の行づくり（データの形と並べ方だけ。見た目は持たない）。
  * 今の一覧（app/inflow-links/page.tsx の InflowLinksPageInner）と同じ判断を写した。
- * src/v8 からは @/app を import できないので、元を直したらここも直す。
+ * src/v8 からは @/app を import できないため、元を変えるときはここも揃える。
  */
 import type { EntryRoute, Scenario, Tag } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'
@@ -39,10 +39,16 @@ export interface RefSummaryData {
 export function isRefSummaryData(value: unknown): value is RefSummaryData {
   if (!value || typeof value !== 'object') return false
   const candidate = value as Partial<RefSummaryData>
+  const isCount = (count: unknown): count is number => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
   return Array.isArray(candidate.routes)
-    && Number.isFinite(candidate.totalFriends)
-    && Number.isFinite(candidate.friendsWithRef)
-    && Number.isFinite(candidate.friendsWithoutRef)
+    && candidate.routes.every((row) => row != null && typeof row === 'object'
+      && typeof row.refCode === 'string'
+      && (row.name == null || typeof row.name === 'string')
+      && isCount(row.friendCount) && isCount(row.clickCount)
+      && (row.latestAt == null || typeof row.latestAt === 'string'))
+    && isCount(candidate.totalFriends)
+    && isCount(candidate.friendsWithRef)
+    && isCount(candidate.friendsWithoutRef)
 }
 
 export interface TrackedLinkRow {
@@ -192,23 +198,20 @@ export function sortRows(rows: RouteRow[], sort: RouteSort): RouteRow[] {
 
 /** 「友だちになったら」の2行。絵の「シナリオ／タグ・同時配信なし」の並び。 */
 export function becameLines(row: RouteRow, sc: Scenario | undefined, tag: Tag | undefined, introTemplateName?: string | null): [string, string] {
-  const first = sc ? `シナリオ「${sc.name}」` : '—'
-  if (tag) {
-    const suffix = row.runAccountFriendAddScenarios === false ? '・同時配信なし' : ''
-    return [first, `タグ「${tag.name}」${suffix}`]
-  }
-  if (sc) return [first, row.runAccountFriendAddScenarios === false ? '同時配信なし' : '—']
-  // WEB033：すぐ送るテンプレートだけのときは「何も付けない」と言わない。
-  if (row.introTemplateId) return ['—', introTemplateName ? `テンプレート「${introTemplateName}」を送る` : 'テンプレートを送る']
-  return ['—', '何も付けない']
+  const sends = [
+    row.introTemplateId ? introTemplateName ? `テンプレート「${introTemplateName}」を送る` : 'テンプレートを送る' : null,
+    sc ? `シナリオ「${sc.name}」` : row.scenarioId ? 'シナリオ（名前を確認できません）' : null,
+  ].filter(Boolean)
+  return [(sends.join('・') || '未設定') + (row.runAccountFriendAddScenarios === false ? '（共通シナリオは開始しない）' : ''), tag ? `タグ「${tag.name}」` : row.tagId ? 'タグ（名前を確認できません）' : '未設定']
+
 }
 
-/** 流入元名の下の札。測れていない受付中は何も付けない（測ったふりをしない）。 */
-export function routeStatus(row: RouteRow): 'measured' | 'unregistered' | 'stopped' | null {
+/** 流入元の状態札。受付中と計測済みは区別する。 */
+export function routeStatus(row: RouteRow): 'measured' | 'unregistered' | 'stopped' | 'active' | null {
   if (row.isActive === false) return 'stopped'
   if (row.source === 'orphan') return 'unregistered'
   if (row.source === 'tracked_link') return 'measured'
-  return row.stats ? 'measured' : null
+  return row.stats ? 'measured' : row.isActive === true ? 'active' : null
 }
 
 /** 最新追加の日時（絵の「9/30 14:12」の形）。読めなければ「—」。 */

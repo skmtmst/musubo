@@ -6,6 +6,9 @@
  * Covers: text, button, separator, image, box, icon, spacer, span.
  */
 
+import type { InsertTokenNames } from './shared/insert-tokens'
+import { fillPreviewSample } from './shared/preview-sample'
+
 interface FlexNode {
   type: string
   text?: string
@@ -60,11 +63,8 @@ const marginMap: Record<string, string> = {
   none: '0', xs: '2px', sm: '4px', md: '8px', lg: '12px', xl: '16px', xxl: '20px',
 }
 
-const spacingMap = marginMap
-
 function getSize(s?: string) { return s ? sizeMap[s] || s : undefined }
 function getMargin(m?: string) { return m ? marginMap[m] || m : undefined }
-function getSpacing(s?: string) { return s ? spacingMap[s] || s : undefined }
 
 /*
  * LINE の flex:0 は「中身の幅で固定・伸ばさない」。`flex: 0`（= 0 1 0%）の
@@ -111,20 +111,25 @@ function FlexText({ node }: { node: FlexNode }) {
 
 function FlexButton({ node }: { node: FlexNode }) {
   const isPrimary = node.style === 'primary'
-  const isLink = node.style === 'link'
+  const isLink = !node.style || node.style === 'link'
   const btnColor = node.color || (isPrimary ? 'var(--color-accent)' : undefined)
   const style: React.CSSProperties = {
-    display: 'block',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
     width: '100%',
-    padding: '10px 16px',
+    // LINE の sm / md を区別するプレビュー寸法。実機ごとの画素一致は保証しない。
+    minHeight: node.height === 'sm' ? '40px' : '52px',
+    boxSizing: 'border-box',
+    padding: '0 16px',
     borderRadius: 'var(--radius-control)',
     fontSize: '14px',
-    fontWeight: 600,
+    fontWeight: isLink ? 400 : 600,
     textAlign: 'center',
     cursor: 'default',
-    border: isPrimary || isLink ? 'none' : '1px solid #ccc',
-    backgroundColor: isPrimary ? btnColor : 'transparent',
-    color: isPrimary ? '#fff' : isLink ? (btnColor || 'var(--color-accent)') : '#333',
+    border: 'none',
+    backgroundColor: isPrimary ? btnColor : isLink ? 'transparent' : (btnColor || '#f5f5f5'),
+    color: isPrimary ? '#fff' : isLink ? (btnColor || 'var(--tpl-rt-rich-link)') : '#333',
   }
   return <div style={style}>{node.action?.label || 'Button'}</div>
 }
@@ -134,7 +139,7 @@ function FlexSeparator({ node }: { node: FlexNode }) {
     <hr style={{
       border: 'none',
       borderTop: `1px solid ${node.color || '#e0e0e0'}`,
-      marginTop: getMargin(node.margin) || '0',
+      marginTop: '0',
       marginBottom: '0',
     }} />
   )
@@ -167,12 +172,10 @@ function FlexSpacer({ node }: { node: FlexNode }) {
 
 function FlexBox({ node }: { node: FlexNode }) {
   const isHorizontal = node.layout === 'horizontal' || node.layout === 'baseline'
-  const gap = getSpacing(node.spacing) || '0'
 
   const style: React.CSSProperties = {
     display: 'flex',
     flexDirection: isHorizontal ? 'row' : 'column',
-    gap,
     backgroundColor: node.backgroundColor || 'transparent',
     borderRadius: node.cornerRadius || '0',
     ...(node.paddingAll ? { padding: node.paddingAll } : {}),
@@ -192,17 +195,19 @@ function FlexBox({ node }: { node: FlexNode }) {
 
   return (
     <div style={style}>
-      {(node.contents || []).map((child, i) => (
-        <FlexNodeRenderer key={i} node={child} />
+      {(node.contents || []).filter(child => child?.type).map((child, i) => (
+        <FlexNodeRenderer key={i} node={child} horizontal={isHorizontal} inheritedMargin={i > 0 ? node.spacing : undefined} />
       ))}
     </div>
   )
 }
 
-function FlexNodeRenderer({ node }: { node: FlexNode }) {
+function FlexNodeRenderer({ node, horizontal = false, inheritedMargin }: { node: FlexNode; horizontal?: boolean; inheritedMargin?: string }) {
   if (!node || !node.type) return null
 
-  const marginStyle: React.CSSProperties = { ...(node.margin ? { marginTop: getMargin(node.margin) } : {}), ...flexGrowStyle(node.flex), minWidth: 0 }
+  // LINE: 子の margin は親の spacing を上書きする（none も含む）。先頭は継承しない。
+  const margin = getMargin(node.margin ?? inheritedMargin)
+  const marginStyle: React.CSSProperties = { ...(margin !== undefined ? (horizontal ? { marginLeft: margin } : { marginTop: margin }) : {}), ...flexGrowStyle(node.flex), minWidth: 0 }
 
   return (
     <div style={marginStyle}>
@@ -224,6 +229,9 @@ function FlexBubble({ bubble, maxWidth }: { bubble: FlexNode; maxWidth?: number 
   return (
     <div style={{
       width: w,
+      maxWidth: '100%',
+      boxSizing: 'border-box',
+      flexShrink: 0,
       backgroundColor: 'var(--color-canvas)',
       borderRadius: 'var(--radius-card)',
       overflow: 'hidden',
@@ -232,36 +240,10 @@ function FlexBubble({ bubble, maxWidth }: { bubble: FlexNode; maxWidth?: number 
       position: 'relative',
     }}>
       {bubble.hero && <FlexNodeRenderer node={bubble.hero} />}
-      {bubble.header && (
-        <div style={{
-          backgroundColor: bubble.header.backgroundColor || 'transparent',
-          padding: bubble.header.paddingAll || '16px',
-        }}>
-          {(bubble.header.contents || []).map((child: FlexNode, i: number) => (
-            <FlexNodeRenderer key={i} node={child} />
-          ))}
-        </div>
-      )}
-      {bubble.body && (
-        <div style={{
-          backgroundColor: bubble.body.backgroundColor || 'transparent',
-          padding: bubble.body.paddingAll || '16px',
-        }}>
-          {(bubble.body.contents || []).map((child: FlexNode, i: number) => (
-            <FlexNodeRenderer key={i} node={child} />
-          ))}
-        </div>
-      )}
-      {bubble.footer && (
-        <div style={{
-          backgroundColor: bubble.footer.backgroundColor || 'transparent',
-          padding: bubble.footer.paddingAll || '16px',
-        }}>
-          {(bubble.footer.contents || []).map((child: FlexNode, i: number) => (
-            <FlexNodeRenderer key={i} node={child} />
-          ))}
-        </div>
-      )}
+      {/* header/body/footer も LINE の box。同じ spacing・margin の規則を適用する。 */}
+      {(['header', 'body', 'footer'] as const).map(block => bubble[block] ? (
+        <FlexBox key={block} node={{ ...bubble[block], paddingAll: bubble[block].paddingAll || '16px' }} />
+      ) : null)}
     </div>
   )
 }
@@ -318,8 +300,8 @@ function FlexUnavailable({ raw, parsed }: { raw: string; parsed?: unknown }) {
       data-flex-preview="unavailable"
       className="border-hairline bg-canvas text-ink w-full max-w-xs rounded-control border p-3 text-left text-xs"
     >
-      <p className="font-semibold">このメッセージはプレビューできません</p>
-      <p className="text-ink-secondary mt-1 whitespace-pre-wrap break-words">
+      <p className="text-xs font-semibold">このメッセージはプレビューできません</p>
+      <p className="text-xs text-ink-secondary mt-1 whitespace-pre-wrap break-words">
         {altText ?? 'カード形式のメッセージです。LINEアプリで内容を確認してください。'}
       </p>
       <details className="mt-2">
@@ -332,7 +314,18 @@ function FlexUnavailable({ raw, parsed }: { raw: string; parsed?: unknown }) {
   )
 }
 
-export default function FlexPreview({ content, maxWidth }: { content: string; maxWidth?: number }) {
+/** 画面に表示する文字だけを置き換え、操作先や元のデータは変えない。 */
+export function sampleFlexText(value: unknown, tokenNames?: InsertTokenNames): unknown {
+  if (Array.isArray(value)) return value.map((entry) => sampleFlexText(entry, tokenNames))
+  if (!value || typeof value !== 'object') return value
+  const source = value as Record<string, unknown>
+  return Object.fromEntries(Object.entries(source).map(([key, item]) => [key,
+    typeof item === 'string' && (key === 'text' || key === 'label' || key === 'title')
+      ? fillPreviewSample(item, tokenNames).text : sampleFlexText(item, tokenNames),
+  ]))
+}
+
+export default function FlexPreview({ content, maxWidth, sample = false, tokenNames }: { content: string; maxWidth?: number; sample?: boolean; tokenNames?: InsertTokenNames }) {
   let parsed: unknown
   try {
     parsed = JSON.parse(content)
@@ -340,6 +333,7 @@ export default function FlexPreview({ content, maxWidth }: { content: string; ma
     return <FlexUnavailable raw={content} />
   }
 
+  if (sample) parsed = sampleFlexText(parsed, tokenNames)
   const container = normalizeFlexContainer(parsed)
 
   if (container?.type === 'bubble') {

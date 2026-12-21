@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 import { readUiSource } from '../../../scripts/test-ui-source.mjs'
-
 import { describe, expect, it } from 'vitest'
 
 const APP = path.join(__dirname, '..', '..', 'app')
@@ -15,26 +15,19 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/**
- * **画面名は上部バーだけが持つ。**
- *
- * 設計（Pencil）の本文に画面名テキストは無い。上部バー `cBSCb` が
- * h=56・20px・700 で1つだけ出す。本文の `<Header title=...>` は 30px の
- * 見出しをもう1つ描くので、同じ名前が2回出る。運用者から見ると
- * 「どちらが今いる画面なのか」が分からなくなる。
- *
- * 画面ごとに名前を変えたいときは `usePageTitle` で上部バーへ渡す。
- *
- * 下の一覧は**まだ直していないファイル**。多くは説明文や操作を一緒に
- * 持っていて、外すと情報が落ちるので順に移す。**増やさないこと。**
- * 直したら一覧から消す。空にできたら `<Header title=` を全面禁止にする。
- */
-/*
- * `restaurant-test/terms` はサーバー側で描くので `usePageTitle`
- * （クライアントの hook）を呼べない。ビルドが
- * 「Attempted to call usePageTitle from the server」で落ちる。
- * サーバー側の画面は別の渡し方が要るので、ここに残してある。
- */
+function callsUsePageTitle(filePath: string, source: string): boolean {
+  const tree = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  let found = false
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'usePageTitle') {
+      found = true
+    }
+    if (!found) ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  return found
+}
+
 const NOT_YET_MIGRATED = [
   'auto-replies/edit/page.tsx',
   'auto-replies/page.tsx',
@@ -86,20 +79,16 @@ describe('画面名は上部バーだけが持つ', () => {
     expect(unexpected, '本文に画面名を出す新しいファイルが増えた').toEqual([])
   })
 
-  it('上部バーへ名前を渡した画面が、本文の見出しへ戻っていない', () => {
-    // 本文の単独見出しを外し `usePageTitle` へ移した画面。
+  it('移行済み画面はAST上でusePageTitleを呼び、単独の二重見出しを持たない', () => {
     const moved = [
       'broadcasts/detail/page.tsx',
       'webinars/edit/page.tsx',
       'health/page.tsx',
-      // NEN配信の編集の古い campaign-editor.tsx はどこからも描かれないので 2026-10-07 に消した（入口は campaign-editor-v8.tsx。上部バーの名前は持たず、本文のパンくずで戻す）。
       'templates/detail/page.tsx',
       '../v8/scenario-detail/detail.tsx',
       'events/edit/page.tsx',
-      // events/new/page.tsx は V8（v8/events/create.tsx が usePageTitle('イベントを作る') を持つ）を出すだけになった（2026-10-09 管理画面 削除）。
       'form-submissions/edit/page.tsx',
       'pools/page.tsx',
-      // hq/settings/page.tsx は V8（v8/hq/settings.tsx が usePageTitle を持つ）を出すだけになった（2026-10-09 管理画面 削除）。
       'rich-menus/edit/page.tsx',
       'rich-menus/new/page.tsx',
       'search-console/page.tsx',
@@ -107,13 +96,11 @@ describe('画面名は上部バーだけが持つ', () => {
       'booking/staff/shifts/page.tsx',
     ]
     for (const rel of moved) {
-      const src = readUiSource(path.join(APP, rel), 'utf8')
-      expect(src, rel + ' が上部バーへ名前を渡していない').toContain('usePageTitle(')
+      const full = path.join(APP, rel)
+      const src = readUiSource(full, 'utf8')
+      expect(callsUsePageTitle(full, src), `${rel} が上部バーへ名前を渡していない`).toBe(true)
     }
-  })
 
-  it('直した画面から単独の見出しが消えている', () => {
-    // `<Header title="..." />` だけの行（説明も操作も持たない二重見出し）。
     const cleaned: Array<[string, string]> = [
       ['health/page.tsx', 'BAN検知ダッシュボード'],
       ['templates/detail/page.tsx', 'テンプレートの詳細'],
@@ -123,7 +110,7 @@ describe('画面名は上部バーだけが持つ', () => {
     ]
     for (const [rel, title] of cleaned) {
       const src = readUiSource(path.join(APP, rel), 'utf8')
-      expect(src, rel + ' に単独の二重見出しが戻っている').not.toContain(
+      expect(src, `${rel} に単独の二重見出しが戻っている`).not.toContain(
         '<Header title="' + title + '" />',
       )
     }

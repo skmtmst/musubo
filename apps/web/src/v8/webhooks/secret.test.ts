@@ -1,12 +1,12 @@
 /*
- * src/v8/webhooks/secret.ts の試験。元の app/webhooks/secret.test.ts と同じ中身
- * （2026-10-06 に写した。元の試験は切り替えの日まで残す）。中身を変えるときは両方を直す。
+ * src/v8/webhooks/secret.ts の試験。元の app/webhooks/secret.test.ts と同じ仕様を検証する。
+ * 中身を変えるときは両方を揃える。
  */
 import { describe, expect, it } from 'vitest'
 
 import { MIN_SECRET_LENGTH, generateSecret } from './secret'
 
-describe('外部連携の秘密値づくり(#506 軽)', () => {
+describe('外部連携の秘密値づくり', () => {
   it('口側の下限32文字を満たす', () => {
     expect(MIN_SECRET_LENGTH).toBe(32)
     for (let i = 0; i < 10; i += 1) {

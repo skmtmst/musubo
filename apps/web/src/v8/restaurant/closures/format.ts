@@ -1,10 +1,11 @@
+import { knownValue } from '@/lib/known-value'
 /*
  * 臨時休業・貸切（提案 E-10 ・）の表示の形と数え方。画面から切り離して試験する。
  *
  * 日付は店舗の暦日（YYYY-MM-DD）のまま扱う。時刻の重なりだけ、店舗のタイムゾーンで UTC に直して比べる。
  */
 import { formatDate as polishFormatDate } from '@/lib/format'
-import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosureKind } from '@line-crm/shared'
+import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosureKind, RestaurantHoursStatus } from '@line-crm/shared'
 import type { RestaurantChannelCloseTask } from '@line-crm/shared'
 import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
 import { joinTableCodes } from '@/v8/restaurant/inventory/public/format/index'
@@ -125,8 +126,9 @@ export function upcoming(closures: RestaurantClosure[], today: string): Restaura
 }
 
 /** 曜日ごとの営業時間で、時間帯が1つも無い曜日＝定休。営業時間を読めていないときは無し。 */
-export function regularHolidays(hours: Array<{ weekday: number; periods: unknown[] }> | null | undefined): Set<number> {
+export function regularHolidays(hours: Array<{ weekday: number; periods: unknown[] }> | null | undefined, status?: RestaurantHoursStatus | null): Set<number> {
   const set = new Set<number>()
+  if (status && status !== 'available' && status !== 'closed') return set
   if (!hours || hours.length === 0) return set
   for (let weekday = 0; weekday < 7; weekday += 1) {
     const day = hours.find((h) => h.weekday === weekday)
@@ -251,12 +253,12 @@ export function dayOfIso(iso: string, timezone: string): string {
 }
 
 export const SOURCE_LABEL: Record<string, string> = {
-  line: 'LINE', phone: '電話', walk_in: 'ウォークイン', manual: '店頭', hotpepper: 'ホットペッパー', tabelog: '食べログ',
+  line: 'LINE', phone: '電話', walk_in: 'ウォークイン', manual: '店頭', other: 'その他', hotpepper: 'ホットペッパー', tabelog: '食べログ',
   gurunavi: 'ぐるなび', retty: 'Retty', ikyu: '一休', restaurant_board: 'レストランボード', google: 'Google',
 }
 
 export function sourceLabel(source: string, media: Array<{ code: string; name: string }> = []): string {
-  return SOURCE_LABEL[source] ?? media.find((m) => m.code === source)?.name ?? source
+  return knownValue(SOURCE_LABEL, source, media.find((m) => m.code === source)?.name ?? source)
 }
 
 /**

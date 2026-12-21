@@ -209,8 +209,8 @@ export const detailSurfaceCases = [
     "key": "restaurant-reservations",
     "label": "飲食店の予約台帳",
     "path": "/restaurant-test/reservations?view=list",
-    "kind": "DetailColumns",
-    "selector": "[data-detail-columns] > aside"
+    "kind": "Drawer",
+    "actions": ["tbody tr[data-row-id] >> nth=0"]
   },
   {
     "key": "restaurant-tables",
@@ -231,7 +231,7 @@ export const detailSurfaceCases = [
     "label": "LINE来店フォローの届き方",
     "path": "/restaurant-test/line-followup",
     "kind": "MessagePreview",
-    "actions": ["article[aria-label=\"予約したとき\"] button:has-text(\"変える\")"],
+    "actions": ["article[aria-label=\"予約したとき\"] button:has-text(\"変更する\")"],
     "selector": "aside[aria-label=\"届き方\"]"
   },
   {

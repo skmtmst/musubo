@@ -1,5 +1,8 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { knownValue } from '@/lib/known-value'
+
 import StatusBadge from '@/components/shared/status-badge'
 import ScoreValue from './score-value'
 import { mileageStatusTone } from './parts'
@@ -34,7 +37,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog from '@/components/shared/dialog'
 import { DialogFormRow } from '@/components/shared/dialog-form-row'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Card from '@/components/shared/card'
@@ -70,7 +73,7 @@ import { TextArea as SharedTextArea } from '@/components/shared/text-field'
  * ★V8 マイル「行動スコア」（板 、点数を手で直す 、
  * 点数の変化の明細 、状態は見本帳 ）。
  *
- * app/mileage/v8-score-tab.tsx から動きを写し、見た目を一覧の型で組み直した。
+ * 一覧ページの共通テンプレート（ListPage）で構成している。
  * 絵  の並び：数の帯 → 案内 → 道具（探す・札 … 何人入るか・件数・送る・作る）→
  * 友だちの表（友だち・いまの点数・帯・30日間の変化・最後の反応・操作）。
  * できごとの決めごと（探す・足す点／引く点・止める・外す・足す）は表の下に
@@ -90,6 +93,11 @@ const FRIEND_BAND_LABELS: Record<ActionScoreBand, string> = {
   normal: 'ふつう',
   low: '低い',
 }
+
+export const scoreBandCsvWord = (band: string) => knownValue(BAND_LABELS, band, '状態を確認できません')
+
+export const friendBandWord = (band: string) => knownValue(FRIEND_BAND_LABELS, band, '状態を確認できません')
+
 
 function bandName(band: ActionScoreBand, highMin: number, normalMin: number) {
   if (band === 'high') return `点が高い（${formatMileageNumber(highMin)} 点〜）`
@@ -150,7 +158,7 @@ function actionScoreAdjustmentErrorMessage(error: unknown): string {
   return error instanceof Error ? '通信に失敗しました。接続を確認してもう一度お試しください。' : '通信に失敗しました。接続を確認してもう一度お試しください。'
 }
 
-export default function ScoreTab() {
+export default function ScoreTab({ inFlightAdjusts: externalAdjusts, inFlightRuleOps: externalRuleOps }: { inFlightAdjusts?: Set<string>; inFlightRuleOps?: Set<string> } = {}) {
   const saveErrors = useSaveFormErrors()
   const { readonly, narrow } = useMileageShell()
   const router = useRouter()
@@ -168,6 +176,12 @@ export default function ScoreTab() {
   useEffect(() => {
     latestAccountRef.current = accountId
   }, [accountId])
+  const localAdjustsRef = useRef(new Set<string>())
+  const inFlightAdjusts = externalAdjusts ?? localAdjustsRef.current
+  const localRuleOpsRef = useRef(new Set<string>())
+  const inFlightRuleOps = externalRuleOps ?? localRuleOpsRef.current
+  const adjustWindowRef = useRef<object>({})
+  useEffect(() => { adjustWindowRef.current = {} }, [accountId])
   const [overview, setOverview] = useState<ActionScoreOverview | null>(null)
   const [filter, setFilter] = useListUrlValue<ActionScoreFilter>('filter', 'all')
   const [sort, setSort] = useListUrlValue<ActionScoreSort>('sort', 'score_desc')
@@ -179,7 +193,7 @@ export default function ScoreTab() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [adjustTarget, setAdjustTarget] = useState<FriendsItem | null>(null)
-  const [adjustScope, setAdjustScope] = useState<{ id: string; generation: number } | null>(null)
+  const [adjustScope, setAdjustScope] = useState<{ id: string; generation: number; windowToken?: object } | null>(null)
   const [historyTarget, setHistoryTarget] = useState<FriendsItem | null>(null)
   /* できごとの決めごと。 */
   const [config, setConfig] = useState<ActionScoreRuleConfiguration | null>(null)
@@ -251,7 +265,7 @@ export default function ScoreTab() {
     const rows = overview.items.map((item) => [
       item.displayName,
       item.currentScore ?? '',
-      BAND_LABELS[item.band],
+      scoreBandCsvWord(item.band),
       item.change30d ?? '',
       actionScoreReasonLabel(item.lastReason),
       formatMileageDate(item.lastChangedAt),
@@ -358,15 +372,20 @@ export default function ScoreTab() {
   const draftVersionId = config?.currentDraftVersionId ?? null
 
   const publishDraft = async () => {
-    if (readonly || !accountId || !draftVersionId) return
+    const lockKey = `${accountId}:rules`
+    if (readonly || !accountId || !draftVersionId || rulesBusy || inFlightRuleOps.has(lockKey)) return
+    const startedAccount = accountId
+    inFlightRuleOps.add(lockKey)
     setRulesBusy(true)
     setRulesActionError('')
     try {
-      const response = await api.actionScores.publishRules({ accountId, draftVersionId })
+      const response = await api.actionScores.publishRules({ accountId: startedAccount, draftVersionId })
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       if (!response.success) throw new Error(response.error)
       setPublishConfirm(false)
       setConfig(response.data)
     } catch (caught) {
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
@@ -374,46 +393,58 @@ export default function ScoreTab() {
         ? 'ほかの人が先に公開しています。読み直してからやり直してください。'
         : '公開できませんでした。もう一度お試しください。') }
     } finally {
-      setRulesBusy(false)
+      inFlightRuleOps.delete(lockKey)
+      if (alive.current) setRulesBusy(false)
     }
   }
 
   const stopPublished = async () => {
-    if (readonly || !accountId) return
+    const lockKey = `${accountId}:rules`
+    if (readonly || !accountId || rulesBusy || inFlightRuleOps.has(lockKey)) return
+    const startedAccount = accountId
+    inFlightRuleOps.add(lockKey)
     setRulesBusy(true)
     setRulesActionError('')
     try {
-      const response = await api.actionScores.stopRules(accountId)
+      const response = await api.actionScores.stopRules(startedAccount)
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       if (!response.success) throw new Error(response.error)
       setStopConfirm(false)
       setConfig(response.data)
     } catch (saveFailure) {
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setRulesActionError('公開中のルールを止められませんでした。もう一度お試しください。') }
     } finally {
-      setRulesBusy(false)
+      inFlightRuleOps.delete(lockKey)
+      if (alive.current) setRulesBusy(false)
     }
   }
 
   const removeRule = async (rule: ActionScoreRule) => {
-    if (readonly || !accountId || !editable || !draftVersionId) return
+    const lockKey = `${accountId}:rules`
+    if (readonly || !accountId || !editable || !draftVersionId || rulesBusy || inFlightRuleOps.has(lockKey)) return
+    const startedAccount = accountId
+    inFlightRuleOps.add(lockKey)
     setRulesBusy(true)
     setRulesActionError('')
     try {
       const response = await api.actionScores.saveDraft({
-        accountId,
+        accountId: startedAccount,
         expectedDraftVersionId: draftVersionId,
         configuration: {
           rules: editable.rules.map((item) => (item.id === rule.id ? { ...item, enabled: false } : item)),
           bands: editable.bands,
         },
       }, { idempotencyKey: crypto.randomUUID() })
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       if (!response.success) throw new Error(response.error)
       setRemoveTarget(null)
       setConfig(response.data)
     } catch (caught) {
+      if (!alive.current || latestAccountRef.current !== startedAccount) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
@@ -421,7 +452,8 @@ export default function ScoreTab() {
         ? 'ほかの人が先に変えています。読み直してからやり直してください。'
         : '外せませんでした。もう一度お試しください。') }
     } finally {
-      setRulesBusy(false)
+      inFlightRuleOps.delete(lockKey)
+      if (alive.current) setRulesBusy(false)
     }
   }
 
@@ -493,7 +525,7 @@ export default function ScoreTab() {
 
   /* 帯・下がっているで絞る（数の帯の「この帯だけ見る」と同じ絞り込み）。札にすると道具の段が2段になるので選ぶ欄にまとめる。 */
   const chips = (
-    <SavedSelect
+    <SavedSelect defaultValue="all:score_desc"
       value={`${filter}:${sort}`}
       options={[
         { value: 'all:score_desc', label: 'よく使う絞り込み' },
@@ -568,7 +600,7 @@ export default function ScoreTab() {
                 <Td grow><FolderDotName><span  title={item.displayName}>{item.displayName}</span></FolderDotName></Td>
                 <Td align="right" className={styles.colScore}><span className={styles.scoreNum}>{formatMileageNumber(item.currentScore)}</span></Td>
                 <Td className={styles.colBand}>
-                  <StatusBadge tone={item.band === 'high' ? 'success' : item.band === 'low' ? 'warning' : 'neutral'}>{FRIEND_BAND_LABELS[item.band]}</StatusBadge>
+                  <StatusBadge tone={item.band === 'high' ? 'success' : item.band === 'low' ? 'warning' : 'neutral'}>{friendBandWord(item.band)}</StatusBadge>
                 </Td>
                 <Td align="right" className={styles.colTrend}>
                   <span className={styles.scoreNum}><ScoreValue change={change} negativeTone="danger">{change === null ? emptyValue('unknown') : formatMileageChange(change)}</ScoreValue></span>
@@ -586,7 +618,7 @@ export default function ScoreTab() {
                         onOpenChange={(next) => setMenuId(next ? item.friendId : null)}
                         items={[
                           /* 閲覧のみの人には「点数を直す」を出さない。 */
-                          ...(readonly ? [] : [{ id: 'adjust', label: '点数を直す', onSelect: () => { if (accountId && !readonlyRef.current && friendsLoadedScope.current === scope.current.generation) { setAdjustScope({ id: accountId, generation: scope.current.generation }); setAdjustTarget(item) } } }]),
+                          ...(readonly ? [] : [{ id: 'adjust', label: '点数を直す', onSelect: () => { if (accountId && !readonlyRef.current && friendsLoadedScope.current === scope.current.generation) { const token = {}; adjustWindowRef.current = token; setAdjustScope({ id: accountId, generation: scope.current.generation, windowToken: token }); setAdjustTarget(item) } } }]),
                           {
                             id: 'friend',
                             label: 'この人を見る',
@@ -609,7 +641,7 @@ export default function ScoreTab() {
   const friendsBody = loading ? (
     <ListState kind="loading" title="行動スコアを読み込んでいます" />
   ) : loadError ? (
-    <StateCard tone="error" title="行動スコアを読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => void loadFriends()} />} />
+    <StateCard tone="error" title="行動スコアを読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => loadFriends()} />} />
   ) : !overview?.items.length ? (
     <StateCard title="条件に合う友だちがいません" description="帯または検索条件を変えてください。" action={<Button type="button" onClick={resetFriendFilters}>条件を外す</Button>} />
   ) : friendsTable
@@ -640,19 +672,14 @@ export default function ScoreTab() {
               onClear={() => { setRuleSearchInput(''); setRuleSearch('') }}
             />
           </div>
-          <SegmentedControl
-            aria-label="点の増減で絞り込む"
-            value={gainOnly ? 'gain' : loseOnly ? 'lose' : 'all'}
-            onChange={(next) => {
-              setGainOnly(next === 'gain')
-              setLoseOnly(next === 'lose')
-            }}
-            options={[
+          <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "score-state", label: "点の増減で絞り込む", defaultValue: "all", value: gainOnly ? 'gain' : loseOnly ? 'lose' : 'all', options: [
               { value: 'all', label: 'すべて' },
               { value: 'gain', label: '足す点' },
               { value: 'lose', label: '引く点' },
-            ]}
-          />
+            ], onChange: (next) => {
+              setGainOnly(next === 'gain')
+              setLoseOnly(next === 'lose')
+            } })]} />
           <span className={styles.spacer} aria-hidden="true" />
           {!readonly && publishedVersionNo !== null ? (
             <div className={styles.menuBox}>
@@ -679,7 +706,7 @@ export default function ScoreTab() {
         {rulesLoading ? (
           <ListState kind="loading" title="できごとの決めごとを読み込んでいます" />
         ) : rulesError || !editable ? (
-          <StateCard tone="error" title="できごとの決めごとを読み込めませんでした" action={<RetryButton onRetry={() => void loadRules()} />} />
+          <StateCard tone="error" title="できごとの決めごとを読み込めませんでした" action={<RetryButton onRetry={() => loadRules()} />} />
         ) : rules.length === 0 ? (
           <StateCard title="条件に合うできごとはありません" description="検索や絞り込みを外すと、すべて出ます" action={<Button type="button" onClick={resetRuleFilters}>条件を外す</Button>} />
         ) : (
@@ -744,17 +771,17 @@ export default function ScoreTab() {
     </div>
   )
 
+  const exportAction = ready && total !== null && total > 0 ? (
+    <Button variant="secondary" onClick={exportCurrentPage} disabled={!overview?.items.length}>
+      <Download size={16} aria-hidden="true" /> このページをCSVで書き出す
+    </Button>
+  ) : null
+
   const footer = ready && total !== null && total > 0 ? (
     <>
       <div className={styles.pagerRow}>
-        <span className={styles.pagerCount}>
-          {`${formatMileageNumber(total)} 件中 ${(page - 1) * pageSize + 1}〜${Math.min(page * pageSize, total)} 件`}
-        </span>
+        <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first: total ? (page - 1) * pageSize + 1 : 0, last: Math.min(page * pageSize, total) }} />
         <span className={styles.chipGroup}>
-          <Button onClick={exportCurrentPage} disabled={!overview?.items.length}>
-            <Download size={16} aria-hidden="true" /> この頁の行動スコアをCSVで書き出す
-          </Button>
-          {pageCount > 1 ? <Pagination page={page} pageCount={pageCount} onPageChange={setPage} /> : null}
         </span>
       </div>
     </>
@@ -768,7 +795,9 @@ export default function ScoreTab() {
         スコアはマイルではありません。お客様には見せず、交換もできません。マイル残高はスコアで増えも減りもしません。
         {rangeQuery ? <Button variant="text" href={`/friends?${rangeQuery}`}>この帯の友だちを見る（点数がついている人のみ）</Button> : null}
       </>}
-      actions={readonly ? undefined : <div className={styles.headActions}>
+      actions={readonly && !exportAction ? undefined : <div className={styles.headActions}>
+        {exportAction}
+        {!readonly ? <>
         <Button href="/mileage/score-rules" title="決めごとの編集画面で1人分を試します">
           <UserRound size={16} aria-hidden="true" /> 1人で試す
         </Button>
@@ -782,6 +811,7 @@ export default function ScoreTab() {
             <Upload size={16} aria-hidden="true" /> スコアのルールを公開
           </Button>
         )}
+        </> : null}
       </div>}
       stats={stats}
       toolbar={toolbar}
@@ -796,8 +826,17 @@ export default function ScoreTab() {
             highMin={highMin}
             normalMin={normalMin}
             band={adjustTarget.band}
-            onCancel={() => setAdjustTarget(null)}
-            onCompleted={async () => { await loadFriends() }}
+            inFlightAdjusts={inFlightAdjusts}
+            onCancel={() => {
+              if (!adjustScope.windowToken || adjustWindowRef.current === adjustScope.windowToken) {
+                adjustWindowRef.current = {}
+                setAdjustTarget(null)
+              }
+            }}
+            onCompleted={async () => {
+              if (scope.current.id !== adjustScope.id || scope.current.generation !== adjustScope.generation) return
+              await loadFriends()
+            }}
           />
         ) : null}
         {historyTarget ? (
@@ -891,6 +930,7 @@ export function ScoreAdjustDialog({
   band,
   onCancel,
   onCompleted,
+  inFlightAdjusts: externalAdjusts,
 }: {
   accountId: string
   friendId: string
@@ -901,6 +941,7 @@ export function ScoreAdjustDialog({
   band: ActionScoreBand
   onCancel: () => void
   onCompleted: () => Promise<void>
+  inFlightAdjusts?: Set<string>
 }) {
   const saveErrors = useSaveFormErrors()
 
@@ -908,6 +949,8 @@ export function ScoreAdjustDialog({
   if (initialTarget.current.accountId !== accountId || initialTarget.current.friendId !== friendId) initialTarget.current.changed = true
   const alive = useRef(false)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const localAdjustsRef = useRef(new Set<string>())
+  const inFlightAdjusts = externalAdjusts ?? localAdjustsRef.current
 
   const [direction, setDirection] = useState<'increase' | 'decrease'>('decrease')
   const [amountText, setAmountText] = useState('10')
@@ -927,11 +970,14 @@ export function ScoreAdjustDialog({
   fields.define('reason', '理由', () => ((FIELD_REQUIREMENTS.reason.check(reason) !== null) ? '理由を入力してください。' : reason.trim().length > 500 ? '理由は500文字以内で入力してください' : null), { required: true })
 
   const submit = async () => {
-    if (!alive.current || initialTarget.current.changed) return
+    const lockKey = `${accountId}:${friendId}`
+    if (busy || inFlightAdjusts.has(lockKey) || !alive.current || initialTarget.current.changed) return
     if (fields.submit().length > 0) {
       setError('')
       return
     }
+    const isStillCurrent = () => alive.current && !initialTarget.current.changed
+    inFlightAdjusts.add(lockKey)
     setBusy(true)
     setError('')
     try {
@@ -939,17 +985,21 @@ export function ScoreAdjustDialog({
         { accountId, friendId, direction, amount, reason: reason.trim() },
         idempotencyKey.current,
       )
+      if (!isStillCurrent()) return
       if (!response.success) throw new Error(response.error)
       await onCompleted()
+      if (!isStillCurrent()) return
       onCancel()
     } catch (caught) {
+      if (!isStillCurrent()) return
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
 
       setError(actionScoreAdjustmentErrorMessage(caught)) }
     } finally {
-      setBusy(false)
+      inFlightAdjusts.delete(lockKey)
+      if (isStillCurrent()) setBusy(false)
     }
   }
 
@@ -1018,7 +1068,10 @@ export function ScoreAdjustDialog({
 
         <DialogFormRow><Field label="理由" htmlFor="ml-score-reason" requirement={FIELD_REQUIREMENTS.reason}><SaveErrorField names={["reason"]}><SharedTextArea
             id="ml-score-reason"
-            className={styles.dlgTextarea}
+            height="dialog"
+            padding="compact"
+            radius="mini"
+            textSize="caption"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             rows={2}

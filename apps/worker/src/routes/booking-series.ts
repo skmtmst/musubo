@@ -1,3 +1,6 @@
+import { confirmationWorkflowStatement, runConfirmedBookingSideEffects } from '../features/booking/booking-confirmed-effects/index.js';
+import { seriesChangeStatements, recoverSeriesBookingEffects } from '../features/booking/booking-series-effects/index.js';
+import { googleCredentials } from './booking/availability.js';
 import {getStoreCapacitySnapshot} from '../services/availability.js';
 import {STORE_CAPACITY_GUARD_EXCLUDE_SQL,STORE_SETTINGS_VERSION_GUARD_SQL} from '../features/booking/booking-store-capacity/index.js';
 import {BOOKING_RESOURCE_CAPACITY_GUARD_EXCLUDE_SQL,bookingResourceGuardExcludeBindings} from '../features/booking/booking-resource-capacity/index.js';
@@ -44,8 +47,16 @@ bookingSeries.post('/api/booking/admin/series',async(c)=>{
  const conflicts=chosen.filter(x=>!x.available);if(conflicts.length)return c.json({success:false,error:'series_conflict',conflicts},409);
  if(!chosen.length)throw new GapError('no_occurrences');
  const id=crypto.randomUUID(),statements=[c.env.DB.prepare(`INSERT INTO booking_series(id,line_account_id,friend_id,menu_id,staff_policy,rule_json,created_by,created_at,idempotency_key,request_json) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(id,a,b.friendId,b.menuId,b.staffId?'same':'auto',JSON.stringify(b.rule),actor,new Date().toISOString(),key,JSON.stringify(b))];
- for(const o of chosen)statements.push(...await seriesInsert(c.env.DB,a,b.friendId,b.menuId,o.staffId!,o.startsAt,crypto.randomUUID(),id,o.index,actor));statements.push(clearAssertions(c.env.DB));
+ const created:string[]=[];
+ for(const o of chosen){
+  const bookingId=crypto.randomUUID();created.push(bookingId);
+  statements.push(...await seriesInsert(c.env.DB,a,b.friendId,b.menuId,o.staffId!,o.startsAt,bookingId,id,o.index,actor),
+    c.env.DB.prepare('UPDATE bookings SET notification_policy_snapshot=? WHERE id=?').bind(JSON.stringify({send_line_confirmation:true,day_before:true,hours_before:true}),bookingId),
+    confirmationWorkflowStatement(c.env.DB,bookingId));
+ }
+ statements.push(clearAssertions(c.env.DB));
  try{await c.env.DB.batch(statements);}catch(e){const saved=await load();if(saved)return replay(saved);if(/CHECK constraint|UNIQUE constraint/.test(String(e)))throw new GapError('series_conflict',409);throw e;}
+ for(const bookingId of created){try{await runConfirmedBookingSideEffects(c.env.DB,bookingId,{credentials:googleCredentials(c.env)});}catch{/* 永続化済みの確定台帳をcronが回収する。保存成功の応答を保つ。 */}}
  return c.json({success:true,data:{series:await c.env.DB.prepare('SELECT * FROM booking_series WHERE id=?').bind(id).first(),bookings:(await c.env.DB.prepare('SELECT * FROM bookings WHERE series_id=? ORDER BY series_index').bind(id).all()).results,skipped:occurrences.filter(x=>!chosen.some(y=>x.index===y.index))}},201);
 });
 async function selection(c:Context<Env>,a:string,b:Record<string,unknown>){
@@ -60,28 +71,30 @@ bookingSeries.post('/api/booking/admin/series/:id/cancel',async(c)=>{
  gapWrite(c);const a=await gapAccount(c),b=await gapBody(c),s=await selection(c,a,b),fees=[];
  for(const row of s.rows)fees.push({bookingId:row.id,...await bookingCancellationQuote(c.env.DB,row.id,a)});
  const statements=[c.env.DB.prepare('UPDATE booking_series SET version=version+1 WHERE id=? AND version=?').bind(s.id,s.version),assertChanged(c.env.DB)];
- for(const row of s.rows)statements.push(c.env.DB.prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status='cancelled',decided_at=?,lock_version=lock_version+1 WHERE id=? AND line_account_id=? AND lock_version=? AND status IN('confirmed','requested')`).bind(new Date().toISOString(),row.id,a,row.lock_version),assertChanged(c.env.DB));
+ for(const row of s.rows)statements.push(c.env.DB.prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status='cancelled',decided_at=?,lock_version=lock_version+1 WHERE id=? AND line_account_id=? AND lock_version=? AND status IN('confirmed','requested')`).bind(new Date().toISOString(),row.id,a,row.lock_version),...await seriesChangeStatements(c.env.DB,row.id,a,row.lock_version+1,row.starts_at,'cancelled'));
  statements.push(c.env.DB.prepare("UPDATE booking_series SET status='cancelled' WHERE id=? AND NOT EXISTS(SELECT 1 FROM bookings WHERE series_id=? AND status IN('confirmed','requested'))").bind(s.id,s.id),clearAssertions(c.env.DB));
  try{await c.env.DB.batch(statements);}catch(e){if(/CHECK constraint/.test(String(e)))throw new GapError('version_conflict',409);throw e;}
+ try{await recoverSeriesBookingEffects(c.env.DB,googleCredentials(c.env),a);}catch{/* 台帳をcronで回収。予約の保存成功を保つ。 */}
  return c.json({success:true,data:{cancelled:s.rows.map(x=>x.id),fees,version:s.version+1}});
 });
 bookingSeries.patch('/api/booking/admin/series/:id',async(c)=>{
  gapWrite(c);const a=await gapAccount(c),b=await gapBody(c),s=await selection(c,a,b),change=b.change as {startsAt?:string;staffId?:string}|undefined;
  if(!change||(!change.startsAt&&!change.staffId)||(change.startsAt&&!Number.isFinite(Date.parse(change.startsAt))))throw new GapError('invalid_change');
- const delta=change.startsAt&&s.rows.length?Date.parse(change.startsAt)-Date.parse(s.rows[0].starts_at):0,changed:string[]=[],conflicts:string[]=[],planned:Array<{id:string;statement:D1PreparedStatement}>=[];
+ const delta=change.startsAt&&s.rows.length?Date.parse(change.startsAt)-Date.parse(s.rows[0].starts_at):0,changed:string[]=[],conflicts:string[]=[],planned:Array<{id:string;statement:D1PreparedStatement;effects:D1PreparedStatement[]}>=[];
  for(const row of s.rows){
   const start=new Date(Date.parse(row.starts_at)+delta).toISOString(),staff=change.staffId??row.staff_id;
   const p=await previewSeries(c.env.DB,a,{friendId:row.friend_id,menuId:row.menu_id,staffId:staff,startsAt:start,rule:{freq:'weekly',count:2}},c.env,row.id);
   if(!p[0].available){conflicts.push(row.id);continue;}
   const end=new Date(Date.parse(row.ends_at)+delta).toISOString(),block=new Date(Date.parse(row.block_ends_at)+delta).toISOString(),cap=await getStoreCapacitySnapshot(c.env.DB,a,new Date(start),new Date(block));
   const statement=c.env.DB.prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, starts_at=?,ends_at=?,block_ends_at=?,staff_id=?,lock_version=lock_version+1 WHERE id=? AND lock_version=? AND status IN('confirmed','requested') AND NOT EXISTS(SELECT 1 FROM bookings occupied WHERE occupied.id<>? AND occupied.staff_id=? AND occupied.status IN('confirmed','requested') AND julianday(occupied.starts_at)<julianday(?) AND julianday(occupied.block_ends_at)>julianday(?)) ${STORE_CAPACITY_GUARD_EXCLUDE_SQL} ${STORE_SETTINGS_VERSION_GUARD_SQL} ${BOOKING_RESOURCE_CAPACITY_GUARD_EXCLUDE_SQL}`).bind(start,end,block,staff,row.id,row.lock_version,row.id,staff,block,start,JSON.stringify(cap.windows),a,row.id,a,row.id,a,cap.settingsVersion,...bookingResourceGuardExcludeBindings({menuId:row.menu_id,lineAccountId:a,excludeBookingId:row.id,startsAt:start,blockEndsAt:block}));
-  planned.push({id:row.id,statement});
+  planned.push({id:row.id,statement,effects:await seriesChangeStatements(c.env.DB,row.id,a,row.lock_version+1,start,'changed')});
  }
  // 組の版を1回だけ獲得し、同じ取引で範囲全体を変更する。競合した回は元のまま返す。
  try{
-  const results=await c.env.DB.batch([c.env.DB.prepare('UPDATE booking_series SET version=version+1 WHERE id=? AND version=?').bind(s.id,s.version),assertChanged(c.env.DB),...planned.map(x=>x.statement),clearAssertions(c.env.DB)]);
-  planned.forEach((p,index)=>{if(results[index+2].meta.changes)changed.push(p.id);else conflicts.push(p.id);});
+  const results=await c.env.DB.batch([c.env.DB.prepare('UPDATE booking_series SET version=version+1 WHERE id=? AND version=?').bind(s.id,s.version),assertChanged(c.env.DB),...planned.flatMap(x=>[x.statement,...x.effects]),clearAssertions(c.env.DB)]);
+  let offset=2;planned.forEach(p=>{if(results[offset].meta.changes)changed.push(p.id);else conflicts.push(p.id);offset+=1+p.effects.length;});
  }catch(e){if(/CHECK constraint/.test(String(e)))throw new GapError('version_conflict',409);throw e;}
+ try{await recoverSeriesBookingEffects(c.env.DB,googleCredentials(c.env),a);}catch{/* 台帳をcronで回収。予約の保存成功を保つ。 */}
  return c.json({success:true,data:{changed,conflicts,version:s.version+1}});
 });
 

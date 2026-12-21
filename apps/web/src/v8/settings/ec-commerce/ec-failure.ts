@@ -1,5 +1,6 @@
 /* 写し：app/ec-commerce/ec-failure.ts（src/v8 は @/app を読めない）。表示語だけ。 */
 import type { EcFailureKind, EcOrderDetailEvent } from '@/lib/api'
+import { knownValue } from '@/lib/known-value'
 
 /*
  * IDEA-23: 失敗・見送りの分類を運用の言葉で出す。分類そのものは worker の
@@ -35,6 +36,11 @@ export const FAILURE_KIND_TEXT: Record<EcFailureKind, { label: string; hint: str
     label: '処理の失敗',
     hint: '内部の処理が失敗しました。「もう一度やる」で同じ処理だけをやり直せます。',
   },
+}
+
+/** 知らない失敗の分類は、次の行動の案内を出さず「分類不明」とだけ出す。 */
+export function failureKindText(kind: string): { label: string; hint: string | null } {
+  return knownValue<{ label: string; hint: string | null }>(FAILURE_KIND_TEXT, kind, { label: '分類不明', hint: null })
 }
 
 /* 届いた出来事1件の状態表示。 */

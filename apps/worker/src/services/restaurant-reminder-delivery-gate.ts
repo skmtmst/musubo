@@ -2,6 +2,7 @@ import { nextAnniversary, toJstParts, reservationInstant } from '@line-crm/share
 import type { V6WriteGuard } from '@line-crm/db';
 import { readFollowupEngineGate, type FollowupApprovalScope, type FollowupEngineGate } from './restaurant-followup-engine-approval.js';
 import { readRestaurantBookingContext, type RestaurantBookingContext } from './restaurant-booking-context.js';
+import { FOLLOWUP_DATE_FIELD_IDS_SQL } from './restaurant-followup-date-field.js';
 
 export type RestaurantReminderDeliveryGate = { allowed:false; reason:string } | {
   allowed:true; approval:Extract<FollowupEngineGate,{allowed:true}>;
@@ -44,7 +45,7 @@ export async function readRestaurantReminderDeliveryGate(db:D1Database,enrollmen
       ||Date.parse(reservationInstant(context.starts_at))!==Date.parse(row.target_date)||context.timezone!==row.timezone)
       return {allowed:false,reason:'restaurant_source_changed'};
     clauses.push(`EXISTS(SELECT 1 FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
-      JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_user_id=r.line_uid
+      JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=r.line_uid
       WHERE r.id=? AND r.store_id=? AND r.customer_version=? AND r.starts_at=? AND r.ends_at=? AND r.guest_count=?
         AND r.status='confirmed' AND r.departed_at IS NULL AND s.status='active' AND s.line_account_id=?
         AND f.id=? AND f.is_following=1 AND f.is_hidden=0)`);
@@ -54,7 +55,7 @@ export async function readRestaurantReminderDeliveryGate(db:D1Database,enrollmen
     const field=await db.prepare(`SELECT r.trigger_field_id,v.value,r.leap_year_policy FROM reminders r
       JOIN friend_field_values v ON v.field_id=r.trigger_field_id AND v.friend_id=?
       WHERE r.id=? AND r.trigger_type='friend_field' AND r.repeat_yearly=1
-      AND r.trigger_field_id=(SELECT field_id FROM friend_fixed_fields WHERE fixed_key='anniversary')`)
+      AND r.trigger_field_id IN (${FOLLOWUP_DATE_FIELD_IDS_SQL})`)
       .bind(row.friend_id,row.reminder_id).first<{trigger_field_id:string;value:string;leap_year_policy:'feb28'|'mar1'|'skip'}>();
     const baseline=new Date(row.target_date);
     if(!field||!Number.isFinite(baseline.getTime())||nextAnniversary(field.value,baseline,field.leap_year_policy)!==toJstParts(baseline).date)

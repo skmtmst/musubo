@@ -6,11 +6,11 @@ import { notifySaved } from '@/components/shared/toast'
 import { accountStyleUpdated } from '@/hooks/use-account-style'
 import { styleApi } from '@/lib/api/helpers/styles'
 import type { AccountStyle,SetupAnswer } from '@line-crm/shared'
-import { useEffect,useMemo,useState } from 'react'
+import { useEffect,useMemo,useRef,useState } from 'react'
 import { LOOK_CHOICES, SETTINGS_KEYS, answerOf, answersForApi, changedAnswers, isBookingConfirmSample, needsActivation, pairStarterItems, questionsFor, recommendedValue, selectedValue, settingsChanges, stepNames } from './model'
 import { type Question } from './question-types'
 import type { Props, SummaryData, WizardStep } from './wizard-types'
-export function useWizard({ accountId, state, initialStep = 0, onClose }: Props) {
+export function useWizard({ accountId, state, initialStep = 0, styleOnly = false, onClose }: Props) {
   const [style, setStyle] = useState<AccountStyle>(state.style)
   const [styleChosen, setStyleChosen] = useState(state.styleSelected)
   const [answers, setAnswers] = useState<Record<string, SetupAnswer>>(state.answers ?? {})
@@ -20,6 +20,13 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
   const [step, setStep] = useState<WizardStep>(initialStep)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [busyMode, setBusyMode] = useState<'next' | 'saveAndClose' | 'later' | 'manual' | 'activate' | null>(null)
+  const busyRef = useRef(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const [error, setError] = useState('')
   const router = useRouter()
   const [summary, setSummary] = useState<SummaryData | null>(null)
@@ -38,7 +45,7 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
   const current = (() => {
     /* 1 問目は本人が選ぶまで空（保存済みのスタイルがあればそれ）。見ているだけのスタイルは入れない。 */
     if (step === 0) return styleChosen ? style : ''
-    /* 「あとで」「手動」にした質問を開き直したときは、答えに来たのでおすすめを選んでおく。 */
+    /* 「あとで」「手動」にした質問を再度開いたときは、回答できるようおすすめを初期選択にしておく。 */
     const picked = (key: string) => (answers[key]?.mode === 'configured' ? selectedValue(answers[key], questions.find((q) => q.key === key)) : null)
     if (step === 1) return picked('image')==='existing'?'existing':'simple'
     if (question) return picked(question.key) ?? recommendedValue(question, style)
@@ -106,6 +113,7 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
     setError('')
     if (next === 'summary') {
       setBusy(true)
+      setBusyMode('next')
       try {
         if (!(await confirmThenSave(nextAnswers, nextChoices))) return
         setSummary(null)
@@ -114,6 +122,7 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
         setError(describeApiFailure(caught, '保存'))
       } finally {
         setBusy(false)
+        setBusyMode(null)
       }
       return
     }
@@ -142,11 +151,10 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
       if (choice === 'existing') {
         if (!resource) { setError('使うリッチメニューを選んでください。'); return null }
         /* 今あるリッチメニューをそのまま使う：初期セットのリッチメニューの代わりにする（choices）。 */
-        try {
-          const set = await styleApi.starterSet(accountId, style)
-          const menuKey = set.success ? set.data.definition.items.find((item) => item.kind === 'rich_menu')?.key : undefined
-          return { key: 'image', value: { mode: 'configured', value: 'existing',resourceId:resource }, nextChoices: menuKey ? { ...choices, [menuKey]: { mode: 'existing', resourceId: resource } } : choices }
-        } catch (caught) { setError(describeApiFailure(caught, '読み込み')); return null }
+        const set = await styleApi.starterSet(accountId, style)
+        if (!set.success) throw new Error('メニューを確認できませんでした')
+        const menuKey = set.data.definition.items.find((item) => item.kind === 'rich_menu')?.key
+        return { key: 'image', value: { mode: 'configured', value: 'existing',resourceId:resource }, nextChoices: menuKey ? { ...choices, [menuKey]: { mode: 'existing', resourceId: resource } } : choices }
       }
       return { key: 'image', value: { mode: 'configured', value: choice }, nextChoices: choices }
     }
@@ -154,17 +162,52 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
   }
 
   const onNext = async () => {
+    if (busy || busyRef.current) return
     if (step === 0) {
       /* スタイルの「あとで」「手動」は口の styleMode で保存する（別の人・別の端末でも同じ）。 */
       if (choice === 'later' || choice === 'manual') { await saveStyleMode(choice); return }
       if (!choice) return
+      if (styleOnly) {
+        if (state.styleSelected && choice === state.style) { onClose(false); return }
+        busyRef.current = true
+        setBusy(true)
+        setBusyMode('next')
+        setError('')
+        try {
+          const res = await styleApi.save(accountId, { expectedVersion: version, style: choice as AccountStyle })
+          if (!res.success) throw new Error('使い方を保存できませんでした')
+          accountStyleUpdated(accountId)
+          onClose(true)
+        } catch (caught) { if (mountedRef.current) setError(describeApiFailure(caught, '保存')) }
+        finally { busyRef.current = false; if (mountedRef.current) { setBusy(false); setBusyMode(null) } }
+        return
+      }
       setStyleChosen(true)
       setDirty(true)
       if (choice !== style) {setMenuConfirmed(false);setStyle(choice as AccountStyle)}
       void go(1)
       return
     }
-    const selected = await selectedAnswer()
+    const needsFetch = step === 1 && (choice === 'simple' || (choice === 'existing' && Boolean(resource)))
+    if (needsFetch) {
+      busyRef.current = true
+      setBusy(true)
+      setBusyMode('next')
+      setError('')
+    }
+    let selected: Awaited<ReturnType<typeof selectedAnswer>>
+    try {
+      selected = await selectedAnswer()
+    } catch (caught) {
+      if (mountedRef.current) setError(describeApiFailure(caught, '読み込み'))
+      return
+    } finally {
+      if (needsFetch) {
+        busyRef.current = false
+        if (mountedRef.current) { setBusy(false); setBusyMode(null) }
+      }
+    }
+    if (!mountedRef.current) return
     if (selected) {if(step===1)setMenuConfirmed(selected.value.value==='simple');commitAndNext(selected.key, selected.value, selected.nextChoices)}
   }
 
@@ -180,8 +223,10 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
   }
 
   const saveAndClose = async () => {
-    if (busy) return
+    if (busy || busyRef.current) return
+    busyRef.current = true
     setBusy(true)
+    setBusyMode('saveAndClose')
     setError('')
     try {
       /* 途中保存では、予約設定を変更する答えは最後の確認まで送らない。 */
@@ -192,15 +237,19 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
       }
       onClose(true)
     } catch (caught) {
-      setError(describeApiFailure(caught, '保存'))
+      if (mountedRef.current) setError(describeApiFailure(caught, '保存'))
     } finally {
-      setBusy(false)
+      busyRef.current = false
+      if (mountedRef.current) { setBusy(false); setBusyMode(null) }
     }
   }
 
   /* スタイルを「あとで」（はじめにやることに残る）・「手動」（スタイルを使わず設定の画面で決める）。 */
   const saveStyleMode = async (mode: 'later' | 'manual') => {
+    if (busy || busyRef.current) return
+    busyRef.current = true
     setBusy(true)
+    setBusyMode(mode)
     setError('')
     try {
       const res = await styleApi.save(accountId, { expectedVersion: version, styleMode: mode })
@@ -208,15 +257,19 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
       onClose(true)
       if (mode === 'manual') router.push('/settings')
     } catch (caught) {
-      setError(describeApiFailure(caught, '保存'))
+      if (mountedRef.current) setError(describeApiFailure(caught, '保存'))
     } finally {
-      setBusy(false)
+      busyRef.current = false
+      if (mountedRef.current) { setBusy(false); setBusyMode(null) }
     }
   }
 
   const activate = async () => {
+    if (busy || busyRef.current) return
     const targets = (summary?.activation ?? []).filter((pair) => enabled[pair.state.target_id])
+    busyRef.current = true
     setBusy(true)
+    setBusyMode('activate')
     setError('')
     try {
       /* 予約メニューは今の版を読んで渡す。オートメーションは下書きの版（draftRevision）。 */
@@ -239,14 +292,15 @@ export function useWizard({ accountId, state, initialStep = 0, onClose }: Props)
       notifySaved(`${formatNumber(items.length)}件を動かしました`)
       onClose(true)
     } catch (caught) {
-      setError(describeApiFailure(caught, '動かす操作'))
+      if (mountedRef.current) setError(describeApiFailure(caught, '動かす操作'))
     } finally {
-      setBusy(false)
+      busyRef.current = false
+      if (mountedRef.current) { setBusy(false); setBusyMode(null) }
     }
   }
 
 
- return { style, setStyle, answers, setAnswers, choices, setChoices, version, setVersion, step, setStep, dirty, setDirty, busy, setBusy, error, setError, router, summary, setSummary, enabled, setEnabled, resources, setResources, resource, setResource, preparing, steps, questions, total, index, question, current, choice, setChoice, answer, saved, setSaved, confirm, setConfirm, save, confirmThenSave, loadSummary, go, nextOf, commitAndNext, onNext, chooseStyle, discard, saveAndClose, saveStyleMode, activate }
+ return { style, setStyle, answers, setAnswers, choices, setChoices, version, setVersion, step, setStep, dirty, setDirty, busy, busyMode, setBusy, error, setError, router, summary, setSummary, enabled, setEnabled, resources, setResources, resource, setResource, preparing, steps, questions, total, index, question, current, choice, setChoice, answer, saved, setSaved, confirm, setConfirm, save, confirmThenSave, loadSummary, go, nextOf, commitAndNext, onNext, chooseStyle, discard, saveAndClose, saveStyleMode, activate }
 }
 
 import { KIND_WORD } from './wizard-item-kinds'

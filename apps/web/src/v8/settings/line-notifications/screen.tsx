@@ -1,4 +1,8 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { CsvActionButton } from '@/components/shared/button'
+
 import { customerNotificationIncomplete as isIncomplete, customerNotificationStatus } from './customer-status'
 import { requiredText } from '@/lib/form-requirement'
 const notificationTitleRequirement = requiredText('通知の見出しを入力してください。')
@@ -7,13 +11,13 @@ import { notifySaved } from '@/components/shared/toast'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import MediaSlot from '@/components/shared/media-slot'
 import { uploadImageFile } from '@/components/shared/media-library-upload'
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMergedTab } from '@/components/layout/merged-tabs'
 import KpiBand from '@/components/shared/kpi-band'
 import { ListFolderContext } from '@/components/shared/list-folder-context'
 import Toggle from '@/components/shared/toggle'
-import { Download, Inbox, Plus } from 'lucide-react'
+import { Inbox, Plus } from 'lucide-react'
 import { formatNumber } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { SbSettingsScreen } from '../sb-frame/settings-screen'
@@ -29,6 +33,8 @@ import { Tabs } from '@/components/shared/tabs'
 import Button from '@/components/shared/button'
 import { DialogActions } from '@/components/shared/dialog'
 import { PageFooter } from '@/components/templates/page-footer'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import ListState from '@/components/shared/list-state'
@@ -40,8 +46,9 @@ import { useAccount } from '@/contexts/account-context'
 import { canOpenCustomerNotificationKpi, customerNotificationKpis, type CustomerNotificationKpi, type LineNotificationQuota } from './customer-kpis'
 import KpiCard from '@/components/shared/kpi-card'
 import Card from '@/components/shared/card'
+import { ListTableSection } from '@/components/templates/list-page'
 import TruncatedText from '@/components/shared/truncated-text'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { isForbiddenOrRateLimited, loadFailureNotice } from '@/components/shared/api-error-message'
 import { emptyValue } from '@/components/shared/empty-value'
 import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
@@ -74,7 +81,7 @@ type CustomerLoadState = 'loading' | 'ready' | 'error' | 'forbidden'
  * `ec.order.confirmed` のような口の値をそのまま描かない。
  */
 /*
- * #988 NEXT-06: 「いつ・誰に送るか」の説明は、イベント別に文のかたちを
+ * 「いつ・誰に送るか」の説明は、イベント別に文のかたちを
  * 決め打ちする。表示名（label）を文に繋ぐと「注文完了らすぐ」のような
  * 壊れた文になる。宛先は一斉配信ではなく、その出来事に関わるお客さま
  * だけ（Workerは出来事の line_user_id に結び付く友だち1人へ送る）なので、
@@ -116,7 +123,7 @@ function audienceLabel(setting: EcNotificationSetting): string {
 }
 
 /**
- * N-338: 一覧の「送った数が多い順」は、行の「今日」列と同じ数で降順に並べる。
+ * 一覧の「送った数が多い順」は、行の「今日」列と同じ数で降順に並べる。
  *
  * 集計がまだ無い行は末尾へ寄せる。同数は受け取った設定順のまま
  *（`Array.prototype.sort` は安定）。
@@ -163,16 +170,17 @@ export function buildSentBreakdown(
 function isSendCountsData(value: unknown): value is LineNotificationSendCounts {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const data = value as Record<string, unknown>
-  if (typeof data.sentToday !== 'number' || typeof data.sentLast30d !== 'number') return false
+  const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+  if (!count(data.sentToday) || !count(data.sentLast30d)) return false
   if (!Array.isArray(data.byEventType)) return false
   return (data.byEventType as unknown[]).every((item) => {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) return false
     const row = item as Record<string, unknown>
-    return typeof row.eventType === 'string' && typeof row.today === 'number' && typeof row.last30d === 'number'
+    return typeof row.eventType === 'string' && count(row.today) && count(row.last30d)
   })
 }
 
-/** N-340: 編集中の下書きは入力欄の6項目だけを残す。出・止めの切替は即保存なので入れない。 */
+/** 編集中の下書きは入力欄の6項目だけを残す。出・止めの切替は即保存なので入れない。 */
 type CustomerEditorDraft = Pick<
   EcNotificationSetting, 'title' | 'introText' | 'outroText' | 'buttonLabel' | 'buttonUrl' | 'imageUrl'
 >
@@ -194,12 +202,12 @@ function isSameCustomerDraft(setting: EcNotificationSetting, draft: CustomerEdit
 }
 
 /**
- * N-340: 保存・公開の応答が返った時点で「送った文面」と「いま画面にある文面」が
+ * 保存・公開の応答が返った時点で「送った文面」と「いま画面にある文面」が
  * 同じかを見るための指紋。
  *
  * 保存は押した瞬間の写しを送る。押したあとも入力欄は動くので、応答が返るころには
  * 画面の文面が先へ進んでいることがある。写しと指紋が違えば、その保存は
- * 「いまの文面」を保存したものではない。端末の控えを消したり未保存の印を外すと、
+ * 「いまの文面」を保存したものではない。端末の控えを削除したり未保存の印を解除すると、
  * 進んだぶんの入力が再読込で消える。
  */
 function customerDraftFingerprint(draft: CustomerEditorDraft): string {
@@ -210,7 +218,7 @@ function customerDraftFingerprint(draft: CustomerEditorDraft): string {
 }
 
 /**
- * N-340: 再読込で編集中身が消えないよう、端末内に下書きを置く。
+ * 再読込で編集中身が消えないよう、端末内に下書きを置く。
  * 鍵にアカウントを入れる。別アカウントの切替で混ざらないため。
  */
 function customerDraftKey(lineAccountId: string, eventType: string): string {
@@ -252,7 +260,7 @@ function clearCustomerDraft(lineAccountId: string, eventType: string): void {
 }
 
 /**
- * N-341: 運用者タブの件数。読み込み前は `—`、取れなかったときは
+ * 運用者タブの件数。読み込み完了までは `—`、取れなかったときは
  * `取得失敗` と出し、0件・読み込み中と区別する。
  */
 type OperatorTabState = 'loading' | 'ready' | 'error' | 'forbidden'
@@ -266,7 +274,7 @@ function operatorTabCountLabel(state: OperatorTabState, count: number | null): s
 }
 
 /**
- * N-340: 保存・公開の呼び出し口。実APIと同じ非同期境界を持たせ、
+ * 保存・公開の呼び出し口。実APIと同じ非同期境界を持たせ、
  * 遅れて返った応答や逆順応答を試験で再現できるようにする。
  */
 type CustomerMutationApi = {
@@ -431,7 +439,7 @@ export async function saveCustomerNotification(args: {
       }
     }
     /*
-     * N-330 (#943): 正本の定義が無い従来設定は、ここで定義を1回だけ作る。
+     * 正本の定義が無い従来設定は、ここで定義を1回だけ作る。
      * 作ったあとは更新・公開・停止すべて定義側のAPIだけを使い、旧設定
      * テーブルへの二重書き込みをやめる。`key` はイベントごとに固定し、
      * 同じ設定から定義が2つ生えないようにする。
@@ -550,7 +558,7 @@ const TABS = [
   { key: 'history', label: '記録' },
 ] as const
 
-/* 出す・止める（共通のつまみ）。押すとすぐは変えず、確認の窓を開く（#734）。送っている間は押せない。 */
+/* 出す・止める（共通のつまみ）。押すとすぐには変えず、確認の窓を開く。送っている間は押せない。 */
 function NotificationToggle({ setting, busy, allowed, lockedReason, onToggle }: { setting: EcNotificationSetting; busy: boolean; allowed: boolean; lockedReason?: string; onToggle: () => void }) {
   return <SaveErrorField names={["isEnabled","setting.isEnabled","is_enabled","enabled","setting.is_enabled"]}><Toggle checked={setting.isEnabled} label={`${setting.label}のお知らせを出す・止める`} disabled={busy || !allowed} lockedReason={lockedReason} onChange={() => { if (allowed && !busy) onToggle() }} /></SaveErrorField>
 }
@@ -581,6 +589,7 @@ function CustomerNotificationEditor({
   setting,
   definition,
   busy,
+  busyKind,
   onChange,
   onClose,
   onPublish,
@@ -591,18 +600,18 @@ function CustomerNotificationEditor({
 }: {
   setting: EcNotificationSetting
   definition: LineNotificationDefinition | null
-  busy: boolean
+  busy: boolean; busyKind?: 'save' | 'publish' | 'test' | 'toggle' | null
   onChange: (patch: Partial<EcNotificationSetting>) => void
   onClose: () => void
-  onPublish: () => void
-  onSave: () => void
+  onPublish: () => unknown
+  onSave: () => unknown
   onTestSend: () => void
   notice: { tone: 'success' | 'error'; text: string } | null
   hasUnsaved: boolean
 }) {
   const titleRef = useRef<HTMLInputElement>(null)
   const [titleError, setTitleError] = useState('')
-  const validateEditor = (action: () => void) => {
+  const validateEditor = (action: () => unknown) => {
     if (notificationTitleRequirement.check(setting.title ?? '')) {
       setTitleError('通知の見出しを入力してください。')
       titleRef.current?.focus()
@@ -610,7 +619,7 @@ function CustomerNotificationEditor({
       return
     }
     setTitleError('')
-    action()
+    return action()
   }
   return <div data-design-node="Q55bb" className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -620,7 +629,7 @@ function CustomerNotificationEditor({
         <p className="mt-1 text-xs text-ink-faint">{definition ? `公開中 ${definition.currentVersionNumber ? `第${definition.currentVersionNumber}版` : emptyValue('none')} ／ 編集中の下書き` : '公開中の内容を編集します。保存した内容は次の通知から使われます。'}</p>
         {hasUnsaved ? <p className="mt-1 text-xs font-semibold text-warning">未保存の変更があります</p> : null}
       </div>
-      <DialogActions padding="none"><Button onClick={onTestSend} disabled={busy}>テスト受信者に送る</Button>{definition ? <Button variant={hasUnsaved ? "secondary" : "primary"} onClick={() => validateEditor(onPublish)} disabled={busy}>顧客へのお知らせを公開</Button> : null}</DialogActions>
+      <DialogActions padding="none"><Button onClick={onTestSend} disabled={busy}>テスト受信者に送る</Button>{definition ? <Button variant={hasUnsaved ? "secondary" : "primary"} busy={busy && busyKind === 'publish'} busyLabel="公開しています…" widthReserve="idle" onClick={() => validateEditor(onPublish)} disabled={busy && busyKind !== 'publish'}>顧客へのお知らせを公開</Button> : null}</DialogActions>
     </div>
     {notice && <Notice tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />}
 
@@ -667,7 +676,6 @@ function CustomerNotificationEditor({
               maxBytes={10 * 1024 * 1024}
               upload={uploadImageFile}
               onChange={(url) => onChange({ imageUrl: url ?? '' })}
-              urlEntry={{ value: setting.imageUrl, onChange: (url) => onChange({ imageUrl: url }), label: 'カード画像URL', placeholder: 'https://…' }}
             /></SaveErrorField>
           </div>
         </section>
@@ -692,12 +700,12 @@ function CustomerNotificationEditor({
         <section className="rounded-card border content-card bg-canvas p-4 text-sm">
           <h2 className="font-bold text-ink">つながる先</h2>
           {/* #988 LAY-10拡張: リンク色だけの p をやめ、実際に移動できる Link にする。 */}
-          <div className="mt-2 space-y-2">
-            <Link href="/ec-commerce" className="block font-bold text-action hover:underline">→ EC連携</Link>
-            <Link href="/contents/vars" className="block font-bold text-action hover:underline">→ 共通情報</Link>
-            <Link href="/chats" className="block font-bold text-action hover:underline">→ 受信箱</Link>
-            <Link href="/nen-campaigns" className="block font-bold text-action hover:underline">→ NEN配信</Link>
-            <Link href="/webhooks" className="block font-bold text-action hover:underline">→ 外部連携</Link>
+          <div className="mt-2 flex flex-col items-start gap-2">
+            <TextLink inline href="/ec-commerce">→ EC連携</TextLink>
+            <TextLink inline href="/contents/vars">→ 共通情報</TextLink>
+            <TextLink inline href="/chats">→ 受信箱</TextLink>
+            <TextLink inline href="/nen-campaigns">→ NEN配信</TextLink>
+            <TextLink inline href="/webhooks">→ 外部連携</TextLink>
           </div>
         </section>
       </aside>
@@ -705,7 +713,7 @@ function CustomerNotificationEditor({
 
     {hasUnsaved ? <PageFooter
       status={definition ? '下書きの保存だけでは公開中の内容は変わりません。確認後に公開してください。' : '保存すると、次のお知らせから新しい文面が使われます。'}
-      actions={<><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" onClick={() => validateEditor(onSave)} disabled={busy}>{definition ? '下書きを保存する' : 'お知らせを保存する'}</Button></>}
+      actions={<><Button onClick={onClose} disabled={busy}>キャンセル</Button><Button variant="primary" busy={busy && (busyKind === 'save' || busyKind == null)} busyLabel="保存しています…" widthReserve="idle" onClick={() => validateEditor(onSave)} disabled={busy && busyKind !== 'save' && busyKind != null}>{definition ? '下書きを保存する' : 'お知らせを保存する'}</Button></>}
     /> : null}
   </div>
 }
@@ -724,7 +732,7 @@ function LineNotificationsPage() {
   /* 運用者へのお知らせ：板の頭の「CSVで書き出す」で開く理由の窓。 */
   const [operatorExportOpen, setOperatorExportOpen] = useState(false)
   /*
-   * N-340: `loadGeneration` は load の useEffect の中でしか進まない。
+   * `loadGeneration` は load の useEffect の中でしか進まない。
    * アカウント切替の描画コミットと、その useEffect が実際に発火する瞬間の
    * 間には隙間がある（渡された値が変わった描画そのものは同期的に終わるが、
    * useEffect は後回しになる）。保存・公開の応答がその隙間で返ると、
@@ -748,40 +756,45 @@ function LineNotificationsPage() {
   const [filter, setFilter] = useListUrlValue<CustomerFilter>('filter', 'all')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [loadState, setLoadState] = useState<CustomerLoadState>('loading')
-  const [busy, setBusy] = useState<string | null>(null)
+  const [busyState, setBusyState] = useState<{ eventType: string; kind: 'save' | 'publish' | 'test' | 'toggle' } | null>(null)
+  const busy = busyState?.eventType ?? null; const customerLockRef = useRef<object | null>(null); const inFlightCustomerOpsRef = useRef(new Set<string>())
   const [pendingToggle, setPendingToggle] = useState<{ setting: EcNotificationSetting; accountId: string; accountName: string | null; scope: object; generation: number } | null>(null)
   const [definitionsFailed, setDefinitionsFailed] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false)
   /*
-   * #988 NEXT-05: 「自分にテスト送信」は実際にはアカウントの test_recipients
+   * 「自分にテスト送信」は実際にはアカウントの test_recipients
    * （最大20名）へ送る。クリック即APIではなく、宛先と人数を見せる確認を挟む。
    * 開いただけでは送らない。宛先が0人・読み込み失敗のときは送信ボタンを出さない。
    */
   const [testSendDraft, setTestSendDraft] = useState<{ setting: EcNotificationSetting; accountId: string; accountName: string | null; scope: object; generation: number } | null>(null)
-  const [testRecipients, setTestRecipients] = useState<{
-    state: 'loading' | 'ready' | 'error'
-    items: Array<{ id: string; displayName: string; pictureUrl: string | null }>
-    confirmationRevision?: number
-  }>({ state: 'loading', items: [] })
+  const [testRecipients, setTestRecipients] = useState<
+    | { state: 'loading' }
+    | { state: 'error' }
+    | {
+      state: 'ready'
+      items: Array<{ id: string; displayName: string; pictureUrl: string | null }>
+      confirmationRevision?: number
+    }
+  >({ state: 'loading' })
   const testRecipientGeneration = useRef(0)
   useEffect(() => {
     if (canChange) return
     setExpanded(null); setPendingToggle(null); setTestSendDraft(null)
     testRecipientGeneration.current += 1
   }, [canChange])
-  // N-341: 運用者タブの件数は実データで出す。子部品とは別に親で取る。
+  // 運用者タブの件数は実データで出す。子部品とは別に親で取る。
   const [operatorCount, setOperatorCount] = useState<number | null>(null)
   const [operatorState, setOperatorState] = useState<OperatorTabState>('loading')
   // M031: 捕まえた件数取得の失敗。403・429の言い分けと再試行の有無に使う。
   const [operatorCountError, setOperatorCountError] = useState<unknown>(null)
   // M031: 顧客タブの読み込み失敗。ListState の error へ渡す。
   const [customerLoadError, setCustomerLoadError] = useState<unknown>(null)
-  // N-340: 保存していない編集のあるお知らせ。離脱警告と復元の目印。
+  // 保存していない編集のあるお知らせ。離脱警告と復元の目印。
   const [dirtyEvents, setDirtyEvents] = useState<readonly string[]>([])
-  // N-340: 保存済みの姿。編集中に戻るときの戻し先。
+  // 保存済みの姿。編集中に戻るときの戻し先。
   const lastSavedRef = useRef(new Map<string, EcNotificationSetting>())
-  // N-340: いま画面にある文面の指紋。保存の応答が「いまの文面のものか」を見る。
+  // いま画面にある文面の指紋。保存の応答が「いまの文面のものか」を見る。
   // 描画ではなく操作の中で見るので、state ではなく ref に置く。
   const editFingerprintRef = useRef(new Map<string, string>())
   const loadGeneration = useRef(0)
@@ -812,7 +825,7 @@ function LineNotificationsPage() {
     setOperatorCountError(null)
     setCustomerLoadError(null)
     setDirtyEvents([])
-    setBusy(null)
+    setBusyState(null); customerLockRef.current = null
     lastSavedRef.current = new Map()
     editFingerprintRef.current = new Map()
     if (!selectedAccountId) {
@@ -820,7 +833,7 @@ function LineNotificationsPage() {
       return
     }
     /*
-     * 再開点の見張り。保存・公開・テスト送信の3経路と同じ形にそろえる（#695 T3）。
+     * 再開点の見張り。保存・公開・テスト送信の3経路と同じ形にそろえる。
      *
      * 世代（loadGeneration）だけでは、アカウント切替の描画コミット後・この
      * load を差し替える次の load が発火する前の隙間を見分けられない。
@@ -828,7 +841,7 @@ function LineNotificationsPage() {
      * 「いま画面が向いているアカウントのものか」を確かめる。
      */
     const stale = () => generation !== loadGeneration.current || selectedAccountId !== selectedAccountRef.current || scope !== testAccountScope.current
-    // N-341: 運用者タブの件数だけ先に実数で取る。顧客タブの成否とは切り分ける。
+    // 運用者タブの件数だけ先に実数で取る。顧客タブの成否とは切り分ける。
     try {
       const operatorRes = await api.lineNotifications.operatorRules.list(selectedAccountId)
       if (stale()) return
@@ -842,7 +855,7 @@ function LineNotificationsPage() {
       setOperatorState(error instanceof ApiError && error.status === 403 ? 'forbidden' : 'error')
       setOperatorCountError(error)
     }
-    // 顧客タブだけが定義・集計を読む。運用者・記録タブは子部品が自前で取る（#509 軽1）。
+    // 顧客タブだけが定義・集計を読む。運用者・記録タブは子部品が自前で取る。
     // 設定口は列車側で店別になったため、持ち回しはしない。
     const needCustomer = tab === 'customer'
     try {
@@ -907,7 +920,7 @@ function LineNotificationsPage() {
           updatedAt: definition.updatedAt,
         }
       })
-      // N-340: 保存済みの姿を覚え、端末に残った下書きがあれば重ねる。
+      // 保存済みの姿を覚え、端末に残った下書きがあれば重ねる。
       lastSavedRef.current = new Map(mergedSettings.map((setting) => [setting.eventType, setting]))
       const restoredEvents: string[] = []
       const withDrafts = selectedAccountId ? mergedSettings.map((setting) => {
@@ -962,7 +975,7 @@ function LineNotificationsPage() {
   useEffect(() => { void load(); return () => { loadGeneration.current += 1 } }, [load])
 
   /*
-   * 行の「今日」「この30日」は実際の送信履歴（send-counts）で数える。
+   * 行の「今日」「過去30日」は実際の送信履歴（send-counts）で数える。
    * ECの取り込み件数（overview.byType）やLINE集計の全期間合計（metrics）は
    * 混ぜない。口がまだ返っていないときだけ null（「—」表示）にする。
    */
@@ -974,7 +987,7 @@ function LineNotificationsPage() {
       last30d: new Map(rows.map((item) => [item.eventType, item.last30d])),
     }
   }, [sendCounts])
-  // N-338: 行の「今日」列と同じ数で多い順に並べ、説明文と一致させる。
+  // 行の「今日」列と同じ数で多い順に並べ、説明文と一致させる。
   const sentCountOf = useCallback((eventType: string): number | null =>
     sendCounts ? (sendCountMaps.today.get(eventType) ?? 0) : null, [sendCounts, sendCountMaps])
   const sent30dOf = useCallback((eventType: string): number | null =>
@@ -995,7 +1008,7 @@ function LineNotificationsPage() {
   }
   const sentBreakdown = useMemo(() => buildSentBreakdown(sendCounts?.byEventType, settings), [sendCounts, settings])
   /*
-   * R611: 一覧の取得に失敗したときは、上部の件数・送信枠も「取得中」の
+   * 一覧の取得に失敗したときは、上部の件数・送信枠も「取得中」の
    * ままにしない。値は「—」のまま、注記を失敗の言葉へ変える。
    * 権限不足も同じく、取れていないのに「取得中」とは出さない。
    */
@@ -1006,7 +1019,7 @@ function LineNotificationsPage() {
     sentLast30d: typeof sendCounts?.sentLast30d === 'number' ? sendCounts.sentLast30d : null,
     sentBreakdown,
     // WEB198：EC の取り込み失敗（overview.failed）は「送れなかったお知らせ」の数ではない。
-    // 送れなかった通数を返す口がまだ無いので「—」にする（Codex に依頼）。
+    // 送れなかった通数を返す API が未実装のため「—」を表示する。
     failed: null,
     quota,
     loadFailed: customerLoadFailed,
@@ -1021,7 +1034,7 @@ function LineNotificationsPage() {
     : kpis
   const tabsWithCounts = TABS.map((item) => {
     if (item.key === 'customer') return { ...item, label: `${item.label} ${loadState === 'ready' ? settings.length : emptyValue('unknown')}` }
-    // N-341: 運用者タブの件数は実データ。取れなかったときは「取得失敗」と区別する。
+    // 運用者タブの件数は実データ。取れなかったときは「取得失敗」と区別する。
     if (item.key === 'operator') return { ...item, label: `${item.label} ${operatorTabCountLabel(operatorState, operatorCount)}` }
     // WEB198：EC の取り込み失敗の数を「送れなかった」の件数として出さない。
     if (item.key === 'failures') return item
@@ -1047,7 +1060,7 @@ function LineNotificationsPage() {
       action={canOpenCustomerNotificationKpi(kpi) && kpi.href ? { label: '見る', href: kpi.href } : undefined}
     />
   )
-  // N-340: 入力のたびに端末へ下書きを置き、未保存の印を付ける。
+  // 入力のたびに端末へ下書きを置き、未保存の印を付ける。
   const edit = (eventType: string, patch: Partial<EcNotificationSetting>) => {
     if (!canChange) return
     const current = settings.find((setting) => setting.eventType === eventType)
@@ -1060,7 +1073,7 @@ function LineNotificationsPage() {
     update(eventType, patch)
     setDirtyEvents((prev) => prev.includes(eventType) ? prev : [...prev, eventType])
   }
-  // N-340: 編集中に戻るとき、未保存があれば警告し、閉じるなら保存済みへ戻す。
+  // 編集中に戻るとき、未保存があれば警告し、閉じるなら保存済みへ戻す。
   const closeEditor = (setting: EcNotificationSetting) => {
     if (!dirtyEvents.includes(setting.eventType)) { setExpanded(null); return }
     setCloseConfirmOpen(true)
@@ -1076,16 +1089,28 @@ function LineNotificationsPage() {
     setCloseConfirmOpen(false)
     setExpanded(null)
   }
-  // N-340: 未保存のまま再読込・タブを閉じるときは警告する。
-  useEffect(() => {
-    if (dirtyEvents.length === 0) return
-    const handler = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [dirtyEvents.length])
+  const discardAllDirty = () => {
+    for (const eventType of dirtyEvents) {
+      const saved = lastSavedRef.current.get(eventType)
+      if (saved) {
+        update(eventType, { ...saved })
+        editFingerprintRef.current.set(eventType, customerDraftFingerprint(pickCustomerDraft(saved)))
+      }
+      if (selectedAccountId) clearCustomerDraft(selectedAccountId, eventType)
+    }
+    setDirtyEvents([])
+    setCloseConfirmOpen(false)
+    setExpanded(null)
+  }
+  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
+    dirty: dirtyEvents.length > 0,
+    busy: busy !== null,
+    subject: '通知文面の変更',
+    onDiscard: discardAllDirty,
+  })
 
   /*
-   * N-340/N-341: 応答が返った時点で、まだ同じアカウントを見ているときだけ画面へ書く。
+   * 応答が返った時点で、まだ同じアカウントを見ているときだけ画面へ書く。
    * 端末の控えを消す・未保存の印を外すのは、送った文面がそのまま画面に残っている
    * ときだけ（`settleDraft`）。保存中に足された入力を消さないため。
    */
@@ -1130,7 +1155,7 @@ function LineNotificationsPage() {
       return
     }
     const saved = outcome.definition
-    // N-330: 従来設定から作った新しい定義は、一覧に無いので足す。
+    // 従来設定から作った新しい定義は、一覧に無いので足す。
     if (saved) setDefinitions((current) => current.some((item) => item.id === saved.id)
       ? current.map((item) => item.id === saved.id ? saved : item)
       : [...current, saved])
@@ -1145,7 +1170,7 @@ function LineNotificationsPage() {
   }
 
   const save = async (setting: EcNotificationSetting, enabled = setting.isEnabled) => {
-    if (!canChange) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     if (enabled === setting.isEnabled && !dirtyEvents.includes(setting.eventType)) return
     if (notificationTitleRequirement.check(setting.title ?? '')) { setNotice({ tone: 'error', text: '通知の見出しを入力してください。' }); return }
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
@@ -1153,38 +1178,37 @@ function LineNotificationsPage() {
       setNotice({ tone: 'error', text: 'お知らせの設定を読み込めなかったため、保存できません。読み直してから、もう一度お試しください。' })
       return
     }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     const guard = guardFor(setting)
-    setBusy(setting.eventType)
-    const outcome = await saveCustomerNotification({
-      api: mutationApi,
-      accountId,
-      setting,
-      definition: definitionByEvent.get(setting.eventType) ?? null,
-      enabled,
-      guard,
-    })
-    applyOutcome(accountId, setting, guard.generation, outcome)
-    if (guard.generation !== loadGeneration.current || outcome.kind === 'stale') return
-    setBusy(null)
-    return outcome.kind === 'applied' && outcome.tone === 'success'
+    const lockToken = {}
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: enabled === setting.isEnabled ? 'save' : 'toggle' })
+    try {
+      const outcome = await saveCustomerNotification({ api: mutationApi, accountId, setting, definition: definitionByEvent.get(setting.eventType) ?? null, enabled, guard })
+      applyOutcome(accountId, setting, guard.generation, outcome)
+      if (guard.generation !== loadGeneration.current || outcome.kind === 'stale') return
+      return outcome.kind === 'applied' && outcome.tone === 'success'
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   const publish = async (setting: EcNotificationSetting) => {
-    if (!canChange) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     const definition = definitionByEvent.get(setting.eventType)
     if (!definition) return
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     const guard = guardFor(setting)
-    setBusy(setting.eventType)
-    const outcome = await publishCustomerNotification({ api: mutationApi, setting, definition, guard })
-    applyOutcome(accountId, setting, guard.generation, outcome)
-    if (guard.generation === loadGeneration.current) setBusy(null)
+    const lockToken = {}
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: 'publish' })
+    try {
+      const outcome = await publishCustomerNotification({ api: mutationApi, setting, definition, guard })
+      applyOutcome(accountId, setting, guard.generation, outcome)
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   /*
-   * #988 NEXT-05: ボタンを押してもまだ送らない。アカウントに登録された
+   * ボタンを押してもまだ送らない。アカウントに登録された
    * テスト受信者を取り、宛先・人数を見せる確認を開く。確認の中で
    * 「送信」を押して初めて testSend が走る。
    */
@@ -1196,15 +1220,15 @@ function LineNotificationsPage() {
     const generation = ++testRecipientGeneration.current
     const scope = testAccountScope.current
     setTestSendDraft({ setting, accountId, accountName: selectedAccount?.id === accountId ? selectedAccount.name : null, scope, generation })
-    setTestRecipients({ state: 'loading', items: [] })
+    setTestRecipients({ state: 'loading' })
     api.accountSettings.getTestRecipients(accountId).then((result) => {
-      // 閉じた・開き直した・アカウント切替のあとに返った古い応答は捨てる。
+      // 閉じた・再度開いた・アカウント切替のあとに返った古い応答は捨てる。
       if (generation !== testRecipientGeneration.current || accountId !== selectedAccountRef.current || scope !== testAccountScope.current) return
       if (result.success) setTestRecipients({ state: 'ready', items: result.data, confirmationRevision: result.confirmationRevision })
-      else setTestRecipients({ state: 'error', items: [] })
+      else setTestRecipients({ state: 'error' })
     }).catch(() => {
       if (generation !== testRecipientGeneration.current || accountId !== selectedAccountRef.current || scope !== testAccountScope.current) return
-      setTestRecipients({ state: 'error', items: [] })
+      setTestRecipients({ state: 'error' })
     })
   }
   const closeTestSendConfirm = () => {
@@ -1217,25 +1241,21 @@ function LineNotificationsPage() {
   }
 
   const testSend = async (setting: EcNotificationSetting, expectedRecipientIds: string[], expectedConfirmationRevision: number) => {
-    if (!canChange) return
+    if (!canChange || customerLockRef.current || loadedAccountScope.current !== testAccountScope.current) return
     if (!selectedAccountId) { setNotice({ tone: 'error', text: 'LINEアカウントを選択してください。' }); return }
-    const accountId = selectedAccountId
+    const accountId = selectedAccountId; const opKey = `${accountId}:test:${setting.eventType}`
+    if (inFlightCustomerOpsRef.current.has(opKey)) return
     // 保存・公開とまったく同じ見張りを渡す。テスト送信の結果も「返った時点で
     // 同じアカウント・同じ世代を見ているか」で入れる・入れないを決める。
     const guard = guardFor(setting)
-    setBusy(setting.eventType)
-    const outcome = await sendCustomerTestNotification({
-      api: { testSend: api.ecCommerce.testSend },
-      setting,
-      accountId,
-      expectedRecipientIds,
-      expectedConfirmationRevision,
-      guard,
-    })
-    if (outcome.kind === 'stale') return
-    setNotice({ tone: outcome.tone, text: outcome.message })
-    setBusy(null)
-    return outcome.tone === 'success'
+    const lockToken = {}
+    customerLockRef.current = lockToken; inFlightCustomerOpsRef.current.add(opKey); setBusyState({ eventType: setting.eventType, kind: 'test' })
+    try {
+      const outcome = await sendCustomerTestNotification({ api: { testSend: api.ecCommerce.testSend }, setting, accountId, expectedRecipientIds, expectedConfirmationRevision, guard })
+      if (outcome.kind === 'stale') return
+      setNotice({ tone: outcome.tone, text: outcome.message })
+      return outcome.tone === 'success'
+    } finally { inFlightCustomerOpsRef.current.delete(opKey); if (customerLockRef.current === lockToken) customerLockRef.current = null; if (guard.generation === loadGeneration.current && customerLockRef.current === null) setBusyState(null) }
   }
 
   const tabHref: Record<string, string> = {
@@ -1248,9 +1268,9 @@ function LineNotificationsPage() {
 
   return <SaveErrorScope errors={saveErrors}><SbSettingsScreen
     boardId={expandedSetting === null ? ({ customer: 'g3iDs', operator: 'u8xibp', failures: 'DrwMm', history: 'PZBVb' } as Record<string, string>)[tab] : undefined}
-    contentLayout={tab === 'customer' ? 'wide' : undefined}
+    contentLayout="wide"
     actions={tab === 'operator' && expandedSetting === null ? <>
-      <Button onClick={() => { if (canChange) setOperatorExportOpen(true) }} disabled={!selectedAccountId || !canChange} lockedReason={manageLockReason}><Download aria-hidden="true" size={16} />CSVで書き出す</Button>
+      <CsvActionButton onClick={() => { if (canChange) setOperatorExportOpen(true) }} disabled={!selectedAccountId || !canChange} lockedReason={manageLockReason}>CSVで書き出す</CsvActionButton>
       <Button {...(canChange ? { href: "/line-notifications/operator/new" } : { disabled: true })} variant="primary" lockedReason={manageLockReason}><Plus aria-hidden="true" size={16} />運用者へのお知らせを作る</Button>
     </> : undefined}
     title="LINE通知" help={tab === 'customer' ? '注文・入金・発送・返金・定期便など、取引に必要なお知らせを LINE で送ります。' : tab === 'failures' ? '送れなかった理由や再試行の予定を確かめます。ブロックなどの対象外と、再試行が必要な失敗を分けて確認してください。' : undefined}
@@ -1265,7 +1285,7 @@ function LineNotificationsPage() {
       <Notice tone="danger" className={styles.minorNoticePlacement} >{isForbiddenOrRateLimited(operatorCountError)
           ? loadFailureNotice(operatorCountError, '運用者へのお知らせ')
           : '運用者へのお知らせの件数を読み込めませんでした。'}
-        <Button variant="text" size="inline" type="button" onClick={() => void load()} data-notice-inline-action>もう一度読み込む</Button></Notice>
+        <Button variant="text" size="inline" type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()} data-notice-inline-action>もう一度読み込む</Button></Notice>
     ) : null}
     {staffRole !== null && !canChange && expandedSetting === null ? <section className={styles.viewerBand} aria-label="操作権限の案内">
       {staffRole === 'viewer' && manageLockReason !== PERMISSION_LOCK_REASON.impersonation
@@ -1281,11 +1301,11 @@ function LineNotificationsPage() {
       <CustomerNotificationEditor
         setting={expandedSetting}
         definition={definitionByEvent.get(expandedSetting.eventType) ?? null}
-        busy={busy === expandedSetting.eventType}
+        busy={busy === expandedSetting.eventType} busyKind={busyState?.eventType === expandedSetting.eventType ? busyState.kind : null}
         onChange={(patch) => edit(expandedSetting.eventType, patch)}
         onClose={() => closeEditor(expandedSetting)}
-        onPublish={() => void publish(expandedSetting)}
-        onSave={() => void save(expandedSetting)}
+        onPublish={() => publish(expandedSetting)}
+        onSave={() => save(expandedSetting)}
         onTestSend={() => openTestSendConfirm(expandedSetting)}
         notice={notice}
         hasUnsaved={dirtyEvents.includes(expandedSetting.eventType)}
@@ -1300,6 +1320,13 @@ function LineNotificationsPage() {
         onConfirm={() => discardEditorChanges(expandedSetting)}
         onCancel={() => setCloseConfirmOpen(false)}
       />
+      <UnsavedLeaveDialog
+        open={leaveTarget !== null}
+        subject="通知文面の変更"
+        busy={busy !== null}
+        onConfirm={confirmLeave}
+        onCancel={cancelLeave}
+      />
       {/*
         * #988 NEXT-05: 送信前に「どのアカウントの・何を・誰に・何人へ」送るかを
         * 確認させる。宛先が読めていない・0人のときは onConfirm を渡さず、
@@ -1309,8 +1336,8 @@ function LineNotificationsPage() {
         open={testSendDraft !== null && testSendDraft.scope === testAccountScope.current}
         title="テスト受信者に送信しますか？"
         description="編集中の文面を、テスト受信者として登録されている人へ送ります。お客さま全員への一斉配信ではありません。"
-        confirmLabel={testRecipients.items.length > 0 ? `テスト受信者 ${formatNumber(testRecipients.items.length)}名へ送信` : 'テスト受信者に送信'}
-        busy={busy === testSendDraft?.setting.eventType}
+        confirmLabel={testRecipients.state === 'ready' && testRecipients.items.length > 0 ? `テスト受信者 ${formatNumber(testRecipients.items.length)}名へ送信` : 'テスト受信者に送信'}
+        busy={busyState?.eventType === testSendDraft?.setting.eventType && busyState?.kind === 'test'}
         error={notice?.tone === 'error' ? notice.text : testRecipients.state === 'error' ? 'テスト受信者を読み込めませんでした。時間をおいて、もう一度お試しください。' : undefined}
         onSuccess={closeTestSendConfirm}
         onConfirm={testRecipients.state === 'ready' && testRecipients.items.length > 0 ? confirmTestSend : undefined}
@@ -1328,7 +1355,7 @@ function LineNotificationsPage() {
               {testRecipients.state === 'loading' ? 'テスト受信者を読み込んでいます…'
                 : testRecipients.state === 'error' ? 'テスト受信者を読み込めませんでした。時間をおいて、もう一度お試しください。'
                 : testRecipients.items.length === 0
-                  ? <>テスト受信者が登録されていません。<Link href={`/accounts/detail?id=${encodeURIComponent(selectedAccountId ?? '')}`} className="text-action hover:underline">アカウント設定</Link>で登録してください。</>
+                  ? <>テスト受信者が登録されていません。<TextLink inline href={`/accounts/detail?id=${encodeURIComponent(selectedAccountId ?? '')}`}>アカウント設定</TextLink>で登録してください。</>
                   : `${testRecipients.items.map((item) => item.displayName).join('・')}（${formatNumber(testRecipients.items.length)}名）`}
             </dd>
           </div>
@@ -1346,7 +1373,7 @@ function LineNotificationsPage() {
       title={pendingToggle?.setting.isEnabled ? `「${pendingToggle.setting.label}」のお知らせを止めますか？` : `「${pendingToggle?.setting.label ?? ''}」のお知らせを出しますか？`}
       description={pendingToggle?.setting.isEnabled ? '止めると、この出来事が起きてもお客さまへLINEが送られなくなります。あとからまた出せます。' : '出すと、この出来事が起きたお客さまへLINEが送られ始めます。'}
       confirmLabel={pendingToggle?.setting.isEnabled ? 'お知らせを止める' : 'お知らせを出す'}
-      busy={busy === pendingToggle?.setting.eventType}
+      busy={busyState?.eventType === pendingToggle?.setting.eventType && busyState?.kind === 'toggle'}
       error={notice?.tone === 'error' ? notice.text : undefined}
       onSuccess={() => setPendingToggle(null)}
       onConfirm={pendingToggle ? () => canChangeRef.current && pendingToggle.scope === testAccountScope.current && pendingToggle.generation === loadGeneration.current ? save(pendingToggle.setting, !pendingToggle.setting.isEnabled) : undefined : undefined}
@@ -1363,26 +1390,21 @@ function LineNotificationsPage() {
     {loadState === 'error' ? <p className={styles.minor}>お知らせの件数は取得失敗です。下の一覧の「もう一度読み込む」から読み直してください。</p> : null}
     {sendCountsFailed && loadState === 'ready' ? <div className={styles.inlineRow}>
       <p className={styles.minor}>送信件数を読み込めませんでした。時間をおいて、もう一度お試しください。</p>
-      <Button variant="secondary" size="compact" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>
+      <Button variant="secondary" size="compact" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
     </div> : null}
 
     {/* 板 g3iDs：絞り込みは共通の札。並びは送った数が多い順のまま。 */}
     <div className={styles.toolbar} aria-label="お知らせの絞り込み">
-      <SegmentedControl
-        aria-label="お知らせの絞り込み"
-        value={filter}
-        onChange={setFilter}
-        options={customerFilters.map(([value, label]) => ({
+      <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "screen-state", label: "お知らせの絞り込み", defaultValue: "all", value: filter, options: customerFilters.map(([value, label]) => ({
           value,
           label,
           count: loadState === 'ready' ? filterCount(value) : undefined,
-        }))}
-      />
+        })), onChange: setFilter })]} />
     </div>
 
     {notice && <Notice tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />}
 
-    <ListFolderContext.Provider value={false}><Card padding="rows" overflow="hidden" data-design-node="festr" data-list-state={loadState === 'ready' && settings.length === 0 ? 'empty' : loadState}>
+    <ListFolderContext.Provider value={false}><ListTableSection data-design-node="festr" data-list-state={loadState === 'ready' && settings.length === 0 ? 'empty' : loadState}>
       {loadState === 'loading' ? (
         <div aria-busy="true" aria-label="顧客へのお知らせを読み込んでいます">
           <DelayedSkeleton
@@ -1401,8 +1423,8 @@ function LineNotificationsPage() {
           />
         </div>
       )
-        : loadState === 'forbidden' ? <ListState kind="forbidden" onRetry={() => void load()} />
-        : loadState === 'error' ? <ListState kind="error" title="顧客へのお知らせを表示できませんでした" error={customerLoadError ?? undefined} onRetry={() => void load()} />
+        : loadState === 'forbidden' ? <ListState kind="forbidden" onRetry={() => load()} />
+        : loadState === 'error' ? <ListState kind="error" title="顧客へのお知らせを表示できませんでした" error={customerLoadError ?? undefined} onRetry={() => load()} />
         : settings.length === 0 ? <ListState kind="empty" title="顧客へのお知らせはまだありません" description="EC連携の取引イベントを接続すると、ここで種類ごとに管理できます。" />
         : visible.length === 0 ? <ListState kind="empty" emptyPreset="filtered" title="条件に合うものはありません" description="絞り込みや検索を外すと、すべて出ます" action={<Button variant="secondary" onClick={() => setFilter('all')}>条件を外す</Button>} />
         : <DataTable label="顧客へのお知らせ" grid={{ columns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) var(--tpl-sb-ln-col-count) var(--tpl-sb-ln-col-status) var(--tpl-sb-ln-col-toggle) max-content', padding: 'var(--tpl-sb-ec-row-pad)', headPadding: 'var(--tpl-sb-ec-head-pad)' }}>
@@ -1411,7 +1433,7 @@ function LineNotificationsPage() {
               <Th title="お知らせの種類（きっかけ）">種類</Th>
               <Th>いつ送るか</Th>
               <Th>だれに</Th>
-              <Th>この30日</Th>
+              <Th>過去30日</Th>
               <Th>状態</Th>
               <Th>出す</Th>
               <Th><span className={styles.srOnly}>内容を編集</span></Th>
@@ -1436,7 +1458,7 @@ function LineNotificationsPage() {
             })}
           </tbody>
         </DataTable>}
-    </Card></ListFolderContext.Provider>
+    </ListTableSection></ListFolderContext.Provider>
     </> : null}
   </SbSettingsScreen></SaveErrorScope>
 }

@@ -5,7 +5,7 @@ import DetailActions from '@/components/shared/detail-actions'
 import HeatmapTable from '@/components/shared/heatmap-table'
 import { ListToolbarRow } from '@/components/shared/list-toolbar'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { CustomerSegments } from '@line-crm/shared'
 import { ListPageSection } from '@/components/templates/list-page'
@@ -55,7 +55,22 @@ type Friend = { id: string; display_name: string | null; activity_count: number;
 type FriendsPage = { items: Friend[]; total: number; optedOutCount: number; nextCursor: string | null }
 type Pick = { r: number; f: number }
 
-const md = (value?: string | null) => (value ? `${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}` : '—')
+function validNonNegInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+const validCount = (count: number | null): number | null =>
+  typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null
+
+const md = (value?: string | null) => {
+  if (typeof value !== 'string') return '—'
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
+  if (!match || !Number.isFinite(Date.parse(value))) return '—'
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '—'
+  return `${month}/${day}`
+}
 
 /** 人数の多さを 0〜4 の濃さにする（最大のマスを 4）。 */
 function levelOf(count: number | null, max: number): number {
@@ -64,7 +79,15 @@ function levelOf(count: number | null, max: number): number {
   return ratio > 0.75 ? 4 : ratio > 0.5 ? 3 : ratio > 0.25 ? 2 : 1
 }
 
-export default function SegmentsV8({ accountId, canManage }: { accountId: string; canManage: boolean }) {
+export default function SegmentsV8({
+  accountId,
+  canManage,
+  inFlightSaveSearches: externalSaveSearches,
+}: {
+  accountId: string
+  canManage: boolean
+  inFlightSaveSearches?: Set<string>
+}) {
   const router = useRouter()
   const preparing = usePreparingDialog()
   const [basis, setBasis] = useState<Basis>('both')
@@ -74,28 +97,41 @@ export default function SegmentsV8({ accountId, canManage }: { accountId: string
   const [actionError, setActionError] = useState('')
   const [data, setData] = useState<CustomerSegments | null>(null)
   const [pick, setPick] = useState<Pick | null>(null)
-  useEffect(() => setActionError(''), [pick])
+  const loadSeqRef = useRef(0)
+  const localSaveSearchesRef = useRef(new Set<string>())
+  const inFlightSaveSearches = externalSaveSearches ?? localSaveSearchesRef.current
+  useEffect(() => setActionError(''), [pick, accountId])
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     setStatus('loading')
     try {
       const response = await customerSegmentsApi.get(accountId, basis, measure)
-      if (!response.success) throw new Error('segments_failed')
-      setData(response.data)
+      if (seq !== loadSeqRef.current) return
+      if (!response.success || !response.data || !Array.isArray(response.data.cells)) throw new Error('segments_failed')
+      setData({
+        ...response.data,
+        total: validCount(response.data.total),
+        cells: response.data.cells.map((cell) => ({ ...cell, count: validCount(cell.count) })),
+      })
       setStatus('ready')
     } catch (reason) {
+      if (seq !== loadSeqRef.current) return
       setError(reason)
       setStatus('error')
     }
   }, [accountId, basis, measure])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    void load()
+    return () => { loadSeqRef.current += 1 }
+  }, [load])
 
   const max = useMemo(() => Math.max(0, ...(data?.cells ?? []).map((cell) => cell.count ?? 0)), [data])
   const cellAt = (r: number, f: number): Cell | undefined => data?.cells.find((cell) => cell.r === r && cell.f === f)
 
   if (status === 'loading' && !data) return <ListPageSection><ListState kind="loading" title="お客さまの分け方を読み込んでいます" /></ListPageSection>
-  if (status === 'error') return <ListPageSection><ListState kind="error" error={error} onRetry={() => void load()} /></ListPageSection>
+  if (status === 'error') return <ListPageSection><ListState kind="error" error={error} onRetry={() => load()} /></ListPageSection>
   if (!data) return null
 
   const notComputed = data.status === 'not_computed' || data.computedAt === null
@@ -111,7 +147,7 @@ export default function SegmentsV8({ accountId, canManage }: { accountId: string
       <div className={styles.summary}>
         <span>
           <span className={styles.summaryStrong}>{`全員 ${data.total === null ? '—' : formatNumber(data.total)} 人`}</span>
-          {outside === null ? '' : `（${BASIS_WORD[basis]}なし ${formatNumber(outside)} 人は表の外）`}
+          {outside === null ? '' : `（${BASIS_WORD[basis]}なし ${validCount(outside) === null ? '—' : formatNumber(outside)} 人は表の外）`}
         </span>
         <Button variant="secondary" onClick={() => setPick({ r: 0, f: 0 })} disabled={notComputed}>全員を見る</Button>
       </div>
@@ -138,7 +174,7 @@ export default function SegmentsV8({ accountId, canManage }: { accountId: string
         onClose={() => setPick(null)}
         band={actionError ? <Notice tone="danger" message={actionError} /> : undefined}
         footerLayout="actions"
-        footer={pick ? <PickFooterHost onFailure={setActionError} accountId={accountId} pick={pick} basis={basis} measure={measure} data={data} cellAt={cellAt} canManage={canManage} onPrepare={preparing.open} onOpenBroadcast={(condition) => router.push(`/broadcasts/new?condition=${encodeURIComponent(JSON.stringify(condition))}`)} /> : undefined}
+        footer={pick ? <PickFooterHost onFailure={setActionError} accountId={accountId} pick={pick} basis={basis} measure={measure} data={data} cellAt={cellAt} canManage={canManage} inFlightSaveSearches={inFlightSaveSearches} onPrepare={preparing.open} onOpenBroadcast={(condition) => router.push(`/broadcasts/new?condition=${encodeURIComponent(JSON.stringify(condition))}`)} /> : undefined}
       >
 <DetailContent>
         {pick ? <PickBody accountId={accountId} pick={pick} basis={basis} measure={measure} /> : null}
@@ -166,38 +202,57 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [page, setPage] = useState<FriendsPage | null>(null)
   const [more, setMore] = useState(false)
+  const [moreError, setMoreError] = useState('')
+  const seqRef = useRef(0)
+  const moreRef = useRef(false)
 
   const first = useCallback(async () => {
+    const seq = ++seqRef.current
+    moreRef.current = false
+    setMore(false)
+    setMoreError('')
     setStatus('loading')
     try {
       const response = await customerSegmentsApi.friends(accountId, pick.r, pick.f, basis, measure)
-      if (!response.success) throw new Error('friends_failed')
+      if (seq !== seqRef.current) return
+      if (!response.success || !response.data || !Array.isArray((response.data as FriendsPage).items)) throw new Error('friends_failed')
       setPage(response.data as FriendsPage)
       setStatus('ready')
     } catch {
-      setStatus('error')
+      if (seq === seqRef.current) setStatus('error')
     }
   }, [accountId, pick.r, pick.f, basis, measure])
 
-  useEffect(() => { void first() }, [first])
+  useEffect(() => {
+    void first()
+    return () => { seqRef.current += 1; moreRef.current = false }
+  }, [first])
 
   const loadMore = async () => {
-    if (!page?.nextCursor) return
+    if (!page?.nextCursor || moreRef.current) return
+    const seq = seqRef.current
+    moreRef.current = true
     setMore(true)
+    setMoreError('')
     try {
       const response = await customerSegmentsApi.friends(accountId, pick.r, pick.f, basis, measure, page.nextCursor)
-      if (!response.success) throw new Error('friends_failed')
+      if (seq !== seqRef.current) return
+      if (!response.success || !response.data || !Array.isArray((response.data as FriendsPage).items)) throw new Error('friends_failed')
       const next = response.data as FriendsPage
-      setPage({ ...next, items: [...page.items, ...next.items] })
+      setPage((current) => (current ? { ...next, items: [...current.items, ...next.items] } : next))
     } catch {
-      setStatus('error')
+      if (seq === seqRef.current) setMoreError('続きを読み込めませんでした。もう一度お試しください。')
     } finally {
-      setMore(false)
+      if (seq === seqRef.current) {
+        moreRef.current = false
+        setMore(false)
+      }
     }
   }
 
   if (status === 'loading') return <ListState kind="loading" title="お客さまを読み込んでいます" />
-  if (status === 'error' || !page) return <ListState kind="error" onRetry={() => void first()} />
+  if (status === 'error' || !page) return <ListState kind="error" onRetry={() => first()} />
+  const remaining = validNonNegInt(page.total) ? Math.max(0, page.total - page.items.length) : null
   return (
     <div className={styles.drawerBody}>
       <DataTable>
@@ -213,21 +268,26 @@ function PickBody({ accountId, pick, basis, measure }: { accountId: string; pick
             <Tr key={friend.id}>
               <Td grow><span className={styles.nameCell}>{friend.display_name || '（名前なし）'}</span></Td>
               <Td>{md(friend.last_activity_at)}</Td>
-              <Td align="right">{`${formatNumber(friend.activity_count)} 回`}</Td>
+              <Td align="right">{validNonNegInt(friend.activity_count) ? `${formatNumber(friend.activity_count)} 回` : '—'}</Td>
             </Tr>
           ))}
         </tbody>
       </DataTable>
+      {moreError ? <Notice tone="danger" message={moreError} /> : null}
       {page.nextCursor ? (
-        <Button variant="secondary" onClick={() => void loadMore()} busy={more}>{`ほか ${formatNumber(page.total - page.items.length)} 人を見る`}</Button>
+        <Button variant="secondary" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadMore()} disabled={more} busy={more}>
+          {remaining !== null ? `ほか ${formatNumber(remaining)} 人を見る` : '続きを見る'}
+        </Button>
       ) : null}
-      <p className={styles.mute}>{`宣伝を止めている人 ${formatNumber(page.optedOutCount)} 人（LINE を送るときは除きます）`}</p>
+      <p className={styles.mute}>
+        {`宣伝を止めている人 ${validNonNegInt(page.optedOutCount) ? formatNumber(page.optedOutCount) : '—'} 人（LINE を送るときは除きます）`}
+      </p>
     </div>
   )
 }
 
 /** 下の操作。人数は一覧と同じ控えから読む。 */
-function PickFooterHost({ onFailure, accountId, pick, basis, measure, data, cellAt, canManage, onPrepare, onOpenBroadcast }: {
+function PickFooterHost({ onFailure, accountId, pick, basis, measure, data, cellAt, canManage, inFlightSaveSearches, onPrepare, onOpenBroadcast }: {
   onFailure: (message: string) => void
   accountId: string
   pick: Pick
@@ -236,13 +296,28 @@ function PickFooterHost({ onFailure, accountId, pick, basis, measure, data, cell
   data: CustomerSegments
   cellAt: (r: number, f: number) => Cell | undefined
   canManage: boolean
+  inFlightSaveSearches: Set<string>
   onPrepare: (feature: string) => void
   onOpenBroadcast: (condition: unknown) => void
 }) {
   const [busy, setBusy] = useState(false)
+  const busyLockRef = useRef<object | null>(null)
+  const aliveRef = useRef(true)
+  const scopeKey = `${accountId}:${pick.r}:${pick.f}:${basis}:${measure}`
+  const scopeKeyRef = useRef(scopeKey)
+  scopeKeyRef.current = scopeKey
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+  useEffect(() => {
+    busyLockRef.current = null
+    setBusy(false)
+  }, [scopeKey])
   const setMessage = onFailure
   const errors = useSaveFormErrors()
-  const total = pick.r === 0 ? data.total : cellAt(pick.r, pick.f)?.count ?? null
+  const rawTotal = pick.r === 0 ? data.total : cellAt(pick.r, pick.f)?.count ?? null
+  const total = validNonNegInt(rawTotal) ? rawTotal : null
   const whole = pick.r === 0
   const cell = whole ? null : cellAt(pick.r, pick.f)
   const name = whole ? '全員' : cell?.name ?? ''
@@ -252,17 +327,26 @@ function PickFooterHost({ onFailure, accountId, pick, basis, measure, data, cell
     : { operator: 'AND', rules: [{ type: 'customer_segment', value: { r: pick.r, f: pick.f, basis, measure } }] }
 
   const saveSearch = async () => {
-    if (whole) return
+    if (whole || busyLockRef.current || inFlightSaveSearches.has(scopeKey)) return
+    const startedScope = scopeKey
+    const lockToken = {}
+    const isStillCurrent = () => aliveRef.current && scopeKeyRef.current === startedScope
+    busyLockRef.current = lockToken
+    inFlightSaveSearches.add(startedScope)
     setBusy(true)
     setMessage('')
     try {
       const response = await customerSegmentsApi.saveSearch(accountId, pick.r, pick.f, { name: `${name}（${BASIS_WORD[basis]}）`, basis, measure })
+      if (!isStillCurrent()) return
       if (!response.success) throw new Error('save_failed')
       notifySaved('保存した検索にしました。友だち一覧の「保存した検索」から開けます。')
     } catch (reason) {
+      if (!isStillCurrent()) return
       if (!errors.capture(reason)) setMessage('保存した検索にできませんでした。時間をおいてもう一度お試しください。')
     } finally {
-      setBusy(false)
+      inFlightSaveSearches.delete(startedScope)
+      if (busyLockRef.current === lockToken) busyLockRef.current = null
+      if (isStillCurrent() && busyLockRef.current === null) setBusy(false)
     }
   }
 

@@ -10,6 +10,8 @@ import type Database from 'better-sqlite3';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
+import { privateImageResponseMiddleware, privateImageSignatureValid } from '../services/image-access.js';
+import { images } from './images.js';
 
 const { nenPets } = await import('./nen-pets.js');
 
@@ -91,6 +93,37 @@ beforeEach(() => {
 });
 
 describe('GET /api/nen/pets（★37-3 マイペット）', () => {
+  it('signs an accessible pet image in the list and serves the stored object', async () => {
+    const origin = 'https://worker.example';
+    const alias = 'https://alias.example';
+    const key = 'nen-pet-profiles/friend-a/pet.jpg';
+    const photo = `${alias}/images/${key}`;
+    const secret = 'test-signing-secret';
+    sql.prepare('UPDATE nen_pet_profiles SET image_url = ? WHERE id = ?').run(photo, 'pet-momo');
+    const app = new Hono<any>();
+    const getObject = vi.fn(async (objectKey: string) => objectKey === key ? { body: 'photo', httpEtag: '"fixture"', httpMetadata: { contentType: 'image/jpeg' } } : null);
+    app.use('*', async (c, next) => {
+      c.set('staff', { id: 'staff-a', name: '担当者', role: 'owner', readOnly: false, accountScope: 'all' });
+      c.env = { DB: db, API_KEY: secret, WORKER_PUBLIC_URL: origin, WORKER_ALIAS_URLS: alias,
+        IMAGES: { head: async (objectKey: string) => objectKey === key ? { customMetadata: { friendId: 'friend-a' } } : null, get: getObject } };
+      await next();
+    });
+    app.use('/api/*', privateImageResponseMiddleware);
+    app.route('/', nenPets);
+    app.route('/', images);
+    const response = await app.request(`/api/nen/pets?accountId=${ACCOUNT}`);
+    expect(response.status).toBe(200);
+    const body = await response.json() as any;
+    const signed = body.data.items.find((pet: any) => pet.id === 'pet-momo').imageUrl;
+    expect(await privateImageSignatureValid(new URL(signed), secret)).toBe(true);
+    expect((await app.request(signed)).status).toBe(200);
+    getObject.mockClear();
+    expect((await app.request(photo)).status).toBe(404);
+    expect(getObject).not.toHaveBeenCalled();
+    getObject.mockResolvedValueOnce(null);
+    expect((await app.request(signed)).status).toBe(404);
+    expect(getObject).toHaveBeenCalledWith(key);
+  });
   it('一覧・KPI・今日の目安・体重の更新日を返し、別アカウントのペットは含めない', async () => {
     const { status, body } = await get(`/api/nen/pets?accountId=${ACCOUNT}`);
     expect(status).toBe(200);
@@ -271,7 +304,7 @@ describe('GET /api/nen/health（★37-4 健康日記）', () => {
     expect((await get('/api/nen/health/pet-other/summary?accountId=account-other')).status).toBe(403);
   });
 
-  // DEEP-24: 「その他」の動物を犬へ変換しない。登録→一覧→健康まとめで種類を保持し、
+  // 「その他」の動物を犬へ変換しない。登録→一覧→健康まとめで種類を保持し、
   // 犬・猫専用の給与計算には進めない。
   it('種別が「その他」のペットは一覧・健康日記・まとめで other のまま返し、給与目安を計算しない', async () => {
     sql.exec(`

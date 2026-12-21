@@ -1,0 +1,21 @@
+name: Approval notifications staging counts (read only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.repository == 'skmtmst/musubo' && github.ref == 'refs/heads/codex/development'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test fixed queries
+        run: node --test scripts/verification/approval-notifications-staging-readonly.test.mjs
+      - name: Read staging counts
+        env:
+          STAGING_COUNT_TOKEN: ${{ secrets.STAGING_COUNT_TOKEN }}
+        run: node scripts/verification/approval-notifications-staging-readonly.mjs

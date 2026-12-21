@@ -24,6 +24,8 @@
 
 機能の内部は宣言元を直接読み、外部は明示された公開入口を使います。Nextのpage・layoutとWorkerのroute登録は直接接続します。決まりは [コードの構成と名前](../../../../../docs/code-structure.md)。
 
+- [list/public/embedded/index.ts](list/public/embedded/index.ts)：飲食店ダッシュボードのタブ内に、一覧の本文を表示する入口。
+
 ## API・保存の実装へ
 
 - [lib/api.ts](../../lib/api.ts)

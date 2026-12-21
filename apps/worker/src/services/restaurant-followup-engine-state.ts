@@ -3,6 +3,7 @@ import type { RestaurantFollowupTrigger,RestaurantFollowupEditorContent } from '
 import { getReminderDraftVersion,getReminderPublishedVersion } from '@line-crm/db';
 import { automationRevisionToken } from '../features/automations/automation-drafts/index.js';
 import { readFollowupEngineGate } from './restaurant-followup-engine-approval.js';
+import { readFollowupDateFields } from './restaurant-followup-date-field.js';
 
 /** 対応表のactiveをそのまま送信中とは表示しない。実物・承認の現在の一致を見る。 */
 export async function readRestaurantFollowupEngineStates(db:D1Database,storeId:string){
@@ -12,7 +13,7 @@ export async function readRestaurantFollowupEngineStates(db:D1Database,storeId:s
   const id=target.engine==='reminder'?target.reminder_id:target.automation_id;
   let contentRevision:string|null=null;
   let editorContent:RestaurantFollowupEditorContent|null=null;
-  if(target.engine==='reminder'&&id){const version=await getReminderDraftVersion(db,id)??await getReminderPublishedVersion(db,id);contentRevision=version?`${version.id}:${version.updated_at}`:null;editorContent=version?reminderFollowupEditorContent(version,target.trigger,target.trigger==='anniversary_before'?(await db.prepare("SELECT field_id FROM friend_fixed_fields WHERE fixed_key='anniversary'").first<{field_id:string}>())?.field_id:undefined):null;}
+  if(target.engine==='reminder'&&id){const version=await getReminderDraftVersion(db,id)??await getReminderPublishedVersion(db,id);contentRevision=version?`${version.id}:${version.updated_at}`:null;editorContent=version?reminderFollowupEditorContent(version,target.trigger,target.trigger==='anniversary_before'?(await readFollowupDateFields(db)).accepted:[]):null;}
   if(target.engine==='automation'&&id){const version=await db.prepare(`SELECT v.* FROM automation_definitions d JOIN automation_versions v ON v.id=COALESCE(d.current_draft_version_id,d.current_published_version_id) WHERE d.id=? AND d.line_account_id=?`).bind(id,target.line_account_id).first<{id:string;trigger_type:string;trigger_config:string;condition_config:string;action_config:string}>();if(version){contentRevision=await automationRevisionToken(version.id,version);editorContent=automationFollowupEditorContent(version,storeId,target.trigger);}}
   const gate=id&&target.engine!=='scenario'?await readFollowupEngineGate(db,{engine:target.engine,targetId:id,lineAccountId:target.line_account_id,versionId:target.approved_version_id??''}):null;
   const active=!!gate?.managed&&gate.allowed;

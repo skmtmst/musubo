@@ -190,7 +190,7 @@ export function MenuPaymentFields({ state, name, price, people, unit, readOnly =
       <SaveErrorField names={['mode', 'payment_mode', 'provider']}><RadioCardGroup legend={`${name}のお支払い`} columns={2}>
         <RadioCard name={`${name}-payment-source`} value="default" title="いつもの方法を使う" note={`今は：${MODE_LABEL[state.defaultMode]}（予約設定 › お支払い）`}
           icon={<Settings size={16} aria-hidden="true" />} checked={!own} disabled={locked} onChange={() => state.setValue(null)} />
-        <RadioCard name={`${name}-payment-source`} value="own" title="このメニューだけ変える" note="下で選んだ方法にします"
+        <RadioCard name={`${name}-payment-source`} value="own" title="このメニューだけ変更する" note="下で選んだ方法にします"
           icon={<Pencil size={16} aria-hidden="true" />} checked={own} disabled={locked}
           onChange={() => state.setValue(state.value ?? (state.defaultMode === 'online' ? 'onsite' : 'online'))} />
       </RadioCardGroup></SaveErrorField>
@@ -242,4 +242,15 @@ export function PaymentSideCard({ title, children }: { title: string; children: 
       <p className={styles.sideCardText}>{children}</p>
     </section>
   )
+}
+
+/**
+ * お支払いをつないでいない店で、お支払いの欄に何が出て、つなぐと何ができるかを伝える説明。
+ * 欄は保存したあとにだけ出る。まだ保存していないときは、保存すると欄が出ることを伝える。
+ */
+export function PaymentUnconnectedSideCard({ unit, saved }: { unit: 'コース' | 'イベント'; saved: boolean }) {
+  const text = saved
+    ? `お支払いの欄に「お支払いをつなぐ」の案内が出ます。つなぐと、${unit}ごとに先払いを選べます。`
+    : `保存すると、このページにお支払いの欄が出ます。その欄の「お支払いをつなぐ」からつなぐと、${unit}ごとに先払いを選べます。`
+  return <PaymentSideCard title="お支払いをつないでいないとき">{text}</PaymentSideCard>
 }

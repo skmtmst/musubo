@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
+
 /*
  * V8 統括のバナー生成・一覧（src/v8/hq-banners/list.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
- * 数のカード・プロジェクトのカード・作る窓（名前が空なら押せない）・ライブラリの次の12件・
+ * 数のカード・プロジェクトのカード・作る窓（名前が空なら保存せず欄を示す）・ライブラリの次の12件・
  * 閲覧のみには押せないボタン（作る・取り込む・星）を置かない。
  */
 vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: (allowed: boolean) => allowed ? undefined : '統括の管理権限が必要です' }))
@@ -86,7 +88,7 @@ beforeEach(() => {
   document.documentElement.dataset.theme = 'v8'
   nav.query = ''
   roleBox.role = 'owner'
-  presets.mockResolvedValue({ success: true, data: { presets: [], maxCount: 4, engineReady: true, usage: { month: { used: 40, limit: 150, remaining: 110 }, today: { used: 6, limit: 30, remaining: 24 }, paused: false, pausedReason: null } } })
+  presets.mockResolvedValue({ success: true, data: { presets: [], maxCount: 4, engineReady: true, usage: { month: { used: 40, limit: 150, remaining: 110 }, today: { used: 6 }, paused: false, pausedReason: null } } })
   stats.mockResolvedValue({ success: true, data: { projects: { active: 2, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
   listProjects.mockResolvedValue({ success: true, data: [project('p1', '秋のキャンペーン', { isFavorite: true }), project('p2', '2周年 春の感謝祭', { imageCount: 0, runningCount: 1 })] })
   createProject.mockResolvedValue({ success: true, data: project('p9', '新しい案件') })
@@ -120,28 +122,140 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     await flush()
     expect(host.textContent).toContain('今月の残り')
     expect(host.textContent).toContain('上限 150枚')
+    expect(host.textContent).toContain('今日 6枚')
+    expect(host.textContent).not.toContain('1日の上限')
     expect(host.textContent).toContain('秋のキャンペーン')
     expect(host.textContent).toContain('3 枚・09/30 更新')
     expect(host.textContent).toContain('—・いま作成中')
     expect(host.querySelector('[aria-label="秋のキャンペーン を開く"]')).toBeTruthy()
   })
 
-  it('作る窓は名前が空のあいだ押せず、作ると新しいプロジェクトを開く', async () => {
+  it('作る窓は空欄で押すと保存せず欄を示し、入力後に新しいプロジェクトを開く', async () => {
+    stats.mockResolvedValueOnce({ success: true, data: { projects: { active: 2, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
+    stats.mockResolvedValue({ success: true, data: { projects: { active: 3, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
     act(() => { root.render(<HqBannersListV8 />) })
     await flush()
+    const projectCount = () => within(host).getByText('プロジェクト').closest('[data-kpi-presentation]')!.querySelector('[data-kpi-number]')?.textContent
+    expect(projectCount()).toBe('2')
+    expect(host.querySelectorAll('button[aria-label$=" を開く"]')).toHaveLength(2)
     act(() => { buttonNamed('プロジェクトを作る')!.click() })
     await flush()
     const submit = buttonNamed('作って開く') as HTMLButtonElement
     expect(submit, '作って開くがありません').toBeTruthy()
-    expect(submit.disabled).toBe(true)
+    expect(submit.disabled).toBe(false)
+    const created = createProject.mock.calls.length
+    act(() => { submit.click() })
+    await flush()
+    expect(createProject.mock.calls.length).toBe(created)
+    expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。プロジェクト名を入れてください。')
     const name = document.querySelector('input[placeholder="例：春の感謝祭 2周年"]') as HTMLInputElement
     fireEvent.change(name, { target: { value: '新しい案件' } })
     await flush()
     expect(submit.disabled).toBe(false)
+    listProjects.mockResolvedValue({ success: true, data: [project('p9', '新しい案件'), project('p1', '秋のキャンペーン'), project('p2', '2周年 春の感謝祭', { imageCount: 0, runningCount: 1 })] })
+    stats.mockResolvedValue({ success: true, data: { projects: { active: 3, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
     act(() => { submit.click() })
     await flush()
     expect(createProject).toHaveBeenCalledWith({ name: '新しい案件', description: null })
+    expect(host.textContent).toContain('新しい案件')
+    const projectKpi = [...host.querySelectorAll('[data-kpi-presentation]')].find(item => item.textContent?.includes('プロジェクト'))
+    expect(projectKpi?.textContent).toMatch(/3\s*件/)
     expect(push).toHaveBeenCalledWith('/hq/banners?highlight=p9')
+    expect(host.textContent).toContain('新しい案件')
+    expect(projectCount()).toBe('3')
+    expect(host.querySelectorAll('button[aria-label$=" を開く"]')).toHaveLength(3)
+    expect(host.textContent).toContain('2周年 春の感謝祭')
+    expect(listProjects).toHaveBeenCalledTimes(2)
+    expect(stats).toHaveBeenCalledTimes(2)
+  })
+
+  it('作成後の一覧更新が失敗しても新しい案件を残し、読み直せる', async () => {
+    act(() => { root.render(<HqBannersListV8 />) }); await flush()
+    act(() => { buttonNamed('プロジェクトを作る')!.click() }); await flush()
+    fireEvent.change(document.querySelector('input[placeholder="例：春の感謝祭 2周年"]')!, { target: { value: '新しい案件' } })
+    listProjects.mockRejectedValueOnce(new Error('offline'))
+    act(() => { buttonNamed('作って開く')!.click() }); await flush()
+    expect(host.textContent).toContain('新しい案件')
+    expect(host.textContent).toContain('一覧を更新できませんでした')
+    listProjects.mockRejectedValueOnce(new Error('offline again'))
+    act(() => { buttonNamed('もう一度読み込む')!.click() }); await flush()
+    expect(host.textContent).toContain('新しい案件')
+    expect(host.textContent).toContain('一覧を更新できませんでした')
+    listProjects.mockResolvedValue({ success: true, data: [project('p9', '新しい案件'), project('p1', '秋のキャンペーン')] })
+    act(() => { buttonNamed('もう一度読み込む')!.click() }); await flush()
+    expect(host.textContent).toContain('新しい案件')
+    expect(host.textContent).not.toContain('一覧を更新できませんでした')
+  })
+
+  it('作成前の遅い件数応答で新しい件数を上書きしない', async () => {
+    let resolveOld!: (value: unknown) => void
+    stats.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+    act(() => { root.render(<HqBannersListV8 />) })
+    await flush()
+    act(() => { buttonNamed('プロジェクトを作る')!.click() })
+    await flush()
+    fireEvent.change(document.querySelector('input[placeholder="例：春の感謝祭 2周年"]')!, { target: { value: '新しい案件' } })
+    listProjects.mockResolvedValue({ success: true, data: [project('p9', '新しい案件')] })
+    stats.mockResolvedValue({ success: true, data: { projects: { active: 3, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
+    act(() => { buttonNamed('作って開く')!.click() })
+    await flush()
+    await act(async () => { resolveOld({ success: true, data: { projects: { active: 2, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } }); await Promise.resolve() })
+    expect(within(host).getByText('プロジェクト').closest('[data-kpi-presentation]')?.textContent).toContain('3')
+  })
+
+  it('アーカイブ・検索中でも作成後は絞り込みを解除して新しい案件を出す', async () => {
+    window.history.replaceState(null, '', '/hq/banners?view=archived&q=旧案件')
+    listProjects.mockImplementation(async (params?: { archived?: boolean }) => ({ success: true, data: params?.archived ? [project('old', '旧案件')] : [project('p9', '新しい案件')] }))
+    act(() => { root.render(<HqBannersListV8 />) })
+    await flush()
+    expect(host.textContent).toContain('旧案件')
+    expect(within(host).getByRole('button', { name: /^よく使う絞り込み：アーカイブ/ }).getAttribute('data-filter-active')).toBe('true')
+    act(() => { buttonNamed('プロジェクトを作る')!.click() })
+    await flush()
+    fireEvent.change(document.querySelector('input[placeholder="例：春の感謝祭 2周年"]')!, { target: { value: '新しい案件' } })
+    act(() => { buttonNamed('作って開く')!.click() })
+    await flush()
+    expect((document.querySelector('input[placeholder="プロジェクト名・説明で探す"]') as HTMLInputElement).value).toBe('')
+    expect(host.textContent).toContain('新しい案件')
+    expect(within(host).getByRole('button', { name: 'よく使う絞り込み' }).getAttribute('data-filter-active')).not.toBe('true')
+    expect(listProjects).toHaveBeenLastCalledWith({ archived: false })
+  })
+
+  it('作成に失敗したら検索と表示を保ち、一覧を読み直さない', async () => {
+    window.history.replaceState(null, '', '/hq/banners?q=秋のキャンペーン')
+    createProject.mockRejectedValueOnce(new Error('offline'))
+    act(() => { root.render(<HqBannersListV8 />) })
+    await flush()
+    act(() => { buttonNamed('プロジェクトを作る')!.click() })
+    await flush()
+    fireEvent.change(document.querySelector('input[placeholder="例：春の感謝祭 2周年"]')!, { target: { value: '新しい案件' } })
+    act(() => { buttonNamed('作って開く')!.click() })
+    await flush()
+    expect((document.querySelector('input[placeholder="プロジェクト名・説明で探す"]') as HTMLInputElement).value).toBe('秋のキャンペーン')
+    expect(host.textContent).toContain('秋のキャンペーン')
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(listProjects).toHaveBeenCalledTimes(1)
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it.each(['loading', 'error'])('一覧が%sでも作成後に一覧を再取得し、既存の案件を隠さない', async initial => {
+    let resolveOld: ((value: unknown) => void) | undefined
+    if (initial === 'loading') listProjects.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+    else listProjects.mockRejectedValueOnce(new Error('offline'))
+    listProjects.mockResolvedValue({ success: true, data: [project('p1', '既存の案件'), project('p9', '新しい案件')] })
+    act(() => { root.render(<HqBannersListV8 />) })
+    await flush()
+    act(() => { buttonNamed('プロジェクトを作る')!.click() })
+    await flush()
+    fireEvent.change(document.querySelector('input[placeholder="例：春の感謝祭 2周年"]')!, { target: { value: '新しい案件' } })
+    await flush()
+    act(() => { buttonNamed('作って開く')!.click() })
+    await flush()
+    if (resolveOld) await act(async () => { resolveOld!({ success: true, data: [project('old', '古い結果')] }) })
+    await flush()
+    expect(host.textContent).toContain('既存の案件')
+    expect(host.textContent).toContain('新しい案件')
+    expect(host.textContent).not.toContain('古い結果')
   })
 
   it('星を押すとお気に入りを切り替える', async () => {
@@ -159,14 +273,14 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     await flush()
     expect(host.querySelector('[data-template-region="folders"]')).toBeNull()
     expect(host.textContent).not.toContain('フォルダを追加')
-    const chips = host.querySelector('[role="group"][aria-label="見るもので絞り込む"]') as HTMLElement
-    expect(chips.textContent).toContain('お気に入り 1')
-    expect(chips.textContent).toContain('生成中 1')
-    act(() => { (Array.from(chips.querySelectorAll('button')).find((b) => b.textContent?.startsWith('お気に入り')) as HTMLButtonElement).click() })
+    const chips = await openFavoriteFilters()
+    expect(within(chips).getByRole('menuitem', { name: /^お気に入り\s*1$/ })).toBeTruthy()
+    expect(within(chips).getByRole('menuitem', { name: /^生成中\s*1$/ })).toBeTruthy()
+    await chooseFavoriteFilter(/^お気に入り/)
     await flush()
     expect(host.textContent).toContain('秋のキャンペーン')
     expect(host.textContent).not.toContain('2周年 春の感謝祭')
-    act(() => { (Array.from(chips.querySelectorAll('button')).find((b) => b.textContent?.startsWith('すべて')) as HTMLButtonElement).click() })
+    await chooseFavoriteFilter(/^すべて/)
     await flush()
     expect(host.textContent).toContain('2周年 春の感謝祭')
   })
@@ -175,9 +289,9 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     nav.query = 'tab=library'
     act(() => { root.render(<HqBannersListV8 />) })
     await flush()
-    const chips = host.querySelector('[role="group"][aria-label="見るもので絞り込む"]') as HTMLElement
-    expect(chips.textContent).toContain('配布済み 9')
-    act(() => { (Array.from(chips.querySelectorAll('button')).find((b) => b.textContent?.startsWith('配布済み')) as HTMLButtonElement).click() })
+    const chips = await openFavoriteFilters()
+    expect(within(chips).getByRole('menuitem', { name: /^配布済み\s*9$/ })).toBeTruthy()
+    await chooseFavoriteFilter(/^配布済み/)
     await flush()
     expect(listImages).toHaveBeenLastCalledWith(expect.objectContaining({ delivered: true }))
   })
@@ -199,8 +313,10 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     act(() => { root.render(<HqBannersListV8 />) })
     await flush()
     expect(host.querySelector('input[aria-label="テキスト・指示で探す"]')).not.toBeNull()
-    expect(host.querySelector('[role="group"][aria-label="見るもので絞り込む"]')).not.toBeNull()
-    expect(host.querySelector('[role="group"][aria-label="用途"]')).not.toBeNull()
+    const menu = await openFavoriteFilters()
+    expect(within(menu).getByText('見るもの')).toBeTruthy()
+    expect(within(menu).getByText('用途')).toBeTruthy()
+    expect(within(host).getAllByRole('button', { name: /^よく使う絞り込み/ })).toHaveLength(1)
     expect(host.textContent).not.toContain('並び：作成が新しい順')
   })
 
@@ -248,3 +364,15 @@ it.each(['', 'tab=library'])('数・タブ・説明とフォルダなしの作�
   expect(frame.querySelector('[data-template-region="heading"] button[aria-label="この画面の説明"]')).toBeTruthy()
   expect(within(frame.querySelector<HTMLElement>('[data-template-region="heading"]')!).getByRole('button', { name: query ? '画像を取り込む' : 'プロジェクトを作る', exact: true })).toBeTruthy()
 })
+
+it('空一覧では閲覧のみのプロジェクト作成を理由付きで止める', async () => {
+    roleBox.role = 'viewer'
+    listProjects.mockResolvedValue({ success: true, data: [] })
+    act(() => { root.render(<HqBannersListV8 />) })
+    await flush()
+    const b = buttonNamed('最初のプロジェクトを作る')!
+    expect(b.getAttribute('aria-disabled')).toBe('true')
+    expect(host.textContent).toContain('統括の管理権限が必要です')
+    act(() => { b.click() })
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+  })

@@ -496,7 +496,7 @@ describe('まとめて削除の確認', () => {
     listVars.mockResolvedValue({ success: true, data: many })
     await render()
     await click(byLabel('このページの共通情報をすべて選ぶ'))
-    await click(button('条件に合う21件すべてを選ぶ'))
+    await click(button('21件すべてを選択する'))
     await click(button('選択した共通情報を削除'))
     expect(deleteImpact).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain('一度に削除できるのは20 件までです。フォルダや検索で絞り込んで分けて削除してください。')
@@ -514,4 +514,21 @@ describe('まとめて削除の確認', () => {
     expect(byLabel<HTMLInputElement>('臨時のお知らせを選ぶ').checked).toBe(false)
     expect(document.body.textContent).not.toContain('2件を選択中')
   })
+})
+
+
+it('差し替えの競合で影響を再取得した後は再試行できる', async () => {
+  const candidate = { id: contact.id, name: contact.name, varKey: contact.varKey, type: 'text' }
+  replacementCandidates.mockResolvedValue({ success: true, data: { source: { id: company.id, name: company.name, type: 'text', version: 4 }, candidates: [candidate] } })
+  const impact = { source: { id: company.id, name: company.name, version: 4 }, replacement: { id: candidate.id, name: candidate.name }, revision: 'first', canReplace: true, replaceableTotal: 15, blockedTotal: 0 }
+  replacementImpact.mockResolvedValueOnce({ success: true, data: impact }).mockResolvedValue({ success: true, data: { ...impact, revision: 'refreshed' } })
+  replaceVar.mockRejectedValueOnce(new ApiError(409, 'common_var_revision_changed')).mockResolvedValue({ success: true, data: {} })
+  await render(); await openRowDelete('会社名')
+  await type(byLabel<HTMLInputElement>('消した理由・止める理由（記録に残ります）'), '見本の情報に統一する')
+  await click(button('差し替えて消す'))
+  expect(replacementImpact).toHaveBeenCalledTimes(2)
+  expect(button('差し替えて消す').disabled).toBe(false)
+  await click(button('差し替えて消す'))
+  expect(replaceVar).toHaveBeenCalledTimes(2)
+  expect(replaceVar.mock.calls[1][2].expectedRevision).toBe('refreshed')
 })

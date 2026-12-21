@@ -1,11 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type TouchEvent as ReactTouchEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 import { createPortal } from 'react-dom'
+import type { AccountStyle } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import SheetDialog from '@/components/shared/sheet-dialog'
-import { publishSetupChip, useSetupChipReopen } from '@/v8/onboarding/public/setup-chip/index'
+import { useSetupChipReopen } from '@/v8/onboarding/public/setup-chip/index'
 import { nextFirstStepKey, type FirstStepsSummary } from './first-steps'
 import styles from './first-run-popup.module.css'
 
@@ -15,7 +16,7 @@ import styles from './first-run-popup.module.css'
   枠 02 (C5i3rw) ＝ PC、枠 02b (nt3Po) ＝ スマホ（画面下部固定のボトムシート）。
 
   9項目の済み／未済は実データ計測の summary をそのまま出す。ここで済みにしない。
-  閉じたあとは上の帯の「開店準備 N/9」から開き直す（枠 02 の足の注記どおり）。
+  閉じたあとは上の帯の「開店準備 N/M」の札から開き直す（枠 02 の足の注記どおり）。
 */
 
 export function firstRunPopupDismissedKey(accountId: string): string {
@@ -46,7 +47,7 @@ export type FirstRunPopupControl = {
 
 /**
  * 出すかどうかの判断と、帯の札への値出し。
- * 初回だけ自動で開き、閉じたあとは札から開き直す。
+ * 初回だけ自動で開き、閉じたあとは帯の札から開き直す。
  */
 export function useFirstRunPopup(options: {
   accountId: string | null
@@ -64,16 +65,8 @@ export function useFirstRunPopup(options: {
 
   const [reopened, setReopened] = useState(false)
   useEffect(() => { setReopened(false) }, [accountId])
-
-  /* 帯の札は、出す値がある間だけ置く。 */
-  useEffect(() => {
-    if (!eligible || !accountId || !summary) { publishSetupChip(null); return }
-    publishSetupChip({ accountId, done: summary.done, total: summary.total })
-  }, [eligible, accountId, summary])
-  useEffect(() => () => { publishSetupChip(null) }, [])
-
   const reopen = useCallback(() => { setReopened(true) }, [])
-  useSetupChipReopen(reopen)
+  useSetupChipReopen(accountId, reopen)
 
   const open = eligible && guidePhase !== 'active' && guidePhase !== 'paused' && (reopened || !dismissed)
 
@@ -91,12 +84,34 @@ export type FirstRunPopupProps = {
   /** 現在の行の「ガイドで進める」。枠 02 の pdn85。 */
   onStartGuide: () => void
   onClose: () => void
+  /** 題の下の説明の、さらに下の1行に置くスタイルの入口。 */
+  styleEntry?: ReactNode
+  /** 店の使い方。標準では飲食店向けの言葉を出さない。 */
+  style?: AccountStyle | null
+}
+
+function firstRunCopy(style: AccountStyle | null | undefined) {
+  if (style === 'standard') {
+    return {
+      chipLabel: 'はじめの設定',
+      title: 'はじめの設定を始めましょう',
+      leadPc: '上から順に進めると、LINEで配信やお問い合わせ対応を始められるようになります。',
+      leadSp: '順番に進めるとLINE配信を始められます',
+    }
+  }
+  return {
+    chipLabel: '開店準備',
+    title: '開店準備を始めましょう',
+    leadPc: '上から順に進めると、LINEで予約を受け付けられるようになります。',
+    leadSp: '順番に進めるとLINE予約を受け付けられます',
+  }
 }
 
 /** 掴み手を下に引いて閉じる距離（枠 02b の足「あとで（下にスワイプで閉じる）」）。 */
 const SWIPE_CLOSE_PX = 80
 
-export function FirstRunPopup({ summary, onStartGuide, onClose }: FirstRunPopupProps) {
+export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry, style }: FirstRunPopupProps) {
+  const copy = firstRunCopy(style)
   const titleId = useId()
   const currentKey = useMemo(() => nextFirstStepKey(summary), [summary])
 
@@ -154,7 +169,7 @@ export function FirstRunPopup({ summary, onStartGuide, onClose }: FirstRunPopupP
       <SheetDialog
         className={styles.card}
         titleId={titleId}
-        title="開店準備を始めましょう"
+        title={copy.title}
         /* 枠 02 の輪 cohVt（スマホは K4fHC）。印は画面が作って持ち主に渡す。 */
         mark={<span className={styles.ring}><span className={styles.ringText}>{position}</span></span>}
         /*
@@ -163,8 +178,9 @@ export function FirstRunPopup({ summary, onStartGuide, onClose }: FirstRunPopupP
         */
         description={(
           <>
-            <span className={styles.leadPc}>上から順に進めると、LINEで予約を受け付けられるようになります。</span>
-            <span className={styles.leadSp}>順番に進めるとLINE予約を受け付けられます</span>
+            <span className={styles.leadPc}>{copy.leadPc}</span>
+            <span className={styles.leadSp}>{copy.leadSp}</span>
+            {styleEntry ? <span className={styles.styleLine}>{styleEntry}</span> : null}
           </>
         )}
         onClick={event => event.stopPropagation()}
@@ -229,7 +245,7 @@ export function FirstRunPopup({ summary, onStartGuide, onClose }: FirstRunPopupP
           </Button>
           <span className={styles.footerSpacer} />
           <span className={styles.note}>
-            {`閉じたあとは右上の「開店準備 ${summary.done}/${summary.total}」からいつでも再開できます`}
+            {`閉じたあとは右上の「${copy.chipLabel} ${summary.done}/${summary.total}」からいつでも再開できます`}
           </span>
         </div>
       </SheetDialog>

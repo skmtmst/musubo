@@ -80,7 +80,7 @@ beforeEach(() => {
   db = asD1(sqlite);
 });
 
-describe('R53 この30日の付与額は台帳の実額', () => {
+describe('R53 過去30日の付与額は台帳の実額', () => {
   it('下書き金額を変えても同じ履歴は同じ額', async () => {
     sqlite
       .prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret) VALUES (?, ?, ?, ?, ?)`)

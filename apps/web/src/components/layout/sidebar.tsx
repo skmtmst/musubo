@@ -16,16 +16,16 @@ import { defaultTitleForPath } from '@/components/shell/app-top-bar'
 import { usePageChrome } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
 import { useAccountStyle } from '@/hooks/use-account-style'
-import { restaurantTestUiEnabled } from '@/lib/environment-features'
 import { styleMenuItemVisible, styleMenuLabel } from './style-menu'
 import { allowFeatureNavigation, featureGateVisibility, usePreparingDialog } from './sidebar-feature-gate'
-import { SIDEBAR_TOGGLE_EVENT,UNANSWERED_REFRESH_EVENT } from '@/lib/events'
+import { INBOX_READ_REFRESH_EVENT,SIDEBAR_TOGGLE_EVENT,UNANSWERED_REFRESH_EVENT } from '@/lib/events'
 import {
 FEATURE_SETTINGS_UPDATED_EVENT,
+PREPARING_MENU_ITEM_ID,
 SIDEBAR_FEATURE_BY_HREF,
 SPECIALIZED_FEATURE_KEYS,
 } from '@/lib/feature-settings'
-import { HQ_MENU_SECTIONS,isHqShellPath,menuOwnerForScreen,orderedMenuSections,restaurantMenuSections,type MenuItem,type MenuSection } from '@/lib/menu'
+import { HQ_MENU_SECTIONS,generalMenuSections,isHqShellPath,menuOwnerForScreen,orderedMenuSections,restaurantMenuSections,type MenuItem,type MenuSection } from '@/lib/menu'
 import { useStaffRole, canManageRole, canAdministerRole } from '@/lib/staff-role'
 import { useBrand } from '@/lib/use-brand'
 import Link from 'next/link'
@@ -68,7 +68,8 @@ const SIDEBAR_GROUPS_KEY = 'lh-sidebar-groups'
  * 裏で取り直す。値は表示専用で、正本は常にAPIの応答。
  */
 interface SidebarCounts {
-  unanswered: number
+  unread: number
+  unreadChannel?: 'all' | 'line'
   photos: number
   operations: number
 }
@@ -95,7 +96,8 @@ export default function Sidebar({
    * 統括の「アカウント」から開く統括の画面なので、統括のメニューのままにする。
    */
   const isHq = isHqShellPath(pathname)
-  const { selectedAccountId, loading: accountLoading } = useAccount()
+  const { selectedAccountId, selectedAccount, loading: accountLoading } = useAccount()
+  const inboxCountChannel = selectedAccount?.emailInboxEnabled === true ? 'all' : 'line'
   const accountStyle = useAccountStyle(isHq ? null : selectedAccountId)
   const brand = useBrand()
   /*
@@ -209,11 +211,11 @@ export default function Sidebar({
     try { setStaffViewPermissions(JSON.parse(localStorage.getItem('lh_staff_view_permissions') || '[]')) } catch { setStaffViewPermissions([]) }
   }, [])
 
-  // 未対応件数 polling — メニュー項目にバッジを出す。5 分間隔。
-  // (裏の countUnanswered は messages_log 全走査を含む重い集計なので間隔は詰めない。)
+  // 個人別の未読会話数をメニューに表示する。5分間隔で更新する。
+  // 未読会話の集計を定期更新し、既読保存の合図でも取り直す。
   // チャット画面での status 変更・手動返信直後は UNANSWERED_REFRESH_EVENT で
   // 即時再取得する (ポーリング待ちだと操作してもバッジが減らないと感じるため)。
-  const [unansweredCount, setUnansweredCount] = useState<number>(0)
+  const [unreadCount, setUnreadCount] = useState<number>(0)
   const [pendingPhotoCount, setPendingPhotoCount] = useState<number>(0)
   const [operationIssueCount, setOperationIssueCount] = useState<number>(0)
   // 仕様 §5 の「EC連携＝未突合の会員数」は、それを返すAPIがまだ無い。
@@ -243,7 +245,9 @@ export default function Sidebar({
   // 同じ画面の別タブをメニューへ出す項目（コンバージョン、データ移行）が
   // あるため、pathnameだけでなくクエリも選択状態へ反映する。
   useEffect(() => {
+    let active = true
     const sync = () => setCurrentSearch(window.location.search)
+    const scheduleSync = () => queueMicrotask(() => { if (active) sync() })
     sync()
     window.addEventListener('popstate', sync)
     /*
@@ -256,15 +260,16 @@ export default function Sidebar({
     const originalReplaceState = history.replaceState
     history.pushState = function (...args) {
       const result = originalPushState.apply(this, args)
-      sync()
+      scheduleSync()
       return result
     }
     history.replaceState = function (...args) {
       const result = originalReplaceState.apply(this, args)
-      sync()
+      scheduleSync()
       return result
     }
     return () => {
+      active = false
       window.removeEventListener('popstate', sync)
       history.pushState = originalPushState
       history.replaceState = originalReplaceState
@@ -351,7 +356,7 @@ export default function Sidebar({
   const restaurantStyle = accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant'
   const storeSections = restaurantStyle
     ? restaurantMenuSections(orderedMenuSections(null), itemOrder)
-    : orderedMenuSections(itemOrder)
+    : generalMenuSections(orderedMenuSections(itemOrder))
   const normalizedSectionOrder = sectionOrder?.map((label) => label === 'NEN運用' ? '専用機能' : label)
   const orderedStoreSections = normalizedSectionOrder
     ? [
@@ -376,6 +381,8 @@ export default function Sidebar({
          */
 
         if (isHq) return true
+        // デリバリー受注は準備中。左メニューには出さない（機能設定には「準備中」で残す）。
+        if (item.id === PREPARING_MENU_ITEM_ID) return false
         if (restaurantStyle && restaurantHiddenItemIds.includes(item.id)) return false
         const savedSettings = explicitSettings?.accountId === selectedAccountId ? explicitSettings.value : canManageRole(staffRole) ? false : null
         if (!styleMenuItemVisible(item, accountStyle.data?.style ?? null, savedSettings, accountStyle.data?.styleSelected === true)) return false
@@ -388,7 +395,7 @@ export default function Sidebar({
         // 失敗時にも必須ナビは残す。任意機能だけを権限・可視性で絞る。
         // 変えられる権限でも見えるだけ権限でも、メニューには出す（N-424）。
         const permissionKey = item.permissionKey ?? item.href
-        if (staffReadRole === 'staff' && !canManageRole(staffReadRole) && !item.required && !staffPermissions.includes(permissionKey) && !staffViewPermissions.includes(permissionKey)) return false
+        if (staffReadRole === 'staff' && !canManageRole(staffReadRole) && (!item.required || item.staffPermissionApplies) && !staffPermissions.includes(permissionKey) && !staffViewPermissions.includes(permissionKey)) return false
         const gated = featureGateVisibility(item); if (gated !== undefined) return gated
         const featureKey = SIDEBAR_FEATURE_BY_HREF[item.href]
         if (!featureKey) return true
@@ -456,13 +463,13 @@ export default function Sidebar({
 
   useEffect(() => {
     if (!selectedAccountId) {
-      setUnansweredCount(0)
+      setUnreadCount(0)
       setOperationIssueCount(0)
       return
     }
     const accountId = selectedAccountId
     const cached = sidebarCountCache.get(accountId)
-    setUnansweredCount(cached?.unanswered ?? 0)
+    setUnreadCount(cached?.unreadChannel === inboxCountChannel ? cached.unread : 0)
     setOperationIssueCount(cached?.operations ?? 0)
     let cancelled = false
     // 連続操作で fetch が並走した際、遅い古いレスポンスが新しい値を上書きしない
@@ -474,18 +481,18 @@ export default function Sidebar({
         const { api } = await import('@/lib/api')
         // 運用警告は要約APIを1回だけ呼ぶ。件数分の個別取得は呼ばない(#630)。
         // ログ本文は要らない(警告数だけ)。staff に見える分だけが返る。
-        const [unanswered, summary] = await Promise.allSettled([
-          api.inbox.unanswered.count(),
+        const [unread, summary] = await Promise.allSettled([
+          api.chats.quickCounts({ accountId, unreadOnly: true, channel: inboxCountChannel }),
           api.health.summary(),
         ])
         if (cancelled || mySeq !== seq) return
-        const entry = sidebarCountCache.get(accountId) ?? { unanswered: 0, photos: 0, operations: 0 }
-        if (unanswered.status === 'fulfilled' && unanswered.value.success) {
-          // count API の total は閲覧可能な全アカウントの合計。
-          // 店舗メニューには、今選んでいるLINEアカウントの件数だけを出す。
-          const accountCount = unanswered.value.data.byAccount.find((item) => item.accountId === accountId)?.count ?? 0
-          setUnansweredCount(accountCount)
-          entry.unanswered = accountCount
+        const entry = sidebarCountCache.get(accountId) ?? { unread: 0, photos: 0, operations: 0 }
+        if (unread.status === 'fulfilled' && unread.value.success) {
+          // 一覧と同じ個人別の既読位置で、選択中の店の未読会話を数える。
+          const accountCount = unread.value.data.all
+          setUnreadCount(accountCount)
+          entry.unread = accountCount
+          entry.unreadChannel = inboxCountChannel
         }
         if (summary.status === 'fulfilled' && summary.value.success) {
           const total = summary.value.data.warningCount + summary.value.data.dangerCount
@@ -501,12 +508,14 @@ export default function Sidebar({
     const id = setInterval(fetchCount, 5 * 60_000)
     const onRefresh = () => { void fetchCount() }
     window.addEventListener(UNANSWERED_REFRESH_EVENT, onRefresh)
+    window.addEventListener(INBOX_READ_REFRESH_EVENT, onRefresh)
     return () => {
       cancelled = true
       clearInterval(id)
       window.removeEventListener(UNANSWERED_REFRESH_EVENT, onRefresh)
+      window.removeEventListener(INBOX_READ_REFRESH_EVENT, onRefresh)
     }
-  }, [selectedAccountId])
+  }, [selectedAccountId, inboxCountChannel])
 
   // 写真審査の件数は、写真バッジがメニューに出ているときだけ購読する。
   // 別購読なので、権限・機能で項目が無い環境では 1回も呼ばれない。
@@ -528,7 +537,7 @@ export default function Sidebar({
         if (cancelled || mySeq !== seq) return
         if (nen.success) {
           setPendingPhotoCount(nen.data.pendingPhotos)
-          const entry = sidebarCountCache.get(accountId) ?? { unanswered: 0, photos: 0, operations: 0 }
+          const entry = sidebarCountCache.get(accountId) ?? { unread: 0, photos: 0, operations: 0 }
           entry.photos = nen.data.pendingPhotos
           sidebarCountCache.set(accountId, entry)
         }
@@ -587,7 +596,7 @@ export default function Sidebar({
    */
   const badgeCount = (item: MenuItem) => {
     if (item.badge === 'hq-attention') return hqAttentionCount
-    if (item.badge === 'unanswered') return unansweredCount
+    if (item.badge === 'unanswered') return unreadCount
     if (item.badge === 'photos') return pendingPhotoCount
     if (item.badge === 'unmatched') return unmatchedCount
     if (item.badge === 'operations') return operationIssueCount
@@ -826,7 +835,6 @@ export default function Sidebar({
                   // V8は多数の別画面を先読みせず、選んだ画面だけ読み込む。
                   prefetch={false}
                   onClick={(event) => {
-                    if (item.id === 'restaurant-delivery' && !restaurantTestUiEnabled()) { event.preventDefault(); return }
                     if (allowFeatureNavigation(event, item.href, item.label, preparing)) setCurrentSearch(item.href.includes('?') ? `?${item.href.split('?')[1]}` : '')
                   }}
                   title={collapsed && !drawer ? undefined : visibleLabel}
@@ -842,7 +850,7 @@ export default function Sidebar({
                     なって一覧の中でそこだけ浮き、目が先にそこへ行く。
                     印は「いまここ」を示せれば足りる。
                   */
-                  className={`${styles.item} ${item.id === 'restaurant-delivery' ? styles.deliveryItem : ''} ${
+                  className={`${styles.item} ${
                     active
                       ? isDanger
                         ? `${styles.active} ${styles.danger}`
@@ -857,7 +865,6 @@ export default function Sidebar({
                     return V8Icon ? <V8Icon className={styles.v8NavIcon} aria-hidden="true" /> : <NavIcon className={styles.v8NavIcon} d={item.iconV8 ? item.iconV8 : item.icon} />
                   })()}</span>
                   <span className={`${styles.itemLabel} min-w-0 flex-1 truncate`}>{visibleLabel}</span>
-                  {item.id === 'restaurant-delivery' && <span className={styles.comingSoon}>Coming soon</span>}
                   {badgeCount(item) > 0 && (
                     <>
                       {/* レール幅では数字が入らないので点だけ。件数は名前と一緒に出す。 */}

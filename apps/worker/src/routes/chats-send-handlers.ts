@@ -87,7 +87,7 @@ export const post__api_chats_id_send_1 = async (c: Context<Env, "/api/chats/:id/
       { kind: 'chat', id: friend.id },
     );
     if (rendered.unresolved.length > 0) {
-      return inputError(c, { success: false, ...unresolvedVariablesPayload(rendered.unresolved) }, 400, ["friend","messageType","content","liffId"]);
+      return inputError(c, { success: false, ...unresolvedVariablesPayload(rendered.unresolved,rendered.failures) }, 400, ["friend","messageType","content","liffId"]);
     }
 
     // 引用元の検証は外部送信より前に行う。別friend・別アカウント・取消済みを
@@ -394,13 +394,13 @@ export const post__api_chats_id_render_preview_2 = async (c: Context<Env, "/api/
       return fail(c, 404, 'CHAT_NOT_FOUND');
     }
 
-    // 送信しないプレビュー。共通情報の厳格解決・台帳記録は行わない（lenient）。
+    // 送信しないプレビュー。共通情報は送信と同じ期限・代替値で解決するが、台帳には記録しない。
     const rendered = await renderChatMessageContent(
       c.env.DB, friend, messageType, content, liffId,
     );
     return c.json({
       success: true,
-      data: { content: rendered.content, unresolved: rendered.unresolved },
+      data: { content: rendered.content, unresolved: rendered.unresolved,...(rendered.failures?{failures:rendered.failures}:{}) },
     });
   } catch (err) {
     throw err;

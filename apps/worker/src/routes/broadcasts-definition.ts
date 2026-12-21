@@ -1,7 +1,8 @@
+import { confirmedHqAudience } from '../features/broadcasts/broadcast-audience-snapshot/index.js';
 import { logger } from '@line-crm/shared/server';
 import { parseJsonArray, parseJsonObject } from './broadcast-json.js';
 import type { Context } from 'hono';
-import { countBroadcastLedger, isTemporaryLedgerErrorCode, deriveBroadcastDisplayStatus, recordBroadcastLifecycleEvent, BROADCAST_DISPLAY_STATUS_LABELS, recordAuditEvent, maskAuditIp, auditDeviceFamily } from '@line-crm/db';
+import { RETRYABLE_UNSENT_CLAIM_SQL, countBroadcastLedger, countRetryableRecipients, isTemporaryLedgerErrorCode, deriveBroadcastDisplayStatus, recordBroadcastLifecycleEvent, BROADCAST_DISPLAY_STATUS_LABELS, recordAuditEvent, maskAuditIp, auditDeviceFamily } from '@line-crm/db';
 import type { BroadcastDisplayStatus } from '@line-crm/db';
 import type { Broadcast as DbBroadcast, BroadcastMessageType, BroadcastTargetType } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
@@ -256,6 +257,20 @@ export function sameCreateRequest(existing: DbBroadcast, body: CreateBroadcastBo
     && (existing.after_action_version_id ?? null) === (body.afterActionVersionId ?? null);
 }
 
+/** undefined のときだけ、未送信の目安を現在の条件で数え直してよい。 */
+export function storedBroadcastAudienceCount(row: DbBroadcast): number | null | undefined {
+  // 送信を開始した行は、それ以降の送信記録を正とする。
+  if (row.status !== 'draft' && row.status !== 'scheduled') return row.total_count;
+  const raw = row as unknown as { hq_run_id?: string | null; stopped_at?: string | null };
+  try {
+    const fixed = confirmedHqAudience({ hq_run_id: raw.hq_run_id, message_options_json: row.message_options_json });
+    if (fixed) return fixed.count;
+  } catch { return null; }
+  // 停止後は宛先を増減させない。未送信の初期値0しか無い場合は未確定。
+  if (raw.stopped_at != null) return row.total_count > 0 ? row.total_count : null;
+  return undefined;
+}
+
 export function serializeBroadcast(row: DbBroadcast) {
   const r = row as unknown as Record<string, unknown>;
   return {
@@ -270,7 +285,7 @@ export function serializeBroadcast(row: DbBroadcast) {
     purpose:r.purpose??'marketing',executionMode:r.execution_mode??'live',testMode:r.execution_mode==='simulation',createdVia:r.created_via??'manual',
     scheduledAt: row.scheduled_at,
     sentAt: row.sent_at,
-    totalCount: row.total_count,
+    totalCount: storedBroadcastAudienceCount(row) ?? null,
     successCount: row.success_count,
     lineRequestId: r.line_request_id || null,
     aggregationUnit: r.aggregation_unit || null,
@@ -384,9 +399,10 @@ export async function broadcastStatusView(
   row: Record<string, unknown>,
 ): Promise<BroadcastStatusView> {
   const id = String(row.id);
-  const [counts, breakdown] = await Promise.all([
+  const [counts, breakdown, retryableCount] = await Promise.all([
     countBroadcastLedger(db, id),
     failedBreakdown(db, id),
+    countRetryableRecipients(db, id),
   ]);
   const ledgerRows = counts.sent + counts.failed + counts.unknown + counts.claimed;
   const displayStatus = deriveBroadcastDisplayStatus({
@@ -408,8 +424,8 @@ export async function broadcastStatusView(
       failedTemporary: breakdown.temporary,
       failedPermanent: breakdown.permanent,
       unknown: counts.unknown,
-      inFlight: counts.claimed,
-      retryableCount: breakdown.temporary,
+      inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+      retryableCount,
     },
   };
 }
@@ -489,19 +505,20 @@ export // GET /api/broadcasts/:id/recipients — 宛先台帳
 // 台帳の行が無い相手（まだ送っていない）は名前が無いので、件数だけ返す。
 // 完了済みの旧配信は台帳を捏造せず、集約だけ返す。
 const RECIPIENT_TEMPORARY_CODES = "('line_http_429', 'stopped_before_dispatch')";
+const RECIPIENT_TEMPORARY_SQL = `(c.error_code IN ${RECIPIENT_TEMPORARY_CODES} OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL))`;
 
 export function recipientResultFilter(result: string): string {
   switch (result) {
     case 'delivered':
       return ` AND c.state = 'sent'`;
     case 'temporary':
-      return ` AND c.state = 'failed' AND c.error_code IN ${RECIPIENT_TEMPORARY_CODES}`;
+      return ` AND ((c.state = 'failed' AND ${RECIPIENT_TEMPORARY_SQL}) OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
     case 'permanent':
-      return ` AND c.state = 'failed' AND (c.error_code NOT IN ${RECIPIENT_TEMPORARY_CODES} OR c.error_code IS NULL)`;
+      return ` AND c.state = 'failed' AND (NOT ${RECIPIENT_TEMPORARY_SQL} OR c.error_code IS NULL)`;
     case 'unknown':
       return ` AND c.state = 'unknown'`;
     case 'inflight':
-      return ` AND c.state = 'claimed'`;
+      return ` AND c.state = 'claimed' AND NOT ${RETRYABLE_UNSENT_CLAIM_SQL}`;
     default:
       return '';
   }
@@ -599,9 +616,10 @@ async function recordBroadcastControlAudit(
 
 export /** 台帳の数え上げと再送対象数。画面と応答で同じ数を使う。 */
 async function broadcastLedgerSummary(db: D1Database, id: string) {
-  const [counts, breakdown] = await Promise.all([
+  const [counts, breakdown, retryableCount] = await Promise.all([
     countBroadcastLedger(db, id),
     failedBreakdown(db, id),
+    countRetryableRecipients(db, id),
   ]);
   return {
     sent: counts.sent,
@@ -609,9 +627,9 @@ async function broadcastLedgerSummary(db: D1Database, id: string) {
     failedTemporary: breakdown.temporary,
     failedPermanent: breakdown.permanent,
     unknown: counts.unknown,
-    inFlight: counts.claimed,
-    // 再送できるのは一時的な失敗だけ。
-    retryableCount: breakdown.temporary,
+    inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+    // 再送できる未送信の宛先も含む。
+    retryableCount,
   };
 }
 

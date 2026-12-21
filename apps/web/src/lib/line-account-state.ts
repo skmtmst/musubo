@@ -2,8 +2,8 @@ import type { LineAccount } from '@line-crm/shared'
 
 type ConnectionAccount = Pick<LineAccount, 'connection' | 'isActive'> & { archivedAt?: string | null }
 
-export { lineAccountConnectionState } from '@line-crm/shared'
-import { lineAccountConnectionState } from '@line-crm/shared'
+export const lineAccountConnectionState = shared_lineAccountConnectionState
+import { lineAccountConnectionState as shared_lineAccountConnectionState } from '@line-crm/shared'
 
 export function hasLineConnectionProblem(account: ConnectionAccount): boolean {
   return lineAccountConnectionState(account).tone === 'warn'
@@ -43,6 +43,14 @@ export function tokenExpiryNotice(account: TokenAccount): string | null {
   return expiry.status === 'expired' || expiry.status === 'expiring' ? expiry.label : null
 }
 
+/** 「トークンの期限」と名前が付いた欄の値に使う短い言葉。全文は呼び出し側が title に出す。 */
+export const TOKEN_EXPIRY_SHORT: Record<NonNullable<LineAccount['tokenExpiry']>['status'], string> = {
+  valid: '余裕あり',
+  expiring: '更新未完了',
+  expired: '期限切れ',
+  unknown: '未確認',
+}
+
 /**
  * 表の LINE 接続の欄の札（共通の札。短い文字で、全文は title）。出すものが無ければ null。
  * 札の色は呼び出し側で付ける（期限切れは赤、接近は注意）。
@@ -50,7 +58,7 @@ export function tokenExpiryNotice(account: TokenAccount): string | null {
 export function tokenExpiryBadge(account: TokenAccount): { text: string; title: string } | null {
   const notice = tokenExpiryNotice(account)
   if (!notice) return null
-  const text = account.tokenExpiry?.status === 'expired' ? '期限切れ' : '期限が近い'
+  const text = TOKEN_EXPIRY_SHORT[account.tokenExpiry?.status === 'expired' ? 'expired' : 'expiring']
   return { text, title: notice }
 }
 
@@ -59,6 +67,6 @@ export function tokenExpirySummary(accounts: readonly TokenAccount[]): string | 
   const live = accounts.filter(account => !account.archivedAt)
   const expired = live.filter(account => account.tokenExpiry?.status === 'expired').length
   const expiring = live.filter(account => account.tokenExpiry?.status === 'expiring').length
-  const parts = [expired > 0 ? `期限切れ ${expired} 件` : null, expiring > 0 ? `期限が近い ${expiring} 件` : null].filter(Boolean)
+  const parts = [expired > 0 ? `期限切れ ${expired} 件` : null, expiring > 0 ? `自動取り替え未完了 ${expiring} 件` : null].filter(Boolean)
   return parts.length > 0 ? parts.join('・') : null
 }

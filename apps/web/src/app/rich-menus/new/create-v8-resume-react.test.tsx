@@ -18,6 +18,15 @@ vi.hoisted(() => {
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: ACCOUNT, loading: false }),
 }))
+// 画像の読み込みと描き直し（canvas）はブラウザ頼みなので、決まった大きさの画像として扱う。
+vi.mock('@/v8/rich-menus/new/image-crop-encode', () => ({
+  ImageCropError: class extends Error { reason = '' },
+  loadSourceImage: vi.fn(async () => ({ naturalWidth: 2500, naturalHeight: 1686 })),
+  renderCroppedImage: vi.fn(async (_img: unknown, _rect: unknown, _dims: unknown, source: { name: string; type: string }) => ({
+    file: new File(['cropped'], source.name, { type: source.type }),
+    softened: false,
+  })),
+}))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -157,6 +166,11 @@ describe('作りかけの下書きを ?id= で開き直す', () => {
       await act(async () => {
         fireEvent.change(screen.getByLabelText(`タブ${index}の画像を追加（ファイル）`), { target: { files: [new File(['png'], `t${index}.png`, { type: 'image/png' })] } })
       })
+      await settle()
+      // 入れた画像は、使う範囲を選んでから枠に入る。
+      expect(screen.getByText(`タブ${index}「${index === 1 ? '予約' : '会員'}」：使う範囲を選ぶ`)).toBeTruthy()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'この範囲で使う' })) })
+      await settle()
     }
     expect(screen.getByRole('group', { name: 'タブ2の画像を追加' }).querySelector('img')).not.toBeNull()
     await act(async () => { fireEvent.change(screen.getByLabelText('メニュー名（友だちには見えません）'), { target: { value: 'タブのメニュー' } }) })
@@ -188,13 +202,13 @@ describe('作りかけの下書きを ?id= で開き直す', () => {
     expect(screen.getByRole('heading', { name: '確かめる' })).toBeTruthy()
     expect(screen.getAllByText('トップ', { exact: true }).length).toBeGreaterThan(0)
     expect(screen.getAllByText('タブA：予約', { exact: true }).length).toBeGreaterThan(0)
-    expect(screen.getByRole('heading', { name: '足りないもの' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '公開に要るもの' })).toBeTruthy()
     expect(screen.getByText('トップ：面 B の動きが未設定')).toBeTruthy()
     expect(screen.getByText('タブA：予約：面が未設定')).toBeTruthy()
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'ボタンの動きを設定する' })[0]) })
     await settle()
     expect(screen.getByRole('heading', { name: '面 B「会員証」の動き' })).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: '足りないもの' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '公開に要るもの' })).toBeNull()
   })
 
   it('出す相手を決めずに保存しても、メニューの内容を保つ', async () => {

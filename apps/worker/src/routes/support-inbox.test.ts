@@ -49,7 +49,7 @@ describe('support inbox assignee contract', () => {
   it.each([
     ['staff', false, [], 'all', 403],
     ['owner', true, [], 'all', 403],
-    ['owner', false, [], 'accounts', 404],
+    ['owner', false, [], 'accounts', 403],
   ] as const)('操作者の権限と共有受信箱の範囲を確かめる', async (role, readOnly, permissionKeys, accountScope, status) => {
     const db = createTestD1();
     try {

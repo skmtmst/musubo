@@ -7,7 +7,7 @@ import type { NenColumnCreateInput } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 
 /**
- * このアカウントのタグだけを候補にする(点検 #512 の中4)。
+ * このアカウントのタグだけを候補にする。
  *
  * `GET /api/tags` は見える範囲の全タグを返す。保存口はこのアカウントの
  * タグしか受け付けないので、他アカウントのものを選べると400で失敗する。
@@ -18,7 +18,7 @@ export function visibleAccountTags(tags: Tag[], accountId: string): Tag[] {
 }
 
 /**
- * NENコラムの下書き作成（設計 `ymXJK` 21-1-E／契約 #618）。
+ * NENコラムの下書き作成。
  *
  * **記事の本文はここに保存しない。** 正本はEC側にあり、この画面が作るのは
  * 「外部記事へのリンクを持つ下書き」だけ。本文の入力欄を置くと、
@@ -99,7 +99,7 @@ export function validateDraft(draft: ColumnDraft): FieldError[] {
   if (draft.publishedAt.trim() && publishedAtIso(draft.publishedAt) === null) {
     errors.push({ field: 'publishedAt', message: '公開日時は日付と時刻の両方を選んでください。' })
   }
-  if (draft.targetMode === 'tag' && !draft.targetTagId) {
+  if (draft.targetMode === 'tag' && !draft.targetTagId.trim()) {
     errors.push({ field: 'targetTagId', message: '配信対象のタグを選んでください。' })
   }
   if (draft.scheduledAt.trim() && publishedAtIso(draft.scheduledAt) === null) {
@@ -119,19 +119,28 @@ export function validateDraft(draft: ColumnDraft): FieldError[] {
  */
 export function publishedAtIso(value: string): string | null {
   /*
-    入れ物は `datetime-local` で、時差を持たない文字列（`2026-08-31T10:00`）を返す。
+    入れ物は `datetime-local` で、時差を持たない文字列（`YYYY-MM-DDTHH:mm`）を返す。
     **この端末の時差を使わない。** 開発機はUTC+7のこともあり、そのまま渡すと
     実際の予定と1〜2時間ずれる。事業の時計は日本時間なので、+09:00を明示する。
   */
   const raw = value.trim()
   if (!raw) return null
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2})?$/.exec(raw)
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(raw)
   if (!match) return null
-  return `${match[1]}T${match[2]}${match[3] ?? ':00'}+09:00`
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = match[6] ? Number(match[6]) : 0
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null
+  const check = new Date(Date.UTC(year, month - 1, day))
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null
+  return `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6] ?? '00'}+09:00`
 }
 
 /*
- * #935 N-304: 配信予約の日時は「いまより先」だけを通す。
+ * 配信予約の日時は「いまより先」だけを通す。
  * 過去を通すとWorkerの次のtickで即送され、「予約した」のに「今届いた」になる。
  * Worker側の新規作成口・予約口も同じ判定で断る（ここは入力中の早い知らせ）。
  */
@@ -151,7 +160,7 @@ export function toCreateInput(draft: ColumnDraft): NenColumnCreateInput {
     imageUrl: optional(draft.imageUrl) ?? null,
     publishedAt: publishedAtIso(draft.publishedAt),
     targetMode: draft.targetMode,
-    targetTagId: draft.targetMode === 'tag' ? draft.targetTagId : null,
+    targetTagId: draft.targetMode === 'tag' ? optional(draft.targetTagId) ?? null : null,
     scheduledAt: publishedAtIso(draft.scheduledAt),
     completionEventName: optional(draft.completionEventName) ?? null,
     completionTagId: optional(draft.completionTagId) ?? null,
@@ -200,7 +209,7 @@ export function failureOf(input: { status?: number; code?: string }): Failure {
   if (input.status === 409) {
     return { kind: 'conflict', message: CODE_MESSAGE.column_already_exists }
   }
-  const known = input.code ? CODE_MESSAGE[input.code] : undefined
+  const known = input.code && Object.prototype.hasOwnProperty.call(CODE_MESSAGE, input.code) ? CODE_MESSAGE[input.code] : undefined
   if (input.status === 400 || input.status === 413) {
     return { kind: 'input', message: known ?? CODE_MESSAGE.request_invalid }
   }

@@ -1,10 +1,11 @@
+import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { parseJsonArray } from './broadcast-json.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getBroadcastById, countBroadcastLedger, deriveBroadcastDisplayStatus, BROADCAST_DISPLAY_STATUS_LABELS } from '@line-crm/db';
+import { getBroadcastById, countBroadcastLedger, countRetryableRecipients, deriveBroadcastDisplayStatus, BROADCAST_DISPLAY_STATUS_LABELS } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { addTestLabel, assertMessagePartsResolved, autoTrackMessageParts, buildMessages, combinedMessageContent, parseBroadcastMessageParts, renderMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import type { SegmentCondition } from '@line-crm/shared';
@@ -320,7 +321,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
 
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
-    `SELECT id, line_user_id, display_name FROM friends WHERE id IN (${placeholders})`
+    `SELECT id, line_platform_user_id AS line_user_id, display_name FROM friends WHERE id IN (${placeholders})`
   ).bind(...(friendIds.length ? sqlIdSet(friendIds).binds : [])).all<{ id: string; line_user_id: string; display_name: string | null }>();
 
   const account = await getLineAccountById(c.env.DB, accountId);
@@ -359,8 +360,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
    * 使った本文は `assertNoUnresolvedBroadcastVariables` で落ちる。
    * **確かめるための機能が、確かめたい本文だけ通らない**ことになる。
    */
-  const { resolveSendCommonVars, CommonVarResolutionFailedError, contentNeedsFriendFields } = await import('../services/interpolation-context.js');
-  const { getFriendFieldMap } = await import('@line-crm/db');
+  const { resolveSendCommonVars, CommonVarResolutionFailedError } = await import('../services/interpolation-context.js');
   const allContent = combinedMessageContent(parts);
   let commonVars: Record<string, string> | undefined;
   try {
@@ -385,17 +385,9 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
 
   for (const friend of friends.results) {
     try {
-      // 共通情報は上で厳格解決済み。ここでは友だち情報欄だけを引く。
-      const fields = contentNeedsFriendFields(allContent)
-        ? await getFriendFieldMap(c.env.DB, friend.id)
-        : undefined;
-      const rendered = renderMessageParts(parts, {
-        liffId,
-        displayName: friend.display_name,
-        fields,
-        vars: commonVars,
-        deliveredAt: testSendAt,
-      });
+      const context=await recipientBroadcastContext(c.env.DB,{friendId:friend.id,accountId,displayName:friend.display_name},allContent,
+        {accountName:account.name,liffId,vars:commonVars,deliveredAt:testSendAt});
+      const rendered = renderMessageParts(parts, context);
       assertMessagePartsResolved(rendered);
       await lineClient.pushMessage(friend.line_user_id, buildMessages(rendered));
       sent++;
@@ -468,9 +460,10 @@ export const get__api_broadcasts_id_progress_4 = async (c: Context<Env, "/api/br
    * `successCount` だけだと「残りは失敗」と読めてしまい、送達不明の相手を
    * 再送してよいものと誤解させる。
    */
-  const [ledger, breakdown] = await Promise.all([
+  const [ledger, breakdown, retryableCount] = await Promise.all([
     countBroadcastLedger(c.env.DB, id),
     failedBreakdown(c.env.DB, id),
+    countRetryableRecipients(c.env.DB, id),
   ]);
   const ledgerRows = ledger.sent + ledger.failed + ledger.unknown + ledger.claimed;
   const displayStatus = deriveBroadcastDisplayStatus({
@@ -501,8 +494,8 @@ export const get__api_broadcasts_id_progress_4 = async (c: Context<Env, "/api/br
         failedTemporary: breakdown.temporary,
         failedPermanent: breakdown.permanent,
         unknown: ledger.unknown,
-        inFlight: ledger.claimed,
-        retryableCount: breakdown.temporary,
+        inFlight: Math.max(0, ledger.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+        retryableCount,
       },
       perAccountStats,
     },

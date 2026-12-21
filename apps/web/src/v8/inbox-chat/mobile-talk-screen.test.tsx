@@ -62,7 +62,7 @@ const chatRow = {
   lastMessageContent: '届きましたか', lastMessageType: 'text', lastMessageDirection: 'incoming',
 }
 const detail = {
-  id: 'friend-a', friendId: 'friend-a', friendName: '山田', friendRealName: null, friendPictureUrl: null,
+  id: 'friend-a', friendId: 'friend-a', lineAccountId: 'account-a', friendName: '山田', friendRealName: null, friendPictureUrl: null,
   isAttention: false, operatorId: null, status: 'unread', notes: null, revision: 1,
   lastMessageAt: '2026-09-16T01:00:00.000Z', createdAt: '2026-09-01T00:00:00.000Z', total: 1,
   messages: [{
@@ -133,12 +133,12 @@ describe('電話の画面のトーク', () => {
   })
 
   const show = async () => { await act(async () => root.render(<MobileShell><MobileTalkScreen /></MobileShell>)) }
-  const draft = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="メッセージを入力"]')
+  const draft = () => host.querySelector<HTMLElement & { value: string }>('[role="textbox"][aria-label="メッセージを入力"]')
   const button = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.includes(name)) ?? null
   const type = async (text: string) => {
     const area = draft()!
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, text)
+      area.value = text
       area.dispatchEvent(new Event('input', { bubbles: true }))
     })
   }
@@ -171,9 +171,10 @@ describe('電話の画面のトーク', () => {
     await eventually(() => expect(draft()).not.toBeNull())
     await type('{{name}}さん {{var.guest_count}}')
     await eventually(() => expect(host.textContent).toContain('送るとこうなります：'))
-    expect(host.textContent).toContain('山田さん {{var.guest_count}}')
-    expect(host.textContent).toContain('予約の値がないため')
-    expect(host.querySelector('[title="山田さん {{var.guest_count}}"]')).not.toBeNull()
+    // 入った値はそのまま、入らない差し込みは名前で「入りません」。生の {{…}} は見本にも title にも出さない。
+    expect(host.querySelector('[data-send-preview]')?.textContent).toBe('山田さん （入りません：人数）')
+    expect(host.textContent).toContain('「人数」はこの方の予約情報から値を取得できないため入りません。')
+    expect([...host.querySelectorAll('[title]')].filter(node => node.getAttribute('title')?.includes('{{'))).toEqual([])
     expect(fixture.previewCalls).toBe(1)
     await type('こんにちは')
     expect(host.textContent).not.toContain('送るとこうなります：')

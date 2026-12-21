@@ -7,6 +7,7 @@ export const ACCOUNT_STYLES = [
   'lesson',
 ] as const;
 export type AccountStyle = (typeof ACCOUNT_STYLES)[number];
+export const AVAILABLE_ACCOUNT_STYLES: readonly AccountStyle[] = ['standard', 'restaurant'];
 export type IndustryStyle = Exclude<AccountStyle, 'standard' | 'ec'>;
 export type StyleRange = 'today' | 'week' | 'month';
 export type StyleDisplay = 'board' | 'list' | 'calendar';
@@ -65,6 +66,7 @@ export type StyleBooking = {
   menuName?: string | null;
   storeId: string | null;
   slotId: string | null;
+  checkoutAmount?: number | null;
   departedAt?: string | null;
   partySize: number;
   price: number;
@@ -90,7 +92,10 @@ export type StyleBooking = {
   } | null;
 };
 export type StyleDailyMetrics = { date: string; metrics: Record<string, StyleMetric> };
+export type RestaurantCheckoutSummary = {total:number;average:number|null;groups:number;enteredGroups:number;missingGroups:number};
+export type RestaurantCheckoutAnalytics = {current:RestaurantCheckoutSummary;previous:RestaurantCheckoutSummary;daily:{date:string;total:number|null}[]};
 export type StyleAnalyticsData = Record<string, unknown> & {
+  checkout?: RestaurantCheckoutAnalytics;
   dailyComparison?: { current: StyleDailyMetrics[]; previous?: StyleDailyMetrics[] };
 };
 export type StyleSnapshot = {
@@ -105,6 +110,8 @@ export type StyleSnapshot = {
   previous: Record<string, StyleMetric>;
   items: StyleBooking[];
   newBookings: StyleBooking[];
+  /** 右欄に表示する未確認の新着予約の総数。 */
+  unconfirmedNewBookingsCount?: number;
   resultId: string;
   sidebar?: StyleDashboardSidebar;
   payments?: StyleDashboardPayments;
@@ -306,3 +313,6 @@ export type EcStyleSummary = {
   orders: StyleMetric; repeatCustomers: StyleMetric;
   changeAt: string; ordersAt: string; autoLineAt: string;
 };
+
+export type RestaurantBookingAcknowledgement = { operationId:string; acknowledgedCount:number; state:'active'|'undone'; replayed:boolean };
+export type RestaurantBookingAcknowledgementUndo = { operationId:string; undoneCount:number; state:'undone'; replayed:boolean };

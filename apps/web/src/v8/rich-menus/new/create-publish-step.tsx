@@ -19,7 +19,7 @@ import SectionHeader from '@/components/shared/section-header'
 import {
 type RichMenuTargetPreview
 } from '@/lib/api'
-import { formatDateTime,formatNumber } from '@/lib/format'
+import { formatNumber } from '@/lib/format'
 import type { RichMenuCreateHost } from '@/lib/rich-menu-create-host'
 import { RichMenuSchedules } from '@/v8/rich-menu-edit/public/schedules/index'
 import { RichMenuTestApply } from '@/v8/rich-menu-edit/public/test-apply/index'
@@ -34,7 +34,6 @@ CopyPlus,
 Info,
 RefreshCw,
 Repeat,
-Smartphone,
 Zap
 } from 'lucide-react'
 import type { Dispatch,JSX,SetStateAction } from 'react'
@@ -57,13 +56,37 @@ type RenderHqPublishStepContext = {
   totalAreaCount: number
 }
 
+function areaLetter(index: number): string {
+  return index >= 0 && index < 26 ? String.fromCharCode(65 + index) : String(index + 1)
+}
+
+function isKnownRichMenuSize(sizeKey: string): sizeKey is keyof typeof RICH_MENU_DIMENSIONS {
+  return Object.prototype.hasOwnProperty.call(RICH_MENU_DIMENSIONS, sizeKey)
+}
+
+function dimensionsLabel(sizeKey: string): string {
+  if (!isKnownRichMenuSize(sizeKey)) return 'サイズ不明'
+  const dims = RICH_MENU_DIMENSIONS[sizeKey]
+  return `${dims.width}×${dims.height}`
+}
+
+function areaCountLabel(count: number): string {
+  return typeof count === 'number' && Number.isFinite(count) && count >= 0 ? `${Math.trunc(count)}面` : '面数不明'
+}
+
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
 export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, hqDuplicateMode, pages, setHqDuplicateMode, size, tabCount, totalAreaCount }: RenderHqPublishStepContext) {
-    const sizeLabel = (group?.size ?? size) === 'large' ? '大きい' : '小さい'
+    const resolvedSize = group?.size ?? size
+    const sizeKnown = isKnownRichMenuSize(resolvedSize)
+    const sizeLabel = resolvedSize === 'large' ? '大きい' : resolvedSize === 'compact' ? '小さい' : 'サイズ不明'
     const pageCount = group ? pages.length : tabCount + 1
     const showTab = pageCount > 1
     const actionRows = (group ? pages : []).flatMap((page) => page.areas.map((area, index) => ({
       key: `${page.id}:${area.id}`,
-      letter: String.fromCharCode(65 + index),
+      letter: areaLetter(index),
       name: `${showTab ? `${page.name}・` : ''}${areaDisplayName(area, index)}`,
       summary: areaActionSummary(area),
     })))
@@ -84,7 +107,7 @@ export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, 
                 pages={[]}
                 activePageId={null}
               />
-              <p className={styles.cardNote}>{`${sizeLabel}・${totalAreaCount}面・${showTab ? `切替タブ ${pageCount}ページ` : '切替タブなし'}`}</p>
+              <p className={styles.cardNote}>{`${sizeLabel}・${areaCountLabel(totalAreaCount)}・${showTab ? `切替タブ ${pageCount}ページ` : '切替タブなし'}`}</p>
             </div>
             <div className={styles.hqReviewActions}>
               <p className={styles.hqReviewLabel}>面ごとの動き</p>
@@ -102,7 +125,10 @@ export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, 
         </Card>
 
         <Card variant="form" gap="normal">
-          <SectionHeader title="足りないもの" help="配る前に、この画面で分かる足りないものです。アカウントごとに無いタグ・テンプレートなどは、保存したあとの配る前の確認で一覧にします。" helpLabel="足りないものの説明" />
+          <SectionHeader title="公開に要るもの" help="配る前に、この画面で分かる足りないものです。アカウントごとに無いタグ・テンプレートなどは、保存したあとの配る前の確認で一覧にします。" helpLabel="公開に要るものの説明" />
+          {!sizeKnown ? (
+            <Notice tone="danger">メニューのサイズを確認できないため配布できません。</Notice>
+          ) : null}
           <ul className={styles.checkList}>
             {missingRows.length > 0 ? (
               <li className={styles.checkRow}>
@@ -124,15 +150,23 @@ export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, 
                   <p className={styles.checkNote}>画像が無いと、配った先で公開できません。①で選びます</p>
                 </div>
                 <span className={styles.checkAction}>
-                  <Button type="button" variant="text" textTone="ink" size="inline" onClick={() => goToStep('shape')}>①で選ぶ</Button>
+                  <Button type="button" variant="text" textTone="ink" size="inline" onClick={() => goToStep('shape')}>①で選択する</Button>
                 </span>
+              </li>
+            ) : !sizeKnown ? (
+              <li className={styles.checkRow}>
+                <CircleAlert className={`${styles.checkIcon} ${styles.checkIconWarn}`} aria-hidden />
+                <div className={styles.checkBody}>
+                  <p className={styles.checkName}>画像・大きさ・面の数</p>
+                  <p className={styles.checkNote}>サイズを確認できないため公開できません。画面を読み直すか新しく作り直してください</p>
+                </div>
               </li>
             ) : (
               <li className={styles.checkRow}>
                 <CircleCheck className={`${styles.checkIcon} ${styles.checkIconOk}`} aria-hidden />
                 <div className={styles.checkBody}>
                   <p className={styles.checkName}>画像・大きさ・面の数</p>
-                  <p className={styles.checkNote}>{`${RICH_MENU_DIMENSIONS[group?.size ?? size].width}×${RICH_MENU_DIMENSIONS[group?.size ?? size].height}・${totalAreaCount}面`}</p>
+                  <p className={styles.checkNote}>{`${dimensionsLabel(resolvedSize)}・${areaCountLabel(totalAreaCount)}`}</p>
                 </div>
               </li>
             )}
@@ -201,10 +235,8 @@ type RenderPublishStepContext = {
   previewImageUrl: string | null
   publishEffectNote: "個別に指定した人を除く、すべての友だちのトーク画面に出ます。既定のメニューが入れ替わります。" | "LINEへの登録だけでは、友だちのトーク画面は変わりません。「表示先」で出す相手を決めてください。" | "公開しても今は誰の画面にも出ません（0人）。条件を1つ以上足してください。" | "条件に当てはまる人の画面は、その人に関係する出来事のタイミングで順次切り替わります。すぐ全員に出るわけではありません。"
   publishPlan: PublishPlanInput
-  recording: boolean
-  recordSeen: () => Promise<void>
   renderHqPublish: () => JSX.Element
-  restoreMenus: { id: string; name: string; }[]
+  restoreMenus: { id: string; name: string; folderId?: string | null }[]
   setActivePageId: Dispatch<SetStateAction<string | null>>
   setEndEnabled: Dispatch<SetStateAction<boolean>>
   setSelectedAreaId: Dispatch<SetStateAction<string | null>>
@@ -217,7 +249,7 @@ type RenderPublishStepContext = {
   validating: boolean
 }
 
-export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, recording, recordSeen, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
+export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
     if (host) return renderHqPublish()
     const timingIsScheduled = publishPlan.mode !== 'now'
     if (done) {
@@ -239,12 +271,13 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
       )
     }
     /*
-     * 板 ：公開の前に「確かめる」（見本と面ごとの動き）と「足りないもの」を上に置く。
+     * 板 ：公開の前に「確かめる」（見本と面ごとの動き）と「公開に要るもの」を上に置く。
      * 面の動きは②、画像は①で決めるので、足りないときはその手順へ戻る口を出す。
      */
     const reviewSize = group?.size ?? size
-    const reviewDims = `${RICH_MENU_DIMENSIONS[reviewSize].width}×${RICH_MENU_DIMENSIONS[reviewSize].height}`
-    const reviewSizeLabel = SIZE_OPTIONS.find((o) => o.value === reviewSize)?.label ?? ''
+    const reviewSizeKnown = isKnownRichMenuSize(reviewSize)
+    const reviewDims = dimensionsLabel(reviewSize)
+    const reviewSizeLabel = SIZE_OPTIONS.find((o) => o.value === reviewSize)?.label ?? 'サイズ不明'
     const missingPages = pages.filter(page => !page.areas.length || page.areas.some(area => !isAreaActionConfigured(area)))
     const missingImages = pages.filter((p) => !p.imageR2Key)
     const review = group ? (
@@ -254,7 +287,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
           <div className={styles.reviewRow}>
             <div className={styles.reviewThumb}>
               <MenuContent size={reviewSize} imageUrl={previewImageUrl} areas={previewAreas} pages={[]} activePageId={null} />
-              <p className={styles.reviewCaption}>{reviewSizeLabel}・{totalAreaCount}面・{pages.length > 1 ? `切替タブ${pages.length}つ` : '切替タブなし'}</p>
+              <p className={styles.reviewCaption}>{reviewSizeLabel}・{areaCountLabel(totalAreaCount)}・{pages.length > 1 ? `切替タブ${pages.length}つ` : '切替タブなし'}</p>
             </div>
             <div className={styles.reviewFaces}>
               <p className={styles.reviewFacesTitle}>面ごとの動き</p>
@@ -267,7 +300,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
                         const summary = areaActionSummary(area)
                         return (
                           <li key={area.id} className={styles.faceRow}>
-                            <span className={styles.faceLetter} aria-hidden="true">{String.fromCharCode(65 + i)}</span>
+                            <span className={styles.faceLetter} aria-hidden="true">{areaLetter(i)}</span>
                             <span className={styles.faceName} title={areaDisplayName(area, i)}>{areaDisplayName(area, i)}</span>
                             <span className={summary ? styles.faceSummary : styles.faceSummaryWarn} title={summary || undefined}>{summary || '未設定'}</span>
                           </li>
@@ -280,13 +313,13 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
             </div>
           </div>
         </Card>
-        <Card variant="form" gap="normal" aria-label="足りないもの">
-          <SectionHeader title="足りないもの" help="公開する前に、押しても何も起きない面や画像の抜けがないかを見ます。直すときは、それを決める手順へ戻ります。" helpLabel="足りないものの説明" />
+        <Card variant="form" gap="normal" aria-label="公開に要るもの">
+          <SectionHeader title="公開に要るもの" help="公開する前に、押しても何も起きない面や画像の抜けがないかを見ます。直すときは、それを決める手順へ戻ります。" helpLabel="公開に要るものの説明" />
           <ul className={styles.checkList}>
             {missingPages.map(page => {
               const unset = page.areas.filter(area => !isAreaActionConfigured(area))
               const prefix = pages.length > 1 ? `${page.name}：` : ''
-              const label = `${prefix}${page.areas.length ? `面 ${unset.map(area => String.fromCharCode(65 + page.areas.indexOf(area))).join('・')} の動きが未設定` : '面が未設定'}`
+              const label = `${prefix}${page.areas.length ? `面 ${unset.map(area => areaLetter(page.areas.indexOf(area))).join('・')} の動きが未設定` : '面が未設定'}`
               return <li key={page.id} className={styles.checkRow}>
                 <CircleAlert className={`${styles.checkIcon} ${styles.checkIconWarn}`} aria-hidden />
                 <div className={styles.checkBody}>
@@ -299,16 +332,22 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               </li>
             })}
             <li className={styles.checkRow}>
-              {missingImages.length > 0
+              {missingImages.length > 0 || !reviewSizeKnown
                 ? <CircleAlert className={`${styles.checkIcon} ${styles.checkIconWarn}`} aria-hidden />
                 : <CheckIcon state="ok" />}
               <div className={styles.checkBody}>
                 <p className={styles.checkName}>画像・大きさ・面の数</p>
-                <p className={styles.checkNote}>{missingImages.length > 0 ? '画像がまだありません。①で選びます' : `${reviewDims}・${totalAreaCount}面`}</p>
+                <p className={styles.checkNote}>
+                  {missingImages.length > 0
+                    ? '画像がまだありません。①で選びます'
+                    : !reviewSizeKnown
+                      ? 'サイズを確認できないため公開できません。画面を読み直すか新しく作り直してください'
+                      : `${reviewDims}・${areaCountLabel(totalAreaCount)}`}
+                </p>
               </div>
               {missingImages.length > 0 ? (
                 <span className={styles.checkAction}>
-                  <Button type="button" variant="text" textTone="ink" size="inline" onClick={() => goToStep('shape')}>①で選ぶ</Button>
+                  <Button type="button" variant="text" textTone="ink" size="inline" onClick={() => goToStep('shape')}>①で選択する</Button>
                 </span>
               ) : null}
             </li>
@@ -328,7 +367,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               value="now"
               checked={publishPlan.mode === 'now'}
               onChange={() => {
-                // 「すぐ出す」に終わりは関係しない。選び直したら期間の設定も外す。
+                // 「すぐ出す」に終わりは関係しない。切り替えたら期間の設定も解除する。
                 setEndEnabled(false)
                 updatePublishPlan({ ...publishPlan, mode: 'now' })
               }}
@@ -404,8 +443,11 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
         <Card variant="form" gap="normal">
           <div className={`flex flex-col ${styles.stackCompact}`}>
             <SectionHeader title="公開の前の確認" />
-            <p className={styles.cardNote} title={checks ? `ページ数: ${checks.pages.count} / ${checks.pages.max}${checks.pages.state === 'ng' ? '（上限を超えています）' : ''}` : undefined}>3つそろうと公開できます</p>
+            <p className={styles.cardNote} title={checks && isNonNegativeFinite(checks.pages.count) && isNonNegativeFinite(checks.pages.max) ? `ページ数: ${Math.trunc(checks.pages.count)} / ${Math.trunc(checks.pages.max)}${checks.pages.state === 'ng' ? '（上限を超えています）' : ''}` : undefined}>2つそろうと公開できます</p>
           </div>
+          {!reviewSizeKnown ? (
+            <Notice tone="danger">メニューのサイズを確認できないため公開できません。</Notice>
+          ) : null}
           {checksError ? (
             <p className={styles.fieldError}>確認の状態を読み込めませんでした。</p>
           ) : checksLoading && !checks ? (
@@ -415,7 +457,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               <li className={styles.checkRow}>
                 <CheckIcon state={checks.self.state} />
                 <div className={styles.checkBody}>
-                  <p className={styles.checkName}>自前の検査</p>
+                  <p className={styles.checkName}>musuboで確かめる</p>
                   <p className={styles.checkNote}>
                     {checks.self.message ?? '未設定の面・重なり・画像・参照先・文字数・面の数'}
                     {conditionUnsaved && !conditionEmpty ? '・人数は未保存の条件で計算しています' : ''}
@@ -430,9 +472,9 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               <li className={styles.checkRow}>
                 <CheckIcon state={checks.line.state} />
                 <div className={styles.checkBody}>
-                  <p className={styles.checkName}>LINE の検査</p>
+                  <p className={styles.checkName}>LINEで確かめる</p>
                   <p className={styles.checkNote}>
-                    {checks.line.message ?? '下の「見直す」でLINEの受付へ確かめます。'}
+                    {checks.line.message ?? 'LINEに送れる形かを確かめます'}
                   </p>
                 </div>
                 <span className={styles.checkAction}>
@@ -441,28 +483,11 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
                   </Button>
                 </span>
               </li>
-              <li className={styles.checkRow}>
-                {checks.device.state === 'ok'
-                  ? <CheckIcon state="ok" />
-                  : <CircleAlert className={`${styles.checkIcon} ${styles.checkIconWarn}`} aria-hidden />}
-                <div className={styles.checkBody}>
-                  <p className={styles.checkName}>スマホの LINE で見た</p>
-                  <p className={styles.checkNote}>
-                    {checks.device.state === 'ok'
-                      ? `スマホの実機で確認済みです${checks.device.at ? `（${formatDateTime(checks.device.at)}）` : ''}。`
-                      : '管理画面の見本だけでは公開できません。スマホで見た担当者が押します'}
-                    {!host && group && (canManageRole(staffRole))
-                      ? <RichMenuTestApply key={`${accountId}:${group.id}`} groupId={group.id} accountId={group.accountId ?? ''} /> : null}
-                  </p>
-                </div>
-                <span className={styles.checkAction}>
-                  <Button type="button" onClick={() => void recordSeen()} disabled={recording} busy={recording} busyLabel="記録中…">
-                    <Smartphone size={16} aria-hidden /> スマホで見た
-                  </Button>
-                </span>
-              </li>
             </ul>
           ) : null}
+          {/* 公開の前に、自分のLINEにだけ出して確かめる（任意）。 */}
+          {checks && !host && group && canManageRole(staffRole)
+            ? <RichMenuTestApply key={`${accountId}:${group.id}`} groupId={group.id} accountId={group.accountId ?? ''} /> : null}
         </Card>
         {/* 板 `F4gELj`：案内の帯は段の外（左の直下）。 */}
         <Notice tone="info" icon={<Repeat size={16} aria-hidden />}>
@@ -474,8 +499,8 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
                 : conditionEmpty
                   ? '公開しても今は誰の画面にも出ません（0人）。条件を1つ以上足してください。'
                   : '公開すると、条件に当てはまる人に出来事のタイミングで順次出ます。'}
-            {targetPreview?.higherMenus && targetPreview.higherMenus.length > 0 && targetPreview.overlap?.value
-              ? `${targetPreview.higherMenus[0]}の${formatNumber(targetPreview.overlap.value)}人には、いままでどおり上のメニューが出ます。`
+            {targetPreview?.higherMenus && targetPreview.higherMenus.length > 0 && isNonNegativeFinite(targetPreview.overlap?.value) && targetPreview.overlap.value > 0
+              ? `${targetPreview.higherMenus[0]}の${formatNumber(Math.trunc(targetPreview.overlap.value))}人には、いままでどおり上のメニューが出ます。`
               : ''}
           </span>
         </Notice>

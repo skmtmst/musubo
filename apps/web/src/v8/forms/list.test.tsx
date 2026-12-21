@@ -293,8 +293,7 @@ describe('V8 回答フォーム一覧', () => {
 });
 
 /*
- * 2026-10-06 点検：表全体を1つの右クリックで包み、押した行を state に入れてから項目を作っていたので、
- * 1回目の右クリックでは空で開かず、2回目は前に押した行の項目が出ていた。
+ * 右クリックメニューは行ごとに組み立て、1回目から対象行の操作項目を開くことを検証する。
  */
 describe('V8 回答フォーム一覧の右クリック', () => {
   beforeEach(() => {
@@ -355,7 +354,8 @@ it('アーカイブの絞り込みと復元は版番号を送り、受付を勝�
     ? { items: [{ ...baseForm, id: 'f-old', name: '過去のフォーム', status: 'archived', isActive: false, revision: 7 }], total: 1 }
     : { items: [], total: 0 } }));
   await mount();
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'アーカイブ済み' })));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ })));
+  await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'アーカイブ済み' })));
   await flush();
   expect(fetchApi.mock.calls.some(([path]) => path.includes('filter=archived'))).toBe(true);
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '「過去のフォーム」のその他の操作' })));
@@ -365,7 +365,7 @@ it('アーカイブの絞り込みと復元は版番号を送り、受付を勝�
 });
 
 
-it('一覧フロー：余白・Enter・Spaceでフォームのパネル、名前は編集、回答件数は別操作', async () => {
+it('一覧フロー：余白・Enter・Spaceでフォームのパネル、フォーム名リンクは編集、回答件数は別操作', async () => {
   await mount()
   const row = host.querySelector<HTMLElement>('tr[data-row-id="f-1"]')!
   const name = row.querySelector<HTMLAnchorElement>('a[data-row-link]')!
@@ -511,4 +511,26 @@ describe('フォームを片付ける時の案内', () => {
     expect(dialog.getByText(/影響を確認できませんでした/)).toBeTruthy()
     for (const name of ['削除する', 'アーカイブする']) expect((dialog.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true)
   })
+  it('空一覧では権限の無い人のフォーム作成を止める', async () => {
+    role.value = verifiedStaffRole('staff')
+    fetchApi.mockImplementation(async (path: string) => path.startsWith('/api/forms?') ? { success: true, data: { items: [], total: 0, all_total: 0, page: 1, limit: 20 } } : { success: true, data: {} })
+    await mount()
+    const b = screen.getByRole('button', { name: /最初のフォームを作る/ }) as HTMLButtonElement
+    expect(b.disabled || b.getAttribute('aria-disabled') === 'true').toBe(true)
+    fireEvent.click(b)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+})
+
+
+it('フォーム名を一行で表示し、質問数を専用の列に残す', async () => {
+  await mount()
+  const row = host.querySelector('tbody tr[data-row-id="f-1"]')!
+  expect(row.querySelector('[data-list-name-cell]')?.textContent).toBe('来店アンケート')
+  const headers = [...host.querySelectorAll('thead th')].map(cell => cell.textContent)
+  const index = headers.indexOf('質問')
+  expect(index).toBeGreaterThan(-1)
+  expect(row.querySelectorAll('td')[index].textContent).toBe('0問')
+  expect((host.querySelector('input[aria-label="フォーム名・質問文で探す"]') as HTMLInputElement).placeholder).toBe('フォーム名・質問文で探す')
 })

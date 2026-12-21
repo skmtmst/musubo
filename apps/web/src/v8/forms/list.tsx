@@ -1,5 +1,8 @@
 'use client'
 
+import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
+import { useFormErrors } from '@/lib/use-form-errors'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { renderFormDialogs } from './list-dialogs'
@@ -18,18 +21,17 @@ import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { CircleCheck,ClipboardList,Inbox,Percent,Plus,TriangleAlert } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { useCallback,useContext,useEffect,useMemo,useRef,useState,type MouseEvent as ReactMouseEvent,type ReactNode } from 'react'
+import { useCallback,useContext,useEffect,useMemo,useRef,useState,useTransition,type MouseEvent as ReactMouseEvent,type ReactNode } from 'react'
 
 import Link from '@/components/shared/list-navigation'
 import { RowNameLink,StatusCell } from '@/components/shared/table'
 
-import { type ActionMenuItem } from '@/components/shared/action-menu'
+import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu'
 import { loadFailureCopy } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import EmptyList from '@/components/shared/empty-list'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
 import FolderPanel,{ FolderPanelNote,type FolderPanelRow } from '@/components/shared/folder-panel'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -105,6 +107,8 @@ export default function FormsListV8() {
   const narrow = useNarrowViewport()
 
   const [forms, setForms] = useState<Form[]>([])
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
+  const filterAnchor = useRef<HTMLButtonElement | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [unfiledCount, setUnfiledCount] = useState<number | null>(null)
   const [folderDialogOpen, setFolderDialogOpen] = useState(false)
@@ -163,6 +167,9 @@ export default function FormsListV8() {
   const [renameRevision, setRenameRevision] = useState<number | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [renameError, setRenameError] = useState('')
+  /* 押せる保存：フォーム名が空でも［保存する］を押せ、押すと欄を赤くして移る（共通の欄の検査）。 */
+  const renameFields = useFormErrors()
+  renameFields.define('renameName', 'フォーム名', () => (renameName.trim() ? null : 'フォーム名を入力してください。'), { required: true })
   const overlayDepth = useContext(OverlayDepthContext)
   const renameGuard = useUnsavedGuard({
     dirty: renameTarget !== null && (renameName !== displayFormName(renameTarget.name) || renaming),
@@ -291,9 +298,12 @@ export default function FormsListV8() {
     samePageUrl.replace(listHref(next))
   }
 
+  const [creatingDraft, startCreatingDraft] = useTransition()
   const createDraft = () => {
     if (!selectedAccountId) return
-    router.push(`/form-submissions/edit?new=${crypto.randomUUID()}&tab=basic`)
+    startCreatingDraft(() => {
+      router.push(`/form-submissions/edit?new=${crypto.randomUUID()}&tab=basic`)
+    })
   }
 
   /* ===== 詳細パネル（行の名前→右から出る） ===== */
@@ -507,6 +517,7 @@ export default function FormsListV8() {
     setRenameTarget(form)
     setRenameName(displayFormName(form.name))
     setRenameError('')
+    renameFields.reset()
     setRenameRevision(null)
     try {
       const revision = await readContentRevision(form.id, selectedAccountId)
@@ -542,7 +553,7 @@ export default function FormsListV8() {
         form.id === renameTarget.id ? { ...form, name } : form
       )))
       setRenameTarget(null)
-      // 名前は検索・名前順の対象。サーバー側の絞り込み・並びとずれないよう読み直す。
+      // フォーム名は検索・名前順の対象のため、サーバー側の絞り込み・並び順と一致するよう再取得する。
       void loadForms()
     } catch (error) {
       if (renameScope !== accountScope.current) return
@@ -561,6 +572,7 @@ export default function FormsListV8() {
     if (renaming) return
     setRenameTarget(null)
     setRenameError('')
+    renameFields.reset()
   }
 
   const openStop = async (form: Form) => {
@@ -914,6 +926,9 @@ export default function FormsListV8() {
       type="button"
       variant="primary"
       className={full ? 'v8-folder-create w-full' : undefined}
+      busy={creatingDraft}
+      busyLabel="移動中…"
+      widthReserve="idle"
       onClick={() => detailGuard.protect(createDraft)}
     >
       <Plus size={16} aria-hidden="true" />フォームを作る
@@ -933,7 +948,7 @@ export default function FormsListV8() {
       <FolderPanelNote>フォルダを消しても、中のフォームは未分類に残ります。</FolderPanelNote>
       {folderError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadForms()}>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadForms()}>
             もう一度
           </Button>
         </>}>{folderError}
@@ -944,21 +959,29 @@ export default function FormsListV8() {
 
   /* ===== 道具の段の部品（広い板と 1152 で同じものを並べ替える） ===== */
   const onSearch = (value: string) => updateListState({ query: value, page: 1 })
-  const filterChips = (
-    <SegmentedControl<FormFilter>
-      aria-label="状態で絞り込む"
-      value={formFilter}
-      onChange={(next) => updateListState({ filter: next, page: 1 })}
-      options={([
-        { value: 'all', label: 'すべて' },
-        { value: 'published', label: '公開中' },
-        { value: 'draft', label: '下書き' },
-        { value: 'stored', label: '情報欄に保存' },
-        { value: 'archived', label: 'アーカイブ済み' },
-        ...(formFilter === 'pending' ? [{ value: 'pending' as const, label: '後処理未完' }] : []),
-      ] satisfies Array<{ value: FormFilter; label: string }>)}
-    />
-  )
+  const filterChoices = [{ value: 'all', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }, { value: 'stored', label: '情報欄に保存' }, { value: 'archived', label: 'アーカイブ済み' }, ...(formFilter === 'pending' ? [{ value: 'pending', label: '後処理未完' }] : [])].map(option => ({ id: option.value, label: option.label, active: formFilter === option.value, run: () => { updateListState({ filter: option.value as FormFilter, page: 1 }) } }))
+  const activeFilterLabels = filterChoices.filter(item => item.active && item.id !== 'all').map(item => item.label)
+  const savedBox = <>
+    <Button variant="secondary" type="button" filterActive={activeFilterLabels.length > 0}
+      aria-label={activeFilterLabels.length ? `よく使う絞り込み：${activeFilterLabels.join('・')}` : 'よく使う絞り込み'}
+      title={activeFilterLabels.length ? activeFilterLabels.join('・') : 'よく使う絞り込み'}
+      aria-haspopup="menu" aria-expanded={filterMenuOpen}
+      onClick={event => { filterAnchor.current = event.currentTarget; setFilterMenuOpen(open => !open) }}>
+      <FilterBookmark size={16} aria-hidden="true" />
+      {activeFilterLabels.length === 0 ? 'よく使う絞り込み' : activeFilterLabels.length === 1 ? activeFilterLabels[0] : `絞り込み（${formatNumber(activeFilterLabels.length)}件）`}
+    </Button>
+    <ActionMenu open={filterMenuOpen} onClose={() => setFilterMenuOpen(false)} anchorRef={filterAnchor}
+      matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="状態" items={[
+        ...filterChoices.map(item => ({ id: item.id, label: item.label,
+          icon: item.active ? <FilterCheck size={16} aria-hidden="true" /> : <span aria-hidden="true" />,
+          onSelect: () => { setFilterMenuOpen(false); item.run() },
+        })),
+        ...(activeFilterLabels.length ? [{ id: 'clear-filters', label: 'すべて外す', dividerBefore: true,
+          onSelect: () => { setFilterMenuOpen(false); updateListState({ filter: 'all', page: 1 }) },
+        }] : []),
+      ]} />
+  </>
+
   const sortBox = (
     <div className={styles.sortBox}>
       <SaveErrorField names={["formSort","sort","form_sort"]}><ListToolbarSort
@@ -982,20 +1005,19 @@ export default function FormsListV8() {
     </div>
   )
 
-  /* 1152 の板：1段目「作る・フォルダ・探す … 件数」、2段目「札・並び」。 */
+  /* 狭い板では作る操作を見出しへ移し、道具は1行にそろえる。 */
 
   const wideToolbar = (
-    <ListToolbarFrame>
-      <ListToolbar
+    <ListToolbarFrame singleRow>
+      <ListToolbar singleRow
         search={{
-          placeholder: 'フォーム名・質問文',
+          placeholder: 'フォーム名・質問文で探す',
           label: 'フォーム名・質問文で探す',
           width: 200,
           value: query,
           onChange: onSearch,
         }}
-        filters={filterChips}
-        trailing={<>{sortBox}{perPageBox}</>}
+        trailing={<>{savedBox}{sortBox}{perPageBox}</>}
       />
     </ListToolbarFrame>
   )
@@ -1010,6 +1032,7 @@ export default function FormsListV8() {
       <colgroup>
         <col />
         {!narrow && <col className={styles.colDest} />}
+        <col className={styles.colQuestions} />
         <col className={styles.colStatus} />
         <col className={styles.colAnswers} />
         <col className={styles.colUrl} />
@@ -1017,8 +1040,9 @@ export default function FormsListV8() {
       </colgroup>
       <thead>
         <TableHeadRow>
-          <Th className={styles.headCell}>フォーム（質問の数）</Th>
+          <Th className={styles.headCell}>フォーム</Th>
           {!narrow && <Th className={styles.headCell}>保存先</Th>}
+          <Th align="right">質問</Th>
           <Th className={styles.headCell}>状態</Th>
           <Th className={styles.headCell}>回答</Th>
           <Th aria-label="URL" />
@@ -1071,7 +1095,7 @@ export default function FormsListV8() {
       failure.title,
       failure.description,
       failure.retryable ? (
-        <Button type="button" variant="secondary" onClick={() => loadForms()} busyLabel="処理中…">もう一度読み込む</Button>
+        <Button type="button" variant="secondary" onClick={() => loadForms()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
       ) : null,
       true,
     )
@@ -1095,11 +1119,7 @@ export default function FormsListV8() {
         title="まだ回答フォームがありません"
         description="アンケートや申し込みを LINE の中で受け付け、答えを友だち情報に保存します。"
         canCreate={canEditForms}
-        action={
-          <Button type="button" variant="primary" onClick={createDraft}>
-            <Plus size={16} aria-hidden="true" />最初のフォームを作る
-          </Button>
-        }
+        create={{ label: '最初のフォームを作る', onClick: () => detailGuard.protect(createDraft) }}
         filtered={filterActive}
         onClearFilters={clearFilters}
         data-design-node="I3L41O-empty"
@@ -1133,10 +1153,11 @@ export default function FormsListV8() {
               )
               const row = (
                 <Tr highlighted={duplicateFeedback.highlightedId === form.id} key={form.id} data-row-id={form.id} detailKey={reviewMode ? undefined : "form"} onOpen={reviewMode ? undefined : () => openDetail(form.id)}>
-                  <NameCell name={nameNode} description={`質問 ${formQuestionCount(form)}`} folder={folderDotOf(form.folderId)} />
+                  <NameCell name={nameNode} folder={folderDotOf(form.folderId)} />
                   {!narrow && (
                     <Td className={styles.destCell} title={destination}>{destination}</Td>
                   )}
+                  <Td align="right">{formQuestionCount(form)}問</Td>
                   <StatusCell primary={<>
                     <StatusBadge tone={form.isActive ? 'success' : 'neutral'}>
                       {form.isActive ? '公開中' : '下書き'}
@@ -1237,7 +1258,7 @@ export default function FormsListV8() {
     <div className={styles.viewerBand}><ReadOnlyNotice role="status" data-design-node="JV2oR">{VIEWER_NOTE}</ReadOnlyNotice></div>
   ) : null
 
-  const overlays = <>{renderFormDialogs({ active, activeIndex, canEditForms, closeDelete, closeDetail, closeMove, closeRename, deleteError, deleteImpact, deleteImpactLoading, deleteTarget: deleteScope === accountScope.current ? deleteTarget : null, deleteAccountId: deleteScope?.id ?? null, deleting, deletingFolder: folderDeleteScope === accountScope.current ? deletingFolder : null, deletingFolderCount, editingFolder, folderBusy, folderDialogOpen, folderError, folders, goDetail, loadForms, moveBusy, moveError, moveFolderId, moveForm, moveTarget, openDelete, openDuplicate, openMove, openStop, removeFolder, removeForm, renameError, renameForm, renameName, renameTarget: renameScope === accountScope.current ? renameTarget : null, renameAccountId: renameScope?.id ?? null, renaming, saveRename, selectedAccount, selectedAccountId, setDeletingFolder: (value) => { if (value === null) folderDeleteTicket.current = null; setDeletingFolder(value) }, setEditingFolder, setFolderDialogOpen, setFolderError, setMoveFolderId, setRenameName, setStopError, setStopRevision, setStopTarget: (value) => { if (value === null) stopTicket.current = null; setStopTarget(value) }, stopAccepting, stopError, stopImpactLoading, stopping, stopRevision, stopTarget: stopScope === accountScope.current ? stopTarget : null, stopAccountId: stopScope?.id ?? null, visibleForms, detailGuard })}{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={renameGuard.leaveTarget !== null} busy={renaming} onConfirm={renameGuard.confirmLeave} onCancel={renameGuard.cancelLeave} /></OverlayDepthContext.Provider></>
+  const overlays = <>{renderFormDialogs({ active, activeIndex, canEditForms, closeDelete, closeDetail, closeMove, closeRename, deleteError, deleteImpact, deleteImpactLoading, deleteTarget: deleteScope === accountScope.current ? deleteTarget : null, deleteAccountId: deleteScope?.id ?? null, deleting, deletingFolder: folderDeleteScope === accountScope.current ? deletingFolder : null, deletingFolderCount, editingFolder, folderBusy, folderDialogOpen, folderError, folders, goDetail, loadForms, moveBusy, moveError, moveFolderId, moveForm, moveTarget, openDelete, openDuplicate, openMove, openStop, removeFolder, removeForm, renameFields, renameError, renameForm, renameName, renameTarget: renameScope === accountScope.current ? renameTarget : null, renameAccountId: renameScope?.id ?? null, renaming, saveRename, selectedAccount, selectedAccountId, setDeletingFolder: (value) => { if (value === null) folderDeleteTicket.current = null; setDeletingFolder(value) }, setEditingFolder, setFolderDialogOpen, setFolderError, setMoveFolderId, setRenameName, setStopError, setStopRevision, setStopTarget: (value) => { if (value === null) stopTicket.current = null; setStopTarget(value) }, stopAccepting, stopError, stopImpactLoading, stopping, stopRevision, stopTarget: stopScope === accountScope.current ? stopTarget : null, stopAccountId: stopScope?.id ?? null, visibleForms, detailGuard })}{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={renameGuard.leaveTarget !== null} busy={renaming} onConfirm={renameGuard.confirmLeave} onCancel={renameGuard.cancelLeave} /></OverlayDepthContext.Provider></>
 
   return (
     /* 一覧の状態（読込中・失敗・空・表）を外から待てるように出す。箱は作らない（display: contents）。 */
@@ -1245,7 +1266,7 @@ export default function FormsListV8() {
       className={styles.root}
       data-list-state={accountLoading || loading ? 'loading' : loadError ? 'error' : visibleForms.length === 0 ? 'empty' : 'ready'}
     >
-      <ListPage heightMode="content"
+      <ListPage createPlacement="narrow-heading" heightMode="content"
       skeleton
         boardId={narrow ? 'GrnO4' : 'I3L41O'}
         headingSize="regular"

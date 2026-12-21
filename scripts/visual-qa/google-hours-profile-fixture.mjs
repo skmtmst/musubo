@@ -1,8 +1,8 @@
 import { emptyHoursWorkspace } from '../../packages/shared/dist/google-hours-workspace.js'
-export const GOOGLE_STORE = { id: 'store-sby', name: '然 渋谷店', lineAccountId: 'visual-qa-account' }
+export const GOOGLE_STORE = { id: 'store-sby', name: '見本 渋谷店', lineAccountId: 'visual-qa-account' }
 export const GOOGLE_CONNECTION = {
-  status: 'connected', googleAccountEmail: 'shop@example.com', locationName: 'locations/nen-shibuya', locationTitle: '然 渋谷店',
-  locationMapsUrl: 'https://maps.google.com/?cid=nen-shibuya', connectedAt: '2026-09-12T10:20:00+09:00', disconnectedAt: null,
+  status: 'connected', googleAccountEmail: 'shop@example.com', locationName: 'locations/example-shibuya', locationTitle: '見本 渋谷店',
+  locationMapsUrl: 'https://maps.google.com/?cid=example-shibuya', connectedAt: '2026-09-12T10:20:00+09:00', disconnectedAt: null,
   lastSyncedAt: '2026-10-02T08:00:00+09:00', lastSyncError: null, averageRating: 4.2, totalReviewCount: 24,
 }
 const googleReview = (id, name, rating, comment, at, replyStatus, extra = {}) => ({
@@ -51,9 +51,9 @@ const GOOGLE_WEEKLY = Object.fromEntries(['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THU
 export const createGoogleHoursProfile = (GOOGLE_STORE) => ({
   success: true, store: GOOGLE_STORE,
   profile: {
-    name: 'locations/nen-shibuya', title: '然 渋谷店', address: { postalCode: null, administrativeArea: '東京都', locality: '渋谷区', addressLines: ['神南1-2-3'] },
-    phone: '03-****-5678', websiteUri: 'https://nen-shop.jp', description: '信州のジビエを炭火で。', openStatus: 'OPEN',
-    regularHours: GOOGLE_WEEKLY, specialHours: [], mapsUri: 'https://maps.google.com/?cid=nen-shibuya',
+    name: 'locations/example-shibuya', title: '見本 渋谷店', address: { postalCode: null, administrativeArea: '東京都', locality: '渋谷区', addressLines: ['神南1-2-3'] },
+    phone: '03-****-5678', websiteUri: 'https://example.com', description: '信州のジビエを炭火で。', openStatus: 'OPEN',
+    regularHours: GOOGLE_WEEKLY, specialHours: [], mapsUri: 'https://maps.google.com/?cid=example-shibuya',
   },
   today: { date: '2026-10-02', weekday: 'FRIDAY', holidayName: null, periods: [{ open: '17:00', close: '23:00' }], closed: false, special: false },
   holidays: [{ date: '2026-10-12', name: 'スポーツの日', weekday: 'MONDAY', special: null }],

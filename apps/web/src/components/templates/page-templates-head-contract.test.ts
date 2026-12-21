@@ -21,7 +21,7 @@ describe('型の見出し（379板の絵）', () => {
     expect(vars, '変数の一覧がありません').toBeTruthy()
     for (const [name, value] of [
       ['--tpl-head-pad-top', '16px'], ['--tpl-head-pad-side', 'var(--polish-space-section)'], ['--tpl-head-pad-bottom', '8px'],
-      ['--tpl-title-size', 'var(--polish-text-page)'], ['--tpl-title-weight', '600'], ['--tpl-title-lh', '40px'],
+      ['--tpl-title-size', 'var(--polish-text-page-title)'], ['--tpl-title-weight', '600'], ['--tpl-title-lh', '40px'],
       ['--tpl-head-gap', 'var(--polish-space-row)'], ['--tpl-desc-size', 'var(--polish-text-body)'], ['--tpl-desc-lh', '19px'],
       ['--tpl-toolbar-pad-block', '14px'], ['--tpl-toolbar-pad-side', '24px'], ['--tpl-toolbar-gap', '8px'],
       ['--tpl-folder-width', '200px'],
@@ -125,10 +125,10 @@ describe('型の見出し（379板の絵）', () => {
     expect(css).toMatch(/\.preview \{[^}]*width:\s*var\(--tpl-preview-narrow-width\)/s)
   })
 
-  it('保存の帯は採用 A-1 の浮いた帯（下から12・左右12の余白＝絵の下の帯 left 12。オーナー 2026-10-04 採用。sticky-bar-contract が形を固定）', () => {
+  // 保存の帯が浮かずページ末尾に置かれることは create-footer-bottom.test.mjs などの実ブラウザ検査で確かめる。
+  it('保存の帯は左右12の余白を保つ', () => {
     const footer = css.match(/\.footer \{[^}]*\}/s)
     expect(footer, '型の保存の帯がありません').toBeTruthy()
-    expect(footer![0]).toMatch(/bottom:\s*12px/)
     expect(footer![0]).toMatch(/margin:\s*12px var\(--tpl-fx4-footer-inset\)/)
     expect(globals).toMatch(/--tpl-fx4-footer-inset: 12px;/)
   })

@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { type FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { isOwnerRole, useStaffRole } from '@/lib/staff-role'
 import { ListToolbarFrame } from '@/components/shared/list-toolbar'
@@ -10,7 +12,7 @@ import { useListUrlValue } from '@/components/shared/list-url-state'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Check, CircleDot, Clock3, Download, RefreshCw, TrendingDown, TrendingUp, Undo2, Users, Wallet } from 'lucide-react'
+import { Check, Download, RefreshCw, TrendingDown, TrendingUp, Undo2, Users, Wallet } from 'lucide-react';
 import { useAccount } from '@/contexts/account-context'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import {
@@ -25,11 +27,12 @@ import { csvCell } from '@/lib/presentation'
 import Button from '@/components/shared/button'
 
 import Dialog from '@/components/shared/dialog'
-import FilterChip from '@/components/shared/filter-chip'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { CardActionRow } from '@/components/shared/card'
 import Pagination from '@/components/shared/pagination'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import {
@@ -40,7 +43,7 @@ import {
   mileagePaginationTotal,
 } from './display'
 import { MILEAGE_TABLE_LAYOUT, MileageFrame, useMileageShell } from './frame'
-import { MileageToolbar, PerPageSelect, RetryButton, SavedSelect, StateCard, ToolbarNotices } from './parts'
+import { MileageToolbar, PerPageSelect, RetryButton, StateCard, ToolbarNotices } from './parts'
 import styles from './mileage.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import BalanceRowMenu from './balance-row-menu'
@@ -54,7 +57,7 @@ import { TextArea as SharedTextArea } from '@/components/shared/text-field'
 /*
  * ★V8 マイル「友だちの残高」（板 、状態は見本帳 ）。
  *
- * app/mileage/v8-balances-tab.tsx から動きを写し、見た目を一覧の型で組み直した。
+ * 一覧ページの共通テンプレート（ListPage）で構成している。
  * フォルダの列は無い（絵どおり）。表は「友だち・ランク・いまの残高・今月の増減・
  * 消える予定・最終行動・操作（…から明細を見る・増減）」。承認待ちの板は今と同じ条件で出す。
  *
@@ -85,7 +88,7 @@ function signed(value: number): string {
   return '0'
 }
 
-export default function BalancesTab() {
+export default function BalancesTab({ inFlightApprovals: externalApprovals }: { inFlightApprovals?: Set<string> } = {}) {
   const { readonly, narrow, setCount } = useMileageShell()
   const router = useRouter()
   const { selectedAccountId, loading: accountLoading } = useAccount()
@@ -102,8 +105,14 @@ export default function BalancesTab() {
   const [allMembers, setAllMembers] = useState<MileageFriendV6[] | null>(null)
   const [grantedMiles, setGrantedMiles] = useState<number | null>(null)
   const [decreasedMiles, setDecreasedMiles] = useState<number | null>(null)
+  const [historyFailed, setHistoryFailed] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
+  const reloadSeqRef = useRef(0)
+  const historySeqRef = useRef(0)
+  const historyLoadingRef = useRef(false)
+  const approvalLoadingRef = useRef(false)
   const [searchInput, setSearchInput] = useListUrlValue('q', '')
   const [search, setSearch] = useListUrlValue('q', '')
   const [offset, setOffset] = useListUrlValue('offset', 0)
@@ -112,11 +121,26 @@ export default function BalancesTab() {
   const [pendingOnly, setPendingOnly] = useListUrlValue('pendingOnly', false)
   const [approvalRequests, setApprovalRequests] = useState<MileageAdjustmentApprovalRequest[] | null>(null)
   const [approvalFailed, setApprovalFailed] = useState(false)
-  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null)
+  const [approvalLoading, setApprovalLoading] = useState(false)
+  const [approvalBusy, setApprovalBusy] = useState<{ id: string; kind: 'approve' | 'reject' } | null>(null)
+  const approvalLockRef = useRef<object | null>(null)
+  const localApprovalsRef = useRef(new Set<string>())
+  const inFlightApprovalsRef = { current: externalApprovals ?? localApprovalsRef.current }
+  const [manualReloading, setManualReloading] = useState(false)
   const [approvalError, setApprovalError] = useState('')
   const [rejectTarget, setRejectTarget] = useState<MileageAdjustmentApprovalRequest | null>(null)
   const [rejectScope, setRejectScope] = useState<{ id: string; generation: number } | null>(null)
   const [rejectReason, setRejectReason] = useState('')
+  useEffect(() => {
+    approvalLockRef.current = null
+    approvalLoadingRef.current = false
+    setApprovalRequests(null)
+    setApprovalFailed(false)
+    setApprovalBusy(null)
+    setManualReloading(false)
+    setRejectTarget(null)
+    setApprovalError('')
+  }, [selectedAccountId])
   const isOwner = isOwnerRole(useStaffRole())
   const canDecide = useRef(isOwner && !readonly && overview?.balanceSource === 'musubo')
   canDecide.current = isOwner && !readonly && overview?.balanceSource === 'musubo'
@@ -161,34 +185,73 @@ export default function BalancesTab() {
     return res.data.balanceSource
   }, [chipActive, offset, pageSize, search, selectedAccountId])
 
-  const reloadAll = useCallback(async () => {
-    setLoading(true)
-    setLoadError(false)
+  const loadHistorySummary = useCallback(async (accountId: string, expectedSeq?: number) => {
+    const seq = expectedSeq ?? ++historySeqRef.current
+    historyLoadingRef.current = true
+    setHistoryLoading(true)
+    setHistoryFailed(false)
     try {
-      const source = await loadOverview()
-      if (source === 'musubo' && selectedAccountId && latestAccountRef.current === selectedAccountId) {
-        const historyRes = await api.mileage.history({
-          accountId: selectedAccountId,
-          from: dateOnlyDaysAgo(29),
-          to: dateOnlyDaysAgo(0),
-          limit: 1,
-          offset: 0,
-        })
-        if (latestAccountRef.current !== selectedAccountId) return
-        if (historyRes.success) {
-          const byType = (historyRes.data as MileageAdminHistory).summary.byType
-          setGrantedMiles(byType.find((item) => item.entryType === 'grant')?.amount ?? 0)
-          setDecreasedMiles(byType
-            .filter((item) => item.entryType !== 'grant')
-            .reduce((sum, item) => sum + Math.abs(item.amount ?? 0), 0))
-        }
+      const historyRes = await api.mileage.history({
+        accountId,
+        from: dateOnlyDaysAgo(29),
+        to: dateOnlyDaysAgo(0),
+        limit: 1,
+        offset: 0,
+      })
+      if (historySeqRef.current !== seq || latestAccountRef.current !== accountId || !alive.current) return
+      if (historyRes.success && Array.isArray((historyRes.data as MileageAdminHistory)?.summary?.byType)) {
+        const byType = (historyRes.data as MileageAdminHistory).summary.byType
+        setGrantedMiles(byType.find((item) => item.entryType === 'grant')?.amount ?? 0)
+        setDecreasedMiles(byType
+          .filter((item) => item.entryType !== 'grant')
+          .reduce((sum, item) => sum + Math.abs(item.amount ?? 0), 0))
+        setHistoryFailed(false)
+      } else {
+        setGrantedMiles(null)
+        setDecreasedMiles(null)
+        setHistoryFailed(true)
       }
     } catch {
-      setLoadError(true)
+      if (historySeqRef.current !== seq || latestAccountRef.current !== accountId || !alive.current) return
+      setGrantedMiles(null)
+      setDecreasedMiles(null)
+      setHistoryFailed(true)
     } finally {
-      setLoading(false)
+      if (historySeqRef.current === seq) {
+        historyLoadingRef.current = false
+        setHistoryLoading(false)
+      }
     }
-  }, [loadOverview, selectedAccountId])
+  }, [])
+
+  const retryHistory = useCallback(() => {
+    if (!selectedAccountId || historyLoadingRef.current) return
+    void loadHistorySummary(selectedAccountId)
+  }, [loadHistorySummary, selectedAccountId])
+
+  const reloadAll = useCallback(async ({ fromRetry = false } = {}) => {
+    const seq = ++reloadSeqRef.current
+    const historySeq = ++historySeqRef.current
+    historyLoadingRef.current = false
+    setLoading(true)
+    if (!fromRetry) setLoadError(false)
+    setGrantedMiles(null)
+    setDecreasedMiles(null)
+    setHistoryFailed(false)
+    setHistoryLoading(false)
+    try {
+      const source = await loadOverview()
+      if (reloadSeqRef.current !== seq) return
+      setLoadError(false)
+      if (source === 'musubo' && selectedAccountId && latestAccountRef.current === selectedAccountId) {
+        await loadHistorySummary(selectedAccountId, historySeq)
+      }
+    } catch {
+      if (reloadSeqRef.current === seq) setLoadError(true)
+    } finally {
+      if (reloadSeqRef.current === seq) setLoading(false)
+    }
+  }, [loadHistorySummary, loadOverview, selectedAccountId])
 
   useEffect(() => {
     if (accountLoading) return
@@ -206,14 +269,18 @@ export default function BalancesTab() {
   }, [searchInput])
 
 
-
   const loadApprovals = useCallback(async () => {
     const requestScope = scope.current.generation
     if (!selectedAccountId) {
+      approvalLoadingRef.current = false
+      setApprovalLoading(false)
       setApprovalRequests(null)
       setApprovalFailed(false)
       return
     }
+    if (approvalLoadingRef.current) return
+    approvalLoadingRef.current = true
+    setApprovalLoading(true)
     try {
       const response = await api.mileage.adjustmentApprovals(selectedAccountId, 'pending')
       if (!alive.current || requestScope !== scope.current.generation) return
@@ -224,6 +291,9 @@ export default function BalancesTab() {
       if (!alive.current || requestScope !== scope.current.generation) return
       setApprovalRequests(null)
       setApprovalFailed(true)
+    } finally {
+      approvalLoadingRef.current = false
+      if (alive.current && requestScope === scope.current.generation) setApprovalLoading(false)
     }
   }, [selectedAccountId])
 
@@ -231,23 +301,45 @@ export default function BalancesTab() {
     void loadApprovals()
   }, [loadApprovals])
 
+  const manualReload = useCallback(async () => {
+    const requestGeneration = scope.current.generation
+    setManualReloading(true)
+    try {
+      await reloadAll()
+    } finally {
+      if (alive.current && requestGeneration === scope.current.generation) setManualReloading(false)
+    }
+  }, [reloadAll])
+
   const decideApproval = async (requestId: string, action: 'approve' | 'reject', reason?: string) => {
-    if (!alive.current || !canDecide.current || !selectedAccountId || approvalBusyId || loadedApprovalScope.current !== scope.current.generation) return
-    setApprovalBusyId(requestId)
+    if (!alive.current || !canDecide.current || !selectedAccountId || approvalBusy || approvalLockRef.current || loadedApprovalScope.current !== scope.current.generation) return
+    const requestAccountId = selectedAccountId
+    const lockKey = `${requestAccountId}:${requestId}`
+    if (inFlightApprovalsRef.current.has(lockKey)) return
+    const requestGeneration = scope.current.generation
+    const lockToken = {}
+    approvalLockRef.current = lockToken
+    inFlightApprovalsRef.current.add(lockKey)
+    setApprovalBusy({ id: requestId, kind: action })
     setApprovalError('')
     try {
       const response = action === 'approve'
-        ? await api.mileage.approveAdjustment(requestId, selectedAccountId)
-        : await api.mileage.rejectAdjustment(requestId, selectedAccountId, reason)
+        ? await api.mileage.approveAdjustment(requestId, requestAccountId)
+        : await api.mileage.rejectAdjustment(requestId, requestAccountId, reason)
+      if (!alive.current || requestGeneration !== scope.current.generation || requestAccountId !== latestAccountRef.current) return
       if (!response.success) throw new Error(response.error)
       setRejectTarget(null)
       setRejectReason('')
       await loadApprovals()
       await loadOverview().catch(() => {})
     } catch (caught) {
-      setApprovalError(describeApiFailure(caught, '保存'))
+      if (alive.current && requestGeneration === scope.current.generation && requestAccountId === latestAccountRef.current) {
+        setApprovalError(describeApiFailure(caught, '保存'))
+      }
     } finally {
-      setApprovalBusyId(null)
+      inFlightApprovalsRef.current.delete(lockKey)
+      if (approvalLockRef.current === lockToken) approvalLockRef.current = null
+      if (alive.current && requestGeneration === scope.current.generation && approvalLockRef.current === null) setApprovalBusy(null)
     }
   }
 
@@ -322,6 +414,7 @@ export default function BalancesTab() {
         icon={<Users size={16} aria-hidden="true" />}
         value={ready ? summary.totalMembers : null}
         unit="人"
+        loading={loading}
         detail={ready ? `マイルを持っている ${formatMileageNumber(summary.withBalanceCount)}人` : emptyValue('unknown')}
       />
       <KpiCard
@@ -330,6 +423,7 @@ export default function BalancesTab() {
         icon={<Wallet size={16} aria-hidden="true" />}
         value={ready && (!ecSource || (overview?.ecKnownCount ?? 0) > 0) ? summary.available : null}
         unit=""
+        loading={loading}
         detail={ready
           ? ecSource ? `ECと同期・取得済み ${formatMileageNumber(overview?.ecKnownCount ?? 0)} 人` : `1人あたり ${formatMileageNumber(summary.totalMembers > 0 ? Math.round((summary.available ?? 0) / summary.totalMembers) : 0)} マイル`
           : emptyValue('unknown')}
@@ -338,89 +432,70 @@ export default function BalancesTab() {
         presentation="band"
         title="直近30日 増えた"
         icon={<TrendingUp size={16} aria-hidden="true" />}
-        value={!loading && !loadError ? grantedMiles ?? 0 : null}
+        value={ready && !historyFailed ? grantedMiles : null}
         unit=""
-        detail="この30日に付いた分"
+        loading={loading || historyLoading}
+        detail={ready && historyFailed ? '集計を読み込めませんでした' : '過去30日に付いた分'}
+        onRetry={ready && historyFailed && !historyLoading ? retryHistory : undefined}
       />
       <KpiCard
         presentation="band"
         title="直近30日 減った"
         icon={<TrendingDown size={16} aria-hidden="true" />}
-        value={!loading && !loadError ? decreasedMiles ?? 0 : null}
+        value={ready && !historyFailed ? decreasedMiles : null}
         unit=""
-        detail="交換・取り消し"
+        loading={loading || historyLoading}
+        detail={ready && historyFailed ? '集計を読み込めませんでした' : '交換・取り消し'}
+        onRetry={ready && historyFailed && !historyLoading ? retryHistory : undefined}
       /></> : null}
     </KpiBand>
   )
 
-  /* 承認待ちの板（黄の地）。案内の帯のすぐ下・道具の段の上。 */
+  /* 承認待ちは共通の白い注意帯と、箱を重ねない表で示す。 */
   const approval = approvalRequests && approvalRequests.length > 0 ? (
-    <section className={styles.approval} aria-label="承認待ちのマイル変更">
-      <p className={styles.approvalTitle}>{`承認待ちのマイル変更 ${formatNumber(approvalRequests.length)} 件`}</p>
+    <>
       {approvalError ? <Notice tone="danger" message={approvalError} /> : null}
-      {approvalRequests.map((request) => (
-        <div key={request.id} className={styles.approvalRow}>
-          <div className={styles.approvalText}>
-            <span className={styles.approvalName}>
-              {`${request.friend_display_name ?? request.friend_id} に ${request.direction === 'increase' ? '+' : '−'}${formatNumber(request.amount)} マイル`}
-            </span>
-            <span className={styles.approvalSub} title={request.reason}>
-              {`${request.reason}・申請 ${request.requested_by_staff_name}（${formatMileageShortDateTime(request.created_at)}）`}
-            </span>
-          </div>
-          {canDecide.current ? (
-            <>
+      <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading={`承認待ちのマイル変更 ${formatNumber(approvalRequests.length)} 件`}>
+        <DataTable label="承認待ちの変更一覧" columnWeights={[1, 0.9, 1.1, 2]}>
+          <thead><TableHeadRow><Th>友だち</Th><Th align="right">変更</Th><Th>理由・申請</Th><Th>操作</Th></TableHeadRow></thead>
+          <tbody>{approvalRequests.map((request) => (
+            <Tr key={request.id}>
+              <Td><TruncatedText value={request.friend_display_name ?? request.friend_id} /></Td>
+              <Td align="right">{`${request.direction === 'increase' ? '+' : '−'}${formatNumber(request.amount)} マイル`}</Td>
+              <Td><TruncatedText value={request.reason} /><TruncatedText value={`申請 ${request.requested_by_staff_name}（${formatMileageShortDateTime(request.created_at)}）`} /></Td>
+              <Td>{canDecide.current ? <CardActionRow>
               <Button
                 variant="secondary"
-                disabled={approvalBusyId !== null}
+                disabled={approvalBusy !== null}
                 onClick={() => { if (!selectedAccountId || !canDecide.current || loadedApprovalScope.current !== scope.current.generation) return; setRejectScope({ id: selectedAccountId, generation: scope.current.generation }); setRejectTarget(request); setRejectReason(''); setApprovalError('') }}
               >
                 <Undo2 size={16} aria-hidden="true" /> 差し戻す
               </Button>
               <Button
                 variant="primary"
-                disabled={approvalBusyId !== null}
-                onClick={() => void decideApproval(request.id, 'approve')}
+                disabled={approvalBusy !== null}
+                busy={approvalBusy?.id === request.id && approvalBusy.kind === 'approve'}
+                busyLabel="承認中…"
+                widthReserve="idle"
+                onClick={() => decideApproval(request.id, 'approve')}
               >
                 <Check size={16} aria-hidden="true" /> 承認する
               </Button>
-            </>
-          ) : (
-            <span className={styles.approvalSub}>{ecSource ? 'EC管理のため保留しています' : overview?.balanceSource !== 'musubo' ? '管理元を確認できていません' : 'オーナーが対応します'}</span>
-          )}
-        </div>
-      ))}
-      <p className={styles.approvalNote}>{ecSource ? '切り替え前の依頼をそのまま表示しています。' : '5,000 マイル以上の変更は、申請した人とは別のオーナーが承認するまで付きません。'}</p>
-    </section>
+              </CardActionRow> : <span className={styles.approvalSub}>{ecSource ? 'EC管理のため保留しています' : overview?.balanceSource !== 'musubo' ? '管理元を確認できていません' : 'オーナーが対応します'}</span>}</Td>
+            </Tr>
+          ))}</tbody>
+        </DataTable>
+        <p className={styles.approvalNote}>{ecSource ? '切り替え前の依頼をそのまま表示しています。' : '5,000 マイル以上の変更は、申請した人とは別のオーナーが承認するまで付きません。'}</p>
+      </Notice>
+    </>
   ) : approvalFailed ? (
-    <section className={styles.approval} aria-label="承認待ちのマイル変更">
-      <p className={styles.approvalTitle}>承認待ちのマイル変更</p>
-      <p className={styles.approvalNote}>承認待ちを読み込めませんでした。依頼があるか分からない状態です。</p>
-      <div>
-        <Button onClick={() => loadApprovals()} busyLabel="処理中…">もう一度読み込む</Button>
-      </div>
-    </section>
+    <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading="承認待ちのマイル変更" message="承認待ちを読み込めませんでした。依頼があるか分からない状態です。" action={<Button variant="secondary" onClick={() => loadApprovals()} disabled={approvalLoading} busy={approvalLoading} busyLabel="読み込み中…" widthReserve="idle">もう一度読み込む</Button>} />
   ) : null
 
-  const chips = (
-    <div role="group" aria-label="状態で絞り込む" className={styles.chipGroup}>
-      <FilterChip
-        selected={withBalanceOnly}
-        icon={<CircleDot size={16} aria-hidden="true" />}
-        onChange={(selected) => { setOffset(0); setWithBalanceOnly(selected) }}
-      >
-        {`残高あり ${summary === null ? emptyValue('unknown') : formatMileageNumber(summary.withBalanceCount)}`}
-      </FilterChip>
-      {!ecSource ? <FilterChip
-        selected={pendingOnly}
-        icon={<Clock3 size={16} aria-hidden="true" />}
-        onChange={(selected) => { setOffset(0); setPendingOnly(selected) }}
-      >
-        {/* 件数は全件を読み切ったときだけ確か（読んだ頁の中だけの数と混ぜない）。 */}
-        {chipActive ? `確定待ちあり ${formatMileageNumber(pendingCount)}` : '確定待ちあり'}
-      </FilterChip> : null}
-    </div>
-  )
+  const chips: FavoriteFilterGroup = { id: 'status', heading: '状態', items: [
+    { id: 'balance', label: '残高あり', count: summary?.withBalanceCount, selected: withBalanceOnly, onSelect: () => { setOffset(0); setWithBalanceOnly(!withBalanceOnly) } },
+    ...(!ecSource ? [{ id: 'pending', label: '確定待ちあり', count: chipActive ? pendingCount : undefined, selected: pendingOnly, onSelect: () => { setOffset(0); setPendingOnly(!pendingOnly) } }] : []),
+  ] }
 
   const toolbar = (
     <ListToolbarFrame>
@@ -436,21 +511,11 @@ export default function BalancesTab() {
             if (!value) { setSearch(''); setOffset(0) }
           },
         }}
-        chips={chips}
+        chips={undefined}
         trailing={<>
-          <SavedSelect
-            value={withBalanceOnly ? 'with-balance' : pendingOnly && !ecSource ? 'pending' : 'default'}
-            options={[
-              { value: 'default', label: 'よく使う絞り込み' },
-              { value: 'with-balance', label: '残高ありのみ' },
-              ...(!ecSource ? [{ value: 'pending', label: '確定待ちありのみ' }] : []),
-            ]}
-            onChange={(value) => {
-              setOffset(0)
-              setWithBalanceOnly(value === 'with-balance')
-              setPendingOnly(value === 'pending')
-            }}
-          />
+          <FavoriteFiltersMenu groups={[chips]} onClearAll={withBalanceOnly || pendingOnly ? () => {
+            setOffset(0); setWithBalanceOnly(false); setPendingOnly(false)
+          } : undefined} />
           <PerPageSelect value={pageSize} onChange={(next) => { setOffset(0); setPageSize(next) }} />
           {/* 絵 CJlf4：件数の右に表の読み方の「？」。 */}
           <HelpTip label="表の読み方">いまの残高は使えるマイルです。「保留」は確定待ちの分です。消える予定は30日以内に期限を迎える分、最終行動は最後にマイルが動いた日です。</HelpTip>
@@ -461,7 +526,7 @@ export default function BalancesTab() {
 
   const table = (
     <div className={styles.tableWrap}>
-      <DataTable columnLayout={MILEAGE_TABLE_LAYOUT} columnSizing="controls">
+      <DataTable label="友だちの残高" columnLayout={MILEAGE_TABLE_LAYOUT} columnSizing="controls">
         <thead>
           <TableHeadRow data-table-layout="columns">
             <Th grow>友だち</Th>
@@ -509,14 +574,14 @@ export default function BalancesTab() {
     </div>
   )
 
-  const body = loading ? (
+  const body = loading && !loadError ? (
     <ListState kind="loading" title="マイルの残高を読み込んでいます" />
   ) : loadError ? (
     <StateCard
       tone="error"
       title="マイルの残高を読み込めませんでした"
       description="数の帯は「—」、道具はそのまま使える。残高の再読み込みもここから"
-      action={<RetryButton onRetry={() => void reloadAll()} />}
+      action={<RetryButton onRetry={() => reloadAll({ fromRetry: true })} />}
     />
   ) : members.length === 0 ? (
     search.trim() || chipActive ? (
@@ -545,11 +610,11 @@ export default function BalancesTab() {
       help={ecSource ? '残高とランクはECから受け取った情報です。' : '行を押すと、その人のマイルの詳細（明細・増やす／減らす）を開きます。CSV はこのページの残高を書き出します。'} explanationInset="content"
       explanation={ecSource ? 'ECと同期した残高とランクを表示しています。未連携の友だちは残高を確認できません。' : '残高は数分ごとに計算し直します。「残高を再読み込み」で今すぐ計算し直せます。'}
       actions={<div className={styles.headActions}>
-        <Button onClick={() => void reloadAll()} disabled={loading}>
+        <Button onClick={() => manualReload()} disabled={loading} busy={manualReloading} busyLabel="読み込んでいます…" widthReserve="idle">
           <RefreshCw size={16} aria-hidden="true" /> 残高を再読み込み
         </Button>
-        <Button onClick={exportCsv} disabled={members.length === 0}>
-          <Download size={16} aria-hidden="true" /> この頁の残高を CSV
+        <Button variant="secondary" onClick={exportCsv} disabled={members.length === 0}>
+          <Download size={16} aria-hidden="true" /> このページをCSVで書き出す
         </Button>
       </div>}
       stats={stats}
@@ -564,14 +629,16 @@ export default function BalancesTab() {
           tone="destructive"
           confirmLabel="差し戻す"
           cancelLabel="キャンセル"
-          busy={approvalBusyId !== null}
+          busy={approvalBusy?.kind === 'reject'}
           error={approvalError || undefined}
-          onCancel={() => { if (approvalBusyId === null) setRejectTarget(null) }}
-          onConfirm={() => { if (rejectTarget && rejectScope?.generation === scope.current.generation) void decideApproval(rejectTarget.id, 'reject', rejectReason.trim() || undefined) }}
+          onCancel={() => { if (approvalBusy === null) setRejectTarget(null) }}
+          onConfirm={() => { if (rejectTarget && rejectScope?.generation === scope.current.generation) return decideApproval(rejectTarget.id, 'reject', rejectReason.trim() || undefined) }}
         >
           {rejectScope ? <OperationTargetSummary accounts={[{ id: rejectScope.id }]} /> : null}
           <Field label="差し戻す理由"><SaveErrorField names={["rejectReason","reject_reason"]}><SharedTextArea
-              className={styles.textarea}
+              padding="inline"
+              textSize="caption"
+              lineHeight="relaxed"
               value={rejectReason}
               onChange={(event) => setRejectReason(event.target.value)}
               placeholder="例：調整の根拠となる資料を確認できませんでした"

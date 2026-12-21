@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { useListUrlValue, useListUrlJsonValue } from '@/components/shared/list-url-state'
@@ -23,7 +25,7 @@ import KpiCard from '@/components/shared/kpi-card'
 import Button from '@/components/shared/button'
 import ActionMenu from '@/components/shared/action-menu'
 import { notifyToast } from '@/components/shared/toast'
-import SegmentedControl from '@/components/shared/segmented'
+
 import ManagedFolderPanel, { managedFolderNavRows } from '@/components/shared/managed-folder-panel'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
@@ -34,7 +36,7 @@ import { api, ApiError } from '@/lib/api'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import {
   SHAPE_FILTERS,
-  nextMonthResetLabel,
+  monthLimitDetail,
   type BannerImage,
   type BannerPreset,
   type BannerProject,
@@ -49,7 +51,7 @@ import { bannerFailureMessage, monthDay, shortPresetLabel } from './words'
 import styles from './list.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { ListToolbarRow, ListToolbarSort } from '@/components/shared/list-toolbar'
+import { ListToolbarSort } from '@/components/shared/list-toolbar';
 import { formatNumber } from '@/lib/format'
 /*
  * ★V8 統括のバナー生成（Pencil  プロジェクト一覧・ 画像ライブラリ）。
@@ -102,11 +104,14 @@ function BannersInner() {
   const [presets, setPresets] = useState<BannerPreset[]>([])
   const [summaryLoading, setSummaryLoading] = useState(true)
   const [accounts, setAccounts] = useState<AccountWithStats[]>([])
+  const summaryRequest = useRef(0)
 
-  const loadSummary = useCallback(async () => {
+  const loadSummary = useCallback(async (silent = false) => {
+    const requestId = ++summaryRequest.current
     /* 形の違う応答は置かない（`stats.projects.active` で画面ごと落ちる。全ルート監査 A1）。数は「—」になる。 */
-    setSummaryLoading(true)
+    if (!silent) setSummaryLoading(true)
     const [presetRes, statsRes] = await Promise.allSettled([api.hqBanners.presets(), api.hqBanners.stats()])
+    if (requestId !== summaryRequest.current) return
     if (presetRes.status === 'fulfilled' && presetRes.value.success) {
       const data = presetRes.value.data as { presets?: unknown; usage?: BannerUsage | null }
       if (Array.isArray(data?.presets)) setPresets(data.presets as BannerPreset[])
@@ -135,8 +140,8 @@ function BannersInner() {
   const kpis = (
     <KpiBand data-design="KPIs">
       <KpiCard presentation="band" title="プロジェクト" icon={<Folder aria-hidden="true" />} value={stats ? stats.projects.active : null} unit="件" detail={summaryLoading ? '読み込んでいます' : stats ? `アーカイブ ${stats.projects.archived}` : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="今月の生成" icon={<Sparkles aria-hidden="true" />} value={usage ? usage.month.used : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `今日 ${usage.today.used}枚・1日の上限 ${usage.today.limit}枚` : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="今月の残り" icon={<Gauge aria-hidden="true" />} value={usage ? usage.month.remaining : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `上限 ${usage.month.limit}枚・${nextMonthResetLabel()} に戻る` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="今月の生成" icon={<Sparkles aria-hidden="true" />} value={usage ? usage.month.used : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `今日 ${usage.today.used}枚` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="今月の残り" icon={<Gauge aria-hidden="true" />} value={usage ? usage.month.remaining : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? monthLimitDetail(usage) : '—'} loading={summaryLoading} />
       <KpiCard presentation="band" title="アカウントへ配った画像" icon={<Send aria-hidden="true" />} value={stats ? stats.deliveredImages : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : stats ? `${stats.deliveredAccounts}アカウント` : '—'} loading={summaryLoading} />
     </KpiBand>
   )
@@ -151,7 +156,7 @@ function BannersInner() {
   }
 
   return tab === 'projects'
-    ? <ProjectsView head={head} canManage={canManage} usage={usage} archivedCount={stats?.projects.archived ?? null} onChanged={() => void loadSummary()} />
+    ? <ProjectsView head={head} canManage={canManage} usage={usage} archivedCount={stats?.projects.archived ?? null} onCreated={() => { setStats(current => current ? { ...current, projects: { ...current.projects, active: current.projects.active + 1 } } : current); void loadSummary(true) }} />
     : <LibraryView head={head} canManage={canManage} presets={presets} accounts={accounts} onChanged={() => void loadSummary()} />
 }
 
@@ -159,12 +164,12 @@ function BannersInner() {
 
 type BannerHead = { stats: React.ReactNode; tabs: React.ReactNode; explanation: string }
 
-function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
+function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
   head: BannerHead
   canManage: boolean
   usage: BannerUsage | null
   archivedCount: number | null
-  onChanged: () => void
+  onCreated: () => void
 }) {
   const saveErrors = useSaveFormErrors()
 
@@ -176,20 +181,24 @@ function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
   const [query, setQuery] = useListUrlValue('q', '')
   const [sort, setSort] = useListUrlValue<ProjectSort>('sort', 'updated')
   const [actionError, setActionError] = useState('')
+  const [refreshFailed, setRefreshFailed] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [formBusy, setFormBusy] = useState(false)
   const [formError, setFormError] = useState('')
   const requestRef = useRef(0)
+  const requestPending = useRef(false)
   const archivedMode = view === 'archived'
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (activeOnly = false, silent = false) => {
     const requestId = ++requestRef.current
-    setStatus('loading')
+    requestPending.current = true
+    if (!silent) setStatus('loading')
+    setRefreshFailed(false)
     setActionError('')
     try {
       const [projectRes, imageRes] = await Promise.all([
-        api.hqBanners.projects.list({ archived: archivedMode }),
+        api.hqBanners.projects.list({ archived: activeOnly ? false : archivedMode }),
         api.hqBanners.images.list({ limit: 100 }),
       ])
       if (requestId !== requestRef.current) return
@@ -208,7 +217,10 @@ function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
       if (requestId !== requestRef.current) return
       saveErrors.capture(caught);
 
-      setStatus(caught instanceof ApiError && caught.status === 403 ? 'forbidden' : 'error')
+      if (silent) { setRefreshFailed(true); setActionError('一覧を更新できませんでした。もう一度読み込んでください。') }
+      else setStatus(caught instanceof ApiError && caught.status === 403 ? 'forbidden' : 'error')
+    } finally {
+      if (requestId === requestRef.current) requestPending.current = false
     }
   }, [archivedMode, saveErrors])
 
@@ -224,8 +236,19 @@ function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
     try {
       const res = await api.hqBanners.projects.create({ name: input.name, description: input.description || null })
       if (!res.success) throw new Error(res.error)
+      const wasLoading = requestPending.current
+      requestRef.current += 1
+      requestPending.current = false
+      if (status === 'ready' && !wasLoading && !archivedMode) {
+        setProjects(previous => [res.data, ...previous.filter(item => item.id !== res.data.id)])
+        void load(true, true)
+      } else if (!archivedMode) {
+        void load()
+      }
+      setView('all')
+      setQuery('')
       setFormOpen(false)
-      onChanged()
+      onCreated()
       router.push(createPageReturnHref('/hq/banners', res.data.id))
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught)
@@ -297,9 +320,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
       />
     </>
   )
-  const viewFilter = (
-    <ViewChips chips={viewChips} active={view} onChange={(next) => setView((next ?? 'all') as ProjectView)} />
-  )
+  const viewFilter = viewFilterGroup({ chips: viewChips, active: view, onChange: next => setView((next ?? 'all') as ProjectView) })
 
   const body = status === 'loading' ? (
     <ListState permissionScope="hq" kind="loading" title="プロジェクトを読み込んでいます" />
@@ -310,7 +331,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
       kind="error"
       title="一覧を読み込めませんでした"
       description="通信の状態を確認して、もう一度お試しください。何度も続く場合はお問い合わせから知らせてください。"
-      onRetry={() => void load()}
+      onRetry={() => load()}
     />
   ) : projects.length === 0 ? (
     archivedMode ? (
@@ -320,15 +341,13 @@ function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
         kind="empty"
         title="まだプロジェクトがありません"
         description="案件やキャンペーンごとにプロジェクトを作り、その中で画像を生成します。作った画像はアカウントへ配れます。"
-        action={canManage ? (
-          <Button variant="primary" onClick={() => setFormOpen(true)}>
-            <Plus aria-hidden="true" className={styles.buttonIcon} />最初のプロジェクトを作る
-          </Button>
-        ) : undefined}
+        action={<PermissionGatedButton allowed={canManage} need="tenantWide" variant="primary" onClick={() => setFormOpen(true)}>
+          <Plus aria-hidden="true" className={styles.buttonIcon} />最初のプロジェクトを作る
+        </PermissionGatedButton>}
       />
     )
   ) : visible.length === 0 ? (
-    // R605: 検索・絞り込みの結果が0件。条件を外す口を付ける（作る口は出さない）。
+    // 検索・絞り込みの結果が0件のときは条件解除のボタンを出す（新規作成ボタンは出さない）。
     <ListState permissionScope="hq" kind="empty" emptyPreset="filtered" action={<Button onClick={() => { setQuery(''); setView('all') }}>条件を外す</Button>} />
   ) : (
     <ListPageCards>
@@ -361,8 +380,8 @@ function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
       toolbar={<>
         <BannerLimitNotice usage={usage} />
         <ListToolbar search={{placeholder:'プロジェクト名・説明で探す',label:'プロジェクト名・説明で探す',value:query,onChange:setQuery}}
-          filters={viewFilter} trailing={<SaveErrorField names={["sort"]}><ListToolbarSort aria-label="プロジェクトの並び順" value={sort} onChange={(value) => setSort(value as ProjectSort)} options={PROJECT_SORTS} /></SaveErrorField>} />
-        {actionError ? <Notice tone="danger" message={actionError} /> : null}
+          favoriteFilters={{ groups: [viewFilter] }} trailing={<SaveErrorField names={["sort"]}><ListToolbarSort aria-label="プロジェクトの並び順" value={sort} onChange={(value) => setSort(value as ProjectSort)} options={PROJECT_SORTS} /></SaveErrorField>} />
+        {actionError ? <Notice tone="danger" message={actionError} action={refreshFailed ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(true, true)}>もう一度読み込む</Button> : undefined} /> : null}
       </>}
     >
       {body}
@@ -382,25 +401,15 @@ function ProjectsView({ head, canManage, usage, archivedCount, onChanged }: {
 }
 
 /** 上の絞り込みの札（見る：お気に入り・状態）。もう一度押すと外れて「すべて」に戻る。 */
-function ViewChips<K extends string>({ chips, active, onChange }: {
+function viewFilterGroup<K extends string>({ chips, active, onChange }: {
   chips: Array<{ key: K; label: string; count: number | null }>
   active: string
   onChange: (next: K | null) => void
 }) {
-  return (
-    <ListToolbarRow>
-      <span className={styles.toolLabel}>見る</span>
-      <SegmentedControl
-        aria-label="見るもので絞り込む"
-        value={active}
-        onChange={(next) => onChange(next === 'all' ? null : next as K)}
-        options={[
-          { value: 'all', label: 'すべて' },
-          ...chips.map((chip) => ({ value: chip.key as string, label: chip.label, count: chip.count ?? undefined })),
-        ]}
-      />
-    </ListToolbarRow>
-  )
+  return favoriteFilterChoices({ id: 'view', label: '見るもの', value: active, defaultValue: 'all',
+    onChange: next => onChange(next === 'all' ? null : next as K),
+    options: [{ value: 'all', label: 'すべて' }, ...chips.map(chip => ({ value: chip.key as string, label: chip.label, count: chip.count ?? undefined }))],
+  })
 }
 
 /** プロジェクトのカード（絵の「プロジェクト 秋のキャンペーン」）。上に3枚、下に名前・説明・枚数と更新。 */
@@ -647,7 +656,7 @@ function LibraryView({ head, canManage, presets, accounts, onChanged }: {
       kind="error"
       title="一覧を読み込めませんでした"
       description="通信の状態を確認して、もう一度お試しください。何度も続く場合はお問い合わせから知らせてください。"
-      onRetry={() => void load()}
+      onRetry={() => load()}
     />
   ) : images.length === 0 ? (
     query || shape || view !== 'all'
@@ -696,15 +705,13 @@ function LibraryView({ head, canManage, presets, accounts, onChanged }: {
       pagination={images.length > 0 && status === 'ready' ? pager : undefined}
       toolbar={<>
         <ListToolbar search={{placeholder:'テキスト・指示で探す',label:'テキスト・指示で探す',value:query,onChange:(value)=>{setQuery(value);resetPage()}}}
-          filters={<><ViewChips chips={viewChips} active={view} onChange={(next) => selectView((next ?? 'all') as LibraryView)} /><SegmentedControl
-            aria-label="用途"
-            value={shape ?? 'all'}
-            onChange={(next) => { setShape(next === 'all' ? null : next as ShapeFilter); resetPage() }}
-            options={[
-              { value: 'all', label: 'すべて' },
-              ...SHAPE_FILTERS.map((item) => ({ value: item.key as string, label: item.label })),
-            ]}
-          /></>} />
+          favoriteFilters={{ groups: [
+            viewFilterGroup({ chips: viewChips, active: view, onChange: next => selectView((next ?? 'all') as LibraryView) }),
+            favoriteFilterChoices({ id: 'shape', label: '用途', value: shape ?? 'all', defaultValue: 'all',
+              onChange: next => { setShape(next === 'all' ? null : next as ShapeFilter); resetPage() },
+              options: [{ value: 'all', label: 'すべて' }, ...SHAPE_FILTERS.map(item => ({ value: item.key as string, label: item.label }))],
+            }),
+          ] }} />
         {actionError ? <Notice tone="danger" message={actionError} /> : null}
       </>}
     >

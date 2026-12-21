@@ -1,5 +1,5 @@
 import { getAccountSetting, getAccountSettings, getVersionedAccountSetting } from '@line-crm/db';
-import { MENU_SECTION_LABELS, RESTAURANT_MENU_LAYOUT, RESTAURANT_OPTIONAL_ITEM_IDS, expectedMenuItemOrder, expectedRestaurantMenuItemOrder, isMenuSectionId, type FeatureId } from '@line-crm/shared';
+import { MENU_SECTION_LABELS, REQUIRED_FEATURE_IDS, RESTAURANT_MENU_LAYOUT, RESTAURANT_OPTIONAL_ITEM_IDS, expectedMenuItemOrder, expectedRestaurantMenuItemOrder, isMenuSectionId, type FeatureId } from '@line-crm/shared';
 
 import { accountFeatureAvailabilityMap } from '../services/feature-enforcement.js';
 import { cleanStringArray, cleanItemOrder } from './feature-settings-definition-collect-feature-impact.js';
@@ -55,6 +55,12 @@ function cleanItemOrderStrict(
   return cleaned;
 }
 
+/** 消せない機能は、保存値がオフでもオンとして返す（保存値そのものは書き換えない）。 */
+function withRequiredFeaturesOn(features: Record<string, boolean>): Record<string, boolean> {
+  for (const featureId of REQUIRED_FEATURE_IDS) features[featureId] = true;
+  return features;
+}
+
 export async function loadLegacyFeatureSettings(
   db: D1Database,
   accountId: string,
@@ -87,13 +93,14 @@ export async function loadLegacyFeatureSettings(
   } catch {
     sidebarItemOrder = null;
   }
-  return { features, sidebarOrder, sidebarItemOrder, favoriteItemIds: [], restaurantHiddenItemIds: [] };
+  return { features: withRequiredFeaturesOn(features), sidebarOrder, sidebarItemOrder, favoriteItemIds: [], restaurantHiddenItemIds: [] };
 }
 
 export async function loadFeatureSettings(
   db: D1Database,
   accountId: string,
   restaurantEnabled: boolean,
+  enabledByStyle = false,
 ): Promise<FeatureSettingsState> {
   const saved = await getVersionedAccountSetting<FeatureSettingsData>(
     db,
@@ -101,10 +108,9 @@ export async function loadFeatureSettings(
     FEATURE_SETTINGS_BUNDLE_KEY,
   );
   if (!saved) {
-    return {
-      ...(await loadLegacyFeatureSettings(db, accountId, restaurantEnabled)),
-      version: 0,
-    };
+    const legacy = await loadLegacyFeatureSettings(db, accountId, restaurantEnabled);
+    if (enabledByStyle) legacy.features.restaurant_test = true;
+    return { ...legacy, version: 0 };
   }
 
   const features: Record<string, boolean> = {};
@@ -114,9 +120,10 @@ export async function loadFeatureSettings(
       ? false
       : typeof value === 'boolean' ? value : featureIsEnabled(null, key);
   }
+  if (enabledByStyle) features.restaurant_test = true;
   return {
     version: saved.version,
-    features,
+    features: withRequiredFeaturesOn(features),
     sidebarOrder: cleanStringArray(saved.data.sidebarOrder) ?? null,
     sidebarItemOrder: cleanItemOrder(saved.data.sidebarItemOrder) ?? null,
     favoriteItemIds: cleanStringArray(saved.data.favoriteItemIds) ?? [],
@@ -129,10 +136,11 @@ export async function loadFeatureVisibility(
   db: D1Database,
   accountId: string,
   restaurantEnabled: boolean,
+  enabledByStyle = false,
 ): Promise<FeatureVisibilityData> {
   // 専用カタログは設定束と独立して読めるため先に並列で投げる。
   const [state, specializedRaw] = await Promise.all([
-    loadFeatureSettings(db, accountId, restaurantEnabled),
+    loadFeatureSettings(db, accountId, restaurantEnabled, enabledByStyle),
     getAccountSetting(db, accountId, SPECIALIZED_CATALOG_KEY),
   ]);
   const featureStates = await accountFeatureAvailabilityMap(db, accountId, state.features);

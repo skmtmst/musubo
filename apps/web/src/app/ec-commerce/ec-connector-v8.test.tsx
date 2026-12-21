@@ -8,7 +8,7 @@
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,6 +16,7 @@ const staffMe = vi.hoisted(() => vi.fn())
 const ecOverview = vi.hoisted(() => vi.fn())
 const ecIdentities = vi.hoisted(() => vi.fn())
 const ecConnectorRead = vi.hoisted(() => vi.fn())
+const ecConnectorSave = vi.hoisted(() => vi.fn())
 const featureVisibility = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
@@ -30,7 +31,8 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         ...actual.api.ecCommerce,
         overview: ecOverview,
         operationIdentityCandidates: ecIdentities,
-        connector: Object.assign(ecConnectorRead, { read: ecConnectorRead }),
+        connector: Object.assign(ecConnectorRead, { read: ecConnectorRead, save: ecConnectorSave }),
+        updateConnector: ecConnectorSave,
       },
     },
   }
@@ -60,8 +62,8 @@ vi.mock('@/components/shell/page-chrome', async () => ({ ...(await import('@/tes
 import EcCommerceScreen from '@/v8/settings/ec-commerce/screen'
 const EcConnectorV8 = () => <EcCommerceScreen tab="connector" />
 
+// happy-dom ではCSSモジュールの色直書き・box-shadowを計測できないためCSSのみ静的確認を残す。
 const v8css = readFileSync(join(process.cwd(), 'src/v8/settings/ec-commerce/connector.module.css'), 'utf8')
-const v8tsx = readFileSync(join(process.cwd(), 'src/v8/settings/ec-commerce/screen.tsx'), 'utf8')
 
 let host: HTMLDivElement
 let root: Root
@@ -95,7 +97,7 @@ beforeEach(() => {
       connector: {
         id: 'c1',
         provider: 'ec_cube',
-        shopDomain: 'https://shop.nen.example',
+        shopDomain: 'shop.nen.example',
         status: 'connected',
         secretConfigured: true,
         secretLastFour: 'a3F9',
@@ -149,19 +151,27 @@ describe('V8-B つなぎ先（iLJmw）', () => {
     expect(document.body.textContent).toContain('権限')
   })
 
-  it('読み上げ: つなぎ先の知らせの失敗は alert・成功は status で出す', () => {
-    const panel = readFileSync(join(process.cwd(), 'src/v8/settings/ec-commerce/connector.tsx'), 'utf8')
-    expect(panel).toContain("role={notice.tone === 'success' ? 'status' : 'alert'}")
+  it('読み上げ: つなぎ先の保存失敗時は alert ロールで知らせを出す', async () => {
+    ecConnectorSave.mockReset().mockRejectedValueOnce(new Error('save failed'))
+    await renderV8()
+    const pauseBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('取り込みを止める')) as HTMLButtonElement
+    expect(pauseBtn).toBeTruthy()
+    await act(async () => { pauseBtn.click() })
+    await flush()
+    const saveBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('設定を保存する')) as HTMLButtonElement
+    expect(saveBtn).toBeTruthy()
+    await act(async () => { saveBtn.click() })
+    await flush()
+    expect(ecConnectorSave).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role="alert"]')).not.toBeNull()
   })
 
-  it('V8 の決まり（layer・色直書きなし・準備中なし）を守る', async () => {
+  it('色直書きなし・準備中なし・設定枠と板ノードIDを守る', async () => {
     await renderV8()
-    expect(v8tsx).toContain('SbSettingsScreen')
     expect(v8css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
     expect(v8css).not.toMatch(/box-shadow\s*:/)
-    expect(v8tsx).toMatch(/(?:data-design-node|boardId)=/)
     expect(document.querySelector('[data-design-node="iLJmw"]'), '板側の目印が1つある').toBeTruthy()
     expect(document.querySelectorAll('[data-design-node="iLJmw"]').length, '画面と中の板を識別する').toBe(2)
-    expect(v8tsx).not.toContain('準備中')
+    expect(document.body.textContent).not.toContain('準備中')
   })
 })

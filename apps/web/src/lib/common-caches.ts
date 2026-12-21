@@ -3,6 +3,8 @@ import { clearFeatureSettingsCache } from './feature-settings-cache'
 import { clearFeatureVisibilityCache } from './feature-visibility-cache'
 import { clearLineAccountsCache } from './line-accounts-cache'
 import { clearOperatorsCache } from './operators-cache'
+import { clearTabReadSnapshots } from './tab-read-snapshot'
+import { clearDeviceReadSnapshots } from './device-read-snapshot'
 
 /*
  * タブ内で使い回している共通の答えを、まとめて捨てる口。
@@ -20,4 +22,6 @@ export function clearCommonCaches(): void {
   clearFeatureVisibilityCache()
   clearLineAccountsCache()
   clearOperatorsCache()
+  clearTabReadSnapshots()
+  clearDeviceReadSnapshots()
 }

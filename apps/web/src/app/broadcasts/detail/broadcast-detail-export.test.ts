@@ -29,4 +29,13 @@ describe('一斉配信の結果CSV', () => {
 
     expect(csv).toContain('"予約","予約済み","—","0","0","—","—","—","—"')
   })
+
+  it('A34: 対象人数を確かめられないときは0ではなく未確定と書く', () => {
+    const csv = broadcastDetailCsv({
+      title: '下書き', status: 'draft', sentAt: null, scheduledAt: null,
+      totalCount: null, successCount: 0, delivered: null, uniqueImpression: null, uniqueClick: null,
+    }, format)
+
+    expect(csv).toContain('"下書き","下書き","—","未確定（送る前に確認）","0","—","—","—","—"')
+  })
 })

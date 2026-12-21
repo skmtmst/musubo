@@ -1,3 +1,4 @@
+import { encodePathSegment } from '../path.js'
 import type { HttpClient } from '../http.js'
 import type {
   ApiResponse,
@@ -21,7 +22,7 @@ export class FormsResource {
   }
 
   async get(id: string, params?: { accountId?: string }): Promise<Form> {
-    const res = await this.http.get<ApiResponse<Form>>(this.scopedPath(`/api/forms/${id}`, params))
+    const res = await this.http.get<ApiResponse<Form>>(this.scopedPath(`/api/forms/${encodePathSegment(id)}`, params))
     return res.data
   }
 
@@ -31,19 +32,19 @@ export class FormsResource {
   }
 
   async update(id: string, input: UpdateFormInput, params?: { accountId?: string }): Promise<Form> {
-    const res = await this.http.put<ApiResponse<Form>>(this.scopedPath(`/api/forms/${id}`, params), input)
+    const res = await this.http.put<ApiResponse<Form>>(this.scopedPath(`/api/forms/${encodePathSegment(id)}`, params), input)
     return res.data
   }
 
   async delete(id: string, params?: { accountId?: string; expectedRevision?: number }): Promise<void> {
-    const path = this.scopedPath(`/api/forms/${id}`, params)
+    const path = this.scopedPath(`/api/forms/${encodePathSegment(id)}`, params)
     const query = params?.expectedRevision === undefined ? '' : `${path.includes('?') ? '&' : '?'}expected_revision=${params.expectedRevision}`
     await this.http.delete(`${path}${query}`)
   }
 
   async getSubmissions(formId: string, params?: { accountId?: string }): Promise<FormSubmission[]> {
     const res = await this.http.get<ApiResponse<FormSubmission[]>>(
-      this.scopedPath(`/api/forms/${formId}/submissions`, params),
+      this.scopedPath(`/api/forms/${encodePathSegment(formId)}/submissions`, params),
     )
     return res.data
   }

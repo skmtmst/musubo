@@ -40,7 +40,7 @@ const response = (id: string, enabled: boolean) => ({ success: true, data: [pers
 beforeEach(() => {
   state.account = 'account-a'; state.tab = 'roles'; state.members.mockReset(); state.fetch.mockReset()
   verifiedStaffRole('owner')
-  state.fetch.mockImplementation(async (path: string) => ({ success: true, data: path.endsWith('/policy')
+  state.fetch.mockImplementation(async (path: string) => ({ success: true, data: path === '/api/auth/trusted-logins' ? [] : path.endsWith('/policy')
     ? { required: false, canEdit: true, registered: 5, total: 7 }
     : { enabledAt: null, remaining: 0, total: 8, canEdit: false } }))
 })

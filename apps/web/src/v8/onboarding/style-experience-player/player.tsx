@@ -25,9 +25,6 @@ const PANES_DESIGN_WIDTH = 800
 const STACK_BELOW = 1052
 /** 右の 2 画面のいちばん小さい文字（11px）が、縮めても 10px を下回らない割合。下回る幅では縦に積む。 */
 const MIN_SCALE = 10 / 11
-/** スマホ枠の幅（--sxp-phone-w）と、右の 2 画面との間（--polish-space-section）。 */
-const PHONE_WIDTH = 330
-const PANES_GAP = 24
 /** 撮影台で日付をそろえる日（日本時間）。 */
 const RECORD_BASE = '2026-11-02T09:00:00+09:00'
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨'
@@ -57,7 +54,12 @@ function useStageScale(rootRef: React.RefObject<HTMLElement | null>) {
       if (!width) return
       // 並べた時は、右の 2 画面の器の幅を設計の幅で割る。積んだ時は縮めない。
       // 器の幅は並べた時の幅で求める（積んでいる間は右の器が全幅になるため、器の幅からスマホ枠と間を引く）。
-      const panesWidth = width - PHONE_WIDTH - PANES_GAP
+      const phone = root.querySelector<HTMLElement>('[data-pane="phone"]')
+      const frame = phone?.parentElement
+      if (!phone || !frame) return
+      const gap = parseFloat(getComputedStyle(frame).columnGap) || 0
+      const phoneWidth = parseFloat(getComputedStyle(root).getPropertyValue('--v8-line-preview-width')) || phone.getBoundingClientRect().width
+      const panesWidth = width - phoneWidth - gap
       const fitted = Math.min(1, panesWidth / PANES_DESIGN_WIDTH)
       const stacked = width < STACK_BELOW || fitted < MIN_SCALE
       const scale = stacked ? 1 : fitted
@@ -73,11 +75,17 @@ export function StyleExperiencePlayer({ accountName, script, style, onStyleChang
   const rootRef = useRef<HTMLElement>(null)
   const full = variant === 'full'
   // 全部版は右の画面がそろったスタイルだけを回す（教室は LIFF の描く部分の切り出しの後）。
-  const rotation = useMemo(() => script.order.filter((name) => !full || script.styles[name].scenes.every((scene) => scene.board)), [script, full])
+  const rotation = useMemo(() => script.order.filter((name) => {
+    const scenes = script.styles[name]?.scenes
+    if (!scenes?.length) return false
+    return !full || scenes.every((scene) => scene.board)
+  }), [script, full])
   const tabs = useMemo(() => script.tabs.filter((tab) => tab.styles.some((name) => rotation.includes(name))), [script, rotation])
+  const tabValue = (tab: StyleExperienceScript['tabs'][number]) => tab.styles.find((name) => rotation.includes(name)) ?? tab.styles[0]
   const { position, scene, running, reduced, manual, userPaused, togglePause, goToStep, selectStyle } = useStyleExperienceAutoplay({
     script, style, onStyleChange, rotation, repeatStyle: switcher === 'external', rootRef,
   })
+  const activeTab = tabs.find((tab) => tab.styles.includes(position.style))
   const { scale, stacked } = useStageScale(rootRef)
   const [base] = useState(() => (record ? new Date(RECORD_BASE) : new Date()))
   const sampleLook = script.styles[position.style]
@@ -90,8 +98,8 @@ export function StyleExperiencePlayer({ accountName, script, style, onStyleChang
     <section ref={rootRef} className={styles.root} aria-label="スタイル体験の見本" data-style-experience={position.style} data-variant={variant} data-layout={stacked ? 'stacked' : 'row'} data-reduced-motion={reduced || undefined}
       style={{ '--sxp-scale': scale } as CSSProperties}>
       {switcher === 'segmented' ? <>
-        <SegmentedControl aria-label="見るスタイル" value={tabs.find((tab) => tab.styles.includes(position.style))?.styles[0] ?? position.style}
-          onChange={(value) => selectStyle(value)} options={tabs.map((tab) => ({ value: tab.styles.find((name) => rotation.includes(name)) ?? tab.styles[0], label: tab.label }))} />
+        <SegmentedControl aria-label="見るスタイル" value={activeTab ? tabValue(activeTab) : position.style}
+          onChange={(value) => selectStyle(value)} options={tabs.map((tab) => ({ value: tabValue(tab), label: tab.label }))} />
         <CanList look={look} />
       </> : null}
       <KpiValueMotionProvider scope={`style-experience:${position.style}`}>

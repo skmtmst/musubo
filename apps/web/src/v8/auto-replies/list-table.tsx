@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 
 import { type ActionMenuItem } from '@/components/shared/action-menu'
@@ -8,6 +10,8 @@ import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import DetailPanel from '@/components/shared/detail-panel'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import EmptyList from '@/components/shared/empty-list'
 import { emptyValue } from '@/components/shared/empty-value'
 import { type FolderDotFolder } from '@/components/shared/folder-dot'
@@ -18,7 +22,6 @@ import { RovingTbody } from '@/components/shared/row-roving'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { DelayedSkeleton, ListSkeleton } from '@/components/shared/skeleton'
 import StatusBadge from '@/components/shared/status-badge'
-import SharedStatusPill from '@/components/shared/status-pill'
 import { DataTable,NameCell,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TagOverflow from '@/components/shared/tag-overflow'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -32,6 +35,8 @@ import styles from './list.module.css'
 import { conditionChips,LOAD_STATE_WORDS,responseTypeWord,stopNote,templateWord,triggerSummary,type LoadState } from './words'
 
 type RenderAutoReplyListContext = {
+  activeAccountName?: string | null
+  tokenNames?: InsertTokenNames
   allOnPageSelected: boolean
   canEdit: boolean
   canRunList: () => boolean
@@ -44,7 +49,8 @@ type RenderAutoReplyListContext = {
   duplicateFeedback: { highlightedId: string | null; clear(): void; mark(sourceId: string, copyId: string): void; order<T extends { id: string; }>(rows: readonly T[], allRows?: readonly T[]): readonly T[]; }
   filterActive: boolean
   folderDotOf: (r: { folderId: string | null; }) => FolderDotFolder | null
-  goEdit: (id: string) => void
+  goEdit: (id: string, trackTransition?: boolean) => Promise<void>
+  goRuns: (id: string) => Promise<void>
   items: AutoReply[]
   keyboardMove: (id: string, direction: -1 | 1) => void
   liveOrder: { shown: readonly AutoReply[]; overId: string | null; enter: (id: string) => void; dropTarget: (fallback: string) => string; reset: () => void; }
@@ -52,6 +58,8 @@ type RenderAutoReplyListContext = {
   loadError: unknown
   moveNotice: string
   narrow: boolean
+  navigatingEdit: boolean
+  navigatingRuns: boolean
   openMenuId: string | null
   openMove: (ids: string[]) => void
   panelId: string | null
@@ -89,7 +97,11 @@ type RenderAutoReplyListContext = {
   visibleLoadState: LoadState
 }
 
-export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState }: RenderAutoReplyListContext) {
+function validCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState }: RenderAutoReplyListContext) {
   return <DelayedSkeleton loading={visibleLoadState === 'loading'} skeleton={
     <div className={styles.tableWrap} aria-busy="true" aria-label="読み込んでいます">
       <ListSkeleton rows={4} columns={narrow ? 3 : 4} />
@@ -100,7 +112,7 @@ export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lo
           : isForbiddenOrRateLimited(loadError)
             ? LOAD_STATE_WORDS.error.note
             : '登録したルールは消えていません。数の帯は「—」、道具はそのまま使えます（条件を変えてから試し直せる）。'} data-design-node="G8i4xP" action={<>{visibleLoadState === 'error' && (
-        <Button type="button" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>
+        <Button type="button" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>
       )}</>} />
   ) : sortedItems.length === 0 ? (
     /* 空の一覧にも同じ作成操作を残し、未知は理由なしで止める。 */
@@ -150,7 +162,9 @@ export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lo
           <RovingTbody reorderKey={duplicateFeedback.order(liveOrder.shown, items).map((r) => r.id).join(',')}>
             {duplicateFeedback.order(liveOrder.shown, items).map((r, saveFieldIndex) => {
               const name = displayName(r)
-              const conflicts = r.conflictAttentionCount ?? 0
+              const conflicts = validCount(r.conflictAttentionCount) ? r.conflictAttentionCount : 0
+              const periodCount = validCount(r.hits?.period) ? r.hits.period : null
+              const totalCount = validCount(r.hits?.total) ? r.hits.total : null
               const actions = actionSummary(r)
               const tpl = templateWord(
                 r.templateId,
@@ -197,7 +211,7 @@ export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lo
                   <NameCell name={<div className={styles.nameRow}>
                       <>
                         {canEdit ? <RowNameLink
-                          href={`/auto-replies/edit?id=${r.id}`}
+                          href={`/auto-replies/edit?id=${encodeURIComponent(r.id)}`}
 
                           className={styles.cellTitle}
                           onClick={(event) => {
@@ -225,17 +239,19 @@ export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lo
                     </span>
                   </Td>
                   {!narrow && (
-                    <Td
+                    <Td align="right"
                       className={styles.countCell}
-                      title={`今月 ${r.hits?.period ?? emptyValue('unknown')}回 ／ 累計 ${r.hits?.total ?? emptyValue('unknown')}回`}
+                      title={`今月 ${periodCount === null ? emptyValue('unknown') : formatNumber(periodCount)}回 ／ 累計 ${totalCount === null ? emptyValue('unknown') : formatNumber(totalCount)}回`}
                     >
                       {/* 数えられていないものを 0 と書かない。0 は「当たらなかった」の意味。 */}
-                      <div className={styles.countMain}>{r.hits?.period ?? emptyValue('unknown')}<span className={styles.kpiUnit}>回</span></div>
-                      <div className={styles.countSub}>{`累計 ${r.hits?.total == null ? emptyValue('unknown') : formatNumber(r.hits.total)}回`}</div>
+                      <div className={styles.countMain}>
+                        {periodCount === null ? emptyValue('unknown') : formatNumber(periodCount)}<span className={styles.kpiUnit}>回</span>
+                      </div>
+                      <div className={styles.countSub}>{`累計 ${totalCount === null ? emptyValue('unknown') : formatNumber(totalCount)}回`}</div>
                     </Td>
                   )}
                   <Td>
-                    <SharedStatusPill tone={r.isActive ? 'success' : 'neutral'} title={stopNote(r) ?? undefined}>{r.isActive ? '有効' : '停止中'}</SharedStatusPill>
+                    <StatusBadge tone={r.isActive ? 'success' : 'neutral'} title={stopNote(r) ?? undefined}>{r.isActive ? '有効' : '停止中'}</StatusBadge>
                       {conflicts > 0 && (
                         <button
                           type="button"
@@ -285,29 +301,33 @@ export function renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lo
           const name = displayName(panelRow)
           const trigger = triggerSummary(panelRow)
           const canToggle = panelRow.isActive || panelRow.lifecycleStatus !== 'draft'
+          const panelPeriod = validCount(panelRow.hits?.period) ? panelRow.hits.period : null
+          const panelTotal = validCount(panelRow.hits?.total) ? panelRow.hits.total : null
+          const hasPrev = panelIndex > 0 && panelIndex < items.length
+          const hasNext = panelIndex >= 0 && panelIndex < items.length - 1
+          const linkedTemplate = panelRow.templateId ? templateById.get(panelRow.templateId) : undefined
+          const replyMessageType = linkedTemplate?.messageType ?? panelRow.responseType
+          const replyMessageContent = linkedTemplate?.messageContent ?? panelRow.responseContent
           return (
             <DetailPanel
               open
               title={name}
               description={trigger.text}
               onClose={() => setPanelId(null)}
-              onPrev={panelIndex > 0 ? () => setPanelId(items[panelIndex - 1].id) : undefined}
-              onNext={
-                panelIndex < items.length - 1 ? () => setPanelId(items[panelIndex + 1].id) : undefined
-              }
-              hasPrev={panelIndex > 0}
-              hasNext={panelIndex < items.length - 1}
-              actions={{primary: <Button variant="primary" onClick={() => goEdit(panelRow.id)}>
+              onPrev={hasPrev ? () => setPanelId(items[panelIndex - 1].id) : undefined}
+              onNext={hasNext ? () => setPanelId(items[panelIndex + 1].id) : undefined}
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              actions={{primary: <Button variant="primary" busy={navigatingEdit} busyLabel="移動中…" widthReserve="idle" onClick={() => goEdit(panelRow.id, true)}>
                     開く
                   </Button>,
 secondary: <Button
                     variant="secondary"
-                    onClick={() =>
-                      withViewTransition(() => {
-                        router.push(`/auto-replies/runs?id=${panelRow.id}`)
-                      })
-                    }
-                   busyLabel="移動中…">
+                    busy={navigatingRuns}
+                    busyLabel="移動中…"
+                    widthReserve="idle"
+                    onClick={() => goRuns(panelRow.id)}
+                   >
                     実行結果を見る
                   </Button>,
 menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedReason": lockedReason, onSelect: () => {
@@ -322,15 +342,15 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
                       setPanelId(null)
                       requestDelete(panelRow)
                     }}]}}
-             status={<SharedStatusPill tone={panelRow.isActive ? 'success' : 'neutral'} title={stopNote(panelRow) ?? undefined}>{panelRow.isActive ? '有効' : '停止中'}</SharedStatusPill>}>
-<DetailContent><DetailField label="きっかけ"><p title={trigger.title}>{trigger.text}</p><TagOverflow label="すべての応答条件">{conditionChips(panelRow).map((label) => <span key={label} className={styles.condChip} title={label}>{label}</span>)}</TagOverflow></DetailField><DetailField label="応答した回数">今月 {panelRow.hits?.period ?? emptyValue('unknown')}回・累計 {panelRow.hits?.total ?? emptyValue('unknown')}回</DetailField></DetailContent>
+             status={<StatusBadge tone={panelRow.isActive ? 'success' : 'neutral'} title={stopNote(panelRow) ?? undefined}>{panelRow.isActive ? '有効' : '停止中'}</StatusBadge>}>
+<DetailContent><PreviewFirst preview={<>{panelRow.responseType !== 'silent' ? <DetailField label="LINEでの見え方"><MessagePhonePreview compact title={null} accountName={activeAccountName} messageType={replyMessageType} messageContent={replyMessageContent} tokenNames={tokenNames} /></DetailField> : null}</>}><DetailField label="きっかけ"><p title={trigger.title}>{trigger.text}</p><TagOverflow label="すべての応答条件">{conditionChips(panelRow).map((label, index) => <span key={`${label}-${index}`} className={styles.condChip} title={label}>{label}</span>)}</TagOverflow></DetailField><DetailField label="応答した回数">今月 {panelPeriod === null ? emptyValue('unknown') : formatNumber(panelPeriod)}回・累計 {panelTotal === null ? emptyValue('unknown') : formatNumber(panelTotal)}回</DetailField></PreviewFirst></DetailContent>
 </DetailPanel>
           )
         })()}
 
       {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
       {selectedCount > 0 ? (
-        <BulkBar count={selectedCount} total={sortedItems.length} onSelectAll={() => setSelectedIds(new Set(sortedItems.map(item => item.id)))} onClear={clearSelection}><Button
+        <BulkBar filtered={filterActive} count={selectedCount} total={sortedItems.length} onSelectAll={() => setSelectedIds(new Set(sortedItems.map(item => item.id)))} onClear={clearSelection}><Button
             type="button"
             variant="secondary"
             disabled={!canEdit || stoppableIds.length === 0}
@@ -364,12 +384,10 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
             variant="secondary"
             disabled={!canEdit}
             lockedReason={lockedReason}
-            onClick={() => openMove([...selectedIds])}
+            onClick={() => { if (!canRunList()) return; openMove([...selectedIds]) }}
           >
             <FolderIcon size={16} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
             フォルダへ移す
-          </Button><Button type="button" variant="secondary" onClick={() => setSelectedIds(new Set())}>
-            選択を外す
           </Button></BulkBar>
       ) : null}
     </>

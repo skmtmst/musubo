@@ -1,5 +1,7 @@
 'use client'
 
+import PagePending from '@/components/templates/page-pending'
+
 import Link from '@/components/shared/list-navigation'
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import {
@@ -16,6 +18,7 @@ import TopBar from '@/components/shared/top-bar'
 import { PageChromeProvider, usePageChrome } from '@/components/shell/page-chrome'
 import SidebarUserMenu from '@/components/shared/sidebar-user-menu'
 import SidebarVersion from '@/components/layout/sidebar-version'
+import NewVersionNotice from '@/components/shell/new-version-notice'
 import OpsBrand from './ops-brand'
 import { SIDEBAR_AUTO_COLLAPSE_BELOW } from '@/components/layout/sidebar-collapse'
 import { humanizeErrorText } from '@/components/shared/human-error-text'
@@ -47,13 +50,24 @@ export const OPS_MENU: Array<{ href: string; label: string; icon: typeof LayoutD
   { href: '/ops/audit', label: '監査ログ', icon: ScrollText },
 ]
 
+function normalizeOpsPath(pathname: string): string {
+  const withoutQuery = pathname.split(/[?#]/)[0] ?? ''
+  const trimmed = withoutQuery.replace(/\/+$/, '')
+  return trimmed || '/'
+}
+
+function pathMatches(cleanPath: string, href: string): boolean {
+  return cleanPath === href || cleanPath.startsWith(`${href}/`)
+}
+
 /** 道から画面名を引く（パンくずの最後の段）。 */
 export function opsTitleForPath(pathname: string): string {
+  const clean = normalizeOpsPath(pathname)
+  if (pathMatches(clean, '/ops/tenants/detail')) return '契約先の詳細'
+  if (pathMatches(clean, '/ops/applications/detail')) return '申込アカウント › 詳細'
   const all = [...OPS_MENU, { href: '/ops/members', label: 'メンバー管理' }, { href: '/ops/invite', label: 'メンバーの招待' }, { href: '/ops/two-factor', label: '二段階認証' }]
-  const hit = all.filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+  const hit = all.filter((item) => pathMatches(clean, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0]
-  if (pathname.startsWith('/ops/tenants/detail')) return '契約先の詳細'
-  if (pathname.startsWith('/ops/applications/detail')) return '申込アカウント › 詳細'
   return hit?.label ?? ''
 }
 
@@ -95,8 +109,13 @@ function OpsShellFrame({
   }, [])
   useEffect(() => { setDrawer(false) }, [pathname])
 
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`)
+  const cleanPath = normalizeOpsPath(pathname)
+  const isActive = (href: string) => pathMatches(cleanPath, href)
   const title = opsTitleForPath(pathname)
+  const subTitle = pageChrome.title?.trim() ?? ''
+  const topBarTitle = title
+    ? `運営 › ${title}${subTitle && subTitle !== title ? ` › ${subTitle}` : ''}`
+    : subTitle ? `運営 › ${subTitle}` : '運営'
 
   const menu = (
     <>
@@ -129,14 +148,6 @@ function OpsShellFrame({
         <ShieldCheck aria-hidden="true" />
         {collapsed && !drawer ? <span className="sr-only">操作は記録されます</span> : <span>操作は記録されます</span>}
       </p>
-      {!me ? (
-        <div className={nav.settingsEntry}>
-          <p className={styles.meNote} role="status">
-            {humanizeErrorText(meError || '担当者を読み込んでいます')}
-            {meError ? <button type="button" onClick={onRetryMe} className={styles.meRetry}>もう一度</button> : null}
-          </p>
-        </div>
-      ) : null}
       <div className={nav.collapseHide}><SidebarVersion /></div>
       <SidebarUserMenu name={me?.name || '—'} role="運営" collapsed={collapsed && !drawer} pathname={pathname} items={[
         { id: 'members', label: 'メンバー管理', href: '/ops/members' },
@@ -174,7 +185,7 @@ function OpsShellFrame({
         <div className={`${shellStyles.side} ${styles.side}`}>
           <div className="hidden xl:block v8-topbar-wrap">
             <TopBar
-              title={title ? `運営 › ${title}${pageChrome.title ? ` › ${pageChrome.title}` : ''}` : '運営'}
+              title={topBarTitle}
               manualHref={null}
               accounts={[{ id: 'ops', label: '運営コンソール', mark: 'm' }]}
               selectedAccountId="ops"
@@ -190,7 +201,9 @@ function OpsShellFrame({
             />
           </div>
           <main id="ops-main" tabIndex={-1} className={shellStyles.main}>
-            <div className={shellStyles.content} data-content-layout="ops">{children}</div>
+            {/* 新しいバージョンの案内と、画面を移った時の自動の再読み込み。店・統括の外枠と同じ部品。 */}
+            <NewVersionNotice className={shellStyles.securityNotice} />
+            <div className={shellStyles.content} data-content-layout="ops">{!me && meError ? <PagePending title={title || '運営コンソール'} failed description={humanizeErrorText(meError)} onRetry={onRetryMe} /> : children}</div>
           </main>
         </div>
       </div>

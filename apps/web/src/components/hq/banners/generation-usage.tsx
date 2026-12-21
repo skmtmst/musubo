@@ -14,11 +14,8 @@ import styles from './generation-panel.module.css';
  */
 export function UsageBars({ usage, heading, v8Layout }: { usage: BannerUsage | null; heading?: boolean; v8Layout?: boolean }) {
   if (!usage) return null
-  if (usage.blocked || usage.paused || usage.month.remaining <= 0 || usage.today.remaining <= 0) return null
-  const rows = [
-    { label: '今月', bucket: usage.month },
-    { label: '今日', bucket: usage.today },
-  ]
+  if (usage.blocked || usage.paused || usage.month.remaining <= 0) return null
+  const rows = [{ label: '今月', bucket: usage.month }]
   return (
     <div data-design-node="iMnph-usage" className={v8Layout ? 'flex flex-col gap-2 rounded-control bg-canvas-sunken p-3' : 'flex flex-col gap-1.5'}>
       {heading ? <p className={v8Layout ? styles.v8Caption : "text-caption font-semibold text-ink"}>利用量</p> : null}

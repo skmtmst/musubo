@@ -1,5 +1,6 @@
 'use client'
 
+import { adReadStatus, isAdFeatureUnavailable, AD_OPTIONAL_READ, AD_UNAVAILABLE_TITLE, AD_UNAVAILABLE_DESCRIPTION } from '@/lib/ad-availability'
 import { requiredText } from '@/lib/form-requirement'
 const FIELD_REQUIREMENTS = {
   manualLabel: requiredText("流入元の名前を入れてください"),
@@ -31,7 +32,7 @@ import ListState from '@/components/shared/list-state'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
-import AdConnectionDialog from './ad-connection-dialog'
+import AdConnectionDialog, { useAdWriteLock } from './ad-connection-dialog'
 import { DetailPage } from '@/components/templates'
 import { focusField } from './focus-field'
 import styles from './ads.module.css'
@@ -135,26 +136,36 @@ function legacyMonthlyCost(platform: AdPlatform | undefined, rows: AdCostRow[]):
   }
 }
 
-export default function AdsV8() {
+export default function AdsV8({ pendingWrites }: { pendingWrites?: Set<string> } = {}) {
+  const localPending = useRef(new Set<string>())
+  const pending = pendingWrites ?? localPending.current
+  const writes = useAdWriteLock(pending)
+  const mounted = useRef(true)
+  const manualWindow = useRef(0)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const saveErrors = useSaveFormErrors()
   usePageTitle('広告連携')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '流入と計測', href: '/inflow-links' }])
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
   const role = useStaffRole()
   const readonly = !canManageRole(role)
   const { selectedAccountId } = useAccount()
   const cancelContext = useRef({ accountId: selectedAccountId, generation: 0 })
   if (cancelContext.current.accountId !== selectedAccountId) cancelContext.current = { accountId: selectedAccountId, generation: cancelContext.current.generation + 1 }
   const loadGenerationRef = useRef(0)
+  const costGenerationRef = useRef(0)
+  const costLoadingRef = useRef(false)
   const loadedCostContext = useRef<number | null>(null)
   const latestAccountRef = useRef(selectedAccountId)
   latestAccountRef.current = selectedAccountId
   const [platforms, setPlatforms] = useState<AdPlatform[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
   const [costRows, setCostRows] = useState<AdCostRow[]>([])
   const [costPlatforms, setCostPlatforms] = useState<AdCostPlatformStatus[]>([])
   const [conversionCost, setConversionCost] = useState<ConversionCost | null>(null)
   const [costFailed, setCostFailed] = useState(false)
+  const [costLoading, setCostLoading] = useState(false)
   const [manualEntries, setManualEntries] = useState<ManualCostEntry[]>([])
   const [entryRoutes, setEntryRoutes] = useState<EntryRoute[]>([])
   const canManage = canManageRole(role)
@@ -178,7 +189,9 @@ export default function AdsV8() {
   const [manualDay, setManualDay] = useState('')
   const [manualAmount, setManualAmount] = useState('')
   const depth = useContext(OverlayDepthContext)
-  const editingBusy = (manualOpen && manualBusy) || (cancelTarget !== null && cancelBusy)
+  const manualWaiting = manualBusy || pending.has(JSON.stringify(['manual', selectedAccountId, manualLabel.trim(), manualDay]))
+  const cancelWaiting = cancelBusy || Boolean(cancelTarget && pending.has(JSON.stringify(['cancel', selectedAccountId, cancelTarget.id])))
+  const editingBusy = (manualOpen && manualWaiting) || (cancelTarget !== null && cancelWaiting)
   const guard = useUnsavedGuard({
     dirty: Boolean((manualOpen && (manualLabel || manualRouteId || manualDay || manualAmount)) || (cancelTarget && cancelReason) || editingBusy),
     busy: editingBusy,
@@ -191,24 +204,50 @@ export default function AdsV8() {
 
   const load = useCallback(async () => {
     const generation = ++loadGenerationRef.current
+    setUnavailable(false)
+    costGenerationRef.current += 1
+    costLoadingRef.current = false
     const accountAtRequest = selectedAccountId
     if (!accountAtRequest) {
       setPlatforms([])
       setCostRows([])
       setCostPlatforms([])
       setFailed(false)
+      setCostFailed(false)
+      setCostLoading(false)
       setLoading(false)
       return
     }
     const isCurrent = () => generation === loadGenerationRef.current && accountAtRequest === latestAccountRef.current
     setLoading(true)
     setFailed(false)
+    setCostLoading(false)
     try {
-      const [platformResponse, costResponse, routeResponse] = await Promise.all([
-        api.adPlatforms.list(accountAtRequest),
-        api.adCosts.list({ accountId: accountAtRequest }),
+      const [platformSettled, costSettled, routeSettled] = await Promise.allSettled([
+        api.adPlatforms.list(accountAtRequest, AD_OPTIONAL_READ),
+        api.adCosts.list({ accountId: accountAtRequest }, AD_OPTIONAL_READ),
         api.entryRoutes.list(accountAtRequest),
       ])
+      if (!isCurrent()) return
+      const status = adReadStatus([platformSettled, costSettled])
+      if (status === 'unavailable') {
+        setPlatforms([])
+        setUnavailable(true)
+        return
+      }
+      if (adReadStatus([platformSettled]) !== 'ready') {
+        if (platformSettled.status === 'rejected' && !isAdFeatureUnavailable(platformSettled.reason)) saveErrors.capture(platformSettled.reason)
+        setFailed(true)
+        return
+      }
+      if (platformSettled.status !== 'fulfilled') return
+      const platformResponse = platformSettled.value
+      const costResponse = costSettled.status === 'fulfilled'
+        ? costSettled.value
+        : { success: false as const, error: 'ad_costs_failed' }
+      const routeResponse = routeSettled.status === 'fulfilled'
+        ? routeSettled.value
+        : { success: false as const, error: 'entry_routes_failed' }
       if (!isCurrent()) return
       if (!platformResponse.success) {
         setFailed(true)
@@ -231,20 +270,74 @@ export default function AdsV8() {
         setCostFailed(true)
       }
     } catch (saveFailure) {
-      saveErrors.capture(saveFailure);
-
-      if (isCurrent()) setFailed(true)
+      if (!isCurrent()) return
+      if (isAdFeatureUnavailable(saveFailure)) {
+        setPlatforms([])
+        setUnavailable(true)
+      } else {
+        saveErrors.capture(saveFailure)
+        setFailed(true)
+      }
     } finally {
       if (isCurrent()) setLoading(false)
     }
   }, [selectedAccountId, saveErrors])
 
+  const reloadCosts = useCallback(async () => {
+    const accountAtRequest = selectedAccountId
+    if (!accountAtRequest || costLoadingRef.current) return
+    const generation = ++costGenerationRef.current
+    costLoadingRef.current = true
+    setCostLoading(true)
+    setCostFailed(false)
+    setCostRows([])
+    setCostPlatforms([])
+    setManualEntries([])
+    setConversionCost(null)
+    const isCurrent = () => generation === costGenerationRef.current && accountAtRequest === latestAccountRef.current
+    try {
+      const costResponse = await api.adCosts.list({ accountId: accountAtRequest }, AD_OPTIONAL_READ)
+      if (!isCurrent()) return
+      if (costResponse.success) {
+        loadedCostContext.current = cancelContext.current.generation
+        setCostRows((costResponse.data.rows ?? []) as AdCostRow[])
+        setCostPlatforms((costResponse.data.platforms ?? []) as AdCostPlatformStatus[])
+        setManualEntries((costResponse.data.manualEntries ?? []) as ManualCostEntry[])
+        setConversionCost(costResponse.data.conversionCost ?? null)
+        setCostFailed(false)
+      } else {
+        setCostFailed(true)
+      }
+    } catch (error) {
+      if (!isCurrent()) return
+      if (isAdFeatureUnavailable(error)) {
+        setPlatforms([])
+        setUnavailable(true)
+      } else setCostFailed(true)
+    } finally {
+      if (costGenerationRef.current === generation) {
+        costLoadingRef.current = false
+        setCostLoading(false)
+      }
+    }
+  }, [selectedAccountId])
+
   useEffect(() => {
+    manualWindow.current += 1
+    setManualOpen(false)
+    setManualBusy(false)
+    setManualLabel(''); setManualRouteId(''); setManualDay(''); setManualAmount('')
+    cancelRef.current = null
+    setCancelTarget(null); setCancelBusy(false); setImportingId(null)
+    setConnectionTarget(null)
+    setImportError(''); setStaleCancelNotice('')
     setPlatforms([])
     setManualEntries([])
     void load()
     return () => {
       loadGenerationRef.current += 1
+      costGenerationRef.current += 1
+      costLoadingRef.current = false
     }
   }, [load])
 
@@ -253,6 +346,8 @@ export default function AdsV8() {
   const [manualFieldErrors, setManualFieldErrors] = useState<Record<string, string>>({})
 
   const openManualEntry = () => {
+    manualWindow.current += 1
+    setManualBusy(false)
     setManualError('')
     setManualFieldErrors({})
     setManualOpen(true)
@@ -269,6 +364,12 @@ export default function AdsV8() {
     else if (!Number.isInteger(amount) || amount < 0) errors['ad-cost-amount'] = '費用は0以上の整数（円）で入れてください'
     setManualFieldErrors(errors)
     if (Object.keys(errors).length) { focusField(Object.keys(errors)[0]); return }
+    const lock = JSON.stringify(['manual', selectedAccountId, manualLabel.trim(), manualDay])
+    if (pending.has(lock)) return
+    writes.add(lock)
+    const context = cancelContext.current
+    const window = manualWindow.current
+    const isCurrent = () => mounted.current && cancelContext.current === context && manualWindow.current === window
     setManualBusy(true)
     setManualError('')
     try {
@@ -280,6 +381,7 @@ export default function AdsV8() {
         amountMinor: amount,
         currency: 'JPY',
       })
+      if (!isCurrent()) return
       if (!res.success) {
         setManualError(res.error ?? '記録できませんでした。時間をおいて、もう一度お試しください。')
         return
@@ -291,12 +393,14 @@ export default function AdsV8() {
       setManualAmount('')
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setManualError('記録できませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      setManualBusy(false)
+      writes.delete(lock)
+      if (isCurrent()) setManualBusy(false)
     }
   }
 
@@ -322,43 +426,59 @@ export default function AdsV8() {
       focusField('ad-cancel-reason')
       return
     }
+    const lock = JSON.stringify(['cancel', selectedAccountId, cancelTarget.id])
+    if (pending.has(lock)) return
+    writes.add(lock)
+    const context = cancelContext.current
+    const isCurrent = () => mounted.current && cancelContext.current === context && cancelRef.current === openedCancel
     setCancelBusy(true)
     setCancelError('')
     try {
       const res = await api.adCosts.cancel(cancelTarget.id, reason)
+      if (!isCurrent()) return
       if (!res.success) {
         setCancelError(res.error ?? '取り消せませんでした')
         return
       }
+      setCancelBusy(false)
       cancelRef.current = null
       setCancelTarget(null)
       setSelectedEntryId(null)
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setCancelError('取り消せませんでした。通信状態を確かめて、もう一度お試しください。') }
     } finally {
-      setCancelBusy(false)
+      writes.delete(lock)
+      if (isCurrent()) setCancelBusy(false)
     }
   }
 
   const runImportNow = async (platformId: string) => {
-    if (importingId) return
+    const lock = JSON.stringify(['import', selectedAccountId, platformId])
+    if (importingId || pending.has(lock)) return
+    writes.add(lock)
+    const context = cancelContext.current
+    const isCurrent = () => mounted.current && cancelContext.current === context
     setImportingId(platformId)
     setImportError('')
     try {
       const res = await api.adPlatforms.importCost(platformId)
+      if (!isCurrent()) return
       if (!res.success) setImportError(res.error ?? '取り込めませんでした')
       void load()
     } catch (saveFailure) {
+      if (!isCurrent()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setImportError('取り込めませんでした。接続設定を確かめて、もう一度お試しください。') }
     } finally {
-      setImportingId(null)
+      writes.delete(lock)
+      if (isCurrent()) setImportingId(null)
     }
   }
 
@@ -388,7 +508,7 @@ export default function AdsV8() {
   return (
     <SaveErrorScope errors={saveErrors}><DetailPage boardId="qSTVR" title="広告連携" help="広告をつなぐと毎日自動で費用を取り込みます。取り込めない分（チラシや看板など）は「費用を手で入れる」から足せます。"
       contentPadding="0 var(--tpl-head-pad-side)"
-      actions={manage ? <Button onClick={openManualEntry}><Plus size={16} aria-hidden="true" />費用を手で入れる</Button> : null}>
+      actions={manage && !unavailable ? <Button onClick={openManualEntry}><Plus size={16} aria-hidden="true" />費用を手で入れる</Button> : null}>
       <div className={styles.body}>
         {readonly ? (
           <div className={styles.viewerBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
@@ -396,6 +516,8 @@ export default function AdsV8() {
         {staleCancelNotice ? <Notice tone="warn">{staleCancelNotice}</Notice> : null}
         {loading && platforms.length === 0 ? (
           <ListState kind="loading" title="広告連携を読み込んでいます" />
+        ) : unavailable ? (
+          <ListState kind="empty" title={AD_UNAVAILABLE_TITLE} description={AD_UNAVAILABLE_DESCRIPTION} />
         ) : failed ? (
           <ListState
             kind="error"
@@ -406,19 +528,26 @@ export default function AdsV8() {
         ) : <>
           {/* 数の帯は共通部品（KpiBand）。絵は離れた4枚だが、帯の決まり（数の帯は共通部品）を優先する。 */}
           <KpiBand aria-label="広告連携の概要">
-              <KpiCard icon={<Wallet size={16} aria-hidden="true" />} title="この30日の広告費"
+              <KpiCard icon={<Wallet size={16} aria-hidden="true" />} title="過去30日の広告費"
                 value={null} unit=""
-                valueText={jpyTotal != null ? `¥${formatNumber(jpyTotal)}` : otherTotal ? formatMinor(otherTotal[1], otherTotal[0]) : emptyValue('unknown')}
-                detail="選んだ LINE アカウントの分だけ" />
+                loading={costLoading}
+                valueText={costFailed ? emptyValue('unknown') : jpyTotal != null ? `¥${formatNumber(jpyTotal)}` : otherTotal ? formatMinor(otherTotal[1], otherTotal[0]) : emptyValue('unknown')}
+                detail={costFailed ? '広告費を読み込めませんでした' : '選んだ LINE アカウントの分だけ'}
+                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
               <KpiCard icon={<Plug size={16} aria-hidden="true" />} title="つないだ広告" value={connected.length} unit="件"
                 detail={connected.length > 0 ? connected.map(platformLabel).join('・') : 'まだ接続がありません'} />
               <KpiCard icon={<UserPlus size={16} aria-hidden="true" />} title="友だち1人あたり"
-                value={null} unit="" valueText={avgCostPerFriend != null ? `¥${formatNumber(avgCostPerFriend)}` : emptyValue('unknown')}
-                detail={`友だち追加 ${formatNumber(linkedFriendAdds)} 人`} />
+                value={null} unit=""
+                loading={costLoading}
+                valueText={costFailed ? emptyValue('unknown') : avgCostPerFriend != null ? `¥${formatNumber(avgCostPerFriend)}` : emptyValue('unknown')}
+                detail={costFailed ? '広告費を読み込めませんでした' : `友だち追加 ${formatNumber(linkedFriendAdds)} 人`}
+                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
               <KpiCard icon={<Target size={16} aria-hidden="true" />} title="成果1件あたり"
                 value={null} unit=""
-                valueText={conversionCost?.costPerConversionMinor != null && conversionCost.currency ? formatMinor(conversionCost.costPerConversionMinor, conversionCost.currency) : emptyValue('unknown')}
-                detail={conversionCost ? `成果 ${formatNumber(conversionCost.confirmedConversionCount)} 件` : '成果の件数を読み込めませんでした'} />
+                loading={costLoading}
+                valueText={costFailed ? emptyValue('unknown') : conversionCost?.costPerConversionMinor != null && conversionCost.currency ? formatMinor(conversionCost.costPerConversionMinor, conversionCost.currency) : emptyValue('unknown')}
+                detail={costFailed ? '広告費を読み込めませんでした' : conversionCost ? `成果 ${formatNumber(conversionCost.confirmedConversionCount)} 件` : '成果の件数を読み込めませんでした'}
+                onRetry={costFailed && !costLoading ? () => void reloadCosts() : undefined} />
           </KpiBand>
 
           <div className={styles.providers} role="list" aria-label="媒体ごとの接続">
@@ -445,8 +574,8 @@ export default function AdsV8() {
                     <span>
                       {active && platform ? (
                         <Button
-                          disabled={importingId === platform.id}
-                          busy={importingId === platform.id}
+                          disabled={importingId === platform.id || pending.has(JSON.stringify(['import', selectedAccountId, platform.id]))}
+                          busy={importingId === platform.id || pending.has(JSON.stringify(['import', selectedAccountId, platform.id]))}
                           busyLabel="取り込んでいます…"
                           onClick={() => void runImportNow(platform.id)}
                         >
@@ -466,12 +595,15 @@ export default function AdsV8() {
           {importError ? <Notice tone="danger" >{importError}</Notice> : null}
 
           <h2 className={styles.sectionTitle} id="ads-costs">流入元ごとの費用</h2>
-          {costFailed ? (
+          {costLoading ? (
+            <ListState kind="loading" title="広告費を読み込んでいます" />
+          ) : costFailed ? (
             <ListState
               kind="error"
               title="広告費を読み込めませんでした"
               description="記録は消えていません。もう一度読み込んでください。"
-              onRetry={() => void load()}
+              onRetry={() => void reloadCosts()}
+              retrying={costLoading}
             />
           ) : costRows.length === 0 ? (
             <ListState
@@ -485,7 +617,7 @@ export default function AdsV8() {
                 <Th grow>流入元</Th>
                 <Th className={styles.colMedia}>媒体</Th>
                 <Th className={styles.colLink} collapseAt="narrow">計測リンク</Th>
-                <Th className={styles.colCost} align="right">この30日の費用</Th>
+                <Th className={styles.colCost} align="right">過去30日の費用</Th>
                 <Th className={styles.colNum} align="right">友だち追加</Th>
                 <Th className={styles.colNum} align="right">1人あたり</Th>
                 <Th className={styles.colImport}>取り込み</Th>
@@ -563,10 +695,10 @@ export default function AdsV8() {
         designTop={225}
         confirmLabel="記録する"
         confirmIcon={<Check size={16} aria-hidden="true" />}
-        busy={manualBusy}
+        busy={manualWaiting}
         error={manualError || undefined}
         onConfirm={() => submitManualEntry()}
-        onCancel={() => { if (!manualBusy) setManualOpen(false) }}
+        onCancel={() => { if (!manualWaiting) setManualOpen(false) }}
       >
         <div className={styles.dialogBody}>
           <Field label="流入元の名前" requirement={FIELD_REQUIREMENTS.manualLabel}><SaveErrorField names={["manualLabel","sourceLabel","manual_label"]}><TextField id="ad-cost-name" aria-invalid={Boolean(manualFieldErrors['ad-cost-name'])} aria-describedby={manualFieldErrors['ad-cost-name'] ? 'ad-cost-name-error' : undefined} value={manualLabel} onChange={(event) => { setManualLabel(event.target.value); setManualFieldErrors((old) => ({ ...old, 'ad-cost-name': '' })) }} placeholder="例：駅前の看板" maxLength={100} title="同じ流入元・同じ日に入れ直すと上書きになります" /></SaveErrorField>
@@ -604,10 +736,10 @@ export default function AdsV8() {
         confirmLabel="取り消す"
         confirmDisabled={!openedCancel || openedCancel.generation !== cancelContext.current.generation}
         confirmDisabledReason="対象が変わりました。閉じてから確認し直してください。"
-        busy={cancelBusy}
+        busy={cancelWaiting}
         error={cancelError || undefined}
         onConfirm={() => submitCancel()}
-        onCancel={() => { if (!cancelBusy) { cancelRef.current = null; setCancelTarget(null) } }}
+        onCancel={() => { if (!cancelWaiting) { cancelRef.current = null; setCancelTarget(null) } }}
       >
         {cancelTarget ? (
           <div className={styles.dialogBody}>
@@ -626,6 +758,7 @@ export default function AdsV8() {
       {connectionTarget && selectedAccountId ? (
         <AdConnectionDialog
           key={`${selectedAccountId}:${connectionTarget.key}`}
+          pendingWrites={pending}
           provider={connectionTarget}
           platform={platforms.find((item) => item.name === connectionTarget.key)}
           accountId={selectedAccountId}

@@ -87,7 +87,9 @@ export async function reserveEventIdempotency(
     )
     .bind(args.key, args.lineAccountId, args.friendId)
     .first<{ response_status: number; response_body: string; expires_at: string }>();
-  if (!row || new Date(row.expires_at) <= args.now) return { kind: 'inserted' };
+  // INSERTに勝った要求だけに実行権を渡す。別の店・友だちのキー衝突や、
+  // 期限切れ回収との競合では進めず、定期回収後の再送で改めて確保する。
+  if (!row || new Date(row.expires_at) <= args.now) return { kind: 'in_progress' };
   if (row.response_status === 0) return { kind: 'in_progress' };
   return {
     kind: 'cached',

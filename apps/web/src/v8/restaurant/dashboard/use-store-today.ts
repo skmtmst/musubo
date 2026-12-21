@@ -13,7 +13,7 @@ import { jstDayStartIso } from '@/lib/jst-datetime'
  *  - Google の接続と未返信の口コミ。
  * どれかが読めなくても、読めた物だけで出す（読めなかった段は「読み込めませんでした」）。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RestaurantChannelCloseTask, RestaurantOpeningDay } from '@line-crm/shared'
 import { fetchApi } from '@/lib/api'
 import { restaurantGoogleApi, type GoogleConnectionData, type GoogleReview } from '@/lib/restaurant-google-api'
@@ -27,6 +27,14 @@ import {
 import { useTableDefinition } from '../booking-kit/use-table-definition'
 import type { RestaurantTableDefinition } from '../booking-kit/table-definition'
 import { toYmd } from '@/v8/restaurant/front-desk/public/slots/index'
+import { readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
+
+/** 前回の表示をこの端末に残す時間（ダッシュボードと同じ12時間）。 */
+const STORE_TODAY_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
+type StoreTodaySnapshot = { snapshot: RestaurantSnapshot; storeId: string; today: RestaurantReservation[] | null; rotation: RestaurantRotation | null; media: StoreMedium[] | null; closeTasks: RestaurantChannelCloseTask[] | null; hours: RestaurantOpeningDay[] | null }
+export function storeTodaySnapshotKey(accountId: string, day: string): string {
+  return `store-today:${accountId}|${day}`
+}
 
 /** 予約サイト・グルメ媒体の1行。リンク（店舗ページ・管理画面）は「予約サイト・グルメ媒体」の設定（media-links）で保存したもの。 */
 export type StoreMedium = {
@@ -52,6 +60,10 @@ export type StoreToday = {
   latestReview: GoogleReview | null
   /** いちばん古い未返信の口コミ（「最長 N日前」）。 */
   oldestReview: GoogleReview | null
+  /** 現在のアカウントの初回の店舗確認が終わったか。 */
+  settled?: boolean
+  /** 最新を読み終えるまで、この端末に残した前回の表示を出している。 */
+  showingPrevious?: boolean
   loading: boolean
   error: unknown
   updatedAt: Date | null
@@ -89,15 +101,37 @@ export function mergeMediaLinks(media: StoreMedium[], links: MediaLinkRow[]): St
 export async function loadStoreMedia(accountId: string, storeId: string): Promise<StoreMedium[]> {
   const [channels, links] = await Promise.all([
     fetchApi<{ success: true; data: ChannelRow[] }>(`/api/restaurant-test/channels?account_id=${encodeURIComponent(accountId)}&storeId=${encodeURIComponent(storeId)}`)
-      .then((res) => toMedia(res.data)),
-    Promise.resolve().then(() => restaurantTestApi.mediaLinks(accountId, storeId)).then((res) => res.data as MediaLinkRow[]),
+      .then((res) => {
+        if (!Array.isArray(res?.data)) throw new Error('invalid_channels_response')
+        return toMedia(res.data)
+      }),
+    Promise.resolve().then(() => restaurantTestApi.mediaLinks(accountId, storeId)).then((res) => {
+      if (!Array.isArray(res?.data)) throw new Error('invalid_media_links_response')
+      return res.data as MediaLinkRow[]
+    }),
   ])
   return mergeMediaLinks(channels, links)
 }
 
+/** 確認できない選択を別店舗の操作に置き換えない。 */
+export function selectAccountStore(stores: RestaurantStore[], accountId: string, selected: string | undefined): string | null {
+  const owned = stores.filter((store) => store.line_account_id === accountId && store.status !== 'archived')
+  if (selected) {
+    if (owned.some((store) => store.id === selected)) return selected
+    throw new Error('選択中の店舗を確認できません。店舗の選択を確認してください。')
+  }
+  if (owned.length > 1) throw new Error('店舗を選択してください。')
+  return owned[0]?.id ?? null
+}
+
 export function useStoreToday(accountId: string | null): StoreToday {
   const [snapshot, setSnapshot] = useState<RestaurantSnapshot | null>(null)
-  const [storeId, setStoreId] = useState('')
+  const [storeSelection, setStoreSelection] = useState<{ account: string; id: string } | null>(null)
+  const storeId = storeSelection?.account === accountId ? storeSelection.id : ''
+  const scope = useRef({ accountId, generation: 0 })
+  if (scope.current.accountId !== accountId) scope.current = { accountId, generation: scope.current.generation + 1 }
+  const snapshotRequest = useRef(0)
+  const storeRequest = useRef(0)
   const { begin, accept, tableDefinition } = useTableDefinition(accountId, snapshot)
   const [today, setToday] = useState<RestaurantReservation[] | null>(null)
   const [rotation,setRotation]=useState<RestaurantRotation|null>(null)
@@ -107,39 +141,65 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const [google, setGoogle] = useState<GoogleConnectionData | null>(null)
   const [latestReview, setLatestReview] = useState<GoogleReview | null>(null)
   const [oldestReview, setOldestReview] = useState<GoogleReview | null>(null)
+  const [settledGeneration, setSettledGeneration] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
+  const latest = useRef<{ snapshot: RestaurantSnapshot | null; hours: RestaurantOpeningDay[] | null }>({ snapshot: null, hours: null })
+  latest.current = { snapshot, hours }
 
   const range = useMemo(() => {
     const now = new Date()
     return { from: jstDayStartIso(now), to: jstDayStartIso(now, 1) }
   }, [])
 
-  /* 店舗：選んでいる店舗（store-context）→ 無ければ先頭。 */
+  /* 店舗を確認できないときは別の店を自動選択しない。 */
   const loadSnapshot = useCallback(async () => {
+    const generation = scope.current.generation
+    const request = ++snapshotRequest.current
+    storeRequest.current += 1
     const definitionRequest = begin(accountId)
-    if (!accountId) { setSnapshot(null); setLoading(false); return }
+    if (!accountId) {
+      setSnapshot(null)
+      setStoreSelection(null)
+      setToday(null)
+      setRotation(null)
+      setMedia(null)
+      setCloseTasks(null)
+      setHours(null)
+      setError(null)
+      setUpdatedAt(null)
+      setLoading(false)
+      setSettledGeneration(generation)
+      return
+    }
     setLoading(true)
     try {
-      const [snap, context] = await Promise.all([
+      const [snapshotResult, contextResult] = await Promise.allSettled([
         restaurantTestApi.snapshot(accountId, { from: range.from, to: range.to, limit: 500, offset: 0 }),
-        restaurantTestApi.storeContext(accountId).catch(() => null),
+        restaurantTestApi.storeContext(accountId),
       ])
+      if (generation !== scope.current.generation || request !== snapshotRequest.current) return
+      if (snapshotResult.status === 'rejected') throw snapshotResult.reason
+      const snap = snapshotResult.value
       setSnapshot(snap.data)
       accept(definitionRequest, snap.data)
-      const selected = context?.data.selectedStore?.id
-      setStoreId(snap.data.stores.some((s) => s.id === selected) ? selected! : snap.data.stores[0]?.id ?? '')
+      if (contextResult.status === 'rejected') throw contextResult.reason
+      const selected = selectAccountStore(snap.data.stores, accountId, contextResult.value.data.selectedStore?.id)
+      setStoreSelection(selected ? { account: accountId, id: selected } : null)
       setError(null)
+      return selected
     } catch (caught) {
-      setError(caught)
+      if (generation === scope.current.generation && request === snapshotRequest.current) { setStoreSelection(null); setError(caught) }
     } finally {
-      setLoading(false)
+      if (generation === scope.current.generation && request === snapshotRequest.current) { setLoading(false); setSettledGeneration(generation) }
     }
   }, [accountId, range, begin, accept])
 
   const loadStore = useCallback(async () => {
     if (!accountId || !storeId) return
+    const generation = scope.current.generation
+    const request = ++storeRequest.current
     const day = toYmd(new Date())
     try {
       const [rotation, reservations, media, tasks] = await Promise.all([
@@ -149,21 +209,46 @@ export function useStoreToday(accountId: string | null): StoreToday {
         restaurantTestApi.channelCloseTasks(accountId, storeId),
       ])
       if (!Array.isArray(reservations.data?.reservations) || !Array.isArray(tasks.data)) throw new Error('invalid_store_response')
+      if (generation !== scope.current.generation || request !== storeRequest.current) return
       setRotation(rotation); setToday(reservations.data.reservations); setMedia(media); setCloseTasks(tasks.data)
       setError(null); setUpdatedAt(new Date())
-    } catch (caught) { setError(caught) }
+      const shownSnapshot = latest.current.snapshot
+      if (shownSnapshot) writeDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, day), { snapshot: shownSnapshot, storeId, today: reservations.data.reservations, rotation, media, closeTasks: tasks.data, hours: latest.current.hours })
+    } catch (caught) { if (generation === scope.current.generation && request === storeRequest.current) setError(caught) }
 
   }, [accountId, storeId])
 
-  useEffect(() => { void loadSnapshot() }, [loadSnapshot])
+  useEffect(() => {
+    setSnapshot(null)
+    setStoreSelection(null)
+    setError(null)
+    setUpdatedAt(null)
+    void loadSnapshot()
+  }, [loadSnapshot])
+
+  // 前回の表示（この端末に12時間）。最新の店舗の確認と今日の予約が届くまでの間だけ出す。
+  const previous = useMemo(
+    () => (accountId ? readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, toYmd(new Date())), STORE_TODAY_SNAPSHOT_MAX_AGE)?.value ?? null : null),
+    [accountId],
+  )
 
   useEffect(() => {
     let current = true
+    let hoursSeq = 0
+    setToday(null)
+    setRotation(null)
+    setMedia(null)
+    setCloseTasks(null)
+    setHours(null)
+    setUpdatedAt(null)
     if (!accountId || !storeId) return
     void loadStore()
-    const loadHours = () => restaurantTestApi.openingHours(accountId, storeId, toYmd(new Date()))
-      .then((res) => { if (current) setHours(res.data.hours ?? null) })
-      .catch(() => { if (current) setHours(null) })
+    const loadHours = () => {
+      const seq = ++hoursSeq
+      return restaurantTestApi.openingHours(accountId, storeId, toYmd(new Date()))
+        .then((res) => { if (current && seq === hoursSeq) setHours(res.data.hours ?? null) })
+        .catch(() => { if (current && seq === hoursSeq) setHours(null) })
+    }
     void loadHours()
     const timer = setInterval(() => { void loadStore(); void loadHours() }, 30_000)
     return () => { current = false; clearInterval(timer) }
@@ -171,6 +256,9 @@ export function useStoreToday(accountId: string | null): StoreToday {
 
   useEffect(() => {
     let current = true
+    setGoogle(null)
+    setLatestReview(null)
+    setOldestReview(null)
     if (!accountId) return
     void restaurantGoogleApi.connection(accountId).then((res) => {
       if (!current) return
@@ -187,9 +275,22 @@ export function useStoreToday(accountId: string | null): StoreToday {
     return () => { current = false }
   }, [accountId])
 
-  const store = snapshot?.stores.find((s) => s.id === storeId) ?? null
+  // 最新の今日の予約が届くまで、同じ店舗の前回の表示を出す（別の店舗の控えは出さない）。
+  const showingPrevious = Boolean(previous) && !updatedAt && (!storeId || previous!.storeId === storeId)
+  const shownSnapshot = snapshot ?? (showingPrevious ? previous!.snapshot : null)
+  const shownStoreId = storeId || (showingPrevious ? previous!.storeId : '')
+  const store = shownSnapshot?.stores.find((s) => s.id === shownStoreId) ?? null
 
-  const reload = useCallback(async () => { await loadSnapshot(); await loadStore() }, [loadSnapshot,loadStore])
+  const reload = useCallback(async () => { const selected = await loadSnapshot(); if (selected && selected === storeId) await loadStore() }, [loadSnapshot, loadStore, storeId])
 
-  return { accountId: accountId ?? '', tableDefinition, snapshot, store, today, rotation, media, closeTasks, hours, google, latestReview, oldestReview, loading, error, updatedAt, reload }
+  const pick = <T,>(fresh: T | null, old: T | null | undefined): T | null => fresh ?? (showingPrevious ? old ?? null : null)
+  return {
+    accountId: accountId ?? '', tableDefinition, snapshot: shownSnapshot, store,
+    today: pick(today, previous?.today), rotation: pick(rotation, previous?.rotation), media: pick(media, previous?.media),
+    closeTasks: pick(closeTasks, previous?.closeTasks), hours: pick(hours, previous?.hours),
+    google, latestReview, oldestReview,
+    settled: settledGeneration === scope.current.generation || showingPrevious,
+    // 前回の表示を出している間は、表は「読み込み中」にせず前回の内容を出す（操作は最新を読んでから）。
+    loading: loading && !showingPrevious, error, updatedAt, reload, showingPrevious,
+  }
 }

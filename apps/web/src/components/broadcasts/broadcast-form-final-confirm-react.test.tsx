@@ -187,7 +187,12 @@ describe('人数は配信前チェックが数えた数だけを使う', () => {
   it('数えられていないときは送らせず、人数を「—」で出す（0人と書かない）', async () => {
     mocks.preflight.mockRejectedValue(new Error('500'))
     await render()
-    expect(button('今すぐ送る', container).disabled).toBe(true)
+    expect(button('今すぐ送る', container).disabled).toBe(false)
+    await click('今すぐ送る', container)
+    expect(dialog()).toBeNull()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.send).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('保存できません。')
     expect(container.textContent).toContain('人数を確認してから送れます')
     expect(container.textContent).not.toMatch(/\d+件の確認が残っています/)
     const inPage = definitions(container.querySelector('#broadcast-step-confirm details')!)
@@ -284,9 +289,11 @@ describe('画面内の最終確認（IDEA-06）', () => {
     await click('B 案を追加', container)
     await act(async () => { root.render(<BroadcastForm visualQaAugustCampaign currentStep="confirm" tags={[{ id: 'exclude', name: '配信不要' } as never]} initialCondition={{ operator: 'OR', rules: [{ type: 'tag_exists', value: 'vip' }] }} onSuccess={mocks.success} onCancel={() => {}} />) })
     await settle()
-    expect(button('今すぐ送る', container).disabled).toBe(true)
+    expect(button('今すぐ送る', container).disabled).toBe(false)
     expect(container.textContent).toContain('B案を消すとA案を配信できます')
     await click('今すぐ送る', container)
+    expect(container.textContent).toContain('保存できません')
+    expect(document.querySelector('[role=dialog]')).toBeNull()
     expect(mocks.confirm).not.toHaveBeenCalled()
     expect(mocks.send).not.toHaveBeenCalled()
   })
@@ -406,7 +413,7 @@ describe('条件が変わったら古い確認を使わない', () => {
   async function addExcludeTag() {
     await act(async () => { fireEvent.click(container.querySelector('button[aria-label="除くタグ"]')!) }); await flush()
     await act(async () => { fireEvent.click(Array.from(document.querySelectorAll('input[type="radio"]')).find((item) => item.getAttribute('aria-label')?.includes('配信不要'))!) }); await flush()
-    await click('選ぶ', [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!)
+    await click('選択する', [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!)
   }
 
   it('条件を変えた直後は、前の条件で数えた人数を出さない', async () => {
