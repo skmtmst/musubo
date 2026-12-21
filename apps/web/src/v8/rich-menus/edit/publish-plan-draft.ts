@@ -69,7 +69,7 @@ export function loadPublishPlanDraft(groupId: string): PublishPlanInput | null {
 
 /**
  * 公開入力の下書きを書く。初期値と同じなら書かずに消す
- * （「いますぐ出す」に戻した下書きを残さない）。
+ * （「いますぐ出す」へ切り替えた下書きを残さない）。
  */
 export function savePublishPlanDraft(groupId: string, plan: PublishPlanInput): void {
   const key = storageKeyOf(groupId)

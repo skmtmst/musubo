@@ -26,6 +26,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); fixture.board = null })
 
 it.each([
+  ['today', '2026-10-13T15:00:00.000Z', '2026-10-14T15:00:00.000Z', '今日'],
   ['upcoming', '2026-10-13T15:00:00.000Z', '2100-01-01T00:00:00Z', '今後の予約'],
   ['past', '1970-01-01T00:00:00Z', '2026-10-13T15:00:00.000Z', '過去の予約'],
   ['all', '1970-01-01T00:00:00Z', '2100-01-01T00:00:00Z', 'すべての予約'],
@@ -69,12 +70,24 @@ it('予約記録には取消を含み、来店人数は表示中の有効な予�
  expect(cards.find(card => card.textContent?.includes('ご来店人数'))?.textContent).toContain('表示中の有効な予約')
 })
 
-it('予約の一覧と顧客カルテは同じ年付き日時を使う', () => {
+it('予約の一覧の印刷日時は年付き日時を使い、一覧の下に常設の顧客カルテカードは出さない', () => {
  const startsAt = '2026-10-01T09:00:00Z'
  const rows = [reservation('one', { status: 'confirmed', starts_at: startsAt })]
- render(<ListView view="list" rows={rows as never} total={1} tables={[]} page={1} period="all" status="all"
+ const { container } = render(<ListView view="list" rows={rows as never} total={1} tables={[]} page={1} period="all" status="all"
    busy={false} canWrite={false} canImport={false} day={new Date()} onDay={vi.fn()} storeId="store" onView={vi.fn()}
    onPeriod={vi.fn()} onStatus={vi.fn()} onPage={vi.fn()} onImport={vi.fn()} onCreate={vi.fn()} onEdit={vi.fn()} onOpen={vi.fn()} onCancel={vi.fn()} onRestore={vi.fn()} />)
  expect(fixture.board?.formatListDateTime(startsAt)).toBe('2026/10/01 18:00')
- expect(screen.getByText('直近：2026/10/01 18:00 / 2名')).toBeTruthy()
+ expect(container.textContent).not.toContain('顧客カルテ')
+})
+
+
+it('電話番号検索の印刷はAPIで全ページを絞り、表示ページ外の予約も残す', async () => {
+ const matched=[{id:'page-1',scopeId:'store',customerName:'見本の相手1',status:'confirmed'},{id:'page-2',scopeId:'store',customerName:'見本の相手2',status:'confirmed'}]
+ fixture.allPages.mockImplementation(async (_kind,_account,_from,_to,_store,filter) => filter?.search==='090-0000' ? matched : [...matched,{id:'other',customerName:'見本の別の相手',status:'cancelled'}])
+ render(<ListView view="list" rows={[]} total={31} tables={[]} page={1} period="all" status="confirmed" search="090-0000"
+  busy={false} canWrite={false} canImport={false} day={new Date()} onDay={vi.fn()} storeId="store" storeName="見本店"
+  onView={vi.fn()} onPeriod={vi.fn()} onStatus={vi.fn()} onPage={vi.fn()} onImport={vi.fn()}
+  onCreate={vi.fn()} onEdit={vi.fn()} onOpen={vi.fn()} onCancel={vi.fn()} onRestore={vi.fn()} />)
+ expect(await fixture.board!.loadPrintEntries()).toEqual(matched)
+ expect(fixture.allPages).toHaveBeenCalledWith('seats','account','1970-01-01T00:00:00Z','2100-01-01T00:00:00Z','store',{search:'090-0000',status:'confirmed'})
 })

@@ -1,7 +1,9 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import SegmentedControl from '@/components/shared/segmented'
+
 
 import { TAG_ADD_ACTION_LABEL } from '@/components/shared/action-words'
 import { useListUrlJsonValue, useListUrlValue } from '@/components/shared/list-url-state'
@@ -54,14 +56,9 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 成果とアフィリエイト「案件」（板 ）。
- *
- * app/affiliates/v8-offers-tab.tsx から動きを写し、見た目を一覧の型（ListPage）で
- * 組み直した。データの口は今と同じ（案件・アカウント・タグ・シナリオの名前・承認の全件）。
- * 行の「…」は 編集・決まり・公開を止める（公開する）・複製。複製は下書きで作る。
- *
- * フォルダの列：共通のフォルダ（kind `affiliate_offer`）。行の名前の前に色の丸、「…」の「フォルダへ移す」。
- * 成果が出たときの動き（タグ・シナリオ・マイル）での見え方は「よく使う絞り込み」から選ぶ（保存しない）。
+ * 成果とアフィリエイト「案件」タブ。
+ * 案件一覧・編集・決まりの確認・公開切り替え・下書き複製・フォルダ分類・CSV書き出しを提供する。
+ * 成果時の動作（タグ・シナリオ・マイル）による絞り込みは「よく使う絞り込み」から選ぶ。
  */
 
 type FilterKey = 'open' | 'draft'
@@ -100,7 +97,7 @@ export default function OffersTab() {
   const [scenarios, setScenarios] = useState<(Scenario & { stepCount?: number })[]>([])
   const [approvals, setApprovals] = useState<ConversionApprovalItem[]>([])
   const [approvalState, setApprovalState] = useState<LoadState>('loading')
-  /* WEB209：承認は5000件で読むのを止める。止めたときは数を言い切らない。 */
+  /* 承認データは5000件で読み込みを打ち切る。打ち切ったときは件数を断定しない表示にする。 */
   const [approvalsTruncated, setApprovalsTruncated] = useState(false)
   const [monthly, setMonthly] = useState<{ count: number; delta: number | null } | null>(null)
   const [monthlyState, setMonthlyState] = useState<LoadState>('loading')
@@ -313,8 +310,8 @@ export default function OffersTab() {
     setBusyId(offer.id)
     try {
       /*
-       * WEB210：複製は全部の条件を写す（数える期間・上限・受付の期間も）。今の版の決まりを
-       * 読めなかったときは、決まりの抜けた複製を作らずに止める。
+       * 複製時は数える期間・上限・受付期間を含めて現行版の条件をすべて引き継ぐ。
+       * 現行版の決まりを取得できなかったときは、条件が欠けた複製を作らず中止する。
        */
       const cap = await api.affiliateOffers.capStatus(offer.id)
       if (!cap.success || !cap.data) throw new Error('terms unavailable')
@@ -432,15 +429,13 @@ export default function OffersTab() {
     onChanged: async () => { await loadOffers(); await reloadFolders() },
   })
 
-  const chips = (
-    <SegmentedControl<FilterKey | 'all' | ''> aria-label="状態で絞り込む" fit="content" onClear={() => resetPage(() => { setSaved(''); setFilters([]) })} value={filters.length === 0 ? 'all' : filters.length === 1 ? filters[0] : ''} onChange={(value) => resetPage(() => { setSaved(''); setFilters(value === 'all' || value === '' ? [] : [value]) })} options={[
+  const chips = ((group) => ({ ...group, active: filters.length > 0, items: group.items.map(item => ({ ...item, selected: item.id === 'all' ? filters.length === 0 : filters.includes(item.id as FilterKey) })) }))(favoriteFilterChoices<FilterKey | 'all' | ''>({ id: 'status', label: "状態で絞り込む", defaultValue: "all", value: filters.length === 0 ? 'all' : filters.length === 1 ? filters[0] : '', onChange: (value) => resetPage(() => { setSaved(''); setFilters(value === 'all' || value === '' ? [] : [value]) }), onClear: () => resetPage(() => { setSaved(''); setFilters([]) }), options: [
       { value: 'all', label: 'すべて' }, { value: 'open', label: '公開中', count: ready ? openCount : undefined }, { value: 'draft', label: '下書き', count: ready ? draftCount : undefined },
-    ]} />
-  )
+    ] }))
 
   const trailing = (
     <>
-      <SavedSelect
+      <SavedSelect groups={[chips]}
         value={saved}
         options={SAVED_VIEWS.map((view) => ({ value: view.value, label: view.label }))}
         onChange={(value) => {
@@ -463,7 +458,7 @@ export default function OffersTab() {
       narrow={narrow}
       notices={null}
       search={{ placeholder: '案件名・説明で探す', value: query, onChange: (value) => resetPage(() => setQuery(value)) }}
-      chips={chips}
+      chips={undefined}
       trailing={trailing}
       narrowLead={createButton(false)}
     />

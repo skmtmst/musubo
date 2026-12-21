@@ -49,6 +49,7 @@ const loadGoogleHoursEvidence = async (accountId: string, { read }: Reader): Pro
 
 export function unknownStyleSetupProgress(style: AccountStyle, reason = '設定を確かめています'): StyleSetupProgress {
   if (style === 'restaurant') return unknownRestaurantSetup(reason)
+  if (style === 'standard') return { style, steps: {} }
   return { style, steps: Object.fromEntries(['attributes', 'friendAdd', 'scenario', 'hours'].map(key => [key, { complete: null, reason }])) }
 }
 
@@ -68,7 +69,7 @@ export async function loadStyleSetupProgress(accountId: string, style: AccountSt
 
 async function loadOtherStyleSetupProgress(accountId: string, style: Exclude<AccountStyle, 'restaurant'>, reader: Reader): Promise<StyleSetupProgress> {
   const { read } = reader
-  if (style === 'standard') return { style, steps: { hours: await loadGoogleHoursEvidence(accountId, reader) } }
+  if (style === 'standard') return { style, steps: {} }
   if (style === 'salon' || style === 'consult') {
     const [menusResponse, staffResponse, accountResponse, googleHoursResponse] = await Promise.all([
       read(() => bookingApi.listMenus(accountId)), read(() => bookingApi.listStaff(accountId)),

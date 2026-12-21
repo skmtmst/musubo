@@ -112,22 +112,42 @@ const NEXT_LABEL: Record<string, string> = {
   thumbnail: '表紙へ進める', ready: '準備完了にする', failed: '失敗にする',
 }
 
-export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: { ctx: EditContext; chrome: WizardChrome } & PaneSaveProps) {
+export type VideoPaneInFlightLocks = {
+  paneOps: Set<string>
+  replaceOps: Set<string>
+  sessionSaves: Set<string>
+}
+
+export default function VideoPane({ ctx, chrome, inFlightLocks, onDirtyChange, registerSave }: { ctx: EditContext; chrome: WizardChrome; inFlightLocks?: VideoPaneInFlightLocks } & PaneSaveProps) {
   const saveErrors = useSaveFormErrors()
 
   const { webinar, editor, readOnly } = ctx
   const scheduled = editor.deliveryKind === 'scheduled'
   const hasVideo = Boolean(webinar.videoPrefix || webinar.videoMediaId)
+  const latestWebinarIdRef = useRef(webinar.id)
+  latestWebinarIdRef.current = webinar.id
+  const localPaneOpsRef = useRef(new Set<string>())
+  const localReplaceOpsRef = useRef(new Set<string>())
+  const localSessionSavesRef = useRef(new Set<string>())
+  const inFlightPaneOpsRef = { current: inFlightLocks?.paneOps ?? localPaneOpsRef.current }
+  const inFlightReplaceOpsRef = { current: inFlightLocks?.replaceOps ?? localReplaceOpsRef.current }
+  const inFlightSessionSavesRef = { current: inFlightLocks?.sessionSaves ?? localSessionSavesRef.current }
+  const replaceWindowRef = useRef<object>({})
+  const assetGenRef = useRef(0)
 
   /* ===== 動画の準備の段 ===== */
   const [asset, setAsset] = useState<WebinarVideoAsset | null | undefined>(undefined)
   const [assetError, setAssetError] = useState('')
   const loadAsset = useCallback(async () => {
+    const targetWebinarId = webinar.id
+    const gen = ++assetGenRef.current
     setAssetError('')
     try {
-      const res = await webinarApi.videoAsset(webinar.id)
+      const res = await webinarApi.videoAsset(targetWebinarId)
+      if (latestWebinarIdRef.current !== targetWebinarId || assetGenRef.current !== gen) return
       setAsset(res.data.asset)
     } catch (saveFailure) {
+      if (latestWebinarIdRef.current !== targetWebinarId || assetGenRef.current !== gen) return
       const fieldFailure = saveErrors.capture(saveFailure)
       setAsset(undefined)
       { if (!fieldFailure)
@@ -146,51 +166,66 @@ export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: 
   const [periodError, setPeriodError] = useState('')
   const periodLock = useRef(false)
   const savePeriod = async (): Promise<boolean> => {
-    if (readOnly || periodLock.current) return false
+    const targetWebinarId = webinar.id
+    const lockKey = `${targetWebinarId}:period`
+    if (readOnly || periodLock.current || inFlightPaneOpsRef.current.has(lockKey)) return false
     if (!noEnd && endsAt && startsAt && new Date(toJstIso(endsAt)) <= new Date(toJstIso(startsAt))) {
       setPeriodError('公開の終了は開始より後にしてください。')
       return false
     }
     const saved = JSON.stringify([startsAt, endsAt, noEnd])
     periodLock.current = true
+    inFlightPaneOpsRef.current.add(lockKey)
     setPeriodError('')
     try {
-      const fresh = await webinarApi.editor(webinar.id)
-      const res = await webinarApi.update(webinar.id, {
+      const fresh = await webinarApi.editor(targetWebinarId)
+      if (latestWebinarIdRef.current !== targetWebinarId) return false
+      const res = await webinarApi.update(targetWebinarId, {
         publicationStartsAt: startsAt ? toJstIso(startsAt) : null,
         publicationEndsAt: noEnd || !endsAt ? null : toJstIso(endsAt),
         expectedVersion: fresh.data.version,
       })
+      if (latestWebinarIdRef.current !== targetWebinarId) return false
       savedPeriod.current = saved
       ctx.onWebinarSaved(res.data)
       return true
     } catch (cause) {
+      if (latestWebinarIdRef.current !== targetWebinarId) return false
       const fieldFailure = saveErrors.capture(cause)
 
       { if (!fieldFailure)
       setPeriodError(withPermissionFailure(cause, describeSaveFailure(cause), 'store')) }
       return false
     } finally {
-      periodLock.current = false
+      inFlightPaneOpsRef.current.delete(lockKey)
+      if (latestWebinarIdRef.current === targetWebinarId) periodLock.current = false
     }
   }
 
   /* ===== 配信枠 ===== */
   const [busy, setBusy] = useState(false)
+  const [busyStage, setBusyStage] = useState<'save' | WebinarVideoAsset['stage'] | null>(null)
+  const busyLockRef = useRef(false)
   const [error, setError] = useState('')
   const [menuOpen, setMenuOpen] = useState<number | null>(null)
   const [adding, setAdding] = useState<'one' | 'bulk' | null>(null)
   const [capacityEdit, setCapacityEdit] = useState<number | null>(null)
   const saveSchedule = async (schedule: WebinarScheduleRule[]): Promise<boolean> => {
-    if (readOnly || busy) return false
+    const targetWebinarId = webinar.id
+    const lockKey = `${targetWebinarId}:schedule`
+    if (readOnly || busy || inFlightPaneOpsRef.current.has(lockKey)) return false
+    inFlightPaneOpsRef.current.add(lockKey)
     setBusy(true)
     setError('')
     try {
-      const fresh = await webinarApi.editor(webinar.id)
-      const res = await webinarApi.update(webinar.id, { schedule, expectedVersion: fresh.data.version })
+      const fresh = await webinarApi.editor(targetWebinarId)
+      if (latestWebinarIdRef.current !== targetWebinarId) return false
+      const res = await webinarApi.update(targetWebinarId, { schedule, expectedVersion: fresh.data.version })
+      if (latestWebinarIdRef.current !== targetWebinarId) return false
       ctx.onWebinarSaved(res.data)
       return true
     } catch (cause) {
+      if (latestWebinarIdRef.current !== targetWebinarId) return false
       const fieldFailure = saveErrors.capture(cause)
 
       { if (!fieldFailure)
@@ -199,7 +234,8 @@ export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: 
       setError(withPermissionFailure(cause, describeSaveFailure(cause), 'store')) }
       return false
     } finally {
-      setBusy(false)
+      inFlightPaneOpsRef.current.delete(lockKey)
+      if (latestWebinarIdRef.current === targetWebinarId) setBusy(false)
     }
   }
   const removeRule = (index: number) => { setMenuOpen(null); void saveSchedule(webinar.schedule.filter((_, i) => i !== index)) }
@@ -215,24 +251,45 @@ export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: 
   const [policyBusy, setPolicyBusy] = useState(false)
   const [policyError, setPolicyError] = useState('')
   const savePolicy = async (next: 'escalate' | 'retry_next_day') => {
-    if (readOnly || policyBusy) return
+    const targetWebinarId = webinar.id
+    const lockKey = `${targetWebinarId}:policy`
+    if (readOnly || policyBusy || inFlightPaneOpsRef.current.has(lockKey)) return
+    inFlightPaneOpsRef.current.add(lockKey)
     setPolicy(next)
     setPolicyBusy(true)
     setPolicyError('')
     try {
-      const response = await webinarApi.saveEditor(webinar.id, { expectedVersion: editor.version, missingResultPolicy: next })
+      const response = await webinarApi.saveEditor(targetWebinarId, { expectedVersion: editor.version, missingResultPolicy: next })
+      if (latestWebinarIdRef.current !== targetWebinarId) return
       ctx.onEditorChange(response.data)
     } catch (saveFailure) {
+      if (latestWebinarIdRef.current !== targetWebinarId) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setPolicyError('保存できませんでした。時間をおいてもう一度お試しください。') }
     } finally {
-      setPolicyBusy(false)
+      inFlightPaneOpsRef.current.delete(lockKey)
+      if (latestWebinarIdRef.current === targetWebinarId) setPolicyBusy(false)
     }
   }
 
   const [replaceOpen, setReplaceOpen] = useState(false)
+  useEffect(() => {
+    replaceWindowRef.current = {}
+    setReplaceOpen(false)
+    setAdding(null)
+    setCapacityEdit(null)
+    setMenuOpen(null)
+    setBusy(false)
+    setBusyStage(null)
+    busyLockRef.current = false
+    setPolicyBusy(false)
+    periodLock.current = false
+    setError('')
+    setPeriodError('')
+    setPolicyError('')
+  }, [webinar.id])
 
   const saveCurrent = useRef<() => Promise<boolean>>(async () => true)
   saveCurrent.current = async () => {
@@ -309,7 +366,7 @@ export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: 
           <div className={styles.videoText}>
             {metadata}
           </div>
-          {<PermissionGatedButton allowed={!readOnly} onClick={() => setReplaceOpen(true)}><Upload size={16} aria-hidden="true" />{hasVideo ? '差し替える' : '動画を選択する'}</PermissionGatedButton>}
+          {<PermissionGatedButton allowed={!readOnly} onClick={() => { replaceWindowRef.current = {}; setReplaceOpen(true) }}><Upload size={16} aria-hidden="true" />{hasVideo ? '差し替える' : '動画を選択する'}</PermissionGatedButton>}
         </div>}</VideoMetadata>
         {showStages && asset ? <>
           <ol className={styles.stages} aria-label="動画の準備の段">
@@ -362,6 +419,7 @@ export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: 
               readOnly={readOnly}
               editing={capacityEdit === index}
               onEdit={(on) => setCapacityEdit(on ? index : null)}
+              inFlightSaves={inFlightSessionSavesRef.current}
               menu={(openEdit) => ruleMenu(index, `${shortJst(rule.at as string)}の開催回`, [{ id: 'capacity', label: '定員を変更する', onSelect: () => { setMenuOpen(null); openEdit() } }])}
             />
           ))}
@@ -398,7 +456,32 @@ export default function VideoPane({ ctx, chrome, onDirtyChange, registerSave }: 
       </Card>
 
       {adding ? <AddRuleDialog mode={adding} busy={busy} error={error} onCancel={() => { if (!busy) { setAdding(null); setError('') } }} onAdd={async (rules) => { if (await saveSchedule([...webinar.schedule, ...rules])) setAdding(null) }} /> : null}
-      {replaceOpen ? <ReplaceVideoDialog ctx={ctx} asset={asset} onAsset={setAsset} onClose={() => setReplaceOpen(false)} /> : null}
+      {replaceOpen ? (() => {
+        const dialogWebinarId = webinar.id
+        const dialogWindow = replaceWindowRef.current
+        return (
+          <ReplaceVideoDialog
+            key={dialogWebinarId}
+            ctx={{
+              ...ctx,
+              onWebinarSaved: (saved) => {
+                if (latestWebinarIdRef.current === dialogWebinarId) ctx.onWebinarSaved(saved)
+              },
+            }}
+            asset={asset}
+            inFlightOps={inFlightReplaceOpsRef.current}
+            onAsset={(nextAsset) => {
+              if (latestWebinarIdRef.current === dialogWebinarId) setAsset(nextAsset)
+            }}
+            onClose={() => {
+              if (replaceWindowRef.current === dialogWindow) {
+                replaceWindowRef.current = {}
+                setReplaceOpen(false)
+              }
+            }}
+          />
+        )
+      })() : null}
     </CreatePage></SaveErrorScope>
   )
 }
@@ -419,12 +502,13 @@ function RuleRow({ rule, webinarId, menu }: { rule: WebinarScheduleRule; webinar
 }
 
 /** 開催回の1行（日時・定員・申込・状態・「…」）。定員は「…」→ 定員を変える でその場で直す。 */
-function SessionRow({ webinarId, at, readOnly, editing, onEdit, menu }: {
+function SessionRow({ webinarId, at, readOnly, editing, onEdit, inFlightSaves, menu }: {
   webinarId: string
   at: string
   readOnly: boolean
   editing: boolean
   onEdit: (on: boolean) => void
+  inFlightSaves?: Set<string>
   menu: (openEdit: () => void) => React.ReactNode
 }) {
   const saveErrors = useSaveFormErrors()
@@ -437,20 +521,30 @@ function SessionRow({ webinarId, at, readOnly, editing, onEdit, menu }: {
   const [capError, setCapError] = useState('')
   const capId = `wd-cap-${useId().replace(/:/g, '')}`
   const lock = useRef(false)
+  const fallbackSavesRef = useRef(new Set<string>())
+  const savesSet = inFlightSaves ?? fallbackSavesRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
+  const latestWebinarRef = useRef(webinarId)
+  latestWebinarRef.current = webinarId
   const save = async () => {
-    if (readOnly || lock.current) return
+    const lockKey = `${webinarId}:${startAt}`
+    if (readOnly || lock.current || savesSet.has(lockKey)) return
     const capacity = input.trim() === '' ? null : Number(input)
     /* 定員の誤りは、その欄を赤くして移る。 */
     if (capacity !== null && (!Number.isSafeInteger(capacity) || capacity < 1)) { setCapError('定員は1人以上の整数で入れてください。空にすると無制限です。'); setError(''); focusFieldById(capId); return }
     setCapError('')
     lock.current = true
+    savesSet.add(lockKey)
     setSaving(true)
     setError('')
     try {
       const response = await webinarApi.setSessionCapacity(webinarId, startAt, capacity)
+      if (!aliveRef.current || latestWebinarRef.current !== webinarId) return
       setSession(response.data.session)
       onEdit(false)
     } catch (saveFailure) {
+      if (!aliveRef.current || latestWebinarRef.current !== webinarId) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
@@ -458,8 +552,9 @@ function SessionRow({ webinarId, at, readOnly, editing, onEdit, menu }: {
 
       setError('定員を保存できませんでした。入力は残しています。もう一度お試しください。') }
     } finally {
+      savesSet.delete(lockKey)
       lock.current = false
-      setSaving(false)
+      if (aliveRef.current && latestWebinarRef.current === webinarId) setSaving(false)
     }
   }
   const when = shortJst(at)
@@ -552,7 +647,7 @@ function AddRuleDialog({ mode, busy, error, onCancel, onAdd }: { mode: 'one' | '
 }
 
 /** 動画を差し替える：登録メディアの動画から選び、長さを決める。準備の段もここで進める。 */
-function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext; asset: WebinarVideoAsset | null | undefined; onAsset: (asset: WebinarVideoAsset | null) => void; onClose: () => void }) {
+function ReplaceVideoDialog({ ctx, asset, inFlightOps, onAsset, onClose }: { ctx: EditContext; asset: WebinarVideoAsset | null | undefined; inFlightOps?: Set<string>; onAsset: (asset: WebinarVideoAsset | null) => void; onClose: () => void }) {
   const saveErrors = useSaveFormErrors()
 
   const { webinar } = ctx
@@ -563,6 +658,14 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
   const [choice, setChoice] = useState(webinar.videoMediaId ?? (webinar.videoPrefix ? EXTERNAL : ''))
   const [minutes, setMinutes] = useState(String(Math.round(webinar.durationSeconds / 60)))
   const [busy, setBusy] = useState(false)
+  const [busyStage, setBusyStage] = useState<'save' | WebinarVideoAsset['stage'] | null>(null)
+  const busyLockRef = useRef(false)
+  const fallbackOpsRef = useRef(new Set<string>())
+  const opsSet = inFlightOps ?? fallbackOpsRef.current
+  const aliveRef = useRef(true)
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
+  const latestWebinarIdRef = useRef(webinar.id)
+  latestWebinarIdRef.current = webinar.id
   const [error, setError] = useState('')
   const [minutesError, setMinutesError] = useState('')
   useEffect(() => {
@@ -578,19 +681,27 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
     return () => { active = false }
   }, [webinar.accountId, mediaAttempt])
   const save = async () => {
+    const targetWebinarId = webinar.id
+    const lockKey = `${targetWebinarId}:save`
+    if (busy || busyLockRef.current || opsSet.has(lockKey)) return
     const duration = Number(minutes)
     if (!Number.isFinite(duration) || duration <= 0) { setMinutesError('動画の長さ（分）を入れてください。'); setError(''); focusFieldById('wd-minutes'); return }
     setMinutesError('')
+    busyLockRef.current = true
+    opsSet.add(lockKey)
+    setBusyStage('save')
     setBusy(true)
     setError('')
     try {
-      const res = await webinarApi.update(webinar.id, {
+      const res = await webinarApi.update(targetWebinarId, {
         durationSeconds: Math.round(duration * 60),
         ...(choice === EXTERNAL ? {} : { videoMediaId: choice || null }),
       })
+      if (!aliveRef.current || latestWebinarIdRef.current !== targetWebinarId) return
       ctx.onWebinarSaved(res.data)
       onClose()
     } catch (cause) {
+      if (!aliveRef.current || latestWebinarIdRef.current !== targetWebinarId) return
       const fieldFailure = saveErrors.capture(cause)
 
       { if (!fieldFailure)
@@ -598,16 +709,29 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
 
       setError(withPermissionFailure(cause, describeSaveFailure(cause), 'store')) }
     } finally {
-      setBusy(false)
+      opsSet.delete(lockKey)
+      busyLockRef.current = false
+      if (aliveRef.current && latestWebinarIdRef.current === targetWebinarId) {
+        setBusyStage(null)
+        setBusy(false)
+      }
     }
   }
   const advance = async (stage: WebinarVideoAsset['stage']) => {
+    const targetWebinarId = webinar.id
+    const lockKey = `${targetWebinarId}:advance`
+    if (busy || busyLockRef.current || opsSet.has(lockKey)) return
+    busyLockRef.current = true
+    opsSet.add(lockKey)
+    setBusyStage(stage)
     setBusy(true)
     setError('')
     try {
-      const res = await webinarApi.advanceVideoAsset(webinar.id, { stage })
+      const res = await webinarApi.advanceVideoAsset(targetWebinarId, { stage })
+      if (!aliveRef.current || latestWebinarIdRef.current !== targetWebinarId) return
       onAsset(res.data.asset)
     } catch (saveFailure) {
+      if (!aliveRef.current || latestWebinarIdRef.current !== targetWebinarId) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
@@ -615,15 +739,20 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
 
       setError('段を進められませんでした。権限か段の順番を確かめてください。') }
     } finally {
-      setBusy(false)
+      opsSet.delete(lockKey)
+      busyLockRef.current = false
+      if (aliveRef.current && latestWebinarIdRef.current === targetWebinarId) {
+        setBusyStage(null)
+        setBusy(false)
+      }
     }
   }
   const nexts = asset === null ? (['uploaded'] as WebinarVideoAsset['stage'][]) : asset ? NEXT_STAGE[asset.stage] ?? [] : []
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title="動画を差し替える" description="登録メディアの動画から選びます。保存しても、公開中の内容は「確認」で公開し直すまで変わりません。" confirmLabel="保存する" busy={busy} error={error || undefined} onConfirm={() => save()} onCancel={() => { if (!busy) onClose() }}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title="動画を差し替える" description="登録メディアの動画から選びます。保存しても、公開中の内容は「確認」で公開し直すまで変わりません。" confirmLabel="保存する" busy={busyStage === 'save'} error={error || undefined} onConfirm={() => save()} onCancel={() => { if (!busy) onClose() }}>
       <div className={styles.dialogBody}>
         {mediaError ? <Notice tone="info" action={<Button onClick={() => setMediaAttempt(value => value + 1)}>もう一度読み込む</Button>}>登録メディアの動画を読み込めませんでした。</Notice> : null}
-        <SaveErrorField names={["choice","videoMediaId"]}><EntitySelect label="動画" aria-label="動画" size="full" value={choice} disabled={media === null && !mediaError} onChange={setChoice} options={[
+        <SaveErrorField names={["choice","videoMediaId"]}><EntitySelect label="動画" kind="media" accountId={webinar.accountId} aria-label="動画" size="full" value={choice} disabled={media === null && !mediaError} onChange={setChoice} options={[
           { value: '', label: '選ばない' },
           ...(webinar.videoPrefix && !webinar.videoMediaId ? [{ value: EXTERNAL, label: `今の動画のまま（${webinar.videoPrefix}）` }] : []),
           ...(media ?? []).map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.filename })),
@@ -634,7 +763,7 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
         {nexts.length > 0 ? (
           <div className={form.field}>
             <span className={form.labelSmall}>動画の準備（検査・変換・配信の形・表紙を通した動画だけ公開できます）</span>
-            <div className={form.buttons}>{nexts.map((next) => <Button key={next} disabled={busy} onClick={() => void advance(next)} busy={Boolean(busy)} busyLabel="処理中…">{NEXT_LABEL[next] ?? next}</Button>)}</div>
+            <div className={form.buttons}>{nexts.map((next) => <Button key={next} disabled={busy} onClick={() => advance(next)} busy={busyStage === next} busyLabel="処理中…" widthReserve="idle">{NEXT_LABEL[next] ?? next}</Button>)}</div>
           </div>
         ) : null}
       </div>

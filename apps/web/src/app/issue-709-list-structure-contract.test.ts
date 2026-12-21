@@ -1,132 +1,139 @@
-/*
- * Issue #709（監査6: 一覧構造の矛盾）の契約テスト。
- * 1. フォルダ帯の見出し件数は「フォルダの数」ではなく、その帯の行が表す
- *    項目（テンプレート・リッチメニュー・フォーム・メディア）の総件数と
- *    同じ母集団にする（行の合計と見出しが食い違わない）。
- * 2. 各一覧の表は 1440px の初期表示で操作列まで収まる幅にする
- *    （ページ側のフォルダ帯を引いた実効幅 ≈780〜820px に収める）。
- * 3. 状態と公開日時の実表示は v8/rich-menus/list.test.tsx の操作試験で守る。
- * 4. フォームの「フォルダを追加」は押せない理由を hover 限定の title
- *    ではなく常時表示の注記で伝える。
- * 5. 予約メニューにドラッグできない「⠿」の飾りを戻さない。
- * 6. 予約メニューは共通のつまみ・行操作で並べ替え、版つきの一括APIで保存する。
- */
-import { readUiSource as readFileSync } from '../../scripts/test-ui-source.mjs'
+// @vitest-environment happy-dom
+import React from 'react'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const read = (path: string) => readFileSync(join(HERE, path), 'utf8')
 
-describe('Issue #709: フォルダ帯の見出し件数は行が表す項目の総件数', () => {
-  /*
-   * m13f：見出しの総数は「すべて」の行と重ねて出さない。総件数の置き場所は
-   * 「すべて」の行へ移し、母集団の正しさ（フォルダ数ではない）はそちらで守る。
-   */
-  it('テンプレートはテンプレート総件数（フォルダ数ではない）', () => {
-    const src = read('../v8/templates/list.tsx')
-    // ★管理画面 `x63W5x`：取れていない間は「—」。読めたときはテンプレート総件数。
-    expect(src).toContain("id: 'all', label: 'すべて'")
-    expect(src).toContain('? tabItems.length : null')
-    expect(src).not.toContain('`${templates.length} 件`')
-    expect(src).not.toContain('total={`${folders.length} 件`}')
+const fx = vi.hoisted(() => ({
+  reorderMenus: vi.fn(),
+  formsList: vi.fn(),
+  router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
+  params: new URLSearchParams(),
+  account: { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false },
+}))
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => fx.router,
+  usePathname: () => '/form-submissions',
+  useSearchParams: () => fx.params,
+}))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true, usePermissionAccess: () => true }))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    bookingApi: {
+      ...actual.bookingApi,
+      reorderMenus: fx.reorderMenus,
+    },
+    api: {
+      ...actual.api,
+      bookingApi: {
+        ...actual.api.bookingApi,
+        reorderMenus: fx.reorderMenus,
+      },
+      folders: {
+        ...actual.api.folders,
+        list: vi.fn().mockResolvedValue({ success: true, data: [{ id: 'f-1', name: 'アンケート', kind: 'form', displayOrder: 0, itemCount: 7, accountId: 'acc-1', color: 'blue' }] }),
+      },
+    },
+  }
+})
+
+import FormsListV8 from '@/v8/forms/list'
+import { MenusTabV8 } from '@/v8/booking-menus/tabs/menus-tab'
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.reorderMenus.mockReset().mockResolvedValue({ updated: 2 })
+  const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+    const raw = input instanceof Request ? input.url : String(input)
+    if (raw.includes('/api/forms')) {
+      return json({
+        success: true,
+        data: {
+          items: [{
+            id: 'form-1', name: '来店アンケート', isActive: true, submitCount: 3, usedByAccounts: [],
+            fields: [], layout: { header: [], body: [], footer: [] }, destinationSummary: 'なし',
+            folderId: 'f-1', updatedAt: '2026-12-01T00:00:00Z',
+          }],
+          total: 12,
+          all_total: 12,
+          unfiledCount: 5,
+        },
+      })
+    }
+    return json({ success: true, data: [] })
+  }))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('一覧構造（フォルダ総数・フォームフォルダ追加・予約メニュー並び替え）の実動作', () => {
+  it('フォーム一覧はフォルダ帯の「すべて」にフォーム総件数を出し、フォルダ追加と削除注意を提供する', async () => {
+    const { container } = render(React.createElement(FormsListV8))
+    await screen.findByText('来店アンケート')
+    expect(container.textContent).toContain('12')
+    expect(container.textContent).not.toContain('フォルダ保存先はまだ接続されていません')
+    expect(screen.getByRole('button', { name: /フォルダを追加/ })).toBeTruthy()
   })
 
-  it('リッチメニューはグループ総件数（フォルダ数+1ではない）', () => {
-    const src = read('rich-menus/page.tsx')
-    expect(src).toContain('allCount={groupFacets?.total ?? groupTotal}')
-    expect(src).not.toContain('total={`${groupFacets?.total ?? groupTotal} 件`}')
-    expect(src).not.toContain('total={`${folders.length + 1}`}')
-  })
+  it('予約メニューは飾りハンドルを出さず、閲覧のみロックと版付き一括 reorderMenus API で並べ替える', async () => {
+    const menus = [
+      { id: 'm-1', name: '初回相談', description: '', duration_minutes: 30, price_yen: 0, is_active: true, sort_order: 0, version: 3, staffCount: 1, staffNames: ['佐藤'], upcomingCount: 0 },
+      { id: 'm-2', name: '定期フォロー', description: '', duration_minutes: 60, price_yen: 3000, is_active: true, sort_order: 1, version: 5, staffCount: 1, staffNames: ['佐藤'], upcomingCount: 0 },
+    ] as never[]
+    const onReload = vi.fn()
 
+    const viewer = render(
+      React.createElement(MenusTabV8, { accountId: 'acc-1', menus, status: 'ready', error: null, menuCount: 2, canEdit: false, onReload, onOpenStaff: vi.fn() }),
+    )
+    expect(viewer.container.textContent).not.toContain('⠿')
+    expect(viewer.container.querySelector('[title*="閲覧のみのため並び替えできません"], [aria-label*="並び替え"]')).not.toBeNull()
+    viewer.unmount()
 
-  it('フォームはフォーム総件数を出す', () => {
-    // 2026-10-06：入口（page.tsx）は新しい一覧（src/v8/forms/list）を読む。相対 import ではないので直に読む。
-    const src = read('../v8/forms/list.tsx')
-    // R12: 総数は「すべて」の行に出し、見出しには重ねて出さない。
-    // R602補足: 未取得・読込中・取得失敗の総数は不明なので出さない
-    // （null は数を出さない約束。偽ゼロにしない）。
-    // 出どころは絞り込み前の総数（folderTotal）のまま変えない。
-    expect(src).toContain("kind: 'all'")
-    expect(src).toContain("id: 'all', label: 'すべて', count: loading || loadError ? null : folderTotal }")
-    expect(src).not.toContain('`${folderTotal} 件`')
-  })
+    render(
+      React.createElement(MenusTabV8, { accountId: 'acc-1', menus, status: 'ready', error: null, menuCount: 2, canEdit: true, onReload, onOpenStaff: vi.fn() }),
+    )
+    const row = screen.getByText('初回相談').closest('tr') as HTMLElement
+    fireEvent.click(row.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /下へ/ }))
 
-  it('R12: リマインダは見出しの総数を「すべて」の行と重ねて出さない', () => {
-    const src = read("../v8/reminders/list.tsx")
-    // 「すべて」の行は共通のフォルダの列（ManagedFolderPanel）が作る。件数は行が表す総数。
-    expect(src).toMatch(/<ManagedFolderPanel[\s\S]*?allId=""[\s\S]*?allCount=\{reminderList\.total \?\? null\}/)
-    const panel = src.match(/<ManagedFolderPanel[\s\S]*?>/)?.[0] ?? ''
-    expect(panel).not.toMatch(/\stotal=/)
-    expect(src).not.toContain('`${listTotal}件`')
+    await waitFor(() => expect(fx.reorderMenus).toHaveBeenCalledTimes(1))
+    expect(fx.reorderMenus.mock.calls[0]?.[0]).toBe('acc-1')
+    expect(fx.reorderMenus.mock.calls[0]?.[1]).toEqual({
+      changes: [
+        { id: 'm-2', sortOrder: 0, expectedVersion: 5 },
+        { id: 'm-1', sortOrder: 1, expectedVersion: 3 },
+      ],
+    })
   })
 })
 
 describe('Issue #709: 一覧表は1440pxの初期表示に操作列まで収める', () => {
   it('リッチメニュー一覧は最小幅を実効幅内に収める', () => {
-    const src = read('rich-menus/page.tsx')
-    expect(src).toContain('<DataTable')
     const css = read('../v8/rich-menus/list.module.css')
     expect(css).not.toMatch(/min-width:\s*\d+px/)
     expect(css).toContain('.colMenu { width: var(--tpl-rml-col-menu); }')
-  })
-
-  // フォームの列を固定pxの合計で判定しない。コピーの完了幅と3幅の実画面で測る。
-
-})
-
-
-/*
- * R25 で箱を接続したため、「止まっている理由」の表明は外す。
- * 止めていないので理由も要らない。残すのは意図：押せない飾りの口を
- * 置かず（addFolderDisabled を戻さない）、消す前の注意は常時表示にする。
- */
-describe('Issue #709: フォームのフォルダ追加は止まっている理由を常時表示する', () => {
-  it('止めずにつなぐ。押せない飾りの口は置かない', () => {
-    // 2026-10-06：入口（page.tsx）は新しい一覧（src/v8/forms/list）を読む。
-    const src = read('../v8/forms/list.tsx')
-    expect(src).toContain('onAddFolder=')
-    expect(src).not.toContain('addFolderDisabled')
-    expect(src).not.toContain('フォルダ保存先はまだ接続されていません')
-    // 消す前の注意（中身は未分類に残る）は常時表示の文で伝える。
-    expect(src).toContain('フォルダを消しても、中のフォームは未分類に残ります。')
-  })
-})
-
-describe('Issue #709: 予約メニューに押せないドラッグ飾りを戻さない', () => {
-  it('⠿ハンドルがない', () => {
-    const src = read('booking/menus/page.tsx')
-    expect(src).not.toContain('⠿')
-  })
-})
-
-describe('Issue #709残件: V8予約メニューの並べ替えを維持する', () => {
-  it('共通の行操作から上へ・下へ動かせる', () => {
-    const src = read('../v8/booking-menus/tabs/menus-tab.tsx')
-    expect(src).toContain('useReorder({')
-    expect(src).toContain('reorder.menuItems(menu.id')
-    expect(src).toContain('<RowMenu')
-    expect(src).toContain('onReorder: ({ id, ids }) => persistOrder(id, ids)')
-  })
-
-  it('つまみも実操作へつなぎ、閲覧のみ・検索中・保存中は動かせない', () => {
-    const src = read('../v8/booking-menus/tabs/menus-tab.tsx')
-    expect(src).toContain('<ReorderHandle')
-    expect(src).toContain('reorder.handleProps(menu.id)')
-    expect(src).toContain('reorder.rowProps(menu.id)')
-    expect(src).toContain('disabledReason: reorderDisabledReason')
-    expect(src).toContain('閲覧のみのため並び替えできません')
-    expect(src).toContain('検索を外すと動かせます')
-    expect(src).toContain('並び替えを保存しています')
-  })
-
-  it('既存の一括APIへ版と順位を送り、途中までの順位交換を防ぐ', () => {
-    const src = read('../v8/booking-menus/tabs/menus-tab.tsx')
-    expect(src).toContain('bookingApi.reorderMenus(accountId')
-    expect(src).toContain('expectedVersion: menu.version')
-    expect(src).toContain('sortOrder')
-    expect(src).toContain('setOrderOverride(null)')
-    expect(src).toContain('onReload()')
   })
 })

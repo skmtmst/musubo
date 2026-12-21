@@ -58,7 +58,7 @@ export function weekdayOf(date: string): GoogleWeekday {
   return WEEKDAYS[(dow + 6) % 7]
 }
 
-/** "2026-10-02" → "10/2（金）" */
+/** "YYYY-MM-DD" → "M/D（曜）" */
 export function formatYmdShort(date: string): string {
   return polishFormatDate(date, { style: 'list-day-weekday' })
 }

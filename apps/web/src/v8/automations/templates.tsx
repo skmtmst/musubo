@@ -1,5 +1,7 @@
 'use client'
-import SegmentedControl from '@/components/shared/segmented'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -27,11 +29,9 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 
 
 /*
- * ★V8 オートメーションの見本（Pencil ・`/automations?tab=templates`）。
+ * オートメーションのテンプレート一覧画面（`/automations?tab=templates`）。
  *
- * 2026-10-07 src/v8 に一から書いた（今の V8 は 8%）。データの口・下書きを作る動き・権限・失敗時の扱いは
- * 今までの V8（app/automations/templates-v8.tsx）と同じ（BEHAVIOR.md）。違いは見せ方だけ——
- * 型（ListPage）に、タブ・きっかけの札の段・4列のカード・注記を渡す。
+ * ListPage にタブ・きっかけの札の段・4列のカード・注記を渡して構成する。
  */
 
 type LoadStatus = 'loading' | 'ready' | 'error'
@@ -39,14 +39,13 @@ type LoadStatus = 'loading' | 'ready' | 'error'
 /** 札に出すきっかけの数（絵は「すべて」＋6つ。残りは「すべて」から見る）。 */
 const MAX_TRIGGER_CHIPS = 6
 /** 1行に並べる札の数（絵は「すべて」＋4つ＋「+2」。残りは「+N」で開く）。 */
-const INLINE_TRIGGER_CHIPS = 4
 
 /** きっかけの言い方（口は「友だちになったとき」。絵は「友だちになった」）。 */
 export function templateTriggerText(label: string): string {
   return label.replace(/とき(?=（|$)/, '')
 }
 
-/** 札の分け方：かっこの補足を外したきっかけ（「注文が確定した（初回）」→「注文が確定した」）。 */
+/** 札の分け方：かっこの補足を取り除いたきっかけ（「注文が確定した（初回）」→「注文が確定した」）。 */
 export function templateTriggerGroup(label: string): string {
   return templateTriggerText(label).replace(/（[^）]*）$/, '').trim()
 }
@@ -67,7 +66,7 @@ export default function AutomationTemplatesV8() {
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
   const { selectedAccountId, loading: accountLoading } = useAccount()
-  /* 閲覧のみには「この見本で下書きを作る」「見本から作る」を置かない（2026-10-06 オーナー決定）。 */
+  /* 閲覧のみには作成系のボタンを置かず隠す。 */
   const canManage = useAutomationManage()
   const canEdit = canManage === true
   const viewerOnly = canManage === false
@@ -125,11 +124,6 @@ export default function AutomationTemplatesV8() {
   const currentRules = rules?.filter((rule) => rule.status !== 'archived') ?? null
   const tabCounts = useAutomationTabCounts(currentRules ? currentRules.length : null)
   const chips = useMemo(() => templateTriggerChips(items), [items])
-  const [chipsOpen, setChipsOpen] = useState(false)
-  const hiddenChipCount = chipsOpen ? 0 : Math.max(0, chips.length - INLINE_TRIGGER_CHIPS)
-  const shownChips = hiddenChipCount > 0
-    ? chips.slice(0, INLINE_TRIGGER_CHIPS).concat(chips.indexOf(trigger) >= INLINE_TRIGGER_CHIPS ? [trigger] : [])
-    : chips
   const visible = useMemo(
     () => (trigger ? items.filter((item) => templateTriggerGroup(item.triggerLabel) === trigger) : items),
     [items, trigger],
@@ -173,7 +167,7 @@ export default function AutomationTemplatesV8() {
         kind="error"
         title="見本を表示できませんでした"
         description="まだ下書きは作っていません。再読み込みしてから選んでください。"
-        onRetry={() => void load()}
+        onRetry={() => load()}
       />
     )
   } else {
@@ -182,16 +176,11 @@ export default function AutomationTemplatesV8() {
         <ListPageSection><div className={styles.tools}>
           <span className={styles.toolsLabel}>きっかけ</span>
           <div role="group" aria-label="きっかけで絞り込む" className={styles.chips}>
-            <SegmentedControl aria-label="きっかけで絞り込む" fit="content" value={trigger} onClear={() => setTrigger('')} onChange={setTrigger} options={[
-              { value: '', label: 'すべて', count: items.length }, ...shownChips.map((chip) => ({ value: chip, label: chip })),
-            ]} />
-            {hiddenChipCount > 0 ? (
-              <Button variant="text" aria-expanded={false} onClick={() => setChipsOpen(true)}>
-                {`+${hiddenChipCount}`}
-              </Button>
-            ) : null}
+            <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "templates-state", label: "きっかけで絞り込む", defaultValue: "", value: trigger, options: [
+              { value: '', label: 'すべて', count: items.length }, ...chips.map((chip) => ({ value: chip, label: chip })),
+            ], onChange: setTrigger, onClear: () => setTrigger('') })]} />
           </div>
-          <Button variant="secondary" onClick={() => load()} busyLabel="処理中…">
+          <Button variant="secondary" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">
             <RefreshCw size={16} aria-hidden="true" />見本を再読み込み
           </Button>
         </div>
@@ -221,7 +210,8 @@ export default function AutomationTemplatesV8() {
                       disabled={creating !== null}
                       busy={creating === item.key}
                       busyLabel="下書きを作っています…"
-                      onClick={() => void create(item)}
+                      widthReserve="idle"
+                      onClick={() => create(item)}
                     >
                       この見本で下書きを作る
                     </Button>

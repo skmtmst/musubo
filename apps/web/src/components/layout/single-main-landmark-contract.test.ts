@@ -1,19 +1,55 @@
-import { mainLandmarkOffenders } from '../../../scripts/single-main-landmark.mjs'
-import { readFileSync } from 'node:fs'
+// @vitest-environment happy-dom
+import React from 'react'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mainLandmarkOffenders } from '../../../scripts/single-main-landmark.mjs'
 
-/*
- * ★管理画面（2026-09-24）：本文の目印（`<main>`）は共通の枠（app-shell の `#main-content`）に1つだけ置く。
- * 画面側でも `<main>` を書いていた30か所では、読み上げの「本文へ移動」が2つ出て、
- * どちらが本文か分からなかった。枠の外で描く画面（ログイン系・全体エラー・運営画面）だけ例外。
- */
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/friends',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(''),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  AccountProvider: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+  useAccount: () => ({ loading: false, selectedAccountId: 'acc-1', accounts: [{ id: 'acc-1', name: '店舗A' }], error: null, refreshing: false, refreshAccounts: vi.fn() }),
+}))
+vi.mock('../auth-guard', () => ({
+  default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+  useOnboardingAccess: () => false,
+}))
+vi.mock('../hq-access-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../view-permission-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../root-landing-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../store-selection-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../feature-disabled-gate', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children) }))
+vi.mock('../auth-refresh-context', () => ({ useAuthSessionRefreshing: () => false }))
+vi.mock('./sidebar', () => ({ default: () => null }))
+vi.mock('../shell/app-top-bar', () => ({ default: () => null }))
+vi.mock('../session-lost-notice', () => ({ default: () => null }))
+vi.mock('../ops/impersonation-notice', () => ({ default: () => null }))
+vi.mock('../unfamiliar-login-notice', () => ({ default: () => null }))
+vi.mock('../shared/command-palette', () => ({ default: () => null }))
+vi.mock('../shared/hover-prefetch', () => ({ default: () => null }))
+vi.mock('../shared/row-entrance-settle', () => ({ default: () => null }))
+vi.mock('@/v8/onboarding/public/guide-overlay/index', () => ({
+  GuideHost: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+}))
+
+import AppShell from '../app-shell'
+
 const SRC = join(__dirname, '../..')
 
+afterEach(cleanup)
+
 describe('本文の目印は1つだけ', () => {
-  it('共通の枠の中で描く画面は <main> を書かない', () => {
+  it('共通の枠の中で描く画面はmainを重複させず、AppShellが1つだけ#main-contentを描画する', () => {
     const offenders = mainLandmarkOffenders(SRC)
     expect(offenders).toEqual([])
-    expect(readFileSync(join(SRC, 'components/app-shell.tsx'), 'utf8')).toContain('id="main-content"')
+
+    const { container } = render(React.createElement(AppShell, null, React.createElement('div', null, '画面の中身')))
+    const mains = container.querySelectorAll('main')
+    expect(mains).toHaveLength(1)
+    expect(mains[0].id).toBe('main-content')
   })
 })

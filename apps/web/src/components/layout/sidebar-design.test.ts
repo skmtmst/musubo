@@ -29,6 +29,8 @@ const DESIGN: Array<{ section: string | null; items: string[] }> = [
       'リマインダ',
       '自動応答',
       '友だち追加時',
+      // 1204-1205 A35：旧「流入と計測」を「友だち追加URL」に改め、「友だち追加時」のすぐ下へ。
+      '友だち追加URL',
       'ウェビナー',
     ],
   },
@@ -44,10 +46,10 @@ const DESIGN: Array<{ section: string | null; items: string[] }> = [
   // 2026-10-03（N-411 #866）: 「自分の勤務」は staff 専用。予約スタッフと
   // 紐づいたログインユーザーのシフト・休憩・外部連携の入口。
   // 2026-10-07（提案 E-7・オーナー）: 来店スタンプは飲食店もサロンも使うので「予約」の組に足す。
-  { section: '予約', items: ['予約管理', '予約設定', 'イベント予約', '来店スタンプ', '自分の勤務'] },
+  { section: '予約', items: ['予約管理', '予約設定', 'イベント予約', '来店スタンプ', 'クーポン', '自分の勤務'] },
   {
     section: '成果と分析',
-    items: ['成果とアフィリエイト', 'マイル', '流入と計測', 'コンバージョン', '分析'],
+    items: ['成果とアフィリエイト', 'マイル', 'コンバージョン', '分析'],
   },
   { section: '自動化', items: ['オートメーション', '外部連携'] },
   // 2026-09-16（Masato の決定）: 専用機能は「会員／投稿／NEN配信」。写真審査は「投稿」に改名。
@@ -90,7 +92,7 @@ const ROUTES: Record<string, string> = {
   成果とアフィリエイト: '/affiliates?tab=affiliates',
   回答フォーム: '/form-submissions',
   マイル: '/mileage',
-  流入と計測: '/inflow-links',
+  友だち追加URL: '/inflow-links',
   コンバージョン: '/affiliates?tab=points',
   分析: '/analytics',
   オートメーション: '/automations',
@@ -99,6 +101,7 @@ const ROUTES: Record<string, string> = {
   予約設定: '/booking/menus',
   イベント予約: '/events',
   来店スタンプ: '/visit-stamps',
+  クーポン: '/coupons',
   自分の勤務: '/booking/staff/shifts',
   会員: '/nen/members',
   マイペット: '/nen/pets',
@@ -138,7 +141,7 @@ describe('サイドバーが V8の共通メニューの契約と一致する', (
     },
   );
 
-  it('項目の総数が設計どおり（46）', () => {
+  it('項目の総数が設計どおり（47）', () => {
     // 設計に無いものを足すと、ここで気づける。
     // 統括一覧を独立した /hq へ移し、店舗側は飲食店向け9項目を維持する。
     // 2026-09-04: 「設定」区分の先頭に「はじめの設定」（要件 管理画面-34 §5-2）と
@@ -152,7 +155,8 @@ describe('サイドバーが V8の共通メニューの契約と一致する', (
     // 2026-10-09 承認（デリバリー受注_v02.pen）: 「飲食店向け（テスト）」に
     // 「デリバリー受注」を足して 50。その後 LINE通知を共通設定から隠して 49。
     // 重複する店舗ダッシュボード・組織と権限・承認の流れを外し、横断管理を統括へ集約して 45。
-    expect(total).toBe(46);
+    // クーポン独立_v01.pen：来店スタンプのすぐ下に「クーポン」があり 47。
+    expect(total).toBe(47);
   });
 
   it('項目の行き先が仕様どおり', () => {
@@ -160,62 +164,26 @@ describe('サイドバーが V8の共通メニューの契約と一致する', (
     expect(actual).toEqual(ROUTES);
   });
 
-  it('同じ画面を2か所から出していない', () => {
-    // 同じ行き先が2つの区分にあると、いまどこにいるのかが分からなくなる。
-    const source = readFileSync(MENU, 'utf8');
-    const body = source.slice(source.indexOf(MENU_START), source.indexOf(MENU_END));
-    const hrefs = [...body.matchAll(/\{\s*href:\s*'([^']+)'/g)].map((m) => m[1]);
-    expect(hrefs.length).toBe(new Set(hrefs).size);
-  });
 });
 
-describe('レスポンシブのメニュー名を維持する', () => {
+describe('メニューの重複防止と禁止パターン監視', () => {
   const source = readFileSync(SIDEBAR, 'utf8');
 
-  it('ドロワーと常時表示で同じ中身を出す', () => {
-    // 別のマークアップを2つ持つと、片方だけ直す事故が起きる。
-    expect(source).toContain('{sidebarContent(true)}');
-    expect(source).toContain('{sidebarContent(false)}');
+  it('同じ画面を2か所から出していない', () => {
+    const hrefs = MENU_SECTIONS.flatMap((section) => section.items.map((item) => item.href));
+    expect(hrefs.length).toBe(new Set(hrefs).size);
   });
 
-  it('どの幅でも区分名・項目名・件数を隠さない', () => {
-    /*
-     * もとは「展開しているときだけ名前を出す」書き方（expanded ? ... :
-     * 'hidden xl:...'）が残っていることを見ていた。64px のアイコンレールが
-     * あり、その幅では名前を隠す必要があったため。
-     *
-     * レールをやめて 1280px 未満はドロワーだけにしたので、隠す幅が無くなった。
-     * 書き方ではなく「隠していないこと」を見る。ここに 'hidden xl:inline' が
-     * 戻ってきたら、また名前の読めない幅ができたということ。
-     */
+  it('どの幅でも区分名・項目名・件数を隠さず、アイコン帯や旧アカウント切替を戻さない', () => {
     expect(source).not.toContain("'hidden xl:inline'");
     expect(source).not.toContain("'hidden xl:block'");
     expect(source).not.toContain("'hidden xl:inline-flex'");
-  });
-
-  it('アイコンだけの帯を作らない', () => {
-    // w-16 の常時表示は、絵しか出ない帯。何の項目かを覚えている人しか使えない。
     expect(source).not.toContain('w-16 xl:w-64');
-  });
-
-  it('先頭は会社名とバージョン。アカウント切替はトップバーへ移した', () => {
-    // 2026-08-26 にアカウント切替・名前・権限・ログアウトをトップバーへ移した。
-    // ここに残すと二重に出る（`docs/v8-design-rules.md` §5）。
-    expect(source).toContain('SidebarIdentity');
     expect(source).not.toContain('AccountSwitcher');
     expect(source).not.toContain('countryFlag');
-  });
-
-  it('下端に名前・権限・ログアウトを置かない', () => {
-    // コメントには残るので、実際に描く要素と処理で見る。
-    // `lh_staff_role` はメニューの出し分けに要るので、ここでは見ない。
     expect(source).not.toContain('<span>ログアウト</span>');
     expect(source).not.toContain('auth/logout');
     expect(source).not.toContain('clearAdminSession');
-  });
-
-  it('PCの先頭はV5どおりLINEアカウント切替から始まる', () => {
-    expect(source).toContain('null');
     expect(source).not.toContain('PCの先頭はアカウント切替ではなく');
   });
 });

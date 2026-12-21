@@ -3,9 +3,9 @@ import { formatNumber } from '@/lib/format'
 import { automationWaitLabel } from '@line-crm/shared'
 
 /*
- * 監査 R468: 版の切替確認で、処理の数だけでなく待ち時間・失敗時の動き・
- * 順序・追加/削除の前後が分かるようにする。履歴の「変更内容」と
- * 切替の確認窓の両方で使う。画面に出す言葉はここに集める。
+ * 版の切替確認で、処理の数だけでなく待ち時間・失敗時の動き・
+ * 順序・追加/削除の前後が分かるように差分文を組み立てる。
+ * 履歴の「変更内容」と切替確認ダイアログの両方で共通の表現を使うためここに集約する。
  */
 
 export const ACTION_LABELS: Record<string, string> = Object.assign(Object.create(null), {

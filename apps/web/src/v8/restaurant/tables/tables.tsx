@@ -39,7 +39,7 @@ import TableRowActions from './table-row-actions'
 import StatusBadge from '@/components/shared/status-badge'
 import TableAutoAssignmentDialog from './auto-assignment-dialog'
 import { useSearchParams } from 'next/navigation'
-import TablePenEditor, { type Draft } from '@/components/shared/restaurant-table-pen-editor'
+import TablePenEditor, { resolvedChairSideForSave, usesChairArrangement, type Draft } from '@/components/shared/restaurant-table-pen-editor'
 import RestaurantTableHeaderActions from '@/components/shared/restaurant-table-header-actions'
 import RestaurantFloorPanel from '@/components/shared/restaurant-floor-panel'
 import {planFloorTables} from '@/components/shared/restaurant-floor-placement'
@@ -86,9 +86,10 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
   if (scope.current.accountId !== selectedAccountId || scope.current.storeId !== store?.id) scope.current = { accountId: selectedAccountId, storeId: store?.id, generation: scope.current.generation + 1 }
   const renderedScope = scope.current
   const [floors,setFloors]=useState<RestaurantFloor[]>([])
-  useEffect(()=>{let active=true;if(selectedAccountId&&store)void reservationBoardApi.floors(selectedAccountId,store.id).then(r=>{if(active){setFloors(r.data);setFloorFilter(current=>current==='all'||r.data.some(f=>f.id===current)?current:'all')}}).catch(()=>{});return ()=>{active=false}},[selectedAccountId,store?.id,data.tables])
+  // 座席図と卓の作成候補で同じ取得結果を使い、追加直後の古い候補を残さない。
+  useEffect(()=>{setFloorFilter(current=>current==='all'||floors.some(f=>f.id===current)?current:'all')},[floors])
   const role = useStaffRole()
-  /* 閲覧のみの人には、追加・変更・停止・再開・並べ替えを置かない（2026-10-06 オーナー）。 */
+  /* 閲覧のみ権限には、追加・変更・停止・再開・並べ替えを置かない。 */
   const canEdit = canManageRole(role)
   const canEditRef = useRef(canEdit); canEditRef.current = canEdit
   const rows = useMemo(() => (store ? data.tables.filter((row) => row.store_id === store.id) : data.tables), [data.tables, store])
@@ -156,10 +157,12 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
     const maxCapacity = typeof savedInput?.maxCapacity === 'string' ? savedInput.maxCapacity : '2'
     setGuidedEditor(guidingCreate)
     setEditorError('')
-    const initialDraft: Draft = { code: '', label, seatType: 'table', seatDetailType:'table', minCapacity: '1', maxCapacity, floorX: '', floorY: '', joinGroup: '',floorId:floorId??floors[0]?.id??'floor-'+store?.id,shape:'rectangle',orientation:'horizontal',smokingPolicy:'non_smoking',partition:'open',shoesAllowed:true,isActive:true,visibleOnMap:true,chairArrangement:'both',chairSide:'left' }
+    const initialDraft: Draft = { code: '', label, seatType: 'table', seatDetailType:'table', minCapacity: '1', maxCapacity, floorX: '', floorY: '', joinGroup: '',floorId:floorId??floors[0]?.id??'floor-'+store?.id,shape:'rectangle',orientation:'horizontal',smokingPolicy:'non_smoking',partition:'open',shoesAllowed:true,isActive:true,visibleOnMap:true,chairArrangement:'both',chairSide:null }
     const restoredDraft = savedInput?.draft
     const validDraft = restoredDraft && (Object.keys(initialDraft) as (keyof Draft)[])
-      .every(key => typeof restoredDraft[key] === typeof initialDraft[key])
+      .every(key => key === 'chairSide'
+        ? restoredDraft[key] === null || restoredDraft[key] === 'top' || restoredDraft[key] === 'right' || restoredDraft[key] === 'bottom' || restoredDraft[key] === 'left'
+        : typeof restoredDraft[key] === typeof initialDraft[key])
     setDraft(validDraft ? restoredDraft : initialDraft)
     const count = savedInput?.count
     setCreateCount(typeof count === 'number' && Number.isInteger(count) && count >= 1 && count <= 100 ? count : 1)
@@ -182,11 +185,14 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
   const openEdit = (table: RestaurantTable) => {
     setGuidedEditor(false)
     setEditorError('')
+    const shape: Draft['shape'] = table.shape === 'circle' ? 'circle' : table.shape === 'long' ? 'long' : 'rectangle'
+    const orientation: Draft['orientation'] = (table.height ?? 64) > (table.width ?? 80) ? 'vertical' : 'horizontal'
+    const chairSide: Draft['chairSide'] = table.chair_side ?? null
     setDraft({
       code: table.code, label: table.label, seatType: table.seat_type,
       minCapacity: String(table.min_capacity), maxCapacity: String(table.max_capacity),
       floorX: String(table.floor_x), floorY: String(table.floor_y), joinGroup: table.join_group || '',floorId:table.floor_id??'floor-'+table.store_id,
-      shape:table.shape==='circle'?'circle':table.shape==='long'?'long':'rectangle',orientation:(table.height??64)>(table.width??80)?'vertical':'horizontal',smokingPolicy:table.smoking_policy??'non_smoking',partition:table.partition_type??'open',shoesAllowed:table.shoes_allowed!==0,isActive:!!table.is_active,visibleOnMap:table.visible_on_map!==0,chairArrangement:table.shape==='circle'&&!table.chair_side?'all':table.chair_arrangement??'both',chairSide:table.chair_side??'left',
+      shape,orientation,smokingPolicy:table.smoking_policy??'non_smoking',partition:table.partition_type??'open',shoesAllowed:table.shoes_allowed!==0,isActive:!!table.is_active,visibleOnMap:table.visible_on_map!==0,chairArrangement:table.shape==='circle'&&!table.chair_side?'all':table.chair_arrangement??'both',chairSide,
       seatDetailType:(table.seat_detail_type??table.seat_type) as Draft['seatDetailType'],
     })
     setFieldErrors({})
@@ -258,7 +264,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
       seatDetailType:draft.seatDetailType,
       width:draft.shape==='long'?(draft.orientation==='vertical'?64:120):draft.seatType==='counter'?(draft.orientation==='vertical'?64:80):80,
       height:draft.shape==='long'?(draft.orientation==='vertical'?120:64):draft.seatType==='counter'?(draft.orientation==='vertical'?80:64):80,
-      rotation:0,smokingPolicy:draft.smokingPolicy,partition:draft.partition,shoesAllowed:draft.shoesAllowed,visibleOnMap:draft.visibleOnMap,chairArrangement:draft.shape==='long'||draft.shape==='circle'?draft.chairArrangement:'both',chairSide:draft.seatType==='counter'||(draft.shape==='long'&&draft.chairArrangement==='one')||(draft.shape==='circle'&&draft.chairArrangement!=='all')?draft.chairSide:null,
+      rotation:0,smokingPolicy:draft.smokingPolicy,partition:draft.partition,shoesAllowed:draft.shoesAllowed,visibleOnMap:draft.visibleOnMap,chairArrangement:usesChairArrangement(draft)?draft.chairArrangement:'both',chairSide:resolvedChairSideForSave(draft),
       ...(!editing?{isActive:draft.isActive}:{}),
       ...(editing&&draft.isActive&&!editing.is_active?{isActive:true}:{}),
     }
@@ -324,7 +330,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
     let moved = 0
     let unassigned = 0
     let inFlight = false
-    void mutate(async () => {
+    return mutate(async () => {
       try {
         const taken: RestaurantReservation[] = data.reservations.filter((item) => item.table_id !== table.id)
         const moves: Array<{ id: string; expectedRevision: number; targetTableId: string | null }> = []
@@ -378,7 +384,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
 
   const reloadStop = () => {
     if (stopScope?.ticket !== stopTicket.current) return
-    stopTicket.current = null; setStopId(''); setStopStale(false); void ctx.reload()
+    stopTicket.current = null; setStopId(''); setStopStale(false); return ctx.reload()
   }
 
   const closeStop = () => {
@@ -401,7 +407,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
       </StatRow>
       {/* 卓の変更を保存したあと最新の状態を読めないと、止める確認を開けない。理由と読み直しを出し、読めたら確認を開く。 */}
       {pendingStop && !busy && !tableDefinition ? (
-        <Notice tone="warn" role="alert" action={<Button variant="text" size="inline" onClick={() => void ctx.reload()}>もう一度読み込む</Button>}>
+        <Notice tone="warn" role="alert" action={<Button variant="text" size="inline" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => ctx.reload()}>もう一度読み込む</Button>}>
           卓の変更は保存しました。最新の予約を読み込めなかったため、止める確認を開けていません。
         </Notice>
       ) : null}
@@ -424,26 +430,26 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
           </ul>
         </DetailPreview>} asideLayout="detail">
         <RestaurantFloorPanel>
-          {store&&selectedAccountId?<RestaurantFloorEditor accountId={selectedAccountId} storeId={store.id} refreshKey={JSON.stringify(rows.map(t=>[t.id,t.floor_id,t.floor_version,t.label,t.min_capacity,t.max_capacity,t.shape,t.width,t.height,t.smoking_policy,t.shoes_allowed,t.visible_on_map,t.chair_arrangement,t.chair_side,t.is_active]))} resources={rows.map(t=>({id:t.id,label:t.label,capacity:t.max_capacity,active:!!t.is_active}))} existingCodes={rows.map(t=>t.code)} canEdit={canEdit} onSelect={setSelectedId} onCreate={openNew} selectedId={selectedId} duplicateRequest={duplicateRequest} onCreated={async()=>{await ctx.reload()}}/>:null}
+          {store&&selectedAccountId?<RestaurantFloorEditor accountId={selectedAccountId} storeId={store.id} refreshKey={JSON.stringify(rows.map(t=>[t.id,t.floor_id,t.floor_version,t.label,t.min_capacity,t.max_capacity,t.shape,t.width,t.height,t.smoking_policy,t.shoes_allowed,t.visible_on_map,t.chair_arrangement,t.chair_side,t.is_active]))} resources={rows.map(t=>({id:t.id,code:t.code,label:t.label,capacity:t.max_capacity,active:!!t.is_active}))} existingCodes={rows.map(t=>t.code)} canEdit={canEdit} onSelect={setSelectedId} onCreate={openNew} selectedId={selectedId} duplicateRequest={duplicateRequest} onFloorsChange={setFloors} onCreated={async()=>{await ctx.reload()}}/>:null}
         </RestaurantFloorPanel>
       </DetailColumns>
       {automationOpen && selectedAccountId && store ? <TableAutoAssignmentDialog key={`${selectedAccountId}:${store.id}`} accountId={selectedAccountId} storeId={store.id} canEdit={canEdit} onClose={() => setAutomationOpen(false)} /> : null}
       <RsDialog open={Boolean(deleting)} title="この卓を削除しますか？" width={480} top={300} busy={busy}
         onCancel={() => { if (deleteScope?.ticket === deleteTicket.current) { deleteTicket.current = null; setDeleteId('') } }} actions={<>
           <Button disabled={busy} onClick={() => { if (deleteScope?.ticket === deleteTicket.current) { deleteTicket.current = null; setDeleteId('') } }}>キャンセル</Button>
-          <Button variant="danger" disabled={busy} onClick={() => {
+          <Button variant="danger" busy={busy} busyLabel="削除しています…" widthReserve="idle" disabled={busy} onClick={() => {
             if (!alive.current || !selectedAccountId || !deleting || !snapshotCurrentRef.current || !canEditRef.current || !deleteScope || deleteScope.scope !== scope.current || deleteScope.ticket !== deleteTicket.current) return
             const belongs = () => alive.current && canEditRef.current && deleteScope.scope === scope.current && deleteScope.ticket === deleteTicket.current
             const current = () => snapshotCurrentRef.current && belongs()
             setDeleteError('')
-            void mutate(async () => {
+            return mutate(async () => {
               try { await restaurantTestApi.deleteTable(selectedAccountId, deleting.id) }
               catch (error) { if (current()) setDeleteError(japaneseDetailOf(error) || '削除できませんでした。'); throw new QuietError() }
             }, '卓を削除しました。').then((ok) => { if (ok && belongs()) { deleteTicket.current = null; setDeleteId('') } })
           }}>削除する</Button>
         </>}>
         {deleteScope?.scope.accountId && store && <OperationTargetSummary showEnvironment={false} accounts={[{ id: deleteScope.scope.accountId, name: accounts.find(account => account.id === deleteScope.scope.accountId)?.name }]} store={{ id: store.id, name: store.name }} />}
-        <p>{deleting?.code}・{deleting?.label}</p>
+        <p className="text-body">{deleting?.code}・{deleting?.label}</p>
         <DialogNote>予約や設定で使われていない卓だけ削除できます。元に戻せません。</DialogNote>
         {deleteError ? <Notice tone="danger">{deleteError}</Notice> : null}
       </RsDialog>
@@ -463,7 +469,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
         titleRow="mark"
         plainTitle
         onCancel={cancelEditor}
-        actions={<><Button presentation="restaurant" type="button" onClick={cancelEditor} disabled={busy}>キャンセル</Button><Button data-guide-table-save={guidedEditor && guidedTableReady ? 'ready' : undefined} presentation="restaurant" type="submit" form="rs-table-editor" variant="primary" disabled={busy || (guidedEditor && !guidedTableReady)}><Plus size={16} aria-hidden="true" />{editing ? '変更を保存' : createCount===1?'卓を作る':`${createCount}卓を作る`}</Button></>}
+        actions={<><Button presentation="restaurant" type="button" onClick={cancelEditor} disabled={busy}>キャンセル</Button><Button data-guide-table-save={guidedEditor && guidedTableReady ? 'ready' : undefined} presentation="restaurant" type="submit" form="rs-table-editor" variant="primary" busy={busy} busyLabel="保存しています…" widthReserve="idle" disabled={busy || (guidedEditor && !guidedTableReady)}><Plus size={16} aria-hidden="true" />{editing ? '変更を保存' : createCount===1?'卓を作る':`${createCount}卓を作る`}</Button></>}
       >
         {draft && selectedAccountId && store ? <form id="rs-table-editor" data-guide-anchor="tables.form" ref={editorRef} className={styles.editorFields} noValidate onSubmit={(event) => { event.preventDefault(); void save() }}>
           {editorError ? <Notice tone="danger" role="alert">{editorError}</Notice> : null}
@@ -485,7 +491,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
         actions={(
           <>
             <Button presentation="restaurant" onClick={closeStop} disabled={busy}>キャンセル</Button>
-            <Button presentation="restaurant" variant="danger" disabled={busy || stopStale} lockedReason={stopProgress ? '予約台帳と卓の状態を確認してから、操作をやり直してください。' : undefined} onClick={() => { if (stopping) stop(stopping, upcoming) }}>
+            <Button presentation="restaurant" variant="danger" busy={busy && !stopStale} busyLabel="処理しています…" widthReserve="idle" disabled={busy || stopStale} lockedReason={stopProgress ? '予約台帳と卓の状態を確認してから、操作をやり直してください。' : undefined} onClick={() => (stopping ? stop(stopping, upcoming) : undefined)}>
               {upcoming.length === 0 ? '止める' : moveMode === 'move' ? '予約を移して止める' : '未配席に戻して止める'}
             </Button>
           </>
@@ -493,7 +499,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
       >
         {stopScope?.scope.accountId && store && <OperationTargetSummary accounts={[{ id: stopScope.scope.accountId, name: accounts.find(account => account.id === stopScope.scope.accountId)?.name }]} store={{ id: store.id, name: store.name }} />}
         {stopError ? <Notice tone="danger" role="alert" message={stopError} /> : null}
-        {stopStale ? <Button presentation="restaurant" onClick={reloadStop} disabled={busy}>読み直す</Button> : null}
+        {stopStale ? <Button presentation="restaurant" busyLabel="読み込んでいます…" widthReserve="idle" onClick={reloadStop} disabled={busy}>読み直す</Button> : null}
         {stopProgress ? <Notice tone="info">{stopProgress}</Notice> : null}
         {upcoming.length === 0 ? (
           <>

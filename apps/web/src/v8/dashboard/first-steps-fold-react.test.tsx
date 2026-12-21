@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
- * はじめにやることは「閉じる」ではなく畳める（オーナー 2026-10-08・絵 r3X34 の「畳む ⌃」、畳んだ形は DIHFx A9uRGq）。
- * 畳む→頭の1行だけ・開く→手順が戻る・アカウントごとに覚える・前の「閉じる」は畳んだ形で出す、を見張る。
+ * はじめにやることは「閉じる」ではなく畳める仕様の検証。
+ * 畳む→頭の1行だけ・開く→手順が戻る・アカウントごとに覚える・旧「閉じる」保存値は畳んだ形で出す、を確かめる。
  */
 import { act, useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -55,17 +55,17 @@ describe('はじめにやることを畳む', () => {
     const cases = [
       /* 題は承認済み Pen「はじめにやること08d_v04」(la9o6) の短い言い方に合わせる。 */
       /* 飲食だけは承認済み Pen v09（枠 C5i3rw / nt3Po）の言い方に合わせる。 */
-      ['restaurant', ['リッチメニューを選ぶ', '卓と席を登録する', '営業時間を設定する', 'コースとメニューを登録する', '予約枠と在庫を設定する', 'LINE来店フォローを確認する']],
+      ['restaurant', ['事前確認', '卓と席を登録する', '営業時間を設定する', 'コースとメニューを登録する', '予約枠と在庫を設定する', 'LINE来店フォローを確認する', 'リッチメニューを選ぶ']],
       ['salon', ['メニューを登録する', '営業時間を決める', '担当者を登録する', '予約の受付を確認する']],
       ['consult', ['面談の枠を作る', '営業時間を決める', '面談の URL を用意する', '面談の受付を確認する']],
       ['lesson', ['クラスを作る', '営業時間を決める', '会員を登録する', 'クラスの予約を受け付ける']],
       ['ec', ['ストアをつなぐ', '営業時間を決める', 'ストアの商品を確認する', '注文の受付を確認する']],
-      ['standard', ['友だちの分け方を決める', '営業時間を決める', '友だち追加時の配信を作る', 'シナリオを作る']],
+      ['standard', ['友だちの分け方を決める', '友だち追加時の配信を作る', 'シナリオを作る']],
     ] as const
     for (const [style, labels] of cases) {
       const result = summarizeFirstSteps(steps, style)
       expect(result.steps.map((step) => step.label)).toEqual(labels)
-      expect(result.steps.map((step) => step.state)).toEqual(labels.map(label => style === 'standard' && label !== '営業時間を決める' ? 'stalled' : 'unknown'))
+      expect(result.steps.map((step) => step.state)).toEqual(labels.map(() => style === 'standard' ? 'stalled' : 'unknown'))
     }
   })
 
@@ -177,4 +177,19 @@ it('閲覧のみの人は行の「開く」を押せず理由を残す', () => {
   fireEvent.click(button)
   expect(startAt).not.toHaveBeenCalled()
   expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain('管理者')
+})
+
+
+it('ダッシュボードの既定は保存した開閉より後に適用し、別の入口の既定は変えない', () => {
+  expect(readFirstStepsFolded('fresh', true)).toBe(true)
+  expect(readFirstStepsFolded('fresh')).toBe(false)
+  localStorage.setItem(firstStepsStorageKey('expanded'), '0')
+  localStorage.setItem(firstStepsLegacyDismissedKey('expanded'), '1')
+  expect(readFirstStepsFolded('expanded', true)).toBe(false)
+  localStorage.setItem(firstStepsStorageKey('folded'), '1')
+  expect(readFirstStepsFolded('folded', false)).toBe(true)
+  localStorage.setItem(firstStepsLegacyDismissedKey('legacy'), '1')
+  expect(readFirstStepsFolded('legacy', false)).toBe(true)
+  vi.spyOn(localStorage, 'getItem').mockImplementationOnce(() => { throw new Error('storage unavailable') })
+  expect(readFirstStepsFolded('fresh', true)).toBe(true)
 })

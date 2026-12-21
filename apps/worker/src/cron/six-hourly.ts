@@ -19,12 +19,17 @@ import { deleteExpiredRestaurantRawEmails } from '../services/restaurant-email-i
 import { runIsolatedScheduledJobs, type ScheduledJob } from '../services/scheduled-job-isolation.js';
 
 import { googleBusinessEnabled, restaurantTestEnabled } from '../lib/environment-features.js';
+import { purgeExpiredTrustedLogins } from '../services/trusted-login-retention.js';
 
 export async function runSixHourlyHeavyJobs(
   event: ScheduledEvent,
   env: Env['Bindings'],
 ): Promise<void> {
   const jobs: ScheduledJob[] = [
+    {
+      name: 'expired trusted logins',
+      run: () => purgeExpiredTrustedLogins(env.DB, new Date(event.scheduledTime)),
+    },
     {
       name: 'NEN tag refresh',
       run: async () => {
@@ -169,10 +174,21 @@ export async function runSixHourlyHeavyJobs(
         const result = await processTenantDataPurge(env, {
           now: new Date(event.scheduledTime).toISOString(),
         });
+        try {
+          const { cleanupDeliveryOrphans } = await import('../services/delivery-orphan-cleanup.js');
+          await cleanupDeliveryOrphans(env.DB);
+        } catch { logger.error('delivery_orphan_cleanup.failed'); }
         if (result.failedTenants) throw new Error('tenant_data_purge_retry_required');
         if (result.anchoredTrials + result.tenants + result.deletedRows > 0) {
           logger.log("tenant_data_retention_purge");
         }
+      },
+    },
+    {
+      name: 'delivery orphan cleanup',
+      run: async () => {
+        const { cleanupDeliveryOrphans } = await import('../services/delivery-orphan-cleanup.js');
+        await cleanupDeliveryOrphans(env.DB);
       },
     },
     {

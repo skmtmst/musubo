@@ -1,12 +1,13 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Plus, Zap, type LucideIcon } from 'lucide-react'
+import { Plus, X, Zap, type LucideIcon } from 'lucide-react'
 import ConfirmDialog from './confirm-dialog'
 import Button from './button'
 import ActionMenu, { type ActionMenuItem } from './action-menu'
 import { RowActions, useReorder } from './row-actions'
-import { EntityPickerDialog, EntityMultiPickerDialog, type EntityPickerItem } from './entity-picker'
+import { EntityPickerDialog, EntityMultiPickerDialog, type EntityPickerFolder, type EntityPickerItem } from './entity-picker'
+import { EntityKindPickerDialog, type EntityKind, type EntityLike } from './entity-picker-sources'
 import ReorderHandle, { type ReorderHandleProps } from './reorder-handle'
 import styles from './action-list.module.css'
 import NumberedActionRow from './numbered-action-row'
@@ -21,8 +22,13 @@ export type ActionChoice<T> = {
   disabledReason?: string
   picker?: {
     title: string
-    items: EntityPickerItem[]
+    items: ReadonlyArray<EntityPickerItem & Partial<EntityLike>>
     multiple?: boolean
+    /** 種類を渡すとフォルダ・作成リンク・見本を共通の選ぶ窓と同じ形で出す。 */
+    kind?: EntityKind
+    accountId?: string | null
+    folders?: EntityPickerFolder[]
+    foldersFailed?: boolean
     /** 種類ごとのフォルダ・作成・見本も、既存の選ぶ窓へ渡す。 */
     render?: (props: { onConfirm: (ids: string[]) => void; onCancel: () => void; permission?: ContentChangeAccess }) => ReactNode
     apply: (item: T, ids: string[]) => T
@@ -68,9 +74,11 @@ export function ActionAddButton<T>({ choices, onAdd, disabled = false, lockedRea
         icon: choice.icon ? <choice.icon size={16} aria-hidden="true" /> : undefined,
         onSelect: () => { if (!permits()) return; if (choice.picker) setPendingId(choice.id); else add(choice.make()) },
       }))} />
-    {(canChangeNow || !blocked) && pending?.picker ? pending.picker.render ? pending.picker.render({ onConfirm: confirmTarget, onCancel: () => setPendingId(null), ...(canChangeNow ? { permission: { disabled: nativeDisabled, lockedReason, canChangeNow: permission.canChangeNow } } : {}) }) : pending.picker.multiple
-      ? <EntityMultiPickerDialog title={pending.picker.title} items={pending.picker.items} initialIds={[]} allowEmpty={false} confirmDisabled={canChangeNow ? nativeDisabled : undefined} confirmLockedReason={canChangeNow ? lockedReason : undefined} canChangeNow={canChangeNow ? permission.canChangeNow : undefined} onConfirm={confirmTarget} onCancel={() => setPendingId(null)} />
-      : <EntityPickerDialog title={pending.picker.title} items={pending.picker.items} confirmDisabled={canChangeNow ? nativeDisabled : undefined} confirmLockedReason={canChangeNow ? lockedReason : undefined} canChangeNow={canChangeNow ? permission.canChangeNow : undefined} onConfirm={id => confirmTarget([id])} onCancel={() => setPendingId(null)} />
+    {(canChangeNow || !blocked) && pending?.picker ? pending.picker.render ? pending.picker.render({ onConfirm: confirmTarget, onCancel: () => setPendingId(null), ...(canChangeNow ? { permission: { disabled: nativeDisabled, lockedReason, canChangeNow: permission.canChangeNow } } : {}) }) : pending.picker.kind
+      ? <EntityKindPickerDialog kind={pending.picker.kind} title={pending.picker.title} options={pending.picker.items} multiple={pending.picker.multiple} accountId={pending.picker.accountId} allowEmpty={false} confirmDisabled={canChangeNow ? nativeDisabled : undefined} confirmLockedReason={canChangeNow ? lockedReason : undefined} canChangeNow={canChangeNow ? permission.canChangeNow : undefined} onConfirm={confirmTarget} onCancel={() => setPendingId(null)} />
+      : pending.picker.multiple
+      ? <EntityMultiPickerDialog title={pending.picker.title} items={[...pending.picker.items]} folders={pending.picker.folders} foldersFailed={pending.picker.foldersFailed} initialIds={[]} allowEmpty={false} confirmDisabled={canChangeNow ? nativeDisabled : undefined} confirmLockedReason={canChangeNow ? lockedReason : undefined} canChangeNow={canChangeNow ? permission.canChangeNow : undefined} onConfirm={confirmTarget} onCancel={() => setPendingId(null)} />
+      : <EntityPickerDialog title={pending.picker.title} items={[...pending.picker.items]} folders={pending.picker.folders} foldersFailed={pending.picker.foldersFailed} confirmDisabled={canChangeNow ? nativeDisabled : undefined} confirmLockedReason={canChangeNow ? lockedReason : undefined} canChangeNow={canChangeNow ? permission.canChangeNow : undefined} onConfirm={id => confirmTarget([id])} onCancel={() => setPendingId(null)} />
       : null}
   </>
 }
@@ -82,7 +90,7 @@ export function ActionDragHandle(props: Omit<ReorderHandleProps, 'look' | 'class
 
 /** 行の形の持ち主。本文・失敗時・権限と保存の処理は呼び出し側から渡す。 */
 export function ActionRow({ title, kind, icon: Icon = Zap, number, open, readOnly = false, disabled = false, lockedReason, onToggle, handle, rowProps,
-  menuItems = [], onRemove, children, extra, hint }: {
+  menuItems = [], onRemove, directRemoveLabel, removeAriaLabel, children, extra, hint }: {
   title: string
   kind?: string
   icon?: LucideIcon
@@ -96,6 +104,8 @@ export function ActionRow({ title, kind, icon: Icon = Zap, number, open, readOnl
   rowProps?: React.HTMLAttributes<HTMLDivElement>
   menuItems?: ActionMenuItem[]
   onRemove?: () => void
+  directRemoveLabel?: string
+  removeAriaLabel?: string
   children?: ReactNode
   extra?: ReactNode
   hint?: ReactNode
@@ -115,7 +125,11 @@ export function ActionRow({ title, kind, icon: Icon = Zap, number, open, readOnl
           : <button type="button" className={styles.titleButton} data-action-name title={title} aria-expanded={Boolean(open)} onClick={onToggle}>{title}</button>}
         {extra ? <div className={styles.extra} data-action-value title={typeof extra === 'string' ? extra : undefined}>{extra}</div> : null}
       </div>
-      {readOnly ? null : <RowActions menuAppearance="box" menuSize="row" subjectName={`${number}つ目の行うこと`} menuItems={[
+      {readOnly ? null : directRemoveLabel && onRemove && !onToggle && menuItems.length === 0 ? (
+        <Button type="button" variant="text" size="compact" disabled={disabled} lockedReason={lockedReason} aria-label={removeAriaLabel} onClick={() => { if (!blockedRef.current) onRemove() }}>
+          <X size={16} aria-hidden="true" />{directRemoveLabel}
+        </Button>
+      ) : <RowActions menuAppearance="box" menuSize="row" subjectName={`${number}つ目の行うこと`} menuItems={[
         ...(onToggle ? [{ id: 'edit', label: open ? '設定を閉じる' : blocked ? '設定を見る' : '設定を変更する', onSelect: onToggle }] : []), ...menuItems,
       ]} destructiveItem={onRemove ? { id: 'remove', label: '削除する', disabled, lockedReason, onSelect: () => { if (!blockedRef.current) setRemoving(true) } } : undefined} />}
     </div>
@@ -126,7 +140,7 @@ export function ActionRow({ title, kind, icon: Icon = Zap, number, open, readOnl
 }
 
 /** 保存形式を変えず、追加・その場の編集・ドラッグ／キー／メニューの並べ替えを共通化。 */
-export default function ActionList<T>({ value, onChange, choices, idOf, titleOf, kindOf, iconOf, renderEditor, renderExtra, renderHint, readOnly = false, disabled = false, lockedReason, canChangeNow, addId, reorderable = true, numberOf, editingId, minItems = 0, duplicateOf, quickAddChoiceId, appearance = 'inline', addActions }: {
+export default function ActionList<T>({ value, onChange, choices, idOf, titleOf, kindOf, iconOf, isEditable, directRemoveLabel, removeAriaLabel, renderEditor, renderExtra, renderHint, readOnly = false, disabled = false, lockedReason, canChangeNow, addId, reorderable = true, numberOf, editingId, minItems = 0, duplicateOf, quickAddChoiceId, appearance = 'inline', addActions }: {
   value: T[]
   onChange: (next: T[]) => void
   choices: ActionChoice<T>[]
@@ -134,6 +148,9 @@ export default function ActionList<T>({ value, onChange, choices, idOf, titleOf,
   titleOf: (item: T) => string
   kindOf?: (item: T) => string
   iconOf?: (item: T) => LucideIcon | undefined
+  isEditable?: (item: T) => boolean
+  directRemoveLabel?: (item: T) => string | undefined
+  removeAriaLabel?: (item: T) => string | undefined
   renderEditor: (item: T, update: (next: T) => void, index: number) => ReactNode
   renderExtra?: (item: T, index: number) => ReactNode
   renderHint?: (item: T, index: number) => ReactNode
@@ -181,12 +198,16 @@ export default function ActionList<T>({ value, onChange, choices, idOf, titleOf,
       reorderable={reorderable} onRemove={value.length > minItems ? () => { if (canChangeNow && !permits()) return; setEditing(null); change(value.filter((_, slot) => slot !== index)) } : undefined}>
       {renderHint?.(item, index)}
       {editor(item, next => change(value.map((entry, slot) => slot === index ? next : entry)), index)}
-    </NumberedActionRow> : <ActionRow key={id} number={numberOf?.(item, index) ?? index + 1} title={titleOf(item)} kind={kindOf?.(item)} icon={iconOf?.(item)}
-      readOnly={readOnly} disabled={nativeDisabled} lockedReason={lockedReason} open={editing === id} onToggle={() => setEditing(editing === id ? null : id)}
-      rowProps={reorderable && !blocked ? reorder.rowProps(id) : undefined} handle={reorderable ? <ActionDragHandle label={`${index + 1}つ目の行うこと`} ariaLabel={`${index + 1}つ目の行うことを並べ替える`} {...reorder.handle(id)} {...reorder.handleProps(id)} locked={blocked} lockedReason={lockedReason} /> : null}
-      menuItems={[...(duplicateOf ? [{ id: 'duplicate', label: '複製する', onSelect: () => { if (canChangeNow && !permits()) return; const copy = duplicateOf(item); change([...value.slice(0, index + 1), copy, ...value.slice(index + 1)]); setEditing(idOf(copy, index + 1)) } }] : []), ...(reorderable ? reorder.menuItems(id) : [])].map(item => ({ ...item, disabled: nativeDisabled || item.disabled, lockedReason: lockedReason ?? item.lockedReason }))} onRemove={value.length > minItems ? () => { if (canChangeNow && !permits()) return; setEditing(null); change(slots.filter(slot => slot.id !== id).map(slot => slot.item)) } : undefined} extra={renderExtra?.(item, index)} hint={renderHint?.(item, index)}>
-      {editor(item, next => change(slots.map(slot => slot.id === id ? next : slot.item)), index)}
-    </ActionRow>)}
+    </NumberedActionRow> : (() => {
+      const editable = isEditable ? isEditable(item) : true
+      return <ActionRow key={id} number={numberOf?.(item, index) ?? index + 1} title={titleOf(item)} kind={kindOf?.(item)} icon={iconOf?.(item)}
+        readOnly={readOnly} disabled={nativeDisabled} lockedReason={lockedReason} open={editable && editing === id} onToggle={editable ? () => setEditing(editing === id ? null : id) : undefined}
+        directRemoveLabel={directRemoveLabel?.(item)} removeAriaLabel={removeAriaLabel?.(item)}
+        rowProps={reorderable && !blocked ? reorder.rowProps(id) : undefined} handle={reorderable ? <ActionDragHandle label={`${index + 1}つ目の行うこと`} ariaLabel={`${index + 1}つ目の行うことを並べ替える`} {...reorder.handle(id)} {...reorder.handleProps(id)} locked={blocked} lockedReason={lockedReason} /> : null}
+        menuItems={[...(editable && duplicateOf ? [{ id: 'duplicate', label: '複製する', onSelect: () => { if (canChangeNow && !permits()) return; const copy = duplicateOf(item); change([...value.slice(0, index + 1), copy, ...value.slice(index + 1)]); setEditing(idOf(copy, index + 1)) } }] : []), ...(reorderable ? reorder.menuItems(id) : [])].map(item => ({ ...item, disabled: nativeDisabled || item.disabled, lockedReason: lockedReason ?? item.lockedReason }))} onRemove={value.length > minItems ? () => { if (canChangeNow && !permits()) return; setEditing(null); change(slots.filter(slot => slot.id !== id).map(slot => slot.item)) } : undefined} extra={renderExtra?.(item, index)} hint={renderHint?.(item, index)}>
+        {editable ? editor(item, next => change(slots.map(slot => slot.id === id ? next : slot.item)), index) : null}
+      </ActionRow>
+    })())}
     {readOnly ? null : addActions ?? (choices.length === 0 ? null : <div className={styles.add}><ActionAddButton disabled={nativeDisabled} lockedReason={lockedReason} canChangeNow={canChangeNow ? permission.canChangeNow : undefined} id={addId} choices={choices} onAdd={item => { if (canChangeNow && !permits()) return; setEditing(idOf(item, value.length)); change([...value, item]) }} />{quickAddChoiceId && choices.some(choice => choice.id === quickAddChoiceId) ? <ActionAddButton disabled={nativeDisabled} lockedReason={lockedReason} canChangeNow={canChangeNow ? permission.canChangeNow : undefined} direct label="共通アクションから選ぶ" choices={choices.filter(choice => choice.id === quickAddChoiceId)} onAdd={item => { if (canChangeNow && !permits()) return; setEditing(idOf(item, value.length)); change([...value, item]) }} /> : null}</div>)}
   </div>
 }

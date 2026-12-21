@@ -33,14 +33,14 @@ describe('LINEに渡すメッセージの公式契約',()=> {
     expect(areas[2].area.x+areas[2].area.width).toBe(1040);
     expect(richMessageActions({...rich,coordinateUnit:'px',tapAreas:[{x:0,y:0,width:1040,height:520,actionType:'message',text:'確認'}]},520).error).toBeUndefined();
   });
-  it('クーポンは画像・題・期限・回数・使用postbackを保持する',()=> {
+  it('クーポンは画像・題・期限とお客さまの画面への行き先を保持する',()=> {
     const result=convertBroadcastAsset('coupon','来店のお礼',{assetId:'coupon-1',description:'500円引き',imageUrl:'https://example.com/c.png',startsAt:'2026-10-01T00:00',endsAt:'2026-11-01T00:00',maxUsesPerFriend:2});
     expect(result.ok).toBe(true);if(!result.ok)return;
     const message=buildMessage(result.message.messageType,result.message.messageContent,result.message.altText);
     expect(message.type).toBe('flex');
-    expect(result.message.messageContent).toContain('coupon_use:coupon-1');
-    expect(result.message.messageContent).toContain('1人2回まで');
-    expect(result.message.messageContent).toContain('2026-11-01');
+    expect(result.message.messageContent).toContain('page=coupons&couponId=coupon-1');
+    expect(result.message.messageContent).not.toContain('postback');
+    expect(result.message.messageContent).toContain('11/1 0:00 まで');
     expect(result.message.messageContent).toContain('https://example.com/c.png');
     expect(validateFlexMessage(JSON.parse(result.message.messageContent))).toBeNull();
   });

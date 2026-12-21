@@ -249,7 +249,8 @@ describe('V8 一斉配信の通し', () => {
     mocks.query = 'id=b-2'
     await mount(<BroadcastDetailPage />)
     await screen.findByText('予約ずみ配信')
-    expect(screen.getByText('配信した設定').closest('[data-page-template="detail"]')).toBeTruthy()
+    expect(screen.getByText('配信の設定').closest('[data-page-template="detail"]')).toBeTruthy()
+    expect(screen.queryByText('配信した設定')).toBeNull()
 
     const openMenu = async () => {
       await act(async () => {
@@ -286,5 +287,19 @@ describe('V8 一斉配信の通し', () => {
     await waitFor(() => expect(screen.queryByText('「予約ずみ配信」の予約を取り消しますか？')).toBeNull())
     await screen.findByText('下書き')
     expect(screen.queryByText('予約中')).toBeNull()
+    expect(screen.getByText('配信の設定')).toBeTruthy()
+    expect(screen.queryByText('配信した設定')).toBeNull()
+  })
+
+  it('送信済みの配信詳細では「配信した設定」、下書きでは「配信の設定」を表示する', async () => {
+    mocks.query = 'id=b-sent'
+    mocks.get.mockResolvedValueOnce({
+      success: true,
+      data: { ...draftRow('b-sent', '送信ずみ配信'), status: 'sent', sentAt: '2026-10-01T10:00:00.000Z', sentCount: 10 },
+    })
+    await mount(<BroadcastDetailPage />)
+    await screen.findByText('送信ずみ配信')
+    expect(screen.getByText('配信した設定')).toBeTruthy()
+    expect(screen.queryByText('配信の設定')).toBeNull()
   })
 })

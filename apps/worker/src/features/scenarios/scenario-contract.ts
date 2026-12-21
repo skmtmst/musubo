@@ -18,6 +18,7 @@ import { fetchQuota } from '../broadcasts/broadcast-quota-guard/index.js';
 import { buildSegmentWhere, matchesCondition, parseCondition as parseStoredCondition } from '../../services/segment-query.js';
 import { type SegmentCondition } from '@line-crm/shared';
 import { evaluateCondition, resolveScenarioDeliveryFriend } from '../../services/step-delivery.js';
+import { checkAutomatedEventBookingConfig } from '../../services/event-questions.js';
 
 const ACTION_TYPES = new Set([
   'add_tag',
@@ -202,6 +203,11 @@ async function validateActionResources(
     }
     if (params.op != null && !['register', 'book', 'cancel'].includes(String(params.op))) {
       throw new ScenarioContractError('event_operation_invalid', 'イベント予約の操作が不正です', 422, `${field}.op`);
+    }
+    const eventAnswers = await checkAutomatedEventBookingConfig(db, params, field);
+    if (!eventAnswers.ok) {
+      const firstField = Object.keys(eventAnswers.fields)[0] ?? `${field}.eventId`;
+      throw new ScenarioContractError(eventAnswers.code, eventAnswers.message, 400, firstField);
     }
   } else if (action.type === 'send_webhook') {
     const webhookId = requiredString(params.webhookId, `${field}.webhookId`, '送信Webhook');

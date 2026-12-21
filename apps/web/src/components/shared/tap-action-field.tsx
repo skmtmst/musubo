@@ -22,7 +22,7 @@ export type { TapActionSourceItem, TapActionSources } from './tap-action-source-
  * 作ってあるものを選ぶ窓は共通の選ぶ窓（EntityPicker・Pen dJZ7Q）。下の `TapTargetPicker` で呼ぶ。
  */
 import { useId, useMemo, useState, type ReactNode } from 'react'
-import { CalendarCheck, ClipboardList, ExternalLink, History, Info, MessageSquare, Stamp, type LucideIcon } from 'lucide-react'
+import { CalendarCheck, ClipboardList, ExternalLink, History, Info, MessageSquare, Stamp, TicketPercent, type LucideIcon } from 'lucide-react'
 import { TAP_ACTION_DEFS, TAP_ACTION_KINDS, tapActionDef, type TapActionKind, type TapActionValue } from '@/lib/tap-actions'
 import TapExtrasField from './tap-extras-field'
 import { EntityPickerSummary, EntityPickerDialog, type EntityPickerItem } from './entity-picker'
@@ -40,6 +40,7 @@ export const TAP_ACTION_ICONS: Record<TapActionKind, LucideIcon> = {
   form: ClipboardList,
   booking_history: History,
   visit_stamp: Stamp,
+  coupon: TicketPercent,
 }
 
 /** 画面が足す種類（リッチメニューの「テンプレートを送る」・カルーセルの「動きを実行する」など）。 */
@@ -186,6 +187,8 @@ export default function TapActionField({
       : <TextField value={value.text} placeholder={textMax ? `押した人が送る文（${textMax}文字まで）` : '押した人が送る文'} aria-label={`${name}の送る文`} aria-invalid={over || undefined} title={value.text || undefined} onChange={(event) => onChange({ text: event.target.value })} />
   } else if (def.kind === 'booking_history') {
     body = <span className={styles.fixed}>中身は要りません。押した人の予約の一覧（変更・取り消し）が開きます</span>
+  } else if (def.kind === 'coupon') {
+    body = <span className={styles.fixed}>中身は要りません。押した人が受け取ったクーポンの一覧が開きます</span>
   } else {
     const target = def.target!
     const items = sources?.[def.kind as 'form' | 'booking' | 'visit_stamp']

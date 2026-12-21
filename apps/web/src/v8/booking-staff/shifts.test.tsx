@@ -358,7 +358,7 @@ test.each(['すぐ返る', '入力後に返る'] as const)(
     expect(week().getByRole('button', { name: '保存しています…' }).hasAttribute('disabled')).toBe(true)
 
     // 保存通知やPUTの呼び出しでは終わりにしない。予約枠の再取得も返して、
-    // 保存ボタンが戻った後に、取り直したDOMと実際の保存内容の両方を見る。
+    // 保存ボタンが戻った後に、再取得したDOMと実際の保存内容の両方を確認する。
     await act(async () => { previewReload.resolve({ by_staff: [], closed_dates: [] }) })
     await waitFor(() => expect(week().getByRole('button', { name: '保存する' }).hasAttribute('disabled')).toBe(false))
     expect(input('休憩の始まり').value).toBe('12 : 00')

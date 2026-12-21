@@ -5,12 +5,9 @@ import { automationWaitLabel } from '@line-crm/shared'
 import { CONSUMER_LABELS } from './version-consumer-labels'
 
 /*
- * ★V8 共通アクションの版と使われている場所（Pencil ）。
+ * 共通アクションの版履歴と利用箇所の詳細画面。
  *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・動きは今までの V8
- * （共通アクションの既存API）と同じ（版の履歴・公開・前の版から新版・
- * 利用先の版切り替え・月次集計・読めないときの扱い）。違いは見せ方だけ——
- * 型（DetailPage）に、戻る道・題・説明・右上の操作・4つの数のマス・版の履歴・呼び出し元の表を渡す。
+ * DetailPage に戻る道・題・説明・右上の操作・4つの数のマス・版の履歴・呼び出し元の表を渡して構成する。
  */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -222,7 +219,7 @@ function VersionsInner() {
     return <ListState kind="forbidden" title="この共通アクションを表示する権限がありません" description="権限のある人に確認するか、別のLINEアカウントを選んでください。" action={<Button href="/common-actions">共通アクション一覧へ戻る</Button>} />
   }
   if (!detail) {
-    return <TargetMissing kind="error" title="版と利用先を読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void load()} />
+    return <TargetMissing kind="error" title="版と利用先を読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => load()} />
   }
 
   const outdatedCount = detail.bindings.filter((binding) => binding.hasNewerVersion).length
@@ -247,7 +244,10 @@ function VersionsInner() {
         ) : canEdit && published ? (
           <Button
             disabled={Boolean(working)}
-            onClick={() => void run('draft', () => api.commonActions.createDraft(detail.id, selectedAccountId!, published.id))}
+            busy={working === 'draft'}
+            busyLabel="作成中…"
+            widthReserve="idle"
+            onClick={() => run('draft', () => api.commonActions.createDraft(detail.id, selectedAccountId!, published.id))}
           >
             <Pencil size={16} aria-hidden="true" />前の版から新版を作る
           </Button>
@@ -256,7 +256,7 @@ function VersionsInner() {
     >
 
       {summaryError ? (
-        <Notice tone="danger" ><span>月次件数を読み込めませんでした。版と利用先は表示しています。</span><Button variant="secondary" disabled={summaryRetrying} onClick={() => void reloadSummary()}>月次件数をもう一度読み込む</Button></Notice>
+        <Notice tone="danger" ><span>月次件数を読み込めませんでした。版と利用先は表示しています。</span><Button variant="secondary" disabled={summaryRetrying} busy={summaryRetrying} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reloadSummary()}>月次件数をもう一度読み込む</Button></Notice>
       ) : null}
 
 
@@ -280,7 +280,10 @@ function VersionsInner() {
                   <Button
                     variant="primary"
                     disabled={Boolean(working)}
-                    onClick={() => void run(`publish:${version.id}`, () => api.commonActions.publish(detail.id, selectedAccountId!, version.id, version.draftRevision))
+                    busy={working === `publish:${version.id}`}
+                    busyLabel="公開中…"
+                    widthReserve="idle"
+                    onClick={() => run(`publish:${version.id}`, () => api.commonActions.publish(detail.id, selectedAccountId!, version.id, version.draftRevision))
                       .then((result) => {
                         if (result !== true) void (async () => { await load(); setError((current) => current || result) })()
                       })}
@@ -291,8 +294,11 @@ function VersionsInner() {
                   /* 下書きがある間は新しい版を作れない（サーバも draft_exists で断る）。押せない理由を添える。 */
                   <Button
                     disabled={Boolean(working) || Boolean(draft)}
+                    busy={working === `copy:${version.id}`}
+                    busyLabel="作成中…"
+                    widthReserve="idle"
                     title={draft ? '下書きを公開すると、この版から新しい版を作れます' : undefined}
-                    onClick={() => void run(`copy:${version.id}`, () => api.commonActions.createDraft(detail.id, selectedAccountId!, version.id))}
+                    onClick={() => run(`copy:${version.id}`, () => api.commonActions.createDraft(detail.id, selectedAccountId!, version.id))}
                   >
                     この版から新しい版
                   </Button>

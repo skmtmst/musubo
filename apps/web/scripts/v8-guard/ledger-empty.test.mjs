@@ -67,12 +67,60 @@ test('予約台帳は卓なし・空き卓・予約ありを区別し、空き�
           if (output) await page.screenshot({ path: resolve(output, `${state}-${width}.png`), fullPage: true })
           if (state === 'no-reservations') {
             await page.getByRole('button', { name: /T1 2名 18:00に予約を入れる/ }).click()
-            await page.getByRole('heading', { name: '何を入れますか' }).waitFor()
-            assert.equal(await page.getByRole('button', { name: '18:00', exact: true }).getAttribute('aria-pressed'), 'true')
-            assert.equal(await page.locator('button').filter({ hasText: 'T1・空き' }).getAttribute('aria-pressed'), 'true')
+            // A09/A10：空きマスからも主ボタンと同じ「予約を入れる」窓を開き、押したマスの時刻と卓が入っている。
+            const dialog = page.getByRole('dialog', { name: '予約を入れる' })
+            await dialog.waitFor()
+            // 時刻は入力欄の値、卓は選んだ項目の文字で出るので、両方を合わせて見る。
+            const text = await dialog.evaluate(el => `${el.textContent} ${[...el.querySelectorAll('input')].map(input => input.value).join(' ')}`)
+            assert.match(text, /18\s*:\s*00/, '押したマスの時刻が入っている')
+            assert.match(text, /T1・2人卓/, '押したマスの卓が入っている')
           }
         } finally { await page.close() }
       }
+    }
+  } finally { await browser.close() }
+})
+
+// 数値0だけで予約時の料金種別を失わず、短い料金表示を1行に収める。
+test('予約管理の料金はお問い合わせ・無料・通常料金を一覧と右の小窓で区別し、折り返さない', async () => {
+  const { openPage } = await import('./browser-env.mjs')
+  const { BOOKING_REQUESTS } = await import('../../../../scripts/visual-qa/fixtures.mjs')
+  const cases = [
+    { mode: 'inquiry', price: 0, label: 'お問い合わせ' },
+    { mode: 'free', price: 0, label: '無料' },
+    { mode: 'fixed', price: 8400, label: '¥8,400' },
+  ]
+  const requests = cases.map(item => ({ ...BOOKING_REQUESTS[0], id: `price-${item.mode}`, friend_name: `料金確認 ${item.mode}`, price_at_booking: item.price, menu_snapshot_json: JSON.stringify({ price_mode: item.mode }), status: 'confirmed' }))
+  const browser = await connectGuardBrowser()
+  try {
+    for (const width of [1440, 1152]) {
+      const page = await openPage(browser, { baseUrl: base, route: '/booking/bookings?view=list&status=all', width, stable: true, requireSuccess: true, apiFetch: async (method, path) => {
+        const response = await mockFetch(method, path)
+        return method === 'GET' && new URL(path, 'http://fixture.local').pathname === '/api/booking/admin/requests'
+          ? { ...response, status: 200, body: JSON.stringify({ requests, total: requests.length }) }
+          : response
+      } })
+      try {
+        await page.locator('main tbody tr').first().waitFor()
+        for (const item of cases) {
+          const row = page.locator('main tbody tr').filter({ hasText: `料金確認 ${item.mode}` })
+          const cell = row.locator('td').nth(5)
+          assert.equal((await cell.innerText()).trim(), item.label)
+          const shape = await cell.evaluate(el => {
+            const range = document.createRange(); range.selectNodeContents(el)
+            const boxes = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0), cell = el.getBoundingClientRect()
+            return { lines: new Set(boxes.map(r => Math.round(r.top))).size, inside: boxes.every(r => r.left >= cell.left && r.right <= cell.right) }
+          })
+          assert.equal(shape.lines, 1, `${width}/${item.mode}: 料金は1行`)
+          assert.ok(shape.inside, `${width}/${item.mode}: 列からはみ出さない`)
+          await row.locator('td').first().click()
+          const drawer = page.getByRole('dialog')
+          await drawer.waitFor()
+          assert.ok((await drawer.getByText('料金', { exact: true }).locator('..').innerText()).includes(item.label))
+          await drawer.getByRole('button', { name: '閉じる', exact: true }).click()
+          await drawer.waitFor({ state: 'hidden' })
+        }
+      } finally { await page.close() }
     }
   } finally { await browser.close() }
 })

@@ -1,4 +1,4 @@
-import { validateImagemapMessage, validRichVideoUrl } from '@line-crm/shared'
+import { countInterpolationTemplateCharacters, maskInterpolationTokensForValidation, validateImagemapMessage, validRichVideoUrl } from '@line-crm/shared'
 
 export const RICH_VIDEO_BUTTON_LABELS = ['詳しく見る', '予約する', '購入する', '申し込む', 'お問い合わせ', 'ほかの動画を見る']
 export interface RichVideoDraft {
@@ -32,8 +32,8 @@ export function richVideoDraftIssue(draft: RichVideoDraft): RichVideoIssue | nul
   if (!draft.originalContentUrl) return {field:'video',message:'動画を選んでください。'}
   if (!draft.previewImageUrl) return {field:'preview',message:'プレビュー画像を選んでください。'}
   if (draft.buttonEnabled && !validRichVideoUrl(draft.actionUrl.trim(),1000)) return {field:'actionUrl',message:'リンク先URLはHTTPS・1,000文字以内で入力してください。'}
-  if (!draft.altText.trim() || Array.from(draft.altText).length>1500) return {field:'altText',message:'通知に出る文は1〜1,500文字で入力してください。'}
-  const message=validateImagemapMessage({ ...richVideoContent(draft), baseUrl: 'https://example.test/images/pending' })
+  if (!draft.altText.trim() || countInterpolationTemplateCharacters(draft.altText)>1500) return {field:'altText',message:'通知に出る文は1〜1,500文字で入力してください。'}
+  const message=validateImagemapMessage({ ...richVideoContent(draft), altText: maskInterpolationTokensForValidation(draft.altText.trim()), baseUrl: 'https://example.test/images/pending' })
   return message ? {field:'video',message} : null
 }
 export function richVideoDraftError(draft: RichVideoDraft): string | null {

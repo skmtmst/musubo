@@ -43,7 +43,7 @@ function MediaContent({ filename, kind, src }: { filename: string; kind: 'image'
         <audio src={src} controls onError={() => setFailed(true)} />
       ) : (
         <div className="rounded-card bg-canvas p-6 text-center text-sm">
-          <p className="text-ink font-medium">{filename}</p>
+          <p className="text-sm text-ink font-medium">{filename}</p>
           <TextLink external href={src}   className="mt-2 inline-block hover:underline">
             ファイルへ
           </TextLink>

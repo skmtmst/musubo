@@ -1,3 +1,6 @@
+import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
+import { checkAutomatedEventBookingConfig } from '../services/event-questions.js';
+import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import type { ActionBody } from './scenario-action-input-types.js';
 import { inputError } from '../lib/input-errors.js';
@@ -15,6 +18,24 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
     const requestKey = c.req.header('Idempotency-Key');
     if (!validScenarioPublishKey(requestKey)) {
       return inputError(c, { success: false, error: '公開操作の確認キーが必要です' }, 400, []);
+    }
+    const replay = await c.env.DB.prepare('SELECT scenario_id FROM scenario_publish_keys WHERE publish_idempotency_key=?')
+      .bind(requestKey).first();
+    // 成功済みの同じ操作は、DBの公開処理が保持する応答を使う。
+    if (!replay) {
+      const questionSteps = await c.env.DB.prepare('SELECT question_json FROM scenario_steps WHERE scenario_id=? AND question_json IS NOT NULL')
+        .bind(c.req.param('id')).all<{ question_json: string }>();
+      for (const step of questionSteps.results) {
+        const question = parseQuestion(step.question_json);
+        if (!question?.choices.some(choice => choice.behavior === 'action')) continue;
+        const scenario = await getScenarioById(c.env.DB, c.req.param('id'));
+        const issue = await prepareQuestionActionsDetail(c.env.DB, question, scenario?.line_account_id ?? null, false);
+        if (issue) {
+          return issue.fields
+            ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)
+            : inputError(c, { success: false, error: issue.message }, issue.status, ["question"]);
+        }
+      }
     }
     const published = await publishScenarioVersion(c.env.DB, c.req.param('id'), {
       staffId: c.get('staff')?.id ?? null,
@@ -118,6 +139,17 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
       c.env.DB, scenarioRow.line_account_id, actionType, body.config,
     );
     if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["actionType","config"]);
+    if (actionType === 'event_booking') {
+      const eventAnswers = await checkAutomatedEventBookingConfig(c.env.DB, body.config, 'config');
+      if (!eventAnswers.ok) {
+        return inputError(c, {
+          success: false,
+          code: eventAnswers.code,
+          error: eventAnswers.message,
+          fields: eventAnswers.fields,
+        }, 400);
+      }
+    }
 
     // 並び順を渡されなければ、同じ発火点の末尾に置く。
     let sortOrder = body.sortOrder;
@@ -196,6 +228,17 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
         c.env.DB, scenarioRow.line_account_id, existing.action_type, body.config,
       );
       if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["config"]);
+      if (existing.action_type === 'event_booking') {
+        const eventAnswers = await checkAutomatedEventBookingConfig(c.env.DB, body.config, 'config');
+        if (!eventAnswers.ok) {
+          return inputError(c, {
+            success: false,
+            code: eventAnswers.code,
+            error: eventAnswers.message,
+            fields: eventAnswers.fields,
+          }, 400);
+        }
+      }
       fields.push('config_json = ?');
       values.push(JSON.stringify(body.config));
     }

@@ -1,4 +1,5 @@
 'use client'
+import type { RestaurantReservationAllergy } from '@line-crm/shared'
 import { tableCapacityReason, type RestaurantTableDefinition } from '../booking-kit/table-definition'
 import { DialogNote } from '../booking-kit/parts'
 import { describeApiFailure } from '@/components/shared/api-error-message'
@@ -17,6 +18,7 @@ import Dialog from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
 import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 import AvailableTables from './available-tables'
+import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
 import FilterChip from '@/components/shared/filter-chip'
 import IconButton from '@/components/shared/icon-button'
 import SegmentedControl from '@/components/shared/segmented'
@@ -54,9 +56,10 @@ function md(day: Date): string {
   return polishFormatDate(day, { style: 'list-day' })
 }
 
-export default function PhoneReservationDrawer({ staffRole, storeName, tableDefinition, open, accountId, storeId, tables, onClose, onSaved }: {
+export default function PhoneReservationDrawer({ staffRole, storeName, tableDefinition, open, accountId, allergyAccountId, storeId, tables, onClose, onSaved }: {
   open: boolean
   accountId: string
+  allergyAccountId?: string | null
   staffRole?: string | null
   storeName?: string
   tableDefinition?: RestaurantTableDefinition
@@ -96,6 +99,7 @@ export default function PhoneReservationDrawer({ staffRole, storeName, tableDefi
   const [floors, setFloors] = useState<RestaurantFloor[]>([])
   const [floorError, setFloorError] = useState(false)
   const [memo, setMemo] = useState('')
+  const [allergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
   const [notifyTarget, setNotifyTarget] = useState<string | null>(null)
   const notifyKey = JSON.stringify([accountId, storeId, friend?.lineUid])
   const notify = Boolean(friend?.lineUid) && notifyTarget === notifyKey
@@ -117,7 +121,7 @@ export default function PhoneReservationDrawer({ staffRole, storeName, tableDefi
     if (!open) return
     fields.reset()
     setPhone(''); setFriends([]); setFriend(null); setName(''); setGuests(2); setDayChoice('today'); setPicked('')
-    setTime(''); setTableId('auto'); setChangingTable(false); setFloorId('all'); setMemo(''); setNotify(false); setError('')
+    setTime(''); setTableId('auto'); setChangingTable(false); setFloorId('all'); setMemo(''); setAllergies([]); setNotify(false); setError('')
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps -- 欄の印の片付けは開いたときだけ
 
   useEffect(() => { setTime('') }, [date])
@@ -195,7 +199,7 @@ export default function PhoneReservationDrawer({ staffRole, storeName, tableDefi
   useEffect(() => {
     if (floorId !== 'all' && candidateTable && candidateTable.floor_id !== floorId) setTableId('none')
   }, [floorId, candidateTable])
-  const dirty = phone !== '' || name !== '' || memo !== '' || time !== '' || guests !== 2 || dayChoice !== 'today' || picked !== '' || tableId !== 'auto' || notify
+  const dirty = phone !== '' || name !== '' || memo !== '' || time !== '' || guests !== 2 || dayChoice !== 'today' || picked !== '' || tableId !== 'auto' || notify || allergies.length > 0
 
   const choose = (item: Friend | null) => {
     setNotifyTarget(null)
@@ -235,7 +239,7 @@ export default function PhoneReservationDrawer({ staffRole, storeName, tableDefi
         startsAt: startsAt.toISOString(),
         endsAt: new Date(startsAt.getTime() + STAY_MINUTES * 60_000).toISOString(),
         tableId: chosenTable.id,
-        note: memo.trim() || null,
+        allergies, note: memo.trim() || null,
         notifyLine: Boolean(friend) && notify,
       })
       onSaved({ lineFailed: Boolean(friend) && notify && !res.data.lineNotice.sent })
@@ -310,12 +314,12 @@ export default function PhoneReservationDrawer({ staffRole, storeName, tableDefi
           <span className={styles.label} id="e2-times">時刻（空いている時刻だけ）</span>
           {/* 時刻の札が1行出る高さを先に取る（空きが無い日・日付を選ぶ前でも下の卓・メモが上下しない）。 */}
           <div className={styles.timeBox} {...fields.bind('time')} aria-invalid={fields.invalid('time') || undefined} aria-describedby={describedBy('time')}>
-          {hoursFailure === scopeKey ? <><p className={styles.hint}>営業時間を読み込めませんでした。</p><Button onClick={() => { setHoursFailure(''); setHoursAttempt((n) => n + 1) }}>営業時間を再読み込み</Button></> : hoursData?.key === scopeKey && hoursData.hours === null ? <p className={styles.hint}>{`${storeName || 'この店舗'}の営業時間が未設定です。`} {canConfigure ? <>開ける時間を設定してください。 <Button variant="text" size="inline" href={hoursHref}>開ける時間を設定する</Button></> : staffRole === 'staff' ? '管理者に営業時間の設定を依頼してください。' : null}</p> : null}
+          {hoursFailure === scopeKey ? <><p className={styles.hint}>営業時間を読み込めませんでした。</p><Button onClick={() => { setHoursFailure(''); setHoursAttempt((n) => n + 1) }}>営業時間を再読み込み</Button></> : hoursData?.key === scopeKey && hoursData.hours === null ? <p className={styles.hint}>{`${storeName || 'この店舗'}の営業時間が未設定です。`} {canConfigure ? <>営業時間を設定してください。 <Button variant="text" size="inline" href={hoursHref}>営業時間を設定する</Button></> : staffRole === 'staff' ? '管理者に営業時間の設定を依頼してください。' : null}</p> : null}
           {dayFailure === dayKey ? <><p className={styles.hint}>この日の予約を読み込めませんでした。</p><Button onClick={() => { setDayFailure(''); setDayAttempt((n) => n + 1) }}>予約を再読み込み</Button></> : null}
           {!date ? (
             <p className={styles.hint}>日付を選ぶと空いている時刻が出ます。</p>
           ) : !hours || dayFailure === dayKey ? null : times.filter(freeAt).length === 0 ? (
-            closedDay ? <p className={styles.hint}>{`${storeName || 'この店舗'}はこの曜日が休みです。`} {canConfigure ? <Button variant="text" size="inline" href={hoursHref}>開ける時間を確認する</Button> : staffRole === 'staff' ? '変更が必要なら管理者に依頼してください。' : null}</p> : capacityReason ? <DialogNote>{capacityReason}</DialogNote> : <p className={styles.hint}>{`この日に ${guests}名が入る空いた時刻はありません。別の日を選んでください。`}</p>
+            closedDay ? <p className={styles.hint}>{`${storeName || 'この店舗'}はこの曜日が休みです。`} {canConfigure ? <Button variant="text" size="inline" href={hoursHref}>営業時間を確認する</Button> : staffRole === 'staff' ? '変更が必要なら管理者に依頼してください。' : null}</p> : capacityReason ? <DialogNote>{capacityReason}</DialogNote> : <p className={styles.hint}>{`この日に ${guests}名が入る空いた時刻はありません。別の日を選んでください。`}</p>
           ) : (
             <div className={styles.timeChips} role="group" aria-labelledby="e2-times">
               {times.filter(freeAt).map((label) => (
@@ -344,7 +348,10 @@ export default function PhoneReservationDrawer({ staffRole, storeName, tableDefi
             if (id !== 'all' && chosenTable?.floor_id !== id) setTableId('none')
           }} selected={chosenTable?.id ?? ''} onSelect={setTableId} guests={guests} disabled={busy} radioName="phone-table" heading={`選べる卓（${guests}名が座れる卓だけ）`} errorNames={['id', 'chosenTable?.id', 'tableId', 'chosen_table?.id', 'table_id']} />
         </> : null}
-        <Field label="メモ"><SaveErrorField names={["memo","note"]}><TextField value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="アレルギー・記念日など" /></SaveErrorField></Field>
+        <div className={styles.contactRow}>
+        <ReservationAllergySelect accountId={open ? (allergyAccountId === undefined ? accountId : allergyAccountId) : null} role={staffRole} values={allergies} onChange={setAllergies} disabled={busy || !canWrite} />
+        <Field label="メモ"><SaveErrorField names={["memo","note"]}><TextField value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="記念日など" /></SaveErrorField></Field>
+        </div>
         {friend?.lineUid ? (
           <div className={styles.notifyRow}>
             <SaveErrorField names={["notify"]}><Toggle checked={notify} onChange={setNotify} label="LINE で確認を送る" /></SaveErrorField>

@@ -34,6 +34,8 @@ export interface AutoReply {
   activeFrom: string | null
   activeUntil: string | null
   cooldownMinutes: number | null
+  replyDelaySeconds?: number | null
+  unmatchedAction?: Record<string, unknown> | null
   skipWhenOperatorActive: boolean
   priority: number
   messageKinds: string[] | null

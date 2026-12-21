@@ -1,7 +1,7 @@
 import { useCustomerWords } from '../components/customer-style-scope.js';
 import { useRequestGeneration } from '../lib/use-request-generation.js';
 import { TextInput, TextArea, ChoiceInput, FieldLabel, FieldCount, FormChoiceRow } from '../components/forms/controls.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, type EventDetail, type EventSlot } from '../lib/api.js';
 import { formatJstDeadline, formatJstEventSpan } from '../lib/datetime.js';
@@ -13,6 +13,7 @@ import Button from '../components/ui/button/index.js';
 import BottomBar from '../components/ui/bottom-bar.js';
 import PrivacyNote from '../components/ui/privacy-note.js';
 import LiffHeader from '../components/ui/liff-header.js';
+import FieldError from '../components/ui/field-error.js';
 import LiffLookScope from '../components/liff-look-scope.js';
 import { LiffInput, LiffTextArea } from '../components/forms/controls.js'
 
@@ -43,6 +44,7 @@ export default function EventConfirm() {
   const [note, setNote] = useState('');
   // カスタム質問への回答。質問id → 文字列、複数選択は文字列配列。
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   // 読み込みの失敗と送信の失敗は別に持つ。送信の失敗は入力を消さずその場に出す。
   const [loadFailed, setLoadFailed] = useState(false);
@@ -50,9 +52,19 @@ export default function EventConfirm() {
   const [slotMissing, setSlotMissing] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
-  // Stable Idempotency-Key — regenerate would defeat the purpose if user
-  // taps twice. One key per Confirm-screen mount.
-  const idemKey = useMemo(() => nanoid(), []);
+  // 連打・通信確認の再試行では同じキーを保ち、400/422の入力不備で書き直す時だけ新しいキーへ進める。
+  const [idemKey, setIdemKey] = useState(() => nanoid());
+
+  function updateAnswer(questionId: string, nextValue: string | string[]) {
+    setAnswers((cur) => ({ ...cur, [questionId]: nextValue }));
+    setFieldErrors((cur) => {
+      if (!cur[questionId] && !cur[`answers.${questionId}`]) return cur;
+      const copy = { ...cur };
+      delete copy[questionId];
+      delete copy[`answers.${questionId}`];
+      return copy;
+    });
+  }
 
   useEffect(() => {
     if (!id || !slotId) return;
@@ -104,18 +116,28 @@ export default function EventConfirm() {
       return;
     }
     // 必須質問の未回答を送信前に止める。サーバ側でも同じ検査をしている。
-    const missing = (event?.questions ?? []).find((q) => {
-      if (!q.required) return false;
+    const missingErrors: Record<string, string> = {};
+    let firstMissingLabel: string | null = null;
+    for (const q of event?.questions ?? []) {
+      if (!q.required) continue;
       const a = answers[q.id];
-      return a == null || (typeof a === 'string' ? a.trim() === '' : a.length === 0);
-    });
-    if (missing) {
-      setSubmitError(`「${missing.label}」が未回答です`);
+      const empty = a == null || (typeof a === 'string' ? a.trim() === '' : a.length === 0 || a.every((x) => x.trim() === ''));
+      if (empty) {
+        if (!firstMissingLabel) firstMissingLabel = q.label;
+        missingErrors[`answers.${q.id}`] = q.type === 'radio' || q.type === 'checkbox'
+          ? 'この項目を選択してください。'
+          : 'この項目を入力してください。';
+      }
+    }
+    if (firstMissingLabel) {
+      setFieldErrors(missingErrors);
+      setSubmitError(`「${firstMissingLabel}」が未回答です`);
       return;
     }
     if (submitting) return;
     const generation = request.begin();
     setSubmitting(true);
+    setFieldErrors({});
     setSubmitError(null);
     try {
       const hasAnswers = Object.keys(answers).length > 0;
@@ -125,7 +147,7 @@ export default function EventConfirm() {
         idemKey,
       );
       if (!request.isCurrent(generation)) return;
-      const startsAt = `startsAt=${encodeURIComponent(slot?.starts_at ?? '')}`;
+      const startsAt = `startsAt=${encodeURIComponent(slot?.starts_at ?? '')}&endsAt=${encodeURIComponent(slot?.ends_at ?? '')}`;
       if (res && 'waitlisted' in res && res.waitlisted === true && typeof res.slot_id === 'string' && res.slot_id === slotId) {
         // 完了画面で自分の待ち (順番・やめる) を探すため、待ちに入った枠を渡す。
         goDone(`status=waitlisted&waitSlot=${encodeURIComponent(res.slot_id)}&${startsAt}`);
@@ -139,10 +161,18 @@ export default function EventConfirm() {
     } catch (err) {
       if (!request.isCurrent(generation)) return;
       logFailure('create-event-booking', err);
-      const e = err as { status?: number; body?: { error?: string } };
-      const code = e.body?.error;
+      const e = err as { status?: number; code?: string; body?: { error?: string }; fields?: Record<string, string> };
+      const code = e.body?.error ?? e.code;
+      const serverFields = e.fields && typeof e.fields === 'object' ? e.fields : {};
+      if (Object.keys(serverFields).length > 0) {
+        setFieldErrors(serverFields);
+      }
+      if (e.status === 400 || e.status === 422 || code === 'missing_required_answers' || code === 'invalid_answers') {
+        setIdemKey(nanoid());
+      }
       const msg = (() => {
         switch (code) {
+          case 'waitlist_disabled': return 'この店ではキャンセル待ちを受け付けていません。空いている日時を選び直してください。';
           case 'slot_full': return 'すでに満員になりました。別の日時をお選びください。';
           case 'over_friend_limit': return `この${words.event}への予約上限に達しています。`;
           case 'duplicate_friend_booking': return `この時間はすでに申し込み済みです。${words.myEvents}で確認してください。`;
@@ -154,6 +184,7 @@ export default function EventConfirm() {
           case 'friend_not_found':
             return 'LINE 認証に失敗しました。一度 LINE のトークルームに戻り、友だち追加が完了していることを確認してから再度お試しください。';
           case 'missing_required_answers': return '未回答の必須項目があります。入力してからもう一度お試しください。';
+          case 'invalid_answers': return '質問への回答を確認してください。';
           case 'idempotent_in_progress': return '前回のリクエストを処理中です。少しお待ちください。';
           default: return '予約を送れませんでした。時間をおいて、もう一度お試しください。';
         }
@@ -194,13 +225,17 @@ export default function EventConfirm() {
     );
   }
 
+  const validDates = Number.isFinite(Date.parse(slot.starts_at)) && Number.isFinite(Date.parse(slot.ends_at));
+  const eventSpan = validDates ? formatJstEventSpan(slot.starts_at, slot.ends_at) : '—';
+  const eventDateTime = eventSpan.includes(' 〜 ') ? eventSpan.replace(' 〜 ', '\n〜 ') : eventSpan.replace(/）(?=\d{2}:)/, '）\n');
+
   const availabilityChecked = availabilityReadKey === JSON.stringify([id, slotId, reloadKey]);
   const availability = availabilityChecked ? availabilityText(event, slot) : '確認しています';
   const availabilityNote = '空きは確保されていません。受付結果は送信時の空き状況で決まります。'
     + (event.waitlist_enabled === 1 ? 'キャンセル待ちになる場合があります。' : '');
 
   // 期限があれば日時で出す（板 「キャンセルは 10月10日 18:00 まで。」）。無ければ「自分のイベント」へ案内する。
-  const cancelText = event.cancel_deadline_hours_before != null
+  const cancelText = validDates && event.cancel_deadline_hours_before != null
     ? `キャンセルは ${formatJstDeadline(slot.starts_at, event.cancel_deadline_hours_before)} まで。`
     : `キャンセルは期限まで「${words.myEvents}」からできます（期限は${words.event}ごとに違います）。`;
   const infoText = event.requires_approval === 1
@@ -215,7 +250,7 @@ export default function EventConfirm() {
         <h1 className="text-xl font-bold text-ink">内容を確かめてください</h1>
         <dl data-liff-card className="divide-y divide-liff-divider rounded-(--liff-radius-lg) bg-canvas px-3.5 py-1 outline outline-1 -outline-offset-1 outline-liff-line">
           <Row label={words.event} value={event.name} />
-          <Row label="日時" value={formatJstEventSpan(slot.starts_at, slot.ends_at)} />
+          <Row label="日時" value={eventDateTime} multiline />
           {event.venue_name && <Row label="場所" value={event.venue_name} />}
           {event.venue_address && <Row label="住所" value={event.venue_address} />}
           <Row label="枠全体の空き（確認時点）" value={availability} stacked />
@@ -226,6 +261,8 @@ export default function EventConfirm() {
           <div className="space-y-4">
             {(event.questions ?? []).map((q) => {
               const value = answers[q.id];
+              const qError = fieldErrors[`answers.${q.id}`] ?? fieldErrors[q.id] ?? null;
+              const qErrorId = qError ? `eq-error-${q.id}` : undefined;
               return (
                 <div key={q.id}>
                   <FieldLabel id={`eq-label-${q.id}`} htmlFor={q.type === 'text' || q.type === 'textarea' ? `eq-${q.id}` : undefined} required={q.required}>
@@ -235,27 +272,29 @@ export default function EventConfirm() {
                     <TextInput
                       id={`eq-${q.id}`} type="text"
                       aria-labelledby={`eq-label-${q.id}`}
+                      aria-describedby={qErrorId}
                       value={typeof value === 'string' ? value : ''}
-                      onChange={(e) => setAnswers((cur) => ({ ...cur, [q.id]: e.target.value }))}
+                      onChange={(e) => updateAnswer(q.id, e.target.value)}
                     />
                   )}
                   {q.type === 'textarea' && (
                     <TextArea
                       id={`eq-${q.id}`} aria-labelledby={`eq-label-${q.id}`}
+                      aria-describedby={qErrorId}
                       value={typeof value === 'string' ? value : ''}
-                      onChange={(e) => setAnswers((cur) => ({ ...cur, [q.id]: e.target.value }))}
+                      onChange={(e) => updateAnswer(q.id, e.target.value)}
                       rows={3}
                     />
                   )}
                   {q.type === 'radio' && (
-                    <div className="space-y-1" role="radiogroup" aria-labelledby={`eq-label-${q.id}`}>
+                    <div className="space-y-1" role="radiogroup" aria-labelledby={`eq-label-${q.id}`} aria-describedby={qErrorId}>
                       {(q.options ?? []).map((opt) => (
                         <FormChoiceRow key={opt} selected={value === opt}>
                           <ChoiceInput
                             type="radio"
                             name={`eq-${q.id}`}
                             checked={value === opt}
-                            onChange={() => setAnswers((cur) => ({ ...cur, [q.id]: opt }))}
+                            onChange={() => updateAnswer(q.id, opt)}
                           />
                           {opt}
                         </FormChoiceRow>
@@ -263,7 +302,7 @@ export default function EventConfirm() {
                     </div>
                   )}
                   {q.type === 'checkbox' && (
-                    <div className="space-y-1" role="group" aria-labelledby={`eq-label-${q.id}`}>
+                    <div className="space-y-1" role="group" aria-labelledby={`eq-label-${q.id}`} aria-describedby={qErrorId}>
                       {(q.options ?? []).map((opt) => {
                         const chosen = Array.isArray(value) ? value : [];
                         const checked = chosen.includes(opt);
@@ -273,16 +312,21 @@ export default function EventConfirm() {
                               type="checkbox"
                               checked={checked}
                               onChange={() =>
-                                setAnswers((cur) => ({
-                                  ...cur,
-                                  [q.id]: checked ? chosen.filter((x) => x !== opt) : [...chosen, opt],
-                                }))
+                                updateAnswer(
+                                  q.id,
+                                  checked ? chosen.filter((x) => x !== opt) : [...chosen, opt],
+                                )
                               }
                             />
                             {opt}
                           </FormChoiceRow>
                         );
                       })}
+                    </div>
+                  )}
+                  {qError && (
+                    <div id={qErrorId} className="mt-1">
+                      <FieldError>{qError}</FieldError>
                     </div>
                   )}
                 </div>
@@ -330,11 +374,11 @@ export default function EventConfirm() {
 }
 
 /** 確認の1行。板  は 1行 40 (線を含む)・鍵と値は上ぞろえ (予約の確認と同じ)。 */
-function Row({ label, value, stacked = false }: { label: string; value: string; stacked?: boolean }) {
+function Row({ label, value, stacked = false, multiline = false }: { label: string; value: string; stacked?: boolean; multiline?: boolean }) {
   return (
-    <div className={stacked ? "flex flex-col items-start gap-1 py-2.5" : "flex h-10 items-start gap-2 py-2.5"}>
+    <div className={multiline ? "flex items-start gap-2 py-2.5" : stacked ? "flex flex-col items-start gap-1 py-2.5" : "flex h-10 items-start gap-2 py-2.5"}>
       <dt className={stacked ? "text-xs text-liff-sub" : "w-18 shrink-0 text-xs text-liff-sub"}>{label}</dt>
-      <dd className={stacked ? "w-full min-w-0 truncate text-sm font-semibold text-ink" : "min-w-0 flex-1 truncate text-sm font-semibold text-ink"} title={value}>
+      <dd className={multiline ? "min-w-0 flex-1 whitespace-pre-line text-sm font-semibold text-ink" : stacked ? "w-full min-w-0 truncate text-sm font-semibold text-ink" : "min-w-0 flex-1 truncate text-sm font-semibold text-ink"} title={value.replaceAll('\n', ' ')}>
         {value}
       </dd>
     </div>

@@ -20,6 +20,11 @@ export type GuideProcedureTrigger =
   | 'confirm-input'
   /** 保存や接続の成功イベント */
   | 'event'
+  /**
+   * 吹き出しの主ボタン（actionLabel）を押す。押した合図（actionSignal）は画面側が受けて保存し、
+   * 保存できたら実測が済みに変わって次の段へ進む（A06 の［完了して次へ］）。
+   */
+  | 'confirm-action'
 
 export type GuideProcedure = {
   /** 1から数える手順番号。吹き出しの札「手順 1/3」に出す。 */
@@ -39,7 +44,18 @@ export type GuideProcedure = {
    * 省略時は段の行き先（9項目の行のリンク先）をその手順の画面として扱う。
    */
   href?: string
+  /** trigger が 'confirm-action' の手順の主ボタンの文言。 */
+  actionLabel?: string
+  /** trigger が 'confirm-action' の手順で、主ボタンを押した時に出す合図の名前。 */
+  actionSignal?: string
 }
+
+/** A06：予約枠・在庫 › 予約経路の連携の「予約メールの取り込みアドレス」のカード。 */
+export const BOOKING_SITES_ANCHOR = 'intake.card'
+/** A06：手順2の［完了して次へ］を押した合図。予約経路の連携の画面が受けて印を保存する。 */
+export const BOOKING_SITES_COMPLETE_SIGNAL = 'bookingSites.complete'
+/** A06：印を保存できた合図。案内の入れ物が受けて実測を読み直す。 */
+export const BOOKING_SITES_SAVED_SIGNAL = 'bookingSites.saved'
 
 export type GuideStepScript = { stepKey: string; procedures: readonly GuideProcedure[] }
 
@@ -88,7 +104,7 @@ const SCRIPT: readonly GuideStepScript[] = [
       {
         index: 2,
         title: '営業時間を確認して確定',
-        body: '取り込んだ営業時間を確かめて「この営業時間で確定」を押します。違うときはGoogleビジネスで直してから「Googleから再読み込み」を押してください。確定すると最初の予約枠が作られます。',
+        body: '取り込んだ営業時間を確認して「この営業時間で確定」を押します。',
         anchor: 'hours.confirm',
         trigger: 'event',
       },
@@ -168,6 +184,28 @@ const SCRIPT: readonly GuideStepScript[] = [
     ],
   },
   {
+    // ⑦ グルメサイトと連携する（A06。Pen 1204-1205-guide-a04-a06-hours-gourmet.pen「Card A06 v02」t7Wl9Q）
+    stepKey: 'bookingSites',
+    procedures: [
+      {
+        index: 1,
+        title: '取り込みアドレスを発行しましょう',
+        body: '［発行する］を押すと、このお店だけの取り込みアドレスができます。',
+        anchor: BOOKING_SITES_ANCHOR,
+        trigger: 'event',
+      },
+      {
+        index: 2,
+        title: '予約サイトの通知先に足す',
+        body: 'アドレスをコピーして、使っている予約サイトの管理画面で、予約のお知らせの通知先に足してください。',
+        anchor: BOOKING_SITES_ANCHOR,
+        trigger: 'confirm-action',
+        actionLabel: '完了して次へ',
+        actionSignal: BOOKING_SITES_COMPLETE_SIGNAL,
+      },
+    ],
+  },
+  {
     stepKey: 'followup',
     procedures: [
       {
@@ -204,6 +242,18 @@ const SCRIPT: readonly GuideStepScript[] = [
     ],
   },
 ]
+
+/**
+ * ⑤ 営業時間を手で入れる店の手順（A04。Pen 1204-1205-guide-a04-a06-hours-gourmet.pen の②）。
+ * Google とつながない店は、予約枠・在庫の「営業時間」のカードで入れて保存する。手順はこの1つだけ。
+ */
+export const MANUAL_HOURS_PROCEDURE: GuideProcedure = {
+  index: 1,
+  title: '営業時間を入れましょう',
+  body: '予約を受ける曜日と時間を入れて、［営業時間を保存］を押してください。',
+  anchor: 'hours.manual',
+  trigger: 'event',
+}
 
 export function receptionGuideCopy(mode: string | null, seatCount: string | null) {
   if (mode === 'hours') return {

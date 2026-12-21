@@ -7,7 +7,9 @@ const items = MENU_SECTIONS.flatMap(section => section.items)
 const item = (href: string) => items.find(item => item.href === href)!
 it.each(ACCOUNT_STYLES)('%sの飲食・EC・予約の初期表示を既存の機能設定と重ねる', style => {
   const shown = items.filter(item => visible(item, style, false))
-  expect(shown.some(item => item.featureKey === 'restaurant_test')).toBe(style === 'restaurant')
+  expect(shown.some(item => item.featureKey === 'restaurant_test' && item.id !== 'restaurant-google')).toBe(style === 'restaurant')
+  // 12/20 Masato承認：Googleビジネスは全業種で出す。
+  expect(shown.some(item => item.id === 'restaurant-google')).toBe(true)
   expect(shown.some(item => item.href === '/ec-commerce')).toBe(style === 'ec')
   expect(shown.some(item => item.href === '/events')).toBe(style === 'lesson' || style === 'restaurant')
   for (const required of items.filter(item => item.required)) expect(shown).toContain(required)
@@ -15,7 +17,7 @@ it.each(ACCOUNT_STYLES)('%sの飲食・EC・予約の初期表示を既存の機
 it('明示した共通機能をスタイル変更で落とさず、飲食専用へは広げない', () => {
   expect(visible(item('/events'), 'standard', true)).toBe(true)
   expect(visible(item('/booking/bookings'), 'ec', true)).toBe(true)
-  const restaurants = items.filter(item => item.featureKey === 'restaurant_test')
+  const restaurants = items.filter(item => item.featureKey === 'restaurant_test' && item.id !== 'restaurant-google')
   for (const item of restaurants) expect(visible(item, 'consult', true)).toBe(false)
 })
 it('業種未取得なら専用機能を隠し、辞書のメニュー名を使う', () => {

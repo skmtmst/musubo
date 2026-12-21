@@ -1,5 +1,6 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 
 import { type ScenarioQuestion } from '@/components/scenarios/question-editor';
@@ -13,16 +14,16 @@ import { stepListTitle } from './scenario-step-audience';
 import { formatDelay } from './schedule-label';
 
 /*
- * ★V8 シナリオ配信の編集（src/v8 に一から組み直した版）。
+ * ★V8 シナリオ配信の編集。
  * 板：有効 ・始めた直後 ・停止中 ・競合 、
  * 窓：止める確認 ・複製 ・開始の確認 。
  *
- * 動き（読み込み・保存・複製・削除・開始/停止・通の編集）は今までの
- * app/scenarios/detail/detail-v8.tsx から写した（src/v8 は @/app を読めない）。
- * 見た目だけを絵の寸法で組み直した：板の頭／中身（左＝3つの箱・数の帯・
+ * 動き（読み込み・保存・複製・削除・開始/停止・通の編集）は旧画面（app/scenarios/detail/detail-v8.tsx）と
+ * 同じ判定のため、変えるときは両方を同じに変える（src/v8 は @/app を読めないため独立実装）。
+ * 構成：板の頭／中身（左＝3つの箱・数の帯・
  * 最後の1通の後・メッセージの行・通ごとの数・足すボタン、右＝選んだ通のスマホ）／
  * 下の帯（削除・キャンセル・複製する・保存する）。
- * 閲覧のみの人には、変える操作のボタンを置かない（オーナー決定 2026-10-06）。
+ * 閲覧のみ権限には、変える操作のボタンを置かない。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
  */
 
@@ -96,9 +97,9 @@ export function stepKindShort(
 }
 
 /** 行の題。テンプレートを使う通は本文の1行目に「（テンプレート「名前」）」を添える（4通目）。 */
-export function stepRowTitle(step: { messageContent: string; question?: unknown }, templateName: string | null): string {
+export function stepRowTitle(step: { messageContent: string; messageType?: string; question?: unknown }, templateName: string | null): string {
   if (!templateName) return stepListTitle(step, null)
-  const bodyLine = (step.messageContent || '').split('\n')[0].slice(0, 60).trim()
+  const bodyLine = step.messageType === 'flex' ? contentExcerpt(step.messageType, step.messageContent, 120) : (step.messageContent || '').split('\n')[0].slice(0, 60).trim()
   return bodyLine ? `${bodyLine}（テンプレート「${templateName}」）` : templateName
 }
 
@@ -132,7 +133,7 @@ export function formatScheduleLabel(mode: DeliveryMode | undefined, step: Scenar
   }
   if (m !== 'absolute_time') return '配信時刻を確認できません'
   // absolute_time
-  // R235: 時刻を消したまま「○日後の 」と出すと、設定が済んだように見える。未設定とはっきり言う。
+  // 時刻が空のまま「○日後の 」と出すと設定済みに見えるため、未設定であることを明示する。
   if (!step.deliveryTime) return '時刻を入力してください'
   if (!Number.isSafeInteger(step.offsetDays ?? 0) || (step.offsetDays ?? 0) < 0) return '配信時刻を確認できません'
   return `購読開始から${step.offsetDays ?? 0}日後の ${step.deliveryTime}`
@@ -157,8 +158,7 @@ export interface StepFormState {
 }
 
 /*
- * 次の通番号。通を足す3箇所（直書き・質問・テンプレ）で同じ式にすると、
- * 片方だけ直って番号がずれる（#495 軽18）。
+ * 次の通番号。通を追加する3箇所（直書き・質問・テンプレ）で同じ計算に揃え、番号のずれを防ぐ。
  */
 export function nextStepOrder(steps: ReadonlyArray<{ stepOrder: number }>): number {
   return steps.length > 0 ? Math.max(...steps.map((s) => s.stepOrder)) + 1 : 1
@@ -179,7 +179,7 @@ export class DuplicateAborted extends Error {
 }
 
 /*
- * R216: 複製で送る時刻の欄は、配信方式ごとに必要なものだけにする。
+ * 複製で送る時刻の欄は、配信方式ごとに必要なものだけにする。
  * 全部送ると、口（validateStepSchedule）が余分な欄を見て 400 で止める。
  * 経過時間なのに delayMinutes を送ると、1通目で止まって作りかけの
  * コピーが残る。保存の buildSchedulePayload と同じ分け方にする。
@@ -218,6 +218,7 @@ export function emptyStepForm(stepOrder: number): StepFormState {
 }
 
 export interface TemplateOpt {
+  folderId?: string | null
   id: string
   name: string
   category: string
@@ -227,6 +228,7 @@ export interface TemplateOpt {
 }
 
 export interface TagOpt {
+  groupId?: string | null
   id: string
   name: string
 }

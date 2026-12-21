@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { viewName, isGranted, PRESETS, monthStart, daysAgo } from './history-model'
 import { validateHistoryPeriod } from './history-period'
@@ -21,7 +23,7 @@ import {
 import { csvCell } from '@/lib/presentation'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
-import SegmentedControl from '@/components/shared/segmented'
+
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { mileagePaginationTotal } from './display'
@@ -297,23 +299,16 @@ export default function HistoryTab() {
     manualCount={result?.summary.manualCount} pendingCount={result?.summary.pendingCount}
     grantAmount={amountOf('grant')} spendAmount={amountOf('spend')} />
 
-  const chips = (
-    <SegmentedControl
-      aria-label="種類で絞り込む"
-      value={grantedOnly ? 'granted' : spentOnly ? 'spent' : 'all'}
-      onChange={(next) => {
+  const chips = favoriteFilterChoices({ id: 'status', label: "種類で絞り込む", defaultValue: "all", value: grantedOnly ? 'granted' : spentOnly ? 'spent' : 'all', onChange: (next) => {
         setPreset('all')
         setPage(1)
         setGrantedOnly(next === 'granted')
         setSpentOnly(next === 'spent')
-      }}
-      options={[
+      }, options: [
         { value: 'all', label: 'すべて' },
         { value: 'granted', label: '付けた' },
         { value: 'spent', label: '使った・取り消し' },
-      ]}
-    />
-  )
+      ] })
 
   const toolbar = (
     <MileageToolbar
@@ -329,10 +324,11 @@ export default function HistoryTab() {
                 <Button
                   variant="text"
                   size="inline"
-                  onClick={() => void reloadPeriodSummary()}
+                  onClick={() => reloadPeriodSummary()}
                   disabled={periodLoading}
                   busy={periodLoading}
                   busyLabel="読み込んでいます"
+                  widthReserve="idle"
                 >
                   集計を読み直す
                 </Button>
@@ -350,9 +346,9 @@ export default function HistoryTab() {
           if (!value) { setSearch(''); setPage(1) }
         },
       }}
-      chips={chips}
+      chips={undefined}
       trailing={<>
-        <SavedSelect value={presetValue} options={PRESETS} onChange={applyPreset} />
+        <SavedSelect groups={[chips]} defaultValue="all" value={presetValue} options={PRESETS.filter(option => !['granted', 'spent'].includes(option.value))} onChange={applyPreset} />
         <PerPageSelect value={pageSize} onChange={(next) => { setPage(1); setPageSize(next) }} />
       </>}
     />
@@ -367,7 +363,7 @@ export default function HistoryTab() {
   ) : (periodError ?? inputRejected) ? (
     <StateCard title="日付の条件を確認してください" description={periodError ?? inputRejected ?? undefined} />
   ) : error ? (
-    <StateCard tone="error" title="マイルの履歴を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => void load()} />} />
+    <StateCard tone="error" title="マイルの履歴を読み込めませんでした" description="数の帯は「—」にしています。道具はそのまま使えます。" action={<RetryButton onRetry={() => load()} />} />
   ) : items.length === 0 ? (
 
     spentOnly && pageCount > 1 ? (
@@ -380,7 +376,7 @@ export default function HistoryTab() {
   ) : table
 
 
-  const footer = !loading && !error && total !== null && (items.length > 0 || (spentOnly && pageCount > 1)) ? (
+  const footer = !loading && !error && !periodError && !inputRejected && total !== null ? (
     <div className={styles.pagerStack}>
       <HistoryPager {...{ spentOnly, total, page, pageSize, items, pageCount, loading, setPage }} />
       {/* 行の操作の案内はページ送りの下の1行（絵 oRbJi の「下の段」）。 */}
@@ -441,7 +437,9 @@ export default function HistoryTab() {
         >
           {pendingAction ? <OperationTargetSummary accounts={[{ id: pendingAction.accountId }]} /> : null}
           <Field label="理由" required><SaveErrorField names={["pendingReason","pending_reason"]}><SharedTextArea
-              className={styles.textarea}
+              padding="inline"
+              textSize="caption"
+              lineHeight="relaxed"
               value={pendingReason}
               onChange={(event) => setPendingReason(event.target.value)}
               placeholder={pendingAction?.kind === 'confirm' ? '例：入金を確認しました' : '例：予約がキャンセルされました'}

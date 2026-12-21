@@ -54,3 +54,14 @@ for(const invalidSettings of ['{broken','{"steps":{}}'])it(`壊れた設定${inv
  await expect(processReminderDeliveries(t.db,client,{now:new Date('2026-10-31T00:00:00Z'),pause:async()=>{},resolveClient:async()=>client})).resolves.toMatchObject({succeeded:1});
  expect(push).toHaveBeenCalledTimes(1);expect(push.mock.calls[0]?.[1]).toHaveLength(2);
 });
+
+it('複数通の通知欄も本人値を一度だけ展開し、再試行の写しに保持する',async()=>{
+ t.raw.prepare('UPDATE friends SET display_name=? WHERE id=?').run('見本 {{name}}','f');
+ const draft=await createReminderWithDraftVersion(t.db,settings());
+ const rows=await getReminderVersionSteps(t.db,draft.version.id),friend=(await getFriendById(t.db,'f'))!;
+ const messageParts=[{messageType:'flex',messageContent:JSON.stringify({type:'bubble',body:{type:'box',layout:'vertical',contents:[{type:'text',text:'見本の本文'}]}}),altText:'{{name}}へのお知らせ'}];
+ const built=await buildReminderStepMessage(t.db,{...rows[0],message_parts_json:JSON.stringify(messageParts)},friend,new Date(),'test_send');
+ expect(built.messages?.[0]).toMatchObject({type:'flex',altText:'見本 {{name}}へのお知らせ'});
+ const restored=restoreReminderMessage({messageType:built.frozenType!,messageContent:built.frozenContent!,templateId:null});
+ expect(restored.messages).toEqual(built.messages);
+});

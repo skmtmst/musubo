@@ -99,3 +99,31 @@ describe('開閉の項目', () => {
     expect(summary.textContent).toBe('未払い 1 件')
   })
 })
+
+describe('開閉の項目の見出しの札', () => {
+  function Counted({ badge }: { badge?: string }) {
+    const [open, setOpen] = useState(false)
+    return (
+      <DisclosureItem title="席のキャンセル待ち" summary="3人・見本さま 19:00〜" badge={badge ? <span>{badge}</span> : undefined}
+        action={<a href="/list">すべて見る</a>} open={open} onOpenChange={setOpen}>
+        <p>待っている人の行</p>
+      </DisclosureItem>
+    )
+  }
+  const counted = () => screen.getByRole('button', { name: '席のキャンセル待ち' })
+
+  it('札は見出しのすぐ右に、閉じていても開いていても出す', () => {
+    render(<Counted badge="3人" />)
+    const badge = screen.getByText('3人')
+    expect(badge.closest('[data-center-row-part]')?.getAttribute('data-center-row-part')).toBe('badge')
+    expect(counted().compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(counted())
+    expect(screen.getByText('待っている人の行')).toBeTruthy()
+    expect(screen.getByText('3人')).toBeTruthy()
+  })
+
+  it('札を渡さない項目には札の置き場を作らない', () => {
+    render(<Counted />)
+    expect(document.querySelector('[data-center-row-part="badge"]')).toBeNull()
+  })
+})

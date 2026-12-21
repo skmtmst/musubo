@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 イベント予約の一覧（src/v8/events/list.tsx）の動きの試験。BEHAVIOR.md の決まりを守る。
@@ -148,7 +149,6 @@ describe('V8 イベント予約の一覧', () => {
     await render()
     fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「教室」の操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '色を変更する' }))
-    fireEvent.click(screen.getByRole('button', { name: /フォルダの色/ }))
     fireEvent.click(screen.getByRole('radio', { name: '赤' }))
     const link = document.createElement('a'); link.href = '/templates'; document.body.appendChild(link)
     fireEvent.click(link)
@@ -170,9 +170,9 @@ describe('V8 イベント予約の一覧', () => {
   })
   it('絞り込みと並び順を別に選び、同時に使える', async () => {
     await render()
-    fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
-    expect(screen.queryByRole('option', { name: 'イベント名の順に並べる' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '満席のイベントだけ' }))
+    const menu = await openFavoriteFilters()
+    expect(within(menu).queryByRole('menuitem', { name: 'イベント名の順に並べる' })).toBeNull()
+    await chooseFavoriteFilter('満席のイベントだけ')
     await waitFor(() => expect(fetchApi.mock.calls.some(([path]) => new URL(String(path), 'http://worker.test').searchParams.get('filter') === 'full')).toBe(true))
     fireEvent.click(screen.getByLabelText('並び順'))
     fireEvent.click(screen.getByRole('button', { name: 'イベント名順' }))
@@ -188,7 +188,7 @@ describe('V8 イベント予約の一覧', () => {
     expect(host.textContent).not.toContain('閲覧のみで見ています')
   })
 
-  it('見るだけの人には「イベントを作る」を置かず、閲覧のみの帯を出す（2026-10-06 オーナー決定）', async () => {
+  it('閲覧のみの人には「イベントを作る」を置かず、閲覧のみの帯を出す', async () => {
     role.value = verifiedStaffRole('staff')
     await render()
     expect(createLink()).toBeUndefined()

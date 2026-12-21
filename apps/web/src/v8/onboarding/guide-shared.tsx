@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from 'react'
 import type { ReactNode } from 'react'
+import type { AccountStyle } from '@line-crm/shared'
 import type { GuideControl, GuideSummary } from './guide-engine'
 import type { useFirstRun } from './use-first-run'
 import type { useStyleSetupProgress } from './use-style-setup-progress'
@@ -17,7 +18,7 @@ import type { useStyleSetupProgress } from './use-style-setup-progress'
 /** 保存の後の読み直し。refreshing＝読み直し中（前の数は出さない）、failed＝読み直しに失敗。 */
 export type SharedGuideRefresh = { state: 'refreshing' | 'failed'; retry: () => void }
 
-export type SharedGuide = { guide: GuideControl; summary: GuideSummary | null; dismissed?: boolean | null; refresh?: SharedGuideRefresh | null; setup?: { accountId: string | null; run: ReturnType<typeof useFirstRun>; progress: ReturnType<typeof useStyleSetupProgress>; setWatch: (id: symbol, enabled: boolean) => void } }
+export type SharedGuide = { guide: GuideControl; summary: GuideSummary | null; style?: AccountStyle | null; dismissed?: boolean | null; refresh?: SharedGuideRefresh | null; setup?: { accountId: string | null; run: ReturnType<typeof useFirstRun>; progress: ReturnType<typeof useStyleSetupProgress>; setWatch: (id: symbol, enabled: boolean) => void } }
 
 const GuideSharedContext = createContext<SharedGuide | null>(null)
 

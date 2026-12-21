@@ -78,6 +78,7 @@ function harness(options: {
         get bindings() { return entry.bindings; },
         bind(...bindings: unknown[]) { entry.bindings = bindings; return statement; },
         async first() {
+          if (query.includes('SELECT ps.id FROM nen_photo_submissions ps WHERE ps.id=?')) return { id: 'photo-1' };
           if (query.includes('LEFT JOIN line_accounts la') && query.includes('WHERE f.id = ?')) {
             return {
               id: 'friend-1', line_user_id: 'U1', display_name: '利用者', is_following: 1,
@@ -197,7 +198,7 @@ function harness(options: {
         viewPermissionKeys: options.viewPermissionKeys ?? [],
       });
     }
-    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example' };
+    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example', NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenMembers);

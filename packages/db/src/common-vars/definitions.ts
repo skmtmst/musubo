@@ -108,12 +108,14 @@ export async function getCommonVarUsageImpact(
     (sum, item) => sum + (item.source_status === 'sending_fixed' ? 1 : 0),
     0,
   );
+  const reservationFixedTotal = items.filter((item) => item.is_reservation_fixed === 1).length;
   const total = items.length + unscopedFormTotal;
   return {
     total,
     blockingTotal: total - historicalTotal - sendingFixedTotal,
     historicalTotal,
     sendingFixedTotal,
+    reservationFixedTotal,
     unscopedFormTotal,
     byKind,
     items,

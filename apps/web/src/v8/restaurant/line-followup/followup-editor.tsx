@@ -14,7 +14,7 @@ import { FollowupTimingFields } from './timing-fields'
 import { FOLLOWUP_NAMES,followupTimingError,type FollowupCardModel } from './board-model'
 import styles from './board.module.css'
 import { followupHasMessage, type FollowupDraftContent } from './followup-guide-draft'
-const origins={reservation_created:'予約が完了した人',reservation_24h:'予約が完了した人',reservation_2h:'予約が完了した人',post_visit:'退店した人',review_request:'退店した人',waitlist_invited:'キャンセル待ちで席が空いた人',anniversary_before:'記念日が登録されている人'}
+const origins={reservation_created:'予約が完了した人',reservation_24h:'予約が完了した人',reservation_2h:'予約が完了した人',post_visit:'退店した人',review_request:'退店した人',waitlist_invited:'キャンセル待ちで席が空いた人',anniversary_before:'生年月日が登録されている人'}
 export function FollowupEditor({row,initialDraft,accountId,storeName,pageDirty,pageBusy,guideSlot,onDraftChange,onDiscardPage,onCancel,onConfirm}:{row:FollowupCardModel;initialDraft?:FollowupDraftContent;accountId:string;storeName:string;pageDirty:boolean;pageBusy:boolean;guideSlot?:'followup.body'|'followup.confirm';onDraftChange?:(next:FollowupCardModel)=>void;onDiscardPage:()=>void;onCancel:()=>void;onConfirm:(next:FollowupCardModel)=>void}){
  const [draft,setDraft]=useState(()=>structuredClone(initialDraft ? {...row,timing:initialDraft.timing,bubbles:initialDraft.bubbles} : row)),[expanded,setExpanded]=useState(false),[error,setError]=useState('')
  function changeDraft(next: FollowupCardModel) {

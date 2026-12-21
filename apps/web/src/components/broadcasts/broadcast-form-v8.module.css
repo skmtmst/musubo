@@ -79,7 +79,7 @@
 .previewActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-8); }
 .previewActions button { font-size: 12px; }
 .previewToggle, .previewClose { display: none; }
-.root .footer { position: sticky; min-height: 60px; border: 0; border-top: 1px solid var(--color-hairline); border-radius: var(--radius-none); box-shadow: none; padding: var(--space-12) var(--space-24); }
+.root .footer { position: static; min-height: 60px; border: 0; border-top: 1px solid var(--color-hairline); border-radius: var(--radius-none); box-shadow: none; padding: var(--space-12) var(--space-24); }
 .footer > :nth-child(2) { justify-content: center; }
 /*
  * 共通の帯は 1100px 以下で2段に積むが、この帯は［次へ］を押せない理由の1行を左に持つ。

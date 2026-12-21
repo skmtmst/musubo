@@ -21,3 +21,10 @@ it('遅刻案内の省略・設定・解除を店舗のAPIへそのまま渡す'
   expect(JSON.parse(calls[1][1].body).lateArrivalPolicy).toEqual({cancelAfterMinutes:15,message:'15分で取消'});
   expect(JSON.parse(calls[2][1].body).lateArrivalPolicy).toBeNull();
 });
+
+it.each([undefined, '', '   ', 'reservation/a'])('空き卓照会は空の除外IDを送らず、有効なIDだけ符号化する（%s）', async excludeReservationId => {
+  await restaurantTestApi.seatAvailability('account', { storeId:'store', startsAt:'2027-01-01T01:00:00Z', endsAt:'2027-01-01T02:00:00Z', guestCount:2, excludeReservationId });
+  const query = new URL(transport.request.mock.calls[0][0], 'http://test').searchParams;
+  expect(query.get('excludeReservationId')).toBe(excludeReservationId?.trim() || null);
+  expect(query.get('guestCount')).toBe('2');
+});

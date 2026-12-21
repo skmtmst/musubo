@@ -149,7 +149,7 @@ it('restores a delayed draft before first visit and keeps it after a rejected sa
   expect(body()?.textContent).toBe('遅れて復元する本文')
   updateApi.mockResolvedValue({ success: false, error: '保存を試し直してください' })
   await act(async () => save())
-  expect(updateApi).toHaveBeenCalledWith('draft-1', expect.objectContaining({ expectedVersion: 7 }))
+  expect(updateApi).toHaveBeenCalledWith('draft-1', expect.objectContaining({ expectedVersion: 7, messageContent: '遅れて復元する本文' }), undefined)
   expect(createApi).not.toHaveBeenCalled()
   expect(host.textContent).toContain('保存を試し直してください')
   await render('schedule')

@@ -1,4 +1,6 @@
 'use client'
+
+import ConversionNameField from './name-field'
 import { formatYen } from '@line-crm/shared';
 
 import { requiredText } from '@/lib/form-requirement'
@@ -167,8 +169,8 @@ function ConversionCreate() {
   const role = useStaffRole()
   const canEdit = canEditFeature('/conversions', role) && canEditFeature('conversion.definition.edit', role)
   /*
-   * 閲覧のみと分かったら、押せない入力の欄は置かず閲覧のみの帯だけを出す（2026-10-06 オーナー決定）。
-   * 作る画面なので、閲覧のみの人に見せる中身は無い。役割を読むまでは今までどおり欄を出す（保存は役割が分かってから）。
+   * 閲覧のみと判定されたら、押せない入力欄は置かず閲覧のみの帯だけを出す。
+   * 作成画面のため閲覧のみのユーザーに見せる既存内容はない。役割の読み込み完了までは通常どおり欄を出す。
    */
   const viewerOnly = role !== null && !canEdit
   const { selectedAccountId, selectedAccount } = useAccount()
@@ -590,15 +592,9 @@ function ConversionCreate() {
 
       <Card variant="form" aria-labelledby="cv-new-what">
         <CardHeader size="stacked" titleId="cv-new-what" title="何が起きたら数えますか" meta="名前は一覧で見分けるため。お客さまには見えません" />
-        <Field requirement={FIELD_REQUIREMENTS.name} density="input" label="名前" htmlFor="cv-name" error={fieldIssue?.field === 'cv-name' ? fieldIssue.message : undefined}>
-          <SaveErrorField names={["name","fieldIssue","field_issue"]}><TextField
-            aria-label="成果地点の名前"
-            value={name}
-            maxLength={120}
-            placeholder="商品を買った"
-            onChange={(event) => { setFieldIssue((current) => current?.field === 'cv-name' ? null : current); setName(event.target.value) }}
-          /></SaveErrorField>
-        </Field>
+        <ConversionNameField id="cv-name" aria-label="成果地点の名前" value={name} placeholder="商品を買った"
+          error={fieldIssue?.field === 'cv-name' ? fieldIssue.message : undefined} names={['name', 'fieldIssue', 'field_issue']}
+          onChange={event => { setFieldIssue(current => current?.field === 'cv-name' ? null : current); setName(event.target.value) }} />
         {pointsFailed ? (
           <div className={styles.inlineRetry}>
             <Notice tone="danger" className={styles.fieldNoteNoticePlacement} >同じ名前があるか確認できませんでした。同じ意味の成果地点があるかもしれません。</Notice>
@@ -632,9 +628,7 @@ function ConversionCreate() {
         <div className={styles.chipRow}>
           <span className={styles.conditionTag}>{isEmptyCondition(pruneCondition(exclusion)) ? '除外なし' : '数えない条件あり'}</span>
           {canEdit ? (
-            <button type="button" className={styles.linkButton} onClick={scrollToExclusion}>
-              <Plus size={16} aria-hidden="true" />「いずれか1つ以上を満たす」条件を足す
-            </button>
+            <Button variant="secondary" onClick={scrollToExclusion}>数えない条件を見る</Button>
           ) : null}
         </div>
       </Card>

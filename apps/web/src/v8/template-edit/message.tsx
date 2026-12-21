@@ -1,5 +1,5 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
@@ -7,6 +7,7 @@ import { notifySaved, notifyToast } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useEffect, useRef, useState } from 'react'
 import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import {  } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { SaveConflictBand } from '@/components/shared/save-conflict'
@@ -38,9 +39,12 @@ import { ACCOUNT_MISMATCH_MESSAGE, EMPTY_REFERENCES, TEMPLATE_LOAD_FAILED_MESSAG
 import { TemplateEditFrame, TemplatePublishNote } from './frame'
 import type { TemplateEditHost } from './host'
 import { useDraftAutosave } from '@/v8/autosave/public/use-draft-autosave/index'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import InsertRow from './insert-row'
+import { HqInterpolationIssues } from '@/components/shared/hq-interpolation-issues'
+import { useHqInterpolation } from '@/components/shared/hq-interpolation-context'
 import { MessageBody } from '@/components/shared/message-insert-row'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { referenceTokenNames } from '@/components/shared/insert-tokens'
 import { loadTemplateExamples } from '@/v8/templates/public/examples/index'
 import styles from './edit.module.css'
@@ -160,6 +164,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     ? { templateId: autoCreated.id, templateStatus: 'ready' as const, templateAccountId: autoCreated.accountId, selectedAccountId }
     : binding
   /* 統括の入口では店のアカウントに結びつけない（差し込み候補・フォルダは店のものを使わない）。 */
+  const hqInterpolation = useHqInterpolation()
   const editorAccountId = host ? null : resolveEditorAccountId(binding)
   const foldersReady = Boolean(host) || (folderState?.account === editorAccountId && folderState.status === 'ready')
   const saveGuard = host ? null : templateSaveGuard(binding)
@@ -169,7 +174,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const dirty = !loading && snapshot(editor.draft) !== clean
   const title = id || host?.initialMessage ? 'メッセージを編集' : 'メッセージを作る'
   usePageTitle(host ? 'テンプレート' : title)
-  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty: dirty || Boolean(!id && !host && autoCreated), busy: saving || publishing || discarding })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty: dirty || Boolean(!id && !host && autoCreated), busy: saving || publishing || discarding })
   /* 自動保存と手の保存が同時に新規作成へ流れて2件できないよう、送っている途中の保存を待ってから送る。 */
   const editVersion = useRef<{ expectedVersion: number; expectedDraftRevision: number } | null>(null)
   const inFlightRef = useRef<Promise<unknown> | null>(null)
@@ -287,16 +292,6 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
 
   /* 差し込みはカーソルの位置へ入れる（今の画面と同じ）。 */
   const contentRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement | null>(null)
-  const insert = (token: string) => {
-    const element = contentRef.current
-    const start = element?.selectionStart ?? messageContent.length
-    const end = element?.selectionEnd ?? start
-    updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
-    if (element) requestAnimationFrame(() => {
-      element.focus()
-      element.setSelectionRange(start + token.length, start + token.length)
-    })
-  }
 
   /** 409：最新を1回読んで、帯に「いつ・どれを」出す。入力は捨てない。 */
   const raiseConflict = async (templateId: string) => {
@@ -540,7 +535,13 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const flexError = messageType === 'flex' ? validateFlexContent('flex', messageContent) : null
   const sendName = accountName(editorAccountId) ?? undefined
   const busy = saving || publishing || Boolean(host?.busy)
-  const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason([{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }])
+  const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }]
+  const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason(requiredInputs)
+  /*
+   * 押せる保存：店・統括のメッセージの作る・編集は、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。競合・読み込み中/失敗・保存の門・保存中は先に止める。
+   */
+  const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
   const blocked = loadFailed ? TEMPLATE_LOAD_FAILED_MESSAGE : saveGuard
   const phone = (
     <LinePreview
@@ -555,16 +556,13 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         ) : !messageContent.trim() ? (
           <p className={styles.hint}>カードの内容を入力すると、ここに表示されます。</p>
         ) : (
-          <FlexPreview content={messageContent} />
+          <FlexPreview content={messageContent} tokenNames={tokenNames} />
         )
       ) : (
-        <LinePreviewMessage accountName={sendName ?? '公式アカウント'} avatar={(sendName ?? '公').slice(0, 1)} time="10:00">
+        <LinePreviewMessage accountName={sendName ?? '公式アカウント'} avatar={(sendName ?? '公').slice(0, 1)} time="10:00" tokenNames={tokenNames}>
           {preview.content || '（本文がまだありません）'}
         </LinePreviewMessage>
       )}
-      {preview.unresolved.length > 0 ? (
-        <Notice tone="warn" role="alert">値を確認できない差し込みがあります：{preview.unresolved.map((key) => `{{${key}}}`).join('、')}</Notice>
-      ) : null}
     </LinePreview>
   )
 
@@ -580,19 +578,24 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
             title={`ほかの人が${conflict.at ? ` ${conflict.at} に` : '先に'}テンプレート「${conflict.name}」を保存しました`}
             compareBusy={compareBusy} onCompare={openCompare} onReload={reloadLatest} />
         ) : undefined}
-        side={(inDialog) => (
+        preview={(inDialog) => <>
+          <h2 className={styles.previewHead}>届き方</h2>
+            <div className={inDialog ? styles.previewDialog : styles.phone}>{phone}</div>
+            {preview.unresolved.length > 0 ? (
+              <Notice tone="warn" role="alert">値を確認できない差し込みがあります：{preview.unresolved.map((key) => `{{${key}}}`).join('、')}</Notice>
+            ) : null}
+        </>}
+        side={(
           <>
             <SenderCard emptyUsage={id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length === 0 ? 'この変更が使われる場所（0か所）。このテンプレートはまだどこからも呼ばれていません。' : undefined} />
             {id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length > 0 ? <UsageCard usedBy={editor.usedBy} published={(editor.publishedVersion ?? 0) >= 1} /> : null}
-            <h2 className={styles.previewHead}>届き方</h2>
-            <div className={inDialog ? styles.previewDialog : styles.phone}>{phone}</div>
           </>
         )}
         status={autosave.label ? <span aria-live="polite" data-autosave-status>{autosave.label}</span> : undefined}
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={host.onCancel}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
+            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
             <Button
               type="button"
               onClick={() => void onSaveDraft()}
@@ -607,7 +610,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
               type="button"
               variant="primary"
               onClick={conflict ? () => void openCompare() : () => void onPublish()}
-              disabled={busy || Boolean(blocked) || Boolean(inputReason)} disabledReason={inputReason}
+              disabled={busy || Boolean(blocked)}
+              missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }}
               title={blocked ?? undefined}
               busy={publishing || Boolean(host?.busy)}
               busyLabel={host ? '保存中…' : '公開中…'}
@@ -654,7 +658,12 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" title="中身" />
               <div {...fields.bind('content')}><MessageBody>
-                <SaveErrorField names={["messageContent","message_content"]}><InsertTextField
+                <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId ?? hqInterpolation?.accountId ?? null} surface={hqInterpolation?.surface ?? 'template'} interpolation={hqInterpolation?.interpolation} controls={host && !editorAccountId && !hqInterpolation ? <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} disabled={busy || !canMutate} onInsert={token => {
+                  if (busy || !canMutateRef.current) return
+                  const field = contentRef.current, start = field?.selectionStart ?? messageContent.length, end = field?.selectionEnd ?? start
+                  updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
+                  requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
+                }} /> : undefined} disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : hqInterpolation && !hqInterpolation.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined}
                   id="te-content"
                   ref={contentRef}
                   aria-invalid={fields.invalid('content') || undefined}
@@ -668,7 +677,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
                   tokenNames={tokenNames}
                   placeholder={messageType === 'flex' ? '{"type":"bubble", …}' : '例：いつもご利用ありがとうございます。今月のおすすめをお知らせします。'}
                 /></SaveErrorField>
-                <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} onInsert={insert} />
+                {hqInterpolation && messageType !== 'flex' ? <HqInterpolationIssues value={messageContent} /> : null}
               </MessageBody></div>
               <FieldError id="te-content-error">{fields.error('content')}</FieldError>
               {messageType === 'flex' && flexError && messageContent.trim() && !fields.invalid('content') ? (
@@ -676,7 +685,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
               ) : null}
               <p className={styles.hint}>
                 {messageType === 'flex'
-                  ? <>バブルかカルーセルの形のJSONで書きます。カルーセルは <Link href="/templates/carousel">カルーセルの編集</Link> で作れます。</>
+                  ? <>バブルかカルーセルの形のJSONで書きます。カルーセルは <TextLink inline href="/templates/carousel">カルーセルの編集</TextLink> で作れます。</>
                   : '名前と友だち情報は受け取る人ごと、共通情報と配信日は送る時点の値に置き換わります。回答フォームの答えは、答えを保存した友だち情報から差し込みます。'}
                 {textCount > 4500 ? ' 約4,500文字を超えると複数のメッセージに分かれて届きます。' : ''}
               </p>

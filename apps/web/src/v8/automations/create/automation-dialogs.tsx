@@ -58,6 +58,7 @@ export function AutomationDialogs({
       {/* だれに：条件の窓。一斉配信・シナリオと同じ条件（標準互換・15軸）。 */}
       <Dialog
         open={conditionOpen}
+        contentLayout="form"
         // 条件は親の下書きで保つ。閉じても入力は消えない。
         dirty={false}
         title="動かす相手"

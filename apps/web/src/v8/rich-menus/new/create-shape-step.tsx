@@ -41,6 +41,8 @@ type RenderShapeStepContext = {
   pages: Page[]
   renderSingleImage: () => JSX.Element
   renderTabImageSlot: (index: number) => JSX.Element
+  /** タブがあるときの「使う範囲を選ぶ」（タブの枠の並びの下）。 */
+  renderTabCrop: () => JSX.Element | null
   requestTabCount: (next: number) => void
   setChatBarText: Dispatch<SetStateAction<string>>
   setFolderId: Dispatch<SetStateAction<string>>
@@ -57,9 +59,8 @@ type RenderShapeStepContext = {
   updatePage: (pageId: string, patch: Partial<Page>) => void
 }
 
-export function renderShapeStep({ accountId, busy, canOperate, chatBarText, defaultTabName, fields, folderId, folders, group, host, locked, name, pages, renderSingleImage, renderTabImageSlot, requestTabCount, setChatBarText, setFolderId, setFolders, setName, setSize, setTabNames, setTemplateKey, shownLayouts, size, tabCount, tabNames, templateKey, updatePage }: RenderShapeStepContext) {
-    const dims = RICH_MENU_DIMENSIONS[size]
-    /* タブの数（ページの数）。作った後はページの数、作る前は①で選んだ数。 */
+export function renderShapeStep({ accountId, busy, canOperate, chatBarText, defaultTabName, fields, folderId, folders, group, host, locked, name, pages, renderSingleImage, renderTabCrop, renderTabImageSlot, requestTabCount, setChatBarText, setFolderId, setFolders, setName, setSize, setTabNames, setTemplateKey, shownLayouts, size, tabCount, tabNames, templateKey, updatePage }: RenderShapeStepContext) {
+    /* タブの数（ページの数）。作成後はページの数、未作成の間は①で選んだ数。 */
     const slotCount = group ? pages.length : tabCount + 1
     const hasTabs = slotCount > 1
     const tabValue = String(Math.max(0, Math.min(group ? pages.length - 1 : tabCount, MAX_TAB_PAGES - 1)))
@@ -180,13 +181,16 @@ export function renderShapeStep({ accountId, busy, canOperate, chatBarText, defa
           <div className={`flex flex-col ${styles.stackCompact}`}>
             <SectionHeader title={hasTabs ? '画像（タブごとに1枚）' : '画像'} />
             <p className={styles.cardNote}>
-              {dims.width}×{dims.height}px・PNG か JPEG・1MB まで{hasTabs ? '。タブの数だけ入れます' : ''}
+              PNG か JPEG・どの大きさでも{hasTabs ? '。タブの数だけ入れます' : ''}
             </p>
           </div>
           {hasTabs ? (
-            <div className={styles.tabImageGrid}>
-              {Array.from({ length: slotCount }, (_, i) => renderTabImageSlot(i))}
-            </div>
+            <>
+              <div className={styles.tabImageGrid}>
+                {Array.from({ length: slotCount }, (_, i) => renderTabImageSlot(i))}
+              </div>
+              {renderTabCrop()}
+            </>
           ) : (
             renderSingleImage()
           )}

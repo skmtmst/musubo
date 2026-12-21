@@ -14,6 +14,8 @@ export async function uploadToMediaLibrary(
   onProgress: (percent: number) => void = () => {},
   /** 各書込の直前に確認する。失効した処理ではfalseを返し続けるleaseを渡す。 */
   canUploadNow?: () => boolean,
+  /** 入れ先のフォルダ。省くと未分類。 */
+  folderId: string | null = null,
 ): Promise<{ url: string; durationMs?: number; item: MediaItem }> {
   const invalid = validateMediaFile(file)
   if (invalid) throw new Error(invalid)
@@ -21,7 +23,7 @@ export async function uploadToMediaLibrary(
   if (canUploadNow?.() === false) throw new Error('権限が変わったため、ファイルの登録を中止しました。')
   const prepared = await api.media.prepareUploads({
     accountId,
-    files: [{ filename: file.name, mimeType: file.type, sizeBytes: file.size, folderId: null, metadata }],
+    files: [{ filename: file.name, mimeType: file.type, sizeBytes: file.size, folderId, metadata }],
   })
   if (!prepared.success || prepared.data.sessions.length !== 1) {
     throw new Error((!prepared.success && prepared.error) || 'ファイルを送る準備ができませんでした。時間をおいて、もう一度お試しください。')

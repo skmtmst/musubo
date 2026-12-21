@@ -207,7 +207,7 @@ describe('代理予約: 下書き・空きセル・権限（実React）', () => 
     expect(valueOf(byLabel('電話客のペット名'))).toBe('ポチ')
     expect(valueOf(byLabel('予約メニュー'))).toBe('menu-ny')
     // 担当・時刻は一覧と空き枠の到着後に確かめてから選ぶ。
-    expect(valueOf(byLabel('スタッフ'))).toBe('staff-ny')
+    expect(valueOf(byLabel('担当'))).toBe('staff-ny')
     expect(valueOf(byLabel('空いている時間'))).toBe('10:00')
     const dateInput = all('input').find((element) => element.getAttribute('name') === 'date')!
     expect(valueOf(dateInput)).toBe('2026-11-02')
@@ -259,7 +259,7 @@ describe('代理予約: 下書き・空きセル・権限（実React）', () => 
     // 担当一覧はメニュー選択後に届く。届いた時点で display_name で照合して選ぶ。
     await act(async () => { setValue(byLabel('予約メニュー'), 'menu-ny') })
     await flush()
-    expect(valueOf(byLabel('スタッフ'))).toBe('staff-ny')
+    expect(valueOf(byLabel('担当'))).toBe('staff-ny')
     // 時刻は空き枠に実在するときだけ選ぶ。
     expect(valueOf(byLabel('空いている時間'))).toBe('10:00')
   })
@@ -274,7 +274,7 @@ describe('代理予約: 下書き・空きセル・権限（実React）', () => 
 
     await act(async () => { setValue(byLabel('予約メニュー'), 'menu-ny') })
     await flush()
-    expect(valueOf(byLabel('スタッフ'))).toBe('staff-ny')
+    expect(valueOf(byLabel('担当'))).toBe('staff-ny')
     // 15:00 は空き枠に無いので選ばれない。
     expect(valueOf(byLabel('空いている時間'))).toBe('')
   })
@@ -284,7 +284,7 @@ describe('代理予約: 下書き・空きセル・権限（実React）', () => 
     window.history.replaceState(null, '', '/booking/bookings/new?date=2026-11-02&time=10:00&staffId=staff-ny&staff=old-name')
     await mount()
     await flush()
-    expect(valueOf(byLabel('スタッフ'))).toBe('staff-ny')
+    expect(valueOf(byLabel('担当'))).toBe('staff-ny')
     expect(valueOf(byLabel('空いている時間'))).toBe('10:00')
     expect(valueOf(all('input').find((element) => element.getAttribute('name') === 'date')!)).toBe('2026-11-02')
     expect(api.listMenuStaff).toHaveBeenCalledWith('account-ny', 'menu-ny')
@@ -296,7 +296,7 @@ describe('代理予約: 下書き・空きセル・権限（実React）', () => 
     await flush()
     await act(async () => { setValue(byLabel('予約メニュー'), 'menu-ny') })
     await flush()
-    expect(valueOf(byLabel('スタッフ'))).toBe('')
+    expect(valueOf(byLabel('担当'))).toBe('')
     expect(api.getAvailability).not.toHaveBeenCalled()
   })
 
@@ -402,7 +402,7 @@ describe('代理予約: 下書き・空きセル・権限（実React）', () => 
     seedDraft(); await mount(); await flush()
     await act(async () => { all('button').find((b) => b.textContent?.includes('予約内容を確認する'))!.click() }); await flush()
     await act(async () => { all('button').find((b) => b.textContent?.includes('この担当に変更する'))!.click() }); await flush()
-    expect(valueOf(byLabel('スタッフ'))).toBe('staff-other')
+    expect(valueOf(byLabel('担当'))).toBe('staff-other')
     expect(valueOf(byLabel('空いている時間'))).toBe('10:00')
   })
   it('WEB306：未連携の電話客へ自動通知が届くとは案内しない', async () => {
@@ -434,6 +434,12 @@ describe('代理予約: 下書き・空きセル・権限（実React）', () => 
     expect(container.textContent).toContain('電話番号は0から始まる10〜11桁の数字で入れてください。')
     expect(api.createCustomer).not.toHaveBeenCalled()
     expect(api.createProxyBooking).not.toHaveBeenCalled()
+  })
+
+  it('予約の受け持ち欄は「スタッフ」ではなく「担当」で表示する', async () => {
+    await mount(); await flush()
+    expect(container.querySelector('[aria-label="担当"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="スタッフ"]')).toBeNull()
   })
 })
 

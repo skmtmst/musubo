@@ -256,4 +256,17 @@ describe('V8 コンバージョン一覧の集計再読み込みと停止影響�
     expect(dialog.textContent).toContain('2か所で使われています。どうしますか。')
     expect(within(dialog).queryByRole('button', { name: '影響を読み直す' })).toBeNull()
   })
+
+  it('一覧の429取得失敗では混み合いの案内を表示する', async () => {
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/conversions/definitions') {
+        return Promise.resolve(json({ success: false, error: 'rate limited', retryAfterSeconds: 20 }, 429))
+      }
+      return Promise.resolve(json({ success: true, data: { kpis: { netCount: 0, previousNetCount: 0, netValue: 0 }, byDefinition: [] } }))
+    })
+    act(() => { root.render(<ConversionListV8 accountId="account-a" />) })
+    await flush()
+    expect(host.textContent).toContain('少し待ってから、もう一度読み込んでください。')
+  })
 })

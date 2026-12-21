@@ -121,7 +121,7 @@ it('営業時間だけを保存し、日ごとの枠作成を別途求めない'
   fixture.saveOpeningHours.mockImplementation(async()=>{fixture.openingHours.mockResolvedValue({data:{storeId:'store-1',hours:Array.from({length:7},(_,weekday)=>({weekday,periods:[]})),version:2,updatedBy:null,updatedAt:null}});return {success:true,data:{version:2}}})
   render(<InventoryV8 />)
   fireEvent.click(await screen.findByRole('switch', { name: '月曜日に予約を受ける' }))
-  fireEvent.click(await screen.findByRole('button', { name: '開ける時間を保存' }))
+  fireEvent.click(await screen.findByRole('button', { name: '営業時間を保存' }))
   await waitFor(()=>expect(fixture.saveOpeningHours).toHaveBeenCalledWith('account-1',expect.objectContaining({expectedVersion:1,hours:expect.any(Array)})))
   expect(fixture.generateInventory).not.toHaveBeenCalled()
   expect(fixture.saveScopedInventoryAllocation).not.toHaveBeenCalled()
@@ -135,4 +135,14 @@ it('基本配分は設定全体の版を添えて一回で保存する', async (
   await waitFor(() => expect(fixture.saveScopedInventoryAllocation).toHaveBeenCalledExactlyOnceWith('account-1', {
     storeId: 'store-1', scope: 'standard', expectedVersion: 4, allocation: { otaCapacity: 2, lineCapacity: 2, walkInCapacity: 2 },
   }))
+})
+
+
+it.each(['toString', 'constructor', '__proto__', 'future_code'])('未知の配分エラー %s は共通の案内を表示する', async (code) => {
+  fixture.saveScopedInventoryAllocation.mockRejectedValueOnce(new ApiError(400, 'failed', code))
+  render(<InventoryV8 />)
+  fireEvent.click(await screen.findByRole('button', { name: '基本配分をまとめて変更' }))
+  const dialog = screen.getByRole('dialog', { name: '営業日の基本配分を変更' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '基本配分を保存' }))
+  await within(dialog).findByText('配分を保存できませんでした。入力内容は残っています。もう一度お試しください。')
 })

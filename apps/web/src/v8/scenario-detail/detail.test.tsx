@@ -278,7 +278,7 @@ describe('V8 シナリオ配信の編集', () => {
     expect(screen.getByRole('button', { name: '比べてから保存' }).querySelector('svg.lucide-git-compare-arrows')).not.toBeNull()
   })
 
-  it('下の帯の「複製する」で複製の窓（Al4Ek）が開き、名前は「〇〇 のコピー」', async () => {
+  it('下の帯の「複製する」で複製の窓（Al4Ek）が開き、初期名称は「〇〇 のコピー」になる', async () => {
     await render()
     fireEvent.click(screen.getByRole('button', { name: '複製する' }))
     const dialog = await screen.findByRole('dialog')
@@ -394,7 +394,7 @@ describe('整理後も保存・開始・停止と通の状態を保つ', () => {
     expect(screen.getAllByText('ご登録ありがとうございます。').length).toBeGreaterThan(1)
   })
 
-  it('停止前は送らず、確認した時だけ停止を保存し、窓を閉じる', async () => {
+  it('停止の確定まではAPIを送らず、確認した時だけ停止を保存して窓を閉じる', async () => {
     const { scenarioReferenceData } = await import('@/components/scenarios/scenario-reference-data')
     vi.mocked(scenarioReferenceData.scenario).mockResolvedValue({ success: true, data: scenario } as never)
     await render()
@@ -426,6 +426,7 @@ describe('通の編集中の見え方', () => {
     expect(screen.getAllByRole('region', { name: 'LINEでの見え方' })).toHaveLength(1)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'メッセージを追加する' })) })
     expect(screen.getAllByRole('region', { name: 'LINEでの見え方' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '選んだ通の見え方を確認' })).toBeNull()
     const current = screen.getByRole('complementary', { name: '3通目の下見' })
     fireEvent.change(screen.getByPlaceholderText('メッセージ内容を入力…'), { target: { value: '新しい本文' } })
     expect(within(current).getByRole('region', { name: 'LINEでの見え方' }).textContent).toContain('新しい本文')
@@ -450,4 +451,16 @@ it.each(['テンプレートを追加する', '分岐を追加する', '＋ こ�
   await act(async () => { fireEvent.click(button) })
   expect(screen.getByRole('complementary', { name: /通目の下見/ })).toBeTruthy()
   expect(screen.getAllByRole('region', { name: 'LINEでの見え方' })).toHaveLength(1)
+})
+
+it('畳んだ欄から選んだ通と同じ見本を開閉し、編集内容を保つ', async () => {
+  await render()
+  const toggle = screen.getByRole('button', { name: '選んだ通の見え方を確認' })
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  const aside = screen.getByRole('complementary', { name: '選んだ通の見え方' })
+  expect(within(aside).getByText('ご登録ありがとうございます。')).toBeTruthy()
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(updateScenario).not.toHaveBeenCalled()
 })

@@ -134,9 +134,11 @@ it('使っている数が不正なら合計を確定しない', async () => {
   expect(screen.getAllByText('使っている所を確認できません').length).toBeGreaterThan(0)
   const row = screen.getByText('予約前日のご案内').closest('tr')!
   expect(within(row).getByText('使っている所を確認できません')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '使っていない' }))
+  fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '使っていない' }))
   expect(screen.queryByText('予約前日のご案内')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '使っていない' }))
+  fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み|使っていない/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '使っていない' }))
   fireEvent.click(screen.getByRole('button', { name: 'テンプレート「予約前日のご案内」の操作' }))
   fireEvent.click(screen.getByText('削除する'))
   expect(screen.getByRole('alertdialog')).toBeTruthy()

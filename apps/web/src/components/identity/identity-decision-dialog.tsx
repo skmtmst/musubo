@@ -219,7 +219,10 @@ export default function IdentityDecisionDialog({
           </label>
           <SaveErrorField names={["reason"]}><SharedTextArea
             id="identity-reason"
-            className={styles.reason}
+            height="reason"
+            padding="snug"
+            textSize="caption"
+            lineHeight="normal"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             placeholder="何を見てそう判断したかを書いてください。"

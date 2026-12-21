@@ -41,7 +41,7 @@ it('安全な未完工程だけやり直し、連打を防ぎ、再取得して�
   await waitFor(() => expect(screen.queryByRole('button', { name: 'やり直す' })).toBeNull())
   expect(f.list).toHaveBeenCalledTimes(2)
 })
-it('再処理で要確認になっても成功と表示せず、読み直した理由を残す', async () => {
+it('再処理で要確認になっても成功と表示せず、再取得した理由を残す', async () => {
   f.retry.mockRejectedValue(new Error('要確認：送達が不明です。'))
   render(<HealthPanelV8 {...props} />)
   const button = await screen.findByRole('button', { name: 'やり直す' })

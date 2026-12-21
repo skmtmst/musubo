@@ -20,7 +20,6 @@ import type { TemplateEditHost } from '@/v8/template-edit/public/host/index'
 import { Send } from 'lucide-react'
 import type { Dispatch,SetStateAction, ReactNode } from 'react'
 import { TYPE_LABELS,formatScheduleTime } from './broadcast-form-model'
-import styles from './broadcast-form-v8.module.css'
 import { type TestSendView } from './test-send-view'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 const TemplateRichEditor = dynamic(() => import('../../v8/template-edit/rich/index'))
@@ -166,7 +165,7 @@ export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmation
         */}
         {concurrentBroadcasts.length > 0 && (
           <Notice tone="warn" className="mt-3">
-            <p className="font-semibold">同じ時刻の前後1時間に別の予約配信があります</p>
+            <p className="text-label font-semibold">同じ時刻の前後1時間に別の予約配信があります</p>
             <ul className="mt-1 list-disc pl-4">
               {concurrentBroadcasts.map((item) => (
                 <li key={item.id}>{formatScheduleTime(item.scheduledAt)}　{item.title}</li>
@@ -287,5 +286,5 @@ export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmation
     </Dialog>
 
   {inlineComposer && inlineHost ? inlineComposer.kind === 'carousel' ? <CarouselV8 key={`${selectedAccountId}-${inlineComposer.index}`} host={inlineHost} /> : inlineComposer.kind === 'rich_message' ? <TemplateRichEditor key={`${selectedAccountId}-${inlineComposer.index}`} host={inlineHost} /> : <TemplateRichVideoEditor key={`${selectedAccountId}-${inlineComposer.index}`} host={inlineHost} /> : null}
-  <Dialog open={templateSaveIndex !== null} title="テンプレートにする" description={`${(templateSaveIndex ?? 0) + 1}通目の吹き出しを保存します。ほかの吹き出しは含みません。`} onCancel={() => setTemplateSaveIndex(null)} confirmLabel="保存する" onConfirm={() => void saveComposerTemplate()} busy={composerBusy} error={templateSaveError || undefined}><label>テンプレートの名前<SaveErrorField names={["templateSaveName","name","template_save_name"]}><SharedTextField aria-label="テンプレートの名前" value={templateSaveName} onChange={(event) => setTemplateSaveName(event.target.value)} className={styles.textInput} /></SaveErrorField></label></Dialog></>)
+  <Dialog open={templateSaveIndex !== null} title="テンプレートにする" description={`${(templateSaveIndex ?? 0) + 1}通目の吹き出しを保存します。ほかの吹き出しは含みません。`} onCancel={() => setTemplateSaveIndex(null)} confirmLabel="保存する" onConfirm={() => void saveComposerTemplate()} busy={composerBusy} error={templateSaveError || undefined}><label>テンプレートの名前<SaveErrorField names={["templateSaveName","name","template_save_name"]}><SharedTextField aria-label="テンプレートの名前" value={templateSaveName} onChange={(event) => setTemplateSaveName(event.target.value)} controlHeight="tall" bordered padding="md" /></SaveErrorField></label></Dialog></>)
 }

@@ -27,6 +27,7 @@
 }
 
 .description { /* fill: $ink-secondary */ /* fontSize: $size-body */ /* fontWeight: 500 */
+  font-size: var(--tpl-desc-size);
 }
 
 .actions {

@@ -109,19 +109,17 @@ describe('最後の手順のスキップ', () => {
 })
 
 describe('ガイドの状態保存', () => {
-  it('最初から始めると選択済みリッチメニューも確認し、次に進んでから再読み込みすると戻らない', async () => {
+  it('最初から始めると、済んだリッチメニューへは戻らず最初のまだの手順から始め、再読み込みしても戻らない', async () => {
     const steps = summary().steps.map(step => step.key === 'richMenu' ? { ...step, done: true } : step)
     const progress = summary({ steps, done: 2 })
-    let saved = { phase: 'paused', stepKey: 'attributes', procedureIndex: 2 }
+    let saved = { phase: 'paused', stepKey: 'richMenu', procedureIndex: 1 }
     server.get.mockImplementation(async () => ({ success: true, data: saved }))
     server.save.mockImplementation(async (_accountId, next) => { saved = next; return { success: true } })
     const initial = renderHook(() => useGuideEngine('account-1', progress, true, 'staff-1'))
     await waitFor(() => expect(initial.result.current.loading).toBe(false))
     act(() => initial.result.current.restart?.())
-    await waitFor(() => expect(saved.stepKey).toBe('richMenu'))
-    expect(initial.result.current.stepKey).toBe('richMenu')
-    act(() => initial.result.current.advanceProcedure())
     await waitFor(() => expect(saved.stepKey).toBe('attributes'))
+    expect(initial.result.current.stepKey).toBe('attributes')
     initial.unmount()
     const reloaded = renderHook(() => useGuideEngine('account-1', progress, true, 'staff-1'))
     await waitFor(() => expect(reloaded.result.current.loading).toBe(false))
@@ -167,5 +165,56 @@ describe('ガイドの状態保存', () => {
     expect(guideStateFromServer({ phase: 'idle', stepKey: null, procedureIndex: 1 })).toEqual(idle)
     expect(guideStateFromServer({ phase: 'なにか', stepKey: 7, procedureIndex: 0 })).toEqual(idle)
     expect(guideStateFromServer(null)).toEqual(idle)
+  })
+
+  it('標準スタイルで対象外のhoursや完了済みの段で停止していても、再開時は5項目の未完了段へ移る', async () => {
+    const standardSummary: GuideSummary = {
+      steps: [
+        { key: 'accounts', label: 'LINEアカウントをつなぐ', href: '/accounts', done: true },
+        { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags', done: true },
+        { key: 'friendAdd', label: '友だち追加時の配信を作る', href: '/friend-add-settings', done: false },
+        { key: 'scenario', label: 'シナリオを作る', href: '/scenarios', done: false },
+        { key: 'firstMessage', label: '最初の1通を受け取る', href: '/getting-started#first-message', done: false },
+      ],
+      done: 2, total: 5,
+    }
+    server.get.mockResolvedValueOnce({ success: true, data: { phase: 'paused', stepKey: 'hours', procedureIndex: 1 } })
+    server.save.mockResolvedValue({ success: true })
+    const fromHours = renderHook(() => useGuideEngine('account-std', standardSummary, false, 'staff-1', false))
+    await waitFor(() => expect(fromHours.result.current.loading).toBe(false))
+    expect(fromHours.result.current.pausedAnchor).toEqual({ key: 'friendAdd', label: '友だち追加時の配信を作る', href: '/friend-add-settings' })
+    act(() => fromHours.result.current.resume())
+    await waitFor(() => expect(server.save).toHaveBeenCalledWith('account-std', { phase: 'active', stepKey: 'friendAdd', procedureIndex: 1 }))
+    fromHours.unmount()
+
+    server.get.mockResolvedValueOnce({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 3 } })
+    const fromDone = renderHook(() => useGuideEngine('account-std', standardSummary, false, 'staff-1', false))
+    await waitFor(() => expect(fromDone.result.current.loading).toBe(false))
+    expect(fromDone.result.current.pausedAnchor).toEqual({ key: 'friendAdd', label: '友だち追加時の配信を作る', href: '/friend-add-settings' })
+  })
+
+  it('ほかのスタイル（サロン・面談・教室・EC）では完了済みの段で止めていたら以前の場所へ再開する', async () => {
+    const otherStyleSummary: GuideSummary = {
+      steps: [
+        { key: 'accounts', label: 'LINEアカウントをつなぐ', href: '/accounts', done: true },
+        { key: 'attributes', label: 'メニューを登録する', href: '/booking/menus', done: true },
+        { key: 'hours', label: '営業時間を決める', href: '/settings/google-hours', done: true },
+        { key: 'friendAdd', label: '担当者を登録する', href: '/booking/menus?tab=staff', done: false },
+      ],
+      done: 3, total: 4,
+    }
+    server.get.mockResolvedValueOnce({ success: true, data: { phase: 'paused', stepKey: 'hours', procedureIndex: 1 } })
+    server.save.mockResolvedValue({ success: true })
+    const fromHours = renderHook(() => useGuideEngine('account-other', otherStyleSummary, false, 'staff-1', true))
+    await waitFor(() => expect(fromHours.result.current.loading).toBe(false))
+    expect(fromHours.result.current.pausedAnchor).toEqual({ key: 'hours', label: '営業時間を決める', href: '/settings/google-hours' })
+    act(() => fromHours.result.current.resume())
+    await waitFor(() => expect(server.save).toHaveBeenCalledWith('account-other', { phase: 'active', stepKey: 'hours', procedureIndex: 1 }))
+    fromHours.unmount()
+
+    server.get.mockResolvedValueOnce({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 3 } })
+    const fromAttributes = renderHook(() => useGuideEngine('account-other', otherStyleSummary, false, 'staff-1', true))
+    await waitFor(() => expect(fromAttributes.result.current.loading).toBe(false))
+    expect(fromAttributes.result.current.pausedAnchor).toEqual({ key: 'attributes', label: 'メニューを登録する', href: '/booking/menus' })
   })
 })

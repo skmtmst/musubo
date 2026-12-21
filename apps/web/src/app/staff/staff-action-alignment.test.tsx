@@ -321,3 +321,17 @@ describe('ログインユーザー操作の表示と実処理 (#834)', () => {
     await waitFor(() => expect(screen.getByRole('status', { name: '知らせ' }).textContent).toContain('対象者のすべてのログインを終了したため、新しい権限で使うにはもう一度ログインが必要です。'))
   })
 })
+
+it('飲食店の予約を選んで保存しても設定・分析・予約メニューの権限を取り違えない', async () => {
+  await mount()
+  fireEvent.click(within(rowFor('対象者')).getByRole('button', { name: /の中身を見る$/ }))
+  fireEvent.click(screen.getByRole('button', { name: '飲食店の予約：変えられる（確認・取消できる）' }))
+  fireEvent.click(screen.getByRole('button', { name: /見せる範囲を保存/ }))
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(fixture.updateStaff).toHaveBeenCalledTimes(1))
+  const payload = fixture.updateStaff.mock.calls[0][1]
+  expect(payload.permissionScope.restaurant_reservations).toBe('edit')
+  expect(payload.permissionScope.settings).toBe('none')
+  expect(payload.permissionScope.analytics).toBe('view')
+  expect(payload.permissionScope.booking_menus).toBe('view')
+})

@@ -110,6 +110,7 @@ describe('renderButtonsStep の27面目以降の記号表示と存在しないID
 
     expect(screen.getByText('面 27「27番目のボタン」の動き')).toBeTruthy()
     expect(screen.queryByText(/面 \[/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'この面を消す' })).toBeNull()
   })
 
   it('存在しないタブID・面IDの切替や操作は無視し、実在するタブ切替だけ反映する', () => {

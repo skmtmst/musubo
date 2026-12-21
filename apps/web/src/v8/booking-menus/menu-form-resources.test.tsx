@@ -1,16 +1,13 @@
 // @vitest-environment happy-dom
 /*
- * E-03 #657: 予約メニュー一覧の編集窓「予約申込時に自動付与するタグ」を、
- * 実物の React で描いて操作する。
- *
- * ソース文字列の検査では次が固定できない。ここでは happy-dom へ実物の画面を
- * マウントし、一覧の取得を実物の Promise で返してから編集窓を開いて確かめる。
+ * 予約メニュー編集の「予約申込時に自動付与するタグ」と設備割当を
+ * 実物の React でマウントして操作検証する。
  *
  *   - 候補に出るのが「いま選んでいるアカウントの有効なタグ」だけであること
  *     (別アカウント・整理済み(archived)は出ない)
  *   - 設定済みのタグが整理済み・別アカウントになっていたら、黙って「なし」へ
- *     倒さず、使えないことを出して選び直させること
- *   - 選び直した値が保存 request に載ること
+ *     倒さず、使えないことを出して再選択させること
+ *   - 再選択した値が保存 request に載ること
  */
 import React from 'react'
 import { pickEntity, pickEntities } from '@/components/shared/entity-picker-test-helpers'
@@ -348,7 +345,7 @@ describe('V8メニュー編集: 共有設備の割当', () => {
     expect(fixture.saveMenuResources).toHaveBeenNthCalledWith(2, 'account-a', 'menu-1', { expectedVersion: 1, resources: [{ resourceId: 'room-a', quantity: 2 }] })
   })
 
-  test('停止済みで候補から消えた設備も割当を見せ、外した値を保存できる', async () => {
+  test('停止済みで候補から消えた設備も割当を見せ、解除した状態を保存できる', async () => {
     fixture.listResources = vi.fn(async () => ({ data: { resources: [] } }))
     const target = menu()
     target.assigned_resources[0].isActive = false

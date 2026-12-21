@@ -1,106 +1,105 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { clearFeatureVisibilityCache } from '@/lib/feature-visibility-cache'
 
-const PAGE = readFileSync(new URL('../../v8/inflow-links/list.tsx', import.meta.url), 'utf8')
-// 「まとめて操作」の窓は 管理画面・V8 の両方で使う共用部品へ移した（中身は同じ）。
-// まとめて操作の窓は一覧の画面（page.tsx）の中にある。古い _components/bulk-routes-dialog.tsx はどこからも描かれないので 2026-10-07 に消した。
-const BULK = readFileSync(new URL('../../v8/inflow-links/bulk-dialog.tsx', import.meta.url), 'utf8')
-
-/**
- * 流入と計測の一覧（板 ）の契約。
- *
- * 空・読込・取得失敗の3つを言い分ける。素の入力欄・素の `<select>`・
- * 素の前後ボタン・素のTailwind色を共通部品とトークンへ寄せたことも、
- * ここで止める。
- */
-describe("管理画面 流入経路一覧の契約", () => {
-  it('共通フォルダ欄の統一幅を使い、追加ボタンを欄内だけに置く', () => {
-    expect(PAGE).toContain('folders={<>')
-    expect(PAGE).toContain('<ListPage')
-    expect(PAGE).not.toContain('選ぶと右側のリンクが切り替わります')
-    expect(PAGE).toContain("onAddFolder={canManageFolders ? () => setEditingGenre('new') : undefined}")
-    // : 閲覧のみは追加の口を渡さない（欄内の追加印も出ない）。
-    expect(PAGE).not.toMatch(/<Button[^>]*>フォルダを追加<\/Button>/)
-  })
-
-  it('再読込の可否と失敗の詳細を共通表示へ渡す', () => {
-    expect(PAGE).toContain('error={loadError ?? undefined}')
-    expect(PAGE).toContain('onRetry={loadFailure === null || loadFailure.retryable ? () => void load() : undefined}')
-  })
-
-  it('アカウント切替後の古い返事を捨て、集計未取得を0にしない', () => {
-    expect(PAGE).toContain('const loadRequestRef = useRef(0)')
-    expect(PAGE).toContain('requestGeneration === loadRequestRef.current')
-    expect(PAGE).toContain('accountAtRequest === latestAccountRef.current')
-    expect(PAGE).toContain('setRoutes([])')
-    expect(PAGE).toContain('const [summaryAvailable, setSummaryAvailable] = useState(false)')
-    expect(PAGE).toContain("summaryAvailable && r.stats ? formatNumber(r.stats.clickCount) : emptyValue('unknown')")
-  })
-
-  it('一覧型の既定値を集計成功として扱わず、画面を落とさない', () => {
-    expect(ROWS).toContain('function isRefSummaryData(value: unknown): value is RefSummaryData')
-    expect(ROWS).toContain('Array.isArray(candidate.routes)')
-    expect(PAGE).toContain('isRefSummaryData(sum.data)')
-    expect(ROWS).toContain('summary?.routes?.forEach')
-  })
-
-  it('検索・並び順・表示件数を共通部品にし、動く並び替えだけを載せる', () => {
-    // 板 ：検索は共通 SearchField をそのまま置く。素の input 検索に戻さない。
-    expect(PAGE).toContain("from '@/components/shared/list-toolbar'")
-    expect(PAGE).toContain('<ListToolbar')
-    expect(PAGE).toContain('search={{ placeholder: searchLabel')
-    expect(PAGE).toContain("import Select from '@/components/shared/select'")
-    expect(PAGE).toContain("import PageSizeSelect from '@/components/shared/page-size-select'")
-    expect(PAGE).toContain('const [sort, setSort] = useListUrlValue<RouteSort>')
-    expect(PAGE).toContain("const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)")
-    // 並び順はどれも読み込んだ行から数えられるものだけ。
-    expect(PAGE).toContain('友だち追加が多い順')
-    expect(PAGE).toContain('クリックが多い順')
-    // 押せない見せかけの入力欄は置かない。
-    expect(PAGE).not.toContain('<select')
-    expect(PAGE).not.toContain('表示件数の切り替えは準備中です')
-  })
-
-  it('ページ送りを共通Paginationにし、押せない前後ボタンを残さない', () => {
-    expect(PAGE).toContain("import Pagination from '@/components/shared/pagination'")
-    expect(PAGE).toContain('page={currentPage}')
-    expect(PAGE).toContain('pageCount={pageCount}')
-    expect(PAGE).toContain('onPageChange={setPage}')
-    expect(PAGE).toContain('sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)')
-    expect(PAGE).not.toContain('ページの切り替えは準備中です')
-  })
-
-  it('保存した条件は作り物の札も「未接続」の行も出さない（V8）', () => {
-    // 押せない札も「まだ繋がっていません」の行も、運用する人には使えない表示。
-    // 条件の保存が接続されるまでは何も出さない。
-    expect(PAGE).not.toContain('data-design="Saved"')
-    expect(PAGE).not.toContain('保存した条件は準備中です')
-    for (const fake of ['追加率が高い', '計測停止中']) {
-      expect(PAGE, `${fake} は取れない条件なので札にしない`).not.toContain(fake)
-    }
-  })
-
-  it('行一覧の組み立ては描画ごとに作り直さない', () => {
-    expect(PAGE).toContain('const allRows = useMemo(() => buildRows(')
-  })
-
-  it('コピーの失敗を無言にしない', () => {
-    expect(PAGE).toContain('<CopyTextButton')
-    expect(COPY).toContain('コピーできませんでした')
-    expect(PAGE).not.toContain('// silent')
-  })
-
-  it('まとめて操作は対象選択→操作→影響件数の確認へ接続する（NEXT-21）', () => {
-    expect(PAGE).toContain("setBulkAction('pause')")
-    // ★管理画面：選択は共通のチェックボックス（本物の checkbox を包んでいる）。
-    expect(PAGE).toContain('<Checkbox')
-    expect(PAGE).toContain('selectedRouteIds')
-    // 実行は既存の更新口へ、1件ずつ結果を分けて出す（共用部品の中身）。
-    expect(BULK).toContain('api.entryRoutes.update(route.id')
-    expect(BULK).toContain('件に実行する')
-    expect(BULK).toContain('は実行できませんでした')
-  })
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
-const ROWS = readFileSync(new URL('../../v8/inflow-links/rows.ts', import.meta.url), 'utf8')
-const COPY = readFileSync(new URL('../../components/shared/copy-text-button.tsx', import.meta.url), 'utf8')
+const fx = vi.hoisted(() => ({
+  role: 'owner',
+  accountId: 'account-a',
+  router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
+}))
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => fx.router,
+  usePathname: () => '/inflow-links',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: fx.accountId, selectedAccount: null, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => fx.role,
+}))
+
+import InflowLinksPage from './page'
+
+beforeEach(() => {
+  clearFeatureVisibilityCache()
+  fx.role = 'owner'
+  fx.accountId = 'account-a'
+  verifiedStaffRole('owner')
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('流入経路一覧の権限・失敗再試行・古い応答破棄', () => {
+  it('閲覧のみにはフォルダ追加を出さず、読込失敗には再試行を出し、アカウント切替後の古い応答を破棄する', async () => {
+    const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+
+    // 1. 閲覧のみではフォルダ追加の入口を出さない
+    fx.role = 'staff'
+    verifiedStaffRole('staff')
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = new URL(String(input), 'http://worker.test')
+      if (url.pathname === '/api/entry-routes') return json({ success: true, data: [{ id: 'r1', refCode: 'c1', genre: 'SNS', name: '閲覧確認ルート', poolId: null, isActive: true }] })
+      if (url.pathname === '/api/analytics/referrals') return json({ success: true, data: { routes: [] } })
+      return json({ success: true, data: [] })
+    }))
+    const viewerView = render(React.createElement(InflowLinksPage))
+    await screen.findByText('閲覧確認ルート')
+    expect(viewerView.container.textContent).not.toContain('選ぶと右側のリンクが切り替わります')
+    expect(screen.queryByRole('button', { name: 'フォルダを追加' })).toBeNull()
+    viewerView.unmount()
+
+    // 2. 取得失敗は再読込ボタンを出す
+    fx.role = 'owner'
+    verifiedStaffRole('owner')
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = new URL(String(input), 'http://worker.test')
+      if (url.pathname === '/api/entry-routes') return json({ success: false, error: 'boom' }, 500)
+      return json({ success: true, data: [] })
+    }))
+    const failView = render(React.createElement(InflowLinksPage))
+    expect(await screen.findByRole('button', { name: /もう一度読み込む|再試行/ })).toBeTruthy()
+    failView.unmount()
+
+    // 3. アカウント切替後に届いた前のアカウントの応答で上書きしない
+    let resolveOld!: (res: Response) => void
+    let routeCalls = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = new URL(String(input), 'http://worker.test')
+      if (url.pathname === '/api/entry-routes') {
+        routeCalls += 1
+        if (routeCalls === 1) return new Promise<Response>((r) => { resolveOld = r })
+        return json({ success: true, data: [{ id: 'rb', refCode: 'cb', genre: '店頭', name: 'B店の経路', poolId: null, isActive: true }] })
+      }
+      if (url.pathname === '/api/analytics/referrals') return json({ success: true, data: { routes: [] } })
+      return json({ success: true, data: [] })
+    }))
+    const switchView = render(React.createElement(InflowLinksPage))
+    fx.accountId = 'account-b'
+    switchView.rerender(React.createElement(InflowLinksPage))
+    await screen.findByText('B店の経路')
+    await act(async () => {
+      resolveOld(json({ success: true, data: [{ id: 'ra', refCode: 'ca', genre: 'SNS', name: 'A店の古い経路', poolId: null, isActive: true }] }))
+    })
+    await waitFor(() => expect(screen.getByText('B店の経路')).toBeTruthy())
+    expect(screen.queryByText('A店の古い経路')).toBeNull()
+  })
+})

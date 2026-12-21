@@ -3,8 +3,8 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /*
- * 行の右端の「…」は共通の RowMenu（components/shared/row-actions.tsx）だけで作る
- * （2026-10-08 共通部品の1本化）。開く位置・Esc／外で閉じる・矢印・危ない操作は
+ * 行の右端の「…」は共通の RowMenu（components/shared/row-actions.tsx）だけで作る。
+ * 開く位置・Esc／外で閉じる・矢印・危ない操作は
  * 赤字で区切りの下、は部品の中で決めてあるので、画面で3点の印と ActionMenu を
  * 自分で組み合わせると、その決まりから外れる。
  *
@@ -19,9 +19,9 @@ const files = (dir: string): string[] =>
   })
 const screens = files(ROOT).filter((f) => f.endsWith('.tsx') && !/\.test\.tsx?$/.test(f))
 
-/** 「…」ではない3点（メニューを開かない・別の作業役の担当）。理由を書いて足す。 */
+/** 「…」ではない3点（メニューを開かない箇所や共通化の対象外）。理由を書いて足す。 */
 const ALLOW: Record<string, string> = {
-  // テンプレートの編集の差し込みの段。今回の1本化の対象外（司令塔 2026-10-08）。
+  // テンプレートの編集の差し込みの段（行の操作メニューではないため共通化の対象外）。
   'template-edit/insert-row.tsx': '対象外（司令塔 2026-10-08）',
 }
 

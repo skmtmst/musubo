@@ -58,9 +58,9 @@ export const RESTAURANT_TRIGGER_ROWS: FollowupTriggerRow[] = [
     sampleText: 'お席のご用意ができました。ご案内します。',
   },
   {
-    trigger: 'anniversary_before', name: '記念日前', note: '記念日の前にお祝いを送る',
+    trigger: 'anniversary_before', name: '誕生日前', note: '誕生日の前にお祝いを送る',
     direction: 'before', defaultOffsetMinutes: -10080, units: ['minutes', 'hours', 'days'], defaultUnit: 'days',
-    sampleText: 'もうすぐ記念日ですね。お祝いのご用意はいかがですか。',
+    sampleText: 'もうすぐお誕生日ですね。お祝いのご用意はいかがですか。',
   },
 ]
 
@@ -85,7 +85,7 @@ export function exactTiming(absMinutes: number, units: OffsetUnit[]): { amount: 
  */
 export function timingError(trigger: RestaurantFollowupTrigger, offsetMinutes: number): string | null {
   if (!Number.isSafeInteger(offsetMinutes) || Math.abs(offsetMinutes) > 525600) return '時期は525600分（365日）以内で入れてください'
-  if (trigger === 'anniversary_before' && offsetMinutes % 1440 !== 0) return '記念日は日単位で入れてください'
+  if (trigger === 'anniversary_before' && offsetMinutes % 1440 !== 0) return '誕生日は日単位で入れてください'
   if ((trigger === 'reservation_24h' || trigger === 'reservation_2h' || trigger === 'anniversary_before') && offsetMinutes >= 0) {
     return '前の日時は0より小さい値で入れてください'
   }
@@ -108,6 +108,6 @@ export function timingLabel(trigger: RestaurantFollowupTrigger, offsetMinutes: n
     case 'post_visit': return `退店から ${span}後`
     case 'review_request': return `退店から ${span}後`
     case 'waitlist_invited': return offsetMinutes === 0 ? '空きが出たらすぐ' : `空きが出てから${span}後`
-    case 'anniversary_before': return `記念日の${span}前`
+    case 'anniversary_before': return `誕生日の${span}前`
   }
 }

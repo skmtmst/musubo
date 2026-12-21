@@ -1,4 +1,7 @@
 export const ONBOARDING_BASELINE = [
+  'GET /api/getting-started/booking-trial',
+  'POST /api/getting-started/booking-trial/complete',
+  'POST /api/getting-started/booking-trial/identity',
   'GET /api/getting-started/first-message',
   'POST /api/getting-started/first-message/identity',
   'POST /api/getting-started/first-message/send',

@@ -8,6 +8,12 @@ export const bookingPaymentsPaths = {
       '400':{description:'不正な本文'},'401':{description:'署名不正'},'409':{description:'live・モード未指定・同一IDの内容違い'},
       '413':{description:'本文上限超過'},'503':{description:'専用鍵または保存先を利用できない'}}
   }},
+  '/api/booking/admin/stripe-review': {get: {
+    tags:['Booking'], summary:'試験決済の要確認通知を一覧',
+    description:'owner・admin が所属する店舗の記録を読む。決済識別子・金額・通貨・発生時刻・理由だけを返す。識別子は通知対象の invoice / payment_intent 等の ID。発生時刻は Unix 秒。',
+    parameters:[{name:'account_id',in:'query',required:true,schema:{type:'string'}},{name:'cursor',in:'query',required:false,schema:{type:'string',pattern:'^(0|[1-9][0-9]{0,15}):([1-9][0-9]{0,15})$'}}],
+    responses:{'200':{description:'最大100件と次の位置'},'400':{description:'入力不正'},'403':{description:'権限なし'},'404':{description:'対象が見つからない'}}
+  }},
   // ── Booking payments（決済の差し替え制） ──────────────────────────
   '/api/booking/admin/payment-config': {
     get: {
@@ -134,6 +140,12 @@ export const bookingPaymentsPaths = {
       },
     },
   },
+  '/api/booking/payment-refund-reviews': {get:{
+    tags:['Booking'],summary:'匿名化後の返金の要対応を一覧',
+    description:'owner/admin/staff。所属確認した店舗の未返金残額がある要対応を最大100件返す。支払内部ID・状態・固定コード・金額・通貨のみ。顧客名/領収書/連絡先は返さず、送金や通知は行わない。',
+    parameters:[{name:'account_id',in:'query',required:true,schema:{type:'string'}}],
+    responses:{'200':{description:'data.itemsに要対応の記録'},'400':{description:'店舗指定なし'},'403':{description:'権限なし'},'404':{description:'所属外'}}
+  }},
   '/api/booking/payments/{id}/refund': {
     post: {
       tags: ['Booking'],
@@ -146,9 +158,9 @@ export const bookingPaymentsPaths = {
         { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
       ],
       responses: {
-        '200': { description: '返金済みにした' },
+        '200': { description: '模擬返金を記録。実送金なし' },
         '404': { description: '対象が見つからない' },
-        '409': { description: '支払い済みでない' },
+        '409': { description: '返金不可。匿名化後の返金不能はcustomer_refund_review_requiredで要対応を永続化する' },
       },
     },
   },

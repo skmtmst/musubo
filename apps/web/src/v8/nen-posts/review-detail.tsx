@@ -18,6 +18,9 @@ export function DetailV8({
   photos,
   initialPhotoId,
   canEdit,
+  inFlightDetailWrites: externalDetailWrites,
+  reviewKeysMap: externalReviewKeys,
+  rotationKeysMap: externalRotationKeys,
   onPhotoChange,
   onReject,
   onBack,
@@ -26,6 +29,9 @@ export function DetailV8({
   accountId: string
   initialPhotoId?: string
   canEdit: boolean
+  inFlightDetailWrites?: Set<string>
+  reviewKeysMap?: Map<string, string>
+  rotationKeysMap?: Map<string, string>
   onPhotoChange: (id: string) => void
   onReject: (id: string) => void
   photos: Array<Record<string, unknown>>
@@ -46,8 +52,14 @@ export function DetailV8({
   const [notice, setNotice] = useState('')
   const [pointActionBusy, setPointActionBusy] = useState<'retry' | 'reconcile' | null>(null)
   const sequenceRef = useRef(0)
-  const reviewKeys = useRef(new Map<string, string>())
-  const rotationKeys = useRef(new Map<string, string>())
+  const targetGenerationRef = useRef(0)
+  const localReviewKeys = useRef(new Map<string, string>())
+  const localRotationKeys = useRef(new Map<string, string>())
+  const localDetailWrites = useRef(new Set<string>())
+  const reviewKeys = { current: externalReviewKeys ?? localReviewKeys.current }
+  const rotationKeys = { current: externalRotationKeys ?? localRotationKeys.current }
+  const inFlightDetailWritesRef = { current: externalDetailWrites ?? localDetailWrites.current }
+  const [loadedPhotoKey, setLoadedPhotoKey] = useState('')
 
   const position = photoId ? Math.max(0, photos.findIndex((photo) => text(photo.id) === photoId)) : 0
 
@@ -85,6 +97,7 @@ export function DetailV8({
         return
       }
       setDetailPhoto(response.data)
+      setLoadedPhotoKey(`${accountId}:${id}`)
       setDetailState('ready')
     } catch (error) {
       if (sequence !== sequenceRef.current) return
@@ -97,44 +110,69 @@ export function DetailV8({
   }, [accountId, refreshDetailAssets, saveErrors])
 
   useEffect(() => {
+    targetGenerationRef.current += 1
+    setRotationSaving(false)
+    setAssetProcessing(false)
+    setReviewing(false)
+    setPointActionBusy(null)
+    setNotice('')
     if (photoId) void openDetail(photoId)
-    return () => { sequenceRef.current += 1 }
+    else setDetailLoading(false)
+    return () => { sequenceRef.current += 1; targetGenerationRef.current += 1 }
   }, [photoId, openDetail])
   useEffect(() => { if (initialPhotoId) setPhotoId(initialPhotoId) }, [initialPhotoId])
 
+  const activeDetailPhoto = loadedPhotoKey === `${accountId}:${photoId ?? ''}` && detailPhoto && text(detailPhoto.id) === photoId ? detailPhoto : null
+  const effectiveDetailLoading = detailLoading || Boolean(photoId && !activeDetailPhoto && detailState !== 'error' && detailState !== 'forbidden' && detailState !== 'empty')
+
   const review = async (id: string, nextStatus: 'adopted' | 'rejected', withoutReward = false) => {
-    if (!canEdit) return
-    const idempotencyKey = reviewKeys.current.get(id) ?? crypto.randomUUID()
-    reviewKeys.current.set(id, idempotencyKey)
+    if (!canEdit || !activeDetailPhoto || text(activeDetailPhoto.id) !== id) return
+    const lockKey = `${accountId}:review:${id}`
+    if (inFlightDetailWritesRef.current.has(lockKey)) return
+    const generation = targetGenerationRef.current
+    const keySlot = `${accountId}:${id}`
+    const idempotencyKey = reviewKeys.current.get(keySlot) ?? crypto.randomUUID()
+    reviewKeys.current.set(keySlot, idempotencyKey)
+    inFlightDetailWritesRef.current.add(lockKey)
     setReviewing(true)
     try {
       const response = await api.nenMembers.reviewPhoto(id, {
         accountId,
         status: nextStatus,
         ...(withoutReward ? { withoutReward: true } : {}),
-        expectedVersion: reviewVersionOf(detailPhoto && text(detailPhoto.id) === id ? detailPhoto : photos.find((photo) => text(photo.id) === id)),
+        expectedVersion: reviewVersionOf(activeDetailPhoto),
       }, idempotencyKey)
       if (!response.success) throw new Error(response.error)
-      reviewKeys.current.delete(id)
+      reviewKeys.current.delete(keySlot)
+      if (generation !== targetGenerationRef.current) return
       notifySaved(nextStatus === 'adopted' ? '写真を採用しました。公開は本人の同意がある場合だけ行います。' : '見送り理由を保存しました。')
       onReload()
       onBack()
     } catch (error) {
+      if (generation !== targetGenerationRef.current) return
       const fieldFailure = saveErrors.capture(error)
 
       { if (!fieldFailure)
       setNotice(photoNoticeFor(error, '審査結果を保存できませんでした。')) }
-    } finally { setReviewing(false) }
+    } finally {
+      inFlightDetailWritesRef.current.delete(lockKey)
+      if (generation === targetGenerationRef.current) setReviewing(false)
+    }
   }
 
   const pointAction = async (action: 'retry' | 'reconcile') => {
-    if (!detailPhoto || !canEdit) return
-    const id = text(detailPhoto.id)
+    if (!activeDetailPhoto || !canEdit) return
+    const id = text(activeDetailPhoto.id)
+    const lockKey = `${accountId}:point:${id}`
+    if (inFlightDetailWritesRef.current.has(lockKey)) return
+    const generation = targetGenerationRef.current
+    inFlightDetailWritesRef.current.add(lockKey)
     setPointActionBusy(action)
     try {
       const response = action === 'retry'
         ? await api.nenMembers.photoPointRetry(id, accountId)
         : await api.nenMembers.photoPointReconcile(id, accountId)
+      if (generation !== targetGenerationRef.current) return
       if (!response.success) {
         setNotice(response.error || 'マイルの手続きに失敗しました。通信を確かめて、もう一度お試しください。')
         return
@@ -142,70 +180,88 @@ export function DetailV8({
       setNotice(response.data.synced ? (response.data.duplicate ? 'EC側ではすでに付与済みでした。' : 'マイルを付けました。') : '手続きはまだ完了していません。')
       void openDetail(id)
     } catch (saveFailure) {
+      if (generation !== targetGenerationRef.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
       setNotice('マイルの手続きに失敗しました。通信を確かめて、もう一度お試しください。') }
     } finally {
-      setPointActionBusy(null)
+      inFlightDetailWritesRef.current.delete(lockKey)
+      if (generation === targetGenerationRef.current) setPointActionBusy(null)
     }
   }
 
   const saveRotation = async (rotation: 0 | 90 | 180 | 270) => {
-    if (!detailPhoto || !canEdit) return
-    const id = text(detailPhoto.id)
-    const idempotencyKey = rotationKeys.current.get(id) ?? crypto.randomUUID()
-    rotationKeys.current.set(id, idempotencyKey)
+    if (!activeDetailPhoto || !canEdit) return
+    const id = text(activeDetailPhoto.id)
+    const lockKey = `${accountId}:rotation:${id}`
+    if (inFlightDetailWritesRef.current.has(lockKey)) return
+    const generation = targetGenerationRef.current
+    const keySlot = `${accountId}:${id}`
+    const idempotencyKey = rotationKeys.current.get(keySlot) ?? crypto.randomUUID()
+    rotationKeys.current.set(keySlot, idempotencyKey)
+    inFlightDetailWritesRef.current.add(lockKey)
     setRotationSaving(true)
     try {
       const response = await api.nenMembers.savePhotoRotation(id, {
         accountId,
         rotation,
-        expectedVersion: reviewVersionOf(detailPhoto),
+        expectedVersion: reviewVersionOf(activeDetailPhoto),
       }, idempotencyKey)
       if (!response.success) throw new Error(response.error)
-      rotationKeys.current.delete(id)
+      rotationKeys.current.delete(keySlot)
+      if (generation !== targetGenerationRef.current) return
       setDetailPhoto((current) => current && text(current.id) === id
         ? { ...current, display_rotation: rotation, review_version: response.data.reviewVersion }
         : current)
       notifySaved('写真の向きを保存しました。')
     } catch (error) {
+      if (generation !== targetGenerationRef.current) return
       const fieldFailure = saveErrors.capture(error)
 
       { if (!fieldFailure)
       setNotice(photoNoticeFor(error, '写真の向きを保存できませんでした。')) }
     } finally {
-      setRotationSaving(false)
+      inFlightDetailWritesRef.current.delete(lockKey)
+      if (generation === targetGenerationRef.current) setRotationSaving(false)
     }
   }
 
   const downloadOriginal = async (code: string) => {
     if (!detailPhoto) throw new Error('写真を読み直してください。')
+    const photoId = text(detailPhoto.id)
+    const lockKey = `${accountId}:download:${photoId}`
+    if (inFlightDetailWritesRef.current.has(lockKey)) return
     const method = readSessionSnapshot()?.stepUpMethod ?? 'totp'
     if (method === 'none') throw new Error('原本の保存には再認証が必要です。管理者にご相談ください。')
-    let grant
-    try { grant = await api.nenMembers.photoOriginalStepUp({ method, value: code }) }
-    catch (error) {
-      saveErrors.capture(error);
+    inFlightDetailWritesRef.current.add(lockKey)
+    try {
+      let grant
+      try { grant = await api.nenMembers.photoOriginalStepUp({ method, value: code }) }
+      catch (error) {
+        saveErrors.capture(error);
 
-      if (error instanceof ApiError && (error.status === 400 || error.status === 401)) throw new Error('再認証コードを確認してください。')
-      throw error
+        if (error instanceof ApiError && (error.status === 400 || error.status === 401)) throw new Error('再認証コードを確認してください。')
+        throw error
+      }
+      if (!grant.success) throw new Error(grant.error)
+      const issued = await api.nenMembers.issuePhotoOriginalDownload(
+        photoId,
+        { lineAccountId: accountId, expectedVersion: reviewVersionOf(detailPhoto) },
+        grant.data.token,
+        crypto.randomUUID(),
+      )
+      if (!issued.success) throw new Error(issued.error)
+      const blob = await api.nenMembers.downloadPhotoOriginal(issued.data.downloadUrl)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `photo-${photoId}-original`
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      inFlightDetailWritesRef.current.delete(lockKey)
     }
-    if (!grant.success) throw new Error(grant.error)
-    const issued = await api.nenMembers.issuePhotoOriginalDownload(
-      text(detailPhoto.id),
-      { lineAccountId: accountId, expectedVersion: reviewVersionOf(detailPhoto) },
-      grant.data.token,
-      crypto.randomUUID(),
-    )
-    if (!issued.success) throw new Error(issued.error)
-    const blob = await api.nenMembers.downloadPhotoOriginal(issued.data.downloadUrl)
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `photo-${text(detailPhoto.id)}-original`
-    anchor.click()
-    URL.revokeObjectURL(url)
   }
 
   const move = (direction: 1 | -1) => {
@@ -214,37 +270,44 @@ export function DetailV8({
   }
 
   const processReviewAsset = async () => {
-    if (!detailPhoto || !canEdit) return
-    const id = text(detailPhoto.id)
+    if (!activeDetailPhoto || !canEdit) return
+    const id = text(activeDetailPhoto.id)
+    const lockKey = `${accountId}:asset:${id}`
+    if (inFlightDetailWritesRef.current.has(lockKey)) return
+    const generation = targetGenerationRef.current
+    inFlightDetailWritesRef.current.add(lockKey)
     setAssetProcessing(true)
     try {
       const response = await api.nenMembers.processPhotoAssets(id, {
         lineAccountId: accountId,
-        expectedVersion: reviewVersionOf(detailPhoto),
+        expectedVersion: reviewVersionOf(activeDetailPhoto),
         operation: 'review',
       }, crypto.randomUUID())
       if (!response.success) throw new Error(response.error)
+      if (generation !== targetGenerationRef.current) return
       notifyToast(response.data.status === 'completed'
         ? '審査用画像を作り直しました。'
         : '審査用画像の作り直しを受け付けました。')
       await refreshDetailAssets(id)
     } catch (error) {
+      if (generation !== targetGenerationRef.current) return
       const fieldFailure = saveErrors.capture(error)
 
       { if (!fieldFailure)
       setNotice(photoNoticeFor(error, '審査用画像を作り直せませんでした。')) }
     } finally {
-      setAssetProcessing(false)
+      inFlightDetailWritesRef.current.delete(lockKey)
+      if (generation === targetGenerationRef.current) setAssetProcessing(false)
     }
   }
 
   return (
     <SaveErrorScope errors={saveErrors}><PhotoReviewDetail
       canEdit={canEdit}
-      photo={detailPhoto}
+      photo={activeDetailPhoto}
       position={position}
       total={photos.length}
-      loading={detailLoading}
+      loading={effectiveDetailLoading}
       loadKind={detailState}
       reviewing={reviewing}
       notice={notice}
@@ -252,15 +315,15 @@ export function DetailV8({
       assetStatus={detailAssetStatus}
       derivatives={detailDerivatives}
       assetsFailed={detailAssetsFailed}
-      onReloadPhoto={() => { if (photoId) void openDetail(photoId) }}
-      onReloadAssets={() => { if (photoId) void refreshDetailAssets(photoId) }}
+      onReloadPhoto={() => (photoId ? openDetail(photoId) : undefined)}
+      onReloadAssets={() => (photoId ? refreshDetailAssets(photoId) : undefined)}
       assetProcessing={assetProcessing}
       rotationSaving={rotationSaving}
       onBack={onBack}
       onMove={move}
-      onApprove={() => { if (detailPhoto) void review(text(detailPhoto.id), 'adopted') }}
-      onAdoptWithoutReward={() => { if (detailPhoto) void review(text(detailPhoto.id), 'adopted', true) }}
-      onReturn={() => { if (detailPhoto && canEdit) onReject(text(detailPhoto.id)) }}
+      onApprove={() => { if (activeDetailPhoto) void review(text(activeDetailPhoto.id), 'adopted') }}
+      onAdoptWithoutReward={() => { if (activeDetailPhoto) void review(text(activeDetailPhoto.id), 'adopted', true) }}
+      onReturn={() => { if (activeDetailPhoto && canEdit) onReject(text(activeDetailPhoto.id)) }}
       onProcessReviewAsset={() => void processReviewAsset()}
       onSaveRotation={(rotation) => saveRotation(rotation)}
       onDownloadOriginal={downloadOriginal}

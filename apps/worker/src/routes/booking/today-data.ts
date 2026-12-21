@@ -52,7 +52,7 @@ export async function getTodaySeatReservations(
     const reservations = await db
       .prepare(
         `SELECT r.id, r.starts_at, r.ends_at, r.status, r.customer_name,
-                r.guest_count, r.table_id, r.customer_version, r.source,
+                r.guest_count, r.table_id, r.customer_version, r.source, r.entry_point,
                 (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, m.name AS course_name
            FROM rt_reservations r
            LEFT JOIN rt_menu_items m ON m.id = r.course_id
@@ -70,6 +70,7 @@ export async function getTodaySeatReservations(
         guest_count: number;
         customer_version: number;
         source: string;
+        entry_point: string | null;
         table_ids_json: string;
         table_id: string | null;
         course_name: string | null;
@@ -106,7 +107,7 @@ export async function getTodaySeatReservations(
     for (const reservation of list) {
       rows.push({
         kind: 'seat',
-        customer_version: reservation.customer_version, table_id: reservation.table_id, table_ids_json: reservation.table_ids_json, source: reservation.source,
+        customer_version: reservation.customer_version, table_id: reservation.table_id, table_ids_json: reservation.table_ids_json, source: reservation.source, entry_point: reservation.entry_point,
         id: reservation.id,
         store_id: store.id,
         store_name: store.name,

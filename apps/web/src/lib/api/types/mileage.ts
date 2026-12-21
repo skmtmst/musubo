@@ -398,6 +398,8 @@ export type MileageEarningRuleDraftV6 = {
 
 export type MileageEarningRuleV6 = {
   id: string
+  /** 旧Workerでは未取得。複製時に未取得を空条件と扱わない。 */
+  conditions?: Record<string, unknown> | null
   published: {
     name: string
     eventType: string

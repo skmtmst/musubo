@@ -36,6 +36,7 @@ interface Account {
   channel_id: string;
   line_basic_id: string | null;
   send_credentials: number;
+  style: string | null;
 }
 interface Context {
   account: Account | null;
@@ -73,9 +74,10 @@ function stateOf(row: StateRow | null): State {
 
 async function context(db: D1Database, scope: Scope, state: State): Promise<Context> {
   const [account, staff] = await Promise.all([
-    db.prepare(`SELECT name, channel_id, line_basic_id,
-        length(coalesce(nullif(channel_access_token_encrypted,''), channel_access_token))>0 AS send_credentials
-      FROM line_accounts a WHERE a.id=? AND a.is_active=1 AND a.archived_at IS NULL
+    db.prepare(`SELECT a.name, a.channel_id, a.line_basic_id, s.style,
+        length(coalesce(nullif(a.channel_access_token_encrypted,''), a.channel_access_token))>0 AS send_credentials
+      FROM line_accounts a LEFT JOIN account_styles s ON s.line_account_id=a.id
+      WHERE a.id=? AND a.is_active=1 AND a.archived_at IS NULL
       AND a.role IS NOT 'platform_notice' AND ${activeTenantLineAccountSql('a.id')}`).bind(scope.accountId).first<Account>(),
     db.prepare('SELECT line_user_id FROM staff_members WHERE id=? AND is_active=1')
       .bind(scope.staffId).first<{ line_user_id: string | null }>(),
@@ -120,6 +122,22 @@ function firstMessageStatus(current: Context, attempt: Attempt | undefined): Fir
 export async function readFirstMessageTest(db: D1Database, scope: Scope): Promise<FirstMessageState> {
   const state = stateOf(await readState(db, scope));
   return firstMessageView(await context(db, scope, state), state);
+}
+
+/** 本人の LINE が分かっているか・友だちか。「予約の流れを試す」の1つ目の確かめにも使う。 */
+export async function readFirstMessageIdentity(db: D1Database, scope: Scope): Promise<{
+  accountName: string | null; friendUrl: string | null; lineUserId: string | null; friendReady: boolean; verificationPending: boolean;
+}> {
+  const state = stateOf(await readState(db, scope));
+  const current = await context(db, scope, state);
+  const id = basicId(current.account);
+  return {
+    accountName: current.account?.name ?? null,
+    friendUrl: id ? `https://line.me/R/ti/p/${encodeURIComponent(id)}` : null,
+    lineUserId: current.lineUserId,
+    friendReady: current.friendReady,
+    verificationPending: !current.lineUserId && Boolean(state.challenge && state.challenge.channelId === current.account?.channel_id && state.challenge.expiresAt > Date.now()),
+  };
 }
 
 export async function hasReceivedFirstMessageTest(db: D1Database, scope: Scope): Promise<boolean> {
@@ -190,9 +208,10 @@ export async function sendFirstMessageTest(db: D1Database, scope: Scope, depende
   const client = dependencies.createClient?.(account.channel_access_token) ?? new LineClient(account.channel_access_token, {
     transport: (url, init) => tracedFetch(url, { ...init, signal: AbortSignal.timeout(12_000) }),
   });
+  const setupName = current.account.style === 'standard' ? 'はじめの設定' : '開店準備';
   const message = buttonsTemplate({
-    altText: '開店準備のテストメッセージです',
-    text: '開店準備のテストメッセージです。届いたら下のボタンを押してください。',
+    altText: `${setupName}のテストメッセージです`,
+    text: `${setupName}のテストメッセージです。届いたら下のボタンを押してください。`,
     actions: [{ type: 'postback', label: '受け取りました', data: CONFIRM_PREFIX + attempt.id }],
   });
   let result: Pick<Attempt, 'status' | 'retryAt'>;

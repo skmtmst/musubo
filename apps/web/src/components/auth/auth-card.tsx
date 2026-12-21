@@ -6,7 +6,7 @@ import { PageHeading } from '@/components/templates/page-frame'
 import authStyles from '@/components/templates/auth-page.module.css'
 import { CONTACT_URL, LEGAL_LINKS } from '@/lib/auth-email'
 import MusuboLogo from '@/components/shared/musubo-logo'
-import { Check, Clock3 } from 'lucide-react'
+import { Check, Clock3, KeyRound, ShieldCheck } from 'lucide-react'
 import applicationStyles from './application-auth.module.css'
 
 /**
@@ -44,7 +44,7 @@ export default function AuthCard({
   /** 中身が広いカード（二段階認証の設定）。 */
   wide?: boolean
   /** 申込承認フロー v01 のカード。既存のログイン画面には適用しない。 */
-  applicationFlow?: 'form' | 'sent' | 'setup' | 'pending' | 'recovery'
+  applicationFlow?: 'form' | 'sent' | 'setup' | 'pending' | 'recovery' | 'login' | 'passkey' | 'code' | 'plain' | 'enroll'
 }) {
   // ログイン前の画面もタブの題を「<見出し> | musubo」にする。
   useDocumentTitle(title)
@@ -82,13 +82,16 @@ export default function AuthCard({
 
   if (applicationFlow) return <main data-design-node={node} className={applicationStyles.page} data-flow={applicationFlow}>
     <section data-design-node={cardNode} className={applicationStyles.card} data-flow={applicationFlow} aria-label={title}>
-      <MusuboLogo />
+      {/* 認証前の頭は公式ロゴだけ（会社名・段数は出さない）。 */}
+      <div className={applicationStyles.brand} data-auth-head=""><MusuboLogo /></div>
       {applicationFlow === 'sent' ? <div className={applicationStyles.stateIcon} data-tone="success"><Check aria-hidden="true" /></div> : null}
       {applicationFlow === 'pending' ? <div className={applicationStyles.stateIcon} data-tone="warning"><Clock3 aria-hidden="true" /></div> : null}
-      <header className={applicationStyles.heading}><h1>{title}</h1><p>{description}</p></header>
+      {applicationFlow === 'passkey' ? <div className={applicationStyles.stateIcon} data-tone="success"><KeyRound aria-hidden="true" /></div> : null}
+      {applicationFlow === 'code' || applicationFlow === 'enroll' ? <div className={applicationStyles.stateIcon} data-tone="success"><ShieldCheck aria-hidden="true" /></div> : null}
+      <header className={applicationStyles.heading}><h1 id={titleId}>{title}</h1>{description ? <p>{description}</p> : null}</header>
       <div className={applicationStyles.body}>{children}</div>
     </section>
-    {applicationFlow === 'form' ? <div className={applicationStyles.legal}>{legal}</div> : <footer className={applicationStyles.simpleFooter}><span>musubo</span><a href={CONTACT_URL} target="_blank" rel="noreferrer">お問い合わせ</a></footer>}
+    {applicationFlow === 'form' || applicationFlow === 'login' ? <div className={applicationStyles.legal}>{legal}</div> : <footer className={applicationStyles.simpleFooter}><span>musubo</span><a href={CONTACT_URL} target="_blank" rel="noreferrer">お問い合わせ</a></footer>}
   </main>
 
   // ログインの 1 段目：二段階認証（2 段目）と同じ地・同じ幅・同じカード（枠の線なしで影だけ）。

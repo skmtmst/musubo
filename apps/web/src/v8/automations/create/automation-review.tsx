@@ -63,7 +63,7 @@ export function AutomationReview({
   return (    <div className={styles.side} aria-label="決めごとの確認">
       <Card variant="aside" aria-label="いまの決めごとを文章にすると">
         <h2 className={styles.sideTitle}>いまの決めごとを文章にすると</h2>
-        {/* この文章のとおりに動く。おかしいと感じたら、左の3つを見直す。 */}
+        {/* この文章のとおりに動く。おかしいと感じたら、左の4つを見直す。 */}
         <p className={styles.sideBody}>{ruleSentence}</p>
       </Card>
 
@@ -91,8 +91,9 @@ export function AutomationReview({
         {previewFailed && savedDraft && selectedAccountId ? (
           <div>
             <Button
+              widthReserve="idle"
               disabled={previewRefreshing}
-              onClick={() => void refreshAudiencePreview(selectedAccountId, savedDraft)}
+              onClick={() => refreshAudiencePreview(selectedAccountId, savedDraft)}
               busy={previewRefreshing}
               busyLabel="数え直しています"
             >
@@ -116,9 +117,10 @@ export function AutomationReview({
             onChange={setTestFriendId} id="v8-test-friend"
           /></SaveErrorField></Field>
         {canEdit ? (
-          <div>
+          <div className={styles.testAction}>
             <Button
-              onClick={() => void askOnePersonTest()}
+              widthReserve="idle"
+              onClick={() => askOnePersonTest()}
               disabled={saving || testing || preparingTest || !savedDraft || !testFriendId.trim() || !!savedDraft.followupManagement}
               disabledReason={savedDraft?.followupManagement ? '来店フォローの画面で、登録済みのテスト宛先へ試してください' : !savedDraft ? '下書きを保存すると試せます。' : !testFriendId.trim() ? '試す友だちを選んでください。' : undefined}
               title={!savedDraft ? '下書きを保存すると試せます' : !testFriendId.trim() ? '試す友だちを入れてください' : undefined}
@@ -152,7 +154,7 @@ export function AutomationReview({
               >
                 キャンセル
               </Button>
-              <Button variant="primary" disabled={testing} onClick={() => void runOnePersonTest()} busy={testing} busyLabel="送信中…">
+              <Button variant="primary" widthReserve="idle" disabled={testing} onClick={() => runOnePersonTest()} busy={testing} busyLabel="送信中…">
                 この内容で送る
               </Button>
             </div>
@@ -163,7 +165,7 @@ export function AutomationReview({
             <p className={styles.subTitle}>試した実行：{testRunStatusLabel(testRun.status)}</p>
             <div className={styles.buttonRow}>
               <Button onClick={() => guarded(() => router.push(`/automations/runs?run=${encodeURIComponent(testRun.runId)}`))}>実行の結果を見る</Button>
-              <Button disabled={testing} onClick={() => void refreshTestRun(testRun, testRun.accountId)}>結果を読み直す</Button>
+              <Button busyLabel="読み直しています…" widthReserve="idle" disabled={testing} onClick={() => refreshTestRun(testRun, testRun.accountId)}>結果を読み直す</Button>
             </div>
           </div>
         ) : null}

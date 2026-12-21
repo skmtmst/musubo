@@ -1,23 +1,84 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const EDIT = readFileSync(join(HERE, 'edit', 'page.tsx'), 'utf8')
+const fx = vi.hoisted(() => ({
+  narrow: false,
+}))
 
-/*
- * 状態・1152・閲覧のみの板は `data-design-node` が無いと
- * 進み具合に数えられない。見た目の部品は既存のものを使い、
- * ここでは板IDの結び付けだけを見る。
- *
- * 一覧（・）の見張りは、もう描かれない `list-v8.tsx` を読んでいたので
- * 2026-10-06 に外付けSSDの Archive/line-harness-tests-20261006 へ移した。
- * 新しい一覧（src/v8/forms/list.tsx）の閲覧のみ・1152 は src/v8/forms/list.test.tsx が描いて見る。
- */
-describe('回答フォームの残りの板ID', () => {
-  it('狭い幅で編集が ITBAB になる', () => {
-    expect(EDIT).toContain("boardId={narrow ? 'ITBAB' : conflict ? 'J1pdB' : TAB_NODE[editTab]}")
-    expect(EDIT).toContain('useNarrowViewport()')
+vi.mock('@/lib/use-narrow-viewport', () => ({
+  useNarrowViewport: () => fx.narrow,
+}))
+vi.mock('@/lib/staff-role', async (orig) => ({ ...(await orig<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams('id=form-1&tab=basic'),
+}))
+vi.mock('next/link', () => ({
+  default: ({ children, href }: { children: React.ReactNode; href: string }) => React.createElement('a', { href }, children),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({
+    selectedAccountId: 'account-1',
+    selectedAccount: { id: 'account-1', name: 'テスト公式アカウント' },
+    loading: false,
+  }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    fetchApi: vi.fn(async () => ({ success: true, data: [] })),
+    api: {
+      ...actual.api,
+      bookingApi: {
+        ...actual.api.bookingApi,
+        listMenus: async () => ({ menus: [] }),
+        listMenuStaff: async () => ({ staff: [] }),
+      },
+      friendFields: { ...actual.api.friendFields, list: async () => ({ success: true, data: [] }) },
+      scenarios: { ...actual.api.scenarios, list: async () => ({ success: true, data: [] }) },
+      reminders: { ...actual.api.reminders, list: async () => ({ success: true, data: [] }) },
+      templates: { ...actual.api.templates, list: async () => ({ success: true, data: [] }) },
+      forms: {
+        ...actual.api.forms,
+        get: async () => ({
+          success: true,
+          data: {
+            id: 'form-1', name: 'テストフォーム', description: null, fields: [],
+            layout: null, onSubmitTagId: null, onSubmitMessageType: null,
+            onSubmitMessageContent: null, isActive: false, submitCount: 0,
+            ogTitle: null, ogDescription: null, ogImageUrl: null,
+            contentRevision: 1, publishedVersionId: null,
+          },
+        }),
+      },
+    },
+  }
+})
+
+import FormEditPage from './edit/page'
+
+beforeEach(() => {
+  fx.narrow = false
+})
+
+afterEach(cleanup)
+
+describe('回答フォーム編集の狭幅ノード切り替え', () => {
+  it('狭い幅では編集板のノードIDがITBABになり、広い幅では通常ノードになる', async () => {
+    fx.narrow = true
+    const narrowView = render(React.createElement(FormEditPage))
+    await screen.findByDisplayValue('テストフォーム')
+    expect(narrowView.container.querySelector('[data-design-node="ITBAB"]')).not.toBeNull()
+    narrowView.unmount()
+
+    fx.narrow = false
+    const wideView = render(React.createElement(FormEditPage))
+    await screen.findByDisplayValue('テストフォーム')
+    expect(wideView.container.querySelector('[data-design-node="ITBAB"]')).toBeNull()
   })
 })

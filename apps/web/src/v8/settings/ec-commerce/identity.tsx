@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { DetailContent } from '@/components/shared/detail-content'
 import { formatYen } from '@line-crm/shared';
 import { ListToolbarSort } from '@/components/shared/list-toolbar'
@@ -9,7 +11,7 @@ import { ORDER_IMPACT_KEYS, REVENUE_IMPACT_KEYS, type IdentityCandidateImpactMet
 import Button from '@/components/shared/button'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
-import Select from '@/components/shared/select'
+
 import ListRange from '@/components/ui/list-range'
 import Drawer from '@/components/shared/drawer'
 import { DialogActions } from '@/components/shared/dialog'
@@ -95,7 +97,7 @@ export default function EcIdentityCandidatesScreen() {
   const [view, setView] = useListUrlValue<View>('view', 'all')
   const [sort, setSort] = useListUrlValue<Sort>('sort', 'confidence')
 
-  /* アカウントを切り替えたら、前のアカウントの遅れた応答は採らない（R600）。 */
+  /* アカウントを切り替えたら、切り替え前のアカウントの遅れた応答は採らない。 */
   const operationsReqRef = useRef(0)
   const selectedAccountRef = useRef(selectedAccountId)
   selectedAccountRef.current = selectedAccountId
@@ -172,14 +174,14 @@ export default function EcIdentityCandidatesScreen() {
         failure={review.failure}
         emptyTitle="つき合わせる会員はありません"
         emptyDescription="メールアドレスか電話番号が同じなら自動で結び付きます。どちらも違うときだけ、ここへ並びます。"
-        onRetry={() => { void loadOperations(); review.reload() }}
+        onRetry={() => { review.reload(); return loadOperations() }}
       />
     )
   } else {
     body = (
       <>
         <KpiBand presentation="band">
-          <KpiCard presentation="band" icon={<Link2 size={16} aria-hidden="true" />} title="自動で結びついた" value={operationsReady ? (operations?.summary.linked ?? null) : null} unit="人" detail={operationsDetail('メールか電話番号が同じ')} loading={operationsState === 'loading'} onRetry={operationsState === 'error' ? () => { void loadOperations() } : undefined} />
+          <KpiCard presentation="band" icon={<Link2 size={16} aria-hidden="true" />} title="自動で結びついた" value={operationsReady ? (operations?.summary.linked ?? null) : null} unit="人" detail={operationsDetail('メールか電話番号が同じ')} loading={operationsState === 'loading'} onRetry={operationsState === 'error' ? () => loadOperations() : undefined} />
           <KpiCard presentation="band" icon={<UserSearch size={16} aria-hidden="true" />} title="候補が見つかった" value={operationsReady ? candidateCount : null} unit="人" detailLayout="single" detail={operationsReady ? `人が決める（${formatNumber(operations?.summary.unmatched ?? 0)} 件のうち）` : operationsDetail('人が決める')} loading={operationsState === 'loading'} />
           <KpiCard presentation="band" icon={<Unlink size={16} aria-hidden="true" />} title="結びついていない" value={operationsReady ? noneCount : null} unit="人" detail={operationsDetail('候補なし')} loading={operationsState === 'loading'} />
           <KpiCard
@@ -200,13 +202,9 @@ export default function EcIdentityCandidatesScreen() {
           </span>
           {/* 絵に無い絞り込み（候補あり・候補なし・同じ人が2人いる疑い）は、並びの横に小さく残す。 */}
           <span className={styles.sortBox}>
-            <SaveErrorField names={["view"]}><Select
-              aria-label="候補の絞り込み"
-              label="候補"
-              value={view}
-              onChange={(value) => setView(value as View)}
-              options={VIEW_OPTIONS.map((option) => ({ value: option.value, label: viewCount[option.value] == null ? option.label : `${option.label} ${formatNumber(viewCount[option.value] ?? 0)}` }))}
-            /></SaveErrorField>
+            <FavoriteFiltersMenu groups={[favoriteFilterChoices<View>({ id: 'candidate', label: '候補', value: view, defaultValue: 'all',
+              onChange: value => setView(value), options: VIEW_OPTIONS.map(option => ({ value: option.value, label: option.label, count: viewCount[option.value] ?? undefined })),
+            })]} />
           </span>
           <span className={shared.spacer} />
           <span className={styles.note} title="結び付けても元の注文と LINE の友だちは残り、過去の LINE 送信は再送しません。">結び付けても元の注文と LINE の友だちは残り、過去の LINE 送信は再送しません。</span>

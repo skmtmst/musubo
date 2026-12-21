@@ -36,11 +36,19 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove() })
 
 describe('URLから開く会話の再照合', () => {
-  it('新規アカウントでは共有URLのメール会話も開かない', async () => {
+  it('共有メールの旧URLは店へ開かず統括入口を案内する', async () => {
     options = { ...options, params: new URLSearchParams('thread=old-mail') as Options['params'], emailInboxEnabled: false }
     await render()
     expect(selectThread).toHaveBeenLastCalledWith(null)
-    expect(container.textContent).toContain('メールを接続していません')
+    expect(container.textContent).toContain('共有メールは統括の共有メールから開いてください。')
+  })
+  it('店メールのURLは接続確認中に開かず、確認できてから開く', async () => {
+    options = { ...options, params: new URLSearchParams('thread=store-thread&source=store') as Options['params'], emailConnectionLoading: true }
+    await render()
+    expect(selectThread).not.toHaveBeenCalled()
+    options = { ...options, emailConnectionLoading: false }
+    await render()
+    expect(selectThread).toHaveBeenLastCalledWith('store-thread')
   })
   it('URLを変更すると新しい相手を照合し、戻る操作でも開き直す', async () => {
     await render()

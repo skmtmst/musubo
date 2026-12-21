@@ -185,8 +185,7 @@ export function useScenarioSettings({
   /*
    * ★V8: 3 の箱の「一時停止する」（ 止める確認）。
    * 止めても途中の人の記録は残る。板にある「止める理由」の欄は、
-   * 受け口（保存先）が API に無いので置いていない
-   * （design/v8/DEVIN-QUESTIONS.md 参照）。
+   * 受け口（保存先）が API に無いため置いていない。
    */
   const handleStop = async () => {
     if (!scenario || stopBusy || !stopConfirmation || !stopConfirmationValid()) return
@@ -218,7 +217,7 @@ export function useScenarioSettings({
     }
   }
 
-  /* ★V8 ：複製の窓を開く。名前は「のコピー」を下書きに持つ。 */
+  /* ★V8：複製の窓を開く。初期名称は「〇〇 のコピー」を下書きに持つ。 */
   const openDuplicateDialog = () => {
     if (!scenario) return
     setDuplicateName(`${scenario.name} のコピー`)

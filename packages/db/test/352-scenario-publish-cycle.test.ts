@@ -56,7 +56,7 @@ describe('公開前の循環検査 (P1-05)', () => {
     const scenario = await seedTwoSteps(0);
     const steps = sqlite.prepare(`SELECT * FROM scenario_steps WHERE scenario_id = ?`).all(scenario.id) as Array<{ id: string }>;
     // 保存は通る（公開だけが止まる）。
-    await updateScenarioStep(db, steps[1]!.id, { messageContent: '2通目なおし中' });
+    await updateScenarioStep(db, steps[1]!.id, { message_content: '2通目なおし中' }, scenario.id);
   });
 
   test('循環がないときは公開できる', async () => {

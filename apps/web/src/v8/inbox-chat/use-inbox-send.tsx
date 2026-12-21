@@ -1,4 +1,5 @@
 'use client'
+import { isLineChat } from './inbox-channel-identity'
 import { type ImageUploaderValue } from '@/components/shared/image-uploader';
 import { api, type ChatDetail as ApiChatDetail, type ChatDetailMessage, type ChatListItem } from '@/lib/api';
 import { UNANSWERED_REFRESH_EVENT } from '@/lib/events';
@@ -92,8 +93,7 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
     try {
       const now = new Date().toISOString()
       let currentRevision = chatDetail?.revision
-      // N-022: 画像と本文が両方あるときは1回の結合送信にする。
-      // 2回に分けると画像だけ届く部分送信になる。
+      // 画像と本文が両方あるときは1回の結合送信にする（2回に分けると画像だけ届く部分送信になるため）。
       const useCombined = Boolean(pendingImage && pendingImage.mode === 'line-image' && messageContent.trim())
       if (useCombined && pendingImage && pendingImage.mode === 'line-image') {
         const content = messageContent.trim()
@@ -119,7 +119,7 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
         if (sendResult.success) currentRevision = sendResult.data.revision
         sendKeysRef.current.clear(signature)
         /*
-         * 送信した版だけを消す(#962 F06)。応答を待つ間に別の会話・別
+         * 送信した版だけを破棄する。応答を待つ間に別の会話・別
          * アカウントへ切り替わっていたり、同じ会話でも送信中に追記・
          * 付け替えされていれば、その下書きと添付は残す。
          */
@@ -144,9 +144,9 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
           messages: appendSentMessages(prev.messages ?? [], combinedMessages),
         } : prev)
         setChats((prev) => {
-          const exists = prev.some((c) => c.id === sendingChatId)
+          const exists = prev.some((c) => isLineChat(c) && c.id === sendingChatId)
           if (!exists) return prev
-          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
             ...c,
             lastMessageAt: now,
             status: 'in_progress' as const,
@@ -171,7 +171,7 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
         if (sendResult.success) currentRevision = sendResult.data.revision
         sendKeysRef.current.clear(signature)
         dropSentDraft(sendingChatId, sendingAccountId, { image: pendingImage })
-        // 送信した会話が開かれたまま、かつ添付が送った版のままのときだけ外す(#962 F06)。
+        // 送信した会話が開かれたまま、かつ添付が送信時の版のままのときだけクリアする。
         if (selectedChatIdRef.current === sendingChatId && detailAccountRef.current === sendingAccountId) {
           if (pendingImageRef.current === pendingImage) {
             setPendingImage(null)
@@ -194,10 +194,10 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
           messages: appendSentMessages(prev.messages ?? [], [imageMessage]),
         } : prev)
         setChats((prev) => {
-          const exists = prev.some((c) => c.id === sendingChatId)
+          const exists = prev.some((c) => isLineChat(c) && c.id === sendingChatId)
           if (!exists) return prev
           // 返信すると対応中に変わるので、別の絞り込みを見ているときは一覧から外れる
-          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
             ...c,
             lastMessageAt: now,
             status: 'in_progress' as const,
@@ -238,8 +238,8 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
           messages: appendSentMessages(prev.messages ?? [], [attachmentMessage]),
         } : prev)
         setChats((prev) => {
-          if (!prev.some((c) => c.id === sendingChatId)) return prev
-          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+          if (!prev.some((c) => isLineChat(c) && c.id === sendingChatId)) return prev
+          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
             ...c,
             lastMessageAt: now,
             status: 'in_progress' as const,
@@ -261,7 +261,7 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
         if (sendResult.success) currentRevision = sendResult.data.revision
         sendKeysRef.current.clear(signature)
         /*
-         * 送信した版だけを消す(#962 F06)。応答を待つ間に別の会話・別
+         * 送信した版だけを破棄する。応答を待つ間に別の会話・別
          * アカウントへ切り替わっていたり、送信中に追記されていれば、
          * その下書きは残す。
          */
@@ -288,10 +288,10 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
         } : prev)
         setChats((prev) => {
           // Skip reconciliation if the list no longer contains this chat (e.g. tab changed mid-send)
-          const exists = prev.some((c) => c.id === sendingChatId)
+          const exists = prev.some((c) => isLineChat(c) && c.id === sendingChatId)
           if (!exists) return prev
           // 返信すると対応中に変わるので、別の絞り込みを見ているときは一覧から外れる
-          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
             ...c,
             lastMessageAt: now,
             status: 'in_progress' as const,
@@ -307,7 +307,7 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
       // 手動返信で未対応が 1 件減るので、サイドバーのバッジを即時更新させる
       window.dispatchEvent(new Event(UNANSWERED_REFRESH_EVENT))
       // 引用は1回の送信で使い切る。残すと次の返信にも同じ引用が付く。
-      // 送信した会話が開かれたまま、かつ引用が送った版のままのときだけ外す(#962 F06)。
+      // 送信した会話が開かれたまま、かつ引用が送信時の版のままのときだけクリアする。
       if (selectedChatIdRef.current === sendingChatId && detailAccountRef.current === sendingAccountId) {
         setQuotedMessage((prev) => (prev === quotedMessage ? null : prev))
       }
@@ -366,9 +366,9 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
         messages: appendSentMessages(prev.messages ?? [], packMessages),
       } : prev)
       setChats((prev) => {
-        const exists = prev.some((c) => c.id === sendingChatId)
+        const exists = prev.some((c) => isLineChat(c) && c.id === sendingChatId)
         if (!exists) return prev
-        return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+        return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
           ...c,
           lastMessageAt: now,
           status: 'in_progress' as const,

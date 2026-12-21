@@ -164,6 +164,7 @@ export function inputErrorMessage(code: string, fallback = '入力内容を確�
     slot_not_available: '選んだ日時では予約できません。別の日時を選んでください',
     invalid_auto_tag_id: '予約時に付けるタグの指定を確認してください',
     tag_not_found: '利用できるタグを選んでください',
+    folder_invalid: '同じLINE公式アカウントのフォルダを選び直してください',
     menu_not_offered: '受付中の予約メニューを選んでください',
     missing_lock_version: '読み込んだ版の番号を指定してください',
     invalid_time: '時刻の形式を確認してください',
@@ -191,8 +192,15 @@ export function inputErrorMessage(code: string, fallback = '入力内容を確�
     video_media_not_found: 'このアカウントで利用できる動画を選んでください',
     ambiguous_video_source: '動画の指定方法は1つにしてください',
     dst_gap: '夏時間への切り替えで存在しない時刻です。別の時刻を選んでください',
+    missing_required_answers: '未回答の必須項目があります。入力してからもう一度お試しください。',
+    invalid_answers: '質問への回答を確認してください。',
   };
   return Object.hasOwn(messages, code) ? messages[code]! : fallback;
+}
+
+export function folderNameConflict(c: Context, code = 'FOLDER_NAME_CONFLICT') {
+  const message = '同じ名前のフォルダがあります';
+  return c.json({ success: false, code, error: message, fields: { name: message } }, 409);
 }
 
 /** フォルダの口で使うJSONの鍵を、DB側の共通エラーへ対応させる。 */
@@ -201,6 +209,7 @@ export function folderInputError(
   failure: { code: string; status: ContentfulStatusCode },
   versionKeys: readonly [string, string] = ['expectedRevision', 'withExpectedRevision'],
 ) {
+  if (failure.code === 'FOLDER_NAME_CONFLICT') return folderNameConflict(c);
   const keys: Record<string, string[]> = {
     INVALID_INPUT: [], INVALID_FOLDER_KIND: ['kind'], INVALID_FOLDER_NAME: ['name'],
     INVALID_FOLDER_COLOR: ['color'], INVALID_REVISION: [versionKeys[0]], INVALID_FOLDER: ['folderId'],

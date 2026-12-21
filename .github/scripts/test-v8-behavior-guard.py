@@ -38,7 +38,9 @@ class BehaviorGuardPolicy(unittest.TestCase):
             self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
     def test_all_original_checks_are_assigned_without_weakening(self):
-        behavior = self.jobs['v8-behavior-guard']['steps']
+        # This frozen inventory is checked against the executable shard steps by
+        # test-v8-behavior-sharding.py (commands, conditions, environment and coverage).
+        behavior = json.loads((ROOT / '.github/scripts/v8-behavior-before-shards.json').read_text())
         visual = [dict(step) for step in self.jobs['v8-screen-guard']['steps']]
         for step in visual:
             if 'if' in step:
@@ -71,7 +73,7 @@ class BehaviorGuardPolicy(unittest.TestCase):
         changes = self.jobs['changes']
         policy = next(x for x in changes['steps'] if x.get('name') == 'Verify V8 guard policy for every PR')
         self.assertNotIn('if', policy)
-        for filename in ('test-v8-report-only.py', 'test-v8-backlog-report.py', 'test-v8-behavior-guard.py'):
+        for filename in ('test-v8-report-only.py', 'test-v8-backlog-report.py', 'test-v8-behavior-guard.py', 'test-guard-execution-counts.py'):
             self.assertIn('python3 .github/scripts/' + filename, policy['run'])
         scope = next(x for x in changes['steps'] if x.get('id') == 'scope')
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,6 +92,84 @@ class BehaviorGuardPolicy(unittest.TestCase):
             self.assertIn('full_suite=false', output.read_text())
             for filename in ('test-v8-report-only.py', 'test-v8-backlog-report.py'):
                 subprocess.run(['python3', str(ROOT / '.github/scripts' / filename)], cwd=ROOT, check=True, capture_output=True)
+
+    def test_guard_configuration_changes_execute_registered_guards_in_every_mode(self):
+        paths = (
+            '.github/workflows/required-pr-gate.yml',
+            '.github/workflows/v8-post-merge-guard.yml',
+            '.github/workflows/v8-nightly-guard.yml',
+            '.github/scripts/v8-guard-unregistered.json',
+            '.github/scripts/v8-guard-classification.json',
+            '.github/scripts/v8-guard-original-steps.json',
+            '.github/scripts/select-affected-v8-guards.py',
+            '.github/scripts/test-v8-guard-registry.py',
+        )
+        for path in paths:
+            for mode in ('full', 'affected', 'post-merge'):
+                with self.subTest(path=path, mode=mode):
+                    outputs, jobs = self.run_scope_pipeline(path, mode)
+                    self.assertEqual(outputs['full_suite'], 'true')
+                    self.assertEqual(outputs['heavy_guard_mode'], 'full')
+                    self.assertEqual(outputs['high_risk'], 'true')
+                    self.assertEqual(outputs['behavior_guard_run'], 'full')
+                    self.assertEqual(jobs['v8-behavior-guard']['run'], 'true')
+                    self.assertEqual(jobs['v8-behavior-guard']['targeted'], 'false')
+                    self.assertEqual(jobs['v8-screen-guard']['run'], 'true')
+        self.assertEqual(self.jobs['web-checks']['if'], "needs.changes.outputs.full_suite == 'true'")
+
+    def test_unrelated_github_and_document_changes_keep_the_fast_policy_path(self):
+        for path in ('.github/policy.yml', '.github/workflows/security.yml', 'docs/example.md'):
+            with self.subTest(path=path):
+                outputs, jobs = self.run_scope_pipeline(path, 'post-merge')
+                self.assertEqual(outputs['full_suite'], 'false')
+                self.assertEqual(outputs['behavior_guard_run'], 'false')
+                self.assertEqual(jobs['v8-behavior-guard']['run'], 'false')
+
+    def run_scope_pipeline(self, path, mode):
+        """実際のshell判定を、変更のある一時Gitリポジトリで順につなぐ。"""
+        changes = self.jobs['changes']['steps']
+        scope = next(s for s in changes if s.get('id') == 'scope')
+        heavy = next(s for s in changes if s.get('id') == 'heavy_scope')
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.run(['git', '-C', tmp, *args], check=True,
+                                      capture_output=True, text=True).stdout.strip()
+            git('init', '-q')
+            git('config', 'user.email', 'ci-local@example.invalid')
+            git('config', 'user.name', 'CI Local')
+            Path(tmp, 'README.md').write_text('base\n')
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            base = git('rev-parse', 'HEAD')
+            target = Path(tmp, path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('changed\n')
+            git('add', '.')
+            git('commit', '-qm', 'change')
+            head = git('rev-parse', 'HEAD')
+            selector = Path(tmp, '.github/scripts/select-affected-v8-guards.py')
+            selector.parent.mkdir(parents=True, exist_ok=True)
+            selector.write_text((ROOT / '.github/scripts/select-affected-v8-guards.py').read_text())
+            env = {**os.environ, 'BASE_SHA': base, 'HEAD_SHA': head,
+                   'V8_HEAVY_GUARD_MODE': mode, 'SHARD': 'general'}
+
+            def execute(script, label):
+                output = Path(tmp, label)
+                subprocess.run(['bash', '-e', '-c', script], cwd=tmp, check=True,
+                               env={**env, 'GITHUB_OUTPUT': str(output)}, capture_output=True)
+                return dict(line.split('=', 1) for line in output.read_text().splitlines())
+
+            outputs = execute(scope['run'], 'scope-output')
+            env['FULL_SUITE'] = outputs['full_suite']
+            outputs.update(execute(heavy['run'], 'heavy-output'))
+            env['BEHAVIOR_GUARD_RUN'] = outputs['behavior_guard_run']
+            env['SCREEN_GUARD_RUN'] = outputs['screen_guard_run']
+            jobs = {}
+            for job in ('v8-behavior-guard', 'v8-screen-guard'):
+                scope_job = 'v8-behavior-prepare' if job == 'v8-behavior-guard' else job
+                step = next(s for s in self.jobs[scope_job]['steps'] if s.get('id') == 'scope')
+                jobs[job] = execute(step['run'], job + '-output')
+            return outputs, jobs
 
 
 if __name__ == '__main__':

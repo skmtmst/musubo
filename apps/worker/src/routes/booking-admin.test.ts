@@ -321,7 +321,7 @@ describe('POST /api/booking/admin/bookings', () => {
       } }],
       ['UPDATE booking_operation_runs SET opened_at', { run: { meta: { changes: 1 } } }],
       ['FROM friends', { first: { id: 'f1', is_following: 1 } }],
-      ['FROM staff WHERE', { first: { ok: 1 } }],
+      ['SELECT 1 AS ok FROM staff WHERE', { first: { ok: 1 } }],
       [
         'FROM menus m',
         {
@@ -345,7 +345,7 @@ describe('POST /api/booking/admin/bookings', () => {
   function happyCustomerDb(insertChanges = 1) {
     return scriptedDb([
       ['SELECT id, friend_id FROM booking_customers', { first: { id: 'customer-1', friend_id: null } }],
-      ['FROM staff WHERE', { first: { ok: 1 } }],
+      ['SELECT 1 AS ok FROM staff WHERE', { first: { ok: 1 } }],
       [
         'FROM menus m',
         {
@@ -507,7 +507,7 @@ describe('POST /api/booking/admin/bookings', () => {
     // 友だちは存在するが、アカウント所属のスタッフ検証が見つからない状態を作る。
     const db = scriptedDb([
       ['FROM friends', { first: { id: 'f1', is_following: 1 } }],
-      ['FROM staff WHERE', { first: null }],
+      ['SELECT 1 AS ok FROM staff WHERE', { first: null }],
     ]);
     const { app, env } = makeApp(db);
     const res = await app.request(

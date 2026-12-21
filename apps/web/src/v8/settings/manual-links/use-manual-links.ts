@@ -47,7 +47,7 @@ export function useManualLinks() {
   const savingRef = useRef(false)
 
   /*
-   * #975 U071: 初回の読み込み失敗にも再試行を付ける。
+   * 初回の読み込み失敗にも再試行を付ける。
    * useEffect からもエラー状態のボタンからも同じ入口で読み直す。
    */
   const staffLoadedRef = useRef(false)

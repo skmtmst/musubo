@@ -25,7 +25,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import RestaurantMenuAction, { RESTAURANT_MENU_DRAFT_URL } from './restaurant-menu-action'
 
-type Option = { id: string; name: string; folderId?: string | null; updatedAt?: string | null }
+type Option = { id: string; name: string; folderId?: string | null; groupId?: string | null; messageType?: string | null; updatedAt?: string | null }
 
 type Props = {
   area: Area
@@ -90,7 +90,7 @@ export function intentLabelOf(area: Area): string {
  * 予約・予約履歴・来店スタンプは url の intent に LIFF の URL を入れて保存する（読み戻しは URL から）。
  * それ以外の intent（テンプレートを送る・電話・切り替え・postback・日時・コピー）は今のまま残す。
  */
-const URL_LIFF_KINDS: readonly TapActionKind[] = ['booking', 'booking_history', 'visit_stamp']
+const URL_LIFF_KINDS: readonly TapActionKind[] = ['booking', 'booking_history', 'visit_stamp', 'coupon']
 const INTENT_ICONS: Partial<Record<RichMenuAreaIntent, TapActionExtraKind['icon']>> = {
   template: Send, tel: Phone, switch: ArrowLeftRight, postback: Zap, datetime: CalendarClock, clipboard: Copy,
 }
@@ -255,6 +255,8 @@ export function AreaProperties({
     ...(allowed('url') ? ['booking' as const] : []),
     ...(allowed('form') ? ['form' as const] : []),
     ...(allowed('url') ? ['booking_history' as const, 'visit_stamp' as const] : []),
+    /* クーポンは店のリッチメニューだけ（統括の配布はクーポンの付け替えをまだ持たない）。 */
+    ...(allowed('url') && !isHq ? ['coupon' as const] : []),
   ]
   /* リッチメニューだけの種類（テンプレートを送る・タブ切り替え・電話・postback・日時・コピー）は今のまま残す。 */
   const extraKinds: TapActionExtraKind[] = intentOptions
@@ -380,13 +382,13 @@ export function AreaProperties({
         ) : null}
       </div> : null}
 
-      <Field label="ボタン名" htmlFor={`${inputId}-name`} hint="管理用の呼び名。友だちには表示されません。">
+      <Field label="ボタン名" htmlFor={`${inputId}-name`} hint="空のときは、選んだ動きの名前を使います。">
         <SaveErrorField names={["label","area.label"]}><SharedTextField
           id={`${inputId}-name`}
           value={area.label ?? ''}
           onChange={(e) => onUpdate({ label: e.target.value })}
-          maxLength={60}
-          placeholder="例：予約する"
+          maxLength={20}
+          placeholder={intentLabelOf(area)}
           className={inputClass}
         /></SaveErrorField>
       </Field>
@@ -491,6 +493,9 @@ export function AreaProperties({
             <SaveErrorField names={["templateId","area.templateId"]}><EntityKindField
               kind="template"
               label="送るテンプレート"
+              /* 見え方は画面の右のスマホで確かめる。窓は見本を並べず、ほかの選ぶ窓と同じ幅で左にフォルダを出す。 */
+              noPreview
+              accountId={accountId}
               options={templates}
               value={area.templateId ?? ''}
               onChange={(value) => onUpdate({ templateId: value || null })}
@@ -612,7 +617,7 @@ export function AreaProperties({
           <p className="text-ink-faint text-micro">
             {intent === 'url'
               ? 'URLを開くボタンでタグを付けたいときは、上の「計測リンクを使う」を選んでください。計測リンク側でタグを設定できます。'
-              : 'この動きは LINE の中で完結するため、押されたことがこちらに届きません。タグ付けやスコアは設定できません。'}
+              : 'この動きは LINE の中で完結するため、押されたことがこちらに届きません。タグ付けは設定できません。'}
           </p>
         ) : (
           <>
@@ -621,9 +626,11 @@ export function AreaProperties({
                   onUpdate}
               />
 
-            {intent === 'text' && (area.tagIds?.length || area.scoreChange) ? (
+            {intent === 'text' && (area.tagIds?.length || (typeof area.scoreChange === 'number' && area.scoreChange !== 0)) ? (
               <p className="text-ink-faint text-micro">
-                タグかスコアを設定すると、押されたことを受け取るしくみに切り替わります。
+                {typeof area.scoreChange === 'number' && area.scoreChange !== 0
+                  ? 'タグや保存済みのスコアが設定されていると、押されたことを受け取るしくみに切り替わります。'
+                  : 'タグを設定すると、押されたことを受け取るしくみに切り替わります。'}
                 トークの見え方は変わりません。
               </p>
             ) : null}

@@ -23,7 +23,7 @@ vi.mock('@/lib/api', async importOriginal => { const actual = await importOrigin
 
 vi.mock('@/components/dashboard/qr-dialog', () => ({ default: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="友だち追加のQRコード" /> : null }))
 
-vi.mock('@/v8/restaurant/front-desk/public/phone-drawer/index', () => ({ PhoneReservationDrawer: ({ open, storeId }: { open: boolean; storeId: string }) => open ? <div role="dialog" aria-label="電話予約">{storeId}</div> : null }))
+vi.mock('@/v8/restaurant/front-desk/public/reservation-create-dialog/index', () => ({ ReservationCreateDialog: ({ open, storeId }: { open: boolean; storeId: string }) => open ? <div role="dialog" aria-label="予約を入れる">{storeId}</div> : null }))
 vi.mock('@/v8/restaurant/front-desk/public/walk-in-dialog/index', () => ({ WalkInDialog: ({ open, storeId }: { open: boolean; storeId: string }) => open ? <div role="dialog" aria-label="ウォークイン受付">{storeId}</div> : null }))
 
 import StyleDashboard from './style-dashboard'
@@ -96,7 +96,7 @@ it('数字の取得中も主操作の場所を取り、完了前には予約を�
   expect(labels()).toEqual(before)
   expect(heading().getByRole('button', { name: '予約を入れる', exact: true })).toBe(button)
   fireEvent.click(button)
-  expect(screen.getByRole('dialog', { name: '電話予約' }).textContent).toBe('store-a')
+  expect(screen.getByRole('dialog', { name: '予約を入れる' }).textContent).toBe('store-a')
 })
 
 it('店の取得失敗でも操作を置換せず、理由を示して止める', async () => {

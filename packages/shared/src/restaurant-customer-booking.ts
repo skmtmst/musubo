@@ -1,3 +1,5 @@
+import type { RestaurantReservationAllergy } from './restaurant-reservation-allergies.js';
+
 export type RestaurantUnavailableReason =
   | 'temporary_closed' | 'private_event' | 'regular_closed' | 'full';
 export interface RestaurantLateArrivalPolicy {
@@ -8,7 +10,9 @@ export interface RestaurantCustomerDetails {
   note?: string | null;
   customerPhone?: string | null;
   customerName?: string | null;
+  customerBirthday?: string | null;
   allergyNote?: string | null;
+  allergies?: RestaurantReservationAllergy[];
   expectedFormVersion?: number;
 }
 export interface RestaurantCustomerConfirmInput extends RestaurantCustomerDetails {
@@ -17,7 +21,7 @@ export interface RestaurantCustomerConfirmInput extends RestaurantCustomerDetail
 }
 
 export interface RestaurantCustomerCourse {
-  id: string; name: string; durationMinutes: number; price: number; allergens: string[];
+  id: string; name: string; durationMinutes: number; price: number; allergens: string[]; photoUrl?: string | null;
 }
 export interface RestaurantReferralCandidate {
   storeId: string; storeName: string; distanceKm: number; startsAt: string; endsAt: string; bookingUrl: string;
@@ -60,6 +64,7 @@ export interface RestaurantCustomerBooking {
   customerPhone: string | null;
   customerName?: string;
   allergyNote?: string | null;
+  allergies?: RestaurantReservationAllergy[] | null;
   seatType: string | null;
   courseId?: string | null;
   courseName?: string | null;

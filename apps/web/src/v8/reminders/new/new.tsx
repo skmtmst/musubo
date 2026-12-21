@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -74,8 +75,8 @@ export default function NewReminderV8() {
   /*
    * 最後に保存した版。続けて保存するときは、この版の上に基本設定を重ね、
    * 版IDと版時刻を送る。別の画面で先に保存されていたら 409 で止まり、
-   * 「違いを比べる／最新を読み込んで続ける」を出す（動きの点検 16 番）。
-   * 以前は保存の直前に最新を読み直して重ねていたので、相手の基本設定を黙って上書きしていた。
+   * 「違いを比べる／最新を読み込んで続ける」を出す。
+   * 保存直前に最新を自動取得して重ねると他者の変更を黙って上書きしてしまうため、この版を基準にする。
    */
   const [savedDraft, setSavedDraft] = useState<ReminderDraftVersion | null>(null)
   const accountScope = useRef({ accountId: selectedAccountId, generation: 0 })
@@ -177,7 +178,7 @@ export default function NewReminderV8() {
     setPendingFieldMatch(template.triggerType === 'friend_field' ? template.fieldNameMatch ?? null : null)
   }
 
-  // 起点カードを手で選び直したら、ひな形の適用を外す。
+  // 起点カードを手で変更したら、ひな形の適用を解除する。
   function handleChange(next: BasicsValue) {
     if (appliedTemplate && appliedTemplate.triggerType !== next.triggerType) setAppliedTemplateId(null)
     if (next.triggerType !== 'friend_field') setPendingFieldMatch(null)
@@ -198,6 +199,16 @@ export default function NewReminderV8() {
     (value.triggerType === 'friend_field' && fieldsState !== 'ready') ||
     (value.triggerType === 'event' && eventsState !== 'ready')
 
+  const saveMissingInput = { reason: accountLoading || !selectedAccountId ? null : missingInputsReason([
+    { label: 'リマインダ名', value: value.name },
+    { label: '基準日に使う友だち情報欄', value: value.triggerType !== 'friend_field' || Boolean(value.triggerFieldId) },
+    { label: '基準日にするイベント', value: value.triggerType !== 'event' || Boolean(value.triggerEventId) },
+   ]), onPress: () => {
+    setError('')
+    saveErrors.apply({ name: !value.name.trim() ? 'リマインダ名を入力してください' : null,
+      triggerFieldId: value.triggerType === 'friend_field' && !value.triggerFieldId ? '基準日に使う友だち情報欄を選んでください' : null,
+      triggerEventId: value.triggerType === 'event' && !value.triggerEventId ? '基準日にするイベントを選んでください' : null })
+  } }
   function validate(): string | null {
     if (accountLoading || !selectedAccountId) return 'LINEアカウントを選んでください'
     if (!value.name.trim()) return 'リマインダ名を入力してください'
@@ -373,6 +384,8 @@ export default function NewReminderV8() {
         onCancel={() => router.push('/reminders')}
         cancelDisabled={saving === 'saving'}
         onDraft={() => void save().then((id) => { if (id) autosave.markSaved() })}
+        draftMissingInput={saveMissingInput}
+        nextMissingInput={saveMissingInput}
         draftBusy={saving === 'saving'}
         nextLabel="次へ：対象者と止める条件"
         nextIcon={<ArrowRight size={16} aria-hidden="true" />}
@@ -386,12 +399,12 @@ export default function NewReminderV8() {
           designNode="k32cn"
           title={saveConflictTitle(saveConflict.conflict.updatedAt, 'リマインダ', value.name)}
           compareBusy={saveConflict.compareBusy}
-          onCompare={() => void saveConflict.compare()}
+          onCompare={() => saveConflict.compare()}
           onReload={() => void saveConflict.reloadLatest()}
         />
       ) : error ? <Notice tone="danger" message={error} /> : null}
 
-          <ReminderBasicsFormV8
+          <ReminderBasicsFormV8 autoSelectBookingFolder
             fieldError={fieldError}
             value={value}
             onChange={handleChange}

@@ -93,6 +93,7 @@ describe('useHqRichMenuDraft のスコープ切替と失敗の隔離', () => {
 
     const view = render(<Harness scope="scope-a" initialName="" />)
     await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'))
+    await waitFor(() => expect(storeMocks.write).toHaveBeenCalledWith('scope-a', expect.objectContaining({ name: '' })))
     storeMocks.write.mockClear()
 
     view.rerender(<Harness scope={undefined} initialName="" />)

@@ -4,11 +4,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent } from '@testing-library/react'
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), preview: vi.fn(), confirm: vi.fn(), create: vi.fn(), update: vi.fn(), send: vi.fn(), config: vi.fn(), request: vi.fn(), preflight: vi.fn(), success: vi.fn() }))
+const mocks = vi.hoisted(() => ({ get: vi.fn(), preview: vi.fn(), confirm: vi.fn(), create: vi.fn(), update: vi.fn(), send: vi.fn(), config: vi.fn(), request: vi.fn(), preflight: vi.fn(), success: vi.fn(), stepUp: vi.fn() }))
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
   const empty = async () => ({ success: true, data: [] })
   return { ...actual, api: { ...actual.api,
+    auth: { ...actual.api.auth, stepUp: mocks.stepUp },
     broadcasts: { ...actual.api.broadcasts, get: mocks.get, create: mocks.create, update: mocks.update, send: mocks.send, list: empty, preflight: mocks.preflight,
       approval: { config: mocks.config, request: mocks.request, candidates: async () => ({ success: true, data: [{ id: 'reviewer', name: '確認担当' }] }) } },
     folders: { list: empty }, scenarios: { list: empty }, commonVars: { list: empty }, friendFields: { list: empty },
@@ -22,6 +23,7 @@ vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.Re
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/broadcasts/new', useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1', loading: false }) }))
 import BroadcastForm from './broadcast-form'
+import { ApiError } from '@/lib/api'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let root: Root
 let container: HTMLDivElement
@@ -48,6 +50,7 @@ async function confirm() { await click('今すぐ送る', container); await act(
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks()
+  mocks.stepUp.mockResolvedValue({ success: true, data: { token: 'grant-confirm' } })
   mocks.get.mockResolvedValue({ success: true, data: { id: 'draft', version: 2, status: 'sending' } })
   mocks.create.mockResolvedValue({ success: true, data: { id: 'draft', version: 1 } })
   mocks.update.mockResolvedValue({ success: true, data: { id: 'draft', version: 2 } })
@@ -70,9 +73,11 @@ describe('V8の5手順で送信を確定する', () => {
   })
   it('最終確認へ直接来ても未選択のままなら理由1行で止まり保存・送信しない', async () => {
     await render('confirm', false, false)
-    expect(button('送信設定を確認する', container).disabled).toBe(true)
+    expect(button('送信設定を確認する', container).disabled).toBe(false)
     expect(container.querySelector('#broadcast-footer-reason')?.textContent).toBe('送る時間を選んでください')
     await click('送信設定を確認する', container)
+    expect(container.textContent).toContain('保存できません。送る時間を選んでください')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
   })
@@ -129,10 +134,12 @@ describe('V8の5手順で送信を確定する', () => {
   it('0人の条件では送信の確定を出さない', async () => {
     mocks.preflight.mockResolvedValue({ success: true, data: { audienceCount: 0 } })
     await render()
-    expect(button('今すぐ送る', container).disabled).toBe(true)
+    expect(button('今すぐ送る', container).disabled).toBe(false)
     await click('今すぐ送る', container)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-    expect(mocks.send).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('保存できません。')
+    expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
   })
   it('1人運用では人数が合うまで保存せず、確認した人数を送信側にも渡す', async () => {
     mocks.config.mockResolvedValue({ success: true, data: { threshold: 5, singleOperator: true } })
@@ -193,4 +200,28 @@ describe('V8の5手順で送信を確定する', () => {
     expect(mocks.confirm).toHaveBeenCalledExactlyOnceWith('draft',{expectedVersion:2,confirmedRecipientCount:1})
   })
 
+})
+
+async function grantIdentity() {
+  const input = document.querySelector('input[aria-label="1桁目"]')
+  expect(input).toBeTruthy()
+  await act(async () => { fireEvent.change(input!, { target: { value: '123456' } }) }); await flush()
+}
+it('通常の確定で本人確認後に同じ版・人数の送信だけを再開する', async () => {
+  mocks.confirm.mockRejectedValueOnce(new ApiError(401, 'API error: 401', 'STEP_UP_REQUIRED'))
+  await render(); const dialog = await confirm(); await flush(); await acknowledge(dialog); await click('10 人に送る', dialog)
+  expect(document.body.textContent).toContain('認証アプリで本人確認')
+  const before = mocks.create.mock.calls.length + mocks.update.mock.calls.length
+  await grantIdentity()
+  expect(mocks.confirm.mock.calls).toEqual([['draft', { expectedVersion: 2, confirmedRecipientCount: 10 }], ['draft', { expectedVersion: 2, confirmedRecipientCount: 10 }, 'grant-confirm']])
+  expect(mocks.create.mock.calls.length + mocks.update.mock.calls.length).toBe(before)
+  expect(mocks.success).toHaveBeenCalledTimes(1)
+})
+it('予約を保存する段階の本人確認は同じ作成の鍵で再開する', async () => {
+  mocks.create.mockRejectedValueOnce(new ApiError(401, 'API error: 401', 'STEP_UP_REQUIRED'))
+  await render('confirm', true)
+  await click('この内容で予約する', container); await flush()
+  await grantIdentity()
+  expect(mocks.create.mock.calls[1][1].idempotencyKey).toBe(mocks.create.mock.calls[0][1].idempotencyKey)
+  expect(mocks.create.mock.calls[1][1].stepUpToken).toBe('grant-confirm')
 })

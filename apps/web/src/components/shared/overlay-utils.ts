@@ -6,9 +6,11 @@ import { isImeComposing } from './ime'
 export const OverlayDepthContext = createContext(0)
 const activeOverlays = new Map<object, { depth: number; order: number }>()
 let overlayOrder = 0
-const openLayers = new Set<object>()
+const openLayers = new Map<object, number>()
 /** 窓・引き出しの重なりの基準。後から開いたものほど上（+1 ずつ）。メニューなど上に出す物は 100 以上。 */
 export const OVERLAY_LAYER_BASE = 90
+export const OVERLAY_DEPTH_STEP = 32
+export const OVERLAY_MENU_BASE = 120
 /** A newly opened modal closes existing non-modal portal panels such as the notification popover. */
 export const OVERLAY_MODAL_OPEN_EVENT = 'overlay:modal-open'
 /**
@@ -17,14 +19,17 @@ export const OVERLAY_MODAL_OPEN_EVENT = 'overlay:modal-open'
  */
 export function useOverlayLayer(open: boolean): number {
   const key = useRef<object>({})
-  const [layer, setLayer] = useState(OVERLAY_LAYER_BASE)
+  const depth = useContext(OverlayDepthContext)
+  const [layer, setLayer] = useState(OVERLAY_LAYER_BASE + depth * OVERLAY_DEPTH_STEP)
   useEffect(() => {
     if (!open) return
     const self = key.current
-    setLayer(OVERLAY_LAYER_BASE + openLayers.size)
-    openLayers.add(self)
+    const minimum = OVERLAY_LAYER_BASE + depth * OVERLAY_DEPTH_STEP
+    const next = Math.max(minimum, ...[...openLayers.values()].map(value => value + 1))
+    setLayer(next)
+    openLayers.set(self, next)
     return () => { openLayers.delete(self) }
-  }, [open])
+  }, [open, depth])
   return layer
 }
 let originalOverflow = ''
@@ -131,13 +136,34 @@ export function useOverlayFocus<T extends HTMLElement = HTMLDivElement>(
   return containerRef
 }
 
+let rootTokenStamp = ''
+let rootTokenComputedStyle: typeof getComputedStyle | null = null
+let rootTokenElement: HTMLElement | null = null
+const rootTokenCache = new Map<string, string>()
+
+function readRootToken(name: string): string {
+  const root = document.documentElement
+  const stamp = `${root.getAttribute('style') ?? ''}\0${root.getAttribute('class') ?? ''}\0${root.getAttribute('data-theme') ?? ''}`
+  if (root !== rootTokenElement || getComputedStyle !== rootTokenComputedStyle || stamp !== rootTokenStamp) {
+    rootTokenElement = root
+    rootTokenComputedStyle = getComputedStyle
+    rootTokenStamp = stamp
+    rootTokenCache.clear()
+  }
+  const cached = rootTokenCache.get(name)
+  if (cached !== undefined) return cached
+  const value = getComputedStyle(root).getPropertyValue(name).trim()
+  rootTokenCache.set(name, value)
+  return value
+}
+
 /**
  * 動きの変数（--motion-*）の長さを ms で読む。JS のタイマーを CSS の動きと
  * 同じ長さにそろえるため（数字を JS に直書きしない。動きの点検 18 番）。
  */
 export function motionMs(name: string, fallback: number): number {
   if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return fallback
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  const raw = readRootToken(name)
   const value = parseFloat(raw)
   if (!Number.isFinite(value) || value <= 0) return fallback
   return raw.endsWith('ms') ? value : raw.endsWith('s') ? value * 1000 : value
@@ -146,7 +172,7 @@ export function motionMs(name: string, fallback: number): number {
 /** 動きの曲線（--motion-ease-*）を読む。JS の動きも CSS と同じ曲線にそろえる（曲線を直書きしない）。 */
 export function motionEasing(name: '--motion-ease-out' | '--motion-ease-in-out' | '--motion-spring' | '--motion-glide' = '--motion-ease-out'): string {
   if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return 'ease-out'
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'ease-out'
+  return readRootToken(name) || 'ease-out'
 }
 
 /** 閉じる動きの長さ（--motion-exit）。読めなければ 150ms。 */

@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { DetailContent, DetailField, DetailInlineEdit } from '@/components/shared/detail-content'
 import DetailPanel from '@/components/shared/detail-panel';
@@ -9,9 +11,7 @@ import ListToolbar, { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListTool
 import { RowNameLink } from '@/components/shared/table';
 
 
-
-
-import SharedStatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -20,7 +20,7 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useListScrollMemory, useListUrlState, useOnAccountSwitch } from '@/components/shared/list-url-state';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Archive, Bookmark, Download, Inbox, Plus, Video } from 'lucide-react';
+import { Archive, Download, Inbox, Plus, Video } from 'lucide-react';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { Eye } from 'lucide-react';
 import { ListPage, ListPagePagination } from '@/components/templates';
@@ -32,13 +32,13 @@ import { RowMenu } from '@/components/shared/row-actions';
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FOLDER_SELECT_COLORS } from '@line-crm/shared';
 import FolderPanel, { CollapsedFolderActions, FolderPanelNote, type FolderPanelRow } from '@/components/shared/folder-panel';
-import { FolderDotName, type FolderDotFolder, folderDisplayColor } from '@/components/shared/folder-dot';
+import { FolderDotName, type FolderDotFolder } from '@/components/shared/folder-dot';
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-menu';
@@ -73,7 +73,7 @@ import { kpiCells } from './overview'
  * 型（ListPage）に、数の帯・左のフォルダの列（上に「ウェビナーを作る」）・
  * 案内の帯・道具の段・表（列の並び）を渡す。行の右端は「編集」と「…」。
  * 「…」と右クリックは同じ操作（参加者・分析・コメント演出・アーカイブ）。
- * 行を押すと右に詳細が出る（↑↓で次の行へ・名前はその場で直せる）。
+ * 行を押すと右に詳細が出る（↑↓で次の行へ・名称はその場で編集できる）。
  *
  * データの口・保存の口・権限・失敗の扱いは BEHAVIOR.md に記録。
  */
@@ -156,12 +156,6 @@ function toContextItems(items: ActionMenuItem[]): ContextMenuItem[] {
     disabled: item.disabled,
     onSelect: () => item.onSelect?.(),
   }))
-}
-
-function StatusPill({ webinar }: { webinar: WebinarListItem }) {
-  return (
-    <SharedStatusPill tone={statusTone(webinar) === 'active' ? 'success' : statusTone(webinar) === 'scheduled' ? 'neutral' : 'neutral'}>{statusLabel(webinar)}</SharedStatusPill>
-  )
 }
 
 /*
@@ -248,15 +242,15 @@ function FolderForm({
   onSave: (name: string, color: string | null) => void
 }) {
   const [name, setName] = useState(folder?.name ?? '')
-  const [color, setColor] = useState<string | null>(folder ? folderDisplayColor(folder) : FOLDER_SELECT_COLORS[0].value)
+  const [color, setColor] = useState<string | null>(folder ? (folder.color ?? null) : FOLDER_SELECT_COLORS[0].value)
   const depth = useContext(OverlayDepthContext)
-  const initialColor = folder ? folderDisplayColor(folder) : FOLDER_SELECT_COLORS[0].value
+  const initialColor = folder ? (folder.color ?? null) : FOLDER_SELECT_COLORS[0].value
   const guard = useUnsavedGuard({ dirty: name !== (folder?.name ?? '') || color !== initialColor || busy, busy, onDiscard: onCancel })
   return <><FolderEditorDialog open title={folder ? 'フォルダを直す' : 'フォルダを追加'}
     description="ウェビナーを分けてしまう箱です。消しても、中のウェビナーは未分類に残ります。"
     name={name} onNameChange={setName} color={color} onColorChange={setColor}
     busy={busy} error={error || undefined} placeholder="例：商品説明"
-    onCancel={onCancel} onConfirm={() => onSave(name.trim(), color)} confirmLabel={folder ? '保存する' : '追加する'} />
+    onCancel={onCancel} onConfirm={() => onSave(name.trim(), color)} confirmLabel={folder ? '保存する' : 'フォルダを追加'} />
     <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></>
 }
 
@@ -798,18 +792,11 @@ function WebinarList() {
 
   /* ===== 道具の段 ===== */
   const shownChipCounts = chipCounts && chipCounts.accountId === selectedAccountId ? chipCounts : null
-  const filterChips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={savedFilter}
-      onChange={setSavedFilter}
-      options={[
+  const filterChips = favoriteFilterChoices({ id: "filterChips", label: "状態で絞り込む", defaultValue: "", value: savedFilter, options: [
         { value: '', label: 'すべて' },
         { value: 'active', label: '公開中', count: shownChipCounts?.active },
         { value: 'draft', label: '下書き', count: shownChipCounts?.draft },
-      ]}
-    />
-  )
+      ], onChange: setSavedFilter })
   const sortBox = (
     <SortSelect
         value={sortKey}
@@ -818,19 +805,12 @@ function WebinarList() {
         label="並び："
       />
   )
-  const savedBox = (
-      <SaveErrorField names={["savedFilter","status","saved_filter"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false}
-        aria-label="よく使う絞り込み"
-        value={savedFilter}
-        onChange={(value) => { setSavedFilter(value as SavedFilter); setPage(1) }}
-        options={[
+  const savedBox = ((group) => ({ ...group, items: group.items.filter(item => item.id === 'archived') }))(favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: savedFilter, options: [
           { value: '', label: 'よく使う絞り込み' },
           { value: 'active', label: '公開中のみ' },
           { value: 'draft', label: '下書きのみ' },
           { value: 'archived', label: 'アーカイブ済み' },
-        ]}
-      /></SaveErrorField>
-  )
+        ], onChange: (value) => { setSavedFilter(value as SavedFilter); setPage(1) } }))
   const perPageBox = <PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} />
   const notice = (
     null
@@ -851,8 +831,8 @@ function WebinarList() {
 
       <ListToolbar
         search={{ placeholder: 'ウェビナー名で探す', label: 'ウェビナー名で探す', width: 240, value: query, onChange: setQuery }}
-        filters={filterChips}
-        trailing={<>{sortBox}{savedBox}{perPageBox}</>}
+        favoriteFilters={{ groups: [filterChips, savedBox] }}
+        trailing={<>{sortBox}{perPageBox}</>}
       />
     </>
   )
@@ -869,7 +849,7 @@ function WebinarList() {
         kind={loadFailure.kind}
         title={loadFailure.title}
         description={loadFailure.description}
-        onRetry={loadFailure.retryable ? () => void refresh() : undefined}
+        onRetry={loadFailure.retryable ? () => refresh() : undefined}
         retrying={loading || refreshing}
       />
     )
@@ -928,7 +908,7 @@ function WebinarList() {
                       </ContextMenu>
 
                     </Td>
-                    <Td className={styles.colStatus}><StatusPill webinar={w} /></Td>
+                    <Td className={styles.colStatus}><StatusBadge tone={statusTone(w) === 'active' ? 'success' : 'neutral'}>{statusLabel(w)}</StatusBadge></Td>
                     <Td className={styles.colCount}>
                       <span className={styles.numMain}>{counts ? peopleText(w.registrationCount) : emptyValue('unknown')}</span>
                     </Td>
@@ -978,6 +958,11 @@ function WebinarList() {
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
+      failure={!accountLoading && !loading && loadFailure && visibleItems.length === 0 ? <ListState
+        kind={loadFailure.kind} title={loadFailure.title} description={loadFailure.description}
+        onRetry={loadFailure.retryable ? () => Promise.all([refresh(), refreshOverview(), refreshFolders()]) : undefined}
+        retrying={loading || refreshing}
+      /> : undefined}
       heightMode="content"
       skeleton
       help={<>{"録画やライブのセミナーをLINEで案内し、申込から視聴・相談までをつなげます。"}{`行の「…」から 参加者・分析・コメント演出${canEdit ? '・アーカイブ' : ''}。行を押すと右に詳細が出ます（↑↓で次の行へ）。`}{kpis.map((kpi) => kpi.help).join(" ")}</>}
@@ -987,16 +972,19 @@ function WebinarList() {
       headingSize="regular"
       title="ウェビナー"
 
-      actions={
+      notice={foldersLoadError ? <ListState density="compact" kind="error" title="フォルダを読み込めませんでした" onRetry={() => refreshFolders()} /> : undefined}
+      actions={<>
+        {foldersLoadError ? createButton : null}
         <Button
-          onClick={() => void exportCsv()}
+          onClick={() => exportCsv()}
           disabled={!hasListData || query !== debouncedQuery || csvBusy}
           busy={csvBusy}
           busyLabel="書き出しています…"
+          widthReserve="idle"
         >
           <Download size={16} aria-hidden="true" />CSVで書き出す
         </Button>
-      }
+      </>}
       stats={<>
         {/* 役割が取れるまで（null）は閲覧のみの帯を出さない。出してから消すと一覧が 64px 跳ねていた（動きの点検 8 番）。 */}
         {role !== null && !canEdit ? (
@@ -1009,10 +997,11 @@ function WebinarList() {
               tone="info"
               action={overviewFailure.retryable ? (
                 <Button
-                  onClick={() => void refreshOverview()}
+                  onClick={() => refreshOverview()}
                   disabled={overviewLoading}
                   busy={overviewLoading}
                   busyLabel="読み込み中…"
+                  widthReserve="idle"
                 >
                   集計を読み直す
                 </Button>
@@ -1031,14 +1020,13 @@ function WebinarList() {
               icon={<kpi.icon size={16} aria-hidden="true" />}
               value={kpi.value}
               unit={kpi.value === null ? '' : kpi.unit}
-              detail={overviewFailure ? '集計を読み込めませんでした' : kpi.detail}
+              detail={overviewFailure ? undefined : kpi.detail}
               loading={accountLoading || overviewLoading}
-              onRetry={overviewFailure?.retryable && !overviewLoading ? () => void refreshOverview() : undefined}
             />
           ))}
         </KpiBand>
       </>}
-      folders={foldersLoadError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>void refreshFolders()}/>:<>
+      folders={foldersLoadError ? null : <>
         <FolderPanel
           createAction={createButton}
           activeId={selectedFolder}
@@ -1051,7 +1039,7 @@ function WebinarList() {
           <FolderPanelNote>フォルダを消しても、中のウェビナーは未分類に残ります</FolderPanelNote>
         </FolderPanel>
       </>}
-      collapsedFolders={foldersLoadError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>void refreshFolders()}/>:<>{createButton}{folderSelect}{selectedFolderRow ? <CollapsedFolderActions row={selectedFolderRow} /> : null}</>}
+      collapsedFolders={foldersLoadError ? null : <>{createButton}{folderSelect}{selectedFolderRow ? <CollapsedFolderActions row={selectedFolderRow} /> : null}</>}
       toolbar={<>{duplicateError ? <Notice tone="danger">{duplicateError}</Notice> : null}{wideToolbar}</>}
       pagination={pager}
       overlays={<>
@@ -1083,7 +1071,7 @@ function WebinarList() {
           actions={{ primary: (active ? <Button variant="primary" href={`/webinars/edit?id=${active.id}`}>編集する</Button> : null),
     menuItems: [...(active ? [{ id: 'body-1', label: "分析を見る", onSelect: () => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=analytics`) }] : []),
         ...(active ? [{ id: 'body-2', label: "コメント演出を開く", onSelect: () => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=comments`) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: (active.status === 'archived' ? '下書きに戻す' : 'アーカイブする'), onSelect: () => detailGuard.protect(() => { closeDetail(); openArchive(active) }) }] : [])], secondary: (active ? <Button variant="secondary" onClick={() => go(`/webinars/edit?id=${encodeURIComponent(active.id)}&pane=participants`)}>参加者を見る</Button> : null), primaryAllowed: canEdit }}
-         status={active ? <StatusPill webinar={active} /> : null}>
+         status={active ? <StatusBadge tone={statusTone(active) === 'active' ? 'success' : 'neutral'}>{statusLabel(active)}</StatusBadge> : null}>
 <DetailContent>
           {active ? (
             <div className={styles.detail}>
