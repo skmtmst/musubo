@@ -20,6 +20,7 @@ import Select from '@/components/shared/select'
 import SectionHeader from '@/components/shared/section-header'
 import Disclosure, { DisclosureNote } from '@/components/shared/disclosure'
 import CustomerDesignPicker from '@/components/shared/customer-design-picker'
+import { useDetailColumnsCollapsed } from '@/components/templates/detail-columns'
 import CustomerLookPreview from '@/components/shared/customer-look-preview'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import {usePermissionLockReason} from '@/components/shared/use-permission-lock-reason'
@@ -68,13 +69,13 @@ export default function CustomerLookScreen() {
   finally{if(reloadGenerationRef.current===request)reloadGenerationRef.current=null;if(request===generation.current&&accountId===activeAccountRef.current)setReloadingLatest(false)}
  }
  return <SaveErrorScope errors={saveErrors}><SettingsPage title="お客さまの画面のデザイン" layout="customer-look" navigation={<SettingsInnerNav inline/>}
-  help={canEdit ? '予約・回答フォーム・履歴・スタンプなど、お客さまに見える画面のデザインを決めます。型を選ぶと右の見本が変わり、保存するとお客さまの画面に反映されます。' : '予約・回答フォーム・履歴・スタンプなど、お客さまに見える画面のデザインです。'}
+  help={canEdit ? '予約・回答フォーム・履歴・スタンプなど、お客さまに見える画面のデザインを決めます。型を選ぶと見本が変わり、保存するとお客さまの画面に反映されます。' : '予約・回答フォーム・履歴・スタンプなど、お客さまに見える画面のデザインです。'}
   notice={status==='ready'&&role!==null&&!canEdit?<ReadOnlyNotice need="manager"/>:undefined}
   preview={status==='ready'?<CustomerLookPreview accountId={selectedAccountId} look={draft} accountName={accountName}/>:undefined}
   saveStatus={status==='ready'&&error?<><FieldError id="customer-look-save-error">{error}</FieldError>{conflict?<Button busy={reloadingLatest} busyLabel="読み込んでいます…" widthReserve="idle" disabled={saving||reloadingLatest} onClick={()=>reloadLatest()}>最新を読み直す</Button>:null}</>:undefined}
   saveActions={status==='ready'&&(dirty||saving||!canEdit)?<>{dirty||saving?<Button disabled={saving||reloadingLatest||!dirty} disabledReason={saving ? '保存しています' : !dirty ? '変更していません' : undefined} onClick={()=>guard.guarded(()=>{if(saved)setDraft(saved);setError('')})}>キャンセル</Button>:null}<Button variant="primary" lockedReason={permissionReason} disabled={!canEdit||!dirty||!!conflict||reloadingLatest} disabledReason={permissionReason||role===null?undefined:conflict ? '最新のデザインを読み直してから保存してください' : !dirty ? '変更していません' : undefined} busy={saving} onClick={()=>save()}>保存する</Button></>:undefined}>
    {!selectedAccountId?<ListState kind="empty" title="店を選んでください"/>:status==='loading'?<ListState kind="loading" title="デザインを読み込んでいます"/>:status==='error'?<ListState kind="error" title="デザインを読み込めませんでした" description={loadError || '通信を確認して、もう一度読み込んでください。'} onRetry={retryLoad}/>:<>
-    <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="デザインの型" description={canEdit ? "型を押すと、右の見本がすぐ変わります" : "予約・回答フォームなどに使われるデザインです"}/>
+    <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="デザインの型" description={<CustomerLookDesignDescription canEdit={canEdit}/>}/>
      <CustomerDesignPicker value={draft.preset} columns={2} readOnly={!canEdit||saving} onChange={preset=>patch({preset})}/>
      {/* 型の下に「カスタムの色と書体」の開け閉めする段を常に置く（VsZ25）。入力できるのはカスタムを選んだときだけ。 */}
      <Disclosure appearance="inset" size="compact" key={draft.preset==='custom'?'custom':'preset'} title="カスタムの色と書体" hint="主の色・背景の色・見出しの書体" defaultOpen={draft.preset==='custom'}>{draft.preset==='custom'?<>
@@ -89,4 +90,10 @@ export default function CustomerLookScreen() {
     </Card>
    </>}
  </SettingsPage><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={saving} subject="デザインの変更" onSave={save} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave}/></SaveErrorScope>
+}
+
+
+export function CustomerLookDesignDescription({ canEdit }: { canEdit: boolean }) {
+ const collapsed = useDetailColumnsCollapsed()
+ return <>{!canEdit ? '予約・回答フォームなどに使われるデザインです' : collapsed ? '型を押すと見本が変わります。「プレビューを開く」で確認できます' : '型を押すと、右の見本がすぐ変わります'}</>
 }

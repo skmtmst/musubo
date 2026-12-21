@@ -2241,3 +2241,4 @@
 - [LINE来店フォローの見本・固定項目・作成待ち表示の修正](release-log/unreleased/629-kenta-line-followup-fix.md)
 
 - [お金以外の直し37本の列車](release-log/unreleased/0000-kenta-train-1222.md)
+- [飲食店の設定導線と見本の拡大表示の修正履歴](release-log/unreleased/633-kenta-restaurant-settings.md) — 反映履歴、確認 2026-12-21。

@@ -69,3 +69,15 @@ test('お客さまの見え方と並べても、予約の単独の見本は通�
  const {container}=render(<><CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店"/><CustomerBookingPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店" accountId={null}/></>)
  expect([...container.querySelectorAll('[data-line-preview-part="device-frame"]')].map(el=>el.getAttribute('data-height-mode'))).toEqual(['standard','compact'])
 })
+
+
+test('大きく見るでも表示済みのiframeを再作成せず、閉じてからも同じ見本を使う',async()=>{
+ render(<CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店" accountId="a"/>);
+ const original=screen.getByTitle('サロンの予約の見本');
+ fireEvent.click(screen.getByRole('button',{name:'大きく見る'}));
+ const dialog=await screen.findByRole('dialog',{name:'お客さまの見え方'});
+ expect(within(dialog).getByTitle('サロンの予約の見本')).toBe(original);
+ expect(screen.getAllByTitle('サロンの予約の見本')).toHaveLength(1);
+ fireEvent.click(within(dialog).getAllByRole('button',{name:'閉じる',exact:true})[0]);
+ await waitFor(()=>expect(screen.getByTitle('サロンの予約の見本')).toBe(original));
+})
