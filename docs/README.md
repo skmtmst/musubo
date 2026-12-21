@@ -613,6 +613,8 @@
 - [スタイルを後から選ぶ店の初期セット](release-log/unreleased/80-kenta-style-later.md) — 修正の履歴。確認 2026-11-15。
 - [友だち追加時のテスト送信](release-log/unreleased/75-kenta-fadd-test.md) — 自分にテスト送信する機能の履歴。確認 2026-11-15。
 - [予約・景品の受け入れ条件の修正](release-log/unreleased/130-kenta-gapfix2.md) — 運用者向け変更履歴。確認 2026-11-20。
+- [ClamAV スキャナーサービスの追加履歴](release-log/unreleased/339-kenta-clamav-scanner.md)
+- [ClamAV スキャナーサービス](../services/clamav-scanner/README.md) — 写真の安全確認向け外部検査 HTTP アダプターと定義更新の入口（説明、確認日：2026-12-02）。
 - [予約変更時の卓の重なりと空き卓の案内](release-log/unreleased/439-kenta-rt-table-conflict.md) — 反映履歴、確認 2026-12-11。
 
 - [予約のアレルギー情報の追加](release-log/unreleased/215-kenta-reservation-allergy-api.md) — 反映履歴。
