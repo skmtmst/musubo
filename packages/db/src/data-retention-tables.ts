@@ -75,6 +75,7 @@ export function purgeTablesChildFirst(): string[] {
     if (name === 'broadcast_execution_contexts') return ['broadcasts','mcp_connections'];
     if (name === 'member_ranks') return ['member_rank_tiers'];
     if (name === 'hq_store_response_samples') return ['chats'];
+    if (name === 'inbox_assignment_job_items') return ['inbox_assignment_jobs', 'chats'];
     if (name === 'ec_auto_line_sends') return ['ec_behavior_events'];
     if (name === 'booking_makeup_credits') return ['event_bookings'];
     // Files also reference answers and friends; remove them before either parent.

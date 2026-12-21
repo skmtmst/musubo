@@ -1,4 +1,4 @@
-import { writeInboxMockResponse } from './mock-inbox-response.mjs'
+import { inboxC12Read, inboxC12Write, writeInboxMockResponse } from './mock-inbox-response.mjs'
 import { mediaLibraryResponse } from './mock-media-library.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
 import { lengthen } from './mock-long-data.mjs'
@@ -2145,6 +2145,7 @@ function visualQaWriteBody(method, pathname, query = new URLSearchParams()) {
       expiresAt: '2026-11-07T03:00:00.000Z',
     }
   }
+  { const c12 = inboxC12Write(method, pathname); if (c12) return c12 }
   if (method === 'PUT' && /^\/api\/chats\/[^/]+$/.test(pathname)) {
     const id = pathname.split('/').pop()
     const chat = CHATS.find((row) => row.id === id || row.friendId === id) ?? CHATS[0]
@@ -4846,8 +4847,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     }
     return { success: true, data: FRIEND_SAVED_VIEWS }
   }
-  /* 返事の期限（G3。契約 API-CONTRACT-GAP1.md）。口が足す slaDueAt・slaState・assignedBy を最初の4件に付け、sort=sla_due と slaState=overdue も受ける。 */
-  if (pathname === '/api/inbox/routing-settings') return { success: true, data: { strategy: 'none', enabled: true, firstResponseMinutes: 30, businessHoursOnly: true, version: 3, escalateTeamId: null } }
+  { const c12 = inboxC12Read(pathname, query); if (c12) return c12 }
   if (pathname === '/api/chats') {
     const minutes = [-60, -20, -8, 12]
     const withSla = CHATS.map((chat, index) => {

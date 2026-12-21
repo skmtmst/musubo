@@ -710,7 +710,8 @@
     "818_broadcast_correction_senders.sql",
     "822_hq_reward_origin.sql",
     "824_broadcast_approval_retention.sql",
-    "825_ec_auto_line_live_send.sql"
+    "825_ec_auto_line_live_send.sql",
+    "830_inbox_response_samples.sql"
   ],
-  "migrationCount": 711
+  "migrationCount": 712
 }

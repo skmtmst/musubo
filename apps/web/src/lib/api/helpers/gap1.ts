@@ -18,9 +18,15 @@ export const lineSenderApi={
  update:(id:string,senderId:string,input:{name:string;iconMediaId?:string|null;expectedVersion:number})=>fetchApi<Result<LineSender>>(`${senders(id)}/${e(senderId)}`,json('PUT',input)),
  deactivate:(id:string,senderId:string,expectedVersion:number)=>fetchApi<Result<LineSender>>(`${senders(id)}/${e(senderId)}`,json('DELETE',{expectedVersion})),
 };
+export type InboxAssignmentJobStatus = { id: string; status: string; assigned: number; skipped: number; total: number };
 export const inboxRoutingApi={
  get:(id:string)=>fetchApi<Result<InboxFirstResponseSettings>>(account('/api/inbox/routing-settings',id)),
  save:(id:string,input:InboxFirstResponseWrite)=>fetchApi<Result<InboxFirstResponseSettings>>(account('/api/inbox/routing-settings',id),json('PUT',input)),
+ applyUnassigned:(id:string,key:string)=>fetchApi<Result<InboxAssignmentJobStatus>>(account('/api/inbox/routing/apply-unassigned',id),json('POST',{},key)),
+ assignmentJob:(id:string,jobId:string)=>fetchApi<Result<InboxAssignmentJobStatus>>(account(`/api/inbox/routing/apply-unassigned/${e(jobId)}`,id)),
+ getPresence:()=>fetchApi<Result<{away:boolean}>>('/api/me/presence'),
+ presence:(away:boolean)=>fetchApi<Result<{away:boolean}>>('/api/me/presence',json('PUT',{away})),
+ heartbeat:()=>fetchApi<Result<{away:boolean}>>('/api/me/presence',json('PUT',{heartbeat:true})),
  listByDeadline:(id:string,options:{overdue?:boolean;limit?:number;beforeDueAt?:string;beforeId?:string}={})=>{const q=new URLSearchParams({lineAccountId:id,sort:'sla_due'});if(options.overdue)q.set('slaState','overdue');if(options.limit)q.set('limit',String(options.limit));if(options.beforeDueAt)q.set('beforeDueAt',options.beforeDueAt);if(options.beforeId)q.set('beforeId',options.beforeId);return fetchApi<{success:true;data:Array<{id:string;friendId:string;conversationId:string;lastMessage:string|null;unread:boolean;slaDueAt:string|null;slaState:string;assignedBy:string|null}>;total:number}>(`/api/chats?${q}`);},
 };
 export const bookingCancellationApi={
