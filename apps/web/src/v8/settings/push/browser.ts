@@ -56,7 +56,7 @@ export async function registerDevice(publicKey: string | null, save = operatorPu
     for (let attempt = 0; attempt < 2; attempt++) {
       ensureAllowed(allowed)
       const data = subscription!.toJSON()
-      if (!data.endpoint || !data.keys?.p256dh || !data.keys.auth) throw new Error('端末の情報を取得できませんでした。')
+      if (!data.endpoint || !data.keys?.p256dh || !data.keys.auth) throw new Error('通知を登録できませんでした。画面を読み込み直して、もう一度「この端末で受け取る」を押してください。')
       const label = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'iPhone・iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'PC のブラウザ'
       try {
         const result = await save({ endpoint: data.endpoint, keys: { p256dh: data.keys.p256dh, auth: data.keys.auth }, label }, crypto.randomUUID())

@@ -40,7 +40,7 @@ import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
-import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
+import { DataTable, TableHeadRow, Td, Th, Tr, NameCell } from '@/components/shared/table'
 import { ListPagePagination } from '@/components/templates'
 import { formatMileageDate, formatMileageNumber } from './display'
 import { MILEAGE_TABLE_LAYOUT, MileageFrame, useMileageShell } from './frame'
@@ -728,14 +728,9 @@ export default function RewardsTab() {
             const sub = benefitSub(reward)
             return (
               <Tr key={reward.id} data-table-layout="columns" data-row-id={reward.id}>
-                <Td grow>
-                  {/* 名前の前にフォルダの丸（左のフォルダの列と同じ分け方。未分類は輪）。補足は名前の頭にそろえる。 */}
-                  <FolderDotName folder={folderDotFor(folders, reward.folderId)}>
-                    <span title={reach ? `今すぐ届く人 ${formatNumber(reach.reachableFriendCount)} 人` : '届く人数は未取得'}><TruncatedText value={String(reward.name ?? '')} /></span>
-                  </FolderDotName>
-                  {reward.hqTemplateId ? <StatusBadge tone="neutral" dot={false} size="micro">統括から</StatusBadge> : null}
-
-                </Td>
+                <NameCell grow folder={folderDotFor(folders, reward.folderId)}
+                  name={<span title={reach ? `今すぐ届く人 ${formatNumber(reach.reachableFriendCount)} 人` : '届く人数は未取得'}><TruncatedText value={String(reward.name ?? '')} /></span>}
+                  annotation={reward.hqTemplateId ? <StatusBadge tone="neutral" dot={false} size="micro">統括から</StatusBadge> : null} />
                 <Td align="right" className={styles.colNeed}>
                   <span className={styles.cellMain}>{formatMileageNumber(reward.currentVersion?.requiredMiles)}</span>
                 </Td>
