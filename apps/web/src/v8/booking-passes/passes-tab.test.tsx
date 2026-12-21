@@ -5,14 +5,17 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
 const api = vi.hoisted(() => ({ list: vi.fn(), holders: vi.fn(), start: vi.fn(), stop: vi.fn(), create: vi.fn() }))
+const routerPush = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api/helpers/gap3', () => ({ bookingPassPlansApi: api }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return { ...actual, bookingApi: { ...actual.bookingApi, listMenus: async () => ({ menus: [{ id: 'm1', name: 'ヨガ（初級）' }, { id: 'm2', name: '朝ヨガ' }, { id: 'm3', name: 'カット' }] }) } }
 })
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/booking/menus', useSearchParams: () => new URLSearchParams() }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: routerPush, replace: vi.fn() }), usePathname: () => '/booking/menus', useSearchParams: () => new URLSearchParams() }))
 
 const { default: PassesTabV8 } = await import('./passes-tab')
 
@@ -23,13 +26,14 @@ const PLANS = [
 ]
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   api.list.mockResolvedValue({ success: true, data: { items: PLANS, total: 2, summary: { onSale: 1, holders: 86, expiringIn30d: 9, billingFailed: null, billingStatus: 'unconfigured', billingSimulationFailed: 1, billingSimulationCancelled: 2 } } })
   api.holders.mockImplementation(async (_a: string, id: string) => ({ success: true, data: { items: [], total: id === 'p1' ? 42 : 0 } }))
   api.start.mockResolvedValue({ success: true, data: { status: 'on_sale', version: 2 } })
   api.stop.mockResolvedValue({ success: true, data: { status: 'stopped', version: 3 } })
   api.create.mockResolvedValue({ success: true, data: PLANS[1] })
 })
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); verifiedStaffRole(null) })
 
 describe('回数券・月謝の表', () => {
   it('数の帯と、種類ごとの回数・期限・値段・使える予約・持っている人・状態を出す', async () => {
@@ -121,12 +125,38 @@ describe('回数券・月謝の表', () => {
     expect(screen.queryByRole('menuitem', { name: '編集する' })).toBeNull()
   })
 
-  it('閲覧のみの人には、変える操作を置かない（持っている人を見るだけ）', async () => {
+  it('閲覧のみ・変更権限なしの人にも変える操作を灰色＋理由で残し、押してもAPIや遷移を起こさない', async () => {
+    verifiedStaffRole('viewer')
     render(<PassesTabV8 accountId="a" canEdit={false} />)
     await screen.findByText('ヨガ 10 回券')
     fireEvent.click(screen.getByRole('button', { name: 'ヨガ 10 回券の操作' }))
+    const holdersItem = await screen.findByRole('menuitem', { name: '持っている人を見る' })
+    expect(holdersItem.getAttribute('aria-disabled')).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '編集する' })).toBeNull()
+    for (const name of ['販売をやめる', '残り・期限の知らせ', '複製']) {
+      await expectPermissionLocked(screen.getByRole('menuitem', { name }))
+    }
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'ヨガ 月 4 回の操作' }))
     expect(await screen.findByRole('menuitem', { name: '持っている人を見る' })).toBeTruthy()
-    for (const name of ['編集する', '販売を始める', '販売をやめる', '複製']) expect(screen.queryByRole('menuitem', { name })).toBeNull()
+    for (const name of ['編集する', '販売を始める', '残り・期限の知らせ', '複製']) {
+      await expectPermissionLocked(screen.getByRole('menuitem', { name }))
+    }
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(api.start).not.toHaveBeenCalled()
+    expect(api.stop).not.toHaveBeenCalled()
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('0件のときも閲覧のみ・変更権限なしの人に「回数券・月謝を作る」を灰色＋理由で残す', async () => {
+    verifiedStaffRole('viewer')
+    api.list.mockResolvedValueOnce({ success: true, data: { items: [], total: 0, summary: { onSale: 0, holders: 0, expiringIn30d: 0, billingFailed: null, billingStatus: 'unconfigured', billingSimulationFailed: 0, billingSimulationCancelled: 0 } } })
+    render(<PassesTabV8 accountId="a" canEdit={false} />)
+    await screen.findByText('まだ回数券・月謝がありません')
+    await expectPermissionLocked(screen.getByRole('button', { name: '回数券・月謝を作る' }))
+    expect(routerPush).not.toHaveBeenCalled()
   })
 
   it('読み込みに失敗したら「もう一度」を出す', async () => {

@@ -32,6 +32,8 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
 import { bookingPassPlansApi } from '@/lib/api/helpers/gap3'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { permissionLockReason } from '@/components/shared/permission-lock'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { KIND_LABEL, VALID_CHOICES, failureText, periodLabel, countLabel, validLabel, yen } from './words'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import styles from './passes.module.css'
@@ -81,6 +83,9 @@ function PassCreateInner() {
   const { selectedAccountId: accountId, loading: accountLoading } = useAccount()
   const role = useStaffRole()
   const canEdit = canManageRole(role)
+  const rawLockReason = usePermissionLockReason(canEdit, 'manager')
+  const editLockReason = rawLockReason ?? (role !== null ? permissionLockReason(role, canEdit, 'manager') : undefined)
+  const writeAllowed = role !== null && canEdit && !editLockReason
   const preparing = usePreparingDialog()
   const [form, setForm] = useState<Form>(EMPTY)
   const [original, setOriginal] = useState<BookingPassPlan | null>(null)
@@ -108,12 +113,12 @@ function PassCreateInner() {
   const formKey = JSON.stringify(form)
   const formScope = useRef({ key: formKey })
   if (formScope.current.key !== formKey) formScope.current = { key: formKey }
-  const authorityScope = useRef({ allowed: canEdit })
-  if (authorityScope.current.allowed !== canEdit) authorityScope.current = { allowed: canEdit }
+  const authorityScope = useRef({ allowed: writeAllowed })
+  if (authorityScope.current.allowed !== writeAllowed) authorityScope.current = { allowed: writeAllowed }
   const confirmTicket = useRef<{ attempt: typeof attempt; form: typeof formScope.current; authority: typeof authorityScope.current } | null>(null)
   const renderedTicket = confirmTicket.current
-  const canEditRef = useRef(canEdit)
-  canEditRef.current = canEdit
+  const canEditRef = useRef(writeAllowed)
+  canEditRef.current = writeAllowed
   const confirmChanged = confirmCreate && (!renderedTicket || renderedTicket.attempt !== attempt || renderedTicket.form !== formScope.current || renderedTicket.authority !== authorityScope.current)
   useEffect(() => {
     setConfirmCreate(false); setConfirmScope(''); setBusy(null); setNotice(''); setErrors({})
@@ -126,7 +131,7 @@ function PassCreateInner() {
   const menuFolders = useEntityFolders('booking_menu', accountId)
   useEffect(() => { if (pickerOpen && accountId) menuFolders.load() }, [pickerOpen, accountId, menuFolders.load])
 
-  const patch = (next: Partial<Form>) => { setNotice(''); setDirty(true); setForm((current) => ({ ...current, ...next })) }
+  const patch = (next: Partial<Form>) => { if (!writeAllowed) return; setNotice(''); setDirty(true); setForm((current) => ({ ...current, ...next })) }
 
   useEffect(() => {
     setMenus([])
@@ -179,7 +184,7 @@ function PassCreateInner() {
   }
 
   const submit = async (start: boolean) => {
-    if (!canEdit || busy || !accountId || (start && confirmScope !== scope)) return
+    if (!writeAllowed || busy || !accountId || (start && confirmScope !== scope)) return
     const payload = body()
     if (!payload) return
     const signature = JSON.stringify(payload)
@@ -228,16 +233,16 @@ function PassCreateInner() {
   const summary4 = 'まだ（あとで Stripe とつなぐ）'
 
   const stepCard = (n: StepKey, title: string, summary: string, content: ReactNode, change?: () => void) => (
-    <StepSection readOnly={!canEdit} key={n} order={n} title={title} summary={summary} open={open === n} onChange={change ?? (() => setOpen(n))}>{content}</StepSection>
+    <StepSection disabled={!writeAllowed} lockedReason={editLockReason} key={n} order={n} title={title} summary={summary} open={open === n} onChange={() => { if (!writeAllowed) return; (change ?? (() => setOpen(n)))() }}>{content}</StepSection>
   )
 
-  const footer = canEdit ? (
+  const footer = (
     <>
       <Button onClick={() => router.push(PASS_LIST_HREF)} disabled={busy !== null}>キャンセル</Button>
-      <Button variant="secondary" onClick={() => void submit(false)} busy={busy === 'draft'} disabled={busy !== null}>下書き保存</Button>
-      <Button variant="primary" onClick={() => { if (body()) { confirmTicket.current = { attempt, form: formScope.current, authority: authorityScope.current }; setConfirmScope(scope); setConfirmCreate(true) } }} busy={busy === 'create'} disabled={busy !== null}>作る</Button>
+      <Button variant="secondary" onClick={() => void submit(false)} busy={busy === 'draft'} disabled={!writeAllowed || busy !== null} lockedReason={editLockReason}>下書き保存</Button>
+      <Button variant="primary" onClick={() => { if (!writeAllowed) return; if (body()) { confirmTicket.current = { attempt, form: formScope.current, authority: authorityScope.current }; setConfirmScope(scope); setConfirmCreate(true) } }} busy={busy === 'create'} disabled={!writeAllowed || busy !== null} lockedReason={editLockReason}>作る</Button>
     </>
-  ) : null
+  )
 
   const content = accountLoading || loadState === 'loading' ? (
     <ListState kind="loading" title="読み込んでいます" />
@@ -253,26 +258,26 @@ function PassCreateInner() {
       {stepCard(1, '種類と値段', summary1, (
         <>
           <Field label="種類" required>
-            <SegmentedControl aria-label="種類" value={form.kind} onChange={(kind) => patch({ kind })} options={[{ value: 'ticket', label: '回数券' }, { value: 'monthly', label: '月謝' }]} />
+            <SegmentedControl aria-label="種類" disabled={!writeAllowed} value={form.kind} onChange={(kind) => patch({ kind })} options={[{ value: 'ticket', label: '回数券' }, { value: 'monthly', label: '月謝' }]} />
           </Field>
           <Field label="名前" required error={errors.name}>
-            <TextField aria-label="名前" value={form.name} maxLength={100} onChange={(event) => patch({ name: event.target.value })} />
+            <TextField aria-label="名前" disabled={!writeAllowed} value={form.name} maxLength={100} onChange={(event) => patch({ name: event.target.value })} />
           </Field>
           <div className={styles.row}>
             <Field label="値段" required error={errors.price}>
-              <NumberField aria-label="値段" value={form.price} unit="円" min={0} onChange={(event) => patch({ price: event.target.value })} />
+              <NumberField aria-label="値段" disabled={!writeAllowed} value={form.price} unit="円" min={0} onChange={(event) => patch({ price: event.target.value })} />
             </Field>
             {form.kind === 'ticket' ? (
               <Field label="回数" required error={errors.count}>
-                <NumberField aria-label="回数" value={form.count} unit="回" min={1} onChange={(event) => patch({ count: event.target.value })} />
+                <NumberField aria-label="回数" disabled={!writeAllowed} value={form.count} unit="回" min={1} onChange={(event) => patch({ count: event.target.value })} />
               </Field>
             ) : (
               <Field label="1 か月の回数" required error={errors.count}>
-                <NumberField aria-label="1 か月の回数" value={form.monthlyLimit} unit="回" min={1} onChange={(event) => patch({ monthlyLimit: event.target.value })} />
+                <NumberField aria-label="1 か月の回数" disabled={!writeAllowed} value={form.monthlyLimit} unit="回" min={1} onChange={(event) => patch({ monthlyLimit: event.target.value })} />
               </Field>
             )}
           </div>
-          <div><Button variant="primary" onClick={() => setOpen(2)}>次へ</Button></div>
+          <div><Button variant="primary" disabled={!writeAllowed} lockedReason={editLockReason} onClick={() => { if (writeAllowed) setOpen(2) }}>次へ</Button></div>
         </>
       ))}
       {stepCard(2, '使える予約', summary2, (
@@ -280,11 +285,11 @@ function PassCreateInner() {
           <p className={styles.note}>この券で予約できるメニュー・クラスを選びます。選ばないと、すべての予約で使えます。</p>
           <div className={styles.picked}>
             {form.menuIds.map((id) => (
-              <Button key={id} variant="secondary" onClick={() => patch({ menuIds: form.menuIds.filter((value) => value !== id) })} title="押すと外します">{`${menuNameOf(id)} ×`}</Button>
+              <Button key={id} variant="secondary" disabled={!writeAllowed} lockedReason={editLockReason} onClick={() => patch({ menuIds: form.menuIds.filter((value) => value !== id) })} title="押すと外します">{`${menuNameOf(id)} ×`}</Button>
             ))}
-            <Button variant="secondary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setPickerOpen(true)}>選択する</Button>
+            <Button variant="secondary" icon={<Plus size={16} aria-hidden="true" />} disabled={!writeAllowed} lockedReason={editLockReason} onClick={() => { if (writeAllowed) setPickerOpen(true) }}>選択する</Button>
           </div>
-          <div><Button variant="primary" onClick={() => setOpen(3)}>次へ</Button></div>
+          <div><Button variant="primary" disabled={!writeAllowed} lockedReason={editLockReason} onClick={() => { if (writeAllowed) setOpen(3) }}>次へ</Button></div>
         </>
       ))}
       {stepCard(3, '期限と券が無い人の予約', summary3, (
@@ -293,6 +298,7 @@ function PassCreateInner() {
             <Field label="期限" note="買った日から数えます。">
               <Select
                 aria-label="期限"
+                disabled={!writeAllowed}
                 value={String(form.validDays)}
                 onChange={(value) => patch({ validDays: Number(value) })}
                 options={Array.from(new Set([...VALID_CHOICES, form.validDays])).sort((a, b) => a - b).map((days) => ({ value: String(days), label: `買って ${validLabel(days)}` }))}
@@ -300,16 +306,16 @@ function PassCreateInner() {
             </Field>
           ) : (
             <Field label="期限" note="月謝は、毎月その月の回数を使えます。">
-              <Select aria-label="期限" value={String(form.validDays)} onChange={(value) => patch({ validDays: Number(value) })} options={Array.from(new Set([...VALID_CHOICES, form.validDays])).sort((a, b) => a - b).map((days) => ({ value: String(days), label: `つづけられる期間：${validLabel(days)}` }))} />
+              <Select aria-label="期限" disabled={!writeAllowed} value={String(form.validDays)} onChange={(value) => patch({ validDays: Number(value) })} options={Array.from(new Set([...VALID_CHOICES, form.validDays])).sort((a, b) => a - b).map((days) => ({ value: String(days), label: `つづけられる期間：${validLabel(days)}` }))} />
             </Field>
           )}
           <Field label="券が無い人の予約">
             <span className={styles.picked}>
-              <Toggle checked={form.allowWithoutPass} label="券が無い人も予約できる" onChange={(checked) => patch({ allowWithoutPass: checked })} />
+              <Toggle checked={form.allowWithoutPass} disabled={!writeAllowed} lockedReason={editLockReason} label="券が無い人も予約できる" onChange={(checked) => patch({ allowWithoutPass: checked })} />
               <span className="text-body">券が無い人も予約できる</span>
             </span>
           </Field>
-          <div><Button variant="primary" onClick={() => setOpen(4)}>次へ</Button></div>
+          <div><Button variant="primary" disabled={!writeAllowed} lockedReason={editLockReason} onClick={() => { if (writeAllowed) setOpen(4) }}>次へ</Button></div>
         </>
       ))}
       {stepCard(4, 'LINE で売る', summary4, (
@@ -327,8 +333,9 @@ function PassCreateInner() {
         boardId="nrtRJ"
         title="回数券・月謝を作る"
         help="お客さまが予約で使う回数券・月謝の種類を作ります。下書きで保存して、あとから販売を始められます。"
-        readOnly={!canEdit}
-        dirty={dirty}
+        readOnly={role !== null && !writeAllowed}
+        readOnlyNeed="manager"
+        dirty={writeAllowed && dirty}
         busy={busy !== null}
         footerActions={footer}
       >

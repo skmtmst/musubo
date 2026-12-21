@@ -34,6 +34,7 @@ import { bookingEntitlementsApi } from '@/lib/api/helpers/booking-entitlements'
 import { isNotReadyError } from '@/lib/api/helpers/booking-payment-admin'
 import { formatListTimestamp } from '@/lib/format'
 import { jstDate } from '@/lib/jst-datetime'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import styles from './entitlements.module.css'
 import { withHonorific } from '@line-crm/shared'
 
@@ -62,16 +63,18 @@ function uuid() {
 }
 
 export default function EntitlementsCard({ accountId, friendId, friendName, canEdit }: { accountId: string | null; friendId: string; friendName: string; canEdit: boolean }) {
+  const editLockReason = usePermissionLockReason(canEdit)
+  const writeAllowed = canEdit && !editLockReason
   const [state, setState] = useState<'loading' | 'ready' | 'not-ready' | 'error'>('loading')
   const [items, setItems] = useState<BookingEntitlementView[]>([])
   const [dialog, setDialog] = useState<{ action: Action; id: string; epoch: number } | null>(null)
   const [drawerId, setDrawerId] = useState<string | null>(null)
   const [openMenu, setOpenMenu] = useState<string | null>(null)
   const generation = useRef(0)
-  const scope = useRef({ accountId, friendId, canEdit, epoch: 0 })
-  if (scope.current.accountId !== accountId || scope.current.friendId !== friendId || scope.current.canEdit !== canEdit) scope.current = { accountId, friendId, canEdit, epoch: scope.current.epoch + 1 }
+  const scope = useRef({ accountId, friendId, canEdit: writeAllowed, epoch: 0 })
+  if (scope.current.accountId !== accountId || scope.current.friendId !== friendId || scope.current.canEdit !== writeAllowed) scope.current = { accountId, friendId, canEdit: writeAllowed, epoch: scope.current.epoch + 1 }
   const [itemsEpoch, setItemsEpoch] = useState(-1)
-  const openDialog = (target: { action: Action; id: string }) => setDialog({ ...target, epoch: scope.current.epoch })
+  const openDialog = (target: { action: Action; id: string }) => { if (writeAllowed) setDialog({ ...target, epoch: scope.current.epoch }) }
 
   const reload = useCallback(async () => {
     if (!accountId) return
@@ -96,7 +99,7 @@ export default function EntitlementsCard({ accountId, friendId, friendName, canE
 
   return (
     <Card variant="form" gap="normal">
-      <CardHeader size="stacked" title="回数券・月謝" action={canEdit && visibleState === 'ready' ? <Button onClick={() => openDialog({ action: 'give', id: visibleItems[0]?.id ?? NEW_TICKET })}><Plus size={16} aria-hidden="true" />手で入れる</Button> : undefined} />
+      <CardHeader size="stacked" title="回数券・月謝" action={visibleState === 'ready' ? <Button disabled={!writeAllowed} lockedReason={editLockReason} onClick={() => openDialog({ action: 'give', id: visibleItems[0]?.id ?? NEW_TICKET })}><Plus size={16} aria-hidden="true" />手で入れる</Button> : undefined} />
       {visibleState === 'not-ready' ? <Notice tone="info" icon={<Info size={16} aria-hidden="true" />}>回数券・月謝は、データの準備が済むと店が手で入れられます。</Notice>
         : visibleState === 'loading' ? <ListState kind="loading" title="回数券・月謝を読み込んでいます" />
           : visibleState === 'error' ? <ListState kind="error" title="回数券・月謝を表示できませんでした" onRetry={() => void reload()} />
@@ -110,21 +113,21 @@ export default function EntitlementsCard({ accountId, friendId, friendName, canE
                         <RowNameButton onClick={() => setDrawerId(item.id)} title={`${item.name}の履歴を見る`}>{item.name}</RowNameButton>
                         <span className={styles.rowSub}>{`${remainingText(item)}・${shortDay(item.expires_at)} まで`}</span>
                       </span>
-                      {canEdit ? <RowMenu appearance="box" size="row" label={`${item.name}の操作`} open={openMenu === item.id} onOpenChange={(next) => setOpenMenu(next ? item.id : null)} items={[
+                      <RowMenu appearance="box" size="row" label={`${item.name}の操作`} open={openMenu === item.id} onOpenChange={(next) => setOpenMenu(next ? item.id : null)} items={[
                         { id: 'history', label: '履歴を見る', onSelect: () => setDrawerId(item.id) },
-                        { id: 'give', label: '回数を足す', onSelect: () => openDialog({ action: 'give', id: item.id }) },
-                        { id: 'adjust', label: '残りを直す', onSelect: () => openDialog({ action: 'adjust', id: item.id }) },
-                        { id: 'extend', label: '期限を延ばす', onSelect: () => openDialog({ action: 'extend', id: item.id }) },
-                        { id: 'revoke', label: '取り消す', tone: 'danger', onSelect: () => openDialog({ action: 'revoke', id: item.id }) },
-                      ]} /> : null}
+                        { id: 'give', label: '回数を足す', disabled: !writeAllowed, lockedReason: editLockReason, onSelect: () => openDialog({ action: 'give', id: item.id }) },
+                        { id: 'adjust', label: '残りを直す', disabled: !writeAllowed, lockedReason: editLockReason, onSelect: () => openDialog({ action: 'adjust', id: item.id }) },
+                        { id: 'extend', label: '期限を延ばす', disabled: !writeAllowed, lockedReason: editLockReason, onSelect: () => openDialog({ action: 'extend', id: item.id }) },
+                        { id: 'revoke', label: '取り消す', tone: 'danger', disabled: !writeAllowed, lockedReason: editLockReason, onSelect: () => openDialog({ action: 'revoke', id: item.id }) },
+                      ]} />
                     </li>
                   ))}
                 </ul>
               )}
-      {accountId ? <EntitlementDialog open={dialog !== null && dialog.epoch === scope.current.epoch} initial={dialog} accountId={accountId} friendId={friendId} friendName={friendName} canEdit={canEdit} items={visibleItems}
+      {accountId ? <EntitlementDialog open={dialog !== null && dialog.epoch === scope.current.epoch} initial={dialog} accountId={accountId} friendId={friendId} friendName={friendName} canEdit={writeAllowed} items={visibleItems}
         onClose={() => setDialog(null)} onDone={() => { setDialog(null); void reload() }} /> : null}
-      {accountId ? <EntitlementDrawer item={drawerItem} accountId={accountId} friendName={friendName} canEdit={canEdit} onClose={() => setDrawerId(null)}
-        onAdd={(id) => { setDrawerId(null); openDialog({ action: 'give', id }) }} /> : null}
+      {accountId ? <EntitlementDrawer item={drawerItem} accountId={accountId} friendName={friendName} canEdit={writeAllowed} onClose={() => setDrawerId(null)}
+        onAdd={(id) => { if (!writeAllowed) return; setDrawerId(null); openDialog({ action: 'give', id }) }} /> : null}
     </Card>
   )
 }
@@ -299,6 +302,8 @@ export function EntitlementDrawer({ item, accountId, friendName, canEdit, onClos
   onClose: () => void
   onAdd: (id: string) => void
 }) {
+  const editLockReason = usePermissionLockReason(canEdit)
+  const writeAllowed = canEdit && !editLockReason
   const [events, setEvents] = useState<BookingEntitlementEvent[] | null | 'error'>(null)
   useEffect(() => {
     if (!item) return
@@ -309,7 +314,7 @@ export function EntitlementDrawer({ item, accountId, friendName, canEdit, onClos
   }, [accountId, item])
   const used = Array.isArray(events) ? events.filter((event) => event.action === 'consume').length : null
   return (
-    <Drawer open={item !== null} title={item?.name ?? ''} description={withHonorific(friendName || 'この友だち', 'さん', { space: true })} onClose={onClose} width="editor" closeAppearance="box" heightMode="viewport" actions={{ primary: (item ? <Button variant="primary" onClick={() => onAdd(item.id)}><Plus size={16} aria-hidden="true"/>手で入れる</Button> : null), primaryAllowed: canEdit }}>
+    <Drawer open={item !== null} title={item?.name ?? ''} description={withHonorific(friendName || 'この友だち', 'さん', { space: true })} onClose={onClose} width="editor" closeAppearance="box" heightMode="viewport" actions={{ primary: (item ? <Button variant="primary" disabled={!writeAllowed} lockedReason={editLockReason} onClick={() => { if (writeAllowed) onAdd(item.id) }}><Plus size={16} aria-hidden="true"/>手で入れる</Button> : null) }}>
 <DetailContent>
       {item ? (
         <div className={styles.drawerBody}>

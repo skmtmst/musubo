@@ -206,15 +206,15 @@ export function StepContent({ step, children, as: Element = 'div', disabled, ele
 }
 
 /** 段を開いて入力し、閉じた段には要約と変更口を残す作成画面。 */
-export function StepSection({ order, title, summary, open, onChange, children, readOnly = false }: {
-  order: number; title: string; summary: string; open: boolean; onChange: () => void; children: import('react').ReactNode; readOnly?: boolean
+export function StepSection({ order, title, summary, open, onChange, children, readOnly = false, disabled = false, lockedReason }: {
+  order: number; title: string; summary: string; open: boolean; onChange: () => void; children: import('react').ReactNode; readOnly?: boolean; disabled?: boolean; lockedReason?: string
 }) {
   return <Card padding="default" layout="vertical" gap="var(--polish-space-field)" selected={open} aria-label={`${order} ${title}`}>
     <div className={styles.sectionHead}>
       <span className={styles.sectionNumber}>{order}</span>
       <span className={styles.sectionTitle}>{title}</span>
       <span className={styles.sectionSummary} title={open ? undefined : summary}>{open ? null : summary}</span>
-      {open || readOnly ? null : <Button variant="secondary" onClick={onChange}>変更する</Button>}
+      {open || (readOnly && !disabled && !lockedReason) ? null : <Button variant="secondary" disabled={disabled} lockedReason={lockedReason} onClick={onChange}>変更する</Button>}
     </div>
     {open ? <div className={styles.sectionBody}>{children}</div> : null}
   </Card>
