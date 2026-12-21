@@ -225,6 +225,15 @@ export async function readStampWallet(db:D1Database,cardId:string,friendId:strin
  const r=await db.prepare('SELECT balance,earned_total,expires_at FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(cardId,friendId).first<{balance:number;earned_total:number;expires_at:string|null}>();
  if(!r)throw new StampError('カードが見つかりません',404);return {cardId,friendId,balance:r.balance,earnedTotal:r.earned_total,expiresAt:r.expires_at};
 }
+/** 管理画面の参照用。財布の作成・受け取りボーナス付与・期限失効の書き込みを行わない。 */
+export async function inspectStampWallet(db:D1Database,cardId:string,friendId:string,accountId:string):Promise<VisitStampWallet> {
+  await stampFriend(db,cardId,friendId,accountId);
+  const canonical=await canonicalStampFriend(db,cardId,friendId);
+  const r=await db.prepare('SELECT balance,earned_total,expires_at FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(cardId,canonical).first<{balance:number;earned_total:number;expires_at:string|null}>();
+  return r
+    ? {cardId,friendId:canonical,balance:r.balance,earnedTotal:r.earned_total,expiresAt:r.expires_at}
+    : {cardId,friendId:canonical,balance:0,earnedTotal:0,expiresAt:null};
+}
 export async function grantStamps(db:D1Database,input:{cardId:string;friendId:string;accountId:string;count:number;reason:string;actorId:string|null;requestId:string;kind:'manual'|'paper'|'visit';at?:string;visitKey?:string}):Promise<VisitStampWallet> {
   const c=await stampCard(db,input.cardId);if(!c.active)throw new StampError('カードは停止中です',409);
   if(!Number.isSafeInteger(input.count)||input.count<1||input.count>10000||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new StampError('押印数と理由を確認してください', 400, ["count","reason"]);

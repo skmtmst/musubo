@@ -57,6 +57,9 @@ const STAFF_API_PERMISSIONS: Array<[string, string]> = [
   ['/api/restaurant-test/channel-close-tasks', '/restaurant-test/inventory'],
   ['/api/restaurant-test/assignment-settings', 'booking.settings'],
   ['/api/restaurant-test/table-auto-assignment-settings', 'booking.settings'],
+  ['/api/restaurant-test/reservations', '/restaurant-test/reservations'],
+  ['/api/restaurant-test/seat-waitlist', '/restaurant-test/reservations'],
+  ['/api/restaurant-test/external-links', '/restaurant-test/reservations'],
 ];
 
 /** URL 互換性で /api/friends 配下にある別機能を先に解決し、friends 権限だけでチャットや属性へアクセスできないようにする。 */
@@ -271,19 +274,14 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/restaurant-test/board'],
   ['GET', '/api/restaurant-test/rotation'],
   ['GET', '/api/restaurant-test/external-links'],
-  ['POST', '/api/restaurant-test/external-links'],
   ['GET', '/api/restaurant-test/floors'],
   ['GET', '/api/restaurant-test/opening-hours'],
   ['GET', '/api/restaurant-test/menus'],
   ['GET', '/api/restaurant-test/channels'],
   ['GET', '/api/restaurant-test/media'],
   ['GET', '/api/restaurant-test/media-links'],
-  ['POST', '/api/restaurant-test/reservations/manual'],
-  ['POST', '/api/restaurant-test/reservations/walk-in'],
-  // 席の空き待ち（booking-plus 席版）：担当者も日の帯から印を付ける。
+  // 席の空き待ち（booking-plus 席版）：閲覧は明示許可、変更は予約機能キーを必須にする。
   ['GET', '/api/restaurant-test/seat-waitlist'],
-  ['POST', '/api/restaurant-test/seat-waitlist'],
-  ['POST', '/api/restaurant-test/reservations/holds'],
   ['GET', '/api/restaurant-test/reservations/day'],
   ['GET', '/api/restaurant-test/customers/search'],
   ['GET', '/api/restaurant-test/customers/history'],
@@ -319,13 +317,11 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   // performance/sync は口コミ・投稿・プロフィールのsyncと同じくGoogleから読んで自DBに書くだけ（Googleへの書き込みは無い）ため、担当者にも許可する。
   ['GET', '/api/restaurant-test/google/performance'],
   ['POST', '/api/restaurant-test/google/performance/sync'],
-  // デリバリー受注（D-1〜D-6）：担当者も注文を読み、厨房の流れ（受注→準備完了→受け渡し）と
-  // 品切れの一括設定を進められる。拒否・キャンセル・受付の一括停止と再開は店舗管理者以上。
+  // デリバリー受注（D-1〜D-6）：担当者は一覧・履歴・CSV・商品一覧を読める。更新は店舗管理者以上。
   ['GET', '/api/restaurant-test/delivery/orders'],
   ['GET', '/api/restaurant-test/delivery/history'],
   ['GET', '/api/restaurant-test/delivery/history.csv'],
   ['GET', '/api/restaurant-test/delivery/menu-items'],
-  ['POST', '/api/restaurant-test/delivery/menu-items/bulk-sold-out'],
   // 運営からのお知らせ（★37-7）は本人宛て。担当者でも読んで既読にできる。
   ['GET', '/api/hq/notices'],
   ['GET', '/api/hq/notices/line-registration'],
@@ -339,16 +335,7 @@ const STAFF_EXPLICIT_ALLOW_PATTERNS: Array<[method: string, pattern: RegExp]> = 
   ['GET', /^\/api\/restaurant-test\/followups\/[^/]+(?:\/review-history)?$/],
   ['GET', /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/],
   ['GET', /^\/api\/restaurant-test\/external-links\/[^/]+$/],
-  ['PATCH', /^\/api\/restaurant-test\/external-links\/[^/]+$/],
-  ['DELETE', /^\/api\/restaurant-test\/external-links\/[^/]+$/],
   ['POST', /^\/api\/restaurant-test\/stores\/[^/]+\/select$/],
-  ['PATCH', /^\/api\/restaurant-test\/reservations\/[^/]+$/],
-  // 席の空き待ちの取り消し・繰り上げ・来店の印（booking-plus 席版）。
-  ['DELETE', /^\/api\/restaurant-test\/seat-waitlist\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/seat-waitlist\/[^/]+\/convert$/],
-  ['POST', /^\/api\/restaurant-test\/reservations\/[^/]+\/visit$/],
-  ['POST', /^\/api\/restaurant-test\/reservations\/[^/]+\/attendance$/],
-  ['DELETE', /^\/api\/restaurant-test\/reservations\/[^/]+\/visit$/],
   ['PATCH', /^\/api\/restaurant-test\/closures\/[^/]+$/],
   ['DELETE', /^\/api\/restaurant-test\/closures\/[^/]+$/],
   ['POST', /^\/api\/restaurant-test\/channel-close-tasks\/[^/]+\/(?:done|opened)$/],
@@ -360,11 +347,8 @@ const STAFF_EXPLICIT_ALLOW_PATTERNS: Array<[method: string, pattern: RegExp]> = 
   ['GET', /^\/api\/restaurant-test\/google\/posts\/[^/]+$/],
   ['PUT', /^\/api\/restaurant-test\/google\/posts\/[^/]+$/],
   ['POST', /^\/api\/restaurant-test\/google\/posts\/[^/]+\/cancel$/],
-  // デリバリー受注の1件表示と、厨房の流れの3操作。拒否・キャンセルは含めない。
+  // デリバリー受注の1件表示。更新系はすべて店舗管理者以上。
   ['GET', /^\/api\/restaurant-test\/delivery\/orders\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/delivery\/orders\/[^/]+\/accept$/],
-  ['POST', /^\/api\/restaurant-test\/delivery\/orders\/[^/]+\/ready$/],
-  ['POST', /^\/api\/restaurant-test\/delivery\/orders\/[^/]+\/handed-over$/],
   ['POST', /^\/api\/hq\/notices\/[^/]+\/read$/],
 ];
 

@@ -3,7 +3,7 @@ import { validateReservationAllergies, reservationAllergyProjection } from '../s
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
-import { normalizePhone } from '@line-crm/shared';
+import { maskPhone, normalizePhone } from '@line-crm/shared';
 import { normalizedPhoneSql as customerPhoneSql } from '../lib/phone-sql.js';
 import { validFloorCoordinate, validJoinGroup } from './restaurant-store-status.js';
 import { extractBroadcastTemplateIds, refreshScenarioReferences } from '@line-crm/db';
@@ -28,6 +28,7 @@ import { connectedGoogleProfile, googleOpeningDay, googleOpeningWeek } from '../
 import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds, validateRestaurantHold, validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
 import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, adjustInventoryReservedCount, releaseLock } from './restaurant-test-definition.js';
+import { filterRowsByStoreIds, sanitizeRestaurantReservationRow, shouldRestrictRestaurantReservationPii, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
 function duplicateTableCode(c: Context<Env>) {
@@ -301,6 +302,9 @@ export const put__api_restaurant_test_inventory_id_7 = async (c: Context<Env, "/
     .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
     .first<{ store_id: string; version: number }>();
   if (!slot) return c.json({ success: false, error: '対象がありません' }, 404);
+  if (!await storeBelongsTo(c, organization.id, slot.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   const body: { totalCapacity?: number; otaCapacity?: number; lineCapacity?: number; walkInCapacity?: number; sameDayCapacity?: number; expectedVersion?: number } = (await c.req.json().catch(() => null)) || {};
   if (!Number.isSafeInteger(body.expectedVersion) || (body.expectedVersion ?? 0) < 1) return inputError(c, { success: false, error: 'expectedVersion に読み込んだ版を指定してください' }, 400, ["expectedVersion"]);
   if (body.expectedVersion !== slot.version) return c.json({ success: false, error: 'ほかの担当者が先に保存しました。読み直してください', currentVersion: slot.version }, 409);
@@ -406,12 +410,15 @@ export const get__api_restaurant_test_menus_11 = async (c: Context<Env, "/api/re
   await applyDueRestaurantMenuPrices(dbFor(c.env), organization.id, organization.scopedStoreId ?? undefined);
   const storeId = c.req.query('storeId') || null;
   if (storeId && !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
-  const rows = await dbFor(c.env, storeId).prepare(`SELECT m.*,
+  const [rows, allowedStoreIds] = await Promise.all([
+    dbFor(c.env, storeId).prepare(`SELECT m.*,
     (SELECT after_price FROM rt_menu_change_requests r WHERE r.menu_id = m.id AND r.status IN ('pending','approved')) AS pendingPrice, (SELECT effective_at FROM rt_menu_change_requests r WHERE r.menu_id=m.id AND r.status IN ('pending','approved')) AS pendingEffectiveAt, (SELECT status FROM rt_menu_change_requests r WHERE r.menu_id=m.id AND r.status IN ('pending','approved')) AS priceChangeStatus
     FROM rt_menu_items m JOIN rt_stores s ON s.id = m.store_id
     WHERE s.organization_id = ? AND (? IS NULL OR m.store_id = ?) AND (? IS NULL OR m.store_id = ?)
-    ORDER BY m.kind, m.name`).bind(organization.id, organization.scopedStoreId, organization.scopedStoreId, storeId, storeId).all();
-  return c.json({ success: true, data: rows.results });
+    ORDER BY m.kind, m.name`).bind(organization.id, organization.scopedStoreId, organization.scopedStoreId, storeId, storeId).all<Record<string, unknown>>(),
+    visibleRestaurantStoreIds(c, organization.id, organization.scopedStoreId),
+  ]);
+  return c.json({ success: true, data: filterRowsByStoreIds(rows.results, allowedStoreIds, (row) => String(row.store_id ?? '')) });
 };
 
 export const delete__api_restaurant_test_menus_id_12 = async (c: Context<Env, "/api/restaurant-test/menus/:id">) => {
@@ -492,6 +499,13 @@ export const put__api_restaurant_test_gbp_reviews_id_draft_14 = async (c: Contex
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
   const organization = await organizationFor(c);
   if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
+  const reviewTarget = await dbFor(c.env).prepare(`SELECT g.store_id FROM rt_gbp_reviews g
+    JOIN rt_stores s ON s.id = g.store_id
+    WHERE g.id = ? AND s.organization_id = ?`).bind(c.req.param('id'), organization.id).first<{ store_id: string }>();
+  if (!reviewTarget) return c.json({ success: false, error: '対象がありません' }, 404);
+  if ((organization.scopedStoreId && reviewTarget.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, reviewTarget.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   const body = await c.req.json<{ replyDraft?: string }>();
   if (!body.replyDraft?.trim()) return inputError(c, { success: false, error: '返信案が必要です' }, 400, ["replyDraft"]);
   const result = await dbFor(c.env).prepare(`UPDATE rt_gbp_reviews SET reply_draft = ?, reply_status = 'draft', updated_at = datetime('now')
@@ -572,8 +586,9 @@ export const get__api_restaurant_test_reservations_id_confirmations_20 = async (
  const org=await organizationFor(c);
  if(!org)return c.json({success:false,error:'not_found'},404);
  const db=dbFor(c.env);
- const reservation=await db.prepare('SELECT r.id,r.customer_version FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE r.id=? AND s.organization_id=? AND (? IS NULL OR s.id=?)').bind(c.req.param('id'),org.id,org.scopedStoreId,org.scopedStoreId).first<{id:string;customer_version:number}>();
+ const reservation=await db.prepare('SELECT r.id,r.store_id,r.customer_version FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE r.id=? AND s.organization_id=?').bind(c.req.param('id'),org.id).first<{id:string;store_id:string;customer_version:number}>();
  if(!reservation)return c.json({success:false,error:'not_found'},404);
+ if((org.scopedStoreId && reservation.store_id!==org.scopedStoreId) || !await storeBelongsTo(c,org.id,reservation.store_id))return c.json({success:false,error:'forbidden'},403);
  const data=(await db.prepare('SELECT *,reservation_version=? AS is_current FROM rt_reservation_confirmations WHERE reservation_id=? ORDER BY requested_at DESC').bind(reservation.customer_version,reservation.id).all()).results;
  return c.json({success:true,data});
 };
@@ -596,6 +611,12 @@ export const put__api_restaurant_test_line_flows_id_22 = async (c: Context<Env, 
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
   const organization = await organizationFor(c);
   if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
+  const flowTarget = await dbFor(c.env).prepare('SELECT store_id FROM rt_line_flows WHERE id = ? AND organization_id = ?')
+    .bind(c.req.param('id'), organization.id).first<{ store_id: string | null }>();
+  if (!flowTarget) return c.json({ success: false, error: '対象がありません' }, 404);
+  if (flowTarget.store_id && ((organization.scopedStoreId && flowTarget.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, flowTarget.store_id))) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   const managed=await dbFor(c.env).prepare(`SELECT t.scenario_id FROM rt_line_flows f LEFT JOIN rt_store_followup_templates t ON t.store_id=f.store_id WHERE (t.store_id IS NOT NULL OR EXISTS(SELECT 1 FROM rt_store_followup_rows WHERE store_id=f.store_id)) AND f.id=? AND f.organization_id=? AND (? IS NULL OR f.store_id=?)`).bind(c.req.param('id'),organization.id,organization.scopedStoreId,organization.scopedStoreId).first<{scenario_id:string}>();
   if(managed)return c.json({success:false,error:'common_scenario_editor_required',data:{scenarioId:managed.scenario_id}},409);
   const body = await c.req.json<{ title?: string; body?: string; timingMinutes?: number | null; isEnabled?: boolean }>();
@@ -667,7 +688,7 @@ export const get__api_restaurant_test_reservations_day_24 = async (c: Context<En
     LEFT JOIN rt_tables t ON t.id = r.table_id LEFT JOIN rt_menu_items m ON m.id = r.course_id
     WHERE r.store_id = ? AND datetime(r.starts_at) < datetime(?) AND datetime(r.ends_at) > datetime(?)
     ORDER BY r.starts_at, r.id`).bind(storeId, to, from).all();
-  return c.json({ success: true, data: { date, reservations: rows.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })), closures: (await closuresForRange(db, storeId, from, to)).map(publicClosure) } });
+  return c.json({ success: true, data: { date, reservations: (rows.results as Array<Record<string, unknown>>).map(row => sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) })), closures: (await closuresForRange(db, storeId, from, to)).map(publicClosure) } });
 };
 
 export const get__api_restaurant_test_customers_history_25 = async (c: Context<Env, "/api/restaurant-test/customers/history">) => {
@@ -676,8 +697,12 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
   if (!organization) return c.json({ success: false, error: '組織が見つかりません' }, 404);
   const storeId = c.req.query('storeId') || '';
   const lineUid = c.req.query('lineUid')?.trim();
-  const phone = normalizePhone(c.req.query('phone') ?? '');
-  if ((!lineUid && !phone) || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
+  const rawPhone = c.req.query('phone') ?? '';
+  const maskedPhoneOnly = !lineUid && /\*/.test(rawPhone);
+  const phone = maskedPhoneOnly ? '' : normalizePhone(rawPhone);
+  if (!await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
+  if (maskedPhoneOnly) return c.json({ success: true, data: { visitCount: 0, visits: [] } });
+  if (!lineUid && !phone) return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
   const db = dbFor(c.env, storeId);
   const where = `r.store_id = ? AND r.status IN ('visited', 'seated') AND ${lineUid ? 'r.line_uid = ?' : `${customerPhoneSql} = ?`}`;
   const args = [storeId, lineUid || phone];
@@ -695,16 +720,17 @@ export const get__api_restaurant_test_customers_search_26 = async (c: Context<En
   const storeId = c.req.query('storeId') || '';
   const q = c.req.query('q')?.trim() || '';
   if (q.length < 2 || q.length > 100 || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗と検索文字を確認してください' }, 400);
+  const restrictPii = shouldRestrictRestaurantReservationPii(c);
   const rows = await dbFor(c.env, storeId).prepare(`SELECT customer_name AS name, customer_phone AS phone, line_uid AS lineUid
     FROM rt_reservations WHERE store_id = ? AND hold_expires_at IS NULL
-      AND (INSTR(customer_name, ?) > 0 OR INSTR(${customerPhoneSql}, ?) > 0)
+      AND (INSTR(customer_name, ?) > 0 OR (? = 0 AND INSTR(${customerPhoneSql}, ?) > 0))
       AND (customer_phone IS NOT NULL OR line_uid IS NOT NULL)
     GROUP BY COALESCE(line_uid, customer_phone) UNION
     SELECT COALESCE(f.display_name, 'LINEの友だち') AS name, NULL AS phone, f.line_platform_user_id AS lineUid
     FROM friends f JOIN rt_stores s ON s.line_account_id = f.line_account_id
     WHERE s.id = ? AND f.is_following = 1 AND INSTR(COALESCE(f.display_name, ''), ?) > 0 LIMIT 20`)
-    .bind(storeId, q, normalizePhone(q) || q, storeId, q).all<{ name: string; phone: string | null; lineUid: string | null }>();
-  return c.json({ success: true, data: rows.results.map(row => ({ ...row, phone: row.phone ? normalizePhone(row.phone) : null })) });
+    .bind(storeId, q, restrictPii ? 1 : 0, normalizePhone(q) || q, storeId, q).all<{ name: string; phone: string | null; lineUid: string | null }>();
+  return c.json({ success: true, data: rows.results.map(row => ({ ...row, phone: row.phone ? (restrictPii ? maskPhone(row.phone) : normalizePhone(row.phone)) : null })) });
 };
 
 export const get__api_restaurant_test_inventory_day_27 = async (c: Context<Env, "/api/restaurant-test/inventory/day">) => {

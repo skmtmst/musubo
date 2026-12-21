@@ -16,6 +16,7 @@ import type { Env } from '../worker-env.js';
 
 import { requireRole, requirePermission } from '../middleware/role-guard.js';
 import { BOOKING_SETTINGS_KEY } from '@line-crm/shared';
+import { sanitizeClosurePreview } from './restaurant-privacy.js';
 
 import { dbFor } from '../services/db-router.js';
 import { paymentSettingResponse } from './booking-payment-settings.js';
@@ -100,33 +101,33 @@ restaurantTest.post('/api/restaurant-test/inbound-emails/:id/manual-import', req
 
 restaurantTest.patch('/api/restaurant-test/approvals/:id', requireRole('owner', 'admin'), inputJsonBoundary({"action":["string"],"comment":["string"]}), patch__api_restaurant_test_approvals_id_2);
 
-restaurantTest.post('/api/restaurant-test/reservations/manual', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_restaurant_test_reservations_manual_3);
+restaurantTest.post('/api/restaurant-test/reservations/manual', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_manual_3);
 
-restaurantTest.post('/api/restaurant-test/reservations/walk-in', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_restaurant_test_reservations_walk_in_4);
+restaurantTest.post('/api/restaurant-test/reservations/walk-in', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_walk_in_4);
 
 /**
  * 登録後の予約を変更・取消・再配席する。日時・人数・卓の変更は
  * 重なり検査と在庫連動を通し、取消は在庫を戻す（物理削除はしない）。
  */
-restaurantTest.patch('/api/restaurant-test/reservations/:id', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), patch__api_restaurant_test_reservations_id_5);
+restaurantTest.patch('/api/restaurant-test/reservations/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), patch__api_restaurant_test_reservations_id_5);
 
-restaurantTest.post('/api/restaurant-test/seat-waitlist', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_restaurant_test_seat_waitlist_6);
+restaurantTest.post('/api/restaurant-test/seat-waitlist', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_seat_waitlist_6);
 
 restaurantTest.get('/api/restaurant-test/seat-waitlist', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_seat_waitlist_7);
 
-restaurantTest.delete('/api/restaurant-test/seat-waitlist/:id', requireRole('owner', 'admin', 'staff'), delete__api_restaurant_test_seat_waitlist_id_8);
+restaurantTest.delete('/api/restaurant-test/seat-waitlist/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), delete__api_restaurant_test_seat_waitlist_id_8);
 
 /**
  * 招待ずみの組が予約を取ったとき、待ちを「予約になった」へ進める。
  * 同じ店・同じ開始時刻・同じ組の予約だけ受け付ける。
  */
-restaurantTest.post('/api/restaurant-test/seat-waitlist/:id/convert', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_restaurant_test_seat_waitlist_id_convert_9);
+restaurantTest.post('/api/restaurant-test/seat-waitlist/:id/convert', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_seat_waitlist_id_convert_9);
 
-restaurantTest.post('/api/restaurant-test/reservations/:id/attendance',requireRole('owner','admin','staff'),inputJsonBoundary(),post__api_restaurant_test_reservations_id_attendance_10);
+restaurantTest.post('/api/restaurant-test/reservations/:id/attendance',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),inputJsonBoundary(),post__api_restaurant_test_reservations_id_attendance_10);
 
-restaurantTest.post('/api/restaurant-test/reservations/:id/visit',requireRole('owner','admin','staff'),inputJsonBoundary(),post__api_restaurant_test_reservations_id_visit_11);
+restaurantTest.post('/api/restaurant-test/reservations/:id/visit',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),inputJsonBoundary(),post__api_restaurant_test_reservations_id_visit_11);
 
-restaurantTest.delete('/api/restaurant-test/reservations/:id/visit',requireRole('owner','admin','staff'),delete__api_restaurant_test_reservations_id_visit_12);
+restaurantTest.delete('/api/restaurant-test/reservations/:id/visit',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/reservations'),delete__api_restaurant_test_reservations_id_visit_12);
 
 /**
  * 予約媒体の受信検証口。管理画面セッションでのみ投入でき、外部媒体へ返す処理は無い。
@@ -219,7 +220,7 @@ restaurantTest.get('/api/restaurant-test/followups/:storeId/review-history',requ
 
 restaurantTest.put('/api/restaurant-test/line-flows/:id', requireRole('owner', 'admin'), inputJsonBoundary({"title":["string"],"body":["string"],"timingMinutes":["null","number"],"isEnabled":["boolean"]}), put__api_restaurant_test_line_flows_id_22);
 
-restaurantTest.post('/api/restaurant-test/reservations/holds', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_restaurant_test_reservations_holds_23);
+restaurantTest.post('/api/restaurant-test/reservations/holds', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), post__api_restaurant_test_reservations_holds_23);
 
 /** 500件の一覧ページ上限を使わず、店舗の暦日に重なる予約をすべて取得する。 */
 restaurantTest.get('/api/restaurant-test/reservations/day', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_reservations_day_24);
@@ -290,10 +291,10 @@ for(const action of ['preview','create','patch'] as const) {
     if(input.tableIds!.some(id=>!tables.results.some(t=>t.id===id)))return inputError(c,{success:false,error:'ほかの店舗・停止中の卓は指定できません'},400,['storeId','tableIds']);
    }
    const preview=await closurePreview(db,input,periods,current?.id??excluded??null);
-   if(preview.conflicts.length)return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:preview},409);
+   if(preview.conflicts.length)return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:sanitizeClosurePreview(c,preview)},409);
    if(action==='preview') {
     const rows=JSON.stringify(preview.reservations.map(r=>({id:r.id,revision:r.confirmationRevision})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
-    return c.json({success:true,data:{...preview,confirmationSnapshot:JSON.stringify({input,periods,rows})}});
+    return c.json({success:true,data:{...sanitizeClosurePreview(c,preview),confirmationSnapshot:JSON.stringify({input,periods,rows})}});
    }
    let expectedRows: string | undefined;
    if(b.expectedSnapshot!==undefined){
@@ -326,10 +327,10 @@ for(const action of ['preview','create','patch'] as const) {
       await db.batch([db.prepare(`SELECT json(CASE WHEN (${snapshot.sql})=? THEN '{}' ELSE 'CLOSURE_CONFIRMATION_CHANGED' END)`).bind(...snapshot.binds,expectedRows),write]);
      }
     }
-   }catch(error){if(String(error).includes('closure_overlap'))return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:await closurePreview(db,input,periods,current?.id??excluded??null)},409);
+   }catch(error){if(String(error).includes('closure_overlap'))return c.json({success:false,error:'休業・貸切が重なっています',code:'closure_overlap',data:sanitizeClosurePreview(c,await closurePreview(db,input,periods,current?.id??excluded??null))},409);
     if(expectedRows!==undefined&&String(error).includes('malformed JSON'))return c.json({success:false,error:'confirmation_changed',code:'confirmation_changed',data:{count:(await closurePreview(db,input,periods,current?.id??excluded??null)).reservations.length}},409);throw error;}
    const row=(await db.prepare('SELECT * FROM rt_closures WHERE id=?').bind(id).first<ClosureRow>())!;
-   return c.json({success:true,data:{closure:publicClosure(row),...await closurePreview(db,input,periods,id)}},action==='create'?201:200);
+   return c.json({success:true,data:{closure:publicClosure(row),...sanitizeClosurePreview(c,await closurePreview(db,input,periods,id))}},action==='create'?201:200);
   }finally {if(action!=='preview')await releaseLock(db,key,owner);}
  });
 }

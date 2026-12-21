@@ -1164,7 +1164,6 @@ describe('N-423 staff deny-by-default (#670)', () => {
       ['POST', '/api/restaurant-test/stores/selection/clear'],
       ['POST', '/api/restaurant-test/stores/abc/select'],
       ['GET', '/api/restaurant-test/snapshot'],
-      ['POST', '/api/restaurant-test/reservations/manual'],
       ['POST', '/api/restaurant-test/channel-close-tasks/task/opened'],
     ] as const) {
       expect(isStaffExplicitAllow(method, path)).toBe(true);
@@ -1174,6 +1173,7 @@ describe('N-423 staff deny-by-default (#670)', () => {
       ['DELETE', '/api/staff/abc'],
       ['POST', '/api/restaurant-test/terms-agreement'],
       ['POST', '/api/restaurant-test/stores'],
+      ['POST', '/api/restaurant-test/reservations/manual'],
       ['GET', '/api/restaurant-test/stores/abc/select'],
       ['POST', '/api/restaurant-test/intake-addresses'],
       ['GET', '/api/staff/me'],
