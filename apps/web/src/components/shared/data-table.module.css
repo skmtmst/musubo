@@ -256,6 +256,12 @@ html:root .row[data-row-open]:not(.rowInteractive):hover:not([aria-selected='tru
 :root .frame[data-table-presentation='inventory'] .bodyCell:nth-child(3) { padding-right: var(--tpl-rs-inv-col-pad-num); }
 :root .frame[data-table-presentation='inventory'] .table th:last-child,
 :root .frame[data-table-presentation='inventory'] .bodyCell:last-child { padding-right: var(--tpl-rs-inv-col-pad-end); }
+/* 狭い幅で auto 列が縮んでも、補足「？」付き見出し（文字＋間隔＋「？」＋右列間）が列内に収まる幅を保つ。 */
+@container v8-list-table (max-width: 700px) {
+  :root .frame[data-table-presentation='inventory'] .table th:has(svg[data-help-mark]) {
+    width: calc(var(--th-help-chars, 1) * 1em + var(--polish-space-row) + var(--polish-icon-control) + var(--tpl-rs-inv-col-gap) + var(--space-4));
+  }
+}
 :root .frame[data-table-presentation='channels'] thead tr { height: var(--tpl-rs-inv-ch-head-h); }
 :root .frame[data-table-presentation='channels'] .table th {
   height: auto; padding: 0 var(--tpl-rs-cell-gap) 0 0; border: 0; color: var(--color-ink-secondary);
