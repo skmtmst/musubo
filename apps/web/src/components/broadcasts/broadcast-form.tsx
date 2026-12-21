@@ -1164,7 +1164,13 @@ export default function BroadcastForm({
   const saveComposerTemplate = () => saveBroadcastTemplate({ senderId,bubbles, composerBusy, saveErrors, selectedAccount, selectedAccountId, selectedAccountIdRef, setComposerBusy, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, templateSaveCreatedId, templateSaveIndex, templateSaveName })
   const messageVisited = useBroadcastStepVisited(currentStep === null || currentStep === 'message' || showTemplatePicker || inlineComposer !== null)
   const shows = (step: BroadcastStepKey) => currentStep === null || currentStep === step
-  const goToStep = (step: BroadcastStepKey) => onStepChange?.(correctionDraft && step === 'audience' ? 'message' : step)
+  const goToStep = (step: BroadcastStepKey) => {
+    if (correctionDraft && step === 'audience') {
+      onStepChange?.('message')
+      return
+    }
+    onStepChange?.(step)
+  }
   useEffect(() => { if(correctionDraft && currentStep === 'audience') onStepChange?.('message') },[correctionDraft,currentStep,onStepChange])
   /*
    * R580: 保存を押した段で理由を示し、直す欄がある段へ移動できるようにする。

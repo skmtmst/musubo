@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { operatorPushApi } from '@/lib/api/helpers/gap2'
 import { ApiError } from '@/lib/api'
+import { isSaveConflict } from '@/components/shared/save-conflict'
 import type { FormRequirement } from '@/lib/form-requirement'
 import { useStaffIdentity, effectiveStaffRole, loadStaffIdentity } from '@/lib/staff-role'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
@@ -73,7 +74,7 @@ export function usePushSettings(open: boolean) {
       if (request !== generation.current || !allowed()) return
       if (cause instanceof ApiError && cause.code === 'vapid_not_configured') {
         setState(current => current ? { ...current, configured: false } : current)
-      } else if (cause instanceof ApiError && cause.status === 409 && cause.code === 'version_conflict') {
+      } else if (cause instanceof ApiError && isSaveConflict(cause) && cause.code === 'version_conflict') {
         setConflict(true); setError('ほかの端末で設定が変わりました。入力は残っています。最新を読み直してから保存してください。')
       } else setError(cause instanceof ApiError && cause.code === 'push_test_rate_limit' ? '試しに送れるのは1分に1回です。少し待ってください。' : '操作できませんでした。入力は残っています。通信とブラウザの通知設定を確認し、もう一度お試しください。')
     } finally { gate.current = false; if (mounted.current) { setAvailability(browserAvailability()); setBusy(false) } }

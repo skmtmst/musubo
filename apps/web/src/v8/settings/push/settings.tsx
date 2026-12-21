@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import Button from '@/components/shared/button'
 import { formatDateTime } from '@/lib/format'
 import TextLink from '@/components/shared/text-link'
@@ -10,7 +10,7 @@ import Dialog from '@/components/shared/dialog'
 import { DialogContentRow, DialogFormRow } from '@/components/shared/dialog-form-row'
 import { DetailContent, DetailSection } from '@/components/shared/detail-content'
 import { Field } from '@/components/shared/form-controls'
-import { TextField } from '@/components/shared/text-field'
+import TimeField from '@/components/shared/time-field-v8'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import SectionHeader from '@/components/shared/section-header'
@@ -27,6 +27,8 @@ export default function PushSettings({ mobile = false }: { mobile?: boolean }) {
 }
 
 function PushDialog({ onClose }: { onClose: () => void }) {
+  const quietStartId = useId()
+  const quietEndId = useId()
   const push = usePushSettings(true)
   const active = push.state?.subscriptions.filter(device => !device.revoked_at) ?? []
   const registered = active.some(device => device.id === push.deviceId)
@@ -50,7 +52,7 @@ function PushDialog({ onClose }: { onClose: () => void }) {
           <DialogFormRow layout="inline"><Checkbox checked={push.draft.kinds.includes('assigned_reply')} disabled={disabled} lockedReason={push.reason} onCheckedChange={checked => push.patch({ kinds: checked ? [...push.draft!.kinds, 'assigned_reply'] : push.draft!.kinds.filter(kind => kind !== 'assigned_reply') })}>自分が担当の会話に返事が来た</Checkbox></DialogFormRow>
         </DetailContent></DetailSection>
         <DetailSection title="静かな時間"><DetailContent>
-          <DialogFormRow layout="equal"><Field label="開始" requirement={quietTimeRequirement} error={push.error ? quietTimeRequirement.check(push.draft.quietStart) : null}><TextField type="time" value={push.draft.quietStart} disabled={disabled} lockedReason={push.reason} onChange={event => push.patch({ quietStart: event.target.value })} /></Field><Field label="終了" requirement={quietTimeRequirement} error={push.error ? quietTimeRequirement.check(push.draft.quietEnd) : null}><TextField type="time" value={push.draft.quietEnd} disabled={disabled} lockedReason={push.reason} onChange={event => push.patch({ quietEnd: event.target.value })} /></Field></DialogFormRow>
+          <DialogFormRow layout="equal"><Field label="開始" htmlFor={quietStartId} requirement={quietTimeRequirement} error={push.error ? quietTimeRequirement.check(push.draft.quietStart) : null}><TimeField id={quietStartId} aria-label="開始" required value={push.draft.quietStart} disabled={disabled} onChange={value => { if (!disabled) push.patch({ quietStart: value }) }} /></Field><Field label="終了" htmlFor={quietEndId} requirement={quietTimeRequirement} error={push.error ? quietTimeRequirement.check(push.draft.quietEnd) : null}><TimeField id={quietEndId} aria-label="終了" required value={push.draft.quietEnd} disabled={disabled} onChange={value => { if (!disabled) push.patch({ quietEnd: value }) }} /></Field></DialogFormRow>
           <DialogContentRow tone="muted">日本時間です。この間は通知せず、明けてからまとめて届けます。同じ時刻にすると終日受け取ります。</DialogContentRow>
         </DetailContent></DetailSection>
       </DetailContent> : null}

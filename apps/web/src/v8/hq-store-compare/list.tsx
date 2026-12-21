@@ -2,6 +2,7 @@
 import { DetailContent, DetailField, DetailSection, DetailSectionTitle } from '@/components/shared/detail-content'
 
 import PeriodPicker from '@/components/shared/period-picker'
+import EntitySelect from '@/components/shared/entity-select'
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import { Download } from 'lucide-react'
@@ -206,7 +207,7 @@ export default function StoreComparisonList() {
       filters={<>
         <PeriodPicker days={days} onChange={(value) => { setPage(1); setDays(Number(value)) }} />
         <Select aria-label="比べる相手" value={compare} options={COMPARE_OPTIONS.map(option => option.value === 'average' ? { ...option, label: `比べる相手：${averageLabel}` } : option)} onChange={(value) => { setPage(1); setCompare(value as 'previous' | 'average') }} />
-        {poolList.status !== 'ready' || poolList.pools.length > 0 ? <Select aria-label="店の組" value={poolId} lockedReason={comparisonExportLock(error, false)} options={[{ value: '', label: '店の組：すべて' }, ...poolList.pools.map(pool => ({ value: pool.id, label: `店の組：${pool.name}` }))]} disabled={poolList.status !== 'ready' || poolList.pools.length === 0} onChange={value => { if (value === poolId) return; setPage(1); setOpenId(null); setData(null); setStatus('loading'); setPoolId(value) }} /> : null}
+        {poolList.status !== 'ready' || poolList.pools.length > 0 ? <EntitySelect noun="店の組" aria-label="店の組" value={poolId} lockedReason={comparisonExportLock(error, false)} options={[{ value: '', label: '店の組：すべて' }, ...poolList.pools.map(pool => ({ value: pool.id, label: `店の組：${pool.name}` }))]} disabled={poolList.status !== 'ready' || poolList.pools.length === 0} onChange={value => { if (value === poolId) return; setPage(1); setOpenId(null); setData(null); setStatus('loading'); setPoolId(value) }} /> : null}
         <DiffOnlyToggle checked={diffOnly} onChange={setDiffOnly} />
       </>}
       trailing={<>

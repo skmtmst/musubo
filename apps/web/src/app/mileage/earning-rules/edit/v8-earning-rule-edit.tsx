@@ -18,6 +18,7 @@ import { useSearchParams } from 'next/navigation'
 import { Check } from 'lucide-react'
 import Button from '@/components/shared/button'
 import EarningStatusChoice from './earning-status-choice'
+import { RadioCardGroup } from '@/components/shared/radio-card'
 import { useStaffRole, canManageRole, effectiveStaffRole } from '@/lib/staff-role'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { readPermissionSessionSnapshot } from '@/lib/session-snapshot'
@@ -375,7 +376,7 @@ function EditInner() {
               </div>
               <div className={formStyles.field}>
                 <span className={formStyles.label}>付与のされ方</span>
-                <div className={formStyles.grid2} role="group" aria-label="付与のされ方">
+                <RadioCardGroup columns={2} legend="付与のされ方">
                   {([
                     { value: 'available' as const, title: 'すぐ使える', note: 'その場で残高に入ります' },
                     { value: 'pending' as const, title: '確定待ち', note: '確定するまで使えません' },
@@ -386,12 +387,12 @@ function EditInner() {
                       key={option.value}
                       selected={initialStatus === option.value}
                       onSelect={() => setInitialStatus(option.value)}
-                    >
-                      <span className={formStyles.choiceTitle}>{option.title}</span>
-                      <span className={formStyles.choiceNote}>{option.note}</span>
-                    </EarningStatusChoice>
+                      value={option.value}
+                      title={option.title}
+                      note={option.note}
+                    />
                   ))}
-                </div>
+                </RadioCardGroup>
               </div>
             </div>
           </section>

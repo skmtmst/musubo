@@ -268,14 +268,15 @@ describe('編集権限のロック', () => {
     expect(saveDraft).not.toHaveBeenCalled()
     const conditionAdd = view.host.querySelector<HTMLButtonElement>('button[aria-label="いずれか条件のかたまりを足す"]')!
     expect(conditionAdd.disabled || conditionAdd.getAttribute('aria-disabled') === 'true').toBe(true)
-    const choices = view.host.querySelectorAll<HTMLButtonElement>('[aria-label="付与のされ方"] button')
+    const choices = view.host.querySelectorAll<HTMLInputElement>('input[name="earning-initial-status"]')
+    expect(choices).toHaveLength(2)
     for (const choice of choices) {
       expect(choice.disabled || choice.getAttribute('aria-disabled') === 'true').toBe(true)
       fireEvent.click(choice)
     }
     await settle()
-    expect(choices[0].getAttribute('aria-pressed')).toBe('true')
-    expect(choices[1].getAttribute('aria-pressed')).toBe('false')
+    expect(choices[0].checked).toBe(true)
+    expect(choices[1].checked).toBe(false)
     expect(view.host.querySelector<HTMLButtonElement>('button[aria-label="きっかけ"]')?.disabled || view.host.querySelector('button[aria-label="きっかけ"]')?.getAttribute('aria-disabled') === 'true').toBe(true)
     expect(view.host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled || view.host.querySelector('input[type="checkbox"]')?.getAttribute('aria-disabled') === 'true').toBe(true)
   })

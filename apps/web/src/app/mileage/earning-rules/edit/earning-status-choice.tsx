@@ -1,27 +1,16 @@
-import type { ReactNode } from 'react'
-import { permissionLockControlClass, usePermissionLockTip } from '@/components/shared/permission-lock-tip'
-import formStyles from '../new/v8-create-form.module.css'
+import RadioCard from '@/components/shared/radio-card'
 
-/** 選択カードの寸法を保ち、共通の権限ロックを付ける。 */
-export default function EarningStatusChoice({ selected, disabled, lockedReason, onSelect, children }: {
+/** 付与の状態を共通の選択カードで選び、閲覧・権限のロックを保つ。 */
+export default function EarningStatusChoice({ selected, disabled, lockedReason, onSelect, value, title, note }: {
   selected: boolean
   disabled: boolean
   lockedReason?: string
   onSelect: () => void
-  children: ReactNode
+  value: string
+  title: string
+  note: string
 }) {
-  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason)
-  return <>
-    <button
-      ref={lock.ref}
-      type="button"
-      className={[formStyles.choice, lockedReason ? permissionLockControlClass : ''].filter(Boolean).join(' ')}
-      aria-pressed={selected}
-      data-selected={selected}
-      disabled={disabled}
-      onClick={() => { if (!disabled && !lockedReason) onSelect() }}
-      {...lock.handlers}
-    >{children}</button>
-    {lock.node}
-  </>
+  return <RadioCard name="earning-initial-status" value={value} title={title} note={note}
+    variant="form" height="fit" checked={selected} disabled={disabled} lockedReason={lockedReason}
+    onChange={() => { if (!disabled && !lockedReason) onSelect() }} />
 }

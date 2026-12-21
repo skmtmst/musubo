@@ -176,46 +176,7 @@
   padding-top: 12px;
 }
 
-/* 選ぶカード：選んだものは枠 1.5px 濃い緑＋地 accent-soft。 */
-.choice {
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--radius-card);
-  background: var(--color-canvas);
-  padding: 14px 16px;
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
 
-.choice[data-selected="true"] {
-  border: 1.5px solid var(--color-accent-deep);
-  background: var(--color-accent-soft);
-}
-
-.choice[data-permission-locked] {
-  background: var(--color-canvas-sunken);
-  border-color: var(--color-hairline);
-  cursor: not-allowed;
-}
-
-.choice[data-permission-locked][data-selected="true"] {
-  border-color: var(--color-ink-secondary);
-  outline: var(--choice-card-ring) solid var(--color-ink-secondary);
-}
-
-.choiceTitle {
-  color: var(--color-ink);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.choiceNote {
-  color: var(--color-ink-secondary);
-  font-size: 12px;
-}
 
 .details {
   margin-top: 12px;

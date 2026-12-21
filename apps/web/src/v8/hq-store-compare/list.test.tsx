@@ -26,6 +26,12 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePa
 
 const { default: StoreComparisonList } = await import('./list')
 
+function choosePool(name: string) {
+  const dialog = screen.getByRole('dialog', { name: '店の組を選ぶ' })
+  fireEvent.click(within(dialog).getByRole('radio', { name, exact: true }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '選択する', exact: true }))
+}
+
 const metric = (value: number | null, diff: number | null, unit = '件') => ({ value, diff, unit, available: value !== null })
 const row = (id: string, name: string, bookings: number, bookingsDiff: number, block: number, blockDiff: number) => ({
   accountId: id, name, style: null, computedAt: '2026-10-24T19:30:00.000Z', coveredDays: 30, periodDays: 30,
@@ -241,14 +247,14 @@ describe('店の比較の表', () => {
     await screen.findByText('大宮店')
     expect(api.get.mock.lastCall?.[0].poolId).toBeUndefined()
     fireEvent.click(screen.getByRole('button', { name: '店の組' }))
-    expect(screen.queryByRole('option', { name: '停止中の組' })).toBeNull()
-    fireEvent.click(within(screen.getByRole('option', { name: '関東' })).getByRole('button'))
+    expect(screen.queryByRole('radio', { name: '停止中の組' })).toBeNull()
+    choosePool('関東')
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.objectContaining({ poolId: 'kanto', page: 1 })))
     fireEvent.click(screen.getByRole('button', { name: 'CSVで書き出す' }))
     await waitFor(() => expect(api.export).toHaveBeenCalledWith(expect.objectContaining({ poolId: 'kanto' }), expect.any(String)))
     await waitFor(() => expect(api.download).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: '店の組' }))
-    fireEvent.click(within(screen.getByRole('option', { name: 'すべて' })).getByRole('button'))
+    choosePool('すべて')
     await waitFor(() => expect(api.get.mock.lastCall?.[0].poolId).toBeUndefined())
     fireEvent.click(screen.getByRole('button', { name: 'CSVで書き出す' }))
     await waitFor(() => expect(api.export.mock.lastCall?.[0].poolId).toBeUndefined())
@@ -259,7 +265,7 @@ describe('店の比較の表', () => {
     await screen.findByText('大宮店')
     const before = api.get.mock.calls.length
     fireEvent.click(screen.getByRole('button', { name: '店の組' }))
-    fireEvent.click(within(screen.getByRole('option', { name: 'すべて' })).getByRole('button'))
+    choosePool('すべて')
     expect(screen.getByText('大宮店')).toBeTruthy()
     expect(api.get).toHaveBeenCalledTimes(before)
   })
@@ -291,7 +297,7 @@ describe('店の比較の表', () => {
     await waitFor(() => expect(pools).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByText(/店の組を読み込めませんでした/)).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: '店の組' }))
-    expect(screen.getByRole('option', { name: '関東' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: '関東' })).toBeTruthy()
   })
 
   it('平均が非公開なら理由を出し、違いだけ表示でも店の数を残す', async () => {
@@ -308,7 +314,7 @@ describe('店の比較の表', () => {
     render(<StoreComparisonList />)
     await screen.findByText('大宮店')
     fireEvent.click(screen.getByRole('button', { name: '店の組' }))
-    fireEvent.click(within(screen.getByRole('option', { name: '関東' })).getByRole('button'))
+    choosePool('関東')
     await waitFor(() => expect(api.get.mock.lastCall?.[0].poolId).toBe('kanto'))
     expect(screen.getByRole('button', { name: 'CSVで書き出す' }).getAttribute('aria-disabled')).not.toBe('true')
   })
@@ -331,7 +337,7 @@ describe('店の比較の表', () => {
     render(<StoreComparisonList />)
     await waitFor(() => expect(screen.getByRole('button', { name: '店の組' }).hasAttribute('disabled')).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: '店の組' }))
-    fireEvent.click(within(screen.getByRole('option', { name: '関東' })).getByRole('button'))
+    choosePool('関東')
     expect(await screen.findByText('組の店')).toBeTruthy()
     await act(async () => resolveAll({ success: true, data: DATA }))
     expect(screen.queryByText('大宮店')).toBeNull()
@@ -345,12 +351,12 @@ describe('店の比較の表', () => {
     render(<StoreComparisonList />)
     await screen.findByText('大宮店')
     fireEvent.click(screen.getByRole('button', { name: '店の組' }))
-    fireEvent.click(within(screen.getByRole('option', { name: '関東' })).getByRole('button'))
+    choosePool('関東')
     const retry = await screen.findByRole('button', { name: /もう一度/ })
     expect(screen.queryByText('大宮店')).toBeNull()
     fireEvent.click(retry)
     await waitFor(() => expect(api.get.mock.lastCall?.[0].poolId).toBe('kanto'))
-    expect(screen.getByRole('button', { name: '店の組' }).textContent).toContain('関東')
+    expect(screen.getByRole('button', { name: '店の組' }).closest('[data-entity-picker-field]')?.textContent).toContain('関東')
   })
 
   it('代理ログイン中はCSVに理由を付けて止める', async () => {

@@ -17,6 +17,11 @@ beforeEach(() => {
   net.get.mockResolvedValue(data()); net.register.mockResolvedValue({ id: 'device-1', user_agent_label: 'PC のブラウザ' }); net.test.mockResolvedValue({ success: true, data: { sent: 1, failed: 0 } }); net.unsubscribe.mockResolvedValue({ success: true }); net.savePreferences.mockResolvedValue({ success: true, data: { version: 3 } }); net.availability = 'ready'; net.current = null
 })
 afterEach(() => { cleanup(); forgetStaffIdentity(); forgetSessionSnapshot(); vi.clearAllMocks() })
+function changeQuietStart(value: string) {
+  const input = screen.getByLabelText('開始')
+  fireEvent.change(input, { target: { value } })
+  fireEvent.blur(input)
+}
 async function open() { render(<PushSettings />); fireEvent.click(screen.getByRole('button', { name: '通知の受け取り方' })); await screen.findByText('受け取るお知らせ') }
 test('鍵なしは利用不可の案内で、登録もテストも始めない', async () => {
   net.get.mockResolvedValue(data(false)); await open()
@@ -40,15 +45,15 @@ test('二重押しで登録を一回にする', async () => {
   await screen.findByText('この端末で受け取っています')
 })
 test('静かな時間と通知種類を保存し版を更新する', async () => {
-  await open(); fireEvent.change(screen.getByLabelText('開始'), { target: { value: '21:00' } }); fireEvent.click(screen.getByLabelText('新しい問い合わせ'))
+  await open(); changeQuietStart('21:00'); fireEvent.click(screen.getByLabelText('新しい問い合わせ'))
   fireEvent.click(screen.getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(net.savePreferences).toHaveBeenCalledWith({ kinds: ['assigned_reply'], quietStart: '21:00', quietEnd: '08:00', quietAllowCritical: false, expectedVersion: 2 }))
   await screen.findByText('通知の受け取り方を保存しました。')
 })
 test('競合は入力を残し、最新版を読むまで再保存を止める', async () => {
   net.savePreferences.mockRejectedValue(new ApiError(409, '設定が変わりました', 'version_conflict'))
-  await open(); fireEvent.change(screen.getByLabelText('開始'), { target: { value: '20:00' } }); fireEvent.click(screen.getByRole('button', { name: '保存する' }))
-  await screen.findByRole('button', { name: '最新を読み直す' }); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('20:00')
+  await open(); changeQuietStart('20:00'); fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await screen.findByRole('button', { name: '最新を読み直す' }); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('20 : 00')
   fireEvent.click(screen.getByRole('button', { name: '保存する' })); expect(net.savePreferences).toHaveBeenCalledOnce()
 })
 test('閲覧のみは灰色と理由を示し書き込まない', async () => {
@@ -76,17 +81,17 @@ test('テストはモックだけに送り送達なしを成功にしない', as
   fireEvent.click(screen.getByRole('button', { name: '試しに送る' })); await screen.findByText('送れる端末がありません。端末を登録し直してください。'); expect(net.test).toHaveBeenCalledOnce()
 })
 test('静かな時間を空にしたら送信せず理由を示す', async () => {
-  await open(); fireEvent.change(screen.getByLabelText('開始'), { target: { value: '' } }); fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await open(); changeQuietStart(''); fireEvent.click(screen.getByRole('button', { name: '保存する' }))
   await screen.findByText(/静かな時間の開始と終了を入力/); expect(net.savePreferences).not.toHaveBeenCalled()
 })
 test('保存前に権限が失われたら古いボタンでも送信しない', async () => {
-  await open(); fireEvent.change(screen.getByLabelText('開始'), { target: { value: '21:00' } })
+  await open(); changeQuietStart('21:00')
   const save = screen.getByRole('button', { name: '保存する' }); act(() => { verifiedStaffRole('viewer') }); fireEvent.click(save); expect(net.savePreferences).not.toHaveBeenCalled()
 })
 test('未保存の入力を閉じる前に確認する', async () => {
-  await open(); fireEvent.change(screen.getByLabelText('開始'), { target: { value: '21:00' } })
+  await open(); changeQuietStart('21:00')
   fireEvent.click(screen.getAllByRole('button', { name: '閉じる' }).at(-1)!)
-  await screen.findByText('入力を破棄しますか？'); fireEvent.click(screen.getByRole('button', { name: '編集を続ける' })); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('21:00')
+  await screen.findByText('入力を破棄しますか？'); fireEvent.click(screen.getByRole('button', { name: '編集を続ける' })); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('21 : 00')
 })
 
 test('再描画前の同期連打も登録を一回にする', async () => {
