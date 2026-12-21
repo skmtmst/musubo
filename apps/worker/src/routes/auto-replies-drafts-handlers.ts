@@ -1,9 +1,11 @@
+import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { isOperationCapabilityStopped } from '@line-crm/db';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getAutoReplies, getAutoReplyById, getAutoReplyHitCounts, getAutoReplyHitCountSince, getFriendById, createAutoReplyWithDraftVersion, getAutoReplyDraftVersion, getAutoReplyPublishedVersion, parseAutoReplyVersionSettings, publishAutoReplyDraftVersion, recordAutoReplyDraftTest, saveAutoReplyDraftVersion, jstNow } from '@line-crm/db';
+import { getTemplateById, getAutoReplies, getAutoReplyById, getAutoReplyHitCounts, getAutoReplyHitCountSince, getFriendById, createAutoReplyWithDraftVersion, getAutoReplyDraftVersion, getAutoReplyPublishedVersion, parseAutoReplyVersionSettings, publishAutoReplyDraftVersion, recordAutoReplyDraftTest, saveAutoReplyDraftVersion, jstNow } from '@line-crm/db';
 import type { AutoReplyVersionRow } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
@@ -168,6 +170,7 @@ export const post__api_auto_replies_drafts_3 = async (c: Context<Env, "/api/auto
       parsed.templateLineAccountId,
     );
     if (templateError) return c.json({ success: false, error: templateError }, 403);
+    if (hqMediaPreviewUrls(parsed.value).length) return hqMediaPreviewNotDeliverable(c);
     // m26c : 確認キーがあれば再送を同じ下書きへ復帰させる。
     const draftKey = readIdempotencyKey(c);
     try {
@@ -254,6 +257,7 @@ export const put__api_auto_replies_id_draft_6 = async (c: Context<Env, "/api/aut
       parsed.templateLineAccountId,
     );
     if (templateError) return c.json({ success: false, error: templateError }, 403);
+    if (hqMediaPreviewUrls(parsed.value).length) return hqMediaPreviewNotDeliverable(c);
     // m26c : 読んだ版番号を更新条件に含め、同じ版からの後続保存を競合にする。
     const version = await saveAutoReplyDraftVersion(
       c.env.DB,
@@ -455,6 +459,13 @@ export const post__api_auto_replies_id_publish_10 = async (c: Context<Env, "/api
           acknowledgedConflictIds: [],
         },
       });
+    }
+    const publishSettings = parseAutoReplyVersionSettings(version);
+    if (hqMediaPreviewUrls(publishSettings).length) return hqMediaPreviewNotDeliverable(c);
+    if (publishSettings.templateId) {
+      const template = await getTemplateById(c.env.DB, publishSettings.templateId);
+      if (template && hqMediaPreviewUrls({ content: template.message_content, bubbles: template.message_bubbles_json }).length)
+        return hqMediaPreviewNotDeliverable(c);
     }
     const validation = await validateDraft(c.env.DB, version);
     if (!validation.valid) {

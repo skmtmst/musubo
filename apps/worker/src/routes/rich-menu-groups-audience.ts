@@ -1,3 +1,5 @@
+import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
@@ -139,10 +141,11 @@ export const post__api_rich_menu_groups_groupId_apply_to_tag_1 = async (c: Conte
 
 export const post__api_rich_menu_groups_groupId_duplicate_2 = async (c: Context<Env, "/api/rich-menu-groups/:groupId/duplicate">) => {
     const groupId = c.req.param('groupId');
-    const group = await getRichMenuGroupById(c.env.DB, groupId);
+    const group = await getRichMenuGroupWithPages(c.env.DB, groupId);
     if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) {
       return fail(c, 404, 'NOT_FOUND');
     }
+    if (hqMediaPreviewUrls(group).length) return hqMediaPreviewNotDeliverable(c);
     const idempotencyKey = c.req.header('Idempotency-Key')?.trim();
     if (!idempotencyKey) {
       return inputError(c, { success: false, error: 'Idempotency-Key header required' }, 400, []);
@@ -340,6 +343,7 @@ export const post__api_rich_menu_groups_groupId_test_apply_5 = async (c: Context
     if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) {
       return fail(c, 404, 'NOT_FOUND');
     }
+    if (hqMediaPreviewUrls(group).length) return hqMediaPreviewNotDeliverable(c);
     const idempotencyKey = c.req.header('Idempotency-Key')?.trim();
     if (!idempotencyKey) {
       return inputError(c, { success: false, error: 'Idempotency-Key header required' }, 400, []);
