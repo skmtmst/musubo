@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 type Options = {
   refreshChatDetailQuietly: () => Promise<boolean>
-  channel: "email" | "all" | "line"
+  channel: "email" | "all" | "line" | "instagram"
   loadChatsQuietly: () => Promise<boolean>
 }
 
@@ -27,7 +27,7 @@ export function useInboxSubscription({ refreshChatDetailQuietly, channel, loadCh
       work: async () => {
         const detailOk = await refreshChatDetailQuietly()
         if (!active) return
-        const listOk = channel === 'email' ? true : await loadChatsQuietly()
+        const listOk = await loadChatsQuietly()
         if (!active) return
         if (!detailOk || !listOk) throw new Error('inbox poll failed')
       },

@@ -1,4 +1,9 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
+
+import DestinationFields from './destination-fields'
+import NumberField from '@/components/shared/number-field'
 
 import { useStaffRole, canManageRole, loadStaffIdentity } from '@/lib/staff-role'
 import { Suspense, useEffect, useRef, useState } from 'react'
@@ -34,6 +39,7 @@ function EditWebhookPageInner() {
   const [url, setUrl] = useState('')
   const [eventTypes, setEventTypes] = useState('')
   const [maxRetries, setMaxRetries] = useState('0')
+  const [baseline, setBaseline] = useState<string | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error' | 'not-found'>('loading')
   /*
    * W159：いま入力欄に入っている中身が、どの送り先（とアカウント）のものか。
@@ -95,10 +101,13 @@ function EditWebhookPageInner() {
           setLoadState('error')
           return
         }
+        const nextEventTypes = res.data.eventTypes.join(', ')
+        const nextMaxRetries = String(res.data.maxRetries ?? 0)
         setName(res.data.name)
         setUrl(res.data.url)
-        setEventTypes(res.data.eventTypes.join(', '))
-        setMaxRetries(String(res.data.maxRetries ?? 0))
+        setEventTypes(nextEventTypes)
+        setMaxRetries(nextMaxRetries)
+        setBaseline(JSON.stringify({ name: res.data.name, url: res.data.url, eventTypes: nextEventTypes, maxRetries: nextMaxRetries }))
         setLoadedKey(`${selectedAccountId}|${id}`)
         setLoadState('ready')
       })
@@ -111,7 +120,7 @@ function EditWebhookPageInner() {
   }, [id, reloadKey, selectedAccountId])
 
   if (!id) {
-    return (
+    return <PageLoadFrame title="送り先を直す">{(
       <TargetMissing
         kind="unspecified"
         title="直す送り先が指定されていません"
@@ -119,10 +128,10 @@ function EditWebhookPageInner() {
         backHref="/webhooks"
         backLabel="外部連携の一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
   if (loadState === 'not-found') {
-    return (
+    return <PageLoadFrame title="送り先を直す">{(
       <TargetMissing
         kind="not-found"
         title="この送り先は見つかりません"
@@ -130,32 +139,32 @@ function EditWebhookPageInner() {
         backHref="/webhooks"
         backLabel="外部連携の一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
   if (loadState === 'error') {
-    return (
+    return <PageLoadFrame title="送り先を直す">{(
       <TargetMissing
         kind="error"
         title="送り先の設定を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
         onRetry={() => setReloadKey((key) => key + 1)}
       />
-    )
+    )}</PageLoadFrame>
   }
 
   if (!selectedAccountId && !accountLoading) {
-    return (
+    return <PageLoadFrame title="送り先を直す">{(
       <ListState
         kind="empty"
         title="LINEアカウントを選択してください"
         description="画面上部でLINEアカウントを選ぶと、送り先の設定を確認できます。"
       />
-    )
+    )}</PageLoadFrame>
   }
 
   if (!canManageRole(staffRole)) {
     return (
-      <div className="flex flex-col gap-4">
+      <PageLoadFrame title="送り先を直す"><div className="flex flex-col gap-4">
         <Notice tone="info">
           {staffRole === null ? '権限の確認が終わるまで編集できません。確認できないときは、もう一度読み込んでください。' : '送り先の変更はオーナーか管理者だけができます。必要なときは依頼してください。'}
         </Notice>
@@ -176,15 +185,19 @@ function EditWebhookPageInner() {
           ) : null}
           <Button variant="secondary" href="/webhooks">外部連携の一覧へ戻る</Button>
         </div>
-      </div>
+      </div></PageLoadFrame>
     )
   }
+
+  const currentSnapshot = JSON.stringify({ name, url, eventTypes, maxRetries })
+  const dirty = loadState === 'ready' && loadedKey === currentKey && baseline !== null && currentSnapshot !== baseline
 
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
       title="送り先を直す"
       help="送り先の設定を直します。合言葉はこの画面では変わりません。"
       parent={['外部連携', '/webhooks']}
+      dirty={dirty}
       saveLabel="保存する"
       successHref={() => '/webhooks'}
       validate={() => {
@@ -215,6 +228,7 @@ function EditWebhookPageInner() {
             maxRetries: Number(maxRetries) || 0,
           })
           if (!res.success) throw new Error(res.error)
+          setBaseline(currentSnapshot)
         } catch (caught) {
       saveErrors.capture(caught)
           // 保存できない時は、担当者へ依頼する案内を出す。
@@ -239,25 +253,8 @@ function EditWebhookPageInner() {
         <>
           <p className="text-ink text-sm font-semibold">基本の設定</p>
 
-          <Field label="名前" htmlFor="wh-edit-name" required>
-            <SaveErrorField names={["name"]}><SharedTextField
-              id="wh-edit-name"
-              type="text"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              className={inputClass}
-            /></SaveErrorField>
-          </Field>
-
-          <Field label="送り先のURL" htmlFor="wh-edit-url" required note="https:// のみです。">
-            <SaveErrorField names={["url"]}><SharedTextField
-              id="wh-edit-url"
-              type="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              className={inputClass}
-            /></SaveErrorField>
-          </Field>
+          <DestinationFields name={{ id: 'wh-edit-name', value: name, onChange: event => setName(event.target.value) }}
+            url={{ id: 'wh-edit-url', value: url, onChange: event => setUrl(event.target.value) }} />
 
           <Field label="送るイベント" htmlFor="wh-edit-events" note="カンマ区切り。* を入れると全部のイベントを送ります。">
             <SaveErrorField names={["eventTypes","event_types"]}><SharedTextField
@@ -274,18 +271,7 @@ function EditWebhookPageInner() {
             htmlFor="wh-edit-retries"
             note="相手が 5xx を返したときや、つながらなかったときに送り直します。1分・5分・30分…と間隔を空け、上限は7回です。相手が 4xx を返した場合は送り直しません。"
           >
-            <div className="flex items-center gap-1.5">
-              <SaveErrorField names={["maxRetries","max_retries"]}><SharedTextField
-                id="wh-edit-retries"
-                type="number"
-                min={0}
-                max={7}
-                value={maxRetries}
-                onChange={(event) => setMaxRetries(event.target.value)}
-                className={`${inputClass} w-24 tabular-nums`}
-              /></SaveErrorField>
-              <span className="text-ink-faint text-xs">回まで</span>
-            </div>
+            <SaveErrorField names={['maxRetries', 'max_retries']}><NumberField short id="wh-edit-retries" min={0} max={7} value={maxRetries} onChange={event => setMaxRetries(event.target.value)} unit="回まで" /></SaveErrorField>
           </Field>
         </>
       )}
@@ -295,7 +281,7 @@ function EditWebhookPageInner() {
 
 export default function EditWebhookPage() {
   return (
-    <Suspense fallback={<div className="text-ink-faint p-6 text-sm">読み込み中…</div>}>
+    <Suspense fallback={<PageLoadFrame title="送り先を直す"><ListState kind="loading" title="送り先を読み込んでいます" /></PageLoadFrame>}>
       <EditWebhookPageInner />
     </Suspense>
   )

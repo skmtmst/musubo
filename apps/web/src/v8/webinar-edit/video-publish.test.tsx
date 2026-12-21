@@ -108,19 +108,21 @@ describe('ウェビナーの動画設定の保存保護', () => {
 })
 
 describe('現行V8の公開確認と専用API', () => {
-  it.each(['video_ready', 'schedule_ready', 'duration_ready'])('検査で%sが失敗している間は公開できない', async key => {
-    fixture.validation.mockResolvedValue({ data: { version: 7, checks: [{ key, label: key, status: 'failed', detail: null }], blockers: ['設定を確認してください'], warnings: [] } })
+  it.each(['video_ready', 'schedule_ready', 'duration_ready'])('検査で%sが失敗している間は、押すと理由を赤字で出して公開しない（C05）', async key => {
+    fixture.validation.mockResolvedValue({ data: { version: 7, checks: [{ key, label: key, status: 'failed', detail: null }], blockers: [key], warnings: [] } })
     renderReview()
-    await screen.findByText(/このままでは公開できません/)
-    expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(true)
+    await waitFor(() => expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByText(/このままでは公開できません/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'この版を公開' }))
+    await screen.findByText(new RegExp(`このままでは公開できません：${key}がまだです。`))
     expect(fixture.publish).not.toHaveBeenCalled()
   })
 
   it('公開前検査の版が編集画面の版と違う場合は公開しない', async () => {
     fixture.validation.mockResolvedValue({ data: { version: 6, checks: [{ key: 'video_ready', label: '動画の準備', status: 'passed', detail: null }], blockers: [], warnings: [] } })
     renderReview()
-    await screen.findByText('動画の準備')
+    await waitFor(() => expect(fixture.validation).toHaveBeenCalled())
+    for (let i = 0; i < 5; i++) await Promise.resolve()
     const publish=screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement
     expect(publish.disabled).toBe(true)
     fireEvent.click(publish)

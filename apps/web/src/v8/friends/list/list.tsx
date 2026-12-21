@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu from '@/components/shared/favorite-filters-menu'
+
 import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
 import { jstDate } from '@/lib/jst-datetime'
 import { useAttentionStarMotion } from '@/components/shared/use-attention-star-motion'
@@ -10,7 +12,7 @@ import PageSizeSelect from '@/components/shared/page-size-select';
 import { scoreBoundary,validAdvancedSearch } from './list-search-validation';
 
 import { RowMenu } from '@/components/shared/row-actions';
-import { ListToolbarEnd,ListToolbarFrame,ListToolbarRow,ListToolbarSearchSlot,ListToolbarSort,ResponsiveFilterChips } from '@/components/shared/list-toolbar';
+import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort } from '@/components/shared/list-toolbar';
 
 import { collectListRows } from '@/components/shared/collect-list-rows';
 import Link from '@/components/shared/list-navigation';
@@ -20,7 +22,7 @@ import DeltaChip from '@/components/shared/delta-chip';
 import { statusLabel } from '@/lib/status-labels';
 import { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill';
 import TagOverflow from '@/components/shared/tag-overflow';
-import { Bookmark,CircleDot,Columns3,Download,Megaphone,MessageSquare,SlidersHorizontal,Star,Upload,UserPlus,UserRoundX,Users,type LucideIcon } from 'lucide-react';
+import { Bookmark, Columns3, Download, Megaphone, MessageSquare, SlidersHorizontal, Star, Upload, UserPlus, UserRoundX, Users, type LucideIcon } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react';
 
@@ -62,6 +64,7 @@ import TagPill from '@/components/shared/tag-pill';
 import { notifyToast } from '@/components/shared/toast';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { ListPage } from '@/components/templates';
+import { ListPageBody, type ListPageProps } from '@/components/templates/list-page';
 import { ListPager } from '@/components/templates/list-page';
 import { useAccount } from '@/contexts/account-context';
 import { api,ApiError,fetchApi,type FriendListItem,type FriendStats,type SupportMarkListItem } from '@/lib/api';
@@ -145,9 +148,14 @@ function ScenarioState({ scenario }: { scenario: { name: string; status: string 
   )
 }
 
-export default function FriendsListV8() {
+function EmbeddedFriendsList(props: ListPageProps) {
+  return <ListPageBody {...props} stats={undefined} />
+}
+
+export default function FriendsListV8({ embedded = false }: { embedded?: boolean } = {}) {
+  const Layout = embedded ? EmbeddedFriendsList : ListPage
   const attentionMotion = useAttentionStarMotion()
-  usePageTitle('友だち')
+  usePageTitle('友だち', !embedded)
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const featureVisibility = useFeatureVisibility(selectedAccountId)
   const marksEnabled = featureVisibility.enabled('support_marks')
@@ -778,21 +786,17 @@ export default function FriendsListV8() {
         </FilterPopover>
       </ListToolbarRow>
       <ListToolbarRow>
-        {/* 絵 y2n1z：1152 でも［未対応］［注目のみ］は札のまま（「状態」の選ぶ欄に畳まない）。 */}
-        <div role="group" aria-label="すばやく絞り込む" className={styles.chips}><ResponsiveFilterChips preserveChips>
-          <FilterChip selected={responseFilter === 'unhandled'} icon={<CircleDot size={16} aria-hidden="true" />} onChange={() => resetPageWith(() => setResponseFilter(responseFilter === 'unhandled' ? 'all' : 'unhandled'))}>
-            未対応
-          </FilterChip>
-          <FilterChip selected={attentionOnly} onChange={() => resetPageWith(() => setAttentionOnly(!attentionOnly))} icon={<Star size={16} aria-hidden="true" />}>
-            注目のみ
-          </FilterChip>
-        </ResponsiveFilterChips></div>
+
         <span className={styles.count}>{loadStatus === 'ready' ? `${formatNumber(total)}件` : emptyValue('unknown')}</span>
         <span className={styles.spacer} />
         {selectedCount > 0 ? <span className={styles.selectedCount}>{selectedCount} 件選択中</span> : null}
         {columnsOpen && !readOnly ? <DisplayItemsDialog presentation="columns" items={columnItems} selected={[...visible]} maxSelected={maxColumns} manageHref="/tags?tab=fields" onCancel={() => setColumnsOpen(false)} onConfirm={keys => {setVisible(new Set(keys));setColumnsOpen(false)}} /> : null}
         {/* 絞り込みと操作を分け、操作は右端へ集める。 */}
         <ListToolbarEnd>
+        <FavoriteFiltersMenu groups={[{ id: 'response', heading: '状態', items: [
+          { id: 'unhandled', label: '未対応', selected: responseFilter === 'unhandled', onSelect: () => resetPageWith(() => setResponseFilter(responseFilter === 'unhandled' ? 'all' : 'unhandled')) },
+          { id: 'attention', label: '注目のみ', selected: attentionOnly, onSelect: () => resetPageWith(() => setAttentionOnly(!attentionOnly)) },
+        ] }]} />
         <SaveErrorField names={["pageSize","limit","page_size"]}><PageSizeSelect label={null} options={PAGE_SIZE_OPTIONS} value={pageSize} onChange={(value) => resetPageWith(() => setPageSize(value as PageSize))} /></SaveErrorField>
         <SaveErrorField names={["sortMode","sort","sort_mode"]}><ListToolbarSort
           aria-label="並び順"
@@ -858,6 +862,7 @@ export default function FriendsListV8() {
             <IconButton
               variant="attention"
               size="row"
+              className={styles.starButton}
               data-part="attention-star"
               data-hit-area=""
               pressed={attention}
@@ -1027,7 +1032,8 @@ export default function FriendsListV8() {
 
   return (
     <KpiValueMotionProvider scope={selectedAccountId ? JSON.stringify([selectedAccountId, jstDate().slice(0, 7)]) : null}>
-    <ListPage
+    <Layout
+      layout="friends"
       tableInset
       heightMode="content"
       skeleton
@@ -1035,6 +1041,7 @@ export default function FriendsListV8() {
       headingSize="compact"
       title="友だち"
       help="LINE でつながっている人の一覧です。タグと対応の状態で絞り込めます。"
+      actionsPresentation="buttons"
       actions={headActions}
       tabs={(
         <>
@@ -1049,7 +1056,7 @@ export default function FriendsListV8() {
       overlays={(
         <>
           <span className={styles.bulkWrap} data-design="V8BulkBar">
-            <BulkBar total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
+            <BulkBar filtered={emptyFiltered} total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
               {selectedIds.size > 1 && canRunBulk(staffRole) ? (
                 <Button variant="secondary" data-qa-open="IAf7j" onClick={() => setBulkOpen(true)}>操作を選択する</Button>
               ) : null}
@@ -1134,7 +1141,7 @@ export default function FriendsListV8() {
       pagination={pager}
     >
       {table}
-    </ListPage>
+    </Layout>
     </KpiValueMotionProvider>
   )
 }

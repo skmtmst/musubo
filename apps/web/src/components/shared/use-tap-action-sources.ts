@@ -29,7 +29,7 @@ export function useTapActionSources(accountId: string | null | undefined, want: 
     }
     if (booking) {
       void Promise.resolve().then(() => bookingApi.listMenus(accountId)).then((res) => {
-        put({ booking: (res.menus ?? []).filter((menu) => menu.is_active).map((menu) => ({ id: menu.id, name: menu.name, note: menu.category_label ?? undefined })) })
+        put({ booking: (res.menus ?? []).filter((menu) => menu.is_active).map((menu) => ({ id: menu.id, name: menu.name, folderId: menu.folder_id ?? null, note: menu.category_label ?? undefined })) })
       }).catch(() => {})
     }
     if (stamp) {

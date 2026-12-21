@@ -1,3 +1,4 @@
+import { protectHqMediaCopy } from '../services/hq-media-readonly.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
 
 import { Hono } from 'hono';
@@ -19,6 +20,7 @@ import { parseCommonVarImpactProof, buildCommonVarImpactProof, isValidScheduleDa
  * タブなので1つのルータにまとめている。
  */
 const contents = new Hono<Env>();
+contents.use('/api/media/*', protectHqMediaCopy);
 export { buildCommonVarImpactProof } from './contents-definition.js';
 export { parseCommonVarImpactProof } from './contents-definition.js';
 export { isValidScheduleDateTime } from './contents-definition.js';

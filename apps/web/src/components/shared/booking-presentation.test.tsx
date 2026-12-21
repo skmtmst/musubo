@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { renderToStaticMarkup } from 'react-dom/server'
+import { Window } from 'happy-dom'
+import postcss from 'postcss'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReservationBoardEntry } from '@line-crm/shared'
@@ -218,4 +221,63 @@ it('縦の担当盤でも重なりの説明に承認待ちを残す', () => {
   expect(within(card).getByTitle('重なり・受付数超過')).toBeTruthy()
   expect(card.getAttribute('aria-description')).toContain('要対応（承認待ち）')
   expect(card.getAttribute('aria-description')).toContain('重なり・受付数超過')
+})
+
+it('現在時刻の線と時刻の札は赤の変数（--color-danger）を使い、重なり順で予約の帯より奥（下）に通す', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-10-23T10:15:00Z'))
+
+  const window = new Window()
+  try {
+    let stateCssText = ''
+    for (const suffix of ['/booking-state.module.css', '/reservation-board.module.css']) {
+      const injected = document.querySelector(`style[data-vite-dev-id$="${suffix}"]`)
+      expect(injected?.textContent).toBeTruthy()
+      const parsed = postcss.parse(injected!.textContent!)
+      parsed.walkAtRules('layer', rule => {
+        if (rule.nodes) rule.replaceWith(...rule.nodes)
+        else rule.remove()
+      })
+      const text = parsed.toString()
+      if (suffix === '/booking-state.module.css') stateCssText = text
+      const sheet = window.document.createElement('style')
+      sheet.textContent = text
+      window.document.head.append(sheet)
+    }
+
+    // 色コード直書きではなく既存の赤の変数 var(--color-danger) を使っていることを検証
+    expect(stateCssText).toContain('color: var(--color-danger)')
+    expect(stateCssText).toContain('border-inline-start: 1px solid var(--color-danger)')
+    expect(stateCssText).toContain('border-block-start: 1px solid var(--color-danger)')
+    expect(stateCssText).toContain('background: var(--color-danger)')
+
+    window.document.documentElement.style.setProperty('--color-danger', '#b91c1c')
+    window.document.documentElement.style.setProperty('--color-canvas', '#ffffff')
+    window.document.documentElement.style.setProperty('--color-on-accent', '#ffffff')
+    window.document.body.innerHTML = renderToStaticMarkup(
+      <ReservationBoard entries={[base]} resources={resources} dates={['2026-10-23']} onOpen={() => {}} />,
+    )
+
+    const nowLine = window.document.querySelector('[data-booking-now]') as HTMLElement
+    const nowPill = nowLine.querySelector('span') as HTMLElement
+    const nowTrack = nowLine.parentElement as HTMLElement
+    const bookingBand = window.document.querySelector('button[data-placement="timeline"]') as HTMLElement
+    const bookingSlot = bookingBand.parentElement as HTMLElement
+
+    expect(nowLine.getAttribute('data-label-position')).toBe('above')
+    expect(window.getComputedStyle(nowLine).color).toBe('#b91c1c')
+    expect(window.getComputedStyle(nowPill).backgroundColor).toBe('#b91c1c')
+
+    // 重なり順：現在時刻の線（z-index: 1）は予約の帯（z-index: 2、不透明背景）より奥にある
+    const nowZ = Number(window.getComputedStyle(nowLine).zIndex)
+    const trackZ = Number(window.getComputedStyle(nowTrack).zIndex)
+    const bookingZ = Number(window.getComputedStyle(bookingSlot).zIndex)
+    expect(nowZ).toBe(1)
+    expect(trackZ).toBe(1)
+    expect(bookingZ).toBeGreaterThan(nowZ)
+    expect(bookingZ).toBeGreaterThan(trackZ)
+    expect(window.getComputedStyle(bookingBand).backgroundColor).toBe('#ffffff')
+  } finally {
+    await window.happyDOM.close()
+  }
 })

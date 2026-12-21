@@ -1,3 +1,6 @@
+import { parseHqInterpolationMappings } from '@line-crm/shared';
+import { StampError } from '../visit-stamps.js';
+import { mapHqInterpolationReferences } from '../../features/interpolation/index.js';
 import type { HqTemplateStatement } from '@line-crm/db';
 import type { HqScenarioDefinition } from '@line-crm/shared';
 import type { HqTemplateResolution } from './contract.js';
@@ -7,7 +10,7 @@ import { parseMessageTemplateDefinition } from './template.js';
 export function parseScenarioDefinition(value: unknown): HqScenarioDefinition {
   const root=value as HqScenarioDefinition;
   if (!root || root.schemaVersion!==1 || !root.scenario || !Array.isArray(root.steps) || root.steps.length<1 || root.steps.length>100) throw new HqTemplateError('INVALID_DEFINITION',422);
-  if (Object.keys(root).some(k=>!['schemaVersion','scenario','steps'].includes(k)) || Object.keys(root.scenario).some(k=>!['name','description'].includes(k))) throw new HqTemplateError('UNSUPPORTED_REFERENCE',422);
+  if (Object.keys(root).some(k=>!['schemaVersion','scenario','steps','interpolationMappings'].includes(k)) || Object.keys(root.scenario).some(k=>!['name','description'].includes(k))) throw new HqTemplateError('UNSUPPORTED_REFERENCE',422);
   const name=boundedText(root.scenario.name), description=root.scenario.description == null ? null : boundedText(root.scenario.description,2000);
   const steps=root.steps.map(step=>{
     if (!step || Object.keys(step).some(k=>!['id','delayMinutes','messageType','messageContent'].includes(k)) || !Number.isSafeInteger(step.delayMinutes) || step.delayMinutes<0 || step.delayMinutes>525600 || !['text','flex'].includes(step.messageType)) throw new HqTemplateError('INVALID_DEFINITION',422);
@@ -16,7 +19,7 @@ export function parseScenarioDefinition(value: unknown): HqScenarioDefinition {
     return {id,delayMinutes:step.delayMinutes,messageType:step.messageType,messageContent};
   });
   if(new Set(steps.map(s=>s.id)).size!==steps.length) throw new HqTemplateError('INVALID_DEFINITION',422);
-  return {schemaVersion:1,scenario:{name,description},steps};
+  return {schemaVersion:1,scenario:{name,description},steps,...(root.interpolationMappings!==undefined?{interpolationMappings:parseHqInterpolationMappings(root.interpolationMappings)}:{})};
 }
 // 下書き全体の内容と使用状況を、書込トランザクション内で照合する。
 const SNAPSHOT_SQL=`SELECT json_object('scenarios',json((SELECT COALESCE(json_group_array(json(row)),'[]') FROM (
@@ -37,6 +40,12 @@ export function inspectScenario(def:HqScenarioDefinition,snapshot:string) {
   if(same.length>1) throw new HqTemplateError('VERSION_CONFLICT',409);
   const row=same[0], safe=!!row && !row.active && !row.published && !row.usage && !row.actions && row.trigger==='manual' && row.mode==='relative' && !row.completion;
   return [{sourceId:'scenario',itemKind:'scenario',name:def.scenario.name,targetId:row?.id??null,expectedRevision:row?JSON.stringify(row):null,duplicate:!!row,allowedModes:row?(safe?['overwrite','alias']:['alias']):['create']}];
+}
+export async function mappedScenarioDefinition(db:D1Database,accountId:string,definition:HqScenarioDefinition) {
+  const owner=await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=?').bind(accountId).first<{tenant_id:string}>();
+  if(!owner)throw new HqTemplateError('FORBIDDEN',403);
+  try{definition=await mapHqInterpolationReferences(db,owner.tenant_id,accountId,definition,definition.interpolationMappings);}catch(error){if(error instanceof StampError)throw new HqTemplateError('REFERENCE_UNAVAILABLE',409);throw error;}
+  return definition;
 }
 export function planScenario(accountId:string,definition:HqScenarioDefinition,snapshot:string,resolutions:readonly HqTemplateResolution[]) {
   const item=inspectScenario(definition,snapshot)[0], selection=resolutions.find(r=>r.sourceId==='scenario');

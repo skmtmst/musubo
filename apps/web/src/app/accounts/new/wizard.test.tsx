@@ -95,6 +95,7 @@ function enterCheckStep() {
   ack('「Webhookの利用」をONにした')
   ack('「Webhookの再送」をONにした')
   ack('「エラーの統計情報」をONにした')
+  nextStep()
   fill('v8-login-channel-id', '2007123456')
   fill('v8-login-channel-secret', 'synthetic-login-secret')
   ack('このLINE公式アカウントをリンクした')
@@ -197,6 +198,9 @@ describe('LINEアカウント作成ウィザード', () => {
     ack('「Webhookの利用」をONにした')
     ack('「Webhookの再送」をONにした')
     ack('「エラーの統計情報」をONにした')
+    // チェックをそろえても自動では進まない。［次のステップ］で進む。
+    expect(document.querySelector('[data-connection-input="3"]')).not.toBeNull()
+    nextStep()
     expect(screen.getByText('LINEログインのチャネルIDとチャネルシークレット', { selector: 'h2' })).toBeTruthy()
     expect(screen.getByText('入力 4 / 4')).toBeTruthy()
     const providerLink = screen.getByRole('link', { name: 'LINE Developersのプロバイダーを開く' })
@@ -228,6 +232,7 @@ describe('LINEアカウント作成ウィザード', () => {
     ack('「Webhookの利用」をONにした')
     ack('「Webhookの再送」をONにした')
     ack('「エラーの統計情報」をONにした')
+    nextStep()
     fill('v8-login-channel-id', '2007123456')
     fill('v8-login-channel-secret', 'synthetic-login-secret')
     const step = () => screen.getByRole('button', { name: '接続を確かめる' }) as HTMLButtonElement

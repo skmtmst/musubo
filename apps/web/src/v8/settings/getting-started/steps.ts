@@ -48,7 +48,7 @@ export const STEP_STATE_LABEL: Record<StepState, string> = {
   unknown: '確かめられません',
 }
 
-export type StepKey = GettingStartedStep['key'] | 'hours' | 'followup' | 'richMenu'
+export type StepKey = GettingStartedStep['key'] | 'hours' | 'followup' | 'richMenu' | 'precheck' | 'bookingSites'
 
 export interface StepResult {
   key: StepKey
@@ -92,16 +92,38 @@ export type StyleSetupProgress = {
   readFailed?: boolean
   bookingExposure?: RestaurantBookingExposure
   richMenuPublished?: boolean
+  /**
+   * 営業時間を手で入れる店（A04）。Google とつないでおらず、事前確認で「Googleビジネスとつながない」と答えた店。
+   * 「営業時間を設定する」の行き先を、予約枠・在庫の「営業時間」にする。
+   */
+  hoursManual?: boolean
+  /**
+   * 事前確認で「グルメサイト・予約サイトとつなぐ」と答えた飲食店（A06）。
+   * 予約枠と在庫の後に「グルメサイトと連携する」を足す。
+   */
+  bookingSitesWanted?: boolean
+  /** 有効な取り込みアドレスがある（A06 の手順1 をとばす）。 */
+  bookingSitesAddress?: boolean
+  /** 公開していない下書きだけがある。 */
+  richMenuDraft?: boolean
+  /** 飲食店：はじめにやることの後の「もっと使いこなす」の行（A08）。読めなかったときは無し。 */
+  moreGuide?: import('@/v8/onboarding/public/more-guide/index').MoreGuideStep[]
   notices?:Array<{message:string;href:string}>
   style: AccountStyle
-  steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu', { complete: boolean | null; reason?: string }>>
+  steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu' | 'precheck' | 'bookingSites', { complete: boolean | null; reason?: string }>>
 }
+
+/** グルメサイト連携の行き先（予約枠・在庫 › 予約経路の連携）。 */
+export const BOOKING_SITES_HREF = '/restaurant-test/inventory?tab=channels'
+
+/** Google とつながない店が営業時間を手で入れる画面（予約枠・在庫の「営業時間」のカード）。 */
+export const MANUAL_HOURS_HREF = '/restaurant-test/inventory#rs-hours-title'
 
 /** 業種の3〜5段は、その設定の実測だけで済みを決める。標準の配信判定は流用しない。 */
 export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountStyle | null, progress?: StyleSetupProgress): StepResult[] {
   if (!style || steps.length === 0) return [...steps]
   if (style === 'standard') return [...steps].map((step, index) => ({ ...step, ordinal: String(index + 1) }))
-  const copy = steps.filter(step => style !== 'restaurant' || !['hours', 'followup', 'richMenu'].includes(step.key)).map((step): StepResult => ['attributes', 'friendAdd', 'scenario'].includes(step.key) && step.state !== 'forbidden'
+  const copy = steps.filter(step => style !== 'restaurant' || !['hours', 'followup', 'richMenu', 'precheck', 'bookingSites'].includes(step.key)).map((step): StepResult => ['attributes', 'friendAdd', 'scenario'].includes(step.key) && step.state !== 'forbidden'
     ? { ...step, state: 'unknown', blockedReason: null, next: '業種の設定状況を確認できませんでした。' }
     : { ...step })
   const replace = (key: keyof StyleSetupProgress['steps'], title: string, sub: string, label: string, href: string, condition: string, instruction: string) => {
@@ -126,7 +148,7 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
       replace('friendAdd', 'コースとメニューを登録する', '予約で受け付ける内容を決める', 'メニュー管理を開く', '/restaurant-test/menu', '予約で受け付けるコースとメニューが登録されている', '予約で受け付けるコースとメニューを登録します。')
       replace('scenario', '予約枠と在庫を設定する', '予約枠と在庫を用意する', '予約枠を開く', '/restaurant-test/inventory', '予約枠と在庫が用意され、受付を確認している', '予約枠と在庫を用意し、予約の受付を確認します。')
       if (copy.length > 0) {
-        const add = (key: 'hours' | 'followup' | 'richMenu', title: string, href: string, condition: string, label = '設定を開く') => {
+        const add = (key: 'hours' | 'followup' | 'richMenu' | 'precheck' | 'bookingSites', title: string, href: string, condition: string, label = '設定を開く') => {
           const result = progress?.style === style ? progress.steps[key] : undefined
           const forbidden = copy.find(step => step.key === 'attributes')?.state === 'forbidden'
           const state: StepState = forbidden ? 'forbidden' : result?.complete === true ? 'done' : result?.complete === false ? 'todo' : 'unknown'
@@ -134,16 +156,28 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
             next: state === 'done' ? '終わっています。設定を見直せます。' : result?.reason?.trim() || `${title}ための設定状況を確認できませんでした。`,
             action: forbidden ? null : { label, href }, blockedReason: forbidden ? '管理者に頼んでください' : null }
           const before = key === 'hours' ? copy.findIndex(item => item.key === 'friendAdd')
-            : key === 'richMenu' ? copy.findIndex(item => item.key === 'attributes')
+            : key === 'precheck' ? copy.findIndex(item => item.key === 'attributes')
             : copy.findIndex(item => item.key === 'firstMessage')
           copy.splice(before < 0 ? copy.length : before, 0, step)
         }
-        /* ③は卓と席の前。実在する「最初のリッチメニューを選ぶ」画面へ案内し、下書きが1つでもあれば済みにする。 */
-        add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')
-        add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
+        /* ②事前確認は LINEアカウントをつなぐ のすぐ後。使うものを4つ答えると済み（A01）。 */
+        add('precheck', '事前確認', '/?guide=precheck', '使うものを4つ答えている', '事前確認に答える')
+        if (progress?.style === style && progress.hoursManual) add('hours', '営業時間を設定する', MANUAL_HOURS_HREF, '予約を受ける曜日と時間が設定されている', '営業時間を開く')
+        else add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
+        /* 事前確認で「グルメサイト・予約サイトとつなぐ」と答えた店だけ、予約枠と在庫の後に足す（A06）。 */
+        if (progress?.style === style && progress.bookingSitesWanted) add('bookingSites', 'グルメサイトと連携する', BOOKING_SITES_HREF, '取り込みアドレスを発行し、予約サイトの通知先に足している', '開く')
         add('followup', 'LINE来店フォローを確認する', '/restaurant-test/line-followup', '選んだ来店フォローの設定を確認している')
+        /* リッチメニューは、メニュー・予約枠などを決めた後（最後の手順の直前）に選ぶ。公開しているメニューがあれば済み（A02）。 */
+        add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューを公開している', 'リッチメニューを選ぶ')
         const firstMessage = copy.find(step => step.key === 'firstMessage')
-        if (firstMessage?.action) firstMessage.action = { ...firstMessage.action, href: '/?guide=firstMessage' }
+        /* 最後の手順は「予約の流れを試す」。自分の LINE で予約を1件通して確かめる（A05）。 */
+        if (firstMessage) {
+          firstMessage.title = BOOKING_TRIAL_TITLE
+          firstMessage.sub = '自分のLINEで予約を1件入れて確かめる'
+          firstMessage.condition = '友だち追加・予約・完了メッセージ・予約台帳の4つを確かめている'
+          if (firstMessage.state !== 'done' && firstMessage.state !== 'forbidden') firstMessage.next = '自分のスマホで友だち追加し、リッチメニューから予約を1件入れてください。'
+        }
+        if (firstMessage?.action) firstMessage.action = { label: '予約の流れを試す', href: '/?guide=firstMessage' }
       }
       break
     case 'lesson':
@@ -324,6 +358,9 @@ function scenarioStep(input: GettingStartedInput): StepResult {
   }
 }
 
+/** 飲食店の最後の手順の名前。ダッシュボードの行の操作名（試す）もこれで見分ける。 */
+export const BOOKING_TRIAL_TITLE = '予約の流れを試す'
+
 /** 最初の1通の判定は V8 の実APIが行う。画面単独の判定では未確認のまま。 */
 function firstMessageStep(input: GettingStartedInput): StepResult {
   const allowed = !isViewer(input.role)
@@ -479,15 +516,16 @@ export function progressHeadline(steps: ReadonlyArray<StepResult>): string {
  * いま止まっている理由。**止まっている段と、権限で進めない段を分けて言う。**
  * 何も無ければ空配列（帯を描かない）。
  */
-export function stoppedReasons(steps: ReadonlyArray<StepResult>): string[] {
+export function stoppedReasons(steps: ReadonlyArray<StepResult>, nextStep?: StepResult): string[] {
   const lines: string[] = []
   const stalled = steps.find((s) => s.state === 'stalled')
-  if (stalled) lines.push(`段${stalled.ordinal}で止まっています。${stalled.next}`)
+  if (nextStep) lines.push(`次は手順${nextStep.ordinal}「${nextStep.title}」です。${nextStep.next}`)
+  else if (stalled) lines.push(`手順${stalled.ordinal}で止まっています。${stalled.next}`)
   const forbidden = steps.filter((s) => s.state === 'forbidden')
   for (const step of forbidden) {
     lines.push(`「${step.title}」は、あなたの権限では進められません。管理者に頼んでください。`)
   }
-  const unknown = steps.filter((s) => s.state === 'unknown')
+  const unknown = steps.filter((s) => s.state === 'unknown' && s.key !== nextStep?.key)
   for (const step of unknown) {
     lines.push(`「${step.title}」は、いまは状況を確認できません。${step.next}`)
   }

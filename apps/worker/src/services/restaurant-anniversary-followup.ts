@@ -3,6 +3,7 @@ import { effectiveAnniversaryMonthDay, parseMonthDay, zonedWallTime } from '@lin
 import { activeTenantLineAccountSql, parseScenarioVersionSteps, type ScenarioVersion } from '@line-crm/db';
 
 import type { ScenarioSourceJob } from '../features/scenarios/source-job-types/index.js';
+import { FOLLOWUP_DATE_FIXED_KEY } from './restaurant-followup-date-field.js';
 
 type Candidate=ScenarioVersion & {store_id:string;line_account_id:string;friend_id:string;line_uid:string;timezone:string;store_name:string;value:string;template_version:number;approved_version_id:string;live_step_id:string;offset_minutes:number;anniversary_time:string};
 const anniversarySql=()=>`SELECT v.*,s.id store_id,s.line_account_id,s.name store_name,s.timezone,f.id friend_id,f.line_platform_user_id line_uid,
@@ -13,7 +14,7 @@ const anniversarySql=()=>`SELECT v.*,s.id store_id,s.line_account_id,s.name stor
  JOIN rt_approval_requests a ON a.id=t.approval_id AND a.status='approved'
  JOIN rt_store_followup_step_bindings b ON b.store_id=s.id AND b.trigger='anniversary_before' AND b.enabled=1
  JOIN friends f ON f.line_account_id=s.line_account_id AND f.is_following=1 AND f.is_hidden=0
- JOIN friend_field_values ff ON ff.friend_id=f.id AND ff.field_id=(SELECT field_id FROM friend_fixed_fields WHERE fixed_key='anniversary')
+ JOIN friend_field_values ff ON ff.friend_id=f.id AND ff.field_id=(SELECT field_id FROM friend_fixed_fields WHERE fixed_key='${FOLLOWUP_DATE_FIXED_KEY}')
  JOIN line_accounts la ON la.id=s.line_account_id AND la.is_active=1 AND la.archived_at IS NULL
 
  WHERE NOT EXISTS(SELECT 1 FROM rt_store_followup_targets ft WHERE ft.store_id=b.store_id AND ft.trigger=b.trigger AND ft.engine!='scenario') AND ${activeTenantLineAccountSql('la.id')} AND t.sending_status='active' AND json_extract(a.payload_json,'$.templateVersion')=t.template_version

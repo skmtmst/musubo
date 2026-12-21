@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ArrowRight, Check, Save, Upload, X } from 'lucide-react'
 import Button from './button'
+import PermissionGatedButton from './permission-gated-button'
 import StickyBar from './sticky-bar'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -127,18 +128,19 @@ it('明示した保存印と印なしの指定は、保存の既定より優先�
   expect(screen.getByRole('button', { name: '保存する' }).querySelectorAll('svg')).toHaveLength(0)
 })
 
-it('入力理由を帯の下段に一度だけ出し、操作の並び・属性・押せない条件を保つ', () => {
+it('入力理由は帯の下段へ増やさず、操作の並び・属性・押せない条件を保つ', () => {
   const activate = vi.fn()
   const { container, rerender } = render(<StickyBar actions={<><Button disabled disabledReason="名前を入れてください">キャンセル</Button><Button variant="primary" disabled disabledReason="名前を入れてください" data-probe="save" onClick={activate}>保存する</Button></>} />)
   const actions = container.querySelector('[data-sticky-actions]')!
   expect(actions.querySelectorAll('button')).toHaveLength(2)
   expect(actions.querySelector('[role="status"]')).toBeNull()
-  expect(screen.getAllByRole('status')).toHaveLength(1)
-  expect(screen.getByRole('status').textContent).toBe('名前を入れてください')
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.queryByText('名前を入れてください')).toBeNull()
   const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
   expect(save.disabled).toBe(true)
   expect(save.dataset.probe).toBe('save')
   expect(save.getAttribute('aria-description')).toBe('名前を入れてください')
+  expect(save.getAttribute('title')).toBe('名前を入れてください')
   fireEvent.click(save); expect(activate).not.toHaveBeenCalled()
   rerender(<StickyBar actions={<Button variant="primary" onClick={activate}>保存する</Button>} />)
   expect(screen.queryByRole('status')).toBeNull()
@@ -152,4 +154,14 @@ it('隠れた操作の入力理由を帯へ取り出さず、権限理由もinli
   expect(button.getAttribute('aria-disabled')).toBe('true')
   fireEvent.focus(button)
   expect(screen.getByRole('tooltip').textContent).toBe('管理者だけが使えます')
+})
+
+it('権限ありの PermissionGatedButton でも入力理由を帯の下へ出さず属性に残す', () => {
+  render(<StickyBar actions={<PermissionGatedButton allowed disabled disabledReason="名前を入力してください。">下書きとして保存</PermissionGatedButton>} />)
+  const draft = screen.getByRole('button', { name: '下書きとして保存' }) as HTMLButtonElement
+  expect(draft.disabled).toBe(true)
+  expect(draft.getAttribute('aria-description')).toBe('名前を入力してください。')
+  expect(draft.title).toBe('名前を入力してください。')
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.queryByText('名前を入力してください。')).toBeNull()
 })

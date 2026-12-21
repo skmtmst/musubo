@@ -163,7 +163,7 @@ describe('新しい送り手の保存・承認のHTTP境界',()=>{
   expect(testDb.raw.prepare('SELECT count(*) n FROM automation_definitions').get()).toEqual({n:0});
  });
  it.each([
-  {trigger:'anniversary_before',timing:{mode:'time',offsetDays:-366,sendAtTime:'10:00'},reason:'記念日の1〜365日前の日数と、00:00〜23:59の時刻を指定してください。'},
+  {trigger:'anniversary_before',timing:{mode:'time',offsetDays:-366,sendAtTime:'10:00'},reason:'誕生日の1〜365日前の日数と、00:00〜23:59の時刻を指定してください。'},
   {trigger:'reservation_24h',timing:{mode:'countdown',offsetMinutes:0},reason:'予約前の時間は1分〜365日で指定してください。'},
   {trigger:'reservation_2h',timing:{mode:'next_day',sendAtTime:'10:00'},reason:'この送り方は日時か、予約の前の時間で指定してください。'},
   {trigger:'post_visit',timing:{mode:'countdown',offsetMinutes:-5},reason:'待つ時間は0以上・365日以内の5分単位で指定してください。'},

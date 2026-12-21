@@ -38,7 +38,7 @@ import HqBillingPage from './page'
 
 const plans: BillingPlanView[] = (['light', 'standard', 'pro'] as const).map((key, index) => ({
   key, name: ['ライト', 'スタンダード', 'プロ'][index], description: '', cta: 'checkout', monthlyYen: 9800 * (index + 1), yearlyYen: 99000 * (index + 1),
-  priceFromStripe: true, yearlyPriceFromStripe: true, monthlyImages: 50, maxStaff: 3, features: [], recommended: key === 'standard',
+  priceFromStripe: true, yearlyPriceFromStripe: true, maxStaff: 3, features: [], recommended: key === 'standard',
   available: true, yearlyAvailable: true, current: false,
 }))
 const summary: BillingSummary = {

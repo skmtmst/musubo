@@ -28,7 +28,7 @@ import { friendNamesOf, normalizeFriendIds } from './trigger-helpers'
 import { WeekdaySelect } from './weekday-select'
 
 export function AutomationFields({
-  isDraft, inputError, name, setName,
+  isDraft, inputError, name, setName, triggerOverlapNotice,
   setInputError, expandedEvents, normalizedEventQuery, eventQuery,
   setEventQuery, triggerEventGroups, matchedEvents, eventType,
   setEventType, representativeIcon, setShowAllEvents, usesKeyword,
@@ -39,6 +39,7 @@ export function AutomationFields({
   scenarios, commonActions, updateAction, tagsLoading,
   tagsFailed,
 }: {
+  triggerOverlapNotice?: ReactNode
   isDraft: boolean
   inputError: { target: string; message: string; } | null
   name: string
@@ -129,6 +130,7 @@ export function AutomationFields({
             </RadioCardGroup></SaveErrorField>
           </div>
         ))}
+        {triggerOverlapNotice}
         {matchedEvents && matchedEvents.length === 0 ? (
           <p className={styles.cardDesc}>合うきっかけがありません。言葉を変えるか、すべてのきっかけから選んでください。</p>
         ) : null}
@@ -185,7 +187,7 @@ export function AutomationFields({
 
       <Card variant="form" gap="normal" aria-label="だれに動かしますか">
         <div className={styles.cardHead}>
-          <h2 className={styles.cardTitle}>だれに動かしますか</h2>
+          <h2 className={styles.cardTitle}>{isDraft ? '3. だれに動かしますか' : 'だれに動かしますか'}</h2>
         </div>
         {unknownCondition ? <Notice tone="warn">{UNKNOWN_CONDITION_REASON}</Notice> : null}
         {conditionUnreadable ? (
@@ -217,20 +219,19 @@ export function AutomationFields({
 
       <Card variant="form" gap="normal" aria-label="何をするか">
         <div className={styles.cardHead}>
-          <h2 className={styles.cardTitle}>{isDraft ? '3. 何をするか' : '何をするか'}</h2>
+          <h2 className={styles.cardTitle}>{isDraft ? '4. 何をするか' : '何をするか'}</h2>
           <p className={styles.cardDesc}>上から順に動きます</p>
         </div>
         <ActionList<ActionDraft> value={actions} onChange = {setActions} readOnly ={!canEdit} idOf={row => String(row.key)} addId="v8-add-action" editingId={editingActionKey === null ? null : String(editingActionKey)}
           titleOf={actionRowDetail} kindOf={row =>actionRowTitle(row.type)} iconOf={row => actionRowIcon(row.type)} quickAddChoiceId="common_action"
           choices={EDITABLE_ACTIONS.map(kind =>{
-            const target= kind.value === 'add_tag' ? { items: tags,key : 'tagId', title: 'タグ'}
-              : kind.value=== 'start_scenario' ?{ items: scenarios, key: 'scenarioId', title: 'シナリオ' }
-              : kind.value === 'common_action' ? { items: commonActions, key: 'commonActionId', title: '共通アクション' } : null
-            return { id: kind.value, label: kind.label, make: () =>(
-                        { ...newActionDraft(), type: kind.value}), picker: target ? {
-              title: `${target.title}を選ぶ`, items: target.items, apply: (row, ids) =>({ ...row, [target.key]: ids[0
-                      ]}
-                ),} : undefined }
+            const target = kind.value === 'add_tag' ? { items: tags, key: 'tagId', title: 'タグ', kind: 'tag' as const }
+              : kind.value === 'start_scenario' ? { items: scenarios, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as const }
+              : kind.value === 'common_action' ? { items: commonActions, key: 'commonActionId', title: '共通アクション', kind: 'common_action' as const } : null
+            return { id: kind.value, label: kind.label, make: () => (
+              { ...newActionDraft(), type: kind.value }), picker: target ? {
+              title: `${target.title}を選ぶ`, kind: target.kind, items: target.items, apply: (row, ids) => ({ ...row, [target.key]: ids[0] }),
+            } : undefined }
           })}
           renderEditor={(row) =>
           <div className={styles.dialogBody}>{row.type === 'add_tag' ? (

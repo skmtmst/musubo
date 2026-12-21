@@ -86,6 +86,8 @@ export interface ManagedFolderControl {
   startAdd: () => void
   startEdit: (folder: Folder) => void
   startDelete: (folder: Folder) => void
+  moveUp?: (folder: Folder) => void
+  moveDown?: (folder: Folder) => void
 }
 
 /** 畳んだフォルダ列を開く窓。既存の保存先と行の操作をそのまま受け取る。 */
@@ -263,6 +265,8 @@ export default function ManagedFolderPanel({
     startAdd,
     startEdit: (folder) => { const index = folders.findIndex((f) => f.id === folder.id); if (index >= 0) actions.rowActions(folder, index).onEdit?.() },
     startDelete: (folder) => { const index = folders.findIndex((f) => f.id === folder.id); if (index >= 0) actions.rowActions(folder, index).onDelete?.() },
+    moveUp: (folder) => { const index = folders.findIndex((f) => f.id === folder.id); if (index >= 0) actions.rowActions(folder, index).onMoveUp?.() },
+    moveDown: (folder) => { const index = folders.findIndex((f) => f.id === folder.id); if (index >= 0) actions.rowActions(folder, index).onMoveDown?.() },
   }))
 
   const rows: FolderPanelRow[] = [

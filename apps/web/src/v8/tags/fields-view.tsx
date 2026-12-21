@@ -43,25 +43,27 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
   const typeNote = host ? '情報欄のひな形を各アカウントへ配れます。種類と差し込みの名前は作ったあと変えられません。別の種類は新しいひな形を作ってください。' : '項目の種類を変えると、入っている値が変わることがあります。種類を変えるときは「移行」で事前に確かめてから変えます。'
   // いつも出す注意は「この画面の説明」の帯に入れる（絵の統括の  も帯1本）。行の操作は「…」の中に見えるので帯に重ねない。
   const typeNoteAsExplanation = Boolean(explanation)
+  const kpiBand = host ? (host.kpis ?? undefined) : (
+    <KpiBand data-design="KPIs" className={styles.kpis}>
+      {kpis.map((kpi) => (
+        <KpiCard
+          key={kpi.title}
+          presentation="band"
+          title={kpi.title}
+          icon={<kpi.icon size={16} aria-hidden="true" />}
+          value={kpi.value}
+          unit={kpi.value == null ? '' : kpi.unit}
+          detail={kpi.detail}
+          help={kpi.help}
+        />
+      ))}
+    </KpiBand>
+  )
   return (
     <>
-      {host?.kpis ?? <KpiBand data-design="KPIs" className={styles.kpis}>
-        {kpis.map((kpi) => (
-          <KpiCard
-            key={kpi.title}
-            presentation="band"
-            title={kpi.title}
-            icon={<kpi.icon size={16} aria-hidden="true" />}
-            value={kpi.value}
-            unit={kpi.value == null ? '' : kpi.unit}
-            detail={kpi.detail}
-            help={kpi.help}
-          />
-        ))}
-      </KpiBand>}
-
       <ListPageBody
         skeleton
+        stats={kpiBand}
         explanation={typeNoteAsExplanation ? typeNote : explanation ? operationHelp : undefined} listHelp={explanation ? undefined : operationHelp}
         folders={<>
           <FolderPanel

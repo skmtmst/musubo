@@ -46,8 +46,13 @@ export interface RestaurantV8Context {
   selectedStoreId: string
   busy: boolean
   /** 書き込み操作の共通処理。成功したら取り直して帯を出す。 */
-  mutate: (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean } | ((message: string) => void)) => Promise<boolean>
+  mutate: (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean; refreshInBackground?: boolean | (() => boolean) } | ((message: string) => void)) => Promise<boolean>
   reload: () => Promise<void>
+  /**
+   * 保存の答えで分かった予約の変化を、読み直しを待たずに表へ反映する。
+   * 来店・退店のように答えに新しい状態と版が入る操作で使う（読み直しは裏で続ける）。
+   */
+  patchReservation?: (id: string, patch: Partial<RestaurantSnapshot['reservations'][number]>) => void
 }
 
 /**
@@ -113,7 +118,7 @@ function EmptySetup() {
   )
 }
 
-export default function RestaurantShell({ initialStoreId = '', boardId, title, description, explanation, query, headAfter, bare = false, layout = 'standard', boundary = true, headSize, templateHeading = false, headingInset, hideSubtitle = false, readOnly, readOnlyNeed, children, renderPage, pendingContent }: {
+export default function RestaurantShell({ initialStoreId = '', boardId, title, description, explanation, query, headAfter, bare = false, pageChrome = true, revision = 0, layout = 'standard', boundary = true, headSize, templateHeading = false, headingInset, hideSubtitle = false, readOnly, readOnlyNeed, children, renderPage, pendingContent }: {
   /** 指定店が存在しない場合は別の店へ切り替えない。 */
   initialStoreId?: string
   /** Pencil の板 ID。外枠へ付ける。 */
@@ -129,6 +134,8 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
    */
   headAfter?: (ctx: RestaurantV8Context | null, storePicker: ReactNode) => ReactNode
   /** 板の頭と検証環境の帯を出さない（電話の予約を入れる  のように画面が自分の頭を持つとき）。 */
+  revision?: number
+  pageChrome?: boolean
   bare?: boolean
   /**
    * 画面ごとの寸法の違い。ledger＝予約台帳（頭が狭い幅で2行に折り返す・店舗の欄が 180）、
@@ -155,8 +162,8 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   renderPage?: (ctx: RestaurantV8Context, heading: ReactNode, notice: ReactNode) => ReactNode
   pendingContent?: ReactNode
 }) {
-  usePageTitle(title)
-  usePageCrumbs([{ label: 'ホーム', href: '/' }])
+  usePageTitle(title, pageChrome)
+  usePageCrumbs([{ label: 'ホーム', href: '/' }], pageChrome)
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
   const [snapshot, setSnapshot] = useState<RestaurantSnapshot | null>(null)
@@ -195,12 +202,30 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       if (ticket === latest.current) setLoading(false)
     }
   }, [selectedAccountId, query, begin, accept, initialStoreId])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [load, revision])
 
-  const mutate = useCallback(async (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean } | ((message: string) => void)) => {
+  const mutating = useRef(false)
+  const mutate = useCallback(async (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean; refreshInBackground?: boolean | (() => boolean) } | ((message: string) => void)) => {
+    if (mutating.current) return false
+    mutating.current = true
     setBusy(true)
+    let releasedEarly = false
     try {
       await action()
+      /* 答えで表を更新できる操作は、ここで操作できる状態に戻し、読み直しは裏で行う（来店・退店の反映待ちをなくす）。 */
+      const background = typeof options === 'function' ? undefined : options
+      if (background && (typeof background.refreshInBackground === 'function' ? background.refreshInBackground() : background.refreshInBackground)) {
+        releasedEarly = true
+        mutating.current = false
+        setBusy(false)
+        if (!background.suppressSuccessToast) notifySaved(success)
+        void load().then((refreshed) => {
+          if (refreshed) return
+          setSavedButUnread(true)
+          background.onRefreshFailure?.()
+        })
+        return true
+      }
       if (typeof options !== 'function' && options?.onCommitted) {
         if (!options.onCommitted()) return true
         setNotice({ tone: 'success', text: '保存しました。最新の表示を読み込んでいます。' })
@@ -222,9 +247,18 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       else setNotice({ tone: 'error', text: message })
       return false
     } finally {
-      setBusy(false)
+      if (!releasedEarly) {
+        mutating.current = false
+        setBusy(false)
+      }
     }
   }, [load, role])
+
+  const patchReservation = useCallback((id: string, patch: Partial<RestaurantSnapshot['reservations'][number]>) => {
+    setSnapshot((current) => current && current.reservations.some((item) => item.id === id)
+      ? { ...current, reservations: current.reservations.map((item) => (item.id === id ? { ...item, ...patch } : item)) }
+      : current)
+  }, [])
 
   const store = useMemo(
     () => (selectedStoreId ? snapshot?.stores.find((item) => item.id === selectedStoreId) || null : null),
@@ -232,13 +266,13 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   )
   const missingRequestedStore = Boolean(snapshot && initialStoreId && selectedStoreId && !store)
   const ctx: RestaurantV8Context | null = snapshot?.organization && !missingRequestedStore
-    ? { tableDefinition, data: snapshot, store, selectedStoreId, busy, mutate, reload: async () => { await load() } }
+    ? { tableDefinition, data: snapshot, store, selectedStoreId, busy, mutate, reload: async () => { await load() }, patchReservation }
     : null
 
   const content = loading && !snapshot ? (
     <div className={styles.panel}><div className={styles.stateBox}><ListState kind="loading" /></div></div>
   ) : loadError !== null && !snapshot?.organization ? (
-    <ListState kind="error" error={loadError} onRetry={() => void load()} />
+    <ListState kind="error" error={loadError} onRetry={() => load()} />
   ) : missingRequestedStore ? (
     <ListState kind="empty" title="指定された店舗を確認できません" description="アカウントと店舗を確かめて、もう一度開いてください。" />
   ) : !ctx ? (
@@ -254,7 +288,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       </SaveErrorField>
     </span>
   ) : null
-  const noticeBand = loadError !== null && snapshot?.organization ? <ListState kind="error" title={savedButUnread ? "保存しましたが、最新の表示を読み込めませんでした" : "最新の表示を読み込めませんでした"} error={loadError} onRetry={()=>void load()}/> : notice ? (
+  const noticeBand = loadError !== null && snapshot?.organization ? <ListState kind="error" title={savedButUnread ? "保存しましたが、最新の表示を読み込めませんでした" : "最新の表示を読み込めませんでした"} error={loadError} onRetry={()=>load()}/> : notice ? (
     <Notice role="status" tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />
   ) : null
 

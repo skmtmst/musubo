@@ -209,8 +209,8 @@ export const detailSurfaceCases = [
     "key": "restaurant-reservations",
     "label": "飲食店の予約台帳",
     "path": "/restaurant-test/reservations?view=list",
-    "kind": "DetailColumns",
-    "selector": "[data-detail-columns] > aside"
+    "kind": "Drawer",
+    "actions": ["tbody tr[data-row-id] >> nth=0"]
   },
   {
     "key": "restaurant-tables",

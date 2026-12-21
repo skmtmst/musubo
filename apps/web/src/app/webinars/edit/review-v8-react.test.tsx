@@ -100,52 +100,49 @@ describe('公開の前に確かめるのV8（XCUNf）', () => {
     vi.clearAllMocks()
   })
 
-  it('板IDと検査の一覧・まとめ・公開ボタンを描く', async () => {
+  it('板IDとまとめ・公開ボタンを描き、公開前の検査の一覧は出さない（C05）', async () => {
     const host = render()
     await act(async () => undefined)
     expect(host.querySelector('[data-design-node="XCUNf"]')).not.toBeNull()
-    expect(host.textContent).toContain('公開前の確認')
-    expect(host.textContent).toContain('1/2')
-    expect(host.textContent).toContain('できた')
-    expect(host.textContent).toContain('まだ')
+    expect(host.textContent).not.toContain('公開前の確認')
+    expect(host.textContent).not.toContain('1/2')
+    expect(host.textContent).not.toContain('ページをテスト')
     expect(host.textContent).toContain('設定のまとめ')
     expect(host.textContent).toContain('この版を公開')
   })
 
-  it('通っていないと公開ボタンを押せない', async () => {
+  it('足りない物があるときは押せるが、押すと理由を赤字で出して公開しない', async () => {
     const host = render()
     await act(async () => undefined)
-    const publish = [...host.querySelectorAll('button')].find((el) => el.textContent === 'この版を公開')
-    expect((publish as HTMLButtonElement).disabled).toBe(true)
+    const publish = [...host.querySelectorAll('button')].find((el) => el.textContent === 'この版を公開') as HTMLButtonElement
+    expect(publish.disabled).toBe(false)
+    await act(async () => { publish.click() })
+    expect(host.textContent).toContain('このままでは公開できません：公開ページを確かめたがまだです。')
     expect(apiMocks.publish).not.toHaveBeenCalled()
   })
 
-  it('ページのテスト後は更新された保存版で公開し、二重クリックを一回にする', async () => {
-    const checks = [{ key: 'page', label: '公開ページ', status: 'passed' }]
-    apiMocks.publishValidation.mockResolvedValueOnce({ data: { version: 4, blockers: [], warnings: [], checks } }).mockResolvedValue({ data: { version: 5, blockers: [], warnings: [], checks } })
-    apiMocks.testPublicPage.mockResolvedValue({ data: { ...EDITOR, version: 5, publicPage: { test: { status: 'passed' } } } })
+  it('そろっていれば今の保存版で公開し、二重クリックを一回にする', async () => {
+    const checks = [{ key: 'video', label: '動画の準備ができている', status: 'passed' }]
+    apiMocks.publishValidation.mockResolvedValue({ data: { version: 4, blockers: [], warnings: [], checks } })
     let reject!: (error: Error) => void
     apiMocks.publish.mockReturnValue(new Promise((_resolve, rejectPromise) => { reject = rejectPromise }))
     const host = render()
     await act(async () => undefined)
     const button = (label: string) => [...host.querySelectorAll('button')].find((element) => element.textContent === label)!
-    await act(async () => { button('ページをテスト').click() })
-    expect(apiMocks.testPublicPage).toHaveBeenCalledWith('webinar-1', 4)
-    await act(async () => { mounted[mounted.length - 1].render(<ReviewPane ctx={webinarEditContext(WEBINAR, { ...EDITOR, version: 5 }, { ctaCount: 2 })} chromeFor={(primary) => ({ ...webinarWizardChrome, footerActions: primary })} />) })
     await act(async () => { button('この版を公開').click(); button('この版を公開').click() })
     expect(apiMocks.publish).toHaveBeenCalledTimes(1)
-    expect(apiMocks.publish).toHaveBeenCalledWith('webinar-1', 5)
+    expect(apiMocks.publish).toHaveBeenCalledWith('webinar-1', 4)
     await act(async () => { reject(new Error('通信切れ')) })
     expect(host.textContent).toContain('公開できませんでした')
     expect((button('この版を公開') as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('現在の補足から未確認のテストと監視の失敗件数を確認できる', async () => {
+  it('現在の補足から監視の失敗件数を確認でき、テストの未確認は出さない', async () => {
     const host = render({ ...EDITOR, monitoring: { ...EDITOR.monitoring, notificationFailures: 2, viewSegmentFailures: 1 } })
     await act(async () => undefined)
     fireEvent.click(host.querySelector('button[aria-label="ウェビナーの編集の説明"]')!)
     const note = host.querySelector('[role="note"]')
-    expect(note?.textContent).toContain('通知のテスト送信・公開ページの確認が終わっていません。')
+    expect(note?.textContent).not.toContain('が終わっていません。')
     expect(note?.textContent).toContain('3件の要確認')
   })
 

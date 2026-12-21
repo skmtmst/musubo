@@ -9,13 +9,15 @@ vi.mock('../services/account-access.js', () => ({
 }));
 
 import { expectedMenuItemOrder } from '@line-crm/shared';
+import { accountFeatureOffExclusionSql, isAccountFeatureEnabled } from '@line-crm/db';
+import { accountFeatureIsEnabled } from '../services/feature-enforcement.js';
 
 const { featureSettings, NEN_SPECIALIZED_FEATURES } = await import('./feature-settings.js');
 
 /** 画面が送るのと同じ、全区分・全項目の完全な並び。deliveryだけ入れ替える。 */
 const FULL_ITEM_ORDER = {
   ...expectedMenuItemOrder(new Set(NEN_SPECIALIZED_FEATURES)),
-  delivery: ['broadcasts', 'scenarios', 'reminders', 'auto-replies', 'friend-add-settings', 'webinars'],
+  delivery: ['broadcasts', 'scenarios', 'reminders', 'auto-replies', 'friend-add-settings', 'inflow', 'webinars'],
 };
 
 function app(role: 'owner' | 'admin' | 'staff' = 'owner') {
@@ -176,6 +178,52 @@ describe('feature settings scope and versioning', () => {
 
     expect(response.status).toBe(403);
     expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('消せない機能（友だち追加URL）は、オフで保存された店でもオンで返し、オフを送っても止めない', async () => {
+    const testDb = createTestD1();
+    try {
+      testDb.raw.prepare('INSERT INTO tenants(id,name,plan_key,plan_status,feature_packs) VALUES(?,?,?,?,?)')
+        .run('tenant-a', '統括', 'standard', 'active', '[]');
+      testDb.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,tenant_id)
+        VALUES('account-1','店舗','channel-1','s','t','tenant-a')`);
+      // 飲食店の初期値で inflow_tracking がオフのまま保存されている店と同じ形の保存。
+      testDb.raw.prepare(`INSERT INTO account_settings(id,line_account_id,key,value)
+        VALUES('bundle','account-1','feature.settings_bundle_v1',?)`)
+        .run(JSON.stringify({ version: 1, data: { features: { inflow_tracking: false, mileage: false } } }));
+      const env = { DB: testDb.db, DEPLOY_ENV: 'test', RESTAURANT_TEST_ENABLED: 'true' };
+
+      // 左メニュー用の見え方：保存がオフでも友だち追加URLは出る。オフにできる機能はオフのまま。
+      const visibility = await app('staff').request('/api/settings/features/visibility?account_id=account-1', {}, env);
+      const visible = await visibility.json() as { data: { features: Record<string, boolean> } };
+      expect(visible.data.features.inflow_tracking).toBe(true);
+      expect(visible.data.features.mileage).toBe(false);
+
+      // 機能設定の読み出しもオン。機能の判定（APIの門）もオン。
+      const loaded = await app().request('/api/settings/features?account_id=account-1', {}, env);
+      const state = await loaded.json() as { data: { features: Record<string, boolean>; featureStates: Record<string, { effectiveEnabled: boolean }> } };
+      expect(state.data.features.inflow_tracking).toBe(true);
+      expect(state.data.featureStates.inflow_tracking.effectiveEnabled).toBe(true);
+      expect(await accountFeatureIsEnabled(testDb.db, 'account-1', 'inflow_tracking')).toBe(true);
+      expect(await isAccountFeatureEnabled(testDb.db, 'account-1', 'inflow_tracking')).toBe(true);
+      expect(accountFeatureOffExclusionSql('line_accounts.id', 'inflow_tracking')).toBe('(0)');
+      // 読み出しだけでは、保存してある値を書き換えない。
+      const untouched = testDb.raw.prepare(`SELECT value FROM account_settings WHERE id = 'bundle'`).get() as { value: string };
+      expect(JSON.parse(untouched.value).data.features.inflow_tracking).toBe(false);
+
+      // 古い画面がオフを送っても、オンで保存する（400 にしない）。
+      const saved = await app().request('/api/settings/features?account_id=account-1', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: 1, reason: 'テスト', features: { inflow_tracking: false } }),
+      }, env);
+      expect(saved.status).toBe(200);
+      const stored = testDb.raw.prepare(`SELECT value FROM account_settings WHERE line_account_id = 'account-1' AND key = 'feature.settings_bundle_v1'`).get() as { value: string };
+      expect(JSON.parse(stored.value).data.features.inflow_tracking).toBe(true);
+      expect(JSON.parse(stored.value).data.features.mileage).toBe(false);
+    } finally {
+      testDb.raw.close();
+    }
   });
 
   it('saves one bundle row and returns 409 to a stale writer', async () => {

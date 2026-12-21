@@ -62,7 +62,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('流入と計測の状態判定と作成時の公開オフ案内', () => {
+describe('友だち追加URLの状態判定と作成時の公開オフ案内', () => {
   it('停止中は stopped、未登録の外部REFは unregistered として計測済と分ける', () => {
     const [stoppedRow] = buildRows([baseRoute({ isActive: false })], [], {
       routes: [{ refCode: 'r1', name: '経路', friendCount: 5, clickCount: 10, latestAt: null }],

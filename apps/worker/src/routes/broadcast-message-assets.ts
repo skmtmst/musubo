@@ -138,6 +138,8 @@ function serialize(row: BroadcastMessageAsset) {
     publishedVersion: Number(row.published_version ?? 0),
     publishedAt: row.published_at ?? null,
     draftRevision: Number(row.draft_revision ?? 0),
+    // 公開を止めたクーポンは、選ぶ窓に出さない（新しく配れない）。
+    couponStoppedAt: row.coupon_stopped_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -178,7 +180,7 @@ function validPublishKey(value: string | null | undefined): value is string {
  */
 function validatePayload(kind: BroadcastMessageAssetKind, payload: unknown): string | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'payload must be an object';
-  return validateAssetPayload(kind, payload as Record<string, unknown>);
+  return validateAssetPayload(kind, payload as Record<string, unknown>,{template:true});
 }
 
 broadcastMessageAssets.get('/api/broadcast-message-assets', async (c) => {

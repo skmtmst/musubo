@@ -139,9 +139,10 @@ describe('カルーセルの欄ごとの誤り', () => {
     expect(screen.queryByRole('button', { name: 'カード1のボタン1を外す' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'ボタンを足す' }))
     expect(screen.getAllByText('ボタンの文字', { exact: true }).length).toBe(2)
-    const labels = screen.getAllByText('押したら', { exact: true })
-    expect(labels.length).toBe(2)
-    for (const label of labels) expect(label.closest('[data-tap-action-columns="3"]')?.children.length).toBe(3)
+    expect(screen.getAllByText('押したときの動き', { exact: true }).length).toBe(2)
+    expect(screen.queryByText('押したら', { exact: true })).toBeNull()
+    expect(screen.queryByText('中身', { exact: true })).toBeNull()
+    for (const n of [1, 2]) expect(screen.getByLabelText(`カード1のボタン${n}の動き`)).toBeTruthy()
     fireEvent.change(screen.getByLabelText('カード1のボタン2の文字'), { target: { value: '残すボタン' } })
     const add = screen.getByRole('button', { name: 'ボタンを足す' }) as HTMLButtonElement
     fireEvent.click(add)
@@ -209,13 +210,18 @@ describe('カルーセルの欄ごとの誤り', () => {
   })
 })
 
-it('空の名前・本文では主保存を止め、本文まで入れると主保存が使える', () => {
+/* 押せる保存（案 A）：空の名前・本文でも押せるが送らない。本文まで入れると「保存できません」は出ない。 */
+it('空の名前・本文でも主保存は押せるが送らず、本文まで入れると「保存できません」を出さない', () => {
   staffRole.value = verifiedStaffRole('owner') as typeof staffRole.value
   render(<Carousel />)
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
-  expect(save.disabled).toBe(true)
+  expect(save.disabled).toBe(false)
+  fireEvent.click(save)
+  expect(calls.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。テンプレート名・カード 1 の本文を入れてください。')
   fillFirst()
   expect(save.disabled).toBe(false)
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
   expect(calls.create).not.toHaveBeenCalled()
 })
 

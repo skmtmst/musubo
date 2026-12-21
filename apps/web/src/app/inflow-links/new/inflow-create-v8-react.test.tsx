@@ -11,7 +11,7 @@ vi.hoisted(() => {
 import NewInflowLinkPage from './page'
 
 /*
- * ★V8-B 流入リンクを作る（Pencil ）の契約。
+ * ★V8-B 友だち追加URLを作る（Pencil ）の契約。
  * テーマを選ぶことなく現役V8を出し、
  * 見本が決めた見出し・4つの段・右の進む順・下の帯が出ることを
  * 実DOMで固定する。
@@ -88,7 +88,7 @@ test('v8 の下では Pencil KMaMk の作る画面に切り替わる', async () 
   await eventually(() => {
     expect(host.querySelector('[data-design-node="KMaMk"]')).toBeTruthy()
   })
-  expect(host.textContent).toContain('流入リンクを作る')
+  expect(host.textContent).toContain('友だち追加URLを作る')
   expect(host.textContent).toContain('どこに置くリンクですか')
   expect(host.textContent).toContain('どの LINE アカウントに入れますか')
   expect(host.textContent).toContain('友だちになったときにすること')

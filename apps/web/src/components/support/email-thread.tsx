@@ -113,6 +113,7 @@ export default function EmailThread({
   threadId,
   onBack,
   onChanged,
+  onOpened,
   customerInfoOpen = false,
   onOpenCustomerInfo,
   onCloseCustomerInfo,
@@ -122,6 +123,8 @@ export default function EmailThread({
   onBack: () => void
   /** 状態や返信で一覧の中身が変わったときに知らせる。 */
   onChanged?: () => void
+  /** 本文の取得が成功して開いた後に通知する。既読保存は呼び出し側が持つ。 */
+  onOpened?: () => void
   customerInfoOpen?: boolean
   onOpenCustomerInfo?: () => void
   /** ★V8：会話の頭の「右の列の出し入れ」で閉じる口。 */
@@ -129,6 +132,8 @@ export default function EmailThread({
 }) {
 
   const [detail, setDetail] = useState<EmailDetail | null>(null)
+  const onOpenedRef = useRef(onOpened); onOpenedRef.current = onOpened
+  useEffect(() => { if (detail?.thread.id === threadId) onOpenedRef.current?.() }, [detail?.thread.id, threadId])
   const [reply, setReply] = useState('')
   /*
     F06: 下書きは会話ごとに保管する。Aへの送信応答を待つ間にBへ移って
@@ -719,9 +724,9 @@ export default function EmailThread({
             <Button variant="primary" type="button" busy={memoSaving} busyLabel="保存中…" onClick={() => saveMemo()} disabled={memoSaving || memoDraft === (detail.thread.notes ?? '')}>保存する</Button>
           </DialogActions>}>
           <label htmlFor="email-internal-memo" className="text-xs font-semibold text-ink-faint">メモ内容</label>
-          <SharedTextArea id="email-internal-memo" value={memoDraft} disabled={memoSaving}
+          <div className="mt-2"><SharedTextArea id="email-internal-memo" value={memoDraft} disabled={memoSaving}
             onChange={(event) => setMemoDraft(event.target.value)} rows={7} autoFocus placeholder="メモを追加"
-            className="mt-2 w-full resize-y rounded-control border border-hairline bg-canvas px-3 py-2 text-sm leading-6 outline-none focus:border-accent focus:ring-2 focus:ring-accent/15" />
+            textSize="body" /></div>
           {memoError && <p className="text-danger mt-1 text-xs">{memoError}</p>}
         </Dialog>
 

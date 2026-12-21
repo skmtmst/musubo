@@ -68,6 +68,23 @@ it('丸卓の座席図も椅子を円周に沿って配置する',()=>{
  expect(chairs).toHaveLength(4)
  expect([...chairs].map(chair=>chair.getAttribute('transform'))).toEqual(expect.arrayContaining([expect.stringContaining('rotate(0 '),expect.stringContaining('rotate(90 '),expect.stringContaining('rotate(180 '),expect.stringContaining('rotate(270 ')]))
 })
+it('四角卓の座席図は指定した側へ椅子を並べ、方向未保存の4人卓は上下の従来配置を保つ',()=>{
+ const rightOnly={...floor,tables:[{...floor.tables[0],shape:'rectangle' as const,width:80,height:80,maxCapacity:3,chairArrangement:'one' as const,chairSide:'right' as const}]}
+ const view=render(<RestaurantFloorMap floor={rightOnly} labels={props.resources} onSelect={props.onSelect} viewport="0 0 500 500" penTableStyle/>)
+ const rightChairs=[...screen.getByRole('button',{name:'T1・2人卓'}).querySelectorAll('rect[class*="chair"]')]
+ expect(rightChairs).toHaveLength(3)
+ expect(rightChairs.every(chair=>Number(chair.getAttribute('x'))>80)).toBe(true)
+ const rightSpans=rightChairs.map(chair=>({top:Number(chair.getAttribute('y')),bottom:Number(chair.getAttribute('y'))+Number(chair.getAttribute('height'))})).sort((a,b)=>a.top-b.top)
+ expect(rightSpans[1].top).toBeGreaterThan(rightSpans[0].bottom)
+ expect(rightSpans[2].top).toBeGreaterThan(rightSpans[1].bottom)
+
+ const legacy={...floor,tables:[{...floor.tables[0],shape:'rectangle' as const,width:80,height:80,maxCapacity:4,chairArrangement:'both' as const}]}
+ view.rerender(<RestaurantFloorMap floor={legacy} labels={props.resources} onSelect={props.onSelect} viewport="0 0 500 500" penTableStyle/>)
+ const legacyChairs=[...screen.getByRole('button',{name:'T1・2人卓'}).querySelectorAll('rect[class*="chair"]')]
+ expect(legacyChairs).toHaveLength(4)
+ expect(legacyChairs.filter(chair=>Number(chair.getAttribute('y'))<0)).toHaveLength(2)
+ expect(legacyChairs.filter(chair=>Number(chair.getAttribute('y'))>80)).toHaveLength(2)
+})
 it('初期表示は卓と設備の全体を含み、保存した配置を変えない',async()=>{
  const wide={...floor,width:660,height:420,fixtures:[{id:'toilet',kind:'toilet' as const,x:16,y:16,width:80,height:60},{id:'kitchen',kind:'kitchen' as const,x:470,y:16,width:170,height:90}],tables:[{...floor.tables[0],x:130,y:110},{...floor.tables[0],id:'t2',x:500,y:190}]}
  const original=JSON.stringify(wide)

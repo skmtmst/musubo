@@ -44,6 +44,12 @@ function chooseDeadline(label: string) {
 }
 
 describe('受信箱の期限と補助操作', () => {
+  it('対応状況は正本の4状態を順に表示する', () => {
+    render(<Panel />)
+    fireEvent.click(screen.getByRole('button', { name: '対応状況で絞り込む' }))
+    expect(screen.getAllByRole('option').map(option => option.textContent?.trim())).toEqual(['すべて', '未対応', '対応中', '保留', '対応済み'])
+  })
+
   it.each([1152, 1440])('幅%dで絞り込み窓を媒体タブの右に置く', async (width) => {
     const previousWidth = window.innerWidth
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
@@ -131,4 +137,22 @@ describe('受信箱の期限と補助操作', () => {
       expect(document.activeElement).toBe(link)
     }
   })
+})
+
+it('絞り込みの中から担当を選ぶ窓は手前に出て、選択を反映する', async () => {
+  function Anchored() {
+    const anchor=useRef<HTMLButtonElement>(null)
+    const [value,setValue]=useState(initial)
+    return <><button ref={anchor}>絞り込みを開く</button><output aria-label="現在の条件">{JSON.stringify(value)}</output><InboxFilterPanel open anchorRef={anchor} value={value} operators={[{id:'operator-a',name:'担当者A'}]} onChange={setValue} onReset={()=>{}} onClose={()=>{}} /></>
+  }
+  render(<Anchored />)
+  const filter=await screen.findByRole('dialog',{name:'絞り込み'})
+  fireEvent.click(within(filter).getByRole('button',{name:'担当者で絞り込む'}))
+  const picker=await screen.findByRole('dialog',{name:/担当者/})
+  const menu=filter.closest('[data-menu-portal]') as HTMLElement
+  const overlay=picker.closest('[role="presentation"]') as HTMLElement
+  await waitFor(()=>expect(Number(overlay.style.zIndex)).toBeGreaterThan(Number(menu.style.zIndex)))
+  fireEvent.click(within(picker).getByRole('radio',{name:'未割り当て'}))
+  fireEvent.click(within(picker).getByRole('button',{name:'選択する'}))
+  expect(JSON.parse(screen.getByLabelText('現在の条件').textContent!).assignee).toBe('unassigned')
 })

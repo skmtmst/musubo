@@ -50,26 +50,8 @@ afterEach(() => {
   cleanup()
 })
 
-describe('PostMediaPickerDialog のアカウント切替・適用連打・押せない理由の制御', () => {
-  it('未選択のあいだ「切り取り位置を確認」が押せない理由を1行出し、選ぶと消える', async () => {
-    fixture.list.mockResolvedValueOnce({
-      success: true,
-      data: { items: [media('photo-a', 'account-1')], total: 1, limit: 20, offset: 0 },
-    })
-
-    render(<PostMediaPickerDialog target="google" accountId="account-1" onClose={vi.fn()} onSelect={vi.fn()} />)
-    await screen.findByText('photo-a.jpg')
-
-    const confirm = screen.getByRole('button', { name: '切り取り位置を確認' }) as HTMLButtonElement
-    expect(confirm.disabled).toBe(true)
-    expect(screen.getByText('画像を選んでください。')).not.toBeNull()
-
-    fireEvent.click(screen.getByRole('radio', { name: /photo-a\.jpg/ }))
-    expect(confirm.disabled).toBe(false)
-    expect(screen.queryByText('画像を選んでください。')).toBeNull()
-  })
-
-  it('アカウントを切り替えると選択とページを1ページ目へ初期化し、前の選択を引き継がない', async () => {
+describe('PostMediaPickerDialog のアカウント切替・連打の制御', () => {
+  it('アカウントを切り替えるとページを1ページ目へ初期化し、前のアカウントの画像を残さない', async () => {
     fixture.list
       .mockResolvedValueOnce({
         success: true,
@@ -93,10 +75,6 @@ describe('PostMediaPickerDialog のアカウント切替・適用連打・押せ
     await screen.findByText('a-page2.jpg')
     expect(fixture.list).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ offset: 20 }))
 
-    fireEvent.click(screen.getByRole('radio', { name: /a-page2\.jpg/ }))
-    const confirm = screen.getByRole('button', { name: '切り取り位置を確認' }) as HTMLButtonElement
-    expect(confirm.disabled).toBe(false)
-
     view.rerender(
       <PostMediaPickerDialog target="google" accountId="account-2" onClose={vi.fn()} onSelect={vi.fn()} />,
     )
@@ -104,17 +82,16 @@ describe('PostMediaPickerDialog のアカウント切替・適用連打・押せ
     expect(screen.queryByText('a-page2.jpg')).toBeNull()
     await screen.findByText('b-page1.jpg')
     expect(fixture.list).toHaveBeenLastCalledWith('account-2', expect.objectContaining({ offset: 0 }))
-    expect((screen.getByRole('button', { name: '切り取り位置を確認' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText('画像を選んでください。')).not.toBeNull()
+    expect((screen.getByRole('button', { name: 'b-page1.jpg を選ぶ' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('適用を連打しても1回しか送らず、適用中のアカウント切替後に古い失敗で新画面を壊さない', async () => {
+  it('タイルを連打しても1回しか送らず、読み込み中のアカウント切替後に古い失敗で新画面を壊さない', async () => {
     const selectReq = deferred<void>()
     const onSelect = vi.fn().mockReturnValueOnce(selectReq.promise)
     fixture.list
       .mockResolvedValueOnce({
         success: true,
-        data: { items: [media('a-1', 'account-1')], total: 1, limit: 20, offset: 0 },
+        data: { items: [media('a-1', 'account-1'), media('a-2', 'account-1')], total: 2, limit: 20, offset: 0 },
       })
       .mockResolvedValueOnce({
         success: true,
@@ -126,11 +103,12 @@ describe('PostMediaPickerDialog のアカウント切替・適用連打・押せ
     )
     await screen.findByText('a-1.jpg')
 
-    fireEvent.click(screen.getByRole('radio', { name: /a-1\.jpg/ }))
-    const confirm = screen.getByRole('button', { name: '切り取り位置を確認' })
-    fireEvent.click(confirm)
-    fireEvent.click(confirm)
+    const tile = screen.getByRole('button', { name: 'a-1.jpg を選ぶ' })
+    fireEvent.click(tile)
+    fireEvent.click(tile)
+    fireEvent.click(screen.getByRole('button', { name: 'a-2.jpg を選ぶ' }))
     expect(onSelect).toHaveBeenCalledTimes(1)
+    expect((screen.getByRole('button', { name: 'a-2.jpg を選ぶ' }) as HTMLButtonElement).disabled).toBe(true)
 
     view.rerender(
       <PostMediaPickerDialog target="instagram" accountId="account-2" onClose={vi.fn()} onSelect={onSelect} />,
@@ -147,6 +125,6 @@ describe('PostMediaPickerDialog のアカウント切替・適用連打・押せ
     })
 
     expect(screen.queryByText(/画像を読み込めませんでした/)).toBeNull()
-    expect(screen.getByText('b-1.jpg')).not.toBeNull()
+    expect((screen.getByRole('button', { name: 'b-1.jpg を選ぶ' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

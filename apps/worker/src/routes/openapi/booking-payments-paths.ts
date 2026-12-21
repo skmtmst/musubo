@@ -140,6 +140,12 @@ export const bookingPaymentsPaths = {
       },
     },
   },
+  '/api/booking/payment-refund-reviews': {get:{
+    tags:['Booking'],summary:'匿名化後の返金の要対応を一覧',
+    description:'owner/admin/staff。所属確認した店舗の未返金残額がある要対応を最大100件返す。支払内部ID・状態・固定コード・金額・通貨のみ。顧客名/領収書/連絡先は返さず、送金や通知は行わない。',
+    parameters:[{name:'account_id',in:'query',required:true,schema:{type:'string'}}],
+    responses:{'200':{description:'data.itemsに要対応の記録'},'400':{description:'店舗指定なし'},'403':{description:'権限なし'},'404':{description:'所属外'}}
+  }},
   '/api/booking/payments/{id}/refund': {
     post: {
       tags: ['Booking'],
@@ -152,9 +158,9 @@ export const bookingPaymentsPaths = {
         { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
       ],
       responses: {
-        '200': { description: '返金済みにした' },
+        '200': { description: '模擬返金を記録。実送金なし' },
         '404': { description: '対象が見つからない' },
-        '409': { description: '支払い済みでない' },
+        '409': { description: '返金不可。匿名化後の返金不能はcustomer_refund_review_requiredで要対応を永続化する' },
       },
     },
   },

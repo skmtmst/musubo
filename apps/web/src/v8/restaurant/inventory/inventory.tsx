@@ -90,6 +90,10 @@ function InventoryTabs({ ctx, tab, onTab, dialog, onDialog, heading, notice }: {
         canGoogle={canManageRole(role)}
         dialog={dialog}
         onDialog={onDialog}
+        onOpenManualHours={() => {
+          window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#rs-hours-title`)
+          onTab('stock')
+        }}
       />
     )
   }

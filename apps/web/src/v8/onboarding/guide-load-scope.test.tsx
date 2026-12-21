@@ -215,21 +215,25 @@ describe('札だけの画面では同じタブの前の読み込みを使う', (
 })
 
 describe('途中からの再開', () => {
-  it('一時停止中は札だけの画面でも札から再開でき、再開したら進み具合を読み直す', async () => {
+  it('一時停止中の札ははじめの設定へ案内し、そこで再開したら進み具合を読み直す', async () => {
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
     reopen('/friends')
-    const resume = await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
+    const chip = await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    expect(chip.getAttribute('href')).toBe('/getting-started')
     expect(net.gettingStarted).toHaveBeenCalledTimes(1)
 
+    reopen('/getting-started')
+    const resume = await screen.findByRole('button', { name: 'はじめの設定 1/5。ガイドを再開する' })
     fireEvent.click(resume)
     await waitFor(() => expect(net.guideSave).toHaveBeenCalledWith('acc-1', expect.objectContaining({ phase: 'active', stepKey: 'attributes' })))
     await waitFor(() => expect(net.gettingStarted).toHaveBeenCalledTimes(2))
     expect(nav.push).toHaveBeenCalledWith('/attributes')
   })
   it('標準スタイルで対象外のhoursのまま一時停止していた場合に再開すると、5項目の未完了段へ移る', async () => {
+    nav.path = '/getting-started'
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'hours', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'hours', procedureIndex: 1 } })
     render(<Shell />)
@@ -239,17 +243,18 @@ describe('途中からの再開', () => {
     expect(nav.push).toHaveBeenCalledWith('/attributes')
   })
 
-  it('ガイド実行中の帯の見出しは標準で「はじめの設定ガイド」、ECでは「開店準備ガイド」を出す', async () => {
+  it('ガイド実行中の案内を標準では「はじめの設定ガイド」、ECでは「開店準備ガイド」と読み上げる（黒い帯は出さない）', async () => {
     nav.path = '/attributes'
     writeGuideEngineState('acc-1', { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'active', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
-    expect(await screen.findByText('はじめの設定ガイド')).toBeTruthy()
-    expect(screen.queryByText('開店準備ガイド')).toBeNull()
+    expect(await screen.findByRole('region', { name: 'はじめの設定ガイド' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '開店準備ガイド' })).toBeNull()
+    expect(document.querySelector('[data-guide-bar]')).toBeNull()
 
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     reopen('/ec-commerce')
-    expect(await screen.findByText('開店準備ガイド')).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '開店準備ガイド' })).toBeTruthy()
   })
 })
 
@@ -313,9 +318,18 @@ describe('読まない人・画面', () => {
     expect(net.gettingStarted).not.toHaveBeenCalled()
   })
 
-  it('統括の画面でも札を出す', async () => {
+  it('統括の画面では、選んでいる店の進み具合を読めていても札を出さず、店の画面へ戻るとまた出す', async () => {
+    function SummaryProbe() {
+      const shared = useSharedGuide()
+      return <p>{shared?.summary ? `進み具合 ${shared.summary.done}/${shared.summary.total}` : '進み具合なし'}</p>
+    }
     nav.path = '/hq'
-    render(<Shell />)
+    const view = render(<GuideHost><SetupChip /><SummaryProbe /></GuideHost>)
+    expect(await screen.findByText('進み具合 1/5')).toBeTruthy()
+    expect(screen.queryByText(/はじめの設定/)).toBeNull()
+    expect(screen.queryByRole('link', { name: /はじめの設定/ })).toBeNull()
+    nav.path = '/tags'
+    view.rerender(<GuideHost><SetupChip /><SummaryProbe /></GuideHost>)
     expect(await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
   })
 })
@@ -406,6 +420,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
   })
 
   it('一時停止中に保存しても、確認中の間に札から再開できる', async () => {
+    nav.path = '/getting-started'
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
@@ -419,6 +434,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
   })
 
   it('一時停止中に読み直しが失敗しても、札から読み直して再開できる', async () => {
+    nav.path = '/getting-started'
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
@@ -455,6 +471,7 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
 
 describe('失敗の札から再開する時は、読み直しの成功を待つ', () => {
   async function pausedAndFailed() {
+    nav.path = '/getting-started'
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
@@ -554,6 +571,7 @@ describe('進み具合に関わる保存の時だけ札を変える', () => {
   })
 
   it('一時停止中に関わる保存をしても、確認中の札から再開できる', async () => {
+    nav.path = '/getting-started'
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
@@ -565,6 +583,7 @@ describe('進み具合に関わる保存の時だけ札を変える', () => {
   })
 
   it('一時停止中に関係の無い保存をしても、再開のボタンと数はそのまま', async () => {
+    nav.path = '/getting-started'
     writeGuideEngineState('acc-1', { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)

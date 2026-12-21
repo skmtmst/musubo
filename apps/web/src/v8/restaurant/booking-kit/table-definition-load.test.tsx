@@ -112,3 +112,20 @@ it('店舗の選択を確認できなくても全体情報は残し、選択後�
   await waitFor(() => expect(fx.reservationsDay).toHaveBeenCalledWith('account-1', 'store-2', expect.any(String)))
   expect(h.result.current.error).toBeNull()
 })
+
+it('アカウントを切り替えた最初の描画から、店舗確認は未完了になる', async () => {
+  fx.snapshot.mockResolvedValue({ data: snap() })
+  const seen: Array<{ account: string; settled: boolean | undefined }> = []
+  const hook = renderHook(({ account }) => {
+    const data = useStoreToday(account)
+    seen.push({ account, settled: data.settled })
+    return data
+  }, { initialProps: { account: 'account-1' } })
+  await waitFor(() => expect(hook.result.current.settled).toBe(true))
+  const pending = deferred<{ data: RestaurantSnapshot }>()
+  fx.snapshot.mockReturnValue(pending.promise)
+  hook.rerender({ account: 'account-2' })
+  expect(seen.find(row => row.account === 'account-2')?.settled).toBe(false)
+  await act(async () => { pending.resolve({ data: snap('account-2') }) })
+  await waitFor(() => expect(hook.result.current.settled).toBe(true))
+})

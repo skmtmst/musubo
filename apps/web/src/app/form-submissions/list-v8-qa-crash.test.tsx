@@ -9,7 +9,7 @@
  * 未割り当て口は配列で返す契約だが、配列でない応答が来ても
  * 一覧を空にして描く（`[...forms]` で落とさない）。
  */
-import { fireEvent } from '@testing-library/react';
+import { fireEvent, within } from '@testing-library/react';
 import React,{ act } from 'react';
 import { createRoot,type Root } from 'react-dom/client';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
@@ -390,7 +390,7 @@ describe('V8 サクサク感 A・B', () => {
     expect(order()[2]).toContain('受付中')
     expect(swapOrderCalls.length).toBe(1)
     const readsBefore = folderListCalls
-    await act(async () => { fireEvent.change(host.querySelector('input[placeholder="フォーム名・質問文"]')!, { target: { value: '来店' } }) })
+    await act(async () => { fireEvent.change(within(host).getByRole('searchbox', { name: 'フォーム名・質問文で探す' }), { target: { value: '来店' } }) })
     await flush()
     expect(folderListCalls).toBeGreaterThan(readsBefore)
     expect(order()[1]).toContain('準備中')

@@ -1,12 +1,14 @@
-/** LINE に送る4つの画面への動き。選択先のIDは店に属するものを渡す。 */
+/** LINE に送る5つの画面への動き。選択先のIDは店に属するものを渡す。 */
 export type LiffAction =
   | { kind: 'booking'; menuId?: string }
   | { kind: 'booking_history' }
   | { kind: 'form'; formId: string }
-  | { kind: 'visit_stamp'; cardId?: string };
+  | { kind: 'visit_stamp'; cardId?: string }
+  /** お客さまのクーポン一覧。couponId があればその詳細。 */
+  | { kind: 'coupon'; couponId?: string };
 
 export function isLiffActionKind(kind: unknown): kind is LiffAction['kind'] {
-  return ['booking', 'booking_history', 'form', 'visit_stamp'].includes(String(kind));
+  return ['booking', 'booking_history', 'form', 'visit_stamp', 'coupon'].includes(String(kind));
 }
 
 function identifier(id: string): string {
@@ -25,6 +27,10 @@ function actionQuery(action: LiffAction, allowEmptyForm = false): URLSearchParam
     case 'visit_stamp':
       params.set('page', 'visit-stamps');
       if (action.cardId) params.set('card', identifier(action.cardId));
+      break;
+    case 'coupon':
+      params.set('page', 'coupons');
+      if (action.couponId) params.set('couponId', identifier(action.couponId));
       break;
     default: throw new Error('INVALID_LIFF_ACTION_KIND');
   }
@@ -65,6 +71,10 @@ function fromQuery(params: URLSearchParams, allowEmptyForm = false): LiffAction 
   if (page === 'visit-stamps') {
     const cardId = params.get('card') ?? params.get('cardId');
     return { kind: 'visit_stamp', ...(cardId ? { cardId: identifier(cardId) } : {}) };
+  }
+  if (page === 'coupons') {
+    const couponId = params.get('couponId');
+    return { kind: 'coupon', ...(couponId ? { couponId: identifier(couponId) } : {}) };
   }
   return null;
 }

@@ -327,4 +327,16 @@ export const INHERITED_FONT_STATE_TARGETS = [
       ? json({ success: true, data: { externalScannerEnabled: true, scannerName: 'ClamAV', maxFileSizeMb: 20 } })
       : null,
   },
+  /* LINEとつなぐ：2段目（LINE接続） */
+  {
+    id: 'accounts-new-connect',
+    route: '/accounts/new',
+    afterOpen: async (page) => {
+      await page.getByRole('group', { name: 'お店のLINE公式アカウントはありますか？' }).getByRole('radio', { name: 'はい' }).check()
+      await page.getByRole('group', { name: 'いまの友だちを、musuboでもそのまま使いますか？' }).getByRole('radio', { name: 'いいえ' }).check()
+      await page.getByRole('group', { name: 'LINEの配信ツールを、ほかに使っていますか？' }).getByRole('radio', { name: 'いいえ' }).check()
+      await page.getByRole('button', { name: 'LINE接続へ進む', exact: true }).click()
+      await page.locator('[data-connection-input="1"]').waitFor({ timeout: 10000 })
+    },
+  },
 ]

@@ -1,15 +1,17 @@
 'use client'
 
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import Button from '@/components/shared/button'
+import { PreviewFirst } from './preview-first'
 import styles from './page-templates.module.css'
 import detailStyles from '@/components/shared/detail-content.module.css'
 
 /** 詳細の本文と補助欄。狭い板では補助欄を畳み、操作は開いて使う。 */
-export function DetailColumns({ children, aside, asideLabel, expanded, onExpandedChange, presentation, variant, toggleLabel, showToggle = true, asideLayout }: {
+export function DetailColumns({ children, aside, preview, asideLabel, expanded, onExpandedChange, presentation, variant, toggleLabel, showToggle = true, asideLayout }: {
   asideLayout?: 'detail'
   variant?: 'restaurant-inventory' | 'restaurant-tables' | 'restaurant-ledger' | 'analysis-history' | 'style-dashboard' | 'style-roster' | 'followup-editor'
   children: ReactNode
+  preview?: ReactNode
   aside: ReactNode
   asideLabel: string
   expanded: boolean
@@ -20,11 +22,33 @@ export function DetailColumns({ children, aside, asideLabel, expanded, onExpande
   presentation?: 'card' | 'notification' | 'analysis'
 }) {
   const asideId = useId()
-  return <div className={styles.detailColumns} data-detail-columns={variant} data-presentation={presentation} data-has-aside={aside ? true : undefined}>
-    {aside && showToggle ? <div className={styles.detailColumnToggle}>
-      <Button aria-expanded={expanded} aria-controls={asideId} onClick={() => onExpandedChange(!expanded)}>{toggleLabel ?? asideLabel}</Button>
+  const hasAside = Boolean(preview || aside)
+  const asideRef = useRef<HTMLElement>(null)
+  const toggleRef = useRef<HTMLDivElement>(null)
+  const scrollFrame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), [])
+  const toggle = () => {
+    cancelAnimationFrame(scrollFrame.current)
+    const opening = !expanded
+    onExpandedChange(opening)
+    if (!opening) return
+    // 狭幅の入口を利用者が開いたときだけ。開閉と共通倍率が描かれた後に位置を合わせる。
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = requestAnimationFrame(() => {
+        if (!toggleRef.current || getComputedStyle(toggleRef.current).display === 'none') return
+        const aside = asideRef.current
+        const phone = aside?.querySelector<HTMLElement>('[data-line-preview-part="device-frame"]')
+        if (!aside || !phone) return
+        const rect = phone.getBoundingClientRect()
+        if (rect.width > 0 && (rect.top < 0 || rect.bottom > window.innerHeight)) aside.scrollIntoView({ block: 'start', behavior: 'instant' })
+      })
+    })
+  }
+  return <div className={styles.detailColumns} data-detail-columns={variant} data-presentation={presentation} data-has-aside={hasAside || undefined}>
+    {hasAside && showToggle ? <div ref={toggleRef} className={styles.detailColumnToggle}>
+      <Button aria-expanded={expanded} aria-controls={asideId} onClick={toggle}>{toggleLabel ?? asideLabel}</Button>
     </div> : null}
     <div className={styles.detailColumnMain}>{children}</div>
-    {aside ? <aside id={asideId} className={`${styles.detailColumnAside} ${detailStyles.surface}`} aria-label={asideLabel} data-expanded={expanded || undefined} data-detail-layout={asideLayout}>{aside}</aside> : null}
+    {hasAside ? <aside ref={asideRef} id={asideId} className={`${styles.detailColumnAside} ${detailStyles.surface}`} aria-label={asideLabel} data-expanded={expanded || undefined} data-detail-layout={asideLayout}><PreviewFirst preview={preview}>{aside}</PreviewFirst></aside> : null}
   </div>
 }

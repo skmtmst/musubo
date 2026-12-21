@@ -21,7 +21,50 @@ export default function scanOwnerRules() {
     }
     return parts.join(' > ')
   }
-  const add = (kind, el, measure, text = '', other) => findings.push({kind,target:selector(el),text:text.replace(/\s+/g,' ').slice(0,120),measure,...(other?{other:selector(other)}:{})})
+  const words = value => (value ?? '').trim().replace(/\s+/g, ' ')
+  const accessibleName = el => words(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')?.split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' '))
+  const namedTarget = el => {
+    const testId = el.getAttribute('data-testid')
+    if (testId) return ['testid', testId]
+    const name = accessibleName(el)
+    return name ? ['name', el.tagName, el.getAttribute('role'), name] : null
+  }
+  let visibleElements
+  const allVisible = () => visibleElements ??= [...document.querySelectorAll('*')].filter(visible)
+  let comparisonAmbiguous = false
+  const unique = (el, candidates, key) => {
+    const value = key(el)
+    const count = value ? candidates.filter(candidate => JSON.stringify(key(candidate)) === JSON.stringify(value)).length : 0
+    comparisonAmbiguous ||= count > 1
+    return count === 1 ? value : null
+  }
+  const comparisonKey = (kind, el, other) => {
+    let target
+    if (kind === 'heading-primary-count' || kind === 'heading-secondary-count') {
+      // 見出しの検出範囲rootと同じ範囲で候補を数える。外の窓の見出しは別対象。
+      const title = actions => words(actions.closest('[data-template-region="heading"]')?.querySelector('h1,h2,[data-page-title]')?.textContent)
+      target = unique(el, [...root.querySelectorAll('[data-page-heading-actions]')].filter(visible), actions => title(actions) ? ['heading-actions', title(actions)] : null)
+    } else if (kind === 'table-unused-space') {
+      // 全文を使い、同じ文の別行・別表や正常な行も含めて重複を拒む。
+      const candidates = [...root.querySelectorAll('table *,[role="table"] *')].filter(node => visible(node) && css(node).textOverflow === 'ellipsis')
+      target = unique(el, candidates, node => words(node.textContent) ? ['table-clipped-text', words(node.textContent)] : null)
+    } else if (['shadow-clip', 'scroll-window-clip', 'boxclip', 'card-control-overflow'].includes(kind)) {
+      target = unique(el, allVisible(), namedTarget)
+      // 切り抜く側も同じ物と確認する。名前のない任意の祖先は推測しない。
+      if (target && other) {
+        const clip = unique(other, allVisible(), namedTarget)
+          ?? (other === el.parentElement && el.matches('[role="dialog"],[role="alertdialog"]') && other.matches('[role="presentation"]') ? ['dialog-container', target] : null)
+        target = clip ? [target, 'clipped-by', clip] : null
+      }
+    } else return undefined
+    return target ? JSON.stringify(target) : null
+  }
+  const add = (kind, el, measure, text = '', other) => {
+    comparisonAmbiguous = false
+    const key = comparisonKey(kind, el, other)
+    findings.push({ kind, target: selector(el), text: text.replace(/\s+/g, ' ').slice(0, 120), measure,
+      ...(other ? { other: selector(other) } : {}), ...(key !== undefined ? { comparisonKey: key, ...(comparisonAmbiguous ? { comparisonAmbiguous: true } : {}) } : {}) })
+  }
   const hasBorder = c => ['Top','Right','Bottom','Left'].every(side => c[`border${side}Style`] !== 'none' && parseFloat(c[`border${side}Width`]) > 0) || c.boxShadow !== 'none'
   // 小窓・吹き出し・通知はmainの外へ描かれる。面の検査はその口にも届かせる。
   const portals = [...document.querySelectorAll('[role="dialog"],[role="tooltip"],[aria-label="知らせ"]')]
@@ -59,6 +102,11 @@ export default function scanOwnerRules() {
       const ring = Math.max(0, parseFloat(c.outlineWidth) + (parseFloat(c.outlineOffset) || 0))
       for (const side of Object.keys(out)) out[side] = Math.max(out[side], ring)
     }
+    // 影・輪はCSS px、外枠は画面座標。zoom/scaleの倍率を合わせてから比べる。
+    const rect = el.getBoundingClientRect()
+    const sx = el.offsetWidth ? rect.width / el.offsetWidth : 1
+    const sy = el.offsetHeight ? rect.height / el.offsetHeight : 1
+    out.left *= sx; out.right *= sx; out.top *= sy; out.bottom *= sy
     return out
   }
   const checkedScrollWindows = new Set()
@@ -87,10 +135,14 @@ export default function scanOwnerRules() {
       }
       const scrollX = !stickyX && ['auto','scroll'].includes(pc.overflowX) && p.scrollWidth > p.clientWidth
       const scrollY = !stickyY && ['auto','scroll'].includes(pc.overflowY) && p.scrollHeight > p.clientHeight
-      const q = p.getBoundingClientRect(), edge = {
-        left: q.left + p.clientLeft - (scrollX ? p.scrollLeft : 0), top: q.top + p.clientTop - (scrollY ? p.scrollTop : 0),
-        right: q.left + p.clientLeft - (scrollX ? p.scrollLeft : 0) + (scrollX ? p.scrollWidth : p.clientWidth),
-        bottom: q.top + p.clientTop - (scrollY ? p.scrollTop : 0) + (scrollY ? p.scrollHeight : p.clientHeight),
+      const q = p.getBoundingClientRect()
+      const px = p.offsetWidth ? q.width / p.offsetWidth : 1
+      const py = p.offsetHeight ? q.height / p.offsetHeight : 1
+      const edge = {
+        left: q.left + (p.clientLeft - (scrollX ? p.scrollLeft : 0)) * px,
+        top: q.top + (p.clientTop - (scrollY ? p.scrollTop : 0)) * py,
+        right: q.left + (p.clientLeft - (scrollX ? p.scrollLeft : 0) + (scrollX ? p.scrollWidth : p.clientWidth)) * px,
+        bottom: q.top + (p.clientTop - (scrollY ? p.scrollTop : 0) + (scrollY ? p.scrollHeight : p.clientHeight)) * py,
       }
       const cut = {
         left: clipsX ? clipPixels(edge.left - (r.left - out.left)) : 0,
@@ -279,8 +331,11 @@ export default function scanOwnerRules() {
     const primary = controls.filter(el => el.dataset.variant === 'primary')
     const secondary = controls.filter(el => el.dataset.variant !== 'primary' && el.getAttribute('aria-haspopup') !== 'menu')
     if (primary.length > 1) add('heading-primary-count', actions, { count: primary.length })
-    if (secondary.length > 1) add('heading-secondary-count', actions, { count: secondary.length })
-    for (const el of secondary) if (el.dataset.variant && el.dataset.variant !== 'text') add('heading-secondary-style', el, { count: 1 })
+    // E15承認済みの友だち4タブだけ、共通型の明示口で副ボタンを最大2つ出す。
+    const friendsButtons = actions.dataset.headingActionsPresentation === 'buttons'
+      && heading.closest('[data-page-template="list"][data-template-layout="friends"]')
+    if (secondary.length > (friendsButtons ? 2 : 1)) add('heading-secondary-count', actions, { count: secondary.length })
+    for (const el of secondary) if (el.dataset.variant && el.dataset.variant !== (friendsButtons ? 'secondary' : 'text')) add('heading-secondary-style', el, { count: 1 })
   }
   for (const body of root.querySelectorAll('[data-list-folders]')) {
     const frame = body.closest('[data-page-template]')
@@ -291,7 +346,9 @@ export default function scanOwnerRules() {
       if (!/作る|つくる|新規|追加/.test(el.textContent) || el.closest('table,[role="dialog"],[data-shared-part="sticky-bar"],[data-design-part="card"]')) continue
       const correct = frame.dataset.listCreatePlacement === 'heading' || !folders
         ? el.closest('[data-template-region="heading"]')
-        : rail ? rail.contains(el) : el.closest('[data-template-region="toolbar"]')
+        : frame.dataset.listCreatePlacement === 'narrow-heading'
+          ? rail ? rail.contains(el) : el.closest('[data-template-region="heading"]')
+          : rail ? rail.contains(el) : el.closest('[data-template-region="toolbar"]')
       if (!correct) add('create-action-placement', el, { folders: Number(folders), rail: Number(Boolean(rail)) })
     }
   }

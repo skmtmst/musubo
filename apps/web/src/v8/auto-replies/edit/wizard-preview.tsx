@@ -1,8 +1,13 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { CardHeader } from '@/components/shared/card';
 import Checkbox from '@/components/shared/checkbox';
 import { emptyValue } from '@/components/shared/empty-value';
+import type { InsertTokenNames } from '@/components/shared/insert-tokens';
 import LinePreview,{ LinePreviewMessage } from '@/components/shared/line-preview';
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import { CreatePreviewNote,CreateSummaryCard } from '@/components/templates/create-parts';
@@ -24,7 +29,7 @@ type RenderWizardPreviewContext = {
   dryRun: AutoReplyDryRunResult | null
   form: WizardForm
   imageContent: { originalContentUrl: string; previewImageUrl: string; } | null
-  isActive: boolean
+  isActive: boolean | null
   matchedLast28Days: number | null
   myIndex: number
   myPositionLabel: string
@@ -35,10 +40,11 @@ type RenderWizardPreviewContext = {
   setAcknowledged: Dispatch<SetStateAction<Set<string>>>
   step: WizardStep
   testMessage: string
+  tokenNames?: InsertTokenNames
   triggerSamples: { text: string; hit: boolean; }[]
 }
 
-export function renderWizardPreview({ conflictsReadable = true, acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged, step, testMessage, triggerSamples }: RenderWizardPreviewContext, withPhone: boolean) {
+export function renderWizardPreview({ conflictsReadable = true, acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged, step, testMessage, tokenNames, triggerSamples }: RenderWizardPreviewContext, withPhone: boolean) {
   const safeTriggerSamples = Array.isArray(triggerSamples) ? triggerSamples : []
   const firstSampleText = safeTriggerSamples[0]?.text ?? ''
   const validMatched28 = typeof matchedLast28Days === 'number' && Number.isInteger(matchedLast28Days) && matchedLast28Days >= 0
@@ -56,7 +62,13 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
 
           {step === 'trigger' && (
             <>
-              <CreateSummaryCard
+              <PreviewFirst preview={<>{withPhone ? <LinePreview accountName={previewAccountName}>
+                <div className={styles.talkStack}>
+                  <LinePreviewMessage direction="outgoing" accountName={previewAccountName} avatar={null} time="">
+                    {firstSampleText}
+                  </LinePreviewMessage>
+                </div>
+              </LinePreview> : null}</>}><CreateSummaryCard
                 title="過去28日で当たった数"
                 leading={<>
                   <p className={styles.countRow} aria-label="当たった受信（過去28日）">
@@ -70,19 +82,27 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
                   value: <span className={sample.hit ? styles.sampleHit : styles.sampleMiss}>{sample.hit ? '当たる' : '当たらない'}</span>,
                 }))}
               />
-              {withPhone ? <LinePreview accountName={previewAccountName}>
-                <div className={styles.talkStack}>
-                  <LinePreviewMessage direction="outgoing" accountName={previewAccountName} avatar={null} time="">
-                    {firstSampleText}
-                  </LinePreviewMessage>
-                </div>
-              </LinePreview> : null}
+              </PreviewFirst>
             </>
           )}
 
           {step === 'response' && (
             <>
-              <CreateSummaryCard
+              <PreviewFirst preview={<>{withPhone ? <LinePreview accountName={previewAccountName}>
+                <div className={styles.talkStack}>
+                  <LinePreviewMessage direction="outgoing" accountName={previewAccountName} avatar={null} time="">{firstSampleText}</LinePreviewMessage>
+                  {form.mode === 'inline-image' && imageContent ? (
+                    <img
+                      src={imageContent.previewImageUrl}
+                      alt="返信画像のプレビュー"
+                      className={styles.bubbleIn}
+                      style={{ padding: 0, overflow: 'hidden' }}
+                    />
+                  ) : (
+                    <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="" tokenNames={tokenNames}>{replyPreviewText}</LinePreviewMessage>
+                  )}
+                </div>
+              </LinePreview> : null}</>}><CreateSummaryCard
                 title="送るものの確認"
                 rows={[
                   { label: '返すもの', value: form.mode === 'silent' ? '返信しない'
@@ -95,28 +115,30 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
                     ? [{ label: '差し込み', value: insertedLabels(form.responseContent).map(label => label === '名前' ? '名前（取れないときは空欄）' : label).join('・') }] : []),
                 ]}
               />
-              {withPhone ? <LinePreview accountName={previewAccountName}>
-                <div className={styles.talkStack}>
-                  <LinePreviewMessage direction="outgoing" accountName={previewAccountName} avatar={null} time="">{firstSampleText}</LinePreviewMessage>
-                  {form.mode === 'inline-image' && imageContent ? (
-                    <img
-                      src={imageContent.previewImageUrl}
-                      alt="返信画像のプレビュー"
-                      className={styles.bubbleIn}
-                      style={{ padding: 0, overflow: 'hidden' }}
-                    />
-                  ) : (
-                    <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="">{replyPreviewText}</LinePreviewMessage>
-                  )}
-                </div>
-              </LinePreview> : null}
+              </PreviewFirst>
             </>
           )}
 
           {step === 'priority' && (
             <>
               {/* 絵 Guoye：重なりを1件ずつ確かめる（クリーム地）→ 重なりの確認（行3つ）。 */}
-              <section className={styles.conflictCard} aria-label="重なりを1件ずつ確かめる">
+              <PreviewFirst preview={<>{withPhone ? <LinePreview accountName={previewAccountName}>
+                <div className={styles.talkStack}>
+                  {testMessage.trim() ? <p className={styles.bubbleIn}>{testMessage.trim()}</p> : null}
+                  {!(conflictsReadable && dryRun && !dryRun.draftWon && !dryRun.winner) ? (
+                    <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="" tokenNames={tokenNames}>
+                      {(conflictsReadable && dryRun?.winner ? (dryRun.winner.responseType === 'text' ? dryRun.winner.responseContent : contentExcerpt(dryRun.winner.responseType, dryRun.winner.responseContent, 160)) : '') || replyPreviewText}
+                    </LinePreviewMessage>
+                  ) : null}
+                  {!conflictsReadable ? <p className={styles.bubbleMeta}>設定した返信のプレビューです</p> : dryRun && !dryRun.draftWon && !dryRun.winner ? (
+                    <p className={styles.bubbleMeta}>どのルールにも当たりませんでした</p>
+                  ) : dryRun?.winner && dryRun.winner.autoReplyId !== autoReplyId ? (
+                    <p className={styles.bubbleMeta}>「{dryRun.winner.name}」が返します</p>
+                  ) : (
+                    <p className={styles.bubbleMeta}>このルールが返します</p>
+                  )}
+                </div>
+              </LinePreview> : null}</>}><section className={styles.conflictCard} aria-label="重なりを1件ずつ確かめる">
                 <CardHeader size="stacked" title={<>重なりを1件ずつ確かめる</>} />
                 <p className={styles.conflictDesc}>{conflictsReadable ? 'すべてにチェックを付けるまで、⑤で有効にできません。' : '確認結果は表示できません。'}</p>
                 {!conflictsReadable ? <p className={styles.conflictDesc}>{emptyValue('unknown')}</p> : conflicts.length === 0 ? (
@@ -170,39 +192,23 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
                   { label: '試した結果', value: !conflictsReadable ? emptyValue('unknown') : dryRun ? (dryRun.draftWon ? 'このルールが返す' : dryRun.winner ? '見送り' : 'どのルールにも該当なし') : 'まだ試していません' },
                 ]}
               />
-              {withPhone ? <LinePreview accountName={previewAccountName}>
-                <div className={styles.talkStack}>
-                  {testMessage.trim() ? <p className={styles.bubbleIn}>{testMessage.trim()}</p> : null}
-                  {!(conflictsReadable && dryRun && !dryRun.draftWon && !dryRun.winner) ? (
-                    <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="">
-                      {(conflictsReadable && dryRun?.winner?.responseContent) || replyPreviewText}
-                    </LinePreviewMessage>
-                  ) : null}
-                  {!conflictsReadable ? <p className={styles.bubbleMeta}>設定した返信のプレビューです</p> : dryRun && !dryRun.draftWon && !dryRun.winner ? (
-                    <p className={styles.bubbleMeta}>どのルールにも当たりませんでした</p>
-                  ) : dryRun?.winner && dryRun.winner.autoReplyId !== autoReplyId ? (
-                    <p className={styles.bubbleMeta}>「{dryRun.winner.name}」が返します</p>
-                  ) : (
-                    <p className={styles.bubbleMeta}>このルールが返します</p>
-                  )}
-                </div>
-              </LinePreview> : null}
+              </PreviewFirst>
             </>
           )}
 
           {step === 'confirm' && (
             <>
-              <CreateSummaryCard rows={[
-                { label: '状態', value: isActive ? '有効のまま更新' : '停止中 → 有効にする' },
+              <PreviewFirst preview={<>{withPhone ? <LinePreview accountName={previewAccountName}>
+                <div className={styles.talkStack}>
+                  <LinePreviewMessage direction="outgoing" accountName={previewAccountName} avatar={null} time="">{firstSampleText}</LinePreviewMessage>
+                  <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="" tokenNames={tokenNames}>{replyPreviewText}</LinePreviewMessage>
+                </div>
+              </LinePreview> : null}</>}><CreateSummaryCard rows={[
+                { label: '状態', value: isActive === null ? emptyValue('unknown') : isActive ? '有効のまま更新' : '停止中 → 有効にする' },
                 { label: '動く順番', value: myPositionLabel },
                 { label: '同時に当たるルール', value: !conflictsReadable ? emptyValue('unknown') : conflicts.length > 0 ? `${conflicts.length}つ` : emptyValue('none') },
               ]} />
-              {withPhone ? <LinePreview accountName={previewAccountName}>
-                <div className={styles.talkStack}>
-                  <LinePreviewMessage direction="outgoing" accountName={previewAccountName} avatar={null} time="">{firstSampleText}</LinePreviewMessage>
-                  <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="">{replyPreviewText}</LinePreviewMessage>
-                </div>
-              </LinePreview> : null}
+              </PreviewFirst>
             </>
           )}
         </>

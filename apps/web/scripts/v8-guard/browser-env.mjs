@@ -1,3 +1,4 @@
+import { seedAdminStorage } from './seed-admin-storage.mjs'
 /*
  * V8 の画面の見張り（layout-overflow・shots）で共通に使う、ブラウザの準備。
  *
@@ -49,7 +50,7 @@ const SESSION = {
   lh_selected_account: 'visual-qa-account',
 }
 
-export async function openPage(browser, { baseUrl, route, width, height = 900, mobile = false, stable = false, settleMs = 2500, onPageError, requireSuccess = false, apiFetch }) {
+export async function openPage(browser, { baseUrl, route, width, height = 900, mobile = false, stable = false, settleMs = 2500, onPageError, requireSuccess = false, apiFetch, onPageCreated }) {
   const page = await browser.newPage({
     viewport: { width, height },
     // 電話の画面は指で触る端末として開く（押せる所 44px・入力欄 16px の決まりが効く形）。
@@ -57,6 +58,7 @@ export async function openPage(browser, { baseUrl, route, width, height = 900, m
     ...(stable ? { reducedMotion: 'reduce' } : {}),
   })
   try {
+    onPageCreated?.(page)
     if (apiFetch) {
       const { stubApi } = await import('./speed-budget.mjs')
       await stubApi(page, apiFetch)
@@ -70,10 +72,7 @@ export async function openPage(browser, { baseUrl, route, width, height = 900, m
     }
     if (onPageError) page.on('pageerror', onPageError)
     if (stable) await page.clock.setFixedTime(new Date('2026-10-01T05:00:00Z'))
-    await page.addInitScript((session) => {
-      for (const [k, v] of Object.entries(session)) localStorage.setItem(k, v)
-      localStorage.setItem('lh_auth_selection_cleared', '1')
-    }, SESSION)
+    await page.addInitScript(seedAdminStorage, { ...SESSION, lh_auth_selection_cleared: '1' })
     const response = await page.goto(new URL(route, baseUrl).toString())
     if (requireSuccess && (!response || !response.ok())) throw new Error(`指定画面のHTTP応答が正常ではありません: ${response?.status() ?? 'なし'}`)
     if (stable) {

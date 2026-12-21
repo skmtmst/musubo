@@ -1,14 +1,9 @@
 /* ★V8 重複検出（Pencil ・1152 は ）。値は globals.css の --tpl-fr-*。 */
-.body { display: flex; flex-direction: column; gap: var(--tpl-fr-area-gap); padding: var(--tpl-fr-area-pad); min-width: 0; }
 
 .notice { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); }
 .linkButton { margin-left: var(--tpl-toolbar-gap); color: var(--color-action); font-weight: 600; }
 .linkButton:hover { text-decoration: underline; }
 
-.tools { display: flex; align-items: center; gap: var(--tpl-toolbar-gap); min-width: 0; }
-.search { width: var(--tpl-fr-search-sm); flex-shrink: 1; min-width: 0; }
-.chips { display: flex; align-items: center; gap: var(--tpl-toolbar-gap); }
-.spacer { flex: 1; min-width: 0; }
 .reviewed { color: var(--color-ink-faint); font-size: var(--text-micro); white-space: nowrap; }
 
 .panelHead { display: flex; flex-direction: column; gap: var(--tpl-compact-gap); }
@@ -90,12 +85,10 @@
 .stateCell { padding: var(--tpl-fr-state-pad); }
 .empty { display: flex; flex-direction: column; align-items: center; gap: var(--tpl-fr-stack-gap); }
 
-.pager { min-height: var(--tpl-fr-dup-pager-h); display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-toolbar-gap); padding-left: var(--tpl-fr-panel-pad); }
 .pagerCount { color: var(--color-ink-secondary); font-size: var(--text-label); line-height: var(--tpl-fr-pager-lh); }
 
 /* 1152 の板：白い板が 1000 未満のときの列と探す欄。 */
 @container v8-page (max-width: 1000px) {
-  .search { width: var(--tpl-fr-search-xs); }
   .colEvidence { width: var(--tpl-fr-dup-n-col-evidence); }
   .colAccount { width: var(--tpl-fr-dup-n-col-account); }
 }

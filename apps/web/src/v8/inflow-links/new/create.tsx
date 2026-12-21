@@ -1,4 +1,11 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
+
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import RouteNameField from '../name-field'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import FolderSelect from '@/components/shared/folder-select'
 
 import { requiredText } from '@/lib/form-requirement'
@@ -33,7 +40,7 @@ import HelpTip from '@/components/shared/help-tip'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Select from '@/components/shared/select'
-import { EntityKindDialog } from '@/components/shared/entity-picker-sources'
+import { EntityKindDialog, EntityKindPickerField } from '@/components/shared/entity-picker-sources'
 import { TextField } from '@/components/shared/text-field'
 import { focusField } from '../focus-field'
 import { groupTagsByFolder } from './tag-options'
@@ -47,7 +54,7 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 
 /*
- * ★V8 流入リンクを作る（Pencil：作る ・競合 ・競合の比べ ）。
+ * ★V8 友だち追加URLを作る（Pencil：作る ・競合 ・競合の比べ ）。
  *
  * 型（CreatePage）に、4つの段（どこに置くか・どのアカウントか・友だちになったとき・発行される URL）と、
  * 右の列（お客さまの進む順・スマホの見え方）、下の帯を渡す。
@@ -86,8 +93,8 @@ export default function InflowCreateV8() {
 
 function InflowCreate() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('流入リンクを作る')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '流入と計測', href: '/inflow-links' }])
+  usePageTitle('友だち追加URLを作る')
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
   const router = useRouter()
   /* `?name=`・`?ref=` で名前と見分けるための文字を入れて開ける（ほかの画面から「この名前で作る」）。 */
   const params = useSearchParams()
@@ -195,9 +202,7 @@ function InflowCreate() {
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
-  const doSave = async () => {
-    if(candidatesError || candidatesLoading)return
+  const validateFields = () => {
     setSaveError(null)
     const errors: Record<string, string> = {}
     if ((FIELD_REQUIREMENTS.name.check(name) !== null)) errors['ir-name'] = 'リンク名を入力してください'
@@ -210,12 +215,19 @@ function InflowCreate() {
         saveErrors.capture(saveFailure);
  errors['ir-redirect'] = 'http または https で始まる URL を入力してください' }
     }
-    if (coupon.couponEnabled && !coupon.couponAssetId) { setSaveError('渡すクーポンを選んでください'); return }
+    if (coupon.couponEnabled && !coupon.couponAssetId) errors['route-coupon'] = '渡すクーポンを選んでください'
     setFieldErrors(errors)
     if (Object.keys(errors).length) {
       focusField(Object.keys(errors)[0])
-      return
+      return false
     }
+    return true
+  }
+
+  /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
+  const doSave = async () => {
+    if(candidatesError || candidatesLoading)return
+    if (!validateFields()) return
     if (!selectedAccountId) {
       setSaveError('LINEアカウントを選んでください（画面上部で選べます）')
       return
@@ -241,7 +253,7 @@ function InflowCreate() {
       })
       if (!current()) return
       if (!res.success) throw new Error(res.error)
-      notifySaved('流入リンクを発行しました。')
+      notifySaved('友だち追加URLを発行しました。')
       router.push(createPageReturnHref('/inflow-links', res.data.id))
     } catch (error) {
       if (!current()) return
@@ -321,7 +333,7 @@ function InflowCreate() {
   const tagName = tags.find((tag) => tag.id === tagId)?.name ?? null
   const scenarioName = scenarios.find((scenario) => scenario.id === scenarioId)?.name ?? null
   const introTemplate = templates.find((template) => template.id === introTemplateId) ?? null
-  const previewMessage = introTemplate?.messageContent || 'はじめまして。友だち追加ありがとうございます。'
+  const previewMessage = (introTemplate ? (introTemplate.messageType === 'text' ? introTemplate.messageContent : contentExcerpt(introTemplate.messageType, introTemplate.messageContent, 160)) : '') || 'はじめまして。友だち追加ありがとうございます。'
 
   /* 違いを比べる：左は今の入力、右は保存されている値（どちらも実データ）。違う項目だけを並べる。 */
   const resolveCandidate = (id: string | null, names: Map<string, string>, empty: string): string => {
@@ -332,7 +344,7 @@ function InflowCreate() {
   const scenarioNames = new Map(scenarios.map((scenario) => [scenario.id, scenario.name] as const))
   const templateNames = new Map(templates.map((template) => [template.id, template.name] as const))
   const poolNames = new Map(pools.map((pool) => [pool.id, pool.name] as const))
-  const poolName = poolId ? poolNames.get(poolId) ?? '（このアカウントにありません）' : 'メインプールで自動振り分け'
+  const poolName = poolId ? poolNames.get(poolId) ?? '（このアカウントにありません）' : '既定のアカウントグループで振り分ける'
   const afterAdd = (tag: string | null, intro: string | null, scenario: string | null) =>
     [tag ? `タグ「${tag}」` : null, intro ? `テンプレート「${intro}」` : null, scenario ? `シナリオ「${scenario}」` : null]
       .filter(Boolean).join('＋') || '何もしない'
@@ -355,7 +367,7 @@ function InflowCreate() {
     {
       label: '追加先',
       mine: poolName,
-      saved: conflict.poolId ? poolNames.get(conflict.poolId) ?? '（このアカウントにありません）' : 'メインプールで自動振り分け',
+      saved: conflict.poolId ? poolNames.get(conflict.poolId) ?? '（このアカウントにありません）' : '既定のアカウントグループで振り分ける',
     },
     { label: 'クーポン', mine: describeCoupon(coupon.couponEnabled, coupon.couponAssetId, coupon.couponAudience), saved: describeCoupon(conflict.couponEnabled, conflict.couponAssetId, conflict.couponAudience),
       different: coupon.couponEnabled !== Boolean(conflict.couponEnabled) || (coupon.couponEnabled && (coupon.couponAssetId !== conflict.couponAssetId || coupon.couponAudience !== (conflict.couponAudience ?? 'new_friends'))) },
@@ -374,7 +386,13 @@ function InflowCreate() {
       : 'あいさつのメッセージが届く（右のスマホ）'
   const preview = (
     <div className={styles.side}>
-      <CardHeader size="stacked" title="お客さまはこの順に進みます" />
+      <PreviewFirst preview={<><div>
+        <LinePreview title={null} accountName={selectedAccount?.name ?? '公式アカウント'} caption="登録した日 10:00">
+          <LinePreviewMessage accountName={selectedAccount?.name ?? '公式アカウント'} avatar={(selectedAccount?.name ?? '公').slice(0, 1)} time="10:00">
+            {previewMessage}
+          </LinePreviewMessage>
+        </LinePreview>
+      </div></>}><CardHeader size="stacked" title="お客さまはこの順に進みます" />
       <Card variant="aside" gap="tight">
       <ol className={styles.steps}>
         <li className={styles.step}><span className={styles.stepNum} aria-hidden="true">1</span><span>QR コード・URL を開く</span></li>
@@ -383,13 +401,7 @@ function InflowCreate() {
         <li className={styles.step}><span className={`${styles.stepNum} ${styles.stepNumNow}`} aria-hidden="true">4</span><span>{step4}</span></li>
       </ol>
       </Card>
-      <div>
-        <LinePreview title={null} accountName={selectedAccount?.name ?? '公式アカウント'} caption="登録した日 10:00">
-          <LinePreviewMessage accountName={selectedAccount?.name ?? '公式アカウント'} avatar={(selectedAccount?.name ?? '公').slice(0, 1)} time="10:00">
-            {previewMessage}
-          </LinePreviewMessage>
-        </LinePreview>
-      </div>
+      </PreviewFirst>
     </div>
   )
 
@@ -397,7 +409,7 @@ function InflowCreate() {
     <SaveErrorScope errors={saveErrors}><CreatePage
       hidePreviewWhenNarrow
       boardId="KMaMk"
-      title="流入リンクを作る"
+      title="友だち追加URLを作る"
       help="友だち追加の入口を作り、どこから来たかと、追加後に行うことを決めます。"
       /* 競合の帯は板の頭の下・左右の列の上に、板いっぱいで出す（型の頭と本文の間の段）。 */
       notice={conflictBand}
@@ -408,7 +420,7 @@ function InflowCreate() {
           {conflict ? (
             <Button variant="primary" onClick={() => setShowCompare(true)} disabled={saving}><ArrowLeftRight size={16} aria-hidden="true" />比べてから保存</Button>
           ) : (
-            <Button variant="primary" onClick={() => void doSave()} disabled={saving || candidatesError || candidatesLoading} busy={saving} busyLabel="発行しています…">
+            <Button variant="primary" onClick={() => void doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]), onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
               <Link2 size={16} aria-hidden="true" />発行して URL を受け取る
             </Button>
           )}
@@ -422,21 +434,13 @@ function InflowCreate() {
       <Card variant="form" gap="normal" aria-labelledby="ir-new-where">
         <CardHeader size="stacked" titleId="ir-new-where" title={<>どこに置くリンクですか</>} meta={<>名前は一覧で見分けるため。お客さまには見えません</>} />
         <SettingsFormRow layout="name-folder">
-          <div className={styles.field}><Field label="名前" requirement={FIELD_REQUIREMENTS.name}><SaveErrorField names={["name","mine"]}><TextField
-              id="ir-name"
-              type="text"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value)
-                setFieldErrors((previous) => ({ ...previous, 'ir-name': '' }))
-                if (!refTouched) { setRefCode(suggestRef(event.target.value)); setFieldErrors((previous) => ({ ...previous, 'ir-ref': '' })) }
-                if (saveError) setSaveError(null)
-              }}
-              placeholder="夏のInstagram投稿"
-              aria-invalid={Boolean(fieldErrors['ir-name'])}
-              aria-describedby={fieldErrors['ir-name'] ? 'ir-name-error' : undefined}
-            /></SaveErrorField>
-<FieldError id="ir-name-error">{fieldErrors['ir-name']}</FieldError></Field></div>
+          <RouteNameField id="ir-name" value={name} error={fieldErrors['ir-name']} names={['name', 'mine']}
+            onChange={event => {
+              setName(event.target.value)
+              setFieldErrors(previous => ({ ...previous, 'ir-name': '' }))
+              if (!refTouched) { setRefCode(suggestRef(event.target.value)); setFieldErrors(previous => ({ ...previous, 'ir-ref': '' })) }
+              if (saveError) setSaveError(null)
+            }} placeholder="夏のInstagram投稿" />
           <div className={styles.field}>
             <Field label="フォルダ">
             <SaveErrorField names={["genre"]}><FolderSelect
@@ -499,7 +503,7 @@ function InflowCreate() {
             aria-label="友だちの追加先アカウント"
             size="full"
             options={[
-              { value: '', label: 'メインプールで自動振り分け' },
+              { value: '', label: '既定のアカウントグループで振り分ける' },
               ...pools.map((pool) => ({ ...entityOptionMetadata(pool), value: pool.id, label: pool.name })),
             ]}
           /></SaveErrorField>
@@ -507,7 +511,7 @@ function InflowCreate() {
       </Card>
 
       <Card variant="form" gap="normal" aria-label="クーポン QR">
-        <CouponSettings accountId={selectedAccountId} value={coupon} onChange={setCoupon} onOptionsLoaded={setCouponOptions} disabled={saving} />
+        <CouponSettings error={fieldErrors['route-coupon']} accountId={selectedAccountId} value={coupon} onChange={next => { setCoupon(next); setFieldErrors(previous => ({ ...previous, 'route-coupon': '' })) }} onOptionsLoaded={setCouponOptions} disabled={saving} />
       </Card>
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-after">
@@ -519,13 +523,13 @@ function InflowCreate() {
         ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? 'タグを付ける' : action.kind === 'template' ? 'メッセージを送る' : 'シナリオ配信を始める'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? '未設定'}
               onChange={next => { setTagId(next.find(action => action.kind === 'tag')?.id ?? ''); setIntroTemplateId(next.find(action => action.kind === 'template')?.id ?? ''); setScenarioId(next.find(action => action.kind === 'scenario')?.id ?? '') }}
           choices={([
-                { id: 'tag', label: 'タグを付ける', items: tags, selected: tagId },
-            { id: 'template', label: 'メッセージを送る', items: templates, selected: introTemplateId },
-            { id: 'scenario', label: 'シナリオ配信を始める', items: scenarios, selected: scenarioId },
+                { id: 'tag' as const, label: 'タグを付ける', items: tags, selected: tagId },
+            { id: 'template' as const, label: 'メッセージを送る', items: templates, selected: introTemplateId },
+            { id: 'scenario' as const, label: 'シナリオ配信を始める', items: scenarios, selected: scenarioId },
           ]).filter(kind => !kind.selected).map(kind => ({ id: kind.id, label: kind.label, make: () =>({ kind: kind.id, id: '' }),
-          picker:{ title: `${kind.label}対象を選ぶ`, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
+          picker:{ title: `${kind.label}対象を選ぶ`, kind: kind.id, accountId: selectedAccountId, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
           reorderable={false}
-          renderEditor={(action, update) => <EntityPickerField label="操作の対象" noun="対象" value={action.id} items={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} onChange={id => update({ ...action, id })}
+          renderEditor={(action, update) => <EntityKindPickerField kind={action.kind as 'tag' | 'template' | 'scenario'} label="操作の対象" accountId={selectedAccountId} value={action.id} options={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} onChange={id => update({ ...action, id })}
             />}
             /></SaveErrorField>
       </Card>
@@ -567,7 +571,7 @@ function InflowCreate() {
           {`上書きはできません（見分けるための文字「${conflict?.refCode ?? ''}」はもう使われています）。「最新を取り込んで直す」を選ぶと、保存されている内容を入力に写します。文字を変えてから発行してください。`}
         </p>
       </Dialog>
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した流入リンク" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した友だち追加URL" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </CreatePage></SaveErrorScope>
   )
 }

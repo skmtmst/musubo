@@ -21,7 +21,7 @@ const NOW = '2026-09-24 21:00:00';
 function app(db: D1Database) {
   const target = new Hono<any>();
   target.use('*', async (c, next) => {
-    c.env = { DB: db, NEN_EC_BASE_URL: 'https://stg.nen-petfood.com' };
+    c.env = { DB: db, NEN_EC_BASE_URL: 'https://stg.nen-petfood.com', NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   target.route('/', nenMembers);

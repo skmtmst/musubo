@@ -1,19 +1,11 @@
-import type { AccountStyle } from '@line-crm/shared';
+import type { AccountStyle, BookingNoticeKind } from '@line-crm/shared';
 import { notificationWords } from '../../services/notification-words.js';
 import { lineTransport } from '../../lib/external-call/line.js';
 import { LineClient } from '@line-crm/line-sdk';
 import type { Message } from '@line-crm/line-sdk';
 import { normalizeTimeZone, tzDateStr, tzHHMM } from '../../services/availability.js';
 
-export type NotificationKind =
-  | 'requested'
-  | 'approved'
-  | 'rejected'
-  | 'expired'
-  | 'changed'
-  | 'day_before'
-  | 'hours_before'
-  | 'waitlist_invite';
+export type NotificationKind = Exclude<BookingNoticeKind, 'cancelled_by_admin'>;
 
 export interface NotificationContext {
   style?: AccountStyle;

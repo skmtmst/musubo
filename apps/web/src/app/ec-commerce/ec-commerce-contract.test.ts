@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -188,8 +189,8 @@ describe('EC連携画面のタブ・状態表示・再試行・つなぎ先・�
     }
 
     // 失敗タブを押すとサーバ側へ statusGroup=failed を送る
-    const filterGroup = container.querySelector('[aria-label="取り込みの状態で絞り込む"]') as HTMLElement
-    const failedBtn = Array.from(filterGroup.querySelectorAll('button')).find((b) => b.textContent?.includes('失敗')) as HTMLButtonElement
+    const filterGroup = favoriteFiltersMenu() as HTMLElement
+    const failedBtn = Array.from(filterGroup.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent?.includes('失敗')) as HTMLButtonElement
     fireEvent.click(failedBtn)
     await waitFor(() => {
       const urls = fx.fetchApi.mock.calls.map(([u]) => String(u))
@@ -248,7 +249,7 @@ describe('EC連携画面のタブ・状態表示・再試行・つなぎ先・�
     for (const label of ['候補が見つかった', '自動で結びついた', '結びついていない', '結びついていない注文の金額', '過去の LINE 送信は再送しません']) {
       expect(container.textContent).toContain(label)
     }
-    fireEvent.click(screen.getByRole('button', { name: /候補の絞り込み/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
     expect(document.body.textContent).toContain('同じ人が2人いる疑い')
 
     const events = (EC_EVENTS as { items?: Array<{ eventType?: string }> }).items ?? (Array.isArray(EC_EVENTS) ? EC_EVENTS : [])

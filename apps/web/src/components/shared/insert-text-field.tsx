@@ -5,7 +5,8 @@
  *
  * 本文の中の {{name}} などを、緑の札（名前・配信日…）として文の中に並べる。
  * **保存する値は今までどおりの文字**（{{name}} など）。onValueChange へ渡すのも、
- * 文字数を数えるのも、その文字のまま（API・保存の形・文字数の上限は変えない）。
+ * 通常の文字数は元の文字のまま。カードなどcountCharacters指定時だけ札1文字で数える。
+ * 保存する文字列と送信前の実値検査は、この表示上の数え方で書き換えない。
  *
  * 作り方：contenteditable の箱。札は contenteditable="false" の塊にする。
  * textarea の上に札を重ねる方式は、札（印＋「名前」）と {{name}} の幅が違うので
@@ -52,6 +53,7 @@ import {
   type InsertTokenSpec,
 } from './insert-tokens'
 import styles from './insert-text-field.module.css'
+import { clipInsertText } from './insert-text-limit'
 
 /** 差し込むボタンが読む・動かすカーソルの形（textarea と同じ名前）。 */
 export interface InsertTextTarget {
@@ -68,6 +70,8 @@ export interface InsertTextFieldHandle extends InsertTextTarget {
 export interface InsertTextFieldProps
   extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'defaultValue' | 'onChange' | 'onCompositionStart' | 'onCompositionEnd'> {
   /** 高さ72の短い本文欄。指定しなければ従来の呼び出し側の見た目。 */
+  countCharacters?: (value: string) => number
+  normalizePastedText?: (value: string) => string
   compact?: boolean
   /** 本文／コードの大きさと内側の余白を共通にする。 */
   editorSize?: 'message' | 'code'
@@ -289,6 +293,8 @@ const ChipEditor = forwardRef<InsertTextFieldHandle, InsertTextFieldProps>(funct
     style,
     placeholder,
     maxLength,
+    countCharacters,
+    normalizePastedText,
     rows,
     disabled,
     readOnly,
@@ -308,8 +314,8 @@ const ChipEditor = forwardRef<InsertTextFieldHandle, InsertTextFieldProps>(funct
   const touched = useRef(false)
   const applying = useRef(false)
   const savedSelection = useRef<[number, number] | null>(null)
-  const latest = useRef({ onValueChange, maxLength, extraTokens, tokenNames, markUnknown })
-  latest.current = { onValueChange, maxLength, extraTokens, tokenNames, markUnknown }
+  const latest = useRef({ onValueChange, maxLength, countCharacters, normalizePastedText, extraTokens, tokenNames, markUnknown })
+  latest.current = { onValueChange, maxLength, countCharacters, normalizePastedText, extraTokens, tokenNames, markUnknown }
 
   const html = useCallback((text: string) => piecesHtml(splitInsertTokens(text, latest.current.extraTokens, latest.current.tokenNames, { markUnknown: latest.current.markUnknown })), [])
 
@@ -350,9 +356,17 @@ const ChipEditor = forwardRef<InsertTextFieldHandle, InsertTextFieldProps>(funct
     if (!root || applying.current) return
     let next = serialize(root, true)
     const limit = latest.current.maxLength
-    if (typeof limit === 'number' && limit >= 0 && next.length > limit) {
+    if (typeof limit === 'number' && limit >= 0 && (latest.current.countCharacters?.(next) ?? next.length) > limit) {
       const at = readSelection()?.[0] ?? limit
-      next = next.slice(0, limit)
+      if (latest.current.countCharacters) {
+        // 上限が縮んだ後も削除は許す。増やす編集は全体を戻し、既存の末尾を失わせない。
+        if (latest.current.countCharacters(next) <= latest.current.countCharacters(shown.current ?? '')) {
+          shown.current = next
+          latest.current.onValueChange(next)
+          return
+        }
+        next = shown.current ?? ''
+      } else next = clipInsertText(next, limit)
       rebuild(next)
       select(Math.min(at, next.length), Math.min(at, next.length))
     }
@@ -620,11 +634,22 @@ const ChipEditor = forwardRef<InsertTextFieldHandle, InsertTextFieldProps>(funct
     if (!editable) return
     event.preventDefault()
     let text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+    text = latest.current.normalizePastedText?.(text) ?? text
     const limit = latest.current.maxLength
     if (typeof limit === 'number') {
       const [start, end] = readSelection() ?? [0, 0]
-      const room = limit - ((shown.current ?? '').length - (end - start))
-      text = text.slice(0, Math.max(0, room))
+      const source = shown.current ?? ''
+      const rest = source.slice(0, start) + source.slice(end)
+      const room = limit - (latest.current.countCharacters?.(rest) ?? rest.length)
+      if (latest.current.countCharacters) {
+        let accepted = ''
+        for (const part of text.matchAll(/\{\{[^{}\n]+\}\}|[\s\S]/gu)) {
+          const candidate = accepted + part[0]
+          if (latest.current.countCharacters(source.slice(0, start) + candidate + source.slice(end)) > limit) break
+          accepted = candidate
+        }
+        text = accepted
+      } else text = clipInsertText(text, Math.max(0, room))
     }
     if (!text) return
     replaceSelection(text)
@@ -651,7 +676,7 @@ const ChipEditor = forwardRef<InsertTextFieldHandle, InsertTextFieldProps>(funct
       ref={rootRef}
       id={id}
       role="textbox"
-      aria-multiline="true"
+      aria-multiline={rest['aria-multiline'] ?? true}
       aria-disabled={disabled || undefined}
       aria-readonly={readOnly || undefined}
       aria-placeholder={placeholder}

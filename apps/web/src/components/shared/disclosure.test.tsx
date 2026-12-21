@@ -25,4 +25,16 @@ describe('開閉する欄（★管理画面）', () => {
     const { container } = render(<Disclosure title="LINE来店フォロー" selected><p>中身</p></Disclosure>)
     expect(container.querySelector('summary')?.hasAttribute('data-selected')).toBe(true)
   })
+
+  it('description と size="body" を渡すと見出しと説明文を共通のカード枠で表示する', () => {
+    const { container } = render(
+      <Disclosure title="Messaging API" description="送信用設定" size="body"><p>中身</p></Disclosure>,
+    )
+    const details = container.querySelector('details')!
+    expect(details.getAttribute('data-appearance')).toBe('card')
+    expect(details.getAttribute('data-size')).toBe('body')
+    const summary = container.querySelector('summary')!
+    expect(summary.textContent).toContain('Messaging API')
+    expect(summary.textContent).toContain('送信用設定')
+  })
 })

@@ -1,4 +1,4 @@
-import { jstNow } from './utils.js';
+import { jstNow, followTimeSql } from './utils.js';
 
 /**
  * 一斉配信の操作の記録（migration 459）。
@@ -101,12 +101,12 @@ export async function listBroadcastActivity(
   const rows = await db
     .prepare(
       `SELECT kind, action, actor_staff_id, reason, created_at FROM (
-         SELECT 'lifecycle' AS kind, action, actor_staff_id, reason, created_at
+         SELECT id, 'lifecycle' AS kind, action, actor_staff_id, reason, created_at
            FROM broadcast_lifecycle_events WHERE broadcast_id = ?
          UNION ALL
-         SELECT 'approval' AS kind, action, actor_staff_id, reason, created_at
+         SELECT id, 'approval' AS kind, action, actor_staff_id, reason, created_at
            FROM broadcast_approval_events WHERE broadcast_id = ?
-       ) ORDER BY created_at DESC, kind ASC LIMIT ? OFFSET ?`,
+       ) ORDER BY ${followTimeSql('created_at')} DESC, kind ASC, id DESC LIMIT ? OFFSET ?`,
     )
     .bind(broadcastId, broadcastId, limit + 1, cursor)
     .all<{

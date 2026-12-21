@@ -8235,7 +8235,7 @@ export const HQ_BANNER_PRESETS = [
 /** 統括バナー生成の利用状況。本物は `usageSnapshot` の形。絵（B9ZAr）の数：今月 40/150・今日 6/30。 */
 export const HQ_BANNER_USAGE = {
   month: { used: 40, limit: 150, remaining: 110 },
-  today: { used: 6, limit: 30, remaining: 24 },
+  today: { used: 6 },
   paused: false,
   blocked: false,
   blockedReason: null,

@@ -180,7 +180,9 @@ describe('テンプレート一覧のstaffゲート (N-144)', () => {
     expect(screen.queryByLabelText('置き場')).toBeNull()
     expect(screen.getAllByText('未分類').length).toBeGreaterThan(0)
     // 名前を押しても編集欄は開かない
-    fireEvent.click(within(screen.getByRole('dialog')).getByText('来店お礼', { selector: 'h2' }))
+    const title = within(screen.getByRole('dialog')).getByRole('heading', { level: 2 })
+    const name = within(title).getByText('来店お礼', { exact: true })
+    fireEvent.click(name)
     await act(async () => { await Promise.resolve() })
     expect(screen.queryByDisplayValue('来店お礼')).toBeNull()
   })
@@ -238,7 +240,6 @@ describe('種類ごとの作成入口', () => {
     ['リッチメッセージ', '/templates/edit?kind=rich_message'],
     ['リッチビデオ', '/templates/edit?kind=rich_video'],
     ['質問', '/templates/questions/new'],
-    ['クーポン', '/templates/edit?kind=coupon'],
     ['リサーチ', '/templates/edit?kind=research'],
   ])('%sはフォルダ上から当該V8の作成画面へ直接進む', async (label, href) => {
     stubRole('owner')
@@ -268,12 +269,12 @@ describe('資産タブのstaffゲート (N-144)', () => {
     // 案内文が出る
     expect(screen.getByText('この画面を変える権限がありません。変えたい時はオーナーか管理者に頼んでください。')).toBeTruthy()
     // 変更系の操作は画面上に存在しない
-    expect(screen.getAllByRole('button', { name: 'カルーセルを作る' })[0].getAttribute('aria-disabled')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: '秋キャンペーンの操作' }))
-    expect(screen.getByRole('menuitem', { name: '編集する' }).getAttribute('aria-disabled')).toBe('true')
-    expect(screen.getByRole('menuitem', { name: '削除する' }).getAttribute('aria-disabled')).toBe('true')
-    // 閲覧系の遷移（一斉配信で使う）は残る
-    expect(screen.getByText('一斉配信で使う')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'カルーセルを作る' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'カルーセルを作る' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '秋キャンペーンの操作' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '編集する' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '削除する' })).toBeNull()
+    expect(screen.queryByText('一斉配信で使う')).toBeNull()
   })
 
   test('ownerの資産タブは変更系の操作も従来どおり出る', async () => {
@@ -333,7 +334,7 @@ describe('カルーセル編集画面のstaffゲート (N-144)', () => {
     expect(screen.queryByRole('button', { name: '下書きを保存' })).toBeNull()
     expect(screen.queryByRole('button', { name: '保存して公開' })).toBeNull()
     expect(screen.getByText('この画面を変える権限がありません。変えたい時はオーナーか管理者に頼んでください。')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'LINEの見え方を確認' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'プレビューを見る' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'カルーセルの説明' }))
     expect(screen.getByText('カルーセルの作成・変更はオーナーと管理者だけができます')).toBeTruthy()
     expect(screen.getByText('一覧で中身を確認できます。')).toBeTruthy()
@@ -365,7 +366,7 @@ describe('質問テンプレート画面のstaffゲート (N-144)', () => {
     expect(screen.queryByRole('button', { name: '下書きを保存' })).toBeNull()
     expect(screen.queryByRole('button', { name: '保存して公開' })).toBeNull()
     expect(screen.getByText('この画面を変える権限がありません。変えたい時はオーナーか管理者に頼んでください。')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'LINEの見え方を確認' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'プレビューを見る' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '質問テンプレートの説明' }))
     expect(screen.getByText('質問テンプレートの作成・変更はオーナーと管理者だけができます')).toBeTruthy()
     expect(screen.getByText('一覧で中身を確認できます。')).toBeTruthy()
@@ -376,7 +377,8 @@ describe('資産フォルダ保存の失敗', () => {
   async function openFolder() {
     stubRole('owner')
     await renderListAndWait()
-    fireEvent.click(screen.getByText('クーポン'))
+    /* クーポンは独立した画面へ移した。同じ素材の部品を使うリサーチのタブで確かめる。 */
+    fireEvent.click(screen.getByText('リサーチ'))
     await screen.findByText('秋キャンペーン')
     const column = document.querySelector('[data-template-region="folders"]')!
     fireEvent.click(within(column as HTMLElement).getByRole('button', { name: 'フォルダを追加する' }))

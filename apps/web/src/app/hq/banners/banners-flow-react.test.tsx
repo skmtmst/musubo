@@ -81,7 +81,7 @@ beforeEach(() => {
   mocks.aiSettings.mockResolvedValue({ success: true, data: { items: [{ feature: 'banner', enabled: true }] } })
   window.history.replaceState(null, '', '/hq/banners')
   document.documentElement.dataset.theme = 'v8'
-  mocks.presets.mockResolvedValue({ success: true, data: { presets: [PRESET], maxCount: 4, engineReady: true, usage: { month: { used: 1, limit: 150, remaining: 149 }, today: { used: 1, limit: 30, remaining: 29 }, paused: false, pausedReason: null } } })
+  mocks.presets.mockResolvedValue({ success: true, data: { presets: [PRESET], maxCount: 4, engineReady: true, usage: { month: { used: 1, limit: 150, remaining: 149 }, today: { used: 1 }, paused: false, pausedReason: null } } })
   mocks.stats.mockResolvedValue({ success: true, data: { projects: { active: 1, archived: 0 }, deliveredImages: 0, deliveredAccounts: 0 } })
   mocks.listProjects.mockResolvedValue({ success: true, data: [project('p1', '秋のキャンペーン')] })
   mocks.listImages.mockResolvedValue({ success: true, data: [], nextBefore: null, counts: { all: 0, favorite: 0, delivered: 0, unused: 0 } })

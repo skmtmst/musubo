@@ -126,7 +126,16 @@ test('速度と動作は必須の動作ジョブに残し、見た目の崩れ�
   const require = createRequire(new URL('../../../../apps/docs/package.json', import.meta.url))
   const { parse } = require('yaml')
   const workflow = parse(readFileSync(new URL('../../../../.github/workflows/required-pr-gate.yml', import.meta.url), 'utf8'))
-  const guard = workflow.jobs['v8-behavior-guard']
+  const aggregate = workflow.jobs['v8-behavior-guard']
+  const shared = parse(readFileSync(new URL('../../../../.github/workflows/v8-behavior-shard.yml', import.meta.url), 'utf8'))
+  const guard = shared.jobs.checks
+  assert.ok(!aggregate['continue-on-error'])
+  for (let shard = 1; shard <= 8; shard++) {
+    const id = `v8-behavior-shard-${shard}`
+    assert.ok(aggregate.needs.includes(id))
+    assert.equal(workflow.jobs[id].uses, './.github/workflows/v8-behavior-shard.yml')
+    assert.ok(!workflow.jobs[id]['continue-on-error'])
+  }
   const screen = workflow.jobs['v8-screen-guard']
   assert.ok(!guard['continue-on-error'])
   assert.ok(!screen['continue-on-error'])

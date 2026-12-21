@@ -33,6 +33,7 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
   const [marks, setMarks] = useState<SupportMarkListItem[]>([])
   const [retry, setRetry] = useState(0)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const inFlightRoutingSavesRef = useRef(new Set<string>())
 
   useEffect(() => {
     if (!open || !accountId) return
@@ -67,8 +68,8 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
       <MenuPortal open={open} align="end" getAnchor={() => wrapRef.current} onClose={() => setOpen(false)}>
         <section role="dialog" aria-label="対応ルール" className={styles.pop}>
           <div>
-            <p className={styles.popTitle}>対応ルール</p>
-            <p className={styles.popNote}>対応マークと、自動で付くときの決まりです。</p>
+            <p className={styles.popTitle}>対応マークのルール</p>
+            <p className={styles.popNote}>友だちの対応マークが自動で付くときの決まりです。会話の対応状況とは別です。</p>
           </div>
           {!accountId ? (
             <p className={styles.popNote}>LINEアカウントを選ぶと表示されます。</p>
@@ -96,7 +97,7 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
           {canManage && accountId ? <button type="button" className={styles.popLink} onClick={() => { setOpen(false); setRoutingOpen(true) }}>割り当てと返事の期限</button> : null}
         </section>
       </MenuPortal>
-      {canManage && accountId ? <RoutingDrawer accountId={accountId} open={routingOpen} onClose={() => setRoutingOpen(false)} onSaved={() => onRoutingSaved?.()} /> : null}
+      {canManage && accountId ? <RoutingDrawer accountId={accountId} open={routingOpen} inFlightSaves={inFlightRoutingSavesRef.current} onClose={() => setRoutingOpen(false)} onSaved={() => onRoutingSaved?.()} /> : null}
     </div>
   )
 }

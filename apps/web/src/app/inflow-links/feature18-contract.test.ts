@@ -70,7 +70,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('流入と計測の画面構成と実件数表示', () => {
+describe('友だち追加URLの画面構成と実件数表示', () => {
   it('実APIから取得した経路と件数を描き、準備中の仮文言を出さない', async () => {
     const { container } = render(React.createElement(InflowLinksPage))
     await screen.findByText('秋の投稿')

@@ -1,4 +1,5 @@
 'use client'
+import { HqInterpolationProvider, HqInterpolationTargets } from '@/components/shared/hq-interpolation'
 
 import HqMessageBody from '@/components/shared/hq-message-inserts'
 import { replaceHqAutoReplyActions } from './auto-reply-actions-model'
@@ -23,6 +24,7 @@ import { useDistributionFolders, accountsInFolder, distributionFolderRows } from
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Notice from '@/components/shared/notice'
@@ -135,6 +137,7 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
   }, [load, loadAccounts, loadFolders])
 
   const edit = async (row: HqDeliveryTemplate) => {
+    if (busy) return false
     setError(''); setNotice(''); setBusy(true)
     try { const loaded = await hqDeliveriesApi.detail(row.id); savedSnapshot.current = JSON.stringify(loaded); saveErrors.reset(); setSelected(loaded); setPreflight(null); setSelectedAccounts([]); setAccountFolder('all'); setQuery(''); setView('edit'); return true }
     catch { setError('ひな形を開けませんでした。一覧を読み直してください。'); return false }
@@ -157,12 +160,13 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
     const nested = type === 'friend_add_rule' && key === 'messageText'
     const value = String(nested ? (settings?.definition as Record<string, unknown>)?.[key] ?? '' : settings?.[key] ?? '')
     const change = (text: string) => nested ? updateSetting('definition', { ...(settings?.definition as object), [key]: text }) : updateSetting(key, text)
-    return <label className={styles.field} key={key}>{req(label, !OPTIONAL_KEYS.has(key))}<SaveErrorField names={[key, `definition.settings.${nested ? 'definition.' : ''}${key}`]}>{multiline
+    return <label className={styles.field} key={key}>{req(label, !OPTIONAL_KEYS.has(key))}<SaveErrorField names={key === 'name' ? ['definition.settings.name'] : [key, `definition.settings.${nested ? 'definition.' : ''}${key}`]}>{multiline
       ? <HqMessageBody value={value} label={label} onChange={change} readOnly={!canEdit} disabled={busy}/>
       : canEdit ? <TextField value={value} onChange={(event) => change(event.target.value)} /> : <span>{String(value)}</span>}</SaveErrorField></label>
   }
   const save = async () => {
     if (!canEdit || !selected || busy) return
+    if (!selected.template.name.trim()) { saveErrors.apply({ name: '統括での名前を入力してください。' }); return }
     setBusy(true); setError(''); setNotice('')
     try {
       const input = { name: selected.template.name.trim(), description: selected.template.description ?? undefined, definition: selected.definition }
@@ -201,7 +205,7 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
   }
 
   const back = () => guard.guarded(() => { setSelected(null); setPreflight(null); setNotice(''); setView('list') })
-  const notices = <><ConfirmDialog open={guard.leaveTarget !== null} title="入力を破棄しますか？" description="保存していないひな形の変更があります。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="保存せずに移る" busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />{foldersFailed && <Notice tone="warn" action={<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadFolders()}>もう一度読み込む</Button>}>フォルダを読み込めませんでした。</Notice>}{!canEdit && <Notice tone="info">閲覧のみで見ています。変更や配布は統括の管理者に頼んでください。</Notice>}{error && <Notice tone="warn">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{accountsFailed && <Notice tone="warn" action={<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadAccounts()}>もう一度読み込む</Button>}>配布先を読み込めませんでした。</Notice>}</>
+  const notices = <><ConfirmDialog open={guard.leaveTarget !== null} title="入力を破棄しますか？" description="保存していないひな形の変更があります。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="保存せずに移る" busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />{foldersFailed && <Notice tone="warn" action={<Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>もう一度読み込む</Button>}>フォルダを読み込めませんでした。</Notice>}{!canEdit && <Notice tone="info">閲覧のみで見ています。変更や配布は統括の管理者に頼んでください。</Notice>}{error && <Notice tone="warn">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{accountsFailed && <Notice tone="warn" action={<Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadAccounts()}>もう一度読み込む</Button>}>配布先を読み込めませんでした。</Notice>}</>
   const stats = <KpiBand>
     <KpiCard title="ひな形" value={!rowsReady ? null : rows.length} unit="件" detail={titleOf(type)} />
     <KpiCard title="配布先" value={!accountsReady ? null : accounts.length} unit="アカウント" detail="配ることのできるアカウント" />
@@ -221,19 +225,21 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
       folderNav={{rows:folderRows,activeId:folderFilter,onSelect:setFolderFilter,createAction:<PermissionGatedButton allowed={canEdit} need="tenantWide" variant="primary" onClick={create}>ひな形を作る</PermissionGatedButton>}}
       toolbar={<SearchField aria-label="ひな形を検索" placeholder="ひな形を探す" value={query} onChange={setQuery} />}>
       {notices}
-      {loading ? <p role="status" className="text-body">読み込み中…</p> : listError ? <ListState permissionScope="hq" kind="error" title="ひな形を読み込めませんでした" description={listError} onRetry={() => void load()} /> : shown.length ? <ResourceTable updatedLabel="版" canEdit={canEdit} rows={shown.map(row=>({id:row.id,name:<Button variant="text" textTone="ink" onClick={()=>void edit(row)}>{row.name}</Button>,summary:row.content_summary || titleOf(type),folder:folders.find(folder=>folder.id===row.folder_id),references:null,updated:`版 ${row.revision}`,destinations:row.distributed_account_count == null ? '—' : row.distributed_account_count ? `${row.distributed_account_count} アカウント` : 'まだ配っていない',actions:<RowMenu label={`「${row.name}」の操作`} items={[{id:'distribute',label:'アカウントへ配る',icon:<Send size={16} aria-hidden="true" />,emphasis:true,disabled:busy || accountsFailed,onSelect:()=>{void (async()=>{if (await edit(row)) setView('accounts')})()}}]} />}))} /> : <EmptyList icon={<Send aria-hidden="true" />} title={`まだ${titleOf(type)}のひな形がありません`} description="ひな形を保存すると、各アカウントへ下書きとして配れます。" create={{ label: 'ひな形を作る', onClick: create }} canCreate={canEdit} filtered={rows.length > 0} onClearFilters={() => { setQuery(''); setFolderFilter('all') }} />}
+      {loading ? <p role="status" className="text-body">読み込み中…</p> : listError ? <ListState permissionScope="hq" kind="error" title="ひな形を読み込めませんでした" description={listError} onRetry={() => load()} /> : shown.length ? <ResourceTable updatedLabel="版" canEdit={canEdit} rows={shown.map(row=>({id:row.id,name:<Button variant="text" textTone="ink" disabled={busy} busyLabel="開いています…" widthReserve="idle" onClick={()=>edit(row)}>{row.name}</Button>,summary:row.content_summary || titleOf(type),folder:folders.find(folder=>folder.id===row.folder_id),references:null,updated:`版 ${row.revision}`,destinations:row.distributed_account_count == null ? '—' : row.distributed_account_count ? `${row.distributed_account_count} アカウント` : 'まだ配っていない',actions:<RowMenu label={`「${row.name}」の操作`} items={[{id:'distribute',label:'アカウントへ配る',icon:<Send size={16} aria-hidden="true" />,emphasis:true,disabled:busy || accountsFailed,onSelect:()=>{void (async()=>{if (await edit(row)) setView('accounts')})()}}]} />}))} /> : <EmptyList icon={<Send aria-hidden="true" />} title={`まだ${titleOf(type)}のひな形がありません`} description="ひな形を保存すると、各アカウントへ下書きとして配れます。" create={{ label: `最初の${titleOf(type)}のひな形を作る`, onClick: create }} canCreate={canEdit} filtered={Boolean(query.trim() || folderFilter !== 'all')} onClearFilters={() => { setQuery(''); setFolderFilter('all') }} />}
     </ListPage></SaveErrorScope>
   }
   /* 自動応答は店と同じ手順の段で作る。ほかの種類は今の1枚の画面。 */
-  if (view === 'edit' && selected && type === 'auto_reply') return <SaveErrorScope errors={saveErrors}><HqAutoReplyEditor
-    title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
+  const insertionTargets = <HqInterpolationTargets accounts={accounts} value={selectedAccounts} onChange={setSelectedAccounts} disabled={busy || !canEdit} failed={accountsFailed} loading={!accountsReady && !accountsFailed} onRetry={() => void loadAccounts()} />
+  if (view === 'edit' && selected && type === 'auto_reply') return <HqInterpolationProvider key={selected.template.id || 'new'} surface="hq_delivery" targetAccountIds={selectedAccounts} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><HqAutoReplyEditor
+    targetPicker={insertionTargets} title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
     canEdit={canEdit} busy={busy} name={selected.template.name} description={selected.template.description ?? ''} settings={settings} references={selected.definition.references}
     onName={(value) => setSelected({ ...selected, template: { ...selected.template, name: value } })}
     onDescription={(value) => setSelected({ ...selected, template: { ...selected.template, description: value } })}
     onActions={(actions, resources) => { if (canEdit && !busy) setSelected(previous => previous ? { ...previous, definition: replaceHqAutoReplyActions(previous.definition, actions, resources) } : previous) }}
-    onSetting={updateSetting} onCancel={back} onSave={() => void save()} /></SaveErrorScope>
-  if (view === 'edit' && selected) return <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} busy={busy} boardId="X4JcOf" title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
-    footerActions={<><Button disabled={busy} onClick={back}>キャンセル</Button><PermissionGatedButton allowed={canEdit} variant="primary" disabled={busy || !selected.template.name.trim()} title={!selected.template.name.trim() ? '統括での名前を入力してください。' : undefined} onClick={()=>void save()} busy={busy} busyLabel="保存中…">下書きを保存する</PermissionGatedButton></>}>
+    onSetting={updateSetting} onCancel={back} onSave={() => void save()} onMissingName={() => { setError(''); saveErrors.apply({ name: '統括での名前を入力してください。' }) }} /></SaveErrorScope></HqInterpolationProvider>
+  if (view === 'edit' && selected) return <HqInterpolationProvider key={selected.template.id || 'new'} surface="hq_delivery" targetAccountIds={selectedAccounts} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><CreatePage dirty={false} busy={busy} boardId="X4JcOf" title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
+    footerActions={<><Button disabled={busy} onClick={back}>キャンセル</Button><PermissionGatedButton allowed={canEdit} variant="primary" disabled={busy} missingInput={{ reason: missingInputsReason([{ label: '統括での名前', value: selected.template.name }]), onPress: () => { setError(''); saveErrors.apply({ name: '統括での名前を入力してください。' }) } }} onClick={()=>void save()} busy={busy} busyLabel="保存中…">下書きを保存する</PermissionGatedButton></>}>
+      {insertionTargets}
       <div className={styles.fields}>
         <label className={styles.field}>{req('統括での名前', true)}<SaveErrorField names={["name"]}>{canEdit ? <TextField value={selected.template.name} onChange={(event) => setSelected({ ...selected, template: { ...selected.template, name: event.target.value } })} /> : <span>{String(selected.template.name)}</span>}</SaveErrorField></label>
         <label className={styles.field}>{req('説明', false)}<SaveErrorField names={["description"]}>{canEdit ? <TextField value={selected.template.description ?? ''} onChange={(event) => setSelected({ ...selected, template: { ...selected.template, description: event.target.value } })} /> : <span>{String(selected.template.description ?? '')}</span>}</SaveErrorField></label>
@@ -251,13 +257,13 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
           {(Array.isArray(settings?.steps)?settings.steps:[]).map((raw,index)=>{const step=raw as Record<string,unknown>;return <HqMessageBody key={String(step.stableStepId??index)} label={`${index+1}通目の本文`} value={String(step.messageContent??'')} readOnly={!canEdit} disabled={busy} onChange={messageContent=>updateSetting('steps',(settings?.steps as unknown[]).map((entry,i)=>i===index?{...step,messageContent}:entry))}/>})}
           <PermissionGatedButton allowed={canEdit} disabled={busy} onClick={()=>updateSetting('steps',[...(Array.isArray(settings?.steps)?settings.steps:[]),{stableStepId:crypto.randomUUID(),messageType:'text',messageContent:'',offsetMinutes:-60,offsetDays:null,sendAtTime:null}])}>通知を足す</PermissionGatedButton></>}
       </div>
-  </CreatePage></SaveErrorScope>
+  </CreatePage></SaveErrorScope></HqInterpolationProvider>
   const shownAccounts = accountsInFolder(accounts, accountFolder, accountFolders.membership).filter(account=>account.name.includes(query.trim()))
   const targets = view === 'result' ? distributionResult?.stores.map(store=>store.accountId) ?? selectedAccounts : selectedAccounts
   const accountFolderRows = distributionFolderRows({accounts, folders:accountFolders.folders, membership:accountFolders.membership, selected:selectedAccounts, onChange:setSelectedAccounts, disabled:busy || view!=='accounts'})
   return <SaveErrorScope errors={saveErrors}><DistributionPage boardId="meBRB" title={`アカウントへ配る：${selected?.template.name ?? ''}`} help="配った設定は下書きで届きます。公開や送信は各店で確認します。" stats={stats} notices={notices}
     toolbar={<DistributionToolbar><SearchField aria-label="アカウントを検索" placeholder="アカウント名で探す" value={query} onChange={setQuery} /><Select aria-label="アカウントのフォルダ" value={accountFolder} onChange={setAccountFolder} options={accountFolderRows.map(row=>({value:row.id,label:row.label}))} />{accountFolderRows.find(row=>row.id===accountFolder)?.leading}{accountFolders.failed && <Notice tone="warn">アカウントのフォルダを読み込めませんでした。</Notice>}</DistributionToolbar>}
-    actions={<><Button disabled={busy} onClick={view==='preflight' ? ()=>setView('accounts') : back}>{view==='preflight' ? 'アカウントを選び直す' : 'キャンセル'}</Button>{canEdit && view!=='result' && <Button variant="primary" disabled={busy || accountsFailed || !targets.length} onClick={()=>void (view==='accounts' ? prepare() : distribute())}>{view==='accounts' ? `選んだ${targets.length}アカウントを確かめる` : '選んだ内容で配る'}</Button>}{view==='result' && <Button variant="primary" onClick={back}>完了する</Button>}</>}>
+    actions={<><Button disabled={busy} onClick={view==='preflight' ? ()=>setView('accounts') : back}>{view==='preflight' ? 'アカウントを選び直す' : 'キャンセル'}</Button>{canEdit && view!=='result' && <Button variant="primary" disabled={busy || accountsFailed || !targets.length} busy={busy} busyLabel={view==='accounts' ? '確認中…' : '配っています…'} widthReserve="idle" onClick={()=>(view==='accounts' ? prepare() : distribute())}>{view==='accounts' ? `選んだ${targets.length}アカウントを確かめる` : '選んだ内容で配る'}</Button>}{view==='result' && <Button variant="primary" onClick={back}>完了する</Button>}</>}>
     <div className={styles.distribution}>
       <DistributionTable selectAll={canEdit ? <Checkbox aria-label="表示中のアカウントをすべて選ぶ" checked={shownAccounts.length>0 && shownAccounts.every(account=>targets.includes(account.id))} indeterminate={shownAccounts.some(account=>targets.includes(account.id)) && !shownAccounts.every(account=>targets.includes(account.id))} disabled={busy || view!=='accounts'} onCheckedChange={checked=>setSelectedAccounts(old=>checked ? [...new Set([...old,...shownAccounts.map(account=>account.id)])] : old.filter(id=>!shownAccounts.some(account=>account.id===id)))} /> : null}>
         {shownAccounts.map(account=>{

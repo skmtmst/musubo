@@ -1,4 +1,5 @@
 'use client'
+import MediaSlot from '@/components/shared/media-slot'
 
 import Select from '@/components/shared/select'
 import Button from '@/components/shared/button'
@@ -127,7 +128,10 @@ export function ImageUpload({ purpose, disabled, expectedSize, onUploaded, onBus
     catch (e) { if (alive.current) setError(describeApiFailure(e, '画像の登録', { scope: 'hq' })) }
     finally { locked.current = false; if (alive.current) { setUploading(false); onBusyChange?.(false) } }
   }
-  return <div className={styles.field}><span className="text-label">画像を登録</span><input aria-label={purpose === 'message' ? 'メッセージ画像を選ぶ' : 'リッチメニュー画像を選ぶ'} type="file" accept="image/png,image/jpeg" disabled={disabled || uploading} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void upload(file) }} /><small className={styles.muted}>{purpose === 'message' ? 'PNG・JPEG、1件8 MiB以下。画像形式では本文に自動設定します。' : 'PNG・JPEG、1 MiB以下。幅2500px、高さ1686pxまたは843px。'}</small>{uploading && <p role="status" className="text-body">画像を登録しています…</p>}{error && <Notice tone="danger">{error}</Notice>}</div>
+  return <MediaSlot title={purpose === 'message' ? 'メッセージ画像を選ぶ' : 'リッチメニュー画像を選ぶ'}
+    accept="image/png,image/jpeg" maxBytes={(purpose === 'message' ? 8 : 1) * 1024 * 1024}
+    disabled={disabled} busy={uploading} error={error} onFile={file => void upload(file)}
+    help={purpose === 'message' ? '画像形式では本文に自動設定します。' : '幅2500px、高さ1686pxまたは843px。'} />
 }
 
 export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt }: { value: MessageTemplateDefinition; disabled: boolean; onChange: (next: MessageTemplateDefinition) => void; onBusyChange?: (busy: boolean) => void; onReceipt?: (media: MessageTemplateDefinition['media'][number]) => void }) {
@@ -143,7 +147,7 @@ export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt 
   const updateButton = (id: string, patch: Partial<HqMessageCard['buttons'][number]>) => update({ ...card, buttons: card.buttons.map(button => button.id === id ? { ...button, ...patch } : button) })
   return <div className={styles.stack}>
     <label className={styles.field}>形式<Select size="full" aria-label="ひな形の形式" value={card.format} disabled={disabled} onChange={format => update({ ...card, format: format as HqMessageCard['format'] })} options={[{value:"text",label:"テキスト"},{value:"flex",label:"カード型"}]} /></label>
-    <label className={styles.field}>タイトル<SharedTextField className={styles.input} aria-label="ひな形のタイトル" maxLength={200} value={card.title} disabled={disabled} onChange={event => update({ ...card, title: event.target.value })} /></label>
+    <label className={styles.field}>タイトル<SharedTextField bordered padding="lg" aria-label="ひな形のタイトル" maxLength={200} value={card.title} disabled={disabled} onChange={event => update({ ...card, title: event.target.value })} /></label>
     <label className={styles.field}>本文<SharedTextArea className={styles.textarea} aria-label="配信する本文" maxLength={card.format === 'flex' ? 2000 : 5000} value={card.body} disabled={disabled} onChange={event => update({ ...card, body: event.target.value })} /></label>
     {card.format === 'flex' && <>
       <ImageUpload purpose="message" disabled={disabled} onBusyChange={onBusyChange} onReceipt={onReceipt} onUploaded={media => { const next = withUploadedImage(value, media); onChange(withMessageCard(next, { ...card, imageMediaId: media.id })) }} />
@@ -151,14 +155,14 @@ export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt 
       <h2>ボタン</h2>
       {referenceError && <Notice tone="danger" action={<Button type="button" size="compact" disabled={disabled} onClick={() => void load()}>参照先を再読み込み</Button>}>{referenceError}</Notice>}
       {card.buttons.map((button, index) => <div key={button.id} className={styles.stack}>
-        <label className={styles.field}>ボタン{index + 1}の文字<SharedTextField className={styles.input} aria-label={`ボタン${index + 1}の文字`} maxLength={20} disabled={disabled} value={button.label} onChange={event => updateButton(button.id, { label: event.target.value })} /></label>
+        <label className={styles.field}>ボタン{index + 1}の文字<SharedTextField bordered padding="lg" aria-label={`ボタン${index + 1}の文字`} maxLength={20} disabled={disabled} value={button.label} onChange={event => updateButton(button.id, { label: event.target.value })} /></label>
         <TapActionField name={`ボタン${index + 1}`} kindLabel={`ボタン${index + 1}を押したとき`} scope="hq" hasLiff readOnly={disabled} layout="stack"
           kinds={MESSAGE_CARD_TAP_KINDS} extraKinds={[{value:'scenario',label:'シナリオを開始',icon:Play}]}
           value={messageCardTapValue(button)}
           onChange={patch=>{if(patch.kind) updateButton(button.id,{action:messageCardActionOf(patch.kind),value:''})}}
           renderBody={()=>(button.action === 'form' || button.action === 'scenario'
           ? <div className={styles.field}><span className="text-label">参照先</span><EntitySelect aria-label={`ボタン${index + 1}の参照先`} disabled={disabled || !!referenceError} value={button.value} onChange={value => updateButton(button.id, { value })} options={[{ value: '', label: '選択してください' }, ...(button.value && !references.some(row => row.kind === button.action && row.id === button.value) ? [{ value: button.value, label: '保存済みの参照先（候補を確認してください）', disabled: true }] : []), ...references.filter(row => row.kind === button.action).map(row => ({ value: row.id, label: `${row.name}（${row.accountName}）` }))]} /></div>
-          : <label className={styles.field}>{button.action === 'url' ? 'URL' : 'メッセージ'}<SharedTextField className={styles.input} aria-label={`ボタン${index + 1}の内容`} maxLength={button.action === 'message' ? 300 : 2000} disabled={disabled} value={button.value} onChange={event => updateButton(button.id, { value: event.target.value })} /></label>)} />
+          : <label className={styles.field}>{button.action === 'url' ? 'URL' : 'メッセージ'}<SharedTextField bordered padding="lg" aria-label={`ボタン${index + 1}の内容`} maxLength={button.action === 'message' ? 300 : 2000} disabled={disabled} value={button.value} onChange={event => updateButton(button.id, { value: event.target.value })} /></label>)} />
         <button type="button" disabled={disabled} onClick={() => update({ ...card, buttons: card.buttons.filter(row => row.id !== button.id) })}>ボタン{index + 1}を外す</button>
       </div>)}
       <button type="button" disabled={disabled || card.buttons.length >= 3} onClick={() => update({ ...card, buttons: [...card.buttons, { id: crypto.randomUUID(), label: '', action: 'url', value: '' }] })}>ボタンを追加</button>
@@ -207,7 +211,7 @@ function MessageEditor({ value, disabled, onChange, onBusyChange, onReceipt }: {
         <>
           <label className={styles.field}>
             <span className="text-label">分類</span>
-            <SharedTextField aria-label="テンプレートの分類" className={styles.input} value={current.category} maxLength={100} disabled={legacyDisabled} onChange={event => onChange({ ...value, template: { ...current, category: event.target.value } })} />
+            <SharedTextField aria-label="テンプレートの分類" bordered padding="lg" value={current.category} maxLength={100} disabled={legacyDisabled} onChange={event => onChange({ ...value, template: { ...current, category: event.target.value } })} />
           </label>
           {current.id === 'hq-authored-message' && <ImageUpload purpose="message" disabled={legacyDisabled} onBusyChange={onBusyChange} onReceipt={onReceipt} onUploaded={media => onChange(withUploadedImage(value, media))} />}
           {value.media.map(media => <p key={media.id} className={styles.muted}>{media.filename}（{Math.ceil(media.sizeBytes / 1024)} KB）<br /><span className={styles.name}>{media.publicUrl ?? media.r2Key}</span></p>)}

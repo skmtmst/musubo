@@ -17,6 +17,7 @@ import {
 } from '@line-crm/db';
 
 import { sendPlainMail } from './plain-mail.js';
+import { securityEmailEnabled } from './staff-security-notice.js';
 
 /**
  * 権限者のセッション発行と、それに付随する小さな道具。
@@ -113,6 +114,8 @@ async function notifyUnfamiliarLogin(
   } catch (error) {
     logger.error("admin_session.record_unfamiliar_login_failed");
   }
+  // メール通知の「ログイン・権限変更」をオフにした人には送らない（記録の行は上で残す）。
+  if (!securityEmailEnabled(staff?.notification_preferences)) return;
   try {
     if (c.env.DEPLOY_ENV === 'staging' || c.env.DEPLOY_ENV === 'test') {
       await recordAuditEvent(c.env.DB, { category: 'auth', action: 'auth.login_notice.simulated', actorPrincipalId: staffId, tenantId: staff?.tenant_id, targetKind: 'staff', targetId: staffId, result: 'success', retentionClass: 'security' });
@@ -166,6 +169,10 @@ export async function issueSession(c: Context<Env>, staffId: string, sameSite: '
     if (known.results.length && !known.results.some(row => row.device_hash === knownDeviceHash)) unfamiliarAt = new Date().toISOString();
     if (familiarity.hasBaseline && (!familiarity.deviceKnown || !familiarity.ipKnown)) {
       unfamiliarAt = new Date().toISOString();
+    }
+    if (unfamiliarAt && ipPrefix) {
+      const trusted = await c.env.DB.prepare("SELECT 1 AS found FROM auth_trusted_logins WHERE staff_id = ? AND marker_hash = ? AND ip_prefix = ? AND datetime(confirmed_at) > datetime('now', '-90 days')").bind(staffId, knownDeviceHash, ipPrefix).first();
+      if (trusted) unfamiliarAt = null;
     }
   } catch (error) {
     unfamiliarAt = new Date().toISOString();

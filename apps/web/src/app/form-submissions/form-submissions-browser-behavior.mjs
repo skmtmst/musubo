@@ -566,7 +566,8 @@ try {
     assert.equal(await addFolder.isDisabled(), false, `${role} は箱を作れる`)
     await addFolder.click()
     await page.getByRole('textbox', { name: /フォルダ名/ }).fill('来店・予約')
-    await page.getByRole('button', { name: '追加する', exact: true }).click()
+    await page.getByRole('dialog', { name: 'フォルダを追加', exact: true })
+      .getByRole('button', { name: 'フォルダを追加', exact: true }).click()
     // 行ボタンだけを待つ。先頭一致にしないと「フォルダ「来店・予約」の操作」
     // （…ボタン）にも当たって strict mode violation になる。
     await page.getByRole('button', { name: /^来店・予約/ }).waitFor()
@@ -761,11 +762,13 @@ try {
   }
 
   /*
-   * 9. V8 の編集画面で、カード（OGP）の3欄が保存へ届き、再読込しても残る（#725 を V8 でも）。
+   * 9. V8 の編集画面で、カード（OGP）の見出し・説明が保存へ届き、入っている画像も一緒に残る（#725 を V8 でも）。
+   *    画像は枠（ファイル・登録メディア）で入れる。URL を手で入れる欄は無い。
    */
   {
     const detail = {
       ...form(1, { id: 'form-1', name: 'ごはんの相談' }),
+      ogImageUrl: 'https://example.test/ogp.png',
       contentRevision: 4,
     }
     const { context, page, state } = await openHarness(browser, {
@@ -782,11 +785,11 @@ try {
     await page.locator('#fe-og-title').fill('ごはんの相談フォーム')
     assert.equal(await page.locator('#fe-og-title').inputValue(), 'ごはんの相談フォーム', 'V8: 最初の入力を窓の描き直しで失わない')
     await page.locator('#fe-og-desc').fill('3分で終わります')
-    // MediaSlot は「URL で入れる」を押してから入力欄を出す。
-    assert.equal(await linkDialog.locator('#fe-og-image').count(), 0, 'V8: 画像URLは開く前に出さない')
-    // キーボードからも画像URLの欄を開いて保存できる。
-    await linkDialog.getByRole('button', { name: 'URL で入れる', exact: true }).press('Enter')
-    await linkDialog.locator('#fe-og-image').fill('https://example.test/ogp.png')
+    // 画像の枠に URL を手で入れる口は無い。入っている画像は見本に出る。
+    assert.equal(await linkDialog.getByRole('button', { name: 'URL で入れる', exact: true }).count(), 0, 'V8: URL で入れる口を出さない')
+    assert.equal(await linkDialog.locator('input#fe-og-image').count(), 0, 'V8: 画像URLの入力欄を出さない')
+    assert.equal(await linkDialog.getByRole('img', { name: 'カードの画像', exact: true }).getAttribute('src'), 'https://example.test/ogp.png',
+      'V8: 入っている画像を見本に出す')
     await linkDialog.getByRole('button', { name: '閉じる', exact: true }).last().click()
     await linkDialog.waitFor({ state: 'detached', timeout: 10_000 })
     const saved = page.waitForResponse((response) =>
@@ -798,7 +801,7 @@ try {
     assert.ok(sent, 'V8: 保存が飛ぶ')
     assert.equal(sent.ogTitle, 'ごはんの相談フォーム', 'V8: 打った見出しが保存へ乗る')
     assert.equal(sent.ogDescription, '3分で終わります', 'V8: 打った説明が保存へ乗る')
-    assert.equal(sent.ogImageUrl, 'https://example.test/ogp.png', 'V8: 打った画像URLが保存へ乗る')
+    assert.equal(sent.ogImageUrl, 'https://example.test/ogp.png', 'V8: 入っている画像が保存へ乗る')
     // 編集画面を読み直し、サーバが返した値を同じ操作で確かめる。
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.locator('#fe-name').waitFor({ timeout: 15_000 })

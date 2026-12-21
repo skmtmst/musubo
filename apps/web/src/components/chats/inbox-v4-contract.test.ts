@@ -44,12 +44,19 @@ beforeEach(() => {
     const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
     const url = new URL(raw, 'http://localhost')
     const path = url.pathname
+    if (path === '/api/account-email/account-a/connection') {
+      return json({
+        success: true,
+        data: { status: 'connected', connectionId: 'conn-a', canReply: false, checkedAt: at },
+      })
+    }
     if (path === '/api/chats') {
       return json({
         success: true,
         data: [
           {
             id: 'chat-1',
+            lineAccountId: 'account-a',
             friendId: 'friend-a',
             friendName: '山田太郎',
             operatorId: 'op-other',
@@ -57,6 +64,25 @@ beforeEach(() => {
             isUnread: false,
             lastMessageAt: at,
             lastMessageContent: 'お元気ですか',
+            lastMessageType: 'text',
+            lastMessageDirection: 'incoming',
+          },
+          {
+            id: 'email:th-1',
+            channel: 'email',
+            emailSource: 'account',
+            lineAccountId: 'account-a',
+            connectionId: 'conn-a',
+            threadId: 'th-1',
+            friendId: '',
+            friendName: 'メール顧客',
+            operatorId: 'op-other',
+            status: 'unread',
+            isUnread: false,
+            canReply: false,
+            revision: 1,
+            lastMessageAt: at,
+            lastMessageContent: '確認お願いします',
             lastMessageType: 'text',
             lastMessageDirection: 'incoming',
           },

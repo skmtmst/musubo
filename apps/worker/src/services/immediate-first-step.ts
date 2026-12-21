@@ -27,7 +27,7 @@ import { resolveMetadata } from './step-metadata.js';
 import { messageToLogPayload } from './message-log-payload.js';
 import { decorateForFriendPush } from './auto-track.js';
 import { resolveSendInterpolationExtra } from './interpolation-context.js';
-import { buildQuestionMessages, parseQuestion } from '../features/scenarios/scenario-question/index.js';
+import { buildQuestionMessages, parseQuestion, questionInterpolationContent } from '../features/scenarios/scenario-question/index.js';
 
 export interface ImmediatePushContext {
   defaultAccessToken: string;
@@ -300,14 +300,14 @@ export async function pushImmediateFirstStep(
       ctx.accountChannelId ? getLineAccountByChannelId(db, ctx.accountChannelId) : null,
     ]);
     const friendWithMeta = { ...friend, metadata: resolvedMeta } as Parameters<typeof expandVariables>[1];
-    // 質問の前文・選択肢文にも差し込みが効くので、スキャンは本文と
-    // 質問JSONを合わせた全体で行う。
+    // 今送る質問の前文・本文だけを解決する。選択後の返信は押した時点で解決する。
+    const question = parseQuestion(resolved.questionJson);
     const extra = await resolveSendInterpolationExtra(
       db, friend.id,
-      `${resolved.messageContent}\n${resolved.questionJson ?? ''}`,
+      question ? questionInterpolationContent(resolved.questionJson) : resolved.messageContent,
       { kind: 'first_step', id: firstStep.id },
     );
-    const expanded = expandVariables(
+    const expanded = question ? '' : expandVariables(
       resolved.messageContent,
       friendWithMeta,
       ctx.workerUrl,
@@ -318,7 +318,6 @@ export async function pushImmediateFirstStep(
     const liveStepId = (await scenarioStepExists(db, firstStep.live_step_id ?? null))
       ? firstStep.live_step_id!
       : null;
-    const question = parseQuestion(resolved.questionJson);
     let messages: Message[];
     if (question) {
       messages = buildQuestionMessages(

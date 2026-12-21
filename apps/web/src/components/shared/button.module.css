@@ -342,7 +342,7 @@ html:root .button.text[data-shared-button]:is(:disabled, [aria-disabled='true'],
 :root .button.inline.text.textAccent { color: var(--color-accent-deep); }
 
 /* 灰色の面でもキーボードの焦点だけは輪で示す。 */
-:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action']):not(:focus-visible) { outline-color: transparent; }
+:root .button.secondary:not([data-invalid='true']):is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action']):not(:focus-visible) { outline-color: transparent; }
 html:root .button:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: var(--polish-focus-offset); }
 :root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action']):active:not(:disabled) { background: var(--polish-control-hover); }
 
@@ -430,6 +430,43 @@ html:root .button:is(.standard, .field, .compact)[data-text-content]:is(:not([da
   text-align: center;
 }
 
+/*
+ * 入力不足の押せる保存（missingInput）を押した後の「保存できません。〜」。操作の並びの後ろ（次の行）に
+ * 中央・赤・12px で出す。文の長さで操作の列を広げない（中身の幅を数えない）。
+ */
+.missingInput {
+  display: block;
+  order: 1;
+  flex: 0 0 100%;
+  min-width: 0;
+  max-width: 100%;
+  contain: inline-size;
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.buttonRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--polish-space-row);
+  min-width: 0;
+}
+.buttonRow[data-align='center'] {
+  justify-content: center;
+}
+.buttonRow > .disabledReason {
+  order: 1;
+  min-width: 0;
+}
+.buttonRow:not([data-align='center']) > :is(.missingInput, .disabledReason) {
+  text-align: left;
+}
+
 /* 縦の段でも通常の操作は内容幅。全幅の指定は呼ぶ側の契約を保つ。 */
 :root .button:not([data-full-width]) { align-self: center; }
 html:root .button[data-permission-locked], html:root .button[data-permission-locked]:is(:hover, :active) {
@@ -447,6 +484,11 @@ html:root .button.primary[data-permission-locked]:not(:focus-visible) {
   outline-color: var(--color-field-border);
 }
 html:root .button[data-permission-locked][aria-pressed='true']:not(:focus-visible) { outline: var(--choice-card-ring) solid var(--color-ink-secondary); }
+html:root .button.button.button.button[data-invalid='true'],
+html:root .button.button.button.button[data-invalid='true']:focus-visible {
+  outline: var(--polish-focus-width) solid var(--color-danger);
+  outline-offset: calc(-1 * var(--polish-focus-width));
+}
 .conditionCount {
   display: inline-flex;
   align-items: center;
@@ -568,3 +610,11 @@ html:root .button.button[data-presentation='quiet-text']:active:not(:disabled) {
 
 :root .button[role='menuitem']:not(.textDanger) > svg { color: var(--color-ink-faint); }
 :root .button[role='menuitem'].textDanger > svg { color: var(--color-danger); }
+
+/* 小さい画像欄でも選択元の名前を1行で読める寸法。 */
+html:root .button.button[data-presentation='media-slot'] {
+  font-size: var(--text-caption);
+  padding-inline: var(--polish-space-row);
+  max-width: 100%;
+}
+html:root .button.button[data-presentation='media-slot']:not(:focus-visible) { outline-color: transparent; }

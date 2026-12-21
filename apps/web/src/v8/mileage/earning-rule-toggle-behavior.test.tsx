@@ -6,7 +6,7 @@ import V8EarningRulesTab from '@/v8/mileage/earning-rules'
 import { MileageShell } from '@/v8/mileage/frame'
 import type { MileageEarningRuleV6 } from '@/lib/api'
 
-const calls = vi.hoisted(() => ({ earningRulesV6: vi.fn(), history: vi.fn(), friendsV6: vi.fn(), updateRule: vi.fn(), toast: vi.fn() }))
+const calls = vi.hoisted(() => ({ earningRulesV6: vi.fn(), history: vi.fn(), friendsV6: vi.fn(), updateRule: vi.fn(), toast: vi.fn(), createRule:vi.fn(), saveDraft:vi.fn() }))
 vi.mock('@/lib/api', () => ({
   api: {
     mileage: {
@@ -14,6 +14,7 @@ vi.mock('@/lib/api', () => ({
       history: calls.history,
       friendsV6: calls.friendsV6,
       updateRule: calls.updateRule,
+      createRule:calls.createRule,saveEarningRuleDraft:calls.saveDraft,
     },
   },
   ApiError: class extends Error { status?: number },
@@ -106,4 +107,19 @@ it('きっかけの絞り込みは固定の幅の箱に入れず、「きっか�
   expect(trigger.querySelector('[data-select-value]')?.getAttribute('title')).toBe('きっかけ：すべて')
   /* 幅は道具の段が中身に合わせる。画面が 150px の箱をかぶせると、その中で切れる。 */
   expect(trigger.closest('[class*="narrowFolder"]')).toBeNull()
+})
+
+it('獲得ルールの複製は回数上限・紹介者など全条件を保つ',async()=>{
+ const conditions={dailyCapActions:1,uniquePerSubject:true,uniquePerSubjectPerDay:true,ignoreMultiplier:true,beneficiary:'referrer'}
+ const original={...rule('rule-1','紹介でもらう','stopped'),conditions}
+ calls.earningRulesV6.mockResolvedValue({success:true,data:{items:[original],pagination:{total:1,limit:20,offset:0},unassignedLegacyCount:0}})
+ calls.createRule.mockResolvedValue({success:true,data:{id:'copy'}})
+ calls.saveDraft.mockResolvedValue({success:true})
+ render(<MileageShell.Provider value={{tab:"earning-rules",readonly:false,narrow:false,counts:{},setCount:()=>{}}}><V8EarningRulesTab/></MileageShell.Provider>)
+ await screen.findByText('紹介でもらう')
+ fireEvent.click(screen.getByRole('button',{name:'紹介でもらうの操作'}))
+ fireEvent.click(await screen.findByRole('menuitem',{name:'複製'}))
+ await waitFor(()=>expect(calls.createRule).toHaveBeenCalled())
+ expect(calls.createRule).toHaveBeenCalledWith(expect.objectContaining({conditions,isActive:false,lineAccountId:'acc-1'}))
+ expect(calls.saveDraft).toHaveBeenCalledWith('copy',expect.objectContaining({draft:expect.objectContaining({name:'紹介でもらう のコピー'})}))
 })

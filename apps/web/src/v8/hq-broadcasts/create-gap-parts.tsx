@@ -94,4 +94,61 @@ function audienceFromInput(saved: HqBroadcastInput): { audience: Audience; tagNa
   }
   return { ...empty, audience: 'all' }
 }
-export { type Audience, type Bubble, MAX_BUBBLES, newBubble, errorText, runKinds, jstIso, splitJst, assetContent, bubblesFromInput, hasUnsupportedBubbles, audienceFromInput }
+export interface NamedCandidateOption {
+  name: string
+  accounts: number
+  folderIds: string[]
+  /** どれかのアカウントで星が付いている。星の情報を持たない種類は付けない。 */
+  starred?: boolean
+}
+
+export interface NamedCandidateFolder {
+  id: string
+  name: string
+  color?: string | null
+}
+
+/** 複数アカウントの同名候補をまとめ、各アカウントのフォルダをフォルダ名でそろえる。 */
+function groupNamedCandidates(
+  perAccountItems: Array<Array<{ name: string; folderId?: string | null; starred?: boolean }>>,
+  perAccountFolders?: Array<Array<{ id: string; name: string; color?: string | null }> | null>,
+): { options: NamedCandidateOption[]; folders: NamedCandidateFolder[] } {
+  const folderMap = new Map<string, NamedCandidateFolder>()
+  const perAccountLookup = perAccountItems.map((_, index) => {
+    const byId = new Map<string, string>()
+    for (const folder of perAccountFolders?.[index] ?? []) {
+      const folderName = folder.name.trim()
+      if (!folderName) continue
+      byId.set(folder.id, folderName)
+      const existing = folderMap.get(folderName)
+      if (!existing) folderMap.set(folderName, { id: folderName, name: folderName, color: folder.color ?? null })
+      else if (!existing.color && folder.color) existing.color = folder.color
+    }
+    return byId
+  })
+  const counts = new Map<string, { accounts: number; folders: Set<string>; starred?: boolean }>()
+  perAccountItems.forEach((items, index) => {
+    const lookup = perAccountLookup[index]
+    const seen = new Set<string>()
+    for (const item of items) {
+      const entry = counts.get(item.name) ?? { accounts: 0, folders: new Set<string>() }
+      if (!seen.has(item.name)) {
+        seen.add(item.name)
+        entry.accounts += 1
+      }
+      if (item.folderId) {
+        const folderName = lookup.get(item.folderId)
+        if (folderName) entry.folders.add(folderName)
+      }
+      if (item.starred !== undefined) entry.starred = Boolean(entry.starred) || item.starred
+      counts.set(item.name, entry)
+    }
+  })
+  const options = [...counts]
+    .map(([name, entry]) => ({ name, accounts: entry.accounts, folderIds: [...entry.folders], ...(entry.starred !== undefined ? { starred: entry.starred } : {}) }))
+    .sort((a, b) => b.accounts - a.accounts || a.name.localeCompare(b.name, 'ja'))
+  const folders = [...folderMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'ja'))
+  return { options, folders }
+}
+
+export { type Audience, type Bubble, MAX_BUBBLES, newBubble, errorText, runKinds, jstIso, splitJst, assetContent, bubblesFromInput, hasUnsupportedBubbles, audienceFromInput, groupNamedCandidates }

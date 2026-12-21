@@ -102,7 +102,8 @@ describe('V8 通知', () => {
     render(<NotificationsV8 />)
     const update = await screen.findByText('既読の新しい版')
     expect(update.closest('a')?.getAttribute('href')).toBe('/updates?from=hq')
-    expect(screen.getByText('Webhook の遅れ').closest('a')?.getAttribute('href')).toBe('/emergency?from=hq')
+    // 運用状態は運営が代理で入っている時だけ開く。店の人はお知らせ一覧へ（1204-1205 A34）。
+    expect(screen.getByText('Webhook の遅れ').closest('a')?.getAttribute('href')).toBe('/updates?from=hq')
     expect(screen.getByText('EC連携の取り込みが失敗').closest('a')?.getAttribute('href')).toBe('/ec-commerce')
   })
 
@@ -116,7 +117,9 @@ describe('V8 通知', () => {
       expect.stringContaining('既読の新しい版'),
       expect.stringContaining('メンテナンス予定'),
     ])
-    expect(within(rows[0]).getByText('運用状態を開く')).toBeTruthy()
+    // 店の人には「運用状態を開く」を出さない。
+    expect(within(rows[0]).queryByText('運用状態を開く')).toBeNull()
+    expect(within(rows[0]).getByText('詳細を見る')).toBeTruthy()
     expect(within(rows[1]).getByText('EC連携を開く')).toBeTruthy()
     expect(within(rows[2]).getByText('更新履歴を見る')).toBeTruthy()
     expect(within(rows[3]).getByText('詳細を見る')).toBeTruthy()

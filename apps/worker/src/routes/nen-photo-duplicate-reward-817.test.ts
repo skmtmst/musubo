@@ -45,7 +45,7 @@ const NOW = '2026-09-21T00:00:00.000+09:00';
 const OWNER = { id: 'owner-1', name: '管理者', role: 'owner', readOnly: false };
 
 type TestEnv = {
-  Bindings: { DB: D1Database };
+  Bindings: { DB: D1Database; NEN_PHOTO_PUBLIC_PIPELINE_ENABLED?: string };
   Variables: { staff: Record<string, unknown> };
 };
 
@@ -53,7 +53,7 @@ function app(db: D1Database, staff: Record<string, unknown> = OWNER) {
   const target = new Hono<TestEnv>();
   target.use('*', async (c, next) => {
     c.set('staff', staff);
-    c.env = { DB: db };
+    c.env = { DB: db, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   target.route('/', nenMembers);

@@ -1,6 +1,6 @@
 import {featureEnforcementMiddleware} from '../middleware/feature-enforcement.js';
 import {Hono} from 'hono';import {describe,it,expect,beforeEach,afterEach,vi} from 'vitest';
-import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';import {visitStamps} from './visit-stamps.js';import type { Env } from '../worker-env.js';import {saveStampCard,grantStamps} from '../services/visit-stamps.js';
+import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';import {visitStamps} from './visit-stamps.js';import type { Env } from '../worker-env.js';import {saveStampCard,grantStamps,requestPaperStamps} from '../services/visit-stamps.js';
 const tenant='00000000-0000-4000-8000-000000000001';let f:SqliteD1;let card:string;let app:Hono<Env>;let readonly=false;
 beforeEach(async()=>{f=createTestD1();for(const a of ['shop','other'])f.raw.prepare('INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,tenant_id,login_channel_id) VALUES(?,?,?,\'unused\',\'token\',?,?)').run(a,a,a,tenant,'login-'+a);
  f.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('friend','U-mine','shop'),('other-friend','U-other','other');");f.raw.prepare("INSERT INTO staff_members(id,name,role,api_key,tenant_id) VALUES('staff','店員','admin','unused',?)").run(tenant);
@@ -57,27 +57,20 @@ it('店全体の記録を期間・友だち・種類で絞ってページ送り�
  expect((await call('/api/visit-stamps/entries?accountId=shop&pageSize=201')).status).toBe(400);
  expect((await (await call('/api/visit-stamps/entries?accountId=other')).json() as any).data.items).toEqual([]);
 });
-it('紙写真は画像・5MB以内・本人だけ。申請の承認と却下理由を本人に返す',async()=>{
- const storage=new Map<string,Uint8Array>();const bucket={put:vi.fn(async(key:string,bytes:Uint8Array)=>{storage.set(key,bytes)}),get:vi.fn(async(key:string)=>storage.has(key)?{body:storage.get(key)}:null),delete:vi.fn(async(key:string)=>{storage.delete(key)})};
- async function upload(file:File){const body=new FormData();body.append('file',file);return app.request(`https://localhost/api/liff/visit-stamps/cards/${card}/paper-photos?accountId=shop`,{method:'POST',headers:{Authorization:'Bearer valid'},body},{DB:f.db,IMAGES:bucket} as unknown as Env['Bindings']);}
- expect((await upload(new File(['text'],'paper.txt',{type:'text/plain'}))).status).toBe(400);
- expect((await upload(new File(['not image'],'fake.png',{type:'image/png'}))).status).toBe(400);
- expect((await upload(new File([new Uint8Array(5*1024*1024+65537)],'big.png',{type:'image/png'}))).status).toBe(413);
- const photo=await upload(new File([Uint8Array.from([137,80,78,71,13,10,26,10])],'paper.png',{type:'image/png'}));expect(photo.status).toBe(201);const p=(await photo.json() as any).data;
- const own=await app.request(`https://localhost/api/liff/visit-stamps/paper-photos/${p.id}?accountId=shop`,{headers:{Authorization:'Bearer valid'}},{DB:f.db,IMAGES:bucket} as unknown as Env['Bindings']);expect(own.status).toBe(200);expect((await own.arrayBuffer()).byteLength).toBe(8);
- const submit=await call(`/api/liff/visit-stamps/cards/${card}/paper-requests?accountId=shop`,'POST',{photoUrl:p.photoUrl,stamps:3});expect(submit.status).toBe(201);const id=(await submit.json() as any).data.id;
- expect((await call(`/api/liff/visit-stamps/cards/${card}/paper-requests?accountId=shop`,'POST',{photoUrl:'https://outside.test/photo.png',stamps:3})).status).toBe(403);
- const list=`/api/liff/visit-stamps/cards/${card}/paper-requests?accountId=shop`;expect((await (await call(list)).json() as any).data[0].status).toBe('pending');
- expect((await call(`/api/visit-stamps/paper-requests/${id}/review`,'POST',{action:'reject',reason:'写真が不鮮明です'})).status).toBe(200);
- expect((await (await call(list)).json() as any).data[0]).toMatchObject({status:'rejected',reason:'写真が不鮮明です'});
- const res=await call(`/api/liff/visit-stamps/cards/${card}/paper-requests?accountId=shop`,'POST',{photoUrl:p.photoUrl,stamps:3});const second=(await res.json() as any).data.id;
- expect((await call(`/api/visit-stamps/paper-requests/${second}/review`,'POST',{action:'approve',reason:'確認しました'})).status).toBe(200);
- expect((await (await call(list)).json() as any).data.map((r:any)=>r.status).sort()).toEqual(['approved','rejected']);
- f.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id,user_id) VALUES('someone','U-someone','shop','same-person');UPDATE friends SET user_id='same-person' WHERE id='friend'");
- vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({sub:'U-someone'}))));
- expect((await (await call(list)).json() as any).data).toEqual([]);
- expect((await app.request(`https://localhost/api/liff/visit-stamps/paper-photos/${p.id}?accountId=shop`,{headers:{Authorization:'Bearer valid'}},{DB:f.db,IMAGES:bucket} as unknown as Env['Bindings'])).status).toBe(404);
-});
+ it('紙のカードは店で手入力だけ。お客さまの写真と申請は受け付けず、残っている申請は確かめられる',async()=>{
+  const bucket={put:vi.fn(),get:vi.fn(async()=>null),delete:vi.fn()};
+  const body=new FormData();body.append('file',new File([Uint8Array.from([137,80,78,71,13,10,26,10])],'paper.png',{type:'image/png'}));
+  const photo=await app.request(`https://localhost/api/liff/visit-stamps/cards/${card}/paper-photos?accountId=shop`,{method:'POST',headers:{Authorization:'Bearer valid'},body},{DB:f.db,IMAGES:bucket} as unknown as Env['Bindings']);
+  expect(photo.status).toBe(409);expect(bucket.put).not.toHaveBeenCalled();
+  const submit=await call(`/api/liff/visit-stamps/cards/${card}/paper-requests?accountId=shop`,'POST',{photoUrl:'https://localhost/api/liff/visit-stamps/paper-photos/x',stamps:3});
+  expect(submit.status).toBe(409);expect((await submit.json() as any).error).toContain('お店');
+  expect(f.raw.prepare('SELECT COUNT(*) AS n FROM visit_stamp_paper_requests').get()).toEqual({n:0});
+  // 切り替え前に届いていた申請は、店が承認・却下でき、本人も結果を見られる。
+  const left=await requestPaperStamps(f.db,card,'friend','shop','https://photos.test/paper.png',3);
+  const list=`/api/liff/visit-stamps/cards/${card}/paper-requests?accountId=shop`;expect((await (await call(list)).json() as any).data[0].status).toBe('pending');
+  expect((await call(`/api/visit-stamps/paper-requests/${left.id}/review`,'POST',{action:'reject',reason:'写真が不鮮明です'})).status).toBe(200);
+  expect((await (await call(list)).json() as any).data[0]).toMatchObject({status:'rejected',reason:'写真が不鮮明です'});
+ });
 it('専用キーを止めるとLIFFも手動押印も拒み、予約キー停止ではLIFFカードが読める',async()=>{
  f.raw.exec("INSERT INTO account_settings(line_account_id,key,value) VALUES('shop','feature.booking','false')");expect((await call('/api/liff/visit-stamps/cards?accountId=shop')).status).toBe(200);
  f.raw.exec("INSERT INTO account_settings(line_account_id,key,value) VALUES('shop','feature.visit_stamps','false')");expect((await call('/api/liff/visit-stamps/cards?accountId=shop')).status).toBe(403);

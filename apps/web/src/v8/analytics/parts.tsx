@@ -29,21 +29,22 @@ export function downloadCsv(filename: string, rows: Array<Array<string | number 
 }
 
 /** 板の頭の「CSVで書き出す」へ、いま開いている見かたの書き出しを登録する。 */
-export type ExportAction = { onClick: () => void; disabled: boolean; disabledReason?: string }
+export type ExportAction = { onClick: () => void; disabled: boolean; disabledReason?: string; unavailable?: boolean }
 export const AnalyticsExportContextV8 = createContext<((action: ExportAction | null) => void) | null>(null)
 
-export function useRegisterExport(onClick: () => void, disabled: boolean, disabledReason?: string) {
+export function useRegisterExport(onClick: () => void, disabled: boolean, disabledReason?: string, unavailable = false) {
   const register = useContext(AnalyticsExportContextV8)
   const action = useRef(onClick)
   action.current = onClick
   useEffect(() => {
-    register?.({ onClick: () => action.current(), disabled, disabledReason })
+    register?.({ onClick: () => action.current(), disabled, disabledReason, unavailable: disabled && unavailable })
     return () => register?.(null)
-  }, [register, disabled, disabledReason])
+  }, [register, disabled, disabledReason, unavailable])
 }
 
 /** CSV と共通 Button の理由だけを同じ組に置く。可否と実行は呼び出し元が持つ。 */
-export function CsvExportButton(props: ButtonProps) {
+export function CsvExportButton({ unavailable = false, ...props }: ButtonProps & { unavailable?: boolean }) {
+  if (unavailable && props.disabled) return null
   return <span className={styles.csvAction} data-blocked={props.disabled && Boolean(props.disabledReason) || undefined}><Button {...props} /></span>
 }
 

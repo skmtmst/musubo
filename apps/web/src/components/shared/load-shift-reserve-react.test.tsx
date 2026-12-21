@@ -67,7 +67,7 @@ const src = (path: string) => readFileSync(join(process.cwd(), 'src', path), 'ut
 beforeEach(() => {
   mocks.role = null
   mocks.canEdit = false
-  mocks.friendAddList.mockResolvedValue({ success: true, data: { items: [], folders: [], nextCursor: null, summary: { total: 0, active: 0, draft: 0, paused: 0 } } })
+  mocks.friendAddList.mockResolvedValue({ success: true, data: { items: [], options: { folders: [] }, folderCounts: [], nextCursor: null, summary: { total: 0, active: 0, draft: 0, paused: 0 } } })
   mocks.friendAddFolders.mockResolvedValue({ success: true, data: [] })
   mocks.webinarsList.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
   mocks.webinarOverview.mockResolvedValue({ success: true, data: { total: 0, active: 0, registrations: 0, views: 0 } })

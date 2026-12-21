@@ -68,7 +68,6 @@ describe('R139 複数選択の既定値', () => {
       fireEvent.change(screen.getByLabelText(/項目名/), { target: { value: '好きなもの' } })
     })
     await act(async () => {
-      fireEvent.change(screen.getByLabelText(/差し込みの名前/), { target: { value: 'favorites' } })
     })
     await chooseType('複数選択')
 
@@ -102,7 +101,6 @@ describe('R139 複数選択の既定値', () => {
       fireEvent.change(screen.getByLabelText(/項目名/), { target: { value: '好きなもの' } })
     })
     await act(async () => {
-      fireEvent.change(screen.getByLabelText(/差し込みの名前/), { target: { value: 'favorites' } })
     })
     await chooseType('複数選択')
     await act(async () => {

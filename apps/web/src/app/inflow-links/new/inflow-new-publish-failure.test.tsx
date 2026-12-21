@@ -130,7 +130,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-describe('M030 流入リンク発行の失敗は原因どおりに言い分ける', () => {
+describe('M030 友だち追加URL発行の失敗は原因どおりに言い分ける', () => {
   it('403は権限の案内にし、内部文面は出さない', async () => {
     api.create.mockRejectedValue(new ApiError(403, 'API error: 403'))
     await render()

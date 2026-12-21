@@ -1,4 +1,7 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { notifySaved } from '@/components/shared/toast'
 
@@ -62,7 +65,7 @@ const TYPES: Array<{ key: string; label: string; desc: string; icon: typeof Type
   { key: 'image', label: '画像', desc: 'ロゴ・バナーのURL', icon: ImageIcon, placeholder: 'https://example.com/logo.png' },
   { key: 'date', label: '年月日', desc: '日付', icon: CalendarDays, placeholder: '2026-09-16' },
   { key: 'datetime', label: '日時', desc: '日付と時刻', icon: CalendarClock, placeholder: '2026-09-16T10:00' },
-  { key: 'boolean', label: 'はい／いいえ', desc: 'true / false', icon: ToggleLeft, placeholder: 'true' },
+  { key: 'boolean', label: 'はい／いいえ', desc: 'どちらかを選びます', icon: ToggleLeft, placeholder: 'true' },
 ]
 
 const NAME_MAX = 200
@@ -187,6 +190,7 @@ export default function NewCommonVarV8() {
   const [nameFieldError, setNameFieldError] = useState('')
   const [keyFieldError, setKeyFieldError] = useState('')
   const [periodFieldError, setPeriodFieldError] = useState('')
+  const [pendingAsDraft, setPendingAsDraft] = useState(false)
   const [secretWarningFields, setSecretWarningFields] = useState<string[] | null>(null)
   const valueRef = useRef<HTMLInputElement>(null)
   const secretWarningRef = useRef<HTMLDivElement>(null)
@@ -264,18 +268,7 @@ export default function NewCommonVarV8() {
 
   const spec = TYPES.find((t) => t.key === type) ?? TYPES[0]
 
-  const save = async (allowSensitive = false, asDraft = false) => {
-    if (saving) return
-    if (!selectedAccountId) {
-      setError('LINEアカウントを選択してください')
-      return
-    }
-    if (selectedAccountId !== boundAccountRef.current) {
-      setSecretWarningFields(null)
-      setError('LINEアカウントが切り替わったため、入力をやり直してください')
-      return
-    }
-    const accountAtRequest = selectedAccountId
+  const validateFields = () => {
     /*
      * 欄の誤りは下の帯ではなく、その欄の真下に全部出し、上から1つ目へ移る。
      * 帯に残すのはアカウントの選び直しなど欄に結び付かないものだけ。
@@ -298,8 +291,24 @@ export default function NewCommonVarV8() {
     if (firstProblem) {
       setError('')
       focusField(firstProblem)
+      return false
+    }
+    return true
+  }
+
+  const save = async (allowSensitive = false, asDraft = false) => {
+    if (saving) return
+    if (!selectedAccountId) {
+      setError('LINEアカウントを選択してください')
       return
     }
+    if (selectedAccountId !== boundAccountRef.current) {
+      setSecretWarningFields(null)
+      setError('LINEアカウントが切り替わったため、入力をやり直してください')
+      return
+    }
+    const accountAtRequest = selectedAccountId
+    if (!validateFields()) return
     if (expiryBehavior === 'fallback') {
       const fallbackError = commonVarValueError(type, fallbackValue, '代替値')
       if (fallbackError) {
@@ -331,6 +340,7 @@ export default function NewCommonVarV8() {
     }
     const sensitiveFields = sensitiveFieldLabels(value, memo)
     if (sensitiveFields.length > 0 && !allowSensitive) {
+      setPendingAsDraft(asDraft)
       setSecretWarningFields(sensitiveFields)
       setError('')
       return
@@ -400,6 +410,10 @@ export default function NewCommonVarV8() {
     }
   }
 
+  const saveMissingInput = { reason: missingInputsReason([
+    { label: '共通情報名', value: name }, { label: '差し込み名', value: varKey },
+    { label: '中身', value: !COMMON_VAR_VALUE_REQUIRED.has(type) || Boolean(value) }, { label: '代替値', value: expiryBehavior !== 'fallback' || Boolean(fallbackValue) },
+  ]), onPress: () => { validateFields() } }
   const saveDisabled = saving || !canWrite
   const previewName = name.trim() || '共通情報'
 
@@ -409,14 +423,14 @@ export default function NewCommonVarV8() {
 
   const preview = (
     <>
-      <Notice tone="warn" heading="秘密の値は入れないでください">
-        パスワード・APIキー・トークンなどは保存できません（入れると止めます）。配信文に誤って差し込まれるおそれがあります。外部連携の設定に登録してください。
-      </Notice>
-      <LinePreview caption="差し込んだ例" accountName={previewAccountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
+      <PreviewFirst preview={<><LinePreview caption="差し込んだ例" accountName={previewAccountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
         <LinePreviewMessage accountName={previewAccountName} avatar={<MusuboMark />} time="10:00">
           {`いつもありがとうございます。\n${previewName}は ${value || emptyValue('unconfigured')} です。`}
         </LinePreviewMessage>
-      </LinePreview>
+      </LinePreview></>}><Notice tone="warn" heading="秘密の値は入れないでください">
+        パスワード・APIキー・トークンなどは保存できません（入れると止めます）。配信文に誤って差し込まれるおそれがあります。外部連携の設定に登録してください。
+      </Notice>
+      </PreviewFirst>
     </>
   )
 
@@ -433,15 +447,16 @@ export default function NewCommonVarV8() {
           {/* 閲覧のみには押せない保存を置かない（隠す）。 */}
           {canWrite ? (
             <>
-              <Button type="button" disabled={saveDisabled} onClick={() => save(false, true)} busy={Boolean(saving)} busyLabel="処理中…">
+              <Button key={`draft:${selectedAccountId ?? ''}`} type="button" widthReserve="idle" disabled={saveDisabled} missingInput={saveMissingInput} onClick={() => save(false, true)} busyLabel="保存中…">
                 下書きを保存
               </Button>
               <Button
+                key={`publish:${selectedAccountId ?? ''}`}
                 type="button"
                 variant="primary"
-                disabled={saveDisabled}
+                widthReserve="idle"
+                disabled={saveDisabled} missingInput={saveMissingInput}
                 onClick={() => save()}
-                busy={saving}
                 busyLabel="保存中…"
               >
                 <Upload size={16} aria-hidden="true" />
@@ -495,7 +510,7 @@ export default function NewCommonVarV8() {
 {foldersError ? (
               <div className={styles.folderError} data-folders-state="error">
                 <p className={styles.fieldHint}>フォルダの一覧を読み込めませんでした。未分類のまま登録できます。</p>
-                <Button type="button" onClick={() => loadFolders()} busyLabel="処理中…">
+                <Button type="button" onClick={() => loadFolders()} busyLabel="読み込んでいます…" widthReserve="idle">
                   再読み込み
                 </Button>
               </div>
@@ -544,16 +559,18 @@ export default function NewCommonVarV8() {
                 note={entry.desc}
                 icon={<Icon size={16} aria-hidden="true" />}
                 onChange={() => {
-                  setType(entry.key)
-                  setValue('')
+                  if (type !== entry.key) {
+                    setType(entry.key)
+                    setValue('')
+                    setSecretWarningFields(null)
+                  }
                 }}
-                onClick={() => setValue('')}
               />
             )
           })}
         </RadioCardGroup>
         <div className={styles.field}><Field density="input" label="中身" htmlFor="cv-value" required={COMMON_VAR_VALUE_REQUIRED.has(type)}>{type === 'boolean' ? (
-            <SaveErrorField names={["value"]}><Select size="full" aria-label="中身" id="cv-value" error={valueFieldError || undefined} value={value} onChange={(next) => { setValue(next); setSecretWarningFields(null) }} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+            <SaveErrorField names={["value"]}><Select size="full" aria-label="中身" id="cv-value" error={valueFieldError || undefined} value={value} onChange={(next) => { setValue(next); setSecretWarningFields(null) }} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
           ) : type === 'long_text' ? (
             <SaveErrorField names={["value"]}><TextArea
               id="cv-value"
@@ -611,7 +628,7 @@ export default function NewCommonVarV8() {
         <VarFieldError message={periodFieldError} />
         {expiryBehavior === 'fallback' && (
           <div className={styles.field}><Field density="input" label="代替値" htmlFor="cv-fallback-value">{type === 'boolean' ? (
-              <SaveErrorField names={["fallbackValue","fallback_value"]}><Select size="full" aria-label="代替値" id="cv-fallback-value" error={fallbackFieldError || undefined} value={fallbackValue} onChange={(next) => setFallbackValue(next)} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]} /></SaveErrorField>
+              <SaveErrorField names={["fallbackValue","fallback_value"]}><Select size="full" aria-label="代替値" id="cv-fallback-value" error={fallbackFieldError || undefined} value={fallbackValue} onChange={(next) => setFallbackValue(next)} options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]} /></SaveErrorField>
             ) : type === 'date' ? (
               <SaveErrorField names={["fallbackValue","fallback_value"]}><DateField id="cv-fallback-value" invalid={Boolean(fallbackFieldError)} value={fallbackValue} onChange={setFallbackValue} /></SaveErrorField>
             ) : type === 'datetime' ? (
@@ -656,7 +673,7 @@ export default function NewCommonVarV8() {
             >
               入力に戻って修正する
             </Button>
-            <Button type="button" disabled={saving} onClick={() => save(true)} busy={Boolean(saving)} busyLabel="処理中…">
+            <Button key={`confirm:${selectedAccountId ?? ''}`} type="button" widthReserve="idle" disabled={saving} onClick={() => save(true, pendingAsDraft)} busyLabel="処理中…">
               内容を確認して作る
             </Button>
           </div>

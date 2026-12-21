@@ -16,7 +16,7 @@ it.each([true,false])('店主でも閲覧の代理ログイン中は空表示か
   const onCreate=vi.fn()
   render(<LedgerEmpty noTables={noTables} canWrite busy={false} onCreate={onCreate}/>)
   act(()=>rememberSessionSnapshot({impersonation:{id:'proxy',tenantId:'tenant',mode:'read',piiRevealed:false,startedAt:''},unfamiliarAt:null,stepUpMethod:'none'}))
-  const action=screen.getByRole('button',{name:noTables?'座席・卓を設定する':'電話の予約を入れる'})
+  const action=screen.getByRole('button',{name:noTables?'座席・卓を設定する':'予約を入れる'})
   expect(action.getAttribute('aria-disabled')).toBe('true')
   fireEvent.focus(action)
   expect((await screen.findByRole('tooltip')).textContent).toBe(PERMISSION_LOCK_REASON.impersonation)
@@ -38,7 +38,7 @@ it.each([true, false])('予約がない時は条件によって空の案内と�
   render(<LedgerEmpty noTables={false} filtered={filtered} canWrite busy={false} onCreate={onCreate} />)
   expect(screen.getByText(filtered ? '条件に合う予約はありません' : '予約はまだありません')).toBeTruthy()
   expect(screen.queryByText(filtered ? '予約はまだありません' : '条件に合う予約はありません')).toBeNull()
-  const create = screen.queryByRole('button', { name: '電話の予約を入れる' })
+  const create = screen.queryByRole('button', { name: '予約を入れる' })
   if (filtered) {
     expect(create).toBeNull()
     expect(screen.getByText('期間や状態、予約元の条件を変えて確認してください。')).toBeTruthy()

@@ -25,3 +25,36 @@ describe('人のキャンセル待ち・承認済みの順送り', () => {
   it('同時の通知回収は1通にし、本人用の予約・見送りリンクを付ける', async () => { add('w0'); await promote(); const env = { DB: test.db, LIFF_URL: 'https://liff.example.test' } as Env['Bindings']; await Promise.all([dispatchWaitlistInvites(env, 'a'), dispatchWaitlistInvites(env, 'a')]); expect(send).toHaveBeenCalledTimes(1); expect(send.mock.calls[0][1].text).toContain('action=decline'); });
   it('待ちが空なら何も案内しない', async () => { expect(await promote()).toMatchObject({ promoted: false, reason: 'empty' }); });
 });
+
+it('テンプレートを使った招待は本文と宛先を固定し、設定変更後も同じ再送キーとカードを使う', async () => {
+  test.raw.exec(`INSERT INTO templates(id,line_account_id,name,message_type,message_content,published_version)
+    VALUES('notice','a','空きの案内','flex','{"type":"bubble","body":{"type":"box","layout":"vertical","contents":[{"type":"text","text":"空き {{var.course_name}}"}]}}',1);
+    INSERT INTO account_settings(id,line_account_id,key,value) VALUES('notice-setting','a','booking.notification_templates','{"version":1,"templates":{"waitlist_invite":"notice"}}');`);
+  add('notice-wait'); await promote();
+  const env = { DB: test.db, LIFF_URL: 'https://liff.example.test' } as Env['Bindings'];
+  send.mockResolvedValue(false); await dispatchWaitlistInvites(env, 'a');
+  expect(send.mock.calls).toHaveLength(1);
+  const first = send.mock.calls[0]![1];
+  expect(first.messages).toMatchObject([{ type: 'flex', contents: { body: { contents: [{ text: '空き 試験メニュー' }] } } }]);
+  test.raw.exec("UPDATE booking_waitlist SET notification_claim_until=NULL; UPDATE templates SET message_content='変更後の公開文',message_type='text'");
+  send.mockResolvedValue(true); await dispatchWaitlistInvites(env, 'a');
+  expect(send.mock.calls[1]![1].messages).toEqual(first.messages);
+  expect(send.mock.calls[1]![1].retryKey).toBe(first.retryKey);
+});
+
+it('予約値がないテンプレートでもキャンセル待ちの既定案内を送る',async()=>{
+  test.raw.exec(`INSERT INTO templates(id,line_account_id,name,message_type,message_content,published_version)
+    VALUES('sample-unavailable','a','見本の案内','text','{{reservation.meet_url}}',1);
+    INSERT INTO account_settings(id,line_account_id,key,value) VALUES('sample-notice-setting','a','booking.notification_templates','{"version":1,"templates":{"waitlist_invite":"sample-unavailable"}}');`);
+  add('sample-wait');await promote();
+  const env={DB:test.db,LIFF_URL:'https://liff.example.test'} as Env['Bindings'];
+  await dispatchWaitlistInvites(env,'a');
+  expect(send).toHaveBeenCalledTimes(1);
+  const input=send.mock.calls[0]![1];
+  expect(input.messages).toEqual([{type:'text',text:input.text}]);
+  expect(input.text).toContain('に空きが出ました');
+  expect(input.text).toContain('まで仮押さえしています');
+  expect(input.text).toContain('この時間で予約する：');
+  expect(input.text).toContain('今回は見送る：');
+  expect(test.raw.prepare("SELECT notified_at FROM booking_waitlist WHERE id='sample-wait'").get()).toMatchObject({notified_at:expect.any(String)});
+});

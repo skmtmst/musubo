@@ -75,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('流入リンク詳細のつながる先・停止再開・削除操作', () => {
+describe('友だち追加URL詳細のつながる先・停止再開・削除操作', () => {
   it('つながる先に実データの件数と連携項目を出し、停止中は受付を再開する操作を出す', async () => {
     fx.isActive = false
     const { container } = render(React.createElement(InflowLinkDetailPage))

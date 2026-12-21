@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 /*
  * ★V8-B マイル「たまる決めごとを編集」（作るの板  と同じ器、
  * 競合 ）。
@@ -21,12 +23,16 @@ import ConditionBuilder, {
   pruneCondition,
   type SegmentCondition,
 } from '@/components/shared/condition-builder'
-import { FieldError, TextInput } from '@/components/shared/form-controls'
+import { Field, FieldError, TextInput } from '@/components/shared/form-controls'
 import { useFormErrors } from '@/lib/use-form-errors'
 import Checkbox from '@/components/shared/checkbox'
 import ListState from '@/components/shared/list-state'
+import TargetMissing from '@/components/shared/target-missing'
 import Notice from '@/components/shared/notice'
-import LinePreview from '@/components/shared/line-preview'
+import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
+import { HelpTipLabel } from '@/components/shared/help-tip'
+import { PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { ApiError, api, type MileageEarningRuleV6 } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -38,7 +44,7 @@ import {
   earningRuleCancellationEvent,
 } from '../rule-fields'
 import formStyles from '../new/v8-create-form.module.css'
-import { Field } from '@/components/shared/form-controls'
+import editStyles from './earning-rule-edit.module.css'
 import NumberInput from '@/components/shared/number-field'
 import { PageHeading } from '@/components/templates/page-frame'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -47,7 +53,8 @@ type LoadState = 'loading' | 'ready' | 'error' | 'missing'
 
 function EditInner() {
   const ruleId = useSearchParams().get('id') ?? ''
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, selectedAccount } = useAccount()
+  const accountName = (selectedAccount?.id === selectedAccountId ? selectedAccount.name.trim() : '') || PREVIEW_SAMPLE.account
 
   const [state, setState] = useState<LoadState>('loading')
   const [rule, setRule] = useState<MileageEarningRuleV6 | null>(null)
@@ -63,6 +70,7 @@ function EditInner() {
   const [targetConditions, setTargetConditions] = useState<SegmentCondition | null>(null)
   const [notifyFriend, setNotifyFriend] = useState(true)
   const [messageTemplate, setMessageTemplate] = useState(EARNING_RULE_NOTIFY_TEMPLATE)
+  const tokenNames = useInsertTokenNames(messageTemplate.includes('{{') ? selectedAccountId : null)
   const [originalDraft, setOriginalDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -210,11 +218,15 @@ function EditInner() {
   if (state === 'missing') {
     return (
       <div data-design-node="ctLwT">
-        <ListState
-          kind="empty"
-          title="この決めごとが見つかりません"
-          description="すでに削除されたか、別のLINEアカウントの決めごとです。一覧からもう一度開いてください。"
-          action={<Button href="/mileage?tab=earning-rules">たまる決めごとへ戻る</Button>}
+        <TargetMissing
+          kind={ruleId ? 'not-found' : 'unspecified'}
+          pageHeading
+          title={ruleId ? 'この決めごとが見つかりません' : '編集する決めごとが指定されていません'}
+          description={ruleId
+            ? 'すでに削除されたか、別のLINEアカウントの決めごとです。一覧からもう一度開いてください。'
+            : '一覧から編集する決めごとを選んでください。'}
+          backHref="/mileage?tab=earning-rules"
+          backLabel="たまる決めごとへ戻る"
         />
       </div>
     )
@@ -333,38 +345,30 @@ function EditInner() {
           </section>
 
           <section className={formStyles.card} aria-label="だれに付けるか">
-            <h2 className={formStyles.cardTitle}>だれに付けるか</h2>
-            <p className={formStyles.cardNote}>条件を付けない場合は全員が対象です。</p>
+            <h2 className={formStyles.cardTitle}><HelpTipLabel label="だれに付けるか" help="条件なしなら全員が対象です。回数制限・同じ対象の数え方・受取人・倍率は引き継ぎます。開始・停止は一覧で行います。" /></h2>
             <div className={formStyles.conditionBox}>
               <ConditionBuilder value={targetConditions} onChange={setTargetConditions} label="利用対象の条件" />
             </div>
-            <p className={formStyles.hint}>
-              1日の回数・同じ対象の数えかた・受け取る人・倍率の設定は、今の内容がそのまま引き継がれます。
-              動かす・止めるは一覧の操作から行います。
-            </p>
           </section>
 
           <section className={formStyles.card} aria-label="期間・失効・取り消し">
             <h2 className={formStyles.cardTitle}>期間・失効・取り消し</h2>
-            <div className={formStyles.grid2}>
-              <div className={formStyles.field}>
-                <span className={formStyles.label}>開始日・終了日</span>
-                <span className={formStyles.inlineRow} {...fields.bind('period')}>
-                  <DateField value={validFrom} onChange={setValidFrom} aria-label="開始日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} />
-                  <span className="text-body" aria-hidden="true">〜</span>
-                  <DateField value={validUntil} onChange={setValidUntil} aria-label="終了日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} />
-                </span>
+            <div className={editStyles.periodFields}>
+              <div>
+                <div className={editStyles.periodRange} {...fields.bind('period')}>
+                  <Field label="開始日"><DateField value={validFrom} onChange={setValidFrom} aria-label="開始日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} /></Field>
+                  <Field label="終了日"><DateField value={validUntil} onChange={setValidUntil} aria-label="終了日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} /></Field>
+                </div>
                 <FieldError id="er-period-error">{fields.error('period')}</FieldError>
                 <span className={formStyles.hint}>空欄なら期限なしです。</span>
               </div>
-              <div className={formStyles.field}>
-                <span className={formStyles.label}>付いたマイルの有効期限</span>
-                <span className={formStyles.inlineRow}>
+              <Field label="付いたマイルの有効期限">
+                <span className={editStyles.expiryRow}>
                   <NumberInput {...fields.bind('expiry')} invalid={fields.invalid('expiry')} aria-describedby={describedBy('expiry')} type="number" min={1} max={3650} value={expiresAfterDays} onChange={(e) => setExpiresAfterDays(e.target.value)} aria-label="有効期限の日数" />
                   <span className={formStyles.hint}>日後（空欄なら期限なし）</span>
                 </span>
                 <FieldError id="er-expiry-error">{fields.error('expiry')}</FieldError>
-              </div>
+              </Field>
             </div>
             {cancellationEvent ? (
               <Checkbox
@@ -379,7 +383,15 @@ function EditInner() {
         </div>
 
         <aside className={formStyles.aside}>
-          <section className={formStyles.card} aria-label="この設定だとこう貯まります">
+          <PreviewFirst preview={<><section className={formStyles.card} aria-label="お客様への知らせ">
+            <h2 className={formStyles.cardTitle}>お客様への知らせ</h2>
+            <LinePreview accountName={accountName} caption="行動のあと、すぐに届く想定です">
+              <LinePreviewMessage accountName={accountName} avatar={Array.from(accountName)[0]} time="10:00" tokenNames={tokenNames}>{messageTemplate}</LinePreviewMessage>
+            </LinePreview>
+            <Checkbox checked={notifyFriend} onCheckedChange={setNotifyFriend}>
+              マイルが付いたら、この内容を自動で知らせる
+            </Checkbox>
+          </section></>}><section className={formStyles.card} aria-label="この設定だとこう貯まります">
             <h2 className={formStyles.cardTitle}>この設定だとこう貯まります</h2>
             <p className={formStyles.hint}>
               行動した本人に <strong>{validAmount ? value : emptyValue('unknown')}マイル</strong> を付与します。
@@ -387,15 +399,7 @@ function EditInner() {
             </p>
           </section>
 
-          <section className={formStyles.card} aria-label="お客様への知らせ">
-            <h2 className={formStyles.cardTitle}>お客様への知らせ</h2>
-            <LinePreview caption="行動のあと、すぐに届く想定です">
-              <div className="text-body">{messageTemplate}</div>
-            </LinePreview>
-            <Checkbox checked={notifyFriend} onCheckedChange={setNotifyFriend}>
-              マイルが付いたら、この内容を自動で知らせる
-            </Checkbox>
-          </section>
+          </PreviewFirst>
         </aside>
       </div>
 

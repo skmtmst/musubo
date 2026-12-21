@@ -1,3 +1,5 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
+import { within } from '@testing-library/react'
 // @vitest-environment happy-dom
 /*
  * ★V8-B 健康日記（・・）の骨格。
@@ -86,7 +88,7 @@ describe('健康日記 V8', () => {
     for (const head of ['ペット', '飼い主', '最終記録', '30日の記録', '体重の推移（8週）', '便・食いつき', '気になる変化', '操作']) {
       expect(heads).toContain(head)
     }
-    expect(screen.getByTitle('体重の±10%の変化・便の異常・食いつき不良が3回続いたペットだけ出します')).toBeTruthy()
+    expect(within(favoriteFiltersMenu()).getByTitle('体重の±10%の変化・便の異常・食いつき不良が3回続いたペットだけ出します')).toBeTruthy()
     expect(screen.getByText('いつもどおり')).toBeTruthy()
   })
 

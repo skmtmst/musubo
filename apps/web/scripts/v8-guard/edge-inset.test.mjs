@@ -129,3 +129,24 @@ test('タグの数の帯は1024・1152・1440で題と道具の内側の端と�
     }
   } finally { await browser.close() }
 })
+
+
+test('受信箱の会話一覧の題は16pxを守り、縮小や他の型への持ち出しは落ちる', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 600 } })
+    const inbox = (inset, kind = 'inbox', pane = true) => `<main><div data-page-template="${kind}" style="width:1000px;background:#fff"><div ${pane ? 'data-inbox-v4="conversation-list"' : ''} style="padding-left:${inset}px"><h1 data-page-title style="margin:0">共有メール</h1></div>${card('margin:0 24px')}</div></main>`
+    await page.setContent(inbox(16))
+    assert.deepEqual(await page.evaluate(scan), [])
+    for (const inset of [12, 0]) {
+      await page.setContent(inbox(inset))
+      assert.ok((await page.evaluate(scan)).some(f => f.text === 'title'))
+    }
+    for (const [kind, pane] of [['list', true], ['inbox', false]]) {
+      await page.setContent(inbox(16, kind, pane))
+      assert.ok((await page.evaluate(scan)).some(f => f.text === 'title'))
+    }
+    await page.setContent(inbox(16).replace('margin:0 24px', 'margin:0 16px'))
+    assert.ok((await page.evaluate(scan)).some(f => f.text === 'card'))
+  } finally { await browser.close() }
+})

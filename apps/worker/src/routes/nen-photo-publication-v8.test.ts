@@ -13,7 +13,7 @@ function target() {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('staff' as never, { id: 'owner', role, readOnly, name: '管理者' } as never);
-    c.env = { DB: db.db };
+    c.env = { DB: db.db, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenMembers); app.route('/', nenPhotoOperations);

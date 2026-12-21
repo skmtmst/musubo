@@ -1,7 +1,8 @@
 import { activeTenantLineAccountSql } from '@line-crm/db';
 import { readRestaurantCoursePhotos } from '@line-crm/shared';
+import { checkMediaGate } from './file-scan.js';
 import { computeHmacSha256Hex, safeEqualHex } from '../lib/hmac.js';
-import { privateImageKey, publicDeliveryContentType, publicImageKey } from './image-access.js';
+import { isWebinarSource, privateImageKey, publicDeliveryContentType, publicImageKey } from './image-access.js';
 import { tzDateStr } from './availability.js';
 import { readInventoryAllocation } from './restaurant-inventory-allocation.js';
 import { restaurantReservationEmbed } from './restaurant-media-links.js';
@@ -123,6 +124,33 @@ export async function restaurantMenuItems(
       y: photo.y,
     }))) : [],
   })));
+}
+
+/** 席予約の表紙も、料理メニューと同じ期限付きURLと公開時の検査を使う。 */
+export async function restaurantCoursePhoto(
+  db: D1Database, bucket: R2Bucket,
+  input: Omit<PhotoIdentity, 'mediaId'> & { origin: string; secret?: string },
+): Promise<string | null> {
+  if (!input.secret) return null;
+  const course = await db.prepare(`SELECT i.image_media_id, i.photo_gallery_json FROM rt_menu_items i
+    JOIN rt_stores s ON s.id=i.store_id JOIN line_accounts a ON a.id=s.line_account_id
+    WHERE i.id=? AND s.id=? AND a.id=? AND i.kind='course' AND i.status='active' AND s.status='active'
+      AND a.is_active=1 AND a.archived_at IS NULL AND ${activeTenantLineAccountSql('a.id')}`)
+    .bind(input.itemId, input.storeId, input.accountId).first<MenuPhotoFields>();
+  if (!course) return null;
+  const cover = readRestaurantCoursePhotos(course.photo_gallery_json, course.image_media_id)[0];
+  if (!cover) return null;
+  const media = await db.prepare(`SELECT id, r2_key, mime_type, filename, size_bytes, width, height FROM media
+    WHERE id=? AND line_account_id=? AND kind='image' AND archived_at IS NULL`)
+    .bind(cover.mediaId, input.accountId).first<Omit<PublishedMenuPhoto, keyof MenuPhotoFields | 'account_id'>>();
+  if (!media || !allowedMenuPhoto(media) || await isWebinarSource(db, media.r2_key)) return null;
+  const gate = await checkMediaGate(db, bucket, {
+    id: media.id, lineAccountId: input.accountId, r2Key: media.r2_key,
+    filename: media.filename, mimeType: media.mime_type, sizeBytes: media.size_bytes,
+    width: media.width, height: media.height,
+  });
+  if (!gate.allowed) return null;
+  return photoUrl(input.origin, input.secret, { ...input, mediaId: media.id }, String(epochSeconds() + photoLifetimeSeconds));
 }
 
 export function validMenuPhotoGrant(expires: string, signature: string) {

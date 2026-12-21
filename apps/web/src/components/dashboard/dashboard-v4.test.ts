@@ -24,6 +24,7 @@ import { resolveOfficialProfileUrl } from './qr-dialog'
 import { dashboardFreshnessText } from './freshness'
 import type { BookingRequest } from '@/lib/api'
 import type { NotificationCenterData, StaffMember } from '@line-crm/shared'
+import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
 
 const mocks = vi.hoisted(() => ({
   notifList: vi.fn(),
@@ -289,7 +290,11 @@ describe('今後の予定・運用状況・通知要約の単体契約', () => {
     expect(once.unreadCount).toBe(1)
     expect(markDashboardNotificationRead(once, 'danger')).toBe(once)
 
+    // 運用状態は運営が代理で入っている時だけ開く。店の人はお知らせ一覧へ。
+    expect(dashboardNotificationDestination(data.items[0])).toBe('/updates')
+    rememberSessionSnapshot({ impersonation: { id: 'imp-1', tenantId: 't-1', mode: 'read' } as never, unfamiliarAt: null, stepUpMethod: 'none' })
     expect(dashboardNotificationDestination(data.items[0])).toBe('/emergency')
+    forgetSessionSnapshot()
     expect(dashboardNotificationDestination({ ...data.items[1], eventType: 'broadcast.quota_short' })).toBe('/broadcasts')
     expect(dashboardNotificationDestination({ ...data.items[1], eventType: 'release' })).toBe('/updates')
     expect(dashboardNotificationDestination({ ...data.items[1], eventType: 'unknown' })).toBe('/updates')

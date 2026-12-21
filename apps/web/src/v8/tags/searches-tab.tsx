@@ -510,23 +510,24 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
 
   return (
     <SaveErrorScope errors={saveErrors}><>
-      <KpiBand data-design="KPIs" className={styles.kpis}>
-        {kpiCards.map((kpi) => (
-          <KpiCard
-            key={kpi.title}
-            presentation="band"
-            title={kpi.title}
-            icon={<kpi.icon size={16} aria-hidden="true" />}
-            value={kpi.value}
-            unit={kpi.value == null ? '' : kpi.unit}
-            detail={kpi.detail}
-            loading={kpiLoading}
-          />
-        ))}
-      </KpiBand>
-
       <ListPageBody
         skeleton
+        stats={
+          <KpiBand data-design="KPIs" className={styles.kpis}>
+            {kpiCards.map((kpi) => (
+              <KpiCard
+                key={kpi.title}
+                presentation="band"
+                title={kpi.title}
+                icon={<kpi.icon size={16} aria-hidden="true" />}
+                value={kpi.value}
+                unit={kpi.value == null ? '' : kpi.unit}
+                detail={kpi.detail}
+                loading={kpiLoading}
+              />
+            ))}
+          </KpiBand>
+        }
         explanation={explanation ? '友だち一覧で絞り込みを作り「この条件を保存」で保存します。配信や自動処理の宛先にも使えます。' : undefined}
         listHelp={canEdit ? `保存は最大 ${MAX_SAVED} 件。行の「…」に：編集・複製して保存・削除。` : `保存は最大 ${MAX_SAVED} 件。`}
         toolbar={<>

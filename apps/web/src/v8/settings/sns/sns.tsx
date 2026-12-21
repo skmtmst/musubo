@@ -2,20 +2,23 @@
 import { knownValue } from '@/lib/known-value'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import TextLink from '@/components/shared/text-link'
+import { canViewFeature } from '@/lib/staff-capability'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Check, Mail, Plus, RefreshCw } from 'lucide-react'
+import { Check, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
 import { SettingsPage } from '@/components/templates'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button, { openPendingExternalTab } from '@/components/shared/button'
+import { EmailConnectionCard } from './email-card'
 import Card from '@/components/shared/card'
 import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { useManualHoursConnectConfirm } from '@/v8/restaurant/google/public/manual-hours-connect-confirm/index'
+import { MANUAL_HOURS_HREF } from '@/v8/settings/public/getting-started-steps/index'
 import StatusBadge from '@/components/shared/status-badge'
-import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { GOOGLE_CONNECTION_STATUS, INSTAGRAM_CONNECTION_STATUS } from '@/lib/status-labels'
 import { usePageTitle, usePageCrumbs } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
@@ -25,7 +28,7 @@ import { emitGuideSignal } from '@/v8/onboarding/public/guide-signal/index'
 import { GoogleConnectionSettings } from '@/v8/restaurant/google'
 import { api } from '@/lib/api'
 import type { InstagramConnectionList } from '@/lib/api/features/settings'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, canManageRole, useStaffRole } from '@/lib/staff-role'
 import styles from './sns.module.css'
 import { formatDate, formatNumber } from '@/lib/format'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -72,10 +75,7 @@ const CAPABILITIES: Record<SnsService, string[]> = {
   instagram: ['DM を受信箱で読んで返せます', 'Googleビジネスの投稿を Instagram にも同時に出せます'],
 }
 
-const EMAIL_CAPABILITIES = [
-  'お店のメールアドレスに届いたメールを受信箱で読めます',
-  '添付ファイルを受信箱から保存できます',
-]
+
 
 /** 権限が足りないときに操作へ添える理由（F8）。 */
 const LOCKED_REASON = 'オーナーか管理者だけが接続を変更できます'
@@ -138,7 +138,6 @@ type DisconnectTicket = {
 
 export default function SnsSettingsPage() {
   const saveErrors = useSaveFormErrors()
-  const preparing = usePreparingDialog()
   usePageTitle('メール・SNS連携')
   usePageCrumbs([{ label: '設定', href: '/settings' }])
   const router = useRouter()
@@ -164,6 +163,9 @@ export default function SnsSettingsPage() {
   const [removePlan, setRemovePlan] = useState<SnsRemovalPlan | null>(null)
   const [confirmAccountId, setConfirmAccountId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [busyKind, setBusyKind] = useState<'google-connect' | 'instagram-check' | 'primary' | 'disconnect' | null>(null)
+  const snsActionLock = useRef<object | null>(null)
+  const inFlightAccountOpsRef = useRef(new Set<string>())
   const [actionError, setActionError] = useState('')
   const [instagramGuide, setInstagramGuide] = useState<{ scope: { id: string | null }; target: InstagramConnectTarget } | null>(null)
   const instagramAttempt = useRef<InstagramAttempt | null>(null)
@@ -173,6 +175,7 @@ export default function SnsSettingsPage() {
 
   const returnedAccountId = searchParams.get('account_id')
   const accountId = returnedAccountId && accounts.some((account) => account.id === returnedAccountId) ? returnedAccountId : selectedAccountId
+  const manualHoursConfirm = useManualHoursConnectConfirm(accountId)
   const accountName = accounts.find((account) => account.id === accountId)?.name ?? ''
   /* 飲食店の作りのときだけ、Google カードから口コミ・投稿・プロフィールの画面へ行ける（前からある機能）。 */
   const accountStyle = useAccountStyle(accountId)
@@ -247,6 +250,10 @@ export default function SnsSettingsPage() {
   }, [instagramResult, instagramResultId, instagramResultCode])
 
   useEffect(() => {
+    snsActionLock.current = null
+    setBusy(false)
+    setBusyKind(null)
+    setPrimaryBusyId(null)
     setInstagramPending(false)
     setInstagramNotice(null)
     const unsubscribe = subscribeToInstagramResult(({ attemptId, result, code }) => {
@@ -333,7 +340,9 @@ export default function SnsSettingsPage() {
   }
 
   const beginInstagramConnect = async (target: InstagramConnectTarget) => {
-    if (!accountId || instagramAttempt.current) return
+    if (!accountId || loadedAccountId !== accountId || instagramAttempt.current) return
+    const lockKey = `${accountId}:instagram-start`
+    if (inFlightAccountOpsRef.current.has(lockKey)) return
     setActionError('')
     setInstagramNotice(null)
     const tab = openPendingExternalTab()
@@ -343,6 +352,7 @@ export default function SnsSettingsPage() {
     }
     const attempt: InstagramAttempt = { tab }
     instagramAttempt.current = attempt
+    inFlightAccountOpsRef.current.add(lockKey)
     setInstagramPending(true)
     try {
       const res = await api.instagram.start(accountId, target)
@@ -368,12 +378,14 @@ export default function SnsSettingsPage() {
       if (!saveErrors.capture(saveFailure)) {
         setInstagramNotice({ tone: 'danger', text: 'Instagram のログイン画面を開けませんでした。もう一度お試しください。' })
       }
+    } finally {
+      inFlightAccountOpsRef.current.delete(lockKey)
     }
   }
 
   /** 行のつなぎ直しはその行の接続、接続を追加する操作は add を送る。 */
   const beginConnect = async (service: SnsService, target?: { connection?: SnsConnectionView; add?: boolean }) => {
-    if (!accountId) return
+    if (!accountId || loadedAccountId !== accountId) return
     const connectionId = target?.add ? null : target?.connection?.connectionId ?? null
     if (service === 'instagram') {
       if (!canManage || instagramAttempt.current) return
@@ -381,17 +393,35 @@ export default function SnsSettingsPage() {
       setInstagramGuide({ scope: accountScope.current, target: { connectionId, add: target?.add } })
       return
     }
-    setBusy(true)
-    setActionError('')
-    try {
-      const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
-      window.location.assign(res.authorizeUrl)
-    } catch (saveFailure) {
-      setBusy(false)
-      if (!saveErrors.capture(saveFailure)) {
-        setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
+    const startGoogle = async () => {
+      const lockKey = `${accountId}:google-connect`
+      if (snsActionLock.current || inFlightAccountOpsRef.current.has(lockKey) || loadedAccountId !== accountId) return
+      const scope = accountScope.current
+      const lockToken = {}
+      snsActionLock.current = lockToken
+      inFlightAccountOpsRef.current.add(lockKey)
+      setBusy(true)
+      setBusyKind('google-connect')
+      setActionError('')
+      try {
+        const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
+        if (scope !== accountScope.current) return
+        window.location.assign(res.authorizeUrl)
+      } catch (saveFailure) {
+        if (scope === accountScope.current && !saveErrors.capture(saveFailure)) {
+          setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
+        }
+      } finally {
+        inFlightAccountOpsRef.current.delete(lockKey)
+        if (snsActionLock.current === lockToken) snsActionLock.current = null
+        if (scope === accountScope.current && snsActionLock.current === null) {
+          setBusy(false)
+          setBusyKind(null)
+        }
       }
     }
+    /* 手で営業時間を入れた店は、つなぐ前に「Google の営業時間に置き換わる」ことを確かめる（A04）。 */
+    await manualHoursConfirm.confirmThenConnect(() => void startGoogle())
   }
 
   /**
@@ -400,19 +430,32 @@ export default function SnsSettingsPage() {
    * 札はカードに1つなので、この段に見えている接続をすべて確かめる（承認デザイン F8 のまま）。
    */
   const checkInstagram = async () => {
-    if (!accountId) return
+    const lockKey = `${accountId ?? ''}:instagram-check`
+    if (!accountId || loadedAccountId !== accountId || busy || snsActionLock.current || inFlightAccountOpsRef.current.has(lockKey)) return
+    const scope = accountScope.current
+    const lockToken = {}
+    snsActionLock.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setBusy(true)
+    setBusyKind('instagram-check')
     setActionError('')
     try {
       const targets = slots.instagram.connections
       if (targets.length === 0) await api.instagram.refresh(accountId)
       else for (const connection of targets) await api.instagram.refresh(accountId, connection.connectionId)
+      if (scope !== accountScope.current) return
       await load()
     } catch (saveFailure) {
+      if (scope !== accountScope.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
       if (!fieldFailure) setActionError('接続を確かめられませんでした。もう一度お試しください。')
     } finally {
-      setBusy(false)
+      inFlightAccountOpsRef.current.delete(lockKey)
+      if (snsActionLock.current === lockToken) snsActionLock.current = null
+      if (scope === accountScope.current && snsActionLock.current === null) {
+        setBusy(false)
+        setBusyKind(null)
+      }
     }
   }
 
@@ -459,8 +502,15 @@ export default function SnsSettingsPage() {
 
   const runDisconnect = async () => {
     const ticket = renderedDisconnectTicket
-    if (!ticket || ticket !== disconnectTicket.current || !canManage || !accountId || confirmAccountId !== accountId || renderedAccountScope !== accountScope.current || confirmScope.current !== renderedAccountScope || loadedAccountId !== accountId) return false
+    if (!ticket || ticket !== disconnectTicket.current || !canManage || !accountId || confirmAccountId !== accountId || renderedAccountScope !== accountScope.current || confirmScope.current !== renderedAccountScope || loadedAccountId !== accountId || snsActionLock.current) return false
+    const lockKey = `${accountId}:disconnect:${ticket.service}:${ticket.connectionId}`
+    if (inFlightAccountOpsRef.current.has(lockKey)) return false
+    const scope = accountScope.current
+    const lockToken = {}
+    snsActionLock.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setBusy(true)
+    setBusyKind('disconnect')
     setActionError('')
     try {
       if (ticket.service === 'instagram') {
@@ -472,11 +522,13 @@ export default function SnsSettingsPage() {
       } else {
         await restaurantGoogleApi.disconnect(accountId, ticket.googleExpected ?? undefined)
       }
+      if (scope !== accountScope.current) return false
       disconnectTicket.current = null
       setRemovePlan(null)
       await load()
       return true
     } catch (saveFailure) {
+      if (scope !== accountScope.current) return false
       const fieldFailure = saveErrors.capture(saveFailure)
       if (!fieldFailure) {
         setActionError(ticket.service === 'googleBusiness'
@@ -485,7 +537,12 @@ export default function SnsSettingsPage() {
       }
       return false
     } finally {
-      setBusy(false)
+      inFlightAccountOpsRef.current.delete(lockKey)
+      if (snsActionLock.current === lockToken) snsActionLock.current = null
+      if (scope === accountScope.current && snsActionLock.current === null) {
+        setBusy(false)
+        setBusyKind(null)
+      }
     }
   }
 
@@ -495,10 +552,15 @@ export default function SnsSettingsPage() {
    * ほかの人が先に切り替えていた場合は版が合わず 409 で返るので、読み直してから理由を出す。
    */
   const setGooglePrimary = async (connection: SnsConnectionView) => {
-    if (!accountId || !canManageGoogle || !visiblePorts) return
+    const lockKey = `${accountId ?? ''}:primary`
+    if (!accountId || loadedAccountId !== accountId || !canManageGoogle || !visiblePorts || snsActionLock.current || inFlightAccountOpsRef.current.has(lockKey)) return
     const scope = accountScope.current
+    const lockToken = {}
+    snsActionLock.current = lockToken
+    inFlightAccountOpsRef.current.add(lockKey)
     setPrimaryBusyId(connection.id)
     setBusy(true)
+    setBusyKind('primary')
     setActionError('')
     try {
       await api.snsConnections.setGooglePrimary({
@@ -518,8 +580,13 @@ export default function SnsSettingsPage() {
       const fieldFailure = saveErrors.capture(saveFailure)
       if (!fieldFailure) setActionError('主連携を切り替えられませんでした。もう一度お試しください。')
     } finally {
-      setBusy(false)
-      setPrimaryBusyId(null)
+      inFlightAccountOpsRef.current.delete(lockKey)
+      if (snsActionLock.current === lockToken) snsActionLock.current = null
+      if (scope === accountScope.current && snsActionLock.current === null) {
+        setBusy(false)
+        setBusyKind(null)
+        setPrimaryBusyId(null)
+      }
     }
   }
 
@@ -592,7 +659,6 @@ export default function SnsSettingsPage() {
     <SaveErrorScope errors={saveErrors}><SettingsPage
       layout="narrow-nav"
       boardId="y3GGTs"
-      headingSize="compact"
       title="メール・SNS連携"
       help="メール・Googleビジネス・Instagram とつないで、受信箱での対応やお店の情報をまとめて扱います。"
       navigation={<SettingsInnerNav inline />}
@@ -601,7 +667,7 @@ export default function SnsSettingsPage() {
         {role !== null && !canManage ? (
           <ReadOnlyNotice>閲覧のみの権限です。接続の追加・解除・主連携の変更はオーナーか管理者だけができます。</ReadOnlyNotice>
         ) : null}
-        {searchParams.get('source') === 'hours' ? <Notice tone="info">営業時間は Google ビジネスの店舗情報を基準にします。Googleアカウントを接続し、店舗を選んでください。</Notice> : null}
+        {searchParams.get('source') === 'hours' ? <Notice tone="info" action={<Button href={MANUAL_HOURS_HREF}>営業時間を開く</Button>}>営業時間は、Googleとつなぐと取り込めます。つながない店は、予約枠・在庫の「営業時間」で入れます。</Notice> : null}
         {flash ? (
           <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })}>
             {flash.text}
@@ -617,7 +683,7 @@ export default function SnsSettingsPage() {
           {!accountId ? (
             <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
           ) : visibleGoogleError ? (
-            <ListState kind="error" error={visibleGoogleError} onRetry={() => void load()} />
+            <ListState kind="error" error={visibleGoogleError} onRetry={() => load()} />
           ) : !visibleGoogle ? (
             <ListState kind="loading" />
           ) : googleStatus === 'pending_location' ? (
@@ -632,9 +698,9 @@ export default function SnsSettingsPage() {
                 canManage={canManageGoogle}
                 lockedReason={LOCKED_REASON}
                 busyId={busyId}
-                onReconnect={(connection) => { void beginConnect('googleBusiness', { connection }) }}
+                onReconnect={(connection) => beginConnect('googleBusiness', { connection })}
                 /* 切り替えの口（版付き）が取れているときだけ［主連携にする］を置く。 */
-                onSetPrimary={visiblePorts ? (connection) => { void setGooglePrimary(connection) } : undefined}
+                onSetPrimary={visiblePorts ? (connection) => setGooglePrimary(connection) : undefined}
                 onDisconnect={(connection) => askDisconnect('googleBusiness', connection)}
                 /* 行き先は行ごとに見る。店舗を選び終えた接続だけ営業時間の画面へ出す。 */
                 rowLink={(connection) => connection.state === 'connected' && connection.locationName ? { href: '/settings/google-hours', label: '営業時間へ' } : null}
@@ -667,10 +733,11 @@ export default function SnsSettingsPage() {
               <div className={styles.actions}>
                 <Button
                   variant="secondary"
+                  widthReserve="idle"
                   data-guide-anchor="hours.googleConnect"
                   onClick={() => startAddition('googleBusiness')}
-                  disabled={busy}
-                  busy={Boolean(busy)}
+                  disabled={busy && busyKind !== 'google-connect'}
+                  busy={busy && busyKind === 'google-connect'}
                   busyLabel="処理中…"
                   lockedReason={canManageGoogle ? additionLockedReason('googleBusiness') : LOCKED_REASON}
                 >
@@ -690,7 +757,7 @@ export default function SnsSettingsPage() {
           {!accountId ? (
             <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
           ) : visibleInstagramError ? (
-            <ListState kind="error" error={visibleInstagramError} onRetry={() => void load()} />
+            <ListState kind="error" error={visibleInstagramError} onRetry={() => load()} />
           ) : !igState ? (
             <ListState kind="loading" />
           ) : slots.instagram.connections.length ? (
@@ -700,8 +767,9 @@ export default function SnsSettingsPage() {
                 canManage={canManage}
                 lockedReason={LOCKED_REASON}
                 busyId={busyId}
-                onReconnect={(connection) => { void beginConnect('instagram', { connection }) }}
+                onReconnect={(connection) => beginConnect('instagram', { connection })}
                 onDisconnect={(connection) => askDisconnect('instagram', connection)}
+                rowLink={(connection) => connection.state === 'connected' ? { href: '/chats?channel=instagram', label: '受信箱へ', lockedReason: role === 'viewer' ? '閲覧のみのため、この入口からは移動できません。受信箱から確認してください。' : canViewFeature('/chats', role) ? undefined : '受信箱を見る権限がありません' } : null}
               />
               {addNarrow('instagram')}
               {igState === 'connected' ? (
@@ -709,9 +777,10 @@ export default function SnsSettingsPage() {
                 <div className={styles.actions}>
                   <Button
                     variant="secondary"
-                    onClick={() => void checkInstagram()}
-                    disabled={busy}
-                    busy={Boolean(busy)}
+                    widthReserve="idle"
+                    onClick={() => checkInstagram()}
+                    disabled={busy && busyKind !== 'instagram-check'}
+                    busy={busy && busyKind === 'instagram-check'}
                     busyLabel="処理中…"
                     lockedReason={canManage ? undefined : LOCKED_REASON}
                   >
@@ -750,39 +819,10 @@ export default function SnsSettingsPage() {
           )}
         </Card>
 
-        <Card id="email" appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-email-title">
-          <div className={styles.cardHead}>
-            <span className={styles.mark} aria-hidden><Mail size={18} /></span>
-            <h2 id="sns-email-title" className={styles.cardTitle}>メール</h2>
-            <StatusBadge tone="neutral" dot={false}>{PREPARING_WORD}</StatusBadge>
-          </div>
-          {!accountId ? (
-            <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
-          ) : (
-            <>
-              <p className={styles.cardSub}>お店のメールアドレスに届くメールを受信箱で受け取れるようにします。</p>
-              <p className={styles.listTitle}>つなぐとできること</p>
-              <ul className={styles.checks}>
-                {EMAIL_CAPABILITIES.map((text) => <li key={text}><Check size={16} aria-hidden className={styles.checkMark} />{text}</li>)}
-              </ul>
-              <div className={styles.actions}>
-                <Button
-                  variant="secondary"
-                  onClick={() => preparing.open('メール連携')}
-                  lockedReason={canManage ? undefined : LOCKED_REASON}
-                >
-                  <Mail size={16} aria-hidden />
-                  メールをつなぐ
-                </Button>
-              </div>
-              <p className={styles.foot}>お店ごとの転送用アドレスは準備ができ次第ここから設定できます。</p>
-            </>
-          )}
-        </Card>
+        <EmailConnectionCard key={accountId ?? ''} accountId={accountId} canManage={canAdministerRole(role)} lockedReason={LOCKED_REASON} />
 
       </div>
 
-      {preparing.dialog}
 
       {visibleInstagramGuide ? (
         <InstagramConnectionGuide
@@ -827,6 +867,7 @@ export default function SnsSettingsPage() {
           onConfirm={() => { void runDisconnect() }}
         />
       ) : null}
+      {manualHoursConfirm.dialog}
     </SettingsPage></SaveErrorScope>
   )
 }

@@ -1,3 +1,4 @@
+import './finding-identity-cases.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
@@ -183,5 +184,19 @@ test('short names fail when wrapped; paragraphs and message bodies can wrap with
     assert.match(wrapped[0].text, /短い名前/)
     await page.locator('[data-list-name]').evaluate(el => { el.style.width = '400px'; el.style.whiteSpace = 'nowrap' })
     assert.equal((await measurePage(page)).some(f => f.kind === 'wrap'), false)
+  } finally { await browser.close() }
+})
+
+for (const marker of ['data-status-pill', 'data-design-node="xRvDB"']) test(`短い札の折り返しを検出し、復元すると消える ${marker}`, async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const { default: scanLayoutDefects } = await import('./layout-defects-browser.mjs')
+    const page = await browser.newPage()
+    await page.setContent(shell(`<span id="badge" ${marker} style="display:inline-block;width:200px;word-break:break-all"><span>予約を受付中</span></span>`))
+    assert.equal((await page.evaluate(scanLayoutDefects)).some(f => f.kind === 'wrap'), false)
+    await page.locator('#badge').evaluate(el => { el.style.width = '30px' })
+    assert.equal((await page.evaluate(scanLayoutDefects)).some(f => f.kind === 'wrap'), true)
+    await page.locator('#badge').evaluate(el => { el.style.width = '200px' })
+    assert.equal((await page.evaluate(scanLayoutDefects)).some(f => f.kind === 'wrap'), false)
   } finally { await browser.close() }
 })

@@ -7,6 +7,7 @@ import { initForm } from './form.js';
 import { safeRedirectTarget, attributedRedirectTarget } from '../lib/safe-redirect.js';
 import { restoreLiffStateInCurrentUrl } from './liff-query.js';
 import { customerMessage } from './customer-message.js';
+import { restaurantBookingLocation } from './restaurant-booking-entry.js';
 
 declare const liff: {
   init(config: { liffId: string }): Promise<void>;
@@ -32,9 +33,6 @@ function detectLiffId(): string {
   return import.meta.env?.VITE_LIFF_ID || '';
 }
 const LIFF_ID = detectLiffId();
-if (!LIFF_ID) {
-  throw new Error('LIFF ID not found. Set ?liffId= in LIFF endpoint URL or VITE_LIFF_ID env.');
-}
 const UUID_STORAGE_KEY = 'lh_uuid';
 // 複数アカウントに対応するため、Bot の基本 ID は liff.init 後に API から解決する。
 let BOT_BASIC_ID = '';
@@ -347,7 +345,7 @@ async function linkAndAddFlow() {
 
 export async function initRestaurantForm(): Promise<void> { await initSalonBooking('form'); }
 
-async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'entry-coupon' | 'restaurant' | 'restaurant-menu' | 'form' = 'salon-book'): Promise<void> {
+async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'coupons' | 'entry-coupon' | 'restaurant' | 'restaurant-menu' | 'form' = 'salon-book'): Promise<void> {
   // 既存 linkAndAddFlow と同じ初期化シーケンスを踏む:
   //   ① profile + idToken + friendFlag を並列取得
   //   ② /api/liff/link で UUID 確定 (ref/ig 含む) — booking エンドポイントが
@@ -430,6 +428,12 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'entry-cou
     if (!await linked) { showError('クーポンを開けませんでした。時間をおいて、もう一度開いてください。'); return; }
     const { mountEntryRouteCoupon } = await import('./entry-route-coupon/main.js');
     mountEntryRouteCoupon(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken });
+    return;
+  }
+  if (page === 'coupons') {
+    if (!await linked) { showError('クーポンを開けませんでした。時間をおいて、もう一度開いてください。'); return; }
+    const { mountCoupons } = await import('./coupons/main.js');
+    mountCoupons(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken });
     return;
   }
   if (page === 'visit-stamps') {
@@ -733,6 +737,8 @@ async function openPage(): Promise<void> {
       await initSalonBooking();
     } else if (page === 'visit-stamps') {
       await initSalonBooking('visit-stamps');
+    } else if (page === 'coupons') {
+      await initSalonBooking('coupons');
     } else if (page === 'event') {
       await initEventBooking('detail');
     } else if (page === 'event-me') {
@@ -756,6 +762,12 @@ async function openPage(): Promise<void> {
 
 async function main() {
   try {
+    // 旧予約の移動案内にはLINEログインもプロフィールも要らない。
+    if (getPage() === 'book') {
+      initBooking();
+      return;
+    }
+    if (!LIFF_ID) throw new Error('LIFF ID not found. Set ?liffId= in LIFF endpoint URL or VITE_LIFF_ID env.');
     await liff.init({ liffId: LIFF_ID });
 
     if (!liff.isLoggedIn()) {
@@ -767,11 +779,15 @@ async function main() {
 
     // 複数アカウントに対応するため、Bot の基本 ID を API で解決する。
     applyCustomerLook(undefined);
+    let restaurantEntry: string | null | undefined;
     try {
       const redirectParams = new URLSearchParams(window.location.search);
       const configQuery = new URLSearchParams({ liffId: LIFF_ID, redirect: redirectParams.get('redirect') || '', redirectProof: redirectParams.get('redirectProof') || '' });
       const configRes = await fetch(`/api/liff/config?${configQuery}`);
-      const configJson = await configRes.json() as { success: boolean; data?: { botBasicId?: string; customerLook?: unknown; redirectTarget?: string | null } };
+      const configJson = await configRes.json() as { success: boolean; data?: { style?: string | null; restaurantBookingUrl?: string | null; botBasicId?: string; customerLook?: unknown; redirectTarget?: string | null } };
+      if (configJson.success && configJson.data?.style === 'restaurant' && ['salon-book', 'book'].includes(getPage() || '')) {
+        restaurantEntry = configJson.data.restaurantBookingUrl ?? null;
+      }
       if (configJson.success && configJson.data?.customerLook) applyCustomerLook(configJson.data.customerLook);
       if (configJson.success) signedRedirectTarget = configJson.data?.redirectTarget || null;
       if (configJson.success && configJson.data?.botBasicId) {
@@ -781,6 +797,10 @@ async function main() {
       // fallback: BOT_BASIC_ID remains empty, friend-add URL won't auto-redirect
     }
 
+    if (restaurantEntry !== undefined) {
+      if (!restaurantEntry) throw new Error('席予約の入口がまだ設定されていません。お店にお問い合わせください。');
+      window.history.replaceState(window.history.state, '', restaurantBookingLocation(window.location.href, restaurantEntry));
+    }
     await openPage();
   } catch (err) {
     showError(customerMessage(err, '画面を開けませんでした。LINE から、もう一度開いてください。'));

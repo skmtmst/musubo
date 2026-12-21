@@ -20,7 +20,7 @@ vi.mock('../services/account-access.js', () => access);
 const publisher = vi.hoisted(() => ({
   createRichMenuShells: vi.fn(), switchRichMenuLive: vi.fn(), deleteRichMenuShells: vi.fn(),
   resolveSwitcherActions: vi.fn((pages: unknown[]) => pages), validateRichMenuGroupForPublish: vi.fn(),
-  validateRichMenuPagesWithLine: vi.fn(),
+  validateRichMenuPagesWithLine: vi.fn(), assertRichMenuPagesHaveImages: vi.fn(),
   buildAliasId: vi.fn((groupId: string, orderIndex: number) => `lhx-${groupId.slice(0, 8)}-${orderIndex}`),
   unpublishRichMenuGroup: vi.fn(), linkRichMenuBulkChunked: vi.fn(),
   PublishLeaseLostError: class PublishLeaseLostError extends Error {},

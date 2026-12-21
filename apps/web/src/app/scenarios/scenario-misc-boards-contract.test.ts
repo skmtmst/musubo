@@ -142,7 +142,7 @@ describe('シナリオ配信の一覧と狭幅表示', () => {
     expect(preview?.getAttribute('data-preview-narrow')).toBe('hidden')
 
     await act(async () => {
-      screen.getByRole('button', { name: 'LINEの見え方を確認' }).click()
+      screen.getByRole('button', { name: 'プレビューを見る' }).click()
     })
     const previewDialog = screen.getByRole('dialog', { name: 'LINEの見え方' })
     expect(previewDialog.textContent).toContain('1通目の内容を入れると、ここに届く形が出ます')

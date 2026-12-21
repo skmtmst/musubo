@@ -48,6 +48,7 @@ const processors = vi.hoisted(() => Object.fromEntries([
   "syncXServerSupportMailbox",
   "processFriendFieldReminders",
   "processGoogleBusinessHourlyResync",
+  "publishDueGooglePosts",
   "refreshAllNenTags",
   "purgeExpiredAnalyticsReadData",
   "recordFriendSnapshot",
@@ -57,9 +58,11 @@ const processors = vi.hoisted(() => Object.fromEntries([
   "runEventBookingExpirer",
   "syncBillingInvoicesDaily",
   "deleteExpiredRestaurantRawEmails",
+  "expireHeldReservationEmails",
   "processGoogleBusinessDailyMetrics",
   "processTenantDataPurge",
   "purgeExpiredRegistrationApplications",
+  "purgeExpiredTrustedLogins",
   "processDueReminders",
   "processDueEventReminders",
   "processDueMeetConsultationReminders",
@@ -136,6 +139,10 @@ vi.mock('./services/google-business-resync.js',async original=>({
   processGoogleBusinessHourlyResync:processors.processGoogleBusinessHourlyResync,
   processGoogleBusinessDailyMetrics:processors.processGoogleBusinessDailyMetrics,
 }));
+vi.mock('./routes/restaurant-google-posts.js',async original=>({
+  ...await original<Record<string,unknown>>(),
+  publishDueGooglePosts:processors.publishDueGooglePosts,
+}));
 vi.mock('./services/insight-fetcher.js',async original=>({
   ...await original<Record<string,unknown>>(),
   processInsightFetch:processors.processInsightFetch,
@@ -172,6 +179,9 @@ vi.mock('./services/restaurant-email-intake.js',async original=>({
   ...await original<Record<string,unknown>>(),
   deleteExpiredRestaurantRawEmails:processors.deleteExpiredRestaurantRawEmails,
 }));
+vi.mock('./services/restaurant-media-email-import.js',async original=>({
+  ...await original<Record<string,unknown>>(), expireHeldReservationEmails: processors.expireHeldReservationEmails,
+}));
 vi.mock('./services/step-delivery.js',async original=>({
   ...await original<Record<string,unknown>>(),
   processStepDeliveries:processors.processStepDeliveries,
@@ -195,6 +205,7 @@ vi.mock('@line-crm/db',async original=>({
   enqueueFollowingMileageMilestones:processors.enqueueFollowingMileageMilestones,
   applyDueCommonVarSchedules:processors.applyDueCommonVarSchedules,
 }));
+vi.mock('./services/trusted-login-retention.js', () => ({ purgeExpiredTrustedLogins: processors.purgeExpiredTrustedLogins }));
 const processorCases = [
   ["action score inactivity", "processActionScoreInactivity", "frequentHeavy"],
   ["friend bulk runs", "processDueFriendBulkRuns", "frequentHeavy"],
@@ -209,6 +220,7 @@ const processorCases = [
   ["support email sync", "syncXServerSupportMailbox", "frequentHeavy"],
   ["friend field reminders", "processFriendFieldReminders", "frequentHeavy"],
   ["google business resync", "processGoogleBusinessHourlyResync", "frequentHeavy"],
+  ["google scheduled posts", "publishDueGooglePosts", "frequentHeavy"],
   ["NEN tag refresh", "refreshAllNenTags", "sixHourlyHeavy"],
   ["analytics retention purge", "purgeExpiredAnalyticsReadData", "sixHourlyHeavy"],
   ["friend snapshot", "recordFriendSnapshot", "sixHourlyHeavy"],
@@ -218,9 +230,11 @@ const processorCases = [
   ["event booking expirer", "runEventBookingExpirer", "sixHourlyHeavy"],
   ["billing invoice sync", "syncBillingInvoicesDaily", "sixHourlyHeavy"],
   ["restaurant raw mail retention", "deleteExpiredRestaurantRawEmails", "sixHourlyHeavy"],
+  ["restaurant held email retention", "expireHeldReservationEmails", "frequentHeavy"],
   ["google business metrics", "processGoogleBusinessDailyMetrics", "sixHourlyHeavy"],
   ["tenant data retention purge", "processTenantDataPurge", "sixHourlyHeavy"],
   ["registration application retention", "purgeExpiredRegistrationApplications", "sixHourlyHeavy"],
+  ["expired trusted logins", "purgeExpiredTrustedLogins", "sixHourlyHeavy"],
   ["booking reminders", "processDueReminders", "delivery"],
   ["event reminders", "processDueEventReminders", "delivery"],
   ["meet consultation reminders", "processDueMeetConsultationReminders", "delivery"],
@@ -256,8 +270,12 @@ async function invoke(cron: string, scheduledTime=Date.parse('2026-10-19T15:01:0
       expect(processors[name],name).toHaveBeenCalledOnce();
       const first=processors[name]!.mock.calls[0]?.[0];
       expect(first&&typeof first==='object'&&'DB' in first?first.DB:first,name).toBe(fixture.db);
+      if (name === 'expireHeldReservationEmails') expect(processors[name]!.mock.calls[0]?.[1]).toEqual({ now: new Date(scheduledTime), maxPerRun: 200 });
     }
-    if (lane === 'sixHourlyHeavy') expect(processors.purgeExpiredRegistrationApplications).toHaveBeenCalledWith(fixture.db, new Date(scheduledTime));
+    if (lane === 'sixHourlyHeavy') {
+      expect(processors.purgeExpiredRegistrationApplications).toHaveBeenCalledWith(fixture.db, new Date(scheduledTime));
+      expect(processors.purgeExpiredTrustedLogins).toHaveBeenCalledWith(fixture.db, new Date(scheduledTime));
+    }
     expect(network).not.toHaveBeenCalled();
     return { jobs:observed.jobs.map(job=>job.name), deliveries:[...observed.deliveries], scheduledTime };
   } finally { await Promise.allSettled(pending); fixture.raw.close(); }
@@ -268,8 +286,8 @@ test('設定済みのCron式は実際のレーンを呼び、通知は重いレ�
   const crons=JSON.parse(config.match(/^crons\s*=\s*(\[[^\n]+\])/m)![1]!) as string[];
   expect(new Set(crons)).toEqual(new Set(Object.values(SCHEDULED_CRONS)));
   const expected = {
-    frequentHeavy: ['friend bulk runs','analytics cross','mileage projection','ad conversion outbox retry','analytics url exposure projection','analytics projection','account health','broadcast insights','NEN rich menu jobs','support email sync','friend field reminders','google business resync'],
-    sixHourlyHeavy: ['NEN tag refresh','analytics retention purge','friend snapshot','media usage scan','following mileage','booking expirer','event booking expirer','billing invoice sync','restaurant raw mail retention','google business metrics','tenant data retention purge','delivery orphan cleanup','registration application retention'],
+    frequentHeavy: ['friend bulk runs','analytics cross','mileage projection','ad conversion outbox retry','analytics url exposure projection','analytics projection','account health','broadcast insights','NEN rich menu jobs','support email sync','friend field reminders','google business resync','google scheduled posts'],
+    sixHourlyHeavy: ['expired trusted logins','NEN tag refresh','analytics retention purge','friend snapshot','media usage scan','following mileage','booking expirer','event booking expirer','billing invoice sync','restaurant raw mail retention','google business metrics','tenant data retention purge','delivery orphan cleanup','registration application retention'],
   };
   const classified=new Set(FEATURE_JOB_MANIFEST.map(job=>job.name));
   for (const lane of ['frequentHeavy','sixHourlyHeavy'] as const) {
@@ -304,6 +322,17 @@ test('統括の削除失敗を6時間ごとのジョブ失敗として知らせ�
     const job = observed.jobs.find(item => item.name === 'tenant data retention purge');
     expect(job).toBeDefined();
     await expect(job!.run()).rejects.toThrow('tenant_data_purge_retry_required');
+  } finally { fixture.raw.close(); }
+});
+
+test.each([['test', true], ['production', false]])('保留メールの期限掃除は検証用の環境門を守る: %s', async (environment, expected) => {
+  const { runFrequentHeavyJobs } = await import('./cron/frequent.js');
+  const fixture = createTestD1();
+  try {
+    await runFrequentHeavyJobs({ scheduledTime: Date.now() } as ScheduledEvent, {
+      DB: fixture.db, DEPLOY_ENV: environment, RESTAURANT_TEST_ENABLED: 'true', LINE_CHANNEL_ACCESS_TOKEN: 'fixture',
+    } as import('./index.js').Env['Bindings']);
+    expect(observed.jobs.some(job => job.name === 'restaurant held email retention')).toBe(expected);
   } finally { fixture.raw.close(); }
 });
 

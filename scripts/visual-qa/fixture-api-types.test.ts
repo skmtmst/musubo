@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { paymentGet, paymentWrite } from './payment-fixtures.mjs'
 import { styleDashboardMock } from './style-dashboard-mock.mjs'
 import { styleSetupRead, styleSetupWrite } from './style-setup-fixtures.mjs'
+import { musuboFlowRead } from './musubo-flow-fixtures.mjs'
 
-type Sample = { api: 'styleApi' | 'bookingPaymentAdminApi'; method: string; value: unknown }
+type Sample = { api: 'styleApi' | 'bookingPaymentAdminApi' | 'musuboOnboardingPricing'; method: string; value: unknown }
 
 /** Compile serialized runtime responses against the public API, without importing browser code at runtime.
  * No copied response interfaces or casts: missing fields and unknown enum values must fail here.
@@ -13,8 +14,9 @@ type Sample = { api: 'styleApi' | 'bookingPaymentAdminApi'; method: string; valu
 function diagnostics(samples: Sample[]) {
   const filename = fileURLToPath(new URL('./__fixture_contract__.ts', import.meta.url))
   const source = samples.map(({ api, method, value }, index) => {
-    const module = api === 'styleApi' ? 'api-styles' : 'api-booking-payment-admin'
-    return `const sample${index}: Awaited<ReturnType<typeof import('../../apps/web/src/lib/${module}').${api}.${method}>> = ${JSON.stringify(value)};`
+    const module = api === 'musuboOnboardingPricing' ? 'api' : api === 'styleApi' ? 'api-styles' : 'api-booking-payment-admin'
+    const entry = api === 'musuboOnboardingPricing' ? 'api.musuboOnboardingPricing' : api
+    return `const sample${index}: Awaited<ReturnType<typeof import('../../apps/web/src/lib/${module}').${entry}.${method}>> = ${JSON.stringify(value)};`
   }).join('\n')
   const options: ts.CompilerOptions = {
     strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022,
@@ -36,7 +38,9 @@ const query = new URLSearchParams({ style: 'restaurant', date: '2026-10-15' })
 
 describe('P04 QA fixtures use the current public API types', () => {
   it('支払い・初期設定・4業種の日週月・空の状態が現在のAPI型と一致する', () => {
-    const samples: Sample[] = []
+    const samples: Sample[] = [{ api: 'musuboOnboardingPricing', method: 'get',
+      value: musuboFlowRead('GET', '/api/hq/onboarding/pricing') }]
+    expect(musuboFlowRead('POST', '/api/hq/onboarding/pricing')).toBeNull()
     for (const [method, path] of [
       ['records', '/api/booking/admin/payments'], ['events', '/api/booking/admin/payment-events'],
       ['connection', '/api/booking/admin/payment-connection'], ['menuOverrides', '/api/booking/admin/menu-payments'],
@@ -53,6 +57,8 @@ describe('P04 QA fixtures use the current public API types', () => {
       ['templateSamples', '/template-samples'], ['resources', '/resources'],
     ]) samples.push({ api: 'styleApi', method, value: styleSetupRead('GET', `/api/dashboard/style${path}`, query) })
     samples.push({ api: 'styleApi', method: 'activate', value: { success: true, data: styleSetupWrite('POST', '/api/dashboard/style/activate') } })
+    samples.push({ api: 'styleApi', method: 'acknowledgeNewBookings', value: styleDashboardMock('POST', '/api/dashboard/style/new-bookings/acknowledgements', query, { storeId: 'qa-store', operationId: 'qa-ack', bookingId: 'new-0' }) })
+    samples.push({ api: 'styleApi', method: 'undoNewBookingsAcknowledgement', value: styleDashboardMock('POST', '/api/dashboard/style/new-bookings/acknowledgements/qa-ack/undo', query, { storeId: 'qa-store' }) })
     for (const style of ['restaurant', 'salon', 'consult', 'lesson']) {
       for (const qaEmpty of [false, true]) {
         samples.push({ api: 'styleApi', method: 'save', value: styleDashboardMock('PUT', '/api/dashboard/style', query, { style, qaEmpty }) })
@@ -70,6 +76,7 @@ describe('P04 QA fixtures use the current public API types', () => {
 
   it('必須項目の欠落・未知の支払い状態・送信成功への偽装を拒否する', () => {
     const broken = [
+      { api: 'musuboOnboardingPricing', method: 'get', value: { success: true, data: { items: [], total: 0 } } },
       { api: 'bookingPaymentAdminApi', method: 'records', value: { success: true, data: { items: [], total: 0 } } },
       { api: 'bookingPaymentAdminApi', method: 'events', value: { success: true, data: { items: [{ id: 'event-1', receivedAt: '2026-10-15T12:52:00.000Z', kind: 'paid', amount: null, repeat: false, bookingId: null, bookingLabel: null, note: null, result: 'unknown' }], total: 1 } } },
       { api: 'bookingPaymentAdminApi', method: 'previewPaymentLink', value: { success: true, data: { paymentId: 'pay-1', checkoutUrl: null, sent: true, simulation: false } } },

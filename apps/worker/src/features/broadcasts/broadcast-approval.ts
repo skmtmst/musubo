@@ -1,8 +1,9 @@
+import { accountOperators } from '../../services/account-operators.js';
 import { countLimitedAudience, storedDeliveryLimit, limitedDeliveryPlan } from './broadcast-delivery-limit.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { BROADCAST_APPROVE_KEY } from '@line-crm/shared';
-import { createNotification, type Broadcast } from '@line-crm/db';
+import { createNotification, jstNow, type Broadcast } from '@line-crm/db';
 
 import type { AuthenticatedStaff } from '../../middleware/auth/principal/auth.js';
 import { previewAudience, type PreflightInput } from './broadcast-preflight.js';
@@ -104,15 +105,8 @@ export async function setBroadcastApprovalThreshold(
 }
 
 /** 有効な運用者の人数。招待中・無効化した人は数えない。 */
-export async function countActiveOperators(db: D1Database): Promise<number> {
-  try {
-    const row = await db.prepare(
-      `SELECT COUNT(*) AS total FROM staff_members WHERE is_active = 1 AND invite_status = 'active'`,
-    ).first<{ total: number }>();
-    return Number(row?.total ?? 0);
-  } catch {
-    return 0;
-  }
+export async function countActiveOperators(db: D1Database, accountIds:ReadonlyArray<string|null>): Promise<number> {
+  return (await accountOperators(db,accountIds)).length;
 }
 
 /** 承認する側に回れる人。owner・admin は既定で持つ。staff は個別の鍵が要る。 */
@@ -190,14 +184,14 @@ export async function evaluateApprovalGate(
   const [recipientCount, threshold, operatorCount] = await Promise.all([
     simulation?import('./simulation-preview.js').then(m=>m.simulationPreview(db,broadcast.id)).then(p=>p.recipients):countApprovalRecipients(db, broadcast),
     getBroadcastApprovalThreshold(db, broadcast),
-    countActiveOperators(db),
+    countActiveOperators(db,broadcastAccountIds(broadcast)),
   ]);
   return {
     recipientCount,
     threshold,
     required: simulation&&context.created_via==='mcp'||recipientCount >= threshold,
     // 数えられなかったとき（0人）は1人運用扱いにしない。二者承認も要らない。
-    singleOperator: !(simulation&&context.created_via==='mcp')&&operatorCount <= 1,
+    singleOperator: !(simulation&&context.created_via==='mcp')&&operatorCount === 1,
     operatorCount,
   };
 }
@@ -238,7 +232,7 @@ export async function recordBroadcastApprovalEvent(
   action: 'requested' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'reminded',
   reason: string | null = null,
 ): Promise<void> {
-  const now = new Date().toISOString();
+  const now = jstNow();
   await db.prepare(
     `INSERT INTO broadcast_approval_events (id, broadcast_id, actor_staff_id, action, reason, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,

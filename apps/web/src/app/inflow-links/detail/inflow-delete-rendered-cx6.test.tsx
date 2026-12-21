@@ -43,7 +43,7 @@ it('実際の確認窓に名前と3つの選択肢、残る記録を示す', asy
   expect(dialog.textContent).toContain('「店頭QR」を削除しますか？')
   expect(dialog.closest('[data-design-node="UIaM7"]')).toBeTruthy()
   expect(within(dialog).getByRole('radio', { name: /新しい人を受けるのをやめる（おすすめ）/ })).toBeTruthy()
-  expect(within(dialog).getByRole('radio', { name: /別の流入リンクへ送るようにする/ })).toBeTruthy()
+  expect(within(dialog).getByRole('radio', { name: /別の友だち追加URLへ送るようにする/ })).toBeTruthy()
   expect(within(dialog).getByRole('radio', { name: /このまま削除する/ })).toBeTruthy()
   expect(dialog.textContent).toContain('付いたタグ・進んでいるシナリオは消えません')
   expect(fx.update).not.toHaveBeenCalled()
@@ -57,13 +57,13 @@ it('受付停止の失敗は窓に出し、選択を変えると前の失敗を�
   expect(dialog.textContent).not.toContain('internal error')
   expect(screen.getByRole('alertdialog')).toBe(dialog)
   expect(fx.replace).not.toHaveBeenCalled()
-  fireEvent.click(within(dialog).getByRole('radio', { name: /別の流入リンクへ送るようにする/ }))
+  fireEvent.click(within(dialog).getByRole('radio', { name: /別の友だち追加URLへ送るようにする/ }))
   expect(within(dialog).queryByText(/選んだ処理を完了できませんでした/)).toBeNull()
 })
 
 it('転送先は自動選択せず、利用者が選ぶまでは送らない', async () => {
   const dialog = await open()
-  fireEvent.click(within(dialog).getByRole('radio', { name: /別の流入リンクへ送るようにする/ }))
+  fireEvent.click(within(dialog).getByRole('radio', { name: /別の友だち追加URLへ送るようにする/ }))
   const choice = within(dialog).getByRole('button', { name: '転送先のリンク' })
   expect(choice.id).toContain('inflow-redirect-target')
   expect(within(dialog).getByText('選んでください')).toBeTruthy()
@@ -78,7 +78,7 @@ it('転送先は自動選択せず、利用者が選ぶまでは送らない', a
 it('転送先を選んだ後の失敗も窓に残し、成功したように移動しない', async () => {
   fx.update.mockResolvedValueOnce({ success: false, error: 'internal error' })
   const dialog = await open()
-  fireEvent.click(within(dialog).getByRole('radio', { name: /別の流入リンクへ送るようにする/ }))
+  fireEvent.click(within(dialog).getByRole('radio', { name: /別の友だち追加URLへ送るようにする/ }))
   await selectTarget(dialog)
   fireEvent.click(within(dialog).getByRole('button', { name: '別のリンクへ送る' }))
   expect(await within(dialog).findByText(/選んだ処理を完了できませんでした/)).toBeTruthy()

@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 板  アフィリエイタータブの実入口の集計・権限・操作。
@@ -103,7 +105,7 @@ describe('KdFRI アフィリエイタータブの実入口の集計・権限・�
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
     // 探す・絞る・見るは使える
     expect(screen.getByLabelText('名前・紹介コードで探す')).toBeTruthy()
-    expect(screen.getByLabelText('よく使う絞り込み')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^よく使う絞り込み/ })).toBeTruthy()
   })
 
   test('共通の広い列と畳んだ列で作成先と絞り込みを保つ', async () => {
@@ -114,9 +116,9 @@ describe('KdFRI アフィリエイタータブの実入口の集計・権限・�
       for (const create of creates) expect(create.getAttribute('href')).toBe('/affiliates/new')
     })
     expect(screen.getByLabelText('名前・紹介コードで探す')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /計測中/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /報酬あり/ })).toBeTruthy()
-    expect(screen.getByLabelText('よく使う絞り込み')).toBeTruthy()
+    expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^計測中\s*[0-9,]*$/ })).toBeTruthy()
+    expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^報酬あり\s*[0-9,]*$/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^よく使う絞り込み/ })).toBeTruthy()
     expect(screen.getByLabelText('1ページに出す件数')).toBeTruthy()
   })
 

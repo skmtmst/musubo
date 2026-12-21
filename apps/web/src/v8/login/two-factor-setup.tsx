@@ -159,7 +159,7 @@ export default function TwoFactorSetupPage() {
     } finally { setBusy(false) }
   }
 
-  return <SaveErrorScope errors={saveErrors}><AuthPage wide title="二段階認証を設定">
+  return <SaveErrorScope errors={saveErrors}><AuthPage flow="enroll" title="二段階認証を設定">
     {error ? <Notice tone="danger" message={error} /> : null}
     {loading ? <ListState kind="loading" title="QRコードを用意しています…" /> : setup ? (
       <AuthForm onSubmit={event => void submit(event)}>
@@ -169,7 +169,7 @@ export default function TwoFactorSetupPage() {
         <AuthHelp><TextLink inline href="/login" onClick={clearTwoFactorChallenge}>ログインへ戻る</TextLink></AuthHelp>
       </AuthForm>
     ) : expired || !challenge ? (
-      <AuthHelp><TextLink inline href="/login" onClick={clearTwoFactorChallenge}>ログインへ戻る</TextLink></AuthHelp>
+      <AuthHelp><Button variant="secondary" fullWidth href="/login" onClick={clearTwoFactorChallenge}>ログインに戻る</Button></AuthHelp>
     ) : <ListState kind="error" error={setupError ?? undefined} onRetry={() => void loadSetup(challenge, true)} retrying={retrying} />}
   </AuthPage></SaveErrorScope>
 }

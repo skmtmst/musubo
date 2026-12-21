@@ -131,8 +131,7 @@ export type GuideAnchor = { key: string; label: string; href: string }
 
 function needsGuideReview(state: GuideEngineState): boolean {
   return state.stepKey === 'richMenu' || (state.stepKey === 'attributes' && state.procedureIndex === 3) ||
-    state.stepKey === 'hours' ||
-    (state.stepKey === 'scenario' && state.procedureIndex === 2)
+    state.stepKey === 'hours'
 }
 
 function savedGuideAnchor(summary: GuideSummary | null, state: GuideEngineState, reviewCompleted = true): GuideAnchor | null {
@@ -335,9 +334,10 @@ export function useGuideEngine(accountId: string | null, summary: GuideSummary |
     start: useCallback(() => { setSkipped(EMPTY_SKIPPED); commit(state.phase === 'active' ? 'advance' : 'start', guideAnchor(summary)?.key ?? null) }, [commit, summary, state.phase]),
     restart: useCallback(() => {
       const connected = summary?.steps.some(step => step.key === 'accounts' && step.done)
-      const firstMenu = scripted && connected && summary?.steps.some(step => step.key === 'richMenu' && step.href)
       setSkipped(EMPTY_SKIPPED)
-      commit(state.phase === 'active' ? 'advance' : 'start', firstMenu ? 'richMenu' : guideAnchor(summary)?.key ?? null)
+      /* 事前確認（A01）がまだなら、そこから始める。 */
+      const precheck = scripted && connected && summary?.steps.some(step => step.key === 'precheck' && step.href && !step.done)
+      commit(state.phase === 'active' ? 'advance' : 'start', precheck ? 'precheck' : guideAnchor(summary)?.key ?? null)
     }, [commit, scripted, summary, state.phase]),
     /**
      * 選んだ段からガイドを始める（枠08b の行の「開く」）。

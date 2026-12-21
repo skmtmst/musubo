@@ -340,7 +340,7 @@ describe('緊急停止の保存API', () => {
     });
   });
 
-  it('同じ停止要求を二重実行せず、LINEとメールを別キューへ積む', async () => {
+  it('同じ停止要求を二重実行せず、メールのキューへ1行だけ積む（A1）', async () => {
     const first = await app().request('/api/operations/incidents', stopRequest(), bindings());
     expect(first.status).toBe(201);
     const firstBody = await first.json() as { data: { incident: { id: string } } };
@@ -356,9 +356,9 @@ describe('緊急停止の保存API', () => {
       `SELECT channel, status FROM operation_notification_outbox
         WHERE incident_id = ? ORDER BY channel`,
     ).all(firstBody.data.incident.id) as Array<{ channel: string; status: string }>;
+    // A1（12/12）：緊急停止の知らせはメールだけ。LINE の行は積まない。
     expect(jobs).toEqual([
       { channel: 'email', status: 'queued' },
-      { channel: 'line', status: 'queued' },
     ]);
   });
 });
@@ -1547,8 +1547,8 @@ describe('m26f: 緊急対応の失敗後回復', () => {
                'Webhook受信に失敗があります', 1, '2026-09-16T00:00:00.000Z')`,
     ).run();
     testDb.raw.prepare(
-      `INSERT INTO staff_members (id, name, role, api_key, line_user_id)
-       VALUES ('owner-1', 'Owner', 'owner', 'owner-m26f-key', 'U-owner-m26f')`,
+      `INSERT INTO staff_members (id, name, email, role, api_key, line_user_id)
+       VALUES ('owner-1', 'Owner', 'owner-m26f@example.test', 'owner', 'owner-m26f-key', 'U-owner-m26f')`,
     ).run();
   }
 
@@ -1693,7 +1693,7 @@ describe('m26f: 緊急対応の失敗後回復', () => {
       (testDb.raw.prepare(
         'SELECT COUNT(*) AS n FROM operation_notification_outbox WHERE incident_id = ?',
       ).get(control.active_incident_id) as { n: number }).n,
-    ).toBe(2);
+    ).toBe(1); // A1：メールの行だけ
   });
 
   it('R573: 復旧のreceipt保存の失敗後に同じキーで送り直すと通知準備まで揃う', async () => {
@@ -1744,7 +1744,7 @@ describe('m26f: 緊急対応の失敗後回復', () => {
       (testDb.raw.prepare(
         "SELECT COUNT(*) AS n FROM operation_notification_outbox WHERE incident_id = ? AND event_kind = 'restored'",
       ).bind(incidentId).get() as { n: number }).n,
-    ).toBe(2);
+    ).toBe(1); // A1：メールの行だけ
   });
 
   it('R573: 部分復旧のreceipt保存の失敗後に同じキーで送り直すと一度だけ補い、他人・異内容は409のまま', async () => {
@@ -1810,7 +1810,7 @@ describe('m26f: 緊急対応の失敗後回復', () => {
       (testDb.raw.prepare(
         "SELECT COUNT(*) AS n FROM operation_notification_outbox WHERE incident_id = ? AND event_kind = 'restored'",
       ).bind(incidentId).get() as { n: number }).n,
-    ).toBe(2);
+    ).toBe(1); // A1：メールの行だけ
 
     // 異内容（進んだ版と違う版）の再送は競合のまま。
     await grantStepUp('m26f-partial-restore-token-3');
@@ -1841,7 +1841,7 @@ describe('m26f: 緊急対応の失敗後回復', () => {
       (testDb.raw.prepare(
         "SELECT COUNT(*) AS n FROM operation_notification_outbox WHERE incident_id = ? AND event_kind = 'restored'",
       ).bind(incidentId).get() as { n: number }).n,
-    ).toBe(2);
+    ).toBe(1); // A1：メールの行だけ
   });
 });
 

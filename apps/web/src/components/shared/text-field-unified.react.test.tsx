@@ -186,7 +186,10 @@ describe('複数行の決まり：縦にだけ広げられる・最小の高さ 
 
   it('層の外で resize: vertical を決め、画面の className に負けない', () => {
     expect(outsideLayer).toMatch(/\.multi\s*\{[^}]*resize:\s*vertical/)
-    expect(css).not.toMatch(/resize:\s*(both|horizontal|none)/)
+    expect(css).not.toMatch(/resize:\s*(both|horizontal)/)
+    const withoutCollapsedExpandable = css.replace(/:root\s+\.multiExpandable\s*\{[^}]*\}/g, '')
+    expect(withoutCollapsedExpandable).not.toMatch(/resize:\s*none/)
+    expect(outsideLayer).toMatch(/\.multiExpandable:is\(:hover,\s*:focus,\s*:focus-visible\)[\s\S]*?\{[^}]*resize:\s*vertical/)
   })
 
   it('画面に直接書いた textarea も v8 では縦だけが既定', () => {

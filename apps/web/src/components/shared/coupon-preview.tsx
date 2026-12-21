@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { couponDate, couponPresentation, couponPresentationError, type AssetPayloadInput } from '@line-crm/shared'
 import { formatDateTime } from '@/lib/format'
 import LinePreview from './line-preview'
@@ -11,7 +11,7 @@ import { safeFlexAssetUrl } from '@/components/flex-preview'
 import styles from './coupon-preview.module.css'
 
 /** State switching is a preview only; it never reads or changes a customer's usage. */
-export default function CouponPreview({ payload, name, accountName }: { payload: AssetPayloadInput; name: string; accountName?: string }) {
+export default function CouponPreview({ payload, name, accountName, wrapPhone }: { payload: AssetPayloadInput; name: string; accountName?: string; /** 見本のスマホだけを包む（列の高さへ収める時など）。状態の切り替えは包まない。 */ wrapPhone?: (phone: ReactNode) => ReactNode }) {
   const [state, setState] = useState<'ready' | 'used' | 'expired'>('ready')
   const numericError = couponPresentationError({ couponType: payload.couponType, discount: payload.discount })
   const view = couponPresentation(numericError ? { ...payload, discount: { mode: 'none' } } : payload, name)
@@ -22,6 +22,7 @@ export default function CouponPreview({ payload, name, accountName }: { payload:
   const date = (value: unknown) => typeof value === 'string' && Number.isFinite(couponDate(value)) ? formatDateTime(new Date(couponDate(value))) : '未設定'
   return <div className={styles.preview}>
     <SegmentedControl size="small" aria-label="クーポンの見本の状態" value={state} onChange={value => setState(value as typeof state)} options={[{ value: 'ready', label: '使用前' }, { value: 'used', label: '使用済み' }, { value: 'expired', label: '期限切れ' }]} />
+    {(wrapPhone ?? (phone => phone))(
     <LinePreview title={null} caption={null} accountName={accountName}>
       <article className={styles.card} data-coupon-preview-state={state}>
         {image ? <img className={styles.image} src={image} alt="クーポンの写真" /> : null}
@@ -39,9 +40,10 @@ export default function CouponPreview({ payload, name, accountName }: { payload:
           <p className={styles.label}>利用ガイド</p>
           <p className={styles.guide}>{view.instructions || '未設定'}</p>
           <p className={styles.note}>{view.timezoneNote}</p>
-          <Button type="button" variant="primary" fullWidth lockedReason={ready ? undefined : reason} aria-label="クーポンを使用する（見本）">クーポンを使用する</Button>
+          <Button type="button" variant="primary" fullWidth lockedReason={ready ? undefined : reason} aria-label="使用済みにする（見本）">使用済みにする</Button>
         </div>
       </article>
     </LinePreview>
+    )}
   </div>
 }
