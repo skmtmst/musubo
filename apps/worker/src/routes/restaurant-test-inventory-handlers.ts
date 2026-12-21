@@ -487,10 +487,11 @@ export const get__api_restaurant_test_rotation_22 = async (c: Context<Env, "/api
 export const get__api_restaurant_test_reservations_id_23 = async (c: Context<Env, "/api/restaurant-test/reservations/:id">) => {
  if(!hasOrganizationSelector(c))return requiredAccount(c);
  const org=await organizationFor(c);if(!org)return c.json({success:false,error:'not_found'},404);
+ const scopedAccountId=c.get('restaurantScopedAccountId')??null;
  const row=await dbFor(c.env).prepare(`SELECT r.*,m.name course_name FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
   LEFT JOIN rt_menu_items m ON m.id=r.course_id AND m.store_id=r.store_id
-  WHERE r.id=? AND s.organization_id=?`)
-  .bind(c.req.param('id'),org.id).first<Record<string,unknown>>();
+  WHERE r.id=? AND s.organization_id=? AND (? IS NULL OR s.line_account_id=?)`)
+  .bind(c.req.param('id'),org.id,scopedAccountId,scopedAccountId).first<Record<string,unknown>>();
  if(!row)return c.json({success:false,error:'not_found'},404);
  if((org.scopedStoreId && row.store_id!==org.scopedStoreId) || !await storeBelongsTo(c,org.id,String(row.store_id)))return c.json({success:false,error:'forbidden'},403);
  const entry=seatBoardEntry(sanitizeRestaurantReservationRow(c,row));
