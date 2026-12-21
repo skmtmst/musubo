@@ -2,23 +2,68 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-const fx = vi.hoisted(() => ({ save: vi.fn(), notify: vi.fn(), close: vi.fn(), saved: vi.fn() }))
+
+const fx = vi.hoisted(() => ({
+  get: vi.fn(),
+  save: vi.fn(),
+  applyUnassigned: vi.fn(),
+  assignmentJob: vi.fn(),
+  staffList: vi.fn(),
+  notify: vi.fn(),
+  close: vi.fn(),
+  saved: vi.fn(),
+}))
+
 vi.mock('@/components/shared/toast', () => ({ notifySaved: fx.notify }))
-vi.mock('@/lib/api/helpers/gap1', () => ({ inboxRoutingApi: { get: async () => ({ data: { enabled: false, firstResponseMinutes: 30, businessHoursOnly: false, escalateTeamId: null, version: 1 } }), save: fx.save } }))
-vi.mock('@/lib/api', async original => {
+vi.mock('@/lib/api/helpers/gap1', () => ({
+  inboxRoutingApi: {
+    get: (...args: unknown[]) => fx.get(...args),
+    save: (...args: unknown[]) => fx.save(...args),
+    applyUnassigned: (...args: unknown[]) => fx.applyUnassigned(...args),
+    assignmentJob: (...args: unknown[]) => fx.assignmentJob(...args),
+  },
+}))
+vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, notifications: { teams: { list: async () => ({ success: true, data: [] }) } } } }
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      staff: { list: (...args: unknown[]) => fx.staffList(...args) },
+      notifications: { teams: { list: async () => ({ success: true, data: [] }) } },
+    },
+  }
 })
+
 import Drawer from './routing-drawer'
+
 const view = (accountId = 'A') => <Drawer open accountId={accountId} onClose={fx.close} onSaved={fx.saved} />
-beforeEach(() => { vi.clearAllMocks(); fx.save.mockReset().mockResolvedValue({ data: { version: 2 } }) })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  fx.get.mockReset().mockResolvedValue({
+    data: { strategy: 'none', targets: [], enabled: false, firstResponseMinutes: 30, businessHoursOnly: false, escalateTeamId: null, version: 1, unassignedCount: 4 },
+  })
+  fx.save.mockReset().mockResolvedValue({ data: { version: 2 } })
+  fx.applyUnassigned.mockReset().mockResolvedValue({
+    data: { id: 'job-1', status: 'succeeded', assigned: 3, skipped: 1, total: 4 },
+  })
+  fx.assignmentJob.mockReset()
+  fx.staffList.mockReset().mockResolvedValue({
+    success: true,
+    data: [{ id: 's1', name: '現役担当者', isActive: true, role: 'staff', readOnly: false }],
+  })
+})
 afterEach(cleanup)
+
 async function edit() {
   const result = render(view())
   fireEvent.click(await screen.findByRole('switch', { name: '返事の期限を使う' }))
   return result
 }
+
 it('保存の対象を知らせ、確定した設定を渡して閉じる', async () => {
   await edit()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する', exact: true })) })
@@ -27,6 +72,87 @@ it('保存の対象を知らせ、確定した設定を渡して閉じる', asyn
   expect(fx.saved).toHaveBeenCalledWith({ version: 2 })
   expect(fx.close).toHaveBeenCalledOnce()
 })
+
+it('自動割り当ての方法と担当者を保存する', async () => {
+  render(view())
+  fireEvent.click(await screen.findByText('均等'))
+  fireEvent.click(await screen.findByRole('checkbox', { name: '現役担当者' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する', exact: true })) })
+  expect(fx.save).toHaveBeenCalledWith(
+    'A',
+    expect.objectContaining({
+      strategy: 'even',
+      targets: [expect.objectContaining({ staffId: 's1', priority: 1, cap: 10 })],
+    }),
+  )
+})
+
+it('無効化や閲覧専用になった旧対象者も表示し、外して割り当て停止や期限変更を保存できる', async () => {
+  fx.get.mockResolvedValueOnce({
+    data: {
+      strategy: 'even',
+      targets: [
+        { staffId: 's1', priority: 1, cap: 10 },
+        { staffId: 's-inactive', priority: 2, cap: 5 },
+      ],
+      enabled: true,
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      escalateTeamId: null,
+      version: 3,
+      unassignedCount: 2,
+    },
+  })
+  fx.staffList.mockResolvedValueOnce({
+    success: true,
+    data: [
+      { id: 's1', name: '現役担当者', isActive: true, role: 'staff', readOnly: false },
+      { id: 's-inactive', name: '退職した担当者', isActive: false, role: 'staff', readOnly: false },
+    ],
+  })
+
+  render(view())
+  const staleCheckbox = await screen.findByRole('checkbox', { name: '退職した担当者（現在割り当て不可）' })
+  expect(staleCheckbox.getAttribute('aria-checked') ?? (staleCheckbox as HTMLInputElement).checked).toBeTruthy()
+
+  // 「しない」へ切り替えても API 側で targets が検査されるため、旧対象者を外せる状態で出し続ける
+  fireEvent.click(screen.getByText('しない'))
+  const staleInNone = screen.getByRole('checkbox', { name: '退職した担当者（現在割り当て不可）' })
+  fireEvent.click(staleInNone)
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する', exact: true })) })
+  expect(fx.save).toHaveBeenCalledWith(
+    'A',
+    expect.objectContaining({
+      strategy: 'none',
+      targets: [{ staffId: 's1', priority: 1, cap: 10 }],
+      expectedVersion: 3,
+    }),
+  )
+})
+
+it('保存済みの自動割り当てがあるとき、今の未割り当てへ冪等キー付きで一括適用できる', async () => {
+  fx.get.mockResolvedValueOnce({
+    data: {
+      strategy: 'even',
+      targets: [{ staffId: 's1', priority: 1, cap: 10 }],
+      enabled: false,
+      firstResponseMinutes: 30,
+      businessHoursOnly: false,
+      escalateTeamId: null,
+      version: 2,
+      unassignedCount: 4,
+    },
+  })
+  render(view())
+  expect(await screen.findByText('今の未割り当て 4 件')).toBeTruthy()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '今の未割り当てにも当てる' }))
+  })
+  expect(fx.applyUnassigned).toHaveBeenCalledWith('A', expect.any(String))
+  expect(await screen.findByText('3 件を割り当て、1 件は見送りました。')).toBeTruthy()
+})
+
 it('競合は入力を残す帯に表示し、成功のトーストを出さない', async () => {
   const { ApiError } = await import('@/lib/api')
   fx.save.mockRejectedValueOnce(new ApiError(409, '競合'))
@@ -37,9 +163,10 @@ it('競合は入力を残す帯に表示し、成功のトーストを出さな�
   expect(fx.notify).not.toHaveBeenCalled()
   expect(fx.close).not.toHaveBeenCalled()
 })
+
 it('保存中にアカウントを替えたら旧設定の結果を新画面へ出さない', async () => {
   let resolve!: (value: { data: { version: number } }) => void
-  fx.save.mockReturnValueOnce(new Promise(yes => { resolve = yes }))
+  fx.save.mockReturnValueOnce(new Promise((yes) => { resolve = yes }))
   const result = await edit()
   fireEvent.click(screen.getByRole('button', { name: '保存する', exact: true }))
   result.rerender(view('B'))

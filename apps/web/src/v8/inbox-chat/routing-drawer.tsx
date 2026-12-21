@@ -1,23 +1,19 @@
 'use client'
+
 import { notifySaved } from '@/components/shared/toast'
-
 import { FormLeaveGuard } from '@/components/shared/form-leave-guard'
-
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-
 import EntitySelect from '@/components/shared/entity-select'
-
 import { isConflictResponse, CONFLICT_TEXT } from '@/components/shared/save-conflict'
 
 /*
- * 受信箱の「割り当てと返事の期限」の引き出し（板 L6pGz・要件 G3）。
- * 口：inboxRoutingApi（GET/PUT /api/inbox/routing-settings。契約 API-CONTRACT-GAP1.md）。
- * 今の口で保存できるのは「返事の期限」（使う・分・営業時間の中だけ・過ぎたら知らせる先）と割り当て方「しない」だけ。
- * 均等・優先順・ランダム＋優先度・対象の人・今の未割り当てに当てる、は口の次の段。選べない形で並べ、準備中と書く。
- * 設定はオーナー・管理者だけ（開く入口を出さない）。
+ * 受信箱の「割り当てと返事の期限」の引き出し（板 L6pGz・要件 G3 / C12）。
+ * 口：inboxRoutingApi（GET/PUT /api/inbox/routing-settings、POST/GET /api/inbox/routing/apply-unassigned）。
+ * 対象は LINE の会話のみ（Instagram・店舗メールは担当・期限の対象外）。
+ * 無効化・閲覧専用になった旧対象者が保存済み設定に残っている場合も、どの割り当て方でも外して保存できるように表示する。
  */
 import { useEffect, useRef, useState } from 'react'
-import type { InboxFirstResponseSettings } from '@line-crm/shared'
+import type { InboxFirstResponseSettings, InboxRoutingTarget, InboxStrategy } from '@line-crm/shared'
 import Drawer from '@/components/shared/drawer'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
@@ -28,8 +24,8 @@ import Select from '@/components/shared/select'
 import Toggle from '@/components/shared/toggle'
 import NumberInput from '@/components/shared/number-field'
 import { Field } from '@/components/shared/form-controls'
-import { ApiError, api } from '@/lib/api'
-import { inboxRoutingApi } from '@/lib/api/helpers/gap1'
+import { api } from '@/lib/api'
+import { inboxRoutingApi, type InboxAssignmentJobStatus } from '@/lib/api/helpers/gap1'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import styles from './routing-drawer.module.css'
 
@@ -37,14 +33,23 @@ const MIN_MINUTES = 5
 const MAX_MINUTES = 1440
 /** 契約：期限の15分前から金の札。いまは変えられない固定値。 */
 const SOON_MINUTES = 15
-const STRATEGIES = [
-  { value: 'none', label: 'しない', ready: true },
-  { value: 'even', label: '均等', ready: false },
-  { value: 'priority', label: '優先順', ready: false },
-  { value: 'random_weighted', label: 'ランダム＋優先度', ready: false },
-] as const
+const STRATEGIES: ReadonlyArray<{ value: InboxStrategy; label: string }> = [
+  { value: 'none', label: 'しない' },
+  { value: 'even', label: '均等' },
+  { value: 'priority', label: '優先順' },
+  { value: 'random_weighted', label: 'ランダム' },
+]
 
 type Team = { id: string; name: string }
+type Person = { id: string; name: string }
+
+function normalizeTargets(targets?: InboxRoutingTarget[]): InboxRoutingTarget[] {
+  return (targets ?? []).map((item) => ({
+    staffId: item.staffId,
+    priority: item.priority,
+    cap: item.cap,
+  }))
+}
 
 export default function RoutingDrawer({ accountId, open, inFlightSaves: externalSaves, onClose, onSaved }: {
   accountId: string
@@ -62,13 +67,29 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
   const inFlightSavesRef = { current: externalSaves ?? localSavesRef.current }
   const windowRef = useRef<object>({})
   const saveErrors = useSaveFormErrors()
+
   const [settings, setSettings] = useState<InboxFirstResponseSettings | null>(null)
   const [draft, setDraft] = useState<InboxFirstResponseSettings | null>(null)
   const [teams, setTeams] = useState<Team[]>([])
+  const [people, setPeople] = useState<Person[]>([])
+  const [staffNames, setStaffNames] = useState<Record<string, string>>({})
+  const [peopleLoaded, setPeopleLoaded] = useState(false)
+  const [peopleFailed, setPeopleFailed] = useState(false)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [minutesText, setMinutesText] = useState('30')
   const [saving, setSaving] = useState(false)
+  const [job, setJob] = useState<InboxAssignmentJobStatus | null>(null)
+  const [jobError, setJobError] = useState('')
+  const [jobStarting, setJobStarting] = useState(false)
+  const jobStartLock = useRef(false)
+  const jobKey = useRef<string | null>(null)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    setJob(null)
+    setJobError('')
+    jobKey.current = null
+  }, [accountId])
 
   useEffect(() => {
     windowRef.current = {}
@@ -76,34 +97,138 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
     if (!open) return
     let live = true
     setSettings(null); setDraft(null); setLoadError(null); setError('')
+    setPeople([]); setStaffNames({}); setPeopleLoaded(false); setPeopleFailed(false)
     void inboxRoutingApi.get(accountId).then((res) => {
       if (!live) return
       setSettings(res.data); setDraft(res.data); setMinutesText(String(res.data.firstResponseMinutes))
     }, (caught) => { if (live) setLoadError(caught) })
+    void Promise.resolve().then(() => api.staff.list(accountId)).then((res) => {
+      if (!live || !res.success) return
+      const names: Record<string, string> = {}
+      const eligible: Person[] = []
+      for (const person of res.data) {
+        names[person.id] = person.name
+        if (
+          person.isActive &&
+          (!person.inviteStatus || person.inviteStatus === 'active') &&
+          person.role !== 'viewer' &&
+          !person.readOnly &&
+          person.roleBundle !== 'view_only'
+        ) {
+          eligible.push({ id: person.id, name: person.name })
+        }
+      }
+      setStaffNames(names)
+      setPeople(eligible)
+      setPeopleLoaded(true)
+    }, () => { if (live) setPeopleFailed(true) })
     void api.notifications.teams.list(accountId).then((res) => {
       if (live && res.success) setTeams(res.data.filter((team) => !team.archivedAt).map((team) => ({ id: team.id, name: team.name })))
     }, () => {})
     return () => { live = false }
   }, [open, accountId])
 
+  useEffect(() => {
+    if (!open || !job || !['pending', 'running'].includes(job.status)) return
+    let live = true
+    const timer = window.setTimeout(() => {
+      void inboxRoutingApi.assignmentJob(accountId, job.id).then(
+        (result) => { if (live) setJob(result.data) },
+        () => { if (live) setJobError('進捗を確認できませんでした。もう一度確認してください。') },
+      )
+    }, 2500)
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [open, accountId, job])
+
+  useEffect(() => {
+    if (job && ['succeeded', 'failed'].includes(job.status)) jobKey.current = null
+  }, [job])
+
+  const applyExisting = async () => {
+    if (jobStartLock.current) return
+    const targetAccountId = accountId
+    jobStartLock.current = true
+    setJobStarting(true)
+    setJobError('')
+    jobKey.current ??= crypto.randomUUID()
+    try {
+      const result = await inboxRoutingApi.applyUnassigned(targetAccountId, jobKey.current)
+      if (aliveRef.current && contextRef.current.accountId === targetAccountId) setJob(result.data)
+    } catch {
+      if (aliveRef.current && contextRef.current.accountId === targetAccountId) {
+        setJobError('割り当てを開始できませんでした。時間をおいてもう一度お試しください。')
+      }
+    } finally {
+      jobStartLock.current = false
+      if (aliveRef.current) setJobStarting(false)
+    }
+  }
+
   const minutes = Number(minutesText)
   const minutesValid = Number.isInteger(minutes) && minutes >= MIN_MINUTES && minutes <= MAX_MINUTES
+  const currentStrategy: InboxStrategy = draft?.strategy ?? 'none'
+  const currentTargets = normalizeTargets(draft?.targets)
+  const savedStrategy: InboxStrategy = settings?.strategy ?? 'none'
+  const savedTargets = normalizeTargets(settings?.targets)
+  const eligibleIds = new Set(people.map((person) => person.id))
+  const invalidSavedTargets = peopleLoaded && !peopleFailed
+    ? currentTargets.filter((item) => !eligibleIds.has(item.staffId))
+    : []
+
+  const targetsValid = currentTargets.every(
+    (item) =>
+      Number.isInteger(item.priority) && item.priority >= 1 && item.priority <= 100 &&
+      Number.isInteger(item.cap) && item.cap >= 1 && item.cap <= 999,
+  )
+
   const dirty = Boolean(settings && draft && (
-    settings.enabled !== draft.enabled || settings.businessHoursOnly !== draft.businessHoursOnly
-    || settings.escalateTeamId !== draft.escalateTeamId || settings.firstResponseMinutes !== (minutesValid ? minutes : settings.firstResponseMinutes)
+    savedStrategy !== currentStrategy ||
+    JSON.stringify(savedTargets) !== JSON.stringify(currentTargets) ||
+    settings.enabled !== draft.enabled ||
+    settings.businessHoursOnly !== draft.businessHoursOnly ||
+    settings.escalateTeamId !== draft.escalateTeamId ||
+    settings.firstResponseMinutes !== (minutesValid ? minutes : settings.firstResponseMinutes)
   ))
+
+  const updateTargetNumber = (staffId: string, field: 'priority' | 'cap', raw: string) => {
+    if (!draft) return
+    const parsed = raw.trim() === '' ? 0 : Math.trunc(Number(raw))
+    const value = Number.isFinite(parsed) ? parsed : 0
+    setDraft({
+      ...draft,
+      targets: currentTargets.map((item) => (item.staffId === staffId ? { ...item, [field]: value } : item)),
+    })
+  }
+
+  const removeTarget = (staffId: string) => {
+    if (!draft) return
+    setDraft({ ...draft, targets: currentTargets.filter((item) => item.staffId !== staffId) })
+  }
 
   const save = async () => {
     const targetAccountId = accountId
     const startedWindow = windowRef.current
     if (!settings || !draft || saving || inFlightSavesRef.current.has(targetAccountId)) return
     if (!minutesValid) { setError(`最初の返事までは ${MIN_MINUTES}〜${MAX_MINUTES} 分で入れてください。`); return }
+    if (currentStrategy !== 'none' && currentTargets.length === 0) {
+      setError('自動割り当てを使うときは、対象の担当者を1人以上選んでください。')
+      return
+    }
+    if (!targetsValid) {
+      setError('優先順は 1〜100、上限は 1〜999 件の整数で入れてください。')
+      return
+    }
     inFlightSavesRef.current.add(targetAccountId)
     setSaving(true); setError('')
     try {
       const res = await inboxRoutingApi.save(targetAccountId, {
-        strategy: 'none', enabled: draft.enabled, firstResponseMinutes: minutes, businessHoursOnly: draft.businessHoursOnly,
-        escalateTeamId: draft.escalateTeamId, expectedVersion: settings.version,
+        strategy: currentStrategy,
+        targets: currentTargets,
+        enabled: draft.enabled,
+        firstResponseMinutes: minutes,
+        businessHoursOnly: draft.businessHoursOnly,
+        escalateTeamId: draft.escalateTeamId,
+        expectedVersion: settings.version,
       })
       if (!aliveRef.current || windowRef.current !== startedWindow || contextRef.current.accountId !== targetAccountId || !contextRef.current.open) return
       notifySaved('「割り当てと返事の期限」を保存しました')
@@ -124,7 +249,7 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
   return (<SaveErrorScope errors={saveErrors}>{(
     <>
     <FormLeaveGuard dirty={open && dirty} busy={saving} />
-    <Drawer open={open} title="割り当てと返事の期限" description="新しい会話を、だれが・いつまでに返すかを決めます" width="editor" heightMode="viewport" dirty={dirty} busy={saving} error={error} onClose={onClose}
+    <Drawer open={open} title="割り当てと返事の期限" description="LINE の新しい会話を、だれが・いつまでに返すかを決めます" width="editor" heightMode="viewport" dirty={dirty} busy={saving} error={error} onClose={onClose}
       footer={<div className={styles.footerRow}>
         <Button onClick={onClose} disabled={saving}>キャンセル</Button>
         <Button variant="primary" onClick={() => void save()} disabled={!dirty || saving} busy={saving}>保存する</Button>
@@ -135,8 +260,123 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
             <div className={styles.body}>
               <section className={styles.card} aria-labelledby="routing-strategy-heading">
                 <h3 id="routing-strategy-heading" className={styles.cardTitle}>割り当て方</h3>
-                {/* 1行の切り替え。今の口で選べるのは「しない」だけなので、全体を選べない形にして並べる（準備中）。 */}
-                <p className={styles.fixed}>担当を自動で割り当てない</p>
+                <p className={styles.note}>LINE の会話を対象に自動で担当を付けます（Instagram・店舗メールは対象外です）。</p>
+                <SegmentedControl aria-label="割り当て方" options={[...STRATEGIES]} value={currentStrategy} onChange={(strategy) => setDraft({ ...draft, strategy })} />
+                {currentStrategy === 'random_weighted' ? <p className={styles.note}>ランダムに選ぶときも優先順を重みとして反映します。</p> : null}
+                {settings && savedStrategy !== 'none' ? (
+                  <>
+                    <div className={styles.bulkRow}>
+                      <span className={styles.note}>{`今の未割り当て ${settings.unassignedCount ?? '—'} 件`}</span>
+                      <Button
+                        variant="secondary"
+                        busy={jobStarting}
+                        disabled={dirty || jobStarting || Boolean(job && ['pending', 'running'].includes(job.status))}
+                        onClick={() => void applyExisting()}
+                      >
+                        今の未割り当てにも当てる
+                      </Button>
+                    </div>
+                    {job ? (
+                      <Notice tone={job.status === 'failed' ? 'danger' : job.status === 'succeeded' ? 'success' : 'info'}>
+                        {job.status === 'succeeded'
+                          ? `${job.assigned} 件を割り当て、${job.skipped} 件は見送りました。`
+                          : job.status === 'failed'
+                            ? '割り当てを完了できませんでした。時間をおいてもう一度お試しください。'
+                            : `割り当て中（${job.assigned + job.skipped} / ${job.total} 件）`}
+                      </Notice>
+                    ) : null}
+                    {jobError ? (
+                      <Notice
+                        tone="warn"
+                        action={job ? (
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              setJobError('')
+                              void inboxRoutingApi.assignmentJob(accountId, job.id).then(
+                                (result) => setJob(result.data),
+                                () => setJobError('進捗を確認できませんでした。'),
+                              )
+                            }}
+                          >
+                            もう一度確認する
+                          </Button>
+                        ) : undefined}
+                      >
+                        {jobError}
+                      </Notice>
+                    ) : null}
+                  </>
+                ) : null}
+                {invalidSavedTargets.length > 0 ? (
+                  <>
+                    <Notice tone="warn">無効化または閲覧専用になった担当者が含まれています。チェックを外して保存してください。</Notice>
+                    <div className={styles.targetList}>
+                      {invalidSavedTargets.map((item) => (
+                        <Checkbox
+                          key={item.staffId}
+                          checked
+                          onCheckedChange={(checked) => { if (!checked) removeTarget(item.staffId) }}
+                        >
+                          {`${staffNames[item.staffId] ?? '対象外の担当者'}（現在割り当て不可）`}
+                        </Checkbox>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+                {currentStrategy !== 'none' ? (
+                  <div className={styles.targetList}>
+                    <p className={styles.note}>対象の担当者と、優先順（小さいほど先）・未対応の上限を決めます。</p>
+                    {peopleFailed ? <Notice tone="warn">担当者を読み込めませんでした。引き出しを開き直してください。</Notice> : null}
+                    {people.map((person) => {
+                      const target = currentTargets.find((item) => item.staffId === person.id)
+                      const priorityInvalid = Boolean(target && (!Number.isInteger(target.priority) || target.priority < 1 || target.priority > 100))
+                      const capInvalid = Boolean(target && (!Number.isInteger(target.cap) || target.cap < 1 || target.cap > 999))
+                      return (
+                        <div className={styles.targetRow} key={person.id}>
+                          <Checkbox
+                            checked={Boolean(target)}
+                            onCheckedChange={(checked) =>
+                              setDraft({
+                                ...draft,
+                                targets: checked
+                                  ? [...currentTargets, { staffId: person.id, priority: 1, cap: 10 }]
+                                  : currentTargets.filter((item) => item.staffId !== person.id),
+                              })
+                            }
+                          >
+                            {person.name}
+                          </Checkbox>
+                          {target ? (
+                            <div className={styles.pair}>
+                              <Field label="優先順" htmlFor={`routing-priority-${person.id}`}>
+                                <NumberInput
+                                  id={`routing-priority-${person.id}`}
+                                  numericText
+                                  inputMode="numeric"
+                                  value={target.priority > 0 ? String(target.priority) : ''}
+                                  invalid={priorityInvalid}
+                                  onChange={(event) => updateTargetNumber(person.id, 'priority', event.target.value)}
+                                />
+                              </Field>
+                              <Field label="上限" htmlFor={`routing-cap-${person.id}`}>
+                                <NumberInput
+                                  id={`routing-cap-${person.id}`}
+                                  numericText
+                                  inputMode="numeric"
+                                  unit="件"
+                                  value={target.cap > 0 ? String(target.cap) : ''}
+                                  invalid={capInvalid}
+                                  onChange={(event) => updateTargetNumber(person.id, 'cap', event.target.value)}
+                                />
+                              </Field>
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : null}
               </section>
 
               <section className={styles.card} aria-labelledby="routing-sla-heading">
