@@ -13,7 +13,7 @@ import { isConflictResponse, CONFLICT_TEXT } from '@/components/shared/save-conf
  * 無効化・閲覧専用になった旧対象者が保存済み設定に残っている場合も、どの割り当て方でも外して保存できるように表示する。
  */
 import { useEffect, useRef, useState } from 'react'
-import type { InboxFirstResponseSettings, InboxRoutingTarget, InboxStrategy } from '@line-crm/shared'
+import type { InboxFirstResponseSettings, InboxRoutingTarget, InboxStrategy, StaffMember } from '@line-crm/shared'
 import Drawer from '@/components/shared/drawer'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
@@ -42,6 +42,24 @@ const STRATEGIES: ReadonlyArray<{ value: InboxStrategy; label: string }> = [
 
 type Team = { id: string; name: string }
 type Person = { id: string; name: string }
+
+function isAssignableStaff(person: StaffMember, accountId: string): boolean {
+  if (!person.isActive) return false
+  if (person.inviteStatus && person.inviteStatus !== 'active') return false
+  if (person.role === 'viewer' || person.readOnly || person.roleBundle === 'view_only') return false
+  if (
+    person.accountScope === 'accounts' &&
+    Array.isArray(person.scopedLineAccountIds) &&
+    !person.scopedLineAccountIds.includes(accountId)
+  ) {
+    return false
+  }
+  if (person.role === 'staff') {
+    if (Array.isArray(person.permissionKeys)) return person.permissionKeys.includes('/chats')
+    if (person.permissionScope && 'inbox' in person.permissionScope) return person.permissionScope.inbox === 'edit'
+  }
+  return true
+}
 
 function normalizeTargets(targets?: InboxRoutingTarget[]): InboxRoutingTarget[] {
   return (targets ?? []).map((item) => ({
@@ -108,13 +126,7 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
       const eligible: Person[] = []
       for (const person of res.data) {
         names[person.id] = person.name
-        if (
-          person.isActive &&
-          (!person.inviteStatus || person.inviteStatus === 'active') &&
-          person.role !== 'viewer' &&
-          !person.readOnly &&
-          person.roleBundle !== 'view_only'
-        ) {
+        if (isAssignableStaff(person, accountId)) {
           eligible.push({ id: person.id, name: person.name })
         }
       }
@@ -170,7 +182,13 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
   const currentTargets = normalizeTargets(draft?.targets)
   const savedStrategy: InboxStrategy = settings?.strategy ?? 'none'
   const savedTargets = normalizeTargets(settings?.targets)
-  const eligibleIds = new Set(people.map((person) => person.id))
+  const serverAssignableIds = Array.isArray(settings?.assignableStaffIds)
+    ? new Set(settings.assignableStaffIds)
+    : null
+  const selectablePeople = serverAssignableIds
+    ? people.filter((person) => serverAssignableIds.has(person.id))
+    : people
+  const eligibleIds = new Set(selectablePeople.map((person) => person.id))
   const invalidSavedTargets = peopleLoaded && !peopleFailed
     ? currentTargets.filter((item) => !eligibleIds.has(item.staffId))
     : []
@@ -310,7 +328,7 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
                 ) : null}
                 {invalidSavedTargets.length > 0 ? (
                   <>
-                    <Notice tone="warn">無効化または閲覧専用になった担当者が含まれています。チェックを外して保存してください。</Notice>
+                    <Notice tone="warn">割り当てられない担当者（無効化・閲覧専用・トーク権限なし）が含まれています。チェックを外して保存してください。</Notice>
                     <div className={styles.targetList}>
                       {invalidSavedTargets.map((item) => (
                         <Checkbox
@@ -318,7 +336,7 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
                           checked
                           onCheckedChange={(checked) => { if (!checked) removeTarget(item.staffId) }}
                         >
-                          {`${staffNames[item.staffId] ?? '対象外の担当者'}（現在割り当て不可）`}
+                          {`${staffNames[item.staffId] ?? settings?.targetNames?.[item.staffId] ?? '対象外の担当者'}（現在割り当て不可）`}
                         </Checkbox>
                       ))}
                     </div>
@@ -328,7 +346,7 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
                   <div className={styles.targetList}>
                     <p className={styles.note}>対象の担当者と、優先順（小さいほど先）・未対応の上限を決めます。</p>
                     {peopleFailed ? <Notice tone="warn">担当者を読み込めませんでした。引き出しを開き直してください。</Notice> : null}
-                    {people.map((person) => {
+                    {selectablePeople.map((person) => {
                       const target = currentTargets.find((item) => item.staffId === person.id)
                       const priorityInvalid = Boolean(target && (!Number.isInteger(target.priority) || target.priority < 1 || target.priority > 100))
                       const capInvalid = Boolean(target && (!Number.isInteger(target.cap) || target.cap < 1 || target.cap > 999))

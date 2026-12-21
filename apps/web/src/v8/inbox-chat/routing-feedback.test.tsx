@@ -175,3 +175,82 @@ it('保存中にアカウントを替えたら旧設定の結果を新画面へ�
   expect(fx.saved).not.toHaveBeenCalled()
   expect(fx.close).not.toHaveBeenCalled()
 })
+
+it('トーク権限（操作・閲覧）を失った旧対象者も「しない」を含む全方式で解除表示し、外して割り当て停止を保存できる', async () => {
+  fx.get.mockResolvedValueOnce({
+    data: {
+      strategy: 'even',
+      targets: [
+        { staffId: 's-no-chat', priority: 1, cap: 10 },
+        { staffId: 's-view-only-chat', priority: 2, cap: 10 },
+      ],
+      enabled: true,
+      firstResponseMinutes: 30,
+      businessHoursOnly: true,
+      escalateTeamId: null,
+      version: 4,
+      unassignedCount: 1,
+    },
+  })
+  fx.staffList.mockResolvedValueOnce({
+    success: true,
+    data: [
+      { id: 's1', name: '現役担当者', isActive: true, role: 'staff', readOnly: false, permissionKeys: ['/chats'], permissionViewKeys: [] },
+      { id: 's-no-chat', name: '権限を外した担当', isActive: true, role: 'staff', readOnly: false, permissionKeys: [], permissionViewKeys: [] },
+      { id: 's-view-only-chat', name: '閲覧のみトーク担当', isActive: true, role: 'staff', readOnly: false, permissionKeys: [], permissionViewKeys: ['/chats'] },
+    ],
+  })
+
+  render(view())
+  expect(await screen.findByRole('checkbox', { name: '権限を外した担当（現在割り当て不可）' })).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: '閲覧のみトーク担当（現在割り当て不可）' })).toBeTruthy()
+
+  // 「しない」へ切り替えた時も解除チェックが出続け、外して保存できる
+  fireEvent.click(screen.getByText('しない'))
+  fireEvent.click(screen.getByRole('checkbox', { name: '権限を外した担当（現在割り当て不可）' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '閲覧のみトーク担当（現在割り当て不可）' }))
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する', exact: true })) })
+  expect(fx.save).toHaveBeenCalledWith(
+    'A',
+    expect.objectContaining({
+      strategy: 'none',
+      targets: [],
+      expectedVersion: 4,
+    }),
+  )
+})
+
+it('既に「しない」で保存済みの設定にトーク権限を失った旧対象者が残っていても、解除して期限変更を保存できる', async () => {
+  fx.get.mockResolvedValueOnce({
+    data: {
+      strategy: 'none',
+      targets: [{ staffId: 's-no-chat', priority: 1, cap: 10 }],
+      enabled: true,
+      firstResponseMinutes: 30,
+      businessHoursOnly: true,
+      escalateTeamId: null,
+      version: 1,
+      unassignedCount: 0,
+    },
+  })
+  fx.staffList.mockResolvedValueOnce({
+    success: true,
+    data: [
+      { id: 's-no-chat', name: '権限を外した担当', isActive: true, role: 'staff', readOnly: false, permissionKeys: [], permissionViewKeys: [] },
+    ],
+  })
+
+  render(view())
+  const stale = await screen.findByRole('checkbox', { name: '権限を外した担当（現在割り当て不可）' })
+  fireEvent.click(stale)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する', exact: true })) })
+  expect(fx.save).toHaveBeenCalledWith(
+    'A',
+    expect.objectContaining({
+      strategy: 'none',
+      targets: [],
+      expectedVersion: 1,
+    }),
+  )
+})
