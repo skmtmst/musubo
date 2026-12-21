@@ -6,11 +6,17 @@ export function reasonOf(body:Record<string,unknown>){
  if(typeof body.reason!=='string'||!body.reason.trim()||body.reason.length>500)throw new GapError('reason_required');
  return body.reason.trim();
 }
-export function expiryOf(value:unknown){
+export async function expiryOf(db:D1Database,value:unknown){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.test(value)||!Number.isFinite(Date.parse(value)))throw new GapError('invalid_makeup_expiry');
  const [year,month,day]=value.slice(0,10).split('-').map(Number),calendar=new Date(value.slice(0,10)+'T00:00:00Z');
  if(calendar.getUTCFullYear()!==year||calendar.getUTCMonth()+1!==month||calendar.getUTCDate()!==day)throw new GapError('invalid_makeup_expiry');
- return value;
+ const [hour,minute,second]=value.slice(11,19).split(':').map(Number);
+ const zone=value.endsWith('Z')?null:value.slice(-6),offsetHour=zone?Number(zone.slice(1,3)):0,offsetMinute=zone?Number(zone.slice(4,6)):0;
+ if(hour>23||minute>59||second>59||offsetHour>14||offsetMinute>59||(offsetHour===14&&offsetMinute!==0))throw new GapError('invalid_makeup_expiry');
+ const normalized=new Date(Date.parse(value)).toISOString();
+ const parsed=await db.prepare('SELECT julianday(?) original,julianday(?) normalized').bind(value,normalized).first<{original:number|null;normalized:number|null}>();
+ if(parsed?.original==null||parsed.normalized==null)throw new GapError('invalid_makeup_expiry');
+ return normalized;
 }
 export async function replay(db:D1Database,a:string,key:string,request:string,actor:string){
  const row=await db.prepare('SELECT request_json,after_json,actor_id FROM booking_makeup_operations WHERE line_account_id=? AND request_key=?').bind(a,key).first<Receipt>();

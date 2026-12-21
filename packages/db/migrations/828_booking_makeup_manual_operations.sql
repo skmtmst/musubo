@@ -59,7 +59,7 @@ CREATE TRIGGER makeup_notice_insert AFTER INSERT ON booking_makeup_credits
 WHEN NEW.status='open' AND json_extract(NEW.rule_snapshot_json,'$.expiryNoticeEnabled')=1
 BEGIN INSERT OR IGNORE INTO booking_makeup_notices(credit_id,line_account_id,kind,expires_at,due_at) VALUES(NEW.id,NEW.line_account_id,'expiry',NEW.expires_at,strftime('%Y-%m-%dT%H:%M:%fZ',NEW.expires_at,'-3 days')); END;
 CREATE TRIGGER makeup_notice_update AFTER UPDATE OF status,expires_at ON booking_makeup_credits
-BEGIN UPDATE booking_makeup_notices SET status='canceled' WHERE credit_id=NEW.id AND (NEW.status<>'open' OR expires_at<>NEW.expires_at); INSERT OR IGNORE INTO booking_makeup_notices(credit_id,line_account_id,kind,expires_at,due_at) SELECT NEW.id,NEW.line_account_id,'expiry',NEW.expires_at,strftime('%Y-%m-%dT%H:%M:%fZ',NEW.expires_at,'-3 days') WHERE NEW.status='open' AND json_extract(NEW.rule_snapshot_json,'$.expiryNoticeEnabled')=1; END;
+BEGIN UPDATE booking_makeup_notices SET status='canceled' WHERE credit_id=NEW.id AND (NEW.status<>'open' OR expires_at<>NEW.expires_at); INSERT INTO booking_makeup_notices(credit_id,line_account_id,kind,expires_at,due_at) SELECT NEW.id,NEW.line_account_id,'expiry',NEW.expires_at,strftime('%Y-%m-%dT%H:%M:%fZ',NEW.expires_at,'-3 days') WHERE NEW.status='open' AND json_extract(NEW.rule_snapshot_json,'$.expiryNoticeEnabled')=1 ON CONFLICT(credit_id,kind,expires_at) DO UPDATE SET status='held' WHERE booking_makeup_notices.sent=0; END;
 
 -- Keep the same cleanup even in SQLite consumers with foreign_keys disabled.
 CREATE TRIGGER makeup_manual_credit_unlink BEFORE DELETE ON booking_makeup_credits

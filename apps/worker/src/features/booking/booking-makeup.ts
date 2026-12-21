@@ -32,7 +32,7 @@ export async function absence(db:D1Database,a:string,friend:string,id:string,act
   const restored=replacement?await db.prepare('SELECT * FROM booking_makeup_credits WHERE id=? AND line_account_id=? AND friend_id=?').bind(replacement,a,friend).first<{status:string;used_event_booking_id:string|null}>():null;
   const makeupCredit=restored?.status==='open'?restored:await db.prepare('SELECT * FROM booking_makeup_credits WHERE source_event_booking_id=? AND line_account_id=?').bind(id,a).first();
   const currentRule=makeupRule(JSON.parse(latest.makeup_rule_json)),reportedAt=latest.absence_reported_at??now.toISOString();
-  const monthly=await db.prepare(`SELECT COUNT(*) n FROM booking_makeup_credits WHERE line_account_id=? AND friend_id=?
+  const monthly=await db.prepare(`SELECT COUNT(*) n FROM booking_makeup_credits WHERE line_account_id=? AND friend_id=? AND status<>'revoked'
    AND strftime('%Y-%m',created_at,'+9 hours')=strftime('%Y-%m',?,'+9 hours')`).bind(a,friend,reportedAt).first<{n:number}>();
   const originalStatus=latest.absence_reported_at?latest.previous_status:latest.status;
   const reasonIfNone=makeupCredit?null:replacement?(restored?.status==='expired'?'makeup_expired':restored?.status==='revoked'?'makeup_revoked':restored?.status==='used'&&restored.used_event_booking_id!==id?'makeup_already_used':restored?.status==='used'?'cutoff_passed':'makeup_not_available')
@@ -57,7 +57,7 @@ export async function absence(db:D1Database,a:string,friend:string,id:string,act
  if(award){
   statements.push(db.prepare(`INSERT INTO booking_makeup_credits(id,line_account_id,friend_id,source_event_booking_id,source_event_id,expires_at,reason,granted_by,created_at,rule_snapshot_json)
    SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM event_booking_entitlement_uses WHERE event_booking_id=? AND (consumed_at IS NULL OR returned_at IS NOT NULL OR makeup_credit_id IS NOT NULL))
-   AND (SELECT COUNT(*) FROM booking_makeup_credits WHERE line_account_id=? AND friend_id=? AND strftime('%Y-%m',created_at,'+9 hours')=strftime('%Y-%m',?,'+9 hours'))<?`)
+   AND (SELECT COUNT(*) FROM booking_makeup_credits WHERE line_account_id=? AND friend_id=? AND status<>'revoked' AND strftime('%Y-%m',created_at,'+9 hours')=strftime('%Y-%m',?,'+9 hours'))<?`)
    .bind(credit,a,friend,id,b.event_id,expires,reason??null,actor,now.toISOString(),JSON.stringify(rule),id,a,friend,now.toISOString(),rule.monthlyCap));
   statements.push(db.prepare("UPDATE booking_makeup_credits SET entitlement_id=(SELECT entitlement_id FROM event_booking_entitlement_uses WHERE event_booking_id=?) WHERE id=?").bind(id,credit),
    db.prepare(`UPDATE event_booking_entitlement_uses SET makeup_credit_id=? WHERE event_booking_id=? AND consumed_at IS NOT NULL AND returned_at IS NULL AND makeup_credit_id IS NULL

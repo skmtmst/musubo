@@ -7,7 +7,7 @@ export async function operateMakeup(db:D1Database,env:MakeupTestEnv,a:string,act
  const reason=reasonOf(body),action=body.action;
  if(!['extend','revoke'].includes(String(action)))throw new GapError('invalid_makeup_operation');
  if(!Number.isSafeInteger(body.expectedVersion)||Number(body.expectedVersion)<1)throw new GapError('expected_version_required');
- const expiry=action==='extend'?expiryOf(body.expiresAt):null;
+ const expiry=action==='extend'?await expiryOf(db,body.expiresAt):null;
  const request=JSON.stringify({kind:action,creditId:id,expectedVersion:body.expectedVersion,expiresAt:expiry,reason});
  const credit=await db.prepare('SELECT * FROM booking_makeup_credits WHERE id=? AND line_account_id=?').bind(id,a).first<Credit>();
  if(!credit)throw new GapError('not_found',404);

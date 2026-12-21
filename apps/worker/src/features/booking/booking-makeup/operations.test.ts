@@ -42,7 +42,7 @@ it('古い版と短縮を止め、同じ延長キーの再送は1回だけ更新
  expect((await f.call(path,{...b,expiresAt:f.input.expiresAt},'short')).status).toBe(400);
  const r=await Promise.all([f.call(path,b,'extend'),f.call(path,b,'extend')]);expect(r.map(v=>v.status)).toEqual([200,200]);
  expect((await f.call(path,{...b,action:'revoke'},'stale')).status).toBe(409);
- expect(f.raw.prepare('SELECT version,expires_at FROM booking_makeup_credits').get()).toEqual({version:2,expires_at:b.expiresAt});
+ expect(f.raw.prepare('SELECT version,expires_at FROM booking_makeup_credits').get()).toEqual({version:2,expires_at:new Date(b.expiresAt).toISOString()});
  expect(f.raw.prepare('SELECT COUNT(*) n FROM booking_makeup_operations').get()).toEqual({n:2});
 });
 it('履歴保存の失敗は付与も延長も原子的に戻す',async()=>{
