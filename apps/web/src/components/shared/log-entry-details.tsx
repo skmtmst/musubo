@@ -15,20 +15,20 @@ function facts(entry: LogEntryFacts) {
   ]
 }
 
-export function LogEntryCopy({ entry, canCopy = false, targetLabel }: { entry: LogEntryFacts; canCopy: boolean | undefined; targetLabel?: string }) {
-  if (!canCopy) return null
+export function LogEntryCopy({ entry, canCopy = false, lockedReason, targetLabel }: { entry: LogEntryFacts; canCopy: boolean | undefined; lockedReason?: string; targetLabel?: string }) {
+  if (!canCopy && !lockedReason) return null
   const copyTarget = targetLabel?.trim()
   return <div className={styles.copyRow} data-labeled={copyTarget ? '' : undefined}>
     {copyTarget ? <span className={styles.copyLabel}>{copyTarget}</span> : null}
-    <CopyTextButton variant="secondary" value={facts(entry).map(([label, value]) => `${label}：${value}`).join('\n')} aria-label={copyTarget ? `${copyTarget}をコピー` : 'この記録をコピー'} feedbackDurationMs={1600} />
+    <CopyTextButton lockedReason={lockedReason} variant="secondary" value={facts(entry).map(([label, value]) => `${label}：${value}`).join('\n')} aria-label={copyTarget ? `${copyTarget}をコピー` : 'この記録をコピー'} feedbackDurationMs={1600} />
   </div>
 }
 
-export default function LogEntryDetails({ entry, onClose, canCopy = false }: { entry: LogEntryFacts | null; onClose: () => void; canCopy: boolean | undefined }) {
+export default function LogEntryDetails({ entry, onClose, canCopy = false, lockedReason }: { entry: LogEntryFacts | null; onClose: () => void; canCopy: boolean | undefined; lockedReason?: string }) {
   return <Dialog open={entry !== null} title="実行記録の中身" onCancel={onClose} cancelLabel="閉じる">
     {entry ? <div className={styles.body}>
       <dl className={styles.facts}>{facts(entry).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      <LogEntryCopy entry={entry} canCopy={canCopy} />
+      <LogEntryCopy entry={entry} canCopy={canCopy} lockedReason={lockedReason} />
     </div> : null}
   </Dialog>
 }

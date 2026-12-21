@@ -2206,3 +2206,4 @@
 - [共通入力・選択部品の見た目の上書き整理（第4弾）の反映履歴](release-log/unreleased/611-kenta-field-classname-4.md) — 反映履歴、確認 2026-12-21。
 - [分析・NEN配信・マイル・統括などの状態ラベルを共通形式にそろえた反映履歴](release-log/unreleased/623-kenta-status-badge-2-1221.md) — 反映履歴、確認 2026-12-21。
 - [各画面の状態ラベルを共通形式にそろえた反映履歴](release-log/unreleased/601-kenta-status-badge-1220.md) — 反映履歴、確認 2026-12-20。
+- [監査ログ・アカウント引き継ぎ・受信箱の修正履歴](release-log/unreleased/613-kenta-d17-d13-rest.md)
