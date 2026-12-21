@@ -231,6 +231,48 @@ describe('V8 メッセージを作る・編集', () => {
     expect(loadExamples).toHaveBeenLastCalledWith('account-b')
   })
 
+  it.each(['本文', 'テンプレート名'])('A：見本の%sを手直ししてから店を変えても入力を消さない', async field => {
+    loadExamples.mockResolvedValueOnce([{ id: 'sample', name: '見本の名前', body: '見本の本文' }]).mockResolvedValue([])
+    await mount('example=sample')
+    type(screen.getByLabelText(field), '自分で直した内容')
+    account.id = 'account-b'
+    await act(async () => root.render(<TemplateEditV8 />))
+    await flush()
+    expect((screen.getByLabelText(field) as HTMLInputElement).value).toBe('自分で直した内容')
+  })
+
+  it('手直し後に元の文字へ書き戻していても店の切り替えで消さない', async () => {
+    loadExamples.mockResolvedValueOnce([{ id: 'sample', name: '見本の名前', body: '見本の本文' }]).mockResolvedValue([])
+    await mount('example=sample')
+    type(screen.getByLabelText('本文'), '見本の本文追')
+    type(screen.getByLabelText('本文'), '見本の本文')
+    account.id = 'account-b'
+    await act(async () => root.render(<TemplateEditV8 />))
+    await flush()
+    expect((screen.getByLabelText('本文') as HTMLInputElement).value).toBe('見本の本文')
+  })
+
+  it.each(['本文', 'テンプレート名'])('B：見本を戻して%sを手書きした後、店を変えても見本で上書きしない', async field => {
+    loadExamples.mockResolvedValue([{ id: 'sample', name: '見本の名前', body: '見本の本文' }])
+    await mount('example=sample')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '見本を入れる前に戻す' })) })
+    type(screen.getByLabelText(field), '手書きの内容')
+    account.id = 'account-b'
+    await act(async () => root.render(<TemplateEditV8 />))
+    await flush()
+    expect((screen.getByLabelText(field) as HTMLInputElement).value).toBe('手書きの内容')
+  })
+
+  it.each(['本文', 'テンプレート名'])('見本の%sを1文字直すと自動保存を再開する', async field => {
+    loadExamples.mockResolvedValue([{ id: 'sample', name: '見本の名前', body: '見本の本文' }])
+    templatesApi.create.mockResolvedValue({ success: true, data: { id: 'auto-sample', publishedVersion: 0, draftRevision: 1 } })
+    await mount('example=sample')
+    const original = (screen.getByLabelText(field) as HTMLInputElement).value
+    type(screen.getByLabelText(field), original + '追')
+    await waitFor(() => expect(templatesApi.create).toHaveBeenCalledWith(expect.objectContaining({ [field === '本文' ? 'messageContent' : 'name']: original + '追' })), { timeout: 4500 })
+    expect(templatesApi.publish).not.toHaveBeenCalled()
+  })
+
   it('見本が見つからないときは白紙のまま、理由を出す', async () => {
     loadExamples.mockResolvedValue([])
     await mount('example=missing')

@@ -2,8 +2,7 @@
 
 import { EntityPickerField } from '@/components/shared/entity-picker'
 import ListState from '@/components/shared/list-state'
-import MessagePhonePreview from '@/components/shared/message-phone-preview'
-import Notice from '@/components/shared/notice'
+import { insertDisplayText } from '@/components/shared/insert-tokens'
 import { lockReason } from '@/components/shared/permission-lock'
 import type { TemplateExample } from './examples'
 
@@ -22,7 +21,7 @@ export default function TemplateExamplePicker({ examples, error, allowed, onRetr
     title="見本を選ぶ"
     value={null}
     items={(examples ?? []).map(example => ({
-      id: example.id, name: example.name, content: example.body,
+      id: example.id, name: example.name, content: insertDisplayText(example.body, { markUnknown: true }).slice(0, 100), keywords: example.body,
       category: example.source ?? 'common', categoryLabel: example.source === 'style' ? '店の業種' : '共通',
     }))}
     categories={[{ id: 'style', label: '店の業種' }, { id: 'common', label: '共通' }]}
@@ -32,14 +31,7 @@ export default function TemplateExamplePicker({ examples, error, allowed, onRetr
       : examples.length === 0 ? <ListState kind="empty" title="見本はありません" /> : undefined}
     lockedReason={lockReason(allowed)}
     confirmLabel="この見本で作る"
-    description="店の業種に合った見本、共通の見本の順に並んでいます。選んだ後も保存前に元に戻せます。"
-    preview={item => {
-      const example = examples?.find(example => example.id === item?.id)
-      return example ? <>
-        {example.preparation ? <Notice tone="info">{example.preparation}</Notice> : null}
-        <MessagePhonePreview messageType="text" messageContent={example.body} />
-      </> : null
-    }}
+    description="店の業種に合った見本、共通の見本の順に並んでいます。スマホでの見え方は選んだ後の編集画面で確認できます。"
     onChange={id => {
       const example = examples?.find(example => example.id === id)
       if (allowed && example) onChoose(example)

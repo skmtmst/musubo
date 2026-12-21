@@ -15,7 +15,8 @@ it('一覧で選ぶだけでは本文に入れず、確定した時だけ選ん�
   expect(rows.map(row => row.getAttribute('aria-label'))).toEqual(['施術後のお手入れ', '営業時間'])
   fireEvent.click(rows[0])
   expect(onChoose).not.toHaveBeenCalled()
-  expect(screen.getByLabelText('選んだ候補の見え方')).toBeTruthy()
+  expect(screen.queryByLabelText('選んだ候補の見え方')).toBeNull()
+  expect(screen.getByText('施術後は保湿してください。')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'この見本で作る' }))
   expect(onChoose).toHaveBeenCalledExactlyOnceWith(examples[0])
 })
@@ -50,4 +51,16 @@ it('閲覧のみの入口は理由付きで止め、選択中に権限が変わ�
   fireEvent.click(button)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(onChoose).not.toHaveBeenCalled()
+})
+
+it('抜粋は差し込みの日本語名で読み、確定時は元の本文を渡す', () => {
+  const onChoose = vi.fn()
+  const sample = { id: 'booking', name: '予約', body: '{{name}}さん、{{var.reservation_datetime}}のご案内です。' }
+  render(<TemplateExamplePicker examples={[sample]} error={false} allowed onRetry={vi.fn()} onChoose={onChoose} />)
+  fireEvent.click(screen.getByRole('button', { name: '見本を選ぶ' }))
+  expect(screen.getByText('［名前］さん、［予約の日時］のご案内です。')).toBeTruthy()
+  expect(screen.queryByText(/\{\{var\./)).toBeNull()
+  fireEvent.click(screen.getByRole('radio', { name: '予約' }))
+  fireEvent.click(screen.getByRole('button', { name: 'この見本で作る' }))
+  expect(onChoose).toHaveBeenCalledExactlyOnceWith(sample)
 })

@@ -20,10 +20,11 @@ it('業種が取得できないと標準を推測しない', async () => {
   await expect(loadTemplateExamples('a')).rejects.toThrow()
 })
 it('業種別が0件でも共通の見本を残す', async () => {
+  const common = { id: 'common', name: '共通の見本', body: '共通の本文' }
   fetchApi.mockImplementation(async (path: string) => path === '/api/templates/examples'
-    ? { success: true, data: [] } : path.includes('/template-samples?')
+    ? { success: true, data: [common] } : path.includes('/template-samples?')
       ? { success: true, data: { style: 'ec', items: [] } } : { success: true, data: { style: 'ec' } })
-  expect(await loadTemplateExamples('a')).toEqual([])
+  expect(await loadTemplateExamples('a')).toEqual([{ ...common, source: 'common' }])
 })
 it('壊れた業種別応答を0件扱いにしない', async () => {
   fetchApi.mockImplementation(async (path: string) => path === '/api/templates/examples'

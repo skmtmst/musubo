@@ -167,7 +167,11 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     if (messageType === 'flex' && validateFlexContent('flex', messageContent)) return 'カードの形を直してから保存してください。'
     return null
   }, { required: true })
-  const updateDraft = (patch: Partial<TemplateDraft>) => setEditor((prev) => ({ ...prev, draft: { ...prev.draft, ...patch } }))
+  const updateDraft = (patch: Partial<TemplateDraft>) => {
+    // 手を加えた入力は店を変えても戻さず、通常の自動保存へ戻す。
+    if (snapshot({ ...editor.draft, ...patch }) !== snapshot(editor.draft)) setBeforeExample(null)
+    setEditor(prev => ({ ...prev, draft: { ...prev.draft, ...patch } }))
+  }
 
   const binding = { templateId: id, templateStatus: editor.status, templateAccountId: editor.templateAccountId, selectedAccountId }
   /* 保存の宛先。新規でも自動保存で作ったあとは、その行への上書きにする。 */
@@ -278,6 +282,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     const sampleKey = JSON.stringify([example, selectedAccountId])
     if (host || id || !example || !selectedAccountId || !canMutate || exampleApplied.current === sampleKey) return
     exampleApplied.current = sampleKey
+    if (editor.draft.name.length || editor.draft.messageContent.length) return
     let cancelled = false
     let settled = false
     const initialDraft = snapshot(editor.draft)
@@ -291,7 +296,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
           return
         }
         if (!canMutateRef.current) return
-        if (snapshot(latestDraft.current) !== initialDraft) {
+        if (latestDraft.current.name.length || latestDraft.current.messageContent.length || snapshot(latestDraft.current) !== initialDraft) {
           setExampleNote('入力を続けているため、見本を入れませんでした。')
           return
         }
