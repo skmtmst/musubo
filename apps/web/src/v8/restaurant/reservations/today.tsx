@@ -321,14 +321,14 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
         <KpiCard title="仮押さえ" value={holds.length} unit="枠" detail={holds[0]?.note || holds[0]?.allergy_note || '期限付きの仮押さえ'} icon={<Inbox size={16} aria-hidden />} presentation="band" />
       </KpiBand>
       <div className={styles.todayColumns}>
+        {/* 幅が狭いと「今日の確認」が盤の下へ回る。盤の上の右に、そこへ移るボタンを出す。 */}
+        <div className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button></div>
         <div className={styles.calendarWrap} role="region" aria-label={`${dayTitle(day)}の時間×卓`}>
         <ReservationBoard singleRowToolbar renderBody={axis==='floor'&&floorError ? ()=>null : columns.length===0 ? body=><>{shown.length===0 ? <LedgerEmpty noTables={tables.length===0} inactiveTables={tables.length>0&&columns.length===0} filtered={source!=='all'} canWrite={canWrite} busy={busy} onCreate={()=>onAdd({date:day})}/> : null}{columns.length===0&&shown.length===0 ? null : body}{columns.length===0&&shown.length>0 ? <Button presentation="restaurant" onClick={()=>onView('list')}>一覧で予約を見る</Button> : null}</> : undefined} axis={axis} onAxis={v=>{setAxis(v);if(v==='list')onView('list');else if(v==='month')onView('month')}} toolbar={<>
         <IconButton aria-label="前の日" onClick={() => onDay(addDays(day, -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
         <div className={styles.datePicker}><DateField aria-label="予約日" value={toYmd(day)} displayFormat="day" clearable={false} onChange={value => { if (value) onDay(new Date(`${value}T00:00:00+09:00`)) }} /></div>
         <IconButton aria-label="次の日" onClick={() => onDay(addDays(day, 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
         <Button presentation="restaurant" onClick={() => onDay(new Date())} disabled={isToday} title={isToday ? '今日の予約を表示しています' : undefined}>今日</Button>
-        {/* 幅が狭いと「今日の確認」が盤の下へ回る。そこへ移るボタン。 */}
-        <Button presentation="restaurant" className={styles.sideJump} onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button>
 
       </>} trailingToolbar={<span className={styles.sourcePicker}>
           <SaveErrorField names={["source"]}><Select
