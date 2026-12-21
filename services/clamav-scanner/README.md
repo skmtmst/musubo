@@ -9,7 +9,7 @@
 - `src/clamd-supervisor.ts`：起動時に定義が無く `clamd` を立ち上げられなかった場合や `clamd` 停止時に、定義同期後に `clamd` を安全に自動起動・`zPING` 準備確認するスーパーバイザ。
 - `src/definitions.ts`：`main`・`daily`・`bytecode` の 3 点すべての先頭 512 バイト CVD ヘッダーから発行時刻と版を読み、ファイル更新日時ではなく定義本体の鮮度と 3 点ヘッダー＋任意カスタム定義（`custom-*.{ndb,hdb}`）の SHA-256＋`manifest.json` の `releaseId` 由来の `bundleId` を算出する。
 - `src/reloader.ts` / `src/prepare-defs-cli.ts`：起動時と稼働中の定期周期（既定 5 分間隔、`DEFINITION_SYNC_INTERVAL_MS`）で `MIRROR_SOURCE_DIR` の `current` から定義一式（公式 3 点と任意 `custom-*.{ndb,hdb}`）と SHA-256 を検証・同期（新版から外れた旧カスタム定義も削除）し、`release-canary.ndb` を更新して未起動の `clamd` があれば自動起動、稼働中なら `zRELOAD` を送り、新 `bundleId` の読み込み完了まで照合する。同期開始の瞬間に保留状態（`503`）へ移して単調増加する同期世代を進め、完了するまで HTTP 側へ非 2xx を伝える。
-- `src/image-check.ts`：ClamAV で未検出となった画像バイト列に対し、PNG（全チャンク CRC-32＋`IDAT` の `zlib` 展開長）・JPEG（`DQT`・`SOF`・`SOS`・符号化本体・`EOI`）・GIF（Image Descriptor・LZW 圧縮本体の実復号による未定義コード/画素数不一致/途中欠損/末尾ゴミ検査・終端 `0x3B`）・WebP（`VP8 `・`VP8L`・`VP8X`+`ANMF` の実フレーム）を末尾まで検証する。本体が無いヘッダーだけのデータや破損画像は `422`（`corrupted_image`）、完全検証が難しい HEIC / HEIF 等は `415`（`unsupported_image_format`）で拒否し `clean` にしない。
+- `src/image-check.ts`：ClamAV で未検出となった画像バイト列に対し、PNG（全チャンク CRC-32＋`IDAT` の `zlib` 展開長）・JPEG（`DQT`・`SOF`・`SOS`・符号化本体・`EOI`）・GIF（Image Descriptor・LZW 圧縮本体の実復号による未定義コード/画素数不一致/途中欠損/末尾ゴミ検査・終端 `0x3B`）・可逆 WebP（`VP8L` および `VP8X`+`ANMF` 内の `VP8L` について変換画像・ハフマン符号表・LZ77 後方参照・色キャッシュを最終画素まで実復号）を末尾まで検証する。本体が無いヘッダーだけのデータや圧縮本体が復号不能な破損画像は `422`（`corrupted_image`）、標準ライブラリのみで圧縮本体を末尾まで完全復号できない非可逆 `VP8 ` / `ALPH` WebP や HEIC / HEIF 等は `415`（`unsupported_image_format`）で拒否し `clean` にしない。
 - `src/updater.ts` / `src/updater-cli.ts`：`freshclam` を一時ディレクトリへ出力して 3 点すべての鮮度を検証し、補助ロックの時間削除に頼らない POSIX 原子的ディレクトリロック（`.publish.lock.d` への非空ステージディレクトリ `rename`・所有者固有ファイル `owner-<ownerId>.json`・ロック内フェンスリンク `next-current-<ownerId>`・`O_RDWR` ハートビート延長・inode 照合・空ディレクトリ限定 `rmdir` 解放）と世代の巻き戻り防止の下で `releases/<releaseId>/` へ書き終えてからロック内フェンスリンクを 1 回の `rename` で `current` へ切り替える。失効回収で旧所有者のフェンスリンクを無効化するため、所有権確認直後に長時間停止して復帰しても `rename` 自体が `ENOENT` で失敗し `current` を上書きできず、他者のロックにも一切触れない。
 - `src/logger.ts`：件数・判定分類・所要時間・定義経過時間だけを出す構造化 JSON ロガー。画像本文・ファイル名・鍵・URL クエリは記録しない。
 - `Dockerfile`・`docker/`：`tsconfig.build.json` で実行用コードのみをビルドし、`SCANNER_MODE=scanner` と `SCANNER_MODE=updater` の両方を起動できるコンテナ定義。`clamd.conf` は `StreamMaxLength 9M`・`MaxFileSize 9M`・`MaxScanSize 25M`・`AlertExceedsMax yes` を設定し、上限超えで末尾まで検査できないファイルを `clean` にしない。
@@ -18,7 +18,7 @@
 ## 画像形式と壊れた画像の責任分界
 
 - **Worker 側**：写真再確認で外部検査へ送る前に、`builtinFileScan`・`imageDimensions`・`stripImageMetadata` により形式一致・寸法・末尾付加データ・派生画像の一致を確認済みである。
-- **本サービス側**：ClamAV 自体は壊れた画像にもウイルス未検出（`OK`）を返すため、`clamd` 検査で未検出となった後に `src/image-check.ts` で PNG / JPEG / GIF / WebP の本体を末尾まで再確認する。本体が無い・壊れている画像は `422`、完全検証できない HEIC / HEIF 等は `415` とし、どちらも `clean` にしない。EICAR を画像 MIME で送る検査を妨げないよう、`clamd` 検査を構造確認より先に実行する。
+- **本サービス側**：ClamAV 自体は壊れた画像にもウイルス未検出（`OK`）を返すため、`clamd` 検査で未検出となった後に `src/image-check.ts` で PNG / JPEG / GIF / 可逆 WebP（`VP8L`）の本体を最終画素まで再確認する。本体が無い・復号不能な破損画像は `422`、非可逆 `VP8 ` / `ALPH` WebP や HEIC / HEIF 等の完全復号できない形式は `415` とし、どちらも `clean` にしない。EICAR を画像 MIME で送る検査を妨げないよう、`clamd` 検査を構造確認より先に実行する。
 
 ## 主な環境変数
 

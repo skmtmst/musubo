@@ -4,12 +4,16 @@ import {
   makeCorruptedGifLzw,
   makeCorruptedImage,
   makeCorruptedJpeg,
+  makeCorruptedVp8HeaderWebp,
+  makeCorruptedVp8lWebp,
   makeHeaderOnlyGif,
   makeHeaderOnlyHeic,
   makeHeaderOnlyWebp,
   makeSyntheticGif,
   makeSyntheticJpeg,
+  makeSyntheticLossyVp8Webp,
   makeSyntheticMultiPixelGif,
+  makeSyntheticMultiPixelWebp,
   makeSyntheticPng,
   makeSyntheticWebp,
   makeVp8xOnlyWebp,
@@ -22,6 +26,7 @@ describe('画像本体の末尾までの構造検査', () => {
     expect(verifyImageIntegrity(makeSyntheticGif(), 'image/gif')).toEqual({ ok: true });
     expect(verifyImageIntegrity(makeSyntheticMultiPixelGif(), 'image/gif')).toEqual({ ok: true });
     expect(verifyImageIntegrity(makeSyntheticWebp(), 'image/webp')).toEqual({ ok: true });
+    expect(verifyImageIntegrity(makeSyntheticMultiPixelWebp(), 'image/webp')).toEqual({ ok: true });
   });
 
   test('本体が無いヘッダーだけの GIF・WebP・VP8X のみを破損として拒否する', () => {
@@ -153,6 +158,56 @@ describe('画像本体の末尾までの構造検査', () => {
     expect(verifyImageIntegrity(trailingGarbageLzwGif, 'image/gif')).toEqual({
       ok: false,
       reason: 'corrupted_image',
+    });
+  });
+
+  test('VP8L 圧縮本体が復号不能・末尾ゴミ付きの WebP を破損（corrupted_image）として拒否し、非可逆 VP8 は非対応形式（unsupported_image_format）として拒否する', () => {
+    // 5バイトの VP8L ヘッダーに 0 を 1 バイト足しただけの 26 バイト合成 VP8L
+    expect(verifyImageIntegrity(makeCorruptedVp8lWebp(), 'image/webp')).toEqual({
+      ok: false,
+      reason: 'corrupted_image',
+    });
+
+    // 有効な VP8L のチャンク末尾に余分なゴミバイトを足した WebP
+    const validWebp = makeSyntheticWebp();
+    const vp8lPayload = validWebp.subarray(20, 20 + 17);
+    const bloatedPayload = Buffer.concat([Buffer.from(vp8lPayload), Buffer.from([0xaa, 0xbb, 0xcc])]);
+    const bloatedWebp = Buffer.alloc(20 + bloatedPayload.byteLength);
+    bloatedWebp.write('RIFF', 0, 'ascii');
+    bloatedWebp.writeUInt32LE(12 + bloatedPayload.byteLength, 4);
+    bloatedWebp.write('WEBP', 8, 'ascii');
+    bloatedWebp.write('VP8L', 12, 'ascii');
+    bloatedWebp.writeUInt32LE(bloatedPayload.byteLength, 16);
+    bloatedPayload.copy(bloatedWebp, 20);
+    expect(verifyImageIntegrity(bloatedWebp, 'image/webp')).toEqual({
+      ok: false,
+      reason: 'corrupted_image',
+    });
+
+    // 複数画素 VP8L の圧縮ビット列の途中を切り詰めた（RIFF サイズだけ整合させた）WebP
+    const multiVp8l = makeSyntheticMultiPixelWebp().subarray(20, 20 + 24);
+    const cutWebp = Buffer.alloc(20 + multiVp8l.byteLength);
+    cutWebp.write('RIFF', 0, 'ascii');
+    cutWebp.writeUInt32LE(12 + multiVp8l.byteLength, 4);
+    cutWebp.write('WEBP', 8, 'ascii');
+    cutWebp.write('VP8L', 12, 'ascii');
+    cutWebp.writeUInt32LE(multiVp8l.byteLength, 16);
+    Buffer.from(multiVp8l).copy(cutWebp, 20);
+    expect(verifyImageIntegrity(cutWebp, 'image/webp')).toEqual({
+      ok: false,
+      reason: 'corrupted_image',
+    });
+
+    // VP8 キーフレームヘッダー自体が壊れている WebP
+    expect(verifyImageIntegrity(makeCorruptedVp8HeaderWebp(), 'image/webp')).toEqual({
+      ok: false,
+      reason: 'corrupted_image',
+    });
+
+    // 非可逆 VP8（算術符号化 DCT 本体）は末尾まで完全復号しないため非対応形式として拒否する
+    expect(verifyImageIntegrity(makeSyntheticLossyVp8Webp(), 'image/webp')).toEqual({
+      ok: false,
+      reason: 'unsupported_image_format',
     });
   });
 });

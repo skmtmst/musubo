@@ -64,6 +64,47 @@ export function makeSyntheticWebp(): Uint8Array {
   );
 }
 
+/** 試験内で生成する 4x3 の複数画素・変換付き有効合成 WebP（VP8L ロスレス本体）。 */
+export function makeSyntheticMultiPixelWebp(): Uint8Array {
+  return Uint8Array.from(
+    Buffer.from(
+      '524946463c000000574542505650384c300000002f038000005f3050028164b0f007130824e3e44f33cefc870a00c3f3bc01002008205188258759569a65d288fe07363b',
+      'hex',
+    ),
+  );
+}
+
+/** VP8L ヘッダーに 1 バイトの 0 を足しただけの復号不能な 26 バイト合成 WebP。 */
+export function makeCorruptedVp8lWebp(): Uint8Array {
+  return Uint8Array.from(
+    Buffer.from('5249464612000000574542505650384c060000002f0000000000', 'hex'),
+  );
+}
+
+/** 非可逆 VP8 チャンクを持つ 4x3 の合成 WebP（算術符号化 DCT 非対応の確認用）。 */
+export function makeSyntheticLossyVp8Webp(): Uint8Array {
+  return Uint8Array.from(
+    Buffer.from(
+      '5249464650000000574542505650382044000000b001009d012a0400030002003425900274010ef69e4000fede35db7c23edaf2c05e53aea514c899fa06775e2bfe203e7ffcaed4fadee3fe0e4c547d3e8fdf3ffe4bb8000',
+      'hex',
+    ),
+  );
+}
+
+/** VP8 キーフレーム先頭印（0x9d 0x01 0x2a）が壊れている合成 WebP。 */
+export function makeCorruptedVp8HeaderWebp(): Uint8Array {
+  return Uint8Array.from([
+    0x52, 0x49, 0x46, 0x46, // RIFF
+    0x16, 0x00, 0x00, 0x00, // size = 22
+    0x57, 0x45, 0x42, 0x50, // WEBP
+    0x56, 0x50, 0x38, 0x20, // VP8
+    0x0a, 0x00, 0x00, 0x00, // chunk size = 10
+    0x20, 0x00, 0x00, // keyframe, firstPartitionLen = 1 (overflows 10-byte chunk)
+    0x00, 0x00, 0x00, // invalid sync code
+    0x01, 0x00, 0x01, 0x00,
+  ]);
+}
+
 /** ヘッダーだけで画像本体が無い合成 GIF。 */
 export function makeHeaderOnlyGif(): Uint8Array {
   return Uint8Array.from([

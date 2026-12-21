@@ -10,12 +10,16 @@ import {
   makeCorruptedGifLzw,
   makeCorruptedImage,
   makeCorruptedJpeg,
+  makeCorruptedVp8HeaderWebp,
+  makeCorruptedVp8lWebp,
   makeEicarBytes,
   makeHeaderOnlyGif,
   makeHeaderOnlyHeic,
   makeHeaderOnlyWebp,
   makeSyntheticGif,
   makeSyntheticJpeg,
+  makeSyntheticLossyVp8Webp,
+  makeSyntheticMultiPixelWebp,
   makeSyntheticPng,
   makeSyntheticWebp,
   makeVp8xOnlyWebp,
@@ -99,6 +103,7 @@ describe('スキャナー HTTP サーバー', () => {
       { bytes: makeSyntheticJpeg(), mime: 'image/jpeg', name: 'sample.jpg' },
       { bytes: makeSyntheticGif(), mime: 'image/gif', name: 'sample.gif' },
       { bytes: makeSyntheticWebp(), mime: 'image/webp', name: 'sample.webp' },
+      { bytes: makeSyntheticMultiPixelWebp(), mime: 'image/webp', name: 'multi.webp' },
     ]) {
       const res = await fetch(`${baseUrl}/scan`, {
         method: 'POST',
@@ -229,6 +234,8 @@ describe('スキャナー HTTP サーバー', () => {
       { bytes: makeCorruptedGifLzw(), mime: 'image/gif', name: 'corrupted-lzw.gif' },
       { bytes: makeHeaderOnlyWebp(), mime: 'image/webp', name: 'header-only.webp' },
       { bytes: makeVp8xOnlyWebp(), mime: 'image/webp', name: 'vp8x-only.webp' },
+      { bytes: makeCorruptedVp8lWebp(), mime: 'image/webp', name: 'truncated-26b-vp8l.webp' },
+      { bytes: makeCorruptedVp8HeaderWebp(), mime: 'image/webp', name: 'broken-vp8-header.webp' },
     ]) {
       const res = await fetch(`${baseUrl}/scan`, {
         method: 'POST',
@@ -246,25 +253,29 @@ describe('スキャナー HTTP サーバー', () => {
     }
   });
 
-  test('完全検証できない HEIC は 415 で拒否し clean にしない', async () => {
+  test('完全検証できない HEIC および非可逆 VP8 WebP は 415 で拒否し clean にしない', async () => {
     const { baseUrl } = await bootTestServer({
       clamdResult: () => ({ status: 'clean' }),
     });
-    const heic = makeHeaderOnlyHeic();
 
-    const res = await fetch(`${baseUrl}/scan`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${TEST_TOKEN}`,
-        'content-type': 'image/heic',
-        'x-file-scan-mime': 'image/heic',
-        'x-file-scan-filename': 'header-only.heic',
-        'x-file-scan-size': String(heic.byteLength),
-      },
-      body: Buffer.from(heic),
-    });
-    expect(res.status).toBe(415);
-    expect(await res.json()).toEqual({ error: 'unsupported_image_format' });
+    for (const unsupported of [
+      { bytes: makeHeaderOnlyHeic(), mime: 'image/heic', name: 'header-only.heic' },
+      { bytes: makeSyntheticLossyVp8Webp(), mime: 'image/webp', name: 'lossy-vp8.webp' },
+    ]) {
+      const res = await fetch(`${baseUrl}/scan`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${TEST_TOKEN}`,
+          'content-type': unsupported.mime,
+          'x-file-scan-mime': unsupported.mime,
+          'x-file-scan-filename': unsupported.name,
+          'x-file-scan-size': String(unsupported.bytes.byteLength),
+        },
+        body: Buffer.from(unsupported.bytes),
+      });
+      expect(res.status).toBe(415);
+      expect(await res.json()).toEqual({ error: 'unsupported_image_format' });
+    }
   });
 
   test('daily 版が一致しても main・bytecode を含む一式（canary）が一致しない間は 503 にする', async () => {

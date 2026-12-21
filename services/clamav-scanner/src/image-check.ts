@@ -11,6 +11,7 @@ export type ImageIntegrityResult =
 
 const MAX_INFLATED_PNG_BYTES = 64 * 1024 * 1024;
 const MAX_GIF_PIXELS = 64 * 1024 * 1024;
+const MAX_WEBP_PIXELS = 64 * 1024 * 1024;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -443,87 +444,585 @@ function isValidGif(bytes: Uint8Array): boolean {
   return false;
 }
 
-function isValidVp8Payload(chunk: Uint8Array): boolean {
-  if (chunk.byteLength < 10) return false;
-  const frameTag = (chunk[0] ?? 0) | ((chunk[1] ?? 0) << 8) | ((chunk[2] ?? 0) << 16);
-  // keyframe (bit 0 == 0) かつ先頭パーティションサイズが収まっていること
-  if ((frameTag & 1) !== 0) return false;
-  const firstPartitionLen = frameTag >>> 5;
-  if (firstPartitionLen < 1 || 10 + firstPartitionLen > chunk.byteLength) return false;
-  if (chunk[3] !== 0x9d || chunk[4] !== 0x01 || chunk[5] !== 0x2a) return false;
-  const width = readUint16LE(chunk, 6) & 0x3fff;
-  const height = readUint16LE(chunk, 8) & 0x3fff;
-  return width >= 1 && height >= 1;
+const VP8L_CODE_LENGTH_CODE_ORDER = [
+  17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+] as const;
+
+const VP8L_DISTANCE_MAP: ReadonlyArray<readonly [number, number]> = [
+  [0, 1], [1, 0], [1, 1], [-1, 1], [0, 2], [2, 0], [1, 2], [-1, 2],
+  [2, 1], [-2, 1], [2, 2], [-2, 2], [0, 3], [3, 0], [1, 3], [-1, 3],
+  [3, 1], [-3, 1], [2, 3], [-2, 3], [3, 2], [-3, 2], [0, 4], [4, 0],
+  [1, 4], [-1, 4], [4, 1], [-4, 1], [3, 3], [-3, 3], [2, 4], [-2, 4],
+  [4, 2], [-4, 2], [0, 5], [3, 4], [-3, 4], [4, 3], [-4, 3], [5, 0],
+  [1, 5], [-1, 5], [5, 1], [-5, 1], [2, 5], [-2, 5], [5, 2], [-5, 2],
+  [4, 4], [-4, 4], [3, 5], [-3, 5], [5, 3], [-5, 3], [0, 6], [6, 0],
+  [1, 6], [-1, 6], [6, 1], [-6, 1], [2, 6], [-2, 6], [6, 2], [-6, 2],
+  [4, 5], [-4, 5], [5, 4], [-5, 4], [3, 6], [-3, 6], [6, 3], [-6, 3],
+  [0, 7], [7, 0], [1, 7], [-1, 7], [5, 5], [-5, 5], [7, 1], [-7, 1],
+  [4, 6], [-4, 6], [6, 4], [-6, 4], [2, 7], [-2, 7], [7, 2], [-7, 2],
+  [3, 7], [-3, 7], [7, 3], [-7, 3], [5, 6], [-5, 6], [6, 5], [-6, 5],
+  [8, 0], [4, 7], [-4, 7], [7, 4], [-7, 4], [8, 1], [8, 2], [6, 6],
+  [-6, 6], [8, 3], [5, 7], [-5, 7], [7, 5], [-7, 5], [8, 4], [6, 7],
+  [-6, 7], [7, 6], [-7, 6], [8, 5], [7, 7], [-7, 7], [8, 6], [8, 7],
+];
+
+class Vp8lBitReader {
+  readonly bytes: Uint8Array;
+  bitPos: number;
+  readonly maxBits: number;
+  failed = false;
+
+  constructor(bytes: Uint8Array, startByte: number) {
+    this.bytes = bytes;
+    this.bitPos = startByte * 8;
+    this.maxBits = bytes.byteLength * 8;
+  }
+
+  readBits(n: number): number {
+    if (n === 0) return 0;
+    if (this.bitPos + n > this.maxBits) {
+      this.failed = true;
+      return 0;
+    }
+    let val = 0;
+    for (let i = 0; i < n; i += 1) {
+      const p = this.bitPos + i;
+      if ((((this.bytes[p >>> 3] ?? 0) >>> (p & 7)) & 1) !== 0) {
+        val |= 1 << i;
+      }
+    }
+    this.bitPos += n;
+    return val >>> 0;
+  }
 }
 
-function isValidVp8lPayload(chunk: Uint8Array): boolean {
-  if (chunk.byteLength < 6) return false;
-  if (chunk[0] !== 0x2f) return false;
+type Vp8lHuffmanTree =
+  | { kind: 'single'; symbol: number }
+  | { kind: 'multi'; left: Int32Array; right: Int32Array; sym: Int32Array };
+
+function buildVp8lCanonicalTree(codeLengths: Int32Array, maxBits: number): Vp8lHuffmanTree | null {
+  const counts = new Int32Array(maxBits + 1);
+  let nonZero = 0;
+  let singleSym = -1;
+  for (let s = 0; s < codeLengths.length; s += 1) {
+    const len = codeLengths[s] ?? 0;
+    if (len < 0 || len > maxBits) return null;
+    if (len > 0) {
+      counts[len] = (counts[len] ?? 0) + 1;
+      nonZero += 1;
+      singleSym = s;
+    }
+  }
+  if (nonZero === 0) return null;
+  if (nonZero === 1) {
+    return { kind: 'single', symbol: singleSym };
+  }
+
+  let space = 1 << maxBits;
+  for (let bits = 1; bits <= maxBits; bits += 1) {
+    space -= (counts[bits] ?? 0) * (1 << (maxBits - bits));
+    if (space < 0) return null;
+  }
+  if (space !== 0) return null;
+
+  const nextCode = new Int32Array(maxBits + 1);
+  let code = 0;
+  for (let bits = 1; bits <= maxBits; bits += 1) {
+    code = (code + (counts[bits - 1] ?? 0)) << 1;
+    nextCode[bits] = code;
+  }
+
+  const leftList: number[] = [-1];
+  const rightList: number[] = [-1];
+  const symList: number[] = [-1];
+  for (let s = 0; s < codeLengths.length; s += 1) {
+    const len = codeLengths[s] ?? 0;
+    if (len === 0) continue;
+    const c = nextCode[len] ?? 0;
+    nextCode[len] = c + 1;
+    let node = 0;
+    for (let b = len - 1; b >= 0; b -= 1) {
+      const bit = (c >>> b) & 1;
+      let next = bit === 0 ? (leftList[node] ?? -1) : (rightList[node] ?? -1);
+      if (next === -1) {
+        next = leftList.length;
+        leftList.push(-1);
+        rightList.push(-1);
+        symList.push(-1);
+        if (bit === 0) leftList[node] = next;
+        else rightList[node] = next;
+      }
+      node = next;
+    }
+    if ((symList[node] ?? -1) !== -1) return null;
+    symList[node] = s;
+  }
+
+  return {
+    kind: 'multi',
+    left: Int32Array.from(leftList),
+    right: Int32Array.from(rightList),
+    sym: Int32Array.from(symList),
+  };
+}
+
+function decodeVp8lSymbol(tree: Vp8lHuffmanTree, br: Vp8lBitReader): number {
+  if (tree.kind === 'single') return tree.symbol;
+  let node = 0;
+  while ((tree.sym[node] ?? -1) === -1) {
+    const bit = br.readBits(1);
+    if (br.failed) return -1;
+    node = bit === 0 ? (tree.left[node] ?? -1) : (tree.right[node] ?? -1);
+    if (node === -1) {
+      br.failed = true;
+      return -1;
+    }
+  }
+  return tree.sym[node] ?? -1;
+}
+
+function readVp8lPrefixCode(br: Vp8lBitReader, alphabetSize: number): Vp8lHuffmanTree | null {
+  const simple = br.readBits(1);
+  if (br.failed) return null;
+  if (simple === 1) {
+    const numSymbols = br.readBits(1) + 1;
+    const isFirst8Bits = br.readBits(1);
+    const s0 = br.readBits(isFirst8Bits === 1 ? 8 : 1);
+    if (br.failed || s0 >= alphabetSize) return null;
+    if (numSymbols === 1) return { kind: 'single', symbol: s0 };
+    const s1 = br.readBits(8);
+    if (br.failed || s1 >= alphabetSize || s1 === s0) return null;
+    return {
+      kind: 'multi',
+      left: Int32Array.from([1, -1, -1]),
+      right: Int32Array.from([2, -1, -1]),
+      sym: Int32Array.from([-1, s0, s1]),
+    };
+  }
+
+  const numCodeLengths = br.readBits(4) + 4;
+  if (br.failed) return null;
+  const clLengths = new Int32Array(19);
+  for (let i = 0; i < numCodeLengths; i += 1) {
+    const target = VP8L_CODE_LENGTH_CODE_ORDER[i];
+    if (target === undefined) return null;
+    clLengths[target] = br.readBits(3);
+  }
+  if (br.failed) return null;
+  const clTree = buildVp8lCanonicalTree(clLengths, 7);
+  if (!clTree) return null;
+
+  let maxSymbol = alphabetSize;
+  if (br.readBits(1) === 1) {
+    const lengthNbits = 2 + 2 * br.readBits(3);
+    maxSymbol = 2 + br.readBits(lengthNbits);
+    if (br.failed || maxSymbol > alphabetSize) return null;
+  }
+  if (br.failed) return null;
+
+  const codeLengths = new Int32Array(alphabetSize);
+  let symbol = 0;
+  let prevCodeLen = 8;
+  let remaining = maxSymbol;
+  while (symbol < alphabetSize && remaining > 0) {
+    remaining -= 1;
+    const codeLen = decodeVp8lSymbol(clTree, br);
+    if (br.failed || codeLen < 0) return null;
+    if (codeLen < 16) {
+      codeLengths[symbol] = codeLen;
+      symbol += 1;
+      if (codeLen !== 0) prevCodeLen = codeLen;
+    } else if (codeLen === 16) {
+      const repeat = 3 + br.readBits(2);
+      if (br.failed || symbol + repeat > alphabetSize) return null;
+      for (let k = 0; k < repeat; k += 1) {
+        codeLengths[symbol] = prevCodeLen;
+        symbol += 1;
+      }
+    } else {
+      const repeat = codeLen === 17 ? (3 + br.readBits(3)) : (11 + br.readBits(7));
+      if (br.failed || symbol + repeat > alphabetSize) return null;
+      symbol += repeat;
+    }
+  }
+  return buildVp8lCanonicalTree(codeLengths, 15);
+}
+
+function readVp8lPrefixExtra(prefixCode: number, br: Vp8lBitReader): number {
+  if (prefixCode < 4) return prefixCode + 1;
+  const extraBits = (prefixCode - 2) >>> 1;
+  const offset = ((2 + (prefixCode & 1)) << extraBits) + 1;
+  return offset + br.readBits(extraBits);
+}
+
+function vp8lSubsampleSize(size: number, bits: number): number {
+  return (size + (1 << bits) - 1) >>> bits;
+}
+
+function decodeVp8lEntropyImage(
+  br: Vp8lBitReader,
+  xsize: number,
+  ysize: number,
+  isLevel0: boolean,
+  collectPixels: boolean,
+): Uint32Array | null {
+  if (xsize < 1 || ysize < 1) return null;
+  const totalPixels = xsize * ysize;
+  if (!Number.isSafeInteger(totalPixels) || totalPixels > MAX_WEBP_PIXELS) return null;
+
+  const useColorCache = br.readBits(1);
+  if (br.failed) return null;
+  let cacheBits = 0;
+  let cacheSize = 0;
+  if (useColorCache === 1) {
+    cacheBits = br.readBits(4);
+    if (br.failed || cacheBits < 1 || cacheBits > 11) return null;
+    cacheSize = 1 << cacheBits;
+  }
+
+  let numGroups = 1;
+  let prefixBits = 0;
+  let metaXsize = 0;
+  let metaGroups: Uint16Array | null = null;
+  if (isLevel0) {
+    const useMetaPrefix = br.readBits(1);
+    if (br.failed) return null;
+    if (useMetaPrefix === 1) {
+      prefixBits = br.readBits(3) + 2;
+      if (br.failed) return null;
+      metaXsize = vp8lSubsampleSize(xsize, prefixBits);
+      const metaYsize = vp8lSubsampleSize(ysize, prefixBits);
+      const metaPixels = decodeVp8lEntropyImage(br, metaXsize, metaYsize, false, true);
+      if (!metaPixels) return null;
+      metaGroups = new Uint16Array(metaPixels.length);
+      let maxGroup = 0;
+      for (let i = 0; i < metaPixels.length; i += 1) {
+        const group = ((metaPixels[i] ?? 0) >>> 8) & 0xffff;
+        metaGroups[i] = group;
+        if (group > maxGroup) maxGroup = group;
+      }
+      numGroups = maxGroup + 1;
+      if (numGroups > 16384) return null;
+    }
+  }
+
+  const alphabets = [256 + 24 + cacheSize, 256, 256, 256, 40] as const;
+  const groups: Array<readonly [Vp8lHuffmanTree, Vp8lHuffmanTree, Vp8lHuffmanTree, Vp8lHuffmanTree, Vp8lHuffmanTree]> = [];
+  for (let g = 0; g < numGroups; g += 1) {
+    const t0 = readVp8lPrefixCode(br, alphabets[0]);
+    const t1 = readVp8lPrefixCode(br, alphabets[1]);
+    const t2 = readVp8lPrefixCode(br, alphabets[2]);
+    const t3 = readVp8lPrefixCode(br, alphabets[3]);
+    const t4 = readVp8lPrefixCode(br, alphabets[4]);
+    if (!t0 || !t1 || !t2 || !t3 || !t4) return null;
+    groups.push([t0, t1, t2, t3, t4]);
+  }
+
+  const pixels = collectPixels ? new Uint32Array(totalPixels) : null;
+  const cache = collectPixels && cacheSize > 0 ? new Uint32Array(cacheSize) : null;
+  let pos = 0;
+  while (pos < totalPixels) {
+    let groupIdx = 0;
+    if (metaGroups) {
+      const x = pos % xsize;
+      const y = (pos - x) / xsize;
+      groupIdx = metaGroups[(y >>> prefixBits) * metaXsize + (x >>> prefixBits)] ?? 0;
+    }
+    const trees = groups[groupIdx];
+    if (!trees) return null;
+
+    const green = decodeVp8lSymbol(trees[0], br);
+    if (br.failed || green < 0) return null;
+    if (green < 256) {
+      const red = decodeVp8lSymbol(trees[1], br);
+      const blue = decodeVp8lSymbol(trees[2], br);
+      const alpha = decodeVp8lSymbol(trees[3], br);
+      if (br.failed || red < 0 || blue < 0 || alpha < 0) return null;
+      if (pixels) {
+        const argb = ((alpha << 24) | (red << 16) | (green << 8) | blue) >>> 0;
+        pixels[pos] = argb;
+        if (cache) {
+          cache[Math.imul(0x1e35a7bd, argb) >>> (32 - cacheBits)] = argb;
+        }
+      }
+      pos += 1;
+    } else if (green < 280) {
+      const length = readVp8lPrefixExtra(green - 256, br);
+      const distSym = decodeVp8lSymbol(trees[4], br);
+      if (br.failed || distSym < 0) return null;
+      const planeCode = readVp8lPrefixExtra(distSym, br);
+      if (br.failed) return null;
+      let dist: number;
+      if (planeCode > 120) {
+        dist = planeCode - 120;
+      } else {
+        const pair = VP8L_DISTANCE_MAP[planeCode - 1];
+        if (!pair) return null;
+        dist = pair[1] * xsize + pair[0];
+        if (dist < 1) dist = 1;
+      }
+      if (dist < 1 || dist > pos || pos + length > totalPixels) return null;
+      if (pixels) {
+        for (let k = 0; k < length; k += 1) {
+          const argb = pixels[pos + k - dist] ?? 0;
+          pixels[pos + k] = argb;
+          if (cache) {
+            cache[Math.imul(0x1e35a7bd, argb) >>> (32 - cacheBits)] = argb;
+          }
+        }
+      }
+      pos += length;
+    } else {
+      if (green - 280 >= cacheSize) return null;
+      if (pixels && cache) {
+        pixels[pos] = cache[green - 280] ?? 0;
+      }
+      pos += 1;
+    }
+  }
+
+  return pixels ?? new Uint32Array(0);
+}
+
+/**
+ * RFC 9649（WebP Lossless）に従って変換画像・ハフマン符号表・LZ77 後方参照・色キャッシュを
+ * 最終画素まで復号し、途中欠損・不正符号・範囲外参照・末尾ゴミを含む VP8L を拒否する。
+ */
+function decodeVp8lPayload(chunk: Uint8Array): { width: number; height: number } | null {
+  if (chunk.byteLength < 6) return null;
+  if (chunk[0] !== 0x2f) return null;
   const bits = readUint32LE(chunk, 1);
   const width = (bits & 0x3fff) + 1;
   const height = ((bits >>> 14) & 0x3fff) + 1;
   const version = (bits >>> 29) & 0x07;
-  return version === 0 && width >= 1 && height >= 1;
+  if (version !== 0 || width < 1 || height < 1 || width * height > MAX_WEBP_PIXELS) {
+    return null;
+  }
+
+  const br = new Vp8lBitReader(chunk, 5);
+  let transformedWidth = width;
+  let seenTransforms = 0;
+  while (br.readBits(1) === 1) {
+    if (br.failed) return null;
+    const transformType = br.readBits(2);
+    if (br.failed || (seenTransforms & (1 << transformType)) !== 0) return null;
+    seenTransforms |= 1 << transformType;
+
+    if (transformType === 0 || transformType === 1) {
+      const sizeBits = br.readBits(3) + 2;
+      if (br.failed) return null;
+      const subW = vp8lSubsampleSize(transformedWidth, sizeBits);
+      const subH = vp8lSubsampleSize(height, sizeBits);
+      if (!decodeVp8lEntropyImage(br, subW, subH, false, false)) return null;
+    } else if (transformType === 3) {
+      const colorTableSize = br.readBits(8) + 1;
+      if (br.failed) return null;
+      if (!decodeVp8lEntropyImage(br, colorTableSize, 1, false, false)) return null;
+      const widthBits = colorTableSize <= 2 ? 3 : colorTableSize <= 4 ? 2 : colorTableSize <= 16 ? 1 : 0;
+      if (widthBits > 0) {
+        transformedWidth = vp8lSubsampleSize(transformedWidth, widthBits);
+      }
+    }
+  }
+  if (br.failed) return null;
+
+  if (!decodeVp8lEntropyImage(br, transformedWidth, height, true, false)) {
+    return null;
+  }
+
+  const consumedBytes = Math.ceil(br.bitPos / 8);
+  const trailingBytes = chunk.byteLength - consumedBytes;
+  if (trailingBytes < 0 || trailingBytes > 1) return null;
+  if (trailingBytes === 1 && (chunk[consumedBytes] ?? 0) !== 0) return null;
+  const remBits = br.bitPos & 7;
+  if (remBits !== 0 && ((chunk[consumedBytes - 1] ?? 0) >>> remBits) !== 0) {
+    return null;
+  }
+
+  return { width, height };
 }
 
-function isValidAnmfPayload(chunk: Uint8Array): boolean {
-  if (chunk.byteLength < 24) return false;
+function hasWellFormedVp8Header(chunk: Uint8Array): { width: number; height: number } | null {
+  if (chunk.byteLength < 10) return null;
+  const frameTag = (chunk[0] ?? 0) | ((chunk[1] ?? 0) << 8) | ((chunk[2] ?? 0) << 16);
+  // keyframe (bit 0 == 0) かつ先頭パーティションサイズが収まっていること
+  if ((frameTag & 1) !== 0) return null;
+  const firstPartitionLen = frameTag >>> 5;
+  if (firstPartitionLen < 1 || 10 + firstPartitionLen > chunk.byteLength) return null;
+  if (chunk[3] !== 0x9d || chunk[4] !== 0x01 || chunk[5] !== 0x2a) return null;
+  const width = readUint16LE(chunk, 6) & 0x3fff;
+  const height = readUint16LE(chunk, 8) & 0x3fff;
+  if (width < 1 || height < 1 || width * height > MAX_WEBP_PIXELS) return null;
+  return { width, height };
+}
+
+function verifyAnmfPayload(chunk: Uint8Array, canvasW: number, canvasH: number): ImageIntegrityResult {
+  if (chunk.byteLength < 24) return { ok: false, reason: 'corrupted_image' };
+  const frameX = ((chunk[0] ?? 0) | ((chunk[1] ?? 0) << 8) | ((chunk[2] ?? 0) << 16)) * 2;
+  const frameY = ((chunk[3] ?? 0) | ((chunk[4] ?? 0) << 8) | ((chunk[5] ?? 0) << 16)) * 2;
+  const frameW = ((chunk[6] ?? 0) | ((chunk[7] ?? 0) << 8) | ((chunk[8] ?? 0) << 16)) + 1;
+  const frameH = ((chunk[9] ?? 0) | ((chunk[10] ?? 0) << 8) | ((chunk[11] ?? 0) << 16)) + 1;
+  if (frameW < 1 || frameH < 1 || frameX + frameW > canvasW || frameY + frameH > canvasH) {
+    return { ok: false, reason: 'corrupted_image' };
+  }
+
   let offset = 16;
   let sawFrameBitstream = false;
+  let sawUnsupportedLossyOrAlpha = false;
   while (offset + 8 <= chunk.byteLength) {
     const fourcc = asciiAt(chunk, offset, 4);
     const size = readUint32LE(chunk, offset + 4);
     const dataStart = offset + 8;
     const dataEnd = dataStart + size;
-    const nextOffset = dataEnd + (size % 2);
-    if (dataEnd > chunk.byteLength || nextOffset > chunk.byteLength) return false;
+    const hasPad = size % 2 === 1;
+    const nextOffset = dataEnd + (hasPad ? 1 : 0);
+    if (dataEnd > chunk.byteLength || nextOffset > chunk.byteLength) {
+      return { ok: false, reason: 'corrupted_image' };
+    }
+    if (hasPad && (chunk[dataEnd] ?? 0) !== 0) {
+      return { ok: false, reason: 'corrupted_image' };
+    }
     const sub = chunk.subarray(dataStart, dataEnd);
-    if (fourcc === 'VP8 ' && isValidVp8Payload(sub)) sawFrameBitstream = true;
-    else if (fourcc === 'VP8L' && isValidVp8lPayload(sub)) sawFrameBitstream = true;
+    if (fourcc === 'VP8L') {
+      if (sawFrameBitstream) return { ok: false, reason: 'corrupted_image' };
+      const decoded = decodeVp8lPayload(sub);
+      if (!decoded || decoded.width !== frameW || decoded.height !== frameH) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      sawFrameBitstream = true;
+    } else if (fourcc === 'VP8 ') {
+      if (sawFrameBitstream) return { ok: false, reason: 'corrupted_image' };
+      const hdr = hasWellFormedVp8Header(sub);
+      if (!hdr || hdr.width !== frameW || hdr.height !== frameH) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      sawFrameBitstream = true;
+      sawUnsupportedLossyOrAlpha = true;
+    } else if (fourcc === 'ALPH') {
+      if (sub.byteLength < 2) return { ok: false, reason: 'corrupted_image' };
+      sawUnsupportedLossyOrAlpha = true;
+    } else {
+      return { ok: false, reason: 'corrupted_image' };
+    }
     offset = nextOffset;
   }
-  return sawFrameBitstream && offset === chunk.byteLength;
+
+  if (!sawFrameBitstream || offset !== chunk.byteLength) {
+    return { ok: false, reason: 'corrupted_image' };
+  }
+  if (sawUnsupportedLossyOrAlpha) {
+    return { ok: false, reason: 'unsupported_image_format' };
+  }
+  return { ok: true };
 }
 
-function isValidWebp(bytes: Uint8Array): boolean {
-  if (bytes.byteLength < 20) return false;
-  if (asciiAt(bytes, 0, 4) !== 'RIFF' || asciiAt(bytes, 8, 4) !== 'WEBP') return false;
+function verifyWebp(bytes: Uint8Array): ImageIntegrityResult {
+  if (bytes.byteLength < 20) return { ok: false, reason: 'corrupted_image' };
+  if (asciiAt(bytes, 0, 4) !== 'RIFF' || asciiAt(bytes, 8, 4) !== 'WEBP') {
+    return { ok: false, reason: 'corrupted_image' };
+  }
   const riffSize = readUint32LE(bytes, 4);
-  if (riffSize + 8 !== bytes.byteLength) return false;
+  if (riffSize + 8 !== bytes.byteLength) {
+    return { ok: false, reason: 'corrupted_image' };
+  }
 
   let offset = 12;
-  let sawImageBitstream = false;
+  let sawStillBitstream = false;
+  let sawAnmf = false;
   let sawVp8x = false;
+  let vp8xFlags = 0;
+  let canvasW = 0;
+  let canvasH = 0;
+  let sawUnsupportedLossyOrAlpha = false;
 
   while (offset + 8 <= bytes.byteLength) {
     const fourcc = asciiAt(bytes, offset, 4);
     const chunkSize = readUint32LE(bytes, offset + 4);
     const dataStart = offset + 8;
     const dataEnd = dataStart + chunkSize;
-    const nextOffset = dataEnd + (chunkSize % 2);
-    if (dataEnd > bytes.byteLength || nextOffset > bytes.byteLength) return false;
+    const hasPad = chunkSize % 2 === 1;
+    const nextOffset = dataEnd + (hasPad ? 1 : 0);
+    if (dataEnd > bytes.byteLength || nextOffset > bytes.byteLength) {
+      return { ok: false, reason: 'corrupted_image' };
+    }
+    if (hasPad && (bytes[dataEnd] ?? 0) !== 0) {
+      return { ok: false, reason: 'corrupted_image' };
+    }
     const chunk = bytes.subarray(dataStart, dataEnd);
 
-    if (fourcc === 'VP8 ') {
-      if (!isValidVp8Payload(chunk)) return false;
-      sawImageBitstream = true;
-    } else if (fourcc === 'VP8L') {
-      if (!isValidVp8lPayload(chunk)) return false;
-      sawImageBitstream = true;
-    } else if (fourcc === 'VP8X') {
-      if (chunkSize !== 10 || sawVp8x) return false;
-      const canvasW = ((chunk[4] ?? 0) | ((chunk[5] ?? 0) << 8) | ((chunk[6] ?? 0) << 16)) + 1;
-      const canvasH = ((chunk[7] ?? 0) | ((chunk[8] ?? 0) << 8) | ((chunk[9] ?? 0) << 16)) + 1;
-      if (canvasW < 1 || canvasH < 1) return false;
+    if (fourcc === 'VP8X') {
+      if (offset !== 12 || chunkSize !== 10 || sawVp8x) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      vp8xFlags = chunk[0] ?? 0;
+      if ((vp8xFlags & 0xc1) !== 0 || chunk[1] !== 0 || chunk[2] !== 0 || chunk[3] !== 0) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      canvasW = ((chunk[4] ?? 0) | ((chunk[5] ?? 0) << 8) | ((chunk[6] ?? 0) << 16)) + 1;
+      canvasH = ((chunk[7] ?? 0) | ((chunk[8] ?? 0) << 8) | ((chunk[9] ?? 0) << 16)) + 1;
+      if (canvasW < 1 || canvasH < 1 || canvasW * canvasH > MAX_WEBP_PIXELS) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
       sawVp8x = true;
+    } else if (fourcc === 'VP8L') {
+      if (sawStillBitstream || sawAnmf || (sawVp8x && (vp8xFlags & 0x02) !== 0)) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      const decoded = decodeVp8lPayload(chunk);
+      if (!decoded) return { ok: false, reason: 'corrupted_image' };
+      if (sawVp8x && (decoded.width !== canvasW || decoded.height !== canvasH)) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      sawStillBitstream = true;
+    } else if (fourcc === 'VP8 ') {
+      if (sawStillBitstream || sawAnmf || (sawVp8x && (vp8xFlags & 0x02) !== 0)) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      const hdr = hasWellFormedVp8Header(chunk);
+      if (!hdr) return { ok: false, reason: 'corrupted_image' };
+      if (sawVp8x && (hdr.width !== canvasW || hdr.height !== canvasH)) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      sawStillBitstream = true;
+      // 非可逆 VP8 の算術符号化 DCT 本体は標準ライブラリのみで末尾まで完全復号できないため安全側で拒否する
+      sawUnsupportedLossyOrAlpha = true;
+    } else if (fourcc === 'ALPH') {
+      if (!sawVp8x || sawStillBitstream || sawAnmf || chunk.byteLength < 2) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      sawUnsupportedLossyOrAlpha = true;
+    } else if (fourcc === 'ANIM') {
+      if (!sawVp8x || (vp8xFlags & 0x02) === 0 || chunkSize !== 6) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
     } else if (fourcc === 'ANMF') {
-      if (!sawVp8x || !isValidAnmfPayload(chunk)) return false;
-      sawImageBitstream = true;
+      if (!sawVp8x || (vp8xFlags & 0x02) === 0 || sawStillBitstream) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+      const anmfRes = verifyAnmfPayload(chunk, canvasW, canvasH);
+      if (!anmfRes.ok) {
+        if (anmfRes.reason === 'corrupted_image') return anmfRes;
+        sawUnsupportedLossyOrAlpha = true;
+      }
+      sawAnmf = true;
+    } else if (fourcc === 'ICCP' || fourcc === 'EXIF' || fourcc === 'XMP ') {
+      if (!sawVp8x || chunkSize === 0) {
+        return { ok: false, reason: 'corrupted_image' };
+      }
+    } else {
+      return { ok: false, reason: 'corrupted_image' };
     }
+
     offset = nextOffset;
   }
 
-  return sawImageBitstream && offset === bytes.byteLength;
+  if ((!sawStillBitstream && !sawAnmf) || offset !== bytes.byteLength) {
+    return { ok: false, reason: 'corrupted_image' };
+  }
+  if (sawUnsupportedLossyOrAlpha) {
+    return { ok: false, reason: 'unsupported_image_format' };
+  }
+  return { ok: true };
 }
 
 export function verifyImageIntegrity(bytes: Uint8Array, mimeType: string | null): ImageIntegrityResult {
@@ -538,7 +1037,7 @@ export function verifyImageIntegrity(bytes: Uint8Array, mimeType: string | null)
     case 'image/gif':
       return isValidGif(bytes) ? { ok: true } : { ok: false, reason: 'corrupted_image' };
     case 'image/webp':
-      return isValidWebp(bytes) ? { ok: true } : { ok: false, reason: 'corrupted_image' };
+      return verifyWebp(bytes);
     default:
       // HEIC/HEIF など本体を末尾まで完全検証できない形式は安全側で拒否する
       return { ok: false, reason: 'unsupported_image_format' };

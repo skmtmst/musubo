@@ -8,13 +8,17 @@ import {
   makeCorruptedGifLzw,
   makeCorruptedImage,
   makeCorruptedJpeg,
+  makeCorruptedVp8HeaderWebp,
+  makeCorruptedVp8lWebp,
   makeEicarBytes,
   makeHeaderOnlyGif,
   makeHeaderOnlyHeic,
   makeHeaderOnlyWebp,
   makeSyntheticGif,
   makeSyntheticJpeg,
+  makeSyntheticLossyVp8Webp,
   makeSyntheticMultiPixelGif,
+  makeSyntheticMultiPixelWebp,
   makeSyntheticPng,
   makeSyntheticWebp,
   makeVp8xOnlyWebp,
@@ -211,6 +215,7 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       { bytes: makeSyntheticGif(), mime: 'image/gif' },
       { bytes: makeSyntheticMultiPixelGif(), mime: 'image/gif' },
       { bytes: makeSyntheticWebp(), mime: 'image/webp' },
+      { bytes: makeSyntheticMultiPixelWebp(), mime: 'image/webp' },
     ]) {
       const res = await postScan(sample.bytes, { mime: sample.mime, query: sample.query });
       expect(res.status).toBe(200);
@@ -235,15 +240,22 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       { bytes: makeCorruptedGifLzw(), mime: 'image/gif' },
       { bytes: makeHeaderOnlyWebp(), mime: 'image/webp' },
       { bytes: makeVp8xOnlyWebp(), mime: 'image/webp' },
+      { bytes: makeCorruptedVp8lWebp(), mime: 'image/webp' },
+      { bytes: makeCorruptedVp8HeaderWebp(), mime: 'image/webp' },
     ]) {
       const res = await postScan(broken.bytes, { mime: broken.mime });
       expect(res.status).toBe(422);
       expect(res.json).toEqual({ error: 'corrupted_image' });
     }
 
-    const heic = await postScan(makeHeaderOnlyHeic(), { mime: 'image/heic' });
-    expect(heic.status).toBe(415);
-    expect(heic.json).toEqual({ error: 'unsupported_image_format' });
+    for (const unsupported of [
+      { bytes: makeHeaderOnlyHeic(), mime: 'image/heic' },
+      { bytes: makeSyntheticLossyVp8Webp(), mime: 'image/webp' },
+    ]) {
+      const res = await postScan(unsupported.bytes, { mime: unsupported.mime });
+      expect(res.status).toBe(415);
+      expect(res.json).toEqual({ error: 'unsupported_image_format' });
+    }
   });
 
   test('認証なし・誤り・サイズ不一致・HTTP 上限超えを拒否する', async () => {
