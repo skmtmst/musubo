@@ -12570,6 +12570,8 @@ CREATE INDEX inbox_assignment_recent ON inbox_assignment_logs(account_id,staff_i
 
 CREATE INDEX makeup_friend_status ON booking_makeup_credits(line_account_id,friend_id,status,expires_at);
 
+CREATE INDEX makeup_used_booking ON booking_makeup_credits(used_event_booking_id) WHERE used_event_booking_id IS NOT NULL;
+
 CREATE INDEX mcp_call_logs_connection ON mcp_call_logs(connection_id,at,id);
 
 CREATE UNIQUE INDEX member_rank_active_sort ON member_rank_tiers(account_id,sort) WHERE sort>=0;
@@ -12858,18 +12860,22 @@ BEGIN SELECT RAISE(ABORT,'hq_origin_account_mismatch'); END;
 
 CREATE TRIGGER booking_makeup_entitlement_insert_guard
 BEFORE INSERT ON booking_makeup_credits
-WHEN NEW.source_event_booking_id IS NOT NULL AND EXISTS(
+WHEN NEW.source_event_booking_id IS NOT NULL AND (EXISTS(
  SELECT 1 FROM event_booking_entitlement_uses
  WHERE (event_booking_id=NEW.source_event_booking_id OR event_booking_id_history=NEW.source_event_booking_id)
- AND (consumed_at IS NULL OR returned_at IS NOT NULL))
+ AND (consumed_at IS NULL OR returned_at IS NOT NULL OR (makeup_credit_id IS NOT NULL AND makeup_credit_id<>NEW.id)))
+ OR EXISTS(SELECT 1 FROM booking_makeup_credits WHERE used_event_booking_id=NEW.source_event_booking_id)
+ OR EXISTS(SELECT 1 FROM event_bookings WHERE id=NEW.source_event_booking_id AND json_extract(event_snapshot_json,'$.makeupCreditId') IS NOT NULL))
 BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
 
 CREATE TRIGGER booking_makeup_entitlement_update_guard
 BEFORE UPDATE OF source_event_booking_id ON booking_makeup_credits
-WHEN NEW.source_event_booking_id IS NOT NULL AND EXISTS(
+WHEN NEW.source_event_booking_id IS NOT NULL AND (EXISTS(
  SELECT 1 FROM event_booking_entitlement_uses
  WHERE (event_booking_id=NEW.source_event_booking_id OR event_booking_id_history=NEW.source_event_booking_id)
- AND (consumed_at IS NULL OR returned_at IS NOT NULL))
+ AND (consumed_at IS NULL OR returned_at IS NOT NULL OR (makeup_credit_id IS NOT NULL AND makeup_credit_id<>NEW.id)))
+ OR EXISTS(SELECT 1 FROM booking_makeup_credits WHERE used_event_booking_id=NEW.source_event_booking_id)
+ OR EXISTS(SELECT 1 FROM event_bookings WHERE id=NEW.source_event_booking_id AND json_extract(event_snapshot_json,'$.makeupCreditId') IS NOT NULL))
 BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
 
 CREATE TRIGGER booking_menu_photo_guard_insert BEFORE INSERT ON menus BEGIN SELECT CASE WHEN NEW.photo_media_id IS NOT NULL AND NEW.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM media WHERE id = NEW.photo_media_id AND line_account_id = NEW.line_account_id AND kind = 'image' AND (archived_at IS NULL OR NEW.photo_media_id IS NULL)) THEN RAISE(ABORT, 'booking_photo_media_unavailable') END; END;

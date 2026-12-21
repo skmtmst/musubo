@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {Miniflare} from 'miniflare';
 import {afterAll,beforeAll,it,expect,vi} from 'vitest';
 import {absence} from './booking-makeup.js';
+import {cancelByTrigger} from '../../services/reminder-trigger.js';
 vi.mock('../../services/reminder-trigger.js',()=>({cancelByTrigger:vi.fn(async()=>({}))}));
 import {grantEntitlement,operateEntitlement,entitlementUseStatement} from './booking-entitlements.js';
 let mf:Miniflare,db:D1Database;
@@ -66,12 +67,18 @@ it('実D1で承認待ちは振替なし、確定済みの同時欠席は1枚、�
   db.prepare(`INSERT INTO events(id,line_account_id,name,is_published,lifecycle_status,makeup_rule_json) VALUES('makeup-event','a','クラス',1,'published','{"enabled":true,"cutoffHours":3,"validDays":30,"monthlyCap":10,"target":"same_kind","targetIds":[]}')`),
   db.prepare("INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity,is_active) VALUES('makeup-slot','makeup-event','2030-01-11T01:00:00Z','2030-01-11T02:00:00Z',10,1)"),
  ]);
- for(const scenario of ['requested','confirmed','return-race']){
-  const status=scenario==='requested'?'requested':'confirmed';
+ for(const scenario of ['requested','confirmed','return-race','approval-race']){
+  const status=scenario==='requested'||scenario==='approval-race'?'requested':'confirmed';
   const id=`makeup-${scenario}`;
   const e=await grantEntitlement(db,'a','operator',id,{planId:'makeup-plan',friendId:'f',validFrom:'2026-01-01T00:00:00Z',reason:'現金'});
   await db.prepare(`INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at,identity_key) VALUES(?,'a','makeup-event','makeup-slot','f',?,'2026-10-15',?)`).bind(id,status,id).run();
   await (await eventEntitlementUse(db,'a',id,e.data.id,'2030-01-11T01:00:00Z')).run();
+  if(scenario==='approval-race'){
+   vi.mocked(cancelByTrigger).mockImplementationOnce(async()=>{await db.prepare("UPDATE event_bookings SET status='confirmed' WHERE id=?").bind(id).run();return {} as never;});
+   await expect(absence(db,'a','f',id,'customer')).rejects.toMatchObject({status:409,code:'absence_not_available'});
+   expect(await db.prepare('SELECT COUNT(*) n FROM booking_makeup_credits WHERE source_event_booking_id=?').bind(id).first()).toEqual({n:0});
+   continue;
+  }
   if(scenario==='return-race'){
    const race=await Promise.allSettled([
     absence(db,'a','f',id,'customer'),
@@ -81,6 +88,7 @@ it('実D1で承認待ちは振替なし、確定済みの同時欠席は1枚、�
    const creditCount=await db.prepare('SELECT COUNT(*) n FROM booking_makeup_credits WHERE source_event_booking_id=?').bind(id).first<{n:number}>();
    const pass=await db.prepare('SELECT remaining FROM booking_entitlements WHERE id=?').bind(e.data.id).first<{remaining:number}>();
    expect(creditCount!.n+pass!.remaining).toBe(1);
+   if(creditCount!.n===0)expect(race[0]).toMatchObject({status:'fulfilled',value:{makeupCredit:null,reasonIfNone:'entitlement_returned'}});
    continue;
   }
   const results=await Promise.all([absence(db,'a','f',id,'customer'),absence(db,'a','f',id,'customer')]);

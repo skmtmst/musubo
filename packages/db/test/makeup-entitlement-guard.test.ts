@@ -61,6 +61,7 @@ test('an unconsumed use cannot link a sourceless credit or insert both return an
 });
 test('guard lookups use booking keys instead of scanning all uses or credits',()=>{
  for(const query of [
+  "SELECT 1 FROM booking_makeup_credits WHERE used_event_booking_id='booking'",
   "SELECT 1 FROM booking_makeup_credits WHERE source_event_booking_id IN('booking','history')",
   "SELECT 1 FROM event_booking_entitlement_uses WHERE (event_booking_id='booking' OR event_booking_id_history='booking') AND (consumed_at IS NULL OR returned_at IS NOT NULL)",
  ]){
@@ -68,4 +69,30 @@ test('guard lookups use booking keys instead of scanning all uses or credits',()
   expect(plan.some(row=>row.detail.includes('SEARCH'))).toBe(true);
   expect(plan.some(row=>row.detail.includes('SCAN '))).toBe(false);
  }
+});
+
+test.each(['insert','update'])('a use already linked to a different credit rejects another source credit (%s)',mode=>{
+ confirm();db.exec(credit.replace("'booking','class'","NULL,'class'"));
+ db.exec("UPDATE event_booking_entitlement_uses SET makeup_credit_id='credit'");
+ const second=credit.replace("'credit'","'second'");
+ if(mode==='insert')expect(()=>db.exec(second)).toThrow('makeup_entitlement_conflict');
+ else{
+  db.exec(second.replace("'booking','class'","NULL,'class'"));
+  expect(()=>db.exec("UPDATE booking_makeup_credits SET source_event_booking_id='booking' WHERE id='second'")).toThrow('makeup_entitlement_conflict');
+ }
+ // Linking the original manual grant back to its source is a legitimate repair.
+ db.exec("UPDATE booking_makeup_credits SET source_event_booking_id='booking' WHERE id='credit'");
+});
+
+test.each(['insert','update'])('replacement bookings cannot create another credit, before or after restoration (%s)',mode=>{
+ confirm();db.exec(credit.replace("'booking','class'","NULL,'class'"));
+ db.exec("UPDATE booking_makeup_credits SET status='used',used_event_booking_id='booking' WHERE id='credit'");
+ const second=credit.replace("'credit'","'second'");
+ if(mode==='update')db.exec(second.replace("'booking','class'","NULL,'class'"));
+ const write=()=>db.exec(mode==='insert'?second:"UPDATE booking_makeup_credits SET source_event_booking_id='booking' WHERE id='second'");
+ expect(write).toThrow('makeup_entitlement_conflict');
+ db.exec(`UPDATE booking_makeup_credits SET status='open',used_event_booking_id=NULL WHERE id='credit';
+  UPDATE event_bookings SET event_snapshot_json='{"makeupCreditId":"credit"}' WHERE id='booking'`);
+ expect(write).toThrow('makeup_entitlement_conflict');
+ expect(db.prepare("SELECT status,expires_at FROM booking_makeup_credits WHERE id='credit'").get()).toEqual({status:'open',expires_at:'2030-02-10'});
 });

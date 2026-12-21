@@ -2,9 +2,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createTestD1 } from '../../test-utils/d1-sqlite.js';
 import { grantEntitlement } from './booking-entitlements.js';
 import { eventEntitlementUse, returnEventEntitlement } from '../../services/event-entitlements.js';
-import { absence } from './booking-makeup.js';
+import { absence, useMakeup } from './booking-makeup.js';
 
 vi.mock('../../services/reminder-trigger.js',()=>({cancelByTrigger:vi.fn(async()=>({}))}));
+import { cancelByTrigger } from '../../services/reminder-trigger.js';
+import { gapApp, gapCall } from '../../test-utils/gap1.js';
+import { bookingMakeup } from '../../routes/booking-makeup.js';
+vi.mock('../../services/account-access.js',()=>({canAccessAllLineAccounts:async()=>true}));
 let f: ReturnType<typeof createTestD1>;
 beforeEach(()=>{
  f=createTestD1({foreignKeys:true});
@@ -58,4 +62,61 @@ test('an unconsumed selection cannot grant a makeup after a status restore witho
  f.raw.exec("UPDATE event_bookings SET status='cancelled' WHERE id='booking';UPDATE event_bookings SET status='confirmed' WHERE id='booking'");
  expect(await absence(f.db,'a','f','booking','customer')).toMatchObject({makeupCredit:null,reasonIfNone:'entitlement_not_consumed'});
  expect(credits()).toEqual({n:0});expect(remaining()).toEqual({remaining:1});
+});
+
+test.each([true,false])('pending replay preserves the real reason (pass=%s)',async withPass=>{
+ await setup('requested');if(!withPass)f.raw.exec('DELETE FROM event_booking_entitlement_uses');
+ for(let i=0;i<2;i++)expect(await absence(f.db,'a','f','booking','customer')).toMatchObject({makeupCredit:null,reasonIfNone:'booking_not_confirmed'});
+});
+test('a return between the initial read and batch reports the latest returned state, not monthly cap',async()=>{
+ await setup();
+ vi.mocked(cancelByTrigger).mockImplementationOnce(async()=>{f.raw.exec("UPDATE event_booking_entitlement_uses SET returned_at='2029-01-01'");return {} as never;});
+ expect(await absence(f.db,'a','f','booking','customer')).toMatchObject({makeupCredit:null,reasonIfNone:'entitlement_returned'});
+ expect(remaining()).toEqual({remaining:1});expect(credits()).toEqual({n:0});
+});
+test.each(['confirmed','cancelled'])('HTTP absence returns 409 after concurrent %s, not a service failure',async status=>{
+ await setup('requested');
+ vi.mocked(cancelByTrigger).mockImplementationOnce(async()=>{f.raw.prepare("UPDATE event_bookings SET status=? WHERE id='booking'").run(status);return {} as never;});
+ const response=await gapCall(gapApp(f,[bookingMakeup]),'/api/events/admin/bookings/booking/absence?account_id=a','POST',{});
+ expect(response.status).toBe(409);expect(await response.json()).toMatchObject({success:false,error:'absence_not_available'});
+ expect(credits()).toEqual({n:0});
+});
+test('a confirmed cash booking still receives one makeup',async()=>{
+ await setup('requested');f.raw.exec('DELETE FROM event_booking_entitlement_uses');
+ f.raw.exec("UPDATE event_bookings SET status='confirmed' WHERE id='booking'");
+ expect(await absence(f.db,'a','f','booking','customer')).toMatchObject({makeupCredit:{id:expect.any(String)},reasonIfNone:null});
+});
+test('a confirmed monthly pass receives one makeup and its monthly usage remains consumed',async()=>{
+ f.raw.exec("UPDATE booking_pass_plans SET kind='monthly',count=NULL,monthly_limit=1 WHERE id='plan'");
+ await setup();
+ expect(await absence(f.db,'a','f','booking','customer')).toMatchObject({makeupCredit:{id:expect.any(String)},reasonIfNone:null});
+ await returnEventEntitlement(f.db,'a','booking');
+ expect(f.raw.prepare('SELECT consumed_at,returned_at FROM event_booking_entitlement_uses').get()).toMatchObject({consumed_at:expect.any(String),returned_at:null});
+});
+test.each([false,true])('absence of a makeup booking restores only the original credit with its original expiry (legacy=%s)',async legacy=>{
+ await setup();
+ const first=(await absence(f.db,'a','f','booking','customer')).makeupCredit as {id:string;expires_at:string};
+ f.raw.exec("INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity,is_active) VALUES('next','class','2030-01-11T01:00:00Z','2030-01-11T02:00:00Z',10,1)");
+ let replacement=(await useMakeup(f.db,'a','f',first.id,'next','use-1')).bookingId!;
+ for(let i=0;i<2;i++){
+  if(legacy)f.raw.prepare("UPDATE event_bookings SET event_snapshot_json=json_remove(event_snapshot_json,'$.makeupCreditId') WHERE id=?").run(replacement);
+  const results=await Promise.all([absence(f.db,'a','f',replacement,'customer'),absence(f.db,'a','f',replacement,'customer')]);
+  for(const result of results)expect(result).toMatchObject({makeupCredit:{id:first.id,status:'open',expires_at:first.expires_at},reasonIfNone:null});
+  expect(await absence(f.db,'a','f',replacement,'customer')).toMatchObject({makeupCredit:{id:first.id,expires_at:first.expires_at},reasonIfNone:null});
+  expect(credits()).toEqual({n:1});expect(remaining()).toEqual({remaining:0});
+  const old=replacement;
+  replacement=(await useMakeup(f.db,'a','f',first.id,'next',`reuse-${i}`)).bookingId!;
+  expect(await absence(f.db,'a','f',old,'customer')).toMatchObject({makeupCredit:null,reasonIfNone:'makeup_already_used'});
+ }
+});
+
+test('a revoked credit on a legacy replacement still prevents new issuance',async()=>{
+ await setup();
+ const first=(await absence(f.db,'a','f','booking','customer')).makeupCredit as {id:string};
+ f.raw.exec("INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity,is_active) VALUES('next','class','2030-01-11T01:00:00Z','2030-01-11T02:00:00Z',10,1)");
+ const replacement=(await useMakeup(f.db,'a','f',first.id,'next','revoked-use')).bookingId!;
+ f.raw.prepare("UPDATE event_bookings SET event_snapshot_json=json_remove(event_snapshot_json,'$.makeupCreditId') WHERE id=?").run(replacement);
+ f.raw.prepare("UPDATE booking_makeup_credits SET status='revoked' WHERE id=?").run(first.id);
+ expect(await absence(f.db,'a','f',replacement,'customer')).toMatchObject({makeupCredit:null,reasonIfNone:'makeup_revoked'});
+ expect(credits()).toEqual({n:1});
 });
