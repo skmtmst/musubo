@@ -8,6 +8,7 @@
 - [端末へのお知らせの設定を追加](release-log/unreleased/622-kenta-c19-push-1221.md)
 - [座席・卓管理の表示修正](release-log/unreleased/630-kenta-restaurant-tables.md)
 - [飲食店の案内文と設定の道順の修正](release-log/unreleased/631-kenta-restaurant-wording.md)
+- [予約経路の取り込み理由と必須日時の修正](release-log/unreleased/632-kenta-restaurant-channels.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [契約終了後の統括画像の回収修正](release-log/unreleased/603-kenta-tenant-purge-hq-media.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)
