@@ -31,6 +31,7 @@ import { useBrand } from '@/lib/use-brand'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react'
+import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import { brandInitial } from './brand-initial'
 import SidebarIdentity from './sidebar-identity'
 import { isBooleanRecord,watchNavOverflow } from './sidebar-nav-overflow'
@@ -802,6 +803,12 @@ export default function Sidebar({
         {/* 前に読めたスタイルで出している時の 1 行。本文が同じ 1 行を出す画面（ホーム・予約台帳など）では出さない。 */}
         {accountStyle.stale && selectedAccountId ? <ShellStaleStyleNotice onRetry={accountStyle.reload} /> : null}
         {/* B-261: 設定の入口は下の歯車。定義と現在地の判定は残す。 */}
+        {/* スタイルが決まるまで（前回の項目が無いとき）は、項目の形だけ出して待つ。違うメニューを先に出さない。 */}
+        <DelayedSkeleton loading={styleUndecided && visibleSections.length === 0} skeleton={
+          <div className={styles.menuWaiting} aria-busy="true" aria-label="メニューを読み込んでいます">
+            {Array.from({ length: 8 }, (_, index) => <div key={index} className={styles.menuWaitingRow} aria-hidden="true"><Skeleton width={20} height={20} /><Skeleton width={index % 3 === 0 ? 96 : 120} height={14} /></div>)}
+          </div>
+        } />
         {visibleSections.filter((section) => isHq || section.id !== 'settings').map((section) => {
           /*
            * ★V8（夕44-A）：組の見出しは押せる開閉。畳んだ組は見出しだけ

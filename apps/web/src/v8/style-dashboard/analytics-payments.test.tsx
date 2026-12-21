@@ -131,6 +131,7 @@ describe('コースごとの予約の名前（12/21 健太の点検 7 番）', (
     s.analytics.menus = [{ menuId: 'course', bookings: 3, visits: 2, cancellations: 0 }, { menuId: 'unknown', bookings: 1, visits: 1, cancellations: 0 }, { menuId: 'b3f1c2d4-gone', bookings: 1, visits: 0, cancellations: 1 }, { menuId: 'null', bookings: 2, visits: 2, cancellations: 0 }]
     const value = toAnalytics('restaurant', s, 'reservations', { course: '夕食コース' })
     expect(value.table?.rows.map((row) => row.name)).toEqual(['夕食コース', 'コースが分からない', 'いまは無いコース', '席のみ'])
+    expect(value.table?.rows.flatMap((row) => row.cells.map((c) => c.note)).filter(Boolean)).toEqual([])
   })
   it('飲食店の分析は中身のある切り口だけを出す（12/21 健太の点検 1 番）', () => {
     expect(toAnalytics('restaurant', snapshot(), 'reservations', {}).tabs.map((tab) => tab.id)).toEqual(['reservations', 'payments', 'checkout'])

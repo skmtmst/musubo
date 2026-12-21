@@ -453,7 +453,7 @@ export function toAnalytics(style: IndustryStyle, s: StyleSnapshot & { analytics
     table = { title: styleTerm(style, 'V29'), help: `${styleTerm(style, 'V29')}ごとの数です。率は標本が少ないときは出しません（0% とは違います）。`, columns: [{ label: styleTerm(style, 'V29') }, { label: '予約', align: 'right' }, { label: '稼働率', align: 'right' }, { label: '指名率', align: 'right' }, { label: '次回予約率', align: 'right' }, { label: '再来率', align: 'right' }], rows: st.map((r) => ({ id: r.staffId, name: names[r.staffId] ?? r.staffId, sub: '', cells: [cell(r.bookings), cell(r.utilization), cell(r.designationRate), cell(r.nextBookingRate), cell(r.returnRate)] })) }
   } else {
     const mn = (a.menus as Menu[] | undefined) ?? []
-    table = { title: 'コースごとの予約', help: 'コース（メニュー）ごとの数です。', columns: [{ label: 'コース' }, { label: '予約', align: 'right' }, { label: '来店', align: 'right' }, { label: '取消', align: 'right' }, { label: '無断率', align: 'right' }], rows: mn.map((r) => ({ id: r.menuId, name: names[r.menuId] ?? (r.menuId === 'null' || !r.menuId ? '席のみ' : r.menuId === 'unknown' ? 'コースが分からない' : 'いまは無いコース'), sub: '', cells: [cell(r.bookings), cell(r.visits), cell(r.cancellations), cell(r.noShowRate)] })) }
+    table = { title: 'コースごとの予約', help: 'コース（メニュー）ごとの数です。無断率は件数が少ないときは「—」です。', columns: [{ label: 'コース' }, { label: '予約', align: 'right' }, { label: '来店', align: 'right' }, { label: '取消', align: 'right' }, { label: '無断率', align: 'right' }], rows: mn.map((r) => ({ id: r.menuId, name: names[r.menuId] ?? (r.menuId === 'null' || !r.menuId ? '席のみ' : r.menuId === 'unknown' ? 'コースが分からない' : 'いまは無いコース'), sub: '', cells: [cell(r.bookings), cell(r.visits), cell(r.cancellations), { text: cell(r.noShowRate).text }] })) }
   }
   const side: StyleAnalytics['side'] = [
     paymentAnalyticsSide(s),

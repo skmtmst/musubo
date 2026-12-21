@@ -193,3 +193,8 @@
 }
 
 .statePay { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
+
+/* スマホの幅では、分析の表の行の名前（コース名など）を省略せず折り返す。2 文字で切れると何の行か分からない（12/21 健太の点検 7）。 */
+@container v8-page (max-width: 639px) {
+  .cellStrong[data-analytics-row-name] { white-space: normal; overflow-wrap: anywhere; }
+}
