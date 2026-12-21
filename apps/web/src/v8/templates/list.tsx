@@ -164,24 +164,19 @@ export default function TemplatesListV8() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
-  /* 見本から作る（F-5）。窓を初めて開いたときに1回だけ読む。読めなければ段を出さない。 */
-  const [examples, setExamples] = useState<TemplateExample[] | null>(null)
-  const [examplesError,setExamplesError]=useState(false)
-  const [examplesRetry,setExamplesRetry]=useState(0)
-  const examplesRequested = useRef(false)
+  const [examplesSnapshot, setExamplesSnapshot] = useState<{ accountId: string; items: TemplateExample[] | null; error: boolean } | null>(null)
+  const [examplesRetry, setExamplesRetry] = useState(0)
+  const examples = examplesSnapshot?.accountId === selectedAccountId ? examplesSnapshot.items : null
+  const examplesError = Boolean(examplesSnapshot?.accountId === selectedAccountId && examplesSnapshot?.error)
   useEffect(() => {
-    if (!pickerOpen || examplesRequested.current) return
-    examplesRequested.current = true
-    setExamplesError(false)
+    if (!pickerOpen || !selectedAccountId) return
     let cancelled = false
-    loadTemplateExamples()
-      .then((items) => { if (!cancelled) setExamples(items) })
-      .catch(() => {
-        examplesRequested.current = false
-        if (!cancelled) setExamplesError(true)
-      })
+    setExamplesSnapshot({ accountId: selectedAccountId, items: null, error: false })
+    loadTemplateExamples(selectedAccountId)
+      .then(items => { if (!cancelled) setExamplesSnapshot({ accountId: selectedAccountId, items, error: false }) })
+      .catch(() => { if (!cancelled) setExamplesSnapshot({ accountId: selectedAccountId, items: null, error: true }) })
     return () => { cancelled = true }
-  }, [pickerOpen,examplesRetry])
+  }, [pickerOpen, selectedAccountId, examplesRetry])
   const [savedMenuOpen, setSavedMenuOpen] = useState(false)
   const savedAnchorRef = useRef<HTMLElement | null>(null)
 
