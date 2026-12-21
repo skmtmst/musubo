@@ -2323,9 +2323,7 @@ function visualQaWriteBody(method, pathname, query = new URLSearchParams()) {
     }
     return FRIEND_ADD_RULE_PUBLISH
   }
-  if (method === 'POST' && /^\/api\/friend-add-rules\/[^/]+\/test-send$/.test(pathname)) {
-    return { sent: 1, versionId: 'v-1', versionNumber: 1, recipientKind: 'self' }
-  }
+  if (method === 'POST' && /^\/api\/friend-add-rules\/[^/]+\/test-send$/.test(pathname)) return { sent: 1, versionId: 'v-1', versionNumber: 1, recipientKind: 'self' }
   if (method === 'POST' && /^\/api\/friend-fields\/[^/]+\/migration-preview$/.test(pathname)) {
     // 板 GobMd：愛犬のお名前は種類だけの見本（移行先なし・確認番号なし）を返す。ほかは今までどおり。
     if (pathname.includes('/field-dog-name/')) return FRIEND_FIELD_MIGRATION_PREVIEW_DOG
@@ -3889,8 +3887,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
         conflicts: [],
         rules: FRIEND_ADD_RULES.items.map((rule) => ({
           id: rule.id,
-          name: rule.name,
-          priority: rule.priority,
+          name: rule.name, priority: rule.priority,
           weekdays: rule.definition.weekdays ?? [],
           timeWindows: rule.definition.timeWindows ?? [],
           friendCondition: rule.definition.friendCondition || null,
@@ -3900,10 +3897,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     }
   }
   if (/^\/api\/friend-add-rules\/[^/]+\/test-recipient$/.test(pathname)) {
-    const ruleId = decodeURIComponent(pathname.split('/')[3] ?? '')
-    const found = FRIEND_ADD_RULES.items.find((item) => item.id === ruleId)
-    if (!found) return { success: false, error: 'Not found' }
-    return { success: true, data: { available: true } }
+    const found = FRIEND_ADD_RULES.items.find((item) => item.id === decodeURIComponent(pathname.split('/')[3] ?? ''))
+    return found ? { success: true, data: { available: true } } : { success: false, error: 'Not found' }
   }
   if (/^\/api\/friend-add-rules\/[^/]+$/.test(pathname)) {
     // 未知IDは本物と同じく404にする。何を渡しても同一設定を返すと、
@@ -3913,11 +3908,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     if (!found) return { success: false, error: 'Not found' }
     return {
       success: true,
-      data: {
-        rule: found,
-        options: FRIEND_ADD_RULE_OPTIONS,
-        staffNotification: { status: 'connected', reason: null },
-      },
+      data: { rule: found, options: FRIEND_ADD_RULE_OPTIONS, staffNotification: { status: 'connected', reason: null } },
     }
   }
   if (pathname === '/api/identity-candidates/detect') {
