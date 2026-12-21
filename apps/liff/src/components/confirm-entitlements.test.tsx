@@ -231,3 +231,40 @@ it('確定時に 409 entitlement_unavailable が返ったら取り直し中は�
   await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith(expect.objectContaining({ bookingId: 'b-normal' })));
   expect(vi.mocked(api.createRequest).mock.calls[1][0]).not.toHaveProperty('entitlement_id');
 });
+
+it('表示の日時が同じでも開始の瞬間が異なる枠へ切り替わったら、古い枠の成功応答を採用せず新しい枠だけ確定できる', async () => {
+  const firstDstSlot = { date: '2026-11-01', start: '01:30', startUtc: '2026-11-01T05:30:00.000Z', timeZone: 'America/New_York' };
+  const secondDstSlot = { date: '2026-11-01', start: '01:30', startUtc: '2026-11-01T06:30:00.000Z', timeZone: 'America/New_York' };
+  let resolveFirst!: (res: CreateBookingResponse) => void;
+  let resolveSecond!: (res: CreateBookingResponse) => void;
+  vi.mocked(api.createRequest)
+    .mockReturnValueOnce(new Promise((r) => { resolveFirst = r; }))
+    .mockReturnValueOnce(new Promise((r) => { resolveSecond = r; }));
+  const onSubmitted = vi.fn();
+
+  const view = render(<Confirm menu={menu} staff={staff} slot={firstDstSlot} autoConfirm onSubmitted={onSubmitted} />);
+  await waitFor(() => expect(primary().disabled).toBe(false));
+
+  fireEvent.click(primary());
+  await waitFor(() => expect(api.createRequest).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(api.createRequest).mock.calls[0][0].starts_at).toBe('2026-11-01T05:30:00.000Z');
+
+  view.rerender(<Confirm menu={menu} staff={staff} slot={secondDstSlot} autoConfirm onSubmitted={onSubmitted} />);
+
+  await act(async () => {
+    resolveFirst({ booking_id: 'b-dst-first', status: 'confirmed' });
+  });
+  expect(onSubmitted).not.toHaveBeenCalled();
+
+  await waitFor(() => expect(primary().disabled).toBe(false));
+  fireEvent.click(primary());
+  await waitFor(() => expect(api.createRequest).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(api.createRequest).mock.calls[1][0].starts_at).toBe('2026-11-01T06:30:00.000Z');
+  expect(vi.mocked(api.createRequest).mock.calls[1][1]).not.toBe(vi.mocked(api.createRequest).mock.calls[0][1]);
+
+  await act(async () => {
+    resolveSecond({ booking_id: 'b-dst-second', status: 'confirmed' });
+  });
+  await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
+  expect(onSubmitted).toHaveBeenCalledWith(expect.objectContaining({ bookingId: 'b-dst-second', status: 'confirmed' }));
+});

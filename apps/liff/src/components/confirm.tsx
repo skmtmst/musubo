@@ -78,10 +78,6 @@ export default function Confirm({
   const wide = useWideViewport();
   const deadline = menu.cancel_deadline_hours_before == null ? cancelDeadlineMinutesBefore : menu.cancel_deadline_hours_before * 60;
   const [note, setNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [idemKey] = useState(() => crypto.randomUUID());
-  const [setupKey] = useState(() => crypto.randomUUID());
   /* 見積もりを読めたときだけ予約を送る。失敗を「決まりなし」に読み替えない。 */
   const [policy, setPolicy] = useState<BookingCancellationPreview | null>(null);
   const [policyState, setPolicyState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -91,6 +87,15 @@ export default function Confirm({
   const [paymentChoice, setPaymentChoice] = useState<{ key: string; method: 'onsite' | 'online' } | null>(null);
   const [accepted, setAccepted] = useState(false);
   const startsAt = slotStartsAtIso(slot);
+  const targetKey = JSON.stringify([menu.id, staff.id, slot.date, slot.start, startsAt]);
+  const idemScopeRef = useRef<{ targetKey: string; idemKey: string; setupKey: string } | null>(null);
+  if (!idemScopeRef.current || idemScopeRef.current.targetKey !== targetKey) {
+    idemScopeRef.current = { targetKey, idemKey: crypto.randomUUID(), setupKey: crypto.randomUUID() };
+  }
+  const { idemKey, setupKey } = idemScopeRef.current;
+  const [errorState, setErrorState] = useState<{ targetKey: string; message: string } | null>(null);
+  const setError = (message: string | null) => setErrorState(message ? { targetKey, message } : null);
+  const error = errorState?.targetKey === targetKey ? errorState.message : null;
   const currentPolicyKey = JSON.stringify([menu.id, staff.id, startsAt]);
   const policyReady = policyState === 'ready' && policyKey === currentPolicyKey;
   useEffect(() => {
@@ -130,10 +135,13 @@ export default function Confirm({
   } | null>(null);
   const [entitlementChoice, setEntitlementChoice] = useState<{ scope: string; id: string | null } | null>(null);
   const [inFlightSubmission, setInFlightSubmission] = useState<{
+    targetKey: string;
     entitlement: BookingEntitlement | null;
     paymentMethod: 'onsite' | 'online' | null;
     meetingMode: 'online' | 'in_person' | null;
   } | null>(null);
+  const activeSubmission = inFlightSubmission?.targetKey === targetKey ? inFlightSubmission : null;
+  const submitting = activeSubmission !== null;
   useEffect(() => {
     let alive = true;
     setEntitlementError(null);
@@ -172,27 +180,26 @@ export default function Confirm({
         ? null
         : usableEntitlements.find((e) => e.id === entitlementChoice.id) ?? usableEntitlements[0])
       : usableEntitlements[0];
-  const activeEntitlement = inFlightSubmission ? inFlightSubmission.entitlement : chosenEntitlement;
+  const activeEntitlement = activeSubmission ? activeSubmission.entitlement : chosenEntitlement;
   const selectedEntitlementId = activeEntitlement?.id ?? null;
 
   const paymentMode = paymentOptions?.mode ?? menu.payment_mode ?? 'none';
   const rawPaymentMethod = chosenEntitlement ? null : paymentMode === 'customer_choice'
     ? paymentChoice?.key === currentPolicyKey && paymentOptions?.allowedMethods.includes(paymentChoice.method) ? paymentChoice.method : null
     : paymentMode === 'online' || paymentMode === 'onsite' ? paymentMode : null;
-  const paymentMethod = inFlightSubmission ? inFlightSubmission.paymentMethod : rawPaymentMethod;
-  const effectiveMeetingMode = inFlightSubmission ? inFlightSubmission.meetingMode : meetingMode;
+  const paymentMethod = activeSubmission ? activeSubmission.paymentMethod : rawPaymentMethod;
+  const effectiveMeetingMode = activeSubmission ? activeSubmission.meetingMode : meetingMode;
   const missingPaymentOptions = paymentMode === 'customer_choice' && !paymentOptions;
   const missingPaymentChoice = !activeEntitlement && paymentMode === 'customer_choice' && (!paymentMethod || missingPaymentOptions);
   const onlinePayment = paymentMethod === 'online' && (party ? totals(party, menu).price : staffBookingPrice(staff)) > 0;
   const immediateConfirmation = autoConfirm && !onlinePayment && !missingPaymentChoice;
   useEffect(() => { onPaymentChange?.(onlinePayment); }, [onlinePayment, onPaymentChange]);
 
-  const request = useRequestGeneration(JSON.stringify([menu.id, staff.id, slot.date, slot.start]));
+  const request = useRequestGeneration(targetKey);
   /* 戻る（頭の「‹」から呼ぶ）：送りかけの返事は受け取らず、日時の段へ戻る。 */
   function back() {
     request.invalidate();
     setInFlightSubmission(null);
-    setSubmitting(false);
     onBack?.();
   }
   const backRef = useRef(back);
@@ -209,11 +216,11 @@ export default function Confirm({
     const submittedNote = note;
     const generation = request.begin();
     setInFlightSubmission({
+      targetKey,
       entitlement: submittedEntitlement,
       paymentMethod: submittedPaymentMethod,
       meetingMode: submittedMeetingMode,
     });
-    setSubmitting(true);
     setError(null);
     setEntitlementUnavailableReload(null);
     try {
@@ -293,7 +300,6 @@ export default function Confirm({
     } finally {
       if (request.isCurrent(generation)) {
         setInFlightSubmission(null);
-        setSubmitting(false);
       }
     }
   }
