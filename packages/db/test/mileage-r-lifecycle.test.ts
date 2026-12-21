@@ -185,6 +185,85 @@ describe('R: 高額調整の二者承認', () => {
     staffName: 'オーナーA',
   };
 
+  it.each([
+    ['increase', 'cancelled'], ['increase', 'rejected'],
+    ['decrease', 'cancelled'], ['decrease', 'rejected'],
+  ] as const)('%s承認の直前に%sへ変わったら台帳・財布・内訳を変えない', async (direction, status) => {
+    if (direction === 'decrease') await postMileageEntry(db, {
+      beneficiaryFriendId: 'friend-1', entryType: 'grant', status: 'available',
+      amount: 10000, reason: '付与', source: 'test', idempotencyKey: 'seed',
+    });
+    const before = ['mileage_ledger', 'mileage_wallets', 'mileage_grant_lots'].map(table =>
+      sqlite.prepare(`SELECT * FROM ${table}`).all());
+    const { request } = await createMileageAdjustmentApprovalRequest(db, { ...baseInput, direction });
+    const originalBatch = db.batch.bind(db);
+    let raced = false;
+    db.batch = (async (statements: D1PreparedStatement[]) => {
+      if (!raced) {
+        raced = true;
+        sqlite.prepare('UPDATE mileage_adjustment_approval_requests SET status=? WHERE id=?').run(status, request.id);
+      }
+      return originalBatch(statements);
+    }) as D1Database['batch'];
+    await expect(approveMileageAdjustmentRequest(db, {
+      requestId: request.id, lineAccountId: 'account-1', staffId: 'staff-owner-2', staffName: 'オーナーB',
+    })).rejects.toMatchObject({ code: 'approval_request_not_pending' });
+    expect(['mileage_ledger', 'mileage_wallets', 'mileage_grant_lots'].map(table =>
+      sqlite.prepare(`SELECT * FROM ${table}`).all())).toEqual(before);
+    expect(sqlite.prepare("SELECT COUNT(*) n FROM mileage_adjustment_approval_events WHERE action='approved'").get()).toEqual({ n: 0 });
+  });
+
+  it.each(['increase', 'decrease'] as const)('%s承認は財布と内訳を揃えて確定し、同時承認は一度だけにする', async direction => {
+    await postMileageEntry(db, { beneficiaryFriendId: 'friend-1', entryType: 'grant', status: 'available',
+      amount: 10000, reason: '付与', source: 'test', idempotencyKey: 'seed' });
+    const { request } = await createMileageAdjustmentApprovalRequest(db, { ...baseInput, direction });
+    const input = { requestId: request.id, lineAccountId: 'account-1', staffId: 'staff-owner-2', staffName: 'B' };
+    const results = await Promise.allSettled([approveMileageAdjustmentRequest(db, input), approveMileageAdjustmentRequest(db, input)]);
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    const expected = direction === 'decrease' ? 5000 : 15000;
+    expect((await getMileageSummaryForFriend(db, 'friend-1')).available).toBe(expected);
+    expect(sqlite.prepare('SELECT SUM(remaining_amount) n FROM mileage_grant_lots').get()).toEqual({ n: expected });
+    expect(sqlite.prepare("SELECT COUNT(*) n FROM mileage_adjustment_approval_events WHERE action='approved'").get()).toEqual({ n: 1 });
+  });
+
+  it('減額残高不足や承認履歴の保存失敗では依頼と台帳を確定しない', async () => {
+    const { request } = await createMileageAdjustmentApprovalRequest(db, { ...baseInput, direction: 'decrease' });
+    await expect(approveMileageAdjustmentRequest(db, {
+      requestId: request.id, lineAccountId: 'account-1', staffId: 'staff-owner-2', staffName: 'B',
+    })).rejects.toMatchObject({ code: 'insufficient_balance' });
+    sqlite.prepare("UPDATE mileage_adjustment_approval_requests SET direction='increase' WHERE id=?").run(request.id);
+    sqlite.exec(`CREATE TRIGGER fail_approval BEFORE INSERT ON mileage_adjustment_approval_events
+      WHEN NEW.action='approved' BEGIN SELECT RAISE(ABORT,'test event failure'); END;`);
+    await expect(approveMileageAdjustmentRequest(db, {
+      requestId: request.id, lineAccountId: 'account-1', staffId: 'staff-owner-2', staffName: 'B',
+    })).rejects.toThrow('test event failure');
+    expect(sqlite.prepare('SELECT status FROM mileage_adjustment_approval_requests WHERE id=?').get(request.id)).toEqual({status:'pending'});
+    expect(sqlite.prepare('SELECT COUNT(*) n FROM mileage_ledger').get()).toEqual({n:0});
+    expect(sqlite.prepare('SELECT COUNT(*) n FROM mileage_wallets').get()).toEqual({n:0});
+    expect(sqlite.prepare('SELECT COUNT(*) n FROM mileage_grant_lots').get()).toEqual({n:0});
+  });
+
+  it('同じ受付キーの台帳がすでにあっても承認へ流用せず残高を増やさない', async () => {
+    const { request } = await createMileageAdjustmentApprovalRequest(db, baseInput);
+    await postMileageEntry(db, { beneficiaryFriendId: 'friend-1', entryType: 'grant', status: 'available',
+      amount: 5000, reason: '既存記録', source: 'test', idempotencyKey: baseInput.idempotencyKey });
+    await expect(approveMileageAdjustmentRequest(db, {
+      requestId: request.id, lineAccountId: 'account-1', staffId: 'staff-owner-2', staffName: 'B',
+    })).rejects.toMatchObject({ code: 'idempotency_conflict', status: 409 });
+    expect((await getMileageSummaryForFriend(db, 'friend-1')).available).toBe(5000);
+    expect(sqlite.prepare('SELECT status FROM mileage_adjustment_approval_requests WHERE id=?').get(request.id)).toEqual({status:'pending'});
+    expect(sqlite.prepare("SELECT COUNT(*) n FROM mileage_adjustment_approval_events WHERE action='approved'").get()).toEqual({ n: 0 });
+  });
+
+  it('対象の友だちが別アカウントへ移ったら404にし残高を動かさない', async () => {
+    const { request } = await createMileageAdjustmentApprovalRequest(db, baseInput);
+    sqlite.exec("UPDATE friends SET line_account_id='account-2' WHERE id='friend-1'");
+    await expect(approveMileageAdjustmentRequest(db, {
+      requestId: request.id, lineAccountId: 'account-1', staffId: 'staff-owner-2', staffName: 'B',
+    })).rejects.toMatchObject({ code: 'friend_not_found', status: 404 });
+    expect(sqlite.prepare('SELECT COUNT(*) n FROM mileage_ledger').get()).toEqual({n:0});
+  });
+
   it('依頼→別人の承認→台帳へ記録される', async () => {
     const { request } = await createMileageAdjustmentApprovalRequest(db, baseInput);
     expect(request.status).toBe('pending');
