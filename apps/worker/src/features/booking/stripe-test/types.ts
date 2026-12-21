@@ -13,3 +13,5 @@ export interface ProviderResult {id:string;status:string;customer:string|null;pa
 export const operationRef=(o:Operation)=>({scopeId:'line:'+o.line_account_id,processKind:'booking_stripe_test',subjectId:o.id,stepKey:'execute'});
 export function operationDto(o:Operation){return {id:o.id,kind:o.kind,status:o.status,amount:o.amount,currency:'JPY',providerObjectId:o.provider_object_id,
  checkoutUrl:o.checkout_url,testMode:true,simulation:false,reviewRequired:Boolean(o.review_required),notification:{dryRun:true,sent:false},createdAt:o.created_at};}
+
+export interface Target {friend:string;amount:number;economicKey:string;snapshot:Partial<RequestSnapshot>;}

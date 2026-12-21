@@ -1,6 +1,5 @@
 import { GapError } from '../../../services/gap-common.js';
-import type { Kind, Operation, ProviderResult, RequestSnapshot } from './types.js';
-import type { Target } from './targets.js';
+import type { Kind, Operation, ProviderResult, RequestSnapshot, Target } from './types.js';
 
 /** Business consumers supply transactional SQL; C4 owns transport, fencing, receipts and retries. */
 export interface StripeTestConsumer {

@@ -38,7 +38,7 @@ beforeEach(()=>{
  }));
 });
 afterEach(()=>{f.raw.close();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();});
-it('8400円の30%は2520円。支払台帳と席を結び、入金前は確定せず重複受信も1回だけ',async()=>{
+it('8400円の30%は2520円。入金確認で席を確定し、重複受信は処理済みを返す',async()=>{
  const response=await checkout();expect(response.status,await response.clone().text()).toBe(201);
  expect(await response.json()).toMatchObject({data:{payment:{amountTotal:8400,depositAmount:2520,balanceDue:5880,status:'pending'}}});
  expect(f.raw.prepare("SELECT status FROM rt_reservations WHERE id='res'").get()).toEqual({status:'pending'});
@@ -72,4 +72,157 @@ it('価格変更でも既存決済額は固定。人数・日時・コースの�
 it('保存時に一部返金が必要な割合・上限超過を拒否する',async()=>{
  expect((await call('/stores/store/policy',{expectedVersion:1,policy:{...policy,value:60}},'policy','PUT')).status).toBe(409);
  f.raw.exec("UPDATE rt_menu_items SET price=99999999 WHERE id='course'");expect((await checkout()).status).toBe(400);expect(fetch).not.toHaveBeenCalled();
+});
+it.each(['customer','no_show'])('期限後の%sは予約金2520円で打ち切り、追加請求しない',async kind=>{
+ const start=new Date(Date.now()+3600000).toISOString();
+ f.raw.prepare("UPDATE rt_reservations SET starts_at=?,ends_at=? WHERE id='res'").run(start,new Date(Date.parse(start)+7200000).toISOString());
+ expect((await checkout()).status).toBe(201);await paid();
+ if(kind==='no_show'){vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(Date.parse(start)+1000);}
+ expect((await call('/'+read().id+'/cancel',{expectedVersion:read().version,kind},'cancel')).status).toBe(200);
+ expect(read()).toMatchObject({status:'retained',refunded_amount:0});expect(()=>f.raw.exec("UPDATE rt_reservations SET status='confirmed' WHERE id='res'")).toThrow('restaurant_payment_operation_required');expect(fetch).toHaveBeenCalledTimes(2);
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM booking_charges').get()).toEqual({n:0});
+});
+it('店都合は期限後でも全額返金。現地精算の記録後は取消を停止',async()=>{
+ f.raw.prepare("UPDATE rt_reservations SET starts_at=?,ends_at=? WHERE id='res'").run(new Date(Date.now()+3600000).toISOString(),new Date(Date.now()+10800000).toISOString());
+ await checkout();await paid();
+ expect((await call('/'+read().id+'/cancel',{expectedVersion:read().version,kind:'store'},'cancel')).status).toBe(200);
+ expect(read().status).toBe('refund_required');
+ const b={expectedVersion:read().version,reason:'店都合',confirmed:true,confirmedIrreversible:true};
+ const r=await Promise.all([call('/'+read().id+'/refund',b,'refund-a'),call('/'+read().id+'/refund',b,'refund-b')]);
+ expect(r.filter(x=>x.status===200)).toHaveLength(1);expect(read().refunded_amount).toBe(2520);expect(fetch).toHaveBeenCalledTimes(3);
+});
+it('現地残額は記録だけ。再操作もStripeへ送らず、取消は停止',async()=>{
+ await checkout();await paid();f.raw.exec("UPDATE rt_reservations SET status='seated' WHERE id='res'");
+ const b={expectedVersion:read().version},p=read().id;
+ expect((await call('/'+p+'/onsite',b,'onsite')).status).toBe(200);expect((await call('/'+p+'/onsite',b,'onsite')).status).toBe(200);
+ expect((await call('/'+p+'/cancel',{expectedVersion:read().version,kind:'store'},'cancel')).status).toBe(409);
+ expect(f.raw.prepare('SELECT onsite_paid FROM restaurant_reservation_payments').get()).toEqual({onsite_paid:5880});expect(fetch).toHaveBeenCalledTimes(2);
+});
+it('税抜・未同意・他店・スタッフ・古い版は送信前に止める',async()=>{
+ expect((await call('/reservations/res/checkout',{expectedVersion:1,policyAccepted:false})).status).toBe(400);
+ expect((await call('/reservations/res/checkout',{expectedVersion:9,policyAccepted:true})).status).toBe(409);
+ expect((await gapCall(app(env,{...gapOwner,id:'s',role:'staff'}),root+'/reservations/res/checkout?account_id=a','POST',{})).status).toBe(403);
+ expect((await gapCall(app(),root+'/reservations/res/checkout?account_id=b','POST',{expectedVersion:1,policyAccepted:true})).status).toBe(404);
+ f.raw.exec("UPDATE rt_menu_items SET tax_mode='tax_excluded' WHERE id='course'");expect((await checkout()).status).toBe(409);expect(fetch).not.toHaveBeenCalled();
+});
+it.each(['amount_total','currency','customer'])('署名が正しくても%s不一致の入金は確定しない',async field=>{
+ await checkout();await paid('evt_bad',{[field]:field==='amount_total'?2521:'wrong'});
+ expect(read().status).toBe('pending');expect(f.raw.prepare("SELECT status FROM rt_reservations WHERE id='res'").get()).toEqual({status:'pending'});
+});
+it.each(['empty','occupied','closed'])('取り置き失効後の遅延入金: %s',async state=>{
+ await checkout();f.raw.exec("UPDATE rt_reservations SET hold_expires_at='2020-01-01' WHERE id='res'");
+ await expireRestaurantHolds(f.db,new Date().toISOString(),'store');expect(read().status).toBe('expired');
+ if(state==='occupied')f.raw.exec("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES('other','store','manual','別',4,'2027-12-25T10:00:00.000Z','2027-12-25T12:00:00.000Z','table','confirmed')");
+ if(state==='closed')f.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table'");
+ const r=await paid();expect(r.status,await r.clone().text()).toBe(200);
+ expect(read().status).toBe(state==='empty'?'paid':'refund_required');
+ if(state!=='empty'){
+  await recoverRestaurantPayments(f.db,env as never);await recoverRestaurantPayments(f.db,env as never);
+  expect(read()).toMatchObject({status:'refunded',refunded_amount:2520});expect(fetch).toHaveBeenCalledTimes(3);
+ }
+});
+it('失効通知の後の入金を処理し、逆順の失効通知は入金済みを戻さない',async()=>{
+ await checkout();expect((await paid('evt_expired',{},'checkout.session.expired')).status).toBe(200);
+ expect(read().status).toBe('expired');expect((await paid()).status).toBe(200);expect(read().status).toBe('paid');
+ await paid('evt_expired2',{},'checkout.session.expired');expect(read().status).toBe('paid');
+});
+it('接続・担当者権限の変更後は返金を外部送信しない',async()=>{
+ await checkout();await paid();await call('/'+read().id+'/cancel',{expectedVersion:read().version,kind:'store'},'cancel');
+ const b={expectedVersion:read().version,reason:'取消',confirmed:true,confirmedIrreversible:true};
+ f.raw.exec("UPDATE staff_members SET is_active=0 WHERE id='o'");expect((await call('/'+read().id+'/refund',b,'refund')).status).toBe(403);
+ f.raw.exec("UPDATE staff_members SET is_active=1 WHERE id='o'; UPDATE booking_payment_connections SET connected_at='2026-12-22' WHERE line_account_id='a'");
+ expect((await call('/'+read().id+'/refund',b,'refund')).status).toBe(409);expect(fetch).toHaveBeenCalledTimes(2);
+});
+it('遅延入金時にLINEの受付枠が減っていたら確定せず全額返金待ち',async()=>{
+ await checkout();f.raw.exec("INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity,line_capacity) VALUES('slot','store','2027-12-25T10:00:00.000Z',4,1)");
+ await paid();expect(read().status).toBe('refund_required');expect(f.raw.prepare("SELECT status FROM rt_reservations WHERE id='res'").get()).toEqual({status:'cancelled'});
+});
+it('配席リンクを後から変更した入金は予約を確定しない',async()=>{
+ await checkout();f.raw.exec("DELETE FROM rt_reservation_table_links WHERE reservation_id='res'");
+ await paid();expect(read().status).toBe('refund_required');
+});
+it('席の読取後の並行変更は受信確定batch全体を戻し、再受信で返金待ちにする',async()=>{
+ await checkout();const batch=f.db.batch.bind(f.db);let injected=false;
+ vi.spyOn(f.db,'batch').mockImplementation(async statements=>{
+  if(!injected&&statements.some(s=>String((s as unknown as {sql:string}).sql).includes('RESTAURANT_CAPACITY_CHANGED'))){injected=true;f.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table'");}
+  return batch(statements);
+ });
+ await paid();expect(injected).toBe(true);expect(read().status).toBe('pending');
+ expect((await paid()).status).toBe(200);expect(read().status).toBe('refund_required');
+});
+it('返金の外部成功後にDB保存が失敗しても再POSTせずGETで復旧',async()=>{
+ await checkout();await paid();await call('/'+read().id+'/cancel',{expectedVersion:read().version,kind:'store'},'cancel');
+ const b={expectedVersion:read().version,reason:'店都合',confirmed:true,confirmedIrreversible:true},original=vi.mocked(fetch).getMockImplementation()!;
+ let refund:unknown;
+ vi.mocked(fetch).mockImplementation(async(url,init)=>{
+  const response=await original(url,init);
+  if(String(url).endsWith('/refunds')){refund=await response.clone().json();f.raw.exec("CREATE TRIGGER fail_refund BEFORE UPDATE OF refunded_amount ON restaurant_reservation_payments BEGIN SELECT RAISE(ABORT,'injected'); END");}
+  return response;
+ });
+ const failed=await call('/'+read().id+'/refund',b,'refund');expect(await failed.json()).toMatchObject({data:{operation:{status:'unknown'}}});expect(read().status).toBe('refund_required');
+ const count=vi.mocked(fetch).mock.calls.length;await call('/'+read().id+'/refund',b,'refund');expect(fetch).toHaveBeenCalledTimes(count);
+ f.raw.exec('DROP TRIGGER fail_refund');vi.mocked(fetch).mockImplementation(async()=>Response.json({data:[refund],has_more:false}));
+ const op=f.raw.prepare("SELECT id FROM booking_stripe_test_operations WHERE kind='refund'").get() as {id:string};
+ expect((await call('/'+read().id+'/reconcile',{operationId:op.id},'read')).status).toBe(200);expect(read().status).toBe('refunded');
+ expect(vi.mocked(fetch).mock.calls.slice(count).every(c=>c[1]?.method==='GET')).toBe(true);
+});
+it.each(['deleted','anonymized','friend'])('予約の%s後は返金を止め、元の接続を勝手に読み替えない',async kind=>{
+ await checkout();await paid();await call('/'+read().id+'/cancel',{expectedVersion:read().version,kind:'store'},'cancel');
+ if(kind==='deleted')f.raw.exec("DELETE FROM rt_reservations WHERE id='res'");
+ if(kind==='anonymized')f.raw.exec("UPDATE rt_reservations SET customer_anonymized=1 WHERE id='res'");
+ if(kind==='friend')f.raw.exec("UPDATE friends SET line_user_id='Uchanged' WHERE id='f'");
+ await call('/'+read().id+'/refund',{expectedVersion:read().version,reason:'取消',confirmed:true,confirmedIrreversible:true},'refund');
+ expect(fetch).toHaveBeenCalledTimes(2);expect(read().refunded_amount).toBe(0);
+});
+it('設定は現在版で更新でき、同時保存の後勝ちは拒否する',async()=>{
+ const body={expectedVersion:1,policy:{...policy,value:25}};
+ const r=await Promise.all([call('/stores/store/policy',body,'save-a','PUT'),call('/stores/store/policy',body,'save-b','PUT')]);
+ expect(r.map(x=>x.status).sort()).toEqual([200,409]);
+ expect(f.raw.prepare('SELECT version FROM restaurant_payment_policies').get()).toEqual({version:2});
+});
+it('定額の保存中にコース価格が変われば設定を保存しない',async()=>{
+ const batch=f.db.batch.bind(f.db);let changed=false;
+ vi.spyOn(f.db,'batch').mockImplementation(async statements=>{
+  if(!changed){changed=true;f.raw.exec("UPDATE rt_menu_items SET price=1000 WHERE id='course'");}
+  return batch(statements);
+ });
+ expect((await call('/stores/store/policy',{expectedVersion:1,policy:{...policy,kind:'amount',value:2000}},'save','PUT')).status).toBe(409);
+ expect(f.raw.prepare('SELECT version FROM restaurant_payment_policies').get()).toEqual({version:1});
+});
+it.each(['unassigned','waitlist','closure'])('入金時に%sが席を消費していれば確定しない',async kind=>{
+ await checkout();f.raw.exec("UPDATE rt_reservations SET hold_expires_at='2020-01-01' WHERE id='res'");await expireRestaurantHolds(f.db,new Date().toISOString(),'store');
+ if(kind==='unassigned')f.raw.exec("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status) VALUES('other','store','manual','別',4,'2027-12-25T10:00:00.000Z','2027-12-25T12:00:00.000Z','confirmed')");
+ if(kind==='waitlist')f.raw.exec("INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,identity_key,status,table_id,hold_expires_at) VALUES('wait','store','2027-12-25T10:00:00.000Z','2027-12-25T12:00:00.000Z',4,'別','wait','invited','table','2027-12-25T09:00:00.000Z')");
+ if(kind==='closure')f.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,periods_json) VALUES('close','store','2027-12-25','2027-12-25',1,'temporary_closed',?)").run(JSON.stringify([{startsAt:'2027-12-25T10:00:00.000Z',endsAt:'2027-12-25T12:00:00.000Z'}]));
+ expect((await paid()).status).toBe(200);expect(read().status).toBe('refund_required');
+});
+it('返金失敗の再発行は元の外部失敗をGETで確かめ、別キーで一度だけ送る',async()=>{
+ await checkout();await paid();await call('/'+read().id+'/cancel',{expectedVersion:read().version,kind:'store'},'cancel');
+ const b={expectedVersion:read().version,reason:'店都合',confirmed:true,confirmedIrreversible:true},original=vi.mocked(fetch).getMockImplementation()!;
+ let failed:unknown;
+ vi.mocked(fetch).mockImplementation(async(url,init)=>{
+  const response=await original(url,init);
+  if(String(url).endsWith('/refunds')){failed={...await response.json() as Record<string,unknown>,status:'failed'};return Response.json(failed);}
+  return response;
+ });
+ await call('/'+read().id+'/refund',b,'refund-a');expect(read().status).toBe('refund_required');
+ vi.mocked(fetch).mockImplementation(async(url,init)=>init?.method==='GET'?Response.json(failed):original(url,init));
+ const retried=await call('/'+read().id+'/refund',b,'refund-b');expect(retried.status,await retried.clone().text()).toBe(200);expect(read().status).toBe('refunded');
+ expect(vi.mocked(fetch).mock.calls.filter(c=>c[1]?.method==='GET')).toHaveLength(1);
+ expect(vi.mocked(fetch).mock.calls.filter(c=>c[1]?.method==='POST'&&String(c[0]).endsWith('/refunds'))).toHaveLength(2);
+ const n=vi.mocked(fetch).mock.calls.length;await call('/'+read().id+'/refund',b,'refund-a');expect(fetch).toHaveBeenCalledTimes(n);
+});
+it('台帳の予約ID・店・金額・接続・要求の写しはSQLでも書き換えられない',async()=>{
+ await checkout();
+ for(const update of ["amount_total=8401","tenant_id='other'","reservation_id_history='other'","reservation_id='other'","hold_until='2030-01-01'","request_key='other'","policy_version=99"]){
+  expect(()=>f.raw.exec('UPDATE restaurant_reservation_payments SET '+update)).toThrow('restaurant_payment_snapshot_frozen');
+ }
+ expect(()=>f.raw.exec('UPDATE restaurant_reservation_payments SET refunded_amount=1')).toThrow();
+});
+it.each(['store','customer'])('%sの全額返金は回復処理でも一度だけ行い、権限を失った担当者からは送らない',async kind=>{
+ await checkout();await paid();await call('/'+read().id+'/cancel',{expectedVersion:read().version,kind},'cancel');
+ f.raw.exec("UPDATE staff_members SET is_active=0 WHERE id='o'");await recoverRestaurantPayments(f.db,env as never);expect(fetch).toHaveBeenCalledTimes(2);
+ f.raw.exec("UPDATE staff_members SET is_active=1 WHERE id='o'");
+ await recoverRestaurantPayments(f.db,env as never);await recoverRestaurantPayments(f.db,env as never);
+ expect(read()).toMatchObject({status:'refunded',refunded_amount:2520});expect(fetch).toHaveBeenCalledTimes(3);
 });

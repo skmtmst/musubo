@@ -1,7 +1,7 @@
 import {requirePaymentAmount} from './amounts.js';
 import { restaurantPaymentConsumer } from './consumers.js';
 import { GapError } from '../../../services/gap-common.js';
-import type { Kind,Operation,RequestSnapshot } from './types.js';
+import type { Kind,Operation,RequestSnapshot,Target } from './types.js';
 export async function scope(db:D1Database,account:string,friend:string){
  const row=await db.prepare(`SELECT a.tenant_id,c.provider_account_id,c.connected_at FROM line_accounts a
  JOIN tenants t ON t.id=a.tenant_id AND t.status='active'
@@ -15,7 +15,7 @@ export async function operationScope(db:D1Database,o:Operation){
  const s=await scope(db,o.line_account_id,o.friend_id);
  if(s.tenant_id!==o.tenant_id||s.provider_account_id!==o.connected_account||s.connected_at!==o.connection_identity)throw new GapError('stripe_test_connection_changed',409);
 }
-export interface Target {friend:string;amount:number;economicKey:string;snapshot:Partial<RequestSnapshot>;}
+export type { Target } from './types.js';
 export async function loadTarget(db:D1Database,account:string,kind:Kind,id:string,input:Record<string,unknown>):Promise<Target>{
  if(input.targetType==='restaurant_payment')return restaurantPaymentConsumer().load(db,account,kind,id,input);
  if(kind==='setup'){

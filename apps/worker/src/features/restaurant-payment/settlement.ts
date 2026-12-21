@@ -1,5 +1,6 @@
 import type { Operation,RequestSnapshot,ProviderResult } from '../booking/stripe-test/index.js';
 import { assertChanged } from './storage.js';
+import { waitlistLineCapacityAvailable } from '../../services/restaurant-inventory-schedule.js';
 import { restaurantSeatCapacity } from '../../services/restaurant-seat-capacity.js';
 import { readPayment } from './storage.js';
 export async function paymentResultStatements(db:D1Database,o:Operation,s:RequestSnapshot,v:ProviderResult):Promise<D1PreparedStatement[]>{
@@ -20,6 +21,7 @@ export async function paymentResultStatements(db:D1Database,o:Operation,s:Reques
  const snap=JSON.parse(p.reservation_snapshot_json) as {tableId:string|null;startsAt:string;endsAt:string;guestCount:number};
  const capacity=await restaurantSeatCapacity(db,p.store_id,snap.startsAt,snap.endsAt,p.reservation_id??'');
  const assigned=capacity.select({...snap});
+ const lineAvailable=await waitlistLineCapacityAvailable(db,p.store_id,snap,capacity.state);
  q.push(capacity.guard);
  q.push(db.prepare(`UPDATE restaurant_reservation_payments SET status='paid',payment_intent_id=?,version=version+1,updated_at=? WHERE id=? AND status IN('pending','expired','cancelled') AND refunded_amount=0 AND payment_intent_id IS NULL`).bind(v.paymentIntent!,now,o.target_id),assertChanged(db));
  q.push(db.prepare(`UPDATE rt_reservations AS r SET status='confirmed',hold_expires_at=NULL,confirmation_revision=confirmation_revision+1,customer_version=customer_version+1,updated_at=?
@@ -31,7 +33,9 @@ export async function paymentResultStatements(db:D1Database,o:Operation,s:Reques
  AND EXISTS(SELECT 1 FROM friends f WHERE f.id=? AND f.line_account_id=? AND f.line_user_id=r.line_uid)
  AND EXISTS(SELECT 1 FROM rt_stores t WHERE t.id=r.store_id AND t.status='active' AND t.line_account_id=?)
  AND (SELECT json_group_array(table_id) FROM (SELECT table_id FROM rt_reservation_table_links WHERE reservation_id=r.id ORDER BY table_id))=json_extract((SELECT reservation_snapshot_json FROM restaurant_reservation_payments WHERE id=?),'$.tableIds')
- AND ?=1`).bind(now,o.target_id,o.target_id,o.target_id,snap.startsAt,snap.endsAt,snap.guestCount,p.id,p.friend_id,p.line_account_id,p.line_account_id,p.id,Number(!!assigned)));
+ AND ?=1`).bind(now,o.target_id,o.target_id,o.target_id,snap.startsAt,snap.endsAt,snap.guestCount,p.id,p.friend_id,p.line_account_id,p.line_account_id,p.id,Number(!!assigned&&lineAvailable)));
  q.push(db.prepare(`UPDATE restaurant_reservation_payments SET status='refund_required',cancel_kind='seat_unavailable',version=version+1 WHERE id=? AND NOT EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=reservation_id AND r.status='confirmed')`).bind(o.target_id));
+ q.push(db.prepare(`UPDATE rt_reservations SET status='cancelled',hold_expires_at=NULL,confirmation_revision=confirmation_revision+1,customer_version=customer_version+1,updated_at=?
+ WHERE id=(SELECT reservation_id FROM restaurant_reservation_payments WHERE id=? AND status='refund_required' AND cancel_kind='seat_unavailable') AND status='pending'`).bind(now,o.target_id));
  return q;
 }
