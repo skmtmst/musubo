@@ -19,7 +19,7 @@ import { connectedGoogleProfile, googleOpeningDay } from '../services/restaurant
 import { primaryGoogleConnection } from '../services/google-connection-primary.js';
 import { validRestaurantDate, restaurantCivilTime } from '../services/restaurant-booking.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, adjustInventoryReservedCount, releaseLock } from './restaurant-test-definition.js';
+import { hasOrganizationSelector, requiredAccount, organizationFor, storeBelongsTo, acquireLock, releaseLock } from './restaurant-test-definition.js';
 import type { Context } from 'hono';
 import { readScopedInventoryDay } from './restaurant-test-inventory-allocation.js';
 
@@ -69,7 +69,6 @@ export const post__api_restaurant_test_inventory_generate_1 = async (c: Context<
     if ((batch[0].results[0] as {version:number} | undefined)?.version !== body.expectedHoursVersion
       || Number((batch[1].results[0] as {total:number}).total) < allocation.reduce<number>((a,n)=>a+Number(n),0)) return c.json({success:false,error:'営業時間または卓が変わりました。読み直してください'},409);
     const results = batch.slice(2);
-    await adjustInventoryReservedCount(db, body.storeId, '', 0);
     return c.json({ success: true, data: { generated: results.reduce((sum,r)=>sum+r.meta.changes,0), slotCount: new Set(starts).size, slotMinutes: 30 } });
   } finally { await releaseLock(db,key,owner); }
 };

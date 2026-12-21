@@ -37,7 +37,7 @@ export const use__api_restaurant_test__1 = async (c: Context<Env, "/api/restaura
  const organization=await organizationFor(c);if(!organization)return;
  const dirty=await dbFor(c.env).prepare(`SELECT q.store_id FROM rt_inventory_rule_queue q JOIN rt_stores s ON s.id=q.store_id
  WHERE s.organization_id=? AND (? IS NULL OR s.id=?) LIMIT 100`).bind(organization.id,organization.scopedStoreId,organization.scopedStoreId).all<{store_id:string}>();
- for(const row of dirty.results)try {await reconcileRestaurantInventory(c.env,row.store_id);}catch {logger.error("restaurant_test_organization.reconcile_inventory_failed");}
+ for(const row of dirty.results)try {await reconcileRestaurantInventory(c.env,row.store_id,c.get('restaurantInventoryInsert')?.storeId===row.store_id?c.get('restaurantInventoryInsert')?.reservationId:undefined);}catch {logger.error("restaurant_test_organization.reconcile_inventory_failed");}
 };
 
 export const onError_route_2 = (error: Error, c: Context<Env>) => {
