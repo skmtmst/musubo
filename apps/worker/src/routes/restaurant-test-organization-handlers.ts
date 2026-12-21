@@ -41,6 +41,7 @@ export const use__api_restaurant_test__1 = async (c: Context<Env, "/api/restaura
 };
 
 export const onError_route_2 = (error: Error, c: Context<Env>) => {
+  if(String(error).includes('restaurant_payment_operation_required')) return c.json({success:false,error:'予約金のお支払いから取消・無断の処理をしてください',code:'restaurant_payment_operation_required'},409);
   if (/followup_approval_version_conflict|edit_restaurant_followup_in_common_scenario/.test(String(error))) return c.json({success:false,error:'version_conflict',message:'共通シナリオの最新の版を読み直してください'},409);
   if (/departure_requires_visit|undo_departure_first/.test(String(error))) return c.json({success:false,error:'来店・退店の記録を確認してください'},409);
   if (String(error).includes('closure_conflict')) return c.json({ success: false, error: 'closure_conflict', code: 'closure_conflict', reason: '臨時休業・貸切の日時と卓に重なるため受付できません' }, 409);

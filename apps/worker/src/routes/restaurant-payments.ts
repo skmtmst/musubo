@@ -1,3 +1,4 @@
+import { restaurantEffectivelyEnabledForAccount } from '../services/tenant-features.js';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { gapAccount,gapWrite,gapBody,gapKey,gapVersion,GapError } from '../services/gap-common.js';
@@ -11,7 +12,7 @@ import { workflowJson } from '@line-crm/db';
 export const restaurantPayments=new Hono<Env>();
 const base='/api/restaurant-test/payments';
 restaurantPayments.onError((e,c)=>c.json({success:false,error:e instanceof GapError?e.code:'restaurant_payment_conflict'},e instanceof GapError?e.status:409));
-restaurantPayments.use(base+'/*',async(c,next)=>{requireRestaurantPaymentTest(c.env);if(c.req.method!=='GET'){gapWrite(c,{admin:true});if(!['owner','admin'].includes(c.get('staff').role))throw new GapError('forbidden',403);}await next();});
+restaurantPayments.use(base+'/*',async(c,next)=>{requireRestaurantPaymentTest(c.env);if(!await restaurantEffectivelyEnabledForAccount(c,await gapAccount(c)))throw new GapError('not_found',404);if(c.req.method!=='GET'){gapWrite(c,{admin:true});if(!['owner','admin'].includes(c.get('staff').role))throw new GapError('forbidden',403);}await next();});
 restaurantPayments.put(base+'/stores/:storeId/policy',async c=>{
  const account=await gapAccount(c),actor=c.get('staff');await requireAccountAdmin(c.env.DB,account,actor.id);const b=await gapBody(c),version=gapVersion(b.expectedVersion),p=paymentPolicy(b.policy);
  if(Object.keys(b).some(k=>!['expectedVersion','policy','courseId'].includes(k))||b.courseId!==undefined&&typeof b.courseId!=='string')throw new GapError('invalid_body');

@@ -20,3 +20,5 @@ export const setupCard=(a:StripeTestAction)=>execute('setup',a);
 export const charge=(a:StripeTestAction)=>execute('charge',a);
 export const refund=(a:StripeTestAction)=>execute('refund',a);
 export { requireAccountAdmin } from './admin.js';
+
+export { operationScope } from './targets.js';

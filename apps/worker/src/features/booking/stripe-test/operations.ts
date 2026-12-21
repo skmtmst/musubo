@@ -1,6 +1,6 @@
 import { restaurantPaymentConsumer } from './consumers.js';
 import {retireOperation} from './retirement.js';
-import {requireAdmin,requireAccountAdmin} from './admin.js';
+import {requireAdmin,requireAccountAdmin,accountAdminFence} from './admin.js';
 import { getWorkflowStep, workflowJson } from '@line-crm/db';
 import { GapError } from '../../../services/gap-common.js';
 import { connectHash } from '../booking-stripe-connect.js';
@@ -35,8 +35,10 @@ async function perform(db:D1Database,env:StripeTestEnv,o:Operation,s:RequestSnap
 }
 async function save(db:D1Database,account:string,kind:Kind,id:string,key:string,input:Record<string,unknown>,s:RequestSnapshot,friend:string,amount:number,economic:string){
  const c=await scope(db,account,friend),now=new Date().toISOString(),op=crypto.randomUUID();
- await db.prepare(`INSERT INTO booking_stripe_test_operations(id,line_account_id,tenant_id,friend_id,connected_account,connection_identity,kind,target_id,economic_key,request_key,request_json,amount,created_at,updated_at)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`).bind(op,account,c.tenant_id,friend,c.provider_account_id,c.connected_at,kind,id,economic,key,workflowJson({...s,request:input}),amount,now,now).run();
+ const candidate={id:op,line_account_id:account,tenant_id:c.tenant_id,friend_id:friend,connected_account:c.provider_account_id,connection_identity:c.connected_at,kind,target_id:id,amount} as Operation;
+ if(s.targetType==='restaurant_payment'&&!await restaurantPaymentConsumer().authorize(db,candidate,s))throw new GapError('stripe_test_admin_required',403);
+ try{await db.batch([accountAdminFence(db,account,s.actorId),...(s.targetType==='restaurant_payment'?restaurantPaymentConsumer().authorizeStatements(db,candidate,s):[]),db.prepare(`INSERT INTO booking_stripe_test_operations(id,line_account_id,tenant_id,friend_id,connected_account,connection_identity,kind,target_id,economic_key,request_key,request_json,amount,created_at,updated_at)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`).bind(op,account,c.tenant_id,friend,c.provider_account_id,c.connected_at,kind,id,economic,key,workflowJson({...s,request:input}),amount,now,now)]);}catch(error){if(String(error).includes('malformed JSON'))throw new GapError('stripe_test_operation_held',409);throw error;}
  const row=await db.prepare('SELECT * FROM booking_stripe_test_operations WHERE line_account_id=? AND kind=? AND target_id=? AND active_slot=1').bind(account,kind,id).first<Operation>();
  const saved=row?JSON.parse(row.request_json) as RequestSnapshot & {request:Record<string,unknown>}:null;
  if(!row||row.request_key!==key||workflowJson(saved?.request)!==workflowJson(input)||saved?.actorId!==s.actorId

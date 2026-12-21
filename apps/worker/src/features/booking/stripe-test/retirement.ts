@@ -1,3 +1,4 @@
+import { retireUnsentRestaurantRefund } from './unsent-retirement.js';
 import {getWorkflowStep,workflowJson} from '@line-crm/db';
 import { restaurantPaymentConsumer } from './consumers.js';
 import {GapError} from '../../../services/gap-common.js';
@@ -54,8 +55,9 @@ async function terminalProof(db:D1Database,env:StripeTestEnv,o:Operation,s:Reque
 /** A new monetary key is allowed only after a read proves the old provider object cannot collect money. */
 export async function retireOperation(db:D1Database,env:StripeTestEnv,o:Operation,input:Record<string,unknown>,actor:string):Promise<number|undefined>{
  await operationScope(db,o);await requireAdmin(db,o.tenant_id,actor);
- if(!['failed','expired','canceled'].includes(o.status)||o.active_slot!==1)throw hold();
  const s=JSON.parse(o.request_json) as RequestSnapshot,charge=o.kind==='charge';
+ if(o.kind==='refund'&&s.targetType==='restaurant_payment'&&o.status==='pending'){await retireUnsentRestaurantRefund(db,o,s,input,actor);return undefined;}
+ if(!['failed','expired','canceled'].includes(o.status)||o.active_slot!==1)throw hold();
  if(o.kind!=='setup'&&s.targetType!=='restaurant_payment'){
   const row=await db.prepare(charge?'SELECT version revision FROM booking_charges WHERE id=? AND line_account_id=?':'SELECT confirmation_revision revision FROM booking_payments WHERE id=? AND line_account_id=?')
    .bind(o.target_id,o.line_account_id).first<{revision:number}>();
@@ -68,7 +70,7 @@ export async function retireOperation(db:D1Database,env:StripeTestEnv,o:Operatio
  await terminalProof(db,env,o,s,actor);
  const q=[scopeFence(db,o),adminFence(db,o.tenant_id,actor),db.prepare(`SELECT json(CASE WHEN EXISTS(
   SELECT 1 FROM booking_stripe_test_operations WHERE id=? AND active_slot=1 AND status IN('failed','expired','canceled')) THEN 'true' ELSE 'stripe_test_retire_conflict' END)`).bind(o.id)];
- if(s.targetType==='restaurant_payment')q.push(...restaurantPaymentConsumer().retire(db,o,s,input));
+ if(s.targetType==='restaurant_payment')q.push(...restaurantPaymentConsumer().retire(db,o,s,input,actor));
  else if(charge){
   if(!Number.isSafeInteger(s.chargeTotal))throw hold();
   q.push(db.prepare(`UPDATE booking_charges SET status='pending',amount=?,stripe_payment_intent_id=NULL,source_operation_id=NULL,idempotency_key=NULL,version=version+1

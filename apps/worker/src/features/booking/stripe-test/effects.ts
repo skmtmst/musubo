@@ -1,4 +1,4 @@
-import {adminFence} from './admin.js';
+import {accountAdminFence} from './admin.js';
 import { restaurantPaymentConsumer } from './consumers.js';
 import { paidBookingPaymentStatements } from '../booking-payment-recovery.js';
 import { prepareBookingStripeBinding, type BookingStripeBinding } from '../booking-stripe-webhooks/index.js';
@@ -6,7 +6,7 @@ import { scopeFence } from './targets.js';
 import type { Operation,ProviderResult,RequestSnapshot } from './types.js';
 const checkChanges=(db:D1Database)=>db.prepare("SELECT json(CASE WHEN changes()=1 THEN 'true' ELSE 'stripe_test_business_conflict' END)");
 export function startStatements(db:D1Database,o:Operation,s:RequestSnapshot):D1PreparedStatement[]{
- const now=new Date().toISOString(),q=[scopeFence(db,o),adminFence(db,o.tenant_id,s.actorId)];
+ const now=new Date().toISOString(),q=[scopeFence(db,o),accountAdminFence(db,o.line_account_id,s.actorId)];
  if(s.targetType==='restaurant_payment'){
   q.push(...restaurantPaymentConsumer().start(db,o,s));
  }else if(o.kind==='charge'){
@@ -27,7 +27,7 @@ export function startStatements(db:D1Database,o:Operation,s:RequestSnapshot):D1P
   `SELECT json(CASE WHEN EXISTS(SELECT 1 FROM booking_payments WHERE id=? AND line_account_id=? AND status='paid' AND refunded_amount=0 AND confirmation_revision=?) THEN 'true' ELSE 'stripe_test_refund_conflict' END)`)
   .bind(o.target_id,o.line_account_id,s.expectedVersion));
  }
- q.push(db.prepare("UPDATE booking_stripe_test_operations SET status='processing',updated_at=? WHERE id=? AND status='pending'").bind(now,o.id),checkChanges(db));return q;
+ q.push(db.prepare("UPDATE booking_stripe_test_operations SET status='processing',updated_at=? WHERE id=? AND status='pending' AND active_slot=1").bind(now,o.id),checkChanges(db));return q;
 }
 export async function resultStatements(db:D1Database,o:Operation,s:RequestSnapshot,v:ProviderResult):Promise<D1PreparedStatement[]>{
  if(s.targetType==='restaurant_payment')return restaurantResultStatements(db,o,s,v);

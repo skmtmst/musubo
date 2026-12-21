@@ -21,7 +21,7 @@ async function paid(event='evt_paid',change:Record<string,unknown>={},type='chec
  return app().request('/api/booking/stripe-test/webhook',{method:'POST',body:raw,headers:{'stripe-signature':`t=${t},v1=${createHmac('sha256','whsec_fixture').update(t+'.'+raw).digest('hex')}`}});
 }
 beforeEach(()=>{
- f=gapFixture();
+ f=gapFixture();f.raw.exec("UPDATE tenants SET feature_packs='[\"restaurant\"]' WHERE id='t'");
  f.raw.exec(`INSERT INTO rt_organizations(id,account_id,name) VALUES('org','a','店');
  INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','店','s','a');
  INSERT INTO rt_tables(id,store_id,code,label,seat_type,max_capacity) VALUES('table','store','t','卓','table',4);
