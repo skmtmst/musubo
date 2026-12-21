@@ -788,3 +788,9 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
 
 /* 頭の下の区切り線（headerDivider）。下の操作段の線と同じ色・太さで、窓の端から端まで引く。 */
 html:root .panel[data-header-divider]:not([data-design-header-padding]):not([data-design-header-height]):not([data-layout]):not([data-design-layout]) > .headerRow { padding-block-end: 20px; box-shadow: 0 1px 0 var(--color-hairline); }
+
+/* 同じ見本を保ったままネイティブの最前面へ出す。iframeを複製・移動しない。 */
+.inlinePreview { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; }
+.inlinePreview::backdrop { background: transparent; }
+.inlinePreview[data-inline], .inlinePreview[data-inline] > .overlay, .inlinePreview[data-inline] > .overlay > .panel, .inlinePreview[data-inline] [data-dialog-content] { display: contents; }
+.inlinePreview[data-inline] .headerRow, .inlinePreview[data-inline] [data-window-actions] { display: none; }

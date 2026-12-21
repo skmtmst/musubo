@@ -7,7 +7,7 @@ import CustomerLookPreview from './customer-look-preview'
 import {ApiError} from '@/lib/api'
 const api=vi.hoisted(()=>({cards:vi.fn()}))
 vi.mock('@/lib/visit-stamps-api',()=>({visitStampsApi:api}))
-vi.mock('@/hooks/use-account-style',()=>({useAccountStyle:()=>({data:null})}))
+vi.mock('@/hooks/use-account-style',()=>({useAccountStyle:()=>({data:{style:'salon'},status:'ready',stale:false,reload:vi.fn()})}))
 const card=(accountId:string,slots:number):VisitStampCard=>({id:accountId,name:`${accountId}のカード`,accountIds:[accountId],expectedVersion:1,version:1,active:true,settings:{mode:'visit',amountUnit:100,maxPerVisit:1,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],slotCount:slots,rewards:[{id:'reward',name:'特典',stamps:slots}]}})
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-06T00:00:00Z'));api.cards.mockResolvedValue({success:true,data:[card('a',10),card('b',4)]})})
 afterEach(()=>{cleanup();vi.useRealTimers();vi.clearAllMocks()})

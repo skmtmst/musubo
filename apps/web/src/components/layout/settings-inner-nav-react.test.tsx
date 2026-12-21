@@ -147,13 +147,14 @@ describe('★V8 設定の中のメニュー', () => {
     expect(view.getByRole('link', { name: '機能設定' })).toBeTruthy()
   })
 
-  // 予約サイト・グルメ媒体はメニューに出さず（状態と操作は予約経路の連携で見る）、デリバリー連携は残す
-  it('検証環境でもメニューには予約サイト・グルメ媒体を出さず、デリバリー連携へ進める', async () => {
+  // 飲食店の設定どうしを往復でき、現在地だけを選択表示する。
+  it.each(['/settings/customer-look', '/settings', '/settings/sns', '/settings/delivery'])('飲食店は %s の設定メニューから予約サイト・グルメ媒体へ進める', async (pathname) => {
+    fixture.pathname = pathname
     fixture.style = 'restaurant'
     vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'true')
     const view = render(<SettingsInnerNav />)
     await waitFor(() => expect(fixture.visibility).toHaveBeenCalled())
-    expect(view.queryByRole('link', { name: '予約サイト・グルメ媒体' })).toBeNull()
+    expect(view.getByRole('link', { name: '予約サイト・グルメ媒体' }).getAttribute('href')).toBe('/settings/booking-media')
     const delivery = view.getByRole('link', { name: 'デリバリー連携' })
     expect(delivery.getAttribute('href')).toBe('/settings/delivery')
     expect(view.getAllByRole('link').slice(-1)).toEqual([delivery])
