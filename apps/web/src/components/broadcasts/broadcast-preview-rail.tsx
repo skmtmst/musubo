@@ -47,6 +47,8 @@ type BroadcastPreviewRailContext = {
   previewOpen: boolean
   previewToggleRef: RefObject<HTMLButtonElement | null>
   publishedActions: { versionId: string; name: string; version: number; }[]
+  senderName?: string
+  senderIconUrl?: string
   saving: boolean
   scheduledLabel: string | null
   selectedAccount: AccountWithStats | null
@@ -58,7 +60,7 @@ type BroadcastPreviewRailContext = {
   tokenNames?: InsertTokenNames
 }
 
-export function BroadcastPreviewRail({ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, reviewKey, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason, tokenNames }: BroadcastPreviewRailContext) {
+export function BroadcastPreviewRail({ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, reviewKey, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, senderName, senderIconUrl, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason, tokenNames }: BroadcastPreviewRailContext) {
   const loadedTokenNames = useInsertTokenNames(tokenNames ? null : (selectedAccount?.id ?? null))
   const effectiveTokenNames = tokenNames ?? loadedTokenNames
   const review = usePreviewReview(reviewKey, ab.hasB, previewConfirmed, setPreviewConfirmed)
@@ -83,7 +85,7 @@ export function BroadcastPreviewRail({ ab, afterActionVersionId, audienceDisplay
   const people = (value: number | null | undefined) => (value === null || value === undefined ? null : `${formatNumber(value)} 人`)
   const messagePreview = (compact: boolean) => <div className={styles.phonePreview}>
           <LinePreview compact={compact} accountName={selectedAccount?.name} note="実際のLINE表示に近い確認用プレビューです。" caption={deliveryCaption} empty={emptyMessage ? '左でメッセージを入れると、ここに出ます' : false}>
-            <div className="flex flex-col gap-3 text-ink">{previewBubbles.map((bubble) => <BubblePreview key={bubble.id} bubble={bubble} accountName={selectedAccount?.name} composer={currentStep === 'message'} time={scheduledLabel?.match(/\b\d{2}:\d{2}\b/)?.[0]} tokenNames={effectiveTokenNames} />)}<LinePreviewButtons buttons={messageButtons} time={scheduledLabel?.match(/\b\d{2}:\d{2}\b/)?.[0]} tokenNames={effectiveTokenNames} /></div>
+            <div className="flex flex-col gap-3 text-ink">{previewBubbles.map((bubble) => <BubblePreview key={bubble.id} bubble={bubble} senderIconUrl={senderIconUrl} accountName={senderName??selectedAccount?.name} composer={currentStep === 'message'} time={scheduledLabel?.match(/\b\d{2}:\d{2}\b/)?.[0]} tokenNames={effectiveTokenNames} />)}<LinePreviewButtons buttons={messageButtons} time={scheduledLabel?.match(/\b\d{2}:\d{2}\b/)?.[0]} tokenNames={effectiveTokenNames} /></div>
           </LinePreview>
           <p className={styles.previewCaption}>PC の LINE では見え方が少し変わります</p>
         </div>

@@ -15,30 +15,37 @@ import { lineSenderApi } from '@/lib/api/helpers/gap1'
 import styles from './sender-select.module.css'
 import Notice from './notice'
 
-export default function SenderSelect({ accountId, value, onChange, disabled }: {
+export default function SenderSelect({ accountId, value, onChange, disabled, preservedSender, onResolved, layout = 'composer' }: {
   accountId: string | null
   /** 選んだ送り手の ID。空は「店の名前（送り手なし）」。 */
   value: string
   onChange: (senderId: string) => void
+  layout?: 'composer' | 'field'
+  preservedSender?: {id:string;name:string;iconUrl?:string} | null
+  onResolved?: (sender:{name:string;iconUrl?:string}|null)=>void
   disabled?: boolean
 }) {
   const { value: senders, setValue: setSenders } = useListSnapshot<LineSender[] | null>(accountId ?? '', null)
   const { value: failed, setValue: setFailed } = useListSnapshot(accountId ?? '', false)
-  const latest = useRef({ value, onChange }); latest.current = { value, onChange }
+  const latest = useRef({ value, onChange, preservedSender, onResolved }); latest.current = { value, onChange, preservedSender, onResolved }
   useEffect(() => {
     let alive = true
     setSenders(null)
     if (!accountId) return
     void lineSenderApi.list(accountId)
-      .then((res) => { if (!alive) return; setFailed(!res.success); const rows = res.success ? res.data.filter(row => row.status === 'active') : []; setSenders(rows); if (latest.current.value && !rows.some(row => row.id === latest.current.value)) latest.current.onChange('') })
-      .catch(() => { if (alive) { setFailed(true); setSenders([]); if (latest.current.value) latest.current.onChange('') } })
+      .then((res) => { if (!alive) return; setFailed(!res.success); const rows = res.success ? res.data.filter(row => row.status === 'active') : []; setSenders(rows); if (latest.current.value && !rows.some(row => row.id === latest.current.value) && latest.current.preservedSender?.id!==latest.current.value) latest.current.onChange('') })
+      .catch(() => { if (alive) { setFailed(true); setSenders([]); if (latest.current.value && latest.current.preservedSender?.id!==latest.current.value) latest.current.onChange('') } })
     return () => { alive = false }
   }, [accountId, setSenders, setFailed])
+  useEffect(()=>{
+    const sender=preservedSender?.id===value?preservedSender:senders?.find(row=>row.id===value)??null
+    latest.current.onResolved?.(sender?{name:sender.name,...(sender.iconUrl?{iconUrl:sender.iconUrl}:{})}:null)
+  },[senders,value,preservedSender?.id,preservedSender?.name,preservedSender?.iconUrl])
   // 送り手が 1 人もいない店には出さない（足すのはアカウントの詳細）。
   if (!senders) return null
-  const name = value ? senders.find(sender => sender.id === value)?.name ?? '送り手を選び直してください' : '店の名前'
+  const name = value ? (preservedSender?.id===value?preservedSender.name:senders.find(sender => sender.id === value)?.name) ?? '送り手を選び直してください' : '店の名前'
   return (
-    <div className={styles.root}>{senders.length > 0 ? <EntitySelect
+    <div className={styles.root} data-layout={layout}>{senders.length > 0 || preservedSender ? <EntitySelect
       size="full"
       aria-label="送り手を選ぶ"
       value={value}
@@ -46,8 +53,9 @@ export default function SenderSelect({ accountId, value, onChange, disabled }: {
       onChange={onChange}
       options={[
         { value: '', label: '店の名前' },
-        ...senders.map((sender) => ({ value: sender.id, label: sender.visibility === 'owner_only' ? `${sender.name}（自分の送り手）` : sender.name })),
+        ...(preservedSender&&!senders.some(row=>row.id===preservedSender.id)?[{value:preservedSender.id,label:`${preservedSender.name}（保存した送り手）`}]:[]),
+        ...senders.map((sender) => ({ value: sender.id, label: preservedSender?.id===sender.id?`${preservedSender.name}（保存した送り手）`:sender.visibility === 'owner_only' ? `${sender.name}（自分の送り手）` : sender.name })),
       ]}
-    /> : null}<p className={styles.name}>お客さまに表示する名前：<output aria-label="お客さまに表示する送り手">{name}</output></p>{failed ? <Notice tone="warn" message="送り手を読み込めませんでした。店の名前で送信します。" /> : null}</div>
+    /> : null}<p className={styles.name}>お客さまに表示する名前：<output aria-label="お客さまに表示する送り手">{name}</output></p>{failed ? <Notice tone="warn" message={preservedSender?"送り手の一覧を読み込めませんでした。保存した送り手で送ります。":"送り手を読み込めませんでした。店の名前で送信します。"} /> : null}</div>
   )
 }

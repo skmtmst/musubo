@@ -1,4 +1,5 @@
 'use client'
+import { useOpsStatusVisible as useIsImpersonating } from '@/lib/ops-status-access'
 import { knownValue } from '@/lib/known-value'
 
 import TextLink from '@/components/shared/text-link'
@@ -182,6 +183,7 @@ export default function BroadcastDetail({
   const tokenNames = useInsertTokenNames(needsTokenNames ? (broadcast.lineAccountId ?? broadcast.accountIds?.[0] ?? null) : null)
   const canExport = useFeatureAccess('broadcasts', 'export')
   const router = useRouter()
+  const impersonating = useIsImpersonating()
   const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast)
   /* G1：A/B の配信は状態を分けて札に出す（試し中・選んでください・残りへ送信中・送信済み）。 */
   const hasDeliveryStarted = ['sending', 'sent'].includes(broadcast.status)
@@ -277,6 +279,18 @@ export default function BroadcastDetail({
   }
 
   /* 「…」の中身はすべて変える操作。閲覧のみには「…」ごと置かない。 */
+  const correctionKey = useRef<{id:string;key:string}|null>(null)
+  const [correctionError,setCorrectionError]=useState('')
+  const [correctionBusy,setCorrectionBusy]=useState(false)
+  const makeCorrection=async()=>{
+    if(correctionBusy||!canEdit)return
+    const ticket=broadcastScope.current.generation
+    if(correctionKey.current?.id!==broadcast.id)correctionKey.current={id:broadcast.id,key:crypto.randomUUID()}
+    setCorrectionBusy(true);setCorrectionError('')
+    try{const result=await api.broadcasts.correction(broadcast.id,correctionKey.current.key);if(ticket!==broadcastScope.current.generation)return;if(!result.success)throw new Error();router.push(`/broadcasts/new?draft=${encodeURIComponent(result.data.broadcastId)}&step=message`)}
+    catch{if(ticket===broadcastScope.current.generation)setCorrectionError('訂正の下書きを作れませんでした。もう一度お試しください。')}
+    finally{if(ticket===broadcastScope.current.generation)setCorrectionBusy(false)}
+  }
   const menuItems: ActionMenuItem[] = [
     {
       id: 'duplicate',
@@ -286,6 +300,7 @@ export default function BroadcastDetail({
       href: duplicateHref, onSelect: () => router.push(duplicateHref),
     },
   ]
+  if(isSent&&!broadcast.hqRunId&&!impersonating)menuItems.push({id:'correction',label:correctionBusy?'下書きを作っています…':'訂正を送る',disabled:correctionBusy,onSelect:()=>{void makeCorrection()}})
   if (isScheduled) {
     menuItems.push({
       id: 'cancel-reservation',
@@ -316,7 +331,7 @@ export default function BroadcastDetail({
             ? <DraftStepRail broadcastId={broadcast.id} draftStep={broadcast.draftStep} canEdit={canEdit} />
             : <DeliveryRail broadcast={broadcast} approvalInvolved={approvalInvolved(broadcast, approval.state)} abWaiting={abResult.result?.status === 'undecided' || abResult.result?.status === 'testing'} />}</>}
         titleAccessory={<StatusBadge tone={badgeTone ?? 'neutral'}>{statusLabel}</StatusBadge>}
-        actions={<>{canEdit ? (
+        actions={<>{broadcast.correctionCount ? <StatusBadge tone="info">訂正あり</StatusBadge> : null}{correctionError ? <Notice tone="danger" message={correctionError} /> : null}{canEdit ? (
             <>
               <RowMenu
                 label={`配信「${broadcast.title}」の操作`}

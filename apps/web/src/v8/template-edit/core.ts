@@ -83,6 +83,7 @@ export function templateSaveGuard(binding: TemplateAccountBinding): string | nul
 }
 
 export interface TemplateDraft {
+  senderId?: string | null;
   name: string
   category: string
   folderId: string | null
@@ -115,6 +116,7 @@ export async function saveTemplateEdit(input: TemplateSaveInput): Promise<Templa
   const blocked = validateTemplateSave(input)
   if (blocked) return { ok: false, error: blocked }
   const payload = {
+    ...(input.senderId===undefined?{}:{senderId:input.senderId}),
     name: input.name.trim(),
     category: input.category,
     messageType: input.messageType,
@@ -212,6 +214,7 @@ export function newTemplateEditorState(templateId: string | null, visual: boolea
 
 export function draftFromDetail(data: TemplateDetailData): TemplateDraft {
   return {
+    senderId:data.senderId,
     name: data.name,
     category: data.category ?? '',
     folderId: data.folderId ?? null,

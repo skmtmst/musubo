@@ -1,4 +1,5 @@
 'use client'
+import SenderSelect from '@/components/shared/sender-select'
 import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
@@ -630,6 +631,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
           <>
             {host?.notice}
             {messageType === 'flex' || messageType === 'image' ? <Notice tone="warn" message={LEGACY_MESSAGE_NOTICE} /> : null}
+            {!host&&canMutate ? <SenderSelect layout="field" accountId={editorAccountId} value={editor.draft.senderId??''} onChange={senderId=>setEditor(prev=>({...prev,draft:{...prev.draft,senderId}}))} /> : null}
             {error || loadFailed ? <Notice tone="danger" >{loadFailed ? TEMPLATE_LOAD_FAILED_MESSAGE : error}</Notice> : null}
             {exampleNote && !id ? <p role="status" className={styles.error}>{exampleNote}</p> : null}
             <ValidationSummary problems={fields.listProblems()} onFocusFirst={fields.focusFirst} minProblems={2} />

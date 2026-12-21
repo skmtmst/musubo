@@ -23,6 +23,7 @@ import { IRREVERSIBLE_BROADCAST_HEADERS } from '../transport/confirmation'
 
 export const broadcastsMethods = {
   broadcasts: {
+    correction: (id:string,key:string) => fetchApi<ApiResponse<{broadcastId:string}>>(`/api/broadcasts/${id}/correction`,{method:'POST',headers:{'Idempotency-Key':key}}),
     notificationSettings: (lineAccountId: string) =>
       fetchApi<ApiResponse<{ version: number; started: boolean; completed: boolean; failed: boolean; displayText: string }>>(
         `/api/broadcasts/notification-settings?lineAccountId=${encodeURIComponent(lineAccountId)}`,
@@ -86,6 +87,7 @@ export const broadcastsMethods = {
      * 送信は何もしない。
      */
     preflight: (data: {
+      broadcastId?: string
       targetType: string
       targetTagId?: string | null
       lineAccountId?: string | null
@@ -104,6 +106,7 @@ export const broadcastsMethods = {
     update: (
       id: string,
       data: {
+        senderId?: string | null
         title?: string
         messageType?: LineMessageType
         messageContent?: string
