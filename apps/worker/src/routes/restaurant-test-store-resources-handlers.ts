@@ -698,9 +698,9 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
   const storeId = c.req.query('storeId') || '';
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
   const db = dbFor(c.env, storeId);
+  const restrictPii = shouldRestrictRestaurantReservationPii(c);
   const reservationId = c.req.query('reservationId')?.trim() || '';
-  let lineUid = c.req.query('lineUid')?.trim() || '';
-  const rawPhone = (c.req.query('phone') ?? '').trim();
+  let lineUid = '';
   let phone = '';
   const unavailable = () => c.json({ success: true, data: { visitCount: null, visits: [], unavailable: true } });
 
@@ -713,36 +713,23 @@ export const get__api_restaurant_test_customers_history_25 = async (c: Context<E
     lineUid = target.line_uid?.trim() || '';
     if (!lineUid && target.customer_phone) {
       const normalized = normalizePhone(target.customer_phone);
-      phone = /^0\d{9,10}$/.test(normalized) ? normalized : '';
+      phone = target.customer_phone.length <= 50 && /^0\d{9,10}$/.test(normalized) ? normalized : '';
     }
     if (!lineUid && !phone) return unavailable();
-  } else if (!lineUid && /\*/.test(rawPhone)) {
-    const maskMatch = /^(0\d{1,2})-\*{4}-(\d{4})$/.exec(rawPhone);
-    if (!maskMatch) return unavailable();
-    const [, prefix, suffix] = maskMatch;
-    const expectedLen = prefix.length + 8;
-    const candidates = await db
-      .prepare(
-        `SELECT DISTINCT ${customerPhoneSql} AS norm_phone
-         FROM rt_reservations
-         WHERE store_id = ? AND customer_phone IS NOT NULL
-           AND LENGTH(${customerPhoneSql}) = ?
-           AND SUBSTR(${customerPhoneSql}, 1, ?) = ?
-           AND SUBSTR(${customerPhoneSql}, -4) = ?
-         LIMIT 2`,
-      )
-      .bind(storeId, expectedLen, prefix.length, prefix, suffix)
-      .all<{ norm_phone: string }>();
-    const matched = candidates.results
-      .map((row) => row.norm_phone)
-      .filter((p) => /^0\d{9,10}$/.test(p) && maskPhone(p) === rawPhone);
-    if (matched.length !== 1) return unavailable();
-    phone = matched[0];
-  } else if (!lineUid) {
-    phone = normalizePhone(rawPhone);
+  } else {
+    lineUid = c.req.query('lineUid')?.trim() || '';
+    const rawPhone = (c.req.query('phone') ?? '').trim();
+    if (!lineUid) {
+      if (!rawPhone) return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
+      if (restrictPii || /\*/.test(rawPhone)) return unavailable();
+      const normalized = normalizePhone(rawPhone);
+      if (rawPhone.length > 50 || !/^0\d{9,10}$/.test(normalized)) {
+        return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
+      }
+      phone = normalized;
+    }
   }
 
-  if (!lineUid && !phone) return c.json({ success: false, error: '店舗と連絡先を確認してください' }, 400);
   const where = `r.store_id = ? AND r.status IN ('visited', 'seated') AND ${lineUid ? 'r.line_uid = ?' : `${customerPhoneSql} = ?`}`;
   const args = [storeId, lineUid || phone];
   const count = await db.prepare(`SELECT COUNT(*) AS total FROM rt_reservations r WHERE ${where}`).bind(...args).first<{ total: number }>();
