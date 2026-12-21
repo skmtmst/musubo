@@ -391,6 +391,14 @@ describe('オートメーションの既存処理接続', () => {
     ).get()).toEqual({ content: '営業時間は10時から18時です' });
   });
 
+  it('通知欄にだけ書いた差し込みも本人値で展開し、値の札は再解釈しない',async()=>{
+    testDb.raw.prepare("UPDATE friends SET display_name=? WHERE id='friend-1'").run('見本 {{name}}');
+    const pushMessage=vi.fn(async()=>({requestId:'sample-request'}));
+    const result=await execute(testDb,{accountId:'account-1',friendId:'friend-1',action:{id:'sample-notice',type:'send_message',params:{messageType:'flex',content:JSON.stringify({type:'bubble',body:{type:'box',layout:'vertical',contents:[{type:'text',text:'見本の本文'}]}}),altText:'{{name}}へのご案内'},onFailure:'stop'},executors:createAutomationActionExecutors({resolveLineAccessToken:async()=>'sample-token',createLineClient:()=>({pushMessage,linkRichMenuToUser:vi.fn(),unlinkRichMenuFromUser:vi.fn()}),now:()=>NOW})});
+    expect(result.status).toBe('success');
+    expect(pushMessage.mock.calls[0]).toEqual(expect.arrayContaining([[expect.objectContaining({altText:'見本 {{name}}へのご案内'})]]));
+  });
+
   it('W43 引用符・改行を含む共通情報のFlexを送信し実行と履歴を完了する', async () => {
     const value = '引用"\n改行\\日本語 {{var.unknown}}';
     testDb.raw.prepare(`INSERT INTO common_vars (id, line_account_id, name, var_key, type, value)

@@ -65,7 +65,7 @@ function MobileTodoBody() {
         .then((res): Loaded<ChatListItem> => (res.success ? { accountId, rows: res.data } : { accountId, failed: true }))
         .catch((): Loaded<ChatListItem> => ({ accountId, failed: true }))
       : Promise.resolve<Loaded<ChatListItem>>({ accountId, rows: [] })
-    const noticeRequest = api.notifications.center.list(accountId, { category: 'error', limit: NOTICE_LIMIT })
+    const noticeRequest = api.notifications.center.list(accountId, { category: 'error', unread: true, limit: NOTICE_LIMIT, offset: 0 })
       .then((res): Loaded<NotificationCenterItem> => (res.success ? { accountId, rows: res.data.items.filter((item) => !item.isRead) } : { accountId, failed: true }))
       .catch((): Loaded<NotificationCenterItem> => ({ accountId, failed: true }))
     // 片方の通信が遅くても、届いた結果から表示する。
@@ -112,7 +112,7 @@ function MobileTodoBody() {
           {!talkState ? (
             <ListState kind="loading" title="トークを読み込んでいます" />
           ) : talkRows === null ? (
-            <ListState kind="error" title="トークを読み込めませんでした" onRetry={() => { void load() }} />
+            <ListState kind="error" title="トークを読み込めませんでした" onRetry={() => load()} />
           ) : talkRows.length === 0 ? (
             <ListState kind="empty" emptyPreset="readonly" title="返事を待っているトークはありません" />
           ) : (
@@ -124,7 +124,7 @@ function MobileTodoBody() {
         {!noticeState ? (
           <ListState kind="loading" title="お知らせを読み込んでいます" />
         ) : noticeRows === null ? (
-          <ListState kind="error" title="お知らせを読み込めませんでした" onRetry={() => { void load() }} />
+          <ListState kind="error" title="お知らせを読み込めませんでした" onRetry={() => load()} />
         ) : noticeRows.length === 0 ? (
           <ListState kind="empty" emptyPreset="readonly" title="確かめるお知らせはありません" />
         ) : (

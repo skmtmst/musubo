@@ -3,7 +3,7 @@ import { confirmConnectionInput } from '@/test-utils/line-connection-input'
 import { precheckChoice } from '@/test-utils/precheck-choice'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity, readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import AccountRegisterV8 from './register'
@@ -49,7 +49,8 @@ function returnToPrecheck() {
   if (screen.queryByRole('region', { name: '接続を確かめました' })) {
     fireEvent.click(screen.getByRole('button', { name: '戻る', exact: true }))
   }
-  fireEvent.click(screen.getByRole('button', { name: '戻る', exact: true }))
+  // Pen A07 H64CY：LINE接続の下には［戻る］を置かない。事前確認へは上の手順の「事前確認」で戻る。
+  fireEvent.click(within(screen.getByRole('navigation', { name: '登録の進捗' })).getByRole('button', { name: /事前確認/ }))
 }
 
 async function confirmation(answer: boolean, restored?: boolean, explicit = false) {

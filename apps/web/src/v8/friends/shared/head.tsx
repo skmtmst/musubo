@@ -61,7 +61,7 @@ export function FriendsSectionHead({
   return (
     <PageExplanationProvider pageKey={`friends:${current}`}>
       <PageHeading title={title} help={description} explanationToggle={noteText ? <PageExplanationToggle /> : undefined} tabs={<>
-        {tabs ? <FriendsTabs current={current} line={false} action={action} /> : null}
+        {tabs ? <FriendsTabs current={current} action={action} /> : null}
         {noteText ? <PageExplanationBody keepMounted>{noteText}</PageExplanationBody> : null}
       </>} />
     </PageExplanationProvider>

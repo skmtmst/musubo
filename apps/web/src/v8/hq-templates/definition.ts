@@ -5,7 +5,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
  * template-definition-editor.tsx・image-size.ts）と同じ判定を持つ。
  * 片方を変えるときはもう片方も同じに変える。
  */
-import { parseHqMessageCard } from '@line-crm/shared'
+import { maskInterpolationTokensForValidation, parseHqMessageCard, templateKind } from '@line-crm/shared'
 import { freshDefinition } from '@/lib/hq-template-authoring'
 import type { DistributionMode, DistributionResult, MessageTemplateDefinition, Preflight, Resolution, TemplateDefinition, TemplateType } from '@/lib/hq-templates-api'
 
@@ -33,7 +33,10 @@ export function definitionError(type: TemplateType, definition: TemplateDefiniti
   if (type === 'tag' && 'tag' in definition) return definition.folders.some((folder) => !folder.name.trim()) ? 'タググループ名を入力してください。' : null
   if (type === 'template' && 'template' in definition) {
     if (definition.card) {
-      try { parseHqMessageCard(definition.card) } catch (error) { return describeApiFailure(error, '入力内容の確認') }
+      try { parseHqMessageCard({ ...definition.card,
+        title: maskInterpolationTokensForValidation(definition.card.title), body: maskInterpolationTokensForValidation(definition.card.body),
+        buttons: definition.card.buttons.map(button => ({ ...button, label: maskInterpolationTokensForValidation(button.label), value: button.action === 'message' ? maskInterpolationTokensForValidation(button.value) : button.value })),
+      }) } catch (error) { return describeApiFailure(error, '入力内容の確認') }
     }
     /* クーポン・リサーチ・カルーセル（素材）と質問は本文を持たない（店の素材と同じ形の payload・質問の JSON が中身）。 */
     if (definition.asset || definition.template.questionJson) return null
@@ -94,6 +97,7 @@ export const failedStores = (result: DistributionResult) => result.stores.filter
 /** 配る表の「項目」に出す、ひな形の中身の短い言い方（本文・画像 など）。 */
 export function contentSummary(type: TemplateType, definition: TemplateDefinition): string {
   if (type === 'template' && 'template' in definition) {
+    if (templateKind(definition) === 'coupon') return 'クーポン'
     return definition.media.some((item) => item.kind === 'image') ? '本文・画像' : definition.card?.buttons.length ? '本文・ボタン' : '本文'
   }
   if (type === 'tag' && 'tag' in definition) return definition.folders.length ? `タグ・グループ ${definition.folders.length}` : 'タグ'

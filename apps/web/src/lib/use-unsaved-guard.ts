@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import * as nextNavigation from 'next/navigation'
 import { canonicalNavigationHref } from './canonical-route'
 import { UNSAVED_ACTION_EVENT } from './unsaved-action'
 import { clearUnsavedCohort, historyGuards, selectUnsavedCohort, selectedUnsavedGuards, type HistoryGuard } from './unsaved-guard-registry'
@@ -34,6 +34,14 @@ function onRestoredHistory(event: PopStateEvent) {
  * 保存成功や「保存せずに移る」の確認後は markClean で dirty を外し、
  * 警告がもう出ないようにする。
  */
+function useOptionalRouter(): { push: (href: string) => void } | null {
+  try {
+    return typeof nextNavigation.useRouter === 'function' ? nextNavigation.useRouter() : null
+  } catch {
+    return null
+  }
+}
+
 export function useUnsavedGuard(options: {
   dirty: boolean
   subject?: string
@@ -56,7 +64,7 @@ export function useUnsavedGuard(options: {
   const { dirty, busy = false, samePage, handlesLocalLink, onDiscard, subject = 'ほかの未保存の入力' } = options
   const subjectRef = useRef(subject)
   subjectRef.current = subject
-  const router = useRouter()
+  const router = useOptionalRouter()
   const [leaveTarget, setLeaveTarget] = useState<UnsavedLeaveTarget | null>(null)
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
@@ -256,7 +264,8 @@ export function useUnsavedGuard(options: {
       leaveTarget.run()
       return
     }
-    router.push(leaveTarget.href)
+    if (router) router.push(leaveTarget.href)
+    else window.location.assign(leaveTarget.href)
   }, [leaveTarget, busy, router])
 
   const cancelLeave = useCallback(() => { historyCohortRef.current = null; clearUnsavedCohort(); setLeaveTarget(null) }, [])

@@ -47,3 +47,21 @@ it('登録では飲食店だけをキーボードでも選べる', () => {
     expect(within(option).getByRole('button')).toHaveProperty('disabled', true)
   }
 })
+
+it('登録のスタイル選びでもデモ動画を出し、読み込み失敗時も数のカードを出さない', () => {
+  render(<RegistrationStyleDialog open accountName="登録テスト店" choice="" busy={false} ready error="" onChoose={vi.fn()} onSave={vi.fn()} onClose={vi.fn()} />)
+  const frame = screen.getByRole('region', { name: '見本' })
+  const video = frame.querySelector('video')!
+  expect(video).not.toBeNull()
+  expect(video.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+  expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+  expect(frame.textContent).not.toMatch(/対応待ち|空席|稼働率|今日の予約/)
+  fireEvent.error(video)
+  expect(frame.querySelector('video')).toBeNull()
+  expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+  expect(frame.textContent).not.toMatch(/対応待ち|空席|稼働率|今日の予約/)
+  expect(frame.querySelector('img')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.jpg')
+  expect(within(frame).getByText('動画を読み込めませんでした')).toBeTruthy()
+  fireEvent.click(within(frame).getByRole('button', { name: 'もう一度' }))
+  expect(frame.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+})

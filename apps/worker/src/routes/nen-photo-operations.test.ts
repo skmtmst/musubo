@@ -68,7 +68,7 @@ function harness(options: {
         viewPermissionKeys: options.viewPermissions ?? [],
       });
     }
-    c.env = { DB: {}, IMAGES: { get: mocks.r2Get } };
+    c.env = { DB: {}, IMAGES: { get: mocks.r2Get }, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenPhotoOperations);
@@ -127,7 +127,7 @@ function bulkHarness(options: {
       id: 'staff-a', name: '担当者', role: 'staff', readOnly: false,
       permissionKeys: ['photo.submission.view', 'photo.submission.review', 'photo.submission.bulk_review'],
     });
-    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example' };
+    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example', NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenPhotoOperations);

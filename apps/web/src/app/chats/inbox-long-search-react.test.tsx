@@ -122,9 +122,9 @@ test('2000文字の検索語は上限へ切り詰めてサーバーへ届き、0
 
   // debounce(250ms)のあと、切り詰めた検索語を乗せた一覧取得が出る
   await eventually(() => {
-    expect(calls.some((url) => url.pathname === '/api/chats' && url.searchParams.get('q') === CLAMPED_QUERY)).toBe(true)
-    expect(calls.some((url) => url.pathname === '/api/support/inbox' && url.searchParams.get('q') === CLAMPED_QUERY)).toBe(true)
+    expect(calls.some((url) => url.pathname === '/api/chats' && url.searchParams.get('channel') === 'all' && url.searchParams.get('q') === CLAMPED_QUERY)).toBe(true)
   })
+  expect(calls.some((url) => url.pathname === '/api/support/inbox')).toBe(false)
   // 0件は障害ではなく空状態。「会話を読み込んでいます...」を残さない。
   await eventually(() => {
     expect(list().querySelector('[data-inbox-list-state="filtered-empty"]')).toBeTruthy()
@@ -155,7 +155,7 @@ test('長い検索語で一覧口が落ちても、失敗行＋再読み込み�
 
   // 一覧の失敗は一覧の場所で、再読み込みつきで伝える（N-030）。
   await eventually(() => {
-    expect(list().textContent).toContain('LINE の会話を読み込めませんでした。')
+    expect(list().textContent).toContain('LINE の会話とInstagram の会話とメールを読み込めませんでした。')
   })
   expect(list().querySelector('[data-inbox-list-state="loading"]')).toBeNull()
   // タブ件数は失敗を0件と読ませない。★管理画面（2026-09-24）では「—」も出さず、件数そのものを出さない。

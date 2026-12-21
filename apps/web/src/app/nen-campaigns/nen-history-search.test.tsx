@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 /*
  * #934 N-294: 配信履歴の検索がサーバー側へ渡ることを画面で固定する。
  *  1. 検索語を入れて確定すると onChangeDeliveryView へ q が渡る
@@ -146,7 +147,7 @@ describe('NEN配信履歴の検索(#934 N-294)', () => {
     typeSearch('珍名')
     await submitSearch()
     onChangeView.mockClear()
-    const chip = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.startsWith('届きませんでした'))
+    const chip = Array.from(favoriteFiltersMenu().querySelectorAll('[role="menuitem"]')).find((b) => b.textContent?.startsWith('届きませんでした'))
     expect(chip).toBeDefined()
     act(() => { chip!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     expect(onChangeView).toHaveBeenCalledWith('failed', undefined, '珍名')

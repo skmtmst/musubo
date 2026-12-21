@@ -332,3 +332,28 @@ test('複数アカウントの予約配信は重複除外後の対象だけを�
   db.raw.prepare(`UPDATE line_accounts SET is_active = 0 WHERE id = 'account-a'`).run();
   expect((await upcoming()).body.data?.items).toEqual([]);
 });
+
+test('予約のリマインドを配信予定に出し、終了・送信済み・別アカウントを除く', async () => {
+  seedBooking('booking-reminder', FUTURE.late);
+  seedBooking('closed-reminder', FUTURE.late, 'completed');
+  for (const [id, bookingId, status, time] of [
+    ['bk-day', 'booking-reminder', 'pending', FUTURE.soon],
+    ['bk-hours', 'booking-reminder', 'pending', FUTURE.mid],
+    ['bk-sent', 'booking-reminder', 'sent', PAST],
+    ['bk-closed', 'closed-reminder', 'pending', FUTURE.soon],
+  ]) db.raw.prepare(`INSERT INTO booking_reminders (id,booking_id,kind,scheduled_at,status)
+      VALUES (?,?,'hours_before',?,?)`).run(id,bookingId,time,status);
+  db.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES ('account-b','channel-b','別店','token','secret');
+    INSERT INTO bookings(id,line_account_id,friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+      SELECT 'other-account','account-b',friend_id,menu_id,staff_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at FROM bookings WHERE id='booking-reminder';
+    INSERT INTO booking_reminders(id,booking_id,kind,scheduled_at,status)
+      VALUES ('bk-other','other-account','day_before','2999-01-10T09:00:00Z','pending');`);
+  const result = await upcoming();
+  expect(result.status).toBe(200);
+  expect(result.body.data?.itemsError).toBe(false);
+  expect(result.body.data?.items.map(i => i.id)).toEqual(['bk-day','bk-hours']);
+  expect(result.body.data?.items[0]).toMatchObject({kind:'reminder',name:'予約のお知らせ：カット',scheduledAt:FUTURE.soon,href:'/booking/bookings/detail?id=booking-reminder'});
+  expect(result.body.data?.nextAutoDelivery).toEqual({kind:'booking_reminder',id:'booking-reminder',name:'予約のお知らせ：カット',scheduledAt:FUTURE.soon});
+  db.raw.prepare("UPDATE bookings SET status='cancelled' WHERE id='booking-reminder'").run();
+  expect((await upcoming()).body.data?.items).toEqual([]);
+});

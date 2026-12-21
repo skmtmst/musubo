@@ -1,0 +1,119 @@
+/* 予約の流れを試す（A05）。左に QR、右に4つの確かめ。狭い幅では縦に積む。 */
+.body {
+  --booking-trial-qr-size: 168px;
+  --booking-trial-line: 1px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-20);
+  align-items: start;
+}
+
+.qr {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-8);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-bold);
+}
+
+.qrFrame {
+  display: grid;
+  place-items: center;
+  inline-size: var(--booking-trial-qr-size);
+  aspect-ratio: 1;
+  border: var(--booking-trial-line) solid var(--color-hairline);
+  border-radius: var(--radius-control);
+}
+
+.open { display: none; }
+
+.checks {
+  display: grid;
+  gap: var(--space-8);
+  min-inline-size: 0;
+}
+
+.count {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-bold);
+}
+
+.list {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-12);
+  border: var(--booking-trial-line) solid var(--color-hairline);
+  border-radius: var(--radius-control);
+}
+
+.rowMain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--space-24);
+  aspect-ratio: 1;
+  border: var(--booking-trial-line) solid var(--color-control-border);
+  border-radius: var(--radius-pill);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-bold);
+}
+
+.mark[data-done='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.text {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.title { font-size: var(--text-body); font-weight: var(--font-weight-bold); }
+.detail { color: var(--color-ink-secondary); font-size: var(--text-caption); }
+
+.side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.rowAction { padding-inline-start: calc(var(--space-24) + var(--space-10)); }
+
+.reservation {
+  display: grid;
+  grid-column: 1 / -1;
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-control);
+  background: var(--color-notice-subtle-background);
+}
+
+.reservationLabel { color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-bold); }
+.reservationValue { font-size: var(--text-body); font-weight: var(--font-weight-bold); }
+
+.notice { grid-column: 1 / -1; }
+
+@media (max-width: 640px) {
+  .body { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
+  .qr { display: none; }
+  .open { display: block; }
+}

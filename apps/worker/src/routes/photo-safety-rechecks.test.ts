@@ -23,7 +23,7 @@ async function setup(role='owner', permissions:string[] = [], external=true, rea
  d.raw.exec("INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('x','a','pending','2026')");
  const content = new Map([[original,photoBytes],[derivative,stripImageMetadata(photoBytes,'image/png')]]); let version='v1'; let reviewVersion:string|null=null; let fail=false;
  const store={ get: async (key:string, opts?:{onlyIf?:{etagMatches?:string}}) => {if(fail) throw Error('storage unavailable'); const data=content.get(key),etag=key===original ? version : reviewVersion ?? version; if (!data || (opts?.onlyIf?.etagMatches && opts.onlyIf.etagMatches!==etag)) return null; return {etag,size:data.length,arrayBuffer:async()=>data.slice().buffer,body:new ReadableStream(),httpMetadata:{contentType:'image/png'}};}, head: async (key:string)=>content.has(key)?{etag:version}:null };
- const env={DB:d.db,IMAGES:store,FILE_SCAN_ALLOWED_PAIRS:'scan.example.com=FILE_SCAN_SECRET_PRIMARY',FILE_SCAN_SECRET_PRIMARY:'test-only'};
+ const env={DB:d.db,IMAGES:store,FILE_SCAN_ALLOWED_PAIRS:'scan.example.com=FILE_SCAN_SECRET_PRIMARY',FILE_SCAN_SECRET_PRIMARY:'test-only',NEN_PHOTO_PUBLIC_PIPELINE_ENABLED:'true'};
  let staffId='u';
  const app=new Hono(); app.use('*', async(c,next)=>{c.set('staff' as never,{id:staffId,role,readOnly,permissionKeys:permissions} as never); c.env=env as never; await next();}); app.route('/',photoSafetyRechecks); app.route('/',images);
  const post=(path:string,body:object)=>{

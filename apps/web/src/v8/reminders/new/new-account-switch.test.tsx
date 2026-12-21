@@ -143,3 +143,21 @@ describe('リマインダ新規作成のアカウント切替ガード', () => {
     expect(fixture.routerPush).not.toHaveBeenCalled()
   })
 })
+
+it('名前が空でも下書きを押せて、理由と赤枠を出して名前へ移り、直せば保存できる', async () => {
+  fixture.createDraft.mockResolvedValue({ success: true, data: { reminderId: 'sample-reminder', versionId: 'v1', settings: { name: '入力済みリマインダ', triggerType: 'booking', steps: [] } } })
+  render(<NewReminderV8 />)
+  const save = await screen.findByRole('button', { name: '下書きを保存', exact: true }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  fireEvent.click(save)
+  expect(document.body.textContent).toContain('保存できません。')
+  const name = document.getElementById('v8-reminder-name')!
+  expect(name.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  expect(fixture.createDraft).not.toHaveBeenCalled()
+  fireEvent.change(name, { target: { value: '入力済みリマインダ' } })
+  expect(name.getAttribute('aria-invalid')).not.toBe('true')
+  expect(document.body.textContent).not.toContain('保存できません。')
+  await act(async () => { fireEvent.click(save) })
+  expect(fixture.createDraft).toHaveBeenCalledOnce()
+})

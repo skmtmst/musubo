@@ -479,7 +479,6 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
           layout="narrow-nav"
           boardId="dF4Ov"
           navigation={<SettingsInnerNav inline />}
-          headingSize="compact"
           readOnlyBand={role !== null && !canManage}
           readOnlyNeed="manager"
           title="デリバリー連携"
@@ -487,7 +486,7 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
           help={`デリバリーサービスへの接続を設定します。Uber Eats の注文の取り込みと注文ごとの操作は、連携の利用準備が整った店舗では受注画面に表示されます。営業状態の変更・メニューの同期はまだ利用できません。${
             anyConnected
               ? 'つながっているサービスの状態をここに出します。お店での入力はありません。うまくいっていない時は musubo が原因を確認し、必要な手続きを行います。'
-              : 'お店での入力はありません。Uber Eats は連携できる場合、「ログインしてつなぐ」から Uber Eats の画面で許可します。出前館とロケットナウは今は申し込めません。Uber Eats の連携状況をご確認ください。鍵・接続先アドレス・通知の設定は、すべて musubo 側で行います。'
+              : 'お店での入力はありません。Uber Eats は連携できる場合、「ログインしてつなぐ」から Uber Eats の画面で許可します。出前館とロケットナウは今は申し込めません。鍵・接続先アドレス・通知の設定は、すべて musubo 側で行います。'
           }`}
         >
         <div className={styles.body}>
@@ -495,6 +494,7 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
             const state = STATUS[service.status]
             const connectable = service.ready
             const serviceBusy = busy?.serviceId === service.id
+            const showActions = service.status !== 'disconnected' || service.connect !== 'apply' || connectable
             return (
               /* 角丸・線・影は共通の Card に任せる。中の間と余白だけ承認案 v03 の寸法で足す。 */
               <Card key={service.id} appearance="outlined" layout="vertical" className={styles.card} aria-labelledby={`delivery-${service.id}-title`}>
@@ -538,10 +538,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                   ]} />
                 )}
 
-                <div className={styles.actions}>
-                  {service.status === 'disconnected' && service.connect === 'apply' && !connectable ? (
-                    <p className={styles.note}>今は申し込めません。Uber Eats の連携状況をご確認ください。</p>
-                  ) : service.status === 'disconnected' ? (
+                {showActions ? <div className={styles.actions}>
+                  {service.status === 'disconnected' ? (
                     <Button
                       variant={service.connect === 'apply' && !connectable ? 'secondary' : 'primary'}
                       lockedReason={permissionReason}
@@ -549,7 +547,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                       title={connectable ? undefined : WAITING}
                       busy={serviceBusy && (busy?.action === 'connect' || busy?.action === 'stores')}
                       busyLabel="開いています…"
-                      onClick={() => void connect(service)}
+                      widthReserve="idle"
+                      onClick={() => connect(service)}
                     >
                       {service.connect === 'login' ? <LogIn size={16} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
                       {connectLabel(service)}
@@ -575,7 +574,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                           disabled={!canManage || !service.ready || busy !== null}
                           busy={serviceBusy && busy?.action === 'reauthorize'}
                           busyLabel="開いています…"
-                          onClick={() => void startUberOAuth(service, true)}
+                          widthReserve="idle"
+                          onClick={() => startUberOAuth(service, true)}
                         >
                           <LogIn size={16} aria-hidden="true" />
                           Uber Eats にログインし直す
@@ -588,7 +588,8 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                         title={service.connectionCheckBlocked ? '結果の確認が終わるまで操作できません' : undefined}
                         busy={serviceBusy && busy?.action === 'check'}
                         busyLabel="確認しています…"
-                        onClick={() => void checkConnection(service)}
+                        widthReserve="idle"
+                        onClick={() => checkConnection(service)}
                       >
                         <Plug size={16} aria-hidden="true" />
                         接続を確かめる
@@ -604,7 +605,7 @@ export default function DeliverySettingsPage({ services: initialServices = SERVI
                       </Button>
                     </>
                   )}
-                </div>
+                </div> : null}
               </Card>
             )
           })}

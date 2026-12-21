@@ -23,7 +23,10 @@ export function toolbarContentFit(toolbar, expandedItem = null, expandedWidth = 
     // Counting only that smaller box makes an overflowing band look like it fits.
     let width = Math.max(tool.getBoundingClientRect().width, tool.scrollWidth)
     if (tool.matches('[data-toolbar-search]')) {
-      const minimum = parseFloat(getComputedStyle(tool).getPropertyValue('--list-search-content-min'))
+      const style = getComputedStyle(tool)
+      const minimum = toolbar.hasAttribute('data-toolbar-single-row')
+        ? parseFloat(style.getPropertyValue('--tpl-list-search-min')) || parseFloat(style.minWidth)
+        : parseFloat(style.getPropertyValue('--list-search-content-min'))
       if (minimum > 0) width = Math.min(width, minimum)
     }
     // A growing overflow group fills spare space, not just its controls' demand.

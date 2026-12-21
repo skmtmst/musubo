@@ -1,3 +1,4 @@
+import type { HqInterpolationMapping } from '../interpolation-definition-reference.js';
 export interface HqBannerImageQuery {
   folderId?: string | null;
   projectId?: string; favorite?: boolean; delivered?: boolean; preset?: string;
@@ -10,6 +11,7 @@ export interface HqBannerImageCounts { all: number; favorite: number; delivered:
 export interface HqTemplateFolder { id: string; name: string; revision: number; displayOrder?: number; color?: string | null }
 
 export interface HqScenarioDefinition {
+  interpolationMappings?: HqInterpolationMapping[]
   schemaVersion: 1
   scenario: { name: string; description: string | null }
   steps: Array<{ id: string; delayMinutes: number; messageType: 'text' | 'flex'; messageContent: string }>

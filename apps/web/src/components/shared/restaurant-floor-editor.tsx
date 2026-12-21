@@ -45,7 +45,7 @@ export function initialFloorViewport(floor:RestaurantFloor):Viewport {
  const cy=(top+bottom)/2
  return clampViewport({x:cx-size/2,y:cy-size/2,size},floor)
 }
-export default function RestaurantFloorEditor({accountId,storeId,resources,canEdit,onSelect,onCreate,refreshKey,onCreated,selectedId,duplicateRequest,existingCodes=[]}:{accountId:string;storeId:string;resources:(ReservationBoardResource & {code?:string})[];canEdit:boolean;onSelect:(id:string)=>void;onCreate?:(floorId:string)=>void;refreshKey?:string;onCreated?:()=>Promise<void>;selectedId?:string;duplicateRequest?:number;existingCodes?:string[]}){
+export default function RestaurantFloorEditor({accountId,storeId,resources,canEdit,onSelect,onCreate,refreshKey,onCreated,onFloorsChange,selectedId,duplicateRequest,existingCodes=[]}:{accountId:string;storeId:string;resources:(ReservationBoardResource & {code?:string})[];canEdit:boolean;onSelect:(id:string)=>void;onCreate?:(floorId:string)=>void;refreshKey?:string;onCreated?:()=>Promise<void>;onFloorsChange?:(floors:RestaurantFloor[])=>void;selectedId?:string;duplicateRequest?:number;existingCodes?:string[]}){
  const [floors,setFloors]=useState<RestaurantFloor[]>([]),[draft,setDraft]=useState<RestaurantFloor|null>(null),[selected,setSelected]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[refreshPending,setRefreshPending]=useState(false)
  const [zoom,setZoom]=useState(100),[viewport,setViewport]=useState<Viewport|null>(null),[modal,setModal]=useState<'add'|'duplicate'|'delete'|null>(null),[newName,setNewName]=useState('')
  const [count,setCount]=useState(1),[source,setSource]=useState(''),[targetFloor,setTargetFloor]=useState('')
@@ -71,19 +71,20 @@ export default function RestaurantFloorEditor({accountId,storeId,resources,canEd
     ?refreshFloorDraft(base,current.draft,incoming):null
    const floor=merged?.draft??incoming
    setFloors(result.data.map(f=>f.id===merged?.baseline.id?merged.baseline:f))
+   onFloorsChange?.(result.data)
    setDraft(floor);setRefreshConflict(merged?.conflict??false)
    setSelected(id=>id.startsWith('fixture:')||floor?.tables.some(t=>t.id===id)?id:'')
    setViewport(floor?initialFloorViewport(floor):null);setZoom(100);setRefreshPending(false)
   }catch{if(ticket===latest.current)setError('座席図を読み込めませんでした。')}
   finally{if(ticket===latest.current)setLoading(false)}
- },[accountId,storeId])
+ },[accountId,storeId,onFloorsChange])
  useEffect(()=>{observed.current=resourceKey;setFloors([]);setDraft(null);setSelected('');setZoom(100);setViewport(null);void load();return()=>{latest.current++}},[accountId,storeId]) // eslint-disable-line react-hooks/exhaustive-deps
  const dirty=!!draft&&JSON.stringify(draft)!==JSON.stringify(floors.find(f=>f.id===draft.id))
  // 読み直しで待たせるのは、残す配置の変更があるときだけ。変更が無い読み込み中は左メニュー・戻る・再読込を止めない。
  const guard=useUnsavedGuard({dirty,busy:busy||(loading&&dirty)})
  useEffect(()=>{if(observed.current!==resourceKey){observed.current=resourceKey;setRefreshPending(true)}},[resourceKey])
  useEffect(()=>{if(refreshPending&&!busy&&!loading){setRefreshPending(false);void load(true)}},[refreshPending,busy,loading,load])
- const save=async()=>{if(!draft||!canEdit||busy)return;setBusy(true);setError('');try{await reservationBoardApi.saveFloor(accountId,{...draft,expectedVersion:draft.version});const next={...draft,version:draft.version+1};setDraft(next);setFloors(fs=>fs.map(f=>f.id===next.id?next:f))}catch(cause){saveErrors.capture(cause);setError('保存できませんでした。版が変わった場合は、入力を控えて最新の座席図を読み込んでください。')}finally{setBusy(false)}}
+ const save=async()=>{if(!draft||!canEdit||busy)return;const ticket=latest.current;setBusy(true);setError('');try{await reservationBoardApi.saveFloor(accountId,{...draft,expectedVersion:draft.version});if(ticket!==latest.current)return;const next={...draft,version:draft.version+1};const nextFloors=floors.map(f=>f.id===next.id?next:f);setDraft(next);setFloors(nextFloors);onFloorsChange?.(nextFloors)}catch(cause){saveErrors.capture(cause);setError('保存できませんでした。版が変わった場合は、入力を控えて最新の座席図を読み込んでください。')}finally{setBusy(false)}}
  const addFloor=async()=>{if(!canEdit||busy)return;if(!newName.trim()){setError('階・エリアの名前を入れてください。');return}setBusy(true);setError('');try{await reservationBoardApi.createFloor(accountId,storeId,newName.trim(),'floor',null);setNewName('');setModal(null);await load()}catch{setError('階・エリアを追加できませんでした。名前と権限を確認してください。')}finally{setBusy(false)}}
  const moveFloor=(id:string,target:number)=>setOrderedIds(ids=>{const from=ids.indexOf(id);if(from<0||target<0||target>=ids.length||from===target)return ids;const next=[...ids];next.splice(from,1);next.splice(target,0,id);return next})
  const saveOrder=async()=>{if(busy)return;setBusy(true);setOrderError('');try{await reservationBoardApi.reorderFloors(accountId,storeId,orderedIds,floors.map(f=>f.id));setOrderOpen(false);await load()}catch{setOrderError('並び順を保存できませんでした。最新のタブを読み込んでからやり直してください。')}finally{setBusy(false)}}

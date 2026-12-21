@@ -28,18 +28,43 @@ export async function tenantHasFeaturePack(
   }
 }
 
+/** 1つの要求の中で同じアカウントの飲食店の可否を何度も読まないよう、要求ごとに覚えておく。 */
+const restaurantModeReads = new WeakMap<Request, Map<string, Promise<'legacy' | 'account' | null>>>();
+
 /** 保存済みの飲食店スタイルは、選択したLINEアカウントの基本機能だけを有効にする。 */
-export async function restaurantAccessMode(
+export function restaurantAccessMode(
   c: Context<Env>,
   accountId: string | null,
 ): Promise<'legacy' | 'account' | null> {
   const staff = c.get('staff');
-  if (!staff || !restaurantTestEnabled(c.env)) return null;
-  const db = dbFor(c.env);
+  if (!staff || !restaurantTestEnabled(c.env)) return Promise.resolve(null);
   const tenantId = staff.tenantId ?? DEFAULT_TENANT_ID;
-  if (await tenantHasFeaturePack(db, tenantId, 'restaurant')) return 'legacy';
-  if (!accountId) return null;
-  return await hasConfiguredRestaurantStyle(db, accountId, tenantId) ? 'account' : null;
+  let reads = restaurantModeReads.get(c.req.raw);
+  if (!reads) {
+    reads = new Map();
+    restaurantModeReads.set(c.req.raw, reads);
+  }
+  const key = `${tenantId}\u0000${accountId ?? ''}`;
+  const cached = reads.get(key);
+  if (cached) return cached;
+  const read = readRestaurantAccessMode(dbFor(c.env), tenantId, accountId);
+  reads.set(key, read);
+  read.catch(() => reads!.delete(key));
+  return read;
+}
+
+async function readRestaurantAccessMode(
+  db: D1Database,
+  tenantId: string,
+  accountId: string | null,
+): Promise<'legacy' | 'account' | null> {
+  // 統括のパックとアカウントの業種は互いに依存しないので、同時に読む（パックがあればそちらを優先）。
+  const [hasPack, configured] = await Promise.all([
+    tenantHasFeaturePack(db, tenantId, 'restaurant'),
+    accountId ? hasConfiguredRestaurantStyle(db, accountId, tenantId) : Promise.resolve(false),
+  ]);
+  if (hasPack) return 'legacy';
+  return configured ? 'account' : null;
 }
 
 async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, tenantId: string): Promise<boolean> {
@@ -98,8 +123,9 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
 }
 
 /** 過去の予約を確かめ、既存の予約を変更・取消・復活する口だけ。 */
-export function isPastRestaurantReservationRoute(path: string, method: string): boolean {
+export function isPastRestaurantReservationRoute(path: string, method: string, excludeReservationId?: string): boolean {
   const base = '/api/restaurant-test';
+  if (method === 'GET' && path === base + '/availability') return Boolean(excludeReservationId?.trim());
   if (method === 'GET' && [base + '/stores', base + '/snapshot', base + '/reservations/day'].includes(path)) return true;
   if (method === 'GET' && /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/.test(path)) return true;
   return method === 'PATCH' && /^\/api\/restaurant-test\/reservations\/[^/]+$/.test(path);

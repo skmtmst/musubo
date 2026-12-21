@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * 流入リンク編集窓のフォルダ任意入力・ラベル・識別子ロックを実描画で確かめる。
+ * 友だち追加URL編集窓のフォルダ任意入力・ラベル・識別子ロックを実描画で確かめる。
  */
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -60,7 +60,7 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-describe('流入リンク編集窓の入力と保存', () => {
+describe('友だち追加URL編集窓の入力と保存', () => {
   it('フォルダを空欄にしても保存でき、未分類として null を送る', async () => {
     const onSaved = vi.fn()
     render(

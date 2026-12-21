@@ -35,7 +35,7 @@ type BroadcastAudienceStepContext = {
   preflightStatus: "error" | "idle" | "loading" | "ready"
   runPreflight: (silent?: boolean) => Promise<void>
   scenarioId: string
-  scenarios: { id: string; name: string; }[]
+  scenarios: { id: string; name: string; folderId?: string | null }[]
   scenariosStatus: "error" | "idle" | "loading" | "ready"
   selectedAccountId: string | null
   setCondition: Dispatch<SetStateAction<SegmentCondition | null>>

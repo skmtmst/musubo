@@ -60,7 +60,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('流入リンク詳細の未取得表示とURLエンコード', () => {
+describe('友だち追加URL詳細の未取得表示とURLエンコード', () => {
   it('未取得の集計に定数を埋めず「—」と理由を出し、記号入りrefCodeをURLエンコードする', async () => {
     expect(emptyValue('unknown')).toBe('—')
     const { container } = render(React.createElement(InflowLinkDetailPage))

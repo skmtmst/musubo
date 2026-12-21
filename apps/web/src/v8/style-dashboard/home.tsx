@@ -1,6 +1,7 @@
 'use client'
 import dynamic from 'next/dynamic'
-import { useAccountStyle } from '@/hooks/use-account-style'
+import { useEffect } from 'react'
+import { rememberedAccountStyle, useAccountStyle } from '@/hooks/use-account-style'
 import StaleStyleNotice from '@/components/shared/stale-style-notice'
 import PagePending from '@/components/templates/page-pending'
 import { PageContent, PageFrame, PageHeading } from '@/components/templates/page-frame'
@@ -20,13 +21,20 @@ function HomeLoading({ error, onRetry }: { error?: unknown; onRetry?: () => void
   return <PagePending variant="dashboard" stage="style" failed={Boolean(error)} error={error} errorTitle="使い方のスタイルを読み込めませんでした" onRetry={onRetry} />
 }
 
-const StyleDashboard = dynamic(() => import('./style-dashboard'), { ssr: false, loading: () => <HomeLoading /> })
+const loadStyleDashboard = () => import('./style-dashboard')
+const StyleDashboard = dynamic(loadStyleDashboard, { ssr: false, loading: () => <HomeLoading /> })
 
 const INDUSTRY: readonly UsageStyle[] = ['restaurant', 'salon', 'consult', 'lesson']
 
 export default function HomeDashboard() {
   const { selectedAccountId, loading: accountsLoading, error: accountsError, accounts, refreshAccounts } = useAccount()
   const profile = useAccountStyle(selectedAccountId)
+  // 前に業種の画面だったアカウントは、スタイルを読み直している間に業種の画面の部品を先に読み始める（表示はスタイルの答えで決める）。
+  useEffect(() => {
+    if (!selectedAccountId) return
+    const style = rememberedAccountStyle(selectedAccountId)
+    if (style && INDUSTRY.includes(style)) void loadStyleDashboard().catch(() => undefined)
+  }, [selectedAccountId])
   if (!accountsLoading && !selectedAccountId && accountsError) return <PagePending variant="dashboard" stage="style" failed error={accountsError} errorTitle="アカウント一覧を読み込めませんでした" onRetry={() => void refreshAccounts()} />
   if (!accountsLoading && !selectedAccountId && accounts.length > 1) return <PageFrame kind="dashboard"><PageHeading title="ダッシュボード" /><PageContent layout="stats"><ListState kind="empty" title="上部でLINE公式アカウントを選んでください" /></PageContent></PageFrame>
   // 店が1件も無い時だけ共通画面へ。それ以外は業種が分かるまで読み込み中の同じ形。

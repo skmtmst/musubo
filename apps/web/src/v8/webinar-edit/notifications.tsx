@@ -46,6 +46,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import ActionList from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
+import { EntityKindPickerField, type EntityKind } from '@/components/shared/entity-picker-sources'
 import EntityRemoteField, { type RemoteEntityKind } from '@/components/shared/entity-remote-field'
 
 /*
@@ -85,6 +86,15 @@ const ACTION_LABEL: Record<WebinarAction['actionType'], string> = {
   resume_scenario: 'シナリオを再開する', send_message: 'メッセージを送る', send_webhook: 'Webhookを送る',
   switch_rich_menu: 'リッチメニューを変える', remove_rich_menu: 'リッチメニューを外す',
 }
+function referenceKind(type: WebinarAction['actionType']): EntityKind | undefined {
+  if (type === 'add_tag' || type === 'remove_tag') return 'tag'
+  if (type === 'start_scenario' || type === 'stop_scenario' || type === 'resume_scenario') return 'scenario'
+  if (type === 'send_message') return 'template'
+  if (type === 'send_webhook') return 'webhook'
+  if (type === 'switch_rich_menu') return 'rich_menu'
+  return undefined
+}
+
 function referenceKey(type: WebinarAction['actionType']): string | null {
   if (type === 'add_tag' || type === 'remove_tag') return 'tagId'
   if (type === 'start_scenario' || type === 'stop_scenario' || type === 'resume_scenario') return 'scenarioId'
@@ -94,11 +104,16 @@ function referenceKey(type: WebinarAction['actionType']): string | null {
   return null
 }
 
-export default function NotificationsPane({ ctx, chrome, onDirtyChange, registerSave }: { ctx: EditContext; chrome: WizardChrome } & PaneSaveProps) {
+export default function NotificationsPane({ ctx, chrome, inFlightOps, onDirtyChange, registerSave }: { ctx: EditContext; chrome: WizardChrome; inFlightOps?: Set<string> } & PaneSaveProps) {
   const saveErrors = useSaveFormErrors()
 
   const { webinar, editor, readOnly } = ctx
   const webinarId = webinar.id
+  const localOpsRef = useRef(new Set<string>())
+  const opsSet = inFlightOps ?? localOpsRef.current
+  const aliveRef = useRef(true)
+  const webinarIdRef = useRef(webinarId)
+  webinarIdRef.current = webinarId
   const { accounts } = useAccount()
   const account = accounts.find((item) => item.id === webinar.accountId)
   const accountName = account?.displayName ?? account?.name ?? '公式アカウント'
@@ -184,8 +199,11 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
   const saveLock = useRef(false)
   const [error, setError] = useState('')
   const save = async (): Promise<boolean> => {
-    if (saveLock.current || readOnly) return false
+    const targetId = webinarId
+    const saveKey = `${targetId}:notif-save`
+    if (saveLock.current || opsSet.has(saveKey) || readOnly) return false
     saveLock.current = true
+    opsSet.add(saveKey)
     setSaving(true)
     setError('')
     try {
@@ -204,13 +222,15 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
           completedEnabled: settings.completedEnabled,
         }
         try {
-          const res = await webinarApi.saveNotifications(webinarId, input)
+          const res = await webinarApi.saveNotifications(targetId, input)
+          if (!aliveRef.current || webinarIdRef.current !== targetId) return false
           setSettings(res.data.settings)
           setBaseline(res.data.settings)
           refreshPending.current = true
           setEditorRefreshPending(true)
           notifySaved(`保存しました。${res.data.queued}件を予定に入れ、${res.data.cancelled}件を取り消しました。`)
         } catch (saveFailure) {
+          if (!aliveRef.current || webinarIdRef.current !== targetId) return false
           const fieldFailure = saveErrors.capture(saveFailure)
 
           { if (!fieldFailure)
@@ -222,7 +242,8 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
         void load(true)
       }
       if (refreshPending.current) {
-        const refreshed = await webinarApi.editor(webinarId)
+        const refreshed = await webinarApi.editor(targetId)
+        if (!aliveRef.current || webinarIdRef.current !== targetId) return false
         version = refreshed.data.version
         editorVersion.current = version
         ctx.onEditorChange(refreshed.data)
@@ -230,17 +251,20 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
         setEditorRefreshPending(false)
       }
       if (policyDirty) {
-        const res = await webinarApi.saveEditor(webinarId, { expectedVersion: version, actionTemplateBody: templateBody, missingResultPolicy: policy })
+        const res = await webinarApi.saveEditor(targetId, { expectedVersion: version, actionTemplateBody: templateBody, missingResultPolicy: policy })
+        if (!aliveRef.current || webinarIdRef.current !== targetId) return false
         setPolicyBase({ templateBody, policy })
         editorVersion.current = res.data.version
         ctx.onEditorChange(res.data)
       }
       if (actionsDirty && actions) {
-        const res = await webinarApi.saveActions(webinarId, actions)
+        const res = await webinarApi.saveActions(targetId, actions)
+        if (!aliveRef.current || webinarIdRef.current !== targetId) return false
         setActions(res.data); setActionsBase(res.data)
       }
       return true
     } catch (cause) {
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return false
       const fieldFailure = saveErrors.capture(cause)
 
       { if (!fieldFailure)
@@ -248,8 +272,9 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
       setError(webinarErrorText(cause, '保存できませんでした。入力を残しました。もう一度お試しください。')) }
       return false
     } finally {
+      opsSet.delete(saveKey)
       saveLock.current = false
-      setSaving(false)
+      if (aliveRef.current) setSaving(false)
     }
   }
   const saveRef = useRef(save)
@@ -267,42 +292,57 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
   const testLock = useRef(false)
   const [testResult, setTestResult] = useState('')
   const [testRefreshError, setTestRefreshError] = useState(false)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+      saveLock.current = false
+      testLock.current = false
+    }
+  }, [])
   const refreshTestResult = async () => {
     try {
       const refreshed = await webinarApi.editor(webinarId)
+      if (!aliveRef.current) return
       ctx.onEditorChange(refreshed.data)
       setTestRefreshError(false)
-    } catch { setTestRefreshError(true) }
+    } catch { if (aliveRef.current) setTestRefreshError(true) }
   }
   const retryTestResult = async () => {
     if (testLock.current || readOnly) return
     testLock.current = true
     setTesting(true)
     try { await refreshTestResult() }
-    finally { testLock.current = false; setTesting(false) }
+    finally { testLock.current = false; if (aliveRef.current) setTesting(false) }
   }
   const runTest = async () => {
-    if (testLock.current || testRefreshError || readOnly || !settings || !testOpen || !testRecipients.preview) return
+    const targetId = webinarId
+    const testKey = `${targetId}:notif-test`
+    if (testLock.current || opsSet.has(testKey) || testRefreshError || readOnly || !settings || !testOpen || !testRecipients.preview) return
     testLock.current = true
+    opsSet.add(testKey)
     setTesting(true)
     setTestResult('')
     try {
       if (dirty && !(await saveRef.current())) return
-      if (!testRecipients.isCurrent() || !testRecipients.preview) return
-      const res = await webinarApi.testNotifications(webinarId, testRecipients.preview.token, testRecipients.preview.confirmationId)
+      if (!aliveRef.current || webinarIdRef.current !== targetId || !testRecipients.isCurrent() || !testRecipients.preview) return
+      const res = await webinarApi.testNotifications(targetId, testRecipients.preview.token, testRecipients.preview.confirmationId)
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return
       setTestResult(`テスト送信しました。成功 ${formatNumber(res.data.sent)} 件・失敗 ${formatNumber(res.data.failed)} 件`)
       setTestOpen(false)
       void refreshTestResult()
       return true
     } catch (cause) {
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return false
       const fieldFailure = saveErrors.capture(cause)
 
       { if (!fieldFailure)
       setTestResult(webinarErrorText(cause, 'テスト送信できませんでした。時間をおいてもう一度お試しください。')) }
       return false
     } finally {
+      opsSet.delete(testKey)
       testLock.current = false
-      setTesting(false)
+      if (aliveRef.current) setTesting(false)
     }
   }
   const testDone = !dirty && editor.notificationTest?.status === 'passed'
@@ -338,7 +378,7 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
 
   let notificationBody: ReactNode
   if (loadState === 'loading') notificationBody = <ListState kind="loading" />
-  else if (loadState === 'error') notificationBody = <ListState kind="error" title="通知の設定を読み込めませんでした" description="通信を確認して、もう一度読み込んでください。" onRetry={() => void load()} />
+  else if (loadState === 'error') notificationBody = <ListState kind="error" title="通知の設定を読み込めませんでした" description="通信を確認して、もう一度読み込んでください。" onRetry={() => load()} />
   else if (!settings) {
     notificationBody = <ListState kind="empty" title="通知の設定がまだありません" description="届けるものを決めて保存すると、申込・前日・開始前の通知が届くようになります。最初は全部オフから始めます。" action={readOnly ? undefined : <Button onClick={() => { const initial = emptySettings(webinarId); setSettings(initial); setBaseline(initial) }}>通知の設定を入力する</Button>} />
   } else {
@@ -421,13 +461,16 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
                   const type = id as WebinarAction['actionType']
                   const key = referenceKey(type)
                   return { id, label, disabled: Boolean(key && !actionResources), disabledReason: resourcesError ? '候補を読み直してください' : '候補を読み込んでいます', make: () =>({ trigger:trigger.key, actionType: type, config: { } }), picker: key ? {
-                    title: `${label}対象を選ぶ`, items: webinarActionItems(type, actionResources), apply: (action, ids) => ({ ...action, config: { [key]: ids[0] } }),
+                    title: `${label}対象を選ぶ`, kind: referenceKind(type), accountId: webinar.accountId, items: webinarActionItems(type, actionResources), apply: (action, ids) => ({ ...action, config: { [key]: ids[0] } }),
                   } : undefined }
                 })}
                 renderEditor={(action, update) => {
                   const key = referenceKey(action.actionType)
-                  return key ? <EntityPickerField label="操作の対象" noun="対象" items={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })}
-                      /> : <p className="text-body">ほかに決めることはありません</p>
+                  const entityKind = referenceKind(action.actionType)
+                  return key ? entityKind
+                    ? <EntityKindPickerField kind={entityKind} label="操作の対象" accountId={webinar.accountId} options={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })} />
+                    : <EntityPickerField label="操作の対象" noun="対象" items={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })} />
+                    : <p className="text-body">ほかに決めることはありません</p>
                 }} />}
                     </div>
                   )}
@@ -441,7 +484,7 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
           </div></div>
       </Card>
       {error ? <Notice tone="danger">{error}</Notice> : null}
-      {testRefreshError ? <Notice tone="info" action={readOnly ? undefined : <Button onClick={() => void retryTestResult()} disabled={testing} busy={testing}>送信結果を読み直す</Button>}>テスト送信の結果は受け取りましたが、確認状態を読み込めませんでした。再送せずに結果を読み直してください。</Notice> : null}
+      {testRefreshError ? <Notice tone="info" action={readOnly ? undefined : <Button onClick={() => retryTestResult()} disabled={testing} busy={testing} busyLabel="読み込んでいます…" widthReserve="idle">送信結果を読み直す</Button>}>テスト送信の結果は受け取りましたが、確認状態を読み込めませんでした。再送せずに結果を読み直してください。</Notice> : null}
       {testResult ? <p role="status" className={form.previewNote}>{testResult}</p> : null}
 
       <ConfirmDialog open={testOpen} title="通知をテスト送信しますか？" description="アカウント設定で登録したテスト受信者へ、実際のLINEメッセージを送ります。申込者全員には届きません。" confirmLabel="テストを送る" confirmDisabled={!testRecipients.preview || testRecipients.preview.count === 0} busy={testing} onCancel={() => { if (!testing) setTestOpen(false) }} error={testResult || undefined} onSuccess={() => setTestOpen(false)} onConfirm={() => runTest()}>

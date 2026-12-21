@@ -11,7 +11,7 @@ vi.mock('../lib/api.js', () => ({
   visitStampsApi: fx,
 }));
 vi.mock('@line/liff', () => ({ default: { closeWindow: vi.fn() } }));
-import VisitStamps, { cardState, latestRequest, paperPhotoProblem } from './visit-stamps.js';
+import VisitStamps, { cardState } from './visit-stamps.js';
 
 const card = {
   id: 'c1', name: '然 来店スタンプカード', accountIds: ['acc-1'], active: true, version: 1, expectedVersion: 1,
@@ -45,7 +45,6 @@ describe('来店スタンプ（お客さまの LIFF）', () => {
     expect(await screen.findByText('然 来店スタンプカード')).toBeTruthy();
     expect(fx.cards).toHaveBeenCalledWith('acc-1');
     expect(fx.card).not.toHaveBeenCalled();
-    await waitFor(() => expect(fx.paperRequests).toHaveBeenCalledWith('acc-1', 'c1'));
   });
   it('ページを開き直すと、ゴールで受け取った次のカードを表示する', async () => {
     const previous = { ...card, settings: { ...card.settings, completion: 'next_card' as const, nextCardId: 'gold' } };
@@ -110,61 +109,11 @@ describe('来店スタンプ（お客さまの LIFF）', () => {
     expect(screen.queryByRole('button', { name: '店員に見せる' })).toBeNull();
   });
 
-  it('紙のカード：写真が無いと申請しない', async () => {
+  it('紙のカードは店で手入力だけ。LINE から写真で申請する入口と申請の読み込みは無い', async () => {
     render(<VisitStamps />);
-    fireEvent.click(await screen.findByRole('button', { name: '紙のカードを移す' }));
-    fireEvent.click(await screen.findByRole('button', { name: '申請する' }));
-    expect(await screen.findByText('紙のカードの写真を撮ってください。')).toBeTruthy();
-    expect(fx.requestPaper).not.toHaveBeenCalled();
-  });
-
-  it('紙のカード：写真を預けてから、返った URL と数で申請し、確認待ちを出す', async () => {
-    // カードのボタンが出ても、申請一覧の取得はまだ終わっていないことがある。
-    fx.paperRequests.mockImplementationOnce(async () => {
-      await new Promise(resolve => setTimeout(resolve, 20));
-      return { success: true, data: [] };
-    });
-    render(<VisitStamps />);
-    fireEvent.click(await screen.findByRole('button', { name: '紙のカードを移す' }));
-    const file = new File(['x'], 'card.jpg', { type: 'image/jpeg' });
-    fireEvent.change(await screen.findByLabelText('紙のカードの写真'), { target: { files: [file] } });
-    fireEvent.click(screen.getByRole('button', { name: '1個ふやす' }));
-    fireEvent.click(screen.getByRole('button', { name: '申請する' }));
-    await waitFor(() => expect(fx.uploadPaperPhoto).toHaveBeenCalledWith('acc-1', 'c1', file));
-    await waitFor(() => expect(fx.requestPaper).toHaveBeenCalledWith('acc-1', 'c1', { photoUrl: 'https://api.example/api/liff/visit-stamps/paper-photos/ph-1', stamps: 2 }));
-    expect(await screen.findByText('お店の確認待ち')).toBeTruthy();
-  });
-
-  it('自分の申請が確認待ちなら、紙のカードを開くと確認待ち（数と申請日）を出す。却下は理由を出す', async () => {
-    fx.paperRequests.mockResolvedValue({ success: true, data: [
-      { id: 'p-1', cardId: 'c1', photoUrl: 'x', stamps: 7, status: 'pending', reason: null, createdAt: '2026-01-12T11:14:00.000Z', reviewedAt: null },
-    ] });
-    render(<VisitStamps />);
-    await screen.findByText('6 / 10');
-    await waitFor(() => expect(fx.paperRequests).toHaveBeenCalledWith('acc-1', 'c1'));
-    fireEvent.click(screen.getByRole('button', { name: '紙のカードを移す' }));
-    expect(await screen.findByText('お店の確認待ち')).toBeTruthy();
-    expect(screen.getByText('7 個')).toBeTruthy();
-    expect(screen.getByText('2026年1月12日 20:14')).toBeTruthy();
-    cleanup();
-    fx.paperRequests.mockResolvedValue({ success: true, data: [
-      { id: 'p-2', cardId: 'c1', photoUrl: 'x', stamps: 4, status: 'rejected', reason: '写真がぼやけています', createdAt: '2026-01-10T11:14:00.000Z', reviewedAt: null },
-    ] });
-    render(<VisitStamps />);
-    await screen.findByText('6 / 10');
-    await waitFor(() => expect(fx.paperRequests).toHaveBeenCalledTimes(2));
-    fireEvent.click(screen.getByRole('button', { name: '紙のカードを移す' }));
-    expect(await screen.findByText(/お店が確認できませんでした：写真がぼやけています/)).toBeTruthy();
-  });
-
-  it('申請の選び方と写真の確かめ', () => {
-    const r = (id: string, status: string, createdAt: string) => ({ id, cardId: 'c1', photoUrl: 'x', stamps: 1, status, reason: null, createdAt, reviewedAt: null }) as never;
-    expect(latestRequest([r('a', 'approved', '2026-01-03'), r('b', 'pending', '2026-01-01')])?.id).toBe('b');
-    expect(latestRequest([r('a', 'rejected', '2026-01-03'), r('b', 'approved', '2026-01-01')])?.id).toBe('a');
-    expect(latestRequest(null)).toBeNull();
-    expect(paperPhotoProblem({ type: 'image/heic', size: 10 })).toContain('JPEG');
-    expect(paperPhotoProblem({ type: 'image/png', size: 6 * 1024 * 1024 })).toContain('5MB');
-    expect(paperPhotoProblem({ type: 'image/webp', size: 10 })).toBe('');
+    expect(await screen.findByText('然 来店スタンプカード')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '紙のカードを移す' })).toBeNull();
+    expect(fx.paperRequests).not.toHaveBeenCalled();
   });
 });
 
@@ -174,13 +123,4 @@ it('カードを開いた時点で倍率と初回ボーナスを知らせる', a
   render(<VisitStamps />);
   expect(await screen.findByText('初回の来店は2個追加')).toBeTruthy();
   expect(screen.getByText('週末：2倍（日・土曜日）')).toBeTruthy();
-});
-
-it('紙のカードの履歴取得失敗を新規申請とせず、もう一度で確認待ちに戻る', async () => {
-  fx.paperRequests.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ success: true, data: [{ id: 'p', status: 'pending', stamps: 3, createdAt: '2026-10-11T00:00:00Z' }] });
-  render(<VisitStamps />);
-  fireEvent.click(await screen.findByRole('button', { name: '紙のカードを移す' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'もう一度読み込む' }));
-  await screen.findByText('確認待ち');
-  expect(fx.requestPaper).not.toHaveBeenCalled();
 });

@@ -37,6 +37,7 @@ const ICONS = {
 } as const
 
 export type TargetMissingProps = {
+  density?: 'compact'
   permissionScope?: PermissionScope
   kind: TargetMissingKind
   /** 「何が」＋「どうなっているか」の1文。 */
@@ -61,6 +62,8 @@ export type TargetMissingProps = {
   retrying?: boolean
   /** 既存の再試行や権限確認の操作。渡したときは既定の再試行と重ねない。 */
   action?: ReactNode
+  /** 複数の操作を同じ高さの段に並べる。未指定時は従来の配置を保つ。 */
+  actionLayout?: 'row'
   /**
    * いまの LINE アカウント名（`not-found` のみ・任意）。
    * 渡すと説明のあとに「いまの LINE アカウントは「◯◯」です。」を足す
@@ -86,6 +89,7 @@ export function InlineLoadFailure({ title, description, onRetry, retrying, 'data
 
 export default function TargetMissing({
   kind,
+  density,
   permissionScope = 'store',
   title,
   pageHeading = false,
@@ -96,6 +100,7 @@ export default function TargetMissing({
   error,
   retrying = false,
   action: suppliedAction,
+  actionLayout,
   accountName,
 }: TargetMissingProps) {
   const Icon = ICONS[kind]
@@ -138,6 +143,7 @@ export default function TargetMissing({
     <div
       className={styles.root}
       data-target-missing={kind}
+      data-density={density}
       // 読み込めなかったことだけ、その場で読ませる。
       role={kind === 'error' ? 'alert' : undefined}
     >
@@ -149,7 +155,7 @@ export default function TargetMissing({
         {failure && !failure.retryable ? failure.description : kind === 'error' ? <LoadFailureContact description={description} /> : description}
         {accountLine ? <span> {accountLine}</span> : null}
       </p>
-      {finalAction ? <div className={styles.action}>{finalAction}</div> : null}
+      {finalAction ? <div className={styles.action} data-layout={actionLayout}>{finalAction}</div> : null}
     </div>
   )
 }

@@ -43,6 +43,11 @@
   flex-shrink: 0;
 }
 
+.checkSpace {
+  display: inline-block;
+  width: var(--tpl-tag-grip);
+}
+
 /* 1152 の板：1段目と2段目。 */
 .narrowTools {
   display: flex;
@@ -91,12 +96,6 @@
 .colCountFit { --count-col-w: 96px; width: var(--count-col-w); }
 .colUpdated { width: var(--tpl-tl-col-updated); }
 .colMenu { width: var(--tpl-tl-col-menu); }
-/*
- * LINEでの見え方の列。広い幅では種類の列の場所に置き、狭い幅（1280 以下）では種類の列に戻す。
- * 1440 でも名前が数文字で切れていたので、見え方は 160・数の2列は見出しが切れない 96 にして、残りを名前へ回す。
- */
-.colPreview { --preview-col-w: 160px; width: var(--preview-col-w); }
-.previewCell { min-width: 0; }
 
 .headCell {
   text-align: left;
@@ -112,7 +111,7 @@
 }
 
 .selectCell {
-  text-align: center;
+  text-align: left;
 }
 
 .cellTitle {
@@ -395,19 +394,6 @@
   padding-top: var(--tpl-tl-usage-more-pad);
   color: var(--color-ink-faint);
   font-size: var(--text-caption);
-}
-
-/* フォルダへ移す窓の中身。 */
-.moveBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-cell-gap-half);
-}
-
-.moveLabel {
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-  font-weight: 600;
 }
 
 /* 種類を選ぶ窓：段の間 20・カードの間 12・カードは高さ 184・余白 16・中の間 6。 */

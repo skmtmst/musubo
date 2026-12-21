@@ -39,11 +39,11 @@ export default function BannerDialogFrame({
   contentLayout?: 'form'
   children?: ReactNode
 }) {
-  // 絵 ：取り込む窓も作る窓と同じ囲み（幅 560・説明は題の下の小さい文）。
+  // 取り込む窓は設定と画像を2列にし、低い画面でも操作帯まで見せる。
   const inset = kind === 'create' || kind === 'confirm' || kind === 'detail' || kind === 'upload' || kind === 'reference'
   return <Dialog open={open} title={title} description={inset && typeof description === 'string' ? description : undefined} onCancel={onClose} busy={busy} error={error} designNode={designNode}
     tone={role === 'alertdialog' ? 'destructive' : 'default'} confirmation contentLayout={contentLayout} layout={inset ? 'inset' : undefined} footer={actions ? <DialogActions>{actions}</DialogActions> : undefined} footerAlign={actionsAlign === 'center' ? 'center' : 'start'}
-    designWidth={kind === 'confirm' ? 480 : kind === 'detail' ? 960 : 560} designTop={kind === 'reference' ? 16 : undefined} fitViewport={kind === 'reference' || undefined}>
+    designWidth={kind === 'confirm' ? 480 : kind === 'detail' || kind === 'upload' ? 960 : 560} designTop={kind === 'reference' || kind === 'upload' ? 16 : undefined} fitViewport={kind === 'reference' || kind === 'upload' || undefined}>
     {description && (!inset || typeof description !== 'string') ? <p className="text-body">{description}</p> : null}{children}
   </Dialog>
 }

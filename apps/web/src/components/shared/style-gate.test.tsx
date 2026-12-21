@@ -117,8 +117,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllEnvs() })
 
 const RESTAURANT_ONLY = [
-  '/restaurant-test/dashboard', '/restaurant-test/reservations', '/restaurant-test/tables', '/restaurant-test/inventory',
-  '/restaurant-test/menu', '/restaurant-test/menu/edit', '/restaurant-test/delivery', '/restaurant-test/google',
+  '/restaurant-test/dashboard', '/restaurant-test/reservations', '/restaurant-test/reservations/waitlist', '/restaurant-test/tables', '/restaurant-test/inventory',
+  '/restaurant-test/menu', '/restaurant-test/menu/edit', '/restaurant-test/delivery',
   '/restaurant-test/line-followup', '/restaurant-test/approvals', '/restaurant-test/close-tasks',
   '/settings/booking-media', '/settings/delivery',
 ]
@@ -141,6 +141,15 @@ describe('6つのスタイルで、スタイル専用の画面を URL で直接�
       expect(fixture.replace).not.toHaveBeenCalled()
       cleanup()
     }
+  })
+
+  // 12/20 Masato承認：Googleビジネスは全業種で使う。
+  it.each(STYLES)('%s：Googleビジネスはどの業種でも開ける', style => {
+    fixture.style = style
+    renderRoute('/restaurant-test/google')
+    expect(screen.getByText('機能の中身')).toBeTruthy()
+    expect(screen.queryByText('このスタイルでは使えません')).toBeNull()
+    expect(fixture.replace).not.toHaveBeenCalled()
   })
 
   it.each(STYLES)('%s：EC連携は EC を選び終えた店だけ開き、ほかは案内を出して /settings へ移らない', style => {

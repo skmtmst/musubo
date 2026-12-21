@@ -6,6 +6,7 @@ import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { createTestD1,type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { readRestaurantFollowupRows,setRestaurantFollowupRow } from './restaurant-followup-rows.js';
 import { saveRestaurantFollowupStoreDrafts,saveRestaurantFollowupEngineDraft,type FollowupDraftInput } from './restaurant-followup-engine-draft.js';
+import { readRestaurantFollowupEngineStates } from './restaurant-followup-engine-state.js';
 let t:SqliteD1;
 beforeEach(()=>{t=createTestD1({foreignKeys:true});t.raw.exec(`
  INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','c','店','t','s');
@@ -149,4 +150,25 @@ it('詳細で足したテンプレートや条件を簡易保存で消さず、�
  expect((await getReminderDraftVersion(t.db,id))!.settings_snapshot).toBe(changed.settings_snapshot);
  await saveRestaurantFollowupEngineDraft(t.db,'store','reservation_24h',{...current,enabled:false},'owner');
  expect((await getReminderDraftVersion(t.db,id))!.settings_snapshot).toBe(changed.settings_snapshot);
+});
+it('誕生日前のご案内は生年月日の欄で作り、記念日の欄のまま保存された内容は保存し直すと生年月日へ置き換わる',async()=>{
+ const body={...await input('anniversary_before'),timing:{mode:'time' as const,offsetDays:-7,sendAtTime:'10:00'},messageBubbles:bubble('もうすぐお誕生日ですね')};
+ await saveFollowupDraftFixture(t.db,'store','anniversary_before',body,'owner');
+ const fieldOf=async()=>{const id=(t.raw.prepare("SELECT reminder_id id FROM rt_store_followup_targets WHERE trigger='anniversary_before'").get() as {id:string}).id;const draft=(await getReminderDraftVersion(t.db,id))!;return {id,draft,field:JSON.parse(draft.settings_snapshot).triggerFieldId as string};};
+ const created=await fieldOf();
+ expect(created.field).toBe('fixed-birthday');
+ expect(t.raw.prepare('SELECT name,trigger_type,repeat_yearly FROM reminders WHERE id=?').get(created.id)).toMatchObject({name:'店舗：誕生日前のご案内',trigger_type:'friend_field',repeat_yearly:1});
+
+ // 記念日の欄を指したまま保存されている設定（切り替え前に作った店）を再現する。
+ t.raw.prepare("UPDATE reminder_versions SET settings_snapshot=json_set(settings_snapshot,'$.triggerFieldId','fixed-anniversary') WHERE id=?").run(created.draft.id);
+ t.raw.prepare("UPDATE reminders SET trigger_field_id='fixed-anniversary' WHERE id=?").run(created.id);
+ const legacy=await fieldOf();
+ expect(legacy.field).toBe('fixed-anniversary');
+ const states=await readRestaurantFollowupEngineStates(t.db,'store');
+ const state=states.find(item=>item.trigger==='anniversary_before')!;
+ // 読む時は簡単な編集のまま開ける（詳しい設定へ追い出さない）。
+ expect(state.editorContent).toMatchObject({timing:{mode:'time',offsetDays:-7,sendAtTime:'10:00'}});
+ const row=(await readRestaurantFollowupRows(t.db,'store')).find(item=>item.trigger==='anniversary_before')!;
+ await saveRestaurantFollowupEngineDraft(t.db,'store','anniversary_before',{...body,expectedRowVersion:row.version,expectedTargetVersion:state.targetVersion,expectedContentRevision:state.contentRevision,messageBubbles:bubble('もうすぐお誕生日ですね。')},'owner');
+ expect((await fieldOf()).field).toBe('fixed-birthday');
 });

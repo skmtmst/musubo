@@ -71,6 +71,18 @@ export function richMenuUriError(uri: string): string | null {
   if (!RICH_MENU_URI_ALLOWED_SCHEMES.includes(parsed.protocol as (typeof RICH_MENU_URI_ALLOWED_SCHEMES)[number])) {
     return "URLは https://・http://・tel:・mailto: のいずれかで始めてください";
   }
+  // お客さまのボタンから運用者のログイン画面へ誘導しない。
+  // URLで正規化し、大文字・末尾ドット・ポート付きも同じホストとして見る。
+  const host = parsed.hostname.replace(/\.$/, "");
+  const adminPages = [
+    "nen-line-stg-admin.pages.dev",
+    "nen-line-stg-admin-git.pages.dev",
+    "nen-line-admin-98712679.pages.dev",
+  ];
+  if (["admin.musubo.jp", "stg-admin.musubo.jp"].includes(host)
+    || adminPages.some(domain => host === domain || host.endsWith(`.${domain}`))) {
+    return "管理画面のURLは使えません。お客さま用のページを指定してください";
+  }
   return null;
 }
 

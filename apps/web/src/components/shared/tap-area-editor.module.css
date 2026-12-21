@@ -11,13 +11,14 @@
 .head { display: flex; flex-direction: column; gap: var(--tpl-hb2-op-head-gap, 2px); }
 .title { margin: 0; color: var(--color-ink); font-size: var(--tpl-hb2-rm-title, 15px); font-weight: 700; line-height: normal; }
 .note { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption, 12px); line-height: 18px; }
-.body { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
-.canvas { flex: none; width: 320px; max-width: 100%; min-width: 0; }
+.body { --tap-area-row-h: 38px; --tap-area-list-h: calc(var(--tap-area-row-h) * 6); display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
+.canvas { flex: none; width: 338px; max-width: 100%; min-width: 0; }
+.canvas[data-tap-area-canvas='image'] { width: auto; }
 .list { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .empty { flex: 1 1 0; min-width: 0; }
 
-/* 部品が描く画像（リッチメッセージ）。画像が無いときは面の線だけ。 */
-.image { position: relative; width: 100%; overflow: hidden; border-radius: var(--radius-mini, 6px); background: var(--color-canvas-sunken); outline: 1px solid var(--color-hairline); outline-offset: -1px; }
+/* 部品が描く画像（リッチメッセージ）。最大6行の面一覧の高さへそろえる。画像が無いときは面の線だけ。 */
+.image { position: relative; height: var(--tap-area-list-h); width: auto; max-width: 100%; overflow: hidden; border-radius: var(--radius-mini, 6px); background: var(--color-canvas-sunken); outline: 1px solid var(--color-hairline); outline-offset: -1px; }
 .image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .area {
   position: absolute; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0;
@@ -31,7 +32,7 @@
 
 /* 面の一覧：記号は 22px・角丸 6・未選択は薄い地＋灰色の字。選んだ行は薄い緑・記号は濃い緑。 */
 .row {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0;
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--tap-area-row-h); padding: 8px 10px; border: 0;
   border-radius: var(--radius-control, 8px); background: transparent; text-align: left; font: inherit; cursor: pointer;
 }
 .row:hover { background: var(--color-canvas-sunken); }
@@ -47,9 +48,11 @@
 .summary { flex: none; max-width: 60%; margin-left: auto; overflow: hidden; color: var(--color-ink-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .unset { flex: none; margin-left: auto; color: var(--color-warning); font-size: 12px; }
 
-/* 狭い白い板では画像の下に一覧を回す（画像は 320 のまま）。 */
+/* 狭い白い板では画像の下に一覧を回す。 */
 @container (max-width: 560px) {
   .body { flex-direction: column; }
+  .canvas[data-tap-area-canvas='image'] { width: min(var(--tap-area-list-h), 100%); }
+  .image { width: 100%; height: auto; }
   .list { width: 100%; }
 }
 }

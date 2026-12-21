@@ -198,7 +198,7 @@ function harness(options: {
         viewPermissionKeys: options.viewPermissionKeys ?? [],
       });
     }
-    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example' };
+    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example', NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenMembers);

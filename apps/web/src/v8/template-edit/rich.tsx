@@ -1,5 +1,5 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 
@@ -188,7 +188,12 @@ function richInitial(host: TemplateEditHost | undefined) {
  * `host` を渡すと、統括のテンプレートから同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］。
  * 画像は統括の置き場へ送って LINE の5サイズを作る（host.uploadRichImage）。登録メディア・画像の URL・動きを実行するは出さない。
  */
-export default function TemplateRichEditor({ visual = false, host }: { visual?: boolean; host?: TemplateEditHost }) {
+export default function TemplateRichEditor({ visual = false, host, presentation = 'page' }: {
+  visual?: boolean; host?: TemplateEditHost
+  /** 'dialog' は一覧の上に開く窓。吹き出しの編集（host.composer）では効かない。 */
+  presentation?: 'page' | 'dialog'
+}) {
+  const inWindow = presentation === 'dialog' && !host?.composer
   const saveErrors = useSaveFormErrors()
 
   const router = useRouter()
@@ -198,7 +203,8 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
   const canMutate = host ? !host.readOnly : featureAccess
   const { selectedAccountId, accounts } = useAccount()
   const persistAsset = useCouponPersistence(selectedAccountId, undefined, 'rich_message')
-  usePageTitle(host?.composer ? null : host ? 'テンプレート' : 'リッチメッセージを作る', !host?.composer)
+  /* 窓のときは、上の帯の題を下の一覧に任せる。 */
+  usePageTitle(host?.composer ? null : host ? 'テンプレート' : 'リッチメッセージを作る', !host?.composer && !inWindow)
   /*
    * 予約・回答フォーム・予約履歴・来店スタンプの URL に入れる LIFF ID と、中身で選ぶもの。
    * 店（店の作成の引き出しは選んだアカウント）だけ。統括（配った先が決まっていない）は持たない。
@@ -393,7 +399,14 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
   }
 
   const sendName = host ? host.accountName || '公式アカウント' : accounts.find((account) => account.id === selectedAccountId)?.name ?? '公式アカウント'
-  const inputReason = requiredInputReason([{ label: 'テンプレート名', value: name }, { label: '画像', value: hqHost ? Boolean(uploaded) : imageUrl, select: true }])
+  const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: '画像', value: hqHost ? Boolean(uploaded) : imageUrl, select: true }]
+  const inputReason = requiredInputReason(requiredInputs)
+  /*
+   * 押せる保存：店・統括のリッチメッセージと吹き出しの引き出しは、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。保存中・保存済みは先に止める。
+   */
+  const missingReason = missingInputsReason(requiredInputs)
+  const missingInput = { reason: missingReason, onPress: () => { setError(''); fields.submit() } }
   const blocked = saved ? '保存しました。一覧へ戻ってください。' : null
   const busy = saving || publishing || uploading || Boolean(host?.busy)
   const imageSet = /^https?:\/\//.test(imageUrl.trim())
@@ -409,12 +422,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
     return picked ? `${def?.label ?? ''}：${picked}` : def?.label ?? null
   }
 
-  const sideCard = (
-    <section className={styles.sideCard}>
-      <h2 className={styles.sideTitle}>リッチメニューとの違い</h2>
-      <p className={styles.sideText}>リッチメッセージはトークに1回流れて、過去のやり取りに残ります。リッチメニューは画面の下に常に出ます。</p>
-    </section>
-  )
+  const sideCard = null
 
   /* 届き方：トークに流れる正方形の画像。面の線は見本だけ（友だちには見えない）。 */
   const phone = (
@@ -440,6 +448,9 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
     </LinePreview>
   )
 
+  /* 窓で出すときの閉じ方。保存していない入力があれば、今までと同じ確かめを出す。 */
+  const windowFrame = inWindow ? { busy, onClose: () => guarded(() => { if (host) host.onCancel(); else router.push('/templates') }) } : undefined
+
   if (!canMutate) {
     return (
       <SaveErrorScope errors={saveErrors}><TemplateEditFrame
@@ -448,6 +459,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
         description="1枚の画像を面に分けて、押した面ごとに動く"
         band={<ReadOnlyNotice>閲覧のみ：テンプレートの作成・変更はオーナーと管理者だけができます。</ReadOnlyNotice>}
         side={sideCard}
+        window={windowFrame}
       >
         <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)">
           <p className={styles.cardNote}>中身の確認は一覧の行を開くと読めます。</p>
@@ -460,6 +472,8 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
     <SaveErrorScope errors={saveErrors}><>
       <TemplateEditFrame
         inputReason={inputReason}
+        missingInput={missingInput}
+        window={windowFrame}
         composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel) } : undefined}
         onComposerInsert={(alsoSave) => void hostSave(alsoSave)}
         boardId={host ? 'g8d6ai' : 'EFV8l'}
@@ -467,7 +481,6 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
         description="1枚の画像を面に分けて、押した面ごとに動く"
         side={(inDialog) => (
           <>
-            {host?.composer ? null : sideCard}
             <h2 className={styles.previewHead} title="この形式は、いまの画面から自分へのテスト送信ができません。保存して一斉配信に組み込むと、配信の画面からテスト送信できます。">届き方</h2>
             <div className={inDialog ? styles.previewDialog : styles.phone}>{phone}</div>
           </>
@@ -475,11 +488,13 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={host.onCancel}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
+            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>
-            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || Boolean(blocked) || Boolean(inputReason)} disabledReason={inputReason} title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
+            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || Boolean(blocked)}
+              missingInput={missingInput}
+              title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
               {host ? null : <Upload size={16} aria-hidden="true" />}
               {host ? host.primaryLabel ?? '保存する' : '保存して公開'}
             </Button>
@@ -536,6 +551,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
                 error={fields.error('image') ?? undefined}
                 size="compact"
                 aspectRatio="1 / 1"
+                controlsBelow
                 title="画像を追加"
                 previewAlt="リッチメッセージの画像"
                 value={imageSet ? imageUrl.trim() : null}

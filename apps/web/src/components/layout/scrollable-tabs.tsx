@@ -130,7 +130,7 @@ export default function ScrollableTabs({
             はみ出し、スクロールしても右のタブへ届かない。
             中身が収まるときは min-w-full で従来どおり全幅に敷く。
           */}
-          <Tabs items={items} className="w-max min-w-full" label={label} />
+          <Tabs items={items} className="w-max min-w-full" label={label} line={actions ? 'tabs' : undefined} />
         </div>
         {canLeft ? (
           <span
@@ -155,7 +155,7 @@ export default function ScrollableTabs({
         見た目は shared/tabs の `.actions` と同じ帯に揃える。
       */}
       {actions ? (
-        <span className="flex shrink-0 items-center gap-2 border-b border-hairline pb-1 pl-3 max-sm:order-last max-sm:basis-full max-sm:justify-end max-sm:border-b-0 max-sm:pl-0 max-sm:pt-2">{actions}</span>
+        <span className="flex shrink-0 items-center gap-2 pb-1 pl-3 max-sm:order-last max-sm:basis-full max-sm:justify-end max-sm:border-b-0 max-sm:pl-0 max-sm:pt-2">{actions}</span>
       ) : null}
       {canRight ? (
         <span className="flex shrink-0 items-center border-b border-hairline px-1">

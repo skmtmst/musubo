@@ -3,7 +3,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { Hammer } from 'lucide-react'
 import Button from './button'
-import Dialog, { DialogActions } from './dialog'
+import Dialog from './dialog'
 import styles from './preparing-dialog.module.css'
 
 /*
@@ -47,20 +47,13 @@ export default function PreparingDialog({ open, feature, note = '今の予約や
       size="small"
       onCancel={onClose}
       designNode="fuQxi"
-      footerAlign="center"
-      footerDivider={false}
-      designFooterPadding="16px 24px"
       designContentPadding="8px 24px 24px"
-      footer={(
-        <DialogActions>
-          {noticeHref ? <Button href={noticeHref} onClick={onClose}>お知らせを見る</Button> : null}
-        </DialogActions>
-      )}
     >
       <div className={styles.body} data-shared-part="preparing-dialog">
         <span className={styles.mark} aria-hidden="true"><Hammer className={styles.icon} /></span>
         <p className={styles.text}>{`「${feature}」は、いま準備をしています。使えるようになったら、お知らせでお伝えします。`}</p>
         {note ? <p className={styles.note}>{note}</p> : null}
+        {noticeHref ? <Button href={noticeHref} onClick={onClose}>お知らせを見る</Button> : null}
       </div>
     </Dialog>
   )

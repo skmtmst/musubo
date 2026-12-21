@@ -12,7 +12,7 @@ import styles from './guide-last-step.module.css'
 
 const NEXT_ACTIONS = [
   { href: '/broadcasts/new', icon: Megaphone, label: 'はじめての配信を作る', note: 'お店のお知らせを友だちに届ける' },
-  { href: '/templates/edit?kind=coupon', icon: Ticket, label: 'クーポンを作る', note: '来店のきっかけをつくる' },
+  { href: '/coupons/edit', icon: Ticket, label: 'クーポンを作る', note: '来店のきっかけをつくる' },
   { href: '/line-notifications', icon: Bell, label: '予約の通知を設定', note: '新しい予約をすぐ知る' },
 ]
 

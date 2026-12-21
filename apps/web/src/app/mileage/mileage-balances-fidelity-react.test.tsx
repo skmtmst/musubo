@@ -172,7 +172,7 @@ async function waitForRows(): Promise<void> {
   })
   for (let i = 0; i < 60; i += 1) {
     await act(async () => { await Promise.resolve() })
-    if (container.querySelector('tbody tr')) return
+    if (container.querySelector('table[aria-label="友だちの残高"] tbody tr')) return
   }
   throw new Error('残高の表が出ませんでした')
 }
@@ -184,7 +184,7 @@ describe('残高の絵合わせ（板 `CJlf4`）', () => {
     const text = container.textContent ?? ''
     expect(text).toContain('ECと同期')
     expect(text).toContain('プラチナ')
-    expect(container.querySelector('tbody tr td:nth-child(2)')?.getAttribute('data-cell-collapse')).toBeNull()
+    expect(container.querySelector('table[aria-label="友だちの残高"] tbody tr td:nth-child(2)')?.getAttribute('data-cell-collapse')).toBeNull()
     expect(text).toContain('29')
     expect(text).toContain('承認待ちのマイル変更')
     expect(text).toContain('EC管理のため保留しています')
@@ -195,7 +195,7 @@ describe('残高の絵合わせ（板 `CJlf4`）', () => {
   it('EC残高が未取得の友だちを0やmusuboの残高として出さない', async () => {
     source = 'ec'; missingEcBalance = true
     await waitForRows()
-    const row = container.querySelector('tbody tr')!
+    const row = container.querySelector('table[aria-label="友だちの残高"] tbody tr')!
     expect(row.textContent).not.toContain('2,340')
     expect(row.textContent).toContain('—')
   })
@@ -205,7 +205,7 @@ describe('残高の絵合わせ（板 `CJlf4`）', () => {
     await act(async () => { root.render(<AccountProvider><MileageShell.Provider value={{ tab: 'balances', readonly: false, narrow: false, counts: {}, setCount: () => {} }}><V8BalancesTab /></MileageShell.Provider></AccountProvider>) })
     for (let i = 0; i < 60 && !container.textContent?.includes('残高を読み込めませんでした'); i++) await act(async () => { await Promise.resolve() })
     expect(container.textContent).toContain('残高を読み込めませんでした')
-    expect(container.querySelector('tbody tr')).toBeNull()
+    expect(container.querySelector('table[aria-label="友だちの残高"] tbody tr')).toBeNull()
   })
 
   it('数の帯は空けて書く（直近30日 増えた・直近30日 減った）', async () => {
@@ -232,9 +232,9 @@ describe('残高の絵合わせ（板 `CJlf4`）', () => {
     expect(body).toContain('1人あたり 223 マイル')
   })
 
-  it('頭の CSV と脚注は空けて書く', async () => {
+  it('CSVの現在ページという範囲を操作名と説明に表示する', async () => {
     await waitForRows()
-    expect(container.textContent ?? '').toContain('この頁の残高を CSV')
+    expect(container.textContent ?? '').toContain('このページをCSVで書き出す')
     await act(async () => { (container.querySelector('button[aria-label="この画面の説明"]') as HTMLButtonElement).click() })
     expect(container.textContent ?? '').toContain('CSV はこのページの残高を書き出します')
   })

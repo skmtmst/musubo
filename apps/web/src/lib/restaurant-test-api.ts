@@ -1,3 +1,4 @@
+import type { RestaurantReservationAllergy } from '@line-crm/shared';
 import { compareRestaurantTables } from './restaurant-table-order'
 export { compareRestaurantTables } from './restaurant-table-order'
 import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosurePreview, RestaurantClosureSaveResult, RestaurantSeatAvailability } from '@line-crm/shared'
@@ -29,14 +30,15 @@ export type RestaurantApproval = {
   payload_json: string | null
 }
 export type ReservationQuery = {
-  from?: string; to?: string; status?: string; limit?: number; offset?: number
+  from?: string; to?: string; status?: string; search?: string; limit?: number; offset?: number
 }
 export type RestaurantReservation = {
-  arrived_at?:string|null; departed_at?:string|null;
-  id: string; store_id: string; store_name: string; source: string; external_id: string | null;
+  arrived_at?:string|null; checkout_amount?: number | null;
+  departed_at?:string|null;
+  id: string; store_id: string; store_name: string; source: string; entry_point?: string | null; external_id: string | null;
   customer_name: string; customer_phone: string | null; line_uid: string | null; guest_count: number;
   starts_at: string; ends_at: string; table_id: string | null; table_label: string | null;
-  course_id: string | null; course_name: string | null; status: string; allergy_note: string | null; note: string | null;
+  course_id: string | null; course_name: string | null; status: string; allergy_note: string | null; allergies?: RestaurantReservationAllergy[] | null; note: string | null;
   hold_expires_at?: string | null; customer_version?: number; confirmation_revision?: number; dining_snapshot_json?: string | null; table_ids_json?: string;
   sync_direction: 'inbound_only'
 }
@@ -55,6 +57,8 @@ export type SeatVisitMark = {
 }
 export type SeatWaitlistEntry = {
   id: string; store_id: string; starts_at: string; guest_count: number; customer_name: string;
+  /** 一覧の名前・電話番号で探すときだけ使う。画面には出さない。 */
+  customer_phone?: string | null;
   confirmation_revision?: number;
   status: 'waiting' | 'invited' | 'converted' | 'cancelled' | 'finished'; hold_minutes: number;
   table_id: string | null; table_label?: string | null;
@@ -136,7 +140,7 @@ export const restaurantTestApi = {
   createClosure: (accountId:string,body:RestaurantClosureInput)=>fetchApi<{success:true;data:RestaurantClosureSaveResult}>(withAccount('/api/restaurant-test/closures',accountId),{method:'POST',body:JSON.stringify(body)}),
   updateClosure: (accountId:string,id:string,body:RestaurantClosureInput&{expectedVersion:number})=>fetchApi<{success:true;data:RestaurantClosureSaveResult}>(withAccount(`/api/restaurant-test/closures/${encodeURIComponent(id)}`,accountId),{method:'PATCH',body:JSON.stringify(body)}),
   deleteClosure: (accountId:string,id:string,expectedVersion:number)=>fetchApi<{success:true;data:{id:string;version:number;archived:true}}>(withAccount(`/api/restaurant-test/closures/${encodeURIComponent(id)}`,accountId),{method:'DELETE',body:JSON.stringify({expectedVersion})}),
-  seatAvailability: (accountId:string,query:{storeId:string;startsAt:string;endsAt:string;guestCount:number})=>fetchApi<{success:true;data:RestaurantSeatAvailability}>(withAccount(`/api/restaurant-test/availability?${new URLSearchParams({...query,guestCount:String(query.guestCount)})}`,accountId)),
+  seatAvailability: (accountId:string,query:{storeId:string;startsAt:string;endsAt:string;guestCount:number;excludeReservationId?:string})=>fetchApi<{success:true;data:RestaurantSeatAvailability}>(withAccount(`/api/restaurant-test/availability?${new URLSearchParams({storeId:query.storeId,startsAt:query.startsAt,endsAt:query.endsAt,guestCount:String(query.guestCount),...(query.excludeReservationId?.trim()?{excludeReservationId:query.excludeReservationId.trim()}:{})})}`,accountId)),
   closeNotificationSettings:(accountId:string,storeId:string)=>fetchApi<{success:true;data:import('@line-crm/shared').RestaurantCloseNotificationSettings}>(withAccount(`/api/restaurant-test/close-notification-settings?storeId=${encodeURIComponent(storeId)}`,accountId)),
   saveCloseNotificationSettings:(accountId:string,body:Omit<import('@line-crm/shared').RestaurantCloseNotificationSettings,'version'> & {expectedVersion:number})=>fetchApi<{success:true;data:import('@line-crm/shared').RestaurantCloseNotificationSettings}>(withAccount('/api/restaurant-test/close-notification-settings',accountId),{method:'PUT',body:JSON.stringify(body)}),
   inventoryRules: (accountId:string,storeId:string)=>fetchApi<{success:true;data:RestaurantInventoryRules}>(withAccount(`/api/restaurant-test/inventory-rules?storeId=${encodeURIComponent(storeId)}`,accountId)),
@@ -156,11 +160,12 @@ export const restaurantTestApi = {
   holdReservation: (accountId: string, body: RestaurantHoldInput) => fetchApi<{ success: true; data: RestaurantHoldResult }>(withAccount('/api/restaurant-test/reservations/holds', accountId), { method: 'POST', body: JSON.stringify(body) }),
   reservationsDay: (accountId: string, storeId: string, date: string) => fetchApi<{ success: true; data: { date: string; reservations: RestaurantReservation[]; closures: RestaurantClosure[] } }>(withAccount(`/api/restaurant-test/reservations/day?storeId=${encodeURIComponent(storeId)}&date=${encodeURIComponent(date)}`, accountId)),
   customerSearch: (accountId: string, storeId: string, q: string) => fetchApi<{ success: true; data: RestaurantCustomer[] }>(withAccount(`/api/restaurant-test/customers/search?storeId=${encodeURIComponent(storeId)}&q=${encodeURIComponent(q)}`, accountId)),
-  walkIn: (accountId: string, input: { storeId: string; guestCount: number; tableId: string; customerName?: string; customerPhone?: string; lineUid?: string }) => fetchApi<{ success: true; data: { id: string; tableId: string; status: 'visited'; source: 'walk_in'; startsAt: string; endsAt: string } }>(withAccount('/api/restaurant-test/reservations/walk-in', accountId), { method: 'POST', body: JSON.stringify(input) }),
+  walkIn: (accountId: string, input: { storeId: string; guestCount: number; tableId: string; customerName?: string; customerPhone?: string; lineUid?: string; allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string; status: 'visited'; source: 'walk_in'; startsAt: string; endsAt: string } }>(withAccount('/api/restaurant-test/reservations/walk-in', accountId), { method: 'POST', body: JSON.stringify(input) }),
   media: (accountId:string)=>fetchApi<{success:true;data:Array<{code:string;name:string;acceptsReservations:0|1}>}>(withAccount('/api/restaurant-test/media',accountId)),
   addGourmetMedia: (accountId:string,body:{code:string;name:string})=>fetchApi<{success:true;data:{code:string;name:string;acceptsReservations:false}}>(withAccount('/api/restaurant-test/media',accountId),{method:'POST',body:JSON.stringify(body)}),
-  mediaLinks: (accountId:string,storeId:string)=>fetchApi<{success:true;data:Array<{code:string;name:string;acceptsReservations:0|1;pageUrl:string|null;loginUrl:string|null;closeOnBooking:0|1;version:number}>}>(withAccount(`/api/restaurant-test/media-links?storeId=${encodeURIComponent(storeId)}`,accountId)),
+  mediaLinks: (accountId:string,storeId:string)=>fetchApi<{success:true;data:Array<{code:string;name:string;acceptsReservations:0|1;emailImportSupported?:0|1;pageUrl:string|null;loginUrl:string|null;closeOnBooking:0|1;version:number}>}>(withAccount(`/api/restaurant-test/media-links?storeId=${encodeURIComponent(storeId)}`,accountId)),
   saveMediaLink: (accountId:string,code:string,body:{storeId:string;pageUrl:string|null;loginUrl:string|null;closeOnBooking:boolean;expectedVersion:number})=>fetchApi<{success:true;data:{storeId:string;code:string;pageUrl:string|null;loginUrl:string|null;closeOnBooking:boolean;version:number}}>(withAccount(`/api/restaurant-test/media-links/${encodeURIComponent(code)}`,accountId),{method:'PUT',body:JSON.stringify(body)}),
+  saveMediaEmailImport: (accountId:string,code:string,body:{storeId:string;enabled:boolean;expectedVersion:number;heldAction?:'import'|'archive'})=>fetchApi<{success:true;data:{storeId:string;code:string;emailImportSupported:boolean;emailImportEnabled:boolean;emailImportVersion:number;heldCount:number;expiringHeldCount:number;nearestHeldExpiresAt:string|null;daysUntilNearestHeldExpiry:number|null;importedCount:number;archivedCount:number;failedHeldCount:number}}>(withAccount(`/api/restaurant-test/media-email-import/${encodeURIComponent(code)}`,accountId),{method:'PUT',body:JSON.stringify(body)}),
   reservationLink: (accountId:string,storeId:string)=>fetchApi<{success:true;data:{url:string;html:string;available:true}}>(withAccount('/api/restaurant-test/reservation-link',accountId),{method:'POST',body:JSON.stringify({storeId})}),
   customerHistory: (accountId: string, storeId: string, contact: { phone?: string; lineUid?: string }) => fetchApi<{ success: true; data: RestaurantCustomerHistory }>(withAccount(`/api/restaurant-test/customers/history?${new URLSearchParams({ storeId, ...(contact.lineUid ? { lineUid: contact.lineUid } : { phone: contact.phone || '' }) })}`, accountId)),
   listStores: (accountId: string) => fetchApi<{ success: true; data: { organization: RestaurantSnapshot['organization']; stores: RestaurantStore[]; pastRestaurantReadable?: boolean } }>(withAccount('/api/restaurant-test/stores', accountId)),
@@ -176,6 +181,7 @@ export const restaurantTestApi = {
     if (query?.from) params.set('reservationFrom', query.from);
     if (query?.to) params.set('reservationTo', query.to);
     if (query?.status) params.set('reservationStatus', query.status);
+    if (query?.search?.trim()) params.set('reservationSearch', query.search.trim());
     if (query?.limit) params.set('reservationLimit', String(query.limit));
     if (query?.offset) params.set('reservationOffset', String(query.offset));
     const suffix = params.size ? `&${params.toString()}` : '';
@@ -184,12 +190,14 @@ export const restaurantTestApi = {
   createStore: (accountId: string, body: { name: string; code: string; area: string; capacity: number; timezone: string; lineAccountId: string }) => fetchApi<{ success: true; data: { id: string } }>(withAccount('/api/restaurant-test/stores', accountId), { method: 'POST', body: JSON.stringify(body) }),
   updateStore: (accountId: string, id: string, body: { name: string; code: string; area: string; capacity: number; status: RestaurantStore['status']; lineAccountId: string }) => fetchApi<{ success: true; data: { id: string } }>(withAccount(`/api/restaurant-test/stores/${id}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),
   listIntakeAddresses: (accountId: string, storeId: string) => fetchApi<{ success: true; data: RestaurantIntakeAddress[] }>(withAccount(`/api/restaurant-test/intake-addresses?storeId=${encodeURIComponent(storeId)}`, accountId)),
+  /** はじめにやること「グルメサイトと連携する」の［完了して次へ］（A06）。有効な取り込みアドレスがある店だけ。 */
+  completeBookingSitesStep: (accountId: string, storeId: string) => fetchApi<{ success: true; data: { storeId: string; bookingSites: { address: boolean; confirmed: boolean } } }>(withAccount('/api/restaurant-test/setup-progress/booking-sites', accountId), { method: 'POST', body: JSON.stringify({ storeId }) }),
   issueIntakeAddress: (accountId: string, storeId: string) => fetchApi<{ success: true; data: { id: string; storeId: string; localPart: string; address: string; graceDays: number } }>(withAccount('/api/restaurant-test/intake-addresses', accountId), { method: 'POST', body: JSON.stringify({ storeId }) }),
   decideApproval: (accountId: string, id: string, action: 'approve' | 'return', comment?: string) => fetchApi<{ success: true; data: RestaurantApprovalDecision }>(withAccount(`/api/restaurant-test/approvals/${id}`, accountId), { method: 'PATCH', body: JSON.stringify({ action, comment }) }),
-  createReservation: (accountId: string, body: Record<string, unknown>) => fetchApi<{ success: true; data: { id: string; tableId: string | null; lineNotice: { sent: boolean; reason: string | null } } }>(withAccount('/api/restaurant-test/reservations/manual', accountId), { method: 'POST', body: JSON.stringify(body) }),
-  updateReservation: (accountId: string, id: string, body: Record<string, unknown>) => fetchApi(withAccount(`/api/restaurant-test/reservations/${id}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),
+  createReservation: (accountId: string, body: Record<string, unknown> & { allergies?: RestaurantReservationAllergy[] }) => fetchApi<{ success: true; data: { id: string; tableId: string | null; lineNotice: { sent: boolean; reason: string | null } } }>(withAccount('/api/restaurant-test/reservations/manual', accountId), { method: 'POST', body: JSON.stringify(body) }),
+  updateReservation: (accountId: string, id: string, body: Record<string, unknown> & { allergies?: RestaurantReservationAllergy[] }) => fetchApi(withAccount(`/api/restaurant-test/reservations/${id}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),
   stopTable: (accountId: string, id: string, body: { storeId: string; expectedTableRevision: number; asOf: string; reservations: Array<{ id: string; expectedRevision: number; targetTableId: string | null }> }) => fetchApi(withAccount(`/api/restaurant-test/tables/${id}/stop`, accountId), { method: 'POST', body: JSON.stringify(body) }),
-  attendance:(accountId:string,id:string,body:{action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show';expectedVersion:number;requestId:string})=>fetchApi<{success:true;data:{stamp:{status:string;count:number}}}>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(id)}/attendance`,accountId),{method:'POST',body:JSON.stringify(body)}),
+  attendance:(accountId:string,id:string,body:{action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show';expectedVersion:number;requestId:string;checkoutAmount?:number})=>fetchApi<{success:true;data:{stamp:{status:string;count:number};status?:string;customer_version?:number;departed_at?:string|null;arrived_at?:string|null}}>(withAccount(`/api/restaurant-test/reservations/${encodeURIComponent(id)}/attendance`,accountId),{method:'POST',body:JSON.stringify(body)}),
   rotation:(accountId:string,storeId:string,date:string)=>fetchApi<{success:true;data:RestaurantRotation}>(withAccount(`/api/restaurant-test/rotation?storeId=${encodeURIComponent(storeId)}&date=${encodeURIComponent(date)}`,accountId)),
   /** 席の来店の印（booking-plus 6 の席対応）。 */
   postSeatVisitMark: (accountId: string, id: string, body: { kind: 'visited' | 'late' | 'no_show'; lateMinutes?: number;expectedVersion:number;requestId:string }) =>

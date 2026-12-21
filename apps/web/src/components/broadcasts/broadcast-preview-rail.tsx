@@ -1,6 +1,8 @@
 'use client'
 
 import { LinePreviewButtons } from '@/components/shared/line-preview'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 
 import type { AccountWithStats } from '@/contexts/account-context'
 import type { Tag } from '@line-crm/shared'
@@ -53,9 +55,12 @@ type BroadcastPreviewRailContext = {
   setPreviewOpen: Dispatch<SetStateAction<boolean>>
   tags: Tag[]
   testBlockReason: string
+  tokenNames?: InsertTokenNames
 }
 
-export function BroadcastPreviewRail({ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, reviewKey, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason }: BroadcastPreviewRailContext) {
+export function BroadcastPreviewRail({ ab, afterActionVersionId, audienceDisplayCount, bubbles, confirmAudienceLabel, currentStep, excludeTagId, messageButtons, openTestDialog, preflight, preflightStatus, previewCloseRef, reviewKey, previewConfirmed, previewOpen, previewToggleRef, publishedActions, saving, scheduledLabel, selectedAccount, sendWhenLabel, setPreviewConfirmed, setPreviewOpen, tags, testBlockReason, tokenNames }: BroadcastPreviewRailContext) {
+  const loadedTokenNames = useInsertTokenNames(tokenNames ? null : (selectedAccount?.id ?? null))
+  const effectiveTokenNames = tokenNames ?? loadedTokenNames
   const review = usePreviewReview(reviewKey, ab.hasB, previewConfirmed, setPreviewConfirmed)
   const previewOpened = useCallback(() => review.markVariant(ab.hasB ? ab.tab : 'A'), [review.markVariant, ab.hasB, ab.tab])
   const previousKey = useRef(reviewKey)
@@ -78,7 +83,7 @@ export function BroadcastPreviewRail({ ab, afterActionVersionId, audienceDisplay
   const people = (value: number | null | undefined) => (value === null || value === undefined ? null : `${formatNumber(value)} 人`)
   const messagePreview = (compact: boolean) => <div className={styles.phonePreview}>
           <LinePreview compact={compact} accountName={selectedAccount?.name} note="実際のLINE表示に近い確認用プレビューです。" caption={deliveryCaption} empty={emptyMessage ? '左でメッセージを入れると、ここに出ます' : false}>
-            <div className="flex flex-col gap-3 text-ink">{previewBubbles.map((bubble) => <BubblePreview key={bubble.id} bubble={bubble} accountName={selectedAccount?.name} composer={currentStep === 'message'} time={scheduledLabel?.match(/\b\d{2}:\d{2}\b/)?.[0]} />)}<LinePreviewButtons buttons={messageButtons} time={scheduledLabel?.match(/\b\d{2}:\d{2}\b/)?.[0]} /></div>
+            <div className="flex flex-col gap-3 text-ink">{previewBubbles.map((bubble) => <BubblePreview key={bubble.id} bubble={bubble} accountName={selectedAccount?.name} composer={currentStep === 'message'} time={scheduledLabel?.match(/\b\d{2}:\d{2}\b/)?.[0]} tokenNames={effectiveTokenNames} />)}<LinePreviewButtons buttons={messageButtons} time={scheduledLabel?.match(/\b\d{2}:\d{2}\b/)?.[0]} tokenNames={effectiveTokenNames} /></div>
           </LinePreview>
           <p className={styles.previewCaption}>PC の LINE では見え方が少し変わります</p>
         </div>

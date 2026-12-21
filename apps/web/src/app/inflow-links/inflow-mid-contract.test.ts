@@ -77,7 +77,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('流入と計測の中規模契約（短縮URL非生成・広告ログページング・見本データ）', () => {
+describe('友だち追加URLの中規模契約（短縮URL非生成・広告ログページング・見本データ）', () => {
   it('流入一覧は存在しない短縮URL(/s/)を出さず、見本データも正しい経路形を持つ', async () => {
     const { container } = render(React.createElement(InflowLinksPage))
     await screen.findByText('Instagram広告')

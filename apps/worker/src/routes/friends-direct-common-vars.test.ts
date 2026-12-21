@@ -25,3 +25,16 @@ it('友だちへの直接送信は未解決の共通情報を送らない',async
   expect((await send()).status).toBe(200);
   expect(push).toHaveBeenCalledWith('Uf',[{type:'text',text:'営業時間: 10時'}],expect.any(String));
 });
+
+it('友だち直接送信の通知欄も本人値を一度だけ展開し、欠損や超過は送らない',async()=>{
+  const app=gapApp(fixture,[friends]);
+  const content=JSON.stringify({type:'bubble',body:{type:'box',layout:'vertical',contents:[{type:'text',text:'見本の本文'}]}});
+  fixture.raw.prepare("UPDATE friends SET display_name=? WHERE id='f'").run('見本 {{name}}');
+  const send=(altText:string,key:string)=>gapCall(app,'/api/friends/f/messages','POST',{messageType:'flex',content,altText,trackLinks:false},key);
+  expect((await send('{{var.missing}}','aaaaaaaa-1111-4111-8111-111111111111')).status).toBe(422);
+  expect((await send('あ'.repeat(401),'aaaaaaaa-1111-4111-8111-111111111112')).status).toBe(422);
+  expect(push).not.toHaveBeenCalled();
+  const res=await send('{{name}}へのご案内','aaaaaaaa-1111-4111-8111-111111111113');
+  expect(res.status,await res.clone().text()).toBe(200);
+  expect(push).toHaveBeenCalledWith('Uf',[{type:'flex',altText:'見本 {{name}}へのご案内',contents:JSON.parse(content)}],expect.any(String));
+});

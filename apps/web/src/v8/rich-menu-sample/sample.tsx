@@ -138,7 +138,7 @@ export default function RichMenuSampleV8() {
               <GridCell role="columnheader">ボタン</GridCell>
               <GridCell role="columnheader">押したら</GridCell>
               <GridCell role="columnheader">状態</GridCell>
-              <GridCell role="columnheader">操作</GridCell>
+              <GridCell role="columnheader" actionHeader>操作</GridCell>
             </GridHeadRow>
             {menu.tiles.map((tile, index) => {
               const open = notReady(tile)

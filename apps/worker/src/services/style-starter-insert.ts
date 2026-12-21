@@ -7,7 +7,7 @@ import { initialMenuNeedsRefresh } from './style-initial-refresh.js';
 import type { PlannedInitialForms } from './style-initial-buttons.js';
 import { sameStarterSnapshot } from './style-starter-snapshot.js';
 import {prepareStarterInsert} from './style-starter-insert-context.js';
-import { styleMenuButtons } from './style-menu-buttons.js';
+import { newStyleMenuButtons } from './style-new-menu-buttons.js';
 import { friendAddStarterStatements } from './style-starter-friend-add.js';
 import { scenarioStepStatements, starterTagSetTarget } from './style-starter-samples.js';
 import {
@@ -402,7 +402,7 @@ export async function insertStyleStarterItems(
             .bind(image.image_r2_key, image.image_content_type, page),
         );
       }
-      const buttons=await styleMenuButtons(db,account,style,item,answers,plannedForms);
+      const buttons=await newStyleMenuButtons(db,account,style,item,answers,plannedForms);
       for (const [i,button] of buttons.entries()) {
         const bounds=button.bounds??{x:(i%3)*833,y:Math.floor(i/3)*843,width:833,height:843};
         statements.push(db.prepare(`INSERT INTO rich_menu_areas(id,page_id,bounds_x,bounds_y,bounds_width,bounds_height,action_type,action_data,intent,label,form_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)

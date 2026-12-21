@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MediaItem } from '@line-crm/shared'
 import { PostMediaPickerDialog } from './post-media-picker-dialog'
@@ -30,21 +30,33 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('投稿画像の登録メディア選択窓', () => {
-  it.each(['google', 'instagram'] as const)('%s 用の窓で新しい順に読み、選択後だけ切り取りへ進める', async (target) => {
+  it.each(['google', 'instagram'] as const)('%s 用の窓で新しい順に画像のタイルを並べ、押すとそのまま切り取りへ進む', async (target) => {
     const onSelect = vi.fn().mockResolvedValue(undefined)
     render(<PostMediaPickerDialog target={target} accountId="account-1" onClose={vi.fn()} onSelect={onSelect} />)
-    expect(await screen.findByRole('dialog', { name: target === 'google' ? 'Google用画像を登録メディアから選ぶ' : 'Instagram用画像を登録メディアから選ぶ' })).toBeTruthy()
+    const dialog = await screen.findByRole('dialog', { name: target === 'google' ? 'Google用画像を登録メディアから選ぶ' : 'Instagram用画像を登録メディアから選ぶ' })
     await screen.findByText('new.jpg')
     expect(fixture.list).toHaveBeenCalledWith('account-1', { kind: 'image', query: undefined, sort: 'newest', limit: 20, offset: 0 })
-    expect(screen.getAllByRole('radio').map((node) => node.textContent)).toEqual([
-      expect.stringContaining('new.jpg'), expect.stringContaining('old.jpg'),
-    ])
-    const confirm = screen.getByRole('button', { name: '切り取り位置を確認' })
-    expect((confirm as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('radio', { name: /old.jpg/ }))
-    expect((confirm as HTMLButtonElement).disabled).toBe(false)
-    fireEvent.click(confirm)
+    const tiles = within(screen.getByRole('list', { name: '登録メディアの画像' })).getAllByRole('button')
+    expect(tiles.map((node) => node.getAttribute('aria-label'))).toEqual(['new.jpg を選ぶ', 'old.jpg を選ぶ'])
+    expect(tiles[0].querySelector('img')?.getAttribute('src')).toBe('https://example.test/media/new')
+    expect(tiles[0].textContent).toContain('2026/10/29')
+    expect(within(dialog).queryByRole('radio')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: '切り取り位置を確認' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'old.jpg を選ぶ' }))
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'old' })))
+    expect(onSelect).toHaveBeenCalledTimes(1)
+  })
+
+  it('画像を読み込めなかったときは理由を出し、もう一度押せる', async () => {
+    const onSelect = vi.fn().mockRejectedValueOnce(new Error('読めません')).mockResolvedValueOnce(undefined)
+    render(<PostMediaPickerDialog target="google" accountId="account-1" onClose={vi.fn()} onSelect={onSelect} />)
+    await screen.findByText('new.jpg')
+    fireEvent.click(screen.getByRole('button', { name: 'new.jpg を選ぶ' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('画像を読み込めませんでした。もう一度お試しください。')
+    const again = screen.getByRole('button', { name: 'new.jpg を選ぶ' }) as HTMLButtonElement
+    expect(again.disabled).toBe(false)
+    fireEvent.click(again)
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(2))
   })
 
   it('キャンセルでonCloseを呼ぶ', async () => {

@@ -1,4 +1,5 @@
 'use client'
+import { StepUpCancelled, type StepUpRunner } from './step-up-operation'
 
 
 
@@ -12,6 +13,7 @@ import { newBroadcastDraftSession,persistBroadcastDraft,type BroadcastDraftSessi
 import type { Dispatch,RefObject,SetStateAction } from 'react'
 
 type PersistBroadcastFormDraftContext = {
+  runStepUp?: StepUpRunner
   createKeyByAccount: RefObject<Map<string | null, string>>
   currentStep: BroadcastStepKey | null
   draftPayload: (scheduledAt: string | null, saveAsDraft?: boolean, confirmedCount?: number) => ReturnType<typeof import('./broadcast-draft-actions').buildBroadcastDraft>
@@ -25,7 +27,7 @@ type PersistBroadcastFormDraftContext = {
   setError: Dispatch<SetStateAction<string>>
 }
 
-export async function persistBroadcastFormDraft({ createKeyByAccount, currentStep, draftPayload, draftSession, draftSessionsByAccount, editingDraft, saveConflict, saveErrors, saveInFlightRef, selectedAccountIdRef, setError }: PersistBroadcastFormDraftContext, scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number, autosaveStep?: typeof currentStep): Promise<ApiBroadcast | null> {
+export async function persistBroadcastFormDraft({ runStepUp = (operation) => operation(), createKeyByAccount, currentStep, draftPayload, draftSession, draftSessionsByAccount, editingDraft, saveConflict, saveErrors, saveInFlightRef, selectedAccountIdRef, setError }: PersistBroadcastFormDraftContext, scheduledAt: string | null, saveAsDraft = false, confirmedCount?: number, autosaveStep?: typeof currentStep): Promise<ApiBroadcast | null> {
     const accountId = selectedAccountIdRef.current || null
     /*
      * 編集中にアカウントが切り替わったまま保存すると、下書きが別アカウントの
@@ -92,9 +94,9 @@ export async function persistBroadcastFormDraft({ createKeyByAccount, currentSte
         accountId,
         payload,
         {
-          create: api.broadcasts.create,
+          create: (data, options) => runStepUp((token) => api.broadcasts.create(data, { ...options, stepUpToken: token }), 'broadcast.send', () => (selectedAccountIdRef.current || null) === accountId),
           update: (id, draftPayload, expectedVersion) =>
-            api.broadcasts.update(id, { ...draftPayload, expectedVersion }),
+            runStepUp((token) => api.broadcasts.update(id, { ...draftPayload, expectedVersion }, token), 'broadcast.send', () => (selectedAccountIdRef.current || null) === accountId),
         },
       )
       /*
@@ -111,6 +113,7 @@ export async function persistBroadcastFormDraft({ createKeyByAccount, currentSte
       settleInFlight(result.broadcast)
       return result.broadcast
     } catch (e) {
+      if (e instanceof StepUpCancelled) { settleInFlight(null); return null }
       const fieldFailure = saveErrors.capture(e);
 
       if (e instanceof ApiError && e.status === 409 && sessionForAccount.draftId) {

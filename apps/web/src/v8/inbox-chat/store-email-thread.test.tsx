@@ -1,0 +1,152 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { accountEmailFixtures } from '@line-crm/shared'
+import { api } from '@/lib/api'
+import StoreEmailThread from './store-email-thread'
+import { INBOX_READ_REFRESH_EVENT } from '@/lib/events'
+import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner' }))
+const fixture = accountEmailFixtures('A')
+afterEach(() => { cleanup(); forgetSessionSnapshot(); vi.restoreAllMocks() })
+it('店の本文を開いた後だけ既読にし、受信専用で返信欄を作らない', async () => {
+  vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: fixture.thread })
+  const read = vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
+  render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  expect(await screen.findByText(fixture.thread.messages[0].body_text)).toBeTruthy()
+  await waitFor(() => expect(read).toHaveBeenCalledWith('A', fixture.thread.thread.id))
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByRole('button', { name: '送る' })).toBeNull()
+  expect(screen.getByText(/店のメールは受信専用/)).toBeTruthy()
+})
+it('直接IDで他店や古い接続の本文が返っても表示も既読保存もしない', async () => {
+  vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: { ...fixture.thread, connectionId: 'old' } })
+  const read = vi.spyOn(api.accountEmail, 'markRead')
+  render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  await screen.findByText('メールの会話を読み込めませんでした。')
+  expect(screen.queryByText(fixture.thread.messages[0].body_text)).toBeNull()
+  expect(read).not.toHaveBeenCalled()
+})
+it('店を切り替えた後の遅い本文を表示しない', async () => {
+  let late!: (v: unknown) => void
+  const second = accountEmailFixtures('B')
+  vi.spyOn(api.accountEmail, 'thread').mockImplementationOnce(() => new Promise(resolve => { late = resolve as typeof late }))
+    .mockResolvedValue({ success: true, data: { ...second.thread, messages: [{ ...second.thread.messages[0], body_text: 'Bの本文' }] } })
+  vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
+  const view = render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  view.rerender(<StoreEmailThread item={second.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  await screen.findByText('Bの本文')
+  await act(async () => late({ success: true, data: fixture.thread }))
+  expect(screen.queryByText(fixture.thread.messages[0].body_text)).toBeNull()
+})
+it('代理ログイン中は添付の取得と既読の更新を行わない', async () => {
+  rememberSessionSnapshot({ impersonation: { id: 'proxy', mode: 'write' } as never, unfamiliarAt: null, stepUpMethod: 'none' })
+  vi.spyOn(api.accountEmail, 'thread').mockResolvedValue({ success: true, data: fixture.thread })
+  const read = vi.spyOn(api.accountEmail, 'markRead')
+  const download = vi.spyOn(api.accountEmail, 'downloadAttachment')
+  render(<StoreEmailThread item={fixture.inbox.items[0]} onRead={() => {}} onBack={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: /お問い合わせ.pdf を保存する/ }))
+  expect(download).not.toHaveBeenCalled(); expect(read).not.toHaveBeenCalled()
+})
+it('開いたまま新着が届いたら追加済み履歴を保って本文を取り直し、表示後に既読を更新する', async () => {
+  const initialItem = { ...fixture.inbox.items[0], lastMessageAt: '2026-12-12T01:00:00.000Z', revision: 1 }
+  const firstMessage = { ...fixture.thread.messages[0], id: 'mail-1', body_text: '最初のメール本文', created_at: '2026-12-12T01:00:00.000Z' }
+  const olderMessage = { ...fixture.thread.messages[0], id: 'mail-0', body_text: '過去のメール本文', created_at: '2026-12-11T23:00:00.000Z', attachments: [] }
+  const arrivalMessage = { ...fixture.thread.messages[0], id: 'mail-2', body_text: '新着のメール本文', created_at: '2026-12-12T02:00:00.000Z', attachments: [] }
+  let releaseArrival!: (value: Awaited<ReturnType<typeof api.accountEmail.thread>>) => void
+  const thread = vi.spyOn(api.accountEmail, 'thread')
+    .mockResolvedValueOnce({
+      success: true,
+      data: { ...fixture.thread, thread: { ...fixture.thread.thread, revision: 1 }, messages: [firstMessage], hasMoreOlder: true, oldestCursor: 'cursor-1' },
+    })
+    .mockResolvedValueOnce({
+      success: true,
+      data: { ...fixture.thread, thread: { ...fixture.thread.thread, revision: 1 }, messages: [olderMessage], hasMoreOlder: false, oldestCursor: null },
+    })
+    .mockImplementationOnce(() => new Promise(resolve => { releaseArrival = resolve }))
+  const read = vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
+  const onRead = vi.fn()
+  const refreshed = vi.fn()
+  window.addEventListener(INBOX_READ_REFRESH_EVENT, refreshed)
+  try {
+    const view = render(<StoreEmailThread item={initialItem} onRead={onRead} onBack={() => {}} />)
+    expect(await screen.findByText('最初のメール本文')).toBeTruthy()
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    expect(onRead).toHaveBeenCalledTimes(1)
+    expect(refreshed).toHaveBeenCalledTimes(1)
+
+    // 同じ時刻・同じ版の再描画では本文も既読も取り直さない
+    view.rerender(<StoreEmailThread item={{ ...initialItem, isUnread: false }} onRead={onRead} onBack={() => {}} />)
+    await act(async () => { await Promise.resolve() })
+    expect(thread).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledTimes(1)
+
+    // 追加ページ（過去の履歴）を読み込んでも最新の受信が変わらなければ既読は送り直さない
+    fireEvent.click(screen.getByRole('button', { name: '前のメールを読み込む' }))
+    expect(await screen.findByText('過去のメール本文')).toBeTruthy()
+    expect(thread).toHaveBeenNthCalledWith(2, 'A', fixture.thread.thread.id, { before: 'cursor-1' })
+    expect(screen.queryByRole('button', { name: '前のメールを読み込む' })).toBeNull()
+    expect(read).toHaveBeenCalledTimes(1)
+
+    // 新着で時刻と版が進んだら取り直す。本文が届いて表示されるまでは2回目の既読を送らない
+    view.rerender(<StoreEmailThread item={{ ...initialItem, lastMessageAt: '2026-12-12T02:00:00.000Z', revision: 2 }} onRead={onRead} onBack={() => {}} />)
+    await waitFor(() => expect(thread).toHaveBeenCalledTimes(3))
+    expect(read).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      releaseArrival({
+        success: true,
+        data: {
+          ...fixture.thread,
+          thread: { ...fixture.thread.thread, revision: 2 },
+          messages: [firstMessage, arrivalMessage],
+          hasMoreOlder: true,
+          oldestCursor: 'cursor-page1-reset',
+        },
+      })
+    })
+    expect(await screen.findByText('新着のメール本文')).toBeTruthy()
+    expect(screen.getByText('過去のメール本文')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '前のメールを読み込む' })).toBeNull()
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    expect(onRead).toHaveBeenCalledTimes(2)
+    expect(refreshed).toHaveBeenCalledTimes(2)
+  } finally {
+    window.removeEventListener(INBOX_READ_REFRESH_EVENT, refreshed)
+  }
+})
+it('同じ会話で版だけ進んだ新着も取り直し、遅れて届いた古い応答は捨てる', async () => {
+  const initialItem = { ...fixture.inbox.items[0], lastMessageAt: '2026-12-12T01:00:00.000Z', revision: 1 }
+  let releaseStale!: (value: Awaited<ReturnType<typeof api.accountEmail.thread>>) => void
+  const thread = vi.spyOn(api.accountEmail, 'thread')
+    .mockResolvedValueOnce({
+      success: true,
+      data: { ...fixture.thread, thread: { ...fixture.thread.thread, revision: 1 }, messages: [{ ...fixture.thread.messages[0], id: 'm1', body_text: '1通目', created_at: '2026-12-12T01:00:00.000Z' }] },
+    })
+    .mockImplementationOnce(() => new Promise(resolve => { releaseStale = resolve }))
+    .mockResolvedValueOnce({
+      success: true,
+      data: { ...fixture.thread, thread: { ...fixture.thread.thread, revision: 3 }, messages: [{ ...fixture.thread.messages[0], id: 'm1', body_text: '1通目', created_at: '2026-12-12T01:00:00.000Z' }, { ...fixture.thread.messages[0], id: 'm3', body_text: '最新の3通目', created_at: '2026-12-12T01:02:00.000Z' }] },
+    })
+  const read = vi.spyOn(api.accountEmail, 'markRead').mockResolvedValue({ success: true, data: null })
+  const view = render(<StoreEmailThread item={initialItem} onRead={() => {}} onBack={() => {}} />)
+  expect(await screen.findByText('1通目')).toBeTruthy()
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+
+  view.rerender(<StoreEmailThread item={{ ...initialItem, revision: 2 }} onRead={() => {}} onBack={() => {}} />)
+  await waitFor(() => expect(thread).toHaveBeenCalledTimes(2))
+
+  view.rerender(<StoreEmailThread item={{ ...initialItem, lastMessageAt: '2026-12-12T01:02:00.000Z', revision: 3 }} onRead={() => {}} onBack={() => {}} />)
+  expect(await screen.findByText('最新の3通目')).toBeTruthy()
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+
+  await act(async () => {
+    releaseStale({
+      success: true,
+      data: { ...fixture.thread, thread: { ...fixture.thread.thread, revision: 2 }, messages: [{ ...fixture.thread.messages[0], id: 'm2-stale', body_text: '遅れた古い応答', created_at: '2026-12-12T01:01:00.000Z' }] },
+    })
+  })
+  expect(screen.getByText('最新の3通目')).toBeTruthy()
+  expect(screen.queryByText('遅れた古い応答')).toBeNull()
+  expect(read).toHaveBeenCalledTimes(2)
+})

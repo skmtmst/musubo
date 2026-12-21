@@ -78,7 +78,7 @@ describe('EMUl9 一覧の閲覧のみ', () => {
     await settle()
 
     expect(host.textContent).toContain('この画面を変える権限がありません。変えたい時はオーナーか管理者に頼んでください。')
-    await expectPermissionLocked([...host.querySelectorAll('button')].find(button => button.textContent?.includes('流入リンクを作る')))
+    await expectPermissionLocked([...host.querySelectorAll('button')].find(button => button.textContent?.includes('URLを作る')))
     expect(host.querySelector('th [aria-label="表示中の登録済み経路をすべて選ぶ"]')).toBeNull()
     expect(host.textContent).not.toContain('まとめて操作')
   })
@@ -92,6 +92,6 @@ describe('EMUl9 一覧の閲覧のみ', () => {
     await settle()
 
     expect(host.textContent).not.toContain('閲覧のみで見ています')
-    expect(host.textContent).toContain('流入リンクを作る')
+    expect(host.textContent).toContain('URLを作る')
   })
 })

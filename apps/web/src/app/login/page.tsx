@@ -142,7 +142,7 @@ export default function LoginPage() {
       node="UufG8"
       cardNode="m3tWJ"
       title="ログイン"
-      step={{ current: 1, total: 2 }}
+      applicationFlow="login"
       description={null}
     >
       <form onSubmit={(event) => void submit(event)} noValidate className="flex w-full flex-col gap-4">

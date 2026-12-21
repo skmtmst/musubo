@@ -76,7 +76,11 @@ describe('お問い合わせの続き', () => {
     await flush()
     const textarea = host.querySelector('textarea') as HTMLTextAreaElement
     const send = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('送る'))!
-    expect(send.hasAttribute('disabled')).toBe(true)
+    expect(send.hasAttribute('disabled')).toBe(false)
+    await act(async () => { send.click() })
+    await flush()
+    expect(posted).toBeNull()
+    expect(host.textContent).toContain('保存できません。本文を入力してください')
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
       setter.call(textarea, '直りました。ありがとうございます。')

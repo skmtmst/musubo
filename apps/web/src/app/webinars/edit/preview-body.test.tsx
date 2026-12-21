@@ -39,6 +39,9 @@ async function render(pane: 'video' | 'cta' | 'notifications', webinar = base, d
   return { host, preview: host.querySelector<HTMLElement>('[data-template-region="preview"]')! }
 }
 
+/** プレビューの中身の絵を数える。 */
+const bodyIcons = (preview: HTMLElement) => [...preview.querySelectorAll('svg')]
+
 describe('現役のプレビューの中身', () => {
   beforeEach(() => { cards.items = []; document.documentElement.dataset.theme = 'v8' })
   afterEach(() => {
@@ -52,14 +55,14 @@ describe('現役のプレビューの中身', () => {
     await act(async () => [...host.querySelectorAll('button')].find(button => button.getAttribute('aria-label')?.endsWith('の説明'))!.click())
     expect(host.textContent).toContain('視聴状況が友だちごとに記録されます')
     expect(preview.textContent).toContain(base.title)
-    expect(preview.querySelector('svg')).not.toBeNull()
+    expect(bodyIcons(preview).length).toBeGreaterThan(0)
   })
 
   it('入力が無いときに、それらしい文を作らない', async () => {
     const { preview } = await render('video', { ...base, videoPrefix: null })
     expect(preview.textContent).toContain('動画を設定すると')
     expect(preview.textContent).not.toContain('いつでも見られます')
-    expect(preview.querySelector('svg')).toBeNull()
+    expect(bodyIcons(preview)).toEqual([])
   })
 
   it('CTAはボタンの文言をそのまま見せる', async () => {

@@ -1,4 +1,5 @@
-import type { AccountStyle } from '@line-crm/shared';
+import { eventNoticeMessages } from './event-notice-template.js';
+import type { EventNotificationKind, EventNotificationContext } from './event-notification-types.js';
 import { notificationWords, readNotificationStyle } from './notification-words.js';
 import { currentEventNotificationSubject,type EventNotificationSubject } from './event-notification-subject.js';
 import { activeTenantLineAccountSql, isOperationCapabilityStopped } from '@line-crm/db';
@@ -8,34 +9,7 @@ import { featureJobCanRun } from './feature-enforcement.js';
 import { LineClient, type Message } from '@line-crm/line-sdk';
 
 
-export type EventNotificationKind =
-  | 'received_pending'
-  | 'received_confirmed'
-  | 'confirmed'
-  | 'rejected'
-  | 'cancelled_by_admin'
-  | 'waitlist_offer'
-  | 'reminder_day_before'
-  | 'reminder_hours_before'
-  | 'schedule_changed';
-
-export interface EventNotificationContext {
-  style?:AccountStyle;
-  eventName: string;
-  startsAtJst: string;
-  venueName?: string | null;
-  venueUrl?: string | null;
-  hoursBefore?: number;
-  /** 変更のお知らせ (schedule_changed) の新旧の要点。人の言葉で1行。 */
-  changeSummary?: string | null;
-  // 確定系 (received_confirmed / confirmed) の末尾に追記。空 / null は何もしない。
-  confirmationExtra?: string | null;
-  // リマインド系 (reminder_day_before / reminder_hours_before) の末尾に追記。
-  reminderExtra?: string | null;
-  /** キャンセル待ちの期限付き座席保留。URLが無い場合も期限は必ず案内する。 */
-  offerExpiresAtJst?: string | null;
-  offerUrl?: string | null;
-}
+export type { EventNotificationKind, EventNotificationContext } from './event-notification-types.js';
 
 function appendExtra(base: string, extra: string | null | undefined): string {
   if (!extra) return base;
@@ -98,6 +72,8 @@ export function renderEventNotificationText(
 export interface SendEventNotificationParams {
   channelAccessToken: string;
   signal?: AbortSignal;
+  /** 送信前に固定した本文。再試行で再描画しない。 */
+  messages?: Message[];
   delivery?: { db: D1Database; accountId: string; operationId: string; subject?:EventNotificationSubject; authorize?: () => Promise<boolean>; deadlineAt?: number };
   /** 同じ論理的な自動通知では識別子を固定する。 */
   retryKey?: string;
@@ -120,7 +96,8 @@ export async function sendEventBookingNotification(
   const ctx=params.ctx.style||!params.delivery?params.ctx
     :{...params.ctx,style:await readNotificationStyle(params.delivery.db,params.delivery.accountId)};
   const snapshot = { to: params.toLineUserId, kind: params.kind, ctx,
-    messages:[{type:'text' as const,text:renderEventNotificationText(params.kind,ctx)}],
+    messages:params.messages ?? (params.delivery ? await eventNoticeMessages(params.delivery.db,{ accountId:params.delivery.accountId,to:params.toLineUserId,kind:params.kind,ctx,subject:params.delivery.subject,
+      fallback:[{type:'text',text:renderEventNotificationText(params.kind,ctx)}] }) : [{type:'text' as const,text:renderEventNotificationText(params.kind,ctx)}]),
     ...(params.delivery?.subject?{subject:params.delivery.subject}:{}) };
   const send = async (signal: AbortSignal | undefined, saved: typeof snapshot, key?: string) => {
     await sendPreparedEventBookingNotification(params.channelAccessToken, saved, signal, key);

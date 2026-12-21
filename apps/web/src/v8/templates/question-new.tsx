@@ -1,8 +1,11 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { actionIncompleteReason } from '@/components/auto-replies/action-completeness'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import { isEditableQuestion, choiceActionText, choiceActionIcon } from './question-choice-summary'
+import { HQ_FIXED_TOKEN_NAMES } from '@/components/shared/hq-message-inserts'
 import { fillPreviewSample, PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 export { choiceActionText } from './question-choice-summary'
 import TapActionSummary from '@/components/shared/tap-action-summary'
 
@@ -122,6 +125,8 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const [savedSnapshot, setSavedSnapshot] = useState(() => snapshotOf({ name: hostInitial?.name ?? '', category: '未分類', folderId: null, question: initialQuestion }))
 
   const folderAccountId = id ? templateAccountId : selectedAccountId
+  const storeTokenNames = useInsertTokenNames(host ? null : folderAccountId)
+  const tokenNames = host ? HQ_FIXED_TOKEN_NAMES : storeTokenNames
   if (folderDraftAccount !== selectedAccountId) {
     setFolderDraftAccount(selectedAccountId)
     if (!host && !id) { setFolderId(null); setCategory('未分類') }
@@ -197,7 +202,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   fields.define('name', 'テンプレート名', () => (name.trim() ? null : 'テンプレート名を入力してください。'), { required: true })
   fields.define('text', '質問文', () => (question.text.trim() ? null : '質問文を入力してください。'), { required: true })
   question.choices.forEach((choice, index) => {
-    fields.define(`extras-${index}`, `選択肢 ${index + 1} の追加処理`, () => tapExtrasError({ tagIds: choice.addTagIds, scoreChange: choice.scoreChange }))
+    fields.define(`extras-${index}`, `選択肢 ${index + 1} の追加処理`, () => tapExtrasError({ tagIds: choice.addTagIds, scoreChange: choice.scoreChange }) ?? (choice.behavior === 'action' ? !choice.actions?.length ? '押したあとに行うことを追加してください。' : choice.actions.map(action => actionIncompleteReason(action.actionType, action.config)).find(Boolean) ?? null : null))
     fields.define(`choice-${index}`, `選択肢 ${index + 1} のボタンの文字`, () => (!choice.label.trim() ? 'ボタンの文字を入力してください。' : choice.label.length > 20 ? 'ボタンの文字は20文字以内で入力してください。' : null), { required: true })
   })
   const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty, busy: saving || publishing, subject: '質問への変更' })
@@ -269,6 +274,8 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const onSaveDraft = async () => { if (await save('draft')) leaveToList() }
   /* 使われている質問を公開すると利用先へ新しい内容が届くので、使用先があれば確認の窓を挟む。 */
   const onPublish = async () => {
+    setError('')
+    if (fields.submit().length > 0) return
     if (id && templateAccountId && templateAccountId !== selectedAccountId) return
     if (id && usageCount > 0) {
       const version = editVersion.current
@@ -308,21 +315,28 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     )
   }
 
-  const inputReason = loading || loadFailed ? null : requiredInputReason([
+  const requiredInputs = [
     { label: 'テンプレート名', value: name },
     { label: '質問文', value: question.text },
     ...question.choices.map((choice, index) => ({ label: `選択肢 ${index + 1} のボタンの文字`, value: choice.label })),
-  ])
-  const publishReason = inputReason || (!host && id && templateAccountId && templateAccountId !== selectedAccountId ? 'この質問のLINEアカウントを選んでから公開してください。' : undefined)
+  ]
+  const inputReason = loading || loadFailed ? null : requiredInputReason(requiredInputs)
+  const accountReason = !host && id && templateAccountId && templateAccountId !== selectedAccountId ? 'この質問のLINEアカウントを選んでから公開してください。' : undefined
+  /*
+   * 押せる保存：店・統括の質問の作る・編集は、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。アカウント違いは今までどおり押せない形と理由。
+   */
+  const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
+  const publishReason = accountReason
   const busy = saving || publishing || Boolean(host?.busy)
   const previewAccountName = host ? host.accountName : accounts.find((account) => account.id === (id ? templateAccountId : selectedAccountId))?.name
   const phone = (
     <LinePreview title={null} note={`質問の見え方（${withHonorific(PREVIEW_SAMPLE.name)}の場合）`} accountName={previewAccountName ?? undefined}>
       <div className={styles.bubble}>
-        {question.intro?.trim() ? <p className={styles.bubbleIntro}>{fillPreviewSample(question.intro).text}</p> : null}
-        <p className={styles.bubbleText}>{question.text ? fillPreviewSample(question.text).text : '質問文を入力すると、ここに出ます。'}</p>
+        {question.intro?.trim() ? <p className={styles.bubbleIntro}>{fillPreviewSample(question.intro, tokenNames).text}</p> : null}
+        <p className={styles.bubbleText}>{question.text ? fillPreviewSample(question.text, tokenNames).text : '質問文を入力すると、ここに出ます。'}</p>
         {question.choices.map((choice, index) => (
-          <p key={choice.key ?? index} className={styles.bubbleChoice}>{choice.label ? fillPreviewSample(choice.label).text : `選択肢${index + 1}`}</p>
+          <p key={choice.key ?? index} className={styles.bubbleChoice}>{choice.label ? fillPreviewSample(choice.label, tokenNames).text : `選択肢${index + 1}`}</p>
         ))}
       </div>
     </LinePreview>
@@ -331,24 +345,26 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   return (
     <SaveErrorScope errors={saveErrors}><>
       <TemplateEditFrame
-        inputReason={inputReason}
         boardId="l87p1J"
         title={id ? '質問を編集' : '質問を作る'}
         description="ボタンで答えてもらい、答えでタグなどを付ける"
+        preview={<>
+            <h2 className={te.previewHead}>届き方</h2>
+            <div className={te.phone}>{phone}</div>
+        </>}
         side={(
           <>
             <CreateSummaryCard title="この質問を使う場所" rows={[]} description={id ? `使用先 ${usageCount}か所` : '保存すると、一斉配信・シナリオから選べます。'}>
               {host ? null : <p className={te.sideText}><TextLink href="/scenarios">シナリオで使う</TextLink></p>}
             </CreateSummaryCard>
-            <h2 className={te.previewHead}>届き方</h2>
-            <div className={te.phone}>{phone}</div>
+
           </>
         )}
         footerActions={(
           <>
             <Button type="button" onClick={() => (host ? host.onCancel() : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
-            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} busy={saving && !publishing}>下書きを保存</Button>
-            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
+            <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={saving && !publishing}>下書きを保存</Button>
+            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
         )}
       >
@@ -424,7 +440,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
                 <Field label="ボタンの文字（20文字まで）" requirement={fields.requirement(`choice-${index}`)}><SaveErrorField names={[`choices.${index}.label`,"label","choice.label"]}><TextField {...fields.bind(`choice-${index}`)} value={choice.label} maxLength={20} aria-invalid={fields.invalid(`choice-${index}`) || undefined} aria-describedby={fields.invalid(`choice-${index}`) ? `q-choice-${index}-error` : undefined} onChange={(event) => setChoice(index, { label: event.target.value })} /></SaveErrorField></Field>
                 <FieldError id={`q-choice-${index}-error`}>{fields.error(`choice-${index}`)}</FieldError>
                 {host ? (
-                  <div {...fields.bind(`extras-${index}`)}><TapExtrasField error={fields.error(`extras-${index}`)} name={`選択肢${index + 1}`} unavailable={choice.behavior === 'tel' || choice.behavior === 'mail' ? '電話・メールを開く動きではタグ・加点を使えません。' : undefined} value={{ tagIds: choice.addTagIds, scoreChange: choice.scoreChange }} tags={tags} accountId={null} onChange={extra => setChoice(index, { addTagIds: extra.tagIds, scoreChange: extra.scoreChange })} /></div>
+                  <div {...fields.bind(`extras-${index}`)}><TapExtrasField error={fields.error(`extras-${index}`)} name={`選択肢${index + 1}`} unavailable={choice.behavior === 'tel' || choice.behavior === 'mail' ? '電話・メールを開く動きではタグ付けを使えません。' : undefined} value={{ tagIds: choice.addTagIds, scoreChange: choice.scoreChange }} tags={tags} accountId={null} onChange={extra => setChoice(index, { addTagIds: extra.tagIds, scoreChange: extra.scoreChange })} /></div>
                 ) : (
                   <Field label="押されたら" optional={false}>
                     <ChoiceActionErrorReveal index={index} onReveal={openAction} />
@@ -452,7 +468,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
         return (
           <Dialog open title={`選択肢 ${actionIndex + 1}「${draftChoice.label || `選択肢${actionIndex + 1}`}」を押されたら`} size="medium" confirmLabel="決める" onConfirm={applyAction} onCancel={closeAction}>
             <QuestionEditor value={actionDraft} onChange={setActionDraft} choiceOnly={actionIndex} choiceColumns />
-            <TapExtrasField name={`選択肢${actionIndex + 1}`} unavailable={draftChoice.behavior === 'tel' || draftChoice.behavior === 'mail' ? '電話・メールを開く動きではタグ・加点を使えません。' : undefined} value={{ tagIds: draftChoice.addTagIds, scoreChange: draftChoice.scoreChange }} tags={tags} accountId={selectedAccountId} onChange={extra => setActionDraft((current) => current ? { ...current, choices: current.choices.map((c, i) => (i === actionIndex ? { ...c, addTagIds: extra.tagIds, scoreChange: extra.scoreChange } : c)) } : current)} />
+            <TapExtrasField name={`選択肢${actionIndex + 1}`} unavailable={draftChoice.behavior === 'tel' || draftChoice.behavior === 'mail' ? '電話・メールを開く動きではタグ付けを使えません。' : undefined} value={{ tagIds: draftChoice.addTagIds, scoreChange: draftChoice.scoreChange }} tags={tags} accountId={selectedAccountId} onChange={extra => setActionDraft((current) => current ? { ...current, choices: current.choices.map((c, i) => (i === actionIndex ? { ...c, addTagIds: extra.tagIds, scoreChange: extra.scoreChange } : c)) } : current)} />
           </Dialog>
         )
       })() : null}
@@ -523,7 +539,7 @@ export default function QuestionNewV8({ host }: { host?: TemplateEditHost } = {}
 }
 
 /* 閉じた「押されたら」の欄に保存エラーが返ったら、その選択肢の窓を開いて理由を見せる。 */
-const CHOICE_ACTION_FIELDS = ['behavior', 'url', 'tel', 'mail', 'userMessage', 'user_message', 'hideUserMessage', 'hide_user_message', 'repeatReply', 'repeat_reply']
+const CHOICE_ACTION_FIELDS = ['actions', 'behavior', 'url', 'tel', 'mail', 'userMessage', 'user_message', 'hideUserMessage', 'hide_user_message', 'repeatReply', 'repeat_reply']
 function ChoiceActionErrorReveal({ index, onReveal }: { index: number; onReveal: (index: number) => void }) {
   useSaveErrorReveal(CHOICE_ACTION_FIELDS.map((name) => `choices.${index}.${name}`), useCallback(() => onReveal(index), [index, onReveal]))
   return null

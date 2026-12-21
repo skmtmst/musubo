@@ -290,15 +290,19 @@ describe('案内の入れ物が段の画面へ移る', () => {
     state.guide = { ...state.guide, phase: 'paused', stepKey: 'attributes' }
     writeGuideEngineState(nav.accountId, { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
     const view = render(<GuideHost><SetupChip /></GuideHost>)
-    expect(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '開店準備 1/8。開店準備を開く' }).getAttribute('href')).toBe('/getting-started')
 
     // 店に結びつかない設定画面へ移っても札が残り、［再開］を押すと案内先へ移って案内が出る
     nav.path = '/settings'
     nav.entryReady = false
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
-    const settingsResume = screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' })
+    const settingsChip = screen.getByRole('link', { name: '開店準備 1/8。開店準備を開く' })
+    expect(settingsChip.getAttribute('href')).toBe('/getting-started')
+    expect(state.guide.resume).not.toHaveBeenCalled()
     expect(nav.resolveEntry).not.toHaveBeenCalled()
-    fireEvent.click(settingsResume)
+    nav.path = '/getting-started'
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    fireEvent.click(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' }))
     expect(state.guide.resume).toHaveBeenCalledTimes(1)
     state.guide = { ...state.guide, phase: 'active', stepKey: 'attributes' }
     writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
@@ -317,6 +321,9 @@ describe('案内の入れ物が段の画面へ移る', () => {
     writeGuideEngineState(nav.accountId, { phase: 'paused', stepKey: 'hours', procedureIndex: 1 }, nav.staffId)
     nav.path = '/accounts'
     nav.entryReady = false
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    expect(screen.getByRole('link', { name: '開店準備 1/8。開店準備を開く' }).getAttribute('href')).toBe('/getting-started')
+    nav.path = '/getting-started'
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
     fireEvent.click(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' }))
     expect(state.guide.resume).toHaveBeenCalledTimes(2)
@@ -353,10 +360,13 @@ describe('案内の入れ物が段の画面へ移る', () => {
     writeGuideEngineState(nav.accountId, { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
     const view = render(<GuideHost><SetupChip /></GuideHost>)
     await waitFor(() => expect(nav.resolveEntry).toHaveBeenCalledWith(nav.accountId))
-    const resumeBtn = await screen.findByRole('button', { name: '開店準備 1/8。ガイドを再開する' })
+    const chip = await screen.findByRole('link', { name: '開店準備 1/8。開店準備を開く' })
+    expect(chip.getAttribute('href')).toBe('/getting-started')
     expect(nav.push).not.toHaveBeenCalled()
 
-    fireEvent.click(resumeBtn)
+    nav.path = '/getting-started'
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    fireEvent.click(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' }))
     expect(state.guide.resume).toHaveBeenCalledOnce()
     state.guide = { ...state.guide, phase: 'active', stepKey: 'attributes' }
     writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)

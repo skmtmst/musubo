@@ -22,6 +22,11 @@ const stripe = vi.hoisted(() => ({
   retrievePaymentIntent: vi.fn(),
   listInvoices: vi.fn(),
 }));
+const musuboContracts = vi.hoisted(() => ({
+  ensureMusuboCoreContract: vi.fn(async () => 'sub_core'),
+  ensureMusuboOptionsContract: vi.fn(async () => 'sub_options'),
+}));
+vi.mock('../services/musubo-core-subscription.js', () => musuboContracts);
 vi.mock('../services/stripe-api.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/stripe-api.js')>();
   return { ...actual, stripeApi: stripe };
@@ -367,6 +372,30 @@ describe('請求前のカード登録', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, data: { registered: true } });
     expect(stripe.setCustomerDefaultPaymentMethod).toHaveBeenCalledOnce();
+  });
+
+  it('カードが登録済みで、無料期間中なのに決済の契約が無い新料金の統括は、カード確認のときに契約を作る', async () => {
+    setTenant({ stripe_customer_id: 'cus_setup', plan_key: 'musubo' });
+    stripe.retrieveCustomer.mockResolvedValue({ id: 'cus_setup', invoice_settings: { default_payment_method: 'pm_setup' } });
+    musuboContracts.ensureMusuboCoreContract.mockClear();
+    musuboContracts.ensureMusuboOptionsContract.mockClear();
+    // 新料金の契約が無い統括では作らない
+    expect((await call('GET', '/api/hq/billing/card-status')).status).toBe(200);
+    expect(musuboContracts.ensureMusuboCoreContract).not.toHaveBeenCalled();
+
+    testDb.raw.prepare(`INSERT INTO musubo_tenant_billing(tenant_id,pricing_snapshot_json,pricing_selection_json,pricing_consented_at,
+      billing_interval,status,first_line_activated_at,trial_last_free_date,first_charge_date,created_at,updated_at)
+      VALUES (?,'{}','{}','2026-12-17T15:22:00+09:00','month','trialing','2026-12-17T15:22:00+09:00','2027-01-15','2027-01-16',
+        '2026-12-17T15:22:00+09:00','2026-12-17T15:22:00+09:00')`).run(DEFAULT_TENANT_ID);
+    const response = await call('GET', '/api/hq/billing/card-status');
+    expect(await response.json()).toEqual({ success: true, data: { registered: true } });
+    expect(musuboContracts.ensureMusuboCoreContract).toHaveBeenCalledWith(expect.anything(), DEFAULT_TENANT_ID);
+    expect(musuboContracts.ensureMusuboOptionsContract).toHaveBeenCalledWith(expect.anything(), DEFAULT_TENANT_ID);
+
+    // 契約づくりが失敗しても、カードの結果は変えない
+    musuboContracts.ensureMusuboCoreContract.mockRejectedValueOnce(new Error('stripe down'));
+    const again = await call('GET', '/api/hq/billing/card-status');
+    expect(await again.json()).toEqual({ success: true, data: { registered: true } });
   });
 
   it('Stripeの戻り先がHTTPSの管理画面originでなければカード登録を開始しない', async () => {

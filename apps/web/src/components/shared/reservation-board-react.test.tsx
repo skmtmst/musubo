@@ -3,6 +3,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest'
 import {cleanup,createEvent,fireEvent,render,screen,waitFor} from '@testing-library/react'
 import type {ReservationBoardEntry} from '@line-crm/shared'
 import ReservationBoard, { ReservationDining } from './reservation-board'
+import RestaurantFloorMap from './restaurant-floor-map'
 import { BookingVisibleLegend } from './booking-presentation'
 import { bookingStateLabels } from './booking-state'
 const entry:ReservationBoardEntry={id:'r',kind:'seats',version:4,scopeId:'s',startsAt:'2027-02-01T09:00:00Z',endsAt:'2027-02-01T11:00:00Z',status:'confirmed',customerName:'予約のお客さま',guestCount:2,resourceIds:['t1'],resourceLabel:'T1',source:'phone',courseName:null,note:null,dining:null,holdExpiresAt:null}
@@ -149,4 +150,54 @@ describe('操作が1行の台帳の［印の見方］',()=>{
   fireEvent.click(screen.getByRole('button',{name:'C1・1人卓'}))
   expect(screen.getByRole('status').textContent).toBe('選択中の卓：C1・1人卓')
  })
+ it('共通の拡大縮小表示でも既存の予約を開く動作・卓の選択・階切替を保つ',()=>{
+  const floor={id:'f1',storeId:'s1',name:'1階',width:660,height:420,version:1,outline:[],fixtures:[],tables:[{id:'t1',x:60,y:80,width:110,height:76,rotation:0,shape:'rectangle' as const}]}
+  const onOpen=vi.fn()
+  const {container,rerender}=render(<ReservationBoard axis="floor" floor={floor} entries={[entry]} resources={resources} dates={['2027-02-01']} onOpen={onOpen}/>)
+  const svgDefault=container.querySelector('svg[aria-label="1階の座席表"]')!
+  expect(screen.getByRole('region',{name:'座席表の表示範囲'}).contains(svgDefault)).toBe(true)
+  fireEvent.click(screen.getByRole('button',{name:'T1・2人卓'}))
+  expect(onOpen).toHaveBeenCalledWith('r')
+  expect(screen.getByRole('button',{name:'T1・2人卓'}).getAttribute('data-selected')).toBeNull()
+  expect(screen.getByRole('status').textContent).toBe('選択中の卓：T1・2人卓')
+
+  const onSelectFloorTable=vi.fn()
+  rerender(<ReservationBoard axis="floor" floor={floor} entries={[entry]} resources={resources} dates={['2027-02-01']} onOpen={onOpen} selectedFloorTableId="t1" onSelectFloorTable={onSelectFloorTable}/>)
+  const svgWrapped=container.querySelector('svg[aria-label="1階の座席表"]')!
+  expect(screen.getByRole('region',{name:'座席表の表示範囲'}).contains(svgWrapped)).toBe(true)
+  expect(screen.getByRole('button',{name:'T1・2人卓'}).getAttribute('data-selected')).toBe('true')
+
+  const floor2={...floor,id:'f2',name:'2階'}
+  rerender(<ReservationBoard axis="floor" floor={floor} floors={[floor,floor2]} entries={[entry]} resources={resources} dates={['2027-02-01']} onOpen={onOpen}/>)
+  expect(screen.getByRole('group',{name:'階・エリア'})).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:'T1・2人卓'}))
+  expect(onOpen).toHaveBeenCalledWith('r')
+ })
+ it('座席表の縮小表示は明示的に指定した呼び出し元だけに付き、ほかの呼び出し元や編集モードには付かない',()=>{
+  const floor={id:'f1',storeId:'s1',name:'1階',width:660,height:420,version:1,outline:[],fixtures:[],tables:[{id:'t1',x:60,y:80,width:110,height:76,rotation:0,shape:'rectangle' as const}]}
+  const direct=render(<RestaurantFloorMap floor={floor} labels={resources} onSelect={()=>{}} onClearSelection={()=>{}}/>)
+  expect(direct.container.querySelector('svg[aria-label="1階の座席表"]')!.getAttribute('data-fit-screen')).toBeNull()
+  direct.rerender(<RestaurantFloorMap floor={floor} labels={resources} onSelect={()=>{}} fitScreen penTableStyle/>)
+  expect(direct.container.querySelector('svg[aria-label="1階の座席表"]')!.getAttribute('data-fit-screen')).toBeNull()
+  direct.rerender(<RestaurantFloorMap floor={floor} labels={resources} onSelect={()=>{}} fitScreen/>)
+  expect(direct.container.querySelector('svg[aria-label="1階の座席表"]')!.getAttribute('data-fit-screen')).toBe('true')
+  cleanup()
+
+  const board=render(<ReservationBoard axis="floor" floor={floor} entries={[]} resources={resources} dates={['2027-02-01']} onOpen={()=>{}} onSelectFloorTable={()=>{}}/>)
+  expect(board.container.querySelector('svg[aria-label="1階の座席表"]')!.getAttribute('data-fit-screen')).toBeNull()
+  board.rerender(<ReservationBoard axis="floor" floor={floor} entries={[]} resources={resources} dates={['2027-02-01']} onOpen={()=>{}} onSelectFloorTable={()=>{}} fitFloorScreen/>)
+  expect(board.container.querySelector('svg[aria-label="1階の座席表"]')!.getAttribute('data-fit-screen')).toBe('true')
+ })
+})
+
+it('同じ画面で時間の盤に切り替えて戻っても座席表の倍率を保つ',()=>{
+ const floor={id:'f1',storeId:'s1',name:'1階',width:1600,height:1200,version:1,outline:[],fixtures:[],tables:[{id:'t1',x:60,y:80,width:110,height:76,rotation:0,shape:'rectangle' as const}]}
+ const props={floor,entries:[entry],resources,dates:['2027-02-01'],onOpen:vi.fn()}
+ const view=render(<ReservationBoard {...props} axis="floor"/>)
+ fireEvent.click(screen.getByRole('button',{name:'縮小'}))
+ const scale=screen.getByRole('region',{name:'座席表の表示範囲'}).getAttribute('data-floor-scale')
+ view.rerender(<ReservationBoard {...props} axis="resource"/>)
+ expect(screen.queryByRole('region',{name:'座席表の表示範囲'})).toBeNull()
+ view.rerender(<ReservationBoard {...props} axis="floor"/>)
+ expect(screen.getByRole('region',{name:'座席表の表示範囲'}).getAttribute('data-floor-scale')).toBe(scale)
 })

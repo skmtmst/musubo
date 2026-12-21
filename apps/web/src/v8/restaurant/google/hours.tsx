@@ -1,10 +1,11 @@
 'use client'
 import '@/components/shared/google-hours-tokens.css'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CalendarDays, ChevronDown, ChevronRight, History, Info, Pencil, Plus, Utensils } from 'lucide-react'
+import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, History, Info, Pencil, Plus, Utensils } from 'lucide-react'
 import { HOURS_WEEKDAYS, upcomingHolidayGroups, hoursDateAdd, hoursDateRange } from '@line-crm/shared'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import HoursWorkspaceFrame from '@/components/templates/hours-workspace-frame'
+import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import { RestaurantPage } from '@/v8/restaurant/common-a/public/frame/index'
 import Button from '@/components/shared/button'
 import IconButton from '@/components/shared/icon-button'
@@ -29,8 +30,8 @@ import { dateLabel, hasHoursDraft, hoursText, hoursHolidayRangeNote, workspaceDa
 import { WEEKDAY_JA, errorMessage } from './format'
 import styles from './hours.module.css'
 
-function WorkspaceFrame({ embedded, context, children }: { embedded: boolean; context: ReactNode; children: ReactNode }) {
- return embedded ? <>{children}</> : <HoursWorkspaceFrame context={context}>{children}</HoursWorkspaceFrame>
+function WorkspaceFrame({ embedded, shared, context, heading, children }: { embedded: boolean; shared: boolean; context: ReactNode; heading: ReactNode; children: ReactNode }) {
+ return embedded ? <>{children}</> : <HoursWorkspaceFrame context={context} heading={heading} navigation={shared ? <SettingsInnerNav inline /> : undefined}>{children}</HoursWorkspaceFrame>
 }
 
 const NO_BOOKABLE_HOURS = '予約枠を作れる営業日がありません。Googleの営業時間を確認してください。'
@@ -56,6 +57,7 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
  const failureRef=useRef<HTMLDivElement>(null)
  useEffect(()=>{if(!sendFailed)return;const frame=requestAnimationFrame(()=>failureRef.current?.scrollIntoView?.({block:'nearest'}));return()=>cancelAnimationFrame(frame)},[sendFailed])
  const [editorUnsaved,setEditorUnsaved]=useState(false)
+ const [reloadingImported, setReloadingImported] = useState(false)
  const operation=useRef(false)
  const mounted = useRef(false)
  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
@@ -86,7 +88,7 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
  const close=()=>{void m.flush().then(()=>{clearEditor();setPanel(null)}).catch(()=>undefined)}
  const open=(value:HoursPanel)=>{clearEditor();setSent(null);setSendFailed(false);setActionError('');setPanel(value)}
  if(m.loading||checkingReview||positionKey&&loadedPosition!==positionKey&&!m.error)return embedded ? <ListState kind="loading" title="営業時間を読み込んでいます"/> : <PageFrame kind="list"><ListState kind="loading" title="営業時間を読み込んでいます"/></PageFrame>
- if(m.error||!m.data||!m.config)return embedded ? <ListState kind="error" title="営業時間を表示できませんでした" description={m.error} onRetry={()=>void m.load()}/> : <PageFrame kind="list"><ListState kind="error" title="営業時間を表示できませんでした" description={m.error} onRetry={()=>void m.load()}/></PageFrame>
+ if(m.error||!m.data||!m.config)return embedded ? <ListState kind="error" title="営業時間を表示できませんでした" description={m.error} onRetry={()=>m.load()}/> : <PageFrame kind="list"><ListState kind="error" title="営業時間を表示できませんでした" description={m.error} onRetry={()=>m.load()}/></PageFrame>
  const {data,config,workspace}=m,today=data.today.date,weekly=workspace.draft.weekly??data.profile.regularHours
  const groups=upcomingHolidayGroups(config.holidays,today)
  const day=(date:string)=>workspaceDay(date,data,workspace,config.holidays)
@@ -129,14 +131,26 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
    setBusy(false)
   }
  }
+ const reloadImported = async () => {
+  if (disabled || operation.current) return
+  operation.current = true
+  setReloadingImported(true)
+  setActionError('')
+  try {
+   await m.load(true, setActionError)
+  } finally {
+   operation.current = false
+   setReloadingImported(false)
+  }
+ }
  const importedContent = (
   <>
     {tabs}
     {data.stale ? <Notice tone="warn">Googleから最新の営業時間を読み込めませんでした。接続を確認して再読み込みしてください。</Notice>
       : hasImportedHours ? <Notice tone="success">Googleビジネスと接続しました。営業時間を取り込みました。</Notice>
       : <Notice tone="warn">Googleビジネスに通常の営業時間がありません。Googleビジネスで設定してから再読み込みしてください。</Notice>}
-    {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
     <div className={styles.importedHours}>
+    <div className={styles.importedCard}>
      <Card contentPadding="var(--space-20)" layout="vertical" gap="tight">
       <h2>取り込んだ営業時間</h2>
       <div className={styles.importedWeek}>{importedWeek.map(({ days, hours }) => (
@@ -147,26 +161,29 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
       ))}</div>
       <p className={styles.muted}>Googleビジネスの通常営業時間を表示しています。</p>
       <Notice tone="warn">取り込んだ営業時間が違うときは、Googleビジネスで修正してから「Googleから再読み込み」を押してください。</Notice>
-      <div data-guide-slot="hours.confirm" data-guide-narrow style={{ display: 'contents' }} />
+      <div data-guide-slot="hours.confirm" data-guide-imported-hours style={{ display: 'contents' }} />
+      {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       <div className={styles.actions}>
        <Button data-guide-anchor="hours.confirm" presentation="hours" variant="primary" size="field"
-         disabled={disabled || data.stale || !hasImportedHours} lockedReason={lockedReason}
-         onClick={() => void confirmImported()} busy={busy}>この営業時間で確定</Button>
+         disabled={disabled || reloadingImported || data.stale || !hasImportedHours} lockedReason={lockedReason}
+         widthReserve="idle" onClick={() => confirmImported()} busy={busy}>この営業時間で確定</Button>
        <Button presentation="hours" size="field" disabled={disabled} lockedReason={lockedReason}
-         onClick={() => void m.load(true)}>Googleから再読み込み</Button>
+         widthReserve="idle" onClick={() => reloadImported()} busy={reloadingImported}>Googleから再読み込み</Button>
       </div>
      </Card>
+    </div>
+     <div className={styles.importedGuideRail} data-guide-slot="hours.confirm" data-guide-imported-hours data-guide-hours-rail />
     </div>
   </>
  )
  if (showImportedHours) return embedded ? importedContent : <RestaurantPage boardId="tYbl8" title="Googleビジネス" subtitle={data.store.name} description="Googleの営業時間を確認して、予約枠を用意します。" bodyGap={12} bodyPadTop={8}>{importedContent}</RestaurantPage>
- return <><WorkspaceFrame embedded={embedded} context={<span>{data.profile.title??data.store.name} · {data.timeZone==='Asia/Tokyo'?'日本時間':data.timeZone}</span>}>{tabs ? <div className={styles.tabs}>{tabs}</div> : null}
-  {confirm?<HoursConfirm data={data} workspace={workspace} changes={m.changes} onBack={()=>setConfirm(false)} onSend={()=>void send()} busy={busy} disabled={disabled} lockedReason={lockedReason} error={actionError}/>:calendar?<HoursCalendarPage data={data} workspace={workspace} holidays={config.holidays} month={month||today.slice(0,7)} onMonth={setMonth} selected={calendarDate||today} onSelect={setCalendarDate} onBack={()=>setCalendar(false)} onEdit={dates=>open({kind:'dates',dates,mode:dates.length>1?'range':'dates'})} onRemove={dates=>{const pending=workspace.draft.days.filter(d=>!dates.includes(d.date));for(const date of dates)if(data.profile.specialHours.some(d=>d.date===date))pending.push({date,closed:!weekly[HOURS_WEEKDAYS[(new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7]].length,periods:weekly[HOURS_WEEKDAYS[(new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7]],remove:true});m.update({...workspace,draft:{...workspace.draft,days:pending,reviewIds:[]}})}} onReview={()=>void review()} disabled={disabled} changed={changed}/>:<div className={styles.content}>
-   <PageHeading title="営業時間" titleSize="workspace" inset="none" separator="none" actions={<Button presentation="hours" variant="text" size="compact" icon={<History size={15}/>} onClick={()=>setHistory(true)}>変更履歴</Button>}/>
+ return <><WorkspaceFrame embedded={embedded} shared={shared} context={null} heading={<PageHeading title={confirm ? '変更内容を確認' : calendar ? '営業予定' : '営業時間'} subtitle={<>{data.profile.title??data.store.name} · {data.timeZone==='Asia/Tokyo'?'日本時間':data.timeZone}</>} titleSize="workspace" separator="none" actions={calendar ? <Button icon={<ArrowLeft size={16} aria-hidden="true" />} presentation="hours" size="field" onClick={()=>setCalendar(false)}>営業時間に戻る</Button> : confirm ? undefined : <Button presentation="hours" variant="text" size="compact" icon={<History size={15}/>} onClick={()=>setHistory(true)}>変更履歴</Button>} />}>{tabs ? <div className={styles.tabs}>{tabs}</div> : null}
+  {confirm?<HoursConfirm headingInFrame={!embedded} data={data} workspace={workspace} changes={m.changes} onBack={()=>setConfirm(false)} onSend={()=>send()} busy={busy} disabled={disabled} lockedReason={lockedReason} error={actionError}/>:calendar?<HoursCalendarPage headingInFrame={!embedded} data={data} workspace={workspace} holidays={config.holidays} month={month||today.slice(0,7)} onMonth={setMonth} selected={calendarDate||today} onSelect={setCalendarDate} onBack={()=>setCalendar(false)} onEdit={dates=>open({kind:'dates',dates,mode:dates.length>1?'range':'dates'})} onRemove={dates=>{const pending=workspace.draft.days.filter(d=>!dates.includes(d.date));for(const date of dates)if(data.profile.specialHours.some(d=>d.date===date))pending.push({date,closed:!weekly[HOURS_WEEKDAYS[(new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7]].length,periods:weekly[HOURS_WEEKDAYS[(new Date(`${date}T12:00:00Z`).getUTCDay()+6)%7]],remove:true});m.update({...workspace,draft:{...workspace.draft,days:pending,reviewIds:[]}})}} onReview={()=>review()} disabled={disabled} changed={changed}/>:<div className={styles.content}>
+   {embedded ? <PageHeading title="営業時間" titleSize="workspace" inset="none" separator="none" actions={<Button presentation="hours" variant="text" size="compact" icon={<History size={15}/>} onClick={()=>setHistory(true)}>変更履歴</Button>}/> : null}
    {known&&!allowed?<ReadOnlyNotice need="manager"/>:null}
    {data.closed?<Notice tone="warn">Google側で臨時休業または閉業になっているため、営業時間を変更できません。</Notice>:null}
    {m.saveError?<Notice tone="danger">{m.saveError}</Notice>:null}
-   {actionError&&!sendFailed?<Notice tone="danger" action={<Button presentation="hours" size="field" onClick={()=>void review()} disabled={disabled}>もう一度確認する</Button>}>{actionError}</Notice>:null}
+   {actionError&&!sendFailed?<Notice tone="danger" action={<Button presentation="hours" size="field" busy={busy} busyLabel="確認中…" widthReserve="idle" onClick={()=>review()} disabled={disabled}>もう一度確認する</Button>}>{actionError}</Notice>:null}
    <Card contentPadding="var(--space-16) var(--space-20)" layout="horizontal" gap="normal"><div className={styles.today}><span className={styles.muted}>本日 {Number(today.slice(5,7))}月{Number(today.slice(8))}日（{WEEKDAY_JA[data.today.weekday]}{data.today.holidayName?'・祝':''}）</span><div className={styles.todayLine}><strong className={styles.todayTitle}>{current.closed?'本日は休業':hoursText(current.periods)}</strong><span className={styles.todayContext}>{data.today.holidayName??(!current.periods.length?`${WEEKDAY_JA[data.today.weekday]}曜日の定休日`:'')}</span></div></div><Button presentation="hours" size="field" icon={<Pencil size={14}/>} disabled={disabled} lockedReason={lockedReason} onClick={()=>open({kind:'dates',dates:[today]})}>今日の時間を変更</Button></Card>
    <div className={styles.columns}>
     <Card contentPadding="var(--space-20)" layout="vertical" gap="normal"><div className={styles.splitRow}><h2 title="毎週の営業時間">毎週の営業時間</h2><div className={styles.actions}><Button presentation="hours" variant="text" size="compact" disabled={disabled} lockedReason={lockedReason} onClick={()=>open({kind:'text'})}>文章で入力</Button><Button presentation="hours" variant="text" size="compact" disabled={disabled} lockedReason={lockedReason} onClick={()=>open({kind:'weekly'})}>まとめて編集</Button></div></div>
@@ -181,10 +198,10 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
    <Card contentPadding="var(--space-20)" layout="vertical" gap="normal"><div className={styles.splitRow}><div className={styles.actions}><Utensils size={18}/><h2 className={styles.serviceTitle}>サービス別の営業時間</h2><span className={styles.muted}>{workspace.services.length}種類</span></div><Button presentation="hours" variant="text" size="compact" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)} icon={<ChevronDown size={15}/>}>{expanded?'閉じる':'開く'}</Button></div>
     {expanded?<div className={styles.stack}>{workspace.services.map(s=><div className={styles.serviceRow} key={s.id}><div><strong>{s.label}</strong><p className={styles.muted}>{s.sameWeekdays?'店舗と同じ営業日':s.weekdays.map(d=>WEEKDAY_JA[d]).join('・')+'曜日'}</p></div><strong className={styles.serviceHours}>{hoursText(s.periods)}</strong><div className={styles.muted}>{s.orderDeadline?`受付終了 ${s.orderDeadline}`:''}{s.menu?<p>{s.menu}</p>:null}</div><Button presentation="hours" size="field" disabled={disabled} lockedReason={lockedReason} onClick={()=>open({kind:'service',service:s})}>編集</Button></div>)}<div><Button presentation="hours" variant="text" size="compact" icon={<Plus size={15}/>} disabled={disabled} lockedReason={lockedReason} onClick={()=>open({kind:'service'})}>営業時間を追加</Button></div></div>:null}
    </Card>
-   {sendFailed?<Notice ref={failureRef} tone="danger" statusWord={false} heading={<span className={styles.noticeTitle}>Googleに送信できませんでした</span>} action={<Button presentation="hours" variant="primary" size="field" disabled={disabled} lockedReason={lockedReason} busy={busy} onClick={()=>void review()}>確認して再送する</Button>}>入力内容は保存されています。接続を確認して、もう一度お試しください。</Notice>:sent?<Notice tone="success" statusWord={false} heading={<span className={styles.noticeTitle}>{sent==='google'?'Googleに営業時間の変更を送信しました':'営業時間の設定を保存しました'}</span>}>{sent==='google'?'Googleマップの表示が更新されるまで時間がかかる場合があります。':''}</Notice>:changed?<div className={styles.updateBar}><Info size={18}/><div><strong className={styles.updateTitle}>Googleの営業時間を更新</strong><p className={styles.muted}>変更内容を確認してから、Googleに反映できます。</p></div><Button presentation="hours" variant="primary" size="field" disabled={disabled||!m.saved} lockedReason={lockedReason} busy={busy} widthReserve="idle" onClick={()=>void review()}>変更内容を確認</Button></div>:null}
+   {sendFailed?<Notice ref={failureRef} tone="danger" statusWord={false} heading={<span className={styles.noticeTitle}>Googleに送信できませんでした</span>} action={<Button presentation="hours" variant="primary" size="field" disabled={disabled} lockedReason={lockedReason} busy={busy} widthReserve="idle" onClick={()=>review()}>確認して再送する</Button>}>入力内容は保存されています。接続を確認して、もう一度お試しください。</Notice>:sent?<Notice tone="success" statusWord={false} heading={<span className={styles.noticeTitle}>{sent==='google'?'Googleに営業時間の変更を送信しました':'営業時間の設定を保存しました'}</span>}>{sent==='google'?'Googleマップの表示が更新されるまで時間がかかる場合があります。':''}</Notice>:changed?<div className={styles.updateBar}><Info size={18}/><div><strong className={styles.updateTitle}>Googleの営業時間を更新</strong><p className={styles.muted}>変更内容を確認してから、Googleに反映できます。</p></div><Button presentation="hours" variant="primary" size="field" disabled={disabled||!m.saved} lockedReason={lockedReason} busy={busy} widthReserve="idle" onClick={()=>review()}>変更内容を確認</Button></div>:null}
   </div>}
   </WorkspaceFrame>
-  {panel?<HoursEditPanel key={JSON.stringify(panel)} panel={panel} onUnsavedChange={setEditorUnsaved} data={data} workspace={workspace} holidays={config.holidays} serviceTypes={config.serviceTypes??[]} onDraft={m.update} onReview={()=>void review()} onClose={close} onEditDates={dates=>{clearEditor();setPanel({kind:'dates',dates})}} saving={m.saving||busy} saved={m.saved} disabled={disabled} lockedReason={lockedReason} draftKey={editorKey} draftVersion={config.version}/>:null}
+  {panel?<HoursEditPanel key={JSON.stringify(panel)} panel={panel} onUnsavedChange={setEditorUnsaved} data={data} workspace={workspace} holidays={config.holidays} serviceTypes={config.serviceTypes??[]} onDraft={m.update} onReview={()=>review()} onClose={close} onEditDates={dates=>{clearEditor();setPanel({kind:'dates',dates})}} saving={m.saving||busy} saved={m.saved} disabled={disabled} lockedReason={lockedReason} draftKey={editorKey} draftVersion={config.version}/>:null}
   <Drawer open={history} title="営業時間の変更履歴" width="hours" headerIcon={false} heightMode="viewport" onClose={()=>setHistory(false)} footer={<Button presentation="hours" size="field" onClick={()=>setHistory(false)}>閉じる</Button>}><div className={styles.stackLarge}>{config.history.length?config.history.map((event,i)=><div className={styles.historyRow} key={`${event.at}-${i}`}><div className={styles.splitRow}><p className={styles.muted}>{hoursHistoryStamp(event.at,data.timeZone)}</p>{event.googleState?<span className={styles.muted}>{event.googleState==='sent'?'Googleへ送信済み':'Googleへ送信する前'}</span>:null}</div><strong className={styles.historyTitle}>{event.summary}</strong>{event.description?<p className={styles.bodyText}>{event.description}</p>:null}<span className={styles.muted}>{event.staffName}</span></div>):<ListState kind="empty" title="営業時間の変更履歴はありません"/>}</div></Drawer>
   <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した営業時間" onConfirm={confirmLeave} onCancel={cancelLeave}/>
  </>

@@ -1,10 +1,7 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
-.inlineBar { display: flex; align-items: center; gap: var(--tpl-acd-actions-gap); }
-.inlineBar[data-presentation='account-registration'] {
-  position: sticky; bottom: 0; z-index: 2; justify-content: center;
-  gap: var(--tpl-htn-gap-s); padding: var(--tpl-htn-footer-pad); background: var(--color-canvas); box-shadow: var(--tpl-htn-line-top);
-}
+.inlineBar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--tpl-acd-actions-gap); }
+
 /*
  * 下部追従バー。Pencil V5 の `Ai3fq`「共通 編集追従バー」と、
  * 作成・編集画面すべての最下段。
@@ -18,8 +15,7 @@
  */
 
 .bar {
-  position: sticky;
-  z-index: 20;
+  position: static;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center; /* alignItems: center */
@@ -30,15 +26,13 @@
 }
 
 /*
- * ★A の下の帯（M10）：V8 は下から 12px 浮かせ、枠線をやめて
- * ふんわり影にする。角丸と並び（削除は左端・操作は中央）はそのまま。
- * 互換経路は今までどおり。
+ * 作成・編集画面の下の帯は画面に浮かせず、ページ末尾へ通常配置する。
+ * 角丸と並び（削除は左端・操作は中央）は保ち、枠線だけで板の地と区切る。
  */
 :root .bar {
-  bottom: 12px;
-  min-height: 60px; /* 絵  ほか：padding 12・ボタン36 で高さ60 */
-  border: 0;
-  box-shadow: var(--shadow-bar-float);
+  min-height: 60px;
+  border: 1px solid var(--color-hairline);
+  box-shadow: none;
 }
 
 /*
@@ -73,6 +67,10 @@
 }
 .leadAction { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: var(--tpl-label-tag-gap); }
 .leadReason { color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); overflow-wrap: anywhere; }
+
+.bar[data-has-status] .status { grid-column: 1 / -1; grid-row: 2; margin: 0; text-align: center; }
+.bar[data-has-status] .actions { grid-column: 2; grid-row: 1; }
+.bar[data-has-status] .lead { grid-column: 1; grid-row: 1; }
 
 .status {
   min-width: 0;
@@ -128,8 +126,8 @@
   overflow-wrap: anywhere;
   color: var(--color-danger);
 }
-.inlineBar:has(:global([data-button-error])),
-.splitTrailing .actions:has(:global([data-button-error])) { flex-wrap: wrap; }
+.inlineBar:has(:is(:global([data-button-error]), :global([data-missing-input]))),
+.splitTrailing .actions:has(:is(:global([data-button-error]), :global([data-missing-input]))) { flex-wrap: wrap; }
 
 /*
  * 1440 では、左の削除と中央の操作がぶつかることがある。
@@ -167,8 +165,13 @@
 }
 }
 
-.inlineBar[data-presentation='distribution'] { justify-content: center; gap: var(--tpl-wh-check-gap); padding: var(--tpl-htn-footer-pad); background: var(--color-canvas); box-shadow: var(--tpl-htn-line-top); }
-.inlineBar[data-presentation='support-reply'] { position: sticky; bottom: 0; z-index: 2; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-12); background: var(--color-board-tint); }
+.bar[data-presentation='account-registration'] {
+  border: 0; border-radius: 0;
+  position: static; justify-content: center;
+  gap: var(--tpl-htn-gap-s); padding: var(--tpl-htn-footer-pad); background: var(--color-canvas); box-shadow: var(--tpl-htn-line-top);
+}
+.bar[data-presentation='distribution'] { border: 0; border-radius: 0; justify-content: center; gap: var(--tpl-wh-check-gap); padding: var(--tpl-htn-footer-pad); background: var(--color-canvas); box-shadow: var(--tpl-htn-line-top); }
+.inlineBar[data-presentation='support-reply'] { position: static; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-12); background: var(--color-board-tint); }
 .inlineBar[data-presentation='support-reply'] > :first-child { margin-right: auto; }
 .inlineBar[data-presentation='support-reply'] :global([data-choice-field][aria-label='送信後の状態']) { min-height: 32px; border: 0 !important; background: transparent !important; box-shadow: none !important; }
 .inlineBar[data-presentation='support-reply'] > :last-child { min-width: 146px; height: var(--support-send-height, var(--tpl-button-h)); justify-content: center; box-shadow: none; }
@@ -176,11 +179,21 @@
   .inlineBar[data-presentation='support-reply'] > :last-child { width: 100%; }
 }
 @media (max-width: 640px) {
-  .inlineBar[data-presentation='support-reply'] { position: fixed; right: 0; left: 0; gap: 6px; background: var(--color-canvas); margin: 0; padding: var(--space-8) var(--space-18, 18px) calc(30px + env(safe-area-inset-bottom, 0px)); }
+  .inlineBar[data-presentation='support-reply'] { position: static; gap: 6px; background: var(--color-canvas); margin: 0; padding: var(--space-8) var(--space-18, 18px) calc(30px + env(safe-area-inset-bottom, 0px)); }
   .inlineBar[data-presentation='support-reply'] > :last-child { width: 100%; height: 48px; }
 }
 
-.region { position: sticky; bottom: 0; z-index: 2; margin-top: auto; display: flex; flex-direction: column; gap: var(--sticky-region-gap); }
+.region { margin-top: auto; display: flex; flex-direction: column; gap: var(--sticky-region-gap); }
 
-.inputReasons { grid-column: 1 / -1; flex-basis: 100%; min-width: 0; text-align: center; color: var(--color-ink-secondary); font-size: var(--text-caption); overflow-wrap: anywhere; }
-.inlineBar:has(> .inputReasons), .splitTrailing:has(> .inputReasons) { flex-wrap: wrap; }
+/* 左の操作の禁止理由は全幅の補足へ移し、中央の操作を狭めない。 */
+.bar:has(.leadReason) .lead, .bar:has(.leadReason) .leadAction { display: contents; }
+.bar:has(.leadReason) .leadAction > :first-child { grid-column: 1; grid-row: 1; justify-self: start; }
+.bar:has(.leadReason) .actions { grid-column: 2; grid-row: 1; }
+.bar:has(.leadReason) .leadReason { grid-column: 1 / -1; grid-row: 2; text-align: center; }
+.bar:has(.leadReason) > .status { grid-row: 3; }
+
+@media (max-width: 1100px) {
+  .bar[data-has-status] :is(.lead, .actions, .status),
+  .bar:has(.leadReason) :is(.actions, .leadReason, .status),
+  .bar:has(.leadReason) .leadAction > :first-child { grid-column: 1; grid-row: auto; }
+}

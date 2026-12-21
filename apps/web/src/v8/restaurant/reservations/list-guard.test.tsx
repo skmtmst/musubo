@@ -54,7 +54,7 @@ const ROWS = [
 ]
 
 describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
-  it('処理中は変更・取消・有効に戻す・手動予約・受信データ試しを押し止め、コールバック側でも実行しない', () => {
+  it('処理中は変更・来店・取消・有効に戻す・受信データ試しを押し止め、重複の手動予約ボタンは置かずコールバックも実行しない', () => {
     verifiedStaffRole('owner')
     const onImport = vi.fn()
     const onCreate = vi.fn()
@@ -62,6 +62,7 @@ describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
     const onOpen = vi.fn()
     const onCancel = vi.fn()
     const onRestore = vi.fn()
+    const onAttendance = vi.fn()
 
     render(
       <ListView
@@ -89,8 +90,11 @@ describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
         onOpen={onOpen}
         onCancel={onCancel}
         onRestore={onRestore}
+        onAttendance={onAttendance}
       />,
     )
+
+    expect(screen.queryByRole('button', { name: '手動で予約を作る' })).toBeNull()
 
     const importBtn = screen.getByRole('button', { name: '受信データを試す' }) as HTMLButtonElement
     expect(importBtn.disabled).toBe(true)
@@ -98,20 +102,20 @@ describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
     fireEvent.click(importBtn)
     expect(onImport).not.toHaveBeenCalled()
 
-    const createBtn = screen.getByRole('button', { name: '手動で予約を作る' }) as HTMLButtonElement
-    expect(createBtn.disabled).toBe(true)
-    createBtn.removeAttribute('disabled')
-    fireEvent.click(createBtn)
-    expect(onCreate).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '手動で予約を作る' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '田中太郎のその他操作' }))
     const editItem = screen.getByRole('menuitem', { name: '変更' }) as HTMLButtonElement
+    const visitItem = screen.getByRole('menuitem', { name: '来店にする' }) as HTMLButtonElement
     const cancelItem = screen.getByRole('menuitem', { name: '取消' }) as HTMLButtonElement
     expect(editItem.disabled).toBe(true)
+    expect(visitItem.disabled).toBe(true)
     expect(cancelItem.disabled).toBe(true)
     fireEvent.click(editItem)
+    fireEvent.click(visitItem)
     fireEvent.click(cancelItem)
     expect(onEdit).not.toHaveBeenCalled()
+    expect(onAttendance).not.toHaveBeenCalled()
     expect(onCancel).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('menuitem', { name: '詳細を見る' }))
@@ -124,9 +128,11 @@ describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
     expect(onRestore).not.toHaveBeenCalled()
   })
 
-  it('閲覧のみのときは行操作を隠さず押せない形で出し、理由の吹き出しを表示して実行を止める', () => {
+  it('閲覧のみのときは行操作と受信データ試しを隠さず押せない形で出し、理由の吹き出しを表示して実行を止める', () => {
     verifiedStaffRole('viewer')
+    const onImport = vi.fn()
     const onEdit = vi.fn()
+    const onAttendance = vi.fn()
     const onCancel = vi.fn()
     const onRestore = vi.fn()
     const onOpen = vi.fn()
@@ -151,31 +157,48 @@ describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
         onPeriod={vi.fn()}
         onStatus={vi.fn()}
         onPage={vi.fn()}
-        onImport={vi.fn()}
+        onImport={onImport}
         onCreate={vi.fn()}
         onEdit={onEdit}
         onOpen={onOpen}
         onCancel={onCancel}
         onRestore={onRestore}
+        onAttendance={onAttendance}
       />,
     )
 
+    const importBtn = screen.getByRole('button', { name: '受信データを試す' })
+    expect(importBtn.getAttribute('aria-disabled')).toBe('true')
+    expect(importBtn.hasAttribute('data-permission-locked')).toBe(true)
+    fireEvent.pointerEnter(importBtn, { pointerType: 'mouse' })
+    expect(screen.getByRole('tooltip').textContent).toBe(PERMISSION_LOCK_REASON.viewer)
+    fireEvent.click(importBtn)
+    fireEvent.pointerLeave(importBtn, { pointerType: 'mouse' })
+    expect(onImport).not.toHaveBeenCalled()
+
     fireEvent.click(screen.getByRole('button', { name: '田中太郎のその他操作' }))
     const editItem = screen.getByRole('menuitem', { name: '変更' })
+    const visitItem = screen.getByRole('menuitem', { name: '来店にする' })
     const cancelItem = screen.getByRole('menuitem', { name: '取消' })
     expect(editItem.getAttribute('aria-disabled')).toBe('true')
     expect(editItem.hasAttribute('data-permission-locked')).toBe(true)
+    expect(visitItem.getAttribute('aria-disabled')).toBe('true')
+    expect(visitItem.hasAttribute('data-permission-locked')).toBe(true)
     expect(cancelItem.getAttribute('aria-disabled')).toBe('true')
     expect(cancelItem.hasAttribute('data-permission-locked')).toBe(true)
 
     act(() => { (editItem as HTMLElement).focus() })
     expect(screen.getByRole('tooltip').textContent).toBe(PERMISSION_LOCK_REASON.viewer)
+    fireEvent.pointerEnter(visitItem, { pointerType: 'mouse' })
+    expect(screen.getByRole('tooltip').textContent).toBe(PERMISSION_LOCK_REASON.viewer)
     fireEvent.pointerEnter(cancelItem, { pointerType: 'mouse' })
     expect(screen.getByRole('tooltip').textContent).toBe(PERMISSION_LOCK_REASON.viewer)
 
     fireEvent.click(editItem)
+    fireEvent.click(visitItem)
     fireEvent.click(cancelItem)
     expect(onEdit).not.toHaveBeenCalled()
+    expect(onAttendance).not.toHaveBeenCalled()
     expect(onCancel).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('menuitem', { name: '詳細を見る' }))
@@ -199,6 +222,7 @@ describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
     const onOpen = vi.fn()
     const onCancel = vi.fn()
     const onRestore = vi.fn()
+    const onAttendance = vi.fn()
 
     render(
       <ListView
@@ -226,14 +250,18 @@ describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
         onOpen={onOpen}
         onCancel={onCancel}
         onRestore={onRestore}
+        onAttendance={onAttendance}
       />,
     )
 
     fireEvent.click(screen.getByRole('button', { name: '受信データを試す' }))
-    fireEvent.click(screen.getByRole('button', { name: '手動で予約を作る' }))
+    expect(screen.queryByRole('button', { name: '手動で予約を作る' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '田中太郎のその他操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '変更' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '田中太郎のその他操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '来店にする' }))
 
     fireEvent.click(screen.getByRole('button', { name: '田中太郎のその他操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '取消' }))
@@ -245,8 +273,9 @@ describe('予約台帳一覧の操作ガードと閲覧のみ表示', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '詳細を見る' }))
 
     expect(onImport).toHaveBeenCalledTimes(1)
-    expect(onCreate).toHaveBeenCalledTimes(1)
+    expect(onCreate).not.toHaveBeenCalled()
     expect(onEdit).toHaveBeenCalledWith('r-live')
+    expect(onAttendance).toHaveBeenCalledWith('r-live', 'visited')
     expect(onCancel).toHaveBeenCalledWith('r-live')
     expect(onRestore).toHaveBeenCalledWith('r-cancelled')
     expect(onOpen).toHaveBeenCalledWith('r-cancelled')

@@ -1,9 +1,12 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { StageFrame } from './edit-model'
 
 import { firstReminderStepMessage, reminderTriggerLabel } from '@/components/reminders/reminder-labels'
 import { fillPreviewSample } from '@/components/shared/preview-sample'
+import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import Button from '@/components/shared/button'
 import { emptyValue } from '@/components/shared/empty-value'
 import ListState from '@/components/shared/list-state'
@@ -53,7 +56,8 @@ export function ScheduleStageV8({
   busy: boolean
   onCancel: () => void
 }) {
-  const { selectedAccount } = useAccount()
+  const { selectedAccount, selectedAccountId } = useAccount()
+  const tokenNames = useInsertTokenNames(selectedAccountId)
   const [range, setRange] = useState<'7d' | '30d' | 'conflict'>('7d')
   const items = preview?.items ?? []
   const now = Date.now()
@@ -90,7 +94,15 @@ export function ScheduleStageV8({
       {...frame}
       preview={(
         <>
-          <SummaryCardV8
+          <PreviewFirst preview={<><PhoneV8
+            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
+            chip={nextItem ? formatMd(nextItem.scheduledAt)
+              : previewFailed ? '配信予定を読み込めませんでした'
+                : preview ? '送信予定はまだありません' : '配信予定を確認しています'}
+            empty={!nextItem}
+            hasSampledBody={Boolean(nextItem && firstReminderStepMessage(settings, nextItem.stableStepId).trim())}
+            message={nextItem ? fillPreviewSample(firstReminderStepMessage(settings, nextItem.stableStepId) || '本文はまだありません', tokenNames).text : undefined}
+          /></>}><SummaryCardV8
             rows={[
               { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },
               { key: '対象者', value: preview ? countLabel(preview.summary.audience, '人') : emptyValue('unknown') },
@@ -98,15 +110,7 @@ export function ScheduleStageV8({
               { key: '状態', value: '下書き' },
             ]}
           />
-          <PhoneV8
-            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
-            chip={nextItem ? formatMd(nextItem.scheduledAt)
-              : previewFailed ? '配信予定を読み込めませんでした'
-                : preview ? '送信予定はまだありません' : '配信予定を確認しています'}
-            empty={!nextItem}
-            hasSampledBody={Boolean(nextItem && firstReminderStepMessage(settings, nextItem.stableStepId).trim())}
-            message={nextItem ? fillPreviewSample(firstReminderStepMessage(settings, nextItem.stableStepId) || '本文はまだありません').text : undefined}
-          />
+          </PreviewFirst>
         </>
       )}
       footerActions={(

@@ -1,31 +1,32 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useDetailPanelUrl } from '@/components/shared/detail-panel';
 import { requestUnsavedAction } from '@/lib/unsaved-action';
 import { useListItemHref } from '@/components/shared/list-navigation';
 import { useRef, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { Inbox, ChevronUp, Download, RotateCw } from 'lucide-react';
 
 import { useAccount } from '@/contexts/account-context';
 import { formatDay, formatNumber, formatYmd } from '@/lib/format';
 import { useStaffRole, canManageRole } from '@/lib/staff-role';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
-import { PageFrame } from '@/components/templates/page-frame';
+import { ListPage, ListPager } from '@/components/templates/list-page';
 import Button from '@/components/shared/button'
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu as SharedRowMenu } from '@/components/shared/row-actions';
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import Pagination from '@/components/shared/pagination'
-import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import ListState from '@/components/shared/list-state'
 import { RowNameLink, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';
 import { mergedPersonIdOf } from '@/components/merged-person/merged-person-view';
 import type { UserRowData } from '@/components/users/users-types';
-import { FriendsSectionHead } from '../shared/head';
+import { FriendsTabs } from '../shared/head';
+import { FRIENDS_TAB_NOTES } from '../shared/nav';
 import MergedPersonV8 from './person'
 import { useMergedUsers, USERS_PAGE_SIZES } from './use-merged-users';
 import styles from './merged.module.css'
@@ -33,6 +34,7 @@ import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import Notice from '@/components/shared/notice'
+import ListToolbar from '@/components/shared/list-toolbar'
 
 /*
  * ★V8 統合ユーザー（Pencil ）。/friends?tab=merged。
@@ -106,10 +108,19 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
   ]
 
   return (
-    <PageFrame kind="list" boardId="ADjK8">
-      <FriendsSectionHead current="merged" description="結び付けて、同じ人として扱っている人の一覧です" />
-      <div className={styles.body}>
-        <div className={styles.actions}>
+    <ListPage
+      layout="friends"
+      tableInset
+      heightMode="content"
+      skeleton
+      boardId="ADjK8"
+      headingSize="compact"
+      title="友だち"
+      help="結び付けて、同じ人として扱っている人の一覧です"
+      explanation={FRIENDS_TAB_NOTES.merged}
+      explanationKey="friends:merged"
+      actionsPresentation="buttons"
+      actions={<>
           <Button
             type="button"
             variant="secondary"
@@ -133,10 +144,9 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
               統合ユーザーを作る
             </Button>
           ) : null}
-        </div>
-        {u.exportError ? <Notice tone="danger" className={styles.alertPlacement}>{u.exportError}</Notice> : null}
-
-        <KpiBand gridClassName="grid grid-cols-3" className={styles.metrics}>
+        </>}
+      tabs={<FriendsTabs current="merged" />}
+      stats={<KpiBand gridClassName="grid grid-cols-3">
           {kpis.map((kpi) => (
             <KpiCard
               key={kpi.key}
@@ -152,45 +162,12 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
               help={kpi.help}
             />
           ))}
-        </KpiBand>
-
-        <div className={styles.filters}>
-          <SaveErrorField names={["uid","u.uid"]}><Select
-            aria-label="UID連携で絞り込む"
-            width={180}
-            value={u.uid}
-            onChange={u.setUid}
-            options={[
-              { value: '', label: 'UID連携：すべて' },
-              { value: 'linked', label: 'UID連携：連携済み' },
-              { value: 'unlinked', label: 'UID連携：未連携・要確認' },
-            ]}
-          /></SaveErrorField>
-          <SaveErrorField names={["MULTI_ACCOUNTS","account","u.account","_m_u_l_t_i__a_c_c_o_u_n_t_s"]}><EntitySelect
-            aria-label="所属アカウントで絞り込む"
-            valuePrefix="所属アカウント"
-            width={200}
-            value={u.onlyDups ? MULTI_ACCOUNTS : u.account}
-            onChange={(value) => {
-              if (value === MULTI_ACCOUNTS) {
-                u.setAccount('')
-                u.setOnlyDups(true)
-              } else {
-                u.setOnlyDups(false)
-                u.setAccount(value)
-              }
-            }}
-            options={[
-              { value: '', label: '所属アカウント：すべて' },
-              ...u.accountOptions.map((a) => ({ ...entityOptionMetadata(a), value: a.id, label: `所属アカウント：${a.name}` })),
-              { value: MULTI_ACCOUNTS, label: '所属アカウント：複数アカウントのみ' },
-            ]}
-          /></SaveErrorField>
-        </div>
-        {u.accountOptionsError ? (
+        </KpiBand>}
+      toolbar={<>{u.exportError ? <Notice tone="danger">{u.exportError}</Notice> : null}
+{u.accountOptionsError ? (
           <Notice
             tone="warn"
-            className={styles.alertPlacement}
+
             message="所属アカウントの候補を読み込めませんでした。一覧の確認はそのまま続けられます。"
             action={
               <Button
@@ -206,26 +183,55 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
             }
           />
         ) : null}
+<ListToolbar layout="stacked"
+            search={{ label: '統合ユーザーを探す', value: u.q, onChange: u.setQ, placeholder: '名前・メール・電話で探す', width: 220 }}
+            filters={<>
 
-        <div className={styles.listArea}>
-          <div className={styles.searchRow}>
-            <div className={styles.search}>
-              <SearchField aria-label="統合ユーザーを探す" value={u.q} onChange={u.setQ} onClear={() => u.setQ('')} placeholder="名前・メール・電話で探す" />
-            </div>
-            <SaveErrorField names={["pageSize","u.pageSize","page_size","u.page_size"]}><Select
-              aria-label="表示件数"
-              size="page-size"
-              value={String(u.pageSize)}
-              onChange={(value) => u.setPageSize(Number(value))}
-              options={USERS_PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} 件表示` }))}
-            /></SaveErrorField>
-          </div>
-
-          <section className={styles.panel} aria-labelledby="merged-users-title">
-            <div className={styles.panelHead}>
-              <h3 id="merged-users-title" className={styles.panelTitle}>統合ユーザー</h3>
-            </div>
-            <DataTable className={styles.table}>
+              <SaveErrorField names={["MULTI_ACCOUNTS","account","u.account","_m_u_l_t_i__a_c_c_o_u_n_t_s"]}><EntitySelect
+                kind="line_account" aria-label="所属アカウントで絞り込む"
+                valuePrefix="所属アカウント"
+                width={200}
+                value={u.onlyDups ? MULTI_ACCOUNTS : u.account}
+                onChange={(value) => {
+                  if (value === MULTI_ACCOUNTS) {
+                    u.setAccount('')
+                    u.setOnlyDups(true)
+                  } else {
+                    u.setOnlyDups(false)
+                    u.setAccount(value)
+                  }
+                }}
+                options={[
+                  { value: '', label: '所属アカウント：すべて' },
+                  ...u.accountOptions.map((a) => ({ ...entityOptionMetadata(a), value: a.id, label: `所属アカウント：${a.name}` })),
+                  { value: MULTI_ACCOUNTS, label: '所属アカウント：複数アカウントのみ' },
+                ]}
+              /></SaveErrorField>
+            </>}
+            trailing={
+              <><SaveErrorField names={["pageSize","u.pageSize","page_size","u.page_size"]}><Select
+                aria-label="表示件数"
+                size="page-size"
+                value={String(u.pageSize)}
+                onChange={(value) => u.setPageSize(Number(value))}
+                options={USERS_PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} 件表示` }))}
+              /></SaveErrorField><SaveErrorField names={["uid","u.uid"]}><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "merged-state", label: "UID連携で絞り込む", defaultValue: "", value: u.uid, options: [
+                  { value: '', label: 'UID連携：すべて' },
+                  { value: 'linked', label: 'UID連携：連携済み' },
+                  { value: 'unlinked', label: 'UID連携：未連携・要確認' },
+                ], onChange: u.setUid })]} /></SaveErrorField></>
+            }
+          /></>}
+      pagination={u.total > 0 && !u.error ? (
+              <ListPager>
+                <span className={styles.pagerCount}>
+                  {`${formatNumber(u.total)} 人中 ${formatNumber((u.page - 1) * u.pageSize + 1)}〜${formatNumber(Math.min(u.page * u.pageSize, u.total))} 人`}
+                </span>
+                {pageCount > 1 ? <Pagination page={u.page} pageCount={pageCount} onPageChange={u.setPage} disabled={u.loading} ariaLabel="統合ユーザーのページ" /> : null}
+              </ListPager>
+            ) : null}
+    >
+      <DataTable className={styles.table}>
               <colgroup>
                 <col />
                 <col className={styles.colFriends} />
@@ -245,7 +251,7 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
               <tbody>
                 {u.error ? (
                   <tr><td colSpan={5} className={styles.stateCell}>
-                    <ListState kind="error" title="統合ユーザーを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。" onRetry={() => void u.load()} />
+                    <ListState kind="error" title="統合ユーザーを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。" onRetry={() => u.load()} />
                   </td></tr>
                 ) : u.loading && u.rows.length === 0 ? (
                   <tr><td colSpan={5} className={styles.stateCell}><ListState kind="loading" title="読み込んでいます" /></td></tr>
@@ -289,18 +295,7 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
                 })}
               </tbody>
             </DataTable>
-            {u.total > 0 && !u.error ? (
-              <div className={styles.pager}>
-                <span className={styles.pagerCount}>
-                  {`${formatNumber(u.total)} 人中 ${formatNumber((u.page - 1) * u.pageSize + 1)}〜${formatNumber(Math.min(u.page * u.pageSize, u.total))} 人`}
-                </span>
-                {pageCount > 1 ? <Pagination page={u.page} pageCount={pageCount} onPageChange={u.setPage} disabled={u.loading} ariaLabel="統合ユーザーのページ" /> : null}
-              </div>
-            ) : null}
-          </section>
-        </div>
-      </div>
-    </PageFrame>
+    </ListPage>
   )
 }
 

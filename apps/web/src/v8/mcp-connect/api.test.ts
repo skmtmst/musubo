@@ -14,3 +14,17 @@ it('操作記録の読み込みに選んでいるアカウントを account_id �
   expect(url.searchParams.get('account_id')).toBe('acc 1')
   expect(url.searchParams.get('connectionId')).toBe('mcp-1')
 })
+
+it('接続作成は選択中の店と有効期間をWorkerの契約で送る', async () => {
+ await mcpApi.create({name:'AI',level:'read',accountIds:['acc 1'],expiresInDays:30})
+ const [path,options]=fetchApi.mock.calls[0] as unknown as [string,{body:string}]
+ expect(new URL(path,'http://worker.test').searchParams.get('account_id')).toBe('acc 1')
+ expect(JSON.parse(options.body)).toEqual({name:'AI',level:'read',accountIds:['acc 1'],expiryDays:30})
+})
+it('停止と鍵の再発行にも選択中の店を付ける',async()=>{
+ await mcpApi.stop('id',1,'acc 1')
+ await mcpApi.rotate('id',1,'acc 1','token')
+ for(const call of fetchApi.mock.calls){
+  expect(new URL(String((call as unknown[])[0]),'http://worker.test').searchParams.get('account_id')).toBe('acc 1')
+ }
+})

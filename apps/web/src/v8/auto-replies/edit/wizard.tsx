@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { readLineImageContent } from '@/lib/line-image-content'
 
 import { canEditWizardNow } from './wizard-access'
@@ -23,7 +25,8 @@ MESSAGE_KIND_WORDS
 } from '@/v8/auto-replies/auto-reply-words'
 import { canPublish,publishGates } from '@/v8/auto-replies/publish/publish-flow'
 import { useActionOptions } from '@/components/auto-replies/inline-action-list'
-import { renderPreviewBody } from '@/components/scenarios/step-preview'
+import { referenceTokenNames } from '@/components/shared/insert-tokens'
+import { useInsertReferences } from '@/lib/use-insert-token-names'
 import { describeApiFailure, loadFailureCopy } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import { CardHeader } from '@/components/shared/card'
@@ -44,6 +47,9 @@ import { useAccount } from '@/contexts/account-context'
 import { ApiError,api,type FriendListItem } from '@/lib/api'
 import { useStaffRole } from '@/lib/staff-role'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { findConditionDraftIssue } from '@/lib/segment-condition'
+import { focusFieldById } from '@/lib/use-form-errors'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -98,13 +104,15 @@ function AutoReplyWizardV8Inner() {
   const [loadError, setLoadError] = useState<unknown>(null)
   const [versionNumber, setVersionNumber] = useState<number | null>(null)
   const savedVersionRef = useRef<number | null>(null)
-  const [isActive, setIsActive] = useState(false)
+  const [isActive, setIsActive] = useState<boolean | null>(false)
   const [lifecycleStatus, setLifecycleStatus] = useState('draft')
   const pageTitle = autoReplyId && lifecycleStatus !== 'draft' ? '自動応答を編集' : '自動応答を作る'
   usePageTitle(stage === 'done' ? '自動応答・有効化完了' : `${pageTitle}・${STEP_LABELS_V8[stage]}`)
   const [matchedLast28Days, setMatchedLast28Days] = useState<number | null>(null)
   const [wasPublished, setWasPublished] = useState(false)
   const [matchedAccountId, setMatchedAccountId] = useState<string | null>(null)
+  const { references: insertReferences } = useInsertReferences(matchedAccountId ?? selectedAccountId)
+  const tokenNames = referenceTokenNames(insertReferences)
 
   const [form, setForm] = useState<WizardForm>(EMPTY_FORM)
   const formFingerprintRef = useRef(JSON.stringify(form))
@@ -146,6 +154,7 @@ function AutoReplyWizardV8Inner() {
   const [saveDone, setSaveDone] = useState(false)
   const [error, setError] = useState('')
   const [inputIssue, setInputIssue] = useState<InputIssue | null>(null)
+  const [pendingKeyword, setPendingKeyword] = useState('')
   const [weekdayNotice, setWeekdayNotice] = useState('')
   const [showMoreKinds, setShowMoreKinds] = useState(false)
   const actionOptions = useActionOptions()
@@ -158,8 +167,43 @@ function AutoReplyWizardV8Inner() {
   const patch = (part: Partial<WizardForm>) => {
     if (!canEditWizardNow()) return
     setInputIssue(null)
+    if (part.respondToAll === true) setPendingKeyword('')
     setForm((current) => ({ ...current, ...part }))
   }
+  const formWithPending = useMemo((): WizardForm => {
+    const trimmed = pendingKeyword.trim()
+    if (!trimmed || form.respondToAll || form.keywordRules.some((r) => r.keyword.trim() === trimmed)) return form
+    return {
+      ...form,
+      keywordRules: [
+        ...form.keywordRules.filter((r) => r.keyword.trim() !== ''),
+        { keyword: trimmed, matchType: form.matchType, minLength: '', caseSensitive: true },
+      ],
+    }
+  }, [form, pendingKeyword])
+  const commitPendingKeyword = useCallback(() => {
+    if (!canEditWizardNow()) {
+      setPendingKeyword('')
+      return
+    }
+    if (pendingKeyword.trim() && formWithPending !== form) {
+      setForm(formWithPending)
+    }
+    setPendingKeyword('')
+  }, [form, formWithPending, pendingKeyword])
+  const prevStepRef = useRef(step)
+  useEffect(() => {
+    if (prevStepRef.current === 'trigger' && step !== 'trigger') {
+      commitPendingKeyword()
+    } else if (prevStepRef.current !== step) {
+      setPendingKeyword('')
+    }
+    prevStepRef.current = step
+  }, [step, commitPendingKeyword])
+  const handlePendingKeyword = useCallback((value: string) => {
+    setPendingKeyword(value)
+    if (value.trim()) setInputIssue((current) => current?.field === 'wiz-keywords' ? null : current)
+  }, [])
   useEffect(() => {
     if (!inputIssue?.field || inputIssue.step !== step || loadState !== 'ready') return
     const target = document.getElementById(inputIssue.field)
@@ -176,14 +220,15 @@ function AutoReplyWizardV8Inner() {
       setError(issue.error)
       return
     }
-    setInputIssue(issue)
+    setInputIssue({ ...issue })
     if (issue.step !== step) {
+      commitPendingKeyword()
       const query = new URLSearchParams()
       if (autoReplyId) query.set('id', autoReplyId)
       query.set('step', issue.step)
       router.replace(`/auto-replies/edit?${query.toString()}`)
     }
-  }, [autoReplyId, router, step])
+  }, [autoReplyId, commitPendingKeyword, router, step])
   const dirty = JSON.stringify(form) !== savedSnapshotRef.current
 
   useEffect(() => {
@@ -291,6 +336,8 @@ function AutoReplyWizardV8Inner() {
         keyword: r.keyword,
         activeFrom: r.activeFrom ?? null,
         activeUntil: r.activeUntil ?? null,
+        lineAccountId: r.lineAccountId,
+        respondToAll: Boolean(r.respondToAll),
       })),
     )
     if (canEditWizardNow() && subject === assessmentSubjectRef.current && conflictRes?.success) {
@@ -392,13 +439,19 @@ function AutoReplyWizardV8Inner() {
    */
 
   /* ===== 保存 ===== */
-  const buildInput = useCallback(() => buildWizardInput({ accounts, form, matchedAccountId, selectedAccountId, templates }), [form, templates, matchedAccountId, selectedAccountId, accounts])
+  const buildInput = useCallback(() => buildWizardInput({ accounts, form: formWithPending, matchedAccountId, selectedAccountId, templates }), [formWithPending, templates, matchedAccountId, selectedAccountId, accounts])
 
   /**
    * 下書きをサーバーへ保存する。新規はここで初めてルールを作る。
    * 返り値は保存したルールの id。失敗したら理由を出して null。
    */
-  const saveDraftNow = useCallback(() => saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setConfirmState, setDryRun, setError, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setValidation, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber }), [buildInput, autoReplyId, versionNumber, form, step, router, showInputIssue, saveErrors])
+  const saveDraftNow = useCallback(() => {
+    if (pendingKeyword.trim() && formWithPending !== form) {
+      setForm(formWithPending)
+      setPendingKeyword('')
+    }
+    return saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form: formWithPending, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setConfirmState, setDryRun, setError, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setValidation, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber })
+  }, [buildInput, autoReplyId, versionNumber, form, formWithPending, pendingKeyword, step, router, showInputIssue, saveErrors])
 
   // 「最新を読み込んで続ける」。入力中の内容は最新の版で置き換わる。
   const inputFingerprint = JSON.stringify(form)
@@ -440,6 +493,7 @@ function AutoReplyWizardV8Inner() {
     setCompareTarget(null)
     setCompareError('')
     setError('')
+    setPendingKeyword('')
     await load()
     setSaveNotice('最新の内容を読み込みました')
   }, [load])
@@ -469,6 +523,7 @@ function AutoReplyWizardV8Inner() {
   /* ===== 手順の移動 ===== */
   const goToStep = useCallback(
     (next: WizardStep, ruleId?: string) => {
+      if (next !== step) commitPendingKeyword()
       const query = new URLSearchParams()
       // 保存直後は state が追いつく前のため、引数で渡された id を優先する。
       // id を URL に残さないと再読み込み時に下書きへ戻れなくなるため。
@@ -477,7 +532,7 @@ function AutoReplyWizardV8Inner() {
       query.set('step', next)
       router.replace(`/auto-replies/edit?${query.toString()}`)
     },
-    [autoReplyId, router],
+    [autoReplyId, commitPendingKeyword, router, step],
   )
 
   /** 「次へ」。手順4へ入る直前に下書きを保存し、重なりと試す相手を読む。 */
@@ -516,42 +571,52 @@ function AutoReplyWizardV8Inner() {
    * priority で差し込む（公開時に draft.priority がライブへ適用される
    * ため、ここで見える順番がそのまま公開後の順番）。
    */
+  const myLineAccountId = matchedAccountId ?? creationAccountId ?? null
   const orderedRules = useMemo(() => {
     const existing = rules.find((r) => r.id === autoReplyId)
     const mine: RuleRow | null = autoReplyId
       ? {
           id: autoReplyId,
           name: form.ruleName,
-          isActive: isActive || lifecycleStatus === 'published',
+          isActive: Boolean(isActive) || lifecycleStatus === 'published',
           lifecycleStatus,
           priority: form.priority,
           createdAt: existing?.createdAt ?? '9999',
           keyword: form.keywordRules[0]?.keyword.trim() ?? '',
           activeFrom: form.timeMode === 'custom' ? form.activeFrom || null : null,
           activeUntil: form.timeMode === 'custom' ? form.activeUntil || null : null,
+          lineAccountId: myLineAccountId ?? existing?.lineAccountId ?? null,
+          respondToAll: form.respondToAll,
         }
       : null
     const others = rules.filter((r) => r.id !== autoReplyId)
     return inEvaluationOrder(mine ? [...others, mine] : others)
-  }, [rules, autoReplyId, form.priority, form.ruleName, form.keywordRules, form.timeMode, form.activeFrom, form.activeUntil, isActive, lifecycleStatus])
+  }, [rules, autoReplyId, form.priority, form.ruleName, form.keywordRules, form.timeMode, form.activeFrom, form.activeUntil, form.respondToAll, isActive, lifecycleStatus, myLineAccountId])
 
   const myIndex = orderedRules.findIndex((r) => r.id === autoReplyId)
   const myCreatedAt = rules.find((r) => r.id === autoReplyId)?.createdAt ?? ''
 
   /**
    * このルールを target の直前へ置く priority を返す。
-   * 並びは priority 昇順・同値は createdAt 昇順なので、同じ値なら
-   * 作った順で負けるときは 1 下げる。画面は常に結果順を再計算して出す。
+   * 並びは 個別店舗優先 → priority 昇順 → キーワード優先 → createdAt 昇順なので、
+   * 同じ値で負けるときは 1 下げる。画面は常に結果順を再計算して出す。
    */
   const priorityBefore = useCallback(
     (target: OrderedRule): number | null => {
-      const winsTie = myCreatedAt !== '' && myCreatedAt < target.createdAt
+      const effectiveAccountId = myLineAccountId ?? rules.find((r) => r.id === autoReplyId)?.lineAccountId ?? null
+      if (target.lineAccountId !== undefined) {
+        if (effectiveAccountId === null && target.lineAccountId !== null) return null
+        if (effectiveAccountId !== null && target.lineAccountId === null) return form.priority
+      }
+      const winsTie = Boolean(form.respondToAll) !== Boolean(target.respondToAll)
+        ? !form.respondToAll
+        : myCreatedAt !== '' && myCreatedAt < target.createdAt
       if (winsTie) return target.priority
       const lower = target.priority - 1
       if (lower < PRIORITY_MIN) return null
       return lower
     },
-    [myCreatedAt],
+    [myCreatedAt, myLineAccountId, rules, autoReplyId, form.priority, form.respondToAll],
   )
 
   const moveUp = useCallback(() => {
@@ -626,7 +691,11 @@ function AutoReplyWizardV8Inner() {
   const publishReady = !dirty && canPublish(gates)
 
   const publish = useCallback(async () => {
-    if (!canEditWizardNow() || !autoReplyId || !publishReady || saving) return
+    if (!canEditWizardNow() || saving) return
+    if (!autoReplyId) { setError('保存できません。先に下書きを保存してください。'); return }
+    const input = buildInput()
+    if ('error' in input) { showInputIssue(input); setError(`保存できません。${input.error}`); return }
+    if (!publishReady) { setError('保存できません。' + (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。' + [...new Set(gates.filter(gate => gate.state !== 'ok').map(gate => gate.detail))].join('／'))); return }
     setInputIssue(null)
     setSaving(true)
     setError('')
@@ -664,13 +733,59 @@ function AutoReplyWizardV8Inner() {
     } finally {
       setSaving(false)
     }
-  }, [autoReplyId, publishReady, saving, acknowledged, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors])
+  }, [autoReplyId, publishReady, saving, acknowledged, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors, buildInput, showInputIssue, dirty, gates])
 
   /* ===== 手順ごとの内容 ===== */
   const effectiveKeywords = form.keywordRules.filter((r) => r.keyword.trim() !== '')
+  const effectiveKeywordsWithPending = formWithPending.keywordRules.filter((r) => r.keyword.trim() !== '')
   const selectedTemplate =
     form.mode === 'template' ? templates.find((t) => t.id === form.templateId) ?? null : null
   const imageContent = form.mode === 'inline-image' ? readLineImageContent(form.responseContent) : null
+  const hasTargetAccount = Boolean(matchedAccountId ?? selectedAccountId ?? accounts[0]?.id)
+  const responseRequirement =
+    form.mode === 'template'
+      ? [{ label: '返すテンプレート', value: Boolean(form.templateId) }]
+      : form.mode === 'inline-text'
+        ? [{ label: '返す文', value: form.responseContent }]
+        : form.mode === 'inline-flex'
+          ? [{ label: 'カードの内容', value: form.responseContent }]
+          : form.mode === 'inline-image'
+            ? [{ label: '返信する画像', value: Boolean(imageContent) }]
+            : []
+  const conditionDraftIssue = findConditionDraftIssue(
+    form.friendTarget === 'filtered' ? form.friendConditions : null,
+  )
+  const wizardMissingReason = !inputsDisabled && !saveConflict && hasTargetAccount
+    ? missingInputsReason([
+        { label: '反応する言葉', value: form.respondToAll || effectiveKeywordsWithPending.length > 0 },
+        { label: '受け取る場所', value: form.receiveSources.length > 0 },
+        { label: '反応する曜日', value: form.weekdays.length > 0 },
+        ...(form.friendTarget === 'filtered' ? [{ label: '反応する友だちの条件', value: conditionDraftIssue === null }] : []),
+        ...responseRequirement,
+        ...(form.cooldownOn ? [{ label: '続けて返さない時間', value: form.cooldownMinutes }] : []),
+      ])
+    : null
+  const rejectMissingWizardInputs = useCallback(() => {
+    setError('')
+    setSaveNotice('')
+    if (!form.respondToAll && effectiveKeywordsWithPending.length === 0) {
+      showInputIssue({ error: '反応する言葉を入れてください', field: 'wiz-keywords', step: 'trigger' })
+      return
+    }
+    if (form.receiveSources.length === 0) {
+      showInputIssue({ error: '受信元を1つ以上選んでください', field: 'wiz-receive-source', step: 'trigger' })
+      return
+    }
+    if (form.weekdays.length === 0) {
+      setWeekdayNotice('反応する曜日を1つ以上選んでください。')
+      if (step !== 'trigger') goToStep('trigger')
+      focusFieldById('wiz-weekday-first')
+      return
+    }
+    const built = buildInput()
+    if ('error' in built) showInputIssue(built)
+  }, [buildInput, effectiveKeywordsWithPending.length, form.receiveSources.length, form.respondToAll, form.weekdays.length, goToStep, showInputIssue, step])
+  const wizardMissingInput = useMemo(() => ({ reason: wizardMissingReason, onPress: rejectMissingWizardInputs }), [wizardMissingReason, rejectMissingWizardInputs])
   const flexContentIsJson = (() => {
     if (form.mode !== 'inline-flex' || !form.responseContent.trim()) return false
     try {
@@ -688,15 +803,15 @@ function AutoReplyWizardV8Inner() {
       ? '返信はせず、設定した処理だけを行います。'
       : form.mode === 'template'
         ? selectedTemplate
-          ? selectedTemplate.messageContent
+          ? (selectedTemplate.messageType === 'text' ? selectedTemplate.messageContent : contentExcerpt(selectedTemplate.messageType, selectedTemplate.messageContent, 160))
           : 'テンプレートを選ぶと、ここに内容が出ます。'
         : form.mode === 'inline-image'
           ? '画像を返します。'
-          : form.mode === 'inline-flex'
-            ? flexContentIsJson
-              ? 'カード型メッセージを返します。'
-              : 'カードの内容（JSON）を読めていません。'
-            : form.responseContent ? renderPreviewBody(form.responseContent) : '返す内容を入れると、ここに出ます。'
+            : form.mode === 'inline-flex'
+              ? flexContentIsJson
+                ? contentExcerpt('flex', form.responseContent, 160)
+                : 'カードの内容（JSON）を読めていません。'
+              : form.responseContent || '返す内容を入れると、ここに出ます。'
 
   /** 手順②の右の列の試し：いまの言葉と合い方で、例の文に当たるか。 */
   const triggerSamples = (() => {
@@ -736,6 +851,41 @@ function AutoReplyWizardV8Inner() {
   const thisRuleName = form.ruleName.trim() || effectiveKeywords[0]?.keyword.trim() || '名前なしのルール'
   const myPositionLabel = myIndex >= 0 ? `${myIndex + 1}番目` : 'いちばん下'
 
+  const resetForAnother = useCallback(() => {
+    setPublished(null)
+    setAutoReplyId(null)
+    savedSnapshotRef.current = JSON.stringify(EMPTY_FORM)
+    savedVersionRef.current = null
+    setForm(EMPTY_FORM)
+    setVersionNumber(null)
+    setIsActive(false)
+    setLifecycleStatus('draft')
+    setWasPublished(false)
+    setMatchedLast28Days(null)
+    setDryRun(null)
+    setStaleTest(false)
+    setValidation(null)
+    setAcknowledged(new Set())
+    setConflicts([])
+    setSaveConflict(false)
+    setCompareTarget(null)
+    setCompareError('')
+    setError('')
+    setSaveNotice('')
+    setSaveDone(false)
+    setInputIssue(null)
+    setPendingKeyword('')
+    createKeyRef.current = crypto.randomUUID()
+    publishKeyRef.current = crypto.randomUUID()
+    stepDataRequested.current.clear()
+  }, [])
+
+  useEffect(() => {
+    if (published && initialId === null && autoReplyId !== null) {
+      resetForAnother()
+    }
+  }, [published, initialId, autoReplyId, resetForAnother])
+
   /* ===== 読み込み・権限の画面 ===== */
   if (loadState === 'loading') return <SaveErrorScope errors={saveErrors}><ListState kind="loading" /></SaveErrorScope>
   if (loadState === 'not-found') {
@@ -760,7 +910,7 @@ function AutoReplyWizardV8Inner() {
           '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'
         }
         error={loadError ?? undefined}
-        onRetry={() => void load()}
+        onRetry={() => load()}
       /></SaveErrorScope>
     )
   }
@@ -811,7 +961,7 @@ function AutoReplyWizardV8Inner() {
                 <Activity size={16} aria-hidden="true" />
                 実行結果を見る
               </Button>
-              <Button href="/auto-replies/edit" variant="primary">
+              <Button href="/auto-replies/edit" variant="primary" onClick={resetForAnother}>
                 <Plus size={16} aria-hidden="true" />
                 もう1つ作る
               </Button>
@@ -832,22 +982,24 @@ function AutoReplyWizardV8Inner() {
         : undefined,
   }))
 
-  // 絵（ ほか）：まだ有効にしていない下書きは「停止中として作っています」。
-  const statusBadge = isActive ? '有効' : '停止中'
+  // 絵（ ほか）：まだ有効にしていない下書きは「停止中として作っています」。取得失敗時は「停止中」と決めつけない。
+  const statusBadge = isActive === null ? null : isActive ? '有効' : '停止中'
 
   const moreKindsButton = !showMoreKinds && MESSAGE_KIND_WORDS.some((k) => !MAIN_KINDS.includes(k.label) && !form.messageKinds.includes(k.key)) ? (
     <button type="button" className={styles.moreKinds} onClick={() => setShowMoreKinds(true)}>ほかの種類</button>
   ) : null
 
   // 1152 の板では右の列にスマホを置かず、上の「LINEでの見え方を見る」から窓で開く。
-  const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, triggerSamples, conflictsReadable }, withPhone)
+  const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, tokenNames, triggerSamples, conflictsReadable }, withPhone)
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} step={STEP_ORDER.indexOf(step)} footerPlacement="floating" boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} help={<>
+    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} saveDirty={dirty} saveGuide={!inputsDisabled} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} explanation={<>有効なときに、{form.respondToAll ? 'メッセージ' : '設定したキーワードに合うメッセージ'}を受け取ると、曜日・時間帯などの条件に従って動きます。返信の種類：{({ silent: '返信しない', 'inline-text': 'テキスト', template: 'テンプレート', 'inline-flex': 'カード', 'inline-image': '画像' })[form.mode]}。送る内容は返信の設定で確認してください。最初のあいさつは友だち追加時の配信で設定します。オートメーションにもメッセージ受信の処理を設定すると、それぞれ動くため二重送信に注意してください。</>} help={<>
           {step === 'basic' ? (
             'いまは停止中として作ります。最後の「確認」で有効にします。'
-          ) : (
+          ) : statusBadge ? (
             `ルール名：${thisRuleName}・${statusBadge}として作っています`
+          ) : (
+            `ルール名：${thisRuleName}・稼働状態：${emptyValue('unknown')}`
           )}
         </>} identity={<Link href="/auto-replies" className={styles.backLink}>
           <ArrowLeft size={16} aria-hidden="true" />
@@ -862,16 +1014,18 @@ function AutoReplyWizardV8Inner() {
               キャンセル
             </Button>
             <Button
+              key={`draft:${matchedAccountId ?? selectedAccountId ?? ''}`}
               type="button"
+              widthReserve="idle"
               onClick={() =>
-                void saveDraftNow().then((saved) => {
+                saveDraftNow().then((saved) => {
                   // 失敗（競合・入力の不足）のときは「保存しました」を出さない。
                   if (saved) setSaveNotice('下書きを保存しました')
                 })
               }
               disabled={inputsDisabled || saving}
               lockedReason={lockedReason}
-              busy={saving}
+              missingInput={wizardMissingInput}
               busyLabel="保存中…"
               done={saveDone}
             >
@@ -879,32 +1033,35 @@ function AutoReplyWizardV8Inner() {
             </Button>
             {step !== 'confirm' ? (
               <Button
+                key={`next:${matchedAccountId ?? selectedAccountId ?? ''}:${step}`}
                 type="button"
                 variant="primary"
-                onClick={() => void goNext()}
+                widthReserve="idle"
+                onClick={() => goNext()}
                 disabled={staffRole === null || saving}
-                busy={saving}
                 busyLabel="進んでいます…"
               >
                 次へ：{STEP_LABELS_V8[STEP_ORDER[STEP_ORDER.indexOf(step) + 1]]}<ArrowRight size={16} aria-hidden="true" />
               </Button>
             ) : (
               <Button
+                key={`publish:${matchedAccountId ?? selectedAccountId ?? ''}`}
                 type="button"
                 variant="primary"
-                onClick={() => void publish()}
-                disabled={inputsDisabled || !publishReady || saving}
+                widthReserve="idle"
+                onClick={() => publish()}
+                disabled={inputsDisabled || saving}
                 lockedReason={lockedReason}
+                missingInput={autoReplyId ? wizardMissingInput : undefined}
                 disabledReason={!inputsDisabled && !publishReady ? (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。') : undefined}
                 title={publishReady ? undefined : dirty
                   ? '変更を下書きに保存してから、テストと有効にする前の確認を完了してください。'
                   : [...new Set(gates.filter(gate => gate.state !== 'ok').map(gate => gate.detail))].join(' / ')}
-                busy={saving}
                 busyLabel="有効にしています…"
                 done={saveDone}
               >
                 <Power size={16} aria-hidden="true" />
-                {wasPublished || isActive ? 'この内容で更新する' : '有効にする'}
+                {wasPublished || isActive === true ? 'この内容で更新する' : '有効にする'}
               </Button>
             )}
           </>
@@ -914,7 +1071,7 @@ function AutoReplyWizardV8Inner() {
             title={`ほかの人がルール「${thisRuleName}」を先に保存しました`}
             designNode="UGrd2"
             compareBusy={compareBusy}
-            onCompare={() => void openCompare()}
+            onCompare={() => openCompare()}
             onReload={() => void reloadAfterConflict()}
           /> : null}
         </>) : undefined} status={dirty ? '下書きに未保存の変更があります' : undefined}>
@@ -934,7 +1091,7 @@ function AutoReplyWizardV8Inner() {
           )}
 
           {step === 'trigger' && (
-            <WizardTriggerStep {...{ effectiveKeywords, fieldError, form, moreKindsButton, narrow, patch, setWeekdayNotice, showMoreKinds, weekdayNotice, disabled: inputsDisabled, lockedReason }} />
+            <WizardTriggerStep {...{ effectiveKeywords, fieldError, form, moreKindsButton, narrow, onPendingKeyword: handlePendingKeyword, patch, setWeekdayNotice, showMoreKinds, weekdayNotice, disabled: inputsDisabled, lockedReason }} />
           )}
 
           {step === 'response' && (

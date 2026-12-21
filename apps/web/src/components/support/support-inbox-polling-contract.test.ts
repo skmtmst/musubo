@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -121,14 +122,13 @@ describe('問い合わせ一覧の定期取得', () => {
     expect(screen.queryByText(/お問い合わせ一覧の更新を一時停止しています/)).toBeNull()
 
     // 対応状況フィルター切替で shouldPoll が未解決系のみ true、対応済み・すべてで false になる
-    const filterSelect = screen.getByLabelText('対応状況で絞り込む')
     for (const [nextStatus, expected] of [
       ['unread', true],
       ['in_progress', true],
       ['resolved', false],
       ['all', false],
     ] as const) {
-      fireEvent.change(filterSelect, { target: { value: nextStatus } })
+      await chooseFavoriteFilter(({ unread: '未対応', in_progress: '対応中', resolved: '対応済み', all: 'すべて' } as const)[nextStatus])
       await waitFor(() => {
         expect(pollSpy.calls[pollSpy.calls.length - 1].shouldPoll?.()).toBe(expected)
       })

@@ -14,11 +14,19 @@ export async function loadTemplateReferences(accountId: string): Promise<Templat
     if (error instanceof ApiError && error.code === 'FEATURE_DISABLED') return { success: true as const, data: [] }
     throw error
   }
+  // 両方の拒否を受け取ってから通信を始める。片方の同期失敗でも、もう片方を未処理にしない。
   const [fieldResponse, varResponse] = await Promise.all([
-    api.friendFields.list(accountId, undefined, { suppressFeatureDisabledEvent: true }).catch(emptyOnDisabled),
-    api.commonVars.list(accountId, undefined, { suppressFeatureDisabledEvent: true }).catch(emptyOnDisabled),
+    Promise.resolve().then(() => api.friendFields.list(accountId, undefined, { suppressFeatureDisabledEvent: true })).catch(emptyOnDisabled),
+    Promise.resolve().then(() => api.commonVars.list(accountId, undefined, { suppressFeatureDisabledEvent: true })).catch(emptyOnDisabled),
   ])
-  if (!fieldResponse.success || !varResponse.success) throw new Error('差し込み項目を読み込めませんでした')
+  if (
+    !fieldResponse.success
+    || !Array.isArray(fieldResponse.data)
+    || !varResponse.success
+    || !Array.isArray(varResponse.data)
+  ) {
+    throw new Error('差し込み項目を読み込めませんでした')
+  }
   return {
     friendFields: fieldResponse.data.filter((field) => field.canInsertText !== false),
     commonVars: varResponse.data,

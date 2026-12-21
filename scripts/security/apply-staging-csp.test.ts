@@ -5,19 +5,9 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error Native JavaScript module shared with staging deploy workflow.
 import { allowCloudflareAnalyticsInHeaders, applyStagingCspFile, CLOUDFLARE_INSIGHTS_SCRIPT_ORIGIN } from './apply-staging-csp.mjs';
-// @ts-expect-error Native JavaScript module shared with browser policy runner.
 import { assertEnforcedPolicy, securityHeaders } from './csp-policy.mjs';
 
-const SAMPLE_ADMIN_HEADERS = [
-  '# Enforced on every static response. Web bootstrap scripts are externalized by postbuild.',
-  '/*',
-  '  X-Robots-Tag: noindex, nofollow',
-  '  X-Content-Type-Options: nosniff',
-  '  Referrer-Policy: no-referrer',
-  '  X-Frame-Options: DENY',
-  '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
-  "  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.line-scdn.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https:; worker-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com https://access.line.me; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; script-src-attr 'none'; form-action 'self'",
-].join('\n');
+import { SAMPLE_ADMIN_HEADERS } from './header-fixtures.js';
 
 interface StagingWorkflowStep {
   name: string;

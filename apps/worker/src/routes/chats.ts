@@ -1,3 +1,4 @@
+import { requireOwnInboxReadInput } from '../middleware/inbox-read-input.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
 
@@ -5,7 +6,7 @@ import type { Env } from '../worker-env.js';
 
 import { requireRole } from '../middleware/role-guard.js';
 
-import { get__api_operators_1, post__api_operators_2, put__api_operators_id_3, delete__api_operators_id_4, get__api_chats_stats_5, get__api_chats_quick_counts_6, get__api_chats_outbound_failures_7 } from './chats-operators-handlers.js';
+import { get__api_operators_1, get__api_chats_stats_5, get__api_chats_quick_counts_6, get__api_chats_outbound_failures_7 } from './chats-operators-handlers.js';
 import { get__api_chats_1, get__api_chats_id_2, post__api_chats_id_read_3, post__api_chats_read_all_4, get__api_chats_id_events_5 } from './chats-threads-handlers.js';
 import { requireVisibleChat } from './chats-definition.js';
 import { get__api_inbox_saved_views_1, post__api_inbox_saved_views_2, patch__api_inbox_saved_views_id_3, delete__api_inbox_saved_views_id_4, post__api_chats_5, put__api_chats_id_6, post__api_chats_id_loading_7 } from './chats-saved-views-handlers.js';
@@ -20,11 +21,6 @@ const chats = new Hono<Env>();
 
 chats.get('/api/operators', requireRole('owner', 'admin', 'staff'), get__api_operators_1);
 
-chats.post('/api/operators', requireRole('owner', 'admin'), inputJsonBoundary({"name":["string"],"email":["string"],"role":["string"]}), post__api_operators_2);
-
-chats.put('/api/operators/:id', requireRole('owner', 'admin'), inputJsonBoundary(), put__api_operators_id_3);
-
-chats.delete('/api/operators/:id', requireRole('owner', 'admin'), delete__api_operators_id_4);
 
 // ========== チャットCRUD ==========
 
@@ -60,7 +56,7 @@ chats.get('/api/chats', requireRole('owner', 'admin', 'staff'), get__api_chats_1
 chats.get('/api/chats/:id', requireVisibleChat, get__api_chats_id_2);
 
 // 開いた担当者だけを既読にする。対応状態は共有だが、既読位置は共有しない。
-chats.post('/api/chats/:id/read', requireRole('owner', 'admin', 'staff'), requireVisibleChat, inputJsonBoundary(), post__api_chats_id_read_3);
+chats.post('/api/chats/:id/read', requireRole('owner', 'admin', 'staff'), requireVisibleChat, inputJsonBoundary({}, { allowEmpty: true }), requireOwnInboxReadInput, post__api_chats_id_read_3);
 
 chats.post('/api/chats/read-all', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_chats_read_all_4);
 

@@ -1,4 +1,8 @@
 import { photoSafetyAllowed } from '../services/photo-safety-state.js';
+import {
+  pausedPhotoOperationResponse,
+  photoPublicPipelineEnabled,
+} from '../lib/photo-public-pipeline.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -47,6 +51,7 @@ export const put__api_nen_members_photos_id_review_1 = async (c: Context<Env, "/
   if (status === 'rejected' && reasonCode === 'other' && !reasonNote) {
     return inputError(c, { success: false, error: 'そのほかの理由を入力してください' }, 400, ["status","reasonCode","reasonNote"]);
   }
+  if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
   // 「もう一度送ってもらえるようお願いする」。採用には関係しない。
   const resubmitInvite = status !== 'rejected' || body?.resubmitInvite !== false;
   const watchSubmitter = status === 'rejected' && body?.watchSubmitter === true;
@@ -228,9 +233,11 @@ export const put__api_nen_members_photos_id_review_1 = async (c: Context<Env, "/
   });
 };
 
-export const post__api_nen_members_photos_id_point_retry_2 = (c: Context<Env, "/api/nen-members/photos/:id/point-retry">) => handlePhotoRewardAction(c, 'retry');
+export const post__api_nen_members_photos_id_point_retry_2 = (c: Context<Env, "/api/nen-members/photos/:id/point-retry">) =>
+  photoPublicPipelineEnabled(c.env) ? handlePhotoRewardAction(c, 'retry') : pausedPhotoOperationResponse(c);
 
-export const post__api_nen_members_photos_id_point_reconcile_3 = (c: Context<Env, "/api/nen-members/photos/:id/point-reconcile">) => handlePhotoRewardAction(c, 'reconcile');
+export const post__api_nen_members_photos_id_point_reconcile_3 = (c: Context<Env, "/api/nen-members/photos/:id/point-reconcile">) =>
+  photoPublicPipelineEnabled(c.env) ? handlePhotoRewardAction(c, 'reconcile') : pausedPhotoOperationResponse(c);
 
 export const put__api_nen_members_photos_id_rotation_4 = async (c: Context<Env, "/api/nen-members/photos/:id/rotation">) => {
   const body = await c.req.json<{
@@ -253,6 +260,7 @@ export const put__api_nen_members_photos_id_rotation_4 = async (c: Context<Env, 
   if (!Number.isInteger(body?.expectedVersion)) {
     return inputError(c, { success: false, error: 'expectedVersion is required' }, 400, ["expectedVersion"]);
   }
+  if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
   const photo = await c.env.DB.prepare(
     `SELECT id, status, review_version, display_rotation, rotation_idempotency_key
        FROM nen_photo_submissions WHERE id = ? AND line_account_id = ?`,
@@ -303,6 +311,7 @@ export const post__api_nen_members_photos_id_notification_retry_5 = async (c: Co
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
+  if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
   const photoMeta = await c.env.DB.prepare(
     `SELECT id, review_notification_status, notification_retry_key
        FROM nen_photo_submissions WHERE id = ? AND line_account_id = ?`,
@@ -426,6 +435,7 @@ export const get__api_nen_members_friends_friendId_7 = async (c: Context<Env, "/
     c.env.DB.prepare(`SELECT id, source, external_event_id, event_type, customer_id, status, error_message, received_at, processed_at FROM ec_events WHERE friend_id = ? ORDER BY received_at DESC LIMIT 100`).bind(friendId).all<Record<string, unknown>>(),
   ]);
 
+  const photoEnabled = photoPublicPipelineEnabled(c.env);
   return c.json({
     success: true,
     data: {
@@ -433,7 +443,9 @@ export const get__api_nen_members_friends_friendId_7 = async (c: Context<Env, "/
       member: member || null,
       pets: pets.results,
       healthLogs: healthLogs.results,
-      photos: photos.results,
+      photos: photoEnabled
+        ? photos.results
+        : photos.results.map((row) => ({ ...row, review_image_url: null, public_image_url: null })),
       pointLedger: pointLedger.results,
       ecEvents: ecEvents.results,
     },

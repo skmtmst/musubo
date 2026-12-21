@@ -463,11 +463,18 @@ async function runPhasedPublish(input: {
 
     // 反映前の旧メニューIDをここで控える。反映後にDBを読み直すと新IDに
     // 変わっていて、旧メニューが1つも消えずLINE側に残り続ける。
+    // 期間終了時に戻す固定defaultは、同じgroupの旧ページでも残す。
+    // 明示の戻し先や一度だけの公開は、この固定値へ戻さない。
+    const restorePin = kind === 'publish' && schedule.mode === 'period' && !schedule.restore_group_id
+      ? await getScheduleRestoreDefaultPin(db, schedule.id, schedule.account_id)
+      : null;
+    const retainedDefaultId = restorePin?.state === 'captured' ? restorePin.lineId : null;
     const oldIdsBeforeReflect = shells
       .map((shell) => shell.oldLineRichMenuId)
       .filter((id): id is string => !!id)
       // journalの新IDと重なるものは消さない(同ID再利用の安全弁)。
-      .filter((id) => !shells.some((shell) => shell.newRichMenuId === id));
+      .filter((id) => !shells.some((shell) => shell.newRichMenuId === id))
+      .filter((id) => id !== retainedDefaultId);
 
     // 外部工程の直前にleaseを延ばす。失っていたら旧holderとして手を引く。
     if (!(await holdsLease())) return fail(publishLeaseTakenError(targetGroupId));

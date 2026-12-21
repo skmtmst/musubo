@@ -48,7 +48,7 @@ type PreviewState =
   | { kind: 'conflict'; key: string }
   | { kind: 'error'; key: string }
 
-export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel, scanStatus, canDecide, onClose, onChanged, now = Date.now }: {
+export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel, scanStatus, canDecide, inFlightPhotoOps: externalPhotoOps, onClose, onChanged, now = Date.now }: {
   open: boolean
   photoId: string | null
   accountId: string | null
@@ -58,6 +58,7 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
   canDecide: boolean | null
   /** 一覧の行の検査記録の状態。隔離と却下を見分けるのに使う。 */
   scanStatus?: PhotoSafetyScanStatus
+  inFlightPhotoOps?: Set<string>
   onClose: () => void
   /** 判断・再確認が記録されたあと。一覧を読み直すのに使う。 */
   onChanged?: () => void
@@ -74,8 +75,10 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
   const [staffNames, setStaffNames] = useState<Record<string, string>>({})
   /** 結果が分からない・ほかの人と重なったあと。読み直しが成功するまで、判断と再確認を止める。 */
   const [stale, setStale] = useState(false)
-  /** 二重押しの門。描き直しより前の2回目のクリックもここで止める。 */
-  const inFlight = useRef(false)
+  /** 二重押しの門。写真・アカウント別に通信完了まで保持し、表示の待ちは切替時に解く。 */
+  const inFlight = useRef<object | null>(null)
+  const localPhotoOpsRef = useRef(new Set<string>())
+  const inFlightPhotoOpsRef = { current: externalPhotoOps ?? localPhotoOpsRef.current }
   /** 写真・アカウントを切り替えたあとに、古い読み込みの結果を書き込まない。 */
   const generation = useRef(0)
   /** 表示中の object URL を1か所で管理し、切替・失敗・閉鎖で確実に片づける。 */
@@ -103,8 +106,8 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
     }
   }, [open, photoId, accountId, canDecide])
 
-  // 別の写真・別の店を開いたら、確認待ちの停止状態を持ち越さない（読み直しで最新を読むため）。
-  useEffect(() => { setStale(false) }, [photoId, accountId])
+  // 別の写真・別の店を開いたら、確認待ちの停止状態と表示の待ちを持ち越さない（読み直しで最新を読むため）。
+  useEffect(() => { setStale(false); setBusy(false); inFlight.current = null }, [open, photoId, accountId])
   useEffect(() => { void reload() }, [reload])
   useEffect(() => {
     if (!open || !accountId || canDecide !== true) return
@@ -226,9 +229,13 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
 
   async function run(action: SafetyAction) {
     if (inFlight.current || !history || !photoId || !accountId || canDecide !== true) return
+    const lockKey = `${accountId}:${photoId}`
+    if (inFlightPhotoOpsRef.current.has(lockKey)) return
     if (action === 'approve' && previewStatus !== 'loaded') return
     if (action === 'interrupt' && !reason.trim()) { setReasonError('隔離する理由を入力してください'); return }
-    inFlight.current = true
+    const lockToken = {}
+    inFlight.current = lockToken
+    inFlightPhotoOpsRef.current.add(lockKey)
     setBusy(true)
     setFailure(null)
     const ticket = generation.current
@@ -257,14 +264,16 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
       // 再確認の結果が「出し直し」「確認失敗」なら、記録は進んでいるので状態だけ読み直す。
       if (kind.kind === 'reupload' || kind.kind === 'checkFailed') { onChanged?.(); await reload(); setFailure(kind) }
     } finally {
-      // 成功のあとの読み直しで世代が進んでも、処理中の表示は必ず外す。
-      setBusy(false)
-      inFlight.current = false
+      inFlightPhotoOpsRef.current.delete(lockKey)
+      if (inFlight.current === lockToken) {
+        inFlight.current = null
+        setBusy(false)
+      }
     }
   }
 
   const failureBand = failure ? <Notice tone={failure.kind === 'unknown' || failure.kind === 'conflict' ? 'warn' : 'danger'} role="alert"
-    action={failure.kind === 'unknown' || failure.kind === 'conflict' ? <Button type="button" variant="secondary" size="compact" onClick={() => void reload()}>読み直す</Button> : undefined}>
+    action={failure.kind === 'unknown' || failure.kind === 'conflict' ? <Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>読み直す</Button> : undefined}>
     {safetyFailureMessage(failure)}
   </Notice> : undefined
 
@@ -275,8 +284,8 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
     <Drawer open={open && Boolean(photoId)} title="安全確認の判断" headerIcon={<ShieldCheck />} description={photoLabel}
       busy={busy} onClose={onClose} actions={actions} band={failureBand}>
       {load.kind === 'loading' ? <ListState kind="loading" loadingShape="list" /> : null}
-      {load.kind === 'error' ? <ListState kind="error" title="安全確認の状態を読み込めませんでした" description="通信状態を確かめて、もう一度読み込んでください。" onRetry={() => void reload()} /> : null}
-      {load.kind === 'missing' ? <ListState kind="error" title="この写真は見つかりませんでした" description="削除されたか、別のアカウントの写真です。もう一度読み直してください。" onRetry={() => void reload()} /> : null}
+      {load.kind === 'error' ? <ListState kind="error" title="安全確認の状態を読み込めませんでした" description="通信状態を確かめて、もう一度読み込んでください。" onRetry={() => reload()} /> : null}
+      {load.kind === 'missing' ? <ListState kind="error" title="この写真は見つかりませんでした" description="削除されたか、別のアカウントの写真です。もう一度読み直してください。" onRetry={() => reload()} /> : null}
       {load.kind === 'forbidden' ? <DetailContent>
         <Notice tone="info">{SAFETY_PERMISSION_REASON}。判断が必要なときは、オーナーか掲載を管理する管理者に頼んでください。</Notice>
       </DetailContent> : null}
@@ -290,11 +299,11 @@ export default function PhotoSafetyDrawer({ open, photoId, accountId, photoLabel
             }} />
             : previewStatus === 'loading' ? <Notice tone="info">確認用の写真を読み込んでいます。表示が終わってから判断できます。</Notice>
             : previewStatus === 'conflict' ? <Notice tone="warn" role="alert"
-              action={<Button type="button" variant="secondary" size="compact" onClick={() => void reload()}>読み直す</Button>}>
+              action={<Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>読み直す</Button>}>
               画像の版が変わったため、写真を表示できませんでした。読み直してから確かめてください。
             </Notice>
             : previewStatus === 'error' ? <Notice tone="warn" role="alert"
-              action={<Button type="button" variant="secondary" size="compact" onClick={() => void reload()}>読み直す</Button>}>
+              action={<Button type="button" variant="secondary" size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => reload()}>読み直す</Button>}>
               確認用の写真を読み込めませんでした。読み直してから確かめてください。
             </Notice>
             : <Notice tone="info">{history.status === 'ready' ? `${SAFETY_PREVIEW_REQUIRED_REASON}。いまは写真をここに出せません。` : '安全確認が済むまで、写真はここに出せません。'}</Notice>}

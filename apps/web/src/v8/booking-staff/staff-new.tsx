@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import ImageUploader from '@/components/shared/image-uploader'
@@ -331,12 +333,12 @@ export default function StaffNewV8() {
           contentDisabled={saving} contentLabel="登録するスタッフ"
           previewLabel="予約画面での見え方を見る" previewTitle="予約画面での見え方"
           preview={<>
-            {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
-            <CardHeader size="stacked" title="予約画面での見え方" />
+            <PreviewFirst preview={<><CardHeader size="stacked" title="予約画面での見え方" />
             {staffPreviewError ? <ListState kind="error" title="担当の見本を読み込めませんでした" onRetry={() => setStaffPreviewRetry(value => value + 1)} /> : null}
             <PhoneStaffStep menu={previewMenu} staff={previewStaff} draft={draftStaff} designationFree={designationFree}
-              status={menusLoading || staffPreviewLoading ? 'loading' : menusError || staffPreviewError ? 'error' : 'ready'} />
-            {previewUrl ? null : <Notice tone="info">このアカウントには予約画面のURLがまだありません</Notice>}
+              status={menusLoading || staffPreviewLoading ? 'loading' : menusError || staffPreviewError ? 'error' : 'ready'} /></>}>{previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
+
+            {previewUrl ? null : <Notice tone="info">このアカウントには予約画面のURLがまだありません</Notice>}</PreviewFirst>
           </>}
           footerActions={<>
             <Button href="/booking/menus?tab=staff">キャンセル</Button>
@@ -391,9 +393,9 @@ export default function StaffNewV8() {
               error={menusError} onRetry={() => setMenusReloadKey(value => value + 1)} />
             : menus.length === 0 ? <Notice tone="info" action={<Button variant="text" size="inline" href="/booking/menus">メニューへ →</Button>}>まだメニューがありません。先に予約設定の「メニュー」から登録してください。</Notice>
             : <Field label="予約を受けられるメニュー" required error={fieldErrors.menus && offered.size === 0 ? fieldErrors.menus : undefined}>
-                <EntitySelect aria-label="予約を受けられるメニュー" noun="予約メニュー" size="full" values={[...offered]}
+                <EntitySelect kind="booking_menu" aria-label="予約を受けられるメニュー" noun="予約メニュー" size="full" values={[...offered]}
                   onChange={(ids) => setOffered(new Set(ids))} invalid={!!fieldErrors.menus && offered.size === 0}
-                  options={menus.map(m => ({ value: m.id, label: m.name, description: `${m.duration_minutes}分・${priceLabel(m)}` }))} />
+                  options={menus.map(m => ({ ...entityOptionMetadata(m), value: m.id, label: m.name, description: `${m.duration_minutes}分・${priceLabel(m)}` }))} />
               </Field>}
           </Card>
 

@@ -120,7 +120,7 @@ it.each([1, 4])('段%sの認証が失敗したら登録APIを呼ばず、再確�
   expect(calls.connect).not.toHaveBeenCalled()
 })
 
-it('接続情報が空なら理由を示し、次へで最初の誤りへ焦点を移す', () => {
+it('接続情報が空なら理由を示し、入力がそろうまで次のステップへ進めない', () => {
   render(<AccountRegisterV8 />)
   fireEvent.click(precheckChoice('q1', 'はい'))
   fireEvent.click(precheckChoice('q2', 'いいえ'))
@@ -129,11 +129,19 @@ it('接続情報が空なら理由を示し、次へで最初の誤りへ焦点�
   const next = () => screen.getByRole('button', { name: '接続を確かめる' }) as HTMLButtonElement
   expect(next().disabled).toBe(true)
   const reason = next().getAttribute('aria-describedby')
-  expect(document.getElementById(reason!)?.textContent).toBe('あと4つ入力すると押せます')
-  confirmConnectionInput()
-  expect(document.activeElement).toBe(document.getElementById('v8-channel-id'))
+  expect(document.getElementById(reason!)?.textContent).toBe('4つの入力が済むと押せます')
+  // 入力が足りない間は［次のステップ］を押せず、理由を出す。Enter でも次の項目へ進まない。
+  const step = () => screen.getByRole('button', { name: '次のステップ' }) as HTMLButtonElement
+  expect(step().disabled).toBe(true)
+  expect(screen.getByText('チャネルIDとチャネルシークレットを入れると次へ進めます')).toBeTruthy()
+  fireEvent.keyDown(document.getElementById('v8-channel-id')!, { key: 'Enter' })
+  expect(screen.queryByRole('textbox', { name: 'プロバイダーID' })).toBeNull()
   fireEvent.change(document.getElementById('v8-channel-id')!, { target: { value: '1234567890' } })
   fireEvent.change(document.getElementById('v8-channel-secret')!, { target: { value: 'a'.repeat(32) } })
+  // 入力がそろっても、欄から離れただけ・Enter だけでは進まない。
+  fireEvent.blur(document.getElementById('v8-channel-secret')!)
+  fireEvent.keyDown(document.getElementById('v8-channel-secret')!, { key: 'Enter' })
+  expect(screen.queryByRole('textbox', { name: 'プロバイダーID' })).toBeNull()
   confirmConnectionInput()
   expect(next().disabled).toBe(true)
   expect(screen.getByRole('textbox', { name: 'プロバイダーID' })).toBeTruthy()

@@ -1,9 +1,10 @@
+import { abandonHqMedia, reserveHqMedia, reservationFence, getHqMediaQuota, HqMediaStorageError, rethrowHqMediaStorageError, HQ_MEDIA_IMAGE_MAX_BYTES } from './hq-media-storage.js';
 import { checkMediaGate } from './file-scan.js';
 import { getPinnedMediaObject } from './media-upload-storage.js';
 import {requireAccountAi} from './account-ai-features.js';
 import {
   bannerGenerationWorkflowRef,bannerReferencesFromRow,claimWorkflowStep,ensureWorkflowStep,failWorkflowStep,finishWorkflowStep,
-  getBannerGeneration,getBannerImageWithDetail,getBannerUsageThisMonth,getBannerUsageToday,getTenantBilling,
+  getBannerGeneration,getBannerImageWithDetail,getBannerUsageThisMonth,getTenantBilling,
   countRecentFailedBannerGenerations,toJstString,releaseWorkflowStep,workflowFence,getWorkflowStep,
   type BannerGeneration,type WorkflowStepRef,
 } from '@line-crm/db';
@@ -11,6 +12,7 @@ import {
 
 import type { Env } from '../worker-env.js';
 import { resolveTenantEntitlements } from './billing-plans.js';
+import { resolveBannerMonthlyLimit } from './banner-monthly-limit.js';
 import { findBannerPreset } from './banner-prompt.js';
 import { resizeBannerToPreset,type BannerCropPosition } from './banner-resize.js';
 import { generateOpenAIImage,OpenAIImageError,DEFAULT_OPENAI_IMAGE_MODEL,type OpenAIReferenceImage } from './openai-images.js';
@@ -65,6 +67,10 @@ export async function processBannerGeneration(env:Env['Bindings'],generationId:s
     return imageId;
   }catch(error){
     const latest=await getBannerGeneration(db,generationId,tenantId);
+    if(error instanceof HqMediaStorageError && error.code==='HQ_MEDIA_QUOTA_EXCEEDED') {
+      await finishWorkflowStep(db,ref,owner,{statements:[db.prepare("UPDATE banner_generations SET status='failed',error_message=?,finished_at=? WHERE id=? AND tenant_id=? AND status IN ('queued','running')").bind(error.message,toJstString(new Date()),generationId,tenantId)]});
+      throw error;
+    }
     if(latest && !['queued','running'].includes(latest.status))await finishWorkflowStep(db,ref,owner);
     else await failWorkflowStep(db,ref,owner,{delayMs:60_000});
     throw error;
@@ -93,6 +99,7 @@ async function processNextImage(env:Env['Bindings'],g:BannerGeneration,root:Work
       const rawKey=`banner/${g.id}/${sequence}/source`;
       let source=await env.IMAGES.get(rawKey);
       if(!source){
+        if((await getHqMediaQuota(db,g.tenant_id)).remainingBytes < HQ_MEDIA_IMAGE_MAX_BYTES)throw new HqMediaStorageError();
         const render={...root,stepKey:`render:${sequence}`};
         const prior=await ensureWorkflowStep(db,render,{maxAttempts:1});
         // 実行中断や応答喪失で外部生成を再実行しない。保存済み R2 オブジェクトだけを回復の根拠にする。
@@ -111,9 +118,9 @@ async function processNextImage(env:Env['Bindings'],g:BannerGeneration,root:Work
         try{
           const exempt=Number(env.BANNER_MONTHLY_IMAGES) || 150;
           const entitlements=await resolveTenantEntitlements(db,await getTenantBilling(db,g.tenant_id),{exemptMonthlyImages:exempt});
-          const [month,today,failures]=await Promise.all([getBannerUsageThisMonth(db,g.tenant_id),getBannerUsageToday(db,g.tenant_id),
+          const [month,monthly,failures]=await Promise.all([getBannerUsageThisMonth(db,g.tenant_id),resolveBannerMonthlyLimit(db,g.tenant_id,entitlements),
             countRecentFailedBannerGenerations(db,g.tenant_id,toJstString(new Date(Date.now()-15*60_000)))]);
-          if(!entitlements.canGenerate || month>=entitlements.monthlyImages || today>=Math.max(1,Math.ceil(entitlements.monthlyImages/5)) || failures>=3)
+          if(!entitlements.canGenerate || month>=monthly.limit || failures>=3)
             throw new Error('banner_limit_or_pause');
           if(!env.OPENAI_API_KEY)throw new Error('banner_configuration_missing');
           const references:OpenAIReferenceImage[]=[];
@@ -163,6 +170,8 @@ async function processNextImage(env:Env['Bindings'],g:BannerGeneration,root:Work
       await db.batch([workflowFence(db,root,owner),db.prepare(`UPDATE workflow_steps SET status='succeeded',lease_owner=NULL,lease_expires_at=NULL,
         result_json=?,updated_at=? WHERE scope_id=? AND process_kind=? AND subject_id=? AND step_key=?`)
         .bind(JSON.stringify({r2Key:rawKey,mimeType:source.httpMetadata?.contentType ?? JSON.parse((await getWorkflowStep(db,render))?.result_json ?? '{}').mimeType ?? 'image/png'}),Date.now(),render.scopeId,render.processKind,render.subjectId,render.stepKey)]);
+      await db.prepare(`INSERT OR IGNORE INTO banner_usage_ledger(id,tenant_id,generation_id,units,reason,created_at) VALUES(?,?,?,1,?,?)`)
+        .bind(await stableWebhookStepId(g.id,`usage:${sequence}`),g.tenant_id,g.id,bannerReferencesFromRow(g).some(entry=>entry.mode==='edit')?'edit':'generate',toJstString(new Date())).run();
       const bytes=new Uint8Array(await source.arrayBuffer()),preset=findBannerPreset(g.preset_key);
       const originalDims=g.api_size.split('x').map(Number);
       const gravity=JSON.parse(claim.input_json!).gravity as BannerCropPosition;
@@ -171,21 +180,25 @@ async function processNextImage(env:Env['Bindings'],g:BannerGeneration,root:Work
       const rendered=await getWorkflowStep(db,render);
       const originalMime=source.httpMetadata?.contentType ?? JSON.parse(rendered?.result_json ?? '{}').mimeType ?? 'image/png';
       const mimeType=shaped.resized?'image/jpeg':originalMime;
-      const key=`banner/${g.id}/${sequence}/final.jpg`;
+      const key=`private/hq-media/${g.tenant_id}/${g.id}/${sequence}/final.jpg`;
+      const reservation=await reserveHqMedia(db,g.tenant_id,key,shaped.bytes.byteLength);
+      const imageId=await stableWebhookStepId(g.id,`image:${sequence}`);
+      try {
       await env.IMAGES.put(key,shaped.bytes,{httpMetadata:{contentType:mimeType}});
-      const mediaId=await stableWebhookStepId(g.id,`media:${sequence}`),imageId=await stableWebhookStepId(g.id,`image:${sequence}`);
+      const mediaId=await stableWebhookStepId(g.id,`media:${sequence}`);
       const versionId=await stableWebhookStepId(g.id,`media-version:${sequence}`),usageId=await stableWebhookStepId(g.id,`usage:${sequence}`);
       const references=bannerReferencesFromRow(g),edited=references.find(entry=>entry.mode==='edit'),now=toJstString(new Date());
-      await finishWorkflowStep(db,slot,slotOwner,{result:{imageId,resized:shaped.resized},statements:[workflowFence(db,root,owner),
+      await finishWorkflowStep(db,slot,slotOwner,{result:{imageId,resized:shaped.resized},statements:[workflowFence(db,root,owner),reservationFence(db,reservation),
         db.prepare(`INSERT INTO media(id,line_account_id,kind,filename,mime_type,size_bytes,width,height,r2_key,uploaded_by,created_at)
           VALUES(?,NULL,'image',?,?,?,?,?,?,?,?)`).bind(mediaId,`banner-${sequence}.${mimeType === 'image/png' ? 'png' : 'jpg'}`,mimeType,shaped.bytes.byteLength,shaped.width ?? null,shaped.height ?? null,key,g.created_by,now),
         db.prepare(`INSERT INTO media_versions(id,media_id,version_no,r2_key,mime_type,size_bytes,width,height,scan_status,scanned_at,uploaded_by,created_at,published_at)
           VALUES(?,?,1,?,?,?,?,?,'verified',?,?,?,?)`).bind(versionId,mediaId,key,mimeType,shaped.bytes.byteLength,shaped.width ?? null,shaped.height ?? null,now,g.created_by,now,now),
         db.prepare(`INSERT INTO banner_images(id,tenant_id,project_id,generation_id,media_id,sequence,source,parent_image_id,created_by,created_at)
           VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(imageId,g.tenant_id,g.project_id,g.id,mediaId,sequence,edited?'edited':'generated',edited?.imageId ?? references[0]?.imageId ?? null,g.created_by,now),
-        db.prepare(`INSERT INTO banner_usage_ledger(id,tenant_id,generation_id,units,reason,created_at)VALUES(?,?,?,1,?,?)`)
+        db.prepare(`INSERT OR IGNORE INTO banner_usage_ledger(id,tenant_id,generation_id,units,reason,created_at)VALUES(?,?,?,1,?,?)`)
           .bind(usageId,g.tenant_id,g.id,edited?'edit':'generate',now),
       ]});
+      } catch(error) { await abandonHqMedia(db,env.IMAGES,reservation,key); rethrowHqMediaStorageError(error); }
       await env.IMAGES.delete(rawKey).catch(()=>undefined);
       return imageId;
     }catch(error){await failWorkflowStep(db,slot,slotOwner,{delayMs:60_000});throw error;}

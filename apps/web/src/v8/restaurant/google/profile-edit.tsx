@@ -165,7 +165,7 @@ export function ProfileEditScreen({ accountId, go }: { accountId: string; go: Go
         </Field>
       </Card>
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal" aria-label="写真">
-        <SectionHeader size="small" title={`写真（${photos === null || Boolean(photosError) ? (adds.length ? `追加 ${formatNumber(adds.length)}枚` : '—') : `${formatNumber(photoTotal)}枚`}）`} actions={<Button lockedReason={lockedReason} onClick={() => void openPicker()} disabled={!canEdit || picker.loading || !editable}>登録メディアから追加する</Button>} />
+        <SectionHeader size="small" title={`写真（${photos === null || Boolean(photosError) ? (adds.length ? `追加 ${formatNumber(adds.length)}枚` : '—') : `${formatNumber(photoTotal)}枚`}）`} actions={<Button lockedReason={lockedReason} busy={picker.loading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => openPicker()} disabled={!canEdit || picker.loading || !editable}>登録メディアから追加する</Button>} />
         {photosError ? <Notice tone="warn" action={<Button variant="text" size="inline" onClick={() => { if (!photosLoading) setPhotosAttempt((n) => n + 1) }} disabled={photosLoading} busy={photosLoading}>写真を読み直す</Button>}>{photosError}</Notice> : null}
         <div className={styles.pickerGrid}>
           {visiblePhotos.map((p, index) => <div key={p.name} className={styles.imageSlot} role="group" aria-label={`既存の写真${index + 1}`}>
@@ -182,7 +182,7 @@ export function ProfileEditScreen({ accountId, go }: { accountId: string; go: Go
         {picker.open ? <Card appearance="outlined" padding="compact" layout="vertical" gap="normal" role="group" aria-label="登録メディアから写真を選ぶ">
           <SectionHeader size="small" title="登録メディアの画像" actions={<Button onClick={closePicker}>閉じる</Button>} />
           {picker.loading ? <ListState kind="loading" title="登録メディアを読み込んでいます" /> : null}
-          {picker.error ? <ListState kind="error" title="登録メディアを読み込めませんでした" description={picker.error} onRetry={() => void openPicker()} /> : null}
+          {picker.error ? <ListState kind="error" title="登録メディアを読み込めませんでした" description={picker.error} onRetry={() => openPicker()} /> : null}
           {!picker.loading && !picker.error && picker.items.length === 0 ? <ListState kind="empty" title="登録メディアに画像がありません" description="先に「登録メディア」で画像を追加してください。" emptyPreset="readonly" /> : null}
           <div className={styles.pickerGrid}>{picker.items.filter((m) => !adds.some((a) => a.id === m.id)).map((m) => <Button key={m.id} variant="text" size="thumbnail" title={m.filename} aria-label={`${m.filename} を追加`} disabled={!editable} onClick={() => setAdds((values) => [...values, m])}><img width={120} height={120} src={m.url} alt="" /></Button>)}</div>
         </Card> : null}

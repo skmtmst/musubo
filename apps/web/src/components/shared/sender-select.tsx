@@ -8,10 +8,12 @@ import EntitySelect from '@/components/shared/entity-select'
  * 選んだ送り手はお客さまの LINE で、メッセージの上に出る名前と顔になる。口は lineSenderApi（Codex・GAP1）。
  * 読めなかったときは選び口を出さず、いつもの店の名前で送る（取得失敗を「送り手なし」として黙って扱わない）。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { useListSnapshot } from '@/lib/use-list-snapshot'
 import type { LineSender } from '@line-crm/shared'
 import { lineSenderApi } from '@/lib/api/helpers/gap1'
-import Select from './select'
+import styles from './sender-select.module.css'
+import Notice from './notice'
 
 export default function SenderSelect({ accountId, value, onChange, disabled }: {
   accountId: string | null
@@ -20,28 +22,32 @@ export default function SenderSelect({ accountId, value, onChange, disabled }: {
   onChange: (senderId: string) => void
   disabled?: boolean
 }) {
-  const [senders, setSenders] = useState<LineSender[] | null>(null)
+  const { value: senders, setValue: setSenders } = useListSnapshot<LineSender[] | null>(accountId ?? '', null)
+  const { value: failed, setValue: setFailed } = useListSnapshot(accountId ?? '', false)
+  const latest = useRef({ value, onChange }); latest.current = { value, onChange }
   useEffect(() => {
     let alive = true
     setSenders(null)
     if (!accountId) return
     void lineSenderApi.list(accountId)
-      .then((res) => { if (alive) setSenders(res.success ? res.data.filter((row) => row.status === 'active') : []) })
-      .catch(() => { if (alive) setSenders([]) })
+      .then((res) => { if (!alive) return; setFailed(!res.success); const rows = res.success ? res.data.filter(row => row.status === 'active') : []; setSenders(rows); if (latest.current.value && !rows.some(row => row.id === latest.current.value)) latest.current.onChange('') })
+      .catch(() => { if (alive) { setFailed(true); setSenders([]); if (latest.current.value) latest.current.onChange('') } })
     return () => { alive = false }
-  }, [accountId])
+  }, [accountId, setSenders, setFailed])
   // 送り手が 1 人もいない店には出さない（足すのはアカウントの詳細）。
-  if (!senders || senders.length === 0) return null
+  if (!senders) return null
+  const name = value ? senders.find(sender => sender.id === value)?.name ?? '送り手を選び直してください' : '店の名前'
   return (
-    <EntitySelect
+    <div className={styles.root}>{senders.length > 0 ? <EntitySelect
+      size="full"
       aria-label="送り手を選ぶ"
       value={value}
       disabled={disabled}
       onChange={onChange}
       options={[
-        { value: '', label: '店の名前（送り手なし）' },
+        { value: '', label: '店の名前' },
         ...senders.map((sender) => ({ value: sender.id, label: sender.visibility === 'owner_only' ? `${sender.name}（自分の送り手）` : sender.name })),
       ]}
-    />
+    /> : null}<p className={styles.name}>お客さまに表示する名前：<output aria-label="お客さまに表示する送り手">{name}</output></p>{failed ? <Notice tone="warn" message="送り手を読み込めませんでした。店の名前で送信します。" /> : null}</div>
   )
 }

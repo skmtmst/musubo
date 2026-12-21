@@ -1,6 +1,10 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 
 import { guideDraftKey, readGuideDraft, writeGuideDraft } from '@/lib/scoped-guide-draft'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { useFormErrors } from '@/lib/use-form-errors'
 import { storedStringList } from '@/lib/stored-json'
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
@@ -32,6 +36,7 @@ import { uploadToMediaLibrary } from '@/components/shared/media-library-upload'
 import AllergyField from '@/components/shared/allergy-field'
 import { allergyValues, parseRestaurantCoursePhotos, readRestaurantCoursePhotos, type RestaurantCoursePhoto } from '@line-crm/shared'
 import CoursePhotos from './course-photos'
+import { COURSE_DURATION_BOOKING_REASON, courseDurationLabel } from './course-duration'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import { TextField } from '@/components/shared/text-field'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -211,6 +216,21 @@ function MenuEditBody() {
   const saveDisabledReason = courseSaved ? '保存済みです' : !valid
     ? priceError ? '値段を確認してください。' : '名前と値段を入力してください。'
     : durationError ?? (!guideCanSave ? 'ガイドの「次へ」で保存の手順に進んでください。' : editing && !dirty ? '変更していません' : undefined)
+  /*
+   * 押せる保存：名前・値段・（コースは）所要時間が空でも［保存する］を押せ、押すと保存せずに
+   * 足りない欄を赤くして移り、「保存できません。〜を入れてください。」を出す。保存済み・値段や所要時間の形式の誤り・画像の取り込み中・競合は今までどおり。
+   */
+  const fields = useFormErrors()
+  fields.define('name', course ? 'コースの名前' : 'メニューの名前', () => (draft.name.trim() ? null : '名前を入力してください。'), { required: true })
+  fields.define('price', course ? '1名の値段' : '値段', () => (draft.price !== '' ? null : '値段を入力してください。'), { required: true })
+  fields.define('duration', '所要時間', () => (!course || draft.duration !== '' ? null : '所要時間を入力してください。'), { required: course })
+  const missingReason = courseSaved ? null : missingInputsReason([
+    { label: course ? 'コースの名前' : 'メニューの名前', value: draft.name },
+    { label: course ? '1名の値段' : '値段', value: draft.price },
+    ...(course ? [{ label: '所要時間', value: draft.duration }] : []),
+  ])
+  const formatReason = priceError ? '値段を確認してください。' : course && draft.duration !== '' && durationError ? durationError : undefined
+  const saveBlockedReason = courseSaved ? '保存済みです' : !guideCanSave ? 'ガイドの「次へ」で保存の手順に進んでください。' : missingReason ? formatReason : saveDisabledReason
 
   const [confirmationScope, setConfirmationScope] = useState('')
   const [confirmedRevision, setConfirmedRevision] = useState<number | null>(null)
@@ -368,10 +388,10 @@ function MenuEditBody() {
     </div>
   ), [course, editing])
 
-  if (!selectedAccountId) return <ListState kind="empty" title="アカウントを選択してください。" />
-  if (state === 'loading') return <ListState kind="loading" title="メニューを読み込んでいます" />
-  if (state === 'error') return <ListState kind="error" title="メニューを読み込めませんでした" onRetry={() => void load()} />
-  if (id && !editing) return <TargetMissing kind="unspecified" title="このメニューは見つかりません" description="一覧から、変更するメニューを選び直してください。" backHref={LIST_HREF} backLabel="メニュー管理へ戻る" />
+  if (!selectedAccountId) return <PageLoadFrame title={title}>{<ListState kind="empty" title="アカウントを選択してください。" />}</PageLoadFrame>
+  if (state === 'loading') return <PageLoadFrame title={title}>{<ListState kind="loading" title="メニューを読み込んでいます" />}</PageLoadFrame>
+  if (state === 'error') return <PageLoadFrame title={title}>{<ListState kind="error" title="メニューを読み込めませんでした" onRetry={() => load()} />}</PageLoadFrame>
+  if (id && !editing) return <PageLoadFrame title={title}>{<TargetMissing kind="unspecified" title="このメニューは見つかりません" description="一覧から、変更するメニューを選び直してください。" backHref={LIST_HREF} backLabel="メニュー管理へ戻る" />}</PageLoadFrame>
 
   const draftItem = editing?.status === 'draft'
   const durationOptions = !draft.duration
@@ -380,13 +400,15 @@ function MenuEditBody() {
       ? [...COURSE_DURATION_MINUTES, Number(draft.duration)].sort((a, b) => a - b).map(durationOption)
       : COURSE_DURATION_OPTIONS
   const durationField = course ? <div data-guide-anchor="menu.duration" data-guide-ready={!durationError || undefined}>
-              <Field label="所要時間" htmlFor="rs-menu-duration" required error={draft.duration ? durationError : undefined} note="30分〜6時間・30分きざみ">
+              <Field label="所要時間" htmlFor="rs-menu-duration" required error={draft.duration ? durationError : fields.error('duration') ?? undefined} note="30分〜6時間・30分きざみ">
                 <SaveErrorField names={['durationMinutes', 'duration', 'draft.duration']}>
-                  <Select id="rs-menu-duration" aria-label="所要時間" size="full" value={draft.duration} options={durationOptions}
-                    onChange={duration => setDraft(current => ({ ...current, duration }))} />
+                  <span {...fields.bind('duration')}><Select id="rs-menu-duration" aria-label="所要時間" size="full" value={draft.duration} options={durationOptions}
+                    onChange={duration => setDraft(current => ({ ...current, duration }))} /></span>
                 </SaveErrorField>
               </Field>
             </div> : null
+  /* 必須の判定はそのまま。空のコースは予約の候補に出ないことを、選ぶまで知らせる。 */
+  const durationMissingNotice = course && draft.duration === '' ? <Notice tone="warn">{COURSE_DURATION_BOOKING_REASON}</Notice> : null
   const periodField = <Field label="出す時間帯">
                 <SaveErrorField names={['period', 'draft.period']}><Select aria-label="提供時間" size="full" value={draft.period}
                   onChange={(value) => setDraft({ ...draft, period: value === 'lunch' || value === 'dinner' || value === 'both' ? value : '' })}
@@ -404,7 +426,7 @@ function MenuEditBody() {
     <SaveErrorScope errors={saveErrors}>
       <CreatePage
         boardId="mauOC"
-        dirty={dirty && !busy}
+        dirty={dirty}
         busy={busy}
         readOnly={!canEdit}
         title={title}
@@ -416,7 +438,7 @@ function MenuEditBody() {
         footerActions={<>
           <Button onClick={() => { writeGuideDraft(guideCourseKey, null); router.push(LIST_HREF) }} disabled={busy}>キャンセル</Button>
           {/* 開店準備ガイド⑥の手順3/3（枠14 hYTr8）の光らせる先。 */}
-          {canEdit ? <Button data-guide-anchor="menu.save" variant="primary" busy={busy} disabled={imageUploading || menuConflict || Boolean(saveDisabledReason)} disabledReason={imageUploading ? '画像を取り込んでいます。' : saveDisabledReason} onClick={() => {
+          {canEdit ? <Button data-guide-anchor="menu.save" variant="primary" busy={busy} disabled={imageUploading || menuConflict || Boolean(saveBlockedReason)} disabledReason={imageUploading ? '画像を取り込んでいます。' : saveBlockedReason} missingInput={{ reason: missingReason, onPress: () => { setError(null); fields.submit() } }} onClick={() => {
             const version = editing?.confirmation_revision ?? null
             const publishing = (!editing || (draftItem && !publishedAfterPartialSave)) && draft.status === 'active'
             if (!publishing && !priceChanged) return save(version)
@@ -429,24 +451,25 @@ function MenuEditBody() {
 
         </>}
       >
-        {error ? <Notice tone="danger" role="alert">{error}{menuConflict ? <Button onClick={() => { void load() }}>最新を読み込む</Button> : null}</Notice> : null}
+        {error ? <Notice tone="danger" role="alert">{error}{menuConflict ? <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load()}>最新を読み込む</Button> : null}</Notice> : null}
         {canEdit ? (<>
           <Card variant="form" gap="normal">
             <CardHeader size="stacked" title="基本" />
             {publishStatusField}
             <SettingsFormRow layout="columns" columns={3}>
               <div data-guide-anchor="menu.name" data-guide-ready={nameValid || undefined}>
-                <Field label={course ? 'コースの名前' : 'メニューの名前'} htmlFor="rs-menu-name" required>
-                  <SaveErrorField names={['name', 'draft.name']}><TextField id="rs-menu-name" aria-label="メニュー名" required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></SaveErrorField>
+                <Field label={course ? 'コースの名前' : 'メニューの名前'} htmlFor="rs-menu-name" required error={fields.error('name') ?? undefined}>
+                  <SaveErrorField names={['name', 'draft.name']}><TextField {...fields.bind('name')} id="rs-menu-name" aria-label="メニュー名" required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></SaveErrorField>
                 </Field>
               </div>
               <div data-guide-anchor="menu.price" data-guide-ready={priceValid || undefined}>
-                <Field label={course ? '1名の値段' : '値段'} htmlFor="rs-menu-price" required error={priceError}>
-                  <SaveErrorField names={['price', 'draft.price']}><NumberInput id="rs-menu-price" aria-label="価格（税込）" unit="円" type="number" min={0} required value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></SaveErrorField>
+                <Field label={course ? '1名の値段' : '値段'} htmlFor="rs-menu-price" required error={priceError ?? fields.error('price') ?? undefined}>
+                  <SaveErrorField names={['price', 'draft.price']}><NumberInput {...fields.bind('price')} id="rs-menu-price" aria-label="価格（税込）" unit="円" type="number" min={0} required value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></SaveErrorField>
                 </Field>
               </div>
               {durationField}
             </SettingsFormRow>
+            {durationMissingNotice}
           </Card>
           {course ? <CoursePhotos key={JSON.stringify([storeAccountId, editing?.id])} accountId={storeAccountId}
             photos={draft.photos} disabled={busy} error={imageError} onChange={photos => {
@@ -492,13 +515,13 @@ function MenuEditBody() {
               : '追加したメニューは予約台帳で使います。説明と画像は管理画面で確認できます。'}</p>
           </Card>
         </>) : (
-          <> <CreateSummaryCard title="メニューの内容" description={editing?.pendingPrice != null ? (editing.priceChangeStatus === 'approved' ? '確定した新価格は指定した開始日時に反映します。' : '以前の価格変更申請が残っています。メニュー一覧から確認してください。') : undefined} rows={[
+          <>{durationMissingNotice} <CreateSummaryCard title="メニューの内容" description={editing?.pendingPrice != null ? (editing.priceChangeStatus === 'approved' ? '確定した新価格は指定した開始日時に反映します。' : '以前の価格変更申請が残っています。メニュー一覧から確認してください。') : undefined} rows={[
             { label: '種類', value: draft.kind === 'course' ? 'コース' : '単品' },
             { label: 'メニュー名', value: draft.name || emptyValue('unconfigured') },
             { label: '価格（税込）', value: editing ? formatYen(editing.price) : emptyValue('unconfigured') },
             ...(editing?.pendingPrice != null ? [{ label: '変更予定の価格', value: formatYen(editing.pendingPrice) }] : []),
             { label: '提供時間', value: editing ? periodLabel(storedStringList(editing.service_periods_json)) : emptyValue('unknown') },
-            { label: '所要時間', value: editing?.duration_minutes ? `${editing.duration_minutes}分` : emptyValue('unknown') },
+            { label: '所要時間', value: editing ? courseDurationLabel(editing) : emptyValue('unknown') },
             { label: '説明', value: draft.description || emptyValue('unconfigured') },
             { label: '画像', value: draft.imageMediaId ? (mediaName || '画像名を確認中') : emptyValue('unconfigured') },
             { label: 'アレルギー', value: draft.allergens.join('、') || emptyValue('none') },
@@ -525,5 +548,5 @@ function MenuEditBody() {
 }
 
 export default function RestaurantMenuEditPage() {
-  return <Suspense fallback={<ListState kind="loading" />}><PageResourceScope queryKeys={['id', 'store']}><MenuEditBody /></PageResourceScope></Suspense>
+  return <Suspense fallback={<PageLoadFrame title="メニューを編集"><ListState kind="loading" /></PageLoadFrame>}><PageResourceScope queryKeys={['id', 'store']}><MenuEditBody /></PageResourceScope></Suspense>
 }

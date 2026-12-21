@@ -1,7 +1,9 @@
+import { isStepUpRequired, describeSaveFailure } from '@/lib/api/transport/errors'
 import { ApiError } from '@/lib/api'
 
 /** 旧一覧の編集失敗の案内を現役で共用する。 */
 export function describeAutomationEditFailure(caught: unknown): string {
+  if (isStepUpRequired(caught)) return describeSaveFailure(caught)
   if (caught instanceof ApiError && Number.isInteger(caught.status) && caught.status >= 100 && caught.status <= 599) {
     switch (caught.status) {
       case 401: return 'ログインの状態が切れています。ログインし直してから、もう一度お試しください。'

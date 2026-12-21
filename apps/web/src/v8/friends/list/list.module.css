@@ -152,12 +152,17 @@
 
 .menuBox { display: flex; justify-content: flex-end; }
 
+.starButton {
+  margin-inline-start: calc((var(--tpl-icon-btn-row-icon) - var(--tpl-icon-btn-row)) / 2);
+}
+
 .star {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--tpl-fr-star);
-  height: var(--tpl-fr-star);
+  width: var(--tpl-icon-btn-row-icon);
+  height: var(--tpl-icon-btn-row-icon);
+  vertical-align: middle;
   border-radius: var(--radius-mini);
   color: var(--color-ink-faint);
 }

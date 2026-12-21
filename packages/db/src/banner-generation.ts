@@ -1,5 +1,5 @@
 import {getBannerUsageToday,getBannerUsageThisMonth,countRecentFailedBannerGenerations,recordBannerUsage} from './banner-generation-usage.js';
-export {getBannerUsageToday,countRecentFailedBannerGenerations,getBannerUsageThisMonth,recordBannerUsage} from './banner-generation-usage.js';
+export {getBannerUsageToday,countRecentFailedBannerGenerations,getBannerUsageThisMonth,recordBannerUsage,bannerLineAccountCountSql,countBannerLineAccounts} from './banner-generation-usage.js';
 import { sqlIdSet } from './id-queries.js';
 import { readHqBannerFolderAssignment } from './hq-folders.js';
 import { jstNow } from './utils.js';

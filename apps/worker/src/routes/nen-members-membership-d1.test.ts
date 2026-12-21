@@ -42,16 +42,16 @@ beforeEach(async () => {
   await ensureNenRankDefaults(db, 'account-nen');
 });
 
-function app(lineUserId: string) {
+function app(lineUserId: string, extraEnv: Record<string, string> = {}) {
   liffAuth.verifyCallerLineIdentity.mockResolvedValue({ lineUserId, lineAccountId: 'account-nen' });
   const harness = new Hono<any>();
-  harness.use('*', async (c, next) => { c.env = { DB: db }; await next(); });
+  harness.use('*', async (c, next) => { c.env = { DB: db, ...extraEnv }; await next(); });
   harness.route('/', nenMembers);
   return harness;
 }
 
-async function member(lineUserId: string) {
-  const res = await app(lineUserId).request('/api/liff/nen/member', { headers: { Authorization: 'Bearer token' } });
+async function member(lineUserId: string, extraEnv: Record<string, string> = {}) {
+  const res = await app(lineUserId, extraEnv).request('/api/liff/nen/member', { headers: { Authorization: 'Bearer token' } });
   expect(res.status).toBe(200);
   return res.json() as Promise<any>;
 }
@@ -108,7 +108,7 @@ describe('GET /api/liff/nen/member membership', () => {
     expect((await member('U-a')).data.photos[0]).toMatchObject({awardedPoints:100,publicationConsent:true,publicationStatus:'unpublished',sitePublished:false});
     sql.prepare("INSERT INTO nen_photo_publications(id,photo_id,line_account_id,status,published_at,updated_at) VALUES('pub','photo','account-nen','published','2026-01-01','2026-01-01')").run();
     sql.prepare("INSERT INTO nen_photo_publication_placements(id,publication_id,line_account_id,placement_type,placement_label,created_at) VALUES('place','pub','account-nen','site','サイト','2026-01-01')").run();
-    expect((await member('U-a')).data.photos[0]).toMatchObject({publicationStatus:'published',sitePublished:true});
+    expect((await member('U-a', { NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' })).data.photos[0]).toMatchObject({publicationStatus:'published',sitePublished:true});
     sql.prepare("UPDATE nen_photo_publications SET status='withdrawn'").run();
     expect((await member('U-a')).data.photos[0]).toMatchObject({publicationConsent:true,publicationStatus:'withdrawn',sitePublished:false});
   });

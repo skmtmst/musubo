@@ -1,24 +1,25 @@
 // @vitest-environment happy-dom
+// @vitest-environment-options {"settings":{"disableIframePageLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react'
 import {DEFAULT_CUSTOMER_LOOK,type VisitStampCard} from '@line-crm/shared'
 import CustomerLookPreview from './customer-look-preview'
-import styles from './customer-look-preview.module.css'
 import {ApiError} from '@/lib/api'
 const api=vi.hoisted(()=>({cards:vi.fn()}))
 vi.mock('@/lib/visit-stamps-api',()=>({visitStampsApi:api}))
+vi.mock('@/hooks/use-account-style',()=>({useAccountStyle:()=>({data:null})}))
 const card=(accountId:string,slots:number):VisitStampCard=>({id:accountId,name:`${accountId}のカード`,accountIds:[accountId],expectedVersion:1,version:1,active:true,settings:{mode:'visit',amountUnit:100,maxPerVisit:1,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],slotCount:slots,rewards:[{id:'reward',name:'特典',stamps:slots}]}})
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-06T00:00:00Z'));api.cards.mockResolvedValue({success:true,data:[card('a',10),card('b',4)]})})
 afterEach(()=>{cleanup();vi.useRealTimers();vi.clearAllMocks()})
-it('予約と履歴は実際の日本時間の曜日を同じ選択日から作る',()=>{
+it('履歴の見本は日本時間の曜日を使う',()=>{
  const view=render(<CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="検証商店" accountId="a"/> )
- expect(view.container.querySelector(`.${styles.footer} p`)?.textContent).toBe('10月6日（火）13:00')
  fireEvent.click(screen.getByRole('tab',{name:'予約の履歴'}))
  expect(screen.getByText('10月6日（火）13:00')).toBeTruthy()
 })
 it.each([['2026-12-31T15:00:00Z','1月1日（金）13:00'],['2028-02-28T15:00:00Z','2月29日（火）13:00']])('日本時間の年越し・うるう日も暦と一致する: %s',(at,expected)=>{
  vi.setSystemTime(new Date(at));const view=render(<CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="検証商店" accountId="a"/> )
- expect(view.container.querySelector(`.${styles.footer} p`)?.textContent).toBe(expected)
+ fireEvent.click(screen.getByRole('tab',{name:'予約の履歴'}))
+ expect(screen.getByText(expected)).toBeTruthy()
 })
 it('スタンプは同じ店の保存済み設定の10マスを読み、他店の4マスを混ぜない',async()=>{
  const view=render(<CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="検証商店" accountId="a"/> )

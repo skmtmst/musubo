@@ -27,7 +27,8 @@ import { GOOGLE_ADS_API_VERSION } from './ad-conversion.js';
 
 /** 小数点以下を持たない通貨。この中の通貨は 最小通貨単位 = 表示単位。 */
 function boundedAdCostFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(12_000) });
+  // workerdのmanualで転送を止め、各読み口のresponse.okで拒否する。
+  return fetch(input, { ...init, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
 }
 const ZERO_DECIMAL_CURRENCIES = new Set([
   'BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW',

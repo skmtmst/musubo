@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   getCarouselTapTotals: vi.fn(),
 }))
 
-vi.mock('@line-crm/db', () => mocks)
+vi.mock('@line-crm/db', async original => ({ ...await original<typeof import('@line-crm/db')>(), ...mocks }))
 
 const accountAccess = vi.hoisted(() => ({
   canAccessAllLineAccounts: vi.fn(),
@@ -170,4 +170,22 @@ describe('question templates', () => {
       data: [{ question, questionStatus: 'published' }],
     })
   })
+})
+
+it('複数の共通アクションを選択肢のJSONへ保存し、別アカウントの参照は拒否する', async () => {
+  store.raw.exec(`INSERT INTO tags(id,name,line_account_id,created_at) VALUES('tag-own','対象','account-1','2026-12-09'),('tag-other','別店','other','2026-12-09');
+    INSERT INTO notification_rules(id,name,event_type,conditions,channels,line_account_id,is_active,version) VALUES('rule','担当者','message_received','{}','["dashboard"]','account-1',1,2);`)
+  const q = { ...question, choices: [{ label: 'はい', behavior: 'action', actions: [
+    { actionType: 'notify_staff', config: { notificationRuleId: 'rule', notificationRuleVersion: 2, message: '回答を確認してください' }, onFailure: 'stop' },
+    { actionType: 'tag', config: { op: 'add', tagIds: ['tag-own'] }, onFailure: 'continue' },
+  ] }] }
+  const send = () => app().request('/api/templates', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ accountId: 'account-1', name: '質問', messageType: 'text', messageContent: '質問', question: q }) }, bindings)
+  const saved = await send()
+  expect(saved.status).toBe(201)
+  expect(JSON.parse(mocks.createTemplate.mock.calls[0][1].questionJson).choices[0].actions).toEqual(q.choices[0].actions)
+  q.choices[0].actions[1].config.tagIds = ['tag-other']
+  const rejected = await send()
+  expect(rejected.status).toBe(422)
+  expect(mocks.createTemplate).toHaveBeenCalledTimes(1)
 })

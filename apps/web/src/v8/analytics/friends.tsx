@@ -39,6 +39,7 @@ import {
 import Card, { CardHeader } from '@/components/shared/card'
 import { DetailColumns } from '@/components/templates/detail-columns'
 import { ListPageSection, ListPageStats } from '@/components/templates/list-page'
+import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import styles from './analytics.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import { useReportPeriod } from '@/components/shared/period-picker'
@@ -108,10 +109,10 @@ function RouteBreakdown({ accountId, from, to }: { accountId: string; from: stri
   if (!Array.isArray(rawRoutes) || !rawRoutes.every((route) => route && typeof route === 'object')) {
     return <ListState kind="error" description="流入経路のデータを読み込めませんでした。" onRetry={state.retry} />
   }
-  // 右の列は人数の多い順に上位5件（全件は「流入と計測で詳しく見る」）。
+  // 右の列は人数の多い順に上位5件（全件は「友だち追加URLで詳しく見る」）。
   const routes = [...rawRoutes].sort((a, b) => (shownValue(b.friendAdds) ?? -1) - (shownValue(a.friendAdds) ?? -1)).slice(0, 5)
   const max = Math.max(1, ...routes.map((route) => shownValue(route.friendAdds) ?? 0))
-  if (routes.length === 0) return <p className={styles.sideNote}>この期間に流入リンクから増えた友だちはいません</p>
+  if (routes.length === 0) return <p className={styles.sideNote}>この期間に友だち追加URLから増えた友だちはいません</p>
   return <ul className={styles.routeRows}>{routes.map((route) => <li key={route.id} className={styles.routeRow}>
     <div className={styles.sideRow}><span className={styles.sideName} ><TruncatedText value={String(route.name ?? '')} /></span><strong className={styles.sideValue}>{`${metricText(route.friendAdds)} 人`}</strong></div>
     <div className={styles.track} title={`現在 ${metricText(route.currentFriends)} 人・1人あたり ${metricText(route.costPerFriend)} 円`}><span style={{ width: `${(shownValue(route.friendAdds) ?? 0) / max * 100}%` }} /></div>
@@ -140,11 +141,11 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
     downloadCsv(csvFileName("友だち分析"), [['日付', '増えた', '減った', '差し引き'], ...daysList.map((day) => [day.date, day.added, day.removed, day.net])])
   }
   const exportReason = state.loading ? '集計結果を読み込んでいます。' : state.error || (daysShown && daysList === null ? '日ごとの集計データを読み込めませんでした。' : overview?.stateReason || (overview ? knownValue(METRIC_STATE_TEXT, overview.state, '集計結果を確認できません。') : '集計結果を確認できません。'))
-  useRegisterExport(exportCsv, !canExport, exportReason)
+  useRegisterExport(exportCsv, !canExport, exportReason, Boolean(state.error || (daysShown && daysList === null)))
 
   if (!state.data || !overview) {
     return <ListPageSection>
-      <div className={styles.periodRow}><RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} /></div>
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </ListPageSection>
   }
@@ -166,13 +167,14 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
       <KpiCard presentation="band" title="ブロック率" icon={<CircleHelp size={16} aria-hidden="true" />} value={null} unit="%" detail="ブロックの数は未取得" />
     </KpiBand></ListPageStats>
     <ListPageSection>
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} /></ListToolbarRow></ListToolbarFrame>
       {reasonShownInBanner ? <Notice tone="warn">{overview.stateReason}</Notice> : null}
       <DetailColumns presentation="analysis" asideLabel="流入と減った友だちを見る" expanded={asideExpanded} onExpandedChange={setAsideExpanded} aside={<>
 
           <Card variant="form" padding="roomy" layout="vertical" gap="normal" aria-labelledby="friends-routes-title">
-            <CardHeader size="stacked" titleId="friends-routes-title" title="どこから増えたか" meta={`流入リンクごと・${periodLabel}`} />
+            <CardHeader size="stacked" titleId="friends-routes-title" title="どこから増えたか" meta={`友だち追加URLごと・${periodLabel}`} />
             <RouteBreakdown accountId={accountId} from={range.from} to={range.to} />
-            <TextLink href="/inflow-links">流入と計測で詳しく見る</TextLink>
+            <TextLink href="/inflow-links">友だち追加URLで詳しく見る</TextLink>
           </Card>
           <Card variant="form" padding="roomy" layout="vertical" gap="normal" aria-labelledby="friends-removed-title">
             <CardHeader size="stacked" titleId="friends-removed-title" title="減った友だち" help={<HelpTip label="減った友だちの説明">ブロックと友だち解除を合わせた人数です。ブロックだけの内訳は未取得です。</HelpTip>} />
@@ -184,7 +186,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
           <CardHeader size="stacked" titleId="friends-daily-title"
             title={`日ごとの増減（${periodLabel}）`}
             help={<HelpTip label="日ごとの増減の説明">{`棒を選ぶとその日の数と配信・シナリオが出ます。${caption}`}</HelpTip>}
-            action={<RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} />} />
+            />
           <BarChartLegend layout="analytics" items={[
             { label: '増えた', tone: 'added' }, { label: '減った', tone: 'removed' },
             { label: '配信した日', tone: 'broadcast' }, { label: 'シナリオを始めた日', tone: 'scenario' },

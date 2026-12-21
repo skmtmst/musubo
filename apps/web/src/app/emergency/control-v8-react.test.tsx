@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { fireEvent } from '@testing-library/react'
+import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import type { LineAccount } from '@line-crm/shared'
@@ -22,6 +24,7 @@ import EmergencyControlV8 from '../../v8/emergency/control'
  */
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 
+vi.mock('@/components/shared/entity-select', () => import('@/test-utils/entity-select-mock'))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1', loading: false }) }))
 const accounts = [{ id: 'acc-1', name: '確認用アカウント' }] as LineAccount[]
 const previewTargets: Array<string | null> = []
@@ -162,12 +165,19 @@ async function renderControl() {
   await act(async () => {
     root?.render(<EmergencyControlV8 accounts={accounts} />)
   })
+  // 従来の停止・復旧の試験も、現在の入口どおり対象と種類を明示する。
+  await act(async () => {
+    fireEvent.change(host!.querySelector('[aria-label="緊急停止の対象アカウント"]')!, { target: { value: readStaffIdentity()?.role === 'owner' ? 'all' : 'acc-1' } })
+  })
   /* 口（preview・history）の応答が返って描き終わるまで待つ。 */
   for (let i = 0; i < 10; i++) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
   }
+  await act(async () => {
+    for (const box of [...host!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].slice(0, 3)) if (!box.disabled && !box.checked) box.click()
+  })
 }
 
 test('新しい制御タブ（OHwbU）が出る', async () => {
@@ -188,7 +198,7 @@ test('PKG107: 閲覧のみには停止操作を灰色で残し、状態と記録
   expect(previewTargets[0]).toBe('acc-1')
   expect(host?.textContent).toContain('閲覧のみで見ています')
   const stopButton = Array.from(host?.querySelectorAll('button') ?? [])
-    .find((button) => button.textContent === '選んだものを止める')
+    .find((button) => button.textContent === '影響を確認する')
   await expectPermissionLocked(stopButton)
   const checkboxes = [...host!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
   expect(checkboxes).toHaveLength(4)
@@ -210,7 +220,7 @@ let requestOrder: string[] = []
 async function openStopDialog() {
   await renderControl()
   const stopButton = Array.from(host?.querySelectorAll('button') ?? [])
-    .find((button) => button.textContent === '選んだものを止める')
+    .find((button) => button.textContent === '影響を確認する')
   expect(stopButton).toBeDefined()
   await act(async () => {
     ;(stopButton as HTMLButtonElement | undefined)?.click()
@@ -359,7 +369,7 @@ test('自動処理を選んで止めると、オートメーションと自動�
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   const stopButton = Array.from(host?.querySelectorAll('button') ?? [])
-    .find((button) => button.textContent === '選んだものを止める')
+    .find((button) => button.textContent === '影響を確認する')
   await act(async () => {
     ;(stopButton as HTMLButtonElement | undefined)?.click()
     await new Promise((resolve) => setTimeout(resolve, 0))
