@@ -8,6 +8,7 @@ import { ListFolderContext } from './list-folder-context'
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { recordTableColumns } from './record-table-columns'
 import { useTableActionWidth } from './use-table-action-width'
+import { useTableHeaderHelpWidth } from './use-table-header-help-width'
 import { useListRowDensity } from './use-list-row-density'
 import { useListColumnSizing } from './use-list-column-sizing'
 import { useListUrlState } from './list-url-state'
@@ -185,6 +186,7 @@ export function DataTable({
   columns ??= tableDensity && !grid && !columnLayout ? recordTableColumns(children) : undefined
   const rowDensity = tableDensity ? undefined : density
   const contentWidthSpec = typeof contentWidth === 'object' ? contentWidth : contentWidth ? {} : undefined
+  useTableHeaderHelpWidth(actionWidthRef, !columnSizing && !tableDensity && !grid && !columnLayout && !contentWidthSpec)
   return (
     <CreatedRowHighlight.Provider value={urlState.highlight || createdId}><div ref={actionWidthRef} data-shared-part="list-table" data-content-width={contentWidthSpec ? '' : undefined} data-scroll-x={contentWidthSpec?.scrollAllColumns ? '' : undefined} data-compare-columns={contentWidthSpec?.columnWidth ? '' : undefined} data-mobile-scroll={mobileMinWidth ? "" : undefined} data-column-sizing={columnSizing} data-cell-presentation={cellPresentation} className={[shell.frame, cellPresentation === 'friends' && cellPresentations.friendList, presentation && (presentationStyles as Record<string, string>)[presentation], className].filter(Boolean).join(' ')} data-density={rowDensity} data-table-density={tableDensity} data-table-presentation={presentation} data-column-layout={columnLayout ? '' : undefined} data-collapse-scope={columnLayout?.collapseScope} data-grid-table={grid ? '' : undefined} style={columns || columnLayout || mobileMinWidth || contentWidthSpec ? ({
       ...(mobileMinWidth ? { '--table-mobile-min-width': mobileMinWidth } : {}),

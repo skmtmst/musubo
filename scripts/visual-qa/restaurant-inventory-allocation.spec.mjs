@@ -147,3 +147,96 @@ test('配分の列は1行で、席の位置がそろい、基本配分でない�
     await page.screenshot({ path: info.outputPath(`stock-allocation-${width}.png`) })
   }
 })
+
+test('時間帯ごとの在庫表は 1024〜1440px で「卓」見出し・補足「？」・隣列「空き」が重ならず列内に収まる', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openFixture(page, { width: 1440, height: 900, initialGuide: { phase: 'done' } })
+  await page.addInitScript(() => {
+    localStorage.setItem('lh-sidebar-collapsed', '0')
+  })
+  const standard = { otaCapacity: 0, lineCapacity: 10, walkInCapacity: 0 }
+  await page.route('**/api/restaurant-test/inventory/day?**', route => route.fulfill({ json: {
+    success: true,
+    allocation: { version: 4, standard, day: null, hoursStatus: 'open' },
+    closures: [],
+    data: [
+      {
+        id: 'slot-1100', starts_at: '2026-11-25T02:00:00.000Z', slot_minutes: 30,
+        total_capacity: 30, reserved_count: 0, freeSeats: 30, occupied_seats: 0, occupiedTableIds: [],
+        ota_capacity: 0, line_capacity: 10, walk_in_capacity: 0, allocationSource: 'standard',
+      },
+      {
+        id: 'slot-1900', starts_at: '2026-11-25T10:00:00.000Z', slot_minutes: 30,
+        total_capacity: 30, reserved_count: 14, freeSeats: 16, occupied_seats: 14,
+        occupiedTableIds: ['tbl-8', 'tbl-1', 'tbl-2', 'tbl-3'],
+        ota_capacity: 0, line_capacity: 10, walk_in_capacity: 0, allocationSource: 'day',
+      },
+    ],
+  } }))
+  await page.goto(`${base}/restaurant-test/inventory`)
+
+  for (const width of [1440, 1280, 1152, 1024]) {
+    await page.setViewportSize({ width, height: 900 })
+    const helpButton = page.getByRole('button', { name: '卓の説明', exact: true })
+    await expect(helpButton).toBeVisible()
+    const metrics = await page.evaluate(() => {
+      const helpBtn = document.querySelector('button[aria-label="卓の説明"]')
+      const table = helpBtn?.closest('table')
+      const frame = table?.parentElement
+      const headCells = [...(table?.querySelectorAll('thead > tr > th') ?? [])]
+      const bodyCells = [...(table?.querySelectorAll('tbody > tr:first-child > td') ?? [])]
+      const tablesTh = headCells[6]
+      const freeTh = headCells[7]
+      const tablesTd = bodyCells[6]
+      const mark = tablesTh?.querySelector('svg[data-help-mark]')
+      const textRect = (root) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) {
+          const node = walker.currentNode
+          if (!node.textContent?.trim()) continue
+          if (node.parentElement?.closest('[role="note"], .sr-only')) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return range.getBoundingClientRect()
+        }
+        return root.getBoundingClientRect()
+      }
+      const tablesText = textRect(tablesTh)
+      const freeText = textRect(freeTh)
+      const bodyText = textRect(tablesTd)
+      const markBox = mark.getBoundingClientRect()
+      const thBox = tablesTh.getBoundingClientRect()
+      const freeThBox = freeTh.getBoundingClientRect()
+      const hitCenter = document.elementFromPoint(markBox.left + markBox.width / 2, markBox.top + markBox.height / 2)
+      return {
+        tablesTextLeft: Math.round(tablesText.left),
+        tablesTextRight: Math.round(tablesText.right),
+        bodyTextLeft: Math.round(bodyText.left),
+        markLeft: Math.round(markBox.left),
+        markRight: Math.round(markBox.right),
+        tablesThRight: Math.round(thBox.right),
+        freeThLeft: Math.round(freeThBox.left),
+        freeTextLeft: Math.round(freeText.left),
+        hitIsHelpButton: Boolean(hitCenter && helpBtn?.contains(hitCenter)),
+        tableScrollOverflow: (table?.scrollWidth ?? 0) - (frame?.clientWidth ?? 0),
+        pageScrollOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      }
+    })
+    // 見出し「卓」と本文セル（「—」・卓名）の左端がそろう（見出しだけ右へずれない）
+    expect(Math.abs(metrics.tablesTextLeft - metrics.bodyTextLeft)).toBeLessThanOrEqual(1)
+    // 「卓」の右に「？」が重ならず並び、「？」が自列内に収まって隣列「空き」と重ならない
+    expect(metrics.markLeft).toBeGreaterThanOrEqual(metrics.tablesTextRight + 4)
+    expect(metrics.markRight).toBeLessThanOrEqual(metrics.tablesThRight)
+    expect(metrics.markRight + 10).toBeLessThanOrEqual(metrics.freeTextLeft)
+    expect(metrics.hitIsHelpButton).toBe(true)
+    expect(metrics.tableScrollOverflow).toBeLessThanOrEqual(1)
+    expect(metrics.pageScrollOverflow).toBeLessThanOrEqual(0)
+    await page.screenshot({ path: info.outputPath(`stock-header-${width}.png`) })
+  }
+
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await page.getByRole('button', { name: '卓の説明', exact: true }).click()
+  await expect(page.getByRole('note')).toContainText('埋まっている卓を表示します。')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('note')).toHaveCount(0)
+})
