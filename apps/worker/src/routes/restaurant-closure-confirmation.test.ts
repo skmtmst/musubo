@@ -115,4 +115,50 @@ describe('休業の確認', () => {
   expect(testDb.raw.prepare("SELECT confirmation_revision FROM rt_reservations WHERE id='reservation-ginza'").get()).toEqual({confirmation_revision:2});
  });
 
+ it('予約0件の日でpreview後にnotifyMedia:falseやメモ・種類を変えても登録でき、日時や卓が変われば409で拒む',async()=>{
+  seedRestaurantFixture();
+  const previewInput={storeId:'store-ginza',startDate:'2099-02-01',endDate:'2099-02-01',allDay:true,kind:'temporary_closed',memo:null,tableIds:[],notifyMedia:true};
+  const previewRes=await request('/api/restaurant-test/closures/preview?account_id=account-1',previewInput);
+  expect(previewRes.status).toBe(200);
+  const previewData=(await previewRes.json() as any).data;
+  expect(previewData.reservations).toHaveLength(0);
+  expect(typeof previewData.confirmationSnapshot).toBe('string');
+
+  // 閉じる知らせ対象の予約サイトが0件の店舗（notifyMedia:false）かつメモ追記・種類変更は同じ予約対象範囲なので登録できる
+  const createRes=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...previewInput,
+   kind:'private_event',
+   memo:'QA-1221-test-closure',
+   notifyMedia:false,
+   expectedSnapshot:previewData.confirmationSnapshot,
+  });
+  expect(createRes.status).toBe(201);
+
+  // 一方、対象日付や対象卓がpreview時点と異なる場合は409 confirmation_changedで拒否する
+  const changedDateRes=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...previewInput,
+   startDate:'2099-02-02',
+   endDate:'2099-02-02',
+   notifyMedia:false,
+   expectedSnapshot:previewData.confirmationSnapshot,
+  });
+  expect(changedDateRes.status).toBe(409);
+
+  const changedTableRes=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...previewInput,
+   startDate:'2099-02-03',
+   endDate:'2099-02-03',
+  });
+  expect(changedTableRes.status).toBe(201);
+  const preview2=(await (await request('/api/restaurant-test/closures/preview?account_id=account-1',{...previewInput,startDate:'2099-02-04',endDate:'2099-02-04'})).json() as any).data;
+  const mismatchTable=await request('/api/restaurant-test/closures?account_id=account-1',{
+   ...previewInput,
+   startDate:'2099-02-04',
+   endDate:'2099-02-04',
+   tableIds:['table-ginza'],
+   expectedSnapshot:preview2.confirmationSnapshot,
+  });
+  expect(mismatchTable.status).toBe(409);
+ });
+
 });

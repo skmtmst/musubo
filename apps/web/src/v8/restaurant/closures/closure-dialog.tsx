@@ -45,6 +45,10 @@ export type ClosureDialogTarget = { mode: 'add'; day: string } | { mode: 'edit';
 
 type Row = { id: string; startsAt: string; guestCount: number; customerName: string; source: string; friendId: string | null; phone: string | null; contacted: boolean }
 
+type PreviewState = { rows: Row[]; waitlist: number; contacted: number; overlap: string; snapshot?: string }
+
+const RESERVATION_UNCONFIRMED_MESSAGE = '予約を確認できませんでした。読み直してからもう一度お試しください。'
+
 export type ClosureSaved = { closure: RestaurantClosure; reservations: number; google: 'made' | 'failed' | 'skipped' }
 
 function rowsFromPreview(preview: RestaurantClosurePreview, known: RestaurantReservation[]): Row[] {
@@ -97,15 +101,25 @@ export default function ClosureDialog({
   const mediaErrorId = useId()
   const open = target !== null
   const editing = target?.mode === 'edit' ? target.closure : null
-  const [input, setInput] = useState<RestaurantClosureInput>(() => emptyInput(storeId, today))
-  const [pickTables, setPickTables] = useState(false)
-  const [google, setGoogle] = useState(true)
-  const [preview, setPreview] = useState<{ rows: Row[]; waitlist: number; contacted: number; overlap: string; snapshot?: string } | null>(null)
+  const initialOf = (currentTarget: ClosureDialogTarget | null) =>
+    currentTarget ? (currentTarget.mode === 'edit' ? inputOf(currentTarget.closure) : emptyInput(storeId, currentTarget.day)) : emptyInput(storeId, today)
+  const [syncedTarget, setSyncedTarget] = useState<ClosureDialogTarget | null>(target)
+  const [input, setInput] = useState<RestaurantClosureInput>(() => initialOf(target))
+  const [pickTables, setPickTables] = useState(() => {
+    const initial = initialOf(target)
+    return initial.tableIds !== undefined && initial.tableIds.length > 0
+  })
+  const [google, setGoogle] = useState(() => target?.mode === 'add')
+  const [preview, setPreview] = useState<PreviewState | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
   const [previewError, setPreviewError] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewAttempt, setPreviewAttempt] = useState(0)
   const previewLoadingRef = useRef(false)
+  const initialPreviewDoneRef = useRef(false)
+  const inFlightPreviewRef = useRef<{ scopeKey: string; promise: Promise<PreviewState | null> } | null>(null)
+  const latestRef = useRef({ input, pickTables, reservations, mediaStatus, mediaCount: media.length })
+  latestRef.current = { input, pickTables, reservations, mediaStatus, mediaCount: media.length }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const seq = useRef(0)
@@ -117,6 +131,7 @@ export default function ClosureDialog({
 
   /* 開くたびに入力を作り直す（足す＝押した日、変える＝その記録）。 */
   useEffect(() => {
+    setSyncedTarget(target)
     if (!target) return
     const next = target.mode === 'edit' ? inputOf(target.closure) : emptyInput(storeId, target.day)
     setInput(next)
@@ -128,20 +143,92 @@ export default function ClosureDialog({
     setPreviewLoading(false)
     setPreviewAttempt(0)
     previewLoadingRef.current = false
+    initialPreviewDoneRef.current = false
+    inFlightPreviewRef.current = null
     setError(''); setFieldErrors({})
   }, [target, storeId])
 
+  const targetReady = open && syncedTarget === target
   const problem = inputError(input, today)
-  const partial = (input.tableIds ?? []).length > 0
+  const effectiveTableIds = useMemo(() => (pickTables ? (input.tableIds ?? []) : []), [pickTables, input.tableIds])
+  const partial = effectiveTableIds.length > 0
+  const previewScopeKey = useMemo(() => JSON.stringify([
+    accountId,
+    input.storeId,
+    input.startDate,
+    input.endDate,
+    input.allDay,
+    input.allDay ? null : input.startTime,
+    input.allDay ? null : input.endTime,
+    effectiveTableIds,
+    editing?.id ?? null,
+  ]), [accountId, input.storeId, input.startDate, input.endDate, input.allDay, input.startTime, input.endTime, effectiveTableIds, editing?.id])
+
+  const executePreview = (id: number, scopeKey: string): Promise<PreviewState | null> => {
+    const current = latestRef.current
+    const currentTables = current.pickTables ? (current.input.tableIds ?? []) : []
+    const payload: RestaurantClosureInput & { excludeId?: string } = {
+      ...current.input,
+      tableIds: currentTables,
+      memo: current.input.memo?.trim() || null,
+      notifyMedia: current.mediaStatus === 'ready' && current.mediaCount > 0 ? current.input.notifyMedia !== false : false,
+      ...(editing ? { excludeId: editing.id } : {}),
+    }
+    previewLoadingRef.current = true
+    setPreviewLoading(true)
+    const fallback = () => rowsFromLedger(overlapping({ ...current.input, tableIds: currentTables }, current.reservations, timezone))
+    const promise = Promise.resolve(restaurantTestApi.previewClosure(accountId, payload))
+      .then((res): PreviewState | null => {
+        if (id !== seq.current) return null
+        if (!res?.data) throw new Error('preview_unavailable')
+        previewLoadingRef.current = false
+        if (inFlightPreviewRef.current?.scopeKey === scopeKey) inFlightPreviewRef.current = null
+        setPreviewLoading(false)
+        setPreviewFailed(false)
+        setPreviewError('')
+        setError((prev) => (prev === RESERVATION_UNCONFIRMED_MESSAGE ? '' : prev))
+        const conflicts = res.data.conflicts ?? []
+        const nextPreview: PreviewState = {
+          rows: rowsFromPreview(res.data, latestRef.current.reservations),
+          waitlist: res.data.waitlistCount,
+          contacted: res.data.contactedCount ?? 0,
+          overlap: conflicts.length > 0 ? overlapMessage(conflicts) : '',
+          snapshot: res.data.confirmationSnapshot,
+        }
+        setPreview(nextPreview)
+        return nextPreview
+      })
+      .catch((caught): PreviewState | null => {
+        if (id !== seq.current) return null
+        previewLoadingRef.current = false
+        if (inFlightPreviewRef.current?.scopeKey === scopeKey) inFlightPreviewRef.current = null
+        setPreviewLoading(false)
+        const overlap = caught instanceof ApiError && caught.code === 'closure_overlap' ? overlapMessage(conflictsOf(caught.data)) : ''
+        if (overlap) {
+          setPreviewFailed(false)
+          setPreviewError('')
+        } else {
+          setPreviewFailed(true)
+          setPreviewError(describeApiFailure(caught, '重なる予約の確認'))
+        }
+        const nextPreview: PreviewState = { rows: fallback(), waitlist: 0, contacted: 0, overlap }
+        setPreview(nextPreview)
+        return nextPreview
+      })
+    inFlightPreviewRef.current = { scopeKey, promise }
+    return promise
+  }
 
   /*
    * 重なる予約。preview の口（電話番号・LINE の友だちか・連絡済みも返る）。
-   * 変える窓は自分自身を除く（excludeId）。口が読めないときは失敗を知らせて再読み込みできるようにする。
+   * 変える窓は自分自身を除く（excludeId）。日付・時間・卓の対象範囲が変わったときだけ再確認し、
+   * メモや種類・通知設定の変更では確認済みの予約スナップショットを破棄しない。
    */
   useEffect(() => {
-    if (!open || problem || !accountId) {
+    if (!targetReady || problem || !accountId) {
       seq.current += 1
       previewLoadingRef.current = false
+      inFlightPreviewRef.current = null
       setPreview(null)
       setPreviewFailed(false)
       setPreviewError('')
@@ -150,44 +237,17 @@ export default function ClosureDialog({
     }
     const id = ++seq.current
     const run = () => {
-      previewLoadingRef.current = true
-      setPreviewLoading(true)
-      const fallback = () => rowsFromLedger(overlapping(input, reservations, timezone))
-      void restaurantTestApi.previewClosure(accountId, editing ? { ...input, excludeId: editing.id } : input)
-        .then((res) => {
-          if (id !== seq.current) return
-          previewLoadingRef.current = false
-          setPreviewLoading(false)
-          setPreviewFailed(false)
-          setPreviewError('')
-          const conflicts = res.data.conflicts ?? []
-          setPreview({
-            rows: rowsFromPreview(res.data, reservations), waitlist: res.data.waitlistCount, contacted: res.data.contactedCount ?? 0,
-            overlap: conflicts.length > 0 ? overlapMessage(conflicts) : '', snapshot: res.data.confirmationSnapshot,
-          })
-        })
-        .catch((caught) => {
-          if (id !== seq.current) return
-          previewLoadingRef.current = false
-          setPreviewLoading(false)
-          const overlap = caught instanceof ApiError && caught.code === 'closure_overlap' ? overlapMessage(conflictsOf(caught.data)) : ''
-          if (overlap) {
-            setPreviewFailed(false)
-            setPreviewError('')
-          } else {
-            setPreviewFailed(true)
-            setPreviewError(describeApiFailure(caught, '重なる予約の確認'))
-          }
-          setPreview({ rows: fallback(), waitlist: 0, contacted: 0, overlap })
-        })
+      initialPreviewDoneRef.current = true
+      void executePreview(id, previewScopeKey)
     }
-    if (previewAttempt > 0) {
+    if (!initialPreviewDoneRef.current || previewAttempt > 0) {
       run()
       return () => { if (seq.current === id) seq.current += 1; previewLoadingRef.current = false }
     }
     const timer = setTimeout(run, 300)
     return () => { clearTimeout(timer); if (seq.current === id) seq.current += 1; previewLoadingRef.current = false }
-  }, [open, problem, accountId, input, editing, reservations, timezone, previewAttempt])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetReady, problem, accountId, previewScopeKey, timezone, previewAttempt])
 
   const retryPreview = () => {
     if (previewLoadingRef.current) return
@@ -195,7 +255,35 @@ export default function ClosureDialog({
     setPreviewAttempt((n) => n + 1)
   }
 
-  const set = (patch: Partial<RestaurantClosureInput>) => { seq.current += 1; previewLoadingRef.current = false; setPreview(null); setPreviewFailed(false); setPreviewError(''); setPreviewLoading(false); setPreviewAttempt(0); setInput((current) => ({ ...current, ...patch })); setError(''); setFieldErrors({}) }
+  const set = (patch: Partial<RestaurantClosureInput>, nextPickTables = pickTables) => {
+    setInput((current) => {
+      const next = { ...current, ...patch }
+      const currentTables = pickTables ? (current.tableIds ?? []) : []
+      const nextTables = nextPickTables ? (next.tableIds ?? []) : []
+      const scopeChanged =
+        current.storeId !== next.storeId
+        || current.startDate !== next.startDate
+        || current.endDate !== next.endDate
+        || current.allDay !== next.allDay
+        || (current.allDay ? null : current.startTime) !== (next.allDay ? null : next.startTime)
+        || (current.allDay ? null : current.endTime) !== (next.allDay ? null : next.endTime)
+        || currentTables.length !== nextTables.length
+        || currentTables.some((id, index) => id !== nextTables[index])
+      if (scopeChanged) {
+        seq.current += 1
+        previewLoadingRef.current = false
+        inFlightPreviewRef.current = null
+        setPreview(null)
+        setPreviewFailed(false)
+        setPreviewError('')
+        setPreviewLoading(false)
+        setPreviewAttempt(0)
+      }
+      return next
+    })
+    setError('')
+    setFieldErrors({})
+  }
 
   const mediaUnavailable = mediaStatus !== 'ready'
   const mediaUnavailableReason = mediaStatus === 'loading'
@@ -216,10 +304,29 @@ export default function ClosureDialog({
       return
     }
     if (mediaUnavailable) { setError(mediaUnavailableReason ?? '予約サイトを確認できませんでした。閉じて再読み込みしてからもう一度お試しください。'); return }
-    if (!preview?.snapshot) { setError('予約を確認できませんでした。読み直してからもう一度お試しください。'); return }
+    if (previewFailed) { setError(RESERVATION_UNCONFIRMED_MESSAGE); return }
     setBusy(true); setError('')
     try {
-      const body: RestaurantClosureInput = { ...input, tableIds: pickTables ? input.tableIds : [], memo: input.memo?.trim() || null, notifyMedia: mediaStatus === 'ready' && media.length > 0 ? input.notifyMedia !== false : false, expectedSnapshot: preview.snapshot }
+      let confirmed = preview
+      if (!confirmed?.snapshot) {
+        const activePromise = inFlightPreviewRef.current?.scopeKey === previewScopeKey
+          ? inFlightPreviewRef.current.promise
+          : executePreview(++seq.current, previewScopeKey)
+        confirmed = await activePromise
+        if (!confirmed?.snapshot) {
+          setError(confirmed?.overlap || RESERVATION_UNCONFIRMED_MESSAGE)
+          return
+        }
+        if (confirmed.overlap) {
+          setError(confirmed.overlap)
+          return
+        }
+        if (confirmed.rows.length > 0) {
+          setError('重なる予約を確認してから、もう一度押してください。')
+          return
+        }
+      }
+      const body: RestaurantClosureInput = { ...input, tableIds: pickTables ? input.tableIds : [], memo: input.memo?.trim() || null, notifyMedia: mediaStatus === 'ready' && media.length > 0 ? input.notifyMedia !== false : false, expectedSnapshot: confirmed.snapshot }
       const res = editing
         ? await restaurantTestApi.updateClosure(accountId, editing.id, { ...body, expectedVersion: editing.version })
         : await restaurantTestApi.createClosure(accountId, body)
@@ -290,22 +397,20 @@ export default function ClosureDialog({
               /></SaveErrorField>
             </div>
 
-            <div className={styles.dates}>
-              <Field label="はじめの日" htmlFor="e10-start" error={fieldErrors.start} requirement={FIELD_REQUIREMENTS.input_startDate}>
-                <SaveErrorField names={["startDate", "input.startDate", "start_date", "input.start_date"]}><DateField
-                  id="e10-start"
-                  aria-label="はじめの日"
-                  invalid={Boolean(fieldErrors.start)}
-                  value={input.startDate}
-                  min={today}
-                  onChange={(value) => set({ startDate: value, endDate: input.endDate < value ? value : input.endDate })}
-                /></SaveErrorField>
-              </Field>
-              <span className={styles.wave} aria-hidden="true">〜</span>
-              <Field label="おわりの日" htmlFor="e10-end" error={fieldErrors.end} requirement={FIELD_REQUIREMENTS.input_endDate}>
-                <SaveErrorField names={["endDate", "input.endDate", "end_date", "input.end_date"]}><DateField id="e10-end" aria-label="おわりの日" invalid={Boolean(fieldErrors.end)} value={input.endDate} min={input.startDate || today} onChange={(value) => set({ endDate: value })} /></SaveErrorField>
-              </Field>
-            </div>
+            <Field label="はじめの日" htmlFor="e10-start" error={fieldErrors.start} requirement={FIELD_REQUIREMENTS.input_startDate}>
+              <SaveErrorField names={["startDate", "input.startDate", "start_date", "input.start_date"]}><DateField
+                id="e10-start"
+                aria-label="はじめの日"
+                invalid={Boolean(fieldErrors.start)}
+                value={input.startDate}
+                min={today}
+                onChange={(value) => set({ startDate: value, endDate: input.endDate < value ? value : input.endDate })}
+              /></SaveErrorField>
+            </Field>
+
+            <Field label="おわりの日" htmlFor="e10-end" error={fieldErrors.end} requirement={FIELD_REQUIREMENTS.input_endDate}>
+              <SaveErrorField names={["endDate", "input.endDate", "end_date", "input.end_date"]}><DateField id="e10-end" aria-label="おわりの日" invalid={Boolean(fieldErrors.end)} value={input.endDate} min={input.startDate || today} onChange={(value) => set({ endDate: value })} /></SaveErrorField>
+            </Field>
 
             <Field label="時間" error={fieldErrors.time}>
               <div role="radiogroup" aria-label="時間">
@@ -328,10 +433,10 @@ export default function ClosureDialog({
             <Field label="閉じる卓" error={fieldErrors.tables}>
               <div role="radiogroup" aria-label="閉じる卓" aria-invalid={Boolean(fieldErrors.tables)} tabIndex={-1}>
                 <div className={styles.choices}>
-                  <SaveErrorField names={["e10-tables", "pickTables"]}><Radio name="e10-tables" checked={!pickTables} onChange={() => { setPickTables(false); set({ tableIds: [] }) }}>
+                  <SaveErrorField names={["e10-tables", "pickTables"]}><Radio name="e10-tables" checked={!pickTables} onChange={() => { setPickTables(false); set({ tableIds: [] }, false) }}>
                     {`全部の卓（${active.length}卓・${seats}席）`}
                   </Radio></SaveErrorField>
-                  <SaveErrorField names={["e10-tables", "pickTables"]}><Radio name="e10-tables" checked={pickTables} onChange={() => setPickTables(true)}>卓を選ぶ（貸切の一部など）</Radio></SaveErrorField>
+                  <SaveErrorField names={["e10-tables", "pickTables"]}><Radio name="e10-tables" checked={pickTables} onChange={() => { setPickTables(true); set({}, true) }}>卓を選ぶ（貸切の一部など）</Radio></SaveErrorField>
                 </div>
                 {pickTables ? (
                   <div className={styles.tablePicks}>

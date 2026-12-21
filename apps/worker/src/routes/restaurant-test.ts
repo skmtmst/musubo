@@ -260,6 +260,21 @@ restaurantTest.post('/api/restaurant-test/reservation-link', requireRole('owner'
 
 restaurantTest.get('/api/restaurant-test/closures', requireRole('owner','admin','staff'), get__api_restaurant_test_closures_14);
 
+/** previewと保存で重なる予約の対象範囲（店舗・日付・時間帯・対象卓）が変わっていないかを検査する。 */
+function sameClosureReservationScope(expectedInput: unknown, currentInput: import('@line-crm/shared').RestaurantClosureInput): boolean {
+  if (!expectedInput || typeof expectedInput !== 'object') return false;
+  const left = expectedInput as Partial<import('@line-crm/shared').RestaurantClosureInput>;
+  const leftTables = Array.isArray(left.tableIds) ? left.tableIds : [];
+  const rightTables = currentInput.tableIds ?? [];
+  return left.storeId === currentInput.storeId
+    && left.startDate === currentInput.startDate
+    && left.endDate === currentInput.endDate
+    && left.allDay === currentInput.allDay
+    && (currentInput.allDay ? !left.startTime && !left.endTime : left.startTime === currentInput.startTime && left.endTime === currentInput.endTime)
+    && leftTables.length === rightTables.length
+    && leftTables.every((id, index) => id === rightTables[index]);
+}
+
 /** previewも保存も同じ検査・影響計算。版はPATCH/DELETEで必須。 */
 for(const action of ['preview','create','patch'] as const) {
  const path=action==='preview'?'/api/restaurant-test/closures/preview':action==='create'?'/api/restaurant-test/closures':'/api/restaurant-test/closures/:id';
@@ -300,7 +315,7 @@ for(const action of ['preview','create','patch'] as const) {
     if(typeof b.expectedSnapshot!=='string'||b.expectedSnapshot.length>90000)return inputError(c,{success:false,error:'invalid_confirmation'},400,['expectedSnapshot']);
     let expected: { input: unknown; periods: unknown; rows: unknown };
     try{expected=JSON.parse(b.expectedSnapshot);}catch{return inputError(c,{success:false,error:'invalid_confirmation'},400,['expectedSnapshot']);}
-    if(!expected||typeof expected.rows!=='string'||JSON.stringify(expected.input)!==JSON.stringify(input)||JSON.stringify(expected.periods)!==JSON.stringify(periods))
+    if(!expected||typeof expected.rows!=='string'||!sameClosureReservationScope(expected.input,input)||JSON.stringify(expected.periods)!==JSON.stringify(periods))
       return c.json({success:false,error:'confirmation_changed',code:'confirmation_changed',data:{count:preview.reservations.length}},409);
     expectedRows=expected.rows;
    }
