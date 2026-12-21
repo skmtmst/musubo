@@ -86,6 +86,7 @@ vi.mock('./common', async (importOriginal) => {
   }
 })
 
+import { resetListUrlState } from '@/components/shared/list-url-state'
 import FunnelV8 from './funnel'
 import CrossV8 from './cross'
 
@@ -121,7 +122,10 @@ const measurableRun = {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
+  // 期間はURLへ遅延保存される。前の試験の確定済み・書きかけを両方捨てる。
+  resetListUrlState()
+  window.history.replaceState(null, '', '/analytics')
   net.list.mockResolvedValue({
     success: true,
     data: [
@@ -135,6 +139,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetListUrlState()
+  window.history.replaceState(null, '', '/analytics')
 })
 
 describe('ファネルの対象者作成における条件変更時の待ち状態とロック解除', () => {
