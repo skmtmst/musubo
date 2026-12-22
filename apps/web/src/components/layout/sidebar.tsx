@@ -30,7 +30,8 @@ import { useStaffRole, canManageRole, canAdministerRole } from '@/lib/staff-role
 import { useBrand } from '@/lib/use-brand'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useEffect,useLayoutEffect,useRef,useState } from 'react'
+import { useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react'
+import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import { brandInitial } from './brand-initial'
 import SidebarIdentity from './sidebar-identity'
 import { isBooleanRecord,watchNavOverflow } from './sidebar-nav-overflow'
@@ -422,8 +423,26 @@ export default function Sidebar({
   ]
 
   const menuLoading = !isHq && (visibilityStatus === 'loading' || accountStyle.status === 'loading')
-  const visibleSections = useRememberedSidebar(displayedSections, sections, selectedAccountId, menuLoading,
-    !isHq && visibilityStatus === 'ready' && accountStyle.status === 'ready')
+  /*
+   * 使い方のスタイルを読み込む間は、どちらのメニューになるか決まっていない。
+   * 前回の項目は飲食店・一般のどちらの区分からも引き当てる（お気に入りも含む）。
+   * 前回が無いときは、一般のメニューを先に出さず、決まるまで項目を出さない（12/21 健太の点検 14 番）。
+   */
+  const rememberableSections = useMemo(() => {
+    if (isHq) return sections
+    const restaurant = restaurantMenuSections(orderedMenuSections(null), itemOrder)
+    const general = generalMenuSections(orderedMenuSections(itemOrder))
+    const merged = new Map<string, (typeof sections)[number]>()
+    for (const section of [...restaurant, ...general]) {
+      const seen = merged.get(section.id)
+      merged.set(section.id, seen ? { ...seen, items: [...seen.items, ...section.items.filter((item) => !seen.items.some((x) => x.id === item.id))] } : section)
+    }
+    const allItems = [...merged.values()].flatMap((section) => section.items)
+    return [{ id: 'favorites', label: 'お気に入り', title: 'お気に入り', items: allItems }, ...merged.values()]
+  }, [isHq, sections, itemOrder])
+  const styleUndecided = !isHq && Boolean(selectedAccountId) && accountStyle.status === 'loading'
+  const visibleSections = useRememberedSidebar(displayedSections, rememberableSections, selectedAccountId, menuLoading,
+    !isHq && visibilityStatus === 'ready' && accountStyle.status === 'ready', styleUndecided)
 
   /*
    * PERF-08: バッジ用の件数は「出す項目があるもの」だけを購読する。
@@ -784,6 +803,12 @@ export default function Sidebar({
         {/* 前に読めたスタイルで出している時の 1 行。本文が同じ 1 行を出す画面（ホーム・予約台帳など）では出さない。 */}
         {accountStyle.stale && selectedAccountId ? <ShellStaleStyleNotice onRetry={accountStyle.reload} /> : null}
         {/* B-261: 設定の入口は下の歯車。定義と現在地の判定は残す。 */}
+        {/* スタイルが決まるまで（前回の項目が無いとき）は、項目の形だけ出して待つ。違うメニューを先に出さない。 */}
+        <DelayedSkeleton loading={styleUndecided && visibleSections.length === 0} skeleton={
+          <div className={styles.menuWaiting} aria-busy="true" aria-label="メニューを読み込んでいます">
+            {Array.from({ length: 8 }, (_, index) => <div key={index} className={styles.menuWaitingRow} aria-hidden="true"><Skeleton width={20} height={20} /><Skeleton width={index % 3 === 0 ? 96 : 120} height={14} /></div>)}
+          </div>
+        } />
         {visibleSections.filter((section) => isHq || section.id !== 'settings').map((section) => {
           /*
            * ★V8（夕44-A）：組の見出しは押せる開閉。畳んだ組は見出しだけ
