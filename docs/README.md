@@ -2217,6 +2217,7 @@
 - [健太の点検（中の項目）を直した反映履歴](release-log/unreleased/645-claude-restaurant-medium-fixes.md)
 - [予約を入れる窓が処理中のまま閉じられないのを直した反映履歴](release-log/unreleased/646-claude-create-dialog-reopen.md)
 - [健太の点検の残り22件を直した反映履歴](release-log/unreleased/648-claude-kenta-findings-rest.md)
+- [予約に店内メモを足した反映履歴](release-log/unreleased/652-claude-restaurant-staff-memo.md)
 - [リッチメニュー作成の回る印の速さをそろえた反映履歴](release-log/unreleased/639-claude-crop-spin-motion.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
