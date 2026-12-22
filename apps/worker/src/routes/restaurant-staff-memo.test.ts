@@ -96,7 +96,7 @@ beforeEach(() => {
 describe('店内メモ', () => {
   const base = '/api/restaurant-test/reservations';
   const secret = '店だけの秘密のメモ';
-  const input = { storeId: 'store-ginza', source: 'phone', customerName: '見本 予約客', guestCount: 2, startsAt: '2026-10-15T09:00:00.000Z', endsAt: '2026-10-15T11:00:00.000Z' };
+  const input = { storeId: 'store-ginza', source: 'manual', customerName: '見本 予約客', guestCount: 2, startsAt: '2026-10-15T09:00:00.000Z', endsAt: '2026-10-15T11:00:00.000Z' };
   const create = (body: Record<string, unknown>) => requestAs(`${base}/manual?account_id=account-1`, 'owner-key', 'POST', { ...input, ...body });
   const stored = (id: string) => testDb.raw.prepare('SELECT note, staff_memo, customer_version FROM rt_reservations WHERE id = ?').get(id) as { note: string | null; staff_memo: string | null; customer_version: number };
 
