@@ -1,4 +1,4 @@
-import { defaultRestaurantReservationForm,restaurantReservationAnswerError } from '@line-crm/shared';
+import { defaultRestaurantReservationForm,restaurantCourseServesAt,restaurantReservationAnswerError } from '@line-crm/shared';
 import { useRequestGeneration } from '../../lib/use-request-generation.js';
 import { FieldError } from '../../components/forms/controls.js';
 import Card from '../../components/ui/card.js';
@@ -353,6 +353,9 @@ export default function SeatReserve() {
       return;
     }
     setError(null);
+    // 選んだ時刻に出さないコース（夜のランチだけのコースなど）を選んでいたら、席のみへ戻して選び直してもらう。
+    const picked = courses.find((c) => c.id === courseId);
+    if (store && picked && !restaurantCourseServesAt(picked, slot!.startsAt, store.timezone)) pickCourse(null);
     setView('course');
   }
 
@@ -674,7 +677,7 @@ export default function SeatReserve() {
             </>
           )}
           {view === 'course' && (
-            <SeatCourse courses={courses} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error} onChange={pickCourse}>
+            <SeatCourse courses={slot ? courses.filter((c) => restaurantCourseServesAt(c, slot.startsAt, store.timezone)) : courses} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error} onChange={pickCourse}>
               {menuEntry}
             </SeatCourse>
           )}
@@ -738,7 +741,7 @@ export default function SeatReserve() {
         <BottomBar>
           {!slot && !busy && Array.isArray(currentSlots) ? (
             <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">
-              {hasOpenSlot(currentSlots) ? '時刻を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
+              {hasOpenSlot(currentSlots) ? '時刻を選んでください' : reasons[date] === 'party_too_large' ? 'この人数はお店へお電話でご相談ください' : reasons[date] === 'cutoff' ? 'この日の受付は終了しました。ほかの日を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
             </p>
           ) : null}
           <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slotOpen || busy} onClick={goNext}>

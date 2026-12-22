@@ -5,6 +5,8 @@ import BookingDateNavigation from '../../components/booking-date-navigation.js';
 import type { RestaurantCustomerSlot, RestaurantUnavailableReason } from '@line-crm/shared';
 import {
   closedNote,
+  dayMarkFor,
+  noSlotMessage,
   longDate,
   hasOpenSlot,
   slotLabel,
@@ -61,7 +63,7 @@ export default function SeatPick({
   const day = days[date];
 
   // 帯の日で、空きが1つも無い日を注に出す (今日は営業が終わっただけのことが多いので外す)。
-  const noted = strip.filter((d) => d !== today && unavailableDay(days[d]));
+  const noted = strip.filter((d) => d !== today && unavailableDay(days[d]) && reasons[d] !== 'party_too_large');
   const note = closedNote(noted, reasons);
   const hasFullSlot = (v: DaySlots | undefined) => Array.isArray(v) && v.some(s => !s.available && (!s.unavailableReason || s.unavailableReason === 'full'));
   const reasonOf = (d: string) => {
@@ -87,10 +89,11 @@ export default function SeatPick({
       day: String(Number(d.slice(8))),
       accessibleLabel: unavailableDay(days[d]) ? `${longDate(d).trim()} ${reasonOf(d)}` : longDate(d).trim(),
       available: !unavailableDay(days[d]),
-      mark: days[d] === undefined || days[d] === 'loading' || days[d] === 'error' ? undefined : days[d] === 'closed' || (reasons[d] && reasons[d] !== 'full') ? '休み' : reasons[d] === 'full' ? '満席' : Array.isArray(days[d]) && days[d].length === 0 ? 'なし' : hasOpenSlot(Array.isArray(days[d]) ? days[d] as RestaurantCustomerSlot[] : []) ? '空き' : hasFullSlot(days[d]) ? '満席' : '休み',
+      mark: days[d] === undefined || days[d] === 'loading' || days[d] === 'error' ? undefined : dayMarkFor(reasons[d]) ?? (days[d] === 'closed' || (reasons[d] && reasons[d] !== 'full') ? '休み' : reasons[d] === 'full' ? '満席' : Array.isArray(days[d]) && days[d].length === 0 ? 'なし' : hasOpenSlot(Array.isArray(days[d]) ? days[d] as RestaurantCustomerSlot[] : []) ? '空き' : hasFullSlot(days[d]) ? '満席' : '休み'),
     }))} />
     {day==='loading'||day===undefined ? <p role="status" className="text-xs text-liff-sub">空きを読み込んでいます…</p>
       : day==='error' ? <p className="text-[13px] leading-5 text-liff-sub">空きを読み込めませんでした。<Button variant="text" onClick={onRetry}>もう一度読み込む</Button></p>
+      : Array.isArray(day) && !day.length && noSlotMessage(reasons[date], date === today, guestCount) ? <p className="text-[13px] leading-5 text-liff-sub">{noSlotMessage(reasons[date], date === today, guestCount)}</p>
       : day==='closed' || (Array.isArray(day) && !day.length && reasons[date] && reasons[date] !== 'full') ? <p className="text-[13px] leading-5 text-liff-sub">この日は予約を受け付けていません。ほかの日を選んでください。</p>
       : !day.length ? <p className="text-[13px] leading-5 text-liff-sub">この日は空いている時刻がありません。</p>
       : <RestaurantTimeChoices value={startsAt} onChange={onTime} options={day.map(s => ({ value: s.startsAt, label: zonedParts(s.startsAt, timeZone).hm, accessibleLabel: `${zonedParts(s.startsAt, timeZone).hm} ${slotLabel(s)}`, available: s.available }))} />}
