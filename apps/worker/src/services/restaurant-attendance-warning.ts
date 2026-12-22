@@ -6,6 +6,12 @@ export function restaurantAttendanceWarning(row:Record<string,unknown>,now=new D
   if (!['pending','confirmed'].includes(String(row.status)) || row.departed_at || typeof row.store_timezone !== 'string') return null;
   const startsAt=reservationInstant(row.starts_at);
   if (!Number.isFinite(Date.parse(startsAt))) return null;
-  const timezone=row.store_timezone,today=tzDateStr(timezone,now),reservationDate=tzDateStr(timezone,new Date(startsAt));
-  return reservationDate>today ? {code:'future_reservation',requiresConfirmation:true,reservationDate,today,timezone,startsAt} : null;
+  const timezone=row.store_timezone;
+  try {
+    const today=tzDateStr(timezone,now),reservationDate=tzDateStr(timezone,new Date(startsAt));
+    return reservationDate>today ? {code:'future_reservation',requiresConfirmation:true,reservationDate,today,timezone,startsAt} : null;
+  } catch(error) {
+    if(error instanceof RangeError)return null;
+    throw error;
+  }
 }

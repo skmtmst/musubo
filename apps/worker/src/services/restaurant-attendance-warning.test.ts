@@ -14,5 +14,6 @@ it('今日・過去・来店済み・取消済み・退店済みでは未来の�
 it('店舗の日付が同じならUTCの日が違っても警告せず、不明な値は推測しない',()=>{
   expect(restaurantAttendanceWarning({...reservation,store_timezone:'America/Los_Angeles',starts_at:'2026-12-23T01:00:00Z'},now)).toBeNull();
   expect(restaurantAttendanceWarning({...reservation,store_timezone:undefined},now)).toBeNull();
+  expect(restaurantAttendanceWarning({...reservation,store_timezone:'not/timezone'},now)).toBeNull();
   expect(restaurantAttendanceWarning({...reservation,starts_at:'invalid'},now)).toBeNull();
 });
