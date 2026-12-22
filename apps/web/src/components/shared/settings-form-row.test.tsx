@@ -14,7 +14,8 @@ it('名前とフォルダは共通の2列。通常の横並びと郵便番号の
   expect(css).toMatch(/\.nameFolderRow\s*\{[^}]*grid-template-columns:\s*minmax\(0, 2fr\) minmax\(0, 1fr\)/)
   expect(css).toMatch(/\.nameFolderRow\s*\{[^}]*gap:\s*var\(--polish-space-field\)/)
   expect(css).toMatch(/@media \(max-width: 640px\).*\.nameFolderRow.*grid-template-columns:\s*minmax\(0, 1fr\)/)
-  expect(css).toMatch(/@container v8-page \(width < 1100px\).*\.nameFolderRow.*grid-template-columns:\s*minmax\(0, 1fr\)/)
+  expect(css).toMatch(/@container v8-page \(width < 720px\) \{ \.nameFolderRow \{ grid-template-columns:\s*minmax\(0, 1fr\)/)
+  expect(css).not.toMatch(/@container v8-page \(width < 1100px\) \{ \.nameFolderRow \{/)
   expect(css).toContain('.postalRow > :first-child')
 })
 it('名前とフォルダの共通行はdata-form-row="name-folder"を付け、対象3画面のFolderSelectはsize="full"を使う', () => {
