@@ -11,7 +11,7 @@
 - [予約経路の取り込み理由と必須日時の修正](release-log/unreleased/632-kenta-restaurant-channels.md)
 - [予約台帳の操作速度の改善](release-log/unreleased/634-kenta-restaurant-booking-speed.md)
 - [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
-- [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/0000-kenta-restaurant-scope-items.md)
+- [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [検証環境の決済・全額返金の土台](release-log/unreleased/636-kenta-money-c4.md)
 - [契約終了後の統括画像の回収修正](release-log/unreleased/603-kenta-tenant-purge-hq-media.md)
