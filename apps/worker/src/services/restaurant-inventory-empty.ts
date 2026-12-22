@@ -5,6 +5,8 @@
  */
 export async function clearUnusedInventoryRuleQueue(db:D1Database,storeId:string):Promise<boolean> {
   const empty=`NOT EXISTS(SELECT 1 FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id
+      AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001')
+        FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=l.store_id))
       WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1)
     AND NOT EXISTS(SELECT 1 FROM rt_channel_close_tasks WHERE store_id=?)
     AND NOT EXISTS(SELECT 1 FROM rt_reservation_close_tasks WHERE store_id=?)

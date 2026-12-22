@@ -31,7 +31,7 @@ export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async
   if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
   const db = dbFor(c.env);
   const email = await db.prepare(`SELECT e.id, e.store_id, e.status, e.media_id, m.code AS media_code FROM rt_inbound_emails e
-    JOIN rt_stores s ON s.id = e.store_id LEFT JOIN rt_media m ON m.id = e.media_id
+    JOIN rt_stores s ON s.id = e.store_id LEFT JOIN rt_media m ON m.id = e.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores ms JOIN rt_organizations o ON o.id=ms.organization_id WHERE ms.id=e.store_id))
     WHERE e.id = ? AND s.organization_id = ? AND (? IS NULL OR s.id = ?)`)
     .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
     .first<{ id: string; store_id: string; status: string; media_id: string | null; media_code: string | null }>();

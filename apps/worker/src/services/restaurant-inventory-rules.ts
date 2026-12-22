@@ -49,7 +49,7 @@ async function upsertTask(db:D1Database,input:{storeId:string;slotId:string;chan
 async function reconcileDirectBookingTasks(db:D1Database,storeId:string,timezone:string,notify:boolean) {
  const reservations=(await db.prepare(`SELECT id,starts_at,ends_at,status FROM rt_reservations WHERE store_id=? AND source IN ('line','phone') AND status<>'pending'
    AND datetime(ends_at)>datetime('now','-1 day')`).bind(storeId).all<{id:string;starts_at:string;ends_at:string;status:string}>()).results;
- const media=(await db.prepare(`SELECT m.code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1`).bind(storeId).all<{code:string}>()).results;
+ const media=(await db.prepare(`SELECT m.code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=l.store_id)) WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1`).bind(storeId).all<{code:string}>()).results;
  for(const r of reservations) {
    if(['cancelled','no_show'].includes(r.status)||Date.parse(r.ends_at)<=Date.now()||!notify){await db.prepare(`UPDATE rt_reservation_close_tasks SET status='reopen',generation=generation+1,updated_at=datetime('now') WHERE reservation_id=? AND status<>'reopen'`).bind(r.id).run();continue;}
    await db.prepare("UPDATE rt_reservation_close_tasks SET status='reopen',generation=generation+1,updated_at=datetime('now') WHERE reservation_id=? AND starts_at<>? AND status<>'reopen'").bind(r.id,r.starts_at).run();
@@ -65,7 +65,7 @@ async function reconcileDirectBookingTasks(db:D1Database,storeId:string,timezone
    }
  }
  await db.prepare(`UPDATE rt_reservation_close_tasks SET status='reopen',generation=generation+1,updated_at=datetime('now') WHERE store_id=? AND status<>'reopen'
-   AND NOT EXISTS(SELECT 1 FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=? AND l.close_on_booking=1 AND m.code=rt_reservation_close_tasks.channel)`).bind(storeId,storeId).run();
+   AND NOT EXISTS(SELECT 1 FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=l.store_id)) WHERE l.store_id=? AND l.close_on_booking=1 AND m.code=rt_reservation_close_tasks.channel)`).bind(storeId,storeId).run();
  const reopen=(await db.prepare("SELECT id,generation,starts_at FROM rt_reservation_close_tasks WHERE store_id=? AND status='reopen'").bind(storeId).all<{id:string;generation:number;starts_at:string}>()).results;
  for(const task of reopen){const members=await restaurantResponsibleMembers(db,storeId,tzDateStr(timezone,new Date(task.starts_at)));
    for(const member of members)await db.prepare('INSERT OR IGNORE INTO rt_reservation_close_outbox(id,task_id,generation,membership_id,retry_key) VALUES(?,?,?,?,?)')
@@ -97,6 +97,8 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
    (SELECT json_object('threshold',threshold,'stopLine',stop_line,'stopSameDay',stop_same_day,'notify',notify,'version',version)
      FROM rt_inventory_rules WHERE store_id=s.id) AS rule_json,
    (SELECT json_group_array(json_object('code',m.code)) FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id
+     AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001')
+       FROM rt_stores ms JOIN rt_organizations o ON o.id=ms.organization_id WHERE ms.id=l.store_id))
      WHERE l.store_id=s.id AND l.close_on_booking=1 AND m.accepts_reservations=1) AS media_json,
    (EXISTS(SELECT 1 FROM rt_channel_close_tasks WHERE store_id=s.id)
      OR EXISTS(SELECT 1 FROM rt_reservation_close_tasks WHERE store_id=s.id)

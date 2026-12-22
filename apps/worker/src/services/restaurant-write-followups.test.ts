@@ -118,3 +118,30 @@ it('媒体の設定があれば閉鎖タスクと通知を省かず、失敗し�
  expect(f.raw.prepare('SELECT id,retry_key FROM rt_reservation_close_outbox').all()).toEqual(outbox.map(({id,retry_key})=>({id,retry_key})));
  expect(f.raw.prepare('SELECT sent_at FROM rt_reservation_close_outbox').get()).not.toEqual({sent_at:null});
 });
+
+
+function linkTenantMedia(){
+ f.raw.exec(`INSERT INTO tenants(id,name) VALUES('other-tenant','別契約先');
+   INSERT INTO rt_media(id,tenant_id,code,name,parser_key,accepts_reservations) VALUES
+   ('foreign','other-tenant','gourmet_foreign','別契約先専用','test',1);
+   INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-ginza','foreign',1)`);
+}
+it('他契約先の媒体だけが古いリンクに残っていても、自店舗の必要な媒体とは数えない',async()=>{
+ linkTenantMedia();reserve();
+ const {clearUnusedInventoryRuleQueue}=await import('./restaurant-inventory-empty.js');
+ expect(await clearUnusedInventoryRuleQueue(f.db,'store-ginza')).toBe(true);
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_rule_queue').get()).toEqual({n:0});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM rt_channel_close_tasks').get()).toEqual({n:0});
+});
+it('まとめた在庫照合でも自契約先の媒体と共通媒体だけへ閉鎖タスクを作る',async()=>{
+ linkTenantMedia();f.raw.exec(`INSERT INTO rt_media(id,tenant_id,code,name,parser_key,accepts_reservations) VALUES
+   ('owned','00000000-0000-4000-8000-000000000001','gourmet_owned','自契約先専用','test',1),
+   ('common',NULL,'common','共通媒体','test',1);
+   INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-ginza','owned',1),('store-ginza','common',1);
+   INSERT INTO rt_inventory_rules(store_id,threshold,stop_line,stop_same_day,notify,version) VALUES('store-ginza',2,1,1,1,1)`);
+ reserve();f.raw.exec("UPDATE rt_reservations SET source='manual' WHERE id='booking'");
+ await restaurantWriteFollowups(env(),'store-ginza');
+ expect(f.raw.prepare('SELECT channel,status FROM rt_channel_close_tasks ORDER BY channel').all()).toEqual([
+   {channel:'common',status:'close'},{channel:'gourmet_owned',status:'close'},
+ ]);
+});
