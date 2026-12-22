@@ -72,6 +72,7 @@ export default function ReactionsV8({ accountId }: { accountId: string }) {
   useRegisterExport(exportCampaigns, exportDisabled, exportReason, Boolean(state.error))
 
   if (!state.data || !overview) {
+    /* 読み込み中も先頭の子を null で埋め、数の帯が出る段と2番目の要素位置をそろえて道具欄の再生成を防ぐ。 */
     return <>{null}<div className={styles.body}>
       <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}

@@ -110,6 +110,7 @@ export function RoutesFrame({ accountId, children, failure, exportCsv, exportDis
   useRegisterExport(onExport, disabled, exportReason, unavailable)
 
   if (!state.data || !overview) {
+    /* 読み込み中も先頭の子を null で埋め、数の帯が出る段と2番目の要素位置をそろえて道具欄の再生成を防ぐ。 */
     if (failure && !state.loading) return <>{null}<div className={styles.body} data-gap="tab">
     <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
     {failure(state.retry)}
