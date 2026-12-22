@@ -103,10 +103,10 @@ export default function UsageV8({ accountId }: { accountId: string }) {
   useRegisterExport(exportUsage, exportDisabled, exportReason, Boolean(state.error))
 
   if (!state.data || !overview) {
-    return <div className={styles.body} data-gap="tab">
+    return <>{null}<div className={styles.body} data-gap="tab">
       <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
-    </div>
+    </div></>
   }
   const hours = overview.summary.estimatedHoursSaved
   const hoursValue = hours.state === 'available' || hours.state === 'partial' ? hours.value : null

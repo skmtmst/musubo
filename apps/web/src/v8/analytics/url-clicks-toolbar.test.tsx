@@ -99,3 +99,25 @@ it('429の取得失敗では混み合いの案内を表示する', async () => {
   await act(async () => { render(<AnalyticsV8 />) })
   expect(screen.getByText(/30秒ほど待ってから/)).toBeTruthy()
 })
+
+it('指定期間の日付を押して即時再読込が始まっても暦を閉じずキャンセルでき、片方を空にした間は2つの日付がそろうまで読まない', async () => {
+  await act(async () => { render(<AnalyticsV8 />) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '期間を指定' })) })
+  fireEvent.click(screen.getByRole('button', { name: '期間の始まり' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /2026年9月25日/ })) })
+  expect(screen.getByRole('dialog', { name: '日付を選ぶ' })).toBeTruthy()
+  expect(net.overview).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ from: '2026-09-25', to: '2026-10-21' }))
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })) })
+  expect(screen.queryByRole('dialog', { name: '日付を選ぶ' })).toBeNull()
+  expect(net.overview).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ from: '2026-09-22', to: '2026-10-21' }))
+
+  const callsBeforeClear = net.overview.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: '期間の始まり' }))
+  await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: '日付を選ぶ' })).getByRole('button', { name: '消す' })) })
+  expect(net.overview).toHaveBeenCalledTimes(callsBeforeClear)
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /2026年9月20日/ })) })
+  expect(net.overview).toHaveBeenCalledTimes(callsBeforeClear + 1)
+  expect(net.overview).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ from: '2026-09-20', to: '2026-10-21' }))
+})

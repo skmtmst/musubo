@@ -72,10 +72,10 @@ export default function ReactionsV8({ accountId }: { accountId: string }) {
   useRegisterExport(exportCampaigns, exportDisabled, exportReason, Boolean(state.error))
 
   if (!state.data || !overview) {
-    return <div className={styles.body}>
+    return <>{null}<div className={styles.body}>
       <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
-    </div>
+    </div></>
   }
   const delivered = shownValue(overview.metrics.delivered)
   const clicked = shownValue(overview.metrics.lineClicked)

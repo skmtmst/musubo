@@ -87,7 +87,7 @@ export default function UrlClicksV8({ accountId }: { accountId: string }) {
   </ListToolbarRow></ListToolbarFrame>
 
   if (!state.data) {
-    return <div className={styles.body} data-gap="tab">{toolbar}{state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.errorCause ? undefined : state.error || undefined} error={state.errorCause ?? undefined} onRetry={state.retry} />}</div>
+    return <>{null}<div className={styles.body} data-gap="tab">{toolbar}{state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.errorCause ? undefined : state.error || undefined} error={state.errorCause ?? undefined} onRetry={state.retry} />}</div></>
   }
   const overview = state.data.data
   const clicks = metricSum(links.map((item) => item.clicks))
