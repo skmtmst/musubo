@@ -7,25 +7,46 @@ import AnalyticsV8 from './analytics'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { flushListUrlState } from '@/components/shared/list-url-state'
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/analytics', useSearchParams: () => new URLSearchParams('tab=url-clicks') }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/analytics', useSearchParams: () => new URLSearchParams(`tab=${net.tab}`) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', loading: false, accounts: [] }) }))
 vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
 
-const net = vi.hoisted(() => ({ overview: vi.fn() }))
+const net = vi.hoisted(() => ({ tab: 'url-clicks', overview: vi.fn(), friends: vi.fn(), reactions: vi.fn(), routes: vi.fn(), usage: vi.fn() }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, featureSettings: { ...actual.api.featureSettings, visibility: async () => ({ success: true, data: { features: {} } }) }, analytics: { ...actual.api.analytics, urlClicksOverview: net.overview } } }
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      featureSettings: { ...actual.api.featureSettings, visibility: async () => ({ success: true, data: { features: {} } }) },
+      analytics: {
+        ...actual.api.analytics,
+        urlClicksOverview: net.overview,
+        friendsOverview: net.friends,
+        reactionsOverview: net.reactions,
+        routesOverview: net.routes,
+        usageOverview: net.usage,
+      },
+    },
+  }
 })
 const metric = (value: number) => ({ value, state: 'available', reason: null })
+const metrics = (keys: string[]) => Object.fromEntries(keys.map(key => [key, metric(1)]))
+const envelope = (data: object) => ({ success: true, data: { period: { from: '2026-09-22', to: '2026-10-21' }, dataCutoffAt: '2026-10-21T00:00:00Z', data } })
 const link = (name: string, isActive: boolean) => ({ trackedLinkId: name, name, originalUrl: `https://example.test/${name}`, isActive, clicks: metric(3), knownClickPeople: metric(2), deliveredPeople: metric(20), clickRate: metric(10), usageLocations: ['一斉配信'] })
 beforeEach(() => {
+  net.tab = 'url-clicks'
   verifiedStaffRole('owner')
   flushListUrlState()
   window.history.replaceState(null, '', '/')
   window.dispatchEvent(new PopStateEvent('popstate'))
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); vi.setSystemTime(new Date('2026-10-21T03:00:00Z'))
   net.overview.mockReset().mockResolvedValue({ success: true, data: { period: { from: '2026-09-22', to: '2026-10-21' }, dataCutoffAt: null, data: { stateReason: null, hasMore: false, clickRateDefinition: '中継URL', links: [link('リンクA', true), link('リンクB', false)] } } })
+  net.friends.mockReset().mockResolvedValue(envelope({ state: 'available', stateReason: null, metrics: metrics(['added', 'removed', 'net', 'currentFriends', 'firstTime', 'returning']), days: [], campaigns: [], historyAvailableFrom: null }))
+  net.reactions.mockReset().mockResolvedValue(envelope({ metrics: metrics(['sent', 'delivered', 'opened', 'lineClicked', 'trackedClicks', 'unavailableCampaigns']), campaigns: [], campaignsTruncation: { limit: 50, broadcast: false, scenario: false }, trackedClickHours: [], clickDefinition: '' }))
+  net.routes.mockReset().mockResolvedValue(envelope({ routes: [], attributionModel: 'first_touch', attributionLabel: '初回', searchConsoleHref: null }))
+  net.usage.mockReset().mockResolvedValue(envelope({ state: 'available', stateReason: null, checkedAt: '2026-10-21', summary: metrics(['unusedItems', 'brokenReferences', 'automaticRuns', 'manualSends', 'estimatedHoursSaved']), categories: [], features: [] }))
 })
 afterEach(() => { cleanup(); verifiedStaffRole(null); vi.restoreAllMocks(); vi.useRealTimers(); window.history.replaceState(null, '', '/') })
 
@@ -98,4 +119,55 @@ it('429の取得失敗では混み合いの案内を表示する', async () => {
   net.overview.mockRejectedValueOnce(new ApiError(429, 'rate limited', 'RATE_LIMITED', { retryAfterSeconds: 30 }))
   await act(async () => { render(<AnalyticsV8 />) })
   expect(screen.getByText(/30秒ほど待ってから/)).toBeTruthy()
+})
+
+it('指定期間の日付を押して即時再読込が始まっても暦を閉じずキャンセルでき、片方を空にした間は2つの日付がそろうまで読まない', async () => {
+  await act(async () => { render(<AnalyticsV8 />) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '期間を指定' })) })
+  fireEvent.click(screen.getByRole('button', { name: '期間の始まり' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /2026年9月25日/ })) })
+  expect(screen.getByRole('dialog', { name: '日付を選ぶ' })).toBeTruthy()
+  expect(net.overview).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ from: '2026-09-25', to: '2026-10-21' }))
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })) })
+  expect(screen.queryByRole('dialog', { name: '日付を選ぶ' })).toBeNull()
+  expect(net.overview).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ from: '2026-09-22', to: '2026-10-21' }))
+
+  const callsBeforeClear = net.overview.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: '期間の始まり' }))
+  await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: '日付を選ぶ' })).getByRole('button', { name: '消す' })) })
+  expect(net.overview).toHaveBeenCalledTimes(callsBeforeClear)
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /2026年9月20日/ })) })
+  expect(net.overview).toHaveBeenCalledTimes(callsBeforeClear + 1)
+  expect(net.overview).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ from: '2026-09-20', to: '2026-10-21' }))
+})
+
+it.each([
+  ['friends', () => net.friends],
+  ['reactions', () => net.reactions],
+  ['routes', () => net.routes],
+  ['usage', () => net.usage],
+] as const)('%s：指定期間の日付を押して再読込中になってもツールバーと暦を維持する', async (tab, getMock) => {
+  net.tab = tab
+  const apiMock = getMock()
+  let view!: ReturnType<typeof render>
+  await act(async () => { view = render(<AnalyticsV8 />) })
+  expect(view.container.querySelector('[data-template-region="stats"]')).not.toBeNull()
+
+  let resolveReload!: (value: unknown) => void
+  apiMock.mockImplementationOnce(() => new Promise((resolve) => { resolveReload = resolve }))
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '期間を指定' })) })
+  fireEvent.click(screen.getByRole('button', { name: '期間の始まり' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /2026年9月25日/ })) })
+
+  expect(view.container.querySelector('[data-template-region="stats"]')).toBeNull()
+  expect(screen.getByRole('dialog', { name: '日付を選ぶ' })).toBeTruthy()
+  expect(apiMock).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ from: '2026-09-25', to: '2026-10-21' }))
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })) })
+  expect(screen.queryByRole('dialog', { name: '日付を選ぶ' })).toBeNull()
+  expect(apiMock).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ from: '2026-09-22', to: '2026-10-21' }))
+  resolveReload(await apiMock.mock.results[0]!.value)
 })

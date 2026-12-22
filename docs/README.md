@@ -2260,3 +2260,4 @@
 - [受信箱の担当自動割り当てと分析「返事の速さ」の反映履歴](release-log/unreleased/642-kenta-c12-inbox-assign.md) — 反映履歴、確認 2026-12-22。
 
 - [グルメ媒体を契約先ごとに分ける修正履歴](release-log/unreleased/647-kenta-rt-media-tenant.md)
+- [アレルギーの打ちかけ保存と日付選択の即時反映の修正履歴](release-log/unreleased/653-kenta-restaurant-qa3-inputs.md) — 反映履歴、確認 2026-12-22。
