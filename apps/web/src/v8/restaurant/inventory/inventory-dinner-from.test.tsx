@@ -72,12 +72,12 @@ afterEach(() => { delete document.documentElement.dataset.theme; cleanup(); vi.u
 /** 営業時間のカードの「ディナーの始まり」（店ごとのランチ／ディナーの境目）。 */
 describe('ディナーの始まり', () => {
   async function pick(label: string) {
-    fireEvent.click(await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明)/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ }))
     fireEvent.click(within(await screen.findByRole('option', { name: label })).getByRole('button'))
   }
   it('保存が無い店は「決めない（15:00）」。17:30 を選ぶと下の帯から保存し、読んだ版を送る', async () => {
     render(<InventoryPage />)
-    const field = await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明)/ })
+    const field = await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ })
     expect(field.textContent).toContain('決めない（15:00）')
     expect(screen.queryByRole('button', { name: 'ディナーの始まりを保存' })).toBeNull()
     await pick('17:30')
@@ -89,7 +89,7 @@ describe('ディナーの始まり', () => {
   it('保存してある時刻を読み戻し、「決めない」を選ぶと既定へ戻す（null を送る）', async () => {
     fixture.servicePeriodBoundary.mockResolvedValue({ success: true, data: { storeId: 'store-1', dinnerFromMinute: 1020, defaultDinnerFromMinute: 900, revision: 3 } })
     render(<InventoryPage />)
-    expect((await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明)/ })).textContent).toContain('17:00')
+    expect((await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ })).textContent).toContain('17:00')
     await pick('決めない（15:00）')
     fireEvent.click(await screen.findByRole('button', { name: 'ディナーの始まりを保存' }))
     await waitFor(() => expect(fixture.saveServicePeriodBoundary).toHaveBeenCalledWith('account-1', { storeId: 'store-1', dinnerFromMinute: null, expectedRevision: 3 }))
@@ -98,19 +98,19 @@ describe('ディナーの始まり', () => {
     render(<InventoryPage />)
     await pick('18:00')
     fireEvent.click(await screen.findByRole('button', { name: 'キャンセル' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /^ディナーの始まり(?!の説明)/ }).textContent).toContain('決めない（15:00）'))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ }).textContent).toContain('決めない（15:00）'))
     expect(fixture.saveServicePeriodBoundary).not.toHaveBeenCalled()
   })
   it('「？」に出し分けの説明がある', async () => {
     render(<InventoryPage />)
-    await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明)/ })
+    await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ })
     fireEvent.click(screen.getByRole('button', { name: 'ディナーの始まりの説明' }))
     expect(await screen.findByText(/この時刻より前に始まる営業の部をランチ、以降をディナーとして、ランチ・ディナー専用のコースを出し分けます/)).toBeTruthy()
   })
   it.each(['staff', 'viewer'] as const)('%sは押せない灰色で理由の吹き出しを出し、保存を始めない', async (value) => {
     role.value = verifiedStaffRole(value)
     render(<InventoryPage />)
-    const field = await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明)/ })
+    const field = await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ })
     expect(field.getAttribute('aria-disabled') === 'true' || (field as HTMLButtonElement).disabled).toBe(true)
     const description = field.getAttribute('aria-describedby')
     const reason = value === 'viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.feature

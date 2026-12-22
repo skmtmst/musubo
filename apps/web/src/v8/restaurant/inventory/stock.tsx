@@ -123,6 +123,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   /* 店のランチ／ディナーの境目（ディナーの始まり）。読めないときは欄を出さない。 */
   const [boundary, setBoundary] = useState<RestaurantServicePeriodBoundaryState | null>(null)
   const [boundaryDraft, setBoundaryDraft] = useState('')
+  const [boundaryReload, setBoundaryReload] = useState(0)
   const [channelsError,setChannelsError]=useState(false)
   const [channelsRetry,setChannelsRetry]=useState(0)
   const [channels, setChannels] = useState<RestaurantChannel[]>([])
@@ -433,17 +434,20 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
         /* 営業する曜日が1つ以上あれば「営業時間を設定する」は済み。はじめにやることを次へ進める（A04）。 */
         if (attemptedHours.some(day => day.periods.length > 0)) emitGuideSignal('hours.manual')
       }
+      return ok
     })
   }
 
   useEffect(() => {
+    /* 店・アカウントを替えたら、前の店の値と入力を残さない。次の店の値を読むまで欄を出さない。 */
+    setBoundary(null); setBoundaryDraft('')
     if (!selectedAccountId || !storeId) return
     let live = true
     Promise.resolve().then(() => restaurantTestApi.servicePeriodBoundary(selectedAccountId, storeId))
       .then(res => { if (live) { setBoundary(res.data); setBoundaryDraft(boundaryValue(res.data)) } })
       .catch(() => { if (live) setBoundary(null) })
     return () => { live = false }
-  }, [selectedAccountId, storeId])
+  }, [selectedAccountId, storeId, boundaryReload])
 
   const saveBoundary = () => {
     if (!canEdit || busy || !selectedAccountId || !store || !boundary || !boundaryChanged) return
@@ -463,13 +467,14 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
       }
     }, 'ディナーの始まりを保存しました。')
   }
+  /* 営業時間が保存できなかったら、ディナーの始まりは続けて保存しない（失敗の知らせを上書きしない・入力は残す）。 */
   const saveAll = async () => {
-    if (hoursChanged) await saveHours()
+    if (hoursChanged && !(await saveHours())) return
     if (boundaryChanged) await saveBoundary()
   }
 
   const reloadLatest = () => {
-    setConflict(null); setDiffOpen(false); resetAll(); setRefresh(current => current + 1)
+    setConflict(null); setDiffOpen(false); resetAll(); setRefresh(current => current + 1); setBoundaryReload(current => current + 1)
     return Promise.all([loadHours(), ctx.reload()])
   }
 
@@ -488,7 +493,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   }
 
   return (
-    <PageFrame kind="restaurant" standalone heightMode="viewport" boardId="Y8SjT2" hasFooter={guidingReception || hoursChanged || Boolean(conflict)}>
+    <PageFrame kind="restaurant" standalone heightMode="viewport" boardId="Y8SjT2" hasFooter={guidingReception || hoursChanged || boundaryChanged || Boolean(conflict)}>
       {heading}
       <SaveErrorScope errors={saveErrors}><>
       <div className={styles.stockBody} data-template-region="body">
@@ -733,7 +738,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           <Button lockedReason={lockedReason} onClick={resetAll} disabled={!canEdit || busy}>キャンセル</Button>
           {conflict ? (
             <Button lockedReason={lockedReason} variant="primary" disabled={!canEdit || busy} onClick={() => setDiffOpen(true)}>比べてから保存</Button>
-          ) : guidingReception && !hoursChanged ? (
+          ) : guidingReception && !hoursChanged && !boundaryChanged ? (
             <Button data-guide-anchor="reception.save" lockedReason={lockedReason} variant="primary" busy={busy} busyLabel="保存しています"
               data-guide-reception-state={busy ? 'saving' : allocationConflict ? 'conflict' : allocationError ? 'retry' : undefined}
               data-guide-reception-count={guideAllocation.line}
