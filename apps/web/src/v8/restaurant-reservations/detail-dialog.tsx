@@ -1,5 +1,5 @@
 'use client'
-import { reservationMemo } from '@/v8/restaurant/reservations/public/note/index'
+import { reservationRemark } from '@/v8/restaurant/reservations/public/note/index'
 import { CheckoutDialog } from './checkout-dialog'
 import { DetailPreview, DetailField } from '@/components/shared/detail-content'
 import {ReservationDining,ReservationSource} from '@/components/shared/reservation-board'
@@ -169,7 +169,8 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const course = reservation.course_id ? courses.find((c) => c.id === reservation.course_id) ?? null : null
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const allergy = reservation.allergy_note?.trim() || ''
-  const memo = reservationMemo(reservation.note)
+  const remark = reservationRemark(reservation.source, reservation.note)
+  const memo = reservation.staff_memo?.trim() || ''
   const allergyState = classifyAllergy(allergy).state
   const hasAllergy = allergyState === 'present'
 
@@ -208,7 +209,8 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     <DetailField label="電話">{maskPhone(reservation.customer_phone) || '電話未登録'}</DetailField>
     <ReservationDining dense presentation="detail" title="お客さまの食事情報" entry={seatBoardEntry(reservation as unknown as Record<string, unknown>)} />
     <DetailField label="来店"><span title={historyText(history)}>{history.state === 'ready' ? `${polishFormatNumber(history.count)}回` : '—'}</span></DetailField>
-    <DetailField label="予約メモ">{memo || emptyValue(canWrite ? 'none' : 'unknown')}</DetailField>
+    {remark ? <DetailField label={remark.label}>{remark.text}</DetailField> : null}
+    <DetailField label="店内メモ">{memo || emptyValue(canWrite ? 'none' : 'unknown')}</DetailField>
     {failureNotice}{unreadNotice}{stampStatus}{workingStatus}
   </DetailPreview>{confirmation}{checkout}</>
 
@@ -244,7 +246,8 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
         <p className={styles.fact}>{`電話：${maskPhone(reservation.customer_phone) || '電話未登録'}`}</p>
         <p className={[styles.fact, hasAllergy && styles.allergy].filter(Boolean).join(' ')}>{`アレルギー：${hasAllergy ? allergy : emptyValue(allergyState === 'none' ? 'none' : 'unconfigured')}`}</p>
         <p className={styles.fact}>{historyText(history)}</p>
-        {memo ? <p className={styles.fact}>{`予約メモ：${memo}`}</p> : null}
+        {remark ? <p className={styles.fact}>{`${remark.label}：${remark.text}`}</p> : null}
+        {memo ? <p className={styles.fact}>{`店内メモ：${memo}`}</p> : null}
         {inactive ? <p className={styles.fact}>{reservation.status === 'no_show' ? '無断で来なかった予約です' : '取り消した予約です'}</p> : null}
       </div>
       {failureNotice}{unreadNotice}{stampStatus}{workingStatus}

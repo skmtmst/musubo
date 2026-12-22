@@ -64,6 +64,22 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     expect(fixture.createReservation.mock.calls[0][1]).not.toHaveProperty('allergies')
   })
 
+  it('店内メモはお客さまのご要望と分けて送り、メモだけ書いた時も閉じる前に確かめる', async () => {
+    const onClose = vi.fn()
+    render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables}
+      preset={{ date: '2026-10-10', time: '18:30', tableId: 't3' }} onClose={onClose} />)
+    const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
+    fireEvent.change(within(dialog).getByLabelText('店内メモ'), { target: { value: ' 窓側を希望 ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: /続ける|編集に戻る|戻る/ }))
+    fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 一郎' } })
+    const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(fixture.createReservation).toHaveBeenCalledWith('account-1', expect.objectContaining({ note: null, staffMemo: '窓側を希望' })))
+  })
+
   it('保存の途中で親が窓を閉じても、次に開いたときは入力も「閉じる」も使える', async () => {
     let finish: (value: { lineFailed: boolean }) => void = () => undefined
     const onSubmit = vi.fn(() => new Promise<{ lineFailed: boolean }>((resolve) => { finish = resolve }))

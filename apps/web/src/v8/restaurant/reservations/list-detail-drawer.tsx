@@ -1,6 +1,6 @@
 'use client'
 
-import { reservationMemo } from './reservation-note'
+import { reservationRemark } from './reservation-note'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TriangleAlert, UserRoundX } from 'lucide-react'
 import { seatBoardEntry, withHonorific, type AccountStyle } from '@line-crm/shared'
@@ -203,7 +203,7 @@ export default function ReservationListDetailDrawer({
     : '席のみ'
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const entry = seatBoardEntry(reservation as unknown as Record<string, unknown>)
-  const noteText = reservationMemo(reservation.note)
+  const remark = reservationRemark(reservation.source, reservation.note)
 
   const conflict = failure?.scope === scope && isSaveConflict(failure.error)
   const failureNotice = failure?.scope === scope ? (
@@ -336,9 +336,15 @@ export default function ReservationListDetailDrawer({
                 <dt>これまでの来店</dt>
                 <dd>{formatHistoryValue(history)}</dd>
               </div>
+              {remark ? (
+                <div>
+                  <dt>{remark.label}</dt>
+                  <dd>{remark.text}</dd>
+                </div>
+              ) : null}
               <div>
-                <dt>予約メモ</dt>
-                <dd>{noteText || emptyValue('unknown')}</dd>
+                <dt>店内メモ</dt>
+                <dd>{reservation.staff_memo?.trim() || emptyValue('unknown')}</dd>
               </div>
             </DetailFields>
           </DetailSection>

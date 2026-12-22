@@ -111,6 +111,14 @@ export const patch__api_restaurant_test_approvals_id_2 = async (c: Context<Env, 
   return c.json({ success: true, data: { id: c.req.param('id'), status, menuChangeStatus: change?.status ?? null, failureReason: change?.failure_reason ?? null } });
 };
 
+/** 店内メモ。指定なしは undefined、空は null、500字を超える・文字でない時は false。 */
+function staffMemoInput(value: unknown): string | null | undefined | false {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string' || Array.from(value.trim()).length > 500) return false;
+  return value.trim() || null;
+}
+
 export const post__api_restaurant_test_reservations_manual_3 = async (c: Context<Env, "/api/restaurant-test/reservations/manual">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
   const organization = await organizationFor(c);
@@ -130,6 +138,8 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   }
   const storeId = typeof body.storeId === 'string' ? body.storeId : '';
   if (!storeId || !await storeBelongsTo(c, organization.id, storeId)) return inputError(c, { success: false, error: '店舗が正しくありません' }, 400, ["storeId"]);
+  const staffMemo = staffMemoInput(body.staffMemo);
+  if (staffMemo === false) return inputError(c, { success: false, error: '店内メモは500文字以内で入れてください' }, 400, ['staffMemo']);
   if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
   if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
@@ -170,12 +180,13 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
     const savedSource = body.source === 'phone' ? 'phone' : 'manual';
     const savedEntryPoint = body.entryPoint === 'other' ? 'other' : null;
     await capacity.commit([dbFor(c.env, storeId).prepare(`INSERT INTO rt_reservations
-      (id, store_id, source, entry_point, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note${allergyResult?.ok ? ', allergies_json' : ''})
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${allergyResult?.ok ? ', ?' : ''})`).bind(
+      (id, store_id, source, entry_point, external_id, customer_name, customer_phone, line_uid, guest_count, starts_at, ends_at, table_id, course_id, status, allergy_note, note${allergyResult?.ok ? ', allergies_json' : ''}${staffMemo ? ', staff_memo' : ''})
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${allergyResult?.ok ? ', ?' : ''}${staffMemo ? ', ?' : ''})`).bind(
         id, storeId, savedSource, savedEntryPoint, checked.value.externalId, checked.value.customerName, checked.value.customerPhone,
         checked.value.lineUid, checked.value.guestCount, checked.value.startsAt, checked.value.endsAt,
         tableId, checked.value.courseId, checked.value.status, allergyResult?.ok ? restaurantReservationAllergyLabels(allergyResult.values).join('、') || null : checked.value.allergyNote, checked.value.note,
         ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []),
+        ...(staffMemo ? [staffMemo] : []),
       )]);
     saved = { id, tableId };
     c.set('restaurantInventoryInsert',{storeId,reservationId:id});
@@ -405,6 +416,8 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   if (has('note')) {
     next.note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
   }
+  const staffMemo = staffMemoInput(body.staffMemo);
+  if (staffMemo === false) return inputError(c, { success: false, error: '店内メモは500文字以内で入れてください' }, 400, ['staffMemo']);
   if (has('cancellationReason')) {
     if (next.status !== 'cancelled' || typeof body.cancellationReason !== 'string' || !body.cancellationReason.trim()) {
       return inputError(c, { success: false, error: '取消理由を確認してください' }, 400, ['cancellationReason']);
@@ -435,10 +448,10 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const dining = refreshedDiningSnapshot(current.dining_snapshot_json, next, has('allergies') || has('allergyNote'));
   const update = db.prepare(`UPDATE rt_reservations SET
     confirmation_revision = confirmation_revision + 1, customer_anonymized = CASE WHEN customer_name = '削除済みのお客さま' THEN 1 ELSE customer_anonymized END, customer_name = ?, customer_phone = ?, guest_count = ?, starts_at = ?, ends_at = ?,
-    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : has('allergyNote') ? ', allergies_json = NULL' : ''}${refreshDining ? ", dining_snapshot_json = json_set(?, '$.courseAllergens', json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]')))" : ''}, customer_version=customer_version+1, updated_at = datetime('now')
+    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : has('allergyNote') ? ', allergies_json = NULL' : ''}${refreshDining ? ", dining_snapshot_json = json_set(?, '$.courseAllergens', json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]')))" : ''}${staffMemo !== undefined ? ', staff_memo = ?' : ''}, customer_version=customer_version+1, updated_at = datetime('now')
     WHERE id = ? AND customer_version = ?`).bind(
       next.customer_name, next.customer_phone, next.guest_count, next.starts_at, next.ends_at,
-      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), ...(refreshDining ? [dining,next.course_id,current.store_id] : []), current.id, Number(body.expectedVersion),
+      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), ...(refreshDining ? [dining,next.course_id,current.store_id] : []), ...(staffMemo !== undefined ? [staffMemo] : []), current.id, Number(body.expectedVersion),
     );
   const statements = [update];
   if ((current.status === 'no_show' && next.status !== 'no_show') || (next.status === 'cancelled' && ['visited', 'seated'].includes(current.status))) {

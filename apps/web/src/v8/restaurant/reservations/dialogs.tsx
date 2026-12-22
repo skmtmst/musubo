@@ -10,7 +10,7 @@ import { Field } from '@/components/shared/form-controls'
 import { useFormErrors } from '@/lib/use-form-errors'
 import Button from '@/components/shared/button'
 import Select from '@/components/shared/select'
-import { TextField } from '@/components/shared/text-field'
+import { TextArea, TextField } from '@/components/shared/text-field'
 import DateTimeField from '@/components/shared/date-time-field'
 import { restaurantTestApi, type RestaurantMenuItem, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import { DialogField, DialogNote, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
@@ -81,7 +81,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   }
   const changedElsewhere = missing || (!!reservation && !!initialReservation.current && (reservation.customer_version ?? 1) !== initialReservation.current.version)
   const [allergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
-  const [draft, setDraft] = useState({ customerName: '', customerPhone: '', guestCount: '2', startsAt: '', endsAt: '', tableId: '', courseId: '' })
+  const [draft, setDraft] = useState({ customerName: '', customerPhone: '', guestCount: '2', startsAt: '', endsAt: '', tableId: '', courseId: '', memo: '' })
   useEffect(() => {
     if (!reservation || (reservation.customer_version ?? 1) !== initialReservation.current?.version) return
     setAllergies(reservationAllergies(reservation))
@@ -93,6 +93,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
       endsAt: toLocalInput(reservation.ends_at),
       tableId: reservation.table_id || '',
       courseId: reservation.course_id || '',
+      memo: reservation.staff_memo?.trim() || '',
     })
   }, [reservation?.id])
   const tableConflict = useTableConflict(accountId, reservation, draft, canWrite && !changedElsewhere)
@@ -139,6 +140,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
         endsAt: datetimeLocalJstToUtcIso(input.endsAt),
         tableId: input.tableId || null,
         courseId: input.courseId || null,
+        ...(input.memo.trim() !== (reservation.staff_memo?.trim() || '') ? { staffMemo: input.memo.trim() || null } : {}),
         ...(JSON.stringify(selectedAllergies) !== JSON.stringify(reservationAllergies(reservation)) ? { allergies: selectedAllergies } : {}),
       })
       if (ticket === attempt.current && result?.inputError !== undefined && !recoverConflict(result.inputError) && !fields.capture(result.inputError)) setSaveError(result.inputError)
@@ -238,6 +240,9 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
             ) : <ReadOnlyChoice label="コース" value={draft.courseId} options={courseOptions} />}
           </Field>
           <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} readOnly={!canWrite} disabled={busy || changedElsewhere} />
+          <Field label="店内メモ" htmlFor="rs-edit-memo" optional>
+            <SaveErrorField names={["staffMemo"]}><TextArea id="rs-edit-memo" size="short" maxLength={500} readOnly={!canWrite} value={draft.memo} onChange={(event) => setDraft({ ...draft, memo: event.target.value })} /></SaveErrorField>
+          </Field>
         </>
       )}
     </RsDialog></SaveErrorScope>
