@@ -1,7 +1,7 @@
 export const STRIPE_BOOKING_API_VERSION = '2024-06-20';
 export const RECEIPT_PROCESS = 'booking_stripe_webhook';
 export const BINDING_PROCESS = 'booking_stripe_object';
-export type StripeBookingPurpose = 'monthly_invoice' | 'payment_method' | 'pass_purchase' | 'booking_payment' | 'cancellation_charge' | 'restaurant_payment';
+export type StripeBookingPurpose = 'monthly_invoice' | 'payment_method' | 'pass_purchase' | 'booking_payment' | 'cancellation_charge' | 'restaurant_payment' | 'payment_refund';
 export interface BookingStripeEvent {
   id: string; account: string; type: string; apiVersion: string; created: number;
   object: { id: string; kind: string; status: string | null; paymentStatus: string | null;
@@ -14,7 +14,7 @@ export interface BookingStripeEvent {
 export interface BookingStripeBinding {
   tenantId: string; accountId: string; friendId: string; purpose: StripeBookingPurpose;
   targetId: string; connectAccount: string; objectId: string; objectKind: string;
-  amount: number | null; currency: string | null; customerId: string;
+  amount: number | null; currency: string | null; customerId: string; paymentIntentId?:string;
 }
 export interface StripeReceiptInput {
   digest: string; event: BookingStripeEvent;
@@ -25,6 +25,7 @@ export class BookingStripeError extends Error {
 }
 
 export const BOOKING_STRIPE_EVENT_KINDS: Readonly<Record<string, readonly string[]>> = {
+  refund: ['refund.created','refund.updated','refund.failed'],
   invoice: ['invoice.paid','invoice.payment_failed','invoice.payment_action_required','invoice.voided','invoice.finalized'],
   setup_intent: ['setup_intent.succeeded','setup_intent.setup_failed','setup_intent.canceled'],
   'checkout.session': ['checkout.session.completed','checkout.session.expired'],
