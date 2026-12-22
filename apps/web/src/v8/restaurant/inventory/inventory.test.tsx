@@ -62,7 +62,7 @@ beforeEach(() => {
   fixture.listIntakeAddresses.mockResolvedValue({ data: [{ id: 'ia', storeId: 'store-1', localPart: 'r', address: 'r-1@in.example.jp', status: 'active', createdAt: '', revokedAt: null }] })
   fetchApi.mockImplementation(async (path: string) => (path.includes('/channels')
     ? { success: true, data: channels }
-    : { success: true, data: [{ id: 'mail-1', storeId: 'store-1', receivedAt: at(0, 18, 20), status: 'quarantined', reason: '人数の欄が読めませんでした', mediaCode: 'tabelog', mediaName: '食べログ' }], total: 1 }))
+    : { success: true, data: [{ id: 'mail-1', storeId: 'store-1', receivedAt: at(0, 18, 20), status: 'quarantined', reason: 'unprocessed:guest_count_invalid', mediaCode: 'tabelog', mediaName: '食べログ' }], total: 1 }))
 })
 afterEach(() => { delete document.documentElement.dataset.theme; cleanup(); vi.useRealTimers(); vi.clearAllMocks(); window.history.replaceState(null, '', '/') })
 

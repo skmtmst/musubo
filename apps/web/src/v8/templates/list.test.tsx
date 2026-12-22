@@ -61,7 +61,9 @@ vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {
     status = 0
   },
-  fetchApi,
+  fetchApi: (path: string) => path.startsWith('/api/dashboard/style/template-samples?')
+    ? Promise.resolve({ success: true, data: { style: 'standard', items: [] } })
+    : path.startsWith('/api/dashboard/style?') ? Promise.resolve({ success: true, data: { style: 'standard' } }) : fetchApi(path),
   api: {
     templates: { list: listTemplates, usages, delete: removeTemplate, bulkDelete: removeTemplates },
     friendFields: { list: () => Promise.resolve({ success: true, data: [{ fieldKey: 'pet_name', name: 'ペットの名前' }] }) },
@@ -401,9 +403,10 @@ describe('テンプレートの種類を選ぶ窓（R9XUMr）：見本から作�
     await act(async () => { await Promise.resolve() })
     expect(screen.getByRole('dialog', { name: 'どの種類を作りますか', exact: true })).toBeTruthy()
     expect(fetchApi).toHaveBeenCalledWith('/api/templates/examples')
-    expect(screen.getByRole('heading', { name: '見本から作る' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '見本を選ぶ' }))
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /予約の受付/ }))
+      fireEvent.click(screen.getByText('予約の受付'))
+      fireEvent.click(screen.getByRole('button', { name: 'この見本で作る' }))
     })
     expect(push).toHaveBeenCalledWith('/templates/edit?example=template-example-booking')
   })
@@ -426,6 +429,7 @@ it('見本の取得失敗を見本なしとして消さず、同じ窓で読み�
  fetchApi.mockReset().mockRejectedValueOnce(new Error('fixture failure')).mockResolvedValue({success:true,data:[]})
  await renderList()
  fireEvent.click(screen.getAllByRole('button',{name:'種類を選んで作る'})[0])
+ fireEvent.click(await screen.findByRole('button', { name: '見本を選ぶ' }))
  const error=await screen.findByText('見本を読み込めませんでした')
  fireEvent.click(error.closest('[data-list-state="error"]')!.querySelector('button')!)
  await act(async()=>{})

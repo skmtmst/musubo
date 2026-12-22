@@ -440,8 +440,8 @@ export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] },
         && isRegisteredComponent(codeRoot, proof.imports?.[proof.tag], pattern.owner?.code ?? { files: [], components: [] }, join(codeRoot, rel))) continue
 
       // searchSlot内の検索も正の道具列の中。実在する持ち主へのimportを照合し、隣の手書きは残す。
-      if (signal.id === 'search-alone' && codeRoot && proof?.enclosingTags?.some(tag =>
-        isRegisteredComponent(codeRoot, proof.imports?.[tag], pattern.owner?.code ?? { files: [], components: [] }))) continue
+      if (signal.id === 'search-alone' && codeRoot && proof?.enclosingImports?.some(imported =>
+        isRegisteredComponent(codeRoot, imported, pattern.owner?.code ?? { files: [], components: [] }, join(codeRoot, rel)))) continue
       // 受信箱の左列の検索枠も正の持ち主。検索欄から枠までの経路に上書きが無く、束縛が実importに解決する場合だけ認める。
       if (signal.id === 'search-alone' && codeRoot && proof?.cleanEnclosingImports?.some(imported =>
         isRegisteredComponent(codeRoot, imported, p.inboxSearchOwners, join(codeRoot, rel)))) continue

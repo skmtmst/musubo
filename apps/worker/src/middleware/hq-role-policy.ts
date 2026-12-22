@@ -15,7 +15,7 @@ export function isHqAdministratorOperation(method: string, path: string, staffId
   if (path === '/api/access' || path.startsWith('/api/access/')) return true;
   if (path === '/api/hq/billing' || path.startsWith('/api/hq/billing/')) return true;
   if (path.startsWith('/api/integrations/stripe/')) return true;
-  if (/^\/api\/booking\/admin\/(?:payment-connection|payment-config|payment|payments|payment-events|menu-payments|pass-plans|pass-payments|cancellation-policy|deposit)(?:\/|$)/.test(path)) return true;
+  if (/^\/api\/booking\/admin\/(?:stripe-test|payment-connection|payment-config|payment|payments|payment-events|menu-payments|pass-plans|pass-payments|cancellation-policy|deposit)(?:\/|$)/.test(path)) return true;
   if (/^\/api\/booking\/admin\/menus\/[^/]+\/payment(?:\/|$)/.test(path)) return true;
   if (/^\/api\/events\/admin\/events\/[^/]+\/payment(?:\/|$)/.test(path)) return true;
   if (/^\/api\/restaurant-test\/menus\/[^/]+\/payment(?:\/|$)/.test(path)) return true;

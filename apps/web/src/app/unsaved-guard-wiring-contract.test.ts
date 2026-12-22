@@ -345,6 +345,7 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
+  'v8/settings/push/settings.tsx': '入力は通知設定の窓の中だけ。Dialogへdirtyを渡し、共通のuseOverlayDiscardで閉じる前に破棄を確認する。settingsの動作試験で、編集を続けると入力が残ることを守る。',
   'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
 
   'components/shared/form-save-status.tsx': '親が持つ保存状態を表示するだけの共通部品。入力・下書き・保存操作は持たず、CreatePageと各編集画面の既存の離脱確認が守る。',

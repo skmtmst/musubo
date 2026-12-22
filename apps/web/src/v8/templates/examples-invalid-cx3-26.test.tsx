@@ -59,7 +59,9 @@ vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {
     status = 0
   },
-  fetchApi,
+  fetchApi: (path: string) => path.startsWith('/api/dashboard/style/template-samples?')
+    ? Promise.resolve({ success: true, data: { style: 'standard', items: [] } })
+    : path.startsWith('/api/dashboard/style?') ? Promise.resolve({ success: true, data: { style: 'standard' } }) : fetchApi(path),
   api: {
     templates: { list: listTemplates, usages, delete: removeTemplate, bulkDelete: removeTemplates },
     friendFields: { list: () => Promise.resolve({ success: true, data: [{ fieldKey: 'pet_name', name: 'ペットの名前' }] }) },
@@ -135,8 +137,9 @@ it.each([
   fetchApi.mockReset().mockResolvedValueOnce(response).mockResolvedValueOnce({ success: true, data: [{ id: 'example', name: '再読込の見本', body: '本文' }] })
   await renderList()
   fireEvent.click(screen.getAllByRole('button', { name: '種類を選んで作る' })[0])
+  fireEvent.click(await screen.findByRole('button', { name: '見本を選ぶ' }))
   const error = await screen.findByText('見本を読み込めませんでした')
   fireEvent.click(error.closest('[data-list-state="error"]')!.querySelector('button')!)
-  expect(await screen.findByRole('button', { name: /再読込の見本/ })).toBeTruthy()
+  expect(await screen.findByText('再読込の見本')).toBeTruthy()
   expect(fetchApi).toHaveBeenCalledTimes(2)
 })

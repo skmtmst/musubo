@@ -26,7 +26,7 @@ import { FOLLOWUP_ORDER, FOLLOWUP_NAMES, boardRows } from './board-model'
 import type { FollowupBoardSnapshot } from '@/lib/api/helpers/restaurant-followup-board'
 function initial(){
  const timing=(trigger:RestaurantFollowupTrigger)=>trigger==='anniversary_before'?{mode:'time',offsetDays:-7,sendAtTime:'10:00'}:trigger==='reservation_24h'?{mode:'time',offsetDays:-1,sendAtTime:'18:00'}:{mode:'countdown',offsetMinutes:trigger==='reservation_2h'?-120:trigger==='post_visit'?180:0}
- return {page:{setup:{notUsing:false,decidedAt:null,version:0},template:null,bindings:[],jobs:[],editor:'common_scenario',rows:FOLLOWUP_ORDER.map(trigger=>({store_id:'s',trigger,enabled:['reservation_created','reservation_24h'].includes(trigger),version:1,step_id:null,initial_key:trigger,default_offset_minutes:0,initial_message:`${FOLLOWUP_NAMES[trigger]}の本文`}))},board:{testRecipient:{state:'ready',recipientKind:'self',recipient:{id:'self',displayName:'本人',pictureUrl:null}},legacyContents:FOLLOWUP_ORDER.map(trigger=>({trigger,content:{timing:timing(trigger),messageParts:[{messageType:'text',messageContent:`${FOLLOWUP_NAMES[trigger]}の本文`}]}})),engines:FOLLOWUP_ORDER.map(trigger=>({trigger,engine:['reservation_24h','reservation_2h','anniversary_before'].includes(trigger)?'reminder':'automation',targetId:`resource-${trigger}`,targetVersion:1,contentRevision:'revision1',enabled:['reservation_created','reservation_24h'].includes(trigger),effectiveSendingStatus:'stopped',reason:'まだ送っていません',detailPath:trigger==='reservation_24h'?'/reminders/detail?id=resource-reservation_24h':`/automations/drafts?id=resource-${trigger}`,editorContent:{timing:timing(trigger),messageParts:[{messageType:'text',messageContent:`${FOLLOWUP_NAMES[trigger]}の本文`}]}}))},form:{version:0,definition:defaultRestaurantReservationForm()}}
+ return {page:{setup:{notUsing:false,decidedAt:null,version:0},template:null as { scenario_id: string; sending_status: string } | null,bindings:[],jobs:[],editor:'common_scenario',rows:FOLLOWUP_ORDER.map(trigger=>({store_id:'s',trigger,enabled:['reservation_created','reservation_24h'].includes(trigger),version:1,step_id:null,initial_key:trigger,default_offset_minutes:0,initial_message:`${FOLLOWUP_NAMES[trigger]}の本文`}))},board:{testRecipient:{state:'ready',recipientKind:'self',recipient:{id:'self',displayName:'本人',pictureUrl:null}},legacyContents:FOLLOWUP_ORDER.map(trigger=>({trigger,content:{timing:timing(trigger),messageParts:[{messageType:'text',messageContent:`${FOLLOWUP_NAMES[trigger]}の本文`}]}})),engines:FOLLOWUP_ORDER.map(trigger=>({trigger,engine:['reservation_24h','reservation_2h','anniversary_before'].includes(trigger)?'reminder':'automation',targetId:`resource-${trigger}`,targetVersion:1,contentRevision:'revision1',enabled:['reservation_created','reservation_24h'].includes(trigger),effectiveSendingStatus:'stopped',reason:'まだ送っていません',detailPath:trigger==='reservation_24h'?'/reminders/detail?id=resource-reservation_24h':`/automations/drafts?id=resource-${trigger}`,editorContent:{timing:timing(trigger),messageParts:[{messageType:'text',messageContent:`${FOLLOWUP_NAMES[trigger]}の本文`}]}}))},form:{version:0,definition:defaultRestaurantReservationForm()}}
 }
 let snapshot: ReturnType<typeof initial>
 beforeEach(() => {
@@ -75,6 +75,66 @@ function assertNoWrites() {
   for (const request of [f.saveRow, f.saveForm, f.initialize, f.test, f.start, f.notUsing]) expect(request).not.toHaveBeenCalled()
 }
 const matrix = [[false, false], [false, true], [true, false], [true, true]] as const
+
+describe('旧設定の作成待ちと実際の編集の離脱確認', () => {
+  function clickPageLink() {
+    const anchor = document.createElement('a')
+    anchor.href = '/restaurant-test/inventory'
+    document.body.appendChild(anchor)
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+    act(() => { anchor.dispatchEvent(event) })
+    anchor.remove()
+    return event
+  }
+
+  it.each(['一覧', '送り方の編集窓', 'フォームの編集窓'])('作成待ちだけなら%sから離れても確認せず、作成前の送信は許さない', async context => {
+    snapshot.board.engines = []
+    snapshot.page.template = { scenario_id: 'legacy-scenario', sending_status: 'draft' }
+    await ready()
+    expect(screen.getByText(/変更 0件・作成待ち 2件/)).toBeTruthy()
+    expect(within(card('reservation_created')).getByText('作成待ち')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '保存して作る' })).toHaveProperty('disabled', false)
+    const startButtons = screen.getAllByRole('button', { name: '試す・送り始める' })
+    for (const button of startButtons) {
+      expect(button).toHaveProperty('disabled', true)
+    }
+    if (context === '送り方の編集窓') await open()
+    if (context === 'フォームの編集窓') {
+      fireEvent.click(within(screen.getByRole('article', { name: '予約の回答フォーム' })).getByRole('button', { name: '変更する' }))
+      await screen.findByRole('dialog', { name: '予約の回答フォームを変える' })
+    }
+    const unload = new Event('beforeunload', { cancelable: true })
+    fireEvent(window, unload)
+    expect(unload.defaultPrevented).toBe(false)
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => {})
+    fireEvent.popState(window)
+    expect(go).not.toHaveBeenCalled()
+    expect(clickPageLink().defaultPrevented).toBe(false)
+    expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
+    assertNoWrites()
+  })
+
+  it.each(['送り方', 'フォーム'])('作成待ちがあっても%sを実際に編集したら離脱確認する', async target => {
+    snapshot.board.engines = []
+    await ready()
+    if (target === '送り方') {
+      await open(); await text('保存前の本文'); await accept()
+    } else {
+      fireEvent.click(within(screen.getByRole('article', { name: '予約の回答フォーム' })).getByRole('button', { name: '変更する' }))
+      const dialog = await screen.findByRole('dialog', { name: '予約の回答フォームを変える' })
+      fireEvent.change(within(dialog).getByRole('textbox', { name: /題名/ }), { target: { value: '保存前の題名' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'この内容にする' }))
+    }
+    expect(screen.getByText(/変更 1件・作成待ち 2件/)).toBeTruthy()
+    const unload = new Event('beforeunload', { cancelable: true })
+    fireEvent(window, unload)
+    expect(unload.defaultPrevented).toBe(true)
+    expect(clickPageLink().defaultPrevented).toBe(true)
+    expect(leave()).toBeTruthy()
+    expect(f.push).not.toHaveBeenCalled()
+    assertNoWrites()
+  })
+})
 
 describe('予約フォームの窓とページの未保存変更', () => {
   it.each(matrix)('親%s・窓%sの戻るを一つの確認で守る', async (parent, child) => {

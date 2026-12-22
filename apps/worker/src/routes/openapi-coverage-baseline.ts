@@ -1,3 +1,4 @@
+import { STRIPE_TEST_BASELINE } from './openapi-coverage-stripe-test-baseline.js';
 import { ACCOUNT_EMAIL_BASELINE } from './openapi-coverage-account-email-baseline.js';
 import { AUTHENTICATION_BASELINE } from './openapi-coverage-authentication-baseline.js';
 import { STYLE_BASELINE } from './openapi-coverage-style-baseline.js';
@@ -14,6 +15,7 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
   ...ACCOUNT_EMAIL_BASELINE,
+  ...STRIPE_TEST_BASELINE,
   'GET /api/interpolation/candidates',
   'GET /api/instagram/inbox',
   'GET /api/instagram/inbox-status',
@@ -66,6 +68,10 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   "GET /api/ai-features",
   "GET /api/analytics/customer-segments",
   "GET /api/analytics/customer-segments/cells/{r}/{f}/friends",
+  "GET /api/analytics/inbox-response",
+  "GET /api/analytics/inbox-response/conversations",
+  "GET /api/inbox/routing/apply-unassigned/{id}",
+  "GET /api/me/presence",
   "GET /api/booking/admin/bookings/{id}/group",
   "GET /api/booking/admin/bookings/{id}/payment-method",
   "GET /api/booking/admin/bookings/{id}/series",
@@ -81,6 +87,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   "GET /api/broadcasts/{id}/simulation",
   "GET /api/delivery-purposes",
   "GET /api/ec/auto-line/cap/unknown",
+  "GET /api/ec/auto-line/live/unknown",
   "GET /api/ec/auto-line/rules",
   "GET /api/ec/auto-line/sends",
   "GET /api/ec/auto-line/sends/{id}",
@@ -121,6 +128,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   "POST /api/dashboard/style/starter-items/ensure",
   "POST /api/delivery-purposes/preview",
   "POST /api/ec/auto-line/cap/unknown/{id}/release",
+  "POST /api/ec/auto-line/live/unknown/{id}/resolve",
   "POST /api/ec/auto-line/attribution/simulate",
   "POST /api/ec/auto-line/rules/{kind}/enable",
   "POST /api/ec/auto-line/rules/{kind}/test",
@@ -329,7 +337,6 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/booking/admin/payments/export',
   'GET /api/booking/admin/staff/today-counts',
   'POST /api/booking/admin/payments/{id}/send-link',
-  'GET /api/booking/admin/stripe-review',
   'GET /api/booking/admin/payment-events',
   'POST /api/booking/admin/payment-events/{id}/replay',
   'GET /api/events/admin/events/{id}/payment',
@@ -815,6 +822,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'PATCH /api/friend-add-rules/reorder',
   'PUT /api/friend-add-rules/order',
   'POST /api/friend-add-rules/{id}/test-send',
+  'GET /api/friend-add-rules/{id}/test-recipient',
   'PATCH /api/friend-fields/reorder',
   'POST /api/folders/{id}/swap-order',
   'PATCH /api/saved-searches/reorder',
@@ -879,7 +887,6 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/booking/admin/waitlist/{id}/convert',
   'POST /api/booking/payments/start',
   'POST /api/booking/payments/webhook/{provider}',
-  'POST /api/booking/stripe-test/webhook',
   'POST /api/booking/payments/{id}/refund',
   'GET /api/booking/payments/{id}/refunds',
   'POST /api/booking/payments/{id}/booking',
@@ -890,6 +897,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/broadcasts/{id}/approval-remind',
   'POST /api/broadcasts/{id}/approval-request',
   'POST /api/broadcasts/{id}/cancel',
+  'POST /api/broadcasts/{id}/correction',
   'POST /api/broadcasts/{id}/resume',
   'POST /api/broadcasts/{id}/retry-failed',
   'POST /api/broadcasts/{id}/send',

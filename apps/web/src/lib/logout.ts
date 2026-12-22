@@ -1,3 +1,4 @@
+import { clearBrowserPushOnLogout } from './operator-push-device'
 import { forgetStaffIdentity } from './staff-identity-state'
 import { adminSessionHeaders, clearAdminSession } from './admin-session'
 import { resetAuthSelectionCleared } from './hq-navigation'
@@ -12,6 +13,7 @@ import { forgetAuthCheck } from './auth-check-marker'
  */
 /** `loginPath` は行き先。運営コンソール（★管理画面 37）からは '/ops/login' を渡す。 */
 export async function logoutAndGoToLogin(loginPath: string = '/login'): Promise<void> {
+  await clearBrowserPushOnLogout()
   try {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL
     if (apiUrl) {

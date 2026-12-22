@@ -1,4 +1,21 @@
 {
+  "restaurant_payment_policies": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
+  "restaurant_reservation_payments": {
+    "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "_556_folders_backup_auto_replies": {
     "category": "global"
   },
@@ -1040,6 +1057,24 @@
       "column": "line_account_id"
     }
   },
+  "broadcast_corrections": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "broadcast_id",
+      "parent": "broadcasts",
+      "parentColumn": "id"
+    }
+  },
+  "broadcast_correction_recipients": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "broadcast_id",
+      "parent": "broadcast_corrections",
+      "parentColumn": "broadcast_id"
+    }
+  },
   "broadcast_send_claims": {
     "category": "purge",
     "scope": {
@@ -1059,7 +1094,7 @@
   "broadcasts": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
+      "by": "broadcast",
       "column": "line_account_id"
     }
   },
@@ -2178,7 +2213,7 @@
   "media": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
+      "by": "hqMedia",
       "column": "line_account_id"
     }
   },
@@ -3346,6 +3381,17 @@
     }
   },
   "rt_media": {
+    "category": "purge",
+    "scope": { "by": "tenant", "column": "tenant_id" }
+  },
+  "rt_media_tenant_migration_map": {
+    "category": "retain",
+    "scope": { "by": "tenant", "column": "tenant_id" }
+  },
+  "rt_media_unattributed_email_refs": {
+    "category": "global"
+  },
+  "rt_media_unattributed": {
     "category": "global"
   },
   "rt_media_verifications": {
@@ -5224,6 +5270,8 @@
       "column": "account_id"
     }
   },
+  "ec_auto_line_live_intents": {"category":"purge","scope":{"by":"lineAccount","column":"account_id"}},
+  "ec_restock_occurrences": {"category":"purge","scope":{"by":"lineAccount","column":"account_id"}},
   "ec_auto_line_cap_reservations": {
     "category": "purge",
     "scope": {
@@ -5272,6 +5320,22 @@
       "by": "lineAccount",
       "column": "account_id"
     }
+  },
+  "inbox_response_samples": {
+    "category": "purge",
+    "scope": { "by": "parent", "column": "chat_id", "parent": "chats", "parentColumn": "id" }
+  },
+  "inbox_assignment_jobs": {
+    "category": "purge",
+    "scope": { "by": "lineAccount", "column": "account_id" }
+  },
+  "inbox_assignment_opening_runs": {
+    "category": "purge",
+    "scope": { "by": "lineAccount", "column": "account_id" }
+  },
+  "inbox_assignment_job_items": {
+    "category": "purge",
+    "scope": { "by": "parent", "column": "job_id", "parent": "inbox_assignment_jobs", "parentColumn": "id" }
   },
   "inbox_assignment_logs": {
     "category": "purge",
@@ -5443,6 +5507,31 @@
       "column": "hq_media_id",
       "parent": "hq_media",
       "parentColumn": "id"
+    }
+  },
+  "booking_stripe_test_operations": {
+    "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "booking_stripe_test_notices": {
+    "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
+    "scope": {
+      "by": "parent",
+      "column": "charge_id",
+      "parent": "booking_charges",
+      "parentColumn": "id"
+    }
+  },
+  "booking_stripe_test_settings": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
     }
   }
 }

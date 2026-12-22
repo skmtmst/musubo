@@ -274,3 +274,36 @@ describe('決めごと並び順の部分適用(N-243)', () => {
     expect(draftRow(ruleA).sort_order).toBe(0);
   });
 });
+
+
+describe('たまる決めごとの変更権限（実認証と実DB）', () => {
+  test.each(['owner', 'admin', 'staff'] as const)('%s の閲覧専用は作成・更新・下書き保存を403で拒否し、保存内容は変えない', async (role) => {
+    const ruleId = await makeRule(ACC_A, '変更前', 0);
+    const before = sqlite.prepare('SELECT * FROM mileage_earning_rule_drafts WHERE rule_id = ?').get(ruleId);
+    sqlite.prepare("UPDATE staff_members SET role = ?, access_level = 'read_only' WHERE id = 'owner-1'").run(role);
+    const requests = [
+      ['POST', '/api/mileage/rules', { name: '追加禁止', eventType: 'message_received', amount: 10, lineAccountId: ACC_A }],
+      ['PUT', `/api/mileage/rules/${ruleId}`, { name: '変更禁止', eventType: 'message_received', amount: 10 }],
+      ['PATCH', `/api/mileage/earning-rules/${ruleId}/draft`, { accountId: ACC_A, expectedVersion: 1, draft: { name: '保存禁止', eventType: 'message_received', amount: 10, initialStatus: 'available', sortOrder: 0 } }],
+    ] as const;
+    for (const [method, path, body] of requests) {
+      const response = await call(method, path, body, KEY_OWNER);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ success: false, error: expect.stringContaining('閲覧のみ') });
+    }
+    expect(sqlite.prepare('SELECT * FROM mileage_earning_rule_drafts WHERE rule_id = ?').get(ruleId)).toEqual(before);
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM mileage_rules').get()).toEqual({ n: 1 });
+    sqlite.close();
+  });
+
+  test('変更権限のない担当者は、マイルを閲覧できても下書きを保存できない', async () => {
+    const ruleId = await makeRule(ACC_A, '変更前', 0);
+    sqlite.prepare("UPDATE staff_members SET permission_keys = '[\"/mileage\"]' WHERE id = 'staff-role'").run();
+    const response = await call('PATCH', `/api/mileage/earning-rules/${ruleId}/draft`, {
+      accountId: ACC_A, expectedVersion: 1, draft: { name: '変更禁止', eventType: 'message_received', amount: 10 },
+    }, KEY_STAFF);
+    expect(response.status).toBe(403);
+    expect(draftRow(ruleId).version).toBe(1);
+    sqlite.close();
+  });
+});

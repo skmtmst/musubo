@@ -7,6 +7,7 @@ import { useAccountStyle } from '@/hooks/use-account-style'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { mobileTodayPermission } from '@/lib/mobile-shell'
 import { MobileCardLink, MobileCardList, MobileSection } from '@/components/templates'
+import { PushSettings } from '@/v8/settings/public/push'
 import ListState from '@/components/shared/list-state'
 import styles from './more.module.css'
 
@@ -35,5 +36,5 @@ function MoreBody() {
         : null)}
     <MobileCardList label="ほかの機能">
     {links.map(link => <MobileCardLink key={link.href} href={link.href}><span className={styles.item}><strong>{link.label}</strong><span>PC の画面で開く</span></span></MobileCardLink>)}
-  </MobileCardList></MobileSection>
+  </MobileCardList><PushSettings mobile /></MobileSection>
 }

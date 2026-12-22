@@ -1,3 +1,5 @@
+import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { readPriority } from '../features/auto-replies/auto-reply-priority/index.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
@@ -111,6 +113,7 @@ export const post__api_auto_replies_1 = async (c: Context<Env, "/api/auto-replie
       }
     }
 
+    if (hqMediaPreviewUrls(resolvedResponseContent).length) return hqMediaPreviewNotDeliverable(c);
     const extras = readExtras(body as Record<string, unknown>);
     if (!extras.ok) return inputError(c, { success: false, error: extras.error, field: extras.field }, 400, []);
     const folderError = await validateAutoReplyFolder(c.env.DB, extras.value.folderId);
@@ -364,6 +367,7 @@ export const put__api_auto_replies_id_2 = async (c: Context<Env, "/api/auto-repl
       );
       if (templateError) return c.json({ success: false, error: templateError }, 403);
     }
+    if (hqMediaPreviewUrls(input).length) return hqMediaPreviewNotDeliverable(c);
     /*
      * m26c : 公開中ルールの内容変更は、稼働定義を直接書き換えない。
      * 下書き版へ保存し、検査・試し応答・競合確認を経た公開だけが版を

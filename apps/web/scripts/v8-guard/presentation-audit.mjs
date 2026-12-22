@@ -2,7 +2,6 @@
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from '@playwright/test'
 import { openPage } from './browser-env.mjs'
 import { assess, assessAgainstBase } from './layout-defects.mjs'
 import { trackPendingApiRequests } from './navigation-content-ready.mjs'
@@ -13,8 +12,8 @@ import scanOwner from './owner-rules-browser.mjs'
 const args = process.argv.slice(2)
 const [baseUrl, out] = args
 const compareUrl = (args.includes('--compare-url') ? args[args.indexOf('--compare-url') + 1] : null) || null
-if (!baseUrl || !out) throw new Error('presentation-audit.mjs <baseUrl> <outDir> [--compare-url <url>]')
-mkdirSync(out, { recursive: true })
+if (!args.includes('--list-routes') && (!baseUrl || !out)) throw new Error('presentation-audit.mjs <baseUrl> <outDir> [--compare-url <url>]')
+if (out) mkdirSync(out, { recursive: true })
 const map = JSON.parse(readFileSync(new URL('../../../../scripts/visual-qa/v8-design-map.json', import.meta.url)))
 const known = [...new Set(Object.values(map.boards).filter(b => b.app !== 'liff' && !b.state?.manual).map(b => b.url || b.route).filter(r => r?.startsWith('/')))]
 const pages = []
@@ -39,7 +38,13 @@ const queryFixtures = {
 }
 const routes = [...known, ...pages.filter(path => !known.some(r => r.split('?')[0] === path))]
   .filter(route => !/^\/m(?:\/|\?|$)/.test(route))
-const selected = (process.env.PRESENTATION_ROUTES?.split(',') ?? routes).map(route => queryFixtures[route] ?? route)
+  .map(route => queryFixtures[route] ?? route)
+if (args.includes('--list-routes')) { console.log(JSON.stringify(routes)); process.exit(0) }
+const routeFile = args.includes('--routes-file') ? args[args.indexOf('--routes-file') + 1] : null
+if (routeFile && process.env.PRESENTATION_ROUTES) throw new Error('Route selectors cannot be combined')
+const selected = routeFile ? JSON.parse(readFileSync(routeFile, 'utf8')) : process.env.PRESENTATION_ROUTES?.split(',').map(route => queryFixtures[route] ?? route) ?? routes
+if (routeFile && (!Array.isArray(selected) || !selected.length || new Set(selected).size !== selected.length || selected.some(route => !routes.includes(route)))) throw new Error('Invalid screen route selection')
+const { chromium } = await import('@playwright/test')
 const browser = await chromium.launch()
 const rows = []
 async function inspect(url, route, width, capture) {

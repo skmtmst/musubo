@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { hasLineConnectionProblem, lineAccountConnectionState, tokenExpiryBadge, tokenExpiryNotice, tokenExpirySummary, tokenExpiryBreakdown, tokenExpiryBreakdownText } from './line-account-state'
+import { hasLineConnectionProblem, lineAccountConnectionState, tokenExpiryStatusView, tokenExpiryNotice, tokenExpirySummary, tokenExpiryBreakdown, tokenExpiryBreakdownText } from './line-account-state'
 
 it('稼働中の要確認だけを問題として数え、未確認・停止中・アーカイブを混ぜない', () => {
   const warning = { isActive: true, connection: { status: 'warn' as const } }
@@ -38,10 +38,10 @@ it('トークンの期限は切れた・近い時だけ行に出し、記録な�
 })
 
 it('表の期限の札は短い文字で、全文は title に持つ', () => {
-  expect(tokenExpiryBadge({ tokenExpiry: expiry('expired') })).toEqual({ text: '期限切れ', title: '期限:expired' })
-  expect(tokenExpiryBadge({ tokenExpiry: expiry('expiring') })).toEqual({ text: '更新未完了', title: '期限:expiring' })
-  expect(tokenExpiryBadge({ tokenExpiry: expiry('valid') })).toBeNull()
-  expect(tokenExpiryBadge({ tokenExpiry: expiry('expired'), archivedAt: '2026-10-01' })).toBeNull()
+  expect(tokenExpiryStatusView({ tokenExpiry: expiry('expired') })).toEqual({ text: '期限切れ', title: '期限:expired' })
+  expect(tokenExpiryStatusView({ tokenExpiry: expiry('expiring') })).toEqual({ text: '更新未完了', title: '期限:expiring' })
+  expect(tokenExpiryStatusView({ tokenExpiry: expiry('valid') })).toBeNull()
+  expect(tokenExpiryStatusView({ tokenExpiry: expiry('expired'), archivedAt: '2026-10-01' })).toBeNull()
 })
 
 it('帯の下の期限の1行は、接続とは別に数え、0件なら出さない', () => {

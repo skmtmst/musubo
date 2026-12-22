@@ -14,11 +14,11 @@ export const redactedWorkflowInput = `CASE WHEN process_kind='booking_stripe_obj
 const stripeObjectId = `json_extract(${stripeInput},'$.event.object.id')`;
 const safeStripeId = `CASE WHEN length(${stripeObjectId}) BETWEEN 3 AND 255
   AND ${stripeObjectId} NOT GLOB '*[^A-Za-z0-9_]*' AND (${stripeObjectId} GLOB 'in_*' OR ${stripeObjectId} GLOB 'pi_*'
-    OR ${stripeObjectId} GLOB 'cs_*' OR ${stripeObjectId} GLOB 'seti_*') THEN ${stripeObjectId} ELSE NULL END`;
+    OR ${stripeObjectId} GLOB 're_*' OR ${stripeObjectId} GLOB 'cs_*' OR ${stripeObjectId} GLOB 'seti_*') THEN ${stripeObjectId} ELSE NULL END`;
 const stripeNumber = (path:string) => `CASE WHEN json_type(${stripeInput},'${path}')='integer' AND json_extract(${stripeInput},'${path}')>=0 THEN json_extract(${stripeInput},'${path}') ELSE NULL END`;
 export const stripeAccountingPatch = `CASE WHEN process_kind='booking_stripe_webhook' THEN json_object('accounting',json_object(
   'eventType',CASE WHEN length(json_extract(${stripeInput},'$.event.type'))<=120 AND json_extract(${stripeInput},'$.event.type') NOT GLOB '*[^a-z_.]*' THEN json_extract(${stripeInput},'$.event.type') ELSE NULL END,
-  'objectId',${safeStripeId},'objectKind',CASE WHEN json_extract(${stripeInput},'$.event.object.kind') IN ('invoice','setup_intent','checkout.session','payment_intent') THEN json_extract(${stripeInput},'$.event.object.kind') ELSE NULL END,
+  'objectId',${safeStripeId},'objectKind',CASE WHEN json_extract(${stripeInput},'$.event.object.kind') IN ('invoice','setup_intent','checkout.session','payment_intent','refund') THEN json_extract(${stripeInput},'$.event.object.kind') ELSE NULL END,
   'amount',${stripeNumber('$.event.object.amount')},'amountPaid',${stripeNumber('$.event.object.amountPaid')},
   'amountReceived',${stripeNumber('$.event.object.amountReceived')},'currency',CASE WHEN json_extract(${stripeInput},'$.event.object.currency') GLOB '[a-z][a-z][a-z]' THEN json_extract(${stripeInput},'$.event.object.currency') ELSE NULL END,
   'created',${stripeNumber('$.event.created')})) ELSE '{}' END`;
@@ -50,6 +50,7 @@ export const customerWorkflowCondition = (column: FriendIdentityColumn) => `EXIS
         AND root.subject_id=workflow_steps.subject_id AND root.step_key='__run'
         AND root.process_kind IN ('question_answer','tracked_click')
         AND json_extract(CASE WHEN json_valid(root.input_json) THEN root.input_json ELSE '{}' END,'$.friendId')=?1)
+    OR (workflow_steps.process_kind='booking_stripe_test' AND workflow_steps.subject_id IN (SELECT o.id FROM booking_stripe_test_operations o JOIN restaurant_reservation_payments p ON p.id=o.target_id AND p.line_account_id=o.line_account_id WHERE p.line_account_id=?3 AND p.friend_id=?1))
     OR (workflow_steps.process_kind='research_tap'
       AND json_extract(CASE WHEN json_valid(workflow_steps.subject_id) THEN workflow_steps.subject_id ELSE '[]' END,'$[2]')=?1)
     OR (workflow_steps.process_kind='meet_callback' AND workflow_steps.subject_id IN (

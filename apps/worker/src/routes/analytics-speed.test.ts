@@ -95,4 +95,13 @@ test('飲食店の分析は既存の結果を保ち読み取りをまとめる',
  // 店舗の判定は1回の読み取りにまとめ、分析の写しの入れ替え（消す・入れる）は1回のまとめ書きにする。
  expect(trace).toHaveLength(27);
  expect(trace.filter(x => x.startsWith('batch '))).toEqual(['batch 6', 'batch 2', 'batch 1', 'batch 2', 'batch 4', 'batch 4', 'batch 2']);
+ // 一致がある場合も両方の注意欄へ残る。空配列の追加だけで試験を通さない。
+ raw.exec(`UPDATE rt_reservations SET dining_snapshot_json=json_set(dining_snapshot_json,'$.courseAllergens',json('["卵"]')) WHERE id='r1'`);
+ const matched=await app.request(root+'/analytics?account_id=a&style=restaurant',{}, { DB:db, RESTAURANT_TEST_ENABLED:'true', DEPLOY_ENV:'test' } as Env['Bindings']);
+ expect(matched.status).toBe(200);
+ const matchingBody=await matched.json() as typeof body;
+ const expectedAttention=expected.data.sidebar.attention.map((item:Record<string,unknown>)=>({...item,allergenOverlap:['卵']}));
+ expect(matchingBody.data.sidebar.attention).toEqual(expectedAttention);
+ expect(matchingBody.data.analytics.sidebar.attention).toEqual(expectedAttention);
+
 });

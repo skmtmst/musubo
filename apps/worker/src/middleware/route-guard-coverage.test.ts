@@ -397,8 +397,7 @@ function collectStaffApiClassification(extraRoutes: string[] = []): { all: strin
 const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     // Google 接続の connect/start と同じく店舗管理者以上に限る。
     // Uber Eats のログイン連携の入口。店舗の代理で使えるトークンを得る操作なので
-    // デリバリー受注のうち、店舗の売上と受付そのものを止める4操作は店舗管理者以上に限る。
-    // 担当者が進める受注→準備完了→受け渡しと品切れ設定は auth.ts の対応表に載せている。
+    // デリバリー受注の更新操作はすべて店舗管理者以上に限る（閲覧のみ staff 明示許可）。
     'DELETE /api/ad-platforms/:id',
     'DELETE /api/affiliates/:id',
     'DELETE /api/broadcast-message-assets/:id',
@@ -807,7 +806,11 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/recipes/:id/clone',
     'POST /api/restaurant-test/delivery/intake/resume',
     'POST /api/restaurant-test/delivery/intake/stop',
+    'POST /api/restaurant-test/delivery/menu-items/bulk-sold-out',
+    'POST /api/restaurant-test/delivery/orders/:id/accept',
     'POST /api/restaurant-test/delivery/orders/:id/cancel',
+    'POST /api/restaurant-test/delivery/orders/:id/handed-over',
+    'POST /api/restaurant-test/delivery/orders/:id/ready',
     'POST /api/restaurant-test/delivery/orders/:id/reject',
     'POST /api/restaurant-test/delivery/ubereats/connect/start',
     'POST /api/restaurant-test/delivery/ubereats/connection/check',

@@ -4,7 +4,7 @@
   "description": "musubo の電話の画面（トーク・対応）",
   "lang": "ja",
   "start_url": "/m",
-  "scope": "/m",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f7f7f5",
   "theme_color": "#ffffff",

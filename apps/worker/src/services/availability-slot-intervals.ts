@@ -26,6 +26,7 @@ export interface ComputeSlotsInput {
   busy: BusyInterval[];
   menu: { duration_minutes: number; buffer_after_minutes: number };
   granularityMinutes: number;
+  startOffsetMinutes?: number;
   /** 同時に受けられる件数。省略時は1（従来どおり重ねない） */
   capacity?: number;
 }
@@ -51,7 +52,8 @@ export function computeSlots(input: ComputeSlotsInput): Interval[] {
   for (const w of input.working) {
     const wStart = toMin(w.start);
     const wEnd = toMin(w.end);
-    let t = Math.ceil(wStart / granularity) * granularity;
+    const offset = ((input.startOffsetMinutes ?? 0) % granularity + granularity) % granularity;
+    let t = Math.ceil((wStart - offset) / granularity) * granularity + offset;
     if (t < wStart) t = wStart;
     for (; t + occupy <= wEnd; t += granularity) {
       const slotEnd = t + occupy;

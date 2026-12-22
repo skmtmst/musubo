@@ -45,6 +45,8 @@ export type WorkerBindings = {
     STAGING_COUNT_TOKEN?: string;
     /** 検証環境で明示したときだけランク通知を実送信する。 */
     RANK_NOTICE_STAGING_DELIVERY_ENABLED?: string;
+    /** 検証環境で明示したときだけ EC 自動 LINE を実送信する。 */
+    EC_AUTO_LINE_LIVE_SEND_ENABLED?: string;
     /** 明示したときだけ A/B の本送信を始める。既定では止める。 */
     AB_LIVE_DELIVERY_ENABLED?: string;
     /** 検証環境専用とし、外部送信の停止と対象の識別を必須にする。 */
@@ -108,6 +110,8 @@ export type WorkerBindings = {
     /** Stripe Webhook署名キー。未設定時はStripe受信ルートだけ503で拒否する。 */
     STRIPE_WEBHOOK_SECRET?: string;
     BOOKING_STRIPE_TEST_SECRET_KEY?: string;
+    BOOKING_STRIPE_TEST_ENABLED?: string;
+    BOOKING_STRIPE_TEST_RETURN_ORIGIN?: string;
     BOOKING_STRIPE_TEST_CLIENT_ID?: string;
     BOOKING_STRIPE_CONNECT_REDIRECT_URI?: string;
     /** 統括のバナー生成（OpenAI 画像生成）。未設定時は生成だけ503で断る。 */
