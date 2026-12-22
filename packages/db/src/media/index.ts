@@ -16,6 +16,7 @@ export {
   restoreMedia,
 } from './definitions.js';
 export {
+  ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL,
   MEDIA_KINDS,
   type MediaKind,
   MEDIA_REF_KINDS,

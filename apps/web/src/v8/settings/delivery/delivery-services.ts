@@ -1,4 +1,5 @@
 import { knownValue } from '@/lib/known-value'
+import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 import type { StatusBadgeTone } from '@/components/shared/status-badge'
 import type { UberConnection, UberConnectionData, UberConnectionStatus } from '@/lib/restaurant-delivery-api'
 
@@ -77,7 +78,7 @@ export const SERVICES: DeliveryService[] = [
   {
     id: 'uber',
     name: 'Uber Eats',
-    sub: 'Uber Eats への接続を設定します。注文の連携は受注画面で確認します',
+    sub: `Uber Eats への接続を設定します。注文の連携は現在${PREPARING_WORD}です`,
     connect: 'login',
     guide:
       'ボタンを押すと Uber Eats のログイン画面が開きます。ふだんお使いの Uber Eats のIDでログインし、「許可」を押してください。そのあと、つなぐお店を選ぶ画面に戻ります。',

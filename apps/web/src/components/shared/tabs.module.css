@@ -200,7 +200,7 @@
   align-items: flex-start; padding-bottom: 0; line-height: var(--tpl-tabs-text-lh);
 }
 
-.list[data-wrap='true'] { min-width: 0; max-width: 100%; }
+:root .list[data-wrap='true'] { min-width: 0; max-width: 100%; height: auto; min-height: var(--tpl-tabs-h); }
 .list[data-wrap='true'] .items { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 
 /* ：形の指定にかかわらず36px。滑る下線の動きは保つ。 */

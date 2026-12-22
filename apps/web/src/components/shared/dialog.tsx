@@ -40,6 +40,8 @@ export type DialogProps = {
   designTop?: number
   /** 指定した上位置を含めて窓を画面内に収め、本文だけをスクロールする。 */
   fitViewport?: boolean
+  /** 電話でも使う設定窓の入力文字と押せる範囲を確保する。 */
+  mobileControls?: boolean
   /** 大きな2列の窓を、PCでは左右の影を含めて画面内に収める。 */
   fitInlineShadow?: boolean
   /**
@@ -101,6 +103,8 @@ export type DialogProps = {
   descriptionBand?: 'warning' | 'danger'
   /** 入力の誤りがある欄など、開いた窓のフォーカス先。省けば従来どおり。 */
   initialFocusId?: string
+  /** 表示済みの見本を同じDOMのまま拡大する。閉じている間は本文として表示する。 */
+  inlinePreview?: boolean
   /** 保存する内容を持たない操作見本。見本内の入力を閉じる際に破棄確認しない。 */
   preview?: boolean
   dirty?: boolean
@@ -168,6 +172,7 @@ export default function Dialog({
   open,
   contentLayout,
   fitInlineShadow = false,
+  mobileControls = false,
   size = 'medium',
   designWidth,
   exactDesignWidth = false,
@@ -233,6 +238,7 @@ export default function Dialog({
   footerAlign,
   headerDivider,
   designFooterGap,
+  inlinePreview = false,
 }: DialogProps) {
   const [automaticBusy, setAutomaticBusy] = useState(false)
   const [automaticError, setAutomaticError] = useState('')
@@ -277,10 +283,24 @@ export default function Dialog({
   const motion = useStepMotion(Boolean(steps) && open && mounted, stepKey ?? (React.isValidElement<{ currentKey?: string | number }>(steps) ? steps.props.currentKey : undefined))
   /* ★V8 仕上げ（M10）：閉じるときは逆再生してから外す（v8 のみ）。 */
   const leaving = useV8Leave(open)
+  const inlineDialog = useRef<HTMLDialogElement>(null)
+  const inlineOpener = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!inlinePreview) return
+    const dialog = inlineDialog.current
+    if (!dialog) return
+    if (open && !dialog.open) {
+      inlineOpener.current = document.activeElement as HTMLElement | null
+      dialog.showModal()
+    } else if (!open && !leaving && dialog.open) {
+      dialog.close()
+      inlineOpener.current?.focus({ preventScroll: true })
+    }
+  }, [inlinePreview, open, leaving])
   // フォーカス制御はportalの準備後に開始し、イベント時のrefを読む。
   const cancelRef = useRef<HTMLButtonElement>(null)
   const panelRef = useOverlayFocus(
-    open && modal && mounted,
+    open && modal && mounted && !inlinePreview,
     discard.requestClose,
     busy,
     // 主が取消の窓は、開いた直後の標的を主のボタンへ寄せる。Enter を押しても
@@ -303,7 +323,7 @@ export default function Dialog({
 
   // 最初の描画前にportalへ移す。利用者が触れた入力DOMは入れ替えない。
   useLayoutEffect(() => setMounted(true), [])
-  if (!open && !leaving) return null
+  if (!open && !leaving && !inlinePreview) return null
 
   const shownHeaderIcon = headerIcon ?? (!titleIcon && !designHeaderHeight ? <PanelsTopLeft /> : null)
   const titleNode = (
@@ -331,8 +351,8 @@ export default function Dialog({
       onInputCapture={formInput.onChangeCapture} onInput={formInput.onChange} onChange={formInput.onChange}
       onClickCapture={(event) => { formInput.onClickCapture(event); captureOverlayClose(event, isDirty || busy, discard.requestClose) }}
       className={`${styles.panel} ${styles.standardPanel} ${confirmation ? styles.confirmationPanel : ''} ${confirmationSizeClass}`}
-      role={suppliedRole ?? (tone === 'destructive' ? 'alertdialog' : 'dialog')}
-      aria-modal={modal || undefined}
+      role={inlinePreview && !open && !leaving ? undefined : suppliedRole ?? (tone === 'destructive' ? 'alertdialog' : 'dialog')}
+      aria-modal={modal && (!inlinePreview || open || leaving) || undefined}
       aria-label={fullscreen ? title : undefined}
       aria-labelledby={fullscreen ? undefined : titleId}
       aria-describedby={description ? descriptionId : undefined}
@@ -341,6 +361,7 @@ export default function Dialog({
       data-title-content={titleContent != null || undefined}
       data-closing={leaving || undefined}
       data-size={size}
+      data-mobile-controls={mobileControls || undefined}
       data-design-layout={designLayout}
       data-plain-close={plainCloseButton || undefined}
       data-confirm-first={confirmFirst || undefined}
@@ -373,7 +394,7 @@ export default function Dialog({
       data-design-node={tone === 'destructive' ? 'H2S1T4' : 'J6x4Q'}
     >
       {fullscreen ? null : (
-        <div className={styles.headerRow}>
+        <div className={styles.headerRow} hidden={inlinePreview && !open && !leaving}>
           <div className={styles.headerContent}>
             {descriptionBand === 'danger' ? heading : (tone === 'destructive' && !confirmation) || descriptionBand === 'warning' ? <Notice tone={descriptionBand === 'warning' ? 'warn' : 'danger'} statusWord={false} icon={null} role="presentation" data-qa-dialog-callout>{heading}</Notice> : heading}
           </div>
@@ -449,6 +470,7 @@ export default function Dialog({
       {panel}
     </div>
   )
+  if (inlinePreview) return <OverlayDepthContext.Provider value={depth + 1}>{discardDialog}<dialog ref={inlineDialog} role="presentation" style={!open && !leaving ? { display: 'contents' } : undefined} className={styles.inlinePreview} data-inline={!open && !leaving || undefined} onCancel={event => { event.preventDefault(); discard.requestClose() }}>{overlay}</dialog></OverlayDepthContext.Provider>
   return <OverlayDepthContext.Provider value={depth + 1}>{discardDialog}{mounted && typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay}</OverlayDepthContext.Provider>
 }
 

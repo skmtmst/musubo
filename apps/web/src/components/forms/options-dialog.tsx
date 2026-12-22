@@ -170,7 +170,7 @@ export default function OptionsDialog({
 }
 
 function OptionCard({ checked, onChange, label, note }: { checked: boolean; onChange: (next: boolean) => void; label: string; note: string }) {
-  return <Checkbox checked={checked} onCheckedChange={onChange} description={note} className="rounded-control border border-hairline p-3">{label}</Checkbox>
+  return <span className="border-hairline rounded-control inline-flex flex-col border p-3 align-top"><Checkbox checked={checked} onCheckedChange={onChange} description={note}>{label}</Checkbox></span>
 }
 
 function FieldLine({ label, children }: { label: string; children: React.ReactNode }) {

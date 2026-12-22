@@ -153,7 +153,7 @@ describe('V8 仮押さえ・日付・来店履歴', () => {
     expect((await request(endpoint, { ...hold, allergies: [{ kind: 'option', value: '未知の候補' }] })).status).toBe(400);
     expect((await request(endpoint, { ...hold, allergyNote:'乳', allergies:[{kind:'option',value:'卵'}] })).status).toBe(400);
     testDb.raw.exec("INSERT INTO staff_members(id,name,role,api_key,account_scope,tenant_id) VALUES('operator','担当者','staff','operator-key','accounts','00000000-0000-4000-8000-000000000001'); INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('operator','account-2',datetime('now'));");
-    authMocks.getStaffByApiKey.mockResolvedValue({ id:'operator', name:'担当者', role:'staff', access_level:'full', permission_keys:'[]', assigned_line_account_id:null, can_access_descendant_accounts:0 });
+    authMocks.getStaffByApiKey.mockResolvedValue({ id:'operator', name:'担当者', role:'staff', access_level:'full', permission_keys:'["/restaurant-test/reservations"]', assigned_line_account_id:null, can_access_descendant_accounts:0 });
     const scoped = '/api/restaurant-test/reservations/holds?account_id=account-2';
     expect((await requestAs(scoped, 'operator-key', { ...hold, storeId:'store-yokohama', allergies: [{ kind: 'other', value: 'キウイ' }] })).status).toBe(400);
   });

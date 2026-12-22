@@ -216,12 +216,11 @@ export default function InboxFilterPanel({
             </div>
           </details>
 
-          <Checkbox
+          <span className="border-hairline inline-flex flex-col border-t pt-3 align-top"><Checkbox
             checked={value.unreadOnly}
             onCheckedChange={(checked) => set({ unreadOnly: checked })}
             aria-label="未読だけ表示"
-            className="border-hairline border-t pt-3"
-          >未読だけ表示</Checkbox>
+          >未読だけ表示</Checkbox></span>
           {auxiliaryActions ? <div className="flex items-center justify-center gap-2">{auxiliaryActions}</div> : null}
         </div>
 

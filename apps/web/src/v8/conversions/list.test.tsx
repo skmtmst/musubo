@@ -109,7 +109,7 @@ beforeEach(() => {
   push.mockReset()
   search.value = ''
   calls.length = 0
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
     calls.push(`${init?.method ?? 'GET'} ${url.pathname}`)
     if (url.pathname === '/api/conversions/definitions') {
@@ -125,7 +125,7 @@ beforeEach(() => {
       return json({ success: true, data: { definition: { ...items[0], version: 3 }, usages: [], eventCount: 52, canDelete: false, stopImpact: { affectedUsageCount: 2, preservesPastEvents: true, preservesUsages: true }, replacementCandidates: [] } })
     }
     return json({ success: true, data: null })
-  })
+  }))
 })
 
 afterEach(() => {
@@ -139,7 +139,7 @@ describe('V8 コンバージョンの一覧', () => {
   it('並びの3択を受け口へ渡し、名前の検索で表示を絞る', async () => {
     const base = globalThis.fetch
     const sorts: Array<string | null> = []
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname !== '/api/conversions/definitions') return base(input, init)
       sorts.push(url.searchParams.get('sort'))
@@ -148,7 +148,7 @@ describe('V8 コンバージョンの一覧', () => {
       const query = url.searchParams.get('q') ?? ''
       const matched = body.data.items.filter((point: { name: string }) => point.name.includes(query))
       return json({ ...body, data: { ...body.data, items: matched, pagination: { ...body.data.pagination, total: matched.length } } })
-    })
+    }))
     await mount()
     expect(sorts[0]).toBe('count_desc')
     fireEvent.click(screen.getByRole('button', { name: '並び' }))
@@ -186,12 +186,12 @@ describe('V8 コンバージョンの一覧', () => {
   it('一覧の読み込みが失敗しても空とは扱わず、読み直すと成果地点を表示する', async () => {
     const base = globalThis.fetch
     let failed = true
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (failed && new URL(String(input)).pathname === '/api/conversions/definitions') {
         return json({ success: false, error: 'unavailable' }, 503)
       }
       return base(input, init)
-    })
+    }))
     await mount()
     expect(screen.getByText('成果地点を読み込めませんでした')).toBeTruthy()
     expect(screen.queryByText('まだ成果地点がありません')).toBeNull()
@@ -282,7 +282,7 @@ describe('V8 コンバージョンの一覧', () => {
 
   it('下書きと停止中が混じるとき、それぞれの数を帯と絞り込みに表示する', async () => {
     const base = fetch
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const response = await base(input, init)
       if (new URL(String(input)).pathname !== '/api/conversions/definitions') return response
       const body = await response.json()
@@ -290,7 +290,7 @@ describe('V8 コンバージョンの一覧', () => {
       body.data.stateCounts.draft = 1
       body.data.pagination.total = 3
       return json(body)
-    })
+    }))
     await mount()
     expect(screen.getByText('有効 1・下書き 1・停止中 1')).toBeTruthy()
     expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: '下書き 1' })).toBeTruthy()
@@ -309,14 +309,14 @@ describe('V8 コンバージョンの一覧', () => {
   it('受け口を止めると押した瞬間に「止まっています」になり、保存に失敗したら元に戻す（触り心地 5 回目）', async () => {
     let finish: (response: Response) => void = () => {}
     const base = globalThis.fetch
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname.endsWith('/ingest-disable')) {
         calls.push(`${init?.method ?? 'GET'} ${url.pathname}`)
         return new Promise<Response>((resolve) => { finish = resolve })
       }
       return base(input, init)
-    })
+    }))
     await mount()
     fireEvent.click(screen.getByText('商品を買った'))
     await flush()
@@ -413,7 +413,7 @@ describe('V8 コンバージョンの一覧', () => {
 /* 口の返事を1つだけ差し替える（ほかは上の既定のまま）。 */
 function overrideFetch(handler: (url: URL, init?: RequestInit) => Promise<Response> | Response | null) {
   const base = globalThis.fetch
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
     const response = await handler(url, init)
     if (response) {
@@ -421,7 +421,7 @@ function overrideFetch(handler: (url: URL, init?: RequestInit) => Promise<Respon
       return response
     }
     return base(input, init)
-  })
+  }))
 }
 
 const listBody = (list: unknown[], pagination: Record<string, unknown> = {}) => ({

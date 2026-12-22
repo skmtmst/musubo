@@ -27,7 +27,7 @@ it('7曜日を設定のスイッチで切り替え、休みと開ける時間を
   saveSettings.mockClear()
   const settings = { version: 3, timeZone: 'Asia/Tokyo', bookingWindowDays: 30, cutoffMinutesBefore: 60, businessHoursConfigured: true, exceptions: [], businessHours: [{ weekday: 1, intervals: [{ start: '09:00', end: '18:00', capacity: 1 }] }] } as unknown as BookingSettings
   saveSettings.mockResolvedValue({ success: true, data: settings })
-  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ success: true, data: [], staff: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: [], staff: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
   const props = { accountId: 'a', settings, settingsStatus: 'ready' as const, settingsError: null, resources: [], resourcesStatus: 'ready' as const, resourcesError: null, canEdit: true, menus: [], onSaved: () => {}, onReload: () => {}, onResourceSaved: () => {}, onResourceCreated: () => {}, onResourceDeleted: () => {}, onResourcesRetry: () => {} }
   const { rerender } = render(<HoursTabV8 {...props} />)
   expect(screen.queryByText('1〜1000')).toBeNull()
@@ -52,7 +52,7 @@ it('7曜日を設定のスイッチで切り替え、休みと開ける時間を
 
 it('行の注記を畳んでも受付数の範囲外を保存せず、欄へ理由をつなぐ', async () => {
   const settings = { version: 3, businessHoursConfigured: true, exceptions: [], businessHours: [{ weekday: 1, intervals: [{ start: '09:00', end: '18:00', capacity: 1 }] }] } as unknown as BookingSettings
-  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ success: true, data: [], staff: [] }), { headers: { 'Content-Type': 'application/json' } }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: [], staff: [] }), { headers: { 'Content-Type': 'application/json' } })))
   render(<HoursTabV8 accountId="a" settings={settings} settingsStatus="ready" settingsError={null} resources={[]} resourcesStatus="ready" resourcesError={null} canEdit menus={[]} onSaved={() => {}} onReload={() => {}} onResourceSaved={() => {}} onResourceCreated={() => {}} onResourceDeleted={() => {}} onResourcesRetry={() => {}} />)
   const capacity = screen.getByLabelText('月曜日の同時受付数（1区間目）')
   fireEvent.change(capacity, { target: { value: '1001' } })
@@ -67,7 +67,7 @@ it('月曜の1区間目が逆さまなら送らず、開始・終了の欄を赤
     version: 3, timeZone: 'Asia/Tokyo', bookingWindowDays: 30, cutoffMinutesBefore: 60, businessHoursConfigured: true, exceptions: [],
     businessHours: [{ weekday: 1, intervals: [{ start: '18:00', end: '09:00', capacity: 1 }] }],
   } as unknown as BookingSettings
-  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ success: true, data: [], staff: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: [], staff: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
   render(<HoursTabV8 accountId="a" settings={settings} settingsStatus="ready" settingsError={null} resources={[]} resourcesStatus="ready" resourcesError={null} canEdit menus={[]} onSaved={() => {}} onReload={() => {}} onResourceSaved={() => {}} onResourceCreated={() => {}} onResourceDeleted={() => {}} onResourcesRetry={() => {}} />)
   await act(async () => { tab.onSave!() })
   await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
@@ -87,7 +87,7 @@ it('複数曜日へ確認後だけ写し、休みと元の値を保ち、保存�
     { weekday: 3, intervals: [{ start: '10:00', end: '11:00', capacity: 1 }] },
   ] } as unknown as BookingSettings
   saveSettings.mockResolvedValue({ success: true, data: settings })
-  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ success: true, data: [], staff: [] }), { headers: { 'Content-Type': 'application/json' } }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: [], staff: [] }), { headers: { 'Content-Type': 'application/json' } })))
   render(<HoursTabV8 accountId="a" settings={settings} settingsStatus="ready" settingsError={null} resources={[]} resourcesStatus="ready" resourcesError={null} canEdit menus={[]} onSaved={() => {}} onReload={() => {}} onResourceSaved={() => {}} onResourceCreated={() => {}} onResourceDeleted={() => {}} onResourcesRetry={() => {}} />)
   fireEvent.click(screen.getByRole('button', { name: '月曜日の時間をほかの曜日に写す' }))
   expect(screen.queryByRole('checkbox', { name: '日曜日', exact: true })).toBeNull()

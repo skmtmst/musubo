@@ -288,6 +288,21 @@ test('比較する19表の列は、内容か理由付きの除外へ漏れなく
  }
 })
 
+test.each([
+ ['templates','sender_id'],['templates','sender_snapshot_json'],
+ ['templates','draft_sender_id'],['templates','draft_sender_snapshot_json'],
+ ['template_versions','sender_id'],['template_versions','sender_snapshot_json'],
+])('店が変更した送り手を内容の変更として検出する: %s.%s',async(table,column)=>{
+ await set([await catalog('template',message())]);
+ await initializeAccountStyle(sql.db,'a','t','admin','standard',{bucket,publicBaseUrl:'https://worker.test'});
+ const {id}=sql.raw.prepare("SELECT id FROM templates WHERE line_account_id='a'").get() as {id:string};
+ sql.raw.prepare("INSERT INTO template_versions(id,template_id,version_number,message_type,message_content) VALUES('sender-version',?,1,'text','本文')").run(id);
+ sql.raw.exec("INSERT INTO line_senders(id,account_id,name,visibility,created_by,updated_at,idempotency_key,request_json) VALUES('sender','a','店長','all','owner','now','sender','{}')");
+ const before=await catalogResourceSnapshot(sql.db,'a','template',id);
+ sql.raw.prepare(`UPDATE ${table} SET ${column}=?`).run(column.endsWith('_json')?'{"name":"店長"}':'sender');
+ expect(await catalogResourceSnapshot(sql.db,'a','template',id)).not.toBe(before);
+});
+
 
 test('結果のない事前確認が期限切れでも、再試行で作り直して戻れる',async()=>{
  const choice=await catalog('tag',tag());await set([choice])

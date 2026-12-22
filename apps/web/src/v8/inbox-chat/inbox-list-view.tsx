@@ -1,4 +1,5 @@
 'use client'
+import { useRelativeClock } from './use-relative-clock'
 import { SAVED_VIEWS_LOAD_ERROR } from './use-inbox-saved-views'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { formatNumber } from '@/lib/format'
@@ -122,14 +123,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
   const filterButtonRef = useRef<HTMLButtonElement>(null)
   const sortButtonRef = useRef<HTMLButtonElement>(null)
   const savedSearchRef = useRef<HTMLDivElement>(null)
-  const [, setClock] = useState(() => Date.now())
-  const clock = Date.now()
-  useEffect(() => {
-    const refreshClock = () => { if (document.visibilityState === 'visible') setClock(Date.now()) }
-    const timer = window.setInterval(refreshClock, 60_000)
-    document.addEventListener('visibilitychange', refreshClock)
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refreshClock) }
-  }, [])
+  const clock = useRelativeClock()
   useEffect(() => {
     if (!savedViewsOpen) return
     const onKeyDown = (event: KeyboardEvent) => {

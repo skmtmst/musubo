@@ -78,25 +78,41 @@ export async function closurePreview(db:D1Database,input:RestaurantClosureInput,
  return {reservations:results,contactedCount:results.filter(r=>r.contacted).length,waitlistCount:waiting?.count??0,conflicts};
 }
 /** 空き照会・手動の自動配席・待機登録で共通。予約で埋まっていても閉じていない卓は候補に残せる。 */
+export async function seatTableAvailability(db:D1Database,storeId:string,startsAt:string,endsAt:string,guestCount:number,excludeReservationId='') {
+ const [closed,rows]=await Promise.all([
+  closuresForRange(db,storeId,startsAt,endsAt),
+  db.prepare(`SELECT t.id,t.label,t.seat_type AS seatType,t.min_capacity AS minCapacity,t.max_capacity AS maxCapacity,t.join_group,t.is_active,
+    (NOT EXISTS(SELECT 1 FROM rt_reservations r JOIN rt_reservation_table_links l ON l.reservation_id=r.id
+      WHERE r.store_id=t.store_id AND r.id<>? AND l.table_id=t.id AND r.status NOT IN ('cancelled','no_show') AND r.departed_at IS NULL
+      AND (r.status<>'pending' OR r.hold_expires_at IS NULL OR julianday(r.hold_expires_at)>julianday('now'))
+      AND julianday(r.starts_at)<julianday(?) AND julianday(r.ends_at)>julianday(?))
+    AND NOT EXISTS(SELECT 1 FROM rt_seat_waitlist w JOIN rt_seat_waitlist_table_links l ON l.waitlist_id=w.id
+      WHERE w.store_id=t.store_id AND l.table_id=t.id AND w.status='invited' AND julianday(w.hold_expires_at)>julianday('now')
+      AND julianday(w.starts_at)<julianday(?) AND julianday(COALESCE(w.ends_at,datetime(w.starts_at,'+120 minutes')))>julianday(?))) AS available
+    FROM rt_tables t WHERE t.store_id=? ORDER BY t.max_capacity,t.id`)
+    .bind(excludeReservationId,endsAt,startsAt,endsAt,startsAt,storeId)
+    .all<RestaurantSeatAvailability['tables'][number]&{join_group:string|null;is_active:number;available:number}>(),
+ ]);
+ const eligible=rows.results.filter(table=>table.is_active===1&&!closed.some(closure=>closureAffectsTable(closure,table.id)));
+ const available=eligible.filter(table=>table.available===1);
+ const candidates=(open:typeof eligible):RestaurantSeatAvailability['tables']=>{
+  const result:Array<(typeof eligible)[number]&{tableIds?:string[]}>=open.filter(table=>table.minCapacity<=guestCount&&table.maxCapacity>=guestCount);
+  const groups=new Set(open.map(table=>table.join_group).filter(Boolean));
+  for(const group of groups) {
+   const members=open.filter(table=>table.join_group===group);
+   if(members.length<2||rows.results.some(table=>table.join_group===group&&!members.some(member=>member.id===table.id)))continue;
+   const min=members.reduce((sum,table)=>sum+table.minCapacity,0),max=members.reduce((sum,table)=>sum+table.maxCapacity,0);
+   if(guestCount>=min&&guestCount<=max&&members.every(table=>table.maxCapacity<guestCount))result.push({...members[0],
+     tableIds:members.map(table=>table.id),label:members.map(table=>table.label).join('＋'),minCapacity:min,maxCapacity:max});
+  }
+  return result.sort((a,b)=>a.maxCapacity-b.maxCapacity||a.id.localeCompare(b.id)).map(({is_active,available,...table})=>table);
+ };
+ return {closures:closed,tables:rows.results,eligible:candidates(eligible),available:candidates(available)};
+}
+
 export async function openSeatTables(db:D1Database,storeId:string,startsAt:string,endsAt:string,guestCount:number,ignoreReservations=false,excludeReservationId=''):Promise<RestaurantSeatAvailability['tables']> {
- const closed=await closuresForRange(db,storeId,startsAt,endsAt);
- const tables=(await db.prepare(`SELECT t.id,t.label,t.seat_type AS seatType,t.min_capacity AS minCapacity,t.max_capacity AS maxCapacity,t.join_group FROM rt_tables t
- WHERE t.store_id=? AND t.is_active=1
- AND (?=1 OR (NOT EXISTS(SELECT 1 FROM rt_reservations r JOIN rt_reservation_table_links l ON l.reservation_id=r.id WHERE r.store_id=t.store_id AND r.id<>? AND l.table_id=t.id AND r.status NOT IN ('cancelled','no_show') AND r.departed_at IS NULL
- AND (r.status<>'pending' OR r.hold_expires_at IS NULL OR julianday(r.hold_expires_at)>julianday('now')) AND julianday(r.starts_at)<julianday(?) AND julianday(r.ends_at)>julianday(?))
- AND NOT EXISTS(SELECT 1 FROM rt_seat_waitlist w JOIN rt_seat_waitlist_table_links l ON l.waitlist_id=w.id WHERE w.store_id=t.store_id AND l.table_id=t.id AND w.status='invited' AND julianday(w.hold_expires_at)>julianday('now')
- AND julianday(w.starts_at)<julianday(?) AND julianday(COALESCE(w.ends_at,datetime(w.starts_at,'+120 minutes')))>julianday(?)))) ORDER BY t.max_capacity,t.id`)
- .bind(storeId,Number(ignoreReservations),excludeReservationId,endsAt,startsAt,endsAt,startsAt).all<RestaurantSeatAvailability['tables'][number]&{join_group:string|null}>()).results;
- const open=tables.filter(t=>!closed.some(r=>closureAffectsTable(r,t.id)));
- const candidates:RestaurantSeatAvailability['tables']=open.filter(t=>t.minCapacity<=guestCount&&t.maxCapacity>=guestCount);
- const groups=new Set(open.map(t=>t.join_group).filter(Boolean));
- // 全構成卓が空いている組だけ。片方が塞がれた組を縮めて使わない。
- const all=(await db.prepare('SELECT id,join_group,is_active FROM rt_tables WHERE store_id=?').bind(storeId).all<{id:string;join_group:string|null;is_active:number}>()).results;
- for(const group of groups){const members=open.filter(t=>t.join_group===group);
- if(members.length<2||all.filter(t=>t.join_group===group).some(t=>!members.some(m=>m.id===t.id)))continue;
- const min=members.reduce((n,t)=>n+t.minCapacity,0),max=members.reduce((n,t)=>n+t.maxCapacity,0);
- if(guestCount>=min&&guestCount<=max&&members.every(t=>t.maxCapacity<guestCount))candidates.push({...members[0],tableIds:members.map(t=>t.id),label:members.map(t=>t.label).join('＋'),minCapacity:min,maxCapacity:max});}
- return candidates.sort((a,b)=>a.maxCapacity-b.maxCapacity||a.id.localeCompare(b.id));
+ const snapshot=await seatTableAvailability(db,storeId,startsAt,endsAt,guestCount,excludeReservationId);
+ return ignoreReservations?snapshot.eligible:snapshot.available;
 }
 
 /** カレンダーの時間セルごとに照会せず、席の使用状況を一度だけ取得する。 */

@@ -2,6 +2,7 @@
 import { DetailContent, DetailField, DetailSection, DetailSectionTitle } from '@/components/shared/detail-content'
 
 import PeriodPicker from '@/components/shared/period-picker'
+import EntitySelect from '@/components/shared/entity-select'
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import { Download } from 'lucide-react'
@@ -33,6 +34,7 @@ import { readSessionSnapshot } from '@/lib/session-snapshot'
 import type { AccountWithStats } from '@/contexts/account-context'
 import { columnsWithDiff, coverageLabel, diffCount, diffCountLabel, diffCountShortLabel, diffTitle, formatDiff, formatMetric, METRICS, diffTone, sameAsAverage, worseCount, type MetricDef, type StoreAverage } from './metrics'
 import styles from './list.module.css'
+import { useStorePools, comparisonExportLock } from './use-store-pools'
 import { formatNumber } from '@/lib/format'
 import { EmptyCell } from '@/components/shared/empty-value'
 import { notifyToast } from '@/components/shared/toast'
@@ -43,7 +45,7 @@ import { columnPreferenceKey, readColumnPreference } from './column-preference'
  * ★V8 統括「店の比較」（G7-1 `W4fI7A`）。行＝店、列＝7つの数。
  * 各マスに値と平均との差の札（良い＝緑・悪い＝赤）。行を押すと右の引き出し（G7-2 `z0fSYt`）。
  * 「違いだけ表示」（?diffOnly=1）は全店の平均と同じ数を隠す。表は全部の店で同じ列、引き出しは同じ数の行。CSV は切り替えに関係なく全部の列。
- * CSV は書き出しの口（頼む→待つ→受け取る）につないだ。「店の組」の絞り込みは口がまだ無いので、形を残して共通の準備中の窓を出す。
+ * CSV は書き出しの口（頼む→待つ→受け取る）につないだ。店の組は既存プールで絞り、取得と CSV に同じ条件を渡す。
  */
 
 type Status = 'loading' | 'ready' | 'error'
@@ -57,8 +59,6 @@ const COMPARE_OPTIONS = [
 /** 集計は毎朝 4 時半から、前の日の分まで（Worker の店の比較の集計と同じ時刻）。 */
 const SNAPSHOT_TIME = '毎朝 4 時半'
 const NOT_COMPUTED = `まだ集計していません（${SNAPSHOT_TIME}から、前の日の分まで集計します）`
-/** 「N つが違う」の基準。違いは比べる相手の選択に関係なく全店の平均と比べる。 */
-const DIFF_BASE = '全店の平均と比べて'
 
 function rangeLabel(from: string, to: string): string {
   const f = (v: string) => `${Number(v.slice(5, 7))}/${Number(v.slice(8, 10))}`
@@ -80,6 +80,10 @@ export default function StoreComparisonList() {
   const [checkingId, setCheckingId] = useState<string | null>(null)
   const [checkFailed, setCheckFailed] = useState<string | null>(null)
   const [days, setDays] = useState(30)
+  const [poolId, setPoolId] = useState('')
+  const poolList = useStorePools()
+  const averageLabel = poolId ? '選んだ組の平均' : '全店の平均'
+
   const [compare, setCompare] = useState<'previous' | 'average'>('previous')
   /* 初期は予約の少ない順（G7 §2-1）。 */
   const [sort, setSort] = useState<MetricDef['key']>('bookings')
@@ -89,6 +93,7 @@ export default function StoreComparisonList() {
   const [status, setStatus] = useState<Status>('loading')
   const loadSequence = useRef(0)
   const [error, setError] = useState<unknown>(null)
+  const exportLock = comparisonExportLock(error, !!readSessionSnapshot()?.impersonation)
   const [data, setData] = useState<StoreComparisonResult | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
@@ -113,9 +118,10 @@ export default function StoreComparisonList() {
     const sequence = ++loadSequence.current
     setStatus('loading')
     try {
-      const response = await storeComparisonApi.get({ from: period.from, to: period.to, compare, sort, order, page, pageSize })
+      const response = await storeComparisonApi.get({ from: period.from, to: period.to, compare, sort, order, page, pageSize, ...(poolId ? { poolId } : {}) })
       if (!response.success) throw new Error('store_comparison_failed')
       if (sequence !== loadSequence.current) return
+      setError(null)
       setData(response.data)
       setStatus('ready')
     } catch (reason) {
@@ -123,16 +129,17 @@ export default function StoreComparisonList() {
       setError(reason)
       setStatus('error')
     }
-  }, [period.from, period.to, compare, sort, order, page, pageSize])
+  }, [period.from, period.to, compare, sort, order, page, pageSize, poolId])
 
   useEffect(() => { void load() }, [load])
 
   /* CSV：書き出しを頼み、できるまで待ってから受け取る（今の並び・期間・比べる相手のまま）。 */
   const exportCsv = async () => {
+    if (exportLock || exporting || status !== 'ready') return
     setExporting(true)
     setNotice('')
     try {
-      const started = await storeComparisonApi.export({ from: period.from, to: period.to, compare, sort, order }, crypto.randomUUID())
+      const started = await storeComparisonApi.export({ from: period.from, to: period.to, compare, sort, order, ...(poolId ? { poolId } : {}) }, crypto.randomUUID())
       if (!started.success) throw new Error('export_failed')
       for (let attempt = 0; attempt < 30; attempt += 1) {
         const status = await storeComparisonApi.exportStatus(started.data.id)
@@ -199,13 +206,14 @@ export default function StoreComparisonList() {
     <ListToolbar
       filters={<>
         <PeriodPicker days={days} onChange={(value) => { setPage(1); setDays(Number(value)) }} />
-        <Select aria-label="比べる相手" value={compare} options={COMPARE_OPTIONS} onChange={(value) => { setPage(1); setCompare(value as 'previous' | 'average') }} />
+        <Select aria-label="比べる相手" value={compare} options={COMPARE_OPTIONS.map(option => option.value === 'average' ? { ...option, label: `比べる相手：${averageLabel}` } : option)} onChange={(value) => { setPage(1); setCompare(value as 'previous' | 'average') }} />
+        {poolList.status !== 'ready' || poolList.pools.length > 0 ? <EntitySelect noun="店の組" aria-label="店の組" value={poolId} lockedReason={comparisonExportLock(error, false)} options={[{ value: '', label: '店の組：すべて' }, ...poolList.pools.map(pool => ({ value: pool.id, label: `店の組：${pool.name}` }))]} disabled={poolList.status !== 'ready' || poolList.pools.length === 0} onChange={value => { if (value === poolId) return; setPage(1); setOpenId(null); setData(null); setStatus('loading'); setPoolId(value) }} /> : null}
         <DiffOnlyToggle checked={diffOnly} onChange={setDiffOnly} />
       </>}
       trailing={<>
         <Button variant="secondary" onClick={() => setColumnsOpen(true)}>表示する列</Button>
         <PageSizeSelect value={pageSize} onChange={(next) => { setPage(1); setPageSize(next as 10 | 20 | 50) }} />
-        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => void exportCsv()} busy={exporting} disabled={exporting}>CSVで書き出す</Button>
+        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => void exportCsv()} lockedReason={exportLock} busy={exporting} disabled={exporting || status !== 'ready'}>CSVで書き出す</Button>
       </>}
     />
   )
@@ -215,9 +223,9 @@ export default function StoreComparisonList() {
   ) : status === 'error' ? (
     <ListState kind="error" error={error} onRetry={() => load()} />
   ) : !data || data.rows.length === 0 ? (
-    <ListState kind="empty" emptyPreset="readonly" title="比べる店がまだありません" description="統括に店が入ると、ここで数を並べて見られます。" />
+    <ListState kind="empty" emptyPreset="readonly" title="比べる店がまだありません" description={poolId ? '選んだ店の組に、比較できる店がありません。店の組を変更してください。' : '統括に店が入ると、ここで数を並べて見られます。'} />
   ) : columns.length === 0 ? (
-    <ListState kind="empty" emptyPreset="filtered" title={matchingColumns.length === 0 ? '全店の平均と違う数はありません' : '表示する列に、全店の平均と違う数はありません'} description={matchingColumns.length === 0 ? 'どの店も、7 つの数が全店の平均と同じです。' : '列を変更するか、違いだけ表示を解除してください。'} action={<Button variant="secondary" onClick={() => setDiffOnly(false)}>すべて表示</Button>} />
+    <ListState kind="empty" emptyPreset="filtered" title={matchingColumns.length === 0 ? `${averageLabel}と違う数はありません` : `表示する列に、${averageLabel}と違う数はありません`} description={matchingColumns.length === 0 ? `どの店も、7 つの数が${averageLabel}と同じです。` : '列を変更するか、違いだけ表示を解除してください。'} action={<Button variant="secondary" onClick={() => setDiffOnly(false)}>すべて表示</Button>} />
   ) : (
     <>
     <ListPageSection>
@@ -241,7 +249,7 @@ export default function StoreComparisonList() {
                   <Td grow>
                     <span className={styles.storeCell}>
                       <span className={styles.storeName}><TruncatedText value={row.name} /></span>
-                      <DiffCountLine row={row} average={data.average} />
+                      <DiffCountLine row={row} average={data.average} averageLabel={averageLabel} />
                     </span>
                   </Td>
                   {columns.map((def) => (
@@ -267,8 +275,9 @@ export default function StoreComparisonList() {
     </ListPageSection>
     <ListPageSection>
       <Notice tone="info" statusWord={false} heading={`${formatNumber(total)} 店の平均`}>
+        {METRICS.some(def => data.average[def.key] == null) ? '3 店未満の指標は、ほかの店の値を逆算できないよう平均を出しません。' : ''}
         {METRICS.map((def) => `${def.label} ${formatMetric(def.key, data.average[def.key] ?? null)}`).join('・')}
-        {`。数の横の印は${compare === 'average' ? '全店の平均' : '前の期間'}との差（赤＝悪い・緑＝良い）${compare === 'average' ? '' : '。「違う」の数は全店の平均と比べます'}`}
+        {`。数の横の印は${compare === 'average' ? averageLabel : '前の期間'}との差（赤＝悪い・緑＝良い）${compare === 'average' ? '' : `。「違う」の数は${averageLabel}と比べます`}`}
       </Notice>
     </ListPageSection>
     </>
@@ -278,10 +287,11 @@ export default function StoreComparisonList() {
     <>
       <ListPage
         skeleton
+        readOnlyBand={role === 'viewer'}
         boardId="W4fI7A"
         layout="store-comparison"
         title="比較・分析"
-        help={<>店ごとに、友だち・予約・来店・返事の速さを並べて見ます。平均より悪い数は赤の印で知らせます。数は毎朝、前の日の分まで更新します。数の横の印は、「比べる相手」（前の期間か全店の平均）との差で、赤は悪い方・緑は良い方です。期間の途中から集計した店は、集計できた日の分だけで数を出し、件数の横に「12 日分」のように日数を出します（日数が違うので差の印は出しません）。{METRICS.map((def) => <span key={def.key}><br />{`${def.label}：${def.help}`}</span>)}</>}
+        help={<>店ごとに、友だち・予約・来店・返事の速さを並べて見ます。平均より悪い数は赤の印で知らせます。数は毎朝、前の日の分まで更新します。平均は比較対象の店のうち、その数を持つ店の単純な平均です。3 店未満の指標は平均を出しません。数の横の印は、「比べる相手」（前の期間か全店の平均）との差で、赤は悪い方・緑は良い方です。期間の途中から集計した店は、集計できた日の分だけで数を出し、件数の横に「12 日分」のように日数を出します（日数が違うので差の印は出しません）。{METRICS.map((def) => <span key={def.key}><br />{`${def.label}：${def.help}`}</span>)}</>}
         toolbar={toolbar}
         pagination={status === 'ready' && total > 0 ? (
           <ListPagePagination>
@@ -290,6 +300,7 @@ export default function StoreComparisonList() {
           </ListPagePagination>
         ) : undefined}
       >
+        {poolList.status === 'error' || (poolList.status === 'ready' && poolList.pools.length === 0) ? <ListPageSection><Notice tone={poolList.status === 'error' ? 'warn' : 'info'} message={poolList.status === 'error' ? '店の組を読み込めませんでした。比較の条件は変えていません。もう一度お試しください。' : '店の組はありません。すべての店を表示しています。'} action={poolList.status === 'error' ? <Button variant="text" onClick={() => void poolList.load()}>店の組を再取得する</Button> : undefined} /></ListPageSection> : null}
         {notice || (status === 'ready' && notComputed > 0) ? (
           <ListPageSection>
             {notice ? <Notice tone="danger" message={notice} /> : null}
@@ -312,7 +323,7 @@ export default function StoreComparisonList() {
         }
         setColumnsOpen(false)
       }} /> : null}
-      <StoreDrawer row={openRow} period={period} compare={compare} average={data?.average ?? null} diffOnly={diffOnly} onDiffOnly={setDiffOnly} onClose={() => setOpenId(null)} />
+      <StoreDrawer row={openRow} period={period} compare={compare} averageLabel={averageLabel} average={data?.average ?? null} diffOnly={diffOnly} onDiffOnly={setDiffOnly} onClose={() => setOpenId(null)} />
     </>
   )
 }
@@ -322,11 +333,11 @@ function DiffOnlyToggle({ checked, onChange }: { checked: boolean; onChange: (ne
 }
 
 /** 店の名前の下の「7 項目中 5 つが違う」。集計前・比べられる数が無い店には出さない（「差が無い」と読ませない）。 */
-function DiffCountLine({ row, average }: { row: StoreComparisonRow; average: StoreAverage }) {
+function DiffCountLine({ row, average, averageLabel }: { row: StoreComparisonRow; average: StoreAverage; averageLabel: string }) {
   if (!row.computedAt) return null
   const count = diffCount(row, average)
   if (count.compared === 0) return null
-  return <span className={styles.diffCount} data-diff-count={row.accountId} title={`${DIFF_BASE}、${diffCountLabel(count)}`}>{diffCountShortLabel(count)}</span>
+  return <span className={styles.diffCount} data-diff-count={row.accountId} title={`${averageLabel}と比べて、${diffCountLabel(count)}`}>{diffCountShortLabel(count)}</span>
 }
 
 function MetricCell({ def, metric, compare, computed, coverage }: { def: MetricDef; metric: StoreComparisonRow['metrics'][MetricDef['key']] | undefined; compare: 'previous' | 'average'; computed: boolean; coverage: string | null }) {
@@ -360,7 +371,7 @@ function attentionTargetLabel(href:string) {
  return '接続の状態を開く';
 }
 
-function StoreDrawer({ row, period, compare, average, diffOnly, onDiffOnly, onClose }: { row: StoreComparisonRow | null; period: { from: string; to: string }; compare: 'previous' | 'average'; average: StoreAverage | null; diffOnly: boolean; onDiffOnly: (next: boolean) => void; onClose: () => void }) {
+function StoreDrawer({ row, period, compare, averageLabel, average, diffOnly, onDiffOnly, onClose }: { row: StoreComparisonRow | null; period: { from: string; to: string }; compare: 'previous' | 'average'; averageLabel: string; average: StoreAverage | null; diffOnly: boolean; onDiffOnly: (next: boolean) => void; onClose: () => void }) {
   const router = useRouter()
   const { setSelectedAccountId } = useAccount()
   const [detail, setDetail] = useState<{ id: string; status: Status; data: StoreComparisonDetail | null }>({ id: '', status: 'loading', data: null })
@@ -382,7 +393,7 @@ function StoreDrawer({ row, period, compare, average, diffOnly, onDiffOnly, onCl
 
   const worse = row ? worseCount(row) : 0
   const count = row && average && row.computedAt ? diffCount(row, average) : null
-  const base = compare === 'average' ? '全店の平均' : '前の期間'
+  const base = compare === 'average' ? averageLabel : '前の期間'
   const worseText = worse > 0 ? `${base}より悪い数 ${worse} つ` : `${base}より悪い数はありません`
   /* 平均より下の数を上に並べる（G7 §2-1）。 */
   const sorted = row
@@ -407,7 +418,7 @@ function StoreDrawer({ row, period, compare, average, diffOnly, onDiffOnly, onCl
     <Drawer
       open={row !== null}
       title={row?.name ?? ''}
-      description={row ? (count && count.compared > 0 ? <><span className={styles.descriptionLine}>{`${DIFF_BASE} ${diffCountLabel(count)}`}</span><span className={styles.descriptionLine}>{worseText}</span></> : worseText) : undefined}
+      description={row ? (count && count.compared > 0 ? <><span className={styles.descriptionLine}>{`${averageLabel}と比べて ${diffCountLabel(count)}`}</span><span className={styles.descriptionLine}>{worseText}</span></> : worseText) : undefined}
       closeAppearance="box"
       heightMode="viewport"
       onClose={onClose}
@@ -444,7 +455,7 @@ menuItems: []}}
             </div>
             {hidden.length > 0 ? (
               <div className={styles.hiddenNote} data-diff-hidden>
-                <p className={styles.mute}>{`全店の平均と同じ ${hidden.length} 項目（${hidden.map((def) => def.label).join('・')}）を隠しています。`}</p>
+                <p className={styles.mute}>{`${averageLabel}と同じ ${hidden.length} 項目（${hidden.map((def) => def.label).join('・')}）を隠しています。`}</p>
                 <Button variant="text" textTone="ink" onClick={() => onDiffOnly(false)}>すべて表示</Button>
               </div>
             ) : null}

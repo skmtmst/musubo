@@ -788,3 +788,17 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
 
 /* 頭の下の区切り線（headerDivider）。下の操作段の線と同じ色・太さで、窓の端から端まで引く。 */
 html:root .panel[data-header-divider]:not([data-design-header-padding]):not([data-design-header-height]):not([data-layout]):not([data-design-layout]) > .headerRow { padding-block-end: 20px; box-shadow: 0 1px 0 var(--color-hairline); }
+
+/* 電話でも使う設定窓に限定した入力と操作。 */
+.formRow[data-dialog-form-layout='equal'] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); align-items: start; }
+@media (max-width: 560px) {
+  html:root .panel[data-mobile-controls] input:not([type='checkbox']) { font-size: 16px; min-height: calc(var(--space-24) + var(--space-20)); }
+  html:root .panel[data-mobile-controls] button { min-height: calc(var(--space-24) + var(--space-20)); min-width: calc(var(--space-24) + var(--space-20)); }
+  html:root .panel[data-mobile-controls] .close { height: calc(var(--space-24) + var(--space-20)); min-height: calc(var(--space-24) + var(--space-20)); }
+  html:root .panel[data-mobile-controls] label:has(input[type='checkbox']) { min-height: calc(var(--space-24) + var(--space-20)); }
+}
+/* 同じ見本を保ったままネイティブの最前面へ出す。iframeを複製・移動しない。 */
+.inlinePreview { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; }
+.inlinePreview::backdrop { background: transparent; }
+.inlinePreview[data-inline], .inlinePreview[data-inline] > .overlay, .inlinePreview[data-inline] > .overlay > .panel, .inlinePreview[data-inline] [data-dialog-content] { display: contents; }
+.inlinePreview[data-inline] .headerRow, .inlinePreview[data-inline] [data-window-actions] { display: none; }

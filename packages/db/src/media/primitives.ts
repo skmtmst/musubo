@@ -89,3 +89,13 @@ export const USAGE_REPLACE_PAIR_CHUNK = 24;
 export function mediaLiveContentPath(mediaId: string): string {
   return `/media/${mediaId}/content`;
 }
+
+/** 別名 b の配信で、今後の送信に使う固定値。停止中の統括配信は再開口と同じ対象に限る。 */
+export const ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL = `(
+  (b.status IN ('scheduled','sending') AND b.stopped_at IS NULL)
+  OR (b.status='sending' AND b.stopped_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM hq_broadcast_targets t JOIN hq_broadcast_runs r ON r.id=t.run_id
+    WHERE t.broadcast_id=b.id AND t.line_account_id=b.line_account_id
+      AND r.id=b.hq_run_id AND t.excluded=0 AND r.status<>'cancelled'
+  ))
+)`;

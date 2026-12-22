@@ -34,6 +34,11 @@ beforeEach(() => {
   calls.save.mockResolvedValue({ success: true, data: { version: 8 } })
 })
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
+it('スタイル変更の案内は実在するLINEアカウント画面の操作名を示す', () => {
+  render(<Subject />)
+  expect(screen.getByText(/LINEアカウント › スタイルを変更する/)).toBeTruthy()
+  expect(screen.queryByText(/設定 › アカウント/)).toBeNull()
+})
 
 /* 1 問目：上の切り替えで見て、［このスタイルにする］で選ぶ（選んでいる札は名前の後ろに「選んでいます」）。 */
 function pickStyle(style: AccountStyle) {

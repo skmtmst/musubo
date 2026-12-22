@@ -1,3 +1,4 @@
+import { CommonVarResolutionFailedError } from '../services/interpolation-context.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defaultRestaurantReservationForm } from '@line-crm/shared';
@@ -374,4 +375,24 @@ it('壊れたフォームは管理側の503を保ち、修復の権限と版を�
  expect((await requestWithMethod(url,'PUT',input)).status).toBe(409);
  expect((await requestWithMethod(url,'PUT',{expectedVersion:1,definition})).status).toBe(200);
  await vi.waitFor(()=>expect(testDb.raw.prepare("SELECT actor_principal_id,target_id,result FROM audit_events WHERE action='restaurant.reservation_form.repair'").all()).toEqual([{actor_principal_id:expect.any(String),target_id:'new',result:'success'}]));
+});
+
+it('未登録の共通情報はテスト送信せず、配信のテストと同じ422で名前を返す',async()=>{
+ newStore();testDb.raw.exec("INSERT INTO common_vars(id,line_account_id,name,var_key,type,value,status) VALUES('h','account-1','営業時間','hours','text','', 'draft'),('p','account-1','電話番号','phone','text','','draft'),('foreign-h','account-2','別店の営業時間','hours','text','','draft')");
+ const send=vi.spyOn(followupTestSend,'testRestaurantFollowupEngine').mockRejectedValueOnce(new CommonVarResolutionFailedError([{varKey:'hours',reason:'missing'},{varKey:'phone',reason:'missing'}],{kind:'test_send',id:'step'},'account-1'));
+ try{
+  const response=await request(path+'/engines/reservation_created/test-send'+scope,{expectedTargetVersion:1});
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({success:false,code:'COMMON_VAR_UNRESOLVED',error:expect.stringContaining('「営業時間」、「電話番号」'),data:{variables:[{key:'hours',displayName:'営業時間'},{key:'phone',displayName:'電話番号'}]}});
+ }finally{send.mockRestore();}
+});
+
+it('解決時のアカウントが不明なら別の店の名前を使わない',async()=>{
+ newStore();testDb.raw.exec("INSERT INTO common_vars(id,line_account_id,name,var_key,type,value) VALUES('foreign-h','account-2','別店の名前','hours','text','')");
+ const send=vi.spyOn(followupTestSend,'testRestaurantFollowupEngine').mockRejectedValueOnce(new CommonVarResolutionFailedError([{varKey:'hours',reason:'missing'}],{kind:'test_send',id:'step'}));
+ try{
+  const response=await request(path+'/engines/reservation_created/test-send'+scope,{expectedTargetVersion:1});
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({code:'COMMON_VAR_UNRESOLVED',data:{variables:[{key:'hours',displayName:'hours'}]}});
+ }finally{send.mockRestore();}
 });

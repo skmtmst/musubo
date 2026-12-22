@@ -32,6 +32,7 @@ import { List } from 'lucide-react'
 import type { Dispatch,JSX,SetStateAction,TransitionStartFunction } from 'react'
 import TemplateDeleteDialog from './delete-dialog'
 import { exampleHref,type TemplateExample } from './examples'
+import TemplateExamplePicker from './example-picker'
 import { BLOCKED_ROWS_SHOWN,KIND_CARDS,PendingDelete,Template,latestContentOf,publishStateOf } from './list-model'
 import styles from './list.module.css'
 import { DELETE_UNUSED_DESCRIPTION,blockedDeleteDescription,type UsageDetail } from './words'
@@ -142,30 +143,14 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
             key: card.key, title: card.title, icon: <card.icon size={16} />,
             description: card.desc, notes: [card.useFor, card.cannot], href: card.href,
           }))} columns={4} onChoose={href => { setPickerOpen(false); router.push(href) }} />
-          {examplesError?<ListState kind="error" title="見本を読み込めませんでした" onRetry={()=>setExamplesRetry(value=>value+1)}/>:null}
-          {examples && examples.length > 0 ? (
-            <section className={styles.examples} aria-label="見本から作る">
-              <h3 className={styles.examplesTitle}>見本から作る</h3>
-              <div className={styles.exampleRow}>
-                {examples.slice(0, 4).map((example) => (
-                  <button
-                    key={example.id}
-                    type="button"
-                    className={styles.exampleCard}
-                    title={example.body}
-                    onClick={() => {
-                      setPickerOpen(false)
-                      router.push(exampleHref(example))
-                    }}
-                  >
-                    <span className={styles.exampleName}>{example.name}</span>
-                    {/* 見本はどれも文字のメッセージ（口が返すのは名前と本文だけ）。 */}
-                    <span className={styles.exampleKind}>メッセージ</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          ) : null}
+          <TemplateExamplePicker
+            key={selectedAccountId}
+            examples={examples}
+            error={examplesError}
+            allowed={canMutateTemplates && Boolean(selectedAccountId)}
+            onRetry={() => setExamplesRetry(value => value + 1)}
+            onChoose={example => { setPickerOpen(false); router.push(exampleHref(example)) }}
+          />
           <div className={styles.pickerFooter}>
             <Button type="button" variant="secondary" onClick={() => setPickerOpen(false)}>
               キャンセル

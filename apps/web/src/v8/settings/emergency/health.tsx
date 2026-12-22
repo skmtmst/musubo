@@ -98,10 +98,10 @@ const SEVERITY: Record<OperationSeverity, { label: string; tone: 'good' | 'warn'
 }
 
 /** 札（点＋文字）。古い確認は灰。 */
-export function StatusPill({ severity, stale = false }: { severity: OperationSeverity; stale?: boolean }) {
+function severityStatusView(severity: OperationSeverity, stale = false): { tone: StatusBadgeTone; label: string } {
   const style = stale ? { label: '古い確認', tone: 'muted' as const } : knownValue(SEVERITY, severity, { label: '未確認', tone: 'muted' })
   const tones: Record<string, StatusBadgeTone> = { good: 'success', warn: 'warning', danger: 'danger', muted: 'neutral' }
-  return <StatusBadge tone={tones[style.tone]}>{style.label}</StatusBadge>
+  return { tone: tones[style.tone], label: style.label }
 }
 
 const STALE_ITEM_AFTER_MS = 10 * 60 * 1000
@@ -220,7 +220,7 @@ export function OpenAlerts({
           return (
             <div key={alert.id} className={styles.alertRow}>
               <div className={styles.alertLine}>
-                <StatusPill severity={alert.severity} />
+                <StatusBadge tone={severityStatusView(alert.severity).tone}>{severityStatusView(alert.severity).label}</StatusBadge>
                 <p className={styles.alertText} title={detail}>{`${checkTitle}：${alert.summary}${formatDetectedSince(alert.firstDetectedAt)}`}</p>
                 {alert.status === 'acknowledged' ? <StatusBadge tone="info">確認済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
                 {response ? <Link href={response.href} className={styles.srOnly}>対象画面へ</Link> : null}
@@ -602,7 +602,7 @@ export function HealthPanelV8({
                     <span className={styles.main} title={check.title}>{check.title}</span>
                     <span className={styles.sub}>{check.sub}</span>
                   </GridCell>
-                  <GridCell role="cell" className={styles.judge}><StatusPill severity={check.severity} stale={check.stale} /></GridCell>
+                  <GridCell role="cell" className={styles.judge}><StatusBadge tone={severityStatusView(check.severity, check.stale).tone}>{severityStatusView(check.severity, check.stale).label}</StatusBadge></GridCell>
                   <GridCell role="cell" className={styles.time}>{formatCheckedAt(check.observedAt)}</GridCell>
                   <GridCell role="cell" className={styles.how} title={abnormal ? check.threshold : undefined}><TruncatedText value={abnormal ? (check.summary ?? '') : check.threshold} /></GridCell>
                 </GridRow>

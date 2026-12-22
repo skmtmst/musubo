@@ -211,7 +211,7 @@ describe('日付で席予約を閉じる',()=>{
   const wait=await post('/api/restaurant-test/seat-waitlist',{storeId:'store-s',startsAt:SLOT,guestCount:2,customerName:'待機'});expect(wait.status).toBe(201);
   const p=await post(closurePath+'/preview',closureInput);expect(p.status).toBe(200);const preview=(await p.json() as any).data;
   expect(testDb.raw.prepare('SELECT COUNT(*) n FROM rt_closures').get()).toEqual({n:0});
-  const saved=await create();expect(saved.status).toBe(201);
+  const saved=await create({...closureInput,expectedSnapshot:preview.confirmationSnapshot});expect(saved.status).toBe(201);
   const {confirmationSnapshot,...previewImpact}=preview;
   expect(typeof confirmationSnapshot).toBe('string');
   expect(saved.body.data).not.toHaveProperty('confirmationSnapshot');
@@ -310,7 +310,9 @@ test('LINE本人確認つきのLIFF空き照会・待機・招待受諾で休業
 test('日別在庫の空き席は閉じた卓を差し引き、既存予約との二重計上をしない',async()=>{
  testDb.raw.prepare(`INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity,line_capacity,ota_capacity,walk_in_capacity) VALUES('slot','store-s',?,8,4,2,2)`).run(SLOT);
  seedReservation('existing');
- expect((await create({...closureInput,kind:'private_event',tableIds:['table-1']})).status).toBe(201);
+ const partialInput={...closureInput,kind:'private_event',tableIds:['table-1']};
+ const partialSnap=(await (await post(closurePath+'/preview',partialInput)).json() as any).data.confirmationSnapshot;
+ expect((await create({...partialInput,expectedSnapshot:partialSnap})).status).toBe(201);
  const partial=await get(`/api/restaurant-test/inventory/day?storeId=store-s&date=${SLOT_DATE}`);expect((await partial.json() as any).data[0]).toMatchObject({freeSeats:6,closedTableIds:['table-1']});
  expect((await create({...closureInput,tableIds:['table-2']})).status).toBe(201);
  const all=await get(`/api/restaurant-test/inventory/day?storeId=store-s&date=${SLOT_DATE}`);expect((await all.json() as any).data[0].freeSeats).toBe(0);
@@ -347,13 +349,15 @@ test('変更のpreviewは自分だけを除外し、他店や存在しないID�
 });
 test('重なり409のdataに相手の名前と日付が入り、previewに電話・LINE友だちを返す',async()=>{
  seedReservation('with-phone');testDb.raw.exec("UPDATE rt_reservations SET customer_phone='09000005678' WHERE id='with-phone'");
- const preview=await post(closurePath+'/preview',closureInput);expect((await preview.json() as any).data.reservations[0]).toMatchObject({customerPhone:'09000005678',friendId:null,isLineFriend:false});
- await create({...closureInput,memo:'設備の交換'});const res=await create();expect(res.body).toMatchObject({code:'closure_overlap',data:{conflicts:[expect.objectContaining({name:'設備の交換',startDate:SLOT_DATE,endDate:SLOT_DATE})]}});
+ const preview=await post(closurePath+'/preview',closureInput);const previewData=(await preview.json() as any).data;
+ expect(previewData.reservations[0]).toMatchObject({customerPhone:'09000005678',friendId:null,isLineFriend:false});
+ await create({...closureInput,memo:'設備の交換',expectedSnapshot:previewData.confirmationSnapshot});const res=await create({...closureInput,expectedSnapshot:previewData.confirmationSnapshot});expect(res.body).toMatchObject({code:'closure_overlap',data:{conflicts:[expect.objectContaining({name:'設備の交換',startDate:SLOT_DATE,endDate:SLOT_DATE})]}});
 });
 test('連絡済みは作成後に担当者が手動送信した重なる予約だけを数え、同じ予約は一度',async()=>{
  seedReservation('r1');seedReservation('r2','confirmed','table-2');seedReservation('r3','confirmed',null);
  testDb.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('f1','u1','account-9'),('f2','u2','account-9'),('f3','u3','account-9');UPDATE rt_reservations SET line_uid=CASE id WHEN 'r1' THEN 'u1' WHEN 'r2' THEN 'u2' ELSE 'u3' END;");
- const saved=await create(),id=saved.body.data.closure.id;
+ const snap=(await (await post(closurePath+'/preview',closureInput)).json() as any).data.confirmationSnapshot;
+ const saved=await create({...closureInput,expectedSnapshot:snap}),id=saved.body.data.closure.id;
  testDb.raw.prepare("UPDATE rt_closures SET created_at='2026-10-07 01:00:00' WHERE id=?").run(id);
  const insert=testDb.raw.prepare("INSERT INTO messages_log(id,friend_id,direction,message_type,content,source,sent_by_staff_id,created_at) VALUES(?,?,'outgoing','text','連絡',?,?,?)");
  insert.run('old','f2','manual','staff','2026-10-07T09:59:59');insert.run('auto','f3','broadcast','staff','2026-10-07T10:00:01');

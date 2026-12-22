@@ -17,6 +17,23 @@ function request(path: string, method = 'GET', body?: unknown, key = 'test-idemp
 function waitPerson() { test.raw.prepare(`INSERT INTO booking_waitlist(id,line_account_id,staff_id,menu_id,starts_at,friend_id,identity_key) VALUES('human','a','s','m',?,'f0','friend:f0')`).run(slot); }
 function waitSeat() { test.raw.prepare(`INSERT INTO rt_seat_waitlist(id,store_id,starts_at,guest_count,customer_name,line_uid,identity_key) VALUES('seat','store',?,2,'試験の組','test-user-0','line:test-user-0')`).run(slot); }
 describe('F-6 本人確認付きの案内確定', () => {
+  it.each(['期限切れの仮押さえ','退店済みの予約'])('%sと重なる席の案内を確定しても、使っていない人数を在庫へ戻さない', async kind => {
+    const endsAt=new Date(Date.parse(slot)+7200000).toISOString();
+    test.raw.prepare(`INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity,line_capacity,slot_minutes)
+      VALUES('accepted-slot','store',?,8,8,30)`).run(slot);
+    test.raw.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,hold_expires_at,departed_at)
+      VALUES('inactive-seat','store','manual','使っていない予約',3,?,?,?,datetime('now','-10 minutes'),?)`)
+      .run(slot,endsAt,kind==='期限切れの仮押さえ'?'pending':'confirmed',kind==='退店済みの予約'?new Date().toISOString():null);
+    waitSeat();
+    await promoteSeatWaitlist(test.db,{storeId:'store',startsAt:slot,tableId:'t'});
+    const accept=()=>request('/api/liff/booking/seat-waitlist/seat/accept','POST',{});
+    const response=await accept();
+    expect(response.status,await response.clone().text()).toBe(201);
+    expect(test.raw.prepare("SELECT reserved_count,guest_count FROM rt_inventory_occupancy WHERE id='accepted-slot'").get())
+      .toEqual({reserved_count:2,guest_count:2});
+    expect((await accept()).status).toBe(200);
+    expect(test.raw.prepare("SELECT reserved_count FROM rt_inventory_slots WHERE id='accepted-slot'").get()).toEqual({reserved_count:2});
+  });
   it('人の案内は通常の予約口で確定し、再送で増えない', async () => { waitPerson(); await promoteBookingWaitlist(test.db, { lineAccountId: 'a', staffId: 's', startsAt: slot }); const input = { menu_id: 'm', staff_id: 's', starts_at: slot, waitlist_id: 'human' }; const result = await request('/api/liff/booking/requests', 'POST', input); expect(result.status, await result.clone().text()).toBe(201); expect(test.raw.prepare("SELECT status FROM booking_waitlist WHERE id='human'").get()).toMatchObject({ status: 'converted' }); const again = await request('/api/liff/booking/requests', 'POST', input); expect(again.status).toBe(201); expect(test.raw.prepare('SELECT COUNT(*) n FROM bookings').get()).toMatchObject({ n: 1 }); });
   it('開始まで2時間を切った案内は10分押さえ、通常の受付締切を越えて確定できる',async()=>{
     // 夜に回すと90分後が営業時間の外になり案内が出ない（落ちる）。時計だけを明日の日本時間12時に止める。

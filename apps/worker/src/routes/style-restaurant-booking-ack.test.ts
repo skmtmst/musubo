@@ -1,17 +1,18 @@
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import {Hono} from 'hono';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createStyleScheduleFixture} from '../test-utils/style-schedule-fixture.js';
 import type {Env} from '../worker-env.js';
 import {sha256Hex} from '../middleware/auth.js';
 import {styles} from './styles.js';
-vi.mock('../services/account-access.js',()=>({canAccessAllLineAccounts:async(_db:unknown,_staff:unknown,ids:string[])=>ids.every(id=>id==='a')}));
+vi.mock('../services/account-access.js',async original=>({...await original<Record<string,unknown>>(),canAccessAllLineAccounts:async(_db:unknown,_staff:unknown,ids:string[])=>ids.every(id=>id==='a')}));
 vi.mock('../services/tenant-features.js',async original=>({...await original<Record<string,unknown>>(),restaurantEffectivelyEnabledForAccount:async()=>true}));
 let f:ReturnType<typeof createStyleScheduleFixture>,app:Hono<Env>;
-let actor={id:'owner',name:'店長',role:'owner',readOnly:false,tenantId:'tenant',permissionKeys:[] as string[],viewPermissionKeys:[] as string[]};
+let actor={id:'owner',name:'店長',role:'owner',readOnly:false,tenantId:DEFAULT_TENANT_ID,permissionKeys:[] as string[],viewPermissionKeys:[] as string[]};
 const root='/api/dashboard/style/new-bookings/acknowledgements';
 const id='00000000-0000-4000-8000-000000000001';
 const post=(path:string,body:unknown)=>app.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},{DB:f.db} as Env['Bindings']);
-beforeEach(()=>{f=createStyleScheduleFixture();actor={id:'owner',name:'店長',role:'owner',readOnly:false,tenantId:'tenant',permissionKeys:[],viewPermissionKeys:[]};
+beforeEach(()=>{f=createStyleScheduleFixture();f.raw.prepare("INSERT INTO staff_members(id,name,role,api_key,tenant_id,account_scope) VALUES('owner','店長','owner','fixture-booking-ack-owner',?,'all')").run(DEFAULT_TENANT_ID);actor={id:'owner',name:'店長',role:'owner',readOnly:false,tenantId:DEFAULT_TENANT_ID,permissionKeys:[],viewPermissionKeys:[]};
  app=new Hono<Env>();app.use('*',async(c,next)=>{c.set('staff',actor as Env['Variables']['staff']);await next()});app.route('/',styles);
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-01T03:00:00Z'));f.raw.exec("UPDATE rt_reservations SET created_at='2026-11-01 00:00:00' WHERE id='r'");});
 afterEach(()=>{f.raw.close();vi.useRealTimers()});
@@ -50,5 +51,12 @@ it('選択中の店舗と違う店舗は同じ組織でも確認と取消を拒�
 it('保管済み店舗の確認を拒む',async()=>{
  f.raw.exec("UPDATE rt_stores SET status='archived' WHERE id='store'");
  expect((await post(root+'?account_id=a',{storeId:'store',operationId:id,bookingId:'r'})).status).toBe(404);
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM restaurant_booking_ack_operations').get()).toEqual({n:0});
+});
+
+it('担当と予約の契約先が異なる場合は確認も取消も拒み、操作履歴を作らない',async()=>{
+ actor.tenantId='outside';
+ expect((await post(root+'?account_id=a',{storeId:'store',operationId:id,bookingId:'r'})).status).toBe(404);
+ expect((await post(root+'/'+id+'/undo?account_id=a',{storeId:'store'})).status).toBe(404);
  expect(f.raw.prepare('SELECT COUNT(*) n FROM restaurant_booking_ack_operations').get()).toEqual({n:0});
 });
