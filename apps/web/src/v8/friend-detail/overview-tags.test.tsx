@@ -7,18 +7,19 @@ import type { FriendDetail } from '@/lib/api'
 import type { FriendDetailState } from './use-friend-detail'
 import type { FriendDetailPermissions } from './permissions'
 
-const fixture = vi.hoisted(() => ({ accountId: 'account-a', rank: vi.fn(), tags: vi.fn(), add: vi.fn(), remove: vi.fn(), toast: vi.fn(), confirm: undefined as (() => void) | undefined, consentStatus: 'ready' as 'ready' | 'loading' | 'error', consentCanEdit: false, consentDrawerStatus: 'ready' }))
+const fixture = vi.hoisted(() => ({ accountId: 'account-a', rank: vi.fn(), tags: vi.fn(), add: vi.fn(), remove: vi.fn(), toast: vi.fn(), confirm: undefined as (() => void) | undefined, groups: vi.fn(), consentStatus: 'ready' as 'ready' | 'loading' | 'error', consentCanEdit: false, consentDrawerStatus: 'ready' }))
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId }) }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, tags: { list: fixture.tags }, friends: { addTag: fixture.add, removeTag: fixture.remove } } }
+  return { ...actual, api: { ...actual.api, tags: { list: fixture.tags }, tagGroups: { list: fixture.groups }, friends: { addTag: fixture.add, removeTag: fixture.remove } } }
 })
 vi.mock('@/lib/api/helpers/gap3', () => ({ memberRanksApi: { friend: fixture.rank } }))
 vi.mock('@/components/shared/toast', () => ({ notifyToast: fixture.toast }))
-vi.mock('@/components/shared/dialog', async (original) => {
-  const { default: Dialog } = await original<typeof import('@/components/shared/dialog')>()
-  return { default: (props: import('@/components/shared/dialog').DialogProps) => { fixture.confirm = props.onConfirm; return <Dialog {...props} /> } }
+/* タグを編集する窓は共通の選ぶ窓。保存の確定（onConfirm）を横取りし、権限を失った後に古い確定を押しても送らないことを見る。 */
+vi.mock('@/components/shared/entity-picker', async (original) => {
+  const actual = await original<typeof import('@/components/shared/entity-picker')>()
+  return { ...actual, EntityMultiPickerDialog: (props: Parameters<typeof actual.EntityMultiPickerDialog>[0]) => { fixture.confirm = () => props.onConfirm(['old', 'new']); return <actual.EntityMultiPickerDialog {...props} /> } }
 })
 vi.mock('./delivery-consent', () => ({ default: (props: { canEdit: boolean; status: string }) => { fixture.consentCanEdit = props.canEdit; fixture.consentDrawerStatus = props.status; return null }, DeliveryConsentSummary: () => null, useDeliveryConsents: () => ({ rows: [], status: fixture.consentStatus, reload: vi.fn() }) }))
 
@@ -53,6 +54,7 @@ describe('タグ編集の権限と保存後の対象', () => {
     fixture.accountId = 'account-a'
     fixture.rank.mockReset().mockResolvedValue({ success: true, data: null })
     fixture.tags.mockReset().mockResolvedValue({ success: true, data: tags })
+    fixture.groups.mockReset().mockResolvedValue({ success: true, data: [] })
     fixture.add.mockReset().mockResolvedValue({ success: true })
     fixture.remove.mockReset().mockResolvedValue({ success: true })
     fixture.toast.mockReset()
@@ -60,6 +62,37 @@ describe('タグ編集の権限と保存後の対象', () => {
   })
   afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 
+  it('共通の選ぶ窓：左にフォルダ（未分類・色の丸）・上に検索・今付いているタグは選ばれた状態で帯に出る', async () => {
+    fixture.groups.mockResolvedValue({ success: true, data: [{ id: 'g1', name: '来店', color: '#2563eb' }] })
+    fixture.tags.mockResolvedValue({ success: true, data: [{ ...tags[0], groupId: 'g1' }, { ...tags[1], groupId: null }, { id: 'vip', name: 'VIP', color: '#000', groupId: 'g1' }] })
+    render(rail('A', vi.fn(async () => {})))
+    const dialog = await openEditor()
+    await within(dialog).findByText('来店')
+    expect(within(dialog).getByText('未分類')).toBeTruthy()
+    expect((within(dialog).getByRole('checkbox', { name: '既存タグ' }) as HTMLInputElement).getAttribute('aria-checked') === 'true' || (within(dialog).getByRole('checkbox', { name: '既存タグ' }) as HTMLInputElement).checked).toBe(true)
+    expect(dialog.textContent).toContain('選んだもの：')
+    expect(dialog.textContent).toContain('既存タグ')
+    fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'VIP' } })
+    await waitFor(() => expect(within(dialog).queryByRole('checkbox', { name: '追加タグ' })).toBeNull())
+    expect(within(dialog).getByRole('checkbox', { name: 'VIP' })).toBeTruthy()
+  })
+  it('保存は今付いているタグとの差だけを送る（増えた分を付け、外した分だけ外す）', async () => {
+    render(rail('A', vi.fn(async () => {})))
+    const dialog = await openEditor()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '追加タグ' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fixture.add).toHaveBeenCalledTimes(1))
+    expect(fixture.add).toHaveBeenCalledWith('A', 'new')
+    expect(fixture.remove).not.toHaveBeenCalled()
+  })
+  it('付いているタグを全部外して保存できる（外した分だけ外す）', async () => {
+    render(rail('A', vi.fn(async () => {})))
+    const dialog = await openEditor()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '既存タグ' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fixture.remove).toHaveBeenCalledWith('A', 'old'))
+    expect(fixture.add).not.toHaveBeenCalled()
+  })
   it('タグの欄の入口は見出しの「編集する」1つだけ（「＋ 追加」は置かない）', () => {
     render(rail('A', vi.fn(async () => {})))
     const region = screen.getByRole('region', { name: 'タグ' })

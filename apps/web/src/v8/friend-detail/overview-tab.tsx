@@ -1,5 +1,9 @@
 'use client'
 
+import { EntityMultiPickerDialog } from '@/components/shared/entity-picker'
+import { toPickerItems, useEntityFolders } from '@/components/shared/entity-picker-sources'
+import { canEditFeature } from '@/lib/staff-capability'
+import { useStaffRole } from '@/lib/staff-role'
 import { richMenuDisplayName } from '@/lib/rich-menu-display-name'
 import { useEffect, useRef, useState } from 'react'
 import StatusBadge from '@/components/shared/status-badge'
@@ -16,8 +20,6 @@ import {
 import type { FriendField, Tag } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import Dialog from '@/components/shared/dialog'
-import Checkbox from '@/components/shared/checkbox'
 import TextLink from '@/components/shared/text-link'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import TagPill from '@/components/shared/tag-pill'
@@ -117,6 +119,10 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
     tagScopeRef.current = { friendId, accountId: selectedAccountId, canEdit: perms.editSupport }
   }
   const tagScope = tagScopeRef.current
+  const tagFolders = useEntityFolders('tag', selectedAccountId)
+  const loadTagFolders = tagFolders.load
+  useEffect(() => { if (tagDialogOpen) loadTagFolders() }, [tagDialogOpen, loadTagFolders])
+  const canCreateTags = canEditFeature('/tags', useStaffRole())
   useEffect(() => {
     tagRequestRef.current += 1
     setTagDialogOpen(false)
@@ -147,15 +153,16 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
       if (request === tagRequestRef.current) setTagBusy(false)
     }
   }
-  const saveTags = async () => {
+  const saveTags = async (ids: string[]) => {
     if (tagBusy || !tagScopeRef.current.canEdit || tagScope !== tagScopeRef.current) return
+    setSelectedTagIds(ids)
     const request = ++tagRequestRef.current
     const ownerId = friendId
     const isCurrent = () => request === tagRequestRef.current && tagScope === tagScopeRef.current && tagScopeRef.current.canEdit
     setTagBusy(true)
     setTagError('')
     const current = new Set((friend.tags ?? []).map((tag) => tag.id))
-    const next = new Set(selectedTagIds)
+    const next = new Set(ids)
     try {
       const changes = await Promise.all([
         ...[...next].filter((id) => !current.has(id)).map((id) => api.friends.addTag(ownerId, id)),
@@ -285,12 +292,24 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
       </div>}
     />
   </aside></CustomerInfoRail><DeliveryConsentDrawer open={consentOpen} friendId={friendId} friendName={realName || friend.displayName} friendAccountId={friend.lineAccountId ?? null} selectedAccountId={selectedAccountId} rows={consents.rows} canEdit={perms.manage} status={consents.status} onRetry={() => consents.reload()} onClose={() => setConsentOpen(false)} onSaved={consents.reload} />
-    <SaveErrorScope errors={saveErrors}><Dialog open={tagDialogOpen && perms.editSupport} title="タグを編集" designWidth={480} busy={tagBusy} error={tagError} confirmLabel="保存する" onConfirm={() => void saveTags()} onCancel={() => setTagDialogOpen(false)}>
-      <div className={styles.dialogBody} data-friend-tag-editor>
-        {availableTags.map((tag) => <Checkbox key={tag.id} checked={selectedTagIds.includes(tag.id)} disabled={tagBusy} onCheckedChange={(checked) => setSelectedTagIds((current) => checked ? [...current, tag.id] : current.filter((id) => id !== tag.id))}>{tag.name}</Checkbox>)}
-        {!tagBusy && availableTags.length === 0 && !tagError ? <p className={styles.memo}>選べるタグはありません</p> : null}
-      </div>
-    </Dialog></SaveErrorScope>
+    {/* 共通の選ぶ窓（左にフォルダ・上に検索・右に候補・選んだものの帯）。保存は今付いているタグとの差（増えた分・外した分）だけを送る。 */}
+    {tagDialogOpen && perms.editSupport ? <SaveErrorScope errors={saveErrors}><EntityMultiPickerDialog
+      title="タグを編集"
+      items={toPickerItems('tag', availableTags)}
+      folders={tagFolders.folders}
+      foldersFailed={tagFolders.failed}
+      initialIds={selectedTagIds}
+      allowEmpty
+      busy={tagBusy}
+      state={tagBusy && availableTags.length === 0 && !tagError ? <p className={styles.memo}>タグを読み込んでいます…</p> : !tagBusy && availableTags.length === 0 && !tagError ? <p className={styles.memo}>選べるタグはありません</p> : undefined}
+      error={tagError || undefined}
+      confirmLabel="保存する"
+      searchPlaceholder="タグ名で探す"
+      createHref={canCreateTags ? '/tags/new' : undefined}
+      createLabel="タグを作る"
+      onConfirm={(ids) => void saveTags(ids)}
+      onCancel={() => { if (!tagBusy) setTagDialogOpen(false) }}
+    /></SaveErrorScope> : null}
   </>
   )
 }

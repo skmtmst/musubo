@@ -171,6 +171,8 @@ export type MultiProps = {
   searchPlaceholder?: string
   /** 1件も選ばずに確定してよいか（タグを全部外す など）。 */
   allowEmpty?: boolean
+  /** 確定ボタンの文字。省くと「選択する（N件）」。保存まで行う窓（友だちのタグを編集 など）は「保存する」。 */
+  confirmLabel?: string
   rowExtra?: (item: EntityPickerItem) => ReactNode
   initialFolder?: string
   /** 行を2段にする（名前の下に補足と状態）。 */
