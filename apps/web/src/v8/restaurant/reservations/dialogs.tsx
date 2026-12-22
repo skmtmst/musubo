@@ -223,14 +223,15 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
             </Field>
           </div>
           <TableConflictChoices state={tableConflict.state} tables={tables} onSelect={(tableId) => setDraft({ ...draft, tableId })} />
-          <div className={styles.pair}>
+          {/* 開始と終了は1行ずつ（時刻の「分」まで見えるように）。 */}
+          <>
             <Field label="開始日時" htmlFor="rs-edit-start" error={fields.error('start')} requirement={fields.requirement('start')}>
               <SaveErrorField names={["startsAt","draft.startsAt","starts_at","draft.starts_at"]}><DateTimeField id="rs-edit-start" invalid={fields.invalid('start')} required readOnly={!canWrite} value={draft.startsAt} onChange={(next) => setDraft({ ...draft, startsAt: next })} /></SaveErrorField>
             </Field>
             <Field label="終了日時" htmlFor="rs-edit-end" error={fields.error('end')} requirement={fields.requirement('end')}>
               <SaveErrorField names={["endsAt","draft.endsAt","ends_at","draft.ends_at"]}><DateTimeField id="rs-edit-end" invalid={fields.invalid('end')} required readOnly={!canWrite} value={draft.endsAt} onChange={(next) => setDraft({ ...draft, endsAt: next })} /></SaveErrorField>
             </Field>
-          </div>
+          </>
           <Field labelSize="compact" label="コース">
             {canWrite ? (
               <SaveErrorField names={["courseId","draft.courseId","course_id","draft.course_id"]}><EntitySelect aria-label="コース" size="full" value={draft.courseId} onChange={(value) => setDraft({ ...draft, courseId: value })} options={courseOptions} /></SaveErrorField>
