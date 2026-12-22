@@ -391,6 +391,8 @@ describe('席の予約の待ち表示と体感速度', () => {
     fireEvent.click(screen.getByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
 
+    expect(screen.getByRole('status').hasAttribute('aria-busy')).toBe(false);
+    expect(document.querySelector('[data-liff-submitting-overlay]')?.hasAttribute('aria-busy')).toBe(false);
     expect(screen.getByRole('status').textContent).toContain('お席を確保しています…');
     expect(screen.getByRole('status').textContent).toContain('画面を閉じずにそのままお待ちください');
     expect(screen.queryByText('混み合っています。もう少しお待ちください')).toBeNull();

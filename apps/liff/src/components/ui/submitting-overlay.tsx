@@ -82,7 +82,6 @@ export default function SubmittingOverlay({
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        aria-busy="true"
         className="flex max-w-xs flex-col items-center"
       >
         <Spinner className="h-8 w-8 text-liff-primary" />
