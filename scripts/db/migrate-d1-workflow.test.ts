@@ -113,3 +113,23 @@ describe('D1 migration workflow safety', () => {
   });
 
 });
+
+describe('data preview staging boundary', () => {
+  const condition = manualWorkflow.split('\n  migrate:\n')[1].match(/if: >-\n([\s\S]*?)\n    concurrency:/)![1].trim();
+  const allowed = new Function('inputs', 'github', `return (${condition})`);
+  it.each(['refs/heads/main', 'refs/heads/codex/development'])(
+    'production preview never starts the D1 job on %s', ref => {
+      expect(allowed({ operation: 'migrate', environment: 'production', mode: 'preview' }, { repository: 'skmtmst/musubo', ref })).toBe(false);
+    },
+  );
+  it('staging preview starts only from the integrated development branch', () => {
+    expect(allowed({ operation: 'migrate', environment: 'staging', mode: 'preview' }, { repository: 'skmtmst/musubo', ref: 'refs/heads/codex/development' })).toBe(true);
+    expect(allowed({ operation: 'migrate', environment: 'staging', mode: 'preview' }, { repository: 'skmtmst/musubo', ref: 'refs/heads/main' })).toBe(false);
+    expect(manualWorkflow).toContain('          - preview');
+    const preview = manualWorkflow.split('- name: Preview the staging data changes (read-only)')[1].split('# まだ当たっていない')[0];
+    expect(preview).toContain("if: inputs.mode == 'preview' && inputs.environment == 'staging'");
+    expect(preview).toContain('run: node scripts/deploy/d1-data-preview.mjs');
+    expect(manualWorkflow).toContain("- name: List the pending migrations\n        if: inputs.mode != 'preview'");
+    expect(manualWorkflow).toContain("- name: Say what happened\n        if: always() && inputs.mode != 'preview'");
+  });
+});
