@@ -144,7 +144,7 @@ function useStaffRole(role: 'admin' | 'staff'): void {
   testDb.raw
     .prepare(`INSERT OR REPLACE INTO staff_members (id, name, role, api_key, tenant_id, account_scope, can_access_descendant_accounts, is_active) VALUES (?, ?, ?, ?, ?, 'all', 1, 1)`)
     .run(`${role}-1`, role, role, `${role}-key`, TENANT);
-  authMocks.sessions.set(`${role}-session`, { id: `${role}-1`, name: role, role, access_level: 'full', permission_keys: '[]', assigned_line_account_id: null, can_access_descendant_accounts: 1 });
+  authMocks.sessions.set(`${role}-session`, { id: `${role}-1`, name: role, role, access_level: 'full', permission_keys: '["/restaurant-test/google"]', assigned_line_account_id: null, can_access_descendant_accounts: 1 });
 }
 
 function patchCalls() {

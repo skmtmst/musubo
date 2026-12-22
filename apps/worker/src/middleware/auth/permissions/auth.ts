@@ -45,11 +45,20 @@ const STAFF_API_PERMISSIONS: Array<[string, string]> = [
   ['/api/access', 'access.user.view'],
   ['/api/audit', 'access.audit.view'],
   // 在庫ルールと媒体受付の操作は、予約枠・在庫画面に帰属する。
-  // 設定変更は route 側でも owner/admin に絞る。
+  // 媒体の設定は管理者、飲食5画面の操作は対応する機能の鍵で絞る。
   ['/api/restaurant-test/media-links', '/restaurant-test/channels'],
   ['/api/restaurant-test/media-email-import', '/restaurant-test/channels'],
   ['/api/restaurant-test/reservation-link', '/restaurant-test/channels'],
   ['/api/restaurant-test/media', '/restaurant-test/channels'],
+  ['/api/restaurant-test/inventory', '/restaurant-test/inventory'],
+  ['/api/restaurant-test/google', '/restaurant-test/google'],
+  ['/api/restaurant-test/gbp', '/restaurant-test/google'],
+  ['/api/restaurant-test/menu', '/restaurant-test/menu'],
+  ['/api/restaurant-test/menus', '/restaurant-test/menu'],
+  ['/api/restaurant-test/tables', '/restaurant-test/tables'],
+  ['/api/restaurant-test/floors', '/restaurant-test/tables'],
+  ['/api/restaurant-test/followups', '/restaurant-test/line-followup'],
+  ['/api/restaurant-test/line-flows', '/restaurant-test/line-followup'],
   ['/api/restaurant-test/closures', '/restaurant-test/inventory'],
   ['/api/restaurant-test/availability', '/restaurant-test/inventory'],
   ['/api/restaurant-test/close-notification-settings', '/restaurant-test/inventory'],
@@ -140,6 +149,7 @@ export function gap2SelfPreference(method: string, path: string): boolean {
 }
 
 export function permissionForApiPath(path: string): string | null {
+  if (/^\/api\/restaurant-test\/menus\/[^/]+\/payment$/.test(path) || path === '/api/restaurant-test/google/oauth/callback') return null;
   if(/^\/api\/friends\/[^/]+\/member-rank$/.test(path))return '/mileage';
   if(path.startsWith('/api/analytics/customer-segments'))return '/analytics';
   if(path.startsWith('/api/inbox/routing'))return '/chats';
@@ -275,9 +285,7 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/restaurant-test/board'],
   ['GET', '/api/restaurant-test/rotation'],
   ['GET', '/api/restaurant-test/external-links'],
-  ['GET', '/api/restaurant-test/floors'],
   ['GET', '/api/restaurant-test/opening-hours'],
-  ['GET', '/api/restaurant-test/menus'],
   ['GET', '/api/restaurant-test/channels'],
   ['GET', '/api/restaurant-test/media'],
   ['GET', '/api/restaurant-test/media-links'],
@@ -286,38 +294,6 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/restaurant-test/reservations/day'],
   ['GET', '/api/restaurant-test/customers/search'],
   ['GET', '/api/restaurant-test/customers/history'],
-  ['GET', '/api/restaurant-test/inventory/day'],
-  // 既存の在庫閲覧と同じく担当者も確認できる。ルールの保存は管理者以上。
-  ['GET', '/api/restaurant-test/closures'],
-  ['POST', '/api/restaurant-test/closures'],
-  ['POST', '/api/restaurant-test/closures/preview'],
-  ['GET', '/api/restaurant-test/availability'],
-  ['POST', '/api/restaurant-test/google/hours/from-closure'],
-  ['GET', '/api/restaurant-test/inventory-rules'],
-  ['GET', '/api/restaurant-test/channel-close-tasks'],
-  // Googleビジネス（★GB-2/GB-3）：担当者も口コミを読み、同期し、下書きを作れる。公開・接続は店舗管理者以上。
-  ['GET', '/api/restaurant-test/google/connection'],
-  // 一覧は1件版と同じ内容を全行返すだけなので、読める範囲も同じにする。
-  ['GET', '/api/restaurant-test/google/connections'],
-  ['GET', '/api/restaurant-test/google/reviews'],
-  ['POST', '/api/restaurant-test/google/reviews/sync'],
-  // Googleビジネス第2段（GB-10〜GB-19）：担当者もプロフィールを読み、変更案を作れる。Googleへの送信は店舗管理者以上。
-  ['GET', '/api/restaurant-test/google/profile'],
-  ['POST', '/api/restaurant-test/google/profile/sync'],
-  ['GET', '/api/restaurant-test/google/holidays'],
-  ['GET', '/api/restaurant-test/google/hours/workspace'],
-  ['GET', '/api/restaurant-test/google/photos'],
-  ['POST', '/api/restaurant-test/google/hours/propose'],
-  ['POST', '/api/restaurant-test/google/profile/propose'],
-  ['GET', '/api/restaurant-test/google/changes'],
-  // Googleビジネス第3段（GB-4〜GB-14）：担当者も投稿を読み、下書きを作れる。Googleへの送信・削除は店舗管理者以上。
-  ['GET', '/api/restaurant-test/google/posts'],
-  ['POST', '/api/restaurant-test/google/posts'],
-  ['POST', '/api/restaurant-test/google/posts/sync'],
-  // Googleビジネス第4段（GB-9）：パフォーマンスは読み取りのみ。担当者も見られる。
-  // performance/sync は口コミ・投稿・プロフィールのsyncと同じくGoogleから読んで自DBに書くだけ（Googleへの書き込みは無い）ため、担当者にも許可する。
-  ['GET', '/api/restaurant-test/google/performance'],
-  ['POST', '/api/restaurant-test/google/performance/sync'],
   // デリバリー受注（D-1〜D-6）：担当者は一覧・履歴・CSV・商品一覧を読める。更新は店舗管理者以上。
   ['GET', '/api/restaurant-test/delivery/orders'],
   ['GET', '/api/restaurant-test/delivery/history'],
@@ -332,22 +308,10 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
 const STAFF_EXPLICIT_ALLOW_PATTERNS: Array<[method: string, pattern: RegExp]> = [
   // 店の入口で引き継ぎ状態を読む。見える店だけ route 側で絞り、開始・進行は管理者に限る。
   ['GET', /^\/api\/line-accounts\/[^/]+\/follower-import$/],
-  // 飲食3：担当者はフォロー・返事・登録情報を読む。開始・編集は管理者だけ。
-  ['GET', /^\/api\/restaurant-test\/followups\/[^/]+(?:\/review-history)?$/],
+  // 予約の詳細・返事・登録情報は予約台帳の利用に含める。
   ['GET', /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/],
   ['GET', /^\/api\/restaurant-test\/external-links\/[^/]+$/],
   ['POST', /^\/api\/restaurant-test\/stores\/[^/]+\/select$/],
-  ['PATCH', /^\/api\/restaurant-test\/closures\/[^/]+$/],
-  ['DELETE', /^\/api\/restaurant-test\/closures\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/channel-close-tasks\/[^/]+\/(?:done|opened)$/],
-  ['GET', /^\/api\/restaurant-test\/google\/reviews\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/google\/reviews\/[^/]+\/draft\/generate$/],
-  ['PUT', /^\/api\/restaurant-test\/google\/reviews\/[^/]+\/draft$/],
-  ['GET', /^\/api\/restaurant-test\/google\/changes\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/google\/changes\/[^/]+\/cancel$/],
-  ['GET', /^\/api\/restaurant-test\/google\/posts\/[^/]+$/],
-  ['PUT', /^\/api\/restaurant-test\/google\/posts\/[^/]+$/],
-  ['POST', /^\/api\/restaurant-test\/google\/posts\/[^/]+\/cancel$/],
   // デリバリー受注の1件表示。更新系はすべて店舗管理者以上。
   ['GET', /^\/api\/restaurant-test\/delivery\/orders\/[^/]+$/],
   ['POST', /^\/api\/hq\/notices\/[^/]+\/read$/],

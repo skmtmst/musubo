@@ -12,7 +12,7 @@ import { getMoreHoursTypes, todayIn, type GoogleProfile } from '../services/goog
 import { tracedFetch } from '@line-crm/shared/server';
 import { hoursWorkspaceEvent } from '../services/google-hours-history.js';
 import { GoogleBusinessError } from '../services/google-business.js';
-import { accessTokenFor, connectionFor, fail, requestedConnectionId, requireConnectedStore, storeFor, type StoreContext } from './restaurant-google.js';
+import { accessTokenFor, connectionFor, fail, googleAccessGuard, requestedConnectionId, requireConnectedStore, storeFor, type StoreContext } from './restaurant-google.js';
 import { PROFILE_FOR_CONNECTION_SQL } from '../services/google-connection-primary.js';
 
 type StoredWorkspace = { workspace: HoursWorkspace; history: HoursWorkspaceEvent[] };
@@ -44,6 +44,7 @@ export function validateHoursWorkspace(value: unknown, today: string): value is 
 }
 
 export const restaurantGoogleHoursWorkspace = new Hono<Env>();
+restaurantGoogleHoursWorkspace.use('/api/restaurant-test/google/*', googleAccessGuard);
 restaurantGoogleHoursWorkspace.get('/api/restaurant-test/google/hours/workspace', async c => {
   const store = await storeFor(c);
   if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
