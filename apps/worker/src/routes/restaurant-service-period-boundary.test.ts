@@ -39,7 +39,11 @@ describe('ランチ／ディナーの境目を店ごとに手で直す', () => {
     expect(await readServicePeriodBoundary(testDb.db, 'store-yokohama')).toMatchObject({ saved: false, dinnerFromMinute: 900 });
     expect((await put(960, 1)).status).toBe(200);
     expect((await put(null, 2)).status).toBe(200);
-    expect(await (await call('GET')).json()).toMatchObject({ data: { dinnerFromMinute: null, revision: 0 } });
+    // 既定へ戻しても行は消さず版を上げる（消して作り直すと、古い版の保存が通ってしまう）。
+    expect(await (await call('GET')).json()).toMatchObject({ data: { dinnerFromMinute: null, revision: 3 } });
+    expect(await readServicePeriodBoundary(testDb.db, 'store-ginza')).toEqual({ dinnerFromMinute: 900, saved: false, revision: 3 });
+    expect((await put(1050, 0)).status).toBe(409);
+    expect((await put(1050, 3)).status).toBe(200);
   });
   it('古い版での保存は 409 で上書きしない', async () => {
     expect((await put(1050, 0)).status).toBe(200);
@@ -52,6 +56,12 @@ describe('ランチ／ディナーの境目を店ごとに手で直す', () => {
     expect((await put(1020, 1)).status).toBe(409);
     expect((await put(null, 1)).status).toBe(409);
     expect((await readServicePeriodBoundary(testDb.db, 'store-ginza'))).toMatchObject({ dinnerFromMinute: 960, revision: 2 });
+  });
+  it('未設定を読んだあと別の人が先に保存したら、既定へ戻す（null・版0）も 409 で上書きしない（レビュー追加1）', async () => {
+    expect((await put(1050, 0)).status).toBe(200)
+    const stale = await put(null, 0)
+    expect(stale.status).toBe(409)
+    expect(await readServicePeriodBoundary(testDb.db, 'store-ginza')).toMatchObject({ dinnerFromMinute: 1050, saved: true })
   });
   it('30分刻み・10:00〜21:00 以外は保存しない', async () => {
     for (const bad of [1045, 540, 1290, 900.5, '900']) expect((await call('PUT', { storeId: 'store-ginza', dinnerFromMinute: bad, expectedRevision: 0 })).status).toBe(400);

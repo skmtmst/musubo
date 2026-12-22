@@ -19,7 +19,8 @@ export async function readServicePeriodBoundary(db: D1Database, storeId: string)
 }
 
 /**
- * 店の境目を保存する。null は保存を消して既定に戻す。読んだときの版（expectedRevision）と違えば保存しない。
+ * 店の境目を保存する。null は既定に戻す（行は消さず、値を null にして版を上げる。消して作り直すと古い版の保存が通るため）。
+ * 読んだときの版（expectedRevision）と違えば保存しない。版0＝まだ行が無いときだけ作る。
  * 店がそのアカウントのものでなければ 'not_found'。
  */
 export async function saveServicePeriodBoundary(db: D1Database, storeId: string, dinnerFromMinute: number | null, expectedRevision: number):
@@ -28,13 +29,11 @@ export async function saveServicePeriodBoundary(db: D1Database, storeId: string,
   if (!store?.line_account_id) return 'not_found';
   const key = servicePeriodBoundaryKey + storeId, account = store.line_account_id;
   const value = JSON.stringify({ version: 1, dinnerFromMinute });
-  const result = dinnerFromMinute === null
-    ? await db.prepare('DELETE FROM account_settings WHERE line_account_id=? AND key=? AND confirmation_revision=?').bind(account, key, expectedRevision).run()
-    : expectedRevision === 0
-      ? await db.prepare(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES(?,?,?,?) ON CONFLICT(line_account_id,key) DO NOTHING`)
-        .bind(crypto.randomUUID(), account, key, value).run()
-      : await db.prepare(`UPDATE account_settings SET value=?, updated_at=datetime('now'), confirmation_revision=confirmation_revision+1
-          WHERE line_account_id=? AND key=? AND confirmation_revision=?`).bind(value, account, key, expectedRevision).run();
-  if (!result.meta.changes) return dinnerFromMinute === null && expectedRevision === 0 ? { revision: 0 } : 'conflict';
+  const result = expectedRevision === 0
+    ? await db.prepare(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES(?,?,?,?) ON CONFLICT(line_account_id,key) DO NOTHING`)
+      .bind(crypto.randomUUID(), account, key, value).run()
+    : await db.prepare(`UPDATE account_settings SET value=?, updated_at=datetime('now'), confirmation_revision=confirmation_revision+1
+        WHERE line_account_id=? AND key=? AND confirmation_revision=?`).bind(value, account, key, expectedRevision).run();
+  if (!result.meta.changes) return 'conflict';
   return { revision: (await readServicePeriodBoundary(db, storeId)).revision };
 }
