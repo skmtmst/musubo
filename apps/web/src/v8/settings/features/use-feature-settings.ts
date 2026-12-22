@@ -104,7 +104,11 @@ export function groupSummary(group: FeatureGroup, features: Record<string, boole
  */
 export function useFeatureSettings() {
   /* 管理用の設定はオーナーと管理者だけが読める。担当者は表示の状態だけを読み、変える操作は画面が理由つきで止める。 */
-  const visibilityOnly = useStaffRole() === 'staff'
+  const role = useStaffRole()
+  const visibilityOnly = role === 'staff' || role === 'viewer'
+  /* 編集中に権限が変わっても、下書きを読み直しで消さない。 */
+  const visibilityOnlyRef = useRef(visibilityOnly)
+  visibilityOnlyRef.current = visibilityOnly
   const { selectedAccountId } = useAccount()
   const accountStyle = useAccountStyle(selectedAccountId)
   const restaurantStyle = accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant'
@@ -287,7 +291,7 @@ export function useFeatureSettings() {
     setLoadErrorStatus(undefined)
     try {
       // サイドバーと同じ答えを共有する。保存の合図で捨てられる。
-      const managed = visibilityOnly ? null : await loadFeatureSettings(selectedAccountId)
+      const managed = visibilityOnlyRef.current ? null : await loadFeatureSettings(selectedAccountId)
       const response = managed ?? await loadFeatureVisibility(selectedAccountId)
       if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
       if (!response.success) {
@@ -320,7 +324,7 @@ export function useFeatureSettings() {
     } finally {
       if (accountGuard.isCurrent(ticket, selectedAccountId)) setLoading(false)
     }
-  }, [selectedAccountId, accountGuard, cancelLeave, restaurantStyle, visibilityOnly])
+  }, [selectedAccountId, accountGuard, cancelLeave, restaurantStyle])
 
   useEffect(() => { void load() }, [load])
 

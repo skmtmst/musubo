@@ -482,7 +482,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
       ) : null}
       {view === 'today' && regularClosed ? (
         <Notice tone="warn" role="status" data-regular-closed={toYmd(day)} action={<TextLink href="/restaurant-test/inventory#rs-hours-title">営業時間へ</TextLink>}>
-          <p className={styles.closureText}>{`${dayTitle(toYmd(day))}は定休日です。新しい予約は入れられません。`}</p>
+          <p className={styles.closureText}>{`${dayTitle(toYmd(day))}は${regularClosed}です。新しい予約は入れられません。`}</p>
         </Notice>
       ) : null}
       {view === 'today' ? dayError !== null ? <ListState kind="error" title="予約を読み込めませんでした" error={dayError} onRetry={()=>setDayRetry(n=>n+1)}/> : todayRows === null ? <ListState kind="loading"/> : (
@@ -492,7 +492,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           later={store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations}
           tables={tables}
           day={day}
-          closed={regularClosed}
+          closed={regularClosed !== null}
           isToday={sameDay(day, new Date())}
           busy={busy}
           canWrite={canWrite}

@@ -157,7 +157,7 @@ function VisitStampsScreen() {
   const [qrOpen,setQrOpen]=useState(false)
   const { selectedAccountId, accounts } = useAccount()
   const role = useStaffRole()
-  /* 役割が分かるまでは出す（最後の守りはサーバの 403）。閲覧のみ（viewer）には変える操作を置かない。 */
+  /* カードの設定は管理者、押印と承認はスタンプの編集権限。権限が無い人には理由つきの押せない形で残す。 */
   const canManage = canManageRole(role)
   const canStamp = canEditFeature('/visit-stamps', role)
   const stampLock = usePermissionLockReason(canStamp)

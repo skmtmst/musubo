@@ -360,7 +360,9 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
                 ? newLock
                 : !selectedTable.is_active
                   ? '停止中の卓には予約を入れられません。'
-                  : undefined
+                  : closed
+                    ? 'お休みの日です。新しい予約は入れられません。'
+                    : undefined
             const addDisabled = busy || (!canWrite && !writeLockReason)
             const stopLockedReason = !canManage
               ? manageLockReason
@@ -420,7 +422,7 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
                     disabled={addDisabled}
                     lockedReason={addLockedReason}
                     onClick={() => {
-                      if (!canWrite || busy || newLock || !selectedTable.is_active) return
+                      if (!canWrite || busy || newLock || closed || !selectedTable.is_active) return
                       onAdd({ date: day, tableId: selectedTable.id })
                     }}
                   >

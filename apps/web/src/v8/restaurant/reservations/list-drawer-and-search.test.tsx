@@ -284,6 +284,13 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
     expect(fixture.attendance).not.toHaveBeenCalled()
   })
 
+  it('予約を任されていない担当者の一覧は、行の操作を理由つきの押せない形で残す', async () => {
+    role.value = verifiedStaffRole('staff')
+    render(<ReservationsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: '山田 太郎のその他操作' }))
+    expect(screen.getByRole('menuitem', { name: '取消' }).getAttribute('aria-disabled')).toBe('true')
+  })
+
   it('閲覧のみの担当者は名前・電話番号で検索して一覧と詳細ドロワーを見られ、出ている押せないボタンは灰色と理由の吹き出しで止められる', async () => {
     role.value = verifiedStaffRole('viewer')
     render(<ReservationsPage />)

@@ -595,7 +595,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         onConfirm={() => { if (pendingStoreId) setStoreId(pendingStoreId); setPendingStoreId(null) }}
       />)
   const storePicker = stores.length > 1 || (!storeSelection.id && stores.length > 0) ? (
-    <EntitySelect aria-label="店舗" noun="店舗" placeholder="店舗を選んでください" valuePrefix="店舗：" hideSelectedMeta width={240} value={storeSelection.id} disabled={storeSelection.switching} lockedReason={storeLock} onChange={(value) => { if (storeLock || value === storeSelection.id) return; if (changes > 0) setPendingStoreId(value); else setStoreId(value) }} options={[...stores.map(store => ({ ...entityOptionMetadata(store), value: store.id, label: store.name, hint: `${store.status === 'paused' ? '一時停止' : '現役'} · ID: ${store.id}` }))]} />
+    <EntitySelect aria-label="店舗" noun="店舗" placeholder="店舗を選んでください" valuePrefix="店舗：" hideSelectedMeta width={240} value={storeSelection.id} disabled={storeSelection.switching || role === null} lockedReason={storeLock} onChange={(value) => { if (storeLock || value === storeSelection.id) return; if (changes > 0) setPendingStoreId(value); else setStoreId(value) }} options={[...stores.map(store => ({ ...entityOptionMetadata(store), value: store.id, label: store.name, hint: `${store.status === 'paused' ? '一時停止' : '現役'} · ID: ${store.id}` }))]} />
   ) : null
   if (!storeId) {
     const desired = stores.find(store => store.id === storeSelection.id)
@@ -604,7 +604,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         : storeSelection.status === 'error' ? <ListState kind="error" title="店舗を読み込めませんでした" error={storeSelection.error} onRetry={storeSelection.refresh} />
         : <>
           {storeSelection.error ? <ListState kind="error" title="表示店舗を確認できませんでした" error={storeSelection.error} onRetry={() => storeSelection.recheckContext()} /> : null}
-          {desired && storeSelection.requiresSwitch ? <Notice tone="warn" action={<Button widthReserve="idle" onClick={() => storeSelection.switchContext()} busy={storeSelection.switching}>この店舗に切り替えて表示する</Button>}>
+          {desired && storeSelection.requiresSwitch ? <Notice tone="warn" action={<Button widthReserve="idle" disabled={role === null} lockedReason={storeLock} onClick={() => { if (!storeLock) storeSelection.switchContext() }} busy={storeSelection.switching}>この店舗に切り替えて表示する</Button>}>
             {storeSelection.changedElsewhere ? '別の画面で表示中の店舗が変わりました。' : 'ログイン中の表示店舗と、このアカウントの店舗が違います。'}「{desired.name}」を表示すると、管理画面全体の表示店舗も切り替わります。保存していない入力は残しています。
           </Notice> : !desired ? <ListState kind="empty" title={stores.length ? '店舗を選んでください' : 'このアカウントに関連する店舗がありません'} description={stores.length ? '保管済みを除いた、このアカウントの店舗から選べます。' : '店舗の設定で、現在のLINE公式アカウントとの関連付けを確認してください。'} /> : null}
         </>}

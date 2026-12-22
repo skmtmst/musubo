@@ -94,7 +94,7 @@ export default function MediaVerificationCard({ rows, canEdit, lockedReason, tim
               <span className={styles.verifyName}><TruncatedText value={row.name} /></span>
               <span className={styles.verifyState}><StatusBadge tone={state.tone}>{state.label}</StatusBadge></span>
               <span className={styles.verifyAction}>
-                {!canEdit && item.status !== 'connected' && item.status !== 'expired' ? (
+                {!canEdit && (item.method !== 'auto_link' || item.status === 'auto_failed') && item.status !== 'connected' && item.status !== 'expired' ? (
                   <Button disabled lockedReason={lockedReason}>{item.method === 'pin' ? '暗証番号をコピー' : '確認ページを開く'}</Button>
                 ) : null}
                 {showPin ? (

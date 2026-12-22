@@ -208,7 +208,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     <DetailField label="電話">{maskPhone(reservation.customer_phone) || '電話未登録'}</DetailField>
     <ReservationDining dense presentation="detail" title="お客さまの食事情報" entry={seatBoardEntry(reservation as unknown as Record<string, unknown>)} />
     <DetailField label="来店"><span title={historyText(history)}>{history.state === 'ready' ? `${polishFormatNumber(history.count)}回` : '—'}</span></DetailField>
-    <DetailField label="予約メモ">{memo || emptyValue('none')}</DetailField>
+    <DetailField label="予約メモ">{memo || emptyValue(canWrite ? 'none' : 'unknown')}</DetailField>
     {failureNotice}{unreadNotice}{stampStatus}{workingStatus}
   </DetailPreview>{confirmation}{checkout}</>
 

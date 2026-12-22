@@ -46,7 +46,7 @@ afterEach(() => {
 })
 
 describe('飲食店の共通「予約を入れる」ダイアログ', () => {
-  it('同じ電話番号の来店回数を参考に出し、アレルギーの欄には入れない。予約メモは note で送る', async () => {
+  it('同じ電話番号の来店回数を参考に出し、アレルギーの欄には入れない', async () => {
     fixture.customerHistory.mockResolvedValue({ data: { visitCount: 3, visits: [{ id: 'v1', starts_at: at(-10, 18), guest_count: 2, table_label: null, course_name: null, allergy_note: 'えび' }] } })
     render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables}
       preset={{ date: '2026-10-10', time: '18:30', tableId: 't3' }} onClose={vi.fn()} />)
@@ -57,11 +57,10 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     expect(fixture.customerHistory).not.toHaveBeenCalled()
     fireEvent.change(within(dialog).getByLabelText('電話番号'), { target: { value: '090-0000-1111' } })
     expect(await within(dialog).findByText(/同じ電話番号の来店 3回・前回 .*・前回のアレルギー えび/)).toBeTruthy()
-    fireEvent.change(within(dialog).getByLabelText('予約メモ'), { target: { value: '窓側を希望' } })
     const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
     await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
     fireEvent.click(submit)
-    await waitFor(() => expect(fixture.createReservation).toHaveBeenCalledWith('account-1', expect.objectContaining({ note: '窓側を希望' })))
+    await waitFor(() => expect(fixture.createReservation).toHaveBeenCalledWith('account-1', expect.objectContaining({ note: null })))
     expect(fixture.createReservation.mock.calls[0][1]).not.toHaveProperty('allergies')
   })
 

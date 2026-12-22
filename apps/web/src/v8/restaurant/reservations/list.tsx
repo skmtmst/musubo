@@ -1,5 +1,6 @@
 'use client'
 
+import { useStaffRole } from '@/lib/staff-role'
 import { emptyValue } from '@/components/shared/empty-value'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
@@ -203,6 +204,8 @@ export default function ListView({
   const moveMonth = (offset: number) => onDay(new Date(Date.UTC(year, month - 1 + offset, 1, 3)))
   const pageCount = Math.max(1, Math.ceil(effectiveTotal / pageSize))
   const writeLockReason = usePermissionLockReason(canWrite, 'feature')
+  /* 予約を任されていない担当者には、行の操作を理由つきの押せない形で残す。閲覧のみの人には置かない。 */
+  const showRowActions = useStaffRole() === 'staff' || canWrite
   const writeDisabled = busy || (!canWrite && !writeLockReason)
   /* 前に飲食店だった店として開いた時は、新しい予約を作る・取り込む入口を灰色＋理由にする（既存の予約の変更・取消は止めない）。 */
   const newLock = useNewBookingLockReason()
@@ -323,7 +326,7 @@ export default function ListView({
           <Th>卓</Th>
           <Th>経路</Th>
           <Th>状態</Th>
-          {canWrite ? <Th columnKind="menu">操作</Th> : null}
+          {showRowActions ? <Th columnKind="menu">操作</Th> : null}
         </TableHeadRow>
       </thead>
       <tbody>
@@ -352,8 +355,7 @@ export default function ListView({
               <Td>
                 <StatusBadge tone={statusInfo.tone}>{statusInfo.label}</StatusBadge>
               </Td>
-              {canWrite ? (
-                <Td columnKind="menu">
+              {showRowActions ? <Td columnKind="menu">
                   {renderActionsFor({
                     id: row.id,
                     customerName: row.customer_name,
@@ -362,8 +364,7 @@ export default function ListView({
                     departedAt: row.departed_at,
                     holdExpiresAt: row.hold_expires_at,
                   })}
-                </Td>
-              ) : null}
+              </Td> : null}
             </Tr>
           )
         })}

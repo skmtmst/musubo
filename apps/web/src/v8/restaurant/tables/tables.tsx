@@ -90,7 +90,7 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
   // 座席図と卓の作成候補で同じ取得結果を使い、追加直後の古い候補を残さない。
   useEffect(()=>{setFloorFilter(current=>current==='all'||floors.some(f=>f.id===current)?current:'all')},[floors])
   const role = useStaffRole()
-  /* 閲覧のみ権限には、追加・変更・停止・再開・並べ替えを置かない。 */
+  /* 卓の追加・変更・停止・再開・並べ替えは、オーナーと管理者だけ。 */
   const canEdit = canManageRole(role)
   /* 自動配席の設定だけは、予約の設定を任された担当者も変えられる。卓の追加・配置は管理者だけ。 */
   const canEditAutomation = canEditFeature('booking.settings', role)
