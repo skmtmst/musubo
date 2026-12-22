@@ -8,7 +8,7 @@ export function reservationMemo(note: string | null | undefined): string {
   return (note ?? '').trim().replace(WALK_IN_HEAD, '').trim()
 }
 
-/** 直した本文を保存の形へ戻す。ウォークインの印は残し、空なら null。 */
+/** 本文を保存の形へ戻す。ウォークインの印は残し、空なら null。 */
 export function reservationNoteWithMemo(current: string | null | undefined, memo: string): string | null {
   const head = (current ?? '').trim().match(WALK_IN_HEAD)?.[0].replace(/[：:]$/, '') ?? ''
   const text = memo.trim()
