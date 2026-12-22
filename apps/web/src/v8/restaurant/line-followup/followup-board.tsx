@@ -155,7 +155,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  if(loading&&!snapshot)return <ListState kind="loading" title="LINE来店フォローを読み込んでいます" loadingShape="cards" />
  if(!snapshot||!form)return <ListState kind="error" description={error||'設定を読み込めませんでした'} error={loadError??undefined} onRetry={()=>load().catch(()=>{})} retrying={loading} />
  const testRow=rows.find(row=>row.trigger===test)
- const selectedOn=rows.filter(row=>row.enabled).length
+ const selectedOn=rows.filter(row=>row.enabled&&!row.needsCreate).length
  const alreadySelected = rows.some(row => row.enabled)
  const guideEditor = editor?.row.trigger === 'reservation_created' && guiding ? procedureIndex === 3 ? 'followup.confirm' : 'followup.body' : undefined
  return <SaveErrorScope errors={saveErrors}><div className={styles.stack}>
@@ -179,11 +179,12 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
     <p className={styles.support}>見本の中を上下にスクロールできます</p>
    </Card>
    {rows.map(row=><Card as="article" key={row.trigger} padding="default" gap="tight" layout="vertical" aria-label={FOLLOWUP_NAMES[row.trigger]} lead={<>
-    <div className={styles.head}><h2>{FOLLOWUP_NAMES[row.trigger]}</h2><span className={styles.switch} data-guide-anchor={row === guideRow && !row.enabled ? 'followup.start' : undefined}><Toggle label={`${FOLLOWUP_NAMES[row.trigger]}を使う`} checked={row.enabled} disabled={!canManage||busy||!row.enabled&&!row.editable} lockedReason={lockedReason} onChange={enabled=>{if(!enabled)update({...row,enabled:false});else if(row.editable)openEditor({...row,enabled:true})}}/></span></div>
+    <div className={styles.head}><h2>{FOLLOWUP_NAMES[row.trigger]}</h2><span className={styles.switch} data-guide-anchor={row === guideRow && !row.enabled ? 'followup.start' : undefined}><Toggle label={`${FOLLOWUP_NAMES[row.trigger]}を使う`} checked={row.enabled&&!row.needsCreate} disabled={!canManage||busy||(!row.enabled||row.needsCreate)&&!row.editable} disabledReason={row.needsCreate&&!row.editable?'中身を確認できないため、ここでは作成できません':undefined} lockedReason={lockedReason} onChange={enabled=>{if(!enabled)update({...row,enabled:false});else if(row.editable)openEditor({...row,enabled:true})}}/></span></div>
     <div className={styles.timing}><p title={followupTimingLabel(row.trigger,row.timing)}>{followupTimingLabel(row.trigger,row.timing)}</p><Button data-guide-anchor={row === guideRow && row.enabled ? 'followup.start' : undefined} data-guide-followup-existing={row === guideRow && row.enabled || undefined} variant="text" size="inline" textTone="accent" disabled={!canManage||busy||!row.editable} lockedReason={lockedReason} disabledReason={!row.editable?'詳細画面で変更できます':undefined} onClick={()=>openEditor(row)}>変更する</Button></div>
-    <StatusBadge help={row.enabled&&!row.sending?row.reason??undefined:undefined} tone={row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':row.needsCreate?'作成待ち':!row.enabled?'止めています':row.sending?'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
+    <StatusBadge help={row.enabled&&!row.sending?row.reason??undefined:undefined} tone={row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':row.needsCreate?'作成待ち・まだ送られません':!row.enabled?'止めています':row.sending?'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
    </>}>
-    <div className={styles.sample} data-muted={!row.enabled||undefined}>
+    {row.trigger==='reservation_created'&&<p className={styles.support}>作るまでは、決まった短い確認を送ります</p>}
+    <div className={styles.sample} data-muted={!row.enabled||row.needsCreate||undefined}>
      {row.bubbles.length ? <FollowupMessageSample deviceLabel={`${FOLLOWUP_NAMES[row.trigger]}の端末見本`} trigger={row.trigger} bubbles={row.bubbles} storeName={storeName} compact/> : <p className={styles.support}>詳細で中身を確認してから試してください。</p>}
     </div>
     <p className={styles.support}>見本の中を上下にスクロールできます</p>

@@ -419,8 +419,10 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'coupons' 
     return;
   }
   if (page === 'restaurant' || page === 'restaurant-menu' || page === 'form') {
+    const moduleReady=import('./restaurant/main.js');
+    void moduleReady.catch(()=>{}); // Preserve the rejection for the await without an early unhandled event.
     if (!await linked) { showError('画面を開けませんでした。もう一度お試しください。'); return; }
-    const { mountRestaurant } = await import('./restaurant/main.js');
+    const { mountRestaurant } = await moduleReady;
     mountRestaurant(container,{liffId:LIFF_ID,lineUserId:profile.userId,idToken,sdk:liff},page);
     return;
   }

@@ -4,7 +4,7 @@ import choiceStyles from './choice-field.module.css'
 import { inputPlaceholder } from './input-placeholder'
 import { ChevronDown, Plus, X } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { FocusEvent, KeyboardEvent, MutableRefObject } from 'react'
 import Checkbox from '@/components/shared/checkbox'
 import { OptionMatch } from './combobox'
 import type { ComboboxOption } from './combobox'
@@ -40,8 +40,14 @@ export interface MultiSelectProps {
   onChange: (values: string[]) => void
   /** 「＋ 新しく作る」を押したとき。渡したときだけ候補なしの行に出す。 */
   onCreate?: (query: string) => void
+  /** 入力欄と候補一覧の外へフォーカスが移ったとき。 */
+  onBlurOutside?: (event: FocusEvent<HTMLDivElement>, context: { matchesCount: number }) => void
+  /** 絞り込み・自由入力の文字を外から制御するとき。 */
+  onQueryChange?: (query: string) => void
   options: MultiSelectOption[]
   placeholder?: string
+  query?: string
+  rootElementRef?: MutableRefObject<HTMLDivElement | null>
   values: string[]
 }
 
@@ -71,10 +77,14 @@ export default function MultiSelect({
   loading = false,
   maxChips = 2,
   name,
+  onBlurOutside,
   onChange,
   onCreate,
+  onQueryChange,
   options,
   placeholder = '選ぶ',
+  query: controlledQuery,
+  rootElementRef,
   values,
 }: MultiSelectProps) {
   // Field の中に置くと、欄の誤り（赤）と説明の読み上げを受け取る。
@@ -85,10 +95,16 @@ export default function MultiSelect({
   const listboxId = `${generatedId}-listbox`
   const errorId = `${generatedId}-error`
   const rootRef = useRef<HTMLDivElement>(null)
+  const popupRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const fieldRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(defaultOpen)
-  const [query, setQuery] = useState(initialQuery ?? '')
+  const [ownQuery, setOwnQuery] = useState(initialQuery ?? '')
+  const query = controlledQuery ?? ownQuery
+  const updateQuery = (next: string) => {
+    if (controlledQuery === undefined) setOwnQuery(next)
+    onQueryChange?.(next)
+  }
   const [activeIndex, setActiveIndex] = useState(0)
 
   const selected = values
@@ -124,7 +140,7 @@ export default function MultiSelect({
     if (!canCreate || disabled || createDisabledReason) return
     onCreate?.(trimmed)
     // 作った後は全体を見せる。打った文字は消す（作る対象が済んだため）。
-    setQuery('')
+    updateQuery('')
     setActiveIndex(0)
   }
 
@@ -179,10 +195,17 @@ export default function MultiSelect({
 
   return (
     <div
-      ref={rootRef}
+      ref={(node) => {
+        rootRef.current = node
+        if (rootElementRef) rootElementRef.current = node
+      }}
       className={[styles.root, className].filter(Boolean).join(' ')}
       onBlur={(event) => {
-        if (!rootRef.current?.contains(event.relatedTarget)) setOpen(false)
+        const next = event.relatedTarget as Node | null
+        if (!rootRef.current?.contains(next) && !popupRef.current?.contains(next)) {
+          setOpen(false)
+          onBlurOutside?.(event, { matchesCount: matches.length })
+        }
       }}
       data-design-node="WUVcz"
     >
@@ -260,7 +283,7 @@ export default function MultiSelect({
             if (!disabled) setOpen(true)
           }}
           onChange={(event) => {
-            setQuery(event.target.value)
+            updateQuery(event.target.value)
             setActiveIndex(0)
             if (!disabled) setOpen(true)
           }}
@@ -278,6 +301,7 @@ export default function MultiSelect({
           onClose={() => setOpen(false)}
         >
         <div
+          ref={popupRef}
           className={styles.popup}
           // 最上層では absolute 指定を無効にする（位置は器が決める）。
           style={{ position: 'static', width: '100%' }}

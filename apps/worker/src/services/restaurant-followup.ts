@@ -1,3 +1,4 @@
+import { standardConfirmationChosenSql } from './restaurant-confirmation-scope.js';
 import { reservationInstant } from '@line-crm/shared';
 import { parseScenarioVersionSteps, type ScenarioVersion } from '@line-crm/db';
 
@@ -128,6 +129,7 @@ export async function scheduleRestaurantFollowup(db: D1Database, e: RestaurantEv
             continue;
         if (['reservation_24h', 'reservation_2h'].includes(b.trigger) && at.getTime() < Date.now())
             continue;
+        if (b.trigger === 'reservation_created' && await db.prepare(`SELECT 1 FROM rt_reservation_events e WHERE e.id=? AND ${standardConfirmationChosenSql('e.line_account_id','e.reservation_id','e.reservation_version')}`).bind(e.id).first()) continue;
         // 既存の確定通知が受理済みなら共通の予約入りで重ねて送らない。
         if (b.trigger === 'reservation_created' && await db.prepare('SELECT 1 FROM rt_customer_notice_outbox WHERE reservation_id=? AND customer_version=? AND sent_at IS NOT NULL').bind(sourceId, e.reservation_version).first())
             continue;

@@ -9,6 +9,7 @@ import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboar
 import scanEdgeInset from './edge-inset-browser.mjs'
 import scanLayoutDefects from './layout-defects-browser.mjs'
 import { scanLayoutOverflow } from './layout-overflow.mjs'
+import scanKpiBandGaps, { scanFolderToolbarAlign } from './kpi-band-gap-browser.mjs'
 
 const routes = ['/tags', '/scenarios', '/broadcasts', '/reminders', '/auto-replies', '/form-submissions', '/contents', '/contents/vars', '/templates', '/rich-menus', '/webhooks', '/restaurant-test/reservations/waitlist']
 const baseUrl = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310'
@@ -113,5 +114,41 @@ for (const width of [1152, 1440, 1920]) test(`/ops の数と前月比が重な�
     if (width === 1152) assert.throws(() => checkKpis(broken), '以前の1152幅での重なりを検出する')
     await fault.evaluate(el => el.remove())
     checkKpis(await page.evaluate(kpiGeometry))
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})
+
+/*
+ * 数の帯の上下は12あけ、帯の影・角を後ろの面（表の白い面・フォルダの列）や親で切らない。
+ * 型・共通の置き場ごとに代表の画面を見る（一覧＋フォルダ・一覧のみ・タブの下・作る型・ダッシュボード・
+ * 飲食店の枠・運営の頭・設定の箱）。全画面の巡回は kpi-band-gap.mjs。
+ */
+const bandRoutes = ['/tags', '/templates', '/hq/attention', '/analytics', '/booking/menus?tab=channels', '/', '/restaurant-test/reservations', '/restaurant-test/tables', '/ops/tenants/detail?id=visual-tenant-1', '/ec-commerce?tab=connector']
+for (const width of [1152, 1440]) for (const route of bandRoutes) test(`数の帯の上下を12あけ、影・角を隠さない ${width} ${route}`, async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: route.startsWith('/restaurant-test') ? 'restaurant' : 'standard' })
+    page = await openPage(browser, { baseUrl, route, width, stable: true, requireSuccess: true, apiFetch: mockFetch })
+    const bands = await page.evaluate(scanKpiBandGaps, 12)
+    await save(page, `kpi-band-${route.replace(/[^a-z0-9]+/gi, '-')}-${width}`, { route, width, bands })
+    assert.ok(bands.length > 0, `${route} に数の帯がある`)
+    assert.deepEqual(bands.filter(b => b.problems.length), [])
+    // 帯の直後は、左のフォルダの列の［〇〇を作る］と右の道具の段の先頭の上端をそろえる（フォルダの列が出る幅だけ）。
+    const align = await page.evaluate(scanFolderToolbarAlign)
+    if (align) assert.ok(Math.abs(align.diff) <= 1, `左右の上端がずれる: ${JSON.stringify(align)}`)
+    if (route === '/tags' && width === 1440) {
+      assert.ok(align, 'フォルダの列が出る幅で左右の上端を測る')
+      const shifted = await page.addStyleTag({ content: '[data-template-region="folders"]{padding-top:16px!important}' })
+      assert.ok(Math.abs((await page.evaluate(scanFolderToolbarAlign)).diff) > 1, '左のフォルダの列だけ4pxずらすと検出する')
+      await shifted.evaluate(el => el.remove())
+      assert.ok(Math.abs((await page.evaluate(scanFolderToolbarAlign)).diff) <= 1)
+    }
+    if (route === '/tags') {
+      // 帯の下の余白を0に戻す以前の構造では、表の白い面が帯の影と下の角を隠す。
+      const fault = await page.addStyleTag({ content: '[data-template-region="stats"]{padding-bottom:0!important}' })
+      assert.ok((await page.evaluate(scanKpiBandGaps, 12)).some(b => b.covered), '帯の影を隠す以前の構造を検出する')
+      await fault.evaluate(el => el.remove())
+      assert.deepEqual((await page.evaluate(scanKpiBandGaps, 12)).filter(b => b.problems.length), [])
+    }
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })
