@@ -336,6 +336,25 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
     }
   })
 
+  it('リッチメニューの「編集」は別ページへ移らず、友だちの詳細と同じ選ぶ窓を開く', async () => {
+    mocks.richMenu = { id: 'richmenu-1', name: '通常メニュー', isDefault: true }
+    try {
+      await act(async () => {
+        root.render(<FriendInfoSidebar friendId="friend-menu2" chatId="friend-menu2" accountId="account-a" revision={1} chatStatus={{ status: 'unread', notes: '' }} operators={[]} operatorId={null} />)
+      })
+      let action: HTMLButtonElement | null = null
+      await eventually(() => {
+        action = host.querySelector('[data-customer-info-panel] section[aria-label="リッチメニュー"] button') as HTMLButtonElement | null
+        expect(action?.textContent).toContain('編集')
+        expect(host.querySelector('[data-customer-info-panel] section[aria-label="リッチメニュー"] a[href="/rich-menus"]')).toBeNull()
+      })
+      await act(async () => { action!.click() })
+      await eventually(() => expect(document.body.querySelector('[role="dialog"][aria-label="リッチメニューを選ぶ"], [role="dialog"]')?.textContent).toContain('リッチメニューを選ぶ'))
+    } finally {
+      mocks.richMenu = { id: null, name: null, isDefault: true }
+    }
+  })
+
   it('タグ・マイル・リッチメニュー・メモ・対応の空の値に共通の空値印を付け、斜体にしない', async () => {
     mocks.friendTags = []
     mocks.mileageDisabled = true

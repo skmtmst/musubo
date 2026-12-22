@@ -261,23 +261,25 @@ describe('要点の行の文字操作', () => {
     render(rail('A', vi.fn(async () => {}), true, { id: 'richmenu-1', name: '通常メニュー', isDefault: true }))
     expect(screen.getByRole('region', { name: 'リッチメニュー' }).textContent).toContain('みんなと同じ（通常メニュー）')
   })
-  it('リッチメニューの変更を共通の文字操作として同じ行き先へ残す', () => {
+  it('リッチメニューの「編集する」は別ページへ移らず、選ぶ窓を開く（オーナー・管理者）', async () => {
     verifiedStaffRole('owner')
-    render(rail('A', vi.fn(async () => {})))
+    render(rail('A', vi.fn(async () => {}), true, { id: 'richmenu-1', name: '通常メニュー', isDefault: true }))
     const section = screen.getByRole('region', { name: 'リッチメニュー' })
-    const link = within(section).getByRole('link', { name: '変更する' })
-    expect(link.getAttribute('href')).toBe('/rich-menus')
-    expect(link.getAttribute('data-inline')).toBe('true')
+    expect(within(section).queryByRole('link')).toBeNull()
+    const action = within(section).getByRole('button', { name: '編集する' })
+    expect(action.getAttribute('data-variant')).toBe('text')
     expect(within(screen.getByRole('region', { name: 'マイル' })).getByRole('link', { name: '詳細を見る' }).getAttribute('data-inline')).toBe('true')
-    expect(link.getAttribute('aria-disabled')).toBeNull()
     expect(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '編集する' }).getAttribute('data-variant')).toBe('text')
+    fireEvent.click(action)
+    expect(await screen.findByRole('dialog', { name: 'リッチメニューを選ぶ' })).toBeTruthy()
+    verifiedStaffRole(null)
   })
 
   it('役割が未確認の間はリンクを出さず変更を止める', () => {
     verifiedStaffRole(null)
     render(rail('A', vi.fn(async () => {}), false))
     const region = screen.getByRole('region', { name: 'リッチメニュー' })
-    const action = within(region).getByRole('button', { name: '変更する' }) as HTMLButtonElement
+    const action = within(region).getByRole('button', { name: '編集する' }) as HTMLButtonElement
     expect(action.disabled).toBe(true)
     expect(within(region).queryByRole('link')).toBeNull()
   })
@@ -285,7 +287,7 @@ describe('要点の行の文字操作', () => {
   it('閲覧のみでは変更を灰色の理由つきにし、押しても移動しない', async () => {
     verifiedStaffRole('viewer')
     render(rail('A', vi.fn(async () => {}), false))
-    const action = within(screen.getByRole('region', { name: 'リッチメニュー' })).getByRole('button', { name: '変更する' })
+    const action = within(screen.getByRole('region', { name: 'リッチメニュー' })).getByRole('button', { name: '編集する' })
     expect(action.getAttribute('aria-disabled')).toBe('true')
     expect(action.getAttribute('data-variant')).toBe('text')
     expect(action.getAttribute('href')).toBeNull()
@@ -293,6 +295,7 @@ describe('要点の行の文字操作', () => {
     expect((await screen.findByRole('tooltip')).textContent).toContain('閲覧のみ')
     expect(fireEvent.keyDown(action, { key: 'Enter' })).toBe(false)
     expect(fireEvent.click(action)).toBe(false)
+    expect(screen.queryByRole('dialog', { name: 'リッチメニューを選ぶ' })).toBeNull()
     expect(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '見る' })).toBeTruthy()
   })
 })

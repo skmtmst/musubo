@@ -453,6 +453,8 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
     saving, saveError, saveNotice, warnings, saveFields,
     mileage, mileageInsights, mileageConnections, mileageStatus, loadMileage,
     richMenu, richMenuStatus, loadRichMenu,
+    /** リッチメニューを付け替えた直後に、欄の名前をすぐ変える（サーバーは友だちのメニューを短時間控えるため読み直さない）。 */
+    replaceRichMenu: (next: { id: string | null; name: string | null; isDefault: boolean }) => { richMenuReqRef.current += 1; setRichMenu(next); setRichMenuStatus('ready') },
     historyItems, historyStatus, historyNextCursor, historyLoadingMore, historyMoreError, loadHistory,
     submissions, submissionsStatus, submissionsTotal, submissionsNextCursor, submissionsLoadingMore, submissionsMoreError, loadSubmissions,
   }

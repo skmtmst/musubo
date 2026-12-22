@@ -1,5 +1,6 @@
 'use client'
 
+import FriendRichMenuPicker from '@/components/friends/friend-rich-menu-picker'
 import { EntityMultiPickerDialog } from '@/components/shared/entity-picker'
 import { toPickerItems, useEntityFolders } from '@/components/shared/entity-picker-sources'
 import { canEditFeature } from '@/lib/staff-capability'
@@ -107,6 +108,8 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
   const starred = fields.filter((f) => f.isStarred)
   const { mileage, mileageStatus, richMenu, richMenuStatus } = data
   const support = friend.support
+  const [richMenuPickerOpen, setRichMenuPickerOpen] = useState(false)
+  useEffect(() => { setRichMenuPickerOpen(false) }, [friendId, selectedAccountId, perms.manage])
   const [tagDialogOpen, setTagDialogOpen] = useState(false)
   const [availableTags, setAvailableTags] = useState<Tag[]>([])
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
@@ -253,7 +256,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
         </div>
       )}{mileageStatus === 'ready' && mileage?.balanceSource === 'ec' ? <p className={styles.memo}>会員ランク：{mileage.ecRank ?? '未設定'}（ECと同期）</p> : mileageStatus === 'ready' && mileage?.balanceSource !== 'ec' && selectedAccountId ? visibleRank?.status === 'error' ? <p className={`${styles.memo} ${styles.faint}`}>会員ランクを読み込めませんでした <Button variant="text" size="inline" onClick={() => setRankRetry(value => value + 1)}>もう一度読み込む</Button></p> : visibleRank?.status === 'ready' && visibleRank.name ? <p className={styles.memo}>{`会員ランク：${visibleRank.name}`}</p> : null : null}</> },
         { key: 'delivery', label: '配信の受け取り', action: <Button variant="text" size="inline" actionWording onClick={() => setConsentOpen(true)} disabled={consents.status !== 'ready'} disabledReason={consents.status === 'error' ? '読み直してから開いてください。' : '読み込み中です。'}>{perms.manage ? '編集する' : '見る'}</Button>, content: <DeliveryConsentSummary status={consents.status} rows={consents.rows} onRetry={() => consents.reload()} /> },
-        { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <TextLink inline href="/rich-menus">変更する</TextLink> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>変更する</Button>, content: <>{richMenuStatus === 'error' ? (
+        { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <Button variant="text" size="inline" actionWording disabled={richMenuStatus !== 'ready'} disabledReason={richMenuStatus === 'error' ? '読み直してから開いてください。' : '読み込み中です。'} onClick={() => setRichMenuPickerOpen(true)}>編集する</Button> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>編集する</Button>, content: <>{richMenuStatus === 'error' ? (
         <p className={`${styles.memo} ${styles.faint}`}>
           読み込めませんでした
           <button type="button" className={styles.retry} onClick={() => void data.loadRichMenu()}>もう一度読み込む</button>
@@ -301,6 +304,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
     />
   </aside></CustomerInfoRail><DeliveryConsentDrawer open={consentOpen} friendId={friendId} friendName={realName || friend.displayName} friendAccountId={friend.lineAccountId ?? null} selectedAccountId={selectedAccountId} rows={consents.rows} canEdit={perms.manage} status={consents.status} onRetry={() => consents.reload()} onClose={() => setConsentOpen(false)} onSaved={consents.reload} />
     {/* 共通の選ぶ窓（左にフォルダ・上に検索・右に候補・選んだものの帯）。保存は今付いているタグとの差（増えた分・外した分）だけを送る。 */}
+    {richMenuPickerOpen && perms.manage ? <FriendRichMenuPicker friendId={friendId} accountId={friend.lineAccountId ?? selectedAccountId ?? null} current={richMenu} onChanged={data.replaceRichMenu} onClose={() => setRichMenuPickerOpen(false)} /> : null}
     {tagDialogOpen && perms.editSupport ? <SaveErrorScope errors={saveErrors}><EntityMultiPickerDialog
       title="タグを編集"
       items={toPickerItems('tag', availableTags)}
