@@ -60,7 +60,7 @@ const openDetail = async () => {
 }
 
 describe('AjZhH 予約台帳 予約の詳細', () => {
-  it.each([[null, 'なし', false], ['なし', 'なし', false], ['えび', 'えび', true]] as const)('予約詳細のアレルギー %s と連絡先を区別する', (allergy, label, warning) => {
+  it.each([[null, '未設定', false], ['', '未設定', false], ['なし', 'なし', false], ['えび', 'えび', true]] as const)('予約詳細のアレルギー %s と連絡先を区別する', (allergy, label, warning) => {
     const data = snapshotOf({ reservations: today, reservationTotal: 2 })
     render(<ReservationDetailDialog reservation={{ ...today[0], allergy_note: allergy }} accountId="account-1" tables={data.tables} courses={data.menuItems}
       busy={false} canWrite onClose={() => {}} onCancel={() => {}} onRestore={() => {}} onEdit={() => {}} />)
@@ -119,7 +119,7 @@ describe('AjZhH 予約台帳 予約の詳細', () => {
     const text = () => dialog.textContent ?? ''
     expect(text()).toMatch(/19:00〜21:00・T4（4 人卓）/)
     expect(text()).toContain('秋の鹿肉コース ¥8,800・Hot Pepper から')
-    expect(text()).toContain('アレルギー：なし')
+    expect(text()).toContain('アレルギー：未設定')
     await waitFor(() => expect(text()).toContain('これまでの来店 3 回・前回 08/14'))
     expect(fixture.customerHistory).toHaveBeenCalledWith('account-1', 'store-1', { phone: '090-0000-5678', lineUid: undefined })
     expect(within(dialog).getByRole('button', { name: '内容を変更する' })).not.toBeNull()

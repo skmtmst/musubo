@@ -110,6 +110,8 @@ export type WorkerBindings = {
     /** Stripe Webhook署名キー。未設定時はStripe受信ルートだけ503で拒否する。 */
     STRIPE_WEBHOOK_SECRET?: string;
     BOOKING_STRIPE_TEST_SECRET_KEY?: string;
+    BOOKING_STRIPE_TEST_ENABLED?: string;
+    BOOKING_STRIPE_TEST_RETURN_ORIGIN?: string;
     BOOKING_STRIPE_TEST_CLIENT_ID?: string;
     BOOKING_STRIPE_CONNECT_REDIRECT_URI?: string;
     /** 統括のバナー生成（OpenAI 画像生成）。未設定時は生成だけ503で断る。 */
