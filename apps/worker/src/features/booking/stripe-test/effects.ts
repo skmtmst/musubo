@@ -1,12 +1,15 @@
-import {adminFence} from './admin.js';
+import {accountAdminFence} from './admin.js';
+import { restaurantPaymentConsumer } from './consumers.js';
 import { paidBookingPaymentStatements } from '../booking-payment-recovery.js';
 import { prepareBookingStripeBinding, type BookingStripeBinding } from '../booking-stripe-webhooks/index.js';
 import { scopeFence } from './targets.js';
 import type { Operation,ProviderResult,RequestSnapshot } from './types.js';
 const checkChanges=(db:D1Database)=>db.prepare("SELECT json(CASE WHEN changes()=1 THEN 'true' ELSE 'stripe_test_business_conflict' END)");
 export function startStatements(db:D1Database,o:Operation,s:RequestSnapshot):D1PreparedStatement[]{
- const now=new Date().toISOString(),q=[scopeFence(db,o),adminFence(db,o.tenant_id,s.actorId)];
- if(o.kind==='charge'){
+ const now=new Date().toISOString(),q=[scopeFence(db,o),accountAdminFence(db,o.line_account_id,s.actorId)];
+ if(s.targetType==='restaurant_payment'){
+  q.push(...restaurantPaymentConsumer().start(db,o,s));
+ }else if(o.kind==='charge'){
   q.push(db.prepare(`UPDATE booking_charges SET status='processing',source_operation_id=?,idempotency_key=?,amount=?,version=version+1,updated_at=?
    WHERE id=? AND line_account_id=? AND status='pending' AND version=?
    AND amount=? AND (SELECT COALESCE(SUM(p.amount-p.refunded_amount),0) FROM booking_payments p WHERE p.booking_id=booking_charges.booking_id AND p.line_account_id=booking_charges.line_account_id AND p.status='paid')=?
@@ -24,9 +27,10 @@ export function startStatements(db:D1Database,o:Operation,s:RequestSnapshot):D1P
   `SELECT json(CASE WHEN EXISTS(SELECT 1 FROM booking_payments WHERE id=? AND line_account_id=? AND status='paid' AND refunded_amount=0 AND confirmation_revision=?) THEN 'true' ELSE 'stripe_test_refund_conflict' END)`)
   .bind(o.target_id,o.line_account_id,s.expectedVersion));
  }
- q.push(db.prepare("UPDATE booking_stripe_test_operations SET status='processing',updated_at=? WHERE id=? AND status='pending'").bind(now,o.id),checkChanges(db));return q;
+ q.push(db.prepare("UPDATE booking_stripe_test_operations SET status='processing',updated_at=? WHERE id=? AND status='pending' AND active_slot=1").bind(now,o.id),checkChanges(db));return q;
 }
-export function resultStatements(db:D1Database,o:Operation,s:RequestSnapshot,v:ProviderResult):D1PreparedStatement[]{
+export async function resultStatements(db:D1Database,o:Operation,s:RequestSnapshot,v:ProviderResult):Promise<D1PreparedStatement[]>{
+ if(s.targetType==='restaurant_payment')return restaurantResultStatements(db,o,s,v);
  const now=new Date().toISOString(),q=[scopeFence(db,o),
   db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM booking_stripe_test_operations WHERE id=? AND status NOT IN('succeeded','expired','canceled')) THEN 'true' ELSE 'stripe_test_terminal_conflict' END)").bind(o.id)];
  q.push(db.prepare(`UPDATE booking_stripe_test_operations SET status=?,provider_object_id=?,provider_payment_id=COALESCE(?,provider_payment_id),checkout_url=?,updated_at=?
@@ -85,5 +89,18 @@ export function resultStatements(db:D1Database,o:Operation,s:RequestSnapshot,v:P
    db.prepare(`UPDATE booking_payments SET status='refunded',refunded_amount=amount,refunded_at=?,updated_at=?,confirmation_revision=confirmation_revision+1
     WHERE id=? AND line_account_id=? AND EXISTS(SELECT 1 FROM booking_payment_refunds WHERE id=?)`).bind(now,now,o.target_id,o.line_account_id,o.id),checkChanges(db));
  }
+ return q;
+}
+
+async function restaurantResultStatements(db:D1Database,o:Operation,s:RequestSnapshot,v:ProviderResult):Promise<D1PreparedStatement[]>{
+ const now=new Date().toISOString();
+ const q=[scopeFence(db,o),db.prepare(`UPDATE booking_stripe_test_operations SET status=?,provider_object_id=?,provider_payment_id=COALESCE(?,provider_payment_id),checkout_url=?,updated_at=?
+ WHERE id=? AND status NOT IN('succeeded','canceled')`).bind(v.status,v.id,v.paymentIntent,v.url,now,o.id),checkChanges(db)];
+ const base={tenantId:o.tenant_id,accountId:o.line_account_id,friendId:o.friend_id,connectAccount:o.connected_account,targetId:o.id,amount:o.amount,currency:'jpy',customerId:s.customer!};
+ if(o.kind==='checkout'){
+  q.push(...prepareBookingStripeBinding(db,{...base,purpose:'restaurant_payment',objectId:v.id,objectKind:'checkout.session'}));
+  if(v.status==='succeeded')q.push(...prepareBookingStripeBinding(db,{...base,purpose:'restaurant_payment',objectId:v.paymentIntent!,objectKind:'payment_intent'}));
+ }else if(o.kind==='refund')q.push(...prepareBookingStripeBinding(db,{...base,purpose:'payment_refund',objectId:v.id,objectKind:'refund',paymentIntentId:s.paymentIntent!}));
+ q.push(...await restaurantPaymentConsumer().result(db,o,s,v));
  return q;
 }
