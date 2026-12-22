@@ -23,6 +23,7 @@ import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { useOpsReadOnly } from './use-ops-read-only'
 
 /**
@@ -169,7 +170,7 @@ export default function OpsAuditV8() {
         </>} />}
       listHelp="記録は運営メンバーでも消せません。理由は4文字以上が必須です。"
       pagination={rows.length > 0 ? <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first: (page - 1) * PAGE + 1, last: Math.min(page * PAGE, total) }} /> : undefined}
-      overlays={<LogEntryDetails canCopy={!readOnly} entry={entry} onClose={() => setEntry(null)} />}
+      overlays={<LogEntryDetails canCopy={!readOnly} lockedReason={readOnly ? PERMISSION_LOCK_REASON.ops : undefined} entry={entry} onClose={() => setEntry(null)} />}
     >
         {exportNote ? <p role="status" className={parts.status}>{exportNote}</p> : null}
         {error && rows.length > 0 ? (

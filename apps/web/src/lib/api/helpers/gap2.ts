@@ -61,7 +61,7 @@ export const aiDraftApi={
  archiveQa:(a:string,id:string,expectedVersion:number)=>fetchApi<Result<{version:number;status:'stopped'}>>(account(`/api/qa-entries/${e(id)}`,a),json('DELETE',{expectedVersion})),
 };
 export const operatorPushApi={
- get:()=>fetchApi<Result<{subscriptions:Array<{id:string;user_agent_label:string;revoked_at:string|null}>;preferences:{kinds_json:string;quiet_start:string;quiet_end:string;quiet_allow_critical:number;version:number};vapidPublicKey:string|null;configured:boolean}>>('/api/me/push'),
+ get:()=>fetchApi<Result<{subscriptions:Array<{id:string;user_agent_label:string;last_success_at?:string|null;revoked_at:string|null}>;preferences:{kinds_json:string;quiet_start:string;quiet_end:string;quiet_allow_critical:number;version:number};vapidPublicKey:string|null;configured:boolean}>>('/api/me/push'),
  subscribe:(input:{endpoint:string;keys:{p256dh:string;auth:string};label:string},key:string)=>fetchApi<Result<{id:string;user_agent_label:string}>>('/api/me/push/subscriptions',json('POST',input,key)),
  unsubscribe:(id:string)=>fetchApi<{success:true}>(`/api/me/push/subscriptions/${e(id)}`,{method:'DELETE'}),
  savePreferences:(input:{kinds:Array<'new_inquiry'|'assigned_reply'>;quietStart:string;quietEnd:string;quietAllowCritical:boolean;expectedVersion:number})=>fetchApi<Result<{version:number}>>('/api/me/push/preferences',json('PUT',input)),

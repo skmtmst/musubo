@@ -475,6 +475,7 @@ it('集計の通信中に段を移っても重複せず、相手切替前の遅�
 
 // webinar-notifications-contractのソース文字固定を、実際の親と子の動きへ移す。
 it('通知の段は初回だけ取得し、段を移ってブラウザで戻っても入力と未保存の印を保ち、親から保存できる', async () => {
+  window.history.replaceState(null, '', '/webinars/edit?id=webinar-1&pane=notifications')
   nav.search = 'id=webinar-1&pane=notifications'
   await render(<WebinarEditV8 />)
   expect(notificationReads).toBe(1)
@@ -490,8 +491,16 @@ it('通知の段は初回だけ取得し、段を移ってブラウザで戻っ�
     window.history.replaceState(null, '', '?id=webinar-1&pane=notifications')
     window.dispatchEvent(new Event('popstate'))
   })
+  expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
+  // 同じ編集内の段移動は許可し、別画面への移動では確認と入力保持を確かめる。
+  const outside = document.createElement('a')
+  outside.href = '/webinars'
+  host.appendChild(outside)
+  await act(async () => { outside.click() })
   const leave = await screen.findByRole('dialog', { name: '保存していない変更があります' })
   await act(async () => { within(leave).getByRole('button', { name: '編集を続ける' }).click() })
+  outside.remove()
+  expect(routerPush).not.toHaveBeenCalled()
   expect(notificationReads).toBe(1)
   const returned = screen.getByRole('switch', { name: '申込のお礼', exact: true }) as HTMLInputElement
   expect(returned).toBe(toggle)

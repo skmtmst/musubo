@@ -388,6 +388,7 @@ export const get__api_broadcasts_id_preview_count_12 = async (c: Context<Env, "/
   let count = 0;
   let perAccount: Array<{ accountId: string; sendCount: number }> | undefined;
 
+  if(broadcast.correction_of_broadcast_id)return c.json({success:true,data:{count:(await broadcastAudienceCounts(c.env.DB,broadcast)).recipients}});
   if (broadcast.target_type === 'multi-account-dedup') {
     const accountIds = parseJsonArray(raw.account_ids);
     const dedupPriority = raw.dedup_priority == null ? [] : parseJsonArray(raw.dedup_priority);

@@ -29,13 +29,13 @@ let root: Root
 let host: HTMLDivElement
 
 async function eventually(check: () => void, timeout = 1000) {
-  const started = Date.now()
+  const started = performance.now()
   while (true) {
     try {
       check()
       return
     } catch (error) {
-      if (Date.now() - started >= timeout) throw error
+      if (performance.now() - started >= timeout) throw error
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
     }
   }
@@ -84,6 +84,7 @@ beforeEach(() => {
       return response({ success: true, data, nextCursor: null })
     }
     if (url.pathname === '/api/account-email/account-a/connection') return response({ success: true, data: { status: 'connected', connectionId: 'generation', checkedAt: '2026-12-12T00:00:00Z', canReply: false } })
+    if (url.pathname === '/api/chats/chat-new') return response({ success: true, data: { id: 'chat-new', friendId: 'friend-new', friendName: 'LINE新', status: 'resolved', lastMessageAt: '2026-09-03T00:00:00.000Z', messages: [] } })
     if (url.pathname === '/api/operators') return response({ success: true, data: [] })
     if (url.pathname === '/api/chats/stats') {
       return response({ success: true, data: {
@@ -221,4 +222,34 @@ test('未読優先の明示指定では古い未読を先にし、3媒体の続�
   const list = await renderList()
   expect(order(list)).toEqual(['LINE未読古', 'メール未読古', 'IG新', 'LINE新', 'メール中', 'LINE古'])
   expect(fixture.chatQueries.every(query => query.get('sort') === 'unread_first')).toBe(true)
+})
+
+test('会話上部も毎分更新し、非表示では止まり、復帰時に追いつく', async () => {
+  let now = Date.parse('2026-09-03T00:00:30Z')
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const visibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+  try {
+    const list = await renderList()
+    await act(async () => { list.querySelector('#chat-row-name-chat-new')!.closest('button')!.click() })
+    const pane = host.querySelector('[data-inbox-v4="talk-pane"]')!
+    await eventually(() => expect(pane.textContent).toContain('LINE・たった今'))
+    const calls = fixture.chatQueries.length
+    now += 60_000
+    await act(async () => { vi.advanceTimersByTime(60_000) })
+    expect(pane.textContent).toContain('LINE・1分前')
+    expect(pane.querySelector('[title*="最終受信"]')?.getAttribute('title')).toContain('9月3日 09:00')
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    now += 120_000
+    await act(async () => { vi.advanceTimersByTime(120_000) })
+    expect(pane.textContent).toContain('LINE・1分前')
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(pane.textContent).toContain('LINE・3分前')
+    expect(fixture.chatQueries).toHaveLength(calls)
+  } finally {
+    if (visibility) Object.defineProperty(document, 'visibilityState', visibility)
+    else Reflect.deleteProperty(document, 'visibilityState')
+    vi.useRealTimers()
+  }
 })

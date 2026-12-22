@@ -706,7 +706,12 @@
     "813_hq_media.sql",
     "814_booking_menu_folder_index.sql",
     "815_hq_media_boundaries.sql",
-    "816_hq_media_cleanup.sql"
+    "816_hq_media_cleanup.sql",
+    "818_broadcast_correction_senders.sql",
+    "822_hq_reward_origin.sql",
+    "824_broadcast_approval_retention.sql",
+    "825_ec_auto_line_live_send.sql",
+    "830_inbox_response_samples.sql"
   ],
-  "migrationCount": 707
+  "migrationCount": 712
 }

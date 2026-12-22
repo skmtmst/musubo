@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { HqBroadcastPreflight, HqBroadcastRun } from '@line-crm/shared'
-import { canRetry, excludedReason, failedCount, failureLines, fromApiContent, preflightBadge, previewText, resultBadge, runBadge, runTitle, scheduledIso, sendTotals, splitPreflightRows, toApiContent, unknownCount } from './model'
+import { canRetry, excludedReason, failedCount, failureLines, fromApiContent, preflightStatusView, previewText, resultStatusView, runStatusView, runTitle, scheduledIso, sendTotals, splitPreflightRows, toApiContent, unknownCount } from './model'
 
 const check = (id: string, people: number, remaining: number | null, reasons: string[] = [], excluded = false): HqBroadcastPreflight => ({
   accountId: id, accountName: id, audienceCount: people, remaining, connected: true, paused: reasons.some((r) => r.includes('停止')), blockedReasons: reasons, excluded, broadcastId: null,
@@ -30,10 +30,10 @@ describe('一括配信の計算', () => {
   })
 
   it('確かめの札：足りる・足りない通数・接続切れ・止めている', () => {
-    expect(preflightBadge(check('a', 10, 20)).label).toBe('足りる')
-    expect(preflightBadge(check('b', 5880, 2100, ['今月の送信枠が足りません'])).label).toBe('3,780 通 足りない')
-    expect(preflightBadge(check('c', 1, 1, ['LINEに接続されていません'])).label).toBe('LINE の接続切れ')
-    expect(preflightBadge(check('d', 1, 1, ['店舗または配信が停止中'])).label).toBe('配信を止めている')
+    expect(preflightStatusView(check('a', 10, 20)).label).toBe('足りる')
+    expect(preflightStatusView(check('b', 5880, 2100, ['今月の送信枠が足りません'])).label).toBe('3,780 通 足りない')
+    expect(preflightStatusView(check('c', 1, 1, ['LINEに接続されていません'])).label).toBe('LINE の接続切れ')
+    expect(preflightStatusView(check('d', 1, 1, ['店舗または配信が停止中'])).label).toBe('配信を止めている')
   })
 
   it('下書きを読み直すとき、口の書き方を画面の差し込みに戻す（空白入りも）', () => {
@@ -43,9 +43,9 @@ describe('一括配信の計算', () => {
 
   it('店の共通情報が足りない店：本文で使っている電話番号・予約ページを札に書く', () => {
     const blocked = check('e', 1, 10, ['店舗の共通情報を確認してください'])
-    expect(preflightBadge(blocked, '{店名}：{店の電話番号} → {予約ページ}').label).toBe('店の電話番号・予約ページが未設定')
-    expect(preflightBadge(blocked, '{店名}より').label).toBe('共通情報が足りない')
-    expect(preflightBadge(check('f', 0, 10, ['友だちが0人です'])).label).toBe('友だちが0人')
+    expect(preflightStatusView(blocked, '{店名}：{店の電話番号} → {予約ページ}').label).toBe('店の電話番号・予約ページが未設定')
+    expect(preflightStatusView(blocked, '{店名}より').label).toBe('共通情報が足りない')
+    expect(preflightStatusView(check('f', 0, 10, ['友だちが0人です'])).label).toBe('友だちが0人')
   })
 
   it('失敗の理由は除外対象を除き、人数とやり直せるかを添える', () => {
@@ -71,10 +71,10 @@ describe('一括配信の計算', () => {
   })
 
   it('結果の札：送れた・失敗・除外理由・取消済み', () => {
-    expect(resultBadge(target(check('a', 10, 9), 'sent', 10, 8)).label).toBe('送れた')
-    expect(resultBadge(target(check('b', 10, 9), 'failed', 10, 0)).label).toBe('失敗')
-    expect(resultBadge(target(check('c', 10, 1, ['今月の送信枠が足りません'], true), 'excluded', 0, 0)).label).toBe('外した（枠が足りない）')
-    expect(resultBadge(target(check('d', 10, 9), 'cancelled', 0, 0)).label).toBe('取り消した')
+    expect(resultStatusView(target(check('a', 10, 9), 'sent', 10, 8)).label).toBe('送れた')
+    expect(resultStatusView(target(check('b', 10, 9), 'failed', 10, 0)).label).toBe('失敗')
+    expect(resultStatusView(target(check('c', 10, 1, ['今月の送信枠が足りません'], true), 'excluded', 0, 0)).label).toBe('外した（枠が足りない）')
+    expect(resultStatusView(target(check('d', 10, 9), 'cancelled', 0, 0)).label).toBe('取り消した')
     expect(excludedReason(check('e', 1, 1))).toBe('')
   })
 
@@ -100,8 +100,8 @@ describe('一括配信の計算', () => {
     })
     expect(unknownCount(t)).toBe(3)
     expect(failedCount(t)).toBe(0)
-    expect(resultBadge(t)).toEqual({ label: '確認が必要', tone: 'warning' })
-    expect(runBadge({ status: 'scheduled', targets: [t] })).toEqual({ label: '確認が必要', tone: 'warning' })
+    expect(resultStatusView(t)).toEqual({ label: '確認が必要', tone: 'warning' })
+    expect(runStatusView({ status: 'scheduled', targets: [t] })).toEqual({ label: '確認が必要', tone: 'warning' })
     expect(canRetry({ status: 'scheduled' }, t)).toBe(false)
     expect(canRetry({ status: 'scheduled' }, { ...t, retryableCount: 1 })).toBe(true)
   })

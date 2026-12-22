@@ -53,3 +53,16 @@ it('候補が同時に更新されたら最新を読み直し、入力を保っ�
   fireEvent.click(screen.getByRole('button', { name: '候補に足す' }))
   await waitFor(() => expect(state.save).toHaveBeenLastCalledWith('account-1', ['卵', '乳', 'キウイ'], 4))
 })
+
+it('確認済みなしを選んだら食材を外し、共通候補へ追加しない',async()=>{
+ const change=vi.fn();render(<AllergyField allowNone accountId="account-1" value={'["卵"]'} onChange={change}/>);
+ await waitFor(()=>expect(state.get).toHaveBeenCalled());fireEvent.click(screen.getByRole('button',{name:'選んで足す'}));
+ const dialog=screen.getByRole('dialog');fireEvent.click(within(dialog).getByText('なし（確認済み）'));
+ fireEvent.click(within(dialog).getByRole('button',{name:/選択する（2件）/}));
+ expect(JSON.parse(change.mock.calls[0][0])).toEqual(['なし']);expect(state.save).not.toHaveBeenCalled();
+});
+
+it('食材の欄には確認済みなしを出さず、自由入力でも候補へ保存しない',async()=>{
+ render(<AllergyField accountId="account-1" value={null} onChange={vi.fn()}/>);await waitFor(()=>expect(state.get).toHaveBeenCalled());fireEvent.click(screen.getByRole('button',{name:'選んで足す'}));
+ expect(screen.queryByText('なし（確認済み）')).toBeNull();fireEvent.change(screen.getByLabelText('そのほか（自由に書く）'),{target:{value:'無し'}});fireEvent.click(screen.getByRole('button',{name:'候補に足す'}));expect(state.save).not.toHaveBeenCalled();expect(screen.queryByText('無し')).toBeNull();
+});

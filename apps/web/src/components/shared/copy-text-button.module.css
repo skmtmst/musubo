@@ -10,9 +10,9 @@
   white-space: nowrap;
 }
 :root .button { transition: transform var(--motion-instant) var(--motion-ease-out); }
-:root .button:active { transform: scale(var(--press-scale)); }
+:root .button:not([data-permission-locked]):active { transform: scale(var(--press-scale)); }
 .button:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { :root .button:active { transform: none; } }
+@media (prefers-reduced-motion: reduce) { :root .button:not([data-permission-locked]):active { transform: none; } }
 
 }
 

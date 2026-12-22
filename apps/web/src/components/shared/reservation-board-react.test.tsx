@@ -201,3 +201,9 @@ it('同じ画面で時間の盤に切り替えて戻っても座席表の倍率�
  view.rerender(<ReservationBoard {...props} axis="floor"/>)
  expect(screen.getByRole('region',{name:'座席表の表示範囲'}).getAttribute('data-floor-scale')).toBe(scale)
 })
+
+it('詳細と一覧の確認済みなしを食材の青い注意にしない',()=>{
+ const none={...entry,currentAllergy:'なし'};
+ const view=render(<ReservationDining dense entry={none}/>);expect(screen.getByText('なし（確認済み）')).toBeTruthy();expect(view.container.querySelector('[data-size="dining"][data-tone="info"]')).toBeNull();view.unmount();
+ const list=render(<ReservationBoard axis="list" columns="dining" entries={[none]} resources={resources} onOpen={()=>{}}/>);expect(screen.getByText('なし（確認済み）')).toBeTruthy();expect(list.container.querySelector('[data-size="dining"][data-tone="info"]')).toBeNull();
+});

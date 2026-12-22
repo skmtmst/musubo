@@ -410,3 +410,19 @@ describe('自動応答の試験と公開', () => {
     expect(mocks.getAutoReplyDraftVersion).not.toHaveBeenCalled();
   });
 });
+
+it.each(['https://worker.test/api/hq/media/synthetic/content', 'https://worker.test/images/hq-media-published/synthetic.png'])(
+  '保存済みの自動応答のボタンを公開前に確認する: %s', async uri => {
+    mocks.getAutoReplyDraftVersion.mockResolvedValue(version({ definition_snapshot: JSON.stringify(settings({
+      responseType: 'flex', responseContent: JSON.stringify({ type: 'bubble', body: { type: 'box', layout: 'vertical',
+        contents: [{ type: 'button', action: { type: 'uri', label: 'Open', uri } }] } }),
+    })) }));
+    const response = await app().request('/api/auto-replies/rule-draft/publish', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'synthetic-preview-publish' }, body: '{}',
+    }, bindings);
+    expect(response.status).toBe(uri.includes('/api/hq/media/') ? 422 : 200);
+    if (uri.includes('/api/hq/media/')) {
+      expect(await response.json()).toMatchObject({ code: 'HQ_MEDIA_PREVIEW_NOT_DELIVERABLE' });
+      expect(mocks.publishAutoReplyDraftVersion).not.toHaveBeenCalled();
+    }
+  });

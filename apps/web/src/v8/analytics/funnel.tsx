@@ -22,7 +22,8 @@ import SegmentedControl from '@/components/shared/segmented'
 import Select from '@/components/shared/select'
 import { api, ApiError, type AnalyticsFunnelRunResult } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
-import { RangePickerV8, StatePill } from './common'
+import StatusBadge from '@/components/shared/status-badge'
+import { RangePickerV8 } from './common'
 import { downloadCsv, formatAnalyticsDate, formatAnalyticsDateTime, rangeFor, useRegisterExport } from './parts'
 import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import SectionHeader from '@/components/shared/section-header'
@@ -500,7 +501,7 @@ export default function FunnelV8({
             <p className={styles.caption}>停止中は再集計と対象者づくりを止めています。保管したものは戻せません。過去の結果は残っています。</p>
             {inactiveFunnels.map((funnel) => <div key={funnel.id} className={styles.compareRow}>
               <span className={styles.cellStrong}>{funnel.name}</span>
-              <StatePill tone={funnel.status === 'stopped' ? 'warn' : 'neutral'}>{funnel.status === 'stopped' ? '停止中' : 'アーカイブ'}</StatePill>
+              <StatusBadge tone={funnel.status === 'stopped' ? 'warning' : 'neutral'}>{funnel.status === 'stopped' ? '停止中' : 'アーカイブ'}</StatusBadge>
               <button type="button" className={styles.linkButton} onClick={() => { if (funnel.id !== selected) requestUnsavedAction(() => setSelected(funnel.id)) }}>結果を見る</button>
               {funnel.status === 'stopped' ? <>
                 <PermissionGatedButton allowed={canManage} need="manager" onClick={() => requestUnsavedAction(() => openStatus(funnel, 'active'))} variant="secondary">再開</PermissionGatedButton>

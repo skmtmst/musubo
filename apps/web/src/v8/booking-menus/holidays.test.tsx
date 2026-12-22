@@ -150,3 +150,8 @@ it.each([true, false])('休業日の操作案内は編集可否 %s に合う', (
   expect(Boolean(screen.queryByText(/日にちを押すと休みにできます/))).toBe(canEdit)
   expect(screen.getByText(/定休日（毎週）は受付枠で決めます/)).toBeTruthy()
 })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

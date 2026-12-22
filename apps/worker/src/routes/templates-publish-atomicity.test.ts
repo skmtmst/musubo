@@ -155,3 +155,28 @@ describe('実DB: 古い編集画面からの上書きを防ぐ', () => {
   });
 
 });
+
+it.each(['https://worker.test/api/hq/media/synthetic/content', 'https://worker.test/images/hq-media-published/synthetic.png'])(
+  '保存済みのボタンの見本URLを公開時にも確認する: %s', async uri => {
+    const id = await createDraftOnDb();
+    const content = JSON.stringify({ type: 'bubble', body: { type: 'box', layout: 'vertical',
+      contents: [{ type: 'button', action: { type: 'uri', label: 'Open', uri } }] } });
+    store.raw.prepare('UPDATE templates SET draft_message_type=?,draft_message_content=? WHERE id=?').run('flex', content, id);
+    const response = await json('POST', `/api/templates/${id}/publish`,
+      { expectedVersion: 0, expectedDraftRevision: 2 }, 'synthetic-preview-publish');
+    expect(response.status).toBe(uri.includes('/api/hq/media/') ? 422 : 200);
+    if (uri.includes('/api/hq/media/')) expect(await response.json()).toMatchObject({ code: 'HQ_MEDIA_PREVIEW_NOT_DELIVERABLE' });
+  });
+
+it.each(['https://worker.test/api/hq/media/synthetic/content', 'https://worker.test/images/hq-media-published/synthetic.png'])(
+  '過去の版へ戻す保存でもボタンを検査する: %s', async uri => {
+    const id = await createDraftOnDb();
+    const published = await json('POST', `/api/templates/${id}/publish`,
+      { expectedVersion: 0, expectedDraftRevision: 2 }, 'synthetic-first-publish');
+    expect(published.status).toBe(200);
+    store.raw.prepare('UPDATE template_versions SET message_content=? WHERE template_id=? AND version_number=1').run(uri, id);
+    const response = await json('POST', `/api/templates/${id}/revert`,
+      { versionNumber: 1, expectedVersion: 1 }, 'synthetic-preview-revert');
+    expect(response.status).toBe(uri.includes('/api/hq/media/') ? 422 : 200);
+    if (uri.includes('/api/hq/media/')) expect(await response.json()).toMatchObject({ code: 'HQ_MEDIA_PREVIEW_NOT_DELIVERABLE' });
+  });

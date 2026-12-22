@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import EmptyList from '@/components/shared/empty-list'
 import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
 
@@ -24,3 +24,8 @@ describe('V8：閲覧のみの操作は灰色と理由で伝える', () => {
     expect(create).toHaveBeenCalledOnce()
   })
 })
+
+// 作成コールバックだけでなく、予期しない直接通信も監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

@@ -57,11 +57,24 @@ for (const [entry, Page] of [['旧入口', Legacy], ['友だち入口', () => <C
         fireEvent.click(control)
       }
       const purpose = screen.getByDisplayValue('友だち情報と配信停止状態を新しいアカウントへ引き継ぐ') as HTMLInputElement
-      expect(purpose.disabled).toBe(true)
-      const purposeGroup = screen.getByRole('group', { name: '利用目的' })
-      fireEvent.focus(purposeGroup)
-      expect(screen.getByRole('tooltip').textContent).toBe(document.getElementById(purpose.getAttribute('aria-describedby')!)?.textContent)
-      fireEvent.blur(purposeGroup)
+      if (entry === '友だち入口') {
+        expect(purpose.disabled).toBe(false)
+        expect(purpose.readOnly).toBe(true)
+        expect(purpose.getAttribute('aria-disabled')).toBe('true')
+        expect(screen.queryByRole('group', { name: '利用目的' })).toBeNull()
+        fireEvent.focus(purpose)
+        expect(screen.getByRole('tooltip').textContent).toBe(document.getElementById(purpose.getAttribute('aria-describedby')!)?.textContent)
+        const original = purpose.value
+        fireEvent.change(purpose, { target: { value: '変更を試みる' } })
+        expect(purpose.value).toBe(original)
+        fireEvent.blur(purpose)
+      } else {
+        expect(purpose.disabled).toBe(true)
+        const purposeGroup = screen.getByRole('group', { name: '利用目的' })
+        fireEvent.focus(purposeGroup)
+        expect(screen.getByRole('tooltip').textContent).toBe(document.getElementById(purpose.getAttribute('aria-describedby')!)?.textContent)
+        fireEvent.blur(purposeGroup)
+      }
       expect(container.querySelectorAll('[data-read-only-notice]')).toHaveLength(1)
       const input = container.querySelector('input[type="file"]') as HTMLInputElement
       fireEvent.change(input, { target: { files: [csvFile()] } })

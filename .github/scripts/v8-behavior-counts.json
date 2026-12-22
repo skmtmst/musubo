@@ -292,6 +292,12 @@
       "tap": [
         4
       ]
+    },
+    "unsaved-history": {
+      "tap": [
+        24
+      ],
+      "name": "Unsaved input survives browser history navigation"
     }
   }
 }

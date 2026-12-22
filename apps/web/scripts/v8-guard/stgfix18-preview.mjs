@@ -22,7 +22,8 @@ try {
     if(errors.length) throw new Error(`見本の実行時エラー: ${errors.join(' / ')}`)
     results.push({width,previewCollapsed:true});checkpoint();continue
    }
-   const preview=page.locator('[class*="customer-look-preview_preview"]')
+   const preview=page.getByRole('complementary',{name:'プレビュー',exact:true}).locator(':scope > [class*="customer-look-preview_preview"]')
+   if(await preview.count()!==1) throw new Error('見本の外枠を一意に取得できません')
    const check=async(preset)=>{
     const frame=preview.frameLocator('iframe')
     await frame.getByText('カット',{exact:true}).waitFor()

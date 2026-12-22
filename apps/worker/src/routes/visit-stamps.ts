@@ -12,7 +12,7 @@ import { dbFor } from '../services/db-router.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { getStaffById } from '@line-crm/db';
-import { StampError, stampId, stampCard, readStampCard, saveStampCard, stampWallet, stampEntries, grantStamps, reverseStampEntry,
+import { StampError, stampId, stampCard, readStampCard, saveStampCard, stampWallet, inspectStampWallet, stampEntries, grantStamps, reverseStampEntry,
   setStampPin, stampPinStatuses, revokeStampWallet, currentStampTier, currentStampTierCardId, stampTierPassed, stampFriend, offerStampReward, useStampReward, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked } from '../services/visit-stamps.js';
 
 export const visitStamps=new Hono<Env>();
@@ -62,7 +62,7 @@ visitStamps.put('/api/visit-stamps/cards/:id',requireRole('owner','admin'),input
 });
 visitStamps.get('/api/visit-stamps/cards/:id/wallet',async c=>{
   const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));const friend=stampId(c.req.query('friendId'));
-  const wallet=await stampWallet(db,c.req.param('id'),friend,a);return c.json({success:true,data:{wallet,entries:await stampEntries(db,c.req.param('id'),wallet.friendId)}});
+  const wallet=await inspectStampWallet(db,c.req.param('id'),friend,a);return c.json({success:true,data:{wallet,entries:await stampEntries(db,c.req.param('id'),wallet.friendId)}});
 });
 visitStamps.post('/api/visit-stamps/cards/:id/grants',requireRole('owner','admin','staff'),inputJsonBoundary(), async c=>{
   const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
@@ -112,7 +112,8 @@ visitStamps.post('/api/visit-stamps/visits/:kind/:id/checkout',requireRole('owne
   if(prior!.amount!==b.amount)throw new StampError('会計済みです。押印の取消後に手動で訂正してください',409);
   await reconcileStampVisit(db,kind,visit.id);return c.json({success:true,data:{visitId:visit.id,amount:b.amount,recorded:true}});
 });
-visitStamps.get('/api/visit-stamps/cards/:id/storefront-qr',async c=>{
+visitStamps.get('/api/visit-stamps/cards/:id/storefront-qr',requireRole('owner','admin'),async c=>{
+  if(c.get('staff')?.readOnly)throw new StampError('閲覧のみの権限では店頭QRを表示できません',403);
   const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
   return c.json({success:true,data:await storefrontQr(db,c.req.param('id'),a)});
 });

@@ -20,6 +20,7 @@ import {
 } from '@/components/scenarios/message-kind-fields'
 
 export interface BroadcastTemplateOption {
+  senderId?: string | null;
   id: string
   name: string
   category: string
