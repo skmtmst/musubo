@@ -159,7 +159,8 @@ it('予約を任されていない担当者は予約の操作だけ理由つき�
     fireEvent.click(button)
   }
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(heading().getByRole('button', { name: '表示を変更する', exact: true }).hasAttribute('data-permission-locked')).toBe(false)
+  fireEvent.click(heading().getByRole('button', { name: /その他|ほかの操作/ }))
+  expect((await screen.findByRole('menuitem', { name: '表示を変更する' })).getAttribute('aria-disabled')).not.toBe('true')
 })
 
 it('予約が0の飲食でも取得後のヘッダー操作は同じ並びを保つ', async () => {

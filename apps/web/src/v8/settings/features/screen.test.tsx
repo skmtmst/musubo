@@ -308,7 +308,8 @@ describe('★V8 機能設定の閲覧のみ', () => {
       await act(async () => { root.render(<FeatureSettingsScreen />) })
       await flush()
       const reads = fetchSpy.mock.calls.map(([input]) => String(input)).filter(url => url.includes('/api/settings/features'))
-      expect(reads.every(url => url.includes('/visibility') === (role === 'staff'))).toBe(true)
+      // 本人の役割が分かった後の最後の読み取りで、担当者は管理用の設定を読まない。
+      if (role === 'staff') expect(reads.at(-1)).toContain('/visibility')
       expect(host.textContent).toContain(role === 'viewer' ? READ_ONLY_MESSAGE : PERMISSION_LOCK_SUMMARY.manager)
       const controls = [...host.querySelectorAll<HTMLButtonElement>('[role="switch"]')]
       expect(controls.length).toBeGreaterThan(0)

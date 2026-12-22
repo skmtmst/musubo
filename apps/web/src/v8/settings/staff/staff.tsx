@@ -1127,7 +1127,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
         <div className={styles.cardHeadText}>
           <h2 className={styles.cardTitle}>{sectionTitle}</h2>
           <div className={styles.cardSubRow}>
-            <span className={styles.cardSub}>{summaryReady ? `${formatNumber(filteredUsers.length)}人` : emptyValue('unknown')}</span>
+            <span className={styles.cardSub}>{!summaryReady ? emptyValue('unknown') : tab === 'roles' ? `${formatNumber(accessUsers.length)}人（登録済み ${formatNumber(activeCount + suspendedCount)}人・招待中 ${formatNumber(accessUsers.length - activeCount - suspendedCount)}人）` : `${formatNumber(filteredUsers.length)}人`}</span>
           </div>
         </div>
       </div>

@@ -56,7 +56,7 @@ it('編集前のメニューは保存できず、変更すると保存できる'
 it('新規メニューの見出しに親の名前を重ねない', async () => {
  render(<MenuEditPage />)
  await screen.findByLabelText('メニュー名')
- expect(screen.getByRole('heading', { name: 'コースを追加する' })).toBeTruthy()
+ expect(screen.getByRole('heading', { name: 'メニューを作る' })).toBeTruthy()
 })
 
 it('メニューの保存中に店を切り替えても次の店で保存でき、旧応答で次の保存を解放しない', async () => {

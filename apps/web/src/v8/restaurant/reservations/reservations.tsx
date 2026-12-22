@@ -1,5 +1,6 @@
 'use client'
 
+import { useRegularClosedDay } from './use-regular-closed-day'
 import { withHonorific } from '@line-crm/shared'
 import { knownValue } from '@/lib/known-value'
 import { useAccountStyle } from '@/hooks/use-account-style'
@@ -44,6 +45,9 @@ import styles from './reservations.module.css'
 import TodayView,{ type PhonePreset } from './today'
 import { seatWaitlistHref } from '@/v8/restaurant/seat-waitlist/public/links/index'
 import { isReservationInputError } from './edit-save-result'
+
+/** 一覧の見出しに出す期間の名前。 */
+const PERIOD_LABEL: Record<string, string> = { today: '今日の予約', past: '過去の予約', upcoming: '今後の予約' }
 
 /* 頭の右：見方の切り替え（数はその月を取り直して今日・今週・今月で数える。遅い応答は捨てる）と主ボタン。 */
 export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCreate, onHold }: {
@@ -240,6 +244,8 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     const timer = setInterval(() => { void load() }, 30_000)
     return () => { current = false; clearInterval(timer) }
   }, [view, storeId, accountId, day, data.reservations, dayRetry])
+
+  const regularClosed = useRegularClosedDay(accountId, storeId, day, view === 'today')
 
   /* 今週・今月・一覧では、今日が休業・貸切かを見る（帯だけ。表はそのまま）。 */
   useEffect(() => {
@@ -474,6 +480,11 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           </p>
         </Notice>
       ) : null}
+      {view === 'today' && regularClosed ? (
+        <Notice tone="warn" role="status" data-regular-closed={toYmd(day)} action={<TextLink href="/restaurant-test/inventory#rs-hours-title">営業時間へ</TextLink>}>
+          <p className={styles.closureText}>{`${dayTitle(toYmd(day))}は定休日です。新しい予約は入れられません。`}</p>
+        </Notice>
+      ) : null}
       {view === 'today' ? dayError !== null ? <ListState kind="error" title="予約を読み込めませんでした" error={dayError} onRetry={()=>setDayRetry(n=>n+1)}/> : todayRows === null ? <ListState kind="loading"/> : (
         <TodayView initialAxis={todayAxis}
           onView={onView} onReload={()=>reload()} storeId={storeId} storeName={store?.name}
@@ -481,6 +492,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           later={store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations}
           tables={tables}
           day={day}
+          closed={regularClosed}
           isToday={sameDay(day, new Date())}
           busy={busy}
           canWrite={canWrite}
@@ -762,7 +774,7 @@ export default function ReservationsPage({ embedded = false, storeId: dashboardS
       templateHeading boundary={false}
       boardId={view === 'today' ? 'l9NlC0' : 'Z3FoM'}
       title="予約台帳"
-      description={ctx=>`${ctx?.store?.name??''}・${view==='today'?dayTitle(toYmd(day)):'今後の予約'}`}
+      description={ctx=>`${ctx?.store?.name??''}・${view==='today'?dayTitle(toYmd(day)):view==='month'?`${Number(toYmd(day).slice(0,4))}年${Number(toYmd(day).slice(5,7))}月の予約`:PERIOD_LABEL[period]??'すべての予約'}`}
       query={query}
       layout={view === 'today' ? 'ledgerTight' : 'ledger'}
       headAfter={(ctx, storePicker) => (

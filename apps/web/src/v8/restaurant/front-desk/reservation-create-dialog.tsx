@@ -1,5 +1,7 @@
 'use client'
 
+import { reservationNoteWithMemo } from '@/v8/restaurant/reservations/public/note/index'
+import { usePhoneVisitHint } from './use-phone-visit-hint'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { missingInputsReason } from '@/lib/required-input-reason'
 import { normalizePhone, phoneProblem, type RestaurantReservationAllergy, type RestaurantOpeningDay } from '@line-crm/shared'
@@ -15,7 +17,7 @@ import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import SegmentedControl from '@/components/shared/segmented'
 import EntitySelect, { type EntitySelectOption } from '@/components/shared/entity-select'
-import { TextField } from '@/components/shared/text-field'
+import { TextArea, TextField } from '@/components/shared/text-field'
 import Toggle from '@/components/shared/toggle'
 import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
 import { getApiErrorCode } from '@/lib/api'
@@ -181,6 +183,8 @@ export default function ReservationCreateDialog({
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [friends, setFriends] = useState<MatchedFriend[]>([])
+  const [memo, setMemo] = useState('')
+  const pastVisit = usePhoneVisitHint(open, accountId, storeId, phone)
   const [friend, setFriend] = useState<MatchedFriend | null>(null)
   const [notifyTarget, setNotifyTarget] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -251,6 +255,7 @@ export default function ReservationCreateDialog({
     setAllergies([])
     setName('')
     setPhone('')
+    setMemo('')
     setFriends([])
     setFriend(null)
     setNotifyTarget(null)
@@ -493,7 +498,7 @@ export default function ReservationCreateDialog({
       startsAt: startsAt.toISOString(),
       endsAt: new Date(startsAt.getTime() + durationMinutes * 60_000).toISOString(),
       tableId: submittedTableId,
-      note: route === 'walk_in' ? WALK_IN_NOTE : null,
+      note: reservationNoteWithMemo(route === 'walk_in' ? WALK_IN_NOTE : null, memo),
       notifyLine: canOfferLineNotice && notify,
       ...(allergies.length ? { allergies } : {}),
     }
@@ -825,7 +830,15 @@ export default function ReservationCreateDialog({
             </div>
           </div>
 
+          {pastVisit ? <p className={styles.hint} role="status">{pastVisit}</p> : null}
+
           <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} disabled={!canWrite || busy} />
+
+          <Field label="予約メモ" htmlFor="rc-memo" optional>
+            <SaveErrorField names={['note']}>
+              <TextArea id="rc-memo" aria-label="予約メモ" size="short" maxLength={500} value={memo} onChange={(event) => setMemo(event.target.value)} />
+            </SaveErrorField>
+          </Field>
 
           {friends.length > 0 ? (
             <div className={styles.friendBox} role="group" aria-label="LINE の友だちの候補">

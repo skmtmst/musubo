@@ -131,22 +131,23 @@ afterEach(() => {
 })
 
 describe('予約台帳「一覧」の平らな表・検索・件数切替・詳細ドロワー', () => {
-  it('平らな表（日時・お客さま・人数・卓・経路・状態）を描き、未配席は卓「—」と未配席バッジ、1ページでも件数切替を出す', async () => {
+  it('平らな表（日時・お客さま・人数・卓・アレルギー・経路・状態）を描き、未配席は卓「—」と未配席バッジ、1ページでも件数切替を出す', async () => {
     render(<ReservationsPage />)
     const table = await screen.findByRole('table', { name: '予約の一覧' })
     const headers = within(table).getAllByRole('columnheader').map((th) => th.textContent?.trim())
-    expect(headers).toEqual(['日時', 'お客さま', '人数', '卓', '経路', '状態', '操作'])
+    expect(headers).toEqual(['日時', 'お客さま', '人数', '卓', 'アレルギー', '経路', '状態', '操作'])
 
     const unseatedRow = screen.getByRole('button', { name: '鈴木 一郎' }).closest('tr')!
     const cells = within(unseatedRow).getAllByRole('cell')
     expect(cells[2].textContent).toBe('3名')
     expect(cells[3].textContent).toBe('—')
-    expect(cells[4].textContent).toBe('ウォークイン')
-    expect(cells[5].textContent).toBe('未配席')
+    expect(cells[4].textContent).toBe('未設定')
+    expect(cells[5].textContent).toBe('ウォークイン')
+    expect(cells[6].textContent).toBe('未配席')
 
     const seatedRow = screen.getByRole('button', { name: '山田 太郎' }).closest('tr')!
     expect(within(seatedRow).getByText('QA-1209-季節のコース')).toBeTruthy()
-    expect(within(seatedRow).getAllByRole('cell')[5].textContent).toBe('確定')
+    expect(within(seatedRow).getAllByRole('cell')[6].textContent).toBe('確定')
 
     // 1ページ（3件）でも下の件数文と 10/20/50 の表示件数切替が出る
     expect(screen.getByText(/3件中 1〜3件/)).toBeTruthy()

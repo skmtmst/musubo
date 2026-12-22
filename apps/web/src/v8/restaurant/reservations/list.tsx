@@ -1,10 +1,11 @@
 'use client'
 
+import { emptyValue } from '@/components/shared/empty-value'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import { useState, type ReactNode } from 'react'
 import { Inbox } from 'lucide-react'
-import { seatBoardEntry, type AccountStyle, type ReservationAxis } from '@line-crm/shared'
+import { classifyAllergy, seatBoardEntry, type AccountStyle, type ReservationAxis } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -319,6 +320,7 @@ export default function ListView({
           <Th grow>お客さま</Th>
           <Th>人数</Th>
           <Th>卓</Th>
+          <Th>アレルギー</Th>
           <Th>経路</Th>
           <Th>状態</Th>
           {canWrite ? <Th columnKind="menu">操作</Th> : null}
@@ -329,6 +331,7 @@ export default function ListView({
           const tableInfo = reservationTableSummary(row, tableById)
           const statusInfo = ledgerReservationStatus(row, tableInfo.assigned)
           const sourceText = reservationSourceLabel(row)
+          const allergy = classifyAllergy(row.allergy_note)
           return (
             <Tr key={row.id} data-row-id={row.id} selected={selectedId ? row.id === selectedId : undefined} onOpen={() => onOpen(row.id)}>
               <Td>
@@ -344,6 +347,7 @@ export default function ListView({
               </Td>
               <Td>{`${formatNumber(row.guest_count)}名`}</Td>
               <Td>{tableInfo.assigned ? <TruncatedText value={tableInfo.label} /> : tableInfo.label}</Td>
+              <Td>{allergy.state === 'present' ? <StatusBadge tone="danger">{allergy.values.join('・')}</StatusBadge> : emptyValue(allergy.state === 'none' ? 'none' : 'unconfigured')}</Td>
               <Td>{sourceText === '—' ? sourceText : <TruncatedText value={sourceText} />}</Td>
               <Td>
                 <StatusBadge tone={statusInfo.tone}>{statusInfo.label}</StatusBadge>

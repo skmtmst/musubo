@@ -32,7 +32,7 @@ export default function AvailableTables({ tables, floors, floorId, onFloorChange
   const groups = tableGroups(tables, floors)
   const visible = floorId === 'all' ? groups : groups.filter(group => group.id === floorId)
   return <>
-    {floors.length > 1 && <Tabs label="階・エリア" size="compact" items={[
+    {floors.length > 1 && <Tabs label="階・エリア" size="compact" wrap items={[
       { label: 'すべて', count: tables.length, current: floorId === 'all', onClick: () => onFloorChange('all') },
       ...floors.map(floor => ({ label: floor.name, count: groups.find(group => group.id === floor.id)?.tables.length ?? 0, current: floorId === floor.id, onClick: () => onFloorChange(floor.id) })),
     ]} />}

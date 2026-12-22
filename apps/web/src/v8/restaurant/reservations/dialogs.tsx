@@ -1,4 +1,5 @@
 'use client'
+import { reservationMemo, reservationNoteWithMemo } from './reservation-note'
 import { normalizePhone, phoneProblem, seatBoardEntry, withHonorific } from '@line-crm/shared';
 
 import { datetimeLocalJstToUtcIso, jstDateTimeLocal, jstCalendar } from '@/lib/jst-datetime'
@@ -10,7 +11,7 @@ import { Field } from '@/components/shared/form-controls'
 import { useFormErrors } from '@/lib/use-form-errors'
 import Button from '@/components/shared/button'
 import Select from '@/components/shared/select'
-import { TextField } from '@/components/shared/text-field'
+import { TextArea, TextField } from '@/components/shared/text-field'
 import DateTimeField from '@/components/shared/date-time-field'
 import { restaurantTestApi, type RestaurantMenuItem, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import { DialogField, DialogNote, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
@@ -81,7 +82,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   }
   const changedElsewhere = missing || (!!reservation && !!initialReservation.current && (reservation.customer_version ?? 1) !== initialReservation.current.version)
   const [allergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
-  const [draft, setDraft] = useState({ customerName: '', customerPhone: '', guestCount: '2', startsAt: '', endsAt: '', tableId: '', courseId: '' })
+  const [draft, setDraft] = useState({ customerName: '', customerPhone: '', guestCount: '2', startsAt: '', endsAt: '', tableId: '', courseId: '', memo: '' })
   useEffect(() => {
     if (!reservation || (reservation.customer_version ?? 1) !== initialReservation.current?.version) return
     setAllergies(reservationAllergies(reservation))
@@ -93,6 +94,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
       endsAt: toLocalInput(reservation.ends_at),
       tableId: reservation.table_id || '',
       courseId: reservation.course_id || '',
+      memo: reservationMemo(reservation.note),
     })
   }, [reservation?.id])
   const tableConflict = useTableConflict(accountId, reservation, draft, canWrite && !changedElsewhere)
@@ -106,7 +108,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const currentInput = useRef({ draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict })
   currentInput.current = { draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict }
   useEffect(() => () => { attempt.current += 1 }, [])
-  fields.define('name', 'お客様名', () => draft.customerName.trim() ? null : 'お客様名を入れてください。', { required: true })
+  fields.define('name', 'お名前', () => draft.customerName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => phoneProblem(draft.customerPhone) || null)
   fields.define('count', '人数', () => Number.isInteger(Number(draft.guestCount)) && Number(draft.guestCount) >= 1 && Number(draft.guestCount) <= 100 ? null : '人数は1〜100で入れてください。', { required: true })
   fields.define('start', '開始日時', () => Number.isFinite(Date.parse(draft.startsAt)) ? null : '開始日時を選んでください。', { required: true })
@@ -139,6 +141,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
         endsAt: datetimeLocalJstToUtcIso(input.endsAt),
         tableId: input.tableId || null,
         courseId: input.courseId || null,
+        ...(input.memo.trim() !== reservationMemo(reservation.note) ? { note: reservationNoteWithMemo(reservation.note, input.memo) } : {}),
         ...(JSON.stringify(selectedAllergies) !== JSON.stringify(reservationAllergies(reservation)) ? { allergies: selectedAllergies } : {}),
       })
       if (ticket === attempt.current && result?.inputError !== undefined && !recoverConflict(result.inputError) && !fields.capture(result.inputError)) setSaveError(result.inputError)
@@ -205,7 +208,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
       ) : (
         <>
           <div className={styles.pair}>
-            <Field label="お客様名" htmlFor="rs-edit-name" error={fields.error('name')} requirement={fields.requirement('name')}>
+            <Field label="お名前" htmlFor="rs-edit-name" error={fields.error('name')} requirement={fields.requirement('name')}>
               <SaveErrorField names={["customerName","draft.customerName","customer_name","draft.customer_name"]}><TextField id="rs-edit-name" invalid={fields.invalid('name')} required readOnly={!canWrite} value={draft.customerName} onChange={(event) => setDraft({ ...draft, customerName: event.target.value })} /></SaveErrorField>
             </Field>
             <Field label="電話番号" htmlFor="rs-edit-phone" error={fields.error('phone')}>
@@ -238,6 +241,9 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
             ) : <ReadOnlyChoice label="コース" value={draft.courseId} options={courseOptions} />}
           </Field>
           <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} readOnly={!canWrite} disabled={busy || changedElsewhere} />
+          <Field label="予約メモ" htmlFor="rs-edit-memo" optional>
+            <SaveErrorField names={["note"]}><TextArea id="rs-edit-memo" size="short" maxLength={500} readOnly={!canWrite} value={draft.memo} onChange={(event) => setDraft({ ...draft, memo: event.target.value })} /></SaveErrorField>
+          </Field>
         </>
       )}
     </RsDialog></SaveErrorScope>
@@ -285,7 +291,7 @@ export function InboundTrialDialog({ open, busy, onClose, onSubmit }: {
   const [submitting, setSubmitting] = useState(false)
   const fields = useFormErrors()
   fields.define('externalId', '外部予約ID', () => draft.externalId.trim() ? null : '外部予約IDを入れてください。', { required: true })
-  fields.define('name', 'お客様名', () => draft.customerName.trim() ? null : 'お客様名を入れてください。', { required: true })
+  fields.define('name', 'お名前', () => draft.customerName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('count', '人数', () => Number.isInteger(Number(draft.guestCount)) && Number(draft.guestCount) >= 1 && Number(draft.guestCount) <= 100 ? null : '人数は1〜100で入れてください。', { required: true })
   fields.define('start', '開始日時', () => Number.isFinite(Date.parse(draft.startsAt)) ? null : '開始日時を選んでください。', { required: true })
   useEffect(() => { if (open) setDraft({ provider: 'restaurant_board', externalId: `DEMO-${Date.now()}`, customerName: '', guestCount: '2', startsAt: '' }) }, [open])
@@ -332,7 +338,7 @@ export function InboundTrialDialog({ open, busy, onClose, onSubmit }: {
         <SaveErrorField names={["externalId","draft.externalId","external_id","draft.external_id"]}><TextField id="rs-trial-id" invalid={fields.invalid('externalId')} required value={draft.externalId} onChange={(event) => setDraft({ ...draft, externalId: event.target.value })} /></SaveErrorField>
       </Field>
       <div className={styles.pair}>
-        <Field label="お客様名" htmlFor="rs-trial-name" error={fields.error('name')} requirement={fields.requirement('name')}>
+        <Field label="お名前" htmlFor="rs-trial-name" error={fields.error('name')} requirement={fields.requirement('name')}>
           <SaveErrorField names={["customerName","draft.customerName","customer_name","draft.customer_name"]}><TextField id="rs-trial-name" invalid={fields.invalid('name')} required value={draft.customerName} onChange={(event) => setDraft({ ...draft, customerName: event.target.value })} /></SaveErrorField>
         </Field>
         <Field label="人数" htmlFor="rs-trial-guests" error={fields.error('count')} requirement={fields.requirement('count')}>

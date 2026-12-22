@@ -1,5 +1,6 @@
 'use client'
 
+import { reservationMemo } from './reservation-note'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TriangleAlert, UserRoundX } from 'lucide-react'
 import { seatBoardEntry, withHonorific, type AccountStyle } from '@line-crm/shared'
@@ -51,16 +52,6 @@ function formatHistoryValue(history: VisitHistoryState): string {
   if (history.count === 0) return '0回（はじめて）'
   const last = formatDate(history.last, { style: 'list-day', fallback: '' })
   return `${formatNumber(history.count)}回${last ? `（前回 ${last}）` : ''}`
-}
-
-function cleanReservationNote(note: string | null): string {
-  const trimmed = (note ?? '').trim()
-  if (!trimmed) return ''
-  if (trimmed === 'ウォークイン') return ''
-  if (trimmed.startsWith('ウォークイン：') || trimmed.startsWith('ウォークイン:')) {
-    return trimmed.slice('ウォークイン：'.length).trim()
-  }
-  return trimmed
 }
 
 export default function ReservationListDetailDrawer({
@@ -212,7 +203,7 @@ export default function ReservationListDetailDrawer({
     : '席のみ'
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const entry = seatBoardEntry(reservation as unknown as Record<string, unknown>)
-  const noteText = cleanReservationNote(reservation.note)
+  const noteText = reservationMemo(reservation.note)
 
   const conflict = failure?.scope === scope && isSaveConflict(failure.error)
   const failureNotice = failure?.scope === scope ? (

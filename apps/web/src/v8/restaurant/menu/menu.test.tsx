@@ -239,7 +239,7 @@ describe('mauOC コースの編集ページ', () => {
     nav.params = new URLSearchParams('id=m1')
     render(<MenuEditPage />)
     expect(chromeTitle).toHaveBeenLastCalledWith('メニューを編集')
-    expect(chromeTitle).not.toHaveBeenCalledWith('コースを追加する')
+    expect(chromeTitle).not.toHaveBeenCalledWith('メニューを作る')
     resolveSnapshot({ data: snapshotOf() })
     await screen.findByLabelText('メニュー名')
     expect(chromeTitle).toHaveBeenLastCalledWith('秋の鹿肉コース')
@@ -250,10 +250,10 @@ describe('mauOC コースの編集ページ', () => {
     fixture.snapshot.mockImplementation(() => new Promise(resolve => { resolveSnapshot = resolve }))
     nav.params = new URLSearchParams('store=store-1')
     render(<MenuEditPage />)
-    expect(chromeTitle).toHaveBeenLastCalledWith('コースを追加する')
+    expect(chromeTitle).toHaveBeenLastCalledWith('メニューを作る')
     resolveSnapshot({ data: snapshotOf() })
     await screen.findByLabelText('メニュー名')
-    expect(chromeTitle).toHaveBeenLastCalledWith('コースを追加する')
+    expect(chromeTitle).toHaveBeenLastCalledWith('メニューを作る')
   })
 
   it('編集IDを替えると、次の取得中に前の名前と入力を残さない', async () => {
