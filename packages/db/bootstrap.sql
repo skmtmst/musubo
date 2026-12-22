@@ -10336,6 +10336,10 @@ CREATE INDEX account_email_timeline ON account_email_messages(thread_id,created_
 
 CREATE INDEX ai_answer_logs_account ON ai_answer_logs(account_id,created_at,id);
 
+CREATE INDEX booking_entitlement_deletions ON operation_audit(friend_id)
+WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+  AND id='customer-delete:friend_data:'||friend_id;
+
 CREATE INDEX booking_entitlement_notices_due ON booking_entitlement_notices(status,scheduled_at);
 
 CREATE UNIQUE INDEX booking_monthly_attempt_unresolved ON booking_monthly_attempts(cycle_id)
@@ -13037,6 +13041,19 @@ BEGIN  UPDATE booking_entitlements SET remaining=CASE WHEN kind='ticket' THEN re
 
 CREATE TRIGGER booking_entitlement_consume_guard BEFORE UPDATE OF consumed_at ON booking_entitlement_uses WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL BEGIN  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM booking_entitlements e JOIN bookings b ON b.id=NEW.booking_id WHERE e.id=NEW.entitlement_id AND b.line_account_id=e.line_account_id AND b.friend_id=e.friend_id AND (e.menu_id IS NULL OR e.menu_id=b.menu_id) AND e.status='active' AND julianday(b.starts_at)>=julianday(e.valid_from) AND julianday(b.starts_at)<julianday(e.expires_at) AND (e.kind='ticket' AND e.remaining>0 OR e.kind='monthly' AND julianday(b.starts_at)>=julianday(NEW.period_start) AND julianday(b.starts_at)<julianday(NEW.period_end) AND (COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit) IS NULL OR ((SELECT COUNT(*) FROM booking_entitlement_uses u JOIN bookings other ON other.id=u.booking_id WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(other.starts_at)>=julianday(NEW.period_start) AND julianday(other.starts_at)<julianday(NEW.period_end)) + (SELECT COUNT(*) FROM event_booking_entitlement_uses u WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(u.starts_at)>=julianday(NEW.period_start) AND julianday(u.starts_at)<julianday(NEW.period_end)))<COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit)))) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
 
+CREATE TRIGGER booking_entitlement_deletion_guard
+BEFORE UPDATE OF consumed_at ON booking_entitlement_uses
+WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM operation_audit INDEXED BY booking_entitlement_deletions
+    WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+      AND id='customer-delete:friend_data:'||friend_id)
+BEGIN
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM booking_entitlements e JOIN operation_audit d INDEXED BY booking_entitlement_deletions ON d.friend_id=e.friend_id
+    WHERE e.id=NEW.entitlement_id AND d.target_kind='customer_deletion' AND d.action IN ('deleting','retryable')
+      AND d.id='customer-delete:friend_data:'||d.friend_id
+  ) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
+
 CREATE TRIGGER booking_entitlement_immediate AFTER INSERT ON booking_entitlement_uses
 WHEN (SELECT status FROM bookings WHERE id=NEW.booking_id)='confirmed'
 BEGIN  UPDATE booking_entitlement_uses SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE booking_id=NEW.booking_id AND consumed_at IS NULL; END;
@@ -13317,6 +13334,19 @@ CREATE TRIGGER event_entitlement_confirm AFTER UPDATE OF status ON event_booking
 CREATE TRIGGER event_entitlement_consume AFTER UPDATE OF consumed_at ON event_booking_entitlement_uses WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL BEGIN UPDATE booking_entitlements SET remaining=CASE WHEN kind='ticket' THEN remaining-1 ELSE NULL END,version=version+1,updated_at=NEW.consumed_at WHERE id=NEW.entitlement_id; INSERT INTO booking_entitlement_events(id,entitlement_id,line_account_id,action,reason,actor_type,actor_id,request_key,request_json,after_json,created_at) SELECT lower(hex(randomblob(16))),e.id,e.line_account_id,'consume','クラスの確定による1回利用','system',NEW.event_booking_id_history,'event-consume:'||NEW.event_booking_id_history,json_object('eventBookingId',NEW.event_booking_id_history),json_object('remaining',e.remaining,'version',e.version),NEW.consumed_at FROM booking_entitlements e WHERE e.id=NEW.entitlement_id; END;
 
 CREATE TRIGGER event_entitlement_consume_guard BEFORE UPDATE OF consumed_at ON event_booking_entitlement_uses WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL BEGIN SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id JOIN events ev ON ev.id=b.event_id AND ev.line_account_id=b.line_account_id  JOIN booking_entitlements e ON e.id=NEW.entitlement_id JOIN booking_pass_plans p ON p.id=e.plan_id  WHERE b.id=NEW.event_booking_id AND b.line_account_id=NEW.line_account_id AND e.line_account_id=b.line_account_id AND p.line_account_id=b.line_account_id  AND e.friend_id=b.friend_id AND e.menu_id IS NULL AND e.status='active' AND (EXISTS(SELECT 1 FROM booking_monthly_rights mr WHERE mr.entitlement_id=e.id) OR (e.billing_status<>'stopped' AND NOT(e.billing_status='grace' AND julianday(e.grace_until)<=julianday('now'))))  AND b.party_size=1 AND b.event_id=NEW.event_id AND b.slot_id=NEW.slot_id AND julianday(s.starts_at)=julianday(NEW.starts_at)  AND julianday(s.starts_at)>=julianday(e.valid_from) AND julianday(s.starts_at)<julianday(e.expires_at)  AND julianday(s.starts_at)>=julianday(NEW.period_start) AND julianday(s.starts_at)<julianday(NEW.period_end)  AND (EXISTS(SELECT 1 FROM booking_monthly_rights mr WHERE mr.entitlement_id=e.id) OR (p.event_target_scope_json IS NOT NULL AND (json_array_length(p.event_target_scope_json)=0 OR EXISTS(SELECT 1 FROM json_each(p.event_target_scope_json) WHERE value=b.event_id)))) AND b.status='confirmed' AND (e.kind='ticket' AND e.remaining>0 OR e.kind='monthly' AND (COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit) IS NULL OR ((SELECT COUNT(*) FROM booking_entitlement_uses u JOIN bookings b ON b.id=u.booking_id WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(b.starts_at)>=julianday(NEW.period_start) AND julianday(b.starts_at)<julianday(NEW.period_end)) + (SELECT COUNT(*) FROM event_booking_entitlement_uses u WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(u.starts_at)>=julianday(NEW.period_start) AND julianday(u.starts_at)<julianday(NEW.period_end)))<COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit)))) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
+
+CREATE TRIGGER event_entitlement_deletion_guard
+BEFORE UPDATE OF consumed_at ON event_booking_entitlement_uses
+WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM operation_audit INDEXED BY booking_entitlement_deletions
+    WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+      AND id='customer-delete:friend_data:'||friend_id)
+BEGIN
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM booking_entitlements e JOIN operation_audit d INDEXED BY booking_entitlement_deletions ON d.friend_id=e.friend_id
+    WHERE e.id=NEW.entitlement_id AND d.target_kind='customer_deletion' AND d.action IN ('deleting','retryable')
+      AND d.id='customer-delete:friend_data:'||d.friend_id
+  ) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
 
 CREATE TRIGGER event_entitlement_immediate AFTER INSERT ON event_booking_entitlement_uses WHEN (SELECT status FROM event_bookings WHERE id=NEW.event_booking_id)='confirmed' BEGIN UPDATE event_booking_entitlement_uses SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE event_booking_id=NEW.event_booking_id AND consumed_at IS NULL; END;
 
