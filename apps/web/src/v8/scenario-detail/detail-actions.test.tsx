@@ -648,6 +648,24 @@ describe('保存・開始のきっかけ・配信の3つの段', () => {
     expect(calls.update).not.toHaveBeenCalled()
   })
 
+  it('一度も始めていないシナリオは「配信を始める」を出す', async () => {
+    stubScenario({ isActive: false, stoppedAt: null, stoppedBy: null })
+    calls.stats.mockResolvedValue(ok({ enrolledTotal: 0, activeNow: 0, completed: 0, paused: 0, steps: [] }))
+    await render()
+    expect(screen.getByRole('button', { name: /配信を始める/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /配信を再開する/ })).toBeNull()
+    expect(screen.getByText('始めると、きっかけが来た人から順に届きます')).toBeTruthy()
+  })
+
+  it('停止履歴があるシナリオは「配信を再開する」を出す', async () => {
+    stubScenario({ isActive: false, stoppedAt: '2026-10-01T12:00:00+09:00', stoppedBy: 'staff-1' })
+    calls.stats.mockResolvedValue(ok({ enrolledTotal: 0, activeNow: 0, completed: 0, paused: 0, steps: [] }))
+    await render()
+    expect(screen.getByRole('button', { name: /配信を再開する/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /配信を始める/ })).toBeNull()
+    expect(screen.getByText('再開すると、止めたところから続きを送ります')).toBeTruthy()
+  })
+
   it('開始のきっかけの段の「設定を変える」で開始条件の窓を開き、保存したら試算を取り直す', async () => {
     await render()
     const before = calls.simulate.mock.calls.length

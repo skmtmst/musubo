@@ -243,49 +243,62 @@ export function ScenarioDetailBody({
               ) : null}
             </section>
 
-            <section className={styles.stageCard}>
-              <p className={styles.stageHead}>
-                <span className={styles.stageNum} aria-hidden>3</span>
-                <span className={styles.stageTitle}>配信</span>
-              </p>
-              <div className={styles.stageState}>
-                <StatusBadge size="compact" tone={scenario.isActive ? 'success' : 'neutral'}>{scenario.isActive ? '有効' : '停止中'}</StatusBadge>
-                <span className={styles.stageStateText}>{scenario.isActive ? '送っています' : '止めています'}</span>
-              </div>
-              <p className={styles.stageNote}>
-                {scenario.isActive ? '止めても、途中の人の記録は残ります' : '再開すると、止めたところから続きを送ります'}
-              </p>
-              {canEdit ? (
-                <div className={styles.stageAction}>
-                  {scenario.isActive ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setStopError('')
-                        setStopOpen(true)
-                      }}
-                    >
-                      <Pause aria-hidden />
-                      一時停止する
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="primary"
-                      onClick={() => {
-                        setStartError('')
-                        setStartConfirmed(false)
-                        setStartOpen(true)
-                      }}
-                      disabled={sortedSteps.length === 0}
-                      title={sortedSteps.length === 0 ? '配る内容がまだありません' : undefined}
-                    >
-                      <Play aria-hidden />
-                      配信を再開する
-                    </Button>
-                  )}
-                </div>
-              ) : null}
-            </section>
+            {(() => {
+              const hasBeenStarted = Boolean(
+                scenario.stoppedAt ||
+                scenario.stoppedBy ||
+                (stats && (stats.enrolledTotal > 0 || stats.activeNow > 0 || stats.completed > 0 || stats.paused > 0)),
+              )
+              return (
+                <section className={styles.stageCard}>
+                  <p className={styles.stageHead}>
+                    <span className={styles.stageNum} aria-hidden>3</span>
+                    <span className={styles.stageTitle}>配信</span>
+                  </p>
+                  <div className={styles.stageState}>
+                    <StatusBadge size="compact" tone={scenario.isActive ? 'success' : 'neutral'}>{scenario.isActive ? '有効' : '停止中'}</StatusBadge>
+                    <span className={styles.stageStateText}>{scenario.isActive ? '送っています' : hasBeenStarted ? '止めています' : 'まだ始めていません'}</span>
+                  </div>
+                  <p className={styles.stageNote}>
+                    {scenario.isActive
+                      ? '止めても、途中の人の記録は残ります'
+                      : hasBeenStarted
+                        ? '再開すると、止めたところから続きを送ります'
+                        : '始めると、きっかけが来た人から順に届きます'}
+                  </p>
+                  {canEdit ? (
+                    <div className={styles.stageAction}>
+                      {scenario.isActive ? (
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            setStopError('')
+                            setStopOpen(true)
+                          }}
+                        >
+                          <Pause aria-hidden />
+                          一時停止する
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="primary"
+                          onClick={() => {
+                            setStartError('')
+                            setStartConfirmed(false)
+                            setStartOpen(true)
+                          }}
+                          disabled={sortedSteps.length === 0}
+                          title={sortedSteps.length === 0 ? '配る内容がまだありません' : undefined}
+                        >
+                          <Play aria-hidden />
+                          {hasBeenStarted ? '配信を再開する' : '配信を始める'}
+                        </Button>
+                      )}
+                    </div>
+                  ) : null}
+                </section>
+              )
+            })()}
           </div>
 
           {readScopeControl}
