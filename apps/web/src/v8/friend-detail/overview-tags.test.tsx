@@ -7,12 +7,12 @@ import type { FriendDetail } from '@/lib/api'
 import type { FriendDetailState } from './use-friend-detail'
 import type { FriendDetailPermissions } from './permissions'
 
-const fixture = vi.hoisted(() => ({ accountId: 'account-a', rank: vi.fn(), tags: vi.fn(), add: vi.fn(), remove: vi.fn(), toast: vi.fn(), confirm: undefined as (() => void) | undefined, groups: vi.fn(), consentStatus: 'ready' as 'ready' | 'loading' | 'error', consentCanEdit: false, consentDrawerStatus: 'ready' }))
+const fixture = vi.hoisted(() => ({ accountId: 'account-a', rank: vi.fn(), tags: vi.fn(), add: vi.fn(), remove: vi.fn(), toast: vi.fn(), confirm: undefined as (() => void) | undefined, groups: vi.fn(), createTag: vi.fn(), consentStatus: 'ready' as 'ready' | 'loading' | 'error', consentCanEdit: false, consentDrawerStatus: 'ready' }))
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId }) }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, tags: { list: fixture.tags }, tagGroups: { list: fixture.groups }, friends: { addTag: fixture.add, removeTag: fixture.remove } } }
+  return { ...actual, api: { ...actual.api, tags: { list: fixture.tags, create: fixture.createTag }, tagGroups: { list: fixture.groups }, friends: { addTag: fixture.add, removeTag: fixture.remove } } }
 })
 vi.mock('@/lib/api/helpers/gap3', () => ({ memberRanksApi: { friend: fixture.rank } }))
 vi.mock('@/components/shared/toast', () => ({ notifyToast: fixture.toast }))
@@ -62,6 +62,26 @@ describe('タグ編集の権限と保存後の対象', () => {
   })
   afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 
+  it('役割を確かめられない間は「タグを作る」を出さない', async () => {
+    verifiedStaffRole(null)
+    render(rail('A', vi.fn(async () => {})))
+    const dialog = await openEditor()
+    expect(within(dialog).queryByRole('button', { name: 'タグを作る' })).toBeNull()
+  })
+  it('タグを作れる人は窓の中で作り、作ったタグは選んだ状態になって保存で付く', async () => {
+    fixture.createTag.mockReset().mockResolvedValue({ success: true, data: { id: 'made', name: '作ったタグ', color: '#123456', groupId: null } })
+    verifiedStaffRole('owner')
+    render(rail('A', vi.fn(async () => {})))
+    const dialog = await openEditor()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'タグを作る' }))
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '新しいタグの名前' }), { target: { value: '作ったタグ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '作る' }))
+    await within(dialog).findByRole('checkbox', { name: '作ったタグ' })
+    expect(fixture.createTag).toHaveBeenCalledWith({ name: '作ったタグ', lineAccountId: 'account-a' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fixture.add).toHaveBeenCalledWith('A', 'made'))
+    verifiedStaffRole(null)
+  })
   it('共通の選ぶ窓：左にフォルダ（未分類・色の丸）・上に検索・今付いているタグは選ばれた状態で帯に出る', async () => {
     fixture.groups.mockResolvedValue({ success: true, data: [{ id: 'g1', name: '来店', color: '#2563eb' }] })
     fixture.tags.mockResolvedValue({ success: true, data: [{ ...tags[0], groupId: 'g1' }, { ...tags[1], groupId: null }, { id: 'vip', name: 'VIP', color: '#000', groupId: 'g1' }] })

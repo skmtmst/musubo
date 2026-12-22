@@ -123,6 +123,14 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
   const loadTagFolders = tagFolders.load
   useEffect(() => { if (tagDialogOpen) loadTagFolders() }, [tagDialogOpen, loadTagFolders])
   const canCreateTags = canEditFeature('/tags', useStaffRole())
+  /* 窓の中でタグを作る（受信箱の右の欄と同じ形）。作ったタグは選んだ状態で足り、保存で付く。 */
+  const createTagInPicker = async (name: string) => {
+    if (!selectedAccountId || !tagScopeRef.current.canEdit || tagScope !== tagScopeRef.current) return null
+    const res = await api.tags.create({ name, lineAccountId: selectedAccountId })
+    if (!res.success || tagScope !== tagScopeRef.current) return null
+    setAvailableTags((current) => [...current.filter((tag) => tag.id !== res.data.id), res.data])
+    return { id: res.data.id, name: res.data.name, color: res.data.color, folderId: res.data.groupId ?? null }
+  }
   useEffect(() => {
     tagRequestRef.current += 1
     setTagDialogOpen(false)
@@ -305,8 +313,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
       error={tagError || undefined}
       confirmLabel="保存する"
       searchPlaceholder="タグ名で探す"
-      createHref={canCreateTags ? '/tags/new' : undefined}
-      createLabel="タグを作る"
+      createAction={canCreateTags ? { label: 'タグを作る', placeholder: '新しいタグの名前', onCreate: createTagInPicker } : undefined}
       onConfirm={(ids) => void saveTags(ids)}
       onCancel={() => { if (!tagBusy) setTagDialogOpen(false) }}
     /></SaveErrorScope> : null}
