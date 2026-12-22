@@ -359,3 +359,53 @@ it('表記ゆれの候補名を打ったまま保存すると既存候補に正�
   expect(submitted).not.toHaveBeenCalled()
   expect(screen.getByRole('alert').textContent).toContain('候補は100文字以内、選択は32件以内にしてください。')
 })
+
+function PhonePageLike({ onSubmit }: { onSubmit: (values: RestaurantReservationAllergy[]) => void }) {
+  const [values, setValues] = useState<RestaurantReservationAllergy[]>([])
+  const formRef = React.useRef<HTMLFormElement>(null)
+  return (
+    <div>
+      <form ref={formRef} onSubmit={(event) => { event.preventDefault(); onSubmit(values) }}>
+        <ReservationAllergySelect accountId="a" role="owner" values={values} onChange={setValues} />
+      </form>
+      <footer>
+        <button type="button" data-variant="primary" onClick={() => formRef.current?.requestSubmit()}>台帳に入れる</button>
+      </footer>
+    </div>
+  )
+}
+
+it('フォーム外の主ボタンからrequestSubmitで送信するページでもsubmit捕捉で打ちかけを残す', async () => {
+  const submitted = vi.fn()
+  render(<PhonePageLike onSubmit={submitted} />)
+  const box = await field()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'ごま' } })
+  fireEvent.click(screen.getByRole('button', { name: '台帳に入れる' }))
+  expect(submitted).toHaveBeenCalledExactlyOnceWith([{ kind: 'other', value: 'ごま' }])
+  expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+})
+
+it('未追加の打ちかけ文字がある間は欄の下に補助文字で保存時の扱いを示し、候補選択後や保存後は消す', async () => {
+  settings.getAllergyOptions.mockResolvedValueOnce({ success: true, data: { options: ['卵', 'えび'], version: 3 } })
+  const submitted = vi.fn()
+  render(<CreateDialogLike onSubmit={submitted} />)
+  const box = await field()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'た' } })
+  const note = screen.getByText('「た」はまだ追加していません。保存すると「その他：た」として残ります')
+  expect(note.className).toContain('text-ink-faint')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(box.getAttribute('aria-invalid')).toBeNull()
+
+  fireEvent.change(box, { target: { value: 'え' } })
+  expect(screen.getByText('「え」はまだ追加していません。保存すると「その他：え」として残ります')).toBeTruthy()
+  fireEvent.click(within(screen.getByRole('listbox')).getByTitle('えび'))
+  expect(screen.queryByText(/はまだ追加していません/)).toBeNull()
+
+  fireEvent.change(box, { target: { value: 'ごま' } })
+  expect(screen.getByText('「ごま」はまだ追加していません。保存すると「その他：ごま」として残ります')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(screen.queryByText(/はまだ追加していません/)).toBeNull()
+  expect(submitted).toHaveBeenCalledExactlyOnceWith([{ kind: 'option', value: 'えび' }, { kind: 'other', value: 'ごま' }])
+})
