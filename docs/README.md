@@ -1,3 +1,4 @@
+- [削除中の回数券・月謝の利用停止](release-log/unreleased/621-kenta-c8-tickets-1221.md)
 - [数の帯と一覧の間隔をそろえる修正履歴](release-log/unreleased/657-kenta-kpi-band-gap.md)
 - [飲食店の予約確認と待ち時間の修正をまとめた履歴](release-log/unreleased/657-kenta-train-restaurant-confirm.md)
 - [LINE予約確定の最低限の確認通知](release-log/unreleased/657-kenta-restaurant-confirmation-fallback.md)
@@ -2245,6 +2246,7 @@
 - [マイルのたまる決めごとの編集で対象なしの案内を整えた反映履歴](release-log/unreleased/580-kenta-mileage-edit-guard.md) — 反映履歴、確認 2026-12-19。
 - [個別返信の中継と外部AIの見本リンク拒否の修正履歴](release-log/unreleased/579-kenta-hq-media-proxy-mcp.md) — 反映履歴、確認 2026-12-19。
 
+- [振替と回数の返却の保護](release-log/unreleased/624-kenta-money-makeup-guard-1221.md) — 反映履歴、確認 2026-12-21。
 - [処理の途中で自動確認が誤って失敗する問題の修正履歴](release-log/unreleased/597-kenta-flaky-tests.md) — 反映履歴、確認 2026-12-20。
 - [検索欄を置く段の判定間違いの修正履歴](release-log/unreleased/596-kenta-audit-toolbar-exempt.md) — 反映履歴、確認 2026-12-20。
 - [画面の上の帯のマニュアルリンク表示の修正履歴](release-log/unreleased/610-kenta-manual-link-1221.md) — 反映履歴、確認 2026-12-21。
@@ -2271,3 +2273,4 @@
 - [飲食店の管理操作の待ち時間と貸切の満席通知の修正履歴](release-log/unreleased/657-kenta-admin-slow-ops.md) — 反映履歴、確認 2026-12-22。
 
 - [飲食店の満席時の他サイト作業の修正履歴](release-log/unreleased/0000-kenta-full-house-notice.md) — 反映履歴、確認 2026-12-23。
+- [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。
