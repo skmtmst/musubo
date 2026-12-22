@@ -8,7 +8,7 @@ import { restaurantTestEnabled } from '../../lib/environment-features.js';
 import { getAvailability, getAccountTimeZone, getStoreCapacitySnapshot, tzDateStr } from '../../services/availability.js';
 import { sendAutomaticBookingLine } from './booking-automatic-line.js';
 import { formatSlotHeadline, waitlistBookUrl, waitlistDeclineUrl } from './booking-waitlist-card.js';
-import { restaurantFollowupSendingSql } from '../../services/restaurant-followup-enabled.js';
+import { isRestaurantFollowupSending } from '../../services/restaurant-followup-enabled.js';
 
 
 export const DEFAULT_WAITLIST_HOLD_MINUTES = 30;
@@ -63,8 +63,8 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
     for (const row of rows) {
       if(table==='rt_seat_waitlist') {
         // 来店フォローが送信中ならフォローだけ。作成待ち・停止中などは下の決まった案内を送る（2026-12-22 オーナー決定）。
-        const managed=await db.prepare(`SELECT w.store_id FROM rt_seat_waitlist w JOIN rt_reservation_events e ON json_extract(e.payload_json,'$.waitlistId')=w.id JOIN rt_reservation_event_receipts r ON r.event_id=e.id AND r.consumer_key='followup' WHERE w.id=? AND ${restaurantFollowupSendingSql('w.store_id','waitlist_invited')}`).bind(row.id).first<{store_id:string}>();
-        if(managed){const {processRestaurantEvents}=await import('../../services/restaurant-events.js');const {processScenarioSourceJobs}=await import('../scenarios/scenario-source-jobs/index.js');await processRestaurantEvents(env,managed.store_id);await processScenarioSourceJobs(env);continue;}
+        const managed=await db.prepare(`SELECT w.store_id FROM rt_seat_waitlist w JOIN rt_reservation_events e ON json_extract(e.payload_json,'$.waitlistId')=w.id JOIN rt_reservation_event_receipts r ON r.event_id=e.id AND r.consumer_key='followup' WHERE w.id=?`).bind(row.id).first<{store_id:string}>();
+        if(managed&&await isRestaurantFollowupSending(db,managed.store_id,'waitlist_invited')){const {processRestaurantEvents}=await import('../../services/restaurant-events.js');const {processScenarioSourceJobs}=await import('../scenarios/scenario-source-jobs/index.js');await processRestaurantEvents(env,managed.store_id);await processScenarioSourceJobs(env);continue;}
       }
 
       const claim = await db.prepare(`UPDATE ${table} SET notification_claim_until=? WHERE id=? AND status='invited' AND julianday(hold_expires_at)>julianday('now') AND notified_at IS NULL AND (notification_claim_until IS NULL OR julianday(notification_claim_until)<=julianday(?))`).bind(new Date(Date.now() + 60_000).toISOString(), row.id, now).run();
