@@ -406,7 +406,10 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       }
       if(action==='confirm'){
         const available=await customerAvailability(db,store,tzDateStr(store.timezone,new Date(starts)),count,row.id,courseId);
-        if(!available?.data.slots.some(s=>s.startsAt===starts && s.available && s.endsAt===ends))return liffBookingJson(c, {success:false,error:'slot_conflict'},409);
+        const confirmSlot=available?.data.slots.find(s=>s.startsAt===starts && s.available && s.endsAt===ends);
+        if(!available||!confirmSlot)return liffBookingJson(c, {success:false,error:'slot_conflict'},409);
+        // 仮押さえのあとにコースの出す時間帯が変わっても、確定で確かめ直す。
+        if(!restaurantCourseServesIn(await customerCourse(db,store.id,courseId),confirmSlot.servicePeriod))return liffBookingJson(c, {success:false,error:'course_period_unavailable'},409);
         hoursVersion=available.hoursVersion;
         allocationGuard=available.allocationGuard;
       }

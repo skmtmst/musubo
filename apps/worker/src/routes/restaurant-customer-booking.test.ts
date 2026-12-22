@@ -935,6 +935,30 @@ describe('お客さまの空き：コースの時間帯・座れない人数・�
   const joined=(await customerAvailability(db.db,store,'2027-10-01',5))!.data;
   expect(joined.unavailableReason).toBeUndefined();expect(joined.slots.some(s=>s.available)).toBe(true);
  });
+ it('座れない人数でも、定休日・臨時休業・貸切の日はその日の理由を先に返す（レビュー1）',async()=>{
+  await clock('2027-09-30T00:00:00Z');
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:weekday===5?[]:[{opensAt:'12:00',closesAt:'16:00'}]}))));
+  expect((await customerAvailability(db.db,store,'2027-10-01',5))!.data.unavailableReason).toBe('regular_closed');
+  db.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json) VALUES('c1','store','2027-10-02','2027-10-02',1,'temporary_closed','[]',?)").run(JSON.stringify([{startsAt:'2027-10-01T15:00:00Z',endsAt:'2027-10-02T15:00:00Z'}]));
+  expect((await customerAvailability(db.db,store,'2027-10-02',5))!.data.unavailableReason).toBe('temporary_closed');
+  db.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json) VALUES('c2','store','2027-10-03','2027-10-03',1,'private_event','[]',?)").run(JSON.stringify([{startsAt:'2027-10-02T15:00:00Z',endsAt:'2027-10-03T15:00:00Z'}]));
+  expect((await customerAvailability(db.db,store,'2027-10-03',5))!.data.unavailableReason).toBe('private_event');
+  expect((await customerAvailability(db.db,store,'2027-10-04',5))!.data.unavailableReason).toBe('party_too_large');
+ });
+ it('仮押さえのあとにコースの時間帯が変わったら、確定でも断る（レビュー4）',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  const held=(await read(await holdAt('then_changed',at('12:00'),'lunch'))).data;
+  db.raw.exec(`UPDATE rt_menu_items SET service_periods_json='["dinner"]' WHERE id='lunch'`);
+  const confirmed=await request(`/api/liff/restaurant/reservations/${held.id}/confirm`,{expectedVersion:held.version});
+  expect(confirmed.status).toBe(409);expect(await confirmed.json()).toMatchObject({error:'course_period_unavailable'});
+  expect(db.raw.prepare('SELECT status FROM rt_reservations WHERE id=?').get(held.id)).toEqual({status:'pending'});
+ });
+ it('昼・夜・深夜の3部の店では、夜の部もディナー（レビュー5）',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'14:00'},{opensAt:'17:00',closesAt:'21:00'},{opensAt:'22:00',closesAt:'02:00'}]}))));
+  expect((await holdAt('dinner_evening',at('18:00'),'dinner')).status).toBe(201);
+  expect((await holdAt('lunch_evening',at('19:00'),'lunch')).status).toBe(409);
+ });
  it('満席のときは今までどおり満席（座れる卓はあるが埋まっている）',async()=>{
   await clock('2027-09-30T00:00:00Z');
   db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table2'");

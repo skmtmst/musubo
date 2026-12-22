@@ -101,14 +101,9 @@ export async function customerAvailability(
     .bind(store.id)
     .first<{ hours_json: string; version: number; late_cancel_after_minutes: number | null; late_arrival_message: string | null }>();
   if (!hours) return null;
-  // どの卓にも座れない人数は、時刻を並べない（満席・キャンセル待ちにすると決して空かない待ちになる）。
-  if (!(await storeSeatsParty(db, store.id, count))) return {
-    data: { storeId: store.id, date, guestCount: count, unavailableReason: 'party_too_large', slots: [],
-      cancelDeadlineMinutesBefore: settings.cancelDeadlineMinutesBefore, cutoffMinutesBefore: settings.cutoffMinutesBefore },
-    hoursVersion: hours.version,
-    holdMinutes: settings.holdMinutes,
-    allocationGuard: db.prepare("SELECT json('{}')"),
-  };
+  // どの卓にも座れない人数は時刻を並べない（満席・キャンセル待ちにすると決して空かない待ちになる）。
+  // ただし休業・貸切・定休・営業時間の取得失敗は、その日の理由を先に返す（下で判定してから人数の理由にする）。
+  const seatsParty = await storeSeatsParty(db, store.id, count);
   const parsed = JSON.parse(hours.hours_json) as Array<{
     weekday: number;
     periods: Array<{ opensAt: string; closesAt: string }>;
@@ -161,6 +156,7 @@ export async function customerAvailability(
           endsAt = new Date(Date.parse(startsAt) + duration * 60000).toISOString();
         if (tzDateStr(store.timezone,new Date(startsAt)) !== date) continue;
         hasOperatingSlot = true;
+        if (!seatsParty) continue;
         if (Date.parse(startsAt) <= now + settings.cutoffMinutesBefore * 60000) { cutOff = true; continue; }
         let tables = await openSeatTables(
           db,
@@ -204,6 +200,15 @@ export async function customerAvailability(
         });
       }
     }
+  }
+  if (!seatsParty) {
+    const day = reasonFor(from, to);
+    return {
+      data: { storeId: store.id, date, guestCount: count, slots: [],
+        unavailableReason: day !== 'full' ? day : hasOperatingSlot ? 'party_too_large' : 'regular_closed',
+        cancelDeadlineMinutesBefore: settings.cancelDeadlineMinutesBefore, cutoffMinutesBefore: settings.cutoffMinutesBefore },
+      hoursVersion: hours.version, holdMinutes: settings.holdMinutes, allocationGuard,
+    };
   }
   return {
     data: {

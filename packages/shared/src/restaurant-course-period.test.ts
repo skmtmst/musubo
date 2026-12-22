@@ -17,10 +17,17 @@ describe('ランチ／ディナーは店の営業時間の区切りで分ける'
     const a = { opensAt: '11:00', closesAt: '15:00' }, b = { opensAt: '15:00', closesAt: '23:00' };
     expect(restaurantServicePeriodOfPart([a, b], b)).toBeNull();
   });
-  it('3つの部は最後の部だけディナー', () => {
-    const m = { opensAt: '07:00', closesAt: '10:00' };
-    expect(restaurantServicePeriodOfPart([m, lunch, dinner], m)).toBe('lunch');
-    expect(restaurantServicePeriodOfPart([m, lunch, dinner], dinner)).toBe('dinner');
+  it('昼・夜・深夜の3部：1つ目の部がランチ、夜も深夜もディナー（レビュー5）', () => {
+    const l = { opensAt: '11:00', closesAt: '14:00' }, d = { opensAt: '17:00', closesAt: '21:00' }, bar = { opensAt: '22:00', closesAt: '02:00' };
+    expect(restaurantServicePeriodOfPart([l, d, bar], l)).toBe('lunch');
+    expect(restaurantServicePeriodOfPart([l, d, bar], d)).toBe('dinner');
+    expect(restaurantServicePeriodOfPart([l, d, bar], bar)).toBe('dinner');
+  });
+  it('60分未満の休みは席の入れ替え：二部制のディナーは昼夜の区切りにしない', () => {
+    const l = { opensAt: '11:00', closesAt: '14:00' }, first = { opensAt: '17:00', closesAt: '19:30' }, second = { opensAt: '20:00', closesAt: '22:30' };
+    expect(restaurantServicePeriodOfPart([l, first, second], first)).toBe('dinner');
+    expect(restaurantServicePeriodOfPart([l, first, second], second)).toBe('dinner');
+    expect(restaurantServicePeriodOfPart([first, second], first)).toBeNull();
   });
 });
 describe('コースを枠に出せるか', () => {
