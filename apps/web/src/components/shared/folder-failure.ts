@@ -33,10 +33,12 @@ function isNetworkFailure(err: unknown, status: number | undefined) {
 }
 
 /**
- * @param action 「保存」か「消す」。読めない理由のときの言葉に使う。
+ * @param action 「保存」「消す」「並べ替え」。読めない理由のときの言葉に使う。
  */
-export function describeFolderFailure(err: unknown, action: 'save' | 'delete' = 'save'): FolderFailure {
+export function describeFolderFailure(err: unknown, action: 'save' | 'delete' | 'reorder' = 'save'): FolderFailure {
   const { status, code } = statusAndCode(err)
+  if (action === 'reorder' && (status === 409 || code === 'VERSION_CONFLICT')) return {kind:'conflict',message:'ほかの人が先にフォルダを変更しました。読み直してから並べ替えてください。'}
+  if (action === 'reorder' && status === 400) return {kind:'missing',message:'同じ場所のフォルダを選び直し、読み直してから並べ替えてください。'}
   if (code === 'VERSION_CONFLICT' || (status === 409 && code === undefined && action === 'delete')) {
     return { kind: 'conflict', message: `ほかの人が先に直しました。最新の内容を読み込みました。もう一度${action === 'save' ? '保存' : '消す操作を'}してください。` }
   }
@@ -55,7 +57,7 @@ export function describeFolderFailure(err: unknown, action: 'save' | 'delete' = 
   if (isNetworkFailure(err, status)) {
     return { kind: 'network', message: 'つながりませんでした。もう一度お試しください。' }
   }
-  const verb = action === 'save' ? '保存できませんでした' : '消せませんでした'
+  const verb = action === 'reorder' ? 'の並び順を保存できませんでした' : action === 'save' ? '保存できませんでした' : '消せませんでした'
   const parts = [status !== undefined ? `状態 ${status}` : null, code ?? null].filter(Boolean)
-  return { kind: 'unknown', message: `フォルダを${verb}。${parts.length ? `（${parts.join('・')}）` : ''}` }
+  return { kind: 'unknown', message: `フォルダ${action === 'reorder' ? '' : 'を'}${verb}。${parts.length ? `（${parts.join('・')}）` : ''}` }
 }
