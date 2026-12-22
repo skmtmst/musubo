@@ -31,6 +31,8 @@ function unavailableDay(v: DaySlots | undefined): boolean {
 
 function dayStripMark(v: DaySlots | undefined, reason: RestaurantUnavailableReason | undefined): string | undefined {
   if (v === undefined || v === 'loading' || v === 'error') return undefined;
+  const reasonMark=dayMarkFor(reason);
+  if(reasonMark)return reasonMark;
   if (v === 'closed' || (reason && reason !== 'full')) return '休み';
   if (Array.isArray(v)) {
     if (v.length === 0) return reason === 'full' ? '満席' : 'なし';

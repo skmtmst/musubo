@@ -218,12 +218,27 @@ export default function SeatReserve() {
   );
 
   const loadDays = useCallback(
-    (s: Store, list: string[], guests: number) => {
+    async(s: Store, list: string[], guests: number, prefetched?:Array<import('@line-crm/shared').RestaurantCustomerAvailability|null|{error:'unavailable'}>) => {
       const gen = ++generation.current;
-      setDays({});
-      return Promise.all(list.map((d) => fetchDay(s, d, guests, gen)));
-    },
-    [fetchDay],
+      setDays(Object.fromEntries(list.map(d=>[d,'loading' as const])));
+      if(releasing.current){await releasing.current;if(gen!==generation.current)return;}
+      const course=courseRef.current;
+      try{
+        const result=prefetched?{data:prefetched}:await restaurantBookingApi.availabilityWeek(s.id,list,guests,course);
+        if(gen!==generation.current)return;
+        if(!Array.isArray(result.data)||result.data.length!==list.length)throw new Error('Invalid availability week');
+        for(const [index,d] of list.entries()){
+          const day=result.data[index];
+          if(!day){setDays(prev=>({...prev,[d]:'closed'}));continue;}
+          if('error' in day){setDays(prev=>({...prev,[d]:'error'}));continue;}
+          const first=day.slots[0],stay=first?(Date.parse(first.endsAt)-Date.parse(first.startsAt))/60000:NaN;
+          if(course===null&&Number.isFinite(stay)&&stay>0)setSeatOnlyMinutes(stay);
+          setCancelMinutes(day.cancelDeadlineMinutesBefore);setLate(day.lateArrivalPolicy??null);
+          setReasons(prev=>({...prev,[d]:hasOpenSlot(day.slots)?undefined:dayReason(day.slots,day.unavailableReason)}));
+          setDays(prev=>({...prev,[d]:day.slots}));
+        }
+      }catch(e){if(gen===generation.current){logFailure('seat-availability',e);setDays(Object.fromEntries(list.map(d=>[d,'error' as const])));}}
+    },[],
   );
 
   const applyMineRows = useCallback((rows: RestaurantCustomerBooking[]) => {
@@ -251,10 +266,11 @@ export default function SeatReserve() {
     setLoadState('loading');
     setWaitlistEnabled(false);
     try {
-      const [link,settings] = await Promise.all([restaurantBookingApi.link(token),api.bookingSettings().catch(cause=>{logFailure('seat-booking-settings',cause);return null;})]);
+      const [link,settings] = await Promise.all([restaurantBookingApi.link(token,{date:params.get('date')??undefined,guestCount:defaultGuests,mine:showMine}),api.bookingSettings().catch(cause=>{logFailure('seat-booking-settings',cause);return null;})]);
       setWaitlistEnabled(!!settings&&settings.liff_show_full_slots!==false&&settings.liff_waitlist_enabled!==false);
       const s = link.data;
       const t = zonedToday(s.timezone);
+      const coursesPromise=s.initial?Promise.resolve(setCourses(s.initial.courses)):restaurantBookingApi.courses(s.id).then(cset=>setCourses(cset.data));
       setStore(s);
       setToday(t);
       const requested=params.get('date');
@@ -266,12 +282,7 @@ export default function SeatReserve() {
       setDate(selected);
       const list = stripOf(start);
       if (!list.includes(selected)) list.push(selected);
-      const [cset] = await Promise.all([
-        restaurantBookingApi.courses(s.id),
-        loadDays(s, list, defaultGuests),
-        showMine ? loadMine(s) : Promise.resolve(),
-      ]);
-      setCourses(cset.data);
+      await Promise.all([coursesPromise,loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s)]:[])]);
       setLoadState('ready');
     } catch (e) {
       logFailure('seat-link', e);
@@ -329,8 +340,9 @@ export default function SeatReserve() {
     setStartsAt(null);
     setError(null);
     requestId.current = null;
-    for (const x of stripOf(start)) if (x !== d && days[x] === undefined) void fetchDay(store, x, guestCount, generation.current);
-    if (days[d] === undefined || days[d] === 'error') void fetchDay(store, d, guestCount, generation.current);
+    const missing=stripOf(start).filter(x=>days[x]===undefined||days[x]==='error');
+    if(missing.length===1)void fetchDay(store,missing[0],guestCount,generation.current);
+    else if(missing.length)void loadDays(store,stripOf(start),guestCount);
   }
 
   function pickTime(s: string | null) {

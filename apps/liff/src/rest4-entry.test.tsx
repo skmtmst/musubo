@@ -34,6 +34,7 @@ beforeEach(() => {
     if (path === '/api/liff/booking/settings') return reply({ liff_theme: 'night', shop_primary_color: '#885522' });
     if (path === '/api/liff/restaurant/link/tok') return reply({ success: true, data: { id: 'st', name: '予約店', timezone: 'Asia/Tokyo' } });
     if (path === '/api/liff/restaurant/courses') return reply({ success: true, timezone: 'Asia/Tokyo', data: courseGone ? [] : [{ id: 'c90', name: '夕食コース', durationMinutes: 90, price: 3000, allergens: [] }] });
+    if(path==='/api/liff/restaurant/availability/week')return reply({success:true,data:(url.searchParams.get('dates')??'').split(',').map(date=>({storeId:'st',date,guestCount:2,slots:[{startsAt:new Date(`${date}T18:00:00+09:00`).toISOString(),endsAt:new Date(`${date}T19:30:00+09:00`).toISOString(),available:true,remainingTables:2,seatTypes:['table']}],cancelDeadlineMinutesBefore:0,cutoffMinutesBefore:0}))});
     if (path === '/api/liff/restaurant/availability') {
       const date = url.searchParams.get('date')!;
       return reply({ success: true, data: { storeId: 'st', date, guestCount: 2, slots: [{ startsAt: new Date(`${date}T18:00:00+09:00`).toISOString(), endsAt: new Date(`${date}T19:30:00+09:00`).toISOString(), available: true, remainingTables: 2, seatTypes: ['table'] }], cancelDeadlineMinutesBefore: 0, cutoffMinutesBefore: 0 } });

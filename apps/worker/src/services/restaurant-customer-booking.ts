@@ -9,7 +9,7 @@ import type {
   RestaurantCustomerBooking,
   RestaurantServicePeriod,
 } from '@line-crm/shared';
-import { closuresForRange, closureAffectsTable, openSeatTables } from './restaurant-closures.js';
+import { closuresForRange, closureAffectsTable, openSeatTablesFromState } from './restaurant-closures.js';
 import {
   restaurantCivilTime,
   validRestaurantDate,
@@ -76,6 +76,7 @@ export async function customerAvailability(
   hoursVersion: number;
   holdMinutes: number;
   allocationGuard: D1PreparedStatement;
+  capacity: Awaited<ReturnType<typeof restaurantSeatCapacity>>;
 } | null> {
   if (
     !validRestaurantDate(date) ||
@@ -87,42 +88,32 @@ export async function customerAvailability(
   const course = await customerCourse(db, store.id, courseId);
   if (course === undefined) return null;
   const duration = course?.durationMinutes ?? 120;
-  const settings = await getBookingAdminSettings(db, store.line_account_id);
-  if (!settings) return null;
-  const now = Date.now(),
-    today = tzDateStr(store.timezone, new Date(now));
-  if (
-    date < today ||
-    Date.parse(date) - Date.parse(today) > settings.bookingWindowDays * 86400000
-  )
-    return null;
-  const hours = await db
-    .prepare(
-      'SELECT hours_json,version,late_cancel_after_minutes,late_arrival_message FROM rt_opening_hours_settings WHERE store_id=?',
-    )
-    .bind(store.id)
-    .first<{ hours_json: string; version: number; late_cancel_after_minutes: number | null; late_arrival_message: string | null }>();
-  if (!hours) return null;
-  // どの卓にも座れない人数は時刻を並べない（満席・キャンセル待ちにすると決して空かない待ちになる）。
-  // ただし休業・貸切・定休・営業時間の取得失敗は、その日の理由を先に返す（下で判定してから人数の理由にする）。
-  const seatsParty = await storeSeatsParty(db, store.id, count);
-  const servicePeriodBoundary = await readServicePeriodBoundary(db, store.id);
+  const from = restaurantCivilTime(date,0,store.timezone), to = restaurantCivilTime(date,1440,store.timezone);
+  const [settings,hours,googleConnection,eligibleRows,closures,capacity,seatsParty,servicePeriodBoundary]=await Promise.all([
+    getBookingAdminSettings(db,store.line_account_id),
+    db.prepare('SELECT hours_json,version,late_cancel_after_minutes,late_arrival_message FROM rt_opening_hours_settings WHERE store_id=?').bind(store.id).first<{hours_json:string;version:number;late_cancel_after_minutes:number|null;late_arrival_message:string|null}>(),
+    primaryGoogleConnection(db,store.id),
+    db.prepare('SELECT id,seat_type FROM rt_tables WHERE store_id=? AND is_active=1 AND min_capacity<=? AND max_capacity>=?').bind(store.id,count,count).all<{id:string;seat_type:string}>(),
+    closuresForRange(db,store.id,from,to),
+    restaurantSeatCapacity(db,store.id,from,new Date(Date.parse(to)+duration*60000).toISOString(),excludeId),
+    storeSeatsParty(db,store.id,count),
+    readServicePeriodBoundary(db,store.id),
+  ]);
+  if(!settings||!hours)return null;
+  const now=Date.now(),today=tzDateStr(store.timezone,new Date(now));
+  if(date<today||Date.parse(date)-Date.parse(today)>settings.bookingWindowDays*86400000)return null;
+  const eligible=eligibleRows.results;
   const parsed = JSON.parse(hours.hours_json) as Array<{
     weekday: number;
     periods: Array<{ opensAt: string; closesAt: string }>;
   }>;
   // 接続の有無の判定と写しの読み取りで**同じ1件**を見る（773で互換索引が外れ接続が2件入り得る）。
-  const googleConnection = await primaryGoogleConnection(db, store.id);
   const googleProfile = googleConnection ? await connectedGoogleProfile(db, store.id, googleConnection.id) : null;
   if (googleConnection && !googleProfile) return null;
   const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
   const slots: RestaurantCustomerAvailability['slots'] = [];
   let hasOperatingSlot = false;
   let cutOff = false;
-  const eligible = (await db.prepare('SELECT id,seat_type FROM rt_tables WHERE store_id=? AND is_active=1 AND min_capacity<=? AND max_capacity>=?').bind(store.id,count,count).all<{id:string;seat_type:string}>()).results;
-  const from = restaurantCivilTime(date,0,store.timezone), to = restaurantCivilTime(date,1440,store.timezone);
-  const closures = await closuresForRange(db,store.id,from,to);
-  const capacity = await restaurantSeatCapacity(db, store.id, from, new Date(Date.parse(to) + duration * 60000).toISOString(), excludeId);
   const allocation = parseAllocationDocument(capacity.state.inventoryAllocation ?? null);
   const periodsFor = (day: string) => googleProfile ? googleOpeningDay(googleProfile, day) : parsed.find(period => period.weekday === new Date(day).getUTCDay())?.periods;
   const windows = allocation.version ? scheduledInventoryWindows(date, store.timezone, periodsFor, [-1,0,1]) : [];
@@ -161,35 +152,7 @@ export async function customerAvailability(
         hasOperatingSlot = true;
         if (!seatsParty) continue;
         if (Date.parse(startsAt) <= now + settings.cutoffMinutesBefore * 60000) { cutOff = true; continue; }
-        let tables = await openSeatTables(
-          db,
-          store.id,
-          startsAt,
-          endsAt,
-          count,
-          !!excludeId,
-        );
-        if (excludeId) {
-          const occupied = (
-            await db
-              .prepare(
-                `SELECT l.table_id FROM rt_reservations JOIN rt_reservation_table_links l ON l.reservation_id=rt_reservations.id WHERE store_id=? AND id<>? AND departed_at IS NULL AND status NOT IN ('cancelled','no_show') AND (status<>'pending' OR hold_expires_at IS NULL OR julianday(hold_expires_at)>julianday('now')) AND julianday(starts_at)<julianday(?) AND julianday(ends_at)>julianday(?) UNION SELECT l.table_id FROM rt_seat_waitlist JOIN rt_seat_waitlist_table_links l ON l.waitlist_id=rt_seat_waitlist.id WHERE store_id=? AND status='invited' AND julianday(hold_expires_at)>julianday('now') AND julianday(starts_at)<julianday(?) AND julianday(ends_at)>julianday(?)`,
-              )
-              .bind(
-                store.id,
-                excludeId,
-                endsAt,
-                startsAt,
-                store.id,
-                endsAt,
-                startsAt,
-              )
-              .all<{ table_id: string | null }>()
-          ).results;
-          tables = tables.filter(
-            (t) => !(t.tableIds??[t.id]).some(id=>occupied.some((r)=>r.table_id===id)),
-          );
-        }
+        let tables = openSeatTablesFromState(capacity.state, startsAt, endsAt, count);
         if (tables.length && !checkLineCapacity(startsAt, endsAt, count)) tables = [];
         if (tables.length && !capacity.select({ startsAt, endsAt, guestCount: count })) tables = [];
         slots.push({
@@ -210,7 +173,7 @@ export async function customerAvailability(
       data: { storeId: store.id, date, guestCount: count, slots: [],
         unavailableReason: day !== 'full' ? day : hasOperatingSlot ? 'party_too_large' : 'regular_closed',
         cancelDeadlineMinutesBefore: settings.cancelDeadlineMinutesBefore, cutoffMinutesBefore: settings.cutoffMinutesBefore },
-      hoursVersion: hours.version, holdMinutes: settings.holdMinutes, allocationGuard,
+      hoursVersion: hours.version, holdMinutes: settings.holdMinutes, allocationGuard, capacity,
     };
   }
   return {
@@ -228,6 +191,7 @@ export async function customerAvailability(
     hoursVersion: hours.version,
     holdMinutes: settings.holdMinutes,
     allocationGuard,
+    capacity,
   };
 }
 export async function processRestaurantCustomerNotices(
