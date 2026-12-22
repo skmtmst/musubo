@@ -12,7 +12,6 @@ import type {
 
 const WEEKDAY_JA = '日月火水木金土';
 
-/** 店の時間帯での日付 (YYYY-MM-DD)・時刻 (HH:MM) に分ける。 */
 /** コースの料金。お客さまへは税込・1名あたりで見せる。 */
 export function coursePriceText(price: number): string {
   return `${yenText(price)}（税込・1名）`;
@@ -28,6 +27,7 @@ function yenText(price: number): string {
   return `${formatYen(price).replace(/^¥/, '')}円`;
 }
 
+/** 店の時間帯での日付 (YYYY-MM-DD)・時刻 (HH:MM) に分ける。 */
 export function zonedParts(iso: string, timeZone: string): { date: string; hm: string } {
   const f = new Intl.DateTimeFormat('en-CA', {
     timeZone,

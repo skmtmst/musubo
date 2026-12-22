@@ -103,16 +103,23 @@
 [data-placement='timeline'] .cardMeta [data-booking-count] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-placement='timeline'] .cardMeta > [data-booking-guests] { order: -2; }
 [data-placement='timeline'] .cardMeta > [data-booking-warning] { order: -1; }
-[data-booking-start] { display: none; flex: none; }
+.cardDetails > [data-booking-start] { display: none; flex: none; }
 /* 幅が限られる予約では補助情報を先に畳み、コース名と人数を読めるようにする。 */
 @container booking-card (max-width: 14rem) {
   .cardMeta:has([data-booking-guests]) > [data-booking-source], .cardMeta [data-booking-warning-text] { display: none; }
   :root [data-placement='timeline'] .cardMeta svg[data-booking-warning-mark] { display: block; width: var(--space-16); height: var(--space-16); flex: none; }
 }
-/* お客さまの名前を先に残す。時刻は開始だけを2段目へ移す（終わりは箱の長さと説明で分かる）。 */
+/* お客さまの名前を先に残す。時刻は開始だけを2段目へ移す（終わりは箱の長さ、状態は枠の線と説明で分かる）。 */
 @container booking-card (max-width: 10rem) {
   .cardHeading:has(+ .cardDetails > [data-booking-start]) > .time { display: none; }
   .cardDetails > [data-booking-start] { display: block; }
+  .cardDetails > [data-booking-start] ~ .detail { display: none; }
+  .cardDetails > [data-booking-start] ~ .cardMeta { max-width: 100%; }
+  .cardDetails > [data-booking-start] ~ .cardMeta:has([data-booking-guests]) > .label { display: none; }
+}
+/* 注意の印がある細い帯では、開始の時刻より人数と注意を残す。 */
+@container booking-card (max-width: 5.5rem) {
+  .cardDetails:has([data-booking-warning]) > [data-booking-start] { display: none; }
 }
 @container booking-card (max-width: 8rem) {
   .cardHeading > .time { flex: 0 1 auto; min-width: 0; }
@@ -122,8 +129,11 @@
   .cardMeta:has([data-booking-guests]) > .label { display: none; }
   .cardDetails:has([data-booking-guests]) > .detail { display: none; }
 }
-@container booking-card (max-width: 4rem) {
+@container booking-card (max-width: 4.25rem) {
   .cardDetails > [data-booking-start] { display: none; }
+  .cardMeta:has([data-booking-guests]) { max-width: 100%; }
+}
+@container booking-card (max-width: 3rem) {
   .cardDetails:has([data-booking-guests]) { display: block; }
   .cardDetails:has([data-booking-guests]) > .detail { display: none; }
   .cardMeta:has([data-booking-guests]) { flex-direction: column; align-items: stretch; gap: 0; width: 100%; max-width: 100%; }

@@ -8,7 +8,7 @@ export default function CourseChoice({courses,value,onChange,disabled=false}:{co
  const groupId=useId();
  const choices=<div role="radiogroup" aria-labelledby={groupId}>
    <FormChoiceRow selected={!value}><ChoiceInput type="radio" name={groupId} checked={!value} disabled={disabled} onChange={()=>onChange(null)} />席のみ（120分）</FormChoiceRow>
-   {courses.map(c=><FormChoiceRow key={c.id} selected={value===c.id}><ChoiceInput type="radio" name={groupId} checked={value===c.id} disabled={disabled} onChange={()=>onChange(c.id)} /><span className="min-w-0 truncate" title={`${c.name}・${coursePriceText(c.price)}・${c.durationMinutes}分`}>{c.name}・{coursePriceText(c.price)}・{c.durationMinutes}分</span></FormChoiceRow>)}
+   {courses.map(c=><FormChoiceRow key={c.id} selected={value===c.id}><ChoiceInput type="radio" name={groupId} checked={value===c.id} disabled={disabled} onChange={()=>onChange(c.id)} /><span className="min-w-0 break-words">{c.name}・{coursePriceText(c.price)}・{c.durationMinutes}分</span></FormChoiceRow>)}
   </div>;
  return <Card className="p-4 mb-4 space-y-2">
   <FieldLabel id={groupId}>コース</FieldLabel>

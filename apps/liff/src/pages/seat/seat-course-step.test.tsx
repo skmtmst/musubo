@@ -216,7 +216,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     const season = screen.getByRole('button', { name: /季節のコース/ });
     expect(season.querySelector('img')?.getAttribute('src')).toBe('https://media.example/course-season.jpg');
     expect(season.textContent).toContain('120分');
-    expect(season.textContent).toContain('8,800円');
+    expect(season.textContent).toContain('8,800円（税込・1名）');
     expect(screen.getByRole('button', { name: /ゆったりコース/ }).querySelector('img')).toBeNull();
     expect(screen.queryByRole('heading', { name: '担当を選んでください' })).toBeNull();
 
@@ -226,6 +226,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     fireEvent.click(await nextEnabled());
     await screen.findByText('ご予約の内容');
     expect(seat.hold).toHaveBeenCalledWith(expect.objectContaining({ storeId: 'st', startsAt: '2026-10-07T10:00:00.000Z', guestCount: 2, courseId: 'season' }));
+    expect(await screen.findByText('合計：17,600円（税込・2名）')).toBeTruthy();
     expect(screen.getByRole('heading', { name: '内容を確かめてください' })).toBeTruthy();
     await waitFor(() => expect(urlStep()).toBe('confirm'));
     expect(currentStep()).toBe('3 確認');
@@ -520,7 +521,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     expect(seatOnly.querySelector('[data-choice-meta]')?.textContent).toBe(`${SEAT_ONLY_MINUTES}分`);
     expect(screen.getByRole('button', { name: /^ゆったりコース/ }).querySelector('[data-choice-media]')?.textContent).toBe('写真なし');
     const season = screen.getByRole('button', { name: /^季節のコース/ });
-    expect(season.querySelector('[data-choice-meta]')?.textContent).toBe('120分・8,800円');
+    expect(season.querySelector('[data-choice-meta]')?.textContent).toBe('120分・8,800円（税込・1名）');
     expect(season.querySelector('[data-choice-name]')?.getAttribute('title')).toBe('季節のコース');
     fireEvent.error(season.querySelector('img')!);
     const failed = screen.getByRole('button', { name: /^季節のコース/ });

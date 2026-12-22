@@ -217,7 +217,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
             const pending = item.status === 'active' && item.pendingPrice != null
             const allergens = safeArray(item.allergens_json)
             const pendingSummary = pending
-              ? `${item.priceChangeStatus === 'approved' ? '変更後' : '申請価格'} ${formatYen(item.pendingPrice ?? 0)}・${item.pendingEffectiveAt ? polishFormatDateTime(new Date(item.pendingEffectiveAt)) : '日時未定'}`
+              ? `${item.priceChangeStatus === 'approved' ? '変更後' : '申請価格'} ${item.kind === 'course' ? '1名 ' : ''}${formatYen(item.pendingPrice ?? 0)}・${item.pendingEffectiveAt ? polishFormatDateTime(new Date(item.pendingEffectiveAt)) : '日時未定'}`
               : null
             return (
               <Tr data-row-id={item.id} key={item.id} onOpen={() => openEdit(item)}>

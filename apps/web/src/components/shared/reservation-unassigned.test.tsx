@@ -34,3 +34,12 @@ it('人の予約には未配席の見出しがないため、札に未配席を�
   fireEvent.click(screen.getByRole('button', { name: '見本 114・未配席' }))
   expect(open).toHaveBeenCalledExactlyOnceWith('reservation-unassigned')
 })
+
+it('時間の盤では、卓の数が多くても先に気づけるよう未配席を目盛りと卓の行より前に置く', () => {
+  const resources = Array.from({ length: 18 }, (_, index) => ({ id: `t-${index}`, label: `卓${index}`, capacity: 4, active: true }))
+  const { container } = render(<ReservationBoard entries={[entry]} resources={resources} dates={['2026-10-31']} axis="resource" onOpen={vi.fn()} />)
+  const row = screen.getByRole('region', { name: '未配席の予約' })
+  const firstTable = [...container.querySelectorAll('strong')].find(node => node.textContent?.includes('卓0'))!
+  expect(row.compareDocumentPosition(screen.getByRole('group', { name: '時間の目盛り' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(row.compareDocumentPosition(firstTable) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})

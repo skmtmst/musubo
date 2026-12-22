@@ -50,10 +50,12 @@ describe('料理メニュー LIFF', () => {
     expect(restaurantBookingApi.menu).toHaveBeenCalledWith({ token: 'example' });
     expect(screen.getByText('見本店')).toBeTruthy();
     expect(screen.getByText('8,800円')).toBeTruthy();
+    expect(screen.getAllByText('税込・1名').length).toBeGreaterThan(0);
     expect(screen.getByText('120分・ディナー')).toBeTruthy();
     expect(screen.getByRole('link', { name: '席を予約する' }).getAttribute('href')).toBe(menu.bookingUrl);
     fireEvent.click(screen.getByRole('tab', { name: '単品' }));
     expect(screen.getByRole('heading', { name: dish.name })).toBeTruthy();
+    expect(screen.getByText('税込')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /写真を見る/ })).toBeNull();
   });
 

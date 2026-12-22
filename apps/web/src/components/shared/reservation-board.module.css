@@ -55,6 +55,12 @@
 
 .unassigned { display: flex; flex: 1; flex-wrap: wrap; min-width: 0; align-items: center; gap: var(--polish-space-row); padding: var(--polish-space-row); }
 .unassigned > :global(button) { max-width: 100%; min-width: 0; }
+@media (max-width: 640px) {
+  /* 狭い画面では見出しの下に札を置き、名前・時刻・人数を省かずに読めるようにする。 */
+  .resource:has(> .unassigned) { flex-wrap: wrap; }
+  .resource:has(> .unassigned) > strong { width: 100%; padding-block-end: 0; }
+  .unassigned { flex-basis: 100%; }
+}
 
 .resourceCapacity { display: block; font-size: var(--text-micro); font-weight: 500; color: var(--color-ink-secondary); }
 .resourceGroup { display: block; font-size: var(--text-micro); color: var(--color-ink-secondary); overflow: hidden; text-overflow: ellipsis; }
