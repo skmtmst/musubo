@@ -149,6 +149,21 @@ afterEach(() => {
 });
 
 describe('ご予約の変更・取り消し画面での空いたら知らせる一覧と登録解除', () => {
+  it('予約のカードも空いたら知らせるのカードも、共通の Card（枠・影・角丸の標準）で出し、画面側で枠を手書きしない', async () => {
+    vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [booking()] });
+    vi.mocked(api.seatWaitlists).mockResolvedValueOnce({ waitlist: [waitlistRow({ id: 'w-card', status: 'waiting' })] });
+    openMinePage();
+    const reservation = await screen.findByRole('region', { name: '10月8日（木）19:00のご予約' });
+    await screen.findByRole('heading', { name: '空いたら知らせる' });
+    const waitCard = document.querySelector('section[aria-label$="の空いたら知らせる"]') as HTMLElement;
+    for (const section of [reservation, waitCard]) {
+      const card = section.querySelector('[data-liff-card]');
+      expect(card).toBeTruthy();
+      expect(card!.className).toContain('p-3.5');
+      expect(section.className).not.toMatch(/outline|rounded|shadow|border/);
+    }
+  });
+
   it('待ちが0件のときは見出しごと出さない', async () => {
     vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [booking()] });
     vi.mocked(api.seatWaitlists).mockResolvedValueOnce({ waitlist: [] });

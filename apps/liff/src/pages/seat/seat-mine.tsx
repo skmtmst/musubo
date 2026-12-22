@@ -110,8 +110,8 @@ export default function SeatMine({
           <section
             key={b.id}
             aria-label={`${longDate(p.date)}${p.hm}のご予約`}
-            className="rounded-(--liff-radius-lg) bg-canvas p-3.5 outline outline-1 -outline-offset-1 outline-liff-line"
           >
+            <Card className="p-3.5">
             <p className="text-[15px] leading-6 font-bold text-ink">{`${longDate(p.date)}${p.hm}〜`}</p>
             <p className="text-[13px] leading-5 text-liff-sub">
               {`${b.guestCount}名・${STATUS_LABEL[b.status] ?? b.status}`}
@@ -137,6 +137,7 @@ export default function SeatMine({
                 </ActionGroup></div>
               </>
             )}
+            </Card>
           </section>
         );
       })}
