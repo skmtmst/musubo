@@ -41,6 +41,8 @@ import NumberInput from '@/components/shared/number-field';
 import { SaveErrorField, useSaveErrorReveal } from '@/components/shared/save-form-errors';
 import ReadOnlyNotice from '@/components/shared/read-only-notice';
 import { requestUnsavedAction } from '@/lib/unsaved-action'
+import { useAccountStyle } from '@/hooks/use-account-style'
+import { tagNamePlaceholderForStyle } from '@/lib/style-examples'
 
 export function TagEditForm({
   tag,
@@ -65,6 +67,8 @@ export function TagEditForm({
   const folderDraftGuard = useRef<FolderDraftGuard | null>(null)
   const [folderCreating, setFolderCreating] = useState(false)
   const guardFolder = (action: () => void) => { if (folderDraftGuard.current) folderDraftGuard.current(action); else action() }
+  const { data: accountStyle } = useAccountStyle(accountId)
+  const tagNamePlaceholder = tagNamePlaceholderForStyle(accountStyle?.style)
   const [name, setName] = useState(tag.name ?? '')
   const [nameError, setNameError] = useState('')
   const nameRef = useRef<HTMLInputElement>(null)
@@ -269,7 +273,7 @@ export function TagEditForm({
         <fieldset disabled={saving} className={styles.fieldset}>
           <Card variant="form" gap="normal" aria-label="基本">
             <CardHeader size="stacked" title="基本" />
-            <div className={styles.field}><Field required error={nameError || undefined} label="タグ名" htmlFor="tag-edit-name">{readOnly ? <span className={styles.roValue}>{name}</span> : <SaveErrorField names={["name", "tag.name", "definition.tag.name"]}><TextField id="tag-edit-name" ref={nameRef} value={name} onChange={(event) => { setName(event.target.value); setNameError('') }} placeholder="例：定期購入者" aria-required="true" /></SaveErrorField>}
+            <div className={styles.field}><Field required error={nameError || undefined} label="タグ名" htmlFor="tag-edit-name">{readOnly ? <span className={styles.roValue}>{name}</span> : <SaveErrorField names={["name", "tag.name", "definition.tag.name"]}><TextField id="tag-edit-name" ref={nameRef} value={name} onChange={(event) => { setName(event.target.value); setNameError('') }} placeholder={tagNamePlaceholder} aria-required="true" /></SaveErrorField>}
 <DuplicateNameNote duplicates={nameDuplicates} kindLabel="タグ" />
 {duplicateFailed ? <Notice tone="warn" action={<Button onClick={() => setSiblingsRetry(n => n + 1)}>重複を確認し直す</Button>}>同じ名前のタグを確認できませんでした。</Notice> : null}</Field></div>
             <div className={styles.field}>

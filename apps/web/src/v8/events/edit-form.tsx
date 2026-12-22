@@ -13,6 +13,8 @@ import { api, ApiError, EventSlotsPartialError, eventsApi, type EventDetail, typ
 import ImageUploader from '@/components/shared/image-uploader';
 import OgEditor from '@/components/shared/og-editor';
 import { useAccount } from '@/contexts/account-context';
+import { useAccountStyle } from '@/hooks/use-account-style';
+import { eventExamplesForStyle } from '@/lib/style-examples';
 import { BULK_SLOT_LIMIT, generateBulkSlots, type BulkSlotInput } from '@/components/events/bulk-slot-generator';
 import { splitBand } from '@/components/events/jst';
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -85,6 +87,8 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { selectedAccount, accounts } = useAccount()
+  const { data: accountStyle } = useAccountStyle(selectedAccount?.id)
+  const eventExamples = eventExamplesForStyle(accountStyle?.style)
   const [tab, setTab] = useState<Tab>('overview')
   const [draft, setDraft] = useState<EventDetail>(DEFAULT_DRAFT)
   /* 保存済みの写し。draft との差が「書きかけ」。枠タブの操作は
@@ -473,7 +477,7 @@ function OverviewTab({
           }}
           onBlur={() => onNameErrorChange(checkEventName(draft.name))}
           maxLength={EVENT_NAME_MAX_LENGTH}
-          placeholder="例: 第1回 AAA 説明会"
+          placeholder={eventExamples.editNamePlaceholder}
         /></SaveErrorField>
       </Field>
         <Field label="開催場所">
@@ -1036,12 +1040,12 @@ function PublishTab({
           options={[{ value: 'off', label: '送信しない' }, { value: '1', label: '1 時間前' }, { value: '2', label: '2 時間前' }, { value: '3', label: '3 時間前' }, { value: '6', label: '6 時間前' }, { value: '24', label: '24 時間前' }]} /></SaveErrorField>
       </Field>
     </FormSection>
-    <FormSection id="ev-form-messages" title="予約者向けカスタムメッセージ" description="予約者だけに届く LINE 通知の末尾に追加されます（Zoom URL など）。空欄ならデフォルト文言のみ。">
+    <FormSection id="ev-form-messages" title="予約者向けカスタムメッセージ" description={eventExamples.confirmExtraDescription}>
       <Field label="予約確定メッセージへの追記" count={{ value: (draft.confirmation_message_extra ?? '').length, max: 2000 }} note="確定通知（即時 / 後追い承認）の末尾に追加">
-        <SaveErrorField names={["confirmation_message_extra"]}><TextArea value={draft.confirmation_message_extra ?? ''} onChange={(event) => update('confirmation_message_extra', event.target.value || null)} rows={3} maxLength={2000} placeholder="例: 当日の Zoom URL: https://us02web.zoom.us/j/…" /></SaveErrorField>
+        <SaveErrorField names={["confirmation_message_extra"]}><TextArea value={draft.confirmation_message_extra ?? ''} onChange={(event) => update('confirmation_message_extra', event.target.value || null)} rows={3} maxLength={2000} placeholder={eventExamples.confirmExtraPlaceholder} /></SaveErrorField>
       </Field>
       <Field label="リマインドメッセージへの追記" count={{ value: (draft.reminder_message_extra ?? '').length, max: 2000 }} note="前日 / N 時間前のリマインド末尾に追加">
-        <SaveErrorField names={["reminder_message_extra"]}><TextArea value={draft.reminder_message_extra ?? ''} onChange={(event) => update('reminder_message_extra', event.target.value || null)} rows={3} maxLength={2000} placeholder="例: 開始 10 分前に同じ URL からご入室ください" /></SaveErrorField>
+        <SaveErrorField names={["reminder_message_extra"]}><TextArea value={draft.reminder_message_extra ?? ''} onChange={(event) => update('reminder_message_extra', event.target.value || null)} rows={3} maxLength={2000} placeholder={eventExamples.reminderExtraPlaceholder} /></SaveErrorField>
       </Field>
     </FormSection>
     <FormSection id="ev-form-publication" title="公開状態">
