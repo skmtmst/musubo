@@ -24,7 +24,9 @@ import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import TextLink from '@/components/shared/text-link'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import TagPill from '@/components/shared/tag-pill'
-import CustomerInfoPanel, { CustomerInfoRail } from '@/components/shared/customer-info-panel'
+import CustomerInfoPanel, { CustomerInfoEmpty, CustomerInfoRail } from '@/components/shared/customer-info-panel'
+import customerPanelStyles from '@/components/shared/customer-info-panel.module.css'
+import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import TagOverflow from '@/components/shared/tag-overflow'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -58,15 +60,6 @@ function GroupHead({ title, action }: { title: string; action?: React.ReactNode 
     <div className={styles.groupHead}>
       <p className={styles.groupTitle}>{title}</p>
       {action}
-    </div>
-  )
-}
-
-function Kv({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className={styles.kv}>
-      <dt>{label}</dt>
-      <dd title={typeof children === 'string' ? children : undefined}>{children}</dd>
     </div>
   )
 }
@@ -108,6 +101,8 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
   const starred = fields.filter((f) => f.isStarred)
   const { mileage, mileageStatus, richMenu, richMenuStatus } = data
   const support = friend.support
+  const formCount = typeof friend.formSubmissionTotal === 'number' ? friend.formSubmissionTotal : friend.formSubmissions?.length ?? 0
+  const lastContact = data.historyStatus === 'ready' ? lastContactText(data.historyItems) : emptyValue('unknown')
   const [richMenuPickerOpen, setRichMenuPickerOpen] = useState(false)
   useEffect(() => { setRichMenuPickerOpen(false) }, [friendId, selectedAccountId, perms.manage])
   const [tagDialogOpen, setTagDialogOpen] = useState(false)
@@ -231,11 +226,11 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
       actionWording
       hiddenPersonalCount={data.hiddenPersonalCount}
       sections={[
-        { key: 'support', label: '対応', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: <><dl className={styles.kvList}>
-        <Kv label="状況">{support ? <StatusBadge tone={SUPPORT_TONES[support.status]}>{SUPPORT_LABELS[support.status]}</StatusBadge> : <span className={styles.faint}>やり取りなし</span>}</Kv>
-        <Kv label="担当">{support?.operatorName ?? <span className={styles.faint}>未割り当て</span>}</Kv>
-        <Kv label="最後の連絡">{data.historyStatus === 'ready' ? lastContactText(data.historyItems) : emptyValue('unknown')}</Kv>
-      </dl></> },
+        { key: 'support', label: '対応', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: <CustomerInfoRows rows={[
+        { label: '状況', value: support ? <StatusBadge tone={SUPPORT_TONES[support.status]}>{SUPPORT_LABELS[support.status]}</StatusBadge> : 'やり取りなし', empty: !support },
+        { label: '担当', value: support?.operatorName ?? '未割り当て', empty: !support?.operatorName },
+        { label: '最後の連絡', value: lastContact, empty: lastContact === emptyValue('unknown') },
+      ]} /> },
         { key: 'tags', label: 'タグ', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={() => void openTagEditor()}>編集</PermissionGatedButton>, content: <><div className={styles.tags}>
         {friend.tags?.length
           ? <TagOverflow maxVisible={2}>{friend.tags.map((tag) => <TagPill key={tag.id} name={tag.name} color={tag.color} size="xs" />)}</TagOverflow>
@@ -262,20 +257,16 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
           <button type="button" className={styles.retry} onClick={() => void data.loadRichMenu()}>もう一度読み込む</button>
         </p>
       ) : (
-        <p className={styles.value} title={richMenuStatus === 'ready' ? richMenuDisplayName(richMenu) : undefined}>
-          {richMenuStatus === 'ready'
-            ? richMenuDisplayName(richMenu)
-            : emptyValue('unknown')}
-        </p>
+        richMenuStatus === 'ready'
+          ? <span className={customerPanelStyles.value} title={richMenuDisplayName(richMenu)}>{richMenuDisplayName(richMenu)}</span>
+          : <CustomerInfoEmpty>{emptyValue('unknown')}</CustomerInfoEmpty>
       )}</> },
-        { key: 'memo', label: 'メモ', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: <><p className={`${styles.memo} ${support?.notes ? '' : styles.faint}`}>{support?.notes || 'メモはありません'}</p></> }]}
+        { key: 'memo', label: 'メモ', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: support?.notes ? <p className={styles.memo}>{support.notes}</p> : <CustomerInfoEmpty>メモはありません</CustomerInfoEmpty> }]}
       more={<div className={styles.more}>
         {starred.length > 0 ? (
           <section className={styles.group} aria-label="★つき友だち情報">
             <GroupHead title="★つき友だち情報" action={<TextLink inline href={`/friends/detail?id=${encodeURIComponent(friendId)}&tab=info`}>すべて見る</TextLink>} />
-            <dl className={styles.kvList}>
-              {starred.map((f) => <Kv key={f.id} label={f.name}>{values[f.id] || <span className={styles.faint}>{emptyValue('unconfigured')}</span>}</Kv>)}
-            </dl>
+            <CustomerInfoRows rows={starred.map((f) => ({ label: f.name, value: values[f.id] || emptyValue('unconfigured'), empty: !values[f.id] }))} />
           </section>
         ) : null}
         {data.fieldsStatus === 'error' ? (
@@ -286,19 +277,15 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
         ) : null}
         <section className={styles.group} aria-label="友だち情報">
           <GroupHead title="友だち情報" />
-          <dl className={styles.kvList}>
-            <Kv label="システム表示名">{friend.systemDisplayName || <span className={styles.faint}>未設定</span>}</Kv>
-            <Kv label="追加日">{friend.createdAt ? formatDay(friend.createdAt) : emptyValue('unknown')}</Kv>
-            <Kv label="流入元">{friend.firstTrackedLinkName ?? emptyValue('unknown')}</Kv>
-          </dl>
+          <CustomerInfoRows rows={[
+            { label: 'システム表示名', value: friend.systemDisplayName || '未設定', empty: !friend.systemDisplayName },
+            { label: '追加日', value: friend.createdAt ? formatDay(friend.createdAt) : emptyValue('unknown'), empty: !friend.createdAt },
+            { label: '流入元', value: friend.firstTrackedLinkName ?? emptyValue('unknown'), empty: !friend.firstTrackedLinkName },
+          ]} />
         </section>
         <section className={styles.group} aria-label="フォーム回答">
           <GroupHead title="フォーム回答" action={<TextLink inline href={`/friends/detail?id=${encodeURIComponent(friendId)}&tab=forms`}>すべて見る</TextLink>} />
-          <p className={styles.value}>
-            {typeof friend.formSubmissionTotal === 'number'
-              ? friend.formSubmissionTotal > 0 ? `${formatNumber(friend.formSubmissionTotal)} 件` : '回答はまだありません'
-              : friend.formSubmissions?.length ? `${formatNumber(friend.formSubmissions.length)} 件` : '回答はまだありません'}
-          </p>
+          {formCount > 0 ? <span className={customerPanelStyles.value}>{`${formatNumber(formCount)} 件`}</span> : <CustomerInfoEmpty>回答はまだありません</CustomerInfoEmpty>}
         </section>
       </div>}
     />
