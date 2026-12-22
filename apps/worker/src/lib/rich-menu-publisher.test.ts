@@ -231,6 +231,15 @@ describe('validateRichMenuGroupForPublish', () => {
     expect(() => validateRichMenuGroupForPublish(group)).not.toThrow();
   };
 
+  it('予約・復元にも使う公開前検査で見本URLを拒否し、公開URLを許す', () => {
+    rejects(groupWith('uri', { uri: 'https://worker.test/api/hq/media/synthetic/content' }),
+      '統括メディアの見本URLは配信できません。統括で公開した画像を選んでください');
+    accepts(groupWith('uri', { uri: 'https://worker.test/images/hq-media-published/synthetic.png' }));
+    const image = groupWith('uri', { uri: 'https://example.com' });
+    image.pages[0].imageR2Key = 'https://worker.test/api/hq/media/synthetic/content';
+    rejects(image, '統括メディアの見本URLは配信できません');
+  });
+
   describe('message', () => {
     it.each([
       ['未設定', {}],

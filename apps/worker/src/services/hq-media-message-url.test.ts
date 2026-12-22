@@ -163,3 +163,22 @@ it.each([
  expect(response.status).toBe(200);expect(await response.json()).toEqual(normal);
  const rejected=await app.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:preview})});expect(rejected.status).toBe(422);
 });
+
+it.each([
+ ['POST', '/api/broadcasts'], ['PUT', '/api/broadcasts/synthetic'],
+ ['POST', '/api/scenarios/synthetic/steps'], ['PUT', '/api/scenarios/synthetic/steps/synthetic'],
+ ['POST', '/api/reminders'], ['PUT', '/api/reminders/synthetic'],
+ ['POST', '/api/automations'], ['PUT', '/api/automations/synthetic'],
+ ['PUT', '/api/automation-drafts/synthetic'], ['POST', '/api/automation-templates/synthetic/drafts'],
+ ['POST', '/api/friend-add-rules/drafts'], ['PUT', '/api/friend-add-rules/synthetic/draft'],
+ ['POST', '/api/line-notifications/customer-definitions'], ['PUT', '/api/ec-commerce/settings/ec.order.confirmed'],
+] as const)('ボタン定義を保存する %s %s は偽のMIMEでも共通境界で検査する', async (method, path) => {
+ for (const uri of [preview, 'https://worker.test/images/hq-media-published/synthetic.png']) {
+  const app=authenticatedApp();let saved=false;app.use('/api/*',hqMediaMessageBoundary);
+  app.on(method,path,c=>{saved=true;return c.json({success:true});});
+  const response=await app.request(path,{method,headers:{'Content-Type':'application/octet-stream'},
+    body:JSON.stringify({content:JSON.stringify({action:{type:'uri',uri}})})});
+  expect(response.status).toBe(uri===preview?422:200);expect(saved).toBe(uri!==preview);
+  if(uri===preview)expect(await response.json()).toMatchObject({code:'HQ_MEDIA_PREVIEW_NOT_DELIVERABLE'});
+ }
+});

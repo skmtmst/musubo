@@ -66,7 +66,7 @@ describe('予約経路の連携：部分失敗時の表示と再読み込み', (
       if (url.includes('inbound-emails')) {
         if (inboundFail) throw new Error('メール一覧エラー')
         return {
-          data: [{ id: 'mail-1', storeId: 's', receivedAt: '2026-10-20T02:00:00Z', status: 'quarantined', reason: '日時不明', mediaCode: 'tabelog', mediaName: '食べログ' }],
+          data: [{ id: 'mail-1', storeId: 's', receivedAt: '2026-10-20T02:00:00Z', status: 'quarantined', reason: 'unprocessed:visit_datetime_or_year_missing', mediaCode: 'tabelog', mediaName: '食べログ' }],
           total: 2,
         }
       }
@@ -86,7 +86,7 @@ describe('予約経路の連携：部分失敗時の表示と再読み込み', (
     const unreadCard = screen.getByRole('heading', { name: '読めなかったもの' }).closest('[aria-labelledby="rs-unread-title"]') as HTMLElement
     fireEvent.click(within(unreadCard).getByRole('button', { name: 'もう一度読み込む' }))
 
-    expect(await screen.findByText(/日時不明/)).toBeTruthy()
+    expect(await screen.findByText(/来店の日時（年を含む）を読み取れませんでした/)).toBeTruthy()
     await waitFor(() => {
       expect([...container.querySelectorAll('[data-kpi-number]')].map((el) => el.textContent)).toEqual(['5', '2'])
     })

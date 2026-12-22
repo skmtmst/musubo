@@ -18,7 +18,8 @@ vi.mock('@/components/shared/customer-look-preview',()=>({default:({look}:{look:
 vi.mock('@/components/shared/toast',()=>({notifyToast:()=>{}}))
 vi.mock('@/lib/use-unsaved-guard',()=>({useUnsavedGuard:()=>({guarded:(fn:()=>void)=>fn(),disarm:()=>{},leaveTarget:null})}))
 vi.mock('@/lib/unsaved-leave-dialog',()=>({UnsavedLeaveDialog:({onSave}:{onSave:()=>Promise<boolean>})=>{mock.retainedSave=onSave;return null}}))
-import CustomerLookScreen from './screen'
+import CustomerLookScreen, {CustomerLookDesignDescription} from './screen'
+import {DetailColumnsCollapsedContext} from '@/components/templates/detail-columns'
 beforeEach(()=>{mock.role=verifiedStaffRole('owner')})
 afterEach(()=>{cleanup();forgetStaffIdentity();forgetSessionSnapshot();vi.clearAllMocks();mock.role='owner';mock.retainedSave=undefined})
 test('REQ-F01 競合時は入力を残し、最新の版を読んでから保存する',async()=>{
@@ -180,3 +181,10 @@ test('予約表示の？に教室・ECも含む適用範囲を示す',async()=>{
  mock.get.mockResolvedValue({success:true,data:{look:DEFAULT_CUSTOMER_LOOK,version:3}});render(<CustomerLookScreen/>);fireEvent.click(await screen.findByRole('button',{name:'予約画面の表示の説明'}));
  expect(await screen.findByText(/この店の予約画面（人・席・フォーム内の枠・教室のクラス・イベント）に効きます/)).toBeTruthy();
 });
+
+
+test.each([true,false])('デザインの説明は型が知らせる畳み状態に従う（collapsed=%s）', collapsed=>{
+ const view=render(<DetailColumnsCollapsedContext.Provider value={collapsed}><CustomerLookDesignDescription canEdit/></DetailColumnsCollapsedContext.Provider>)
+ if(collapsed){expect(view.getByText('型を押すと見本が変わります。「プレビューを開く」で確認できます')).toBeTruthy();expect(view.queryByText(/右の見本/)).toBeNull()}
+ else expect(view.getByText('型を押すと、右の見本がすぐ変わります')).toBeTruthy()
+})

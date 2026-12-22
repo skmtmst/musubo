@@ -653,40 +653,6 @@
   line-height: var(--tpl-an-link-lh);
 }
 
-/* 状態の札（2/8・点6・間5・12/18）。 */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tpl-an-pill-gap);
-  padding: var(--tpl-an-pill-pad);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-pearl);
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  line-height: var(--tpl-an-link-lh);
-  white-space: nowrap;
-}
-.pill::before {
-  content: '';
-  width: var(--tpl-an-pill-dot);
-  height: var(--tpl-an-pill-dot);
-  border-radius: var(--radius-pill);
-  background: currentColor;
-}
-.pill[data-tone='ok'] {
-  background: var(--color-accent-soft);
-  color: var(--color-success);
-}
-.pill[data-tone='info'] {
-  background: var(--color-status-info-soft);
-  color: var(--color-action);
-}
-.pill[data-tone='warn'] {
-  background: var(--color-status-warn-soft);
-  color: var(--color-status-warn-deep);
-}
-
 /* 成果地点ごとのレポート：日ごとの棒（140）と成果地点の表（見出し 13/20・行 9/20・間12）。 */
 .reportStack {
   display: flex;

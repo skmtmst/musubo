@@ -477,6 +477,26 @@ describe('executor 段階公開（実D1 + fake LINE）', () => {
     clock = makeClock()
   })
 
+  test.each([
+    'https://worker.test/api/hq/media/synthetic/content',
+    'https://worker.test/images/hq-media-published/synthetic.png',
+  ])('保存済みの予約のボタンURLをLINE作成前に検査する: %s', async uri => {
+    insertGroup(sqlite, { id: 'menu-1', isDefault: true, pages: [{ id: 'p1' }] })
+    const snapshot = JSON.parse(snapshotFor('menu-1', ['p1'], true))
+    snapshot.pages[0].areas[0].actionData.uri = uri
+    insertSchedule(sqlite, { id: 'preview-schedule', definition_snapshot: JSON.stringify(snapshot) })
+    const result = await processDueRichMenuSchedules(db, depsFor(sqlite, db, line, unlinked) as never, { now: T0, clock: clock.now })
+    const rejected = uri.includes('/api/hq/media/')
+    expect(result).toMatchObject(rejected ? { failed: 1, succeeded: 0 } : { failed: 0, succeeded: 1 })
+    expect(line.calls.create).toBe(rejected ? 0 : 1)
+    expect(scheduleRow(sqlite, 'preview-schedule').status).toBe(rejected ? 'failed' : 'completed')
+    if (rejected) {
+      expect(scheduleRow(sqlite, 'preview-schedule').last_error_code).toContain('統括メディアの見本urlは配信できません')
+      expect(line.calls.upsert).toBe(0)
+      expect(line.calls.setDefault).toBe(0)
+    }
+  })
+
   test('正常系：作る→journal→切替→反映→旧削除で完了する', async () => {
     insertGroup(sqlite, { id: 'menu-1', isDefault: true, pages: [{ id: 'p1' }] })
     insertSchedule(sqlite, { id: 'ok-1', definition_snapshot: snapshotFor('menu-1', ['p1'], true) })

@@ -12,8 +12,9 @@ const directory = new URL('../migrations/', import.meta.url);
 const laterMigrations = readdirSync(directory).filter(name => name.endsWith('.sql') && Number(name.split('_')[0]) > 807)
   .sort((a, b) => Number(a.split('_')[0]) - Number(b.split('_')[0]) || a.localeCompare(b));
 // 814 needs the rebuilt folder column; 815/816 add media triggers that 807 must
-// reject as unknown. Apply these only after the rebuild, in both test paths.
-const afterRebuild = new Set(['814_booking_menu_folder_index.sql', '815_hq_media_boundaries.sql', '816_hq_media_cleanup.sql']);
+// reject as unknown. 822 also adds a mileage_rewards trigger. Apply these
+// only after the rebuild, in both test paths.
+const afterRebuild = new Set(['814_booking_menu_folder_index.sql', '815_hq_media_boundaries.sql', '816_hq_media_cleanup.sql', '822_hq_reward_origin.sql']);
 function applyLaterMigrations(db: Database.Database, beforeRebuild = false) {
   for (const name of laterMigrations) {
     if (beforeRebuild && afterRebuild.has(name)) continue;

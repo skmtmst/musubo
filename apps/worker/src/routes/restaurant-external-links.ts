@@ -1,7 +1,7 @@
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { fail } from '../lib/fail.js';
 import { Hono, type Context } from 'hono';
-import { DEFAULT_TENANT_ID, RESTAURANT_EXTERNAL_PROVIDERS, reservationInstant, type RestaurantExternalLink, type RestaurantExternalProvider } from '@line-crm/shared';
+import { DEFAULT_TENANT_ID, hasStaffAccess, RESTAURANT_EXTERNAL_PROVIDERS, reservationInstant, type RestaurantExternalLink, type RestaurantExternalProvider } from '@line-crm/shared';
 
 import type { Env } from '../worker-env.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
@@ -62,6 +62,9 @@ restaurantExternalLinks.use(path, async (c, next) => {
     if (!staff || staff.readOnly || !['owner', 'admin', 'staff'].includes(staff.role)) {
       return c.json({ success: false, error: '閲覧のみの権限では変更できません' }, 403);
     }
+    if (!hasStaffAccess(staff, '/restaurant-test/reservations', false)) {
+      return c.json({ success: false, error: 'この機能を操作する権限がありません' }, 403);
+    }
   }
   return next();
 });
@@ -70,6 +73,9 @@ restaurantExternalLinks.use(`${path}/*`, async (c, next) => {
     const staff = c.get('staff');
     if (!staff || staff.readOnly || !['owner', 'admin', 'staff'].includes(staff.role)) {
       return c.json({ success: false, error: '閲覧のみの権限では変更できません' }, 403);
+    }
+    if (!hasStaffAccess(staff, '/restaurant-test/reservations', false)) {
+      return c.json({ success: false, error: 'この機能を操作する権限がありません' }, 403);
     }
   }
   return next();

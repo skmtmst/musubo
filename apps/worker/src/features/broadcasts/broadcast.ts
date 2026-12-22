@@ -1,3 +1,6 @@
+import { countScheduledRecipients } from './broadcast-recipient-count.js';
+import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
+import { prepareCorrectionRecipients } from '../../services/broadcast-corrections.js';
 import { listInterpolations } from '@line-crm/shared';
 import { recordBroadcastPreparationFailure } from '@line-crm/db';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
@@ -109,10 +112,12 @@ export async function processBroadcastSend(
     throw new Error(`Broadcast ${broadcastId} not found`);
   }
 
+  const sender = await sendingBroadcastSender(db,broadcast);
   const storedParts = parseBroadcastMessageParts({
     messageType: broadcast.message_type, messageContent: broadcast.message_content,
     messageBubblesJson: broadcast.message_bubbles_json, messageOptionsJson: broadcast.message_options_json, altText: broadcast.alt_text,
   });
+  if(broadcast.correction_of_broadcast_id){await prepareCorrectionRecipients(db,broadcast);return (await getBroadcastById(db,broadcast.id))!;}
   const unsupportedVariables = unsupportedMessageVariables(storedParts);
   if (unsupportedVariables.length > 0) {
     throw new Error(`Unsupported broadcast variables: ${unsupportedVariables.map((v) => `{{${v}}}`).join(', ')}`);
@@ -338,7 +343,7 @@ export async function processBroadcastSend(
   );
   finalParts = renderMessageParts(finalParts, wideContext);
   assertMessagePartsResolved(finalParts);
-  const messages = buildMessages(finalParts);
+  const messages = withBroadcastSender(buildMessages(finalParts),sender);
   let totalCount = 0;
   let successCount = 0;
 
@@ -502,9 +507,9 @@ export async function processBroadcastSend(
           const broadcastAccount = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
           const logStmts = sendable.flatMap(friend => finalParts.map(part =>
             db.prepare(
-              `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, source, line_account_id, created_at)
-               VALUES (?, ?, 'outgoing', ?, ?, ?, NULL, 'broadcast', ?, ?)`,
-            ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, broadcastId, broadcastAccount, now),
+              `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, source, line_account_id, created_at, sender_id, sender_snapshot_json)
+               VALUES (?, ?, 'outgoing', ?, ?, ?, NULL, 'broadcast', ?, ?, ?, ?)`,
+            ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, broadcastId, broadcastAccount, now, sender?broadcast.sender_id:null,sender?JSON.stringify(sender):null),
           ));
           await db.batch([
             ...logStmts,
@@ -641,42 +646,6 @@ export async function guardScheduledBroadcastQuota(
 }
 
 /** いま同じ条件で数え直した宛先の数。数えられなければ `null`（止めない）。 */
-async function countScheduledRecipients(
-  db: D1Database,
-  broadcast: Broadcast,
-  accountId: string,
-): Promise<number | null> {
-  try {
-    const stored = broadcast.segment_conditions;
-    if (stored) {
-      const conditions = parseStoredConditions(stored);
-      if (!conditions) return null;
-      const query = buildSegmentQuery(conditions);
-      const scoped = await scopeStoredBroadcastSegmentQuery(db, query, accountId);
-      const consented = restrictSegmentInput(scoped, DELIVERY_CONSENT_ALLOWED_SQL);
-      const row = await db.prepare(`SELECT COUNT(*) AS total FROM (${consented.sql})`)
-        .bind(...consented.bindings).first<{ total: number }>();
-      const total = Number(row?.total ?? 0);
-      return Number.isFinite(total) ? total : null;
-    }
-    const where: string[] = ['f.is_following = 1', 'f.line_account_id = ?', 'COALESCE(f.is_hidden,0)=0', DELIVERY_CONSENT_ALLOWED_SQL];
-    const binds: unknown[] = [accountId];
-    if (broadcast.target_type === 'tag' && broadcast.target_tag_id) {
-      where.push('EXISTS (SELECT 1 FROM friend_tags ft WHERE ft.friend_id = f.id AND ft.tag_id = ?)');
-      binds.push(broadcast.target_tag_id);
-    }
-    const row = await db
-      .prepare(`SELECT COUNT(*) AS total FROM friends f WHERE ${where.join(' AND ')}`)
-      .bind(...binds)
-      .first<{ total: number }>();
-    const total = Number(row?.total ?? 0);
-    return Number.isFinite(total) ? total : null;
-  } catch {
-    // 数えられないことを 0 と読まない。**分からないものは止める理由にしない。**
-    return null;
-  }
-}
-
 export async function processScheduledBroadcasts(
   db: D1Database,
   lineClient: LineClient,
@@ -946,6 +915,7 @@ async function processQueuedBroadcastBatches(
   const lockVersion = Number(raw.lock_version ?? 1);
   const segmentConditionsStr = raw.segment_conditions as string | null;
   const batchOffset = (raw.batch_offset as number) || 0;
+  const sender = await sendingBroadcastSender(db,broadcast);
   const storedParts = parseBroadcastMessageParts({
     messageType: broadcast.message_type,
     messageContent: broadcast.message_content,
@@ -1043,7 +1013,7 @@ async function processQueuedBroadcastBatches(
     recipientWide=wide;
     if(!personalized)finalParts = renderMessageParts(finalParts, wide);
   }
-  const messages = !personalized&&broadcast.target_type!=='multi-account-dedup'?buildMessages(finalParts):[];
+  const messages = !personalized&&broadcast.target_type!=='multi-account-dedup'?withBroadcastSender(buildMessages(finalParts),sender):[];
 
   // 複数アカウントの重複除外は専用処理へ委ねる。内部でアカウント別に LIFF ID と本文を組み立てるため、計測リンク化済みの message_type/message_content を渡して変換結果を失わないようにする。
   if (broadcast.target_type === 'multi-account-dedup') {
@@ -1080,7 +1050,7 @@ async function processQueuedBroadcastBatches(
   const previousAudience = await db.prepare('SELECT COUNT(*) AS n FROM broadcast_send_claims WHERE broadcast_id=?')
     .bind(broadcast.id).first<{n:number}>();
   if (await holdMissingBroadcastAudience(db,{id:broadcast.id,expected:Number(raw.total_count ?? 0),
-    known:Number(previousAudience?.n ?? 0),started:!!fixedHqAudience || !!hasAudience || Number(raw.success_count ?? 0)>0 || batchOffset>0 || Number(raw.send_attempt_no ?? 1)>1,expectedLockVersion:lockVersion,requireBatchLock:true})) return;
+    known:Number(previousAudience?.n ?? 0),started:!!broadcast.correction_of_broadcast_id || !!fixedHqAudience || !!hasAudience || Number(raw.success_count ?? 0)>0 || batchOffset>0 || Number(raw.send_attempt_no ?? 1)>1,expectedLockVersion:lockVersion,requireBatchLock:true})) return;
   if (!hasAudience && storedDeliveryLimit(broadcast)) {
     await holdLimitedBroadcast(db, broadcast, '固定した宛先を確認できません。選び直さず送信を止めました。');
     return;
@@ -1246,7 +1216,7 @@ async function processQueuedBroadcastBatches(
           const context=await recipientBroadcastContext(db,{fixedCommonVars:commonVarSnapshot?.accounts[accountId??''],broadcastId:broadcast.id,friendId:friend.id,accountId,displayName:friend.display_name},combinedMessageContent(finalParts),recipientWide);
           renderedParts=renderMessageParts(finalParts,context);
           assertMessagePartsResolved(renderedParts);
-          personalizedMessages=buildMessages(renderedParts);
+          personalizedMessages=withBroadcastSender(buildMessages(renderedParts),sender);
         } catch(error) {
           if(!(error instanceof RecipientInterpolationError))throw error;
           const recorded=await recordBroadcastPreparationFailure(db,{broadcastId:broadcast.id,friendId:friend.id,accountId,attemptNo,lockVersion});
@@ -1278,8 +1248,8 @@ async function processQueuedBroadcastBatches(
           await db.batch([
             ...renderedParts.map((part) => db.prepare(
               `INSERT INTO messages_log
-                (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, source, line_account_id, created_at)
-               VALUES (?, ?, 'outgoing', ?, ?, ?, NULL, 'broadcast', ?, ?)`,
+                (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, source, line_account_id, created_at, sender_id, sender_snapshot_json)
+               VALUES (?, ?, 'outgoing', ?, ?, ?, NULL, 'broadcast', ?, ?, ?, ?)`,
             ).bind(
               crypto.randomUUID(),
               friend.id,
@@ -1288,6 +1258,7 @@ async function processQueuedBroadcastBatches(
               broadcast.id,
               accountId,
               now,
+              sender?broadcast.sender_id:null,sender?JSON.stringify(sender):null,
             )),
             ...buildBroadcastSettleStatements(db, {
               broadcastId: broadcast.id,
@@ -1425,9 +1396,9 @@ async function processQueuedBroadcastBatches(
       const stmts = [
         ...sendable.flatMap(friend => finalParts.map(part =>
           db.prepare(
-            `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, source, line_account_id, created_at)
-             VALUES (?, ?, 'outgoing', ?, ?, ?, NULL, 'broadcast', ?, ?)`,
-          ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, broadcast.id, queuedBroadcastAccount, now),
+            `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, source, line_account_id, created_at, sender_id, sender_snapshot_json)
+             VALUES (?, ?, 'outgoing', ?, ?, ?, NULL, 'broadcast', ?, ?, ?, ?)`,
+          ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, broadcast.id, queuedBroadcastAccount, now, sender?broadcast.sender_id:null,sender?JSON.stringify(sender):null),
         )),
         // 送達の記録・台帳の決着・成功数の数え直しを**同じ batch** に載せる。
         // 分けて流すと、送達確定の直後に古い Worker が止まったときに台帳だけ

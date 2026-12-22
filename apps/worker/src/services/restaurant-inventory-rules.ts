@@ -1,3 +1,4 @@
+import { saveInventoryCloseTasks, type InventoryCloseTaskInput, type InventoryTaskSource } from './restaurant-inventory-task-batch.js';
 import { getRestaurantInventoryRules } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { dbFor } from './db-router.js';
@@ -85,39 +86,68 @@ async function dispatchDirectBookingNotices(env:Env['Bindings'],storeId:string) 
  }
 }
 /** 判定は卓の占有席を使う。未配席の人数も差し引き、枠をまたぐ滞在も含む。 */
-export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:string) {
+export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:string,insertedReservationId?:string) {
  const db=dbFor(env,storeId);
- const rule=await getRestaurantInventoryRules(db,storeId);
-
+ // 世代を読んでから起点の上限を読む。両者の応答順が逆転して新しい変更を消さない。
  const queue=await db.prepare('SELECT generation,cause FROM rt_inventory_rule_queue WHERE store_id=?').bind(storeId).first<{generation:number;cause:string}>();
- const sourceCursor=await db.prepare('SELECT MAX(id) AS id FROM rt_inventory_rule_source_events WHERE store_id=?').bind(storeId).first<{id:number|null}>();
- const store=await db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId).first<{timezone:string}>();
+ const [rule,sourceCursor,store,media] = await Promise.all([
+  getRestaurantInventoryRules(db,storeId),
+  db.prepare('SELECT MAX(id) AS id FROM rt_inventory_rule_source_events WHERE store_id=?').bind(storeId).first<{id:number|null}>(),
+  db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId).first<{timezone:string}>(),
+  db.prepare(`SELECT m.code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id
+    WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1`).bind(storeId).all<{code:string}>(),
+ ]);
  if(!store)return;
+ // 既存キューは最後の原因だけを保持する。複数変更に設定編集が混ざる場合は範囲を推測しない。
+ const queuedReservation=queue?.cause.match(/^rt_reservations:(?:insert|update|delete):(.+)$/)?.[1]??null;
+ // 手動作成のINSERTは食事情報の写しを作るトリガーでも更新され、必ず2世代進む。
+ const isolatedInsert=queue?.generation===2&&insertedReservationId===queuedReservation;
+ const reservationId=queue?.generation===1||isolatedInsert?queuedReservation:null;
+ const narrow=reservationId!==null;
+ const scopeSql=`(?=0 OR i.id IN (SELECT slot_id FROM rt_inventory_rule_source_events WHERE store_id=? AND id<=?))`;
  await reconcileDirectBookingTasks(db,storeId,store.timezone,rule.notify);
- const slots=await db.prepare(`SELECT id,starts_at,total_capacity-occupied_seats-unassigned_guests AS remaining
- FROM rt_inventory_occupancy WHERE store_id=? AND datetime(starts_at)>datetime('now','-1 day')`).bind(storeId).all<{id:string;starts_at:string;remaining:number}>();
- const media=await db.prepare(`SELECT m.code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id
- WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1`).bind(storeId).all<{code:string}>();
- for(const slot of rule.version ? slots.results : []) {
-  const direct=await db.prepare(`SELECT 1 FROM rt_reservations WHERE store_id=? AND source IN ('line','phone')
-    AND status NOT IN ('cancelled','no_show') AND datetime(starts_at)<datetime(?,'+'||(SELECT slot_minutes FROM rt_inventory_slots WHERE id=?)||' minutes')
-    AND datetime(ends_at)>datetime(?) LIMIT 1`).bind(storeId,slot.starts_at,slot.id,slot.starts_at).first();
-  if(direct||slot.remaining>rule.threshold||!rule.notify) {
-   await db.prepare(`UPDATE rt_channel_close_tasks SET status='reopen',generation=generation+1,updated_at=datetime('now') WHERE slot_id=? AND status<>'reopen' AND reason<>'table_conflict'`).bind(slot.id).run();
-   continue;
-  }
-  const members=await restaurantResponsibleMembers(db,storeId,tzDateStr(store.timezone,new Date(slot.starts_at)));
-  // 安定した照合では予約変更だけを予約の起点にし、ルール・席・休業の編集を混ぜない。
-  const sources=queue?.cause.startsWith('rt_reservations:')?(await db.prepare(`SELECT DISTINCT e.reservation_id AS reservationId,e.source,e.event
+ const slots=rule.version?(await db.prepare(`SELECT i.id,i.starts_at,i.total_capacity-i.occupied_seats-i.unassigned_guests AS remaining,
+   EXISTS(SELECT 1 FROM rt_reservations r WHERE r.store_id=i.store_id AND r.source IN ('line','phone')
+     AND r.status NOT IN ('cancelled','no_show') AND datetime(r.starts_at)<datetime(i.starts_at,'+'||i.slot_minutes||' minutes')
+     AND datetime(r.ends_at)>datetime(i.starts_at)) AS direct
+   FROM rt_inventory_occupancy i WHERE i.store_id=? AND datetime(i.starts_at)>datetime('now','-1 day') AND ${scopeSql}`)
+   .bind(storeId,Number(narrow),storeId,sourceCursor?.id??0).all<{id:string;starts_at:string;remaining:number;direct:number}>()).results:[];
+ const sourcesBySlot=new Map<string,InventoryTaskSource[]>();
+ if(queue?.cause.startsWith('rt_reservations:')) {
+  const sources=await db.prepare(`SELECT DISTINCT e.slot_id,e.reservation_id AS reservationId,e.source,e.event
     FROM rt_inventory_rule_source_events e JOIN rt_reservations r ON r.id=e.reservation_id AND r.store_id=e.store_id
-    JOIN rt_inventory_slots i ON i.id=e.slot_id WHERE e.store_id=? AND e.slot_id=? AND e.id<=?
+    JOIN rt_inventory_slots i ON i.id=e.slot_id WHERE e.store_id=? AND e.id<=?
     AND r.status NOT IN ('cancelled','no_show') AND (r.status<>'pending' OR r.hold_expires_at IS NULL OR julianday(r.hold_expires_at)>julianday('now'))
     AND julianday(r.starts_at)<julianday(i.starts_at,'+'||i.slot_minutes||' minutes') AND julianday(r.ends_at)>julianday(i.starts_at) ORDER BY e.id`)
-    .bind(storeId,slot.id,sourceCursor?.id??0).all<{reservationId:string;source:string;event:string}>()).results:[];
-  for(const m of media.results)await upsertTask(db,{storeId,slotId:slot.id,channel:m.code,reason:slot.remaining<=0?'full':'limited',remaining:slot.remaining,recipientIds:members.map(m=>m.id),sources,originGeneration:queue?.generation});
+    .bind(storeId,sourceCursor?.id??0).all<InventoryTaskSource&{slot_id:string}>();
+  for(const {slot_id,...source} of sources.results) {
+   const list=sourcesBySlot.get(slot_id)??[];list.push(source);sourcesBySlot.set(slot_id,list);
+  }
  }
- const reopen=(await db.prepare(`SELECT t.id,t.generation,i.starts_at FROM rt_channel_close_tasks t JOIN rt_inventory_slots i ON i.id=t.slot_id WHERE t.store_id=? AND t.status='reopen'`).bind(storeId).all<{id:string;generation:number;starts_at:string}>()).results;
- for(const t of reopen)for(const m of await restaurantResponsibleMembers(db,storeId,tzDateStr(store.timezone,new Date(t.starts_at))))await db.prepare('INSERT OR IGNORE INTO rt_inventory_notification_outbox(id,task_id,generation,membership_id,retry_key) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),t.id,t.generation,m.id,crypto.randomUUID()).run();
+ const membersByDate=new Map<string,ReturnType<typeof restaurantResponsibleMembers>>();
+ const membersFor=(startsAt:string)=>{
+  const date=tzDateStr(store.timezone,new Date(startsAt));
+  let members=membersByDate.get(date);
+  if(!members){members=restaurantResponsibleMembers(db,storeId,date);membersByDate.set(date,members);}
+  return members;
+ };
+ const tasks:InventoryCloseTaskInput[]=[],reopenSlotIds:string[]=[];
+ for(const slot of slots) {
+  if(slot.direct||slot.remaining>rule.threshold||!rule.notify){reopenSlotIds.push(slot.id);continue;}
+  const members=await membersFor(slot.starts_at);
+  for(const medium of media.results)tasks.push({slotId:slot.id,channel:medium.code,reason:slot.remaining<=0?'full':'limited',
+    remaining:slot.remaining,recipientIds:members.map(member=>member.id),sources:sourcesBySlot.get(slot.id)??[]});
+ }
+ await saveInventoryCloseTasks(db,storeId,queue?.generation??null,tasks,reopenSlotIds);
+ const reopen=(await db.prepare(`SELECT t.id,t.generation,i.starts_at FROM rt_channel_close_tasks t JOIN rt_inventory_slots i ON i.id=t.slot_id
+   WHERE t.store_id=? AND t.status='reopen' AND ${scopeSql}`).bind(storeId,Number(narrow),storeId,sourceCursor?.id??0)
+   .all<{id:string;generation:number;starts_at:string}>()).results;
+ const outbox=[];
+ for(const task of reopen)for(const member of await membersFor(task.starts_at))outbox.push({id:crypto.randomUUID(),taskId:task.id,
+   generation:task.generation,membershipId:member.id,retryKey:crypto.randomUUID()});
+ if(outbox.length)await db.prepare(`INSERT OR IGNORE INTO rt_inventory_notification_outbox(id,task_id,generation,membership_id,retry_key)
+   SELECT json_extract(value,'$.id'),json_extract(value,'$.taskId'),json_extract(value,'$.generation'),json_extract(value,'$.membershipId'),json_extract(value,'$.retryKey')
+   FROM json_each(?)`).bind(JSON.stringify(outbox)).run();
  // 古い回収が新しい予約の変更を消さない。
  if(queue)await db.batch([
   db.prepare('DELETE FROM rt_inventory_rule_queue WHERE store_id=? AND generation=?').bind(storeId,queue.generation),

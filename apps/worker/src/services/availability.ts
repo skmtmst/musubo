@@ -129,7 +129,7 @@ function zonedTimeToUtcMs(tz: string, date: string, hhmm: string): number {
   return guess;
 }
 
-function addDays(date: string, n: number): string {
+export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
@@ -166,6 +166,8 @@ export interface GetAvailabilityParams {
   /** LIFFのキャンセル待ち表示用。確定直前の照合では指定しない。 */
   includeFullSlots?: boolean;
   additionalDurationMinutes?:number;
+  /** 組予約の後続者だけに使う、先頭の開始枠からの経過時間。 */
+  internalSlotOffsetsMinutes?: readonly number[];
   lineAccountId: string;
   menuId: string;
   staffId?: string;
@@ -1229,14 +1231,18 @@ export async function getAvailability(
       }
       const workingList = day.working;
       const { dayBookings, busyMs } = buildDayBusy(d, s.id, date);
-      const daySlots = computeSlots({
+      const offsets = params.internalSlotOffsetsMinutes?.length
+        ? [...new Set(params.internalSlotOffsetsMinutes.map(offset => ((offset % d.slotGranularity) + d.slotGranularity) % d.slotGranularity))]
+        : [0];
+      const daySlots = offsets.flatMap(startOffsetMinutes => computeSlots({
         working: workingList,
         // 満席の候補も列挙し、下で実際の占有・締切を照合する。
         busy: params.includeFullSlots ? [] : dayBookings,
         menu: d.menuForCalc,
         granularityMinutes: d.slotGranularity,
+        startOffsetMinutes,
         capacity: staffCapacity,
-      });
+      }));
       for (const slot of daySlots) {
         const verdict = evaluateSlot(d, date, slot, dayBookings, busyMs);
         const waitlistReasons: SlotBlockReason[] = ['other_booking', 'capacity_full', 'google_busy', 'store_full', 'resource_shortage'];

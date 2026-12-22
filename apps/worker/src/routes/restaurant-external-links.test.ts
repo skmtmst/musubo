@@ -34,7 +34,7 @@ async function data(response: Response): Promise<RestaurantExternalLink> {
 }
 function rows(table: string) { return testDb.raw.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(); }
 function member(role = 'staff', readOnly = false, tenant = DEFAULT_TENANT_ID) {
-  auth.member = { id: 'operator', name: '担当者', role, access_level: readOnly ? 'read_only' : 'full', tenant_id: tenant, permission_keys: '[]' };
+  auth.member = { id: 'operator', name: '担当者', role, access_level: readOnly ? 'read_only' : 'full', tenant_id: tenant, permission_keys: '["/restaurant-test/reservations"]' };
 }
 beforeEach(() => {
   testDb = createTestD1({ loginPolicy: 'off', foreignKeys: true });

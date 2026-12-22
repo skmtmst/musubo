@@ -1,3 +1,4 @@
+import { refreshStampVisitCount } from './visit-stamp-visit-count.js';
 import { accountCustomerStyle } from './customer-style.js';
 import { logger } from '@line-crm/shared/server';
 import type { VisitStampSettings, VisitStampCardInput, VisitStampCard, VisitStampWallet, VisitStampEntry, VisitStampRedemption, VisitStampPinStatus, VisitStampRevokeResult, VisitStampCurrentTier } from '@line-crm/shared';
@@ -211,7 +212,7 @@ export async function stampWallet(db:D1Database,cardId:string,friendId:string,ac
   if(await stampCardLocked(db,cardId,friendId,accountId))throw new StampError('前のカードのゴール特典を使うと受け取れます',409);
   friendId=await canonicalStampFriend(db,cardId,friendId);
   const settings=JSON.parse((await stampCard(db,cardId)).settings_json) as VisitStampSettings;
-  await db.batch(createStampWalletStatements(db,cardId,friendId,accountId,settings.receiptBonus??0,writeGuard?.sql??'1=1',writeGuard?.args??[]));
+  await db.batch(createStampWalletStatements(db,cardId,friendId,accountId,settings.receiptBonus??0,writeGuard?.sql??'1=1',writeGuard?.args??[]).concat(refreshStampVisitCount(db,cardId,friendId)));
   // 期限切れは再読込でも一度だけ。残高はSQLの現在値を使う。
   await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at)
     SELECT ?,card_id,friend_id,?,'expire',-MAX(balance,0),'有効期限切れ','expire:'||expires_at||':'||version,datetime('now')
@@ -224,6 +225,15 @@ export async function stampWallet(db:D1Database,cardId:string,friendId:string,ac
 export async function readStampWallet(db:D1Database,cardId:string,friendId:string):Promise<VisitStampWallet> {
  const r=await db.prepare('SELECT balance,earned_total,expires_at FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(cardId,friendId).first<{balance:number;earned_total:number;expires_at:string|null}>();
  if(!r)throw new StampError('カードが見つかりません',404);return {cardId,friendId,balance:r.balance,earnedTotal:r.earned_total,expiresAt:r.expires_at};
+}
+/** 管理画面の参照用。財布の作成・受け取りボーナス付与・期限失効の書き込みを行わない。 */
+export async function inspectStampWallet(db:D1Database,cardId:string,friendId:string,accountId:string):Promise<VisitStampWallet> {
+  await stampFriend(db,cardId,friendId,accountId);
+  const canonical=await canonicalStampFriend(db,cardId,friendId);
+  const r=await db.prepare('SELECT balance,earned_total,expires_at FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(cardId,canonical).first<{balance:number;earned_total:number;expires_at:string|null}>();
+  return r
+    ? {cardId,friendId:canonical,balance:r.balance,earnedTotal:r.earned_total,expiresAt:r.expires_at}
+    : {cardId,friendId:canonical,balance:0,earnedTotal:0,expiresAt:null};
 }
 export async function grantStamps(db:D1Database,input:{cardId:string;friendId:string;accountId:string;count:number;reason:string;actorId:string|null;requestId:string;kind:'manual'|'paper'|'visit';at?:string;visitKey?:string}):Promise<VisitStampWallet> {
   const c=await stampCard(db,input.cardId);if(!c.active)throw new StampError('カードは停止中です',409);
@@ -252,6 +262,7 @@ export async function reverseStampEntry(db:D1Database,id:string,tenantId:string,
     db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,original_id,occurred_at)
       VALUES(?,?,?,?,'reverse',?,?,?,?,?,datetime('now'))`).bind(crypto.randomUUID(),entry.card_id,entry.friend_id,entry.line_account_id,-entry.delta,actorId,reason.trim(),'reverse:'+id,id),
     db.prepare(`UPDATE visit_stamp_redemptions SET status='cancelled',cancelled_at=datetime('now') WHERE id=(SELECT substr(idempotency_key,8) FROM visit_stamp_entries WHERE id=?) AND status='used'`).bind(id),
+    refreshStampVisitCount(db,entry.card_id,entry.friend_id),
   ]);
   if(!result[0].meta.changes)throw new StampError('すでに取り消しています',409);
   return readStampWallet(db,entry.card_id,entry.friend_id);
@@ -405,16 +416,16 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
       if(original) {
         const positive=await db.prepare(`SELECT e.id,e.delta FROM visit_stamp_entries e WHERE e.card_id=? AND e.friend_id=? AND e.visit_key=? AND e.kind IN ('visit','restore') AND e.delta>0
           AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id) ORDER BY e.created_at DESC LIMIT 1`).bind(card.id,subject,key).first<{id:string;delta:number}>();
-        if(positive)await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
-          SELECT ?,?,?,?,'reverse',?,'来店記録の取消',?,?,?,datetime('now') WHERE ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-positive.delta,'reverse:'+positive.id,positive.id,key,...guard.args).run();
+        if(positive)await db.batch([db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
+          SELECT ?,?,?,?,'reverse',?,'来店記録の取消',?,?,?,datetime('now') WHERE ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-positive.delta,'reverse:'+positive.id,positive.id,key,...guard.args),refreshStampVisitCount(db,card.id,subject)]);
       }
       continue;
     }
     if(original) {
       const cancelled=await db.prepare(`SELECT r.id,r.delta FROM visit_stamp_entries r WHERE r.card_id=? AND r.friend_id=? AND r.visit_key=? AND r.kind='reverse' AND r.reason='来店記録の取消'
         AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.original_id=r.id) ORDER BY r.created_at DESC LIMIT 1`).bind(card.id,subject,key).first<{id:string;delta:number}>();
-      if(cancelled&&card.active&&await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
-        SELECT ?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now') WHERE EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1) AND ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-cancelled.delta,'restore:'+cancelled.id,cancelled.id,key,card.id,...guard.args).run();
+      if(cancelled&&card.active&&await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))await db.batch([db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
+        SELECT ?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now') WHERE EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1) AND ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-cancelled.delta,'restore:'+cancelled.id,cancelled.id,key,card.id,...guard.args),refreshStampVisitCount(db,card.id,subject)]);
       continue;
     }
     if(!card.active||!await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))continue;

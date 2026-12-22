@@ -217,6 +217,16 @@ describe('削除する行を選ぶ条件', () => {
     }
   });
 
+  it('画像を削除時の自動処理なしで参照する表は原本より先に消す',()=>{
+    const order=purgeTablesChildFirst();
+    for(const table of schemaTables) {
+      const refs=sqlite.prepare(`PRAGMA foreign_key_list("${table}")`).all() as Array<{table:string;on_delete:string}>;
+      if(!refs.some(fk=>fk.table==='media' && ['NO ACTION','RESTRICT'].includes(fk.on_delete))) continue;
+      expect(order,`${table} が画像を参照したまま保持される`).toContain(table);
+      expect(order.indexOf(table),table).toBeLessThan(order.indexOf('media'));
+    }
+  });
+
   it('子の表が親より先に消される順番で返る', () => {
     const order = purgeTablesChildFirst();
     const position = new Map(order.map((name, index) => [name, index]));

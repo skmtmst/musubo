@@ -93,3 +93,8 @@ test('本人未取得では拒否理由を決めつけず、管理操作を止�
   fireEvent.click(button)
   expect(model.download).not.toHaveBeenCalled()
 })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

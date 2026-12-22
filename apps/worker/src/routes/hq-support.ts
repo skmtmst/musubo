@@ -206,7 +206,7 @@ hqSupport.post('/api/hq/support/requests', requireRole('owner', 'admin', 'staff'
       return inputError(c, { success: false, error: 'お見積もりは料金についてのお問い合わせを選んでください' }, 400, ['kind']);
     }
     if (quoteInquiry && staff?.role !== 'owner' && staff?.role !== 'admin') {
-      return c.json({ success: false, error: 'お見積もりのお問い合わせは管理者に依頼してください' }, 403);
+      return c.json({ success: false, error: 'お見積もりのお問い合わせはオーナーまたは管理者に依頼してください' }, 403);
     }
     const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
     if (!subject) return inputError(c, { success: false, error: '件名を入力してください' }, 400, ["subject"]);

@@ -29,11 +29,11 @@ it('未変更の理由を示し、節目を変えると保存でき、キャン�
   expect(save.title).toBe('節目を変更すると保存できます')
 })
 
-it('閲覧のみの人には保存も変更操作も置かない', () => {
+it('閲覧のみの人は保存も変更操作も実行できない', () => {
   render(<Lifetime accountId="a" status="ready" settings={settings} onSaved={vi.fn()} onRetry={vi.fn()} readonly />)
   expect(screen.getByText('常連')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: '保存して EC へ同期する' })).toBeNull()
-  expect(screen.queryByRole('button', { name: /節目.*操作/ })).toBeNull()
+  expect(screen.getByRole('button', { name: '保存して EC へ同期する' }).getAttribute('aria-disabled')).toBe('true')
+  expect(screen.getByRole('button', { name: /節目.*操作/ })).toBeTruthy()
 })
 
 it('新しい節目の通知はオフで、既存の通知オンはそのまま表示する', () => {

@@ -17,6 +17,13 @@ import { Suspense, useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Check } from 'lucide-react'
 import Button from '@/components/shared/button'
+import EarningStatusChoice from './earning-status-choice'
+import { RadioCardGroup } from '@/components/shared/radio-card'
+import { useStaffRole, canManageRole, effectiveStaffRole } from '@/lib/staff-role'
+import { readStaffIdentity } from '@/lib/staff-identity-state'
+import { readPermissionSessionSnapshot } from '@/lib/session-snapshot'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Select from '@/components/shared/select'
 import DateField from '@/components/shared/date-field'
 import ConditionBuilder, {
@@ -46,17 +53,24 @@ import {
 import formStyles from '../new/v8-create-form.module.css'
 import editStyles from './earning-rule-edit.module.css'
 import NumberInput from '@/components/shared/number-field'
+import PageLoadFrame from '@/components/templates/page-load-frame'
 import { PageHeading } from '@/components/templates/page-frame'
 import { emptyValue } from '@/components/shared/empty-value'
 
 type LoadState = 'loading' | 'ready' | 'error' | 'missing'
 
 function EditInner() {
+  const role = useStaffRole()
+  const permitted = canManageRole(role)
+  const lockReason = usePermissionLockReason(permitted, 'manager')
+  const canEdit = permitted && !lockReason
   const ruleId = useSearchParams().get('id') ?? ''
-  const { selectedAccountId, selectedAccount } = useAccount()
+  const { selectedAccountId, selectedAccount, loading: accountLoading = false } = useAccount()
   const accountName = (selectedAccount?.id === selectedAccountId ? selectedAccount.name.trim() : '') || PREVIEW_SAMPLE.account
+  const currentTarget = `${selectedAccountId ?? ''}|${ruleId}`
 
-  const [state, setState] = useState<LoadState>('loading')
+  const [state, setState] = useState<LoadState>(() => (ruleId ? 'loading' : 'missing'))
+  const [settledTarget, setSettledTarget] = useState<string | null>(null)
   const [rule, setRule] = useState<MileageEarningRuleV6 | null>(null)
   const [name, setName] = useState('')
   const [eventType, setEventType] = useState('')
@@ -84,10 +98,17 @@ function EditInner() {
     const token = gate.begin()
     // 前の対象の版・中身で、今の対象へ保存できないようにする。
     setRule(null)
-    if (!ruleId || !selectedAccountId) {
-      setState(selectedAccountId ? 'missing' : 'loading')
+    if (!ruleId) {
+      setSettledTarget(null)
+      setState('missing')
       return
     }
+    if (!selectedAccountId) {
+      setSettledTarget(null)
+      setState('loading')
+      return
+    }
+    const target = `${selectedAccountId}|${ruleId}`
     setState('loading')
     try {
       let found: MileageEarningRuleV6 | undefined
@@ -101,6 +122,7 @@ function EditInner() {
         if (found || res.data.items.length === 0 || offset >= res.data.pagination.total) break
       }
       if (!found) {
+        setSettledTarget(target)
         setState('missing')
         return
       }
@@ -138,9 +160,11 @@ function EditInner() {
         },
       }))
       setConflict(false)
+      setSettledTarget(target)
       setState('ready')
     } catch {
       if (!gate.current(token)) return
+      setSettledTarget(target)
       setState('error')
     }
   }, [ruleId, selectedAccountId, gate])
@@ -169,7 +193,7 @@ function EditInner() {
     sortOrder: rule?.draft.sortOrder ?? 0,
     notification: { enabled: notifyFriend, messageTemplate },
   }
-  const dirty = state === 'ready' && JSON.stringify(draftPayload) !== originalDraft
+  const dirty = canEdit && state === 'ready' && JSON.stringify(draftPayload) !== originalDraft
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy: saving })
 
   /* 保存で落ちた欄は、その欄の真下に理由を出して移る。 */
@@ -181,7 +205,9 @@ function EditInner() {
   const describedBy = (key: string) => (fields.invalid(key) ? `er-${key}-error` : undefined)
 
   const save = async () => {
-    if (!rule || !selectedAccountId || rule.id !== ruleId) return
+    if (!canEdit || !canManageRole(effectiveStaffRole(readStaffIdentity()))
+      || readPermissionSessionSnapshot()?.impersonation?.mode === 'read'
+      || saving || !rule || !selectedAccountId || rule.id !== ruleId) return
     if (fields.submit().length > 0) {
       setSaveError('')
       return
@@ -208,7 +234,30 @@ function EditInner() {
     }
   }
 
-  if (state === 'loading') {
+  if (!ruleId) {
+    return (
+      <div data-design-node="ctLwT">
+        <TargetMissing
+          kind="unspecified"
+          pageHeading
+          title="編集する決めごとが指定されていません"
+          description="一覧から編集する決めごとを選んでください。"
+          backHref="/mileage?tab=earning-rules"
+          backLabel="たまる決めごとへ戻る"
+        />
+      </div>
+    )
+  }
+  if (!selectedAccountId && !accountLoading) {
+    return (
+      <div data-design-node="ctLwT">
+        <PageLoadFrame title="たまる決めごとを編集">
+          <ListState kind="empty" title="LINEアカウントを選択してください" />
+        </PageLoadFrame>
+      </div>
+    )
+  }
+  if (state === 'loading' || settledTarget !== currentTarget) {
     return (
       <div data-design-node="ctLwT">
         <ListState kind="loading" title="たまる決めごとを読み込んでいます" />
@@ -219,12 +268,10 @@ function EditInner() {
     return (
       <div data-design-node="ctLwT">
         <TargetMissing
-          kind={ruleId ? 'not-found' : 'unspecified'}
+          kind="not-found"
           pageHeading
-          title={ruleId ? 'この決めごとが見つかりません' : '編集する決めごとが指定されていません'}
-          description={ruleId
-            ? 'すでに削除されたか、別のLINEアカウントの決めごとです。一覧からもう一度開いてください。'
-            : '一覧から編集する決めごとを選んでください。'}
+          title="この決めごとが見つかりません"
+          description="すでに削除されたか、別のLINEアカウントの決めごとです。一覧からもう一度開いてください。"
           backHref="/mileage?tab=earning-rules"
           backLabel="たまる決めごとへ戻る"
         />
@@ -234,10 +281,11 @@ function EditInner() {
   if (state === 'error' || !rule) {
     return (
       <div data-design-node="ctLwT">
-        <ListState
+        <TargetMissing
           kind="error"
+          pageHeading
           title="たまる決めごとを読み込めませんでした"
-          description="再読み込みしても直らない場合はエラー報告へ。"
+          description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
           onRetry={() => void load()}
         />
       </div>
@@ -253,11 +301,13 @@ function EditInner() {
 
       </div>
 
+      {!canEdit ? <ReadOnlyNotice need="manager" /> : null}
+
       {conflict ? (
         <Notice tone="warn" role="alert" heading={<>ほかの人が先にこの決めごとを直しました</>} action={<>
           <div className={formStyles.conflictActions}>
             <Button onClick={() => void load()}>最新を読み込んで続ける</Button>
-            <Button variant="primary" onClick={() => void save()} disabled={saving} busy={saving} busyLabel="保存しています">
+            <Button variant="primary" onClick={() => void save()} lockedReason={lockReason} disabled={!canEdit || saving} busy={saving} busyLabel="保存しています">
               比べてから保存
             </Button>
           </div>
@@ -277,12 +327,14 @@ function EditInner() {
             <p className={formStyles.cardNote}>きっかけになる行動を選びます</p>
             <div className={formStyles.field}>
               <span className={formStyles.label}>ルール名 <span className={formStyles.required}>必須</span></span>
-              <TextInput {...fields.bind('name')} invalid={fields.invalid('name')} aria-describedby={describedBy('name')} type="text" value={name} onChange={(e) => setName(e.target.value)} aria-label="ルール名" />
+              <TextInput lockedReason={lockReason} readOnly={!canEdit} {...fields.bind('name')} invalid={fields.invalid('name')} aria-describedby={describedBy('name')} type="text" value={name} onChange={(e) => setName(e.target.value)} aria-label="ルール名" />
               <FieldError id="er-name-error">{fields.error('name')}</FieldError>
               <span className={formStyles.hint}>一覧に表示される名前です。お客様には見えません。</span>
             </div>
             <div className={formStyles.grid2}>
               <Field note={<>{selected?.note ?? 'この画面で扱えない種類です。選び直すと元には戻せません。'}</>} label="きっかけ" required><Select
+                  disabled={!canEdit && !lockReason}
+                  lockedReason={lockReason}
                   aria-label="きっかけ"
                   value={eventType}
                   onChange={(next) => {
@@ -297,6 +349,8 @@ function EditInner() {
                 />
 </Field>
               <Field label="行動の出どころ"><Select
+                  disabled={!canEdit && !lockReason}
+                  lockedReason={lockReason}
                   aria-label="行動の出どころ"
                   value={source}
                   onChange={(next) => setSource(next)}
@@ -316,30 +370,29 @@ function EditInner() {
             <div className={formStyles.grid2}>
               <div className={formStyles.field}>
                 <span className={formStyles.label}>付与マイル <span className={formStyles.required}>必須</span></span>
-                <NumberInput {...fields.bind('amount')} invalid={fields.invalid('amount')} aria-describedby={describedBy('amount')} type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="付与マイル" />
+                <NumberInput lockedReason={lockReason} readOnly={!canEdit} {...fields.bind('amount')} invalid={fields.invalid('amount')} aria-describedby={describedBy('amount')} type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="付与マイル" />
                 <FieldError id="er-amount-error">{fields.error('amount')}</FieldError>
                 <span className={formStyles.hint}>1以上で入力してください。</span>
               </div>
               <div className={formStyles.field}>
                 <span className={formStyles.label}>付与のされ方</span>
-                <div className={formStyles.grid2} role="group" aria-label="付与のされ方">
+                <RadioCardGroup columns={2} legend="付与のされ方">
                   {([
                     { value: 'available' as const, title: 'すぐ使える', note: 'その場で残高に入ります' },
                     { value: 'pending' as const, title: '確定待ち', note: '確定するまで使えません' },
                   ]).map((option) => (
-                    <button
+                    <EarningStatusChoice
+                      lockedReason={lockReason}
+                      disabled={!canEdit}
                       key={option.value}
-                      type="button"
-                      className={formStyles.choice}
-                      aria-pressed={initialStatus === option.value}
-                      data-selected={initialStatus === option.value}
-                      onClick={() => setInitialStatus(option.value)}
-                    >
-                      <span className={formStyles.choiceTitle}>{option.title}</span>
-                      <span className={formStyles.choiceNote}>{option.note}</span>
-                    </button>
+                      selected={initialStatus === option.value}
+                      onSelect={() => setInitialStatus(option.value)}
+                      value={option.value}
+                      title={option.title}
+                      note={option.note}
+                    />
                   ))}
-                </div>
+                </RadioCardGroup>
               </div>
             </div>
           </section>
@@ -347,7 +400,7 @@ function EditInner() {
           <section className={formStyles.card} aria-label="だれに付けるか">
             <h2 className={formStyles.cardTitle}><HelpTipLabel label="だれに付けるか" help="条件なしなら全員が対象です。回数制限・同じ対象の数え方・受取人・倍率は引き継ぎます。開始・停止は一覧で行います。" /></h2>
             <div className={formStyles.conditionBox}>
-              <ConditionBuilder value={targetConditions} onChange={setTargetConditions} label="利用対象の条件" />
+              <ConditionBuilder disabled={!canEdit && !lockReason} lockedReason={lockReason} value={targetConditions} onChange={setTargetConditions} label="利用対象の条件" />
             </div>
           </section>
 
@@ -356,15 +409,15 @@ function EditInner() {
             <div className={editStyles.periodFields}>
               <div>
                 <div className={editStyles.periodRange} {...fields.bind('period')}>
-                  <Field label="開始日"><DateField value={validFrom} onChange={setValidFrom} aria-label="開始日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} /></Field>
-                  <Field label="終了日"><DateField value={validUntil} onChange={setValidUntil} aria-label="終了日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} /></Field>
+                  <Field label="開始日"><DateField disabled={!canEdit} value={validFrom} onChange={setValidFrom} aria-label="開始日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} /></Field>
+                  <Field label="終了日"><DateField disabled={!canEdit} value={validUntil} onChange={setValidUntil} aria-label="終了日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} /></Field>
                 </div>
                 <FieldError id="er-period-error">{fields.error('period')}</FieldError>
                 <span className={formStyles.hint}>空欄なら期限なしです。</span>
               </div>
               <Field label="付いたマイルの有効期限">
                 <span className={editStyles.expiryRow}>
-                  <NumberInput {...fields.bind('expiry')} invalid={fields.invalid('expiry')} aria-describedby={describedBy('expiry')} type="number" min={1} max={3650} value={expiresAfterDays} onChange={(e) => setExpiresAfterDays(e.target.value)} aria-label="有効期限の日数" />
+                  <NumberInput lockedReason={lockReason} readOnly={!canEdit} {...fields.bind('expiry')} invalid={fields.invalid('expiry')} aria-describedby={describedBy('expiry')} type="number" min={1} max={3650} value={expiresAfterDays} onChange={(e) => setExpiresAfterDays(e.target.value)} aria-label="有効期限の日数" />
                   <span className={formStyles.hint}>日後（空欄なら期限なし）</span>
                 </span>
                 <FieldError id="er-expiry-error">{fields.error('expiry')}</FieldError>
@@ -372,6 +425,8 @@ function EditInner() {
             </div>
             {cancellationEvent ? (
               <Checkbox
+                disabled={!canEdit && !lockReason}
+                lockedReason={lockReason}
                 checked={reverseOnCancellation}
                 onCheckedChange={setReverseOnCancellation}
                 description={`${eventType === 'booking_created' ? '予約の取り消し' : '注文の取り消し'}を同じ記録から追跡します。`}
@@ -388,7 +443,7 @@ function EditInner() {
             <LinePreview accountName={accountName} caption="行動のあと、すぐに届く想定です">
               <LinePreviewMessage accountName={accountName} avatar={Array.from(accountName)[0]} time="10:00" tokenNames={tokenNames}>{messageTemplate}</LinePreviewMessage>
             </LinePreview>
-            <Checkbox checked={notifyFriend} onCheckedChange={setNotifyFriend}>
+            <Checkbox disabled={!canEdit && !lockReason} lockedReason={lockReason} checked={notifyFriend} onCheckedChange={setNotifyFriend}>
               マイルが付いたら、この内容を自動で知らせる
             </Checkbox>
           </section></>}><section className={formStyles.card} aria-label="この設定だとこう貯まります">
@@ -405,7 +460,7 @@ function EditInner() {
 
       <div className={formStyles.stickyBar}>
         <Button variant="secondary" href="/mileage?tab=earning-rules">キャンセル</Button>
-        <Button variant="primary" onClick={() => void save()} disabled={saving || !dirty} busy={saving} busyLabel="保存しています">
+        <Button variant="primary" onClick={() => void save()} lockedReason={lockReason} disabled={!canEdit || saving || !dirty} busy={saving} busyLabel="保存しています">
           <Check size={16} aria-hidden="true" /> 下書きを保存
         </Button>
       </div>

@@ -16,6 +16,8 @@ vi.hoisted(() => {
 })
 
 const templatesApi = vi.hoisted(() => ({ get: vi.fn(), create: vi.fn(), update: vi.fn(), publish: vi.fn(), delete: vi.fn() }))
+const listSenders = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/api/helpers/gap1', () => ({ lineSenderApi: { list: listSenders } }))
 const assetsCreate = vi.hoisted(() => vi.fn())
 const assetsPublish = vi.hoisted(() => vi.fn())
 const assetsList = vi.hoisted(() => vi.fn())
@@ -113,6 +115,8 @@ beforeEach(() => {
   role.value = verifiedStaffRole('owner')
   account.id = 'account-a'
   narrow.value = false
+  listSenders.mockReset()
+  listSenders.mockResolvedValue({ success: true, data: [] })
   push.mockReset()
   for (const fn of Object.values(templatesApi)) fn.mockReset()
   assetsCreate.mockReset()
@@ -134,6 +138,20 @@ afterEach(() => {
 })
 
 describe('V8 メッセージを作る・編集', () => {
+  it('無効になった送り手も控えとプレビューを保ち、本文の保存で送り手を消さない', async () => {
+    templatesApi.get.mockResolvedValue(detail({ senderId: 'inactive', sender: { name: '担当の佐藤', iconUrl: 'https://example.test/sato.png' } }))
+    templatesApi.update.mockResolvedValue({ success: true, data: { id: 'template-1', publishedVersion: 3, draftRevision: 3 } })
+    await mount('id=template-1')
+    expect(screen.getByText(/この送り手は現在使えません/)).toBeTruthy()
+    expect(screen.getByLabelText('お客さまに表示する送り手').textContent).toBe('担当の佐藤')
+    expect(host.querySelector('img[src="https://example.test/sato.png"]')).toBeTruthy()
+    expect(screen.queryByText('スタッフ名・アイコンの差し替えはしません。')).toBeNull()
+    type(screen.getByLabelText('本文'), '本文だけ更新')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await flush()
+    expect(templatesApi.update).toHaveBeenCalledWith('template-1', expect.objectContaining({ senderId: 'inactive', messageContent: '本文だけ更新' }))
+  })
+
   it('利用中のメッセージの公開確認に対象と環境を出す', async () => {
     templatesApi.get.mockResolvedValue(detail({ usedBy: { autoReplies: [], automations: [], scenarioSteps: [{ stepId: 's', scenarioId: 'scenario', scenarioName: 'ご案内', stepOrder: 1 }], reminderSteps: [], richMenuAreas: [], trackedLinks: [] } }))
     templatesApi.update.mockResolvedValue({ success: true, data: { id: 'template-1', publishedVersion: 3, draftRevision: 3 } })
@@ -192,7 +210,85 @@ describe('V8 メッセージを作る・編集', () => {
     await mount('example=template-example-booking')
     expect((screen.getByLabelText('テンプレート名') as HTMLInputElement).value).toBe('予約の受付')
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('ご予約を受け付けました。')
+    await new Promise(resolve => setTimeout(resolve, 2200))
     expect(templatesApi.create).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '見本を入れる前に戻す' })) })
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('')
+    expect((screen.getByLabelText('テンプレート名') as HTMLInputElement).value).toBe('')
+  })
+
+  it('見本は手動で下書き保存でき、公開や送信をしない', async () => {
+    loadExamples.mockResolvedValue([{ id: 'style-sample:salon:care', name: '施術後のお手入れ', body: '保湿のご案内です。' }])
+    templatesApi.create.mockResolvedValue({ success: true, data: { id: 'sample-draft' } })
+    await mount('example=style-sample%3Asalon%3Acare')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await flush()
+    expect(templatesApi.create).toHaveBeenCalledWith(expect.objectContaining({ name: '施術後のお手入れ', messageType: 'text', messageContent: '保湿のご案内です。', accountId: 'account-a' }))
+    expect(templatesApi.publish).not.toHaveBeenCalled()
+  })
+
+  it('見本の読み込み中に入力した本文を上書きしない', async () => {
+    let finish!: (value: Array<{ id: string; name: string; body: string }>) => void
+    loadExamples.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    await mount('example=delayed')
+    type(screen.getByLabelText('本文'), '手で書いた本文')
+    await act(async () => finish([{ id: 'delayed', name: '遅い見本', body: '見本の本文' }]))
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('手で書いた本文')
+    expect(screen.queryByRole('button', { name: '見本を入れる前に戻す' })).toBeNull()
+  })
+
+  it('店舗を変えたら前の店舗の見本を残さない', async () => {
+    loadExamples.mockResolvedValueOnce([{ id: 'salon', name: '施術のお礼', body: 'サロンの本文' }]).mockResolvedValue([])
+    await mount('example=salon')
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('サロンの本文')
+    account.id = 'account-b'
+    await act(async () => root.render(<TemplateEditV8 />))
+    await flush()
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('')
+    expect(templatesApi.create).not.toHaveBeenCalled()
+    expect(loadExamples).toHaveBeenLastCalledWith('account-b')
+  })
+
+  it.each(['本文', 'テンプレート名'])('A：見本の%sを手直ししてから店を変えても入力を消さない', async field => {
+    loadExamples.mockResolvedValueOnce([{ id: 'sample', name: '見本の名前', body: '見本の本文' }]).mockResolvedValue([])
+    await mount('example=sample')
+    type(screen.getByLabelText(field), '自分で直した内容')
+    account.id = 'account-b'
+    await act(async () => root.render(<TemplateEditV8 />))
+    await flush()
+    expect((screen.getByLabelText(field) as HTMLInputElement).value).toBe('自分で直した内容')
+  })
+
+  it('手直し後に元の文字へ書き戻していても店の切り替えで消さない', async () => {
+    loadExamples.mockResolvedValueOnce([{ id: 'sample', name: '見本の名前', body: '見本の本文' }]).mockResolvedValue([])
+    await mount('example=sample')
+    type(screen.getByLabelText('本文'), '見本の本文追')
+    type(screen.getByLabelText('本文'), '見本の本文')
+    account.id = 'account-b'
+    await act(async () => root.render(<TemplateEditV8 />))
+    await flush()
+    expect((screen.getByLabelText('本文') as HTMLInputElement).value).toBe('見本の本文')
+  })
+
+  it.each(['本文', 'テンプレート名'])('B：見本を戻して%sを手書きした後、店を変えても見本で上書きしない', async field => {
+    loadExamples.mockResolvedValue([{ id: 'sample', name: '見本の名前', body: '見本の本文' }])
+    await mount('example=sample')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '見本を入れる前に戻す' })) })
+    type(screen.getByLabelText(field), '手書きの内容')
+    account.id = 'account-b'
+    await act(async () => root.render(<TemplateEditV8 />))
+    await flush()
+    expect((screen.getByLabelText(field) as HTMLInputElement).value).toBe('手書きの内容')
+  })
+
+  it.each(['本文', 'テンプレート名'])('見本の%sを1文字直すと自動保存を再開する', async field => {
+    loadExamples.mockResolvedValue([{ id: 'sample', name: '見本の名前', body: '見本の本文' }])
+    templatesApi.create.mockResolvedValue({ success: true, data: { id: 'auto-sample', publishedVersion: 0, draftRevision: 1 } })
+    await mount('example=sample')
+    const original = (screen.getByLabelText(field) as HTMLInputElement).value
+    type(screen.getByLabelText(field), original + '追')
+    await waitFor(() => expect(templatesApi.create).toHaveBeenCalledWith(expect.objectContaining({ [field === '本文' ? 'messageContent' : 'name']: original + '追' })), { timeout: 4500 })
+    expect(templatesApi.publish).not.toHaveBeenCalled()
   })
 
   it('見本が見つからないときは白紙のまま、理由を出す', async () => {
