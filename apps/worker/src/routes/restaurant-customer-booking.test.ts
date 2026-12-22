@@ -771,15 +771,20 @@ for(const broken of ['{broken',JSON.stringify({version:3,data:{fields:[]}})])it(
  }finally{warn.mockRestore();}
 });
 
-it('styles §6-3: 営業時間の版が予約直前に変われば仮押さえを作らない',async()=>{
+// 2026-12-22（REVIEW-MIGRATION-834 3回目・司令塔）：読み直しを1回する決まりに合わせ、古い営業時間で作らないことを
+// 「版だけ変わった→読み直して新しい営業時間で成立」「その時刻を閉じた→読み直しても作らない」の2つで守る。
+it.each([
+ ['営業時間の版だけ変わった（内容は同じ）→ 読み直して成立',"UPDATE rt_opening_hours_settings SET version=version+1 WHERE store_id='store'",201,1],
+ ['その時刻を閉じた → 読み直しても仮押さえを作らない',`UPDATE rt_opening_hours_settings SET version=version+1,hours_json='${JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'14:00',closesAt:'16:00'}]})))}' WHERE store_id='store'`,409,0],
+] as const)('styles §6-3: 営業時間が予約直前に変わったら古い営業時間で作らない：%s',async(_label,sql,status,n)=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-09-30T00:00:00Z'));
  const {useSqliteClock}=await import('../test-utils/sqlite-clock.js');useSqliteClock(db.raw,()=>new Date());
  const prepare=db.db.prepare.bind(db.db);let changed=false;
- const spy=vi.spyOn(db.db,'prepare').mockImplementation(sql=>{
-  if(!changed&&sql.includes('INSERT INTO rt_reservations(id,store_id,source')){changed=true;db.raw.exec("UPDATE rt_opening_hours_settings SET version=version+1 WHERE store_id='store'");}
-  return prepare(sql);
+ const spy=vi.spyOn(db.db,'prepare').mockImplementation(sql2=>{
+  if(!changed&&sql2.includes('INSERT INTO rt_reservations(id,store_id,source')){changed=true;db.raw.exec(sql);}
+  return prepare(sql2);
  });
- try{const r=await hold('hours_race');expect(changed).toBe(true);expect(r.status).toBe(409);expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:0});}
+ try{const r=await hold('hours_race');expect(changed).toBe(true);expect(r.status).toBe(status);expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n});}
  finally{spy.mockRestore();vi.useRealTimers();}
 });
 it('styles §6-3: 空席確認後に別の人が両方の卓を取ったら確保しない',async()=>{
@@ -873,4 +878,81 @@ it('LINEの取消だけでは写しの取得時刻・コース注意を変更し
  const before=JSON.stringify({allergy:'えび',courseAllergens:['卵'],capturedAt:'2000-01-01'});db.raw.prepare('UPDATE rt_reservations SET dining_snapshot_json=? WHERE id=?').run(before,held.data.id);
  const cancelled=await request(`/api/liff/restaurant/reservations/${held.data.id}/cancel`,{expectedVersion:confirmed.data.version});expect(cancelled.status).toBe(200);
  expect((db.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(held.data.id) as {dining_snapshot_json:string}).dining_snapshot_json).toBe(before);
+});
+
+// REVIEW-MIGRATION-834 3回目。空きを読んだ後・予約を書く前（INSERT を組み立てる直前）に変更を入れる。
+describe('空きを読んだ後の変更と、1回だけの読み直し', () => {
+  /** 予約の INSERT を組み立てる直前に change を流す。times 回まで（読み直しの2回目にも入れるなら 2）。 */
+  function interveneBeforeInsert(change: () => void, times = 1) {
+    const prepare = db.db.prepare.bind(db.db);
+    let count = 0;
+    const spy = vi.spyOn(db.db, 'prepare').mockImplementation((sql: string) => {
+      if (count < times && sql.includes('INSERT INTO rt_reservations(id,store_id,source')) { count++; change(); }
+      return prepare(sql);
+    });
+    return { spy, count: () => count };
+  }
+  const rows = () => (db.raw.prepare("SELECT count(*) n FROM rt_reservations WHERE source='line'").get() as { n: number }).n;
+  // 10日後の店の 12:00（受付締切30日なら選べない日）
+  const soon = `${new Date(Date.now() + 10 * 86_400_000 + 9 * 3_600_000).toISOString().slice(0, 10)}T03:00:00.000Z`;
+  const holdAt = (startsAt: string, requestId: string) => request('/api/liff/restaurant/holds', { storeId: 'store', startsAt, guestCount: 2, requestId });
+
+  it.each([
+    ['受付期間を1日に縮める', "UPDATE booking_settings SET booking_window_days=1,version=version+1 WHERE id='bs'", start],
+    ['受付締切を30日前に延ばす（10日後の予約）', "UPDATE booking_settings SET cutoff_minutes_before=43200,version=version+1 WHERE id='bs'", soon],
+    ['時間刻みを30分にする（12:15 は選べなくなる）', "UPDATE booking_settings SET slot_granularity_minutes=30,version=version+1 WHERE id='bs'", '2027-10-01T03:15:00.000Z'],
+  ])('【受付の決まり】%s → 断る（満席と断定しない）', async (_label, sql, startsAt) => {
+    const hook = interveneBeforeInsert(() => db.raw.exec(sql));
+    try {
+      const response = await holdAt(startsAt, 'rules_change_1');
+      expect(hook.count()).toBe(1);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: 'slot_conflict', reason: 'conditions_changed', message: 'お店の受付の内容が変わりました。もう一度お選びください。' });
+      expect(rows()).toBe(0);
+    } finally { hook.spy.mockRestore(); }
+  });
+
+  it('関係の無い変更（卓の表示名）が書く直前に毎回入っても、予約は成立する', async () => {
+    const hook = interveneBeforeInsert(() => db.raw.prepare("UPDATE rt_tables SET label=? WHERE id='table2'").run(`表示名${Math.random()}`), 2);
+    try {
+      expect((await hold('label_only')).status).toBe(201);
+      expect(rows()).toBe(1);
+    } finally { hook.spy.mockRestore(); }
+  });
+
+  it('関係する変更（ほかの卓への予約）で1回止まっても、サーバーで読み直してまだ空いていれば成立する', async () => {
+    const hook = interveneBeforeInsert(() => db.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES('other-table','store','manual','客',2,?,?,'table2','confirmed')").run(start, new Date(Date.parse(start) + 120 * 60_000).toISOString()));
+    try {
+      expect((await hold('retry_ok')).status).toBe(201);
+      expect(hook.count()).toBe(1);
+      expect(rows()).toBe(1);
+    } finally { hook.spy.mockRestore(); }
+  });
+
+  it('読み直したら満席だったときは「埋まりました」（理由なしの slot_conflict）で、二重に入らない', async () => {
+    const hook = interveneBeforeInsert(() => db.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES(?,'store','manual','客',2,?,?,?,'confirmed')")
+      .run(`fill-${hook.count()}`, start, new Date(Date.parse(start) + 120 * 60_000).toISOString(), hook.count() === 1 ? 'table1' : 'table2'), 1);
+    db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table2'");
+    try {
+      const response = await hold('retry_full');
+      expect(response.status).toBe(409);
+      const body = await response.json() as { error: string; reason?: string };
+      expect(body.error).toBe('slot_conflict');
+      expect(body.reason).toBeUndefined();
+      expect(rows()).toBe(0);
+    } finally { hook.spy.mockRestore(); }
+  });
+
+  it('読み直しは1回まで：2回とも関係する変更で止まったら、断定しない文で断る', async () => {
+    let n = 0;
+    const hook = interveneBeforeInsert(() => db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'")
+      .run(JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '12:00', closesAt: n++ % 2 ? '16:00' : '15:30' }] })))), 3);
+    try {
+      const response = await hold('retry_twice');
+      expect(hook.count()).toBe(2);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ reason: 'conditions_changed' });
+      expect(rows()).toBe(0);
+    } finally { hook.spy.mockRestore(); }
+  });
 });

@@ -467,6 +467,33 @@ describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現
     expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
   });
 
+  test('管理画面の手入力も、書く直前に関係する変更で止まったら1回だけ読み直し、2回とも止まったら満席と断定しない文で断る', async () => {
+    testDb.raw.exec("UPDATE rt_tables SET is_active=0");
+    for (const id of ['m1', 'm2', 'm3']) testDb.raw.prepare(`INSERT INTO rt_tables (id,store_id,code,label,seat_type,min_capacity,max_capacity,is_active) VALUES (?,'store-s',?,?,'table',1,4,1)`).run(id, id, id);
+    testDb.raw.prepare("INSERT OR REPLACE INTO rt_opening_hours_settings(store_id,hours_json,updated_by) VALUES('store-s',?,'test')").run(JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '11:00', closesAt: '23:30' }] }))));
+    const prepare = testDb.db.prepare.bind(testDb.db);
+    let inserted = 0, limit = 1;
+    const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+      if (inserted < limit && sql.includes('(id, store_id, source, entry_point, external_id')) {
+        inserted++;
+        testDb.raw.prepare("INSERT INTO rt_reservations (id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES (?,'store-s','manual','割り込み',2,?,?,NULL,'confirmed')").run(`cut-in-${inserted}`, START, END);
+      }
+      return prepare(sql);
+    });
+    try {
+      const once = await post('/api/restaurant-test/reservations/manual', { storeId: 'store-s', customerName: '1回目', guestCount: 2, startsAt: START, endsAt: END, source: 'phone' });
+      expect(once.status, await once.clone().text()).toBe(201);
+      expect(inserted).toBe(1);
+      inserted = 0; limit = 2;
+      testDb.raw.exec("DELETE FROM rt_reservations WHERE customer_name IN ('1回目','割り込み')");
+      const twice = await post('/api/restaurant-test/reservations/manual', { storeId: 'store-s', customerName: '2回目', guestCount: 2, startsAt: START, endsAt: END, source: 'phone' });
+      expect(inserted).toBe(2);
+      expect(twice.status).toBe(409);
+      expect(await twice.json()).toMatchObject({ code: 'availability_changed', error: 'お店の受付の内容が変わりました。もう一度お選びください' });
+      expect(testDb.raw.prepare("SELECT count(*) n FROM rt_reservations WHERE customer_name='2回目'").get()).toEqual({ n: 0 });
+    } finally { spy.mockRestore(); }
+  });
+
   test('LINE来店フォローが承認前（作成待ち）の店でも、繰り上げた組へ決まった案内が1通届き、あとで承認しても2通にしない', async () => {
     await seedFullSlotWithLineWaiter();
     expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
