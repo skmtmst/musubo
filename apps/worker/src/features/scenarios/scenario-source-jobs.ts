@@ -1,3 +1,5 @@
+import { claimRestaurantConfirmationFollowup, completeRestaurantConfirmationFollowup } from '../../services/restaurant-confirmation-scope.js';
+import { restaurantFollowupSendingGuard } from '../../services/restaurant-followup-enabled.js';
 import { restaurantWaitlistVariables,restaurantConfirmationVariables } from '../../services/restaurant-followup-delivery-variables.js';
 import { unsentWaitlistSql } from '../../services/restaurant-automation-source.js';
 export type { ScenarioSourceJob } from './source-job-types.js';
@@ -99,16 +101,26 @@ async function sourceState(db: D1Database, j: ScenarioSourceJob): Promise<Source
     }
     return null;
 }
+async function claimConfirmation(db:D1Database,j:ScenarioSourceJob,state:SourceState){
+    if(state.trigger!=='reservation_created')return true;
+    const guard=await restaurantFollowupSendingGuard(db,state.store_id,'reservation_created');
+    return claimRestaurantConfirmationFollowup(db,j.source_event_id,`scenario:${j.id}`,{
+        sql:`(${guard.sql}) AND EXISTS(SELECT 1 FROM rt_store_followup_templates WHERE store_id=? AND template_version=? AND approved_version_id=?)
+          AND NOT EXISTS(SELECT 1 FROM rt_store_followup_targets WHERE store_id=? AND trigger='reservation_created' AND engine!='scenario')`,
+        binds:[...guard.binds,state.store_id,state.template_version,j.scenario_version_id,state.store_id],
+    });
+}
 export type SourceJobSend = (env: Env['Bindings'], job: ScenarioSourceJob, messages: Message[]) => Promise<void>;
 const defaultSend: SourceJobSend = async (env, j, messages) => {
     const account = await getLineAccountById(dbFor(env), j.line_account_id, env.LINE_CREDENTIAL_ENCRYPTION_KEY);
-    if (!await sourceState(dbFor(env), j))
-        throw new Error('source_changed');
+    const state=await sourceState(dbFor(env), j);
+    if (!state)throw new Error('source_changed');
     if (!account?.channel_access_token)
         throw new Error('account_unavailable');
     const friend = await getFriendById(dbFor(env), j.friend_id);
     if (!friend)
         throw new Error('friend_unavailable');
+    if(!await claimConfirmation(dbFor(env),j,state))throw new Error('source_changed');
     await pushViaHarnessProxy(env.WORKER_PUBLIC_URL || env.WORKER_URL || 'https://worker.invalid', account.channel_access_token, friend.line_user_id, messages, j.idempotency_key, req => dispatchLineProxyLocally(req, env));
 };
 /** 共通の公開版・差し込み・メッセージ組立・計測・Harness経路を使用する。 */
@@ -171,7 +183,9 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
                     throw new Error('source_changed');
                 if (state.trigger === 'reservation_24h' && latest.customer_version !== state.customer_version)
                     throw new Error('source_changed');
+                if(send!==defaultSend&&!await claimConfirmation(db,j,latest))throw new Error('source_changed');
                 await send(env, j, messages);
+                if(state.trigger==='reservation_created')await completeRestaurantConfirmationFollowup(db,j.source_event_id,`scenario:${j.id}`);
             }
             if (j.source_kind === 'restaurant_waitlist')
                 await db.prepare("UPDATE rt_seat_waitlist SET notified_at=?,notification_claim_until=NULL WHERE id=? AND notification_retry_key=? AND status='invited'").bind(new Date().toISOString(), j.source_id, j.idempotency_key).run();

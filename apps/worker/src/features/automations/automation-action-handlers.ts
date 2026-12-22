@@ -1,3 +1,4 @@
+import { claimRestaurantConfirmationFollowup, completeRestaurantConfirmationFollowup } from '../../services/restaurant-confirmation-scope.js';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
 import { restaurantWaitlistVariables } from '../../services/restaurant-followup-delivery-variables.js';
 import { readRestaurantAutomationDeliveryGate } from '../../services/restaurant-automation-delivery-gate.js';
@@ -466,6 +467,10 @@ async function sendMessageExecutor(
   const recipientDigest=await customerDestinationDigest(context.lineAccountId,friend.line_user_id);
   if(await customerDestinationBlocked(rawWorkflowDb(context.db),recipientDigest,context.lineAccountId,friend.line_user_id))
     throw invalid('customer_deleted','この送信先は確認できません');
+  const confirmationManaged=finalGate.approval.managed&&finalGate.approval.trigger==='reservation_created';
+  if(confirmationManaged&&!await claimRestaurantConfirmationFollowup(context.db,context.sourceEventId,`automation:${context.runId}`,
+    {sql:`(${initialGate.guard.sql}) AND (${finalGate.guard.sql})`,binds:[...initialGate.guard.binds,...finalGate.guard.binds]}))
+    throw invalid('restaurant_standard_confirmation_selected','予約確認の送り方が変わったため送信できません');
   let response: unknown;
   try {
     response = await client.pushMessage(friend.line_user_id, [message], context.idempotencyKey);
@@ -481,6 +486,7 @@ async function sendMessageExecutor(
   const logId = crypto.randomUUID();
   const source = context.inputEvent.source === 'friend_bulk_run' ? 'friend_bulk_run' : 'automation_v6';
   try {
+    if(confirmationManaged)await completeRestaurantConfirmationFollowup(context.db,context.sourceEventId,`automation:${context.runId}`);
     await context.db.batch([
       context.db.prepare(
         `INSERT INTO messages_log

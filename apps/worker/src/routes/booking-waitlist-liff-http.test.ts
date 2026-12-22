@@ -31,7 +31,12 @@ const cardSender = vi.mocked(sendAutomaticBookingLine);
 function asD1(sqlite: Database.Database): D1Database {
   const wrap = (sql: string, params: unknown[]) => ({
     first: async <T>() => (sqlite.prepare(sql).get(...params) as T | undefined) ?? null,
-    all: async <T>() => ({ success: true, results: sqlite.prepare(sql).all(...params) as T[], meta: {} }),
+    all: async <T>() => {
+      const stmt=sqlite.prepare(sql);
+      if(stmt.reader)return {success:true,results:stmt.all(...params) as T[],meta:{}};
+      const info=stmt.run(...params);
+      return {success:true,results:[],meta:{changes:info.changes}};
+    },
     run: async <T>() => {
       const info = sqlite.prepare(sql).run(...params);
       return { success: true, results: [], meta: { changes: info.changes } } as T;
@@ -50,7 +55,7 @@ function asD1(sqlite: Database.Database): D1Database {
       const results = [];
       sqlite.exec('BEGIN');
       try {
-        for (const statement of statements) results.push(await statement.run());
+        for (const statement of statements) results.push(await statement.all());
         sqlite.exec('COMMIT');
       } catch (error) {
         sqlite.exec('ROLLBACK');

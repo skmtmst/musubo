@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import Icon from './icon';
+import Spinner from './spinner';
 import styles from './button.module.css';
 
 /**
@@ -16,16 +17,19 @@ export default function Button({
   unavailable = false,
   waitlisted = false,
   full = false,
+  busy = false,
   href,
   external = false,
   ref,
   ...rest
 }: {
-  variant?: 'card-action' | 'card-danger' | 'counter' | 'compact-secondary' | 'stamp-primary' | 'stamp-choice' | 'stamp-reward' | 'inline-action' | 'inline-danger' | 'notify-text' | 'restaurant-date' | 'restaurant-arrow' | 'restaurant-day' | 'restaurant-control' | 'restaurant-time' | 'course-option' | 'choice' | 'backdrop' | 'calendar' | 'weekday' | 'row' | 'night-cta' | 'night-text' | 'sound' | 'send' | 'slot-row' | 'reward-row' | 'overlay-bell' | 'segment' | 'primary' | 'secondary' | 'danger' | 'text' | 'text-action' | 'icon' | 'arrow' | 'notify' | 'chip' | 'tab' | 'panels-tab' | 'option' | 'optionRow' | 'day' | 'time' | 'calendarDay' | 'overlay' | 'nightAction' | 'nightText' | 'nightSound' | 'nightSend' | 'switch' | 'link' | 'plain' | 'menuRow';
+  variant?: 'restaurant-period' | 'restaurant-waitlist-inline' | 'restaurant-waitlist-outline' | 'card-action' | 'card-danger' | 'counter' | 'compact-secondary' | 'stamp-primary' | 'stamp-choice' | 'stamp-reward' | 'inline-action' | 'inline-danger' | 'notify-text' | 'restaurant-date' | 'restaurant-arrow' | 'restaurant-day' | 'restaurant-control' | 'restaurant-time' | 'course-option' | 'choice' | 'backdrop' | 'calendar' | 'weekday' | 'row' | 'night-cta' | 'night-text' | 'sound' | 'send' | 'slot-row' | 'reward-row' | 'overlay-bell' | 'segment' | 'primary' | 'secondary' | 'danger' | 'text' | 'text-action' | 'icon' | 'arrow' | 'notify' | 'chip' | 'tab' | 'panels-tab' | 'option' | 'optionRow' | 'day' | 'time' | 'calendarDay' | 'overlay' | 'nightAction' | 'nightText' | 'nightSound' | 'nightSend' | 'switch' | 'link' | 'plain' | 'menuRow';
   selected?: boolean;
   unavailable?: boolean;
   waitlisted?: boolean;
   full?: boolean;
+  /** 通信待ちの間、ボタンの高さを変えずにくるくるを添えて二度押しを防ぐ。 */
+  busy?: boolean;
   /** 回答フォームに置く外部リンクも同じボタンの形にする。 */
   href?: string;
   external?: boolean;
@@ -46,6 +50,9 @@ export default function Button({
       ? 'bg-liff-off-bg outline-1 -outline-offset-1 outline-liff-line'
       : 'bg-canvas outline-1 -outline-offset-1 outline-liff-line';
   const tones = {
+    'restaurant-period': `liff-hit flex min-h-8 flex-1 flex-col gap-0.5 items-center justify-center rounded-lg px-1 py-1.5 text-sm ${selected ? 'bg-canvas font-bold text-ink shadow-(--liff-control-shadow)' : 'font-semibold text-liff-sub'}`,
+    'restaurant-waitlist-inline': 'liff-hit flex min-h-11 w-full items-center justify-between gap-3 rounded-(--liff-radius) border border-transparent bg-liff-chip px-4 py-2.5 text-left disabled:cursor-not-allowed',
+    'restaurant-waitlist-outline': `${action} min-h-11 border border-liff-primary bg-canvas text-sm font-semibold text-liff-primary active:bg-liff-off-bg`,
     'card-action': `${cardAction} text-ink`,
     'card-danger': cardAction,
     counter: 'liff-hit inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-(--liff-radius-stamp-control) border border-liff-line-strong bg-canvas text-liff-sub shadow-(--liff-control-shadow)',
@@ -100,12 +107,22 @@ export default function Button({
     nightSend: 'liff-hit flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-liff-primary text-white',
   };
   const skin = tone === 'card-action' || tone === 'card-danger' ? `${styles.skin} ${styles.cardAction}${tone === 'card-danger' ? ` ${styles.cardDanger}` : ''}` : tone === 'nightAction' ? `${styles.skin} ${styles.nightAction}` : styles.skin;
-  const content = tone === 'switch' ? <><span aria-hidden="true" className={`block h-4 w-4 rounded-full bg-canvas shadow transition-transform ${selected ? 'translate-x-4' : 'translate-x-0'}`} />{children}</> : tone === 'nightSend' && typeof children === 'string' ? <><Icon name="send" className="h-[18px] w-[18px]" /><span className="sr-only">{children}</span></> : children;
+  const baseContent = tone === 'switch' ? <><span aria-hidden="true" className={`block h-4 w-4 rounded-full bg-canvas shadow transition-transform ${selected ? 'translate-x-4' : 'translate-x-0'}`} />{children}</> : tone === 'nightSend' && typeof children === 'string' ? <><Icon name="send" className="h-[18px] w-[18px]" /><span className="sr-only">{children}</span></> : children;
+  const content = busy ? <><Spinner />{baseContent}</> : baseContent;
+  const classes = `${base} ${tones[tone]} ${skin}${busy ? ' whitespace-nowrap' : ''} ${className}`;
   if (href !== undefined) {
-    return <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} className={`${base} ${tones[tone]} ${skin} ${className}`} style={rest.style}>{content}</a>;
+    return <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} aria-busy={busy ? 'true' : undefined} className={classes} style={rest.style}>{content}</a>;
   }
   return (
-    <button type="button" ref={ref} data-selected={selected || undefined} className={`${base} ${tones[tone]} ${skin} ${className}`} {...rest}>
+    <button
+      type="button"
+      ref={ref}
+      data-selected={selected || undefined}
+      className={classes}
+      {...rest}
+      disabled={Boolean(rest.disabled || busy)}
+      aria-busy={busy ? 'true' : rest['aria-busy']}
+    >
       {content}
     </button>
   );

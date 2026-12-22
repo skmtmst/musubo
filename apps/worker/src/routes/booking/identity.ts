@@ -98,21 +98,20 @@ export async function readSelfBookingRules(
 export async function resolveSelfBookingCaller(
   c: Context<Env>,
 ): Promise<
-  | { ok: true; accountId: string; friendId: string; lineUserId: string }
+  | { ok: true; accountId: string; friendId: string; lineUserId: string; displayName?:string|null }
   | { ok: false; error: string; status: 401 | 403 | 404 }
 > {
   const accountId = await resolveAccountIdFromLiff(c);
   if (!accountId) return { ok: false, error: 'unknown_liff', status: 404 };
   const lineUserId = await verifyCallerLineUserId(c, accountId);
   if (!lineUserId) return { ok: false, error: 'unauthorized', status: 401 };
-  const friendId = await resolveFriendId(c, lineUserId, accountId);
-  if (!friendId) return { ok: false, error: 'friend_not_found', status: 404 };
   const friend = await c.env.DB
-    .prepare(`SELECT is_following FROM friends WHERE id = ?`)
-    .bind(friendId)
-    .first<{ is_following: number }>();
-  if (!friend || friend.is_following === 0) return { ok: false, error: 'cannot_book', status: 403 };
-  return { ok: true, accountId, friendId, lineUserId };
+    .prepare(`SELECT id,is_following,display_name FROM friends WHERE line_platform_user_id=? AND line_account_id=?`)
+    .bind(lineUserId,accountId)
+    .first<{id:string;is_following:number;display_name:string|null}>();
+  if(!friend)return {ok:false,error:'friend_not_found',status:404};
+  if(friend.is_following===0)return {ok:false,error:'cannot_book',status:403};
+  return {ok:true,accountId,friendId:friend.id,lineUserId,displayName:friend.display_name};
 }
 
 /**

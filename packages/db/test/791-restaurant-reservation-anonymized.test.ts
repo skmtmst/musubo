@@ -17,7 +17,7 @@ it('adds a durable marker without updating old reservations or firing update tri
 });
 
 
-it.each([false, true])('791を本線全適用後=%sで当て、空DBからの再生も完了する', async late => {
+it.each([false, true])('791の適用を後回し=%sにしても、依存する後続移行より先に当てて空DBから再生できる', async late => {
   const db = new Database(':memory:');
   const root = new URL('../', import.meta.url);
   const migration = '791_restaurant_reservation_anonymized.sql';
@@ -37,13 +37,16 @@ it.each([false, true])('791を本線全適用後=%sで当て、空DBからの再
       .sort((a, b) => Number(a.split('_')[0]) - Number(b.split('_')[0]) || a.localeCompare(b));
     for (const file of files) {
       if (file === migration) { if (!late) apply791(); continue; }
+      // 後回しでも797の新しい列を持つDBへの適用は検証する。
+      // 791の列に依存する829と、そのトリガーを評価する831より前に当てる。
+      if (late && file === '829_restaurant_reservation_payments.sql') apply791();
       for (const sql of readFileSync(new URL(`migrations/${file}`, root), 'utf8').split(/;\s*(?:\r?\n|$)/).map(s => s.trim()).filter(Boolean)) {
         try { db.exec(sql); }
         catch (error) { if (!/duplicate column name|already exists/i.test(String(error))) throw new Error(`${file}: ${String(error)}`); }
         if (++count % 50 === 0) await new Promise<void>(resolve => setImmediate(resolve));
       }
     }
-    if (late) apply791();
+    if (late && !applied) apply791();
     expect(applied).toBe(true);
     expect((db.pragma('table_xinfo(friends)') as { name: string }[]).some(c => c.name === 'line_platform_user_id')).toBe(true);
     expect(db.pragma('foreign_key_check')).toEqual([]);

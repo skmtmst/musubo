@@ -77,6 +77,23 @@ export default function AllergyField({ accountId = null, value, options = [...DE
     {!readOnly ? <Button className={styles.allergyAdd} onClick={() => { setAdded([]); setOther(''); setOpen(true) }}><span>選んで足す</span><ChevronDown size={16} aria-hidden="true" /></Button> : null}
     {open ? <EntityMultiPickerDialog title="アレルギーを選ぶ" items={choices.map(name => ({ id: name, name: name === 'なし' ? 'なし（確認済み）' : name }))} initialIds={selected} maxSelected={32}
       listFooter={<><div className={styles.other}><TextField aria-label="そのほか（自由に書く）" placeholder="例：キウイ" maxLength={100} value={other} onChange={event => setOther(event.target.value)} /><Button disabled={!other.trim() || loading} onClick={() => void addOption()}>{canAdministerRole(role) ? '候補に足す' : 'この項目にだけ足す'}</Button>{!canAdministerRole(role) ? <HelpTip label="候補への追加について">管理者以外が追加したものは、この項目だけに保存され、共通の候補には入りません。</HelpTip> : null}</div>{canAdministerRole(role) ? <p className={styles.allergyNote}>追加した候補は、友だち情報や回答フォームにもすぐに表示されます。</p> : null}{error ? <p className={styles.allergyError} role="alert">{error}</p> : null}</>}
-      onCancel={() => setOpen(false)} onConfirm={values => { onChange(JSON.stringify(!allowNone ? canonicalAllergyOptions(values) : values.includes('なし') && !selected.includes('なし') ? ['なし'] : classifyAllergy(values).state === 'none' ? ['なし'] : classifyAllergy(values).values)); setOpen(false) }} /> : null}
+      onCancel={() => setOpen(false)} onConfirm={values => {
+        const pending = normalizeAllergen(other, accountOptions ?? options)
+        let nextValues: string[]
+        if (!allowNone) {
+          nextValues = canonicalAllergyOptions(pending && pending !== 'なし' ? [...values, pending] : values)
+        } else {
+          const merged = pending ? (pending === 'なし' ? ['なし'] : [...values.filter(item => normalizeAllergen(item) !== 'なし'), pending]) : values
+          nextValues = !pending && values.includes('なし') && !selected.includes('なし')
+            ? ['なし']
+            : classifyAllergy(merged).state === 'none'
+              ? ['なし']
+              : classifyAllergy(merged).values
+        }
+        if (nextValues.length > 32) { setError('選択できるアレルギーは32件までです。'); return }
+        onChange(JSON.stringify(nextValues))
+        setOther('')
+        setOpen(false)
+      }} /> : null}
   </div>
 }

@@ -87,7 +87,8 @@ export default function UrlClicksV8({ accountId }: { accountId: string }) {
   </ListToolbarRow></ListToolbarFrame>
 
   if (!state.data) {
-    return <div className={styles.body} data-gap="tab">{toolbar}{state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.errorCause ? undefined : state.error || undefined} error={state.errorCause ?? undefined} onRetry={state.retry} />}</div>
+    /* 読み込み中も先頭の子を null で埋め、数の帯が出る段と2番目の要素位置をそろえて道具欄の再生成を防ぐ。 */
+    return <>{null}<div className={styles.body} data-gap="tab">{toolbar}{state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.errorCause ? undefined : state.error || undefined} error={state.errorCause ?? undefined} onRetry={state.retry} />}</div></>
   }
   const overview = state.data.data
   const clicks = metricSum(links.map((item) => item.clicks))

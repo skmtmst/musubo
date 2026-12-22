@@ -35,7 +35,7 @@ export default function StockListHeading({ date, busy, onChange, children }: {
     ? '予約台帳の予約から、埋まっている卓と空きを出します。行を選び「この時間帯の卓を見る」で空席の状況を確認できます'
     : '予約台帳の予約から、埋まっている卓と空きを出します。行を押すと右に空席の状況が出ます'
   return <div ref={ref} className={styles.sectionHeadRow}>
-    <CardHeader size="stacked" titleId="rs-stock-title" title={`時間帯ごとの在庫（${dayLabel(date)}）`} meta={meta} />
+    <CardHeader size="stacked" titleId="rs-stock-title" title={`時間帯ごとの在庫（${dayLabel(date)}）`} meta={<>席数はその時間帯に滞在するお客さまの配分です。入店できる時刻は、コースの所要時間が営業時間内に収まるかで決まります。<br />{meta}</>} />
     <span className={styles.datePicker}><SaveErrorField names={["date"]}><DateField displayFormat="short" aria-label="在庫の日付" value={date} disabled={busy} onChange={handleChange} /></SaveErrorField></span>
     {children}
   </div>

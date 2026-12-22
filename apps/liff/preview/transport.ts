@@ -34,6 +34,15 @@ export function createPreviewTransport(config: PreviewConfig, now = new Date()):
       if (path.includes('/restaurant/link/')) return ok({ id: 'sample-store', name: config.accountName, timezone: 'Asia/Tokyo', reservationForm: {version: 0, definition: defaultRestaurantReservationForm()} });
       if (path.endsWith('/restaurant/courses')) return ok([{ id: 'sample-course', name: '季節のコース', price: 5000, durationMinutes: 120, allergens: [] }]);
       if (path.endsWith('/restaurant/referrals') || path.endsWith('/restaurant/reservations')) return ok([]);
+      if(path.endsWith('/restaurant/availability/week')) {
+        const dates=(url.searchParams.get('dates')??date).split(',');
+        const days=await Promise.all(dates.map(async day=>{
+          const daily=new URL(url);daily.pathname='/api/liff/restaurant/availability';daily.searchParams.set('date',day);
+          const response=await createPreviewTransport(config,now)(daily);
+          return (await response.json() as {data:unknown}).data;
+        }));
+        return ok(days);
+      }
       if (path.endsWith('/restaurant/availability')) {
         const day = url.searchParams.get('date') ?? date;
         return ok({ storeId: 'sample-store', date: day, guestCount: Number(url.searchParams.get('guestCount') ?? 2), slots: (config.look.showFullSlots===false?['18:00','19:00']:['18:00','19:00','20:00']).map(hm => ({ startsAt: new Date(`${day}T${hm}:00+09:00`).toISOString(), endsAt: new Date(Date.parse(`${day}T${hm}:00+09:00`) + 7200000).toISOString(), available: hm!=='20:00', remainingTables: hm==='20:00'?0:3, ...(hm==='20:00'?{unavailableReason:'full'}:{}), seatTypes: ['table'] })), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 0 });

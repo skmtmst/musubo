@@ -1,3 +1,4 @@
+import { standardConfirmationChosenSql } from './restaurant-confirmation-scope.js';
 import { expireNextDayWait } from '../features/automations/automation-wait/index.js';
 import type { V6WriteGuard } from '@line-crm/db';
 import { readFollowupEngineGate, type FollowupApprovalScope, type FollowupEngineGate } from './restaurant-followup-engine-approval.js';
@@ -51,6 +52,9 @@ export async function readRestaurantAutomationDeliveryGate(db: D1Database, runId
     lineAccountId:run.line_account_id,friendId:run.friend_id,now,strict:approval.managed,runId});
   if(!source.allowed)return {allowed:false,reason:'restaurant_source_changed'};
   if(approval.managed&&(!source.restaurant||source.context.store_id!==approval.storeId))return {allowed:false,reason:'restaurant_source_changed'};
-  const guards=[...(approval.managed?[approval.guard]:[]),...(source.restaurant?[source.guard]:[])];
+  const confirmationGuard = {sql:`NOT EXISTS(SELECT 1 FROM rt_reservation_events e WHERE e.id=? AND ${standardConfirmationChosenSql('e.line_account_id','e.reservation_id','e.reservation_version')})`,binds:[run.source_event_id]};
+  const confirmationManaged=approval.managed&&approval.trigger==='reservation_created';
+  if(confirmationManaged&&!await db.prepare(`SELECT 1 WHERE ${confirmationGuard.sql}`).bind(...confirmationGuard.binds).first())return {allowed:false,reason:'restaurant_standard_confirmation_selected'};
+  const guards=[...(approval.managed?[approval.guard]:[]),...(source.restaurant?[source.guard]:[]),...(confirmationManaged?[confirmationGuard]:[])];
   return {allowed:true,approval,source,guard:{sql:guards.map(item=>`(${item.sql})`).join(' AND ')||'1',binds:guards.flatMap(item=>item.binds)}};
 }

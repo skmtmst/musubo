@@ -226,3 +226,18 @@ describe('在庫を直すための案内', () => {
     expect(api.generateInventory).not.toHaveBeenCalled()
   })
 })
+
+
+it('閉店前の在庫も滞在中の席配分として読み、入店できる時刻と区別できる', async () => {
+ api.inventoryDay.mockResolvedValue({data:[
+  {...allocation,id:'lunch',starts_at:'2027-10-01T05:30:00Z',line_capacity:10,total_capacity:20},
+  {...allocation,id:'dinner',starts_at:'2027-10-01T14:30:00Z',line_capacity:10,total_capacity:20},
+ ],allocation:allocationState})
+ render(draw())
+ await screen.findByRole('button',{name:'14:30',exact:true})
+ expect(screen.getByRole('button',{name:'23:30',exact:true})).toBeTruthy()
+ expect(screen.getByText(/席数はその時間帯に滞在するお客さまの配分です/)).toBeTruthy()
+ expect(screen.getByText(/入店できる時刻は、コースの所要時間が営業時間内に収まるかで決まります/)).toBeTruthy()
+ expect(screen.getAllByText('10席').length).toBeGreaterThanOrEqual(2)
+ expect(api.saveScopedInventoryAllocation).not.toHaveBeenCalled()
+})

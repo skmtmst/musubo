@@ -93,13 +93,103 @@ export function hasOpenSlot(slots: RestaurantCustomerSlot[] | undefined): boolea
   return (slots ?? []).some((s) => slotState(s) !== 'full');
 }
 
+export type SeatServicePeriod = 'lunch' | 'dinner';
+
+/** 枠に付いた営業時間の区切り（lunch / dinner）。通し営業や未付与なら null。 */
+export function slotServicePeriod(slot: RestaurantCustomerSlot): SeatServicePeriod | null {
+  const period = (slot as RestaurantCustomerSlot & { servicePeriod?: SeatServicePeriod | null }).servicePeriod;
+  return period === 'lunch' || period === 'dinner' ? period : null;
+}
+
+/** その日の枠にランチ／ディナーの区切りが付いているか。無ければ切り替えを出さない。 */
+export function hasServicePeriodSplit(slots: readonly RestaurantCustomerSlot[]): boolean {
+  return slots.some((s) => slotServicePeriod(s) !== null);
+}
+
+/** 空いたら知らせるに登録できる満席枠（休業・貸切・開始1時間以内を除く）。 */
+export function waitlistEligibleSlots(
+  slots: readonly RestaurantCustomerSlot[] | null | undefined,
+  dayUnavailableReason?: RestaurantUnavailableReason,
+  now: number = Date.now(),
+): RestaurantCustomerSlot[] {
+  if (!slots?.length) return [];
+  if (dayUnavailableReason?.includes('closed') || dayUnavailableReason === 'private_event') return [];
+  return slots.filter(
+    (s) =>
+      !s.available &&
+      (!s.unavailableReason || s.unavailableReason === 'full') &&
+      Date.parse(s.startsAt) > now + 3600000,
+  );
+}
+
+/** 店の枠が15分刻みなど30分より細かい刻みを持つか。 */
+export function isSub30MinuteSlotGrid(slots: readonly RestaurantCustomerSlot[], timeZone: string): boolean {
+  if (slots.length < 2) return false;
+  const sorted = [...slots].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  for (let i = 1; i < sorted.length; i++) {
+    const diff = Date.parse(sorted[i]!.startsAt) - Date.parse(sorted[i - 1]!.startsAt);
+    if (diff > 0 && diff < 30 * 60_000) return true;
+  }
+  let hasHalfHour = false;
+  let hasSubHalfHour = false;
+  for (const s of sorted) {
+    const minute = Number(zonedParts(s.startsAt, timeZone).hm.slice(3, 5));
+    if (minute % 30 === 0) hasHalfHour = true;
+    else hasSubHalfHour = true;
+    if (hasHalfHour && hasSubHalfHour) return true;
+  }
+  return false;
+}
+
+/** 15分刻みの満席枠を30分おきに間引く。選択中の枠は隠さず、全滅する場合は先頭から30分間隔で残す。 */
+export function thinWaitlistSlotsTo30Minutes(
+  slots: readonly RestaurantCustomerSlot[],
+  timeZone: string,
+  keepStartsAt: ReadonlySet<string> = new Set(),
+): RestaurantCustomerSlot[] {
+  if (slots.length <= 1) return [...slots];
+  const sorted = [...slots].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const onHalfHour = sorted.filter((s) => {
+    if (keepStartsAt.has(s.startsAt)) return true;
+    const minute = Number(zonedParts(s.startsAt, timeZone).hm.slice(3, 5));
+    return minute % 30 === 0;
+  });
+  if (onHalfHour.length > 0) return onHalfHour;
+  const spaced: RestaurantCustomerSlot[] = [];
+  let lastMs = -Infinity;
+  for (const s of sorted) {
+    const ms = Date.parse(s.startsAt);
+    if (keepStartsAt.has(s.startsAt) || ms - lastMs >= 30 * 60_000) {
+      spaced.push(s);
+      lastMs = ms;
+    }
+  }
+  return spaced;
+}
+
 /** 空きが無い理由の言葉 (口の unavailableReason)。お店の内部のメモは口が返さない。 */
 export const UNAVAILABLE_LABEL: Record<RestaurantUnavailableReason, string> = {
   temporary_closed: '臨時休業',
   private_event: '貸切',
   regular_closed: '定休日',
   full: '満席',
+  cutoff: '受付終了',
+  party_too_large: 'この人数の受付外',
 };
+
+/** 日付の札の下の短い言葉（2文字）。満席・休み以外の理由を「休み」と見せない。 */
+export function dayMarkFor(reason: RestaurantUnavailableReason | undefined): string | undefined {
+  if (reason === 'cutoff') return '終了';
+  if (reason === 'party_too_large') return '電話';
+  return undefined;
+}
+
+/** 空いている時刻が無い日の説明。受付終了・座れない人数は満席と言わない。 */
+export function noSlotMessage(reason: RestaurantUnavailableReason | undefined, isToday: boolean, guestCount: number): string | null {
+  if (reason === 'cutoff') return `${isToday ? '本日' : 'この日'}のご予約の受付は終了しました。ほかの日を選んでください。`;
+  if (reason === 'party_too_large') return `${guestCount}名さまのご予約は、この画面ではお受けしていません。お手数ですが、お店へお電話でご相談ください。`;
+  return null;
+}
 
 /** 時刻の札の下の言葉。空いていない時刻は理由 (貸切・臨時休業など) があればそれ、無ければ満席。 */
 export function slotLabel(slot: RestaurantCustomerSlot): string {
@@ -263,5 +353,6 @@ export function seatErrorMessage(e: unknown): string {
   if (code === 'self_deadline_passed')
     return '取り消し・変更の締め切りを過ぎました。お店へ直接ご連絡ください。';
   if (code === 'cannot_book') return 'お店のLINEを友だち追加すると予約できます。';
+  if (code === 'course_period_unavailable') return 'このコースは選んだ時刻にはご用意していません。コースか時刻を選び直してください。';
   return '送信できませんでした。時間をおいて、もう一度お試しください。';
 }

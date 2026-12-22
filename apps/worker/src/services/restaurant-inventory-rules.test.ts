@@ -173,3 +173,28 @@ it('ルールの保存で起きた閉鎖へ、先にあった予約の起点を�
  const {listRestaurantCloseTasks}=await import('@line-crm/db');
  expect((await listRestaurantCloseTasks(fixture.db,'store'))[0]).toMatchObject({source:null,triggerReservationId:null,triggerSources:[]});
 });
+
+it.each(['["private"]','[]'])('実枠の貸切卓%sを残席から引き、満席を知らせ解除で再開し、占有席を二重に引かない',async tableIds=>{
+ await saveRestaurantInventoryRules(fixture.db,rules);
+ fixture.raw.exec(`INSERT INTO rt_tables(id,store_id,code,label,seat_type,max_capacity) VALUES('private','store','p','貸切卓','table',4);`);
+ reserve('occupy','confirmed',2,'table');
+ fixture.raw.exec(`INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,start_time,end_time,kind,table_ids_json,periods_json,notify_media,created_by)
+ VALUES('closed','store','2027-10-10','2027-10-10',0,'19:00','20:00','private_event','${tableIds}','[{"startsAt":"2027-10-10T10:00:00.000Z","endsAt":"2027-10-10T11:00:00.000Z"}]',0,'test');`);
+ const env={DB:fixture.db} as Env['Bindings'];
+ await reconcileRestaurantInventory(env,'store');
+ expect(fixture.raw.prepare('SELECT status,reason,remaining_seats FROM rt_channel_close_tasks').all()).toEqual([{status:'close',reason:'full',remaining_seats:0}]);
+ // 休業固有の媒体通知とは別に、在庫ルールの『知らせる』を止めたときは閾値通知も止める。
+ await saveRestaurantInventoryRules(fixture.db,{...rules,notify:false,expectedVersion:1});
+ await reconcileRestaurantInventory(env,'store');
+ expect(fixture.raw.prepare('SELECT status FROM rt_channel_close_tasks').get()).toEqual({status:'reopen'});
+ await saveRestaurantInventoryRules(fixture.db,{...rules,expectedVersion:2});
+ await reconcileRestaurantInventory(env,'store');
+ expect(fixture.raw.prepare('SELECT status FROM rt_channel_close_tasks').get()).toEqual({status:'close'});
+ fixture.raw.exec("UPDATE rt_closures SET archived_at=datetime('now') WHERE id='closed'");
+ await reconcileRestaurantInventory(env,'store');
+ expect(fixture.raw.prepare('SELECT status FROM rt_channel_close_tasks').get()).toEqual({status:'reopen'});
+ // 既存の占有と休業が重なる古い記録でも、その卓の定員は一度だけ差し引く。
+ fixture.raw.exec(`UPDATE rt_closures SET archived_at=NULL,table_ids_json='["table"]' WHERE id='closed'`);
+ await reconcileRestaurantInventory(env,'store');
+ expect(fixture.raw.prepare('SELECT status FROM rt_channel_close_tasks').get()).toEqual({status:'reopen'});
+});
