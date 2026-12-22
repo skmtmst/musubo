@@ -1,5 +1,6 @@
 'use client'
 
+import { notifySaved } from '@/components/shared/toast'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -847,6 +848,8 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
 
   const saveDraft = async () => {
     const id = await save()
+    // 保存できたことを知らせる。
+    if (id) notifySaved('下書きを保存しました')
     if (id && !postId) go({ tab: 'posts', view: 'edit', id })
   }
 

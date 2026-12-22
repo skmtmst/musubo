@@ -24,3 +24,19 @@ it('営業時間の公開契約は確認不能と休業を分けた6状態を必
   expect(schema.required).toContain('hoursStatus');
   expect(schema.properties.hoursStatus.enum).toEqual(['available', 'closed', 'temporarily_closed', 'permanently_closed', 'unavailable', 'unconfigured']);
 });
+it('週の空きは本人認証と重複なし1〜8日を要求し、日ごとの確認不能も説明する',async()=>{
+  const spec=await(await app.request('/openapi.json')).json() as any;
+  const week=spec.paths['/api/liff/restaurant/availability/week'].get;
+  const single=spec.paths['/api/liff/restaurant/availability'].get;
+  for(const name of ['liffId','Authorization','storeId','guestCount'])expect(week.parameters.find((p:any)=>p.name===name)).toEqual(single.parameters.find((p:any)=>p.name===name));
+  expect(week.parameters.find((p:any)=>p.name==='dates')).toMatchObject({in:'query',required:true,style:'form',explode:false,schema:{type:'array',minItems:1,maxItems:8,uniqueItems:true,items:{type:'string',format:'date'}}});
+  expect(week.parameters.find((p:any)=>p.name==='courseId')).toMatchObject({required:false});
+  const days=week.responses['200'].content['application/json'].schema.properties.data;
+  expect(days).toMatchObject({type:'array',minItems:1,maxItems:8});
+  expect(week.responses['429'].headers).toHaveProperty('Retry-After');
+  expect(days.items.oneOf).toEqual(expect.arrayContaining([
+    single.responses['200'].content['application/json'].schema.properties.data,
+    {type:'null'},
+    {type:'object',required:['error'],properties:{error:{const:'unavailable'}}},
+  ]));
+});

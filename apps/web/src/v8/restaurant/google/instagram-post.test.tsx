@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { InstagramConnectionStatus } from '@line-crm/shared'
 import type { GooglePost, GooglePostInstagram, GooglePostListData } from '@/lib/restaurant-google-api'
 import { PostConfirm, PostEditor, PostsBoard } from './posts'
+import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 
 const fixture = vi.hoisted(() => ({
   posts: vi.fn(),
@@ -109,7 +110,7 @@ function connection(state: InstagramConnectionStatus['state']) {
   return Promise.resolve({ success: true as const, data: { state, replyEnabled: false as const } })
 }
 
-afterEach(() => {
+afterEach(() => { clearToastsForTest();
   cleanup()
   vi.resetAllMocks()
   vi.unstubAllGlobals()
@@ -383,6 +384,14 @@ describe('投稿の複数枚（2枚目からは Instagram にだけ出す）', (
     fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
     await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
     expect(sentPayload()).toMatchObject({ mediaId: 'media-1', instagram: { mediaId: 'media-1', extraMedia: [{ mediaId: 'media-3', originalMediaId: 'media-3-original' }] } })
+  })
+
+  it('下書きを保存したら「下書きを保存しました」と知らせる（12/21 健太の2回目の点検 R10）', async () => {
+    render(<ToastHost />)
+    await openDraft()
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
+    await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
+    expect(await screen.findByText('下書きを保存しました')).toBeTruthy()
   })
 
   it('1枚目を外すと、2枚目が1枚目（Google と Instagram）になる', async () => {
