@@ -30,6 +30,9 @@ export type BroadcastMessageType =
   | 'coupon';
 
 export interface Broadcast {
+  correction_of_broadcast_id?: string | null;
+  sender_id?: string | null;
+  sender_snapshot_json?: string | null;
   hq_run_id?: string | null;
   id: string;
   title: string;
@@ -227,6 +230,7 @@ export async function getBroadcastById(
   return db
     .prepare(
       `SELECT b.*,
+       (SELECT COUNT(*) FROM broadcasts corrected WHERE corrected.correction_of_broadcast_id=b.id AND corrected.status='sent') AS correction_count,
        (SELECT purpose FROM broadcast_execution_contexts x WHERE x.broadcast_id=b.id) AS purpose,
        (SELECT execution_mode FROM broadcast_execution_contexts x WHERE x.broadcast_id=b.id) AS execution_mode,
        (SELECT created_via FROM broadcast_execution_contexts x WHERE x.broadcast_id=b.id) AS created_via,
@@ -244,6 +248,8 @@ WHERE b.id = ?`,
 }
 
 export interface CreateBroadcastInput {
+  senderId?: string | null;
+  senderSnapshotJson?: string | null;
   id?: string;
   title: string;
   messageType: BroadcastMessageType;
@@ -312,8 +318,8 @@ export async function createBroadcast(
   const insert = db
     .prepare(
       `INSERT INTO broadcasts
-         (id, title, message_type, message_content, message_bubbles_json, target_type, target_tag_id, status, scheduled_at, sent_at, total_count, success_count, account_ids, dedup_priority, track_links, line_account_id, alt_text, stealth_spread_minutes, segment_conditions, folder_id, measure_opens, internal_memo, draft_step, draft_payload_json, message_options_json, after_action_version_id, common_var_snapshot, common_var_snapshot_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, title, message_type, message_content, message_bubbles_json, target_type, target_tag_id, status, scheduled_at, sent_at, total_count, success_count, account_ids, dedup_priority, track_links, line_account_id, alt_text, stealth_spread_minutes, segment_conditions, folder_id, measure_opens, internal_memo, draft_step, draft_payload_json, message_options_json, after_action_version_id, common_var_snapshot, common_var_snapshot_at, created_at, sender_id, sender_snapshot_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -343,6 +349,8 @@ export async function createBroadcast(
       pin?.snapshot ?? null,
       pin?.executionAt ?? null,
       now,
+      input.senderId ?? null,
+      input.senderSnapshotJson ?? null,
     );
   if (pin) await db.batch([pin.guard, insert]);
   else await insert.run();
@@ -355,6 +363,8 @@ export async function createBroadcast(
 export type UpdateBroadcastInput = Partial<
   Pick<
     Broadcast,
+    | 'sender_id'
+    | 'sender_snapshot_json'
     | 'title'
     | 'message_type'
     | 'message_content'
@@ -396,6 +406,9 @@ export async function updateBroadcast(
   const fields: string[] = [];
   const values: unknown[] = [];
 
+  for (const key of ['sender_id','sender_snapshot_json'] as const) {
+    if(updates[key]!==undefined){fields.push(`${key} = ?`);values.push(updates[key]);}
+  }
   if (updates.title !== undefined) {
     fields.push('title = ?');
     values.push(updates.title);

@@ -97,7 +97,7 @@ export async function googlePermissions(c: Context<Env>) {
   const staff = c.get('staff');
   return {
     canManageConnection: await canManageGoogleConnection(c),
-    canPublishReply: staff?.role === 'owner' || staff?.role === 'admin',
+    canPublishReply: (staff?.role === 'owner' || staff?.role === 'admin') && !staff.readOnly,
   };
 }
 
@@ -275,6 +275,9 @@ async function ensureStoreForGoogle(c: Context<Env>): Promise<StoreContext | nul
     .bind(lineAccountId, DEFAULT_TENANT_ID, tenantId)
     .first<{ id: string; name: string }>();
   if (!lineAccount) return null;
+  if (c.get('staff')?.readOnly) {
+    return { id: '', name: lineAccount.name, organizationId: '', lineAccountId: lineAccount.id };
+  }
 
   let organization = await db
     .prepare('SELECT id FROM rt_organizations WHERE tenant_id = ? LIMIT 1')

@@ -690,7 +690,7 @@
 }
 
 .cropSpin {
-  animation: cropSpin 1s linear infinite;
+  animation: cropSpin var(--motion-spin) linear infinite;
 }
 
 @keyframes cropSpin {

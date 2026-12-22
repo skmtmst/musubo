@@ -41,6 +41,7 @@ type MediaLink = { code: string; name: string; loginUrl: string | null; closeOnB
 
 const WEEK = ['日', '月', '火', '水', '木', '金', '土']
 const UPCOMING_LIMIT = 6
+const EMPTY_RESERVATIONS: RestaurantReservation[] = []
 
 /** Google の特別営業時間に、その記録の日が全部「休み」で入っているか。 */
 function inGoogle(closure: RestaurantClosure, special: GoogleSpecialDay[]): boolean {
@@ -531,7 +532,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
           timezone={timezone}
           today={today}
           tables={tables}
-          reservations={reservations ?? []}
+          reservations={reservations ?? EMPTY_RESERVATIONS}
           media={closeMedia}
           mediaStatus={mediaStatus}
           canGoogle={canGoogle && special !== 'none'}

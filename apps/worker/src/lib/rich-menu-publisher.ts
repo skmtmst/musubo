@@ -1,3 +1,4 @@
+import { HQ_MEDIA_PREVIEW_NOT_DELIVERABLE_MESSAGE, hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { tracedFetch as fetch, logger } from '@line-crm/shared/server';
 // Rich menu publish flow — D1 ドラフトを LINE Messaging API に冪等に反映する。
 //
@@ -474,6 +475,10 @@ function validateAreaByIntent(area: AreaInput, prefix: string, group: GroupInput
 }
 
 export function validateRichMenuGroupForPublish(group: GroupInput): void {
+  // 予約済みの写し・期間後の復元も、LINEのメニューを作る前に止める。
+  if (hqMediaPreviewUrls(group.pages).length) {
+    throw new RichMenuValidationError(HQ_MEDIA_PREVIEW_NOT_DELIVERABLE_MESSAGE);
+  }
   // O(公開前の確認): ページは10まで。11以上は保存口でも止めるが、
   // 予約スナップショットの復元値にも掛かるよう公開前にも見る。
   if (group.pages.length > RICH_MENU_MAX_PAGES) {

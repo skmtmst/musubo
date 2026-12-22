@@ -424,3 +424,8 @@ describe('EmergencyControlV8 を現役の画面から操作する', () => {
   })
 
 })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

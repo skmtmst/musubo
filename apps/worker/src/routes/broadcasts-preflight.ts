@@ -1,3 +1,6 @@
+import { broadcastAudienceCounts } from '../services/gap-send-preview.js';
+import { selectedBroadcastSender } from '../services/broadcast-sender.js';
+import { GapError } from '../services/gap-common.js';
 import { deliveryLimitFromOptions, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { validateAfterActionVersion } from './broadcast-after-action-validation.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -16,11 +19,12 @@ import { hasStaffPermission } from '../middleware/role-guard.js';
 import { buildWarnings, hasRecentSimilarBroadcast, previewAudience } from '../features/broadcasts/broadcast-preflight/index.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { fetchQuotaDetails } from '../features/broadcasts/broadcast-quota-guard/index.js';
-import { ACCOUNT_ACCESS_ERROR, STANDARD_CONDITION_AXES, BROADCAST_ONLY_CONDITION_AXES, CreateBroadcastBody, UUID_PATTERN, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, rejectIfAudienceUnusable, sameCreateRequest, serializeBroadcast, recordLifecycle } from './broadcasts-definition.js';
+import { canAccessBroadcast, ACCOUNT_ACCESS_ERROR, STANDARD_CONDITION_AXES, BROADCAST_ONLY_CONDITION_AXES, CreateBroadcastBody, UUID_PATTERN, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, rejectIfAudienceUnusable, sameCreateRequest, serializeBroadcast, recordLifecycle } from './broadcasts-definition.js';
 import type { Context } from 'hono';
 
 export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/broadcasts/preflight">) => {
   const body = await c.req.json<{
+    broadcastId?: string;
     targetType?: unknown;
     targetTagId?: unknown;
     lineAccountId?: unknown;
@@ -68,6 +72,11 @@ export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/bro
     accountIds: Array.isArray(body.accountIds) ? body.accountIds.map(String) : undefined,
     segmentConditions,
   });
+  if(body.broadcastId){
+    const stored=await getBroadcastById(c.env.DB,body.broadcastId);
+    if(!stored||stored.line_account_id!==body.lineAccountId||!await canAccessBroadcast(c.env.DB,c.get('staff'),stored))return c.json({success:false,error:'not_found'},404);
+    if(stored.correction_of_broadcast_id){const fixed=await broadcastAudienceCounts(c.env.DB,stored);preview.sendable=fixed.recipients;preview.exclusions={blocked:fixed.excluded.blocked,hidden:fixed.excluded.hidden,missingDestination:fixed.excluded.missingDestination,duplicate:0,paused:fixed.excluded.optedOut,total:Object.values(fixed.excluded).reduce((sum,value)=>sum+value,0)};}
+  }
   const audience = { total: preview.sendable, hiddenExcluded: preview.exclusions.hidden, consentExcluded: preview.exclusions.paused };
 
   // 同じ本文の配信が直近にあるかは、本文が渡されたときだけ見る。
@@ -338,10 +347,14 @@ export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">)
     }
   }
 
+  if(targetType==='multi-account-dedup'&&body.senderId)return c.json({success:false,error:'sender_requires_single_account'},400);
+  let selectedSender;
+  try{selectedSender=await selectedBroadcastSender(c,body.lineAccountId,body.senderId);}catch(e){if(e instanceof GapError)return c.json({success:false,error:e.code},e.status);throw e;}
   let broadcast: DbBroadcast;
   try {
     broadcast = await createBroadcast(c.env.DB, {
       id: newBroadcastId,
+      ...selectedSender,
       title,
       stealthSpreadMinutes: body.stealthSpreadMinutes ?? 0,
       messageType,

@@ -562,3 +562,8 @@ describe('飲食の新着予約が数える範囲', () => {
     expect(screen.getByText('未確認の新着予約はありません')).toBeTruthy()
   })
 })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

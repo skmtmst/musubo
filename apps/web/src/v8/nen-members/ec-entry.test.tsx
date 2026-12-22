@@ -3,7 +3,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
-import type { MemberTab } from './parts'
+import type { LoadStatus, MemberTab } from './parts'
 
 const state = vi.hoisted(() => ({
   get: vi.fn(),
@@ -28,8 +28,8 @@ vi.mock('./ranks', () => ({ default: () => <p>ランクの設定</p> }))
 vi.mock('./lifetime', () => ({ default: () => <p>節目の設定</p> }))
 import MembersV8 from './members'
 
-const props = (accountId: string | null = 'account-a', tab: MemberTab = 'members') => ({
-  accountId, tab, status: 'ready' as const, settings: null,
+const props = (accountId: string | null = 'account-a', tab: MemberTab = 'members', status: LoadStatus = 'ready') => ({
+  accountId, tab, status, settings: null,
   onRetry: vi.fn(), onSaved: vi.fn(), onChangeTab: vi.fn(),
 })
 const tabs = () => within(screen.getByRole('tablist', { name: '会員の切り替え' }))
@@ -114,4 +114,12 @@ it.each(['viewer', 'staff'])('ECの入口に新しい役割の制限を加えな
   render(<MembersV8 {...props()} />)
   await ready()
   expect(tabs().getByRole('tab', { name: 'ECとの照合' }).getAttribute('href')).toBe('/ec-commerce/identity-candidates')
+})
+
+it.each(['forbidden', 'error', 'loading'] as const)('会員機能が利用不可または未取得の状態（%s）ではECとの照合を出さない', async status => {
+  state.get.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true } })
+  render(<MembersV8 {...props('account-a', 'members', status)} />)
+  await ready()
+  expect(screen.queryByRole('tablist', { name: '会員の切り替え' })).toBeNull()
+  expect(screen.queryByText('ECとの照合')).toBeNull()
 })

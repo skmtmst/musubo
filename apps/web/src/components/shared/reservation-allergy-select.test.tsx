@@ -70,7 +70,7 @@ it('LINE未連携は標準候補を使い共有候補への追加を案内する
 it('閲覧のみは選択も候補追加もできない',()=>{
   render(<Form role="viewer"/>)
   expect(screen.queryByRole('combobox')).toBeNull()
-  expect(screen.getByDisplayValue('なし')).toBeTruthy()
+  expect(screen.getByDisplayValue('未設定')).toBeTruthy()
   expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
 })
 
@@ -213,7 +213,7 @@ it('LINE未連携のスタッフも予約固有のその他は記録でき、共
   render(<ReservationAllergySelect accountId={null} role="staff" values={[]} onChange={change} />)
   const box = screen.getByRole('combobox', { name: 'アレルギー' })
   fireEvent.focus(box)
-  expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(8)
+  expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(9)
   fireEvent.change(box, { target: { value: 'キウイ' } })
   const button = screen.getByRole('button', { name: '「その他：キウイ」として追加' })
   expect(button).toHaveProperty('disabled', false)
@@ -233,3 +233,13 @@ it('スタッフの予約固有のその他も描画前の連打で重複しな�
   })
   expect(change).toHaveBeenCalledExactlyOnceWith([{ kind: 'other', value: 'キウイ' }])
 })
+
+it('確認済みのなしは未設定と分け、共有候補へ保存しない',async()=>{
+ render(<Form role="owner"/>);await createOther('無し');
+ await waitFor(()=>expect(document.querySelector('output')?.textContent).toBe('[{"kind":"option","value":"なし"}]'));
+ expect(settings.saveAllergyOptions).not.toHaveBeenCalled();
+});
+it('読み取り表示でも確認済みのなしと未設定を区別する',()=>{
+ render(<ReservationAllergySelect role="viewer" values={[{kind:'other',value:'無し'}]} onChange={vi.fn()}/>);
+ expect(screen.getByDisplayValue('なし（確認済み）')).toBeTruthy();
+});

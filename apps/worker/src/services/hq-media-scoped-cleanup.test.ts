@@ -27,10 +27,10 @@ it('DBの正本の統括テンプレート旧版が原本を使えば保護す�
 it('公開台帳がなくてもpublic_urlがある原本は保護する',async()=>{
  t.raw.exec("UPDATE media SET public_url='https://example.test/existing' WHERE id='original'");expect(await run()).toBe('held');expect(bucket.delete).not.toHaveBeenCalled();
 });
-it('privateの保存途中の予約実体は定期処理の削除対象にしない',async()=>{
+it('privateの保存途中の予約実体は発見後すぐには削除しない',async()=>{
  t.raw.exec("DELETE FROM hq_media_trash;INSERT INTO hq_media_storage_reservations(id,tenant_id,r2_key,size_bytes,expires_at,last_error) VALUES('orphan','scoped','private/hq-media/scoped/orphan.png',10,'2000-01-01','PURGE_DEFERRED')");
- await runHqMediaMaintenance({DB:t.db,IMAGES:bucket},{now});
- expect(t.raw.prepare("SELECT 1 FROM hq_media_cleanup_jobs WHERE kind='reservation'").get()).toBeUndefined();expect(bucket.delete).not.toHaveBeenCalled();
+ await runHqMediaMaintenance({DB:t.db,IMAGES:bucket},{now:new Date()});
+ expect(t.raw.prepare("SELECT 1 FROM hq_media_cleanup_jobs WHERE kind='reservation'").get()).toBeDefined();expect(bucket.delete).not.toHaveBeenCalled();
 });
 it('コピーが原本と同じID/鍵なら配布受領票を除外しない',async()=>{
  t.raw.exec("INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret) VALUES('shop','scoped','channel','fixture','','');INSERT INTO hq_media_deliveries(hq_media_id,line_account_id,media_id) VALUES('hqm-original','shop','original')");

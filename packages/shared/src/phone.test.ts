@@ -22,4 +22,9 @@ describe('国内電話番号の入力と読取り', () => {
     expect(maskPhone('invalid private text')).toBe('****');
     expect(maskPhone(null)).toBe('');
   });
+  it('すでに伏せ字の国内電話番号を重ねて伏せても****へ潰さない', () => {
+    expect(maskPhone('090-****-5678')).toBe('090-****-5678');
+    expect(maskPhone('03-****-5678')).toBe('03-****-5678');
+    expect(maskPhone(' 000-****-0000 ')).toBe('000-****-0000');
+  });
 });

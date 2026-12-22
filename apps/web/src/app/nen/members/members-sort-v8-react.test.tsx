@@ -9,6 +9,7 @@ import type { NenMemberListData, NenRankSettingsData } from '@/lib/nen-ranks-api
 import MembersPageV8 from '@/v8/nen-members/members'
 
 const calls = vi.hoisted(() => ({ members: vi.fn() }))
+vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ status: 'ready', stale: false, data: { style: 'ec', styleSelected: true } }) }))
 vi.mock('@/lib/nen-ranks-api', () => ({ nenRanksApi: { members: calls.members } }))
 vi.mock('@/lib/api', () => ({ ApiError: class extends Error { status?: number } }))
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => null, canManageRole: () => true, useStaffIdentity: () => ({ id: 'test-staff' }) }))

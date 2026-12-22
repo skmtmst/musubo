@@ -1,3 +1,4 @@
+import { canonicalAllergyOptions } from '@line-crm/shared';
 import {accountCustomerLook} from '../services/customer-look.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
 import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
@@ -19,6 +20,7 @@ import { dbFor } from '../services/db-router.js';
 import { type LineTokenIssueFailure } from '../services/token-refresh.js';
 import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
+import { sanitizeRestaurantReservationRow } from './restaurant-privacy.js';
 
 export const RESTAURANT_TERMS_DOCUMENT_KEY = 'musubo-terms';
 export const RESTAURANT_TERMS_DOCUMENT_VERSION = 'v0.1-draft';
@@ -54,6 +56,7 @@ export function authenticatedTenantId(c: Context<Env>): string {
 
 export /** 1人の認証済み担当者は1つの飲食店組織に所属する。複数所属は権限モデルが定義されるまで扱わない。 */
 async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext | null> {
+  const staffTenant = authenticatedTenantId(c);
   const scopedAccountId = c.get('restaurantScopedAccountId');
   if (scopedAccountId) {
     const ownedStore = await dbFor(c.env).prepare(`SELECT
@@ -61,35 +64,41 @@ async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext
       FROM rt_stores s JOIN rt_organizations o ON o.id = s.organization_id
       LEFT JOIN tenants t ON t.id = o.tenant_id
       WHERE s.line_account_id = ? AND COALESCE(o.tenant_id, ?) = ?
-      LIMIT 1`).bind(scopedAccountId, DEFAULT_TENANT_ID, authenticatedTenantId(c))
+      LIMIT 1`).bind(scopedAccountId, DEFAULT_TENANT_ID, staffTenant)
       .first<OrganizationRow & { scoped_store_id: string }>();
     return ownedStore ? { ...ownedStore, scopedStoreId: ownedStore.scoped_store_id } : null;
   }
+
+  const id = accountId(c);
+  if (id) {
+    // 店舗自身の LINE アカウント一致を優先し、店舗に紐付かない統括代表アカウントのときだけ組織全体を使う。
+    // ?tenant_id が併記されていても account_id の店舗スコープを優先する。
+    const found = await dbFor(c.env).prepare(`SELECT * FROM (
+        SELECT 0 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, s.id AS scoped_store_id
+        FROM rt_stores s
+        JOIN rt_organizations o ON o.id = s.organization_id
+        LEFT JOIN tenants t ON t.id = o.tenant_id
+        WHERE s.line_account_id = ? AND COALESCE(o.tenant_id, ?) = ?
+        UNION ALL
+        SELECT 1 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, NULL AS scoped_store_id
+        FROM rt_organizations o
+        LEFT JOIN tenants t ON t.id = o.tenant_id
+        WHERE o.account_id = ? AND COALESCE(o.tenant_id, ?) = ?
+      ) ORDER BY priority LIMIT 1`)
+      .bind(id, DEFAULT_TENANT_ID, staffTenant, id, DEFAULT_TENANT_ID, staffTenant)
+      .first<OrganizationRow & { priority: number; scoped_store_id: string | null }>();
+    if (!found) return null;
+    const { priority, scoped_store_id, ...organization } = found;
+    return priority === 0
+      ? { ...organization, scopedStoreId: scoped_store_id }
+      : { ...organization, scopedStoreId: null };
+  }
+
   const requestedTenant = tenantId(c);
   if (requestedTenant) {
     return organizationByTenantId(c, requestedTenant);
   }
-
-  const id = accountId(c);
-  if (!id) return null;
-  // アカウントIDで直接持つ組織を先に、無ければ店舗のつながる組織を使う。2つの読み取りを1回の往復にまとめる。
-  const found = await dbFor(c.env).prepare(`SELECT * FROM (
-      SELECT 0 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, NULL AS scoped_store_id
-      FROM rt_organizations o
-      LEFT JOIN tenants t ON t.id = o.tenant_id
-      WHERE o.account_id = ?
-      UNION ALL
-      SELECT 1 AS priority, o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, s.id AS scoped_store_id
-      FROM rt_stores s
-      JOIN rt_organizations o ON o.id = s.organization_id
-      LEFT JOIN tenants t ON t.id = o.tenant_id
-      WHERE s.line_account_id = ?
-    ) ORDER BY priority LIMIT 1`).bind(id, id).first<OrganizationRow & { priority: number; scoped_store_id: string | null }>();
-  if (!found) return null;
-  const { priority, scoped_store_id, ...organization } = found;
-  return priority === 0
-    ? { ...organization, scopedStoreId: null }
-    : { ...organization, scopedStoreId: scoped_store_id };
+  return null;
 }
 
 export /** 必要な書込時だけ実組織を作る。同時要求は統括と account_id の一意制約へ収束させ、INSERT 後の SELECT で勝者を取得する。 */
@@ -144,15 +153,21 @@ async function readSelectedRestaurantStore(
   const tokenHash = await adminSessionTokenHashFromRequest(c);
   if (!tokenHash) return null;
   const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
-  return dbFor(c.env).prepare(`SELECT s.id, s.organization_id, s.name
-    FROM admin_sessions session
-    JOIN rt_stores s ON s.id = session.selected_restaurant_store_id
-    WHERE session.token_hash = ?
-      AND session.expires_at > ?
-      AND s.organization_id = ?
-      AND (? IS NULL OR s.line_account_id = ?)
-    LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId, scopedAccountId, scopedAccountId)
-    .first<SelectedRestaurantStore>();
+  const [row, scope] = await Promise.all([
+    dbFor(c.env).prepare(`SELECT s.id, s.organization_id, s.name, s.line_account_id
+      FROM admin_sessions session
+      JOIN rt_stores s ON s.id = session.selected_restaurant_store_id
+      WHERE session.token_hash = ?
+        AND session.expires_at > ?
+        AND s.organization_id = ?
+        AND (? IS NULL OR s.line_account_id = ?)
+      LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId, scopedAccountId, scopedAccountId)
+      .first<SelectedRestaurantStore & { line_account_id: string | null }>(),
+    getVisibleLineAccountScope(dbFor(c.env), c.get('staff')),
+  ]);
+  if (!row) return null;
+  const allowed = row.line_account_id ? scope.ids.includes(row.line_account_id) : !scope.isAccountScoped;
+  return allowed ? { id: row.id, organization_id: row.organization_id, name: row.name } : null;
 }
 
 export async function organizationFor(
@@ -240,11 +255,12 @@ export function lineConnectionMessage(reason: LineTokenIssueFailure): string {
 
 export async function acquireLock(db: D1Database, key: string, owner: string): Promise<boolean> {
   const expires = new Date(Date.now() + 10_000).toISOString();
-  await db.prepare(`INSERT INTO rt_resource_locks (resource_key, owner_token, expires_at)
+  const lock=db.prepare(`INSERT INTO rt_resource_locks (resource_key, owner_token, expires_at)
     VALUES (?, ?, ?)
     ON CONFLICT(resource_key) DO UPDATE SET owner_token = excluded.owner_token, expires_at = excluded.expires_at, created_at = datetime('now')
-    WHERE datetime(rt_resource_locks.expires_at) <= datetime('now')`).bind(key, owner, expires).run();
-  const held = await db.prepare('SELECT owner_token FROM rt_resource_locks WHERE resource_key = ?').bind(key).first<{ owner_token: string }>();
+    WHERE datetime(rt_resource_locks.expires_at) <= datetime('now')`).bind(key, owner, expires);
+  const result=await db.batch<{owner_token:string}>([lock,db.prepare('SELECT owner_token FROM rt_resource_locks WHERE resource_key = ?').bind(key)]);
+  const held=result[1].results[0];
   return held?.owner_token === owner;
 }
 
@@ -286,49 +302,6 @@ async function overlappingReservationExists(
   return Boolean(row);
 }
 
-export type ReservationSlotState = { starts_at: string; guest_count: number; status: string };
-
-export /** 予約の新旧状態に合わせて時間帯在庫の予約済数を動かす。 */
-async function applyReservationInventoryChange(
-  db: D1Database,
-  storeId: string,
-  old: ReservationSlotState | null,
-  next: ReservationSlotState | null,
-): Promise<void> {
-  const wasActive = old ? reservationSlotActive(old.status) : false;
-  const isActive = next ? reservationSlotActive(next.status) : false;
-  if (!old && next && isActive) {
-    await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-    return;
-  }
-  if (!old || !next) return;
-  if (wasActive && !isActive) {
-    await adjustInventoryReservedCount(db, storeId, old.starts_at, -old.guest_count);
-  } else if (!wasActive && isActive) {
-    await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-  } else if (wasActive && isActive) {
-    if (old.starts_at === next.starts_at) {
-      await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count - old.guest_count);
-    } else {
-      await adjustInventoryReservedCount(db, storeId, old.starts_at, -old.guest_count);
-      await adjustInventoryReservedCount(db, storeId, next.starts_at, next.guest_count);
-    }
-  }
-}
-
-export /** 時間帯在庫の予約済数を人数分だけ動かす。枠が無ければ何もしない。 */
-async function adjustInventoryReservedCount(
-  db: D1Database,
-  storeId: string,
-  startsAt: string,
-  guestDelta: number,
-): Promise<void> {
-  // 予約そのものを正本にし、取消・枠をまたぐ滞在・再送で二重加算しない。
-  await db.prepare(`UPDATE rt_inventory_slots SET reserved_count = COALESCE((SELECT SUM(r.guest_count)
-    FROM rt_reservations r WHERE r.store_id = rt_inventory_slots.store_id AND r.status NOT IN ('cancelled', 'no_show') AND r.departed_at IS NULL
-      AND datetime(r.starts_at) < datetime(rt_inventory_slots.starts_at, '+' || rt_inventory_slots.slot_minutes || ' minutes')
-      AND datetime(r.ends_at) > datetime(rt_inventory_slots.starts_at)), 0) WHERE store_id = ?`).bind(storeId).run();
-}
 
 /**
  * 席の空き待ちの登録の共通処理。
@@ -428,6 +401,7 @@ async function storeInOrganization(
   organizationId: string,
   storeId: string,
 ): Promise<{ id: string; timezone: string } | null> {
+  if (!await storeBelongsTo(c, organizationId, storeId)) return null;
   const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   const row = await dbFor(c.env).prepare(
     `SELECT id, timezone FROM rt_stores WHERE id = ? AND organization_id = ? AND status != 'archived'
@@ -441,18 +415,20 @@ async function attendance(c:Context<Env>,legacy?:'visit'|'undo_visit') {
  if(!hasOrganizationSelector(c))return requiredAccount(c);
  const org=await organizationFor(c);if(!org)return c.json({success:false,error:'飲食店テスト組織がありません'},404);
  const id=c.req.param('id');if(!id)return c.json({success:false,error:'予約が見つかりません'},404);
- const r=await dbFor(c.env).prepare(`SELECT r.store_id FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE r.id=? AND s.organization_id=? AND (? IS NULL OR s.id=?)`).bind(id,org.id,org.scopedStoreId,org.scopedStoreId).first<{store_id:string}>();
+ const r=await dbFor(c.env).prepare(`SELECT r.store_id FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id WHERE r.id=? AND s.organization_id=?`).bind(id,org.id).first<{store_id:string}>();
  if(!r)return c.json({success:false,error:'予約が見つかりません'},404);
+ if((org.scopedStoreId && r.store_id!==org.scopedStoreId) || !await storeBelongsTo(c,org.id,r.store_id))return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
  const body=legacy==='undo_visit'?{action:'undo_visit',expectedVersion:Number(c.req.query('expectedVersion')),requestId:c.req.query('requestId')}:await c.req.json<Record<string,unknown>>();
  const input={...body,action:legacy==='visit'?body.kind:body.action} as unknown as AttendanceInput;
  try {
   const data=await setRestaurantAttendance(dbFor(c.env,r.store_id),id,r.store_id,input,c.get('staff')?.id??null,c.get('staff')?.name??null);
-  await processVisitStampQueue(c.env);
+  await processVisitStampQueue(c.env,{visitId:id});
   const mark=await dbFor(c.env,r.store_id).prepare('SELECT * FROM rt_seat_visit_marks WHERE reservation_id=? AND undone_at IS NULL ORDER BY marked_at DESC,rowid DESC LIMIT 1').bind(id).first();
   const stamped=await dbFor(c.env,r.store_id).prepare("SELECT SUM(delta) AS count FROM visit_stamp_entries WHERE visit_key=? AND kind IN('visit','reverse','restore')").bind('restaurant:'+id).first<{count:number|null}>();
+  c.set('restaurantMutationStore',r.store_id);
   const stamp={status:stamped?.count?'recorded':'pending_or_unavailable',count:stamped?.count??0};
-  return c.json({success:true,data:{...data as object,visit_mark:mark,stamp}});
- }catch(e){if(e instanceof StampError){const error=e.message==='approval_required'?'承認してから無断にしてください':e.message==='already_arrived'?'来店済みの予約は無断にできません':e.message;return inputError(c,{success:false,error,code:e.message,fields:e.fields},e.status);}throw e;}
+  return c.json({success:true,data:sanitizeRestaurantReservationRow(c,{...data as Record<string,unknown>,visit_mark:mark,stamp})});
+ }catch(e){if(String(e).includes('restaurant_payment_operation_required')) return c.json({success:false,error:'予約金のお支払いから取消・無断の処理をしてください',code:'restaurant_payment_operation_required'},409);if(e instanceof StampError){const error=e.message==='approval_required'?'承認してから無断にしてください':e.message==='already_arrived'?'来店済みの予約は無断にできません':e.message;return inputError(c,{success:false,error,code:e.message,fields:e.fields},e.status);}throw e;}
 }
 
 export const updateRestaurantMenu = async (c: Context<Env>) => {
@@ -464,6 +440,9 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
     .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
     .first<{ store_id: string; kind: string; name: string; price: number; allergens_json: string; service_periods_json: string; status: string; description: string | null; image_media_id: string | null; duration_minutes: number | null }>();
   if (!current) return c.json({ success: false, error: 'メニューが見つかりません' }, 404);
+  if (!await storeBelongsTo(c, organization.id, current.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   const body = await c.req.json<{ kind?: string; name?: string; price?: number; allergens?: string[]; servicePeriods?: string[]; status?: string; effectiveAt?: string | null; description?: string | null; imageMediaId?: string | null; photos?: unknown; durationMinutes?: number | null; expectedVersion?: number }>();
   if (body.expectedVersion !== undefined && (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1)) return inputError(c, { success: false, error: "確認した版が正しくありません" }, 400, ["expectedVersion"]);
   const kind = body.kind === undefined ? current.kind : body.kind;
@@ -494,7 +473,7 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
     WHERE menu_id = ? AND store_id = ? AND status = 'approved' LIMIT 1`)
     .bind(c.req.param('id'), current.store_id).first<{ id: string; approval_id: string }>() : null;
   const writes = [db.prepare(`UPDATE rt_menu_items SET confirmation_revision = confirmation_revision + 1, kind = ?, name = ?, duration_minutes = ?, allergens_json = ?, service_periods_json = ?, status = ?, description = CASE WHEN ? THEN ? ELSE description END, image_media_id = CASE WHEN ? THEN ? ELSE image_media_id END, photo_gallery_json = CASE WHEN ? THEN ? ELSE photo_gallery_json END, updated_at = datetime('now') WHERE id = ? AND store_id = ? AND (? IS NULL OR confirmation_revision = ?)` )
-    .bind(kind, name.trim(), kind === 'course' ? (body.durationMinutes === undefined ? current.duration_minutes : body.durationMinutes) : null, body.allergens === undefined ? current.allergens_json : JSON.stringify(body.allergens), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, body.description !== undefined ? 1 : 0, body.description?.trim() || null, Number(body.imageMediaId !== undefined || body.photos !== undefined), cover, Number(galleryChanged), body.photos === undefined ? null : JSON.stringify(photos), c.req.param('id'), current.store_id, body.expectedVersion ?? null, body.expectedVersion ?? null)];
+    .bind(kind, name.trim(), kind === 'course' ? (body.durationMinutes === undefined ? current.duration_minutes : body.durationMinutes) : null, body.allergens === undefined ? current.allergens_json : JSON.stringify(canonicalAllergyOptions(body.allergens)), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, body.description !== undefined ? 1 : 0, body.description?.trim() || null, Number(body.imageMediaId !== undefined || body.photos !== undefined), cover, Number(galleryChanged), body.photos === undefined ? null : JSON.stringify(photos), c.req.param('id'), current.store_id, body.expectedVersion ?? null, body.expectedVersion ?? null)];
   if (body.expectedVersion !== undefined) writes.push(db.prepare("SELECT json(CASE WHEN changes() = 1 THEN '{}' ELSE 'menu_confirmation_conflict' END)"));
   if (approvalId) {
     const requester = c.get('staff')?.id || '管理者';

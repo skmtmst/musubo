@@ -222,3 +222,12 @@ it('媒体の確認で実際の店とLINEを表示し、アカウント切替で
   expect(next.queryByText('現在の店')).toBeNull()
   expect(net.save).not.toHaveBeenCalled()
 })
+
+
+it('設定対象の店が確定していれば未選択とは案内せず、全体の表示店舗は勝手に変更しない', async () => {
+ render(<BookingMedia />)
+ await screen.findByText('人工媒体')
+ expect(screen.queryByText(/管理画面の表示店舗はまだ選ばれていません/)).toBeNull()
+ expect(screen.getByText(/この画面では「現在の店」の設定を表示しています/)).toBeTruthy()
+ expect(net.select).not.toHaveBeenCalled()
+})

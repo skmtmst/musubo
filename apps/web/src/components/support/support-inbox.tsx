@@ -7,7 +7,7 @@ import Notice from '@/components/shared/notice'
 import ListToolbar from '@/components/shared/list-toolbar'
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import StatusBadge from '@/components/shared/status-badge'
-import StatusPill, { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
+import { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
 
 import ListState from '@/components/shared/list-state'
 import { ApiError, fetchApi } from '@/lib/api'
@@ -362,7 +362,7 @@ export default function SupportInbox({ channel = 'email' }: { channel?: Channel 
                   </div>
                   <div className="shrink-0 text-right">
                     <p className={`text-micro font-semibold ${isStaleUnresolved(item) ? 'text-status-warn-deep' : 'text-ink-faint'}`}>{elapsed(item.lastIncomingAt)}</p>
-                    {<div className="mt-1"><StatusPill tone={SUPPORT_STATUS_TONES[item.status]}>{statusLabel[item.status]}</StatusPill></div>}
+                    {<div className="mt-1"><StatusBadge tone={SUPPORT_STATUS_TONES[item.status]}>{statusLabel[item.status]}</StatusBadge></div>}
                   </div>
                 </div>
               </button>

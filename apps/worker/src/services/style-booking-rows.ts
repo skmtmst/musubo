@@ -1,7 +1,16 @@
-import type { IndustryStyle, StyleBooking } from '@line-crm/shared';
+import { normalizePhone, type IndustryStyle, type StyleBooking } from '@line-crm/shared';
 
 import { instant } from './style-analytics-core.js';
 type Row = Record<string, string | number | null>;
+
+async function opaquePhonePersonKey(rawKey: string): Promise<string> {
+  if (!rawKey.startsWith('phone:')) return rawKey;
+  const phone = normalizePhone(rawKey.slice('phone:'.length));
+  if (!phone) return 'phone-hash:empty';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`musubo-style-person:${phone}`));
+  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `phone-hash:${hex.slice(0, 24)}`;
+}
 function normalized(r: Row): StyleBooking {
   return {
     id: String(r.id),
@@ -89,8 +98,15 @@ async function industryRows(
           .all<Row>()
       : null,
   ]);
-  const rows = main.results.map(normalized);
-  if (meetRows) rows.push(...meetRows.results.map(normalized));
+  const rows = await Promise.all(
+    [...main.results, ...(meetRows?.results ?? [])].map(async (row) => {
+      const item = normalized(row);
+      if (item.personKey.startsWith('phone:')) {
+        return { ...item, personKey: await opaquePhonePersonKey(item.personKey) };
+      }
+      return item;
+    }),
+  );
   return rows.sort(
     (a, b) =>
       instant(a.startsAt) - instant(b.startsAt) || a.id.localeCompare(b.id),

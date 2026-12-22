@@ -451,7 +451,7 @@ describe('席の来店の印', () => {
 
 describe('飲食2の共通受付と権限',()=>{
  test('担当者も来店・退店でき、退店後の案内を再送しても1通だけ',async()=>{
-  authMocks.getStaffByApiKey.mockResolvedValue({id:'staff-1',name:'担当',role:'staff',tenant_id:TENANT,is_active:1} as never);
+  authMocks.getStaffByApiKey.mockResolvedValue({id:'staff-1',name:'担当',role:'staff',permission_keys:'["/restaurant-test/reservations"]',tenant_id:TENANT,is_active:1} as never);
   seedReservation('res-depart');
   testDb.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table-2'");
   testDb.raw.exec("INSERT INTO friends(id,line_account_id,line_user_id,display_name,is_following) VALUES('friend-w','account-9','U-w','試験客',1)");

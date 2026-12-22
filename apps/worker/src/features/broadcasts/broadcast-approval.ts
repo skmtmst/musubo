@@ -125,6 +125,7 @@ export async function countApprovalRecipients(
   db: D1Database,
   broadcast: Broadcast,
 ): Promise<number> {
+  if(broadcast.correction_of_broadcast_id){const {broadcastAudienceCounts}=await import('../../services/broadcast-audience-counts.js');return (await broadcastAudienceCounts(db,broadcast)).recipients;}
   if (storedDeliveryLimit(broadcast)) return (await countLimitedAudience(db,broadcast)).candidateCount;
   const raw = broadcast as unknown as Record<string, unknown>;
   if (broadcast.target_type === 'multi-account-dedup') {

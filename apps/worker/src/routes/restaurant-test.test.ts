@@ -1420,7 +1420,7 @@ describe('V8 店の名簿とログイン権限',()=>{
  it('担当者は予約入力と日付読取ができ、設定変更はできない',async()=>{
   seedLogin();
   testDb.raw.prepare("INSERT INTO rt_opening_hours_settings (store_id, hours_json, updated_by) VALUES ('store-ginza', '[]', 'test')").run();
-  authMocks.getStaffByApiKey.mockResolvedValue({id:'login',name:'担当者',role:'staff',access_level:'full',permission_keys:'[]',assigned_line_account_id:null,can_access_descendant_accounts:0});
+  authMocks.getStaffByApiKey.mockResolvedValue({id:'login',name:'担当者',role:'staff',access_level:'full',permission_keys:'["/restaurant-test/reservations"]',assigned_line_account_id:null,can_access_descendant_accounts:0});
   expect((await requestAs('/api/restaurant-test/reservations/holds?account_id=account-2','operator-key',{storeId:'store-ginza',startsAt:'2099-10-10T10:00:00Z',endsAt:'2099-10-10T12:00:00Z',guestCount:2,holdMinutes:15})).status).toBe(201);
   expect((await requestAs('/api/restaurant-test/reservations/day?account_id=account-2&storeId=store-ginza&date=2099-10-10','operator-key')).status).toBe(200);
   expect((await requestAs('/api/restaurant-test/reservations/day?account_id=account-2&storeId=store-yokohama&date=2099-10-10','operator-key')).status).toBe(400);

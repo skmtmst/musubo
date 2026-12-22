@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api/transport/errors'
 // @vitest-environment happy-dom
 /*
  * 一斉配信の作成フォームにあるテスト送信を、本物の React で確かめる(#986)。
@@ -299,4 +300,18 @@ describe('一斉配信のテスト送信（#986）', () => {
     expect(el.textContent).toContain('届きませんでした')
     expect(el.textContent).toContain('2名成功')
   })
+})
+
+it('共通情報の不足は未送信と表示し、設定後に再テストできる', async () => {
+  const message = 'テスト送信していません。「営業時間」の共通情報を確認してください。'
+  sendApi.mockRejectedValueOnce(new ApiError(422, message, 'COMMON_VAR_UNRESOLVED')).mockResolvedValueOnce({success:true,sent:2,failed:0})
+  await openTestDialog()
+  await confirmTestSend()
+  expect(dialog().textContent).toContain(message)
+  expect(dialog().textContent).not.toContain('届いている可能性')
+  const retry = [...dialog().querySelectorAll('button')].find(b => b.textContent?.trim() === 'もう一度') as HTMLButtonElement
+  expect(retry.disabled).toBe(false)
+  await act(async () => { retry.click() }); await flush()
+  expect(sendApi).toHaveBeenCalledTimes(2)
+  expect(dialog().textContent).toContain('テスト送信済み')
 })

@@ -1,3 +1,4 @@
+import type { StatusBadgeTone } from '@/components/shared/status-badge'
 import type { Webinar, WebinarParticipantPage } from '@/lib/api'
 import { formatDate as polishFormatDate } from '@/lib/format'
 
@@ -77,11 +78,11 @@ export function joinKindLabel(participant: ParticipantRow): string {
 }
 
 /** 行の成果の札。CTA・フォーム・視聴だけ。 */
-export function actionBadge(participant: ParticipantRow): { label: string; done: boolean } {
-  if (participant.formSubmittedAt) return { label: 'フォーム送信', done: true }
-  if (participant.ctaClickedAt) return { label: '案内ボタンを押した', done: true }
-  if (participant.maxWatchedSeconds > 0) return { label: '視聴のみ', done: false }
-  return { label: '—', done: false }
+export function participantActionStatusView(participant: ParticipantRow): { label: string; tone: StatusBadgeTone } {
+  if (participant.formSubmittedAt) return { label: 'フォーム送信', tone: 'success' }
+  if (participant.ctaClickedAt) return { label: '案内ボタンを押した', tone: 'success' }
+  if (participant.maxWatchedSeconds > 0) return { label: '視聴のみ', tone: 'neutral' }
+  return { label: '—', tone: 'neutral' }
 }
 
 /**

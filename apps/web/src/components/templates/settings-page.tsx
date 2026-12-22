@@ -1,7 +1,8 @@
 'use client'
 
 import { PageExplanationProvider, PageExplanationToggle, PageExplanationBody } from '@/components/shared/page-explanation'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { DetailColumns } from './detail-columns'
 import SettingsNavigation from './settings-navigation'
 import PreviewLauncher from './preview-launcher'
 import StickyBar from '@/components/shared/sticky-bar'
@@ -26,6 +27,7 @@ export interface SettingsPageProps extends PageHeadingProps {
   notice?: ReactNode
 }
 export function SettingsPage({ readOnly, boardId, heightMode, standalone, layout, navigation, children, saveActions, saveStatus, contentLayout, savePlacement, preview, previewLayout, explanation, explanationKey, titleAccessory, notice, ...heading }: SettingsPageProps) {
+  const [previewExpanded, setPreviewExpanded] = useState(false)
   const footer = saveActions ? <div className={styles.footer} style={savePlacement === 'content' ? { marginBlock: 0 } : undefined} data-template-region="footer"><StickyBar actions={saveActions} status={saveStatus} /></div> : null
   const page = <PageFrame kind="settings" heightMode={heightMode} layout={layout} boardId={boardId} standalone={standalone} hasFooter={!!saveActions}>
     <PageHeading {...heading} readOnlyBand={readOnly || heading.readOnlyBand} titleAccessory={titleAccessory} explanationToggle={explanation ? <PageExplanationToggle /> : undefined} />
@@ -34,7 +36,7 @@ export function SettingsPage({ readOnly, boardId, heightMode, standalone, layout
       {notice ? <div className={styles.createNotice} data-template-region="notice" data-notice-spacing="band">{notice}</div> : null}
       <div className={styles.settings} data-template-region="body" data-content-layout={contentLayout}>
         <SettingsNavigation className={styles.settingsNav}>{navigation}</SettingsNavigation>
-        <div className={styles.settingsContent} data-template-region="content" data-content-layout={contentLayout}>{explanation ? <PageExplanationBody keepMounted>{explanation}</PageExplanationBody> : null}{preview ? <div className={styles.asideToggle}><PreviewLauncher title="プレビュー" label="プレビューを開く">{preview}</PreviewLauncher></div> : null}{preview ? <div className={styles.customerLookSplit} data-preview-layout={previewLayout}><div className={styles.customerLookMain}>{children}</div><aside className={styles.customerLookPreview} aria-label="プレビュー">{preview}</aside></div> : children}{savePlacement === 'content' ? footer : null}</div>
+        <div className={styles.settingsContent} data-template-region="content" data-content-layout={contentLayout}>{explanation ? <PageExplanationBody keepMounted>{explanation}</PageExplanationBody> : null}{preview && layout === 'customer-look' ? <DetailColumns variant="customer-look" aside={preview} asideLabel="プレビュー" toggleLabel={previewExpanded ? 'プレビューを閉じる' : 'プレビューを開く'} expanded={previewExpanded} onExpandedChange={setPreviewExpanded}>{children}</DetailColumns> : <>{preview ? <div className={styles.asideToggle}><PreviewLauncher title="プレビュー" label="プレビューを開く">{preview}</PreviewLauncher></div> : null}{preview ? <div className={styles.customerLookSplit} data-preview-layout={previewLayout}><div className={styles.customerLookMain}>{children}</div><aside className={styles.customerLookPreview} aria-label="プレビュー">{preview}</aside></div> : children}</>}{savePlacement === 'content' ? footer : null}</div>
       </div>
     </div>
     {savePlacement === 'content' ? null : footer}

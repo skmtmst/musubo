@@ -4,8 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DETAIL_TABS,
+  accountStateView,
   archiveBlockedReason,
-  stateBadge,
   webhookUse,
   summaryLine,
   capacityDetails,
@@ -114,7 +114,7 @@ describe('LINEアカウント詳細の描画と表示判定', () => {
   it('アーカイブ条件とアーカイブ済み表示を判定する', () => {
     expect(archiveBlockedReason(account())).toBe('先に送受信を止めてください')
     expect(archiveBlockedReason(account({ isActive: false }))).toBeNull()
-    expect(stateBadge(account({ archivedAt: '2026-10-01 00:00:00+09:00' })).label).toBe('アーカイブ')
+    expect(accountStateView(account({ archivedAt: '2026-10-01 00:00:00+09:00' })).label).toBe('アーカイブ')
   })
 
   it('Webhookの利用で「確かめていません」と「オフ」を混ぜない', () => {

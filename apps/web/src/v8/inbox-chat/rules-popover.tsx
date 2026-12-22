@@ -4,15 +4,17 @@
  * 受信箱ヘッダの「対応ルール」ポップオーバー。
  *
  * 会話確認を中断させないよう別ページへ遷移せず、その場で小窓を開いて
- * 対応マークと自動切替ルールを表示する。編集したいときだけ小窓の下の
- * 「対応マークの設定を開く」から設定画面へ遷移する。
+ * 対応マークと自動切替ルールを表示する。担当者・管理者はこの小窓から自分の不在切り替えもできる。
  */
 import TextLink from '@/components/shared/text-link'
+import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import { useEffect, useRef, useState } from 'react'
 import { Settings2 } from 'lucide-react'
 import MenuPortal from '@/components/shared/menu-portal'
 import IconButton from '@/components/shared/icon-button'
 import { api, type SupportMarkListItem } from '@/lib/api'
+import { inboxRoutingApi } from '@/lib/api/helpers/gap1'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import RoutingDrawer from './routing-drawer'
 import styles from './inbox-chat.module.css'
@@ -26,7 +28,12 @@ export function markRuleText(mark: SupportMarkListItem): string {
 }
 
 export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accountId: string | null; onRoutingSaved?: () => void }) {
-  const canManage = canManageRole(useStaffRole())
+  const role = useStaffRole()
+  const canManage = canManageRole(role)
+  const canToggleAway = role !== null && role !== 'viewer'
+  const [away, setAway] = useState<boolean | null>(null)
+  const [presenceError, setPresenceError] = useState(false)
+  const [presenceSaving, setPresenceSaving] = useState(false)
   const [routingOpen, setRoutingOpen] = useState(false)
   const [open, setOpen] = useState(false)
   const [status, setStatus] = useState<Status>('idle')
@@ -34,6 +41,18 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
   const [retry, setRetry] = useState(0)
   const wrapRef = useRef<HTMLDivElement>(null)
   const inFlightRoutingSavesRef = useRef(new Set<string>())
+
+  useEffect(() => {
+    if (!open || !accountId || !canToggleAway) return
+    let live = true
+    setAway(null)
+    setPresenceError(false)
+    void Promise.resolve().then(() => inboxRoutingApi.getPresence()).then(
+      (result) => { if (live) setAway(result.data.away) },
+      () => { if (live) setPresenceError(true) },
+    )
+    return () => { live = false }
+  }, [open, accountId, canToggleAway])
 
   useEffect(() => {
     if (!open || !accountId) return
@@ -93,6 +112,31 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
               ))}
             </ul>
           )}
+          {accountId && canToggleAway ? (
+            <>
+              {presenceError ? <Notice tone="danger">不在の状態を確認できませんでした。</Notice> : null}
+              {away !== null ? (
+                <Button
+                  variant="secondary"
+                  busy={presenceSaving}
+                  disabled={presenceSaving}
+                  onClick={() => {
+                    setPresenceSaving(true)
+                    setPresenceError(false)
+                    void Promise.resolve()
+                      .then(() => inboxRoutingApi.presence(!away))
+                      .then(
+                        (result) => setAway(result.data.away),
+                        () => setPresenceError(true),
+                      )
+                      .finally(() => setPresenceSaving(false))
+                  }}
+                >
+                  {away ? '不在を解除する' : '不在にする'}
+                </Button>
+              ) : null}
+            </>
+          ) : null}
           <TextLink inline tone="menu" href="/tags?tab=marks">対応マークの設定を開く</TextLink>
           {canManage && accountId ? <button type="button" className={styles.popLink} onClick={() => { setOpen(false); setRoutingOpen(true) }}>割り当てと返事の期限</button> : null}
         </section>

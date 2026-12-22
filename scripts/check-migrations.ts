@@ -173,6 +173,15 @@ const REBUILD_MARKER = /--\s*migration-policy:\s*table-rebuild\b/i;
  * ここに無い `*_backup` の DROP は今までどおり止まる。
  */
 const SIDECAR_BACKUP_TABLES: Record<string, ReadonlySet<string>> = {
+  '831_restaurant_media_tenant.sql': new Set([
+    'migration_831_rt_store_media_links_backup',
+    'migration_831_rt_reservations_backup',
+    'migration_831_rt_inbound_emails_backup',
+    'migration_831_rt_email_digests_backup',
+    'migration_831_rt_store_media_email_settings_backup',
+    'migration_831_rt_held_reservation_emails_backup',
+    'migration_831_rt_media_verifications_backup',
+  ]),
   '736_line_account_tag_color_check.sql': new Set([
     'migration_736_account_folder_refs_backup',
     'migration_736_account_tag_links_backup',

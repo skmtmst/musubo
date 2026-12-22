@@ -49,6 +49,16 @@ describe('保存期限の分類表', () => {
     const source = readFileSync(join(packageRoot, 'src/data-retention-tables.json'), 'utf8');
     expect(duplicates.all(source)).toEqual([]);
   });
+  it('契約先が追加した媒体は子の参照より後に消去し、標準媒体と移行監査を混ぜない', () => {
+    expect(RETENTION_TABLES.rt_media).toEqual({ category: 'purge', scope: { by: 'tenant', column: 'tenant_id' } });
+    expect(tenantScopeCondition('rt_media')).toBe('rt_media.tenant_id = ?');
+    expect(RETENTION_TABLES.rt_media_tenant_migration_map.category).toBe('retain');
+    expect(RETENTION_TABLES.rt_media_unattributed.category).toBe('global');
+    const order = purgeTablesChildFirst();
+    for (const child of ['rt_reservations','rt_inbound_emails','rt_email_digests','rt_store_media_links','rt_store_media_email_settings','rt_held_reservation_emails','rt_media_verifications']) {
+      expect(order.indexOf(child)).toBeLessThan(order.indexOf('rt_media'));
+    }
+  });
   it('匿名化の印を含む飲食予約は統括の消去対象', () => {
     expect(columnsOf('rt_reservations').has('customer_anonymized')).toBe(true);
     expect(RETENTION_TABLES.rt_reservations).toMatchObject({ category: 'purge', scope: { by: 'parent', parent: 'rt_stores' } });
@@ -214,6 +224,16 @@ describe('削除する行を選ぶ条件', () => {
       expect(order.indexOf('operator_notification_occurrences')).toBeLessThan(order.indexOf('notification_instances'));
     } finally {
       sqlite.exec('ROLLBACK TO ingress_retention; RELEASE ingress_retention');
+    }
+  });
+
+  it('画像を削除時の自動処理なしで参照する表は原本より先に消す',()=>{
+    const order=purgeTablesChildFirst();
+    for(const table of schemaTables) {
+      const refs=sqlite.prepare(`PRAGMA foreign_key_list("${table}")`).all() as Array<{table:string;on_delete:string}>;
+      if(!refs.some(fk=>fk.table==='media' && ['NO ACTION','RESTRICT'].includes(fk.on_delete))) continue;
+      expect(order,`${table} が画像を参照したまま保持される`).toContain(table);
+      expect(order.indexOf(table),table).toBeLessThan(order.indexOf('media'));
     }
   });
 

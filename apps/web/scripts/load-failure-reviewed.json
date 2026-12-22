@@ -390,5 +390,12 @@
     "disposition": "error-visible",
     "count": 1,
     "reason": "広告を使わない店（機能が無効）と分かった時だけ一覧を空にして「利用対象外」の案内を出す。それ以外の費用の読み込み失敗は失敗として画面に出す（#427）。"
+  },
+  {
+    "filename": "src/v8/hq-store-compare/use-store-pools.ts",
+    "fingerprint": "d1b3ac8168a158b8",
+    "disposition": "error-visible",
+    "count": 1,
+    "reason": "403 FEATURE_DISABLEDだけは機能がオフなので組なしで全店を表示する。他の取得失敗はstatus=errorで表示し再試行できる。hq-store-compare/listの両方の動作試験で確認し、一般失敗をreadyへ変える逆変異で赤を確かめる。"
   }
 ]

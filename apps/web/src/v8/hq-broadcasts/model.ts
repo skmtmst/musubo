@@ -65,7 +65,7 @@ export function runTitle(body: string): string {
 }
 
 /** 送る前の確かめの札。理由は口の blockedReasons（文）から読む。 */
-export function preflightBadge(p: HqBroadcastPreflight, body = ''): { label: string; tone: StatusBadgeTone } {
+export function preflightStatusView(p: HqBroadcastPreflight, body = ''): { label: string; tone: StatusBadgeTone } {
   const reasons = p.blockedReasons
   if (reasons.length === 0) return { label: '足りる', tone: 'success' }
   if (p.paused || reasons.some((r) => r.includes('停止'))) return { label: '配信を止めている', tone: 'neutral' }
@@ -115,7 +115,7 @@ export function splitPreflightRows(list: HqBroadcastPreflight[], limit: number):
 export type ResultTarget = HqBroadcastRun['targets'][number]
 
 /** 送った結果の店ごとの札。 */
-export function resultBadge(t: ResultTarget): { label: string; tone: StatusBadgeTone } {
+export function resultStatusView(t: ResultTarget): { label: string; tone: StatusBadgeTone } {
   if (t.excluded || t.status === 'excluded') {
     const why = excludedReason(t)
     return { label: why ? `外した（${why}）` : '外した', tone: 'neutral' }
@@ -163,7 +163,7 @@ export function canRetry(run: Pick<HqBroadcastRun, 'status'>, t: ResultTarget): 
 }
 
 /** 一括配信の全体の札（一覧・詳細の頭）。 */
-export function runBadge(run: Pick<HqBroadcastRun, 'status' | 'targets'>): { label: string; tone: StatusBadgeTone } {
+export function runStatusView(run: Pick<HqBroadcastRun, 'status' | 'targets'>): { label: string; tone: StatusBadgeTone } {
   if (run.status === 'prepared') return { label: '下書き', tone: 'neutral' }
   if (run.status === 'cancelled') return { label: '取り消した', tone: 'neutral' }
   if (run.status === 'stopped') return { label: '止めた', tone: 'warning' }

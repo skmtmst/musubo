@@ -199,6 +199,8 @@ export default function ReservationCreateDialog({
   const submitSessionRef = useRef(0)
   useEffect(() => {
     submitSessionRef.current += 1
+    /* 前の保存の終わりは世代が違うため印を消さない。開閉・店の切り替えのたびにここで戻す。 */
+    setSubmitting(false)
     setNotifyTarget(null)
   }, [open, accountId, storeId])
 

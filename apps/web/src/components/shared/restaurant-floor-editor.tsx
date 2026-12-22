@@ -24,6 +24,7 @@ function clampViewport(view:Viewport,floor:RestaurantFloor):Viewport {
  return {...view,x:axis(view.x,floor.width),y:axis(view.y,floor.height)}
 }
 function visibleFloorViewport(base:Viewport,zoom:number,floor:RestaurantFloor):Viewport {
+ if(zoom===100)return base
  const size=base.size*100/zoom
  return clampViewport({x:base.x+(base.size-size)/2,y:base.y+(base.size-size)/2,size},floor)
 }
@@ -39,11 +40,12 @@ export function initialFloorViewport(floor:RestaurantFloor):Viewport {
  if(!points.length)return clampViewport({x:0,y:0,size:Math.min(600,Math.max(floor.width,floor.height))},floor)
  const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
  const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys)
- const spread=Math.max(right-left+100,bottom-top+100)
- const size=Math.min(Math.max(floor.width,floor.height),Math.max(480,spread))
+ // 椅子・卓名と下の縮尺操作の分も含める。保存範囲で切り詰めない。
+ const spread=Math.max(right-left+100,bottom-top+150)
+ const size=Math.max(480,spread)
  const cx=(left+right)/2
- const cy=(top+bottom)/2
- return clampViewport({x:cx-size/2,y:cy-size/2,size},floor)
+ const cy=(top+bottom+50)/2
+ return {x:cx-size/2,y:cy-size/2,size}
 }
 export default function RestaurantFloorEditor({accountId,storeId,resources,canEdit,onSelect,onCreate,refreshKey,onCreated,onFloorsChange,selectedId,duplicateRequest,existingCodes=[]}:{accountId:string;storeId:string;resources:(ReservationBoardResource & {code?:string})[];canEdit:boolean;onSelect:(id:string)=>void;onCreate?:(floorId:string)=>void;refreshKey?:string;onCreated?:()=>Promise<void>;onFloorsChange?:(floors:RestaurantFloor[])=>void;selectedId?:string;duplicateRequest?:number;existingCodes?:string[]}){
  const [floors,setFloors]=useState<RestaurantFloor[]>([]),[draft,setDraft]=useState<RestaurantFloor|null>(null),[selected,setSelected]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[refreshPending,setRefreshPending]=useState(false)

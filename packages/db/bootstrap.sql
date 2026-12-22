@@ -1693,7 +1693,7 @@ CREATE TABLE booking_charges (
  kind TEXT NOT NULL CHECK(kind IN('cancellation_fee','no_show_fee')),amount INTEGER NOT NULL CHECK(amount>=0),
  policy_snapshot_json TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN('pending','processing','succeeded','failed','unknown','waived','refunded')),
  reason TEXT,actor_staff_id TEXT,stripe_payment_intent_id TEXT,idempotency_key TEXT,version INTEGER NOT NULL DEFAULT 1,
- test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+ test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),created_at TEXT NOT NULL,updated_at TEXT NOT NULL, confirmed_at TEXT, scheduled_at TEXT, notice_due_at TEXT, notice_status TEXT NOT NULL DEFAULT 'not_requested' CHECK(notice_status IN('not_requested','held')), source_operation_id TEXT REFERENCES booking_stripe_test_operations(id),
  UNIQUE(booking_id,kind),UNIQUE(line_account_id,idempotency_key)
 );
 
@@ -2081,7 +2081,7 @@ CREATE TABLE booking_payment_methods (
  id TEXT PRIMARY KEY, friend_id TEXT NOT NULL REFERENCES friends(id),line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
  setup_id TEXT NOT NULL UNIQUE, stripe_customer_id TEXT, stripe_payment_method_id TEXT,card_brand TEXT,card_last4 TEXT,
  test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','ready','detached')),
- idempotency_key TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(line_account_id,friend_id,idempotency_key)
+ idempotency_key TEXT NOT NULL,created_at TEXT NOT NULL, connected_account TEXT, connection_identity TEXT,UNIQUE(line_account_id,friend_id,idempotency_key)
 );
 
 CREATE TABLE booking_payment_refunds (
@@ -2096,7 +2096,7 @@ CREATE TABLE booking_payment_refunds (
   actor_label TEXT NOT NULL,
   notify_line INTEGER NOT NULL DEFAULT 0 CHECK(notify_line IN (0,1)),
   notification_status TEXT NOT NULL CHECK(notification_status IN ('not_requested','simulated','unavailable')),
-  created_at TEXT NOT NULL CHECK(julianday(created_at) IS NOT NULL),
+  created_at TEXT NOT NULL CHECK(julianday(created_at) IS NOT NULL), provider_refund_id TEXT, connected_account TEXT,
   UNIQUE(payment_id,idempotency_key)
 );
 
@@ -2204,6 +2204,49 @@ CREATE TABLE booking_stripe_connect_states (
   status TEXT NOT NULL CHECK(status IN ('pending','exchanging','disconnecting','finished','failed')),
   expires_at TEXT NOT NULL CHECK(julianday(expires_at) IS NOT NULL),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE booking_stripe_test_notices (
+ charge_id TEXT NOT NULL REFERENCES booking_charges(id),
+ kind TEXT NOT NULL CHECK(kind='charge_notice'),
+ policy_version TEXT NOT NULL,
+ due_at TEXT NOT NULL,
+ dry_run INTEGER NOT NULL DEFAULT 1 CHECK(dry_run=1),
+ sent INTEGER NOT NULL DEFAULT 0 CHECK(sent=0),
+ PRIMARY KEY(charge_id,kind,policy_version)
+);
+
+CREATE TABLE booking_stripe_test_operations (
+ id TEXT PRIMARY KEY,
+ line_account_id TEXT NOT NULL,
+ tenant_id TEXT NOT NULL,
+ friend_id TEXT NOT NULL,
+ connected_account TEXT NOT NULL,
+ connection_identity TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN('customer','setup','checkout','charge','refund')),
+ target_id TEXT NOT NULL,
+ economic_key TEXT NOT NULL,
+ request_key TEXT NOT NULL,
+ request_json TEXT NOT NULL CHECK(json_valid(request_json)),
+ amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND ((kind IN('customer','setup') AND amount=0) OR (kind IN('checkout','charge','refund') AND amount BETWEEN 50 AND 99999999))),
+ currency TEXT NOT NULL DEFAULT 'jpy' CHECK(currency='jpy'),
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','processing','requires_action','succeeded','failed','unknown','expired','canceled')),
+ active_slot INTEGER NOT NULL DEFAULT 1 CHECK(active_slot IN(0,1)),
+ retired_at TEXT CHECK(retired_at IS NULL OR julianday(retired_at) IS NOT NULL),
+ review_required INTEGER NOT NULL DEFAULT 0 CHECK(review_required IN(0,1)),
+ provider_object_id TEXT,
+ provider_payment_id TEXT,
+ checkout_url TEXT,
+ test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(line_account_id,request_key),
+ UNIQUE(connected_account,provider_object_id)
+);
+
+CREATE TABLE booking_stripe_test_settings (
+ line_account_id TEXT PRIMARY KEY REFERENCES line_accounts(id),
+ auto_charge INTEGER NOT NULL DEFAULT 0 CHECK(auto_charge IN(0,1))
 );
 
 CREATE TABLE booking_sync_notice_outbox (
@@ -2379,9 +2422,9 @@ CREATE TABLE broadcast_after_action_runs (
   UNIQUE (broadcast_id, friend_id, action_id)
 );
 
-CREATE TABLE broadcast_approval_events (
+CREATE TABLE "broadcast_approval_events" (
   id              TEXT PRIMARY KEY,
-  broadcast_id    TEXT NOT NULL REFERENCES broadcasts (id) ON DELETE CASCADE,
+  broadcast_id    TEXT REFERENCES broadcasts (id) ON DELETE SET NULL,
   actor_staff_id  TEXT NOT NULL,
   action          TEXT NOT NULL CHECK (action IN ('requested', 'approved', 'rejected', 'cancelled', 'expired', 'reminded')),
   reason          TEXT,
@@ -2416,6 +2459,22 @@ CREATE TABLE broadcast_asset_versions (
   created_by_staff_id TEXT,
   created_at TEXT NOT NULL,
   UNIQUE (asset_id, version_number)
+);
+
+CREATE TABLE broadcast_correction_recipients (
+ broadcast_id TEXT NOT NULL REFERENCES broadcast_corrections(broadcast_id) ON DELETE CASCADE,
+ friend_id TEXT NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
+ PRIMARY KEY(broadcast_id,friend_id)
+);
+
+CREATE TABLE broadcast_corrections (
+ broadcast_id TEXT PRIMARY KEY REFERENCES broadcasts(id) ON DELETE CASCADE,
+ original_id TEXT NOT NULL REFERENCES broadcasts(id),
+ account_id TEXT NOT NULL REFERENCES line_accounts(id),
+ request_key TEXT NOT NULL,
+ created_by TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ UNIQUE(account_id,request_key)
 );
 
 CREATE TABLE broadcast_execution_contexts (
@@ -2554,7 +2613,7 @@ CREATE TABLE "broadcasts" (
   CHECK (message_options_json IS NULL OR json_valid(message_options_json)), after_action_version_id TEXT
   REFERENCES common_action_versions(id) ON DELETE RESTRICT, lock_version INTEGER NOT NULL DEFAULT 1
   CHECK (lock_version > 0), stopped_at TEXT, stopped_by TEXT, send_attempt_no INTEGER NOT NULL DEFAULT 1, common_var_snapshot TEXT
-  CHECK (common_var_snapshot IS NULL OR json_valid(common_var_snapshot)), common_var_snapshot_at TEXT, approval_status TEXT NOT NULL DEFAULT 'none', approval_requested_by_staff_id TEXT, approval_requested_at TEXT, approval_approver_staff_id TEXT, approval_note TEXT, approval_decided_by_staff_id TEXT, approval_decided_at TEXT, approval_reject_reason TEXT, approval_confirmed_count INTEGER, hq_run_id TEXT REFERENCES hq_broadcast_runs(id));
+  CHECK (common_var_snapshot IS NULL OR json_valid(common_var_snapshot)), common_var_snapshot_at TEXT, approval_status TEXT NOT NULL DEFAULT 'none', approval_requested_by_staff_id TEXT, approval_requested_at TEXT, approval_approver_staff_id TEXT, approval_note TEXT, approval_decided_by_staff_id TEXT, approval_decided_at TEXT, approval_reject_reason TEXT, approval_confirmed_count INTEGER, hq_run_id TEXT REFERENCES hq_broadcast_runs(id), correction_of_broadcast_id TEXT REFERENCES broadcasts(id), sender_id TEXT REFERENCES line_senders(id), sender_snapshot_json TEXT CHECK(sender_snapshot_json IS NULL OR json_valid(sender_snapshot_json)));
 
 CREATE TABLE calendar_bookings (
   id             TEXT PRIMARY KEY,
@@ -3008,25 +3067,34 @@ CREATE TABLE ec_auto_line_attribution_events (
  UNIQUE(account_id,external_event_id)
 );
 
-CREATE TABLE ec_auto_line_cap_reservations (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  account_id TEXT NOT NULL REFERENCES line_accounts(id),
-  friend_id TEXT NOT NULL REFERENCES friends(id),
-  candidate_id TEXT NOT NULL REFERENCES ec_auto_line_sends(id),
-  mode TEXT NOT NULL CHECK (mode IN ('simulation', 'live')),
-  canonical_product_id TEXT NOT NULL,
-  source_product_id TEXT NOT NULL,
-  day_jst TEXT NOT NULL,
-  reserved_at TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('reserved', 'started', 'accepted', 'unknown', 'released')),
-  release_actor TEXT,
-  release_reason TEXT,
-  released_at TEXT,
-  UNIQUE (tenant_id, mode, candidate_id),
-  CHECK ((state = 'released' AND release_actor IS NOT NULL AND release_reason IS NOT NULL AND released_at IS NOT NULL)
-      OR (state != 'released' AND release_actor IS NULL AND release_reason IS NULL AND released_at IS NULL))
+CREATE TABLE "ec_auto_line_cap_reservations" (
+ id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), user_id TEXT NOT NULL REFERENCES users(id),
+ account_id TEXT NOT NULL REFERENCES line_accounts(id), friend_id TEXT NOT NULL REFERENCES friends(id),
+ candidate_id TEXT REFERENCES ec_auto_line_sends(id), live_intent_id TEXT REFERENCES ec_auto_line_live_intents(id),
+ mode TEXT NOT NULL CHECK(mode IN ('simulation','live')), canonical_product_id TEXT NOT NULL, source_product_id TEXT NOT NULL,
+ day_jst TEXT NOT NULL, reserved_at TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('reserved','started','accepted','unknown','released')),
+ release_actor TEXT, release_reason TEXT, released_at TEXT,
+ UNIQUE(tenant_id,mode,candidate_id),
+ CHECK((candidate_id IS NOT NULL AND live_intent_id IS NULL) OR (mode='live' AND candidate_id IS NULL AND live_intent_id IS NOT NULL)),
+ CHECK((state='released' AND release_actor IS NOT NULL AND release_reason IS NOT NULL AND released_at IS NOT NULL)
+  OR (state!='released' AND release_actor IS NULL AND release_reason IS NULL AND released_at IS NULL))
+);
+
+CREATE TABLE ec_auto_line_live_intents (
+ id TEXT PRIMARY KEY,
+ account_id TEXT NOT NULL REFERENCES line_accounts(id),
+ kind TEXT NOT NULL CHECK(kind IN ('cart','browse','restock')),
+ occurrence_key TEXT NOT NULL,
+ friend_id TEXT NOT NULL REFERENCES friends(id),
+ product_id TEXT NOT NULL,
+ due_at TEXT NOT NULL,
+ original_due_at TEXT,
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+ state TEXT NOT NULL DEFAULT 'scheduled' CHECK(state IN ('scheduled','sending','sent','failed','unknown')),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(account_id,kind,occurrence_key,friend_id)
 );
 
 CREATE TABLE ec_auto_line_product_identities (
@@ -3178,6 +3246,15 @@ CREATE TABLE ec_orders (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE (line_account_id, source_key, external_order_id)
+);
+
+CREATE TABLE ec_restock_occurrences (
+ id TEXT PRIMARY KEY,
+ account_id TEXT NOT NULL REFERENCES line_accounts(id),
+ product_id TEXT NOT NULL,
+ source_event_id TEXT NOT NULL,
+ occurred_at TEXT NOT NULL,
+ UNIQUE(account_id,source_event_id)
 );
 
 CREATE TABLE ec_v6_dispatches (
@@ -4744,9 +4821,32 @@ CREATE TABLE impersonation_sessions (
   ended_at       TEXT
 );
 
+CREATE TABLE inbox_assignment_job_items (
+ job_id TEXT NOT NULL REFERENCES inbox_assignment_jobs(id) ON DELETE CASCADE,
+ chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','assigned','skipped')),
+ PRIMARY KEY(job_id,chat_id)
+);
+
+CREATE TABLE inbox_assignment_jobs (
+ id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+ idempotency_key TEXT NOT NULL, actor_staff_id TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','running','succeeded','failed')),
+ assigned INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
+ lease_owner TEXT, lease_until INTEGER, attempts INTEGER NOT NULL DEFAULT 0,
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ UNIQUE(account_id,idempotency_key)
+);
+
 CREATE TABLE inbox_assignment_logs (
  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES line_accounts(id),chat_id TEXT NOT NULL REFERENCES chats(id),
  staff_id TEXT NOT NULL REFERENCES staff_members(id),strategy TEXT NOT NULL,decided_at TEXT NOT NULL,mutation_token TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE inbox_assignment_opening_runs (
+ account_id TEXT PRIMARY KEY REFERENCES line_accounts(id) ON DELETE CASCADE,
+ window_start INTEGER, cursor TEXT NOT NULL DEFAULT '', next_check INTEGER NOT NULL DEFAULT 0,
+ lease_owner TEXT, lease_until INTEGER
 );
 
 CREATE TABLE inbox_assignment_settings (
@@ -4788,6 +4888,22 @@ CREATE TABLE inbox_reply_leases (
   expires_at            TEXT NOT NULL,
   conversation_revision INTEGER NOT NULL,
   PRIMARY KEY (channel, conversation_id)
+);
+
+CREATE TABLE inbox_response_samples (
+  account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
+  chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  pending_since TEXT NOT NULL,
+  responded_at TEXT NOT NULL,
+  due_at TEXT,
+  responder_staff_id TEXT REFERENCES staff_members(id) ON DELETE SET NULL,
+  minutes REAL NOT NULL CHECK(minutes >= 0),
+  sla_enabled INTEGER NOT NULL DEFAULT 0 CHECK(sla_enabled IN (0,1)),
+  sla_minutes INTEGER NOT NULL DEFAULT 30 CHECK(sla_minutes BETWEEN 5 AND 1440),
+  business_hours_only INTEGER NOT NULL DEFAULT 0 CHECK(business_hours_only IN (0,1)),
+  settled INTEGER NOT NULL DEFAULT 1 CHECK(settled IN (0,1)),
+  schedule_snapshot_json TEXT,
+  PRIMARY KEY (account_id, chat_id, pending_since)
 );
 
 CREATE TABLE inbox_routing_settings (
@@ -5726,7 +5842,7 @@ CREATE TABLE "mileage_rewards" (
   created_at                   TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at                   TEXT NOT NULL DEFAULT (datetime('now')),
   archived_at                  TEXT
-, folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL);
+, folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL, hq_template_id TEXT, hq_template_version_id TEXT);
 
 CREATE TABLE mileage_rules (
   id             TEXT PRIMARY KEY,
@@ -7373,6 +7489,62 @@ CREATE TABLE restaurant_course_payment_settings (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE restaurant_payment_policies (
+ store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+ course_id TEXT NOT NULL DEFAULT '',
+ policy_json TEXT NOT NULL CHECK(json_valid(policy_json)),
+ version INTEGER NOT NULL CHECK(version>0),
+ updated_by TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ PRIMARY KEY(store_id,course_id)
+);
+
+CREATE TABLE restaurant_reservation_payments (
+ id TEXT PRIMARY KEY,
+ line_account_id TEXT NOT NULL,
+ tenant_id TEXT NOT NULL,
+ store_id TEXT NOT NULL,
+ reservation_id TEXT REFERENCES rt_reservations(id) ON DELETE SET NULL,
+ reservation_id_history TEXT NOT NULL,
+ friend_id TEXT NOT NULL,
+ connected_account TEXT NOT NULL,
+ connection_identity TEXT NOT NULL,
+ amount_total INTEGER NOT NULL CHECK(typeof(amount_total)='integer' AND amount_total BETWEEN 50 AND 99999999),
+ deposit_amount INTEGER NOT NULL CHECK(typeof(deposit_amount)='integer' AND deposit_amount BETWEEN 50 AND 99999999),
+ balance_due INTEGER NOT NULL CHECK(typeof(balance_due)='integer' AND balance_due>=0),
+ refunded_amount INTEGER NOT NULL DEFAULT 0 CHECK(typeof(refunded_amount)='integer'),
+ onsite_paid INTEGER NOT NULL DEFAULT 0 CHECK(typeof(onsite_paid)='integer' AND onsite_paid>=0),
+ currency TEXT NOT NULL DEFAULT 'jpy' CHECK(currency='jpy'),
+ policy_snapshot_json TEXT NOT NULL CHECK(json_valid(policy_snapshot_json)),
+ course_snapshot_json TEXT NOT NULL CHECK(json_valid(course_snapshot_json)),
+ reservation_snapshot_json TEXT NOT NULL CHECK(json_valid(reservation_snapshot_json)),
+ policy_version INTEGER NOT NULL,
+ reservation_revision INTEGER NOT NULL,
+ hold_until TEXT NOT NULL CHECK(julianday(hold_until) IS NOT NULL),
+ status TEXT NOT NULL DEFAULT 'unpaid' CHECK(status IN('unpaid','pending','paid','expired','cancelled','refund_required','refunded','retained')),
+ cancel_kind TEXT CHECK(cancel_kind IN('customer','store','no_show','hold_expired','seat_unavailable')),
+ checkout_id TEXT,
+ payment_intent_id TEXT,
+ provider_refund_id TEXT,
+ cancel_request_key TEXT,
+ cancel_request_json TEXT CHECK(cancel_request_json IS NULL OR json_valid(cancel_request_json)),
+ onsite_request_key TEXT,
+ onsite_request_json TEXT CHECK(onsite_request_json IS NULL OR json_valid(onsite_request_json)),
+ request_key TEXT NOT NULL,
+ request_json TEXT NOT NULL CHECK(json_valid(request_json)),
+ version INTEGER NOT NULL DEFAULT 1 CHECK(version>0),
+ test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),
+ customer_redacted_at TEXT,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ CHECK(refunded_amount IN(0,deposit_amount)),
+ CHECK(deposit_amount<=amount_total AND balance_due=amount_total-deposit_amount AND onsite_paid<=balance_due),
+ UNIQUE(store_id,reservation_id_history),
+ UNIQUE(store_id,request_key),
+ UNIQUE(connected_account,payment_intent_id),
+ UNIQUE(connected_account,provider_refund_id)
+);
+
 CREATE TABLE rfm_segment_names(account_id TEXT NOT NULL REFERENCES line_accounts(id),r_bucket INTEGER NOT NULL CHECK(r_bucket BETWEEN 1 AND 5),f_bucket INTEGER NOT NULL CHECK(f_bucket BETWEEN 1 AND 5),name TEXT NOT NULL,PRIMARY KEY(account_id,r_bucket,f_bucket));
 
 CREATE TABLE rich_menu_area_taps (
@@ -8267,13 +8439,35 @@ CREATE TABLE rt_line_flows (
 );
 
 CREATE TABLE "rt_media" (
-  id TEXT PRIMARY KEY,
-  code TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  sender_addresses TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(sender_addresses)),
-  parser_key TEXT NOT NULL UNIQUE,
-  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
-, accepts_reservations INTEGER NOT NULL DEFAULT 1 CHECK(accepts_reservations IN (0,1)));
+ id TEXT PRIMARY KEY,
+ tenant_id TEXT REFERENCES tenants(id) CHECK(tenant_id IS NULL OR length(tenant_id)>0),
+ code TEXT NOT NULL,
+ name TEXT NOT NULL,
+ sender_addresses TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(sender_addresses)),
+ parser_key TEXT NOT NULL,
+ is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+ accepts_reservations INTEGER NOT NULL DEFAULT 1 CHECK(accepts_reservations IN (0,1)),
+ CHECK(substr(code,1,8)<>'gourmet_' OR tenant_id IS NOT NULL)
+);
+
+CREATE TABLE rt_media_tenant_migration_map (
+  old_media_id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  new_media_id TEXT NOT NULL UNIQUE,
+  PRIMARY KEY(old_media_id,tenant_id)
+);
+
+CREATE TABLE rt_media_unattributed (
+ id TEXT PRIMARY KEY,code TEXT NOT NULL,name TEXT NOT NULL,sender_addresses TEXT NOT NULL,
+ parser_key TEXT NOT NULL,is_active INTEGER NOT NULL,accepts_reservations INTEGER NOT NULL,
+ reason TEXT NOT NULL DEFAULT 'tenant_unresolved',archived_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+
+CREATE TABLE rt_media_unattributed_email_refs (
+ inbound_email_id TEXT PRIMARY KEY,
+ media_id TEXT NOT NULL,
+ archived_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
 
 CREATE TABLE rt_media_verifications (
   id TEXT PRIMARY KEY,
@@ -9409,7 +9603,7 @@ CREATE TABLE template_versions (
   effective_from TEXT,
   created_by_staff_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')), message_bubbles_json TEXT
-  CHECK(message_bubbles_json IS NULL OR (json_valid(message_bubbles_json) AND json_type(message_bubbles_json)='array' AND json_array_length(message_bubbles_json) BETWEEN 1 AND 5)), hq_template_version_id TEXT,
+  CHECK(message_bubbles_json IS NULL OR (json_valid(message_bubbles_json) AND json_type(message_bubbles_json)='array' AND json_array_length(message_bubbles_json) BETWEEN 1 AND 5)), hq_template_version_id TEXT, sender_id TEXT REFERENCES line_senders(id), sender_snapshot_json TEXT CHECK(sender_snapshot_json IS NULL OR json_valid(sender_snapshot_json)),
   UNIQUE (template_id, version_number)
 );
 
@@ -9435,7 +9629,7 @@ CREATE TABLE "templates" (
   CHECK (draft_question_json IS NULL OR json_valid(draft_question_json)), draft_question_status TEXT
   CHECK (draft_question_status IS NULL OR draft_question_status IN ('draft', 'published')), publish_idempotency_key TEXT, draft_revision INTEGER NOT NULL DEFAULT 0, message_bubbles_json TEXT
   CHECK(message_bubbles_json IS NULL OR (json_valid(message_bubbles_json) AND json_type(message_bubbles_json)='array' AND json_array_length(message_bubbles_json) BETWEEN 1 AND 5)), draft_message_bubbles_json TEXT
-  CHECK(draft_message_bubbles_json IS NULL OR (json_valid(draft_message_bubbles_json) AND json_type(draft_message_bubbles_json)='array' AND json_array_length(draft_message_bubbles_json) BETWEEN 1 AND 5)), deleted_at TEXT, confirmation_revision INTEGER NOT NULL DEFAULT 1);
+  CHECK(draft_message_bubbles_json IS NULL OR (json_valid(draft_message_bubbles_json) AND json_type(draft_message_bubbles_json)='array' AND json_array_length(draft_message_bubbles_json) BETWEEN 1 AND 5)), deleted_at TEXT, confirmation_revision INTEGER NOT NULL DEFAULT 1, sender_id TEXT REFERENCES line_senders(id), sender_snapshot_json TEXT CHECK(sender_snapshot_json IS NULL OR json_valid(sender_snapshot_json)), draft_sender_id TEXT REFERENCES line_senders(id), draft_sender_snapshot_json TEXT CHECK(draft_sender_snapshot_json IS NULL OR json_valid(draft_sender_snapshot_json)));
 
 CREATE TABLE tenant_data_purge_audit (
   id TEXT PRIMARY KEY,
@@ -10173,11 +10367,13 @@ CREATE UNIQUE INDEX ec_auto_line_attribution_order ON ec_auto_line_attribution_e
 
 CREATE INDEX ec_auto_line_attribution_send ON ec_auto_line_attribution_events(send_id,kind,occurred_at);
 
-CREATE UNIQUE INDEX ec_auto_line_cap_one_per_day
-  ON ec_auto_line_cap_reservations(tenant_id, user_id, mode, day_jst) WHERE state != 'released';
+CREATE UNIQUE INDEX ec_auto_line_cap_live_intent ON ec_auto_line_cap_reservations(tenant_id,mode,live_intent_id) WHERE live_intent_id IS NOT NULL AND state!='released';
 
-CREATE INDEX ec_auto_line_cap_rolling
-  ON ec_auto_line_cap_reservations(tenant_id, user_id, mode, reserved_at, canonical_product_id) WHERE state != 'released';
+CREATE UNIQUE INDEX ec_auto_line_cap_one_per_day ON ec_auto_line_cap_reservations(tenant_id,user_id,mode,day_jst) WHERE state!='released';
+
+CREATE INDEX ec_auto_line_cap_rolling ON ec_auto_line_cap_reservations(tenant_id,user_id,mode,reserved_at,canonical_product_id) WHERE state!='released';
+
+CREATE INDEX ec_auto_line_live_intents_due ON ec_auto_line_live_intents(state,due_at);
 
 CREATE INDEX ec_auto_line_sends_caps ON ec_auto_line_sends(account_id,friend_id,sent_at,product_id);
 
@@ -10562,6 +10758,8 @@ CREATE INDEX idx_booking_audit_logs_booking
 CREATE INDEX idx_booking_business_hours_setting_weekday
   ON booking_business_hours(booking_settings_id, weekday, start_time);
 
+CREATE INDEX idx_booking_charges_schedule ON booking_charges(status,scheduled_at);
+
 CREATE INDEX idx_booking_customers_account_name
   ON booking_customers(line_account_id, display_name);
 
@@ -10604,6 +10802,8 @@ CREATE INDEX idx_booking_payments_booking
 CREATE INDEX idx_booking_payments_status_hold
   ON booking_payments(line_account_id, status, hold_until);
 
+CREATE UNIQUE INDEX idx_booking_refunds_provider ON booking_payment_refunds(connected_account,provider_refund_id) WHERE provider_refund_id IS NOT NULL;
+
 CREATE INDEX idx_booking_reminders_v298_status_scheduled
   ON booking_reminders(status, scheduled_at);
 
@@ -10612,6 +10812,12 @@ CREATE INDEX idx_booking_resource_consumptions_resource
 
 CREATE INDEX idx_booking_resources_account_active
   ON booking_resources(line_account_id, is_active, id);
+
+CREATE UNIQUE INDEX idx_booking_stripe_test_active_economic ON booking_stripe_test_operations(line_account_id,economic_key) WHERE active_slot=1;
+
+CREATE UNIQUE INDEX idx_booking_stripe_test_active_target ON booking_stripe_test_operations(line_account_id,kind,target_id) WHERE active_slot=1;
+
+CREATE INDEX idx_booking_stripe_test_person ON booking_stripe_test_operations(line_account_id,friend_id,status);
 
 CREATE INDEX idx_booking_visit_marks_account
   ON booking_visit_marks(line_account_id, marked_at DESC);
@@ -10657,6 +10863,10 @@ CREATE INDEX idx_broadcast_asset_folders_account
 
 CREATE INDEX idx_broadcast_asset_versions_asset
   ON broadcast_asset_versions(asset_id, version_number DESC);
+
+CREATE INDEX idx_broadcast_correction_original ON broadcasts(correction_of_broadcast_id) WHERE correction_of_broadcast_id IS NOT NULL;
+
+CREATE INDEX idx_broadcast_correction_recipients_friend ON broadcast_correction_recipients(friend_id);
 
 CREATE INDEX idx_broadcast_insights_broadcast_id ON broadcast_insights(broadcast_id);
 
@@ -11989,6 +12199,10 @@ CREATE INDEX idx_restaurant_booking_ack_operation ON restaurant_booking_acknowle
 
 CREATE INDEX idx_restaurant_booking_ack_operations_account ON restaurant_booking_ack_operations(line_account_id);
 
+CREATE INDEX idx_restaurant_payment_holds ON restaurant_reservation_payments(store_id,status,hold_until);
+
+CREATE INDEX idx_restaurant_payment_person ON restaurant_reservation_payments(line_account_id,friend_id);
+
 CREATE INDEX idx_rich_menu_area_taps_area  ON rich_menu_area_taps(area_id, tapped_at);
 
 CREATE INDEX idx_rich_menu_area_taps_group ON rich_menu_area_taps(group_id, tapped_at);
@@ -12141,6 +12355,10 @@ CREATE INDEX idx_rt_intake_addresses_store
 CREATE INDEX idx_rt_inventory_store_time ON rt_inventory_slots(store_id, starts_at);
 
 CREATE UNIQUE INDEX idx_rt_manual_email_import ON rt_reservations(inbound_email_id) WHERE parser_key = 'manual_import';
+
+CREATE UNIQUE INDEX idx_rt_media_tenant_code ON rt_media(COALESCE(tenant_id,''),code);
+
+CREATE INDEX idx_rt_media_tenant_parser ON rt_media(tenant_id,parser_key);
 
 CREATE UNIQUE INDEX idx_rt_membership_login ON rt_memberships(organization_id,staff_id) WHERE staff_id IS NOT NULL;
 
@@ -12570,7 +12788,15 @@ CREATE INDEX idx_webinar_viewers_webinar
 CREATE INDEX idx_webinars_account_status_folder
   ON webinars (account_id, status, folder_id);
 
+CREATE INDEX inbox_assignment_jobs_due ON inbox_assignment_jobs(status,lease_until,created_at);
+
+CREATE UNIQUE INDEX inbox_assignment_one_active ON inbox_assignment_jobs(account_id) WHERE status IN ('pending','running');
+
 CREATE INDEX inbox_assignment_recent ON inbox_assignment_logs(account_id,staff_id,decided_at);
+
+CREATE INDEX inbox_response_samples_period ON inbox_response_samples(account_id, responded_at, responder_staff_id);
+
+CREATE INDEX inbox_response_samples_unsettled ON inbox_response_samples(account_id, settled, responded_at) WHERE settled = 0;
 
 CREATE INDEX makeup_friend_status ON booking_makeup_credits(line_account_id,friend_id,status,expires_at);
 
@@ -12993,6 +13219,34 @@ CREATE TRIGGER booking_staff_photo_usage_delete AFTER DELETE ON staff BEGIN DELE
 CREATE TRIGGER booking_staff_photo_usage_insert AFTER INSERT ON staff BEGIN DELETE FROM media_usages WHERE ref_kind = 'booking_staff' AND ref_id = NEW.id; INSERT INTO media_usages(media_id,ref_kind,ref_id) SELECT NEW.photo_media_id, 'booking_staff', NEW.id WHERE NEW.photo_media_id IS NOT NULL AND NEW.deleted_at IS NULL; END;
 
 CREATE TRIGGER booking_staff_photo_usage_update AFTER UPDATE ON staff BEGIN DELETE FROM media_usages WHERE ref_kind = 'booking_staff' AND ref_id = NEW.id; INSERT INTO media_usages(media_id,ref_kind,ref_id) SELECT NEW.photo_media_id, 'booking_staff', NEW.id WHERE NEW.photo_media_id IS NOT NULL AND NEW.deleted_at IS NULL; END;
+
+CREATE TRIGGER booking_stripe_test_charge_balance_guard BEFORE UPDATE OF status ON booking_charges
+WHEN NEW.status IN('processing','succeeded') AND EXISTS(
+ SELECT 1 FROM booking_charges other WHERE other.booking_id=NEW.booking_id AND other.line_account_id=NEW.line_account_id
+ AND other.id<>NEW.id AND other.status IN('processing','unknown','succeeded','refunded')
+ AND (NEW.source_operation_id IS NOT NULL OR other.source_operation_id IS NOT NULL))
+BEGIN SELECT RAISE(ABORT,'stripe_test_booking_charge_conflict'); END;
+
+CREATE TRIGGER booking_stripe_test_charge_confirmed AFTER INSERT ON booking_charges
+BEGIN UPDATE booking_charges SET confirmed_at=NEW.created_at WHERE id=NEW.id; END;
+
+CREATE TRIGGER booking_stripe_test_charge_reconfirmed AFTER UPDATE OF status ON booking_charges
+WHEN NEW.status='pending' AND OLD.status='waived'
+BEGIN UPDATE booking_charges SET confirmed_at=NEW.updated_at,scheduled_at=NULL,notice_due_at=NULL,notice_status='not_requested' WHERE id=NEW.id; END;
+
+CREATE TRIGGER booking_stripe_test_customer_deleted BEFORE DELETE ON friends
+BEGIN
+ UPDATE workflow_steps SET status='canceled',input_json='{"redacted":true}',result_json='{"redacted":true}',error_code='customer_deleted',
+  customer_redaction_requested_at=COALESCE(customer_redaction_requested_at,CAST(strftime('%s','now') AS INTEGER)*1000)
+ WHERE process_kind='booking_stripe_test' AND subject_id IN(SELECT id FROM booking_stripe_test_operations WHERE friend_id=OLD.id AND line_account_id=OLD.line_account_id); UPDATE booking_stripe_test_operations SET friend_id='deleted',request_json='{"redacted":true}',checkout_url=NULL,
+  status=CASE WHEN status IN('pending','processing','requires_action') THEN 'unknown' ELSE status END
+ WHERE friend_id=OLD.id AND line_account_id=OLD.line_account_id; END;
+
+CREATE TRIGGER booking_stripe_test_refund_guard BEFORE UPDATE OF status ON booking_charges
+WHEN OLD.source_operation_id IS NOT NULL AND NEW.status='refunded' AND OLD.status<>'refunded'
+ AND NOT EXISTS(SELECT 1 FROM booking_stripe_test_operations o WHERE o.line_account_id=OLD.line_account_id
+  AND o.kind='refund' AND o.target_id=OLD.id AND o.status='succeeded')
+BEGIN SELECT RAISE(ABORT,'stripe_test_refund_requires_verified_operation'); END;
 
 CREATE TRIGGER booking_sync_notice_booking_delete AFTER DELETE ON bookings BEGIN INSERT INTO booking_sync_notice_queue(line_account_id) VALUES(OLD.line_account_id) ON CONFLICT(line_account_id) DO UPDATE SET generation=generation+1,updated_at=datetime('now'); END;
 
@@ -13659,6 +13913,212 @@ WHEN NEW.id != OLD.id
   OR NEW.version != OLD.version
 BEGIN SELECT RAISE(ABORT, 'HQ_TEMPLATE_VERSION_BINDING_IMMUTABLE'); END;
 
+CREATE TRIGGER inbox_response_sample_capture AFTER UPDATE OF first_response_at ON chats
+WHEN OLD.first_response_at IS NULL AND NEW.first_response_at IS NOT NULL
+  AND NEW.pending_since IS NOT NULL AND julianday(NEW.first_response_at)>=julianday(NEW.pending_since)
+BEGIN
+  INSERT OR IGNORE INTO inbox_response_samples(
+    account_id,chat_id,pending_since,responded_at,due_at,responder_staff_id,minutes,
+    sla_enabled,sla_minutes,business_hours_only,settled,schedule_snapshot_json
+  )
+  SELECT * FROM (
+    WITH RECURSIVE params AS (
+      SELECT
+        f.line_account_id AS account_id,
+        CAST(ROUND((julianday(NEW.pending_since) - 2440587.5) * 86400000.0) AS INTEGER) AS p_ms,
+        CAST(ROUND((julianday(NEW.first_response_at) - 2440587.5) * 86400000.0) AS INTEGER) AS r_ms,
+        COALESCE((SELECT sla_enabled FROM inbox_routing_settings WHERE account_id=f.line_account_id), 0) AS sla_on,
+        COALESCE((SELECT sla_first_response_minutes FROM inbox_routing_settings WHERE account_id=f.line_account_id), 30) AS sla_min,
+        COALESCE((SELECT sla_business_hours_only FROM inbox_routing_settings WHERE account_id=f.line_account_id), 1) AS bh_only,
+        (SELECT id FROM rt_stores WHERE line_account_id=f.line_account_id ORDER BY id LIMIT 1) AS store_id,
+        (SELECT json_extract(a.value, '$.data.connectionId') FROM account_settings a WHERE a.line_account_id=f.line_account_id AND a.key='sns.google.primary_connection') AS primary_google_id,
+        (SELECT CASE WHEN COUNT(*)=COUNT(sm.id) AND COUNT(DISTINCT sm.id)=1 THEN MIN(sm.id) END
+         FROM messages_log m LEFT JOIN staff_members sm ON sm.id=m.sent_by_staff_id
+         WHERE m.friend_id=NEW.friend_id AND m.line_account_id=f.line_account_id AND m.direction='outgoing'
+           AND m.source='manual' AND m.created_at=NEW.first_response_at) AS responder_id
+      FROM friends f WHERE f.id=NEW.friend_id AND f.line_account_id IS NOT NULL
+    ),
+    bounds AS (
+      SELECT
+        p.*,
+        CASE WHEN p.bh_only = 1 AND (
+          EXISTS (SELECT 1 FROM booking_settings bs WHERE bs.line_account_id=p.account_id AND COALESCE(bs.timezone, 'Asia/Tokyo') != 'Asia/Tokyo')
+          OR (p.store_id IS NOT NULL AND EXISTS (SELECT 1 FROM rt_google_connections gc WHERE gc.store_id=p.store_id))
+        ) THEN 1 ELSE 0 END AS needs_js,
+        CASE WHEN p.store_id IS NULL THEN NULL ELSE (
+          SELECT c.id FROM rt_google_connections c
+          WHERE c.store_id=p.store_id
+          ORDER BY CASE WHEN c.id IS p.primary_google_id THEN 0 ELSE 1 END, c.sort_order, COALESCE(c.connected_at, ''), c.id
+          LIMIT 1
+        ) END AS google_conn_id,
+        strftime('%Y-%m-%d', (p.p_ms - 2 * 86400000) / 1000, 'unixepoch') AS min_date,
+        strftime('%Y-%m-%d', (MAX(p.r_ms, p.p_ms + 373 * 86400000) + 2 * 86400000) / 1000, 'unixepoch') AS max_date,
+        (p.p_ms + 32400000) / 86400000 AS start_day_idx,
+        CASE
+          WHEN OLD.sla_due_at IS NULL AND p.sla_on = 1
+            THEN MAX(369, MIN(1100, ((p.r_ms + 32400000) / 86400000) - ((p.p_ms + 32400000) / 86400000)))
+          ELSE MIN(1100, ((p.r_ms + 32400000) / 86400000) - ((p.p_ms + 32400000) / 86400000))
+        END AS max_n
+      FROM params p
+    ),
+    days(account_id, n, max_n, day_idx, day_date, day_utc_ms, weekday) AS (
+      SELECT
+        b.account_id,
+        0,
+        b.max_n,
+        b.start_day_idx,
+        strftime('%Y-%m-%d', b.start_day_idx * 86400, 'unixepoch'),
+        b.start_day_idx * 86400000 - 32400000,
+        CAST(strftime('%w', b.start_day_idx * 86400, 'unixepoch') AS INTEGER)
+      FROM bounds b WHERE b.bh_only = 1 AND b.needs_js = 0
+      UNION ALL
+      SELECT
+        account_id,
+        n + 1,
+        max_n,
+        day_idx + 1,
+        strftime('%Y-%m-%d', (day_idx + 1) * 86400, 'unixepoch'),
+        (day_idx + 1) * 86400000 - 32400000,
+        CAST(strftime('%w', (day_idx + 1) * 86400, 'unixepoch') AS INTEGER)
+      FROM days WHERE n < max_n
+    ),
+    day_ex AS (
+      SELECT
+        d.account_id,
+        d.day_date,
+        d.day_utc_ms,
+        d.weekday,
+        (SELECT e.id FROM booking_availability_exceptions e
+         WHERE e.line_account_id=d.account_id AND e.scope_kind='store'
+           AND e.date_from <= d.day_date AND d.day_date <= e.date_to
+         LIMIT 1) AS ex_id
+      FROM days d
+      WHERE NOT EXISTS (
+        SELECT 1 FROM style_holidays h WHERE h.line_account_id=d.account_id AND h.date=d.day_date
+      )
+    ),
+    raw_iv(open_ms, close_ms) AS (
+      SELECT
+        de.day_utc_ms + (CAST(substr(json_extract(je.value, '$.start'), 1, 2) AS INTEGER) * 60 + CAST(substr(json_extract(je.value, '$.start'), 4, 2) AS INTEGER)) * 60000,
+        de.day_utc_ms + (CAST(substr(json_extract(je.value, '$.end'), 1, 2) AS INTEGER) * 60 + CAST(substr(json_extract(je.value, '$.end'), 4, 2) AS INTEGER)) * 60000
+      FROM day_ex de
+      JOIN booking_availability_exceptions e ON e.id=de.ex_id AND e.kind='custom_hours'
+      JOIN json_each(e.hours_json) je
+      UNION ALL
+      SELECT
+        de.day_utc_ms + (CAST(substr(bbh.start_time, 1, 2) AS INTEGER) * 60 + CAST(substr(bbh.start_time, 4, 2) AS INTEGER)) * 60000,
+        de.day_utc_ms + (CAST(substr(bbh.end_time, 1, 2) AS INTEGER) * 60 + CAST(substr(bbh.end_time, 4, 2) AS INTEGER)) * 60000
+      FROM day_ex de
+      LEFT JOIN booking_availability_exceptions e ON e.id=de.ex_id
+      JOIN booking_settings bs ON bs.line_account_id=de.account_id AND bs.business_hours_configured=1
+      JOIN booking_business_hours bbh ON bbh.booking_settings_id=bs.id AND bbh.weekday=de.weekday
+      WHERE de.ex_id IS NULL OR e.kind='open'
+      UNION ALL
+      SELECT
+        de.day_utc_ms + 9 * 3600000,
+        de.day_utc_ms + 18 * 3600000
+      FROM day_ex de
+      LEFT JOIN booking_availability_exceptions e ON e.id=de.ex_id
+      WHERE (de.ex_id IS NULL OR e.kind='open')
+        AND NOT EXISTS (
+          SELECT 1 FROM booking_settings bs WHERE bs.line_account_id=de.account_id AND bs.business_hours_configured=1
+        )
+    ),
+    elapsed_clipped AS (
+      SELECT
+        MAX(b.p_ms, r.open_ms) AS s,
+        MIN(b.r_ms, r.close_ms) AS e,
+        b.p_ms AS base_ms
+      FROM raw_iv r CROSS JOIN bounds b
+      WHERE MIN(b.r_ms, r.close_ms) > MAX(b.p_ms, r.open_ms)
+    ),
+    elapsed_ordered AS (
+      SELECT
+        s,
+        e,
+        COALESCE(MAX(e) OVER (ORDER BY s, e ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), base_ms) AS prev_e
+      FROM elapsed_clipped
+    ),
+    due_clipped AS (
+      SELECT
+        MAX(b.p_ms, r.open_ms) AS s,
+        r.close_ms AS e,
+        b.p_ms AS base_ms
+      FROM raw_iv r CROSS JOIN bounds b
+      WHERE OLD.sla_due_at IS NULL AND b.sla_on = 1 AND b.bh_only = 1 AND b.needs_js = 0
+        AND r.close_ms > MAX(b.p_ms, r.open_ms)
+    ),
+    due_ordered AS (
+      SELECT
+        s,
+        e,
+        COALESCE(MAX(e) OVER (ORDER BY s, e ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), base_ms) AS prev_e
+      FROM due_clipped
+    ),
+    due_disjoint AS (
+      SELECT
+        MAX(s, prev_e) AS eff_s,
+        e - MAX(s, prev_e) AS dur
+      FROM due_ordered
+      WHERE e > MAX(s, prev_e)
+    ),
+    due_accum AS (
+      SELECT
+        eff_s,
+        dur,
+        SUM(dur) OVER (ORDER BY eff_s ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_dur
+      FROM due_disjoint
+    )
+    SELECT
+      b.account_id,
+      NEW.id,
+      NEW.pending_since,
+      NEW.first_response_at,
+      CASE
+        WHEN OLD.sla_due_at IS NOT NULL THEN OLD.sla_due_at
+        WHEN b.sla_on = 0 THEN NULL
+        WHEN b.bh_only = 0 THEN
+          strftime('%Y-%m-%dT%H:%M:%S', (b.p_ms + b.sla_min * 60000) / 1000, 'unixepoch')
+          || printf('.%03dZ', ((b.p_ms + b.sla_min * 60000) % 1000 + 1000) % 1000)
+        WHEN b.needs_js = 1 THEN NULL
+        ELSE (
+          SELECT
+            strftime('%Y-%m-%dT%H:%M:%S', (da.eff_s + (b.sla_min * 60000 - (da.cum_dur - da.dur))) / 1000, 'unixepoch')
+            || printf('.%03dZ', ((da.eff_s + (b.sla_min * 60000 - (da.cum_dur - da.dur))) % 1000 + 1000) % 1000)
+          FROM due_accum da
+          WHERE da.cum_dur >= b.sla_min * 60000
+          ORDER BY da.eff_s
+          LIMIT 1
+        )
+      END,
+      b.responder_id,
+      CASE
+        WHEN b.bh_only = 0 OR b.needs_js = 1 THEN MAX(0.0, (b.r_ms - b.p_ms) / 60000.0)
+        ELSE COALESCE((SELECT SUM(MAX(0, eo.e - MAX(eo.s, eo.prev_e))) / 60000.0 FROM elapsed_ordered eo), 0.0)
+      END,
+      b.sla_on,
+      b.sla_min,
+      b.bh_only,
+      CASE WHEN b.needs_js = 1 THEN 0 ELSE 1 END,
+      CASE WHEN b.needs_js = 1 THEN json_object(
+        'timezone', COALESCE((SELECT bs.timezone FROM booking_settings bs WHERE bs.line_account_id=b.account_id), 'Asia/Tokyo'),
+        'configured', COALESCE((SELECT bs.business_hours_configured FROM booking_settings bs WHERE bs.line_account_id=b.account_id), 0),
+        'hours', COALESCE((SELECT json_group_array(json_object('weekday', bbh.weekday, 'start_time', bbh.start_time, 'end_time', bbh.end_time)) FROM booking_settings bs JOIN booking_business_hours bbh ON bbh.booking_settings_id=bs.id WHERE bs.line_account_id=b.account_id AND bs.business_hours_configured=1), json('[]')),
+        'holidays', COALESCE((SELECT json_group_array(h.date) FROM style_holidays h WHERE h.line_account_id=b.account_id AND h.date>=b.min_date AND h.date<=b.max_date), json('[]')),
+        'exceptions', COALESCE((SELECT json_group_array(json_object('date_from', e.date_from, 'date_to', e.date_to, 'kind', e.kind, 'hours_json', e.hours_json)) FROM booking_availability_exceptions e WHERE e.line_account_id=b.account_id AND e.scope_kind='store' AND e.date_to>=b.min_date AND e.date_from<=b.max_date), json('[]')),
+        'google', CASE WHEN b.google_conn_id IS NULL THEN NULL ELSE json_object(
+          'id', b.google_conn_id,
+          'status', (SELECT c.status FROM rt_google_connections c WHERE c.id=b.google_conn_id AND c.store_id=b.store_id),
+          'locationName', (SELECT c.location_name FROM rt_google_connections c WHERE c.id=b.google_conn_id AND c.store_id=b.store_id),
+          'profileLocation', (SELECT gp.location_name FROM rt_google_profiles gp WHERE gp.store_id=b.store_id AND (gp.connection_id=b.google_conn_id OR gp.connection_id IS NULL) ORDER BY CASE WHEN gp.connection_id IS NULL THEN 1 ELSE 0 END LIMIT 1),
+          'profileJson', (SELECT gp.profile_json FROM rt_google_profiles gp WHERE gp.store_id=b.store_id AND (gp.connection_id=b.google_conn_id OR gp.connection_id IS NULL) ORDER BY CASE WHEN gp.connection_id IS NULL THEN 1 ELSE 0 END LIMIT 1)
+        ) END
+      ) ELSE NULL END
+    FROM bounds b
+  ); END;
+
+CREATE TRIGGER inbox_unassign_inactive_staff AFTER UPDATE OF is_active ON staff_members WHEN OLD.is_active=1 AND NEW.is_active=0 BEGIN UPDATE chats SET assignee_staff_id=NULL,assigned_by=NULL,assigned_at=NULL,assignment_token=NULL,revision=revision+1 WHERE assignee_staff_id=NEW.id AND status!='resolved'; END;
+
 CREATE TRIGGER incoming_webhooks_folder_delete AFTER DELETE ON folders
 BEGIN UPDATE incoming_webhooks SET folder_id = NULL WHERE folder_id = OLD.id; END;
 
@@ -13771,6 +14231,13 @@ CREATE TRIGGER mileage_reward_folders_common_delete AFTER DELETE ON mileage_rewa
 CREATE TRIGGER mileage_reward_folders_common_insert AFTER INSERT ON mileage_reward_folders WHEN NOT EXISTS(SELECT 1 FROM folders WHERE id=NEW.id) BEGIN INSERT INTO folders(id,kind,account_id,name,display_order,created_at,updated_at) VALUES(NEW.id,'mileage_reward',NEW.line_account_id,NEW.name,NEW.display_order,NEW.created_at,NEW.updated_at); END;
 
 CREATE TRIGGER mileage_reward_folders_common_update AFTER UPDATE ON mileage_reward_folders WHEN EXISTS(SELECT 1 FROM folders WHERE id=NEW.id AND (name IS NOT NEW.name OR display_order IS NOT NEW.display_order)) BEGIN UPDATE folders SET name=NEW.name,display_order=NEW.display_order,revision=revision+1,updated_at=NEW.updated_at WHERE id=NEW.id AND kind='mileage_reward' AND account_id=NEW.line_account_id; END;
+
+CREATE TRIGGER mileage_reward_hq_origin_update BEFORE UPDATE OF hq_template_id,hq_template_version_id ON mileage_rewards
+WHEN NEW.hq_template_id IS NOT NULL AND NOT EXISTS (
+ SELECT 1 FROM hq_templates t JOIN hq_template_versions v ON v.template_id=t.id AND v.tenant_id=t.tenant_id
+ JOIN line_accounts a ON a.tenant_id=t.tenant_id WHERE t.id=NEW.hq_template_id AND t.archived_at IS NULL
+ AND v.id=NEW.hq_template_version_id AND a.id=NEW.line_account_id
+) BEGIN SELECT RAISE(ABORT,'hq_origin_account_mismatch'); END;
 
 CREATE TRIGGER mileage_rewards_folder_insert BEFORE INSERT ON mileage_rewards WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='mileage_reward' AND account_id=NEW.line_account_id) BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 
@@ -13894,13 +14361,27 @@ WHEN NOT EXISTS(SELECT 1 FROM rt_menu_items m JOIN rt_stores s ON s.id=m.store_i
   WHERE m.id=NEW.menu_id AND m.kind='course' AND s.id=NEW.store_id AND s.line_account_id=NEW.line_account_id)
 BEGIN SELECT RAISE(ABORT,'course_payment_scope_mismatch'); END;
 
+CREATE TRIGGER restaurant_payment_booking_guard BEFORE UPDATE ON rt_reservations WHEN EXISTS(SELECT 1 FROM restaurant_reservation_payments p WHERE (p.reservation_id=OLD.id OR (p.reservation_id IS NULL AND p.reservation_id_history=OLD.id AND p.store_id=OLD.store_id)) AND ( (NEW.status='pending' AND (OLD.status<>'pending' OR p.status NOT IN('unpaid','pending'))) OR (p.status IN('expired','cancelled','refunded','retained') AND ((NEW.status IS NOT OLD.status AND NOT ((p.status='expired' AND p.cancel_kind='hold_expired' AND OLD.status='pending' AND NEW.status='cancelled') OR (p.status='retained' AND p.cancel_request_key IS NOT NULL AND OLD.status IN('pending','confirmed','seated','visited') AND ((p.cancel_kind='customer' AND NEW.status='cancelled') OR (p.cancel_kind='no_show' AND NEW.status='no_show'))))) OR NEW.store_id IS NOT OLD.store_id OR NEW.table_id IS NOT OLD.table_id OR NEW.guest_count IS NOT OLD.guest_count OR NEW.starts_at IS NOT OLD.starts_at OR NEW.ends_at IS NOT OLD.ends_at OR NEW.course_id IS NOT OLD.course_id OR (NEW.line_uid IS NOT OLD.line_uid AND NOT (OLD.customer_anonymized=0 AND NEW.customer_anonymized=1 AND NEW.line_uid IS NULL AND NEW.customer_name='削除済みのお客さま' AND NEW.customer_phone IS NULL)))) OR (NEW.status IN('confirmed','seated','visited') AND p.status IN('unpaid','pending','expired','cancelled','refund_required','refunded','retained')) OR (NEW.status IN('cancelled','no_show') AND p.status='paid') OR (p.status NOT IN('expired','cancelled','refunded','retained') AND (NEW.store_id IS NOT OLD.store_id OR (NEW.line_uid IS NOT OLD.line_uid AND NOT(OLD.customer_anonymized=0 AND NEW.customer_anonymized=1 AND NEW.line_uid IS NULL AND NEW.customer_name='削除済みのお客さま' AND NEW.customer_phone IS NULL AND p.status='paid' AND p.onsite_paid=p.balance_due AND (OLD.status='visited' OR OLD.departed_at IS NOT NULL))) OR NEW.guest_count IS NOT OLD.guest_count OR NEW.course_id IS NOT OLD.course_id OR NEW.starts_at IS NOT OLD.starts_at OR NEW.ends_at IS NOT OLD.ends_at OR (NEW.table_id IS NOT OLD.table_id AND NOT(p.status='paid' AND OLD.status IN('confirmed','seated','visited') AND NEW.status IN('confirmed','seated','visited'))))))) BEGIN SELECT RAISE(ABORT,'restaurant_payment_operation_required'); END;
+
+CREATE TRIGGER restaurant_payment_economics_frozen BEFORE UPDATE OF amount_total,deposit_amount,balance_due,store_id,line_account_id,tenant_id,connected_account,connection_identity,reservation_id_history,policy_version,reservation_revision,hold_until ON restaurant_reservation_payments BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
+CREATE TRIGGER restaurant_payment_hold_closed AFTER UPDATE OF status ON rt_reservations WHEN NEW.status='cancelled' AND OLD.status='pending' BEGIN UPDATE restaurant_reservation_payments SET status=CASE WHEN julianday(OLD.hold_expires_at)<=julianday('now') THEN 'expired' ELSE 'cancelled' END, cancel_kind=CASE WHEN julianday(OLD.hold_expires_at)<=julianday('now') THEN 'hold_expired' ELSE 'customer' END,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE reservation_id=NEW.id AND status IN('unpaid','pending'); END;
+
+CREATE TRIGGER restaurant_payment_redacted_frozen BEFORE UPDATE ON restaurant_reservation_payments WHEN OLD.customer_redacted_at IS NOT NULL AND (NEW.customer_redacted_at IS NOT OLD.customer_redacted_at OR NEW.status IS NOT OLD.status OR NEW.refunded_amount IS NOT OLD.refunded_amount OR NEW.onsite_paid IS NOT OLD.onsite_paid) BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
+CREATE TRIGGER restaurant_payment_redaction_guard BEFORE UPDATE OF customer_redacted_at ON restaurant_reservation_payments WHEN NEW.customer_redacted_at IS NOT OLD.customer_redacted_at AND NOT (OLD.customer_redacted_at IS NULL AND julianday(NEW.customer_redacted_at) IS NOT NULL AND NEW.friend_id='deleted:'||OLD.id AND NEW.request_key='deleted:'||OLD.id AND NEW.request_json='{"redacted":true}' AND NEW.policy_snapshot_json='{"redacted":true}' AND NEW.course_snapshot_json='{"redacted":true}' AND NEW.reservation_snapshot_json='{"redacted":true}' AND NOT EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=OLD.reservation_id AND r.customer_anonymized<>1) AND (OLD.status IN('refunded','retained','expired','cancelled') OR (OLD.status='paid' AND OLD.onsite_paid=OLD.balance_due AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=OLD.reservation_id AND (r.status='visited' OR r.departed_at IS NOT NULL)))) AND NEW.status IS OLD.status AND NEW.refunded_amount IS OLD.refunded_amount AND NEW.onsite_paid IS OLD.onsite_paid AND (NEW.cancel_request_json IS NULL OR NEW.cancel_request_json='{"redacted":true}') AND (NEW.onsite_request_json IS NULL OR NEW.onsite_request_json='{"redacted":true}')) BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
+CREATE TRIGGER restaurant_payment_reservation_frozen BEFORE UPDATE OF reservation_id ON restaurant_reservation_payments WHEN NEW.reservation_id IS NOT NULL AND NEW.reservation_id IS NOT OLD.reservation_id BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
+CREATE TRIGGER restaurant_payment_snapshot_frozen BEFORE UPDATE OF policy_snapshot_json,course_snapshot_json,reservation_snapshot_json,friend_id,request_key,request_json ON restaurant_reservation_payments WHEN NOT (OLD.customer_redacted_at IS NULL AND julianday(NEW.customer_redacted_at) IS NOT NULL AND NEW.friend_id='deleted:'||OLD.id AND NEW.request_key='deleted:'||OLD.id AND NEW.request_json='{"redacted":true}' AND NEW.policy_snapshot_json='{"redacted":true}' AND NEW.course_snapshot_json='{"redacted":true}' AND NEW.reservation_snapshot_json='{"redacted":true}' AND NOT EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=OLD.reservation_id AND r.customer_anonymized<>1) AND (OLD.status IN('refunded','retained','expired','cancelled') OR (OLD.status='paid' AND OLD.onsite_paid=OLD.balance_due AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=OLD.reservation_id AND (r.status='visited' OR r.departed_at IS NOT NULL))))) BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
 CREATE TRIGGER rt_closure_reservation_insert BEFORE INSERT ON rt_reservations WHEN NEW.status NOT IN ('cancelled','no_show') AND NEW.departed_at IS NULL AND EXISTS(SELECT 1 FROM rt_closures c, json_each(c.periods_json) p WHERE c.store_id=NEW.store_id AND c.archived_at IS NULL AND julianday(json_extract(p.value,'$.startsAt'))<julianday(NEW.ends_at) AND julianday(json_extract(p.value,'$.endsAt'))>julianday(NEW.starts_at) AND (json_array_length(c.table_ids_json)=0 OR NEW.table_id IS NULL OR EXISTS(SELECT 1 FROM json_each(c.table_ids_json) t WHERE t.value=NEW.table_id))) BEGIN SELECT RAISE(ABORT,'closure_conflict'); END;
 
 CREATE TRIGGER rt_closure_reservation_update BEFORE UPDATE ON rt_reservations WHEN NEW.status NOT IN ('cancelled','no_show') AND NEW.departed_at IS NULL AND (OLD.departed_at IS NOT NULL OR NEW.store_id<>OLD.store_id OR NEW.table_id IS NOT OLD.table_id OR julianday(NEW.starts_at)<>julianday(OLD.starts_at) OR julianday(NEW.ends_at)<>julianday(OLD.ends_at) OR OLD.status IN ('cancelled','no_show') OR (OLD.status='pending' AND OLD.hold_expires_at IS NOT NULL AND NEW.status<>'pending')) AND EXISTS(SELECT 1 FROM rt_closures c, json_each(c.periods_json) p WHERE c.store_id=NEW.store_id AND c.archived_at IS NULL AND julianday(json_extract(p.value,'$.startsAt'))<julianday(NEW.ends_at) AND julianday(json_extract(p.value,'$.endsAt'))>julianday(NEW.starts_at) AND (json_array_length(c.table_ids_json)=0 OR NEW.table_id IS NULL OR EXISTS(SELECT 1 FROM json_each(c.table_ids_json) t WHERE t.value=NEW.table_id))) BEGIN SELECT RAISE(ABORT,'closure_conflict'); END;
 
-CREATE TRIGGER rt_closure_tasks_insert AFTER INSERT ON rt_closures WHEN NEW.archived_at IS NULL BEGIN INSERT INTO rt_closure_close_tasks(id,store_id,closure_id,closure_version,channel,kind,start_date,end_date,all_day,start_time,end_time,table_ids_json,starts_at,ends_at,status) SELECT lower(hex(randomblob(16))),NEW.store_id,NEW.id,NEW.version,m.code,NEW.kind,NEW.start_date,NEW.end_date,NEW.all_day,NEW.start_time,NEW.end_time,NEW.table_ids_json, json_extract(NEW.periods_json,'$[0].startsAt'),json_extract(NEW.periods_json,'$[#-1].endsAt'),'close' FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE NEW.notify_media=1 AND l.store_id=NEW.store_id AND l.close_on_booking=1 AND m.accepts_reservations=1; INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(NEW.store_id,'closure_saved') ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause,updated_at=datetime('now'); END;
+CREATE TRIGGER rt_closure_tasks_insert AFTER INSERT ON rt_closures WHEN NEW.archived_at IS NULL BEGIN INSERT INTO rt_closure_close_tasks(id,store_id,closure_id,closure_version,channel,kind,start_date,end_date,all_day,start_time,end_time,table_ids_json,starts_at,ends_at,status) SELECT lower(hex(randomblob(16))),NEW.store_id,NEW.id,NEW.version,m.code,NEW.kind,NEW.start_date,NEW.end_date,NEW.all_day,NEW.start_time,NEW.end_time,NEW.table_ids_json, json_extract(NEW.periods_json,'$[0].startsAt'),json_extract(NEW.periods_json,'$[#-1].endsAt'),'close' FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE NEW.notify_media=1 AND l.store_id=NEW.store_id AND l.close_on_booking=1 AND m.accepts_reservations=1 AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=NEW.store_id)); INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(NEW.store_id,'closure_saved') ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause,updated_at=datetime('now'); END;
 
-CREATE TRIGGER rt_closure_tasks_update AFTER UPDATE ON rt_closures BEGIN UPDATE rt_closure_close_tasks SET status='reopen',generation=generation+1,updated_at=datetime('now') WHERE closure_id=NEW.id AND status<>'reopen'; INSERT INTO rt_closure_close_tasks(id,store_id,closure_id,closure_version,channel,kind,start_date,end_date,all_day,start_time,end_time,table_ids_json,starts_at,ends_at,status) SELECT lower(hex(randomblob(16))),NEW.store_id,NEW.id,NEW.version,m.code,NEW.kind,NEW.start_date,NEW.end_date,NEW.all_day,NEW.start_time,NEW.end_time,NEW.table_ids_json, json_extract(NEW.periods_json,'$[0].startsAt'),json_extract(NEW.periods_json,'$[#-1].endsAt'),'close' FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE NEW.notify_media=1 AND NEW.archived_at IS NULL AND l.store_id=NEW.store_id AND l.close_on_booking=1 AND m.accepts_reservations=1; INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(NEW.store_id,'closure_changed') ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause,updated_at=datetime('now'); END;
+CREATE TRIGGER rt_closure_tasks_update AFTER UPDATE ON rt_closures BEGIN UPDATE rt_closure_close_tasks SET status='reopen',generation=generation+1,updated_at=datetime('now') WHERE closure_id=NEW.id AND status<>'reopen'; INSERT INTO rt_closure_close_tasks(id,store_id,closure_id,closure_version,channel,kind,start_date,end_date,all_day,start_time,end_time,table_ids_json,starts_at,ends_at,status) SELECT lower(hex(randomblob(16))),NEW.store_id,NEW.id,NEW.version,m.code,NEW.kind,NEW.start_date,NEW.end_date,NEW.all_day,NEW.start_time,NEW.end_time,NEW.table_ids_json, json_extract(NEW.periods_json,'$[0].startsAt'),json_extract(NEW.periods_json,'$[#-1].endsAt'),'close' FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE NEW.notify_media=1 AND NEW.archived_at IS NULL AND l.store_id=NEW.store_id AND l.close_on_booking=1 AND m.accepts_reservations=1 AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=NEW.store_id)); INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(NEW.store_id,'closure_changed') ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause,updated_at=datetime('now'); END;
 
 CREATE TRIGGER rt_closure_waitlist_insert BEFORE INSERT ON rt_seat_waitlist WHEN NEW.status IN ('waiting','invited') AND EXISTS(SELECT 1 FROM rt_closures c, json_each(c.periods_json) p WHERE c.store_id=NEW.store_id AND c.archived_at IS NULL AND julianday(json_extract(p.value,'$.startsAt'))<julianday(COALESCE(NEW.ends_at,datetime(NEW.starts_at,'+120 minutes'))) AND julianday(json_extract(p.value,'$.endsAt'))>julianday(NEW.starts_at)) AND NOT EXISTS( SELECT 1 FROM rt_tables t WHERE t.store_id=NEW.store_id AND t.is_active=1 AND t.min_capacity<=NEW.guest_count AND t.max_capacity>=NEW.guest_count AND (NEW.status='waiting' OR t.id=NEW.table_id) AND NOT EXISTS(SELECT 1 FROM rt_closures c,json_each(c.periods_json) p WHERE c.store_id=t.store_id AND c.archived_at IS NULL AND (json_array_length(c.table_ids_json)=0 OR EXISTS(SELECT 1 FROM json_each(c.table_ids_json) ct WHERE ct.value=t.id)) AND julianday(json_extract(p.value,'$.startsAt'))<julianday(COALESCE(NEW.ends_at,datetime(NEW.starts_at,'+120 minutes'))) AND julianday(json_extract(p.value,'$.endsAt'))>julianday(NEW.starts_at))) BEGIN SELECT RAISE(ABORT,'closure_conflict'); END;
 

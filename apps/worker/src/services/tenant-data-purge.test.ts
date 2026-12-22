@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { cleanupLease } from './hq-media-cleanup-lease.js';
+import { enqueueHqMediaCleanup, runHqMediaCleanupJob } from './hq-media-cleanup.js';
 import { processTenantDataPurge } from './tenant-data-purge.js';
 import { logger } from '@line-crm/shared/server';
 
@@ -91,6 +93,133 @@ describe('tenant data retention purge', () => {
     const row = sqlite.raw.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get(...args as never[]);
     return (row as { n: number }).n;
   }
+
+  function seedHq(id: string) {
+    const key = `private/hq-media/${id}/original.png`;
+    sqlite.raw.prepare("INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key) VALUES(?,'image','a','image/png',10,?)").run(`hq-${id}`,key);
+    sqlite.raw.prepare("INSERT INTO hq_media(id,tenant_id,media_id,source) VALUES(?,?,?,'upload')").run(`h-${id}`,id,`hq-${id}`);
+    sqlite.raw.prepare("INSERT INTO media_versions(id,media_id,version_no,r2_key,mime_type,size_bytes) VALUES(?,?,1,?,'image/png',10)").run(`v-${id}`,`hq-${id}`,`private/hq-media/${id}/old.png`);
+    sqlite.raw.prepare("INSERT INTO hq_media_publications(id,tenant_id,media_id,r2_key,source_key,size_bytes) VALUES(?,?,?,?,?,10)").run(`p-${id}`,id,`hq-${id}`,`hq-media-published/${id}.png`,key);
+    for (const key of [`private/hq-media/${id}/abandoned.png`,`hq-media-published/${id}-abandoned.png`]) {
+      sqlite.raw.prepare("INSERT INTO hq_media_storage_reservations(id,tenant_id,r2_key,size_bytes,expires_at,last_error) VALUES(?,?,?,10,'2000','PURGE_DEFERRED')").run(key,id,key);
+    }
+  }
+
+  test.each([null,'old.png','original.png','ended.png','abandoned.png','ended-abandoned.png'])('統括原本・旧版・公開コピー・予約を回収し、契約中と他組織を守る（R2失敗=%s）', async (fail) => {
+    sqlite.raw.pragma('foreign_keys = ON');
+    seedTenant('ended',{anchor:jst(-91)});
+    seedTenant('active',{planStatus:'active',requested:jst(-1)});
+    seedTenant('retained',{anchor:jst(-1)});
+    for (const id of ['ended','active','retained']) seedHq(id);
+    seedMedia('active','media/active/independent.png');
+    sqlite.raw.exec("INSERT INTO hq_media_deliveries(hq_media_id,line_account_id,media_id) VALUES('h-ended','acc-active','media-active')");
+    const objects = new Set<string>(['media/active/independent.png']);
+    for (const id of ['ended','active','retained']) for(const key of [
+      `private/hq-media/${id}/original.png`,`private/hq-media/${id}/old.png`,
+      `hq-media-published/${id}.png`,`private/hq-media/${id}/abandoned.png`,`hq-media-published/${id}-abandoned.png`,
+    ]) objects.add(key);
+    let pendingFailure=Boolean(fail);
+    const bucket={delete:vi.fn(async(keys:string|string[])=>{
+      const list=Array.isArray(keys)?keys:[keys];
+      if(pendingFailure && list.some(key=>key.endsWith(fail!))){pendingFailure=false;throw new Error('R2 unavailable');}
+      for(const key of list) objects.delete(key);
+    })} as unknown as R2Bucket;
+    const first=await processTenantDataPurge({DB:sqlite.db,IMAGES:bucket},{now:NOW});
+    if(fail) {
+      expect(first.completed).toBe(0);
+      expect(count('tenants',"id='ended' AND data_purged_at IS NULL")).toBe(1);
+    }
+    await processTenantDataPurge({DB:sqlite.db,IMAGES:bucket},{now:NOW});
+    expect(count('media',"id='hq-ended'")).toBe(0);
+    expect(count('media_versions',"media_id='hq-ended'")).toBe(0);
+    expect([...objects].filter(k=>k.includes('/ended/') || k.startsWith('hq-media-published/ended'))).toEqual([]);
+    expect(objects.size).toBe(11);
+    expect(count('media',"id='media-active'")).toBe(1);
+    expect(count('hq_media_readonly_copies',"media_id='media-active'")).toBe(1);
+    for(const id of ['active','retained']) expect(count('media','id=?',`hq-${id}`)).toBe(1);
+    const calls=vi.mocked(bucket.delete).mock.calls.length;
+    await processTenantDataPurge({DB:sqlite.db,IMAGES:bucket},{now:NOW});
+    expect(vi.mocked(bucket.delete).mock.calls.length).toBe(calls);
+    expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  test('写真を参照するメニューがあっても参照元から順に全消去する',async()=>{
+    sqlite.raw.pragma('foreign_keys = ON');
+    seedTenant('ended',{anchor:jst(-91)});seedHq('ended');
+    sqlite.raw.exec(`INSERT INTO rt_organizations(id,account_id,name,tenant_id) VALUES('org','acc-ended','test','ended');
+      INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','test','s','acc-ended');
+      INSERT INTO rt_menu_items(id,store_id,kind,name,price,image_media_id) VALUES('menu','store','a_la_carte','test',0,'hq-ended')`);
+    expect((await processTenantDataPurge({DB:sqlite.db,IMAGES:createR2()},{now:NOW})).completed).toBe(1);
+    expect(count('rt_menu_items','1=1')).toBe(0);
+    expect(count('media',"id='hq-ended'")).toBe(0);
+    expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  test('R2削除後にDBが失敗しても所有台帳を保持して再試行できる',async()=>{
+    sqlite.raw.pragma('foreign_keys = ON');
+    seedTenant('ended',{anchor:jst(-91)});seedHq('ended');
+    sqlite.raw.exec("CREATE TRIGGER fixture_media_delete BEFORE DELETE ON media BEGIN SELECT RAISE(ABORT,'fixture'); END");
+    const bucket=createR2();
+    const first=await processTenantDataPurge({DB:sqlite.db,IMAGES:bucket},{now:NOW});
+    expect(first.failedTenants).toBe(1);
+    expect(first.completed).toBe(0);
+    expect(count('hq_media',"tenant_id='ended'")).toBe(1);
+    expect(count('media',"id='hq-ended'")).toBe(1);
+    sqlite.raw.exec('DROP TRIGGER fixture_media_delete');
+    expect((await processTenantDataPurge({DB:sqlite.db,IMAGES:bucket},{now:NOW})).completed).toBe(1);
+    expect(count('media',"id='hq-ended'")).toBe(0);
+    expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  test('816の実行中は待ち、期限後は引き継ぐ。終了組織への新規ジョブは拒否する', async () => {
+    sqlite.raw.pragma('foreign_keys = ON');
+    seedTenant('ended',{anchor:jst(-91)});seedHq('ended');
+    const bucket=createR2();
+    await enqueueHqMediaCleanup(sqlite.db,{tenantId:'ended',mediaId:'hq-ended',kind:'media',subjectId:'h-ended',keys:[]});
+    expect(count('hq_media_cleanup_jobs','1=1')).toBe(0);
+    sqlite.raw.prepare(`INSERT INTO hq_media_cleanup_jobs(id,tenant_id,media_id,kind,subject_id,keys_json,state,lease_token,lease_expires_at,destructive_started)
+      VALUES('j','ended','hq-ended','media','h-ended','[]','deleting','owner',?,1)`).run(new Date(Date.now()+600_000).toISOString());
+    expect((await processTenantDataPurge({DB:sqlite.db,IMAGES:bucket},{now:NOW})).completed).toBe(0);
+    expect(bucket.delete).not.toHaveBeenCalled();
+    expect(count('hq_media','1=1')).toBe(1);
+    sqlite.raw.exec("UPDATE hq_media_cleanup_jobs SET lease_expires_at='2000'");
+    expect(await runHqMediaCleanupJob(sqlite.db,bucket,'j')).toBe('held');
+    const oldLease=cleanupLease(sqlite.db,'j','owner',new Date());
+    vi.mocked(bucket.delete).mockImplementationOnce(async()=>{
+      await expect(oldLease.refresh(true)).rejects.toMatchObject({code:'CLEANUP_LEASE_LOST'});
+    });
+    try {
+      expect((await processTenantDataPurge({DB:sqlite.db,IMAGES:bucket},{now:NOW})).completed).toBe(1);
+    } finally { await oldLease.stop(); }
+    expect(count('media',"id='hq-ended'")).toBe(0);
+    expect(count('hq_media_cleanup_jobs','1=1')).toBe(0);
+  });
+
+  test('複数アカウント配信を消し、別の統括の配信は残す', async () => {
+    sqlite.raw.pragma('foreign_keys = ON');
+    expect(sqlite.raw.pragma('foreign_keys', { simple: true })).toBe(1);
+    seedTenant('t1', { anchor: jst(-91) });
+    seedTenant('t2', { planStatus: 'active' });
+    sqlite.raw.prepare("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('acc-t1-extra','extra','extra','token','secret','t1')").run();
+    for (const id of ['t1', 't2']) {
+      const accounts = id === 't1' ? ['acc-t1', 'acc-t1-extra'] : ['acc-t2'];
+      sqlite.raw.prepare("INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids) VALUES(?, 'test', 'text', 'test', 'multi-account-dedup', ?)").run(`broadcast-${id}`, JSON.stringify(accounts));
+      sqlite.raw.prepare("INSERT INTO broadcast_variants(id,broadcast_id,variant_key,messages_json,created_at) VALUES(?,?,'A','[]',?)").run(`variant-${id}`, `broadcast-${id}`, NOW);
+      sqlite.raw.prepare("INSERT INTO broadcast_approval_events(id,broadcast_id,actor_staff_id,action,reason,created_at) VALUES(?,?,'reviewer','approved','approved',?)").run(`approval-${id}`, `broadcast-${id}`, NOW);
+    }
+    sqlite.raw.prepare("INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids) VALUES('mixed', 'test', 'text', 'test', 'multi-account-dedup', ?)").run(JSON.stringify(['acc-t1', 'acc-t2']));
+    const result = await processTenantDataPurge({ DB: sqlite.db, IMAGES: createR2() }, { now: NOW });
+    expect(result.failedTenants).toBe(0);
+    expect(result.completed).toBe(1);
+    expect(count('broadcasts', 'id = ?', 'broadcast-t1')).toBe(0);
+    expect(count('broadcasts', 'id = ?', 'broadcast-t2')).toBe(1);
+    expect(count('broadcasts', 'id = ?', 'mixed')).toBe(1);
+    expect(count('broadcast_variants', 'id = ?', 'variant-t1')).toBe(0);
+    expect(count('broadcast_variants', 'id = ?', 'variant-t2')).toBe(1);
+    expect(sqlite.raw.prepare('SELECT broadcast_id, action, reason FROM broadcast_approval_events WHERE id = ?').get('approval-t1')).toEqual({ broadcast_id: null, action: 'approved', reason: 'approved' });
+    expect(sqlite.raw.prepare('SELECT broadcast_id FROM broadcast_approval_events WHERE id = ?').get('approval-t2')).toEqual({ broadcast_id: 'broadcast-t2' });
+    expect(sqlite.raw.pragma('foreign_key_check')).toEqual([]);
+  });
 
   test('外部キー有効時にひな形と現在の版を消し、別の統括は残す', async () => {
     sqlite.raw.pragma('foreign_keys = ON');
@@ -208,6 +337,7 @@ describe('tenant data retention purge', () => {
     seedTenant('t1', { anchor: jst(-91) });
     seedFriends('t1', 1);
     seedMedia('t1', 'private-object-key');
+    sqlite.raw.exec("INSERT INTO media_usages(media_id,ref_kind,ref_id) VALUES('media-t1','template','fixture')");
     const DB = new Proxy(sqlite.db, { get(target, prop) {
       if (prop === 'prepare') return (sql: string) => {
         if (/^SELECT media\./.test(sql)) throw new Error('private-object-key secret-error');
