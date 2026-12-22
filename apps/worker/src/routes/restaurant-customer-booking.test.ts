@@ -945,6 +945,14 @@ describe('お客さまの空き：コースの時間帯・座れない人数・�
   expect((await customerAvailability(db.db,store,'2027-10-03',5))!.data.unavailableReason).toBe('private_event');
   expect((await customerAvailability(db.db,store,'2027-10-04',5))!.data.unavailableReason).toBe('party_too_large');
  });
+ it('朝・昼・夜の3部の店では、昼の部はランチ（司令塔の規則：部の始まりが15:00より前）',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'07:00',closesAt:'10:00'},{opensAt:'11:00',closesAt:'14:00'},{opensAt:'17:00',closesAt:'22:00'}]}))));
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(day.slots.find(s=>s.startsAt===at('12:00'))?.servicePeriod).toBe('lunch');
+  expect(day.slots.find(s=>s.startsAt==='2027-09-30T22:00:00.000Z')?.servicePeriod).toBe('lunch');
+  expect((await holdAt('lunch_noon_3part',at('12:00'),'lunch')).status).toBe(201);
+ });
  it('仮押さえのあとにコースの時間帯が変わったら、確定でも断る（レビュー4）',async()=>{
   await clock('2027-09-30T00:00:00Z');lunchDinner();
   const held=(await read(await holdAt('then_changed',at('12:00'),'lunch'))).data;

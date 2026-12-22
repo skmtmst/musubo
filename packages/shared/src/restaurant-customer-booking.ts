@@ -35,10 +35,11 @@ export interface RestaurantOpeningPeriod { opensAt: string; closesAt: string; }
 const openingMinute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** 部と部の間がこれより短い休みは、同じ部の入れ替え（二部制のディナーなど）とみなしてつなぐ。 */
 export const RESTAURANT_SERVICE_BREAK_MIN_MINUTES = 60;
+export const RESTAURANT_DINNER_FROM_MINUTE = 15 * 60;
 /**
  * その日の営業の部から、ある部がランチかディナーかを決める（店ごとの営業時間の区切りで分ける）。
  * - 部を始まりの順に並べ、休みが60分未満の部どうしはつないで1つの部にする（席の入れ替えの短い間を昼夜の区切りとみなさない）
- * - 区切りで分かれた1つ目の部をランチ、2つ目以降をディナーとする（昼・夜・深夜の店で夜も深夜もディナー）
+ * - 区切りで分かれた各部を、その部の始まる時刻で決める（RESTAURANT_DINNER_FROM_MINUTE より前＝ランチ、以降＝ディナー）
  * - 区切りの無い日（通し営業）は null＝判定できない（コースの区別では止めない）
  * 画面のランチ／ディナーの切り替えと、予約の API のコースの判定はこの関数だけを使う。
  */
@@ -52,9 +53,9 @@ export function restaurantServicePeriodOfPart(dayPeriods: readonly RestaurantOpe
     else blocks.push({ start, end, members: [p] });
   }
   if (blocks.length < 2) return null;
-  const index = blocks.findIndex((b) => b.members.some((m) => m.opensAt === part.opensAt && m.closesAt === part.closesAt));
-  if (index < 0) return null;
-  return index === 0 ? 'lunch' : 'dinner';
+  const block = blocks.find((b) => b.members.some((m) => m.opensAt === part.opensAt && m.closesAt === part.closesAt));
+  if (!block) return null;
+  return block.start < RESTAURANT_DINNER_FROM_MINUTE ? 'lunch' : 'dinner';
 }
 /** そのコースをその枠（servicePeriod）に出せるか。時間帯の決まりが無いコース・判定できない枠（通し営業）は止めない。 */
 export function restaurantCourseServesIn(course: { servicePeriods?: readonly string[] | null } | null | undefined, servicePeriod: RestaurantServicePeriod | null | undefined): boolean {

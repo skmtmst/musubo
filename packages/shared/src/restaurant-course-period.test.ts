@@ -40,3 +40,24 @@ describe('コースを枠に出せるか', () => {
     expect(restaurantCourseServesIn({ servicePeriods: ['lunch', 'dinner'] }, 'dinner')).toBe(true);
   });
 });
+describe('各部の始まりの時刻で分ける（15:00 より前＝ランチ、15:00 以降＝ディナー）', () => {
+  it('2部制で夜の部が15:00開始ならディナー', () => {
+    const noon = { opensAt: '10:00', closesAt: '13:00' }, evening = { opensAt: '15:00', closesAt: '21:00' };
+    expect(restaurantServicePeriodOfPart([noon, evening], noon)).toBe('lunch');
+    expect(restaurantServicePeriodOfPart([noon, evening], evening)).toBe('dinner');
+  });
+  it('3部制 朝・昼・夜：朝と昼がランチ、夜がディナー', () => {
+    const m = { opensAt: '07:00', closesAt: '10:00' }, n = { opensAt: '11:00', closesAt: '14:00' }, e = { opensAt: '17:00', closesAt: '22:00' };
+    expect(restaurantServicePeriodOfPart([m, n, e], m)).toBe('lunch');
+    expect(restaurantServicePeriodOfPart([m, n, e], n)).toBe('lunch');
+    expect(restaurantServicePeriodOfPart([m, n, e], e)).toBe('dinner');
+  });
+  it('どの部も同じ側にしか無い店：昼だけの2部は両方ランチ、夜だけの2部は両方ディナー', () => {
+    const a = { opensAt: '10:00', closesAt: '12:00' }, b = { opensAt: '13:30', closesAt: '14:30' };
+    expect(restaurantServicePeriodOfPart([a, b], a)).toBe('lunch');
+    expect(restaurantServicePeriodOfPart([a, b], b)).toBe('lunch');
+    const c = { opensAt: '17:00', closesAt: '19:00' }, d = { opensAt: '20:30', closesAt: '23:00' };
+    expect(restaurantServicePeriodOfPart([c, d], c)).toBe('dinner');
+    expect(restaurantServicePeriodOfPart([c, d], d)).toBe('dinner');
+  });
+});
