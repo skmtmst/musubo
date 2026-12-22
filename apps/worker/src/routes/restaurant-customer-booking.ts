@@ -1,3 +1,4 @@
+import { prepareRestaurantConfirmation } from '../services/restaurant-confirmation-delivery.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import {accountCustomerLook} from '../services/customer-look.js';
 import { restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared';
@@ -437,6 +438,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
           birthdayWrite = { fieldId: birthdayField.id, value: checkedBirthday.value };
         }
       }
+      const confirmation = action === 'confirm' ? await prepareRestaurantConfirmation(db, { accountId: self.accountId, storeId: store.id, storeName: store.name, timezone: store.timezone, reservationId: row.id, version: next.customer_version, startsAt: starts, guestCount: count, to: self.uid }) : null;
       const results = await (capacity?.commit ?? db.batch.bind(db))([
         ...(formSnapshot?[formSnapshot.guard]:[]),
         ...(allocationGuard?[allocationGuard]:[]),
@@ -466,7 +468,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             action, courseId, courseId, store.id, Math.round((Date.parse(ends)-Date.parse(starts))/60000),
           ),
         // UPDATEが0件なら別の版への通知は作らない。
-        db
+        confirmation ?? db
           .prepare(
             `INSERT OR IGNORE INTO rt_customer_notice_outbox(id,store_id,reservation_id,customer_version,line_uid,message,retry_key) SELECT ?,?,?,?,?,?,? WHERE changes()=1`,
           )

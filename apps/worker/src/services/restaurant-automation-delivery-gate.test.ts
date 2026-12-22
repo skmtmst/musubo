@@ -5,6 +5,7 @@ import { createTestD1,type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { startAutomationRun,processAutomationRun,processDueAutomationRuns } from '../features/automations/automation-engine.js';
 import { createAutomationActionExecutors } from '../features/automations/automation-action-executors.js';
 import { readFollowupEngineSnapshot } from './restaurant-followup-engine-approval.js';
+import { readRestaurantAutomationDeliveryGate } from './restaurant-automation-delivery-gate.js';
 import type { RestaurantEvent } from './restaurant-event-types.js';
 let t:SqliteD1;
 const startAt='2026-11-02T11:30:00.000Z',resumeAt='2026-11-03T01:00:00.000Z';
@@ -110,3 +111,24 @@ it.each(['changed','cancelled'])('普通の予約受付直後のルールは、�
  if(kind==='cancelled'){expect(result.runId).toBeNull();expect(e.push).not.toHaveBeenCalled();}
  else{expect(await processAutomationRun(t.db,result.runId!,{now:startAt,executors:e.executors})).toBe('success');expect(JSON.stringify(e.push.mock.calls)).toContain('2026-11-02 18:00 5名');}
 });
+
+
+it('標準の予約確認を選んだ版は、承認済みオートメーションの直前判定とSQLの柵でも重ねて送らない',async()=>{
+ const actions=[{id:'send',type:'send_message',params:{content:'ご予約を承りました。'},onFailure:'stop'}]
+ t.raw.exec("INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('created-auto','a','予約確認','active')")
+ t.raw.prepare("INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,trigger_config,action_config) VALUES('created-v','created-auto',1,'published','restaurant.reservation.created',?,?)").run(JSON.stringify({storeId:'store'}),JSON.stringify(actions))
+ t.raw.exec("UPDATE automation_definitions SET current_published_version_id='created-v' WHERE id='created-auto'")
+ const snapshot=await readFollowupEngineSnapshot(t.db,{engine:'automation',targetId:'created-auto',lineAccountId:'a',storeId:'store'});expect(snapshot).not.toBeNull()
+ t.raw.prepare("INSERT INTO rt_approval_requests(id,organization_id,store_id,kind,title,status,payload_json) VALUES('created-approval','org','store','line_message','開始','approved',?)")
+  .run(JSON.stringify({operation:'start_restaurant_followup_engines',lineAccountId:'a',targets:[{trigger:'reservation_created',engine:'automation',targetId:'created-auto',versionId:'created-v',contentHash:snapshot!.contentHash}]}))
+ t.raw.prepare("INSERT INTO rt_store_followup_targets(store_id,trigger,engine,automation_id,enabled,sending_status,approved_version_id,approved_content_hash,approval_id) VALUES('store','reservation_created','automation','created-auto',1,'active','created-v',?,'created-approval')").run(snapshot!.contentHash)
+ const event=t.raw.prepare("SELECT * FROM rt_reservation_events WHERE reservation_id='other' AND event_type='restaurant.reservation.created'").get() as RestaurantEvent
+ const run=await startAutomationRun(t.db,{lineAccountId:'a',automationId:'created-auto',friendId:'f',sourceEventId:event.id,idempotencyKey:'created-delivery',inputEvent:{type:event.event_type},conditionMatched:true,now:startAt})
+ expect(run.runId).toBeTruthy()
+ const gate=await readRestaurantAutomationDeliveryGate(t.db,run.runId!,startAt);expect(gate.allowed).toBe(true)
+ t.raw.prepare("INSERT INTO workflow_steps(scope_id,process_kind,subject_id,step_key,retry_key,input_json,created_at,updated_at) VALUES('line:a','booking_line_delivery',?,'send','test-key',?,1,1)")
+  .run(`restaurant-confirmation:other:${event.reservation_version}`,JSON.stringify({snapshot:{route:'standard'}}))
+ expect(await readRestaurantAutomationDeliveryGate(t.db,run.runId!,startAt)).toEqual({allowed:false,reason:'restaurant_standard_confirmation_selected'})
+ if(gate.allowed)expect(await t.db.prepare(`SELECT 1 WHERE ${gate.guard.sql}`).bind(...gate.guard.binds).first()).toBeNull()
+ const e=executors();await processAutomationRun(t.db,run.runId!,{now:startAt,executors:e.executors});expect(e.push).not.toHaveBeenCalled()
+})

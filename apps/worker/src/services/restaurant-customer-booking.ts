@@ -1,3 +1,4 @@
+import { processRestaurantConfirmationDeliveries } from './restaurant-confirmation-delivery.js';
 import { reservationAllergyProjection } from './restaurant-reservation-allergies.js';
 import { restaurantSeatCapacity } from './restaurant-seat-capacity.js';
 import { getBookingAdminSettings } from '@line-crm/db';
@@ -216,7 +217,7 @@ export async function processRestaurantCustomerNotices(
   storeId?: string,
 ): Promise<number> {
   const db = env.DB;
-  let count = 0;
+  let count = await processRestaurantConfirmationDeliveries(env, storeId);
   const rows = (
     await db
       .prepare(
