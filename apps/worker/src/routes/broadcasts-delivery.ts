@@ -1,3 +1,5 @@
+import { prepareCorrectionRecipients } from '../services/broadcast-correction-delivery.js';
+import { mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { assertLimitedAudienceNames, LimitedBroadcastError, storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { isReservationPinnedSnapshot, RELEASE_RESERVATION_PIN_SQL } from '../services/common-var-snapshot.js';
 import { scopeSegmentQuery, scopedFriendIds } from '../services/segment-query-scope.js';
@@ -54,6 +56,7 @@ export const delete__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcas
   if (!existing || !await canAccessBroadcast(c.env.DB, c.get('staff'), existing)) {
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
+  if(!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
   if (existing?.hq_run_id) return c.json({ success: false, error: '統括からの配信は、統括の配信画面で操作してください' }, 403);
   if (existing.status !== 'draft' && existing.status !== 'scheduled') {
     return c.json({ success: false, error: broadcastDeleteConflictMessage(existing.status) }, 409);
@@ -87,6 +90,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   if (!await canAccessBroadcast(c.env.DB, c.get('staff'), existing)) {
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
+  if(!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
   if (existing?.hq_run_id) return c.json({ success: false, error: '統括からの配信は、統括の配信画面で操作してください' }, 403);
   // 行のaccountを共通境界へ渡す。/broadcasts持ちstaffだけが送れる。
   const sendBoundary = await broadcastWriteBoundary(c, broadcastAccountIds(existing), { operationKey: BROADCAST_DEFINITION_PUBLISH_KEY });
@@ -101,6 +105,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     return inputError(c, { success: false, error: '送る相手を選んでください' }, 400, ["targetTagId"]);
   }
   const limitedDelivery = storedDeliveryLimit(existing);
+  let approvedCorrectionCount: number | undefined;
   let approvedLimitCount: number | undefined;
   let confirmedOptions: string | undefined;
   if (limitedDelivery && await simulationContext(c.env.DB, id)) return c.json({success:false,error:'人数に上限を付ける配信は、シミュレーションと併用できません。'},409);
@@ -145,6 +150,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
           threshold: approvalGate.threshold,
         }, approvalGate.status as 409, []);
     }
+    if(existing.correction_of_broadcast_id)approvedCorrectionCount=approvalGate.gate.recipientCount;
     const abResponse=await maybeStartAb(c,id,sendBody);if(abResponse)return abResponse;
     if(sendBody?.expectedVersion!==undefined && existing.line_account_id) {
       if(sendBody.scheduledAt!==undefined && (typeof sendBody.scheduledAt!=='string'||!Number.isFinite(Date.parse(sendBody.scheduledAt))||Date.parse(sendBody.scheduledAt)<=Date.now()))return c.json({success:false,error:'invalid_scheduled_at'},400);
@@ -206,6 +212,15 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       success: false,
       error: `Unsupported broadcast variables: ${unsupported.map((v) => `{{${v}}}`).join(', ')}`,
     }, 400, ["messageContent"]);
+  }
+
+  if(existing.correction_of_broadcast_id){
+    if(!['draft','scheduled'].includes(existing.status))return c.json({success:false,error:'Broadcast is already sent or sending'},409);
+    try{
+      const total=await prepareCorrectionRecipients(c.env.DB,existing,approvedCorrectionCount);
+      kickQueueProcessing(c,'correction');
+      return c.json({success:true,data:{id,status:'sending',totalCount:total},queued:true},202);
+    }catch(error){if(error instanceof GapError)return inputError(c,{success:false,error:error.code},error.status,error.code==='correction_missing_name'?['name']:[]);throw error;}
   }
 
   /*
@@ -592,7 +607,9 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
   if (!await canAccessBroadcast(c.env.DB, c.get('staff'), existing)) {
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
+  if(existing.correction_of_broadcast_id)return c.json({success:false,error:'correction_requires_saved_audience'},409);
   if (storedDeliveryLimit(existing)) return c.json({success:false,error:'上限付きの配信は、送信前の確認から送ってください。'},409);
+  if(!await mayUseBroadcastSender(c,existing))return c.json({success:false,error:'sender_forbidden'},403);
   if (existing?.hq_run_id) return c.json({ success: false, error: '統括からの配信は、統括の配信画面で操作してください' }, 403);
 
   const body = await c.req.json<{ conditions: SegmentCondition }>();

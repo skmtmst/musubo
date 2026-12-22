@@ -9,12 +9,15 @@
  *   3. 切り替えたら、前のアカウントで仮に選んでいた候補は選ばれていない形に戻る。
  */
 import React, { act } from 'react'
+import { fireEvent } from '@testing-library/react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const account = vi.hoisted(() => ({ id: 'acc-1' }))
 const templatesList = vi.hoisted(() => vi.fn())
 const assetsList = vi.hoisted(() => vi.fn())
+const sendersList = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/api/helpers/gap1', () => ({ lineSenderApi: { list: sendersList } }))
 
 const template = (id: string, name: string, accountId: string, extra: Record<string, unknown> = {}) => ({
   id, name, accountId,
@@ -104,6 +107,8 @@ beforeEach(() => {
   account.id = 'acc-1'
   templatesList.mockReset()
   assetsList.mockReset()
+  sendersList.mockReset()
+  sendersList.mockResolvedValue({ success: true, data: [] })
   assetsList.mockImplementation(async ({ accountId }: { accountId: string }) => ({
     success: true,
     data: accountId === 'acc-1'
@@ -164,4 +169,34 @@ describe('一斉配信のテンプレート候補とアカウント', () => {
     const after = rows().find((row) => row.getAttribute('aria-label') === '同じ名前のご案内')!
     expect(after.checked).toBe(false)
   })
+})
+
+it.each(['active', 'inactive', 'owner-only-unavailable'] as const)('画面の選択窓からテンプレートを適用すると送り手を引き継ぎ、使えない時は元の本文と送り手を保つ（%s）', async availability => {
+  const current = { id: 'current-sender', name: '現在の送り手', status: 'active', visibility: 'all' }
+  const selected = { id: 'template-sender', name: 'テンプレートの送り手', status: availability, visibility: 'all' }
+  sendersList.mockResolvedValue({ success: true, data: availability === 'owner-only-unavailable' ? [current] : [current, selected] })
+  assetsList.mockResolvedValue({ success: true, data: [] })
+  templatesList.mockResolvedValue({ success: true, data: [template('tpl-sender', '担当者からの案内', 'acc-1', { senderId: 'template-sender' })] })
+  await renderPicker()
+  const senderSelect = container.querySelector<HTMLSelectElement>('select[aria-label="送り手を選ぶ"]')!
+  expect(senderSelect).not.toBeNull()
+  await act(async () => { fireEvent.change(senderSelect, { target: { value: 'current-sender' } }) })
+  await flush()
+  const before = container.querySelector('[role="textbox"][placeholder="テキストを入力"]')?.textContent
+  const row = rows().find(item => item.getAttribute('aria-label') === '担当者からの案内')!
+  await act(async () => { row.click() })
+  await flush()
+  const apply = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent === '選択する')!
+  await act(async () => { apply.click() })
+  await flush()
+  const sender = container.querySelector('output[aria-label="お客さまに表示する送り手"]')?.textContent
+  if (availability === 'active') {
+    expect(sender).toBe('テンプレートの送り手')
+    expect(container.querySelector('[role="textbox"][placeholder="テキストを入力"]')?.textContent).toContain('担当者からの案内の本文')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  } else {
+    expect(sender).toBe('現在の送り手')
+    expect(container.querySelector('[role="textbox"][placeholder="テキストを入力"]')?.textContent).toBe(before)
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('このテンプレートの送り手は現在使えません')
+  }
 })

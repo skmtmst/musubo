@@ -257,8 +257,9 @@ beforeEach(() => {
       ('media-gurunavi', 'gurunavi', 'ぐるなび', '["plan-reserve@gnavi.co.jp"]', 'gurunavi', 1, 1),
       ('media-retty', 'retty', 'Retty', '["reserve@retty.me"]', 'retty', 1, 1),
       ('media-ikyu', 'ikyu', '一休', '[]', 'ikyu', 0, 1),
-      ('media-google', 'google_reservation', 'Google で予約', '[]', 'google_reservation', 0, 1),
-      ('media-gourmet', 'gourmet_magazine', 'グルメ誌', '[]', 'gourmet_magazine', 0, 0);
+      ('media-google', 'google_reservation', 'Google で予約', '[]', 'google_reservation', 0, 1);
+    INSERT INTO rt_media (id,tenant_id,code,name,sender_addresses,parser_key,is_active,accepts_reservations) VALUES
+      ('media-gourmet','00000000-0000-4000-8000-000000000001','gourmet_magazine','グルメ誌','[]','gourmet_magazine',0,0);
     INSERT INTO rt_intake_addresses (id, local_part, store_id) VALUES
       ('addr-ginza', 'r-11111111111111111111111111111111', 'store-ginza'),
       ('addr-yokohama', 'r-22222222222222222222222222222222', 'store-yokohama');

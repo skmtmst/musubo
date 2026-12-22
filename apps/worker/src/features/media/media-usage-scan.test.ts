@@ -10,7 +10,10 @@ const dbMocks = {
   pruneStaleMediaUsagesBatch: vi.fn(),
   saveMediaUsageScanState: vi.fn(),
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async importOriginal => {
+  const { ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL } = await importOriginal<typeof import('@line-crm/db')>();
+  return { ...dbMocks, ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL };
+});
 
 const { scanMediaUsage, scanSingleMediaUsage } = await import('./media-usage-scan.js');
 

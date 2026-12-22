@@ -1,6 +1,8 @@
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
+import { restaurantPayments } from './routes/restaurant-payments.js';
+import { bookingStripeTest } from './routes/booking-stripe-test.js';
 import { bookingStripeWebhook } from './routes/booking-stripe-webhook.js';
 import { escapeHtml as escapeHtmlAttribute } from './lib/html-escape.js';
 import { failureMessage } from './lib/failure-messages.js';
@@ -481,6 +483,8 @@ app.route('/', bookingGap3);
 app.route('/', bookingCancellation);
 app.route('/', bookingPayments);
 app.route('/', bookingStripeWebhook);
+app.route('/', bookingStripeTest);
+app.route('/', restaurantPayments);
 app.route('/', bookingPaymentAdmin);
 app.route('/', bookingEntitlements);
 app.route('/', bookingPlus);

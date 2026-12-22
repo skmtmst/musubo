@@ -82,11 +82,18 @@ describe('メニュー一覧：所要時間が未設定で予約に出ないコ�
     render(<MenuPage />)
     await screen.findByText(LIST_HEADING)
     for (const name of ['見本 ランチコース', '見本 下書きのコース', '見本 停止中のコース']) {
-      expect(within(screen.getByRole('row', { name: new RegExp(name) })).getByText('未設定')).toBeTruthy()
+      expect(durationCell(screen.getByRole('row', { name: new RegExp(name) })).textContent).toBe('未設定')
     }
-    const alaCarte = screen.getByRole('row', { name: /見本 単品/ })
-    expect(within(alaCarte).queryByText('未設定')).toBeNull()
-    expect(within(alaCarte).getAllByText('—').length).toBeGreaterThan(0)
+    expect(durationCell(screen.getByRole('row', { name: /見本 単品/ })).textContent).toBe('—')
+  })
+
+  it('アレルギーが登録されていない行は「なし」ではなく「未設定」（12/21 健太の2回目の点検）', async () => {
+    fixture.snapshot.mockResolvedValue({ data: snapshotWithEmptyDurations() })
+    render(<MenuPage />)
+    await screen.findByText(LIST_HEADING)
+    const row = screen.getByRole('row', { name: /見本 単品/ })
+    expect(within(row).getAllByRole('cell')[5].textContent).toBe('未設定')
+    expect(within(row).queryByText('なし')).toBeNull()
   })
 
   it('対象が0件なら案内を出さない', async () => {
@@ -196,3 +203,6 @@ describe('コース・単品の編集：所要時間が無いと予約に出な�
     expect(nav.push).not.toHaveBeenCalled()
   })
 })
+
+/** 所要時間の列（メニュー・種類・価格・提供時間の次）。アレルギーの列も「未設定」を出すので列で見分ける。 */
+function durationCell(row: HTMLElement) { return within(row).getAllByRole('cell')[4] }

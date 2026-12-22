@@ -580,3 +580,17 @@
 @media(min-width:1024px){
  :global(body:has([data-google-hours-page])) .desktop:not([data-collapsed]){width:256px;flex-basis:256px;}
 }
+
+/* スタイルが決まるまで、項目の形だけを出す（項目と同じ高さ・左右の余白）。 */
+.menuWaiting {
+  display: flex;
+  flex-direction: column;
+}
+
+.menuWaitingRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  padding: 0 10px;
+}

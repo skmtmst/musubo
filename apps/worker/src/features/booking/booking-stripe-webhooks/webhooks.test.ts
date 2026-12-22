@@ -28,7 +28,7 @@ function app() { const a = new Hono<Env>(); a.use('*',authMiddleware); a.route('
 async function send(value: unknown, options: {raw?: string; signature?: string; key?: string; configured?: boolean} = {}) {
   const raw = options.raw ?? JSON.stringify(value);
   return app().request(path,{method:'POST',headers:{'stripe-signature':options.signature ?? signature(raw,undefined,options.key)},body:raw},
-    {DB:f.db,STRIPE_TEST_WEBHOOK_SECRET:secret,...(options.configured === false ? {} : {BOOKING_STRIPE_TEST_CONNECT_WEBHOOK_SECRET:secret})} as never);
+    {DB:f.db,DEPLOY_ENV:'staging',STRIPE_TEST_WEBHOOK_SECRET:secret,...(options.configured === false ? {} : {BOOKING_STRIPE_TEST_CONNECT_WEBHOOK_SECRET:secret})} as never);
 }
 async function store(value = event()) { return storeBookingStripeReceipt(f.db,normalizeBookingStripeEvent(value),await stripeReceiptDigest(JSON.stringify(value))); }
 async function bind(value = binding()) { await f.db.batch(prepareBookingStripeBinding(f.db,value)); }
@@ -81,7 +81,7 @@ describe('Connect試験受信の署名と保存',()=>{
   });
   it('本文は長さヘッダに頼らずstreamの256KiBで止める',async()=>{
     const response=await app().request(path,{method:'POST',headers:{'content-length':'1'},
-      body:new ReadableStream({start(c){c.enqueue(new Uint8Array(256*1024));c.enqueue(new Uint8Array(1));c.close();}}),duplex:'half'} as RequestInit,{DB:f.db} as never);
+      body:new ReadableStream({start(c){c.enqueue(new Uint8Array(256*1024));c.enqueue(new Uint8Array(1));c.close();}}),duplex:'half'} as RequestInit,{DB:f.db,DEPLOY_ENV:'staging'} as never);
     expect(response.status).toBe(413);expect(rows()).toHaveLength(0);
   });
   it('対応先が無い再送は回数を使わず、本文が違う同じIDだけ409',async()=>{

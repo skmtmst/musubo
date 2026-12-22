@@ -75,3 +75,7 @@ it('予約台帳の権限がない人には読み込み失敗の案内を出さ�
  expect(screen.queryByText('予約台帳を利用できるか確認できませんでした')).toBeNull()
  expect(screen.getByRole('link', { name: /通知/ })).toBeTruthy()
 })
+
+it('通知の設定は電話の画面内にある',()=>{
+ render(<MobileMoreScreen/>);expect(screen.getByRole('button',{name:'通知の受け取り方'})).toBeTruthy()
+})

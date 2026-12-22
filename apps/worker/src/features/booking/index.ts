@@ -51,3 +51,4 @@ export { bookingHistoryItem } from './booking-history-item.js';
 export { BookingLineDeliveryIncomplete, bookingLinePlan, deliverBookingLine } from './booking-line-delivery.js';
 export { sendAutomaticBookingLine } from './booking-automatic-line.js';
 export { selectAssignment } from './booking-assignment-selector.js';
+export type { CancellationPolicy } from './booking-cancellation.js';

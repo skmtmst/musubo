@@ -9,6 +9,9 @@ import { ensureWorkflowStep } from '../src/workflow-steps.js';
 const root = new URL('../', import.meta.url);
 const migration = '787_workflow_customer_redaction.sql';
 const patch = readFileSync(new URL(`migrations/${migration}`, root), 'utf8');
+const columnEnd = patch.indexOf(';') + 1;
+const columnPatch = patch.slice(0, columnEnd);
+const redactionPatch = patch.slice(columnEnd);
 const baselines = new Map<string, Buffer>();
 let raw: Database.Database, db: D1Database;
 
@@ -21,7 +24,13 @@ async function replay(exclude787: boolean) {
     let statements = 0;
     for (const file of files) {
       if (file === migration) {
-        if (exclude787) continue;
+        if (exclude787) {
+          // 826のトリガーと831の表再構築に必要な列だけを用意する。
+          // 787の索引・送信防止トリガーは全migrationの後で適用する。
+          expect((memory.pragma('table_info(workflow_steps)') as { name: string }[]).some(c => c.name === 'customer_redaction_requested_at')).toBe(false);
+          memory.exec(columnPatch);
+          continue;
+        }
         // 空DBから番号順で進み、797の列がない段階でも787の実トリガーを動かす。
         baselines.set('before797', memory.serialize());
         memory.exec(patch);
@@ -35,10 +44,11 @@ async function replay(exclude787: boolean) {
       }
     }
     if (exclude787) {
-      // この枝のmigration差分は787のみ。本線の全migration適用後に787を遅れて適用する。
+      // 列以外の787を遅れて適用し、削除受付後の送信防止を全状態で検証する。
       expect((memory.pragma('table_xinfo(friends)') as { name: string }[]).some(c => c.name === 'line_platform_user_id')).toBe(true);
-      expect((memory.pragma('table_info(workflow_steps)') as { name: string }[]).some(c => c.name === 'customer_redaction_requested_at')).toBe(false);
-      memory.exec(patch);
+      expect((memory.pragma('table_info(workflow_steps)') as { name: string }[]).some(c => c.name === 'customer_redaction_requested_at')).toBe(true);
+      expect(memory.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='workflow_steps_no_deleted_customer_insert'").all()).toEqual([]);
+      memory.exec(redactionPatch);
     }
     return memory.serialize();
   } finally { memory.close(); }

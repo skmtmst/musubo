@@ -174,7 +174,7 @@ export function MediaCardV8({
                 if (e.key === 'Escape' && !renamingBusy) onRenameCancel()
               }}
               aria-label="ファイル名"
-              className={styles.renameInput}
+              textSize="caption"
             /></SaveErrorField>
             {renameError && (
               <p className={styles.renameError} role="alert">{renameError}</p>

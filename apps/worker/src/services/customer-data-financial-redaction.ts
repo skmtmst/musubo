@@ -1,3 +1,4 @@
+import { restaurantPaymentRedactionStatements } from './restaurant-payment-redaction.js';
 /** 顧客削除の取引内で、会計・監査の行を残して自由記述と連絡先への参照を取り除く。 */
 export function financialRedactionStatements(db:D1Database, accountId:string|null, friendId:string, bookingIds:string[]):D1PreparedStatement[] {
  const ids=JSON.stringify(bookingIds);
@@ -28,6 +29,7 @@ export function financialRedactionStatements(db:D1Database, accountId:string|nul
    'noShowPercent',${number(policy,'$.noShowPercent',100)},'version',${number(policy,'$.version',1000000)},
    'tiers',json(COALESCE((SELECT json_group_array(json_object('beforeHours',${number("CASE WHEN j.type='object' THEN j.value ELSE '{}' END",'$.beforeHours',8760)},'percent',${number("CASE WHEN j.type='object' THEN j.value ELSE '{}' END",'$.percent',100)})) FROM json_each(${policy},'$.tiers') j WHERE j.type='object'),'[]')))`;
  return [
+  ...restaurantPaymentRedactionStatements(db,accountId,friendId),
   db.prepare(`UPDATE booking_audit_logs SET before_json=${safeJson('before_json')},after_json=${safeJson('after_json')},reason=NULL,actor_name=NULL,
    customer_redacted_at=CASE WHEN booking_id IN (${inBookings}) OR (booking_id IS NULL AND booking_id_history IN (${inBookings})) THEN COALESCE(customer_redacted_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ELSE customer_redacted_at END,
    actor_id=CASE WHEN actor_type='customer' THEN NULL ELSE actor_id END

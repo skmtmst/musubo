@@ -18,7 +18,10 @@ export type Env = {
     impersonation?: ImpersonationContext;
     /** スタイルで有効になった飲食店機能を、選択したLINEに限定する。 */
     restaurantScopedAccountId?: string;
+    restaurantInventoryInsert?: {storeId:string;reservationId:string};
     restaurantPastAccess?: boolean;
+    /** Successful reservation mutation: scope synchronous followups to its store. */
+    restaurantMutationStore?: string;
     /** 段ごとの経過時間。lib/server-timing.ts が入れる。 */
     serverTiming?: ServerTiming;
   };

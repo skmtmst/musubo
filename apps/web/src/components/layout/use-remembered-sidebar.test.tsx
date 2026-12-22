@@ -29,3 +29,11 @@ it('別店舗・別人・権限変更・本人未確認へ前回項目を持ち�
   hook.rerender({account:'account-a',loading:true}); expect(hook.result.current).toEqual(minimal)
  }
 })
+it('スタイルが決まるまでは、前回が無ければ違うメニューを先に出さない（12/21 健太の点検 14 番）', () => {
+ const minimal = MENU_SECTIONS.slice(0, 1)
+ const undecided = renderHook(() => useRememberedSidebar(minimal, MENU_SECTIONS, 'account-a', true, false, true))
+ expect(undecided.result.current).toEqual([])
+ undecided.unmount()
+ const decided = renderHook(() => useRememberedSidebar(minimal, MENU_SECTIONS, 'account-a', true, false, false))
+ expect(decided.result.current).toEqual(minimal)
+})

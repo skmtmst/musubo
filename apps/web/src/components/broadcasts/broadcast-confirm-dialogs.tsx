@@ -1,4 +1,5 @@
 'use client'
+import { opsStatusVisible } from '@/lib/ops-status-access'
 
 import { knownValue } from '@/lib/known-value'
 import type { BroadcastSendMode } from './broadcast-schedule'
@@ -165,7 +166,7 @@ export function renderBroadcastConfirmDialogs({ bDraftUnsupported, canConfirm, c
       subtitle={`${title.trim() || '新しい一斉配信'}・${confirmAudienceLabel}`}
       scheduled={sendMode === 'scheduled'}
       state={currentStep ? sendPreview.state : audienceCount === null ? 'error' : 'ready'}
-      block={(broadcastRole === 'viewer' || broadcastRole === 'staff') && !canSendBroadcast ? 'no-permission' : null}
+      block={opsStatusVisible()?'impersonation':(broadcastRole === 'viewer' || broadcastRole === 'staff') && !canSendBroadcast ? 'no-permission' : null}
       hidePrimary={Boolean(currentStep) && approvalConfigState !== 'ready'}
       unavailableNote={currentStep && approvalConfigState === 'loading' ? '承認の設定を確認しています…' : currentStep && approvalConfigState === 'error' ? '承認の設定を確認できません。確認画面を開き直してください' : undefined}
       onRetry={() => (currentStep ? setPreviewSeq((value) => value + 1) : void runPreflight())}

@@ -1,3 +1,4 @@
+import { canonicalAllergyOptions } from '@line-crm/shared';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { personalDataRetention } from './personal-data-retention.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -71,7 +72,7 @@ accountSettings.put('/api/account-settings/allergy-options', requireRole('owner'
   if (!Array.isArray(body.options)) return inputError(c,{success:false,error:'選択肢を確認してください'},422,['options']);
   const checked=validateAllergyValues(body.options);
   if (!checked.ok) return inputError(c,{success:false,error:checked.error},422,['options']);
-  const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:ALLERGY_OPTIONS_KEY,expectedVersion:body.expectedVersion!,data:checked.values});
+  const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:ALLERGY_OPTIONS_KEY,expectedVersion:body.expectedVersion!,data:canonicalAllergyOptions(checked.values)});
   return result.status==='conflict' ? c.json({success:false,code:'SAVE_CONFLICT',error:'ほかの人が先に保存しました',data:result.current},409) : c.json({success:true,data:{version:result.setting.version,options:result.setting.data}});
 });
 
@@ -79,6 +80,9 @@ accountSettings.put('/api/account-settings/allergy-options', requireRole('owner'
 accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   const accountId = c.req.query('accountId');
   if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED');
+  if (!(await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId]))) {
+    return fail(c, 403, 'FORBIDDEN');
+  }
 
   const row = await c.env.DB.prepare(
     `SELECT value, confirmation_revision FROM account_settings WHERE line_account_id = ? AND key = 'test_recipients'`
@@ -113,6 +117,9 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
 accountSettings.get('/api/account-settings/test-recipient-login-users', async (c) => {
   const accountId = c.req.query('accountId');
   if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED');
+  if (!(await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId]))) {
+    return fail(c, 403, 'FORBIDDEN');
+  }
   const tenantId = c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
 
   const result = await c.env.DB.prepare(
@@ -127,6 +134,13 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
          JOIN friends f ON f.line_platform_user_id = sm.line_user_id
          LEFT JOIN line_accounts friend_owner ON friend_owner.id = f.line_account_id
         WHERE sm.is_active = 1 AND f.is_following = 1
+          AND (COALESCE(sm.account_scope, 'all') = 'all'
+               OR sm.assigned_line_account_id = scope.account_id
+               OR EXISTS (
+                 SELECT 1 FROM staff_account_scopes sas
+                  WHERE sas.staff_id = sm.id
+                    AND sas.line_account_id = scope.account_id
+               ))
           AND (f.line_account_id IS NULL OR friend_owner.id IS NOT NULL)
           AND COALESCE(friend_owner.tenant_id, scope.default_tenant_id) = scope.tenant_id
           AND (f.line_account_id = scope.account_id OR NOT EXISTS (

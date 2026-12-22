@@ -29,7 +29,9 @@ beforeEach(() => {
     INSERT INTO rt_stores(id,organization_id,line_account_id,name,code) VALUES('store','org','account','店','S');
     INSERT INTO rt_tables(id,store_id,code,label,seat_type,min_capacity,max_capacity) VALUES('table','store','T','卓','table',1,4);
     INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,table_id)
-      VALUES('reservation','store','phone','客',2,'2027-01-01T01:00:00Z','2027-01-01T02:00:00Z','confirmed','table');`);
+      VALUES('reservation','store','phone','客',2,'2027-01-01T01:00:00Z','2027-01-01T02:00:00Z','confirmed','table');
+    INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,identity_key)
+      VALUES('waiting','store','2027-01-01T01:00:00Z','2027-01-01T02:00:00Z',2,'待ちの見本','waiting');`);
   calls.process.mockClear(); calls.promote.mockClear();
 });
 afterEach(() => { fixture.raw.close(); vi.unstubAllGlobals(); });
@@ -92,5 +94,14 @@ it('別スタイルでも既存予約1件を除く空き照会は許可し、新
   const response=await read('&excludeReservationId=reservation');
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({data:{tables:[expect.objectContaining({id:'table'})]}});
+  expect(calls.process).not.toHaveBeenCalled();
+});
+
+
+it('待機者がいない取消は、空の共通キュー掃討を実行しない',async()=>{
+  fixture.raw.exec('DELETE FROM rt_seat_waitlist');
+  expect((await select('restaurant',0)).status).toBe(200);
+  expect((await cancel()).status).toBe(200);
+  expect(calls.promote).toHaveBeenCalledTimes(1);
   expect(calls.process).not.toHaveBeenCalled();
 });

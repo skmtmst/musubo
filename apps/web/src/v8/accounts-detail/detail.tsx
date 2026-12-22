@@ -29,7 +29,7 @@ import TextLink from '@/components/shared/text-link';
 import StatusBadge from '@/components/shared/status-badge';
 import TargetMissing from '@/components/shared/target-missing';
 import { ArchiveDialog, CredentialsDialog, EditDialog, RestoreDialog, StopDialog, TestRecipientsDialog, type CredentialKind } from './dialogs';
-import { archiveBlockedReason, capacityDetails, credentialLine, friendsLine, shortDateTime, skippedKindLabel, stateBadge, summaryLine, webhookMatch, webhookUse, type AccountDetailView } from './view';
+import { accountStateView, archiveBlockedReason, capacityDetails, credentialLine, friendsLine, shortDateTime, skippedKindLabel, summaryLine, webhookMatch, webhookUse, type AccountDetailView } from './view';
 import styles from './detail.module.css';
 import { emptyValue } from '@/components/shared/empty-value';
 import { DetailLoading } from '@/components/templates/detail-page';
@@ -237,7 +237,7 @@ export default function AccountDetailV8() {
   }
 
   const parent = account.parentLineAccountId ? all.find((a) => a.id === account.parentLineAccountId) ?? null : null
-  const state = stateBadge(account)
+  const state = accountStateView(account)
   const tokenUpdatedAt = shortDateTime(account.channelAccessTokenUpdatedAt)
   const use = webhookUse(account)
   const match = webhookMatch(account)

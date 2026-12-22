@@ -13,6 +13,7 @@ import IconButton from '@/components/shared/icon-button'
 import SegmentedControl from '@/components/shared/segmented'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
+import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import TimeFieldV8 from '@/components/shared/time-field-v8'
 import Toggle from '@/components/shared/toggle'
 import { Steps } from '@/components/templates/steps'
@@ -28,9 +29,12 @@ import { formatNumber } from '@/lib/format'
  * 数の帯（5 つまで）と横のカードの出し入れ・上下の入れ替え・型に戻す・カードを足す。
  * 接続の異常の帯は隠せない（必ず出る）。
  */
-export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, onClose, onSave, onReset, onChangeStyle }: {
+export function ViewDrawer({ open, layout, failed = false, onRetry, industry, defaultMetrics = [], busy, onClose, onSave, onReset, onChangeStyle }: {
   open: boolean
   layout: StyleLayout | null
+  /** 表示設定を読めなかった（読み直すまで変えられない）。 */
+  failed?: boolean
+  onRetry?: () => void
   industry: IndustryStyle
   defaultMetrics?: StyleKpi[]
   busy: boolean
@@ -58,7 +62,7 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
   const move = (index: number, step: -1 | 1) => setCards((list) => { const next = [...list]; const [item] = next.splice(index, 1); next.splice(index + step, 0, item); return next })
   const shown = cards.filter((c) => !c.locked)
   return (
-    <Drawer open={open} title="表示を変える" titleAccessory={<HelpTip label="表示を変えるの説明">ダッシュボードに出すカードを選び、上下を入れ替えます。業種の型は初期の組みです。いつでも型に戻せます。</HelpTip>} closeAppearance="box" dirty={dirty} busy={busy} onClose={onClose}
+    <Drawer open={open} heightMode="viewport" title="表示を変える" titleAccessory={<HelpTip label="表示を変えるの説明">ダッシュボードに出すカードを選び、上下を入れ替えます。業種の型は初期の組みです。いつでも型に戻せます。</HelpTip>} closeAppearance="box" dirty={dirty} busy={busy} onClose={onClose}
       footer={<div className={styles.drawerFoot}><Button onClick={onClose}>キャンセル</Button><Button variant="primary" busy={busy} busyLabel="保存しています" disabled={!dirty} onClick={() => onSave(cards, metricsDirty ? metricIds : undefined)}>保存する</Button></div>}>
       {layout ? (
         <div className={styles.drawerBody}>
@@ -107,8 +111,28 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
             <div key={c.id} className={styles.drawerLocked}><Lock size={16} aria-hidden="true" /><span className={styles.drawerBaseText}><strong>{c.label}</strong><span className={styles.cellMuted}>異常・知らせがある時だけ必ず出ます（隠せません）</span></span></div>
           ))}
         </div>
-      ) : null}
+      ) : failed ? (
+        <div className={styles.drawerBody}>
+          <Notice tone="warn" action={onRetry ? <Button onClick={onRetry}>読み直す</Button> : undefined}>表示の設定を読み込めませんでした。読み直してください。</Notice>
+        </div>
+      ) : (
+        <DelayedSkeleton loading skeleton={<ViewDrawerSkeleton />} />
+      )}
     </Drawer>
+  )
+}
+
+/** 読み込み中は、読めた後と同じ並び（型・数の帯・カード）の形で待つ。 */
+function ViewDrawerSkeleton() {
+  const rows = (count: number, prefix: string) => Array.from({ length: count }, (_, index) => (
+    <div key={`${prefix}${index}`} className={styles.drawerRow} aria-hidden="true"><Skeleton width={36} height={20} /><Skeleton width={index % 2 ? 96 : 128} height={16} /></div>
+  ))
+  return (
+    <div className={styles.drawerBody} aria-busy="true" aria-label="表示の設定を読み込んでいます">
+      <div className={styles.drawerBase} aria-hidden="true"><Skeleton width={160} height={36} /></div>
+      <section className={styles.drawerSection} aria-hidden="true"><div className={styles.drawerSectionHead}><h3>数の帯</h3></div>{rows(5, 'metric')}</section>
+      <section className={styles.drawerSection} aria-hidden="true"><div className={styles.drawerSectionHead}><h3>カード</h3></div>{rows(4, 'card')}</section>
+    </div>
   )
 }
 
@@ -144,7 +168,10 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
   const [allDay, setAllDay] = useState<'all' | 'time'>('time')
   const [from, setFrom] = useState('19:00')
   const [to, setTo] = useState('22:00')
-  const [target, setTarget] = useState<StyleClosureInput['target']>(seatNoun === '卓' ? 'seat' : 'staff')
+  // 飲食店は「店全体」と「卓」だけ（担当者で止めても飲食店の受付には効かない）。卓が無ければ店全体から。
+  const restaurant = seatNoun === '卓'
+  const initialTarget: StyleClosureInput['target'] = restaurant ? (targets.seats.length ? 'seat' : 'store') : 'staff'
+  const [target, setTarget] = useState<StyleClosureInput['target']>(initialTarget)
   const [ids, setIds] = useState<string[]>([])
   const [reason, setReason] = useState('貸切')
   useEffect(() => { previewGeneration.current += 1; if (open) { setDay(date); setStep(1); setOverlap([]); setPreviewError(''); setConfirmedInput(null) }; return () => { previewGeneration.current += 1 } }, [open, date])
@@ -189,8 +216,8 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
         <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} store={store} />
         <Field label="日付" optional={false}><DateField value={day} onChange={setDay} displayFormat="full" /></Field>
         <Field label="時間帯" optional={false}>
+          <SegmentedControl aria-label="時間帯" appearance="choices" value={allDay} onChange={setAllDay} options={[{ value: 'all', label: '終日' }, { value: 'time', label: '時間を決める' }]} />
           <div className={styles.dialogInline}>
-            <SegmentedControl aria-label="時間帯" appearance="choices" value={allDay} onChange={setAllDay} options={[{ value: 'all', label: '終日' }, { value: 'time', label: '時間を決める' }]} />
             {allDay === 'time' ? <><TimeFieldV8 aria-label="始まり" value={from} onChange={setFrom} minuteStep={30} /><span aria-hidden="true">〜</span><TimeFieldV8 aria-label="終わり" value={to} onChange={setTo} minuteStep={30} allowEndOfDay /></> : null}
           </div>
         </Field>
@@ -198,12 +225,12 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
       </div>}>
         <div className={styles.dialogBody}>
           <Field label="対象" optional={false}>
-            <SegmentedControl aria-label="対象" appearance="choices" value={target} onChange={setTarget} options={[{ value: 'store', label: '店全体' }, { value: 'staff', label: '担当者' }, ...(seatNoun === '卓' ? [{ value: 'seat' as const, label: '卓' }] : [])]} />
+            <SegmentedControl aria-label="対象" appearance="choices" value={target} onChange={setTarget} options={restaurant ? [{ value: 'store', label: '店全体' }, { value: 'seat' as const, label: '卓' }] : [{ value: 'store', label: '店全体' }, { value: 'staff', label: '担当者' }]} />
             {choices.length ? (
               <div className={styles.chipRow}>
                 {choices.map((c) => <FilterChip key={c.id} selected={ids.includes(c.id)} onChange={(on: boolean) => setIds((now) => (on ? [...now, c.id] : now.filter((x) => x !== c.id)))}>{c.name}</FilterChip>)}
               </div>
-            ) : null}
+            ) : target === 'seat' ? <p className={styles.cellMuted}>卓がまだありません。座席・卓管理で卓を作ると選べます。</p> : null}
           </Field>
           <Field label="理由（お客さまには出ません）" optional={false}>
             <Select size="full" aria-label="理由" value={reason} onChange={(v: string) => setReason(v)} options={['貸切', '臨時休業', '急な休み', '研修', 'そのほか'].map((v) => ({ value: v, label: v }))} />

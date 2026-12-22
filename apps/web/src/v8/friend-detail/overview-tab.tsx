@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import StatusPill from '@/components/shared/status-pill'
+import StatusBadge from '@/components/shared/status-badge'
 import {
   Bell,
   CalendarDays,
@@ -213,7 +213,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
       hiddenPersonalCount={data.hiddenPersonalCount}
       sections={[
         { key: 'support', label: '対応', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: <><dl className={styles.kvList}>
-        <Kv label="状況">{support ? <StatusPill tone={SUPPORT_TONES[support.status]}>{SUPPORT_LABELS[support.status]}</StatusPill> : <span className={styles.faint}>やり取りなし</span>}</Kv>
+        <Kv label="状況">{support ? <StatusBadge tone={SUPPORT_TONES[support.status]}>{SUPPORT_LABELS[support.status]}</StatusBadge> : <span className={styles.faint}>やり取りなし</span>}</Kv>
         <Kv label="担当">{support?.operatorName ?? <span className={styles.faint}>未割り当て</span>}</Kv>
         <Kv label="最後の連絡">{data.historyStatus === 'ready' ? lastContactText(data.historyItems) : emptyValue('unknown')}</Kv>
       </dl></> },

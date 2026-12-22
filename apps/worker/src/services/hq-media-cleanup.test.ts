@@ -174,3 +174,17 @@ it('同じ保留が10回続けば手動判断へ止め、1・3・10回目の理�
   expect(t.raw.prepare('SELECT hold_count FROM hq_media_cleanup_alerts WHERE job_id=? ORDER BY hold_count').all(id)).toEqual([{hold_count:1},{hold_count:3},{hold_count:10}]);
   expect(bucket.delete).not.toHaveBeenCalled();
 });
+
+it.each([['job',0],['job',1],['discovery',0],['discovery',1]] as const)('終了組織の古い候補が他組織の掃除を止めない（%s・起動%s）',async(mode,offset)=>{
+  seed();if(mode==='job')await enqueue();
+  t.raw.exec("UPDATE tenants SET plan_status='canceled',purge_requested_at='2020' WHERE id='purge-a'; UPDATE hq_media_trash SET deleted_at='2000'; UPDATE hq_media_cleanup_jobs SET state='deleting',next_attempt_at='2000'");
+  const key='private/hq-media/purge-b/active.png';
+  t.raw.prepare("INSERT INTO media(id,kind,filename,mime_type,size_bytes,r2_key) VALUES('active','image','x','image/png',1,?)").run(key);
+  t.raw.exec("INSERT INTO hq_media(id,tenant_id,media_id,source) VALUES('h-active','purge-b','active','upload'); INSERT INTO hq_media_trash(hq_media_id,tenant_id,deleted_at,reason) VALUES('h-active','purge-b','2001','manual')");
+  objects.set(key,'x');
+  await enqueueHqMediaCleanup(t.db,{tenantId:'purge-b',mediaId:'active',kind:'media',subjectId:'h-active',keys:[key]});
+  await runHqMediaMaintenance({DB:t.db,IMAGES:bucket},{now:new Date(now.getTime()+offset*300_000)});
+  expect(t.raw.prepare("SELECT attempts FROM hq_media_cleanup_jobs WHERE tenant_id='purge-b'").get()).toMatchObject({attempts:1});
+  if(mode==='job') expect(t.raw.prepare("SELECT attempts FROM hq_media_cleanup_jobs WHERE tenant_id='purge-a'").get()).toMatchObject({attempts:0});
+  else expect(t.raw.prepare("SELECT id FROM hq_media_cleanup_jobs WHERE tenant_id='purge-a'").get()).toBeUndefined();
+});

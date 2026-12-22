@@ -82,7 +82,7 @@ export interface TenantDataPurgeResult {
   completed: number;
   deletedRows: number;
   deletedObjects: number;
-  /** R2の削除に失敗した画像の数。行は消すので次回は拾えない。 */
+  /** R2の削除に失敗した画像の数。メディアの鍵は次回の再試行まで保持する。 */
   failedObjects: number;
   failedTenants: number;
 }
@@ -214,6 +214,19 @@ async function purgeOneTenant(
   const startedAt = now;
   const byTable: Record<string, number> = {};
   let remaining = budget;
+  // 816の実行者がR2を操作中なら、台帳も参照も残して次回へ回す。
+  // 期限切れ担当の復活（heartbeat）と競合しないよう、失効と確認は同じbatch。
+  const leases = await env.DB.batch([
+    env.DB.prepare(`UPDATE hq_media_cleanup_jobs SET lease_token=NULL,lease_expires_at=NULL
+      WHERE tenant_id=? AND lease_token IS NOT NULL AND julianday(lease_expires_at)<=julianday(?)`)
+      .bind(tenant.id, new Date().toISOString()),
+    env.DB.prepare(`SELECT 1 FROM hq_media_cleanup_jobs
+    WHERE tenant_id=? AND lease_token IS NOT NULL
+      AND (julianday(lease_expires_at) IS NULL OR julianday(lease_expires_at)>julianday(?)) LIMIT 1`)
+    .bind(tenant.id, new Date().toISOString()),
+  ]);
+  if (leases[1].results.length) { out.finished = false; return out; }
+
 
   // 子が先、親が後。親を先に消すと子が親をたどれなくなって消し残る。
   tables: for (const table of purgeTablesChildFirst()) {
@@ -242,7 +255,7 @@ async function purgeOneTenant(
         out.deletedObjects += objects.deleted;
         r2DeletedBeforeFailure = objects.deleted;
         out.failedObjects += objects.failed;
-        if (table === 'form_submission_files' && objects.failed > 0) {
+        if (objects.failed > 0 && (table === 'form_submission_files' || table === 'media' || table === 'media_versions' || table === 'hq_media_publications' || table === 'hq_media_storage_reservations')) {
           // 次回も削除を再試行できるよう、R2 キーと親行への参照を保つ。
           out.finished = false;
           break tables;
@@ -374,9 +387,9 @@ async function deleteR2Objects(
     .bind(tenantId, chunk)
     .all<Record<string, string | null>>();
 
-  const keys = (selected.results ?? [])
+  const keys = [...new Set((selected.results ?? [])
     .flatMap((row) => columns.map((column) => row[column]))
-    .filter((key): key is string => typeof key === 'string' && key.length > 0);
+    .filter((key): key is string => typeof key === 'string' && key.length > 0))];
   if (keys.length === 0) return { deleted: 0, failed: 0 };
   if (!env.IMAGES) return { deleted: 0, failed: keys.length };
 
@@ -384,7 +397,7 @@ async function deleteR2Objects(
     await env.IMAGES.delete(keys);
     return { deleted: keys.length, failed: 0 };
   } catch (error) {
-    // 画像が消せなくても行の削除は進める。顧客データを残し続ける方が重い。
+    // 呼び出し側が媒体・添付の行と鍵を保持し、次回の削除へ回す。
     logger.error("tenant_data_purge.delete_r2_objects_failed");
     return { deleted: 0, failed: keys.length };
   }

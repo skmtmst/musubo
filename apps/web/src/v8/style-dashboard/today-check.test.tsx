@@ -180,7 +180,7 @@ describe('今日の確認：開き方の保存', () => {
 describe('今日の確認：権限と行き先', () => {
   it('書ける人には書く操作を出し、閉じた時は見出しの右、開くと明細の下に置く。押すと開閉せず操作だけを呼ぶ', () => {
     const onAction = vi.fn()
-    render(<Check cards={sideOf('restaurant', WITH_NEW)} onAction={onAction} />)
+    render(<Check cards={sideOf('salon', WITH_NEW)} onAction={onAction} />)
     const pay = item('お支払い（今日）').closest('section')!
     const headAction = within(pay).getByRole('button', { name: 'お支払いを見る' })
     expect(headAction.closest('[data-disclosure-action]')?.getAttribute('data-disclosure-action')).toBe('head')
@@ -193,10 +193,13 @@ describe('今日の確認：権限と行き先', () => {
     expect(footAction.closest('[data-disclosure-action]')?.getAttribute('data-disclosure-action')).toBe('foot')
     const detail = within(pay).getByText('今日の入金・未払い・返金')
     expect(detail.compareDocumentPosition(footAction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 
-    fireEvent.click(item('今日気をつけること'))
-    const care = item('今日気をつけること').closest('section')!
-    expect(within(care).getByRole('button', { name: 'くわしく見る' }).closest('[data-disclosure-action]')?.getAttribute('data-disclosure-action')).toBe('foot')
+  it('飲食店は行き先がまだ無い「お支払いを見る」「くわしく見る」を出さない（12/21 健太の点検 6 番）', () => {
+    render(<Check cards={sideOf('restaurant', WITH_NEW)} onAction={vi.fn()} />)
+    for (const title of ['お支払い（今日）', '今日気をつけること']) fireEvent.click(item(title))
+    for (const name of ['お支払いを見る', 'くわしく見る']) expect(screen.queryByRole('button', { name })).toBeNull()
+    expect(screen.getByText('今日の入金・未払い・返金')).toBeTruthy()
   })
 
   it('閲覧のみ・役割の確認中（書けない）は書く操作を出さず、一覧へのリンクは残す', () => {

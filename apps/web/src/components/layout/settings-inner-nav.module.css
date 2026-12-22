@@ -82,6 +82,12 @@
   white-space: nowrap;
 }
 
+.itemLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .icon {
   flex-shrink: 0;
 }

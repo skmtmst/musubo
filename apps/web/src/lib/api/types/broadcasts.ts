@@ -4,6 +4,13 @@ import type { SegmentCondition } from '../../segment-condition'
 /** Broadcast type from API (now camelCase after worker serialization) */
 export type ApiBroadcast = Omit<Broadcast, 'targetType'> & {
   targetType: BroadcastTargetType;
+  testMode?:boolean;
+  executionMode?:'live'|'simulation';
+  hqRunId?: string | null;
+  correctionCount?: number;
+  correctionOfBroadcastId?: string | null;
+  senderId?: string | null;
+  sender?: {name:string;iconUrl?:string} | null;
   /** Worker が返す配信元LINEアカウント。旧データは null。 */
   lineAccountId: string | null;
   accountIds: string[] | null;

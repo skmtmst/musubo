@@ -1,3 +1,4 @@
+import { restaurantWriteFollowups } from '../services/restaurant-write-followups.js';
 import { reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
@@ -27,20 +28,24 @@ import { listMediaVerifications, startMediaVerification } from '../services/rest
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { restaurantAccessMode, hasPastRestaurantAccess, isPastRestaurantReservationRoute } from '../services/tenant-features.js';
 import { organizationFor, tenantId, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo, publicOrganization, selectedRestaurantStore, organizationByTenantId, authenticatedTenantId, RESTAURANT_TERMS_DOCUMENT_KEY, RESTAURANT_TERMS_DOCUMENT_VERSION, ensureOrganizationForAuthenticatedTenant, updateSelectedRestaurantStore, lineConnectionMessage, validateStoreLineAccount } from './restaurant-test-definition.js';
+import { filterRowsByStoreIds, sanitizeRestaurantMembershipRow, sanitizeRestaurantReservationRow, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context, Next } from 'hono';
 
 export const use__api_restaurant_test__1 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
  await next();
  if(!['POST','PUT','PATCH','DELETE'].includes(c.req.method)||!c.res.ok||c.req.path.endsWith('/closures/preview'))return;
+ const mutationStore=c.get('restaurantMutationStore');
+ if(mutationStore){await restaurantWriteFollowups(c.env,mutationStore,c.get('restaurantInventoryInsert')?.reservationId,!c.get('restaurantPastAccess'));return;}
  await processVisitStampQueue(c.env);
  try{await processRestaurantEvents(c.env);await processScenarioSourceJobs(c.env);}catch{logger.error("restaurant_test_organization.dispatch_events_failed");}
  const organization=await organizationFor(c);if(!organization)return;
  const dirty=await dbFor(c.env).prepare(`SELECT q.store_id FROM rt_inventory_rule_queue q JOIN rt_stores s ON s.id=q.store_id
  WHERE s.organization_id=? AND (? IS NULL OR s.id=?) LIMIT 100`).bind(organization.id,organization.scopedStoreId,organization.scopedStoreId).all<{store_id:string}>();
- for(const row of dirty.results)try {await reconcileRestaurantInventory(c.env,row.store_id);}catch {logger.error("restaurant_test_organization.reconcile_inventory_failed");}
+ for(const row of dirty.results)try {await reconcileRestaurantInventory(c.env,row.store_id,c.get('restaurantInventoryInsert')?.storeId===row.store_id?c.get('restaurantInventoryInsert')?.reservationId:undefined);}catch {logger.error("restaurant_test_organization.reconcile_inventory_failed");}
 };
 
 export const onError_route_2 = (error: Error, c: Context<Env>) => {
+  if(String(error).includes('restaurant_payment_operation_required')) return c.json({success:false,error:'予約金のお支払いから取消・無断の処理をしてください',code:'restaurant_payment_operation_required'},409);
   if (/followup_approval_version_conflict|edit_restaurant_followup_in_common_scenario/.test(String(error))) return c.json({success:false,error:'version_conflict',message:'共通シナリオの最新の版を読み直してください'},409);
   if (/departure_requires_visit|undo_departure_first/.test(String(error))) return c.json({success:false,error:'来店・退店の記録を確認してください'},409);
   if (String(error).includes('closure_conflict')) return c.json({ success: false, error: 'closure_conflict', code: 'closure_conflict', reason: '臨時休業・貸切の日時と卓に重なるため受付できません' }, 409);
@@ -48,7 +53,7 @@ export const onError_route_2 = (error: Error, c: Context<Env>) => {
   throw error;
 };
 
-export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.get('restaurantPastAccess')&&!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
+export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.get('restaurantMutationStore')&&!c.get('restaurantPastAccess')&&!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
 
 export const use__api_restaurant_test__4 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
   // Google の各ルートは専用の旗・ログイン・統括・アカウントの guard で守る。
@@ -92,12 +97,24 @@ export const put__api_restaurant_test_assignment_settings_6 = async (c: Context<
 
 export const get__api_restaurant_test_stores_7 = async (c: Context<Env, "/api/restaurant-test/stores">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const selectedAccount = accountId(c);
+  const pastRestaurantReadable = selectedAccount
+    ? c.get('restaurantPastAccess') === true || await hasPastRestaurantAccess(c, selectedAccount)
+    : undefined;
   const organization = await organizationFor(c, { ignoreSession: true });
   if (!organization) {
-    return c.json({ success: true, data: { organization: null, stores: [] } });
+    return c.json({
+      success: true,
+      data: {
+        organization: null,
+        stores: [],
+        ...(pastRestaurantReadable !== undefined ? { pastRestaurantReadable: false } : {}),
+      },
+    });
   }
   const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
-  const stores = await dbFor(c.env).prepare(`SELECT
+  const [stores, allowedStoreIds] = await Promise.all([
+    dbFor(c.env).prepare(`SELECT
       s.*, la.name AS line_account_name,
       (SELECT token FROM rt_reservation_links WHERE store_id = s.id) AS reservation_token,
       CASE WHEN s.line_account_id IS NULL THEN NULL ELSE (
@@ -108,11 +125,18 @@ export const get__api_restaurant_test_stores_7 = async (c: Context<Env, "/api/re
     LEFT JOIN line_accounts la ON la.id = s.line_account_id
     WHERE s.organization_id = ? AND (? IS NULL OR s.line_account_id = ?)
     ORDER BY s.name COLLATE NOCASE ASC, s.id ASC`).bind(organization.id, scopedAccountId, scopedAccountId)
-    .all<RestaurantStoreRow>();
-  const withStatuses = await deriveStoreLineStatuses(c, stores.results);
+      .all<RestaurantStoreRow>(),
+    visibleRestaurantStoreIds(c, organization.id, organization.scopedStoreId),
+  ]);
+  const visibleStores = filterRowsByStoreIds(stores.results, allowedStoreIds, (row) => row.id);
+  const withStatuses = await deriveStoreLineStatuses(c, visibleStores);
   return c.json({
     success: true,
-    data: { organization: publicOrganization(organization), stores: withStatuses },
+    data: {
+      organization: publicOrganization(organization),
+      stores: withStatuses,
+      ...(pastRestaurantReadable !== undefined ? { pastRestaurantReadable } : {}),
+    },
   });
 };
 
@@ -205,10 +229,16 @@ export const post__api_restaurant_test_stores_id_select_11 = async (c: Context<E
   const organization = await organizationFor(c, { ignoreSession: true });
   if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
   const storeId = c.req.param('id');
-  const store = await dbFor(c.env, storeId).prepare(
-    'SELECT id, organization_id, name, status FROM rt_stores WHERE id = ? LIMIT 1',
-  ).bind(storeId).first<SelectedRestaurantStore & { status: string }>();
-  if (!store || store.organization_id !== organization.id || (c.get('restaurantScopedAccountId') && store.id !== organization.scopedStoreId)) {
+  const [store, scope] = await Promise.all([
+    dbFor(c.env, storeId).prepare(
+      'SELECT id, organization_id, name, status, line_account_id FROM rt_stores WHERE id = ? LIMIT 1',
+    ).bind(storeId).first<SelectedRestaurantStore & { status: string; line_account_id: string | null }>(),
+    getVisibleLineAccountScope(dbFor(c.env), c.get('staff')),
+  ]);
+  const canAccessStore = store
+    ? (store.line_account_id ? scope.ids.includes(store.line_account_id) : !scope.isAccountScoped)
+    : false;
+  if (!store || store.organization_id !== organization.id || !canAccessStore || (c.get('restaurantScopedAccountId') && store.id !== organization.scopedStoreId)) {
     return c.json({ success: false, error: 'この店舗を表示することはできません' }, 403);
   }
   if (store.status === 'archived') {
@@ -249,8 +279,9 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
   const orgId = organization.id;
   const scopedStoreId = organization.scopedStoreId;
   const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
+  const allowedStoreIds = await visibleRestaurantStoreIds(c, orgId, scopedStoreId);
   // 予約台帳の絞り込み（期間・状態）とページ切替。既定は従来どおり先頭300件。
-  const reservationFilter = parseReservationFilter(c, orgId, scopedStoreId);
+  const reservationFilter = parseReservationFilter(c, orgId, scopedStoreId, allowedStoreIds);
   if (!reservationFilter.ok) return c.json({ success: false, error: reservationFilter.error }, 400);
   const [stores, memberships, approvals, reservationTotal, reservations, tables, inventory, menuItems, connectors, reviews, posts, lineFlows] = await Promise.all([
     dbFor(c.env).prepare(`SELECT s.*, la.name AS line_account_name
@@ -301,7 +332,17 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       WHERE organization_id = ? AND (? IS NULL OR store_id = ?)
       ORDER BY flow_type`).bind(orgId, scopedStoreId, scopedStoreId).all(),
   ]);
-  const storesWithLineStatus = await deriveStoreLineStatuses(c, stores.results);
+  const filteredStores = filterRowsByStoreIds(stores.results, allowedStoreIds, (row) => row.id);
+  const filteredTables = filterRowsByStoreIds(tables.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? ''));
+  const storesWithLineStatus = await deriveStoreLineStatuses(c, filteredStores);
+  const sanitizedReservations = (reservations.results as Array<Record<string, unknown>>).map((row) =>
+    sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) }),
+  );
+  const sanitizedMemberships = filterRowsByStoreIds(
+    memberships.results as Array<Record<string, unknown>>,
+    allowedStoreIds,
+    (row) => (typeof row.store_id === 'string' ? row.store_id : null),
+  ).map((row) => sanitizeRestaurantMembershipRow(c, row));
 
   return c.json({
     success: true,
@@ -310,20 +351,20 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       integrationPolicy: 'inbound_only',
       organization: publicOrganization(organization),
       stores: storesWithLineStatus,
-      memberships: memberships.results,
-      approvals: approvals.results,
-      reservations: reservations.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })),
+      memberships: sanitizedMemberships,
+      approvals: filterRowsByStoreIds(approvals.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => (typeof row.store_id === 'string' ? row.store_id : null)),
+      reservations: sanitizedReservations,
       reservationTotal: reservationTotal?.total ?? 0,
-      tables: tables.results,
-      inventory: inventory.results.map((slot) => ({ ...slot, total_capacity: tables.results
+      tables: filteredTables,
+      inventory: filterRowsByStoreIds(inventory.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')).map((slot) => ({ ...slot, total_capacity: filteredTables
         .filter((table) => table.store_id === slot.store_id && table.is_active === 1)
         .reduce((total, table) => total + Number(table.max_capacity), 0) })),
-      menuItems: menuItems.results,
-      connectors: connectors.results,
-      reviews: reviews.results,
-      posts: posts.results,
-      lineFlows: lineFlows.results,
-      items: reservations.results.map(row => ({ ...row, ...reservationAllergyProjection(row) })), total: reservationTotal?.total ?? 0, paging: reservationFilter, sort: [{ field: 'starts_at', direction: 'asc' }],
+      menuItems: filterRowsByStoreIds(menuItems.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
+      connectors: filterRowsByStoreIds(connectors.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
+      reviews: filterRowsByStoreIds(reviews.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
+      posts: filterRowsByStoreIds(posts.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? '')),
+      lineFlows: filterRowsByStoreIds(lineFlows.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => (typeof row.store_id === 'string' ? row.store_id : null)),
+      items: sanitizedReservations, total: reservationTotal?.total ?? 0, paging: reservationFilter, sort: [{ field: 'starts_at', direction: 'asc' }],
     }),
   });
 };
@@ -641,14 +682,15 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
     (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND datetime(e.received_at) >= datetime(?) AND datetime(e.received_at) < datetime(?)) AS todayCount,
     (SELECT MAX(received_at) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0) AS lastReceivedAt,
     (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND e.status = 'quarantined') AS unreadableCount
-    FROM rt_media m ORDER BY m.code`).bind(storeId, from, to, storeId, storeId)
+    FROM rt_media m WHERE (m.tenant_id IS NULL OR m.tenant_id=?) ORDER BY m.code`).bind(storeId, from, to, storeId, storeId, authenticatedTenantId(c))
     .all<{ id: string; code: string; name: string; is_active: number; todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
   // 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに出す。
   const [importStates, verifications] = await Promise.all([
     loadStoreMediaEmailImportStates(db, storeId),
     listMediaVerifications(c.env, storeId),
   ]);
-  const canSeeSecrets = ['owner', 'admin'].includes(c.get('staff')?.role ?? '');
+  const staff = c.get('staff');
+  const canSeeSecrets = (staff?.role === 'owner' || staff?.role === 'admin') && !staff.readOnly;
   const unsupportedImportState = {
     emailImportSupported: false,
     emailImportEnabled: false,
@@ -709,7 +751,7 @@ export const get__api_restaurant_test_inbound_emails_20 = async (c: Context<Env,
   const { limit, offset } = parseOffsetPaging({ limit: c.req.query('limit') || undefined, offset: c.req.query('offset') || undefined }, { defaultLimit: 100, limitPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1, maximum: 200 }, offsetPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 0 } });
   const rows = await dbFor(c.env, storeId).prepare(`SELECT e.id, e.store_id AS storeId, e.received_at AS receivedAt,
     e.status, e.quarantine_reason AS reason, m.code AS mediaCode, m.name AS mediaName
-    FROM rt_inbound_emails e LEFT JOIN rt_media m ON m.id = e.media_id
+    FROM rt_inbound_emails e LEFT JOIN rt_media m ON m.id = e.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores ms JOIN rt_organizations o ON o.id=ms.organization_id WHERE ms.id=e.store_id))
     WHERE e.store_id = ? AND e.status = 'quarantined' AND e.is_verification = 0 ORDER BY e.received_at DESC, e.id LIMIT ? OFFSET ?`)
     .bind(storeId, limit, offset).all();
   const count = await dbFor(c.env, storeId).prepare("SELECT COUNT(*) AS total FROM rt_inbound_emails WHERE store_id = ? AND status = 'quarantined' AND is_verification = 0").bind(storeId).first<{ total: number }>();

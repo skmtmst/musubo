@@ -4,6 +4,7 @@ import {PREVIEW_CONFIG,PREVIEW_READY,readPreviewConfig,PREVIEW_KINDS,type Previe
 import {useAccountStyle} from '@/hooks/use-account-style'
 import Select from './select'
 import Notice from './notice'
+import ListState from './list-state'
 import LiffPhoneFrame from './liff-phone-frame'
 import styles from './customer-booking-preview.module.css'
 
@@ -32,10 +33,13 @@ function BookingFrame({look,accountName,kind,event}:{look:CustomerLook;accountNa
  return <div ref={viewport} className={styles.viewport}><iframe ref={frame} onLoad={sendConfig} title={`${labels[kind]}の予約の見本`} src="/customer-booking-preview/index.html" sandbox="allow-scripts" className={styles.frame} style={{width:390,height:Math.ceil(size.height/scale),transform:`scale(${scale})`}}/></div>
 }
 export default function CustomerBookingPreview({look,accountName,accountId,event,selectedKind,onKindChange}:{look:CustomerLook;accountName:string;accountId:string|null;event?:PreviewEvent;selectedKind?:PreviewKind;onKindChange?:(kind:PreviewKind)=>void}) {
- const {data}=useAccountStyle(event?null:accountId)
+ const {data,status,stale,reload}=useAccountStyle(event?null:accountId)
  const defaultKind:PreviewKind=data?.style==='restaurant'?'restaurant':data?.style==='consult'?'consult':data?.style==='lesson'?'event':'salon'
  const [choice,setChoice]=useState<{accountId:string|null;kind:PreviewKind}|null>(null)
  const kind=event?'event':selectedKind??(choice?.accountId===accountId?choice.kind:defaultKind)
+ // 種類が指定済みのイベント以外は、店のスタイルを確認してから見本を作る。
+ if(!event&&(status==='error'||stale))return <ListState kind="error" title="使い方のスタイルを確認できませんでした" onRetry={reload}/>
+ if(!event&&(status==='idle'||status==='loading'||!data))return <LiffPhoneFrame size="compact" accountName={accountName} label="お客さまの予約画面の見本"><ListState kind="loading"/></LiffPhoneFrame>
  return <div className={styles.root}>
   {!event ? <Select aria-label="見本の予約の種類" value={kind} options={PREVIEW_KINDS.map(value=>({value,label:labels[value]}))} onChange={value=>{setChoice({accountId,kind:value as PreviewKind});onKindChange?.(value as PreviewKind)}}/> : null}
   {event ? <p className={styles.note}>操作できる見本です。予約や通知は送られません。</p> : null}
