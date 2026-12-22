@@ -1,3 +1,4 @@
+import { utcCalendarDate } from '@line-crm/shared';
 import { validateRestaurantOpeningHours } from './restaurant-inventory.js';
 import { primaryGoogleConnection } from './google-connection-primary.js';
 import { connectedGoogleProfile,googleOpeningDay } from './restaurant-google-hours-source.js';
@@ -32,7 +33,7 @@ export async function reconcileInventoryWindowNotices(db:D1Database,storeId:stri
  }
  const fence=generation;
  const today=tzDateStr(timezone,new Date()),dates=new Set<string>();
- const addRange=(start:string,end:string)=>{for(let d=Date.parse(tzDateStr(timezone,new Date(start))),last=Date.parse(tzDateStr(timezone,new Date(Date.parse(end)-1)));d<=last;d+=86400000){const day=new Date(d).toISOString().slice(0,10);if(day>=today)dates.add(day);}};
+ const addRange=(start:string,end:string)=>{for(let d=Date.parse(tzDateStr(timezone,new Date(start))),last=Date.parse(tzDateStr(timezone,new Date(Date.parse(end)-1)));d<=last;d+=86400000){const day=utcCalendarDate(new Date(d));if(day>=today)dates.add(day);}};
  if(reservationId){
   const ranges=(await db.prepare(`SELECT starts_at,ends_at FROM rt_reservations WHERE id=? AND store_id=?
    UNION ALL SELECT json_extract(payload_json,'$.startsAt'),json_extract(payload_json,'$.endsAt') FROM (SELECT payload_json FROM rt_reservation_events WHERE reservation_id=? AND store_id=? ORDER BY reservation_version DESC LIMIT 2)`)
@@ -41,7 +42,7 @@ export async function reconcileInventoryWindowNotices(db:D1Database,storeId:stri
  }
  if(!narrow){
   // 設定変更は近い7日・予約のある90日・すでに出した未終了作業だけを対象にする。
-  for(let i=0;i<7;i++)dates.add(new Date(Date.parse(today)+i*86400000).toISOString().slice(0,10));
+  for(let i=0;i<7;i++)dates.add(utcCalendarDate(new Date(Date.parse(today)+i*86400000)));
   const pending=(await db.prepare(`SELECT starts_at,ends_at FROM rt_inventory_window_tasks WHERE store_id=? AND status IN('close','done','reopen') AND starts_at>=?`).bind(storeId,new Date(Date.parse(today)-86400000).toISOString()).all<{starts_at:string;ends_at:string}>()).results;
   for(const r of pending)addRange(r.starts_at,r.ends_at);
   // 未処理の古い設定キューも、遠い日の予約1件を落とさない。
@@ -57,7 +58,7 @@ export async function reconcileInventoryWindowNotices(db:D1Database,storeId:stri
  const week=opening?validateRestaurantOpeningHours(JSON.parse(opening.hours_json)):null;
  const profile=connection?await connectedGoogleProfile(scheduleDb,storeId,connection.id):null;
  const periodsFor=(day:string)=>profile?googleOpeningDay(profile,day):week?.find(d=>d.weekday===new Date(day).getUTCDay())?.periods;
- const low=new Date(Date.parse(restaurantCivilTime(sorted[0],0,timezone))-86400000).toISOString().slice(0,10),high=new Date(Date.parse(restaurantCivilTime(sorted.at(-1)!,1440,timezone))+86400000).toISOString().slice(0,10);
+ const low=utcCalendarDate(new Date(Date.parse(restaurantCivilTime(sorted[0],0,timezone))-86400000)),high=utcCalendarDate(new Date(Date.parse(restaurantCivilTime(sorted.at(-1)!,1440,timezone))+86400000));
  const savedAll=(await db.prepare('SELECT id,starts_at,slot_minutes FROM rt_inventory_slots WHERE store_id=? AND starts_at>=? AND starts_at<?').bind(storeId,low,high).all<{id:string;starts_at:string;slot_minutes:number}>()).results;
  const previousAll=(await db.prepare(`SELECT window_key,starts_at,ends_at,channel,status,reason,remaining_seats,generation,id FROM rt_inventory_window_tasks WHERE store_id=? AND status IN('close','done','reopen','withdrawn') AND starts_at>=? AND starts_at<?`).bind(storeId,low,high).all<{id:string;window_key:string;starts_at:string;ends_at:string;channel:string;status:string;reason:string;remaining_seats:number;generation:number}>()).results;
  const outboxAll=previousAll.length?(await db.prepare(`SELECT o.task_id,o.generation,o.membership_id FROM rt_inventory_window_outbox o JOIN rt_inventory_window_tasks t ON t.id=o.task_id WHERE t.store_id=? AND t.starts_at>=? AND t.starts_at<? AND o.generation=t.generation AND t.status IN('close','reopen')`).bind(storeId,low,high).all<{task_id:string;generation:number;membership_id:string}>()).results:[];
