@@ -441,11 +441,53 @@ describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現
     expect(commonSender.mock.calls[0]?.[2]).toBe('U-w');
   });
 
-  test('LINE来店フォローが承認済みなら、フォローの1通だけで標準の案内は重ねない', async () => {
+  test('LINE来店フォローが承認前（作成待ち）の店でも、繰り上げた組へ決まった案内が1通届き、あとで承認しても2通にしない', async () => {
+    await seedFullSlotWithLineWaiter();
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a', notified: 1 });
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(cardSender.mock.calls[0]?.[1]).toMatchObject({ to: 'U-w', accountId: 'account-9', featureId: 'restaurant_test' });
+    expect(commonSender).not.toHaveBeenCalled();
+    // 承認されて送信中に切り替わっても、2件目の取り消し・見回りで同じ招待を重ねて送らない。
+    await approveFollowup();
+    expect((await patch('/api/restaurant-test/reservations/qa-b', { status: 'cancelled' })).status).toBe(200);
+    await processBookingWaitlists(env, 'account-9', 'store-s');
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(commonSender).not.toHaveBeenCalled();
+  });
+
+  test('来店フォローは承認済みでも「キャンセル待ちの案内」の行がオフなら、決まった案内を1通送る', async () => {
+    await seedFullSlotWithLineWaiter();
+    // 行を変えると承認が外れる（DB の仕組み）ので、行をオフにしてから承認する。
+    testDb.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=0 WHERE store_id='store-s' AND trigger='waitlist_invited'");
+    await approveFollowup();
+    expect(testDb.raw.prepare("SELECT sending_status FROM rt_store_followup_templates WHERE store_id='store-s'").get()).toEqual({ sending_status: 'active' });
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', notified: 1 });
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(commonSender).not.toHaveBeenCalled();
+  });
+
+  test('来店フォローを承認したあと店が止めた場合も、決まった案内を1通送る', async () => {
+    await seedFullSlotWithLineWaiter();
+    await approveFollowup();
+    testDb.raw.exec("UPDATE rt_store_followup_templates SET sending_status='stopped' WHERE store_id='store-s'");
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', notified: 1 });
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(commonSender).not.toHaveBeenCalled();
+  });
+
+  test('LINE来店フォローが送信中なら、フォローの1通だけで決まった案内は重ねない', async () => {
     await seedFullSlotWithLineWaiter();
     await approveFollowup();
     expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
     expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+    expect(commonSender).toHaveBeenCalledTimes(1);
+    expect(cardSender).not.toHaveBeenCalled();
+    // 2件目の取り消し・見回りでも増やさない。
+    expect((await patch('/api/restaurant-test/reservations/qa-b', { status: 'cancelled' })).status).toBe(200);
+    await processBookingWaitlists(env, 'account-9', 'store-s');
     expect(commonSender).toHaveBeenCalledTimes(1);
     expect(cardSender).not.toHaveBeenCalled();
   });
