@@ -73,6 +73,7 @@ it.each(['reminder','template','broadcast'] as const)('%s は予約を本文へ�
   ]} satisfies InterpolationCandidatesResponse}));
   function Host(){const [value,change]=useState('');return <><MessageBody><InterpolationInput accountId="a" surface={surface} aria-label="本文" value={value} onValueChange={change} /></MessageBody><output data-testid="saved">{value}</output></>}
   render(<Host />);fireEvent.click(screen.getByRole('button',{name:'項目を選ぶ'}));
+  fireEvent.click(await screen.findByRole('button',{name:/見る/}));
   const blocked=await screen.findByRole('button',{name:'お店の写真を差し込む'});
   expect(blocked.getAttribute('aria-disabled')).toBe('true');
   expect(screen.getAllByText('画像は文字に差し込めません').some(node=>!node.hidden)).toBe(true);

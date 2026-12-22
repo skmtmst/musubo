@@ -50,6 +50,7 @@ it('配布先を変えても定義元を自動対応させず、未対応店の�
   expect(mocks.candidates.mock.calls[1][0]).toMatchObject({ accountId: 'a', targetAccountIds: ['b'] })
   expect((screen.getByRole('textbox', { name: '本文' }) as HTMLTextAreaElement).value).toBe('{{answer:form1:block1}}')
   fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(await screen.findByRole('button', { name: /見る/ }))
   fireEvent.click(await screen.findByRole('button', { name: '希望の商品を差し込む' }))
   expect(change).not.toHaveBeenCalled()
 })
