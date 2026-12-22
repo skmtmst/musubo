@@ -3371,6 +3371,9 @@
     "category": "retain",
     "scope": { "by": "tenant", "column": "tenant_id" }
   },
+  "rt_media_unattributed_email_refs": {
+    "category": "global"
+  },
   "rt_media_unattributed": {
     "category": "global"
   },

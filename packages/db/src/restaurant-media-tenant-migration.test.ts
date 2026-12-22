@@ -66,4 +66,60 @@ describe('追加媒体の契約先移行', () => {
       expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name IN ('rt_closure_tasks_insert','rt_closure_tasks_update')").get()).toEqual({ n: 2 });
     } finally { db.close(); }
   }, 30000);
+  it('店舗がない受信メールの追加媒体参照を隔離し、標準媒体参照は維持する', () => {
+    const db = beforeMigration();
+    try {
+      db.exec(`INSERT INTO rt_media(id,code,name,parser_key,is_active,accepts_reservations) VALUES
+        ('lost','gourmet_lost','所属不明','gourmet_lost',0,0),
+        ('linked','gourmet_linked','店舗でも利用','gourmet_linked',0,0);
+        INSERT INTO rt_store_media_links(store_id,media_id) VALUES('a','linked');
+        INSERT INTO rt_inbound_emails(id,message_id,store_id,media_id,status,r2_key) VALUES
+        ('lost-mail','lost-message',NULL,'lost','quarantined','original-lost'),
+        ('linked-mail','linked-message',NULL,'linked','quarantined','original-linked');
+        INSERT INTO rt_inbound_emails(id,message_id,store_id,media_id,status)
+        SELECT 'standard-mail','standard-message',NULL,id,'stored' FROM rt_media WHERE code='hotpepper';`);
+      db.transaction(() => db.exec(migration))();
+      expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+      expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      expect(db.prepare("SELECT id,media_id,r2_key FROM rt_inbound_emails WHERE id IN ('lost-mail','linked-mail') ORDER BY id").all())
+        .toEqual([{ id: 'linked-mail', media_id: null, r2_key: 'original-linked' }, { id: 'lost-mail', media_id: null, r2_key: 'original-lost' }]);
+      expect(db.prepare('SELECT inbound_email_id,media_id FROM rt_media_unattributed_email_refs ORDER BY inbound_email_id').all())
+        .toEqual([{ inbound_email_id: 'linked-mail', media_id: 'linked' }, { inbound_email_id: 'lost-mail', media_id: 'lost' }]);
+      expect(db.prepare('SELECT id FROM rt_media_unattributed').all()).toEqual([{ id: 'lost' }]);
+      expect(db.prepare("SELECT m.code FROM rt_inbound_emails e JOIN rt_media m ON m.id=e.media_id WHERE e.id='standard-mail'").get()).toEqual({ code: 'hotpepper' });
+    } finally { db.close(); }
+  }, 30000);
+  it('移行中は在庫の数と版と再計算キューを変えず、在庫更新トリガーの定義と動作を保つ', () => {
+    const db = beforeMigration();
+    try {
+      db.exec(`INSERT INTO rt_media(id,code,name,parser_key,is_active,accepts_reservations)
+        VALUES('custom','gourmet_custom','追加媒体','gourmet_custom',0,0);
+        INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,media_id,status)
+        SELECT 'standard-res','a','phone','試験',2,'2030-01-01T10:00:00Z','2030-01-01T11:00:00Z',id,'confirmed' FROM rt_media WHERE code='hotpepper';
+        INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,media_id,status)
+        VALUES('custom-res','b','phone','試験',3,'2030-01-01T10:00:00Z','2030-01-01T11:00:00Z','custom','confirmed');
+        INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity,reserved_count,version,updated_at)
+        VALUES('slot-a','a','2030-01-01T10:00:00Z',10,2,7,'2020-01-01'),('slot-b','b','2030-01-01T10:00:00Z',10,3,11,'2020-01-01');
+        DELETE FROM rt_inventory_rule_queue;
+        INSERT INTO rt_inventory_rule_queue(store_id,cause,generation) VALUES('a','preserve',5);`);
+      const slots = () => db.prepare('SELECT * FROM rt_inventory_slots ORDER BY id').all();
+      const queue = () => db.prepare('SELECT * FROM rt_inventory_rule_queue ORDER BY store_id').all();
+      const triggers = () => db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ('rt_inventory_reservation_update','rt_reservations_rule_queue_update') ORDER BY name").all();
+      const slotsBefore = slots(), queueBefore = queue(), triggersBefore = triggers();
+      expect(triggersBefore).toHaveLength(2);
+      db.exec("SAVEPOINT original_trigger_probe; UPDATE rt_reservations SET guest_count=4 WHERE id='standard-res'");
+      const slotAfterNormalUpdate = db.prepare("SELECT reserved_count,version FROM rt_inventory_slots WHERE id='slot-a'").get();
+      const queueAfterNormalUpdate = db.prepare("SELECT generation,cause FROM rt_inventory_rule_queue WHERE store_id='a'").get();
+      db.exec('ROLLBACK TO original_trigger_probe; RELEASE original_trigger_probe');
+      db.transaction(() => db.exec(migration))();
+      expect(slots()).toEqual(slotsBefore);
+      expect(queue()).toEqual(queueBefore);
+      expect(triggers()).toEqual(triggersBefore);
+      expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+      expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      db.exec("UPDATE rt_reservations SET guest_count=4 WHERE id='standard-res'");
+      expect(db.prepare("SELECT reserved_count,version FROM rt_inventory_slots WHERE id='slot-a'").get()).toEqual(slotAfterNormalUpdate);
+      expect(db.prepare("SELECT generation,cause FROM rt_inventory_rule_queue WHERE store_id='a'").get()).toEqual(queueAfterNormalUpdate);
+    } finally { db.close(); }
+  }, 30000);
 });

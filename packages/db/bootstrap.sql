@@ -8364,6 +8364,12 @@ CREATE TABLE rt_media_unattributed (
  reason TEXT NOT NULL DEFAULT 'tenant_unresolved',archived_at TEXT NOT NULL DEFAULT(datetime('now'))
 );
 
+CREATE TABLE rt_media_unattributed_email_refs (
+ inbound_email_id TEXT PRIMARY KEY,
+ media_id TEXT NOT NULL,
+ archived_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+
 CREATE TABLE rt_media_verifications (
   id TEXT PRIMARY KEY,
   store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,

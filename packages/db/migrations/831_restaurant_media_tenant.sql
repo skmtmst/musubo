@@ -38,6 +38,15 @@ CREATE TABLE rt_media_unattributed (
 INSERT INTO rt_media_unattributed(id,code,name,sender_addresses,parser_key,is_active,accepts_reservations)
 SELECT id,code,name,sender_addresses,parser_key,is_active,accepts_reservations FROM rt_media m
 WHERE substr(code,1,8)='gourmet_' AND NOT EXISTS(SELECT 1 FROM rt_media_tenant_migration_map x WHERE x.old_media_id=m.id);
+-- 店舗に結び付けられない追加媒体メールは、元の参照だけを隔離して保持する。
+CREATE TABLE rt_media_unattributed_email_refs (
+ inbound_email_id TEXT PRIMARY KEY,
+ media_id TEXT NOT NULL,
+ archived_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+INSERT INTO rt_media_unattributed_email_refs(inbound_email_id,media_id)
+SELECT e.id,e.media_id FROM rt_inbound_emails e JOIN rt_media m ON m.id=e.media_id
+WHERE e.store_id IS NULL AND substr(m.code,1,8)='gourmet_';
 CREATE TABLE rt_media_new (
  id TEXT PRIMARY KEY,
  tenant_id TEXT REFERENCES tenants(id) CHECK(tenant_id IS NULL OR length(tenant_id)>0),
@@ -57,6 +66,8 @@ FROM rt_media m JOIN rt_media_tenant_migration_map x ON x.old_media_id=m.id;
 -- 参照するトリガーを再作成してから親表名を戻す（外部キーは無効にしない）。
 DROP TRIGGER rt_closure_tasks_insert;
 DROP TRIGGER rt_closure_tasks_update;
+DROP TRIGGER rt_inventory_reservation_update;
+DROP TRIGGER rt_reservations_rule_queue_update;
 -- D1の外部キーを保ったまま、親表を落とす前に全参照を退避する。
 CREATE TABLE migration_831_rt_store_media_links_backup AS SELECT * FROM rt_store_media_links;
 DELETE FROM rt_store_media_links;
@@ -78,7 +89,7 @@ INSERT INTO rt_store_media_links SELECT * FROM migration_831_rt_store_media_link
 DROP TABLE migration_831_rt_store_media_links_backup;
 UPDATE rt_reservations SET media_id=(SELECT media_id FROM migration_831_rt_reservations_backup WHERE id=rt_reservations.id) WHERE id IN (SELECT id FROM migration_831_rt_reservations_backup);
 DROP TABLE migration_831_rt_reservations_backup;
-UPDATE rt_inbound_emails SET media_id=(SELECT media_id FROM migration_831_rt_inbound_emails_backup WHERE id=rt_inbound_emails.id) WHERE id IN (SELECT id FROM migration_831_rt_inbound_emails_backup);
+UPDATE rt_inbound_emails SET media_id=(SELECT m.id FROM migration_831_rt_inbound_emails_backup b JOIN rt_media m ON m.id=b.media_id WHERE b.id=rt_inbound_emails.id) WHERE id IN (SELECT id FROM migration_831_rt_inbound_emails_backup);
 DROP TABLE migration_831_rt_inbound_emails_backup;
 INSERT INTO rt_email_digests SELECT * FROM migration_831_rt_email_digests_backup;
 DROP TABLE migration_831_rt_email_digests_backup;
@@ -120,3 +131,5 @@ CREATE UNIQUE INDEX idx_rt_media_tenant_code ON rt_media(COALESCE(tenant_id,''),
 CREATE INDEX idx_rt_media_tenant_parser ON rt_media(tenant_id,parser_key);
 CREATE TRIGGER rt_closure_tasks_insert AFTER INSERT ON rt_closures WHEN NEW.archived_at IS NULL BEGIN INSERT INTO rt_closure_close_tasks(id,store_id,closure_id,closure_version,channel,kind,start_date,end_date,all_day,start_time,end_time,table_ids_json,starts_at,ends_at,status) SELECT lower(hex(randomblob(16))),NEW.store_id,NEW.id,NEW.version,m.code,NEW.kind,NEW.start_date,NEW.end_date,NEW.all_day,NEW.start_time,NEW.end_time,NEW.table_ids_json, json_extract(NEW.periods_json,'$[0].startsAt'),json_extract(NEW.periods_json,'$[#-1].endsAt'),'close' FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE NEW.notify_media=1 AND l.store_id=NEW.store_id AND l.close_on_booking=1 AND m.accepts_reservations=1 AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=NEW.store_id)); INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(NEW.store_id,'closure_saved') ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause,updated_at=datetime('now'); END;
 CREATE TRIGGER rt_closure_tasks_update AFTER UPDATE ON rt_closures BEGIN UPDATE rt_closure_close_tasks SET status='reopen',generation=generation+1,updated_at=datetime('now') WHERE closure_id=NEW.id AND status<>'reopen'; INSERT INTO rt_closure_close_tasks(id,store_id,closure_id,closure_version,channel,kind,start_date,end_date,all_day,start_time,end_time,table_ids_json,starts_at,ends_at,status) SELECT lower(hex(randomblob(16))),NEW.store_id,NEW.id,NEW.version,m.code,NEW.kind,NEW.start_date,NEW.end_date,NEW.all_day,NEW.start_time,NEW.end_time,NEW.table_ids_json, json_extract(NEW.periods_json,'$[0].startsAt'),json_extract(NEW.periods_json,'$[#-1].endsAt'),'close' FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE NEW.notify_media=1 AND NEW.archived_at IS NULL AND l.store_id=NEW.store_id AND l.close_on_booking=1 AND m.accepts_reservations=1 AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=NEW.store_id)); INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(NEW.store_id,'closure_changed') ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause,updated_at=datetime('now'); END;
+CREATE TRIGGER rt_inventory_reservation_update AFTER UPDATE ON rt_reservations BEGIN UPDATE rt_inventory_slots SET version=version+1, updated_at=datetime('now'), reserved_count=COALESCE((SELECT SUM(r.guest_count) FROM rt_reservations r WHERE r.store_id=rt_inventory_slots.store_id AND r.status NOT IN ('cancelled','no_show') AND r.departed_at IS NULL AND (r.status<>'pending' OR r.hold_expires_at IS NULL OR datetime(r.hold_expires_at)>datetime('now')) AND datetime(r.starts_at)<datetime(rt_inventory_slots.starts_at, '+' || rt_inventory_slots.slot_minutes || ' minutes') AND datetime(r.ends_at)>datetime(rt_inventory_slots.starts_at)),0) WHERE (store_id=OLD.store_id AND datetime(starts_at)<datetime(OLD.ends_at) AND datetime(starts_at, '+' || slot_minutes || ' minutes')>datetime(OLD.starts_at)) OR (store_id=NEW.store_id AND datetime(starts_at)<datetime(NEW.ends_at) AND datetime(starts_at, '+' || slot_minutes || ' minutes')>datetime(NEW.starts_at)); END;
+CREATE TRIGGER rt_reservations_rule_queue_update AFTER UPDATE ON rt_reservations BEGIN INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(NEW.store_id,'rt_reservations:update:'||NEW.id) ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause,updated_at=datetime('now'); END;
