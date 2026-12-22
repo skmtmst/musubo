@@ -124,7 +124,14 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
  const narrow=reservationId!==null;
  const scopeSql=`(?=0 OR i.id IN (SELECT slot_id FROM rt_inventory_rule_source_events WHERE store_id=? AND id<=?))`;
  await reconcileDirectBookingTasks(db,storeId,store.timezone,rule.notify);
- const slots=rule.version?(await db.prepare(`SELECT i.id,i.starts_at,i.total_capacity-i.occupied_seats-i.unassigned_guests AS remaining,
+ // 貸切で使えない卓も控除する。予約ですでに占有した卓は二重に引かない。
+ const slots=rule.version?(await db.prepare(`SELECT i.id,i.starts_at,i.total_capacity-i.occupied_seats-i.unassigned_guests-
+   COALESCE((SELECT SUM(t.max_capacity) FROM rt_tables t WHERE t.store_id=i.store_id AND t.is_active=1
+     AND t.id NOT IN(SELECT value FROM json_each(i.occupied_table_ids_json))
+     AND EXISTS(SELECT 1 FROM rt_closures c,json_each(c.periods_json) p WHERE c.store_id=i.store_id AND c.archived_at IS NULL
+       AND (json_array_length(c.table_ids_json)=0 OR t.id IN(SELECT value FROM json_each(c.table_ids_json)))
+       AND julianday(json_extract(p.value,'$.startsAt'))<julianday(i.starts_at,'+'||i.slot_minutes||' minutes')
+       AND julianday(json_extract(p.value,'$.endsAt'))>julianday(i.starts_at))),0) AS remaining,
    EXISTS(SELECT 1 FROM rt_reservations r WHERE r.store_id=i.store_id AND r.source IN ('line','phone')
      AND r.status NOT IN ('cancelled','no_show') AND datetime(r.starts_at)<datetime(i.starts_at,'+'||i.slot_minutes||' minutes')
      AND datetime(r.ends_at)>datetime(i.starts_at)) AS direct

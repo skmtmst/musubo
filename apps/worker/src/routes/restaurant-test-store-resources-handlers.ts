@@ -219,6 +219,7 @@ export const patch__api_restaurant_test_tables_id_4 = async (c: Context<Env, "/a
    if(isDuplicateTableCode(error))return duplicateTableCode(c);
    throw error;
   }
+  c.set('restaurantMutationStore',current.store_id);
   return c.json({ success: true, data: { id: c.req.param('id') } });
 };
 
