@@ -403,7 +403,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
       label: item.label, current: tab === item.key, disabled: item.key !== 'overview' && !eventId,
       onClick: () => { if (item.key === 'overview' || eventId) setTab(item.key) },
     }))} />
-    {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} targetAccountError={targetAccountError} onTargetAccountErrorClear={() => setTargetAccountError(null)} accounts={accounts} currentAccountId={accountId}
+    {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} targetAccountError={targetAccountError} onTargetAccountErrorClear={() => setTargetAccountError(null)} accounts={accounts} currentAccountId={accountId} eventExamples={eventExamples}
       afterBasics={eventId ? <><MenuPaymentCard state={eventPayment} name="event" price={null} priceField unit="名" />
         <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} onSaved={(rule, revision, previousRevision) => {
           const updateRule = (value: EventDetail) => ({ ...value, makeup_rule_json: JSON.stringify(rule), version: value.version === previousRevision ? revision : value.version })
@@ -413,7 +413,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
         }} />
       </> : null} /> : null}
     {tab === 'slots' ? <SlotsTab accountId={accountId} eventId={eventId} slots={slots} setSlots={setSlots} operationAccounts={eventOperationAccounts(savedDraft, accountId)} /> : null}
-    {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} reservationUrls={reservationUrls} /> : null}
+    {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} reservationUrls={reservationUrls} eventExamples={eventExamples} /> : null}
     {beforeSave}
     {tab !== 'slots' ? <StickyBar destructive={tab === 'overview' && eventId && canDelete ? <Button variant="text" textTone="danger" onClick={() => { setDeleteError(''); setDeleteOpen(true) }} disabled={saving}>削除する</Button> : undefined} status={tab === 'overview'
       /* 変更のときは左端に［削除する］が入り幅が足りないので、説明の文は出さない（ボタンの名前で分かる）。 */
@@ -443,6 +443,7 @@ function OverviewTab({
   accounts,
   currentAccountId,
   afterBasics,
+  eventExamples,
 }: {
   draft: EventDetail
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
@@ -454,6 +455,7 @@ function OverviewTab({
   currentAccountId: string
   /** 絵 XFRyO：「基本」のすぐ下に置く段（お支払い）。 */
   afterBasics?: React.ReactNode
+  eventExamples: ReturnType<typeof eventExamplesForStyle>
 }) {
   const descLen = (draft.description ?? '').length
   const targetType = draft.target_type ?? 'single'
@@ -994,11 +996,13 @@ function PublishTab({
   update,
   tags,
   reservationUrls,
+  eventExamples,
 }: {
   draft: EventDetail
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
   tags: Array<{ id: string; name: string }>
   reservationUrls: React.ReactNode
+  eventExamples: ReturnType<typeof eventExamplesForStyle>
 }) {
   // R23横展開(m18hと同じ形): 新しい候補にない公開対象タグは外して知らせる。
   const [tagPruned, setTagPruned] = useState(false)
