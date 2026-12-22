@@ -39,6 +39,7 @@ import {
   reservationTableSummary,
   sourceKind,
   toYmd,
+  dayTitle,
   weekRange,
   type LedgerView,
 } from './format'
@@ -189,7 +190,14 @@ export default function ListView({
   const cancelledGuests = shownRows.filter((item) => INACTIVE_STATUSES.includes(item.status)).reduce((sum, item) => sum + item.guest_count, 0)
   const lineCount = live.filter((item) => item.source === 'line').length
   const mediaCount = live.filter((item) => sourceKind(item.source) === 'media' || item.source === 'restaurant_board').length
-  const unseated = live.filter((item) => !item.departed_at && !reservationTableSummary(item, tableById).assigned).length
+  const unseatedRows = live.filter((item) => !item.departed_at && !reservationTableSummary(item, tableById).assigned).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  const unseated = unseatedRows.length
+  /* 未配席のいちばん早い日の時間×卓へ移る。 */
+  const openFirstUnseated = () => {
+    const first = unseatedRows[0]
+    if (first) onDay(new Date(toYmd(new Date(first.starts_at)) + 'T00:00:00+09:00'))
+    onView('today')
+  }
   const [year, month] = toYmd(day).split('-').map(Number)
   const moveMonth = (offset: number) => onDay(new Date(Date.UTC(year, month - 1 + offset, 1, 3)))
   const pageCount = Math.max(1, Math.ceil(effectiveTotal / pageSize))
@@ -371,7 +379,7 @@ export default function ListView({
       </StatRow>
       {/* R11: 5つ目は帯の下の短い1行に残す。配席は今日の盤で付ける。 */}
       <p className={styles.fifthLine}>
-        未配席 {formatNumber(unseated)} 件 <Button variant="text" size="inline" onClick={() => onView('today')}>今日の配席へ →</Button>
+        未配席 {formatNumber(unseated)} 件 {unseated > 0 ? <Button variant="text" size="inline" onClick={openFirstUnseated}>{unseatedRows[0] ? `${dayTitle(new Date(unseatedRows[0].starts_at))}の配席へ →` : '配席へ →'}</Button> : null}
       </p>
       <ReservationBoard
         key={`${selectedAccountId}:${storeId}`}
