@@ -87,6 +87,9 @@
 :global(:root) .content { min-width: 0; }
 :global(:root) .listCards { display: grid; grid-template-columns: repeat(var(--tpl-list-card-columns), minmax(0, 1fr)); gap: var(--polish-space-card); padding-inline: var(--tpl-list-inset); align-items: start; }
 :global(:root) .listCards[data-card-inset='parent'] { padding-inline: 0; }
+/* 同じ段のカードの中の行をそろえる（subgrid）。カードの行の間はカード自身の間隔、lead の中身も同じ行に並べる。 */
+:global(:root) .listCards[data-card-align-rows] > [data-design-part='card'] { display: grid; grid-row: span var(--tpl-list-card-rows); grid-template-rows: subgrid; align-content: start; }
+:global(:root) .listCards[data-card-align-rows] > [data-design-part='card'] > [data-card-lead] { display: contents; }
 @container v8-page (max-width: 1099px) {
   :global(:root) .listCards[data-card-columns='4'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   :global(:root) .listCards[data-card-narrow-columns] { grid-template-columns: repeat(var(--tpl-list-card-narrow-columns), minmax(0, 1fr)); }
