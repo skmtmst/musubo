@@ -49,6 +49,16 @@ describe('保存期限の分類表', () => {
     const source = readFileSync(join(packageRoot, 'src/data-retention-tables.json'), 'utf8');
     expect(duplicates.all(source)).toEqual([]);
   });
+  it('契約先が追加した媒体は子の参照より後に消去し、標準媒体と移行監査を混ぜない', () => {
+    expect(RETENTION_TABLES.rt_media).toEqual({ category: 'purge', scope: { by: 'tenant', column: 'tenant_id' } });
+    expect(tenantScopeCondition('rt_media')).toBe('rt_media.tenant_id = ?');
+    expect(RETENTION_TABLES.rt_media_tenant_migration_map.category).toBe('retain');
+    expect(RETENTION_TABLES.rt_media_unattributed.category).toBe('global');
+    const order = purgeTablesChildFirst();
+    for (const child of ['rt_reservations','rt_inbound_emails','rt_email_digests','rt_store_media_links','rt_store_media_email_settings','rt_held_reservation_emails','rt_media_verifications']) {
+      expect(order.indexOf(child)).toBeLessThan(order.indexOf('rt_media'));
+    }
+  });
   it('匿名化の印を含む飲食予約は統括の消去対象', () => {
     expect(columnsOf('rt_reservations').has('customer_anonymized')).toBe(true);
     expect(RETENTION_TABLES.rt_reservations).toMatchObject({ category: 'purge', scope: { by: 'parent', parent: 'rt_stores' } });
