@@ -17,7 +17,8 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { api, ApiError, type SearchConsoleMetric, type SearchConsoleMetricRow, type SearchConsolePerformance, type SearchConsoleSetup } from '@/lib/api'
 import { csvCell } from '@/lib/presentation'
 import { formatDateTime, formatNumber } from '@/lib/format'
-import { StatePill, shortDay } from './common'
+import StatusBadge from '@/components/shared/status-badge'
+import { shortDay } from './common'
 import styles from './search-console.module.css'
 import Card, { CardHeader } from '@/components/shared/card'
 import Notice from '@/components/shared/notice'
@@ -165,7 +166,7 @@ export default function SearchConsoleV8() {
         <div className={styles.body} data-gap="tab">
           <ListToolbarFieldRow>
             <div className={styles.property}><Field label="対象プロパティ"><SaveErrorField names={["siteUrl","data.siteUrl","site_url","data.site_url"]}><TextField id="search-property" readOnly value={data.siteUrl} title={data.siteUrl} /></SaveErrorField></Field></div>
-            <StatePill tone="ok">連携中</StatePill>
+            <StatusBadge tone="success">連携中</StatusBadge>
             {periodControl}
             <span className={styles.spacer} />
             {settingsButton}

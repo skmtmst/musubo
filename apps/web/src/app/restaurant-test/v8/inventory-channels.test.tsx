@@ -17,7 +17,7 @@ beforeEach(() => {
     if (String(url).includes('/inbound-emails')) {
       return jsonResponse({
         success: true,
-        data: [{ id: 'm1', storeId: 'store-1', receivedAt: '2026-10-02T18:20:00+09:00', status: 'quarantined', reason: '人数の欄が読めませんでした', mediaCode: 'tabelog', mediaName: '食べログ' }],
+        data: [{ id: 'm1', storeId: 'store-1', receivedAt: '2026-10-02T18:20:00+09:00', status: 'quarantined', reason: 'unprocessed:guest_count_invalid', mediaCode: 'tabelog', mediaName: '食べログ' }],
         total: 1,
       })
     }
@@ -43,6 +43,6 @@ describe('hQQlt 予約経路の連携', () => {
     expect(screen.getByRole('heading', { name: '読めなかったもの' })).toBeTruthy()
     const unreadLabel = document.querySelector('[data-kpi-label][title="読めなかった"]')!
     expect(unreadLabel.closest('[data-kpi-presentation]')?.querySelector('[data-kpi-number]')?.textContent).toBe('1')
-    expect(screen.getByText(/食べログ・人数の欄が読めませんでした/)).toBeTruthy()
+    expect(screen.getByText(/食べログ・人数を読み取れませんでした。1〜100名で確認してください。/)).toBeTruthy()
   })
 })

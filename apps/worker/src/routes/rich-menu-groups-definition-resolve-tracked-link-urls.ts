@@ -1,3 +1,5 @@
+import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
@@ -279,6 +281,7 @@ async function handleManualPublish(
   if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) {
     return fail(c, 404, 'NOT_FOUND');
   }
+  if (hqMediaPreviewUrls(group).length) return hqMediaPreviewNotDeliverable(c);
   const matches=(current:RichMenuGroupWithPages,leased=false)=>{
     if(!expected)return true;
     const pages=new Map(expected.pages.map(page=>[page.orderIndex,JSON.stringify([page.imageR2Key,page.imageContentType])]));

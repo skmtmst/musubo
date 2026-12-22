@@ -41,3 +41,8 @@ it.each(['constructor', 'toString', '__proto__'])('任意の項目名 %s を表�
   expect(screen.getByText(name)).toBeTruthy()
   expect(screen.getByText('見本')).toBeTruthy()
 })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

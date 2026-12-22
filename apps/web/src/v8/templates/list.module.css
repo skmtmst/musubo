@@ -404,60 +404,6 @@
   width: 100%;
 }
 
-/* 見本から作る（F-5）：見出しと行の間 8・カードは余白 10/12・角 10・薄い枠。 */
-.examples {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-feat-example-gap);
-}
-
-.examplesTitle {
-  margin: 0;
-  color: var(--color-ink);
-  font-size: var(--text-label);
-  font-weight: 700;
-}
-
-.exampleRow {
-  display: flex;
-  gap: var(--tpl-feat-example-gap);
-}
-
-.exampleCard {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--tpl-feat-example-inner-gap);
-  min-width: 0;
-  padding: var(--tpl-feat-example-pad);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--tpl-feat-example-radius);
-  background: var(--color-canvas);
-  text-align: left;
-  cursor: pointer;
-}
-
-.exampleCard:hover {
-  border-color: var(--color-action);
-}
-
-.exampleName {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--color-ink);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.exampleKind {
-  color: var(--color-ink-faint);
-  font-size: var(--text-micro);
-  white-space: nowrap;
-}
-
 .pickerFooter {
   display: flex;
   justify-content: center;

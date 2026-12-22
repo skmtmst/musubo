@@ -29,7 +29,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { hqBroadcastsApi } from '@/lib/hq-broadcasts-api'
 import { chatSafetyApi } from '@/lib/api/helpers/gap1'
-import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightBadge, previewText, resultBadge, runBadge, sendTotals, unknownCount } from './model'
+import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightStatusView, previewText, resultStatusView, runStatusView, sendTotals, unknownCount } from './model'
 import styles from './detail.module.css'
 import detailStyles from '../broadcast-detail/detail.module.css'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
@@ -141,7 +141,7 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
         </thead>
         <tbody>
           {run.targets.map((t) => {
-            const badge = resultBadge(t)
+            const badge = resultStatusView(t)
             const off = t.excluded || t.status === 'excluded'
             const fail = failedCount(t)
             return (
@@ -214,7 +214,7 @@ function PreparedCard({ run }: { run: HqBroadcastRun }) {
         </thead>
         <tbody>
           {run.targets.map((t) => {
-            const badge = preflightBadge(t, fromApiContent(run.input?.messageContent ?? ''))
+            const badge = preflightStatusView(t, fromApiContent(run.input?.messageContent ?? ''))
             const go = !t.excluded && t.blockedReasons.length === 0
             return (
               <Tr key={t.accountId} className={styles.row}>
@@ -360,7 +360,7 @@ function HqDeliveryRail({ run, approvalPending }: { run: HqBroadcastRun; approva
     { key: 'sending', label: '送信中' },
     { key: 'sent', label: '送信済み' },
   ]
-  const badge = runBadge(run)
+  const badge = runStatusView(run)
   const current = run.status === 'prepared' ? (approvalPending ? 'approval' : 'draft')
     : run.status === 'cancelled' ? 'draft'
     : live.length > 0 && live.every((t) => t.status === 'sent' || t.status === 'failed' || t.status === 'needs_confirmation')
@@ -613,7 +613,7 @@ function HqBroadcastDetailBody() {
     ? <PreparedCard run={run} />
     : <ResultCard run={run} canManage={canManage} onRetry={(t) => void openRetry([t],false)} onRetryAll={() => void openRetry(run.targets.filter(t=>canRetry(run,t)),true)} />
 
-  const badge = run ? runBadge(run) : null
+  const badge = run ? runStatusView(run) : null
   /* 全体の状態は送ったあとも scheduled のまま（口の作り）。止める・取り消すは、まだ送っている・予約中の店があるときだけ。 */
   const live = !!run && run.status !== 'cancelled' && run.targets.some((t) => !t.excluded && (t.status === 'scheduled' || t.status === 'sending'))
   const totals = run ? sendTotals(run.targets) : null

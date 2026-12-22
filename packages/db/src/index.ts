@@ -846,7 +846,7 @@ export type {
   SearchConditions,
 } from './saved-searches';
 export {
-  MEDIA_KINDS, MEDIA_NEAR_LIMIT_SHARE, MEDIA_REF_KINDS, MediaReferenceAccountError, MediaUsageReferenceError, applyMediaReplacementPlan,
+  ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL, MEDIA_KINDS, MEDIA_NEAR_LIMIT_SHARE, MEDIA_REF_KINDS, MediaReferenceAccountError, MediaUsageReferenceError, applyMediaReplacementPlan,
   applyMediaUsageMutation, archiveMedia, countMedia, countMediaUsages, createMedia, deleteMedia,
   getMedia, getMediaById, getMediaDeleteImpact, getMediaDeleteImpactSnapshot, getMediaIdByR2Key, getMediaLiveTarget,
   getMediaReplacementPlan, getMediaUsageMatchTokenMap, getMediaUsageMatchTokens, getMediaUsageReferenceStates, getMediaUsageScanState, getMediaUsages,

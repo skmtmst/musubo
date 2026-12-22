@@ -442,7 +442,8 @@ export const post__api_media_id_replace_usages_7 = async (c: Context<Env, "/api/
           r2_key: current.plan.replacement.r2_key,
         }),
       ]);
-      remainingUsageCount = (await getMediaUsages(c.env.DB, current.plan.source.id)).length;
+      remainingUsageCount = (await getMediaUsages(c.env.DB, current.plan.source.id)).length
+        + (await findDirectMediaUsages(c.env.DB, current.plan.source, accountId)).length;
       // 残るはずの件数は「置換不可として残した分」ちょうど。全件実行なら0、
       // 部分実行なら置換不可の件数。多くても少なくても曖昧にしない。
       const expectedRemaining = current.impact.usageCount - applied.appliedUsageCount;
@@ -462,7 +463,7 @@ export const post__api_media_id_replace_usages_7 = async (c: Context<Env, "/api/
         replacementId: current.plan.replacement.id,
         mode: applied.mode,
         replacedUsageCount: applied.changedRows,
-        skippedUsageCount: applied.skippedUsageCount,
+        skippedUsageCount: current.impact.usageCount - applied.appliedUsageCount,
         remainingUsageCount,
         verification,
         checkedAt: verifiedAt,

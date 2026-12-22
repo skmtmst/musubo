@@ -347,7 +347,7 @@ async function profileResponse(c: Context<Env>, store: StoreContext, connection:
     pendingChangeCount: await pendingCount(c, store.id),
     writeEnabled: writeEnabled(c.env),
     aiAvailable: Boolean(c.env.AI),
-    permissions: { ...(await googlePermissions(c)), canSendChange: c.get('staff')?.role === 'owner' || c.get('staff')?.role === 'admin' },
+    permissions: { ...(await googlePermissions(c)), canSendChange: (c.get('staff')?.role === 'owner' || c.get('staff')?.role === 'admin') && !c.get('staff')?.readOnly },
   });
 }
 
@@ -964,7 +964,7 @@ restaurantGoogleProfile.get('/api/restaurant-test/google/changes/:id', async (c)
     change: publicChange(row),
     store: { id: store.id, name: store.name, timeZone },
     writeEnabled: writeEnabled(c.env),
-    canSend: staff?.role === 'owner' || staff?.role === 'admin',
+    canSend: (staff?.role === 'owner' || staff?.role === 'admin') && !staff.readOnly,
   });
 });
 

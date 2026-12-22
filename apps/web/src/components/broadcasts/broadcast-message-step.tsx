@@ -14,6 +14,7 @@ import { emptyBubble } from './broadcast-form-model'
 import styles from './broadcast-form-v8.module.css'
 
 type BroadcastMessageStepContext = {
+  correction?:boolean;
   ab: ReturnType<typeof useBroadcastAb>
   assets: BroadcastMessageAsset[]
   bubbles: BroadcastBubble[]
@@ -37,9 +38,9 @@ type BroadcastMessageStepContext = {
   updateBubble: (target: number | string, bubble: BroadcastBubble, restoreKind?: boolean) => void
 }
 
-export function BroadcastMessageStep({ ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }: BroadcastMessageStepContext) {
+export function BroadcastMessageStep({ correction,ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }: BroadcastMessageStepContext) {
   return (<section id="broadcast-step-message" className={ styles.section}>
-          {targetMode !== 'all' || ab.hasB ? <BroadcastAbTabs ab={ab} aBubbles={bubbles} canEdit /> : null}
+          {!correction&&(targetMode !== 'all' || ab.hasB) ? <BroadcastAbTabs ab={ab} aBubbles={bubbles} canEdit /> : null}
           {ab.tab === 'B' && ab.b ? (
             <MessageComposer bubbles={ab.b} accountId={selectedAccountId} busy={composerBusy}
               unavailable={Object.fromEntries(COMPOSER_TYPES.filter(([type]) => type !== 'text').map(([type]) => [type, 'B案は今は文字だけ送れます']))}

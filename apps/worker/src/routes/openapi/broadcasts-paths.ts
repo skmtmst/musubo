@@ -33,6 +33,26 @@ export const broadcastsPaths = {
     put: { tags: ['Broadcasts'], summary: '配信更新', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Updated' } } },
     delete: { tags: ['Broadcasts'], summary: '配信削除', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Deleted' }, '409': { description: '送信中・送信済みは削除不可' } } },
   },
+  '/api/broadcasts/{id}/correction': {
+    post: {
+      tags: ['Broadcasts'],
+      summary: '送信済みの配信から訂正用の下書きを作る',
+      description: '元の配信は変更せず、宛先を固定した新しい下書きを作ります。この操作では送信しません。同じ元配信と要求キーでの再試行は同じ下書きを返します。',
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[-A-Za-z0-9_:]+$' } },
+      ],
+      responses: {
+        '200': { description: '同じ要求キーで作成済みの下書きのbroadcastIdをdataに返す' },
+        '201': { description: '訂正用の下書きを作成し、broadcastIdをdataに返す' },
+        '400': { description: '要求キーが未指定または形式が不正' },
+        '403': { description: '編集権限がない、閲覧のみ、または代理操作中' },
+        '404': { description: '対象の配信を確認できない' },
+        '409': { description: '訂正対象外の配信、メッセージ数の上限、または別の元配信で同じ要求キーを使用した' },
+        '503': { description: '下書きを作成できないため、同じ要求キーで再試行する' },
+      },
+    },
+  },
   '/api/broadcasts/{id}/send': {
     post: {
       tags: ['Broadcasts'],

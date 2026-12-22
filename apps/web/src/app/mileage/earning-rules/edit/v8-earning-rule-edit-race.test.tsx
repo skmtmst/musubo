@@ -3,10 +3,20 @@
  * 監査 W156：たまる決めごとの編集で、前のルールの遅い応答が今のルールの欄に入らない。
  */
 import React from 'react'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
+import { rememberSessionSnapshot, forgetSessionSnapshot } from '@/lib/session-snapshot'
+import type { OpsImpersonation } from '@/lib/api'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { rememberStaffIdentity, readStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity-state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, settle, stubFetchNotFound, type Mounted } from '@/test-utils/race'
 
-const fixture = vi.hoisted(() => ({ id: 'rule-a', pending: [] as Array<{ resolve: (v: unknown) => void }> }))
+const fixture = vi.hoisted(() => ({
+  id: 'rule-a',
+  accountId: 'account-1' as string | null,
+  accountLoading: false,
+  pending: [] as Array<{ resolve: (v: unknown) => void }>,
+}))
 
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useSearchParams: () => new URLSearchParams(`id=${fixture.id}`),
@@ -14,7 +24,11 @@ vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigat
   usePathname: () => '/mileage/earning-rules/edit',
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-1', selectedAccount: { id: 'account-1', name: '見本のお店' }, loading: false }),
+  useAccount: () => ({
+    selectedAccountId: fixture.accountId,
+    selectedAccount: fixture.accountId ? { id: fixture.accountId, name: '見本のお店' } : null,
+    loading: fixture.accountLoading,
+  }),
 }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -47,7 +61,11 @@ const listOf = (...items: unknown[]) => ({ success: true, data: { items, paginat
 
 let view: Mounted
 beforeEach(() => {
+  forgetSessionSnapshot()
+  verifiedStaffRole('owner')
   fixture.id = 'rule-a'
+  fixture.accountId = 'account-1'
+  fixture.accountLoading = false
   fixture.pending = []
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   stubFetchNotFound()
@@ -55,6 +73,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await view.unmount()
+  forgetStaffIdentity()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -181,14 +200,33 @@ describe('対象がない編集画面', () => {
     expect(view.host.querySelector('a[href="/mileage?tab=earning-rules"]')).not.toBeNull()
     expect(view.host.querySelector('[aria-busy="true"]')).toBeNull()
   })
+
+  it('アカウント未選択でも読み込み中で止まらず見出しを表示する', async () => {
+    fixture.accountId = null
+    fixture.id = ''
+    await view.render(<V8EarningRuleEdit />)
+    await settle()
+    expect(view.host.querySelector('h1')?.textContent).toContain('指定されていません')
+    expect(view.host.querySelector('[aria-busy="true"]')).toBeNull()
+
+    fixture.id = 'rule-a'
+    await view.render(<V8EarningRuleEdit />)
+    await settle()
+    expect(view.host.querySelector('h1, h2')?.textContent).toBe('たまる決めごとを編集')
+    expect(view.host.textContent).toContain('LINEアカウントを選択してください')
+    expect(view.host.querySelector('[aria-busy="true"]')).toBeNull()
+  })
 })
 
 
-it('取得失敗は再試行でき、再取得後は対象を編集できる', async () => {
+it('取得失敗は共通の見出し付きTargetMissingで表示し、再試行後は対象を編集できる', async () => {
   await view.render(<V8EarningRuleEdit />)
   await settle()
   fixture.pending[fixture.pending.length - 1].resolve({ success: false, error: 'offline' })
   await settle()
+  expect(view.host.querySelector('[data-target-missing="error"]')).not.toBeNull()
+  expect(view.host.querySelector('[data-list-state="error"]')).toBeNull()
+  expect(view.host.querySelector('h1')?.textContent).toBe('たまる決めごとを読み込めませんでした')
   expect(view.host.querySelector('[role="alert"]')).not.toBeNull()
   expect(view.host.querySelector('input[aria-label="ルール名"]')).toBeNull()
   const { fireEvent } = await import('@testing-library/react')
@@ -197,4 +235,134 @@ it('取得失敗は再試行でき、再取得後は対象を編集できる', a
   fixture.pending[fixture.pending.length - 1].resolve(listOf(rule('rule-a', '再取得したルール')))
   await settle()
   expect(view.host.querySelector<HTMLInputElement>('input[aria-label="ルール名"]')?.value).toBe('再取得したルール')
+})
+
+
+describe('編集権限のロック', () => {
+  it.each(['owner', 'admin', 'viewer', 'staff', null] as const)('%s の閲覧専用・権限未確認では変更も保存要求も許可しない', async (role) => {
+    verifiedStaffRole(role)
+    if (role === 'owner' || role === 'admin') rememberStaffIdentity({ ...readStaffIdentity()!, readOnly: true })
+    const { api } = await import('@/lib/api')
+    const saveDraft = vi.spyOn(api.mileage, 'saveEarningRuleDraft').mockRejectedValue(new Error('unexpected write'))
+    await view.render(<V8EarningRuleEdit />)
+    await settle()
+    fixture.pending.at(-1)!.resolve(listOf(rule('rule-a', 'Aのルール')))
+    await settle()
+    const { fireEvent } = await import('@testing-library/react')
+    const name = view.host.querySelector<HTMLInputElement>('input[aria-label="ルール名"]')!
+    expect(name.readOnly || name.disabled).toBe(true)
+    const amount = view.host.querySelector<HTMLInputElement>('input[aria-label="付与マイル"]')!
+    expect(amount.readOnly || amount.disabled).toBe(true)
+    const save = Array.from(view.host.querySelectorAll('button')).find(b => b.textContent?.includes('下書きを保存'))!
+    expect(save.disabled || save.getAttribute('aria-disabled') === 'true').toBe(true)
+    if (role !== null) {
+      expect(save.disabled).toBe(false)
+      fireEvent.focus(save)
+      await settle()
+      const reasonId = save.getAttribute('aria-describedby')!
+      expect(document.getElementById(reasonId)?.textContent).toBe(role === 'staff' ? PERMISSION_LOCK_REASON.manager : PERMISSION_LOCK_REASON.viewer)
+    }
+    fireEvent.change(name, { target: { value: '不正な変更' } })
+    fireEvent.click(save)
+    await settle()
+    expect(saveDraft).not.toHaveBeenCalled()
+    const conditionAdd = view.host.querySelector<HTMLButtonElement>('button[aria-label="いずれか条件のかたまりを足す"]')!
+    expect(conditionAdd.disabled || conditionAdd.getAttribute('aria-disabled') === 'true').toBe(true)
+    const choices = view.host.querySelectorAll<HTMLInputElement>('input[name="earning-initial-status"]')
+    expect(choices).toHaveLength(2)
+    for (const choice of choices) {
+      expect(choice.disabled || choice.getAttribute('aria-disabled') === 'true').toBe(true)
+      fireEvent.click(choice)
+    }
+    await settle()
+    expect(choices[0].checked).toBe(true)
+    expect(choices[1].checked).toBe(false)
+    expect(view.host.querySelector<HTMLButtonElement>('button[aria-label="きっかけ"]')?.disabled || view.host.querySelector('button[aria-label="きっかけ"]')?.getAttribute('aria-disabled') === 'true').toBe(true)
+    expect(view.host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled || view.host.querySelector('input[type="checkbox"]')?.getAttribute('aria-disabled') === 'true').toBe(true)
+  })
+
+  it('管理者が変更後に閲覧のみになると入力と保存がロックされる', async () => {
+    const { api } = await import('@/lib/api')
+    const saveDraft = vi.spyOn(api.mileage, 'saveEarningRuleDraft').mockRejectedValue(new Error('unexpected write'))
+    await view.render(<V8EarningRuleEdit />)
+    await settle()
+    fixture.pending.at(-1)!.resolve(listOf(rule('rule-a', 'Aのルール')))
+    await settle()
+    const { fireEvent } = await import('@testing-library/react')
+    fireEvent.change(view.host.querySelector('input[aria-label="ルール名"]')!, { target: { value: '変更済み' } })
+    await settle()
+    const save = Array.from(view.host.querySelectorAll('button')).find(b => b.textContent?.includes('下書きを保存'))!
+    expect(save.disabled).toBe(false)
+    const { act } = await import('react')
+    await act(async () => { rememberStaffIdentity({ ...readStaffIdentity()!, readOnly: true }) })
+    fireEvent.click(save)
+    await settle()
+    expect(save.getAttribute('aria-disabled')).toBe('true')
+    expect(saveDraft).not.toHaveBeenCalled()
+  })
+})
+
+
+it.each(['view_only', 'impersonation'] as const)('%sでも保存・入力をロックする', async (kind) => {
+  if (kind === 'view_only') rememberStaffIdentity({ ...readStaffIdentity()!, roleBundle: 'view_only' })
+  else rememberSessionSnapshot({ impersonation: { mode: 'read' } as OpsImpersonation })
+  const { api } = await import('@/lib/api')
+  const saveDraft = vi.spyOn(api.mileage, 'saveEarningRuleDraft').mockRejectedValue(new Error('unexpected write'))
+  await view.render(<V8EarningRuleEdit />)
+  await settle()
+  fixture.pending.at(-1)!.resolve(listOf(rule('rule-a', 'Aのルール')))
+  await settle()
+  const { fireEvent } = await import('@testing-library/react')
+  const save = Array.from(view.host.querySelectorAll('button')).find(b => b.textContent?.includes('下書きを保存'))!
+  expect(save.getAttribute('aria-disabled')).toBe('true')
+  expect(view.host.querySelector<HTMLInputElement>('input[aria-label="ルール名"]')!.readOnly).toBe(true)
+  fireEvent.click(save)
+  await settle()
+  expect(saveDraft).not.toHaveBeenCalled()
+})
+
+it('競合の保存ボタンも、閲覧のみへ変わった時点でロックする', async () => {
+  const { api, ApiError } = await import('@/lib/api')
+  const saveDraft = vi.spyOn(api.mileage, 'saveEarningRuleDraft').mockRejectedValue(new ApiError(409, 'conflict'))
+  await view.render(<V8EarningRuleEdit />)
+  await settle()
+  fixture.pending.at(-1)!.resolve(listOf(rule('rule-a', 'Aのルール')))
+  await settle()
+  const { fireEvent } = await import('@testing-library/react')
+  fireEvent.change(view.host.querySelector('input[aria-label="ルール名"]')!, { target: { value: '変更済み' } })
+  await settle()
+  fireEvent.click(Array.from(view.host.querySelectorAll('button')).find(b => b.textContent?.includes('下書きを保存'))!)
+  await settle()
+  expect(saveDraft).toHaveBeenCalledTimes(1)
+  const compare = Array.from(view.host.querySelectorAll('button')).find(b => b.textContent?.includes('比べてから保存'))!
+  expect(compare).toBeDefined()
+  const { act } = await import('react')
+  await act(async () => { rememberStaffIdentity({ ...readStaffIdentity()!, readOnly: true }) })
+  expect(compare.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(compare)
+  await settle()
+  expect(saveDraft).toHaveBeenCalledTimes(1)
+})
+
+
+it.each(['identity', 'session'] as const)('%sが描き直し直前に変わっても保存処理内で拒否する', async kind => {
+  const { api } = await import('@/lib/api')
+  const saveDraft = vi.spyOn(api.mileage, 'saveEarningRuleDraft').mockRejectedValue(new Error('unexpected write'))
+  await view.render(<V8EarningRuleEdit />)
+  await settle()
+  fixture.pending.at(-1)!.resolve(listOf(rule('rule-a', 'Aのルール')))
+  await settle()
+  const { fireEvent } = await import('@testing-library/react')
+  fireEvent.change(view.host.querySelector('input[aria-label="ルール名"]')!, { target: { value: '変更済み' } })
+  await settle()
+  const save = Array.from(view.host.querySelectorAll('button')).find(b => b.textContent?.includes('下書きを保存'))!
+  expect(save.disabled).toBe(false)
+  const { act } = await import('react')
+  act(() => {
+    if (kind === 'identity') rememberStaffIdentity({ ...readStaffIdentity()!, readOnly: true })
+    else rememberSessionSnapshot({ impersonation: { mode: 'read' } as OpsImpersonation })
+    save.click()
+  })
+  await settle()
+  expect(saveDraft).not.toHaveBeenCalled()
 })

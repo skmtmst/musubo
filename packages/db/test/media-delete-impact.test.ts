@@ -199,6 +199,30 @@ describe('getMediaDeleteImpact', () => {
     ).resolves.toBeNull();
   });
 
+  test.each(['media/guide.png','media/old-guide.png','/media/media-1/content','text-only','other-image'])(
+    '固定値 %s は差し替える画像が含まれるときだけ差し替えを止める', async value => {
+      sqlite.prepare(`INSERT INTO media_versions(id,media_id,version_no,r2_key,mime_type,size_bytes,scan_status,created_at)
+        VALUES ('old','media-1',1,'media/old-guide.png','image/png',100,'verified','2026-08-31')`).run();
+      const snapshot=JSON.stringify({accounts:{'account-1':{values:{banner:value==='other-image'?'https://example.com/media/new-guide.png':value}}}});
+      sqlite.prepare(`INSERT INTO broadcasts(id,title,message_type,message_content,line_account_id,status,common_var_snapshot)
+        VALUES ('broadcast-1','案内','image','{"url":"media/guide.png"}','account-1','scheduled',?)`).run(snapshot);
+      insertUsage(sqlite,'broadcast','broadcast-1');
+      const plan=await getMediaReplacementPlan(db,{
+        sourceId:'media-1',replacementId:'media-2',lineAccountId:'account-1',checkedAt:'2026-08-31T10:00:00.000',
+      });
+      const replaceable=value==='text-only'||value==='other-image';
+      expect(plan?.impact.canReplace).toBe(replaceable);
+      expect(plan?.impact.references[0]).toMatchObject(replaceable
+        ? {replaceable:true,reason:null}
+        : {replaceable:false,reason:'予約時に固定した画像があります。配信を編集して保存し直してください。'});
+      if(replaceable) {
+        await applyMediaReplacementPlan(db,plan!,'account-1');
+        expect(sqlite.prepare(`SELECT message_content,common_var_snapshot FROM broadcasts WHERE id='broadcast-1'`).get())
+          .toEqual({message_content:'{"url":"media/new-guide.png"}',common_var_snapshot:snapshot});
+      }
+    },
+  );
+
   test('同じアカウント・同じ種類の使用先だけを差し替えられる', async () => {
     sqlite.prepare(
       `INSERT INTO templates (id, name, message_type, message_content, line_account_id)

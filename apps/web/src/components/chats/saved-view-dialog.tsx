@@ -210,9 +210,10 @@ export default function SavedViewDialog({
               <dl className="border-hairline rounded-control mt-1.5 divide-y divide-[color:var(--color-hairline)] border">
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                   <dt className="text-ink-secondary text-xs">対応状況</dt>
-                  <dd>
+                  <dd className="w-40">
                     <Select
                       aria-label="保存する対応状況"
+                      size="full"
                       value={status}
                       onChange={(value) => setStatus(value as SavedViewDraft['status'])}
                       options={[
@@ -222,15 +223,15 @@ export default function SavedViewDialog({
                         { value: 'on_hold', label: SUPPORT_STATUS_LABELS.on_hold },
                         { value: 'resolved', label: SUPPORT_STATUS_LABELS.resolved },
                       ]}
-                      className="h-9 w-40 text-xs font-medium"
                     />
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                   <dt className="text-ink-secondary text-xs">絞り込み</dt>
-                  <dd>
+                  <dd className="w-40">
                     <Select
                       aria-label="保存する絞り込み"
+                      size="full"
                       value={quickFilter}
                       onChange={(value) => setQuickFilter(value as SavedViewDraft['quickFilter'])}
                       options={[
@@ -239,30 +240,30 @@ export default function SavedViewDialog({
                         // INBOX-10: 対応期限ではなく「未対応のまま1時間」を数える。
                         { value: 'overdue', label: '1時間以上待ち' },
                       ]}
-                      className="h-9 w-40 text-xs font-medium"
                     />
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                   <dt className="text-ink-secondary text-xs">未読</dt>
-                  <dd>
+                  <dd className="w-40">
                     <Select
                       aria-label="保存する未読条件"
+                      size="full"
                       value={unreadOnly ? 'unread' : 'all'}
                       onChange={(value) => setUnreadOnly(value === 'unread')}
                       options={[
                         { value: 'all', label: 'すべて' },
                         { value: 'unread', label: '未読だけ' },
                       ]}
-                      className="h-9 w-40 text-xs font-medium"
                     />
                   </dd>
                 </div>
                 {emailInboxEnabled && <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                   <dt className="text-ink-secondary text-xs">受信経路</dt>
-                  <dd>
+                  <dd className="w-40">
                     <Select
                       aria-label="保存する受信経路"
+                      size="full"
                       value={channel}
                       onChange={(value) => setChannel(value as SavedViewDraft['channel'])}
                       options={[
@@ -271,7 +272,6 @@ export default function SavedViewDialog({
                         { value: 'instagram', label: 'Instagram' },
                         { value: 'email', label: 'メール' },
                       ]}
-                      className="h-9 w-40 text-xs font-medium"
                     />
                   </dd>
                 </div>}

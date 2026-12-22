@@ -13,4 +13,4 @@
 .row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--polish-space-field); }
 .list { display: flex; flex-direction: column; gap: var(--polish-space-field); margin: 0; padding: 0; list-style: none; }
 .preview { display: flex; justify-content: center; min-width: 0; }
-.support { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: normal; }
+.support { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--polish-weight-body); }

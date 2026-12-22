@@ -7,13 +7,36 @@ import { extname, join, resolve } from 'node:path'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { PARITY_INIT } from '../../../../scripts/visual-qa/v8-parity.mjs'
 import { verifyScenarioNarrowContainer, withBuiltAdminServer } from '../../../../scripts/visual-qa/scenario-narrow-container.mjs'
-import { verifyCustomerLookPhoneFit, verifyLiffConsumers, verifyPhoneShadowRoom } from './liff-phone-fit-browser.mjs'
+import { assertPhoneFits, phoneFitGeometry, verifyCustomerLookPhoneFit, verifyLiffConsumers, verifyPhoneShadowRoom } from './liff-phone-fit-browser.mjs'
 import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 
 const root = resolve(fileURLToPath(new URL('../../out/', import.meta.url)))
 const map = JSON.parse(readFileSync(new URL('../../../../scripts/visual-qa/v8-design-map.json', import.meta.url)))
 const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }
+
+test('箱のない祖先は切り抜き枠に数えず、本当に横が隠れる故障は検出する', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 1000 } })
+    await page.setContent('<div id="clip" style="width:360px;height:720px;overflow:hidden"><div data-liff-phone-frame style="width:360px"><div id="contents" style="display:contents;overflow:hidden;width:0;height:0"><div data-line-preview-part="device-frame" style="width:330px;height:690px;margin-inline:auto"></div></div></div></div>')
+    const phone = page.locator('[data-line-preview-part="device-frame"]')
+    const good = await phoneFitGeometry(phone)
+    assertPhoneFits(good)
+    assert.ok(good.bottom <= good.clipBottom + 1)
+    assert.equal(await phone.evaluate(el => { const box = el.getBoundingClientRect(); return document.elementFromPoint(box.right - 1, box.bottom - 1) === el }), true)
+    await page.locator('#clip').evaluate(el => { el.style.width = '100px' })
+    const broken = await phoneFitGeometry(phone)
+    assert.throws(() => assertPhoneFits(broken), /端末の横が隠れる/)
+    assert.equal(await phone.evaluate(el => { const box = el.getBoundingClientRect(); return document.elementFromPoint(box.right - 1, box.bottom - 1) === el }), false)
+    await page.locator('#clip').evaluate(el => { el.style.width = '360px' })
+    assertPhoneFits(await phoneFitGeometry(phone))
+    await page.locator('#contents').evaluate(el => { el.style.display = 'block' })
+    const boxClip = await phoneFitGeometry(phone)
+    assert.equal(boxClip.clipRight, await page.locator('#contents').evaluate(el => el.getBoundingClientRect().right))
+    assert.ok(boxClip.right > boxClip.clipRight)
+  } finally { await browser.close() }
+})
 
 test('狭い作成画面の見え方は1回で開き、二重の入口を出さず閉じても入力を保つ', async () => {
   assert.ok(existsSync(join(root, 'version.json')), '本物の静的出力を先に組み立てる')

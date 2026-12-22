@@ -21,6 +21,7 @@ export async function expectPermissionLocked(element: Element | null | undefined
   const reason = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ')
   expect(reason).toMatch(/権限|閲覧|オーナー|管理者/)
   const before = writes(), requests = fetchWrites()
+  expect(before.length > 0 || requests !== null, '書込拒否の検証にはAPIの書込かfetchのmockが必要です').toBe(true)
   await act(async () => {
     control.focus()
     control.click()

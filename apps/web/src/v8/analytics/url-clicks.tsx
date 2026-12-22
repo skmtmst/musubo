@@ -15,7 +15,8 @@ import SearchField from '@/components/shared/search-field'
 import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarEnd } from '@/components/shared/list-toolbar'
 import Select from '@/components/shared/select'
 import { api, type AnalyticsMetric, type AnalyticsUrlClicksOverview } from '@/lib/api'
-import { RangePickerV8, StatePill } from './common'
+import StatusBadge from '@/components/shared/status-badge'
+import { RangePickerV8 } from './common'
 import { MetricText } from './reactions'
 import { downloadCsv, formatAnalyticsDateTime, periodCaption, rangeFor, reportPeriodLabel, shownValue, useOverview, useRegisterExport } from './parts'
 import styles from './analytics.module.css'
@@ -129,7 +130,7 @@ export default function UrlClicksV8({ accountId }: { accountId: string }) {
               <span role="cell" className={styles.num} data-w="100"><MetricText metric={item.clicks} /></span>
               <span role="cell" className={styles.num} data-w="90" title={`届いた人数 ${shownValue(item.deliveredPeople) ?? emptyValue('unknown')}`}><MetricText metric={item.knownClickPeople} /></span>
               <span role="cell" className={styles.num} data-w="80">{shownValue(item.clickRate) === null ? <span className={styles.faint} title={item.clickRate.reason ?? undefined}>{emptyValue('unknown')}</span> : <span>{shownValue(item.clickRate)}%</span>}</span>
-              <span role="cell" className={styles.colState} title={actions ? `押した人へ：${actions}` : undefined}><StatePill tone={item.isActive ? 'ok' : 'neutral'}>{item.isActive ? '計測中' : '停止中'}</StatePill></span>
+              <span role="cell" className={styles.colState} title={actions ? `押した人へ：${actions}` : undefined}><StatusBadge tone={item.isActive ? 'success' : 'neutral'}>{item.isActive ? '計測中' : '停止中'}</StatusBadge></span>
             </div>
           })}
       </div>

@@ -9,7 +9,6 @@ import CsvTemplateDownload from '@/components/shared/csv-template-download'
 import { UID_IMPORT_HEADERS } from '@/lib/csv-import-columns'
 
 import { isOwnerRole } from '@/lib/staff-role'
-import { usePermissionLockTip } from '@/components/shared/permission-lock-tip'
 import { shortUid, historyBadge } from './uid-labels'
 
 import { useState } from 'react'
@@ -63,8 +62,6 @@ const PRE_EXECUTE = ['dry_run', 'review', 'ready']
 export default function UidMigrationV8({ initialRunId }: { initialRunId: string | null }) {
   usePageTitle('友だち')
   const m = useUidMigration(initialRunId)
-  const purposeLock = usePermissionLockTip<HTMLDivElement>(m.managerLockReason)
-  const { disabled: _purposeDisabled, ...purposeHandlers } = purposeLock.handlers ?? {}
   const [registerOpen, setRegisterOpen] = useState(false)
   const [bulkOpen, setBulkOpen] = useState(false)
   const active = m.active
@@ -130,10 +127,9 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
           <SaveErrorField names={["toAccountId","m.toAccountId","to_account_id","m.to_account_id"]}><EntitySelect kind="line_account" aria-label="移行先アカウント" placeholder="移行先アカウントを選択" size="full" disabled={!canDecideItems || m.busy} lockedReason={m.managerLockReason} value={m.toAccountId} onChange={m.setToAccountId} options={[...m.accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} /></SaveErrorField>
         </div>
       </div>
-      <div className={styles.field} ref={purposeLock.ref} {...purposeHandlers} tabIndex={m.managerLockReason ? 0 : undefined} role={m.managerLockReason ? "group" : undefined} aria-label={m.managerLockReason ? "利用目的" : undefined}>
+      <div className={styles.field}>
         <span className={styles.fieldLabel}>利用目的</span>
-        <SaveErrorField names={["purpose","m.purpose"]}><TextField aria-describedby={purposeLock.handlers?.["aria-describedby"]} disabled={!canDecideItems || m.busy} value={m.purpose} onChange={(event) => m.setPurpose(event.target.value)} aria-label="利用目的" /></SaveErrorField>
-        {purposeLock.node}
+        <SaveErrorField names={["purpose","m.purpose"]}><TextField lockedReason={m.managerLockReason} disabled={!canDecideItems || m.busy} value={m.purpose} onChange={(event) => m.setPurpose(event.target.value)} aria-label="利用目的" /></SaveErrorField>
       </div>
       <CsvTemplateDownload headers={UID_IMPORT_HEADERS} name="UID対応表" />
       <MediaSlot kind="file" chooseLabel="CSVを選ぶ" title="対応表のCSVをここに置く"

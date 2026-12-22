@@ -147,3 +147,117 @@ test('配分の列は1行で、席の位置がそろい、基本配分でない�
     await page.screenshot({ path: info.outputPath(`stock-allocation-${width}.png`) })
   }
 })
+
+test('時間帯ごとの在庫表は 1024〜1440px で「卓」見出し・補足「？」・隣列「空き」が重ならず列内に収まる', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openFixture(page, { width: 1440, height: 900, initialGuide: { phase: 'done' } })
+  await page.addInitScript(() => {
+    localStorage.setItem('lh-sidebar-collapsed', '0')
+  })
+  const standard = { otaCapacity: 0, lineCapacity: 10, walkInCapacity: 0 }
+  const slots = Array.from({ length: 24 }, (_, idx) => {
+    const minutes = idx * 30
+    const utcHour = 2 + Math.floor(minutes / 60)
+    const min = minutes % 60
+    const startsAt = `2026-11-25T${String(utcHour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00.000Z`
+    if (idx === 16) {
+      return {
+        id: 'slot-1900', starts_at: startsAt, slot_minutes: 30,
+        total_capacity: 30, reserved_count: 14, freeSeats: 16, occupied_seats: 14,
+        occupiedTableIds: ['tbl-8', 'tbl-1', 'tbl-2', 'tbl-3'],
+        ota_capacity: 0, line_capacity: 10, walk_in_capacity: 0, allocationSource: 'day',
+      }
+    }
+    return {
+      id: `slot-${idx}`, starts_at: startsAt, slot_minutes: 30,
+      total_capacity: 30, reserved_count: 0, freeSeats: 30, occupied_seats: 0, occupiedTableIds: [],
+      ota_capacity: 0, line_capacity: 10, walk_in_capacity: 0, allocationSource: 'standard',
+    }
+  })
+  await page.route('**/api/restaurant-test/inventory/day?**', route => route.fulfill({ json: {
+    success: true,
+    allocation: { version: 4, standard, day: null, hoursStatus: 'open' },
+    closures: [],
+    data: slots,
+  } }))
+  await page.goto(`${base}/restaurant-test/inventory`)
+
+  for (const [stepIndex, width] of [1440, 1280, 1152, 1024, 1029, 1024, 1035, 1024, 1040, 1024, 1000, 1440, 1024].entries()) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.evaluate(() => new Promise(resolve => {
+      let frameCount = 0
+      const tick = () => (++frameCount >= 12 ? resolve(true) : requestAnimationFrame(tick))
+      requestAnimationFrame(tick)
+    }))
+    const helpButton = page.getByRole('button', { name: '卓の説明', exact: true })
+    await expect(helpButton).toBeVisible()
+    const metrics = await page.evaluate(() => {
+      const helpBtn = document.querySelector('button[aria-label="卓の説明"]')
+      const table = helpBtn?.closest('table')
+      const frame = table?.parentElement
+      const headCells = [...(table?.querySelectorAll('thead > tr > th') ?? [])]
+      const bodyCells = [...(table?.querySelectorAll('tbody > tr:first-child > td') ?? [])]
+      const tablesTh = headCells[6]
+      const freeTh = headCells[7]
+      const tablesTd = bodyCells[6]
+      const mark = tablesTh?.querySelector('svg[data-help-mark]')
+      const textRect = (root) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) {
+          const node = walker.currentNode
+          if (!node.textContent?.trim()) continue
+          if (node.parentElement?.closest('[role="note"], .sr-only')) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return range.getBoundingClientRect()
+        }
+        return root.getBoundingClientRect()
+      }
+      const tablesText = textRect(tablesTh)
+      const freeText = textRect(freeTh)
+      const bodyText = textRect(tablesTd)
+      const markBox = mark.getBoundingClientRect()
+      const thBox = tablesTh.getBoundingClientRect()
+      const freeThBox = freeTh.getBoundingClientRect()
+      const tableBox = table.getBoundingClientRect()
+      const frameBox = frame.getBoundingClientRect()
+      const hitCenter = document.elementFromPoint(markBox.left + markBox.width / 2, markBox.top + markBox.height / 2)
+      return {
+        tablesTextLeft: Math.round(tablesText.left),
+        tablesTextRight: Math.round(tablesText.right),
+        bodyTextLeft: Math.round(bodyText.left),
+        markLeft: Math.round(markBox.left),
+        markRight: Math.round(markBox.right),
+        tablesThContentRight: Math.round(thBox.right - (parseFloat(getComputedStyle(tablesTh).paddingRight) || 0)),
+        tablesThRight: Math.round(thBox.right),
+        freeThLeft: Math.round(freeThBox.left),
+        freeTextLeft: Math.round(freeText.left),
+        hitIsHelpButton: Boolean(hitCenter && helpBtn?.contains(hitCenter)),
+        rightOverflow: Math.round((tableBox.right - frameBox.right) * 100) / 100,
+        tableScrollOverflow: (table?.scrollWidth ?? 0) - (frame?.clientWidth ?? 0),
+        pageScrollOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      }
+    })
+    // 幅を 1024→1040→1024 と往復しても表の右端が外枠からはみ出さない
+    expect(metrics.rightOverflow, `step ${stepIndex} (${width}px)`).toBeLessThanOrEqual(0.5)
+    // 見出し「卓」と本文セル（「—」・卓名）の左端がそろう（見出しだけ右へずれない）
+    expect(Math.abs(metrics.tablesTextLeft - metrics.bodyTextLeft), `step ${stepIndex} (${width}px)`).toBeLessThanOrEqual(1)
+    // 「卓」の右に「？」が重ならず並び、「？」が自列の内容幅（右列間余白の手前）に収まって隣列「空き」と重ならない
+    expect(metrics.markLeft, `step ${stepIndex} (${width}px)`).toBeGreaterThanOrEqual(metrics.tablesTextRight + 4)
+    expect(metrics.markRight, `step ${stepIndex} (${width}px)`).toBeLessThanOrEqual(metrics.tablesThContentRight)
+    expect(metrics.markRight + 10, `step ${stepIndex} (${width}px)`).toBeLessThanOrEqual(metrics.freeTextLeft)
+    expect(metrics.hitIsHelpButton, `step ${stepIndex} (${width}px)`).toBe(true)
+    expect(metrics.tableScrollOverflow, `step ${stepIndex} (${width}px)`).toBeLessThanOrEqual(1)
+    expect(metrics.pageScrollOverflow, `step ${stepIndex} (${width}px)`).toBeLessThanOrEqual(0)
+    if (stepIndex < 4) {
+      await page.screenshot({ path: info.outputPath(`stock-header-${width}.png`) })
+    }
+  }
+
+  await page.setViewportSize({ width: 1024, height: 900 })
+  const headTip = page.locator('thead').getByRole('note')
+  await page.getByRole('button', { name: '卓の説明', exact: true }).click()
+  await expect(headTip).toContainText('埋まっている卓を表示します。')
+  await page.keyboard.press('Escape')
+  await expect(headTip).toHaveCount(0)
+})
