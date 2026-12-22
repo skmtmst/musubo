@@ -237,3 +237,45 @@ it('実枠を除いて残った短い区間も、終了後にoutboxを復活さ�
  reserve('split1','manual','t1');reserve('split2','manual','t2');t.raw.prepare("INSERT INTO rt_inventory_slots(id,store_id,starts_at,slot_minutes,total_capacity,line_capacity) VALUES('split-slot','s',?,15,4,4)").run('2030-05-10T03:15:00.000Z');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
  const count=t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_window_outbox').get();vi.setSystemTime(new Date('2030-05-10T03:20:00.000Z'));await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');expect(t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_window_outbox').get()).toEqual(count);
 });
+
+it.each([['close', 0], ['done', 0], ['reopen', 1], ['withdrawn', 1]] as const)('満席作業%sのとき予約ごとの送信は%d件で、送信台帳にも結果が残る', async (status, expected) => {
+ const {processRestaurantInventoryRuleQueue}=await import('./restaurant-inventory-rules.js');
+ const {sendAutomaticBookingLine}=await import('../features/booking/booking-automatic-line.js');
+ reserve('direct-phone','phone','t1');
+ t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,line_uid) VALUES('direct-manager','o','s','店長','store_manager','active','Ufixture')");
+ t.raw.prepare("INSERT INTO rt_inventory_window_tasks(id,store_id,window_key,starts_at,ends_at,channel,status,reason,remaining_seats) VALUES('window:direct','s','direct',?,?,'hotpepper',?,'full',0)").run(start,end,status);
+ t.raw.prepare("INSERT INTO rt_reservation_close_tasks(id,store_id,reservation_id,channel,starts_at,status) VALUES('direct-task','s','direct-phone','hotpepper',?,'close')").run(start);
+ t.raw.exec("INSERT INTO rt_reservation_close_outbox(id,task_id,generation,membership_id,retry_key) VALUES('direct-outbox','direct-task',1,'direct-manager','direct-retry'); DELETE FROM rt_inventory_rule_queue");
+ const send=vi.mocked(sendAutomaticBookingLine);send.mockClear();send.mockResolvedValueOnce(true);
+ try {
+  await processRestaurantInventoryRuleQueue({DB:t.db} as Env['Bindings']);
+  expect(send).toHaveBeenCalledTimes(expected);
+  const row=t.raw.prepare("SELECT sent_at FROM rt_reservation_close_outbox WHERE id='direct-outbox'").get() as {sent_at:string|null};
+  expect(row.sent_at!==null).toBe(expected===1);
+  if(expected){expect(send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:'Ufixture',retryKey:'direct-retry',featureId:'restaurant_test',text:expect.stringContaining('に予約が入りました。')}));}
+  await processRestaurantInventoryRuleQueue({DB:t.db} as Env['Bindings']);expect(send).toHaveBeenCalledTimes(expected);
+ } finally {send.mockReset();send.mockResolvedValue(false);}
+});
+
+it('検証の2分tickで満席の見直しから担当者通知まで進み、送信記録を残す', async () => {
+ const {scheduled}=await import('../cron/scheduled.js');
+ const {STAGING_BANNER_GENERATION_CRON}=await import('./scheduled-job-isolation.js');
+ const {QA_STAGING_DATABASE}=await import('./staging-qa-safety.js');
+ const customer=await import('./restaurant-customer-booking.js');
+ const banners=await import('./banner-jobs.js');
+ const {sendAutomaticBookingLine}=await import('../features/booking/booking-automatic-line.js');
+ const recovery=vi.spyOn(customer,'recoverRestaurantCustomerNotices').mockResolvedValue(undefined as never);
+ const banner=vi.spyOn(banners,'processDueBannerGenerations').mockResolvedValue(undefined as never);
+ const send=vi.mocked(sendAutomaticBookingLine);send.mockReset();send.mockResolvedValue(true);
+ t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,line_uid) VALUES('tick-manager','o','s','店長','store_manager','active','Utick-fixture')");
+ reserve('tick1','manual','t1');reserve('tick2','manual','t2');
+ const env={DB:t.db,DEPLOY_ENV:'staging',WORKER_NAME:'nen-line-stg',WORKER_PUBLIC_URL:'https://stg-api.musubo.jp',D1_DATABASE_ID:QA_STAGING_DATABASE,RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'];
+ try {
+  await scheduled({cron:STAGING_BANNER_GENERATION_CRON,scheduledTime:Date.now()} as ScheduledEvent,env,{} as ExecutionContext);
+  expect(recovery).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledWith(env,expect.objectContaining({to:'Utick-fixture',featureId:'restaurant_test',text:expect.stringContaining('閉じてください。')}));
+  expect(t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_window_outbox WHERE sent_at IS NOT NULL').get()).toEqual({n:2});
+  expect(t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_rule_queue').get()).toEqual({n:0});
+ } finally {recovery.mockRestore();banner.mockRestore();send.mockReset();send.mockResolvedValue(false);}
+},30000);
