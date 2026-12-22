@@ -80,7 +80,7 @@ export function EventDrawerBody({ item, slots, notice }: { item: EventListItem; 
     { id: 'schedule', icon: <CalendarDays size={16} />, label: '日時', value: scheduleText(item, slots) },
     { id: 'venue', icon: <MapPin size={16} />, label: '場所', value: item.venue_name },
     { id: 'condition', icon: <Users size={16} />, label: '申込の条件', value: conditionText(item) },
-    { id: 'approval', icon: <CircleCheck size={16} />, label: '申込の承認', value: item.requires_approval === 1 ? `あり（申込から${item.approval_deadline_hours}時間以内に返事）` : 'なし（申し込むとすぐ確定）' },
+    { id: 'approval', icon: <CircleCheck size={16} />, label: '申込の承認', value: item.requires_approval !== 1 ? 'なし（申し込むとすぐ確定）' : Number.isFinite(item.approval_deadline_hours) ? `あり（申込から${item.approval_deadline_hours}時間以内に返事）` : 'あり（承認すると確定）' },
     { id: 'cancel', icon: <Clock size={16} />, label: '取り消し', value: cancelText(item) },
     { id: 'reminder', icon: <Bell size={16} />, label: 'お知らせ', value: reminderText(item) },
   ]
