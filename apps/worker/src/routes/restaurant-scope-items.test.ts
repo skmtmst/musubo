@@ -17,7 +17,7 @@ function keyFor(path: string): string | null {
   const root = '/api/restaurant-test/';
   if (!path.startsWith(root)) return null;
   const name = path.slice(root.length).split('/')[0];
-  if (['inventory', 'inventory-rules', 'closures', 'channel-close-tasks', 'close-notification-settings'].includes(name)) return '/restaurant-test/inventory';
+  if (['inventory', 'inventory-rules', 'closures', 'channel-close-tasks', 'close-notification-settings', 'service-period-boundary'].includes(name)) return '/restaurant-test/inventory';
   if (['google', 'gbp'].includes(name) && !path.endsWith('/oauth/callback')) return '/restaurant-test/google';
   if (['menu', 'menus'].includes(name) && !path.endsWith('/payment')) return '/restaurant-test/menu';
   if (['tables', 'floors'].includes(name)) return '/restaurant-test/tables';

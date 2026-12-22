@@ -717,5 +717,5 @@
     "831_restaurant_media_tenant.sql",
     "832_restaurant_scope_items.sql"
   ],
-  "migrationCount": 715
+  "migrationCount": 716
 }

@@ -21,7 +21,7 @@ const googleDraftActions: Array<[string,string]> = [
   ['POST','google/posts'], ['PUT','google/posts/missing'], ['POST','google/posts/missing/cancel'],
 ];
 const env = () => ({ DB:fixture.db, DEPLOY_ENV:'test', RESTAURANT_TEST_ENABLED:'true', GOOGLE_BUSINESS_ENABLED:'true', GOOGLE_BUSINESS_WRITE_ENABLED:'true' }) as Env['Bindings'];
-const req = (path:string,method='GET',body:unknown={}) => app.request(`/api/restaurant-test/${path}?account_id=a`, {
+const req = (path:string,method='GET',body:unknown={}) => app.request(`/api/restaurant-test/${path}${path.includes('?')?'&':'?'}account_id=a`, {
   method,headers:{Authorization:`Bearer ${ADMIN_SESSION_BEARER_PREFIX}scope-operator-session`,'Content-Type':'application/json'},
   ...(['GET','HEAD'].includes(method)?{}:{body:JSON.stringify(body)}),
 },env());
@@ -101,4 +101,35 @@ describe('運用を広げ、受付の他サイト作業だけを予約の鍵で�
     ] as const)expect((await req(path,method)).status,path).toBe(403);
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+const serviceBoundary=(method='GET',body?:unknown)=>app.request('/api/restaurant-test/service-period-boundary?account_id=a&storeId=store',{
+ method,headers:{Authorization:`Bearer ${ADMIN_SESSION_BEARER_PREFIX}scope-operator-session`,'Content-Type':'application/json'},
+ ...(body===undefined?{}:{body:JSON.stringify(body)}),
+},env());
+it.each(['operations','reception','view_only'] as const)('%sはディナー開始と営業時間を読めるが、保存は管理者だけ',async bundle=>{
+ fixture.raw.prepare("UPDATE staff_members SET role_bundle=?,access_level=? WHERE id='operator'").run(bundle,bundle==='view_only'?'read_only':'full');
+ fixture.raw.exec(migration());
+ expect((await serviceBoundary()).status).toBe(200);
+ const saved=await serviceBoundary('PUT',{storeId:'store',dinnerFromMinute:1050,expectedRevision:0});
+ expect(saved.status,await saved.clone().text()).toBe(403);
+ const rows=fixture.raw.prepare("SELECT value FROM account_settings WHERE key='restaurant.service_period_boundary:store'").all();
+ expect(rows.length).toBe(0);
+ expect((await req('opening-hours?storeId=store')).status).toBe(200);
+ expect((await req('opening-hours','PUT',{storeId:'store',hours:[],expectedVersion:0})).status).toBe(403);
+});
+it.each(['none','view','other','read_only'] as const)('%sはディナー開始設定を書き換えられない',async level=>{
+ grant(level==='other'?['/restaurant-test/menu']:level==='read_only'?['/restaurant-test/inventory']:[],level==='view'?['/restaurant-test/inventory']:[],level==='read_only');
+ expect((await serviceBoundary()).status).toBe(level==='view'||level==='read_only'?200:403);
+ expect((await serviceBoundary('PUT',{storeId:'store',dinnerFromMinute:1050,expectedRevision:0})).status).toBe(403);
+ expect(fixture.raw.prepare("SELECT COUNT(*) n FROM account_settings WHERE key='restaurant.service_period_boundary:store'").get()).toEqual({n:0});
+ expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each(['owner','admin'] as const)('%sは営業時間とディナー開始の両方を保存できる',async role=>{
+ fixture.raw.prepare("UPDATE staff_members SET role=? WHERE id='operator'").run(role);
+ const hours=Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'12:00',closesAt:'18:00'}]}));
+ expect((await req('opening-hours','PUT',{storeId:'store',hours,expectedVersion:0})).status).toBe(200);
+ expect((await serviceBoundary('PUT',{storeId:'store',dinnerFromMinute:1050,expectedRevision:0})).status).toBe(200);
+ expect(await(await serviceBoundary()).json()).toMatchObject({data:{dinnerFromMinute:1050,revision:1}});
 });

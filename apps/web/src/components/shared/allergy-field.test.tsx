@@ -66,3 +66,34 @@ it('食材の欄には確認済みなしを出さず、自由入力でも候補�
  render(<AllergyField accountId="account-1" value={null} onChange={vi.fn()}/>);await waitFor(()=>expect(state.get).toHaveBeenCalled());fireEvent.click(screen.getByRole('button',{name:'選んで足す'}));
  expect(screen.queryByText('なし（確認済み）')).toBeNull();fireEvent.change(screen.getByLabelText('そのほか（自由に書く）'),{target:{value:'無し'}});fireEvent.click(screen.getByRole('button',{name:'候補に足す'}));expect(state.save).not.toHaveBeenCalled();expect(screen.queryByText('無し')).toBeNull();
 });
+
+it('自由入力に打ったまま追加ボタンを押さずに選択しても捨てずに保存する', async () => {
+  const change = vi.fn()
+  render(<AllergyField allowNone accountId="account-1" value={'["卵"]'} onChange={change} />)
+  await waitFor(() => expect(state.get).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: '選んで足す' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('そのほか（自由に書く）'), { target: { value: 'ごま' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: /選択する/ }))
+  expect(JSON.parse(change.mock.calls[0][0])).toEqual(['卵', 'ごま'])
+})
+
+it('自由入力の打ちかけ確定でもお客さま欄とメニュー欄でなしの扱いを分ける', async () => {
+  const customerChange = vi.fn()
+  const { unmount } = render(<AllergyField allowNone accountId="account-1" value={'["卵"]'} onChange={customerChange} />)
+  await waitFor(() => expect(state.get).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: '選んで足す' }))
+  fireEvent.change(screen.getByLabelText('そのほか（自由に書く）'), { target: { value: '無し' } })
+  fireEvent.click(screen.getByRole('button', { name: /選択する/ }))
+  expect(JSON.parse(customerChange.mock.calls[0][0])).toEqual(['なし'])
+  expect(state.save).not.toHaveBeenCalled()
+  unmount()
+
+  const menuChange = vi.fn()
+  render(<AllergyField accountId="account-1" value={'["卵"]'} onChange={menuChange} />)
+  await waitFor(() => expect(state.get).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: '選んで足す' }))
+  fireEvent.change(screen.getByLabelText('そのほか（自由に書く）'), { target: { value: '無し' } })
+  fireEvent.click(screen.getByRole('button', { name: /選択する/ }))
+  expect(JSON.parse(menuChange.mock.calls[0][0])).toEqual(['卵'])
+})

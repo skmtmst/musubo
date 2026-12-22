@@ -92,7 +92,7 @@ describe('旧設定の作成待ちと実際の編集の離脱確認', () => {
     snapshot.page.template = { scenario_id: 'legacy-scenario', sending_status: 'draft' }
     await ready()
     expect(screen.getByText(/変更 0件・作成待ち 2件/)).toBeTruthy()
-    expect(within(card('reservation_created')).getByText('作成待ち')).toBeTruthy()
+    expect(within(card('reservation_created')).getByText('作成待ち・まだ送られません')).toBeTruthy()
     expect(screen.getByRole('button', { name: '保存して作る' })).toHaveProperty('disabled', false)
     const startButtons = screen.getAllByRole('button', { name: '試す・送り始める' })
     for (const button of startButtons) {

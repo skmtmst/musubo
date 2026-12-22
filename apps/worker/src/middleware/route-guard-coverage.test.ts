@@ -901,3 +901,10 @@ it('Connect受信の管理認証例外は共通口のPOSTだけ',()=>{
   for(const method of ['GET','PUT','PATCH','DELETE'])expect(isPublicApiBoundary(method,path)).toBe(false);
   expect(isPublicApiBoundary('POST',path+'/unexpected')).toBe(false);
 });
+
+it('ディナー開始の読取りは在庫の鍵へ帰属し、保存はルート側の管理者検査も残す',()=>{
+ const path='/api/restaurant-test/service-period-boundary';
+ expect(permissionForApiPath(path)).toBe('/restaurant-test/inventory');
+ expect(isStaffExplicitAllow('GET',path)).toBe(false);
+ expect(isStaffExplicitAllow('PUT',path)).toBe(false);
+});

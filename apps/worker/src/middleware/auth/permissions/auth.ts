@@ -51,6 +51,7 @@ const STAFF_API_PERMISSIONS: Array<[string, string]> = [
   ['/api/restaurant-test/reservation-link', '/restaurant-test/channels'],
   ['/api/restaurant-test/media', '/restaurant-test/channels'],
   ['/api/restaurant-test/inventory', '/restaurant-test/inventory'],
+  ['/api/restaurant-test/service-period-boundary', '/restaurant-test/inventory'],
   ['/api/restaurant-test/google', '/restaurant-test/google'],
   ['/api/restaurant-test/gbp', '/restaurant-test/google'],
   ['/api/restaurant-test/menu', '/restaurant-test/menu'],

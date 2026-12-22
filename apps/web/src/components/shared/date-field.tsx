@@ -19,7 +19,7 @@ import { joinDescribedBy, useFieldContext } from './field-context'
  *
  * - 表示は「2026年9月23日（水）」。暦は6週を常に出す（月によって高さが変わらない）
  * - キーボード：欄で Enter・↓ で開く／矢印で1日・1週／PageUp・PageDown で月／Home・End で週の端／
- *   Enter・Space で仮選択／確定で反映／Esc で破棄して欄へ戻る
+ *   Enter・Space・日の押下で即時反映／確定で閉じる／Esc・キャンセルで開く前の日付に戻して欄へ戻る
  * - 動き：暦は motion-fast で欄の下から出る。月送りは段が 12px 横から薄く入る（motion-base）
  */
 export default function DateField({
@@ -72,6 +72,11 @@ export default function DateField({
   const [open, setOpen] = useState(inline)
   const [draftValue, setDraftValue] = useState(value)
   const openedValue = useRef(value)
+  const emittedValue = useRef(value)
+  const acceptedValues = useRef<Set<string>>(new Set([value]))
+  if (open && !inline && value === emittedValue.current && acceptedValues.current.size > 1) {
+    acceptedValues.current = new Set([value])
+  }
   const [focused, setFocused] = useState<Date>(() => selected ?? today())
   const [slide, setSlide] = useState<'next' | 'prev' | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -98,7 +103,7 @@ export default function DateField({
   const isDisabled = (day: Date) => Boolean((minDate && day < minDate) || (maxDate && day > maxDate))
   const draftDate = parseDate(draftValue)
   const draftInvalid = Boolean(draftValue && (!draftDate || isDisabled(draftDate)))
-  const stale = value !== openedValue.current
+  const stale = open && !inline && !acceptedValues.current.has(value)
   const confirmDisabled = disabled || stale || draftInvalid
   const confirmReason = stale ? 'ほかで日付が変わりました。開き直してください。' : draftInvalid ? '選んだ日付を確認してください。' : disabled ? '日付を変更できません。' : undefined
 
@@ -127,6 +132,8 @@ export default function DateField({
   const openCalendar = () => {
     if (disabled) return
     openedValue.current = value
+    emittedValue.current = value
+    acceptedValues.current = new Set([value])
     setDraftValue(value)
     setFocused(selected ?? today())
     setSlide(null)
@@ -138,11 +145,36 @@ export default function DateField({
     triggerRef.current?.focus()
   }
 
-  // Esc は欄へ戻すため、箱の中に焦点があっても欄側で閉じる。
+  const emitImmediate = (next: string) => {
+    if (disabled || stale) return
+    const nextDate = parseDate(next)
+    if (next && (!nextDate || isDisabled(nextDate))) return
+    setDraftValue(next)
+    if (next !== emittedValue.current) {
+      acceptedValues.current = new Set([value, next])
+      emittedValue.current = next
+      onChange(next)
+    }
+  }
+
+  const cancel = () => {
+    if (!disabled && !stale && emittedValue.current !== openedValue.current) {
+      const revert = openedValue.current
+      acceptedValues.current = new Set([value, revert])
+      emittedValue.current = revert
+      onChange(revert)
+    }
+    setDraftValue(openedValue.current)
+    close()
+  }
+
+  // Esc は開く前の値へ戻して欄へ戻すため、箱の中に焦点があっても欄側で閉じる。
+  const cancelRef = useRef(cancel)
+  cancelRef.current = cancel
   useEffect(() => {
     if (!open || inline) return
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') close()
+      if (event.key === 'Escape') cancelRef.current()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
@@ -157,8 +189,13 @@ export default function DateField({
 
   const choose = (day: Date) => {
     if (isDisabled(day)) return
-    setDraftValue(formatValue(day))
-    if (inline) onChange(formatValue(day))
+    const next = formatValue(day)
+    if (inline) {
+      setDraftValue(next)
+      onChange(next)
+    } else {
+      emitImmediate(next)
+    }
     moveTo(day)
   }
 
@@ -185,7 +222,7 @@ export default function DateField({
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' && open && !inline) {
       event.preventDefault()
-      close()
+      cancel()
     }
   }
 
@@ -256,11 +293,11 @@ export default function DateField({
           {!inline ? <div className={styles.footer}>
             <div className={styles.footerGroup}>
               <Button type="button" size="inline" variant="text" textTone="accent" disabled={isDisabled(today())} onClick={() => choose(today())}>今日</Button>
-              <Button type="button" size="inline" variant="text" textTone="quiet" onClick={() => setDraftValue('')}>消す</Button>
+              <Button type="button" size="inline" variant="text" textTone="quiet" onClick={() => { setDraftValue(''); if (clearable) emitImmediate('') }}>消す</Button>
             </div>
             <div className={styles.footerGroup}>
-              <Button type="button" size="compact" variant="secondary" onClick={close}>キャンセル</Button>
-              <Button type="button" size="compact" variant="primary" disabled={confirmDisabled} disabledReason={confirmReason} onClick={() => { if (confirmDisabled) return; onChange(draftValue); close() }}>確定</Button>
+              <Button type="button" size="compact" variant="secondary" onClick={cancel}>キャンセル</Button>
+              <Button type="button" size="compact" variant="primary" disabled={confirmDisabled} disabledReason={confirmReason} onClick={() => { if (confirmDisabled) return; emitImmediate(draftValue); close() }}>確定</Button>
             </div>
           </div> : <div className={styles.footer}><Button type="button" size="inline" variant="text" textTone="accent" disabled={isDisabled(today())} onClick={() => choose(today())}>今日</Button></div>}
         </div>
@@ -317,6 +354,7 @@ export default function DateField({
           align="start"
           getAnchor={() => triggerRef.current}
           onClose={() => setOpen(false)}
+          onEscape={cancel}
           className={selectStyles.surface}
         >
 {calendar}

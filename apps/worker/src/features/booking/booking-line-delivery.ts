@@ -2,6 +2,9 @@ import { API_RETRY_WAIT, lineFailure } from '../../lib/external-call/index.js';
 import { type CallState } from '../../lib/external-call/types.js';
 import { runBookingExternalStep } from './booking-external-step.js';
 
+/** 呼び出し側が物理要求を一度も発行していないと確かめた失敗だけに使う。 */
+export class BookingLineNotSent extends Error { constructor(){super('booking_line_not_sent');} }
+
 export class BookingLineDeliveryIncomplete extends Error {
   constructor(readonly kind: string,readonly beforeSend=false,readonly nextAt?:number) { super(kind === 'unknown' ? 'delivery_unknown' : 'delivery_incomplete'); }
 }
@@ -42,7 +45,7 @@ export async function deliverBookingLine<S>(db: D1Database, input: {
     snapshot: input.snapshot, now, authorize: input.authorize,
     execute: async (signal, saved, identity) => {
       try { await input.send(signal, saved, identity.idempotencyKey); return { kind: 'success', value: { accepted: true } }; }
-      catch (error) { return lineFailure(error, identity, now()); }
+      catch (error) { return error instanceof BookingLineNotSent ? {kind:'transient',reason:'guard'} : lineFailure(error, identity, now()); }
     },
     statements: next => input.statements?.(next) ?? [],
   });
