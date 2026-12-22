@@ -338,7 +338,7 @@ it('来店フォローの閲覧と編集を分け、最終承認は管理者に�
  authMocks.getStaffByApiKey.mockResolvedValue({...staff,permission_keys:'["/restaurant-test/line-followup"]'});
  expect((await requestWithMethod(path+'/rows/reservation_created'+scope,'PUT',{expectedRowVersion:1,enabled:true},'staff')).status).toBe(200);
  for(const action of ['initialize','reservation_created/draft','reservation_created/test-send','reservation_created/start'])
-  expect((await requestAs(path+'/engines/'+action+scope,'staff',{})).status).toBe(action.endsWith('/start')?403:400);
+  expect((await requestAs(path+'/engines/'+action+scope,'staff',{})).status).toBe((action.endsWith('/start')||action.endsWith('/test-send'))?403:400);
  expect(testDb.raw.prepare('SELECT count(*) n FROM rt_store_followup_targets').get()).toEqual({n:0});
 });
 

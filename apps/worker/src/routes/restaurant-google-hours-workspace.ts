@@ -69,7 +69,7 @@ restaurantGoogleHoursWorkspace.get('/api/restaurant-test/google/hours/workspace'
   }
   return c.json({ success: true, ...await readHoursWorkspace(c, store), holidays: upcomingHolidays(today, 366), serviceTypes });
 });
-restaurantGoogleHoursWorkspace.put('/api/restaurant-test/google/hours/workspace', requireRole('owner', 'admin'), inputJsonBoundary(), async c => {
+restaurantGoogleHoursWorkspace.put('/api/restaurant-test/google/hours/workspace', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), async c => {
   const store = await storeFor(c);
   if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
   const body: unknown = await c.req.json();

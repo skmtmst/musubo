@@ -7,7 +7,7 @@ const keys = ['inventory', 'google', 'menu', 'tables', 'line-followup'].map(name
 describe('飲食5画面の役割別の鍵', () => {
   it.each([
     ['administrator', ['edit', 'edit', 'edit', 'edit', 'edit']],
-    ['operations', ['edit', 'view', 'edit', 'edit', 'edit']],
+    ['operations', ['edit', 'edit', 'edit', 'edit', 'edit']],
     ['reception', ['view', 'none', 'view', 'view', 'none']],
     ['view_only', ['view', 'view', 'view', 'view', 'view']],
   ] as const)('%sは確定した既定で見る・変えるを選べる', (bundle, expected) => {
@@ -19,6 +19,10 @@ describe('飲食5画面の役割別の鍵', () => {
       expect(hasStaffAccess(subject, key, true)).toBe(expected[i] !== 'none');
       expect(hasStaffAccess(subject, key)).toBe(expected[i] === 'edit');
     });
+  });
+  it.each(['operations', 'reception'] as const)('%sは飲食店の予約を変更できる', bundle => {
+    const granted = scopeLevelsToKeys(BUNDLE_PRESETS[bundle].levels);
+    expect(granted.edit).toContain('/restaurant-test/reservations');
   });
   it('個別の5行を独立に保存・復元し、出さないを役割既定で復活させない', () => {
     expect(ids.map(id => SCOPE_ITEMS.find(item => item.id === id)?.keys)).toEqual(keys.map(key => [key]));

@@ -148,6 +148,15 @@ export function gap2SelfPreference(method: string, path: string): boolean {
     || (method === 'DELETE' && /^\/api\/me\/push\/subscriptions\/[^/]+$/.test(path));
 }
 
+/** 他サイトを閉じる担当者は予約の編集鍵でも作業できる。ほかの在庫更新には広げない。 */
+export function restaurantChannelTaskPermissions(method: string, path: string): readonly string[] | null {
+  if ((method === 'GET' && path === '/api/restaurant-test/channel-close-tasks')
+    || (method === 'POST' && /^\/api\/restaurant-test\/channel-close-tasks\/[^/]+\/(?:opened|done)$/.test(path))) {
+    return ['/restaurant-test/inventory', '/restaurant-test/reservations'];
+  }
+  return null;
+}
+
 export function permissionForApiPath(path: string): string | null {
   if (/^\/api\/restaurant-test\/menus\/[^/]+\/payment$/.test(path) || path === '/api/restaurant-test/google/oauth/callback') return null;
   if(/^\/api\/friends\/[^/]+\/member-rank$/.test(path))return '/mileage';

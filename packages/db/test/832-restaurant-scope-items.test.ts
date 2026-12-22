@@ -6,6 +6,7 @@ import { BUNDLE_PRESETS, hasStaffAccess, scopeLevelsToKeys } from '@line-crm/sha
 let db: Database.Database;
 const migrate = () => db.exec(readFileSync(new URL('../migrations/832_restaurant_scope_items.sql', import.meta.url), 'utf8'));
 const keys = ['inventory', 'google', 'menu', 'tables', 'line-followup'].map(name => `/restaurant-test/${name}`);
+const allKeys = ['/restaurant-test/reservations', ...keys];
 interface Row { id: string; role: string; role_bundle: string | null; access_level: string; permission_keys: string; view_permission_keys: string | null; policy_version: number }
 const row = (id: string) => db.prepare('SELECT * FROM staff_members WHERE id=?').get(id) as Row;
 const subject = (r: Row) => ({ role: r.role, readOnly: r.access_level === 'read_only', permissionKeys: JSON.parse(r.permission_keys), viewPermissionKeys: JSON.parse(r.view_permission_keys ?? '[]') });
@@ -23,8 +24,8 @@ describe('832: 保存済み権限にだけ一度配る', () => {
     migrate();
     for (const bundle of ['operations', 'reception', 'view_only'] as const) {
       const r = row(bundle), p = scopeLevelsToKeys(BUNDLE_PRESETS[bundle].levels);
-      expect(JSON.parse(r.permission_keys).filter((key: string) => keys.includes(key))).toEqual(p.edit.filter(key => keys.includes(key)));
-      expect(JSON.parse(r.view_permission_keys!).filter((key: string) => keys.includes(key))).toEqual(p.view.filter(key => keys.includes(key)));
+      expect(JSON.parse(r.permission_keys).filter((key: string) => allKeys.includes(key))).toEqual(p.edit.filter(key => allKeys.includes(key)));
+      expect(JSON.parse(r.view_permission_keys!).filter((key: string) => allKeys.includes(key))).toEqual(p.view.filter(key => allKeys.includes(key)));
       expect(r.policy_version).toBe(2);
       expect(r).toMatchObject({ role_bundle: bundle, assigned_line_account_id: 'scope-account', account_scope: 'accounts', email_mask: 'masked' });
     }
@@ -40,7 +41,7 @@ describe('832: 保存済み権限にだけ一度配る', () => {
     add('owner', 'administrator', [], [], 'owner'); add('admin', 'administrator', [], [], 'admin');
     const preserved = ['custom', 'null', 'administrator', 'hq_operator', 'hq_viewer', 'owner', 'admin'].map(row);
     migrate();
-    expect(subject(row('reception')).permissionKeys).toEqual(['/friends', keys[0], keys[1]]);
+    expect(subject(row('reception')).permissionKeys).toEqual(['/friends', keys[0], keys[1], '/restaurant-test/reservations']);
     expect(subject(row('operations')).viewPermissionKeys).toContain(keys[0]);
     expect(subject(row('operations')).permissionKeys).not.toContain(keys[0]);
     expect(preserved.map(r => row(r.id))).toEqual(preserved);
@@ -50,7 +51,7 @@ describe('832: 保存済み権限にだけ一度配る', () => {
     add('bad', 'operations'); db.prepare("UPDATE staff_members SET permission_keys='broken' WHERE id='bad'").run();
     const bad = row('bad');
     migrate();
-    expect(subject(row('legacy-reader')).viewPermissionKeys).toEqual(keys);
+    expect(subject(row('legacy-reader')).viewPermissionKeys).toEqual(allKeys);
     expect(subject(row('legacy-reader')).permissionKeys).toEqual([]);
     expect(row('bad')).toEqual(bad);
   });

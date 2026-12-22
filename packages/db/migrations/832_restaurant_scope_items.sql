@@ -1,13 +1,14 @@
--- 飲食5画面の既定を保存済み権限へ一度配る。
--- 採番は統合時に本線・公開PRの使用番号と照合する。
+-- 飲食店の予約と追加5画面の既定を保存済み権限へ一度配る。
+-- 採番は統合前に本線・公開PRの使用番号と照合する。
 -- 検証D1へ本移行を先に適用し、その後に同じPRのWorkerを配備する。
 -- 既存のedit/viewは個別の意思として保持し、欠けた鍵だけを補う。
 -- custom/未分類(full)/統括/owner/adminは推定して権限を広げない。
 -- 通常のD1 migration履歴で一度だけ実行する。後日の明示noneへ再配布しない。
 WITH defaults(key, operations_level, reception_level) AS (
   VALUES
+    ('/restaurant-test/reservations', 'edit', 'edit'),
     ('/restaurant-test/inventory', 'edit', 'view'),
-    ('/restaurant-test/google', 'view', 'none'),
+    ('/restaurant-test/google', 'edit', 'none'),
     ('/restaurant-test/menu', 'edit', 'view'),
     ('/restaurant-test/tables', 'edit', 'view'),
     ('/restaurant-test/line-followup', 'edit', 'none')

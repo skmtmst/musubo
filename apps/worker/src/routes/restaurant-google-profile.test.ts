@@ -8,6 +8,7 @@ type MockStaff = {
   role: 'owner' | 'admin' | 'staff';
   access_level: 'full' | 'read_only';
   permission_keys: string;
+  view_permission_keys?: string;
   assigned_line_account_id: string | null;
   can_access_descendant_accounts: number;
   tenant_id?: string | null;
@@ -699,14 +700,23 @@ describe('営業時間ツールの店舗別下書きと変更確認', () => {
     expect(JSON.stringify(body)).not.toContain('21:30');
     expect(JSON.stringify(body)).not.toContain('テイクアウトメニュー');
   });
-  it('スタッフと範囲外のアカウントから保存・確認を起動できない', async () => {
+  it('編集スタッフは下書き保存と案の確認だけができ、鍵なし・閲覧だけ・範囲外は保存できない', async () => {
     const workspace = await draft();
     useStaffRole('staff');
-    const denied = await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', token: 'staff-session', body: { expectedVersion: 0, data: workspace.data } });
-    expect(denied.status).toBe(403);
-    expect((await call('/api/restaurant-test/google/hours/review', { token: 'staff-session', body: { expectedVersion: 0 } })).status).toBe(403);
+    const editor = authMocks.sessions.get('staff-session')!;
+    const saved = await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', token: 'staff-session', body: { expectedVersion: 0, data: workspace.data } });
+    expect(saved.status).toBe(200);
+    expect((await call('/api/restaurant-test/google/hours/review', { token: 'staff-session', body: { expectedVersion: 1 } })).status).toBe(200);
+    expect(patchCalls()).toHaveLength(0);
+    for (const view of [[], ['/restaurant-test/google']]) {
+      authMocks.sessions.set('staff-session', { ...editor, permission_keys: '[]', view_permission_keys: JSON.stringify(view) });
+      expect((await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', token: 'staff-session', body: { expectedVersion: 1, data: workspace.data } })).status).toBe(403);
+      expect((await call('/api/restaurant-test/google/hours/review', { token: 'staff-session', body: { expectedVersion: 1 } })).status).toBe(403);
+    }
+    authMocks.sessions.set('staff-session', editor);
     authMocks.lineAccounts = authMocks.lineAccounts.filter(a => a.id !== 'account-2');
     expect((await call('/api/restaurant-test/google/hours/workspace')).status).toBe(403);
+    expect((await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', token: 'staff-session', body: { expectedVersion: 1, data: workspace.data } })).status).toBe(403);
   });
   it('削除したサービスだけをGoogleから外し、別のサービスを保持する', async () => {
     location.moreHours = [{ hoursTypeId: 'TAKEOUT', periods: [p('MONDAY', 17, 21)] }, { hoursTypeId: 'DELIVERY', periods: [p('FRIDAY', 17, 22)] }];

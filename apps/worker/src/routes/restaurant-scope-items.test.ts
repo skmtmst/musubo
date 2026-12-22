@@ -64,7 +64,7 @@ describe('5画面の更新は実ルート単体でも鍵が必要', () => {
   });
 });
 
-it('既存operationsは移行後に在庫・卓・メニュー・来店フォローを実際に更新でき、Googleの同期は禁止される', async () => {
+it('既存operationsは移行後に在庫・卓・メニュー・来店フォローを実際に更新でき、Googleの同期も鍵検査を通る', async () => {
   const fixture = createStyleScheduleFixture();
   try {
     fixture.raw.prepare('UPDATE rt_organizations SET tenant_id=?').run(DEFAULT_TENANT_ID);
@@ -91,11 +91,11 @@ it('既存operationsは移行後に在庫・卓・メニュー・来店フォロ
     const followup = await req('followups/store/rows/reservation_created', 'PUT', { expectedRowVersion: 1, enabled: false });
     expect(followup.status, await followup.clone().text()).toBe(200);
     expect(fixture.raw.prepare("SELECT version FROM rt_store_followup_rows WHERE store_id='store' AND trigger='reservation_created'").get()).toEqual({ version: 2 });
-    expect((await req('google/reviews/sync', 'POST', {})).status).toBe(403);
+    expect((await req('google/reviews/sync', 'POST', {})).status).not.toBe(403);
     const expected = scopeLevelsToKeys(BUNDLE_PRESETS.operations.levels);
     const saved = fixture.raw.prepare("SELECT permission_keys,view_permission_keys FROM staff_members WHERE id='operator'").get() as { permission_keys: string; view_permission_keys: string };
     expect(JSON.parse(saved.permission_keys)).toEqual(expected.edit.filter(k => k.startsWith('/restaurant-test/')));
-    expect(JSON.parse(saved.view_permission_keys)).toEqual(['/restaurant-test/google']);
+    expect(JSON.parse(saved.view_permission_keys)).toEqual([]);
   } finally { fixture.raw.close(); }
 });
 
