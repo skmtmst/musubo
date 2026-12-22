@@ -8,6 +8,7 @@ import { useEntityFolders } from '@/components/shared/entity-picker-sources'
 import Dialog from '@/components/shared/dialog'
 import TextLink from '@/components/shared/text-link'
 import MediaThumbnail from '@/components/shared/media-thumbnail'
+import styles from './friend-rich-menu-picker.module.css'
 import { notifyToast } from '@/components/shared/toast'
 import { richMenuDisplayName } from '@/lib/rich-menu-display-name'
 
@@ -108,11 +109,13 @@ export default function FriendRichMenuPicker({ friendId, accountId, current, onC
     }
   }
 
+  const pickedThumb = pickedGroup?.thumbnailR2Key ?? null
   if (picked) {
     return <Dialog open title="リッチメニューを変更しますか？" designWidth={480} busy={busy} error={error || undefined} confirmLabel="変更する"
       onConfirm={() => void change()} onCancel={() => { if (!busy) { setPicked(null); setError('') } }}>
       <p>この友だちの LINE のメニューがすぐに変わります。</p>
       <p><strong>{pickedName}</strong></p>
+      {pickedThumb ? <span className={styles.thumb}><MediaThumbnail kind="image" src={api.richMenuGroups.imageUrl(pickedThumb)} alt={`${pickedName}の見本`} failedLabel="リッチメニューの画像を表示できません" /></span> : null}
       {hasTargeting ? <p>このアカウントには条件で自動に切り替える設定があるため、あとで自動で変わることがあります。</p> : null}
     </Dialog>
   }
@@ -127,13 +130,7 @@ export default function FriendRichMenuPicker({ friendId, accountId, current, onC
     folders={folders.folders}
     foldersFailed={folders.failed}
     state={groups === null || loadFailed ? state : undefined}
-    listFooter={<TextLink inline href="/rich-menus">リッチメニューの一覧を開く</TextLink>}
-    preview={(item) => {
-      const group = published.find((g) => g.id === item?.id)
-      if (item?.id === EVERYONE_CHOICE) return <p>この友だちだけの指定を外し、みんなと同じメニューに戻します。</p>
-      if (!group?.thumbnailR2Key) return <p>画像の見本がありません。</p>
-      return <MediaThumbnail kind="image" src={api.richMenuGroups.imageUrl(group.thumbnailR2Key)} alt={`${group.name}の見本`} failedLabel="リッチメニューの画像を表示できません" />
-    }}
+    listFooter={<p className={styles.note}><TextLink inline href="/rich-menus">リッチメニューの一覧を開く</TextLink></p>}
     searchPlaceholder="リッチメニューの名前で探す"
     confirmLabel="次へ"
     onConfirm={(id) => { setError(''); setPicked(id) }}
