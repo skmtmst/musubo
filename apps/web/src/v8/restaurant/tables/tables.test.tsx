@@ -235,8 +235,20 @@ describe('BERxg 座席・卓管理', () => {
     expect(floorApi.floors).toHaveBeenCalledTimes(reads)
   })
 
-  it('閲覧だけでも設定を読めるが、スイッチと保存は権限で止める',async()=>{
-    role.value='staff'
+  it('予約の設定を任された担当者は自動配席の設定を変えられる',async()=>{
+    role.value=verifiedStaffRole('staff',['booking.settings'])
+    render(<TablesPage />)
+    fireEvent.click(await screen.findByRole('button',{name:'自動配席の設定'}))
+    const dialog=screen.getByRole('dialog',{name:'自動配席の設定'})
+    const toggle=await within(dialog).findByRole('switch')
+    const before=toggle.getAttribute('aria-checked')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-checked')).not.toBe(before)
+    expect(within(dialog).getByRole('button',{name:'変更を保存'}).hasAttribute('data-permission-locked')).toBe(false)
+  })
+
+  it('予約の設定を任されていない担当者は設定を読めるが、スイッチと保存は権限で止める',async()=>{
+    role.value=verifiedStaffRole('staff')
     render(<TablesPage />)
     fireEvent.click(await screen.findByRole('button',{name:'自動配席の設定'}))
     const dialog=screen.getByRole('dialog',{name:'自動配席の設定'})

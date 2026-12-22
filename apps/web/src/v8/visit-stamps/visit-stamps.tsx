@@ -1,5 +1,7 @@
 'use client'
 
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { canEditFeature } from '@/lib/staff-capability'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { flushListUrlState, useListUrlValue } from '@/components/shared/list-url-state';
 import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict';
@@ -157,7 +159,8 @@ function VisitStampsScreen() {
   const role = useStaffRole()
   /* 役割が分かるまでは出す（最後の守りはサーバの 403）。閲覧のみ（viewer）には変える操作を置かない。 */
   const canManage = canManageRole(role)
-  const canStamp = canManageRole(role) || role === 'staff'
+  const canStamp = canEditFeature('/visit-stamps', role)
+  const stampLock = usePermissionLockReason(canStamp)
   const confirmScope = useRef({ selectedAccountId, role, epoch: 0 })
   if (confirmScope.current.selectedAccountId !== selectedAccountId || confirmScope.current.role !== role) confirmScope.current = { selectedAccountId, role, epoch: confirmScope.current.epoch + 1 }
 
@@ -792,11 +795,11 @@ function VisitStampsScreen() {
                                       {row.status === 'approved' ? '承認済み' : row.status === 'rejected' ? '却下' : '確認待ち'}
                                     </StatusBadge>
                                     <span className={styles.grow} aria-hidden="true" />
-                                    {row.status === 'pending' && canStamp ? (
+                                    {row.status === 'pending' ? (
                                       <>
                                         {/* 109: 承認は主（右）、却下は危険副ボタン。並びは［却下］［承認］。 */}
-                                        <Button size="compact" variant="danger-outline" disabled={busy !== null} onClick={() => { if (paperEpoch.current !== confirmScope.current.epoch) return; setDialogError(''); const friend = friendById(row.friend_id); setRejecting({ row, epoch: confirmScope.current.epoch, accountId: row.line_account_id ?? null, friendName: friend ? friendLabel(friend) : null }) }}>却下</Button>
-                                        <Button size="compact" variant="primary" disabled={busy !== null} onClick={() => review(row, 'approve', '紙のカードの写真を確認しました')} aria-label={`${withHonorific(names.name)}の ${row.stamps}個を承認`} busy={busy?.kind === 'approve' && busy.id === row.id} busyLabel="処理中…" widthReserve="idle"><Check size={16} aria-hidden="true" />承認</Button>
+                                        <Button size="compact" variant="danger-outline" disabled={busy !== null || !canStamp} lockedReason={stampLock} onClick={() => { if (!canStamp || paperEpoch.current !== confirmScope.current.epoch) return; setDialogError(''); const friend = friendById(row.friend_id); setRejecting({ row, epoch: confirmScope.current.epoch, accountId: row.line_account_id ?? null, friendName: friend ? friendLabel(friend) : null }) }}>却下</Button>
+                                        <Button size="compact" variant="primary" disabled={busy !== null || !canStamp} lockedReason={stampLock} onClick={() => { if (canStamp) void review(row, 'approve', '紙のカードの写真を確認しました') }} aria-label={`${withHonorific(names.name)}の ${row.stamps}個を承認`} busy={busy?.kind === 'approve' && busy.id === row.id} busyLabel="処理中…" widthReserve="idle"><Check size={16} aria-hidden="true" />承認</Button>
                                       </>
                                     ) : null}
                                     <RowActions subjectName={`${withHonorific(names.name)}の申請`} menuItems={[
@@ -815,7 +818,7 @@ function VisitStampsScreen() {
 
           ) : null}
           {tab === 'history' ? (
-            <HistoryColumns canStamp={canStamp} expanded={manualExpanded} onExpandedChange={setManualExpanded}>
+            <HistoryColumns expanded={manualExpanded} onExpandedChange={setManualExpanded}>
               {/* 押した・使った記録 */}
               <Card as="section" variant="form" className={styles.section} aria-label="押した・使った記録">
                 <SectionTitle
@@ -843,7 +846,12 @@ function VisitStampsScreen() {
                     range={{ total: log.total, first: logTotal ? (logPage - 1) * logPageSize + 1 : 0, last: Math.min(logPage * logPageSize, logTotal) }} />
                 ) : null}
               </Card>
-              {canStamp ? (
+              {!canStamp ? (
+                <section className={styles.side} aria-label="店で手入力">
+                  <h3 className={styles.sectionTitle}>店で手入力</h3>
+                  <span className={styles.addLine}><Button disabled lockedReason={stampLock}><Stamp size={16} aria-hidden="true" />押印を足す</Button></span>
+                </section>
+              ) : (
                 <section className={styles.side} aria-label="店で手入力">
                   <h3 className={styles.sectionTitle}>店で手入力</h3>
                   {!card ? <p className={styles.sub}>カードを保存すると、店で押せるようになります。</p> : null}
@@ -874,7 +882,7 @@ function VisitStampsScreen() {
                     </>
               ) : null}
             </section>
-              ) : null}
+              )}
             </HistoryColumns>
           ) : null}
         </div>
@@ -920,11 +928,10 @@ function VisitStampsScreen() {
   )
 }
 
-/** 閲覧のみでは補助欄も、その欄を開く操作も置かない。 */
-function HistoryColumns({ canStamp, expanded, onExpandedChange, children }: {
-  canStamp: boolean; expanded: boolean; onExpandedChange: (expanded: boolean) => void; children: [React.ReactNode, React.ReactNode]
+function HistoryColumns({ expanded, onExpandedChange, children }: {
+  expanded: boolean; onExpandedChange: (expanded: boolean) => void; children: [React.ReactNode, React.ReactNode]
 }) {
-  return canStamp ? <DetailColumns presentation="card" asideLabel="店で手入力" expanded={expanded} onExpandedChange={onExpandedChange} aside={children[1]}>{children[0]}</DetailColumns> : children[0]
+  return <DetailColumns presentation="card" asideLabel="店で手入力" expanded={expanded} onExpandedChange={onExpandedChange} aside={children[1]}>{children[0]}</DetailColumns>
 }
 
 export default function VisitStampsV8() {

@@ -37,6 +37,7 @@ import {
 type VisitHistoryState =
   | { state: 'loading' }
   | { state: 'none' }
+  | { state: 'unavailable' }
   | { state: 'error' }
   | { state: 'ready'; count: number; last: string | null }
 
@@ -45,6 +46,7 @@ const LINE_LINKED_LABEL = 'LINEと連携済み'
 function formatHistoryValue(history: VisitHistoryState): string {
   if (history.state === 'loading') return '読み込み中…'
   if (history.state === 'none') return emptyValue('unknown')
+  if (history.state === 'unavailable') return '回数を確認できません'
   if (history.state === 'error') return '読み込めませんでした'
   if (history.count === 0) return '0回（はじめて）'
   const last = formatDate(history.last, { style: 'list-day', fallback: '' })
@@ -175,10 +177,14 @@ export default function ReservationListDetailDrawer({
     }
     let current = true
     setHistory({ state: 'loading' })
-    restaurantTestApi.customerHistory(accountId, storeId, { phone: phone || undefined, lineUid: lineUid || undefined })
+    restaurantTestApi.customerHistory(accountId, storeId, { reservationId: id })
       .then((res) => {
         if (!current) return
         const data = res?.data
+        if (data && data.visitCount === null) {
+          setHistory({ state: 'unavailable' })
+          return
+        }
         if (!data || typeof data.visitCount !== 'number') {
           setHistory({ state: 'error' })
           return
@@ -278,7 +284,7 @@ export default function ReservationListDetailDrawer({
         heightMode="viewport"
         description={`${mdWeek(new Date(reservation.starts_at))}${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}・${tableInfo.label}`}
         onClose={onClose}
-        actions={canWrite ? {
+        actions={{
           primary: quickAttendance[0] ? buttonFor(quickAttendance[0]) : null,
           secondary: quickAttendance[1] ? buttonFor(quickAttendance[1]) : null,
           menuItems: [
@@ -312,7 +318,7 @@ export default function ReservationListDetailDrawer({
               },
             },
           ],
-        } : undefined}
+        }}
       >
         <DetailContent>
           <DetailField label="状態">

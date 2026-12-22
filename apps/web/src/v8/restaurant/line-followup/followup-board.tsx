@@ -1,4 +1,5 @@
 'use client'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
 import { RESTAURANT_RESERVATION_FIELD_IDS, type RestaurantFollowupTrigger,type RestaurantReservationForm } from '@line-crm/shared'
 import Card from '@/components/shared/card'
@@ -53,7 +54,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  permission.current=canManage
  const draftKey = canManage ? guideDraftKey('followup', accountId, storeId) : null
  const resumedProcedure = useRef<number | null>(null)
- const lockedReason=role&&!canManage?'オーナーか管理者が決めます':undefined
+ const lockedReason=usePermissionLockReason(canManage,'manager')
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
  const install=useCallback((next:FollowupBoardSnapshot)=>{const nextRows=boardRows(next),nextForm=structuredClone(next.form.definition);setFormRepairAccepted(false);setSnapshot(next);setRows(nextRows);setForm(nextForm);if(repairForm&&next.formError)setFormEditor(true)},[repairForm])
  const loadLock=useRef(false)

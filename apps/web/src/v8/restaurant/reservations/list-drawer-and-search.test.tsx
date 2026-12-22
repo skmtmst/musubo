@@ -194,7 +194,7 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
     expect(document.body.textContent).not.toContain('顧客カルテ')
   })
 
-  it('行を押すと詳細ドロワーで食事情報と顧客カルテ（空の値は「—」）を出し、閲覧のみでは変更操作を出さない', async () => {
+  it('行を押すと詳細ドロワーで食事情報と顧客カルテ（空の値は「—」）を出し、閲覧のみでは変更操作を理由つきで止める', async () => {
     role.value = verifiedStaffRole('viewer')
     render(<ReservationsPage />)
     const unseatedBtn = await screen.findByRole('button', { name: '鈴木 一郎' })
@@ -209,8 +209,8 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
     // 電話・LINE・来店履歴・メモがいずれも未登録の予約はすべて「—」になる
     const values = [...karteSection.querySelectorAll('dd')].map((dd) => dd.textContent)
     expect(values).toEqual(['—', '—', '—', '—'])
-    // 閲覧のみでは来店・変更・取消の操作ボタンを置かない
-    expect(within(drawer).queryByRole('button', { name: '来店にする' })).toBeNull()
+    // 閲覧のみでも来店のボタンは残し、理由つきで押せない
+    expect(within(drawer).getByRole('button', { name: '来店にする' }).hasAttribute('data-permission-locked')).toBe(true)
     expect(within(drawer).queryByRole('button', { name: '内容を変更する' })).toBeNull()
   })
 
@@ -304,8 +304,8 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
     const drawer = await screen.findByRole('dialog', { name: '予約の詳細' })
     expect(within(drawer).getByRole('heading', { name: '顧客カルテ' })).toBeTruthy()
     expect(drawer.textContent).toContain('090-****-5678')
-    // 詳細ドロワーと行・ヘッダーの変更系ボタンは閲覧のみでは置かない
-    expect(within(drawer).queryByRole('button', { name: '来店にする' })).toBeNull()
+    // 詳細ドロワーの変更系ボタンは残し、理由つきで押せない。行の「…」は置かない
+    expect(within(drawer).getByRole('button', { name: '来店にする' }).hasAttribute('data-permission-locked')).toBe(true)
     expect(within(drawer).queryByRole('button', { name: '内容を変更する' })).toBeNull()
     fireEvent.click(within(drawer).getByRole('button', { name: '閉じる' }))
     expect(screen.queryByRole('button', { name: /電話の予約を入れる/ })).toBeNull()

@@ -2,6 +2,8 @@
 
 /* app/settings/use-feature-settings.ts から写した（src/v8 は @/app を読めない）。動きは同じ。区分の数の言い方だけ ★V8 の絵に合わせた。 */
 
+import { loadFeatureVisibility } from '@/lib/feature-visibility-cache'
+import { useStaffRole } from '@/lib/staff-role'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { notifyToast } from '@/components/shared/toast'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -101,6 +103,8 @@ export function groupSummary(group: FeatureGroup, features: Record<string, boole
  * 動き（保存・競合・影響確認・離脱の番兵）はここに1つだけ置く。
  */
 export function useFeatureSettings() {
+  /* 管理用の設定はオーナーと管理者だけが読める。担当者は表示の状態だけを読み、変える操作は画面が理由つきで止める。 */
+  const visibilityOnly = useStaffRole() === 'staff'
   const { selectedAccountId } = useAccount()
   const accountStyle = useAccountStyle(selectedAccountId)
   const restaurantStyle = accountStyle.status === 'ready' && accountStyle.data?.style === 'restaurant'
@@ -226,7 +230,7 @@ export function useFeatureSettings() {
    * 先に設定を出して、数は届き次第バッジに足す。失敗しても設定は
    * 触れるままにし、バッジの「読み直す」から取り直せる。
    */
-  const usageEnabled = loadedAccountId === selectedAccountId && !loading && !loadFailed && savedFeatures.analytics === true
+  const usageEnabled = !visibilityOnly && loadedAccountId === selectedAccountId && !loading && !loadFailed && savedFeatures.analytics === true
   const loadUsage = useCallback(async () => {
     const request = ++usageRequestId.current
     setUsageFailed(false)
@@ -283,14 +287,16 @@ export function useFeatureSettings() {
     setLoadErrorStatus(undefined)
     try {
       // サイドバーと同じ答えを共有する。保存の合図で捨てられる。
-      const response = await loadFeatureSettings(selectedAccountId)
+      const managed = visibilityOnly ? null : await loadFeatureSettings(selectedAccountId)
+      const response = managed ?? await loadFeatureVisibility(selectedAccountId)
       if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
       if (!response.success) {
         setError(response.error)
         setLoadFailed(true)
         return
       }
-      const nextOrder = normalizeItemOrder(response.data.sidebarItemOrder)
+      const settings = managed?.success ? managed.data : null
+      const nextOrder = normalizeItemOrder(settings?.sidebarItemOrder)
       const next = restaurantStyle
         ? withRestaurantMenuFeatures(normalizeFeatureSettings(response.data.features), response.data.restaurantHiddenItemIds)
         : normalizeFeatureSettings(response.data.features)
@@ -298,11 +304,11 @@ export function useFeatureSettings() {
       setSavedFeatures(next)
       setFeatures(next)
       setSavedItemOrder(nextOrder)
-      setSettingsVersion(response.data.version ?? 0)
+      setSettingsVersion(settings?.version ?? 0)
       setItemOrder(nextOrder)
       setSavedFavorites(response.data.favoriteItemIds ?? [])
       setFavorites(response.data.favoriteItemIds ?? [])
-      setSpecializedFeatureKeys(response.data.specializedFeatureKeys ?? [])
+      setSpecializedFeatureKeys(settings?.specializedFeatureKeys ?? [])
       // 利用数は保存済み設定の確定後に別のeffectで読む。
     } catch (error) {
       if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
@@ -314,7 +320,7 @@ export function useFeatureSettings() {
     } finally {
       if (accountGuard.isCurrent(ticket, selectedAccountId)) setLoading(false)
     }
-  }, [selectedAccountId, accountGuard, cancelLeave, restaurantStyle])
+  }, [selectedAccountId, accountGuard, cancelLeave, restaurantStyle, visibilityOnly])
 
   useEffect(() => { void load() }, [load])
 

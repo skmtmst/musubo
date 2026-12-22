@@ -1,4 +1,5 @@
 'use client'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -78,6 +79,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   onDialog: (target: ClosureDialogTarget | null) => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const writeLock = usePermissionLockReason(canWrite)
   const router = useRouter()
   const store = ctx.store
   const storeId = ctx.selectedStoreId
@@ -364,11 +366,9 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
             {firstMedium?.loginUrl ? (
               <Button external href={firstMedium.loginUrl}  >{`${firstMedium.name}の管理画面を開く`}</Button>
             ) : null}
-            {canWrite ? (
-              <Button widthReserve="idle" onClick={() => closeOne(firstItem)} disabled={busy === firstItem.id} aria-label={`${nameOf(firstItem.channel)}の枠を閉じた`} busy={Boolean(busy === firstItem.id)} busyLabel="処理中…">
-                <Check size={16} aria-hidden="true" />閉じた
-              </Button>
-            ) : null}
+            <Button widthReserve="idle" onClick={() => { if (canWrite) return closeOne(firstItem) }} disabled={!canWrite || busy === firstItem.id} lockedReason={writeLock} aria-label={`${nameOf(firstItem.channel)}の枠を閉じた`} busy={Boolean(busy === firstItem.id)} busyLabel="処理中…">
+              <Check size={16} aria-hidden="true" />閉じた
+            </Button>
             <>
               <TextLink href="/restaurant-test/close-tasks">休業日の対応一覧へ</TextLink>
             </>
@@ -464,13 +464,9 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
                 const line = statusLine(count, t, contact ? contact.contacted : null)
                 const warn = t.open.length > 0
                 const items = [
-                  ...(canWrite ? [
-                    { id: 'edit', label: '変更する', onSelect: () => onDialog({ mode: 'edit', closure }) },
-                  ] : []),
+                  { id: 'edit', label: '変更する', disabled: !canWrite, lockedReason: writeLock, onSelect: () => { if (canWrite) onDialog({ mode: 'edit', closure }) } },
                   { id: 'ledger', label: '予約台帳でこの日を見る', onSelect: () => { router.push(`/restaurant-test/reservations?date=${closure.startDate}`) } },
-                  ...(canWrite ? [
-                    { id: 'remove', label: '消して開ける', tone: 'danger' as const, dividerBefore: true, onSelect: () => { if (loadedGeneration !== scope.current.generation || closure.storeId !== storeId) return; removeGeneration.current = scope.current.generation; setRemoveError(''); setRemoving(closure) } },
-                  ] : []),
+                  { id: 'remove', label: '消して開ける', tone: 'danger' as const, dividerBefore: true, disabled: !canWrite, lockedReason: writeLock, onSelect: () => { if (!canWrite || loadedGeneration !== scope.current.generation || closure.storeId !== storeId) return; removeGeneration.current = scope.current.generation; setRemoveError(''); setRemoving(closure) } },
                 ]
                 return (
                   <li key={closure.id} className={styles.card} data-closure-card={closure.id}>

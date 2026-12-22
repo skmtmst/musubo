@@ -1,5 +1,6 @@
 'use client'
 
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useUrlTab } from '@/lib/use-url-tab'
 import { useSearchParams } from 'next/navigation'
 
@@ -120,6 +121,7 @@ export default function InventoryPage() {
   const [tab, setTab] = useUrlTab(['stock', 'channels', 'rules', 'closures'] as const, 'stock')
   const [dialog, setDialog] = useState<ClosureDialogTarget | null>(null)
   const role = useStaffRole()
+  const closureLock = usePermissionLockReason(canWriteRole(role))
   const changeTab = setTab
   const closures = tab === 'closures'
   return (
@@ -137,8 +139,8 @@ export default function InventoryPage() {
       headAfter={closures ? (ctx, storePicker) => (
         <>
           {ctx && ctx.data.stores.length > 1 ? storePicker : null}
-          {ctx?.store && canWriteRole(role) ? (
-            <Button variant="primary" onClick={() => setDialog({ mode: 'add', day: todayIn(ctx.store?.timezone) })}>
+          {ctx?.store ? (
+            <Button variant="primary" disabled={!canWriteRole(role)} lockedReason={closureLock} onClick={() => { if (canWriteRole(role)) setDialog({ mode: 'add', day: todayIn(ctx.store?.timezone) }) }}>
               <Plus size={16} aria-hidden="true" />臨時休業・貸切を足す
             </Button>
           ) : null}

@@ -214,6 +214,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const role = useStaffRole()
   const canManage = canManageRole(role)
   const lockReason = usePermissionLockReason(canManage)
+  /* 表示中の店舗を変えるのも書き込みなので、閲覧のみの人には理由を出す。 */
+  const storeLock = usePermissionLockReason(role !== 'viewer')
 
   const { stores, storeId } = storeSelection
   const setStoreId = storeSelection.choose
@@ -593,7 +595,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         onConfirm={() => { if (pendingStoreId) setStoreId(pendingStoreId); setPendingStoreId(null) }}
       />)
   const storePicker = stores.length > 1 || (!storeSelection.id && stores.length > 0) ? (
-    <EntitySelect aria-label="店舗" noun="店舗" placeholder="店舗を選んでください" valuePrefix="店舗：" hideSelectedMeta width={240} value={storeSelection.id} disabled={storeSelection.switching} onChange={(value) => { if (value === storeSelection.id) return; if (changes > 0) setPendingStoreId(value); else setStoreId(value) }} options={[...stores.map(store => ({ ...entityOptionMetadata(store), value: store.id, label: store.name, hint: `${store.status === 'paused' ? '一時停止' : '現役'} · ID: ${store.id}` }))]} />
+    <EntitySelect aria-label="店舗" noun="店舗" placeholder="店舗を選んでください" valuePrefix="店舗：" hideSelectedMeta width={240} value={storeSelection.id} disabled={storeSelection.switching} lockedReason={storeLock} onChange={(value) => { if (storeLock || value === storeSelection.id) return; if (changes > 0) setPendingStoreId(value); else setStoreId(value) }} options={[...stores.map(store => ({ ...entityOptionMetadata(store), value: store.id, label: store.name, hint: `${store.status === 'paused' ? '一時停止' : '現役'} · ID: ${store.id}` }))]} />
   ) : null
   if (!storeId) {
     const desired = stores.find(store => store.id === storeSelection.id)

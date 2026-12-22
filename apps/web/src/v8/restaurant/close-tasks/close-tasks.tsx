@@ -1,5 +1,6 @@
 'use client'
 
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import RowActionSlots from '@/components/shared/row-action-slots'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
@@ -82,6 +83,7 @@ export default function CloseTasksPage() {
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
   const canWrite = canWriteRole(role)
+  const writeLock = usePermissionLockReason(canWrite)
   const [tasks, setTasks] = useState<RestaurantChannelCloseTask[] | null>(null)
   const [media, setMedia] = useState<StoreMedium[]>([])
   const [error, setError] = useState<unknown>(null)
@@ -211,8 +213,8 @@ export default function CloseTasksPage() {
                     adminHref ? (
                       <Button external size="compact" href={adminHref}  >管理画面を開く</Button>
                     ) : null,
-                    canWrite && target ? (
-                      <Button size="compact" widthReserve="idle" onClick={() => close(target.id, target.name)} disabled={busyId !== ''} aria-label={`${target.name}の枠を閉じた`} title={`${target.name}の枠を閉じた`} busy={Boolean(busyId === target.id)} busyLabel="処理中…">
+                    target ? (
+                      <Button size="compact" widthReserve="idle" onClick={() => { if (canWrite) return close(target.id, target.name) }} disabled={!canWrite || busyId !== ''} lockedReason={writeLock} aria-label={`${target.name}の枠を閉じた`} title={`${target.name}の枠を閉じた`} busy={Boolean(busyId === target.id)} busyLabel="処理中…">
                         <Check size={16} aria-hidden="true" />閉じた
                       </Button>
                     ) : null,
@@ -220,7 +222,7 @@ export default function CloseTasksPage() {
                       appearance="box"
                       label={`${slotTitle(group.startsAt)}の操作`}
                       items={[
-                        ...(canWrite ? remaining.slice(1).map((item) => ({ id: item.id, label: `${item.name}を閉じた`, disabled: busyId !== '', onSelect: () => void close(item.id, item.name) })) : []),
+                        ...remaining.slice(1).map((item) => ({ id: item.id, label: `${item.name}を閉じた`, disabled: !canWrite || busyId !== '', lockedReason: writeLock, onSelect: () => { if (canWrite) void close(item.id, item.name) } })),
                         { id: 'ledger', label: '予約台帳でこの日を見る', external: false, href: targetLedgerHref, onSelect: () => { router.push(targetLedgerHref) } },
                       ]}
                     />,

@@ -28,6 +28,7 @@ vi.mock('@/v8/restaurant/front-desk/public/walk-in-dialog/index', () => ({ WalkI
 
 import StyleDashboard from './style-dashboard'
 import { firstRunPopupDismissedKey } from '@/v8/dashboard/first-run-popup'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { buildStepsFromApi } from '@/v8/settings/getting-started/steps'
 
 const metric = (value: number, unit = '件') => ({ value, status: 'available' as const, unit, formula: '選択した期間の実集計' })
@@ -137,7 +138,7 @@ it('店を切り替えた直後に前の店の情報では操作を開かない'
 })
 
 it.each(['owner', 'admin', 'staff', 'viewer', null])('役割%sの許可を取得後も変えない', async role => {
-  state.role = role
+  state.role = verifiedStaffRole(role, ['/restaurant-test/reservations'])
   readyStore()
   render(<StyleDashboard style="restaurant" />)
   await waitFor(() => expect(state.summary).toHaveBeenCalled())
@@ -145,6 +146,20 @@ it.each(['owner', 'admin', 'staff', 'viewer', null])('役割%sの許可を取得
   fireEvent.click(button)
   if (role && role !== 'viewer') expect(screen.getByRole('dialog', { name: 'ウォークイン受付' })).toBeTruthy()
   else expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('予約を任されていない担当者は予約の操作だけ理由つきで止まり、表示の変更は使える', async () => {
+  state.role = verifiedStaffRole('staff')
+  readyStore()
+  render(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(state.summary).toHaveBeenCalled())
+  for (const name of ['ウォークイン', '予約を入れる']) {
+    const button = heading().getByRole('button', { name, exact: true })
+    expect(button.hasAttribute('data-permission-locked')).toBe(true)
+    fireEvent.click(button)
+  }
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(heading().getByRole('button', { name: '表示を変更する', exact: true }).hasAttribute('data-permission-locked')).toBe(false)
 })
 
 it('予約が0の飲食でも取得後のヘッダー操作は同じ並びを保つ', async () => {

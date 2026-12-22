@@ -87,13 +87,16 @@ export default function MediaVerificationCard({ rows, canEdit, lockedReason, tim
         {rows.map((row) => {
           const item = row.verification
           const state = verificationState(item)
-          const showPin = item.method === 'pin' && item.pin && item.status !== 'connected' && item.status !== 'expired'
-          const showLink = item.url && (item.method === 'link' || item.status === 'auto_failed') && item.status !== 'connected' && item.status !== 'expired'
+          const showPin = canEdit && item.method === 'pin' && item.pin && item.status !== 'connected' && item.status !== 'expired'
+          const showLink = canEdit && item.url && (item.method === 'link' || item.status === 'auto_failed') && item.status !== 'connected' && item.status !== 'expired'
           return (
             <li key={row.channelId} className={styles.verifyRow} data-row-id={row.channelId}>
               <span className={styles.verifyName}><TruncatedText value={row.name} /></span>
               <span className={styles.verifyState}><StatusBadge tone={state.tone}>{state.label}</StatusBadge></span>
               <span className={styles.verifyAction}>
+                {!canEdit && item.status !== 'connected' && item.status !== 'expired' ? (
+                  <Button disabled lockedReason={lockedReason}>{item.method === 'pin' ? '暗証番号をコピー' : '確認ページを開く'}</Button>
+                ) : null}
                 {showPin ? (
                   <>
                     <span className={styles.verifyPin} aria-label={`${row.name}の暗証番号 ${item.pin}`}>
@@ -102,7 +105,6 @@ export default function MediaVerificationCard({ rows, canEdit, lockedReason, tim
                     <CopyTextButton
                       variant="secondary"
                       aria-label={`${row.name}の暗証番号をコピー`}
-                      disabled={!canEdit}
                       getValue={async () => { onStart(item.id); return item.pin ?? '' }}
                     />
                   </>
@@ -112,7 +114,6 @@ export default function MediaVerificationCard({ rows, canEdit, lockedReason, tim
                     href={item.url!}
                     external
                     variant={item.status === 'checking' ? 'secondary' : 'primary'}
-                    lockedReason={canEdit ? undefined : lockedReason}
                     onClick={() => onStart(item.id)}
                   >
                     確認ページを開く

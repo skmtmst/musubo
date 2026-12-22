@@ -168,14 +168,16 @@ describe('コース・単品の編集：所要時間が無いと予約に出な�
     expect(screen.queryByText(REASON)).toBeNull()
   })
 
-  it('閲覧のみでも理由と「未設定」を読めて、入力と保存の操作は出ない', async () => {
+  it('閲覧のみでも理由と「未設定」を読めて、入力は出ず、保存は理由つきで押せない', async () => {
     role.value = verifiedStaffRole('staff')
     fixture.snapshot.mockResolvedValue({ data: withEmptyDuration() })
     nav.params = new URLSearchParams('id=m1')
     render(<MenuEditPage />)
     expect(await screen.findByText(REASON)).toBeTruthy()
     expect(screen.getByText('所要時間', { selector: 'dt' }).nextElementSibling?.textContent).toBe('未設定')
-    expect(screen.queryByRole('button', { name: /保存/ })).toBeNull()
+    const saveLocked = screen.getByRole('button', { name: /保存/ })
+    expect(saveLocked.hasAttribute('data-permission-locked')).toBe(true)
+    fireEvent.click(saveLocked)
     expect(screen.queryByRole('button', { name: '所要時間' })).toBeNull()
     expect(fixture.updateMenu).not.toHaveBeenCalled()
   })

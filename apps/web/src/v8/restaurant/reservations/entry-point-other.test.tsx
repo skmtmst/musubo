@@ -80,6 +80,7 @@ import { sideSourceName, toToday as adaptDashboardToday } from '@/v8/style-dashb
 import { restaurantRow } from '@/v8/style-dashboard/restaurant-today'
 import { reservation, snapshotOf, store, tables } from '../booking-kit/test-data'
 import ReservationsPage from './reservations'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { reservationSourceKey, sourceName } from './format'
 
 const allOpenHours = Array.from({ length: 7 }, (_, weekday) => ({
@@ -199,8 +200,8 @@ describe('予約の入口「その他」の保存・読み直し・表示・閲�
     expect(nameInput.value).toBe('失敗保持 太郎')
   })
 
-  it('閲覧のみ権限では作成ボタンを隠しつつ、既存の入口「その他」の予約を一覧・詳細で「その他」として閲覧できる', async () => {
-    fixture.role = 'viewer'
+  it('閲覧のみ権限では作成ボタンを押せない形にしつつ、既存の入口「その他」の予約を一覧・詳細で「その他」として閲覧できる', async () => {
+    fixture.role = verifiedStaffRole('viewer')
     const savedOther = reservation('r-other-viewer', {
       source: 'manual',
       entry_point: 'other',
@@ -222,7 +223,10 @@ describe('予約の入口「その他」の保存・読み直し・表示・閲�
     render(<ReservationsPage />)
 
     expect(await screen.findByText('その他')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '予約を入れる' })).toBeNull()
+    const create = screen.getByRole('button', { name: '予約を入れる' })
+    expect(create.hasAttribute('data-permission-locked')).toBe(true)
+    fireEvent.click(create)
+    expect(screen.queryByRole('dialog', { name: '予約を入れる' })).toBeNull()
 
     // 一覧タブに切り替えても予約元列に「その他」が表示される
     fireEvent.click(screen.getByRole('button', { name: '一覧' }))

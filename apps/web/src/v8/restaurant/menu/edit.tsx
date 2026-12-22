@@ -1,4 +1,5 @@
 'use client'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import PageLoadFrame from '@/components/templates/page-load-frame'
 
 
@@ -116,6 +117,7 @@ function MenuEditBody() {
   currentContext.current = contextKey
   const loadSequence = useRef(0)
   const canEdit = canManageRole(useStaffRole())
+  const editLock = usePermissionLockReason(canEdit, 'manager')
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [item, setItem] = useState<RestaurantMenuItem | null>(null)
   const [storeId, setStoreId] = useState<string | null>(null)
@@ -434,11 +436,12 @@ function MenuEditBody() {
         preview={side}
         previewSurface="plain"
         previewToggle={<PreviewLauncher title="お支払いの説明" label="お支払いの説明を見る">{side}</PreviewLauncher>}
-        destructive={canEdit && editing ? <Button variant="text" textTone="danger" onClick={() => { setConfirmationScope(currentConfirmationScope); setConfirmedRevision(editing.confirmation_revision); setError(null); setDeleting(true) }} disabled={busy || menuConflict}>削除する</Button> : undefined}
+        destructive={editing ? <Button variant="text" textTone="danger" lockedReason={editLock} onClick={() => { if (!canEdit) return; setConfirmationScope(currentConfirmationScope); setConfirmedRevision(editing.confirmation_revision); setError(null); setDeleting(true) }} disabled={!canEdit || busy || menuConflict}>削除する</Button> : undefined}
         footerActions={<>
           <Button onClick={() => { writeGuideDraft(guideCourseKey, null); router.push(LIST_HREF) }} disabled={busy}>キャンセル</Button>
           {/* 開店準備ガイド⑥の手順3/3（枠14 hYTr8）の光らせる先。 */}
-          {canEdit ? <Button data-guide-anchor="menu.save" variant="primary" busy={busy} disabled={imageUploading || menuConflict || Boolean(saveBlockedReason)} disabledReason={imageUploading ? '画像を取り込んでいます。' : saveBlockedReason} missingInput={{ reason: missingReason, onPress: () => { setError(null); fields.submit() } }} onClick={() => {
+          <Button data-guide-anchor="menu.save" variant="primary" busy={busy} lockedReason={editLock} disabled={!canEdit || imageUploading || menuConflict || Boolean(saveBlockedReason)} disabledReason={imageUploading ? '画像を取り込んでいます。' : saveBlockedReason} missingInput={{ reason: missingReason, onPress: () => { if (!canEdit) return; setError(null); fields.submit() } }} onClick={() => {
+            if (!canEdit) return
             const version = editing?.confirmation_revision ?? null
             const publishing = (!editing || (draftItem && !publishedAfterPartialSave)) && draft.status === 'active'
             if (!publishing && !priceChanged) return save(version)
@@ -447,7 +450,7 @@ function MenuEditBody() {
             setError(null)
             if (publishing) setConfirmingPublish(true)
             else setConfirmingPrice(true)
-          }}><Check size={16} aria-hidden="true" />{editing ? '保存する' : '保存して追加する'}</Button> : null}
+          }}><Check size={16} aria-hidden="true" />{editing ? '保存する' : '保存して追加する'}</Button>
 
         </>}
       >
