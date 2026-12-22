@@ -11,10 +11,11 @@ const directory = resolve(process.argv[2] || 'apps/worker/dist/client');
 const samples = Number(process.env.LIFF_OPEN_SAMPLES || 3);
 const sdkUrl = 'https://static.line-scdn.net/liff/edge/2/sdk.js';
 const profile = { userId: 'U-fixture', displayName: '見本のお客さま' };
-const today = new Intl.DateTimeFormat('en-CA', {
+const tokyoDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
-}).format(new Date());
-const dates = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${today}T03:00:00Z`) + i * 86400000).toISOString().slice(0, 10));
+});
+const today = tokyoDate.format(new Date());
+const dates = Array.from({ length: 7 }, (_, i) => tokyoDate.format(new Date(Date.parse(`${today}T03:00:00Z`) + i * 86400000)));
 const booking = {
   id: 'fixture-booking', storeId: 'fixture-store', startsAt: `${dates[1]}T09:00:00Z`,
   endsAt: `${dates[1]}T11:00:00Z`, guestCount: 2, status: 'confirmed', version: 1,
