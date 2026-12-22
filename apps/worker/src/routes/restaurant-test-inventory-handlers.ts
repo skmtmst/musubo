@@ -1,3 +1,4 @@
+import { authenticatedTenantId } from './restaurant-test-definition.js';
 import { buildOffsetListResponse } from '../lib/list-paging.js';
 import { parseReservationFilter } from './restaurant-reservation-filter.js';
 import { restaurantRotation } from '../services/restaurant-rotation.js';
@@ -209,15 +210,15 @@ export const post__api_restaurant_test_channel_close_tasks_id_done_8 = async (c:
 };
 
 export const get__api_restaurant_test_media_9 = async (c: Context<Env, "/api/restaurant-test/media">) => {
-  return c.json({success:true,data:(await dbFor(c.env).prepare('SELECT code,name,accepts_reservations AS acceptsReservations FROM rt_media ORDER BY name').all()).results});
+  return c.json({success:true,data:(await dbFor(c.env).prepare('SELECT code,name,accepts_reservations AS acceptsReservations FROM rt_media m WHERE (m.tenant_id IS NULL OR m.tenant_id=?) ORDER BY name').bind(authenticatedTenantId(c)).all()).results});
 };
 
 export const post__api_restaurant_test_media_10 = async (c: Context<Env, "/api/restaurant-test/media">) => {
   const body=await c.req.json<{code?:unknown;name?:unknown}>().catch(()=>null);
   if(typeof body?.code!=='string'||!/^gourmet_[a-z0-9_]{1,50}$/.test(body.code)||typeof body.name!=='string'||!body.name.trim()||body.name.length>100)
     return inputError(c, {success:false,error:'グルメ媒体のコードと名前を確認してください'}, 400, ["code","name"]);
-  const result=await dbFor(c.env).prepare(`INSERT OR IGNORE INTO rt_media(id,code,name,parser_key,is_active,accepts_reservations) VALUES(?,?,?,?,0,0)`)
-    .bind(crypto.randomUUID(),body.code,body.name.trim(),body.code).run();
+  const result=await dbFor(c.env).prepare(`INSERT OR IGNORE INTO rt_media(id,code,name,parser_key,tenant_id,is_active,accepts_reservations) VALUES(?,?,?,?,?,0,0)`)
+    .bind(crypto.randomUUID(),body.code,body.name.trim(),body.code,authenticatedTenantId(c)).run();
   if(!result.meta.changes)return c.json({success:false,error:'同じコードの媒体が登録済みです'},409);
   return c.json({success:true,data:{code:body.code,name:body.name.trim(),acceptsReservations:false}},201);
 };
@@ -227,7 +228,7 @@ export const get__api_restaurant_test_media_links_11 = async (c: Context<Env, "/
   if(!org||!await storeBelongsTo(c,org.id,storeId))return c.json({success:false,code:'restaurant_store_mismatch',error:'店舗を確認してください'},400);
   const rows=await dbFor(c.env,storeId).prepare(`SELECT m.code,m.name,m.is_active,m.accepts_reservations,
     l.page_url AS pageUrl,l.login_url AS loginUrl,COALESCE(l.close_on_booking,0) AS closeOnBooking,COALESCE(l.version,0) AS version
-    FROM rt_media m LEFT JOIN rt_store_media_links l ON l.media_id=m.id AND l.store_id=? ORDER BY m.name`).bind(storeId)
+    FROM rt_media m LEFT JOIN rt_store_media_links l ON l.media_id=m.id AND l.store_id=? WHERE (m.tenant_id IS NULL OR m.tenant_id=?) ORDER BY m.name`).bind(storeId,authenticatedTenantId(c))
     .all<{code:string;name:string;is_active:number;accepts_reservations:number;pageUrl:string|null;loginUrl:string|null;closeOnBooking:number;version:number}>();
   return c.json({success:true,data:rows.results.map(({is_active,accepts_reservations,...row})=>({
     ...row,
@@ -304,7 +305,7 @@ export const put__api_restaurant_test_media_links_code_12 = async (c: Context<En
   const org=await organizationFor(c);
   if(!b||!org||typeof b.storeId!=='string'||!await storeBelongsTo(c,org.id,b.storeId))return inputError(c, {success:false,code:'restaurant_store_mismatch',error:'店舗を確認してください'}, 400, ["storeId"]);
   const page=safeRestaurantHttpsUrl(b.pageUrl),login=safeRestaurantHttpsUrl(b.loginUrl);
-  const media=await dbFor(c.env).prepare('SELECT id,accepts_reservations FROM rt_media WHERE code=?').bind(c.req.param('code')).first<{id:string;accepts_reservations:number}>();
+  const media=await dbFor(c.env).prepare('SELECT id,accepts_reservations FROM rt_media m WHERE code=? AND (m.tenant_id IS NULL OR m.tenant_id=?) ORDER BY m.tenant_id DESC LIMIT 1').bind(c.req.param('code'),authenticatedTenantId(c)).first<{id:string;accepts_reservations:number}>();
   if(!media||page===undefined||login===undefined||typeof b.closeOnBooking!=='boolean'||(!media.accepts_reservations&&b.closeOnBooking)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)
     return inputError(c, {success:false,error:'HTTPSのURL・閉鎖対象・版を確認してください'}, 400, ["pageUrl","loginUrl","closeOnBooking","expectedVersion"]);
   const db=dbFor(c.env,b.storeId);

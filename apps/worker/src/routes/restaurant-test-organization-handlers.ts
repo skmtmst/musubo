@@ -678,7 +678,7 @@ export const get__api_restaurant_test_channels_19 = async (c: Context<Env, "/api
     (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND datetime(e.received_at) >= datetime(?) AND datetime(e.received_at) < datetime(?)) AS todayCount,
     (SELECT MAX(received_at) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0) AS lastReceivedAt,
     (SELECT COUNT(*) FROM rt_inbound_emails e WHERE e.store_id = ? AND e.media_id = m.id AND e.is_verification = 0 AND e.status = 'quarantined') AS unreadableCount
-    FROM rt_media m ORDER BY m.code`).bind(storeId, from, to, storeId, storeId)
+    FROM rt_media m WHERE (m.tenant_id IS NULL OR m.tenant_id=?) ORDER BY m.code`).bind(storeId, from, to, storeId, storeId, authenticatedTenantId(c))
     .all<{ id: string; code: string; name: string; is_active: number; todayCount: number; lastReceivedAt: string | null; unreadableCount: number }>();
   // 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに出す。
   const [importStates, verifications] = await Promise.all([
@@ -747,7 +747,7 @@ export const get__api_restaurant_test_inbound_emails_20 = async (c: Context<Env,
   const { limit, offset } = parseOffsetPaging({ limit: c.req.query('limit') || undefined, offset: c.req.query('offset') || undefined }, { defaultLimit: 100, limitPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 1, maximum: 200 }, offsetPolicy: { format: 'integer-prefix', fallback: 'falsy', minimum: 0 } });
   const rows = await dbFor(c.env, storeId).prepare(`SELECT e.id, e.store_id AS storeId, e.received_at AS receivedAt,
     e.status, e.quarantine_reason AS reason, m.code AS mediaCode, m.name AS mediaName
-    FROM rt_inbound_emails e LEFT JOIN rt_media m ON m.id = e.media_id
+    FROM rt_inbound_emails e LEFT JOIN rt_media m ON m.id = e.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores ms JOIN rt_organizations o ON o.id=ms.organization_id WHERE ms.id=e.store_id))
     WHERE e.store_id = ? AND e.status = 'quarantined' AND e.is_verification = 0 ORDER BY e.received_at DESC, e.id LIMIT ? OFFSET ?`)
     .bind(storeId, limit, offset).all();
   const count = await dbFor(c.env, storeId).prepare("SELECT COUNT(*) AS total FROM rt_inbound_emails WHERE store_id = ? AND status = 'quarantined' AND is_verification = 0").bind(storeId).first<{ total: number }>();
