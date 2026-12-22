@@ -255,11 +255,12 @@ export function lineConnectionMessage(reason: LineTokenIssueFailure): string {
 
 export async function acquireLock(db: D1Database, key: string, owner: string): Promise<boolean> {
   const expires = new Date(Date.now() + 10_000).toISOString();
-  await db.prepare(`INSERT INTO rt_resource_locks (resource_key, owner_token, expires_at)
+  const lock=db.prepare(`INSERT INTO rt_resource_locks (resource_key, owner_token, expires_at)
     VALUES (?, ?, ?)
     ON CONFLICT(resource_key) DO UPDATE SET owner_token = excluded.owner_token, expires_at = excluded.expires_at, created_at = datetime('now')
-    WHERE datetime(rt_resource_locks.expires_at) <= datetime('now')`).bind(key, owner, expires).run();
-  const held = await db.prepare('SELECT owner_token FROM rt_resource_locks WHERE resource_key = ?').bind(key).first<{ owner_token: string }>();
+    WHERE datetime(rt_resource_locks.expires_at) <= datetime('now')`).bind(key, owner, expires);
+  const result=await db.batch<{owner_token:string}>([lock,db.prepare('SELECT owner_token FROM rt_resource_locks WHERE resource_key = ?').bind(key)]);
+  const held=result[1].results[0];
   return held?.owner_token === owner;
 }
 
@@ -421,9 +422,10 @@ async function attendance(c:Context<Env>,legacy?:'visit'|'undo_visit') {
  const input={...body,action:legacy==='visit'?body.kind:body.action} as unknown as AttendanceInput;
  try {
   const data=await setRestaurantAttendance(dbFor(c.env,r.store_id),id,r.store_id,input,c.get('staff')?.id??null,c.get('staff')?.name??null);
-  await processVisitStampQueue(c.env);
+  await processVisitStampQueue(c.env,{visitId:id});
   const mark=await dbFor(c.env,r.store_id).prepare('SELECT * FROM rt_seat_visit_marks WHERE reservation_id=? AND undone_at IS NULL ORDER BY marked_at DESC,rowid DESC LIMIT 1').bind(id).first();
   const stamped=await dbFor(c.env,r.store_id).prepare("SELECT SUM(delta) AS count FROM visit_stamp_entries WHERE visit_key=? AND kind IN('visit','reverse','restore')").bind('restaurant:'+id).first<{count:number|null}>();
+  c.set('restaurantMutationStore',r.store_id);
   const stamp={status:stamped?.count?'recorded':'pending_or_unavailable',count:stamped?.count??0};
   return c.json({success:true,data:sanitizeRestaurantReservationRow(c,{...data as Record<string,unknown>,visit_mark:mark,stamp})});
  }catch(e){if(String(e).includes('restaurant_payment_operation_required')) return c.json({success:false,error:'予約金のお支払いから取消・無断の処理をしてください',code:'restaurant_payment_operation_required'},409);if(e instanceof StampError){const error=e.message==='approval_required'?'承認してから無断にしてください':e.message==='already_arrived'?'来店済みの予約は無断にできません':e.message;return inputError(c,{success:false,error,code:e.message,fields:e.fields},e.status);}throw e;}

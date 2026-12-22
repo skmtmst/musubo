@@ -180,6 +180,7 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
       )]);
     saved = { id, tableId };
     c.set('restaurantInventoryInsert',{storeId,reservationId:id});
+    c.set('restaurantMutationStore',storeId);
   } finally {
     await releaseLock(dbFor(c.env, storeId), lockKey, lockOwner);
   }
@@ -465,6 +466,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
       logger.error("restaurant_booking.promote_seat_waitlist_failed");
     }
   }
+  c.set('restaurantMutationStore',current.store_id);
   return c.json({ success: true, data: { id: current.id, version: current.customer_version+1, ...await reservationDiningDetails(db,current.id) } });
 };
 
