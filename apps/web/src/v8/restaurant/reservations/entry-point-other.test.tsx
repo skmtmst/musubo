@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
@@ -172,6 +172,34 @@ describe('予約の入口「その他」の保存・読み直し・表示・閲�
     fireEvent.click(screen.getByRole('button', { name: '詳細を見る' }))
     const detail = await screen.findByRole('dialog')
     expect(detail.textContent).toContain('席のみ・その他 から')
+  })
+
+  it('1件入れたあと続けて「予約を入れる」を開いても、処理中のままにならず閉じられる', async () => {
+    const empty = { success: true, data: snapshotOf({ reservations: [], reservationTotal: 0 }) }
+    const saved = { success: true, data: { id: 'new-1', tableId: 't2', lineNotice: { sent: false, reason: null } } }
+    let finishReload: () => void = () => undefined
+    let created = false
+    fixture.snapshot.mockImplementation(() => created ? new Promise((resolve) => { finishReload = () => resolve(empty) }) : Promise.resolve(empty))
+    fixture.reservationsDay.mockResolvedValue({ success: true, data: { date: '2026-10-10', reservations: [], closures: [] } })
+    fixture.createReservation.mockImplementation(async () => { created = true; return saved })
+    render(<ReservationsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: '予約を入れる' }))
+    const first = await screen.findByRole('dialog', { name: '予約を入れる' })
+    await waitFor(() => expect((within(first).getByLabelText('時間') as HTMLInputElement).value).not.toBe(''))
+    fireEvent.change(within(first).getByLabelText('お名前'), { target: { value: '見本 一郎' } })
+    const submit = within(first).getByRole('button', { name: '予約を入れる' })
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '予約を入れる' })).toBeNull())
+
+    await act(async () => { finishReload() })
+    const reopen = screen.getByRole('button', { name: '予約を入れる' })
+    await waitFor(() => expect(reopen.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(reopen)
+    const second = await screen.findByRole('dialog', { name: '予約を入れる' })
+    expect(within(second).queryByText('処理中…')).toBeNull()
+    fireEvent.click(within(second).getByRole('button', { name: '閉じる' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '予約を入れる' })).toBeNull())
   })
 
   it('保存が失敗した時は窓を閉じずに「その他」の選択と入力を残し、再読み込みで消さない', async () => {
