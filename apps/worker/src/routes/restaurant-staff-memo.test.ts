@@ -117,8 +117,9 @@ describe('店内メモ', () => {
   it('メモだけの変更は予約の版も知らせも動かさず、同時に書いたメモは後の人を409で止める', async () => {
     const { data: { id } } = (await (await create({ staffMemo: '元のメモ' })).json()) as { data: { id: string } };
     const events = () => (testDb.raw.prepare('SELECT COUNT(*) n FROM rt_reservation_events WHERE reservation_id = ?').get(id) as { n: number }).n;
+    testDb.raw.prepare("UPDATE rt_reservations SET customer_phone = '090-0000-1111' WHERE id = ?").run(id);
     const before = { version: stored(id).customer_version, events: events() };
-    const same = { customerName: input.customerName, guestCount: input.guestCount, startsAt: input.startsAt, endsAt: input.endsAt };
+    const same = { customerPhone: '09000001111', customerName: input.customerName, guestCount: input.guestCount, startsAt: input.startsAt, endsAt: input.endsAt };
     const patch = (body: Record<string, unknown>) => requestAs(`${base}/${id}?account_id=account-1`, 'owner-key', 'PATCH', { expectedVersion: before.version, ...same, ...body });
     expect((await patch({ staffMemo: '一人目', expectedStaffMemo: '元のメモ' })).status).toBe(200);
     expect({ version: stored(id).customer_version, events: events() }).toEqual(before);

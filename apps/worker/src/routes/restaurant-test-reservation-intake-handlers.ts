@@ -430,7 +430,8 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
 
   /* 店内メモだけの変更は、予約の変更として扱わない。版を上げるとお客さまの前日の返事が無効になり、変更の自動化も動く。 */
   if (staffMemo !== undefined && !allergyResult && !has('note') && !has('allergyNote') && (Object.keys(next) as Array<keyof typeof next>).every((key) =>
-    key === 'starts_at' || key === 'ends_at' ? Date.parse(reservationInstant(next[key])) === Date.parse(reservationInstant(current[key])) : (next[key] || null) === (current[key] || null))) {
+    key === 'starts_at' || key === 'ends_at' ? Date.parse(reservationInstant(next[key])) === Date.parse(reservationInstant(current[key])) : key === 'customer_phone' ? normalizePhone(next[key] ?? '') === normalizePhone(current[key] ?? '')
+      : (next[key] || null) === (current[key] || null))) {
     const saved = await dbFor(c.env, current.store_id).prepare(`UPDATE rt_reservations SET staff_memo = ?, updated_at = datetime('now')
       WHERE id = ? AND customer_version = ? AND staff_memo IS ?`)
       .bind(staffMemo, current.id, Number(body.expectedVersion), expectedStaffMemo).run();
