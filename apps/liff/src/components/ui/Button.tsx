@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import Icon from './icon';
+import Spinner from './spinner';
 import styles from './button.module.css';
 
 /**
@@ -16,6 +17,7 @@ export default function Button({
   unavailable = false,
   waitlisted = false,
   full = false,
+  busy = false,
   href,
   external = false,
   ref,
@@ -26,6 +28,8 @@ export default function Button({
   unavailable?: boolean;
   waitlisted?: boolean;
   full?: boolean;
+  /** 通信待ちの間、ボタンの高さを変えずにくるくるを添えて二度押しを防ぐ。 */
+  busy?: boolean;
   /** 回答フォームに置く外部リンクも同じボタンの形にする。 */
   href?: string;
   external?: boolean;
@@ -100,12 +104,22 @@ export default function Button({
     nightSend: 'liff-hit flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-liff-primary text-white',
   };
   const skin = tone === 'card-action' || tone === 'card-danger' ? `${styles.skin} ${styles.cardAction}${tone === 'card-danger' ? ` ${styles.cardDanger}` : ''}` : tone === 'nightAction' ? `${styles.skin} ${styles.nightAction}` : styles.skin;
-  const content = tone === 'switch' ? <><span aria-hidden="true" className={`block h-4 w-4 rounded-full bg-canvas shadow transition-transform ${selected ? 'translate-x-4' : 'translate-x-0'}`} />{children}</> : tone === 'nightSend' && typeof children === 'string' ? <><Icon name="send" className="h-[18px] w-[18px]" /><span className="sr-only">{children}</span></> : children;
+  const baseContent = tone === 'switch' ? <><span aria-hidden="true" className={`block h-4 w-4 rounded-full bg-canvas shadow transition-transform ${selected ? 'translate-x-4' : 'translate-x-0'}`} />{children}</> : tone === 'nightSend' && typeof children === 'string' ? <><Icon name="send" className="h-[18px] w-[18px]" /><span className="sr-only">{children}</span></> : children;
+  const content = busy ? <><Spinner />{baseContent}</> : baseContent;
+  const classes = `${base} ${tones[tone]} ${skin}${busy ? ' whitespace-nowrap' : ''} ${className}`;
   if (href !== undefined) {
-    return <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} className={`${base} ${tones[tone]} ${skin} ${className}`} style={rest.style}>{content}</a>;
+    return <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} aria-busy={busy ? 'true' : undefined} className={classes} style={rest.style}>{content}</a>;
   }
   return (
-    <button type="button" ref={ref} data-selected={selected || undefined} className={`${base} ${tones[tone]} ${skin} ${className}`} {...rest}>
+    <button
+      type="button"
+      ref={ref}
+      data-selected={selected || undefined}
+      className={classes}
+      {...rest}
+      disabled={Boolean(rest.disabled || busy)}
+      aria-busy={busy ? 'true' : rest['aria-busy']}
+    >
       {content}
     </button>
   );

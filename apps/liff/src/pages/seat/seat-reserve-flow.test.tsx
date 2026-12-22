@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { defaultRestaurantReservationForm,restaurantReservationAnswerError,type RestaurantCustomerBooking,type RestaurantCustomerSlot } from '@line-crm/shared';
 
@@ -135,7 +135,7 @@ describe('席の予約の流れ', () => {
     vi.mocked(seat.confirm).mockResolvedValue({ success: true, data: held({ status: 'confirmed', version: 4, holdExpiresAt: null }) });
     open();
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
-    expect(screen.getByRole('radio', { name: '19:30 満席' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('radio', { name: /19:30/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByText('ご予約の内容');
     expect(screen.getByText('コース：席のみ（2時間）')).toBeTruthy();
@@ -288,7 +288,7 @@ describe('席の予約の流れ', () => {
     open();
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
-    await screen.findByRole('button', { name: 'お取りしています…' });
+    await screen.findByText('お席を確保しています…');
     // 送信中に別の時刻を押す。
     fireEvent.click(screen.getByRole('radio', { name: '18:00 空きあり' }));
     expect(screen.getByRole('radio', { name: '19:00 空きあり' }).getAttribute('aria-checked')).toBe('true');
@@ -323,11 +323,13 @@ it('XL-01: 席予約の確定中に戻ると古い成功で完了画面へ進ま
 // 現役 worker の restaurant/main も同じ SeatReserve を読む。
 it('E3: 満席の時刻から人数・店を保って待ちに入り、取り消せる', async () => {
   open();
-  fireEvent.click(await screen.findByRole('button', { name: '19:30 空いたら知らせる' }));
-  fireEvent.click(await screen.findByRole('button', { name: '空いたら知らせる' }));
+  fireEvent.click(await screen.findByRole('button', { name: /ほかの時刻が空いたら知らせる/ }));
+  const dialog = await screen.findByRole('dialog', { name: '空いたら知らせる' });
+  fireEvent.click(await within(dialog).findByRole('button', { name: '19:30' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '1件を登録する' }));
   await screen.findByText('登録しました。空いたらLINEで知らせます。');
   expect(api.registerSeatWaitlist).toHaveBeenCalledWith({ store_id: 'st', guest_count: 2, starts_at: '2026-10-07T10:30:00.000Z' });
-  fireEvent.click(screen.getByRole('button', { name: '取り消す' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '取り消す' }));
   await screen.findByText('取り消しました。');
   expect(api.cancelSeatWaitlist).toHaveBeenCalledWith('waiting-seat');
 });
@@ -336,8 +338,9 @@ it('E3: 休業・貸切・開始1時間前の時刻には席の待ちの入口�
     { ...slots(date)[2]!, unavailableReason: 'private_event' },
     { ...slots(date)[2]!, startsAt: '2026-10-07T00:30:00Z' },
   ], cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60 } }));
-  open(); await screen.findByRole('radio', { name: '19:30 貸切' });
-  expect(screen.queryByRole('button', { name: /空いたら知らせる/ })).toBeNull();
+  open(); await screen.findByText('10月7日（水）は満席です');
+  expect(screen.queryByRole('radio', { name: /19:30/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /空いたら知らせ/ })).toBeNull();
 });
 it('押せない「次へ」には理由の1行を出し、時刻を選んだら消す', async () => {
   open();
@@ -349,14 +352,17 @@ it('押せない「次へ」には理由の1行を出し、時刻を選んだら
   expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', false);
   expect(screen.queryByText('時刻を選んでください')).toBeNull();
 });
-it('空きが無い日は「ほかの日を選んでください」の1行を出す', async () => {
+it('空きが無い日は満席カードを出し、系列店0件の案内文や次への重複文を出さない', async () => {
   vi.mocked(seat.availability).mockImplementation(async (_s, date, guestCount) => ({
     success: true, data: { storeId: 'st', date, guestCount, slots: slots(date).map((s) => ({ ...s, available: false, remainingTables: 0 })), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60 },
   }));
   open();
-  await screen.findByRole('radio', { name: '19:00 満席' });
+  await screen.findByText('10月7日（水）は満席です');
+  expect(screen.getByText('2名さまで空いている時刻がありません')).toBeTruthy();
+  expect(screen.queryByRole('radio', { name: /19:00/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', true);
-  expect(screen.getByText('空いている時刻がありません。ほかの日を選んでください')).toBeTruthy();
+  expect(screen.queryByText(/案内できるお店の空きがありません/)).toBeNull();
+  expect(screen.queryByText(/ほかの日を選んでください/)).toBeNull();
 });
 
 it('店の必須項目と完了文を使い、入力した名前とアレルギーを同じフォームの版で確定する',async()=>{
@@ -431,16 +437,16 @@ it('変更予約もリンクの店名を折り畳み外に出し、仮押さえ�
 
 it.each([false,true])('飲食店: 空いたら知らせる設定=%s',async enabled=>{
  vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_waitlist_enabled:enabled});
- open();await screen.findByRole('radio',{name:'19:30 満席'});
- if(enabled)expect(await screen.findByRole('button',{name:'19:30 空いたら知らせる'})).toBeTruthy();
- else expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+ open();await screen.findByRole('radio',{name:'19:00 空きあり'});
+ if(enabled)expect(await screen.findByRole('button',{name:/ほかの時刻が空いたら知らせる/})).toBeTruthy();
+ else expect(screen.queryByRole('button',{name:/空いたら知らせ/})).toBeNull();
 });
 
 it('表示設定の通信に失敗しても席の予約を開き、待ちの入口は出さない',async()=>{
- vi.mocked(api.bookingSettings).mockRejectedValue(new Error('offline'));open();await screen.findByRole('radio',{name:'19:00 空きあり'});expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+ vi.mocked(api.bookingSettings).mockRejectedValue(new Error('offline'));open();await screen.findByRole('radio',{name:'19:00 空きあり'});expect(screen.queryByRole('button',{name:/空いたら知らせ/})).toBeNull();
 });
 it('満席を隠した応答では満席を出さず、貸切を満席と呼ばない',async()=>{
  vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_show_full_slots:false});
  vi.mocked(seat.availability).mockImplementation(async(_s,date,guestCount)=>({success:true,data:{storeId:'st',date,guestCount,slots:slots(date).map(s=>s.available?s:{...s,unavailableReason:'private_event' as const}),cancelDeadlineMinutesBefore:120,cutoffMinutesBefore:60}}));
- open();await screen.findByRole('radio',{name:'19:30 貸切'});expect(screen.queryByText(/は満席です/)).toBeNull();expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+ open();await screen.findByRole('radio',{name:'19:00 空きあり'});expect(screen.queryByRole('radio',{name:/19:30/})).toBeNull();expect(screen.queryByText(/は満席です/)).toBeNull();expect(screen.queryByRole('button',{name:/空いたら知らせ/})).toBeNull();
 });

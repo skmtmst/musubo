@@ -93,6 +93,80 @@ export function hasOpenSlot(slots: RestaurantCustomerSlot[] | undefined): boolea
   return (slots ?? []).some((s) => slotState(s) !== 'full');
 }
 
+export type SeatServicePeriod = 'lunch' | 'dinner';
+
+/** 枠に付いた営業時間の区切り（lunch / dinner）。通し営業や未付与なら null。 */
+export function slotServicePeriod(slot: RestaurantCustomerSlot): SeatServicePeriod | null {
+  const period = (slot as RestaurantCustomerSlot & { servicePeriod?: SeatServicePeriod | null }).servicePeriod;
+  return period === 'lunch' || period === 'dinner' ? period : null;
+}
+
+/** その日の枠にランチ／ディナーの区切りが付いているか。無ければ切り替えを出さない。 */
+export function hasServicePeriodSplit(slots: readonly RestaurantCustomerSlot[]): boolean {
+  return slots.some((s) => slotServicePeriod(s) !== null);
+}
+
+/** 空いたら知らせるに登録できる満席枠（休業・貸切・開始1時間以内を除く）。 */
+export function waitlistEligibleSlots(
+  slots: readonly RestaurantCustomerSlot[] | null | undefined,
+  dayUnavailableReason?: RestaurantUnavailableReason,
+  now: number = Date.now(),
+): RestaurantCustomerSlot[] {
+  if (!slots?.length) return [];
+  if (dayUnavailableReason?.includes('closed') || dayUnavailableReason === 'private_event') return [];
+  return slots.filter(
+    (s) =>
+      !s.available &&
+      (!s.unavailableReason || s.unavailableReason === 'full') &&
+      Date.parse(s.startsAt) > now + 3600000,
+  );
+}
+
+/** 店の枠が15分刻みなど30分より細かい刻みを持つか。 */
+export function isSub30MinuteSlotGrid(slots: readonly RestaurantCustomerSlot[], timeZone: string): boolean {
+  if (slots.length < 2) return false;
+  const sorted = [...slots].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  for (let i = 1; i < sorted.length; i++) {
+    const diff = Date.parse(sorted[i]!.startsAt) - Date.parse(sorted[i - 1]!.startsAt);
+    if (diff > 0 && diff < 30 * 60_000) return true;
+  }
+  let hasHalfHour = false;
+  let hasSubHalfHour = false;
+  for (const s of sorted) {
+    const minute = Number(zonedParts(s.startsAt, timeZone).hm.slice(3, 5));
+    if (minute % 30 === 0) hasHalfHour = true;
+    else hasSubHalfHour = true;
+    if (hasHalfHour && hasSubHalfHour) return true;
+  }
+  return false;
+}
+
+/** 15分刻みの満席枠を30分おきに間引く。選択中の枠は隠さず、全滅する場合は先頭から30分間隔で残す。 */
+export function thinWaitlistSlotsTo30Minutes(
+  slots: readonly RestaurantCustomerSlot[],
+  timeZone: string,
+  keepStartsAt: ReadonlySet<string> = new Set(),
+): RestaurantCustomerSlot[] {
+  if (slots.length <= 1) return [...slots];
+  const sorted = [...slots].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const onHalfHour = sorted.filter((s) => {
+    if (keepStartsAt.has(s.startsAt)) return true;
+    const minute = Number(zonedParts(s.startsAt, timeZone).hm.slice(3, 5));
+    return minute % 30 === 0;
+  });
+  if (onHalfHour.length > 0) return onHalfHour;
+  const spaced: RestaurantCustomerSlot[] = [];
+  let lastMs = -Infinity;
+  for (const s of sorted) {
+    const ms = Date.parse(s.startsAt);
+    if (keepStartsAt.has(s.startsAt) || ms - lastMs >= 30 * 60_000) {
+      spaced.push(s);
+      lastMs = ms;
+    }
+  }
+  return spaced;
+}
+
 /** 空きが無い理由の言葉 (口の unavailableReason)。お店の内部のメモは口が返さない。 */
 export const UNAVAILABLE_LABEL: Record<RestaurantUnavailableReason, string> = {
   temporary_closed: '臨時休業',
