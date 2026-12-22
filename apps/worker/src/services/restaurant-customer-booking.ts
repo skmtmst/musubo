@@ -6,6 +6,7 @@ import type { Env } from '../worker-env.js';
 import type {
   RestaurantCustomerAvailability,
   RestaurantCustomerBooking,
+  RestaurantServicePeriod,
 } from '@line-crm/shared';
 import { closuresForRange, closureAffectsTable, openSeatTables } from './restaurant-closures.js';
 import {
@@ -100,6 +101,14 @@ export async function customerAvailability(
     .bind(store.id)
     .first<{ hours_json: string; version: number; late_cancel_after_minutes: number | null; late_arrival_message: string | null }>();
   if (!hours) return null;
+  // どの卓にも座れない人数は、時刻を並べない（満席・キャンセル待ちにすると決して空かない待ちになる）。
+  if (!(await storeSeatsParty(db, store.id, count))) return {
+    data: { storeId: store.id, date, guestCount: count, unavailableReason: 'party_too_large', slots: [],
+      cancelDeadlineMinutesBefore: settings.cancelDeadlineMinutesBefore, cutoffMinutesBefore: settings.cutoffMinutesBefore },
+    hoursVersion: hours.version,
+    holdMinutes: settings.holdMinutes,
+    allocationGuard: db.prepare("SELECT json('{}')"),
+  };
   const parsed = JSON.parse(hours.hours_json) as Array<{
     weekday: number;
     periods: Array<{ opensAt: string; closesAt: string }>;
@@ -111,6 +120,7 @@ export async function customerAvailability(
   const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
   const slots: RestaurantCustomerAvailability['slots'] = [];
   let hasOperatingSlot = false;
+  let cutOff = false;
   const eligible = (await db.prepare('SELECT id,seat_type FROM rt_tables WHERE store_id=? AND is_active=1 AND min_capacity<=? AND max_capacity>=?').bind(store.id,count,count).all<{id:string;seat_type:string}>()).results;
   const from = restaurantCivilTime(date,0,store.timezone), to = restaurantCivilTime(date,1440,store.timezone);
   const closures = await closuresForRange(db,store.id,from,to);
@@ -151,7 +161,7 @@ export async function customerAvailability(
           endsAt = new Date(Date.parse(startsAt) + duration * 60000).toISOString();
         if (tzDateStr(store.timezone,new Date(startsAt)) !== date) continue;
         hasOperatingSlot = true;
-        if (Date.parse(startsAt) <= now + settings.cutoffMinutesBefore * 60000) continue;
+        if (Date.parse(startsAt) <= now + settings.cutoffMinutesBefore * 60000) { cutOff = true; continue; }
         let tables = await openSeatTables(
           db,
           store.id,
@@ -199,7 +209,7 @@ export async function customerAvailability(
       storeId: store.id,
       date,
       guestCount: count,
-      ...(slots.length === 0 ? {unavailableReason:reasonFor(from,to)==='full' ? (hasOperatingSlot ? 'full' as const : 'regular_closed' as const) : reasonFor(from,to)}
+      ...(slots.length === 0 ? {unavailableReason:reasonFor(from,to)==='full' ? (hasOperatingSlot ? cutOff ? 'cutoff' as const : 'full' as const : 'regular_closed' as const) : reasonFor(from,to)}
         : slots.every(s=>!s.available) ? {unavailableReason: slots.every(s=>s.unavailableReason===slots[0]!.unavailableReason) ? slots[0]!.unavailableReason : 'full' as const} : {}),
       ...(hours.late_cancel_after_minutes != null && hours.late_arrival_message ? {lateArrivalPolicy:{cancelAfterMinutes:hours.late_cancel_after_minutes,message:hours.late_arrival_message}} : {}),
       slots: slots.sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
@@ -265,11 +275,34 @@ export async function processRestaurantCustomerNotices(
   return count;
 }
 
+function coursePeriods(json: string | null): RestaurantServicePeriod[] {
+  try {
+    const list: unknown = JSON.parse(json ?? '[]');
+    return Array.isArray(list) ? [...new Set(list.filter((p): p is RestaurantServicePeriod => p === 'lunch' || p === 'dinner'))] : [];
+  } catch {
+    return [];
+  }
+}
+/** その人数が座れる卓（動いている卓1つ、または全部動いている結合グループ）が店にあるか。臨時休業・予約は見ない。動いている卓が無い店は true（満席の扱いのまま）。 */
+async function storeSeatsParty(db: D1Database, storeId: string, count: number): Promise<boolean> {
+  const tables = (await db.prepare('SELECT min_capacity,max_capacity,join_group,is_active FROM rt_tables WHERE store_id=?').bind(storeId)
+    .all<{ min_capacity: number; max_capacity: number; join_group: string | null; is_active: number }>()).results;
+  // 動いている卓が1つも無い店（全部止めた）は人数の問題ではない。今までどおり満席として扱う。
+  if (!tables.some((t) => t.is_active === 1)) return true;
+  if (tables.some((t) => t.is_active === 1 && t.min_capacity <= count && t.max_capacity >= count)) return true;
+  for (const group of new Set(tables.map((t) => t.join_group).filter(Boolean))) {
+    const members = tables.filter((t) => t.join_group === group);
+    if (members.length < 2 || members.some((t) => t.is_active !== 1)) continue;
+    const min = members.reduce((n, t) => n + t.min_capacity, 0), max = members.reduce((n, t) => n + t.max_capacity, 0);
+    if (min <= count && max >= count) return true;
+  }
+  return false;
+}
 /** コースは同じ店の公開済みの物だけ。未指定は従来の120分。 */
 export async function customerCourse(db: D1Database, storeId: string, courseId?: string | null): Promise<import('@line-crm/shared').RestaurantCustomerCourse | null | undefined> {
   if (courseId == null || courseId === '') return null;
   if (typeof courseId !== 'string') return undefined;
-  const row = await db.prepare("SELECT id,name,duration_minutes,price,allergens_json FROM rt_menu_items WHERE id=? AND store_id=? AND kind='course' AND status='active'").bind(courseId,storeId).first<{id:string;name:string;duration_minutes:number|null;price:number;allergens_json:string}>();
+  const row = await db.prepare("SELECT id,name,duration_minutes,price,allergens_json,service_periods_json FROM rt_menu_items WHERE id=? AND store_id=? AND kind='course' AND status='active'").bind(courseId,storeId).first<{id:string;name:string;duration_minutes:number|null;price:number;allergens_json:string;service_periods_json:string|null}>();
   if (!row || !Number.isSafeInteger(row.duration_minutes) || row.duration_minutes! < 1 || row.duration_minutes! > 1440) return undefined;
-  return {id:row.id,name:row.name,durationMinutes:row.duration_minutes!,price:row.price,allergens:JSON.parse(row.allergens_json)};
+  return {id:row.id,name:row.name,durationMinutes:row.duration_minutes!,price:row.price,allergens:JSON.parse(row.allergens_json),servicePeriods:coursePeriods(row.service_periods_json)};
 }

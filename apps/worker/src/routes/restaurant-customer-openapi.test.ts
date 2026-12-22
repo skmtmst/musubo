@@ -10,7 +10,7 @@ it('公開仕様も席予約の任意欄・席種・休業理由・遅刻案内�
   }
   const output=(path:string,method='get')=>spec.paths[path][method].responses['200'].content['application/json'].schema.properties.data;
   const availability=output('/api/liff/restaurant/availability').properties;
-  expect(availability.unavailableReason.enum).toEqual(['temporary_closed','private_event','regular_closed','full']);
+  expect(availability.unavailableReason.enum).toEqual(['temporary_closed','private_event','regular_closed','full','cutoff','party_too_large']);
   expect(availability.slots.items.properties).toHaveProperty('seatTypes');
   expect(availability.lateArrivalPolicy.properties).toHaveProperty('cancelAfterMinutes');
   expect(spec.components.schemas.RestaurantCustomerBooking.properties).toHaveProperty('seatType');
