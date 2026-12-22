@@ -170,8 +170,10 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           >(),
       ]);
 
-      // 停止の期限が過ぎていたら、一覧を読んだこの時点で受付中へ戻す（D-6の約束）。
-      const states = await resumeExpiredIntake(c, store, loadedStates, now);
+      // 停止の期限が過ぎていたら、一覧を読んだこの時点で受付中へ戻す（D-6の約束）。閲覧専用では外部送信・状態更新を起こさない。
+      const states = c.get('staff')?.readOnly
+        ? loadedStates
+        : await resumeExpiredIntake(c, store, loadedStates, now);
 
       const todaySummary = summarizeDay(todayRows.results);
       const yesterdaySummary = summarizeDay(yesterdayRows.results);

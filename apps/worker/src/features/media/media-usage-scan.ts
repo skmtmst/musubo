@@ -1,5 +1,6 @@
 import { logger } from '@line-crm/shared/server';
 import {
+  ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL,
   getMediaUsageMatchTokenMap,
   getMediaUsageMatchTokens,
   getMediaUsageScanState,
@@ -36,7 +37,7 @@ const SOURCES: Array<{ refKind: MediaRefKind; table: string; idColumn: string; c
     refKind: 'broadcast',
     table: 'broadcasts',
     idColumn: 'id',
-    columns: ['message_content', 'message_bubbles_json'],
+    columns: ['message_content', 'message_bubbles_json', 'common_var_snapshot'],
   },
   // 旧 rich_menus 表は存在しない。LINEへ送る実画像はページのR2キーで持つ。
   { refKind: 'rich_menu', table: 'rich_menu_pages', idColumn: 'id', columns: ['image_r2_key'] },
@@ -59,6 +60,10 @@ const SOURCES: Array<{ refKind: MediaRefKind; table: string; idColumn: string; c
 function sourceTable(source: typeof SOURCES[number]): string {
   if (source.refKind === 'form') return `(SELECT f.id,f.layout,v.layout AS published_layout FROM forms f
     LEFT JOIN form_versions v ON v.id=f.current_published_version_id AND v.form_id=f.id)`;
+  // 送り終わった固定値は履歴。再開できる停止中の統括配信も削除保護に含める。
+  if (source.refKind === 'broadcast') return `(SELECT id,message_content,message_bubbles_json,
+    CASE WHEN ${ACTIVE_BROADCAST_MEDIA_SNAPSHOT_SQL}
+      THEN common_var_snapshot ELSE NULL END AS common_var_snapshot FROM broadcasts b)`;
   if (source.activeOnly) return `(SELECT id,${source.columns.join(',')} FROM ${source.table} WHERE deleted_at IS NULL)`;
   if (source.refKind !== 'template') return source.table;
   return `(SELECT id, message_content, draft_message_content FROM templates

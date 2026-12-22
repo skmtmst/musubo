@@ -86,6 +86,7 @@ vi.mock('./common', async (importOriginal) => {
   }
 })
 
+import { resetListUrlState } from '@/components/shared/list-url-state'
 import FunnelV8 from './funnel'
 import CrossV8 from './cross'
 
@@ -121,7 +122,10 @@ const measurableRun = {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
+  // 期間はURLへ遅延保存される。前の試験の確定済み・書きかけを両方捨てる。
+  resetListUrlState()
+  window.history.replaceState(null, '', '/analytics')
   net.list.mockResolvedValue({
     success: true,
     data: [
@@ -135,6 +139,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetListUrlState()
+  window.history.replaceState(null, '', '/analytics')
 })
 
 describe('ファネルの対象者作成における条件変更時の待ち状態とロック解除', () => {
@@ -142,10 +148,18 @@ describe('ファネルの対象者作成における条件変更時の待ち状�
     const hold1 = deferred<{ success: boolean; data: { id: string } }>()
     const hold2 = deferred<{ success: boolean; data: { id: string } }>()
     net.createResultAudience.mockReturnValueOnce(hold1.promise).mockReturnValueOnce(hold2.promise)
+    const initialRun = deferred<{ success: true; data: typeof measurableRun }>()
+    net.latestRun.mockReturnValueOnce(initialRun.promise)
 
     render(<FunnelV8 accountId="acc-1" canManage />)
+    await waitFor(() => expect(net.latestRun).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('button', { name: '対象者を開く' })).toBeNull()
+    await act(async () => {
+      initialRun.resolve({ success: true, data: measurableRun })
+    })
 
     const friendsButton = await screen.findByRole('button', { name: '対象者を開く' })
+    expect((friendsButton as HTMLButtonElement).disabled).toBe(false)
     const broadcastButton = screen.getByRole('button', { name: 'この対象者へ配信を作る' })
 
     fireEvent.click(friendsButton)

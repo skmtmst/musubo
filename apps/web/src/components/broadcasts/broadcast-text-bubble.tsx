@@ -10,7 +10,8 @@ import type { BroadcastMessageButton } from '@/lib/api'
 import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import { LinePreviewMessage, LinePreviewButtons } from '@/components/shared/line-preview'
 
-export default function BroadcastTextBubble({ text, buttons, accountName, time = '', tokenNames }: {
+export default function BroadcastTextBubble({ text, buttons, senderIconUrl, accountName, time = '', tokenNames }: {
+  senderIconUrl?:string
   text: string
   buttons: BroadcastMessageButton[]
   accountName?: string
@@ -21,7 +22,7 @@ export default function BroadcastTextBubble({ text, buttons, accountName, time =
   const name = accountName || '公式アカウント'
   return (
     <div>
-      <LinePreviewMessage accountName={name} avatar={name.slice(0, 1)} time={time} tokenNames={tokenNames}>
+      <LinePreviewMessage accountName={name} avatar={senderIconUrl?<img src={senderIconUrl} alt="" width={32} height={32} />:name.slice(0, 1)} time={time} tokenNames={tokenNames}>
         {text.trim() ? text : 'テキストを入力すると表示されます'}
       </LinePreviewMessage>
       <LinePreviewButtons buttons={buttons} tokenNames={tokenNames} />

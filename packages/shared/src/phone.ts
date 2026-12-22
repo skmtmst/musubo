@@ -17,7 +17,9 @@ export function phoneProblem(phone: string): string {
 /** 区切りのない保存値も伏せる。不正な旧データの本文はそのまま表示しない。 */
 export function maskPhone(phone: string | null | undefined): string {
   if (!phone) return '';
-  const digits = normalizePhone(phone);
+  const trimmed = phone.trim();
+  if (/^0\d{1,2}-\*{4}-\d{4}$/.test(trimmed)) return trimmed;
+  const digits = normalizePhone(trimmed);
   if (!/^0\d{9,10}$/.test(digits)) return '****';
   return `${digits.slice(0, digits.length === 10 ? 2 : 3)}-****-${digits.slice(-4)}`;
 }

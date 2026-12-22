@@ -485,3 +485,30 @@ it('予約完了は連携の有無を確認できないSlack通知を約束せ�
   expect(host.textContent).toContain('配信の進み具合は「予約の内容を見る」から確認できます。')
   expect(linkText('予約の内容を見る')?.getAttribute('href')).toBe('/broadcasts/detail?id=broadcast-0')
 })
+
+it('詳細のテスト送信で共通情報の未送信理由を案内する', async () => {
+  const message = 'テスト送信していません。「営業時間」の共通情報を確認してください。'
+  const send = vi.spyOn(api.broadcasts, 'testSend').mockRejectedValueOnce(new ApiError(422, message, 'COMMON_VAR_UNRESOLVED'))
+  try {
+    await render(<BroadcastDetail {...detailProps()} />)
+    await act(async () => { buttonText('テストを送る')!.click() })
+    expect(host.textContent).toContain(message)
+    await render(<BroadcastDetail {...detailProps({broadcast:broadcast({id:'another-broadcast'})})} />)
+    expect(host.textContent).not.toContain(message)
+  } finally { send.mockRestore() }
+})
+describe('訂正の下書きへの導線',()=>{
+ it('送信済みから下書きだけを作り、失敗後の再試行にも同じキーを使う',async()=>{
+  const correction=vi.spyOn(api.broadcasts,'correction').mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce({success:true,data:{broadcastId:'correction-1'}});
+  await render(<BroadcastDetail {...detailProps({broadcast:broadcast({status:'sent',displayStatus:'sent',displayStatusLabel:'送信済み'})})} />);
+  const open=async()=>{const trigger=document.querySelector<HTMLButtonElement>('[aria-label="配信「未購入者フォロー」の操作"]')!;await act(async()=>trigger.click());};
+  await open();await act(async()=>buttonText('訂正を送る')!.click());
+  expect(push).not.toHaveBeenCalled();expect(host.textContent).toContain('訂正の下書きを作れませんでした');
+  await open();await act(async()=>buttonText('訂正を送る')!.click());
+  expect(correction).toHaveBeenCalledTimes(2);expect(correction.mock.calls[0][1]).toBe(correction.mock.calls[1][1]);expect(push).toHaveBeenCalledWith('/broadcasts/new?draft=correction-1&step=message');
+ });
+ it('閲覧のみには訂正を作る操作を出さない',async()=>{
+  await render(<BroadcastDetail {...detailProps({canEdit:false,broadcast:broadcast({status:'sent',displayStatus:'sent'})})} />);
+  expect(buttonText('訂正を送る')).toBeUndefined();
+ });
+});

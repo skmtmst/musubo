@@ -1,13 +1,15 @@
 import { restaurantPaymentReservationConflict } from '../features/restaurant-payment/index.js';
+import { completeReservationDuration } from '../services/restaurant-reservation-duration.js';
+import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
-import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
+import { validateReservationAllergies, reservationAllergyProjection, reservationDiningDetails } from '../services/restaurant-reservation-allergies.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
-import { normalizePhone, phoneProblem } from '@line-crm/shared';
+import { maskPhone, normalizePhone, phoneProblem } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { RESERVATION_FILTER_STATUSES } from './restaurant-reservation-filter.js';
 import type { SeatWaitlistEntryLike } from './restaurant-context-types.js';
 import { inputError } from '../lib/input-errors.js';
-import { publicClosure, closuresForRange, closureAffectsTable, openSeatTables } from '../services/restaurant-closures.js';
+import { publicClosure, closuresForRange, closureAffectsTable, seatTableAvailability } from '../services/restaurant-closures.js';
 
 import type { Env } from '../worker-env.js';
 
@@ -20,7 +22,8 @@ import { expireRestaurantHolds } from '../services/restaurant-booking.js';
 import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { isRestaurantReservationSource, validateInboundReservation } from '../services/restaurant-test.js';
-import { hasOrganizationSelector, requiredAccount, organizationFor, acquireLock, releaseLock, storeBelongsTo, overlappingReservationExists, reservationSlotActive, adjustInventoryReservedCount, applyReservationInventoryChange, insertSeatWaitlistEntry, SEAT_WAITLIST_ERROR_STATUS, storeInOrganization, attendance } from './restaurant-test-definition.js';
+import { hasOrganizationSelector, requiredAccount, organizationFor, acquireLock, releaseLock, storeBelongsTo, overlappingReservationExists, reservationSlotActive, insertSeatWaitlistEntry, SEAT_WAITLIST_ERROR_STATUS, storeInOrganization, attendance } from './restaurant-test-definition.js';
+import { shouldRestrictRestaurantReservationPii } from './restaurant-privacy.js';
 import type { Context } from 'hono';
 
 export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async (c: Context<Env, "/api/restaurant-test/inbound-emails/:id/manual-import">) => {
@@ -34,11 +37,15 @@ export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async
     .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
     .first<{ id: string; store_id: string; status: string; media_id: string | null; media_code: string | null }>();
   if (!email) return c.json({ success: false, error: 'メールが見つかりません' }, 404);
+  if (!await storeBelongsTo(c, organization.id, email.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
+  const body: Record<string, unknown> = (await c.req.json<Record<string, unknown>>().catch(() => null)) || {};
+  const start = typeof body.startsAt === 'string' ? Date.parse(body.startsAt) : NaN;
+  if (!Number.isFinite(start)) return inputError(c, { success: false, error: '来店の日時を入れてください。' }, 400, ['startsAt']);
   const existing = await db.prepare("SELECT id, table_id FROM rt_reservations WHERE inbound_email_id = ? AND parser_key = 'manual_import'").bind(email.id).first<{ id: string; table_id: string | null }>();
   if (existing) return c.json({ success: true, data: { id: existing.id, tableId: existing.table_id, duplicate: true } });
   if (email.status !== 'quarantined') return c.json({ success: false, error: '手で取り込めるのは読めなかったメールだけです' }, 409);
-  const body: Record<string, unknown> = (await c.req.json<Record<string, unknown>>().catch(() => null)) || {};
-  const start = typeof body.startsAt === 'string' ? Date.parse(body.startsAt) : NaN;
   const endsAt = body.endsAt ?? (Number.isFinite(start) ? new Date(start + DEFAULT_STAY_MINUTES * 60_000).toISOString() : undefined);
   const checked = validateInboundReservation({ ...body, endsAt, externalId: `email-${email.id}`, status: 'confirmed' });
   if (!checked.ok) return inputError(c, { success: false, error: checked.error, field: checked.field }, 400, []);
@@ -65,9 +72,6 @@ export const post__api_restaurant_test_inbound_emails_id_manual_import_1 = async
           reservation.startsAt, reservation.endsAt, tableId, email.media_id, email.id, `担当者 ${c.get('staff')?.id || '管理者'} が手で取り込み`, email.id),
       db.prepare(`UPDATE rt_inbound_emails SET status = 'received', quarantine_reason = NULL WHERE id = ?
         AND EXISTS (SELECT 1 FROM rt_reservations WHERE inbound_email_id = ? AND parser_key = 'manual_import')`).bind(email.id, email.id),
-      db.prepare(`UPDATE rt_inventory_slots SET reserved_count = COALESCE((SELECT SUM(r.guest_count) FROM rt_reservations r WHERE r.store_id=rt_inventory_slots.store_id AND r.status NOT IN ('cancelled','no_show') AND r.departed_at IS NULL AND datetime(r.starts_at)<datetime(rt_inventory_slots.starts_at, '+' || rt_inventory_slots.slot_minutes || ' minutes') AND datetime(r.ends_at)>datetime(rt_inventory_slots.starts_at)),0), updated_at = datetime('now')
-        WHERE store_id = ? AND datetime(starts_at) = datetime(?) AND EXISTS (SELECT 1 FROM rt_reservations WHERE id = ?)` )
-        .bind(email.store_id, reservation.startsAt, id),
     ]);
     const saved = await db.prepare("SELECT id, table_id FROM rt_reservations WHERE inbound_email_id = ? AND parser_key = 'manual_import'").bind(email.id).first<{ id: string; table_id: string | null }>();
     if (!saved) return c.json({ success: false, error: 'メールの状態が変わりました。読み直してください' }, 409);
@@ -88,6 +92,12 @@ export const patch__api_restaurant_test_approvals_id_2 = async (c: Context<Env, 
     return inputError(c, { success: false, error: '差し戻しの理由を入力してください' }, 400, ["action","comment"]);
   }
   if (body.comment !== undefined && typeof body.comment !== 'string') return inputError(c, { success: false, error: 'コメントは文字列で入力してください' }, 400, ["comment"]);
+  const targetApproval = await dbFor(c.env).prepare(
+    'SELECT store_id FROM rt_approval_requests WHERE id = ? AND organization_id = ? LIMIT 1',
+  ).bind(c.req.param('id'), organization.id).first<{ store_id: string | null }>();
+  if (targetApproval?.store_id && ((organization.scopedStoreId && targetApproval.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, targetApproval.store_id))) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   const staff = c.get('staff');
   const result = await dbFor(c.env).prepare(`UPDATE rt_approval_requests
     SET status = ?, review_comment = ?, reviewed_by = ?, updated_at = datetime('now')
@@ -110,6 +120,9 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   if (body.notifyLine !== undefined && typeof body.notifyLine !== 'boolean') {
     return inputError(c, { success: false, error: 'notifyLine は true または false を指定してください' }, 400, ["notifyLine"]);
   }
+  if (body.notifyLine === true && c.get('impersonation')) {
+    return c.json({ success: false, error: '代理ログイン中は顧客へのLINE通知を送信できません' }, 403);
+  }
   if (body.entryPoint !== undefined && body.entryPoint !== null && body.entryPoint !== 'other') {
     return inputError(c, { success: false, error: '入口の指定が正しくありません' }, 400, ["entryPoint"]);
   }
@@ -121,6 +134,7 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   if (body.allergies !== undefined && body.allergyNote !== undefined) return inputError(c, { success:false, error:'アレルギーの指定が重複しています' }, 400, ['allergies']);
   const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
   if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
+  await completeReservationDuration(dbFor(c.env, storeId), storeId, body);
   const checked = validateInboundReservation({ ...body, externalId: `manual-${crypto.randomUUID()}` });
   if (!checked.ok) return inputError(c, { success: false, error: checked.error, field: checked.field }, 400, []);
   if (body.source === 'phone') {
@@ -133,21 +147,20 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   if (!await acquireLock(dbFor(c.env, storeId), lockKey, lockOwner)) return c.json({ success: false, error: '同じ時間帯を別の担当者が更新中です' }, 409);
   let saved: { id: string; tableId: string | null };
   try {
-    const tables = await dbFor(c.env, storeId).prepare('SELECT id, min_capacity, max_capacity, is_active FROM rt_tables WHERE store_id = ?').bind(storeId).all<{ id: string; min_capacity: number; max_capacity: number; is_active: number }>();
-    if (checked.value.tableId && !tables.results.some((table) => table.id === checked.value.tableId && table.is_active === 1)) {
-      return inputError(c, { success: false, error: '停止中の卓は選べません' }, 400, ["storeId"]);
-    }
-    if (checked.value.courseId) {
-      const course = await dbFor(c.env, storeId).prepare('SELECT id FROM rt_menu_items WHERE id = ? AND store_id = ? AND status = ?').bind(checked.value.courseId, storeId, 'active').first();
-      if (!course) return inputError(c, { success: false, error: '停止中のコースは選べません' }, 400, ["storeId"]);
-    }
-    const closures = await closuresForRange(dbFor(c.env, storeId), storeId, checked.value.startsAt, checked.value.endsAt);
-    const blocked = closures.filter(r => checked.value.tableId ? closureAffectsTable(r, checked.value.tableId) : true);
-    const open = await openSeatTables(dbFor(c.env, storeId), storeId, checked.value.startsAt, checked.value.endsAt, checked.value.guestCount, true);
-    if (blocked.length && (checked.value.tableId || !open.length)) return c.json({ success: false, error: 'closure_conflict', code: 'closure_conflict', reason: '臨時休業・貸切の日時と卓に重なります', data: { closures: blocked.map(publicClosure) }, closures: blocked.map(publicClosure) }, 409);
-    if(checked.value.tableId&&!open.some(t=>t.id===checked.value.tableId||t.tableIds?.includes(checked.value.tableId!)))return inputError(c,{success:false,error:'卓に入る人数を確認してください'},400,['guestCount','tableId']);
-    const candidates=await openSeatTables(dbFor(c.env,storeId),storeId,checked.value.startsAt,checked.value.endsAt,checked.value.guestCount);
-    const capacity=await restaurantSeatCapacity(dbFor(c.env,storeId),storeId,checked.value.startsAt,checked.value.endsAt);
+    const [availability,course,capacity]=await Promise.all([
+      seatTableAvailability(dbFor(c.env,storeId),storeId,checked.value.startsAt,checked.value.endsAt,checked.value.guestCount),
+      checked.value.courseId?dbFor(c.env,storeId).prepare('SELECT id FROM rt_menu_items WHERE id=? AND store_id=? AND status=?')
+        .bind(checked.value.courseId,storeId,'active').first():null,
+      restaurantSeatCapacity(dbFor(c.env,storeId),storeId,checked.value.startsAt,checked.value.endsAt),
+    ]);
+    if(checked.value.tableId&&!availability.tables.some(table=>table.id===checked.value.tableId&&table.is_active===1))
+      return inputError(c,{success:false,error:'停止中の卓は選べません'},400,['storeId']);
+    if(checked.value.courseId&&!course)return inputError(c,{success:false,error:'停止中のコースは選べません'},400,['storeId']);
+    const blocked=availability.closures.filter(closure=>checked.value.tableId?closureAffectsTable(closure,checked.value.tableId):true);
+    const open=availability.eligible,candidates=availability.available;
+    if(blocked.length&&(checked.value.tableId||!open.length))return c.json({success:false,error:'closure_conflict',code:'closure_conflict',reason:'臨時休業・貸切の日時と卓に重なります',data:{closures:blocked.map(publicClosure)},closures:blocked.map(publicClosure)},409);
+    if(checked.value.tableId&&!open.some(table=>table.id===checked.value.tableId||table.tableIds?.includes(checked.value.tableId!)))
+      return inputError(c,{success:false,error:'卓に入る人数を確認してください'},400,['guestCount','tableId']);
     const selected=capacity.select({startsAt:checked.value.startsAt,endsAt:checked.value.endsAt,guestCount:checked.value.guestCount,tableId:checked.value.tableId});
     const tableId=checked.value.tableId || (capacity.settings.enabled?(selected?.id??null):null);
     if(!selected || !candidates.some(t=>t.id===selected.id||t.tableIds?.includes(selected.id)))return c.json({success:false,code:'availability_conflict',error:'人数が入る空き卓がありません'},409);
@@ -165,10 +178,8 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
         tableId, checked.value.courseId, checked.value.status, allergyResult?.ok ? restaurantReservationAllergyLabels(allergyResult.values).join('、') || null : checked.value.allergyNote, checked.value.note,
         ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []),
       )]);
-    if (reservationSlotActive(checked.value.status)) {
-      await adjustInventoryReservedCount(dbFor(c.env, storeId), storeId, checked.value.startsAt, checked.value.guestCount);
-    }
     saved = { id, tableId };
+    c.set('restaurantInventoryInsert',{storeId,reservationId:id});
   } finally {
     await releaseLock(dbFor(c.env, storeId), lockKey, lockOwner);
   }
@@ -184,6 +195,7 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
     success: true,
     data: {
       ...saved,
+      ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id),
       source: body.source === 'phone' ? 'phone' : 'manual',
       entryPoint: body.entryPoint === 'other' ? 'other' : null,
       syncDirection: 'inbound_only',
@@ -199,6 +211,9 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   const body = await c.req.json<Record<string, unknown>>();
   if (body.notifyLine !== undefined && typeof body.notifyLine !== 'boolean') {
     return inputError(c, { success: false, error: 'notifyLine は true または false を指定してください' }, 400, ["notifyLine"]);
+  }
+  if (body.notifyLine === true && c.get('impersonation')) {
+    return c.json({ success: false, error: '代理ログイン中は顧客へのLINE通知を送信できません' }, 403);
   }
   if (body.entryPoint !== undefined && body.entryPoint !== null && body.entryPoint !== 'other') {
     return inputError(c, { success: false, error: '入口の指定が正しくありません' }, 400, ["entryPoint"]);
@@ -217,8 +232,8 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
   const allergyResult = body.allergies === undefined ? null : await validateReservationAllergies(dbFor(c.env), storeId, body.allergies);
   if (allergyResult && !allergyResult.ok) return inputError(c, { success: false, error: 'アレルギーを確認してください' }, 400, ['allergies']);
   const startsAt = new Date().toISOString();
-  const checked = validateInboundReservation({ ...body, customerName: body.customerName || '予約なしの来店',
-    startsAt, endsAt: new Date(Date.now() + DEFAULT_STAY_MINUTES * 60000).toISOString(), status: 'visited', externalId: `walk-in-${crypto.randomUUID()}` });
+  await completeReservationDuration(dbFor(c.env, storeId), storeId, Object.assign(body, { startsAt }));
+  const checked = validateInboundReservation({ ...body, customerName: body.customerName || '予約なしの来店', startsAt, status: 'visited', externalId: `walk-in-${crypto.randomUUID()}` });
   if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 400, ["customerName"]);
   await expireRestaurantHolds(dbFor(c.env, storeId), undefined, storeId);
   const lockKey = `reservation:${storeId}`;
@@ -236,10 +251,11 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
     }
     const closures = await closuresForRange(dbFor(c.env, storeId), storeId, checked.value.startsAt, checked.value.endsAt);
     const blocked = closures.filter(r => checked.value.tableId ? closureAffectsTable(r, checked.value.tableId) : true);
-    const open = await openSeatTables(dbFor(c.env, storeId), storeId, checked.value.startsAt, checked.value.endsAt, checked.value.guestCount, true);
+    const availability=await seatTableAvailability(dbFor(c.env,storeId),storeId,checked.value.startsAt,checked.value.endsAt,checked.value.guestCount);
+    const open=availability.eligible;
     if (blocked.length && (checked.value.tableId || !open.length)) return c.json({ success: false, error: 'closure_conflict', code: 'closure_conflict', reason: '臨時休業・貸切の日時と卓に重なります', data: { closures: blocked.map(publicClosure) }, closures: blocked.map(publicClosure) }, 409);
     if(checked.value.tableId&&!open.some(t=>t.id===checked.value.tableId||t.tableIds?.includes(checked.value.tableId!)))return inputError(c,{success:false,error:'卓に入る人数を確認してください'},400,['guestCount','tableId']);
-    const candidates=await openSeatTables(dbFor(c.env,storeId),storeId,checked.value.startsAt,checked.value.endsAt,checked.value.guestCount);
+    const candidates=availability.available;
     const capacity=await restaurantSeatCapacity(dbFor(c.env,storeId),storeId,checked.value.startsAt,checked.value.endsAt);
     const selected=capacity.select({startsAt:checked.value.startsAt,endsAt:checked.value.endsAt,guestCount:checked.value.guestCount,tableId:checked.value.tableId});
     const tableId=checked.value.tableId || (capacity.settings.enabled?(selected?.id??null):null);
@@ -266,7 +282,7 @@ export const post__api_restaurant_test_reservations_walk_in_4 = async (c: Contex
     await releaseLock(dbFor(c.env, storeId), lockKey, lockOwner);
   }
   const lineNotice = body.notifyLine === true ? await sendRestaurantLineConfirmation(c,{reservationId:saved.id,storeId,tenantId:organization.tenant_id??DEFAULT_TENANT_ID,lineUid:checked.value.lineUid??null,startsAt:checked.value.startsAt,endsAt:checked.value.endsAt,guestCount:checked.value.guestCount,courseId:checked.value.courseId??null,status:'visited'}) : {sent:false,reason:'not_requested'};
-  return c.json({ success: true, data: { ...saved, status: 'visited', source: 'walk_in', startsAt: checked.value.startsAt, endsAt: checked.value.endsAt,lineNotice } }, 201);
+  return c.json({ success: true, data: { ...saved, ...await reservationDiningDetails(dbFor(c.env,storeId),saved.id), status: 'visited', source: 'walk_in', startsAt: checked.value.startsAt, endsAt: checked.value.endsAt,lineNotice } }, 201);
 };
 
 export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<Env, "/api/restaurant-test/reservations/:id">) => {
@@ -282,7 +298,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     ).first<{
       id: string; store_id: string; customer_name: string; customer_phone: string | null;
       guest_count: number; starts_at: string; ends_at: string; table_id: string | null;
-      course_id: string | null; status: string; allergy_note: string | null; allergies_json?: string | null; note: string | null; cancel_reason: string | null; hold_expires_at: string | null; customer_version: number;
+      dining_snapshot_json?: string | null; course_id: string | null; status: string; allergy_note: string | null; allergies_json?: string | null; note: string | null; cancel_reason: string | null; hold_expires_at: string | null; customer_version: number;
     }>();
   if (!current) return c.json({ success: false, error: '予約が見つかりません' }, 404);
   if (!await storeBelongsTo(c, organization.id, current.store_id)) return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
@@ -293,6 +309,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const body: Record<string, unknown> = (await c.req.json().catch(() => null)) || {};
   if (!Number.isInteger(body.expectedVersion) || Number(body.expectedVersion)<1) return inputError(c,{success:false,error:'予約の版を指定してください'},400,['expectedVersion']);
   if (body.expectedVersion!==current.customer_version) return c.json({success:false,error:'ほかの人が変更しました。最新を読み込んでください',code:'version_conflict',data:{version:current.customer_version}},409);
+  await completeReservationDuration(dbFor(c.env, current.store_id), current.store_id, body, current);
   const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
   const next = {
@@ -399,9 +416,10 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   if(await restaurantPaymentReservationConflict(dbFor(c.env,current.store_id),current,next))return c.json({success:false,code:'restaurant_payment_operation_required',error:'この予約の状態や、終了した予約の卓・人数などは戻せません。新しい予約を作り直してください。'},409);
   const changesSlot=next.table_id!==current.table_id||next.guest_count!==current.guest_count||next.starts_at!==current.starts_at||next.ends_at!==current.ends_at||(!reservationSlotActive(current.status)&&reservationSlotActive(next.status));
   if(changesSlot && next.table_id && reservationSlotActive(next.status)) {
-    const candidates=await openSeatTables(dbFor(c.env,current.store_id),current.store_id,next.starts_at,next.ends_at,next.guest_count,false,current.id);
+    const availability=await seatTableAvailability(dbFor(c.env,current.store_id),current.store_id,next.starts_at,next.ends_at,next.guest_count,current.id);
+    const candidates=availability.available;
     if(!candidates.some(t=>t.id===next.table_id||t.tableIds?.includes(next.table_id!))) {
-      const eligible = await openSeatTables(dbFor(c.env,current.store_id),current.store_id,next.starts_at,next.ends_at,next.guest_count,true,current.id);
+      const eligible=availability.eligible;
       if(eligible.some(t=>t.id===next.table_id||t.tableIds?.includes(next.table_id!)))return c.json({success:false,code:'table_conflict',data:{tableId:next.table_id},error:'同じ卓に重なる時間の予約があります'},409);
       return c.json({success:false,code:'availability_conflict',error:'人数・休業・卓の停止を確認してください'},409);
     }
@@ -415,12 +433,14 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const db = dbFor(c.env, current.store_id);
   const capacity = changesSlot && reservationSlotActive(next.status) ? await restaurantSeatCapacity(db,current.store_id,next.starts_at,next.ends_at,current.id) : null;
   if(capacity && !capacity.select({startsAt:next.starts_at,endsAt:next.ends_at,guestCount:next.guest_count,tableId:next.table_id}))return c.json({success:false,code:'availability_conflict',error:'未配席の予約を含め、人数が入る空き卓がありません'},409);
+  const refreshDining = ['allergies','allergyNote','courseId','guestCount'].some(has);
+  const dining = refreshedDiningSnapshot(current.dining_snapshot_json, next, has('allergies') || has('allergyNote'));
   const update = db.prepare(`UPDATE rt_reservations SET
     confirmation_revision = confirmation_revision + 1, customer_anonymized = CASE WHEN customer_name = '削除済みのお客さま' THEN 1 ELSE customer_anonymized END, customer_name = ?, customer_phone = ?, guest_count = ?, starts_at = ?, ends_at = ?,
-    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : ''}, customer_version=customer_version+1, updated_at = datetime('now')
+    table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : has('allergyNote') ? ', allergies_json = NULL' : ''}${refreshDining ? ", dining_snapshot_json = json_set(?, '$.courseAllergens', json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]')))" : ''}, customer_version=customer_version+1, updated_at = datetime('now')
     WHERE id = ? AND customer_version = ?`).bind(
       next.customer_name, next.customer_phone, next.guest_count, next.starts_at, next.ends_at,
-      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), current.id, Number(body.expectedVersion),
+      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), ...(refreshDining ? [dining,next.course_id,current.store_id] : []), current.id, Number(body.expectedVersion),
     );
   const statements = [update];
   if ((current.status === 'no_show' && next.status !== 'no_show') || (next.status === 'cancelled' && ['visited', 'seated'].includes(current.status))) {
@@ -432,11 +452,6 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const results = await (capacity?.commit ?? db.batch.bind(db))(statements);
   const savedUpdate=results[capacity?1:0];
   if (!savedUpdate.meta.changes) return c.json({success:false,error:"ほかの人が変更しました。最新を読み込んでください",code:"version_conflict"},409);
-  await applyReservationInventoryChange(
-    dbFor(c.env, current.store_id), current.store_id,
-    { starts_at: current.starts_at, guest_count: current.guest_count, status: current.status },
-    { starts_at: next.starts_at, guest_count: next.guest_count, status: next.status },
-  );
   if (next.status === 'cancelled' && next.table_id && !c.get('restaurantPastAccess')) {
     // 席の空き待ち：空いた卓に入る組の早い順で1組に知らせる。
     // 知らせの失敗で取り消し自体を失敗させない。
@@ -450,7 +465,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
       logger.error("restaurant_booking.promote_seat_waitlist_failed");
     }
   }
-  return c.json({ success: true, data: { id: current.id, version: current.customer_version+1 } });
+  return c.json({ success: true, data: { id: current.id, version: current.customer_version+1, ...await reservationDiningDetails(db,current.id) } });
 };
 
 export const post__api_restaurant_test_seat_waitlist_6 = async (c: Context<Env, "/api/restaurant-test/seat-waitlist">) => {
@@ -510,7 +525,23 @@ export const get__api_restaurant_test_seat_waitlist_7 = async (c: Context<Env, "
     )
     .bind(...values)
     .all();
-  return c.json({ success: true, data: { waitlist: rows.results } });
+  const restrictPii = shouldRestrictRestaurantReservationPii(c);
+  const waitlist = (rows.results as Array<Record<string, unknown>>).map((row) =>
+    restrictPii
+      ? {
+          ...row,
+          customer_phone:
+            typeof row.customer_phone === 'string' && row.customer_phone.trim()
+              ? maskPhone(row.customer_phone)
+              : null,
+          identity_key:
+            typeof row.identity_key === 'string' && row.identity_key.startsWith('phone:')
+              ? `phone:${maskPhone(row.identity_key.slice('phone:'.length))}`
+              : row.identity_key,
+        }
+      : row,
+  );
+  return c.json({ success: true, data: { waitlist } });
 };
 
 export const delete__api_restaurant_test_seat_waitlist_id_8 = async (c: Context<Env, "/api/restaurant-test/seat-waitlist/:id">) => {
@@ -526,11 +557,13 @@ export const delete__api_restaurant_test_seat_waitlist_id_8 = async (c: Context<
   const entry = await dbFor(c.env).prepare(
     `SELECT w.store_id, w.starts_at, w.status, w.table_id, w.confirmation_revision FROM rt_seat_waitlist w
        JOIN rt_stores s ON s.id = w.store_id
-      WHERE w.id = ? AND s.organization_id = ?
-        AND (? IS NULL OR s.id = ?)`,
-  ).bind(id, organization.id, organization.scopedStoreId, organization.scopedStoreId)
+      WHERE w.id = ? AND s.organization_id = ?`,
+  ).bind(id, organization.id)
     .first<{ store_id: string; starts_at: string; status: string; table_id: string | null; confirmation_revision: number }>();
   if (!entry) return c.json({ success: false, error: '見つかりません' }, 404);
+  if ((organization.scopedStoreId && entry.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, entry.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   if (expectedRevision !== null && entry.confirmation_revision !== expectedRevision) return c.json({ success: false, error: '状態が変わりました。読み直してください', current: entry }, 409);
   if (entry.status !== 'waiting' && entry.status !== 'invited') {
     return c.json({ success: false, error: 'すでに終わっています', current: entry }, 409);
@@ -572,11 +605,13 @@ export const post__api_restaurant_test_seat_waitlist_id_convert_9 = async (c: Co
   const entry = await dbFor(c.env).prepare(
     `SELECT w.* FROM rt_seat_waitlist w
        JOIN rt_stores s ON s.id = w.store_id
-      WHERE w.id = ? AND s.organization_id = ?
-        AND (? IS NULL OR s.id = ?)`,
-  ).bind(id, organization.id, organization.scopedStoreId, organization.scopedStoreId)
+      WHERE w.id = ? AND s.organization_id = ?`,
+  ).bind(id, organization.id)
     .first<SeatWaitlistEntryLike>();
   if (!entry) return c.json({ success: false, error: '見つかりません' }, 404);
+  if ((organization.scopedStoreId && entry.store_id !== organization.scopedStoreId) || !await storeBelongsTo(c, organization.id, entry.store_id)) {
+    return c.json({ success: false, error: 'この店舗を操作する権限がありません' }, 403);
+  }
   if (entry.status !== 'invited'||!entry.hold_expires_at||Date.parse(entry.hold_expires_at)<=Date.now()) {
     return c.json({ success: false, error: 'すでに終わっています' }, 409);
   }
@@ -699,12 +734,6 @@ export const post__api_restaurant_test_inbound_reservations_13 = async (c: Conte
           value.customerName, value.customerPhone, value.lineUid, value.guestCount, value.startsAt, value.endsAt,
           value.tableId, value.courseId, value.status, value.allergyNote, value.note, value.sourceUpdatedAt,
         ).run();
-    // 時間帯在庫の予約済数を人数分だけ動かす（更新時は差分・枠移動を調整）。
-    await applyReservationInventoryChange(
-      dbFor(c.env, body.storeId), body.storeId,
-      current ? { starts_at: current.starts_at, guest_count: current.guest_count, status: current.status } : null,
-      { starts_at: value.startsAt, guest_count: value.guestCount, status: value.status ?? 'confirmed' },
-    );
     await dbFor(c.env, body.storeId).prepare("UPDATE rt_sync_events SET status = 'processed', processed_at = datetime('now') WHERE id = ?").bind(syncEventId).run();
     return c.json({ success: true, data: { duplicate: false, direction: 'inbound', outboundWrites: 0 } }, 201);
   } catch (error) {

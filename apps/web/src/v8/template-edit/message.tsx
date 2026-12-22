@@ -1,10 +1,12 @@
 'use client'
+import SenderSelect from '@/components/shared/sender-select'
 import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { notifySaved, notifyToast } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
+import { lockReason } from '@/components/shared/permission-lock'
 import { useEffect, useRef, useState } from 'react'
 import Link from '@/components/shared/list-navigation'
 import TextLink from '@/components/shared/text-link'
@@ -92,6 +94,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     return host?.initialMessage ? { ...fresh, draft: { ...fresh.draft, ...host.initialMessage } } : fresh
   }
   const [editorState, setEditor] = useState<TemplateEditorState>(initialState)
+  const [beforeExample, setBeforeExample] = useState<{ scope: string; draft: TemplateDraft } | null>(null)
+  const samplePending = beforeExample?.scope === scopeKey
   const [clean, setClean] = useState(() => snapshot(initialState().draft))
   const [folders, setFolders] = useState<Folder[]>([])
   const [folderState, setFolderState] = useState<{ account: string; status: 'loading' | 'ready' | 'error' } | null>(null)
@@ -128,10 +132,16 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     setClean(snapshot(editor.draft))
     setConflict(null)
     setAutoCreated(null)
+    setBeforeExample(null)
   }
   const [draftAccount, setDraftAccount] = useState(selectedAccountId)
   if (draftAccount !== selectedAccountId) {
     setDraftAccount(selectedAccountId)
+    if (beforeExample) {
+      editor = { ...editor, draft: beforeExample.draft }
+      setEditor(editor)
+      setBeforeExample(null)
+    }
     if (!id && !host && !autoCreated && editor.draft.folderId) {
       editor = { ...editor, draft: { ...editor.draft, folderId: null } }
       setEditor(editor)
@@ -140,6 +150,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const { name, folderId, messageType, messageContent } = editor.draft
   /* H-18原文の再読込対策：入力が変わるたび呼ぶ側へ一時下書きを渡す。保存と同じ形。 */
   const draftSnapshot = snapshot(editor.draft)
+  const latestDraft = useRef(editor.draft)
+  latestDraft.current = editor.draft
   useEffect(() => {
     if (!host?.onDraftChange) return
     host.onDraftChange({ kind: 'message', name: editor.draft.name, messageType: editor.draft.messageType, messageContent: editor.draft.messageContent })
@@ -156,7 +168,11 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     if (messageType === 'flex' && validateFlexContent('flex', messageContent)) return 'カードの形を直してから保存してください。'
     return null
   }, { required: true })
-  const updateDraft = (patch: Partial<TemplateDraft>) => setEditor((prev) => ({ ...prev, draft: { ...prev.draft, ...patch } }))
+  const updateDraft = (patch: Partial<TemplateDraft>) => {
+    // 手を加えた入力は店を変えても戻さず、通常の自動保存へ戻す。
+    if (snapshot({ ...editor.draft, ...patch }) !== snapshot(editor.draft)) setBeforeExample(null)
+    setEditor(prev => ({ ...prev, draft: { ...prev.draft, ...patch } }))
+  }
 
   const binding = { templateId: id, templateStatus: editor.status, templateAccountId: editor.templateAccountId, selectedAccountId }
   /* 保存の宛先。新規でも自動保存で作ったあとは、その行への上書きにする。 */
@@ -166,6 +182,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   /* 統括の入口では店のアカウントに結びつけない（差し込み候補・フォルダは店のものを使わない）。 */
   const hqInterpolation = useHqInterpolation()
   const editorAccountId = host ? null : resolveEditorAccountId(binding)
+  const [senderInfo,setSenderInfo]=useState<{name:string;iconUrl?:string}|null>(null)
+  useEffect(()=>setSenderInfo(null),[editorAccountId,id])
   const foldersReady = Boolean(host) || (folderState?.account === editorAccountId && folderState.status === 'ready')
   const saveGuard = host ? null : templateSaveGuard(binding)
   const loadFailed = editor.status === 'failed'
@@ -264,11 +282,14 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const [exampleNote, setExampleNote] = useState('')
   const exampleApplied = useRef<string | null>(null)
   useEffect(() => {
-    if (id || !example || exampleApplied.current === example) return
-    exampleApplied.current = example
+    const sampleKey = JSON.stringify([example, selectedAccountId])
+    if (host || id || !example || !selectedAccountId || !canMutate || exampleApplied.current === sampleKey) return
+    exampleApplied.current = sampleKey
+    if (editor.draft.name.length || editor.draft.messageContent.length) return
     let cancelled = false
     let settled = false
-    loadTemplateExamples()
+    const initialDraft = snapshot(editor.draft)
+    loadTemplateExamples(selectedAccountId)
       .finally(() => { settled = true })
       .then((items) => {
         if (cancelled) return
@@ -277,6 +298,12 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
           setExampleNote('見本が見つかりませんでした。白紙から作れます。')
           return
         }
+        if (!canMutateRef.current) return
+        if (latestDraft.current.name.length || latestDraft.current.messageContent.length || snapshot(latestDraft.current) !== initialDraft) {
+          setExampleNote('入力を続けているため、見本を入れませんでした。')
+          return
+        }
+        setBeforeExample({ scope: scopeKey, draft: { ...latestDraft.current } })
         setEditor((prev) => (prev.requestedId === null
           ? { ...prev, draft: { ...prev.draft, name: found.name, messageType: 'text', messageContent: found.body } }
           : prev))
@@ -288,7 +315,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
       // 読み終わる前に片付けた（開いた直後の二度目の実行）なら、もう一度読めるように戻す。
       if (!settled) exampleApplied.current = null
     }
-  }, [id, example])
+  }, [id, example, selectedAccountId, canMutate, host])
 
   /* 差し込みはカーソルの位置へ入れる（今の画面と同じ）。 */
   const contentRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement | null>(null)
@@ -344,6 +371,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         setAutoCreated(created)
       }
       setClean(snapshot(sent))
+      if (!silent) setBeforeExample(null)
       setConflict(null)
       return res.id
     } finally {
@@ -356,7 +384,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const autosave = useDraftAutosave({
     fingerprint: snapshot(editor.draft),
     dirty,
-    active: canMutate && !host,
+    active: canMutate && !host && !samplePending,
     enabled: !loading && !conflict && validateTemplateSave({ ...saveBinding, ...editor.draft }) === null,
     paused: leaveTarget !== null || saving || publishing,
     save: async () => (await saveNow({ silent: true })) !== null,
@@ -533,7 +561,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const tokenNames = referenceTokenNames(references)
   const urls = extractMessageUrls(messageContent)
   const flexError = messageType === 'flex' ? validateFlexContent('flex', messageContent) : null
-  const sendName = accountName(editorAccountId) ?? undefined
+  const selectedSender=editor.draft.senderId?(senderInfo??(editor.draft.senderSnapshotId===editor.draft.senderId?editor.draft.sender:null)):null
+  const sendName = selectedSender?.name??accountName(editorAccountId)??undefined
   const busy = saving || publishing || Boolean(host?.busy)
   const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }]
   const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason(requiredInputs)
@@ -556,10 +585,12 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         ) : !messageContent.trim() ? (
           <p className={styles.hint}>カードの内容を入力すると、ここに表示されます。</p>
         ) : (
-          <FlexPreview content={messageContent} tokenNames={tokenNames} />
+          <LinePreviewMessage bare accountName={sendName ?? '公式アカウント'} avatar={selectedSender?.iconUrl?<img src={selectedSender.iconUrl} alt="" width={32} height={32}/>: (sendName ?? '公').slice(0, 1)} time="10:00">
+            <FlexPreview content={messageContent} tokenNames={tokenNames} />
+          </LinePreviewMessage>
         )
       ) : (
-        <LinePreviewMessage accountName={sendName ?? '公式アカウント'} avatar={(sendName ?? '公').slice(0, 1)} time="10:00" tokenNames={tokenNames}>
+        <LinePreviewMessage accountName={sendName ?? '公式アカウント'} avatar={selectedSender?.iconUrl?<img src={selectedSender.iconUrl} alt="" width={32} height={32}/>: (sendName ?? '公').slice(0, 1)} time="10:00" tokenNames={tokenNames}>
           {preview.content || '（本文がまだありません）'}
         </LinePreviewMessage>
       )}
@@ -587,7 +618,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         </>}
         side={(
           <>
-            <SenderCard emptyUsage={id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length === 0 ? 'この変更が使われる場所（0か所）。このテンプレートはまだどこからも呼ばれていません。' : undefined} />
+            <SenderCard sender={selectedSender} emptyUsage={id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length === 0 ? 'この変更が使われる場所（0か所）。このテンプレートはまだどこからも呼ばれていません。' : undefined} />
             {id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length > 0 ? <UsageCard usedBy={editor.usedBy} published={(editor.publishedVersion ?? 0) >= 1} /> : null}
           </>
         )}
@@ -630,8 +661,14 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
           <>
             {host?.notice}
             {messageType === 'flex' || messageType === 'image' ? <Notice tone="warn" message={LEGACY_MESSAGE_NOTICE} /> : null}
+            {!host&&canMutate ? <SenderSelect layout="field" accountId={editorAccountId} value={editor.draft.senderId??''} onResolved={setSenderInfo} preservedSender={editor.draft.senderId&&editor.draft.senderSnapshotId===editor.draft.senderId&&editor.draft.sender?{id:editor.draft.senderId,...editor.draft.sender}:null} unavailableNote="この送り手は現在使えません。保存した控えは残ります。新しい配信で使う前に送り手を選び直してください。" onChange={senderId=>setEditor(prev=>({...prev,draft:{...prev.draft,senderId}}))} /> : null}
             {error || loadFailed ? <Notice tone="danger" >{loadFailed ? TEMPLATE_LOAD_FAILED_MESSAGE : error}</Notice> : null}
             {exampleNote && !id ? <p role="status" className={styles.error}>{exampleNote}</p> : null}
+            {samplePending ? <Notice tone="info" action={<Button variant="secondary" lockedReason={lockReason(canMutate)} onClick={() => {
+              if (!canMutate || !beforeExample || beforeExample.scope !== scopeKey) return
+              setEditor(previous => ({ ...previous, draft: beforeExample.draft }))
+              setBeforeExample(null)
+            }}>見本を入れる前に戻す</Button>}>見本を入れました。保存するまで変更は保存されません。</Notice> : null}
             <ValidationSummary problems={fields.listProblems()} onFocusFirst={fields.focusFirst} minProblems={2} />
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" title="名前とフォルダ" meta="一覧に出る名前です。友だちには見えません。" />
@@ -783,11 +820,11 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   )
 }
 
-function SenderCard({ emptyUsage }: { emptyUsage?: string }) {
+function SenderCard({ emptyUsage,sender }: { emptyUsage?: string;sender?:{name:string;iconUrl?:string}|null }) {
   return (
     <Card variant="aside" gap="normal">
       <CardHeader size="stacked" title="送るときの名前" />
-      <p className={styles.sideText} title={emptyUsage}>公式のアイコンと表示名で送ります。担当者の名前では送れません。</p>
+      <p className={styles.sideText} title={emptyUsage}>{sender?`${sender.name}の名前とアイコンで送ります。配信で送り手を変更できます。`:'公式のアイコンと表示名で送ります。配信で送り手を選ぶこともできます。'}</p>
     </Card>
   )
 }

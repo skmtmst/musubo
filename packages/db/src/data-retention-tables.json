@@ -1057,6 +1057,24 @@
       "column": "line_account_id"
     }
   },
+  "broadcast_corrections": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "broadcast_id",
+      "parent": "broadcasts",
+      "parentColumn": "id"
+    }
+  },
+  "broadcast_correction_recipients": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "broadcast_id",
+      "parent": "broadcast_corrections",
+      "parentColumn": "broadcast_id"
+    }
+  },
   "broadcast_send_claims": {
     "category": "purge",
     "scope": {
@@ -1076,7 +1094,7 @@
   "broadcasts": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
+      "by": "broadcast",
       "column": "line_account_id"
     }
   },
@@ -2195,7 +2213,7 @@
   "media": {
     "category": "purge",
     "scope": {
-      "by": "lineAccount",
+      "by": "hqMedia",
       "column": "line_account_id"
     }
   },
@@ -5241,6 +5259,8 @@
       "column": "account_id"
     }
   },
+  "ec_auto_line_live_intents": {"category":"purge","scope":{"by":"lineAccount","column":"account_id"}},
+  "ec_restock_occurrences": {"category":"purge","scope":{"by":"lineAccount","column":"account_id"}},
   "ec_auto_line_cap_reservations": {
     "category": "purge",
     "scope": {
@@ -5289,6 +5309,22 @@
       "by": "lineAccount",
       "column": "account_id"
     }
+  },
+  "inbox_response_samples": {
+    "category": "purge",
+    "scope": { "by": "parent", "column": "chat_id", "parent": "chats", "parentColumn": "id" }
+  },
+  "inbox_assignment_jobs": {
+    "category": "purge",
+    "scope": { "by": "lineAccount", "column": "account_id" }
+  },
+  "inbox_assignment_opening_runs": {
+    "category": "purge",
+    "scope": { "by": "lineAccount", "column": "account_id" }
+  },
+  "inbox_assignment_job_items": {
+    "category": "purge",
+    "scope": { "by": "parent", "column": "job_id", "parent": "inbox_assignment_jobs", "parentColumn": "id" }
   },
   "inbox_assignment_logs": {
     "category": "purge",

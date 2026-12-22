@@ -755,7 +755,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           )}
         >
         <div className={styles.body}>
-          {storeSelection.contextId === null && storeSelection.id && (role === 'owner' || role === 'admin' || role === 'staff') ? <Notice tone="info" action={<Button widthReserve="idle" onClick={() => storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</Button>}>管理画面の表示店舗はまだ選ばれていません。必要なら、この店舗を表示店舗にできます。</Notice> : null}
+          {storeSelection.contextId === null && storeSelection.id && (role === 'owner' || role === 'admin' || role === 'staff') ? <Notice tone="info" action={<Button widthReserve="idle" onClick={() => storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</Button>}>この画面では「{stores.find(store => store.id === storeSelection.id)?.name}」の設定を表示しています。ほかの予約画面でも使う場合は、表示店舗に指定できます。</Notice> : null}
           {conflict ? (
             <Notice tone="warn" role="alert" action={<Button size="compact" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               ほかの人が先にこの店の媒体の設定を変えました。読み直してから、もう一度変えてください。

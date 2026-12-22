@@ -1,3 +1,5 @@
+import { reservationAllergyProjection } from './restaurant-reservation-allergies.js';
+import { classifyAllergy, allergenOverlap, diningSnapshot } from '@line-crm/shared';
 import type { IndustryStyle, StyleBooking } from '@line-crm/shared';
 import { eligible, instant, civilDate } from './style-analytics-core.js';
 import { personMetrics } from './style-person-metrics.js';
@@ -24,7 +26,8 @@ export async function styleDashboardSidebar(
   const attention = [];
   if (style === 'restaurant') {
     const reservations = todayRows.filter((r) => r.kind === 'restaurant');
-    const allergyByReservation = new Map<string, string | null>();
+    const allergyByReservation = new Map<string, unknown>();
+    const courseByReservation = new Map<string, string[]>();
     const fieldsByFriend = new Map<string, Array<{ fixed_key: string; value: string | null }>>();
     const chunks = (values: string[]) => {
       const result: string[][] = [];
@@ -35,7 +38,7 @@ export async function styleDashboardSidebar(
     const friendIds = chunks([...new Set(reservations.flatMap(r => r.friendId ? [r.friendId] : []))]);
     const statements = [
       ...detailIds.map(ids => db.prepare(
-        `SELECT id,allergy_note allergy FROM rt_reservations WHERE store_id IN(SELECT id FROM rt_stores WHERE line_account_id=?) AND id IN(${ids.map(() => '?').join(',')})`,
+        `SELECT id,allergy_note allergy,allergies_json,dining_snapshot_json FROM rt_reservations WHERE store_id IN(SELECT id FROM rt_stores WHERE line_account_id=?) AND id IN(${ids.map(() => '?').join(',')})`,
       ).bind(account, ...ids)),
       ...friendIds.map(ids => db.prepare(
         `SELECT v.friend_id,k.fixed_key,COALESCE(v.value,v.value_text,v.value_date) value FROM friend_field_values v JOIN friend_fixed_fields k ON k.field_id=v.field_id JOIN friends f ON f.id=v.friend_id WHERE f.line_account_id=? AND f.id IN(${ids.map(() => '?').join(',')}) AND k.fixed_key IN('allergy','anniversary')`,
@@ -46,7 +49,7 @@ export async function styleDashboardSidebar(
       results.push(...await db.batch(statements.slice(offset, offset + 80)));
     }
     for (const result of results.slice(0, detailIds.length)) {
-      for (const detail of result.results as Array<{ id: string; allergy: string | null }>) allergyByReservation.set(detail.id, detail.allergy);
+      for (const detail of result.results as Array<{ id: string; allergy: string | null; allergies_json?:string; dining_snapshot_json?:string }>) { allergyByReservation.set(detail.id, reservationAllergyProjection({...detail,allergy_note:detail.allergy}).allergies ?? detail.allergy); courseByReservation.set(detail.id,diningSnapshot(detail.dining_snapshot_json)?.courseAllergens??[]); }
     }
     for (const result of results.slice(detailIds.length)) {
       for (const field of result.results as Array<{ friend_id: string; fixed_key: string; value: string | null }>) {
@@ -64,7 +67,9 @@ export async function styleDashboardSidebar(
     }
     for (const r of reservations) {
       const fields = r.friendId ? fieldsByFriend.get(r.friendId) ?? [] : [];
-      const allergy = allergyByReservation.get(r.id) || fields.find(f => f.fixed_key === 'allergy')?.value || null;
+      const own=classifyAllergy(allergyByReservation.get(r.id));
+      const state=own.state==='unset'?classifyAllergy(fields.find(f=>f.fixed_key==='allergy')?.value):own;
+      const allergy=state.state==='present'?state.values.join('、'):null;
       const anniversary = fields.find(f => f.fixed_key === 'anniversary')?.value;
       const noShowAt = firstNoShow.get(r.personKey);
       const noShowHistory = noShowAt !== undefined && noShowAt < instant(r.startsAt);
@@ -77,6 +82,7 @@ export async function styleDashboardSidebar(
           friendId: r.friendId,
           startsAt: r.startsAt,
           allergy,
+          allergenOverlap: allergenOverlap(state.values,courseByReservation.get(r.id)),
           anniversary: isAnniversary,
           noShowHistory,
         });

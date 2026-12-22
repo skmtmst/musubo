@@ -55,7 +55,7 @@ import { useStaffRole, canManageRole } from '@/lib/staff-role';
 import { csvCell } from '@/lib/presentation';
 import { formatNumber, formatYen as polishFormatYen } from '@/lib/format';
 import { canRetryDelivery, deliveryTriggerLabel, formatCampaignAudience, formatCampaignTiming, isPastScheduledAt, jstDateTime, jstMonthDay, num, publishedAtIso, skippedNoRetryNote, statusLabel, type ColumnDeliveryPlan, type FriendOption, type NenCoupon, type NenKpis, type NenTab } from './display';
-import StatusBadge from '@/components/shared/status-badge'
+import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import { csvFileName } from '@/lib/csv-file-name';
@@ -163,13 +163,6 @@ function downloadCsv(text: string, name: string) {
   a.download = name
   a.click()
   URL.revokeObjectURL(url)
-}
-
-/** 状態の札（点＋文字）。tone は 動いている＝ok・予約中＝info・止めている／送っていない＝off。 */
-function Pill({ tone, children }: { tone: 'ok' | 'info' | 'off' | 'danger'; children: ReactNode }) {
-  return (
-    <StatusBadge tone={tone === 'ok' ? 'success' : tone === 'off' ? 'neutral' : tone}>{children}</StatusBadge>
-  )
 }
 
 /** 行の右端の「…」。押すと行の操作のメニュー（右クリックだけにしない）。 */
@@ -442,7 +435,7 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
                     <Td><span className={styles.cell} title={audience}>{audience}</span></Td>
                     <Td align="right"><span className={styles.num}>{sent == null ? emptyValue('unknown') : formatNumber(sent)}</span></Td>
                     <Td align="right"><span className={styles.num} title="配信からの注文は配信ごとに取れていません">{emptyValue('unknown')}</span></Td>
-                    <Td>{props.saving === setting.campaignKey ? <Pill tone="off">切り替え中</Pill> : setting.isEnabled ? <Pill tone="ok">有効</Pill> : <Pill tone="off">停止中</Pill>}</Td>
+                    <Td>{props.saving === setting.campaignKey ? <StatusBadge tone="neutral">切り替え中</StatusBadge> : setting.isEnabled ? <StatusBadge tone="success">有効</StatusBadge> : <StatusBadge tone="neutral">停止中</StatusBadge>}</Td>
                     <Td><RowMenu subject={setting.label} items={menuFor(setting)} /></Td>
                   </Tr>
                 )
@@ -605,12 +598,12 @@ function CouponDrawer({ open, coupon, saving, canEdit, onClose, onChange, onSave
 
 type ColumnFilter = '' | 'published' | 'draft' | 'category'
 
-function columnBadge(column: NenColumn, sent: number | null) {
-  if (column.deliveryStatus === 'sent') return <Pill tone="ok">{sent == null ? '送信済み' : `送信済み ${formatNumber(sent)}`}</Pill>
-  if (column.deliveryStatus === 'scheduled') return <Pill tone="info">予約中</Pill>
-  if (column.deliveryStatus === 'queued') return <Pill tone="info">配信待ち</Pill>
-  if (column.deliveryStatus === 'draft' && column.deliveryAt) return <Pill tone="off">未配信・{jstDateTime(column.deliveryAt)} に出したい</Pill>
-  return <Pill tone="off">送っていない</Pill>
+function columnDeliveryStatusView(column: NenColumn, sent: number | null): { tone: StatusBadgeTone; label: string } {
+  if (column.deliveryStatus === 'sent') return { tone: 'success', label: sent == null ? '送信済み' : `送信済み ${formatNumber(sent)}` }
+  if (column.deliveryStatus === 'scheduled') return { tone: 'info', label: '予約中' }
+  if (column.deliveryStatus === 'queued') return { tone: 'info', label: '配信待ち' }
+  if (column.deliveryStatus === 'draft' && column.deliveryAt) return { tone: 'neutral', label: `未配信・${jstDateTime(column.deliveryAt)} に出したい` }
+  return { tone: 'neutral', label: '送っていない' }
 }
 
 function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
@@ -747,7 +740,7 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                     </Td>
                     <Td className={styles.colCategory}><span className={styles.cell}>{column.category?.trim() || '未分類'}</span></Td>
                     <Td className={styles.colDate}><span className={styles.cell}>{column.publishedAt ? jstMonthDay(column.publishedAt) : column.deliveryAt ? `${jstMonthDay(column.deliveryAt)} 予定` : emptyValue('unknown')}</span></Td>
-                    <Td className={styles.colLine}>{columnBadge(column, metric?.sent ?? null)}</Td>
+                    <Td className={styles.colLine}><StatusBadge tone={columnDeliveryStatusView(column, metric?.sent ?? null).tone}>{columnDeliveryStatusView(column, metric?.sent ?? null).label}</StatusBadge></Td>
                     <Td className={styles.colViews}><span className={styles.num}>{views == null ? emptyValue('unknown') : formatNumber(views)}</span></Td>
                     <Td className={styles.colMenu}><RowMenu subject={column.title} items={menuFor(column)} /></Td>
                   </Tr>
@@ -1026,7 +1019,7 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                   ...(retryable ? [{ id: 'retry', label: '再送待ちへ戻す', onSelect: () => { setRetryFocusId(delivery.id); if (!open) props.onShowDelivery(delivery.id) } }] : []),
                 ]
                 const who = `${delivery.friendName || '名前未取得'}・${delivery.lineAccountName}`
-                const tone = delivery.status === 'sent' ? 'ok' : delivery.status === 'failed' ? 'danger' : delivery.status === 'pending' || delivery.status === 'processing' ? 'info' : 'off'
+                const tone: StatusBadgeTone = delivery.status === 'sent' ? 'success' : delivery.status === 'failed' ? 'danger' : delivery.status === 'pending' || delivery.status === 'processing' ? 'info' : 'neutral'
                 return (
                   <Fragment key={delivery.id}>
                     <Tr className={styles.row} data-table-layout="columns">
@@ -1039,7 +1032,7 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                       <Td className={styles.colName}><span className={styles.cell} title={delivery.label}>{delivery.label}</span></Td>
                       <Td className={styles.colResult}>
                         <span className={styles.nameStack}>
-                          <Pill tone={tone}>{knownValue(statusLabel, delivery.status, '状態を確認できません')}</Pill>
+                          <StatusBadge tone={tone}>{knownValue(statusLabel, delivery.status, '状態を確認できません')}</StatusBadge>
                           {delivery.unmetReason ? <span className={styles.subDanger} title={delivery.unmetReason}>{delivery.unmetReason}</span> : null}
                         </span>
                       </Td>

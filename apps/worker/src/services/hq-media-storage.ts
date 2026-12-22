@@ -104,5 +104,5 @@ export function rethrowHqMediaStorageError(error: unknown): never {
 /** 競合などで残った書込は、消さずに容量台帳へ保留する。通常の保存予約には使わない。 */
 export async function retainHqMediaObject(db:D1Database,tenantId:string,key:string,size:number):Promise<void> {
   await db.prepare("INSERT OR IGNORE INTO hq_media_storage_reservations(id,tenant_id,r2_key,size_bytes,expires_at,last_error) VALUES(?,?,?,?,?,'PURGE_DEFERRED')")
-    .bind(crypto.randomUUID(),tenantId,key,size,'1970-01-01T00:00:00Z').run();
+    .bind(crypto.randomUUID(),tenantId,key,size,new Date(Date.now()+86_400_000).toISOString()).run();
 }

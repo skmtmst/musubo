@@ -79,7 +79,7 @@ it('電話予約の専用画面も候補と特記事項を別々に保存する'
 it.each(['phone','walk_in'] as const)('閲覧のみは%sでも候補も保存も使えない',async route=>{
   render(<ReservationCreateDialog open accountId="account-1" allergyAccountId="store-account" storeId="store-1" staffRole="viewer" tables={tables} preset={{route}} onClose={()=>{}} />)
   expect(screen.queryByRole('combobox',{name:'アレルギー'})).toBeNull()
-  expect(screen.getByDisplayValue('なし')).toBeTruthy()
+  expect(screen.getByDisplayValue('未設定')).toBeTruthy()
   fireEvent.click(screen.getByRole('button',{name:'予約を入れる',exact:true}))
   expect(mocks.create).not.toHaveBeenCalled()
 })

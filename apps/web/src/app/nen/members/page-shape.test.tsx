@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ settings: vi.fn(), members: vi.fn() }))
 
+vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ status: 'ready', stale: false, data: { style: 'ec', styleSelected: true } }) }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -22,6 +23,7 @@ vi.mock('@/components/shared/page-header', () => ({ default: () => null }))
 vi.mock('@/lib/nen-ranks-api', () => ({ nenRanksApi: api }))
 
 import Page from './page'
+import { ApiError } from '@/lib/api'
 
 const flush = () => act(async () => { await Promise.resolve() })
 
@@ -38,7 +40,17 @@ describe('nen/members の形違い応答', () => {
     api.members.mockResolvedValue({ success: false, error: 'x' })
     render(<Page />)
     await flush()
-    expect(await screen.findByText('会員を読み込めませんでした')).toBeTruthy()
+    expect(await screen.findByText('会員情報を読み込めません')).toBeTruthy()
     expect(screen.queryByText('画面を表示できませんでした')).toBeNull()
   })
+  it('403なら会員一覧を取得せず、データを表示しない', async () => {
+    const forbidden = new ApiError('forbidden')
+    forbidden.status = 403
+    api.settings.mockRejectedValue(forbidden)
+    render(<Page />)
+    expect(await screen.findByText('この機能は使えません')).toBeTruthy()
+    expect(api.members).not.toHaveBeenCalled()
+    expect(screen.queryByRole('tablist')).toBeNull()
+  })
+
 })

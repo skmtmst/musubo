@@ -1,4 +1,5 @@
 'use client'
+import { useRelativeClock } from './use-relative-clock'
 import ChatThreadWindow from '@/components/chats/chat-thread-window';
 import { type ChatStatus } from '@/components/chats/inbox-dropdown';
 import Button from '@/components/shared/button';
@@ -24,6 +25,7 @@ import { canEditFeature } from '@/lib/staff-capability'
 import { lockReason } from '@/components/shared/permission-lock'
 
 export default function InboxConversation({ operators, selectedChatId, selectedThreadId, setSelectedThreadId, showFriendInfo, setShowFriendInfo, loadEmails, deepLinkNotice, clearDeepLink, detailLoading, chatDetail, setSelectedChatId, attentionSaving, handleAttentionUpdate, handleOperatorUpdate, handleStatusUpdate, chatSearch, openChatSearch, inboxAi, selectedAccountId, chatSearchFocusSeq, chatSearchFilling, messagesScrollRef, messagesHasMore, loadingOlderMessages, loadOlderMessages, chatSearchTarget, setQuotedMessage, textareaRef, tokenNames, staffRole, setCorrectingId, setMessageContent, unseenIncoming, setUnseenIncoming, dropOver, setDropOver, handlePickAttachment, chatPollStalled, setChatPollRetryKey, setShowTemplatePicker, showComposerOptions, setShowComposerOptions, showMemoEditor, setShowMemoEditor, sendMode, setSendMode, memoPopoverRef, memoDraft, setMemoDraft, memoError, memoConflictNotes, closeMemoEditor, handleSaveMemo, memoSaving, quotedMessage, pendingImage, setImagePreviewOpen, pendingImageMeta, imageInputRef, imageUploading, clearPendingImage, pendingAttachment, sending, scheduling, clearPendingAttachment, retryAttachment, messageContent, handleKeyDown, isComposingRef, messageOverLimit, messageLength, imageError, senderId, setSenderId, setShowSchedulePanel, showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput, handleScheduleSend, error, scheduledSendsFailed, loadScheduledSends, handleReschedule, handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack, imagePreviewOpen, sendError, pendingMessages, quickCountsNow, statusCountsNow, slaEnabled, overdueTotal, chats, emailItems, hasMoreChats = false, hasMoreEmails = false, onOpenAttentionTarget, unconfiguredChannel = null, onOpenChannelSettings }: Props) {
+  const clock = useRelativeClock()
   const messages = useMemo(() => pendingMessages?.length ? [...(chatDetail?.messages ?? []), ...pendingMessages] : (chatDetail?.messages ?? []), [chatDetail?.messages, pendingMessages])
   return (<InboxConversationPane data-inbox-v4="talk-pane" selected={Boolean(selectedChatId || selectedThreadId)}>
     {unconfiguredChannel ? (
@@ -85,7 +87,7 @@ export default function InboxConversation({ operators, selectedChatId, selectedT
           <ConversationHead
             name={chatDetail.friendName}
             pictureUrl={chatDetail.friendPictureUrl}
-            sub={`${chatDetail.friendRealName ? `${chatDetail.friendRealName}・` : ''}LINE・${formatListRecent(chatDetail.lastMessageAt)}`}
+            sub={`${chatDetail.friendRealName ? `${chatDetail.friendRealName}・` : ''}LINE・${formatListRecent(chatDetail.lastMessageAt, { now: clock })}`}
             subTitle={`${chatDetail.friendRealName ? `${chatDetail.friendRealName}・` : ''}LINE・最終受信 ${formatInboxDatetime(chatDetail.lastMessageAt)}`}
             onBack={() => setSelectedChatId(null)}
             attention={{ on: Boolean(chatDetail.isAttention), saving: attentionSaving, disabled: !staffRole, lockedReason: staffRole ? lockReason(canEditFeature('/friends', staffRole)) : undefined, onToggle: () => void handleAttentionUpdate() }}

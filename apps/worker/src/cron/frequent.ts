@@ -66,6 +66,7 @@ export async function runFrequentHeavyJobs(
       const {drainStripeTestReceipts}=await import('../features/booking/stripe-test/index.js');await drainStripeTestReceipts(env.DB);
       if(env.RESTAURANT_TEST_ENABLED==='true'){const {recoverRestaurantPayments}=await import('../features/restaurant-payment/index.js');await recoverRestaurantPayments(env.DB,env);}
     }}]:[]),
+    {name:'inbox assignment jobs',run:async()=>{const pending=await env.DB.prepare("SELECT 1 FROM inbox_assignment_jobs WHERE status='pending' OR (status='running' AND lease_until<=?) LIMIT 1").bind(Date.now()).first();if(pending&&Math.floor(event.scheduledTime/60000)%2===0){const {processInboxAssignmentJobs}=await import('../services/inbox-assignment-jobs.js');await processInboxAssignmentJobs(env.DB);}else{const {processInboxOpeningAssignments}=await import('../services/inbox-assignment-opening.js');await processInboxOpeningAssignments(env.DB,new Date(event.scheduledTime));}}},
     {name:'customer workflow redaction',run:async()=>{const {redactCustomerWorkflows}=await import('../services/customer-workflow-redaction.js');await redactCustomerWorkflows(env.DB,event.scheduledTime);}},
     {name:'operator push digest',run:async()=>{await sweepOperatorPush(env.DB,env,new Date(event.scheduledTime));await retryOperatorPush(env.DB,env,new Date(event.scheduledTime));}},
     {name:'makeup credit expiry',run:()=>expireMakeup(env.DB,new Date(event.scheduledTime))},

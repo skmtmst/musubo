@@ -12,12 +12,13 @@ export function placeBroadcastTemplate(bubble: BroadcastBubble, { index, bubbles
 }) {
   if (index !== null && bubbles[index]) {
     updateBubble(index, { ...bubble, id: bubbles[index].id }, false)
-    return
+    return true
   }
   const empty = bubbles.length === 1 && bubbles[0]?.type === 'text' && !String(bubbles[0].content.text ?? '').trim()
   if (!empty && bubbles.length >= MAX_BUBBLES) {
     setError(`メッセージは${MAX_BUBBLES}通までです。追加する前に、不要なメッセージを削除してください。`)
-    return
+    return false
   }
   setBubbles(items => empty ? [bubble] : [...items, bubble])
+  return true
 }
