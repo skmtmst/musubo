@@ -714,7 +714,8 @@
     "826_booking_stripe_test_foundation.sql",
     "829_restaurant_reservation_payments.sql",
     "830_inbox_response_samples.sql",
-    "831_restaurant_media_tenant.sql"
+    "831_restaurant_media_tenant.sql",
+    "835_restaurant_inventory_window_notices.sql"
   ],
-  "migrationCount": 715
+  "migrationCount": 716
 }
