@@ -1,10 +1,10 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error JS CLI
-import { previewData, validatePreviewSql, validatePreviewResults } from './d1-data-preview.mjs'
+import { d1PreviewArgs, previewData, validatePreviewSql, validatePreviewResults } from './d1-data-preview.mjs'
 
 const sql = readFileSync('scripts/verification/832_restaurant-scope-items-preview.sql', 'utf8')
 const dirs: string[] = []
@@ -21,12 +21,12 @@ afterEach(() => dirs.splice(0).forEach(dir => rmSync(dir, { recursive: true, for
 const safe = () => [{ target_staff_count: 1, target_row_count: 1 }]
 
 describe('D1 data preview', () => {
-  it.each(['INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'CREATE', 'DROP', 'ALTER', 'ATTACH', 'PRAGMA', 'DETACH', 'VACUUM', 'REINDEX', 'ANALYZE', 'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE'])('rejects %s before a D1 request', keyword => {
+  it.each(['INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'CREATE', 'DROP', 'ALTER', 'ATTACH', 'PRAGMA', 'DETACH', 'VACUUM', 'REINDEX', 'ANALYZE', 'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'RETURNING'])('rejects %s before a D1 request', keyword => {
     const execute = vi.fn(safe)
     expect(() => previewData({ ...fixture(`WITH x AS (SELECT 1) ${keyword} anything`), execute })).toThrow()
     expect(execute).not.toHaveBeenCalled()
   })
-  it.each(['SELECT 1; DELETE FROM staff_members', 'WITH x AS (DELETE FROM staff_members RETURNING *) SELECT * FROM x', 'SELECT load_extension(1)', 'SELECT writefile(1, 2)', 'SELECT "UPDATE"', 'SELECT 1; SELECT 2', 'SELECT 1 /* unterminated', "SELECT 'unterminated", 'EXPLAIN SELECT 1'])('rejects unsafe or unsupported syntax: %s', query => {
+  it.each(['SELECT 1; DELETE FROM staff_members', 'WITH x AS (DELETE FROM staff_members RETURNING *) SELECT * FROM x', 'SELECT load_extension(1)', 'SELECT writefile(1, 2)', 'SELECT "UPDATE"', 'SELECT 1; SELECT 2', 'SELECT 1 /* unterminated', "SELECT 'unterminated", 'EXPLAIN SELECT 1', 'SELECT 1 RETURNING 1'])('rejects unsafe or unsupported syntax: %s', query => {
     expect(() => validatePreviewSql(query)).toThrow()
   })
   it('accepts comments, escaped literals and the supported SELECT/WITH query', () => {
@@ -94,13 +94,73 @@ print(json.dumps(rows))
     expect(example.after_edit).toEqual(['/restaurant-test/reservations'])
     expect(example.after_view).toEqual(['/restaurant-test/inventory', '/restaurant-test/menu', '/restaurant-test/tables'])
   })
-  it.each(['good', 'personal', 'error', 'invalid', 'changed'])('CLI captures remote output and publishes only validated summaries (%s)', scenario => {
+  it('executes the original comment-prefixed 832 SQL with real local wrangler', () => {
+    const options = fixture()
+    const config = join(options.root, 'wrangler.toml')
+    const seed = join(options.root, 'seed.sql')
+    const state = join(options.root, 'state')
+    writeFileSync(config, `name = "d1-preview-test"
+compatibility_date = "2026-01-01"
+[[d1_databases]]
+binding = "DB"
+database_name = "nen-line-stg"
+database_id = "00000000-0000-0000-0000-000000000000"
+`)
+    writeFileSync(seed, `
+CREATE TABLE staff_members(id TEXT, name TEXT, email TEXT, phone TEXT, role TEXT, role_bundle TEXT, access_level TEXT, permission_keys TEXT, view_permission_keys TEXT);
+INSERT INTO staff_members VALUES ('fixture-viewer','PRIVATE','PRIVATE','PRIVATE','staff','view_only','read_only','[]','[]');
+INSERT INTO staff_members VALUES ('fixture-owner','PRIVATE','PRIVATE','PRIVATE','owner','operations','full','[]','[]');
+INSERT INTO staff_members VALUES ('fixture-admin','PRIVATE','PRIVATE','PRIVATE','admin','operations','full','[]','[]');
+INSERT INTO staff_members VALUES ('fixture-unclassified','PRIVATE','PRIVATE','PRIVATE','staff',NULL,'full','[]','[]');
+`)
+    const wrangler = resolve('node_modules/wrangler/bin/wrangler.js')
+    const run = (args: string[]) => {
+      expect(args).toContain('--local')
+      expect(args).not.toContain('--remote')
+      return spawnSync(process.execPath, [wrangler, ...args, '--config', config, '--persist-to', state], {
+        cwd: options.root, encoding: 'utf8', timeout: 30_000,
+        // Keep real credentials/config out of this strictly local integration test.
+        env: { PATH: process.env.PATH, TMPDIR: tmpdir(), HOME: options.root, XDG_CONFIG_HOME: options.root, WRANGLER_SEND_METRICS: 'false', CI: 'true' },
+      })
+    }
+    const seeded = run(['d1', 'execute', 'nen-line-stg', '--local', '--file', seed, '--json'])
+    expect(seeded.status, seeded.stderr).toBe(0)
+    const snapshot = () => {
+      const result = run(['d1', 'execute', 'nen-line-stg', '--local', '--command=SELECT role, role_bundle, access_level, permission_keys, view_permission_keys FROM staff_members ORDER BY id', '--json'])
+      expect(result.status, result.stderr).toBe(0)
+      return JSON.parse(result.stdout)[0].results
+    }
+    const before = snapshot()
+    const execute = (database: string, query: string) => {
+      // Use the same argv builder as production, changing only the execution target.
+      const args = d1PreviewArgs(database, query).slice(1).map((arg: string) => arg === '--remote' ? '--local' : arg)
+      const result = run(args)
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stdout).not.toContain('PRIVATE')
+      const body = JSON.parse(result.stdout)
+      expect(body[0].success).toBe(true)
+      expect(body[0].meta.changes ?? 0).toBe(0)
+      expect(body[0].meta.changed_db).not.toBe(true)
+      return body[0].results
+    }
+    const rows = previewData({ ...options, execute })
+    expect(snapshot()).toEqual(before)
+    expect(rows[0].target_staff_count).toBe(1)
+    expect(rows[0].target_row_count).toBe(1)
+    expect(JSON.parse(rows[0].counts_by_role)).toEqual([{ role_bundle: 'view_only', access_level: 'read_only', eligible_count: 1, target_count: 1 }])
+    const example = JSON.parse(rows[0].anonymous_examples)[0]
+    expect(example.before_view).toEqual([])
+    expect(example.after_edit).toEqual([])
+    expect(example.after_view).toHaveLength(6)
+    expect(example.will_change).toBe(1)
+  }, 90_000)
+  it.each(['good', 'personal', 'error', 'invalid', 'changed', 'changed-db'])('CLI captures remote output and publishes only validated summaries (%s)', scenario => {
     const options = fixture()
     const summary = join(options.root, 'summary.md')
     const stub = join(options.root, 'npx')
     writeFileSync(stub, `#!/usr/bin/env node
 if (${JSON.stringify(scenario)} === 'error') { console.error('PRIVATE'); process.exit(1); }
-console.log(${JSON.stringify(scenario)} === 'invalid' ? 'PRIVATE' : JSON.stringify([{ success: true, meta: { changes: ${scenario === 'changed' ? 1 : 0} }, results: [${JSON.stringify(scenario === 'personal' ? { ...safe()[0], email: 'PRIVATE' } : safe()[0])}] }]));
+console.log(${JSON.stringify(scenario)} === 'invalid' ? 'PRIVATE' : JSON.stringify([{ success: true, meta: { changes: ${scenario === 'changed' ? 1 : 0}, changed_db: ${scenario === 'changed-db'} }, results: [${JSON.stringify(scenario === 'personal' ? { ...safe()[0], email: 'PRIVATE' } : safe()[0])}] }]));
 `, { mode: 0o755 })
     const result = spawnSync(process.execPath, [join(process.cwd(), 'scripts/deploy/d1-data-preview.mjs')], {
       cwd: options.root, encoding: 'utf8', env: { PATH: `${options.root}:${process.env.PATH}`, PREVIEW_ENVIRONMENT: 'staging', DB_NAME: 'nen-line-stg', TARGET_MIGRATION: options.migration, GITHUB_STEP_SUMMARY: summary },
@@ -108,5 +168,6 @@ console.log(${JSON.stringify(scenario)} === 'invalid' ? 'PRIVATE' : JSON.stringi
     expect(result.status).toBe(scenario === 'good' ? 0 : 1)
     expect(result.stdout + result.stderr).not.toContain('PRIVATE')
     if (scenario === 'good') expect(readFileSync(summary, 'utf8')).toContain('変更予定人数: 1 人 / 変更予定行数: 1 行')
+    else expect(existsSync(summary)).toBe(false)
   })
 })

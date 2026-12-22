@@ -7,7 +7,7 @@ const columns = new Set([...countColumns, 'counts_by_role', 'anonymous_examples'
 const bundles = new Set(['operations', 'reception', 'view_only', null])
 const accessLevels = new Set(['full', 'read_only'])
 const scopeKeys = new Set(['reservations', 'inventory', 'google', 'menu', 'tables', 'line-followup'].map(key => `/restaurant-test/${key}`))
-const forbidden = /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|ANALYZE|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i
+const forbidden = /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|ANALYZE|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|RETURNING)\b/i
 const functions = new Set(['values', 'select', 'from', 'where', 'and', 'or', 'not', 'when', 'then', 'else', 'on', 'having', 'distinct', 'as', 'in', 'exists', 'defaults', 'count', 'sum', 'coalesce', 'json_valid', 'json_type', 'json_each', 'json_group_array', 'json_object', 'json'])
 
 // Fail closed: lex the entire input, never remove comments with a regex that can
@@ -97,13 +97,17 @@ export function previewData({ environment, database, migration, root = '.', exec
   return validatePreviewResults(execute(database, sql))
 }
 
+export function d1PreviewArgs(database, sql) {
+  return ['wrangler', 'd1', 'execute', database, '--remote', `--command=${sql}`, '--json']
+}
+
 function executeD1(database, sql) {
   // Capture both streams. Neither the SQL response nor remote error text is logged.
-  const result = spawnSync('npx', ['wrangler', 'd1', 'execute', database, '--remote', '--command', sql, '--json'], { encoding: 'utf8', maxBuffer: 1024 * 1024 })
+  const result = spawnSync('npx', d1PreviewArgs(database, sql), { encoding: 'utf8', maxBuffer: 1024 * 1024 })
   if (result.error || result.status !== 0) throw new Error('検証 D1 の読み取りに失敗しました（件数は不明）')
   let body
   try { body = JSON.parse(result.stdout) } catch { throw new Error('検証 D1 の応答が不正です') }
-  if (!Array.isArray(body) || body.length !== 1 || body[0]?.success !== true || (body[0]?.meta?.changes ?? 0) !== 0) throw new Error('検証 D1 の応答が不正です')
+  if (!Array.isArray(body) || body.length !== 1 || body[0]?.success !== true || (body[0]?.meta?.changes ?? 0) !== 0 || body[0]?.meta?.changed_db === true) throw new Error('検証 D1 の応答が不正です')
   return body[0].results
 }
 
