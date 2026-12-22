@@ -441,10 +441,8 @@ describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現
     expect(commonSender.mock.calls[0]?.[2]).toBe('U-w');
   });
 
-  // 【未修正・migration 待ち】REVIEW-WAITLIST 要修正3。DB の重なり検査（rt_waitlist_reservation_insert / _update）は
-  // 未配席（table_id NULL）の予約を、同じ時間の仮押さえ中の待ちが1組でもあれば卓の空きに関係なく断る。
-  // 直すには trigger の作り替え（migration）が要るので、今は「断られる」ことを test.fails で記録する。直したら test に戻す。
-  test.fails('卓の自動割り当てがオフの店で仮押さえ中の待ちがいても、空き卓があれば未配席の予約を受け付ける', async () => {
+  // REVIEW-WAITLIST 要修正3（migration 834）。仮押さえ中の待ちがいても、空き卓があれば卓未定の予約を通す。
+  test('卓の自動割り当てがオフの店で仮押さえ中の待ちがいても、空き卓があれば未配席の予約を受け付ける', async () => {
     await seedFullSlotWithLineWaiter();
     testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('auto','account-9','restaurant.table_auto_assignment:store-s',?)").run(JSON.stringify({ version: 1, data: { enabled: false } }));
     expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
