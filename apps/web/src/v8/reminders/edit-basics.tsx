@@ -17,7 +17,6 @@ import { useCallback,useState } from 'react'
 import {
 ReminderBasicsFormV8,
 basicsBaseSummary,
-reminderTemplatesV8,
 type BasicsValue,
 type ReminderTemplateV8
 } from './basics-form'
@@ -49,7 +48,8 @@ export function BasicsStageV8({
   onSaveDraft: (value: BasicsValue) => void
   onCancel: () => void
 }) {
-  const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null)
+  const [appliedTemplate, setAppliedTemplate] = useState<ReminderTemplateV8 | null>(null)
+  const appliedTemplateId = appliedTemplate?.id ?? null
   const [pendingTemplate, setPendingTemplate] = useState<ReminderTemplateV8 | null>(null)
   const [pendingFieldMatch, setPendingFieldMatch] = useState<string | null>(null)
   const [dateFields, setDateFields] = useState<FriendField[]>([])
@@ -70,7 +70,6 @@ export function BasicsStageV8({
   // 編集中の下書きは基準日の未選択を許す。保存に必須の名前だけを案Aで案内する。
   const saveMissingInput = { reason: missingInputsReason([{ label: 'リマインダ名', value: value.name }]),
     onPress: () => { missingFields.apply({ name: !value.name.trim() ? 'リマインダ名を入力してください' : null }) } }
-  const appliedTemplate = reminderTemplatesV8.find((template) => template.id === appliedTemplateId) ?? null
 
   function requestTemplate(template: ReminderTemplateV8) {
     if (busy) return
@@ -84,7 +83,7 @@ export function BasicsStageV8({
   }
 
   function applyTemplate(template: ReminderTemplateV8) {
-    setAppliedTemplateId(template.id)
+    setAppliedTemplate(template)
     onTemplate(template)
     onChange({
       ...value,
@@ -97,7 +96,7 @@ export function BasicsStageV8({
   }
 
   function handleChange(next: BasicsValue) {
-    if (appliedTemplate && appliedTemplate.triggerType !== next.triggerType) setAppliedTemplateId(null)
+    if (appliedTemplate && appliedTemplate.triggerType !== next.triggerType) setAppliedTemplate(null)
     if (next.triggerType !== 'friend_field') setPendingFieldMatch(null)
     onChange(next)
   }
