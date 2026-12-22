@@ -1,4 +1,5 @@
 'use client'
+import { richMenuDisplayName } from '@/lib/rich-menu-display-name'
 import { asArray } from './friend-detail-shape'
 import { PrepayBadgeV8 } from '@/v8/booking/index'
 import Button from '@/components/shared/button'
@@ -381,12 +382,8 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
         <CustomerInfoEmpty>未設定</CustomerInfoEmpty>
       ) : (
         <div className="flex items-center gap-2 flex-wrap">
-          <span className={customerPanelStyles.value}>{richMenu.name ?? '（名前なし）'}</span>
-          {richMenu.isDefault && (
-            <span className="px-1.5 py-0 rounded-mini text-nano font-medium bg-shell text-ink-faint">
-              デフォルト
-            </span>
-          )}
+          {/* 内部の番号（lhm:…・UUID）は出さず、運用者に分かる名前で出す。 */}
+          <span className={customerPanelStyles.value} title={richMenuDisplayName(richMenu)}>{richMenuDisplayName(richMenu)}</span>
         </div>
       )}
     </div>

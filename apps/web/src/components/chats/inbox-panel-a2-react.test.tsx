@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   metadata: {} as Record<string, unknown>,
   friendTags: [{ id: 'tag-a', name: '未契約', color: '#8B938D' }] as Array<{ id: string; name: string; color: string }>,
   mileageDisabled: false,
+  richMenu: { id: null, name: null, isDefault: true } as { id: string | null; name: string | null; isDefault: boolean },
   tags: [] as Array<{ id: string; name: string; color: string }>,
   update: vi.fn(),
   addTag: vi.fn(),
@@ -47,7 +48,7 @@ vi.mock('@/lib/api', async () => {
         mileage: () => mocks.mileageDisabled
           ? Promise.reject(Object.assign(new actual.ApiError('disabled', 403), { status: 403, code: 'FEATURE_DISABLED', featureId: 'mileage' }))
           : ok({ summary: { programName: 'm', available: 0, pending: 0 }, history: [] }),
-        richMenu: () => ok({ id: null, name: null, isDefault: true }),
+        richMenu: () => ok(mocks.richMenu),
         upcoming: () => ok({ nextBooking: null, nextAutoDelivery: null }),
         addTag: mocks.addTag,
         removeTag: mocks.removeTag,
@@ -317,6 +318,22 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
   it('アカウントが分からないときは前払いのみの印を出さない', async () => {
     await renderPanel('')
     expect(screen.queryByTestId('prepay')).toBeNull()
+  })
+
+  it('リッチメニューの欄に内部の番号（lhm:…）を出さず、運用者に分かる名前で出す', async () => {
+    mocks.richMenu = { id: 'richmenu-0123456789abcdef0123456789abcdef', name: 'lhm:1fc937fa-c84e-4d59-aa71-fb8a2b3c4d5e:0a1b2c3d-1111-2222-3333-444455556666', isDefault: false }
+    try {
+      await act(async () => {
+        root.render(<FriendInfoSidebar friendId="friend-menu" chatId="friend-menu" accountId="account-a" revision={1} chatStatus={{ status: 'unread', notes: '' }} operators={[]} operatorId={null} />)
+      })
+      await eventually(() => {
+        const section = host.querySelector('[data-customer-info-panel] section[aria-label="リッチメニュー"]')
+        expect(section?.textContent).toContain('名前のないメニュー')
+        expect(section?.textContent).not.toContain('lhm:')
+      })
+    } finally {
+      mocks.richMenu = { id: null, name: null, isDefault: true }
+    }
   })
 
   it('タグ・マイル・リッチメニュー・メモ・対応の空の値に共通の空値印を付け、斜体にしない', async () => {

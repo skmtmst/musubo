@@ -1,5 +1,6 @@
 'use client'
 
+import { richMenuDisplayName } from '@/lib/rich-menu-display-name'
 import { useEffect, useRef, useState } from 'react'
 import StatusBadge from '@/components/shared/status-badge'
 import {
@@ -243,9 +244,9 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
           <button type="button" className={styles.retry} onClick={() => void data.loadRichMenu()}>もう一度読み込む</button>
         </p>
       ) : (
-        <p className={styles.value} title={richMenu?.name ?? undefined}>
+        <p className={styles.value} title={richMenuStatus === 'ready' ? richMenuDisplayName(richMenu) : undefined}>
           {richMenuStatus === 'ready'
-            ? <>{richMenu?.name ?? '既定のメニュー'}{richMenu?.isDefault ? <span className={styles.faint}>（全員に出しているもの）</span> : null}</>
+            ? richMenuDisplayName(richMenu)
             : emptyValue('unknown')}
         </p>
       )}</> },

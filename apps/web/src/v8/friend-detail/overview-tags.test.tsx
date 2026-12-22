@@ -30,9 +30,9 @@ function deferred<T>() {
   return { promise, resolve }
 }
 const tags = [{ id: 'old', name: '既存タグ', color: '#008000' }, { id: 'new', name: '追加タグ', color: '#008000' }]
-function rail(friendId: string, loadFriend: () => Promise<void>, canEdit = true) {
+function rail(friendId: string, loadFriend: () => Promise<void>, canEdit = true, richMenu: { id: string | null; name: string | null; isDefault: boolean } | null = null) {
   const friend = { id: friendId, displayName: friendId, tags: [tags[0]], formSubmissions: [] } as unknown as FriendDetail
-  const data = { loadFriend, loadFields: vi.fn(), fieldsStatus: 'ready', hiddenPersonalCount: 0, historyStatus: 'ready', historyItems: [], mileageStatus: 'ready', richMenuStatus: 'ready' } as unknown as FriendDetailState
+  const data = { loadFriend, loadFields: vi.fn(), fieldsStatus: 'ready', hiddenPersonalCount: 0, historyStatus: 'ready', historyItems: [], mileageStatus: 'ready', richMenuStatus: 'ready', richMenu } as unknown as FriendDetailState
   const perms: FriendDetailPermissions = { manage: canEdit, editSupport: canEdit, saveFields: canEdit, canEditField: () => canEdit, viewOnly: !canEdit }
   return <FriendSummaryRail friend={friend} friendId={friendId} data={data} perms={perms} fields={[]} values={{}} realName={friendId} onEditSupport={vi.fn()} />
 }
@@ -198,6 +198,16 @@ describe('タグ編集の権限と保存後の対象', () => {
 describe('要点の行の文字操作', () => {
   afterEach(() => { cleanup(); verifiedStaffRole(null) })
 
+  it('リッチメニューの欄に内部の番号（lhm:…）を出さず、運用者に分かる名前で出す', () => {
+    render(rail('A', vi.fn(async () => {}), true, { id: 'richmenu-0123456789abcdef0123456789abcdef', name: 'lhm:1fc937fa-c84e-4d59-aa71-fb8a2b3c4d5e:0a1b2c3d-1111-2222-3333-444455556666', isDefault: false }))
+    const region = screen.getByRole('region', { name: 'リッチメニュー' })
+    expect(region.textContent).not.toContain('lhm:')
+    expect(region.textContent).toContain('名前のないメニュー')
+  })
+  it('全員に出しているメニューは「みんなと同じ（名前）」', () => {
+    render(rail('A', vi.fn(async () => {}), true, { id: 'richmenu-1', name: '通常メニュー', isDefault: true }))
+    expect(screen.getByRole('region', { name: 'リッチメニュー' }).textContent).toContain('みんなと同じ（通常メニュー）')
+  })
   it('リッチメニューの変更を共通の文字操作として同じ行き先へ残す', () => {
     verifiedStaffRole('owner')
     render(rail('A', vi.fn(async () => {})))

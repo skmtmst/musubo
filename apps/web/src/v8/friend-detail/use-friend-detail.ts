@@ -64,7 +64,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
   const [mileageInsights, setMileageInsights] = useState<MileageSelfInsights | null>(null)
   const [mileageConnections, setMileageConnections] = useState<MileageConnectedAccount[]>([])
   const [mileageStatus, setMileageStatus] = useState<MileageStatus>('idle')
-  const [richMenu, setRichMenu] = useState<{ name: string | null; isDefault: boolean } | null>(null)
+  const [richMenu, setRichMenu] = useState<{ id: string | null; name: string | null; isDefault: boolean } | null>(null)
   const [richMenuStatus, setRichMenuStatus] = useState<PanelStatus>('idle')
 
   const [historyItems, setHistoryItems] = useState<FriendTimelineItem[]>([])
