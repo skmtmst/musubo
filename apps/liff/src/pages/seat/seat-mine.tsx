@@ -20,6 +20,7 @@ export default function SeatMine({
   timeZone,
   cancelDeadlineMinutesBefore,
   loading = false,
+  refreshFailed = false,
   error,
   onRetry,
   onChange,
@@ -29,6 +30,7 @@ export default function SeatMine({
   timeZone: string;
   cancelDeadlineMinutesBefore: number;
   loading?: boolean;
+  refreshFailed?: boolean;
   error: string | null;
   onRetry?: () => void;
   onChange: (b: RestaurantCustomerBooking) => void;
@@ -80,6 +82,16 @@ export default function SeatMine({
           </section>
         );
       })}
+      {!error && refreshFailed && (
+        <div role="alert" className="space-y-2 rounded-(--liff-radius) bg-liff-chip px-3.5 py-3">
+          <p className="text-xs leading-[18px] text-liff-sub">最新の一覧を読み込めませんでした。</p>
+          {onRetry && (
+            <Button variant="compact-secondary" busy={loading} onClick={onRetry}>
+              {loading ? '読み込んでいます…' : 'もう一度読み込む'}
+            </Button>
+          )}
+        </div>
+      )}
       {error && (
         <div className="space-y-2.5">
           <p role="alert" className="text-[13px] leading-6 text-danger">

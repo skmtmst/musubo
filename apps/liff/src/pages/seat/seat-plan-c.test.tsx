@@ -155,11 +155,17 @@ describe('案C：お客さまの飲食店予約の時刻選びと空いたら知
     expect(screen.getByRole('button', { name: /ほかの時刻が空いたら知らせる/ })).toBeTruthy();
     expect(screen.getByText(/12\/23（水）は定休日.*のため選べません/).className).toContain('sr-only');
 
+    fireEvent.click(screen.getByRole('radio', { name: '21:00 空きあり' }));
+    expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', false);
+
     fireEvent.click(lunchTab);
     expect(lunchTab.getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('radiogroup', { name: '時刻' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', true);
 
     fireEvent.click(dinnerTab);
+    expect(screen.getByRole('radio', { name: '21:00 空きあり' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', true);
     fireEvent.click(screen.getByRole('radio', { name: '21:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByText('ご予約の内容');
@@ -381,5 +387,65 @@ describe('案C：お客さまの飲食店予約の時刻選びと空いたら知
     expect(within(dialog).queryByRole('button', { name: 'すべての時刻を見る' })).toBeNull();
     expect(within(dialog).queryByText('ランチ')).toBeNull();
     expect(within(dialog).queryByText('ディナー')).toBeNull();
+  });
+
+  it('まとめ登録の一部が失敗しても全件を試して時刻ごとに結果を出し、登録できた分を反映し、同ティック再入の二度押しも防ぐ', async () => {
+    vi.mocked(seat.availability).mockImplementation(async (_store, date, guestCount) => ({
+      success: true,
+      data: {
+        storeId: 'st',
+        date,
+        guestCount,
+        slots: [
+          makeSlot(date, '18:00', false, 'dinner'),
+          makeSlot(date, '18:30', false, 'dinner'),
+          makeSlot(date, '19:00', false, 'dinner'),
+        ],
+        unavailableReason: 'full',
+        cancelDeadlineMinutesBefore: 120,
+        cutoffMinutesBefore: 60,
+      },
+    }));
+
+    let resolveFirst!: (v: { id: string }) => void;
+    vi.mocked(api.registerSeatWaitlist)
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+      .mockRejectedValueOnce(Object.assign(new Error('API 409'), { status: 409, body: { error: 'slot_not_full' } }))
+      .mockResolvedValueOnce({ id: 'wait-1900' });
+
+    open('/restaurant/reserve/tok?guestCount=4&date=2026-12-28');
+    fireEvent.click(await screen.findByRole('button', { name: '空いたら知らせてもらう' }));
+    const dialog = await screen.findByRole('dialog', { name: '空いたら知らせる' });
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: '18:00' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '18:30' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '19:00' }));
+
+    const submitBtn = within(dialog).getByRole('button', { name: '3件を登録する' });
+    let reentered = false;
+    submitBtn.addEventListener('click', () => {
+      if (!reentered) {
+        reentered = true;
+        submitBtn.click();
+      }
+    });
+    fireEvent.click(submitBtn);
+    expect(api.registerSeatWaitlist).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFirst({ id: 'wait-1800' });
+    });
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(api.registerSeatWaitlist).toHaveBeenCalledTimes(3);
+    expect(alert.textContent).toContain('18:00・19:00 は登録しました。');
+    expect(alert.textContent).toContain('18:30 は登録できませんでした');
+    expect(alert.textContent).not.toContain('変更できませんでした');
+    expect(within(dialog).getByText('18:00（4名）')).toBeTruthy();
+    expect(within(dialog).getByText('19:00（4名）')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: '18:00' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: '19:00' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: '18:30' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(dialog).getByRole('button', { name: '1件を登録する' })).toBeTruthy();
   });
 });

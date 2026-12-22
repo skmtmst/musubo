@@ -126,6 +126,7 @@ export default function SeatReserve() {
   const [result, setResult] = useState<{ booking: RestaurantCustomerBooking; changed: boolean } | null>(null);
   const [mine, setMine] = useState<RestaurantCustomerBooking[]>([]);
   const [mineLoading, setMineLoading] = useState(false);
+  const [mineRefreshFailed, setMineRefreshFailed] = useState(false);
   const mineLoadingRef = useRef(false);
   const mineReloadGenRef = useRef(0);
   const cancelledRowsRef = useRef<Map<string, RestaurantCustomerBooking>>(new Map());
@@ -223,6 +224,7 @@ export default function SeatReserve() {
     }
     merged.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     setMine(merged);
+    setMineRefreshFailed(false);
   }, []);
 
   const loadMine = useCallback(async (s: Store) => {
@@ -318,7 +320,7 @@ export default function SeatReserve() {
     if (days[d] === undefined || days[d] === 'error') void fetchDay(store, d, guestCount, generation.current);
   }
 
-  function pickTime(s: string) {
+  function pickTime(s: string | null) {
     if (busy) return;
     setStartsAt(s);
     setError(null);
@@ -529,6 +531,7 @@ export default function SeatReserve() {
     if (!store || mineLoadingRef.current) return;
     cancelledRowsRef.current.clear();
     setMine([]);
+    setMineRefreshFailed(false);
     setError(null);
     mineLoadingRef.current = true;
     setMineLoading(true);
@@ -547,13 +550,15 @@ export default function SeatReserve() {
   async function retryMine() {
     if (!store || mineLoadingRef.current) return;
     setError(null);
+    setMineRefreshFailed(false);
     mineLoadingRef.current = true;
     setMineLoading(true);
     try {
       await loadMine(store);
     } catch (e) {
       logFailure('seat-mine', e);
-      setError('ご予約を読み込めませんでした。電波のよいところで、もう一度お試しください。');
+      if (mine.length > 0) setMineRefreshFailed(true);
+      else setError('ご予約を読み込めませんでした。電波のよいところで、もう一度お試しください。');
     } finally {
       mineLoadingRef.current = false;
       setMineLoading(false);
@@ -582,10 +587,10 @@ export default function SeatReserve() {
   async function doCancel() {
     if (!store || !cancelling || busyRef.current) return;
     const targetBooking = cancelling;
-    const previousMine = mine;
     busyRef.current = true;
     setBusy(true);
     setError(null);
+    setMineRefreshFailed(false);
     let cancelledRow: RestaurantCustomerBooking;
     try {
       const res = await restaurantBookingApi.cancel(targetBooking.id, targetBooking.version);
@@ -612,15 +617,14 @@ export default function SeatReserve() {
       (e) => {
         if (gen !== mineReloadGenRef.current) return;
         logFailure('seat-mine', e);
-        cancelledRowsRef.current.delete(targetBooking.id);
-        setMine(previousMine);
-        setError('ご予約の一覧を更新できませんでした。電波のよいところで、もう一度読み込んでください。');
+        setMineRefreshFailed(true);
       },
     );
   }
 
   function newBooking() {
     cancelledRowsRef.current.clear();
+    setMineRefreshFailed(false);
     courseRef.current=null;
     setCourseId(null);
     setNote('');
@@ -829,6 +833,7 @@ export default function SeatReserve() {
               timeZone={store.timezone}
               cancelDeadlineMinutesBefore={minutes}
               loading={mineLoading}
+              refreshFailed={mineRefreshFailed}
               error={error}
               onRetry={() => void retryMine()}
               onChange={startChange}

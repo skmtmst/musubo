@@ -169,12 +169,13 @@ describe('席の予約の待ち表示と体感速度', () => {
     expect(screen.getByRole('region', { name: '10月9日（金）19:00のご予約' }).textContent).toContain('4名・予約済み');
   });
 
-  it('取り消し後の裏の一覧読み直しに失敗したら、一覧を元に戻して知らせる', async () => {
+  it('取り消し後の裏の一覧読み直しに失敗しても、取り消し済みのまま保って読み直しを案内する', async () => {
     const first = booking({ id: 'bk-1' });
     const reloadDeferred = deferred<{ success: true; data: RestaurantCustomerBooking[] }>();
     vi.mocked(seat.mine)
       .mockResolvedValueOnce({ success: true, data: [first] })
-      .mockReturnValueOnce(reloadDeferred.promise);
+      .mockReturnValueOnce(reloadDeferred.promise)
+      .mockResolvedValueOnce({ success: true, data: [{ ...first, status: 'cancelled' }] });
     vi.mocked(seat.cancel).mockResolvedValueOnce({ success: true, data: { ...first, status: 'cancelled' } });
 
     open('/restaurant/reserve/tok?view=mine');
@@ -189,9 +190,80 @@ describe('席の予約の待ち表示と体感速度', () => {
       reloadDeferred.reject(new Error('offline'));
       await reloadDeferred.promise.catch(() => undefined);
     });
-    expect(screen.getByRole('region', { name: '10月8日（木）19:00のご予約' }).textContent).toContain('2名・予約済み');
-    expect(screen.getByRole('alert').textContent).toContain('もう一度読み込んで');
-    expect(screen.getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy();
+    const keptCard = screen.getByRole('region', { name: '10月8日（木）19:00のご予約' });
+    expect(keptCard.textContent).toContain('2名・取り消し済み');
+    expect(within(keptCard).queryByRole('button', { name: '取り消す' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('最新の一覧を読み込めませんでした');
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('region', { name: '10月8日（木）19:00のご予約' }).textContent).toContain('2名・取り消し済み');
+  });
+
+  it('古い一覧の応答が遅れて届いても、新しい予約一覧や取り消し済みの状態を上書きしない', async () => {
+    const first = booking({ id: 'bk-1', startsAt: new Date('2026-10-08T19:00:00+09:00').toISOString() });
+    const second = booking({ id: 'bk-2', startsAt: new Date('2026-10-09T19:00:00+09:00').toISOString(), guestCount: 3 });
+    const added = booking({ id: 'bk-3', startsAt: new Date('2026-10-10T19:00:00+09:00').toISOString(), guestCount: 5 });
+    const fourth = booking({ id: 'bk-4', startsAt: new Date('2026-10-11T19:00:00+09:00').toISOString(), guestCount: 6 });
+    const staleAfterFirstCancel = deferred<{ success: true; data: RestaurantCustomerBooking[] }>();
+    const freshAfterSecondCancel = deferred<{ success: true; data: RestaurantCustomerBooking[] }>();
+
+    vi.mocked(seat.mine)
+      .mockResolvedValueOnce({ success: true, data: [first, second] })
+      .mockReturnValueOnce(staleAfterFirstCancel.promise)
+      .mockReturnValueOnce(freshAfterSecondCancel.promise);
+    vi.mocked(seat.cancel)
+      .mockResolvedValueOnce({ success: true, data: { ...first, status: 'cancelled' } })
+      .mockResolvedValueOnce({ success: true, data: { ...second, status: 'cancelled' } })
+      .mockResolvedValueOnce({ success: true, data: { ...added, status: 'cancelled' } })
+      .mockResolvedValueOnce({ success: true, data: { ...fourth, status: 'cancelled' } });
+
+    open('/restaurant/reserve/tok?view=mine');
+    const card1 = await screen.findByRole('region', { name: '10月8日（木）19:00のご予約' });
+    fireEvent.click(within(card1).getByRole('button', { name: '取り消す' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取り消す' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    const card2 = screen.getByRole('region', { name: '10月9日（金）19:00のご予約' });
+    fireEvent.click(within(card2).getByRole('button', { name: '取り消す' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取り消す' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    await act(async () => {
+      freshAfterSecondCancel.resolve({ success: true, data: [added, fourth] });
+      await freshAfterSecondCancel.promise;
+    });
+    expect(await screen.findByRole('region', { name: '10月10日（土）19:00のご予約' })).toBeTruthy();
+
+    await act(async () => {
+      staleAfterFirstCancel.resolve({ success: true, data: [second] });
+      await staleAfterFirstCancel.promise;
+    });
+    expect(screen.getByRole('region', { name: '10月10日（土）19:00のご予約' }).textContent).toContain('5名・予約済み');
+    expect(screen.getByRole('region', { name: '10月9日（金）19:00のご予約' }).textContent).toContain('3名・取り消し済み');
+
+    const staleManualRetry = deferred<{ success: true; data: RestaurantCustomerBooking[] }>();
+    vi.mocked(seat.mine)
+      .mockReset()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockReturnValueOnce(staleManualRetry.promise)
+      .mockResolvedValueOnce({ success: true, data: [] });
+
+    const card3 = screen.getByRole('region', { name: '10月10日（土）19:00のご予約' });
+    fireEvent.click(within(card3).getByRole('button', { name: '取り消す' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取り消す' }));
+    await screen.findByRole('alert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }));
+    const card4 = screen.getByRole('region', { name: '10月11日（日）19:00のご予約' });
+    fireEvent.click(within(card4).getByRole('button', { name: '取り消す' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取り消す' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    await act(async () => {
+      staleManualRetry.resolve({ success: true, data: [fourth] });
+      await staleManualRetry.promise;
+    });
+    expect(screen.getByRole('region', { name: '10月11日（日）19:00のご予約' }).textContent).toContain('6名・取り消し済み');
   });
 
   it('仮押さえ・新規確定・予約変更の送信中はボタンにくるくると進行文言を出し、二度押しを防ぐ', async () => {

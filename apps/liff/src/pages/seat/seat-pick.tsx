@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import Icon from '../../components/ui/icon.js';
 import Card from '../../components/ui/card.js';
 import { RestaurantDayChoices, RestaurantTimeChoices, FieldError } from '../../components/forms/controls.js';
@@ -79,11 +79,12 @@ export default function SeatPick({
   error: string | null;
   onGuest: (n: number) => void;
   onDate: (date: string) => void;
-  onTime: (startsAt: string) => void;
+  onTime: (startsAt: string | null) => void;
   onRetry: () => void;
   /** 空いたら知らせるが使える店・時刻のときだけ渡す。 */
   onOpenWaitlist?: () => void;
 }) {
+  const tabBaseId = useId();
   const [manualPeriod, setManualPeriod] = useState<{ date: string; period: SeatServicePeriod } | null>(null);
   const day = days[date];
   const hasFullSlot = (v: DaySlots | undefined) =>
@@ -183,12 +184,23 @@ export default function SeatPick({
                 return (
                   <Button
                     key={tab.period}
+                    id={`${tabBaseId}-${tab.period}`}
                     variant="panels-tab"
                     role="tab"
+                    aria-controls={`${tabBaseId}-panel`}
                     aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
                     selected={selected}
                     className="flex-col gap-0.5 py-1.5"
-                    onClick={() => setManualPeriod({ date, period: tab.period })}
+                    onClick={() => {
+                      if (activePeriod === tab.period) return;
+                      setManualPeriod({ date, period: tab.period });
+                      if (startsAt) {
+                        const pickedSlot = Array.isArray(day) ? day.find((s) => s.startsAt === startsAt) : undefined;
+                        const pickedPeriod = pickedSlot ? (slotServicePeriod(pickedSlot) ?? tab.period) : null;
+                        if (pickedPeriod !== tab.period) onTime(null);
+                      }
+                    }}
                   >
                     <span className="text-[13px] leading-[18px]">{tab.label}</span>
                     <span className={`liff-num text-[11px] leading-[14px] ${tab.count > 0 && selected ? 'font-semibold text-liff-primary' : 'font-medium text-liff-sub'}`}>
@@ -199,22 +211,28 @@ export default function SeatPick({
               })}
             </div>
           )}
-          {visibleOpenSlots.length > 0 ? (
-            <RestaurantTimeChoices
-              value={startsAt}
-              onChange={onTime}
-              options={visibleOpenSlots.map((s) => ({
-                value: s.startsAt,
-                label: zonedParts(s.startsAt, timeZone).hm,
-                accessibleLabel: `${zonedParts(s.startsAt, timeZone).hm} ${slotLabel(s)}`,
-                available: true,
-              }))}
-            />
-          ) : (
-            <p role="status" className="rounded-(--liff-radius) bg-liff-chip px-3.5 py-3 text-center text-[13px] leading-5 text-liff-sub">
-              {`${activePeriod === 'lunch' ? 'ランチ' : 'ディナー'}は空いている時刻がありません`}
-            </p>
-          )}
+          <div
+            id={split ? `${tabBaseId}-panel` : undefined}
+            role={split ? 'tabpanel' : undefined}
+            aria-labelledby={split ? `${tabBaseId}-${activePeriod}` : undefined}
+          >
+            {visibleOpenSlots.length > 0 ? (
+              <RestaurantTimeChoices
+                value={startsAt}
+                onChange={onTime}
+                options={visibleOpenSlots.map((s) => ({
+                  value: s.startsAt,
+                  label: zonedParts(s.startsAt, timeZone).hm,
+                  accessibleLabel: `${zonedParts(s.startsAt, timeZone).hm} ${slotLabel(s)}`,
+                  available: true,
+                }))}
+              />
+            ) : (
+              <p role="status" className="rounded-(--liff-radius) bg-liff-chip px-3.5 py-3 text-center text-[13px] leading-5 text-liff-sub">
+                {`${activePeriod === 'lunch' ? 'ランチ' : 'ディナー'}は空いている時刻がありません`}
+              </p>
+            )}
+          </div>
           {onOpenWaitlist && (
             <Button variant="optionRow" className="border-transparent bg-liff-chip" onClick={onOpenWaitlist}>
               <span className="flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold text-ink">

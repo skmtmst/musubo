@@ -118,6 +118,21 @@ export default function SeatWaitlistSheet({
     });
   }
 
+  function registerFailureReason(cause: unknown): { code: string | undefined; reason: string } {
+    const code = (cause as { body?: { error?: string } })?.body?.error;
+    const reason =
+      code === 'waitlist_disabled'
+        ? 'この店では空いたら知らせるを使っていません'
+        : code === 'waitlist_limit'
+          ? '同時に登録できる3件に達しました'
+          : code === 'registration_closed'
+            ? '開始1時間前を過ぎたため受付を締めました'
+            : code === 'slot_not_full'
+              ? '空きが出たためそのまま予約できます'
+              : '通信を確認してもう一度お試しください';
+    return { code, reason };
+  }
+
   async function registerPicked() {
     if (busy.current || entries === undefined || picked.length === 0) return;
     busy.current = true;
@@ -126,53 +141,68 @@ export default function SeatWaitlistSheet({
     setMessage(null);
     const targets = [...picked].sort();
     const added: CustomerSeatWaitlist[] = [];
+    const succeededHms: string[] = [];
+    const failures: Array<{ startsAt: string; hm: string; reason: string }> = [];
+    let invalidResponse = false;
     try {
-      for (const startsAt of targets) {
-        const result = await api.registerSeatWaitlist({
-          store_id: storeId,
-          starts_at: startsAt,
-          guest_count: guestCount,
-        });
-        if (!result || typeof result.id !== 'string' || !result.id.trim()) {
-          if (added.length > 0) setEntries((prev) => [...(prev ?? []), ...added]);
-          else setEntries(undefined);
-          setPicked((prev) => prev.filter((x) => !added.some((a) => a.starts_at === x)));
-          setError('登録結果を確認できませんでした。もう一度読み込んでください。');
-          return;
+      for (let i = 0; i < targets.length; i++) {
+        const startsAt = targets[i]!;
+        const hm = zonedParts(startsAt, timeZone).hm;
+        try {
+          const result = await api.registerSeatWaitlist({
+            store_id: storeId,
+            starts_at: startsAt,
+            guest_count: guestCount,
+          });
+          if (!result || typeof result.id !== 'string' || !result.id.trim()) {
+            invalidResponse = true;
+            failures.push({ startsAt, hm, reason: '登録結果を確認できませんでした' });
+            continue;
+          }
+          added.push({
+            id: result.id,
+            store_id: storeId,
+            store_name: storeName,
+            guest_count: guestCount,
+            starts_at: startsAt,
+            ends_at: startsAt,
+            status: 'waiting',
+            hold_expires_at: null,
+            hold_minutes: 30,
+            created_at: new Date().toISOString(),
+          });
+          succeededHms.push(hm);
+        } catch (cause) {
+          const { code, reason } = registerFailureReason(cause);
+          failures.push({ startsAt, hm, reason });
+          if (code === 'waitlist_disabled' || code === 'waitlist_limit') {
+            for (let rest = i + 1; rest < targets.length; rest++) {
+              const restStartsAt = targets[rest]!;
+              failures.push({ startsAt: restStartsAt, hm: zonedParts(restStartsAt, timeZone).hm, reason });
+            }
+            break;
+          }
         }
-        added.push({
-          id: result.id,
-          store_id: storeId,
-          store_name: storeName,
-          guest_count: guestCount,
-          starts_at: startsAt,
-          ends_at: startsAt,
-          status: 'waiting',
-          hold_expires_at: null,
-          hold_minutes: 30,
-          created_at: new Date().toISOString(),
-        });
       }
-      setEntries((prev) => [...(prev ?? []), ...added]);
-      setPicked([]);
-      setMessage('登録しました。空いたらLINEで知らせます。');
-    } catch (cause) {
+
+      if (invalidResponse && added.length === 0) {
+        setEntries(undefined);
+        setError('登録結果を確認できませんでした。もう一度読み込んでください。');
+        return;
+      }
+
       if (added.length > 0) {
         setEntries((prev) => [...(prev ?? []), ...added]);
-        setPicked((prev) => prev.filter((x) => !added.some((a) => a.starts_at === x)));
       }
-      const code = (cause as { body?: { error?: string } }).body?.error;
-      setError(
-        code === 'waitlist_disabled'
-          ? 'この店では空いたら知らせるを使っていません。'
-          : code === 'waitlist_limit'
-            ? '待ちは同時に3件までです。ほかの待ちを取り消してから登録してください。'
-            : code === 'registration_closed'
-              ? '開始1時間前を過ぎたため、受付を締めました。'
-              : code === 'slot_not_full'
-                ? 'この時間には空きがあります。予約の時刻を選び直してください。'
-                : '変更できませんでした。もう一度お試しください。',
-      );
+      setPicked(failures.map((f) => f.startsAt));
+
+      if (failures.length === 0) {
+        setMessage('登録しました。空いたらLINEで知らせます。');
+      } else {
+        const donePart = succeededHms.length > 0 ? `${succeededHms.join('・')} は登録しました。` : '';
+        const failedPart = failures.map((f) => `${f.hm} は登録できませんでした（${f.reason}）。`).join('');
+        setError(`${donePart}${failedPart}`);
+      }
     } finally {
       busy.current = false;
       setWorking(null);
@@ -250,12 +280,12 @@ export default function SeatWaitlistSheet({
                   key={entry.id}
                   className="flex items-center justify-between gap-2 rounded-(--liff-radius) bg-liff-chip px-3 py-2"
                 >
-                  <span className="liff-num text-[13px] font-semibold text-ink">
+                  <span className="liff-num whitespace-nowrap text-[13px] font-semibold text-ink">
                     {`${zonedParts(entry.starts_at, timeZone).hm}（${entry.guest_count}名）`}
                   </span>
                   <Button
-                    variant="compact-secondary"
-                    className="w-auto shrink-0 px-3"
+                    variant="restaurant-control"
+                    className="shrink-0"
                     busy={isCancelling}
                     disabled={working !== null}
                     onClick={() => void cancelEntry(entry.id)}
