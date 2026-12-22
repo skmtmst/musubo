@@ -340,7 +340,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         <DashboardTop intro={<>
         {absence.notice}
         {absence.dialog}
-        {!canWrite && role !== null ? <ReadOnlyNotice /> : null}
+        {!roleWrite && role !== null ? <ReadOnlyNotice /> : null}
         {style === 'restaurant' && store.error && tab !== 'bookings' ? <Notice tone="warn" action={<>{canWrite ? <Button href="/settings/booking-media">店舗の選択を確認する</Button> : null}<Button onClick={() => void store.reload()}>店舗情報を読み直す</Button></>}>{canWrite ? '店舗情報を確認できませんでした。店舗の選択を確認するか、読み直してください。' : '店舗情報を確認できませんでした。読み直しても解決しない場合は管理者にお問い合わせください。'}</Notice> : null}
         {/* 未設定のボタンの警告の帯は出さない（承認済み Pen「はじめにやること08d_v04」でこの帯を削除）。 */}
         <ReservationFormRepairNotices notices={start.progress?.notices} role={role}/>
