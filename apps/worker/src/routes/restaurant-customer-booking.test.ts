@@ -1,3 +1,4 @@
+import * as database from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { readFollowupEngineSnapshot } from '../services/restaurant-followup-engine-approval.js';
 import { startAutomationRun, processAutomationRun } from '../features/automations/automation-engine.js';
@@ -1309,5 +1310,38 @@ describe('お客さまの空き：コースの時間帯・座れない人数・�
   await clock('2027-10-01T08:00:00Z');
   const today=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
   expect(today.unavailableReason).toBe('cutoff');
+ });
+});
+
+describe('断った確定はリンク未発行でも何も書き込まない',()=>{
+ it.each(['availability','course_period','assigned_table','birthday_field'] as const)('%s の検査で断ったら全DBの変更数と内容が変わらない',async reason=>{
+  const definition=defaultRestaurantReservationForm();
+  definition.fields=definition.fields.map(field=>field.id==='birthday'?{...field,enabled:true}:field);
+  await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition});
+  if(reason==='course_period'){
+   db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'15:00'},{opensAt:'17:00',closesAt:'23:00'}]}))));
+   db.raw.exec(`INSERT INTO rt_menu_items(id,store_id,kind,name,price,duration_minutes,service_periods_json) VALUES('guard-course','store','course','見本',0,120,'["lunch"]')`);
+  }
+  const held=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'no_write_'+reason,...(reason==='course_period'?{courseId:'guard-course'}:{})});
+  expect(held.status).toBe(201);const {data:h}=await read(held);
+  if(reason==='availability')db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE store_id='store'");
+  if(reason==='course_period')db.raw.exec(`UPDATE rt_menu_items SET service_periods_json='["dinner"]' WHERE id='guard-course'`);
+  if(reason==='assigned_table'){
+   db.raw.prepare("UPDATE rt_reservations SET table_id='table1' WHERE id=?").run(h.id);
+   db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table1'");
+  }
+  if(reason==='birthday_field'){
+   // 保存項目の検査だけが断る状況。DBの固定項目を壊さず、公開境界で再現する。
+   const field=await database.getFixedFriendField(db.db,'birthday');
+   vi.spyOn(database,'getFixedFriendField').mockResolvedValue({...field!,type:'select',options_json:'[]'});
+  }
+  db.raw.exec("DELETE FROM rt_reservation_links WHERE store_id='store'");
+  const before=db.raw.serialize(),changes=db.raw.prepare('SELECT total_changes() n').get();
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1,...(reason==='birthday_field'?{customerBirthday:'1990-04-12'}:{})});
+  expect(response.status).toBe(reason==='birthday_field'?400:409);
+  expect(db.raw.prepare('SELECT total_changes() n').get()).toEqual(changes);
+  expect(db.raw.serialize().equals(before)).toBe(true);
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservation_links WHERE store_id='store'").get()).toEqual({n:0});
+  expect(db.raw.prepare('SELECT status,customer_version FROM rt_reservations WHERE id=?').get(h.id)).toEqual({status:'pending',customer_version:h.version});
  });
 });

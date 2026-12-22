@@ -1,4 +1,4 @@
-import { prepareRestaurantConfirmation } from '../services/restaurant-confirmation-delivery.js';
+import { prepareRestaurantConfirmation, readRestaurantConfirmationContext } from '../services/restaurant-confirmation-delivery.js';
 import { timingSpan } from '../lib/server-timing.js';
 import { jstDateOffset } from '@line-crm/shared';
 import { customerAvailabilityDays } from '../services/restaurant-customer-week.js';
@@ -437,13 +437,13 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         allocationGuard = available.allocationGuard;
         availabilityCapacity = available.capacity;
       }
-      let confirmation:D1PreparedStatement|null=null;
+      let confirmationContext:Awaited<ReturnType<typeof readRestaurantConfirmationContext>>|undefined;
       if(action==='confirm'){
         const [available,prepared]=await Promise.all([
           customerAvailability(db,store,tzDateStr(store.timezone,new Date(starts)),count,row.id,courseId),
-          prepareRestaurantConfirmation(db,{accountId:self.accountId,storeId:store.id,storeName:store.name,timezone:store.timezone,reservationId:row.id,version:row.customer_version+1,startsAt:starts,guestCount:count,to:self.uid}),
+          readRestaurantConfirmationContext(db,{accountId:self.accountId,storeId:store.id}),
         ]);
-        confirmation=prepared;
+        confirmationContext=prepared;
         const confirmSlot=available?.data.slots.find(s=>s.startsAt===starts && s.available && s.endsAt===ends);
         if(!available||!confirmSlot)return liffBookingJson(c, {success:false,error:'slot_conflict'},409);
         // 仮押さえのあとにコースの出す時間帯が変わっても、確定で確かめ直す。
@@ -489,6 +489,11 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
           birthdayWrite = { fieldId: birthdayField.id, value: checkedBirthday.value };
         }
       }
+      // リンクの補完・送信用SQLの組み立ては、空き・コース・席・入力の検査後だけ。
+      const confirmation=action==='confirm'?await prepareRestaurantConfirmation(db,{
+        accountId:self.accountId,storeId:store.id,storeName:store.name,timezone:store.timezone,
+        reservationId:row.id,version:next.customer_version,startsAt:starts,guestCount:count,to:self.uid,
+      },confirmationContext):null;
       const results = await (capacity?.commit ?? db.batch.bind(db))([
         ...(formSnapshot?[formSnapshot.guard]:[]),
         ...(allocationGuard?[allocationGuard]:[]),

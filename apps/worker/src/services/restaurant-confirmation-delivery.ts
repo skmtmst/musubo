@@ -28,15 +28,21 @@ const followupFinishedWithoutWorkSql=`EXISTS(SELECT 1 FROM rt_reservation_events
       WHERE run.source_event_id=e.id AND ft.store_id=e.store_id AND ft.trigger='reservation_created'
         AND run.status IN('queued','running','waiting'))) `;
 
-/** 確定と同じ取引に積む。旧固定通知の行・無効化トリガーとは独立した既存の送信記録を使う。 */
-export async function prepareRestaurantConfirmation(db: D1Database, input: {
-  accountId: string; storeId: string; storeName: string; timezone: string;
-  reservationId: string; version: number; startsAt: string; guestCount: number; to: string;
-}): Promise<D1PreparedStatement> {
+/** 並列の先読みはSELECTだけにし、拒否する予約の入口リンクを作らない。 */
+export async function readRestaurantConfirmationContext(db: D1Database, input: {accountId:string;storeId:string}) {
   const [account,sending]=await Promise.all([
     db.prepare('SELECT a.liff_id,l.token FROM line_accounts a LEFT JOIN rt_reservation_links l ON l.store_id=? WHERE a.id=?').bind(input.storeId,input.accountId).first<{liff_id:string|null;token:string|null}>(),
     restaurantFollowupSendingGuard(db,input.storeId,'reservation_created'),
   ]);
+  return {account,sending};
+}
+
+/** 全検査を通ってから確定と同じ取引に積むSQLを組み立てる。 */
+export async function prepareRestaurantConfirmation(db: D1Database, input: {
+  accountId: string; storeId: string; storeName: string; timezone: string;
+  reservationId: string; version: number; startsAt: string; guestCount: number; to: string;
+}, context?: Awaited<ReturnType<typeof readRestaurantConfirmationContext>>): Promise<D1PreparedStatement> {
+  const {account,sending}=context??await readRestaurantConfirmationContext(db,input);
   if (!account?.liff_id) throw new Error('restaurant_confirmation_liff_unavailable');
   // 確定の書込からだけ入口を用意する。並行した予約も同じ店の既存トークンを使う。
   let link=account.token?{token:account.token}:null;
