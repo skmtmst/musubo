@@ -94,6 +94,13 @@ describe('イベントの右の欄', () => {
     cleanup()
     render(<EventDrawerBody item={item({ venue_name: null, reminder_day_before_enabled: 0, reminder_hours_before: null, next_slot_starts_at: null })} slots={null} />)
     expect(Object.keys(facts())).toEqual(['condition', 'approval', 'cancel'])
+    cleanup()
+    render(<EventDrawerBody item={item({ requires_approval: 1, approval_deadline_hours: 48 })} slots={[]} />)
+    expect(facts().approval).toBe('あり（申込から48時間以内に返事）')
+    cleanup()
+    /* 期限の値が届かない古い行でも「undefined」を出さない。 */
+    render(<EventDrawerBody item={item({ requires_approval: 1, approval_deadline_hours: undefined as unknown as number })} slots={[]} />)
+    expect(facts().approval).toBe('あり（承認すると確定）')
   })
 
   it('画像が無いときは低い枠に「画像がまだありません」、あれば画像', () => {
