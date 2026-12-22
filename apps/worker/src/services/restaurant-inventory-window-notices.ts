@@ -27,7 +27,7 @@ export async function reconcileInventoryWindowNotices(db:D1Database,storeId:stri
  const today=tzDateStr(timezone,new Date());
  for(const r of ranges){const first=tzDateStr(timezone,new Date(r.starts_at)),last=tzDateStr(timezone,new Date(Date.parse(r.ends_at)-1));for(let d=Date.parse(first);d<=Date.parse(last);d+=86400000){const date=new Date(d).toISOString().slice(0,10);if(date>=today)dates.add(date);}}
  for(const date of dates){
-  
+
   const from=new Date(Date.parse(date)-2*86400000).toISOString(),to=new Date(Date.parse(date)+3*86400000).toISOString();
   const capacity=await restaurantSeatCapacity(db,storeId,from,to);
   const scheduleSnapshot=(await db.prepare(scheduleSnapshotSql).bind(storeId).first<{snapshot:string}>())!.snapshot;
