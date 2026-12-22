@@ -1,3 +1,5 @@
+import { parseRetryAfter } from '../lib/external-call/policy.js';
+import { logger } from '@line-crm/shared/server';
 import { processRestaurantConfirmationDeliveries } from './restaurant-confirmation-delivery.js';
 import { reservationAllergyProjection } from './restaurant-reservation-allergies.js';
 import { restaurantSeatCapacity } from './restaurant-seat-capacity.js';
@@ -197,15 +199,39 @@ export async function customerAvailability(
 export async function processRestaurantCustomerNotices(
   env: Env['Bindings'],
   storeId?: string,
+  target?: {reservationId:string; action:'confirm'|'reschedule'|'cancel'},
+  recoverInterrupted = false,
 ): Promise<number> {
+  if (target?.action === 'confirm') {
+    const sent = await processRestaurantConfirmationDeliveries(env, storeId, target.reservationId);
+    if (sent === 0) await processSelectedRestaurantConfirmation(env, storeId, target.reservationId);
+    return sent;
+  }
+  if (target) return processRestaurantChangeNotices(env, storeId, target.reservationId);
+  // 変更・取消の回収を、確定の滞留や障害で止めない。
+  const [confirmations, changes] = await Promise.allSettled([
+    processRestaurantConfirmationDeliveries(env, storeId, undefined, recoverInterrupted),
+    processRestaurantChangeNotices(env, storeId, undefined, recoverInterrupted),
+  ]);
+  if (confirmations.status === 'rejected') logger.error('restaurant_confirmation.recovery_failed');
+  if (changes.status === 'rejected') logger.error('restaurant_booking.customer_notice_recovery_failed');
+  return (confirmations.status === 'fulfilled' ? confirmations.value : 0) +
+    (changes.status === 'fulfilled' ? changes.value : 0);
+}
+
+async function processRestaurantChangeNotices(env: Env['Bindings'], storeId?: string, reservationId?: string, recoverInterrupted = false): Promise<number> {
   const db = env.DB;
-  let count = await processRestaurantConfirmationDeliveries(env, storeId);
+  let count = 0;
+  const now = Date.now();
+  // 削除処理が参照する5分の保護は維持し、cronだけは30秒経過した同一キーを回収できる。
+  const eligibleLease = () => new Date(Date.now() + (recoverInterrupted ? 270_000 : 0)).toISOString();
+  const cutoff = new Date(now - 86_400_000).toISOString();
   const rows = (
     await db
       .prepare(
-        `SELECT o.*,s.line_account_id FROM rt_customer_notice_outbox o JOIN rt_stores s ON s.id=o.store_id JOIN rt_reservations r ON r.id=o.reservation_id WHERE o.sent_at IS NULL AND o.valid=1 AND s.status='active' AND (? IS NULL OR s.id=?) AND (o.lease_until IS NULL OR julianday(o.lease_until)<=julianday('now')) LIMIT 50`,
+        `SELECT o.*,s.line_account_id FROM rt_customer_notice_outbox o JOIN rt_stores s ON s.id=o.store_id JOIN rt_reservations r ON r.id=o.reservation_id WHERE o.sent_at IS NULL AND o.valid=1 AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=o.reservation_id AND newer.customer_version>o.customer_version AND newer.valid=1) AND s.status='active' AND (? IS NULL OR s.id=?) AND (? IS NULL OR o.reservation_id=?) AND julianday(o.created_at)>julianday(?) AND (o.lease_until IS NULL OR julianday(o.lease_until)<=julianday(?)) ORDER BY o.created_at LIMIT 50`,
       )
-      .bind(storeId ?? null, storeId ?? null)
+      .bind(storeId ?? null, storeId ?? null,reservationId??null,reservationId??null, cutoff, eligibleLease())
       .all<{
         id: string;
         line_account_id: string;
@@ -218,9 +244,9 @@ export async function processRestaurantCustomerNotices(
     const lease = crypto.randomUUID();
     const claim = await db
       .prepare(
-        "UPDATE rt_customer_notice_outbox SET lease_token=?,lease_until=datetime('now','+5 minutes') WHERE id=? AND sent_at IS NULL AND valid=1 AND (lease_until IS NULL OR julianday(lease_until)<=julianday('now'))",
+        "UPDATE rt_customer_notice_outbox SET lease_token=?,lease_until=? WHERE id=? AND sent_at IS NULL AND valid=1 AND (lease_until IS NULL OR julianday(lease_until)<=julianday(?)) AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=rt_customer_notice_outbox.reservation_id AND newer.customer_version>rt_customer_notice_outbox.customer_version AND newer.valid=1)",
       )
-      .bind(lease, r.id)
+      .bind(lease, new Date(Date.now()+300_000).toISOString(), r.id, eligibleLease())
       .run();
     if (!claim.meta.changes) continue;
     try {
@@ -231,7 +257,14 @@ export async function processRestaurantCustomerNotices(
           text: r.message,
           retryKey: r.retry_key,
           featureId: 'restaurant_test',
-        })
+        }, async () => Boolean(await db.prepare(`SELECT 1 FROM rt_customer_notice_outbox o
+          JOIN rt_reservations reservation ON reservation.id=o.reservation_id
+          JOIN rt_stores store ON store.id=o.store_id AND store.status='active'
+          JOIN friends f ON f.line_account_id=store.line_account_id AND f.line_platform_user_id=o.line_uid
+          WHERE o.id=? AND o.lease_token=? AND o.valid=1 AND o.sent_at IS NULL
+            AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=o.reservation_id AND newer.customer_version>o.customer_version AND newer.valid=1)
+            AND store.line_account_id=? AND f.is_following=1 AND f.is_hidden=0`)
+          .bind(r.id,lease,r.line_account_id).first()))
       ) {
         await db
           .prepare(
@@ -241,11 +274,103 @@ export async function processRestaurantCustomerNotices(
           .run();
         count++;
       }
-    } catch {
-      /* 予約を戻さず、同じretry keyで回収 */
+    } catch (error) {
+      // 予約は保存済み。同じretry keyで次の見回りが回収する。
+      const response = error as {status?: unknown;retryAfter?:unknown} | null;
+      logger.error('restaurant_booking.customer_notice_delivery_failed', typeof response?.status==='number' ? {status:response.status} : {});
+      const retryAt = typeof response?.retryAfter==='string' ? parseRetryAfter(response.retryAfter,Date.now()) : undefined;
+      if(retryAt !== undefined) {
+        await db.prepare('UPDATE rt_customer_notice_outbox SET lease_until=? WHERE id=? AND lease_token=? AND sent_at IS NULL')
+          .bind(new Date(Math.max(Date.now()+300_000,Math.min(retryAt,now+86_400_000)+270_000)).toISOString(),r.id,lease).run();
+      }
     }
   }
   return count;
+}
+
+/** 承認済みフォローを選んだ予約は、その予約の確認に必要な出来事だけ先に回す。 */
+async function processSelectedRestaurantConfirmation(env: Env['Bindings'], storeId?: string, reservationId?: string): Promise<void> {
+  const waiting = await env.DB.prepare(`SELECT DISTINCT r.store_id,r.id FROM workflow_steps w
+    JOIN rt_reservations r ON r.id=json_extract(w.input_json,'$.snapshot.reservationId')
+    WHERE w.process_kind='booking_line_delivery' AND w.step_key='send'
+      AND r.status='confirmed' AND r.customer_version>=json_extract(w.input_json,'$.snapshot.version')
+      AND julianday(r.starts_at)=julianday(json_extract(w.input_json,'$.snapshot.startsAt'))
+      AND r.guest_count=json_extract(w.input_json,'$.snapshot.guestCount')
+      AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=r.id
+        AND newer.customer_version>json_extract(w.input_json,'$.snapshot.version') AND newer.valid=1)
+      AND ((w.status='canceled' AND w.attempt_count=0) OR w.status='unknown')
+      AND json_extract(w.input_json,'$.snapshot.kind')='restaurant_confirmation'
+      AND json_extract(w.input_json,'$.snapshot.route')='followup' AND w.created_at>?
+      AND (? IS NULL OR r.store_id=?) AND (? IS NULL OR r.id=?)
+      AND (EXISTS(SELECT 1 FROM rt_reservation_events e JOIN rt_reservation_event_receipts receipt ON receipt.event_id=e.id
+        WHERE e.reservation_id=r.id AND e.event_type='restaurant.reservation.created' AND e.reservation_version=json_extract(w.input_json,'$.snapshot.version')
+          AND receipt.consumer_key IN('followup','event_bus') AND receipt.status<>'succeeded' AND receipt.attempt_count<50)
+        OR EXISTS(SELECT 1 FROM scenario_source_jobs j WHERE j.source_kind='restaurant_reservation' AND j.source_id=r.id
+          AND j.source_version=json_extract(w.input_json,'$.snapshot.version') AND j.status IN('pending','running','failed') AND j.attempt_count<50 AND julianday(j.scheduled_at)<=julianday(?)))
+    ORDER BY w.created_at LIMIT 50`)
+    .bind(Date.now()-86_400_000,storeId??null,storeId??null,reservationId??null,reservationId??null,new Date().toISOString())
+    .all<{store_id:string;id:string}>();
+  if (!waiting.results.length) return;
+  const { processRestaurantEvents } = await import('./restaurant-events.js');
+  const { processScenarioSourceJobs } = await import('../features/scenarios/scenario-source-jobs/index.js');
+  for (const row of waiting.results) {
+    try {
+      await processRestaurantEvents(env, row.store_id, true, row.id);
+      await processScenarioSourceJobs(env, undefined, row.id);
+    } catch {
+      logger.error('restaurant_booking.confirmation_followup_recovery_failed');
+    }
+    // 選んだ送り手が停止・取消になった時は既存のガードで標準文へ戻す。
+    await processRestaurantConfirmationDeliveries(env, row.store_id, row.id);
+  }
+}
+
+/** 検証環境の2分tick。顧客通知の回収と監視をほかの配信から独立させる。 */
+export async function recoverRestaurantCustomerNotices(env: Env['Bindings']): Promise<void> {
+  try {
+    await processRestaurantCustomerNotices(env, undefined, undefined, true);
+  } catch {
+    logger.error('restaurant_booking.customer_notice_recovery_failed');
+  }
+  try { await processSelectedRestaurantConfirmation(env); }
+  catch { logger.error('restaurant_booking.confirmation_followup_recovery_failed'); }
+  const db = env.DB;
+  const now = Date.now();
+  const overdue = await db.prepare(`SELECT (
+    SELECT COUNT(*) FROM workflow_steps w JOIN rt_reservations r ON r.id=json_extract(w.input_json,'$.snapshot.reservationId')
+    WHERE w.process_kind='booking_line_delivery' AND w.step_key='send'
+      AND w.status IN ('pending','unknown','exhausted')
+      AND json_extract(w.input_json,'$.snapshot.kind')='restaurant_confirmation'
+      AND json_extract(w.input_json,'$.snapshot.route')='standard'
+      AND r.status='confirmed' AND r.customer_version>=json_extract(w.input_json,'$.snapshot.version')
+      AND julianday(r.starts_at)=julianday(json_extract(w.input_json,'$.snapshot.startsAt'))
+      AND r.guest_count=json_extract(w.input_json,'$.snapshot.guestCount')
+      AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=r.id
+        AND newer.customer_version>json_extract(w.input_json,'$.snapshot.version') AND newer.valid=1)
+      AND w.customer_redaction_requested_at IS NULL AND w.created_at BETWEEN ? AND ?
+    )+(
+    SELECT COUNT(*) FROM rt_customer_notice_outbox o JOIN rt_stores s ON s.id=o.store_id JOIN rt_reservations r ON r.id=o.reservation_id
+      WHERE o.sent_at IS NULL AND o.valid=1 AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=o.reservation_id AND newer.customer_version>o.customer_version AND newer.valid=1) AND s.status='active' AND julianday(o.created_at) BETWEEN julianday(?) AND julianday(?)
+    ) AS count`).bind(now-86_400_000,now-240_000,new Date(now-86_400_000).toISOString(),new Date(now-240_000).toISOString()).first<{count:number}>();
+  const reportKey = 'restaurant.customer_notice_overdue_report_after';
+  if (overdue?.count) {
+    logger.error('restaurant_booking.customer_notice_overdue', {failedCount:overdue.count});
+    // 同じ滞留を毎tickでSlackに投稿しない。顧客の値を持たない共有の時刻だけを保存する。
+    if (env.SLACK_BOT_TOKEN && env.SLACK_ERROR_CHANNEL_ID) {
+      const claimed = await db.prepare(`INSERT INTO platform_settings(key,value) VALUES(?,?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(platform_settings.value AS INTEGER)<=?`)
+        .bind(reportKey,String(now+300_000),now).run();
+      if (claimed.meta.changes) {
+        const {reportHarnessErrorToSlack} = await import('./codex-slack-relay.js');
+        const sent = await reportHarnessErrorToSlack(env,{source:'worker',message:'restaurant_booking.customer_notice_overdue',path:'/api/restaurant-test'})
+          .catch(()=>{logger.error('restaurant_booking.customer_notice_report_failed');return false;});
+        if(sent)await db.prepare('UPDATE platform_settings SET value=? WHERE key=? AND value=?')
+          .bind(String(now+3_600_000),reportKey,String(now+300_000)).run();
+      }
+    }
+  } else {
+    await db.prepare('DELETE FROM platform_settings WHERE key=?').bind(reportKey).run();
+  }
 }
 
 function coursePeriods(json: string | null): RestaurantServicePeriod[] {

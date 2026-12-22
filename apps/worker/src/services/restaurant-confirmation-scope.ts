@@ -24,6 +24,12 @@ export async function claimRestaurantConfirmationFollowup(db: D1Database, eventI
     WHERE scope_id=? AND process_kind='booking_line_delivery' AND subject_id=? AND step_key='send'
       AND json_extract(input_json,'$.snapshot.route')='followup'
       AND ((status='canceled' AND attempt_count=0) OR json_extract(input_json,'$.snapshot.followupOwner')=?)
+      AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=json_extract(workflow_steps.input_json,'$.snapshot.reservationId')
+        AND r.customer_version>=json_extract(workflow_steps.input_json,'$.snapshot.version') AND r.status='confirmed'
+        AND julianday(r.starts_at)=julianday(json_extract(workflow_steps.input_json,'$.snapshot.startsAt'))
+        AND r.guest_count=json_extract(workflow_steps.input_json,'$.snapshot.guestCount')
+        AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=r.id
+          AND newer.customer_version>json_extract(workflow_steps.input_json,'$.snapshot.version') AND newer.valid=1))
       AND (${guard.sql})`).bind(owner,Date.now(),Date.now(),ref.scope_id,ref.subject_id,owner,...guard.binds).run();
   return result.meta.changes===1;
 }

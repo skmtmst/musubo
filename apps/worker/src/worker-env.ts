@@ -22,6 +22,8 @@ export type Env = {
     restaurantPastAccess?: boolean;
     /** Successful reservation mutation: scope synchronous followups to its store. */
     restaurantMutationStore?: string;
+    /** 基のD1。独立したお客さま通知と連携処理で要求内cacheを共有しない。 */
+    restaurantBaseDb?: D1Database;
     /** 段ごとの経過時間。lib/server-timing.ts が入れる。 */
     serverTiming?: ServerTiming;
   };
