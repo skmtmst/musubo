@@ -250,3 +250,12 @@ it('分類候補の取得失敗を隠さず、入力を残して再取得する'
  expect(reads).toBe(2)
  expect(posted).toHaveLength(0)
 })
+
+it('見分けるための文字の欄に半角英数字・ハイフンの説明が最初から表示される', async () => {
+  await mount()
+  const refInput = document.getElementById('ir-ref') as HTMLInputElement
+  expect(refInput).not.toBeNull()
+  const field = refInput.closest('[class]')?.parentElement?.parentElement ?? host
+  expect(field.textContent).toContain('半角英数字')
+  expect(field.textContent).toContain('ハイフン')
+})

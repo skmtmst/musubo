@@ -473,7 +473,7 @@ function InflowCreate() {
             aria-describedby={fieldErrors['ir-redirect'] ? 'ir-redirect-error' : undefined}
           /></SaveErrorField>
 <FieldError id="ir-redirect-error">{fieldErrors['ir-redirect']}</FieldError></Field>
-        <Field label="見分けるための文字（URL の最後に付く）" required><SaveErrorField names={["refCode","refTouched","ref_code","ref_touched"]}><TextField
+        <Field label="見分けるための文字（URL の最後に付く）" required note="半角英数字・_・ハイフン（1〜64文字）"><SaveErrorField names={["refCode","refTouched","ref_code","ref_touched"]}><TextField
             id="ir-ref"
             type="text"
             value={refCode}

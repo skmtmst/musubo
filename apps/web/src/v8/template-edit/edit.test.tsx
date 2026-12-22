@@ -1192,3 +1192,11 @@ it('新規メッセージでアカウントを替えたら選んだフォルダ�
   expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false)
   expect(screen.getByRole('button', { name: 'フォルダ' }).textContent).not.toContain('夏')
 })
+
+it('メッセージの本文欄に必須の印が表示される', async () => {
+  await mount()
+  const bodyLabel = host.querySelector('label[for="te-content"]')
+  expect(bodyLabel).not.toBeNull()
+  expect(bodyLabel?.textContent).toContain('本文')
+  expect(bodyLabel?.parentElement?.querySelector('[data-required-badge]')?.textContent).toBe('必須')
+})
