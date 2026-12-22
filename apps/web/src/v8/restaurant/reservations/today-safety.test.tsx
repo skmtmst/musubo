@@ -14,7 +14,7 @@ it.each([{list:[]},{list:tables.map(t=>({...t,is_active:0}))}])('卓が未設定
  const open=vi.fn();render(<TodayView {...props} tables={list} onDetail={open}/>)
  const board=document.querySelector('[data-reservation-board]')! as HTMLElement
  const unassigned=within(board).getByRole('region',{name:'未配席の予約'})
- expect(within(unassigned).getByRole('heading',{name:'卓が決まっていない予約（未配席） 1件'})).toBeTruthy()
+ expect(within(unassigned).getByRole('heading',{name:'卓が決まっていない予約（未配席） 1件 要確認'})).toBeTruthy()
  fireEvent.click(within(unassigned).getByRole('button',{name:'未配席のお客さま・21:00〜23:00・2名'}))
  expect(open).toHaveBeenCalledWith('unassigned')
  expect(screen.queryByText('利用できる卓がありません')).toBeNull()
@@ -30,7 +30,7 @@ it('座席表でも未配席を残し、使っていない停止卓を描かな�
  fireEvent.click(screen.getByRole('button',{name:'座席表'}))
  const board=container.querySelector('[data-reservation-board]')! as HTMLElement
  const unassigned=within(board).getByRole('region',{name:'未配席の予約'})
- expect(within(unassigned).getByRole('heading',{name:'卓が決まっていない予約（未配席） 1件'})).toBeTruthy()
+ expect(within(unassigned).getByRole('heading',{name:'卓が決まっていない予約（未配席） 1件 要確認'})).toBeTruthy()
  fireEvent.click(within(unassigned).getByRole('button',{name:'未配席のお客さま・21:00〜23:00・2名'}))
  expect(props.onDetail).toHaveBeenCalledWith('unassigned')
  expect(within(board).queryByRole('button',{name:/pb/})).toBeNull()

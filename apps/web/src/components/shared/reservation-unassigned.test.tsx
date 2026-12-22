@@ -26,7 +26,7 @@ const board = (props: Partial<React.ComponentProps<typeof ReservationBoard>> = {
 it.each(['resource', 'floor'] as const)('席の%s表示では、卓が決まっていない予約の時間・人数・名前を出し、名前から詳細を開ける', axis => {
   const open = vi.fn()
   render(<ReservationBoard entries={[entry]} resources={[]} dates={['2026-10-31']} axis={axis} floor={floor} onOpen={open} />)
-  expect(row().getByRole('heading', { name: '卓が決まっていない予約（未配席） 1件' })).toBeTruthy()
+  expect(row().getByRole('heading', { name: '卓が決まっていない予約（未配席） 1件 要確認' })).toBeTruthy()
   expect(row().getByText('21:00〜23:00')).toBeTruthy()
   expect(row().getByText('2名')).toBeTruthy()
   fireEvent.click(row().getByRole('button', { name: '見本 114・21:00〜23:00・2名' }))
@@ -96,12 +96,14 @@ it('空いている卓が無いとき・読み込めないときは、理由を�
 it('退店済みは数えず、卓を決めるも出さない。4件からは畳んで残りを開ける', () => {
   const entries = ['a', 'b', 'c', 'd'].map((id, index) => ({ ...entry, id, customerName: `見本 ${id}`, departedAt: index === 0 ? '2026-10-31T14:00:00Z' : null }))
   board({ entries })
-  expect(row().getByRole('heading', { name: '卓が決まっていない予約（未配席） 3件' })).toBeTruthy()
+  expect(row().getByRole('heading', { name: '卓が決まっていない予約（未配席） 3件 要確認' })).toBeTruthy()
   expect(row().getAllByRole('button', { name: /の卓を決める/ })).toHaveLength(3)
   expect(row().queryByText('見本 aさん')).toBeNull()
   fireEvent.click(row().getByRole('button', { name: 'ほか1件を見る' }))
   expect(row().getByText('見本 aさん')).toBeTruthy()
   expect(row().getAllByRole('button', { name: /の卓を決める/ })).toHaveLength(3)
+  fireEvent.click(row().getByRole('button', { name: '閉じる' }))
+  expect(row().queryByText('見本 aさん')).toBeNull()
 })
 
 it('人の予約には未配席の見出しがないため、札に未配席を残す', () => {
