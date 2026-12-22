@@ -358,9 +358,13 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         </DashboardTop>
         {alert ? (
           <Notice tone="warn" role="status" heading={alert.title} className={styles.alert}
-            action={alert.actions.some((a) => canWrite || a.icon === 'external') ? <div className={styles.alertActions}>{alert.actions.filter((a) => canWrite || a.icon === 'external').map((a) => (
-              <Button key={a.id} size="compact" href={a.taskId ? undefined : a.href} external={a.icon === 'external'} busy={busy === a.id} onClick={a.taskId || !a.href ? () => void alertAction(a) : undefined}>{a.icon ? ALERT_ICON[a.icon] : null}{a.label}</Button>
-            ))}</div> : undefined}>
+            action={alert.actions.length ? <div className={styles.alertActions}>{alert.actions.map((a) => {
+              const actionLock = a.icon === 'external' ? undefined : writeLock
+              return (
+              <Button key={a.id} size="compact" external={a.icon === 'external'} busy={busy === a.id} lockedReason={actionLock}
+                {...(a.taskId || !a.href || actionLock ? { disabled: role === null, onClick: () => { if (!actionLock) void alertAction(a) } } : { href: a.href })}>{a.icon ? ALERT_ICON[a.icon] : null}{a.label}</Button>
+              )
+            })}</div> : undefined}>
             {alert.detail}
           </Notice>
         ) : null}

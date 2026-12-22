@@ -7,7 +7,7 @@ import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 const state = vi.hoisted(() => ({ account: 'a', role: 'admin' as string | null, search: '', replace: vi.fn(), push: vi.fn(), get: vi.fn(), save: vi.fn(), reset: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn() }))
 type Store = { id: string; line_account_id: string }
 type Snapshot = { stores: Store[] }
-const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, loading: true, error: null as Error | null }))
+const storeState = vi.hoisted(() => ({ store: null as Store | null, snapshot: null as Snapshot | null, tableDefinition: undefined as { accountId: string; snapshot: Snapshot } | undefined, closeTasks: [] as unknown[], loading: true, error: null as Error | null }))
 const firstRun = vi.hoisted(() => ({ steps: [] as unknown[], watch: vi.fn(), notices: undefined as {message:string;href:string}[]|undefined }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: (_account: string, _enabled: boolean, watch: boolean) => { firstRun.watch(watch); return { status: 'ready', steps: firstRun.steps, firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() } } }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: firstRun.notices }, reload: vi.fn() }) }))
@@ -161,6 +161,16 @@ it('予約を任されていない担当者は予約の操作だけ理由つき�
   expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(heading().getByRole('button', { name: /その他|ほかの操作/ }))
   expect((await screen.findByRole('menuitem', { name: '表示を変更する' })).getAttribute('aria-disabled')).not.toBe('true')
+})
+
+it('枠を閉じた印は、予約を任されていない担当者には理由つきの押せないボタンで残す', async () => {
+  state.role = verifiedStaffRole('staff')
+  readyStore()
+  storeState.closeTasks = [{ id: 'cct', storeId: 'same', slotId: 'slot', startsAt: '2026-10-30T10:00:00Z', channel: 'tabelog', status: 'close', reason: 'limited', remainingSeats: 2 }]
+  render(<StyleDashboard style="restaurant" />)
+  const button = await screen.findByRole('button', { name: '閉じた' })
+  expect(button.hasAttribute('data-permission-locked')).toBe(true)
+  storeState.closeTasks = []
 })
 
 it('予約が0の飲食でも取得後のヘッダー操作は同じ並びを保つ', async () => {
