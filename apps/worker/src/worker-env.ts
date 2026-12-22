@@ -20,6 +20,8 @@ export type Env = {
     restaurantScopedAccountId?: string;
     restaurantInventoryInsert?: {storeId:string;reservationId:string};
     restaurantPastAccess?: boolean;
+    /** Successful reservation mutation: scope synchronous followups to its store. */
+    restaurantMutationStore?: string;
     /** 段ごとの経過時間。lib/server-timing.ts が入れる。 */
     serverTiming?: ServerTiming;
   };

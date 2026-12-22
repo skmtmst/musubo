@@ -1,3 +1,5 @@
+- [検証環境で更新前の人数・行数を確認する機能の追加履歴](release-log/unreleased/651-kenta-d1-preview.md)
+- [予約操作の待ち時間を減らす修正履歴](release-log/unreleased/649-kenta-restaurant-booking-d1-calls.md)
 - [列車 12/21 の反映履歴](release-log/unreleased/615-kenta-train-1221.md)
 - [リッチメニューなどで見本URLを使えないようにする修正履歴](release-log/unreleased/605-kenta-richmenu-preview-url-1221.md)
 - [大きいデータでの速度点検の修正履歴](release-log/unreleased/609-kenta-scale-benchmark-fix-1221.md)
@@ -2215,6 +2217,7 @@
 - [ダッシュボードを開いた直後に前回の表示を出す反映履歴](release-log/unreleased/599-claude-dashboard-instant.md)
 - [ログイン・二段階認証の見た目をそろえた反映履歴](release-log/unreleased/602-claude-login-refresh.md)
 - [健太の点検（高・左メニュー）とアレルギーの未設定を直した反映履歴](release-log/unreleased/640-claude-dash-high-fixes.md)
+- [予約を入れる窓が処理中のまま閉じられないのを直した反映履歴](release-log/unreleased/646-claude-create-dialog-reopen.md)
 - [リッチメニュー作成の回る印の速さをそろえた反映履歴](release-log/unreleased/639-claude-crop-spin-motion.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
