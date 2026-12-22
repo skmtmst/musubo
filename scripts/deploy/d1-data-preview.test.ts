@@ -115,8 +115,11 @@ INSERT INTO staff_members VALUES ('fixture-unclassified','PRIVATE','PRIVATE','PR
 `)
     const wrangler = resolve('node_modules/wrangler/bin/wrangler.js')
     const run = (args: string[]) => {
-      expect(args).toContain('--local')
-      expect(args).not.toContain('--remote')
+      // This is an execution guard, not a source-text contract: never start
+      // wrangler unless this integration test explicitly targets the local DB.
+      if (!args.includes('--local') || args.includes('--remote')) {
+        throw new Error('Integration test refuses non-local D1 execution')
+      }
       return spawnSync(process.execPath, [wrangler, ...args, '--config', config, '--persist-to', state], {
         cwd: options.root, encoding: 'utf8', timeout: 30_000,
         // Keep real credentials/config out of this strictly local integration test.
