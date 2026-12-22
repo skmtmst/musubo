@@ -1,4 +1,4 @@
-import { BookingLineDeliveryIncomplete, bookingLinePlan, deliverBookingLine } from '../features/booking/booking-line-delivery/index.js';
+import { BookingLineDeliveryIncomplete, BookingLineNotSent, bookingLinePlan, deliverBookingLine } from '../features/booking/booking-line-delivery/index.js';
 import { logger } from '@line-crm/shared/server';
 import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line/index.js';
 import { restaurantFollowupSendingGuard } from './restaurant-followup-enabled.js';
@@ -68,7 +68,7 @@ export async function processRestaurantConfirmationDeliveries(env: Env['Bindings
           && !await isOperationCapabilityStopped(db, accountId, 'broadcast_dispatch')
           && await featureJobCanRun(db, { accountId, featureId: 'restaurant_test', job: '予約確定の確認' }),
         send: async (_signal, snapshot, key) => {
-          if (!await sendAutomaticBookingLine(env, { accountId, to: snapshot.to, text: snapshot.text, retryKey: key, featureId: 'restaurant_test' })) throw new Error('restaurant_confirmation_not_sent');
+          if (!await sendAutomaticBookingLine(env, { accountId, to: snapshot.to, text: snapshot.text, retryKey: key, featureId: 'restaurant_test' })) throw new BookingLineNotSent();
         },
       });
       sent++;
