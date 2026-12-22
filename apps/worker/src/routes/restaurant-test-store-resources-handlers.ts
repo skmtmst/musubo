@@ -1,4 +1,5 @@
-import { canonicalAllergyOptions } from '@line-crm/shared';
+import { canonicalAllergyOptions, RESTAURANT_DINNER_FROM_MINUTE, validRestaurantDinnerFromMinute } from '@line-crm/shared';
+import { readServicePeriodBoundary, saveServicePeriodBoundary } from '../services/restaurant-service-period-boundary.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
@@ -770,4 +771,30 @@ export const get__api_restaurant_test_inventory_day_27 = async (c: Context<Env, 
   const db = dbFor(c.env, storeId);
   await expireRestaurantHolds(db, undefined, storeId);
   return c.json(await readScopedInventoryDay(db, storeId, date));
+};
+
+/** 店のランチ／ディナーの境目（ディナーの始まり）。保存が無い店は既定 15:00・通し営業は分けない。 */
+export const get__api_restaurant_test_service_period_boundary = async (c: Context<Env, "/api/restaurant-test/service-period-boundary">) => {
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const organization = await organizationFor(c);
+  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
+  const storeId = c.req.query('storeId') || organization.scopedStoreId;
+  if (!storeId || (organization.scopedStoreId && organization.scopedStoreId !== storeId) || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
+  const boundary = await readServicePeriodBoundary(dbFor(c.env, storeId), storeId);
+  return c.json({ success: true, data: { storeId, dinnerFromMinute: boundary.saved ? boundary.dinnerFromMinute : null, defaultDinnerFromMinute: RESTAURANT_DINNER_FROM_MINUTE, revision: boundary.revision } });
+};
+export const put__api_restaurant_test_service_period_boundary = async (c: Context<Env, "/api/restaurant-test/service-period-boundary">) => {
+  if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const organization = await organizationFor(c);
+  if (!organization) return c.json({ success: false, error: '飲食店テスト組織がありません' }, 404);
+  const body = await c.req.json<{ storeId?: unknown; dinnerFromMinute?: unknown; expectedRevision?: unknown }>().catch(() => null);
+  const storeId = typeof body?.storeId === 'string' ? body.storeId : organization.scopedStoreId;
+  if (!storeId || (organization.scopedStoreId && organization.scopedStoreId !== storeId) || !await storeBelongsTo(c, organization.id, storeId)) return c.json({ success: false, error: '店舗が正しくありません' }, 400);
+  if (!body || (body.dinnerFromMinute !== null && !validRestaurantDinnerFromMinute(body.dinnerFromMinute))
+    || typeof body.expectedRevision !== 'number' || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0)
+    return inputError(c, { success: false, error: 'ディナーの始まりは 10:00〜21:00 の30分刻みで選んでください' }, 400, ['dinnerFromMinute', 'expectedRevision']);
+  const result = await saveServicePeriodBoundary(dbFor(c.env, storeId), storeId, body.dinnerFromMinute as number | null, body.expectedRevision);
+  if (result === 'not_found') return c.json({ success: false, error: '店舗が正しくありません' }, 400);
+  if (result === 'conflict') return c.json({ success: false, code: 'version_conflict', error: 'ほかの人が先に変更しました。最新を読み込んでください' }, 409);
+  return c.json({ success: true, data: { storeId, dinnerFromMinute: body.dinnerFromMinute, defaultDinnerFromMinute: RESTAURANT_DINNER_FROM_MINUTE, revision: result.revision } });
 };

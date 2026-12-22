@@ -14,6 +14,7 @@ import {
   validRestaurantDate,
 } from './restaurant-booking.js';
 import { tzDateStr } from './availability.js';
+import { readServicePeriodBoundary } from './restaurant-service-period-boundary.js';
 import { connectedGoogleProfile, googleOpeningDay } from './restaurant-google-hours-source.js';
 import { primaryGoogleConnection } from './google-connection-primary.js';
 import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line/index.js';
@@ -104,6 +105,7 @@ export async function customerAvailability(
   // どの卓にも座れない人数は時刻を並べない（満席・キャンセル待ちにすると決して空かない待ちになる）。
   // ただし休業・貸切・定休・営業時間の取得失敗は、その日の理由を先に返す（下で判定してから人数の理由にする）。
   const seatsParty = await storeSeatsParty(db, store.id, count);
+  const servicePeriodBoundary = await readServicePeriodBoundary(db, store.id);
   const parsed = JSON.parse(hours.hours_json) as Array<{
     weekday: number;
     periods: Array<{ opensAt: string; closesAt: string }>;
@@ -195,7 +197,7 @@ export async function customerAvailability(
           available: tables.length > 0,
           remainingTables: tables.length,
           seatTypes: [...new Set(tables.map(t=>t.seatType!).filter(Boolean))],
-          servicePeriod: restaurantServicePeriodOfPart(dayPeriods ?? [], period),
+          servicePeriod: restaurantServicePeriodOfPart(dayPeriods ?? [], period, servicePeriodBoundary, m),
           ...(tables.length ? {} : {unavailableReason:reasonFor(startsAt,endsAt)}),
         });
       }

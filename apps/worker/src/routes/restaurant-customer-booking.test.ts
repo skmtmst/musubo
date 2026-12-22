@@ -953,6 +953,26 @@ describe('お客さまの空き：コースの時間帯・座れない人数・�
   expect(day.slots.find(s=>s.startsAt==='2027-09-30T22:00:00.000Z')?.servicePeriod).toBe('lunch');
   expect((await holdAt('lunch_noon_3part',at('12:00'),'lunch')).status).toBe(201);
  });
+ it('店が境目を変えると判定が変わる：16:30 からの部は既定ではディナー、境目を17:00に保存するとランチ',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'14:00'},{opensAt:'16:30',closesAt:'22:00'}]}))));
+  expect((await customerAvailability(db.db,store,'2027-10-01',2))!.data.slots.find(s=>s.startsAt===at('17:00'))?.servicePeriod).toBe('dinner');
+  expect((await holdAt('lunch_1700_default',at('17:00'),'lunch')).status).toBe(409);
+  db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('b1','a1','restaurant.service_period_boundary:store',?)").run(JSON.stringify({version:1,dinnerFromMinute:1020}));
+  expect((await customerAvailability(db.db,store,'2027-10-01',2))!.data.slots.find(s=>s.startsAt===at('17:00'))?.servicePeriod).toBe('lunch');
+  expect((await holdAt('lunch_1700_saved',at('17:00'),'lunch')).status).toBe(201);
+ });
+ it('通し営業の日は、店が境目を保存したときだけその時刻で分ける（保存が無ければ判定しない）',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'23:00'}]}))));
+  expect((await customerAvailability(db.db,store,'2027-10-01',2))!.data.slots.every(s=>s.servicePeriod===null)).toBe(true);
+  db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('b2','a1','restaurant.service_period_boundary:store',?)").run(JSON.stringify({version:1,dinnerFromMinute:1050}));
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(day.slots.find(s=>s.startsAt===at('17:00'))?.servicePeriod).toBe('lunch');
+  expect(day.slots.find(s=>s.startsAt===at('17:30'))?.servicePeriod).toBe('dinner');
+  expect((await holdAt('lunch_all_day_saved',at('19:00'),'lunch')).status).toBe(409);
+  expect((await holdAt('lunch_all_day_noon',at('12:00'),'lunch')).status).toBe(201);
+ });
  it('仮押さえのあとにコースの時間帯が変わったら、確定でも断る（レビュー4）',async()=>{
   await clock('2027-09-30T00:00:00Z');lunchDinner();
   const held=(await read(await holdAt('then_changed',at('12:00'),'lunch'))).data;

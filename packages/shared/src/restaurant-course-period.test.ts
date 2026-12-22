@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { restaurantCourseServesIn, restaurantServicePeriodOfPart } from './restaurant-customer-booking.js';
+import { restaurantCourseServesIn, restaurantServicePeriodOfPart, validRestaurantDinnerFromMinute } from './restaurant-customer-booking.js';
 
 const lunch = { opensAt: '11:00', closesAt: '15:00' }, dinner = { opensAt: '17:00', closesAt: '00:00' };
 describe('ランチ／ディナーは店の営業時間の区切りで分ける', () => {
@@ -59,5 +59,24 @@ describe('各部の始まりの時刻で分ける（15:00 より前＝ランチ�
     const c = { opensAt: '17:00', closesAt: '19:00' }, d = { opensAt: '20:30', closesAt: '23:00' };
     expect(restaurantServicePeriodOfPart([c, d], c)).toBe('dinner');
     expect(restaurantServicePeriodOfPart([c, d], d)).toBe('dinner');
+  });
+});
+describe('店が保存した境目', () => {
+  const noon = { opensAt: '11:00', closesAt: '14:00' }, late = { opensAt: '16:30', closesAt: '22:00' }, allDay = { opensAt: '11:00', closesAt: '23:00' };
+  it('区切りのある日は、部の始まりを店の境目と比べる', () => {
+    expect(restaurantServicePeriodOfPart([noon, late], late)).toBe('dinner');
+    expect(restaurantServicePeriodOfPart([noon, late], late, { dinnerFromMinute: 17 * 60, saved: true })).toBe('lunch');
+  });
+  it('通し営業は、保存したときだけ枠の始まりで分ける', () => {
+    expect(restaurantServicePeriodOfPart([allDay], allDay, { dinnerFromMinute: 15 * 60, saved: false }, 19 * 60)).toBeNull();
+    expect(restaurantServicePeriodOfPart([allDay], allDay, { dinnerFromMinute: 17 * 60 + 30, saved: true }, 17 * 60)).toBe('lunch');
+    expect(restaurantServicePeriodOfPart([allDay], allDay, { dinnerFromMinute: 17 * 60 + 30, saved: true }, 17 * 60 + 30)).toBe('dinner');
+    expect(restaurantServicePeriodOfPart([allDay], allDay, { dinnerFromMinute: 17 * 60 + 30, saved: true })).toBeNull();
+  });
+});
+describe('選べるディナーの始まり', () => {
+  it('10:00〜21:00 の30分刻みだけ', () => {
+    expect([600, 900, 1050, 1260].every(validRestaurantDinnerFromMinute)).toBe(true);
+    expect([570, 1290, 915, 900.5, '900', null].some(validRestaurantDinnerFromMinute)).toBe(false);
   });
 });
