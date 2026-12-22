@@ -527,7 +527,7 @@ function MenuEditBody() {
             { label: '所要時間', value: editing ? courseDurationLabel(editing) : emptyValue('unknown') },
             { label: '説明', value: draft.description || emptyValue('unconfigured') },
             { label: '画像', value: draft.imageMediaId ? (mediaName || '画像名を確認中') : emptyValue('unconfigured') },
-            { label: 'アレルギー', value: draft.allergens.join('、') || emptyValue('none') },
+            { label: 'アレルギー', value: draft.allergens.join('、') || emptyValue('unconfigured') },
             { label: '変更後の価格の開始日時', value: editing?.pendingEffectiveAt ? polishFormatDateTime(new Date(editing.pendingEffectiveAt)) : emptyValue('unconfigured') },
           ]} />
           {!course ? <Card variant="form"><Field label="メニューの画像"><MediaSlot title="画像を追加" onFile={() => {}} lockedReason="閲覧のみの権限では画像を変更できません。" /></Field></Card> : null}</>

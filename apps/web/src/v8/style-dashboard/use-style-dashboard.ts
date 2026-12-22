@@ -20,7 +20,7 @@ import { usePathname,useRouter,useSearchParams } from 'next/navigation'
 import { useCallback,useEffect,useMemo,useRef,useState,type SetStateAction } from 'react'
 import { canWriteRole } from '@/v8/restaurant/dashboard/public/summarize/index'
 import { useStoreToday } from '@/v8/restaurant/dashboard/public/use-store-today/index'
-import { analyticsWindow,toAnalytics,toLayout,toToday } from './adapter'
+import { ANALYTICS_TAB_IDS,analyticsWindow,toAnalytics,toLayout,toToday } from './adapter'
 import { STYLE_CONFIG,rangeFromParam,tabFromParam,viewFromParam,type DashboardView } from './config'
 import { jstToday } from './date-range'
 import { attendanceTargets, lessonRosterMembers, loadLessonBookings } from './lesson-roster-data'
@@ -63,7 +63,9 @@ export function useStyleDashboard(style: IndustryStyle) {
   const tab = tabFromParam(params.get('tab'))
   const rawViewParam = params.get('view')
   const range = rangeFromParam(params.get('range'))
-  const subTab = params.get('sub') ?? cfg.analyticsDefault
+  // 出していない分析の切り口（古いリンクの ?sub=）は、既定の切り口で開く。
+  const requestedSub = params.get('sub')
+  const subTab = requestedSub && (ANALYTICS_TAB_IDS[style] ?? []).includes(requestedSub) ? requestedSub : cfg.analyticsDefault
   const days = params.get('days') ?? '30'
   const { selectedAccountId } = useAccount()
   const accountId = selectedAccountId ?? ''
@@ -208,11 +210,12 @@ export function useStyleDashboard(style: IndustryStyle) {
     if (!accountId || tab !== 'analytics') return
     try {
       const res = await styleApi.analytics(accountId, { style, ...analyticsWindow(date, Number(days) || 30), staff_id: staffId, compare: compareParam === 'last_week' ? 'previous' : compareParam })
-      const names = Object.fromEntries((data?.staff ?? []).map((x) => [x.id, x.name]))
+      // 担当者・卓の名前に加えて、飲食店はコースの名前も引く（コースごとの予約に内部の ID を出さない）。
+      const names = Object.fromEntries([...(data?.staff ?? []).map((x) => [x.id, x.name] as const), ...(store.snapshot?.menuItems ?? []).map((m) => [m.id, m.name] as const)])
       if (sequence !== analyticsSequence.current || currentAnalyticsScope.current !== analyticsScope) return
       setAnalyticsState({ scope: analyticsScope, value: toAnalytics(style, res.data, subTab, names) }); setAnalyticsFailed(false)
     } catch { if (sequence === analyticsSequence.current && currentAnalyticsScope.current === analyticsScope) { setAnalyticsState(null); setAnalyticsFailed(true) } }
-  }, [accountId, style, tab, days, subTab, staffId, compareParam, date, data?.staff, analyticsScope])
+  }, [accountId, style, tab, days, subTab, staffId, compareParam, date, data?.staff, store.snapshot?.menuItems, analyticsScope])
   useEffect(() => { void loadAnalytics(); return () => { analyticsSequence.current += 1 } }, [loadAnalytics])
 
   const [cardDefaults, setCardDefaults] = useState<StyleCard[] | undefined>(undefined)
@@ -220,6 +223,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   const currentLayoutScope = useRef(layoutScope)
   currentLayoutScope.current = layoutScope
   const [presentationRead, setPresentationRead] = useState(0)
+  const [layoutFailed, setLayoutFailed] = useState(false)
   const reloadPresentation = () => { invalidateApiReads('/api/dashboard/style', accountId); loadedLayoutScope.current = null; setPresentationRead(value => value + 1) }
   const [selectionState, setSelectionState] = useState<{ scope: string; metricIds?: string[]; metricsCustomized?: boolean } | null>(null)
   const applyPresentation = (next: { cards: StyleCard[]; version: number; metricIds?: string[]; metricsCustomized?: boolean }, reset = false) => {
@@ -232,7 +236,9 @@ export function useStyleDashboard(style: IndustryStyle) {
   useEffect(() => {
     if (!accountId || (!viewOpen && loadedLayoutScope.current === layoutScope)) return
     let active = true
-    setLayout(null)
+    // 同じ店の表示設定を読み直す間は、前の表示を残す（窓が空になって何もできないように見えない）。
+    if (loadedLayoutScope.current !== layoutScope) setLayout(null)
+    setLayoutFailed(false)
     const read = async () => {
       try {
         const r = await styleApi.get(accountId)
@@ -241,7 +247,7 @@ export function useStyleDashboard(style: IndustryStyle) {
           setLayout(toLayout(style, r.data.cards, r.data.version, cardDefaults, r.data))
           setSelectionState({ scope: layoutScope, metricIds: r.data.metricIds, metricsCustomized: r.data.metricsCustomized })
         }
-      } catch { if (active) { setLayout(null); setSelectionState({ scope: layoutScope }) } }
+      } catch { if (active) { if (loadedLayoutScope.current !== layoutScope) { setLayout(null); setSelectionState({ scope: layoutScope }) } setLayoutFailed(true) } }
     }
     void read()
     return () => { active = false }
@@ -508,7 +514,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
 
-  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'
