@@ -456,9 +456,12 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   }
 
 }
-export async function processVisitStampQueue(env:Env['Bindings']) {
+export async function processVisitStampQueue(env:Env['Bindings'],scope?:{storeId?:string;visitId?:string}) {
   const db=dbFor(env);let queue:Array<{kind:StampVisitKind;visit_id:string;generation:number}>;
-  try {queue=(await db.prepare('SELECT kind,visit_id,generation FROM visit_stamp_visit_queue ORDER BY updated_at LIMIT 100').all<{kind:StampVisitKind;visit_id:string;generation:number}>()).results;}
+  try {queue=(await db.prepare(`SELECT kind,visit_id,generation FROM visit_stamp_visit_queue q
+    WHERE (? IS NULL OR (q.kind='restaurant' AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=q.visit_id AND r.store_id=?)))
+    AND (? IS NULL OR (q.kind='restaurant' AND q.visit_id=?)) ORDER BY updated_at LIMIT 100`)
+    .bind(scope?.storeId??null,scope?.storeId??null,scope?.visitId??null,scope?.visitId??null).all<{kind:StampVisitKind;visit_id:string;generation:number}>()).results;}
   catch {logger.error("visit_stamps.read_queue_failed");return;}
   for(const q of queue) {
     try {await reconcileStampVisit(db,q.kind,q.visit_id,q.generation);await db.prepare('DELETE FROM visit_stamp_visit_queue WHERE kind=? AND visit_id=? AND generation=?').bind(q.kind,q.visit_id,q.generation).run();}
