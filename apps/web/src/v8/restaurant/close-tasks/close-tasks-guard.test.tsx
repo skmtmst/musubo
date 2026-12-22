@@ -78,6 +78,19 @@ describe('CloseTasksPage 日本時間リンク・URL安全化・多重実行防�
     expect(ledgerItem.getAttribute('href')).toBe('/restaurant-test/reservations?date=2026-11-28')
   })
 
+  it('時間帯別の知らせは始まりと終わりを1行で出し、同じ始まりで終わりが違う時間帯は別の行にする', async () => {
+    const base = { slotId: null, storeId: 'store-1', channel: 'tabelog', status: 'close', reason: 'full', remainingSeats: 0, kind: 'window', recipientIds: [], createdAt: '', updatedAt: '' }
+    fx.channelCloseTasks.mockResolvedValue({ data: [
+      { ...base, id: 'w5', startsAt: '2030-05-10T05:00:00.000Z', endsAt: '2030-05-10T05:05:00.000Z', windowKey: 'inventory:a:b' },
+      { ...base, id: 'w30', startsAt: '2030-05-10T05:00:00.000Z', endsAt: '2030-05-10T05:30:00.000Z', windowKey: 'inventory:a:c' },
+    ] })
+    render(<CloseTasksPage />)
+    const short = await screen.findByText('5/10（金）14:00〜14:05')
+    expect(screen.getByText('5/10（金）14:00〜14:30')).toBeTruthy()
+    expect(short.closest('tr')).not.toBe(screen.getByText('5/10（金）14:00〜14:30').closest('tr'))
+    expect(screen.getByRole('button', { name: '5/10（金）14:00〜14:05の操作' })).toBeTruthy()
+  })
+
   it('1件を閉じている間は別行の閉じた操作を同時送信できない', async () => {
     let resolveFirst: (() => void) | null = null
     fx.completeChannelCloseTask.mockImplementation(
