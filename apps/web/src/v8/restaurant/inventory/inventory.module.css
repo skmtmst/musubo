@@ -626,3 +626,9 @@
   font-size: var(--text-caption);
   white-space: nowrap;
 }
+
+/* 営業時間のカードの下の「ディナーの始まり」。選ぶ欄は短い時刻なので幅を決める。 */
+.dinnerFromField {
+  margin-top: var(--space-3, 12px);
+  max-width: 280px;
+}
