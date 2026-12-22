@@ -8,6 +8,8 @@ import { formatNumber } from '@/lib/format'
 import { isCountableValue } from './not-connected'
 import styles from './detail-content.module.css'
 import DetailActions, { hasDetailActions, type DetailActionsProps } from './detail-actions'
+import { Circle, CircleCheck } from 'lucide-react'
+import { ProgressBar } from './progress'
 
 /** 詳細の本文。項目・区切りの見た目はここで持つ。 */
 export function DetailContent({ children }: { children: ReactNode }) {
@@ -61,4 +63,55 @@ export function DetailNumber({ value, text, range, unit = '' }: { value?: number
 /** 本文内の題も、同じ小さな見出しの段を使う。 */
 export function DetailSectionTitle({ children }: { children: ReactNode }) {
   return <h3 className={styles.sectionTitle} title={typeof children === 'string' ? children : undefined}>{children}</h3>
+}
+
+/*
+ * 右の欄の組み立て（要点 → 状態と次にすること → 内容 → 状態に合うボタン）の小さな部品。
+ * 画面側は値だけを渡し、箱・余白・線は書かない。ボタンは DetailPanel の actions に渡す。
+ */
+
+/** 要点の画像。無いときは低い枠に「画像がまだありません」。 */
+export function DetailMedia({ src, alt, emptyLabel = '画像がまだありません' }: { src?: string | null; alt: string; emptyLabel?: string }) {
+  return src
+    ? <div className={styles.media} data-detail-media><img src={src} alt={alt} loading="lazy" /></div>
+    : <div className={styles.mediaEmpty} data-detail-media="empty">{emptyLabel}</div>
+}
+
+/** 次にすることの済み／まだ。まだが残る間は remainingTitle(残り)、全部済んだら doneTitle。 */
+export function DetailChecklist({ remainingTitle, doneTitle, items, label }: { remainingTitle: (left: number) => ReactNode; doneTitle: ReactNode; items: Array<{ id: string; label: ReactNode; done: boolean }>; label?: string }) {
+  const left = items.filter(item => !item.done).length
+  return <section className={styles.checklist} aria-label={label} data-detail-checklist data-complete={left === 0 || undefined}>
+    <h3 className={styles.checklistTitle}>{left > 0 ? remainingTitle(left) : doneTitle}</h3>
+    <ul>{items.map(item => <li key={item.id} data-done={item.done || undefined}>
+      {item.done ? <CircleCheck className={styles.checkDone} size={18} aria-hidden="true" /> : <Circle className={styles.checkTodo} size={18} aria-hidden="true" />}
+      <span className="sr-only">{item.done ? '済み：' : 'まだ：'}</span><span>{item.label}</span>
+    </li>)}</ul>
+  </section>
+}
+
+/** 状態の要の数を並べる枠。 */
+export function DetailStats({ children, label }: { children: ReactNode; label?: string }) {
+  return <div className={styles.stats} role="group" aria-label={label} data-detail-stats>{children}</div>
+}
+
+/** 数1つ（例：申込 14 / 20人）。progress を渡すと進みの線、action を渡すと下に操作（例：確かめる →）。 */
+export function DetailStat({ label, value, unit, progress, action }: { label: ReactNode; value: ReactNode; unit?: ReactNode; progress?: { value: number; max: number; label: string }; action?: ReactNode }) {
+  return <div className={styles.stat} data-detail-stat>
+    <span className={styles.statLabel}>{label}</span>
+    <span className={styles.statValue}><strong>{value}</strong>{unit ? <span>{unit}</span> : null}</span>
+    {progress ? <ProgressBar value={progress.value} max={progress.max} label={progress.label} className={styles.statMeter} /> : null}
+    {action ? <span className={styles.statAction}>{action}</span> : null}
+  </div>
+}
+
+/** 内容を1行ずつ（印・項目名・中身）。中身が無い行は行ごと出さない。 */
+export function DetailFacts({ title, rows }: { title: ReactNode; rows: Array<{ id: string; icon?: ReactNode; label: ReactNode; value?: ReactNode | null }> }) {
+  const shown = rows.filter(row => row.value !== null && row.value !== undefined && row.value !== false && row.value !== '')
+  if (!shown.length) return null
+  return <DetailSection title={title}>
+    <dl className={styles.facts} data-detail-facts>{shown.map(row => <div key={row.id} data-detail-fact={row.id}>
+      <dt>{row.icon ? <span className={styles.factIcon} aria-hidden="true">{row.icon}</span> : null}{row.label}</dt>
+      <dd>{row.value}</dd>
+    </div>)}</dl>
+  </DetailSection>
 }
