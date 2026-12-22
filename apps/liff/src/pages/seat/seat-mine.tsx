@@ -1,3 +1,4 @@
+import FieldError from '../../components/ui/field-error.js';
 import type { RestaurantCustomerBooking } from '@line-crm/shared';
 import LoadingView from '../../components/loading-view.js';
 import Button from '../../components/ui/button/index.js';
@@ -83,14 +84,14 @@ export default function SeatMine({
         );
       })}
       {!error && refreshFailed && (
-        <div role="alert" className="space-y-2 rounded-(--liff-radius) bg-liff-chip px-3.5 py-3">
+        <FieldError tone="notice">
           <p className="text-xs leading-[18px] text-liff-sub">最新の一覧を読み込めませんでした。</p>
           {onRetry && (
             <Button variant="compact-secondary" busy={loading} onClick={onRetry}>
               {loading ? '読み込んでいます…' : 'もう一度読み込む'}
             </Button>
           )}
-        </div>
+        </FieldError>
       )}
       {error && (
         <div className="space-y-2.5">

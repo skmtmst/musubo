@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import SegmentedControl from '../../components/ui/segmented-control.js';
+import { useState } from 'react';
 import Icon from '../../components/ui/icon.js';
 import Card from '../../components/ui/card.js';
 import { RestaurantDayChoices, RestaurantTimeChoices, FieldError } from '../../components/forms/controls.js';
@@ -88,7 +89,6 @@ export default function SeatPick({
   /** 空いたら知らせるが使える店・時刻のときだけ渡す。 */
   onOpenWaitlist?: () => void;
 }) {
-  const tabBaseId = useId();
   const [manualPeriod, setManualPeriod] = useState<{ date: string; period: SeatServicePeriod } | null>(null);
   const day = days[date];
   const hasFullSlot = (v: DaySlots | undefined) =>
@@ -179,49 +179,16 @@ export default function SeatPick({
         <p className="text-[13px] leading-5 text-liff-sub">この日は予約を受け付けていません。ほかの日を選んでください。</p>
       ) : openSlots.length > 0 ? (
         <div className="space-y-3">
-          {split && (
-            <div role="tablist" aria-label="時間帯" className="flex gap-1 rounded-(--liff-radius) bg-liff-chip p-1">
-              {([
-                { period: 'lunch' as const, label: 'ランチ', count: lunchOpen.length, total: lunchAll.length },
-                { period: 'dinner' as const, label: 'ディナー', count: dinnerOpen.length, total: dinnerAll.length },
-              ]).map((tab) => {
-                const selected = activePeriod === tab.period;
-                const statusText = tab.count > 0 ? `空き ${tab.count}` : tab.total > 0 ? '満席' : '受付なし';
-                return (
-                  <Button
-                    key={tab.period}
-                    id={`${tabBaseId}-${tab.period}`}
-                    variant="panels-tab"
-                    role="tab"
-                    aria-controls={`${tabBaseId}-panel`}
-                    aria-selected={selected}
-                    tabIndex={selected ? 0 : -1}
-                    selected={selected}
-                    className="flex-col gap-0.5 py-1.5"
-                    onClick={() => {
-                      if (activePeriod === tab.period) return;
-                      setManualPeriod({ date, period: tab.period });
-                      if (startsAt) {
-                        const pickedSlot = Array.isArray(day) ? day.find((s) => s.startsAt === startsAt) : undefined;
-                        const pickedPeriod = pickedSlot ? (slotServicePeriod(pickedSlot) ?? tab.period) : null;
-                        if (pickedPeriod !== tab.period) onTime(null);
-                      }
-                    }}
-                  >
-                    <span className="text-[13px] leading-[18px]">{tab.label}</span>
-                    <span className={`liff-num text-[11px] leading-[14px] ${tab.count > 0 && selected ? 'font-semibold text-liff-primary' : 'font-medium text-liff-sub'}`}>
-                      {statusText}
-                    </span>
-                  </Button>
-                );
-              })}
-            </div>
-          )}
-          <div
-            id={split ? `${tabBaseId}-panel` : undefined}
-            role={split ? 'tabpanel' : undefined}
-            aria-labelledby={split ? `${tabBaseId}-${activePeriod}` : undefined}
-          >
+          {split ? <SegmentedControl label="時間帯" appearance="restaurant-period" value={activePeriod}
+            choices={([
+              {value:'lunch' as const,label:'ランチ',count:lunchOpen.length,total:lunchAll.length},
+              {value:'dinner' as const,label:'ディナー',count:dinnerOpen.length,total:dinnerAll.length},
+            ]).map(tab=>({value:tab.value,label:<><span className="text-[13px] leading-[18px]">{tab.label}</span><span className={`liff-num text-[11px] leading-[14px] ${tab.count>0&&activePeriod===tab.value?'font-semibold text-liff-primary':'font-medium text-liff-sub'}`}>{tab.count>0?`空き ${tab.count}`:tab.total>0?'満席':'受付なし'}</span></>}))}
+            onChange={period=>{
+              if(activePeriod===period)return;
+              setManualPeriod({date,period});
+              if(startsAt){const picked=Array.isArray(day)?day.find(s=>s.startsAt===startsAt):undefined;if(!picked||(slotServicePeriod(picked)??period)!==period)onTime(null);}
+            }}>
             {visibleOpenSlots.length > 0 ? (
               <RestaurantTimeChoices
                 value={startsAt}
@@ -238,9 +205,24 @@ export default function SeatPick({
                 {`${activePeriod === 'lunch' ? 'ランチ' : 'ディナー'}は空いている時刻がありません`}
               </p>
             )}
-          </div>
+          </SegmentedControl> : <div>{visibleOpenSlots.length > 0 ? (
+              <RestaurantTimeChoices
+                value={startsAt}
+                onChange={onTime}
+                options={visibleOpenSlots.map((s) => ({
+                  value: s.startsAt,
+                  label: zonedParts(s.startsAt, timeZone).hm,
+                  accessibleLabel: `${zonedParts(s.startsAt, timeZone).hm} ${slotLabel(s)}`,
+                  available: true,
+                }))}
+              />
+            ) : (
+              <p role="status" className="rounded-(--liff-radius) bg-liff-chip px-3.5 py-3 text-center text-[13px] leading-5 text-liff-sub">
+                {`${activePeriod === 'lunch' ? 'ランチ' : 'ディナー'}は空いている時刻がありません`}
+              </p>
+            )}</div>}
           {onOpenWaitlist && (
-            <Button variant="optionRow" className="border-transparent bg-liff-chip" onClick={onOpenWaitlist}>
+            <Button variant="restaurant-waitlist-inline" onClick={onOpenWaitlist}>
               <span className="flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold text-ink">
                 <span className="shrink-0 text-liff-primary" aria-hidden="true">
                   <Icon name="bell" className="h-4 w-4" />
@@ -261,8 +243,7 @@ export default function SeatPick({
             {onOpenWaitlist && (
               <div className="mx-auto mt-3.5 max-w-[260px]">
                 <Button
-                  variant="secondary"
-                  className="border-liff-primary text-liff-primary"
+                  variant="restaurant-waitlist-outline"
                   onClick={onOpenWaitlist}
                 >
                   <Icon name="bell" className="h-4 w-4 shrink-0" />

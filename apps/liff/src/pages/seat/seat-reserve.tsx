@@ -14,10 +14,9 @@ import Stepper from '../../components/ui/Stepper.js';
 import BottomBar from '../../components/ui/bottom-bar.js';
 import Button from '../../components/ui/button/index.js';
 import Icon from '../../components/ui/icon.js';
-import Spinner from '../../components/ui/spinner.js';
 import SubmittingOverlay from '../../components/ui/submitting-overlay.js';
 import ConfirmDialog from '../../components/ui/confirm-dialog.js';
-import LoadingView from '../../components/loading-view.js';
+import LoadingView,{InlineStatus} from '../../components/loading-view.js';
 import LoadErrorView from '../../components/load-error-view.js';
 import StatusView from '../../components/ui/status-view.js';
 import { api, restaurantBookingApi } from '../../lib/api.js';
@@ -799,10 +798,7 @@ export default function SeatReserve() {
             {canRefer && (!referralLoaded || referralError || referralRetrying || referrals.length > 0) && <section className="space-y-3" aria-label="系列店の案内">
               {referrals.length>0 && <h2 className="text-[13px] leading-5 font-bold text-ink">近くの系列店なら空いています</h2>}
               {!referralLoaded && !referralError && !submittingKind && (
-                <p role="status" aria-busy="true" className="flex items-center gap-2 text-xs leading-[18px] text-liff-sub">
-                  <Spinner className="h-3.5 w-3.5" />
-                  <span>近くの系列店の空きを調べています…</span>
-                </p>
+                <InlineStatus>近くの系列店の空きを調べています…</InlineStatus>
               )}
               {(referralError || referralRetrying) && <>
                 {referralError && !referralRetrying && <FieldError tone="inherit">空きを読み込めませんでした。</FieldError>}
@@ -924,10 +920,7 @@ export default function SeatReserve() {
       {view === 'course' && (
         <BottomBar>
           {courseStatus && !submittingKind ? (
-            <p role="status" className="flex items-center justify-center gap-1.5 text-center text-xs leading-[18px] text-liff-sub">
-              {courseTime === 'checking' ? <Spinner className="h-3.5 w-3.5" /> : null}
-              <span>{courseStatus}</span>
-            </p>
+            <InlineStatus align="center" loading={courseTime==='checking'}>{courseStatus}</InlineStatus>
           ) : null}
           {courseTime === 'lost' ? (
             <Button variant="primary" onClick={backToTime}>日時を選び直す</Button>

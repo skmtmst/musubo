@@ -1,3 +1,4 @@
+- [数の帯と一覧の間隔をそろえる修正履歴](release-log/unreleased/0000-kenta-kpi-band-gap.md)
 - [飲食店の予約確認と待ち時間の修正をまとめた履歴](release-log/unreleased/0000-kenta-train-restaurant-confirm.md)
 - [LINE予約確定の最低限の確認通知](release-log/unreleased/0000-kenta-restaurant-confirmation-fallback.md)
 - [在庫の時間帯と入店可能時刻の案内](release-log/unreleased/0000-kenta-restaurant-inventory-time-guide.md)
