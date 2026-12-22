@@ -114,7 +114,7 @@ describe('店内メモ', () => {
     expect(stored(id).staff_memo).toBeNull();
   });
 
-  it('メモだけの変更は予約の版を上げず、変更の知らせも作らない。ほかの人が先に直したメモは上書きしない', async () => {
+  it('メモだけの変更は予約の版も知らせも動かさず、同時に書いたメモは後の人を409で止める', async () => {
     const { data: { id } } = (await (await create({ staffMemo: '元のメモ' })).json()) as { data: { id: string } };
     const events = () => (testDb.raw.prepare('SELECT COUNT(*) n FROM rt_reservation_events WHERE reservation_id = ?').get(id) as { n: number }).n;
     const before = { version: stored(id).customer_version, events: events() };
