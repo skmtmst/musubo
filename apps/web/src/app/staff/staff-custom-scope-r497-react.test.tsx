@@ -146,7 +146,7 @@ describe('R497 個別設定の表示と保存', () => {
     await openScopeView()
     const rows = [
       ['予約枠・在庫', '変更できる', '/restaurant-test/inventory'],
-      ['Googleビジネス', '下書き・同期ができる', '/restaurant-test/google'],
+      ['Googleビジネス', '変更できる', '/restaurant-test/google'],
       ['飲食店のメニュー', '変更できる', '/restaurant-test/menu'],
       ['座席・卓', '変更できる', '/restaurant-test/tables'],
       ['LINE来店フォロー', '変更できる', '/restaurant-test/line-followup'],
