@@ -68,7 +68,8 @@ function facts() {
   const wide = [...panel.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 0.5) }).map(e => `${e.tagName}.${String(e.className).slice(0, 40)}`)
   const overlap = [...panel.querySelectorAll('[data-detail-fact]')].filter(row => { const dt = row.querySelector('dt').getBoundingClientRect(), dd = row.querySelector('dd').getBoundingClientRect(); return dt.right > dd.left + 0.5 && dt.bottom > dd.top + 0.5 }).map(row => row.getAttribute('data-detail-fact'))
   const buttons = [...panel.querySelectorAll('footer button, footer a')].map(b => b.textContent.trim()).filter(t => t && t !== '…' && !/操作/.test(t))
-  return { wide, overlap, names: (panel.textContent.match(/2026大忘年会/g) ?? []).length, described: panel.getAttribute('aria-describedby'), buttons, primary: panel.querySelector('footer [data-variant="primary"], footer [class*="primary"]')?.textContent.trim() }
+  const type = [...panel.querySelectorAll('[data-detail-fact]')].map(row => { const dt = getComputedStyle(row.querySelector('dt')), dd = getComputedStyle(row.querySelector('dd')); return { id: row.getAttribute('data-detail-fact'), label: dt.fontSize, value: dd.fontSize, weight: dd.fontWeight } })
+  return { type, wide, overlap, names: (panel.textContent.match(/2026大忘年会/g) ?? []).length, described: panel.getAttribute('aria-describedby'), buttons, primary: panel.querySelector('footer [data-variant="primary"], footer [class*="primary"]')?.textContent.trim() }
 }
 
 for (const width of [1152, 1440]) for (const [name, [item, primary]] of Object.entries(CASES)) {
@@ -85,6 +86,7 @@ for (const width of [1152, 1440]) for (const [name, [item, primary]] of Object.e
       if (process.env.EVENT_DRAWER_OUT) { mkdirSync(process.env.EVENT_DRAWER_OUT, { recursive: true }); await page.getByRole('dialog').screenshot({ path: `${process.env.EVENT_DRAWER_OUT}/drawer-${width}-${name}.png` }) }
       assert.deepEqual(m.wide, [], '欄の横はみ出し0')
       assert.deepEqual(m.overlap, [], '内容の行の項目名と中身が重ならない')
+      assert.deepEqual(m.type.filter(t => t.label !== t.value || t.weight !== '600'), [], '値は項目名と同じ大きさで 600（受信箱の右の欄と同じ決まり）')
       assert.equal(m.names, 1, '名前は頭に1回だけ')
       assert.equal(m.described, null, '頭に日時と場所を詰めない')
       assert.ok(m.buttons.includes(primary), `状態に合うボタン ${m.buttons}`)

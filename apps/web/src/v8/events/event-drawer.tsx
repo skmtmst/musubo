@@ -49,9 +49,10 @@ function scheduleText(item: EventListItem, slots: EventSlot[] | null): ReactNode
   return <><span className="whitespace-nowrap">{`${jstDay(start)}${jstTime(start)}${end}`}</span>{others > 0 ? <>{'　'}<span className="whitespace-nowrap">{`ほか ${others}回`}</span></> : null}</>
 }
 
-function conditionText(item: EventListItem): string {
+/** 申込の条件。「1人 N件まで」は単語の途中で折らない。 */
+function conditionText(item: EventListItem): ReactNode {
   const who = item.visible_tag_id ? `「${item.visible_tag_name ?? '消えたタグ'}」の友だちだけ` : '友だち全員'
-  return item.max_bookings_per_friend ? `${who}・1人 ${item.max_bookings_per_friend}件まで` : who
+  return item.max_bookings_per_friend ? <>{who}・<span className="whitespace-nowrap">{`1人 ${item.max_bookings_per_friend}件まで`}</span></> : who
 }
 
 function cancelText(item: EventListItem): string {

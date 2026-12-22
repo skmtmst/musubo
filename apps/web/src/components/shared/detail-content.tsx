@@ -104,14 +104,14 @@ export function DetailStat({ label, value, unit, progress, action }: { label: Re
   </div>
 }
 
-/** 内容を1行ずつ（印・項目名・中身）。中身が無い行は行ごと出さない。 */
-export function DetailFacts({ title, rows }: { title: ReactNode; rows: Array<{ id: string; icon?: ReactNode; label: ReactNode; value?: ReactNode | null }> }) {
+/** 内容を1行ずつ（印・項目名・中身）。中身が無い行は行ごと出さない。値は項目名と同じ大きさで 600、empty は薄くふつうの太さ。 */
+export function DetailFacts({ title, rows }: { title: ReactNode; rows: Array<{ id: string; icon?: ReactNode; label: ReactNode; value?: ReactNode | null; empty?: boolean }> }) {
   const shown = rows.filter(row => row.value !== null && row.value !== undefined && row.value !== false && row.value !== '')
   if (!shown.length) return null
   return <DetailSection title={title}>
     <dl className={styles.facts} data-detail-facts>{shown.map(row => <div key={row.id} data-detail-fact={row.id}>
       <dt>{row.icon ? <span className={styles.factIcon} aria-hidden="true">{row.icon}</span> : null}{row.label}</dt>
-      <dd>{row.value}</dd>
+      <dd data-empty-value={row.empty ? '' : undefined}>{row.value}</dd>
     </div>)}</dl>
   </DetailSection>
 }
