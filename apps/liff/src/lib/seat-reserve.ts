@@ -99,7 +99,23 @@ export const UNAVAILABLE_LABEL: Record<RestaurantUnavailableReason, string> = {
   private_event: '貸切',
   regular_closed: '定休日',
   full: '満席',
+  cutoff: '受付終了',
+  party_too_large: 'この人数の受付外',
 };
+
+/** 日付の札の下の短い言葉（2文字）。満席・休み以外の理由を「休み」と見せない。 */
+export function dayMarkFor(reason: RestaurantUnavailableReason | undefined): string | undefined {
+  if (reason === 'cutoff') return '終了';
+  if (reason === 'party_too_large') return '電話';
+  return undefined;
+}
+
+/** 空いている時刻が無い日の説明。受付終了・座れない人数は満席と言わない。 */
+export function noSlotMessage(reason: RestaurantUnavailableReason | undefined, isToday: boolean, guestCount: number): string | null {
+  if (reason === 'cutoff') return `${isToday ? '本日' : 'この日'}のご予約の受付は終了しました。ほかの日を選んでください。`;
+  if (reason === 'party_too_large') return `${guestCount}名さまのご予約は、この画面ではお受けしていません。お手数ですが、お店へお電話でご相談ください。`;
+  return null;
+}
 
 /** 時刻の札の下の言葉。空いていない時刻は理由 (貸切・臨時休業など) があればそれ、無ければ満席。 */
 export function slotLabel(slot: RestaurantCustomerSlot): string {
@@ -261,5 +277,6 @@ export function seatErrorMessage(e: unknown): string {
   if (code === 'self_deadline_passed')
     return '取り消し・変更の締め切りを過ぎました。お店へ直接ご連絡ください。';
   if (code === 'cannot_book') return 'お店のLINEを友だち追加すると予約できます。';
+  if (code === 'course_period_unavailable') return 'このコースは選んだ時刻にはご用意していません。コースか時刻を選び直してください。';
   return '送信できませんでした。時間をおいて、もう一度お試しください。';
 }

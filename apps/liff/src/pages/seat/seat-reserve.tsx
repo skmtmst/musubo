@@ -1,4 +1,4 @@
-import { defaultRestaurantReservationForm,restaurantReservationAnswerError } from '@line-crm/shared';
+import { defaultRestaurantReservationForm,restaurantCourseServesIn,restaurantReservationAnswerError } from '@line-crm/shared';
 import { useRequestGeneration } from '../../lib/use-request-generation.js';
 import { FieldError } from '../../components/forms/controls.js';
 import Card from '../../components/ui/card.js';
@@ -154,13 +154,16 @@ export default function SeatReserve() {
   const [waitlistSlot, setWaitlistSlot] = useState<{ startsAt: string; guestCount: number } | null>(null);
   const currentSlots=Array.isArray(days[date]) ? days[date] as import('@line-crm/shared').RestaurantCustomerSlot[] : null;
   const fullStartsAt=currentSlots?.find(s=>!s.available)?.startsAt;
-  const canRefer=!!currentSlots && (!!fullStartsAt || !hasOpenSlot(currentSlots));
+  // 受付終了・座れない人数の日は系列店の案内を出さない（「ほかの日を選んでください」と二重に言わない）。
+  const canRefer=!!currentSlots && reasons[date] !== 'cutoff' && reasons[date] !== 'party_too_large' && (!!fullStartsAt || !hasOpenSlot(currentSlots));
   useEffect(()=>{
     if(!store || !canRefer){setReferrals([]);setReferralLoaded(false);return;}
     let live=true;setReferralLoaded(false);setReferralError(false);
     restaurantBookingApi.referrals(store.id,date,guestCount,fullStartsAt,courseId).then(r=>{if(live){setReferrals(r.data);setReferralLoaded(true);}}).catch(()=>{if(live)setReferralError(true);});
     return()=>{live=false;};
   },[store?.id,date,guestCount,courseId,fullStartsAt,canRefer]);
+  /* コースの段で絞る時間帯。進んだときの枠の値を保ち、読み直し中や席のみの枠が消えたときも外さない。 */
+  const [coursePeriod,setCoursePeriod]=useState<import('@line-crm/shared').RestaurantServicePeriod|null|undefined>(undefined);
 
   const fetchDay = useCallback(
     async (s: Store, d: string, guests: number, gen: number) => {
@@ -353,6 +356,10 @@ export default function SeatReserve() {
       return;
     }
     setError(null);
+    // 選んだ枠（店の営業時間の区切りで決めた昼・夜）に出さないコースを選んでいたら、席のみへ戻して選び直してもらう。
+    setCoursePeriod(slot?.servicePeriod);
+    const picked = courses.find((c) => c.id === courseId);
+    if (picked && !restaurantCourseServesIn(picked, slot?.servicePeriod)) pickCourse(null);
     setView('course');
   }
 
@@ -427,6 +434,13 @@ export default function SeatReserve() {
         setStartsAt(null);
         void fetchDay(store, date, guestCount, generation.current);
       }
+      // 店がランチ／ディナーの境目を変えた直後など：コースを席のみへ戻し、空き（枠の時間帯）とコースを読み直して選び直してもらう。
+      if ((e as { body?: { error?: string } }).body?.error === 'course_period_unavailable') {
+        courseRef.current = null;
+        setCourseId(null);
+        setCoursePeriod(undefined);
+        void fetchDay(store, date, guestCount, generation.current);
+      }
     } finally {
       if (!mutation.isCurrent(requestGeneration)) return;
       busyRef.current=false;
@@ -476,6 +490,14 @@ export default function SeatReserve() {
         try{const fresh=await restaurantBookingApi.link(token);if(mutation.isCurrent(requestGeneration))setStore(fresh.data);}catch{setError('予約フォームを読み直せませんでした。通信を確認して、もう一度お試しください');}
       }
       if ((e as { body?: { error?: string } }).body?.error === 'hold_expired') setExpired(true);
+      // 確定・変更でコースの時間帯が合わなくなった：コースの段へ戻して読み直す（新規の仮押さえは段を離れると返す）。
+      if ((e as { body?: { error?: string } }).body?.error === 'course_period_unavailable' && store) {
+        courseRef.current = null;
+        setCourseId(null);
+        setCoursePeriod(undefined);
+        setView('course');
+        if (target) void fetchDay(store, date, guestCount, generation.current);
+      }
     } finally {
       if (!mutation.isCurrent(requestGeneration)) return;
       busyRef.current=false;
@@ -674,7 +696,7 @@ export default function SeatReserve() {
             </>
           )}
           {view === 'course' && (
-            <SeatCourse courses={courses} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error} onChange={pickCourse}>
+            <SeatCourse courses={courses.filter((c) => restaurantCourseServesIn(c, slot ? slot.servicePeriod : coursePeriod))} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error} onChange={pickCourse}>
               {menuEntry}
             </SeatCourse>
           )}
@@ -738,7 +760,7 @@ export default function SeatReserve() {
         <BottomBar>
           {!slot && !busy && Array.isArray(currentSlots) ? (
             <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">
-              {hasOpenSlot(currentSlots) ? '時刻を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
+              {hasOpenSlot(currentSlots) ? '時刻を選んでください' : reasons[date] === 'party_too_large' ? 'この人数はお店へお電話でご相談ください' : reasons[date] === 'cutoff' ? 'この日の受付は終了しました。ほかの日を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
             </p>
           ) : null}
           <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slotOpen || busy} onClick={goNext}>

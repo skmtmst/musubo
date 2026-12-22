@@ -7,7 +7,7 @@ import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } 
 import { ageFromBirthday, restaurantReservationAnswerError } from '@line-crm/shared';
 import { liffBookingJson, liffBookingInputError } from './liff-booking-response.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
-import { normalizePhone } from '@line-crm/shared';
+import { normalizePhone, restaurantCourseServesIn } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { identity } from './restaurant-customer-identity.js';
 import { restaurantCoursePhoto } from '../services/restaurant-customer-menu.js';
@@ -188,6 +188,8 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
     );
   if (!result || !slot)
     return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
+  // 店の営業時間の区切りで決めた枠の時間帯に、そのコースを出せるか（区切りの無い店は止めない）。
+  if (!restaurantCourseServesIn(course, slot.servicePeriod)) return liffBookingJson(c,{success:false,error:'course_period_unavailable'},409);
   const capacity = await restaurantSeatCapacity(db, store.id, startsAt, slot.endsAt, old?.id);
   const assignedTable = capacity.select({ startsAt, endsAt: slot.endsAt, guestCount: body.guestCount });
   if (!assignedTable) return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
@@ -391,6 +393,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
           );
         if (!slot || !available)
           return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
+        if (!restaurantCourseServesIn(await customerCourse(db, store.id, courseId), slot.servicePeriod))
+          return liffBookingJson(c, { success: false, error: 'course_period_unavailable' }, 409);
         ends = slot.endsAt;
         hoursVersion = available.hoursVersion;
         allocationGuard = available.allocationGuard;
@@ -403,7 +407,10 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       }
       if(action==='confirm'){
         const available=await customerAvailability(db,store,tzDateStr(store.timezone,new Date(starts)),count,row.id,courseId);
-        if(!available?.data.slots.some(s=>s.startsAt===starts && s.available && s.endsAt===ends))return liffBookingJson(c, {success:false,error:'slot_conflict'},409);
+        const confirmSlot=available?.data.slots.find(s=>s.startsAt===starts && s.available && s.endsAt===ends);
+        if(!available||!confirmSlot)return liffBookingJson(c, {success:false,error:'slot_conflict'},409);
+        // 仮押さえのあとにコースの出す時間帯が変わっても、確定で確かめ直す。
+        if(!restaurantCourseServesIn(await customerCourse(db,store.id,courseId),confirmSlot.servicePeriod))return liffBookingJson(c, {success:false,error:'course_period_unavailable'},409);
         hoursVersion=available.hoursVersion;
         allocationGuard=available.allocationGuard;
       }
