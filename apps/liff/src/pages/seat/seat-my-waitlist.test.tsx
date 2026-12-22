@@ -255,8 +255,8 @@ describe('ご予約の変更・取り消し画面での空いたら知らせる�
     const card1 = await screen.findByRole('region', { name: '10月9日（金）18:30の空いたら知らせる' });
     fireEvent.click(within(card1).getByRole('button', { name: '登録を外す' }));
 
-    const dialog = screen.getByRole('alertdialog');
-    expect(dialog.textContent).toContain('10月9日（金）18:30〜');
+    const dialog = screen.getByRole('alertdialog', { name: 'お知らせの登録を外しますか' });
+    expect(dialog.textContent).toContain('10月9日（金）18:30〜・4名（然 - NEN - 本店）の席が空いても、お知らせは届かなくなります。');
     fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(api.cancelSeatWaitlist).not.toHaveBeenCalled();
