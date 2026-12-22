@@ -139,7 +139,7 @@ async function measure(operation:string,method:string,path:string,body:unknown,s
   expect(res.status,await res.clone().text()).toBe(status);
   // 押印の結果を優先し、来店の2秒未達は実測内訳として報告する承認済みの残件。
   // 応答後の処理と混ぜず、到達した同期往復数そのものを回帰の上限にする。
-  const ceilings:Record<string,number>={'cold-create':15,visited:35,'visited-retry':9,'undo-visit':19,'table-stop':8,'menu-save':7};
+  const ceilings:Record<string,number>={'cold-create':15,visited:28,'visited-retry':9,'undo-visit':19,'table-stop':8,'menu-save':7};
   expect(foreground,operation+' 同期D1往復').toBeLessThanOrEqual(ceilings[operation]+(fullWorker?8:0));
   if(process.env.ADMIN_SPEED_LATENCY_MS&&['cold-create','table-stop','menu-save'].includes(operation))
     expect(elapsed,operation+' 応答は2秒以内').toBeLessThanOrEqual(2000);
