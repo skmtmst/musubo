@@ -11,12 +11,13 @@ export interface RefundInput {
 export interface PaymentRefund {
   id: string; amount: number; reason: string; actorLabel: string; createdAt: string;
   notifyLine: boolean; notificationStatus: 'not_requested' | 'simulated' | 'unavailable';
-  simulation: true; sent: false;
+  simulation: boolean; sent: false; testMode?:true; providerRefundId?:string;
 }
 interface RefundRow {
   id: string; payment_id: string; amount: number; requested_amount: number | null;
   reason: string; actor_id: string; actor_label: string; created_at: string;
   notify_line: number; notification_status: PaymentRefund['notificationStatus'];
+  provider_refund_id?:string|null; connected_account?:string|null;
 }
 export class PaymentActionError extends Error {
   constructor(public code: string, public status: 400 | 404 | 409 | 503) { super(code); }
@@ -36,7 +37,8 @@ export function parseRefundInput(body: unknown): RefundInput | null {
 export function refundDto(row: RefundRow): PaymentRefund {
   return { id: row.id, amount: row.amount, reason: row.reason, actorLabel: row.actor_label,
     createdAt: row.created_at, notifyLine: Boolean(row.notify_line), notificationStatus: row.notification_status,
-    simulation: true, sent: false };
+    simulation: !row.provider_refund_id, sent: false,
+    ...(row.provider_refund_id?{testMode:true as const,providerRefundId:row.provider_refund_id}:{}) };
 }
 export async function refundHistory(db: D1Database, account: string, paymentId: string) {
   const rows = await db.prepare(`SELECT * FROM booking_payment_refunds WHERE line_account_id=? AND payment_id=?
