@@ -895,6 +895,22 @@ describe('お客さまの空き：コースの時間帯・座れない人数・�
   expect((await holdAt('any_at_night',at('19:00'),'any')).status).toBe(201);
   expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE course_id='lunch' AND starts_at=?").get(at('19:00'))).toEqual({n:0});
  });
+ it('境目は16:00固定ではなく店の区切り：15:00から夜の部の店では15:00はディナー', async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'10:00',closesAt:'13:00'},{opensAt:'15:00',closesAt:'21:00'}]}))));
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(day.slots.find(s=>s.startsAt===at('15:00'))?.servicePeriod).toBe('dinner');
+  expect(day.slots.find(s=>s.startsAt===at('10:00'))?.servicePeriod).toBe('lunch');
+  expect((await holdAt('lunch_at_15',at('15:00'),'lunch')).status).toBe(409);
+  expect((await holdAt('dinner_at_15',at('15:00'),'dinner')).status).toBe(201);
+ });
+ it('区切りの無い通し営業の店は、ランチ・ディナーのコースの区別では止めない', async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'23:00'}]}))));
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(day.slots.every(s=>s.servicePeriod===null)).toBe(true);
+  expect((await holdAt('lunch_all_day',at('19:00'),'lunch')).status).toBe(201);
+ });
  it('予約の変更でも、夜へ動かすならランチだけのコースは断る',async()=>{
   await clock('2027-09-30T00:00:00Z');lunchDinner();
   const held=(await read(await holdAt('lunch_booking',at('12:00'),'lunch'))).data;

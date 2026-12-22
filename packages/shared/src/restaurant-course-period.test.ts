@@ -1,17 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { restaurantCourseServesAt, restaurantServicePeriodAt } from './restaurant-customer-booking.js';
+import { restaurantCourseServesIn, restaurantServicePeriodOfPart } from './restaurant-customer-booking.js';
 
-describe('コースの出す時間帯（店の時刻で16:00からディナー）', () => {
-  it('境目は店の時間帯で数える', () => {
-    expect(restaurantServicePeriodAt('2027-10-01T06:59:00.000Z', 'Asia/Tokyo')).toBe('lunch');
-    expect(restaurantServicePeriodAt('2027-10-01T07:00:00.000Z', 'Asia/Tokyo')).toBe('dinner');
-    expect(restaurantServicePeriodAt('2027-10-01T07:00:00.000Z', 'UTC')).toBe('lunch');
+const lunch = { opensAt: '11:00', closesAt: '15:00' }, dinner = { opensAt: '17:00', closesAt: '00:00' };
+describe('ランチ／ディナーは店の営業時間の区切りで分ける', () => {
+  it('間に休みがある部：遅く始まる部がディナー、前の部がランチ（並び順に左右されない）', () => {
+    expect(restaurantServicePeriodOfPart([dinner, lunch], lunch)).toBe('lunch');
+    expect(restaurantServicePeriodOfPart([dinner, lunch], dinner)).toBe('dinner');
   });
-  it('時間帯の決まりが無いコース・席のみはいつでも出せる。知らない値は無視する', () => {
-    expect(restaurantCourseServesAt(null, '2027-10-01T10:00:00.000Z', 'Asia/Tokyo')).toBe(true);
-    expect(restaurantCourseServesAt({ servicePeriods: [] }, '2027-10-01T10:00:00.000Z', 'Asia/Tokyo')).toBe(true);
-    expect(restaurantCourseServesAt({ servicePeriods: ['brunch'] }, '2027-10-01T10:00:00.000Z', 'Asia/Tokyo')).toBe(true);
-    expect(restaurantCourseServesAt({ servicePeriods: ['lunch'] }, '2027-10-01T10:00:00.000Z', 'Asia/Tokyo')).toBe(false);
-    expect(restaurantCourseServesAt({ servicePeriods: ['lunch', 'dinner'] }, '2027-10-01T10:00:00.000Z', 'Asia/Tokyo')).toBe(true);
+  it('店ごとに境目が違う：15:00 からの夜の部もディナー', () => {
+    const early = { opensAt: '10:00', closesAt: '13:00' }, late = { opensAt: '15:00', closesAt: '21:00' };
+    expect(restaurantServicePeriodOfPart([early, late], late)).toBe('dinner');
+    expect(restaurantServicePeriodOfPart([early, late], early)).toBe('lunch');
+  });
+  it('区切りの無い日（通し営業・間の空かない部）は判定しない', () => {
+    expect(restaurantServicePeriodOfPart([{ opensAt: '11:00', closesAt: '23:00' }], { opensAt: '11:00', closesAt: '23:00' })).toBeNull();
+    const a = { opensAt: '11:00', closesAt: '15:00' }, b = { opensAt: '15:00', closesAt: '23:00' };
+    expect(restaurantServicePeriodOfPart([a, b], b)).toBeNull();
+  });
+  it('3つの部は最後の部だけディナー', () => {
+    const m = { opensAt: '07:00', closesAt: '10:00' };
+    expect(restaurantServicePeriodOfPart([m, lunch, dinner], m)).toBe('lunch');
+    expect(restaurantServicePeriodOfPart([m, lunch, dinner], dinner)).toBe('dinner');
+  });
+});
+describe('コースを枠に出せるか', () => {
+  it('時間帯の無いコース・判定できない枠は止めない。知らない値は無視する', () => {
+    expect(restaurantCourseServesIn(null, 'dinner')).toBe(true);
+    expect(restaurantCourseServesIn({ servicePeriods: [] }, 'dinner')).toBe(true);
+    expect(restaurantCourseServesIn({ servicePeriods: ['brunch'] }, 'dinner')).toBe(true);
+    expect(restaurantCourseServesIn({ servicePeriods: ['lunch'] }, null)).toBe(true);
+    expect(restaurantCourseServesIn({ servicePeriods: ['lunch'] }, 'dinner')).toBe(false);
+    expect(restaurantCourseServesIn({ servicePeriods: ['lunch', 'dinner'] }, 'dinner')).toBe(true);
   });
 });

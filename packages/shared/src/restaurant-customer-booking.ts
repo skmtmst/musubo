@@ -30,18 +30,33 @@ export interface RestaurantCustomerCourse {
   servicePeriods?: RestaurantServicePeriod[];
 }
 export type RestaurantServicePeriod = 'lunch' | 'dinner';
-/** ランチとディナーの境目（店の時刻）。この時刻より前に始まる枠はランチ。 */
-export const RESTAURANT_DINNER_FROM_MINUTE = 16 * 60;
-/** 始まりの時刻（店の時間帯）がランチかディナーか。 */
-export function restaurantServicePeriodAt(startsAt: string, timeZone: string): RestaurantServicePeriod {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    .formatToParts(new Date(startsAt)).map((p) => [p.type, p.value]));
-  return Number(parts.hour) * 60 + Number(parts.minute) < RESTAURANT_DINNER_FROM_MINUTE ? 'lunch' : 'dinner';
+/** 店の営業時間の1つの部（店の時刻 HH:MM）。closesAt が opensAt 以下なら日をまたぐ。 */
+export interface RestaurantOpeningPeriod { opensAt: string; closesAt: string; }
+const openingMinute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/**
+ * その日の営業の部から、ある部がランチかディナーかを決める（店ごとの営業時間の区切りで分ける）。
+ * 間に休みがある部どうしで分け、いちばん遅く始まる部をディナー、それより前の部をランチとする。
+ * 間が空いていない部はつながった1つの部とみなす。区切りの無い日（通し営業）は null＝判定できない。
+ * 画面のランチ／ディナーの切り替えと、予約の API のコースの判定はこの関数だけを使う。
+ */
+export function restaurantServicePeriodOfPart(dayPeriods: readonly RestaurantOpeningPeriod[], part: RestaurantOpeningPeriod): RestaurantServicePeriod | null {
+  const sorted = [...dayPeriods].sort((x, y) => openingMinute(x.opensAt) - openingMinute(y.opensAt));
+  const blocks: Array<{ start: number; end: number; members: RestaurantOpeningPeriod[] }> = [];
+  for (const p of sorted) {
+    const start = openingMinute(p.opensAt), end = openingMinute(p.closesAt) + (openingMinute(p.closesAt) <= start ? 1440 : 0);
+    const last = blocks[blocks.length - 1];
+    if (last && start <= last.end) { last.end = Math.max(last.end, end); last.members.push(p); }
+    else blocks.push({ start, end, members: [p] });
+  }
+  if (blocks.length < 2) return null;
+  const index = blocks.findIndex((b) => b.members.some((m) => m.opensAt === part.opensAt && m.closesAt === part.closesAt));
+  if (index < 0) return null;
+  return index === blocks.length - 1 ? 'dinner' : 'lunch';
 }
-/** そのコースをその時刻に出せるか。時間帯の決まりが無いコースはいつでも出せる。 */
-export function restaurantCourseServesAt(course: { servicePeriods?: readonly string[] | null } | null | undefined, startsAt: string, timeZone: string): boolean {
+/** そのコースをその枠（servicePeriod）に出せるか。時間帯の決まりが無いコース・判定できない枠（通し営業）は止めない。 */
+export function restaurantCourseServesIn(course: { servicePeriods?: readonly string[] | null } | null | undefined, servicePeriod: RestaurantServicePeriod | null | undefined): boolean {
   const periods = (course?.servicePeriods ?? []).filter((p) => p === 'lunch' || p === 'dinner');
-  return periods.length === 0 || periods.includes(restaurantServicePeriodAt(startsAt, timeZone));
+  return !servicePeriod || periods.length === 0 || periods.includes(servicePeriod);
 }
 export interface RestaurantReferralCandidate {
   storeId: string; storeName: string; distanceKm: number; startsAt: string; endsAt: string; bookingUrl: string;
@@ -53,6 +68,8 @@ export interface RestaurantCustomerSlot {
   remainingTables: number;
   seatTypes: string[];
   unavailableReason?: RestaurantUnavailableReason;
+  /** 店の営業時間の区切りで決めたランチ／ディナー。区切りの無い日（通し営業）は null。 */
+  servicePeriod?: RestaurantServicePeriod | null;
 }
 export interface RestaurantCustomerAvailability {
   storeId: string;

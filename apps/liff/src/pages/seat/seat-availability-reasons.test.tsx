@@ -49,9 +49,11 @@ const COURSES: RestaurantCustomerCourse[] = [
   { id: 'dinner', name: 'ディナーのコース', price: 4800, durationMinutes: 120, allergens: [], photoUrl: null, servicePeriods: ['dinner'] },
   { id: 'any', name: 'いつでものコース', price: 3000, durationMinutes: 120, allergens: [], photoUrl: null, servicePeriods: [] },
 ];
+/** 時間帯は API が店の営業時間の区切りで決めて枠に付ける（画面は決め打ちしない）。 */
+let periodOf: (hm: string) => RestaurantCustomerSlot['servicePeriod'] = (hm) => (hm < '15:00' ? 'lunch' : 'dinner');
 function slot(date: string, hm: string, open = true): RestaurantCustomerSlot {
   const startsAt = new Date(`${date}T${hm}:00+09:00`).toISOString();
-  return { startsAt, endsAt: new Date(Date.parse(startsAt) + 7200000).toISOString(), available: open, remainingTables: open ? 3 : 0, seatTypes: open ? ['table'] : [] };
+  return { startsAt, endsAt: new Date(Date.parse(startsAt) + 7200000).toISOString(), available: open, remainingTables: open ? 3 : 0, seatTypes: open ? ['table'] : [], servicePeriod: periodOf(hm) };
 }
 let answer: (date: string, guestCount: number) => Partial<RestaurantCustomerAvailability>;
 function open() {
@@ -67,6 +69,7 @@ beforeEach(() => {
   vi.mocked(seat.link).mockResolvedValue({ success: true, data: { id: 'st', name: '見本 本店', timezone: 'Asia/Tokyo' } });
   vi.mocked(seat.courses).mockResolvedValue({ success: true, data: COURSES });
   vi.mocked(api.bookingSettings).mockResolvedValue({ liff_show_full_slots: true, liff_waitlist_enabled: true } as never);
+  periodOf = (hm) => (hm < '15:00' ? 'lunch' : 'dinner');
   answer = (date) => ({ slots: [slot(date, '12:00'), slot(date, '19:00')] });
   vi.mocked(seat.availability).mockImplementation(async (_store, date, guestCount) => ({
     success: true,
@@ -92,6 +95,15 @@ describe('満席と言わない日・時刻に合うコース', () => {
     await screen.findByRole('heading', { name: 'コースを選んでください' });
     expect(screen.getByRole('button', { name: /ランチのコース/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /ディナーのコース/ })).toBeNull();
+  });
+  it('区切りの無い店（枠の時間帯が null）は、夜でもランチだけのコースを並べる（判定できないので止めない）', async () => {
+    periodOf = () => null;
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByRole('heading', { name: 'コースを選んでください' });
+    expect(screen.getByRole('button', { name: /ランチのコース/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /ディナーのコース/ })).toBeTruthy();
   });
   it('どの卓にも座れない人数は、満席でもキャンセル待ちでもなく、お店へのお電話を案内する', async () => {
     answer = (_date, n) => n >= 6 ? { slots: [], unavailableReason: 'party_too_large' } : { slots: [slot(_date, '19:00')] };

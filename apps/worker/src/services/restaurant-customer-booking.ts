@@ -1,7 +1,7 @@
 import { reservationAllergyProjection } from './restaurant-reservation-allergies.js';
 import { restaurantSeatCapacity } from './restaurant-seat-capacity.js';
 import { getBookingAdminSettings } from '@line-crm/db';
-import { normalizePhone, phoneProblem } from '@line-crm/shared';
+import { normalizePhone, phoneProblem, restaurantServicePeriodOfPart } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import type {
   RestaurantCustomerAvailability,
@@ -199,6 +199,7 @@ export async function customerAvailability(
           available: tables.length > 0,
           remainingTables: tables.length,
           seatTypes: [...new Set(tables.map(t=>t.seatType!).filter(Boolean))],
+          servicePeriod: restaurantServicePeriodOfPart(dayPeriods ?? [], period),
           ...(tables.length ? {} : {unavailableReason:reasonFor(startsAt,endsAt)}),
         });
       }

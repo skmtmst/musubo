@@ -6,7 +6,7 @@ import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } 
 import { ageFromBirthday, restaurantReservationAnswerError } from '@line-crm/shared';
 import { liffBookingJson, liffBookingInputError } from './liff-booking-response.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
-import { normalizePhone, restaurantCourseServesAt } from '@line-crm/shared';
+import { normalizePhone, restaurantCourseServesIn } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { identity } from './restaurant-customer-identity.js';
 import { restaurantCoursePhoto } from '../services/restaurant-customer-menu.js';
@@ -152,7 +152,6 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
     startsAt = new Date(body.startsAt).toISOString();
   const course = await customerCourse(db, store.id, body.courseId);
   if (course === undefined) return liffBookingInputError(c,{success:false,error:'invalid_course'},400,['courseId']);
-  if (!restaurantCourseServesAt(course, startsAt, store.timezone)) return liffBookingJson(c,{success:false,error:'course_period_unavailable'},409);
   const old = await db
     .prepare(
       'SELECT *, (SELECT seat_type FROM rt_tables t WHERE t.id=rt_reservations.table_id AND t.store_id=rt_reservations.store_id) AS seat_type, (SELECT name FROM rt_menu_items m WHERE m.id=rt_reservations.course_id AND m.store_id=rt_reservations.store_id) AS course_name FROM rt_reservations WHERE store_id=? AND line_uid=? AND customer_request_id=?',
@@ -188,6 +187,8 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
     );
   if (!result || !slot)
     return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
+  // 店の営業時間の区切りで決めた枠の時間帯に、そのコースを出せるか（区切りの無い店は止めない）。
+  if (!restaurantCourseServesIn(course, slot.servicePeriod)) return liffBookingJson(c,{success:false,error:'course_period_unavailable'},409);
   const capacity = await restaurantSeatCapacity(db, store.id, startsAt, slot.endsAt, old?.id);
   const assignedTable = capacity.select({ startsAt, endsAt: slot.endsAt, guestCount: body.guestCount });
   if (!assignedTable) return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
@@ -378,9 +379,6 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         courseId = b.courseId === undefined ? courseId : b.courseId;
         starts = new Date(b.startsAt).toISOString();
         count = b.guestCount;
-        const nextCourse = await customerCourse(db, store.id, courseId);
-        if (nextCourse && !restaurantCourseServesAt(nextCourse, starts, store.timezone))
-          return liffBookingJson(c, { success: false, error: 'course_period_unavailable' }, 409);
         const available = await customerAvailability(
             db,
             store,
@@ -394,6 +392,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
           );
         if (!slot || !available)
           return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
+        if (!restaurantCourseServesIn(await customerCourse(db, store.id, courseId), slot.servicePeriod))
+          return liffBookingJson(c, { success: false, error: 'course_period_unavailable' }, 409);
         ends = slot.endsAt;
         hoursVersion = available.hoursVersion;
         allocationGuard = available.allocationGuard;
