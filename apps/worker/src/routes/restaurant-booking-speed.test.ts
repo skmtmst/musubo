@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { seedRestaurantFixture } from '../test-utils/restaurant-fixture.js';
 import { writeFileSync } from 'node:fs';
+import { countD1Calls } from '../test-utils/d1-call-counter.js';
 import { localRestaurantD1 } from '../test-utils/restaurant-speed-d1.js';
 
 type MockStaff = {
@@ -35,6 +36,7 @@ vi.mock('@line-crm/db', async () => {
 
 const { authMiddleware } = await import('../middleware/auth.js');
 const { restaurantTest } = await import('./restaurant-test.js');
+const fullWorker=process.env.RESTAURANT_SPEED_FULL_WORKER ? (await import('../index.js')).default : null;
 type Env = import('../index.js').Env;
 
 let testDb: SqliteD1;
@@ -48,7 +50,8 @@ function app() {
 }
 
 function requestAs(path: string, token: string, method = 'GET', body?: unknown) {
-  return app().request(
+  const instance=fullWorker?{request:(path:string,options:RequestInit,bindings:Env['Bindings'])=>fullWorker.fetch(new Request('http://localhost'+path,options),bindings,{waitUntil:()=>{},passThroughOnException:()=>{},props:{}} as ExecutionContext)}:app();
+  return instance.request(
     path,
     {
       method,
@@ -95,7 +98,7 @@ beforeEach(() => {
 });
 
 
-const measurements: Array<{operation: string; ms: number; queries: number; inventoryQueries: number}> = [];
+const measurements: Array<{operation: string; ms: number; queries: number; inventoryQueries: number; d1Calls:number}> = [];
 const from = '2099-06-01T04:00:00.000Z';
 const to = '2099-06-01T05:30:00.000Z';
 let runtime:Awaited<ReturnType<typeof localRestaurantD1>>['runtime']|undefined;
@@ -153,13 +156,15 @@ it('保存直後に在庫と予約を読めて、作成・配席・人数・日�
     CREATE TABLE speed_slot_writes(slot_id TEXT);
     CREATE TRIGGER speed_observe AFTER UPDATE OF reserved_count ON rt_inventory_slots BEGIN INSERT INTO speed_slot_writes VALUES(NEW.id); END;`);
   expect(testDb.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  if(process.env.RESTAURANT_SPEED_CLEAN_EVENTS)testDb.raw.exec("UPDATE rt_reservation_event_receipts SET status='succeeded'");
   if(process.env.RESTAURANT_SPEED_D1) {const local=await localRestaurantD1(testDb);runtime=local.runtime;testDb.db=local.db;env.DB=local.db;}
+  const counter=countD1Calls(testDb.db);testDb.db=counter.db;env.DB=counter.db;
   const spy=vi.spyOn(testDb.db,'prepare');
   let id='',version=1;
   const perform = async (operation:string,method:string,path:string,body:unknown,expectedStatus=200) => {
-    spy.mockClear();await testDb.db.prepare('DELETE FROM speed_slot_writes').run();
+    spy.mockClear();await testDb.db.prepare('DELETE FROM speed_slot_writes').run();counter.reset();
     const before=performance.now();const response=await requestAs(path+'?account_id=account-1','owner-key',method,body);
-    measurements.push({operation,ms:performance.now()-before,queries:spy.mock.calls.length,inventoryQueries:spy.mock.calls.filter(([sql])=>/rt_inventory_occupancy|rt_channel_close_tasks|rt_inventory_rule_source_events/.test(sql)).length});
+    measurements.push({operation,ms:performance.now()-before,queries:spy.mock.calls.length,d1Calls:counter.count,inventoryQueries:spy.mock.calls.filter(([sql])=>/rt_inventory_occupancy|rt_channel_close_tasks|rt_inventory_rule_source_events/.test(sql)).length});
     const result=await response.json() as {data?:{id:string;version?:number};error?:string};
     expect(response.status,JSON.stringify({operation,result})).toBe(expectedStatus);
     const state=await inventoryMatchesReservations();
@@ -170,6 +175,7 @@ it('保存直後に在庫と予約を読めて、作成・配席・人数・日�
     if(!process.env.RESTAURANT_SPEED_BASELINE) {
       expect(touched.filter(row=>!related.has(row.slot_id))).toEqual([]);
       expect(measurements.at(-1)!.inventoryQueries).toBeLessThan(30);
+      expect(measurements.at(-1)!.d1Calls,operation+' D1 binding executions').toBeLessThanOrEqual(25);
     }
     return result;
   };
