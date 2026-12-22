@@ -1,7 +1,7 @@
 import { BookingLineDeliveryIncomplete, bookingLinePlan, deliverBookingLine } from '../features/booking/booking-line-delivery/index.js';
 import { logger } from '@line-crm/shared/server';
 import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line/index.js';
-import { restaurantFollowupSendingSql } from './restaurant-followup-enabled.js';
+import { restaurantFollowupSendingGuard } from './restaurant-followup-enabled.js';
 import { activeTenantLineAccountSql, isOperationCapabilityStopped, workflowJson } from '@line-crm/db';
 import { featureJobCanRun } from './feature-enforcement.js';
 import { dbFor } from './db-router.js';
@@ -30,16 +30,17 @@ export async function prepareRestaurantConfirmation(db: D1Database, input: {
     storeId: input.storeId, reservationId: input.reservationId, version: input.version, startsAt: input.startsAt, guestCount: input.guestCount, to: input.to,
     text: `ご予約を承りました。\n${input.storeName}／${date}〜・${input.guestCount}名\n変更・取り消しはこちら\n${url}` };
   const plan = await bookingLinePlan({ accountId: input.accountId, operationId: operationId(input.reservationId, input.version), snapshot, maxAttempts: 4 });
-  const sending = restaurantFollowupSendingSql('st.id', 'reservation_created');
+  const sending = await restaurantFollowupSendingGuard(db, input.storeId, 'reservation_created');
   const now = Date.now();
   // changes()は直前の確定CAS。送信中かの選択もその同じ取引で固定し、後日の承認で2通にしない。
   return db.prepare(`INSERT OR IGNORE INTO workflow_steps
     (scope_id,process_kind,subject_id,step_key,retry_key,input_json,max_attempts,status,error_code,created_at,updated_at,attempt_count)
-    SELECT ?,?,?,?,?,json_set(?,'$.snapshot.route',CASE WHEN ${sending} THEN 'followup' ELSE 'standard' END),?,
-      CASE WHEN ${sending} THEN 'canceled' ELSE 'pending' END,CASE WHEN ${sending} THEN 'restaurant_followup_selected' ELSE NULL END,?,?,0
+    SELECT ?,?,?,?,?,json_set(?,'$.snapshot.route',CASE WHEN ${sending.sql} THEN 'followup' ELSE 'standard' END),?,
+      CASE WHEN ${sending.sql} THEN 'canceled' ELSE 'pending' END,CASE WHEN ${sending.sql} THEN 'restaurant_followup_selected' ELSE NULL END,?,?,0
     FROM rt_stores st WHERE st.id=? AND changes()=1`)
     .bind(plan.ref.scopeId, plan.ref.processKind, plan.ref.subjectId, plan.ref.stepKey, plan.identity.idempotencyKey,
-      workflowJson({ identity: plan.identity, policy: plan.policy, snapshot }), plan.policy.maxAttempts, now, now, input.storeId);
+      workflowJson({ identity: plan.identity, policy: plan.policy, snapshot }), ...sending.binds, plan.policy.maxAttempts,
+      ...sending.binds, ...sending.binds, now, now, input.storeId);
 }
 
 export async function processRestaurantConfirmationDeliveries(env: Env['Bindings'], storeId?: string): Promise<number> {
