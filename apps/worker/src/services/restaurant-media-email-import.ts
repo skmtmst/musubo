@@ -122,8 +122,8 @@ export async function loadStoreMediaEmailImportStates(
 ): Promise<Map<string, StoreMediaEmailImportState>> {
   const [mediaRows, settingRows, heldRows] = await Promise.all([
     db
-      .prepare('SELECT id, code, is_active, accepts_reservations FROM rt_media')
-      .all<{ id: string; code: string; is_active: number; accepts_reservations: number }>(),
+      .prepare(`SELECT id, code, is_active, accepts_reservations FROM rt_media m WHERE (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=?))`)
+      .bind(storeId).all<{ id: string; code: string; is_active: number; accepts_reservations: number }>(),
     db
       .prepare('SELECT media_id, enabled, version FROM rt_store_media_email_settings WHERE store_id = ?')
       .bind(storeId)
@@ -609,7 +609,7 @@ export async function expireHeldReservationEmails(
         st.line_account_id, org.tenant_id
       FROM rt_held_reservation_emails h
       JOIN rt_inbound_emails e ON e.id = h.inbound_email_id
-      JOIN rt_media m ON m.id = h.media_id
+      JOIN rt_media m ON m.id = h.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores ms JOIN rt_organizations o ON o.id=ms.organization_id WHERE ms.id=h.store_id))
       JOIN rt_stores st ON st.id = h.store_id
       JOIN rt_organizations org ON org.id = st.organization_id
       WHERE (
