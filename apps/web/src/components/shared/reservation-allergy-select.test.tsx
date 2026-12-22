@@ -243,3 +243,119 @@ it('読み取り表示でも確認済みのなしと未設定を区別する',()
  render(<ReservationAllergySelect role="viewer" values={[{kind:'other',value:'無し'}]} onChange={vi.fn()}/>);
  expect(screen.getByDisplayValue('なし（確認済み）')).toBeTruthy();
 });
+
+function CreateDialogLike({ role = 'owner', accountId = 'a', onSubmit }: { role?: string; accountId?: string | null; onSubmit: (values: RestaurantReservationAllergy[]) => void }) {
+  const [values, setValues] = useState<RestaurantReservationAllergy[]>([])
+  return (
+    <div role="dialog" aria-label="予約を入れる">
+      <form onSubmit={(event) => { event.preventDefault(); onSubmit(values) }}>
+        <input aria-label="お名前" defaultValue="山田 太郎" />
+        <ReservationAllergySelect accountId={accountId} role={role} values={values} onChange={setValues} />
+      </form>
+      <div>
+        <button type="button" data-dialog-action="secondary">キャンセル</button>
+        <button type="button" data-dialog-action="primary" onClick={() => onSubmit(values)}>予約を入れる</button>
+      </div>
+    </div>
+  )
+}
+
+function EditDialogLike({ initial = [{ kind: 'option', value: '卵' }], onSubmit }: { initial?: RestaurantReservationAllergy[]; onSubmit: (values: RestaurantReservationAllergy[]) => void }) {
+  const [values, setValues] = useState<RestaurantReservationAllergy[]>(initial)
+  const latest = React.useRef(values)
+  latest.current = values
+  return (
+    <div role="dialog" aria-label="予約を変更">
+      <form onSubmit={(event) => { event.preventDefault(); onSubmit(latest.current) }}>
+        <ReservationAllergySelect accountId="a" role="owner" values={values} onChange={setValues} />
+        <button type="button">キャンセル</button>
+        <button type="submit" data-variant="primary">保存する</button>
+      </form>
+    </div>
+  )
+}
+
+it('予約の作成で候補にない字を打って追加ボタンを押さずに保存しても捨てずに残す', async () => {
+  const submitted = vi.fn()
+  render(<CreateDialogLike onSubmit={submitted} />)
+  const box = await field()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'ごま' } })
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(submitted).toHaveBeenCalledExactlyOnceWith([{ kind: 'other', value: 'ごま' }])
+  expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+})
+
+it('予約の変更で打ちかけのアレルギーがあるまま保存しても既存値と合わせて残す', async () => {
+  const submitted = vi.fn()
+  render(<EditDialogLike onSubmit={submitted} />)
+  const box = await field()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'ごま' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  expect(submitted).toHaveBeenCalledExactlyOnceWith([{ kind: 'option', value: '卵' }, { kind: 'other', value: 'ごま' }])
+})
+
+it('別欄へフォーカスを移したときも打ちかけの文字を捨てずに値へ入れ、キャンセルでは入れない', async () => {
+  const submitted = vi.fn()
+  render(<CreateDialogLike onSubmit={submitted} />)
+  const box = await field()
+  const nameInput = screen.getByLabelText('お名前')
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'ごま' } })
+  fireEvent.blur(box, { relatedTarget: nameInput })
+  expect(screen.getByText('その他：ごま')).toBeTruthy()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'くるみ' } })
+  fireEvent.blur(box, { relatedTarget: screen.getByRole('button', { name: 'キャンセル' }) })
+  expect(screen.queryByText('その他：くるみ')).toBeNull()
+})
+
+it('文字で候補を絞り込んで項目を選んだ後は絞り込み文字を余計に追加しない', async () => {
+  settings.getAllergyOptions.mockResolvedValueOnce({ success: true, data: { options: ['卵', 'えび'], version: 3 } })
+  const submitted = vi.fn()
+  render(<CreateDialogLike onSubmit={submitted} />)
+  const box = await field()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'え' } })
+  fireEvent.click(within(screen.getByRole('listbox')).getByTitle('えび'))
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(submitted).toHaveBeenCalledExactlyOnceWith([{ kind: 'option', value: 'えび' }])
+})
+
+it('確認済みのなしと打ちかけ食材の切り替えでも確認済みなしの契約を保つ', async () => {
+  const submitted = vi.fn()
+  const { unmount } = render(<CreateDialogLike onSubmit={submitted} />)
+  const box = await field()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: '無し' } })
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(submitted).toHaveBeenLastCalledWith([{ kind: 'option', value: 'なし' }])
+  expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+  unmount()
+
+  const submittedEdit = vi.fn()
+  render(<EditDialogLike initial={[{ kind: 'option', value: 'なし' }]} onSubmit={submittedEdit} />)
+  const editBox = await field()
+  fireEvent.focus(editBox)
+  fireEvent.change(editBox, { target: { value: 'ごま' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  expect(submittedEdit).toHaveBeenCalledExactlyOnceWith([{ kind: 'other', value: 'ごま' }])
+})
+
+it('表記ゆれの候補名を打ったまま保存すると既存候補に正規化し、上限超過の打ちかけ文字では保存を止めて知らせる', async () => {
+  const submitted = vi.fn()
+  render(<CreateDialogLike onSubmit={submitted} />)
+  const box = await field()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'たまご' } })
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(submitted).toHaveBeenCalledExactlyOnceWith([{ kind: 'option', value: '卵' }])
+
+  submitted.mockClear()
+  fireEvent.focus(box)
+  fireEvent.change(box, { target: { value: 'あ'.repeat(101) } })
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(submitted).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toContain('候補は100文字以内、選択は32件以内にしてください。')
+})
