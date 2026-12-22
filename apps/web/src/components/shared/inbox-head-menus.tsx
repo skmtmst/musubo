@@ -22,6 +22,13 @@ export const HEAD_STATUS_LABEL = SUPPORT_STATUS_LABELS
 const STATUS_ORDER = SUPPORT_STATUS_ORDER
 
 /**
+ * 絵の対応状況の箱は中身の幅（● 未対応 ⌄ ＝101、● 対応済み ⌄ ＝114）。
+ * 左右の余白・丸・矢印・間で 62、文字は13px の全角で 1字13。
+ */
+const STATUS_FIXED_WIDTH = 62
+const STATUS_CHAR_WIDTH = 13
+
+/**
  * 担当の欄（人の印＋名前 ⌄）。幅は会話の頭が決める：広いときは名前を全部、狭いと名前を…で省略し、
  * さらに狭いと人の印だけ（iconOnly）にして、吹き出しに「担当：名前」を出す。1文字だけ残す形にはしない。
  */
@@ -54,13 +61,6 @@ export function HeadOperatorMenu({
     /></SaveErrorField></span>
   )
 }
-
-/**
- * 絵の対応状況の箱は中身の幅（● 未対応 ⌄ ＝101、● 対応済み ⌄ ＝114）。
- * 左右の余白・丸・矢印・間で 62、文字は13px の全角で 1字13。
- */
-const STATUS_FIXED_WIDTH = 62
-const STATUS_CHAR_WIDTH = 13
 
 export function HeadStatusMenu({
   value,
