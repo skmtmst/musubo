@@ -8,10 +8,14 @@ export async function setRestaurantAttendance(db:D1Database,id:string,storeId:st
  if(!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<1)throw new StampError('最新の予約を読み込んでください',400,['expectedVersion']);
  if(typeof input.requestId!=='string'||!/^[\w:-]{1,160}$/.test(input.requestId))throw new StampError('操作の識別番号を確認してください',400,['requestId']);
  if(input.checkoutAmount!==undefined&&(input.action!=='depart'||!Number.isSafeInteger(input.checkoutAmount)||input.checkoutAmount<0||input.checkoutAmount>100000000))throw new StampError('会計金額は0〜100,000,000円の整数で入れてください',400,['checkoutAmount']);
- const current=await db.prepare('SELECT status,customer_version,departed_at FROM rt_reservations WHERE id=? AND store_id=?').bind(id,storeId).first<{status:string;customer_version:number;departed_at:string|null}>();
+ // 独立した読取を同じ往復にまとめる。保存時のCASと再送の照合は維持する。
+ const [currentResult,priorResult]=await db.batch<Record<string,unknown>>([
+  db.prepare('SELECT status,customer_version,departed_at FROM rt_reservations WHERE id=? AND store_id=?').bind(id,storeId),
+  db.prepare(`SELECT kind AS action,late_minutes FROM rt_seat_visit_marks WHERE reservation_id=?1 AND request_id=?2 UNION ALL SELECT 'undo_visit',NULL FROM rt_seat_visit_marks WHERE reservation_id=?1 AND undone_request_id=?2 UNION ALL SELECT 'depart',NULL FROM rt_reservation_departures WHERE reservation_id=?1 AND request_id=?2 UNION ALL SELECT 'undo_departure',NULL FROM rt_reservation_departures WHERE reservation_id=?1 AND undone_request_id=?2`).bind(id,input.requestId),
+ ]);
+ const current=currentResult.results[0] as {status:string;customer_version:number;departed_at:string|null}|undefined;
  if(!current)throw new StampError('予約が見つかりません',404);
- // 同じ操作の再送は版が進んでも元の結果を返す。新しい操作の古い版は拒否。
- const prior=await db.prepare(`SELECT kind AS action,late_minutes FROM rt_seat_visit_marks WHERE reservation_id=?1 AND request_id=?2 UNION ALL SELECT 'undo_visit',NULL FROM rt_seat_visit_marks WHERE reservation_id=?1 AND undone_request_id=?2 UNION ALL SELECT 'depart',NULL FROM rt_reservation_departures WHERE reservation_id=?1 AND request_id=?2 UNION ALL SELECT 'undo_departure',NULL FROM rt_reservation_departures WHERE reservation_id=?1 AND undone_request_id=?2`).bind(id,input.requestId).first<{action:string;late_minutes:number|null}>();
+ const prior=priorResult.results[0] as {action:string;late_minutes:number|null}|undefined;
  if(prior&&input.action==='depart'){const saved=await db.prepare('SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=? AND request_id=?').bind(id,input.requestId).first<{checkout_amount:number|null}>();if(saved?.checkout_amount!==(input.checkoutAmount??null))throw new StampError('同じ操作の金額が変わっています',409);}
  if(prior){if(prior.action!==input.action||(input.action==='late'&&prior.late_minutes!==input.lateMinutes))throw new StampError('同じ操作の内容が変わっています',409);return current;}
  if(current.customer_version!==input.expectedVersion)throw new StampError('version_conflict',409);

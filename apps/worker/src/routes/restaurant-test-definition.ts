@@ -1,3 +1,4 @@
+import { processVisitStampQueue } from '../services/visit-stamps.js';
 import { canonicalAllergyOptions } from '@line-crm/shared';
 import {accountCustomerLook} from '../services/customer-look.js';
 import { parseRestaurantCoursePhotos } from '@line-crm/shared';
@@ -8,7 +9,6 @@ import type { OrganizationRow, OrganizationContext, SelectedRestaurantStore } fr
 import { setRestaurantAttendance, type AttendanceInput } from '../services/restaurant-attendance.js';
 import { inputError } from '../lib/input-errors.js';
 import { closuresForRange, openSeatTables } from '../services/restaurant-closures.js';
-import { processVisitStampQueue } from '../services/visit-stamps.js';
 import { recordRestaurantTableConflict } from '../services/restaurant-inventory-rules.js';
 import { StampError } from '../services/visit-stamps.js';
 import type { Context } from 'hono';
@@ -422,11 +422,16 @@ async function attendance(c:Context<Env>,legacy?:'visit'|'undo_visit') {
  const input={...body,action:legacy==='visit'?body.kind:body.action} as unknown as AttendanceInput;
  try {
   const data=await setRestaurantAttendance(dbFor(c.env,r.store_id),id,r.store_id,input,c.get('staff')?.id??null,c.get('staff')?.name??null);
+  // この予約の押印・取消だけは応答前に確定し、画面へ実際の結果を返す。
   await processVisitStampQueue(c.env,{visitId:id});
-  const mark=await dbFor(c.env,r.store_id).prepare('SELECT * FROM rt_seat_visit_marks WHERE reservation_id=? AND undone_at IS NULL ORDER BY marked_at DESC,rowid DESC LIMIT 1').bind(id).first();
-  const stamped=await dbFor(c.env,r.store_id).prepare("SELECT SUM(delta) AS count FROM visit_stamp_entries WHERE visit_key=? AND kind IN('visit','reverse','restore')").bind('restaurant:'+id).first<{count:number|null}>();
+  const [marks,stamped]=await dbFor(c.env,r.store_id).batch<Record<string,unknown>>([
+   dbFor(c.env,r.store_id).prepare('SELECT * FROM rt_seat_visit_marks WHERE reservation_id=? AND undone_at IS NULL ORDER BY marked_at DESC,rowid DESC LIMIT 1').bind(id),
+   dbFor(c.env,r.store_id).prepare("SELECT SUM(delta) AS count FROM visit_stamp_entries WHERE visit_key=? AND kind IN('visit','reverse','restore')").bind('restaurant:'+id),
+  ]);
+  const mark=marks.results[0]??null;
+  const stampCount=Number(stamped.results[0]?.count??0);
   c.set('restaurantMutationStore',r.store_id);
-  const stamp={status:stamped?.count?'recorded':'pending_or_unavailable',count:stamped?.count??0};
+  const stamp={status:stampCount?'recorded':'pending_or_unavailable',count:stampCount};
   return c.json({success:true,data:sanitizeRestaurantReservationRow(c,{...data as Record<string,unknown>,visit_mark:mark,stamp})});
  }catch(e){if(e instanceof StampError){const error=e.message==='approval_required'?'承認してから無断にしてください':e.message==='already_arrived'?'来店済みの予約は無断にできません':e.message;return inputError(c,{success:false,error,code:e.message,fields:e.fields},e.status);}throw e;}
 }
@@ -504,5 +509,6 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
   }
   const priceChange = requestId ? await db.prepare('SELECT status FROM rt_menu_change_requests WHERE id = ?').bind(requestId).first<{ status: string }>() : null;
   if (priceChange?.status === 'failed') return c.json({ success: false, error: '価格が先に変更されたため反映できませんでした。画面を読み直してください' }, 409);
+  c.set('restaurantMutationStore',current.store_id);
   return c.json({ success: true, data: { id: c.req.param('id'), approvalId, requestId, pendingPrice: priceChange?.status === 'approved' ? price : null } });
 };
