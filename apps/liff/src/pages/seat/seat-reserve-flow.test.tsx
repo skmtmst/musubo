@@ -288,7 +288,7 @@ describe('席の予約の流れ', () => {
     open();
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
-    await screen.findByRole('button', { name: 'お取りしています…' });
+    await screen.findByText('お席を確保しています…');
     // 送信中に別の時刻を押す。
     fireEvent.click(screen.getByRole('radio', { name: '18:00 空きあり' }));
     expect(screen.getByRole('radio', { name: '19:00 空きあり' }).getAttribute('aria-checked')).toBe('true');

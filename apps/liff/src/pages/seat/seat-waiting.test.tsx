@@ -124,7 +124,7 @@ afterEach(() => {
 });
 
 describe('席の予約の待ち表示と体感速度', () => {
-  it('取り消し中はくるくると文言を出して二度押しを防ぎ、成功時点で裏の読み直しを待たず窓を閉じて取り消し済みにする', async () => {
+  it('取り消し中は送信中の面とボタンのくるくるで二度押しを防ぎ、成功時点で裏の読み直しを待たず面と窓を閉じて取り消し済みにする', async () => {
     const first = booking({ id: 'bk-1', startsAt: new Date('2026-10-08T19:00:00+09:00').toISOString() });
     const second = booking({ id: 'bk-2', startsAt: new Date('2026-10-09T19:00:00+09:00').toISOString(), guestCount: 4 });
     const cancelDeferred = deferred<{ success: true; data: RestaurantCustomerBooking }>();
@@ -145,7 +145,17 @@ describe('席の予約の待ち表示と体感速度', () => {
     expect(seat.cancel).toHaveBeenCalledTimes(1);
     expect(seat.cancel).toHaveBeenCalledWith('bk-1', 3);
 
-    const busyBtn = within(dialog).getByRole('button', { name: '取り消しています…' });
+    const overlay = document.querySelector('[data-liff-submitting-overlay]') as HTMLElement | null;
+    expect(overlay).not.toBeNull();
+    const statuses = screen.getAllByRole('status');
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]!.getAttribute('aria-live')).toBe('polite');
+    expect(statuses[0]!.querySelector('[data-liff-spinner]')).not.toBeNull();
+    expect(statuses[0]!.textContent).toContain('ご予約を取り消しています…');
+    expect(statuses[0]!.textContent).toContain('画面を閉じずにそのままお待ちください');
+
+    const busyBtn = within(dialog).getByRole('button', { name: '取り消す' });
+    expect(busyBtn.textContent).toBe('取り消す');
     expect((busyBtn as HTMLButtonElement).disabled).toBe(true);
     expect(busyBtn.getAttribute('aria-busy')).toBe('true');
     expect(busyBtn.querySelector('[data-liff-spinner]')).not.toBeNull();
@@ -154,6 +164,7 @@ describe('席の予約の待ち表示と体感速度', () => {
       cancelDeferred.resolve({ success: true, data: { ...first, status: 'cancelled' } });
       await cancelDeferred.promise;
     });
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(seat.mine).toHaveBeenCalledTimes(2);
     const updatedCard = screen.getByRole('region', { name: '10月8日（木）19:00のご予約' });
@@ -266,7 +277,7 @@ describe('席の予約の待ち表示と体感速度', () => {
     expect(screen.getByRole('region', { name: '10月11日（日）19:00のご予約' }).textContent).toContain('6名・取り消し済み');
   });
 
-  it('仮押さえ・新規確定・予約変更の送信中はボタンにくるくると進行文言を出し、二度押しを防ぐ', async () => {
+  it('仮押さえ・新規確定・予約変更の送信中は画面の上に進行中の面を重ね、ボタンの文字を変えずにくるくるを出して二度押しを防ぐ', async () => {
     const holdDeferred = deferred<{ success: true; data: RestaurantCustomerBooking }>();
     const confirmDeferred = deferred<{ success: true; data: RestaurantCustomerBooking }>();
     vi.mocked(seat.hold).mockReturnValueOnce(holdDeferred.promise);
@@ -279,7 +290,17 @@ describe('席の予約の待ち表示と体感速度', () => {
     fireEvent.click(nextBtn);
     expect(seat.hold).toHaveBeenCalledTimes(1);
 
-    const holdBusy = await screen.findByRole('button', { name: 'お取りしています…' });
+    const holdOverlay = document.querySelector('[data-liff-submitting-overlay]');
+    expect(holdOverlay).not.toBeNull();
+    const holdStatuses = screen.getAllByRole('status');
+    expect(holdStatuses).toHaveLength(1);
+    expect(holdStatuses[0]!.getAttribute('aria-live')).toBe('polite');
+    expect(holdStatuses[0]!.querySelector('[data-liff-spinner]')).not.toBeNull();
+    expect(holdStatuses[0]!.textContent).toContain('お席を確保しています…');
+    expect(holdStatuses[0]!.textContent).toContain('画面を閉じずにそのままお待ちください');
+
+    const holdBusy = screen.getByRole('button', { name: 'この時刻で進む' });
+    expect(holdBusy.textContent).toBe('次へ');
     expect((holdBusy as HTMLButtonElement).disabled).toBe(true);
     expect(holdBusy.querySelector('[data-liff-spinner]')).not.toBeNull();
 
@@ -292,12 +313,20 @@ describe('席の予約の待ち表示と体感速度', () => {
     });
 
     await screen.findByText('ご予約の内容');
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
     const submitBtn = screen.getByRole('button', { name: '予約を確定する' });
     fireEvent.click(submitBtn);
     fireEvent.click(submitBtn);
     expect(seat.confirm).toHaveBeenCalledTimes(1);
 
-    const confirmBusy = screen.getByRole('button', { name: '予約しています…' });
+    const confirmStatuses = screen.getAllByRole('status');
+    expect(confirmStatuses).toHaveLength(1);
+    expect(confirmStatuses[0]!.getAttribute('aria-live')).toBe('polite');
+    expect(confirmStatuses[0]!.textContent).toContain('ご予約を送信しています…');
+    expect(confirmStatuses[0]!.textContent).toContain('画面を閉じずにそのままお待ちください');
+
+    const confirmBusy = screen.getByRole('button', { name: '予約を確定する' });
+    expect(confirmBusy.textContent).toBe('予約する');
     expect((confirmBusy as HTMLButtonElement).disabled).toBe(true);
     expect(confirmBusy.querySelector('[data-liff-spinner]')).not.toBeNull();
 
@@ -306,6 +335,7 @@ describe('席の予約の待ち表示と体感速度', () => {
       await confirmDeferred.promise;
     });
     await screen.findByText('ご予約を受け付けました');
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
 
     cleanup();
     const existing = booking({ id: 'bk-change', version: 5 });
@@ -317,14 +347,153 @@ describe('席の予約の待ち表示と体感速度', () => {
     fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
     const changeBtn = await screen.findByRole('button', { name: 'この内容に変える' });
     fireEvent.click(changeBtn);
     fireEvent.click(changeBtn);
     expect(seat.reschedule).toHaveBeenCalledTimes(1);
 
-    const changeBusy = screen.getByRole('button', { name: '変更しています…' });
+    const changeStatuses = screen.getAllByRole('status');
+    expect(changeStatuses).toHaveLength(1);
+    expect(changeStatuses[0]!.textContent).toContain('ご予約を変更しています…');
+    expect(changeStatuses[0]!.textContent).toContain('画面を閉じずにそのままお待ちください');
+
+    const changeBusy = screen.getByRole('button', { name: 'この内容に変える' });
+    expect(changeBusy.textContent).toBe('この内容に変える');
     expect((changeBusy as HTMLButtonElement).disabled).toBe(true);
     expect(changeBusy.querySelector('[data-liff-spinner]')).not.toBeNull();
+
+    await act(async () => {
+      rescheduleDeferred.resolve({ success: true, data: booking({ id: 'bk-change', status: 'confirmed', version: 6 }) });
+      await rescheduleDeferred.promise;
+    });
+    await screen.findByText('ご予約を変更しました');
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
+  });
+
+  it('送信中の面は3秒を超えると混み合いの案内に切り替わり、閉じて再度開いたときは初期の案内から始まる', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-07T00:00:00Z'));
+
+    const firstHold = deferred<{ success: true; data: RestaurantCustomerBooking }>();
+    const secondHold = deferred<{ success: true; data: RestaurantCustomerBooking }>();
+    vi.mocked(seat.hold)
+      .mockReturnValueOnce(firstHold.promise)
+      .mockReturnValueOnce(secondHold.promise);
+
+    open();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+
+    expect(screen.getByRole('status').textContent).toContain('お席を確保しています…');
+    expect(screen.getByRole('status').textContent).toContain('画面を閉じずにそのままお待ちください');
+    expect(screen.queryByText('混み合っています。もう少しお待ちください')).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2999);
+    });
+    expect(screen.getByRole('status').textContent).toContain('画面を閉じずにそのままお待ちください');
+    expect(screen.queryByText('混み合っています。もう少しお待ちください')).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toContain('混み合っています。もう少しお待ちください');
+    expect(screen.queryByText('画面を閉じずにそのままお待ちください')).toBeNull();
+
+    await act(async () => {
+      firstHold.reject(Object.assign(new Error('API 500'), { status: 500 }));
+      await firstHold.promise.catch(() => undefined);
+    });
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('送信できませんでした');
+    expect(vi.getTimerCount()).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    expect(screen.getByRole('status').textContent).toContain('画面を閉じずにそのままお待ちください');
+    expect(screen.queryByText('混み合っています。もう少しお待ちください')).toBeNull();
+
+    await act(async () => {
+      secondHold.reject(Object.assign(new Error('API 500'), { status: 500 }));
+      await secondHold.promise.catch(() => undefined);
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('仮押さえ・確定・変更・取り消しが失敗したときは送信中の面を閉じてエラーを表示し、面が出ている間は下の操作を受け付けない', async () => {
+    const confirmFail = deferred<{ success: true; data: RestaurantCustomerBooking }>();
+    vi.mocked(seat.hold).mockResolvedValueOnce({
+      success: true,
+      data: booking({ id: 'h-err', status: 'pending', holdExpiresAt: new Date(Date.now() + 600000).toISOString() }),
+    });
+    vi.mocked(seat.confirm).mockReturnValueOnce(confirmFail.promise);
+
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByText('ご予約の内容');
+    fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
+
+    const confirmOverlay = document.querySelector('[data-liff-submitting-overlay]') as HTMLElement;
+    expect(confirmOverlay).not.toBeNull();
+    expect(document.activeElement).toBe(confirmOverlay);
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(confirmOverlay);
+
+    await act(async () => {
+      confirmFail.reject(Object.assign(new Error('API 500'), { status: 500 }));
+      await confirmFail.promise.catch(() => undefined);
+    });
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('送信できませんでした');
+
+    cleanup();
+    const existing = booking({ id: 'bk-err', version: 4 });
+    const rescheduleFail = deferred<{ success: true; data: RestaurantCustomerBooking }>();
+    const cancelFail = deferred<{ success: true; data: RestaurantCustomerBooking }>();
+    vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [existing] });
+    vi.mocked(seat.reschedule).mockReturnValueOnce(rescheduleFail.promise);
+    vi.mocked(seat.cancel).mockReturnValueOnce(cancelFail.promise);
+
+    open('/restaurant/reserve/tok?view=mine');
+    const card = await screen.findByRole('region', { name: '10月8日（木）19:00のご予約' });
+    fireEvent.click(within(card).getByRole('button', { name: '取り消す' }));
+    const dialog = screen.getByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '取り消す' }));
+
+    const cancelOverlay = document.querySelector('[data-liff-submitting-overlay]') as HTMLElement;
+    expect(cancelOverlay).not.toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+
+    await act(async () => {
+      cancelFail.reject(Object.assign(new Error('API 500'), { status: 500 }));
+      await cancelFail.promise.catch(() => undefined);
+    });
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
+    expect(within(screen.getByRole('alertdialog')).getByRole('alert').textContent).toContain('送信できませんでした');
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '閉じる' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    fireEvent.click(within(screen.getByRole('region', { name: '10月8日（木）19:00のご予約' })).getByRole('button', { name: '日時・人数を変える' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'この内容に変える' }));
+    expect(document.querySelector('[data-liff-submitting-overlay]')?.textContent).toContain('ご予約を変更しています…');
+
+    await act(async () => {
+      rescheduleFail.reject(Object.assign(new Error('API 500'), { status: 500 }));
+      await rescheduleFail.promise.catch(() => undefined);
+    });
+    expect(document.querySelector('[data-liff-submitting-overlay]')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('送信できませんでした');
   });
 
   it('初回読み込みはコース・空き・予約一覧を並列に始め、履歴を開いた直後に空表示を誤表示しない', async () => {

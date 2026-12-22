@@ -15,6 +15,7 @@ import BottomBar from '../../components/ui/bottom-bar.js';
 import Button from '../../components/ui/button/index.js';
 import Icon from '../../components/ui/icon.js';
 import Spinner from '../../components/ui/spinner.js';
+import SubmittingOverlay from '../../components/ui/submitting-overlay.js';
 import ConfirmDialog from '../../components/ui/confirm-dialog.js';
 import LoadingView from '../../components/loading-view.js';
 import LoadErrorView from '../../components/load-error-view.js';
@@ -58,6 +59,14 @@ const STEPS_SEAT_ONLY = ['人数・日時', '確認'];
 const DEFAULT_GUESTS = 2;
 /** 日にちの帯の日数（承認された形は1週間）。 */
 const STRIP_DAYS = 7;
+
+type SubmittingKind = 'hold' | 'confirm' | 'reschedule' | 'cancel';
+const SUBMITTING_TITLES: Record<SubmittingKind, string> = {
+  hold: 'お席を確保しています…',
+  confirm: 'ご予約を送信しています…',
+  reschedule: 'ご予約を変更しています…',
+  cancel: 'ご予約を取り消しています…',
+};
 
 /** 選んだ日が帯に入るよう、帯の始まりを最小限だけ動かす。今日より早い日は出さない。 */
 function stripStartFor(current: string, picked: string, today: string): string {
@@ -132,6 +141,7 @@ export default function SeatReserve() {
   const cancelledRowsRef = useRef<Map<string, RestaurantCustomerBooking>>(new Map());
   const [cancelling, setCancelling] = useState<RestaurantCustomerBooking | null>(null);
   const [busy, setBusy] = useState(false);
+  const [submittingKind, setSubmittingKind] = useState<SubmittingKind | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('LINEのお客さま');
   /* 席のみの長さは、席のみで読んだ空きの実際の長さ（店の今の決まり）。決め打ちしない。 */
@@ -158,7 +168,7 @@ export default function SeatReserve() {
 
   const requestContext = JSON.stringify([token, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
   const mutation = useRequestGeneration(requestContext);
-  useLayoutEffect(() => { busyRef.current = false; setBusy(false); setReferringStoreId(null); }, [requestContext]);
+  useLayoutEffect(() => { busyRef.current = false; setBusy(false); setSubmittingKind(null); setReferringStoreId(null); }, [requestContext]);
 
   const [waitlistEnabled,setWaitlistEnabled]=useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
@@ -407,6 +417,7 @@ export default function SeatReserve() {
     mutation.invalidate();
     busyRef.current = false;
     setBusy(false);
+    setSubmittingKind(null);
     const v = days[date];
     if (v !== undefined && v !== 'loading' && v !== 'error' && !slotOpen) setStartsAt(null);
     setError(null);
@@ -424,6 +435,7 @@ export default function SeatReserve() {
       return;
     }
     setBusy(true);
+    setSubmittingKind('hold');
     requestId.current ??= newRequestId();
     const key = requestId.current;
     try {
@@ -464,6 +476,7 @@ export default function SeatReserve() {
       if (!mutation.isCurrent(requestGeneration)) return;
       busyRef.current=false;
       setBusy(false);
+      setSubmittingKind(null);
     }
   }
 
@@ -479,6 +492,7 @@ export default function SeatReserve() {
     const requestGeneration = mutation.begin();
     busyRef.current=true;
     setBusy(true);
+    setSubmittingKind(target ? 'reschedule' : 'confirm');
     setError(null);
     try {
       const r = target && slot
@@ -513,6 +527,7 @@ export default function SeatReserve() {
       if (!mutation.isCurrent(requestGeneration)) return;
       busyRef.current=false;
       setBusy(false);
+      setSubmittingKind(null);
     }
   }
 
@@ -521,6 +536,7 @@ export default function SeatReserve() {
     mutation.invalidate();
     busyRef.current = false;
     setBusy(false);
+    setSubmittingKind(null);
     releaseHold();
     setError(null);
     if (store) void fetchDay(store, date, guestCount, generation.current);
@@ -589,6 +605,7 @@ export default function SeatReserve() {
     const targetBooking = cancelling;
     busyRef.current = true;
     setBusy(true);
+    setSubmittingKind('cancel');
     setError(null);
     setMineRefreshFailed(false);
     let cancelledRow: RestaurantCustomerBooking;
@@ -600,6 +617,7 @@ export default function SeatReserve() {
       setError(seatErrorMessage(e));
       busyRef.current = false;
       setBusy(false);
+      setSubmittingKind(null);
       return;
     }
     cancelledRowsRef.current.set(targetBooking.id, cancelledRow);
@@ -607,6 +625,7 @@ export default function SeatReserve() {
     setMine((prev) => prev.map((row) => (row.id === targetBooking.id ? cancelledRow : row)));
     busyRef.current = false;
     setBusy(false);
+    setSubmittingKind(null);
 
     const gen = ++mineReloadGenRef.current;
     void restaurantBookingApi.mine(store.id).then(
@@ -745,7 +764,7 @@ export default function SeatReserve() {
             )}
             {canRefer && (!referralLoaded || referralError || referralRetrying || referrals.length > 0) && <section className="space-y-3" aria-label="系列店の案内">
               {referrals.length>0 && <h2 className="text-[13px] leading-5 font-bold text-ink">近くの系列店なら空いています</h2>}
-              {!referralLoaded && !referralError && (
+              {!referralLoaded && !referralError && !submittingKind && (
                 <p role="status" aria-busy="true" className="flex items-center gap-2 text-xs leading-[18px] text-liff-sub">
                   <Spinner className="h-3.5 w-3.5" />
                   <span>近くの系列店の空きを調べています…</span>
@@ -853,8 +872,8 @@ export default function SeatReserve() {
               時刻を選んでください
             </p>
           ) : null}
-          <Button variant="primary" busy={busy} aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slotOpen || busy} onClick={goNext}>
-            {busy ? 'お取りしています…' : '次へ'}
+          <Button variant="primary" busy={submittingKind === 'hold'} aria-label="この時刻で進む" disabled={!slotOpen || busy} onClick={goNext}>
+            次へ
           </Button>
           {target && (
             <Button variant="text"
@@ -870,7 +889,7 @@ export default function SeatReserve() {
       )}
       {view === 'course' && (
         <BottomBar>
-          {courseStatus ? (
+          {courseStatus && !submittingKind ? (
             <p role="status" className="flex items-center justify-center gap-1.5 text-center text-xs leading-[18px] text-liff-sub">
               {courseTime === 'checking' ? <Spinner className="h-3.5 w-3.5" /> : null}
               <span>{courseStatus}</span>
@@ -881,8 +900,8 @@ export default function SeatReserve() {
           ) : courseTime === 'failed' ? (
             <Button variant="primary" onClick={() => void fetchDay(store, date, guestCount, generation.current)}>もう一度読み込む</Button>
           ) : (
-            <Button variant="primary" busy={busy} aria-label={busy ? 'お取りしています…' : 'このコースで進む'} disabled={courseTime !== 'open' || busy} onClick={() => void proceed()}>
-              {busy ? 'お取りしています…' : '次へ'}
+            <Button variant="primary" busy={submittingKind === 'hold'} aria-label="このコースで進む" disabled={courseTime !== 'open' || busy} onClick={() => void proceed()}>
+              次へ
             </Button>
           )}
           {target && (
@@ -901,12 +920,12 @@ export default function SeatReserve() {
         <BottomBar>
           <Button
             variant="primary"
-            busy={busy}
-            aria-label={busy ? (target ? '変更しています…' : '予約しています…') : target ? 'この内容に変える' : '予約を確定する'}
+            busy={submittingKind === 'confirm' || submittingKind === 'reschedule'}
+            aria-label={target ? 'この内容に変える' : '予約を確定する'}
             disabled={busy || expired}
             onClick={() => void finish()}
           >
-            {busy ? (target ? '変更しています…' : '予約しています…') : target ? 'この内容に変える' : '予約する'}
+            {target ? 'この内容に変える' : '予約する'}
           </Button>
         </BottomBar>
       )}
@@ -943,10 +962,10 @@ export default function SeatReserve() {
             : ''
         }
         confirmLabel="取り消す"
-        busyLabel="取り消しています…"
+        busyLabel="取り消す"
         cancelLabel="閉じる"
         destructive
-        busy={busy}
+        busy={submittingKind === 'cancel'}
         error={cancelling ? (error ?? undefined) : undefined}
         onConfirm={() => void doCancel()}
         onCancel={() => {
@@ -954,6 +973,7 @@ export default function SeatReserve() {
           setError(null);
         }}
       />
+      <SubmittingOverlay open={submittingKind !== null} title={submittingKind ? SUBMITTING_TITLES[submittingKind] : ''} />
     </LiffLookScope>
   );
 }
