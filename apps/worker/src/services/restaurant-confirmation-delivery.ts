@@ -12,6 +12,21 @@ interface ConfirmationSnapshot {
   storeId: string; reservationId: string; version: number; startsAt: string; guestCount: number; to: string; text: string;
 }
 const operationId = (reservationId: string, version: number) => `restaurant-confirmation:${reservationId}:${version}`;
+// 受領が完了しても、送れる仕事が一つも残らなければ「送信中」の札だけでは任せない。
+const followupFinishedWithoutWorkSql=`EXISTS(SELECT 1 FROM rt_reservation_events e
+  WHERE e.event_type='restaurant.reservation.created'
+    AND workflow_steps.scope_id='line:'||e.line_account_id
+    AND workflow_steps.subject_id='restaurant-confirmation:'||e.reservation_id||':'||e.reservation_version
+    AND EXISTS(SELECT 1 FROM rt_reservation_event_receipts r WHERE r.event_id=e.id AND r.consumer_key IN('followup','event_bus'))
+    AND NOT EXISTS(SELECT 1 FROM rt_reservation_event_receipts r WHERE r.event_id=e.id AND r.consumer_key IN('followup','event_bus') AND r.status<>'succeeded')
+    AND NOT EXISTS(SELECT 1 FROM scenario_source_jobs j JOIN scenario_versions v ON v.id=j.scenario_version_id
+      JOIN rt_store_followup_step_bindings b ON b.store_id=e.store_id AND b.trigger='reservation_created'
+      WHERE j.source_event_id=e.id AND j.status IN('pending','running','failed') AND j.attempt_count<50
+        AND EXISTS(SELECT 1 FROM json_each(v.steps_snapshot) step WHERE json_extract(step.value,'$.version_step_id')=j.step_id
+          AND json_extract(step.value,'$.live_step_id')=b.step_id))
+    AND NOT EXISTS(SELECT 1 FROM automation_runs run JOIN rt_store_followup_targets ft ON ft.automation_id=run.automation_id
+      WHERE run.source_event_id=e.id AND ft.store_id=e.store_id AND ft.trigger='reservation_created'
+        AND run.status IN('queued','running','waiting'))) `;
 
 /** 確定と同じ取引に積む。旧固定通知の行・無効化トリガーとは独立した既存の送信記録を使う。 */
 export async function prepareRestaurantConfirmation(db: D1Database, input: {
@@ -45,6 +60,25 @@ export async function prepareRestaurantConfirmation(db: D1Database, input: {
 
 export async function processRestaurantConfirmationDeliveries(env: Env['Bindings'], storeId?: string): Promise<number> {
   const db = dbFor(env);
+  // フォローがまだ一度もLINEを呼んでいない予約だけを、停止時に標準文へ戻す。
+  // 送信直前のフォロー側も同じ行をつかむため、切替と送信の並走で2通にしない。
+  const waiting=await db.prepare(`SELECT DISTINCT json_extract(input_json,'$.snapshot.storeId') store_id FROM workflow_steps
+    WHERE process_kind='booking_line_delivery' AND step_key='send' AND status='canceled' AND attempt_count=0
+      AND json_extract(input_json,'$.snapshot.kind')='restaurant_confirmation'
+      AND json_extract(input_json,'$.snapshot.route')='followup'
+      AND (? IS NULL OR json_extract(input_json,'$.snapshot.storeId')=?)`)
+    .bind(storeId??null,storeId??null).all<{store_id:string}>();
+  // 送信中の先頭50件で、停止した店の回収が永久に隠れないよう店舗ごとに切り替える。
+  for(const row of waiting.results){
+    const guard=await restaurantFollowupSendingGuard(db,row.store_id,'reservation_created');
+    await db.prepare(`UPDATE workflow_steps SET input_json=json_set(input_json,'$.snapshot.route','standard'),
+      status='pending',error_code=NULL,updated_at=? WHERE process_kind='booking_line_delivery'
+      AND step_key='send' AND status='canceled' AND attempt_count=0
+      AND json_extract(input_json,'$.snapshot.kind')='restaurant_confirmation'
+      AND json_extract(input_json,'$.snapshot.route')='followup'
+      AND json_extract(input_json,'$.snapshot.storeId')=? AND (NOT (${guard.sql}) OR ${followupFinishedWithoutWorkSql})`)
+      .bind(Date.now(),row.store_id,...guard.binds).run();
+  }
   const rows = await db.prepare(`SELECT w.subject_id,w.input_json FROM workflow_steps w
     WHERE w.process_kind='booking_line_delivery' AND w.step_key='send' AND w.status='pending'
       AND json_extract(w.input_json,'$.snapshot.kind')='restaurant_confirmation'

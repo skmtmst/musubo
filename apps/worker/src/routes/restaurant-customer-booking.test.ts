@@ -928,12 +928,12 @@ describe('予約確定の最低限のLINE確認',()=>{
   const approval=await requestRestaurantFollowupApproval(db.db,'store',version,'owner');expect(approval).not.toBeNull()
   db.raw.prepare("UPDATE rt_approval_requests SET status='approved',reviewed_by='owner' WHERE id=?").run(approval!.id)
  }
- async function rowFollowup(seedLegacy=true) {
+ async function rowFollowup(seedLegacy=true,bubbles=1) {
   vi.spyOn(LineClient.prototype,'pushMessage').mockImplementation(mocks.followupSend as never)
   db.raw.exec("UPDATE line_accounts SET channel_access_token='test-only-token' WHERE id='a1'")
   // 古い承認済みの型も残る移行中の店で、行別経路だけが送ることを確かめる。
   if(seedLegacy)await active()
-  const actions=[{id:'send',type:'send_message',params:{content:'行別の予約確認'},onFailure:'stop'}]
+  const actions=Array.from({length:bubbles},(_,i)=>({id:'send'+i,type:'send_message',params:{content:i?'予約の確認はこちら':'行別の予約確認'},onFailure:'stop'}))
   db.raw.exec("INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('confirm-auto','a1','予約確認','active')")
   db.raw.prepare("INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) VALUES('confirm-v','confirm-auto',1,'published','restaurant.reservation.created',?)").run(JSON.stringify(actions))
   db.raw.exec("UPDATE automation_definitions SET current_published_version_id='confirm-v' WHERE id='confirm-auto'")
@@ -966,7 +966,7 @@ describe('予約確定の最低限のLINE確認',()=>{
   expect(push).toHaveBeenCalledTimes(followupCount)
   expect(legacy).not.toHaveBeenCalled()
   expect(mocks.send).toHaveBeenCalledTimes(1-followupCount)
-  expect(notices()).toMatchObject([{status:followupCount?'canceled':'succeeded'}])
+  expect(notices()).toMatchObject([{status:'succeeded'}])
   await request(`/api/liff/restaurant/reservations/${r.id}/confirm`,{expectedVersion:1})
   await drainFollowups(r.id)
   expect(push).toHaveBeenCalledTimes(followupCount)
@@ -1008,6 +1008,112 @@ describe('予約確定の最低限のLINE確認',()=>{
   expect(mocks.send).toHaveBeenCalledTimes(1)
   expect(notices()).toMatchObject([{status:'succeeded'}])
  })
+ async function confirmBeforeDelivery(){
+  const h=(await read(await hold())).data
+  const {prepareRestaurantConfirmation}=await import('../services/restaurant-confirmation-delivery.js')
+  const plan=await prepareRestaurantConfirmation(db.db,{accountId:'a1',storeId:'store',storeName:'店',timezone:'Asia/Tokyo',reservationId:h.id,version:2,startsAt:start,guestCount:2,to:'Uone'})
+  await db.db.batch([db.db.prepare("UPDATE rt_reservations SET status='confirmed',customer_version=2 WHERE id=?").bind(h.id),plan])
+  return h.id
+ }
+ it.each([
+  ['legacy','停止',"UPDATE rt_store_followup_templates SET sending_status='stopped'"],
+  ['legacy','承認取消',"UPDATE rt_approval_requests SET status='returned'"],
+  ['legacy','行オフ',"UPDATE rt_store_followup_step_bindings SET enabled=0 WHERE trigger='reservation_created'"],
+  ['automation','停止',"UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'"],
+  ['automation','承認取消',"UPDATE rt_approval_requests SET status='returned' WHERE id='confirm-approval'"],
+  ['automation','下書き変更',"INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) SELECT 'after-confirm-draft',automation_id,2,'draft',trigger_type,replace(action_config,'行別の予約確認','変更後') FROM automation_versions WHERE id='confirm-v';UPDATE automation_definitions SET current_draft_version_id='after-confirm-draft' WHERE id='confirm-auto'"],
+  ['automation','行オフ',"UPDATE rt_store_followup_targets SET enabled=0 WHERE trigger='reservation_created'"],
+ ] as const)('確定後から送信前に%sフォローが%sでも標準確認を1通送り、再開しても重ねない',async(engine,_label,stop)=>{
+  if(engine==='legacy')await active();else await rowFollowup()
+  const id=await confirmBeforeDelivery()
+  expect(notices()).toMatchObject([{status:'canceled'}])
+  db.raw.exec(stop)
+  await Promise.all([processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']),processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])])
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  expect(notices()).toMatchObject([{status:'succeeded'}])
+  if(engine==='legacy'){
+   db.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=1 WHERE trigger='reservation_created' AND enabled=0")
+   const version=(db.raw.prepare('SELECT template_version FROM rt_store_followup_templates').get() as {template_version:number}).template_version
+   const approval=await requestRestaurantFollowupApproval(db.db,'store',version,'owner');expect(approval).not.toBeNull()
+   db.raw.prepare("UPDATE rt_approval_requests SET status='approved',reviewed_by='owner' WHERE id=?").run(approval!.id)
+  }else{
+   db.raw.exec("UPDATE automation_definitions SET status='active',current_draft_version_id=NULL WHERE id='confirm-auto';UPDATE rt_approval_requests SET status='approved' WHERE id='confirm-approval';UPDATE rt_store_followup_targets SET enabled=1 WHERE trigger='reservation_created'")
+  }
+  if(engine==='automation')expect((await drainFollowups(id)).push).not.toHaveBeenCalled()
+  const {scheduleRestaurantFollowup}=await import('../services/restaurant-followup.js')
+  const event=db.raw.prepare("SELECT * FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(id) as import('../services/restaurant-event-types.js').RestaurantEvent
+  await scheduleRestaurantFollowup(db.db,event)
+  const send=vi.fn(async()=>{});await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],send)
+  expect(send).not.toHaveBeenCalled();expect(mocks.send).toHaveBeenCalledTimes(1)
+ })
+ it.each(['legacy','automation'] as const)('停止中に%sの出来事処理が終わり、直後に再開しても0通にしない',async engine=>{
+  if(engine==='legacy')await active();else await rowFollowup()
+  const id=await confirmBeforeDelivery()
+  db.raw.exec(engine==='legacy'?"UPDATE rt_store_followup_templates SET sending_status='stopped'":"UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'")
+  const {processRestaurantEvents}=await import('../services/restaurant-events.js')
+  await processRestaurantEvents({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],'store')
+  db.raw.exec(engine==='legacy'?"UPDATE rt_store_followup_templates SET sending_status='active'":"UPDATE automation_definitions SET status='active' WHERE id='confirm-auto'")
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  if(engine==='automation')expect((await drainFollowups(id)).push).not.toHaveBeenCalled()
+  expect(notices()).toMatchObject([{status:'succeeded'}])
+ })
+ it('送信待ちの旧型フォローが残っている間は標準確認へ切り替えない',async()=>{
+  await active();const id=await confirmBeforeDelivery()
+  const {scheduleRestaurantFollowup}=await import('../services/restaurant-followup.js')
+  const event=db.raw.prepare("SELECT * FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(id) as import('../services/restaurant-event-types.js').RestaurantEvent
+  await scheduleRestaurantFollowup(db.db,event)
+  db.raw.exec("UPDATE rt_reservation_event_receipts SET status='succeeded'")
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);expect(mocks.send).not.toHaveBeenCalled()
+  const send=vi.fn(async()=>{});await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],send)
+  expect(send).toHaveBeenCalledTimes(1);expect(mocks.send).not.toHaveBeenCalled()
+ })
+ it('行別フォローがLINEを呼んだ後で停止しても、標準確認を追加しない（応答不明も同じ）',async()=>{
+  await rowFollowup()
+  mocks.followupSend.mockImplementationOnce(async()=>{
+   db.raw.exec("UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'")
+   await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+   throw new Error('accepted_response_lost')
+  })
+  await confirm()
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(mocks.followupSend).toHaveBeenCalledTimes(1);expect(mocks.send).not.toHaveBeenCalled()
+ })
+ it('旧型フォローの送信と停止後の見回りが並行しても、標準確認を追加しない',async()=>{
+  await active();const id=await confirmBeforeDelivery()
+  const {scheduleRestaurantFollowup}=await import('../services/restaurant-followup.js')
+  const event=db.raw.prepare("SELECT * FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(id) as import('../services/restaurant-event-types.js').RestaurantEvent
+  await scheduleRestaurantFollowup(db.db,event)
+  const send=vi.fn(async()=>{
+   db.raw.exec("UPDATE rt_store_followup_templates SET sending_status='stopped'")
+   await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  })
+  await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],send)
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(send).toHaveBeenCalledTimes(1);expect(mocks.send).not.toHaveBeenCalled()
+ })
+ it('同じ行別フォローの2吹き出しを通し、別実行や送信後の停止では標準確認を追加しない',async()=>{
+  await rowFollowup(true,2);const r=await confirm()
+  expect(mocks.followupSend).toHaveBeenCalledTimes(2);expect(mocks.send).not.toHaveBeenCalled()
+  const event=db.raw.prepare("SELECT id FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(r.id) as {id:string}
+  const run=await startAutomationRun(db.db,{lineAccountId:'a1',automationId:'confirm-auto',friendId:'f1',sourceEventId:event.id,idempotencyKey:'another:'+event.id,inputEvent:{type:'restaurant.reservation.created'},conditionMatched:true,now:new Date().toISOString()})
+  if(run.runId)await processAutomationRun(db.db,run.runId,{now:new Date().toISOString(),executors:createAutomationActionExecutors({resolveLineAccessToken:async()=>'test-only',createLineClient:()=>({pushMessage:mocks.followupSend,linkRichMenuToUser:vi.fn(),unlinkRichMenuFromUser:vi.fn()}) as never})})
+  db.raw.exec("UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'")
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(mocks.followupSend).toHaveBeenCalledTimes(2);expect(mocks.send).not.toHaveBeenCalled()
+  expect(notices()).toMatchObject([{status:'succeeded',attempt_count:1}])
+ })
+ it('LINEを呼ばずfalseが返った標準確認はunknownにせず、同じキーで再試行する',async()=>{
+  mocks.send.mockResolvedValueOnce(false)
+  await confirm()
+  expect(notices()).toMatchObject([{status:'pending',attempt_count:1}])
+  const first=mocks.send.mock.calls[0]![1] as {retryKey:string}
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(Date.now()+120000)
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(notices()).toMatchObject([{status:'succeeded',attempt_count:2}])
+  expect((mocks.send.mock.calls[1]![1] as {retryKey:string}).retryKey).toBe(first.retryKey)
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);expect(mocks.send).toHaveBeenCalledTimes(2)
+ })
  it('未作成なら標準確認だけを送り、送信記録を保存し、確定の再要求でも2通にしない',async()=>{
   const r=await confirm();expect(mocks.send).toHaveBeenCalledTimes(1)
   const input=mocks.send.mock.calls[0]![1] as {text:string;retryKey:string}
@@ -1023,7 +1129,7 @@ describe('予約確定の最低限のLINE確認',()=>{
   const sender=vi.fn(async()=>{});db.raw.exec('UPDATE scenario_source_jobs SET lease_until=NULL')
   await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],sender)
   expect(sender).toHaveBeenCalledTimes(1)
-  expect(notices()).toMatchObject([{status:'canceled',attempt_count:0}])
+  expect(notices()).toMatchObject([{status:'succeeded',attempt_count:1}])
   await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);expect(mocks.send).not.toHaveBeenCalled()
   expect(db.raw.prepare("SELECT COUNT(*) n FROM scenario_source_jobs WHERE source_id=? AND status='sent'").get(r.id)).toEqual({n:1})
  })
