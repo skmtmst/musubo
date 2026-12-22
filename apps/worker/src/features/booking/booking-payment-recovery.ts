@@ -49,11 +49,11 @@ export async function reconcilePaidBookingPayment(
   applyPaid = false,
   credentials: GoogleServiceAccountCredentials = {},
 ): Promise<{ duplicate: boolean } | null> {
-  const row = await db.prepare(`SELECT id, line_account_id, booking_id, status
+  const row = await db.prepare(`SELECT id, line_account_id, booking_id, status, provider
     FROM booking_payments WHERE id = ?`).bind(paymentId).first<{
-      id: string; line_account_id: string; booking_id: string | null; status: string;
+      id: string; line_account_id: string; booking_id: string | null; status: string; provider:string;
     }>();
-  if (!row) return null;
+  if (!row || row.provider==='stripe_test_connect') return null;
   if (row.status !== 'paid' && (!applyPaid || !['unpaid', 'pending', 'expired'].includes(row.status))) {
     return { duplicate: true };
   }
@@ -78,6 +78,7 @@ export interface PaidPaymentRow {
 export function paidBookingPaymentStatements(
   db: D1Database, row: PaidPaymentRow, nowIso: string, applyPaid: boolean,
   gate: { sql: string; args: (string | number)[] } = { sql: '1', args: [] },
+  queueEffects = true,
 ): D1PreparedStatement[] {
   const statements: D1PreparedStatement[] = [];
   if (applyPaid) {
@@ -109,7 +110,7 @@ export function paidBookingPaymentStatements(
       (id, booking_id, line_account_id, action, after_json, actor_type, occurred_at)
       SELECT ?, ?, ?, 'confirmed', '{"status":"confirmed","payment":"paid"}', 'system', ?
       WHERE changes() = 1`).bind(crypto.randomUUID(), row.booking_id, row.line_account_id, nowIso));
-    statements.push(confirmationWorkflowStatement(db, row.booking_id, true));
+    if(queueEffects)statements.push(confirmationWorkflowStatement(db, row.booking_id, true));
   }
   return statements;
 }
@@ -120,7 +121,7 @@ export async function recoverPaidBookingPayments(db: D1Database, now: Date, cred
     JOIN bookings b ON b.id = p.booking_id AND b.line_account_id = p.line_account_id
     LEFT JOIN workflow_steps w ON w.scope_id = 'line:' || p.line_account_id
       AND w.process_kind = 'booking_late_payment' AND w.subject_id = p.id AND w.step_key = 'resolve'
-    WHERE p.status = 'paid' AND (
+    WHERE p.status = 'paid' AND p.provider<>'stripe_test_connect' AND (
       (b.status = 'requested' AND COALESCE((SELECT approval_mode FROM booking_settings
         WHERE line_account_id = b.line_account_id), 'automatic') = 'automatic')
       OR (b.status IN ('expired','cancelled')
