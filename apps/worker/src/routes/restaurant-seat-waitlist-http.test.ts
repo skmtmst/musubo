@@ -441,6 +441,19 @@ describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現
     expect(commonSender.mock.calls[0]?.[2]).toBe('U-w');
   });
 
+  // 【未修正・migration 待ち】REVIEW-WAITLIST 要修正3。DB の重なり検査（rt_waitlist_reservation_insert / _update）は
+  // 未配席（table_id NULL）の予約を、同じ時間の仮押さえ中の待ちが1組でもあれば卓の空きに関係なく断る。
+  // 直すには trigger の作り替え（migration）が要るので、今は「断られる」ことを test.fails で記録する。直したら test に戻す。
+  test.fails('卓の自動割り当てがオフの店で仮押さえ中の待ちがいても、空き卓があれば未配席の予約を受け付ける', async () => {
+    await seedFullSlotWithLineWaiter();
+    testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('auto','account-9','restaurant.table_auto_assignment:store-s',?)").run(JSON.stringify({ version: 1, data: { enabled: false } }));
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+    // 仮押さえの後で卓が1つ空く（店が卓を足した）。オフの店は新しい予約を未配席で入れる。
+    testDb.raw.exec(`INSERT INTO rt_tables (id,store_id,code,label,seat_type,min_capacity,max_capacity,is_active) VALUES ('t2','store-s','t2','t2','table',1,2,1)`);
+    expect(() => testDb.raw.prepare(`INSERT INTO rt_reservations (id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES ('walk','store-s','manual','空き卓の組',2,?,?,NULL,'confirmed')`).run(START, END)).not.toThrow();
+  });
+
   test('LINE来店フォローが承認前（作成待ち）の店でも、繰り上げた組へ決まった案内が1通届き、あとで承認しても2通にしない', async () => {
     await seedFullSlotWithLineWaiter();
     expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
