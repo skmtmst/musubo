@@ -720,14 +720,14 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                 </div>
               )
             }) : hoursError ? null : <ListState kind="loading" />}</>}
-            {boundary ? <div className={styles.dinnerFromField}>
+            {boundary ? <>
               <Field label="ディナーの始まり" help="この時刻より前に始まる営業の部をランチ、以降をディナーとして、ランチ・ディナー専用のコースを出し分けます。通し営業の店は、時刻を選んだときだけ、この時刻でランチとディナーを分けます。">
-                <SaveErrorField names={['dinnerFromMinute']}><Select aria-label="ディナーの始まり" size="full" value={boundaryDraft}
+                <SaveErrorField names={['dinnerFromMinute']}><Select aria-label="ディナーの始まり" value={boundaryDraft}
                   disabled={!canEdit} lockedReason={lockedReason}
                   options={dinnerFromOptions(boundary.defaultDinnerFromMinute)}
                   onChange={(value) => { if (canEdit) setBoundaryDraft(value) }} /></SaveErrorField>
               </Field>
-            </div> : null}
+            </> : null}
           </Card>
         </div>
       </DetailColumns>
