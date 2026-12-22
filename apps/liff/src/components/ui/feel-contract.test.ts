@@ -48,3 +48,19 @@ it('動きを減らす設定では押しと光を止め、段は薄く入れ替�
   await view.page.mouse.up();
   await view.page.emulateMedia({ reducedMotion: 'no-preference' });
 });
+
+it('処理中のボタンは高さを変えずにくるくるを回し、動きを減らす設定では回さない', async () => {
+  await view.show(
+    renderToStaticMarkup(createElement(Button, {}, '取り消す')) +
+    renderToStaticMarkup(createElement(Button, { busy: true }, '取り消しています…')),
+  );
+  const idle = view.page.getByRole('button', { name: '取り消す' });
+  const busy = view.page.getByRole('button', { name: '取り消しています…' });
+  const idleHeight = await idle.evaluate(el => el.getBoundingClientRect().height);
+  const busyHeight = await busy.evaluate(el => el.getBoundingClientRect().height);
+  expect(busyHeight).toBe(idleHeight);
+  const spinner = busy.locator('[data-liff-spinner]');
+  expect(await spinner.evaluate(el => getComputedStyle(el).animationName)).toBe('liff-feel-spin');
+  await view.page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await spinner.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+});
