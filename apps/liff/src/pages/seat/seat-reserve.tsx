@@ -7,7 +7,7 @@ import { useUrlStep } from '../../lib/use-url-step.js';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import liff from '../../lib/liff-runtime.js';
-import type { RestaurantCustomerBooking, RestaurantLateArrivalPolicy, RestaurantUnavailableReason } from '@line-crm/shared';
+import type { CustomerSeatWaitlist, RestaurantCustomerBooking, RestaurantLateArrivalPolicy, RestaurantUnavailableReason } from '@line-crm/shared';
 import LiffHeader from '../../components/ui/liff-header.js';
 import LiffLookScope from '../../components/liff-look-scope.js';
 import Stepper from '../../components/ui/Stepper.js';
@@ -42,6 +42,7 @@ import {
   zonedToday,
 } from '../../lib/seat-reserve.js';
 import SeatWaitlistSheet from '../../components/seat-waitlist-sheet.js';
+import WaitlistOfferSheet from '../../components/waitlist-offer-sheet.js';
 import SeatPick, { type DaySlots } from './seat-pick.js';
 import SeatCourse from './seat-course.js';
 import SeatConfirm from './seat-confirm.js';
@@ -59,12 +60,13 @@ const DEFAULT_GUESTS = 2;
 /** 日にちの帯の日数（承認された形は1週間）。 */
 const STRIP_DAYS = 7;
 
-type SubmittingKind = 'hold' | 'confirm' | 'reschedule' | 'cancel';
+type SubmittingKind = 'hold' | 'confirm' | 'reschedule' | 'cancel' | 'unwaitlist';
 const SUBMITTING_TITLES: Record<SubmittingKind, string> = {
   hold: 'お席を確保しています…',
   confirm: 'ご予約を送信しています…',
   reschedule: 'ご予約を変更しています…',
   cancel: 'ご予約を取り消しています…',
+  unwaitlist: '登録を外しています…',
 };
 
 /** 選んだ日が帯に入るよう、帯の始まりを最小限だけ動かす。今日より早い日は出さない。 */
@@ -139,6 +141,18 @@ export default function SeatReserve() {
   const mineReloadGenRef = useRef(0);
   const cancelledRowsRef = useRef<Map<string, RestaurantCustomerBooking>>(new Map());
   const [cancelling, setCancelling] = useState<RestaurantCustomerBooking | null>(null);
+  const [myWaitlists, setMyWaitlists] = useState<CustomerSeatWaitlist[]>([]);
+  const [myWaitlistLoading, setMyWaitlistLoading] = useState(false);
+  const [myWaitlistError, setMyWaitlistError] = useState<string | null>(null);
+  const [myWaitlistActionError, setMyWaitlistActionError] = useState<string | null>(null);
+  const [myWaitlistActionNotice, setMyWaitlistActionNotice] = useState<string | null>(null);
+  const [removingWaitlist, setRemovingWaitlist] = useState<CustomerSeatWaitlist | null>(null);
+  const [removingWaitlistId, setRemovingWaitlistId] = useState<string | null>(null);
+  const [waitlistOffer, setWaitlistOffer] = useState<{ id: string; decline: boolean } | null>(null);
+  const [myWaitlistNow, setMyWaitlistNow] = useState(() => Date.now());
+  const waitlistReloadGenRef = useRef(0);
+  const waitlistLoadedStoreRef = useRef<string | null>(null);
+  const waitlistRemoveBusyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [submittingKind, setSubmittingKind] = useState<SubmittingKind | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -167,7 +181,7 @@ export default function SeatReserve() {
 
   const requestContext = JSON.stringify([token, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
   const mutation = useRequestGeneration(requestContext);
-  useLayoutEffect(() => { busyRef.current = false; setBusy(false); setSubmittingKind(null); setReferringStoreId(null); }, [requestContext]);
+  useLayoutEffect(() => { busyRef.current = false; waitlistRemoveBusyRef.current = false; setBusy(false); setSubmittingKind(null); setRemovingWaitlistId(null); setReferringStoreId(null); }, [requestContext]);
 
   const [waitlistEnabled,setWaitlistEnabled]=useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
@@ -261,6 +275,33 @@ export default function SeatReserve() {
     applyMineRows(r.data);
   }, [applyMineRows]);
 
+  const loadWaitlists = useCallback(async (s: Store, options?: { silent?: boolean }) => {
+    const gen = ++waitlistReloadGenRef.current;
+    waitlistLoadedStoreRef.current = s.id;
+    if (!options?.silent) {
+      setMyWaitlistLoading(true);
+      setMyWaitlistError(null);
+    }
+    try {
+      const r = await api.seatWaitlists({ active: true, storeId: s.id });
+      if (gen !== waitlistReloadGenRef.current) return;
+      if (!r || !Array.isArray(r.waitlist)) throw new Error('Invalid seat waitlist response');
+      setMyWaitlists(r.waitlist);
+      setMyWaitlistNow(Date.now());
+      setMyWaitlistError(null);
+    } catch (e) {
+      if (gen !== waitlistReloadGenRef.current) return;
+      logFailure('seat-waitlist-mine', e);
+      if (!options?.silent) {
+        setMyWaitlistError('空いたら知らせるの登録を読み込めませんでした。もう一度お試しください。');
+      }
+    } finally {
+      if (gen === waitlistReloadGenRef.current && !options?.silent) {
+        setMyWaitlistLoading(false);
+      }
+    }
+  }, []);
+
   const load = useCallback(async () => {
     setLoadState('loading');
     setWaitlistEnabled(false);
@@ -281,13 +322,13 @@ export default function SeatReserve() {
       setDate(selected);
       const list = stripOf(start);
       if (!list.includes(selected)) list.push(selected);
-      await Promise.all([coursesPromise,loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s)]:[])]);
+      await Promise.all([coursesPromise,loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s),loadWaitlists(s)]:[])]);
       setLoadState('ready');
     } catch (e) {
       logFailure('seat-link', e);
       setLoadState((e as { status?: number }).status === 404 ? 'missing' : 'error');
     }
-  }, [token, loadDays, loadMine, showMine]);
+  }, [token, loadDays, loadMine, loadWaitlists, showMine]);
 
   useEffect(() => {
     void load();
@@ -299,6 +340,18 @@ export default function SeatReserve() {
       .then((p) => p.displayName && setCustomerName(p.displayName))
       .catch((e) => logFailure('seat-profile', e));
   }, []);
+
+  useEffect(() => {
+    if (view === 'mine' && store && waitlistLoadedStoreRef.current !== store.id) {
+      void loadWaitlists(store);
+    }
+  }, [view, store, loadWaitlists]);
+
+  useEffect(() => {
+    if (view !== 'mine' || !myWaitlists.some((w) => w.status === 'invited')) return;
+    const timer = window.setInterval(() => setMyWaitlistNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [view, myWaitlists]);
 
   // はじめに開いた日に空きが無ければ、帯で空きのある最初の日を選んでおく。本人が日を選んだ後は替えない。
   useEffect(() => {
@@ -581,10 +634,13 @@ export default function SeatReserve() {
     cancelledRowsRef.current.clear();
     setMine([]);
     setMineRefreshFailed(false);
+    setMyWaitlistActionError(null);
+    setMyWaitlistActionNotice(null);
     setError(null);
     mineLoadingRef.current = true;
     setMineLoading(true);
     setView('mine');
+    void loadWaitlists(store);
     try {
       await loadMine(store);
     } catch (e) {
@@ -672,6 +728,56 @@ export default function SeatReserve() {
         setMineRefreshFailed(true);
       },
     );
+  }
+
+  async function doRemoveWaitlist() {
+    if (!store || !removingWaitlist || waitlistRemoveBusyRef.current || busyRef.current) return;
+    const targetItem = removingWaitlist;
+    waitlistRemoveBusyRef.current = true;
+    busyRef.current = true;
+    setBusy(true);
+    setRemovingWaitlist(null);
+    setRemovingWaitlistId(targetItem.id);
+    setSubmittingKind('unwaitlist');
+    setMyWaitlistActionError(null);
+    setMyWaitlistActionNotice(null);
+    ++waitlistReloadGenRef.current;
+    setMyWaitlists((prev) => prev.filter((w) => w.id !== targetItem.id));
+
+    try {
+      await api.cancelSeatWaitlist(targetItem.id);
+      waitlistRemoveBusyRef.current = false;
+      busyRef.current = false;
+      setBusy(false);
+      setRemovingWaitlistId(null);
+      setSubmittingKind(null);
+      void loadWaitlists(store, { silent: true });
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 404) {
+        const latest = await api.seatWaitlists(targetItem.id).catch(() => null);
+        const own = latest?.waitlist?.find((w) => w.id === targetItem.id);
+        if (own?.status === 'converted') {
+          setMyWaitlistActionNotice('この待ちは予約が確定しています。上の予約一覧をご確認ください。');
+          void loadMine(store).catch((err) => logFailure('seat-mine', err));
+        } else if (own && (own.status === 'cancelled' || own.status === 'finished')) {
+          setMyWaitlistActionNotice('この登録はすでに終了しています。');
+        } else {
+          logFailure('seat-waitlist-cancel', e);
+          setMyWaitlists((prev) => (prev.some((w) => w.id === targetItem.id) ? prev : [...prev, targetItem]));
+          setMyWaitlistActionError('登録を外せませんでした。通信を確認して、もう一度お試しください。');
+        }
+      } else {
+        logFailure('seat-waitlist-cancel', e);
+        setMyWaitlists((prev) => (prev.some((w) => w.id === targetItem.id) ? prev : [...prev, targetItem]));
+        setMyWaitlistActionError('登録を外せませんでした。通信を確認して、もう一度お試しください。');
+      }
+      waitlistRemoveBusyRef.current = false;
+      busyRef.current = false;
+      setBusy(false);
+      setRemovingWaitlistId(null);
+      setSubmittingKind(null);
+    }
   }
 
   function newBooking() {
@@ -792,7 +898,10 @@ export default function SeatReserve() {
                 slots={eligibleWaitlistSlots}
                 allDaySlots={currentSlots ?? undefined}
                 guestCount={guestCount}
-                onClose={() => setWaitlistOpen(false)}
+                onClose={() => {
+                  setWaitlistOpen(false);
+                  waitlistLoadedStoreRef.current = null;
+                }}
               />
             )}
             {canRefer && (!referralLoaded || referralError || referralRetrying || referrals.length > 0) && <section className="space-y-3" aria-label="系列店の案内">
@@ -889,6 +998,26 @@ export default function SeatReserve() {
               onCancel={(b) => {
                 setError(null);
                 setCancelling(b);
+              }}
+              storeId={store.id}
+              storeName={store.name}
+              waitlists={myWaitlists}
+              waitlistLoading={myWaitlistLoading}
+              waitlistError={myWaitlistError}
+              waitlistActionError={myWaitlistActionError}
+              waitlistActionNotice={myWaitlistActionNotice}
+              removingWaitlistId={removingWaitlistId}
+              now={myWaitlistNow}
+              onRetryWaitlist={() => void loadWaitlists(store)}
+              onRemoveWaitlist={(w) => {
+                setMyWaitlistActionError(null);
+                setMyWaitlistActionNotice(null);
+                setRemovingWaitlist(w);
+              }}
+              onOpenWaitlistOffer={(id, decline) => {
+                setMyWaitlistActionError(null);
+                setMyWaitlistActionNotice(null);
+                setWaitlistOffer({ id, decline });
               }}
             />
           )}
@@ -1000,6 +1129,38 @@ export default function SeatReserve() {
           setError(null);
         }}
       />
+      <ConfirmDialog
+        open={!!removingWaitlist}
+        title="お知らせの登録を外しますか"
+        description={
+          removingWaitlist
+            ? (() => {
+                const p = zonedParts(removingWaitlist.starts_at, store.timezone);
+                const labelStore = removingWaitlist.store_name || store.name;
+                return `${longDate(p.date)}${p.hm}〜・${removingWaitlist.guest_count}名（${labelStore}）の席が空いても、お知らせは届かなくなります。`;
+              })()
+            : ''
+        }
+        confirmLabel="登録を外す"
+        busyLabel="登録を外す"
+        cancelLabel="閉じる"
+        destructive
+        busy={submittingKind === 'unwaitlist'}
+        onConfirm={() => void doRemoveWaitlist()}
+        onCancel={() => setRemovingWaitlist(null)}
+      />
+      {waitlistOffer ? (
+        <WaitlistOfferSheet
+          id={waitlistOffer.id}
+          seat
+          decline={waitlistOffer.decline}
+          onClose={() => {
+            setWaitlistOffer(null);
+            void loadMine(store).catch((err) => logFailure('seat-mine', err));
+            void loadWaitlists(store, { silent: true });
+          }}
+        />
+      ) : null}
       <SubmittingOverlay open={submittingKind !== null} title={submittingKind ? SUBMITTING_TITLES[submittingKind] : ''} />
     </LiffLookScope>
   );

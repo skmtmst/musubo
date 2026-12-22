@@ -23,6 +23,7 @@ it.each([{mine:false,cancel:false},{mine:true,cancel:false},{mine:true,cancel:tr
   if(url.pathname==='/api/liff/restaurant/reservations')return Response.json({success:true,data:[{...booking,status:'cancelled',version:2}]});
   if(url.pathname==='/api/liff/restaurant/reservations/booking/cancel')return Response.json({success:true,data:{...booking,status:'cancelled',version:2}});
   if(url.pathname==='/api/liff/booking/settings')return Response.json({liff_waitlist_enabled:true,liff_show_full_slots:true});
+  if(url.pathname==='/api/liff/booking/seat-waitlist')return Response.json({success:true,waitlist:[]});
   if(url.pathname==='/api/liff/config')return Response.json({success:true,data:{accountName:'Fixture'}});
   if(url.pathname==='/api/liff/customer-look')return Response.json({success:true,data:{settings:{liff_theme:'line'}}});
   throw new Error('Unexpected request '+url.pathname);
