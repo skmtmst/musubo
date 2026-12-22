@@ -77,7 +77,9 @@
 /* 数の帯の直後は型が16を持ち、帯側のmarginと重ねない。 */
 :global(:root) .toolbar:has(> [data-kpi-strip]) { row-gap: var(--space-16); padding-top: var(--space-8); padding-bottom: var(--space-16); }
 :global(:root) .stats [data-kpi-strip]:last-child { margin-bottom: 0; }
-:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar:first-child { padding-top: var(--space-16); padding-bottom: var(--space-16); }
+:global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar:first-child { padding-top: var(--space-12); padding-bottom: var(--space-16); }
+/* 左のフォルダの列も同じ12にし、左の［〇〇を作る］と右の検索の行の上端をそろえる。 */
+:global(:root) .stats:has([data-kpi-strip]) + .split > .folders { padding-top: var(--space-12); }
 :global(:root) :is(.frame, .dashboardContent) > [data-kpi-strip] + * { margin-top: var(--space-16); }
 /* 板の直下・一覧の本文に直に置いた数の帯も、型の stats と同じ左右の内側の余白に収める（題・道具の行と端をそろえる）。帯側の下余白は持たせず、帯→次の段を型の16にそろえる。 */
 :global(:root) :is(.frame, .dashboardContent) > [data-kpi-strip] { margin-inline: var(--tpl-list-inset); margin-bottom: 0; }
@@ -670,8 +672,12 @@
 
 /* 数の帯を白い板の余白の内側へ置く。道具に含む帯は道具の余白を使う。 */
 :global(:root) .stats:has([data-kpi-strip]) { padding: var(--space-8) var(--tpl-list-inset) 0; min-width: 0; max-width: 100%; }
+/* タブの下の帯は上を12あける（タブの下線と帯の上の影をくっつけない）。型のタブの段も、画面が置いたタブの段も同じ。 */
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) ~ .listBody > .stats:has([data-kpi-strip]) { padding-top: var(--space-12); }
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) + .split > .createContent > [data-kpi-strip]:first-child { margin-top: var(--space-12); }
+/* 帯の下は12あける。帯の影（下へ10px）を、次の面（表の白い面・フォルダの列）で隠さない。 */
 :global(:root) .listBody > .stats:has([data-kpi-strip]),
-:global(:root) .listBody > .split > .main > .content > .stats:has([data-kpi-strip]) { padding-bottom: var(--space-8); }
+:global(:root) .listBody > .split > .main > .content > .stats:has([data-kpi-strip]) { padding-bottom: var(--space-12); }
 /* 数の帯の次に警告と分析の列が続くとき、段の上と警告の下へ間隔を重ねない。 */
 :global(:root) .stats:has([data-kpi-strip]) + .listSection:has(> :global([data-design-part='notice'][data-tone='warn']):first-child + .detailColumns[data-presentation='analysis']:last-child) { padding-top: 0; gap: var(--space-8); }
 :global(:root) .stats:has([data-kpi-strip]) + .listSection:has(> :global([data-design-part='notice'][data-tone='warn']):first-child + .detailColumns[data-presentation='analysis']:last-child) > :global([data-design-part='notice'][data-tone='warn']):first-child { margin-block: 0; }
@@ -802,8 +808,6 @@
   :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: 0; }
 }
 
-/* 数の帯の下は道具の段が16pxを持つ。帯の包みの8pxを重ねない。 */
-:global(:root) .listBody > .stats:has([data-kpi-strip]):has(+ .split > .main > .toolbar:first-child) { padding-bottom: 0; }
 /* 知らせを挟む時も、前後の間隔は一覧の型が1か所で持つ。 */
 :global(:root) .toolbar:has(> [data-template-region='notice']) { row-gap: var(--space-16); }
 :global(:root) .toolbar > [data-template-region='notice'] { display: flex; flex-direction: column; gap: var(--space-16); }
