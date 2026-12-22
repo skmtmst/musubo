@@ -46,7 +46,8 @@
   font-weight: 700;
 }
 
-.cardHead .meta { padding-left: var(--tpl-folder-dot-indent); }
+/* 2行目の字下げは、名前の前に色の丸がある行（一覧の表示）だけ。丸の無いカードは名前と左端をそろえる。 */
+.cardName:has(> [data-list-name] > [data-folder-dot]) > .meta { padding-inline-start: var(--tpl-folder-dot-indent); }
 /* 丸＋名前の行（inline-flex）が行の高さを 2px 押し上げないよう、名前の段を flex にする。 */
 .cardHead .name { display: flex; min-width: 0; }
 /* アカウント名の中央を省き、店を区別する末尾を残す。 */
