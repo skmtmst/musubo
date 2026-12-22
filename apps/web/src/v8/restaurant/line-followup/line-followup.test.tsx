@@ -266,6 +266,27 @@ it('作成待ちはスイッチをオフで示し、送られないことと作�
  expect(within(card('reservation_created')).getByText('準備済み・送信停止中')).toBeTruthy()
  expect(f.test).not.toHaveBeenCalled();expect(f.start).not.toHaveBeenCalled()
 });
+it('作成待ちで本文を編集できない行は、オフのまま理由を伝えて編集を起動しない',async()=>{
+ snapshot.board.engines=[]
+ snapshot.board.legacyContents.find(item=>item.trigger==='reservation_created')!.content.messageParts=[]
+ await ready()
+ const pending=within(card('reservation_created'))
+ const toggle=pending.getByRole('switch')
+ expect(toggle.getAttribute('aria-checked')).toBe('false')
+ expect(toggle.getAttribute('aria-disabled')).toBe('true')
+ fireEvent.focus(toggle)
+ expect((await screen.findByRole('tooltip')).textContent).toContain('中身を確認できないため、ここでは作成できません')
+ fireEvent.click(toggle)
+ expect(screen.queryByRole('dialog')).toBeNull()
+ expect(f.initialize).not.toHaveBeenCalled()
+});
+it('作成待ちの見本は、オフのスイッチと同じく薄く表示する',async()=>{
+ snapshot.board.engines=[]
+ await ready()
+ const sample=card('reservation_created').querySelector('[data-muted]')
+ expect(sample).not.toBeNull()
+ expect(sample?.querySelector('[aria-label="予約したときの端末見本"]')).not.toBeNull()
+});
 it('予約フォームだけを保存するときは未移行の7行を切り替えない',async()=>{
  snapshot.board.engines=[];await ready();fireEvent.click(within(screen.getByRole('article',{name:'予約の回答フォーム'})).getByRole('button',{name:'変更する'}));fireEvent.change(screen.getByRole('textbox',{name:'題名'}),{target:{value:'変更した題'}});fireEvent.click(screen.getByRole('button',{name:'この内容にする'}));await save();expect(f.saveForm).toHaveBeenCalledTimes(1);expect(f.initialize).not.toHaveBeenCalled();expect(f.saveRow).not.toHaveBeenCalled();
 });
