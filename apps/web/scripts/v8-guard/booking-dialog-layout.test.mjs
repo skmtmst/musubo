@@ -155,7 +155,10 @@ for (const width of [1152,1440]) test(`予約と窓の文字が切れず、状�
     await legendHelp.click()
     assert.equal(await legendHelp.getAttribute('aria-expanded'),'true')
     const all=await page.locator('[aria-label="予約の印の見方"] [role="listitem"]').allTextContents()
-    assert.equal(all.length,9)
+    assert.equal(all.length,10)
+    // 取消と、退店済みの「終了」は別の印として読める。
+    assert.equal(all.filter(x=>x==='取消').length,1)
+    assert.equal(all.filter(x=>x.startsWith('終了')).length,1)
     assert.ok(all.includes('重なり・受付数超過'))
     assert.equal(all.filter(x=>x.startsWith('要対応')).length,1)
     await page.keyboard.press('Escape')
