@@ -3,6 +3,7 @@ import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ListView from './list'
+import { toYmd } from './format'
 import { reservation } from '../booking-kit/test-data'
 
 const fixture = vi.hoisted(() => ({
@@ -41,14 +42,15 @@ it.each([
 })
 
 // R11: 帯は大事な4つまで。5つ目の未配席は帯の下の短い1行に残す。
-it('R11: 帯は4枚で未配席は下の1行、行き先は今日の配席', () => {
+it('R11: 帯は4枚で未配席は下の1行、行き先は未配席のいちばん早い日の配席（12/21 健太の点検 G11）', () => {
   const onView = vi.fn()
+  const onDay = vi.fn()
   const rows = [
     reservation('r1', { status: 'confirmed', table_id: null, guest_count: 2 }),
     reservation('r2', { status: 'confirmed', table_id: 't1', guest_count: 3 }),
   ]
   const view = render(<ListView view="list" rows={rows as never} total={2} tables={[]} page={1} period="all" status="all"
-    busy={false} canWrite={false} canImport={false} day={new Date()} onDay={vi.fn()} storeId="store" storeName="試験店"
+    busy={false} canWrite={false} canImport={false} day={new Date()} onDay={onDay} storeId="store" storeName="試験店"
     onView={onView} onPeriod={vi.fn()} onStatus={vi.fn()} onPage={vi.fn()} onImport={vi.fn()}
     onCreate={vi.fn()} onEdit={vi.fn()} onOpen={vi.fn()} onCancel={vi.fn()} onRestore={vi.fn()} />)
   // 帯の中は4枚だけ。
@@ -56,7 +58,9 @@ it('R11: 帯は4枚で未配席は下の1行、行き先は今日の配席', () 
   // 5つ目は帯の下の短い1行。
   const line = screen.getByText(/未配席 1 件/)
   expect(line.closest('[data-kpi-strip]')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '今日の配席へ →' }))
+  fireEvent.click(screen.getByRole('button', { name: /の配席へ →$/ }))
+  expect(onDay).toHaveBeenCalledTimes(1)
+  expect(toYmd(onDay.mock.calls[0][0])).toBe(toYmd(new Date(rows[0].starts_at)))
   expect(onView).toHaveBeenCalledWith('today')
 })
 

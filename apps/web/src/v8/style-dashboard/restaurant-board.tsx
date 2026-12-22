@@ -177,7 +177,7 @@ export function RestaurantTimeTableBoard({
   const handleAttendance = async (
     id: string,
     action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show',
-    checkout?: { checkoutAmount: number; requestId: string },
+    checkout?: { checkoutAmount?: number; requestId: string },
   ) => {
     const row = dayRows.find((r) => r.id === id)
     if (!canWrite || busy || working || !row) return undefined

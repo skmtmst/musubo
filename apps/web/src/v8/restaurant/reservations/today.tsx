@@ -245,7 +245,8 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
   const next = useMemo(() => {
     const nowMs = isToday ? now : Date.parse(dayRange(day).from)
     const sorted = (list: RestaurantReservation[]) => list
-      .filter((item) => !INACTIVE_STATUSES.includes(item.status) && !isHold(item) && new Date(item.starts_at).getTime() >= nowMs)
+      // これから来る予約だけ。来店中・退店済み・終了は「次の予約」に出さない。
+      .filter((item) => !INACTIVE_STATUSES.includes(item.status) && !isHold(item) && !hasArrivedOrLeft(item) && new Date(item.starts_at).getTime() >= nowMs)
       .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
     return sorted(bookings)[0] ?? sorted(later.filter((item) => source === 'all' || reservationSourceKey(item) === source))[0] ?? null
   }, [bookings, later, isToday, day, source, now])
@@ -321,6 +322,8 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
         <KpiCard title="仮押さえ" value={holds.length} unit="枠" detail={holds[0]?.note || holds[0]?.allergy_note || '期限付きの仮押さえ'} icon={<Inbox size={16} aria-hidden />} presentation="band" />
       </KpiBand>
       <div className={styles.todayColumns}>
+        {/* 幅が狭いと「今日の確認」が盤の下へ回る。盤の上の右に、そこへ移るボタンを出す。 */}
+        <div className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button></div>
         <div className={styles.calendarWrap} role="region" aria-label={`${dayTitle(day)}の時間×卓`}>
         <ReservationBoard singleRowToolbar renderBody={axis==='floor'&&floorError ? ()=>null : columns.length===0 ? body=><>{shown.length===0 ? <LedgerEmpty noTables={tables.length===0} inactiveTables={tables.length>0&&columns.length===0} filtered={source!=='all'} canWrite={canWrite} busy={busy} onCreate={()=>onAdd({date:day})}/> : null}{columns.length===0&&shown.length===0 ? null : body}{columns.length===0&&shown.length>0 ? <Button presentation="restaurant" onClick={()=>onView('list')}>一覧で予約を見る</Button> : null}</> : undefined} axis={axis} onAxis={v=>{setAxis(v);if(v==='list')onView('list');else if(v==='month')onView('month')}} toolbar={<>
         <IconButton aria-label="前の日" onClick={() => onDay(addDays(day, -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
@@ -457,7 +460,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
               <DisclosureItem title={isToday ? '今日 気をつけること' : '気をつけること'} summary={careSummary} empty={!careCount} tone={careCount ? 'warning' : undefined} open={sideOpen('care')} onOpenChange={value => setSideOpen('care', value)}>
                 <p className={styles.sideText}>{pending.length > 0 ? `・承認待ちが ${formatNumber(pending.length)} 件（${pending.map((item) => `${withHonorific(item.customer_name.split(/\s+/)[0])}・${sourceName(item.source, item.entry_point)}`).join('、')}）` : '・承認待ちはありません'}</p>
                 {allergies.length > 0 ? <p className={`${styles.sideText} ${styles.sideAlert}`}>{`・アレルギー ${formatNumber(allergies.length)} 件（${allergies.map((item) => (item.allergy_note ?? '').replace(/・/g, '')).join('・')}）`}</p> : null}
-                {peak >= 0 ? <p className={styles.sideText}>{freeAtPeak.length === 0 ? `・${slotLabel(peak)} に空いている卓はありません` : `・${slotLabel(peak)} に空いているのは ${freeAtPeak.map((table) => `${table.code}（${table.max_capacity}名）`).join('・')}${freeAtPeak.length === 1 ? 'だけ' : ''}`}</p> : null}
+                {peak >= 0 ? <p className={styles.sideText}>{freeAtPeak.length === 0 ? `・${slotLabel(peak)} に空いている卓はありません` : freeTablesLine(slotLabel(peak), freeAtPeak)}</p> : null}
               </DisclosureItem>
               <DisclosureItem title={`${dayShort(day)}の内訳`} summary={breakdown} empty={!countedBookings.length && !holds.length} open={sideOpen('breakdown')} onOpenChange={value => setSideOpen('breakdown', value)}><p className={styles.sideText}>{breakdown}</p></DisclosureItem>
               <DisclosureItem title="つながる先" summary="関連する画面を開く" open={sideOpen('links')} onOpenChange={value => setSideOpen('links', value)}>
@@ -472,4 +475,17 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
       </div>
     </>
   )
+}
+
+/** 来店中・退店済み・終了の予約。 */
+function hasArrivedOrLeft(item: RestaurantReservation) {
+  return Boolean(item.arrived_at || item.departed_at) || ['visited', 'seated', 'completed', 'done'].includes(item.status)
+}
+
+/** 空いている卓の1行。多いときは数と先頭の6卓だけにして、ほかは数で書く。 */
+export function freeTablesLine(time: string, free: { code: string; max_capacity: number }[]) {
+  const shown = free.slice(0, 6).map((table) => `${table.code}（${table.max_capacity}名）`).join('・')
+  if (free.length === 1) return `・${time} に空いているのは ${shown}だけ`
+  if (free.length <= 6) return `・${time} に空いているのは ${shown}`
+  return `・${time} に空いている卓は ${free.length}卓：${free.slice(0, 6).map((table) => table.code).join('・')} ほか${free.length - 6}卓`
 }
