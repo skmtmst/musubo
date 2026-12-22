@@ -50,6 +50,7 @@ export const customerWorkflowCondition = (column: FriendIdentityColumn) => `EXIS
         AND root.subject_id=workflow_steps.subject_id AND root.step_key='__run'
         AND root.process_kind IN ('question_answer','tracked_click')
         AND json_extract(CASE WHEN json_valid(root.input_json) THEN root.input_json ELSE '{}' END,'$.friendId')=?1)
+    OR (workflow_steps.process_kind='booking_stripe_test' AND workflow_steps.subject_id IN (SELECT o.id FROM booking_stripe_test_operations o JOIN restaurant_reservation_payments p ON p.id=o.target_id AND p.line_account_id=o.line_account_id WHERE p.line_account_id=?3 AND p.friend_id=?1))
     OR (workflow_steps.process_kind='research_tap'
       AND json_extract(CASE WHEN json_valid(workflow_steps.subject_id) THEN workflow_steps.subject_id ELSE '[]' END,'$[2]')=?1)
     OR (workflow_steps.process_kind='meet_callback' AND workflow_steps.subject_id IN (

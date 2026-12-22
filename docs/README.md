@@ -1,6 +1,7 @@
 - [LINE予約確定の最低限の確認通知](release-log/unreleased/0000-kenta-restaurant-confirmation-fallback.md)
 - [在庫の時間帯と入店可能時刻の案内](release-log/unreleased/0000-kenta-restaurant-inventory-time-guide.md)
 - [LINE来店フォローの作成待ち表示](release-log/unreleased/0000-kenta-restaurant-followup-pending.md)
+- [飲食店の試験モードの予約金管理（作業中）](release-log/unreleased/644-kenta-money-c5.md)
 - [検証環境で更新前の人数・行数を確認する機能の追加履歴](release-log/unreleased/651-kenta-d1-preview.md)
 - [予約操作の待ち時間を減らす修正履歴](release-log/unreleased/649-kenta-restaurant-booking-d1-calls.md)
 - [列車 12/21 の反映履歴](release-log/unreleased/615-kenta-train-1221.md)
