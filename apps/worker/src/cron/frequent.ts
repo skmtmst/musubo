@@ -15,7 +15,7 @@ import { purgeExpiredFormDocuments } from '../features/forms/form-documents/inde
 
 import { purgeInstagramTransientData } from '../services/instagram.js';
 
-import { processRestaurantCustomerNotices } from '../services/restaurant-customer-booking.js';
+import { recoverRestaurantCustomerNotices } from '../services/restaurant-customer-booking.js';
 
 import { purgeExpiredScenarioDrafts } from '../routes/scenario-drafts.js';
 
@@ -392,7 +392,7 @@ export async function runFrequentHeavyJobs(
           const { processRestaurantInventoryRuleQueue } = await import('../services/restaurant-inventory-rules.js');
           await processRestaurantInventoryRuleQueue(env);
         } finally {
-          await processRestaurantCustomerNotices(env, undefined, undefined, true);
+          await recoverRestaurantCustomerNotices(env);
         }
         await applyDueRestaurantMenuPrices(dbFor(env));
       },

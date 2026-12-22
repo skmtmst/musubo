@@ -6,16 +6,25 @@ import { jstDateOffset } from '@line-crm/shared';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import worker, { app } from '../index.js';
-import { QA_STAGING_DATABASE } from '../services/staging-qa-safety.js';
 import { SCHEDULED_CRONS, STAGING_BANNER_GENERATION_CRON } from '../services/scheduled-job-isolation.js';
 import { createTestD1,type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { resetVerifiedTokensForTest } from './restaurant-customer-identity.js';
+import { readFollowupEngineSnapshot } from '../services/restaurant-followup-engine-approval.js';
 import type { Env } from '../worker-env.js';
 const line=vi.hoisted(()=>({workflow:vi.fn()}));
 vi.mock('../services/restaurant-write-followups.js',async original=>{const actual=await original<typeof import('../services/restaurant-write-followups.js')>();return {...actual,restaurantWriteFollowups:async(...args:Parameters<typeof actual.restaurantWriteFollowups>)=>{await line.workflow();return actual.restaurantWriteFollowups(...args);}};});
 let fixture:SqliteD1;
 beforeEach(()=>{fixture=createTestD1();resetVerifiedTokensForTest();vi.spyOn(automaticLine,'sendAutomaticBookingLine');line.workflow.mockReset();line.workflow.mockResolvedValue(undefined);});
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals();fixture.raw.close();});
+async function cronConfig(production=false){
+ const {unstable_readConfig}=await import('wrangler');
+ const {fileURLToPath}=await import('node:url');
+ return unstable_readConfig({config:fileURLToPath(new URL(production?'../../wrangler.toml':'../../wrangler.staging.toml',import.meta.url))});
+}
+async function stagingBindings(){
+ const config=await cronConfig();
+ return {...config.vars,DB:fixture.db} as Env['Bindings'];
+}
 function seedReservation(action:string){
  const date=jstDateOffset(10),start=date+'T03:00:00.000Z',end=date+'T05:00:00.000Z';
  fixture.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]';
@@ -35,8 +44,7 @@ it.each(['confirm','reschedule','cancel'].flatMap(action=>['slow','failed','disc
  const clock=Date.now();
  vi.useFakeTimers({toFake:['Date']});
  vi.setSystemTime(clock);
- const env={DB:fixture.db,DEPLOY_ENV:'staging',RESTAURANT_TEST_ENABLED:'true',
-  WORKER_NAME:'nen-line-stg',D1_DATABASE_ID:QA_STAGING_DATABASE,WORKER_PUBLIC_URL:'https://stg-api.musubo.jp'} as Env['Bindings'];
+ const env=await stagingBindings();
  const accepted=new Set<string>();
  let sentAt:number|undefined;
  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
@@ -85,10 +93,8 @@ it.each(['confirm','reschedule','cancel'].flatMap(action=>['slow','failed','disc
    if(fault==='internal-revision')fixture.raw.exec("UPDATE rt_reservations SET customer_version=customer_version+1 WHERE id='booking'");
    // Simulate a Worker ending after 30s while the background promise is still blocked.
    vi.setSystemTime(clock+30_000);
-   const {unstable_readConfig}=await import('wrangler');
-   const {fileURLToPath}=await import('node:url');
    const cron=fault==='frequent'?SCHEDULED_CRONS.frequentHeavy:STAGING_BANNER_GENERATION_CRON;
-   const config=unstable_readConfig({config:fileURLToPath(new URL(fault==='frequent'?'../../wrangler.toml':'../../wrangler.staging.toml',import.meta.url))});
+   const config=await cronConfig(fault==='frequent');
    expect(config.triggers?.crons).toContain(cron);
    const interval=fault==='frequent'?300_000:120_000;
    vi.setSystemTime(clock+interval);
@@ -108,8 +114,7 @@ it.each(['confirm','reschedule','cancel'].flatMap(action=>['before','after','cut
  const date=seedReservation(action);
  const clock=Date.now();
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(clock);
- const env={DB:fixture.db,DEPLOY_ENV:'staging',RESTAURANT_TEST_ENABLED:'true',
-  WORKER_NAME:'nen-line-stg',D1_DATABASE_ID:QA_STAGING_DATABASE,WORKER_PUBLIC_URL:'https://stg-api.musubo.jp'} as Env['Bindings'];
+ const env=await stagingBindings();
  const accepted=new Set<string>(), keys:string[]=[];
  let sendStarted!:()=>void,release!:()=>void;
  const started=new Promise<void>(resolve=>{sendStarted=resolve;});
@@ -156,8 +161,7 @@ it.each(['confirm','reschedule','cancel'].flatMap(action=>['before','after','cut
 it.each(['reschedule','cancel'])('within one minute only the newest %s notice is sent after interrupted background tasks',async(last)=>{
  const date=seedReservation('confirm');
  const clock=Date.now();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(clock);
- const env={DB:fixture.db,DEPLOY_ENV:'staging',RESTAURANT_TEST_ENABLED:'true',
-  WORKER_NAME:'nen-line-stg',D1_DATABASE_ID:QA_STAGING_DATABASE,WORKER_PUBLIC_URL:'https://stg-api.musubo.jp'} as Env['Bindings'];
+ const env=await stagingBindings();
  const messages:string[]=[];
  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
   if(String(input)==='https://api.line.me/oauth2/v2.1/verify')return Response.json({sub:'U11111111111111111111111111111111',aud:'login',exp:Math.floor(Date.now()/1000)+3600});
@@ -189,14 +193,79 @@ it.each(['reschedule','cancel'])('within one minute only the newest %s notice is
  expect(messages).toHaveLength(1);
 },30_000);
 
+it.each(['retry','accepted','cut','wait','wait-overdue','overdue','expired','frequent'])('recovers only the selected automation confirmation after %s',async fault=>{
+ seedReservation('confirm');
+ const now=Date.now();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(now);
+ const plannedWait=fault.startsWith('wait');
+ const actions=[...(plannedWait?[{id:'wait',type:'wait',params:{durationMinutes:5},onFailure:'stop'}]:[]),{id:'send',type:'send_message',params:{content:'行別の予約確認'},onFailure:'stop'}];
+ fixture.raw.exec("INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('confirm-auto','account','予約確認','active'),('unrelated-auto','account','その他','stopped')");
+ fixture.raw.prepare("INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) VALUES('confirm-v','confirm-auto',1,'published','restaurant.reservation.created',?)").run(JSON.stringify(actions));
+ fixture.raw.exec("UPDATE automation_definitions SET current_published_version_id='confirm-v' WHERE id='confirm-auto'; INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) SELECT 'unrelated-v','unrelated-auto',1,'published','restaurant.reservation.created',action_config FROM automation_versions WHERE id='confirm-v'; UPDATE automation_definitions SET current_published_version_id='unrelated-v' WHERE id='unrelated-auto'");
+ const snapshot=await readFollowupEngineSnapshot(fixture.db,{engine:'automation',targetId:'confirm-auto',lineAccountId:'account',storeId:'store'});
+ expect(snapshot).not.toBeNull();
+ fixture.raw.prepare("INSERT INTO rt_approval_requests(id,organization_id,store_id,kind,title,status,payload_json) VALUES('confirm-approval','org','store','line_message','開始','approved',?)").run(JSON.stringify({operation:'start_restaurant_followup_engines',lineAccountId:'account',targets:[{trigger:'reservation_created',engine:'automation',targetId:'confirm-auto',versionId:'confirm-v',contentHash:snapshot!.contentHash}]}));
+ fixture.raw.prepare("INSERT INTO rt_store_followup_targets(store_id,trigger,engine,automation_id,enabled,sending_status,approved_version_id,approved_content_hash,approval_id) VALUES('store','reservation_created','automation','confirm-auto',1,'active','confirm-v',?,'confirm-approval')").run(snapshot!.contentHash);
+ const config=await cronConfig();
+ expect(config.triggers?.crons).toContain(STAGING_BANNER_GENERATION_CRON);
+ const env={...config.vars,DB:fixture.db} as Env['Bindings'];
+ const accepted=new Set<string>(),keys:string[]=[];
+ let started!:()=>void,release!:()=>void;
+ const sending=new Promise<void>(resolve=>{started=resolve;});
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+  if(String(input)==='https://api.line.me/oauth2/v2.1/verify')return Response.json({sub:'U11111111111111111111111111111111',aud:'login',exp:Math.floor(Date.now()/1000)+3600});
+  if(String(input)!=='https://api.line.me/v2/bot/message/push')throw new Error('unexpected network destination');
+  const key=new Headers(init?.headers).get('X-Line-Retry-Key')!;expect(key).toBeTruthy();keys.push(key);
+  expect(JSON.parse(String(init?.body)).messages[0].text).toBe('行別の予約確認');
+  if(accepted.has(key))return new Response('{}',{status:409,headers:{'x-line-accepted-request-id':'accepted'}});
+  if(fault==='cut'&&keys.length===1){accepted.add(key);started();await held;throw new Error('connection terminated');}
+  if(['accepted','expired'].includes(fault)&&keys.length===1){accepted.add(key);throw new Error('connection lost after acceptance');}
+  if(fault.endsWith('overdue')||(!plannedWait&&keys.length===1))return new Response('{}',{status:503});
+  accepted.add(key);return Response.json({}, {headers:{'x-line-request-id':'accepted'}});
+ }));
+ const error=vi.spyOn(logger,'error').mockImplementation(()=>{});
+ const jobs:Promise<unknown>[]=[];
+ const ctx={waitUntil:(job:Promise<unknown>)=>jobs.push(job),passThroughOnException:()=>{},props:{}} as ExecutionContext;
+ const response=await app.request('/api/liff/restaurant/reservations/booking/confirm?liffId=liff',{method:'POST',headers:{Authorization:'Bearer fixture.eyJhdWQiOiJsb2dpbiJ9.signature','Content-Type':'application/json'},body:JSON.stringify({expectedVersion:1})},env,ctx);
+ expect(response.status).toBe(200);if(fault==='cut')await sending;else await Promise.all(jobs);
+ try {
+ fixture.raw.exec("UPDATE automation_definitions SET status='active' WHERE id='unrelated-auto'");
+ // 別の仕事は待機中のまま残す。予約のイベントIDが一致しても選択された行以外は回さない。
+ fixture.raw.exec("INSERT INTO automation_runs(id,line_account_id,automation_id,automation_version_id,friend_id,source_event_id,idempotency_key) VALUES('unrelated','account','unrelated-auto','unrelated-v','friend','rt:booking:2:restaurant.reservation.created','unrelated')");
+ const runStatus=()=>fixture.raw.prepare("SELECT status FROM automation_runs WHERE automation_id='confirm-auto'").get();
+ expect(runStatus()).toEqual({status:fault==='cut'?'running':'waiting'});
+ const cron=fault==='frequent'?SCHEDULED_CRONS.frequentHeavy:STAGING_BANNER_GENERATION_CRON;
+ const bindings=fault==='frequent'?{...env,DEPLOY_ENV:'test',WORKER_NAME:undefined}:env;
+ if(fault==='frequent')expect((await cronConfig(true)).triggers?.crons).toContain(cron);
+ const tick=async(minutes:number)=>{vi.setSystemTime(now+minutes*60_000);const event={cron,scheduledTime:Date.now()} as ScheduledEvent;await Promise.all([worker.scheduled(event,bindings,ctx),worker.scheduled(event,bindings,ctx)]);};
+ if(plannedWait){await tick(2);await tick(4);expect(keys).toHaveLength(0);expect(error).not.toHaveBeenCalledWith('restaurant_booking.customer_notice_overdue',expect.anything());}
+ if(fault==='cut'){await tick(2);expect(keys).toHaveLength(1);await tick(4);expect(keys).toHaveLength(1);}
+ await tick(fault==='expired'?1441:plannedWait||['overdue','cut'].includes(fault)?6:fault==='frequent'?5:2);
+ expect(fixture.raw.prepare("SELECT status FROM automation_runs WHERE id='unrelated'").get()).toEqual({status:'queued'});
+ if(fault==='wait-overdue'){
+  expect(accepted.size).toBe(0);expect(error).not.toHaveBeenCalledWith('restaurant_booking.customer_notice_overdue',expect.anything());
+  await tick(10);expect(error).toHaveBeenCalledWith('restaurant_booking.customer_notice_overdue',{failedCount:1});
+ }else if(fault==='expired'){
+  expect(accepted.size).toBe(1);expect(keys).toHaveLength(1);
+ }else if(fault==='overdue'){
+  expect(accepted.size).toBe(0);expect(error).toHaveBeenCalledWith('restaurant_booking.customer_notice_overdue',{failedCount:1});
+ }else{
+  expect(accepted.size).toBe(1);expect(runStatus()).toEqual({status:'success'});
+  expect(fixture.raw.prepare("SELECT status FROM workflow_steps WHERE subject_id='restaurant-confirmation:booking:2'").get()).toEqual({status:'succeeded'});
+  expect(keys).toHaveLength(fault==='wait'?1:2);expect(new Set(keys).size).toBe(1);
+  await tick(8);expect(keys).toHaveLength(fault==='wait'?1:2);
+  expect(fixture.raw.prepare("SELECT count(*) n FROM messages_log WHERE direction='outgoing'").get()).toEqual({n:1});
+ }
+ } finally { release();await Promise.all(jobs); }
+},30_000);
+
 it('reports an overdue notice in the existing error path without customer contents, throttles repeats and stops after expiry',async()=>{
  seedReservation('cancel');
  const now=Date.now();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(now);
  fixture.raw.exec("UPDATE rt_reservations SET status='cancelled' WHERE id='booking'; UPDATE line_accounts SET channel_access_token='' WHERE id='account'");
  fixture.raw.prepare(`INSERT INTO rt_customer_notice_outbox(id,store_id,reservation_id,customer_version,line_uid,message,retry_key,created_at)
   VALUES('notice','store','booking',2,'U11111111111111111111111111111111','synthetic private text','test-retry',?)`).run(new Date(now-300_000).toISOString());
- const env={DB:fixture.db,DEPLOY_ENV:'staging',RESTAURANT_TEST_ENABLED:'true',WORKER_NAME:'nen-line-stg',
-  D1_DATABASE_ID:QA_STAGING_DATABASE,WORKER_PUBLIC_URL:'https://stg-api.musubo.jp',SLACK_BOT_TOKEN:'synthetic',SLACK_ERROR_CHANNEL_ID:'synthetic'} as Env['Bindings'];
+ const env={...await stagingBindings(),SLACK_BOT_TOKEN:'synthetic',SLACK_ERROR_CHANNEL_ID:'synthetic'};
  vi.stubGlobal('fetch',vi.fn(async()=>{throw new Error('unexpected network');}));
  const failure=vi.spyOn(logger,'error').mockImplementation(()=>{});
  const report=vi.spyOn(slackRelay,'reportHarnessErrorToSlack').mockResolvedValue(true);

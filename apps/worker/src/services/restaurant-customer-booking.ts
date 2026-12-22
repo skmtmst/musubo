@@ -325,7 +325,51 @@ async function processSelectedRestaurantConfirmation(env: Env['Bindings'], store
   }
 }
 
-/** 検証環境の2分tick。顧客通知の回収と監視をほかの配信から独立させる。 */
+// 予約確定時に選択された行別フォローの実行だけに絞る。
+// 同じアカウントやイベントを持つ他の自動処理を検証cronから動かさない。
+const confirmationAutomationEventSql = `e.reservation_id=r.id AND e.store_id=r.store_id
+    AND e.event_type='restaurant.reservation.created' AND e.reservation_version=json_extract(w.input_json,'$.snapshot.version')
+    AND w.scope_id='line:'||e.line_account_id AND w.subject_id='restaurant-confirmation:'||e.reservation_id||':'||e.reservation_version`;
+const confirmationAutomationJoins = `JOIN rt_store_followup_targets ft ON ft.store_id=e.store_id AND ft.trigger='reservation_created' AND ft.engine='automation'
+  JOIN automation_runs run ON run.source_event_id=e.id AND run.automation_id=ft.automation_id
+    AND run.line_account_id=e.line_account_id AND run.friend_id=e.friend_id AND run.is_test=0`;
+
+async function recoverRestaurantConfirmationAutomations(env: Env['Bindings'], now: number): Promise<void> {
+  const at = new Date(now).toISOString();
+  const rows = await env.DB.prepare(`SELECT DISTINCT run.id FROM workflow_steps w
+    JOIN rt_reservations r ON r.id=json_extract(w.input_json,'$.snapshot.reservationId')
+    JOIN rt_reservation_events e ON ${confirmationAutomationEventSql}
+    ${confirmationAutomationJoins}
+    WHERE w.process_kind='booking_line_delivery' AND w.step_key='send'
+      AND json_extract(w.input_json,'$.snapshot.kind')='restaurant_confirmation'
+      AND json_extract(w.input_json,'$.snapshot.route')='followup'
+      AND ((w.status='canceled' AND w.attempt_count=0)
+        OR (w.status IN('unknown','succeeded') AND json_extract(w.input_json,'$.snapshot.followupOwner')='automation:'||run.id))
+      AND w.customer_redaction_requested_at IS NULL
+      AND r.status='confirmed' AND r.customer_version>=json_extract(w.input_json,'$.snapshot.version')
+      AND julianday(r.starts_at)=julianday(json_extract(w.input_json,'$.snapshot.startsAt'))
+      AND r.guest_count=json_extract(w.input_json,'$.snapshot.guestCount')
+      AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=r.id
+        AND newer.customer_version>json_extract(w.input_json,'$.snapshot.version') AND newer.valid=1)
+      AND (w.created_at>? OR EXISTS(SELECT 1 FROM automation_run_steps step WHERE step.automation_run_id=run.id
+        AND step.action_type='wait' AND julianday(json_extract(step.output_json,'$.resumeAt'))>julianday(?)))
+      AND NOT EXISTS(SELECT 1 FROM automation_run_steps step WHERE step.automation_run_id=run.id
+        AND step.action_type='send_message' AND step.status IN('running','waiting') AND julianday(step.started_at)<=julianday(?))
+      AND (run.status='queued' OR (run.status='waiting' AND run.resume_at<=?)
+        OR (run.status='running' AND run.lease_expires_at<=?))
+    ORDER BY w.created_at LIMIT 50`)
+    .bind(now-86_400_000,new Date(now-86_400_000).toISOString(),new Date(now-86_400_000).toISOString(),at,at).all<{id:string}>();
+  if (!rows.results.length) return;
+  const { processAutomationRun } = await import('../features/automations/automation-engine/index.js');
+  const { createAutomationActionExecutors } = await import('../features/automations/automation-action-executors/index.js');
+  const executors = createAutomationActionExecutors({credentialEncryptionKey:env.LINE_CREDENTIAL_ENCRYPTION_KEY,operatorMailEnv:env});
+  for (const row of rows.results) {
+    try { await processAutomationRun(env.DB,row.id,{now:at,executors}); }
+    catch { logger.error('restaurant_booking.confirmation_automation_recovery_failed'); }
+  }
+}
+
+/** 検証の2分tickと本番の5分tickで、顧客通知の回収・監視を行う。 */
 export async function recoverRestaurantCustomerNotices(env: Env['Bindings']): Promise<void> {
   try {
     await processRestaurantCustomerNotices(env, undefined, undefined, true);
@@ -336,22 +380,40 @@ export async function recoverRestaurantCustomerNotices(env: Env['Bindings']): Pr
   catch { logger.error('restaurant_booking.confirmation_followup_recovery_failed'); }
   const db = env.DB;
   const now = Date.now();
-  const overdue = await db.prepare(`SELECT (
-    SELECT COUNT(*) FROM workflow_steps w JOIN rt_reservations r ON r.id=json_extract(w.input_json,'$.snapshot.reservationId')
+  try { await recoverRestaurantConfirmationAutomations(env, now); }
+  catch { logger.error('restaurant_booking.confirmation_automation_recovery_failed'); }
+  // 承認された「待つ」時間があるときはその予定時刻から4分を測る。
+  // LINEの失敗による再試行待ちは通知遅延なので、予定時刻を繰り下げない。
+  const overdue = await db.prepare(`WITH confirmation_due AS (
+    SELECT MAX(julianday(w.created_at/1000.0,'unixepoch'),
+      COALESCE((SELECT MAX(julianday(json_extract(step.output_json,'$.resumeAt')))
+        FROM rt_reservation_events e ${confirmationAutomationJoins}
+        JOIN automation_run_steps step ON step.automation_run_id=run.id AND step.action_type='wait' AND step.status IN('waiting','success')
+        WHERE ${confirmationAutomationEventSql} AND json_extract(w.input_json,'$.snapshot.route')='followup'),0),
+      COALESCE((SELECT MIN(julianday(j.scheduled_at)) FROM rt_reservation_events e JOIN scenario_source_jobs j ON j.source_event_id=e.id
+        JOIN scenario_versions v ON v.id=j.scenario_version_id
+        JOIN rt_store_followup_step_bindings b ON b.store_id=e.store_id AND b.trigger='reservation_created'
+        WHERE ${confirmationAutomationEventSql} AND json_extract(w.input_json,'$.snapshot.route')='followup'
+          AND j.status IN('pending','running','failed') AND j.attempt_count<50
+          AND EXISTS(SELECT 1 FROM json_each(v.steps_snapshot) step WHERE json_extract(step.value,'$.version_step_id')=j.step_id
+            AND json_extract(step.value,'$.live_step_id')=b.step_id)),0)) AS due_at
+    FROM workflow_steps w JOIN rt_reservations r ON r.id=json_extract(w.input_json,'$.snapshot.reservationId')
     WHERE w.process_kind='booking_line_delivery' AND w.step_key='send'
-      AND w.status IN ('pending','unknown','exhausted')
       AND json_extract(w.input_json,'$.snapshot.kind')='restaurant_confirmation'
-      AND json_extract(w.input_json,'$.snapshot.route')='standard'
+      AND ((json_extract(w.input_json,'$.snapshot.route')='standard' AND w.status IN ('pending','unknown','exhausted'))
+        OR (json_extract(w.input_json,'$.snapshot.route')='followup' AND (w.status='unknown' OR (w.status='canceled' AND w.attempt_count=0))))
       AND r.status='confirmed' AND r.customer_version>=json_extract(w.input_json,'$.snapshot.version')
       AND julianday(r.starts_at)=julianday(json_extract(w.input_json,'$.snapshot.startsAt'))
       AND r.guest_count=json_extract(w.input_json,'$.snapshot.guestCount')
       AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=r.id
         AND newer.customer_version>json_extract(w.input_json,'$.snapshot.version') AND newer.valid=1)
-      AND w.customer_redaction_requested_at IS NULL AND w.created_at BETWEEN ? AND ?
+      AND w.customer_redaction_requested_at IS NULL
+    ) SELECT (
+      SELECT COUNT(*) FROM confirmation_due WHERE due_at BETWEEN julianday(?) AND julianday(?)
     )+(
-    SELECT COUNT(*) FROM rt_customer_notice_outbox o JOIN rt_stores s ON s.id=o.store_id JOIN rt_reservations r ON r.id=o.reservation_id
+      SELECT COUNT(*) FROM rt_customer_notice_outbox o JOIN rt_stores s ON s.id=o.store_id JOIN rt_reservations r ON r.id=o.reservation_id
       WHERE o.sent_at IS NULL AND o.valid=1 AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=o.reservation_id AND newer.customer_version>o.customer_version AND newer.valid=1) AND s.status='active' AND julianday(o.created_at) BETWEEN julianday(?) AND julianday(?)
-    ) AS count`).bind(now-86_400_000,now-240_000,new Date(now-86_400_000).toISOString(),new Date(now-240_000).toISOString()).first<{count:number}>();
+    ) AS count`).bind(new Date(now-86_400_000).toISOString(),new Date(now-240_000).toISOString(),new Date(now-86_400_000).toISOString(),new Date(now-240_000).toISOString()).first<{count:number}>();
   const reportKey = 'restaurant.customer_notice_overdue_report_after';
   if (overdue?.count) {
     logger.error('restaurant_booking.customer_notice_overdue', {failedCount:overdue.count});
