@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { setLiffContext } from '../../lib/liff-auth.js';
+import { restaurantLinkPath } from '../../lib/restaurant-initial.js';
 import { jstDateOffset } from '@line-crm/shared';
 import SeatReserve from './seat-reserve.js';
 vi.mock('@line/liff',()=>({default:{getProfile:vi.fn(async()=>({displayName:'Fixture'})),closeWindow:vi.fn()}}));
@@ -41,4 +42,30 @@ it.each([{mine:false,cancel:false},{mine:true,cancel:false},{mine:true,cancel:tr
  fireEvent.click(screen.getByRole('button',{name:'次の日'}));
  await screen.findByRole('radio',{name:'18:00 空きあり'});
  expect(paths.filter(p=>p.startsWith('/api/liff/restaurant/'))).toHaveLength(1);
+});
+
+
+it.each(['warm','initial-failed','other-account'])('先行取得 %s で確認を開き、次の予約に進むまで週の空きを読まない', async mode=>{
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const dates=Array.from({length:7},(_,i)=>jstDateOffset(i,new Date(today+'T03:00:00Z')));
+ const availability=dates.map(date=>({storeId:'store',date,guestCount:2,slots:[{startsAt:date+'T09:00:00Z',endsAt:date+'T11:00:00Z',available:true,remainingTables:3,seatTypes:['table' as const]}],cancelDeadlineMinutesBefore:0,cutoffMinutesBefore:0}));
+ const data={success:true as const,data:{id:'store',name:'見本の店',timezone:'Asia/Tokyo',initial:{dates:[],courses:[],availability:[],bookings:[],mineOnly:true as const,cancelDeadlineMinutesBefore:60}}};
+ const paths:string[]=[];
+ setLiffContext({liffId:'liff',lineUserId:'fixture',idToken:'fixture'});
+ window.history.replaceState(null,'','/o?page=restaurant&token=entry&view=mine');
+ vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+  const url=new URL(String(input),window.location.origin);paths.push(url.pathname);
+  if(url.pathname==='/api/liff/restaurant/link/entry')return Response.json(data);
+  if(url.pathname==='/api/liff/restaurant/availability/week')return Response.json({success:true,data:availability});
+  if(url.pathname==='/api/liff/booking/settings')return Response.json({liff_waitlist_enabled:true,liff_show_full_slots:true});
+  if(url.pathname==='/api/liff/customer-look')return Response.json({success:true,data:{settings:{liff_theme:'line'}}});
+  throw new Error('Unexpected request '+url.pathname);
+ }));
+ render(<MemoryRouter initialEntries={['/o?page=restaurant&token=entry&view=mine']}><SeatReserve accountName="見本の店" initialPrefetch={{liffId:mode==='other-account'?'other':'liff',path:restaurantLinkPath('entry',{guestCount:2,mine:true}),result:Promise.resolve(mode==='initial-failed'?null:data)}}/></MemoryRouter>);
+ await screen.findByText('これからのご予約はありません。');
+ expect(paths.filter(p=>p.startsWith('/api/liff/restaurant/'))).toEqual(mode==='warm'?[]:['/api/liff/restaurant/link/entry']);
+ expect(paths).not.toContain('/api/liff/config');
+ fireEvent.click(screen.getByRole('button',{name:'新しく予約する'}));
+ await screen.findByRole('radio',{name:'18:00 空きあり'});
+ expect(paths.filter(p=>p.endsWith('/availability/week'))).toHaveLength(1);
 });

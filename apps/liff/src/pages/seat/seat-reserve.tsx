@@ -4,7 +4,7 @@ import { FieldError } from '../../components/forms/controls.js';
 import Card from '../../components/ui/card.js';
 import Badge from '../../components/ui/badge.js';
 import { useUrlStep } from '../../lib/use-url-step.js';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import liff from '../../lib/liff-runtime.js';
 import type { RestaurantCustomerBooking, RestaurantLateArrivalPolicy, RestaurantUnavailableReason } from '@line-crm/shared';
@@ -47,7 +47,9 @@ import SeatCourse from './seat-course.js';
 import SeatConfirm from './seat-confirm.js';
 import SeatDone from './seat-done.js';
 import SeatMine from './seat-mine.js';
-import RestaurantMenu from '../restaurant-menu/menu.js';
+const RestaurantMenu = lazy(() => import('../restaurant-menu/menu.js'));
+import { restaurantInitialOptions, restaurantLinkPath, type RestaurantInitialPrefetch } from '../../lib/restaurant-initial.js';
+import { getLiffId } from '../../lib/liff-auth.js';
 
 import type { View, Course, Store } from './seat-reserve-types.js';
 
@@ -55,7 +57,6 @@ import type { View, Course, Store } from './seat-reserve-types.js';
 const STEPS_WITH_COURSE = ['人数・日時', 'コース', '確認'];
 /** 公開コースが無い店は選ぶ物が席のみなので、コースの段を出さない。 */
 const STEPS_SEAT_ONLY = ['人数・日時', '確認'];
-const DEFAULT_GUESTS = 2;
 /** 日にちの帯の日数（承認された形は1週間）。 */
 const STRIP_DAYS = 7;
 
@@ -85,14 +86,15 @@ const stripOf = (start: string): string[] => (start ? dayChips(start, STRIP_DAYS
  * 流れ：① 人数と日時 → ② コース（公開コースがある店だけ）→ 仮押さえ → ③ 確認 (残り時間) → 確定 → 受け付けました。
  * 変更は ①② で選び直して確認で「この内容に変える」(仮押さえなし・版を指定)。担当を選ぶ段は無い。
  */
-export default function SeatReserve() {
+export default function SeatReserve({ initialPrefetch, accountName }: { initialPrefetch?: RestaurantInitialPrefetch; accountName?: string } = {}) {
   const route = useParams();
   const [params, setParams] = useSearchParams();
   const legacy = window.location.pathname.match(/\/restaurant\/reserve\/([^/]+)$/)?.[1];
   let legacyToken='';try{legacyToken=legacy ? decodeURIComponent(legacy):'';}catch{}
   const token = route.token ?? params.get('token') ?? legacyToken;
-  const initialGuests=Number(params.get('guestCount'));
-  const defaultGuests=Number.isInteger(initialGuests)&&initialGuests>=1&&initialGuests<=100 ? initialGuests:DEFAULT_GUESTS;
+  const defaultGuests = restaurantInitialOptions(params).guestCount;
+  const initialRequest = useRef(initialPrefetch);
+  const loadAttempt = useRef(0);
   const [courses,setCourses] = useState<Course[]>([]);
   const [courseId,setCourseId] = useState<string|null>(null);
   const courseRef = useRef<string|null>(null);
@@ -175,7 +177,7 @@ export default function SeatReserve() {
   const eligibleWaitlistSlots = waitlistEnabled ? waitlistEligibleSlots(currentSlots, reasons[date]) : [];
   const fullStartsAt=currentSlots?.find(s=>!s.available)?.startsAt;
   // 受付終了・座れない人数の日は系列店の案内を出さない（「ほかの日を選んでください」と二重に言わない）。
-  const canRefer=!!currentSlots && reasons[date] !== 'cutoff' && reasons[date] !== 'party_too_large' && (!!fullStartsAt || !hasOpenSlot(currentSlots));
+  const canRefer=view!=='mine' && !!currentSlots && reasons[date] !== 'cutoff' && reasons[date] !== 'party_too_large' && (!!fullStartsAt || !hasOpenSlot(currentSlots));
   useEffect(()=>{
     if(!store || !canRefer){setReferrals([]);setReferralLoaded(false);return;}
     let live=true;setReferralLoaded(false);setReferralError(false);
@@ -264,9 +266,19 @@ export default function SeatReserve() {
   const load = useCallback(async () => {
     setLoadState('loading');
     setWaitlistEnabled(false);
+    const attempt = ++loadAttempt.current;
+    // 待ち受付の設定が読めるまではボタンを出さず、予約本体の描画は先に進める。
+    void api.bookingSettings().then(settings=>{
+      if (attempt===loadAttempt.current) setWaitlistEnabled(settings.liff_show_full_slots!==false&&settings.liff_waitlist_enabled!==false);
+    }).catch(cause=>logFailure('seat-booking-settings',cause));
     try {
-      const [link,settings] = await Promise.all([restaurantBookingApi.link(token,{date:params.get('date')??undefined,guestCount:defaultGuests,mine:showMine}),api.bookingSettings().catch(cause=>{logFailure('seat-booking-settings',cause);return null;})]);
-      setWaitlistEnabled(!!settings&&settings.liff_show_full_slots!==false&&settings.liff_waitlist_enabled!==false);
+      const options = restaurantInitialOptions(params);
+      const request = initialRequest.current;
+      const prefetched = request && request.liffId===getLiffId() && request.path===restaurantLinkPath(token,options) ? await request.result : null;
+      if(attempt!==loadAttempt.current)return;
+      initialRequest.current = undefined;
+      const link = prefetched ?? await restaurantBookingApi.link(token,options);
+      if(attempt!==loadAttempt.current)return;
       const s = link.data;
       const t = zonedToday(s.timezone);
       const coursesPromise=s.initial?Promise.resolve(setCourses(s.initial.courses)):restaurantBookingApi.courses(s.id).then(cset=>setCourses(cset.data));
@@ -281,11 +293,17 @@ export default function SeatReserve() {
       setDate(selected);
       const list = stripOf(start);
       if (!list.includes(selected)) list.push(selected);
-      await Promise.all([coursesPromise,loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s)]:[])]);
-      setLoadState('ready');
+      const mineOnly = showMine && s.initial?.mineOnly === true;
+      if(mineOnly) {
+        if(typeof s.initial?.cancelDeadlineMinutesBefore!=='number')throw new Error('Invalid cancellation deadline');
+        setCancelMinutes(s.initial.cancelDeadlineMinutesBefore);
+        setDays({});
+      }
+      await Promise.all([coursesPromise,...(mineOnly?[]:[loadDays(s,list,defaultGuests,s.initial?.dates.join()===list.join()?s.initial.availability:undefined)]),...(showMine?[s.initial?.bookings?Promise.resolve(applyMineRows(s.initial.bookings)):loadMine(s)]:[])]);
+      if(attempt===loadAttempt.current)setLoadState('ready');
     } catch (e) {
       logFailure('seat-link', e);
-      setLoadState((e as { status?: number }).status === 404 ? 'missing' : 'error');
+      if(attempt===loadAttempt.current)setLoadState((e as { status?: number }).status === 404 ? 'missing' : 'error');
     }
   }, [token, loadDays, loadMine, showMine]);
 
@@ -687,19 +705,20 @@ export default function SeatReserve() {
     setResult(null);
     setStartsAt(null);
     setError(null);
+    if(store && Object.keys(days).length===0)void loadDays(store,stripOf(stripStart),guestCount);
     setView('pick');
   }
 
   if (loadState === 'loading') return (
     <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-      <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} />
+      <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
       <div className="mx-auto w-full max-w-md px-4 pt-3"><LoadingView /></div>
     </LiffLookScope>
   );
   if (loadState === 'missing')
     return (
       <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-        <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} />
+        <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
         <div className="mx-auto w-full max-w-md px-4 pt-3">
           <StatusView
             icon="calendar-x"
@@ -712,7 +731,7 @@ export default function SeatReserve() {
   if (loadState === 'error' || !store)
     return (
       <LiffLookScope className="restaurant-fusion min-h-screen bg-canvas">
-        <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} />
+        <LiffHeader title={store?.reservationForm?.definition.title??'ご予約'} storeName={accountName} />
         <div className="mx-auto w-full max-w-md px-4 pt-3">
           <LoadErrorView note="ご予約はなくなっていません。" onRetry={() => void load()} />
         </div>
@@ -720,7 +739,7 @@ export default function SeatReserve() {
     );
 
   if (showMenu && (view === 'pick' || view === 'course')) {
-    return <RestaurantMenu storeId={store.id} onBack={() => setShowMenu(false)} />;
+    return <Suspense fallback={<LoadingView />}><RestaurantMenu storeId={store.id} onBack={() => setShowMenu(false)} /></Suspense>;
   }
 
   const minutes = cancelMinutes ?? 0;
@@ -759,7 +778,7 @@ export default function SeatReserve() {
   );
   return (
     <LiffLookScope className={`${stepped?'restaurant-fusion ':''}min-h-screen bg-canvas`}>
-      <LiffHeader title={store.reservationForm?.definition.title??'ご予約'} onBack={back?.run} backLabel={back?.label} />
+      <LiffHeader title={store.reservationForm?.definition.title??'ご予約'} storeName={accountName} onBack={back?.run} backLabel={back?.label} />
       {stepped && <Stepper steps={steps} current={stepIndex} />}
       <div className={`mx-auto w-full max-w-md ${view==='done'?'px-6 pt-0':'px-4 pt-3'}`}>
         <div key={view} className={`liff-step ${stepped?'space-y-3 pb-28':''}`}>
