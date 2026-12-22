@@ -25,7 +25,7 @@ it('安定IDの文字をカーソルに挿入し、再読込した本文を名�
   setupApi()
   const { unmount } = render(<Harness />)
   act(() => ref.current?.setSelectionRange(1, 1))
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   fireEvent.click(await screen.findByRole('button', { name: '希望の商品を差し込む' }))
   expect(screen.getByRole('status').textContent).toBe('前{{answer:form1:block1}}後')
   expect(screen.getByRole('textbox', { name: '本文' }).textContent).toContain('希望の商品')
@@ -37,7 +37,7 @@ it('安定IDの文字をカーソルに挿入し、再読込した本文を名�
 })
 it('上限を超える差し込みでは本文と記法を途中で切らず理由を知らせる', async () => {
   setupApi(); render(<Harness maxLength={3} />)
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   fireEvent.click(await screen.findByRole('button', { name: '希望の商品を差し込む' }))
   expect(screen.getByRole('status').textContent).toBe('前後')
   expect(mocks.toast).toHaveBeenCalledTimes(1)
@@ -45,7 +45,7 @@ it('上限を超える差し込みでは本文と記法を途中で切らず理�
 it('選択窓を開いた後に権限が失効したら挿入しない', async () => {
   setupApi(); let allowed = true
   render(<Harness canChangeNow={() => allowed} />)
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   const pick = await screen.findByRole('button', { name: '希望の商品を差し込む' })
   allowed = false
   fireEvent.click(pick)
@@ -72,7 +72,7 @@ it.each(['reminder','template','broadcast'] as const)('%s は予約を本文へ�
     {id:'image',token:'{{var.photo}}',label:'お店の写真',category:'common_var',type:'attachment',source:{kind:'common_var',accountId:'a'},disabledReason:{code:'attachment_only',message:'画像は文字に差し込めません'},example:null,perRecipient:false},
   ]} satisfies InterpolationCandidatesResponse}));
   function Host(){const [value,change]=useState('');return <><MessageBody><InterpolationInput accountId="a" surface={surface} aria-label="本文" value={value} onValueChange={change} /></MessageBody><output data-testid="saved">{value}</output></>}
-  render(<Host />);fireEvent.click(screen.getByRole('button',{name:'項目を選ぶ'}));
+  render(<Host />);fireEvent.click(screen.getByRole('button',{name:'差し込む'}));
   fireEvent.click(await screen.findByRole('button',{name:/見る/}));
   const blocked=await screen.findByRole('button',{name:'お店の写真を差し込む'});
   expect(blocked.getAttribute('aria-disabled')).toBe('true');

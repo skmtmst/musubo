@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, type ReactNode } from 'react'
+import { Braces } from 'lucide-react'
 import type { InterpolationCandidate, InterpolationCategory } from '@line-crm/shared'
 import Dialog from './dialog'
 import Button from './button'
@@ -12,7 +13,8 @@ import StatusBadge from './status-badge'
 import { Skeleton } from './skeleton'
 import { Field } from './form-controls'
 import { TextField } from './text-field'
-import MessageInsertRow, { MessageInsertButton } from './message-insert-row'
+import { InboxToolButton } from './inbox-composer'
+import MessageInsertRow from './message-insert-row'
 import { INTERPOLATION_CATEGORY_LABELS, interpolationBlockedReason, validInterpolationDate, validInterpolationOffset } from './interpolation-candidates'
 import type { InterpolationCatalog } from './use-interpolation-candidates'
 import styles from './interpolation-picker.module.css'
@@ -24,8 +26,11 @@ export interface InterpolationPickerProps {
   onInsert: (token: string) => void
   count?: ReactNode
   disabled?: boolean
+  title?: string
   lockedReason?: string
   canChangeNow?: () => boolean
+  /** 入口の置き方（既定 'footer'＝枠の下の行、'inbox-tool'＝受信箱の上の段、'toolbar'＝上のボタン列）。 */
+  triggerVariant?: 'footer' | 'inbox-tool' | 'toolbar'
 }
 
 type DateCalcKind = 'offset' | 'until'
@@ -82,7 +87,7 @@ function groupByReason(entries: readonly PickerEntry[]): Array<{ reason: string;
 }
 
 /** 共通の選ぶ口。候補はAPI契約に従い、本文の値やカーソルは呼出し元が持つ。 */
-export default function InterpolationPicker({ catalog, scopeKey, onInsert, count, disabled, lockedReason, canChangeNow }: InterpolationPickerProps) {
+export default function InterpolationPicker({ catalog, scopeKey, onInsert, count, disabled, title, lockedReason, canChangeNow, triggerVariant = 'footer' }: InterpolationPickerProps) {
   scopeKey = `${scopeKey}:${catalog.scopeKey}`
   const changeAllowed = canChangeNow?.() !== false
   const gate = useRef({ scopeKey, disabled, lockedReason, changeAllowed })
@@ -181,29 +186,71 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
     setSession(null)
   }
 
-  return <>
-    <MessageInsertRow count={count}>
-      <MessageInsertButton
-        kind="other"
-        label="項目を選ぶ"
-        disabled={disabled || !changeAllowed}
+  const openPicker = () => {
+    if (allowed()) {
+      setSession({
+        scope: gate.current,
+        query: '',
+        category: '',
+        offset: '1',
+        targetDate: '',
+        expandedDate: null,
+        showUnavailable: false,
+      })
+    }
+  }
+
+  const triggerDisabled = Boolean(disabled || !changeAllowed)
+  const trigger =
+    triggerVariant === 'inbox-tool' ? (
+      <InboxToolButton
+        type="button"
+        disabled={triggerDisabled}
+        title={title}
         lockedReason={lockedReason}
-        expanded={Boolean(open)}
-        onClick={() => {
-          if (allowed()) {
-            setSession({
-              scope: gate.current,
-              query: '',
-              category: '',
-              offset: '1',
-              targetDate: '',
-              expandedDate: null,
-              showUnavailable: false,
-            })
-          }
-        }}
-      />
-    </MessageInsertRow>
+        data-active={open ? '' : undefined}
+        aria-haspopup="dialog"
+        aria-expanded={Boolean(open)}
+        onClick={openPicker}
+      >
+        <Braces aria-hidden="true" size={16} />
+        差し込む
+      </InboxToolButton>
+    ) : triggerVariant === 'toolbar' ? (
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={triggerDisabled}
+        title={title}
+        lockedReason={lockedReason}
+        aria-haspopup="dialog"
+        aria-expanded={Boolean(open)}
+        onClick={openPicker}
+      >
+        <Braces aria-hidden="true" size={16} />
+        差し込む
+      </Button>
+    ) : (
+      <MessageInsertRow count={count} hideLabel>
+        <Button
+          type="button"
+          variant="secondary"
+          size="inbox-tool"
+          disabled={triggerDisabled}
+          title={title}
+          lockedReason={lockedReason}
+          aria-haspopup="dialog"
+          aria-expanded={Boolean(open)}
+          onClick={openPicker}
+        >
+          <Braces aria-hidden="true" size={16} />
+          差し込む
+        </Button>
+      </MessageInsertRow>
+    )
+
+  return <>
+    {trigger}
     <Dialog
       dirty={false}
       open={Boolean(open)}

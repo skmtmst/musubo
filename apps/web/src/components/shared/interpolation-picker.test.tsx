@@ -101,7 +101,7 @@ it('左の種類は0件を省き全部利用不可は使えませんと表示し
     />,
   )
 
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   const dialog = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
 
   // 正常時は読み直すボタンを出さず、常設の長い説明も本文に置かず「？」の中に収める
@@ -167,7 +167,7 @@ it('読み込み中は骨組みを出し、失敗したときだけ失敗の知�
       onInsert={vi.fn()}
     />,
   )
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   const dialog = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
   expect(dialog.querySelectorAll('[data-skeleton]').length).toBeGreaterThan(0)
   expect(within(dialog).queryByRole('button', { name: '読み直す' })).toBeNull()
@@ -188,7 +188,7 @@ it('読み込み中は骨組みを出し、失敗したときだけ失敗の知�
 it('開いている途中に権限が失われたら閉じ、権限が戻っても古い選択を開き直さない', async () => {
   const insert = vi.fn(), catalog = { scopeKey: 'a', capabilities: { dateOffset: true, daysUntil: true }, state: 'ready' as const, candidates: [candidate()], reload: vi.fn() }
   const { rerender } = render(<InterpolationPicker catalog={catalog} scopeKey="a" onInsert={insert} />)
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   await screen.findByRole('dialog')
   rerender(<InterpolationPicker catalog={catalog} scopeKey="a" onInsert={insert} lockedReason="閲覧のみです" />)
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -202,7 +202,7 @@ it('開いたあとに再描画前の権限変化・候補の利用不可化・s
   let changeNow = true
   const baseCatalog = { scopeKey: 'a', capabilities: { dateOffset: false, daysUntil: false }, state: 'ready' as const, candidates: [candidate()], reload: vi.fn() }
   const { rerender } = render(<InterpolationPicker catalog={baseCatalog} scopeKey="a" canChangeNow={() => changeNow} onInsert={insert} />)
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   const row = await screen.findByRole('button', { name: '名前を差し込む' })
 
   // 再描画が走る前に canChangeNow が false へ変わった瞬間のクリックでも差し込まない
@@ -239,7 +239,7 @@ it('新しい回答の札は項目名を使い保存用の安定IDを変えな�
 })
 
 async function chooseDates() {
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   const dialog = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
   const nav = within(dialog).getByRole('navigation', { name: '差し込みの種類' })
   fireEvent.click(within(nav).getByRole('button', { name: /配信日・日数/ }))
@@ -320,12 +320,12 @@ it('候補検索を閉じても親の本文を変えず、開き直すと条件�
   const insert = vi.fn()
   const catalog = { scopeKey: 'a', state: 'ready' as const, candidates: [candidate()], capabilities: { dateOffset: true, daysUntil: true }, reload: vi.fn() }
   render(<InterpolationPicker catalog={catalog} scopeKey="a" onInsert={insert} />)
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '未選択の検索' } })
   fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
   expect(insert).not.toHaveBeenCalled()
   expect(screen.queryByRole('dialog')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
   fireEvent.click(screen.getByRole('button', { name: '名前を差し込む' }))
   expect(insert).toHaveBeenCalledExactlyOnceWith('{{name}}')
@@ -353,7 +353,7 @@ it('単一種類の未対応は件数つきで1行にまとめ、全部利用不
       onInsert={insert}
     />,
   )
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   const dialog = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
 
   // 単一種類の未対応は「予約の情報 6件は、この配信・送信ではまだ使えません」にまとまる
