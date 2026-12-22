@@ -1131,13 +1131,13 @@ export default function SeatReserve() {
       />
       <ConfirmDialog
         open={!!removingWaitlist}
-        title="空いたら知らせるの登録を外しますか"
+        title="お知らせの登録を外しますか"
         description={
           removingWaitlist
             ? (() => {
                 const p = zonedParts(removingWaitlist.starts_at, store.timezone);
                 const labelStore = removingWaitlist.store_name || store.name;
-                return `${longDate(p.date)}${p.hm}〜・${removingWaitlist.guest_count}名（${labelStore}）の空いたら知らせるを外します。`;
+                return `${longDate(p.date)}${p.hm}〜・${removingWaitlist.guest_count}名（${labelStore}）の席が空いても、お知らせは届かなくなります。`;
               })()
             : ''
         }

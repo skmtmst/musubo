@@ -188,9 +188,9 @@ export default function SeatMine({
             return (
               <section key={w.id} aria-label={`${longDate(p.date)}${p.hm}の空いたら知らせる`}>
                 <Card className="space-y-3 p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-[15px] leading-6 font-bold text-ink">{`${longDate(p.date)}${p.hm}〜`}</p>
+                  <div className="space-y-1.5">
+                    <div className="space-y-0.5">
+                      <p className="truncate text-[15px] leading-6 font-bold whitespace-nowrap text-ink">{`${longDate(p.date)}${p.hm}〜`}</p>
                       <p
                         className="truncate text-[13px] leading-5 text-liff-sub"
                         title={`${w.guest_count}名${labelStore ? `・${labelStore}` : ''}`}
@@ -198,9 +198,11 @@ export default function SeatMine({
                         {`${w.guest_count}名${labelStore ? `・${labelStore}` : ''}`}
                       </p>
                     </div>
-                    <Badge tone={isInvited ? 'pending' : 'neutral'} size="md">
-                      {isInvited ? `空きが出ました ${expireHm}まで` : '待っています'}
-                    </Badge>
+                    <div>
+                      <Badge tone={isInvited ? 'pending' : 'neutral'} size="md">
+                        {isInvited ? `空きが出ました ${expireHm}まで` : '待っています'}
+                      </Badge>
+                    </div>
                   </div>
                   <ActionGroup equalWidth>
                     {isInvited ? (
