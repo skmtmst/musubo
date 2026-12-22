@@ -1,0 +1,20 @@
+/**
+ * Counts are trigger-owned. If no media or old derived tasks exist, only discard
+ * their queue. Test and deletion share one transaction, so a concurrent setting
+ * edit either precedes this guard or leaves a new queue after the batch commits.
+ */
+export async function clearUnusedInventoryRuleQueue(db:D1Database,storeId:string):Promise<boolean> {
+  const empty=`NOT EXISTS(SELECT 1 FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id
+      WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1)
+    AND NOT EXISTS(SELECT 1 FROM rt_channel_close_tasks WHERE store_id=?)
+    AND NOT EXISTS(SELECT 1 FROM rt_reservation_close_tasks WHERE store_id=?)
+    AND NOT EXISTS(SELECT 1 FROM rt_closure_close_tasks WHERE store_id=?)`;
+  const results=await db.batch([
+    db.prepare(`DELETE FROM rt_inventory_rule_queue WHERE store_id=? AND ${empty}`)
+      .bind(storeId,storeId,storeId,storeId,storeId),
+    db.prepare(`DELETE FROM rt_inventory_rule_source_events WHERE store_id=?
+      AND NOT EXISTS(SELECT 1 FROM rt_inventory_rule_queue WHERE store_id=?) AND ${empty}`)
+      .bind(storeId,storeId,storeId,storeId,storeId,storeId),
+  ]);
+  return results[0].meta.changes>0;
+}
