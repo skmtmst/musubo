@@ -13,6 +13,8 @@ SELECT media_id,tenant_id,CASE WHEN ROW_NUMBER() OVER(PARTITION BY media_id ORDE
 FROM (
  SELECT DISTINCT r.media_id,COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') AS tenant_id
  FROM (
+-- D1 の複合 SELECT の上限 5 に合わせて、4 項と 3 項に分ける。
+SELECT * FROM (
 SELECT media_id,store_id FROM rt_store_media_links WHERE media_id IS NOT NULL
 UNION
 SELECT media_id,store_id FROM rt_reservations WHERE media_id IS NOT NULL
@@ -20,12 +22,15 @@ UNION
 SELECT media_id,store_id FROM rt_inbound_emails WHERE media_id IS NOT NULL
 UNION
 SELECT media_id,store_id FROM rt_email_digests WHERE media_id IS NOT NULL
+)
 UNION
+SELECT * FROM (
 SELECT media_id,store_id FROM rt_store_media_email_settings WHERE media_id IS NOT NULL
 UNION
 SELECT media_id,store_id FROM rt_held_reservation_emails WHERE media_id IS NOT NULL
 UNION
 SELECT media_id,store_id FROM rt_media_verifications WHERE media_id IS NOT NULL
+)
  ) r JOIN rt_stores s ON s.id=r.store_id JOIN rt_organizations o ON o.id=s.organization_id
  JOIN rt_media m ON m.id=r.media_id WHERE substr(m.code,1,8)='gourmet_'
 );

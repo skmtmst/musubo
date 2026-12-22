@@ -29,6 +29,58 @@ function beforeMigration() {
   return db;
 }
 describe('追加媒体の契約先移行', () => {
+  it('D1 上限に合わせた分割前後で契約先・隔離件数・対応表と全参照が一致する', () => {
+    const referenceTables = ['rt_store_media_links', 'rt_reservations', 'rt_inbound_emails', 'rt_email_digests',
+      'rt_store_media_email_settings', 'rt_held_reservation_emails', 'rt_media_verifications'];
+    // 修正前の7項を独立に復元し、手元のSQLiteで同じデータを移行する。
+    const originalSource = referenceTables.map(table => `SELECT media_id,store_id FROM ${table} WHERE media_id IS NOT NULL`).join('\nUNION\n');
+    const sourceStart = migration.indexOf(' FROM (\n') + ' FROM (\n'.length;
+    const sourceEnd = migration.indexOf(' ) r JOIN rt_stores', sourceStart);
+    expect(sourceStart).toBeGreaterThan(' FROM (\n'.length);
+    expect(sourceEnd).toBeGreaterThan(sourceStart);
+    const originalMigration = migration.slice(0, sourceStart) + originalSource + '\n' + migration.slice(sourceEnd);
+    expect(originalMigration).not.toBe(migration);
+    const run = (sql: string) => {
+      const db = beforeMigration();
+      try {
+        for (const id of ['shared', 'reservation', 'email', 'digest', 'settings', 'held', 'verification', 'orphan']) {
+          db.prepare('INSERT INTO rt_media(id,code,name,parser_key) VALUES(?,?,?,?)').run(id, `gourmet_${id}`, id, `gourmet_${id}`);
+        }
+        db.exec(`INSERT INTO rt_store_media_links(store_id,media_id) VALUES('a','shared'),('b','shared');
+          INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,media_id) VALUES
+          ('res-b','b','phone','試験',2,'2030-01-01T10:00:00Z','2030-01-01T11:00:00Z','reservation'),
+          ('overlap','a','phone','試験',2,'2030-01-01T10:00:00Z','2030-01-01T11:00:00Z','shared');
+          INSERT INTO rt_inbound_emails(id,message_id,store_id,media_id,status) VALUES
+          ('mail-a','message-a','a','email','stored'),('mail-b','message-b','b',NULL,'stored'),
+          ('orphan-mail','orphan-message',NULL,'orphan','quarantined');
+          INSERT INTO rt_email_digests(id,store_id,media_id,target_date,reported_count,inbound_email_id)
+          VALUES('digest-b','b','digest','2030-01-01',1,'mail-b');
+          INSERT INTO rt_store_media_email_settings(store_id,media_id,updated_by) VALUES('b','settings','actor');
+          INSERT INTO rt_sync_events(id,store_id,provider,external_event_id,payload_json,status)
+          VALUES('sync-a','a','manual','sync-a','{}','received');
+          INSERT INTO rt_held_reservation_emails(inbound_email_id,store_id,media_id,sync_event_id,state,expires_at)
+          VALUES('mail-a','a','held','sync-a','held','2030-01-01');
+          INSERT INTO rt_media_verifications(id,store_id,media_id,method,status,pin)
+          VALUES('verify-b','b','verification','pin','waiting','1234');`);
+        // ランダムIDの偶然の差だけを取り除く。移行の両版へ同じ生成順を与える。
+        let sequence = 0;
+        db.function('randomblob', (length: number) => Buffer.alloc(length, ++sequence));
+        db.transaction(() => db.exec(sql))();
+        expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+        expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        const media = db.prepare('SELECT id,code,tenant_id FROM rt_media ORDER BY code,tenant_id').all();
+        const map = db.prepare('SELECT * FROM rt_media_tenant_migration_map ORDER BY old_media_id,tenant_id').all();
+        const isolated = db.prepare('SELECT id,code,reason FROM rt_media_unattributed ORDER BY id').all();
+        const isolatedRefs = db.prepare('SELECT inbound_email_id,media_id FROM rt_media_unattributed_email_refs ORDER BY inbound_email_id').all();
+        const references = referenceTables.map(table => db.prepare(`SELECT store_id,media_id FROM ${table} ORDER BY store_id,media_id`).all());
+        expect(map).toHaveLength(8);
+        expect(isolated).toEqual([{ id: 'orphan', code: 'gourmet_orphan', reason: 'tenant_unresolved' }]);
+        expect(isolatedRefs).toEqual([{ inbound_email_id: 'orphan-mail', media_id: 'orphan' }]);
+        return { media, map, isolated, isolatedRefs, references };
+      } finally { db.close(); }
+    };
+    expect(run(migration)).toEqual(run(originalMigration));
+  }, 30000);
   it('本線の全migrationから順に適用し、複数契約先の全参照と標準媒体を保存・所属不明を隔離する', () => {
     const db = beforeMigration();
     try {
