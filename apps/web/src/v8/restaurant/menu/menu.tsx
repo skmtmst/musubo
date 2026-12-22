@@ -202,7 +202,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
           <TableHeadRow>
             <Th grow>メニュー</Th>
             <Th>種類</Th>
-            <Th align="right">価格</Th>
+            <Th align="right">価格（税込）</Th>
             <Th collapseAt="narrow">提供時間</Th>
             <Th collapseAt="narrow">所要時間</Th>
             <Th className={styles.colAllergy}>アレルギー</Th>
@@ -223,7 +223,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
               <Tr data-row-id={item.id} key={item.id} onOpen={() => openEdit(item)}>
                 <NameCell grow name={<RowNameButton title={item.name} onClick={() => openEdit(item)}>{item.name}</RowNameButton>} />
                 <Td>{item.kind === 'course' ? 'コース' : '単品'}</Td>
-                <Td align="right">{formatYen(item.price)}</Td>
+                <Td align="right">{item.kind === 'course' ? `1名 ${formatYen(item.price)}` : formatYen(item.price)}</Td>
                 <Td collapseAt="narrow">{periodLabel(safeArray(item.service_periods_json))}</Td>
                 <Td collapseAt="narrow">{courseDurationLabel(item)}</Td>
                 <Td className={styles.colAllergy}><TruncatedText value={allergens.join('・') || emptyValue('unconfigured')} /></Td>

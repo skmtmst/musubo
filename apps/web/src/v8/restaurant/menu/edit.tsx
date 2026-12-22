@@ -466,7 +466,7 @@ function MenuEditBody() {
                 </Field>
               </div>
               <div data-guide-anchor="menu.price" data-guide-ready={priceValid || undefined}>
-                <Field label={course ? '1名の値段' : '値段'} htmlFor="rs-menu-price" required error={priceError ?? fields.error('price') ?? undefined}>
+                <Field label={course ? '1名の値段（税込）' : '値段（税込）'} htmlFor="rs-menu-price" required error={priceError ?? fields.error('price') ?? undefined}>
                   <SaveErrorField names={['price', 'draft.price']}><NumberInput {...fields.bind('price')} id="rs-menu-price" aria-label="価格（税込）" unit="円" type="number" min={0} required value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></SaveErrorField>
                 </Field>
               </div>
