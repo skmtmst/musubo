@@ -452,6 +452,21 @@ describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現
     expect(() => testDb.raw.prepare(`INSERT INTO rt_reservations (id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES ('walk','store-s','manual','空き卓の組',2,?,?,NULL,'confirmed')`).run(START, END)).not.toThrow();
   });
 
+  test('自動配席オフの店で仮押さえ中でも、管理画面の手入力は結合卓で入る組を卓未定で受け付け、その2卓を使い切ったあとの組は断る', async () => {
+    await seedFullSlotWithLineWaiter();
+    testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('auto','account-9','restaurant.table_auto_assignment:store-s',?)").run(JSON.stringify({ version: 1, data: { enabled: false } }));
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+    for (const id of ['j1', 'j2']) testDb.raw.prepare(`INSERT INTO rt_tables (id,store_id,code,label,seat_type,min_capacity,max_capacity,is_active,join_group) VALUES (?,'store-s',?,?,'table',1,4,1,'g')`).run(id, id, id);
+    testDb.raw.prepare("INSERT OR REPLACE INTO rt_opening_hours_settings(store_id,hours_json,updated_by) VALUES('store-s',?,'test')").run(JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '11:00', closesAt: '23:30' }] }))));
+    const six = await post('/api/restaurant-test/reservations/manual', { storeId: 'store-s', customerName: '6名の組', guestCount: 6, startsAt: START, endsAt: END, source: 'phone' });
+    expect(six.status, await six.clone().text()).toBe(201);
+    expect((await six.json() as { data: { tableId: string | null } }).data.tableId).toBeNull();
+    const pair = await post('/api/restaurant-test/reservations/manual', { storeId: 'store-s', customerName: '2名の組', guestCount: 2, startsAt: START, endsAt: END, source: 'phone' });
+    expect(pair.status).toBe(409);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+  });
+
   test('LINE来店フォローが承認前（作成待ち）の店でも、繰り上げた組へ決まった案内が1通届き、あとで承認しても2通にしない', async () => {
     await seedFullSlotWithLineWaiter();
     expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
