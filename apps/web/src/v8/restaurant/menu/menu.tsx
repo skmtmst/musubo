@@ -226,7 +226,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
                 <Td align="right">{formatYen(item.price)}</Td>
                 <Td collapseAt="narrow">{periodLabel(safeArray(item.service_periods_json))}</Td>
                 <Td collapseAt="narrow">{courseDurationLabel(item)}</Td>
-                <Td className={styles.colAllergy}><TruncatedText value={allergens.join('・') || emptyValue('none')} /></Td>
+                <Td className={styles.colAllergy}><TruncatedText value={allergens.join('・') || emptyValue('unconfigured')} /></Td>
                 <StatusCell
                   primary={
                     pending ? (
