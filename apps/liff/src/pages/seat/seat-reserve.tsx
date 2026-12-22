@@ -154,13 +154,16 @@ export default function SeatReserve() {
   const [waitlistSlot, setWaitlistSlot] = useState<{ startsAt: string; guestCount: number } | null>(null);
   const currentSlots=Array.isArray(days[date]) ? days[date] as import('@line-crm/shared').RestaurantCustomerSlot[] : null;
   const fullStartsAt=currentSlots?.find(s=>!s.available)?.startsAt;
-  const canRefer=!!currentSlots && (!!fullStartsAt || !hasOpenSlot(currentSlots));
+  // 受付終了・座れない人数の日は系列店の案内を出さない（「ほかの日を選んでください」と二重に言わない）。
+  const canRefer=!!currentSlots && reasons[date] !== 'cutoff' && reasons[date] !== 'party_too_large' && (!!fullStartsAt || !hasOpenSlot(currentSlots));
   useEffect(()=>{
     if(!store || !canRefer){setReferrals([]);setReferralLoaded(false);return;}
     let live=true;setReferralLoaded(false);setReferralError(false);
     restaurantBookingApi.referrals(store.id,date,guestCount,fullStartsAt,courseId).then(r=>{if(live){setReferrals(r.data);setReferralLoaded(true);}}).catch(()=>{if(live)setReferralError(true);});
     return()=>{live=false;};
   },[store?.id,date,guestCount,courseId,fullStartsAt,canRefer]);
+  /* コースの段で絞る時間帯。進んだときの枠の値を保ち、読み直し中や席のみの枠が消えたときも外さない。 */
+  const [coursePeriod,setCoursePeriod]=useState<import('@line-crm/shared').RestaurantServicePeriod|null|undefined>(undefined);
 
   const fetchDay = useCallback(
     async (s: Store, d: string, guests: number, gen: number) => {
@@ -354,6 +357,7 @@ export default function SeatReserve() {
     }
     setError(null);
     // 選んだ枠（店の営業時間の区切りで決めた昼・夜）に出さないコースを選んでいたら、席のみへ戻して選び直してもらう。
+    setCoursePeriod(slot?.servicePeriod);
     const picked = courses.find((c) => c.id === courseId);
     if (picked && !restaurantCourseServesIn(picked, slot?.servicePeriod)) pickCourse(null);
     setView('course');
@@ -677,7 +681,7 @@ export default function SeatReserve() {
             </>
           )}
           {view === 'course' && (
-            <SeatCourse courses={courses.filter((c) => restaurantCourseServesIn(c, slot?.servicePeriod))} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error} onChange={pickCourse}>
+            <SeatCourse courses={courses.filter((c) => restaurantCourseServesIn(c, slot ? slot.servicePeriod : coursePeriod))} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error} onChange={pickCourse}>
               {menuEntry}
             </SeatCourse>
           )}

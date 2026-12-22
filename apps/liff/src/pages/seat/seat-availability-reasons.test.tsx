@@ -115,6 +115,24 @@ describe('満席と言わない日・時刻に合うコース', () => {
     expect(document.body.textContent).not.toContain('満席');
     expect(document.body.textContent).not.toContain('休み');
     expect(screen.queryByRole('button', { name: /空いたら知らせる/ })).toBeNull();
+    // 「ほかの日を選んでください」の系列店の案内を重ねない（レビュー2）。
+    expect(document.body.textContent).not.toContain('案内できるお店の空き');
+  });
+  it('コースを選び直して枠が消えても（読み直し中も）、夜の枠でランチだけのコースを出さない（レビュー3）', async () => {
+    answer = (date) => ({ slots: [slot(date, '12:00'), slot(date, '19:00')] });
+    vi.mocked(seat.availability).mockImplementation(async (_store, date, guestCount, courseId) => ({
+      success: true,
+      data: { storeId: 'st', date, guestCount, cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60,
+        slots: courseId === 'any' ? [slot(date, '12:00')] : [slot(date, '12:00'), slot(date, '19:00')] },
+    }));
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByRole('heading', { name: 'コースを選んでください' });
+    fireEvent.click(screen.getByRole('button', { name: /いつでものコース/ }));
+    await waitFor(() => expect(seat.availability).toHaveBeenCalledWith('st', expect.any(String), 2, 'any'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /ディナーのコース/ })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: /ランチのコース/ })).toBeNull();
   });
   it('今日の受付を締めた日は「受付終了」と出し、満席・キャンセル待ちを出さない', async () => {
     answer = (date) => date === '2026-10-07' ? { slots: [], unavailableReason: 'cutoff' } : { slots: [slot(date, '19:00')] };
@@ -122,6 +140,7 @@ describe('満席と言わない日・時刻に合うコース', () => {
     // 今日が選べないときは次の空いている日が選ばれる。今日の札は「満席」ではなく「終了」。
     await screen.findByRole('radio', { name: '19:00 空きあり' });
     await waitFor(() => expect(screen.getByRole('radio', { name: /10月7日（水）/ }).textContent).toContain('終了'));
+    expect(document.body.textContent).not.toContain('案内できるお店の空き');
     expect(screen.getByRole('radio', { name: /10月7日（水）/ }).textContent).not.toContain('満席');
     expect(screen.getByRole('radio', { name: /10月7日（水）/ }).getAttribute('aria-label') ?? screen.getByRole('radio', { name: /10月7日（水）/ }).textContent).toContain('受付終了');
     expect(screen.queryByRole('button', { name: /空いたら知らせる/ })).toBeNull();
