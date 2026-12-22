@@ -1,6 +1,6 @@
 - [削除中の回数券・月謝の利用停止](release-log/unreleased/621-kenta-c8-tickets-1221.md)
 - [数の帯と一覧の間隔をそろえる修正履歴](release-log/unreleased/657-kenta-kpi-band-gap.md)
-- [飲食店の軽い不具合の確認・修正履歴（作業中）](release-log/unreleased/0000-kenta-restaurant-lows.md)
+- [飲食店の予約の案内・来店・回答引き継ぎの修正履歴](release-log/unreleased/0000-kenta-restaurant-lows.md)
 - [飲食店の予約確認と待ち時間の修正をまとめた履歴](release-log/unreleased/657-kenta-train-restaurant-confirm.md)
 - [LINE予約確定の最低限の確認通知](release-log/unreleased/657-kenta-restaurant-confirmation-fallback.md)
 - [在庫の時間帯と入店可能時刻の案内](release-log/unreleased/657-kenta-restaurant-inventory-time-guide.md)
