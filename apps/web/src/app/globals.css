@@ -3049,10 +3049,13 @@ html:root [role='table'] [role='row']:not(:has([role='columnheader'])):hover { b
 :root { --tpl-image-frame-w: 180px; --tpl-image-frame-h: 160px; --tpl-image-frame-ratio: 9 / 8; --tpl-slot-links-gap-below: 2px; --tpl-slot-links-pad-below: 8px; }
 :root { --tpl-floor-map-inset: 32px; --tpl-floor-aside-w: 400px; --tpl-floor-detail-row-h: 59px; --tpl-board-tabs-top: 18px; --tpl-board-body-top: 10px; --tpl-board-section-gap: 12px; --tpl-board-detail-w: 330px; --tpl-board-side-w: 304px; --tpl-board-resource-w: 86px; --tpl-board-row-h: 52px; --tpl-board-block-top: 4px; }
 /* 印刷の内容は body 直下へ置き、画面のスクロール枠・高さ制限から外す。 */
+@page reservation-board { size: A4 landscape; margin: 8mm; }
 @media print {
   body:has(> [data-reservation-print]) { background: var(--color-canvas); }
   body:has(> [data-reservation-print]) > :not([data-reservation-print]) { display: none !important; }
   body > [data-reservation-print] { position: static; width: 100%; height: auto; overflow: visible; }
+  /* 予約の盤の印刷は横向きのA4を既定にし、余白を小さくして1枚に収まりやすくする。 */
+  body > [data-reservation-print] { page: reservation-board; }
 }
 
 :root { --tpl-floor-outline-w: 3px; --tpl-floor-stopped-opacity: .5; }
