@@ -190,14 +190,17 @@ export const bookingWaitlistPaths = {
       tags: ['Booking'],
       summary: '自分の席のキャンセル待ち一覧（お客さま用・飲食店）',
       security: [],
-      description: '本人の分だけ、開始時刻の新しい順で最大100件。?id= で1件に絞れる。仮押さえの期限切れは先に片付ける。飲食店向け機能が無い環境では 404。',
+      description: '本人の分だけ、開始時刻の新しい順で最大100件。?id= で1件、?active=1&store_id= で該当店舗の有効な待ちだけに絞れる。仮押さえの期限切れは先に片付ける。飲食店向け機能が無い環境では 404。',
       parameters: [
         { name: 'id', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'active', in: 'query', required: false, schema: { type: 'string', enum: ['1'] } },
+        { name: 'store_id', in: 'query', required: false, schema: { type: 'string' } },
       ],
       responses: {
         '200': { description: 'waitlist の配列' },
+        '400': { description: '絞り込みの指定が正しくない' },
         '401': { description: '本人確認ができない' },
-        '404': { description: '飲食店向け機能が無い' },
+        '404': { description: '店舗が無い、または飲食店向け機能が無い' },
       },
     },
     post: {
