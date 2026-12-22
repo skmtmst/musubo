@@ -168,7 +168,7 @@
 }
 
 .itemName {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -177,8 +177,13 @@
   color: var(--color-ink);
 }
 
+.row[data-has-example] .itemName {
+  flex: 1 0 auto;
+  max-width: calc(100% - var(--space-32) * 4 - var(--space-16));
+}
+
 .itemExample {
-  flex: 0 1 45%;
+  flex: 0 1 auto;
   min-width: 0;
   margin-inline-start: auto;
   overflow: hidden;
@@ -191,7 +196,7 @@
 }
 
 .itemAction {
-  flex: 0 0 calc(var(--space-32) + var(--space-24));
+  flex: 0 0 calc(var(--space-32) + var(--space-16));
   text-align: right;
   font-size: var(--text-caption);
   font-weight: var(--font-weight-bold);

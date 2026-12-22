@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterEach, expect, it, vi } from 'vitest'
 import type { InterpolationCandidate, InterpolationCandidatesRequest, InterpolationCandidatesResponse } from '@line-crm/shared'
 import InterpolationPicker from './interpolation-picker'
+import pickerStyles from './interpolation-picker.module.css'
+import { installSharedStyles } from './shared-style-test-support'
 import { useInterpolationCandidates, type InterpolationCandidateLoader } from './use-interpolation-candidates'
 import { interpolationTokenSpecs, validInterpolationDate } from './interpolation-candidates'
 
@@ -370,4 +372,52 @@ it('単一種類の未対応は件数つきで1行にまとめ、全部利用不
   fireEvent.click(within(nav).getByRole('button', { name: /予約の情報/ }))
   expect(within(dialog).getByText('一斉配信では予約ごとの値をまだ差し込めません。')).toBeTruthy()
   expect(within(dialog).getByRole('button', { name: '予約項目1を差し込む' }).getAttribute('aria-disabled')).toBe('true')
+})
+
+it('項目行は名前列を優先して縮めず、例は内容幅ベースで残り幅に収めて長い例を省略し最低幅を残す', async () => {
+  const removeStyles = await installSharedStyles([['interpolation-picker', pickerStyles]])
+  try {
+    render(
+      <InterpolationPicker
+        catalog={{
+          scopeKey: 'a',
+          capabilities: { dateOffset: true, daysUntil: true },
+          state: 'ready',
+          candidates: [
+            {
+              ...candidate('ff-4'),
+              label: '友だち情報項目 04（顧客カルテ記録）',
+              category: 'friend_field',
+              token: '{{field.custom_4}}',
+              example: '見本データ 4',
+            },
+          ],
+          reload: vi.fn(),
+        }}
+        scopeKey="a"
+        onInsert={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
+    const dialog = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
+    const row = within(dialog).getByRole('button', { name: '友だち情報項目 04（顧客カルテ記録）を差し込む' })
+    const nameEl = within(row).getByText('友だち情報項目 04（顧客カルテ記録）')
+    const exampleEl = within(row).getByText('見本データ 4')
+
+    const nameStyle = getComputedStyle(nameEl)
+    const exampleStyle = getComputedStyle(exampleEl)
+
+    // 名前列は例の長さで縮まず、長い名前でも例の最低幅を残す
+    expect(nameStyle.flexShrink).toBe('0')
+    expect(nameStyle.maxWidth).not.toBe('none')
+    expect(nameStyle.maxWidth).not.toBe('')
+    expect(nameStyle.textOverflow).toBe('ellipsis')
+
+    // 例は内容幅を基準に残り幅へ収まり、長いときだけ省略される
+    expect(exampleStyle.flexBasis).toBe('auto')
+    expect(exampleStyle.flexShrink).toBe('1')
+    expect(exampleStyle.textOverflow).toBe('ellipsis')
+  } finally {
+    removeStyles()
+  }
 })

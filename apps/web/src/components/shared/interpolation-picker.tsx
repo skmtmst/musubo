@@ -369,6 +369,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
                               <button
                                 type="button"
                                 className={styles.row}
+                                data-has-example={entry.example ? '' : undefined}
                                 aria-label={`${entry.label}を差し込む`}
                                 onClick={() => insertCandidate(entry.candidate)}
                               >
@@ -389,6 +390,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
                             <button
                               type="button"
                               className={styles.row}
+                              data-has-example=""
                               data-expanded={isExpanded || undefined}
                               aria-expanded={isExpanded}
                               aria-label={`${entry.label}を設定する`}
