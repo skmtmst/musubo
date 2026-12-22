@@ -221,7 +221,6 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
         {friend.tags?.length
           ? <TagOverflow maxVisible={2}>{friend.tags.map((tag) => <TagPill key={tag.id} name={tag.name} color={tag.color} size="xs" />)}</TagOverflow>
           : <span className={`${styles.memo} ${styles.faint}`}>タグはありません</span>}
-        {<PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={() => void openTagEditor()}>＋ 追加</PermissionGatedButton>}
       </div></> },
         /* マイルを使っていない店は、失敗や読み直し・マイル画面への入口を出さず、使っていないとだけ伝える。 */
         { key: 'mileage', label: 'マイル', action: mileageStatus === 'disabled' ? undefined : <TextLink inline href={`/mileage/friends/detail?id=${encodeURIComponent(friendId)}`}>詳細を見る</TextLink>, content: mileageStatus === 'disabled' ? <p className={`${styles.memo} ${styles.faint}`}>マイルは使っていません</p> : <>{mileageStatus === 'error' ? (
@@ -237,7 +236,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
           </span>
         </div>
       )}{mileageStatus === 'ready' && mileage?.balanceSource === 'ec' ? <p className={styles.memo}>会員ランク：{mileage.ecRank ?? '未設定'}（ECと同期）</p> : mileageStatus === 'ready' && mileage?.balanceSource !== 'ec' && selectedAccountId ? visibleRank?.status === 'error' ? <p className={`${styles.memo} ${styles.faint}`}>会員ランクを読み込めませんでした <Button variant="text" size="inline" onClick={() => setRankRetry(value => value + 1)}>もう一度読み込む</Button></p> : visibleRank?.status === 'ready' && visibleRank.name ? <p className={styles.memo}>{`会員ランク：${visibleRank.name}`}</p> : null : null}</> },
-        { key: 'delivery', label: '配信の受け取り', action: <Button variant="text" size="inline" actionWording onClick={() => setConsentOpen(true)} disabled={consents.status !== 'ready'} disabledReason={consents.status === 'error' ? '読み直してから開いてください。' : '読み込み中です。'}>{perms.manage ? '変更する' : '見る'}</Button>, content: <DeliveryConsentSummary status={consents.status} rows={consents.rows} onRetry={() => consents.reload()} /> },
+        { key: 'delivery', label: '配信の受け取り', action: <Button variant="text" size="inline" actionWording onClick={() => setConsentOpen(true)} disabled={consents.status !== 'ready'} disabledReason={consents.status === 'error' ? '読み直してから開いてください。' : '読み込み中です。'}>{perms.manage ? '編集する' : '見る'}</Button>, content: <DeliveryConsentSummary status={consents.status} rows={consents.rows} onRetry={() => consents.reload()} /> },
         { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <TextLink inline href="/rich-menus">変更する</TextLink> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>変更する</Button>, content: <>{richMenuStatus === 'error' ? (
         <p className={`${styles.memo} ${styles.faint}`}>
           読み込めませんでした

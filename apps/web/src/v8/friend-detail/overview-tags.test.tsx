@@ -37,7 +37,7 @@ function rail(friendId: string, loadFriend: () => Promise<void>, canEdit = true)
   return <FriendSummaryRail friend={friend} friendId={friendId} data={data} perms={perms} fields={[]} values={{}} realName={friendId} onEditSupport={vi.fn()} />
 }
 async function openEditor() {
-  fireEvent.click(screen.getByRole('button', { name: '＋ 追加' }))
+  fireEvent.click(within(screen.getByRole('region', { name: 'タグ' })).getByRole('button', { name: '編集する' }))
   const dialog = await screen.findByRole('dialog', { name: 'タグを編集' })
   await within(dialog).findByRole('checkbox', { name: '追加タグ' })
   return dialog
@@ -60,6 +60,12 @@ describe('タグ編集の権限と保存後の対象', () => {
   })
   afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 
+  it('タグの欄の入口は見出しの「編集する」1つだけ（「＋ 追加」は置かない）', () => {
+    render(rail('A', vi.fn(async () => {})))
+    const region = screen.getByRole('region', { name: 'タグ' })
+    expect(within(region).queryByRole('button', { name: '＋ 追加' })).toBeNull()
+    expect(within(region).getAllByRole('button', { name: '編集する' })).toHaveLength(1)
+  })
   it('友だちの店で手動追加できる候補を使い、自動専用・保管済みは新しく選ばせない', async () => {
     fixture.tags.mockResolvedValue({ success: true, data: [...tags,
       { id: 'auto', name: '自動専用', color: '#008000', manualAssignmentAllowed: false },
@@ -113,7 +119,7 @@ describe('タグ編集の権限と保存後の対象', () => {
 
   it('配信の受け取りを開いた後に取得失敗したら編集を止める', () => {
     const view = render(rail('A', vi.fn(async () => {})))
-    fireEvent.click(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '変更する' }))
+    fireEvent.click(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '編集する' }))
     expect(fixture.consentCanEdit).toBe(true)
     fixture.consentStatus = 'error'
     view.rerender(rail('A', vi.fn(async () => {})))
@@ -124,7 +130,7 @@ describe('タグ編集の権限と保存後の対象', () => {
   it.each(['loading', 'error'] as const)('配信の受け取りが%sの間は編集を開かない', status => {
     fixture.consentStatus = status
     render(rail('A', vi.fn(async () => {})))
-    const action = within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '変更する' })
+    const action = within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '編集する' })
     expect((action as HTMLButtonElement).disabled).toBe(true)
   })
 
@@ -139,7 +145,7 @@ describe('タグ編集の権限と保存後の対象', () => {
     fireEvent.click(save)
     await act(async () => { pendingConfirm?.() })
     expect(screen.queryByRole('dialog', { name: 'タグを編集' })).toBeNull()
-    for (const el of screen.queryAllByRole('button', { name: '＋ 追加' })) expect(((el: HTMLElement) => el.getAttribute('aria-disabled') === 'true' || (el as HTMLButtonElement).disabled)(el)).toBe(true)
+    for (const el of within(screen.getByRole('region', { name: 'タグ' })).queryAllByRole('button', { name: '編集する' })) expect(((el: HTMLElement) => el.getAttribute('aria-disabled') === 'true' || (el as HTMLButtonElement).disabled)(el)).toBe(true)
     expect(fixture.add).not.toHaveBeenCalled()
     expect(fixture.remove).not.toHaveBeenCalled()
   })
@@ -175,7 +181,7 @@ describe('タグ編集の権限と保存後の対象', () => {
     fixture.tags.mockReturnValue(bTags.promise)
     if (scope === 'account') fixture.accountId = 'account-b'
     view.rerender(rail(scope === 'friend' ? 'B' : 'A', vi.fn(async () => {})))
-    fireEvent.click(screen.getByRole('button', { name: '＋ 追加' }))
+    fireEvent.click(within(screen.getByRole('region', { name: 'タグ' })).getByRole('button', { name: '編集する' }))
     const dialogB = await screen.findByRole('dialog', { name: 'タグを編集' })
     await act(async () => { reload.resolve() })
     expect(screen.getByRole('dialog', { name: 'タグを編集' })).toBe(dialogB)
@@ -201,7 +207,7 @@ describe('要点の行の文字操作', () => {
     expect(link.getAttribute('data-inline')).toBe('true')
     expect(within(screen.getByRole('region', { name: 'マイル' })).getByRole('link', { name: '詳細を見る' }).getAttribute('data-inline')).toBe('true')
     expect(link.getAttribute('aria-disabled')).toBeNull()
-    expect(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '変更する' }).getAttribute('data-variant')).toBe('text')
+    expect(within(screen.getByRole('region', { name: '配信の受け取り' })).getByRole('button', { name: '編集する' }).getAttribute('data-variant')).toBe('text')
   })
 
   it('役割が未確認の間はリンクを出さず変更を止める', () => {
