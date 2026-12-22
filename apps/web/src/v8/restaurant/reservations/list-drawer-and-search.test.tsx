@@ -131,11 +131,11 @@ afterEach(() => {
 })
 
 describe('予約台帳「一覧」の平らな表・検索・件数切替・詳細ドロワー', () => {
-  it('平らな表（日時・お客さま・人数・卓・アレルギー・経路・状態）を描き、未配席は卓「—」と未配席バッジ、1ページでも件数切替を出す', async () => {
+  it('平らな表（日時・お客さま・アレルギー・人数・卓・経路・状態）を描き、未配席は卓「—」と未配席バッジ、1ページでも件数切替を出す', async () => {
     render(<ReservationsPage />)
     const table = await screen.findByRole('table', { name: '予約の一覧' })
     const headers = within(table).getAllByRole('columnheader').map((th) => th.textContent?.trim())
-    expect(headers).toEqual(['日時', 'お客さま', '人数', '卓', 'アレルギー', '経路', '状態', '操作'])
+    expect(headers).toEqual(['日時', 'お客さま', 'アレルギー', '人数', '卓', '経路', '状態', '操作'])
 
     const unseatedRow = screen.getByRole('button', { name: '鈴木 一郎' }).closest('tr')!
     const cells = within(unseatedRow).getAllByRole('cell')

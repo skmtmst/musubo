@@ -318,9 +318,9 @@ export default function ListView({
         <TableHeadRow>
           <Th>日時</Th>
           <Th grow>お客さま</Th>
+          <Th>アレルギー</Th>
           <Th>人数</Th>
           <Th>卓</Th>
-          <Th>アレルギー</Th>
           <Th>経路</Th>
           <Th>状態</Th>
           {canWrite ? <Th columnKind="menu">操作</Th> : null}
@@ -345,9 +345,9 @@ export default function ListView({
                 </RowNameButton>
                 <TruncatedText value={row.course_name || '席のみ'} />
               </Td>
+              <Td>{allergy.state === 'present' ? <StatusBadge tone="danger">{allergy.values.join('・')}</StatusBadge> : emptyValue(allergy.state === 'none' ? 'none' : 'unconfigured')}</Td>
               <Td>{`${formatNumber(row.guest_count)}名`}</Td>
               <Td>{tableInfo.assigned ? <TruncatedText value={tableInfo.label} /> : tableInfo.label}</Td>
-              <Td>{allergy.state === 'present' ? <StatusBadge tone="danger">{allergy.values.join('・')}</StatusBadge> : emptyValue(allergy.state === 'none' ? 'none' : 'unconfigured')}</Td>
               <Td>{sourceText === '—' ? sourceText : <TruncatedText value={sourceText} />}</Td>
               <Td>
                 <StatusBadge tone={statusInfo.tone}>{statusInfo.label}</StatusBadge>
