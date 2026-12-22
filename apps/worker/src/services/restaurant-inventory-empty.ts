@@ -10,13 +10,14 @@ export async function clearUnusedInventoryRuleQueue(db:D1Database,storeId:string
       WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1)
     AND NOT EXISTS(SELECT 1 FROM rt_channel_close_tasks WHERE store_id=?)
     AND NOT EXISTS(SELECT 1 FROM rt_reservation_close_tasks WHERE store_id=?)
-    AND NOT EXISTS(SELECT 1 FROM rt_closure_close_tasks WHERE store_id=?)`;
+    AND NOT EXISTS(SELECT 1 FROM rt_closure_close_tasks WHERE store_id=?)
+    AND NOT EXISTS(SELECT 1 FROM rt_inventory_window_tasks WHERE store_id=?)`;
   const results=await db.batch([
     db.prepare(`DELETE FROM rt_inventory_rule_queue WHERE store_id=? AND ${empty}`)
-      .bind(storeId,storeId,storeId,storeId,storeId),
+      .bind(storeId,storeId,storeId,storeId,storeId,storeId),
     db.prepare(`DELETE FROM rt_inventory_rule_source_events WHERE store_id=?
       AND NOT EXISTS(SELECT 1 FROM rt_inventory_rule_queue WHERE store_id=?) AND ${empty}`)
-      .bind(storeId,storeId,storeId,storeId,storeId,storeId),
+      .bind(storeId,storeId,storeId,storeId,storeId,storeId,storeId),
   ]);
   return results[0].meta.changes>0;
 }

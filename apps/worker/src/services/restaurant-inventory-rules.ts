@@ -1,3 +1,4 @@
+import { reconcileInventoryWindowNotices, dispatchInventoryWindowNotices } from './restaurant-inventory-window-notices.js';
 import { clearUnusedInventoryRuleQueue } from './restaurant-inventory-empty.js';
 import { saveInventoryCloseTasks, type InventoryCloseTaskInput, type InventoryTaskSource } from './restaurant-inventory-task-batch.js';
 import { getRestaurantInventoryRules } from '@line-crm/db';
@@ -76,7 +77,7 @@ async function dispatchDirectBookingNotices(env:Env['Bindings'],storeId:string) 
  const db=dbFor(env,storeId),rows=(await db.prepare(`SELECT o.id,o.retry_key,t.channel,t.starts_at,t.status,o.membership_id,s.line_account_id,s.name,s.timezone,m.line_uid
    FROM rt_reservation_close_outbox o JOIN rt_reservation_close_tasks t ON t.id=o.task_id JOIN rt_stores s ON s.id=t.store_id
    JOIN rt_memberships m ON m.id=o.membership_id LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id
-   WHERE t.store_id=? AND t.status IN ('close','reopen') AND NOT EXISTS(SELECT 1 FROM account_settings ack WHERE ack.line_account_id=s.line_account_id AND ack.key='restaurant_close_opened:'||t.id AND ack.value=CAST(t.generation AS TEXT) AND t.status='reopen') AND o.generation=t.generation AND o.sent_at IS NULL AND m.status='active'
+   WHERE t.store_id=? AND NOT EXISTS(SELECT 1 FROM rt_inventory_window_tasks w WHERE w.store_id=t.store_id AND w.channel=t.channel AND w.status<>'withdrawn' AND julianday(w.starts_at)<=julianday(t.starts_at) AND julianday(w.ends_at)>julianday(t.starts_at)) AND NOT EXISTS(SELECT 1 FROM rt_channel_close_tasks ct JOIN rt_inventory_slots ci ON ci.id=ct.slot_id WHERE ct.store_id=t.store_id AND ct.channel=t.channel AND ct.reason='full' AND ct.status IN('close','done') AND julianday(ci.starts_at)<=julianday(t.starts_at) AND julianday(ci.starts_at,'+'||ci.slot_minutes||' minutes')>julianday(t.starts_at)) AND t.status IN ('close','reopen') AND NOT EXISTS(SELECT 1 FROM account_settings ack WHERE ack.line_account_id=s.line_account_id AND ack.key='restaurant_close_opened:'||t.id AND ack.value=CAST(t.generation AS TEXT) AND t.status='reopen') AND o.generation=t.generation AND o.sent_at IS NULL AND m.status='active'
    AND COALESCE(r.notify,1)=1 AND (t.status<>'reopen' OR COALESCE((SELECT notify_reopen FROM rt_close_notification_settings n WHERE n.store_id=t.store_id),1)=1) AND (o.lease_until IS NULL OR datetime(o.lease_until)<=datetime('now')) LIMIT 100`).bind(storeId)
    .all<{id:string;retry_key:string;channel:string;starts_at:string;status:'close'|'reopen';membership_id:string;line_account_id:string|null;name:string;timezone:string;line_uid:string|null}>()).results;
  for(const r of rows){if(!r.line_account_id||!r.line_uid||!(await restaurantResponsibleMembers(db,storeId,tzDateStr(r.timezone,new Date(r.starts_at)))).some(m=>m.id===r.membership_id))continue;const token=crypto.randomUUID();
@@ -123,6 +124,7 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
  const reservationId=queue?.generation===1||isolatedInsert?queuedReservation:null;
  const narrow=reservationId!==null;
  const scopeSql=`(?=0 OR i.id IN (SELECT slot_id FROM rt_inventory_rule_source_events WHERE store_id=? AND id<=?))`;
+ if(!await reconcileInventoryWindowNotices(db,storeId,store.timezone,rule.threshold,Boolean(rule.version&&rule.notify),media.results.map(m=>m.code),restaurantResponsibleMembers,queue?.generation??null))return;
  await reconcileDirectBookingTasks(db,storeId,store.timezone,rule.notify);
  // 貸切で使えない卓も控除する。予約ですでに占有した卓は二重に引かない。
  const slots=rule.version?(await db.prepare(`SELECT i.id,i.starts_at,i.total_capacity-i.occupied_seats-i.unassigned_guests-
@@ -158,7 +160,8 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
  };
  const tasks:InventoryCloseTaskInput[]=[],reopenSlotIds:string[]=[];
  for(const slot of slots) {
-  if(slot.direct||slot.remaining>rule.threshold||!rule.notify){reopenSlotIds.push(slot.id);continue;}
+  if(await db.prepare("SELECT 1 FROM rt_inventory_window_tasks WHERE store_id=? AND julianday(starts_at)=julianday(?) AND status<>'withdrawn' LIMIT 1").bind(storeId,slot.starts_at).first())continue;
+  if((slot.direct&&slot.remaining>0)||slot.remaining>rule.threshold||!rule.notify){reopenSlotIds.push(slot.id);continue;}
   const members=await membersFor(slot.starts_at);
   for(const medium of media.results)tasks.push({slotId:slot.id,channel:medium.code,reason:slot.remaining<=0?'full':'limited',
     remaining:slot.remaining,recipientIds:members.map(member=>member.id),sources:sourcesBySlot.get(slot.id)??[]});
@@ -175,6 +178,7 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
    FROM json_each(?)`).bind(JSON.stringify(outbox)).run();
  // 古い回収が新しい予約の変更を消さない。
  if(queue)await clearInventoryRuleQueue(db,storeId,queue.generation,sourceCursor?.id??0);
+ await dispatchInventoryWindowNotices(env,db,restaurantResponsibleMembers,storeId);
  await dispatchRestaurantInventoryNotices(env,storeId);
  await dispatchDirectBookingNotices(env,storeId);
  await dispatchClosureNotices(env,storeId);
@@ -189,6 +193,7 @@ export async function recordRestaurantTableConflict(env:Env['Bindings'],storeId:
  if(!slot||!store)return;
  const members=await restaurantResponsibleMembers(db,storeId,tzDateStr(store.timezone,new Date(startsAt)));
  await upsertTask(db,{storeId,slotId:slot.id,channel:'table:'+tableId,reason:'table_conflict',remaining:0,recipientIds:members.map(m=>m.id)});
+ await dispatchInventoryWindowNotices(env,db,restaurantResponsibleMembers,storeId);
  await dispatchRestaurantInventoryNotices(env,storeId);
 }
 
@@ -220,6 +225,7 @@ export async function processRestaurantInventoryRuleQueue(env:Env['Bindings']) {
  const db=dbFor(env);
  const stores=await db.prepare('SELECT store_id FROM rt_inventory_rule_queue ORDER BY updated_at LIMIT 100').all<{store_id:string}>();
  for(const store of stores.results)await reconcileRestaurantInventory(env,store.store_id);
+ await dispatchInventoryWindowNotices(env,db,restaurantResponsibleMembers);
  await dispatchRestaurantInventoryNotices(env);
  const pending=(await db.prepare(`SELECT DISTINCT t.store_id FROM rt_reservation_close_outbox o JOIN rt_reservation_close_tasks t ON t.id=o.task_id WHERE o.sent_at IS NULL AND t.status='close' LIMIT 100`).all<{store_id:string}>()).results;
  for(const s of pending)await dispatchDirectBookingNotices(env,s.store_id);
