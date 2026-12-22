@@ -59,6 +59,7 @@ restaurantCustomerBooking.onError((e, c) => {
 restaurantCustomerBooking.use('/api/liff/restaurant/*', async (c, next) => {
   if (!restaurantTestEnabled(c.env))
     return liffBookingJson(c, { success: false, error: 'not_found' }, 404);
+  c.set('restaurantBaseDb',c.env.DB);
   c.env={...c.env,DB:restaurantRequestD1(c.env.DB)};
   c.header('Cache-Control', 'no-store');
   await timingSpan(c,'restaurant',next);
@@ -77,27 +78,40 @@ async function storeFor(
     .bind(DEFAULT_TENANT_ID, storeId, accountId)
     .first<CustomerStore>();
 }
-async function runFollowups(c: Context<Env>, store: CustomerStore) {
-  // 保存を先に確定する。通知失敗で確定予約を二度作らない。媒体作業は既存の台帳に作る。
+type CustomerNoticeTarget = {reservationId:string; action:'confirm'|'reschedule'|'cancel'};
+async function runCustomerNotices(env: Env['Bindings'], store: CustomerStore, target?: CustomerNoticeTarget) {
   try {
-    const started=performance.now();
-    await restaurantWriteFollowups(c.env,store.id);
-    logger.info('restaurant_booking.workflow_inventory_waitlist_finished',{durationMs:Math.round(performance.now()-started)});
-    const noticeStarted=performance.now();
-    await processRestaurantCustomerNotices(c.env, store.id);
-    logger.info('restaurant_booking.line_customer_notices_finished',{durationMs:Math.round(performance.now()-noticeStarted)});
+    const started = performance.now();
+    await processRestaurantCustomerNotices(env, store.id, target);
+    logger.info('restaurant_booking.line_customer_notices_finished', { durationMs: Math.round(performance.now() - started) });
   } catch {
-    logger.error("restaurant_booking.send_customer_notice_failed");
+    logger.error('restaurant_booking.send_customer_notice_failed');
   }
 }
-function finish(c:Context<Env>,store:CustomerStore):Promise<void> {
+async function runFollowups(env: Env['Bindings'], store: CustomerStore) {
+  try {
+    const started = performance.now();
+    await restaurantWriteFollowups(env, store.id);
+    logger.info('restaurant_booking.workflow_inventory_waitlist_finished', { durationMs: Math.round(performance.now() - started) });
+  } catch {
+    logger.error('restaurant_booking.workflow_inventory_waitlist_failed');
+  }
+}
+async function finish(c:Context<Env>,store:CustomerStore,target?: CustomerNoticeTarget):Promise<void> {
+  const baseDb = c.get('restaurantBaseDb') ?? c.env.DB;
+  const noticeEnv = {...c.env, DB:baseDb};
+  const followupEnv = {...c.env, DB:restaurantRequestD1(baseDb)};
   let ctx:ExecutionContext|undefined;
   try{ctx=c.executionCtx;}catch{/* Direct in-process callers have no Worker lifetime. */}
-  if(!ctx)return runFollowups(c,store);
-  // Start after the durable reservation/outbox transaction. Scheduled consumers
-  // also reclaim these jobs if the Worker terminates before waitUntil finishes.
-  ctx.waitUntil(new Promise<void>(resolve=>setTimeout(resolve,0)).then(()=>runFollowups(c,store)));
-  return Promise.resolve();
+  if(!ctx){
+    await runCustomerNotices(noticeEnv,store,target);
+    await runFollowups(followupEnv,store);
+    return;
+  }
+  // 保存済みの通知を先に登録し、連携とは別のwaitUntilで開始する。
+  const afterResponse = new Promise<void>(resolve=>setTimeout(resolve,0));
+  ctx.waitUntil(afterResponse.then(()=>runCustomerNotices(noticeEnv,store,target)));
+  ctx.waitUntil(afterResponse.then(()=>runFollowups(followupEnv,store)));
 }
 restaurantCustomerBooking.get('/api/liff/restaurant/link/:token', async (c) => {
   c.header('Cache-Control','private, no-store');
@@ -366,7 +380,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       ) {
         if (action === 'confirm' && ((b.note !== undefined && customerDetailValue(b.note)!==row.note) || (b.customerPhone !== undefined && (normalizePhone(b.customerPhone ?? '') || null)!==(normalizePhone(row.customer_phone ?? '') || null)) || (b.customerName!==undefined&&customerDetailValue(b.customerName)!==row.customer_name) || (b.allergyNote!==undefined && !existingAllergies && !legacyPreserved && customerDetailValue(b.allergyNote)!==row.allergy_note))) return liffBookingJson(c, {success:false,error:'request_conflict'},409);
         if(action==='confirm' && typeof b.referralId==='string') await acceptReferral(db,b.referralId,store.id,row.id,self.uid,row.customer_version).run();
-        await finish(c, store);
+        await finish(c, store, {reservationId:row.id, action});
         return liffBookingJson(c, { success: true, data: customerBooking(row) });
       }
       const [formSnapshot]=await Promise.all([
@@ -545,6 +559,10 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
               : `${store.name}の予約を${action === 'confirm' ? '確定' : '変更'}しました。\n${new Intl.DateTimeFormat('ja-JP', { timeZone: store.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(starts))}\n${count}名\n変更・取り消しはLINEの予約ページから行えます。`,
             crypto.randomUUID(),
           ),
+        ...(action!=='confirm'?[db.prepare(`UPDATE rt_customer_notice_outbox SET valid=0
+          WHERE reservation_id=? AND customer_version<? AND sent_at IS NULL AND valid=1
+            AND EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=? AND newer.customer_version=? AND newer.valid=1)`)
+          .bind(row.id,next.customer_version,row.id,next.customer_version)]:[]),
         ...(action==='confirm' && typeof b.referralId==='string' ? [acceptReferral(db,b.referralId,store.id,row.id,self.uid,next.customer_version)] : []),
         ...(birthdayWrite ? [
           db.prepare(
@@ -578,7 +596,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       if (!results[(form?1:0)+(capacity?1:0)+(allocationGuard?1:0)]!.meta.changes)
         return liffBookingJson(c, { success: false, error: 'version_conflict' }, 409);
       const saved=await db.prepare('SELECT *,NULL seat_type,(SELECT name FROM rt_menu_items WHERE id=rt_reservations.course_id) course_name FROM rt_reservations WHERE id=?').bind(next.id).first<CustomerReservationRow>();
-      await finish(c,store);
+      await finish(c,store,{reservationId:next.id,action});
       return liffBookingJson(c, { success: true, data: customerBooking({...saved!,seat_type:seatType}) });
     },
   );
