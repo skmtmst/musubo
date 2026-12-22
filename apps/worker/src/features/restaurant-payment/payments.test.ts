@@ -9,6 +9,7 @@ const env={DEPLOY_ENV:'staging',RESTAURANT_TEST_ENABLED:'true',BOOKING_STRIPE_TE
 const root='/api/restaurant-test/payments';
 const policy={kind:'percent',value:30,conditions:{minPeople:null,weekdays:null,timeBand:null},cancellation:{enabled:true,version:1,tiers:[{beforeHours:24,percent:0},{beforeHours:0,percent:50}],noShowPercent:100}};
 let f:ReturnType<typeof gapFixture>;
+let eventCreatedAt:number;
 const app=(bindings=env,staff=gapOwner,impersonation=false)=>gapApp(f,[restaurantPayments,bookingStripeWebhook],staff,impersonation,bindings);
 const call=(path:string,body?:unknown,key='request',method='POST')=>gapCall(app(),root+path+'?account_id=a',method,body,key);
 const read=()=>f.raw.prepare('SELECT * FROM restaurant_reservation_payments').get() as {id:string;status:string;version:number;checkout_id:string;payment_intent_id:string;refunded_amount:number};
@@ -17,10 +18,12 @@ async function paid(event='evt_paid',change:Record<string,unknown>={},type='chec
  const p=read(),o=f.raw.prepare("SELECT * FROM booking_stripe_test_operations WHERE target_id=? AND kind='checkout'").get(p.id) as {id:string;request_json:string};
  const s=JSON.parse(o.request_json);
  const object={id:p.checkout_id,object:'checkout.session',livemode:false,mode:'payment',status:'complete',payment_status:'paid',customer:s.customer,amount_total:2520,currency:'jpy',payment_intent:'pi_paid',...change};
- const t=Math.floor(Date.now()/1000),raw=JSON.stringify({id:event,account:'acct_fixture',api_version:'2024-06-20',created:t,type,livemode:false,data:{object}});
+ const t=Math.floor(Date.now()/1000),raw=JSON.stringify({id:event,account:'acct_fixture',api_version:'2024-06-20',created:eventCreatedAt,type,livemode:false,data:{object}});
  return app().request('/api/booking/stripe-test/webhook',{method:'POST',body:raw,headers:{'stripe-signature':`t=${t},v1=${createHmac('sha256','whsec_fixture').update(t+'.'+raw).digest('hex')}`}});
 }
 beforeEach(()=>{
+ // 通知本文の作成時刻は固定し、署名の時刻だけを送信ごとに作る。
+ eventCreatedAt=Math.floor(Date.now()/1000);
  f=gapFixture();f.raw.exec("UPDATE tenants SET feature_packs='[\"restaurant\"]' WHERE id='t'");
  f.raw.exec(`INSERT INTO rt_organizations(id,account_id,name) VALUES('org','a','店');
  INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','店','s','a');
@@ -44,6 +47,7 @@ it('8400円の30%は2520円。入金確認で席を確定し、重複受信は�
  expect(f.raw.prepare("SELECT status FROM rt_reservations WHERE id='res'").get()).toEqual({status:'pending'});
  expect(()=>f.raw.exec("UPDATE rt_reservations SET status='confirmed' WHERE id='res'")).toThrow('restaurant_payment_operation_required');
  expect((await paid()).status).toBe(200);expect((await paid()).status).toBe(200);
+ expect((await paid('evt_paid',{amount_total:2521})).status).toBe(409);
  expect(read().status).toBe('paid');expect(f.raw.prepare("SELECT status FROM rt_reservations WHERE id='res'").get()).toEqual({status:'confirmed'});
  expect(fetch).toHaveBeenCalledTimes(2);
 });
