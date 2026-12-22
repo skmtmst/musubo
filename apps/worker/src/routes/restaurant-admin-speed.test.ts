@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as backgroundService from '../services/restaurant-background.js';
+import * as attendanceService from '../services/restaurant-attendance.js';
+import * as stampService from '../services/visit-stamps.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
@@ -43,6 +45,14 @@ const fullWorker=process.env.RESTAURANT_SPEED_FULL_WORKER ? (await import('../in
 type Env = import('../index.js').Env;
 
 const phases=new AsyncLocalStorage<'foreground'|'background'>();
+const stages=new AsyncLocalStorage<'save'|'stamp'>();
+const stageMs:Record<string,number>={};
+const setAttendance=attendanceService.setRestaurantAttendance,processStamps=stampService.processVisitStampQueue;
+async function timedStage<T>(name:'save'|'stamp',work:()=>Promise<T>):Promise<T> {
+  if(phases.getStore()==='background')return work();
+  const started=performance.now();
+  try{return await stages.run(name,work);}finally{stageMs[name]=(stageMs[name]??0)+performance.now()-started;}
+}
 const dispatch=backgroundService.restaurantBackground;
 let testDb: SqliteD1;
 let env: Env['Bindings'];
@@ -77,6 +87,8 @@ beforeEach(() => {
     { id: 'account-2', name: '店舗A', is_active: 1, channel_access_token: 'token-2' },
   ];
   vi.spyOn(backgroundService,'restaurantBackground').mockImplementation((c,work)=>dispatch(c,()=>phases.run('background',work)));
+  vi.spyOn(attendanceService,'setRestaurantAttendance').mockImplementation((...args)=>timedStage('save',()=>setAttendance(...args)));
+  vi.spyOn(stampService,'processVisitStampQueue').mockImplementation((...args)=>timedStage('stamp',()=>processStamps(...args)));
   background.length = 0;
   testDb = createTestD1({ loginPolicy: 'off' });
   testDb.raw.prepare(`UPDATE tenants SET feature_packs = '["restaurant"]' WHERE id = '00000000-0000-4000-8000-000000000001'`).run();
@@ -129,13 +141,15 @@ async function seed() {
 
 async function measure(operation:string,method:string,path:string,body:unknown,status=200) {
   for(let n=0;n<background.length;n++)await background[n];
-  const calls:Array<{phase:string;sql:string;method:string}>=[];
-  const counter=countRestaurantAdminD1Calls(testDb.db,Number(process.env.ADMIN_SPEED_LATENCY_MS??1),(sql,method)=>{calls.push({phase:phases.getStore()??'foreground',sql,method})}); env.DB=counter.db;
+  for(const name of Object.keys(stageMs))delete stageMs[name];
+  const calls:Array<{phase:string;stage:string;sql:string;method:string}>=[];
+  const counter=countRestaurantAdminD1Calls(testDb.db,Number(process.env.ADMIN_SPEED_LATENCY_MS??1),(sql,method)=>{calls.push({phase:phases.getStore()??'foreground',stage:stages.getStore()??'other',sql,method})}); env.DB=counter.db;
   const start=performance.now();
   const res=await requestAs(path+'?account_id=account-1','owner-key',method,body);
   const elapsed=performance.now()-start;
   const foreground=calls.filter(call=>call.phase==='foreground').length;
-  measurements.push({operation,foreground,atResponse:counter.count,elapsedMs:elapsed,goalMet:elapsed<=2000&&foreground<=30,calls});
+  measurements.push({operation,foreground,atResponse:counter.count,elapsedMs:elapsed,goalMet:elapsed<=2000&&foreground<=30,
+    stages:Object.fromEntries(['save','stamp','other'].map(stage=>[stage,{calls:calls.filter(call=>call.phase==='foreground'&&call.stage===stage).length,ms:stage==='other'?Math.max(0,elapsed-(stageMs.save??0)-(stageMs.stamp??0)):stageMs[stage]??0}])),calls});
   expect(res.status,await res.clone().text()).toBe(status);
   // 押印の結果を優先し、来店の2秒未達は実測内訳として報告する承認済みの残件。
   // 応答後の処理と混ぜず、到達した同期往復数そのものを回帰の上限にする。
