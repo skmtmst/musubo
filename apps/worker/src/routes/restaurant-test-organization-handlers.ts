@@ -1,3 +1,4 @@
+import { restaurantWriteFollowups } from '../services/restaurant-write-followups.js';
 import { reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
@@ -33,6 +34,8 @@ import type { Context, Next } from 'hono';
 export const use__api_restaurant_test__1 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
  await next();
  if(!['POST','PUT','PATCH','DELETE'].includes(c.req.method)||!c.res.ok||c.req.path.endsWith('/closures/preview'))return;
+ const mutationStore=c.get('restaurantMutationStore');
+ if(mutationStore){await restaurantWriteFollowups(c.env,mutationStore,c.get('restaurantInventoryInsert')?.reservationId,!c.get('restaurantPastAccess'));return;}
  await processVisitStampQueue(c.env);
  try{await processRestaurantEvents(c.env);await processScenarioSourceJobs(c.env);}catch{logger.error("restaurant_test_organization.dispatch_events_failed");}
  const organization=await organizationFor(c);if(!organization)return;
@@ -49,7 +52,7 @@ export const onError_route_2 = (error: Error, c: Context<Env>) => {
   throw error;
 };
 
-export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.get('restaurantPastAccess')&&!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
+export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.get('restaurantMutationStore')&&!c.get('restaurantPastAccess')&&!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
 
 export const use__api_restaurant_test__4 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
   // Google の各ルートは専用の旗・ログイン・統括・アカウントの guard で守る。

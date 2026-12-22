@@ -1,3 +1,4 @@
+import { clearUnusedInventoryRuleQueue } from './restaurant-inventory-empty.js';
 import { saveInventoryCloseTasks, type InventoryCloseTaskInput, type InventoryTaskSource } from './restaurant-inventory-task-batch.js';
 import { getRestaurantInventoryRules } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
@@ -88,16 +89,33 @@ async function dispatchDirectBookingNotices(env:Env['Bindings'],storeId:string) 
 /** 判定は卓の占有席を使う。未配席の人数も差し引き、枠をまたぐ滞在も含む。 */
 export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:string,insertedReservationId?:string) {
  const db=dbFor(env,storeId);
- // 世代を読んでから起点の上限を読む。両者の応答順が逆転して新しい変更を消さない。
+ if(await clearUnusedInventoryRuleQueue(db,storeId))return;
+ // Keep the generation-before-cursor fence: newer changes must remain queued.
  const queue=await db.prepare('SELECT generation,cause FROM rt_inventory_rule_queue WHERE store_id=?').bind(storeId).first<{generation:number;cause:string}>();
- const [rule,sourceCursor,store,media] = await Promise.all([
-  getRestaurantInventoryRules(db,storeId),
-  db.prepare('SELECT MAX(id) AS id FROM rt_inventory_rule_source_events WHERE store_id=?').bind(storeId).first<{id:number|null}>(),
-  db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId).first<{timezone:string}>(),
-  db.prepare(`SELECT m.code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=l.store_id))
-    WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1`).bind(storeId).all<{code:string}>(),
- ]);
- if(!store)return;
+ const sourceCursor=await db.prepare('SELECT MAX(id) AS id FROM rt_inventory_rule_source_events WHERE store_id=?').bind(storeId).first<{id:number|null}>();
+ const snapshot=await db.prepare(`SELECT s.timezone,
+   (SELECT json_object('threshold',threshold,'stopLine',stop_line,'stopSameDay',stop_same_day,'notify',notify,'version',version)
+     FROM rt_inventory_rules WHERE store_id=s.id) AS rule_json,
+   (SELECT json_group_array(json_object('code',m.code)) FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id
+     AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001')
+       FROM rt_stores ms JOIN rt_organizations o ON o.id=ms.organization_id WHERE ms.id=l.store_id))
+     WHERE l.store_id=s.id AND l.close_on_booking=1 AND m.accepts_reservations=1) AS media_json,
+   (EXISTS(SELECT 1 FROM rt_channel_close_tasks WHERE store_id=s.id)
+     OR EXISTS(SELECT 1 FROM rt_reservation_close_tasks WHERE store_id=s.id)
+     OR EXISTS(SELECT 1 FROM rt_closure_close_tasks WHERE store_id=s.id)) AS has_tasks
+   FROM rt_stores s WHERE s.id=?`).bind(storeId)
+   .first<{timezone:string;rule_json:string|null;media_json:string;has_tasks:number}>();
+ if(!snapshot)return;
+ const store={timezone:snapshot.timezone};
+ const media={results:JSON.parse(snapshot.media_json) as Array<{code:string}>};
+ const rule=snapshot.rule_json?JSON.parse(snapshot.rule_json) as Awaited<ReturnType<typeof getRestaurantInventoryRules>>
+   : {storeId,threshold:2,stopLine:false,stopSameDay:false,notify:true,version:0};
+ // No medium and no existing task means no derived work, including reopen notices.
+ // Counts themselves were already committed by the reservation trigger.
+ if(!media.results.length&&!snapshot.has_tasks){
+   if(queue)await clearInventoryRuleQueue(db,storeId,queue.generation,sourceCursor?.id??0);
+   return;
+ }
  // 既存キューは最後の原因だけを保持する。複数変更に設定編集が混ざる場合は範囲を推測しない。
  const queuedReservation=queue?.cause.match(/^rt_reservations:(?:insert|update|delete):(.+)$/)?.[1]??null;
  // 手動作成のINSERTは食事情報の写しを作るトリガーでも更新され、必ず2世代進む。
@@ -149,10 +167,7 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
    SELECT json_extract(value,'$.id'),json_extract(value,'$.taskId'),json_extract(value,'$.generation'),json_extract(value,'$.membershipId'),json_extract(value,'$.retryKey')
    FROM json_each(?)`).bind(JSON.stringify(outbox)).run();
  // 古い回収が新しい予約の変更を消さない。
- if(queue)await db.batch([
-  db.prepare('DELETE FROM rt_inventory_rule_queue WHERE store_id=? AND generation=?').bind(storeId,queue.generation),
-  db.prepare('DELETE FROM rt_inventory_rule_source_events WHERE store_id=? AND id<=? AND NOT EXISTS(SELECT 1 FROM rt_inventory_rule_queue WHERE store_id=?)').bind(storeId,sourceCursor?.id??0,storeId),
- ]);
+ if(queue)await clearInventoryRuleQueue(db,storeId,queue.generation,sourceCursor?.id??0);
  await dispatchRestaurantInventoryNotices(env,storeId);
  await dispatchDirectBookingNotices(env,storeId);
  await dispatchClosureNotices(env,storeId);
@@ -226,4 +241,11 @@ async function dispatchClosureNotices(env:Env['Bindings'],storeId:string) {
   const dates=r.start_date===r.end_date?r.start_date:r.start_date+'〜'+r.end_date,time=r.all_day?'終日':r.start_time+'〜'+r.end_time;
   try {if(await sendAutomaticBookingLine(env,{accountId:r.line_account_id,to:r.line_uid,text:`${r.name} ${dates} ${time}（${kind}）: ${r.channel}の受付を${r.status==='reopen'?'もう開けてよい状態です。':'閉じてください。'}`,retryKey:r.retry_key,featureId:'restaurant_test'}))await db.prepare("UPDATE rt_closure_close_outbox SET sent_at=datetime('now') WHERE id=? AND lease_token=?").bind(r.id,token).run();}catch{/* 同じキーで次回再試行 */}
  }
+}
+
+async function clearInventoryRuleQueue(db:D1Database,storeId:string,generation:number,cursor:number) {
+ await db.batch([
+  db.prepare('DELETE FROM rt_inventory_rule_queue WHERE store_id=? AND generation=?').bind(storeId,generation),
+  db.prepare('DELETE FROM rt_inventory_rule_source_events WHERE store_id=? AND id<=? AND NOT EXISTS(SELECT 1 FROM rt_inventory_rule_queue WHERE store_id=?)').bind(storeId,cursor,storeId),
+ ]);
 }
