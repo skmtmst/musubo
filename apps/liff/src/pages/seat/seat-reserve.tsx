@@ -434,6 +434,13 @@ export default function SeatReserve() {
         setStartsAt(null);
         void fetchDay(store, date, guestCount, generation.current);
       }
+      // 店がランチ／ディナーの境目を変えた直後など：コースを席のみへ戻し、空き（枠の時間帯）とコースを読み直して選び直してもらう。
+      if ((e as { body?: { error?: string } }).body?.error === 'course_period_unavailable') {
+        courseRef.current = null;
+        setCourseId(null);
+        setCoursePeriod(undefined);
+        void fetchDay(store, date, guestCount, generation.current);
+      }
     } finally {
       if (!mutation.isCurrent(requestGeneration)) return;
       busyRef.current=false;
@@ -483,6 +490,14 @@ export default function SeatReserve() {
         try{const fresh=await restaurantBookingApi.link(token);if(mutation.isCurrent(requestGeneration))setStore(fresh.data);}catch{setError('予約フォームを読み直せませんでした。通信を確認して、もう一度お試しください');}
       }
       if ((e as { body?: { error?: string } }).body?.error === 'hold_expired') setExpired(true);
+      // 確定・変更でコースの時間帯が合わなくなった：コースの段へ戻して読み直す（新規の仮押さえは段を離れると返す）。
+      if ((e as { body?: { error?: string } }).body?.error === 'course_period_unavailable' && store) {
+        courseRef.current = null;
+        setCourseId(null);
+        setCoursePeriod(undefined);
+        setView('course');
+        if (target) void fetchDay(store, date, guestCount, generation.current);
+      }
     } finally {
       if (!mutation.isCurrent(requestGeneration)) return;
       busyRef.current=false;

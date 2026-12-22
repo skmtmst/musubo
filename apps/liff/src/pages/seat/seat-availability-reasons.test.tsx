@@ -134,6 +134,23 @@ describe('満席と言わない日・時刻に合うコース', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /ディナーのコース/ })).toBeTruthy());
     expect(screen.queryByRole('button', { name: /ランチのコース/ })).toBeNull();
   });
+  it('店が境目を変えた直後に仮押さえが 409（コースの時間帯）になったら、空きとコースを読み直して選び直してもらう（レビュー追加3）', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    await screen.findByRole('heading', { name: 'コースを選んでください' });
+    fireEvent.click(screen.getByRole('button', { name: /ディナーのコース/ }));
+    // 店が「ディナーの始まり」を20:00にした：19:00 はランチになる。
+    periodOf = (hm) => (hm < '20:00' ? 'lunch' : 'dinner');
+    vi.mocked(seat.hold).mockRejectedValueOnce(Object.assign(new Error('API 409'), { status: 409, body: { success: false, error: 'course_period_unavailable' } }));
+    const calls = vi.mocked(seat.availability).mock.calls.length;
+    fireEvent.click(await screen.findByRole('button', { name: 'このコースで進む' }));
+    await screen.findByText('このコースは選んだ時刻にはご用意していません。コースか時刻を選び直してください。');
+    await waitFor(() => expect(vi.mocked(seat.availability).mock.calls.length).toBeGreaterThan(calls));
+    await waitFor(() => expect(screen.getByRole('button', { name: /ランチのコース/ })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: /ディナーのコース/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /席のみ/ }).getAttribute('aria-pressed')).toBe('true');
+  });
   it('今日の受付を締めた日は「受付終了」と出し、満席・キャンセル待ちを出さない', async () => {
     answer = (date) => date === '2026-10-07' ? { slots: [], unavailableReason: 'cutoff' } : { slots: [slot(date, '19:00')] };
     open();
