@@ -29,7 +29,11 @@ vi.mock('../../lib/api.js', () => ({
     courses: vi.fn().mockResolvedValue({success:true,data:[]}),
     referrals: vi.fn().mockResolvedValue({success:true,data:[]}),
     referral: vi.fn(),
-    availability: vi.fn(),
+    availabilityWeek: vi.fn(async(storeId:string,dates:string[],guestCount:number,courseId?:string|null)=>{
+      const {restaurantBookingApi}=await import('../../lib/api.js');
+      const data=await Promise.all(dates.map(date=>restaurantBookingApi.availability(storeId,date,guestCount,courseId).then(r=>r.data).catch(error=>{if(error?.status===400)return null;return {error:'unavailable' as const};})));
+      return {success:true as const,data};
+    }), availability: vi.fn(),
     hold: vi.fn(),
     mine: vi.fn(),
     confirm: vi.fn(),
