@@ -20,10 +20,10 @@ test('coupon fields keep the shared gap and short numeric width; spacing and wid
   const browser = await connectGuardBrowser()
   try {
     const page = await browser.newPage()
-    await page.setContent('<section data-design-part="card"><h2 id="coupon-basics">基本設定</h2><div data-form-row="media-fields" style="display:grid;grid-template-columns:180px 1fr;gap:12px;width:700px"><div data-media-slot style="width:180px;height:100px"></div><input id="te-coupon-title"></div></section><section data-design-part="card"><h2 id="coupon-benefit">特典</h2><div data-form-row="compact" style="display:flex;gap:12px;width:700px"><div style="width:176px">種類</div><div style="width:176px">表示</div></div><span data-short style="display:block;width:128px"><input type="number" id="benefit" style="width:100%"></span></section>')
+    await page.setContent('<section data-design-part="card"><h2 id="coupon-basics">画像と特典</h2><div data-coupon-media-row style="display:grid;grid-template-columns:270px 1fr;gap:12px;width:700px"><div data-media-slot style="width:270px;height:100px"></div><div data-coupon-benefit><div data-form-row="compact" style="display:flex;gap:12px"><div style="width:176px">割引前</div><div style="width:176px">割引後</div></div><span data-short style="display:block;width:128px"><input type="number" id="benefit" style="width:100%"></span></div></div></section>')
     assert.deepEqual(await page.evaluate(scan), [])
     for (const [selector, property, fault, restored, kind] of [
-      ['[data-form-row="media-fields"]', 'gridTemplateColumns', '1fr 1fr', '180px 1fr', 'coupon-media-gap'],
+      ['[data-coupon-media-row]', 'gridTemplateColumns', '1fr 1fr', '270px 1fr', 'coupon-media-gap'],
       ['[data-form-row="compact"]', 'justifyContent', 'space-between', '', 'coupon-compact-gap'],
       ['[data-short]', 'width', '400px', '128px', 'coupon-number-wide'],
     ]) {
@@ -40,7 +40,7 @@ test('a shared numeric error stays below its compact row; moving it into a colum
  const browser=await connectGuardBrowser()
  try{
   const page=await browser.newPage()
-  await page.setContent('<section data-design-part="card"><h2 id="coupon-basics">基本設定</h2></section><section data-design-part="card"><h2 id="coupon-benefit">特典</h2><div data-form-row="compact" style="display:flex;gap:12px"><div id="first"><span data-short style="display:block;width:128px"><input type="number" style="width:100%"></span></div><div><span data-short style="display:block;width:128px"><input type="number" style="width:100%"></span></div></div><p role="alert" style="width:400px">割引後の金額を確認してください</p></section>')
+  await page.setContent('<section data-design-part="card"><h2 id="coupon-basics">画像と特典</h2><div data-form-row="compact" style="display:flex;gap:12px"><div id="first"><span data-short style="display:block;width:128px"><input type="number" style="width:100%"></span></div><div><span data-short style="display:block;width:128px"><input type="number" style="width:100%"></span></div></div><p role="alert" style="width:400px">割引後の金額を確認してください</p></section>')
   assert.deepEqual(await page.evaluate(scan),[])
   await page.evaluate(()=>document.querySelector('#first').append(document.querySelector('[role="alert"]')))
   assert.ok((await page.evaluate(scan)).some(f=>f.kind==='coupon-compact-gap'))
