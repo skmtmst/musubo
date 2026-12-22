@@ -21,6 +21,12 @@
   --booking-ink: var(--color-ink-secondary);
   --booking-border: transparent;
 }
+.surface[data-booking-state='cancelled'] {
+  --booking-bg: var(--color-shell);
+  --booking-ink: var(--color-ink-faint);
+  --booking-border: var(--color-ink-faint);
+  --booking-line: dashed;
+}
 .surface[data-booking-state='hold'] { --booking-line: dashed; --booking-border: var(--color-ink-faint); }
 .surface[data-booking-state='pending'] { --booking-line: dashed; --booking-border: var(--color-danger); --booking-stroke: 2px; }
 .surface[data-booking-state='no_show'] {

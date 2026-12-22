@@ -93,6 +93,17 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     expect(section.textContent).not.toContain('いま')
   })
 
+  it('来店中・退店済みの予約は「次の予約」に出さない（12/21 健太の点検 G10）', async () => {
+    today = [{ ...today[0], status: 'completed', arrived_at: at(0, 18), departed_at: at(0, 19) }, today[1], today[2]]
+    fixture.reservationsDay.mockResolvedValue({ data: { date: '', reservations: today } })
+    fixture.snapshot.mockResolvedValue({ success: true, data: snapshotOf({ reservations: today, reservationTotal: 3 }) })
+    render(<ReservationsPage />)
+    await screen.findByText('見本 141')
+    const section = screen.getByRole('heading', { name: '次の予約' }).closest('section')!
+    await waitFor(() => expect(section.textContent).toContain('見本 141'))
+    expect(section.textContent).not.toContain('見本 114')
+  })
+
   it('その日が臨時休業・貸切なら、帯と「休業日・貸切を見る」を出す（予約は取り消さない）', async () => {
     fixture.reservationsDay.mockResolvedValue({ data: { date: '', reservations: today, closures: [
       { id: 'cl-1', storeId: 'store-1', startDate: '2026-10-20', endDate: '2026-10-20', allDay: false, startTime: '18:00', endTime: '22:00', kind: 'private_event', memo: null, tableIds: ['pa', 't1'], createdBy: null, createdByName: null, createdAt: '', updatedAt: '', version: 1 },
