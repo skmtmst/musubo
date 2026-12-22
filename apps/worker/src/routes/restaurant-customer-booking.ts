@@ -362,7 +362,10 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         await finish(c, store);
         return liffBookingJson(c, { success: true, data: customerBooking(row) });
       }
-      const formSnapshot=action==='confirm'?await readRestaurantCustomerReservationForm(db,store.id,self.accountId):null;
+      const [formSnapshot]=await Promise.all([
+        action==='confirm'?readRestaurantCustomerReservationForm(db,store.id,self.accountId):Promise.resolve(null),
+        action==='confirm'?customerCourse(db,store.id,row.course_id):Promise.resolve(null),
+      ]);
       const form=formSnapshot?.form;
       if(form){
         if((b.expectedFormVersion??0)!==form.version)return liffBookingJson(c,{success:false,error:'reservation_form_changed'},409);

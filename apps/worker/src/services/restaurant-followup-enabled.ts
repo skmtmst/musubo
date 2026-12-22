@@ -9,7 +9,7 @@ export const restaurantFollowupEnabledRowsSql=`
    AND NOT EXISTS(SELECT 1 FROM rt_store_followup_targets ft WHERE ft.store_id=b.store_id AND ft.trigger=b.trigger AND ft.engine IN('reminder','automation'))`;
 
 /**
- * 来店フォローがその起点を「実際に送信中」か（2026-12-22 オーナー決定：送信中ならフォローだけ、
+ * 来店フォローがその起点を「実際に送信中」か（送信中ならフォローだけ、
  * そうでなければ決まった最低限の文を送る。2通にも0通にもしない）。
  * シナリオの行：承認済み・送信中の型で、その行がオン。
  * 別の送り方（reminder・automation）の行：対応表の active だけでは決めず、送る直前の門（readFollowupEngineGate）と
