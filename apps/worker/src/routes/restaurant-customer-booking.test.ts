@@ -561,7 +561,7 @@ describe('飲食4：コース・フォーム・系列店',()=>{
   savedAnswer(true);
   const definition=defaultRestaurantReservationForm();definition.fields.find(field=>field.id==='phone')!.required=true;
   await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition});
-  db.raw.exec("UPDATE friends SET real_name='保存回答以外',phone='09000000099' WHERE id='f1'; UPDATE forms SET layout='{}' WHERE id='form'");
+  db.raw.exec("UPDATE friends SET real_name='保存回答以外' WHERE id='f1'; UPDATE forms SET layout='{}' WHERE id='form'");
   const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key',customerName:'本文の別人',customerPhone:'09000000088'};
   expect((await request('/api/liff/restaurant/form-booking',body,'two')).status).toBe(404);
   const response=await request('/api/liff/restaurant/form-booking',body);
@@ -585,6 +585,32 @@ describe('飲食4：コース・フォーム・系列店',()=>{
   expect(await response.json()).toMatchObject({error:'reservation_form_changed'});
   expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE status='confirmed'").get()).toEqual({n:0});
   expect(db.raw.prepare('SELECT COUNT(*) n FROM form_submissions').get()).toEqual({n:1});
+ });
+ it('保存回答に店の必須連絡先がなければ、フォーム経由でも入力検査を省かない',async()=>{
+  savedAnswer();
+  const definition=defaultRestaurantReservationForm();definition.fields.find(field=>field.id==='phone')!.required=true;
+  await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition});
+  const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key'});
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({code:'invalid_reservation_answers'});
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE status='confirmed'").get()).toEqual({n:0});
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM form_submissions').get()).toEqual({n:1});
+ });
+ it('版の数字が同じでも、確定の読取後に店の設定が変われば回答からの確定を戻す',async()=>{
+  savedAnswer(true);
+  await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition:defaultRestaurantReservationForm()});
+  const original=reservationForms.readRestaurantCustomerReservationForm;
+  let reads=0;
+  vi.spyOn(reservationForms,'readRestaurantCustomerReservationForm').mockImplementation(async(...args)=>{
+    const snapshot=await original(...args);
+    if(++reads===2)db.raw.exec("UPDATE account_settings SET value=json_set(value,'$.data.title','別の題名') WHERE key='restaurant.reservation_form:store' AND line_account_id='a1'");
+    return snapshot;
+  });
+  const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key'});
+  expect(reads).toBe(2);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({error:'reservation_form_changed'});
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE status='confirmed'").get()).toEqual({n:0});
  });
  it('保存済みフォームの公開版から既存台帳へ予約。同時再試行で回答と予約を増やさず下書き変更を使わない',async()=>{
   savedAnswer();
