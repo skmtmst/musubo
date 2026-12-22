@@ -1,3 +1,4 @@
+- [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/0000-kenta-restaurant-scope-items.md)
 - [列車 12/21 の反映履歴](release-log/unreleased/615-kenta-train-1221.md)
 - [リッチメニューなどで見本URLを使えないようにする修正履歴](release-log/unreleased/605-kenta-richmenu-preview-url-1221.md)
 - [大きいデータでの速度点検の修正履歴](release-log/unreleased/609-kenta-scale-benchmark-fix-1221.md)
