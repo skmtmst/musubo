@@ -9,7 +9,7 @@ import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboar
 import scanEdgeInset from './edge-inset-browser.mjs'
 import scanLayoutDefects from './layout-defects-browser.mjs'
 import { scanLayoutOverflow } from './layout-overflow.mjs'
-import scanKpiBandGaps from './kpi-band-gap-browser.mjs'
+import scanKpiBandGaps, { scanFolderToolbarAlign } from './kpi-band-gap-browser.mjs'
 
 const routes = ['/tags', '/scenarios', '/broadcasts', '/reminders', '/auto-replies', '/form-submissions', '/contents', '/contents/vars', '/templates', '/rich-menus', '/webhooks', '/restaurant-test/reservations/waitlist']
 const baseUrl = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310'
@@ -133,6 +133,16 @@ for (const width of [1152, 1440]) for (const route of bandRoutes) test(`数の�
     await save(page, `kpi-band-${route.replace(/[^a-z0-9]+/gi, '-')}-${width}`, { route, width, bands })
     assert.ok(bands.length > 0, `${route} に数の帯がある`)
     assert.deepEqual(bands.filter(b => b.problems.length), [])
+    // 帯の直後は、左のフォルダの列の［〇〇を作る］と右の道具の段の先頭の上端をそろえる（フォルダの列が出る幅だけ）。
+    const align = await page.evaluate(scanFolderToolbarAlign)
+    if (align) assert.ok(Math.abs(align.diff) <= 1, `左右の上端がずれる: ${JSON.stringify(align)}`)
+    if (route === '/tags' && width === 1440) {
+      assert.ok(align, 'フォルダの列が出る幅で左右の上端を測る')
+      const shifted = await page.addStyleTag({ content: '[data-template-region="folders"]{padding-top:16px!important}' })
+      assert.ok(Math.abs((await page.evaluate(scanFolderToolbarAlign)).diff) > 1, '左のフォルダの列だけ4pxずらすと検出する')
+      await shifted.evaluate(el => el.remove())
+      assert.ok(Math.abs((await page.evaluate(scanFolderToolbarAlign)).diff) <= 1)
+    }
     if (route === '/tags') {
       // 帯の下の余白を0に戻す以前の構造では、表の白い面が帯の影と下の角を隠す。
       const fault = await page.addStyleTag({ content: '[data-template-region="stats"]{padding-bottom:0!important}' })

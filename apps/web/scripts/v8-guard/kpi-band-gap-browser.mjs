@@ -141,3 +141,23 @@ export default function scanKpiBandGaps(minGap = 12) {
   }
   return results
 }
+
+/**
+ * 帯の直後で、左のフォルダの列の先頭（［〇〇を作る］）と右の道具の段の先頭の部品の上端がそろっているか。
+ * フォルダの列が出ていない幅（畳んだ時）は null。
+ */
+export function scanFolderToolbarAlign() {
+  const shown = (el) => { const r = el?.getBoundingClientRect(); return r && r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden' }
+  const folders = document.querySelector('[data-template-region="folders"]')
+  const toolbar = document.querySelector('[data-template-region="toolbar"]')
+  if (!shown(folders) || !shown(toolbar)) return null
+  if (!folders.closest('[data-template-region="body"]')?.previousElementSibling?.matches('[data-template-region="stats"]')) return null
+  const first = [...folders.querySelectorAll('a, button')].find(shown)
+  // 右は道具の段の先頭の部品（検索・ボタン）。段の先頭に知らせが来る画面は、知らせが上の段になる別の並びなので比べない。
+  const control = [...toolbar.querySelectorAll('input, button, a, [role="combobox"]')].find(shown)
+  if (!first || !control) return null
+  const right = control.getBoundingClientRect().top
+  if ([...toolbar.querySelectorAll('[data-template-region="notice"], [role="note"], [role="status"], [data-design-part="notice"]')].some((n) => shown(n) && n.getBoundingClientRect().top <= right)) return null
+  const left = first.getBoundingClientRect().top
+  return { left: Math.round(left * 10) / 10, right: Math.round(right * 10) / 10, diff: Math.round((left - right) * 10) / 10 }
+}

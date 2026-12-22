@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { openPage } from './browser-env.mjs'
 import { mockFetch } from './mock-local.mjs'
-import scanKpiBandGaps from './kpi-band-gap-browser.mjs'
+import scanKpiBandGaps, { scanFolderToolbarAlign } from './kpi-band-gap-browser.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../../..')
@@ -47,6 +47,9 @@ async function worker() {
     try {
       page = await openPage(browser, { baseUrl, route, width, settleMs: 2000, stable: true, apiFetch: mockFetch })
       const bands = await page.evaluate(scanKpiBandGaps, 12)
+      const align = await page.evaluate(scanFolderToolbarAlign)
+      if (align && Math.abs(align.diff) > 1 && bands[0]) bands[0].problems.push(`左のフォルダの列と右の道具の段の上端が ${align.diff}px ずれ`)
+      if (align && bands[0]) bands[0].align = align
       if (bands.length) {
         results.push({ route, width, bands })
         if (shots && bands.some((b) => b.problems.length)) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${route.replace(/[^a-z0-9]+/gi, '_')}-${width}.png`) }) }
