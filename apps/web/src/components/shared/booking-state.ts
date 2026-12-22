@@ -1,16 +1,18 @@
 import type { ReservationBoardEntry } from '@line-crm/shared'
 
-export type BookingState = 'confirmed' | 'active' | 'completed' | 'hold' | 'pending' | 'attention' | 'no_show' | 'warning' | 'closed'
+export type BookingState = 'confirmed' | 'active' | 'completed' | 'cancelled' | 'hold' | 'pending' | 'attention' | 'no_show' | 'warning' | 'closed'
 
 export const bookingStateLabels: Record<BookingState, string> = {
-  confirmed: '確定', active: '来店中・進行中', completed: '終了・来店済み',
+  confirmed: '確定', active: '来店中・進行中', completed: '終了・来店済み', cancelled: '取消',
   hold: '仮押さえ', pending: '要対応（承認待ち）', attention: '重なり・受付数超過', no_show: '無断キャンセル', warning: '注意', closed: '休み',
 }
 
 /** 経路や現在時刻から来店を推測せず、記録された状態を表示する。 */
 export function reservationBookingState(entry: Pick<ReservationBoardEntry, 'status' | 'holdExpiresAt' | 'arrivedAt' | 'departedAt'>): BookingState {
   if (entry.status === 'no_show') return 'no_show'
-  if (entry.departedAt || ['completed', 'done', 'cancelled', 'rejected', 'expired'].includes(entry.status)) return 'completed'
+  // 取消の予約は、退店済み（終了）と見た目を分ける。
+  if (['cancelled', 'rejected', 'expired'].includes(entry.status)) return 'cancelled'
+  if (entry.departedAt || ['completed', 'done'].includes(entry.status)) return 'completed'
   if (entry.holdExpiresAt) return 'hold'
   if (['requested', 'pending'].includes(entry.status)) return 'pending'
   if (entry.arrivedAt || ['seated', 'visited', 'active', 'in_progress'].includes(entry.status)) return 'active'

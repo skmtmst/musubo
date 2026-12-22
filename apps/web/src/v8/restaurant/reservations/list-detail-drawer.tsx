@@ -90,7 +90,7 @@ export default function ReservationListDetailDrawer({
   onCancel: (id: string) => void
   onRestore: (id: string) => void | Promise<unknown>
   onEdit: (id: string) => void
-  onAttendance?: (id: string, action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?: { checkoutAmount: number; requestId: string }) => unknown
+  onAttendance?: (id: string, action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?: { checkoutAmount?: number; requestId: string }) => unknown
   onReload?: () => void | Promise<unknown>
   operationScope?: object
 }) {
@@ -144,7 +144,7 @@ export default function ReservationListDetailDrawer({
     return () => { active.current = false }
   }, [])
 
-  const performAttendance = async (action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?: { checkoutAmount: number; requestId: string }) => {
+  const performAttendance = async (action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?: { checkoutAmount?: number; requestId: string }) => {
     if (!onAttendance || !canWrite || busy || waitingForReload || working.current || !active.current || currentScope.current !== scope) return
     const sequence = ++attempt.current
     const current = () => active.current && currentScope.current === scope && attempt.current === sequence

@@ -66,7 +66,7 @@ function historyText(history: History): string {
 }
 
 export default function ReservationDetailDialog({ reservation, accountId, tables, courses, busy, canWrite, onClose, onCancel, onRestore, onEdit, onAttendance, onReload, operationScope, inline = false }: {
-  onAttendance?:(id:string,action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show',checkout?:{checkoutAmount:number;requestId:string})=>unknown
+  onAttendance?:(id:string,action:'visited'|'depart'|'undo_departure'|'undo_visit'|'no_show',checkout?:{checkoutAmount?:number;requestId:string})=>unknown
   onReload?: () => void | Promise<unknown>
   operationScope?: object
   inline?: boolean
@@ -120,7 +120,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     }
     return res
   }
-  const performAttendance = async (action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount:number;requestId:string}) => {
+  const performAttendance = async (action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show', checkout?:{checkoutAmount?:number;requestId:string}) => {
     if (!onAttendance || !canWrite || busy || waitingForReload || working.current || !active.current || currentScope.current !== scope) return
     const sequence = ++attempt.current
     const current = () => active.current && currentScope.current === scope && attempt.current === sequence

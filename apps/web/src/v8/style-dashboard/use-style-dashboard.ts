@@ -372,7 +372,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   const checkoutRow=checkoutTarget?.scope===scope&&rowWrite?checkoutTarget.row:null
   const openCheckout=(row:StyleRow)=>{if(canWriteRef.current&&currentScope.current===scope&&!busy)setCheckoutTarget({row,scope,version:version(row)})}
   const closeCheckout=()=>setCheckoutTarget(null)
-  const saveCheckout=async(checkoutAmount:number,requestId:string)=>{
+  const saveCheckout=async(checkoutAmount:number|undefined,requestId:string)=>{
     if(!canWriteRef.current||!checkoutTarget||checkoutTarget.scope!==currentScope.current)throw new ApiError(409,'最新の予約を読み直してください。')
     const target=checkoutTarget
     setBusy(target.row.id)

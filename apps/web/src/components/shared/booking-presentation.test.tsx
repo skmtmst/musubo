@@ -56,7 +56,9 @@ it('月の札にも同じ来店状態を渡し、詳細を開く', () => {
 it('凡例は同じ状態の面を使い、塗りと枠に文字の説明を付ける', () => {
   render(<BookingLegend />)
   const list = screen.getByRole('list', { name: '予約の状態' })
-  expect(within(list).getAllByRole('listitem')).toHaveLength(9)
+  expect(within(list).getAllByRole('listitem')).toHaveLength(10)
+  // 取消は退店済み（終了）と分けて出す。
+  expect(list.textContent).toContain('取消')
   expect(list.querySelector('[data-booking-state="active"]')?.getAttribute('aria-hidden')).toBe('true')
   expect(list.textContent).toContain('要対応（承認待ち）')
   expect(list.textContent).toContain('仮押さえ')
