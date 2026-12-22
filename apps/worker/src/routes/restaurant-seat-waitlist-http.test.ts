@@ -483,6 +483,17 @@ describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現
     expect(cardSender).toHaveBeenCalledTimes(1);
   });
 
+  test('旧型のフォローの仕事があとの時刻に予定されている間は、見回りは決まった案内を送らずフォローに任せる', async () => {
+    await seedFullSlotWithLineWaiter();
+    testDb.raw.exec("UPDATE rt_store_followup_step_bindings SET offset_minutes=10 WHERE store_id='store-s' AND trigger='waitlist_invited'");
+    await approveFollowup();
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(testDb.raw.prepare("SELECT status FROM scenario_source_jobs WHERE source_kind='restaurant_waitlist'").all()).toEqual([{ status: 'pending' }]);
+    await processBookingWaitlists(env, 'account-9', 'store-s');
+    expect(cardSender).not.toHaveBeenCalled();
+    expect(commonSender).not.toHaveBeenCalled();
+  });
+
   test('来店フォローは承認済みでも「キャンセル待ちの案内」の行がオフなら、決まった案内を1通送る', async () => {
     await seedFullSlotWithLineWaiter();
     // 行を変えると承認が外れる（DB の仕組み）ので、行をオフにしてから承認する。

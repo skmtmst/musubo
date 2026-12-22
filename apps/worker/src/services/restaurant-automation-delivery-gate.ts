@@ -48,7 +48,7 @@ export async function readRestaurantAutomationDeliveryGate(db: D1Database, runId
     if(value!==approval.snapshot.contentHash)return {allowed:false,reason:'restaurant_followup_approval_changed'};
   }
   const source=await readRestaurantAutomationSource(db,{eventType:run.trigger_type,eventId:run.source_event_id,
-    lineAccountId:run.line_account_id,friendId:run.friend_id,now,strict:approval.managed});
+    lineAccountId:run.line_account_id,friendId:run.friend_id,now,strict:approval.managed,runId});
   if(!source.allowed)return {allowed:false,reason:'restaurant_source_changed'};
   if(approval.managed&&(!source.restaurant||source.context.store_id!==approval.storeId))return {allowed:false,reason:'restaurant_source_changed'};
   const guards=[...(approval.managed?[approval.guard]:[]),...(source.restaurant?[source.guard]:[])];

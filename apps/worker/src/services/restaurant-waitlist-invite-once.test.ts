@@ -25,8 +25,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); t.raw.close(); });
 
-async function followup(sending = true) {
-  const actions = [{ id: 'send', type: 'send_message', params: { content: 'フォローの案内 {{var.store_name}}' }, onFailure: 'stop' }];
+async function followup(sending = true, bubbles = 1, waitMinutes = 0) {
+  // 来店フォローの「キャンセル待ちの案内」は、予約・見送りの入口を2つ目の吹き出しとして足す（message-1・message-2）。
+  const actions: Array<Record<string, unknown>> = waitMinutes ? [{ id: 'wait', type: 'wait', params: { durationMinutes: waitMinutes }, onFailure: 'stop' }] : [];
+  actions.push(...Array.from({ length: bubbles }, (_, i) => ({ id: `message-${i + 1}`, type: 'send_message', params: { content: i === 0 ? 'フォローの案内 {{var.store_name}}' : '予約の入口 {{var.store_name}}' }, onFailure: 'stop' })));
   t.raw.exec("INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('auto','a','空きの案内','active')");
   t.raw.prepare("INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) VALUES('v','auto',1,'published','restaurant.waitlist.invited',?)").run(JSON.stringify(actions));
   t.raw.exec("UPDATE automation_definitions SET current_published_version_id='v' WHERE id='auto'");
@@ -121,4 +123,65 @@ it.each([
     expect(standardSend).toHaveBeenCalledTimes(1);
     expect(notified()).toBe(1);
   }
+});
+
+it('吹き出しが2つの案内は、フォローの1回の実行で2つ目（予約の入口）まで届き、決まった案内は重ねない', async () => {
+  await followup(true, 2);invite();
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(lineFetch).toHaveBeenCalledTimes(2);
+  expect(String(lineFetch.mock.calls[1]?.[1] && (lineFetch.mock.calls[1][1] as RequestInit).body)).toContain('予約の入口');
+  expect(t.raw.prepare("SELECT status FROM automation_runs").all()).toEqual([{ status: 'success' }]);
+  expect(notified()).toBe(1);
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).not.toHaveBeenCalled();
+  expect(lineFetch).toHaveBeenCalledTimes(2);
+});
+
+it('別の実行は、同じ招待へ1通目を送った実行がいても重ねて送らない（つかみは実行ごと）', async () => {
+  await followup(true, 2);invite();
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(lineFetch).toHaveBeenCalledTimes(2);
+  const push = await runFollowup();
+  expect(push).not.toHaveBeenCalled();
+});
+
+it('フォローが止まっている間に出来事の処理が済み、そのあと送信中になっても、決まった案内を1通送る（0通にしない）', async () => {
+  await followup(false);invite();
+  const { processRestaurantEvents } = await import('./restaurant-events.js');
+  await processRestaurantEvents(env(), 'store');
+  expect(t.raw.prepare("SELECT count(*) n FROM rt_reservation_event_receipts WHERE status<>'succeeded'").get()).toEqual({ n: 0 });
+  expect(notified()).toBe(0);
+  t.raw.exec("UPDATE rt_approval_requests SET status='approved';UPDATE rt_store_followup_targets SET sending_status='active'");
+  expect(await isRestaurantFollowupSending(t.db, 'store', 'waitlist_invited')).toBe(true);
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).toHaveBeenCalledTimes(1);
+  expect(lineFetch).not.toHaveBeenCalled();
+  expect(notified()).toBe(1);
+});
+
+it('フォローの実行が待ちの途中（あとで送る）なら、見回りは決まった案内を送らずフォローに任せる', async () => {
+  await followup(true, 1, 5);invite();
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(t.raw.prepare("SELECT status FROM automation_runs").all()).toEqual([{ status: 'waiting' }]);
+  expect(standardSend).not.toHaveBeenCalled();
+  expect(lineFetch).not.toHaveBeenCalled();
+});
+
+it('出来事のフォローの受け取りがまだ終わっていない（ほかの処理が持っている）間は、見回りは決まった案内を送らない', async () => {
+  await followup(true);invite();
+  t.raw.prepare("UPDATE rt_reservation_event_receipts SET status='running',lease_until=?,lease_owner='other'").run(new Date(Date.now() + 300_000).toISOString());
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).not.toHaveBeenCalled();
+  expect(lineFetch).not.toHaveBeenCalled();
+});
+
+it('2つ目の吹き出しだけ LINE に断られても、1つ目は届いているので決まった案内を重ねない（2通にしない）', async () => {
+  await followup(true, 2);invite();
+  let calls = 0;
+  const push = await runFollowup(vi.fn(async () => { calls += 1; if (calls === 2) throw Object.assign(new Error('LINE API error: 400'), { status: 400 }); return {}; }));
+  expect(push).toHaveBeenCalledTimes(2);
+  expect(notified()).toBe(1);
+  t.raw.exec("UPDATE rt_store_followup_targets SET enabled=0");
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).not.toHaveBeenCalled();
 });

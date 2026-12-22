@@ -14,10 +14,13 @@ export type RestaurantAutomationSource = { restaurant: false; allowed: true } | 
  * か、決まった案内が送る途中（notification_claim_until）の招待には、フォローから重ねて送らない。binds は now 1つ。
  */
 export const unsentWaitlistSql=`w.notified_at IS NULL AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?))`;
+/** 同じ実行の後の吹き出し（2つ目の予約の入口など）は、1つ目を送ってつかんだ実行なら通す。binds は now・runId・runId。 */
+export const sentByThisRunSql=`EXISTS(SELECT 1 FROM automation_run_steps s WHERE ? IS NOT NULL AND s.automation_run_id=? AND s.action_type='send_message' AND s.status='success')`;
+const waitlistSendableSql=`((${unsentWaitlistSql}) OR ${sentByThisRunSql})`;
 
 /** ルールのきっかけと保存済みの出来事を照合し、待機後の取消・訂正を見逃さない。 */
 export async function readRestaurantAutomationSource(db: D1Database, input: {
-  eventType: string; eventId: string; lineAccountId: string; friendId: string | null; now: string; strict?:boolean;
+  eventType: string; eventId: string; lineAccountId: string; friendId: string | null; now: string; strict?:boolean; runId?:string;
 }): Promise<RestaurantAutomationSource> {
   const strict=input.strict!==false;
   if (!input.eventType.startsWith('restaurant.')) return {restaurant:false,allowed:true};
@@ -39,17 +42,17 @@ export async function readRestaurantAutomationSource(db: D1Database, input: {
       JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=w.line_uid
       WHERE w.id=? AND w.store_id=? AND s.line_account_id=? AND f.id=? ${strict?"AND s.status='active'":''}
       AND f.is_following=1 AND f.is_hidden=0 AND w.status='invited'
-      AND w.notification_retry_key=? AND julianday(w.hold_expires_at)>julianday(?) AND ${unsentWaitlistSql}
+      AND w.notification_retry_key=? AND julianday(w.hold_expires_at)>julianday(?) AND ${waitlistSendableSql}
       ${strict?'AND w.starts_at=? AND w.hold_expires_at=?':''}`)
-      .bind(waitlistId,event.store_id,input.lineAccountId,input.friendId,event.request_id,input.now,input.now,...(strict?[startsAt,holdExpiresAt]:[])).first<RestaurantBookingContext>();
+      .bind(waitlistId,event.store_id,input.lineAccountId,input.friendId,event.request_id,input.now,input.now,input.runId??null,input.runId??null,...(strict?[startsAt,holdExpiresAt]:[])).first<RestaurantBookingContext>();
     if (!context) return {restaurant:true,allowed:false};
     return {restaurant:true,allowed:true,context,waitlistId,guard:{
       sql:`${eventSql} AND EXISTS(SELECT 1 FROM rt_seat_waitlist w JOIN rt_stores s ON s.id=w.store_id
         JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=w.line_uid
         WHERE w.id=? AND w.store_id=? AND s.line_account_id=? AND f.id=? ${strict?"AND s.status='active'":''}
         AND f.is_following=1 AND f.is_hidden=0 AND w.status='invited' AND w.notification_retry_key=?
-        AND julianday(w.hold_expires_at)>julianday(?) AND ${unsentWaitlistSql} ${strict?'AND w.hold_expires_at=? AND w.starts_at=? AND w.ends_at=? AND w.guest_count=?':''})`,
-      binds:[...eventBinds,waitlistId,event.store_id,input.lineAccountId,input.friendId,event.request_id,input.now,input.now,...(strict?[holdExpiresAt,context.starts_at,context.ends_at,context.guest_count]:[])],
+        AND julianday(w.hold_expires_at)>julianday(?) AND ${waitlistSendableSql} ${strict?'AND w.hold_expires_at=? AND w.starts_at=? AND w.ends_at=? AND w.guest_count=?':''})`,
+      binds:[...eventBinds,waitlistId,event.store_id,input.lineAccountId,input.friendId,event.request_id,input.now,input.now,input.runId??null,input.runId??null,...(strict?[holdExpiresAt,context.starts_at,context.ends_at,context.guest_count]:[])],
     }};
   }
   if (!event.reservation_id) return {restaurant:true,allowed:false};
