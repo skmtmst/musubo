@@ -222,6 +222,7 @@ export type StyleDashboardSidebar = {
     friendId: string | null;
     startsAt: string;
     allergy: string | null;
+    allergenOverlap?: string[];
     anniversary: boolean;
     noShowHistory: boolean;
   }>;

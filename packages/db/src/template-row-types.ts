@@ -1,6 +1,10 @@
 // テンプレート管理クエリヘルパー
 
 export interface TemplateRow {
+  sender_id?: string | null;
+  sender_snapshot_json?: string | null;
+  draft_sender_id?: string | null;
+  draft_sender_snapshot_json?: string | null;
   id: string;
   confirmation_revision: number;
   name: string;

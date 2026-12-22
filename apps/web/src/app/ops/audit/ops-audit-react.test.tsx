@@ -87,12 +87,21 @@ describe('日付範囲の折返し（R158）', () => {
     expect(button.textContent).toBe('代理ログイン（書き込み）')
     expect(button.title).toBe('代理ログイン（書き込み）')
   })
-  it.each([true, false])('運営メンバーの閲覧のみ=%s に応じて記録のコピーを出し分ける', async (value) => {
+  it.each([true, false])('運営メンバーの閲覧のみ=%s に応じて記録のコピーを権限で制御する', async (value) => {
     readOnly = value
     await act(async () => { root.render(<OpsAuditPage />) })
     await flush()
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-part="row-name"]')!.click() })
-    expect(document.querySelector('[aria-label="この記録をコピー"]') !== null).toBe(!value)
+    const copy = document.querySelector<HTMLButtonElement>('[aria-label="この記録をコピー"]')
+    expect(copy).not.toBeNull()
+    expect(copy!.getAttribute('aria-disabled')).toBe(value ? 'true' : null)
+    const writeText = vi.fn()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await act(async () => { copy!.focus(); copy!.click() })
+    if (value) {
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('運営の管理者')
+      expect(writeText).not.toHaveBeenCalled()
+    } else expect(writeText).toHaveBeenCalledOnce()
   })
   it('理由の全文にIPと公開範囲を添え、脚注で全件数と表示範囲を確認できる', async () => {
     await act(async () => { root.render(<OpsAuditPage />) })

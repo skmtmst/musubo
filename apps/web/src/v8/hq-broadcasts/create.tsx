@@ -60,7 +60,7 @@ import { useStaffRole } from '@/lib/staff-role';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import RowMenu from './row-menu';
-import { ASSET_KIND, STORE_INSERT_CHIPS, type HqKind, jpDateTime, preflightBadge, previewText, runPeople, sendTotals, splitPreflightRows, toApiContent } from './model';
+import { ASSET_KIND, STORE_INSERT_CHIPS, type HqKind, jpDateTime, preflightStatusView, previewText, runPeople, sendTotals, splitPreflightRows, toApiContent } from './model';
 import { HQ_KIND_LABEL, bubbleFromTemplate, emptyContent, fromApiBubble, hqBubbleProblem, previewBubbleOf, bubbleFromHostContent, hostContentOfBubble, templateContentOfBubble, hqBubbleSummary, notYetText, toApiBubble } from './bubbles';
 import HqTemplatePicker from './template-picker';
 import HqBroadcastSourcePicker, { broadcastPickerItem } from './source-picker';
@@ -1161,14 +1161,14 @@ export default function HqBroadcastCreate() {
                       </thead>
                       <tbody>
                         {shown.map((p) => {
-                          const badge = preflightBadge(p, body)
+                          const statusView = preflightStatusView(p, body)
                           const go = !p.excluded && p.blockedReasons.length === 0
                           return (
                             <Tr key={p.accountId} className={styles.row}>
                               <Td className={styles.colStore}><span className={styles.store} title={p.accountName}>{p.accountName}</span></Td>
                               <Td className={styles.colPeople}><span className={styles.num}>{p.audienceCount === null ? emptyValue('unknown') : `${formatNumber(p.audienceCount)}人`}</span></Td>
                               <Td className={styles.colQuota}><span className={styles.sub}>{p.remaining === null ? emptyValue('unknown') : `${formatNumber(p.remaining)}通`}</span></Td>
-                              <Td className={styles.colCheck}><StatusBadge tone={badge.tone} title={p.blockedReasons.join('・') || undefined}>{badge.label}</StatusBadge></Td>
+                              <Td className={styles.colCheck}><StatusBadge tone={statusView.tone} title={p.blockedReasons.join('・') || undefined}>{statusView.label}</StatusBadge></Td>
                               <Td className={styles.colSend}><StatusBadge tone={go ? 'success' : 'neutral'}>{go ? '送る' : '外す'}</StatusBadge></Td>
                               <Td className={styles.colMenu}>
                                 <RowMenu

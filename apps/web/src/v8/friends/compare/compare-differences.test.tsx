@@ -67,3 +67,8 @@ it('未知の項目名と判定状態を受け取っても比較画面と履歴�
   fireEvent.click(screen.getByRole('button', { name: 'あとで決める（保留）' }))
   expect(screen.getAllByText(/状態を確認できません・担当/)).toHaveLength(4)
 })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

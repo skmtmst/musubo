@@ -266,3 +266,22 @@ describe('手動公開のroute冪等性（実LINE相当）', () => {
     expect(defaultCalls).toEqual(['new-1', 'new-1']);
   });
 });
+
+it.each(['https://worker.test/api/hq/media/synthetic/content', 'https://worker.test/images/hq-media-published/synthetic.png'])(
+  'ボタンの行き先を検査してからLINE公開する: %s', async uri => {
+    vi.clearAllMocks();
+    requests = new Map(); shells = new Map(); menus = new Map(); aliases = []; defaultCalls = []; createCalls = [];
+    rejectJournalOnce = false; rejectDefaultOnce = false;
+    setupDb();
+    vi.stubGlobal('fetch', vi.fn(lineFetch));
+    const definition = structuredClone(group);
+    definition.pages[0].areas[0].actionData.uri = uri;
+    db.getRichMenuGroupWithPages.mockResolvedValue(definition);
+    const response = await post('synthetic-preview-publish');
+    expect(response.status).toBe(uri.includes('/api/hq/media/') ? 422 : 200);
+    expect(createCalls).toHaveLength(uri.includes('/api/hq/media/') ? 0 : 1);
+    if (uri.includes('/api/hq/media/')) {
+      expect(await response.json()).toMatchObject({ code: 'HQ_MEDIA_PREVIEW_NOT_DELIVERABLE' });
+      expect(db.createRichMenuManualPublishRequestAtomic).not.toHaveBeenCalled();
+    }
+  });

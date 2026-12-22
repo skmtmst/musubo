@@ -4,8 +4,10 @@ import { knownValue } from '@/lib/known-value'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { requiredText } from '@/lib/form-requirement'
+import { inboundEmailReason } from './inbound-email-reason'
 const FIELD_REQUIREMENTS = {
   draft_customerName: requiredText("お客さまのお名前を入れてください。"),
+  draft_startsAt: requiredText('来店の日時を入れてください。'),
 }
 
 import CopyTextButton from '@/components/shared/copy-text-button'
@@ -252,7 +254,8 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
     if (!Number.isInteger(guests) || guests < 1 || guests > 100) errors.guestCount = '人数は1〜100の整数で入れてください。'
     let startsAt = ''
     try { if (draft.startsAt) startsAt = datetimeLocalJstToUtcIso(draft.startsAt) } catch { /* 日時の入力欄へ理由を出す */ }
-    if (!startsAt) errors.startsAt = '来店の日時を入れてください。'
+    const startsAtError = FIELD_REQUIREMENTS.draft_startsAt.check(startsAt)
+    if (startsAtError) errors.startsAt = startsAtError
     setFieldErrors(errors); setImportError('')
     if (Object.keys(errors).length) {
       requestAnimationFrame(() => { const field = importRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]'); field?.focus(); field?.scrollIntoView?.({ block: 'center' }) })
@@ -394,7 +397,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
             <ListState kind="empty" title="いま残っているものはありません" description="読めなかった予約メールは、ここに残ります。" />
           ) : emails.map((mail) => (
             <div key={mail.id} className={styles.unreadRow}>
-              <p className={styles.unreadMain}><TruncatedText value={[formatAt(mail.receivedAt, timezone), mail.mediaName ?? mail.mediaCode ?? '媒体不明', mail.reason ?? '読めなかった理由は分かりません'].join('・')} /></p>
+              <p className={styles.unreadMain}><TruncatedText value={[formatAt(mail.receivedAt, timezone), mail.mediaName ?? mail.mediaCode ?? '媒体不明', inboundEmailReason(mail.reason)].join('・')} /></p>
               <Button onClick={() => setDetail(mail)}>詳しく見る</Button>
               <Button variant="primary" onClick={() => { setDraft({ customerName: '', guestCount: '2', startsAt: '' }); setFieldErrors({}); setImportError(''); setImporting(mail) }}>手で直して取り込む</Button>
             </div>
@@ -446,7 +449,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
           <dl className={styles.detailList}>
             <dt>媒体</dt><dd>{detail.mediaName ?? detail.mediaCode ?? '媒体不明'}</dd>
             <dt>受信</dt><dd>{formatAt(detail.receivedAt, timezone)}</dd>
-            <dt>読めなかった理由</dt><dd>{detail.reason ?? '分かりません'}</dd>
+            <dt>読めなかった理由</dt><dd>{inboundEmailReason(detail.reason)}</dd>
           </dl>
         ) : null}
         <DialogNote>メールの本文はこの画面には出しません。媒体の管理画面で予約の中身を確かめてから、手で直して取り込んでください。</DialogNote>
@@ -476,7 +479,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
           <Field label="人数" htmlFor="rs-import-guests" error={fieldErrors.guestCount}>
             <SaveErrorField names={["guestCount","draft.guestCount","guest_count","draft.guest_count"]}><NumberInput id="rs-import-guests" type="number" min={1} max={100} required value={draft.guestCount} onChange={(event) => setDraft({ ...draft, guestCount: event.target.value })} /></SaveErrorField>
           </Field>
-          <Field label="来店の日時" htmlFor="rs-import-at" error={fieldErrors.startsAt}>
+          <Field label="来店の日時" htmlFor="rs-import-at" error={fieldErrors.startsAt} requirement={FIELD_REQUIREMENTS.draft_startsAt}>
             <SaveErrorField names={["startsAt","draft.startsAt","starts_at","draft.starts_at"]}><DateTimeField id="rs-import-at" invalid={Boolean(fieldErrors.startsAt)} required value={draft.startsAt} onChange={(next) => setDraft({ ...draft, startsAt: next })} /></SaveErrorField>
           </Field>
         </div>

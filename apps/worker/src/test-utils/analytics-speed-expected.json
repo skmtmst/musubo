@@ -16,7 +16,8 @@
           "startsAt": "2026-10-15T01:00:00Z",
           "allergy": "卵",
           "anniversary": false,
-          "noShowHistory": false
+          "noShowHistory": false,
+          "allergenOverlap": []
         }
       ],
       "waitlist": [],
@@ -785,7 +786,8 @@
             "startsAt": "2026-10-15T01:00:00Z",
             "allergy": "卵",
             "anniversary": false,
-            "noShowHistory": false
+            "noShowHistory": false,
+            "allergenOverlap": []
           }
         ],
         "waitlist": [],

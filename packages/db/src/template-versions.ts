@@ -131,6 +131,7 @@ export async function revertTemplateToVersion(
   const saved = await saveTemplateDraft(db, templateId, {
     messageType: version.message_type,
     messageContent: version.message_content,
+    senderId: version.sender_id??null, senderSnapshotJson:version.sender_snapshot_json??null,
     messageBubblesJson: version.message_bubbles_json ?? null,
     carouselActions: carouselActions ?? null,
     carouselTapLimitMode: tapLimitMode,

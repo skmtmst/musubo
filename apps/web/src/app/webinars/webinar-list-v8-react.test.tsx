@@ -99,7 +99,7 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     fetchCalls.push(`${init?.method ?? 'GET'} ${url}`)
     if (url.includes('/overview')) return json({ data: overviewData })
@@ -108,7 +108,7 @@ beforeEach(() => {
       return json({ data: { items: listItems, total: listItems.length, limit: 20, sort: [] } })
     }
     return json({ data: null }, 404)
-  })
+  }))
 })
 
 afterEach(() => {
@@ -257,7 +257,7 @@ test('v8 でフォルダの追加を押すと共通の窓で名前と色を入�
 })
 
 test('v8 の読み込み中は骨組みで場所を取り「読み込み中」の文字は出さない', async () => {
-  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
   document.documentElement.dataset.theme = 'v8'
   // 待ちは偽の時計で進める（本物の時間を待たない）。骨組みの 0.3 秒は描いた瞬間から数えるので、描く前に替える。
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
@@ -279,7 +279,7 @@ test('v8 の読み込み中は骨組みで場所を取り「読み込み中」�
 test('アーカイブ済みを開いて記録を読み、確認してから下書きへ戻せる', async () => {
   const archived = webinar({ status: 'archived', publicationState: 'ended' })
   const requests: Array<{ url: string; method: string; body?: string }> = []
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     requests.push({ url, method: init?.method ?? 'GET', body: init?.body as string | undefined })
     if (url.includes('/overview')) return json({ data: overviewData })
@@ -291,7 +291,7 @@ test('アーカイブ済みを開いて記録を読み、確認してから下�
       return json({ data: { items, total: items.length, limit: 20, sort: [] } })
     }
     return json({ data: null }, 404)
-  })
+  }))
   await renderPage()
   await act(async () => { (host.querySelector('button[aria-label="よく使う絞り込み"]') as HTMLButtonElement).click() })
   const option = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === 'アーカイブ済み') as HTMLElement

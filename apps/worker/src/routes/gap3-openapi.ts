@@ -1,12 +1,18 @@
 // 第3弾の実装済みAPI。模擬・未提供の境界も契約に残す。
 const responses={'200':{description:'成功。dataはdescriptionを参照'},'201':{description:'作成済み'},'400':{description:'入力不正'},'401':{description:'本人確認・署名不正'},'403':{description:'権限不足・閲覧のみ・代理で禁止'},'404':{description:'対象なし・担当外'},'409':{description:'版競合・未提供・実送信/決済禁止'},'503':{description:'取得・保存できない'}};
 const entries:readonly (readonly [string,string,string,string])[]=[
+ ["GET", "/api/ec/auto-line/live/unknown", "結果不明の実送信予定", "店のowner/adminのみ。account_id必須。結果不明の予定と共通送信台帳の照合結果、版を表示。"],
+ ["POST", "/api/ec/auto-line/live/unknown/{id}/resolve", "結果不明の確認", "店のowner/adminのみ。account_id、resolution=sent/not_sent、reason、一覧で取得したexpectedVersion必須。古い版は409。監査を記録し再送しない。"],
  ["GET", "/api/ai-answer-logs", "自動応答の記録", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。query:action,offset。data:{items,total,summary}、詳細はqa/afterNoteを含む。会話の閲覧権限。"],
  ["GET", "/api/ai-answer-logs/{id}", "自動応答の記録", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。query:action,offset。data:{items,total,summary}、詳細はqa/afterNoteを含む。会話の閲覧権限。"],
  ["GET", "/api/ai-features", "店別のAI利用設定", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。GET:{items,disclosure,disclosureVersion}、未設定はoff。PUT:{enabled,expectedVersion,consent:true,disclosureVersion}。owner/admin、代理不可、ai.settingsの本人再確認と同意記録。"],
+ ["GET", "/api/inbox/routing/apply-unassigned/{id}", "一括担当割当の進捗", "指定された店の処理件数と進捗。"],
+ ["GET", "/api/me/presence", "本人の不在状態", "本人の不在状態を返す。未設定は不在でない。"],
+ ["GET", "/api/analytics/inbox-response", "担当別の返事の速さ", "account_id・from・toで範囲を指定。管理者は全担当、スタッフと閲覧のみは本人のみ。中央値・期限内割合・件数と週別推移。"],
+ ["GET", "/api/analytics/inbox-response/conversations", "返信集計の会話", "店・期間・担当を指定。管理者は全担当、スタッフと閲覧のみは本人のみ。100件ずつ返す。"],
  ["GET", "/api/analytics/customer-segments", "来店・購入による分類", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。query:basis=visit/purchase/both,measure=count/amount。25マス、未取得はnull。friendsは{items,total,optedOutCount,nextCursor}。名前の変更は管理者。saved-searchは編集権限。"],
  ["GET", "/api/analytics/customer-segments/cells/{r}/{f}/friends", "来店・購入による分類", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。query:basis=visit/purchase/both,measure=count/amount。25マス、未取得はnull。friendsは{items,total,optedOutCount,nextCursor}。名前の変更は管理者。saved-searchは編集権限。"],
- ["GET", "/api/booking/admin/bookings/{id}/group", "組の予約", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。members:[{menuId,staffId?,label?,addonIds?}]、startMode=parallel/sequential。作成はキー必須、取消はreason/expectedVersion。全件を同じbatchで保存。"],
+ ["GET", "/api/booking/admin/bookings/{id}/group", "組の予約", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。members:[{menuId,staffId?,label?,addonIds?}]、startMode=parallel/sequential。作成はキー必須、取消はreason/expectedVersion。全件を同じbatchで保存。競合時は409と近い最大3時刻（alternatives）を返す。"],
  ["GET", "/api/booking/admin/bookings/{id}/payment-method", "予約のカード", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。data:{brand,last4,registeredAt}|null。代理にはnull。"],
  ["GET", "/api/booking/admin/bookings/{id}/series", "繰り返し予約", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。管理impact:{scope:this/following,fromBookingId,expectedVersion?,change?}。LIFF preview:{menuId,startsAt,staffId?,rule}、最大12回、メニューの公開範囲を再確認。data:{occurrences}。"],
  ["GET", "/api/booking/admin/cancellation-options", "取消料のカード条件", "店の担当範囲でのみ利用可能。取得失敗は503。閲覧のみは読み取り可。cardRequiredFor=all/no_show_flagged、chargeMode=manual、expectedVersion。任意条件・自動請求は409。"],

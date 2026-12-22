@@ -44,7 +44,7 @@ export type MenuPortalProps = {
   keepOpenOnModal?: boolean
   /** 操作メニューの閉じる時間（提案Fは80ms）。候補欄の既定は変えない。 */
   exitDuration?: number
-  /** 開いている間だけ body へ出す。閉じたら何も描かない。 */
+  /** 開いているネイティブ窓の中、またはbodyへ出す。閉じたら何も描かない。 */
   open: boolean
   /** 位置の基準（開くボタン）。開くたび・動くたびに測り直す。 */
   getAnchor: () => HTMLElement | null
@@ -129,7 +129,7 @@ export function hasMoreBelow({
 }
 
 /**
- * メニュー・候補を画面の最上層（`document.body` 直下・`position: fixed`）
+ * メニュー・候補を開いているネイティブ窓の内側、または `document.body` 直下（`position: fixed`）
  * に出す器。
  *
  * カード・表・ダイアログ・固定の帯の中にあっても、親の
@@ -433,6 +433,6 @@ export default function MenuPortal({
     >
       <OverlayDepthContext.Provider value={overlayDepth + 1}>{children}</OverlayDepthContext.Provider>
     </div>,
-    document.body,
+    anchorRef.current()?.closest('dialog[open]') ?? document.body,
   )
 }

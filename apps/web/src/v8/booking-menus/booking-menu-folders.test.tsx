@@ -145,3 +145,8 @@ describe('予約メニューと追加メニューの選ぶ窓', () => {
     expect(await screen.findByRole('button', { name: '未分類のメニュー' })).toBeTruthy()
   })
 })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

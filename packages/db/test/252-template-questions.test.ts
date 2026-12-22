@@ -71,6 +71,11 @@ function setup() {
   const revisionMigration = readFileSync(join(import.meta.dirname, '..', 'migrations', '757_confirmation_revisions.sql'), 'utf8')
   sqlite.exec(revisionMigration.split('\n').find(line => line.startsWith('ALTER TABLE templates '))!)
   sqlite.exec('ALTER TABLE templates ADD COLUMN deleted_at TEXT')
+  sqlite.exec('CREATE TABLE line_senders (id TEXT PRIMARY KEY)')
+  const senderMigration = readFileSync(join(import.meta.dirname, '..', 'migrations', '818_broadcast_correction_senders.sql'), 'utf8')
+  for (const statement of senderMigration.split(';')) {
+    if (/ALTER TABLE templates ADD COLUMN/.test(statement)) sqlite.exec(statement)
+  }
   return sqlite
 }
 

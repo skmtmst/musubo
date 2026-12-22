@@ -109,8 +109,8 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
       <>
         <StyleChoiceStep accountLabel="対象のアカウント" accountName={accountName} viewing={viewing} onView={setViewing} chosen={chosenStyle} onChoose={chooseReady} disabled={busy} choosable={choosable} current={currentStyle} chooseInvalid={chooseInvalid} switcher="external" detail={demoOpen} onDetailChange={setDemoOpen} demoPage={demoPage} onDemoPage={setDemoPage} />
         {where(demoOpen && (viewing === 'standard' || viewing === 'ec')
-          ? 'あとから変えられます（設定 › アカウント）。友だち・配信は残ります。ダッシュボードの表示の設定は、スタイルを変えると初めの形に戻ります。'
-          : `あとから変えられます（設定 › アカウント）。友だち・配信は残ります。前の予約は${BOOKING_PLACE[state.style]}から見られます。ダッシュボードの表示の設定は、スタイルを変えると初めの形に戻ります。`)}
+          ? 'あとから変えられます（LINEアカウント › スタイルを変更する）。友だち・配信は残ります。ダッシュボードの表示の設定は、スタイルを変えると初めの形に戻ります。'
+          : `あとから変えられます（LINEアカウント › スタイルを変更する）。友だち・配信は残ります。前の予約は${BOOKING_PLACE[state.style]}から見られます。ダッシュボードの表示の設定は、スタイルを変えると初めの形に戻ります。`)}
       </>
     )
   } else if (step === 1) {

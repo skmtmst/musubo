@@ -3,6 +3,7 @@ import { normalizedPhoneSql } from '../lib/phone-sql.js';
 import { isCalendarDate as isExistingCalendarDate, normalizePhone, scheduledJstIso } from '@line-crm/shared';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
+import { appendAllowedStoreFilter } from './restaurant-privacy.js';
 
 export const RESERVATION_FILTER_STATUSES = ['pending', 'confirmed', 'seated', 'visited', 'cancelled', 'no_show'];
 
@@ -10,11 +11,22 @@ export const RESERVATION_FILTER_STATUSES = ['pending', 'confirmed', 'seated', 'v
  * 予約台帳の絞り込み条件を読む。期間は開始日時の範囲、状態は複数可、
  * 検索は顧客名・正規化済み電話番号の部分一致、件数と開始位置でページを切る。既定は従来どおり先頭300件。
  */
-export function parseReservationFilter(c: Context<Env>, orgId: string, scopedStoreId: string | null):
+export function parseReservationFilter(
+  c: Context<Env>,
+  orgId: string,
+  scopedStoreId: string | null,
+  allowedStoreIds: string[] | null = null,
+):
   | { ok: true; where: string; params: unknown[]; limit: number; offset: number }
   | { ok: false; error: string } {
-  const params: unknown[] = [orgId, scopedStoreId, scopedStoreId];
-  let where = 's.organization_id = ? AND (? IS NULL OR s.id = ?)';
+  const initial = appendAllowedStoreFilter(
+    's.organization_id = ? AND (? IS NULL OR s.id = ?)',
+    [orgId, scopedStoreId, scopedStoreId],
+    's.id',
+    allowedStoreIds,
+  );
+  const params: unknown[] = initial.params;
+  let where = initial.where;
   const from = c.req.query('reservationFrom') || (c.req.path.endsWith('/board')?c.req.query('from'):'') || '';
   if (from) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(from) && !isExistingCalendarDate(from)) return { ok: false, error: '期間の指定が正しくありません' };

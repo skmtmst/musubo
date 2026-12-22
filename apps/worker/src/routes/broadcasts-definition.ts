@@ -85,6 +85,7 @@ export function unsupportedVariablesError(content: string): string | null {
 }
 
 export type CreateBroadcastBody = {
+  senderId?: string | null;
   title?: string;
   messageType?: BroadcastMessageType;
   messageContent?: string;
@@ -239,7 +240,8 @@ function publicMessageOptions(value: string | null | undefined): string | null {
 export function sameCreateRequest(existing: DbBroadcast, body: CreateBroadcastBody): boolean {
   const existingAccountIds = parseJsonArray(existing.account_ids) ?? [];
   const existingPriority = parseJsonArray(existing.dedup_priority) ?? [];
-  return existing.title === (body.title?.trim() || '名称未設定')
+  return (existing.sender_id??null)===(body.senderId||null)
+    && existing.title === (body.title?.trim() || '名称未設定')
     && existing.message_type === (body.messageType ?? 'text')
     && existing.message_content === (body.messageContent ?? '')
     && (existing.message_bubbles_json ?? null) === (body.messageBubbles ? JSON.stringify(body.messageBubbles) : null)
@@ -275,6 +277,10 @@ export function serializeBroadcast(row: DbBroadcast) {
   const r = row as unknown as Record<string, unknown>;
   return {
     id: row.id,
+    correctionOfBroadcastId: row.correction_of_broadcast_id??null,
+    correctionCount: Number(r.correction_count??0),
+    senderId: row.sender_id??null,
+    sender: row.sender_snapshot_json?JSON.parse(row.sender_snapshot_json):null,
     title: row.title,
     messageType: row.message_type,
     messageContent: row.message_content,

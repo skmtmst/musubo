@@ -857,3 +857,20 @@ it('別アカウントの満席非表示をこの店へ適用しない',async()=
  const result=await(await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:RestaurantCustomerAvailability};
  expect(result.data.unavailableReason).toBe('full');
 });
+
+it('LINEの日時変更で友だち由来の注意を消さず、取消では写しを一切変えない',async()=>{
+ db.raw.exec(`INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f1','fixed-allergy','["えび"]')`);
+ const held=await read(await hold('review_snapshot'));const confirmed=await read(await request(`/api/liff/restaurant/reservations/${held.data.id}/confirm`,{expectedVersion:held.data.version}));
+ const snapshot=()=> (db.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(held.data.id) as {dining_snapshot_json:string}).dining_snapshot_json;
+ expect(JSON.parse(snapshot()).allergy).toBe('["えび"]');
+ const moved=await request(`/api/liff/restaurant/reservations/${held.data.id}/reschedule`,{expectedVersion:confirmed.data.version,startsAt:'2027-10-02T03:00:00.000Z',guestCount:2});expect(moved.status).toBe(200);
+ expect(await moved.json()).toMatchObject({data:{allergyState:'present'}});expect(JSON.parse(snapshot()).allergy).toBe('["えび"]');
+ const before=snapshot();const version=(db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(held.data.id) as {customer_version:number}).customer_version;
+ const cancelled=await request(`/api/liff/restaurant/reservations/${held.data.id}/cancel`,{expectedVersion:version});expect(cancelled.status).toBe(200);expect(snapshot()).toBe(before);
+});
+it('LINEの取消だけでは写しの取得時刻・コース注意を変更しない',async()=>{
+ const held=await read(await hold('review_cancel'));const confirmed=await read(await request(`/api/liff/restaurant/reservations/${held.data.id}/confirm`,{expectedVersion:held.data.version}));
+ const before=JSON.stringify({allergy:'えび',courseAllergens:['卵'],capturedAt:'2000-01-01'});db.raw.prepare('UPDATE rt_reservations SET dining_snapshot_json=? WHERE id=?').run(before,held.data.id);
+ const cancelled=await request(`/api/liff/restaurant/reservations/${held.data.id}/cancel`,{expectedVersion:confirmed.data.version});expect(cancelled.status).toBe(200);
+ expect((db.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(held.data.id) as {dining_snapshot_json:string}).dining_snapshot_json).toBe(before);
+});

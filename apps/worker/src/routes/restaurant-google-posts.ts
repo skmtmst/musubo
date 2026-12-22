@@ -638,7 +638,7 @@ restaurantGooglePosts.get('/api/restaurant-test/google/posts', async (c) => {
     perPage,
     counts,
     writeEnabled: postWriteEnabled(c.env, store),
-    permissions: { canPublish: staff?.role === 'owner' || staff?.role === 'admin' }, items: responseItems, paging: { limit: perPage, offset: (page - 1) * perPage }, sort: [{ field: 'createdAt', direction: 'desc' }] }));
+    permissions: { canPublish: (staff?.role === 'owner' || staff?.role === 'admin') && !staff.readOnly }, items: responseItems, paging: { limit: perPage, offset: (page - 1) * perPage }, sort: [{ field: 'createdAt', direction: 'desc' }] }));
 });
 
 // ---------- 取り込み（sync） ----------
@@ -826,7 +826,7 @@ restaurantGooglePosts.get('/api/restaurant-test/google/posts/:id', async (c) => 
     post: publicPost(row),
     store: { id: store.id, name: store.name },
     writeEnabled: postWriteEnabled(c.env, store),
-    canPublish: staff?.role === 'owner' || staff?.role === 'admin',
+    canPublish: (staff?.role === 'owner' || staff?.role === 'admin') && !staff.readOnly,
   });
 });
 

@@ -56,6 +56,10 @@ vi.mock('@/contexts/account-context', () => ({
 
 vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
+  fetchApi: vi.fn(async (path: string, init?: RequestInit) => {
+    if (path !== '/api/line-accounts/account-a/senders' || init?.method && init.method !== 'GET') throw new Error(`Unexpected API request: ${path}`)
+    return { success: true, data: [] }
+  }),
   api: {
     staff: { me: async () => ({ success: true, data: { role: identity.role } }) },
     templates: {

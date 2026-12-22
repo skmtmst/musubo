@@ -24,6 +24,7 @@ const USAGE_KIND_LABELS: Record<string, string> = {
   event: 'イベント',
   webinar: 'ウェビナー',
   auto_reply: '自動応答',
+  common_var: '共通情報',
   visit_stamp_card: '来店スタンプ',
   booking_menu: '予約メニューの写真',
   restaurant_menu: '飲食メニューの画像',
