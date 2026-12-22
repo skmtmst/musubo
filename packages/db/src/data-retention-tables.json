@@ -5491,5 +5491,30 @@
       "parent": "hq_media",
       "parentColumn": "id"
     }
+  },
+  "booking_stripe_test_operations": {
+    "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
+  "booking_stripe_test_notices": {
+    "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
+    "scope": {
+      "by": "parent",
+      "column": "charge_id",
+      "parent": "booking_charges",
+      "parentColumn": "id"
+    }
+  },
+  "booking_stripe_test_settings": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
   }
 }
