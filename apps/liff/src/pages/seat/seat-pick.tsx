@@ -23,6 +23,8 @@ import {
   type SeatServicePeriod,
 } from '../../lib/seat-reserve.js';
 
+const FEW_OPEN_TIME_SLOTS = 5;
+
 export type DaySlots = RestaurantCustomerSlot[] | 'loading' | 'error' | 'closed';
 
 /** 選べない日（休み・満席・受付の外）。読み込み中・読み込めなかった日は、休みと決めない。 */
@@ -38,7 +40,7 @@ function dayStripMark(v: DaySlots | undefined, reason: RestaurantUnavailableReas
   if (Array.isArray(v)) {
     if (v.length === 0) return reason === 'full' ? '満席' : 'なし';
     const openCount = v.filter((s) => slotState(s) !== 'full').length;
-    if (openCount > 0) return openCount < v.length ? `残り${openCount}` : '空き';
+    if (openCount > 0) return openCount <= FEW_OPEN_TIME_SLOTS ? `残り${openCount}` : '空き';
     const hasFull = v.some((s) => !s.available && (!s.unavailableReason || s.unavailableReason === 'full'));
     return reason === 'full' || hasFull ? '満席' : '休み';
   }
