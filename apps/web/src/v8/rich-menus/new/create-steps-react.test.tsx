@@ -594,6 +594,47 @@ it('画像の範囲を確定する前に「次へ：ボタンの動き」を押�
   expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
 })
 
+it('統括で画像の範囲を確定する前は下書き保存が押せず、確定後に選んだ画像ごと下書きを保存できる', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test-hq-crop-save'), revokeObjectURL: vi.fn() }))
+  const hq = makeHqHost()
+  await open('', { host: hq })
+  await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: /^メニュー名/ }), { target: { value: '統括テストメニュー' } }) })
+  const file = new File(['fixture'], 'hq-menu.png', { type: 'image/png' })
+  const input = host.querySelector('input[type="file"]') as HTMLInputElement
+  await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
+  await settle()
+
+  const cropPanel = screen.getByTestId('rich-menu-image-crop')
+  const saveBtn = getPageAction({ name: '下書きを保存', exact: true }) as HTMLButtonElement
+  const cancelBtn = getPageAction({ name: 'キャンセル', exact: true }) as HTMLButtonElement
+  const nextBtn = getPageAction({ name: '次へ：ボタンの動き', exact: true }) as HTMLButtonElement
+
+  expect(saveBtn.disabled).toBe(true)
+  expect(cancelBtn.disabled).toBe(true)
+  expect(nextBtn.disabled).toBe(false)
+
+  await act(async () => { fireEvent.click(saveBtn) })
+  await settle()
+  expect(hq.onSave).not.toHaveBeenCalled()
+
+  await act(async () => { fireEvent.click(nextBtn) })
+  await settle()
+  expect(cropPanel.getAttribute('data-invalid')).toBe('true')
+  expect(within(cropPanel).getByRole('alert').textContent).toContain('この範囲で使う')
+  expect(hq.onSave).not.toHaveBeenCalled()
+
+  await act(async () => { fireEvent.click(within(cropPanel).getByRole('button', { name: 'この範囲で使う' })) })
+  await settle()
+  expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
+  expect((getPageAction({ name: '下書きを保存', exact: true }) as HTMLButtonElement).disabled).toBe(false)
+
+  await act(async () => { fireEvent.click(getPageAction({ name: '下書きを保存', exact: true })) })
+  await settle()
+  expect(hq.onSave).toHaveBeenCalledTimes(1)
+  const saved = vi.mocked(hq.onSave).mock.calls[0][0]
+  expect(saved.pages[0]?.imageR2Key).toBe('test-image')
+})
+
 it('所属が変わると別の一時下書きを読まない', async () => {
   const first = { ...makeHqHost(), draftKey:'tenant-a:owner' }
   await open('', { host:first })
