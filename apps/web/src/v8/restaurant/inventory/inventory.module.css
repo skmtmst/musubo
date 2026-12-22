@@ -139,8 +139,9 @@
   font-weight: 600;
 }
 
+/* 読み込み中・空・休業日は共通の空の表示（高さ132・余白24）だけで足りる。外側に余白を重ねない。 */
 .stateBox {
-  padding: var(--tpl-rs-state-pad);
+  padding: 0 var(--tpl-rs-panel-body-pad) var(--tpl-rs-panel-body-pad);
 }
 
 /* 表の密度は共通 DataTable、画面は列幅と内容だけを持つ。 */
@@ -149,7 +150,8 @@
 .colTables { width: auto; }
 .colSeats { width: var(--tpl-rs-inv-col-seats); }
 .colFree { width: var(--tpl-rs-inv-col-free); }
-.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; }
+/* 右の欄を畳んだ幅でも、日付の欄は見出しの行の右端に寄せる。 */
+.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; margin-inline-start: auto; }
 
 .allocationCardHead,
 .allocationSummaryActions {
