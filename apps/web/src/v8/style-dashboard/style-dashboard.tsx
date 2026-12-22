@@ -361,8 +361,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             action={alert.actions.length ? <div className={styles.alertActions}>{alert.actions.map((a) => {
               const actionLock = a.icon === 'external' ? undefined : writeLock
               return (
-              <Button key={a.id} size="compact" external={a.icon === 'external'} busy={busy === a.id} lockedReason={actionLock}
-                {...(a.taskId || !a.href || actionLock ? { disabled: role === null, onClick: () => { if (!actionLock) void alertAction(a) } } : { href: a.href })}>{a.icon ? ALERT_ICON[a.icon] : null}{a.label}</Button>
+              <Button key={a.id} size="compact" busy={busy === a.id} lockedReason={actionLock}
+                {...(a.taskId || !a.href || actionLock ? { disabled: role === null, onClick: () => { if (!actionLock) void alertAction(a) } } : { href: a.href, external: a.icon === 'external' })}>{a.icon ? ALERT_ICON[a.icon] : null}{a.label}</Button>
               )
             })}</div> : undefined}>
             {alert.detail}
