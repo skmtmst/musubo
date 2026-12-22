@@ -48,8 +48,8 @@ export async function findRestaurantMediaBySender(
   if (!normalized) return null;
   return dbFor(env, storeId).prepare(`SELECT m.id, m.code, m.name, m.parser_key
     FROM rt_media m, json_each(m.sender_addresses) sender
-    WHERE m.is_active = 1 AND lower(CAST(sender.value AS TEXT)) = ?
-    LIMIT 1`).bind(normalized).first<RestaurantMediaRow>();
+    WHERE m.is_active = 1 AND lower(CAST(sender.value AS TEXT)) = ? AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=?))
+    ORDER BY m.tenant_id DESC LIMIT 1`).bind(normalized,storeId??null).first<RestaurantMediaRow>();
 }
 
 export function validateParsedReservationEmail(

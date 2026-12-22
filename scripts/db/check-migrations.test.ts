@@ -370,3 +370,14 @@ describe('545の予約媒体の参照退避', () => {
     expect(checkMigration(`${sql}\nCREATE TABLE unrelated_backup(id TEXT);\nDROP TABLE unrelated_backup;`, file).ok).toBe(false);
   });
 });
+
+describe('媒体の契約先分離で参照を退避し復元する', () => {
+  const file = '831_restaurant_media_tenant.sql';
+  const sql = readFileSync(new URL('../../packages/db/migrations/831_restaurant_media_tenant.sql', import.meta.url), 'utf8');
+  it('この移行の退避表だけを許可し、別ファイル・印なし・無関係な表の削除は拒否する', () => {
+    expect(checkMigration(sql, file)).toEqual({ ok: true });
+    expect(checkMigration(sql, '832_other.sql').ok).toBe(false);
+    expect(checkMigration(sql.replace('-- migration-policy: table-rebuild', ''), file).ok).toBe(false);
+    expect(checkMigration(`${sql}\nDROP TABLE friends;`, file).ok).toBe(false);
+  });
+});

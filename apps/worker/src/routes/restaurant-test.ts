@@ -292,7 +292,7 @@ async function closureNotificationTargets(
     return JSON.stringify({ notifyMedia: false, channels: [], reopenTargets: [] });
   }
   const channels = input.notifyMedia
-    ? (await db.prepare(`SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code`).bind(input.storeId).all<{ code: string }>()).results.map((r) => r.code)
+    ? (await db.prepare(`SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=l.store_id)) WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code`).bind(input.storeId).all<{ code: string }>()).results.map((r) => r.code)
     : [];
   const storeFlag = await db.prepare(`SELECT s.line_account_id AS lineAccountId, COALESCE((SELECT notify FROM rt_inventory_rules r WHERE r.store_id=s.id), 1) AS ruleNotify FROM rt_stores s WHERE s.id=?`).bind(input.storeId).first<{ lineAccountId: string | null; ruleNotify: number }>();
   const closeSettings = await readCloseNotificationSettings(db, input.storeId);
@@ -383,7 +383,7 @@ function closureNotifyBatchGuardSql(
     THEN '{"notifyMedia":0}'
     ELSE json_object(
       'notifyMedia', ?,
-      'channels', CASE WHEN ? = 1 THEN (SELECT json_group_array(code) FROM (SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code)) ELSE json('[]') END,
+      'channels', CASE WHEN ? = 1 THEN (SELECT json_group_array(code) FROM (SELECT m.code AS code FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id AND (m.tenant_id IS NULL OR m.tenant_id=(SELECT COALESCE(o.tenant_id,'00000000-0000-4000-8000-000000000001') FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.id=l.store_id)) WHERE l.store_id=? AND l.close_on_booking=1 AND m.accepts_reservations=1 ORDER BY m.code)) ELSE json('[]') END,
       'acct', (SELECT line_account_id FROM rt_stores WHERE id=?),
       'rule', COALESCE((SELECT notify FROM rt_inventory_rules WHERE store_id=?), 1),
       'notifyReopen', COALESCE((SELECT notify_reopen FROM rt_close_notification_settings WHERE store_id=?), 1),
