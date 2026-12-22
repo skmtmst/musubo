@@ -33,11 +33,17 @@ export async function prepareRestaurantConfirmation(db: D1Database, input: {
   accountId: string; storeId: string; storeName: string; timezone: string;
   reservationId: string; version: number; startsAt: string; guestCount: number; to: string;
 }): Promise<D1PreparedStatement> {
-  const account = await db.prepare('SELECT liff_id FROM line_accounts WHERE id=?').bind(input.accountId).first<{ liff_id: string | null }>();
+  const [account,sending]=await Promise.all([
+    db.prepare('SELECT a.liff_id,l.token FROM line_accounts a LEFT JOIN rt_reservation_links l ON l.store_id=? WHERE a.id=?').bind(input.storeId,input.accountId).first<{liff_id:string|null;token:string|null}>(),
+    restaurantFollowupSendingGuard(db,input.storeId,'reservation_created'),
+  ]);
   if (!account?.liff_id) throw new Error('restaurant_confirmation_liff_unavailable');
   // 確定の書込からだけ入口を用意する。並行した予約も同じ店の既存トークンを使う。
-  await db.prepare('INSERT OR IGNORE INTO rt_reservation_links(store_id,token) VALUES(?,?)').bind(input.storeId, crypto.randomUUID()).run();
-  const link = await db.prepare('SELECT token FROM rt_reservation_links WHERE store_id=?').bind(input.storeId).first<{ token: string }>();
+  let link=account.token?{token:account.token}:null;
+  if(!link){
+    await db.prepare('INSERT OR IGNORE INTO rt_reservation_links(store_id,token) VALUES(?,?)').bind(input.storeId,crypto.randomUUID()).run();
+    link=await db.prepare('SELECT token FROM rt_reservation_links WHERE store_id=?').bind(input.storeId).first<{token:string}>();
+  }
   if (!link) throw new Error('restaurant_confirmation_link_unavailable');
   const url = `https://liff.line.me/${encodeURIComponent(account.liff_id)}/?${new URLSearchParams({ page: 'restaurant', token: link.token, view: 'mine' })}`;
   const date = new Intl.DateTimeFormat('ja-JP', { timeZone: input.timezone, month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(input.startsAt));
@@ -45,7 +51,6 @@ export async function prepareRestaurantConfirmation(db: D1Database, input: {
     storeId: input.storeId, reservationId: input.reservationId, version: input.version, startsAt: input.startsAt, guestCount: input.guestCount, to: input.to,
     text: `ご予約を承りました。\n${input.storeName}／${date}〜・${input.guestCount}名\n変更・取り消しはこちら\n${url}` };
   const plan = await bookingLinePlan({ accountId: input.accountId, operationId: operationId(input.reservationId, input.version), snapshot, maxAttempts: 4 });
-  const sending = await restaurantFollowupSendingGuard(db, input.storeId, 'reservation_created');
   const now = Date.now();
   // changes()は直前の確定CAS。送信中かの選択もその同じ取引で固定し、後日の承認で2通にしない。
   return db.prepare(`INSERT OR IGNORE INTO workflow_steps

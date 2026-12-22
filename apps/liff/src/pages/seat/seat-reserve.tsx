@@ -901,9 +901,9 @@ export default function SeatReserve() {
 
       {view === 'pick' && (
         <BottomBar>
-          {!slot && !busy && Array.isArray(currentSlots) && hasOpenSlot(currentSlots) ? (
+          {!slot && !busy && Array.isArray(currentSlots) && (hasOpenSlot(currentSlots)||reasons[date]==='party_too_large'||reasons[date]==='cutoff') ? (
             <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">
-              時刻を選んでください
+              {reasons[date]==='party_too_large'?'この人数はお店へお電話でご相談ください':reasons[date]==='cutoff'?'この日の受付は終了しました。ほかの日を選んでください':'時刻を選んでください'}
             </p>
           ) : null}
           <Button variant="primary" busy={submittingKind === 'hold'} aria-label="この時刻で進む" disabled={!slotOpen || busy} onClick={goNext}>

@@ -13,7 +13,9 @@ import type { RestaurantCustomerAvailability, RestaurantCustomerCourse, Restaura
 vi.mock('@line/liff', () => ({
   default: { getProfile: vi.fn().mockResolvedValue({ displayName: '見本 太郎' }), closeWindow: vi.fn() },
 }));
-vi.mock('../../lib/api.js', () => ({
+vi.mock('../../lib/api.js', () => {
+ const availability=vi.fn<(storeId:string,date:string,guestCount:number,courseId?:string|null)=>Promise<{success:true;data:import('@line-crm/shared').RestaurantCustomerAvailability}>>();
+ return ({
   api: {
     customerLook: vi.fn().mockResolvedValue({ success: true, data: { settings: { liff_theme: 'line' } } }),
     liffConfig: vi.fn().mockResolvedValue({ success: true, data: { accountName: '見本 アカウント' } }),
@@ -28,14 +30,17 @@ vi.mock('../../lib/api.js', () => ({
     courses: vi.fn(),
     referrals: vi.fn().mockResolvedValue({ success: true, data: [] }),
     referral: vi.fn(),
-    availability: vi.fn(),
+    availabilityWeek: vi.fn(async(storeId:string,dates:string[],guestCount:number,courseId?:string|null)=>{
+      return {success:true as const,data:await Promise.all(dates.map(date=>availability(storeId,date,guestCount,courseId).then(r=>r.data).catch(error=>error?.status===400?null:{error:'unavailable' as const})))};
+    }),
+    availability,
     hold: vi.fn(),
     mine: vi.fn(),
     confirm: vi.fn(),
     cancel: vi.fn(),
     reschedule: vi.fn(),
   },
-}));
+});});
 vi.mock('../../lib/user-message.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/user-message.js')>();
   return { ...actual, logFailure: vi.fn() };
@@ -56,6 +61,12 @@ function slot(date: string, hm: string, open = true): RestaurantCustomerSlot {
   return { startsAt, endsAt: new Date(Date.parse(startsAt) + 7200000).toISOString(), available: open, remainingTables: open ? 3 : 0, seatTypes: open ? ['table'] : [], servicePeriod: periodOf(hm) };
 }
 let answer: (date: string, guestCount: number) => Partial<RestaurantCustomerAvailability>;
+async function eveningSlot(){
+  await screen.findByRole('heading',{name:'人数と日時を選んでください'});
+  const dinner=screen.queryByRole('tab',{name:/ディナー/});
+  if(dinner)fireEvent.click(dinner);
+  return screen.findByRole('radio',{name:'19:00 空きあり'});
+}
 function open() {
   render(
     <MemoryRouter initialEntries={['/restaurant/reserve/tok']}>
@@ -81,7 +92,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
 describe('満席と言わない日・時刻に合うコース', () => {
   it('夜の時刻ではランチだけのコースを並べない。昼ではディナーだけのコースを並べない', async () => {
     open();
-    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(await eveningSlot());
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByRole('heading', { name: 'コースを選んでください' });
     expect(screen.queryByRole('button', { name: /ランチのコース/ })).toBeNull();
@@ -99,7 +110,7 @@ describe('満席と言わない日・時刻に合うコース', () => {
   it('区切りの無い店（枠の時間帯が null）は、夜でもランチだけのコースを並べる（判定できないので止めない）', async () => {
     periodOf = () => null;
     open();
-    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(await eveningSlot());
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByRole('heading', { name: 'コースを選んでください' });
     expect(screen.getByRole('button', { name: /ランチのコース/ })).toBeTruthy();
@@ -108,7 +119,7 @@ describe('満席と言わない日・時刻に合うコース', () => {
   it('どの卓にも座れない人数は、満席でもキャンセル待ちでもなく、お店へのお電話を案内する', async () => {
     answer = (_date, n) => n >= 6 ? { slots: [], unavailableReason: 'party_too_large' } : { slots: [slot(_date, '19:00')] };
     open();
-    await screen.findByRole('radio', { name: '19:00 空きあり' });
+    await eveningSlot();
     for (let n = 2; n < 6; n++) fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }));
     await screen.findByText('6名さまのご予約は、この画面ではお受けしていません。お手数ですが、お店へお電話でご相談ください。');
     await waitFor(() => expect(document.body.textContent).toContain('この人数はお店へお電話でご相談ください'));
@@ -126,7 +137,7 @@ describe('満席と言わない日・時刻に合うコース', () => {
         slots: courseId === 'any' ? [slot(date, '12:00')] : [slot(date, '12:00'), slot(date, '19:00')] },
     }));
     open();
-    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(await eveningSlot());
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByRole('heading', { name: 'コースを選んでください' });
     fireEvent.click(screen.getByRole('button', { name: /いつでものコース/ }));
@@ -136,7 +147,7 @@ describe('満席と言わない日・時刻に合うコース', () => {
   });
   it('店が境目を変えた直後に仮押さえが 409（コースの時間帯）になったら、空きとコースを読み直して選び直してもらう（レビュー追加3）', async () => {
     open();
-    fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+    fireEvent.click(await eveningSlot());
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByRole('heading', { name: 'コースを選んでください' });
     fireEvent.click(screen.getByRole('button', { name: /ディナーのコース/ }));
@@ -155,7 +166,7 @@ describe('満席と言わない日・時刻に合うコース', () => {
     answer = (date) => date === '2026-10-07' ? { slots: [], unavailableReason: 'cutoff' } : { slots: [slot(date, '19:00')] };
     open();
     // 今日が選べないときは次の空いている日が選ばれる。今日の札は「満席」ではなく「終了」。
-    await screen.findByRole('radio', { name: '19:00 空きあり' });
+    await eveningSlot();
     await waitFor(() => expect(screen.getByRole('radio', { name: /10月7日（水）/ }).textContent).toContain('終了'));
     expect(document.body.textContent).not.toContain('案内できるお店の空き');
     expect(screen.getByRole('radio', { name: /10月7日（水）/ }).textContent).not.toContain('満席');

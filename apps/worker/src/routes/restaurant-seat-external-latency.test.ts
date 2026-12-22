@@ -1,3 +1,4 @@
+import { processRestaurantCustomerNotices } from '../services/restaurant-customer-booking.js';
 import * as automaticLine from '../features/booking/booking-automatic-line/index.js';
 import { jstDateOffset } from '@line-crm/shared';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
@@ -51,14 +52,24 @@ it.each(['confirm','reschedule','cancel'])('%s replies after the durable transac
   expect(jobs).toHaveLength(1);
   expect(fixture.raw.prepare("SELECT status,customer_version FROM rt_reservations WHERE id='booking'").get()).toEqual({status:action==='cancel'?'cancelled':'confirmed',customer_version:2});
   await bounded(began);
-  expect(fixture.raw.prepare("SELECT COUNT(*) n FROM rt_customer_notice_outbox WHERE reservation_id='booking' AND customer_version=2 AND sent_at IS NULL").get()).toEqual({n:1});
+  if(action==='confirm')expect(fixture.raw.prepare("SELECT COUNT(*) n FROM workflow_steps WHERE subject_id='restaurant-confirmation:booking:2' AND status='pending' AND attempt_count=0").get()).toEqual({n:1});
+  else expect(fixture.raw.prepare("SELECT COUNT(*) n FROM rt_customer_notice_outbox WHERE reservation_id='booking' AND customer_version=2 AND sent_at IS NULL").get()).toEqual({n:1});
   // Delivery is still blocked after the response. Simulate 30 seconds of
   // external latency without making the test suite sleep for half a minute.
   vi.setSystemTime(new Date(clock+30_000));
+  if(action==='confirm'){
+   // The HTTP waitUntil job is blocked before delivery: recover the durable job
+   // through the same public consumer used by cron, including concurrent ticks.
+   await Promise.all([processRestaurantCustomerNotices(env),processRestaurantCustomerNotices(env)]);
+   expect(automaticLine.sendAutomaticBookingLine).toHaveBeenCalledTimes(1);
+   expect(fixture.raw.prepare("SELECT status FROM workflow_steps WHERE subject_id='restaurant-confirmation:booking:2'").get()).toEqual({status:'succeeded'});
+  }
+
   if(process.env.SEAT_EXTERNAL_REPORT)writeFileSync(process.env.SEAT_EXTERNAL_REPORT+'-'+action+'.json',JSON.stringify({action,phase:action==='confirm'?'workflow':'LINE',externalDelayMs:30_000,foregroundMs,dbCommitted:true,noticePending:true}));
  }finally{
   release();await response;await Promise.all(jobs);
  }
+ if(action==='confirm')expect(automaticLine.sendAutomaticBookingLine).toHaveBeenCalledTimes(1);
  if(action!=='confirm')expect(fixture.raw.prepare("SELECT COUNT(*) n FROM rt_customer_notice_outbox WHERE reservation_id='booking' AND sent_at IS NOT NULL AND valid=1").get()).toEqual({n:1});
 },30_000);
 

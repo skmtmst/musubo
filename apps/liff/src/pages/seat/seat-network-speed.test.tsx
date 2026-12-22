@@ -7,7 +7,7 @@ import { jstDateOffset } from '@line-crm/shared';
 import SeatReserve from './seat-reserve.js';
 vi.mock('@line/liff',()=>({default:{getProfile:vi.fn(async()=>({displayName:'Fixture'})),closeWindow:vi.fn()}}));
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.history.replaceState(null,'','/');});
-it.each([{mine:false,cancel:false},{mine:true,cancel:false},{mine:true,cancel:true}])('opens the complete week/mine=$mine with one request and cancel=$cancel without a reload',async({mine,cancel})=>{
+it.each([{mine:false,cancel:false},{mine:true,cancel:false},{mine:true,cancel:true}])('opens the complete week/mine=$mine with one request and cancel=$cancel with an asynchronous refresh',async({mine,cancel})=>{
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const dates=Array.from({length:7},(_,i)=>jstDateOffset(i,new Date(today+'T03:00:00Z')));
  const booking={id:'booking',storeId:'store',startsAt:dates[1]+'T09:00:00Z',endsAt:dates[1]+'T11:00:00Z',guestCount:2,status:'confirmed',version:1,holdExpiresAt:null,note:null,customerPhone:null,seatType:'table'};
@@ -20,6 +20,7 @@ it.each([{mine:false,cancel:false},{mine:true,cancel:false},{mine:true,cancel:tr
    expect(url.searchParams.get('initial')).toBe('1');
    return Response.json({success:true,data:{id:'store',name:'Fixture',timezone:'Asia/Tokyo',initial:{dates,courses:[],...(mine?{bookings:cancel?[booking]:[]}:{}),availability:dates.map(date=>({storeId:'store',date,guestCount:2,slots:[{startsAt:date+'T09:00:00Z',endsAt:date+'T11:00:00Z',available:true,remainingTables:3,seatTypes:['table']}],cancelDeadlineMinutesBefore:0,cutoffMinutesBefore:0}))}}});
   }
+  if(url.pathname==='/api/liff/restaurant/reservations')return Response.json({success:true,data:[{...booking,status:'cancelled',version:2}]});
   if(url.pathname==='/api/liff/restaurant/reservations/booking/cancel')return Response.json({success:true,data:{...booking,status:'cancelled',version:2}});
   if(url.pathname==='/api/liff/booking/settings')return Response.json({liff_waitlist_enabled:true,liff_show_full_slots:true});
   if(url.pathname==='/api/liff/config')return Response.json({success:true,data:{accountName:'Fixture'}});
@@ -33,8 +34,8 @@ it.each([{mine:false,cancel:false},{mine:true,cancel:false},{mine:true,cancel:tr
   fireEvent.click(screen.getByRole('button',{name:'取り消す'}));
   const dialog=screen.getByRole('alertdialog');
   fireEvent.click(within(dialog).getByRole('button',{name:'取り消す'}));
-  await screen.findByText('これからのご予約はありません。');
-  expect(paths.filter(p=>p.startsWith('/api/liff/restaurant/'))).toHaveLength(2);
+  await screen.findByText('2名・取り消し済み');
+  expect(paths.filter(p=>p.startsWith('/api/liff/restaurant/'))).toHaveLength(3);
  }
  if(mine)return;
  fireEvent.click(screen.getByRole('button',{name:'次の日'}));
