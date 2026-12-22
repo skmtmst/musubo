@@ -140,7 +140,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
         endsAt: datetimeLocalJstToUtcIso(input.endsAt),
         tableId: input.tableId || null,
         courseId: input.courseId || null,
-        ...(input.memo.trim() !== (reservation.staff_memo?.trim() || '') ? { staffMemo: input.memo.trim() || null } : {}),
+        ...(input.memo.trim() !== (reservation.staff_memo?.trim() || '') ? { staffMemo: input.memo.trim() || null, expectedStaffMemo: reservation.staff_memo ?? null } : {}),
         ...(JSON.stringify(selectedAllergies) !== JSON.stringify(reservationAllergies(reservation)) ? { allergies: selectedAllergies } : {}),
       })
       if (ticket === attempt.current && result?.inputError !== undefined && !recoverConflict(result.inputError) && !fields.capture(result.inputError)) setSaveError(result.inputError)

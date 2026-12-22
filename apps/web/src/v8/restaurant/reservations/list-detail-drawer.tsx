@@ -24,6 +24,7 @@ import {
 } from '@/lib/restaurant-test-api'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { useStaffRole } from '@/lib/staff-role'
+import styles from './reservations.module.css'
 import { styleTerm } from '@/lib/terms'
 import {
   INACTIVE_STATUSES,
@@ -339,12 +340,12 @@ export default function ReservationListDetailDrawer({
               {remark ? (
                 <div>
                   <dt>{remark.label}</dt>
-                  <dd>{remark.text}</dd>
+                  <dd className={styles.memoText}>{remark.text}</dd>
                 </div>
               ) : null}
               <div>
                 <dt>店内メモ</dt>
-                <dd>{reservation.staff_memo?.trim() || emptyValue('unknown')}</dd>
+                <dd className={styles.memoText}>{reservation.staff_memo?.trim() || emptyValue('unknown')}</dd>
               </div>
             </DetailFields>
           </DetailSection>

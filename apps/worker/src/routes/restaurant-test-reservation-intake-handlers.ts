@@ -3,7 +3,7 @@ import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection, reservationDiningDetails } from '../services/restaurant-reservation-allergies.js';
 import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
-import { maskPhone, normalizePhone, phoneProblem } from '@line-crm/shared';
+import { maskPhone, normalizePhone, phoneProblem, reservationInstant } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { RESERVATION_FILTER_STATUSES } from './restaurant-reservation-filter.js';
 import type { SeatWaitlistEntryLike } from './restaurant-context-types.js';
@@ -308,7 +308,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     ).first<{
       id: string; store_id: string; customer_name: string; customer_phone: string | null;
       guest_count: number; starts_at: string; ends_at: string; table_id: string | null;
-      dining_snapshot_json?: string | null; course_id: string | null; status: string; allergy_note: string | null; allergies_json?: string | null; note: string | null; cancel_reason: string | null; hold_expires_at: string | null; customer_version: number;
+      dining_snapshot_json?: string | null; course_id: string | null; status: string; allergy_note: string | null; allergies_json?: string | null; note: string | null; staff_memo?: string | null; cancel_reason: string | null; hold_expires_at: string | null; customer_version: number;
     }>();
   if (!current) return c.json({ success: false, error: '予約が見つかりません' }, 404);
   if (!await storeBelongsTo(c, organization.id, current.store_id)) return c.json({success:false,error:'この店舗を操作する権限がありません'},403);
@@ -418,11 +418,24 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   }
   const staffMemo = staffMemoInput(body.staffMemo);
   if (staffMemo === false) return inputError(c, { success: false, error: '店内メモは500文字以内で入れてください' }, 400, ['staffMemo']);
+  /* 開いた時のメモ。版が同じままほかの人がメモを直していたら、上書きせずに読み直してもらう。 */
+  const expectedStaffMemo = body.expectedStaffMemo === undefined ? current.staff_memo ?? null : body.expectedStaffMemo;
+  if (expectedStaffMemo !== null && typeof expectedStaffMemo !== 'string') return inputError(c, { success: false, error: '店内メモの元の値が正しくありません' }, 400, ['expectedStaffMemo']);
   if (has('cancellationReason')) {
     if (next.status !== 'cancelled' || typeof body.cancellationReason !== 'string' || !body.cancellationReason.trim()) {
       return inputError(c, { success: false, error: '取消理由を確認してください' }, 400, ['cancellationReason']);
     }
     next.cancel_reason = body.cancellationReason.trim();
+  }
+
+  /* 店内メモだけの変更は、予約の変更として扱わない。版を上げるとお客さまの前日の返事が無効になり、変更の自動化も動く。 */
+  if (staffMemo !== undefined && !allergyResult && !has('note') && !has('allergyNote') && (Object.keys(next) as Array<keyof typeof next>).every((key) =>
+    key === 'starts_at' || key === 'ends_at' ? Date.parse(reservationInstant(next[key])) === Date.parse(reservationInstant(current[key])) : (next[key] || null) === (current[key] || null))) {
+    const saved = await dbFor(c.env, current.store_id).prepare(`UPDATE rt_reservations SET staff_memo = ?, updated_at = datetime('now')
+      WHERE id = ? AND customer_version = ? AND staff_memo IS ?`)
+      .bind(staffMemo, current.id, Number(body.expectedVersion), expectedStaffMemo).run();
+    if (!saved.meta.changes) return c.json({ success: false, error: 'ほかの人が変更しました。最新を読み込んでください', code: 'version_conflict' }, 409);
+    return c.json({ success: true, data: { id: current.id, version: current.customer_version, ...await reservationDiningDetails(dbFor(c.env, current.store_id), current.id) } });
   }
 
   const changesSlot=next.table_id!==current.table_id||next.guest_count!==current.guest_count||next.starts_at!==current.starts_at||next.ends_at!==current.ends_at||(!reservationSlotActive(current.status)&&reservationSlotActive(next.status));
@@ -449,9 +462,9 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
   const update = db.prepare(`UPDATE rt_reservations SET
     confirmation_revision = confirmation_revision + 1, customer_anonymized = CASE WHEN customer_name = '削除済みのお客さま' THEN 1 ELSE customer_anonymized END, customer_name = ?, customer_phone = ?, guest_count = ?, starts_at = ?, ends_at = ?,
     table_id = ?, course_id = ?, status = ?, allergy_note = ?, note = ?, cancel_reason = ?${allergyResult?.ok ? ', allergies_json = ?' : has('allergyNote') ? ', allergies_json = NULL' : ''}${refreshDining ? ", dining_snapshot_json = json_set(?, '$.courseAllergens', json(COALESCE((SELECT allergens_json FROM rt_menu_items WHERE id=? AND store_id=?),'[]')))" : ''}${staffMemo !== undefined ? ', staff_memo = ?' : ''}, customer_version=customer_version+1, updated_at = datetime('now')
-    WHERE id = ? AND customer_version = ?`).bind(
+    WHERE id = ? AND customer_version = ?${staffMemo !== undefined ? ' AND staff_memo IS ?' : ''}`).bind(
       next.customer_name, next.customer_phone, next.guest_count, next.starts_at, next.ends_at,
-      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), ...(refreshDining ? [dining,next.course_id,current.store_id] : []), ...(staffMemo !== undefined ? [staffMemo] : []), current.id, Number(body.expectedVersion),
+      next.table_id, next.course_id, next.status, next.allergy_note, next.note, next.cancel_reason, ...(allergyResult?.ok ? [JSON.stringify(allergyResult.values)] : []), ...(refreshDining ? [dining,next.course_id,current.store_id] : []), ...(staffMemo !== undefined ? [staffMemo] : []), current.id, Number(body.expectedVersion), ...(staffMemo !== undefined ? [expectedStaffMemo] : []),
     );
   const statements = [update];
   if ((current.status === 'no_show' && next.status !== 'no_show') || (next.status === 'cancelled' && ['visited', 'seated'].includes(current.status))) {

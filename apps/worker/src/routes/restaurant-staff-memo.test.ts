@@ -114,6 +114,21 @@ describe('店内メモ', () => {
     expect(stored(id).staff_memo).toBeNull();
   });
 
+  it('メモだけの変更は予約の版を上げず、変更の知らせも作らない。ほかの人が先に直したメモは上書きしない', async () => {
+    const { data: { id } } = (await (await create({ staffMemo: '元のメモ' })).json()) as { data: { id: string } };
+    const events = () => (testDb.raw.prepare('SELECT COUNT(*) n FROM rt_reservation_events WHERE reservation_id = ?').get(id) as { n: number }).n;
+    const before = { version: stored(id).customer_version, events: events() };
+    const same = { customerName: input.customerName, guestCount: input.guestCount, startsAt: input.startsAt, endsAt: input.endsAt };
+    const patch = (body: Record<string, unknown>) => requestAs(`${base}/${id}?account_id=account-1`, 'owner-key', 'PATCH', { expectedVersion: before.version, ...same, ...body });
+    expect((await patch({ staffMemo: '一人目', expectedStaffMemo: '元のメモ' })).status).toBe(200);
+    expect({ version: stored(id).customer_version, events: events() }).toEqual(before);
+    expect((await patch({ staffMemo: '二人目', expectedStaffMemo: '元のメモ' })).status).toBe(409);
+    expect((await patch({ customerName: '変更後', staffMemo: '二人目', expectedStaffMemo: '元のメモ' })).status).toBe(409);
+    expect(stored(id).staff_memo).toBe('一人目');
+    expect((await patch({ staffMemo: 'あ'.repeat(501) })).status).toBe(400);
+    expect((await patch({ staffMemo: '😀'.repeat(500), expectedStaffMemo: '一人目' })).status).toBe(200);
+  });
+
   it('お客さま向けの形に入れず、予約を変えられない人にも返さない', async () => {
     const res = await create({ staffMemo: secret });
     const { data: { id } } = (await res.json()) as { data: { id: string } };

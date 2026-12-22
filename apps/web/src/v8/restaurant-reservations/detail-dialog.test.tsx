@@ -59,6 +59,18 @@ const openDetail = async () => {
   return screen.findByRole('dialog', { name: '見本 182さん・4名' })
 }
 
+describe('お客さまのご要望と店内メモ', () => {
+  it('別の行に分けて出し、店内メモが無い予約には行を出さない', async () => {
+    Object.assign(today[0], { source: 'line', note: '誕生日のお祝い', staff_memo: '窓側で長居\n早めに会計' })
+    const dialog = await openDetail()
+    expect(within(dialog).getByText('ご要望：誕生日のお祝い')).toBeTruthy()
+    expect(within(dialog).getByText(/^店内メモ：窓側で長居/).textContent).toBe('店内メモ：窓側で長居\n早めに会計')
+    cleanup()
+    Object.assign(today[0], { staff_memo: null })
+    expect(within(await openDetail()).queryByText(/店内メモ/)).toBeNull()
+  })
+})
+
 describe('AjZhH 予約台帳 予約の詳細', () => {
   it.each([[null, '未設定', false], ['', '未設定', false], ['なし', 'なし', false], ['えび', 'えび', true]] as const)('予約詳細のアレルギー %s と連絡先を区別する', (allergy, label, warning) => {
     const data = snapshotOf({ reservations: today, reservationTotal: 2 })

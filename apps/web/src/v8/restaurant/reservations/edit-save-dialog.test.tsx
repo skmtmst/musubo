@@ -55,7 +55,7 @@ it('店内メモは変えた時だけ送り、空にすると消す', async () =
   expect(save.mock.calls[0][0]).not.toHaveProperty('note')
   fireEvent.change(screen.getByLabelText('店内メモ'), { target: { value: ' ' } })
   await act(async () => { await callbacks.submit!() })
-  expect(save.mock.calls[1][0]).toMatchObject({ staffMemo: null })
+  expect(save.mock.calls[1][0]).toMatchObject({ staffMemo: null, expectedStaffMemo: '窓側' })
 })
 it('次の保存を始めると前の局所理由を消す', async () => {
   let release!: (value: ReservationEditSaveResult) => void

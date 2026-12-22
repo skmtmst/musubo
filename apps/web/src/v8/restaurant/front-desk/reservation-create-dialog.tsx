@@ -836,12 +836,6 @@ export default function ReservationCreateDialog({
 
           <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} disabled={!canWrite || busy} />
 
-          <Field label="店内メモ" htmlFor="rc-memo" optional>
-            <SaveErrorField names={['staffMemo']}>
-              <TextArea id="rc-memo" aria-label="店内メモ" size="short" maxLength={500} value={memo} onChange={(event) => setMemo(event.target.value)} />
-            </SaveErrorField>
-          </Field>
-
           {friends.length > 0 ? (
             <div className={styles.friendBox} role="group" aria-label="LINE の友だちの候補">
               <p className={styles.friendTitle}>LINE の友だちが見つかりました</p>
@@ -872,6 +866,12 @@ export default function ReservationCreateDialog({
               </span>
             </div>
           ) : null}
+
+          <Field label="店内メモ" htmlFor="rc-memo" optional>
+            <SaveErrorField names={['staffMemo']}>
+              <TextArea id="rc-memo" aria-label="店内メモ" size="short" maxLength={500} value={memo} onChange={(event) => setMemo(event.target.value)} />
+            </SaveErrorField>
+          </Field>
         </form>
       </Dialog>
     </SaveErrorScope>
