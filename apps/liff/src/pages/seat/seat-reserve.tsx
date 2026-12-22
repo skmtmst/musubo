@@ -739,7 +739,7 @@ export default function SeatReserve() {
                 onClose={() => setWaitlistOpen(false)}
               />
             )}
-            {canRefer && <section className="space-y-3" aria-label="系列店の案内">
+            {canRefer && (!referralLoaded || referralError || referralRetrying || referrals.length > 0) && <section className="space-y-3" aria-label="系列店の案内">
               {referrals.length>0 && <h2 className="text-[13px] leading-5 font-bold text-ink">近くの系列店なら空いています</h2>}
               {!referralLoaded && !referralError && (
                 <p role="status" aria-busy="true" className="flex items-center gap-2 text-xs leading-[18px] text-liff-sub">
@@ -759,7 +759,6 @@ export default function SeatReserve() {
                   finally{referralRetryBusyRef.current=false;setReferralRetrying(false);}
                 }}>{referralRetrying ? '読み込んでいます…' : 'もう一度読み込む'}</Button>
               </>}
-              {referralLoaded && !referrals.length && !hasOpenSlot(currentSlots ?? undefined) && <p className="text-xs leading-[18px] text-liff-sub [word-break:auto-phrase]">案内できるお店の空きがありません。ほかの日を選んでください。</p>}
               {referrals.map(r=>{
                 const isReferring = referringStoreId === r.storeId;
                 return <Card key={r.storeId} className="space-y-4 p-6">

@@ -34,9 +34,13 @@ describe('系列店の空き時刻の案内', () => {
     vi.mocked(seat.link).mockResolvedValue({ success: true, data: { id: 'store', name: '本店', timezone: 'America/New_York' } });
     open(); expect(await screen.findByText('05:00 空きあり')).toBeTruthy(); expect(seat.referral).not.toHaveBeenCalled();
   });
-  it('案内候補が無ければ空き時刻や移動操作を作らない', async () => {
-    vi.mocked(seat.referrals).mockResolvedValue({ success: true, data: [] }); open(); await screen.findByText('案内できるお店の空きがありません。ほかの日を選んでください。');
-    expect(within(section()).queryByText(/空きあり/)).toBeNull(); expect(within(section()).queryByRole('button', { name: 'この店で予約する' })).toBeNull();
+  it('案内候補が無ければ系列店の案内文や空き時刻や移動操作を作らない', async () => {
+    vi.mocked(seat.referrals).mockResolvedValue({ success: true, data: [] }); open();
+    await screen.findByText('10月7日（水）は満席です');
+    await waitFor(() => expect(seat.referrals).toHaveBeenCalled());
+    expect(screen.queryByText(/案内できるお店の空きがありません/)).toBeNull();
+    expect(screen.queryByRole('region', { name: '系列店の案内' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'この店で予約する' })).toBeNull();
   });
   it('取得失敗から同じ条件の読み直しで札を表示する', async () => {
     vi.mocked(seat.referrals).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ success: true, data: [candidate] }); open();

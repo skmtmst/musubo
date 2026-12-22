@@ -352,7 +352,7 @@ it('押せない「次へ」には理由の1行を出し、時刻を選んだら
   expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', false);
   expect(screen.queryByText('時刻を選んでください')).toBeNull();
 });
-it('空きが無い日は満席カードと「ほかの日を選んでください」の1行を出す', async () => {
+it('空きが無い日は満席カードを出し、系列店0件の案内文や次への重複文を出さない', async () => {
   vi.mocked(seat.availability).mockImplementation(async (_s, date, guestCount) => ({
     success: true, data: { storeId: 'st', date, guestCount, slots: slots(date).map((s) => ({ ...s, available: false, remainingTables: 0 })), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60 },
   }));
@@ -361,7 +361,8 @@ it('空きが無い日は満席カードと「ほかの日を選んでくださ�
   expect(screen.getByText('2名さまで空いている時刻がありません')).toBeTruthy();
   expect(screen.queryByRole('radio', { name: /19:00/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', true);
-  expect(screen.getAllByText(/ほかの日を選んでください/)).toHaveLength(1);
+  expect(screen.queryByText(/案内できるお店の空きがありません/)).toBeNull();
+  expect(screen.queryByText(/ほかの日を選んでください/)).toBeNull();
 });
 
 it('店の必須項目と完了文を使い、入力した名前とアレルギーを同じフォームの版で確定する',async()=>{

@@ -153,6 +153,7 @@ describe('案C：お客さまの飲食店予約の時刻選びと空いたら知
     expect(screen.queryByText(/は満席です/)).toBeNull();
     expect(screen.queryByRole('button', { name: /19:00 空いたら知らせる/ })).toBeNull();
     expect(screen.getByRole('button', { name: /ほかの時刻が空いたら知らせる/ })).toBeTruthy();
+    expect(screen.getByText(/12\/23（水）は定休日.*のため選べません/).className).toContain('sr-only');
 
     fireEvent.click(lunchTab);
     expect(lunchTab.getAttribute('aria-selected')).toBe('true');
@@ -240,7 +241,9 @@ describe('案C：お客さまの飲食店予約の時刻選びと空いたら知
     expect(near26).toBeTruthy();
     expect(near27).toBeTruthy();
     expect(screen.queryByRole('button', { name: /12\/28（月）/ })).toBeNull();
-    expect(screen.getAllByText(/ほかの日を選んでください/)).toHaveLength(1);
+    expect(screen.queryByText(/案内できるお店の空きがありません/)).toBeNull();
+    expect(screen.queryByText(/ほかの日を選んでください/)).toBeNull();
+    expect(screen.getByText(/12\/23（水）は満席のため選べません/).className).toContain('sr-only');
 
     fireEvent.click(near25);
     expect(await screen.findByRole('radio', { name: '17:00 空きあり' })).toBeTruthy();

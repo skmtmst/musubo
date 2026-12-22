@@ -275,7 +275,7 @@ export default function SeatPick({
       ) : (
         <p className="text-[13px] leading-5 text-liff-sub">この日は空いている時刻がありません。</p>
       )}
-      {note && <p className="text-xs leading-[18px] text-liff-sub">{note}</p>}
+      {note && <p className="sr-only">{note}</p>}
       {error && <FieldError>{error}</FieldError>}
     </div>
   );
