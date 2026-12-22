@@ -76,7 +76,7 @@ export function StyleAnalyticsView({ data, error, onTab, onRetry, onRowOpen, ful
           <h3 className={styles.sectionTitle}>{table.title}<HelpTip label={`${table.title}の説明`}>{table.help}</HelpTip><span className={styles.grow} />{table.link ? <Link className={styles.sideLink} href={table.link.href}>{table.link.label}<ArrowRight size={16} aria-hidden="true" /></Link> : null}</h3>
           <GridTable label={table.title} presentation="metrics" framed={false} design={{
             columns: `minmax(0, 1fr) repeat(${table.columns.length - 1}, auto) auto`,
-            gap: 'var(--polish-space-field)', rowPadding: 'var(--polish-space-card)',
+            gap: 'var(--sd-analytics-table-gap, var(--polish-space-field))', rowPadding: 'var(--polish-space-card)',
             rowHeight: 'var(--tpl-sd-row-h)', headHeight: 'var(--tpl-sd-head-h)', fontSize: 'var(--text-body)',
           }}>
             <GridHeadRow>
@@ -86,7 +86,7 @@ export function StyleAnalyticsView({ data, error, onTab, onRetry, onRowOpen, ful
             </GridHeadRow>
             {table.rows.map((r) => (
               <GridRow key={r.id}>
-                <GridCell><strong className={styles.cellStrong}>{r.name}</strong><span className={styles.cellSub}>{r.sub}</span></GridCell>
+                <GridCell><strong className={styles.cellStrong} data-analytics-row-name="">{r.name}</strong><span className={styles.cellSub}>{r.sub}</span></GridCell>
                 {r.cells.map((c, i) => (
                   <GridCell key={i} align={table.columns[i + 1]?.align}>
                     {c.badge ? <span><StatusBadge tone={c.badge.tone}>{c.badge.label}</StatusBadge></span> : <span className={styles.cellText}>{c.text}</span>}

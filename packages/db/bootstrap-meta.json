@@ -711,7 +711,9 @@
     "822_hq_reward_origin.sql",
     "824_broadcast_approval_retention.sql",
     "825_ec_auto_line_live_send.sql",
-    "830_inbox_response_samples.sql"
+    "826_booking_stripe_test_foundation.sql",
+    "830_inbox_response_samples.sql",
+    "831_restaurant_media_tenant.sql"
   ],
-  "migrationCount": 712
+  "migrationCount": 714
 }

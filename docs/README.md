@@ -12,6 +12,7 @@
 - [予約台帳の操作速度の改善](release-log/unreleased/634-kenta-restaurant-booking-speed.md)
 - [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
+- [検証環境の決済・全額返金の土台](release-log/unreleased/636-kenta-money-c4.md)
 - [契約終了後の統括画像の回収修正](release-log/unreleased/603-kenta-tenant-purge-hq-media.md)
 - [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)
 - [お客さまの画面の見本を全体表示する変更履歴](release-log/unreleased/527-kenta-customer-look-phone-fit.md)
@@ -2212,6 +2213,7 @@
 - [ダッシュボードの表示を速くした反映履歴](release-log/unreleased/594-claude-dashboard-speed.md)
 - [ダッシュボードを開いた直後に前回の表示を出す反映履歴](release-log/unreleased/599-claude-dashboard-instant.md)
 - [ログイン・二段階認証の見た目をそろえた反映履歴](release-log/unreleased/602-claude-login-refresh.md)
+- [健太の点検（高・左メニュー）とアレルギーの未設定を直した反映履歴](release-log/unreleased/640-claude-dash-high-fixes.md)
 - [予約を入れる窓が処理中のまま閉じられないのを直した反映履歴](release-log/unreleased/646-claude-create-dialog-reopen.md)
 - [リッチメニュー作成の回る印の速さをそろえた反映履歴](release-log/unreleased/639-claude-crop-spin-motion.md)
 
@@ -2250,3 +2252,5 @@
 - [予約枠・在庫の臨時休業登録と空き卓・日付欄・案内文の修正履歴](release-log/unreleased/635-kenta-restaurant-inventory.md) — 反映履歴、確認 2026-12-21。
 - [飲食店の予約情報・来店回数の連動修正履歴](release-log/unreleased/638-kenta-restaurant-data-linkage.md) — 反映履歴、確認 2026-12-21。
 - [受信箱の担当自動割り当てと分析「返事の速さ」の反映履歴](release-log/unreleased/642-kenta-c12-inbox-assign.md) — 反映履歴、確認 2026-12-22。
+
+- [グルメ媒体を契約先ごとに分ける修正履歴](release-log/unreleased/647-kenta-rt-media-tenant.md)
