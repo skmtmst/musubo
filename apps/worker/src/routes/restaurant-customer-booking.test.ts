@@ -874,3 +874,31 @@ it('LINEの取消だけでは写しの取得時刻・コース注意を変更し
  const cancelled=await request(`/api/liff/restaurant/reservations/${held.data.id}/cancel`,{expectedVersion:confirmed.data.version});expect(cancelled.status).toBe(200);
  expect((db.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(held.data.id) as {dining_snapshot_json:string}).dining_snapshot_json).toBe(before);
 });
+
+
+it('LINEの候補は昼休み・閉店を越える入店を出さず、短いコースと日またぎは所要時間で判定する',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-09-30T00:00:00Z'))
+ const setHours=(periods:Array<{opensAt:string;closesAt:string}>)=>db.raw.prepare('UPDATE rt_opening_hours_settings SET hours_json=?').run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods}))))
+ setHours([{opensAt:'11:00',closesAt:'15:00'},{opensAt:'17:00',closesAt:'24:00'}])
+ const slots=async(courseId?:string)=>{
+  const r=await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2'+(courseId?'&courseId='+courseId:''))
+  expect(r.status).toBe(200)
+  return ((await r.json()) as {data:RestaurantCustomerAvailability}).data.slots
+ }
+ const standard=await slots()
+ const at=(hour:string)=>'2027-10-01T'+hour+':00.000Z'
+ expect(standard.find(s=>s.startsAt===at('04:00'))?.available).toBe(true) // 13時→15時
+ expect(standard.some(s=>s.startsAt===at('05:30'))).toBe(false) // 14時30分→16時30分
+ expect(standard.find(s=>s.startsAt===at('13:00'))?.available).toBe(true) // 22時→24時
+ expect(standard.some(s=>s.startsAt===at('14:30'))).toBe(false) // 23時30分→翌1時30分
+ const rejected=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:at('14:30'),guestCount:2,requestId:'after_closing'})
+ expect(rejected.status).toBe(409)
+ db.raw.exec("INSERT INTO rt_menu_items(id,store_id,kind,name,price,duration_minutes,allergens_json) VALUES('short','store','course','30分コース',1000,30,'[]')")
+ const short=await slots('short')
+ expect(short.find(s=>s.startsAt===at('05:30'))?.available).toBe(true)
+ expect(short.find(s=>s.startsAt===at('14:30'))?.available).toBe(true)
+ setHours([{opensAt:'17:00',closesAt:'02:00'}])
+ const overnight=await slots()
+ expect(overnight.find(s=>s.startsAt===at('14:30'))?.available).toBe(true)
+ expect(overnight.find(s=>s.startsAt===at('15:00'))?.available).toBeUndefined() // 当日リストに翌日開始は含めない
+})
