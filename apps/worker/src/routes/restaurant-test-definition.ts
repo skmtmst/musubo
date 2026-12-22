@@ -428,7 +428,7 @@ async function attendance(c:Context<Env>,legacy?:'visit'|'undo_visit') {
   c.set('restaurantMutationStore',r.store_id);
   const stamp={status:stamped?.count?'recorded':'pending_or_unavailable',count:stamped?.count??0};
   return c.json({success:true,data:sanitizeRestaurantReservationRow(c,{...data as Record<string,unknown>,visit_mark:mark,stamp})});
- }catch(e){if(e instanceof StampError){const error=e.message==='approval_required'?'承認してから無断にしてください':e.message==='already_arrived'?'来店済みの予約は無断にできません':e.message;return inputError(c,{success:false,error,code:e.message,fields:e.fields},e.status);}throw e;}
+ }catch(e){if(String(e).includes('restaurant_payment_operation_required')) return c.json({success:false,error:'予約金のお支払いから取消・無断の処理をしてください',code:'restaurant_payment_operation_required'},409);if(e instanceof StampError){const error=e.message==='approval_required'?'承認してから無断にしてください':e.message==='already_arrived'?'来店済みの予約は無断にできません':e.message;return inputError(c,{success:false,error,code:e.message,fields:e.fields},e.status);}throw e;}
 }
 
 export const updateRestaurantMenu = async (c: Context<Env>) => {

@@ -10,4 +10,12 @@ export const STRIPE_TEST_BASELINE=[
  'POST /api/booking/admin/stripe-test/payments/{id}/checkout',
  'POST /api/booking/admin/stripe-test/payments/{id}/refund',
  'PUT /api/booking/admin/stripe-test/auto-charge',
+ 'PUT /api/restaurant-test/payments/stores/{storeId}/policy',
+ 'GET /api/restaurant-test/payments/reservations/{id}/quote',
+ 'POST /api/restaurant-test/payments/reservations/{id}/checkout',
+ 'GET /api/restaurant-test/payments/{id}',
+ 'POST /api/restaurant-test/payments/{id}/cancel',
+ 'POST /api/restaurant-test/payments/{id}/refund',
+ 'POST /api/restaurant-test/payments/{id}/onsite',
+ 'POST /api/restaurant-test/payments/{id}/reconcile',
 ] as const;
