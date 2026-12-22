@@ -16,8 +16,10 @@ export async function localRestaurantD1(fixture: SqliteD1) {
     for(const table of objects.filter(row=>row.type==='table')) {
       const rows=fixture.raw.prepare(`SELECT * FROM "${table.name}"`).all() as Array<Record<string,unknown>>;
       for(const row of rows) {
-        const columns=Object.keys(row);
-        data.push(native.prepare(`INSERT INTO "${table.name}" (${columns.map(column=>`"${column}"`).join(',')}) VALUES (${columns.map(()=>'?').join(',')})`).bind(...Object.values(row)));
+        // Generated columns are read-only in real D1; PRAGMA table_xinfo marks them hidden.
+        const writable=new Set((fixture.raw.prepare(`PRAGMA table_xinfo("${table.name}")`).all() as Array<{name:string;hidden:number}>).filter(column=>column.hidden===0).map(column=>column.name));
+        const columns=Object.keys(row).filter(column=>writable.has(column));
+        data.push(native.prepare(`INSERT INTO "${table.name}" (${columns.map(column=>`"${column}"`).join(',')}) VALUES (${columns.map(()=>'?').join(',')})`).bind(...columns.map(column=>row[column])));
       }
     }
     await native.batch([native.prepare('PRAGMA defer_foreign_keys=ON'),...data]);

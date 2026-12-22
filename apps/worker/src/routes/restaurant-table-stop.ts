@@ -71,5 +71,6 @@ export async function stopRestaurantTable(c: Context<Env>) {
     const currentReservations = await db.prepare(`SELECT r.id,r.status,r.table_id,r.confirmation_revision FROM rt_reservations r WHERE r.store_id=? AND r.status NOT IN ('cancelled','no_show','completed','visited','seated') AND r.departed_at IS NULL AND julianday(r.ends_at)>julianday(?) AND (r.table_id=? OR EXISTS(SELECT 1 FROM rt_reservation_table_links l WHERE l.reservation_id=r.id AND l.table_id=?)) LIMIT 201`).bind(body.storeId,asOf,tableId,tableId).all();
     return c.json({ success: false, code: 'version_conflict', error: '卓または予約が変わりました。読み直してください', current: { table: currentTable, reservations: currentReservations.results } }, 409);
   }
+  c.set('restaurantMutationStore',body.storeId);
   return c.json({ success: true, data: { id: tableId } });
 }
