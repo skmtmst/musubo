@@ -1,3 +1,4 @@
+import { inventoryReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { authenticatedTenantId } from './restaurant-test-definition.js';
 import { buildOffsetListResponse } from '../lib/list-paging.js';
 import { parseReservationFilter } from './restaurant-reservation-filter.js';
@@ -309,12 +310,12 @@ export const put__api_restaurant_test_media_links_code_12 = async (c: Context<En
   if(!media||page===undefined||login===undefined||typeof b.closeOnBooking!=='boolean'||(!media.accepts_reservations&&b.closeOnBooking)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)
     return inputError(c, {success:false,error:'HTTPSのURL・閉鎖対象・版を確認してください'}, 400, ["pageUrl","loginUrl","closeOnBooking","expectedVersion"]);
   const db=dbFor(c.env,b.storeId);
-  const saved=await db.prepare(`INSERT INTO rt_store_media_links(store_id,media_id,page_url,login_url,close_on_booking)
+  const save=db.prepare(`INSERT INTO rt_store_media_links(store_id,media_id,page_url,login_url,close_on_booking)
     SELECT ?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM rt_store_media_links WHERE store_id=? AND media_id=?) ON CONFLICT(store_id,media_id) DO UPDATE SET page_url=excluded.page_url,login_url=excluded.login_url,
     close_on_booking=excluded.close_on_booking,version=version+1,updated_at=datetime('now') WHERE version=?`)
-    .bind(b.storeId,media.id,page,login,b.closeOnBooking?1:0,b.expectedVersion,b.storeId,media.id,b.expectedVersion).run();
+    .bind(b.storeId,media.id,page,login,b.closeOnBooking?1:0,b.expectedVersion,b.storeId,media.id,b.expectedVersion);
+  const [saved]=await db.batch([save,inventoryReviewStatement(db,b.storeId,'media_links_saved')]);
   if(!saved.meta.changes)return c.json({success:false,error:'設定が更新されました。読み直してください'},409);
-  await db.prepare(`INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(?,'media_links_saved') ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause`).bind(b.storeId).run();
   const row=await db.prepare('SELECT version FROM rt_store_media_links WHERE store_id=? AND media_id=?').bind(b.storeId,media.id).first<{version:number}>();
   return c.json({success:true,data:{code:c.req.param('code'),storeId:b.storeId,pageUrl:page,loginUrl:login,closeOnBooking:b.closeOnBooking,version:row!.version}});
 };

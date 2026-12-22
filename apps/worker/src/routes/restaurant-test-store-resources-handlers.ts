@@ -1,3 +1,4 @@
+import { inventoryReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { canonicalAllergyOptions, RESTAURANT_DINNER_FROM_MINUTE, validRestaurantDinnerFromMinute } from '@line-crm/shared';
 import { readServicePeriodBoundary, saveServicePeriodBoundary } from '../services/restaurant-service-period-boundary.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
@@ -375,11 +376,12 @@ export const put__api_restaurant_test_opening_hours_9 = async (c: Context<Env, "
   const policy = body.lateArrivalPolicy;
   if (policy != null && (typeof policy !== 'object' || !Number.isInteger(policy.cancelAfterMinutes) || policy.cancelAfterMinutes<1 || policy.cancelAfterMinutes>1440 || typeof policy.message!=='string' || !policy.message.trim() || Array.from(policy.message).length>1000)) return inputError(c, {success:false,error:'遅刻の取消分数と案内文を確認してください'}, 400, ["lateArrivalPolicy"]);
   const db = dbFor(c.env, storeId);
-  const result = body.expectedVersion === 0
+  const save = body.expectedVersion === 0
     ? await db.prepare(`INSERT INTO rt_opening_hours_settings (store_id, hours_json, updated_by, late_cancel_after_minutes, late_arrival_message) VALUES (?, ?, ?, ?, ?) ON CONFLICT(store_id) DO NOTHING`)
-      .bind(storeId, JSON.stringify(hours), c.get('staff')?.id || '管理者',policy?.cancelAfterMinutes??null,policy?.message.trim()??null).run()
+      .bind(storeId, JSON.stringify(hours), c.get('staff')?.id || '管理者',policy?.cancelAfterMinutes??null,policy?.message.trim()??null)
     : await db.prepare(`UPDATE rt_opening_hours_settings SET hours_json = ?, version = version + 1, updated_by = ?, updated_at = datetime('now'), late_cancel_after_minutes=CASE WHEN ? THEN ? ELSE late_cancel_after_minutes END, late_arrival_message=CASE WHEN ? THEN ? ELSE late_arrival_message END
-      WHERE store_id = ? AND version = ?`).bind(JSON.stringify(hours), c.get('staff')?.id || '管理者',Number(policy!==undefined),policy?.cancelAfterMinutes??null,Number(policy!==undefined),policy?.message.trim()??null,storeId, body.expectedVersion).run();
+      WHERE store_id = ? AND version = ?`).bind(JSON.stringify(hours), c.get('staff')?.id || '管理者',Number(policy!==undefined),policy?.cancelAfterMinutes??null,Number(policy!==undefined),policy?.message.trim()??null,storeId, body.expectedVersion);
+  const [result]=await db.batch([save,inventoryReviewStatement(db,storeId,'opening_hours_saved')]);
   if (!result.meta.changes) return c.json({ success: false, error: 'ほかの担当者が先に保存しました。読み直してください' }, 409);
   return c.json({ success: true, data: { storeId, hours, version: body.expectedVersion! + 1 } });
 };

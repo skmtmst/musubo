@@ -1,3 +1,4 @@
+import { googleHoursReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 
@@ -228,7 +229,8 @@ async function saveProfile(c: Context<Env>, connection: ConnectionRef, locationN
   const storeId = connection.store_id;
   const fetchedAt = nowIso();
   const keep = extras ?? (await cachedProfile(c, connection))?.extras ?? { photoCount: null, googleUpdates: null };
-  await dbFor(c.env, storeId)
+  const db=dbFor(c.env,storeId);
+  await db.batch([googleHoursReviewStatement(db,storeId,connection.id,locationName,JSON.stringify({profile})),db
     .prepare(
       // 接続ごとに1行。移行で接続が付いていない行は店舗ごとに1行として残っているので、
       // 一意鍵は COALESCE(connection_id, 'store:' || store_id)（772の式一意索引）に合わせる。
@@ -238,8 +240,7 @@ async function saveProfile(c: Context<Env>, connection: ConnectionRef, locationN
          location_name = excluded.location_name, profile_json = excluded.profile_json,
          fingerprint = excluded.fingerprint, fetched_at = excluded.fetched_at, updated_at = excluded.updated_at`,
     )
-    .bind(storeId, connection.id, locationName, JSON.stringify({ profile, extras: keep }), profile.fingerprint, fetchedAt, fetchedAt)
-    .run();
+    .bind(storeId, connection.id, locationName, JSON.stringify({ profile, extras: keep }), profile.fingerprint, fetchedAt, fetchedAt)]);
   // 今保存した接続を渡す。予約の週設定は店舗に1行しかないので、主連携でない接続の
   // 営業時間では上書きしない（syncGoogleOpeningWeek 側で主連携と照合する）。
   await syncGoogleOpeningWeek(dbFor(c.env, storeId), storeId, locationName, profile, connection.id);

@@ -1,3 +1,5 @@
+import { restaurantResponsibleMembers,restaurantResponsibleMembersByDates } from './restaurant-close-recipients.js';
+export { restaurantResponsibleMembers } from './restaurant-close-recipients.js';
 import { reconcileInventoryWindowNotices, dispatchInventoryWindowNotices } from './restaurant-inventory-window-notices.js';
 import { clearUnusedInventoryRuleQueue } from './restaurant-inventory-empty.js';
 import { saveInventoryCloseTasks, type InventoryCloseTaskInput, type InventoryTaskSource } from './restaurant-inventory-task-batch.js';
@@ -8,25 +10,6 @@ import { readCloseNotificationSettings } from './restaurant-close-settings.js';
 import { tzDateStr } from './availability.js';
 import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line/index.js';
 
-async function defaultResponsibleMembers(db:D1Database,storeId:string,date:string) {
- return (await db.prepare(`SELECT m.id,m.line_uid FROM rt_memberships m JOIN rt_stores st ON st.organization_id=m.organization_id
- WHERE st.id=? AND m.status='active' AND (m.store_id IS NULL OR m.store_id=st.id)
- AND (EXISTS(SELECT 1 FROM staff s JOIN staff_shifts sh ON sh.staff_id=s.id
- WHERE s.staff_member_id=m.staff_id AND s.line_account_id=st.line_account_id AND s.is_active=1 AND s.deleted_at IS NULL AND sh.work_date=? AND sh.is_responsible=1)
- OR (m.role='store_manager' AND NOT EXISTS(SELECT 1 FROM rt_memberships dm JOIN staff ds ON ds.staff_member_id=dm.staff_id
- JOIN staff_shifts dsh ON dsh.staff_id=ds.id WHERE dm.organization_id=st.organization_id AND (dm.store_id IS NULL OR dm.store_id=st.id)
- AND dm.status='active' AND ds.line_account_id=st.line_account_id AND ds.is_active=1 AND ds.deleted_at IS NULL AND dsh.work_date=? AND dsh.is_responsible=1))) ORDER BY m.id`)
- .bind(storeId,date,date).all<{id:string;line_uid:string|null}>()).results;
-}
-
-export async function restaurantResponsibleMembers(db:D1Database,storeId:string,date:string) {
- const settings=await readCloseNotificationSettings(db,storeId);
- if(settings.recipientMode==='responsible')return defaultResponsibleMembers(db,storeId,date);
- return (await db.prepare(`SELECT m.id,m.line_uid FROM rt_memberships m JOIN rt_stores s ON s.organization_id=m.organization_id
- WHERE s.id=? AND m.status='active' AND (m.store_id IS NULL OR m.store_id=s.id)
- AND ((?='manager' AND m.role='store_manager') OR (?='selected' AND m.id IN (SELECT value FROM json_each(?)))) ORDER BY m.id`)
- .bind(storeId,settings.recipientMode,settings.recipientMode,JSON.stringify(settings.membershipIds)).all<{id:string;line_uid:string|null}>()).results;
-}
 async function upsertTask(db:D1Database,input:{storeId:string;slotId:string;channel:string;reason:string;remaining:number;recipientIds:string[];sources?:Array<{reservationId:string;source:string;event:string}>;originGeneration?:number}) {
  const id=crypto.randomUUID();
  const sources=input.sources??[];
@@ -77,7 +60,7 @@ async function dispatchDirectBookingNotices(env:Env['Bindings'],storeId:string) 
  const db=dbFor(env,storeId),rows=(await db.prepare(`SELECT o.id,o.retry_key,t.channel,t.starts_at,t.status,o.membership_id,s.line_account_id,s.name,s.timezone,m.line_uid
    FROM rt_reservation_close_outbox o JOIN rt_reservation_close_tasks t ON t.id=o.task_id JOIN rt_stores s ON s.id=t.store_id
    JOIN rt_memberships m ON m.id=o.membership_id LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id
-   WHERE t.store_id=? AND NOT EXISTS(SELECT 1 FROM rt_inventory_window_tasks w WHERE w.store_id=t.store_id AND w.channel=t.channel AND w.status<>'withdrawn' AND julianday(w.starts_at)<=julianday(t.starts_at) AND julianday(w.ends_at)>julianday(t.starts_at)) AND NOT EXISTS(SELECT 1 FROM rt_channel_close_tasks ct JOIN rt_inventory_slots ci ON ci.id=ct.slot_id WHERE ct.store_id=t.store_id AND ct.channel=t.channel AND ct.reason='full' AND ct.status IN('close','done') AND julianday(ci.starts_at)<=julianday(t.starts_at) AND julianday(ci.starts_at,'+'||ci.slot_minutes||' minutes')>julianday(t.starts_at)) AND t.status IN ('close','reopen') AND NOT EXISTS(SELECT 1 FROM account_settings ack WHERE ack.line_account_id=s.line_account_id AND ack.key='restaurant_close_opened:'||t.id AND ack.value=CAST(t.generation AS TEXT) AND t.status='reopen') AND o.generation=t.generation AND o.sent_at IS NULL AND m.status='active'
+   WHERE t.store_id=? AND NOT EXISTS(SELECT 1 FROM rt_inventory_window_tasks w WHERE w.store_id=t.store_id AND w.channel=t.channel AND w.reason='full' AND w.status IN('close','done') AND julianday(w.starts_at)<=julianday(t.starts_at) AND julianday(w.ends_at)>julianday(t.starts_at)) AND NOT EXISTS(SELECT 1 FROM rt_channel_close_tasks ct JOIN rt_inventory_slots ci ON ci.id=ct.slot_id WHERE ct.store_id=t.store_id AND ct.channel=t.channel AND ct.reason='full' AND ct.status IN('close','done') AND julianday(ci.starts_at)<=julianday(t.starts_at) AND julianday(ci.starts_at,'+'||ci.slot_minutes||' minutes')>julianday(t.starts_at)) AND t.status IN ('close','reopen') AND NOT EXISTS(SELECT 1 FROM account_settings ack WHERE ack.line_account_id=s.line_account_id AND ack.key='restaurant_close_opened:'||t.id AND ack.value=CAST(t.generation AS TEXT) AND t.status='reopen') AND o.generation=t.generation AND o.sent_at IS NULL AND m.status='active'
    AND COALESCE(r.notify,1)=1 AND (t.status<>'reopen' OR COALESCE((SELECT notify_reopen FROM rt_close_notification_settings n WHERE n.store_id=t.store_id),1)=1) AND (o.lease_until IS NULL OR datetime(o.lease_until)<=datetime('now')) LIMIT 100`).bind(storeId)
    .all<{id:string;retry_key:string;channel:string;starts_at:string;status:'close'|'reopen';membership_id:string;line_account_id:string|null;name:string;timezone:string;line_uid:string|null}>()).results;
  for(const r of rows){if(!r.line_account_id||!r.line_uid||!(await restaurantResponsibleMembers(db,storeId,tzDateStr(r.timezone,new Date(r.starts_at)))).some(m=>m.id===r.membership_id))continue;const token=crypto.randomUUID();
@@ -103,7 +86,7 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
      WHERE l.store_id=s.id AND l.close_on_booking=1 AND m.accepts_reservations=1) AS media_json,
    (EXISTS(SELECT 1 FROM rt_channel_close_tasks WHERE store_id=s.id)
      OR EXISTS(SELECT 1 FROM rt_reservation_close_tasks WHERE store_id=s.id)
-     OR EXISTS(SELECT 1 FROM rt_closure_close_tasks WHERE store_id=s.id)) AS has_tasks
+     OR EXISTS(SELECT 1 FROM rt_closure_close_tasks WHERE store_id=s.id) OR EXISTS(SELECT 1 FROM rt_inventory_window_tasks WHERE store_id=s.id)) AS has_tasks
    FROM rt_stores s WHERE s.id=?`).bind(storeId)
    .first<{timezone:string;rule_json:string|null;media_json:string;has_tasks:number}>();
  if(!snapshot)return;
@@ -124,7 +107,7 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
  const reservationId=queue?.generation===1||isolatedInsert?queuedReservation:null;
  const narrow=reservationId!==null;
  const scopeSql=`(?=0 OR i.id IN (SELECT slot_id FROM rt_inventory_rule_source_events WHERE store_id=? AND id<=?))`;
- if(!await reconcileInventoryWindowNotices(db,storeId,store.timezone,rule.threshold,Boolean(rule.version&&rule.notify),media.results.map(m=>m.code),restaurantResponsibleMembers,queue?.generation??null))return;
+ if(!await reconcileInventoryWindowNotices(db,storeId,store.timezone,rule.threshold,Boolean(rule.version&&rule.notify),media.results.map(m=>m.code),restaurantResponsibleMembersByDates,queue?.generation??null,queuedReservation,narrow))return;
  await reconcileDirectBookingTasks(db,storeId,store.timezone,rule.notify);
  // 貸切で使えない卓も控除する。予約ですでに占有した卓は二重に引かない。
  const slots=rule.version?(await db.prepare(`SELECT i.id,i.starts_at,i.total_capacity-i.occupied_seats-i.unassigned_guests-
@@ -159,8 +142,9 @@ export async function reconcileRestaurantInventory(env:Env['Bindings'],storeId:s
   return members;
  };
  const tasks:InventoryCloseTaskInput[]=[],reopenSlotIds:string[]=[];
+ const ownedStarts=new Set((await db.prepare("SELECT starts_at FROM rt_inventory_window_tasks WHERE store_id=? AND status IN('close','done','reopen')").bind(storeId).all<{starts_at:string}>()).results.map(r=>Date.parse(r.starts_at)));
  for(const slot of slots) {
-  if(await db.prepare("SELECT 1 FROM rt_inventory_window_tasks WHERE store_id=? AND julianday(starts_at)=julianday(?) AND status<>'withdrawn' LIMIT 1").bind(storeId,slot.starts_at).first())continue;
+  if(ownedStarts.has(Date.parse(slot.starts_at)))continue;
   if((slot.direct&&slot.remaining>0)||slot.remaining>rule.threshold||!rule.notify){reopenSlotIds.push(slot.id);continue;}
   const members=await membersFor(slot.starts_at);
   for(const medium of media.results)tasks.push({slotId:slot.id,channel:medium.code,reason:slot.remaining<=0?'full':'limited',

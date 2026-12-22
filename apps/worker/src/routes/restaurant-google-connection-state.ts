@@ -1,3 +1,4 @@
+import { googleConnectionReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 /**
  * Google接続1件ぶんの「状態・候補・履歴」の書き込みだけを集めた所。
  * 複数接続では、どの行を書き換えるかを接続の id で必ず決める（店舗だけで絞らない）。
@@ -46,10 +47,10 @@ export async function replaceLocationCandidates(
  * （store_id だけで絞ると、片方の権限切れで両方が expired になってしまう）
  */
 export async function setConnectionStatusForEnv(env: Env['Bindings'], connection: ConnectionRef, status: ConnectionStatus, error?: string | null): Promise<void> {
-  await dbFor(env, connection.store_id)
+  const db=dbFor(env,connection.store_id);
+  await db.batch([googleConnectionReviewStatement(db,connection.store_id,connection.id,status),db
     .prepare(`UPDATE rt_google_connections SET confirmation_revision = confirmation_revision + CASE WHEN status IS NOT ? THEN 1 ELSE 0 END, status = ?, last_sync_error = COALESCE(?, last_sync_error), updated_at = ? WHERE id = ?`)
-    .bind(status, status, error ?? null, nowIso(), connection.id)
-    .run();
+    .bind(status, status, error ?? null, nowIso(), connection.id)]);
 }
 
 export async function setConnectionStatus(c: Context<Env>, connection: ConnectionRef, status: ConnectionStatus, error?: string | null): Promise<void> {

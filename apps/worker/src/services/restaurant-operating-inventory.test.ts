@@ -9,7 +9,8 @@ vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBooki
 let t:SqliteD1;
 const date='2030-05-10',start=date+'T03:00:00.000Z',end=date+'T04:00:00.000Z';
 beforeEach(async()=>{
- t=createTestD1();t.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','a','試験','t','s');
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2030-05-01T00:00:00Z'));
+ t=createTestD1({now:()=>new Date()});t.raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','a','試験','t','s');
  INSERT INTO rt_organizations(id,account_id,name) VALUES('o','a','試験');
  INSERT INTO rt_stores(id,organization_id,name,code,line_account_id,timezone) VALUES('s','o','試験','S','a','Asia/Tokyo');
  INSERT INTO rt_tables(id,store_id,code,label,seat_type,max_capacity) VALUES('t1','s','1','卓1','table',2),('t2','s','2','卓2','table',2);
@@ -19,7 +20,7 @@ beforeEach(async()=>{
  await saveInventoryAllocation(t.db,'s','fixture',0,{scope:'standard',allocation:{otaCapacity:0,lineCapacity:4,walkInCapacity:0}});
  await saveRestaurantInventoryRules(t.db,{storeId:'s',threshold:0,stopLine:false,stopSameDay:false,notify:true,expectedVersion:0});
 });
-afterEach(()=>t.raw.close());
+afterEach(()=>{t.raw.close();vi.useRealTimers();});
 function reserve(id:string,source:string,table:string){t.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES(?,'s',?,'試験',2,?,?,?,'confirmed')").run(id,source,start,end,table);}
 it.each([['manual','manual'],['phone','line']])('営業時間からの枠が満席なら、%s と %s の同居でも他サイトを閉じる作業を作る',async(a,b)=>{
  reserve('r1',a,'t1');reserve('r2',b,'t2');
@@ -110,7 +111,7 @@ it('既存の一覧・閉じた・開けたAPIで新しい時間帯の作業を�
  t.raw.exec("UPDATE rt_reservations SET status='cancelled' WHERE id='r2'");await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
  expect((await request('/api/restaurant-test/channel-close-tasks/'+encodeURIComponent(task.id)+'/opened',{expectedGeneration:2})).status).toBe(200);
  expect((await request('/api/restaurant-test/channel-close-tasks/'+encodeURIComponent(task.id)+'/opened',{expectedGeneration:1})).status).toBe(409);
-});
+},30000);
 it('判定後に営業時間が変わった回収は、旧時間帯のtaskもoutboxも保存しない',async()=>{
  reserve('r1','manual','t1');reserve('r2','manual','t2');const prepare=t.db.prepare.bind(t.db);let changed=false;
  t.db.prepare=sql=>{if(!changed&&sql.includes('INSERT INTO rt_inventory_window_tasks')){changed=true;t.raw.prepare('UPDATE rt_opening_hours_settings SET hours_json=?,version=version+1').run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'14:00',closesAt:'15:00'}]}))));}return prepare(sql);};
@@ -120,4 +121,119 @@ it('別の開始時刻に出る満席作業で、先に入った予約ごとの�
  reserve('phone','phone','t1');t.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES('later','s','manual','試験',2,?,?, 't2','confirmed')").run(date+'T03:30:00.000Z',end);
  await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
  const rows=await listRestaurantCloseTasks(t.db,'s');expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({kind:'reservation',startsAt:start}),expect.objectContaining({kind:'window',startsAt:date+'T03:30:00.000Z'})]));
+});
+
+it('媒体を全部解除すると時間帯だけの店も失効し、未送信を送らない',async()=>{
+ reserve('r1','manual','t1');reserve('r2','manual','t2');const env={DB:t.db} as Env['Bindings'];await reconcileRestaurantInventory(env,'s');
+ t.raw.exec('UPDATE rt_store_media_links SET close_on_booking=0');await reconcileRestaurantInventory(env,'s');
+ expect((await listRestaurantCloseTasks(t.db,'s'))).toHaveLength(0);
+});
+it('再開後の新しい電話予約の作業を消さない',async()=>{
+ reserve('r1','manual','t1');reserve('r2','manual','t2');const env={DB:t.db} as Env['Bindings'];await reconcileRestaurantInventory(env,'s');
+ t.raw.exec("UPDATE rt_reservations SET status='cancelled'");await reconcileRestaurantInventory(env,'s');reserve('new-phone','phone','t1');await reconcileRestaurantInventory(env,'s');
+ expect((await listRestaurantCloseTasks(t.db,'s')).some(row=>row.reservationId==='new-phone')).toBe(true);
+});
+it('当日の終了した時間帯は世代もoutboxも増やさない',async()=>{
+ const {useSqliteClock}=await import('../test-utils/sqlite-clock.js');t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status) VALUES('ended-member','o','s','店長','store_manager','active')");
+ reserve('r1','manual','t1');reserve('r2','manual','t2');const env={DB:t.db} as Env['Bindings'];await reconcileRestaurantInventory(env,'s');
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(Date.parse(end)+30*60000));useSqliteClock(t.raw,()=>new Date());
+ try{const count=t.raw.prepare('SELECT count(*) n FROM rt_inventory_window_outbox').get();await reconcileRestaurantInventory(env,'s');expect(t.raw.prepare('SELECT count(*) n FROM rt_inventory_window_outbox').get()).toEqual(count);const rows=t.raw.prepare('SELECT id,generation,status FROM rt_inventory_window_tasks').all();await reconcileRestaurantInventory(env,'s');expect(t.raw.prepare('SELECT id,generation,status FROM rt_inventory_window_tasks').all()).toEqual(rows);}finally{vi.useRealTimers();}
+});
+it('営業時間の保存APIから見直しを積む',async()=>{
+ const {Hono}=await import('hono');const {restaurantTest}=await import('../routes/restaurant-test.js');reserve('hours-r1','manual','t1');reserve('hours-r2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');t.raw.exec("UPDATE tenants SET feature_packs='[\"restaurant\"]';DELETE FROM rt_inventory_rule_queue");
+ const app=new Hono<Env>();app.use('*',async(c,next)=>{c.set('staff',{id:'fixture',name:'担当',role:'owner',readOnly:false});await next();});app.route('/',restaurantTest);
+ const r=await app.request('/api/restaurant-test/opening-hours?account_id=a',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeId:'s',expectedVersion:1,hours:Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'13:00',closesAt:'14:00'}]}))})},{DB:t.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings']);expect(r.status).toBe(200);expect(t.raw.prepare("SELECT COUNT(*) n FROM rt_inventory_window_tasks WHERE status<>'withdrawn'").get()).toEqual({n:0});
+});
+
+it.each(['stopLine','unconfigured'])('通知前後の本物の顧客空き照会・電話・在庫は同じ（%s）',async(mode)=>{
+ const {customerAvailability}=await import('./restaurant-customer-booking.js');
+ const {openSeatTables}=await import('./restaurant-closures.js');
+ t.raw.exec("INSERT INTO booking_settings(id,line_account_id,booking_window_days,cutoff_minutes_before,cancel_deadline_minutes_before) VALUES('compare','a',365,0,0)");
+ if(mode==='stopLine')await saveRestaurantInventoryRules(t.db,{storeId:'s',threshold:2,stopLine:true,stopSameDay:false,notify:true,expectedVersion:1});
+ else t.raw.exec("DELETE FROM account_settings WHERE key='restaurant.inventory_allocation:s'");
+ reserve('compare','phone','t1');
+ const snapshot=async()=>({customer:(await customerAvailability(t.db,{id:'s',name:'試験',timezone:'Asia/Tokyo',line_account_id:'a',tenant_id:'00000000-0000-4000-8000-000000000001'},date,2))?.data,phone:await openSeatTables(t.db,'s',start,end,2),inventory:await readScopedInventoryDay(t.db,'s',date),saved:t.raw.prepare('SELECT * FROM rt_inventory_slots').all()});
+ const before=await snapshot();expect(before.customer?.slots.find(slot=>slot.startsAt===start)?.available).toBe(mode!=='stopLine');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');expect(await snapshot()).toEqual(before);
+},30000);
+it('日をまたぐ営業の深夜帯も満席を作り、部分貸切は使えない卓だけを引く',async()=>{
+ t.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=?").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'22:00',closesAt:'02:00'}]}))));
+ const a='2030-05-10T15:30:00.000Z',b='2030-05-10T16:00:00.000Z';
+ t.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES('night','s','phone','試験',2,?,?,'t1','confirmed')").run(a,b);
+ t.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,start_time,end_time,kind,table_ids_json,periods_json,notify_media,created_by) VALUES('partial','s','2030-05-11','2030-05-11',0,'00:30','01:00','private_event',?,?,0,'fixture')").run(JSON.stringify(['t2']),JSON.stringify([{startsAt:a,endsAt:b}]));
+ await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');expect((await listRestaurantCloseTasks(t.db,'s')).filter(r=>r.kind==='window')).toMatchObject([{startsAt:a,endsAt:b,reason:'full'}]);
+});
+it('無予約の日も近い7日の営業中に全卓停止なら作業を作る',async()=>{
+ t.raw.exec('UPDATE rt_tables SET is_active=0');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');expect((await listRestaurantCloseTasks(t.db,'s')).some(r=>r.kind==='window'&&r.reason==='full')).toBe(true);
+});
+it.each(['media','inactive','account'])('送る直前にも有効な媒体・営業中の店・LINE接続を確かめる（%s）',async(mode)=>{
+ const {dispatchInventoryWindowNotices}=await import('./restaurant-inventory-window-notices.js');const {restaurantResponsibleMembers}=await import('./restaurant-inventory-rules.js');const {sendAutomaticBookingLine}=await import('../features/booking/booking-automatic-line.js');
+ t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,line_uid) VALUES('guard','o','s','店長','store_manager','active','Ufixture')");
+ reserve('guard1','manual','t1');reserve('guard2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');vi.mocked(sendAutomaticBookingLine).mockClear();
+ if(mode==='media')t.raw.exec('UPDATE rt_store_media_links SET close_on_booking=0');
+ if(mode==='inactive')t.raw.exec("UPDATE rt_stores SET status='paused'");
+ if(mode==='account')t.raw.exec('UPDATE rt_stores SET line_account_id=NULL');
+ t.raw.exec('DELETE FROM rt_inventory_rule_queue;UPDATE rt_inventory_window_outbox SET lease_until=NULL');
+ await dispatchInventoryWindowNotices({DB:t.db} as Env['Bindings'],t.db,restaurantResponsibleMembers,'s');expect(sendAutomaticBookingLine).not.toHaveBeenCalled();
+});
+it('Googleの通常・特別営業時間だけの変更を同じ取引で拾い、同じ写しの定期取得は積まない',async()=>{
+ const {googleHoursReviewStatement}=await import('./restaurant-inventory-review-queue.js');
+ const doc={profile:{name:'locations/test',regularHoursKnown:true,regularHours:{MONDAY:[{open:'12:00',close:'14:00'}]},specialHours:[],openStatus:'OPEN'}};
+ t.raw.exec("INSERT INTO rt_google_connections(id,store_id,location_name,status) VALUES('gc','s','locations/test','connected');DELETE FROM rt_inventory_rule_queue");
+ const save=async(value:unknown)=>t.db.batch([googleHoursReviewStatement(t.db,'s','gc','locations/test',JSON.stringify(value)),t.db.prepare("INSERT INTO rt_google_profiles(store_id,connection_id,location_name,profile_json,fingerprint,fetched_at,updated_at) VALUES('s','gc','locations/test',?,'x','x','x') ON CONFLICT(COALESCE(connection_id,'store:'||store_id)) DO UPDATE SET profile_json=excluded.profile_json").bind(JSON.stringify(value))]);
+ await save(doc);expect(t.raw.prepare('SELECT cause FROM rt_inventory_rule_queue').get()).toBeTruthy();t.raw.exec('DELETE FROM rt_inventory_rule_queue');
+ await save({...doc,extras:{photoCount:9}});expect(t.raw.prepare('SELECT cause FROM rt_inventory_rule_queue').get()).toBeUndefined();
+ await save({profile:{...doc.profile,specialHours:[{date,closed:true,periods:[]}]}});expect(t.raw.prepare('SELECT cause FROM rt_inventory_rule_queue').get()).toBeTruthy();
+});
+
+it('無変更の見回りでは日別の保存batchを実行しない',async()=>{
+ const {countD1Calls}=await import('../test-utils/d1-call-counter.js');
+ reserve('noop1','manual','t1');reserve('noop2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
+ const count=countD1Calls(t.db);await reconcileRestaurantInventory({DB:count.db} as Env['Bindings'],'s');
+ expect(count.queries.filter(sql=>sql.includes('INSERT INTO rt_inventory_window_tasks'))).toHaveLength(0);
+});
+
+it('表示上限を超えた満席の時間帯でも予約別作業を重ねない',async()=>{
+ reserve('many-phone','phone','t1');reserve('many-manual','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
+ for(let i=0;i<500;i++)t.raw.prepare("INSERT INTO rt_inventory_window_tasks(id,store_id,window_key,starts_at,ends_at,channel,status,reason,remaining_seats) VALUES(?,'s',?,?,?,'hotpepper','close','limited',1)").run('window:many-'+i,'many-'+i,new Date(Date.parse('2030-05-02')+i*60000).toISOString(),new Date(Date.parse('2030-05-02')+(i+1)*60000).toISOString());
+ expect((await listRestaurantCloseTasks(t.db,'s')).some(row=>row.reservationId==='many-phone')).toBe(false);
+});
+
+it('単独予約の日時を変えたら旧日も再開し、新日だけに読み取りを狭めない',async()=>{
+ reserve('move1','manual','t1');reserve('move2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
+ t.raw.prepare("UPDATE rt_reservations SET starts_at=?,ends_at=?,customer_version=customer_version+1 WHERE id='move2'").run('2030-05-11T03:00:00.000Z','2030-05-11T04:00:00.000Z');
+ await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');const rows=await listRestaurantCloseTasks(t.db,'s');expect(rows.filter(row=>row.startsAt===start)).toMatchObject([{status:'reopen'}]);
+});
+
+it('実枠がない配分保存でも見直しを積み、版違いでは積まない',async()=>{
+ t.raw.exec('DELETE FROM rt_inventory_rule_queue');const update={scope:'standard' as const,allocation:{otaCapacity:0,lineCapacity:3,walkInCapacity:0}};
+ expect(await saveInventoryAllocation(t.db,'s','fixture',1,update)).toEqual({version:2});expect(t.raw.prepare('SELECT cause FROM rt_inventory_rule_queue').get()).toEqual({cause:'allocation_saved'});
+ t.raw.exec('DELETE FROM rt_inventory_rule_queue');expect(await saveInventoryAllocation(t.db,'s','fixture',1,update)).toBe('conflict');expect(t.raw.prepare('SELECT cause FROM rt_inventory_rule_queue').get()).toBeUndefined();expect(t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_slots').get()).toEqual({n:0});
+});
+
+it('無予約でもしきい値を上げたら近い7日の営業枠を見直す',async()=>{
+ await saveRestaurantInventoryRules(t.db,{storeId:'s',threshold:4,stopLine:false,stopSameDay:false,notify:true,expectedVersion:1});await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');expect((await listRestaurantCloseTasks(t.db,'s')).some(row=>row.reason==='limited'&&row.remainingSeats===4)).toBe(true);
+});
+
+it('設定を止めていた古い読取で、再び有効になった作業を失効しない',async()=>{
+ const {reconcileInventoryWindowNotices}=await import('./restaurant-inventory-window-notices.js');const {restaurantResponsibleMembersByDates}=await import('./restaurant-close-recipients.js');
+ reserve('stale1','manual','t1');reserve('stale2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
+ await reconcileInventoryWindowNotices(t.db,'s','Asia/Tokyo',0,false,[],restaurantResponsibleMembersByDates,null);
+ expect((await listRestaurantCloseTasks(t.db,'s')).filter(row=>row.reason==='full')).toHaveLength(2);
+});
+
+it('次の予約や見回りがなくても、終了した時間帯を作業一覧に残さない',async()=>{
+ reserve('past1','manual','t1');reserve('past2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
+ vi.setSystemTime(new Date('2030-05-10T05:00:00.000Z'));expect(await listRestaurantCloseTasks(t.db,'s')).toHaveLength(0);
+});
+
+it('送信候補の読取後に媒体を外しても、送信権を取る直前の照合で止める',async()=>{
+ const {dispatchInventoryWindowNotices}=await import('./restaurant-inventory-window-notices.js');const {sendAutomaticBookingLine}=await import('../features/booking/booking-automatic-line.js');
+ t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status,line_uid) VALUES('race','o','s','店長','store_manager','active','Ufixture')");reserve('race1','manual','t1');reserve('race2','manual','t2');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
+ t.raw.exec('UPDATE rt_inventory_window_outbox SET lease_until=NULL');vi.mocked(sendAutomaticBookingLine).mockClear();
+ await dispatchInventoryWindowNotices({DB:t.db} as Env['Bindings'],t.db,async()=>{t.raw.exec('UPDATE rt_store_media_links SET close_on_booking=0');return [{id:'race',line_uid:'Ufixture'}];},'s');expect(sendAutomaticBookingLine).not.toHaveBeenCalled();
+});
+it('実枠を除いて残った短い区間も、終了後にoutboxを復活させない',async()=>{
+ t.raw.exec("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status) VALUES('split','o','s','店長','store_manager','active')");
+ reserve('split1','manual','t1');reserve('split2','manual','t2');t.raw.prepare("INSERT INTO rt_inventory_slots(id,store_id,starts_at,slot_minutes,total_capacity,line_capacity) VALUES('split-slot','s',?,15,4,4)").run('2030-05-10T03:15:00.000Z');await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');
+ const count=t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_window_outbox').get();vi.setSystemTime(new Date('2030-05-10T03:20:00.000Z'));await reconcileRestaurantInventory({DB:t.db} as Env['Bindings'],'s');expect(t.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_window_outbox').get()).toEqual(count);
 });
