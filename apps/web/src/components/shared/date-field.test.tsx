@@ -94,43 +94,64 @@ describe('日付の選択（★管理画面）', () => {
   })
 })
 
-it('日を選んでも確定まで元の値を保ち、Escでは変更を破棄する', () => {
-  render(<Harness />)
-  fireEvent.click(screen.getByRole('button', { name: '配信日' }))
-  fireEvent.click(screen.getByRole('button', { name: '2026年9月24日（木）' }))
-  expect(screen.getByTestId('value').textContent).toBe('2026-09-23')
-  fireEvent.keyDown(screen.getByRole('grid'), { key: 'Escape' })
-  expect(screen.getByTestId('value').textContent).toBe('2026-09-23')
-  fireEvent.click(screen.getByRole('button', { name: '配信日' }))
-  fireEvent.click(screen.getByRole('button', { name: '2026年9月25日（金）' }))
-  fireEvent.click(screen.getByRole('button', { name: '確定' }))
-  expect(screen.getByTestId('value').textContent).toBe('2026-09-25')
+it('日を押したらすぐ値が入り、確定を押さずに外を押して閉じても選んだ日を保つ', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-09-28T03:00:00Z'))
+  try {
+    render(<Harness />)
+    const trigger = screen.getByRole('button', { name: '配信日' })
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('button', { name: '2026年9月24日（木）' }))
+    expect(screen.getByTestId('value').textContent).toBe('2026-09-24')
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByTestId('value').textContent).toBe('2026-09-24')
+    fireEvent.click(trigger)
+    expect(screen.getByRole('button', { name: '2026年9月24日（木）' }).getAttribute('data-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '今日' }))
+    expect(screen.getByTestId('value').textContent).toBe('2026-09-28')
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
-it('窓の外とキャンセルで仮の日付を捨て、再度開くと元の日付を選択する', () => {
-  render(<Harness />)
+it('日を押した後にEscやキャンセルで閉じると開く前の日付に戻し、確定では二重通知せず閉じる', () => {
+  const seen: string[] = []
+  function Tracked() {
+    const [value, setValue] = useState('2026-09-23')
+    return <DateField value={value} onChange={(next) => { seen.push(next); setValue(next) }} aria-label="配信日" />
+  }
+  render(<Tracked />)
   const trigger = screen.getByRole('button', { name: '配信日' })
   fireEvent.click(trigger)
   fireEvent.click(screen.getByRole('button', { name: '2026年9月24日（木）' }))
-  fireEvent.pointerDown(document.body)
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect(screen.getByTestId('value').textContent).toBe('2026-09-23')
+  expect(seen).toEqual(['2026-09-24'])
+  fireEvent.keyDown(screen.getByRole('grid'), { key: 'Escape' })
+  expect(seen).toEqual(['2026-09-24', '2026-09-23'])
   fireEvent.click(trigger)
-  expect(screen.getByRole('button', { name: '2026年9月23日（水）' }).getAttribute('data-selected')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: '2026年9月25日（金）' }))
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-  expect(screen.getByTestId('value').textContent).toBe('2026-09-23')
+  expect(seen).toEqual(['2026-09-24', '2026-09-23', '2026-09-25', '2026-09-23'])
+  fireEvent.click(trigger)
+  fireEvent.click(screen.getByRole('button', { name: '2026年9月25日（金）' }))
+  fireEvent.click(screen.getByRole('button', { name: '確定' }))
+  expect(seen).toEqual(['2026-09-24', '2026-09-23', '2026-09-25', '2026-09-23', '2026-09-25'])
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('編集中に外から値が変われば古い仮選択を確定できない', () => {
+it('編集中に外から値が変われば古い選択を確定も巻き戻しもできない', () => {
   const onChange = vi.fn()
   const view = render(<DateField value="2026-09-23" onChange={onChange} aria-label="配信日" />)
   fireEvent.click(screen.getByRole('button', { name: '配信日' }))
   fireEvent.click(screen.getByRole('button', { name: '2026年9月24日（木）' }))
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('2026-09-24')
+  onChange.mockClear()
   view.rerender(<DateField value="2026-09-25" onChange={onChange} aria-label="配信日" />)
   expect((screen.getByRole('button', { name: '確定' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByRole('status').textContent).toContain('ほかで日付が変わりました。開き直してください')
-  fireEvent.click(screen.getByRole('button', { name: '確定' })); expect(onChange).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '確定' }))
+  fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+  expect(onChange).not.toHaveBeenCalled()
 })
 
 it('暦の確定は主ボタン、キャンセルは副ボタン、今日と消すは文字操作', () => {

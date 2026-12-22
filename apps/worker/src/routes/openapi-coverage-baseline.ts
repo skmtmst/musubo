@@ -513,6 +513,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/chats/{friendId}/messages',
   'GET /api/liff/restaurant/link/{token}',
   'GET /api/liff/restaurant/availability',
+  'GET /api/liff/restaurant/availability/week',
   'POST /api/liff/restaurant/holds',
   'GET /api/liff/restaurant/reservations',
   'POST /api/liff/restaurant/reservations/{id}/confirm',

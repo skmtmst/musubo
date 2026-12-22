@@ -21,7 +21,17 @@
   transform: translate(-50%, -50%);
 }
 
-/* 読み込み中は中身の形 (LoadingView の骨組み) を出す。回る印は使わない。 */
+/* 一覧や画面の読み込み中は中身の形 (LoadingView の骨組み) を出し、押した操作の待ち中はボタン内に Spinner を出す。 */
+
+/* 処理中ボタンのくるくる (0.8s で1周。prefers-reduced-motion では回さない)。 */
+@keyframes liff-feel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.liff-spinner {
+  animation: liff-feel-spin 0.8s linear infinite;
+}
 
 /* ─── ★A LIFF の手応え (V8.pen 修正案 L-1・L-4)。色・書体は変えない ─── */
 /* 押す: 80ms で 0.96 に縮み色を濃く、離すとばねで戻る (160ms)。 */
@@ -92,6 +102,9 @@
     filter: none;
   }
   .liff-shimmer-bone::after {
+    animation: none;
+  }
+  .liff-spinner {
     animation: none;
   }
   .liff-step {

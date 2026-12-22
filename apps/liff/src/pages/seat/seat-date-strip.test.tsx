@@ -30,7 +30,11 @@ vi.mock('../../lib/api.js', () => ({
     courses: vi.fn().mockResolvedValue({ success: true, data: [] }),
     referrals: vi.fn().mockResolvedValue({ success: true, data: [] }),
     referral: vi.fn(),
-    availability: vi.fn(),
+    availabilityWeek: vi.fn(async(storeId:string,dates:string[],guestCount:number,courseId?:string|null)=>{
+      const {restaurantBookingApi}=await import('../../lib/api.js');
+      const data=await Promise.all(dates.map(date=>restaurantBookingApi.availability(storeId,date,guestCount,courseId).then(r=>r.data).catch(error=>{if(error?.status===400)return null;return {error:'unavailable' as const};})));
+      return {success:true as const,data};
+    }), availability: vi.fn(),
     hold: vi.fn(),
     mine: vi.fn(),
     confirm: vi.fn(),
@@ -152,7 +156,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
     fireEvent.click(screen.getByRole('button', { name: '前の日' }));
     fireEvent.click(screen.getByRole('button', { name: '前の日' }));
     expect(dateText()).toContain('12月14日（月）');
-    expect(await screen.findByRole('radio', { name: '18:00 満席' })).toBeTruthy();
+    expect(await screen.findByText('12月14日（月）は満席です')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(dateText()).toContain('12月14日（月）');
   });

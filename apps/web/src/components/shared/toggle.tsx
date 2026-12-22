@@ -18,6 +18,7 @@ export default function Toggle({
   checked,
   locked,
   disabled,
+  disabledReason,
   lockedReason,
   label,
   labelledBy,
@@ -34,6 +35,8 @@ export default function Toggle({
   locked?: boolean
   /** 一時的に押せない（保存中など）。見た目のオン・オフはそのまま。 */
   disabled?: boolean
+  /** 押せない間の理由。焦点やマウスでも確認できる。 */
+  disabledReason?: string
   /** 権限で使えない理由。保存中のdisabledや消せないlockedとは分ける。 */
   lockedReason?: string
   /** 読み上げ用の名前。何のスイッチかを必ず渡す。 */
@@ -46,7 +49,7 @@ export default function Toggle({
   const field = useFieldContext()
   const bad = invalid || field?.invalid
   const on = locked || checked
-  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason, joinDescribedBy(describedBy, field?.describedBy))
+  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason || (disabled ? disabledReason : undefined), joinDescribedBy(describedBy, field?.describedBy))
   return (<>
     <button
       ref={lock.ref}

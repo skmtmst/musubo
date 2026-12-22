@@ -262,6 +262,10 @@ try {
       else if (url.pathname === '/api/liff/restaurant/link/tok') data = { success: true, data: { id: 'st', name: '見本 ビストロ 本店', timezone: 'Asia/Tokyo' } };
       else if (url.pathname === '/api/liff/restaurant/courses') data = { success: true, timezone: 'Asia/Tokyo', data: COURSES };
       else if (url.pathname === '/api/liff/restaurant/referrals') data = { success: true, data: [] };
+      else if (url.pathname === '/api/liff/restaurant/availability/week') {
+        const dates = (url.searchParams.get('dates') ?? '').split(',');
+        data = { success: true, data: dates.map((date) => ({ storeId: 'st', date, guestCount: Number(url.searchParams.get('guestCount') ?? 2), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60, ...day(date, url.searchParams.get('courseId')) })) };
+      }
       else if (url.pathname === '/api/liff/restaurant/availability') {
         const date = url.searchParams.get('date');
         data = { success: true, data: { storeId: 'st', date, guestCount: Number(url.searchParams.get('guestCount') ?? 2), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60, ...day(date, url.searchParams.get('courseId')) } };
