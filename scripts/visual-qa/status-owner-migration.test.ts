@@ -9,12 +9,18 @@ const catalog = loadCatalog()
 const pattern = catalog.patterns.find((item: { id: string }) => item.id === 'status-badge')
 
 it.each([
-  'affiliates/parts.tsx', 'analytics/common.tsx', 'auto-replies/list-table.tsx',
-  'booking-menus/tabs/menus-tab.tsx', 'booking-menus/tabs/staff-tab.tsx',
-  'broadcasts/list.tsx', 'common-vars/list-table.tsx', 'friend-add/list.tsx',
-  'reminders/detail.tsx', 'scenarios/list.tsx', 'webinars/list.tsx',
-])('%s の状態表示に旧部品の別名利用を戻さない', (file) => {
-  const rel = `apps/web/src/v8/${file}`
+  'v8/affiliates/parts.tsx', 'v8/analytics/common.tsx', 'v8/auto-replies/list-table.tsx',
+  'v8/booking-menus/tabs/menus-tab.tsx', 'v8/booking-menus/tabs/staff-tab.tsx',
+  'v8/broadcasts/list.tsx', 'v8/common-vars/list-table.tsx', 'v8/friend-add/list.tsx',
+  'v8/friend-detail/overview-tab.tsx', 'v8/reminders/detail.tsx',
+  'v8/scenario-detail/detail.tsx', 'v8/scenario-detail/scenario-detail-body.tsx',
+  'v8/scenarios/list.tsx', 'v8/settings/emergency/health.tsx', 'v8/webinars/list.tsx',
+  'components/chats/friend-info-sections.tsx',
+  'components/scenarios/bulk-preview-modal.tsx',
+  'components/support/support-inbox.tsx',
+])('%s の状態表示に旧部品の利用を戻さない', (file) => {
+  const rel = `apps/web/src/${file}`
   const hits = scanCodeFile(pattern, rel, readFileSync(resolve(root, rel), 'utf8'), catalog._global, root)
-  expect(hits.filter((hit: { signal: string }) => hit.signal === 'old-pill')).toEqual([])
+  const signals = file === 'v8/broadcasts/list.tsx' ? ['old-pill', 'own-badge'] : ['old-pill']
+  expect(hits.filter((hit: { signal: string }) => signals.includes(hit.signal))).toEqual([])
 })

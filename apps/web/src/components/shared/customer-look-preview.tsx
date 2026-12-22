@@ -38,8 +38,6 @@ export default function CustomerLookPreview({look,accountName,accountId=null}: {
  const tabs=<Tabs size="compact" label="見本の画面" items={[['booking','予約'],['form','回答フォーム'],['history','予約の履歴'],['stamp','来店スタンプ']].map(([key,label])=>({label,current:page===key,onClick:()=>setPage(key)}))}/>
  return <div className={styles.preview}>
   {!inDialog?<div className={styles.heading}><div className={styles.headingTitle}><h3 className={styles.title}>お客さまの見え方</h3><HelpTip label="お客さまの見え方の説明">操作できる見本です。予約や通知は送られません。</HelpTip></div><Button size="compact" onClick={()=>setEnlarged(true)}>大きく見る</Button></div>:null}
-  {tabs}
-  {preview}
-  <Dialog open={enlarged} title="お客さまの見え方" size="small" preview onCancel={()=>setEnlarged(false)} cancelLabel="閉じる"><div className={styles.preview}>{tabs}{preview}</div></Dialog>
+  <Dialog inlinePreview open={enlarged} title="お客さまの見え方" size="small" preview onCancel={()=>setEnlarged(false)} cancelLabel="閉じる"><div className={styles.preview}>{tabs}{preview}</div></Dialog>
  </div>
 }

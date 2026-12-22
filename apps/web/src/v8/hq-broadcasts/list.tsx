@@ -42,7 +42,7 @@ import { RowActions } from '@/components/shared/row-actions';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { formatNumber } from '@/lib/format';
 import { hqBroadcastsApi } from '@/lib/hq-broadcasts-api';
-import { failedCount, runBadge, sendTotals, unknownCount } from './model';
+import { failedCount, runStatusView, sendTotals, unknownCount } from './model';
 import styles from '../broadcasts/list.module.css'
 import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
@@ -66,9 +66,9 @@ const STATUS_CHIPS: { key: StatusKey; label: string; icon: typeof List }[] = [
   { key: 'error', label: 'エラー', icon: AlertCircle },
 ]
 
-/** 一覧の札と同じ分け方（runBadge の言葉から）。 */
+/** 一覧の札と同じ分け方（runStatusView の言葉から）。 */
 function statusKeyOf(run: HqBroadcastRun): Exclude<StatusKey, 'all'> | null {
-  const label = runBadge(run).label
+  const label = runStatusView(run).label
   if (label === '下書き') return 'draft'
   if (label === '予約中' || label === '送っています') return 'scheduled'
   if (label === '送信済み' || label === '一部失敗') return 'sent'
@@ -418,7 +418,7 @@ export default function HqBroadcastList() {
         </thead>
         <tbody>
           {shown.map((run) => {
-            const badge = runBadge(run)
+            const badge = runStatusView(run)
             const totals = sendTotals(run.targets)
             const live = run.targets.filter((t) => !t.excluded)
             const href = `/hq/broadcasts/detail?id=${encodeURIComponent(run.id)}`

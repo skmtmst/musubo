@@ -19,7 +19,8 @@ import SearchField from '@/components/shared/search-field'
 import { api, type AnalyticsReportRun, type AnalyticsReportSchedule, type RecentOneTimeReport, type SavedAnalyticsSnapshot, type SavedAnalyticsSummary } from '@/lib/api'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { formatNumber } from '@/lib/format'
-import { StatePill, shortDateTime, shortDay } from './common'
+import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
+import { shortDateTime, shortDay } from './common'
 import { downloadCsv, formatAnalyticsDate, formatAnalyticsDateTime, useRegisterExport, CsvExportButton } from './parts'
 import styles from './analytics.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -79,13 +80,11 @@ function summarizeSnapshotResult(result: unknown, limit = 12): Array<{ path: str
   return rows.filter((row) => row.path !== '' || row.text !== '—')
 }
 
-function latestPill(item: SavedAnalyticsSummary) {
-  const latest = item.latestSnapshot
-  if (!latest) return <EmptyCell />
+function latestSnapshotStatusView(latest: NonNullable<SavedAnalyticsSummary['latestSnapshot']>): { tone: StatusBadgeTone; label: string } {
   // 版ずれ（定義が古い）は集計状態とは別の軸。版ずれを先に出す。
-  if (latest.definitionStale) return <StatePill tone="info">更新後未集計</StatePill>
-  if (latest.state === 'available') return <StatePill tone="ok">最新の期間</StatePill>
-  return <StatePill tone={latest.state === 'partial' ? 'warn' : 'neutral'}>{SAVED_STATE_LABELS[latest.state]}</StatePill>
+  if (latest.definitionStale) return { tone: 'info', label: '更新後未集計' }
+  if (latest.state === 'available') return { tone: 'success', label: '最新の期間' }
+  return { tone: latest.state === 'partial' ? 'warning' : 'neutral', label: SAVED_STATE_LABELS[latest.state] }
 }
 
 /**
@@ -315,7 +314,7 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
               {visibleItems.length === 0 ? <Tr><Td colSpan={5}>条件に合う保存済み分析はありません。<Button onClick={() => setQuery('')}>キャンセル</Button></Td></Tr> : visibleItems.map(item => <Tr key={item.id} data-table-layout="columns" selected={selectedId === item.id} onOpen={() => setSelectedId(item.id)}>
                 <Td grow><RowNameButton onClick={() => setSelectedId(item.id)} title={`${item.name}（第${item.currentVersionNumber}版・保存結果 ${formatNumber(item.snapshotCount)}件）`}><TruncatedText value={item.name} /></RowNameButton></Td>
                 <Td><TruncatedText value={kindLabel(item.kind)} /></Td><Td><TruncatedText value={item.createdByName} /></Td><Td><TruncatedText value={shortDateTime(item.updatedAt)} /></Td>
-                <Td title={item.latestSnapshot ? `${formatAnalyticsDate(item.latestSnapshot.periodFrom)}〜${formatAnalyticsDate(item.latestSnapshot.periodTo)}・${SAVED_STATE_LABELS[item.latestSnapshot.state]}` : undefined}>{latestPill(item)}</Td>
+                <Td title={item.latestSnapshot ? `${formatAnalyticsDate(item.latestSnapshot.periodFrom)}〜${formatAnalyticsDate(item.latestSnapshot.periodTo)}・${SAVED_STATE_LABELS[item.latestSnapshot.state]}` : undefined}>{item.latestSnapshot ? <StatusBadge tone={latestSnapshotStatusView(item.latestSnapshot).tone}>{latestSnapshotStatusView(item.latestSnapshot).label}</StatusBadge> : <EmptyCell />}</Td>
               </Tr>)}
             </tbody>
           </DataTable></Card>
@@ -342,7 +341,7 @@ export default function SavedV8({ accountId, onCountChange, canManage }: { accou
             <Td grow><TruncatedText value={String(schedule.name ?? '')} /></Td>
             <Td><TruncatedText value={schedule.isOneTime ? '1回だけ' : cadenceLabel(schedule)} /></Td>
             <Td><TruncatedText value={schedule.status === 'paused' ? emptyValue('unknown') : shortDateTime(schedule.nextRunAt).replace(/ 0(\d):/, ' $1:')} /></Td>
-            <Td><span><StatePill tone={schedule.status === 'active' ? 'ok' : 'neutral'}>{REPORT_STATUS_LABELS[schedule.status]}</StatePill></span></Td>
+            <Td><span><StatusBadge tone={schedule.status === 'active' ? 'success' : 'neutral'}>{REPORT_STATUS_LABELS[schedule.status]}</StatusBadge></span></Td>
             <ActionCell>{canManage && !schedule.isOneTime ? <ScheduleMenu schedule={schedule} busy={scheduleBusyId === schedule.id} onPause={() => void changeScheduleStatus(schedule, 'paused')} onResume={() => void changeScheduleStatus(schedule, 'active')} onArchive={() => { archiveWindow.current = {}; setArchiveAccount(accountId); setArchiveError(''); setArchiveReviewRequired(false); setArchiveTarget(schedule) }} /> : null}</ActionCell>
           </Tr>)}</tbody>
         </DataTable></Card>}

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import DateTimeField from '@/components/shared/date-time-field'
 import Dialog from '@/components/shared/dialog'
-import StatusChip from '@/components/shared/status-chip'
+import StatusBadge from '@/components/shared/status-badge'
 import { isCurrentPreviewRequest } from './bulk-preview-request'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 
@@ -134,7 +134,7 @@ export default function BulkPreviewModal({ open, scenarioId, onClose }: Props) {
                 <span className="text-ink-faint w-8 font-mono">#{s.stepOrder}</span>
                 <span className="text-ink-secondary flex-1">{s.deliveryAtLabel}</span>
                 {/* R212: 下書きの通を区別せず並べると、送られる通と誤解する。 */}
-                {s.isDraft === true && <StatusChip status="draft" />}
+                {s.isDraft === true && <StatusBadge size="compact" tone="neutral">下書き</StatusBadge>}
                 <span className="text-info text-xs">{s.messageType}</span>
                 <span className="text-ink-faint transition-transform group-open:rotate-90">▶</span>
               </summary>

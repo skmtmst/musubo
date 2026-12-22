@@ -20,9 +20,12 @@ export type RetentionCategory = 'purge' | 'retain' | 'global';
  * tenant      … 列に統括IDがそのまま入っている。
  * lineAccount … 列にLINEアカウントIDが入っている。アカウントは統括に属する。
  * parent      … 親表の行に属する。親をたどると最後は tenant か lineAccount に着く。
+ * hqMedia     … 店のメディアと、統括台帳が所有する店に属さない原本。
  * publicIngress … 受信の種類ごとに成果地点または計測サイトから統括をたどる。
  */
 export type RetentionScope =
+  | { by: 'hqMedia'; column: string }
+  | { by: 'broadcast'; column: string }
   | { by: 'publicIngress'; column: string }
   | { by: 'workflow'; column: string }
   | { by: 'tenant'; column: string }
@@ -72,6 +75,7 @@ export function purgeTablesChildFirst(): string[] {
     if (name === 'broadcast_execution_contexts') return ['broadcasts','mcp_connections'];
     if (name === 'member_ranks') return ['member_rank_tiers'];
     if (name === 'hq_store_response_samples') return ['chats'];
+    if (name === 'inbox_assignment_job_items') return ['inbox_assignment_jobs', 'chats'];
     if (name === 'ec_auto_line_sends') return ['ec_behavior_events'];
     if (name === 'booking_makeup_credits') return ['event_bookings'];
     // Files also reference answers and friends; remove them before either parent.
@@ -80,11 +84,14 @@ export function purgeTablesChildFirst(): string[] {
     if (name === 'hq_form_test_tokens') return ['hq_template_versions'];
     if (name === 'hq_broadcast_saved_views' || name === 'hq_template_saved_views') return ['staff_members'];
     if (name === 'rt_held_reservation_emails') return ['rt_inbound_emails', 'rt_sync_events', 'rt_stores'];
+    // 原本と版のR2鍵を回収するまで、所有を示す統括台帳を残す。
+    if (name === 'media') return ['hq_media', 'line_accounts'];
+    if (name === 'hq_media') return ['hq_media_groups'];
     const scope = RETENTION_TABLES[name]?.scope;
     if (!scope) return [];
     if (scope.by === 'publicIngress') return ['conversion_points', 'measurement_sites'];
     if (scope.by === 'parent') return [scope.parent];
-    if (scope.by === 'workflow' || (scope.by === 'lineAccount' && name !== 'line_accounts')) return ['line_accounts'];
+    if (scope.by === 'workflow' || scope.by === 'broadcast' || (scope.by === 'lineAccount' && name !== 'line_accounts')) return ['line_accounts'];
     return [];
   };
   // 所属をたどる親とは別に、版を参照する削除対象を先に消す。
@@ -98,9 +105,12 @@ export function purgeTablesChildFirst(): string[] {
     common_action_bindings: ['common_action_versions'],
     common_action_binding_migration_events: ['common_action_versions'],
     mileage_reward_versions: ['common_action_versions'],
-    broadcasts: ['common_action_versions'],
+    broadcasts: ['common_action_versions','line_senders'],
+    templates: ['line_senders'],
     hq_template_owned_r2_keys: ['hq_template_distribution_results'],
     hq_media_publications: ['media'],
+    banner_images: ['media'],
+    rt_menu_items: ['media'],
     hq_media_cleanup_jobs: ['media'],
     hq_template_distribution_results: ['hq_template_distribution_runs', 'hq_template_preflights'],
     hq_template_distribution_runs: ['hq_template_versions'],
@@ -144,6 +154,17 @@ export function tenantScopeCondition(table: string): string {
 }
 
 function buildCondition(table: string, scope: RetentionScope, seen: Set<string>): string {
+  if (scope.by === 'broadcast') {
+    if (table !== 'broadcasts') throw new Error(`配信の削除条件は未定義です: ${table}`);
+    return `${table}.id IN (
+      WITH target(tenant_id) AS (SELECT ?)
+      SELECT b.id FROM broadcasts b WHERE b.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id=(SELECT tenant_id FROM target))
+      UNION ALL
+      SELECT b.id FROM broadcasts b WHERE b.target_type='multi-account-dedup' AND b.line_account_id IS NULL
+        AND json_type(b.account_ids)='array'
+        AND EXISTS (SELECT 1 FROM json_each(b.account_ids) a JOIN line_accounts l ON l.id=a.value WHERE l.tenant_id=(SELECT tenant_id FROM target))
+        AND NOT EXISTS (SELECT 1 FROM json_each(b.account_ids) a LEFT JOIN line_accounts l ON l.id=a.value WHERE l.id IS NULL OR l.tenant_id IS NOT (SELECT tenant_id FROM target)))`;
+  }
   if (scope.by === 'publicIngress') return `(${table}.kind, ${table}.${scope.column}) IN (
     WITH target(tenant_id) AS (SELECT ?)
     SELECT 'conversion_nonce', id FROM conversion_points WHERE tenant_id=(SELECT tenant_id FROM target)
@@ -160,6 +181,11 @@ function buildCondition(table: string, scope: RetentionScope, seen: Set<string>)
       AND (COALESCE(json_extract(w.input_json,'$.retentionTenantId'),json_extract(w.input_json,'$.tenantId'))=(SELECT id FROM target)
        OR COALESCE(json_extract(w.input_json,'$.retentionAccountId'),json_extract(w.input_json,'$.accountId')) IN
          (SELECT id FROM line_accounts WHERE tenant_id=(SELECT id FROM target))))`;
+  if (scope.by === 'hqMedia') return `${table}.rowid IN (
+    WITH target(id) AS (SELECT ?)
+    SELECT m.rowid FROM media m WHERE m.line_account_id IN (SELECT id FROM line_accounts WHERE tenant_id=(SELECT id FROM target))
+    UNION SELECT m.rowid FROM hq_media h CROSS JOIN media m ON m.id=h.media_id
+      WHERE h.tenant_id=(SELECT id FROM target) AND m.line_account_id IS NULL)`;
   if (scope.by === 'tenant') return `${table}.${scope.column} = ?`;
   if (scope.by === 'lineAccount') {
     return `${table}.${scope.column} IN (SELECT id FROM line_accounts WHERE tenant_id = ?)`;

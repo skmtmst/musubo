@@ -272,6 +272,9 @@ export function sourceEvidence(file, source, offset, length = 1) {
     calls: parents.filter(ts.isCallExpression).map(node => node.expression.getText(entry.tree)),
     ancestorTags: parents.filter(node => ts.isJsxElement(node)).map(node => node.openingElement.tagName.getText(entry.tree)),
     enclosingTags: parents.filter(node => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)).map(node => (ts.isJsxElement(node) ? node.openingElement : node).tagName.getText(entry.tree)),
+    // 親タグも使用位置の束縛で解決する。searchSlot等の属性内も含める。
+    enclosingImports: parents.filter(node => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node))
+      .map(node => resolveImportedJsxTag(treeFile, entry, (ts.isJsxElement(node) ? node.openingElement : node).tagName)).filter(Boolean),
     cleanEnclosingImports,
     visualPropCount: shapeProps.length,
     shapeIdentity: shape && digest(shape),

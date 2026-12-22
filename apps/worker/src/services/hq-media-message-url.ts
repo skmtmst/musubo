@@ -1,8 +1,10 @@
 import { StampError } from './visit-stamps.js';
 
+export const HQ_MEDIA_PREVIEW_NOT_DELIVERABLE_MESSAGE = '統括メディアの見本URLは配信できません。統括で公開した画像を選んでください';
+
 /** 認証付き見本は管理画面専用。LINE用の本文・定義へそのまま保存しない。 */
 export class HqMediaMessageUrlError extends StampError {
-  constructor(message = '統括メディアの見本URLは配信できません。統括で公開した画像を選んでください') { super(message, 422); }
+  constructor(message = HQ_MEDIA_PREVIEW_NOT_DELIVERABLE_MESSAGE) { super(message, 422); }
 }
 const candidates = /(?:https?:\/\/[^\s"<>\\]*?)?\/api\/hq\/media\/[^\s"<>\\]*/gi;
 export function hqMediaPreviewUrls(value: unknown): string[] {

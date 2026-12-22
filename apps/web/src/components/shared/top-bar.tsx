@@ -180,6 +180,10 @@ export default function TopBar({
   }, [])
   const classes = [styles.root, className].filter(Boolean).join(' ')
   const current = accounts.find((account) => account.id === selectedAccountId)
+  const trimmedManualHref = manualHref?.trim() || null
+  const manualLink = trimmedManualHref
+    ? <Link prefetch={false} href={trimmedManualHref} className={styles.manual}><BookIcon /><span>マニュアル</span></Link>
+    : null
 
   /*
    * ★V8 外側の合図。⌘\ で左メニューを畳む。
@@ -260,14 +264,13 @@ export default function TopBar({
             {title ? <span className={styles.crumbCurrent} title={title} aria-current="page">{titleHref ? <Link prefetch={false} href={titleHref} className={styles.crumbCurrentLink}>{title}</Link> : title}</span>
               : (() => { const last = (crumbs ?? []).filter((crumb, index) => index > 0 || crumb.label !== 'ホーム').at(-1); return last ? <span className={styles.crumbCurrent} title={last.label} aria-current="page">{last.href ? <Link prefetch={false} href={last.href} className={styles.crumbCurrentLink}>{last.label}</Link> : last.label}</span> : null })()}
           </nav>
+          {manualLink}
         </div>
       ) : null}
 
       {!v8Chrome ? <div className={styles.titleGroup}>
         <span className={styles.title} title={title}>{title}</span>
-        {manualHref
-          ? <Link prefetch={false} href={manualHref} className={styles.manual}><BookIcon /><span>マニュアル</span></Link>
-          : null}
+        {manualLink}
       </div> : null}
 
       <div className={styles.actions}>

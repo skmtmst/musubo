@@ -60,10 +60,11 @@ export function Th({
     .join(' ')
   const hasFolders = useContext(ListFolderContext)
   const hasHelp = help !== undefined && help !== null
+  const helpChars = hasHelp && typeof children === 'string' ? Array.from(children.trim()).length : 0
   const actionHeading = children === '操作' && !showActionLabel
   const heading = helpLabel ?? (typeof children === 'string' ? children : 'この項目')
   const content = <>
-      {actionHeading ? <span className="sr-only">操作</span> : truncate ? typeof children === 'string' ? <TruncatedText className={styles.truncated} value={children} /> : <span className={styles.truncated}>{children}</span> : children}
+      {actionHeading ? <span className="sr-only">操作</span> : truncate && !hasHelp ? typeof children === 'string' ? <TruncatedText className={styles.truncated} value={children} /> : <span className={styles.truncated}>{children}</span> : children}
       {hasHelp ? (
         <HelpTip label={`${heading}の説明`}>
           {help}
@@ -71,8 +72,16 @@ export function Th({
         </HelpTip>
       ) : null}
   </>
+  const inlineStyle = inset || weight || helpChars > 0 || cellProps.style
+    ? ({
+        ...(inset ? { paddingInlineStart: inset } : {}),
+        ...(weight ? { '--cell-weight': weight } : {}),
+        ...(helpChars > 0 ? { '--th-help-chars': helpChars } : {}),
+        ...cellProps.style,
+      } as CSSProperties)
+    : undefined
   return (
-    <th className={classes} data-align={align} data-column-kind={columnKind} scope={scope} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} style={inset || weight ? { ...(inset ? { paddingInlineStart: inset } : {}), ...(weight ? { '--cell-weight': weight } : {}) } as CSSProperties : undefined} data-cell-weight={weight} {...cellProps}>
+    <th className={classes} data-align={align} data-column-kind={columnKind} scope={scope} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} data-cell-weight={weight} {...cellProps} style={inlineStyle}>
       {hasHeaderSelection(children) ? <span className={styles.headingContent} data-has-folders={hasFolders || undefined}>{content}</span> : content}
     </th>
   )

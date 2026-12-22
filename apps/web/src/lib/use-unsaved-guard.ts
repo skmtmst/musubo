@@ -2,27 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as nextNavigation from 'next/navigation'
-import { canonicalNavigationHref } from './canonical-route'
 import { UNSAVED_ACTION_EVENT } from './unsaved-action'
 import { clearUnsavedCohort, historyGuards, selectUnsavedCohort, selectedUnsavedGuards, type HistoryGuard } from './unsaved-guard-registry'
 
-function canonicalLocalUrl(url: URL): URL {
-  return new URL(canonicalNavigationHref(`${url.pathname}${url.search}${url.hash}`), url.origin)
-}
+import { canonicalLocalUrl, forgetLeave, leaveThroughHistory, releaseHistoryInterception, retainHistoryInterception, type HistoryPlace } from './unsaved-history'
 
 export type UnsavedLeaveTarget =
   | { kind: 'link'; href: string }
-  | { kind: 'history-back' }
+  | { kind: 'history-back'; to?: HistoryPlace }
   | { kind: 'action'; run: () => void }
-
-// 同じ戻る操作を複数の番兵が受けても、復元と確認は1回にまとめる。
-const handledPopEvents = new WeakSet<Event>()
-let restoringHistory = false
-function onRestoredHistory(event: PopStateEvent) {
-  if (!restoringHistory) return
-  restoringHistory = false
-  handledPopEvents.add(event)
-}
 
 /**
  * 未保存の変更がある間、画面を離れる操作を止める。
@@ -76,7 +64,6 @@ export function useUnsavedGuard(options: {
   handlesLocalLinkRef.current = handlesLocalLink
   const onDiscardRef = useRef(onDiscard)
   onDiscardRef.current = onDiscard
-  const allowHistoryLeaveRef = useRef(false)
   const historyCohortRef = useRef<HistoryGuard[] | null>(null)
   /* 公開成功など「離れてよい」と決まった遷移の直前に立てる解除印。 */
   const disarmedRef = useRef(false)
@@ -89,18 +76,22 @@ export function useUnsavedGuard(options: {
     handlesLink: (destination, current, anchor) => !(destination.pathname === current.pathname && anchor.hasAttribute('data-row-local-open') && handlesLocalLinkRef.current?.(destination)),
     discard: () => onDiscardRef.current?.(),
     disarm: () => { disarmedRef.current = true },
+    askHistoryLeave: (to, cohort, destination) => {
+      historyCohortRef.current = cohort
+      if (cohort.some(entry => entry.busy())) return
+      selectUnsavedCohort(historyGuardRef.current, cohort, entry => entry.handles(destination))
+      setLeaveTarget({ kind: 'history-back', to })
+    },
   }
   useEffect(() => {
     const entry = historyGuardRef.current!
-    if (historyGuards.size === 0) window.addEventListener('popstate', onRestoredHistory)
+    retainHistoryInterception()
     historyGuards.add(entry)
     return () => {
       historyGuards.delete(entry)
       clearUnsavedCohort(entry)
-      if (historyGuards.size === 0) {
-        window.removeEventListener('popstate', onRestoredHistory)
-        restoringHistory = false
-      }
+      forgetLeave(entry)
+      releaseHistoryInterception()
     }
   }, [])
 
@@ -155,41 +146,11 @@ export function useUnsavedGuard(options: {
     return () => document.removeEventListener('click', onDocumentClick, true)
   }, [dirty, busy])
 
-  /*
-   * App Routerにはpages routerのbeforePopStateがないため、戻る操作はpopstateで
-   * ただちに元の履歴位置へ戻してから確認する。確認後だけ次のpopstateを通す。
-   */
+  // 履歴の受け止めは共通の受け口が担い、確認と破棄は既存の番兵で行う。
   useEffect(() => {
-    if (!dirty && !busy) {
-      allowHistoryLeaveRef.current = false
-      disarmedRef.current = false
-      return
-    }
-    const onPopState = (event: PopStateEvent) => {
-      if (handledPopEvents.has(event)) return
-      if (disarmedRef.current) return
-      if (allowHistoryLeaveRef.current) {
-        allowHistoryLeaveRef.current = false
-        return
-      }
-      /*
-       * paneの切替だけが変わる、同じ画面の中の戻る・進むは離脱ではない。
-       * ここで止めると「同じ画面に居たまま」なのに離脱確認が出る。
-       */
-      const destination = canonicalLocalUrl(new URL(window.location.href))
-      if (samePageRef.current?.(destination)) return
-      handledPopEvents.add(event)
-      const cohort = [...historyGuards].filter(entry => entry.active() && entry.handles(destination))
-      historyCohortRef.current = cohort
-      restoringHistory = true
-      window.history.go(1)
-      if (!cohort.some(entry => entry.busy())) {
-        selectUnsavedCohort(historyGuardRef.current, cohort, entry => entry.handles(destination))
-        setLeaveTarget({ kind: 'history-back' })
-      }
-    }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
+    if (dirty || busy) return
+    disarmedRef.current = false
+    forgetLeave(historyGuardRef.current!)
   }, [dirty, busy])
 
   useEffect(() => {
@@ -243,8 +204,7 @@ export function useUnsavedGuard(options: {
         entry.discard()
       }
       historyCohortRef.current = null
-      allowHistoryLeaveRef.current = true
-      window.history.back()
+      leaveThroughHistory(own!, leaveTarget.to ?? null)
       return
     }
     if (cohort) {

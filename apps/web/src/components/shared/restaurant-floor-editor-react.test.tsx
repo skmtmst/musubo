@@ -12,6 +12,18 @@ const floor={id:'f',storeId:'s',name:'1階',width:500,height:300,version:7,outli
 const props={accountId:'a',storeId:'s',resources:[{id:'t',label:'T1',active:true,capacity:2}],onSelect:vi.fn()}
 beforeEach(()=>{api.floors.mockResolvedValue({data:[floor]});api.saveFloor.mockRejectedValue(new Error('409'));api.createFloor.mockReset();api.deleteFloor.mockReset();api.reorderFloors.mockReset();tableApi.createTable.mockReset();tableApi.deleteTable.mockReset()})
 afterEach(()=>{cleanup();vi.clearAllMocks()})
+it('外周の入口と下端の卓名まで初期表示と全体表示に収める',async()=>{
+ const edge={...floor,width:500,height:500,fixtures:[{id:'entrance',kind:'entrance' as const,x:0,y:0,width:84,height:32}],tables:[{...floor.tables[0],x:380,y:440}]}
+ api.floors.mockResolvedValue({data:[edge]})
+ render(<RestaurantFloorEditor {...props} canEdit={false}/>)
+ const map=await screen.findByRole('group',{name:'1階の座席表'})
+ const check=()=>{const [x,y,w,h]=map.getAttribute('viewBox')!.split(' ').map(Number);expect(x).toBeLessThanOrEqual(-10);expect(y).toBeLessThanOrEqual(-10);expect(x+w).toBeGreaterThanOrEqual(470);expect(y+h).toBeGreaterThanOrEqual(533)}
+ check()
+ fireEvent.click(screen.getByRole('button',{name:'拡大'}))
+ fireEvent.click(screen.getByRole('button',{name:'全体表示'}))
+ check()
+ expect(api.saveFloor).not.toHaveBeenCalled()
+})
 it('保存操作を座席図の下に常時表示し、変更がある時だけ押せる',async()=>{
  api.saveFloor.mockResolvedValue({})
  render(<RestaurantFloorEditor {...props} canEdit/>)

@@ -437,18 +437,19 @@ describe('POST /api/rich-menu-groups/:groupId/reconcile', () => {
 // =============================================================================
 describe('POST /api/rich-menu-groups/:groupId/duplicate', () => {
   test('Idempotency-Key 必須', async () => {
-    dbMocks.getRichMenuGroupById.mockResolvedValue(GROUP);
+    dbMocks.getRichMenuGroupWithPages.mockResolvedValue(GROUP_WITH_PAGES);
     const res = await setupApp().request('/api/rich-menu-groups/g1/duplicate', { method: 'POST' });
     expect(res.status).toBe(400);
   });
 
   test('作成は201、同じ鍵のやり直しは200+Replayed、鍵違いは409', async () => {
-    dbMocks.getRichMenuGroupById.mockResolvedValue(GROUP);
+    dbMocks.getRichMenuGroupWithPages.mockResolvedValue(GROUP_WITH_PAGES);
     dbMocks.duplicateRichMenuGroupAtomic
       .mockResolvedValueOnce({ outcome: 'created', groupId: 'g-copy' })
       .mockResolvedValueOnce({ outcome: 'existing', groupId: 'g-copy' })
       .mockResolvedValueOnce({ outcome: 'conflict' });
-    dbMocks.getRichMenuGroupWithPages.mockResolvedValue({ ...GROUP_WITH_PAGES, id: 'g-copy', status: 'draft' });
+    dbMocks.getRichMenuGroupWithPages.mockImplementation(async (_db: unknown, id: string) =>
+      id === 'g1' ? GROUP_WITH_PAGES : { ...GROUP_WITH_PAGES, id: 'g-copy', status: 'draft' });
     const app = setupApp();
     const created = await app.request('/api/rich-menu-groups/g1/duplicate', {
       method: 'POST', headers: { 'Idempotency-Key': 'dup-1' },

@@ -1,4 +1,4 @@
-import { writeInboxMockResponse } from './mock-inbox-response.mjs'
+import { inboxC12Read, inboxC12Write, writeInboxMockResponse } from './mock-inbox-response.mjs'
 import { mediaLibraryResponse } from './mock-media-library.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
 import { lengthen } from './mock-long-data.mjs'
@@ -61,6 +61,7 @@ import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-sta
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
 import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
+import { friendAddRuleReadMock, friendAddRuleWriteMock } from './friend-add-rules-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -1483,7 +1484,7 @@ const RESTAURANT_CHANNELS = [
   { id: 'manual', code: 'manual', name: '電話・LINE・店頭', todayCount: 4, lastReceivedAt: restaurantAt(17, 30), unreadableCount: 0, receiveMethod: 'manual', status: 'receiving', daysWithoutReceipt: 0, emailImportSupported: false, emailImportEnabled: false, emailImportVersion: 0, heldCount: 0, expiringHeldCount: 0, nearestHeldExpiresAt: null, daysUntilNearestHeldExpiry: null },
 ]
 const RESTAURANT_INBOUND_EMAILS = [
-  { id: 'mail-1', storeId: 'store-sby', receivedAt: restaurantAt(18, 20), status: 'quarantined', reason: '人数の欄が読めませんでした', mediaCode: 'tabelog', mediaName: '食べログ' },
+  { id: 'mail-1', storeId: 'store-sby', receivedAt: restaurantAt(18, 20), status: 'quarantined', reason: 'unprocessed:guest_count_invalid', mediaCode: 'tabelog', mediaName: '食べログ' },
 ]
 const RESTAURANT_INTAKE_ADDRESSES = [
   { id: 'ia-1', storeId: 'store-sby', localPart: 'r-sby01', address: 'r-sby01@intake.example.jp', status: 'active', createdAt: restaurantAt(9, 0, -30), revokedAt: null },
@@ -2144,6 +2145,7 @@ function visualQaWriteBody(method, pathname, query = new URLSearchParams()) {
       expiresAt: '2026-11-07T03:00:00.000Z',
     }
   }
+  { const c12 = inboxC12Write(method, pathname); if (c12) return c12 }
   if (method === 'PUT' && /^\/api\/chats\/[^/]+$/.test(pathname)) {
     const id = pathname.split('/').pop()
     const chat = CHATS.find((row) => row.id === id || row.friendId === id) ?? CHATS[0]
@@ -2317,11 +2319,14 @@ function visualQaWriteBody(method, pathname, query = new URLSearchParams()) {
     }
     return { success: true }
   }
-  if (method === 'POST' && /^\/api\/friend-add-rules\/[^/]+\/publish$/.test(pathname)) {
-    if (query.get('visualState') === 'error') {
-      return { success: false, error: '公開前にテストを成功させてください' }
-    }
-    return FRIEND_ADD_RULE_PUBLISH
+  const friendAddWrite = friendAddRuleWriteMock(
+    method,
+    pathname,
+    query,
+    FRIEND_ADD_RULE_PUBLISH,
+  )
+  if (friendAddWrite) {
+    return friendAddWrite
   }
   if (method === 'POST' && /^\/api\/friend-fields\/[^/]+\/migration-preview$/.test(pathname)) {
     // 板 GobMd：愛犬のお名前は種類だけの見本（移行先なし・確認番号なし）を返す。ほかは今までどおり。
@@ -3896,20 +3901,16 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       },
     }
   }
-  if (/^\/api\/friend-add-rules\/[^/]+$/.test(pathname)) {
-    // 未知IDは本物と同じく404にする。何を渡しても同一設定を返すと、
-    // 存在しない設定の画面が空にならず実機差異に気づけない。
-    const ruleId = pathname.split('/').pop()
-    const found = FRIEND_ADD_RULES.items.find((item) => item.id === ruleId)
-    if (!found) return { success: false, error: 'Not found' }
-    return {
-      success: true,
-      data: {
-        rule: found,
-        options: FRIEND_ADD_RULE_OPTIONS,
-        staffNotification: { status: 'connected', reason: null },
-      },
-    }
+  // 未知IDは本物と同じく404にする。何を渡しても同一設定を返すと、
+  // 存在しない設定の画面が空にならず実機差異に気づけない。
+  // 本人宛てテスト送信の宛先確認も同じ設定一覧から有無を返す。
+  const friendAddRead = friendAddRuleReadMock(
+    pathname,
+    FRIEND_ADD_RULES.items,
+    FRIEND_ADD_RULE_OPTIONS,
+  )
+  if (friendAddRead) {
+    return friendAddRead
   }
   if (pathname === '/api/identity-candidates/detect') {
     return {
@@ -4846,8 +4847,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     }
     return { success: true, data: FRIEND_SAVED_VIEWS }
   }
-  /* 返事の期限（G3。契約 API-CONTRACT-GAP1.md）。口が足す slaDueAt・slaState・assignedBy を最初の4件に付け、sort=sla_due と slaState=overdue も受ける。 */
-  if (pathname === '/api/inbox/routing-settings') return { success: true, data: { strategy: 'none', enabled: true, firstResponseMinutes: 30, businessHoursOnly: true, version: 3, escalateTeamId: null } }
+  { const c12 = inboxC12Read(pathname, query); if (c12) return c12 }
   if (pathname === '/api/chats') {
     const minutes = [-60, -20, -8, 12]
     const withSla = CHATS.map((chat, index) => {

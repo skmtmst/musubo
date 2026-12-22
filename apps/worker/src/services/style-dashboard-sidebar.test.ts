@@ -16,7 +16,7 @@ async function reference(db: D1Database, rows: StyleBooking[], now: number) {
   const anniversary = fields.find(f => f.fixed_key === 'anniversary')?.value;
   const noShowHistory = rows.some(p => p.personKey === r.personKey && p.status === 'no_show' && instant(p.startsAt) < instant(r.startsAt));
   const isAnniversary = !!anniversary && anniversary.slice(5,10) === today.slice(5);
-  if (allergy || isAnniversary || noShowHistory) out.push({id:r.id,name:r.name,friendId:r.friendId,startsAt:r.startsAt,allergy,anniversary:isAnniversary,noShowHistory});
+  if (allergy || isAnniversary || noShowHistory) out.push({id:r.id,name:r.name,friendId:r.friendId,startsAt:r.startsAt,allergy,allergenOverlap:[],anniversary:isAnniversary,noShowHistory});
  }
  return out;
 }
@@ -97,4 +97,15 @@ it('予約がないときに予約情報のbatchを実行しない', async () =>
   expect(result.attention).toEqual([]);
   expect(batch).not.toHaveBeenCalled();
  } finally { f.raw.close(); }
+});
+
+it('今日の確認に表記ゆれの重なりを載せ、確認済みなしは注意にしない',async()=>{
+ const f=createStyleScheduleFixture();try{
+ f.raw.exec(`UPDATE rt_reservations SET allergy_note='その他：海老、卵',allergies_json='[{"kind":"other","value":"海老"},{"kind":"option","value":"卵"}]',dining_snapshot_json='{"allergy":"海老","courseAllergens":["ｴﾋﾞ"]}' WHERE id='r'`);
+ const rows=await styleRows(f.db,'a','restaurant',['restaurant']);
+ const read=()=>styleDashboardSidebar(f.db,'a','restaurant',rows,'Asia/Tokyo',Date.parse('2026-11-01T01:30:00Z'),{});
+ expect((await read()).attention).toEqual(expect.arrayContaining([expect.objectContaining({id:'r',allergenOverlap:['えび']})]));
+ f.raw.exec("UPDATE rt_reservations SET allergies_json=NULL,allergy_note='その他：なし' WHERE id='r'");
+ expect((await read()).attention.find(row=>row.id==='r')?.allergy??null).toBeNull();
+ }finally{f.raw.close()}
 });

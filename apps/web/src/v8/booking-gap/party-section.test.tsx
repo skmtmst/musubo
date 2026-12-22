@@ -190,3 +190,8 @@ test('閉じた組の取消確認を保持しても取り消さない', () => {
   held()
   expect(cancelGroup).not.toHaveBeenCalled()
 })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

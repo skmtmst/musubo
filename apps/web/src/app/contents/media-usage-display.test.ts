@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { mediaUsageKindText as v8MediaUsageKindText } from '@/v8/contents/media-usage-display'
 import { UNKNOWN_USAGE_KIND, formatMediaSize, mediaUsageKindText } from './media-usage-display'
 
 describe('登録メディアの使用箇所の言葉づかい', () => {
@@ -21,6 +22,11 @@ describe('登録メディアの使用箇所の言葉づかい', () => {
 
   it('回答フォームの使用は種類を判別できないと出さない', () => {
     expect(mediaUsageKindText('form')).toBe('回答フォーム')
+  })
+
+  it('共通情報の画像参照を運用者の言葉にする', () => {
+    expect(mediaUsageKindText('common_var')).toBe('共通情報')
+    expect(v8MediaUsageKindText('common_var')).toBe('共通情報')
   })
 
   it('表に無い種別を内部の記号のまま出さない', () => {

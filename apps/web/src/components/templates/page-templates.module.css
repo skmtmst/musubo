@@ -436,6 +436,9 @@
 .detailColumns[data-presentation='card'] { grid-template-columns: minmax(0, 1fr) var(--tpl-e78-side-w); gap: var(--tpl-e78-row-gap); margin-right: 0; }
 .detailColumns[data-presentation='card'] .detailColumnAside { padding-left: 0; border-left: 0; }
 .detailColumns[data-detail-columns='restaurant-ledger'] { grid-template-columns: minmax(0, 1fr) var(--tpl-board-detail-w); gap: var(--polish-space-card); margin-right: 0; }
+.detailColumns[data-detail-columns='customer-look'] { grid-template-columns: minmax(0, 1fr) calc(var(--customer-look-preview-width) + var(--customer-look-pane-padding) * 2); gap: 0; margin-right: 0; }
+.detailColumns[data-detail-columns='customer-look'] .detailColumnToggle { padding-inline: var(--customer-look-pane-padding); }
+.detailColumns[data-detail-columns='customer-look'] .detailColumnMain, .detailColumns[data-detail-columns='customer-look'] .detailColumnAside { padding: var(--customer-look-pane-padding); }
 .detailColumns[data-detail-columns='restaurant-tables'] { gap: var(--tpl-rs-body-gap); margin-right: 0; }
 .detailColumns[data-detail-columns='restaurant-inventory'] { grid-template-columns: minmax(0, 1fr) var(--tpl-rs-inv-side-w); margin-right: 0; }
 .detailColumns[data-detail-columns='restaurant-ledger'] { grid-template-columns: minmax(0, 1fr) var(--tpl-board-detail-w); gap: var(--polish-space-card); margin-right: 0; }
@@ -456,11 +459,14 @@
   .detailColumns[data-detail-columns='followup-editor'] .detailColumnAside[data-expanded] { display: block; }
 }
 @container v8-page (max-width: 1099px) {
-  .detailColumns, .detailColumns[data-detail-columns^='restaurant-'] { grid-template-columns: minmax(0, 1fr); margin-right: 0; gap: var(--tpl-body-pad); }
+  .detailColumns, .detailColumns[data-detail-columns^='restaurant-'], .detailColumns[data-detail-columns='customer-look'] { grid-template-columns: minmax(0, 1fr); margin-right: 0; gap: var(--tpl-body-pad); }
   .detailColumns:is([data-presentation='card'], [data-presentation='notification']) { grid-template-columns: minmax(0, 1fr); }
-  .detailColumnToggle { display: block; }
+  .detailColumnToggle { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+  .detailColumns[data-detail-columns='customer-look'] .detailColumnToggle { padding-top: var(--polish-space-field); }
   .detailColumnAside, .detailColumns[data-presentation='notification'] .detailColumnAside { display: none; min-height: 0; padding-left: 0; border-left: 0; }
   .detailColumnAside[data-expanded] { display: block; }
+  /* 同じ見本を拡大中は、祖先を畳んで開いた窓まで隠さない。 */
+  .detailColumns[data-detail-columns='customer-look'] .detailColumnAside:has(dialog[open]) { display: block; }
   .detailColumns[data-presentation='notification'] .detailColumnAside[data-expanded] { display: flex; }
 }
 

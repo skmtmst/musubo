@@ -50,6 +50,7 @@ import { useInboxSubscription } from './use-inbox-subscription';
 
 import { useInboxDeepLink } from './use-inbox-deep-link';
 import { useInboxPanel } from './use-inbox-panel';
+import { useInboxPresenceHeartbeat } from './use-inbox-presence-heartbeat';
 
 const CHAT_PAGE_SIZE = 200
 const EMAIL_PAGE_SIZE = 200
@@ -154,6 +155,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
   const [correctingId, setCorrectingId] = useState<string | null>(null)
 
   const staffRole = useStaffRole()
+  useInboxPresenceHeartbeat(staffRole !== null && staffRole !== 'viewer')
 
   /* 送り手（G8）：選ぶと、お客さまの LINE でメッセージの上に出る名前と顔が変わる。空は店の名前。 */
   const { value: senderId, setValue: setSenderId } = useListSnapshot(selectedAccountId ?? '', '')

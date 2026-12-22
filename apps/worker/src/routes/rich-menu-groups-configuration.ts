@@ -1,3 +1,5 @@
+import { hqMediaPreviewNotDeliverable } from '../middleware/hq-media-message-boundary.js';
+import { hqMediaPreviewUrls } from '../services/hq-media-message-url.js';
 import { canClearDraftDefault } from './rich-menu-draft-default.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { checkMediaGate } from '../services/file-scan.js';
@@ -175,6 +177,7 @@ export const post__api_rich_menu_groups_groupId_schedule_4 = async (c: Context<E
     if (!group || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [group.account_id])) {
       return fail(c, 404, 'NOT_FOUND');
     }
+    if (hqMediaPreviewUrls(group).length) return hqMediaPreviewNotDeliverable(c);
     const idempotencyKey = c.req.header('Idempotency-Key')?.trim();
     if (!idempotencyKey) {
       return inputError(c, { success: false, error: 'Idempotency-Key header required' }, 400, []);

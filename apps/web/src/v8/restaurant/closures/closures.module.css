@@ -405,12 +405,6 @@
   align-self: flex-start;
 }
 
-.dates {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--tpl-e1-gap-l);
-}
-
 .wave {
   color: var(--color-ink-secondary);
   font-size: var(--text-label);

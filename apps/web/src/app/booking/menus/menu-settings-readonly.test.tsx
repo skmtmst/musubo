@@ -57,3 +57,8 @@ it('閲覧では案内と理由付きの作成操作を出し、作成を拒否�
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+// APIの個別モックに加え、予期しない直接通信も権限の試験で監視する。
+let directFetchSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => { directFetchSpy = vi.spyOn(globalThis, 'fetch') })
+afterEach(() => { directFetchSpy.mockRestore() })

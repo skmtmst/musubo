@@ -13,7 +13,9 @@ export function cleanupEligibility(job:HqCleanupJob,scan:ReferenceScan|undefined
   add("NOT EXISTS(SELECT 1 FROM media WHERE id=? AND COALESCE(public_url,'')<>'')",media);
   if(scan)add('(SELECT json_group_array(id) FROM(SELECT id FROM line_accounts WHERE tenant_id=? ORDER BY id))=?',tenant,JSON.stringify(scan.accounts));
   if(job.kind==='reservation'){
-    add('EXISTS(SELECT 1 FROM hq_media_storage_reservations WHERE id=? AND tenant_id=? AND julianday(expires_at)<=julianday(?))',job.subject_id,tenant,iso);
+    // 期限後24hに加え発見後24hも待つ。旧来の1970年期限の保留にも猶予を保証する。
+    add('EXISTS(SELECT 1 FROM hq_media_cleanup_jobs WHERE id=? AND julianday(created_at)<=julianday(?)-1)',job.id,iso);
+    add("EXISTS(SELECT 1 FROM hq_media_storage_reservations WHERE id=? AND tenant_id=? AND julianday(expires_at)<=julianday(?)-1 AND (last_error IS NULL OR last_error='PURGE_DEFERRED'))",job.subject_id,tenant,iso);
     if(scan)add('EXISTS(SELECT 1 FROM hq_media_storage_reservations WHERE id=? AND r2_key=?)',job.subject_id,scan.keys[0]);
     add('NOT EXISTS(SELECT 1 FROM hq_media_storage_reservations r WHERE r.id=? AND(EXISTS(SELECT 1 FROM media WHERE r2_key=r.r2_key) OR EXISTS(SELECT 1 FROM media_versions WHERE r2_key=r.r2_key) OR EXISTS(SELECT 1 FROM hq_media_publications WHERE r2_key=r.r2_key)))',job.subject_id);
     return {sql:clauses.join(' AND '),values};

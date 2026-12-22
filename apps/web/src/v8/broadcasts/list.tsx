@@ -14,7 +14,7 @@ import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSor
 import { RowNameLink } from '@/components/shared/table';
 
 
-import SharedStatusBadge from '@/components/shared/status-badge'
+import StatusBadge from '@/components/shared/status-badge'
 import { useListUrlValue, useListScrollMemory, useListUrlParam } from '@/components/shared/list-url-state';
 import { RovingTbody } from '@/components/shared/row-roving';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
@@ -206,12 +206,10 @@ function BroadcastRowPhonePreview({ panelRow, accountId, accountName }: { panelR
   )
 }
 
-function StatusBadge({ broadcast }: { broadcast: ApiBroadcast }) {
+function broadcastStatusView(broadcast: ApiBroadcast) {
   const key = broadcast.displayStatus ?? broadcast.status
   const label = broadcast.displayStatusLabel ?? key
-  return (
-    <SharedStatusBadge tone={BADGE_TONE[key] ?? 'neutral'}>{label}</SharedStatusBadge>
-  )
+  return { tone: BADGE_TONE[key] ?? 'neutral', label }
 }
 
 function dateRangeLabel(dateFrom: string, dateTo: string): string {
@@ -1141,7 +1139,7 @@ export default function BroadcastListV8() {
               <Td>
                 <FolderDotName folder={folderDotOf(broadcast.folderId)} selection={selection.checkbox(broadcast)}>{titleLink}</FolderDotName>
               </Td>
-              <Td><StatusBadge broadcast={broadcast} />{isFromHeadquarters(broadcast) ? <HqMark /> : null}</Td>
+              <Td><StatusBadge tone={broadcastStatusView(broadcast).tone}>{broadcastStatusView(broadcast).label}</StatusBadge>{isFromHeadquarters(broadcast) ? <HqMark /> : null}</Td>
               {narrow ? null : (
                 <Td><span className={styles.audience} title={audience}>{audience}</span></Td>
               )}
@@ -1325,7 +1323,7 @@ secondary: ((canResume) ? <Button
                   </Button> : null),
 menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedReason": editAccess.reason, onSelect: withCurrentEdit(() => withViewTransition(() => { router.push(`/broadcasts/new?duplicateFrom=${encodeURIComponent(panelRow.id)}`) }))},
 ...(canDeleteBroadcastStatus(panelRow) ? [{id: 'detail-1', label: "削除する", disabled: !canEdit, "lockedReason": editAccess.reason, onSelect: withCurrentEdit(() => { setPanelId(null); requestDelete(panelRow) })}] : [])]}}
-             status={<StatusBadge broadcast={panelRow} />}>
+             status={<StatusBadge tone={broadcastStatusView(panelRow).tone}>{broadcastStatusView(panelRow).label}</StatusBadge>}>
 <DetailContent>
 <PreviewFirst preview={<><DetailField label="LINEでの見え方">
   <BroadcastRowPhonePreview panelRow={panelRow} accountId={selectedAccountId} accountName={activeAccountName} />

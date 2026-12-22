@@ -33,7 +33,7 @@ export async function promoteSeatWaitlist(db: D1Database, slot: SeatWaitlistSlot
   if(!selected)return {promoted:false,reason:'no_fitting_table'};
   tableId=selected.id;
   const now = new Date(), holdMinutes = waitlistHoldMinutes(next.starts_at, now), start = Date.parse(next.starts_at);
-  if (!(await openSeatTables(db,slot.storeId,next.starts_at,ends,next.guest_count)).some(t=>t.id===tableId||t.tableIds?.includes(tableId))) return {promoted:false,reason:'unavailable'};
+  if (!available.some(t=>t.id===tableId||t.tableIds?.includes(tableId))) return {promoted:false,reason:'unavailable'};
   let result;
   try { const results = await capacity.commit([db.prepare(`UPDATE rt_seat_waitlist SET confirmation_revision=confirmation_revision+1, status='invited',hold_minutes=?,invited_at=?,hold_expires_at=?,table_id=?,ends_at=?,notification_retry_key=?,updated_at=? WHERE id=? AND status='waiting'`).bind(holdMinutes, now.toISOString(), new Date(Math.min(start, now.getTime() + holdMinutes * 60_000)).toISOString(), tableId, ends, crypto.randomUUID(), now.toISOString(), next.id)]); result=results[1]; } catch(error) { if(/RESTAURANT_CAPACITY_CHANGED|closure_conflict|restaurant_table_conflict|customer_table_conflict/.test(String(error))) return {promoted:false,reason:'unavailable'}; throw error; }
   if (!result.meta.changes) return { promoted: false, reason: 'hold_active' };

@@ -15,7 +15,7 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import { RowMenu } from '@/components/shared/row-actions'
 import { SaveConflictBand } from '@/components/shared/save-conflict'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import StatusChip from '@/components/shared/status-chip'
+import StatusBadge from '@/components/shared/status-badge'
 import { LinePreviewFlex as FlexPreviewComponent } from '@/components/shared/line-preview'
 import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import StickyBar, { StickyBarAction } from '@/components/shared/sticky-bar'
@@ -632,7 +632,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         crumbs={<><p className={styles.meta}>
             {`フォルダ：${scenarioFolderName}・配信方式：${modeLabel}（作ったあとは変えられません）・${(scenario.allowConcurrent ?? true) ? '同時購読を許可中' : '同時に1つだけ'}`}
           </p></>}
-        titleAccessory={<><StatusChip status={scenario.isActive ? 'running' : 'paused'} />{canEdit ? (
+        titleAccessory={<><StatusBadge size="compact" tone={scenario.isActive ? 'success' : 'neutral'}>{scenario.isActive ? '有効' : '停止中'}</StatusBadge>{canEdit ? (
               <button
                 type="button"
                 className={styles.iconButton}

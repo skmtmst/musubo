@@ -399,7 +399,15 @@ it('未連携店舗でスタッフが予約固有のその他を保存し、台�
   const identity = readStaffIdentity()!
   rememberStaffIdentity({ ...identity, permissionKeys: ['/', '/restaurant-test/reservations'] })
   const unlinked = { ...store, line_account_id: null, line_account_name: null }
+  // 保存後の通信を制御し、台帳の枠だけが出た途中の状態も必ず通す。
+  let completeReload!: () => void
+  let reloadStarted = false
+  const reload = new Promise<void>(resolve => { completeReload = resolve })
   fixture.snapshot.mockImplementation(async () => ({ success: true, data: snapshotOf({ stores: [unlinked], reservations: JSON.parse(JSON.stringify(today)), reservationTotal: today.length }) }))
+  fixture.reservationsDay.mockImplementation(async () => {
+    if (today.some(row => row.id === 'saved-other')) { reloadStarted = true; await reload }
+    return { data: { date: '', reservations: JSON.parse(JSON.stringify(today)) } }
+  })
   fixture.openingHours.mockResolvedValue({ data: { hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '23:00' }] })) } })
   fixture.createReservation.mockImplementation(async (_account, body) => {
     today.push(reservation('saved-other', { customer_name: body.customerName, source: 'phone', starts_at: body.startsAt, ends_at: body.endsAt, allergies: JSON.parse(JSON.stringify(body.allergies)), allergy_note: '卵、その他：キウイ', customer_version: 1 }))
@@ -423,7 +431,12 @@ it('未連携店舗でスタッフが予約固有のその他を保存し、台�
   fireEvent.click(save)
   await screen.findByRole('button', { name: '予約台帳のその他操作' })
   expect(fixture.createReservation.mock.calls[0][1].allergies).toEqual([{ kind: 'option', value: '卵' }, { kind: 'other', value: 'キウイ' }])
-  fireEvent.click(screen.getByRole('button', { name: '一覧', exact: true }))
+  await waitFor(() => expect(reloadStarted).toBe(true))
+  try {
+    const listReady = screen.findByRole('button', { name: '一覧', exact: true })
+    await act(async () => { completeReload() })
+    fireEvent.click(await listReady)
+  } finally { completeReload() }
   const row = (await screen.findByRole('button', { name: '見本 再表示', exact: true })).closest('tr')!
   fireEvent.click(within(row).getByRole('button', { name: '見本 再表示のその他操作' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '変更', exact: true }))
