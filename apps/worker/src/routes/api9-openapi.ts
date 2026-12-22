@@ -177,7 +177,16 @@ const versionBody = {
   required: ['expectedVersion'],
   properties: { expectedVersion: { type: 'integer', minimum: 1 } },
 };
+const weeklyAvailability = liff('本人の店舗の空きを重複なし1〜8日まとめて読む', [], undefined, {
+  storeId:string,guestCount:{type:'integer',minimum:1,maximum:100},courseId:string,
+});
+const weekDatesParameter={name:'dates',in:'query',required:true,style:'form',explode:false,
+  schema:{type:'array',minItems:1,maxItems:8,uniqueItems:true,items:{type:'string',format:'date'}}};
+weeklyAvailability.parameters.push(weekDatesParameter);
+Object.assign(weeklyAvailability.responses,{'429':{description:'空き照会と共通のIP上限を超過',headers:{'Retry-After':{description:'再試行までの秒数',schema:{type:'string'}}}}});
+weeklyAvailability.description+=' datesはカンマ区切りで指定し、結果は同じ順番。日ごとに空き情報、入力を受け付けられない場合はnull、確認不能はerror:unavailableを返し、休業と混同しない。IPの共通上限は3,000回/分。';
 Object.assign(api9Paths, {
+  '/api/liff/restaurant/availability/week': {get:weeklyAvailability},
   '/api/liff/restaurant/link/{token}': {
     get: liff('発行したリンクの対象店舗だけを読む', ['token']),
   },
@@ -603,11 +612,16 @@ documentResponse('/api/liff/restaurant/reservations', 'get', {
   items: { $ref: '#/components/schemas/RestaurantCustomerBooking' },
 });
 
-documentResponse('/api/liff/restaurant/availability','get',{
+const customerAvailabilitySchema={
   type:'object',required:['storeId','date','guestCount','slots','cancelDeadlineMinutesBefore','cutoffMinutesBefore'],
   properties:{storeId:string,date:{type:'string',format:'date'},guestCount:{type:'integer',minimum:1,maximum:100},unavailableReason,lateArrivalPolicy,
     cancelDeadlineMinutesBefore:integer,cutoffMinutesBefore:integer,
-    slots:{type:'array',items:{type:'object',required:['startsAt','endsAt','available','remainingTables','seatTypes'],properties:{startsAt:{type:'string',format:'date-time'},endsAt:{type:'string',format:'date-time'},available:{type:'boolean'},remainingTables:integer,seatTypes:{type:'array',items:string},unavailableReason}}}}
+    slots:{type:'array',items:{type:'object',required:['startsAt','endsAt','available','remainingTables','seatTypes'],properties:{startsAt:{type:'string',format:'date-time'},endsAt:{type:'string',format:'date-time'},available:{type:'boolean'},remainingTables:integer,seatTypes:{type:'array',items:string},servicePeriod:{type:['string','null'],enum:['lunch','dinner',null]},unavailableReason}}}}
+};
+documentResponse('/api/liff/restaurant/availability','get',customerAvailabilitySchema);
+documentResponse('/api/liff/restaurant/availability/week','get',{
+  type:'array',minItems:1,maxItems:8,items:{oneOf:[customerAvailabilitySchema,{type:'null'},
+    {type:'object',required:['error'],properties:{error:{const:'unavailable'}}}]},
 });
 const hours = {type:'array',minItems:7,maxItems:7,items:{type:'object',required:['weekday','periods'],properties:{weekday:{type:'integer',minimum:0,maximum:6},periods:{type:'array',items:{type:'object',required:['opensAt','closesAt'],properties:{opensAt:string,closesAt:string}}}}}};
 api9Paths['/api/restaurant-test/opening-hours']={
