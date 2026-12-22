@@ -44,6 +44,34 @@ afterEach(() => {
 })
 
 describe('飲食店の共通「予約を入れる」ダイアログ', () => {
+  it('保存の途中で親が窓を閉じても、次に開いたときは入力も「閉じる」も使える', async () => {
+    let finish: (value: { lineFailed: boolean }) => void = () => undefined
+    const onSubmit = vi.fn(() => new Promise<{ lineFailed: boolean }>((resolve) => { finish = resolve }))
+    const onClose = vi.fn()
+    const view = (open: boolean) => (
+      <ReservationCreateDialog open={open} accountId="account-1" storeId="store-1" staffRole="owner" tables={tables}
+        preset={{ date: '2026-10-10', time: '18:30', tableId: 't3' }} onClose={onClose} onSubmit={onSubmit} />
+    )
+    const { rerender } = render(view(true))
+    const first = await screen.findByRole('dialog', { name: '予約を入れる' })
+    fireEvent.change(within(first).getByLabelText('お名前'), { target: { value: '山田 太郎' } })
+    const submit = within(first).getByRole('button', { name: '予約を入れる' })
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+
+    rerender(view(false))
+    await act(async () => { finish({ lineFailed: false }) })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '予約を入れる' })).toBeNull())
+    rerender(view(true))
+
+    const second = await screen.findByRole('dialog', { name: '予約を入れる' })
+    expect(second.getAttribute('aria-busy')).toBeNull()
+    expect(within(second).queryByText('処理中…')).toBeNull()
+    fireEvent.click(within(second).getByRole('button', { name: '閉じる' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('公開コースを選ぶと、そのコースと所要時間を保存する', async () => {
     const menu = snapshotOf().menuItems[0]
     render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables}
