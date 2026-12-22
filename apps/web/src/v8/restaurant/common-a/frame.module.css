@@ -53,3 +53,7 @@
   outline-offset: -1px;
   box-shadow: var(--card-shadow);
 }
+
+/* お知らせの前後は12（並びのすき間との差だけ戻す。お知らせは自分の上下の余白を持たない）。 */
+.body > :is(:global([data-design-part='notice']), :has(> :global([data-design-part='notice']):only-child)):not(:first-child),
+.body > :is(:global([data-design-part='notice']), :has(> :global([data-design-part='notice']):only-child)) + * { margin-top: calc(var(--polish-space-field) - var(--rt-body-gap, var(--tpl-rt-body-gap))); }

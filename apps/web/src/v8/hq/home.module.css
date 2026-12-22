@@ -224,3 +224,7 @@
 .dialogLabel { color: var(--color-ink); font-size: var(--text-label); font-weight: 500; }
 
 .rowEnd { display: inline-flex; justify-content: flex-end; }
+
+/* お知らせの前後は12（並びのすき間との差だけ戻す。お知らせは自分の上下の余白を持たない）。 */
+.body > :global([data-design-part='notice']):not(:first-child),
+.body > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--tpl-hq-body-gap)); }

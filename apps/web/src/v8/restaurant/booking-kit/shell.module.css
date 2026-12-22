@@ -187,3 +187,7 @@
 .fusionStore{width: var(--tpl-rest1-restaurant-booking-kit-shell-width-1);flex: var(--tpl-rest1-restaurant-booking-kit-shell-flex-1);}
 
 .panelBodyFusion{padding: var(--tpl-rest1-restaurant-booking-kit-shell-padding-1);}
+
+/* お知らせの前後は12（並びのすき間との差だけ戻す。お知らせは自分の上下の余白を持たない）。 */
+.body > :global([data-design-part='notice']):not(:first-child),
+.body > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--tpl-rs-body-gap)); }

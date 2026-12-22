@@ -287,10 +287,9 @@ html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-widt
 @container v8-page (max-width: 1099px) {
   :root .actions > * { order: 0; }
 }
-/* A notice and the search controls form two sections. Preserve the section gap
-   even when the old screen supplied an extra wrapper around the notice. */
+/* お知らせと検索の行の間は12（お知らせの前後の決まり）。画面がお知らせを包んでいても同じ。 */
 html:root :global([data-template-region='toolbar']):has(> div > :is([data-design-part='notice'], [role='status'], [role='alert'])):has(> .slots > .toolbar) {
-  row-gap: var(--polish-space-card);
+  row-gap: var(--polish-space-field);
 }
 
 /* : reserve the measured placeholder, then wrap the other list tools. */
