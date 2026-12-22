@@ -2271,3 +2271,4 @@
 - [お客さまのLINE飲食店予約の待ち表示と反応速度の修正履歴](release-log/unreleased/655-kenta-liff-seat-waiting.md)
 
 - [飲食店の管理操作の待ち時間と貸切の満席通知の修正履歴](release-log/unreleased/657-kenta-admin-slow-ops.md) — 反映履歴、確認 2026-12-22。
+- [差し込む項目を選ぶ窓の種類別2列・1行整理の反映履歴](release-log/unreleased/0000-kenta-insert-picker.md) — 反映履歴、確認 2026-12-23。
