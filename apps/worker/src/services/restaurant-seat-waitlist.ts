@@ -24,7 +24,8 @@ export async function promoteSeatWaitlist(db: D1Database, slot: SeatWaitlistSlot
   if(next.guest_count<table.min_capacity)return {promoted:false,reason:'no_fitting_table'};
   if(next.guest_count>table.max_capacity){const capacity=table.join_group?await db.prepare('SELECT SUM(min_capacity) AS min,SUM(max_capacity) AS max FROM rt_tables WHERE store_id=? AND join_group=? AND is_active=1').bind(slot.storeId,table.join_group).first<{min:number;max:number}>():null;if(!capacity||next.guest_count<capacity.min||next.guest_count>capacity.max)return {promoted:false,reason:'no_fitting_table'};}
   const capacity=await restaurantSeatCapacity(db,slot.storeId,next.starts_at,ends);
-  if (!capacity.settings.enabled || (next.line_uid && !await waitlistLineCapacityAvailable(
+  // 卓の自動割り当てがオフでも待ちの案内は止めない（オフは新しい予約を未配席にするだけ）。
+  if ((next.line_uid && !await waitlistLineCapacityAvailable(
     db, slot.storeId, { startsAt: next.starts_at, endsAt: ends, guestCount: next.guest_count }, capacity.state,
   ))) return { promoted: false, reason: 'unavailable' };
   const available=await openSeatTables(db,slot.storeId,next.starts_at,ends,next.guest_count);

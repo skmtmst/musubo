@@ -418,6 +418,39 @@ describe('席の空き待ち', () => {
   });
 });
 
+describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現）', () => {
+  const START = (() => { const d = new Date(Date.now() + 6 * 86_400_000); d.setUTCHours(10, 0, 0, 0); return d.toISOString(); })();
+  const END = new Date(Date.parse(START) + 120 * 60_000).toISOString();
+  async function seedFullSlotWithLineWaiter() {
+    testDb.raw.exec("UPDATE rt_tables SET is_active=0");
+    for (const id of ['t5a', 't5b']) testDb.raw.prepare(`INSERT INTO rt_tables (id,store_id,code,label,seat_type,min_capacity,max_capacity,is_active) VALUES (?,'store-s',?,?,'table',3,5,1)`).run(id, id, id);
+    for (const [id, table] of [['qa-a', 't5a'], ['qa-b', 't5b']]) testDb.raw.prepare(`INSERT INTO rt_reservations (id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES (?,'store-s','manual','店で入れた組',5,?,?,?,'confirmed')`).run(id, START, END, table);
+    testDb.raw.exec(`INSERT INTO friends(id,line_account_id,line_user_id,display_name,is_following) VALUES('friend-w','account-9','U-w','待つ客',1)`);
+    const { insertSeatWaitlistEntry } = await import('./restaurant-test-definition.js');
+    expect(await insertSeatWaitlistEntry(testDb.db, { storeId: 'store-s', startsAt: START, endsAt: END, guestCount: 5, customerName: '待つ客', customerPhone: null, lineUid: 'U-w' })).toMatchObject({ ok: true });
+  }
+  const waiter = () => testDb.raw.prepare('SELECT status,table_id,notified_at IS NOT NULL notified FROM rt_seat_waitlist').get();
+
+  test('卓の自動割り当てがオフの店でも、取り消しで空いた卓を先頭の組に仮押さえして知らせる', async () => {
+    await seedFullSlotWithLineWaiter();
+    await approveFollowup();
+    testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('auto','account-9','restaurant.table_auto_assignment:store-s',?)").run(JSON.stringify({ version: 1, data: { enabled: false } }));
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a', notified: 1 });
+    expect(commonSender).toHaveBeenCalledTimes(1);
+    expect(commonSender.mock.calls[0]?.[2]).toBe('U-w');
+  });
+
+  test('LINE来店フォローが承認済みなら、フォローの1通だけで標準の案内は重ねない', async () => {
+    await seedFullSlotWithLineWaiter();
+    await approveFollowup();
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(waiter()).toMatchObject({ status: 'invited', table_id: 't5a' });
+    expect(commonSender).toHaveBeenCalledTimes(1);
+    expect(cardSender).not.toHaveBeenCalled();
+  });
+});
+
 describe('席の来店の印', () => {
   test('来店→来店済み・遅れる→分数だけ・取り消せる', async () => {
     seedReservation('res-1');
