@@ -1,3 +1,4 @@
+import { timingSpan } from '../lib/server-timing.js';
 import { liffBookingJson } from './liff-booking-response.js';
 import { resetLineIdTokenCacheForTest, verifyLineIdToken } from '../services/line-id-token-verify.js';
 import { type Context } from 'hono';
@@ -26,7 +27,7 @@ export async function identity(
     return liffBookingJson(c, { success: false, error: 'not_found' }, 404);
   if (!(await isAccountFeatureEnabled(c.env.DB, a.id, 'restaurant_test')))
     return liffBookingJson(c, { success: false, error: 'not_found' }, 404);
-  const verified: { sub?: string; aud?: string; exp?: number } = await verifyLineIdToken(auth.slice(7), a.login_channel_id, { timeoutMs: 15000 }) ?? {};
+  const verified: { sub?: string; aud?: string; exp?: number } = await timingSpan(c,'line_id_token',()=>verifyLineIdToken(auth.slice(7), a.login_channel_id!, { timeoutMs: 15000 })) ?? {};
   if (
     !verified.sub ||
     verified.aud !== a.login_channel_id ||
@@ -34,12 +35,12 @@ export async function identity(
     verified.exp <= Date.now() / 1000
   )
     return liffBookingJson(c, { success: false, error: 'unauthorized' }, 401);
-  const friend = await dbFor(c.env)
+  const friend = await timingSpan(c,'friend_db',()=>dbFor(c.env)
     .prepare(
       'SELECT id,display_name,is_following FROM friends WHERE line_platform_user_id=? AND line_account_id=?',
     )
     .bind(verified.sub, a.id)
-    .first<{ id: string; display_name: string; is_following: number }>();
+    .first<{ id: string; display_name: string; is_following: number }>());
   if (!friend || !friend.is_following)
     return liffBookingJson(c, { success: false, error: 'cannot_book' }, 403);
   return {
