@@ -5,11 +5,9 @@ import {afterEach,expect,it,vi} from 'vitest'
 import {ApiError} from '@/lib/api'
 import {CheckoutDialog} from './checkout-dialog'
 afterEach(cleanup)
-it('空欄・小数は保存せず、0円は入力済みの金額として送る',async()=>{
+it('小数は保存せず、0円は入力済みの金額として送る',async()=>{
  const save=vi.fn().mockResolvedValue(undefined),close=vi.fn()
  render(<CheckoutDialog description="見本さま・2名" canWrite onClose={close} onSave={save}/> )
- await act(async()=>fireEvent.click(screen.getByRole('button',{name:'退店にする'})))
- expect(save).not.toHaveBeenCalled()
  fireEvent.change(screen.getByRole('textbox'),{target:{value:'1.5'}})
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'退店にする'})))
  expect(save).not.toHaveBeenCalled()
@@ -99,4 +97,11 @@ it('台帳を読み直している間（canWrite が一時的に false）も金�
  view.rerender(<CheckoutDialog {...props} canWrite/>)
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'退店にする'})))
  expect(save).toHaveBeenCalledWith(8600,expect.any(String))
+})
+it('お会計が空欄でも退店できる（金額は送らない。12/21 Masato 決定 R9）',async()=>{
+ const save=vi.fn().mockResolvedValue(undefined),close=vi.fn()
+ render(<CheckoutDialog description="見本さま・2名" canWrite onClose={close} onSave={save}/> )
+ expect(screen.getByText('任意')).toBeTruthy()
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'退店にする'})))
+ expect(save).toHaveBeenCalledWith(undefined,expect.any(String));expect(close).toHaveBeenCalledTimes(1)
 })

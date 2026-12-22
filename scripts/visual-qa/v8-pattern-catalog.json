@@ -1814,12 +1814,14 @@
             "apps/web/src/components/shared/tabs.tsx",
             "apps/web/src/components/shared/tabs.module.css",
             "apps/web/src/components/layout/scrollable-tabs.tsx",
-            "apps/web/src/components/layout/merged-tabs.tsx"
+            "apps/web/src/components/layout/merged-tabs.tsx",
+            "apps/liff/src/components/ui/segmented-control.tsx"
           ],
           "components": [
             "Tabs",
             "ScrollableTabs",
-            "MergedTabs"
+            "MergedTabs",
+            "SegmentedControl"
           ],
           "vars": []
         },
@@ -1978,7 +1980,8 @@
             "apps/web/src/components/shared/skeleton.module.css",
             "apps/web/src/components/shared/empty-list.tsx",
             "apps/web/src/components/shared/retry-label.tsx",
-            "apps/web/src/components/shared/account-required-state.tsx"
+            "apps/web/src/components/shared/account-required-state.tsx",
+            "apps/liff/src/components/loading-view.tsx"
           ],
           "components": [
             "ListState",
@@ -1986,7 +1989,8 @@
             "CardsSkeleton",
             "Skeleton",
             "DelayedSkeleton",
-            "EmptyList"
+            "EmptyList",
+            "InlineStatus"
           ],
           "vars": [
             "--radius-mini"

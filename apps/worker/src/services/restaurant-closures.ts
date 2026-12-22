@@ -217,3 +217,19 @@ export async function openSeatTablePeriods(
     };
   });
 }
+
+/** Reuse the capacity snapshot for every time cell; no per-cell D1 queries. */
+export function openSeatTablesFromState(state:import('./restaurant-seat-plan.js').SeatPlanState,startsAt:string,endsAt:string,guestCount:number):RestaurantSeatAvailability['tables'] {
+ const overlap=(period:{startsAt:string;endsAt:string})=>Date.parse(period.startsAt)<Date.parse(endsAt)&&Date.parse(period.endsAt)>Date.parse(startsAt);
+ const open=state.tables.filter(t=>t.active===1
+  && ![...state.reservations,...state.waiting].some(r=>r.tableIds.includes(t.id)&&overlap(r))
+  && !state.closures.some(c=>(!c.tableIds.length||c.tableIds.includes(t.id))&&c.periods.some(overlap)));
+ const result:RestaurantSeatAvailability['tables']=open.filter(t=>t.minCapacity<=guestCount&&t.maxCapacity>=guestCount);
+ for(const group of new Set(open.map(t=>t.joinGroup).filter(Boolean))){
+  const members=open.filter(t=>t.joinGroup===group);
+  if(members.length<2||state.tables.some(t=>t.joinGroup===group&&!members.some(m=>m.id===t.id)))continue;
+  const minCapacity=members.reduce((n,t)=>n+t.minCapacity,0),maxCapacity=members.reduce((n,t)=>n+t.maxCapacity,0);
+  if(minCapacity<=guestCount&&guestCount<=maxCapacity&&members.every(t=>t.maxCapacity<guestCount))result.push({...members[0],tableIds:members.map(t=>t.id),minCapacity,maxCapacity});
+ }
+ return result.sort((a,b)=>a.maxCapacity-b.maxCapacity||a.id.localeCompare(b.id));
+}

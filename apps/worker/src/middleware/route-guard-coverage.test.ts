@@ -893,6 +893,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'PUT /api/restaurant-test/line-flows/:id',
     'PUT /api/restaurant-test/memberships/:id/login',
     'PUT /api/restaurant-test/opening-hours',
+    'PUT /api/restaurant-test/service-period-boundary', // 店のランチ／ディナーの境目は営業時間と同じく owner/admin のみ。
     'PUT /api/restaurant-test/stores/:id/referral-location',
     'PUT /api/restaurant-test/tables/layout',
     'PUT /api/settings/company',

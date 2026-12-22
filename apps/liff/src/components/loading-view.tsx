@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import Spinner from './ui/spinner.js';
+import { useEffect, useState, type ReactNode } from 'react';
 import { LOADING_LABEL } from '../lib/user-message.js';
 
 /**
@@ -34,4 +35,11 @@ export default function LoadingView({ label = LOADING_LABEL }: { label?: string 
       </div>
     </div>
   );
+}
+
+/** 短い処理の進行状況。中央の操作案内と、一覧の補助的な読込状態で使う。 */
+export function InlineStatus({children,loading=true,align='start'}:{children:ReactNode;loading?:boolean;align?:'start'|'center'}){
+ return <p role="status" aria-busy={loading||undefined} className={align==='center'?'flex items-center justify-center gap-1.5 text-center text-xs leading-[18px] text-liff-sub':'flex items-center gap-2 text-xs leading-[18px] text-liff-sub'}>
+  {loading?<Spinner className="h-3.5 w-3.5"/>:null}<span>{children}</span>
+ </p>;
 }

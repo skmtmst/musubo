@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import Button from './Button.js';
+import SubmittingOverlay from './submitting-overlay.js';
 import { STYLE_BROWSER_HOOK_TIMEOUT, styleBrowser } from '../../test-utils/style-browser.js';
 
 let view: Awaited<ReturnType<typeof styleBrowser>>;
@@ -47,4 +48,40 @@ it('動きを減らす設定では押しと光を止め、段は薄く入れ替�
   expect(frames.every(frame => frame.transform === undefined)).toBe(true);
   await view.page.mouse.up();
   await view.page.emulateMedia({ reducedMotion: 'no-preference' });
+});
+
+it('処理中のボタンは高さを変えずにくるくるを回し、動きを減らす設定では回さない', async () => {
+  await view.show(
+    renderToStaticMarkup(createElement(Button, {}, '取り消す')) +
+    renderToStaticMarkup(createElement(Button, { busy: true }, '取り消しています…')),
+  );
+  const idle = view.page.getByRole('button', { name: '取り消す' });
+  const busy = view.page.getByRole('button', { name: '取り消しています…' });
+  const idleHeight = await idle.evaluate(el => el.getBoundingClientRect().height);
+  const busyHeight = await busy.evaluate(el => el.getBoundingClientRect().height);
+  expect(busyHeight).toBe(idleHeight);
+  const spinner = busy.locator('[data-liff-spinner]');
+  expect(await spinner.evaluate(el => getComputedStyle(el).animationName)).toBe('liff-feel-spin');
+  await view.page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await spinner.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+});
+
+it('送信中の面は画面全体を覆って下のボタンを押せなくし、動きを減らす設定ではくるくるを回さない', async () => {
+  await view.show(
+    renderToStaticMarkup(createElement(Button, {}, '予約する')) +
+    renderToStaticMarkup(createElement(SubmittingOverlay, { open: true, title: 'ご予約を送信しています…' })),
+  );
+  const underlying = view.page.getByRole('button', { name: '予約する' });
+  const box = await underlying.boundingBox();
+  expect(box).not.toBeNull();
+  const hitOverlay = await view.page.evaluate(({ x, y }) => {
+    const el = document.elementFromPoint(x, y);
+    return Boolean(el?.closest('[data-liff-submitting-overlay]'));
+  }, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 });
+  expect(hitOverlay).toBe(true);
+
+  const spinner = view.page.locator('[data-liff-submitting-overlay] [data-liff-spinner]');
+  expect(await spinner.evaluate(el => getComputedStyle(el).animationName)).toBe('liff-feel-spin');
+  await view.page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await spinner.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
 });

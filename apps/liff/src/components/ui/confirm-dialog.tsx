@@ -28,6 +28,7 @@ export default function ConfirmDialog({
   title,
   description,
   confirmLabel = '実行する',
+  busyLabel = '処理中…',
   cancelLabel = '閉じる',
   destructive = false,
   busy = false,
@@ -50,6 +51,7 @@ export default function ConfirmDialog({
   title: string;
   description?: string;
   confirmLabel?: string;
+  busyLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
   busy?: boolean;
@@ -174,8 +176,8 @@ export default function ConfirmDialog({
             {cancelLabel}
           </Button>
           {onConfirm ? (
-            <Button variant={destructive ? 'danger' : 'primary'} onClick={onConfirm} disabled={busy || confirmDisabled}>
-              {busy ? '処理中…' : confirmLabel}
+            <Button variant={destructive ? 'danger' : 'primary'} busy={busy} onClick={onConfirm} disabled={busy || confirmDisabled}>
+              {busy ? busyLabel : confirmLabel}
             </Button>
           ) : null}
         </ActionGroup></div>}

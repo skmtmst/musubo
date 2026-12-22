@@ -242,11 +242,51 @@ describe('テストと公開・承認',()=>{
 
 it('古い設定だけが残りオンに見える店は、変更が無くても保存して作れ、5分単位でない待ち時間は近い値で作る',async()=>{
  snapshot.board.engines=[];snapshot.page.rows=snapshot.page.rows.map(row=>row.trigger==='review_request'?{...row,enabled:true}:row);snapshot.board.legacyContents=snapshot.board.legacyContents.map(item=>item.trigger==='review_request'?{...item,content:{...item.content,timing:{mode:'countdown',offsetMinutes:181}}}:item)
- await ready();expect(within(card('reservation_created')).getByText('作成待ち')).toBeTruthy()
+ await ready();expect(within(card('reservation_created')).getByText('作成待ち・まだ送られません')).toBeTruthy()
  const button=screen.getByRole('button',{name:'保存して作る'}) as HTMLButtonElement;expect(button.disabled).toBe(false)
  await save();expect(f.initialize).toHaveBeenCalledTimes(1)
  const sent=f.initialize.mock.calls[0][2] as Array<{trigger:string;input:{timing:unknown}}>;expect(sent).toHaveLength(7)
  expect(sent.find(item=>item.trigger==='review_request')!.input.timing).toEqual({mode:'countdown',offsetMinutes:180})
+});
+it('作成待ちはスイッチをオフで示し、送られないことと作成後の次の操作を伝える',async()=>{
+ snapshot.board.engines=[]
+ await ready()
+ const pending=within(card('reservation_created'))
+ expect(pending.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+ expect(pending.getByText('作成待ち・まだ送られません')).toBeTruthy()
+ expect(pending.getByText('作るまでは、決まった短い確認を送ります')).toBeTruthy()
+ expect(screen.getByText(/オン 0つ・変更 0件・作成待ち 2件/)).toBeTruthy()
+ fireEvent.click(pending.getByRole('switch'))
+ await screen.findByRole('dialog',{name:'予約したときを変える'})
+ expect(f.initialize).not.toHaveBeenCalled()
+ fireEvent.click(screen.getByRole('button',{name:'閉じる',exact:true}))
+ await save()
+ expect(f.initialize.mock.calls[0][2].find((item:{trigger:string})=>item.trigger==='reservation_created').input.enabled).toBe(true)
+ fireEvent.click(screen.getByRole('button',{name:'閉じる',exact:true}))
+ expect(within(card('reservation_created')).getByRole('switch').getAttribute('aria-checked')).toBe('true')
+ expect(within(card('reservation_created')).getByText('準備済み・送信停止中')).toBeTruthy()
+ expect(f.test).not.toHaveBeenCalled();expect(f.start).not.toHaveBeenCalled()
+});
+it('作成待ちで本文を編集できない行は、オフのまま理由を伝えて編集を起動しない',async()=>{
+ snapshot.board.engines=[]
+ snapshot.board.legacyContents.find(item=>item.trigger==='reservation_created')!.content.messageParts=[]
+ await ready()
+ const pending=within(card('reservation_created'))
+ const toggle=pending.getByRole('switch')
+ expect(toggle.getAttribute('aria-checked')).toBe('false')
+ expect(toggle.getAttribute('aria-disabled')).toBe('true')
+ fireEvent.focus(toggle)
+ expect((await screen.findByRole('tooltip')).textContent).toContain('中身を確認できないため、ここでは作成できません')
+ fireEvent.click(toggle)
+ expect(screen.queryByRole('dialog')).toBeNull()
+ expect(f.initialize).not.toHaveBeenCalled()
+});
+it('作成待ちの見本は、オフのスイッチと同じく薄く表示する',async()=>{
+ snapshot.board.engines=[]
+ await ready()
+ const sample=card('reservation_created').querySelector('[data-muted]')
+ expect(sample).not.toBeNull()
+ expect(sample?.querySelector('[aria-label="予約したときの端末見本"]')).not.toBeNull()
 });
 it('予約フォームだけを保存するときは未移行の7行を切り替えない',async()=>{
  snapshot.board.engines=[];await ready();fireEvent.click(within(screen.getByRole('article',{name:'予約の回答フォーム'})).getByRole('button',{name:'変更する'}));fireEvent.change(screen.getByRole('textbox',{name:'題名'}),{target:{value:'変更した題'}});fireEvent.click(screen.getByRole('button',{name:'この内容にする'}));await save();expect(f.saveForm).toHaveBeenCalledTimes(1);expect(f.initialize).not.toHaveBeenCalled();expect(f.saveRow).not.toHaveBeenCalled();
@@ -457,9 +497,9 @@ it('上下の段の8枚の端末見本を同じ倍率にそろえ、前日の確
  it('旧設定の作成待ちと変更を区別し、保存で作ってから試し送りへ進める',async()=>{
   snapshot.board.engines=[]
   await ready()
-  expect(screen.getByText(/オン 2つ・変更 0件・作成待ち 2件/)).toBeTruthy()
+  expect(screen.getByText(/オン 0つ・変更 0件・作成待ち 2件/)).toBeTruthy()
   expect(screen.getByText(/以前の設定から送り方を作る必要があります/)).toBeTruthy()
-  expect(within(card('reservation_created')).getByText('作成待ち')).toBeTruthy()
+  expect(within(card('reservation_created')).getByText('作成待ち・まだ送られません')).toBeTruthy()
   expect(within(card('reservation_created')).queryByText('未保存')).toBeNull()
   expect(f.initialize).not.toHaveBeenCalled();expect(f.test).not.toHaveBeenCalled();expect(f.start).not.toHaveBeenCalled()
   await save()

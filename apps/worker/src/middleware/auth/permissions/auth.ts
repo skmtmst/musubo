@@ -277,6 +277,7 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/restaurant-test/external-links'],
   ['GET', '/api/restaurant-test/floors'],
   ['GET', '/api/restaurant-test/opening-hours'],
+  ['GET', '/api/restaurant-test/service-period-boundary'],
   ['GET', '/api/restaurant-test/menus'],
   ['GET', '/api/restaurant-test/channels'],
   ['GET', '/api/restaurant-test/media'],

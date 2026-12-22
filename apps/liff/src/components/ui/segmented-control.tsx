@@ -1,18 +1,19 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import Button from './button/index.js';
 
-type Choice<Value extends string> = { value: Value; label: string };
+type Choice<Value extends string> = { value: Value; label: ReactNode };
 
 type SegmentedControlProps<Value extends string> = {
   label: string;
   choices: readonly Choice<Value>[];
   value: Value;
   onChange: (value: Value) => void;
+  appearance?:'default'|'restaurant-period';
 } & ({ role?: 'tablist'; children: ReactNode } | { role: 'radiogroup'; children?: never });
 
 /** 中身を切り替えるタブと、表示形式の選択に使う。 */
 export default function SegmentedControl<Value extends string>({
-  label, choices, value, onChange, children, role = 'tablist',
+  label, choices, value, onChange, children, role = 'tablist', appearance='default',
 }: SegmentedControlProps<Value>) {
   const id = useId();
   const controls = useRef<Array<HTMLButtonElement | null>>([]);
@@ -43,7 +44,7 @@ export default function SegmentedControl<Value extends string>({
       role={role}
       aria-label={label}
       onKeyDown={move}
-      className={isTabList ? 'flex min-h-[46px] rounded-(--liff-radius) bg-shell-gray p-[3px]' : 'flex gap-1 rounded-(--liff-radius) bg-liff-chip p-[3px]'}
+      className={appearance==='restaurant-period'?'flex gap-1 rounded-(--liff-radius) bg-liff-chip p-1':isTabList ? 'flex min-h-[46px] rounded-(--liff-radius) bg-shell-gray p-[3px]' : 'flex gap-1 rounded-(--liff-radius) bg-liff-chip p-[3px]'}
     >
       {choices.map((choice, index) => {
         const selected = value === choice.value;
@@ -51,7 +52,7 @@ export default function SegmentedControl<Value extends string>({
           ? { role: 'tab', 'aria-controls': panelId, 'aria-selected': selected, tabIndex: selected ? 0 : -1 }
           : { role: 'radio', 'aria-checked': selected };
         return <Button key={choice.value} id={`${id}-${choice.value}`} {...semantics}
-          ref={(button) => { controls.current[index] = button; }} variant={isTabList ? 'panels-tab' : 'tab'}
+          ref={(button) => { controls.current[index] = button; }} variant={appearance==='restaurant-period'?'restaurant-period':isTabList ? 'panels-tab' : 'tab'}
           selected={selected} onClick={() => onChange(choice.value)}>{choice.label}</Button>;
       })}
     </div>
