@@ -2,7 +2,7 @@
 import { CheckoutDialog } from './checkout-dialog'
 import { DetailPreview, DetailField } from '@/components/shared/detail-content'
 import {ReservationDining,ReservationSource} from '@/components/shared/reservation-board'
-import {seatBoardEntry, withHonorific } from '@line-crm/shared'
+import {classifyAllergy, seatBoardEntry, withHonorific } from '@line-crm/shared'
 
 /*
  * ★V8-B 予約台帳「予約の詳細」の窓（板 `AjZhH`）。
@@ -166,7 +166,8 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const course = reservation.course_id ? courses.find((c) => c.id === reservation.course_id) ?? null : null
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const allergy = reservation.allergy_note?.trim() || ''
-  const hasAllergy = Boolean(allergy && allergy !== 'なし' && allergy !== '無し')
+  const allergyState = classifyAllergy(allergy).state
+  const hasAllergy = allergyState === 'present'
 
   const entry = seatBoardEntry(reservation as unknown as Record<string, unknown>)
   const knownStatus = ['confirmed', 'requested', 'pending', 'no_show', 'completed', 'done', 'cancelled', 'rejected', 'expired', 'visited', 'seated', 'active', 'in_progress', 'late', 'expiring'].includes(reservation.status) || !!entry.arrivedAt || !!entry.departedAt || !!entry.holdExpiresAt
@@ -236,7 +237,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
         <p className={styles.fact}>{detailWhen(reservation, table)}</p>
         <p className={styles.fact}>{detailCourse(reservation, course)}</p>
         <p className={styles.fact}>{`電話：${maskPhone(reservation.customer_phone) || '電話未登録'}`}</p>
-        <p className={[styles.fact, hasAllergy && styles.allergy].filter(Boolean).join(' ')}>{`アレルギー：${allergy || emptyValue('unconfigured')}`}</p>
+        <p className={[styles.fact, hasAllergy && styles.allergy].filter(Boolean).join(' ')}>{`アレルギー：${hasAllergy ? allergy : emptyValue(allergyState === 'none' ? 'none' : 'unconfigured')}`}</p>
         <p className={styles.fact}>{historyText(history)}</p>
         {inactive ? <p className={styles.fact}>{reservation.status === 'no_show' ? '無断で来なかった予約です' : '取り消した予約です'}</p> : null}
       </div>

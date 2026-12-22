@@ -4,7 +4,7 @@ import { useLedgerFloor } from './use-ledger-floor'
 import LedgerEmpty from './ledger-empty'
 import ListState from '@/components/shared/list-state'
 import ReservationBoard,{ReservationSource} from '@/components/shared/reservation-board'
-import {seatBoardEntry, withHonorific } from '@line-crm/shared'
+import {classifyAllergy, seatBoardEntry, withHonorific } from '@line-crm/shared'
 import {reservationBoardApi,allBoardPages} from '@/lib/api/helpers/reservation-board'
 import {useAccount} from '@/contexts/account-context'
 
@@ -253,7 +253,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
 
   const pending = countedBookings.filter((item) => item.status === 'pending')
   // 「なし」と書いた予約はアレルギーありに数えない（詳細の窓と同じ見分け方）。
-  const allergies = bookings.filter((item) => { const note = item.allergy_note?.trim(); return Boolean(note && note !== 'なし' && note !== '無し') }).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  const allergies = bookings.filter((item) => classifyAllergy(item.allergy_note).state === 'present').sort((a, b) => a.starts_at.localeCompare(b.starts_at))
   const tableById = new Map(tables.map((table) => [table.id, table]))
 
   /* 選んだ日の、これからの混む時間に空いている卓。 */
