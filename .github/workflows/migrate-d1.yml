@@ -36,12 +36,13 @@ on:
           - staging
           - production
       mode:
-        description: dry-run は当てずに一覧するだけ
+        description: dry-run は未適用一覧、preview は変更人数・行数の読み取り確認
         type: choice
         required: true
         default: dry-run
         options:
           - dry-run
+          - preview
           - apply
       migration:
         description: 指定した1件だけを対象にする場合のファイル名（空欄は未適用すべて）
@@ -230,8 +231,18 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
 
+      # preview は台帳作成・復元点取得・適用へ進まない。SQLと結果を検査してから要約する。
+      - name: Preview the staging data changes (read-only)
+        if: inputs.mode == 'preview' && inputs.environment == 'staging'
+        env:
+          PREVIEW_ENVIRONMENT: ${{ inputs.environment }}
+          TARGET_MIGRATION: ${{ inputs.migration }}
+          DB_NAME: ${{ steps.db.outputs.name }}
+        run: node scripts/deploy/d1-data-preview.mjs
+
       # まだ当たっていないファイルを数える。dry-run はここで終わる。
       - name: List the pending migrations
+        if: inputs.mode != 'preview'
         id: pending
         env:
           DB_NAME: ${{ steps.db.outputs.name }}
@@ -386,7 +397,7 @@ jobs:
           ' "$RUNNER_TEMP/d1-status.json" "$RUNNER_TEMP/d1-after.json" "$TARGET_MIGRATION"
 
       - name: Say what happened
-        if: always()
+        if: always() && inputs.mode != 'preview'
         env:
           MODE: ${{ inputs.mode }}
           COUNT: ${{ steps.pending.outputs.count }}
