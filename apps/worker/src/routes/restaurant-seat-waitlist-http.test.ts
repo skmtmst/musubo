@@ -456,6 +456,22 @@ describe('取り消しで空いた席の繰り上げ（実機 THE SHED の再現
     expect(commonSender).not.toHaveBeenCalled();
   });
 
+  test('見回りで決まった案内を送ったあとに承認され、残っていた出来事からフォローの仕事が作られても、フォローは重ねて送らない', async () => {
+    await seedFullSlotWithLineWaiter();
+    expect((await patch('/api/restaurant-test/reservations/qa-a', { status: 'cancelled' })).status).toBe(200);
+    expect(cardSender).toHaveBeenCalledTimes(1);
+    expect(waiter()).toMatchObject({ status: 'invited', notified: 1 });
+    // 毎分の見回り・LIFF の見送りは出来事の処理を呼ばない。招待の出来事がフォロー未処理のまま残った形にする。
+    testDb.raw.exec("UPDATE rt_reservation_event_receipts SET status='pending',lease_until=NULL,next_attempt_at=NULL WHERE consumer_key='followup' AND event_id IN (SELECT id FROM rt_reservation_events WHERE event_type='restaurant.waitlist.invited')");
+    await approveFollowup();
+    const { processRestaurantEvents } = await import('../services/restaurant-events.js');
+    const { processScenarioSourceJobs } = await import('../features/scenarios/scenario-source-jobs.js');
+    await processRestaurantEvents(env, 'store-s');
+    await processScenarioSourceJobs(env);
+    expect(commonSender).not.toHaveBeenCalled();
+    expect(cardSender).toHaveBeenCalledTimes(1);
+  });
+
   test('来店フォローは承認済みでも「キャンセル待ちの案内」の行がオフなら、決まった案内を1通送る', async () => {
     await seedFullSlotWithLineWaiter();
     // 行を変えると承認が外れる（DB の仕組み）ので、行をオフにしてから承認する。

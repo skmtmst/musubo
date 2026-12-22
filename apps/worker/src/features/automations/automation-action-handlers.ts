@@ -451,6 +451,14 @@ async function sendMessageExecutor(
       .bind(context.stepExecutionId,context.runId,context.runId,context.automationVersionId,...initialGate.guard.binds,...finalGate.guard.binds).run();
     if(right.meta.changes!==1)throw invalid('restaurant_source_changed','予約または承認の内容が変わったため送信できません');
   }
+  // 空きの案内は1つの招待で1通。送る直前に招待をつかみ、決まった案内（見回り）が後から重ねて送らないようにする。
+  const waitlistId=finalGate.source.restaurant?finalGate.source.waitlistId:undefined;
+  const claimedAt=new Date().toISOString();
+  if(waitlistId){
+    const claimed=await context.db.prepare(`UPDATE rt_seat_waitlist SET notified_at=? WHERE id=? AND status='invited'
+      AND notified_at IS NULL AND (notification_claim_until IS NULL OR julianday(notification_claim_until)<=julianday(?))`).bind(claimedAt,waitlistId,claimedAt).run();
+    if(claimed.meta.changes!==1)throw invalid('waitlist_already_notified','空きの案内はすでに送っています');
+  }
   const recipientDigest=await customerDestinationDigest(context.lineAccountId,friend.line_user_id);
   if(await customerDestinationBlocked(rawWorkflowDb(context.db),recipientDigest,context.lineAccountId,friend.line_user_id))
     throw invalid('customer_deleted','この送信先は確認できません');
@@ -458,7 +466,12 @@ async function sendMessageExecutor(
   try {
     response = await client.pushMessage(friend.line_user_id, [message], context.idempotencyKey);
   } catch (error) {
-    throw classifyLinePushError(error);
+    const classified=classifyLinePushError(error);
+    // 届いていないと分かる失敗だけ招待のつかみを戻し、決まった案内が送れるようにする（0通にしない）。
+    // 応答が分からない失敗は届いた見込みがあるので戻さない（2通にしない）。
+    if(waitlistId&&(classified.code==='line_request_rejected'||classified.code==='line_temporary_failure'))
+      await context.db.prepare('UPDATE rt_seat_waitlist SET notified_at=NULL WHERE id=? AND notified_at=?').bind(waitlistId,claimedAt).run();
+    throw classified;
   }
   const now = dependencies.now?.() ?? jstNow();
   const logId = crypto.randomUUID();

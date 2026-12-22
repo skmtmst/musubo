@@ -50,6 +50,61 @@ async function runFollowup(push = vi.fn(async (): Promise<unknown> => ({}))) {
 }
 const notified = () => (t.raw.prepare("SELECT notified_at IS NOT NULL n FROM rt_seat_waitlist WHERE id='w'").get() as { n: number }).n;
 
+it('フォローが1通送ったあと仮押さえ中に店が止めても、見回りで決まった案内を重ねない（2通にしない）', async () => {
+  await followup(true);invite();
+  // 見回りは送信中のフォローに任せ、出来事の処理からフォローの実行が LINE へ1通送る。
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).not.toHaveBeenCalled();
+  expect(lineFetch).toHaveBeenCalledTimes(1);
+  expect(notified()).toBe(1);
+  t.raw.exec("UPDATE rt_store_followup_targets SET enabled=0");
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).not.toHaveBeenCalled();
+});
+
+it('送信中でない間に決まった案内を送った招待は、直後にフォローが始まってもフォローから重ねない（2通にしない）', async () => {
+  await followup(false);invite();
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).toHaveBeenCalledTimes(1);
+  expect(notified()).toBe(1);
+  t.raw.exec("UPDATE rt_approval_requests SET status='approved';UPDATE rt_store_followup_targets SET sending_status='active'");
+  expect(await isRestaurantFollowupSending(t.db, 'store', 'waitlist_invited')).toBe(true);
+  const push = await runFollowup();
+  expect(push).not.toHaveBeenCalled();
+  expect(lineFetch).not.toHaveBeenCalled();
+  // 送れない招待の実行は作らない（失敗の実行を画面に残さない）。
+  expect(t.raw.prepare('SELECT count(*) n FROM automation_runs').get()).toEqual({ n: 0 });
+});
+
+it('フォローの送信が LINE に断られて届かなかった招待は、フォローを止めたあと見回りで決まった案内を1通送る（0通にしない）', async () => {
+  await followup(true);invite();
+  const push = await runFollowup(vi.fn(async () => { throw Object.assign(new Error('LINE API error: 400'), { status: 400 }); }));
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(notified()).toBe(0);
+  t.raw.exec("UPDATE rt_store_followup_targets SET enabled=0");
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).toHaveBeenCalledTimes(1);
+});
+
+it('フォローの送信の応答が分からない（届いた見込みがある）招待には、決まった案内を重ねない（2通にしない）', async () => {
+  await followup(true);invite();
+  const push = await runFollowup(vi.fn(async () => { throw Object.assign(new Error('LINE API error: 503'), { status: 503 }); }));
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(notified()).toBe(1);
+  t.raw.exec("UPDATE rt_store_followup_targets SET enabled=0");
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).not.toHaveBeenCalled();
+});
+
+it('決まった案内を送る途中（つかみ中）の招待には、フォローが割り込んで送らない', async () => {
+  await followup(true);invite();
+  expect(lineFetch).not.toHaveBeenCalled();
+  t.raw.prepare("UPDATE rt_seat_waitlist SET notification_claim_until=? WHERE id='w'").run(new Date(Date.now() + 60_000).toISOString());
+  const push = await runFollowup();
+  expect(push).not.toHaveBeenCalled();
+  expect(notified()).toBe(0);
+});
+
 it.each([
   ['オートメーションの本体を止めた', "UPDATE automation_definitions SET status='stopped'"],
   ['承認を取り消した', "UPDATE rt_approval_requests SET status='returned'"],
