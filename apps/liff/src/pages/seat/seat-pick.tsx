@@ -89,7 +89,16 @@ export default function SeatPick({
       available: !unavailableDay(days[d]),
       mark: days[d] === undefined || days[d] === 'loading' || days[d] === 'error' ? undefined : days[d] === 'closed' || (reasons[d] && reasons[d] !== 'full') ? '休み' : reasons[d] === 'full' ? '満席' : Array.isArray(days[d]) && days[d].length === 0 ? 'なし' : hasOpenSlot(Array.isArray(days[d]) ? days[d] as RestaurantCustomerSlot[] : []) ? '空き' : hasFullSlot(days[d]) ? '満席' : '休み',
     }))} />
-    {day==='loading'||day===undefined ? <p role="status" className="text-xs text-liff-sub">空きを読み込んでいます…</p>
+    {day==='loading'||day===undefined ? (
+      <div role="status" aria-busy="true" className="space-y-2">
+        <p className="text-xs text-liff-sub">空きを読み込んでいます…</p>
+        <div aria-hidden="true" className="grid grid-cols-4 gap-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="liff-shimmer-bone h-11 rounded-(--liff-radius) bg-liff-chip" />
+          ))}
+        </div>
+      </div>
+    )
       : day==='error' ? <p className="text-[13px] leading-5 text-liff-sub">空きを読み込めませんでした。<Button variant="text" onClick={onRetry}>もう一度読み込む</Button></p>
       : day==='closed' || (Array.isArray(day) && !day.length && reasons[date] && reasons[date] !== 'full') ? <p className="text-[13px] leading-5 text-liff-sub">この日は予約を受け付けていません。ほかの日を選んでください。</p>
       : !day.length ? <p className="text-[13px] leading-5 text-liff-sub">この日は空いている時刻がありません。</p>

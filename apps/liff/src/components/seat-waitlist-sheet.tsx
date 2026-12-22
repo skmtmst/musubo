@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { formatDateTimeLong } from '../lib/datetime.js';
+import ActionGroup from './ui/action-group.js';
 import Button from './ui/button/index.js';
 
 /** 人数を指定した満席の時刻だけを、既存の本人用APIへつなぐ。 */
@@ -47,16 +48,35 @@ export default function SeatWaitlistSheet({ storeId, storeName, startsAt, guestC
         : '変更できませんでした。もう一度お試しください。');
     } finally { busy.current = false; setWorking(false); }
   }
+  const checking = entryId === undefined && !error;
   return <div className="fixed inset-0 z-50 text-ink" role="dialog" aria-modal="true" aria-label="空いたら知らせる">
-    <Button variant="overlay" aria-label="閉じる" onClick={onClose} />
+    <Button variant="overlay" aria-label="閉じる" onClick={() => { if (!working) onClose(); }} />
     <div className="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md rounded-t-(--liff-radius-lg) bg-canvas p-4 pb-8">
       <h2 className="text-[15px] font-bold text-ink">空いたら知らせる</h2>
       <p className="mt-1 text-[13px] text-liff-sub">{storeName}・{formatDateTimeLong(startsAt)}・{guestCount}名</p>
-      {message ? <p className="mt-3" role="status">{message}</p> : entryId === undefined && !error ? <p className="mt-3" role="status">読み込んでいます。</p> : entryId ? <p className="mt-3">登録ずみです。空いたらLINEで知らせます。</p> : !error ? <p className="mt-3">満席の時刻に登録すると、空いたらLINEで知らせます。</p> : null}
+      {message ? <p className="mt-3" role="status">{message}</p> : checking ? (
+        <div className="mt-3 space-y-2" role="status" aria-busy="true">
+          <p className="text-[13px] text-liff-sub">読み込んでいます…</p>
+          <div aria-hidden="true" className="liff-shimmer-bone h-5 w-48 max-w-full rounded bg-liff-chip" />
+        </div>
+      ) : entryId ? <p className="mt-3">登録ずみです。空いたらLINEで知らせます。</p> : !error ? <p className="mt-3">満席の時刻に登録すると、空いたらLINEで知らせます。</p> : null}
       {error && <p className="mt-3 text-[13px] text-danger" role="alert">{error}</p>}
-      <div className="mt-4 flex gap-2">
-        {error && entryId === undefined ? <Button onClick={() => setAttempt(n => n + 1)}>もう一度</Button> : <Button disabled={working || entryId === undefined} variant={entryId ? 'secondary' : 'primary'} onClick={() => void change()}>{entryId ? '取り消す' : '空いたら知らせる'}</Button>}
-        <Button variant="secondary" onClick={onClose}>閉じる</Button>
+      <div className="mt-4">
+        <ActionGroup>
+          {error && entryId === undefined ? (
+            <Button onClick={() => setAttempt(n => n + 1)}>もう一度</Button>
+          ) : (
+            <Button
+              busy={checking || working}
+              disabled={working || entryId === undefined}
+              variant={entryId ? 'secondary' : 'primary'}
+              onClick={() => void change()}
+            >
+              {checking ? '確認しています…' : working ? (entryId ? '取り消しています…' : '登録しています…') : entryId ? '取り消す' : '空いたら知らせる'}
+            </Button>
+          )}
+          <Button variant="secondary" disabled={working} onClick={onClose}>閉じる</Button>
+        </ActionGroup>
       </div>
       <p className="mt-3 text-[11.5px] text-liff-sub">先着順で案内します。同時に3件まで。開始1時間前に受付を締めます。案内後30分は、あなただけが取れます。開始まで2時間を切ると10分です。</p>
     </div>
