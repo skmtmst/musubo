@@ -745,14 +745,13 @@ describe('通ごとの数と通の行', () => {
     expect(host.querySelector('[data-design-node="r6Gzsu"]')).toBeNull()
   })
 
-  it('取れない配信前チェックに数も印も作らず、繋がっていないと書く', async () => {
+  it('配信前チェックに開発中の「まだ繋がっていません・取得口」文言を出さない', async () => {
     await render()
     await act(async () => { fireEvent.click(within(host.querySelector('ol')!).getAllByTitle('この通を編集する')[0]) })
     const summary = screen.getByRole('heading', { name: '設定内容' }).parentElement!
-    const check = within(summary).getByText('配信前チェック').parentElement!
-    expect(check.querySelector('dd')?.textContent).toBe('—')
     expect(summary.textContent).not.toContain('送信枠を超えていません')
-    expect(document.body.textContent).toContain('配信前チェックはまだ繋がっていません。残りの送信枠とテスト送信の記録を返す取得口が接続されると表示されます。')
+    expect(document.body.textContent).not.toContain('まだ繋がっていません')
+    expect(document.body.textContent).not.toContain('取得口が接続されると表示されます')
   })
 })
 
