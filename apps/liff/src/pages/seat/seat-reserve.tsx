@@ -759,7 +759,7 @@ export default function SeatReserve() {
         const own = latest?.waitlist?.find((w) => w.id === targetItem.id);
         if (own?.status === 'converted') {
           setMyWaitlistActionNotice('この待ちは予約が確定しています。上の予約一覧をご確認ください。');
-          void loadMine(store);
+          void loadMine(store).catch((err) => logFailure('seat-mine', err));
         } else if (own && (own.status === 'cancelled' || own.status === 'finished')) {
           setMyWaitlistActionNotice('この登録はすでに終了しています。');
         } else {
@@ -1156,7 +1156,7 @@ export default function SeatReserve() {
           decline={waitlistOffer.decline}
           onClose={() => {
             setWaitlistOffer(null);
-            void loadMine(store);
+            void loadMine(store).catch((err) => logFailure('seat-mine', err));
             void loadWaitlists(store, { silent: true });
           }}
         />

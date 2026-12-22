@@ -116,4 +116,63 @@ describe('席の空いたら知らせる本人一覧絞り込み（active・stor
     expect((await request('/api/liff/booking/seat-waitlist?store_id=')).status).toBe(400);
     expect((await request('/api/liff/booking/seat-waitlist?active=1&store_id=unknown-store')).status).toBe(404);
   });
+
+  it('同じお客さまが2つの店で待っているとき、指定した店舗の有効な待ちだけを返す', async () => {
+    const future2 = new Date(Date.parse(slot) + 86_400_000).toISOString();
+    const insert = test.raw.prepare(
+      `INSERT INTO rt_seat_waitlist(id,store_id,starts_at,guest_count,customer_name,line_uid,identity_key,status)
+       VALUES(?,?,?,?,?,'test-user-0','line:test-user-0','waiting')`,
+    );
+
+    // 1. 別LINEアカウントに紐づく系列店と本店の両方で同じお客さまが待っているケース
+    test.raw
+      .prepare(
+        `INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token,liff_id)
+         VALUES('a2','二号店アカウント','ch-2','sec-2','tok-2','test-liff-2')`,
+      )
+      .run();
+    test.raw
+      .prepare(
+        `INSERT INTO friends(id,line_account_id,line_user_id,display_name,is_following)
+         VALUES('f0-a2','a2','musubo-scope:f0-a2:test-user-0','試験のお客さま',1)`,
+      )
+      .run();
+    test.raw
+      .prepare(`INSERT INTO rt_stores(id,organization_id,name,code,line_account_id,status) VALUES('store-a2','org','二号店','S2','a2','active')`)
+      .run();
+
+    insert.run('wait-store-1', 'store', slot, 2, '本人');
+    insert.run('wait-store-a2', 'store-a2', future2, 3, '本人');
+
+    const resStore1 = await request('/api/liff/booking/seat-waitlist?active=1&store_id=store');
+    expect(resStore1.status).toBe(200);
+    expect(((await resStore1.json()) as { waitlist: Array<{ id: string }> }).waitlist.map((w) => w.id)).toEqual(['wait-store-1']);
+
+    const resCross = await request('/api/liff/booking/seat-waitlist?active=1&store_id=store-a2');
+    expect(resCross.status).toBe(404);
+
+    const resStoreA2 = await app.request(
+      '/api/liff/booking/seat-waitlist?active=1&store_id=store-a2&liffId=test-liff-2',
+      { method: 'GET', headers: { Authorization: 'Bearer test-id-token', 'Content-Type': 'application/json' } },
+      env,
+      { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as ExecutionContext,
+    );
+    expect(resStoreA2.status).toBe(200);
+    expect(((await resStoreA2.json()) as { waitlist: Array<{ id: string }> }).waitlist.map((w) => w.id)).toEqual(['wait-store-a2']);
+
+    // 2. 同一アカウント配下に複数店舗がある場合でも store_id 条件そのもので対象店舗だけに絞られるケース
+    test.raw.exec('DROP INDEX IF EXISTS idx_rt_stores_line_account');
+    test.raw
+      .prepare(`INSERT INTO rt_stores(id,organization_id,name,code,line_account_id,status) VALUES('store-sibling','org','姉妹店','S3','a','active')`)
+      .run();
+    insert.run('wait-store-sibling', 'store-sibling', future2, 4, '本人');
+
+    const onlyMain = await request('/api/liff/booking/seat-waitlist?active=1&store_id=store');
+    expect(onlyMain.status).toBe(200);
+    expect(((await onlyMain.json()) as { waitlist: Array<{ id: string }> }).waitlist.map((w) => w.id)).toEqual(['wait-store-1']);
+
+    const onlySibling = await request('/api/liff/booking/seat-waitlist?active=1&store_id=store-sibling');
+    expect(onlySibling.status).toBe(200);
+    expect(((await onlySibling.json()) as { waitlist: Array<{ id: string }> }).waitlist.map((w) => w.id)).toEqual(['wait-store-sibling']);
+  });
 });
