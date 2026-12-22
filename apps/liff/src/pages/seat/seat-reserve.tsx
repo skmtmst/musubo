@@ -36,6 +36,7 @@ import {
   seatText,
   seatErrorMessage,
   upcomingBookings,
+  waitlistEligibleSlots,
   weekday,
   zonedParts,
   zonedToday,
@@ -159,8 +160,9 @@ export default function SeatReserve() {
   useLayoutEffect(() => { busyRef.current = false; setBusy(false); setReferringStoreId(null); }, [requestContext]);
 
   const [waitlistEnabled,setWaitlistEnabled]=useState(false);
-  const [waitlistSlot, setWaitlistSlot] = useState<{ startsAt: string; guestCount: number } | null>(null);
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
   const currentSlots=Array.isArray(days[date]) ? days[date] as import('@line-crm/shared').RestaurantCustomerSlot[] : null;
+  const eligibleWaitlistSlots = waitlistEnabled ? waitlistEligibleSlots(currentSlots, reasons[date]) : [];
   const fullStartsAt=currentSlots?.find(s=>!s.available)?.startsAt;
   const canRefer=!!currentSlots && (!!fullStartsAt || !hasOpenSlot(currentSlots));
   useEffect(()=>{
@@ -241,7 +243,9 @@ export default function SeatReserve() {
       setStore(s);
       setToday(t);
       const requested=params.get('date');
-      const selected=requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested>=t ? requested:t;
+      const hasRequestedDate = Boolean(requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested >= t);
+      if (hasRequestedDate) dateTouched.current = true;
+      const selected = hasRequestedDate ? requested! : t;
       const start = stripStartFor(t, selected, t);
       setStripStart(start);
       setDate(selected);
@@ -288,6 +292,7 @@ export default function SeatReserve() {
   function pickGuests(n: number) {
     if (!store || busy || n === guestCount) return;
     setGuestCount(n);
+    setWaitlistOpen(false);
     setReferrals([]);setReferralLoaded(false);
     setStartsAt(null);
     setError(null);
@@ -301,6 +306,7 @@ export default function SeatReserve() {
   function pickDate(d: string) {
     if (!store || busy || d < today) return;
     dateTouched.current = true;
+    setWaitlistOpen(false);
     const start = stripStartFor(stripStart, d, today);
     setStripStart(start);
     setDate(d);
@@ -719,9 +725,20 @@ export default function SeatReserve() {
               onDate={pickDate}
               onTime={pickTime}
               onRetry={() => void fetchDay(store, date, guestCount, generation.current)}
+              onOpenWaitlist={eligibleWaitlistSlots.length > 0 ? () => setWaitlistOpen(true) : undefined}
             />
-            {waitlistEnabled && currentSlots?.filter(s => !s.available && (!s.unavailableReason || s.unavailableReason === 'full') && !reasons[date]?.includes('closed') && reasons[date] !== 'private_event' && Date.parse(s.startsAt) > Date.now() + 3600000).map(s => <Button key={s.startsAt} variant="notify-text" aria-label={`${zonedParts(s.startsAt, store.timezone).hm} 空いたら知らせる`} onClick={() => setWaitlistSlot({ startsAt: s.startsAt, guestCount })}>{zonedParts(s.startsAt, store.timezone).hm} 空いたら知らせる</Button>)}
-            {waitlistEnabled && waitlistSlot && <SeatWaitlistSheet storeId={store.id} storeName={store.name} startsAt={waitlistSlot.startsAt} guestCount={waitlistSlot.guestCount} onClose={() => setWaitlistSlot(null)} />}
+            {waitlistEnabled && waitlistOpen && eligibleWaitlistSlots.length > 0 && (
+              <SeatWaitlistSheet
+                storeId={store.id}
+                storeName={store.name}
+                timeZone={store.timezone}
+                date={date}
+                slots={eligibleWaitlistSlots}
+                allDaySlots={currentSlots ?? undefined}
+                guestCount={guestCount}
+                onClose={() => setWaitlistOpen(false)}
+              />
+            )}
             {canRefer && <section className="space-y-3" aria-label="系列店の案内">
               {referrals.length>0 && <h2 className="text-[13px] leading-5 font-bold text-ink">近くの系列店なら空いています</h2>}
               {!referralLoaded && !referralError && (
@@ -742,7 +759,7 @@ export default function SeatReserve() {
                   finally{referralRetryBusyRef.current=false;setReferralRetrying(false);}
                 }}>{referralRetrying ? '読み込んでいます…' : 'もう一度読み込む'}</Button>
               </>}
-              {referralLoaded && !referrals.length && <p className="text-xs leading-[18px] text-liff-sub">案内できるお店の空きがありません。ほかの日を選んでください。</p>}
+              {referralLoaded && !referrals.length && !hasOpenSlot(currentSlots ?? undefined) && <p className="text-xs leading-[18px] text-liff-sub [word-break:auto-phrase]">案内できるお店の空きがありません。ほかの日を選んでください。</p>}
               {referrals.map(r=>{
                 const isReferring = referringStoreId === r.storeId;
                 return <Card key={r.storeId} className="space-y-4 p-6">
@@ -827,9 +844,9 @@ export default function SeatReserve() {
 
       {view === 'pick' && (
         <BottomBar>
-          {!slot && !busy && Array.isArray(currentSlots) ? (
+          {!slot && !busy && Array.isArray(currentSlots) && hasOpenSlot(currentSlots) ? (
             <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">
-              {hasOpenSlot(currentSlots) ? '時刻を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
+              時刻を選んでください
             </p>
           ) : null}
           <Button variant="primary" busy={busy} aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slotOpen || busy} onClick={goNext}>

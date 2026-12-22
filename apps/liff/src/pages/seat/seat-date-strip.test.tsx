@@ -152,7 +152,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
     fireEvent.click(screen.getByRole('button', { name: '前の日' }));
     fireEvent.click(screen.getByRole('button', { name: '前の日' }));
     expect(dateText()).toContain('12月14日（月）');
-    expect(await screen.findByRole('radio', { name: '18:00 満席' })).toBeTruthy();
+    expect(await screen.findByText('12月14日（月）は満席です')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(dateText()).toContain('12月14日（月）');
   });

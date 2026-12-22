@@ -243,7 +243,8 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     fireEvent.click(screen.getByRole('button', { name: '日時を選び直す' }));
     expect(await screen.findByRole('heading', { name: '人数と日時を選んでください' })).toBeTruthy();
     expect(currentStep()).toBe('1 人数・日時');
-    expect(screen.getByRole('radio', { name: '19:00 満席' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByRole('radio', { name: /19:00/ })).toBeNull();
+    expect(screen.getByRole('radio', { name: '18:00 空きあり' }).getAttribute('aria-checked')).toBe('false');
     expect(screen.getByText('時刻を選んでください')).toBeTruthy();
     expect(seat.hold).not.toHaveBeenCalled();
     // 選んだコースは残り、空いている時刻なら進める。

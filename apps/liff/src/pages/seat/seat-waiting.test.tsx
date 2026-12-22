@@ -311,7 +311,17 @@ describe('席の予約の待ち表示と体感速度', () => {
       <SeatWaitlistSheet
         storeId="st"
         storeName="本店"
-        startsAt="2026-10-08T10:30:00.000Z"
+        timeZone="Asia/Tokyo"
+        date="2026-10-08"
+        slots={[
+          {
+            startsAt: '2026-10-08T10:30:00.000Z',
+            endsAt: '2026-10-08T12:30:00.000Z',
+            available: false,
+            remainingTables: 0,
+            seatTypes: [],
+          },
+        ]}
         guestCount={2}
         onClose={() => {}}
       />,
@@ -326,7 +336,8 @@ describe('席の予約の待ち表示と体感速度', () => {
       await loadWaitlist.promise;
     });
 
-    const registerBtn = await screen.findByRole('button', { name: '空いたら知らせる' });
+    fireEvent.click(await screen.findByRole('button', { name: '19:30' }));
+    const registerBtn = screen.getByRole('button', { name: '1件を登録する' });
     fireEvent.click(registerBtn);
     fireEvent.click(registerBtn);
     expect(api.registerSeatWaitlist).toHaveBeenCalledTimes(1);

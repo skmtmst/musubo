@@ -1,84 +1,353 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CustomerSeatWaitlist, RestaurantCustomerSlot } from '@line-crm/shared';
 import { api } from '../lib/api.js';
-import { formatDateTimeLong } from '../lib/datetime.js';
+import {
+  hasServicePeriodSplit,
+  isSub30MinuteSlotGrid,
+  longDate,
+  slotServicePeriod,
+  thinWaitlistSlotsTo30Minutes,
+  zonedParts,
+} from '../lib/seat-reserve.js';
 import ActionGroup from './ui/action-group.js';
 import Button from './ui/button/index.js';
 
-/** 人数を指定した満席の時刻だけを、既存の本人用APIへつなぐ。 */
-export default function SeatWaitlistSheet({ storeId, storeName, startsAt, guestCount, onClose }: {
-  storeId: string; storeName: string; startsAt: string; guestCount: number; onClose: () => void;
+const MAX_WAITLIST_ENTRIES = 3;
+
+/** 満席の時刻をランチ・ディナーに分けて並べ、残り枠（最大3件）までまとめて登録・取り消しする窓（案C-3）。 */
+export default function SeatWaitlistSheet({
+  storeId,
+  storeName,
+  timeZone = 'Asia/Tokyo',
+  date,
+  slots,
+  allDaySlots,
+  guestCount,
+  onClose,
+}: {
+  storeId: string;
+  storeName: string;
+  timeZone?: string;
+  date: string;
+  slots: readonly RestaurantCustomerSlot[];
+  allDaySlots?: readonly RestaurantCustomerSlot[];
+  guestCount: number;
+  onClose: () => void;
 }) {
-  const [entryId, setEntryId] = useState<string | null | undefined>();
+  const [entries, setEntries] = useState<CustomerSeatWaitlist[] | undefined>();
+  const [picked, setPicked] = useState<string[]>([]);
+  const [showAllTimes, setShowAllTimes] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [working, setWorking] = useState(false);
+  const [working, setWorking] = useState<'register' | string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const busy = useRef(false);
+
   useEffect(() => {
     let live = true;
-    setEntryId(undefined); setError(null);
-    api.seatWaitlists().then(result => {
-      if (!result || !Array.isArray(result.waitlist) || !result.waitlist.every(row => row &&
-        ['waiting', 'invited', 'converted', 'cancelled', 'finished'].includes(row.status))) {
-        throw new Error('Invalid seat waitlist response');
-      }
-      if (live) setEntryId(result.waitlist.find(row => row.store_id === storeId && Date.parse(row.starts_at) === Date.parse(startsAt) && row.guest_count === guestCount && (row.status === 'waiting' || row.status === 'invited'))?.id ?? null);
-    }).catch(() => { if (live) setError('待ちの情報を読み込めませんでした。もう一度お試しください。'); });
-    return () => { live = false; };
-  }, [storeId, startsAt, guestCount, attempt]);
-  async function change() {
-    if (busy.current || entryId === undefined) return;
-    busy.current = true; setWorking(true); setError(null);
+    setEntries(undefined);
+    setError(null);
+    api
+      .seatWaitlists()
+      .then((result) => {
+        if (
+          !result ||
+          !Array.isArray(result.waitlist) ||
+          !result.waitlist.every(
+            (row) => row && ['waiting', 'invited', 'converted', 'cancelled', 'finished'].includes(row.status),
+          )
+        ) {
+          throw new Error('Invalid seat waitlist response');
+        }
+        if (!live) return;
+        setEntries(result.waitlist);
+      })
+      .catch(() => {
+        if (live) setError('待ちの情報を読み込めませんでした。もう一度お試しください。');
+      });
+    return () => {
+      live = false;
+    };
+  }, [storeId, date, guestCount, attempt]);
+
+  const activeEntries = (entries ?? []).filter((row) => row.status === 'waiting' || row.status === 'invited');
+  const sameDayEntries = activeEntries
+    .filter((row) => row.store_id === storeId && zonedParts(row.starts_at, timeZone).date === date)
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const registeredEpochSet = new Set(
+    sameDayEntries.filter((row) => row.guest_count === guestCount).map((row) => Date.parse(row.starts_at)),
+  );
+  const maxPick = Math.max(0, MAX_WAITLIST_ENTRIES - activeEntries.length);
+
+  useEffect(() => {
+    if (entries === undefined) return;
+    setPicked((prev) =>
+      prev.filter((startsAt) => !registeredEpochSet.has(Date.parse(startsAt))).slice(0, maxPick),
+    );
+  }, [entries, maxPick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const candidateSlots = [...slots]
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+    .filter((s) => !registeredEpochSet.has(Date.parse(s.startsAt)));
+  const basisSlots = allDaySlots && allDaySlots.length > 1 ? allDaySlots : slots;
+  const isFifteenMin = isSub30MinuteSlotGrid(basisSlots, timeZone);
+  const split = hasServicePeriodSplit(candidateSlots);
+  const keepSet = new Set(picked);
+
+  const lunchCandidates = split ? candidateSlots.filter((s) => slotServicePeriod(s) === 'lunch') : [];
+  const dinnerCandidates = split ? candidateSlots.filter((s) => slotServicePeriod(s) !== 'lunch') : [];
+  const visibleLunch =
+    isFifteenMin && !showAllTimes ? thinWaitlistSlotsTo30Minutes(lunchCandidates, timeZone, keepSet) : lunchCandidates;
+  const visibleDinner =
+    isFifteenMin && !showAllTimes ? thinWaitlistSlotsTo30Minutes(dinnerCandidates, timeZone, keepSet) : dinnerCandidates;
+  const visibleSingle =
+    !split && isFifteenMin && !showAllTimes
+      ? thinWaitlistSlotsTo30Minutes(candidateSlots, timeZone, keepSet)
+      : candidateSlots;
+  const visibleCount = split ? visibleLunch.length + visibleDinner.length : visibleSingle.length;
+  const hasHiddenTimes = isFifteenMin && !showAllTimes && visibleCount < candidateSlots.length;
+
+  function toggleSlot(startsAt: string) {
+    if (busy.current || entries === undefined) return;
+    setMessage(null);
+    setError(null);
+    setPicked((prev) => {
+      if (prev.includes(startsAt)) return prev.filter((x) => x !== startsAt);
+      if (prev.length >= maxPick) return prev;
+      return [...prev, startsAt].sort();
+    });
+  }
+
+  async function registerPicked() {
+    if (busy.current || entries === undefined || picked.length === 0) return;
+    busy.current = true;
+    setWorking('register');
+    setError(null);
+    setMessage(null);
+    const targets = [...picked].sort();
+    const added: CustomerSeatWaitlist[] = [];
     try {
-      if (entryId) {
-        await api.cancelSeatWaitlist(entryId); setEntryId(null); setMessage('取り消しました。');
-      } else {
-        const result = await api.registerSeatWaitlist({ store_id: storeId, starts_at: startsAt, guest_count: guestCount });
+      for (const startsAt of targets) {
+        const result = await api.registerSeatWaitlist({
+          store_id: storeId,
+          starts_at: startsAt,
+          guest_count: guestCount,
+        });
         if (!result || typeof result.id !== 'string' || !result.id.trim()) {
-          setEntryId(undefined); setError('登録結果を確認できませんでした。もう一度読み込んでください。');
+          if (added.length > 0) setEntries((prev) => [...(prev ?? []), ...added]);
+          else setEntries(undefined);
+          setPicked((prev) => prev.filter((x) => !added.some((a) => a.starts_at === x)));
+          setError('登録結果を確認できませんでした。もう一度読み込んでください。');
           return;
         }
-        setEntryId(result.id); setMessage('登録しました。空いたらLINEで知らせます。');
+        added.push({
+          id: result.id,
+          store_id: storeId,
+          store_name: storeName,
+          guest_count: guestCount,
+          starts_at: startsAt,
+          ends_at: startsAt,
+          status: 'waiting',
+          hold_expires_at: null,
+          hold_minutes: 30,
+          created_at: new Date().toISOString(),
+        });
       }
+      setEntries((prev) => [...(prev ?? []), ...added]);
+      setPicked([]);
+      setMessage('登録しました。空いたらLINEで知らせます。');
     } catch (cause) {
+      if (added.length > 0) {
+        setEntries((prev) => [...(prev ?? []), ...added]);
+        setPicked((prev) => prev.filter((x) => !added.some((a) => a.starts_at === x)));
+      }
       const code = (cause as { body?: { error?: string } }).body?.error;
-      setError(code === 'waitlist_disabled' ? 'この店では空いたら知らせるを使っていません。' : code === 'waitlist_limit' ? '待ちは同時に3件までです。ほかの待ちを取り消してから登録してください。'
-        : code === 'registration_closed' ? '開始1時間前を過ぎたため、受付を締めました。'
-        : code === 'slot_not_full' ? 'この時間には空きがあります。予約の時刻を選び直してください。'
-        : '変更できませんでした。もう一度お試しください。');
-    } finally { busy.current = false; setWorking(false); }
+      setError(
+        code === 'waitlist_disabled'
+          ? 'この店では空いたら知らせるを使っていません。'
+          : code === 'waitlist_limit'
+            ? '待ちは同時に3件までです。ほかの待ちを取り消してから登録してください。'
+            : code === 'registration_closed'
+              ? '開始1時間前を過ぎたため、受付を締めました。'
+              : code === 'slot_not_full'
+                ? 'この時間には空きがあります。予約の時刻を選び直してください。'
+                : '変更できませんでした。もう一度お試しください。',
+      );
+    } finally {
+      busy.current = false;
+      setWorking(null);
+    }
   }
-  const checking = entryId === undefined && !error;
-  return <div className="fixed inset-0 z-50 text-ink" role="dialog" aria-modal="true" aria-label="空いたら知らせる">
-    <Button variant="overlay" aria-label="閉じる" onClick={() => { if (!working) onClose(); }} />
-    <div className="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md rounded-t-(--liff-radius-lg) bg-canvas p-4 pb-8">
-      <h2 className="text-[15px] font-bold text-ink">空いたら知らせる</h2>
-      <p className="mt-1 text-[13px] text-liff-sub">{storeName}・{formatDateTimeLong(startsAt)}・{guestCount}名</p>
-      {message ? <p className="mt-3" role="status">{message}</p> : checking ? (
-        <div className="mt-3 space-y-2" role="status" aria-busy="true">
-          <p className="text-[13px] text-liff-sub">読み込んでいます…</p>
-          <div aria-hidden="true" className="liff-shimmer-bone h-5 w-48 max-w-full rounded bg-liff-chip" />
-        </div>
-      ) : entryId ? <p className="mt-3">登録ずみです。空いたらLINEで知らせます。</p> : !error ? <p className="mt-3">満席の時刻に登録すると、空いたらLINEで知らせます。</p> : null}
-      {error && <p className="mt-3 text-[13px] text-danger" role="alert">{error}</p>}
-      <div className="mt-4">
-        <ActionGroup>
-          {error && entryId === undefined ? (
-            <Button onClick={() => setAttempt(n => n + 1)}>もう一度</Button>
-          ) : (
+
+  async function cancelEntry(entryId: string) {
+    if (busy.current || entries === undefined) return;
+    busy.current = true;
+    setWorking(entryId);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.cancelSeatWaitlist(entryId);
+      setEntries((prev) => (prev ?? []).filter((row) => row.id !== entryId));
+      setMessage('取り消しました。');
+    } catch {
+      setError('取り消せませんでした。もう一度お試しください。');
+    } finally {
+      busy.current = false;
+      setWorking(null);
+    }
+  }
+
+  function renderChips(list: readonly RestaurantCustomerSlot[]) {
+    return (
+      <div className="grid grid-cols-4 gap-2">
+        {list.map((slot) => {
+          const hm = zonedParts(slot.startsAt, timeZone).hm;
+          const isSelected = picked.includes(slot.startsAt);
+          const reachedMax = !isSelected && picked.length >= maxPick;
+          return (
             <Button
-              busy={checking || working}
-              disabled={working || entryId === undefined}
-              variant={entryId ? 'secondary' : 'primary'}
-              onClick={() => void change()}
+              key={slot.startsAt}
+              variant="time"
+              aria-pressed={isSelected}
+              selected={isSelected}
+              unavailable={reachedMax}
+              disabled={working !== null || reachedMax}
+              onClick={() => toggleSlot(slot.startsAt)}
             >
-              {checking ? '確認しています…' : working ? (entryId ? '取り消しています…' : '登録しています…') : entryId ? '取り消す' : '空いたら知らせる'}
+              {hm}
             </Button>
-          )}
-          <Button variant="secondary" disabled={working} onClick={onClose}>閉じる</Button>
-        </ActionGroup>
+          );
+        })}
       </div>
-      <p className="mt-3 text-[11.5px] text-liff-sub">先着順で案内します。同時に3件まで。開始1時間前に受付を締めます。案内後30分は、あなただけが取れます。開始まで2時間を切ると10分です。</p>
+    );
+  }
+
+  const checking = entries === undefined && !error;
+
+  return (
+    <div className="fixed inset-0 z-50 text-ink" role="dialog" aria-modal="true" aria-label="空いたら知らせる">
+      <Button variant="overlay" aria-label="閉じる" onClick={() => { if (!working) onClose(); }} />
+      <div className="absolute inset-x-0 bottom-0 mx-auto w-full max-w-md rounded-t-(--liff-radius-lg) bg-canvas p-4 pb-8">
+        <h2 className="text-[15px] font-bold text-ink">空いたら知らせる</h2>
+        <p className="mt-1 text-[13px] text-liff-sub">{`${storeName}・${longDate(date)}・${guestCount}名`}</p>
+
+        {checking && (
+          <div className="mt-3 space-y-2" role="status" aria-busy="true">
+            <p className="text-[13px] text-liff-sub">読み込んでいます…</p>
+            <div aria-hidden="true" className="liff-shimmer-bone h-5 w-48 max-w-full rounded bg-liff-chip" />
+          </div>
+        )}
+
+        {message && <p className="mt-3 text-[13px] leading-5 text-ink" role="status">{message}</p>}
+
+        {entries !== undefined && sameDayEntries.length > 0 && (
+          <div className="mt-3 space-y-2">
+            <p className="text-xs leading-[18px] font-semibold text-liff-sub">登録ずみの時刻</p>
+            {sameDayEntries.map((entry) => {
+              const isCancelling = working === entry.id;
+              return (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between gap-2 rounded-(--liff-radius) bg-liff-chip px-3 py-2"
+                >
+                  <span className="liff-num text-[13px] font-semibold text-ink">
+                    {`${zonedParts(entry.starts_at, timeZone).hm}（${entry.guest_count}名）`}
+                  </span>
+                  <Button
+                    variant="compact-secondary"
+                    className="w-auto shrink-0 px-3"
+                    busy={isCancelling}
+                    disabled={working !== null}
+                    onClick={() => void cancelEntry(entry.id)}
+                  >
+                    {isCancelling ? '取り消しています…' : '取り消す'}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {entries !== undefined && candidateSlots.length > 0 && maxPick > 0 && (
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs leading-[18px] text-liff-sub">
+              <span>
+                {activeEntries.length > 0
+                  ? `知らせてほしい時刻（あと${maxPick}つまで・登録ずみ${activeEntries.length}件）`
+                  : '知らせてほしい時刻（3つまで）'}
+              </span>
+              <span className="liff-num shrink-0 font-semibold text-ink">{`${picked.length} / ${maxPick}`}</span>
+            </div>
+            <div className="max-h-[44vh] space-y-3 overflow-y-auto pr-0.5">
+              {split ? (
+                <>
+                  {visibleLunch.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs leading-[18px] font-semibold text-liff-sub">ランチ</p>
+                      {renderChips(visibleLunch)}
+                    </div>
+                  )}
+                  {visibleDinner.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs leading-[18px] font-semibold text-liff-sub">ディナー</p>
+                      {renderChips(visibleDinner)}
+                    </div>
+                  )}
+                </>
+              ) : (
+                renderChips(visibleSingle)
+              )}
+            </div>
+            {hasHiddenTimes && (
+              <div className="flex justify-end">
+                <Button
+                  variant="text-action"
+                  className="min-h-8 px-2 text-xs"
+                  onClick={() => setShowAllTimes(true)}
+                >
+                  すべての時刻を見る
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {entries !== undefined && maxPick === 0 && (
+          <p className="mt-3 text-[13px] leading-5 text-liff-sub">
+            待ちは同時に3件までです。新しく登録するには、登録ずみの時刻を取り消してください。
+          </p>
+        )}
+
+        {error && <p className="mt-3 text-[13px] text-danger" role="alert">{error}</p>}
+
+        <div className="mt-4">
+          <ActionGroup>
+            {error && entries === undefined ? (
+              <Button onClick={() => setAttempt((n) => n + 1)}>もう一度</Button>
+            ) : checking ? (
+              <Button busy variant="primary">確認しています…</Button>
+            ) : maxPick > 0 && candidateSlots.length > 0 ? (
+              <Button
+                busy={working === 'register'}
+                disabled={working !== null || picked.length === 0}
+                variant="primary"
+                onClick={() => void registerPicked()}
+              >
+                {working === 'register'
+                  ? '登録しています…'
+                  : picked.length > 0
+                    ? `${picked.length}件を登録する`
+                    : '時刻を選んでください'}
+              </Button>
+            ) : null}
+            <Button variant="secondary" disabled={working !== null} onClick={onClose}>閉じる</Button>
+          </ActionGroup>
+        </div>
+
+        <p className="mt-3 text-[11.5px] leading-[18px] text-liff-sub">
+          空いたらLINEでお知らせします。先着順（同時に3件まで・開始1時間前締切）・案内後30分はあなただけが予約できます。
+        </p>
+      </div>
     </div>
-  </div>;
+  );
 }
