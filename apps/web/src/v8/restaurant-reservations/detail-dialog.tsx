@@ -246,8 +246,8 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
         <p className={styles.fact}>{`電話：${maskPhone(reservation.customer_phone) || '電話未登録'}`}</p>
         <p className={[styles.fact, hasAllergy && styles.allergy].filter(Boolean).join(' ')}>{`アレルギー：${hasAllergy ? allergy : emptyValue(allergyState === 'none' ? 'none' : 'unconfigured')}`}</p>
         <p className={styles.fact}>{historyText(history)}</p>
-        {remark ? <p className={styles.fact}>{`${remark.label}：${remark.text}`}</p> : null}
-        {memo ? <p className={styles.fact}>{`店内メモ：${memo}`}</p> : null}
+        {remark ? <p className={`${styles.fact} ${styles.factText}`}>{`${remark.label}：${remark.text}`}</p> : null}
+        {memo ? <p className={`${styles.fact} ${styles.factText}`}>{`店内メモ：${memo}`}</p> : null}
         {inactive ? <p className={styles.fact}>{reservation.status === 'no_show' ? '無断で来なかった予約です' : '取り消した予約です'}</p> : null}
       </div>
       {failureNotice}{unreadNotice}{stampStatus}{workingStatus}
