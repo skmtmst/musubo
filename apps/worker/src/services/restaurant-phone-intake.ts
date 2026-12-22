@@ -6,6 +6,12 @@ import { addDays } from '@line-crm/shared';
 /** 受付時の通信・端末時計のわずかなずれを許す。大きな過去日時は記録しない。 */
 const REQUEST_CLOCK_TOLERANCE_MS = 60_000;
 
+export const PHONE_INTAKE_MESSAGES = {
+  opening_hours_unconfigured: '営業時間を確認できないため予約できません。店舗の営業時間を設定・読み込み直してから、もう一度お試しください。',
+  reservation_time_past: '予約の開始時刻が過去になっています。これからの日時を選んでください。',
+  outside_opening_hours: '予約の開始から終了までが営業時間内に収まっていません。開始時刻を早めるか、滞在時間を短くして、閉店までに終了する日時を選んでください。',
+} as const;
+
 export async function phoneIntakeFailure(db: D1Database, storeId: string, startsAt: string, endsAt: string): Promise<'opening_hours_unconfigured' | 'reservation_time_past' | 'outside_opening_hours' | null> {
   const hours = await db.prepare('SELECT hours_json FROM rt_opening_hours_settings WHERE store_id = ?').bind(storeId).first<{ hours_json: string }>();
   if (!hours) return 'opening_hours_unconfigured';
