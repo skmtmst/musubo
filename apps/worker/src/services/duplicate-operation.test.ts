@@ -50,7 +50,7 @@ const audience = all(mark('mark-old'), tag);
 const stepTarget = all(form('form-old'));
 const actionCondition = all(field('field-old'));
 
-beforeEach(() => {
+const resetDatabase = () => {
   beforeBatch = null;
   testDb = createTestD1({ loginPolicy: 'off' });
   run(`INSERT OR IGNORE INTO tenants (id, name) VALUES (?, '本社')`, DEFAULT_TENANT_ID);
@@ -70,7 +70,8 @@ beforeEach(() => {
   run(`INSERT INTO form_accounts (form_id, line_account_id) VALUES ('form-old', 'acc-1')`);
   run(`INSERT INTO friend_fields (id, name, field_key, type, status) VALUES ('field-old', '旧項目', 'old_field', 'text', 'archived')`);
   run(`INSERT INTO friend_field_scopes (field_id, tenant_id, line_account_id, created_at) VALUES ('field-old', ?, 'acc-1', '2026-09-01')`, DEFAULT_TENANT_ID);
-});
+};
+beforeEach(resetDatabase);
 
 function insertScenario(id: string, account: string, active: number) {
   run(`INSERT INTO scenarios (id, name, trigger_type, line_account_id, is_active, audience_condition_json)
@@ -255,11 +256,11 @@ describe('シナリオの複製', () => {
     insertScenario('source', 'acc-1', 1);
     insertScenario('rival', 'acc-1', 0);
     const key = newKey();
-    const hash = createHash('sha256').update(JSON.stringify({ id: 'source', name: 'コピー' })).digest('hex');
+    const hash = createHash('sha256').update(JSON.stringify(['scenario', 'acc-1', { id: 'source', name: 'コピー' }])).digest('hex');
     let settled = '';
     interruptWrite(() => {
       run(`INSERT INTO operation_request_receipts (action, actor_id, idempotency_key, request_hash, resource_id, created_at)
-        VALUES ('scenario_duplicate:acc-1', 'owner-1', ?, ?, 'rival', '2026-09-01')`, key, hash);
+        VALUES ('duplicate', 'owner-1', ?, ?, 'rival', '2026-09-01')`, key, hash);
       settled = snapshot();
     });
     const result = await duplicate('source', key);
@@ -584,5 +585,353 @@ describe('リマインダの複製', () => {
     };
     expect((await duplicateReminder(source)).status).toBe(409);
     expect(snapshot()).toBe(edited);
+  });
+});
+
+/** 検査した後、書き込みの直前に参照先が別の店へ移る・消える・変わることを、参照の種類ごとに並べる。 */
+describe('参照先が書き込みの直前に変わったら、何も書かずに 409 を返す', () => {
+  const toShop2 = (table: string, column = 'line_account_id') => `UPDATE ${table} SET ${column} = 'acc-2' WHERE id = 'ref'`;
+  const conditions: Record<string, [string, unknown, string]> = {
+    タグ: [`INSERT INTO tags (id, name, color, line_account_id, normalized_name) VALUES ('ref', 'r', '#00aa00', 'acc-1', 'r')`, { type: 'tag_not_exists', value: 'ref' }, toShop2('tags')],
+    会員ランク: [`INSERT INTO member_rank_tiers (id, account_id, sort, name, threshold, tag_id) VALUES ('ref', 'acc-1', 1, 'r', 0, 'tag-1')`, { type: 'member_tier', value: 'ref' }, toShop2('member_rank_tiers', 'account_id')],
+    対応マーク: ['', mark('mark-old'), `UPDATE support_mark_scopes SET line_account_id = 'acc-2' WHERE mark_id = 'mark-old'`],
+    対応マークの削除: ['', mark('mark-old'), `DELETE FROM support_marks WHERE id = 'mark-old'`],
+    友だち情報欄: ['', field('field-old'), `UPDATE friend_field_scopes SET line_account_id = 'acc-2' WHERE field_id = 'field-old'`],
+    シナリオ: [`INSERT INTO scenarios (id, name, trigger_type, line_account_id, is_active) VALUES ('ref', 'r', 'manual', 'acc-1', 0)`, { type: 'scenario_subscribed', value: 'ref' }, toShop2('scenarios')],
+    回答フォーム: ['', form('form-old'), `UPDATE form_accounts SET line_account_id = 'acc-2' WHERE form_id = 'form-old'`],
+    配信: [`INSERT INTO broadcasts (id, title, message_type, message_content, line_account_id) VALUES ('ref', 'r', 'text', 'r', 'acc-1')`, { type: 'broadcast_link_clicked', value: { broadcastId: 'ref', clicked: true } }, toShop2('broadcasts')],
+  };
+  const actions: Record<string, [string, string, Record<string, unknown>, string]> = {
+    タグ: [conditions.タグ[0], 'tag', { op: 'add', tagIds: ['ref'] }, toShop2('tags')],
+    対応マーク: ['', 'support_mark', { markId: 'mark-old' }, conditions.対応マーク[2]],
+    友だち情報欄: ['', 'friend_field', { fieldId: 'field-old', op: 'set', value: '済' }, conditions.友だち情報欄[2]],
+    シナリオ: [conditions.シナリオ[0], 'scenario', { op: 'start', scenarioId: 'ref' }, toShop2('scenarios')],
+    テンプレート: [`INSERT INTO templates (id, name, message_type, message_content, line_account_id, published_at, published_version) VALUES ('ref', 'r', 'text', 'r', 'acc-1', '2026-09-01', 1)`, 'send_template', { templateId: 'ref' }, toShop2('templates')],
+    リマインダ: [`INSERT INTO reminders (id, name, line_account_id) VALUES ('ref', 'r', 'acc-1')`, 'reminder', { op: 'start', reminderId: 'ref' }, toShop2('reminders')],
+    イベント: [`INSERT INTO events (id, line_account_id, name) VALUES ('ref', 'acc-1', 'r')`, 'event_booking', { op: 'cancel', eventId: 'ref' }, toShop2('events')],
+    共通情報: [`INSERT INTO common_vars (id, name, var_key, line_account_id) VALUES ('ref', 'r', 'ref_key', 'acc-1')`, 'common_var', { varKey: 'ref_key', op: 'add', value: 1 }, toShop2('common_vars')],
+  };
+  const clear = () => {
+    insertScenario('source', 'acc-1', 1);
+    run(`UPDATE scenarios SET audience_condition_json = NULL WHERE id = 'source'`);
+    run(`UPDATE scenario_steps SET target_condition_json = NULL WHERE scenario_id = 'source'`);
+    run(`DELETE FROM scenario_actions WHERE scenario_id = 'source'`);
+  };
+  const refused = async (start: () => ReturnType<typeof duplicate>, move: string) => {
+    let changed = '';
+    beforeBatch = (statements) => {
+      if (!statements.some((item) => (item as unknown as { sql: string }).sql.includes('INSERT INTO operation_request_receipts'))) return;
+      beforeBatch = null;
+      run(move);
+      changed = snapshot();
+    };
+    const result = await start();
+    expect([result.status, result.body.code]).toEqual([409, 'duplicate_source_changed']);
+    expect(changed).not.toBe('');
+    expect(snapshot()).toBe(changed);
+  };
+  const whole = () => duplicate('source'), one = () => duplicateStep('source', 'source-step');
+
+  it.each(Object.keys(conditions))('条件の%s：全体・この通・リマインダ・リマインダの各通', async (kind) => {
+    const [insert, rule, move] = conditions[kind];
+    const places: Array<() => Promise<() => ReturnType<typeof duplicate>>> = [
+      async () => { clear(); run(`UPDATE scenarios SET audience_condition_json = ? WHERE id = 'source'`, JSON.stringify(all(rule))); return whole; },
+      async () => { clear(); run(`UPDATE scenario_steps SET target_condition_json = ? WHERE id = 'source-step'`, JSON.stringify(all(rule))); return one; },
+      async () => { const id = await sourceReminder(all(rule)); return () => duplicateReminder(id); },
+      async () => {
+        const id = await sourceReminder(all());
+        run(`UPDATE reminder_versions SET settings_snapshot = json_set(settings_snapshot, '$.steps[0].targetCondition', json(?)) WHERE reminder_id = ?`, JSON.stringify(all(rule)), id);
+        return () => duplicateReminder(id);
+      },
+    ];
+    for (const place of places) {
+      resetDatabase();
+      if (insert) run(insert);
+      await refused(await place(), move);
+    }
+  });
+
+  it.each(Object.keys(actions))('アクションの%s：シナリオのアクションと、質問の選択肢', async (kind) => {
+    const [insert, actionType, config, move] = actions[kind];
+    const setup = [
+      () => { run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json) VALUES ('a', 'source', 'scenario_completed', 0, ?, ?)`, actionType, JSON.stringify(config)); return whole; },
+      () => { run(`UPDATE scenario_steps SET question_json = ? WHERE id = 'source-step'`, JSON.stringify({ text: '選んでください', tapMode: 'single', choices: [{ label: 'はい', behavior: 'action', actions: [{ actionType, config, onFailure: 'continue' }] }] })); return one; },
+    ];
+    for (const place of setup) {
+      resetDatabase();
+      clear();
+      if (insert) run(insert);
+      await refused(place(), move);
+    }
+  });
+
+  it.each([
+    ['きっかけのタグ', conditions.タグ[0], `UPDATE scenarios SET trigger_type = 'tag_added', trigger_tag_id = 'ref' WHERE id = 'source'`, toShop2('tags'), whole],
+    ['開始のきっかけの一覧のタグ', conditions.タグ[0], `INSERT INTO scenario_triggers (id, scenario_id, kind, tag_id) VALUES ('t', 'source', 'tag_added', 'ref')`, toShop2('tags'), whole],
+    ['終了後の移動先', conditions.シナリオ[0], `UPDATE scenarios SET on_complete_mode = 'move', on_complete_scenario_id = 'ref' WHERE id = 'source'`, toShop2('scenarios'), whole],
+    ['フォルダ', `INSERT INTO folders (id, kind, name, account_id) VALUES ('ref', 'scenario', 'r', 'acc-1')`, `UPDATE scenarios SET folder_id = 'ref' WHERE id = 'source'`, toShop2('folders', 'account_id'), whole],
+    ['分岐の条件のタグ', conditions.タグ[0], `UPDATE scenario_steps SET condition_type = 'tag_exists', condition_value = 'ref' WHERE id = 'source-step'`, toShop2('tags'), one],
+    ['届いたときに付けるタグ', conditions.タグ[0], `UPDATE scenario_steps SET on_reach_tag_id = 'ref' WHERE id = 'source-step'`, toShop2('tags'), one],
+    ['通のテンプレート', actions.テンプレート[0], `UPDATE scenario_steps SET template_id = 'ref' WHERE id = 'source-step'`, toShop2('templates'), one],
+    ['吹き出しのテンプレート', actions.テンプレート[0], `UPDATE scenario_steps SET message_bubbles_json = '[{"content":{"templateId":"ref"}}]' WHERE id = 'source-step'`, toShop2('templates'), one],
+  ] as const)('直に指す列の%s', async (_label, insert, point, move, start) => {
+    clear();
+    run(insert);
+    run(point);
+    await refused(start, move);
+  });
+
+  it.each([
+    ['対象のタグ', conditions.タグ[0], { targetTagId: 'ref' }, toShop2('tags')],
+    ['基準日の友だち情報欄', '', { triggerFieldId: 'field-old' }, conditions.友だち情報欄[2]],
+    ['基準日のイベント', actions.イベント[0], { triggerEventId: 'ref' }, toShop2('events')],
+    ['フォルダ', `INSERT INTO folders (id, kind, name, account_id) VALUES ('ref', 'reminder', 'r', 'acc-1')`, { folderId: 'ref' }, toShop2('folders', 'account_id')],
+  ] as const)('リマインダが直に指す%s', async (_label, insert, point, move) => {
+    if (insert) run(insert);
+    const id = await sourceReminder(all());
+    run(`UPDATE reminder_versions SET settings_snapshot = json_patch(settings_snapshot, ?) WHERE reminder_id = ?`, JSON.stringify(point), id);
+    await refused(() => duplicateReminder(id), move);
+  });
+
+  it('リマインダの通のテンプレート', async () => {
+    run(actions.テンプレート[0]);
+    const id = await sourceReminder(all());
+    run(`UPDATE reminder_versions SET settings_snapshot = json_set(settings_snapshot, '$.steps[0].templateId', 'ref') WHERE reminder_id = ?`, id);
+    await refused(() => duplicateReminder(id), toShop2('templates'));
+  });
+});
+
+describe('フォルダと全店共通のシナリオ', () => {
+  it.each(['acc-2', null])('使えないフォルダ（%s）は未分類にして作り、フォルダには触らず、その旨を返す', async (account) => {
+    // 種類の違うフォルダは、全店共通でも使えない。
+    run(`INSERT INTO folders (id, kind, name, account_id) VALUES ('folder-x', ?, 'r', ?)`, account ? 'scenario' : 'form', account);
+    run(`INSERT INTO folders (id, kind, name, account_id) VALUES ('folder-y', ?, 'r', ?)`, account ? 'reminder' : 'form', account);
+    insertScenario('source', 'acc-1', 1);
+    run(`UPDATE scenarios SET folder_id = 'folder-x' WHERE id = 'source'`);
+    const reminder = await sourceReminder();
+    run(`UPDATE reminder_versions SET settings_snapshot = json_set(settings_snapshot, '$.folderId', 'folder-y') WHERE reminder_id = ?`, reminder);
+    const folders = () => JSON.stringify(list('SELECT * FROM folders ORDER BY id'));
+    const before = folders();
+    const key = newKey();
+    const copied = await duplicate('source', key);
+    expect([copied.status, copied.body.data.folderId, copied.body.data.folderCleared]).toEqual([201, null, true]);
+    expect((await duplicate('source', key)).body.data.folderCleared).toBe(true);
+    const copiedReminder = await duplicateReminder(reminder);
+    expect([copiedReminder.status, copiedReminder.body.data.folderCleared, get('SELECT folder_id FROM reminders WHERE id = ?', copiedReminder.body.data.id)]).toEqual([201, true, { folder_id: null }]);
+    expect(folders()).toBe(before);
+  });
+
+  it('全店共通のシナリオの保存は、実在する項目なら店・保管を問わず通し、存在しない項目だけ断る', async () => {
+    run(`INSERT INTO scenarios (id, name, trigger_type, line_account_id, is_active) VALUES ('source', '共通', 'manual', NULL, 0)`);
+    const save = async (rule: unknown) => (await api('/api/scenarios/source', 'PUT', { audienceCondition: all(rule) })).status;
+    for (const rule of [tag, mark('mark-old'), mark('mark-shop2'), form('form-old'), field('field-old')]) expect(await save(rule)).toBe(200);
+    for (const rule of [{ type: 'tag_not_exists', value: 'gone' }, mark('gone'), form('gone'), field('gone')]) {
+      const before = snapshot();
+      expect([await save(rule), snapshot() === before]).toEqual([422, true]);
+    }
+  });
+
+  it('使えるフォルダはそのまま引き継ぎ、知らせを出さない', async () => {
+    run(`INSERT INTO folders (id, kind, name, account_id) VALUES ('folder-1', 'scenario', 'r', 'acc-1')`);
+    insertScenario('source', 'acc-1', 1);
+    run(`UPDATE scenarios SET folder_id = 'folder-1' WHERE id = 'source'`);
+    expect((await duplicate('source')).body.data).toMatchObject({ folderId: 'folder-1', folderCleared: false });
+  });
+
+  it('全店共通のシナリオも、実在する項目だけなら複製でき、消えた項目を指すアクションは断る', async () => {
+    run(`INSERT INTO scenarios (id, name, trigger_type, line_account_id, is_active, audience_condition_json) VALUES ('source', '共通', 'manual', NULL, 0, ?)`, JSON.stringify(audience));
+    const setAction = (actionType: string, config: unknown) => {
+      run(`DELETE FROM scenario_actions WHERE scenario_id = 'source'`);
+      run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json) VALUES ('a', 'source', 'scenario_completed', 0, ?, ?)`, actionType, JSON.stringify(config));
+    };
+    setAction('support_mark', { markId: 'mark-old' });
+    expect((await duplicate('source')).status).toBe(201);
+    for (const [type, config] of [['support_mark', { markId: 'gone' }], ['friend_field', { fieldId: 'gone', op: 'set', value: '済' }], ['tag', { op: 'add', tagIds: ['tag-1', 'gone'] }]] as const) {
+      setAction(type, config);
+      const before = snapshot();
+      expect([(await duplicate('source')).status, snapshot() === before]).toEqual([422, true]);
+    }
+  });
+});
+
+describe('独立レビュー', () => {
+  beforeEach(()=>testDb.raw.pragma('foreign_keys = ON'));
+  const clearRefs = () => {
+    run(`UPDATE scenarios SET audience_condition_json=NULL WHERE id='source'`);
+    run(`UPDATE scenario_steps SET target_condition_json=NULL WHERE scenario_id='source'`);
+    run(`DELETE FROM scenario_actions WHERE scenario_id='source'`);
+  };
+  const scoped = () => {
+    run(`UPDATE staff_members SET api_key='unused-key' WHERE id='owner-1'`);
+    run(`INSERT INTO staff_members (id,name,role,api_key,is_active,invite_status,tenant_id,permission_keys,access_level,account_scope)
+      VALUES ('editor','editor','staff',?,1,'active',?,'["/scenarios","scenario.definition.edit"]','full','accounts')`, KEY, DEFAULT_TENANT_ID);
+    run(`INSERT INTO staff_account_scopes (staff_id,line_account_id,created_at) VALUES ('editor','acc-1','2026-09-01')`);
+  };
+  const sqlOf = (stmt: D1PreparedStatement) => (stmt as unknown as {sql:string}).sql;
+  it.each(['whole','step','reminder'])('書き込み直前の版変更は409で処理を終え、コピーと控えを残さない (%s)',async kind=>{
+    let source='source';
+    if(kind==='reminder') source=await sourceReminder(); else insertScenario('source','acc-1',1);
+    let changed='';
+    beforeBatch=statements=>{
+      if(!statements.some(s=>/INSERT INTO operation_request_receipts/.test(sqlOf(s)))) return;
+      beforeBatch=null;
+      if(kind==='reminder') run(`UPDATE reminder_versions SET updated_at='2099-01-01' WHERE reminder_id=?`,source);
+      else run(`UPDATE scenarios SET content_revision=content_revision+1 WHERE id='source'`);
+      changed=snapshot();
+    };
+    const result=kind==='whole'?await duplicate(source):kind==='step'?await duplicateStep(source,'source-step'):await duplicateReminder(source);
+    expect(changed).not.toBe('');
+    expect([result.status,snapshot()===changed]).toEqual([409,true]);
+  });
+  it('書込直前に編集権限を外されたスタッフは複製できない',async()=>{
+    insertScenario('source','acc-1',1);scoped();const before=snapshot();
+    beforeBatch=statements=>{
+      if(!statements.some(s=>/INSERT INTO operation_request_receipts/.test(sqlOf(s)))) return;
+      beforeBatch=null;
+      run(`UPDATE staff_members SET permission_keys='[]' WHERE id='editor'`);
+    };
+    expect([(await duplicate('source')).status,snapshot()===before]).toEqual([409,true]);
+  });
+  it('別の条件を送っても元の保管済み条件だけをコピーし、編集でも新しい保管済みは断る',async()=>{
+    insertScenario('source','acc-1',1);
+    const result=await api('/api/scenarios/source/duplicate','POST',{name:'写し',audienceCondition:all(mark('mark-other'))},{'Idempotency-Key':newKey()});
+    expect(result.status).toBe(201);const id=result.body.data.id as string;
+    expect(result.body.data.audienceCondition).toEqual(audience);
+    const before=snapshot();
+    expect([(await api(`/api/scenarios/${id}`,'PUT',{audienceCondition:all(mark('mark-other')),copiedFromScenarioId:'source'})).status,snapshot()===before]).toEqual([422,true]);
+  });
+  it('返事を受け取れなかった時の同じ鍵の再送は既存の1つを返し、名前が違えば409',async()=>{
+    insertScenario('source','acc-1',1);const key=newKey();
+    const first=await duplicate('source',key);expect(first.status).toBe(201);
+    const before=snapshot();
+    const retry=await duplicate('source',key);expect([retry.status,retry.body.data.id]).toEqual([200,first.body.data.id]);
+    expect((await duplicate('source',key,'別名')).status).toBe(409);
+    expect(snapshot()).toBe(before);
+  });
+  it.each(['whole','step'])('権限確認後、元の読み取り前に別店へ移された場合は409、書き込みなし (%s)', async kind => {
+    insertScenario('source','acc-1',1);
+    clearRefs(); scoped();
+    let edited='';
+    beforeBatch = statements => {
+      if (!statements.every(s => /^SELECT/.test(sqlOf(s))) || !statements.some(s => /SELECT \* FROM scenarios WHERE id/.test(sqlOf(s)))) return;
+      beforeBatch=null;
+      run(`UPDATE scenarios SET line_account_id='acc-2' WHERE id='source'`);
+      edited=snapshot();
+    };
+    const result = kind==='whole' ? await duplicate('source') : await duplicateStep('source','source-step');
+    expect(edited).not.toBe('');
+    expect([result.status,snapshot()===edited]).toEqual([409,true]);
+  });
+  it.each(['whole','step','reminder'])('検査後、JSON内の参照から店舗所属が外れたら409、書き込みなし (%s)', async kind => {
+    let reminderId='';
+    if(kind==='reminder') reminderId=await sourceReminder(all(mark('mark-old')));
+    else {insertScenario('source','acc-1',1); run(`UPDATE scenario_steps SET target_condition_json=? WHERE scenario_id='source'`,JSON.stringify(all(mark('mark-old'))));}
+    const before=snapshot();
+    beforeBatch = statements => {
+      if(!statements.some(s=>/INSERT INTO operation_request_receipts/.test(sqlOf(s)))) return;
+      beforeBatch=null;
+      run(`UPDATE support_mark_scopes SET line_account_id='acc-2' WHERE mark_id='mark-old'`);
+    };
+    const result=kind==='whole'?await duplicate('source'):kind==='step'?await duplicateStep('source','source-step'):await duplicateReminder(reminderId);
+    expect(beforeBatch).toBeNull();
+    expect([result.status,snapshot()===before]).toEqual([409,true]);
+  });
+  it.each(['trigger','completion'])('元の直指定に別店の参照があれば断る (%s)',async kind=>{
+    insertScenario('source','acc-1',1);
+    if(kind==='trigger') {
+      run(`INSERT INTO tags (id,name,color,line_account_id,normalized_name) VALUES ('foreign-tag','店2','#abcdef','acc-2','店2')`);
+      run(`UPDATE scenarios SET trigger_type='tag_added', trigger_tag_id='foreign-tag' WHERE id='source'`);
+    } else {
+      insertScenario('foreign-scenario','acc-2',0);
+      run(`UPDATE scenarios SET on_complete_mode='move',on_complete_scenario_id='foreign-scenario' WHERE id='source'`);
+    }
+    const before=snapshot();
+    expect([(await duplicate('source')).status,snapshot()===before]).toEqual([422,true]);
+  });
+  it('共通シナリオでも存在しない対応マークを写さない',async()=>{
+    run(`INSERT INTO scenarios(id,name,trigger_type,line_account_id,is_active,audience_condition_json) VALUES('source','共通','manual',NULL,0,?)`,JSON.stringify(all(mark('deleted-mark'))));
+    const before=snapshot();
+    expect([(await duplicate('source')).status,snapshot()===before]).toEqual([422,true]);
+  });
+  it('リマインダの通の条件で別店を参照している元は複製しない',async()=>{
+    const source=await sourceReminder();
+    run(`UPDATE reminder_versions SET settings_snapshot=json_set(settings_snapshot,'$.steps[0].targetCondition',json(?)) WHERE reminder_id=?`,JSON.stringify(all(mark('mark-shop2'))),source);
+    const before=snapshot();
+    expect([(await duplicateReminder(source)).status,snapshot()===before]).toEqual([422,true]);
+  });
+  it('複製後のリマインダの各通に他の保管済み項目を足せない',async()=>{
+    const source=await sourceReminder();
+    const first=await duplicateReminder(source);
+    expect(first.status).toBe(201);
+    const id=first.body.data.reminderId as string;
+    const changed=settings(audience);
+    changed.steps[0].targetCondition=all(mark('mark-other'));
+    const before=snapshot();
+    const result=await api(`/api/reminders/${id}/draft`,'PUT',changed);
+    expect([result.status,snapshot()===before]).toEqual([422,true]);
+  });
+  it('リマインダの書き込み途中で失敗すれば控えも含めて一切残らない',async()=>{
+    const id=await sourceReminder();
+    const before=snapshot();
+    let injected=false;
+    beforeBatch=statements=>{
+      if(!statements.some(s=>/INSERT INTO operation_request_receipts/.test(sqlOf(s)))) return;
+      beforeBatch=null;injected=true;
+      return [...statements.slice(0,-1),testDb.db.prepare('INSERT INTO scenarios(id) VALUES(NULL)'),statements.at(-1)!];
+    };
+    expect((await duplicateReminder(id)).status).toBeGreaterThanOrEqual(500);
+    expect(injected).toBe(true);expect(snapshot()).toBe(before);
+  });
+  it('配信中の購読・公開版を保ち、元の分岐先とコピーの吹き出しは正しい',async()=>{
+    const { publishScenarioVersion, getStepsForDelivery }=await import('@line-crm/db');
+    const { insertFriend }=await import('../test-utils/d1-sqlite.js');
+    insertScenario('source','acc-1',1); clearRefs();
+    run(`INSERT INTO scenario_steps(id,scenario_id,step_order,message_type,message_content) VALUES('source-next','source',2,'text','次の通')`);
+    const bubbles=JSON.stringify([{messageType:'text',messageContent:'一'},{messageType:'text',messageContent:'二'}]);
+    run(`UPDATE scenario_steps SET next_step_on_false=2,message_bubbles_json=? WHERE id='source-step'`,bubbles);
+    await publishScenarioVersion(testDb.db,'source',{staffId:null,idempotencyKey:newKey()});
+    const pinned=get<{id:string}>('SELECT current_published_version_id AS id FROM scenarios WHERE id=?','source').id;
+    insertFriend(testDb.raw,'someone',{line_account_id:'acc-1'});
+    run(`INSERT INTO friend_scenarios(id,friend_id,scenario_id,current_step_order,status,started_at,published_version_id) VALUES('enrollment','someone','source',1,'active','2026-01-01',?)`,pinned);
+    const old=await getStepsForDelivery(testDb.db,'source',pinned);
+    const before=JSON.stringify(list('SELECT * FROM friend_scenarios'));
+    const full=await duplicate('source'); expect(full.status).toBe(201);
+    const newId=full.body.data.id as string;
+    expect(get('SELECT is_active,current_published_version_id FROM scenarios WHERE id=?',newId)).toEqual({is_active:0,current_published_version_id:null});
+    const newRows=list<{id:string;step_order:number;next_step_on_false:number;message_bubbles_json:string}>('SELECT * FROM scenario_steps WHERE scenario_id=? ORDER BY step_order',newId);
+    expect(newRows[0]).toMatchObject({next_step_on_false:2,message_bubbles_json:bubbles});
+    expect(newRows[1].step_order).toBe(2);expect(newRows[1].id).not.toBe('source-next');
+    const stepCopy=await duplicateStep('source','source-step');
+    expect(stepCopy.status).toBe(201);
+    expect(orders('source')).toEqual([{id:'source-step',step_order:1,next:3},{id:stepCopy.body.data.id,step_order:2,next:3},{id:'source-next',step_order:3,next:null}]);
+    expect(JSON.stringify(list('SELECT * FROM friend_scenarios'))).toBe(before);
+    expect(await getStepsForDelivery(testDb.db,'source',pinned)).toEqual(old);
+  });
+  it('同じ操作鍵を別店舗の別の元に使い回すと409で断る',async()=>{
+    insertScenario('source','acc-1',1);clearRefs();
+    run(`INSERT INTO scenarios(id,name,trigger_type,line_account_id,is_active) VALUES('other','別店舗','manual','acc-2',0)`);
+    const key=newKey();expect((await duplicate('source',key)).status).toBe(201);
+    const before=snapshot();
+    expect([(await duplicate('other',key)).status,snapshot()===before]).toEqual([409,true]);
+  });
+  it('同じ鍵で返事を失ったあと元の店舗が変わっても2つ作らない',async()=>{
+    insertScenario('source','acc-1',1);clearRefs();
+    const key=newKey();const first=await duplicate('source',key);expect(first.status).toBe(201);
+    run(`UPDATE scenarios SET line_account_id='acc-2',content_revision=content_revision+1 WHERE id='source'`);
+    const before=snapshot();const second=await duplicate('source',key);
+    expect(snapshot()===before).toBe(true);
+    expect([200,409]).toContain(second.status);
+  });
+  it('2MBに近い元の行は長い新しい名前への複製を安全に断る',async()=>{
+    insertScenario('source','acc-1',1);clearRefs();
+    // DBの各列のUTF-8サイズ合計は元の行で2MB未満。名前とUUIDの増加で2MBを越す。
+    run(`UPDATE scenarios SET description=? WHERE id='source'`,'a'.repeat(1_999_800));
+    const row=get<Record<string,unknown>>('SELECT * FROM scenarios WHERE id=?','source');
+    const bytes=(object:Record<string,unknown>)=>Object.values(object).reduce<number>((n,v)=>n+(typeof v==='string'?Buffer.byteLength(v):v===null?0:8),0);
+    const name='あ'.repeat(60);
+    expect(bytes(row)).toBeLessThan(2_000_000);
+    expect(bytes({...row,id:crypto.randomUUID(),name})).toBeGreaterThan(2_000_000);
+    const before=snapshot();
+    expect([(await duplicate('source',newKey(),name)).status,snapshot()===before]).toEqual([422,true]);
   });
 });

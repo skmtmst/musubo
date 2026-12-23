@@ -150,7 +150,7 @@ export const scenariosMethods = {
       }),
     /** 中身を全部写した、停止中の別のシナリオを作る。同じ鍵なら2つ目を作らず、前に作った物を返す。 */
     duplicate: (id: string, name: string, idempotencyKey: string) =>
-      fetchApi<ApiResponse<Scenario>>(`/api/scenarios/${id}/duplicate`, {
+      fetchApi<ApiResponse<Scenario & { folderCleared: boolean }>>(`/api/scenarios/${id}/duplicate`, {
         method: 'POST',
         headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({ name }),

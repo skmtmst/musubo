@@ -697,6 +697,11 @@ describe('保持した書込操作の実行直前の判定', () => {
     expect(duplicate).toHaveBeenCalledExactlyOnceWith('s-filed', '新規登録7日間フォローのコピー', expect.stringMatching(/^[0-9a-f-]{36}$/))
     expect(create).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled()
   })
+  test('元のフォルダが使えず未分類に入った時は、複製の知らせに添える', async () => {
+    duplicate.mockResolvedValueOnce({ success: true, data: { id: 'copy', folderCleared: true } })
+    await mount(); pressDuplicate()
+    expect(await screen.findByText('複製しました。元のフォルダが使えないため、未分類に入れました')).toBeTruthy()
+  })
   test('複製の返事が届かなければ一覧を読み直して知らせ、消さず、押し直しは同じ鍵で送る', async () => {
     duplicate.mockRejectedValueOnce(new Error('offline'))
     await mount(); const reads = listPage.mock.calls.length; pressDuplicate()

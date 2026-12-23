@@ -248,7 +248,7 @@ export const scenariosPaths = {
       requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } } } } },
       responses: {
         '200': { description: '同じキーで作り終えていた物' },
-        '201': { description: '複製したシナリオ（停止中）' },
+        '201': { description: '複製したシナリオ（停止中）。元のフォルダが使えず未分類にした時は folderCleared が true' },
         '400': { description: '確認キー・入力の不足' },
         '403': { description: '権限不足' },
         '404': { description: '元が無い・権限範囲外' },

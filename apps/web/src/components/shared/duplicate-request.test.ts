@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError, NETWORK_FAILURE_MESSAGE } from '@/lib/api/transport/errors'
-import { describeDuplicateFailure, requestDuplicate } from './duplicate-request'
+import { describeDuplicateFailure, duplicatedMessage, requestDuplicate } from './duplicate-request'
 
 const sendTwice = async (signature: string, first: () => Promise<unknown>) => {
   const keys: string[] = []
@@ -48,4 +48,9 @@ describe('複製できなかった理由', () => {
     expect(describeDuplicateFailure(new ApiError(403), '「A」')).toContain('権限がありません')
     expect(describeDuplicateFailure(new ApiError(429, '混雑', undefined, { retryAfterSeconds: 5 }), '「A」')).toContain('5秒ほど待って')
   })
+})
+
+it('元のフォルダが使えず未分類に入れた時だけ、作れたことに添えて伝える', () => {
+  expect(duplicatedMessage('複製しました', false)).toBe('複製しました')
+  expect(duplicatedMessage('複製しました', true)).toBe('複製しました。元のフォルダが使えないため、未分類に入れました')
 })

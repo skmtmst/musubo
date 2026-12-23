@@ -250,7 +250,8 @@ async function collectExistingRefSet(
  * 条件木（およびステップ分岐条件）に含まれる全参照 ID が、指定アカウントで使えるか 1 回の問い合わせで検証する。
  *
  * - 空の会員ランク ID は常に日本語の案内文で拒否する。
- * - accountId が null（共通設定・アカウント未設定）のときはアカウント固有の会員ランク ID だけを拒否し、既存の共通設定は保つ。
+ * - accountId が null（全店共通）のときは、既定統括の中に実在する参照なら店や保管の別を問わず通し、
+ *   存在しない ID・別の統括の ID・アカウント固有の会員ランク ID を拒否する。
  * - accountId があるときは全 7 種別を UNION ALL 1 文でまとめて照合し、別アカウント・存在しない ID・新規追加の保管済み ID を拒否する。
  */
 export async function validateConditionReferences(
@@ -274,33 +275,36 @@ export async function validateConditionReferences(
   const presentKinds = ALL_KINDS.filter((kind) => collected[kind].length > 0);
   if (presentKinds.length === 0) return { ok: true };
 
-  if (!accountId) {
-    if (collected.member_tier.length > 0) {
-      return {
-        ok: false,
-        reason: 'cross_account',
-        kind: 'member_tier',
-        ids: collected.member_tier,
-        error:
-          'アカウント未設定（全アカウント共通）では会員ランクを条件に使えません。会員ランクの条件を外すか、対象のLINEアカウントを選んで新しく作成してください。',
-      };
-    }
-    return { ok: true };
+  if (!accountId && collected.member_tier.length > 0) {
+    return {
+      ok: false,
+      reason: 'cross_account',
+      kind: 'member_tier',
+      ids: collected.member_tier,
+      error:
+        'アカウント未設定（全アカウント共通）では会員ランクを条件に使えません。会員ランクの条件を外すか、対象のLINEアカウントを選んで新しく作成してください。',
+    };
   }
 
-  const tenantExpr = `COALESCE((SELECT tenant_id FROM line_accounts WHERE id = ?), '${DEFAULT_TENANT_ID}')`;
+  const tenantExpr = accountId
+    ? `COALESCE((SELECT tenant_id FROM line_accounts WHERE id = ?), '${DEFAULT_TENANT_ID}')`
+    : `'${DEFAULT_TENANT_ID}'`;
+  // 全店共通の行は既定統括だけが扱う。その統括の店の行なら、どの店の行でも指してよい。
+  const inDefaultTenant = (column: string) =>
+    `COALESCE((SELECT a.tenant_id FROM line_accounts a WHERE a.id = ${column}), '${DEFAULT_TENANT_ID}') = '${DEFAULT_TENANT_ID}'`;
   const branches: string[] = [];
   const binds: unknown[] = [];
+  const own = accountId ? [accountId] : [];
 
   if (collected.tag.length > 0) {
     branches.push(
       `SELECT 'tag' AS kind, t.id AS id,
-              CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable,
+              CASE WHEN (t.line_account_id IS NULL OR ${accountId ? 't.line_account_id = ?' : inDefaultTenant('t.line_account_id')}) THEN 1 ELSE 0 END AS usable,
               0 AS archived
          FROM tags t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
-    binds.push(accountId, JSON.stringify(collected.tag));
+    binds.push(...own, JSON.stringify(collected.tag));
   }
   if (collected.member_tier.length > 0) {
     branches.push(
@@ -316,62 +320,63 @@ export async function validateConditionReferences(
     branches.push(
       `SELECT 'support_mark' AS kind, t.id AS id,
               CASE WHEN COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') = ${tenantExpr}
-                    AND (s.line_account_id IS NULL OR s.line_account_id = ?)
+                    AND (${accountId ? 's.line_account_id IS NULL OR s.line_account_id = ?' : '1'})
                    THEN 1 ELSE 0 END AS usable,
               CASE WHEN t.archived_at IS NOT NULL THEN 1 ELSE 0 END AS archived
          FROM support_marks t
          LEFT JOIN support_mark_scopes s ON s.mark_id = t.id
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
-    binds.push(accountId, accountId, JSON.stringify(collected.support_mark));
+    binds.push(...own, ...own, JSON.stringify(collected.support_mark));
   }
   if (collected.friend_field.length > 0) {
     branches.push(
       `SELECT 'friend_field' AS kind, t.id AS id,
               CASE WHEN COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') = ${tenantExpr}
-                    AND (s.line_account_id IS NULL OR s.line_account_id = ?)
+                    AND (${accountId ? 's.line_account_id IS NULL OR s.line_account_id = ?' : '1'})
                    THEN 1 ELSE 0 END AS usable,
               CASE WHEN t.status = 'archived' THEN 1 ELSE 0 END AS archived
          FROM friend_fields t
          LEFT JOIN friend_field_scopes s ON s.field_id = t.id
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
-    binds.push(accountId, accountId, JSON.stringify(collected.friend_field));
+    binds.push(...own, ...own, JSON.stringify(collected.friend_field));
   }
   if (collected.scenario.length > 0) {
     branches.push(
       `SELECT 'scenario' AS kind, t.id AS id,
-              CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable,
+              CASE WHEN (t.line_account_id IS NULL OR ${accountId ? 't.line_account_id = ?' : inDefaultTenant('t.line_account_id')}) THEN 1 ELSE 0 END AS usable,
               0 AS archived
          FROM scenarios t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
-    binds.push(accountId, JSON.stringify(collected.scenario));
+    binds.push(...own, JSON.stringify(collected.scenario));
   }
   if (collected.form.length > 0) {
     branches.push(
       `SELECT 'form' AS kind, t.id AS id,
               CASE WHEN (NOT EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id)
-                         OR EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id AND fa.line_account_id = ?))
+                         OR EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id AND ${accountId ? 'fa.line_account_id = ?' : inDefaultTenant('fa.line_account_id')}))
                    THEN 1 ELSE 0 END AS usable,
               CASE WHEN t.archived_at IS NOT NULL OR COALESCE(t.status, 'active') = 'archived' THEN 1 ELSE 0 END AS archived
          FROM forms t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
-    binds.push(accountId, JSON.stringify(collected.form));
+    binds.push(...own, JSON.stringify(collected.form));
   }
   if (collected.broadcast.length > 0) {
     branches.push(
       `SELECT 'broadcast' AS kind, t.id AS id,
               CASE WHEN t.line_account_id IS NULL
-                    OR t.line_account_id = ?
-                    OR (t.account_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(t.account_ids) a WHERE a.value = ?))
+                    OR ${accountId
+    ? "t.line_account_id = ? OR (t.account_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(t.account_ids) a WHERE a.value = ?))"
+    : inDefaultTenant('t.line_account_id')}
                    THEN 1 ELSE 0 END AS usable,
               0 AS archived
          FROM broadcasts t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
-    binds.push(accountId, accountId, JSON.stringify(collected.broadcast));
+    binds.push(...own, ...own, JSON.stringify(collected.broadcast));
   }
 
   const rows = await db
@@ -391,7 +396,7 @@ export async function validateConditionReferences(
   }
 
   const existingSet =
-    hasUsableArchived && !options?.allowArchived
+    hasUsableArchived && accountId && !options?.allowArchived
       ? await collectExistingRefSet(options?.existingConditions)
       : null;
 
@@ -406,7 +411,7 @@ export async function validateConditionReferences(
         missingIds.push(id);
       } else if (state.usable === 0) {
         crossIds.push(id);
-      } else if (state.archived === 1 && !options?.allowArchived && !existingSet?.has(key)) {
+      } else if (state.archived === 1 && accountId && !options?.allowArchived && !existingSet?.has(key)) {
         archivedIds.push(id);
       }
     }

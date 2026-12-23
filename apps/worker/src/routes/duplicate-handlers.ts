@@ -1,13 +1,12 @@
 import { getReminderDraftVersion, getReminderVersionById, getScenarioById, parseReminderVersionSettings, prepareReminderDraftCreation, type ScenarioStep } from '@line-crm/db';
-import type { SegmentCondition } from '@line-crm/shared';
 import type { Context } from 'hono';
 import { inputError } from '../lib/input-errors.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
-import { DuplicateRefused, duplicateGuard, runDuplicateOnce, type DuplicatePlan } from '../services/duplicate-operation.js';
+import { boundStatement, DuplicateRefused, duplicateGuard, duplicateSourceChanged, runDuplicateOnce, type DuplicatePlan } from '../services/duplicate-operation.js';
 import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { prepareScenarioDuplicate, prepareScenarioStepDuplicate } from '../services/scenario-duplicate.js';
 import type { Env } from '../worker-env.js';
-import { readDraftSettings, validateReminderDraftReferences, validateReminderFolder, versionResponse } from './reminders-definition.js';
+import { readDraftSettings, reminderConditions, validateReminderDraftReferences, validateReminderFolder, versionResponse } from './reminders-definition.js';
 import { serializeScenario, serializeStep } from './scenarios-definition.js';
 
 const badRequest = (message: string, code: string) => new DuplicateRefused(400, code, message);
@@ -23,6 +22,13 @@ function copyName(value: unknown, label: string): string {
   const name = typeof value === 'string' ? value.trim() : '';
   if (!name) throw badRequest(`${label}を入力してください`, 'name_required');
   return name;
+}
+
+/** この人が扱える店だけを、複製の間ずっと使う店として返す。 */
+async function authorizedAccount(c: Context<Env>, lineAccountId: string | null): Promise<string | null> {
+  const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
+  if (lineAccountId === null ? scope.canSeeUnassigned : scope.ids.includes(lineAccountId)) return lineAccountId;
+  throw new DuplicateRefused(404, 'duplicate_source_not_found', '複製する元が見つかりません');
 }
 
 async function respond(c: Context<Env>, run: () => Promise<{ data: unknown; replayed: boolean }>): Promise<Response> {
@@ -44,13 +50,13 @@ export const postScenarioDuplicate = (c: Context<Env, '/api/scenarios/:id/duplic
   if (name.length > 60) throw badRequest('シナリオ名は60文字以内で入力してください', 'name_too_long');
   const source = await getScenarioById(db, id);
   if (!source) throw new DuplicateRefused(404, 'scenario_not_found', 'シナリオが見つかりません');
-  const lineAccountId = source.line_account_id ?? null;
+  const lineAccountId = await authorizedAccount(c, source.line_account_id ?? null);
   const { resourceId, replayed } = await runDuplicateOnce(db, {
-    action: `scenario_duplicate:${lineAccountId ?? ''}`, key, content: { id, name }, staff: c.get('staff'), lineAccountId,
-  }, () => prepareScenarioDuplicate(db, id, name));
+    kind: 'scenario', key, content: { id, name }, staff: c.get('staff'), lineAccountId,
+  }, (checks) => prepareScenarioDuplicate(db, checks, id, lineAccountId, name));
   const copy = await getScenarioById(db, resourceId);
   if (!copy) throw gone();
-  return { data: serializeScenario(copy), replayed };
+  return { data: { ...serializeScenario(copy), folderCleared: Boolean(source.folder_id) && !copy.folder_id }, replayed };
 });
 
 /** POST /api/scenarios/:id/steps/:stepId/duplicate — この通をすぐ下へ写す。 */
@@ -61,30 +67,33 @@ export const postScenarioStepDuplicate = (c: Context<Env, '/api/scenarios/:id/st
   if (!Number.isSafeInteger(revision) || Number(revision) < 1) throw badRequest('読み込んだ版の番号を指定してください', 'invalid_revision');
   const source = await getScenarioById(db, id);
   if (!source) throw new DuplicateRefused(404, 'scenario_not_found', 'シナリオが見つかりません');
-  const lineAccountId = source.line_account_id ?? null;
+  const lineAccountId = await authorizedAccount(c, source.line_account_id ?? null);
   const { resourceId, replayed } = await runDuplicateOnce(db, {
-    action: `scenario_step_duplicate:${lineAccountId ?? ''}`, key, content: { id, stepId }, staff: c.get('staff'), lineAccountId,
-  }, () => prepareScenarioStepDuplicate(db, id, stepId, Number(revision)));
+    kind: 'scenario_step', key, content: { id, stepId }, staff: c.get('staff'), lineAccountId,
+  }, (checks) => prepareScenarioStepDuplicate(db, checks, id, lineAccountId, stepId, Number(revision)));
   const copy = await db.prepare('SELECT * FROM scenario_steps WHERE id = ? AND scenario_id = ?').bind(resourceId, id).first<ScenarioStep>();
   if (!copy) throw gone();
   return { data: serializeStep(copy), replayed };
 });
 
 /** 元の下書きを読み、別のリマインダの初版の下書きとして入れる文を用意する。 */
-async function prepareReminderDuplicate(c: Context<Env>, id: string, lineAccountId: string | null, name: string): Promise<DuplicatePlan> {
+async function prepareReminderDuplicate(c: Context<Env>, checks: D1Database, id: string, lineAccountId: string | null, name: string): Promise<DuplicatePlan> {
   const db = c.env.DB;
   const draft = await getReminderDraftVersion(db, id);
   if (!draft) throw new DuplicateRefused(404, 'reminder_draft_not_found', '下書きが見つかりません');
   const saved = parseReminderVersionSettings(draft);
-  const row = await db.prepare('SELECT leap_year_policy FROM reminders WHERE id = ?').bind(id).first<{ leap_year_policy: 'feb28' | 'mar1' | 'skip' }>();
+  const row = await checks.prepare('SELECT leap_year_policy FROM reminders WHERE id = ?').bind(id).first<{ leap_year_policy: 'feb28' | 'mar1' | 'skip' }>();
   const parsed = readDraftSettings({ ...saved, name, leapYearPolicy: saved.leapYearPolicy ?? row?.leap_year_policy ?? 'feb28' });
   if (!parsed.ok) throw new DuplicateRefused(422, 'duplicate_source_invalid', parsed.error);
-  if (parsed.value.lineAccountId !== lineAccountId) throw new DuplicateRefused(404, 'reminder_not_found', 'リマインダが見つかりません');
-  const folderError = await validateReminderFolder(db, parsed.value.folderId, parsed.value.lineAccountId,
+  if (parsed.value.lineAccountId !== lineAccountId) throw duplicateSourceChanged();
+  const folderError = await validateReminderFolder(checks, parsed.value.folderId, parsed.value.lineAccountId,
     async () => (await getVisibleLineAccountScope(db, c.get('staff'))).canSeeUnassigned);
-  if (folderError) throw new DuplicateRefused(422, 'duplicate_source_invalid', folderError);
-  const referenceError = await validateReminderDraftReferences(db, parsed.value, { existingConditions: [saved.targetCondition as SegmentCondition] });
+  // フォルダは送信に関わらないので、使えない時は複製を断らず未分類にする。
+  if (folderError) parsed.value.folderId = null;
+  const referenceError = await validateReminderDraftReferences(checks, parsed.value, { existingConditions: reminderConditions(saved) });
   if (referenceError) throw new DuplicateRefused(422, 'duplicate_source_invalid', referenceError);
+  // 設定は1つの列にまとめて入る。1行の上限を超える下書きは、書く前に断る。
+  boundStatement(db, 'SELECT ?', [JSON.stringify(parsed.value)]);
   const { versionId, statements } = prepareReminderDraftCreation(db, parsed.value);
   return {
     resourceId: versionId,
@@ -104,11 +113,15 @@ export const postReminderDuplicate = (c: Context<Env, '/api/reminders/:id/duplic
   const name = copyName((await c.req.json<{ name?: unknown }>()).name, 'リマインダ名');
   const source = await db.prepare('SELECT line_account_id FROM reminders WHERE id = ? AND deleted_at IS NULL').bind(id).first<{ line_account_id: string | null }>();
   if (!source) throw new DuplicateRefused(404, 'reminder_not_found', 'リマインダが見つかりません');
+  const lineAccountId = await authorizedAccount(c, source.line_account_id);
   const { resourceId, replayed } = await runDuplicateOnce(db, {
-    action: `reminder_duplicate:${source.line_account_id ?? ''}`, key, content: { id, name }, staff: c.get('staff'), lineAccountId: source.line_account_id,
-  }, () => prepareReminderDuplicate(c, id, source.line_account_id, name));
+    kind: 'reminder', key, content: { id, name }, staff: c.get('staff'), lineAccountId,
+  }, (checks) => prepareReminderDuplicate(c, checks, id, lineAccountId, name));
   const version = await getReminderVersionById(db, resourceId);
   const alive = version && await db.prepare('SELECT id FROM reminders WHERE id = ? AND deleted_at IS NULL').bind(version.reminder_id).first();
   if (!version || !alive) throw gone();
-  return { data: { id: version.reminder_id, ...versionResponse(version) }, replayed };
+  const copied = versionResponse(version);
+  const draft = await getReminderDraftVersion(db, id);
+  const folderCleared = Boolean(draft && parseReminderVersionSettings(draft).folderId) && !copied.settings.folderId;
+  return { data: { id: version.reminder_id, ...copied, folderCleared }, replayed };
 });

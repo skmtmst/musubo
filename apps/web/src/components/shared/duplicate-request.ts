@@ -39,3 +39,7 @@ export function describeDuplicateFailure(error: unknown, name: string, place = '
   }
   return (classifyApiFailure(error) !== 'rateLimited' && japaneseDetailOf(error)) || describeApiFailure(error, '複製')
 }
+
+/** 元のフォルダが使えず未分類に入れた時は、作れたことと一緒に伝える。 */
+export const duplicatedMessage = (message: string, folderCleared: boolean): string =>
+  folderCleared ? `${message}。元のフォルダが使えないため、未分類に入れました` : message

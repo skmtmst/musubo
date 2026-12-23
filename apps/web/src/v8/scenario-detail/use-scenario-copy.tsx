@@ -4,7 +4,7 @@ import { isConflictResponse } from '@/components/shared/save-conflict'
 
 import type { ScenarioConfirmation } from '@/lib/api/types/scenarios'
 
-import { describeDuplicateFailure, requestDuplicate } from '@/components/shared/duplicate-request'
+import { describeDuplicateFailure, duplicatedMessage, requestDuplicate } from '@/components/shared/duplicate-request'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
@@ -61,11 +61,11 @@ export function useScenarioCopy({
     setDuplicateError('')
     const copyName = (name?.trim() || `${scenario.name} のコピー`)
     try {
-      await requestDuplicate(`scenario:${targetId}:${copyName}`, (key) => api.scenarios.duplicate(targetId, copyName, key))
+      const { folderCleared } = await requestDuplicate(`scenario:${targetId}:${copyName}`, (key) => api.scenarios.duplicate(targetId, copyName, key))
       if (!sameScope()) return
       setDuplicateOpen(false)
       /*  ③：複製はその場にとどまり、下書きで作ったことをトーストで知らせる。コピーは一覧に下書きで並ぶ。 */
-      notifyToast(copyName === `${scenario.name} のコピー` ? `「${scenario.name}」のコピーを下書きで作りました` : `「${copyName}」を下書きで作りました`)
+      notifyToast(duplicatedMessage(copyName === `${scenario.name} のコピー` ? `「${scenario.name}」のコピーを下書きで作りました` : `「${copyName}」を下書きで作りました`, folderCleared))
     } catch (e) {
       if (!sameScope()) return
       // 窓と入力した名前を残す。同じ名前でもう一度押すと、作れていた時はそのコピーが返り、2つにならない。

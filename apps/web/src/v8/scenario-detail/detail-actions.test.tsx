@@ -463,6 +463,13 @@ describe('シナリオの複製はサーバーの1つの口へ任せる', () => 
     for (const write of [calls.create, calls.update, calls.addStep, calls.triggerAdd, calls.actionCreate, calls.remove]) expect(write).not.toHaveBeenCalled()
   })
 
+  it('元のフォルダが使えず未分類に入った時は、作れた知らせに添える', async () => {
+    calls.duplicate.mockResolvedValueOnce(ok({ id: 'copy-1', folderCleared: true }))
+    await render()
+    await runDuplicate('冬のフォロー')
+    await waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith('「冬のフォロー」を下書きで作りました。元のフォルダが使えないため、未分類に入れました'))
+  })
+
   it('断られたら、窓と名前を残したまま理由を窓の中に出し、何も消さない', async () => {
     calls.duplicate.mockRejectedValueOnce(new ApiError(422, '対応マークが見つかりません。選び直してください。'))
     await render()

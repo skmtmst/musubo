@@ -1,13 +1,16 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import { getStaffById, jstNow } from '@line-crm/db';
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { readAuthenticatedStaffRecord } from '../lib/authenticated-staff-record.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
+import { recordReads } from './recorded-reads.js';
 
 /*
  * 複製を1回の batch で確定する共通の手順。
  *
- * - 元の行・参照の検査は batch の前に済ませ、読んだ時の版を batch の先頭の文で照合する。
- *   版・店・スタッフの権限が変わっていれば batch 全体が失敗し、何も残らない。
+ * - 権限を確かめた店を1つに固定し、元の読み直しと書き込みの両方で、元がその店にあることを照合する。
+ * - 参照の検査は batch の前に済ませ、読んだ時の版と、検査が読んだ行の全部を batch の先頭の文で照合する。
+ *   版・店・スタッフの権限・参照先のどれかが変わっていれば batch 全体が失敗し、何も残らない。
  * - 操作の鍵と作った物の ID を同じ batch で控える。返事が届かず送り直された時は、
  *   控えの ID を返し、もう1つ作らない。
  */
@@ -25,30 +28,48 @@ export class DuplicateRefused extends Error {
 }
 
 export type DuplicateRequest = {
-  /** 控えの分類。店まで含めた名前にして、別の店の控えと混ざらないようにする。 */
-  action: string;
+  kind: 'scenario' | 'scenario_step' | 'reminder';
   key: string;
   /** 同じ鍵が別の内容に使い回されたことを見分けるための中身。 */
   content: unknown;
   staff: AuthenticatedStaff;
+  /** 権限を確かめた店。null は全店共通。 */
   lineAccountId: string | null;
 };
 
 export type DuplicatePlan = { resourceId: string; statements: D1PreparedStatement[] };
 
+/** 控えは「人＋鍵」で1つに決める。口・店・元・名前の違いを中身として比べ、違えば断る。 */
+const RECEIPT_ACTION = 'duplicate';
 const CONFLICT_MARK = 'DUPLICATE_CONFLICT';
 const conflict = () => new DuplicateRefused(409, 'duplicate_source_changed',
   '複製の途中で、元の内容か権限が変わったため、何も作りませんでした。画面を読み直してから、もう一度複製してください。');
 
-/** 条件を満たさないと batch 全体を失敗させる文。 */
-export function duplicateGuard(db: D1Database, condition: string, binds: unknown[]): D1PreparedStatement {
-  return db.prepare(`SELECT json(CASE WHEN ${condition} THEN '{}' ELSE '${CONFLICT_MARK}' END)`).bind(...binds);
+const MAX_BINDS = 100;
+const MAX_SQL_BYTES = 100_000;
+const MAX_ROW_BYTES = 2_000_000;
+const bytesOf = (value: unknown) => typeof value === 'string' ? new TextEncoder().encode(value).length : 8;
+
+/** D1 の上限（束縛100・1文100KB・1行2MB）を超える文は、書く前に断る。 */
+export function boundStatement(db: D1Database, sql: string, binds: unknown[]): D1PreparedStatement {
+  if (binds.length > MAX_BINDS || bytesOf(sql) > MAX_SQL_BYTES || binds.reduce<number>((sum, value) => sum + bytesOf(value), 0) > MAX_ROW_BYTES) {
+    throw new DuplicateRefused(422, 'duplicate_too_large', '1回で写せる量を超えているため、複製できません。元の内容を短くするか、分けてから複製してください。');
+  }
+  return db.prepare(sql).bind(...binds);
+}
+
+/** 条件を満たさないと batch 全体を失敗させる文。source は条件の中で seen と呼べる問い合わせ。 */
+export function duplicateGuard(db: D1Database, condition: string, binds: unknown[], source?: string): D1PreparedStatement {
+  return boundStatement(db, `${source ? `WITH seen AS (${source}) ` : ''}SELECT json(CASE WHEN ${condition} THEN '{}' ELSE '${CONFLICT_MARK}' END)`, binds);
 }
 
 /** 認証した時のスタッフの役割・権限・担当の店が、書き込む瞬間もそのままであることを照合する。 */
 async function staffGuard(db: D1Database, staff: AuthenticatedStaff, lineAccountId: string | null): Promise<D1PreparedStatement[]> {
+  const guards = lineAccountId === null ? [] : [duplicateGuard(db,
+    'EXISTS (SELECT 1 FROM line_accounts WHERE id = ? AND COALESCE(tenant_id, ?) = ?)',
+    [lineAccountId, DEFAULT_TENANT_ID, staff.tenantId ?? DEFAULT_TENANT_ID])];
   // 環境変数の鍵で入るオーナーには、スタッフの行が無い。
-  if (staff.id === 'env-owner') return [];
+  if (staff.id === 'env-owner') return guards;
   const member = readAuthenticatedStaffRecord(db, staff) ?? await getStaffById(db, staff.id);
   if (!member) throw new DuplicateRefused(403, 'forbidden', 'この機能を操作する権限がありません');
   const conditions = ['m.id = ?', 'm.is_active = 1'];
@@ -58,7 +79,7 @@ async function staffGuard(db: D1Database, staff: AuthenticatedStaff, lineAccount
     conditions.push(`m.${column} IS ?`);
     binds.push(member[column]);
   }
-  return [duplicateGuard(db, `EXISTS (SELECT 1 FROM staff_members m WHERE ${conditions.join(' AND ')}
+  return [...guards, duplicateGuard(db, `EXISTS (SELECT 1 FROM staff_members m WHERE ${conditions.join(' AND ')}
     AND (m.account_scope IS NOT 'accounts' OR EXISTS (
       SELECT 1 FROM staff_account_scopes x WHERE x.staff_id = m.id AND x.line_account_id = ?)))`, [...binds, lineAccountId])];
 }
@@ -70,17 +91,18 @@ async function contentHash(content: unknown): Promise<string> {
 
 /**
  * 同じ鍵なら1回だけ複製する。prepare は元を読んで検査し、書く文を返す（ここでは書かない）。
+ * 参照の検査には checks を渡す。そこで読んだ行は、書き込みの時にも同じであることを照合する。
  */
 export async function runDuplicateOnce(
   db: D1Database,
   request: DuplicateRequest,
-  prepare: () => Promise<DuplicatePlan>,
+  prepare: (checks: D1Database) => Promise<DuplicatePlan>,
 ): Promise<{ resourceId: string; replayed: boolean }> {
-  const hash = await contentHash(request.content);
+  const hash = await contentHash([request.kind, request.lineAccountId, request.content]);
   const recorded = async () => {
     const receipt = await db.prepare(
       `SELECT request_hash, resource_id FROM operation_request_receipts WHERE action = ? AND actor_id = ? AND idempotency_key = ?`,
-    ).bind(request.action, request.staff.id, request.key).first<{ request_hash: string; resource_id: string }>();
+    ).bind(RECEIPT_ACTION, request.staff.id, request.key).first<{ request_hash: string; resource_id: string }>();
     if (!receipt) return null;
     if (receipt.request_hash !== hash) {
       throw new DuplicateRefused(409, 'idempotency_conflict', '同じ操作の番号で別の複製が送られました。画面を読み直してから、もう一度複製してください。');
@@ -91,13 +113,15 @@ export async function runDuplicateOnce(
   if (previous) return previous;
   try {
     const guards = await staffGuard(db, request.staff, request.lineAccountId);
-    const plan = await prepare();
+    const reads = recordReads(db);
+    const plan = await prepare(reads.db);
     await db.batch([
       ...guards,
+      ...reads.unchanged((condition, binds, source) => duplicateGuard(db, condition, binds, source)),
       ...plan.statements,
       db.prepare(
         `INSERT INTO operation_request_receipts (action, actor_id, idempotency_key, request_hash, resource_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      ).bind(request.action, request.staff.id, request.key, hash, plan.resourceId, jstNow()),
+      ).bind(RECEIPT_ACTION, request.staff.id, request.key, hash, plan.resourceId, jstNow()),
     ]);
     return { resourceId: plan.resourceId, replayed: false };
   } catch (cause) {

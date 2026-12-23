@@ -1,13 +1,13 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import {
-  extractBroadcastTemplateIds, jstNow, planSyncTemplateReferenceStatements, validateScenarioActionReferences,
+  extractBroadcastTemplateIds, getFolderById, isResourceInScenarioAccount, jstNow, planSyncTemplateReferenceStatements, validateScenarioActionReferences,
   type InheritedAction, type Scenario, type ScenarioStep,
 } from '@line-crm/db';
 import type { SegmentCondition } from '@line-crm/shared';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from '../routes/scenario-condition-validation.js';
 import { validateActionConfig, validateQuestionForStorage, validateStepCondition, validateStepSchedule } from '../routes/scenarios-definition.js';
-import { DuplicateRefused, duplicateGuard, duplicateSourceChanged, type DuplicatePlan } from './duplicate-operation.js';
+import { boundStatement, DuplicateRefused, duplicateGuard, duplicateSourceChanged, type DuplicatePlan } from './duplicate-operation.js';
 import { checkAutomatedEventBookingConfig } from './event-questions.js';
 import { prepareQuestionActionsDetail, questionInheritedActions } from './question-choice-actions.js';
 import { validateConditionReferences } from './segment-condition-owner.js';
@@ -73,6 +73,7 @@ function scheduleOf(mode: Scenario['delivery_mode'], step: SourceStep) {
 /** 元の1通を検査し、別の ID と番号で入れる文を返す。 */
 async function copyStepStatement(
   db: D1Database,
+  checks: D1Database,
   scenario: Scenario,
   step: SourceStep,
   target: { id: string; scenarioId: string; stepOrder: number; nextStepOnFalse: number | null },
@@ -87,7 +88,7 @@ async function copyStepStatement(
   if (!scheduleCheck.ok) throw refuse(`${label}：配信する時刻の設定が正しくありません。元の通を開いて設定し直してください。`);
   const branch = validateStepCondition(step.condition_type, step.condition_value);
   if (!branch.ok) throw refuse(`${label}：分岐の条件が正しくありません。元の通を開いて設定し直してください。`);
-  const target_condition = await checkedCondition(db, accountId, step.target_condition_json, `${label}の配信対象`, {
+  const target_condition = await checkedCondition(checks, accountId, step.target_condition_json, `${label}の配信対象`, {
     stepConditionType: step.condition_type ?? null, stepConditionValue: step.condition_value ?? null,
   });
 
@@ -95,7 +96,7 @@ async function copyStepStatement(
   if (!question.ok) throw refuse(`${label}：${question.error}`);
   const parsed = parseQuestion(question.json);
   if (parsed?.choices.some((choice) => choice.behavior === 'action')) {
-    const issue = await prepareQuestionActionsDetail(db, parsed, accountId, true, 'question',
+    const issue = await prepareQuestionActionsDetail(checks, parsed, accountId, true, 'question',
       async () => questionInheritedActions(step.question_json));
     if (issue) throw refuse(`${label}：${issue.message}`);
     question.json = JSON.stringify(parsed);
@@ -103,18 +104,17 @@ async function copyStepStatement(
   if (step.message_type === 'text' && step.message_content.trim() === '' && question.json === null) {
     throw refuse(`${label}：本文または質問が入っていません。元の通に入力してから複製してください。`);
   }
-  return db.prepare(
+  return boundStatement(db,
     `INSERT INTO scenario_steps
        (id, scenario_id, step_order, delay_minutes, message_type, message_content, message_bubbles_json,
         offset_days, offset_minutes, delivery_time, template_id, on_reach_tag_id,
         condition_type, condition_value, next_step_on_false, after_send,
         target_condition_json, question_json, is_draft, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(
-    target.id, target.scenarioId, target.stepOrder, schedule.delayMinutes ?? 0, step.message_type, step.message_content, step.message_bubbles_json ?? null,
+    [target.id, target.scenarioId, target.stepOrder, schedule.delayMinutes ?? 0, step.message_type, step.message_content, step.message_bubbles_json ?? null,
     schedule.offsetDays ?? null, schedule.offsetMinutes ?? null, schedule.deliveryTime ?? null, step.template_id ?? null, step.on_reach_tag_id ?? null,
     step.condition_type ?? null, step.condition_value ?? null, target.nextStepOnFalse, step.after_send === 'pause' ? 'pause' : 'continue',
-    target_condition, question.json, step.is_draft ? 1 : 0, now,
+    target_condition, question.json, step.is_draft ? 1 : 0, now],
   );
 }
 
@@ -140,13 +140,53 @@ async function checkStepReferences(db: D1Database, scenario: Scenario, steps: So
   }
 }
 
-/** 読んだ時の版・店のまま書けることを、書き込みの先頭で照合する。 */
-const sourceGuard = (db: D1Database, scenario: Scenario) => duplicateGuard(db,
-  'EXISTS (SELECT 1 FROM scenarios WHERE id = ? AND content_revision = ? AND line_account_id IS ?)',
-  [scenario.id, scenario.content_revision, scenario.line_account_id ?? null]);
+/** シナリオ本体が直接指すタグと移動先が、同じ店で使えることを確かめる。 */
+async function checkScenarioReferences(checks: D1Database, scenario: Scenario): Promise<void> {
+  const accountId = scenario.line_account_id ?? null;
+  if (!await isResourceInScenarioAccount(checks, 'tag', scenario.trigger_tag_id, accountId)) {
+    throw refuse('開始のきっかけ：使っているタグが見つかりません。元のシナリオで選び直してください。');
+  }
+  if (!await isResourceInScenarioAccount(checks, 'scenario', scenario.on_complete_scenario_id, accountId)) {
+    throw refuse('「別のシナリオへ移動」の移動先が見つかりません。元のシナリオで選び直してください。');
+  }
+}
 
-/** シナリオ全体を、停止中の別のシナリオとして写す文を用意する。 */
-export async function prepareScenarioDuplicate(db: D1Database, sourceId: string, name: string): Promise<DuplicatePlan> {
+/** フォルダは送信に関わらないので、使えない時は複製を断らず未分類にする。 */
+async function usableFolderId(checks: D1Database, scenario: Scenario): Promise<string | null> {
+  if (!scenario.folder_id) return null;
+  const folder = await getFolderById(checks, scenario.folder_id);
+  return folder?.kind === 'scenario' && (folder.account_id === null || folder.account_id === (scenario.line_account_id ?? null)) ? folder.id : null;
+}
+
+const COMMON_ACTION_TARGETS: Array<[string, string, string]> = [
+  ['friend_field', 'fieldId', 'friend_fields'], ['support_mark', 'markId', 'support_marks'], ['scenario', 'scenarioId', 'scenarios'],
+  ['send_template', 'templateId', 'templates'], ['reminder', 'reminderId', 'reminders'], ['event_booking', 'eventId', 'events'],
+  ['tag', 'folderId', 'tag_groups'],
+];
+
+/** 全店共通のシナリオのアクションが、消えた項目を指していないことを確かめる。店の別は、共通なので問わない。 */
+async function checkCommonActionTargets(checks: D1Database, actionType: string, config: Record<string, unknown>): Promise<void> {
+  const targets = COMMON_ACTION_TARGETS.filter(([type]) => type === actionType).map(([, field, table]) => [table, config[field]] as const);
+  if (actionType === 'tag' && Array.isArray(config.tagIds)) targets.push(...config.tagIds.map((id: unknown) => ['tags', id] as const));
+  for (const [table, id] of targets) {
+    if (typeof id !== 'string' || !id) continue;
+    const live = table === 'reminders' || table === 'events' ? ' AND deleted_at IS NULL' : '';
+    if (!await checks.prepare(`SELECT id FROM ${table} WHERE id = ?${live}`).bind(id).first()) {
+      throw refuse('アクション：使っている項目が見つかりません。元のシナリオで選び直してください。');
+    }
+  }
+}
+
+/** 読んだ時の版のまま、権限を確かめた店に書けることを、書き込みの先頭で照合する。 */
+const sourceGuard = (db: D1Database, scenario: Scenario, accountId: string | null) => duplicateGuard(db,
+  'EXISTS (SELECT 1 FROM scenarios WHERE id = ? AND content_revision = ? AND line_account_id IS ?)',
+  [scenario.id, scenario.content_revision, accountId]);
+
+/**
+ * シナリオ全体を、停止中の別のシナリオとして写す文を用意する。
+ * accountId は権限を確かめた店。参照の検査は、読んだ行を控える checks で行う。
+ */
+export async function prepareScenarioDuplicate(db: D1Database, checks: D1Database, sourceId: string, accountId: string | null, name: string): Promise<DuplicatePlan> {
   const [scenarioRows, stepRows, triggerRows, actionRows] = await db.batch<unknown>([
     db.prepare('SELECT * FROM scenarios WHERE id = ?').bind(sourceId),
     db.prepare('SELECT * FROM scenario_steps WHERE scenario_id = ? ORDER BY step_order').bind(sourceId),
@@ -155,11 +195,10 @@ export async function prepareScenarioDuplicate(db: D1Database, sourceId: string,
       FROM scenario_actions WHERE scenario_id = ? ORDER BY hook, step_id, choice_index, sort_order, id`).bind(sourceId),
   ]);
   const scenario = scenarioRows.results[0] as Scenario | undefined;
-  if (!scenario) throw duplicateSourceChanged();
+  if (!scenario || (scenario.line_account_id ?? null) !== accountId) throw duplicateSourceChanged();
   const steps = stepRows.results as SourceStep[];
   const triggers = triggerRows.results as TriggerRow[];
   const actions = actionRows.results as ActionRow[];
-  const accountId = scenario.line_account_id ?? null;
 
   const actionConfigs = new Map<string, unknown>();
   for (const action of actions) actionConfigs.set(`${action.action_type}:${action.config_json}`, readJson(action.config_json, 'アクション'));
@@ -175,32 +214,34 @@ export async function prepareScenarioDuplicate(db: D1Database, sourceId: string,
   if (scenario.on_complete_mode === 'move' && !scenario.on_complete_scenario_id) {
     throw refuse('「別のシナリオへ移動」の移動先がありません。元のシナリオで選び直してください。');
   }
-  const audience = await checkedCondition(db, accountId, scenario.audience_condition_json, 'シナリオの配信対象');
-  await checkStepReferences(db, scenario, steps);
+  const audience = await checkedCondition(checks, accountId, scenario.audience_condition_json, 'シナリオの配信対象');
+  await checkScenarioReferences(checks, scenario);
+  const folderId = await usableFolderId(checks, scenario);
+  await checkStepReferences(checks, scenario, steps);
 
   const copyId = crypto.randomUUID();
   const now = jstNow();
   const statements: D1PreparedStatement[] = [
-    sourceGuard(db, scenario),
-    db.prepare(
+    sourceGuard(db, scenario, accountId),
+    boundStatement(db,
       `INSERT INTO scenarios
          (id, name, description, trigger_type, trigger_tag_id, is_active, delivery_mode, line_account_id, folder_id,
           allow_concurrent, audience_condition_json, on_complete_mode, on_complete_scenario_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(copyId, name, scenario.description, scenario.trigger_type, scenario.trigger_tag_id, scenario.delivery_mode ?? 'relative', accountId,
-      scenario.folder_id ?? null, scenario.allow_concurrent ?? 1, audience, scenario.on_complete_mode ?? 'pause', scenario.on_complete_scenario_id ?? null, now, now),
+      [copyId, name, scenario.description, scenario.trigger_type, scenario.trigger_tag_id, scenario.delivery_mode ?? 'relative', accountId,
+      folderId, scenario.allow_concurrent ?? 1, audience, scenario.on_complete_mode ?? 'pause', scenario.on_complete_scenario_id ?? null, now, now]),
   ];
 
   const stepIds = new Map(steps.map((step) => [step.id, crypto.randomUUID()]));
   for (const step of steps) {
-    statements.push(await copyStepStatement(db, scenario, step, {
+    statements.push(await copyStepStatement(db, checks, scenario, step, {
       id: stepIds.get(step.id)!, scenarioId: copyId, stepOrder: step.step_order, nextStepOnFalse: step.next_step_on_false ?? null,
     }, now));
   }
 
   for (const trigger of triggers) {
     if (trigger.tag_id && accountId) {
-      const tag = await db.prepare('SELECT line_account_id FROM tags WHERE id = ?').bind(trigger.tag_id).first<{ line_account_id: string | null }>();
+      const tag = await checks.prepare('SELECT line_account_id FROM tags WHERE id = ?').bind(trigger.tag_id).first<{ line_account_id: string | null }>();
       if (!tag || (tag.line_account_id !== null && tag.line_account_id !== accountId)) {
         throw refuse('開始のきっかけ：使っているタグが見つかりません。元のシナリオで選び直してください。');
       }
@@ -214,10 +255,11 @@ export async function prepareScenarioDuplicate(db: D1Database, sourceId: string,
     const shape = validateActionConfig(actionType, config);
     if (!shape.ok) throw refuse(`アクション：${shape.error}`);
     const inherited: InheritedAction[] = [{ actionType, config }];
-    const reference = await validateScenarioActionReferences(db, accountId, actionType, config, async () => inherited);
+    const reference = await validateScenarioActionReferences(checks, accountId, actionType, config, async () => inherited);
     if (!reference.ok) throw refuse(`アクション：${reference.issue.message}`);
+    if (!accountId) await checkCommonActionTargets(checks, actionType, (config ?? {}) as Record<string, unknown>);
     if (actionType === 'event_booking') {
-      const answers = await checkAutomatedEventBookingConfig(db, config, 'config');
+      const answers = await checkAutomatedEventBookingConfig(checks, config, 'config');
       if (!answers.ok) throw refuse(`アクション：${answers.message}`);
     }
   }
@@ -225,12 +267,12 @@ export async function prepareScenarioDuplicate(db: D1Database, sourceId: string,
     const stepId = action.step_id === null ? null : stepIds.get(action.step_id);
     // 通が消えて残ったアクションは、動く場所が無いので写さない。
     if (stepId === undefined) continue;
-    statements.push(db.prepare(
+    statements.push(boundStatement(db,
       `INSERT INTO scenario_actions
          (id, scenario_id, hook, step_id, choice_index, sort_order, action_type, config_json, condition_json, repeat_on_refire)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(crypto.randomUUID(), copyId, action.hook, stepId, action.choice_index, action.sort_order, action.action_type, action.config_json,
-      await checkedCondition(db, accountId, action.condition_json, 'アクションの実行'), action.repeat_on_refire));
+      [crypto.randomUUID(), copyId, action.hook, stepId, action.choice_index, action.sort_order, action.action_type, action.config_json,
+      await checkedCondition(checks, accountId, action.condition_json, 'アクションの実行'), action.repeat_on_refire]));
   }
   statements.push(...await planSyncTemplateReferenceStatements(db, 'scenario', copyId, templateIdsOf(steps)));
   return { resourceId: copyId, statements };
@@ -239,7 +281,9 @@ export async function prepareScenarioDuplicate(db: D1Database, sourceId: string,
 /** 1通を同じシナリオのすぐ下へ写し、後ろの番号と分岐先を一緒にずらす文を用意する。 */
 export async function prepareScenarioStepDuplicate(
   db: D1Database,
+  checks: D1Database,
   scenarioId: string,
+  accountId: string | null,
   stepId: string,
   expectedRevision: number,
 ): Promise<DuplicatePlan> {
@@ -250,22 +294,22 @@ export async function prepareScenarioStepDuplicate(
   const scenario = scenarioRows.results[0] as Scenario | undefined;
   const steps = stepRows.results as SourceStep[];
   const source = steps.find((step) => step.id === stepId);
-  if (!scenario || !source || scenario.content_revision !== expectedRevision) throw duplicateSourceChanged();
-  await checkStepReferences(db, scenario, [source]);
+  if (!scenario || (scenario.line_account_id ?? null) !== accountId || !source || scenario.content_revision !== expectedRevision) throw duplicateSourceChanged();
+  await checkStepReferences(checks, scenario, [source]);
 
   const moved = steps.filter((step) => step.step_order > source.step_order);
   const movedIds = JSON.stringify(moved.map((step) => step.id));
   const movedOrders = moved.map((step) => step.step_order);
   const next = source.next_step_on_false ?? null;
   const copyId = crypto.randomUUID();
-  const insert = await copyStepStatement(db, scenario, source, {
+  const insert = await copyStepStatement(db, checks, scenario, source, {
     id: copyId, scenarioId, stepOrder: source.step_order + 1,
     nextStepOnFalse: next !== null && movedOrders.includes(next) ? next + 1 : next,
   }, jstNow());
   return {
     resourceId: copyId,
     statements: [
-      sourceGuard(db, scenario),
+      sourceGuard(db, scenario, accountId),
       // UNIQUE(scenario_id, step_order) に当たらないよう、いったん負の番号へ逃がしてから1つ後ろへ置く。
       db.prepare('UPDATE scenario_steps SET step_order = -1 - step_order WHERE scenario_id = ? AND id IN (SELECT value FROM json_each(?))').bind(scenarioId, movedIds),
       db.prepare('UPDATE scenario_steps SET step_order = -step_order WHERE scenario_id = ? AND id IN (SELECT value FROM json_each(?))').bind(scenarioId, movedIds),

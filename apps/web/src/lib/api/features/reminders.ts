@@ -34,7 +34,7 @@ export const remindersMethods = {
       }),
     /** 今の下書きを写した、別のリマインダの下書きを作る。同じ鍵なら2つ目を作らず、前に作った物を返す。 */
     duplicate: (id: string, name: string, idempotencyKey: string) =>
-      fetchApi<ApiResponse<ReminderDraftVersion>>(`/api/reminders/${id}/duplicate`, {
+      fetchApi<ApiResponse<ReminderDraftVersion & { folderCleared: boolean }>>(`/api/reminders/${id}/duplicate`, {
         method: 'POST',
         headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({ name }),
