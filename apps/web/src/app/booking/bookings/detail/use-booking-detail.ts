@@ -382,6 +382,8 @@ export function useBookingDetail() {
   useEffect(() => {
     if (!editing || !selectedAccountId) return
     let active = true
+    // 別のアカウントのメニューを、次の一覧が届く前や読めなかった時に選べるまま残さない。
+    setEditMenus([])
     setEditMenusStatus('loading')
     void bookingApi.listMenus(selectedAccountId)
       .then((response) => {
@@ -398,6 +400,8 @@ export function useBookingDetail() {
       return
     }
     let active = true
+    // 前のメニューの担当を、次の一覧が届く前や読めなかった時に選べるまま残さない。
+    setEditStaff([])
     setEditStaffStatus('loading')
     void bookingApi.listMenuStaff(selectedAccountId, editMenuId)
       .then((response) => { if (active) { setEditStaff(response.staff); setEditStaffStatus('ready') } })
