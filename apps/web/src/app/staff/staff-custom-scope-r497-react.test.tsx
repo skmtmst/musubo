@@ -142,6 +142,31 @@ afterEach(() => {
 })
 
 describe('R497 個別設定の表示と保存', () => {
+  test('飲食店の5行は個別に選べ、保存後に開き直しても5つの鍵が残る', async () => {
+    await openScopeView()
+    const rows = [
+      ['予約枠・在庫', '変更できる', '/restaurant-test/inventory'],
+      ['Googleビジネス', '変更できる', '/restaurant-test/google'],
+      ['飲食店のメニュー', '変更できる', '/restaurant-test/menu'],
+      ['座席・卓', '変更できる', '/restaurant-test/tables'],
+      ['LINE来店フォロー', '変更できる', '/restaurant-test/line-followup'],
+    ]
+    for (const [name, description] of rows) {
+      expect(pressed(`${name}：出さない（見せない）`)).toBe(true)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: `${name}：変えられる（${description}）` })) })
+    }
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /見せる範囲を保存/ })) })
+    await waitFor(() => expect(screen.getByText(/見せる範囲を保存しますか/)).toBeTruthy())
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する' })) })
+    await waitFor(() => expect(fixture.updated).toHaveLength(1))
+    const sent = fixture.updated[0].data as { permissionKeys: string[] }
+    for (const [, , key] of rows) expect(sent.permissionKeys).toContain(key)
+    await waitFor(() => expect(screen.queryByText('この決め方で、この人にはこう見えます')).toBeNull())
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /の中身を見る$/ })) })
+    await waitFor(() => expect(screen.getByText('この決め方で、この人にはこう見えます')).toBeTruthy())
+    for (const [name, description] of rows) expect(pressed(`${name}：変えられる（${description}）`)).toBe(true)
+  })
+
   test('初期表示は保存済みどおり（受付の当てはめをしない）', async () => {
     await openScopeView()
     // 受信箱は保存済みどおり変えられる、配信は出さない。

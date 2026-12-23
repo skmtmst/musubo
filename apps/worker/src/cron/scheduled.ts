@@ -78,6 +78,14 @@ export async function scheduled(
     return;
   }
   if (event.cron === STAGING_BANNER_GENERATION_CRON) {
+    if (qaEnvironment(env) && restaurantTestEnabled(env) && !qaOutboundStopped(env)) {
+      try {
+        const {recoverRestaurantCustomerNotices} = await import('../services/restaurant-customer-booking.js');
+        await recoverRestaurantCustomerNotices(env);
+      } catch {
+        logger.error('restaurant_booking.customer_notice_recovery_failed');
+      }
+    }
     if (qaEnvironment(env) && !qaOutboundStopped(env)) {
       const { processDueBannerGenerations } = await import('../services/banner-jobs.js');
       await processDueBannerGenerations(env, { stagingOnly: true });
