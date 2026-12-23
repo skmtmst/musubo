@@ -167,10 +167,8 @@ function TagFolderDialog({
       const res = group
         ? await api.tagGroups.update(group.id, { name: trimmed, color, accountId: group.accountId })
         : await api.tagGroups.create({ name: trimmed, color, accountId })
-      if (!res.success) {
-        setError(res.error)
-        return
-      }
+      // 成功でない応答の文は英語や内部の文のことがあるので、そのまま出さず理由の文にする。
+      if (!res.success) throw new Error(res.error)
       guard.disarm()
       onSaved()
       onClose()

@@ -12,14 +12,14 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
-const net = vi.hoisted(() => ({ fetchApi: vi.fn(), listFolders: vi.fn(), remove: vi.fn(), swap: vi.fn(), listStats: vi.fn(), toast: vi.fn() }))
+const net = vi.hoisted(() => ({ fetchApi: vi.fn(), listFolders: vi.fn(), remove: vi.fn(), swap: vi.fn(), update: vi.fn(), listStats: vi.fn(), toast: vi.fn() }))
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
   const api = (actual as unknown as { api: Record<string, object> }).api
   return {
     ...actual,
     fetchApi: net.fetchApi,
-    api: { ...api, folders: { ...api.folders, list: net.listFolders, delete: net.remove, swapOrder: net.swap }, listStats: { get: net.listStats } },
+    api: { ...api, folders: { ...api.folders, list: net.listFolders, delete: net.remove, swapOrder: net.swap, update: net.update }, listStats: { get: net.listStats } },
   }
 })
 vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: net.toast }))
@@ -28,7 +28,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   useSearchParams: () => new URLSearchParams(''),
 }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', liffId: 'liff-a' }, loading: false }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', liffId: 'liff-a' }, loading: false }), useOptionalAccount: () => ({ selectedAccountId: 'account-a' }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({ ...await importOriginal(), useStaffRole: () => verifiedStaffRole('owner') }))
 vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => false }))
@@ -91,4 +91,19 @@ it('並べ替えでほかの人が先に変えていたら、元の並びへ戻�
   await choose('来店', '並べ替える（下へ）')
   await waitFor(() => expect(net.toast).toHaveBeenCalledWith('ほかの人が先にフォルダを変更しました。読み直してから並べ替えてください。', { tone: 'error' }))
   expect(folderOrder()).toEqual(['来店', '予約'])
+})
+
+it('名前を直す窓で、フォルダがすでに消されていたら左の列を読み直して窓を閉じる', async () => {
+  net.update.mockRejectedValueOnce(new ApiError(404, 'Not found', 'NOT_FOUND'))
+  await act(async () => { root.render(<FormsListV8 />) })
+  await flush()
+  await choose('来店', '名前を変更する')
+  const dialog = await screen.findByRole('dialog')
+  await act(async () => { fireEvent.change(within(dialog).getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '来店（新）' } }) })
+  const before = net.listFolders.mock.calls.length
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '保存する' })) })
+  await flush()
+  expect(net.update).toHaveBeenCalledTimes(1)
+  expect(net.listFolders.mock.calls.length).toBeGreaterThan(before)
+  expect(screen.queryByRole('textbox', { name: 'フォルダ名' })).toBeNull()
 })

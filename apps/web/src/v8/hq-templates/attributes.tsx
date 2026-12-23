@@ -64,6 +64,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   const [folderName, setFolderName] = useState('')
   const [folderColor, setFolderColor] = useState<string | null>(FOLDER_SELECT_COLORS[0].value)
   const [folderError, setFolderError] = useState('')
+  const [folderNameError, setFolderNameError] = useState('')
   const depth = useContext(OverlayDepthContext)
   const folderGuard = useUnsavedGuard({
     dirty: folderDialog !== null && (folderName !== (folderDialog === 'new' ? '' : folderDialog.name) || folderColor !== (folderDialog === 'new' ? FOLDER_SELECT_COLORS[0].value : (folderDialog.color ?? null)) || busy),
@@ -180,7 +181,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
     if (!folderDialog || !folderName.trim() || busy || lock.current || !canEdit) return
     lock.current = true
     const request = sequence.current
-    setBusy(true); setFolderError('')
+    setBusy(true); setFolderError(''); setFolderNameError('')
     try {
       if (folderDialog === 'new') await api.folders.create(folderName.trim(), folderColor)
       else await api.folders.update(folderDialog.id, folderName.trim(), folderDialog.revision, folderColor)
@@ -191,6 +192,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
       if (saveErrors.capture(cause) || !alive.current) return
       const failure = describeFolderFailure(cause, 'save', { forbiddenMessage: permissionDeniedMessage('hq') })
       if (failure.kind === 'missing') { setFolderDialog(null); notifyToast(failure.message, { tone: 'error' }) }
+      else if (failure.nameError) setFolderNameError(failure.nameError)
       else setFolderError(failure.message)
       if (failure.kind === 'missing' || failure.kind === 'conflict') void loadFolders() }
     finally { lock.current = false; setBusy(false) }
@@ -216,8 +218,8 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   const hostBase: Omit<AttributeListHost<FriendField>, 'items'> = {
     status, busy, error, reload: () => { void load(); void loadFolders() }, onCreate: () => { if (!busy && canEdit) { setEditor('new'); setRestored(null); setError('') } },
     onEdit: (id) => open(id), onRemove: (id) => setDeleting(entries.find((entry) => entry.row.id === id) ?? null), onDistribute: (id) => open(id, true), onOrder: order, kpis: null,
-    folders: folderRows, foldersFailed, onAddFolder: () => { setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setFolderError(''); setFolderDialog('new') },
-    onEditFolder: (id) => { const folder = folders.find((row) => row.id === id); if (folder) { setFolderName(folder.name); setFolderColor((folder.color ?? null)); setFolderError(''); setFolderDialog(folder) } },
+    folders: folderRows, foldersFailed, onAddFolder: () => { setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setFolderError(''); setFolderNameError(''); setFolderDialog('new') },
+    onEditFolder: (id) => { const folder = folders.find((row) => row.id === id); if (folder) { setFolderName(folder.name); setFolderColor((folder.color ?? null)); setFolderError(''); setFolderNameError(''); setFolderDialog(folder) } },
     onRemoveFolder: (id) => { const folder = folders.find((row) => row.id === id) ?? null; folderDeleteTicket.current = folder ? {} : null; setDeletingFolder(folder) },
   }
   const notices = <>{role !== null && !canEdit ? <ReadOnlyNotice>閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice> : null}{error ? <Notice tone="danger" message={error} action={editor && editor !== 'new' ? <Button disabled={busy} onClick={() => open(editor.template.id)} busy={Boolean(busy)} busyLabel="処理中…">最新の内容を読み込む</Button> : undefined} /> : null}</>
@@ -245,7 +247,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
       <ConfirmDialog open={!!deleting} title="ひな形を削除" deleteName={deleting?.row.name ?? ''} description={`「${deleting?.row.name ?? ''}」を削除します。配布済みのアカウントの情報と履歴は残ります。`} destructive confirmLabel="削除する" busy={busy} error={error || undefined} onCancel={() => { if (!busy) setDeleting(null) }} onConfirm={() => perform(async () => { if (!deleting) return; await api.remove(deleting.row.id, deleting.row.revision); setDeleting(null); await load() })}><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: deleting?.row.name }} /></ConfirmDialog>
       <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={folderGuard.leaveTarget !== null} busy={busy} onConfirm={folderGuard.confirmLeave} onCancel={folderGuard.cancelLeave} /></OverlayDepthContext.Provider>
       <FolderEditorDialog open={folderDialog !== null} title={folderDialog === 'new' ? 'フォルダを追加' : 'フォルダを直す'}
-        name={folderName} onNameChange={setFolderName} color={folderColor} onColorChange={setFolderColor}
+        name={folderName} onNameChange={(next) => { setFolderName(next); setFolderNameError('') }} nameError={folderNameError || undefined} color={folderColor} onColorChange={setFolderColor}
         busy={busy} error={folderError || undefined} confirmLabel={folderDialog === 'new' ? 'フォルダを追加' : '保存する'}
         onCancel={() => { if (!busy) setFolderDialog(null) }} onConfirm={() => saveFolder()} />
       <ConfirmDialog open={!!deletingFolder} title="フォルダを削除" deleteName={deletingFolder?.name ?? ''} description="中のひな形は未分類に残ります。" destructive confirmLabel="削除する" busy={busy} error={error || undefined} onCancel={() => { if (!busy && !lock.current) { folderDeleteTicket.current = null; setDeletingFolder(null) } }} onConfirm={() => { if (!deletingFolder || !renderedFolderDeleteTicket || renderedFolderDeleteTicket !== folderDeleteTicket.current) return; return perform(async () => { await api.folders.remove(deletingFolder.id, deletingFolder.revision); if (renderedFolderDeleteTicket !== folderDeleteTicket.current) return; folderDeleteTicket.current = null; setDeletingFolder(null); await loadFolders(); await load() }, (cause) => { const failure = describeFolderFailure(cause, 'delete', { forbiddenMessage: permissionDeniedMessage('hq') }); if (failure.kind === 'missing' || failure.kind === 'conflict') void loadFolders(); return failure.message }) }}><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括のフォルダ', name: deletingFolder?.name }} /></ConfirmDialog>

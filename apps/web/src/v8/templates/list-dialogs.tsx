@@ -306,6 +306,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
           placeholder="例：01_定期便"
           onClose={() => setFolderDialogOpen(false)}
           onAdded={() => { setFolderDialogOpen(false); void loadFolders() }}
+          onReload={loadFolders}
         />
       )}
 
@@ -318,6 +319,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
           placeholder="例：01_定期便"
           onClose={() => setEditingFolder(null)}
           onAdded={() => { setEditingFolder(null); void loadFolders() }}
+          onReload={loadFolders}
         />
       )}
 

@@ -91,3 +91,18 @@ it('フォルダの保存でほかの人が先に変えていたら、その理�
   await waitFor(() => expect(dialog.textContent).toContain('ほかの人が先にこのフォルダを変更しました。最新の内容を確かめてから、もう一度保存してください。'))
   expect(input.value).toBe('基本情報（新）')
 })
+
+it('フォルダの保存で同じ名前があれば、名前の欄を赤くしてその下に出す', async () => {
+  const { ApiError } = await import('@/lib/api')
+  mocks.folders.mockResolvedValue([{ id: 'f1', name: '基本情報', revision: 2, color: '#8b5cf6' }])
+  mocks.updateFolder.mockRejectedValueOnce(new ApiError(409, '同じ名前のフォルダがあります', 'DUPLICATE_NAME'))
+  render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「基本情報」の操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '名前を変更する' }))
+  const dialog = screen.getByRole('dialog', { name: 'フォルダを編集する' })
+  const input = within(dialog).getByRole('textbox', { name: 'フォルダ名' }) as HTMLInputElement
+  fireEvent.change(input, { target: { value: '好み' } })
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '保存する' })) })
+  await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'))
+  expect(dialog.textContent).toContain('同じ名前のフォルダがあります。別の名前にしてください。')
+})

@@ -59,3 +59,11 @@ it('同じ名前があれば、名前の欄に出す', async () => {
   expect(await screen.findByText('同じ名前のフォルダがあります。別の名前にしてください。')).toBeTruthy()
   expect(input.getAttribute('aria-invalid')).toBe('true')
 })
+
+it('成功でない応答の生の文（英語・内部の文）は出さず、理由と次にすることの文にする', async () => {
+  apiMock.update.mockResolvedValueOnce({ success: false, error: 'D1_ERROR: internal boom' })
+  const input = await saveAs('春の流入')
+  expect(await screen.findByText(/フォルダを保存できませんでした。時間をおいて、もう一度保存してください。入力した内容はそのまま残っています。/)).toBeTruthy()
+  expect(document.body.textContent).not.toContain('internal boom')
+  expect(input.value).toBe('春の流入')
+})

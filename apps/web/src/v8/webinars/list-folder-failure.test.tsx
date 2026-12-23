@@ -114,3 +114,10 @@ it('削除でほかの人が先に変えていたら、その理由と次にす�
   await remove()
   expect(dialogText()).toContain('ほかの人が先にこのフォルダを変更しました。最新の内容を確かめてから、もう一度削除してください。')
 })
+
+it('名前の保存で同じ名前があれば、名前の欄を赤くしてその下に出す', async () => {
+  writeResponse = async () => json({ success: false, code: 'FOLDER_NAME_CONFLICT', error: '同じ名前のフォルダがあります', fields: { name: '同じ名前のフォルダがあります' } }, 409)
+  const input = await rename('セミナー（秋）')
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(dialogText()).toContain('同じ名前のフォルダがあります。別の名前にしてください。')
+})

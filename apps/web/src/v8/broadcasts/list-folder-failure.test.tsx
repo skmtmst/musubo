@@ -12,7 +12,8 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
-const net = vi.hoisted(() => ({ list: vi.fn(), folders: vi.fn(), remove: vi.fn(), swap: vi.fn() }))
+const net = vi.hoisted(() => ({ list: vi.fn(), folders: vi.fn(), remove: vi.fn(), swap: vi.fn(), update: vi.fn() }))
+const acct = vi.hoisted(() => ({ id: 'account-a' }))
 vi.mock('@/lib/line-accounts-cache', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/line-accounts-cache')>()),
   loadLineAccounts: vi.fn(async () => ({ success: true, data: [{ id: 'account-a', name: '本店' }] })),
@@ -31,7 +32,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         getInsight: async () => ({ success: false }),
         savedViews: { ...actual.api.broadcasts.savedViews, list: async () => ({ success: true, data: [] }) },
       },
-      folders: { ...actual.api.folders, list: net.folders, delete: net.remove, swapOrder: net.swap },
+      folders: { ...actual.api.folders, list: net.folders, delete: net.remove, swapOrder: net.swap, update: net.update },
       tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) },
       scenarios: { ...actual.api.scenarios, list: async () => ({ success: true, data: [] }) },
       dashboard: { ...actual.api.dashboard, overview: async () => ({ success: true, data: { delivery: { quotaLimit: 5000, quotaUsed: 0 } } }) },
@@ -44,8 +45,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(''),
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useOptionalAccount: () => ({ selectedAccountId: 'account-a' }),
-  useAccount: () => ({ selectedAccountId: 'account-a', accounts: [{ id: 'account-a', name: '本店' }], loading: false }),
+  useOptionalAccount: () => ({ selectedAccountId: acct.id }),
+  useAccount: () => ({ selectedAccountId: acct.id, accounts: [{ id: 'account-a', name: '本店' }, { id: 'account-b', name: '駅前店' }], loading: false }),
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 const role = vi.hoisted(() => ({ current: null as string | null }))
@@ -68,6 +69,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, media: '', addEventListener: () => {}, removeEventListener: () => {} }) })
   document.documentElement.dataset.theme = 'v8'
   role.current = verifiedStaffRole('owner')
+  acct.id = 'account-a'
   net.list.mockResolvedValue({ success: true, data: [], kpis: { scheduled: 0, thisMonth: 0, delivered: 0, openRate: 0, drafts: 0 }, statusCounts: { all: 0 }, pagination: { total: 0, limit: 20, cursor: 0, nextCursor: null } })
   net.folders.mockResolvedValue({ success: true, data: [{ id: 'a', name: '分類A', kind: 'broadcast' }, { id: 'b', name: '分類B', kind: 'broadcast' }], unfiledCount: 0 })
   host = document.createElement('div')
@@ -103,4 +105,30 @@ it('並べ替えでほかの人が先に変えていたら、読み直して並�
   net.swap.mockRejectedValueOnce(new ApiError(409, 'フォルダが更新されました', 'VERSION_CONFLICT'))
   await choose('並べ替える（下へ）')
   expect(document.body.textContent).toContain('ほかの人が先にフォルダを変更しました。読み直してから並べ替えてください。')
+})
+
+function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: unknown) => void; const promise = new Promise<T>((ok, ng) => { resolve = ok; reject = ng }); return { promise, resolve, reject } }
+
+it('並べ替えは今の店を付けて送り、応答を待つ間に店を替えたら前の店の失敗を出さない', async () => {
+  const pending = deferred<never>()
+  net.swap.mockReturnValueOnce(pending.promise)
+  await choose('並べ替える（下へ）')
+  expect(net.swap).toHaveBeenCalledWith('a', 'b', 'account-a')
+  acct.id = 'account-b'
+  act(() => root.render(<BroadcastListV8 />)); await flush()
+  await act(async () => { pending.reject(new ApiError(500, 'Internal Server Error', undefined, undefined, 'inc-old')) }); await flush()
+  expect(document.body.textContent).not.toContain('inc-old')
+})
+
+it('名前を直す窓で、フォルダがすでに消されていたら左の列を読み直して窓を閉じる', async () => {
+  net.update.mockRejectedValueOnce(new ApiError(404, 'Not found', 'NOT_FOUND'))
+  await choose('名前を変更する')
+  const before = net.folders.mock.calls.length
+  const dialog = document.querySelector('[role="dialog"]')!
+  act(() => fireEvent.change(dialog.querySelector('input')!, { target: { value: '分類A（新）' } }))
+  const save = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(e => e.textContent?.trim() === '保存する')!
+  act(() => fireEvent.click(save)); await flush()
+  expect(net.update).toHaveBeenCalledTimes(1)
+  expect(net.folders.mock.calls.length).toBeGreaterThan(before)
+  expect(document.querySelector('[role="dialog"] input')).toBeNull()
 })

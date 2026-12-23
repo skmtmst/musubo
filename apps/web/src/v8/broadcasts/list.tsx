@@ -2,6 +2,7 @@
 
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { describeFolderFailure } from '@/components/shared/folder-failure'
+import { useFolderReorderGuard } from '@/components/shared/folder-reorder-guard'
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
@@ -302,6 +303,7 @@ export default function BroadcastListV8() {
   const folderDeleteTicket = useRef<object | null>(null)
   const renderedFolderDeleteTicket = folderDeleteTicket.current
   const [folderBusy, setFolderBusy] = useState(false)
+  const runFolderReorder = useFolderReorderGuard(selectedAccountId)
   const [folderActionError, setFolderError] = useState('')
   const folderError = folderActionError || folderLoadError
   /* 行を選んでまとめてフォルダへ移す（左の選ぶ欄）。選ぶのはこのページの行だけ。 */
@@ -362,7 +364,7 @@ export default function BroadcastListV8() {
   }, [broadcasts, insights])
 
 
-  const moveFolderOrder = async (index: number, direction: -1 | 1) => {
+  const moveFolderOrder = (index: number, direction: -1 | 1) => runFolderReorder(async (stillCurrent) => {
     const target = folders[index]
     const neighbor = folders[index + direction]
     if (!canManageBroadcastListNow()) { setFolderError('権限が変わったため、フォルダの並べ替えを中止しました。'); return }
@@ -370,18 +372,19 @@ export default function BroadcastListV8() {
     setFolderBusy(true)
     setFolderError('')
     try {
-      const result = await api.folders.swapOrder(target.id, neighbor.id)
+      const result = await api.folders.swapOrder(target.id, neighbor.id, selectedAccountId ?? null)
       if (!result.success) throw new Error(result.error)
+      if (!stillCurrent()) return
       await loadFolders()
     } catch (saveFailure) {
-      if (saveErrors.capture(saveFailure)) return
+      if (!stillCurrent() || saveErrors.capture(saveFailure)) return
       const failure = describeFolderFailure(saveFailure, 'reorder')
       setFolderError(failure.message)
       if (failure.kind === 'conflict' || failure.kind === 'missing') void loadFolders()
     } finally {
       setFolderBusy(false)
     }
-  }
+  })
 
   const removeFolder = async () => {
     if (!canManageBroadcastListNow()) { setFolderError('権限が変わったため、フォルダの削除を中止しました。'); return }
@@ -392,7 +395,7 @@ export default function BroadcastListV8() {
     setFolderBusy(true)
     setFolderError('')
     try {
-      const res = await api.folders.delete(targetId)
+      const res = await api.folders.delete(targetId, scope.id ?? undefined)
       if (!res.success) throw new Error(res.error)
       if (scope !== accountScope.current || ticket !== folderDeleteTicket.current) return
       folderDeleteTicket.current = null
@@ -1286,6 +1289,7 @@ export default function BroadcastListV8() {
             placeholder="例：01_キャンペーン"
             onClose={() => setFolderDialogOpen(false)}
             onAdded={() => void loadFolders()}
+            onReload={loadFolders}
           />
         )}
         {editingFolder && (
@@ -1299,6 +1303,7 @@ export default function BroadcastListV8() {
             placeholder="例：01_キャンペーン"
             onClose={() => setEditingFolder(null)}
             onAdded={() => { setEditingFolder(null); void loadFolders() }}
+            onReload={loadFolders}
           />
         )}
         {panelRow ? (() => {

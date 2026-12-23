@@ -136,3 +136,11 @@ it('削除でほかの人が先に変えていたら、一覧を読み直して�
   await waitFor(() => expect(net.groups).toHaveBeenCalledTimes(2))
   await waitFor(() => expect(dialog.textContent).toContain('ほかの人が先にこのフォルダを変更しました。最新の内容を確かめてから、もう一度削除してください。'))
 })
+
+it('成功でない応答の生の文（英語・内部の文）は出さず、理由と次にすることの文にする', async () => {
+  net.update.mockResolvedValueOnce({ success: false, error: 'D1_ERROR: internal boom' })
+  const { input } = await renameTo('来店（新）')
+  await waitFor(() => expect(document.body.textContent).toContain('フォルダを保存できませんでした。時間をおいて、もう一度保存してください。入力した内容はそのまま残っています。'))
+  expect(document.body.textContent).not.toContain('internal boom')
+  expect(input.value).toBe('来店（新）')
+})

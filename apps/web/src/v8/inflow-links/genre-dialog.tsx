@@ -56,11 +56,8 @@ export default function GenreDialog({
         ? await api.entryRouteGenres.update(genre.id, normalized)
         : await api.entryRouteGenres.create(normalized)
       if (!currentScope.current.mounted || currentScope.current.scope !== scope) return
-      if (!response.success) {
-        setSubmitting(false)
-        setError(response.error || 'フォルダを保存できませんでした。時間をおいて、もう一度お試しください。')
-        return
-      }
+      // 成功でない応答の文は英語や内部の文のことがあるので、そのまま出さず理由の文にする。
+      if (!response.success) throw new Error(response.error)
       guard.disarm()
       notifySaved(genre ? 'フォルダ名を変更しました。' : 'フォルダを作りました。')
       onSaved(response.data, genre?.name ?? null)

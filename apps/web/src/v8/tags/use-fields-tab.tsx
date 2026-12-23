@@ -3,6 +3,7 @@
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
 import { describeFolderFailure } from '@/components/shared/folder-failure'
+import { useFolderReorderGuard } from '@/components/shared/folder-reorder-guard'
 import { useStaffRole } from '@/lib/staff-role'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -57,6 +58,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
   const [folderDialog, setFolderDialog] = useState<'new' | Folder | null>(null)
   const [deletingFolder, setDeletingFolder] = useState<Folder | null>(null)
   const [folderBusy, setFolderBusy] = useState(false)
+  const runFolderReorder = useFolderReorderGuard(accountId)
   const [folderError, setFolderError] = useState('')
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   /* 行の詳細パネル。URL に ?field=<id> を残す。 */
@@ -242,24 +244,26 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     }
   }
 
-  const moveFolderOrder = async (index: number, direction: -1 | 1) => {
+  const moveFolderOrder = (index: number, direction: -1 | 1) => runFolderReorder(async (stillCurrent) => {
     const target = folders[index]
     const neighbor = folders[index + direction]
     if (!target || !neighbor || folderBusy) return
     setFolderBusy(true)
     setFolderError('')
     try {
-      const result = await api.folders.swapOrder(target.id, neighbor.id)
+      const result = await api.folders.swapOrder(target.id, neighbor.id, accountId ?? null)
       if (!result.success) throw new Error(result.error)
+      if (!stillCurrent()) return
       await loadFolders()
     } catch (reason) {
+      if (!stillCurrent()) return
       const failure = describeFolderFailure(reason, 'reorder')
       if (failure.kind === 'conflict' || failure.kind === 'missing') await loadFolders()
-      setFolderError(failure.message)
+      if (stillCurrent()) setFolderError(failure.message)
     } finally {
       setFolderBusy(false)
     }
-  }
+  })
 
   const removeFolder = async () => {
     if (!deletingFolder || folderBusy) return
@@ -267,7 +271,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     setFolderBusy(true)
     setFolderError('')
     try {
-      const res = await api.folders.delete(targetId)
+      const res = await api.folders.delete(targetId, accountId ?? undefined)
       if (!res.success) throw new Error(res.error)
       setDeletingFolder(null)
       if (folderFilter === targetId) setFolderFilter('')
