@@ -1,4 +1,4 @@
-- [友だち追加と統括のフォルダの色の修正履歴](release-log/unreleased/0000-kenta-folder-color.md)
+- [友だち追加と統括のフォルダの色の修正履歴](release-log/unreleased/671-kenta-folder-color.md)
 - [削除中の回数券・月謝の利用停止](release-log/unreleased/621-kenta-c8-tickets-1221.md)
 - [フォルダの並べ替えと失敗理由の記録](release-log/unreleased/667-kenta-folder-reorder.md)
 - [数の帯と一覧の間隔をそろえる修正履歴](release-log/unreleased/657-kenta-kpi-band-gap.md)
