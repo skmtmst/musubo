@@ -1,6 +1,6 @@
 
 
 
-export function prefixed(label: string, options: Array<{ value: string; label: string }>) {
-  return options.map((option) => ({ value: option.value, label: `${label}：${option.label}` }))
+export function prefixed<T extends { value: string; label: string }>(label: string, options: T[]): T[] {
+  return options.map((option) => ({ ...option, label: `${label}：${option.label}` }))
 }

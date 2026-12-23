@@ -272,6 +272,12 @@ a.way:hover {
   min-width: 0;
 }
 
+.colorPreviewRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
 .ruleRow {
   display: flex;
   align-items: center;
