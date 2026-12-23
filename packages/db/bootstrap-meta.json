@@ -720,7 +720,8 @@
     "832_restaurant_scope_items.sql",
     "833_restaurant_reservation_staff_memo.sql",
     "834_restaurant_waitlist_unassigned_capacity.sql",
-    "836_bound_folder_trigger_depth.sql"
+    "836_bound_folder_trigger_depth.sql",
+    "839_folder_color_d1_compatibility.sql"
   ],
-  "migrationCount": 721
+  "migrationCount": 722
 }

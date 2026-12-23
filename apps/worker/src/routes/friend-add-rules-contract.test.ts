@@ -383,7 +383,7 @@ describe('friend-add rule data contracts', () => {
     expect(testDb.raw.prepare('SELECT name,color FROM folders WHERE id=?').get(id))
       .toEqual({ name: '店頭', color: '#16a34a' });
     expect(testDb.raw.prepare('SELECT name,color FROM friend_add_rule_folders WHERE id=?').get(id))
-      .toEqual({ name: '店頭', color: '#16a34a' });
+      .toEqual({ name: '店頭', color: null });
     expect(testDb.raw.prepare("SELECT folder_id,folder_name,lock_version FROM friend_add_rules WHERE id='rule-1'").get())
       .toEqual({ folder_id: id, folder_name: '店頭', lock_version: before.lock_version + 1 });
   });
