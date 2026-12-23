@@ -562,6 +562,23 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       expect(orderRow()).toMatchObject({ status: 'cooking', version: 4 });
     });
 
+    it('記録の後に残りの印を読み直せなかった時は、pendingResult を返さない（「残りなし」とは言わない）', async () => {
+      seedAcceptThenReject();
+      const original = testDb.db.prepare.bind(testDb.db);
+      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+        if (sql.includes('d.requested_at')) throw new Error('read failed');
+        return original(sql);
+      });
+      try {
+        const response = await confirm({ expectedVersion: 1, expectedPendingId: 'new-reject', outcome: 'not_applied' });
+        expect(response.status).toBe(200);
+        const body = await response.json() as Record<string, unknown>;
+        expect(body).toMatchObject({ success: true, order: { version: 2 } });
+        expect('pendingResult' in body).toBe(false);
+      } finally { spy.mockRestore(); }
+      expect(dispatchRows().find((row) => row.id === 'old-accept')).toMatchObject({ status: 'pending' });
+    });
+
     it('「通っていた」はほかの操作の印も閉じるが、「通っていなかった」とは書かず、後の結果で決まったと残す', async () => {
       seedAcceptThenReject();
       const response = await confirm({ expectedVersion: 1, expectedPendingId: 'new-reject', outcome: 'applied' });

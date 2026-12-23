@@ -8,7 +8,7 @@ import { fail } from './restaurant-google.js';
 import { ORDER_STATUS_LABELS, deliveryStore, dispatchFailure, isoOrNull, orderFor } from './restaurant-delivery-common.js';
 import { advanceOrderStatement, pendingIsInProgress, pendingOrderDispatch, settleMarkStatement, usesOrderSendOnce } from './restaurant-delivery-order-send.js';
 import type { DeliveryOrderRow } from './restaurant-delivery-types.js';
-import { pendingResultsFor } from '../services/restaurant-delivery-unconfirmed.js';
+import { pendingResultsFor, type PendingResult } from '../services/restaurant-delivery-unconfirmed.js';
 
 /** 操作ごとの行き先。送信の印に残した操作から、確かめた後の注文の状態を決める。 */
 const ACTION_TARGETS: Partial<Record<DeliveryAction, { to: DeliveryOrderStatus; timeColumn: 'accepted_at' | 'ready_at' | 'handed_over_at' | 'canceled_at' }>> = {
@@ -144,8 +144,12 @@ async function record(
   const status = advance && next ? next.to : order.status;
   const changed = advance || !applied;
   // まだ確かめていない印（別の操作の結果不明）が残っていれば返す。画面は続けてそれを確かめてもらう。
-  const remaining = applied ? null
-    : (await pendingResultsFor(db, store.id, [order.id], now).catch(() => null))?.get(order.id) ?? null;
+  // 通っていた時は同じ batch で全部閉じたので null。読み直しに失敗した時は「無い」と言えないので項目ごと返さない。
+  let remaining: { pendingResult: PendingResult | null } | Record<string, never> = { pendingResult: null };
+  if (!applied) {
+    const found = await pendingResultsFor(db, store.id, [order.id], now).catch(() => null);
+    remaining = found ? { pendingResult: found.get(order.id) ?? null } : {};
+  }
   // 誰が・いつは監査の記録そのものに残る。ここでは確かめた結果と操作だけを足す（お客さまの情報は入れない）。
   auditLog(c, 'restaurant.delivery.order.confirm_result', target, {
     result: 'success',
@@ -162,7 +166,7 @@ async function record(
       version: changed ? order.version + 1 : order.version,
       updatedAt: changed ? isoOrNull(now) : null,
     },
-    pendingResult: remaining,
+    ...remaining,
   });
 }
 
