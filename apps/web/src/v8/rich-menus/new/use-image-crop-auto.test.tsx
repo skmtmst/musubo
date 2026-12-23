@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-/* 元の画像の大きさは URL ごとに決め、描き直しは止めたり進めたりできるようにする。 */
+/* 元の画像の大きさは URL ごとに決め、画像づくりは止めたり進めたりできるようにする。 */
 const images = vi.hoisted(() => ({ sizes: new Map<string, { w: number; h: number }>(), gates: [] as Array<() => void>, hold: false }))
 vi.mock('./image-crop-encode', async (original) => ({
   ...await original<typeof import('./image-crop-encode')>(),
@@ -49,7 +49,7 @@ it('形を変えると、画像のあるタブを全部その形で決め直す'
   expect(commits.every((item) => item.body.startsWith('2500x843:'))).toBe(true)
 })
 
-it('描き直しの途中で画像を外したら、古い描き直しを枠へ入れない', async () => {
+it('画像を作っている途中で外したら、作りかけの画像を枠へ入れない', async () => {
   const { hook, commits } = mount()
   images.hold = true
   let pending!: Promise<void>
