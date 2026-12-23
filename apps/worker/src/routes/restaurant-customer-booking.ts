@@ -1,5 +1,5 @@
 import { prepareRestaurantConfirmation, readRestaurantConfirmationContext } from '../services/restaurant-confirmation-delivery.js';
-import { restaurantFormBookingContact } from '../services/restaurant-form-booking-contact.js';
+import { restaurantFormBookingContact, restaurantFormBookingContactMismatch } from '../services/restaurant-form-booking-contact.js';
 import { timingSpan } from '../lib/server-timing.js';
 import { jstDateOffset } from '@line-crm/shared';
 import { customerAvailabilityDays } from '../services/restaurant-customer-week.js';
@@ -42,6 +42,7 @@ import {
   customerCourse,
   customerBooking,
   validCustomerDetails,
+  customerDetailsProblem,
   customerDetailValue,
   processRestaurantCustomerNotices,
   type CustomerStore,
@@ -332,7 +333,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         b.expectedVersion < 1
       )
         return liffBookingInputError(c, { success: false, error: 'expected_version_required' }, 400, ["expectedVersion"]);
-      if (action === 'confirm' && !validCustomerDetails(b)) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, ["note","customerPhone","customerName","customerBirthday","allergyNote"]);
+      const detailsProblem = action === 'confirm' ? customerDetailsProblem(b) : null;
+      if (detailsProblem) return liffBookingInputError(c, {success:false,error:'invalid_customer_details',message:detailsProblem.message}, 400, [detailsProblem.field]);
       if (action !== 'confirm' && (b.allergies !== undefined || b.customerBirthday !== undefined)) return liffBookingInputError(c, {success:false,error:'invalid_customer_details'}, 400, [b.allergies !== undefined ? 'allergies' : 'customerBirthday']);
       const db = dbFor(c.env);
       const [row,settings]=await Promise.all([db
@@ -683,7 +685,11 @@ restaurantCustomerBooking.post('/api/liff/restaurant/form-booking',inputJsonBoun
  const store=await storeFor(c,self.accountId,picked.storeId);
  if(!store)return liffBookingJson(c, {success:false,error:'not_found'},404);
  const contact=restaurantFormBookingContact(inputs,answers);
- if(!contact)return liffBookingJson(c,{success:false,error:'invalid_booking_answer'},400);
+ if(!contact){
+  /* 同じ基本欄（お名前・電話番号）が複数あり食い違うときは、形の壊れと分けて、直す欄を返す。 */
+  const mismatch=restaurantFormBookingContactMismatch(inputs,answers);
+  return mismatch ? liffBookingInputError(c,{success:false,error:'form_contact_mismatch'},400,[mismatch]) : liffBookingJson(c,{success:false,error:'invalid_booking_answer'},400);
+ }
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(saved.id+':'+block.id));
  const requestId='form_'+Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
  const base=new URL(c.req.url);base.pathname='/api/liff/restaurant/holds';

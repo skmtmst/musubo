@@ -50,13 +50,25 @@ export function customerBooking(r: CustomerReservationRow): RestaurantCustomerBo
     status:r.status, version:r.customer_version, holdExpiresAt:r.hold_expires_at,
     note:r.note, customerPhone:r.customer_phone ? normalizePhone(r.customer_phone) : null, customerName:r.customer_name,allergyNote:r.allergy_note,allergyState:reservationAllergyProjection(r).allergyState,allergenOverlap:reservationAllergyProjection(r).allergenOverlap,...(typeof r.allergies_json === 'string' ? { allergies: reservationAllergyProjection(r).allergies } : {}),seatType:r.seat_type, courseId:r.course_id ?? null, courseName:r.course_name ?? null };
 }
-/** 任意欄はUnicodeの文字数で検査。空欄・nullは保存済みの値を消す。 */
-export function validCustomerDetails(b: {note?: unknown; customerPhone?: unknown;customerName?:unknown;customerBirthday?:unknown;allergyNote?:unknown}): boolean {
-  return (b.note == null || (typeof b.note === 'string' && Array.from(b.note).length <= 200))
-    && (b.customerName == null || (typeof b.customerName === 'string' && Array.from(b.customerName).length <= 100 && !!b.customerName.trim()))
-    && (b.customerBirthday == null || (typeof b.customerBirthday === 'string' && Array.from(b.customerBirthday).length <= 50))
-    && (b.allergyNote == null || (typeof b.allergyNote === 'string' && Array.from(b.allergyNote).length <= 200))
-    && (b.customerPhone == null || (typeof b.customerPhone === 'string' && !phoneProblem(b.customerPhone)));
+type CustomerDetails = {note?: unknown; customerPhone?: unknown;customerName?:unknown;customerBirthday?:unknown;allergyNote?:unknown};
+/** 任意欄はUnicodeの文字数で検査。空欄・nullは保存済みの値を消す。最初に見つけた欄と、お客さまが直せる言葉を返す。 */
+export function customerDetailsProblem(b: CustomerDetails): {field: keyof CustomerDetails; message: string} | null {
+  if (!(b.customerName == null || (typeof b.customerName === 'string' && Array.from(b.customerName).length <= 100 && !!b.customerName.trim())))
+    return { field: 'customerName', message: 'お名前は1〜100文字で入れてください。' };
+  if (!(b.customerPhone == null || typeof b.customerPhone === 'string'))
+    return { field: 'customerPhone', message: '電話番号を確認してください。' };
+  const phone = typeof b.customerPhone === 'string' ? phoneProblem(b.customerPhone) : '';
+  if (phone) return { field: 'customerPhone', message: phone };
+  if (!(b.customerBirthday == null || (typeof b.customerBirthday === 'string' && Array.from(b.customerBirthday).length <= 50)))
+    return { field: 'customerBirthday', message: '生年月日を確認してください。' };
+  if (!(b.allergyNote == null || (typeof b.allergyNote === 'string' && Array.from(b.allergyNote).length <= 200)))
+    return { field: 'allergyNote', message: 'アレルギーは200文字以内で入れてください。' };
+  if (!(b.note == null || (typeof b.note === 'string' && Array.from(b.note).length <= 200)))
+    return { field: 'note', message: 'ご要望は200文字以内で入れてください。' };
+  return null;
+}
+export function validCustomerDetails(b: CustomerDetails): boolean {
+  return customerDetailsProblem(b) === null;
 }
 export const customerDetailValue = (v: string | null | undefined) => v?.trim() || null;
 export type CustomerStore = {

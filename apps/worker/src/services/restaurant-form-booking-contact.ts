@@ -16,3 +16,11 @@ export function restaurantFormBookingContact(inputs:FormInputBlock[],answers:Rec
   }
   return contact;
 }
+
+/** 予約に使えない理由が「同じ基本欄どうしの食い違い」なら、その欄（お名前・電話番号）を返す。 */
+export function restaurantFormBookingContactMismatch(inputs:FormInputBlock[],answers:Record<string,unknown>):'customerName'|'customerPhone'|null {
+  for(const [field,target] of [['name','customerName'],['tel','customerPhone']] as const) {
+    if(restaurantFormBookingContact(inputs.filter(block=>fixedFieldForBlock(block)===field),answers)===null)return target;
+  }
+  return null;
+}

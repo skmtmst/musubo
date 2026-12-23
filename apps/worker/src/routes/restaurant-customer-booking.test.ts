@@ -570,15 +570,16 @@ describe('飲食4：コース・フォーム・系列店',()=>{
   db.raw.exec("INSERT INTO rt_organizations(id,account_id,name) VALUES('foreign-org','a2','別組織'); INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('third','foreign-org','別店','f',NULL)");
   expect(()=>db.raw.exec("INSERT INTO rt_store_group_members(group_id,store_id,referral_enabled) VALUES('group','third',1)")).toThrow('referral_organization_conflict');
  });
- function savedAnswer(withContact=false){
+ function savedAnswer(withContact=false,extra:{blocks?:unknown[];answers?:Record<string,unknown>}={}){
   const layout={version:1,header:[],sections:[{id:'section',blocks:[{id:'seat-block',kind:'input',type:'booking',name:'seat',label:'予約',booking:{kind:'seats',storeId:'store',menuId:''}}]}],options:{}};
   if(withContact) (layout.sections[0].blocks as unknown[]).push(
     {id:'name-block',kind:'input',type:'text',name:'answer_name',label:'お名前',fixedField:'name'},
     {id:'phone-block',kind:'input',type:'text',name:'answer_phone',label:'電話番号',limit:{format:'tel'}},
   );
+  (layout.sections[0].blocks as unknown[]).push(...(extra.blocks??[]));
   db.raw.prepare("INSERT INTO forms(id,name,fields,layout,is_active) VALUES('form','フォーム','[]',?,1)").run(JSON.stringify(layout));
   const version=db.raw.prepare("SELECT current_published_version_id v FROM forms WHERE id='form'").get() as {v:string};
-  db.raw.prepare("INSERT INTO form_submissions(id,form_id,friend_id,data,form_version_id) VALUES('answer','form','f1',?,?)").run(JSON.stringify({seat:{kind:'seats',storeId:'store',guestCount:2,startsAt:start},...(withContact?{answer_name:'回答の本人',answer_phone:'090-0000-0001'}:{})}),version.v);
+  db.raw.prepare("INSERT INTO form_submissions(id,form_id,friend_id,data,form_version_id) VALUES('answer','form','f1',?,?)").run(JSON.stringify({seat:{kind:'seats',storeId:'store',guestCount:2,startsAt:start},...(withContact?{answer_name:'回答の本人',answer_phone:'090-0000-0001'}:{}),...extra.answers}),version.v);
   db.raw.exec(`INSERT INTO form_submit_claims(tenant_id,line_account_id,form_id,friend_id,idempotency_key,request_hash,status,submission_id,owner,created_at,updated_at,expires_at) VALUES('t1','a1','form','f1','submission-key','hash','completed','answer','owner',datetime('now'),datetime('now'),datetime('now','+1 day'))`);
  }
  it('店のフォームが保存済みでも本人の回答から確定し、名前・電話を台帳へ引き継ぐ',async()=>{
@@ -609,6 +610,25 @@ describe('飲食4：コース・フォーム・系列店',()=>{
   expect(await response.json()).toMatchObject({error:'reservation_form_changed'});
   expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE status='confirmed'").get()).toEqual({n:0});
   expect(db.raw.prepare('SELECT COUNT(*) n FROM form_submissions').get()).toEqual({n:1});
+ });
+ it('フォーム予約の電話の形が違えば、電話の欄と直し方だけを返して確定しない',async()=>{
+  savedAnswer(true);
+  db.raw.exec("UPDATE form_submissions SET data=json_set(data,'$.answer_phone','0901') WHERE id='answer'");
+  const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key'});
+  expect(response.status).toBe(400);
+  const body=await response.json() as {code:string;message:string;fields:Record<string,string>};
+  expect(body).toMatchObject({code:'invalid_customer_details',message:'電話番号は0から始まる10〜11桁の数字で入れてください。'});
+  expect(Object.keys(body.fields)).toEqual(['customerPhone']);
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE status='confirmed'").get()).toEqual({n:0});
+ });
+ it('フォームのお名前の欄どうしが食い違えば、形の壊れと分けて名前の欄を返す',async()=>{
+  savedAnswer(true,{blocks:[{id:'name-block-2',kind:'input',type:'text',name:'answer_name_2',label:'ふりがな',fixedField:'name'}],answers:{answer_name_2:'別の名前'}});
+  const response=await request('/api/liff/restaurant/form-booking',{formId:'form',blockId:'seat-block',submissionKey:'submission-key'});
+  expect(response.status).toBe(400);
+  const body=await response.json() as {code:string;fields:Record<string,string>};
+  expect(body.code).toBe('form_contact_mismatch');
+  expect(Object.keys(body.fields)).toEqual(['customerName']);
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations").get()).toEqual({n:0});
  });
  it('保存回答に店の必須連絡先がなければ、フォーム経由でも入力検査を省かない',async()=>{
   savedAnswer();
