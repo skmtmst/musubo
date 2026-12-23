@@ -266,22 +266,27 @@
 .bulkTargets {
   display: flex;
   align-items: center;
+  width: 100%;
+  box-sizing: border-box;
   gap: var(--tpl-af-ops-gap);
   padding: var(--tpl-af-dr-row-pad);
   border-radius: var(--radius-segment);
   background: var(--color-canvas-sunken);
   color: var(--color-ink-secondary);
 }
+.bulkTargets > svg {
+  flex-shrink: 0;
+}
 .bulkTargetsText {
   flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
   color: var(--color-ink);
   font-size: var(--text-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: var(--tpl-row-name-lh);
+  overflow-wrap: anywhere;
 }
 .linkButton {
+  flex-shrink: 0;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -290,6 +295,7 @@
   font-size: var(--text-caption);
   font-weight: 600;
   line-height: normal;
+  white-space: nowrap;
   cursor: pointer;
 }
 .bulkChoices {
@@ -496,7 +502,8 @@
   transform: translateY(-50%);
   pointer-events: none;
 }
-.bulkBody { display: flex; flex-direction: column; width: 100%; }
+:global([data-step-content]):has(> .bulkBody) { width: 100%; min-width: 0; }
+.bulkBody { display: flex; flex-direction: column; width: 100%; min-width: 0; }
 
 /* フォルダを足す窓の注記（一覧・案件の addFolderNote）。作成の手直しで消えたのを戻す。 */
 .stateDesc {

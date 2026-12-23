@@ -71,6 +71,11 @@ export default function BulkOpWizard({
   const shownNames = targets.slice(0, 2).map((target) => target.displayName).join('・')
   const restCount = targets.length - Math.min(targets.length, 2)
 
+  const summaryText =
+    targets.length > 0
+      ? `選択した成果 ${formatNumber(targets.length)} 件：${shownNames}${restCount > 0 ? `ほか${formatNumber(restCount)} 件` : ''}（${moneyNote}）`
+      : 'まとめて操作できる成果がありません'
+
   return (
     <Dialog
       open={open}
@@ -109,10 +114,8 @@ export default function BulkOpWizard({
       ) : null}
       <div className={styles.bulkTargets}>
         <ListChecks size={16} aria-hidden="true" />
-        <span className={styles.bulkTargetsText}>
-          {targets.length > 0
-            ? `選択した成果 ${formatNumber(targets.length)} 件：${shownNames}${restCount > 0 ? `ほか${formatNumber(restCount)} 件` : ''}（${moneyNote}）`
-            : 'まとめて操作できる成果がありません'}
+        <span className={styles.bulkTargetsText} title={summaryText}>
+          {summaryText}
         </span>
         <button type="button" className={styles.linkButton} onClick={onReselect}>選び直す</button>
       </div>
