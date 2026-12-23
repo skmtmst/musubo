@@ -1,3 +1,4 @@
+- [ブロックを解除した人をフォロー中へ戻す修正履歴](release-log/unreleased/pending-kenta-follow-restore-1223.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/pending-kenta-unfollow-replay-1223.md)
 - [読み込み中の表示の位置と幅の修正履歴](release-log/unreleased/673-kenta-loading-width.md)
 - [お知らせの上下のすき間の修正履歴](release-log/unreleased/673-kenta-notice-gap.md)

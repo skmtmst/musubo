@@ -409,6 +409,28 @@ export async function updateFriendFollowStatus(
   return Number(applied.meta?.changes ?? 0) >= 1;
 }
 
+/**
+ * 本人から1対1の受信があった人を、フォロー中へ戻す。
+ *
+ * 最後のブロックより後の受信だけを使い、遅れて届いた古い受信や、
+ * ブロックの時刻を読めない人は戻さない。
+ * 直すのは今の状態だけ。フォローの日時と回数は本物の友だち追加が書くもので、
+ * ここで書くと継続フォローの特典や友だち追加の集計が動いてしまう。
+ */
+export async function restoreFollowFromContact(
+  db: D1Database,
+  input: { lineUserId: string; lineAccountId: string | null; occurredAt: string },
+): Promise<boolean> {
+  const friend = await getFriendByLineUserIdForAccount(db, input.lineUserId, input.lineAccountId);
+  if (!friend || friend.is_following !== 0) return false;
+  const restored = await db.prepare(
+    `UPDATE friends SET is_following = 1, updated_at = ?
+      WHERE id = ? AND ${FRIEND_ACCOUNT_WRITE_SCOPE} AND is_following = 0
+        AND (last_unfollowed_at IS NULL OR COALESCE(julianday(?) > ${followTimeSql('last_unfollowed_at')}, 0))`,
+  ).bind(jstNow(), friend.id, input.lineAccountId, friend.line_account_id === null ? 1 : 0, input.occurredAt).run();
+  return Number(restored.meta?.changes ?? 0) >= 1;
+}
+
 /** Get merged metadata across all friend records sharing the same user_id (UUID). */
 export async function getMergedMetadataByUserId(
   db: D1Database,

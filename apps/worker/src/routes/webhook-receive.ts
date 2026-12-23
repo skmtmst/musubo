@@ -3,12 +3,30 @@ import { logger } from '@line-crm/shared/server';
 import { workflowLineClient } from '../services/workflow-line-client.js';
 
 import { verifySignature, LineClient } from '@line-crm/line-sdk';
-import type { WebhookRequestBody } from '@line-crm/line-sdk';
-import { listLineAccountsWithTenantStatus, toJstString, updateFriendFollowStatus } from '@line-crm/db';
+import type { WebhookEvent, WebhookRequestBody } from '@line-crm/line-sdk';
+import { listLineAccountsWithTenantStatus, restoreFollowFromContact, toJstString, updateFriendFollowStatus } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { processLineWebhookEvents } from '../services/line-webhook-events.js';
 import { MAX_WEBHOOK_BODY_SIZE, ensureFriendFromWebhookUser, handleStoppedTenantEvent, handleNoticeLinkCode, handleEvent } from './webhook-definition.js';
 import type { Context } from 'hono';
+import { logWebhookStepFailure } from './webhook-analytics.js';
+
+/**
+ * 1対1のメッセージとポストバックは、ブロック中の人からは届かない。
+ * 友だち追加の知らせを受け取れなかった人の記録を、ここでフォロー中へ戻す。
+ * グループとルームはブロックしていても発言できるので使わない。
+ */
+async function restoreFollowFromEvent(db: D1Database, event: WebhookEvent, lineAccountId: string): Promise<void> {
+  if ((event.type !== 'message' && event.type !== 'postback') || event.source.type !== 'user' || !event.source.userId) return;
+  try {
+    await restoreFollowFromContact(db, {
+      lineUserId: event.source.userId, lineAccountId, occurredAt: toJstString(new Date(event.timestamp)),
+    });
+  } catch (error) {
+    // 記録を直せなくても受信は続ける。次の受信でもう一度直す。
+    logWebhookStepFailure('follow_restore', error, lineAccountId, event);
+  }
+}
 
 function noticeLineInquiryReply(): string {
   // 通知専用LINEは検証・本番で共用するため、環境別の管理画面URLを案内しない。
@@ -102,6 +120,7 @@ export const post__webhook_1 = async (c: Context<Env>) => {
     lineAccountId: matchedAccountId,
     handle: async (event, execution) => {
       const ownedClient=workflowLineClient(lineClient,execution);
+      await restoreFollowFromEvent(execution.db, event, matchedAccountId);
       if (matchedTenantStatus !== 'active') {
         return handleStoppedTenantEvent(
           execution.mutationDb('stopped_tenant'),

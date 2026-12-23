@@ -14,7 +14,7 @@ export {
 } from './company-settings';
 export {
   getFollowingLineUserIdsByTag, getFriendAddBreakdown, getFriendById, getFriendByLineUserId, getFriendByLineUserIdForAccount, getFriendWithFirstTrackedLinkName,
-  getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
+  getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, restoreFollowFromContact, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
 } from './friends/index';
 export type {
   Friend, FriendWithFirstTrackedLinkName, GetFriendsOptions, UpsertFriendInput,

@@ -534,3 +534,99 @@ describe('送れた記録と、確かめられなかった記録', () => {
       .toEqual({ status: saved, sent: 1, base: savedBase });
   });
 });
+
+describe('ブロックの記録が残った人から1対1の受信があった時', () => {
+  type Row = Record<'is_following' | 'last_unfollowed_at' | 'last_followed_at' | 'first_followed_at' | 'current_follow_started_at' | 'unfollow_count', unknown>;
+  const row = (accountId = 'a') => item.raw.prepare(`SELECT is_following,last_unfollowed_at,last_followed_at,first_followed_at,current_follow_started_at,unfollow_count
+    FROM friends WHERE line_account_id=?`).get(accountId) as Row;
+  const postback = (after = 2000, data = 'menu') => event('postback', 'postback', after, { postback: { data } });
+  const sticker = (after = 2000) => event('message', 'sticker', after, { message: { type: 'sticker', id: 'm2', packageId: '1', stickerId: '1' } });
+  /** 追加 → ブロック（at の時刻）まで進め、あいさつなどの数を0に戻す。 */
+  const blocked = async () => {
+    await post(follow('older', -20_000));
+    await post(event('unfollow', 'block', 0));
+    expect(row().is_following).toBe(0);
+    vi.clearAllMocks();
+    return { row: row(), started: started(), mileage: count('engagement_events') };
+  };
+
+  it.each([
+    ['文字', () => message()], ['スタンプ', () => sticker()], ['ボタン', () => postback()], ['テストのボタン', () => postback(2000, 'sq-test:x')],
+  ] as const)('%sを受けたらフォロー中へ戻し、日時・回数・友だち追加の処理は動かさない', async (_name, value) => {
+    const old = await blocked();
+    await post(value());
+    expect(row()).toEqual({ ...old.row, is_following: 1 });
+    expect(started()).toMatchObject({ ledger: old.started.ledger, scenario: old.started.scenario });
+    expect(JSON.stringify([line.pushMessage.mock.calls, line.replyMessage.mock.calls])).not.toContain('ようこそ');
+    expect(count('engagement_events') - old.mileage).toBeLessThanOrEqual(1);
+    expect(vi.mocked(fireEvent).mock.calls.filter(([, type]) => type === 'friend_add')).toHaveLength(0);
+  });
+  it.each([['前', -1000], ['同じ時刻', 0]] as const)('ブロックより%sの受信が遅れて届いても戻さない', async (_name, after) => {
+    await blocked();
+    await post(message(after));
+    expect(row().is_following).toBe(0);
+  });
+  it('受信の後のブロックを、同じ受信のやり直しで打ち消さない', async () => {
+    await blocked();
+    vi.mocked(fireEvent).mockRejectedValueOnce(new Error('stopped'));
+    await post(message(2000));
+    expect({ following: row().is_following, receipt: receipt('message') }).toEqual({ following: 1, receipt: 'failed' });
+    await post(event('unfollow', 'block-2', 3000));
+    await post(message(2000));
+    expect(row().is_following).toBe(0);
+  });
+  it('読んでから書くまでの間に来たブロックを打ち消さない', async () => {
+    await blocked();
+    await post(message(2000), before(/UPDATE friends SET is_following = 1/, () => post(event('unfollow', 'block-2', 3000))));
+    expect({ following: row().is_following, at: Date.parse(row().last_unfollowed_at as string) - at }).toEqual({ following: 0, at: 3000 });
+  });
+  it.each([
+    ['グループ', { type: 'group', groupId: 'G1', userId: 'U1' }], ['ルーム', { type: 'room', roomId: 'R1', userId: 'U1' }],
+  ] as const)('%sの発言では戻さない', async (_name, source) => {
+    await blocked();
+    await post({ ...message(), source });
+    expect(row().is_following).toBe(0);
+  });
+  it('ほかの店の同じ人の記録は変えない', async () => {
+    await blocked();
+    await liff('b');
+    item.raw.exec("UPDATE friends SET is_following=0,last_unfollowed_at='2026-01-01T00:00:00.000+09:00' WHERE line_account_id='b'");
+    await post(message());
+    expect([row().is_following, row('b').is_following]).toEqual([1, 0]);
+  });
+  it.each([[null, 1], ['2026-01-01 00:00:00', 1], ['読めない時刻', 0]] as const)('ブロックの時刻が「%s」の時は %d になる', async (stamp, following) => {
+    await blocked();
+    item.raw.prepare('UPDATE friends SET last_unfollowed_at=?').run(stamp);
+    await post(message());
+    expect(row().is_following).toBe(following);
+  });
+  it('契約が止まっている店と、通知専用の店でも戻す', async () => {
+    await blocked();
+    item.raw.exec("UPDATE line_accounts SET role='platform_notice' WHERE id='a'");
+    await post(message());
+    expect(row().is_following).toBe(1);
+    await post(event('unfollow', 'block-2', 3000));
+    item.raw.exec("UPDATE line_accounts SET role=NULL WHERE id='a'; UPDATE tenants SET status='suspended'");
+    await post(event('message', 'late', 4000, { message: { type: 'text', id: 'm3', text: 'こんにちは' } }));
+    expect(row().is_following).toBe(1);
+  });
+  it('戻した後に、ブロックより前の古い友だち追加が遅れて届いても、あいさつを送らない', async () => {
+    const old = await blocked();
+    await post(message());
+    await post(follow('late', -10_000));
+    expect(started()).toEqual({ ...old.started, greeting: 0 });
+  });
+  it('戻した後に、本物の友だち追加が遅れて届いたら、今までどおり1回だけ進める', async () => {
+    const old = await blocked();
+    await post(message());
+    await post(follow('back', 1000));
+    expect(started().ledger).toBe(old.started.ledger + 1);
+    expect(Date.parse(row().last_followed_at as string) - at).toBe(1000);
+    expect(row().current_follow_started_at).toBe(row().last_followed_at);
+  });
+  it('記録を直せなくても、受信の処理は続ける', async () => {
+    await blocked();
+    await post(message(), before(/UPDATE friends SET is_following = 1/, () => { throw new Error('D1_ERROR'); }));
+    expect({ receipt: receipt('message'), following: row().is_following }).toEqual({ receipt: 'succeeded', following: 0 });
+  });
+});
