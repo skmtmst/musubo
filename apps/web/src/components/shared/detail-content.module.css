@@ -63,12 +63,10 @@ html:root aside.surface[data-detail-layout='detail'] { padding: 0; }
 .statValue > span { color: var(--color-ink-secondary); font-size: var(--detail-label-size, var(--polish-text-support)); }
 .statMeter { margin-top: var(--space-4); }
 .statAction { margin-top: var(--space-4); }
-.facts { display: flex; flex-direction: column; min-width: 0; margin: 0; }
-.facts > div { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr); align-items: start; gap: var(--space-12); padding-block: var(--space-12); border-bottom: 1px solid var(--color-hairline); }
-.facts dt { display: flex; align-items: center; gap: var(--space-8); min-width: 0; color: var(--color-ink-secondary); font-size: var(--detail-label-size, var(--polish-text-support)); font-weight: var(--font-weight-ui); white-space: nowrap; }
-/* 値は項目名と同じ大きさ。中身がある値は 600、中身が無い値（未設定・なし など）はふつうの太さで薄く（受信箱の右の欄と同じ決まり・12/23 オーナー）。 */
-.facts dd { margin: 0; min-width: 0; color: var(--color-ink); font-size: var(--detail-label-size, var(--polish-text-support)); font-weight: 600; overflow-wrap: anywhere; }
-.facts dd[data-empty-value] { color: var(--color-ink-faint); font-weight: 400; }
+/* 開催の内容などの行も共通の項目（項目名の下に中身）で並べ、ここでは印の並びと空の値の色だけを持つ。 */
+.factLabel { display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
 .factIcon { display: inline-flex; flex: none; color: var(--color-ink-secondary); }
+.factValue { overflow-wrap: anywhere; }
+.factValue[data-empty-value] { color: var(--color-ink-faint); }
 
 }

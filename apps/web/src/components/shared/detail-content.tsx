@@ -109,9 +109,9 @@ export function DetailFacts({ title, rows }: { title: ReactNode; rows: Array<{ i
   const shown = rows.filter(row => row.value !== null && row.value !== undefined && row.value !== false && row.value !== '')
   if (!shown.length) return null
   return <DetailSection title={title}>
-    <dl className={styles.facts} data-detail-facts>{shown.map(row => <div key={row.id} data-detail-fact={row.id}>
-      <dt>{row.icon ? <span className={styles.factIcon} aria-hidden="true">{row.icon}</span> : null}{row.label}</dt>
-      <dd data-empty-value={row.empty ? '' : undefined}>{row.value}</dd>
+    <dl className={styles.fields} data-detail-fields data-detail-facts>{shown.map(row => <div key={row.id} data-detail-fact={row.id}>
+      <dt className={styles.factLabel}>{row.icon ? <span className={styles.factIcon} aria-hidden="true">{row.icon}</span> : null}{row.label}</dt>
+      <dd className={styles.factValue} data-empty-value={row.empty ? '' : undefined}>{row.value}</dd>
     </div>)}</dl>
   </DetailSection>
 }
