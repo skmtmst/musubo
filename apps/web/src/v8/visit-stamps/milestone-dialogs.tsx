@@ -118,7 +118,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy,
             <CheckedField id="vs-legacy-reward" label="使う旧特典" fields={fields} name="reward"><div {...fields.bind('reward')}><SaveErrorField names={['rewardId']}>
               <Select id="vs-legacy-reward" aria-label="使う旧特典" size="full" value={rewardId} error={fields.error('reward') ?? undefined}
                 onChange={(v) => { fields.clear('reward'); setRewardId(v) }}
-                options={usable.map((reward) => ({ value: reward.id, label: `${reward.name}（${reward.stamps}個）` }))} />
+                options={[{ value: '', label: '旧特典を選んでください' }, ...usable.map((reward) => ({ value: reward.id, label: `${reward.name}（${reward.stamps}個）` }))]} />
             </SaveErrorField></div></CheckedField>
             <CheckedField id="vs-legacy-pin" label="店員の暗証番号（4桁）" fields={fields} name="pin"><SaveErrorField names={['pin']}>
               <TextField {...checkedProps(fields, 'pin', 'vs-legacy-pin')} className={styles.pin} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="off" type="password" />

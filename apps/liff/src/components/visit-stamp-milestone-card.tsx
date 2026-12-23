@@ -47,7 +47,6 @@ function RewardGroup({ group, progress, issuedCardId, pick, onPick }: {
 }) {
   const text = groupText(group, progress);
   const open = canPick(group);
-  const choosing = group.rewards.length > 1;
   return (
     <li className="flex flex-col gap-1.5">
       <p className="flex items-center gap-2 text-[13px] leading-5 font-semibold text-ink">
@@ -59,10 +58,9 @@ function RewardGroup({ group, progress, issuedCardId, pick, onPick }: {
           const selected = pick?.issuedCardId === issuedCardId && pick.rewardId === reward.id;
           return (
             <li key={reward.id}>
-              <Button variant={choosing ? 'stamp-choice' : 'stamp-reward'} selected={selected} type="button" disabled={!open}
+              <Button variant="option" selected={selected} unavailable={!open} type="button" disabled={!open}
                 role="radio" aria-checked={selected} onClick={() => onPick({ issuedCardId, rewardId: reward.id })}>
-                <span className="min-w-0 flex-1 truncate text-sm leading-[21px] text-ink">{reward.name}</span>
-                {group.status === 'used' || group.status === 'expired' ? <span className="text-[13px] leading-5 text-liff-sub">{text.note}</span> : null}
+                <span className="min-w-0 flex-1 truncate">{reward.name}</span>
               </Button>
             </li>
           );
@@ -155,8 +153,8 @@ export function MilestonePending({ long, busy, onReload }: { long: boolean; busy
   return (
     <section className="flex flex-col items-center gap-3 px-4 pt-12 pb-6 text-center" aria-live="polite">
       <span className="flex h-18 w-18 items-center justify-center rounded-full bg-liff-off-bg text-liff-sub" aria-hidden="true"><Icon name="info" className="h-9 w-9" /></span>
-      <p className="text-base leading-6 font-semibold text-ink">{MILESTONE_PENDING}</p>
-      {long ? <p className="text-[13px] leading-5 text-liff-sub">{MILESTONE_PENDING_LONG}</p> : null}
+      <p className="text-base leading-6 font-semibold text-balance text-ink">{MILESTONE_PENDING}</p>
+      {long ? <p className="text-[13px] leading-5 text-balance text-liff-sub">{MILESTONE_PENDING_LONG}</p> : null}
       <Button variant="secondary" className="min-h-12" type="button" disabled={busy} onClick={onReload}>もう一度開く</Button>
     </section>
   );
