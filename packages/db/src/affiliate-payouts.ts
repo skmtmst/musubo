@@ -904,7 +904,11 @@ type StatementRow = {
   snapshot_json: string; file_checksum: string | null; expires_at: string | null; created_at: string;
 };
 
-export type AffiliateStatementNotificationStatus = 'sent' | 'failed' | 'unknown';
+export const STATEMENT_NOTICE_PENDING_CODE = 'STATEMENT_NOTICE_PENDING';
+export const STATEMENT_NOTICE_SKIPPED_CODE = 'STATEMENT_NOTICE_SKIPPED';
+export const LINE_STATEMENT_RETRY_KEY_TTL_MS = 86_400_000;
+
+export type AffiliateStatementNotificationStatus = 'sent' | 'failed' | 'unknown' | 'skipped';
 
 export interface AffiliateStatement {
   id: string; lineAccountId: string; affiliateId: string; settlementId: string;
@@ -958,116 +962,167 @@ export async function getAffiliateStatementReplay(
 export async function claimOrGetAffiliateStatement(
   db: D1Database,
   input: {
-    tenantId: string; lineAccountId: string; snapshot: AffiliateStatementSnapshot;
+    tenantId: string; lineAccountId: string; statementId?: string; snapshot: AffiliateStatementSnapshot;
     objectKey: string; idempotencyKey: string; requestFingerprint: string;
     actorId: string; expiresAt: string; now?: string;
+    outboundNotice?: {
+      idempotencyKey: string;
+      resourceId: string;
+      payloadHash: string;
+    };
   },
 ): Promise<ClaimAffiliateStatementResult> {
-  const id = crypto.randomUUID();
+  const id = input.statementId ?? crypto.randomUUID();
   const now = input.now ?? new Date().toISOString();
   const snapshotJson = JSON.stringify(input.snapshot);
-  const inserted = await db.prepare(
-    `INSERT INTO affiliate_statements
-       (id, organization_id, line_account_id, affiliate_id, affiliate_id_history, settlement_id,
-        total_amount_minor, status, version, pdf_object_key, generated_by,
-        expires_at, created_at, idempotency_key, request_fingerprint, snapshot_json, file_checksum)
-     SELECT ?, ?, ?, (SELECT id FROM affiliates WHERE id = ?), ?, ?, ?, 'generated', 1, ?, ?, ?, ?, ?, ?, ?, NULL
-      WHERE NOT EXISTS (
-        SELECT 1 FROM affiliate_statements st
-         WHERE st.organization_id = ?
-           AND st.line_account_id = ?
-           AND st.settlement_id = ?
-           AND COALESCE(st.affiliate_id, st.affiliate_id_history) = ?
-           AND st.status = 'generated'
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM affiliate_statements st2
-         WHERE st2.organization_id = ?
-           AND st2.line_account_id = ?
-           AND st2.idempotency_key = ?
-      )`,
-  ).bind(
-    id, input.tenantId, input.lineAccountId, input.snapshot.affiliateId, input.snapshot.affiliateId,
-    input.snapshot.settlementId, input.snapshot.totalAmount, input.objectKey,
-    input.actorId, input.expiresAt, now, input.idempotencyKey, input.requestFingerprint, snapshotJson,
-    input.tenantId, input.lineAccountId, input.snapshot.settlementId, input.snapshot.affiliateId,
-    input.tenantId, input.lineAccountId, input.idempotencyKey,
-  ).run();
 
-  if (Number(inserted.meta.changes ?? 0) === 1) {
-    return {
-      kind: 'created',
-      statement: {
-        id,
-        lineAccountId: input.lineAccountId,
-        affiliateId: input.snapshot.affiliateId,
-        settlementId: input.snapshot.settlementId,
-        totalAmount: input.snapshot.totalAmount,
-        status: 'generated',
-        version: 1,
-        expiresAt: input.expiresAt,
-        createdAt: now,
-      },
-      requestFingerprint: input.requestFingerprint,
-      objectKey: input.objectKey,
-      fileChecksum: null,
-      generatedBy: input.actorId,
-      snapshotJson,
-    };
-  }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const batchStmts: D1PreparedStatement[] = [
+      db.prepare(
+        `INSERT INTO affiliate_statements
+           (id, organization_id, line_account_id, affiliate_id, affiliate_id_history, settlement_id,
+            total_amount_minor, status, version, pdf_object_key, generated_by,
+            expires_at, created_at, idempotency_key, request_fingerprint, snapshot_json, file_checksum)
+         SELECT ?, ?, ?, (SELECT id FROM affiliates WHERE id = ?), ?, ?, ?, 'generated', 1, ?, ?, ?, ?, ?, ?, ?, NULL
+          WHERE NOT EXISTS (
+            SELECT 1 FROM affiliate_statements st
+             WHERE st.organization_id = ?
+               AND st.line_account_id = ?
+               AND st.settlement_id = ?
+               AND COALESCE(st.affiliate_id, st.affiliate_id_history) = ?
+               AND st.status = 'generated'
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM affiliate_statements st2
+             WHERE st2.organization_id = ?
+               AND st2.line_account_id = ?
+               AND st2.idempotency_key = ?
+          )`,
+      ).bind(
+        id, input.tenantId, input.lineAccountId, input.snapshot.affiliateId, input.snapshot.affiliateId,
+        input.snapshot.settlementId, input.snapshot.totalAmount, input.objectKey,
+        input.actorId, input.expiresAt, now, input.idempotencyKey, input.requestFingerprint, snapshotJson,
+        input.tenantId, input.lineAccountId, input.snapshot.settlementId, input.snapshot.affiliateId,
+        input.tenantId, input.lineAccountId, input.idempotencyKey,
+      ),
+    ];
 
-  const byKey = await getAffiliateStatementReplay(db, {
-    tenantId: input.tenantId,
-    lineAccountId: input.lineAccountId,
-    idempotencyKey: input.idempotencyKey,
-  });
-  if (byKey) {
-    if (byKey.requestFingerprint !== input.requestFingerprint) {
-      return { kind: 'idempotency_conflict' };
+    if (input.outboundNotice) {
+      batchStmts.push(
+        db.prepare(
+          `INSERT INTO outbound_send_requests
+             (idempotency_key, channel, resource_id, payload_hash, line_account_id, status,
+              failure_code, attempt_count, retryable, next_retry_at, last_failed_at,
+              lease_token, lease_expires_at, created_at, updated_at)
+           SELECT ?, 'line', ?, ?, ?, 'failed', ?, 1, 1, NULL, ?, NULL, NULL, ?, ?
+            WHERE EXISTS (SELECT 1 FROM affiliate_statements WHERE id = ?)
+              AND NOT EXISTS (SELECT 1 FROM outbound_send_requests WHERE idempotency_key = ?)`,
+        ).bind(
+          input.outboundNotice.idempotencyKey,
+          input.outboundNotice.resourceId,
+          input.outboundNotice.payloadHash,
+          input.lineAccountId,
+          STATEMENT_NOTICE_PENDING_CODE,
+          now,
+          now,
+          now,
+          id,
+          input.outboundNotice.idempotencyKey,
+        ),
+      );
     }
-    if (byKey.statement.status === 'generated') {
-      return { kind: 'existing', sameKey: true, ...byKey };
+
+    const results = await db.batch(batchStmts);
+    if (Number(results[0]?.meta?.changes ?? 0) === 1) {
+      return {
+        kind: 'created',
+        statement: {
+          id,
+          lineAccountId: input.lineAccountId,
+          affiliateId: input.snapshot.affiliateId,
+          settlementId: input.snapshot.settlementId,
+          totalAmount: input.snapshot.totalAmount,
+          status: 'generated',
+          version: 1,
+          expiresAt: input.expiresAt,
+          createdAt: now,
+        },
+        requestFingerprint: input.requestFingerprint,
+        objectKey: input.objectKey,
+        fileChecksum: null,
+        generatedBy: input.actorId,
+        snapshotJson,
+      };
+    }
+
+    const byKey = await getAffiliateStatementReplay(db, {
+      tenantId: input.tenantId,
+      lineAccountId: input.lineAccountId,
+      idempotencyKey: input.idempotencyKey,
+    });
+    if (byKey) {
+      if (byKey.requestFingerprint !== input.requestFingerprint) {
+        return { kind: 'idempotency_conflict' };
+      }
+      if (byKey.statement.status === 'generated') {
+        return { kind: 'existing', sameKey: true, ...byKey };
+      }
+    }
+
+    const active = await db.prepare(
+      `SELECT * FROM affiliate_statements
+        WHERE organization_id = ?
+          AND line_account_id = ?
+          AND settlement_id = ?
+          AND COALESCE(affiliate_id, affiliate_id_history) = ?
+          AND status = 'generated'
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1`,
+    ).bind(
+      input.tenantId,
+      input.lineAccountId,
+      input.snapshot.settlementId,
+      input.snapshot.affiliateId,
+    ).first<StatementRow>();
+
+    if (active) {
+      return { kind: 'existing', sameKey: false, ...storedAffiliateStatementRecord(active) };
     }
   }
 
-  const active = await db.prepare(
-    `SELECT * FROM affiliate_statements
-      WHERE organization_id = ?
-        AND line_account_id = ?
-        AND settlement_id = ?
-        AND COALESCE(affiliate_id, affiliate_id_history) = ?
-        AND status = 'generated'
-      ORDER BY created_at DESC, id DESC
-      LIMIT 1`,
-  ).bind(
-    input.tenantId,
-    input.lineAccountId,
-    input.snapshot.settlementId,
-    input.snapshot.affiliateId,
-  ).first<StatementRow>();
-
-  if (!active) {
-    throw new Error('affiliate statement claim lost without active record');
-  }
-  return { kind: 'existing', sameKey: false, ...storedAffiliateStatementRecord(active) };
+  throw new Error('affiliate statement claim lost without active record');
 }
 
 export async function confirmAffiliateStatementFile(
   db: D1Database,
   input: { statementId: string; checksum: string },
-): Promise<void> {
-  await db.prepare(
+): Promise<boolean> {
+  const result = await db.prepare(
     `UPDATE affiliate_statements SET file_checksum = ? WHERE id = ? AND status = 'generated'`,
   ).bind(input.checksum, input.statementId).run();
+  return Number(result.meta.changes ?? 0) === 1;
 }
 
 export async function rollbackUnstoredAffiliateStatement(
   db: D1Database,
-  input: { statementId: string },
-): Promise<void> {
-  await db.prepare(
-    `DELETE FROM affiliate_statements WHERE id = ? AND file_checksum IS NULL`,
-  ).bind(input.statementId).run();
+  input: { statementId: string; outboundIdempotencyKey?: string },
+): Promise<boolean> {
+  const stmts: D1PreparedStatement[] = [
+    db.prepare(
+      `DELETE FROM affiliate_statements WHERE id = ? AND file_checksum IS NULL`,
+    ).bind(input.statementId),
+  ];
+  if (input.outboundIdempotencyKey) {
+    stmts.push(
+      db.prepare(
+        `DELETE FROM outbound_send_requests
+          WHERE idempotency_key = ?
+            AND NOT EXISTS (SELECT 1 FROM affiliate_statements WHERE id = ?)`,
+      ).bind(input.outboundIdempotencyKey, input.statementId),
+    );
+  }
+  const results = await db.batch(stmts);
+  return Number(results[0]?.meta?.changes ?? 0) === 1;
 }
 
 export async function createAffiliateStatement(
@@ -1157,7 +1212,7 @@ export interface AffiliateSettlementResume {
 
 export async function getClosedAccountSettlement(
   db: D1Database,
-  input: { tenantId: string; lineAccountId: string; periodFrom: string; periodTo: string },
+  input: { tenantId: string; lineAccountId: string; periodFrom: string; periodTo: string; now?: string },
 ): Promise<AffiliateSettlementResume | null> {
   // 期間文字列の書式は書き込んだ時期で揺れる(JST/UTC)ため、julianday で
   // 同じ時刻範囲かを照合する。
@@ -1205,19 +1260,24 @@ export async function getClosedAccountSettlement(
      SELECT gl.affiliate_id, gl.affiliate_name, gl.affiliate_code, gl.amount, gl.line_count,
             (gl.active_statement_id IS NOT NULL) AS statement_issued,
             gl.bank_profile_registered,
-            (SELECT o.status FROM outbound_send_requests o
-              WHERE o.resource_id = 'affiliate-statement:' || gl.active_statement_id
-              ORDER BY o.updated_at DESC, o.idempotency_key DESC
-              LIMIT 1) AS outbound_status,
-            (SELECT o.retryable FROM outbound_send_requests o
-              WHERE o.resource_id = 'affiliate-statement:' || gl.active_statement_id
-              ORDER BY o.updated_at DESC, o.idempotency_key DESC
-              LIMIT 1) AS outbound_retryable
-       FROM grouped_lines gl`,
+            o.status AS outbound_status,
+            o.failure_code AS outbound_failure_code,
+            o.retryable AS outbound_retryable,
+            o.created_at AS outbound_created_at
+       FROM grouped_lines gl
+       LEFT JOIN outbound_send_requests o
+         ON o.idempotency_key = (
+              SELECT o2.idempotency_key
+                FROM outbound_send_requests o2
+               WHERE o2.resource_id = 'affiliate-statement:' || gl.active_statement_id
+               ORDER BY o2.updated_at DESC, o2.idempotency_key DESC
+               LIMIT 1
+            )`,
   ).bind(input.tenantId, input.lineAccountId, settlement.id).all<{
     affiliate_id: string; affiliate_name: string; affiliate_code: string;
     amount: number; line_count: number; statement_issued: number; bank_profile_registered: number;
-    outbound_status: string | null; outbound_retryable: number | null;
+    outbound_status: string | null; outbound_failure_code: string | null;
+    outbound_retryable: number | null; outbound_created_at: string | null;
   }>();
 
   const batch = await db.prepare(
@@ -1227,6 +1287,8 @@ export async function getClosedAccountSettlement(
   ).bind(input.tenantId, input.lineAccountId, settlement.id).first<{
     id: string; state: string; line_count: number; version: number; total_amount_minor: number;
   }>();
+
+  const nowMs = Date.parse(input.now ?? new Date().toISOString());
 
   return {
     settlementId: settlement.id,
@@ -1239,13 +1301,33 @@ export async function getClosedAccountSettlement(
     periodTo: settlement.period_to,
     affiliates: lines.results.map((line) => {
       const issued = line.statement_issued === 1;
-      const notificationStatus: AffiliateStatementNotificationStatus | undefined = !issued
-        ? undefined
-        : line.outbound_status === 'failed'
-          ? 'failed'
-          : line.outbound_status === 'unknown'
-            ? 'unknown'
-            : 'sent';
+      const createdMs = line.outbound_created_at ? Date.parse(line.outbound_created_at) : NaN;
+      const expiredTemporaryFailure =
+        line.outbound_status === 'failed'
+        && line.outbound_failure_code === 'LINE_TEMPORARILY_UNAVAILABLE'
+        && (!Number.isFinite(createdMs) || nowMs - createdMs >= LINE_STATEMENT_RETRY_KEY_TTL_MS);
+
+      let notificationStatus: AffiliateStatementNotificationStatus | undefined;
+      let notificationRetryable = false;
+      if (issued) {
+        if (line.outbound_status == null || line.outbound_status === 'succeeded') {
+          notificationStatus = 'sent';
+        } else if (
+          line.outbound_status === 'unknown'
+          || line.outbound_status === 'in_progress'
+          || expiredTemporaryFailure
+        ) {
+          notificationStatus = 'unknown';
+        } else if (
+          line.outbound_status === 'failed'
+          && line.outbound_failure_code === STATEMENT_NOTICE_SKIPPED_CODE
+        ) {
+          notificationStatus = 'skipped';
+        } else {
+          notificationStatus = 'failed';
+          notificationRetryable = Number(line.outbound_retryable ?? 0) === 1;
+        }
+      }
       return {
         affiliateId: line.affiliate_id,
         affiliateName: line.affiliate_name,
@@ -1256,8 +1338,7 @@ export async function getClosedAccountSettlement(
         ...(issued
           ? {
               statementNotificationStatus: notificationStatus,
-              statementNotificationRetryable:
-                line.outbound_status === 'failed' && Number(line.outbound_retryable ?? 0) === 1,
+              statementNotificationRetryable: notificationRetryable,
             }
           : {}),
         bankProfileRegistered: line.bank_profile_registered === 1,

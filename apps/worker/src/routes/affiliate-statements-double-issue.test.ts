@@ -585,4 +585,338 @@ describe('POST /api/affiliate-statements 二重発行防止・R2整合性・通�
       expect(pushes).toHaveLength(1);
     }
   });
+
+  it('明細行の作成直後に送信記録を作る前で処理が落ちても sent 扱いにならず、再実行で1通だけLINE送信する', async () => {
+    sqlite.exec(
+      "CREATE TRIGGER abort_checksum BEFORE UPDATE OF file_checksum ON affiliate_statements BEGIN SELECT RAISE(ABORT, 'd1 write interrupted'); END",
+    );
+    const crashed = await postStatement({ idempotencyKey: 'crash-after-claim-0001' });
+    expect(crashed.status).toBe(500);
+    sqlite.exec('DROP TRIGGER abort_checksum');
+
+    expect(pushes).toHaveLength(0);
+    const afterCrash = await getClosedAccountSettlement(db, period);
+    expect(afterCrash?.affiliates[0]).toMatchObject({
+      statementIssued: true,
+      statementNotificationStatus: 'failed',
+      statementNotificationRetryable: true,
+    });
+
+    const retriedSameKey = await postStatement({ idempotencyKey: 'crash-after-claim-0001' });
+    expect(retriedSameKey.status).toBe(200);
+    expect(await retriedSameKey.json()).toMatchObject({
+      success: true,
+      created: false,
+      alreadyIssued: true,
+      notificationAttempted: true,
+      notificationStatus: 'sent',
+      notificationRetryable: false,
+    });
+    expect(pushes).toHaveLength(1);
+
+    const retriedOtherKey = await postStatement({ idempotencyKey: 'crash-after-claim-0002' });
+    expect(retriedOtherKey.status).toBe(200);
+    expect(await retriedOtherKey.json()).toMatchObject({
+      success: true,
+      created: false,
+      alreadyIssued: true,
+      notificationStatus: 'sent',
+    });
+    expect(pushes).toHaveLength(1);
+
+    const afterSend = await getClosedAccountSettlement(db, period);
+    expect(afterSend?.affiliates[0]).toMatchObject({
+      statementIssued: true,
+      statementNotificationStatus: 'sent',
+      statementNotificationRetryable: false,
+    });
+  });
+
+  it('先発のPDF保存中に後発がPDF補完を完了したあと先発の保存が失敗しても、明細1枚とLINE通知1通が保たれる', async () => {
+    let markFirstPutEntered!: () => void;
+    const enteredFirstPut = new Promise<void>((resolve) => {
+      markFirstPutEntered = resolve;
+    });
+    let rejectFirstPut!: (err: Error) => void;
+    const firstPutGate = new Promise<void>((_, reject) => {
+      rejectFirstPut = reject;
+    });
+    let putCount = 0;
+    putInterceptor = async () => {
+      putCount += 1;
+      if (putCount === 1) {
+        markFirstPutEntered();
+        await firstPutGate;
+      }
+    };
+
+    const firstReq = postStatement({ idempotencyKey: 'race-put-fail-a-0001' });
+    await enteredFirstPut;
+
+    const secondRes = await postStatement({ idempotencyKey: 'race-put-ok-b-0002' });
+    expect(secondRes.status).toBe(200);
+    expect(await secondRes.json()).toMatchObject({
+      success: true,
+      created: false,
+      alreadyIssued: true,
+      notificationStatus: 'sent',
+    });
+
+    rejectFirstPut(new Error('R2 first put failed'));
+    const firstRes = await firstReq;
+    expect(firstRes.status).toBe(502);
+
+    const thirdRes = await postStatement({ idempotencyKey: 'race-put-check-c-0003' });
+    expect(thirdRes.status).toBe(200);
+    expect(await thirdRes.json()).toMatchObject({
+      success: true,
+      alreadyIssued: true,
+      notificationStatus: 'sent',
+    });
+
+    const dbCount = sqlite.prepare(`SELECT COUNT(*) AS c FROM affiliate_statements`).get() as { c: number };
+    expect(dbCount.c).toBe(1);
+    expect(pushes).toHaveLength(1);
+    const current = await getClosedAccountSettlement(db, period);
+    expect(current?.affiliates[0]).toMatchObject({
+      statementIssued: true,
+      statementNotificationStatus: 'sent',
+      statementNotificationRetryable: false,
+    });
+  });
+
+  it('先発がPDF保存失敗で行を巻き戻したあとに後発のPDF保存が終わったときは成功を返さず、孤児PDFを片づけて再発行できる状態にする', async () => {
+    let markFirstPutEntered!: () => void;
+    const enteredFirstPut = new Promise<void>((resolve) => {
+      markFirstPutEntered = resolve;
+    });
+    let markSecondPutEntered!: () => void;
+    const enteredSecondPut = new Promise<void>((resolve) => {
+      markSecondPutEntered = resolve;
+    });
+    let rejectFirstPut!: (err: Error) => void;
+    const firstPutGate = new Promise<void>((_, reject) => {
+      rejectFirstPut = reject;
+    });
+    let resolveSecondPut!: () => void;
+    const secondPutGate = new Promise<void>((resolve) => {
+      resolveSecondPut = resolve;
+    });
+    let putCount = 0;
+    putInterceptor = async () => {
+      putCount += 1;
+      if (putCount === 1) {
+        markFirstPutEntered();
+        await firstPutGate;
+      } else if (putCount === 2) {
+        markSecondPutEntered();
+        await secondPutGate;
+      }
+    };
+
+    const firstReq = postStatement({ idempotencyKey: 'vanished-row-a-0001' });
+    await enteredFirstPut;
+    const secondReq = postStatement({ idempotencyKey: 'vanished-row-b-0002' });
+    await enteredSecondPut;
+
+    rejectFirstPut(new Error('R2 first put failed'));
+    const firstRes = await firstReq;
+    expect(firstRes.status).toBe(502);
+
+    resolveSecondPut();
+    const secondRes = await secondReq;
+    expect(secondRes.status).toBe(502);
+    expect(await secondRes.json()).toMatchObject({
+      success: false,
+      code: 'STATEMENT_STORAGE_FAILED',
+    });
+
+    const dbCount = sqlite.prepare(`SELECT COUNT(*) AS c FROM affiliate_statements`).get() as { c: number };
+    expect(dbCount.c).toBe(0);
+    expect(r2Objects.size).toBe(0);
+    expect(pushes).toHaveLength(0);
+    const current = await getClosedAccountSettlement(db, period);
+    expect(current?.affiliates[0]?.statementIssued).toBe(false);
+
+    // 続けて押し直せば正常に1枚作成・1通送信できる
+    putInterceptor = null;
+    const retryRes = await postStatement({ idempotencyKey: 'vanished-row-c-0003' });
+    expect(retryRes.status).toBe(201);
+    expect(r2Objects.size).toBe(1);
+    expect(pushes).toHaveLength(1);
+  });
+
+  it('先発のPDF保存中に後発が押して両方とも保存に成功したときも、明細は1枚・LINE通知は1通のまま保つ', async () => {
+    let markFirstPutEntered!: () => void;
+    const enteredFirstPut = new Promise<void>((resolve) => {
+      markFirstPutEntered = resolve;
+    });
+    let resolveFirstPut!: () => void;
+    const firstPutGate = new Promise<void>((resolve) => {
+      resolveFirstPut = resolve;
+    });
+    let putCount = 0;
+    putInterceptor = async () => {
+      putCount += 1;
+      if (putCount === 1) {
+        markFirstPutEntered();
+        await firstPutGate;
+      }
+    };
+
+    const firstReq = postStatement({ idempotencyKey: 'overlap-ok-a-0001' });
+    await enteredFirstPut;
+
+    const secondRes = await postStatement({ idempotencyKey: 'overlap-ok-b-0002' });
+    expect(secondRes.status).toBe(200);
+    const mid = await getClosedAccountSettlement(db, period);
+    expect(mid?.affiliates[0]).toMatchObject({
+      statementIssued: true,
+      statementNotificationStatus: 'sent',
+      statementNotificationRetryable: false,
+    });
+
+    resolveFirstPut();
+    const firstRes = await firstReq;
+    expect(firstRes.status).toBe(201);
+
+    const dbCount = sqlite.prepare(`SELECT COUNT(*) AS c FROM affiliate_statements`).get() as { c: number };
+    expect(dbCount.c).toBe(1);
+    expect(pushes).toHaveLength(1);
+  });
+
+  it('送信記録が in_progress のまま残っているときは締めの読み直しでも POST と同じく unknown を返す', async () => {
+    const created = await postStatement({ idempotencyKey: 'in-progress-key-0001' });
+    expect(created.status).toBe(201);
+    sqlite.exec(
+      "UPDATE outbound_send_requests SET status = 'in_progress', response_id = NULL, completed_at = NULL, lease_token = 'stuck-lease', lease_expires_at = '2020-01-01T00:00:00.000Z'",
+    );
+
+    const current = await getClosedAccountSettlement(db, period);
+    expect(current?.affiliates[0]).toMatchObject({
+      statementIssued: true,
+      statementNotificationStatus: 'unknown',
+      statementNotificationRetryable: false,
+    });
+
+    const retry = await postStatement({ idempotencyKey: 'in-progress-key-0002' });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({
+      alreadyIssued: true,
+      notificationStatus: 'unknown',
+      notificationRetryable: false,
+    });
+    expect(pushes).toHaveLength(1);
+  });
+
+  it('LINEにつながっていない紹介者は発行時・再送時・締めの読み直しすべてで skipped を返し sent に変えない', async () => {
+    sqlite.exec('UPDATE affiliates SET friend_id = NULL');
+
+    const first = await postStatement({ idempotencyKey: 'unlinked-line-0001' });
+    expect(first.status).toBe(201);
+    expect(await first.json()).toMatchObject({
+      success: true,
+      created: true,
+      alreadyIssued: false,
+      notificationAttempted: false,
+      notificationStatus: 'skipped',
+      notificationRetryable: false,
+    });
+
+    const second = await postStatement({ idempotencyKey: 'unlinked-line-0002' });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({
+      success: true,
+      created: false,
+      alreadyIssued: true,
+      notificationStatus: 'skipped',
+      notificationRetryable: false,
+    });
+
+    const current = await getClosedAccountSettlement(db, period);
+    expect(current?.affiliates[0]).toMatchObject({
+      statementIssued: true,
+      statementNotificationStatus: 'skipped',
+      statementNotificationRetryable: false,
+    });
+    expect(pushes).toHaveLength(0);
+  });
+
+  it('5xx・408 のあと24時間を過ぎた場合は LINE_RETRY_KEY_EXPIRED として unknown に移して再送せず、429 は24時間経過後も再送できる', async () => {
+    let fail500Once = true;
+    pushHandler = async () => {
+      if (fail500Once) {
+        fail500Once = false;
+        throw new LineApiError(500, null);
+      }
+    };
+
+    const first500 = await postStatement({ idempotencyKey: 'expired-500-key-0001' });
+    expect(first500.status).toBe(201);
+    expect(await first500.json()).toMatchObject({
+      notificationStatus: 'failed',
+      notificationRetryable: true,
+    });
+
+    sqlite.exec(
+      "UPDATE outbound_send_requests SET created_at = '2026-01-01T00:00:00.000Z', updated_at = '2026-01-01T00:00:00.000Z', next_retry_at = '2026-01-01T00:01:00.000Z'",
+    );
+
+    const currentAfter24h = await getClosedAccountSettlement(db, period);
+    expect(currentAfter24h?.affiliates[0]).toMatchObject({
+      statementIssued: true,
+      statementNotificationStatus: 'unknown',
+      statementNotificationRetryable: false,
+    });
+
+    const retryAfter24h = await postStatement({ idempotencyKey: 'expired-500-key-0002' });
+    expect(retryAfter24h.status).toBe(200);
+    expect(await retryAfter24h.json()).toMatchObject({
+      alreadyIssued: true,
+      notificationStatus: 'unknown',
+      notificationRetryable: false,
+    });
+    expect(pushes).toHaveLength(0);
+    const savedRow = sqlite
+      .prepare('SELECT status, failure_code, retryable FROM outbound_send_requests')
+      .get() as { status: string; failure_code: string; retryable: number };
+    expect(savedRow).toEqual({
+      status: 'unknown',
+      failure_code: 'LINE_RETRY_KEY_EXPIRED',
+      retryable: 0,
+    });
+
+    // 一方、429（レート制限）はLINE側での受理前エラーなので24時間経過後も再送できる
+    sqlite.exec('DELETE FROM affiliate_statements; DELETE FROM outbound_send_requests;');
+    let fail429Once = true;
+    pushHandler = async () => {
+      if (fail429Once) {
+        fail429Once = false;
+        throw new LineApiError(429, null);
+      }
+    };
+
+    const first429 = await postStatement({ idempotencyKey: 'rate-limit-429-key-0001' });
+    expect(first429.status).toBe(201);
+    sqlite.exec(
+      "UPDATE outbound_send_requests SET created_at = '2026-01-01T00:00:00.000Z', updated_at = '2026-01-01T00:00:00.000Z', next_retry_at = '2026-01-01T00:01:00.000Z'",
+    );
+
+    const current429After24h = await getClosedAccountSettlement(db, period);
+    expect(current429After24h?.affiliates[0]).toMatchObject({
+      statementIssued: true,
+      statementNotificationStatus: 'failed',
+      statementNotificationRetryable: true,
+    });
+
+    const retry429 = await postStatement({ idempotencyKey: 'rate-limit-429-key-0002' });
+    expect(retry429.status).toBe(200);
+    expect(await retry429.json()).toMatchObject({
+      alreadyIssued: true,
+      notificationAttempted: true,
+      notificationStatus: 'sent',
+      notificationRetryable: false,
+    });
+    expect(pushes).toHaveLength(1);
+  });
 });

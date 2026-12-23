@@ -11,6 +11,9 @@ import {
   reserveOutboundSend,
 } from './outbound-idempotency.js';
 import {
+  LINE_STATEMENT_RETRY_KEY_TTL_MS,
+  STATEMENT_NOTICE_PENDING_CODE,
+  STATEMENT_NOTICE_SKIPPED_CODE,
   getAffiliateById,
   getFriendById,
   getLineAccountById,
@@ -76,6 +79,21 @@ export interface StatementNoticeDeliveryResult {
   retried: boolean;
 }
 
+export async function buildAffiliateStatementOutboundMeta(
+  statementId: string,
+  text: string,
+): Promise<{ idempotencyKey: string; resourceId: string; payloadHash: string }> {
+  const [idempotencyKey, payloadHash] = await Promise.all([
+    createOutboundRetryKey('affiliate-statement-notify', statementId),
+    hashOutboundPayload(text),
+  ]);
+  return {
+    idempotencyKey,
+    resourceId: `affiliate-statement:${statementId}`,
+    payloadHash,
+  };
+}
+
 export async function deliverAffiliateStatementNotice(input: {
   db: D1Database;
   env: AffiliateNotifierEnv;
@@ -87,45 +105,115 @@ export async function deliverAffiliateStatementNotice(input: {
   now?: string;
 }): Promise<StatementNoticeDeliveryResult> {
   const now = input.now ?? new Date().toISOString();
-  const key = await createOutboundRetryKey('affiliate-statement-notify', input.statementId);
-  const resourceId = `affiliate-statement:${input.statementId}`;
+  const { idempotencyKey: key, resourceId, payloadHash } =
+    await buildAffiliateStatementOutboundMeta(input.statementId, input.text);
 
-  if (input.mode === 'retry_failed_only') {
-    const existing = await input.db
-      .prepare(
-        `SELECT status, retryable, next_retry_at
-           FROM outbound_send_requests
-          WHERE idempotency_key = ?`,
-      )
-      .bind(key)
-      .first<{ status: string; retryable: number; next_retry_at: string | null }>();
+  const existing = await input.db
+    .prepare(
+      `SELECT status, failure_code, retryable, next_retry_at, created_at
+         FROM outbound_send_requests
+        WHERE idempotency_key = ?`,
+    )
+    .bind(key)
+    .first<{
+      status: string;
+      failure_code: string | null;
+      retryable: number;
+      next_retry_at: string | null;
+      created_at: string;
+    }>();
 
-    if (!existing || existing.status === 'succeeded') {
+  if (!existing) {
+    if (input.mode === 'retry_failed_only') {
+      return { attempted: false, status: 'sent', retryable: false, retried: false };
+    }
+  } else {
+    if (existing.status === 'succeeded') {
       return { attempted: false, status: 'sent', retryable: false, retried: false };
     }
     if (existing.status === 'unknown' || existing.status === 'in_progress') {
       return { attempted: false, status: 'unknown', retryable: false, retried: false };
     }
-    if (
-      existing.status !== 'failed'
-      || existing.retryable !== 1
-      || (existing.next_retry_at != null && existing.next_retry_at > now)
-    ) {
-      return {
-        attempted: false,
-        status: 'failed',
-        retryable: existing.retryable === 1,
-        retried: false,
-      };
+    if (existing.status === 'failed') {
+      if (existing.failure_code === STATEMENT_NOTICE_SKIPPED_CODE) {
+        return { attempted: false, status: 'skipped', retryable: false, retried: false };
+      }
+      if (existing.failure_code === 'LINE_TEMPORARILY_UNAVAILABLE') {
+        const createdMs = Date.parse(existing.created_at);
+        const nowMs = Date.parse(now);
+        if (!Number.isFinite(createdMs) || nowMs - createdMs >= LINE_STATEMENT_RETRY_KEY_TTL_MS) {
+          await input.db
+            .prepare(
+              `UPDATE outbound_send_requests
+                  SET status = 'unknown',
+                      failure_code = 'LINE_RETRY_KEY_EXPIRED',
+                      retryable = 0,
+                      next_retry_at = NULL,
+                      last_failed_at = ?,
+                      updated_at = ?,
+                      lease_token = NULL,
+                      lease_expires_at = NULL
+                WHERE idempotency_key = ?
+                  AND status = 'failed'
+                  AND failure_code = 'LINE_TEMPORARILY_UNAVAILABLE'`,
+            )
+            .bind(now, now, key)
+            .run();
+          return { attempted: false, status: 'unknown', retryable: false, retried: false };
+        }
+      }
+      if (existing.retryable !== 1) {
+        return { attempted: false, status: 'failed', retryable: false, retried: false };
+      }
+      if (
+        input.mode === 'retry_failed_only'
+        && existing.next_retry_at != null
+        && existing.next_retry_at > now
+      ) {
+        return { attempted: false, status: 'failed', retryable: true, retried: false };
+      }
     }
   }
 
   const target = await resolveAffiliatePushTarget(input.db, input.env, input.affiliateId);
   if (!target) {
-    return { attempted: false, status: 'skipped', retryable: false, retried: false };
+    if (!existing || existing.failure_code === STATEMENT_NOTICE_PENDING_CODE) {
+      await input.db
+        .prepare(
+          `INSERT INTO outbound_send_requests
+             (idempotency_key, channel, resource_id, payload_hash, line_account_id, status,
+              failure_code, attempt_count, retryable, next_retry_at, last_failed_at,
+              lease_token, lease_expires_at, created_at, updated_at)
+           VALUES (?, 'line', ?, ?, ?, 'failed', ?, 1, 0, NULL, ?, NULL, NULL, ?, ?)
+           ON CONFLICT(idempotency_key) DO UPDATE
+              SET status = 'failed',
+                  failure_code = excluded.failure_code,
+                  retryable = 0,
+                  next_retry_at = NULL,
+                  last_failed_at = excluded.last_failed_at,
+                  updated_at = excluded.updated_at,
+                  lease_token = NULL,
+                  lease_expires_at = NULL
+            WHERE outbound_send_requests.status = 'failed'
+              AND outbound_send_requests.failure_code = ?`,
+        )
+        .bind(
+          key,
+          resourceId,
+          payloadHash,
+          input.lineAccountId,
+          STATEMENT_NOTICE_SKIPPED_CODE,
+          now,
+          now,
+          now,
+          STATEMENT_NOTICE_PENDING_CODE,
+        )
+        .run();
+      return { attempted: false, status: 'skipped', retryable: false, retried: false };
+    }
+    return { attempted: false, status: 'failed', retryable: false, retried: false };
   }
 
-  const payloadHash = await hashOutboundPayload(input.text);
   const reservation = await reserveOutboundSend(input.db, {
     key,
     channel: 'line',
@@ -151,22 +239,48 @@ export async function deliverAffiliateStatementNotice(input: {
     };
   }
 
-  const retried = reservation.kind === 'retry';
+  const isFirstRealAttempt =
+    reservation.kind === 'acquired'
+    || reservation.previousFailureCode === STATEMENT_NOTICE_PENDING_CODE;
+  if (reservation.kind === 'retry' && reservation.previousFailureCode === STATEMENT_NOTICE_PENDING_CODE) {
+    await input.db
+      .prepare(
+        `UPDATE outbound_send_requests
+            SET created_at = ?, attempt_count = 1
+          WHERE idempotency_key = ? AND status = 'in_progress' AND lease_token = ?`,
+      )
+      .bind(now, key, reservation.leaseToken)
+      .run();
+  }
+
+  const retried = !isFirstRealAttempt;
   const client = new LineClient(target.accessToken);
+  let accepted = false;
   try {
     await client.pushMessage(target.lineUserId, [{ type: 'text', text: input.text }], key);
-    await completeOutboundSendStatement(input.db, {
+    accepted = true;
+    const saved = await completeOutboundSendStatement(input.db, {
       key,
       responseId: key,
       leaseToken: reservation.leaseToken,
       now,
     }).run();
+    if ((saved.meta?.changes ?? 0) !== 1) {
+      throw new Error('statement_notice_completion_not_saved');
+    }
     return { attempted: true, status: 'sent', retryable: false, retried };
   } catch (err) {
     logger.error('affiliate_notifier.notify_affiliate_failed');
-    const classified = classifyLineOutboundFailure(err, now);
+    const classified = accepted
+      ? {
+          status: 'unknown' as const,
+          code: 'LINE_DELIVERY_UNKNOWN',
+          retryable: false,
+          nextRetryAt: null,
+        }
+      : classifyLineOutboundFailure(err, now);
     const hasExplicitRetryAfter =
-      (err as { retryAfter?: unknown } | null)?.retryAfter != null;
+      !accepted && (err as { retryAfter?: unknown } | null)?.retryAfter != null;
     await failOutboundSend(input.db, {
       key,
       leaseToken: reservation.leaseToken,
@@ -175,7 +289,7 @@ export async function deliverAffiliateStatementNotice(input: {
       retryable: classified.retryable,
       nextRetryAt: hasExplicitRetryAfter ? classified.nextRetryAt : null,
       now,
-    });
+    }).catch(() => undefined);
     return {
       attempted: true,
       status: classified.status,

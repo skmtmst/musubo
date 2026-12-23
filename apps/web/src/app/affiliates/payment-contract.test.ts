@@ -55,6 +55,8 @@ vi.mock('@/v8/affiliates/frame', async (orig) => {
   }
 })
 
+const defaultLedgerIssued = vi.hoisted(() => new Set<string>())
+
 vi.mock('@/lib/api', async (orig) => {
   const actual = await orig<typeof import('@/lib/api')>()
   return {
@@ -67,7 +69,14 @@ vi.mock('@/lib/api', async (orig) => {
         paymentSummaries: mocks.paymentSummaries,
         settlementCurrent: mocks.settlementCurrent,
         closeSettlement: mocks.closeSettlement,
-        createStatement: mocks.createStatement,
+        createStatement: async (...args: unknown[]) => {
+          const res = await mocks.createStatement(...args)
+          const input = args[0] as { affiliateId?: string } | undefined
+          if (res && typeof res === 'object' && 'success' in res && (res as { success?: boolean }).success && input?.affiliateId) {
+            defaultLedgerIssued.add(input.affiliateId)
+          }
+          return res
+        },
         createPayoutBatch: mocks.createPayoutBatch,
         payoutStepUp: mocks.payoutStepUp,
         exportPayoutBatch: mocks.exportPayoutBatch,
@@ -109,11 +118,12 @@ const sampleSettlement = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  defaultLedgerIssued.clear()
   mocks.settlementPreview.mockResolvedValue({ success: true, data: sampleSettlement })
   mocks.paymentSummaries.mockResolvedValue({ success: true, data: [] })
   mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
   mocks.closeSettlement.mockImplementation(async () => {
-    mocks.settlementCurrent.mockResolvedValue({
+    mocks.settlementCurrent.mockImplementation(async () => ({
       success: true,
       data: {
         settlementId: 'stl-1',
@@ -126,11 +136,11 @@ beforeEach(() => {
         periodTo: sampleSettlement.periodTo,
         affiliates: sampleSettlement.affiliates.map((item) => ({
           ...item,
-          statementIssued: false,
+          statementIssued: defaultLedgerIssued.has(item.affiliateId),
         })),
         batch: null,
       },
-    })
+    }))
     return {
       success: true,
       data: {

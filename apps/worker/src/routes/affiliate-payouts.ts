@@ -27,7 +27,10 @@ import { auditLog } from '../lib/audit-log.js';
 import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
-import { deliverAffiliateStatementNotice } from '../services/affiliate-notifier.js';
+import {
+  buildAffiliateStatementOutboundMeta,
+  deliverAffiliateStatementNotice,
+} from '../services/affiliate-notifier.js';
 
 export const affiliatePayouts = new Hono<Env>();
 
@@ -388,7 +391,11 @@ async function ensureExistingStatementPdf(
   } catch {
     return false;
   }
-  await confirmAffiliateStatementFile(c.env.DB, { statementId: record.statement.id, checksum });
+  const confirmed = await confirmAffiliateStatementFile(c.env.DB, { statementId: record.statement.id, checksum });
+  if (!confirmed) {
+    await c.env.IMAGES.delete(record.objectKey).catch(() => undefined);
+    return false;
+  }
   return true;
 }
 
@@ -457,12 +464,16 @@ affiliatePayouts.post(
 
     const now = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
+    const candidateStatementId = crypto.randomUUID();
     const candidateObjectKey = `affiliate-statements/${body.lineAccountId}/${randomToken(18)}.pdf`;
+    const candidateNoticeText = statementNoticeMessage(c, snapshot.totalAmount, candidateStatementId);
+    const outboundNotice = await buildAffiliateStatementOutboundMeta(candidateStatementId, candidateNoticeText);
     const staffId = c.get('staff')!.id;
 
     const claim = await claimOrGetAffiliateStatement(c.env.DB, {
       tenantId: tenantId(c),
       lineAccountId: body.lineAccountId,
+      statementId: candidateStatementId,
       snapshot,
       objectKey: candidateObjectKey,
       idempotencyKey: key,
@@ -470,6 +481,7 @@ affiliatePayouts.post(
       actorId: staffId,
       expiresAt,
       now,
+      outboundNotice,
     });
 
     if (claim.kind === 'idempotency_conflict') {
@@ -494,7 +506,7 @@ affiliatePayouts.post(
         data: claim.statement,
         created: false,
         alreadyIssued: true,
-        ...(notice.attempted ? { notificationAttempted: true, notificationRetried: true } : {}),
+        ...(notice.attempted ? { notificationAttempted: true, notificationRetried: notice.retried } : {}),
         notificationStatus: notice.status,
         notificationRetryable: notice.retryable,
       });
@@ -505,10 +517,21 @@ affiliatePayouts.post(
     try {
       await c.env.IMAGES.put(claim.objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
     } catch {
-      await rollbackUnstoredAffiliateStatement(c.env.DB, { statementId: claim.statement.id });
+      await rollbackUnstoredAffiliateStatement(c.env.DB, {
+        statementId: claim.statement.id,
+        outboundIdempotencyKey: outboundNotice.idempotencyKey,
+      });
       return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
     }
-    await confirmAffiliateStatementFile(c.env.DB, { statementId: claim.statement.id, checksum });
+    const confirmed = await confirmAffiliateStatementFile(c.env.DB, { statementId: claim.statement.id, checksum });
+    if (!confirmed) {
+      await c.env.IMAGES.delete(claim.objectKey).catch(() => undefined);
+      await rollbackUnstoredAffiliateStatement(c.env.DB, {
+        statementId: claim.statement.id,
+        outboundIdempotencyKey: outboundNotice.idempotencyKey,
+      }).catch(() => undefined);
+      return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
+    }
 
     const notice = await deliverAffiliateStatementNotice({
       db: c.env.DB,

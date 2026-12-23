@@ -20,7 +20,11 @@ const dbMocks = {
   decryptCredential: vi.fn(),
 };
 const accountAccess = { getVisibleLineAccountScope: vi.fn() };
-const notifier = { notifyAffiliate: vi.fn(), deliverAffiliateStatementNotice: vi.fn() };
+const notifier = {
+  notifyAffiliate: vi.fn(),
+  buildAffiliateStatementOutboundMeta: vi.fn(),
+  deliverAffiliateStatementNotice: vi.fn(),
+};
 
 vi.mock('@line-crm/db', () => dbMocks);
 vi.mock('../services/account-access.js', () => accountAccess);
@@ -32,6 +36,7 @@ const bucket = {
   put: vi.fn(),
   head: vi.fn(),
   get: vi.fn(),
+  delete: vi.fn(),
 };
 const env = {
   DB: {} as D1Database,
@@ -100,6 +105,7 @@ beforeEach(() => {
   bucket.put.mockResolvedValue(undefined);
   bucket.head.mockResolvedValue({ customMetadata: { exportedByStaffId: 'staff-1' } });
   bucket.get.mockResolvedValue({ body: 'csv' });
+  bucket.delete.mockResolvedValue(undefined);
   dbMocks.getAffiliateStatementReplay.mockResolvedValue(null);
   dbMocks.prepareAffiliateStatement.mockResolvedValue({
     settlementId: 'settlement-1', settlementVersion: 1, affiliateId: 'affiliate-1',
@@ -115,12 +121,17 @@ beforeEach(() => {
     generatedBy: 'staff-1',
     snapshotJson: '{}',
   }));
-  dbMocks.confirmAffiliateStatementFile.mockResolvedValue(undefined);
-  dbMocks.rollbackUnstoredAffiliateStatement.mockResolvedValue(undefined);
+  dbMocks.confirmAffiliateStatementFile.mockResolvedValue(true);
+  dbMocks.rollbackUnstoredAffiliateStatement.mockResolvedValue(true);
   dbMocks.createAffiliateStatement.mockResolvedValue({
     id: 'statement-1', affiliateId: 'affiliate-1', settlementId: 'settlement-1', version: 1,
   });
   notifier.notifyAffiliate.mockResolvedValue(undefined);
+  notifier.buildAffiliateStatementOutboundMeta.mockImplementation(async (id: string) => ({
+    idempotencyKey: `outbound-${id}`,
+    resourceId: `affiliate-statement:${id}`,
+    payloadHash: 'payload-hash',
+  }));
   notifier.deliverAffiliateStatementNotice.mockImplementation(async (input: { mode: 'initial' | 'retry_failed_only' }) => ({
     attempted: input.mode === 'initial',
     status: 'sent',

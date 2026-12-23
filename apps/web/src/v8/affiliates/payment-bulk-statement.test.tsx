@@ -40,6 +40,10 @@ vi.mock('@/components/shared/toast', async (importOriginal) => {
   }
 })
 
+const defaultLedgerIssued = vi.hoisted(
+  () => new Map<string, { status: 'sent' | 'failed' | 'unknown' | 'skipped'; retryable: boolean }>(),
+)
+
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
@@ -52,7 +56,28 @@ vi.mock('@/lib/api', async (importOriginal) => {
         paymentSummaries: (...args: unknown[]) => mocks.paymentSummaries(...args),
         settlementCurrent: (...args: unknown[]) => mocks.settlementCurrent(...args),
         closeSettlement: (...args: unknown[]) => mocks.closeSettlement(...args),
-        createStatement: (...args: unknown[]) => mocks.createStatement(...args),
+        createStatement: async (...args: unknown[]) => {
+          const res = await mocks.createStatement(...args)
+          const input = args[0] as { affiliateId?: string } | undefined
+          if (
+            res
+            && typeof res === 'object'
+            && 'success' in res
+            && (res as { success?: boolean }).success
+            && input?.affiliateId
+          ) {
+            const typed = res as {
+              notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
+              notificationRetryable?: boolean
+            }
+            const status = typed.notificationStatus ?? 'sent'
+            defaultLedgerIssued.set(input.affiliateId, {
+              status,
+              retryable: status === 'failed' && typed.notificationRetryable === true,
+            })
+          }
+          return res
+        },
       },
     },
   }
@@ -153,11 +178,29 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     window.history.replaceState(null, '', '/affiliates?tab=payment')
     mocks.accountId = 'acc-1'
     vi.clearAllMocks()
+    defaultLedgerIssued.clear()
     mocks.settlementPreview.mockResolvedValue({ success: true, data: THREE_AFFILIATES_PREVIEW })
     mocks.paymentSummaries.mockResolvedValue({ success: true, data: [] })
     mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
     mocks.closeSettlement.mockImplementation(async () => {
-      mocks.settlementCurrent.mockResolvedValue({ success: true, data: makeClosedLedger() })
+      mocks.settlementCurrent.mockImplementation(async () => ({
+        success: true,
+        data: makeClosedLedger({
+          affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item) => {
+            const issued = defaultLedgerIssued.get(item.affiliateId)
+            return {
+              ...item,
+              statementIssued: Boolean(issued),
+              ...(issued
+                ? {
+                    statementNotificationStatus: issued.status,
+                    statementNotificationRetryable: issued.retryable,
+                  }
+                : {}),
+            }
+          }),
+        }),
+      }))
       return {
         success: true,
         data: {
@@ -824,5 +867,178 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
       'aff-2',
       'aff-3',
     ])
+  })
+
+  it('LINEにつながっていない人（skipped）を「LINE通知を依頼しました」と誤表示せず、知らせていない事と名前を画面に残す', async () => {
+    mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => ({
+      success: true,
+      data: { id: `st-${input.affiliateId}` },
+      created: true,
+      alreadyIssued: false,
+      notificationAttempted: input.affiliateId !== 'aff-3',
+      notificationStatus: input.affiliateId === 'aff-3' ? 'skipped' : 'sent',
+      notificationRetryable: false,
+    }))
+
+    const view = render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+    mocks.notifyToast.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+    // 3人全員へ通知したかのようなメッセージを出さない
+    const toastMessages = mocks.notifyToast.mock.calls.map((c) => String(c[0]))
+    expect(toastMessages).not.toContain('3 人分の支払明細を発行し、LINE通知を依頼しました。')
+    expect(toastMessages.some((msg) => msg.includes('LINEにつながっていない'))).toBe(true)
+
+    // 誰に知らせていないかが画面に残る（再送不要なので再送ボタンは出さない）
+    expect(await screen.findByText(/鈴木一郎：LINEにつながっていないため知らせていません/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'LINEの知らせだけ送り直す' })).toBeNull()
+
+    // 画面を開き直してもサーバーが skipped を返せば同じ案内が残る
+    view.unmount()
+    mocks.settlementCurrent.mockResolvedValue({
+      success: true,
+      data: makeClosedLedger({
+        affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item) => ({
+          ...item,
+          statementIssued: true,
+          statementNotificationStatus: item.affiliateId === 'aff-3' ? 'skipped' : 'sent',
+          statementNotificationRetryable: false,
+        })),
+      }),
+    })
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    expect(await screen.findByText(/鈴木一郎：LINEにつながっていないため知らせていません/)).toBeTruthy()
+  })
+
+  it('LINEの知らせの送り直しが通信切れになったときは無言で終わらず、失敗の知らせと理由を画面に出す', async () => {
+    mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => ({
+      success: true,
+      data: { id: `st-${input.affiliateId}` },
+      created: true,
+      alreadyIssued: false,
+      notificationAttempted: true,
+      notificationStatus: 'failed',
+      notificationRetryable: true,
+    }))
+
+    render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '支払明細を発行する' }))
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+
+    const resendBtn = await screen.findByRole('button', { name: 'LINEの知らせだけ送り直す' })
+    mocks.notifyToast.mockClear()
+    mocks.createStatement.mockRejectedValue(new TypeError('Failed to fetch'))
+    fireEvent.click(resendBtn)
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(6))
+    await waitFor(() => {
+      expect(mocks.notifyToast).toHaveBeenCalledWith(
+        expect.stringContaining('LINEの知らせの送り直しに失敗しました'),
+        expect.objectContaining({ tone: 'error' }),
+      )
+    })
+    expect(document.body.textContent).toContain('LINEの知らせの送り直しに失敗しました')
+    expect(document.body.textContent).toContain('山田太郎')
+  })
+
+  it('別の担当者がLINEの知らせを再送したあと締めを再読込したら、画面の古い未達記憶よりサーバーの最新値（sent）を優先し、未発行に戻った明細は対象に戻す', async () => {
+    mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => ({
+      success: true,
+      data: { id: `st-${input.affiliateId}` },
+      created: true,
+      alreadyIssued: false,
+      notificationAttempted: true,
+      notificationStatus: 'failed',
+      notificationRetryable: true,
+    }))
+
+    const view = render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    await closePeriodOnTheSpot()
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '支払明細を発行する' }))
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+    await screen.findByRole('button', { name: 'LINEの知らせだけ送り直す' })
+
+    // 別店へ切り替えて戻った時点で、サーバーでは aff-1・aff-2 が通知済み、aff-3 は明細未発行（取り消し）に変わっていた場合
+    mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
+    view.rerender(<Shell accountId="acc-2" accountName="二号店LINE" />)
+    await waitFor(() => expect(screen.queryByText('締めました')).toBeNull())
+
+    mocks.settlementCurrent.mockResolvedValue({
+      success: true,
+      data: makeClosedLedger({
+        affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item) => ({
+          ...item,
+          statementIssued: item.affiliateId !== 'aff-3',
+          statementNotificationStatus: item.affiliateId !== 'aff-3' ? 'sent' : undefined,
+          statementNotificationRetryable: false,
+        })),
+      }),
+    })
+    view.rerender(<Shell accountId="acc-1" accountName="本店LINE" />)
+
+    // aff-1・aff-2 の未達帯は消え、未発行になった aff-3（残り1人）が再び発行対象に戻る
+    const remainingBtn = await screen.findByRole('button', { name: '支払明細をまとめて出す（残り 1 人）' })
+    expect((remainingBtn as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText(/LINEの知らせが届いていません/)).toBeNull()
+    expect(screen.queryByText(/LINEの知らせの送達を確認できていません/)).toBeNull()
+    expect(screen.queryByText(/山田太郎：/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'LINEの知らせだけ送り直す' })).toBeNull()
+  })
+
+  it('LINEの知らせの送り直し中に店を切り替えたときも、完了時に元の店名つきの消えない知らせを出す', async () => {
+    mocks.settlementCurrent.mockResolvedValue({
+      success: true,
+      data: makeClosedLedger({
+        affiliates: THREE_AFFILIATES_PREVIEW.affiliates.map((item) => ({
+          ...item,
+          statementIssued: true,
+          statementNotificationStatus: item.affiliateId === 'aff-2' ? 'failed' : 'sent',
+          statementNotificationRetryable: item.affiliateId === 'aff-2',
+        })),
+      }),
+    })
+
+    let releaseResend!: () => void
+    const resendGate = new Promise<void>((resolve) => {
+      releaseResend = resolve
+    })
+    mocks.createStatement.mockImplementation(async () => {
+      await resendGate
+      return {
+        success: true,
+        data: { id: 'st-aff-2' },
+        created: false,
+        alreadyIssued: true,
+        notificationAttempted: true,
+        notificationRetried: true,
+        notificationStatus: 'sent',
+        notificationRetryable: false,
+      }
+    })
+
+    const view = render(<Shell accountId="acc-1" accountName="本店LINE" />)
+    const resendBtn = await screen.findByRole('button', { name: 'LINEの知らせだけ送り直す' })
+    fireEvent.click(resendBtn)
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(1))
+
+    mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
+    view.rerender(<Shell accountId="acc-2" accountName="二号店LINE" />)
+    await waitFor(() => expect(screen.queryByText('締めました')).toBeNull())
+
+    mocks.notifyToast.mockClear()
+    releaseResend()
+
+    await waitFor(() => expect(mocks.notifyToast).toHaveBeenCalled())
+    const [toastMsg, toastOpts] = mocks.notifyToast.mock.calls[0] as [string, { duration?: number }]
+    expect(toastMsg).toContain('本店LINE')
+    expect(toastOpts?.duration).toBe(0)
   })
 })

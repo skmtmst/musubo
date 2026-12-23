@@ -234,7 +234,7 @@ export type AffiliateSettlementResume = {
     amount: number
     conversionCount: number
     statementIssued: boolean
-    statementNotificationStatus?: 'sent' | 'failed' | 'unknown'
+    statementNotificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
     statementNotificationRetryable?: boolean
     bankProfileRegistered: boolean
   }>
