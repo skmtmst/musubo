@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { VisitStampCard, VisitStampIssuedCard, VisitStampRewardGroup, VisitStampRewardRule, VisitStampWallet } from '@line-crm/shared';
 import { VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
 import Badge from './ui/badge.js';
@@ -5,7 +6,8 @@ import Button from './ui/button/index.js';
 import Icon from './ui/icon.js';
 import stampStyles from '../pages/visit-stamps.module.css';
 import {
-  MILESTONE_FULL_NOTE, MILESTONE_FULL_TITLE, MILESTONE_KEEPS_STAMPS, MILESTONE_LEGACY_NEXT, MILESTONE_PENDING, MILESTONE_PENDING_LONG,
+  MILESTONE_FULL_NOTE, MILESTONE_FULL_TITLE, MILESTONE_KEEPS_STAMPS, MILESTONE_LEGACY_NEXT, MILESTONE_LEGACY_TITLE, MILESTONE_NONE_YET, MILESTONE_PENDING, MILESTONE_PENDING_LONG,
+  MILESTONE_PICK_FIRST, MILESTONE_SHOW, showBarState,
   canPick, expiryText, groupText, isLegacyUnderMilestone, legacyUseNote, nextGroupText, ordinalText, previousUsableCount, progressText,
   usablePreviousCards, type MilestonePick,
 } from '../pages/visit-stamp-milestone.js';
@@ -14,6 +16,11 @@ import {
  * 紙のカードと同じ決まり（案A）のカード本体・マスごとの特典・前のカード・満杯・処理中。
  * 今の来店スタンプの画面と同じ部品とクラスだけで組む。数はサーバーの progress と rewardGroups をそのまま出す。
  */
+
+/** 文を「、」「。」の後でだけ折り返す（語の途中で行を変えない）。 */
+function Phrases({ text }: { text: string }) {
+  return <>{text.split(/(?<=[、。])/).map((part, i) => <span key={i} className="inline-block">{part}</span>)}</>;
+}
 
 /** マス。使った特典のマスも埋まったまま。特典のマスは同じ個数の選択肢を1つにまとめる。 */
 function MilestoneSlots({ progress, slotCount, groups }: { progress: number; slotCount: number; groups: readonly VisitStampRewardGroup[] }) {
@@ -71,12 +78,18 @@ function RewardGroup({ group, progress, issuedCardId, pick, onPick }: {
 }
 
 /** 今のカード。 */
-export function MilestoneCard({ card, wallet, pick, onPick }: {
-  card: VisitStampCard; wallet: VisitStampWallet; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void;
+/**
+ * 今のカード。いま使える特典を先に、その下に前のカードで使える特典（previous）、
+ * いちばん下にまだ使えない特典・使い終えた特典を置く。
+ */
+export function MilestoneCard({ card, wallet, pick, onPick, previous }: {
+  card: VisitStampCard; wallet: VisitStampWallet; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void; previous?: ReactNode;
 }) {
   const progress = wallet.progress ?? 0;
   const slotCount = wallet.slotCount ?? 0;
   const groups = wallet.rewardGroups ?? [];
+  const usableGroups = groups.filter(canPick);
+  const restGroups = groups.filter((group) => !canPick(group));
   const full = wallet.issuedStatus === 'full';
   const next = nextGroupText(groups, progress);
   const ordinal = ordinalText(wallet.ordinal);
@@ -101,13 +114,21 @@ export function MilestoneCard({ card, wallet, pick, onPick }: {
       {full ? (
         <section className="flex flex-col gap-1.5 rounded-2xl bg-liff-ok-bg p-4 outline-[1.5px] outline-liff-primary" aria-label={MILESTONE_FULL_TITLE}>
           <p className="flex items-center gap-2 text-base leading-6 font-semibold text-liff-primary"><Icon name="check" className="h-4 w-4" />{MILESTONE_FULL_TITLE}</p>
-          <p className="text-[13px] leading-5 text-ink">{MILESTONE_FULL_NOTE}</p>
+          <p className="text-[13px] leading-5 text-ink"><Phrases text={MILESTONE_FULL_NOTE} /></p>
         </section>
       ) : null}
+      {usableGroups.length > 0 ? (
+        <ul className="flex flex-col gap-3" aria-label="使える特典">
+          {usableGroups.map((group) => <RewardGroup key={group.stamps} group={group} progress={progress} issuedCardId={wallet.issuedCardId ?? ''} pick={pick} onPick={onPick} />)}
+        </ul>
+      ) : null}
+      {previous}
       {next ? <h2 className="text-[15px] leading-[23px] font-semibold text-ink">{next}</h2> : null}
-      <ul className="flex flex-col gap-3" aria-label="特典の一覧">
-        {groups.map((group) => <RewardGroup key={group.stamps} group={group} progress={progress} issuedCardId={wallet.issuedCardId ?? ''} pick={pick} onPick={onPick} />)}
-      </ul>
+      {restGroups.length > 0 ? (
+        <ul className="flex flex-col gap-3" aria-label="まだ使えない特典・使い終えた特典">
+          {restGroups.map((group) => <RewardGroup key={group.stamps} group={group} progress={progress} issuedCardId={wallet.issuedCardId ?? ''} pick={pick} onPick={onPick} />)}
+        </ul>
+      ) : null}
     </>
   );
 }
@@ -143,7 +164,7 @@ export function MilestoneLegacyNotice({ card, wallet, latestRule }: { card: Visi
   return (
     <div className="flex items-start gap-2 rounded-(--liff-radius) bg-liff-note px-3 py-2.5 text-[13px] leading-5 text-ink" role="note">
       <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-liff-sat" />
-      <p className="flex flex-col gap-0.5"><span>{legacyUseNote(card.settings.rewards)}</span><span>{MILESTONE_LEGACY_NEXT}</span></p>
+      <p className="flex flex-col gap-0.5"><span className="font-semibold">{MILESTONE_LEGACY_TITLE}</span><span><Phrases text={legacyUseNote(card.settings.rewards)} /></span><span>{MILESTONE_LEGACY_NEXT}</span></p>
     </div>
   );
 }
@@ -157,5 +178,21 @@ export function MilestonePending({ long, busy, onReload }: { long: boolean; busy
       {long ? <p className="text-[13px] leading-5 text-balance text-liff-sub">{MILESTONE_PENDING_LONG}</p> : null}
       <Button variant="secondary" className="min-h-12" type="button" disabled={busy} onClick={onReload}>もう一度開く</Button>
     </section>
+  );
+}
+
+/** 下の帯の中身。使える特典が無ければボタンを出さず、選んでいなければ理由を添える。 */
+export function MilestoneShowAction({ pick, wallet, previous, busy, onShow }: {
+  pick: MilestonePick | null; wallet: VisitStampWallet; previous: readonly VisitStampIssuedCard[] | undefined; busy: boolean; onShow: () => void;
+}) {
+  const state = showBarState(pick, wallet.rewardGroups ?? [], previous);
+  if (state === 'none') return <p className="text-center text-[13px] leading-5 text-liff-sub">{MILESTONE_NONE_YET}</p>;
+  return (
+    <>
+      {state === 'pick' ? <p id="milestone-show-reason" className="text-center text-[13px] leading-5 text-liff-sub">{MILESTONE_PICK_FIRST}</p> : null}
+      <Button variant="stamp-primary" disabled={state === 'pick' || busy} aria-describedby={state === 'pick' ? 'milestone-show-reason' : undefined} onClick={onShow}>
+        <Icon name="gift" className="h-4 w-4" />{MILESTONE_SHOW}
+      </Button>
+    </>
   );
 }

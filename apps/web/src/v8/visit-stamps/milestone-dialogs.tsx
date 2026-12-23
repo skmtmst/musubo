@@ -9,6 +9,7 @@ import { TextField } from '@/components/shared/text-field'
 import { Field as SharedField, FieldError } from '@/components/shared/form-controls'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { useFormErrors, type FormErrors } from '@/lib/use-form-errors'
+import { requiredInputReason } from '@/lib/required-input-reason'
 import { MILESTONE_REVOKE_CONFIRM } from './milestone'
 import styles from './visit-stamps.module.css'
 
@@ -48,15 +49,16 @@ export function MilestoneRevokeDialog({ open, friendName, currentIssuedCardId, c
   useEffect(() => { if (open) { setPicked(''); fields.reset() } }, [open])
   fields.define('card', '失効させるカード', () => (picked ? null : '失効させるカードを選んでください。'), { required: true })
   return (
-    <Dialog open={open} tone="destructive" title="カードを失効させますか？" description={`${withHonorific(friendName)}のカードを1枚選んでください。${MILESTONE_REVOKE_CONFIRM}。元に戻せません。`}
+    <Dialog open={open} contentLayout="form" tone="destructive" title="カードを失効させますか？" description={`${withHonorific(friendName)}のカードを1枚選んでください。${MILESTONE_REVOKE_CONFIRM}。元に戻せません。`}
       confirmLabel="失効させる" busy={busy} busyLabel="処理中…" error={error} onCancel={() => { if (!busy) onCancel() }}
+      confirmMissingInput={{ reason: requiredInputReason([{ label: '失効させるカード', value: picked, select: true }]), onPress: () => { fields.submit() } }}
       onConfirm={() => { if (fields.submit().length === 0) onRevoke(picked) }}>
       <div className={styles.dialogBody}>
         <CheckedField id="vs-revoke-card" label="失効させるカード" fields={fields} name="card">
           <div {...fields.bind('card')}>
             <RadioCardGroup legend="失効させるカード" invalid={fields.invalid('card')} aria-describedby={fields.invalid('card') ? 'vs-revoke-card-error' : undefined}>
               {cards.map((card) => (
-                <RadioCard key={card.issuedCardId} name="vs-revoke-card" value={card.issuedCardId} checked={picked === card.issuedCardId}
+                <RadioCard key={card.issuedCardId} name="vs-revoke-card" value={card.issuedCardId} checked={picked === card.issuedCardId} invalid={fields.invalid('card')}
                   onChange={() => { fields.clear('card'); setPicked(card.issuedCardId) }}
                   title={`${card.ordinal}枚目のカード${card.issuedCardId === currentIssuedCardId ? '（今のカード）' : ''}　${card.progress} / ${card.slotCount}`}
                   note={revokeCardNote(card)} />
@@ -70,6 +72,12 @@ export function MilestoneRevokeDialog({ open, friendName, currentIssuedCardId, c
 }
 
 export type LegacyCorrectionChoice = 'transfer' | 'use'
+
+/** 理由の例文は、選んだ使い方に合わせる。 */
+export const LEGACY_REASON_EXAMPLE: Record<LegacyCorrectionChoice, string> = {
+  transfer: '例：使用を取り消した分を今のカードへ',
+  use: '例：取り消した旧特典をあらためて使った',
+}
 
 /** 返った分の2つの使い方。どうなるかを1行ずつ。 */
 export function legacyChoiceNotes(count: number): Record<LegacyCorrectionChoice, string> {
@@ -97,8 +105,13 @@ export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy,
   fields.define('pin', '店員の暗証番号', () => (choice !== 'use' || /^\d{4}$/.test(pin) ? null : '暗証番号は4桁の数字で入れてください。'), { required: choice === 'use' })
   fields.define('reason', '理由', () => (reason.trim() ? null : '理由を入れてください。'), { required: true })
   return (
-    <Dialog open={open} title="旧ルールの返却分" description={`${withHonorific(friendName)}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
-      confirmLabel="決める" busy={busy} busyLabel="処理中…" error={error} onCancel={() => { if (!busy) onCancel() }}
+    <Dialog open={open} contentLayout="form" title="旧ルールの返却分" description={`${withHonorific(friendName)}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
+      confirmLabel="決める" busy={busy} busyLabel="処理中…" onCancel={() => { if (!busy) onCancel() }}
+      confirmMissingInput={{ reason: requiredInputReason([
+        { label: '返った分の使い方', value: choice, select: true },
+        ...(choice === 'use' ? [{ label: '使う旧特典', value: rewardId, select: true }, { label: '店員の暗証番号', value: /^\d{4}$/.test(pin) ? pin : '' }] : []),
+        { label: '理由', value: reason.trim() },
+      ]), onPress: () => { fields.submit() } }}
       onConfirm={() => {
         if (fields.submit().length > 0) return
         if (choice === 'transfer') onTransfer({ count, reason: reason.trim() })
@@ -108,8 +121,8 @@ export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy,
         <CheckedField id="vs-legacy-choice" label="返った分の使い方" fields={fields} name="choice">
           <div {...fields.bind('choice')}>
             <RadioCardGroup legend="返った分の使い方" invalid={fields.invalid('choice')} aria-describedby={fields.invalid('choice') ? 'vs-legacy-choice-error' : undefined}>
-              <RadioCard name="vs-legacy-choice" value="transfer" checked={choice === 'transfer'} onChange={() => { fields.clear('choice'); setChoice('transfer') }} title="今のカードへ移す" note={notes.transfer} />
-              <RadioCard name="vs-legacy-choice" value="use" checked={choice === 'use'} onChange={() => { fields.clear('choice'); setChoice('use') }} title="旧特典として使う" note={notes.use} />
+              <RadioCard name="vs-legacy-choice" value="transfer" checked={choice === 'transfer'} invalid={fields.invalid('choice')} onChange={() => { fields.clear('choice'); setChoice('transfer') }} title="今のカードへ移す" note={notes.transfer} />
+              <RadioCard name="vs-legacy-choice" value="use" checked={choice === 'use'} invalid={fields.invalid('choice')} onChange={() => { fields.clear('choice'); setChoice('use') }} title="旧特典として使う" note={notes.use} />
             </RadioCardGroup>
           </div>
         </CheckedField>
@@ -126,8 +139,9 @@ export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy,
           </>
         ) : null}
         <CheckedField id="vs-legacy-reason" label="理由" fields={fields} name="reason"><SaveErrorField names={['reason']}>
-          <TextField {...checkedProps(fields, 'reason', 'vs-legacy-reason')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="例：使用を取り消した分を今のカードへ" />
+          <TextField {...checkedProps(fields, 'reason', 'vs-legacy-reason')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder={LEGACY_REASON_EXAMPLE[choice || 'transfer']} />
         </SaveErrorField></CheckedField>
+        {error ? <FieldError id="vs-legacy-refused">{error}</FieldError> : null}
       </div>
     </Dialog>
   )

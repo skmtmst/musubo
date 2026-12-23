@@ -30,7 +30,7 @@ describe('紙のカードと同じ決まりの表示の言葉', () => {
     expect(rewardGroupText(group(5, 'expired'), 10).note).toBe('期限切れ')
   })
 
-  it('満杯のときだけ、最後の特典か次の押印で新しいカードになると知らせる', () => {
+  it('満杯のときだけ、最後の特典か次のスタンプで新しいカードになると知らせる', () => {
     expect(fullCardText({ issuedStatus: 'full' })).toEqual({ title: 'ゴールしました！', note: MILESTONE_FULL_NOTE })
     expect(fullCardText({ issuedStatus: 'open' })).toBeNull()
     expect(fullCardText(issued('closed', []))).toBeNull()

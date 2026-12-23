@@ -2,17 +2,15 @@
  * 来店スタンプ（紙のカードと同じ決まり・rewardRule='milestone'）の表示の言葉。
  * 数の計算はしない。サーバーが返す progress・rewardGroups・状態を言葉にするだけ（画面で使用個数を引かない）。
  */
-import type { VisitStampIssuedCard, VisitStampOperationStatus, VisitStampRewardGroup, VisitStampWallet } from '@line-crm/shared'
+import type { VisitStampIssuedCard, VisitStampIssuedCardPage, VisitStampOperationStatus, VisitStampRewardGroup, VisitStampWallet } from '@line-crm/shared'
 
 export const MILESTONE_KEEPS_STAMPS = '特典を使ってもスタンプは減りません'
 export const MILESTONE_FULL_TITLE = 'ゴールしました！'
-export const MILESTONE_FULL_NOTE = '最後の特典を使うか、次の押印から新しいカードになります'
-export const MILESTONE_LEGACY_NOTE = 'このカードは今の決まりで最後まで使えます。次のカードから新しい決まりになります'
+export const MILESTONE_FULL_NOTE = '最後の特典を使うか、次にスタンプが付くと、新しいカードになります'
+export const MILESTONE_LEGACY_NOTE = 'このカードは、このまま最後まで使えます。次のカードから新しい決まりになります。'
 export const MILESTONE_REVERSE_NOTE = '来店の取り消しだけでは、使った特典は使用済みのままです。戻すときは特典の使用を取り消してください'
 export const MILESTONE_RECEIPT_BONUS_NOTE = '受け取りボーナスは、同じ種類のカードで最初の1回だけです'
 export const MILESTONE_PENDING = '処理中です。少し待って、もう一度開いてください'
-/** 店の画面の処理中。同じ操作を［続ける］で進める（別の操作でやり直さない）。 */
-export const MILESTONE_PENDING_STAFF = '処理中です。［続ける］で同じ操作を進めます'
 /** お客さまの画面で何分も処理中が続くとき。続ける操作は店の画面だけ。 */
 export const MILESTONE_PENDING_LONG = '何分たっても変わらないときは、お店の人に声をかけてください'
 /** 失効は1回に1枚。選んだカードの未使用の特典だけが対象。 */
@@ -65,4 +63,23 @@ export function unavailableText(item: NonNullable<VisitStampOperationStatus['una
 /** 処理中（根の操作が終わっていない）。 */
 export function operationText(operation: Pick<VisitStampOperationStatus, 'status'>): string | null {
   return operation.status === 'pending' ? MILESTONE_PENDING : null
+}
+
+/** 前のカードを最後まで読む（1回20枚）。今のカードは入れない。同じ続きの印が2度返ったら止める。 */
+export async function loadAllPreviousCards(readPage: (cursor: string | null) => Promise<VisitStampIssuedCardPage>, currentIssuedCardId?: string): Promise<VisitStampIssuedCard[]> {
+  const cards: VisitStampIssuedCard[] = []
+  const seen = new Set<string>()
+  let cursor: string | null = null
+  for (;;) {
+    const page = await readPage(cursor)
+    cards.push(...page.items.filter((card) => card.issuedCardId !== currentIssuedCardId))
+    if (!page.nextCursor || seen.has(page.nextCursor)) return cards
+    seen.add(page.nextCursor)
+    cursor = page.nextCursor
+  }
+}
+
+/** 店の画面の「前のカード」の欄。読めなかったとき（null）だけ数を出さない。 */
+export function previousCardsText(cards: readonly VisitStampIssuedCard[] | null): string {
+  return cards === null ? '数を確認できません' : `使える特典 ${previousUsableCount(cards)}件`
 }

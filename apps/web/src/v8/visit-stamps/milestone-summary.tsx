@@ -1,55 +1,81 @@
 'use client'
-import type { VisitStampOperationStatus, VisitStampWallet } from '@line-crm/shared'
+import type { VisitStampIssuedCard, VisitStampOperationStatus, VisitStampWallet } from '@line-crm/shared'
 import { withHonorific } from '@line-crm/shared'
 import Button from '@/components/shared/button'
-import Notice from '@/components/shared/notice'
+import Notice, { NoticeStack } from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
-import { MILESTONE_FULL_NOTE, MILESTONE_FULL_TITLE, MILESTONE_KEEPS_STAMPS, MILESTONE_PENDING_STAFF, issuedCardLine, previousUsableCount, rewardGroupText } from './milestone'
+import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
+import { RowActions } from '@/components/shared/row-actions'
+import TruncatedText from '@/components/shared/truncated-text'
+import { MILESTONE_FULL_NOTE, MILESTONE_FULL_TITLE, issuedCardLine, previousCardsText, rewardGroupText } from './milestone'
 import styles from './visit-stamps.module.css'
 
 /*
- * 店で手入力で友だちを選んだときの、案Aの「今のカード」。
- * 「山田さん　2枚目　3 / 20」と、マスごとの特典の状態・前のカードで使える特典・満杯・処理中を出す。
- * 数はサーバーの progress・rewardGroups をそのまま使う。失効は［カードを失効させる］から1枚ずつ選ぶ。
+ * 店で手入力の欄の、案Aの「今のカード」。記録の表と同じ表・列の幅・行末の「…」で並べる。
+ * 列：誰に・カード（2枚目　3 / 20）・特典の状態・前のカード（最後まで読んだ数）・操作。
+ * 数はサーバーの progress・rewardGroups をそのまま使う。失効は「…」の中から1枚ずつ選ぶ。
  */
 
 const GROUP_TONE = { unreached: 'neutral', available: 'success', selected: 'info', used: 'neutral', expired: 'warning' } as const
 
-export function MilestoneSummary({ friendName, wallet, canManage, onRevoke }: {
-  friendName: string; wallet: VisitStampWallet; canManage: boolean; onRevoke: () => void
-}) {
-  const line = issuedCardLine({ ordinal: wallet.ordinal, progress: wallet.progress, slotCount: wallet.slotCount })
-  const previous = previousUsableCount(wallet.previousCards)
-  const progress = wallet.progress ?? 0
-  return (
-    <div className={styles.currentCard} data-milestone-summary>
-      <span>{`${withHonorific(friendName)}　${line ?? '今のカード'}`}</span>
-      {(wallet.rewardGroups ?? []).map((group) => {
-        const text = rewardGroupText(group, progress)
-        return <StatusBadge key={group.stamps} size="compact" tone={GROUP_TONE[group.status]} title={`${text.title}：${text.note}`}>{`${text.title}　${text.note}`}</StatusBadge>
-      })}
-      {previous > 0 || wallet.hasMorePreviousCards ? <span>{`前のカードで使える特典 ${previous}件${wallet.hasMorePreviousCards ? '以上' : ''}`}</span> : null}
-      {canManage ? <Button variant="text" textTone="danger" size="compact" onClick={onRevoke}>カードを失効させる</Button> : null}
-      <span className="sr-only">{MILESTONE_KEEPS_STAMPS}</span>
-    </div>
-  )
+export type MilestoneSummaryRow = {
+  friendId: string
+  friendName: string
+  wallet: VisitStampWallet
+  /** 最後まで読んだ前のカード。読めなかったときは null。 */
+  previousCards: readonly VisitStampIssuedCard[] | null
 }
 
-/** 満杯の帯。満杯でなければ出さない。 */
-export function MilestoneFullNotice({ wallet }: { wallet: Pick<VisitStampWallet, 'issuedStatus'> }) {
-  if (wallet.issuedStatus !== 'full') return null
-  return <Notice tone="success" compact heading={MILESTONE_FULL_TITLE} message={MILESTONE_FULL_NOTE} />
+export function MilestoneSummaryTable({ rows, canManage, onRevoke }: {
+  rows: readonly MilestoneSummaryRow[]; canManage: boolean; onRevoke: (friendId: string) => void
+}) {
+  return <DataTable className={styles.historyTable} columnSizing="controls" data-design="visit-stamp-milestone" label="今のカード">
+    <thead><TableHeadRow>
+      <Th className={styles.colFriend}>誰に</Th>
+      <Th className={styles.colWhen}>カード</Th>
+      <Th grow>特典</Th>
+      <Th className={styles.colActor}>前のカード</Th>
+      <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
+    </TableHeadRow></thead>
+    <tbody>{rows.map((row) => {
+      const name = withHonorific(row.friendName)
+      const progress = row.wallet.progress ?? 0
+      return <Tr key={row.friendId} data-row-id={row.friendId}>
+        <Td className={styles.colFriend}><TruncatedText className={styles.name} value={name} /></Td>
+        <Td className={styles.colWhen}><TruncatedText className={styles.plain} value={issuedCardLine({ ordinal: row.wallet.ordinal, progress: row.wallet.progress, slotCount: row.wallet.slotCount }) ?? '今のカード'} /></Td>
+        <Td grow>
+          <span className={styles.currentCard}>{(row.wallet.rewardGroups ?? []).map((group) => {
+            const text = rewardGroupText(group, progress)
+            return <StatusBadge key={group.stamps} size="compact" tone={GROUP_TONE[group.status]} title={`${text.title}：${text.note}`}>{`${group.stamps}個　${group.status === 'available' ? '使えます' : text.note}`}</StatusBadge>
+          })}</span>
+        </Td>
+        <Td className={styles.colActor}><TruncatedText className={styles.muted} value={previousCardsText(row.previousCards)} /></Td>
+        <Td className={styles.colMenu}>
+          <RowActions subjectName={`${name}のカード`}
+            destructiveItem={canManage ? { id: 'revoke', label: 'カードを失効させる', onSelect: () => onRevoke(row.friendId) } : undefined} />
+        </Td>
+      </Tr>
+    })}</tbody>
+  </DataTable>
 }
 
-/** 処理中（409 operation_pending）。店の画面は同じ操作を［続ける］で進める。別の操作でやり直さない。 */
-export function MilestonePendingNotice({ operation, busy, onResume }: {
-  operation: Pick<VisitStampOperationStatus, 'status' | 'total' | 'applied'>; busy: boolean; onResume: () => void
+/** 表の下の帯。満杯・処理中を、どの人のことか名前を入れて並べる。間隔は NoticeStack が持つ。 */
+export function MilestoneNotices({ rows, pending, resumingId, onResume }: {
+  rows: readonly MilestoneSummaryRow[]
+  pending: ReadonlyArray<{ friendId: string; operation: Pick<VisitStampOperationStatus, 'id' | 'status' | 'total' | 'applied'> }>
+  resumingId: string | null
+  onResume: (friendId: string, operationId: string) => void
 }) {
-  if (operation.status !== 'pending') return null
-  const total = Math.abs(operation.total)
-  const applied = Math.abs(operation.applied)
-  return (
-    <Notice tone="warn" compact message={`${MILESTONE_PENDING_STAFF}（${applied} / ${total}）`}
-      action={<Button variant="secondary" size="compact" busy={busy} onClick={onResume}>続ける</Button>} />
-  )
+  const name = (friendId: string) => withHonorific(rows.find((row) => row.friendId === friendId)?.friendName ?? '友だち')
+  const full = rows.filter((row) => row.wallet.issuedStatus === 'full')
+  const running = pending.filter((item) => item.operation.status === 'pending')
+  if (full.length === 0 && running.length === 0) return null
+  return <NoticeStack>
+    {full.map((row) => <Notice key={`full-${row.friendId}`} tone="success" compact heading={`${name(row.friendId)}：${MILESTONE_FULL_TITLE}`} message={MILESTONE_FULL_NOTE} />)}
+    {running.map(({ friendId, operation }) => (
+      <Notice key={`pending-${operation.id}`} tone="warn" statusWord={false} compact
+        message={`処理中：${name(friendId)}の操作を進めています（${Math.abs(operation.applied)} / ${Math.abs(operation.total)}）。［続ける］で同じ操作を進めます`}
+        action={<Button variant="secondary" size="compact" busy={resumingId === operation.id} onClick={() => onResume(friendId, operation.id)}>続ける</Button>} />
+    ))}
+  </NoticeStack>
 }

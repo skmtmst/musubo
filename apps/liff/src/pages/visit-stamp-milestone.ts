@@ -6,14 +6,17 @@ import type { VisitStampIssuedCard, VisitStampIssuedCardPage, VisitStampReward, 
 
 export const MILESTONE_KEEPS_STAMPS = '特典を使ってもスタンプは減りません';
 export const MILESTONE_FULL_TITLE = 'ゴールしました！';
-export const MILESTONE_FULL_NOTE = '最後の特典を使うか、次の押印から新しいカードになります';
-export const MILESTONE_LEGACY_NEXT = '次のカードから新しい決まりになります';
+export const MILESTONE_FULL_NOTE = '最後の特典を使うか、次にスタンプが付くと、新しいカードになります';
+export const MILESTONE_LEGACY_TITLE = '前の決まりのカードです';
+export const MILESTONE_LEGACY_NEXT = '次のカードから新しい決まりになります。';
 export const MILESTONE_PENDING = '処理中です。少し待って、もう一度開いてください';
 export const MILESTONE_PENDING_LONG = '何分たっても変わらないときは、お店の人に声をかけてください';
 export const MILESTONE_SHOW = '選んだ特典を店員に見せる';
 export const MILESTONE_USED_TITLE = '特典を使いました';
-/** 処理中が何分も続いたとみなす長さ。過ぎたら店の人へ声をかける案内を足す。 */
-export const MILESTONE_PENDING_LONG_MS = 3 * 60 * 1000;
+/** 処理中が長く続いたとみなす長さ（レジ前で待てる長さ）。過ぎたら店の人へ声をかける案内を足す。 */
+export const MILESTONE_PENDING_LONG_MS = 60 * 1000;
+export const MILESTONE_PICK_FIRST = '使う特典を選んでください';
+export const MILESTONE_NONE_YET = 'スタンプがたまると、ここで使えます';
 
 export type MilestonePick = { issuedCardId: string; rewardId: string };
 
@@ -33,8 +36,8 @@ export function isLegacyUnderMilestone(latestRule: VisitStampRewardRule | undefi
 export function legacyUseNote(rewards: readonly Pick<VisitStampReward, 'stamps'>[]): string {
   const counts = [...new Set(rewards.map((reward) => reward.stamps))];
   return counts.length === 1
-    ? `このカードは現在の決まりで最後まで使えます。特典を使うと${counts[0]}個減ります`
-    : 'このカードは現在の決まりで最後まで使えます。特典を使うと、その特典の個数だけ減ります';
+    ? `このカードは、このまま最後まで使えます。特典を使うと${counts[0]}個減ります。`
+    : 'このカードは、このまま最後まで使えます。特典を使うと、その特典の個数だけ減ります。';
 }
 
 /** 「2枚目のカード」。発行の番号が無いときは null（推し量って出さない）。 */
@@ -117,4 +120,10 @@ export async function loadAllPreviousCards(readPage: (cursor: string | null) => 
     seen.add(page.nextCursor);
     cursor = page.nextCursor;
   }
+}
+
+/** 下の帯の形。使える特典が1つも無ければボタンを出さない。選んでいなければ理由を添えて押せない形。 */
+export function showBarState(pick: MilestonePick | null, currentGroups: readonly VisitStampRewardGroup[], previous: readonly VisitStampIssuedCard[] | undefined): 'none' | 'pick' | 'ready' {
+  if (usableGroupCount(currentGroups) === 0 && previousUsableCount(previous) === 0) return 'none';
+  return pick ? 'ready' : 'pick';
 }

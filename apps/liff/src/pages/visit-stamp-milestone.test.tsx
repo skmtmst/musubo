@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MilestoneCard, MilestoneLegacyNotice, MilestonePending, MilestonePreviousCards } from '../components/visit-stamp-milestone-card';
+import { MilestoneCard, MilestoneLegacyNotice, MilestonePending, MilestonePreviousCards, MilestoneShowAction } from '../components/visit-stamp-milestone-card';
 import { choiceWallet, fullWallet, legacyWallet, previousSampleCard, previousWallet, sampleMilestoneCard } from './visit-stamp-milestone-fixtures';
 import {
-  MILESTONE_FULL_TITLE, MILESTONE_KEEPS_STAMPS, MILESTONE_PENDING, MILESTONE_PENDING_LONG, initialPick, legacyUseNote, loadAllPreviousCards, previousUsableCount, usablePreviousCards,
+  MILESTONE_FULL_TITLE, MILESTONE_KEEPS_STAMPS, MILESTONE_NONE_YET, MILESTONE_PENDING, MILESTONE_PENDING_LONG, MILESTONE_PENDING_LONG_MS, MILESTONE_PICK_FIRST, initialPick, legacyUseNote, loadAllPreviousCards, previousUsableCount, usablePreviousCards,
 } from './visit-stamp-milestone';
 
 afterEach(cleanup);
@@ -94,7 +94,8 @@ describe('前のカード', () => {
 describe('旧ルールの案内と処理中', () => {
   it('種類の今の決まりが案Aで、持っているカードが旧ルールのときだけ出す', () => {
     const { rerender } = render(<MilestoneLegacyNotice card={sampleMilestoneCard} wallet={legacyWallet} latestRule="milestone" />);
-    expect(screen.getByRole('note').textContent).toContain('次のカードから新しい決まりになります');
+    expect(screen.getByRole('note').textContent).toContain('前の決まりのカードです');
+    expect(screen.getByRole('note').textContent).toContain('次のカードから新しい決まりになります。');
     rerender(<MilestoneLegacyNotice card={sampleMilestoneCard} wallet={legacyWallet} latestRule={undefined} />);
     expect(screen.queryByRole('note')).toBeNull();
     rerender(<MilestoneLegacyNotice card={sampleMilestoneCard} wallet={choiceWallet} latestRule="milestone" />);
@@ -102,7 +103,7 @@ describe('旧ルールの案内と処理中', () => {
   });
 
   it('減る個数が1つに決まるときだけ個数を書く', () => {
-    expect(legacyUseNote([{ stamps: 5 }, { stamps: 5 }])).toBe('このカードは現在の決まりで最後まで使えます。特典を使うと5個減ります');
+    expect(legacyUseNote([{ stamps: 5 }, { stamps: 5 }])).toBe('このカードは、このまま最後まで使えます。特典を使うと5個減ります。');
     expect(legacyUseNote([{ stamps: 5 }, { stamps: 10 }])).toContain('その特典の個数だけ減ります');
   });
 
@@ -115,5 +116,43 @@ describe('旧ルールの案内と処理中', () => {
     expect(onReload).toHaveBeenCalled();
     rerender(<MilestonePending long busy={false} onReload={onReload} />);
     expect(screen.getByText(MILESTONE_PENDING_LONG)).toBeTruthy();
+  });
+});
+
+describe('並びと下の帯', () => {
+  it('前のカードの特典は、今のカードのまだ使えない特典より上に出す', () => {
+    render(<MilestoneCard card={sampleMilestoneCard} wallet={previousWallet} pick={null} onPick={() => {}}
+      previous={<MilestonePreviousCards cards={previousWallet.previousCards!} pick={null} onPick={() => {}} />} />);
+    const previous = screen.getByRole('region', { name: '前のカード' });
+    const rest = screen.getByRole('list', { name: 'まだ使えない特典・使い終えた特典' });
+    expect(previous.compareDocumentPosition(rest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('使える特典が1つも無ければボタンを出さず、たまると使えると知らせる', () => {
+    render(<MilestoneShowAction pick={null} wallet={{ ...previousWallet, previousCards: [] }} previous={[]} busy={false} onShow={() => {}} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText(MILESTONE_NONE_YET)).toBeTruthy();
+  });
+
+  it('使える特典があって選んでいなければ、理由を添えて押せない形にする', () => {
+    const onShow = vi.fn();
+    const { rerender } = render(<MilestoneShowAction pick={null} wallet={choiceWallet} previous={[]} busy={false} onShow={onShow} />);
+    const button = screen.getByRole('button', { name: /選んだ特典を店員に見せる/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('aria-describedby')).toBe('milestone-show-reason');
+    expect(screen.getByText(MILESTONE_PICK_FIRST)).toBeTruthy();
+    rerender(<MilestoneShowAction pick={{ issuedCardId: 'issued-2', rewardId: 'r10a' }} wallet={choiceWallet} previous={[]} busy={false} onShow={onShow} />);
+    fireEvent.click(screen.getByRole('button', { name: /選んだ特典を店員に見せる/ }));
+    expect(onShow).toHaveBeenCalled();
+    expect(screen.queryByText(MILESTONE_PICK_FIRST)).toBeNull();
+  });
+
+  it('前のカードにだけ使える特典があるときもボタンを出す', () => {
+    render(<MilestoneShowAction pick={null} wallet={previousWallet} previous={previousWallet.previousCards} busy={false} onShow={() => {}} />);
+    expect(screen.getByRole('button', { name: /選んだ特典を店員に見せる/ })).toBeTruthy();
+  });
+
+  it('店の人への案内は1分で出す', () => {
+    expect(MILESTONE_PENDING_LONG_MS).toBe(60 * 1000);
   });
 });

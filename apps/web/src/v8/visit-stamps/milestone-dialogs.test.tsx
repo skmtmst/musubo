@@ -4,8 +4,8 @@ import React from 'react'
 import { act, cleanup, fireEvent, getDefaultNormalizer, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VisitStampIssuedCard } from '@line-crm/shared'
-import { LegacyCorrectionDialog, MilestoneRevokeDialog, legacyChoiceNotes, revocableCards, revokeCardNote } from './milestone-dialogs'
-import { MilestoneFullNotice, MilestonePendingNotice, MilestoneSummary } from './milestone-summary'
+import { LEGACY_REASON_EXAMPLE, LegacyCorrectionDialog, MilestoneRevokeDialog, legacyChoiceNotes, revocableCards, revokeCardNote } from './milestone-dialogs'
+import { MilestoneNotices, MilestoneSummaryTable } from './milestone-summary'
 import { MILESTONE_REVOKE_CONFIRM } from './milestone'
 
 afterEach(cleanup)
@@ -38,6 +38,8 @@ describe('失効させるカード', () => {
     await frame()
     expect(onRevoke).not.toHaveBeenCalled()
     expect(document.getElementById('vs-revoke-card-error')?.textContent).toBe('失効させるカードを選んでください。')
+    expect(screen.getByText('保存できません。失効させるカードを選んでください。')).toBeTruthy()
+    expect(radios.every((r) => r.getAttribute('aria-invalid') === 'true')).toBe(true)
     fireEvent.click(radios[1]!)
     fireEvent.click(screen.getByRole('button', { name: '失効させる' }))
     await frame()
@@ -88,6 +90,14 @@ describe('旧ルールの返却分', () => {
     expect(document.getElementById('vs-legacy-pin-error')?.textContent).toBe('暗証番号は4桁の数字で入れてください。')
   })
 
+  it('理由の例文は選んだ使い方に合わせる', () => {
+    render(<LegacyCorrectionDialog open friendName="山田" count={5} rewards={rewards} busy={false} onCancel={() => {}} onTransfer={() => {}} onUse={() => {}} />)
+    const reason = document.getElementById('vs-legacy-reason') as HTMLInputElement
+    expect(reason.placeholder).toBe(LEGACY_REASON_EXAMPLE.transfer)
+    fireEvent.click(screen.getByRole('radio', { name: /旧特典として使う/ }))
+    expect(reason.placeholder).toBe(LEGACY_REASON_EXAMPLE.use)
+  })
+
   it('サーバーが断った理由をそのまま出す', () => {
     render(<LegacyCorrectionDialog open friendName="山田" count={5} rewards={rewards} busy={false} error="期限が切れているため移せません" onCancel={() => {}} onTransfer={() => {}} onUse={() => {}} />)
     expect(screen.getByText('期限が切れているため移せません')).toBeTruthy()
@@ -95,28 +105,43 @@ describe('旧ルールの返却分', () => {
 })
 
 describe('店の今のカード', () => {
-  const wallet = { cardId: 'card', friendId: 'f', balance: 3, earnedTotal: 3, expiresAt: null, rewardRule: 'milestone' as const, issuedCardId: 'issued-2', ordinal: 2, progress: 3, slotCount: 20, issuedStatus: 'open' as const, rewardGroups: [group(5, 'unreached')], previousCards: [previous], hasMorePreviousCards: false }
+  const wallet = { cardId: 'card', friendId: 'f', balance: 3, earnedTotal: 3, expiresAt: null, rewardRule: 'milestone' as const, issuedCardId: 'issued-2', ordinal: 2, progress: 3, slotCount: 20, issuedStatus: 'open' as const, rewardGroups: [group(5, 'unreached')], previousCards: [previous], hasMorePreviousCards: true }
+  const rows = [
+    { friendId: 'f1', friendName: '山田', wallet, previousCards: [previous, usedUp] },
+    { friendId: 'f2', friendName: '鈴木', wallet: { ...wallet, issuedStatus: 'full' as const }, previousCards: null },
+  ]
 
-  it('「山田さん　2枚目　3 / 20」と前のカードで使える特典を出し、閲覧のみには失効を出さない', () => {
-    const { rerender } = render(<MilestoneSummary friendName="山田" wallet={wallet} canManage onRevoke={() => {}} />)
-    expect(screen.getByText('山田さん　2枚目　3 / 20', { normalizer: getDefaultNormalizer({ collapseWhitespace: false }) })).toBeTruthy()
-    expect(screen.getByText('前のカードで使える特典 1件')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'カードを失効させる' })).toBeTruthy()
-    rerender(<MilestoneSummary friendName="山田" wallet={wallet} canManage={false} onRevoke={() => {}} />)
-    expect(screen.queryByRole('button', { name: 'カードを失効させる' })).toBeNull()
+  it('人ごとに同じ列で並べ、前のカードは最後まで読んだ数、読めなければ数を出さない', () => {
+    render(<MilestoneSummaryTable rows={rows} canManage onRevoke={() => {}} />)
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['誰に', 'カード', '特典', '前のカード', '操作'])
+    const [, first, second] = screen.getAllByRole('row')
+    expect(first!.textContent).toContain('2枚目　3 / 20')
+    expect(first!.textContent).toContain('使える特典 1件')
+    expect(second!.textContent).toContain('数を確認できません')
+    expect(screen.queryByText(/以上/)).toBeNull()
   })
 
-  it('満杯のときだけゴールの帯、処理中のときだけ［続ける］', () => {
+  it('失効は行の「…」の中にだけ置き、閲覧のみには出さない', async () => {
+    const onRevoke = vi.fn()
+    const { rerender } = render(<MilestoneSummaryTable rows={rows.slice(0, 1)} canManage onRevoke={onRevoke} />)
+    expect(screen.queryByRole('button', { name: 'カードを失効させる' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /操作/ }))
+    await frame()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'カードを失効させる' }))
+    expect(onRevoke).toHaveBeenCalledWith('f1')
+    rerender(<MilestoneSummaryTable rows={rows.slice(0, 1)} canManage={false} onRevoke={onRevoke} />)
+    expect(screen.queryByRole('menuitem', { name: 'カードを失効させる' })).toBeNull()
+  })
+
+  it('満杯と処理中の帯は、どの人のことか名前を入れ、処理中は［続ける］で同じ操作を進める', () => {
     const onResume = vi.fn()
-    const { container, rerender } = render(<MilestoneFullNotice wallet={{ issuedStatus: 'open' }} />)
+    const { container, rerender } = render(<MilestoneNotices rows={rows.slice(0, 1)} pending={[]} resumingId={null} onResume={onResume} />)
     expect(container.innerHTML).toBe('')
-    rerender(<MilestoneFullNotice wallet={{ issuedStatus: 'full' }} />)
-    expect(screen.getByText('ゴールしました！')).toBeTruthy()
-    rerender(<MilestonePendingNotice operation={{ status: 'pending', total: -300, applied: -120 }} busy={false} onResume={onResume} />)
-    expect(screen.getByText(/120 \/ 300/)).toBeTruthy()
+    rerender(<MilestoneNotices rows={rows} pending={[{ friendId: 'f1', operation: { id: 'op1', status: 'pending', total: -300, applied: -120 } }]} resumingId={null} onResume={onResume} />)
+    expect(screen.getByText('鈴木さん：ゴールしました！')).toBeTruthy()
+    expect(screen.getByText(/^処理中：山田さんの操作を進めています（120 \/ 300）/)).toBeTruthy()
+    expect(screen.queryByText(/要確認/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '続ける' }))
-    expect(onResume).toHaveBeenCalled()
-    rerender(<MilestonePendingNotice operation={{ status: 'completed', total: 300, applied: 300 }} busy={false} onResume={onResume} />)
-    expect(screen.queryByRole('button', { name: '続ける' })).toBeNull()
+    expect(onResume).toHaveBeenCalledWith('f1', 'op1')
   })
 })
