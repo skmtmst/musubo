@@ -363,6 +363,8 @@ export function useBookingDetail() {
     if (!detail) return
     setEditMenuId(detail.menuId)
     setEditStaffId(detail.staffId)
+    setEditMenusStatus('loading')
+    setEditStaffStatus('loading')
     setEditDate(jstDate(detail.startsAt, detail.timeZone))
     setEditTime(jstHHMM(detail.startsAt, detail.timeZone))
     setEditPrice(String(detail.price))
