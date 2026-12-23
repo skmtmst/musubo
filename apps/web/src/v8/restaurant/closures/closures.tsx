@@ -19,7 +19,7 @@ import type { RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/she
 import { RowMore } from '@/v8/restaurant/booking-kit/public/parts/index'
 import ClosureDialog, { type ClosureDialogTarget, type ClosureSaved } from './closure-dialog'
 import {
-  KIND_LABEL, addDays, covers, dayShort, dayTitle, kindTone, monthTitle, monthWeeks, overlapping, rangeTitle, regularHolidays,
+  KIND_LABEL, addDays, covers, dayShort, dayTitle, isGoogleUnconnected, kindTone, monthTitle, monthWeeks, overlapping, rangeTitle, regularHolidays,
   scopeText, shiftMonth, statusLine, tablesText, tasksFor, timeText, upcoming,
 } from './format'
 import styles from './closures.module.css'
@@ -59,11 +59,6 @@ function deleteMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === 'version_conflict') return 'ほかの人が先に変えました。読み直したので、もう一度確かめてください。'
   if (error instanceof ApiError && error.status === 403) return permissionDeniedMessage('store')
   return withPermissionFailure(error, describeSaveFailure(error), 'store')
-}
-
-function isGoogleUnconnected(error: unknown): boolean {
-  return error instanceof ApiError
-    && (error.code === 'not_connected' || error.code === 'connection_not_found' || error.status === 404)
 }
 
 export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoogle, dialog, onDialog, onOpenManualHours }: {
