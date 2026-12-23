@@ -694,29 +694,31 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
 
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" title="中身" />
-              <div {...fields.bind('content')}><MessageBody>
-                <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId ?? hqInterpolation?.accountId ?? null} surface={hqInterpolation?.surface ?? 'template'} interpolation={hqInterpolation?.interpolation} controls={host && !editorAccountId && !hqInterpolation ? <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} disabled={busy || !canMutate} onInsert={token => {
-                  if (busy || !canMutateRef.current) return
-                  const field = contentRef.current, start = field?.selectionStart ?? messageContent.length, end = field?.selectionEnd ?? start
-                  updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
-                  requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
-                }} /> : undefined} disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : hqInterpolation && !hqInterpolation.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined}
-                  id="te-content"
-                  ref={contentRef}
-                  aria-invalid={fields.invalid('content') || undefined}
-                  aria-describedby={fields.invalid('content') ? 'te-content-error' : undefined}
-                  aria-label={messageType === 'text' ? '本文' : 'メッセージ内容'}
-                  aria-required="true"
-                  editorSize={messageType === 'flex' ? 'code' : 'message'}
-                  data-kind={messageType}
-                  value={messageContent}
-                  onValueChange={(next) => updateDraft({ messageContent: next })}
-                  tokenNames={tokenNames}
-                  placeholder={messageType === 'flex' ? '{"type":"bubble", …}' : '例：いつもご利用ありがとうございます。今月のおすすめをお知らせします。'}
-                /></SaveErrorField>
-                {hqInterpolation && messageType !== 'flex' ? <HqInterpolationIssues value={messageContent} /> : null}
-              </MessageBody></div>
-              <FieldError id="te-content-error">{fields.error('content')}</FieldError>
+              <Field label={messageType === 'text' ? '本文' : 'メッセージ内容'} htmlFor="te-content" requirement={fields.requirement('content')}>
+                <div {...fields.bind('content')}><MessageBody>
+                  <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId ?? hqInterpolation?.accountId ?? null} surface={hqInterpolation?.surface ?? 'template'} interpolation={hqInterpolation?.interpolation} controls={host && !editorAccountId && !hqInterpolation ? <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} disabled={busy || !canMutate} onInsert={token => {
+                    if (busy || !canMutateRef.current) return
+                    const field = contentRef.current, start = field?.selectionStart ?? messageContent.length, end = field?.selectionEnd ?? start
+                    updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
+                    requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
+                  }} /> : undefined} disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : hqInterpolation && !hqInterpolation.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined}
+                    id="te-content"
+                    ref={contentRef}
+                    aria-invalid={fields.invalid('content') || undefined}
+                    aria-describedby={fields.invalid('content') ? 'te-content-error' : undefined}
+                    aria-label={messageType === 'text' ? '本文' : 'メッセージ内容'}
+                    aria-required="true"
+                    editorSize={messageType === 'flex' ? 'code' : 'message'}
+                    data-kind={messageType}
+                    value={messageContent}
+                    onValueChange={(next) => updateDraft({ messageContent: next })}
+                    tokenNames={tokenNames}
+                    placeholder={messageType === 'flex' ? '{"type":"bubble", …}' : '例：いつもご利用ありがとうございます。今月のおすすめをお知らせします。'}
+                  /></SaveErrorField>
+                  {hqInterpolation && messageType !== 'flex' ? <HqInterpolationIssues value={messageContent} /> : null}
+                </MessageBody></div>
+                <FieldError id="te-content-error">{fields.error('content')}</FieldError>
+              </Field>
               {messageType === 'flex' && flexError && messageContent.trim() && !fields.invalid('content') ? (
                 <Notice tone="danger" >{flexError}このままでは保存できません。</Notice>
               ) : null}

@@ -27,7 +27,6 @@ import {
   basicsBaseSummary,
   basicsFromDraft,
   basicsToDraft,
-  reminderTemplatesV8,
   ReminderBasicsFormV8,
   type BasicsValue,
   type ReminderTemplateV8,
@@ -52,7 +51,8 @@ export default function NewReminderV8() {
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const [previewOpen, setPreviewOpen] = useState(false)
   const [value, setValue] = useState<BasicsValue>(EMPTY_BASICS)
-  const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null)
+  const [appliedTemplate, setAppliedTemplate] = useState<ReminderTemplateV8 | null>(null)
+  const appliedTemplateId = appliedTemplate?.id ?? null
   const [pendingTemplate, setPendingTemplate] = useState<ReminderTemplateV8 | null>(null)
   const [pendingFieldMatch, setPendingFieldMatch] = useState<string | null>(null)
   const [dateFields, setDateFields] = useState<FriendField[]>([])
@@ -148,13 +148,14 @@ export default function NewReminderV8() {
     setSavedId(null)
     setSavedDraft(null)
     setSavedFingerprint(null)
+    setAppliedTemplate(null)
+    setPendingTemplate(null)
+    setPendingFieldMatch(null)
     setSaving('idle')
     setError('')
     saveConflict.clear()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccountId])
-
-  const appliedTemplate = reminderTemplatesV8.find((template) => template.id === appliedTemplateId) ?? null
 
   function requestTemplate(template: ReminderTemplateV8) {
     const hasInputsToReplace =
@@ -167,7 +168,7 @@ export default function NewReminderV8() {
   }
 
   function applyTemplate(template: ReminderTemplateV8) {
-    setAppliedTemplateId(template.id)
+    setAppliedTemplate(template)
     setValue((current) => ({
       ...current,
       triggerType: template.triggerType,
@@ -180,7 +181,7 @@ export default function NewReminderV8() {
 
   // 起点カードを手で変更したら、ひな形の適用を解除する。
   function handleChange(next: BasicsValue) {
-    if (appliedTemplate && appliedTemplate.triggerType !== next.triggerType) setAppliedTemplateId(null)
+    if (appliedTemplate && appliedTemplate.triggerType !== next.triggerType) setAppliedTemplate(null)
     if (next.triggerType !== 'friend_field') setPendingFieldMatch(null)
     setValue(next)
   }

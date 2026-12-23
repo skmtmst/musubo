@@ -457,7 +457,8 @@ export async function validateReferences(
    * それ以外（テスト・公開前確認・公開）は従来どおり必須とし、
    * 公開はテスト成功が鍵のため未完成のまま公開できない。
    */
-  const skipsScenario = friendKind === 'returning' && definition.returningMode === 'none';
+  const hasInlineText = definition.messageType === 'text' && definition.messageText.trim().length > 0;
+  const skipsScenario = (friendKind === 'returning' && definition.returningMode === 'none') || hasInlineText;
   if (!definition.scenarioId && !skipsScenario && !options?.allowIncomplete) {
     push(friendKind, '実際に配信するシナリオを決めてください。');
   }

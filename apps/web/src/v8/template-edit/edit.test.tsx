@@ -361,7 +361,7 @@ describe('V8 メッセージを作る・編集', () => {
 
   it('差し込む「名前」を押すと本文へ {{name}} が入り、数が増える', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
     fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
     await flush()
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('{{name}}')
@@ -1238,4 +1238,12 @@ it('新規メッセージでアカウントを替えたら選んだフォルダ�
   await flush()
   expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false)
   expect(screen.getByRole('button', { name: 'フォルダ' }).textContent).not.toContain('夏')
+})
+
+it('メッセージの本文欄に必須の印が表示される', async () => {
+  await mount()
+  const bodyLabel = host.querySelector('label[for="te-content"]')
+  expect(bodyLabel).not.toBeNull()
+  expect(bodyLabel?.textContent).toContain('本文')
+  expect(bodyLabel?.parentElement?.querySelector('[data-required-badge]')?.textContent).toBe('必須')
 })

@@ -225,7 +225,7 @@ describe('V8 タグの通し：作る→付ける→外す', () => {
     renderNode(<NewTagPage />)
     await flush()
 
-    const nameInput = host.querySelector('input[placeholder="例：定期購入者"]') as HTMLInputElement
+    const nameInput = screen.getByLabelText('タグ名') as HTMLInputElement
     expect(nameInput, 'タグ名の入力が見つかりません').toBeTruthy()
     await act(async () => { setInputValue(nameInput, '流れの型2') })
     fireEvent.click(screen.getByRole('button', { name: 'タグを作る' }))
@@ -276,7 +276,7 @@ describe('V8 友だち情報の欄の通し：作る→値を書く', () => {
     renderNode(<NewFieldPage />)
     await flush()
 
-    const nameInput = host.querySelector('input[placeholder="例：愛犬のお名前"]') as HTMLInputElement
+    const nameInput = screen.getByLabelText('項目名') as HTMLInputElement
     expect(nameInput, '項目名の入力が見つかりません').toBeTruthy()
     await act(async () => { setInputValue(nameInput, '流れの項目') })
     expect(host.querySelector('input[placeholder="pet_name"]'), '作るときは差し込みの名前を入れない').toBeNull()
@@ -289,7 +289,7 @@ describe('V8 友だち情報の欄の通し：作る→値を書く', () => {
   it('種類の「時刻」を押して選べ、既定値は HH:MM のときだけ時刻の種類で作る', async () => {
     renderNode(<NewFieldPage />)
     await flush()
-    await act(async () => { setInputValue(host.querySelector('input[placeholder="例：愛犬のお名前"]') as HTMLInputElement, '来店時刻') })
+    await act(async () => { setInputValue(screen.getByLabelText('項目名') as HTMLInputElement, '来店時刻') })
     fireEvent.click(screen.getByRole('button', { name: 'ほかの種類を見る' }))
     const chip = screen.getByRole('radio', { name: /時刻/ }) as HTMLInputElement
     expect(chip.disabled).toBe(false)

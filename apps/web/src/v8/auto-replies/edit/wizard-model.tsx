@@ -220,7 +220,7 @@ export const STARTER_TEMPLATES: Array<{
   {
     key: 'off-hours',
     name: '営業時間外の自動返信',
-    lines: ['毎日 21:00〜09:00 に受信', 'テキストで返す', '＋担当者へ知らせる'],
+    lines: ['毎日 21:00〜09:00 に受信', 'テキストで返す'],
     apply: (form) => ({
       ...form,
       ruleName: '営業時間外の自動返信',
@@ -230,7 +230,7 @@ export const STARTER_TEMPLATES: Array<{
       activeUntil: '09:00',
       mode: 'inline-text',
       responseContent: form.responseContent || '営業時間外のため、翌営業日に担当者からご連絡します。',
-      actions: [{key:newActionKey(),actionType:'notify_staff',config:{notificationRuleId:'',notificationRuleVersion:0,message:'営業時間外のお問い合わせがありました。受信箱を確認してください。'},onFailure:'continue'}],
+      actions: [],
     }),
   },
   {
