@@ -22,11 +22,11 @@ describe('0時をまたぐ営業の判定', () => {
     expect(opensPastMidnight(week(from, to), '2026-10-31')).toBe(expected)
   })
   it('その曜日だけを見て、休みと未登録は「またがない」にする', () => {
-    // 2026-10-31 は土曜
+    // 渡す日は土曜（weekday 6）
     expect(opensPastMidnight([{ weekday: 5, periods: [{ opensAt: '17:00', closesAt: '03:00' }] }, { weekday: 6, periods: [] }], '2026-10-31')).toBe(false)
     expect(opensPastMidnight(null, '2026-10-31')).toBe(false)
   })
-  it('前の日から続く予約や取り消した予約は、その日が夜通しの理由にしない', () => {
+  it('前の日から続く予約と取消の予約だけでは、夜通しの日と見なさない', () => {
     expect(hasBookingPastMidnight([row('a', '2026-10-31T23:00', '2026-11-01T01:00')], '2026-10-31')).toBe(true)
     expect(hasBookingPastMidnight([row('a', '2026-10-30T23:00', '2026-10-31T01:00')], '2026-10-31')).toBe(false)
     expect(hasBookingPastMidnight([row('a', '2026-10-31T23:00', '2026-11-01T01:00', { status: 'cancelled' })], '2026-10-31')).toBe(false)

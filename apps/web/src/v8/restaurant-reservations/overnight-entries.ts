@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { seatBoardEntry, type ReservationBoardEntry, type RestaurantOpeningHours } from '@line-crm/shared'
 import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
-import { INACTIVE_STATUSES } from '@/v8/restaurant/reservations/public/format/index'
+import { INACTIVE_STATUSES, toYmd } from '@/v8/restaurant/reservations/public/format/index'
 
 const DAY_MS = 86_400_000
 /** 翌日のこの時刻より前に始まる予約を、前の日の夜の続きとして扱う。 */
 const DAWN_MS = 6 * 3_600_000
 const dayStart = (date: string) => Date.parse(`${date}T00:00:00+09:00`)
-const nextDate = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10)
+const nextDate = (date: string) => toYmd(new Date(dayStart(date) + DAY_MS))
 
 /** その曜日の営業が0時をまたぐか。終わりが始まり以下なら日をまたぐ（共有の営業時間の決まりと同じ）。0時ちょうどに閉まる店はまたがない。 */
 export function opensPastMidnight(hours: RestaurantOpeningHours['hours'] | undefined, date: string): boolean {
