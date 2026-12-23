@@ -43,7 +43,7 @@ const USAGE_KIND_LABELS: Record<string, string> = {
   ec_notification: 'EC通知',
   ec_auto_line_rule: 'ECの自動LINE',
   member_rank: '会員ランクのお知らせ',
-  reminder: 'リマインダー',
+  reminder: 'リマインダ',
   style_starter_set: 'スタイルのひな形',
   ai_answer: 'AI応答',
   customer_notification: 'お客さまへの通知',
