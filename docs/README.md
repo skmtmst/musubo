@@ -2292,3 +2292,4 @@
 - [お客さまのLINE飲食店予約で自分の空いたら知らせるを確認・解除できるようにした反映履歴](release-log/unreleased/663-kenta-my-waitlist.md) — 反映履歴、確認 2026-12-22。
 
 - [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。
+- [成果の失敗通知の修正履歴](release-log/unreleased/670-kenta-notice-dup-1223.md) — 反映履歴、確認 2026-12-23。

@@ -12,6 +12,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { limitD1Patterns } from '../test-utils/d1-pattern-limit.js';
 import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 
@@ -272,6 +273,124 @@ describe('N-212 承認確定時の案件動作', () => {
     expect(count(`SELECT COUNT(*) AS n FROM notifications WHERE event_type='affiliate_offer_action_failed'`)).toBe(3);
     await patch('ev-tag-b', { status: 'approved', expectedStatus: 'approved' });
     expect(count(`SELECT COUNT(*) AS n FROM notifications WHERE event_type='affiliate_offer_action_failed'`)).toBe(3);
+  });
+
+  function seedBrokenTag(n: number, tagId = `tag-gone-${n}`, account = 'acc-1') {
+    seedOffer(`off-n${n}`, account, { tagId });
+    seedLink(`REF-N${n}`, `off-n${n}`);
+    // 本番の成果 ID は UUID。短い ID では、長い模様を断られる不具合が出ない。
+    const eventId = `33333333-3333-4333-8333-33333333333${n}`;
+    seedEvent(eventId, `REF-N${n}`);
+    return eventId;
+  }
+  const notices = () => sqlite.raw.prepare(
+    `SELECT line_account_id, json_extract(metadata,'$.conversionEventId') AS event, json_extract(metadata,'$.refId') AS ref,
+            json_extract(metadata,'$.reason') AS reason
+       FROM notifications WHERE event_type='affiliate_offer_action_failed' AND json_valid(metadata) ORDER BY rowid`,
+  ).all() as { line_account_id: string | null; event: string; ref: string; reason: string }[];
+
+  test('2件目からの失敗も通知に残り、同じ失敗の再送・同時の再送では増えない', async () => {
+    limitD1Patterns(sqlite.raw);
+    const ids = [1, 2, 3].map((n) => seedBrokenTag(n));
+    for (const id of ids) expect((await patch(id, { status: 'approved', expectedStatus: 'pending' })).status).toBe(422);
+    expect(notices().map((n) => n.event)).toEqual(ids);
+    expect(notices().every((n) => n.line_account_id === 'acc-1')).toBe(true);
+
+    await Promise.all([...ids, ...ids].map((id) => patch(id, { status: 'approved', expectedStatus: 'approved' })));
+    expect(notices()).toHaveLength(3);
+  });
+
+  test('同じ成果でも、参照先か理由が違えば別の失敗として残る', async () => {
+    const id = seedBrokenTag(1);
+    await patch(id, { status: 'approved', expectedStatus: 'pending' });
+    sqlite.raw.prepare(`UPDATE affiliate_offers SET tag_id='tag-gone-other' WHERE id='off-n1'`).run();
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    expect(notices().map((n) => n.ref)).toEqual(['tag-gone-1', 'tag-gone-other']);
+    // 前に別の理由で残った通知は、今回の失敗を止めない。
+    sqlite.raw.prepare(`UPDATE notifications SET metadata=json_set(metadata,'$.reason','前の理由')`).run();
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    expect(notices()).toHaveLength(3);
+  });
+
+  /** 指定した SQL だけを、呼ぶたびに文の違う例外で落とす。上流の相関 ID や入力値が混ざった例外の代わり。 */
+  function dbFailingWith(match: (sql: string) => boolean): D1Database {
+    let n = 0;
+    return new Proxy(sqlite.db, {
+      get(target, key) {
+        if (key === 'prepare') return (sql: string) => {
+          if (match(sql)) throw new Error(`D1_ERROR 相関ID=corr-${++n} 顧客=山田花子 token=fixture-secret`);
+          return target.prepare(sql);
+        };
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+
+  test.each([
+    ['シナリオ開始', (sql: string) => /INSERT[\s\S]*INTO friend_scenarios/i.test(sql)],
+    ['タグ付与', (sql: string) => /INSERT[\s\S]*INTO friend_tags\b/i.test(sql)],
+  ])('%s の同じ障害は、例外の文が毎回違っても通知1件で、例外の文はどこにも出ない', async (label, match) => {
+    seedTag('tag-a', 'acc-1');
+    seedScenario('scn-a', 'acc-1');
+    seedOffer('off-1', 'acc-1', label === 'タグ付与' ? { tagId: 'tag-a' } : { scenarioId: 'scn-a' });
+    seedLink('REF-OK', 'off-1');
+    seedEvent('ev-1', 'REF-OK');
+    const db = dbFailingWith(match);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const answers: string[] = [];
+      for (const expectedStatus of ['pending', 'approved', 'approved']) {
+        const res = await patch('ev-1', { status: 'approved', expectedStatus }, owner, db);
+        expect(res.status).toBe(422);
+        answers.push(await res.text());
+      }
+      expect(notices()).toHaveLength(1);
+      const saved = JSON.stringify(sqlite.raw.prepare('SELECT title, body, metadata FROM notifications').all());
+      const logs = log.mock.calls.map((call) => String(call[0]));
+      for (const text of [saved, ...answers, ...logs]) expect(text).not.toMatch(/corr-|山田花子|fixture-secret|D1_ERROR/);
+      expect(logs.map((line) => JSON.parse(line)).filter((entry) => entry.code === 'conversions.run_approved_conversion_offer_actions_failed'))
+        .toEqual(Array.from({ length: 3 }, () => expect.objectContaining({ failedCount: 1, failureKind: 'error' })));
+    } finally { log.mockRestore(); }
+  });
+
+  test('やり直せる失敗がやり直せない失敗に変わったら、別の案内として残る', async () => {
+    const id = seedBrokenTag(1);
+    await patch(id, { status: 'approved', expectedStatus: 'pending' });
+    sqlite.raw.prepare(`UPDATE notifications SET metadata=json_set(metadata,'$.retryable',json('true'))`).run();
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    expect(notices()).toHaveLength(2);
+  });
+
+  test('よその契約先・ほかの店の同じ形の通知や、壊れた通知には止められない', async () => {
+    const id = seedBrokenTag(1);
+    await patch(id, { status: 'approved', expectedStatus: 'pending' });
+    sqlite.raw.prepare(`UPDATE notifications SET line_account_id='acc-3'`).run();
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    expect(notices().map((n) => n.line_account_id)).toEqual(['acc-3', 'acc-1']);
+    sqlite.raw.prepare(`UPDATE notifications SET metadata='{壊れた' WHERE line_account_id='acc-1'`).run();
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    expect(count(`SELECT COUNT(*) AS n FROM notifications WHERE line_account_id='acc-1'`)).toBe(2);
+  });
+
+  test('通知を書けなくても承認は残り、書けなかったことが記録に出る', async () => {
+    const id = seedBrokenTag(1);
+    sqlite.raw.exec(`CREATE TRIGGER reject_notice BEFORE INSERT ON notifications BEGIN SELECT RAISE(ABORT,'書けない'); END`);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const res = await patch(id, { status: 'approved', expectedStatus: 'pending' });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { code: string }).code).toBe('offer_actions_incomplete');
+      expect(count(`SELECT COUNT(*) AS n FROM conversion_events WHERE id=? AND approval_status='approved'`, id)).toBe(1);
+      const event = log.mock.calls.map((call) => JSON.parse(String(call[0])))
+        .find((entry) => entry.code === 'conversions.notify_offer_action_failure_failed');
+      expect(event).toMatchObject({ level: 'error', failedCount: 1, failureKind: 'error' });
+    } finally { log.mockRestore(); }
+    // 直ったあとの再送で通知が残る。
+    sqlite.raw.exec('DROP TRIGGER reject_notice');
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    expect(notices()).toHaveLength(1);
   });
 
   test('停止中・不存在のシナリオ参照は実行せず失敗を返す', async () => {
