@@ -5542,5 +5542,23 @@
       "by": "lineAccount",
       "column": "line_account_id"
     }
+  },
+  "rt_inventory_window_tasks": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
+  "rt_inventory_window_outbox": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "task_id",
+      "parent": "rt_inventory_window_tasks",
+      "parentColumn": "id"
+    }
   }
 }
