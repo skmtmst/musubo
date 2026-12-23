@@ -17,19 +17,19 @@ import { jstDay, jstTime } from './shared'
  */
 
 /** 開いた行の回（終わりの時刻と「ほか N 回」）。一覧の応答に無いので、開いたときに申込者の画面と同じ最小の口で読む。 */
-export function useEventDrawerSlots(accountId: string | null, eventId: string | null): EventSlot[] | null {
-  const [state, setState] = useState<{ key: string; slots: EventSlot[] } | null>(null)
+export function useEventDrawerSlots(accountId: string | null, eventId: string | null): { slots: EventSlot[] | null; failed: boolean } {
+  const [state, setState] = useState<{ key: string; slots: EventSlot[]; status: 'ready' | 'error' } | null>(null)
   const key = accountId && eventId ? `${accountId}:${eventId}` : ''
   useEffect(() => {
     if (!accountId || !eventId) return
     let alive = true
     eventsApi.listOccurrenceSelector(accountId, eventId)
-      .then(result => { if (alive) setState({ key: `${accountId}:${eventId}`, slots: result.items ?? [] }) })
-      // 読めないときは終わりの時刻と回の数を出さないだけ（日時は一覧の値で出す）。
-      .catch(() => { if (alive) setState({ key: `${accountId}:${eventId}`, slots: [] }) })
+      .then(result => { if (alive) setState({ key: `${accountId}:${eventId}`, slots: result.items ?? [], status: 'ready' }) })
+      // 読めないときは日時を一覧の値で出し、終わりの時刻と回の数が無いことを欄の中で知らせる。
+      .catch(() => { if (alive) setState({ key: `${accountId}:${eventId}`, slots: [], status: 'error' }) })
     return () => { alive = false }
   }, [accountId, eventId])
-  return state && state.key === key ? state.slots : null
+  return state && state.key === key ? { slots: state.slots, failed: state.status === 'error' } : { slots: null, failed: false }
 }
 
 /** 一覧の行と同じ「次の回、無ければ直近の過去の回」。 */
@@ -73,7 +73,7 @@ const STATE_NOTE: Partial<Record<EventRowState, string>> = {
   cancelled: '中止にしました。申込の記録は残っています。',
 }
 
-export function EventDrawerBody({ item, slots, notice }: { item: EventListItem; slots: EventSlot[] | null; notice?: ReactNode }) {
+export function EventDrawerBody({ item, slots, slotsFailed = false, notice }: { item: EventListItem; slots: EventSlot[] | null; slotsFailed?: boolean; notice?: ReactNode }) {
   const state = eventRowState(item)
   const capacity = item.total_capacity
   const facts = [
@@ -89,7 +89,7 @@ export function EventDrawerBody({ item, slots, notice }: { item: EventListItem; 
     {state === 'draft'
       ? <DetailChecklist label="公開に要るもの" remainingTitle={left => `公開まで、あと${left}つ`} doneTitle="公開できます" items={eventPublishChecklist(item)} />
       : <>
-        {STATE_NOTE[state] ? <p data-event-state-note>{STATE_NOTE[state]}</p> : null}
+        {STATE_NOTE[state] ? <p className="text-body" data-event-state-note>{STATE_NOTE[state]}</p> : null}
         <DetailStats label="申込の状況">
           <DetailStat label="申込" value={item.total_active} unit={capacity != null ? `/ ${capacity}人` : '人'}
             progress={capacity != null && capacity > 0 ? { value: item.total_active, max: capacity, label: '申込の進み' } : undefined} />
@@ -101,6 +101,7 @@ export function EventDrawerBody({ item, slots, notice }: { item: EventListItem; 
       </>}
     {notice}
     <DetailFacts title="開催の内容" rows={facts} />
+    {slotsFailed ? <p className="text-caption text-ink-secondary" role="status" data-event-slots-failed>回の一覧を読み込めませんでした。終わりの時刻と回の数は出していません。</p> : null}
   </DetailContent>
 }
 

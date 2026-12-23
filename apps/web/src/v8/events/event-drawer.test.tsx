@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { EventListItem, EventSlot } from '@/lib/api'
-import { EventDrawerBody, eventDrawerActions } from './event-drawer'
+import { eventsApi, type EventListItem, type EventSlot } from '@/lib/api'
+import { EventDrawerBody, eventDrawerActions, useEventDrawerSlots } from './event-drawer'
 import { eventRowState } from './attention'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/events', useSearchParams: () => new URLSearchParams() }))
@@ -111,6 +111,22 @@ describe('イベントの右の欄', () => {
     expect(screen.getByRole('img', { name: '2026大忘年会の画像' })).toBeTruthy()
   })
 
+  it('回の一覧が読めないときは空にせず、読めなかったことを欄の中で知らせる', async () => {
+    const spy = vi.spyOn(eventsApi, 'listOccurrenceSelector').mockRejectedValueOnce(new Error('offline'))
+    const { result } = renderHook(() => useEventDrawerSlots('acc', 'ev'))
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    expect(result.current.slots).toEqual([])
+    spy.mockResolvedValueOnce({ items: [] } as never)
+    const ok = renderHook(() => useEventDrawerSlots('acc', 'ev2'))
+    await waitFor(() => expect(ok.result.current.slots).toEqual([]))
+    expect(ok.result.current.failed).toBe(false)
+    spy.mockRestore()
+    render(<EventDrawerBody item={item()} slots={[]} slotsFailed />)
+    expect(screen.getByRole('status').textContent).toBe('回の一覧を読み込めませんでした。終わりの時刻と回の数は出していません。')
+    cleanup()
+    render(<EventDrawerBody item={item()} slots={[]} />)
+    expect(screen.queryByText(/回の一覧を読み込めませんでした/)).toBeNull()
+  })
   it('本文で名前を繰り返さない', () => {
     render(<EventDrawerBody item={item()} slots={[]} />)
     expect(document.body.textContent).not.toContain('2026大忘年会')
