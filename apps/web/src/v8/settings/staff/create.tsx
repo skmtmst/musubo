@@ -7,7 +7,7 @@ import Checkbox from '@/components/shared/checkbox'
 import Card from '@/components/shared/card'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import Notice from '@/components/shared/notice'
-import { TextInput } from '@/components/shared/form-controls'
+import { FieldError, TextInput } from '@/components/shared/form-controls'
 import { EmailChipField } from '@/components/shared/email-chip-field'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
@@ -118,7 +118,7 @@ export default function NewStaffPage() {
     <FormSection step={2} label="役割" note="役割を選ぶと、できることの範囲が決まります。">
       <div {...fields.bind('role')}>
         <RadioCardGroup legend="役割" className="grid gap-3 lg:grid-cols-3" invalid={fields.invalid('role')} aria-describedby={fields.invalid('role') ? 'staff-role-error' : undefined}>{ROLES.map((item) => <RadioCard key={item.value} name="staff-role" value={item.value} checked={role === item.value} onChange={(value) => { fields.touch('role'); setRole(value as Role) }} title={item.label} note={item.note} invalid={fields.invalid('role')} />)}</RadioCardGroup>
-        {fields.error('role') ? <p id="staff-role-error" className="text-danger mt-2 text-xs" role="alert">{fields.error('role')}</p> : null}
+        <FieldError id="staff-role-error">{fields.error('role')}</FieldError>
       </div>
     </FormSection>
 
