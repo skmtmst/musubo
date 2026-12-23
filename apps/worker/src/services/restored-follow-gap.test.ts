@@ -409,3 +409,13 @@ it('独立レビュー：終了済みのウェビナー追いかけは本物の�
   expect(send).not.toHaveBeenCalled();
   expect(all("SELECT last_error FROM webinar_followups WHERE kind='after_30m'")).toEqual([{last_error:'friend_not_following'}]);
 });
+
+it('独立レビュー：時刻が空だったブロックを復元した後、復元より前の時刻を持つ本物の新しいフォローが遅着しても案内を止めない', async () => {
+  d.raw.exec("UPDATE friends SET is_following=0,last_unfollowed_at=NULL WHERE id='f'");
+  vi.setSystemTime(RESTORED);
+  expect(await restoreFollowFromContact(d.db, {lineUserId:'Uf',lineAccountId:'a',occurredAt:iso(RESTORED-2000),firstDelivery:true})).toBe(true);
+  expect(await wasBeforeRestore(d.db, 'f', iso(IN_GAP))).toBe(true);
+  vi.setSystemTime(RESTORED+1000);
+  expect(await updateFriendFollowStatus(d.db,'Uf',true,'a',iso(RESTORED-1000))).toBe(true);
+  expect((await getFollowSendStop(d.db,{lineAccountId:'a',friendId:'f',eventId:null,occurredAt:iso(RESTORED-1000)})).stop).toBeNull();
+});

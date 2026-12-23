@@ -416,7 +416,7 @@ export async function updateFriendFollowStatus(
   return Number(applied.meta?.changes ?? 0) >= 1;
 }
 
-/** 1対1の受信でフォロー中へ戻した時刻（updated_at）と、根拠の受信の時刻（result_json の contactAt）の置き場所。 */
+/** 1対1の受信でフォロー中へ戻した時刻（updated_at）と、根拠の受信の時刻・その時点の最後のフォロー日時（result_json の contactAt・followedAt）の置き場所。 */
 export function followRestoreRef(friendId: string): WorkflowStepRef {
   return { scopeId: 'friend_follow', processKind: 'follow_restore', subjectId: friendId, stepKey: 'restored' };
 }
@@ -446,9 +446,9 @@ export async function restoreFollowFromContact(
   db.prepare(
     `INSERT INTO workflow_steps
        (scope_id,process_kind,subject_id,step_key,retry_key,result_json,status,attempt_count,created_at,updated_at)
-     SELECT ?,?,?,?,?,?,'succeeded',1,?,? WHERE changes() = 1
+     SELECT ?,?,?,?,id,json_object('contactAt',?,'followedAt',last_followed_at),'succeeded',1,?,? FROM friends WHERE id = ? AND changes() = 1
      ON CONFLICT(scope_id,process_kind,subject_id,step_key) DO UPDATE SET result_json = excluded.result_json, updated_at = excluded.updated_at`,
-  ).bind(...workflowBindings(followRestoreRef(friend.id)), friend.id, workflowJson({ contactAt: input.occurredAt }), now, now)]);
+  ).bind(...workflowBindings(followRestoreRef(friend.id)), input.occurredAt, now, now, friend.id)]);
   return Number(restored?.meta?.changes ?? 0) >= 1;
 }
 
