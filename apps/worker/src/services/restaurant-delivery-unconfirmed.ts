@@ -20,10 +20,18 @@ export const UNKNOWN_AFTER_SECONDS = 60;
 /** Uber の送信と通知の取り込みが持つ、注文ごとの鍵の名前。 */
 export const uberOrderLockKey = (externalOrderId: string) => `uber-webhook-order:${externalOrderId}`;
 
-export type UnconfirmedOutcome = 'unknown' | 'in_progress';
-export interface UnconfirmedSend {
-  outcome: UnconfirmedOutcome;
+export type PendingResultState = 'unknown' | 'in_progress';
+/** 画面に返す「確かめ待ち」の印。id は送信の記録の id（確かめた結果の記録で expectedPendingId に使う）。 */
+export interface PendingResult {
+  id: string;
   action: DeliveryAction;
+  state: PendingResultState;
+  /** 送り始めた時刻（ISO）。 */
+  since: string | null;
+}
+
+export function isoFromEpoch(seconds: number | null | undefined): string | null {
+  return seconds === null || seconds === undefined || !Number.isFinite(Number(seconds)) ? null : new Date(Number(seconds) * 1000).toISOString();
 }
 
 /** 終わった注文（受け渡し済み・キャンセル・断った）は、もう操作しないので数えない。 */
@@ -44,24 +52,30 @@ const PENDING_ORDER_DISPATCH = `FROM rt_delivery_dispatches d
   JOIN rt_delivery_orders o ON o.id = d.target_id AND o.store_id = d.store_id
   WHERE d.target_kind = 'order' AND d.status = 'pending' AND ${OPEN_ORDER}`;
 
-/** 注文ごとの「確認できない」「送信中」。印の無い注文は Map に入らない。 */
-export async function unconfirmedSendsFor(
+/**
+ * 注文ごとの「確認できない」「送信中」。印の無い注文は Map に入らない。
+ * 同じ注文に印が複数あれば、確かめた結果の記録が対象にするのと同じ1件（いちばん新しいもの）を返す。
+ */
+export async function pendingResultsFor(
   db: D1Database,
   storeId: string,
   orderIds: readonly string[],
   now: number,
-): Promise<Map<string, UnconfirmedSend>> {
-  const found = new Map<string, UnconfirmedSend>();
+): Promise<Map<string, PendingResult>> {
+  const found = new Map<string, PendingResult>();
   if (orderIds.length === 0) return found;
   const ids = sqlIdSet(orderIds);
   const progress = inProgressSql(now);
-  const rows = await db.prepare(`SELECT d.target_id AS order_id, d.action,
+  const rows = await db.prepare(`SELECT d.target_id AS order_id, d.id, d.action, d.requested_at,
       CASE WHEN ${progress.sql} THEN 'in_progress' ELSE 'unknown' END AS outcome
       ${PENDING_ORDER_DISPATCH} AND d.store_id = ? AND d.target_id IN (${ids.sql})
       ORDER BY d.updated_at, d.id`)
     .bind(...progress.binds, storeId, ...ids.binds)
-    .all<{ order_id: string; action: DeliveryAction; outcome: UnconfirmedOutcome }>();
-  for (const row of rows.results ?? []) found.set(row.order_id, { outcome: row.outcome, action: row.action });
+    .all<{ order_id: string; id: string; action: DeliveryAction; requested_at: number | null; outcome: PendingResultState }>();
+  // 古い順に並べ、後の行で上書きする（いちばん新しい印が残る。pendingOrderDispatch と同じ並び）。
+  for (const row of rows.results ?? []) {
+    found.set(row.order_id, { id: row.id, action: row.action, state: row.outcome, since: isoFromEpoch(row.requested_at) });
+  }
   return found;
 }
 
