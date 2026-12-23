@@ -134,3 +134,17 @@ it('旧台帳の3万1個の引継・取消・復元も小分けで続行し、1�
  const {restoreMilestoneEntry}=await import('./visit-stamp-corrections.js');await until(()=>restoreMilestoneEntry(f.db,inverse.id));
  expect(f.raw.prepare('SELECT SUM(progress) n FROM visit_stamp_issued_cards').get()).toEqual({n:30001});expect(maximum).toBeLessThan(200000);
 },60000);
+
+it('長く開かなかった人の余りも、実際に新カードへ移した時刻から期限を数えて直後に失効しない',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-01-01T00:00:00.000Z'));
+ await grant('old-23',23);
+ const row=f.raw.prepare('SELECT version FROM visit_stamp_cards WHERE id=?').get(card) as {version:number};
+ await saveStampCard(f.db,tenant,{name:'新カード',active:true,accountIds:['shop'],expectedVersion:row.version,settings:{...s,expiryBasis:'first_visit',expiryMonths:1},rewardRule:'milestone'},card);
+ const offer=await offerStampReward(f.db,card,'friend','shop','goal','last-old-reward');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
+ vi.setSystemTime(new Date('2027-03-01T00:00:00.000Z'));
+ const w=await stampWallet(f.db,card,'friend','shop');
+ expect(w.progress).toBe(3);expect(w.issuedStatus).toBe('open');expect(w.expiresAt).toBe('2027-04-01T00:00:00.000Z');
+ expect(f.raw.prepare('SELECT legacy_closed_at FROM visit_stamp_series_members WHERE series_id=?').get(card)).toEqual({legacy_closed_at:'2027-01-01T00:00:00.000Z'});
+ const after=await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,kind:'manual',reason:'引継後の来店',actorId:'staff',requestId:'after-transfer'});
+ expect(after.ordinal).toBe(1);expect(after.progress).toBe(5);expect(after.rewardGroups?.find(g=>g.stamps===5)?.status).toBe('available');
+});

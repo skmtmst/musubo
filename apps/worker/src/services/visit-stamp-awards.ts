@@ -64,7 +64,7 @@ export async function milestoneStampWallet(db:D1Database,cardId:string,friendId:
  const old=(await db.prepare(`SELECT m.* FROM visit_stamp_series_members m WHERE m.program_id=? AND m.holder_key=? AND m.legacy_closed_at IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM visit_stamp_award_operations o WHERE o.program_id=m.program_id AND o.holder_key=m.holder_key AND o.operation_key='@legacy-transfer:'||m.series_id) ORDER BY m.stage,m.rowid`).bind(ctx.member.program_id,ctx.member.holder_key).all<StampMember>()).results;
  for(const source of old){
-  const operation=await acceptStampAward(db,ctx,{cardId,friendId,accountId,count:source.legacy_transfer_balance,reason:'旧カードの余りの引継',actorId:null,requestId:'@legacy-transfer:'+source.series_id,kind:'manual',at:source.legacy_closed_at!},undefined,false,true,source);
+  const operation=await acceptStampAward(db,ctx,{cardId,friendId,accountId,count:source.legacy_transfer_balance,reason:'旧カードの余りの引継',actorId:null,requestId:'@legacy-transfer:'+source.series_id,kind:'manual'},undefined,false,true,source);
   if(operation.status==='pending')throw new StampError('引継を処理中です。同じカードをもう一度確認してください',409);
   ctx=await currentStampIssueContext(db,cardId,friendId,accountId);
  }
