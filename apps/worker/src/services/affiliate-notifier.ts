@@ -79,12 +79,17 @@ export interface StatementNoticeDeliveryResult {
   retried: boolean;
 }
 
+/** 明細1枚につき1つに決まる、知らせの送信の鍵。 */
+export function affiliateStatementNoticeKey(statementId: string): Promise<string> {
+  return createOutboundRetryKey('affiliate-statement-notify', statementId);
+}
+
 export async function buildAffiliateStatementOutboundMeta(
   statementId: string,
   text: string,
 ): Promise<{ idempotencyKey: string; resourceId: string; payloadHash: string }> {
   const [idempotencyKey, payloadHash] = await Promise.all([
-    createOutboundRetryKey('affiliate-statement-notify', statementId),
+    affiliateStatementNoticeKey(statementId),
     hashOutboundPayload(text),
   ]);
   return {

@@ -22,6 +22,8 @@ import {
   updateAffiliateLifecycle,
   previewAffiliateSettlement,
   confirmAffiliateSettlement,
+  listAffiliateSettlementRecords,
+  getStatementNoticeState,
   listAffiliateLinks,
   listAffiliateOffers,
   type AffiliateScope,
@@ -37,6 +39,7 @@ import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
+import { affiliateStatementNoticeKey } from '../services/affiliate-notifier.js';
 
 const affiliates = new Hono<Env>();
 
@@ -273,6 +276,33 @@ affiliates.get('/api/affiliate-payments/:id/preview', requireRole('owner', 'admi
   } catch (err) {
     throw err;
   }
+});
+
+// GET /api/affiliate-payments/:id/settlements - 確定済みの支払いと、明細・知らせの状態（読むだけ）
+affiliates.get('/api/affiliate-payments/:id/settlements', requireRole('owner', 'admin'), async (c) => {
+  const lineAccountId = c.req.query('lineAccountId');
+  if (!lineAccountId) return fail(c, 400, 'LINE公式アカウントを選んでください');
+  const settlementKey = c.req.query('settlementKey');
+  if (settlementKey !== undefined && (settlementKey.length < 8 || settlementKey.length > 200)) {
+    return fail(c, 400, '確定の操作を確認できません。読み直してください');
+  }
+  const { visible, scope } = await getAffiliateScope(c);
+  if (!visible.allowedAccountIds.includes(lineAccountId)) return fail(c, 404, '支払い情報が見つかりません');
+  const affiliate = await getAffiliateById(c.env.DB, c.req.param('id'), scope);
+  if (!affiliate || affiliate.line_account_id !== lineAccountId) return fail(c, 404, '支払い情報が見つかりません');
+  const { items, truncated } = await listAffiliateSettlementRecords(c.env.DB, {
+    tenantId: scope.tenantId, lineAccountId, affiliateId: affiliate.id, settlementKey,
+  });
+  const data = await Promise.all(items.map(async (item) => {
+    // 明細を作れるのは、店の締めと1件ずつの確定。支払明細の口と同じ条件にする。
+    const statementIssuable = item.state === 'closed' || (item.state === 'partial' && item.kind === 'single');
+    if (!item.statement) return { ...item, statementIssuable };
+    const notice = await getStatementNoticeState(c.env.DB, {
+      idempotencyKey: await affiliateStatementNoticeKey(item.statement.id),
+    });
+    return { ...item, statementIssuable, notificationStatus: notice.status, notificationRetryable: notice.retryable };
+  }));
+  return c.json({ success: true, data: { items: data, truncated } });
 });
 
 // POST /api/affiliate-payments/:id/confirm - 承認済み報酬を追記台帳へ固定する

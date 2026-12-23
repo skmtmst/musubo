@@ -401,8 +401,7 @@ async function ensureExistingStatementPdf(
 
 affiliatePayouts.post(
   '/api/affiliate-statements',
-  requireRole('owner', 'admin', 'staff'),
-  affiliatePermission('affiliate.settlement.close'),
+  requireRole('owner', 'admin'),
   inputJsonBoundary(), async (c) => {
     auditLog(c, 'affiliate.statement.generate', { kind: 'affiliate-statement' });
     const key = idempotencyKey(c);
