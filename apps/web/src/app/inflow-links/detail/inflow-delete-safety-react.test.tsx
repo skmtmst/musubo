@@ -217,7 +217,7 @@ describe('流入経路の削除確認操作 (N-246/N-250 #906)', () => {
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: '受けるのをやめる' }))
     })
-    expect(fixture.update).toHaveBeenCalledWith(route.id, { isActive: false })
+    expect(fixture.update).toHaveBeenCalledWith(route.id, { isActive: false, expectedUpdatedAt: route.updatedAt })
     expect(fixture.fetchApi).not.toHaveBeenCalledWith(
       `/api/entry-routes/${route.id}`,
       expect.objectContaining({ method: 'DELETE' }),
