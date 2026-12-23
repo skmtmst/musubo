@@ -21,6 +21,7 @@ type Reply = () => Promise<Response>;
 let testDb: SqliteD1;
 let env: Env['Bindings'];
 let role: 'owner' | 'admin' | 'staff';
+let readOnly: boolean;
 /** 相手に届いた操作（返事を返す前に記録する）。 */
 let sent: Array<{ service: Service; action: 'stop' | 'resume'; stopUntil?: number }>;
 let remote: Record<Service, 'open' | 'stopped'>;
@@ -61,6 +62,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   role = 'owner';
+  readOnly = false;
   sent = [];
   remote = { demaecan: 'open', rocketnow: 'open' };
   replies = [];
@@ -94,7 +96,7 @@ afterEach(() => {
 function app() {
   const instance = new Hono<Env>();
   instance.use('*', async (c, next) => {
-    c.set('staff', { id: 'owner-1', name: '運営', role, readOnly: false, tenantId: TENANT });
+    c.set('staff', { id: 'owner-1', name: '運営', role, readOnly, tenantId: TENANT });
     return next();
   });
   instance.route('/', restaurantDelivery);
@@ -328,6 +330,11 @@ describe('要確認と［確かめました］', () => {
     expect(await again.json()).toMatchObject({ sync: { demaecan: 'needs_check' } });
     at(EXPIRES + 20 + 50 * 60);
     expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
+    // 期限が過ぎて自動の再開を送る番になっても（相手に断られて停止のまま）、それだけでは消えない。
+    at(EXPIRES + 20 + 60 * 60);
+    replies = [refused];
+    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
+    expect(sent.at(-1)).toMatchObject({ action: 'resume' });
   });
 
   it('［確かめました］で要確認が消え、誰がいつ押したかを監査に残す', async () => {
@@ -419,6 +426,17 @@ describe('両方のサービス', () => {
     expect(remote).toEqual({ demaecan: 'stopped', rocketnow: 'stopped' });
     expect(sent).toHaveLength(6);
     expect(state('rocketnow')).toMatchObject({ intake_status: 'stopped', stop_until: NOW_SEC + 20 + 3600 });
+  });
+});
+
+describe('閲覧のみ', () => {
+  it('閲覧のみの人が一覧を読んでも、期限の過ぎた停止を送らない（そろい具合は見える）', async () => {
+    await stop(['demaecan']);
+    at(EXPIRES);
+    readOnly = true;
+    const listed = await list();
+    expect(listed.demaecan).toMatchObject({ intakeStatus: 'stopped', sync: 'sending' });
+    expect(sent).toHaveLength(1);
   });
 });
 
