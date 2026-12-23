@@ -140,7 +140,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   useEffect(() => { setReissueOpen(false); setReissueScope(''); reissueTicket.current = null }, [scope])
   useEffect(() => () => { reissueTicket.current = null }, [])
   const role = useStaffRole()
-  const lockedReason = usePermissionLockReason(allowedByRole)
+  const lockedReason = usePermissionLockReason(allowedByRole, 'manager')
   const canEdit = allowedByRole && !lockedReason
   const canEditRef = useRef(canEdit)
   canEditRef.current = canEdit
@@ -321,7 +321,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
 
   return (
     <div data-design-node="hQQlt" className={styles.channels}>
-      {role !== null && !canEdit ? <ReadOnlyNotice /> : null}
+      {role !== null && !canEdit ? <ReadOnlyNotice need="manager" /> : null}
       {message ? <Notice role="status" tone={message.tone === 'success' ? 'success' : 'danger'} message={message.text} /> : null}
       {/* 絵 mVUo3：左に取り込みアドレス（欄＋コピー・3つの操作）、右に今日の取り込み（中身の高さ）。 */}
       <div className={styles.channelCards}>

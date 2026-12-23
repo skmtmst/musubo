@@ -72,7 +72,7 @@ function open() {
 }
 const stripGroup = () => screen.getByRole('radiogroup', { name: '日にち' });
 const stripDay = (name: RegExp) => within(stripGroup()).getByRole('radio', { name });
-const dateText = () => screen.getByRole('button', { name: '日にちを選ぶ' }).textContent ?? '';
+const dateText = () => screen.getByLabelText('日にちを選ぶ').parentElement?.textContent ?? '';
 const requestedDates = () => vi.mocked(seat.availability).mock.calls.map((call) => call[1]);
 
 beforeEach(() => {
@@ -138,7 +138,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
   it('カレンダーで選んだ日が帯に出て選ばれる。帯の外の日なら帯を動かし、その7日の空きを読む', async () => {
     open();
     await screen.findByRole('radio', { name: '18:00 空きあり' });
-    fireEvent.change(screen.getByLabelText('ほかの日'), { target: { value: '2026-12-25' } });
+    fireEvent.change(screen.getByLabelText('日にちを選ぶ'), { target: { value: '2026-12-25' } });
     expect(dateText()).toContain('12月25日（金）');
     await waitFor(() => expect(stripDay(/12月25日/).getAttribute('aria-checked')).toBe('true'));
     expect(within(stripGroup()).getAllByRole('radio')).toHaveLength(7);
@@ -149,7 +149,7 @@ describe('日時の段の日付（日付ボタン・左右・7日の帯）', () 
   it('本人が選んだ休み・満席の日は、別の日へ勝手に替えない', async () => {
     open();
     await screen.findByRole('radio', { name: '18:00 空きあり' });
-    fireEvent.change(screen.getByLabelText('ほかの日'), { target: { value: CLOSED } });
+    fireEvent.change(screen.getByLabelText('日にちを選ぶ'), { target: { value: CLOSED } });
     expect(await screen.findByText('この日は予約を受け付けていません。ほかの日を選んでください。')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(dateText()).toContain('12月16日（水）');

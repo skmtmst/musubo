@@ -17,7 +17,7 @@ function RestaurantScreen({ view }: { view: string }) { return view === 'tables'
 const nav = vi.hoisted(() => ({ params: new URLSearchParams('id=menu-1') }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(), useSearchParams: () => nav.params }))
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
-vi.mock('@/lib/staff-role', () => ({useStaffRole: () => 'owner',canManageRole: () => true}))
+vi.mock('@/lib/staff-role', () => ({useStaffRole: () => 'owner',canManageRole: () => true, canAdministerRole: () => true}))
 vi.mock('@/lib/api/helpers/reservation-board', () => ({reservationBoardApi:{floors:async () => ({success:true,data:[]})}}))
 const step = vi.hoisted(() => ({gate:vi.fn(),cancel:vi.fn()}))
 vi.mock('@/components/step-up-prompt', () => ({useStepUpGate:() => ({...step,prompt:null}),isStepUpRequired:() => false}))

@@ -266,17 +266,18 @@ describe('来店スタンプ（管理画面）', () => {
     expect(pager!.querySelector('[aria-current="page"]')).toBeNull()
   })
 
-  it('閲覧のみは記録タブでも手入力欄を出さず、移行タブで承認・却下を隠す', async () => {
+  it('閲覧のみは記録タブの押印と、移行タブの承認・却下を理由つきで止める', async () => {
     fx.role = verifiedStaffRole('viewer')
     window.history.replaceState(null, '', '/visit-stamps?tab=history')
     render(<VisitStampsV8 />)
     await screen.findByRole('tab', { name: '押した・使った記録' })
     expect(screen.getByText('閲覧のみで見ています。変える操作は管理者に頼んでください。')).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: '店で手入力' })).toBeNull()
+    expect((await screen.findByRole('button', { name: '押印を足す' })).hasAttribute('data-permission-locked')).toBe(true)
+    expect(screen.queryByLabelText('友だちを探す')).toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: /紙のカードの移行/ }))
     await screen.findByRole('columnheader', { name: '状態・操作' })
-    expect(screen.queryByRole('button', { name: /承認/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: '却下' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /個を承認$/ }).every((b) => b.hasAttribute('data-permission-locked'))).toBe(true)
+    expect(screen.getAllByRole('button', { name: '却下' }).every((b) => b.hasAttribute('data-permission-locked'))).toBe(true)
   })
 
   it('受け取りボーナスと押印間隔は入力時に範囲外の理由をそれぞれ表示する', async () => {
@@ -429,8 +430,8 @@ describe('来店スタンプ（管理画面）', () => {
     expect(document.body.textContent).not.toContain('「押せる店」に入っていません')
   })
 
-  it('担当者（staff）は承認と手入力ができ、カードの保存・暗証番号は出さない', async () => {
-    fx.role = verifiedStaffRole('staff')
+  it('スタンプを任された担当者（staff）は承認と手入力ができ、カードの保存・暗証番号は出さない', async () => {
+    fx.role = verifiedStaffRole('staff', ['/visit-stamps'])
     render(<VisitStampsV8 />)
     await screen.findByRole('tab', { name: /紙のカードの移行/ })
     fireEvent.click(screen.getByRole('tab', { name: /紙のカードの移行/ }))

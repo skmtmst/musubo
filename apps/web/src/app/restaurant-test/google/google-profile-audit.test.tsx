@@ -10,7 +10,7 @@ const weekly = Object.fromEntries(['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FR
 const profile = { store: { name: '対象店舗' }, aiAvailable: true, closed: false, timeZone: 'Asia/Tokyo', today: { date: '2026-10-11', weekday: 'SUNDAY' }, profile: { title: '対象店舗', regularHours: weekly, specialHours: [] } }
 
 vi.mock('@/lib/restaurant-google-api', () => ({ restaurantGoogleApi: { profile: async () => profile } }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true, canAdministerRole: () => true }))
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 
 afterEach(cleanup)

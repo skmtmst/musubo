@@ -10,7 +10,7 @@ import styles from './menu-choice-card.module.css';
  * appearance="menu"（既定・サロン）：写真が無い・読めないときは写真の枠を出さない。名前の表示は1行（全文は title）、
  *   時間と料金、選んだ印はチェック。
  * appearance="course"（飲食のコース）：左に写真（無い・読めないときは同じ大きさの「写真なし」の箱）、
- *   名前の表示は2行まで（全文は title）、その下に「120分・3,500円」、右に丸（選ぶと中に点）。
+ *   名前の表示は2行まで（全文は title）、その下に「120分・3,500円（税込・1名）」（狭い画面は料金を次の行へ送り、省かない）、右に丸（選ぶと中に点）。
  */
 export default function MenuChoiceCard({
   appearance = 'menu',
@@ -41,7 +41,6 @@ export default function MenuChoiceCard({
   const hasMinutes = typeof durationMinutes === 'number';
   const hasPrice = typeof priceText === 'string';
   if (appearance === 'course') {
-    const meta = [hasMinutes ? `${durationMinutes}分` : null, hasPrice ? priceText : null].filter(Boolean).join('・');
     return (
       <Button variant="course-option" selected={selected}
         type="button"
@@ -56,7 +55,10 @@ export default function MenuChoiceCard({
         </span>
         <span className="min-w-0 flex-1">
           <span data-choice-name="" className={styles.name} title={name}>{name}</span>
-          {meta ? <span data-choice-meta="" className={styles.meta}>{meta}</span> : null}
+          {hasMinutes || hasPrice ? <span data-choice-meta="" className={styles.meta}>
+            {hasMinutes ? <span className={styles.metaPart}>{durationMinutes}分{hasPrice ? '・' : ''}</span> : null}
+            {hasPrice ? <span className={styles.metaPart}>{priceText}</span> : null}
+          </span> : null}
         </span>
         <span data-choice-indicator="" aria-hidden="true" className={styles.radio} data-selected={selected || undefined} />
       </Button>

@@ -331,13 +331,18 @@ export function RestaurantTimeTableBoard({
             setDetailTarget({ baseScope, id })
           }}
           onSlot={writable ? (tableId, startsAt) => onSlot(tableId, hm(startsAt)) : undefined}
+          loadFreeTables={async(entry)=>{if(!accountId)throw new Error('アカウント未取得');const result=await restaurantTestApi.seatAvailability(accountId,{storeId:entry.scopeId,startsAt:entry.startsAt,endsAt:entry.endsAt,guestCount:entry.guestCount,excludeReservationId:entry.id});return result.data.tables}}
           onMove={
             writable
               ? async (id, move) => {
                   if (!accountId) throw new Error('アカウント未取得')
-                  await reservationBoardApi.move(accountId, id, move)
-                  setRetryCount((n) => n + 1)
-                  onReloadDashboard()
+                  try {
+                    await reservationBoardApi.move(accountId, id, move)
+                  } finally {
+                    // 断られたときも、先に変わった予約をすぐ出すために読み直す。
+                    setRetryCount((n) => n + 1)
+                    onReloadDashboard()
+                  }
                 }
               : undefined
           }

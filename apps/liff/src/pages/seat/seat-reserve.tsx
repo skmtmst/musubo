@@ -841,6 +841,7 @@ export default function SeatReserve() {
                 timeZone={store.timezone}
                 storeName={store.name}
                 courseName={courses.find(c=>c.id===courseId)?.name ?? hold?.courseName ?? null}
+                coursePrice={courses.find(c=>c.id===courseId)?.price ?? null}
                 customerName={target?.customerName??customerName}
                 definition={store.reservationForm?.definition}
                 onName={setCustomerName}
@@ -870,6 +871,7 @@ export default function SeatReserve() {
           {view === 'done' && result && (
             <SeatDone
               booking={result.booking} storeName={store.name}
+              coursePrice={courses.find(c=>c.id===result.booking.courseId)?.price ?? null}
               timeZone={store.timezone}
               cancelDeadlineMinutesBefore={minutes}
               changed={result.changed}

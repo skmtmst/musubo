@@ -1548,11 +1548,11 @@ describe('枠の自動調整ルールと媒体閉鎖通知のAPI',()=>{
   expect((await requestWithMethod('/api/restaurant-test/inventory-rules?account_id=account-1','PUT',input,'readonly-key')).status).toBe(403);
   expect(testDb.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_rules').get()).toEqual({n:0});
  });
- it('担当者は閲覧と媒体閉鎖の報告ができるが、在庫画面の権限があってもルールを保存できない',async()=>{
+ it('在庫の編集権限を持つ担当者は閲覧・媒体閉鎖の報告・ルール保存ができる',async()=>{
   seedRestaurantFixture();
   testDb.raw.exec(`INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity) VALUES('rules-slot','store-ginza','2027-01-01T10:00:00Z',4);
    INSERT INTO rt_channel_close_tasks(id,store_id,slot_id,channel,status,reason,remaining_seats) VALUES('rules-task','store-ginza','rules-slot','hotpepper','close','full',0);`);
-  const staff={id:'operator',name:'担当者',role:'staff' as const,access_level:'full' as const,permission_keys:'[]',assigned_line_account_id:null,can_access_descendant_accounts:0};
+  const staff={id:'operator',name:'担当者',role:'staff' as const,access_level:'full' as const,permission_keys:'["/restaurant-test/inventory"]',assigned_line_account_id:null,can_access_descendant_accounts:0};
   authMocks.getStaffByApiKey.mockResolvedValue(staff);
   for(const path of ['inventory-rules','channel-close-tasks']) {
    expect((await requestWithMethod(`/api/restaurant-test/${path}?account_id=account-1&storeId=store-ginza`,'GET',undefined,'operator-key')).status).toBe(200);
@@ -1560,8 +1560,8 @@ describe('枠の自動調整ルールと媒体閉鎖通知のAPI',()=>{
   expect((await requestWithMethod('/api/restaurant-test/channel-close-tasks/rules-task/done?account_id=account-1','POST',{},'operator-key')).status).toBe(200);
   expect(testDb.raw.prepare("SELECT status FROM rt_channel_close_tasks WHERE id='rules-task'").get()).toEqual({status:'done'});
   authMocks.getStaffByApiKey.mockResolvedValue({...staff,permission_keys:'["/restaurant-test/inventory"]'});
-  expect((await requestWithMethod('/api/restaurant-test/inventory-rules?account_id=account-1','PUT',input,'operator-key')).status).toBe(403);
-  expect(testDb.raw.prepare("SELECT COUNT(*) AS total FROM rt_inventory_rules").get()).toEqual({total:0});
+  expect((await requestWithMethod('/api/restaurant-test/inventory-rules?account_id=account-1','PUT',input,'operator-key')).status).toBe(200);
+  expect(testDb.raw.prepare("SELECT COUNT(*) AS total FROM rt_inventory_rules").get()).toEqual({total:1});
  });
  it('保存・読み直し・古い版409を返す',async()=>{
   seedRestaurantFixture();
@@ -1757,7 +1757,7 @@ describe('飲食3・共通フォローのHTTP境界',()=>{
   const body={expectedVersion:version(),trigger:'post_visit',offsetMinutes:180,enabled:true};
   expect((await requestWithMethod(path+'/bindings/restaurant-followup:store-yokohama:post_visit'+scope,'POST',body)).status).toBe(409);
   testDb.raw.exec("INSERT INTO staff_members(id,name,role,api_key,account_scope) VALUES('viewer','閲覧','staff','viewer-test-key','accounts');INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('viewer','account-2',datetime('now'))");
-  authMocks.getStaffByApiKey.mockResolvedValue({id:'viewer',name:'閲覧',role:'staff',access_level:'read_only',permission_keys:'[]',assigned_line_account_id:'account-2',can_access_descendant_accounts:0});
+  authMocks.getStaffByApiKey.mockResolvedValue({id:'viewer',name:'閲覧',role:'staff',access_level:'read_only',permission_keys:'["/restaurant-test/line-followup"]',assigned_line_account_id:'account-2',can_access_descendant_accounts:0});
   expect((await requestAs(path+'?account_id=account-2','viewer-key')).status).toBe(200);
   expect((await requestAs('/api/restaurant-test/followups/store-yokohama?account_id=account-2','viewer-key')).status).toBe(404);
   for(const suffix of ['/request-start','/stop'])expect((await requestAs(path+suffix+'?account_id=account-2','viewer-key',{expectedVersion:version()})).status).toBe(403);
