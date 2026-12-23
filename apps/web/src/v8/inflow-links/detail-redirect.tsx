@@ -18,7 +18,7 @@ export default function RouteRedirectNotice({ route, routes, canEdit, lock, onRe
   canEdit: boolean
   lock?: string
   onReleased: (route: EntryRoute) => void
-  /** ほかの人の変更とぶつかり、読み直した最新の経路。 */
+  /** ほかの人の変更とぶつかった時に読んだ、最新の経路。 */
   onLatest: (route: EntryRoute) => void
 }) {
   const [asking, setAsking] = useState(false)

@@ -285,7 +285,7 @@ describe('V8 友だち追加URLの一覧', () => {
       for (let i = 0; i < 4; i += 1) await act(async () => {})
     }
 
-    it('止める確認は同じ案内で読み直させ、読み直した版で止める', async () => {
+    it('止める確認は同じ案内で最新を読ませ、その版で止める', async () => {
       await renderWithToast()
       await click(buttonByLabel('「夏のInstagram投稿」の操作'))
       await click(byText('[role="menuitem"]', '受付を止める'))

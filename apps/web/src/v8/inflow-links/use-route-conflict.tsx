@@ -14,7 +14,7 @@ export const ROUTE_CONFLICT_REASON = '最新を読み込んでから、もう一
 
 /**
  * 受付・転送のように1回で済む操作が、ほかの人の変更とぶつかった時の案内と読み直し。
- * 下書きが無いので「違いを比べる」は出さず、読み直した内容を見てから押し直してもらう。
+ * 下書きが無いので「違いを比べる」は出さず、最新の内容を見てから、もう一度押してもらう。
  */
 export function useRouteConflict(routeId: string, onLatest: (route: EntryRoute) => void): {
   /** この画面・窓がまだ出ているか。離れた後に届いた応答で知らせを出さないために見る。 */

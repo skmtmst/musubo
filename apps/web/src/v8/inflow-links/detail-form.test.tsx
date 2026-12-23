@@ -252,6 +252,15 @@ describe('ほかの人の保存とぶつかった時', () => {
     expect(net.update.mock.calls[0][1]).toMatchObject({ name: '書きかけ', expectedUpdatedAt: '2026-10-19T09:00:00Z' })
   })
 
+  it('書きかけが無ければ、ほかの人の変更をそのまま欄に出し、新しい版で保存する', async () => {
+    render(<Host />)
+    fireEvent.click(screen.getByRole('button', { name: 'ほかの人も変えた後' }))
+    expect(input('route-name').value).toBe('ほかの人の名前')
+    type('route-name', '次の名前')
+    await save()
+    expect(net.update.mock.calls[0][1]).toMatchObject({ name: '次の名前', expectedUpdatedAt: '2026-10-19T09:00:00Z' })
+  })
+
   it('受付を止めた応答にほかの人の変更が混ざっていたら、古い版で送って競合にする', async () => {
     render(<Host />)
     type('route-name', '書きかけ')

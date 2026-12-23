@@ -220,7 +220,7 @@ describe('開いたあとに、ほかの人が先に変えた時', () => {
     await act(async () => { fireEvent.click(within(within_).getByRole('button', { name: '最新を読み込んで続ける' })) })
   }
 
-  it('送るのをやめる操作は、読み直すまで進めず、読み直した版で送る', async () => {
+  it('送るのをやめる操作は、最新を読むまで進めず、その版で送る', async () => {
     fx.routes = [route('front', '店頭', { redirectUrl: referralUrl('insta') }), route('insta', 'Instagram'), route('web', 'ホームページ')]
     render(<Detail />)
     fireEvent.click(within(await band()).getByRole('button', { name: '送るのをやめる' }))

@@ -64,14 +64,6 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
   const active = useRef(true)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
 
-  /*
-   * 受付を止める・再開は「…」が別に保存するので、版だけが進む。設定が同じなら新しい版で保存できる。
-   * ほかの人が設定も変えていた時は古い版のままにして、保存の時に競合として知らせる。
-   */
-  useEffect(() => {
-    if (sameRouteSettings(routeSettings(route), saved)) setVersion(route.updatedAt)
-  }, [route, saved])
-
   const accept = (next: EntryRoute) => {
     const settings = routeSettings(next)
     setSaved(settings)
@@ -100,6 +92,23 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
       }
     },
   })
+
+  /*
+   * 受付・転送は設定と別に保存され、その応答や最新の読み込みで route だけが進む。
+   * 設定が同じなら版だけ、違っても書きかけが無ければ中身ごと受け取る。
+   * 書きかけがある時は古い版のままにして、保存の時に競合として知らせる。
+   */
+  const { clear: clearConflict } = conflict
+  useEffect(() => {
+    const settings = routeSettings(route)
+    if (!sameRouteSettings(settings, saved)) {
+      if (!sameRouteSettings(form, saved)) return
+      setSaved(settings)
+      setForm(settings)
+      clearConflict()
+    }
+    setVersion(route.updatedAt)
+  }, [route, saved, form, clearConflict])
 
   const dirty = canEdit && !sameRouteSettings(form, saved)
   const guard = useUnsavedGuard({ dirty: dirty || saving, busy: saving, onDiscard: () => setForm(saved) })

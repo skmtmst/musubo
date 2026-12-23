@@ -46,7 +46,7 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
   friendAddCount: number | null
   canDelete: boolean
   onUpdated: (route: EntryRoute, choice: 'stop' | 'redirect') => void
-  /** ほかの人の変更とぶつかり、読み直した最新の経路。 */
+  /** ほかの人の変更とぶつかった時に読んだ、最新の経路。 */
   onLatest: (route: EntryRoute) => void
   onDeleted: () => void
   onClose: () => void
