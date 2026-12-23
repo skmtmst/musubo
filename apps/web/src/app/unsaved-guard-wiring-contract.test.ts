@@ -90,7 +90,8 @@ const GUARDED = [
   'v8/inflow-links/ad-connection-dialog.tsx',
   'v8/inflow-links/genre-dialog.tsx',
   'v8/inflow-links/site-script.tsx',
-  'v8/inflow-links/edit-route-dialog.tsx',
+  'v8/inflow-links/register-route-dialog.tsx',
+  'v8/inflow-links/detail-form.tsx',
   'v8/affiliate-offer-new/create.tsx',
   'v8/affiliates/create.tsx',
   'v8/affiliates/offer-form.tsx',
@@ -415,7 +416,7 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/tags/field-migrate.tsx':
     'app/tags/field-migrate-v8.tsx と同じ項目移行画面を src/v8 に一から書いたもの（GobMd）。事前確認→明示実行の2段階で、途中離脱で失うのは確認状態だけ',
   'app/inflow-links/detail/page.tsx':
-    '転送先の編集は保存ボタン確定式。下書き・dirty 管理がなく番兵の扱いは別途検討',
+    '入口だけ。設定の下書きは v8/inflow-links/detail-form.tsx（GUARDED）が持つ',
   'components/friend-fields/tags-page-v4.tsx':
     '一覧上の操作（表示切替・分類・並び替え）は押した直後に即時保存し、下書きを持たない',
   'components/friend-fields/tag-editor-v4.tsx':
@@ -447,7 +448,8 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/friend-detail/dialogs.tsx':
     '★V8 友だち詳細の個別操作から開く2つの窓（対応状況を編集・シナリオに登録する）。入力は窓の中で、閉じると戻る',
   'v8/inflow-links/detail.tsx':
-    'app/inflow-links/detail/page.tsx と同じ画面の★V8版（Q5le3）。リンクの編集は窓の中の保存で確定し、ほかの欄は読み取り専用のURL・絞り込み・件数',
+    '設定の下書きは detail-form.tsx（GUARDED）が持つ。止める・送る・削除は確認窓で確定する',
+  'v8/inflow-links/detail-friends-table.tsx': '読むだけの表。行の「…」で移る前に requestUnsavedAction で detail-form.tsx の確認を通す',
   'v8/nen-posts/policy-history.tsx':
     'app/nen-members/photo-policy-history-v8.tsx と同じ小さな窓の★V8版。親の設定画面から開き、閉じれば保存前の値を破棄する',
   'v8/restaurant/menu/menu.tsx':

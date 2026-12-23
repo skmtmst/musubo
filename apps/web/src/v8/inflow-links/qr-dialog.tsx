@@ -7,13 +7,17 @@ import Dialog from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
 import { api } from '@/lib/api'
 import { useState } from 'react'
+import { routeSlug } from './route-form'
 
 const WORKER_BASE = process.env.NEXT_PUBLIC_API_URL ?? ''
 
-export const referralUrl = (refCode: string) => `${WORKER_BASE.replace(/\/$/, '')}/r/${encodeURIComponent(refCode)}`
+/** お客さまに配るURL。渡すのは、いまの末尾（保存ずみ）。 */
+export const referralUrl = (slug: string) => `${WORKER_BASE.replace(/\/$/, '')}/r/${encodeURIComponent(slug)}`
 
 export interface QrRoute {
   refCode: string
+  /** いま配るURLの末尾。無い時は refCode。 */
+  urlSlug?: string
   name: string
   genre: string | null
   /** false（停止中）のときは QR・保存を止める。null は未登録 ref（有効・無効の概念が無い）。 */
@@ -38,10 +42,10 @@ export default function QrDialog({ route: initialRoute, routes, onClose }: { rou
   </Dialog>
   return <DashboardQrDialog key={route.refCode} open onClose={onClose} accountName={route.name}
     disabledReason={route.isActive === false ? 'この経路は停止中です。再開するまでQRコードは使えません。' : undefined}
-    baseLink={referralUrl(route.refCode)} routes={[]}
+    baseLink={referralUrl(routeSlug(route))} routes={[]}
     resource={{
       routePicker: routes?.some(item => item.isActive === true) ? { value: route.refCode, options, onChange: selectActive } : undefined,
-      url: referralUrl(route.refCode), title: `${route.name} の QR コード`,
+      url: referralUrl(routeSlug(route)), title: `${route.name} の QR コード`,
       stopped: route.isActive === false, stoppedPresentation: 'notice',
       description: 'チラシ・店頭POPに印刷して使えます。読み取るとこの経路の画面が開きます。',
       downloadPdf: route.id ? paper => route.couponEnabled ? api.entryRoutes.qrPdf(route.id!, paper) : api.entryRoutes.qrPdf(route.id!) : undefined,

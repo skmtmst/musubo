@@ -2279,3 +2279,5 @@
 - [飲食店の管理操作の待ち時間と貸切の満席通知の修正履歴](release-log/unreleased/657-kenta-admin-slow-ops.md) — 反映履歴、確認 2026-12-22。
 
 - [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。
+
+- [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/0000-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。

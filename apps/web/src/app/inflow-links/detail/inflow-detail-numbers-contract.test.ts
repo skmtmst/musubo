@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyValue } from '@/components/shared/empty-value'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
@@ -64,16 +64,18 @@ describe('友だち追加URL詳細の未取得表示とURLエンコード', () =
   it('未取得の集計に定数を埋めず「—」と理由を出し、記号入りrefCodeをURLエンコードする', async () => {
     expect(emptyValue('unknown')).toBe('—')
     const { container } = render(React.createElement(InflowLinkDetailPage))
-    await screen.findByText('店頭チラシ')
+    await screen.findByRole('heading', { level: 1, name: '店頭チラシ' })
 
     for (const banned of ['今月 240回', '1人あたり ¥1,493', '体験前フォロー', 'マイルを 100 付ける', '18人います', 'ブロック率 9.3%']) {
       expect(container.textContent).not.toContain(banned)
     }
     expect(container.textContent).toContain('—')
-    expect(container.textContent).toContain('動きが未設定')
-    const qrLink = container.querySelector('a[href*="/api/qr"]') as HTMLAnchorElement
-    expect(qrLink).not.toBeNull()
-    expect(decodeURIComponent(qrLink.href)).toContain('/r/a%2Bb%2Fc')
+    expect(container.querySelector('[data-kpi-strip]')?.textContent).toMatch(/クリック\s*—.*読み込めませんでした/)
+    expect(container.textContent).toContain('/r/a%2Bb%2Fc')
+    fireEvent.click(screen.getByRole('button', { name: 'QRを保存' }))
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(dialog.querySelector('a[href*="/api/qr"]')).toBeTruthy())
+    expect(decodeURIComponent((dialog.querySelector('a[href*="/api/qr"]') as HTMLAnchorElement).href)).toContain('/r/a%2Bb%2Fc')
     expect(fx.calls.some((u) => u.includes('/api/analytics/ref/a%2Bb%2Fc'))).toBe(true)
   })
 })

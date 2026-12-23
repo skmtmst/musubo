@@ -206,7 +206,7 @@ export default function QrDialog({
   /* 止めた経路は QR も印刷も出さない（M）。選択肢にも出さない。 */
   const routeStopped = route != null && !route.isActive
   const routeMissing = routeId !== '' && !route && !routesPending && !routesError && lookupState!=='loading'
-  const link = resource?.url ?? (route && route.isActive ? `${base}/r/${route.refCode}` : baseLink)
+  const link = resource?.url ?? (route && route.isActive ? `${base}/r/${route.urlSlug ?? route.refCode}` : baseLink)
   const blocked = resource ? Boolean(resource.stopped) : routeSelectionPending || routesError || Boolean(routeId && !route) || routeStopped
 
   useEffect(() => {

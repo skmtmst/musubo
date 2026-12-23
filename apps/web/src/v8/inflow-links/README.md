@@ -7,7 +7,7 @@
 ## URLから本体へ
 
 - `/inflow-links/detail` → [app/inflow-links/detail/page.tsx](../../app/inflow-links/detail/page.tsx)
-- `/inflow-links/edit` → [app/inflow-links/edit/page.tsx](../../app/inflow-links/edit/page.tsx)
+- `/inflow-links/edit` → [app/inflow-links/edit/page.tsx](../../app/inflow-links/edit/page.tsx)（詳細へ移すだけ。設定は詳細で変える）
 - `/inflow-links/new` → [app/inflow-links/new/page.tsx](../../app/inflow-links/new/page.tsx)
 - `/inflow-links` → [app/inflow-links/page.tsx](../../app/inflow-links/page.tsx)
 
@@ -32,12 +32,14 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [account-switch-race.test.tsx](account-switch-race.test.tsx)
 - [ad-connection-dialog.test.tsx](ad-connection-dialog.test.tsx)
 - [ad-pages.test.tsx](ad-pages.test.tsx)
+- [detail-form.test.tsx](detail-form.test.tsx)
 - [detail-friends.test.tsx](detail-friends.test.tsx)
-- [edit-route-conflict.test.tsx](edit-route-conflict.test.tsx)
+- [detail-menu-state.test.tsx](detail-menu-state.test.tsx)
 - [genre-dialog.test.tsx](genre-dialog.test.tsx)
 - [list.test.tsx](list.test.tsx)
 - [new/create.test.tsx](new/create.test.tsx)
 - [qr-route-switch.test.tsx](qr-route-switch.test.tsx)
+- [register-route-dialog.test.tsx](register-route-dialog.test.tsx)
 - [rows.test.ts](rows.test.ts)
 - [site-input-errors.test.tsx](site-input-errors.test.tsx)
 
