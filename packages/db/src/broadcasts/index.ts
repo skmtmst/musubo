@@ -1,3 +1,6 @@
+import type { BroadcastRetryScope } from '@line-crm/shared';
+import { bulkScopeMatches } from '../bulk-operation-scope.js';
+import { broadcastRetryCandidateQuery, readBroadcastRetryCandidates, RETRYABLE_CLAIM_CORE_SQL } from '../broadcast-send-claims.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import {markInsightFailed} from '../broadcast-insight-retry.js';
 export {markInsightFailed} from '../broadcast-insight-retry.js';
@@ -956,10 +959,7 @@ export interface BroadcastRetryAttemptInput {
  * **誰に送るかはここでは決めない。**台帳側（reopenFailedClaims）が
  * failed の行だけを開け直し、送信側が sent / unknown を飛ばす。
  */
-export async function beginBroadcastRetryAttempt(
-  db: D1Database,
-  input: BroadcastRetryAttemptInput,
-): Promise<{ changes: number; attemptNo: number | null }> {
+function broadcastRetryAttemptQuery(input:BroadcastRetryAttemptInput,guardSql='',guardValues:unknown[]=[]) {
   const fields = [
     'send_attempt_no = send_attempt_no + 1',
     "status = 'sending'",
@@ -977,20 +977,58 @@ export async function beginBroadcastRetryAttempt(
     values.push(input.segmentConditions);
   }
   values.push(input.id, input.expectedVersion);
-  const result = await db
-    .prepare(
-      `UPDATE broadcasts SET ${fields.join(', ')}
-        WHERE id = ? AND lock_version = ?
-          AND (status = 'sent' OR (status = 'sending' AND stopped_at IS NOT NULL))`,
-    )
-    .bind(...values)
-    .run();
-  if ((result.meta.changes ?? 0) !== 1) return { changes: 0, attemptNo: null };
-  const row = await db
-    .prepare(`SELECT send_attempt_no FROM broadcasts WHERE id = ?`)
-    .bind(input.id)
-    .first<{ send_attempt_no: number }>();
-  return { changes: 1, attemptNo: Number(row?.send_attempt_no ?? 1) };
+  return {sql:`UPDATE broadcasts SET ${fields.join(', ')} WHERE id=? AND lock_version=?
+      AND (status='sent' OR (status='sending' AND stopped_at IS NOT NULL)) ${guardSql}`,values:[...values,...guardValues]};
+}
+
+export async function beginBroadcastRetryAttempt(db:D1Database,input:BroadcastRetryAttemptInput):Promise<{changes:number;attemptNo:number|null}> {
+  const query=broadcastRetryAttemptQuery(input);
+  const result=await db.prepare(query.sql).bind(...query.values).run();
+  if ((result.meta.changes??0)!==1) return {changes:0,attemptNo:null};
+  const row=await db.prepare('SELECT send_attempt_no FROM broadcasts WHERE id=?').bind(input.id).first<{send_attempt_no:number}>();
+  return {changes:1,attemptNo:Number(row?.send_attempt_no??1)};
+}
+
+/** 版と確認した宛先の両方を照合してから、配信の世代と台帳を同じbatchで更新する。 */
+export async function beginScopedBroadcastRetryAttempt(db:D1Database,input:BroadcastRetryAttemptInput,scope:BroadcastRetryScope) {
+  const rows=await readBroadcastRetryCandidates(db,input.id,scope.includeStopped);
+  const keys=rows.map(row=>row.candidate_key);
+  if (!await bulkScopeMatches(scope,keys)) return {matched:false,changes:0,attemptNo:null,reopened:0,currentCount:rows.length};
+  if (!rows.length) return {matched:true,changes:0,attemptNo:null,reopened:0,currentCount:0};
+  const query=broadcastRetryCandidateQuery(input.id,scope.includeStopped);
+  const ids=JSON.stringify(rows.map(row=>row.friend_id)), keyJson=JSON.stringify(keys);
+  // キューは未送信の押さえも読むので、確認範囲外の押さえが残る場合は開始しない。
+  const unsafeSql=`EXISTS(SELECT 1 FROM broadcast_send_claims
+    WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NULL
+      AND friend_id NOT IN(SELECT value FROM json_each(?)))`;
+  const guard=`AND (SELECT COUNT(*) FROM (${query.sql}))=?
+    AND NOT EXISTS(SELECT 1 FROM (${query.sql}) WHERE candidate_key NOT IN(SELECT value FROM json_each(?)))
+    AND NOT ${unsafeSql}`;
+  const values=[...query.values,scope.expectedCount,...query.values,keyJson,input.id,ids];
+  const update=broadcastRetryAttemptQuery(input,guard,values);
+  try {
+    const [check,attempt,reopened]=await db.batch([
+      db.prepare(`SELECT (SELECT COUNT(*) FROM (${query.sql})) AS n,
+        (SELECT COUNT(*) FROM (${query.sql}) WHERE candidate_key IN(SELECT value FROM json_each(?))) AS matching,
+        ${unsafeSql} AS unsafe`).bind(...query.values,...query.values,keyJson,input.id,ids),
+      db.prepare(update.sql+' RETURNING send_attempt_no').bind(...update.values),
+      db.prepare(`UPDATE broadcast_send_claims AS c SET state='claimed',
+        attempt_no=(SELECT send_attempt_no FROM broadcasts WHERE id=?),dispatched_at=NULL,settled_at=NULL,error_code=NULL,updated_at=?
+        WHERE broadcast_id=? AND friend_id IN(SELECT value FROM json_each(?)) AND ${RETRYABLE_CLAIM_CORE_SQL}
+          AND changes()=1 RETURNING friend_id`).bind(input.id,jstNow(),input.id,ids),
+      db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND status='sending' AND stopped_at IS NULL)
+        AND changes()<>? THEN json('BULK_RETRY_COUNT_CHANGED') ELSE 1 END`).bind(input.id,input.expectedVersion+1,scope.expectedCount),
+    ]);
+    const checked=check.results[0] as {n:number;matching:number;unsafe:number};
+    const currentCount=Number(checked.n);
+    const matched=currentCount===scope.expectedCount&&Number(checked.matching)===scope.expectedCount&&!checked.unsafe;
+    const attemptNo=Number((attempt.results[0] as {send_attempt_no:number}|undefined)?.send_attempt_no??0)||null;
+    return {matched,changes:attemptNo===null?0:1,attemptNo,reopened:reopened.results.length,currentCount};
+  } catch(error) {
+    if (!(error instanceof Error)||!/malformed json/i.test(error.message)) throw error;
+    const current=await readBroadcastRetryCandidates(db,input.id,scope.includeStopped);
+    return {matched:false,changes:0,attemptNo:null,reopened:0,currentCount:current.length};
+  }
 }
 
 /** 停止の印を読む。送信の途中で「もう止まっているか」を確かめるのに使う。 */

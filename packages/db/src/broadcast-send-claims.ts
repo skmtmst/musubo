@@ -1,3 +1,5 @@
+import type { BroadcastRetryBreakdown, BroadcastRetryScope } from '@line-crm/shared';
+import { bulkScopeToken } from './bulk-operation-scope.js';
 import { jstNow } from './utils.js';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from './friend-delivery-consents.js';
 
@@ -51,14 +53,44 @@ export async function getBlockedRecipientIds(
 }
 
 /** 宛先台帳の alias c に対する、完了・停止中で再送できる未送信行の条件。 */
-export const RETRYABLE_UNSENT_CLAIM_SQL = `(c.state='claimed' AND c.dispatched_at IS NULL
+const RETRYABLE_UNSENT_CORE_SQL = `(c.state='claimed' AND c.dispatched_at IS NULL
   AND COALESCE(c.error_code,'') NOT LIKE 'simulation_%'
   AND NOT EXISTS (SELECT 1 FROM messages_log m WHERE m.broadcast_id=c.broadcast_id AND m.friend_id=c.friend_id
-    AND m.direction='outgoing' AND COALESCE(m.delivery_type,'') != 'test')
+    AND m.direction='outgoing' AND COALESCE(m.delivery_type,'') != 'test'))`;
+export const RETRYABLE_UNSENT_CLAIM_SQL = `(${RETRYABLE_UNSENT_CORE_SQL}
   AND EXISTS (SELECT 1 FROM broadcasts b WHERE b.id=c.broadcast_id AND
     (b.status='sent' OR (b.status='sending' AND b.stopped_at IS NOT NULL))))`;
-const RETRYABLE_CLAIM = `((c.state='failed' AND (c.error_code IN ('line_http_429','stopped_before_dispatch') OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL)))
-  OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
+const RETRYABLE_FAILED_CLAIM_SQL = `(c.state='failed' AND (c.error_code IN ('line_http_429','stopped_before_dispatch') OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL)))`;
+const RETRYABLE_CLAIM = `(${RETRYABLE_FAILED_CLAIM_SQL} OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
+export const RETRYABLE_CLAIM_CORE_SQL = `(${RETRYABLE_FAILED_CLAIM_SQL} OR ${RETRYABLE_UNSENT_CORE_SQL})`;
+
+export type BroadcastRetryCandidate = {friend_id:string;candidate_key:string;reason:keyof BroadcastRetryBreakdown};
+
+export function broadcastRetryCandidateQuery(broadcastId:string,includeStopped:boolean) {
+  return {sql:`SELECT c.friend_id,
+    json_array(c.friend_id,c.state,c.error_code,c.attempt_no,c.dispatched_at,c.updated_at,c.line_account_id) AS candidate_key,
+    CASE WHEN c.state='claimed' THEN 'unsent' WHEN c.error_code='stopped_before_dispatch' THEN 'stopped'
+      WHEN c.error_code='recipient_interpolation_unresolved' THEN 'interpolation' ELSE 'rateLimited' END AS reason
+    FROM broadcast_send_claims c WHERE c.broadcast_id=? AND ${RETRYABLE_CLAIM}
+      ${includeStopped?'':"AND (c.state='claimed' OR c.error_code<>'stopped_before_dispatch')"}`,values:[broadcastId]};
+}
+
+export async function readBroadcastRetryCandidates(db:D1Database,broadcastId:string,includeStopped:boolean) {
+  const query=broadcastRetryCandidateQuery(broadcastId,includeStopped);
+  return (await db.prepare(query.sql).bind(...query.values).all<BroadcastRetryCandidate>()).results;
+}
+
+export async function getBroadcastRetryScopes(db:D1Database,broadcastId:string) {
+  const rows=await readBroadcastRetryCandidates(db,broadcastId,true);
+  const retryBreakdown:BroadcastRetryBreakdown={rateLimited:0,stopped:0,interpolation:0,unsent:0};
+  for(const row of rows) retryBreakdown[row.reason]++;
+  const before=jstNow();
+  const withoutStopped=rows.filter(row=>row.reason!=='stopped');
+  const make=async(candidates:BroadcastRetryCandidate[],includeStopped:boolean):Promise<BroadcastRetryScope>=>({
+    before,includeStopped,expectedCount:candidates.length,token:await bulkScopeToken(candidates.map(row=>row.candidate_key)),
+  });
+  return {retryableCount:rows.length,retryBreakdown,retryScopes:{all:await make(rows,true),withoutStopped:await make(withoutStopped,false)}};
+}
 
 /**
  * 再送の対象（一時的な失敗だけ）。

@@ -1,3 +1,4 @@
+import type { BroadcastRetryScope, BroadcastRetryBreakdown } from '@line-crm/shared'
 import type { Broadcast, BroadcastTargetType, BroadcastBubble, BroadcastMessageOptions } from '@line-crm/shared'
 import type { SegmentCondition } from '../../segment-condition'
 
@@ -120,6 +121,8 @@ export type BroadcastRecipientsSummary = {
   pending: number | null
   total: number
   retryableCount: number
+  retryScopes?: { all: BroadcastRetryScope; withoutStopped: BroadcastRetryScope }
+  retryBreakdown?: BroadcastRetryBreakdown
 };
 
 /** 操作の記録の1件（GET /:id/activity）。操作と承認を混ぜて新しい順に返す。 */
@@ -165,6 +168,8 @@ export type BroadcastLedger = {
   inFlight: number
   /** 再送の対象人数（= 一時的な失敗）。 */
   retryableCount: number
+  retryScopes?: { all: BroadcastRetryScope; withoutStopped: BroadcastRetryScope }
+  retryBreakdown?: BroadcastRetryBreakdown
 };
 
 export type BroadcastSavedView = {
