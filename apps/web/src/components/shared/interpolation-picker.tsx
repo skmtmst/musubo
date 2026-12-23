@@ -268,7 +268,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
         <HelpTip label="差し込む項目の説明" block>
           <div className={styles.helpBody}>
             <p className={styles.helpLine}>選んだ項目は、送信時に受け取る人ごと・お店ごとの値へ置き換わります。右の例は見本で、実際のお客さまの情報ではありません。</p>
-            <p className={styles.helpLine}>文字の差し込みと画像・PDFなどの添付は別の操作です。「添付」の札が付いた項目は、本文ではなく添付の欄から選んでください。</p>
+            <p className={styles.helpLine}>文字の差し込みと画像・PDFなどの添付は別の操作です。「添付」の印が付いた項目は、本文ではなく添付の欄から選んでください。</p>
           </div>
         </HelpTip>
       }
