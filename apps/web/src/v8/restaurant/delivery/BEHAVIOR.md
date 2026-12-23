@@ -39,7 +39,7 @@
 - 受付の一括停止：`stopIntake(accountId, services, preset)`。同じく `x-confirm-irreversible: delivery-intake-stop`。再開は `resumeIntake(accountId, services)`。
 - 注文履歴：`history(accountId, { from, to, service, status })`。CSV は `historyCsv` で、返った `totalCount` / `returnedCount` / `truncated` から「何件のうち何件を書き出したか」を帯に出す。
 - 品切れ一括設定：`menuItems(accountId)` で品目を取り、`bulkSoldOut(accountId, itemIds, soldOut)` で送る。1件ずつの切り替えも同じ口。
-- 「まとめて受け付ける」のまとめ送りの口はサーバに無いので、確認の窓で件数と注文番号を確かめた上で、選んだ時点の版（`expectedVersion`）を付けて1件ずつ順に `accept` する。読み直しで版や状態が変わった注文は送らず、受け付けられなかった注文番号と理由を帯に残す。
+- 「まとめて受け付ける」のまとめ送りの口はサーバに無いので、確認の窓で店舗・件数・注文番号を確かめた上で、選んだ時点の版（`expectedVersion`）を付けて1件ずつ順に `accept` する。読み直しで版や状態が変わった注文は送らず、受け付けられなかった注文番号と理由を帯に残して選択を外す（人が内容を見直してもう一度選び直した時点の版を送る）。
 - 取得と送信はこの画面だけが持つ。子（`orders` ・`history`・`bulk`・`order-detail`）は受け取った数と状態を出すだけ。
 
 ## 画面

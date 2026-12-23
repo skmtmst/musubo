@@ -314,10 +314,30 @@ function DeliveryInner() {
     setPage(1)
   }, [tab])
 
+  /*
+   * 画面上の店舗選択（snapshot の stores）と、実際に注文を受け付ける店舗（orders の data.store）を突き合わせる。
+   * 店舗選択に出てくる店舗 ID と注文一覧の店舗 ID が一致したときだけ操作対象とし、
+   * 確認の窓に出す店舗名も選択中の店舗の名前と必ず同じにする。
+   */
+  const currentStoreId = useMemo(() => (
+    stores.find((item) => item.line_account_id === selectedAccountId)?.id
+      ?? stores.find((item) => item.id === data?.store.id)?.id
+      ?? ''
+  ), [stores, selectedAccountId, data])
+
+  const resolvedStore = useMemo(() => {
+    if (dataAccountId !== selectedAccountId || !data?.store.id) return null
+    if (!currentStoreId) return data.store
+    const matched = stores.find((item) => item.id === currentStoreId) ?? null
+    if (!matched || matched.id !== data.store.id) return null
+    return { id: data.store.id, name: matched.name.trim() || data.store.name }
+  }, [dataAccountId, selectedAccountId, data, stores, currentStoreId])
+
   const bulkAcceptState = useDeliveryBulkAccept({
     selectedAccountId,
     data,
     dataAccountId,
+    resolvedStore,
     latestLoadedRef,
     canManage,
     view,
@@ -728,12 +748,6 @@ function DeliveryInner() {
   const soldOutCount = items ? items.filter((item) => item.soldOut).length : undefined
 
   /* ── 板の頭の右 ───────────────────────────────────────── */
-  const currentStoreId = useMemo(() => (
-    stores.find((item) => item.line_account_id === selectedAccountId)?.id
-      ?? stores.find((item) => item.id === data?.store.id)?.id
-      ?? ''
-  ), [stores, selectedAccountId, data])
-
   // 作ってある店舗から選ぶ欄なので、共通の EntitySelect（EntityPickerField）を使う。
   // 置き場（フォルダ）は無いので kind は渡さない。
   // 86: 店が1つしか無い時は選ぶ欄を出さない。
@@ -956,7 +970,7 @@ function DeliveryInner() {
       <CancelOrderDialog
         open={cancelOpen && openedCancelScope.current === cancelScope.current}
         accountId={detailAccountId}
-        store={dataAccountId === selectedAccountId && data?.orders.some(order => order.id === cancelTarget?.id) ? data.store : undefined}
+        store={resolvedStore && data?.orders.some(order => order.id === cancelTarget?.id) ? resolvedStore : undefined}
         orderNumber={cancelTarget?.orderNumber ?? ''}
         serviceLabel={cancelTarget
           ? cancelTarget.serviceLabel || DELIVERY_SERVICE_LABELS[cancelTarget.service]
@@ -972,7 +986,7 @@ function DeliveryInner() {
 
       <IntakeStopDialog
         accountId={selectedAccountId}
-        store={dataAccountId === selectedAccountId ? data?.store : undefined}
+        store={resolvedStore ?? undefined}
         open={stopOpen}
         disabledReason={stopReason}
         services={stopServices}

@@ -353,9 +353,22 @@ describe('#43 デリバリー注文のまとめて受け付け', () => {
     expect(fixture.accept).toHaveBeenCalledWith('account-1', 'o3', 4)
     expect(fixture.accept).not.toHaveBeenCalledWith('account-1', 'o2', expect.anything())
 
-    // 変わった注文番号と理由が画面に残る。
+    // 変わった注文番号と理由が画面に残り、断った o2 の選択は外れてそのままでは再送できない。
     expect(await screen.findByText(/2件を受け付けました。1件は受け付けられませんでした。/)).toBeTruthy()
     expect(screen.getByText(/#DM-1002：選んだ後に注文の内容が変わりました/)).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText(/件を選択中/)).toBeNull())
+    const o2Checkbox = screen.getByLabelText('注文DM-1002を選ぶ') as HTMLInputElement
+    expect(o2Checkbox.checked).toBe(false)
+    expect(screen.queryByRole('button', { name: 'まとめて受け付ける' })).toBeNull()
+
+    // 変更後の内容を確認してもう一度選び直すと、選び直した時点の版（version: 2）で送られる。
+    fireEvent.click(o2Checkbox)
+    expect(screen.getByText('1件を選択中')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    const retryDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(retryDialog).getByRole('button', { name: '1件を受け付ける' }))
+    await waitFor(() => expect(fixture.accept).toHaveBeenCalledTimes(3))
+    expect(fixture.accept).toHaveBeenLastCalledWith('account-1', 'o2', 2)
   })
 
   it('確認の窓を出した時点の対象を固定し、開いている間に新着が増えても送らず、店が変わったら一切送らない', async () => {
@@ -396,23 +409,26 @@ describe('#43 デリバリー注文のまとめて受け付け', () => {
     expect(fixture.accept).not.toHaveBeenCalled()
   })
 
-  it('一部だけ失敗した時は、どの注文がなぜ受け付けられなかったかを画面に残し、失敗した新着だけを選択に残す', async () => {
+  it('一部だけ失敗した時は、どの注文がなぜ受け付けられなかったかを画面に残し、断った注文は選択を外して選び直した時の版を送る', async () => {
     const o1 = makeOrder('o1', 'DM-1001', { version: 1 })
     const o2 = makeOrder('o2', 'DM-1002', { version: 1 })
     const o3 = makeOrder('o3', 'RN-1003', { version: 1, service: 'rocketnow', serviceLabel: 'ロケットナウ' })
-    let acceptedO1 = false
+    let firstRunDone = false
     fixture.orders.mockImplementation(async () => makeOrdersData(
-      acceptedO1
-        ? [{ ...o1, status: 'cooking', statusLabel: '調理中', version: 2 }, { ...o2, version: 2 }, o3]
+      firstRunDone
+        ? [{ ...o2, version: 2 }, o3]
         : [o1, o2, o3],
     ))
-    fixture.accept.mockImplementation(async (_accountId: string, orderId: string) => {
+    fixture.accept.mockImplementation(async (_accountId: string, orderId: string, expectedVersion?: number) => {
       if (orderId === 'o1') {
-        acceptedO1 = true
+        firstRunDone = true
         return { success: true, order: { id: 'o1', status: 'cooking', statusLabel: '調理中', updatedAt: null } }
       }
-      if (orderId === 'o2') {
+      if (orderId === 'o2' && expectedVersion === 1) {
         throw new ApiError(409, '注文が変わりました。画面を開き直してください', 'STALE_ORDER')
+      }
+      if (orderId === 'o2' && expectedVersion === 2) {
+        return { success: true, order: { id: 'o2', status: 'cooking', statusLabel: '調理中', updatedAt: null } }
       }
       throw new ApiError(502, 'API error: 502')
     })
@@ -432,7 +448,78 @@ describe('#43 デリバリー注文のまとめて受け付け', () => {
     expect(screen.getByText(/#DM-1002：注文が変わりました。画面を開き直してください/)).toBeTruthy()
     expect(screen.getByText(/#RN-1003：注文を受け付けられませんでした/)).toBeTruthy()
     expect(document.body.textContent).not.toContain('API error: 502')
-    expect(screen.getByText('2件を選択中')).toBeTruthy()
+
+    // 断った注文（o2・o3）は選択を外す。人が選び直した時だけ新しい版（version: 2）を送る。
+    await waitFor(() => expect(screen.queryByText(/件を選択中/)).toBeNull())
+    expect((screen.getByLabelText('注文DM-1002を選ぶ') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByLabelText('注文RN-1003を選ぶ') as HTMLInputElement).checked).toBe(false)
+
+    fireEvent.click(screen.getByLabelText('注文DM-1002を選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    const retryDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(retryDialog).getByRole('button', { name: '1件を受け付ける' }))
+    await waitFor(() => expect(fixture.accept).toHaveBeenCalledTimes(4))
+    expect(fixture.accept).toHaveBeenLastCalledWith('account-1', 'o2', 2)
+  })
+
+  it('違う名前の2店舗で、画面上の店舗選択と確認の窓の店舗名が常に一致し、ID不一致時は開かない', async () => {
+    const storeShibuya: RestaurantStore = {
+      ...makeStore('store-sby', 'account-1', '見本 渋谷店'),
+      line_account_name: '公式LINE 渋谷アカウント',
+    }
+    const storeOmotesando: RestaurantStore = {
+      ...makeStore('store-omt', 'account-2', '見本 表参道店'),
+      line_account_name: '公式LINE 表参道アカウント',
+    }
+    fixture.snapshot.mockResolvedValue({
+      success: true,
+      data: { stores: [storeShibuya, storeOmotesando] },
+    })
+    fixture.orders.mockImplementation(async (accountId: string) => (
+      accountId === 'account-1'
+        ? makeOrdersData([makeOrder('s1', 'DM-1101')], { id: 'store-sby', name: '旧表記 本店' })
+        : makeOrdersData([makeOrder('m1', 'DM-2201')], { id: 'store-omt', name: '見本 表参道店' })
+    ))
+
+    const view = render(<DeliveryPage />)
+    expect(await screen.findByText('#DM-1101')).toBeTruthy()
+    expect(screen.getByLabelText('選択中の店舗：見本 渋谷店')).toBeTruthy()
+
+    // 店舗1（渋谷店）：画面上の選択中の店舗名と確認の窓の「店舗」が同じ「見本 渋谷店」になる。
+    fireEvent.click(screen.getByLabelText('注文DM-1101を選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    const dialog1 = await screen.findByRole('dialog')
+    expect(within(dialog1).getByText('見本 渋谷店')).toBeTruthy()
+    expect(within(dialog1).queryByText('旧表記 本店')).toBeNull()
+    expect(within(dialog1).queryByText('見本 表参道店')).toBeNull()
+    expect(within(dialog1).queryByText('公式LINE 渋谷アカウント')).toBeNull()
+    fireEvent.click(within(dialog1).getByRole('button', { name: 'キャンセル' }))
+
+    // 店舗2（表参道店）へ切り替えると、画面上の店舗も確認の窓の「店舗」も「見本 表参道店」にそろう。
+    fixture.accountId.value = 'account-2'
+    view.rerender(<DeliveryPage />)
+    expect(await screen.findByText('#DM-2201')).toBeTruthy()
+    expect(screen.getByLabelText('選択中の店舗：見本 表参道店')).toBeTruthy()
+
+    fireEvent.click(screen.getByLabelText('注文DM-2201を選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    const dialog2 = await screen.findByRole('dialog')
+    expect(within(dialog2).getByText('見本 表参道店')).toBeTruthy()
+    expect(within(dialog2).queryByText('見本 渋谷店')).toBeNull()
+    fireEvent.click(within(dialog2).getByRole('button', { name: '1件を受け付ける' }))
+    await waitFor(() => expect(fixture.accept).toHaveBeenCalledWith('account-2', 'm1', 1))
+
+    // 万一、店舗選択側の店舗ID（store-omt）と注文一覧の店舗ID（store-mismatch）が食い違う場合は確認窓を開かない。
+    fixture.orders.mockResolvedValueOnce(makeOrdersData([makeOrder('x1', 'DM-9999')], { id: 'store-mismatch', name: '別店舗' }))
+    fixture.accountId.value = 'account-2'
+    await act(async () => {
+      window.history.replaceState(null, '', '/restaurant-test/delivery?tab=all')
+    })
+    view.rerender(<DeliveryPage />)
+    expect(await screen.findByText('#DM-9999')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('注文DM-9999を選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('閲覧のみ（staff）では選ぶ四角も一括バーも出さず、閲覧のみの帯を出す', async () => {

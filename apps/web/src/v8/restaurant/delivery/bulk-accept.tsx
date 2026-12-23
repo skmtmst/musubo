@@ -58,6 +58,7 @@ export function useDeliveryBulkAccept({
   selectedAccountId,
   data,
   dataAccountId,
+  resolvedStore,
   latestLoadedRef,
   canManage,
   view,
@@ -71,6 +72,8 @@ export function useDeliveryBulkAccept({
   selectedAccountId: string | null
   data: DeliveryOrdersData | null
   dataAccountId: string | null
+  /** 画面上の店舗選択と注文一覧の店舗IDが一致した店舗。不一致・未読込のときは null。 */
+  resolvedStore: { id: string; name: string } | null
   latestLoadedRef: MutableRefObject<{ accountId: string; data: DeliveryOrdersData } | null>
   canManage: boolean
   view: string
@@ -81,9 +84,11 @@ export function useDeliveryBulkAccept({
   loadOrders: (silent?: boolean) => Promise<DeliveryOrdersData | null>
   setNotice: (notice: DeliveryNoticeState | null) => void
 }) {
-  const currentData = dataAccountId === selectedAccountId ? data : null
-  const storeId = currentData?.store.id ?? null
-  const storeName = currentData?.store.name ?? ''
+  const currentData = dataAccountId === selectedAccountId && resolvedStore && data?.store.id === resolvedStore.id
+    ? data
+    : null
+  const storeId = resolvedStore?.id ?? null
+  const storeName = resolvedStore?.name ?? ''
   const currentOrders = currentData?.orders ?? EMPTY_ORDERS
 
   const allSelectableOrders = useMemo(
@@ -336,26 +341,22 @@ export function useDeliveryBulkAccept({
         return
       }
 
+      /*
+       * 内容変更・状態変更・通信失敗などで受け付けなかった注文は選択を外す。
+       * 選んだまま残すと、人が変わった内容を見ないまま新しい版で再送できてしまうため、
+       * 必ず画面を見直してもう一度選び直した時点の版（version）を送る形にする。
+       */
       confirmTicketRef.current = null
       setConfirmState(null)
-      const latest = await loadOrders(true)
+      setSelectedOrders([])
+      await loadOrders(true)
       if (!mountedRef.current || liveRef.current.selectedAccountId !== state.accountId || liveRef.current.storeId !== state.storeId) {
         return
       }
 
-      const latestOrders = latest && latest.store.id === state.storeId
-        ? latest.orders
-        : (liveRef.current.currentData?.orders ?? EMPTY_ORDERS)
-
       if (failures.length === 0) {
-        setSelectedOrders([])
         setNotice({ tone: 'success', text: `${formatNumber(done)}件の注文を受け付けました。` })
       } else {
-        const failedIdSet = new Set(failures.map((item) => item.id))
-        const remainingSelected = latestOrders
-          .filter((order) => failedIdSet.has(order.id) && isBulkAcceptOrder(order))
-          .map(captureOrderSnapshot)
-        setSelectedOrders(remainingSelected)
         setNotice({
           tone: done > 0 ? 'warn' : 'danger',
           heading: done > 0
