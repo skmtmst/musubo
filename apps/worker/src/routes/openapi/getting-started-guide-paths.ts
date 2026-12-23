@@ -1,5 +1,5 @@
 /*
-  開店準備ガイドの進み具合（利用者×LINEアカウントで1件持つ控え）。
+  はじめの設定ガイドの進み具合（利用者×LINEアカウントで1件持つ控え）。
   実装は apps/worker/src/routes/getting-started.ts の
   GET/PUT /api/getting-started/guide。どちらも owner / admin / staff のみ。
   account_id（または accountId）は必須で、見える範囲外のアカウントは 404。
@@ -128,7 +128,7 @@ export const gettingStartedGuidePaths = {
   '/api/getting-started/guide': {
     get: {
       tags: ['Getting started'],
-      summary: '開店準備ガイドの進み具合を取得',
+      summary: 'はじめの設定ガイドの進み具合を取得',
       description: '保存がなければ phase=idle / stepKey=null / procedureIndex=1 を返す。',
       parameters: [accountId],
       responses: {
@@ -141,7 +141,7 @@ export const gettingStartedGuidePaths = {
     },
     put: {
       tags: ['Getting started'],
-      summary: '開店準備ガイドの進み具合を保存',
+      summary: 'はじめの設定ガイドの進み具合を保存',
       description: '案内の開始・一時停止・再開・完了と、手順番号の進みをそのまま保存する。',
       parameters: [accountId],
       requestBody: {

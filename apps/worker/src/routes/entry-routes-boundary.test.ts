@@ -71,7 +71,7 @@ describe('N-011 流入経路一覧のアカウント境界', () => {
   });
 });
 
-it('流入リンクは古い更新日時を409にし、同じ時刻の連続保存でも版を進める',async()=>{
+it('友だち追加URLは古い更新日時を409にし、同じ時刻の連続保存でも版を進める',async()=>{
   const testDb=createTestD1();seed(testDb);
   try {
     const client=app(testDb,owner(DEFAULT_TENANT_ID));
@@ -87,7 +87,7 @@ it('流入リンクは古い更新日時を409にし、同じ時刻の連続保�
   }finally{testDb.raw.close();}
 });
 
-describe('R39 選択中アカウントでの流入リンク作成', () => {
+describe('R39 選択中アカウントでの友だち追加URL作成', () => {
   function post(testDb: SqliteD1, body: unknown) {
     return app(testDb, owner(DEFAULT_TENANT_ID)).request('/api/entry-routes', {
       method: 'POST',

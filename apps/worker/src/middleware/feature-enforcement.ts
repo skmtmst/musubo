@@ -254,7 +254,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/auth', 'public', 'ログイン開始とcallback'),
   exempt('/health', 'system', '稼働確認'),
   exempt('/t', 'public', '計測リンク'),
-  exempt('/r', 'public', '公開流入リンク'), exempt('/o', 'public', '公開流入リンク'),
+  exempt('/r', 'public', '公開の友だち追加URL'), exempt('/o', 'public', '公開の友だち追加URL'),
   exempt('/book', 'public', '公開予約導線'),
   exempt('/pool', 'public', '公開流入プール'),
   exempt('/images', 'public', '署名付き画像配信'),

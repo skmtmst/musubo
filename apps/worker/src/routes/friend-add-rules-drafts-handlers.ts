@@ -56,7 +56,7 @@ export const get__api_friend_add_rules_conflicts_1 = async (c: Context<Env, "/ap
         }
         const aRoutes = new Set(aDefinition.routeIds);
         if (bDefinition.routeIds.some((id) => aRoutes.has(id))) {
-          pushConflict('same_route', a, b, '同じ流入リンクを使う設定があります。優先順位が小さい設定だけが動きます。');
+          pushConflict('same_route', a, b, '同じ友だち追加URLを使う設定があります。優先順位が小さい設定だけが動きます。');
         }
         // 重なりの見方は本番の実行時評価と同じ関数。片方だけの絞り・空は競合にしない。
         if (doFriendAddWeekdaySetsOverlap(aDefinition.weekdays, bDefinition.weekdays)) {

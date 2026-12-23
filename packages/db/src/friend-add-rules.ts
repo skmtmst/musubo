@@ -275,9 +275,9 @@ export async function listFriendAddRulesPage(
   }
   if (input.search) {
     /*
-     * 「設定名・流入リンクで探す」（★V8 ）。設定名に加えて、一覧が
+     * 「設定名・友だち追加URLで探す」（★V8 ）。設定名に加えて、一覧が
      * 参照する版（下書きがあれば下書き、なければ公開版）に選ばれている
-     * 流入リンクの名前でも当たるようにする。版の取り方は RULE_SELECT と同じ。
+     * 友だち追加URLの名前でも当たるようにする。版の取り方は RULE_SELECT と同じ。
      */
     clauses.push(`(
       r.name LIKE ? ESCAPE '\\'

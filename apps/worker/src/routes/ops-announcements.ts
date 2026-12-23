@@ -369,7 +369,7 @@ opsAnnouncements.delete('/api/ops/announcements/:id', requirePlatformAdminWrite(
   const existing = await getPlatformAnnouncement(db, c.req.param('id'));
   if (!existing) return c.json({ success: false, error: 'お知らせが見つかりません' }, 404);
   const ok = await deletePlatformAnnouncement(db, existing.id);
-  if (!ok) return c.json({ success: false, error: '配信済みのお知らせは消せません' }, 409);
+  if (!ok) return c.json({ success: false, error: '配信済みのお知らせは削除できません' }, 409);
   await audit(c, 'announcement.delete', { id: existing.id, subject: existing.subject });
   return c.json({ success: true, data: null });
 });

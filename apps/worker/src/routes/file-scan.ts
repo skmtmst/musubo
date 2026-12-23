@@ -432,7 +432,7 @@ fileScan.delete('/api/file-scans/:id', requireRole('owner', 'admin'), async (c) 
     return c.json({ success: false, error: 'Not found' }, 404);
   }
   if (scan.status !== 'quarantined' && scan.status !== 'rejected') {
-    return c.json({ success: false, code: 'file_scan_not_disposable', error: 'しまった・使えないファイルだけ消せます', current: serializeScan(scan) }, 409);
+    return c.json({ success: false, code: 'file_scan_not_disposable', error: 'しまった・使えないファイルだけ削除できます', current: serializeScan(scan) }, 409);
   }
   const db = c.env.DB;
   const confirmedTarget = await findR2Key(db, scan);
@@ -455,7 +455,7 @@ fileScan.delete('/api/file-scans/:id', requireRole('owner', 'admin'), async (c) 
     if (isPrivateFormDocumentScan(scan)) {
       if (!await purgeUnsafeFormDocuments(db, c.env.IMAGES, scan.id)) {
         await releaseFileDeletion(db, lock);
-        return c.json({ success: false, error: '書類を消せませんでした。もう一度お試しください' }, 503);
+        return c.json({ success: false, error: '書類を削除できませんでした。もう一度お試しください' }, 503);
       }
     } else if (target) {
       if (expected === undefined) await c.env.IMAGES.delete(target.key).catch(() => {});
@@ -472,7 +472,7 @@ fileScan.delete('/api/file-scans/:id', requireRole('owner', 'admin'), async (c) 
   } catch (error) {
     await releaseFileDeletion(db, lock).catch(() => {});
     if (/malformed JSON/i.test(String(error))) return c.json({ success: false, error: '検査の状態が変わりました。一覧を読み直してください', current: null }, 409);
-    return c.json({ success: false, error: 'ファイルを消せませんでした。もう一度お試しください' }, 503);
+    return c.json({ success: false, error: 'ファイルを削除できませんでした。もう一度お試しください' }, 503);
   }
   await recordAuditEvent(c.env.DB, {
     lineAccountId: accountId,

@@ -836,7 +836,7 @@ describe('POST /webhook — 複数送信の結末は不明を最優先 (#622)', 
   });
 });
 
-describe('POST /webhook — 流入リンクの案内も同じ送信権の下 (#622)', () => {
+describe('POST /webhook — 友だち追加URLの案内も同じ送信権の下 (#622)', () => {
   function seedIntroTemplate(): void {
     raw.prepare(
       `INSERT INTO message_templates (id, name, message_type, message_content)
@@ -845,7 +845,7 @@ describe('POST /webhook — 流入リンクの案内も同じ送信権の下 (#6
     raw.prepare(`UPDATE entry_routes SET intro_template_id = 'tpl-1' WHERE id = 'route-1'`).run();
   }
 
-  test('並行followの負けた側は流入リンクの案内も押さない', async () => {
+  test('並行followの負けた側は友だち追加URLの案内も押さない', async () => {
     seedIntroTemplate();
     lineClientMocks.replyMessage.mockImplementation(
       async () => { await new Promise((resolve) => setTimeout(resolve, 50)); },
@@ -853,7 +853,7 @@ describe('POST /webhook — 流入リンクの案内も同じ送信権の下 (#6
     const occurredAt=Date.now();
     await Promise.all([postFollow('webhook-a',db,{},occurredAt), postFollow('webhook-b',db,{},occurredAt)]);
 
-    // シナリオ1通（reply）＋ 流入リンクの案内1通（push）。負けた側は0通。
+    // シナリオ1通（reply）＋ 友だち追加URLの案内1通（push）。負けた側は0通。
     expect(lineClientMocks.replyMessage.mock.calls.length).toBe(1);
     expect(lineClientMocks.pushMessage.mock.calls.length).toBe(1);
   });
@@ -890,7 +890,7 @@ describe('POST /webhook — 流入リンクの案内も同じ送信権の下 (#6
   });
 });
 
-describe('POST /webhook — 流入リンクの案内の共通情報 (N-189)', () => {
+describe('POST /webhook — 友だち追加URLの案内の共通情報 (N-189)', () => {
   // 紹介リンクの案内テンプレートにも {{var.*}} を書ける。消えた共通情報は
   // 生のまま送らず fail-closed で止め、出所を台帳へ残す。
   test('消えた共通情報を含む案内テンプレートは送らず、台帳へ残す', async () => {
