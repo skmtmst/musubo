@@ -2,7 +2,7 @@
 import React from 'react'
 import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
 import path from 'node:path'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   defaultDashboardPreferences,
@@ -114,6 +114,11 @@ beforeEach(() => {
       ],
       counts: { all: 2, error: 2, update: 0, unread: 2 },
       unreadCount: 2,
+      readScopes: {
+        all: { before: '2026-08-27T01:30:00.000Z', maxRowId: 2, expectedCount: 2, token: 'all-2' },
+        error: { before: '2026-08-27T01:30:00.000Z', maxRowId: 2, expectedCount: 2, token: 'error-2' },
+        update: { before: '2026-08-27T01:30:00.000Z', maxRowId: 2, expectedCount: 0, token: 'update-0' },
+      },
     },
   })
   mocks.notifMarkRead.mockResolvedValue({ success: true, data: {} })
@@ -183,7 +188,10 @@ describe('ダッシュボードV8の実描画・設定・QR・通知契約', () 
     const markAllBtn = screen.getByRole('button', { name: 'すべて既読にする' })
     mocks.notifList.mockClear()
     fireEvent.click(markAllBtn)
-    await waitFor(() => expect(mocks.notifMarkAllRead).toHaveBeenCalledWith('acc-1', 'all'))
+    const dialog = await screen.findByRole('dialog', { name: '通知をすべて既読にしますか？' })
+    await within(dialog).findByText(/件を既読にします/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' }))
+    await waitFor(() => expect(mocks.notifMarkAllRead).toHaveBeenCalledWith('acc-1', 'all', expect.objectContaining({ token: 'all-2' })))
     await waitFor(() => expect(mocks.notifList).toHaveBeenCalled())
     expect(readFileSync(path.join(process.cwd(), 'src/v8/notifications/list.tsx'), 'utf8')).not.toContain('counts.unread - response.data')
   })

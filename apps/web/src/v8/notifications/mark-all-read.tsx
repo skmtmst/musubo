@@ -48,7 +48,7 @@ export function MarkAllReadDialog({ open, category, range, changed, failure, bus
   open: boolean
   category: MarkAllCategory
   range: MarkAllReadRangeState
-  /** 押した時に数が変わり、読み直した後。 */
+  /** 押した時に数が変わっていて、新しい範囲を読んだ後。 */
   changed: boolean
   /** 数の変化以外で送れなかった時の文。 */
   failure?: string
