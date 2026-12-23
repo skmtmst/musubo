@@ -16,7 +16,7 @@ vi.hoisted(() => {
 })
 
 const folderList = vi.hoisted(() => vi.fn())
-const role = vi.hoisted(() => ({ manage: true }))
+const role = vi.hoisted(() => ({ manage: true, account: 'account-a' }))
 const updateAffiliate = vi.hoisted(() => vi.fn())
 const affiliatesList = vi.hoisted(() => vi.fn())
 const allReport = vi.hoisted(() => vi.fn())
@@ -49,7 +49,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-a', accounts: [{ id: 'account-a', name: '本店' }], loading: false }),
+  useAccount: () => ({ selectedAccountId: role.account, accounts: [{ id: 'account-a', name: '本店' }, { id: 'account-b', name: '二号店' }], loading: false }),
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -88,6 +88,7 @@ beforeEach(() => {
   updateAffiliate.mockReset().mockResolvedValue({ success: true })
   folderList.mockResolvedValue({success:true,data:[{id:'f1',name:'紹介の仲間',color:'#228b22',kind:'affiliate',accountId:'account-a',displayOrder:0}]})
   role.manage = true
+  role.account = 'account-a'
   verifiedStaffRole('owner')
   affiliatesList.mockResolvedValue({ success: true, data: affiliates })
   allReport.mockResolvedValue({ success: true, data: report })
@@ -192,6 +193,51 @@ describe('紹介の再開で返事が無かった時', () => {
     await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('再開できたか確認できません。一覧も読み直せませんでした'))
     expect(screen.getByRole('dialog').textContent).not.toContain('再開できませんでした')
   })
+
+  it('再開の結果も一覧も読めない時は同じ窓で再送できない', async () => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValue(new TypeError('Failed to fetch'))
+    affiliatesList.mockRejectedValue(new TypeError('Failed to fetch'))
+    press()
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('再開できたか確認できません。一覧も読み直せませんでした'))
+    press()
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+  })
+
+  it('窓の外で始めた一覧の読み取りが返っても、押せる状態に戻さない', async () => {
+    const press = await resume()
+    const releases: Array<(value: unknown) => void> = []
+    updateAffiliate.mockRejectedValue(new TypeError('Failed to fetch'))
+    affiliatesList.mockImplementation(() => new Promise((resolve) => { releases.push(resolve) }))
+    press()
+    await waitFor(() => expect(releases).toHaveLength(2))
+    await act(async () => { releases[0]!(stopped) })
+    expect((within(screen.getByRole('dialog')).getByRole('button', { name: '紹介を再開する', exact: true }) as HTMLButtonElement).disabled).toBe(true)
+    press()
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+  })
+
+  it('店を替えて元の店へ戻っても、開いていた再開の窓は閉じたままにする', async () => {
+    const press = await resume()
+    for (const account of ['account-b', 'account-a']) {
+      role.account = account
+      await render()
+    }
+    if (screen.queryByRole('dialog')) press()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(updateAffiliate).not.toHaveBeenCalled()
+  })
+
+  it('再開の窓を開いた後に店を替えたら、古い店の紹介者へ送らない', async () => {
+    const press = await resume()
+    role.account = 'account-b'
+    affiliatesList.mockResolvedValue({success:true,data:[]})
+    await render()
+    const dialog = screen.queryByRole('dialog')
+    if (dialog) press()
+    expect(updateAffiliate).not.toHaveBeenCalled()
+  })
+
 })
 
 

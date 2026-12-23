@@ -3,7 +3,6 @@
 import type { FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import { isApiErrorInstance } from '@/components/shared/api-error-message'
 import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import {
   BULK_CHANGED_NOTICE,
@@ -30,7 +29,6 @@ import EmptyList from '@/components/shared/empty-list'
 import BulkBar from '@/components/shared/bulk-bar'
 import Checkbox, { UnavailableSelection } from '@/components/shared/checkbox'
 import { FolderDotName } from '@/components/shared/folder-dot'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
 
 import ManagedFolderPanel, { managedFolderNavRows, useManagedFolders, folderDotFor } from '@/components/shared/managed-folder-panel'
 import KpiBand from '@/components/shared/kpi-band'
@@ -60,6 +58,7 @@ import {
   type AffiliateReportRow,
 } from './display'
 import { AffiliateArchiveDialog } from './dialogs'
+import { AffiliateResumeDialog, isUnknownReferralOutcome } from './referral-change'
 import {
   AffiliateBulkStopDialog,
   BULK_STOP_REQUEST_TIMEOUT_MS,
@@ -115,11 +114,7 @@ class BulkStopUncertainError extends Error {
 }
 
 function isUnknownBulkStopOutcome(cause: unknown): boolean {
-  if (cause instanceof BulkStopUncertainError) return true
-  if (isApiErrorInstance(cause)) {
-    return cause.status >= 500 || cause.status === 408 || cause.status <= 0
-  }
-  return true
+  return cause instanceof BulkStopUncertainError || isUnknownReferralOutcome(cause)
 }
 
 /** 「よく使う絞り込み」：絞り込みと並びを1つにまとめた見方。 */
@@ -179,8 +174,6 @@ export default function AffiliatorsTab() {
   /* ===== 操作 ===== */
   const [archiveTarget, setArchiveTarget] = useState<{ id: string; name: string } | null>(null)
   const [resumeTarget, setResumeTarget] = useState<{ id: string; name: string } | null>(null)
-  const [resuming, setResuming] = useState(false)
-  const [resumeError, setResumeError] = useState('')
   const [drawerId, setDrawerId] = useDetailPanelUrl('affiliate')
   const itemHref = useListItemHref()
   const [drawerEdit, setDrawerEdit] = useState(false)
@@ -1221,7 +1214,7 @@ export default function AffiliatorsTab() {
                         ...(readonly ? [] : [
                           { id: 'move', label: 'フォルダへ移す', onSelect: () => folderMove.open(row) },
                           { id: 'edit', label: '編集', onSelect: () => openDrawer(row.id, true) },
-                          ...(row.isActive ? [{ id: 'archive', label: '紹介を止める', tone: 'danger' as const, dividerBefore: true, onSelect: () => setArchiveTarget({ id: row.id, name: row.name }) }] : [{ id: 'resume', label: '紹介を再開する', onSelect: () => { setResumeError(''); setResumeTarget({ id: row.id, name: row.name }) } }]),
+                          ...(row.isActive ? [{ id: 'archive', label: '紹介を止める', tone: 'danger' as const, dividerBefore: true, onSelect: () => setArchiveTarget({ id: row.id, name: row.name }) }] : [{ id: 'resume', label: '紹介を再開する', onSelect: () => setResumeTarget({ id: row.id, name: row.name }) }]),
                         ]),
                       ]}
                     />
@@ -1284,48 +1277,6 @@ export default function AffiliatorsTab() {
     </ListPagePagination>
   ) : undefined
 
-  async function resumeReferral() {
-    if (!resumeTarget || resuming || readonly) return
-    const target = resumeTarget
-    const startAccountId = accountId
-    const startGeneration = accountGenRef.current.generation
-    const isSameView = () => mounted.current && accountGenRef.current.generation === startGeneration
-    setResuming(true); setResumeError('')
-    try {
-      const result = await api.affiliates.update(target.id, { isActive: true })
-      if (!result.success) { setResumeError('紹介を再開できませんでした。状態を読み直してお試しください。'); return }
-      setResumeTarget(null)
-      notifyToast('紹介を再開しました')
-      await loadList()
-    } catch (cause) {
-      if (!isUnknownBulkStopOutcome(cause)) {
-        if (!saveErrors.capture(cause)) setResumeError('紹介を再開できませんでした。状態を読み直してお試しください。')
-        return
-      }
-      /* 返事が無い時は失敗と言わず、一覧を読んで今の状態を出す。 */
-      const current = startAccountId ? await api.affiliates.list(startAccountId).catch(() => null) : null
-      if (!isSameView()) {
-        setResumeTarget(null)
-        notifyToast(`「${target.name}」の紹介を再開できたか確認できません。元のアカウントの一覧で確かめてください。`, { tone: 'error' })
-        return
-      }
-      const latest = current?.success ? current.data.find((item) => item.id === target.id) : undefined
-      if (!latest) {
-        setResumeError('再開できたか確認できません。一覧も読み直せませんでした。通信を確かめて、一覧を読み直してください。')
-        return
-      }
-      setRows((cur) => cur.map((row) => (row.id === target.id ? { ...row, isActive: latest.isActive } : row)))
-      if (latest.isActive) {
-        setResumeTarget(null)
-        notifyToast(`一覧を読み直しました。「${target.name}」の紹介は再開しています。`)
-        void loadList({ background: true })
-      } else {
-        setResumeError('再開できたか確認できなかったため、一覧を読み直しました。今は停止中です。もう一度押すと再開します。')
-      }
-    }
-    finally { setResuming(false) }
-  }
-
   function nameButton(row: { id: string; name: string }) {
     return (
       <RowNameLink onOpen={() => openDrawer(row.id, false)} href={itemHref('affiliate', row.id)} title={row.name}>
@@ -1353,7 +1304,12 @@ export default function AffiliatorsTab() {
       overlays={<>
         {folderMove.overlays}
         <MonthlyFlow open={monthlyFlowOpen} accountId={accountId} onClose={() => setMonthlyFlowOpen(false)} />
-        <ConfirmDialog open={resumeTarget !== null} title={`「${resumeTarget?.name ?? ''}」の紹介を再開しますか？`} description="紹介リンクからの成果を再び数えます。" confirmLabel="紹介を再開する" busy={resuming} error={resumeError} onConfirm={() => void resumeReferral()} onCancel={() => { if (!resuming) setResumeTarget(null) }} />
+        <AffiliateResumeDialog
+          target={resumeTarget}
+          accountId={accountId}
+          onClose={() => setResumeTarget(null)}
+          onChanged={() => { void loadList({ background: true }) }}
+        />
         <AffiliateArchiveDialog
           target={archiveTarget}
           accountId={accountId}

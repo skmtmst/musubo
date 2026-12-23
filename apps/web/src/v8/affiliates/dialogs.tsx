@@ -23,6 +23,7 @@ import { Field } from '@/components/shared/form-controls'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
+import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
 /*
  * 紹介を止める・アーカイブの確認（AffiliateArchiveDialog）と、1人分の支払い確定
@@ -46,23 +47,16 @@ export function AffiliateArchiveDialog({
   onClose: () => void
   onChanged: () => void
 }) {
-  const scopeRef = useRef<{ targetId: string; accountId: string | null | undefined; stale: boolean } | null>(null)
-  if (!target) {
-    if (scopeRef.current) scopeRef.current.stale = true
-    scopeRef.current = null
-  } else if (!scopeRef.current || scopeRef.current.targetId !== target.id) {
-    if (scopeRef.current) scopeRef.current.stale = true
-    scopeRef.current = { targetId: target.id, accountId, stale: false }
-  } else if (scopeRef.current.accountId !== accountId) scopeRef.current.stale = true
-  const scope = scopeRef.current
+  const change = useReferralChange({ target, accountId, onClose, onChanged })
+  const { scope, isCurrent, busy, error } = change
   const loadedScopeRef = useRef<typeof scope>(null)
+  const openScope = useRef(scope)
+  openScope.current = scope
   const [phase, setPhase] = useState<LoadPhase>('loading')
   const [impact, setImpact] = useState<AffiliateArchiveImpact | null>(null)
   const [targetAccountId, setTargetAccountId] = useState<string | null>(null)
   const [choice, setChoice] = useState<'pause' | 'pay_first' | 'archive'>('pause')
   const [confirmationName, setConfirmationName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
 
   const load = useCallback(async () => {
     if (!target) return
@@ -70,13 +64,12 @@ export function AffiliateArchiveDialog({
     setPhase('loading')
     setImpact(null)
     setTargetAccountId(null)
-    setError('')
     try {
       const [response, detail] = await Promise.all([
         api.affiliates.archiveImpact(target.id),
         api.affiliates.get(target.id).catch(() => null),
       ])
-      if (scopeRef.current !== scope || scope?.stale) return
+      if (openScope.current !== scope || scope?.stale) return
       if (!response.success) throw new Error(response.error)
       loadedScopeRef.current = scope
       setTargetAccountId(detail?.success ? detail.data.lineAccountId ?? null : null)
@@ -94,33 +87,27 @@ export function AffiliateArchiveDialog({
     void load()
   }, [load, target])
 
-  const apply = async () => {
-    if (!target || !scope || scopeRef.current !== scope || loadedScopeRef.current !== scope || scope.stale || phase !== 'ready' || choice === 'pay_first') return
-    setBusy(true)
-    setError('')
-    try {
-      const response = await api.affiliates.archive(target.id, {
-        mode: choice,
-        confirmationName: choice === 'archive' ? confirmationName : undefined,
-      })
-      if (!response.success) {
-        setError(response.error)
-        return
-      }
-      onChanged()
-      onClose()
-    } catch (cause) {
-      /* 返事が無い時は止まったか分からない。失敗と言い切らず、裏の一覧を読み直して確かめてもらう。 */
-      const refused = isApiErrorInstance(cause) && cause.status > 0 && cause.status < 500 && cause.status !== 408
-      if (refused) {
-        setError('紹介を止められませんでした。もう一度お試しください。')
-        return
-      }
-      setError('紹介を止められたか確認できません。閉じて、一覧で今の状態を確かめてください。')
-      onChanged()
-    } finally {
-      setBusy(false)
-    }
+  const apply = () => {
+    if (!target || !isCurrent() || loadedScopeRef.current !== scope || phase !== 'ready' || choice === 'pay_first') return
+    const archive = choice === 'archive'
+    void change.run({
+      asked: archive ? 'アーカイブできたか' : '紹介を止められたか',
+      accountId: targetAccountId ?? accountId,
+      send: () => api.affiliates.archive(target.id, { mode: choice, confirmationName: archive ? confirmationName : undefined }),
+      isDone: async (current) => {
+        if (current.isActive || !archive) return !current.isActive
+        const latest = await api.affiliates.archiveImpact(target.id)
+        if (!latest.success) throw new Error(latest.error)
+        return latest.data.lifecycle === 'archived'
+      },
+      refusedText: archive ? 'アーカイブできませんでした。もう一度お試しください。' : '紹介を止められませんでした。もう一度お試しください。',
+      foundDoneText: archive
+        ? `一覧を読み直しました。「${target.name}」はアーカイブされています。`
+        : `一覧を読み直しました。「${target.name}」の紹介は止まっています。`,
+      notDoneText: archive
+        ? 'アーカイブできたか確認できなかったため、今の状態を読み直しました。まだアーカイブされていません。もう一度押すとアーカイブします。'
+        : '紹介を止められたか確認できなかったため、一覧を読み直しました。今は計測中です。もう一度押すと止めます。',
+    })
   }
 
   const archiveDisabled = choice === 'archive' && confirmationName !== target?.name
@@ -141,14 +128,16 @@ export function AffiliateArchiveDialog({
             </Button>) : (<Button
               type="button"
               variant="primary"
-              disabled={busy || phase !== 'ready' || loadedScopeRef.current !== scope || archiveDisabled || scope?.stale}
-              onClick={() => { void apply() }} busy={busy} busyLabel="処理中…">
+              disabled={busy || change.locked || phase !== 'ready' || loadedScopeRef.current !== scope || archiveDisabled || scope?.stale}
+              title={change.locked ? REFERRAL_LOCKED_REASON : undefined}
+              onClick={apply} busy={busy} busyLabel="処理中…">
               {choice === 'pause' ? '紹介を止める' : 'アーカイブする'}
             </Button>)}
         </DialogActions>)}
     >
       <OperationTargetSummary accounts={[{ id: loadedScopeRef.current === scope ? targetAccountId ?? '' : '', name: loadedScopeRef.current === scope && targetAccountId ? undefined : '不明' }]} externalTarget={{ label: '対象件数', name: target ? '1件' : null }} />
       {scope?.stale ? <Notice tone="warn" message="対象が変わりました。閉じて確認し直してください。" /> : null}
+      {change.reloadButton}
       {phase === 'loading' ? (
         <ListState kind="loading" title="使われている場所を確認しています" />
       ) : phase === 'error' ? (

@@ -127,13 +127,13 @@ export function formatBulkInterruptedToast(params: {
 
 export function bulkStopFailureReason(cause: unknown): string {
   if (isApiErrorInstance(cause)) {
-    if (cause.status === 409 && cause.code === 'PENDING_CONVERSIONS_EXIST') {
+    if (cause.code === 'PENDING_CONVERSIONS_EXIST') {
       const count = (cause.data as { pendingConversions?: unknown } | null | undefined)?.pendingConversions
       return typeof count === 'number' && count > 0
         ? `承認待ちの成果が ${formatNumber(count)} 件あるため止めていません`
         : '承認待ちの成果があるため止めていません'
     }
-    if (cause.status === 409 && cause.code === 'AFFILIATE_ALREADY_ARCHIVED') {
+    if (cause.code === 'AFFILIATE_ALREADY_ARCHIVED') {
       return 'すでにアーカイブされています'
     }
     if (cause.status === 404) return '一覧にありません（削除または別アカウント）'
@@ -149,8 +149,7 @@ export function isRetryableBulkStopFailure(cause: unknown): boolean {
   if (!isApiErrorInstance(cause)) return true
   if (cause.status === 404) return false
   if (
-    cause.status === 409 &&
-    (cause.code === 'PENDING_CONVERSIONS_EXIST' || cause.code === 'AFFILIATE_ALREADY_ARCHIVED')
+    cause.code === 'PENDING_CONVERSIONS_EXIST' || cause.code === 'AFFILIATE_ALREADY_ARCHIVED'
   ) {
     return false
   }
