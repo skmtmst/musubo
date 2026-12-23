@@ -143,6 +143,15 @@ it.each(['window','slot'] as const)('予約ごと: %s の満席作業が優先�
  expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(100),retryKey:'retry-zz-ready'}));
  expect(t.raw.prepare("SELECT COUNT(*) n FROM rt_reservation_close_outbox WHERE sent_at IS NULL").get()).toEqual({n:100});
 });
+it.each(['both','outbox'] as const)('新しい表が無い場合も実枠の担当者通知を回収する: %s',async missing=>{
+ task('inventory');member('ready',uid(999));pending('inventory','ready','ready');
+ t.raw.prepare("INSERT INTO rt_inventory_window_tasks(id,store_id,window_key,starts_at,ends_at,channel,status,reason,remaining_seats) VALUES('window','s','window',?,?,'hotpepper','done','full',0)").run(start,end);
+ t.raw.exec('DROP TABLE rt_inventory_window_outbox');
+ if(missing==='both')t.raw.exec('DROP TABLE rt_inventory_window_tasks');
+ await dispatchRestaurantInventoryNotices(env());await dispatchRestaurantInventoryNotices(env());
+ expect(mocks.send).toHaveBeenCalledTimes(1);
+ expect(mocks.send).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({to:uid(999),retryKey:'retry-ready'}));
+});
 it('フォロー待ちの回収記録は、フォローの送信用の借りや招待内容を変えない',async()=>{
  const {noteManagedWaitlistInspection}=await import('../features/booking/booking-waitlist-queue.js');
  t.raw.prepare("INSERT INTO rt_seat_waitlist(id,store_id,starts_at,guest_count,customer_name,line_uid,identity_key,status,hold_expires_at,notification_retry_key) VALUES('managed','s',?,1,'試験',?,'test','invited','2030-05-01T01:00:00Z','retry-managed')").run(start,uid(1));

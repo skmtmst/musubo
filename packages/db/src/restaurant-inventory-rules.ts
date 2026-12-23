@@ -56,10 +56,29 @@ export async function listRestaurantCloseTasks(db:D1Database,storeId:string,filt
 }
 
 const inventoryWindowSchemas=new WeakSet<D1Database>();
+const inventoryWindowSchemaProbeSql='SELECT 1 FROM rt_inventory_window_tasks CROSS JOIN rt_inventory_window_outbox LIMIT 0';
+function missingInventoryWindowTable(error:unknown):boolean{
+ return /no such table:\s*(?:main\.)?rt_inventory_window_(?:tasks|outbox)\b/i.test(String(error));
+}
+/** 読取と新表の検査を同じ往復にする。未適用DBでは旧表だけの読取へ戻す。 */
+export async function selectRestaurantInventoryWindowCompatible<T>(db:D1Database,query:(windowsAvailable:boolean)=>D1PreparedStatement):Promise<D1Result<T>> {
+ if(inventoryWindowSchemas.has(db))return query(true).all<T>();
+ try{
+  const [,result]=await db.batch<T>([db.prepare(inventoryWindowSchemaProbeSql),query(true)]);
+  inventoryWindowSchemas.add(db);return result;
+ }catch(error){
+  if(!missingInventoryWindowTable(error))throw error;
+  return query(false).all<T>();
+ }
+}
 /** 移行前のDBでは既存の作業だけを扱う。コードを戻す際も新表は最後に外す。 */
 export async function hasRestaurantInventoryWindowTables(db:D1Database):Promise<boolean> {
  if(inventoryWindowSchemas.has(db))return true;
- const row=await db.prepare("SELECT COUNT(*) AS total FROM sqlite_master WHERE type='table' AND name IN('rt_inventory_window_tasks','rt_inventory_window_outbox')").first<{total:number}>();
- if(row?.total===2){inventoryWindowSchemas.add(db);return true;}
- return false;
+ try{
+  await db.prepare(inventoryWindowSchemaProbeSql).first();
+  inventoryWindowSchemas.add(db);return true;
+ }catch(error){
+  if(!missingInventoryWindowTable(error))throw error;
+  return false;
+ }
 }

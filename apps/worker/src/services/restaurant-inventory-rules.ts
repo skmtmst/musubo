@@ -5,7 +5,7 @@ export { restaurantResponsibleMembers } from './restaurant-close-recipients.js';
 import { reconcileInventoryWindowNotices, dispatchInventoryWindowNotices } from './restaurant-inventory-window-notices.js';
 import { clearUnusedInventoryRuleQueue } from './restaurant-inventory-empty.js';
 import { saveInventoryCloseTasks, type InventoryCloseTaskInput, type InventoryTaskSource } from './restaurant-inventory-task-batch.js';
-import { hasRestaurantInventoryWindowTables, getRestaurantInventoryRules } from '@line-crm/db';
+import { hasRestaurantInventoryWindowTables, selectRestaurantInventoryWindowCompatible, getRestaurantInventoryRules } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { dbFor } from './db-router.js';
 import { readCloseNotificationSettings } from './restaurant-close-settings.js';
@@ -60,7 +60,8 @@ async function reconcileDirectBookingTasks(db:D1Database,storeId:string,timezone
 }
 async function dispatchDirectBookingNotices(env:Env['Bindings'],storeId:string) {
  const db=dbFor(env,storeId),windowsAvailable=await hasRestaurantInventoryWindowTables(db),rows=(await db.prepare(`SELECT o.id,o.retry_key,t.channel,t.starts_at,t.status,o.membership_id,s.line_account_id,s.name,s.timezone,m.line_uid
-   FROM rt_reservations reservation CROSS JOIN rt_reservation_close_tasks t ON t.reservation_id=reservation.id AND t.store_id=reservation.store_id
+   FROM (SELECT 1 FROM rt_reservation_close_outbox LIMIT 1) existing_outbox CROSS JOIN rt_reservations reservation
+   CROSS JOIN rt_reservation_close_tasks t ON t.reservation_id=reservation.id AND t.store_id=reservation.store_id
    CROSS JOIN rt_reservation_close_outbox o ON o.task_id=t.id JOIN rt_stores s ON s.id=t.store_id
    JOIN rt_memberships m ON m.id=o.membership_id LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id
    WHERE reservation.store_id=? AND ${restaurantNoticeReadySql('r')} AND ${restaurantDirectNoticeUncoveredSql(windowsAvailable)} ${restaurantNoticeOrderSql(true)} LIMIT 100`).bind(storeId)
@@ -187,15 +188,15 @@ export async function recordRestaurantTableConflict(env:Env['Bindings'],storeId:
 }
 
 export async function dispatchRestaurantInventoryNotices(env:Env['Bindings'],storeId?:string) {
- const db=dbFor(env,storeId);const windowsAvailable=await hasRestaurantInventoryWindowTables(db);
- const rows=await db.prepare(`SELECT o.id,o.retry_key,o.membership_id,t.status,t.reason,t.channel,t.remaining_seats,t.store_id,i.starts_at,
+ const db=dbFor(env,storeId);
+ const rows=await selectRestaurantInventoryWindowCompatible<{id:string;retry_key:string;membership_id:string;status:string;reason:string;channel:string;remaining_seats:number;store_id:string;starts_at:string;line_account_id:string;name:string;timezone:string;line_uid:string|null}>(db,windowsAvailable=>db.prepare(`SELECT o.id,o.retry_key,o.membership_id,t.status,t.reason,t.channel,t.remaining_seats,t.store_id,i.starts_at,
  s.line_account_id,s.name,s.timezone,m.line_uid FROM rt_inventory_notification_outbox o JOIN rt_channel_close_tasks t ON t.id=o.task_id
  LEFT JOIN rt_inventory_rules ru ON ru.store_id=t.store_id JOIN rt_inventory_slots i ON i.id=t.slot_id
  JOIN rt_stores s ON s.id=t.store_id JOIN rt_memberships m ON m.id=o.membership_id
  ${storeId?'':noticeQueueJoinSql('inventory','s.line_account_id','t.store_id')}
  WHERE ${restaurantNoticeReadySql('ru')}
  ${windowsAvailable?`AND NOT EXISTS(SELECT 1 FROM rt_inventory_window_tasks w WHERE w.store_id=t.store_id AND w.channel=t.channel AND w.status<>'withdrawn' AND t.reason<>'table_conflict' AND julianday(w.starts_at)<julianday(i.starts_at,'+'||i.slot_minutes||' minutes') AND julianday(w.ends_at)>julianday(i.starts_at))`:''}
- AND (? IS NULL OR t.store_id=?) ${restaurantNoticeOrderSql(Boolean(storeId))} LIMIT 100`).bind(storeId??null,storeId??null).all<{id:string;retry_key:string;membership_id:string;status:string;reason:string;channel:string;remaining_seats:number;store_id:string;starts_at:string;line_account_id:string;name:string;timezone:string;line_uid:string|null}>();
+ AND (? IS NULL OR t.store_id=?) ${restaurantNoticeOrderSql(Boolean(storeId))} LIMIT 100`).bind(storeId??null,storeId??null));
  if(!storeId)await noteNoticeQueueScopes(db,'inventory',rows.results.map(r=>({accountId:r.line_account_id,scopeId:r.store_id})));
  const deferred:string[]=[];
  for(const row of rows.results) {
