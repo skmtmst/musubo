@@ -2539,6 +2539,10 @@ export const INBOX_STATS = {
  *
  * 吹き出しは `/api/chats/:id` の `messages` から出る。
  * `/api/friends/:id/messages` は別の口で、こちらには出ない。
+ *
+ * 形は `apps/web/src/lib/api/types/chats.ts` の `ChatDetailMessage` にそろえる。
+ * **`isUnsent` を欠かさない。** 無いと画面は壊れた行として「メッセージを確認できません」を出し、
+ * 吹き出しの操作（引用・訂正）が1つも出ない（2026-11-28 の行の守りから）。
  */
 export const FRIEND_MESSAGES = {
   /*
@@ -2550,21 +2554,25 @@ export const FRIEND_MESSAGES = {
       id: 'msg-k1', friendId: 'friend-0', direction: 'incoming', messageType: 'text',
       content: '秋の新商品はいつ届きますか？定期便に追加できますか？', createdAt: '2026-08-19T01:12:00.000Z',
       broadcastId: null, scenarioStepId: null, source: 'line', scenarioName: null, sentByStaffName: null,
+      isUnsent: false, originKind: null, sentByStaffId: null, quoted: null,
     },
     {
       id: 'msg-k2', friendId: 'friend-0', direction: 'outgoing', messageType: 'text',
       content: 'お問い合わせありがとうございます。秋の新商品は\n10月4日から発送します。定期便への追加は、このトークで『追加』と送っていただくだけで大丈夫です。', createdAt: '2026-08-19T01:20:00.000Z',
       broadcastId: null, scenarioStepId: null, source: 'manual', scenarioName: null, sentByStaffName: 'Kenta',
+      isUnsent: false, originKind: null, sentByStaffId: null, quoted: null,
     },
     {
       id: 'msg-k3', friendId: 'friend-0', direction: 'incoming', messageType: 'text',
       content: 'ありがとうございます！では追加でお願いします🙏', createdAt: '2026-08-19T01:24:00.000Z',
       broadcastId: null, scenarioStepId: null, source: 'line', scenarioName: null, sentByStaffName: null,
+      isUnsent: false, originKind: null, sentByStaffId: null, quoted: null,
     },
     {
       id: 'msg-k4', friendId: 'friend-0', direction: 'outgoing', messageType: 'text',
       content: 'ご注文の追加を受け付けました。10月4日の発送分に入ります。（このメッセージは自動で送っています）', createdAt: '2026-08-19T01:24:30.000Z',
       broadcastId: null, scenarioStepId: null, source: 'auto_reply', scenarioName: null, sentByStaffName: null,
+      isUnsent: false, originKind: null, sentByStaffId: null, quoted: null,
     },
   ],
   'friend-1': [
@@ -2573,18 +2581,21 @@ export const FRIEND_MESSAGES = {
       content: '登録しました！', createdAt: '2026-08-13T05:16:00.000Z',
       broadcastId: null, scenarioStepId: null,
       source: 'line', scenarioName: null, sentByStaffName: null,
+      isUnsent: false, originKind: null, sentByStaffId: null, quoted: null,
     },
     {
       id: 'msg-2', friendId: 'friend-1', direction: 'outgoing', messageType: 'text',
       content: 'シナリオ「友だち挨拶」を開始', createdAt: '2026-08-13T05:18:00.000Z',
       broadcastId: null, scenarioStepId: 'step-1',
       source: 'scenario', scenarioName: '友だち挨拶', sentByStaffName: null,
+      isUnsent: false, originKind: null, sentByStaffId: null, quoted: null,
     },
     {
       id: 'msg-3', friendId: 'friend-1', direction: 'outgoing', messageType: 'text',
       content: 'テスト', createdAt: '2026-08-13T10:20:00.000Z',
       broadcastId: null, scenarioStepId: null,
       source: 'manual', scenarioName: null, sentByStaffName: '見本',
+      isUnsent: false, originKind: null, sentByStaffId: null, quoted: null,
     },
   ],
 }
