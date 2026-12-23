@@ -448,7 +448,7 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(sent()).toBe(1);
   });
 
-  test('復元の後に担当者がやり直した分は送る', async () => {
+  test('復元の後に担当者がやり直す分は送る', async () => {
     const runId = await start('form_submitted', [WAIT, ...SEND_THEN_TAG]);
     await run(runId);
     line.pushMessage.mockRejectedValueOnce(Object.assign(new Error('LINE API error: 400'), { status: 400 }));
@@ -459,7 +459,7 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(sent()).toBe(2);
   });
 
-  test('遅れてやり直した古い友だち追加では、新しい自動化も古い自動化も送らない', async () => {
+  test('遅れて再試行する古い友だち追加では、新しい自動化も古い自動化も送らない', async () => {
     followed(0);
     await comeBack('受信で復元', 30);
     // 実行の開始は復元の後でも、もとの友だち追加はブロックより前。
