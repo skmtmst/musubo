@@ -313,6 +313,12 @@ describe('登録メディアの削除：絞りで見落とさない（止めて�
     expect((await deleteMedia()).status).toBe(200);
   });
 
+  it('テンプレートの今の版（公開中の番号の版）', async () => {
+    pastTemplateVersion();
+    run(`UPDATE templates SET published_version = 1`);
+    await expectMediaBlocked('template');
+  });
+
   it('これから効く予約のテンプレートの版', async () => {
     pastTemplateVersion();
     run(`UPDATE template_versions SET effective_from = '2099-01-01T00:00:00.000+09:00'`);
