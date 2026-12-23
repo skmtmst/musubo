@@ -7,6 +7,8 @@ export interface ActionOptions {
   reminders?: ActionTargetOption[]
   events?: ActionTargetOption[]
   targetsLoading?: boolean
+  /** タグの候補を読む状態（選んだタグの言い方に使う）。 */
+  tagsStatus?: 'loading' | 'ready' | 'error'
   targetsError?: string
   retryTargets?: () => void
   notificationRules?: Array<Option & {version:number}>

@@ -38,7 +38,7 @@ export function useActionOptions(): ActionOptions {
     }
     setOptions({ tags: [], fields: [], marks: [], scenarios: [], vars: [] })
     void (async () => {
-      setOptions({ tags: [], fields: [], marks: [], scenarios: [], vars: [], templates: [], reminders: [], events: [], notificationRules: [], targetsLoading: true })
+      setOptions({ tags: [], fields: [], marks: [], scenarios: [], vars: [], templates: [], reminders: [], events: [], notificationRules: [], targetsLoading: true, tagsStatus: 'loading' })
       const [tags, fields, marks, scenarios, vars, notifications, templates, reminders, events] = await Promise.allSettled([
         // R23横展開: タグ・シナリオの候補は今のアカウントだけ（別アカウント混入防止）。
         api.tags.list({ accountId: selectedAccountId }),
@@ -58,6 +58,7 @@ export function useActionOptions(): ActionOptions {
         reminders: reminders.status === 'fulfilled' && reminders.value.success ? reminders.value.data.map(t => ({ ...t,id: t.id,name: t.name})) : [],
         events: events.status === 'fulfilled' && events.value.success ? events.value.data.map(t => ({ ...t,id: t.id,name: t.name})) : [],
         targetsLoading: false,
+        tagsStatus: tags.status === 'fulfilled' && tags.value.success ? 'ready' : 'error',
         targetsError: [tags, fields, marks, scenarios, vars, notifications, templates, reminders, events].some(result => result.status === 'rejected' || !result.value.success) ? '選ぶ候補の一部を読み込めませんでした。' : undefined,
         notificationRules: notifications.status === 'fulfilled' && notifications.value.success ? notifications.value.data.items.filter(r=>r.isActive&&r.status==='published').map(r=>({id:r.id,name:r.name,version:r.version??1})) : [],
         tags:

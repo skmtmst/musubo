@@ -98,7 +98,7 @@ export default function InlineActionRowsV8({ actions, onChange, disabled, locked
       </div> : <ActionConfigEditor
         action={{ id: action.key, scenarioId: '', hook: 'step_sent', stepId: null, choiceIndex: null, sortOrder: index, actionType: action.actionType, config: action.config, condition: null, repeatOnRefire: true }}
         tags={options.tags} fields={options.fields} marks={options.marks} scenarios={options.scenarios} vars={options.vars}
-        templates={options.templates} reminders={options.reminders} events={options.events} targetsLoading={options.targetsLoading}
+        templates={options.templates} reminders={options.reminders} events={options.events} targetsLoading={options.targetsLoading} tagsStatus={options.tagsStatus}
         onChange={config => update({ ...action, config })} />}</>} />
   </>
 }

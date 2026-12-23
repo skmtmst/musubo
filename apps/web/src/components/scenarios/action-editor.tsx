@@ -392,6 +392,7 @@ export default function ActionEditor({
   const [reminders, setReminders] = useState<ActionTargetOption[]>([])
   const [events, setEvents] = useState<ActionTargetOption[]>([])
   const [targetsLoading, setTargetsLoading] = useState(false)
+  const [targetsFailed, setTargetsFailed] = useState(false)
 
   const lookups: ActionLookups = {
     tags,
@@ -545,6 +546,7 @@ export default function ActionEditor({
   useEffect(() => {
     let cancelled = false
     setTags([]); setFields([]); setMarks([]); setScenarioOpts([]); setVars([]); setTemplates([]); setReminders([]); setEvents([])
+    setTargetsFailed(false)
     if (!selectedAccountId) {
       setMarks([])
       return
@@ -604,7 +606,7 @@ export default function ActionEditor({
           }),
         )
       }
-      } catch { if (!cancelled) setError('候補を読み込めませんでした。もう一度お試しください。') }
+      } catch { if (!cancelled) { setTargetsFailed(true); setError('候補を読み込めませんでした。もう一度お試しください。') } }
       finally { if (!cancelled) setTargetsLoading(false) }
     })()
     return () => { cancelled = true }
@@ -916,7 +918,7 @@ export default function ActionEditor({
                         {action.complete === false ? <span className="text-warning text-xs">未完成</span> : null}
                         <Button onClick={() => openCondition(action)}>{action.condition ? '条件ON' : '条件OFF'}</Button>
                       </>}>
-                      <ActionConfigEditor action={action} accountId={selectedAccountId} tags={tags} fields={fields} marks={marks} scenarios={scenarioOpts} vars={vars} templates={templates} reminders={reminders} events={events} targetsLoading={targetsLoading} onChange={config => save(action, { config })} />
+                      <ActionConfigEditor action={action} accountId={selectedAccountId} tags={tags} fields={fields} marks={marks} scenarios={scenarioOpts} vars={vars} templates={templates} reminders={reminders} events={events} targetsLoading={targetsLoading} tagsStatus={targetsLoading ? 'loading' : targetsFailed ? 'error' : 'ready'} onChange={config => save(action, { config })} />
                       <SaveErrorField names={[`actions.${index}.repeatOnRefire`,`actions.${index}.repeat_on_refire`,"repeatOnRefire","action.repeatOnRefire","repeat_on_refire","action.repeat_on_refire"]}><ToggleField checked={action.repeatOnRefire} onChange={checked => save(action, { repeatOnRefire: checked })}>発動2回目以降も実行する</ToggleField></SaveErrorField>
                     </ActionRow>)}
                     {actions.length === 0 && (
@@ -1000,6 +1002,7 @@ export function ActionConfigEditor({
   reminders = [],
   events = [],
   targetsLoading = false,
+  tagsStatus,
   onChange,
 }: {
   action: ScenarioAction
@@ -1013,6 +1016,8 @@ export function ActionConfigEditor({
   reminders?: ActionTargetOption[]
   events?: ActionTargetOption[]
   targetsLoading?: boolean
+  /** タグの候補を読む状態。渡した時だけ、選んだタグの言い方を読み込み中・失敗に合わせる。 */
+  tagsStatus?: 'loading' | 'ready' | 'error'
   onChange: (config: unknown) => void
 }) {
   const c = (action.config ?? {}) as Record<string, unknown>
@@ -1054,7 +1059,7 @@ export function ActionConfigEditor({
               />
             ))}
           </RadioCardGroup>
-          <EntityKindField kind="tag" label="タグ" multiple value={selected} options={tags} onChange={tagIds => onChange({ ...c, tagIds })} />
+          <EntityKindField kind="tag" label="タグ" multiple value={selected} options={tags} candidatesStatus={tagsStatus} onChange={tagIds => onChange({ ...c, tagIds })} />
         </>
       )
     }
