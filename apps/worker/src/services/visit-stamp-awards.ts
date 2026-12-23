@@ -8,7 +8,7 @@ import type {VisitStampSettings,VisitStampWallet,VisitStampOperationStatus} from
 import {StampError,pendingOperationError,stampId,stampExpiryExpression,stampIntervalCondition} from './visit-stamp-rules.js';
 import {latestStampCard} from './visit-stamp-definition-read.js';
 import {stampCasGuard,type StampMember} from './visit-stamp-members.js';
-import {currentStampIssueContext,peekStampIssueContext,pendingStampOperationId,stampProgramEntryScope,stampValidSourcesSql,memberGuard,readIssueWallet,type StampIssueContext} from './visit-stamp-issues.js';
+import {currentStampIssueContext,peekStampIssueContext,pendingStampOperationId,stampProgramEntryScope,stampValidSourcesSql,memberGuard,readIssueWallet,newStampIssue,insertStampIssue,type StampIssueContext} from './visit-stamp-issues.js';
 export type {StampAwardInput,StampWriteGuard,StampRestorePart,AwardPlan,AwardOperation} from './visit-stamp-operation-types.js';
 export const stampOperationView=(o:AwardOperation):VisitStampOperationStatus=>{
  const info=JSON.parse(o.allocation_plan_json??'{}') as AwardPlan,unavailable=Object.entries(info.unavailable??{}).filter(([,quantity])=>quantity!>0).map(([code,quantity])=>({code:code as 'source_card_expired'|'source_card_revoked',quantity:quantity!}));
@@ -84,6 +84,20 @@ async function initMilestoneStampWallet(db:D1Database,cardId:string,friendId:str
   const operation=await acceptStampAward(db,ctx,{cardId,friendId,accountId,count:source.legacy_transfer_balance,reason:'旧カードの余りの引継',actorId:null,requestId:'@legacy-transfer:'+source.series_id,kind:'manual'},undefined,false,true,source);
   ctx=await currentStampIssueContext(db,cardId,friendId,accountId);
   if(operation.status==='pending'){if(allowPending)return readIssueWallet(db,ctx,true);throw pendingOperationError('引継を処理中です。同じカードをもう一度確認してください',operation.parent_operation_id??operation.id);}
+ }
+ // 削除時に余りの引継を完了した会員にも、通常の受取と同じ空の発行カードを用意する。
+ if(!ctx.issue&&ctx.card.reward_rule==='milestone'&&await db.prepare(`SELECT 1 FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND status='completed'
+  AND legacy_source_member_id IS NOT NULL AND json_type(payload_json,'$.discardedCount')='integer'`).bind(ctx.member.program_id,ctx.member.holder_key).first()){
+  const live=await latestStampCard(db,ctx.card.id);
+  if(!live.active)throw new StampError('カードは停止中です',409);
+  const ordinal=(await db.prepare('SELECT COALESCE(MAX(ordinal),0)+1 n FROM visit_stamp_issued_cards WHERE member_id=?').bind(ctx.member.id).first<{n:number}>())!.n;
+  const issue=newStampIssue(ctx.member.id,ctx.card,ordinal,new Date().toISOString(),null);
+  await stampWriteBatch(db,[memberGuard(db,ctx,`EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
+   WHERE c.id=? AND c.is_current=1 AND c.active=1 AND c.version=? AND a.line_account_id=?)
+   AND NOT EXISTS(SELECT 1 FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND status='pending')`,
+   [live.id,live.version,accountId,ctx.member.program_id,ctx.member.holder_key]),insertStampIssue(db,issue),
+   db.prepare('UPDATE visit_stamp_series_members SET current_issue_id=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND current_issue_id IS NULL').bind(issue.id,issue.issued_at,ctx.member.id,ctx.member.revision),stampCasGuard(db,'changes()=1')]);
+  ctx=await currentStampIssueContext(db,cardId,friendId,accountId);
  }
  return readIssueWallet(db,ctx,allowPending);
 }

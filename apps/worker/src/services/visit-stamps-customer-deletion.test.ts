@@ -445,3 +445,35 @@ it('旧方式の付与は本人の別店舗の財布に一度だけ押せる',as
  expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE idempotency_key='legacy-shared'").get()).toEqual({n:1});
  expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
+
+it.each(['duplicate','transferred','same-owner','remaining-source'] as const)('旧ゴール使用後の未受理の余りは削除した重複財布から引き継がない（%s）',async(mode)=>{
+ await setStampPin(f.db,'a','staff','1234');
+ const c=await card('balance');
+ await grantStamps(f.db,{cardId:c.id,friendId:'friend-a',accountId:'a',count:23,kind:'manual',reason:'来店',actorId:'staff',requestId:'old-23'});
+ await saveStampCard(f.db,tenant,{name:'共通カード',active:true,accountIds:['a','b'],expectedVersion:c.version,settings:s,rewardRule:'milestone'},c.id);
+ const goal=await offerStampReward(f.db,c.id,'friend-a','a','goal','goal-used');await useStampReward(f.db,goal.id,'friend-a','a','staff','1234');
+ const transfer=()=>f.raw.prepare("SELECT * FROM visit_stamp_award_operations WHERE operation_key LIKE '@legacy-transfer:%'").get() as {id:string;status:string;total_delta:number;applied_delta:number;payload_json:string}|undefined;
+ expect(transfer()).toBeUndefined();
+ if(mode==='duplicate'||mode==='remaining-source')addRemainingWallet(c.id);
+ const before=storedWallet(c.id,'friend-b');
+ if(mode==='remaining-source')await remove('b');
+ else if(mode!=='same-owner')await remove('a');
+ const atDeletion=transfer();
+ const friend=mode==='same-owner'||mode==='remaining-source'?'a':'b';
+ const wallet=await stampWallet(f.db,c.id,'friend-'+friend,friend);
+ expect(wallet.progress).toBe(mode==='duplicate'?0:7);
+ if(mode==='duplicate'){
+  expect(storedWallet(c.id,'friend-b')).toEqual(before);
+  expect(atDeletion).toMatchObject({status:'completed',total_delta:0,applied_delta:0});
+  expect(JSON.parse(atDeletion!.payload_json)).toMatchObject({discardedCount:7,reason:'削除された旧財布の余りは引き継ぎません'});
+  expect(f.raw.prepare('SELECT legacy_transfer_balance FROM visit_stamp_series_members WHERE series_id=?').get(c.id)).toEqual({legacy_transfer_balance:0});
+  expect(f.raw.prepare('SELECT * FROM visit_stamp_issue_allocations WHERE operation_id=?').all(atDeletion!.id)).toEqual([]);
+  const reopened=await stampWallet(f.db,c.id,'friend-b','b');
+  expect(reopened).toMatchObject({issuedCardId:wallet.issuedCardId,progress:0});
+  expect(transfer()).toEqual(atDeletion);
+  const awarded=await grantStamps(f.db,{cardId:c.id,friendId:'friend-b',accountId:'b',count:2,kind:'manual',reason:'来店',actorId:'staff',requestId:'new-b'});
+  expect(awarded.progress).toBe(2);
+  expect(storedWallet(c.id,'friend-b')).toEqual(before);
+ }
+ expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});

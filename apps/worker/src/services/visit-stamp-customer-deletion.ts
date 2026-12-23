@@ -10,7 +10,7 @@ export const stampRemainingFriendSql=`SELECT other.id FROM friends removed JOIN 
  OR (removed.user_id IS NOT NULL AND other.user_id=removed.user_id AND EXISTS(
  SELECT 1 FROM visit_stamp_series_members m JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=m.series_id AND c.is_current=1
  JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id WHERE m.program_id=?4 AND m.holder_key=?5 AND ca.line_account_id=other.line_account_id)))`;
-interface Wallet {rowid:number;card_id:string;series_id:string;friend_id:string;version:number}
+interface Wallet {rowid:number;card_id:string;series_id:string;friend_id:string;version:number;reward_rule:string}
 export async function stampCustomerDeletion(db:D1Database,friendId:string,accountId:string){
  const members=(await db.prepare(`SELECT m.* FROM visit_stamp_series_members m WHERE m.friend_id=? OR EXISTS(
  SELECT 1 FROM visit_stamp_holder_aliases x WHERE x.program_id=m.program_id AND x.holder_key=m.holder_key AND x.alias_kind='friend' AND x.alias_id=?)`).bind(friendId,friendId).all<StampMember>()).results;
@@ -23,7 +23,7 @@ export async function stampCustomerDeletion(db:D1Database,friendId:string,accoun
   statements.push(stampCasGuard(db,remaining?`EXISTS(${stampRemainingFriendSql} AND other.id=?6)`:`NOT EXISTS(${stampRemainingFriendSql})`,remaining?[...args,remaining.id]:args));
   for(const member of group)statements.push(stampCasGuard(db,'EXISTS(SELECT 1 FROM visit_stamp_series_members WHERE id=? AND revision=? AND program_revision=? AND friend_id IS ?)',[member.id,member.revision,member.program_revision,member.friend_id]));
   if(remaining){
-   const wallets=(await db.prepare(`SELECT w.rowid,w.card_id,COALESCE(c.series_id,c.id) series_id,w.friend_id,w.version FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id
+   const wallets=(await db.prepare(`SELECT w.rowid,w.card_id,COALESCE(c.series_id,c.id) series_id,w.friend_id,w.version,c.reward_rule FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id
     WHERE w.friend_id=? AND COALESCE(c.series_id,c.id) IN(SELECT series_id FROM visit_stamp_series_members WHERE program_id=? AND holder_key=?)`).bind(friendId,first.program_id,first.holder_key).all<Wallet>()).results;
    const discardedBySeries=new Map<string,string[]>(),transferredCards=new Set<string>();
    for(const w of wallets){
@@ -38,6 +38,20 @@ export async function stampCustomerDeletion(db:D1Database,friendId:string,accoun
     }
     statements.push(stampCasGuard(db,`${sourceExists} AND NOT EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?)`,[...sourceArgs,w.card_id,remaining.id]));
     statements.push(db.prepare('UPDATE visit_stamp_wallets SET friend_id=?,version=version+1 WHERE rowid=?').bind(remaining.id,w.rowid));preservedWalletRows.add(w.rowid);transferredCards.add(w.card_id);
+   }
+   // まだ受理していない引継は、元の旧財布を破棄するときだけ効果なしで確定する。
+   for(const member of group){
+    if(member.friend_id!==friendId||!member.legacy_closed_at||member.legacy_transfer_balance<=0)continue;
+    const discarded=discardedBySeries.get(member.series_id)??[];
+    if(!wallets.some(w=>w.reward_rule==='balance'&&discarded.includes(w.card_id)))continue;
+    const key='@legacy-transfer:'+member.series_id;
+    const existing=await db.prepare('SELECT 1 FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=?').bind(member.program_id,member.holder_key,key).first();
+    if(existing)continue;
+    const payload=JSON.stringify({count:0,discardedCount:member.legacy_transfer_balance,reason:'削除された旧財布の余りは引き継ぎません',kind:'manual',accountId,visitKey:null,at:null,receipt:false,legacyTransfer:true});
+    statements.push(stampCasGuard(db,'NOT EXISTS(SELECT 1 FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=?)',[member.program_id,member.holder_key,key]));
+    statements.push(db.prepare(`INSERT INTO visit_stamp_award_operations(id,tenant_id,program_id,holder_key,operation_key,payload_hash,payload_json,status,total_delta,applied_delta,legacy_source_member_id,completed_at)
+     VALUES(?,?,?,?,?,?,?,'completed',0,0,?,datetime('now'))`).bind(crypto.randomUUID(),member.tenant_id,member.program_id,member.holder_key,key,payload,payload,member.id));
+    statements.push(db.prepare('UPDATE visit_stamp_series_members SET legacy_transfer_balance=0 WHERE id=?').bind(member.id));
    }
    statements.push(stampCasGuard(db,`NOT EXISTS(SELECT 1 FROM visit_stamp_holder_aliases WHERE program_id=? AND alias_kind='friend' AND alias_id=? AND holder_key<>?)`,[first.program_id,remaining.id,first.holder_key]));
    statements.push(db.prepare(`INSERT OR IGNORE INTO visit_stamp_holder_aliases(program_id,tenant_id,alias_kind,alias_id,holder_key) VALUES(?,?,'friend',?,?)`).bind(first.program_id,first.tenant_id,remaining.id,first.holder_key));
