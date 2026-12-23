@@ -7,7 +7,7 @@ import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { notifyToast } from '@/components/shared/toast'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useRef, useState } from 'react'
-import { ListOrdered, Send, Users } from 'lucide-react'
+import { ListOrdered, Users } from 'lucide-react'
 import type { Tag } from '@line-crm/shared'
 import { api, type BroadcastApprovalCandidate } from '@/lib/api'
 import Button from '@/components/shared/button'
@@ -120,7 +120,7 @@ export default function QuickSendV8({
   const [confirmGeneration, setConfirmGeneration] = useState(0)
   const [draftSaving, setDraftSaving] = useState(false)
   const draftKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
-  const guard = useUnsavedGuard({ dirty: open && (text !== '' || scheduledValue !== ''), busy, onDiscard: onClose })
+  const guard = useUnsavedGuard({ dirty: open && (text !== '' || scheduledValue !== ''), busy: busy || draftSaving, onDiscard: onClose })
   const textRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement | null>(null)
 
   // 開いたら入力を空に戻し、タグと承認する人の候補を読む。
@@ -453,14 +453,14 @@ export default function QuickSendV8({
 
 
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy || draftSaving}>キャンセル</Button>
-          <Button type="button" variant="secondary" onClick={() => void handleSaveDraft()} disabled={busy || draftSaving || pending} lockedReason={editReason} busy={draftSaving} busyLabel="保存中…" widthReserve="idle">
+          <Button type="button" variant="secondary" onClick={() => handleSaveDraft()} disabled={busy || draftSaving || pending} lockedReason={editReason} busy={draftSaving} busyLabel="保存中" widthReserve="idle">
             下書き保存
           </Button>
-          <Button type="button" variant="primary" onClick={handleProceed} disabled={missingInputs.length === 0 && !canSend} lockedReason={operationReason} disabledReason={missingInputs.length === 0 && !operationReason && access.known ? sendDisabledReason : undefined} busy={busy} busyLabel="送っています…">
-            <Send size={16} aria-hidden="true" />確認へ進む
+          <Button type="button" variant="primary" onClick={handleProceed} disabled={missingInputs.length === 0 && !canSend} lockedReason={operationReason} disabledReason={missingInputs.length === 0 && !operationReason && access.known ? sendDisabledReason : undefined} busy={busy} busyLabel="送っています…" widthReserve="idle">
+            確認へ進む
           </Button>
 
-          {/* 左の「詳しく作るへ」と釣り合いを取り、キャンセル・下書き保存・確認へ進むを窓の真ん中に1段で置く。 */}
+          {/* ［確認へ進む］はまだ送らないので送る印を付けない。キャンセル・下書き保存・確認へ進むを窓の真ん中に1段で置く。 */}
 
         </DialogActions>)}
     >
