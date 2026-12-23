@@ -79,6 +79,10 @@ it('実際の公開状態検査で監査は一件、48時間後の公開後も�
     await tick();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(t.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='coupon.delivery_skipped'").get()).toEqual({n:1});
+    const { listOutboundSendFailures } = await import('./outbound-idempotency.js');
+    expect(await listOutboundSendFailures(t.db,{lineAccountId:'store',limit:10})).toMatchObject([
+      {status:'failed',failureCode:'COUPON_NOT_DELIVERABLE',retryable:false},
+    ]);
     vi.setSystemTime(new Date('2026-12-03T00:00:00Z'));
     expect(await retryFailedFriendScenario(t.db,enrollment.id)).toMatchObject({status:'active'});
     await tick();

@@ -1,4 +1,4 @@
-import { CouponDeliveryBlockedError, SCENARIO_COUPON_UNSENT_CODE } from './coupon-delivery-error.js';
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, SCENARIO_COUPON_UNSENT_CODE } from './coupon-delivery-error.js';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const LEASE_MS = 60_000;
 
@@ -342,7 +342,7 @@ export async function listOutboundSendFailures(
     idempotencyKey: row.idempotency_key,
     resourceId: row.resource_id,
     status: row.status,
-    failureCode: row.failure_code,
+    failureCode: row.failure_code === SCENARIO_COUPON_UNSENT_CODE ? COUPON_DELIVERY_CODE : row.failure_code,
     attemptCount: row.attempt_count,
     retryable: row.retryable === 1,
     nextRetryAt: row.next_retry_at,
