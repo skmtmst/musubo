@@ -1,5 +1,6 @@
 - [保存済みなのに競合と出る不具合の修正履歴](release-log/unreleased/673-kenta-friend-add-conflict.md)
 - [フォルダの窓の失敗理由と並べ替えの修正履歴](release-log/unreleased/673-kenta-folder-ui-1223.md)
+- [統括のひな形で画像の追加を取り消した時の画像の扱い](release-log/unreleased/673-kenta-hq-image-stop-1223.md)
 - [12月24日にまとめて入れる直しの変更履歴](release-log/unreleased/673-kenta-train-1224.md)
 - [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/663-kenta-seat-waitlist-promote.md)
 - [見た目の列車（印刷の盤・来店フォロー・イベントの右の欄・クーポンの作成）の変更履歴](release-log/unreleased/659-kenta-train-look.md)
