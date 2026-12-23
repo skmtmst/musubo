@@ -254,9 +254,9 @@ photoSafetyRechecks.get('/api/nen-members/photos/:id/safety/preview', async c =>
    WHERE r.photo_id=? AND r.line_account_id=? AND r.status='ready' AND r.revision=? AND r.lock_token IS NULL
      AND r.review_key=? AND r.review_etag=? AND r.original_key=? AND r.original_etag=? AND r.original_sha256=?
      AND p.review_r2_key=r.review_key AND p.public_r2_key=r.public_key AND p.r2_key=r.original_key AND p.content_hash=r.original_sha256
-     AND NOT EXISTS (SELECT 1 FROM media_file_scans s WHERE s.subject_kind='photo' AND s.subject_id=p.id AND s.line_account_id=p.line_account_id AND s.status IN ('rejected','quarantined'))`)
-   .bind(crypto.randomUUID(),c.get('staff').id,new Date().toISOString(),id,account,revision,saved.review_key,saved.review_etag,saved.original_key,saved.original_etag,saved.original_sha256).run().catch(()=>null);
- if (!recorded || recorded.meta.changes !== 1) return c.json(blocked,409);
+     AND NOT EXISTS (SELECT 1 FROM media_file_scans s WHERE s.subject_kind='photo' AND s.subject_id=p.id AND s.line_account_id=p.line_account_id AND s.status IN ('rejected','quarantined')) RETURNING id`)
+   .bind(crypto.randomUUID(),c.get('staff').id,new Date().toISOString(),id,account,revision,saved.review_key,saved.review_etag,saved.original_key,saved.original_etag,saved.original_sha256).all<{ id: string }>().catch(()=>null);
+ if (!recorded || recorded.results.length !== 1) return c.json(blocked,409);
  return new Response(bytes,{headers:{'Content-Type':saved.content_type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 });
 

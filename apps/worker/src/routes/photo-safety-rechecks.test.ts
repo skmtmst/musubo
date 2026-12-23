@@ -169,7 +169,7 @@ describe('photo safety',()=>{
   const audit=vi.spyOn(t.d.db,'prepare').mockImplementation(sql=>{
    const statement=prepare(sql);
    if (!sql.includes("'preview','loaded'")) return statement;
-   return {bind:()=>({run:async()=>{throw new Error('D1 unavailable');}})} as never;
+   return {bind:()=>({all:async()=>{throw new Error('D1 unavailable');}})} as never;
   });
   expect((await t.preview(2)).status).toBe(409); audit.mockRestore();
   expect(t.d.raw.prepare("SELECT COUNT(*) AS n FROM photo_safety_recheck_events WHERE action='preview'").get()).toEqual({n:0});

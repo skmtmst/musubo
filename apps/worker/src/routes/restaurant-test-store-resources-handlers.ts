@@ -84,10 +84,10 @@ export const put__api_restaurant_test_tables_layout_1 = async (c: Context<Env, "
   ), eligible AS MATERIALIZED (SELECT t.id FROM rt_tables t JOIN positions p ON p.id=t.id WHERE t.store_id=?)
   UPDATE rt_tables SET confirmation_revision=confirmation_revision+1, floor_x=(SELECT x FROM positions WHERE id=rt_tables.id),floor_y=(SELECT y FROM positions WHERE id=rt_tables.id),
     join_group=(SELECT join_group FROM positions WHERE id=rt_tables.id),updated_at=datetime('now')
-    WHERE id IN (SELECT id FROM eligible) AND (SELECT COUNT(*) FROM eligible)=? AND changes()=1`)
+    WHERE id IN (SELECT id FROM eligible) AND (SELECT COUNT(*) FROM eligible)=? AND changes()=1 RETURNING id`)
     .bind(JSON.stringify(rows), body.storeId, rows.length)]);
   if(!result[0].meta.changes)return c.json({success:false,code:'version_conflict',error:'座席図を読み直してください'},409);
-  if (result[1].meta.changes !== rows.length) return c.json({ success: false, error: '卓が見つかりません。配置を読み直してください' }, 404);
+  if (result[1].results.length !== rows.length) return c.json({ success: false, error: '卓が見つかりません。配置を読み直してください' }, 404);
   return c.json({ success: true, data: { tables: rows } });
 };
 

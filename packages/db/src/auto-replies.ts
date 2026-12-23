@@ -499,11 +499,11 @@ export async function restoreAutoReply(
     .prepare(
       `UPDATE auto_replies
           SET confirmation_revision = confirmation_revision + 1, deleted_at = NULL, deleted_by_staff_id = NULL, is_active = 0
-        WHERE id = ? AND deleted_at IS NOT NULL`,
+        WHERE id = ? AND deleted_at IS NOT NULL RETURNING id`,
     )
     .bind(id)
-    .run();
-  if ((result.meta.changes ?? 0) !== 1) return null;
+    .all<{ id: string }>();
+  if (result.results.length !== 1) return null;
   return db
     .prepare(`SELECT * FROM auto_replies WHERE id = ?`)
     .bind(id)

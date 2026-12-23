@@ -109,9 +109,9 @@ export async function archiveFormAtRevision(
   const result = await db.prepare(
     `UPDATE forms
         SET status = 'archived', is_active = 0, archived_at = ?, updated_at = ?, revision = revision + 1
-      WHERE id = ? AND status = 'active' AND revision = ?`,
-  ).bind(now, now, id, expectedRevision).run();
-  if ((result.meta?.changes ?? 0) !== 1) return null;
+      WHERE id = ? AND status = 'active' AND revision = ? RETURNING id`,
+  ).bind(now, now, id, expectedRevision).all<{ id: string }>();
+  if (result.results.length !== 1) return null;
   return getFormById(db, id, { includeArchived: true });
 }
 
@@ -130,9 +130,9 @@ export async function unarchiveFormAtRevision(
   const result = await db.prepare(
     `UPDATE forms
         SET status = 'active', is_active = 0, archived_at = NULL, updated_at = ?, revision = revision + 1
-      WHERE id = ? AND status = 'archived' AND revision = ?`,
-  ).bind(now, id, expectedRevision).run();
-  if ((result.meta?.changes ?? 0) !== 1) return null;
+      WHERE id = ? AND status = 'archived' AND revision = ? RETURNING id`,
+  ).bind(now, id, expectedRevision).all<{ id: string }>();
+  if (result.results.length !== 1) return null;
   return getFormById(db, id);
 }
 
@@ -329,8 +329,8 @@ export async function setFormFolder(
   folderId: string | null,
 ): Promise<boolean> {
   const result = await db
-    .prepare(`UPDATE forms SET folder_id = ?, updated_at = ? WHERE id = ?`)
+    .prepare(`UPDATE forms SET folder_id = ?, updated_at = ? WHERE id = ? RETURNING id`)
     .bind(folderId, jstNow(), id)
-    .run();
-  return Number(result.meta?.changes ?? 0) === 1;
+    .all<{ id: string }>();
+  return result.results.length === 1;
 }
