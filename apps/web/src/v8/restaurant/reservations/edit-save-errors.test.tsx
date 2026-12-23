@@ -131,7 +131,7 @@ it.each([
   }
 })
 it.each([
-  ['customerName', 'お客様名'], ['customerPhone', '電話番号'], ['guestCount', '人数'],
+  ['customerName', 'お名前'], ['customerPhone', '電話番号'], ['guestCount', '人数'],
   ['startsAt', '開始日時'], ['endsAt', '終了日時'], ['tableId', '卓'], ['courseId', 'コース'], ['allergies', 'アレルギー'],
 ] as const)('APIが明示した%sの理由を対応する欄だけに出す', async (key, label) => {
   const fieldReason = 'この欄の入力を確認してください。'

@@ -1125,6 +1125,12 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
     }
     return items
   }
+  /* 続きを読み込むまでは内訳を数え切れないので、全体の人数だけを出す。 */
+  const invitedCount = accessUsers.filter((user) => user.status === 'invited').length
+  const expiredCount = accessUsers.length - activeCount - suspendedCount - invitedCount
+  const rolesTotalLabel = usersTotal > accessUsers.length
+    ? `${formatNumber(usersTotal)}人`
+    : `${formatNumber(accessUsers.length)}人（登録済み ${formatNumber(activeCount + suspendedCount)}人・招待中 ${formatNumber(invitedCount)}人${expiredCount > 0 ? `・期限切れ ${formatNumber(expiredCount)}人` : ''}）`
   const sectionTitle = tab === 'invited' ? '招待中' : tab === 'roles' ? '役割と権限' : 'ユーザー'
   const listCard = (
     <section className={styles.card} aria-label={sectionTitle} id="staff-list" data-list-folders={false}>
@@ -1132,7 +1138,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
         <div className={styles.cardHeadText}>
           <h2 className={styles.cardTitle}>{sectionTitle}</h2>
           <div className={styles.cardSubRow}>
-            <span className={styles.cardSub}>{summaryReady ? `${formatNumber(filteredUsers.length)}人` : emptyValue('unknown')}</span>
+            <span className={styles.cardSub}>{!summaryReady ? emptyValue('unknown') : tab === 'roles' ? rolesTotalLabel : `${formatNumber(filteredUsers.length)}人`}</span>
           </div>
         </div>
       </div>

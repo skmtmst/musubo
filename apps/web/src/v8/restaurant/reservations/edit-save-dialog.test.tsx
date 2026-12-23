@@ -129,10 +129,10 @@ it('保存待ちに名前を直しても、席の条件が同じなら重なり�
   render(<EditReservationDialog {...props(save)} />)
   let pending: unknown
   await act(async () => { pending = callbacks.submit!() })
-  fireEvent.change(screen.getByLabelText('お客様名'), { target: { value: '変更後の名前' } })
+  fireEvent.change(screen.getByLabelText('お名前'), { target: { value: '変更後の名前' } })
   await act(async () => { reject(new ApiError(409, '重複', 'table_conflict')); await pending })
   expect(screen.getByText('この時間に空いている卓はありません')).toBeTruthy()
-  expect((screen.getByLabelText('お客様名') as HTMLInputElement).value).toBe('変更後の名前')
+  expect((screen.getByLabelText('お名前') as HTMLInputElement).value).toBe('変更後の名前')
 })
 it.each(['account', 'version', 'permission', 'unmount'] as const)('空き照会中に対象が変わったら候補を捨てる（%s）', async change => {
   let release!: (value: Awaited<ReturnType<typeof restaurantTestApi.seatAvailability>>) => void

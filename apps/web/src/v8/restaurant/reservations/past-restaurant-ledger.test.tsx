@@ -84,7 +84,7 @@ it('飲食店→標準の店：一覧の手動予約は押せず、既存の予�
   expect(change.getAttribute('aria-disabled')).not.toBe('true')
   fireEvent.click(change)
   const dialog = screen.getByRole('dialog')
-  fireEvent.change(within(dialog).getByLabelText('お客様名'), { target: { value: '見本 116' } })
+  fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 116' } })
   fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(fixture.updateReservation).toHaveBeenCalledWith('account-1', 'r1', expect.objectContaining({ customerName: '見本 116' })))
 })

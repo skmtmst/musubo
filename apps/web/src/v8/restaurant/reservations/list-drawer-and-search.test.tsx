@@ -131,22 +131,23 @@ afterEach(() => {
 })
 
 describe('予約台帳「一覧」の平らな表・検索・件数切替・詳細ドロワー', () => {
-  it('平らな表（日時・お客さま・人数・卓・経路・状態）を描き、未配席は卓「—」と未配席バッジ、1ページでも件数切替を出す', async () => {
+  it('平らな表（日時・お客さま・アレルギー・人数・卓・経路・状態）を描き、未配席は卓「—」と未配席バッジ、1ページでも件数切替を出す', async () => {
     render(<ReservationsPage />)
     const table = await screen.findByRole('table', { name: '予約の一覧' })
     const headers = within(table).getAllByRole('columnheader').map((th) => th.textContent?.trim())
-    expect(headers).toEqual(['日時', 'お客さま', '人数', '卓', '経路', '状態', '操作'])
+    expect(headers).toEqual(['日時', 'お客さま', 'アレルギー', '人数', '卓', '経路', '状態', '操作'])
 
     const unseatedRow = screen.getByRole('button', { name: '鈴木 一郎' }).closest('tr')!
     const cells = within(unseatedRow).getAllByRole('cell')
-    expect(cells[2].textContent).toBe('3名')
-    expect(cells[3].textContent).toBe('—')
-    expect(cells[4].textContent).toBe('ウォークイン')
-    expect(cells[5].textContent).toBe('未配席')
+    expect(cells[2].textContent).toBe('未設定')
+    expect(cells[3].textContent).toBe('3名')
+    expect(cells[4].textContent).toBe('—')
+    expect(cells[5].textContent).toBe('ウォークイン')
+    expect(cells[6].textContent).toBe('未配席')
 
     const seatedRow = screen.getByRole('button', { name: '山田 太郎' }).closest('tr')!
     expect(within(seatedRow).getByText('QA-1209-季節のコース')).toBeTruthy()
-    expect(within(seatedRow).getAllByRole('cell')[5].textContent).toBe('確定')
+    expect(within(seatedRow).getAllByRole('cell')[6].textContent).toBe('確定')
 
     // 1ページ（3件）でも下の件数文と 10/20/50 の表示件数切替が出る
     expect(screen.getByText(/3件中 1〜3件/)).toBeTruthy()
@@ -194,7 +195,7 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
     expect(document.body.textContent).not.toContain('顧客カルテ')
   })
 
-  it('行を押すと詳細ドロワーで食事情報と顧客カルテ（空の値は「—」）を出し、閲覧のみでは変更操作を出さない', async () => {
+  it('行を押すと詳細ドロワーで食事情報と顧客カルテ（空の値は「—」）を出し、閲覧のみでは変更操作を理由つきで止める', async () => {
     role.value = verifiedStaffRole('viewer')
     render(<ReservationsPage />)
     const unseatedBtn = await screen.findByRole('button', { name: '鈴木 一郎' })
@@ -209,8 +210,8 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
     // 電話・LINE・来店履歴・メモがいずれも未登録の予約はすべて「—」になる
     const values = [...karteSection.querySelectorAll('dd')].map((dd) => dd.textContent)
     expect(values).toEqual(['—', '—', '—', '—'])
-    // 閲覧のみでは来店・変更・取消の操作ボタンを置かない
-    expect(within(drawer).queryByRole('button', { name: '来店にする' })).toBeNull()
+    // 閲覧のみでも来店のボタンは残し、理由つきで押せない
+    expect(within(drawer).getByRole('button', { name: '来店にする' }).hasAttribute('data-permission-locked')).toBe(true)
     expect(within(drawer).queryByRole('button', { name: '内容を変更する' })).toBeNull()
   })
 
@@ -283,6 +284,13 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
     expect(fixture.attendance).not.toHaveBeenCalled()
   })
 
+  it('予約を任されていない担当者の一覧は、行の操作を理由つきの押せない形で残す', async () => {
+    role.value = verifiedStaffRole('staff')
+    render(<ReservationsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: '山田 太郎のその他操作' }))
+    expect(screen.getByRole('menuitem', { name: '取消' }).getAttribute('aria-disabled')).toBe('true')
+  })
+
   it('閲覧のみの担当者は名前・電話番号で検索して一覧と詳細ドロワーを見られ、出ている押せないボタンは灰色と理由の吹き出しで止められる', async () => {
     role.value = verifiedStaffRole('viewer')
     render(<ReservationsPage />)
@@ -304,8 +312,8 @@ describe('予約台帳「一覧」の平らな表・検索・件数切替・詳�
     const drawer = await screen.findByRole('dialog', { name: '予約の詳細' })
     expect(within(drawer).getByRole('heading', { name: '顧客カルテ' })).toBeTruthy()
     expect(drawer.textContent).toContain('090-****-5678')
-    // 詳細ドロワーと行・ヘッダーの変更系ボタンは閲覧のみでは置かない
-    expect(within(drawer).queryByRole('button', { name: '来店にする' })).toBeNull()
+    // 詳細ドロワーの変更系ボタンは残し、理由つきで押せない。行の「…」は置かない
+    expect(within(drawer).getByRole('button', { name: '来店にする' }).hasAttribute('data-permission-locked')).toBe(true)
     expect(within(drawer).queryByRole('button', { name: '内容を変更する' })).toBeNull()
     fireEvent.click(within(drawer).getByRole('button', { name: '閉じる' }))
     expect(screen.queryByRole('button', { name: /電話の予約を入れる/ })).toBeNull()

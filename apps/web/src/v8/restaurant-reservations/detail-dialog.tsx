@@ -1,4 +1,5 @@
 'use client'
+import { reservationMemo } from '@/v8/restaurant/reservations/public/note/index'
 import { CheckoutDialog } from './checkout-dialog'
 import { DetailPreview, DetailField } from '@/components/shared/detail-content'
 import {ReservationDining,ReservationSource} from '@/components/shared/reservation-board'
@@ -40,7 +41,7 @@ import { formatNumber as polishFormatNumber } from '@/lib/format'
 import { formatYen as polishFormatYen } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
 
-type History = { state: 'loading' } | { state: 'none' } | { state: 'error' } | { state: 'ready'; count: number; last: string | null }
+type History = { state: 'loading' } | { state: 'none' } | { state: 'unavailable' } | { state: 'error' } | { state: 'ready'; count: number; last: string | null }
 
 /** 「10/2（金）19:00〜21:00 ・ T4（4人卓）」。卓が無ければ「未配席」。 */
 export function detailWhen(item: RestaurantReservation, table: RestaurantTable | null): string {
@@ -58,6 +59,7 @@ export function detailCourse(item: RestaurantReservation, course: RestaurantMenu
 function historyText(history: History): string {
   if (history.state === 'loading') return 'これまでの来店を読んでいます…'
   if (history.state === 'none') return 'これまでの来店：連絡先が無いので数えられません'
+  if (history.state === 'unavailable') return 'これまでの来店：回数を確認できません'
   if (history.state === 'error') return 'これまでの来店を読めませんでした'
   if (history.count === 0) return 'これまでの来店 0 回（はじめて）'
   const last = polishFormatDate(history.last, { style: 'list-day', fallback: '' })
@@ -150,10 +152,11 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     if (!phone && !lineUid) { setHistory({ state: 'none' }); return }
     let current = true
     setHistory({ state: 'loading' })
-    restaurantTestApi.customerHistory(accountId, storeId, { phone: phone || undefined, lineUid: lineUid || undefined })
+    restaurantTestApi.customerHistory(accountId, storeId, { reservationId: id })
       .then((res) => {
         if (!current) return
         const data = res?.data
+        if (data && data.visitCount === null) { setHistory({ state: 'unavailable' }); return }
         if (!data || typeof data.visitCount !== 'number') { setHistory({ state: 'error' }); return }
         setHistory({ state: 'ready', count: data.visitCount, last: data.visits?.[0]?.starts_at ?? null })
       })
@@ -166,6 +169,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
   const course = reservation.course_id ? courses.find((c) => c.id === reservation.course_id) ?? null : null
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const allergy = reservation.allergy_note?.trim() || ''
+  const memo = reservationMemo(reservation.note)
   const allergyState = classifyAllergy(allergy).state
   const hasAllergy = allergyState === 'present'
 
@@ -204,6 +208,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     <DetailField label="電話">{maskPhone(reservation.customer_phone) || '電話未登録'}</DetailField>
     <ReservationDining dense presentation="detail" title="お客さまの食事情報" entry={seatBoardEntry(reservation as unknown as Record<string, unknown>)} />
     <DetailField label="来店"><span title={historyText(history)}>{history.state === 'ready' ? `${polishFormatNumber(history.count)}回` : '—'}</span></DetailField>
+    <DetailField label="予約メモ">{memo || emptyValue(canWrite ? 'none' : 'unknown')}</DetailField>
     {failureNotice}{unreadNotice}{stampStatus}{workingStatus}
   </DetailPreview>{confirmation}{checkout}</>
 
@@ -239,6 +244,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
         <p className={styles.fact}>{`電話：${maskPhone(reservation.customer_phone) || '電話未登録'}`}</p>
         <p className={[styles.fact, hasAllergy && styles.allergy].filter(Boolean).join(' ')}>{`アレルギー：${hasAllergy ? allergy : emptyValue(allergyState === 'none' ? 'none' : 'unconfigured')}`}</p>
         <p className={styles.fact}>{historyText(history)}</p>
+        {memo ? <p className={styles.fact}>{`予約メモ：${memo}`}</p> : null}
         {inactive ? <p className={styles.fact}>{reservation.status === 'no_show' ? '無断で来なかった予約です' : '取り消した予約です'}</p> : null}
       </div>
       {failureNotice}{unreadNotice}{stampStatus}{workingStatus}

@@ -452,8 +452,8 @@ describe('予約台帳の座席表における卓選択と右欄切替', () => {
     expect(screen.queryByRole('dialog', { name: /を止めますか/ })).toBeNull()
   })
 
-  it('一般担当者は予約追加だけ使えて卓の停止はロックされ、閲覧のみは両方ともロックされる', async () => {
-    role.value = verifiedStaffRole('staff')
+  it('予約を任された担当者は予約追加だけ使えて卓の停止はロックされ、閲覧のみは両方ともロックされる', async () => {
+    role.value = verifiedStaffRole('staff', ['/restaurant-test/reservations'])
     await openFloorMap()
     fireEvent.click(document.querySelector('[data-floor-table="t3"]') as HTMLElement)
 

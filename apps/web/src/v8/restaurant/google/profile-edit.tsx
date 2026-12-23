@@ -41,7 +41,7 @@ function formFrom(data: GoogleProfileData): ProfileForm {
 
 export function ProfileEditScreen({ accountId, go }: { accountId: string; go: GoogleNav }) {
   const saveErrors = useSaveFormErrors()
-  const { allowed: canEdit, lockedReason } = useGooglePermission('manager')
+  const { allowed: canEdit, lockedReason } = useGooglePermission()
   const submitLock = useRef(false)
   const pickerRequest = useRef(0)
   const [data, setData] = useState<GoogleProfileData | null>(null)

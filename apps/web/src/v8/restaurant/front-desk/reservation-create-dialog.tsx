@@ -1,5 +1,6 @@
 'use client'
 
+import { usePhoneVisitHint } from './use-phone-visit-hint'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { missingInputsReason } from '@/lib/required-input-reason'
 import { normalizePhone, phoneProblem, type RestaurantReservationAllergy, type RestaurantOpeningDay } from '@line-crm/shared'
@@ -181,6 +182,7 @@ export default function ReservationCreateDialog({
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [friends, setFriends] = useState<MatchedFriend[]>([])
+  const pastVisit = usePhoneVisitHint(open, accountId, storeId, phone)
   const [friend, setFriend] = useState<MatchedFriend | null>(null)
   const [notifyTarget, setNotifyTarget] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -824,6 +826,8 @@ export default function ReservationCreateDialog({
               </Field>
             </div>
           </div>
+
+          {pastVisit ? <p className={styles.hint} role="status">{pastVisit}</p> : null}
 
           <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} disabled={!canWrite || busy} />
 

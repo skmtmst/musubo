@@ -1,4 +1,5 @@
 'use client'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 
 import {useCallback,useEffect,useRef,useState} from 'react'
@@ -32,6 +33,7 @@ function useQrImage(url:string|undefined,width:number) {
 export function StorefrontQr({card,accountId,shop,canManage}: {card:VisitStampCard;accountId:string;shop:string;canManage:boolean}) {
   const [qr,setQr]=useState<VisitStampQr|null>(null),[loaded,setLoaded]=useState(false),[loadError,setLoadError]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
   const [confirm,setConfirm]=useState(false),[print,setPrint]=useState(false)
+  const manageLock=usePermissionLockReason(canManage,'manager')
   const scope=JSON.stringify([card.id,card.version,accountId,qr?.id??null,canManage])
   const currentScope=useRef(scope),confirmTicket=useRef<object|null>(null)
   if(currentScope.current!==scope){currentScope.current=scope;confirmTicket.current=null}
@@ -51,7 +53,7 @@ export function StorefrontQr({card,accountId,shop,canManage}: {card:VisitStampCa
       if(loadSeq.current===seq)loadingRef.current=false
     }
   },[card.id,accountId])
-  useEffect(()=>{live.current=true;setQr(null);setBusy(false);pending.current=null;issuingRef.current=false;void loadQr(true);return()=>{live.current=false;loadSeq.current+=1;loadingRef.current=false;issuingRef.current=false}},[card.version,loadQr])
+  useEffect(()=>{live.current=true;setQr(null);setBusy(false);pending.current=null;issuingRef.current=false;if(canManage)void loadQr(true);return()=>{live.current=false;loadSeq.current+=1;loadingRef.current=false;issuingRef.current=false}},[card.version,loadQr,canManage])
   const image=useQrImage(qr?.status==='active'?qr.url:undefined,1024)
   const issue=async()=>{
     if(issuingRef.current||busy||loadError)return
@@ -76,8 +78,8 @@ export function StorefrontQr({card,accountId,shop,canManage}: {card:VisitStampCa
     <div className={styles.titleLine}><h3>店頭の QR（印刷用）</h3><HelpTip label="店頭のQRの説明">店頭に貼るQRです。読んだ人に押します。同じ日は1回までです。作り直すと古いQRは使えません。</HelpTip></div>
     <div className={styles.storeRow}>{image.src?<img width={96} height={96} className={styles.thumb} src={image.src} alt="店頭のQR" />:null}
       <div className={styles.storeDetails}><div className={styles.storeInfo}><span className={styles.sub}>{`${card.name}・この店で1つ`}</span>
-        {qr?.status!=='active'?(loaded?(loadError?null:canManage?<Button variant="secondary" busy={busy} busyLabel="発行しています…" onClick={()=>void issue()}>{qr?'店頭のQRを作り直す':'店頭のQRを作る'}</Button>:<span className={styles.sub}>店頭のQRは管理者が発行します。</span>):<span className={styles.sub}>QRを読み込んでいます…</span>):null}</div>
-        {qr?.status==='active'?<><div className={styles.actions}><Button variant="secondary" disabled={!image.src} onClick={()=>setPrint(true)}><QrCode size={16} aria-hidden="true" />保存・印刷</Button></div>
+        {!canManage?<span className={styles.actions}><Button variant="secondary" disabled lockedReason={manageLock}>店頭のQRを作る</Button><Button variant="secondary" disabled lockedReason={manageLock}><QrCode size={16} aria-hidden="true" />保存・印刷</Button></span>:qr?.status!=='active'?(loaded?(loadError?null:<Button variant="secondary" busy={busy} busyLabel="発行しています…" onClick={()=>void issue()}>{qr?'店頭のQRを作り直す':'店頭のQRを作る'}</Button>):<span className={styles.sub}>QRを読み込んでいます…</span>):null}</div>
+        {canManage&&qr?.status==='active'?<><div className={styles.actions}><Button variant="secondary" disabled={!image.src} onClick={()=>setPrint(true)}><QrCode size={16} aria-hidden="true" />保存・印刷</Button></div>
           <div className={styles.actions}>{canManage?<Button variant="text" onClick={()=>{pending.current=null;confirmTicket.current={};setConfirmScope(scope);setConfirm(true)}}><RefreshCw size={16} aria-hidden="true" />作り直す</Button>:null}<span className={styles.sub}>{`最後に作り直した日 ${new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric'}).format(new Date(qr.issuedAt))}`}</span></div></>
           :null}
       </div>

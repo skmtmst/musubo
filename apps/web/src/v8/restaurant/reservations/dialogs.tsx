@@ -106,7 +106,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
   const currentInput = useRef({ draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict })
   currentInput.current = { draft, allergies, canWrite, busy, changedElsewhere, onSave, tableConflict }
   useEffect(() => () => { attempt.current += 1 }, [])
-  fields.define('name', 'お客様名', () => draft.customerName.trim() ? null : 'お客様名を入れてください。', { required: true })
+  fields.define('name', 'お名前', () => draft.customerName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => phoneProblem(draft.customerPhone) || null)
   fields.define('count', '人数', () => Number.isInteger(Number(draft.guestCount)) && Number(draft.guestCount) >= 1 && Number(draft.guestCount) <= 100 ? null : '人数は1〜100で入れてください。', { required: true })
   fields.define('start', '開始日時', () => Number.isFinite(Date.parse(draft.startsAt)) ? null : '開始日時を選んでください。', { required: true })
@@ -205,7 +205,7 @@ export function EditReservationDialog({ accountId, allergyAccountId, staffRole, 
       ) : (
         <>
           <div className={styles.pair}>
-            <Field label="お客様名" htmlFor="rs-edit-name" error={fields.error('name')} requirement={fields.requirement('name')}>
+            <Field label="お名前" htmlFor="rs-edit-name" error={fields.error('name')} requirement={fields.requirement('name')}>
               <SaveErrorField names={["customerName","draft.customerName","customer_name","draft.customer_name"]}><TextField id="rs-edit-name" invalid={fields.invalid('name')} required readOnly={!canWrite} value={draft.customerName} onChange={(event) => setDraft({ ...draft, customerName: event.target.value })} /></SaveErrorField>
             </Field>
             <Field label="電話番号" htmlFor="rs-edit-phone" error={fields.error('phone')}>
@@ -285,7 +285,7 @@ export function InboundTrialDialog({ open, busy, onClose, onSubmit }: {
   const [submitting, setSubmitting] = useState(false)
   const fields = useFormErrors()
   fields.define('externalId', '外部予約ID', () => draft.externalId.trim() ? null : '外部予約IDを入れてください。', { required: true })
-  fields.define('name', 'お客様名', () => draft.customerName.trim() ? null : 'お客様名を入れてください。', { required: true })
+  fields.define('name', 'お名前', () => draft.customerName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('count', '人数', () => Number.isInteger(Number(draft.guestCount)) && Number(draft.guestCount) >= 1 && Number(draft.guestCount) <= 100 ? null : '人数は1〜100で入れてください。', { required: true })
   fields.define('start', '開始日時', () => Number.isFinite(Date.parse(draft.startsAt)) ? null : '開始日時を選んでください。', { required: true })
   useEffect(() => { if (open) setDraft({ provider: 'restaurant_board', externalId: `DEMO-${Date.now()}`, customerName: '', guestCount: '2', startsAt: '' }) }, [open])
@@ -332,7 +332,7 @@ export function InboundTrialDialog({ open, busy, onClose, onSubmit }: {
         <SaveErrorField names={["externalId","draft.externalId","external_id","draft.external_id"]}><TextField id="rs-trial-id" invalid={fields.invalid('externalId')} required value={draft.externalId} onChange={(event) => setDraft({ ...draft, externalId: event.target.value })} /></SaveErrorField>
       </Field>
       <div className={styles.pair}>
-        <Field label="お客様名" htmlFor="rs-trial-name" error={fields.error('name')} requirement={fields.requirement('name')}>
+        <Field label="お名前" htmlFor="rs-trial-name" error={fields.error('name')} requirement={fields.requirement('name')}>
           <SaveErrorField names={["customerName","draft.customerName","customer_name","draft.customer_name"]}><TextField id="rs-trial-name" invalid={fields.invalid('name')} required value={draft.customerName} onChange={(event) => setDraft({ ...draft, customerName: event.target.value })} /></SaveErrorField>
         </Field>
         <Field label="人数" htmlFor="rs-trial-guests" error={fields.error('count')} requirement={fields.requirement('count')}>

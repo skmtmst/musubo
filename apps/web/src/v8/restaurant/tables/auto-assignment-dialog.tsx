@@ -1,5 +1,6 @@
 'use client'
 
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Settings2 } from 'lucide-react'
 import type { RestaurantTableAssignmentSettings } from '@line-crm/shared'
@@ -29,6 +30,7 @@ export default function TableAutoAssignmentDialog({ accountId, storeId, canEdit,
   const [conflict, setConflict] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
   const saveErrors = useSaveFormErrors()
+  const lockedReason = usePermissionLockReason(canEdit)
   const alive = useRef(false), writing = useRef(false), editable = useRef(canEdit), loadSeq = useRef(0), scopeRef = useRef(scope)
   editable.current = canEdit
   scopeRef.current = scope
@@ -87,12 +89,12 @@ export default function TableAutoAssignmentDialog({ accountId, storeId, canEdit,
     <RsDialog open title="自動配席の設定" titleSize={19} width={824} exactWidth minHeight={410} top={385} headerHeight={62}
       titleIcon={<Settings2 size={17} aria-hidden="true" />} titleRow="mark" plainTitle designNode="qu2Fq" busy={saving}
       actionsPlacement="footer" bodyGap={20} bodyOffset={0} contentPadding="20px clamp(20px, 3vw, 28px) 0" footerNote="既存の予約の卓は変わりません。" footerNotePlacement="inline" onCancel={close}
-      actions={<><Button presentation="restaurant" onClick={close} disabled={saving}>キャンセル</Button><Button presentation="restaurant" variant="primary" busy={saving} busyLabel="保存しています…" widthReserve="idle" disabled={loading || !saved || !dirty || conflict} lockedReason={!canEdit ? '設定を変更する権限がありません' : undefined} onClick={() => save()}>変更を保存</Button></>}>
+      actions={<><Button presentation="restaurant" onClick={close} disabled={saving}>キャンセル</Button><Button presentation="restaurant" variant="primary" busy={saving} busyLabel="保存しています…" widthReserve="idle" disabled={loading || !saved || !dirty || conflict} lockedReason={lockedReason} onClick={() => save()}>変更を保存</Button></>}>
       {loading ? <p role="status" className="text-body">設定を読み込んでいます…</p> : null}
       {error ? <Notice tone="danger" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(saved !== null)} disabled={loading || saving}>再試行</Button>}>{error}</Notice> : null}
       {conflict ? <Notice tone="warn" action={<Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => load(true)} disabled={loading || saving}>最新を確認する</Button>}>ほかの人が設定を変更しました。入力は残っています。最新を確認してから保存してください。</Notice> : null}
       {saved ? <>
-        <SaveErrorField names={['enabled']}><ToggleField size="restaurant" checked={enabled} disabled={loading || saving} lockedReason={!canEdit ? '設定を変更する権限がありません' : undefined}
+        <SaveErrorField names={['enabled']}><ToggleField size="restaurant" checked={enabled} disabled={loading || saving} lockedReason={lockedReason}
           description={enabled ? '人数・予約時間・席の条件に合う、空いている卓を選びます。' : '予約は受け付け、卓はスタッフが予約台帳で決めます。'} onChange={setEnabled}>予約の卓を自動で決める</ToggleField></SaveErrorField>
         <p className={styles.autoAssignmentExplanation}>{enabled ? <>人数が収まる小さな卓を優先します。<br />配席後も、予約台帳で変更できます。</> : <>新しい予約は「未配席」になります。<br />未配席の予約も含めて、空席を超えないよう受け付けます。</>}</p>
       </> : null}
