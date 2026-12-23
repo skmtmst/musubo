@@ -42,6 +42,13 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
   }
 })
 
+const toastCalls = vi.hoisted(() => [] as string[])
+vi.mock('@/components/shared/toast', async (importOriginal: () => Promise<typeof import('@/components/shared/toast')>) => {
+  const actual = await importOriginal()
+  return { ...actual, notifyToast: (message: string, ...rest: Parameters<typeof actual.notifyToast> extends [unknown, ...infer R] ? R : never) => { toastCalls.push(message); return actual.notifyToast(message, ...rest) } }
+})
+const toastMessages = () => [...toastCalls]
+
 vi.mock('next/link', () => ({
   default: ({ children, href }: { children: React.ReactNode; href: string }) =>
     React.createElement('a', { href }, children),
@@ -501,6 +508,38 @@ describe('まとめて削除の確認', () => {
     expect(deleteImpact).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain('一度に削除できるのは20 件までです。フォルダや検索で絞り込んで分けて削除してください。')
     expect(document.body.textContent).not.toContain('を削除しますか？')
+  })
+
+  it('使用先を確かめている間に選択から外した物は、確認の窓に入れず確かめ直してもらう', async () => {
+    const contactImpact = deferred<unknown>()
+    const noticeImpact = deferred<unknown>()
+    deleteImpact.mockImplementation((id: string) => (id === 'v-contact' ? contactImpact.promise : noticeImpact.promise))
+    await render()
+    await selectRows('問い合わせ先', '臨時のお知らせ')
+    await click(button('選択した共通情報を削除'))
+    await click(byLabel('臨時のお知らせを選ぶ'))
+    await act(async () => {
+      contactImpact.resolve({ success: true, data: impactOf(contact) })
+      noticeImpact.resolve({ success: true, data: impactOf(notice) })
+    })
+    await flush()
+    expect(document.body.textContent).not.toContain('を削除しますか？')
+    expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
+  })
+
+  it('1件目の返事を待つ間に選択から外した2件目は消さず、「一覧にありません」と伝える', async () => {
+    const first = deferred<unknown>()
+    deleteVar.mockImplementationOnce(() => first.promise)
+    await render()
+    await selectRows('問い合わせ先', '臨時のお知らせ')
+    await click(button('選択した共通情報を削除'))
+    await type(inputByPlaceholder('店舗情報の変更のため', confirmDialog()), '整理のため')
+    await click(button('削除する', confirmDialog()))
+    await click(byLabel('臨時のお知らせを選ぶ'))
+    await act(async () => { first.resolve({ success: true, data: null }) })
+    await flush()
+    expect(deleteVar.mock.calls).toEqual([['v-contact', 'account-a', '整理のため']])
+    expect(toastMessages()).toContain('1 件を削除しました。1 件は一覧にありませんでした。')
   })
 
   it('LINEアカウントを切り替えたら、前のアカウントで選んだものを外す', async () => {

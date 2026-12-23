@@ -6,6 +6,7 @@ import { placeholderText } from './model'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { isForbidden } from '@/components/shared/api-error-message'
 import BulkBar from '@/components/shared/bulk-bar'
+import type { BulkRunnerMark } from '@/components/shared/bulk-runner'
 import Button from '@/components/shared/button'
 import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
@@ -27,6 +28,7 @@ import { formatListDate,formatVarValue } from './list-model'
 import styles from './list.module.css'
 
 type RenderCommonVarListContext = {
+  bulkRunner: BulkRunnerMark
   accountLoading: boolean
   activeId: string | null
   allOnPageSelected: boolean
@@ -62,7 +64,7 @@ type RenderCommonVarListContext = {
   toggle: (id: string) => void
 }
 
-export function renderCommonVarList({ leadPending, selectionResetKey, accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
+export function renderCommonVarList({ bulkRunner, leadPending, selectionResetKey, accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
   return (accountLoading || (loading && items.length === 0 && !listFailed) ? (
     <div className={styles.skeletonRows} aria-label="読み込み中">
         {[0, 1, 2, 3].map((n) => (
@@ -221,7 +223,7 @@ export function renderCommonVarList({ leadPending, selectionResetKey, accountLoa
       </ContextMenu>
 
       {/* まとめての帯（選ぶと表の下に出る）。 */}
-      {canWrite ? <BulkBar filtered={filterActive} count={selected.size} total={filtered.length} onSelectAll={() => setSelected(new Set(filtered.map(item => item.id)))} hint="対象を確認してから操作を選んでください" onClear={() => setSelected(new Set())}>
+      {canWrite ? <BulkBar runner={bulkRunner} filtered={filterActive} count={selected.size} total={filtered.length} onSelectAll={() => setSelected(new Set(filtered.map(item => item.id)))} hint="対象を確認してから操作を選んでください" onClear={() => setSelected(new Set())}>
         <Button type="button" variant="text" textTone="danger" onClick={() => prepareRemoveSelected()} busyLabel="処理中…">選択した共通情報を削除</Button>
       </BulkBar> : null}
     </>

@@ -52,6 +52,7 @@ import type { CommonVar,CommonVarDeleteImpact,Folder } from '@line-crm/shared'
 import { useVarsExportPanel } from './export-panel'
 import styles from './list.module.css'
 import { filterAndSortCommonVars,placeholderText,reasonRequirement,type CommonVarOrder } from './model'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 
 function CommonVarsListInner() {
   const saveErrors = useSaveFormErrors()
@@ -247,6 +248,14 @@ function CommonVarsListInner() {
   /* 検索・フォルダ・絞り込み・並び・件数・ページを変えたら選択と開いている窓を外す。消えた行の選択も外す。 */
   const selectionResetKey = [query, folderFilter, chip, order, pageSize, page].join('|')
   useEffect(() => { setSelected(current => current.size === 0 ? current : new Set()); setDeleteTargets(targets => targets.length === 0 ? targets : []) }, [selectionResetKey])
+  /* まとめての削除は共通の実行の仕組みを通す。候補は今見えていて選ばれている行。 */
+  const bulkRunner = useBulkRunner<CommonVar>({
+    getId: item => item.id,
+    live: canWrite ? filtered.filter(item => selected.has(item.id)) : [],
+    scope: `${selectedAccountId ?? ''}|${selectionResetKey}`,
+    allowed: canWrite,
+    loading: effectiveLoading,
+  })
   const filteredKey = filtered.map((item) => item.id).join('\u0000')
   useEffect(() => { setSelected((prev) => pruneSelection(prev, filteredKey ? filteredKey.split('\u0000') : [])) }, [filteredKey])
 
@@ -719,14 +728,14 @@ function CommonVarsListInner() {
     }))
     : []
 
-  const prepareRemoveSelected = () => prepareCommonVarRemoval({ batchRequestRef, items: filtered, saveErrors, selected, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setError })
+  const prepareRemoveSelected = () => prepareCommonVarRemoval({ batchRequestRef, runner: bulkRunner, saveErrors, selected, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setError })
 
   const removeSelected = () => {
     if (!selectedAccountId || loadedAccountId !== selectedAccountId || latestAccountRef.current !== selectedAccountId || batchRequestRef.current.generation !== renderedBatchGeneration || batchRequestRef.current.accountId !== selectedAccountId || deleteTargets.some(item => item.lineAccountId !== selectedAccountId)) return Promise.resolve()
     const targetKeys = deleteTargets.map((item) => `${selectedAccountId}:${item.id}`)
     if (targetKeys.some((key) => inFlightVarWritesRef.current.has(key))) return Promise.resolve()
     for (const key of targetKeys) inFlightVarWritesRef.current.add(key)
-    return removeCommonVars({ batchReason, batchRequestRef, deleteTargets, deleting, load, saveErrors, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setDeleting, setSelected }).finally(() => {
+    return removeCommonVars({ batchReason, batchRequestRef, runner: bulkRunner, deleteTargets, deleting, load, saveErrors, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setDeleting, setSelected }).finally(() => {
       for (const key of targetKeys) inFlightVarWritesRef.current.delete(key)
     })
   }
@@ -894,7 +903,7 @@ function CommonVarsListInner() {
   const hasAlerts = Boolean((firstEmpty && !listFailed) || (listLimited && !listFailed) || (error && !listFailed))
 
   /* ===== 一覧の中身（読込中・読み込めない・空・0件を分ける。状態の板 ） ===== */
-  const listBody = renderCommonVarList({ leadPending: staffRole === null, selectionResetKey, filterActive: Boolean(query.trim() || folderFilter || chip !== 'all'), accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filtered, folderDotOf, items: visibleItems, listFailed, listFailure, load, loading: effectiveLoading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle })
+  const listBody = renderCommonVarList({ bulkRunner, leadPending: staffRole === null, selectionResetKey, filterActive: Boolean(query.trim() || folderFilter || chip !== 'all'), accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filtered, folderDotOf, items: visibleItems, listFailed, listFailure, load, loading: effectiveLoading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle })
 
   const listPager = listFailed || !selectedAccountId || filtered.length === 0 ? null : (
     <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total: filtered.length, first: (page - 1) * pageSize + 1, last: Math.min(page * pageSize, filtered.length) }} />
