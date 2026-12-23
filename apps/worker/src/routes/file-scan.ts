@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -225,8 +226,8 @@ fileScan.get('/api/file-scans', requireRole('owner', 'admin'), async (c) => {
       : [`line_account_id = ?`];
   const binds: (string | number)[] = releasedOnly ? [accountId] : status && (allowed as string[]).includes(status) ? [accountId, status] : [accountId];
   if (query) {
-    conditions.push(`filename LIKE ? ESCAPE '\\'`);
-    binds.push(`%${query.replace(/[\\%_]/g, '\\$&')}%`);
+    conditions.push(containsText('filename'));
+    binds.push(query);
   }
   const where = conditions.join(' AND ');
   const rows = await c.env.DB.prepare(

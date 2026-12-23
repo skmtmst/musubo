@@ -24,17 +24,6 @@ export async function adminAccountScope(c: Context<Env>, alias = '') {
   return { scope, where, binds: scope.allowedAccountIds.length ? sqlIdSet(scope.allowedAccountIds).binds : [] };
 }
 
-/**
- * 利用者入力を LIKE パターンに埋める前の逃がし (-18)。
- *
- * `%` / `_` をそのまま渡すとワイルドカードとして効いて過剰一致する
- * （注入ではなく人数・ページ送りのぶれ）。`\` も逃がしたうえで、
- * 使う側はすべて `ESCAPE '\'` を付ける。
- */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
-}
-
 export const requireVisibleFriend: MiddlewareHandler<Env> = async (c, next) => {
   const friend = await getFriendById(c.env.DB, c.req.param('id') ?? '');
   const accountId = friend

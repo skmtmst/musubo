@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { type Context } from 'hono';
 import type { Env } from '../../worker-env.js';
@@ -25,8 +26,8 @@ export function bookingLedgerFilter(c: Context<Env>, accountId: string): { where
   if (status !== 'all') { conditions.push('b.status = ?'); values.push(status); }
   const customerQuery = c.req.query('query')?.trim();
   if (customerQuery) {
-    conditions.push("LOWER(COALESCE(f.display_name, bc.display_name, '')) LIKE ? ESCAPE '\\'");
-    values.push(`%${customerQuery.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`);
+    conditions.push(containsText("COALESCE(f.display_name, bc.display_name, '')"));
+    values.push(customerQuery.toLowerCase());
   }
   const menuName = c.req.query('menu_name')?.trim();
   if (menuName) { conditions.push('m.name = ?'); values.push(menuName); }

@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import type { TemplateRow } from './template-row-types.js';
 export type { TemplateRow } from './template-row-types.js';
 import { sqlIdSet } from './id-queries.js';
@@ -882,7 +883,7 @@ export async function getTemplateSendCounts(
 
 /** テンプレート選択の絞り込み。ページに切る前に適用する。 */
 export type TemplateListFilter = {
-  /** 名前・本文の部分一致（大文字小文字は LIKE の ASCII 規則に従う）。 */
+  /** 名前・本文の部分一致（英字の大小は区別しない）。 */
   q?: string;
   /** 'none' は未分類。配列はフォルダ自身+直下の子を渡す。空配列は0件。 */
   folderIds?: string[] | 'none';
@@ -901,10 +902,6 @@ const QUICK_KEYWORDS: Record<'reservation' | 'ec', string[]> = {
   reservation: ['予約', '来店', '前日', '日程'],
   ec: ['EC', '注文', '発送', '配送', '商品'],
 };
-
-function likeEscape(text: string): string {
-  return text.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
 
 function quickClause(keywords: string[]): string {
   // instr は大文字小文字を区別するので、従来の正規表現と同じ一致方になる。
@@ -937,9 +934,8 @@ export async function getTemplatesWithUsageCount(
   }
   if (filter?.textOnly) filters.push(plainTextTemplateWhere);
   if (filter?.q && filter.q.trim() !== '') {
-    const like = `%${likeEscape(filter.q.trim())}%`;
-    filters.push(`(name LIKE ? ESCAPE '\\' OR message_content LIKE ? ESCAPE '\\')`);
-    values.push(like, like);
+    filters.push(`(${containsText('name')} OR ${containsText('message_content')})`);
+    values.push(filter.q.trim(), filter.q.trim());
   }
   if (filter?.folderIds === 'none') {
     filters.push('folder_id IS NULL');

@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import { sqlIdSet } from './id-queries.js';
 import { type AutoReplyEvaluationStatus, type AutoReplyRunListRow, type AutoReplyRunSummary } from './auto-reply-runs-types.js';
 
@@ -55,10 +56,9 @@ export function evaluationFilters(input: {
   }
   if (input.search) {
     clauses.push(input.normalizedTextHash
-      ? `(COALESCE(f.display_name, '') LIKE ? ESCAPE '\\' OR are.normalized_text_hash = ?)`
-      : `COALESCE(f.display_name, '') LIKE ? ESCAPE '\\'`);
-    const q = `%${input.search.replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
-    bindings.push(q);
+      ? `(${containsText("COALESCE(f.display_name, '')")} OR are.normalized_text_hash = ?)`
+      : containsText("COALESCE(f.display_name, '')"));
+    bindings.push(input.search);
     if (input.normalizedTextHash) bindings.push(input.normalizedTextHash);
   }
   return { where: clauses.join(' AND '), bindings };
