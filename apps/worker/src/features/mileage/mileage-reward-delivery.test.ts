@@ -307,6 +307,23 @@ describe('mileage reward delivery', () => {
   /*
    * 成功済みの手順を繰り返さないよう、部分配送済みの交換は全額返却せず、未完了だけを再試行する。
    */
+  it.each(['refund', 'retry'] as const)('ブロック中で送らなかった特典は完了にせず、失敗時の設定（%s）へ流す', async (failurePolicy) => {
+    dbMocks.getMileageRewardDeliveryPlan.mockResolvedValueOnce(plan({
+      rewardKind: 'action', failurePolicy,
+      actionConfig: JSON.stringify([{ id: 'tag', type: 'add_tag', params: {}, onFailure: 'stop' }]),
+    }));
+    execute.mockResolvedValueOnce({ notSent: { code: 'friend_not_following', message: '送らなかった（ブロック中）' } });
+    const result = await deliverMileageReward(db, 'redemption-1', { now: () => '2026-08-29T00:00:00.000Z' });
+    expect(result.status).toBe('delivery_failed');
+    expect(result.retryAt).toBe(failurePolicy === 'retry' ? '2026-08-29T00:01:00.000Z' : null);
+    expect(dbMocks.markRedemptionStepSent).not.toHaveBeenCalled();
+    expect(dbMocks.clearRedemptionStepIntent).toHaveBeenCalledTimes(1);
+    expect(dbMocks.recordMileageRedemptionAttempt).toHaveBeenCalledWith(db, expect.objectContaining({
+      status: 'failed', errorCode: 'friend_not_following',
+    }));
+    expect(dbMocks.refundMileageRewardRedemption).toHaveBeenCalledTimes(failurePolicy === 'refund' ? 1 : 0);
+  });
+
   it('does not refund the full cost when an earlier step already succeeded', async () => {
     dbMocks.getMileageRewardDeliveryPlan.mockResolvedValueOnce(plan({
       rewardKind: 'tag',

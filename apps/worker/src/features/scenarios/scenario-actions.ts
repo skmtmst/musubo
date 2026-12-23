@@ -77,6 +77,8 @@ export interface RunActionRowsOptions {
    * アカウントのものなら実行しない。null は共通シナリオ（確かめない）。
    */
   accountId?: string | null
+  /** お客さまからの受信をその場で処理している時だけ、その時刻。 */
+  customerReceivedAt?: string | null
   executorDependencies?: AutomationActionExecutorDependencies
 }
 
@@ -492,7 +494,7 @@ async function executeAction(
         : action.action_type === 'event_booking' ? 'event_booking' : 'send_message'
       await executeConfiguredAction(db, { friendId, accountId, source: 'scenario-action',
         sourceEventId: options.sourceEventId ?? (action.repeat_on_refire === 0 ? `once:${action.fires_key ?? action.id}` : crypto.randomUUID()),
-        actionId: action.id, type, params: c, dependencies: options.executorDependencies })
+        actionId: action.id, type, params: c, customerReceivedAt: options.customerReceivedAt, dependencies: options.executorDependencies })
       return false
     }
     default: {
