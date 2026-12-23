@@ -374,7 +374,7 @@ it('単一種類の未対応は件数つきで1行にまとめ、全部利用不
   expect(within(dialog).getByRole('button', { name: '予約項目1を差し込む' }).getAttribute('aria-disabled')).toBe('true')
 })
 
-it('項目行は名前列を優先して縮めず、例は内容幅ベースで残り幅に収めて長い例を省略し最低幅を残す', async () => {
+it('項目行は格子配置で名前列の幅を確保し、例の列を全行同じ左端から左そろえにして右端アクションの手前まで使う', async () => {
   const removeStyles = await installSharedStyles([['interpolation-picker', pickerStyles]])
   try {
     render(
@@ -384,12 +384,13 @@ it('項目行は名前列を優先して縮めず、例は内容幅ベースで�
           capabilities: { dateOffset: true, daysUntil: true },
           state: 'ready',
           candidates: [
+            candidate('short-name'),
             {
               ...candidate('ff-4'),
               label: '友だち情報項目 04（顧客カルテ記録）',
               category: 'friend_field',
               token: '{{field.custom_4}}',
-              example: '見本データ 4',
+              example: '東京都渋谷区神南1-2-3 サンプルビル501号室',
             },
           ],
           reload: vi.fn(),
@@ -402,22 +403,61 @@ it('項目行は名前列を優先して縮めず、例は内容幅ベースで�
     const dialog = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
     const row = within(dialog).getByRole('button', { name: '友だち情報項目 04（顧客カルテ記録）を差し込む' })
     const nameEl = within(row).getByText('友だち情報項目 04（顧客カルテ記録）')
-    const exampleEl = within(row).getByText('見本データ 4')
+    const exampleEl = within(row).getByText('東京都渋谷区神南1-2-3 サンプルビル501号室')
+    const actionEl = row.querySelector('[aria-hidden="true"]') as HTMLElement
 
+    const rowStyle = getComputedStyle(row)
     const nameStyle = getComputedStyle(nameEl)
     const exampleStyle = getComputedStyle(exampleEl)
+    const actionStyle = getComputedStyle(actionEl)
 
-    // 名前列は例の長さで縮まず、長い名前でも例の最低幅を残す
-    expect(nameStyle.flexShrink).toBe('0')
-    expect(nameStyle.maxWidth).not.toBe('none')
-    expect(nameStyle.maxWidth).not.toBe('')
+    expect(rowStyle.display).toBe('grid')
+    expect(rowStyle.columnGap).not.toBe('0px')
     expect(nameStyle.textOverflow).toBe('ellipsis')
-
-    // 例は内容幅を基準に残り幅へ収まり、長いときだけ省略される
-    expect(exampleStyle.flexBasis).toBe('auto')
-    expect(exampleStyle.flexShrink).toBe('1')
+    expect(exampleStyle.textAlign).toBe('left')
     expect(exampleStyle.textOverflow).toBe('ellipsis')
+    expect(actionStyle.flexBasis).toBe('auto')
   } finally {
     removeStyles()
   }
+})
+
+it('窓を開いた直後の焦点を「？」ではなく検索欄に置き、閉じたら元の［差し込む］ボタンへ戻す', async () => {
+  render(
+    <InterpolationPicker
+      catalog={{
+        scopeKey: 'a',
+        capabilities: { dateOffset: true, daysUntil: true },
+        state: 'ready',
+        candidates: [candidate()],
+        reload: vi.fn(),
+      }}
+      scopeKey="a"
+      onInsert={vi.fn()}
+    />,
+  )
+  const trigger = screen.getByRole('button', { name: '差し込む' })
+  trigger.focus()
+  expect(document.activeElement).toBe(trigger)
+  fireEvent.click(trigger)
+
+  const dialog = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
+  const searchbox = within(dialog).getByRole('searchbox', { name: '差し込む項目を検索' })
+  const helpBtn = within(dialog).getByRole('button', { name: '差し込む項目の説明' })
+
+  await waitFor(() => expect(document.activeElement).toBe(searchbox))
+  expect(document.activeElement).not.toBe(helpBtn)
+
+  // 「閉じる」ボタンで閉じたとき元の［差し込む］ボタンへ焦点が戻る
+  fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '差し込む項目を選ぶ' })).toBeNull())
+  expect(document.activeElement).toBe(trigger)
+
+  // Escape キーで閉じたときも元の［差し込む］ボタンへ焦点が戻る
+  fireEvent.click(trigger)
+  const reopened = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
+  await waitFor(() => expect(document.activeElement).toBe(within(reopened).getByRole('searchbox', { name: '差し込む項目を検索' })))
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '差し込む項目を選ぶ' })).toBeNull())
+  expect(document.activeElement).toBe(trigger)
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Braces } from 'lucide-react'
 import type { InterpolationCandidate, InterpolationCategory } from '@line-crm/shared'
 import Dialog from './dialog'
@@ -88,6 +88,7 @@ function groupByReason(entries: readonly PickerEntry[]): Array<{ reason: string;
 
 /** 共通の選ぶ口。候補はAPI契約に従い、本文の値やカーソルは呼出し元が持つ。 */
 export default function InterpolationPicker({ catalog, scopeKey, onInsert, count, disabled, title, lockedReason, canChangeNow, triggerVariant = 'footer' }: InterpolationPickerProps) {
+  const searchInputId = useId()
   scopeKey = `${scopeKey}:${catalog.scopeKey}`
   const changeAllowed = canChangeNow?.() !== false
   const gate = useRef({ scopeKey, disabled, lockedReason, changeAllowed })
@@ -258,6 +259,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
       headerIcon={false}
       showCloseButton={false}
       widthPreset="picker"
+      initialFocusId={searchInputId}
       contentLayout="form"
       designHeaderPadding="var(--space-20) var(--space-24) var(--space-12)"
       designContentPadding="0"
@@ -280,6 +282,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
       <div className={styles.shell}>
         <div className={styles.searchBox}>
           <SearchField
+            id={searchInputId}
             width="100%"
             aria-label="差し込む項目を検索"
             placeholder="項目名で検索"
@@ -373,8 +376,17 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
                                 aria-label={`${entry.label}を差し込む`}
                                 onClick={() => insertCandidate(entry.candidate)}
                               >
-                                <span className={styles.itemName} title={entry.label}>{entry.label}</span>
-                                {entry.isAttachment ? <StatusBadge tone="neutral" dot={false} size="compact">添付</StatusBadge> : null}
+                                {entry.isAttachment && entry.example ? (
+                                  <span className={styles.itemLead}>
+                                    <span className={styles.itemName} title={entry.label}>{entry.label}</span>
+                                    <StatusBadge tone="neutral" dot={false} size="compact">添付</StatusBadge>
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className={styles.itemName} title={entry.label}>{entry.label}</span>
+                                    {entry.isAttachment ? <StatusBadge tone="neutral" dot={false} size="compact">添付</StatusBadge> : null}
+                                  </>
+                                )}
                                 {entry.example ? <span className={styles.itemExample} title={entry.example}>{entry.example}</span> : null}
                                 <span className={styles.itemAction} aria-hidden="true">
                                   <span className={styles.actionIdle}>＋</span>

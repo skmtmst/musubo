@@ -119,7 +119,7 @@
 
 .groupHeading {
   margin: 0;
-  padding: var(--space-10) var(--space-20) var(--space-4);
+  padding: var(--space-10) var(--space-16) var(--space-4);
   font-size: var(--text-caption);
   font-weight: var(--font-weight-bold);
   color: var(--color-ink-secondary);
@@ -146,7 +146,7 @@
   gap: var(--space-12);
   width: 100%;
   min-height: calc(var(--control-h-compact) + var(--space-6));
-  padding: var(--space-6) var(--space-20);
+  padding: var(--space-6) var(--space-16);
   border: 0;
   background: transparent;
   color: var(--color-ink);
@@ -167,6 +167,20 @@
   outline-offset: var(--polish-focus-offset-inset);
 }
 
+.row[data-has-example] {
+  display: grid;
+  grid-template-columns: min(calc(var(--space-32) * 7 + var(--space-8)), calc(100% - var(--space-32) * 3 - var(--space-16))) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-12);
+}
+
+.itemLead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
 .itemName {
   flex: 1 1 0;
   min-width: 0;
@@ -177,26 +191,20 @@
   color: var(--color-ink);
 }
 
-.row[data-has-example] .itemName {
-  flex: 1 0 auto;
-  max-width: calc(100% - var(--space-32) * 4 - var(--space-16));
-}
-
 .itemExample {
-  flex: 0 1 auto;
+  width: 100%;
   min-width: 0;
-  margin-inline-start: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: right;
+  text-align: left;
   font-size: var(--text-caption);
   font-weight: var(--font-weight-ui);
   color: var(--color-ink-secondary);
 }
 
 .itemAction {
-  flex: 0 0 calc(var(--space-32) + var(--space-16));
+  flex: none;
   text-align: right;
   font-size: var(--text-caption);
   font-weight: var(--font-weight-bold);
@@ -223,7 +231,7 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-8);
-  margin: var(--space-4) var(--space-20) var(--space-8);
+  margin: var(--space-4) var(--space-16) var(--space-8);
   padding: var(--space-12);
   border-radius: var(--radius-control);
   background: var(--color-surface-pearl);
@@ -384,7 +392,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
-  padding: var(--space-10) var(--space-20);
+  padding: var(--space-10) var(--space-16);
 }
 
 .helpBody {
