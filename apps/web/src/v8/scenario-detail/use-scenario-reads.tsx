@@ -16,7 +16,7 @@ export function useScenarioReads({
   setLoading, setError, setScenarioMissing, id,
   setScenario, shownUpdatedAtRef, setConflict, setEditForm,
   saveErrors, loading, scenario, readAccountId = scenario?.lineAccountId ?? null, setConflictLatest,
-  setStats, setTemplates, setTags, setActionCounts,
+  setStats, setTemplates, setTags, setTagsStatus, tagsRetry = 0, setActionCounts,
   triggerCount, triggerRevision, simulationResult, setSimulationResult,
   setRuns, simRetry, setTriggerCount, setTriggerItems,
   setPreviewLabels,
@@ -37,6 +37,9 @@ export function useScenarioReads({
   setStats: Dispatch<SetStateAction<ScenarioStats | null>>
   setTemplates: Dispatch<SetStateAction<TemplateOpt[]>>
   setTags: Dispatch<SetStateAction<TagOpt[]>>
+  /** タグの候補の読み込みの状態。失敗を黙って捨てず、欄に出す。 */
+  setTagsStatus?: (status: 'loading' | 'ready' | 'error') => void
+  tagsRetry?: number
   setActionCounts: Dispatch<SetStateAction<Record<string, number>>>
   triggerCount: number | null
   triggerRevision: number
@@ -130,6 +133,7 @@ export function useScenarioReads({
   useEffect(() => {
     if (!id || !scenarioLoaded) return
     let cancelled = false
+    setTagsStatus?.('loading')
     Promise.all([
       scenarioReferenceData.stats(id).catch(() => null),
       scenarioReferenceData.templates(referenceAccountId).catch(() => null),
@@ -152,10 +156,11 @@ export function useScenarioReads({
       }
       if (tagRes && tagRes.success) {
         setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId })))
-      }
+        setTagsStatus?.('ready')
+      } else setTagsStatus?.('error')
     })
     return () => { cancelled = true }
-  }, [id, referenceAccountId, scenarioLoaded, setStats, setTags, setTemplates])
+  }, [id, referenceAccountId, scenarioLoaded, setStats, setTags, setTagsStatus, setTemplates, tagsRetry])
 
   /**
    * 通ごとのアクション件数。行に「アクション 2」と出すために引く。
