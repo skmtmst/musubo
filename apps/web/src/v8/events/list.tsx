@@ -75,7 +75,7 @@ type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 /** 未分類を表す印。裏側（events.ts）が `__ungrouped__` で受ける。 */
 const UNFILED = '__ungrouped__'
 const PAGE_SIZES = STANDARD_PAGE_SIZES
-const VIEWER_NOTE = '閲覧のみで見ています。イベントを作る・直す・消す操作はオーナーか管理者に頼んでください。'
+const VIEWER_NOTE = '閲覧のみで見ています。イベントを作る・直す・削除する操作はオーナーか管理者に頼んでください。'
 
 /*
  * よく使う絞り込み（絵の選ぶ欄）。「満席の回がある」をここから選ぶ。

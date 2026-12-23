@@ -84,7 +84,7 @@ export const DELETE_UNUSED_DESCRIPTION =
 
 /** 削除できない窓の説明。 */
 export function blockedDeleteDescription(usageCount: number): string {
-  return `${usageCount} か所で使われています。消すと、その配信や自動応答が送れなくなるためです。先に別のテンプレートへ差し替えてください。`
+  return `${usageCount} か所で使われています。削除すると、その配信や自動応答が送れなくなるためです。先に別のテンプレートへ差し替えてください。`
 }
 
 /** 一斉配信の状態の札。 */

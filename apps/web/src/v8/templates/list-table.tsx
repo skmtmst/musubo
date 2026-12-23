@@ -287,7 +287,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
             }}
           >
             <Trash2 size={16} aria-hidden="true" />
-            まとめて削除
+            まとめて削除する
           </Button></BulkBar>
       ) : null}
     </>

@@ -481,7 +481,7 @@ function EditCommonVarV8Inner() {
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
-      setClearSchedulesError('消せなかった予定があります。通信を確かめて、もう一度お試しください。') }
+      setClearSchedulesError('削除できなかった予定があります。通信を確かめて、もう一度お試しください。') }
     } finally {
       if (latestAccountRef.current === clearScope.accountId && clearWindow.current === clearScope.window) setClearSchedulesBusy(false)
     }
@@ -959,7 +959,7 @@ function EditCommonVarV8Inner() {
                   : '使っている設定はありません。'}
               </p>
               {deleteImpact.unavailableReferences?.map((reference) => <p key={reference.kind} className={styles.fieldHint}>{reference.kindLabel}：{reference.reason}</p>)}
-              <Field label="消した理由" required><SaveErrorField names={["deleteReason","delete_reason"]}><SharedTextField
+              <Field label="削除した理由" required><SaveErrorField names={["deleteReason","delete_reason"]}><SharedTextField
                   value={deleteReason}
                   onChange={(event) => setDeleteReason(event.target.value)}
                   placeholder="例：店舗情報の変更のため"
@@ -1029,7 +1029,7 @@ function EditCommonVarV8Inner() {
 
       <ConfirmDialog
         open={clearSchedulesOpen && clearScope?.accountId === selectedAccountId && clearScope.window === clearWindow.current}
-        title={schedules.length > 1 ? "更新の予定をすべて消しますか？" : "更新の予定を消しますか？"}
+        title={schedules.length > 1 ? "更新の予定をすべて削除しますか？" : "更新の予定を削除しますか？"}
         description="予定の時刻に値が変わる設定をすべて取り消します。いま入力中の内容はそのまま残ります。"
         confirmLabel="すべて削除する"
         destructive

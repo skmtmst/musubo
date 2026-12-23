@@ -400,7 +400,7 @@ export default function OpsSupportV8() {
       if (generation !== ticketGeneration.current || currentSelectedIdRef.current !== targetId) return
       if (!res.success) { setError(res.error || '下書きを保存できませんでした。時間をおいて、もう一度お試しください。'); return }
       setSavedReply(draftBody)
-      notifySaved(res.data ? '下書きを保存しました' : '下書きを消しました')
+      notifySaved(res.data ? '下書きを保存しました' : '下書きを削除しました')
     } finally {
       inFlightTicketOpsRef.current.delete(lockKey)
       if (generation === ticketGeneration.current && currentSelectedIdRef.current === targetId) setDraftSaving(false)
@@ -424,7 +424,7 @@ export default function OpsSupportV8() {
     try {
       const res = await opsCall(api.ops.support.deleteDraft(targetId))
       if (generation !== ticketGeneration.current || currentSelectedIdRef.current !== targetId) return
-      if (!res.success) { setError(res.error || '下書きを消せませんでした'); return }
+      if (!res.success) { setError(res.error || '下書きを削除できませんでした'); return }
       setReply('')
       setSavedReply('')
       setConfirmReply(false)
@@ -744,7 +744,7 @@ export default function OpsSupportV8() {
           designTop={202}
           onCancel={() => { if (!busy) setConfirmReply(false) }}
           footer={(
-            <DialogActions leadingAction={<Button variant="danger" onClick={() => clearDraftFromConfirm()} disabled={busy} busy={replyActionBusy === 'clear'} busyLabel="削除しています…" widthReserve="idle">下書きを削除</Button>}>
+            <DialogActions leadingAction={<Button variant="danger" onClick={() => clearDraftFromConfirm()} disabled={busy} busy={replyActionBusy === 'clear'} busyLabel="削除しています…" widthReserve="idle">下書きを削除する</Button>}>
               <Button onClick={() => { if (!busy) setConfirmReply(false) }} disabled={busy}>戻って直す</Button>
               <Button variant="primary" onClick={() => send()} disabled={busy} busy={replyActionBusy === 'send'} busyLabel="送信中…" widthReserve="idle"><Send aria-hidden="true" />送信する</Button>
             </DialogActions>

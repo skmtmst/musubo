@@ -281,7 +281,7 @@ describe('V8 会員（src/v8/nen-members）', () => {
     const item = buttons().find((b) => b.textContent?.includes('ランクを削除する'))
     expect(item).toBeTruthy()
     expect(item!.hasAttribute('disabled') || item!.getAttribute('aria-disabled') === 'true').toBe(true)
-    expect(document.body.textContent).toContain('いちばん下のランクは消せません')
+    expect(document.body.textContent).toContain('いちばん下のランクは削除できません')
   })
 
   it('ライフタイム：「…」の編集で直し、まとめて保存する', async () => {
@@ -315,7 +315,7 @@ describe('V8 会員（src/v8/nen-members）', () => {
     await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
     expect(fetchApi.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false)
     expect(name.getAttribute('aria-invalid')).toBe('true')
-    expect(document.getElementById('rank-name-0-error')?.textContent).toBe('ランク名を入れるか、行を消してください。')
+    expect(document.getElementById('rank-name-0-error')?.textContent).toBe('ランク名を入れるか、行を削除してください。')
     expect(document.activeElement).toBe(name)
   })
 

@@ -550,7 +550,7 @@ describe('回答フォームの編集（V8）', () => {
     const dialog = await screen.findByRole('dialog', { name: 'この版を公開する' })
     expect(within(dialog).getByText('変わること（版6 → 版7）')).toBeTruthy()
     expect(await within(dialog).findByText(/質問「今日のご来店の目的は？」を足した/)).toBeTruthy()
-    expect(within(dialog).getByText(/質問「ご来店のきっかけ」を消した/)).toBeTruthy()
+    expect(within(dialog).getByText(/質問「ご来店のきっかけ」を削除した/)).toBeTruthy()
     expect(within(dialog).getByText('・公開するまで、いまの版6がそのまま使われます。')).toBeTruthy()
     expect(vi.mocked(fetchApi).mock.calls.some(([path]) => String(path).startsWith('/api/forms/form-1?view=published'))).toBe(true)
   })

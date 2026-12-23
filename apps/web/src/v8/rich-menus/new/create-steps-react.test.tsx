@@ -405,7 +405,7 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     await act(async () => { requestUnsavedAction(leave) })
     expect(leave).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '下書きを残して移る' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '下書きを消して移る' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '下書きを削除して移る' })).toBeTruthy()
   })
 
   it.each(['keep','delete'] as const)('保存済み下書きの%sを選んで移る', async (choice) => {
@@ -415,7 +415,7 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     await settle()
     const leave = vi.fn()
     await act(async () => { requestUnsavedAction(leave) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: choice === 'keep' ? '下書きを残して移る' : '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: choice === 'keep' ? '下書きを残して移る' : '下書きを削除して移る' })) })
     await settle()
     expect(leave).toHaveBeenCalledOnce()
     const deletion = writes.find(write => write.method === 'DELETE')
@@ -431,7 +431,7 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     failing['/api/rich-menu-groups/rmg-x'] = 1
     const leave = vi.fn()
     await act(async () => { requestUnsavedAction(leave) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' })) })
     await settle()
     expect(leave).not.toHaveBeenCalled()
     expect(screen.getByText(/下書きの削除結果を確認できません/)).toBeTruthy()
@@ -444,7 +444,7 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     await settle()
     failing['/api/rich-menu-groups/rmg-x'] = 1
     await act(async () => { requestUnsavedAction(vi.fn()) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' })) })
     await settle()
     expect(screen.getByText(/削除結果を確認できません/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: '下書きを残して移る' })).toBeNull()

@@ -16,7 +16,7 @@ const heldFolder = vi.hoisted(() => ({ confirm: null as null | (() => unknown) }
 vi.mock('@/components/shared/confirm-dialog', async original => {
   const actual = await original<typeof import('@/components/shared/confirm-dialog')>()
   return { ...actual, default: (props: React.ComponentProps<typeof actual.default>) => {
-    if (props.open && props.title === 'フォルダを削除' && props.onConfirm) heldFolder.confirm = props.onConfirm
+    if (props.open && props.title === 'フォルダを削除する' && props.onConfirm) heldFolder.confirm = props.onConfirm
     return <actual.default {...props} />
   } }
 })

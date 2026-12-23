@@ -1205,8 +1205,8 @@ function FormEditInner({
       </FormEditAttemptContext.Provider>
 
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="フォームへの変更" busy={saving || createdDraft.busy}
-        description={createdDraft.owned ? '自動で作られた下書きがあります。残すか、消して移るか選んでください。' : undefined}
-        saveLabel={createdDraft.owned ? '下書きを残して移る' : '下書きに保存して移る'} discardLabel={createdDraft.owned ? '下書きを消して移る' : undefined}
+        description={createdDraft.owned ? '自動で作られた下書きがあります。残すか、削除して移るか選んでください。' : undefined}
+        saveLabel={createdDraft.owned ? '下書きを残して移る' : '下書きに保存して移る'} discardLabel={createdDraft.owned ? '下書きを削除して移る' : undefined}
         discardDisabled={createdDraft.owned && !canManageRole(role)} discardLockedReason={createdDraft.owned ? draftDeleteLock : undefined}
         error={createdDraft.error} saveDisabled={!canEdit || loading || Boolean(host?.busy)} onSave={() => save(false, { leaving: true })} onSavedLeave={finishLeave}
         onConfirm={createdDraft.owned ? () => void createdDraft.discard(finishLeave) : confirmLeave} onCancel={cancelDraftLeave} />
@@ -1245,7 +1245,7 @@ function FormEditInner({
             )}
           </div>
           <ul className={styles.publishNotes}>
-            <li>・すでに集まった回答（{polishFormatNumber(submitCount)} 件）は消えません。消した質問の答えも残ります。</li>
+            <li>・すでに集まった回答（{polishFormatNumber(submitCount)} 件）は消えません。削除した質問の答えも残ります。</li>
             <li>{publishedContentRevision !== null ? `・公開するまで、いまの版${publishedContentRevision}がそのまま使われます。` : '・公開するまで、いまの版がそのまま使われます。'}</li>
           </ul>
           {/* 絵の操作は真ん中（下の帯と同じ）。窓の既定の右寄せの帯は使わない。 */}

@@ -84,7 +84,7 @@ const KIND_LABELS: Record<FriendAddRuleKind, string> = {
 /** 未分類の印。サーバでは '__uncategorized' を使う。 */
 const UNFILED = '__uncategorized'
 const READONLY_REASON = 'この操作にはオーナーか管理者の権限が要ります'
-const SINK_NOTE = '基本の追加URL・素のQR・検索など｜いちばん最後に動く・消せない'
+const SINK_NOTE = '基本の追加URL・素のQR・検索など｜いちばん最後に動く・削除できない'
 const ORDER_NOTE = '順番は上から見て、最初に当てはまった1つだけが動きます。行の左のつまみで入れ替えます。'
 const ROUTE_NOTICE = '経路が分かるのは「友だち追加URL」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。'
 
@@ -690,7 +690,7 @@ function FriendAddList() {
             label={label}
             appearance="box"
             size="row"
-            note={rule.isFallback && canEdit ? 'この設定は消せません（いちばん最後の受け皿）' : undefined}
+            note={rule.isFallback && canEdit ? 'この設定は削除できません（いちばん最後の受け皿）' : undefined}
             items={rowMenuItems(rule).map((item) => ({ ...item, onSelect: () => { setOpenMenuId(null); item.onSelect?.() } }))}
             open={openMenuId === rule.id}
             onOpenChange={(next) => setOpenMenuId(next ? rule.id : null)}
@@ -912,7 +912,7 @@ function FriendAddList() {
           addFolderDisabled={folderBusy}
           rows={folderRows}
         >
-          <FolderPanelNote>フォルダを消しても、中の設定は未分類に残ります</FolderPanelNote>
+          <FolderPanelNote>フォルダを削除しても、中の設定は未分類に残ります</FolderPanelNote>
         </FolderPanel>
       </>}
       folderNav={{ rows: folderRows, activeId: folder ?? '', onSelect: (id) => selectFolder(id || null), createAction: createButton ?? undefined }}

@@ -229,7 +229,7 @@ export function TagEditForm({
         </div>
       </dl>
       <Notice tone="info" icon={<TriangleAlert size={16} aria-hidden="true" />}>
-        <span>このタグを消すと、上の配信やフォームの条件から外れます。消す前に確認が出ます。</span>
+        <span>このタグを削除すると、上の配信やフォームの条件から外れます。削除する前に確認が出ます。</span>
       </Notice>
     </div>
   )

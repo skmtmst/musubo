@@ -228,7 +228,7 @@ export default function HqMediaListV8() {
   const usage = summary ? formatMediaSize(summary.sizeBytes).split(' ') : null
   const kpiCards = [
     { key: 'total', title: '登録メディア', icon: Images, value: summary?.total ?? null, unit: '件', detail: kindBreakdown },
-    { key: 'undelivered', title: 'どこでも使っていない', icon: EyeOff, value: summary?.undeliveredTotal ?? null, unit: '件', detail: '消してよいか確かめられます' },
+    { key: 'undelivered', title: 'どこでも使っていない', icon: EyeOff, value: summary?.undeliveredTotal ?? null, unit: '件', detail: '削除してよいか確かめられます' },
     { key: 'usage', title: '使っている容量', icon: HardDrive, value: null, valueText: usage?.[0], valueTextWithUnit: true, unit: usage?.[1] ?? '', detail: summary ? '統括の登録メディアの合計' : '—（未取得）' },
     { key: 'archived', title: 'アーカイブ', icon: Archive, value: summary?.archivedTotal ?? null, unit: '件', detail: '一覧と新規選択から外したもの' },
   ]
@@ -339,7 +339,7 @@ export default function HqMediaListV8() {
                 <Send size={16} aria-hidden="true" />アカウントへ配る
               </Button>
               <Button type="button" variant="text" textTone="danger" onClick={() => { setDialogError(''); setDeleteTargets([...selectedItems.values()]) }}>
-                選択したメディアを削除
+                選択したメディアを削除する
                 {selected.size > 0 && <span>（{selected.size}）</span>}
               </Button>
             </BulkBar>
@@ -371,7 +371,7 @@ export default function HqMediaListV8() {
           <ConfirmDialog
             open={deleteTargets !== null}
             title={deleteTargets?.length === 1 ? `「${deleteTargets[0].filename}」を削除しますか？` : `${formatNumber(deleteTargets?.length ?? 0)} 件のメディアを削除しますか？`}
-            description="消せるのは、ここで登録してまだどのアカウントにも配っていないものだけです。元に戻せません。"
+            description="削除できるのは、ここで登録してまだどのアカウントにも配っていないものだけです。元に戻せません。"
             confirmLabel="削除する" cancelLabel="キャンセル" destructive
             busy={dialogBusy} error={dialogError || undefined}
             onCancel={() => { if (!dialogBusy) setDeleteTargets(null) }}

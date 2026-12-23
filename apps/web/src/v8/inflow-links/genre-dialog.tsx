@@ -81,7 +81,7 @@ export default function GenreDialog({
     <Dialog contentLayout="form"
       open
       title={genre ? 'フォルダ名を変更' : 'フォルダを追加'}
-      description="協力会社名や媒体のまとまりなど、友だち追加URLをまとめる名前を入れてください。消しても、中の経路は未分類に残ります。"
+      description="協力会社名や媒体のまとまりなど、友だち追加URLをまとめる名前を入れてください。削除しても、中の経路は未分類に残ります。"
       busy={submitting}
       initialFocusId={nameError ? inputId : undefined}
       error={error || undefined}

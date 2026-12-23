@@ -1239,7 +1239,7 @@ export default function BroadcastListV8() {
           addFolderLabel="フォルダを追加"
           rows={folderRows}
         >
-          <FolderPanelNote>フォルダを消しても、入っていたものは未分類に残ります</FolderPanelNote>
+          <FolderPanelNote>フォルダを削除しても、入っていたものは未分類に残ります</FolderPanelNote>
           {folderError ? (
             <Notice tone="danger" className={styles.noteNoticePlacement} >{folderError}
               <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>もう一度</Button></Notice>
@@ -1275,7 +1275,7 @@ export default function BroadcastListV8() {
             canSaveNow={canManageBroadcastListNow}
             confirmDisabled={!management.known}
             confirmLockedReason={management.reason}
-            note="配信を分けてしまう箱です。消しても、入っていた配信は未分類として残ります。"
+            note="配信を分けてしまう箱です。削除しても、入っていた配信は未分類として残ります。"
             placeholder="例：01_キャンペーン"
             onClose={() => setFolderDialogOpen(false)}
             onAdded={() => void loadFolders()}

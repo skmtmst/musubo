@@ -863,7 +863,7 @@ export default function SavedSearchEditV8() {
     : preview?.calculatedAt
       ? `${formatDateTime(preview.calculatedAt)} に数えた数（LINE ${preview.byChannel.line ?? emptyValue('unknown')}人・MAIL ${preview.byChannel.mail ?? emptyValue('unknown')}人）。数え直している間は古い数を出しません`
       : '保存した条件でまだ数えていません。数え直すと出ます'
-  const deleteReason = original.canDelete === true ? 'この条件を削除' : original.usedIn === undefined ? '使っている所を確かめられないため削除できません' : original.usedIn.length > 0 ? `使っている所があるため削除できません（${polishFormatNumber(original.usedIn.length)} 件）` : '削除できるか確かめられません'
+  const deleteReason = original.canDelete === true ? 'この条件を削除する' : original.usedIn === undefined ? '使っている所を確かめられないため削除できません' : original.usedIn.length > 0 ? `使っている所があるため削除できません（${polishFormatNumber(original.usedIn.length)} 件）` : '削除できるか確かめられません'
 
   const side = (
     <div className={styles.side}>

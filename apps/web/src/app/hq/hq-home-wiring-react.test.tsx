@@ -488,7 +488,7 @@ describe('フォルダ削除確認：サーバーの既知件数だけを使う'
     render(<HqHomeV8 />)
     const menu = await screen.findByRole('button', { name: /対象の分類.*操作/ })
     fireEvent.click(menu)
-    fireEvent.click(await screen.findByRole('menuitem', { name: /消す/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /削除する/ }))
     const dialog = await screen.findByRole('alertdialog', { name: '「対象の分類」を削除しますか？' })
     expect(dialog.textContent).toContain(phrase)
     if (itemCount === undefined) expect(dialog.textContent).not.toMatch(/アカウント \d+ 件/)

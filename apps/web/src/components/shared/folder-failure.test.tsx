@@ -23,7 +23,7 @@ describe('フォルダの失敗の言葉', () => {
     const name = describeFolderFailure(new ApiError(409, 'x', 'FOLDER_NAME_CONFLICT'))
     expect(name.kind).toBe('name')
     expect(name.nameError).toBe('同じ名前のフォルダがあります。')
-    expect(describeFolderFailure(new ApiError(404, 'x', 'NOT_FOUND')).message).toBe('このフォルダは消されています。')
+    expect(describeFolderFailure(new ApiError(404, 'x', 'NOT_FOUND')).message).toBe('このフォルダは削除されています。')
     expect(describeFolderFailure(new ApiError(422, 'x', 'INVALID_FOLDER_COLOR')).kind).toBe('color')
     expect(describeFolderFailure(new ApiError(403, 'x', 'FORBIDDEN')).kind).toBe('forbidden')
     expect(describeFolderFailure(new TypeError('Failed to fetch')).message).toBe('つながりませんでした。もう一度お試しください。')
@@ -31,7 +31,7 @@ describe('フォルダの失敗の言葉', () => {
 
   it('読めない理由も状態番号と理由の符号を小さく添える', () => {
     expect(describeFolderFailure(new ApiError(500, 'x', 'UNAVAILABLE')).message).toBe('フォルダを保存できませんでした。（状態 500・UNAVAILABLE）')
-    expect(describeFolderFailure(new ApiError(502, 'x'), 'delete').message).toBe('フォルダを消せませんでした。（状態 502）')
+    expect(describeFolderFailure(new ApiError(502, 'x'), 'delete').message).toBe('フォルダを削除できませんでした。（状態 502）')
   })
 })
 

@@ -104,7 +104,7 @@ export function blockedReason(input: {
     return `${formatNumber(impact.blockingTotal)}か所で使われているあいだは削除できません。`
       + '使用先から外してから、もう一度お試しください。'
   }
-  if (!input.reason.trim()) return '消した理由を入力してください。'
+  if (!input.reason.trim()) return '削除した理由を入力してください。'
   if (input.typedKey.trim() !== placeholderText(impact.variable.varKey)) {
     return `確認のため ${placeholderText(impact.variable.varKey)} を入力してください。`
   }

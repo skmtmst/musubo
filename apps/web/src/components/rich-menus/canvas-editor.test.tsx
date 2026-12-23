@@ -105,7 +105,7 @@ describe('エリアのキーボード操作 (R233)', () => {
 
   test('一覧の「消す」でそのエリアだけ消せる', () => {
     render(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: '予約サイトへを消す' }))
+    fireEvent.click(screen.getByRole('button', { name: '予約サイトへを削除する' }))
     expect(screen.getByTestId('deleted').textContent).toBe('a-1')
   })
 

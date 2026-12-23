@@ -33,20 +33,20 @@ function isNetworkFailure(err: unknown, status: number | undefined) {
 }
 
 /**
- * @param action 「保存」「消す」「並べ替え」。読めない理由のときの言葉に使う。
+ * @param action 「保存」「削除」「並べ替え」。読めない理由のときの言葉に使う。
  */
 export function describeFolderFailure(err: unknown, action: 'save' | 'delete' | 'reorder' = 'save'): FolderFailure {
   const { status, code } = statusAndCode(err)
   if (action === 'reorder' && (status === 409 || code === 'VERSION_CONFLICT')) return {kind:'conflict',message:'ほかの人が先にフォルダを変更しました。読み直してから並べ替えてください。'}
   if (action === 'reorder' && status === 400) return {kind:'missing',message:'同じ場所のフォルダを選び直し、読み直してから並べ替えてください。'}
   if (code === 'VERSION_CONFLICT' || (status === 409 && code === undefined && action === 'delete')) {
-    return { kind: 'conflict', message: `ほかの人が先に直しました。最新の内容を読み込みました。もう一度${action === 'save' ? '保存' : '消す操作を'}してください。` }
+    return { kind: 'conflict', message: `ほかの人が先に直しました。最新の内容を読み込みました。もう一度${action === 'save' ? '保存' : '削除'}してください。` }
   }
   if (code === 'FOLDER_NAME_CONFLICT' || code === 'DUPLICATE_NAME' || code === 'NAME_CONFLICT' || (status === 409 && action === 'save' && code === undefined)) {
     return { kind: 'name', message: '同じ名前のフォルダがあります。', nameError: '同じ名前のフォルダがあります。' }
   }
   if (status === 404 || code === 'NOT_FOUND') {
-    return { kind: 'missing', message: 'このフォルダは消されています。' }
+    return { kind: 'missing', message: 'このフォルダは削除されています。' }
   }
   if (code === 'INVALID_FOLDER_COLOR') {
     return { kind: 'color', message: 'この色は選べません。ほかの色を選んでください。' }
@@ -57,7 +57,7 @@ export function describeFolderFailure(err: unknown, action: 'save' | 'delete' | 
   if (isNetworkFailure(err, status)) {
     return { kind: 'network', message: 'つながりませんでした。もう一度お試しください。' }
   }
-  const verb = action === 'reorder' ? 'の並び順を保存できませんでした' : action === 'save' ? '保存できませんでした' : '消せませんでした'
+  const verb = action === 'reorder' ? 'の並び順を保存できませんでした' : action === 'save' ? '保存できませんでした' : '削除できませんでした'
   const parts = [status !== undefined ? `状態 ${status}` : null, code ?? null].filter(Boolean)
   return { kind: 'unknown', message: `フォルダ${action === 'reorder' ? '' : 'を'}${verb}。${parts.length ? `（${parts.join('・')}）` : ''}` }
 }

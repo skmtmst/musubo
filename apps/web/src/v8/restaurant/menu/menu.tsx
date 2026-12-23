@@ -255,7 +255,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
                           ...(archived
                             ? [{ id: 'resume', label: '再開', onSelect: () => resume(item) }]
                             : draftItem ? [] : [{ id: 'stop', label: '停止', onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setStopId(item.id) } } }]),
-                          { id: 'delete', label: '削除', tone: 'danger' as const, dividerBefore: true, onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setDeleteError(''); setDeleteId(item.id) } } },
+                          { id: 'delete', label: '削除する', tone: 'danger' as const, dividerBefore: true, onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setDeleteError(''); setDeleteId(item.id) } } },
                         ]}
                       />
                     </span>

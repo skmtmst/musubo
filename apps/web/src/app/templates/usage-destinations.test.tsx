@@ -223,7 +223,7 @@ describe('テンプレート一覧の差し替え導線 (#891 N-135)', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     await act(async () => { await Promise.resolve() })
     await act(async () => { await Promise.resolve() })
-    await screen.findByText('「来店お礼」はまだ消せません')
+    await screen.findByText('「来店お礼」はまだ削除できません')
   }
 
   test('使用先の全行が個別のリンクで、1件目だけを開く導線はない', async () => {

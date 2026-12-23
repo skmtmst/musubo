@@ -414,7 +414,7 @@ export default function RanksTab() {
         confirmLabel="削除する"
         destructive
         busy={busy}
-        confirmDisabled={reviewRequired} confirmDisabledReason="閉じて最新の段を読み直し、消す段を選び直してください。"
+        confirmDisabled={reviewRequired} confirmDisabledReason="閉じて最新の段を読み直し、削除する段を選び直してください。"
         error={notice || undefined} onSuccess={() => setDeleteId(null)} onConfirm={() => deleteId !== null && operationAccount?.generation === scope.current.generation && !readonlyRef.current ? saveTiers(tiers.filter(tier => tier.id !== deleteId)) : undefined}
         onCancel={() => { setDeleteId(null); closeReviewed() }}
       >{operationAccount ? <OperationTargetSummary accounts={[{ id: operationAccount.id }]} /> : null}</ConfirmDialog>

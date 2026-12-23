@@ -176,7 +176,7 @@ describe('クーポンの画像欄の段組みと操作維持', () => {
     render(<TemplateAssetEditor kind="coupon" existing={existing} />)
     const section = basicsCard()
     expect(section.querySelector('[data-coupon-media-row]')).toBeTruthy()
-    for (const label of ['差し替える', '消す', '登録メディアから選択する']) {
+    for (const label of ['差し替える', '削除する', '登録メディアから選択する']) {
       const button = within(section).getByRole('button', { name: label })
       expect(button.getAttribute('aria-disabled')).toBe('true')
     }

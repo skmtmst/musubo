@@ -1226,7 +1226,7 @@ export default function RichMenusListV8() {
 
   const blockedDialog = !clearDefaultOnly && blockedDelete && managedDelete && impact && impactRequestRef.current?.accountId === selectedAccount?.id ? (
     <BlockedDeleteDialog
-      title={`「${managedDelete.name}」はまだ消せません`}
+      title={`「${managedDelete.name}」はまだ削除できません`}
       description={impact.group.status !== 'published' && impact.blockers.includes('default_for_all')
         ? impact.canClearDraftDefault === true
           ? 'LINEに登録されていない下書きです。既定の印を外すと、公開しても全員の既定にはなりません。その後、削除できます。'
@@ -1260,7 +1260,7 @@ export default function RichMenusListV8() {
             : '管理画面に保存したこのリッチメニューを削除します。元には戻せません。'
           : 'この管理画面外で作成されたリッチメニューを、LINE公式アカウントから削除します。'
       }
-      confirmLabel={deleteTarget?.kind === 'external' ? 'LINEから削除' : deleteTarget?.kind === 'managed' && deleteTarget.group.status === 'published' ? 'LINEから取り下げる' : '削除する'}
+      confirmLabel={deleteTarget?.kind === 'external' ? 'LINEから削除する' : deleteTarget?.kind === 'managed' && deleteTarget.group.status === 'published' ? 'LINEから取り下げる' : '削除する'}
       destructive={deleteTarget?.kind === 'external' || (deleteTarget?.kind === 'managed' && deleteTarget.group.status === 'draft')}
       busy={deleteBusy}
       error={deleteError ?? undefined}
@@ -1284,9 +1284,9 @@ export default function RichMenusListV8() {
             ? <p className={styles.impactDanger}>元に戻せません。</p>
             : <p>取り下げは、もう一度公開すれば戻せます。取り下げたあと、管理画面から削除できます。</p>}
           {impactPhase === 'loading' ? (
-            <p className={styles.impactFaint}>消したときの影響を確認しています…</p>
+            <p className={styles.impactFaint}>削除したときの影響を確認しています…</p>
           ) : impactPhase === 'error' ? (
-            <Notice tone="danger" >消したときの影響を確認できませんでした。読み直してから、もう一度お試しください。</Notice>
+            <Notice tone="danger" >削除したときの影響を確認できませんでした。読み直してから、もう一度お試しください。</Notice>
           ) : impact ? (
             <div className={styles.impactDetail}>
               <p>

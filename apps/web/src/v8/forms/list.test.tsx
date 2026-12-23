@@ -202,7 +202,7 @@ describe('V8 回答フォーム一覧', () => {
     fireEvent.click(screen.getByRole('button', { name: '「来店アンケート」のその他の操作' }))
     await flush()
     expect(screen.getByRole('menuitem', { name: '受付を止める' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: '削除' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '削除する' })).toBeTruthy()
   })
 
   it('変えられない人には閲覧のみの帯が出て、「フォルダを追加」は出さない（押せない飾りを置かない）', async () => {
@@ -218,7 +218,7 @@ describe('V8 回答フォーム一覧', () => {
     await flush()
     expect(screen.getByRole('menuitem', { name: '集まった回答' })).toBeTruthy()
     expect(screen.queryByRole('menuitem', { name: '編集する' })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: '削除' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '削除する' })).toBeNull()
     fireEvent.click(host.querySelector('[data-row-id="f-1"]')!)
     await flush()
     expect(screen.getByRole('button', { name: 'フォーム名を変更する' }).getAttribute('aria-disabled')).toBe('true')
@@ -403,7 +403,7 @@ describe('フォームを片付ける時の案内', () => {
     await mount()
     fireEvent.click(screen.getByRole('button', { name: '「来店アンケート」のその他の操作' }))
     await flush()
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     await flush()
     return within(screen.getByRole('dialog', { name: '「来店アンケート」をどうしますか' }))
   }
@@ -453,7 +453,7 @@ describe('フォームを片付ける時の案内', () => {
     const oldConfirm = (button as unknown as Record<string, { onClick: () => void }>)[key].onClick
     fireEvent.click(dialog.getByRole('button', { name: 'キャンセル' }))
     fireEvent.click(screen.getByRole('button', { name: '「来店アンケート」のその他の操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     await flush()
     dialog = within(screen.getByRole('dialog', { name: '「来店アンケート」をどうしますか' }))
     await act(async () => oldConfirm())

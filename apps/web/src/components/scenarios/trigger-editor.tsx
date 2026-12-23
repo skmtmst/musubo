@@ -250,7 +250,7 @@ export default function TriggerEditor({
   const hasFriendAdd = draft.some((t) => t.kind === 'friend_add')
   const hasTagTrigger = draft.some((t) => t.kind === 'tag_added')
   const usedTagIds = new Set(draft.filter((t) => t.kind === 'tag_added').map((t) => t.tagId))
-  const tagName = (id: string | null) => tags.find((t) => t.id === id)?.name ?? '（消されたタグ）'
+  const tagName = (id: string | null) => tags.find((t) => t.id === id)?.name ?? '（削除されたタグ）'
 
   return (
     <SaveErrorScope errors={saveErrors}><Dialog

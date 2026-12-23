@@ -10,7 +10,7 @@ import TruncatedText from './truncated-text'
 afterEach(cleanup)
 
 it('表示を指定しない窓のSSRと名前入り削除の正規化を保つ', () => {
-  const props = { open: true, title: '「営業時間」を消す', confirmLabel: '消す', tone: 'destructive' as const, onCancel: vi.fn(), onConfirm: vi.fn() }
+  const props = { open: true, title: '「営業時間」を削除する', confirmLabel: '削除する', tone: 'destructive' as const, onCancel: vi.fn(), onConfirm: vi.fn() }
   const html = renderToStaticMarkup(<Dialog {...props} />)
   expect(renderToStaticMarkup(<Dialog {...props} titleContent={undefined} />)).toBe(html)
   expect(html).toContain('「営業時間」を削除しますか？')
@@ -36,7 +36,7 @@ it('表示だけを省略部品へ渡しても見出しの読み上げと実行�
 
 it('既存のConfirmDialogも対象名と確定前の状態を保つ', () => {
   const confirm = vi.fn()
-  render(<ConfirmDialog open title="消す確認" deleteName="連絡先" description="対象を確認してください" destructive onCancel={vi.fn()} onConfirm={confirm} />)
+  render(<ConfirmDialog open title="削除する確認" deleteName="連絡先" description="対象を確認してください" destructive onCancel={vi.fn()} onConfirm={confirm} />)
   expect(screen.getByRole('heading', { name: '「連絡先」を削除しますか？' })).toBeTruthy()
   expect(screen.getByRole('button', { name: '削除する', exact: true })).toBeTruthy()
   expect(document.querySelector('[data-truncated-text]')).toBeNull()

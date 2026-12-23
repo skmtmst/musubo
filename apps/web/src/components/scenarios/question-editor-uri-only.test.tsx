@@ -50,7 +50,7 @@ describe('SCENARIO-22: URIだけの挙動に届かない設定をさせない', 
   it('残っている実行されない設定を名指しし、「実行されない設定を消す」で返信と友だち情報だけを消す', async () => {
     const { onChange } = await renderEditor()
     expect(screen.getByText('いま設定されている 選択時の返信・友だち情報欄 は実行されません。')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '実行されない設定を消す' }))
+    fireEvent.click(screen.getByRole('button', { name: '実行されない設定を削除する' }))
     const next = onChange.mock.calls.at(-1)![0] as ScenarioQuestion
     expect(next.choices[1]).toMatchObject({ label: '詳しく見る', behavior: 'url', url: 'https://example.com' })
     expect(next.choices[1].reply).toBeUndefined()

@@ -444,7 +444,7 @@ export function ScenarioDetailBody({
                                 },
                                 {
                                   id: 'delete',
-                                  label: 'この通を削除',
+                                  label: 'この通を削除する',
                                   tone: 'danger' as const,
                                   dividerBefore: true,
                                   onSelect: () => {

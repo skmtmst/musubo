@@ -261,7 +261,7 @@ describe('V8-B 乗り換え（x2dSNv）', () => {
     await flush()
     expect(handoversExecute, '入口を押しただけでは実行しない').not.toHaveBeenCalled()
     expect(dialog()?.textContent).toContain('本実行しますか？')
-    expect(dialog()?.textContent).toContain('元のアカウントの友だち・履歴・配信は消しません')
+    expect(dialog()?.textContent).toContain('元のアカウントの友だち・履歴・配信は削除しません')
     const confirm = [...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === '本実行する') as HTMLButtonElement
     await act(async () => { confirm.click() })
     await flush()

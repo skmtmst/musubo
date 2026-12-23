@@ -1121,7 +1121,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
       items.push(member.isActive
         ? { id: 'suspend', label: '止める', dividerBefore: true, disabled: Boolean(policy.statusBlockedReason), disabledReason: policy.statusBlockedReason ?? undefined, onSelect: () => { close(); setSuspendError(''); setSuspendTarget(member) } }
         : { id: 'resume', label: '再開する', dividerBefore: true, disabled: suspending, onSelect: () => { close(); void runSetActive(member, true) } })
-      items.push({ id: 'remove', label: '削除', tone: 'danger', onSelect: () => { close(); setRemoveError(''); setRemovingTarget(member) } })
+      items.push({ id: 'remove', label: '削除する', tone: 'danger', onSelect: () => { close(); setRemoveError(''); setRemovingTarget(member) } })
     }
     return items
   }

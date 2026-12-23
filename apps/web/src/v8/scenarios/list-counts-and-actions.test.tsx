@@ -799,7 +799,7 @@ describe('保持した書込操作の実行直前の判定', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '移動する', exact: true }))
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
   })
-  test.each(['移動', '削除'] as const)('%s窓を開いたアカウントが替わると権限理由ではなく状態理由で確定を止める', async operation => {
+  test.each(['移動', '削除する'] as const)('%s窓を開いたアカウントが替わると権限理由ではなく状態理由で確定を止める', async operation => {
     const view = await mount(); let dialog: HTMLElement
     if (operation === '移動') {
       selectRow('新規登録7日間フォロー'); fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す', exact: true }))

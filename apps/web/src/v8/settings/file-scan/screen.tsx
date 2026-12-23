@@ -175,7 +175,7 @@ export default function FileScanScreen() {
         <ConfirmDialog
           open
           title="外の検査を止める"
-          description="外の検査サービスへの送信設定を消します。内蔵の簡易検査は続きます。もう一度使うには設定を入れ直します。"
+          description="外の検査サービスへの送信設定を削除します。内蔵の簡易検査は続きます。もう一度使うには設定を入れ直します。"
           confirmLabel="外の検査を止める"
           cancelLabel="キャンセル"
           busy={configBusy}
@@ -192,7 +192,7 @@ export default function FileScanScreen() {
           open
           title="ファイルを削除する"
           deleteName={deleteTarget.filename}
-          description={`${deleteTarget.filename} を消します。中身は画面に出ません。監査の記録は残ります。`}
+          description={`${deleteTarget.filename} を削除します。中身は画面に出ません。監査の記録は残ります。`}
           confirmLabel="削除する"
           cancelLabel="キャンセル"
           destructive

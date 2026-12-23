@@ -319,7 +319,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
       if (generation !== scope.current.generation) return
       const hadTasks = tasksFor(removing, tasks).total > 0
       setRemoving(null)
-      notifyToast(hadTasks ? '消しました。他の予約サイトに「もう開けてよい」の知らせを出しました。' : '消しました。LINE からの予約をまた受け付けます。')
+      notifyToast(hadTasks ? '削除しました。他の予約サイトに「もう開けてよい」の知らせを出しました。' : '削除しました。LINE からの予約をまた受け付けます。')
       await Promise.all([loadClosures(), loadTasks()])
     } catch (caught) {
       if (generation !== scope.current.generation) return
@@ -467,7 +467,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
                 const items = [
                   { id: 'edit', label: '変更する', disabled: !canWrite, lockedReason: writeLock, onSelect: () => { if (canWrite) onDialog({ mode: 'edit', closure }) } },
                   { id: 'ledger', label: '予約台帳でこの日を見る', onSelect: () => { router.push(`/restaurant-test/reservations?date=${closure.startDate}`) } },
-                  { id: 'remove', label: '消して開ける', tone: 'danger' as const, dividerBefore: true, disabled: !canWrite, lockedReason: writeLock, onSelect: () => { if (!canWrite || loadedGeneration !== scope.current.generation || closure.storeId !== storeId) return; removeGeneration.current = scope.current.generation; setRemoveError(''); setRemoving(closure) } },
+                  { id: 'remove', label: '削除して開ける', tone: 'danger' as const, dividerBefore: true, disabled: !canWrite, lockedReason: writeLock, onSelect: () => { if (!canWrite || loadedGeneration !== scope.current.generation || closure.storeId !== storeId) return; removeGeneration.current = scope.current.generation; setRemoveError(''); setRemoving(closure) } },
                 ]
                 return (
                   <li key={closure.id} className={styles.card} data-closure-card={closure.id}>
@@ -540,11 +540,11 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
       <ConfirmDialog
         open={removing !== null && removeGeneration.current === currentGeneration}
         destructive
-        title={removing ? `${rangeTitle(removing)}の${KIND_LABEL[removing.kind]}を消しますか` : ''}
+        title={removing ? `${rangeTitle(removing)}の${KIND_LABEL[removing.kind]}を削除しますか` : ''}
         description={removing && tasksFor(removing, tasks).total > 0
-          ? '消すと LINE からの予約をまた受け付けます。閉じる知らせを出した予約サイトには「もう開けてよい」の知らせを出します。'
-          : '消すと LINE からの予約をまた受け付けます。'}
-        confirmLabel="消して開ける"
+          ? '削除すると LINE からの予約をまた受け付けます。閉じる知らせを出した予約サイトには「もう開けてよい」の知らせを出します。'
+          : '削除すると LINE からの予約をまた受け付けます。'}
+        confirmLabel="削除して開ける"
         busy={removing !== null && busy === `remove-${removing.id}`}
         error={removeError || undefined}
         onConfirm={() => remove()}

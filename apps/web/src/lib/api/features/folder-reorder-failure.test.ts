@@ -4,7 +4,7 @@ import { describeFolderFailure } from '../../../components/shared/folder-failure
 it.each([
   [{ status: 409, code: 'VERSION_CONFLICT' }, 'conflict', '読み直して'],
   [{ status: 403 }, 'forbidden', '権限がありません'],
-  [{ status: 404 }, 'missing', '消されています'],
+  [{ status: 404 }, 'missing', '削除されています'],
   [{ status: 400 }, 'missing', '同じ場所'],
   [new TypeError('fetch failed'), 'network', 'つながりません'],
   [{ status: 500, code: 'INTERNAL_SERVER_ERROR' }, 'unknown', '状態 500'],

@@ -16,6 +16,6 @@ describe('A/B の保存前検査', () => {
     expect(broadcastAbProblem([text('A')], [text('')], true, false)).toContain('B案')
     expect(broadcastAbProblem([text('A')], [text('x'.repeat(2500)), text('y'.repeat(2500))], true, false)).toContain('5000')
     expect(broadcastAbProblem([text('x'.repeat(2500)), text('y'.repeat(2500))], [text('B')], true, false)).toContain('A案の文字は合計5000')
-    expect(broadcastAbProblem([text('A')], [text('B')], true, true)).toContain('B案を消してください')
+    expect(broadcastAbProblem([text('A')], [text('B')], true, true)).toContain('B案を削除してください')
   })
 })

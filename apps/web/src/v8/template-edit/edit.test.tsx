@@ -482,7 +482,7 @@ describe('V8 テンプレートの下書き自動保存（一斉配信と同じ�
     await flush()
     fireEvent.click(screen.getByRole('link', { name: 'キャンセル' }))
     expect(screen.getByRole('button', { name: '下書きを残して移る' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '下書きを消して移る' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '下書きを削除して移る' })).toBeTruthy()
     expect(push).not.toHaveBeenCalled()
   })
 
@@ -507,7 +507,7 @@ describe('V8 テンプレートの下書き自動保存（一斉配信と同じ�
     type(screen.getByLabelText('本文'), 'こんにちは')
     await wait(2100); await flush()
     fireEvent.click(screen.getByRole('link', { name: 'キャンセル' }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' })) })
     await flush()
     expect(templatesApi.delete).toHaveBeenCalledWith('template-auto', 1)
     expect(push).toHaveBeenCalled()
@@ -521,7 +521,7 @@ describe('V8 テンプレートの下書き自動保存（一斉配信と同じ�
     type(screen.getByLabelText('本文'), 'こんにちは')
     await wait(2100); await flush()
     fireEvent.click(screen.getByRole('link', { name: 'キャンセル' }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' })) })
     await flush()
     expect(screen.getByText(/削除結果を確認できません/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: '下書きを残して移る' })).toBeNull()
@@ -537,9 +537,9 @@ describe('V8 テンプレートの下書き自動保存（一斉配信と同じ�
     type(screen.getByLabelText('本文'), 'こんにちは')
     await wait(2100); await flush()
     fireEvent.click(screen.getByRole('link', { name: 'キャンセル' }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' })) })
     await flush()
-    expect(screen.getByText(/下書きの状態が変わったため消せません/)).toBeTruthy()
+    expect(screen.getByText(/下書きの状態が変わったため削除できません/)).toBeTruthy()
     expect(push).not.toHaveBeenCalled()
   })
 
@@ -691,7 +691,7 @@ describe('V8 クーポン・リサーチを作る', () => {
     fireEvent.click(screen.getByRole('button', { name: /質問を足す/ }))
     await flush()
     expect(screen.getByRole('region', { name: '問 2' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '問 2 を消す' }))
+    fireEvent.click(screen.getByRole('button', { name: '問 2 を削除する' }))
     await flush()
     expect(screen.queryByRole('region', { name: '問 2' })).toBeNull()
     type(screen.getByLabelText('テンプレート名'), '満足度')
@@ -1068,7 +1068,7 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     role.value = verifiedStaffRole('viewer')
     assetsList.mockResolvedValue({success:true,data:[{...asset,payload:{...payload,couponType:'discount',discount:{mode:'price',beforeYen:1000,afterYen:500}}}]})
     await mount('kind=coupon&id=coupon-old')
-    for(const name of ['差し替える','消す','登録メディアから選択する']){
+    for(const name of ['差し替える','削除する','登録メディアから選択する']){
       const button=screen.getByRole('button',{name}) as HTMLButtonElement
       expect(button.disabled).toBe(false)
       expect(button.closest('fieldset[disabled]')).toBeNull()
