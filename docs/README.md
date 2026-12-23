@@ -2,7 +2,6 @@
 - [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/663-kenta-seat-waitlist-promote.md)
 - [見た目の列車（印刷の盤・来店フォロー・イベントの右の欄・クーポンの作成）の変更履歴](release-log/unreleased/659-kenta-train-look.md)
 - [友だち追加と統括のフォルダの色の修正履歴](release-log/unreleased/671-kenta-folder-color.md)
-- [通知が未連携の宛先で止まらないようにする修正履歴](release-log/unreleased/0000-kenta-notice-fair-queue.md)
 - [削除中の回数券・月謝の利用停止](release-log/unreleased/621-kenta-c8-tickets-1221.md)
 - [飲食店の修正のまとめの反映履歴](release-log/unreleased/664-kenta-train-restaurant-1223.md)
 - [フォルダの並べ替えと失敗理由の記録](release-log/unreleased/667-kenta-folder-reorder.md)
@@ -2293,6 +2292,5 @@
 - [飲食店の管理操作の待ち時間と貸切の満席通知の修正履歴](release-log/unreleased/657-kenta-admin-slow-ops.md) — 反映履歴、確認 2026-12-22。
 - [お客さまのLINE飲食店予約で自分の空いたら知らせるを確認・解除できるようにした反映履歴](release-log/unreleased/663-kenta-my-waitlist.md) — 反映履歴、確認 2026-12-22。
 
-- [飲食店の満席時の他サイト作業の修正履歴](release-log/unreleased/0000-kenta-full-house-notice.md) — 反映履歴、確認 2026-12-23。
 - [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。
 - [成果の失敗通知の修正履歴](release-log/unreleased/670-kenta-notice-dup-1223.md) — 反映履歴、確認 2026-12-23。
