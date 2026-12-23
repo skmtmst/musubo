@@ -58,6 +58,16 @@ function seedOrder(overrides: { status?: string; service?: string; version?: num
 function dispatchRows(): Array<Record<string, unknown>> {
   return testDb.raw.prepare('SELECT * FROM rt_delivery_dispatches ORDER BY created_at, id').all() as Array<Record<string, unknown>>;
 }
+function auditRows(): Array<Record<string, unknown>> {
+  return testDb.raw.prepare("SELECT * FROM audit_events WHERE action = 'restaurant.delivery.order.confirm_result'").all() as Array<Record<string, unknown>>;
+}
+/** 注文と送信の記録の全部。409 の前後で1行も変わっていないことを比べる。 */
+function snapshot(): string {
+  return JSON.stringify([
+    testDb.raw.prepare('SELECT * FROM rt_delivery_orders ORDER BY id').all(),
+    testDb.raw.prepare('SELECT * FROM rt_delivery_dispatches ORDER BY id').all(),
+  ]);
+}
 function orderRow(): Record<string, unknown> | undefined {
   return testDb.raw.prepare("SELECT * FROM rt_delivery_orders WHERE id = 'order-1'").get() as Record<string, unknown> | undefined;
 }
@@ -277,6 +287,43 @@ describe('結果が分からない送信は普通の操作で送り直さない�
     } finally { spy.mockRestore(); }
   });
 
+  it('外で受け付けられた後、印の版がほかで変わっていたら注文を進めず「確認できない」で残す', async () => {
+    seedOrder({ status: 'new', version: 1 });
+    const original = testDb.db.prepare.bind(testDb.db);
+    let fired = false;
+    const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+      if (!fired && sql.startsWith('UPDATE rt_delivery_orders SET')) {
+        fired = true;
+        testDb.raw.prepare("UPDATE rt_delivery_dispatches SET version = version + 1 WHERE status = 'pending'").run();
+      }
+      return original(sql);
+    });
+    try {
+      external(ok);
+      const response = await accept();
+      expect(fired).toBe(true);
+      expect(response.status).toBe(409);
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+      expect(dispatchRows()).toEqual([expect.objectContaining({ status: 'pending', error_code: 'delivery_result_unknown' })]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('試した数は実際に外へ出た回数にそろえる', async () => {
+    const attemptsAfter = async (respond: () => Promise<Response>, sendEnabled = 'true') => {
+      testDb.raw.prepare('DELETE FROM rt_delivery_dispatches').run();
+      testDb.raw.prepare('DELETE FROM rt_delivery_orders').run();
+      seedOrder({ status: 'new', version: 1 });
+      env = { ...env, RT_DELIVERY_SEND_ENABLED: sendEnabled } as Env['Bindings'];
+      external(respond);
+      await accept();
+      return dispatchRows()[0]?.attempts;
+    };
+    expect(await attemptsAfter(ok)).toBe(1);
+    expect(await attemptsAfter(status(400))).toBe(1);
+    expect(await attemptsAfter(timeout)).toBe(1);
+    expect(await attemptsAfter(ok, 'false')).toBe(0);
+  });
+
   it('ロケットナウでも同じに止める', async () => {
     env = { ...env, RT_DELIVERY_ROCKETNOW_API_BASE_URL: 'https://rocketnow.example.test', RT_DELIVERY_ROCKETNOW_API_TOKEN: 'rn-token' } as Env['Bindings'];
     seedOrder({ status: 'cooking', version: 1, service: 'rocketnow' });
@@ -395,13 +442,73 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       } finally { spy.mockRestore(); }
     });
 
-    it('相手から取り消しが届いて状態が変わった注文は、「受け付けられていた」でも戻さない', async () => {
+    for (const [name, moved] of [['相手から取り消しが届いた', 'canceled'], ['ほかの道で先へ進んだ', 'cooking']] as const) {
+      it(`${name}注文でも「受け付けられていた」を事実どおり記録して印だけ閉じ、注文は巻き戻さない`, async () => {
+        await unknownAccept();
+        testDb.raw.prepare('UPDATE rt_delivery_orders SET status = ?, version = 2 WHERE id = ?').run(moved, 'order-1');
+        const response = await confirm({ expectedVersion: 2, outcome: 'applied' });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ success: true, orderChanged: false, order: { status: moved } });
+        expect(orderRow()).toMatchObject({ status: moved, version: 2 });
+        expect(dispatchRows()).toEqual([expect.objectContaining({ status: 'succeeded', error_code: 'delivery_confirmed_applied' })]);
+        expect(deliveryCalls).toHaveLength(1);
+      });
+    }
+
+    it('同じ注文に印が複数残っていても、1回の確かめで全部閉じて次の操作へ進める', async () => {
+      seedOrder({ status: 'new', version: 1 });
+      for (const [id, at] of [['old-1', NOW_SEC - 900], ['old-2', NOW_SEC - 600]] as const) {
+        testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+          (id, account_id, store_id, service, action, target_kind, target_id, status, error_code, attempts,
+           requested_at, created_at, updated_at)
+          VALUES (?, 'account-2', 'store-shibuya', 'demaecan', 'accept', 'order', 'order-1', 'pending',
+           'delivery_result_unknown', 1, ?, ?, ?)`).run(id, at, at, at);
+      }
+      const response = await confirm({ expectedVersion: 1, outcome: 'applied' });
+      expect(response.status).toBe(200);
+      expect(orderRow()).toMatchObject({ status: 'cooking', version: 2 });
+      expect(dispatchRows().map((row) => [row.id, row.status, row.error_code])).toEqual([
+        ['old-1', 'succeeded', 'delivery_confirmed_applied'],
+        ['old-2', 'succeeded', 'delivery_confirmed_applied'],
+      ]);
+      external(ok);
+      expect((await call('/api/restaurant-test/delivery/orders/order-1/ready', { body: { expectedVersion: 2 } })).status).toBe(200);
+      expect(deliveryCalls).toHaveLength(1);
+    });
+
+    it('読んだ後に印の版が変わったら、注文も印も1行も書かずに 409 を返す', async () => {
       await unknownAccept();
-      testDb.raw.prepare("UPDATE rt_delivery_orders SET status = 'canceled', version = 2 WHERE id = 'order-1'").run();
-      const response = await confirm({ expectedVersion: 2, outcome: 'applied' });
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: 'INVALID_STATUS' });
-      expect(orderRow()).toMatchObject({ status: 'canceled', version: 2 });
+      const original = testDb.db.prepare.bind(testDb.db);
+      let before = '';
+      const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+        if (!before && sql.startsWith('UPDATE rt_delivery_orders SET')) {
+          // 状態は pending のまま、印の版と更新時刻だけがほかで進んだ状態（遅れて届いた書き込みなど）。
+          testDb.raw.prepare("UPDATE rt_delivery_dispatches SET version = version + 1, updated_at = updated_at + 1 WHERE status = 'pending'").run();
+          before = snapshot();
+        }
+        return original(sql);
+      });
+      try {
+        const response = await confirm({ expectedVersion: 1, outcome: 'applied' });
+        expect(before).not.toBe('');
+        expect(response.status).toBe(409);
+        expect(snapshot()).toBe(before);
+        expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+      } finally { spy.mockRestore(); }
+    });
+
+    it('オーナーに加えて管理者も記録でき、結果・操作・誰が・いつを監査に残す（お客さまの情報は入れない）', async () => {
+      await unknownAccept();
+      const response = await call('/api/restaurant-test/delivery/orders/order-1/confirm-result', {
+        body: { expectedVersion: 1, outcome: 'not_applied' }, role: 'admin', confirm: CONFIRM_RESULT,
+      });
+      expect(response.status).toBe(200);
+      await vi.waitFor(() => expect(auditRows()).toHaveLength(1));
+      const [audit] = auditRows();
+      expect(audit).toMatchObject({ action: 'restaurant.delivery.order.confirm_result', actor_principal_id: 'admin-1', actor_role: 'admin', result: 'success', target_id: 'order-1' });
+      expect(JSON.parse(String(audit?.after_json))).toEqual({ outcome: 'not_applied', action: 'accept', orderChanged: false, confirmedAt: new Date((NOW_SEC + 60) * 1000).toISOString() });
+      expect(audit?.created_at).toBeTruthy();
+      expect(String(audit?.after_json)).not.toContain('DM-order-1');
     });
 
     it('担当者（staff）は確かめの記録をできない', async () => {

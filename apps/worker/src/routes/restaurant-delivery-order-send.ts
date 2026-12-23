@@ -13,7 +13,6 @@ import {
 } from '../services/restaurant-delivery.js';
 import type { DeliveryOrderRow } from './restaurant-delivery-types.js';
 import type { StoreContext } from './restaurant-google.js';
-import { closeDispatch } from './restaurant-delivery-common.js';
 
 /**
  * 出前館・ロケットナウへの注文の操作を、1回だけ外へ出す。
@@ -49,12 +48,16 @@ export interface OrderSendInput {
   now: number;
 }
 
-interface PendingRow {
+export interface PendingRow {
   id: string;
   action: DeliveryAction;
   error_code: string | null;
   updated_at: number;
+  version: number;
 }
+
+/** 送信の印を指す。注文を進める文と印を閉じる文は、どちらもこの id・版・pending で縛る。 */
+export interface DispatchMark { id: string; version: number }
 
 /** この経路で守る相手。Uber は専用経路、LINE の自社注文は外へ送らない。 */
 export function usesOrderSendOnce(service: string): service is Exclude<DeliveryService, 'ubereats'> {
@@ -75,7 +78,7 @@ function failure(kind: OrderSendFailureKind, error: SafeDeliveryError): OrderSen
 
 /** その注文に残っている「送信を始めた」印。版をまたいで見る。 */
 export async function pendingOrderDispatch(db: D1Database, storeId: string, orderId: string): Promise<PendingRow | null> {
-  return db.prepare(`SELECT id, action, error_code, updated_at FROM rt_delivery_dispatches
+  return db.prepare(`SELECT id, action, error_code, updated_at, version FROM rt_delivery_dispatches
       WHERE store_id = ? AND target_kind = 'order' AND target_id = ? AND status = 'pending'
       ORDER BY updated_at DESC, id DESC LIMIT 1`)
     .bind(storeId, orderId).first<PendingRow>();
@@ -92,12 +95,12 @@ function blockedBy(row: PendingRow, service: DeliveryService, now: number): Orde
     : failure('unknown', resultUnknownError(service));
 }
 
-/** 注文の状態を進める文。版・元の状態・送信の印がそろう時だけ書く。 */
+/** 注文の状態を進める文。注文の版・元の状態と、送信の印（id・版・pending）がそろう時だけ書く。 */
 export function advanceOrderStatement(
   db: D1Database,
   input: Pick<OrderSendInput, 'order' | 'to' | 'timeColumn' | 'cancel' | 'now'>,
   storeId: string,
-  dispatchId: string,
+  mark: DispatchMark,
 ): D1PreparedStatement {
   const sets = ['status = ?', 'updated_at = ?', 'version = version + 1'];
   const binds: unknown[] = [input.to, input.now];
@@ -112,8 +115,26 @@ export function advanceOrderStatement(
   return db.prepare(`UPDATE rt_delivery_orders SET ${sets.join(', ')}
       WHERE id = ? AND store_id = ? AND status = ? AND version = ?
         AND EXISTS (SELECT 1 FROM rt_delivery_dispatches
-          WHERE id = ? AND status = 'pending' AND target_kind = 'order' AND target_id = rt_delivery_orders.id)`)
-    .bind(...binds, input.order.id, storeId, input.order.status, input.order.version, dispatchId);
+          WHERE id = ? AND status = 'pending' AND version = ? AND target_kind = 'order' AND target_id = rt_delivery_orders.id)`)
+    .bind(...binds, input.order.id, storeId, input.order.status, input.order.version, mark.id, mark.version);
+}
+
+/**
+ * 印を閉じる文。advanceOrderStatement と同じ条件（id・版・pending）で縛る。
+ * afterOrderUpdate のときは、同じ batch の直前の文（注文を進める文）が1行書けた時だけ閉じる。
+ * どちらか片方だけ書ける形を作らないため、2つの文の条件は必ずそろえる。
+ */
+export function settleMarkStatement(
+  db: D1Database,
+  mark: DispatchMark,
+  settle: { status: 'succeeded' | 'failed'; errorCode: string | null; now: number; afterOrderUpdate: boolean },
+): D1PreparedStatement {
+  return db.prepare(`UPDATE rt_delivery_dispatches
+      SET status = ?, error_code = ?, next_attempt_at = NULL,
+          attempts = CASE WHEN attempts < 1 THEN 1 ELSE attempts END,
+          completed_at = ?, version = version + 1, updated_at = ?
+    WHERE id = ? AND status = 'pending' AND version = ?${settle.afterOrderUpdate ? ' AND changes() = 1' : ''}`)
+    .bind(settle.status, settle.errorCode, settle.now, settle.now, mark.id, mark.version);
 }
 
 /** 外へ出す。成功した時は注文も進めてある。 */
@@ -133,7 +154,7 @@ export async function sendOrderActionOnce(
       (id, account_id, store_id, service, action, target_kind, target_id,
        status, error_code, attempts, next_attempt_at, requested_at, completed_at, version, created_at, updated_at)
       SELECT ?, o.account_id, o.store_id, o.service, ?, 'order', o.id,
-        'pending', ?, 1, NULL, ?, NULL, 1, ?, ?
+        'pending', ?, 0, NULL, ?, NULL, 1, ?, ?
         FROM rt_delivery_orders o
        WHERE o.id = ? AND o.store_id = ? AND o.status = ? AND o.version = ?
          AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches d
@@ -159,18 +180,16 @@ export async function sendOrderActionOnce(
       return failure('unknown', resultUnknownError(service));
     }
     // 外へ出す前に止めた・相手がはっきり断った。印を閉じ、押し直せるようにする。
-    await closeDispatch(c, store, dispatchId, result, input.now);
+    await closeRefused(db, dispatchId, result, input.now);
     return { ok: false, kind: 'failed', result };
   }
 
   try {
+    // 印を書いた直後の版は1。送っている間は、この要求のほかに印を書き換える道は無い。
+    const mark = { id: dispatchId, version: 1 };
     const [order, dispatch] = await db.batch([
-      advanceOrderStatement(db, input, store.id, dispatchId),
-      db.prepare(`UPDATE rt_delivery_dispatches
-          SET status = 'succeeded', error_code = NULL, next_attempt_at = NULL,
-              completed_at = ?, version = version + 1, updated_at = ?
-        WHERE id = ? AND status = 'pending' AND changes() = 1`)
-        .bind(input.now, input.now, dispatchId),
+      advanceOrderStatement(db, input, store.id, mark),
+      settleMarkStatement(db, mark, { status: 'succeeded', errorCode: null, now: input.now, afterOrderUpdate: true }),
     ]);
     if (Number(order?.meta?.changes ?? 0) === 1 && Number(dispatch?.meta?.changes ?? 0) === 1) return { ok: true };
   } catch {
@@ -181,10 +200,32 @@ export async function sendOrderActionOnce(
   return failure('unknown', resultUnknownError(service));
 }
 
+/**
+ * 外へ出す前に止めた（試した数 0）・相手がはっきり断った（1）印を閉じる。
+ * 状態の分け方は closeDispatch と同じ。試した数は実際に外へ出た回数にそろえる。
+ */
+async function closeRefused(
+  db: D1Database,
+  dispatchId: string,
+  result: Extract<DeliveryDispatchResult, { ok: false }>,
+  now: number,
+): Promise<void> {
+  const status = result.error.retryable && result.nextAttemptAt !== null
+    ? 'retryable_failed'
+    : result.error.retryable ? 'exhausted' : 'failed';
+  await db.prepare(`UPDATE rt_delivery_dispatches
+      SET status = ?, error_code = ?, attempts = ?, next_attempt_at = ?,
+          completed_at = ?, version = version + 1, updated_at = ?
+    WHERE id = ? AND status = 'pending'`)
+    .bind(status, result.error.code, result.reach === 'rejected' ? 1 : 0, result.nextAttemptAt,
+      now, now, dispatchId)
+    .run();
+}
+
 async function markUnknown(db: D1Database, dispatchId: string, now: number): Promise<void> {
   try {
     await db.prepare(`UPDATE rt_delivery_dispatches
-        SET error_code = ?, next_attempt_at = NULL, completed_at = NULL, version = version + 1, updated_at = ?
+        SET error_code = ?, attempts = 1, next_attempt_at = NULL, completed_at = NULL, version = version + 1, updated_at = ?
       WHERE id = ? AND status = 'pending'`)
       .bind(RESULT_UNKNOWN, now, dispatchId).run();
   } catch {

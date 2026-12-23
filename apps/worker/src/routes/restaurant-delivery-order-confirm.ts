@@ -5,7 +5,7 @@ import { dbFor } from '../services/db-router.js';
 import { canTransitionOrder, nowSec, safeDeliveryError, type DeliveryAction, type DeliveryOrderStatus } from '../services/restaurant-delivery.js';
 import { fail } from './restaurant-google.js';
 import { ORDER_STATUS_LABELS, deliveryStore, dispatchFailure, isoOrNull, orderFor } from './restaurant-delivery-common.js';
-import { advanceOrderStatement, pendingIsInProgress, pendingOrderDispatch, usesOrderSendOnce } from './restaurant-delivery-order-send.js';
+import { advanceOrderStatement, pendingIsInProgress, pendingOrderDispatch, settleMarkStatement, usesOrderSendOnce } from './restaurant-delivery-order-send.js';
 
 /** 操作ごとの行き先。送信の印に残した操作から、確かめた後の注文の状態を決める。 */
 const ACTION_TARGETS: Partial<Record<DeliveryAction, { to: DeliveryOrderStatus; timeColumn: 'accepted_at' | 'ready_at' | 'handed_over_at' | 'canceled_at' }>> = {
@@ -46,44 +46,57 @@ export async function confirmOrderResult(c: Context<Env>) {
   const pending = await pendingOrderDispatch(db, store.id, order.id);
   if (!pending) return fail(c, 409, 'この注文に、確かめる送信はありません。画面を開き直してください', { code: 'NOTHING_TO_CONFIRM' });
   if (pendingIsInProgress(pending, now)) return dispatchFailure(c, { ok: false, error: safeDeliveryError('delivery_order_in_progress'), nextAttemptAt: null });
-  // 印は読んだ時のまま（同じ更新時刻・同じ版）の時だけ書く。2人が同時に記録しても1人だけ通す。
-  const sameMark = `id = ? AND status = 'pending' AND updated_at = ?`;
+  const mark = { id: pending.id, version: pending.version };
+  const applied = body.outcome === 'applied';
+  const errorCode = applied ? 'delivery_confirmed_applied' : 'delivery_confirmed_not_applied';
+  const settleStatus = applied ? 'succeeded' : 'failed';
 
-  if (body.outcome === 'not_applied') {
-    const closed = await db.prepare(`UPDATE rt_delivery_dispatches
-        SET status = 'failed', error_code = 'delivery_confirmed_not_applied', next_attempt_at = NULL,
-            completed_at = ?, version = version + 1, updated_at = ?
-      WHERE ${sameMark}
-        AND EXISTS (SELECT 1 FROM rt_delivery_orders WHERE id = ? AND store_id = ? AND version = ?)`)
-      .bind(now, now, pending.id, pending.updated_at, order.id, store.id, order.version).run();
-    if (Number(closed.meta?.changes ?? 0) !== 1) return fail(c, 409, 'ほかの端末がこの注文を進めました。画面を開き直してください', { code: 'STALE_ORDER' });
-    auditLog(c, 'restaurant.delivery.order.confirm_result', target, { result: 'success', lineAccountId: order.account_id });
-    return c.json({ success: true, order: { id: order.id, status: order.status, statusLabel: ORDER_STATUS_LABELS[order.status], updatedAt: null } });
-  }
-
-  const next = ACTION_TARGETS[pending.action];
-  if (!next) return dispatchFailure(c, { ok: false, error: safeDeliveryError('delivery_action_unsupported'), nextAttemptAt: null });
-  if (!canTransitionOrder(order.status, next.to)) {
-    return fail(c, 409, `この注文は${ORDER_STATUS_LABELS[order.status]}のため、この操作はできません`, { code: 'INVALID_STATUS', status: order.status });
-  }
+  // 進める先。相手が受け付けていて、注文がまだその手前にいる時だけ注文を進める。
+  // 注文がほかの道で先へ進んだ・取り消された後は、事実（受け付けられていた）を記録して印だけ閉じ、注文は巻き戻さない。
+  const next = applied ? ACTION_TARGETS[pending.action] : undefined;
+  const advance = next !== undefined && canTransitionOrder(order.status, next.to);
   let cancel: { reasonCode: string; canceledBy: 'store' } | undefined;
-  if (pending.action === 'cancel') {
+  if (advance && pending.action === 'cancel') {
     if (typeof body.reason_code !== 'string' || !CANCEL_REASON_CODES.has(body.reason_code)) {
       return fail(c, 400, 'キャンセルの理由を選んでください', { code: 'REASON_REQUIRED' });
     }
     cancel = { reasonCode: body.reason_code, canceledBy: 'store' };
   }
-  const [advanced, settled] = await db.batch([
-    advanceOrderStatement(db, { order, to: next.to, timeColumn: next.timeColumn, cancel, now }, store.id, pending.id),
-    db.prepare(`UPDATE rt_delivery_dispatches
-        SET status = 'succeeded', error_code = 'delivery_confirmed_applied', next_attempt_at = NULL,
-            completed_at = ?, version = version + 1, updated_at = ?
-      WHERE ${sameMark} AND changes() = 1`)
-      .bind(now, now, pending.id, pending.updated_at),
-  ]);
-  if (Number(advanced?.meta?.changes ?? 0) !== 1 || Number(settled?.meta?.changes ?? 0) !== 1) {
-    return fail(c, 409, 'ほかの端末がこの注文を進めました。画面を開き直してください', { code: 'STALE_ORDER' });
-  }
-  auditLog(c, 'restaurant.delivery.order.confirm_result', target, { result: 'success', lineAccountId: order.account_id });
-  return c.json({ success: true, order: { id: order.id, status: next.to, statusLabel: ORDER_STATUS_LABELS[next.to], updatedAt: isoOrNull(now) } });
+
+  // 1文目：注文を進める（または、注文の版がそのままかを確かめて）印を閉じる。2文目以降は1文目が書けた時だけ動く。
+  const first: D1PreparedStatement[] = advance && next
+    ? [
+        advanceOrderStatement(db, { order, to: next.to, timeColumn: next.timeColumn, cancel, now }, store.id, mark),
+        settleMarkStatement(db, mark, { status: settleStatus, errorCode, now, afterOrderUpdate: true }),
+      ]
+    : [db.prepare(`UPDATE rt_delivery_dispatches
+          SET status = ?, error_code = ?, next_attempt_at = NULL,
+              attempts = CASE WHEN attempts < 1 THEN 1 ELSE attempts END,
+              completed_at = ?, version = version + 1, updated_at = ?
+        WHERE id = ? AND status = 'pending' AND version = ?
+          AND EXISTS (SELECT 1 FROM rt_delivery_orders WHERE id = ? AND store_id = ? AND version = ?)`)
+        .bind(settleStatus, errorCode, now, now, mark.id, mark.version, order.id, store.id, order.version)];
+  // 同じ注文に前から残っている印（この仕組みより前の残骸など）も、人の確かめた結果で一緒に閉じる。
+  const rest = db.prepare(`UPDATE rt_delivery_dispatches
+      SET status = ?, error_code = ?, next_attempt_at = NULL,
+          completed_at = ?, version = version + 1, updated_at = ?
+    WHERE store_id = ? AND target_kind = 'order' AND target_id = ? AND status = 'pending' AND id <> ?
+      AND changes() >= 1`)
+    .bind(settleStatus, errorCode, now, now, store.id, order.id, mark.id);
+  const results = await db.batch([...first, rest]);
+  const written = results.slice(0, first.length).every((r) => Number(r?.meta?.changes ?? 0) === 1);
+  if (!written) return fail(c, 409, 'ほかの端末がこの注文を進めました。画面を開き直してください', { code: 'STALE_ORDER' });
+
+  const status = advance && next ? next.to : order.status;
+  // 誰が・いつは監査の記録そのものに残る。ここでは確かめた結果と操作だけを足す（お客さまの情報は入れない）。
+  auditLog(c, 'restaurant.delivery.order.confirm_result', target, {
+    result: 'success',
+    lineAccountId: order.account_id,
+    after: { outcome: body.outcome, action: pending.action, orderChanged: advance, confirmedAt: isoOrNull(now) },
+  });
+  return c.json({
+    success: true,
+    orderChanged: advance,
+    order: { id: order.id, status, statusLabel: ORDER_STATUS_LABELS[status], updatedAt: advance ? isoOrNull(now) : null },
+  });
 }
