@@ -3,13 +3,10 @@ import { jstNow } from './utils.js';
 /**
  * 作成途中のロールバック専用。永続化済みアカウントは archiveLineAccount を使う。
  * 接続フローはアカウント作成後に capability 判定などを子表へ書くため、
- * 親行だけでなく子行も同じ batch で消す。D1 は外部キーをあてにできない。
+ * 外部キーで消えない設定行もあるため、親行の削除前に子行を消す。
  *
- * 親行 DELETE は D1 で落ちることがある（HTTP 400 / code 7500
- * `triggers nested too deep`）。line_accounts を ON DELETE CASCADE で参照する表が
- * 116 経路あるため、文を組み立てる時点で 18,719 命令・下位プログラム 384 本になり、
- * D1 の式の深さの上限を超える。行数には依存しない（0件でも1件でも同じ命令数）ので
- * 子行を先に消しても通らず、D1 では外部キーを切ることもできない。
+ * D1 は外部キーを有効にしており、親行 DELETE のトリガー連鎖は文を準備するときにも
+ * 深さの制限を受ける。フォルダ同期をまとめて連鎖を短くした。
  * 通らなかったときは行を無効化し、一意列（channel_id / login_channel_id / liff_id）を
  * 解放する。これをしないと、追加に失敗した同じチャネルを再登録できなくなる。
  * 詳細は docs/integrations/line-connection.md。
@@ -27,9 +24,7 @@ export async function deleteUncommittedLineAccount(
     await db.prepare(`DELETE FROM line_accounts WHERE id = ?`).bind(id).run();
     return;
   } catch (error) {
-    // 親行削除に失敗した場合は無効化して一意列を解放。
-    // D1では外部キー制約の深さの上限でこの例外が発生するため、
-    // エラー詳細をログに記録せず silent に fallback する。
+    // 親行を削除できなかった場合も再登録できるよう無効化して一意列を解放する。
     await releaseUncommittedLineAccount(db, id);
   }
 }

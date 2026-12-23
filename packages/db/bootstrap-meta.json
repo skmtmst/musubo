@@ -719,7 +719,8 @@
     "831_restaurant_media_tenant.sql",
     "832_restaurant_scope_items.sql",
     "833_restaurant_reservation_staff_memo.sql",
-    "834_restaurant_waitlist_unassigned_capacity.sql"
+    "834_restaurant_waitlist_unassigned_capacity.sql",
+    "836_bound_folder_trigger_depth.sql"
   ],
-  "migrationCount": 720
+  "migrationCount": 721
 }

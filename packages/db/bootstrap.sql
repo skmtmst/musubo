@@ -13439,8 +13439,6 @@ BEGIN   UPDATE friends SET real_name = NEW.value, updated_at = NEW.updated_at
 
 CREATE TRIGGER folder_child_delete AFTER DELETE ON folders WHEN OLD.parent_id IS NOT NULL BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=OLD.parent_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
 
-CREATE TRIGGER folder_child_insert AFTER INSERT ON folders WHEN NEW.parent_id IS NOT NULL BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=NEW.parent_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
-
 CREATE TRIGGER folder_child_update AFTER UPDATE OF parent_id,account_id,kind ON folders WHEN OLD.parent_id IS NOT NEW.parent_id OR OLD.account_id IS NOT NEW.account_id OR OLD.kind IS NOT NEW.kind BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=OLD.parent_id OR id=NEW.parent_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
 
 CREATE TRIGGER folder_membership_affiliate_offers_delete AFTER DELETE ON affiliate_offers WHEN OLD.folder_id IS NOT NULL BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id=OLD.folder_id UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
@@ -13581,33 +13579,43 @@ CREATE TRIGGER folder_scope_form_insert AFTER INSERT ON form_accounts BEGIN UPDA
 
 CREATE TRIGGER folder_scope_form_update AFTER UPDATE OF form_id,line_account_id ON form_accounts WHEN OLD.form_id IS NOT NEW.form_id OR OLD.line_account_id IS NOT NEW.line_account_id BEGIN UPDATE folders SET revision=revision+1 WHERE id IN (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM folders WHERE id IN (SELECT folder_id FROM forms WHERE id=OLD.form_id OR id=NEW.form_id) UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id) SELECT id FROM ancestors); END;
 
-CREATE TRIGGER folders_friend_add_rename AFTER UPDATE OF name ON folders WHEN NEW.kind='friend_add_rule' AND NEW.name IS NOT OLD.name BEGIN UPDATE friend_add_rules SET folder_name=NEW.name,lock_version=lock_version+1,updated_at=NEW.updated_at WHERE folder_id=NEW.id AND line_account_id=NEW.account_id; END;
+CREATE TRIGGER folders_legacy_delete
+AFTER DELETE ON folders
+BEGIN
+  DELETE FROM friend_add_rule_folders WHERE OLD.kind='friend_add_rule' AND id=OLD.id AND line_account_id=OLD.account_id
+  ; DELETE FROM mileage_reward_folders WHERE OLD.kind='mileage_reward' AND id=OLD.id AND line_account_id=OLD.account_id; END;
 
-CREATE TRIGGER folders_friend_add_rule_legacy_delete AFTER DELETE ON folders WHEN OLD.kind='friend_add_rule' BEGIN DELETE FROM friend_add_rule_folders WHERE id=OLD.id AND line_account_id=OLD.account_id; END;
+CREATE TRIGGER folders_legacy_insert
+AFTER INSERT ON folders
+BEGIN
+  INSERT OR IGNORE INTO friend_add_rule_folders(id,line_account_id,name,color,created_at,updated_at,create_idempotency_key,created_by_staff_id)
+  SELECT NEW.id,NEW.account_id,NEW.name,NEW.color,NEW.created_at,NEW.updated_at,'common-'||NEW.id,'folder-api'
+   WHERE NEW.kind='friend_add_rule'
+  ; INSERT OR IGNORE INTO mileage_reward_folders(id,line_account_id,name,display_order,created_at,updated_at)
+  SELECT NEW.id,NEW.account_id,NEW.name,NEW.display_order,NEW.created_at,NEW.updated_at
+   WHERE NEW.kind='mileage_reward'
+  ; UPDATE folders SET revision=revision+1 WHERE id IN (
+    WITH RECURSIVE ancestors(id,parent_id) AS (
+      SELECT id,parent_id FROM folders WHERE id=NEW.parent_id
+      UNION SELECT f.id,f.parent_id FROM folders f JOIN ancestors a ON f.id=a.parent_id
+    ) SELECT id FROM ancestors
+  ); END;
 
-CREATE TRIGGER folders_friend_add_rule_legacy_insert AFTER INSERT ON folders WHEN NEW.kind='friend_add_rule' BEGIN INSERT OR IGNORE INTO friend_add_rule_folders(id,line_account_id,name,color,created_at,updated_at,create_idempotency_key,created_by_staff_id) VALUES(NEW.id,NEW.account_id,NEW.name,NEW.color,NEW.created_at,NEW.updated_at,'common-'||NEW.id,'folder-api'); END;
-
-CREATE TRIGGER folders_friend_add_rule_legacy_update
-AFTER UPDATE OF id, kind, account_id, name, color, updated_at ON folders
-WHEN NEW.kind = 'friend_add_rule'
+CREATE TRIGGER folders_legacy_update
+AFTER UPDATE OF id, kind, account_id, name, color, display_order, updated_at ON folders
 BEGIN
   UPDATE friend_add_rule_folders
-     SET name = NEW.name, color = NEW.color, updated_at = NEW.updated_at
-   WHERE id = NEW.id AND line_account_id = NEW.account_id
-     AND (name IS NOT NEW.name OR color IS NOT NEW.color); END;
-
-CREATE TRIGGER folders_mileage_reward_legacy_delete AFTER DELETE ON folders WHEN OLD.kind='mileage_reward' BEGIN DELETE FROM mileage_reward_folders WHERE id=OLD.id AND line_account_id=OLD.account_id; END;
-
-CREATE TRIGGER folders_mileage_reward_legacy_insert AFTER INSERT ON folders WHEN NEW.kind='mileage_reward' BEGIN INSERT OR IGNORE INTO mileage_reward_folders(id,line_account_id,name,display_order,created_at,updated_at) VALUES(NEW.id,NEW.account_id,NEW.name,NEW.display_order,NEW.created_at,NEW.updated_at); END;
-
-CREATE TRIGGER folders_mileage_reward_legacy_update
-AFTER UPDATE OF id, kind, account_id, name, display_order, updated_at ON folders
-WHEN NEW.kind = 'mileage_reward'
-BEGIN
-  UPDATE mileage_reward_folders
-     SET name = NEW.name, display_order = NEW.display_order, updated_at = NEW.updated_at
-   WHERE id = NEW.id AND line_account_id = NEW.account_id
-     AND (name IS NOT NEW.name OR display_order IS NOT NEW.display_order); END;
+     SET name=NEW.name, color=NEW.color, updated_at=NEW.updated_at
+   WHERE NEW.kind='friend_add_rule' AND id=NEW.id AND line_account_id=NEW.account_id
+     AND (name IS NOT NEW.name OR color IS NOT NEW.color)
+  ; UPDATE mileage_reward_folders
+     SET name=NEW.name, display_order=NEW.display_order, updated_at=NEW.updated_at
+   WHERE NEW.kind='mileage_reward' AND id=NEW.id AND line_account_id=NEW.account_id
+     AND (name IS NOT NEW.name OR display_order IS NOT NEW.display_order)
+  ; UPDATE friend_add_rules
+     SET folder_name=NEW.name, lock_version=lock_version+1, updated_at=NEW.updated_at
+   WHERE NEW.kind='friend_add_rule' AND NEW.name IS NOT OLD.name
+     AND folder_id=NEW.id AND line_account_id=NEW.account_id; END;
 
 CREATE TRIGGER friend_add_rule_folders_common_delete AFTER DELETE ON friend_add_rule_folders BEGIN DELETE FROM folders WHERE id=OLD.id AND kind='friend_add_rule' AND account_id=OLD.line_account_id; END;
 
@@ -13617,13 +13625,26 @@ CREATE TRIGGER friend_add_rule_folders_common_update AFTER UPDATE ON friend_add_
 
 CREATE TRIGGER friend_add_rules_folder_id_insert AFTER INSERT ON friend_add_rules WHEN NEW.folder_id IS NOT NULL BEGIN UPDATE friend_add_rules SET folder_name=(SELECT name FROM folders WHERE id=NEW.folder_id) WHERE id=NEW.id AND folder_name IS NOT (SELECT name FROM folders WHERE id=NEW.folder_id); END;
 
-CREATE TRIGGER friend_add_rules_folder_id_update AFTER UPDATE OF folder_id ON friend_add_rules WHEN NEW.folder_id IS NOT OLD.folder_id BEGIN UPDATE friend_add_rules SET folder_name=(SELECT name FROM folders WHERE id=NEW.folder_id),lock_version=lock_version+1 WHERE id=NEW.id AND folder_name IS NOT (SELECT name FROM folders WHERE id=NEW.folder_id); END;
-
 CREATE TRIGGER friend_add_rules_folder_insert BEFORE INSERT ON friend_add_rules WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='friend_add_rule' AND account_id=NEW.line_account_id) BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 
 CREATE TRIGGER friend_add_rules_folder_name_insert AFTER INSERT ON friend_add_rules WHEN NEW.folder_name IS NOT NULL AND NEW.folder_id IS NULL BEGIN INSERT OR IGNORE INTO folders(id,kind,account_id,name) SELECT 'friend-add-name-'||hex(NEW.line_account_id)||'-'||hex(NEW.folder_name)||'-'||lower(hex(randomblob(8))),'friend_add_rule',NEW.line_account_id,NEW.folder_name WHERE NOT EXISTS(SELECT 1 FROM folders WHERE kind='friend_add_rule' AND account_id=NEW.line_account_id AND name=NEW.folder_name); UPDATE friend_add_rules SET folder_id=(SELECT id FROM folders WHERE kind='friend_add_rule' AND account_id=NEW.line_account_id AND name=NEW.folder_name) WHERE id=NEW.id; END;
 
-CREATE TRIGGER friend_add_rules_folder_name_update AFTER UPDATE OF folder_name ON friend_add_rules WHEN NEW.folder_name IS NOT OLD.folder_name BEGIN INSERT INTO folders(id,kind,account_id,name) SELECT 'friend-add-name-'||hex(NEW.line_account_id)||'-'||hex(NEW.folder_name)||'-'||lower(hex(randomblob(8))),'friend_add_rule',NEW.line_account_id,NEW.folder_name WHERE NEW.folder_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE kind='friend_add_rule' AND account_id=NEW.line_account_id AND name=NEW.folder_name); UPDATE friend_add_rules SET folder_id=(SELECT id FROM folders WHERE kind='friend_add_rule' AND account_id=NEW.line_account_id AND name=NEW.folder_name) WHERE id=NEW.id; END;
+CREATE TRIGGER friend_add_rules_folder_sync_update
+AFTER UPDATE OF folder_name, folder_id ON friend_add_rules
+WHEN NEW.folder_name IS NOT OLD.folder_name OR NEW.folder_id IS NOT OLD.folder_id
+BEGIN
+  INSERT INTO folders(id,kind,account_id,name)
+  SELECT 'friend-add-name-'||hex(NEW.line_account_id)||'-'||hex(NEW.folder_name)||'-'||lower(hex(randomblob(8))),
+         'friend_add_rule',NEW.line_account_id,NEW.folder_name
+   WHERE NEW.folder_name IS NOT OLD.folder_name AND NEW.folder_name IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM folders WHERE kind='friend_add_rule' AND account_id=NEW.line_account_id AND name=NEW.folder_name)
+  ; UPDATE friend_add_rules
+     SET folder_id=(SELECT id FROM folders WHERE kind='friend_add_rule' AND account_id=NEW.line_account_id AND name=NEW.folder_name)
+   WHERE id=NEW.id AND NEW.folder_name IS NOT OLD.folder_name
+  ; UPDATE friend_add_rules
+     SET folder_id=NEW.folder_id, folder_name=(SELECT name FROM folders WHERE id=NEW.folder_id), lock_version=lock_version+1
+   WHERE id=NEW.id AND NEW.folder_id IS NOT OLD.folder_id
+     AND folder_name IS NOT (SELECT name FROM folders WHERE id=NEW.folder_id); END;
 
 CREATE TRIGGER friend_add_rules_folder_update BEFORE UPDATE OF folder_id,line_account_id ON friend_add_rules WHEN NEW.folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM folders WHERE id=NEW.folder_id AND kind='friend_add_rule' AND account_id=NEW.line_account_id) BEGIN SELECT RAISE(ABORT,'folder_assignment_invalid'); END;
 
