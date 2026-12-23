@@ -175,7 +175,7 @@ describe('一括操作の小窓の確認と実行', () => {
     expect(calls.preview).not.toHaveBeenCalled()
     expect(calls.create).not.toHaveBeenCalled()
   })
-  it('受け付けの返事を待つ間に店を切り替えても、受け付けたことを知らせて一覧を読み直す（独立レビュー R6）', async () => {
+  it('受け付けの返事を待つ間に店を切り替えても、受け付けたことを知らせ、新しい店の選択には触らない', async () => {
     const done = vi.fn()
     let accept!: (value: unknown) => void
     calls.create.mockImplementationOnce(() => new Promise(resolve => { accept = resolve }))
@@ -185,7 +185,7 @@ describe('一括操作の小窓の確認と実行', () => {
     await act(async () => root.render(<BulkRunDialog open friendIds={['a', 'b']} selectedFriends={[]} tags={[]} accountId="account-b" onClose={closed} onDone={done} />))
     await act(async () => { accept({ success: true, data: { id: 'run-1' } }) })
     expect(toasts.notify).toHaveBeenCalledWith('一括操作は受け付けました。切り替える前の店で進みます。一覧を読み直します。', { tone: 'info' })
-    expect(done).toHaveBeenCalledTimes(1)
+    expect(done).not.toHaveBeenCalled()
     expect(calls.get).not.toHaveBeenCalled()
   })
   it('実行を続けて2回押しても、受け付けを頼むのは1回だけ', async () => {

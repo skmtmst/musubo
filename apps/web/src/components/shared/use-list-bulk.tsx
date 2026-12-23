@@ -97,6 +97,13 @@ export function useListBulk<T>({ items, getId, getName, noun, accountId, resetKe
   const runner = useBulkRunner<T>({ getId, live: chosen, scope, allowed, loading })
   const pickableRef = useRef(pickableIds)
   pickableRef.current = pickableIds
+  /* 店が変わった後に着いた結果では、前の店の一覧を読み直さない。 */
+  const accountRef = useRef(accountId)
+  accountRef.current = accountId
+  const onChangedRef = useRef(onChanged)
+  onChangedRef.current = onChanged
+  const openedAccount = accountId
+  const changedHere = (result: { succeededIds: string[]; failedIds: string[] }) => { if (accountRef.current === openedAccount) onChangedRef.current(result) }
   const openAction = (item: ListBulkAction<T>) => { if (!item.lockedReason && !busy) setOpenKey(item.key) }
   const bar = targets.length > 0 ? <BulkBar runner={runner} count={targets.length} onClear={() => setSelected(new Set())} hint={hint}>
     {actions.map(item => item.destructive
@@ -112,8 +119,8 @@ export function useListBulk<T>({ items, getId, getName, noun, accountId, resetKe
     action={action}
     blocked={busy}
     /* やり直せる物だけを選び直す。今の一覧に無い ID は入れない。 */
-    onFinish={(result) => { const shown = new Set(pickableRef.current); setSelected(new Set(result.failedIds.filter(id => shown.has(id)))); onChanged(result) }}
-    onInterrupted={onChanged}
+    onFinish={(result) => { const shown = new Set(pickableRef.current); setSelected(new Set(result.failedIds.filter(id => shown.has(id)))); changedHere(result) }}
+    onInterrupted={changedHere}
     onClose={() => setOpenKey(null)}
   /> : null
 

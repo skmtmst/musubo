@@ -257,7 +257,8 @@ export default function BulkRunDialog({
       const run = accepted as { id: string } | null
       if (run && (out.interrupted || !stillHere())) {
         notifyToast(ACCEPTED_ELSEWHERE.execute, { tone: 'info' })
-        onDone()
+        /* 店が変わった後は前の店の選択・一覧に触らない。新しい店の一覧は店の切替で読み直される。 */
+        if (contextRef.current.accountId === started.accountId) onDone()
         return
       }
       if (!run) {
@@ -308,7 +309,8 @@ export default function BulkRunDialog({
       if (!res.success) throw new Error('failed')
       if (!stillHere()) {
         notifyToast(ACCEPTED_ELSEWHERE.retry, { tone: 'info' })
-        onDone()
+        /* 店が変わった後は前の店の選択・一覧に触らない。新しい店の一覧は店の切替で読み直される。 */
+        if (contextRef.current.accountId === started.accountId) onDone()
         return
       }
       setDetail(null)
@@ -336,7 +338,8 @@ export default function BulkRunDialog({
       undoKeysRef.current.clear(signature)
       if (!stillHere()) {
         notifyToast(ACCEPTED_ELSEWHERE.undo, { tone: 'info' })
-        onDone()
+        /* 店が変わった後は前の店の選択・一覧に触らない。新しい店の一覧は店の切替で読み直される。 */
+        if (contextRef.current.accountId === started.accountId) onDone()
         return
       }
       didChangeRef.current = true

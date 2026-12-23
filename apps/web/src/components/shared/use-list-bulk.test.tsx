@@ -247,7 +247,7 @@ describe('独立レビューの再現と、対象・世代の守り', () => {
     expect(run.mock.calls[2][0].name).toBe('資料請求（更新済み）')
   })
 
-  it('影響の取得と更新の間に店が変わったら次の更新を始めず、終わった件数を伝えて読み直す', async () => {
+  it('影響の取得と更新の間に店が変わったら次の更新を始めず、終わった件数を伝え、前の店の一覧は読み直さない', async () => {
     const impact = deferred()
     const update = vi.fn(async () => {})
     const onChanged = vi.fn()
@@ -261,7 +261,7 @@ describe('独立レビューの再現と、対象・世代の守り', () => {
     await act(async () => { impact.resolve(); await impact.promise })
     expect(update).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByText('1件は終わりました。残り1件はしていません。一覧を読み直します。')).toBeTruthy())
-    expect(onChanged).toHaveBeenCalledWith({ succeededIds: ['a'], failedIds: [] })
+    expect(onChanged).not.toHaveBeenCalled()
   })
 
   it('同じ条件のまま読み直して、まだ送っていない行が一覧から消えたら、その行へは送らず「一覧にありません」と出す', async () => {
