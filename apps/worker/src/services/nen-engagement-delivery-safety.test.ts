@@ -51,6 +51,8 @@ function createDb(
     payload: JSON.stringify({}),
     campaign_snapshot: JSON.stringify({ ...selectedCampaign, title: '予約時の見出し' }),
     retry_generation: retryGeneration,
+    // 本番と同じ、時差の印の無い UTC と、日本時間の印つきの作成時刻。
+    scheduled_at: '2026-08-28 01:00:00', created_at: '2026-08-27T10:00:00.000+09:00',
   };
   const db = {
     prepare(sql: string) {
