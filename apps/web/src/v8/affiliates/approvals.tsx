@@ -1,7 +1,7 @@
 'use client'
 
 import type { FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 
@@ -81,11 +81,38 @@ type BulkResult = {
   action: BulkOutcome
   accountId: string | null
   generation: number
+  labels: Record<string, string>
   succeeded: string[]
   conflicted: Array<{ id: string; currentStatus: string }>
   denied: string[]
   reviewRequired: Array<{ id: string; reasons: string[] }>
   failed: Array<{ id: string; error: string }>
+  unknown: string[]
+  notSent: string[]
+}
+
+const BULK_APPROVAL_BATCH_SIZE = 100
+const RESULT_LIST_PREVIEW_LIMIT = 10
+
+/* 通信失敗・時間切れ・5xx は成否を断定できないため「結果を確認できない」に分類する。 */
+function isUnknownBulkOutcome(cause: unknown): boolean {
+  if (isApiErrorInstance(cause)) {
+    return cause.status >= 500 || cause.status === 408 || cause.status <= 0
+  }
+  return true
+}
+
+function itemDisplayLabel(item: ConversionApprovalItem): string {
+  const rawName = typeof item.friendName === 'string' ? item.friendName.trim() : ''
+  const baseName = personName(item.friendName)
+  if (item.orderNumber) return `${baseName}（${item.orderNumber}）`
+  if (!rawName) return `${baseName}（${item.eventId}）`
+  return baseName
+}
+
+function summarizeTargetLabels(ids: readonly string[], labelOf: (id: string) => string, limit = 5): string {
+  const shown = ids.slice(0, limit).map(labelOf).join('、')
+  return ids.length > limit ? `${shown} ほか${formatNumber(ids.length - limit)}件` : shown
 }
 
 const STATUS_WORD: Record<ApprovalStatus, string> = { pending: '承認待ち', approved: '認めた', rejected: '認めなかった' }
@@ -239,9 +266,10 @@ export default function ApprovalsTab() {
     }
   }, [actioning, loadItems])
 
-  const nameOf = useCallback((eventId: string) => {
+  const resultLabelOf = useCallback((eventId: string, labels?: Record<string, string>) => {
+    if (labels && labels[eventId]) return labels[eventId]
     const item = items.find((entry) => entry.eventId === eventId)
-    return item ? personName(item.friendName) : eventId
+    return item ? itemDisplayLabel(item) : eventId
   }, [items])
 
   const bulkAcknowledged = useRef<{ confirmation: BulkConfirmation | null; ids: Set<string> }>({ confirmation: null, ids: new Set() })
@@ -293,69 +321,153 @@ export default function ApprovalsTab() {
 
     setActioning(action === 'approved' ? 'bulk' : 'bulk-reject')
     setActionError(null)
-    try {
-      const payload = pending.map((item) => ({
-        id: item.eventId,
-        status: action,
-        expectedStatus: item.approvalStatus,
-      }))
-      const res = startAccountId
-        ? await api.conversionApprovals.bulkDecide(payload, { lineAccountId: startAccountId })
-        : await api.conversionApprovals.bulkDecide(payload)
-      if (!mounted.current) return undefined
-      const switchedAccount =
-        accountScope.current.generation !== startGeneration || accountScope.current.id !== startAccountId
-      if (switchedAccount) {
-        if (res.success && res.data) {
-          const done = res.data.succeeded.length
-          const rest =
-            res.data.conflicted.length +
-            res.data.denied.length +
-            (res.data.reviewRequired?.length ?? 0) +
-            res.data.failed.length
-          notifyToast(
-            rest === 0
-              ? `切り替え前のアカウントで ${formatNumber(done)} 件の成果を${action === 'approved' ? '認めました' : '却下しました'}。`
-              : `切り替え前のアカウントで ${formatNumber(done)} 件を保存し、${formatNumber(rest)} 件は保存できませんでした。元のアカウントに戻って確認してください。`,
-            { tone: rest === 0 ? 'info' : 'error' },
-          )
-        } else {
-          notifyToast('切り替え前のアカウントでのまとめて処理を確認できませんでした。元のアカウントに戻って結果を確認してください。', { tone: 'error' })
-        }
-        return undefined
+    const labels: Record<string, string> = {}
+    for (const item of targets) labels[item.eventId] = itemDisplayLabel(item)
+    const chunks: ConversionApprovalItem[][] = []
+    for (let offset = 0; offset < pending.length; offset += BULK_APPROVAL_BATCH_SIZE) {
+      chunks.push(pending.slice(offset, offset + BULK_APPROVAL_BATCH_SIZE))
+    }
+    const conflicted: Array<{ id: string; currentStatus: string }> = []
+    const denied: string[] = []
+    const reviewRequired: Array<{ id: string; reasons: string[] }> = []
+    const failed: Array<{ id: string; error: string }> = []
+    const unknown: string[] = []
+    const notSent: string[] = []
+    const isSwitched = () =>
+      accountScope.current.generation !== startGeneration || accountScope.current.id !== startAccountId
+    const definiteFailedCount = () =>
+      conflicted.length + denied.length + reviewRequired.length + failed.length
+    const notifySwitchedAccount = () => {
+      const done = acknowledged.size
+      const definiteFailed = definiteFailedCount()
+      if (definiteFailed === 0 && unknown.length === 0 && notSent.length === 0) {
+        notifyToast(
+          `切り替え前のアカウントで ${formatNumber(done)} 件の成果を${action === 'approved' ? '認めました' : '却下しました'}。`,
+          { tone: 'info' },
+        )
+        return
       }
-      if (!res.success || !res.data) throw new Error(res.success ? 'まとめて処理できませんでした。' : res.error)
-      const data = res.data
-      const reviewRequired = data.reviewRequired ?? []
-      data.succeeded.forEach((id) => acknowledged.add(id))
-      const excludedIds = new Set([...acknowledged, ...reviewRequired.map((entry) => entry.id)])
+      notifyToast(
+        `切り替え前のアカウントでのまとめて処理は、済み ${formatNumber(done)} 件・失敗 ${formatNumber(definiteFailed)} 件・結果を確認できない ${formatNumber(unknown.length)} 件・していない ${formatNumber(notSent.length)} 件で止まりました。元のアカウントに戻って一覧を読み直し、今の状態を確かめてください。`,
+        { tone: 'error' },
+      )
+    }
+
+    try {
+      for (let index = 0; index < chunks.length; index += 1) {
+        if (!mounted.current) return undefined
+        if (isSwitched()) {
+          for (const rest of chunks.slice(index)) {
+            for (const item of rest) notSent.push(item.eventId)
+          }
+          notifySwitchedAccount()
+          return undefined
+        }
+        const chunk = chunks[index]!
+        const payload = chunk.map((item) => ({
+          id: item.eventId,
+          status: action,
+          expectedStatus: item.approvalStatus,
+        }))
+        try {
+          const res = startAccountId
+            ? await api.conversionApprovals.bulkDecide(payload, { lineAccountId: startAccountId })
+            : await api.conversionApprovals.bulkDecide(payload)
+          if (!mounted.current) return undefined
+          if (res.success && res.data) {
+            res.data.succeeded.forEach((id) => acknowledged.add(id))
+            conflicted.push(...res.data.conflicted)
+            denied.push(...res.data.denied)
+            reviewRequired.push(...(res.data.reviewRequired ?? []))
+            failed.push(...res.data.failed)
+            if (isSwitched()) {
+              for (const rest of chunks.slice(index + 1)) {
+                for (const item of rest) notSent.push(item.eventId)
+              }
+              notifySwitchedAccount()
+              return undefined
+            }
+          } else {
+            const reason = !res.success && res.error ? res.error : 'まとめて処理が拒否されました'
+            for (const item of chunk) failed.push({ id: item.eventId, error: reason })
+            for (const rest of chunks.slice(index + 1)) {
+              for (const item of rest) notSent.push(item.eventId)
+            }
+            if (isSwitched()) {
+              notifySwitchedAccount()
+              return undefined
+            }
+            break
+          }
+        } catch (cause) {
+          if (!mounted.current) return undefined
+          if (isUnknownBulkOutcome(cause)) {
+            for (const item of chunk) unknown.push(item.eventId)
+          } else {
+            const reason = describeApiFailure(cause, action === 'approved' ? '承認' : '却下')
+            for (const item of chunk) failed.push({ id: item.eventId, error: reason })
+          }
+          for (const rest of chunks.slice(index + 1)) {
+            for (const item of rest) notSent.push(item.eventId)
+          }
+          if (isSwitched()) {
+            notifySwitchedAccount()
+            return undefined
+          }
+          break
+        }
+      }
+
+      const excludedIds = new Set([...acknowledged, ...reviewRequired.map((entry) => entry.id), ...unknown])
       setSelected((current) => new Set([...current].filter((id) => !excludedIds.has(id))))
       setBulkResult({
         action,
         accountId: startAccountId,
         generation: startGeneration,
+        labels,
         succeeded: [...acknowledged],
-        conflicted: data.conflicted,
-        denied: data.denied,
+        conflicted,
+        denied,
         reviewRequired,
-        failed: data.failed,
+        failed,
+        unknown,
+        notSent,
       })
-      const leftovers = data.conflicted.length + data.denied.length + reviewRequired.length + data.failed.length
-      if (leftovers) {
+
+      const definiteFailed = definiteFailedCount()
+      const totalLeftovers = definiteFailed + unknown.length + notSent.length
+      if (totalLeftovers > 0) {
+        const labelOf = (id: string) => resultLabelOf(id, labels)
+        if (unknown.length > 0) {
+          setBulkReviewRequired(true)
+          const unknownSummary = summarizeTargetLabels(unknown, labelOf)
+          const notSentPart = notSent.length > 0 ? `。していない対象：${summarizeTargetLabels(notSent, labelOf)}` : ''
+          setActionError(
+            `途中で処理を止めました（済み ${formatNumber(acknowledged.size)} 件／失敗 ${formatNumber(definiteFailed)} 件／結果を確認できない ${formatNumber(unknown.length)} 件／していない ${formatNumber(notSent.length)} 件）。結果を確認できない対象：${unknownSummary}${notSentPart}。閉じて一覧を読み直し、今の状態を確かめてください。`,
+          )
+          return false
+        }
+        if (notSent.length > 0) {
+          setBulkReviewRequired(true)
+          setActionError(
+            `途中で処理を止めました（済み ${formatNumber(acknowledged.size)} 件／失敗 ${formatNumber(definiteFailed)} 件／結果を確認できない 0 件／していない ${formatNumber(notSent.length)} 件）。していない対象：${summarizeTargetLabels(notSent, labelOf)}。閉じて一覧を読み直し、今の状態を確かめてください。`,
+          )
+          return false
+        }
         const stopRetry =
-          data.conflicted.length > 0 ||
-          data.denied.length > 0 ||
-          (reviewRequired.length > 0 && data.failed.length === 0)
+          conflicted.length > 0 ||
+          denied.length > 0 ||
+          (reviewRequired.length > 0 && failed.length === 0)
         setBulkReviewRequired(stopRetry)
-        if (reviewRequired.length > 0 && data.conflicted.length === 0 && data.denied.length === 0 && data.failed.length === 0) {
+        if (reviewRequired.length > 0 && conflicted.length === 0 && denied.length === 0 && failed.length === 0) {
           const detail = reviewRequired
-            .map((entry) => `${nameOf(entry.id)}（${entry.reasons.join('・')}）`)
+            .map((entry) => `${labelOf(entry.id)}（${entry.reasons.join('・')}）`)
             .join('、')
           setActionError(`${acknowledged.size} 件を保存しました。${reviewRequired.length} 件は確認が必要な成果のため対象から外しました：${detail}。閉じて行ごとに詳細を確認してください。`)
         } else if (reviewRequired.length > 0) {
-          setActionError(`${acknowledged.size} 件を保存しました。${leftovers} 件は保存できませんでした（要確認のため対象外 ${reviewRequired.length} 件）。${stopRetry ? '閉じて最新の判断と詳細を確認してください。' : 'もう一度押すと未完了だけやり直します。'}`)
+          setActionError(`${acknowledged.size} 件を保存しました。${definiteFailed} 件は保存できませんでした（要確認のため対象外 ${reviewRequired.length} 件）。${stopRetry ? '閉じて最新の判断と詳細を確認してください。' : 'もう一度押すと未完了だけやり直します。'}`)
         } else {
-          setActionError(`${acknowledged.size} 件を保存しました。${leftovers} 件は保存できませんでした。${data.conflicted.length || data.denied.length ? '閉じて最新の判断と権限を確認してください。' : 'もう一度押すと未完了だけやり直します。'}`)
+          setActionError(`${acknowledged.size} 件を保存しました。${definiteFailed} 件は保存できませんでした。${conflicted.length || denied.length ? '閉じて最新の判断と権限を確認してください。' : 'もう一度押すと未完了だけやり直します。'}`)
         }
         return false
       }
@@ -364,20 +476,10 @@ export default function ApprovalsTab() {
       setBulkConfirm(null)
       void loadItems({ fresh: true })
       return true
-    } catch (error) {
-      if (!mounted.current) return undefined
-      if (accountScope.current.generation !== startGeneration || accountScope.current.id !== startAccountId) {
-        notifyToast('切り替え前のアカウントでのまとめて処理を確認できませんでした。元のアカウントに戻って結果を確認してください。', { tone: 'error' })
-        return undefined
-      }
-      // Do not repeat an unknown bulk outcome until its authoritative status has been checked.
-      setBulkReviewRequired(true)
-      setActionError(describeApiFailure(error, '保存'))
-      return false
     } finally {
       if (mounted.current && accountScope.current.generation === startGeneration) setActioning(null)
     }
-  }, [accountId, loadItems, nameOf])
+  }, [accountId, loadItems, resultLabelOf])
 
   const scoped = useMemo(() => items
     .filter((item) => !accountId || item.lineAccountId === accountId)
@@ -386,7 +488,13 @@ export default function ApprovalsTab() {
 
   const retryBulkLeftovers = useCallback(() => {
     if (!bulkResult || bulkResult.generation !== accountScope.current.generation || bulkResult.accountId !== accountId) return
-    const ids = new Set([...bulkResult.conflicted.map((entry) => entry.id), ...bulkResult.denied, ...bulkResult.failed.map((entry) => entry.id)])
+    if (bulkResult.unknown.length > 0) return
+    const ids = new Set([
+      ...bulkResult.conflicted.map((entry) => entry.id),
+      ...bulkResult.denied,
+      ...bulkResult.failed.map((entry) => entry.id),
+      ...bulkResult.notSent,
+    ])
     const retryable = scoped.filter((item) => ids.has(item.eventId) && item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0)
     setBulkResult(null)
     if (retryable.length === 0) {
@@ -762,21 +870,37 @@ export default function ApprovalsTab() {
       ) : null}
       {activeResult && !activeConfirm ? (
         <div className={styles.subSection} role="status" aria-label="まとめて処理の結果">
-          <Notice tone={activeResult.conflicted.length + activeResult.denied.length + activeResult.reviewRequired.length + activeResult.failed.length > 0 ? 'warn' : 'success'}>
-            {`まとめて処理の結果：成功 ${formatNumber(activeResult.succeeded.length)} 件${activeResult.reviewRequired.length > 0 ? `／要確認のため対象外 ${formatNumber(activeResult.reviewRequired.length)} 件` : ''}／ほかの人が先に判断 ${formatNumber(activeResult.conflicted.length)} 件／権限なし ${formatNumber(activeResult.denied.length)} 件／失敗 ${formatNumber(activeResult.failed.length)} 件`}
+          <Notice tone={activeResult.conflicted.length + activeResult.denied.length + activeResult.reviewRequired.length + activeResult.failed.length + activeResult.unknown.length + activeResult.notSent.length > 0 ? 'warn' : 'success'}>
+            {activeResult.unknown.length > 0 || activeResult.notSent.length > 0
+              ? `まとめて処理の結果：済み ${formatNumber(activeResult.succeeded.length)} 件／失敗 ${formatNumber(activeResult.conflicted.length + activeResult.denied.length + activeResult.reviewRequired.length + activeResult.failed.length)} 件／結果を確認できない ${formatNumber(activeResult.unknown.length)} 件／していない ${formatNumber(activeResult.notSent.length)} 件`
+              : `まとめて処理の結果：成功 ${formatNumber(activeResult.succeeded.length)} 件${activeResult.reviewRequired.length > 0 ? `／要確認のため対象外 ${formatNumber(activeResult.reviewRequired.length)} 件` : ''}／ほかの人が先に判断 ${formatNumber(activeResult.conflicted.length)} 件／権限なし ${formatNumber(activeResult.denied.length)} 件／失敗 ${formatNumber(activeResult.failed.length)} 件`}
           </Notice>
           <ul className={styles.resultList}>
+            {activeResult.unknown.slice(0, RESULT_LIST_PREVIEW_LIMIT).map((eventId) => (
+              <li key={`unknown-${eventId}`}>{`結果を確認できない：${resultLabelOf(eventId, activeResult.labels)}（一覧を読み直して今の状態を確かめてください）`}</li>
+            ))}
+            {activeResult.unknown.length > RESULT_LIST_PREVIEW_LIMIT ? (
+              <li key="unknown-more">{`結果を確認できない対象 ほか ${formatNumber(activeResult.unknown.length - RESULT_LIST_PREVIEW_LIMIT)} 件（一覧を読み直して今の状態を確かめてください）`}</li>
+            ) : null}
             {activeResult.reviewRequired.map((entry) => (
-              <li key={entry.id}>{`要確認のため対象から外しました：${nameOf(entry.id)}（${entry.reasons.join('・')}）`}</li>
+              <li key={`review-${entry.id}`}>{`要確認のため対象から外しました：${resultLabelOf(entry.id, activeResult.labels)}（${entry.reasons.join('・')}）`}</li>
             ))}
             {activeResult.conflicted.map((entry) => (
-              <li key={entry.id}>{`先に判断されました：${nameOf(entry.id)}（いま${entry.currentStatus === 'approved' ? '承認済み' : entry.currentStatus === 'rejected' ? '却下済み' : '未判断'}）`}</li>
+              <li key={`conflict-${entry.id}`}>{`先に判断されました：${resultLabelOf(entry.id, activeResult.labels)}（いま${entry.currentStatus === 'approved' ? '承認済み' : entry.currentStatus === 'rejected' ? '却下済み' : '未判断'}）`}</li>
             ))}
-            {activeResult.denied.map((eventId) => <li key={eventId}>{`権限がありません：${nameOf(eventId)}`}</li>)}
-            {activeResult.failed.map((entry) => <li key={entry.id}>{`失敗しました：${nameOf(entry.id)}（${entry.error}）`}</li>)}
+            {activeResult.denied.map((eventId) => <li key={`denied-${eventId}`}>{`権限がありません：${resultLabelOf(eventId, activeResult.labels)}`}</li>)}
+            {activeResult.failed.map((entry) => <li key={`failed-${entry.id}`}>{`失敗しました：${resultLabelOf(entry.id, activeResult.labels)}（${entry.error}）`}</li>)}
+            {activeResult.notSent.slice(0, RESULT_LIST_PREVIEW_LIMIT).map((eventId) => (
+              <li key={`not-sent-${eventId}`}>{`していない（途中で止めたため未送信）：${resultLabelOf(eventId, activeResult.labels)}`}</li>
+            ))}
+            {activeResult.notSent.length > RESULT_LIST_PREVIEW_LIMIT ? (
+              <li key="not-sent-more">{`していない対象 ほか ${formatNumber(activeResult.notSent.length - RESULT_LIST_PREVIEW_LIMIT)} 件`}</li>
+            ) : null}
           </ul>
           <div className={styles.headActions}>
-            {activeResult.conflicted.length + activeResult.denied.length + activeResult.failed.length > 0 ? (
+            {activeResult.unknown.length > 0 ? (
+              <Button type="button" onClick={() => { setBulkResult(null); void loadItems({ fresh: true }) }}>一覧を読み直す</Button>
+            ) : activeResult.conflicted.length + activeResult.denied.length + activeResult.failed.length + activeResult.notSent.length > 0 ? (
               <Button type="button" onClick={retryBulkLeftovers}>残りを選び直して再試行</Button>
             ) : null}
             <Button type="button" onClick={() => setBulkResult(null)}>閉じる</Button>
@@ -859,9 +983,13 @@ export default function ApprovalsTab() {
             confirmDisabledReason={
               confirmResolved.targets.length === 0
                 ? '確認が必要な成果のためまとめて処理できません。閉じて行ごとに詳細を確認してください。'
-                : activeResult && activeResult.reviewRequired.length > 0 && activeResult.conflicted.length === 0 && activeResult.denied.length === 0
-                  ? '閉じて行ごとに詳細を確認してください。'
-                  : '閉じて最新の判断と権限を確認してください。'
+                : activeResult && activeResult.unknown.length > 0
+                  ? '結果を確認できない成果があるため、閉じて一覧を読み直し、今の状態を確かめてください。'
+                  : activeResult && activeResult.notSent.length > 0
+                    ? '途中で処理を止めたため、閉じて一覧を読み直し、今の状態を確かめてください。'
+                    : activeResult && activeResult.reviewRequired.length > 0 && activeResult.conflicted.length === 0 && activeResult.denied.length === 0
+                      ? '閉じて行ごとに詳細を確認してください。'
+                      : '閉じて最新の判断と権限を確認してください。'
             }
             onSuccess={() => { activeBulkConfirm.current = null; setBulkConfirm(null) }}
             onConfirm={() =>

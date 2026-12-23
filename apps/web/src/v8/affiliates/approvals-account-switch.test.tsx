@@ -19,6 +19,7 @@ const state = vi.hoisted(() => {
       eventId: string
       friendName: string
       affiliateName: string
+      orderNumber: string
       duplicateFlag: boolean
       sameOrderDuplicate: boolean
       orderStatus: 'current' | 'refunded' | 'cancelled' | null
@@ -110,6 +111,7 @@ vi.mock('./display', async (original) => ({
 }))
 
 import ApprovalsTab from './approvals'
+import { ApiError } from '@/lib/api/transport/errors'
 
 beforeEach(() => {
   flushListUrlState()
@@ -338,4 +340,169 @@ it('確認窓を開いている間に一覧更新で要確認へ変わった成�
     [{ id: 'ev-a1', status: 'approved', expectedStatus: 'pending' }],
     { lineAccountId: 'shop-a' },
   )
+})
+
+it('通信失敗・時間切れ・5xxでは「できませんでした」や「もう一度押すと」を出さず、結果を確認できない対象の名前と番号を分けて出し一覧の再読込を案内する', async () => {
+  state.shopAItems = [
+    state.item('a', { eventId: 'ev-a1', friendName: 'お客様A1', orderNumber: 'ORD-101' }),
+    state.item('a', { eventId: 'ev-a2', friendName: 'お客様A2', orderNumber: 'ORD-102' }),
+  ]
+  state.send.mockRejectedValueOnce(new ApiError(502, 'Bad Gateway'))
+
+  render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A1の成果を選ぶ' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A2の成果を選ぶ' }))
+
+  const bar = await screen.findByRole('region', { name: '選択中のまとめ操作' })
+  fireEvent.click(within(bar).getByRole('button', { name: /操作を選択する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+
+  await act(async () => {
+    fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' }))
+  })
+
+  const dialog = confirmDialogOrNull()!
+  const alertText = within(dialog).getByRole('alert').textContent ?? ''
+  expect(alertText).toContain('結果を確認できない')
+  expect(alertText).toContain('済み 0 件')
+  expect(alertText).toContain('失敗 0 件')
+  expect(alertText).toContain('結果を確認できない 2 件')
+  expect(alertText).toContain('していない 0 件')
+  expect(alertText).toContain('お客様A1（ORD-101）')
+  expect(alertText).toContain('お客様A2（ORD-102）')
+  expect(alertText).toContain('一覧を読み直')
+  expect(alertText).not.toContain('できませんでした')
+  expect(alertText).not.toContain('もう一度押すと')
+  expect(within(dialog).getByRole('button', { name: 'もう一度' }).hasAttribute('disabled')).toBe(true)
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+  const result = await screen.findByRole('status', { name: 'まとめて処理の結果' })
+  const resultText = result.textContent ?? ''
+  expect(resultText).toContain('済み 0 件')
+  expect(resultText).toContain('失敗 0 件')
+  expect(resultText).toContain('結果を確認できない 2 件')
+  expect(resultText).toContain('していない 0 件')
+  expect(resultText).toContain('結果を確認できない：お客様A1（ORD-101）')
+  expect(resultText).toContain('結果を確認できない：お客様A2（ORD-102）')
+  expect(resultText).not.toContain('できませんでした')
+  expect(within(result).queryByRole('button', { name: '残りを選び直して再試行' })).toBeNull()
+  expect(within(result).getByRole('button', { name: '一覧を読み直す' })).toBeTruthy()
+})
+
+it('分割送信の途中で通信失敗や時間切れが起きたら残りの束を送らずに止め、済み・失敗・確認できない・していないの4分類で出す', async () => {
+  state.shopAItems = Array.from({ length: 205 }, (_, index) =>
+    state.item('a', {
+      eventId: `ev-a${index + 1}`,
+      friendName: `お客様A${index + 1}`,
+      orderNumber: `ORD-${index + 1}`,
+    }),
+  )
+  state.send
+    .mockResolvedValueOnce({
+      success: true,
+      data: {
+        succeeded: Array.from({ length: 98 }, (_, index) => `ev-a${index + 1}`),
+        conflicted: [],
+        denied: [],
+        reviewRequired: [],
+        failed: [
+          { id: 'ev-a99', error: '案件の動作が未完です' },
+          { id: 'ev-a100', error: '案件の動作が未完です' },
+        ],
+      },
+    })
+    .mockRejectedValueOnce(new Error('通信できませんでした。接続を確かめて、もう一度お試しください。'))
+
+  render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A1の成果を選ぶ' }))
+  const bar = await screen.findByRole('region', { name: '選択中のまとめ操作' })
+  fireEvent.click(within(bar).getByRole('button', { name: /すべてを選択する/ }))
+  await waitFor(() => expect(bar.textContent).toContain('205件を選択中'))
+  fireEvent.click(within(bar).getByRole('button', { name: /操作を選択する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+
+  await act(async () => {
+    fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' }))
+  })
+
+  // 2束目の通信不明で直ちに止まり、3束目（残り5件）は送信しない
+  expect(state.send).toHaveBeenCalledTimes(2)
+
+  const dialog = confirmDialogOrNull()!
+  const alertText = within(dialog).getByRole('alert').textContent ?? ''
+  expect(alertText).toContain('済み 98 件')
+  expect(alertText).toContain('失敗 2 件')
+  expect(alertText).toContain('結果を確認できない 100 件')
+  expect(alertText).toContain('していない 5 件')
+  expect(alertText).toContain('お客様A101（ORD-101）')
+  expect(alertText).not.toContain('できませんでした')
+  expect(alertText).not.toContain('もう一度押すと')
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+  const result = await screen.findByRole('status', { name: 'まとめて処理の結果' })
+  const resultText = result.textContent ?? ''
+  expect(resultText).toContain('済み 98 件')
+  expect(resultText).toContain('失敗 2 件')
+  expect(resultText).toContain('結果を確認できない 100 件')
+  expect(resultText).toContain('していない 5 件')
+  expect(resultText).toContain('結果を確認できない：お客様A101（ORD-101）')
+  expect(resultText).toContain('していない')
+  expect(resultText).toContain('お客様A201（ORD-201）')
+  expect(within(result).queryByRole('button', { name: '残りを選び直して再試行' })).toBeNull()
+})
+
+it('分割送信の途中で店を切り替えたら次の束を送らずに止め、4分類の件数を知らせに出す', async () => {
+  state.shopAItems = Array.from({ length: 102 }, (_, index) =>
+    state.item('a', {
+      eventId: `ev-a${index + 1}`,
+      friendName: `お客様A${index + 1}`,
+    }),
+  )
+  let resolveFirstBatch!: (value: unknown) => void
+  state.send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveFirstBatch = resolve
+      }),
+  )
+
+  const view = render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A1の成果を選ぶ' }))
+  const bar = await screen.findByRole('region', { name: '選択中のまとめ操作' })
+  fireEvent.click(within(bar).getByRole('button', { name: /すべてを選択する/ }))
+  await waitFor(() => expect(bar.textContent).toContain('102件を選択中'))
+  fireEvent.click(within(bar).getByRole('button', { name: /操作を選択する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+
+  fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' }))
+  await waitFor(() => expect(state.send).toHaveBeenCalledTimes(1))
+
+  state.account = 'shop-b'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByRole('button', { name: 'お客様Bの成果の操作' })
+
+  await act(async () => {
+    resolveFirstBatch({
+      success: true,
+      data: {
+        succeeded: Array.from({ length: 99 }, (_, index) => `ev-a${index + 1}`),
+        conflicted: [],
+        denied: [],
+        reviewRequired: [],
+        failed: [{ id: 'ev-a100', error: '保存失敗' }],
+      },
+    })
+  })
+
+  // 2束目（残り2件）は送らず、4分類の件数を知らせに出す
+  expect(state.send).toHaveBeenCalledTimes(1)
+  expect(toastSpy).toHaveBeenCalledTimes(1)
+  const toastText = String(toastSpy.mock.calls[0]?.[0] ?? '')
+  expect(toastText).toContain('済み 99 件')
+  expect(toastText).toContain('失敗 1 件')
+  expect(toastText).toContain('結果を確認できない 0 件')
+  expect(toastText).toContain('していない 2 件')
 })
