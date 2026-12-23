@@ -54,7 +54,7 @@ export default function NewStaffPage() {
   const { selectedAccountId, selectedAccount } = useAccount()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<Role>('admin')
+  const [role, setRole] = useState<Role | null>(null)
   const [permissionKeys, setPermissionKeys] = useState<string[]>([])
   const [notifications, setNotifications] = useState<Record<string, Channel>>({ ...INITIAL_NOTIFICATIONS })
   /*
@@ -70,6 +70,8 @@ export default function NewStaffPage() {
     if (email.trim().length > 254) return 'メールアドレスは254文字以内で入力してください'
     return null
   })
+  // 役割は既定で選ばない。全部の権限を持つ管理者を、選んだつもりなく招待しないため。
+  fields.define('role', '役割', () => (role ? null : '保存できません。役割を選んでください。'))
   fields.define('permissions', 'スタッフに表示する機能', () =>
     role === 'staff' && permissionKeys.length === 0
       ? 'スタッフに表示する機能を1つ以上選択してください'
@@ -87,7 +89,7 @@ export default function NewStaffPage() {
    * 招待メールを送ると一覧へ router.push するので、成功後に警告は出ない。
    */
   const dirty = Boolean(
-    name || email || permissionKeys.length > 0 || role !== 'admin' ||
+    name || email || permissionKeys.length > 0 || role !== null ||
     JSON.stringify(notifications) !== JSON.stringify(INITIAL_NOTIFICATIONS)
   )
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty })
@@ -99,10 +101,10 @@ export default function NewStaffPage() {
     parent={['ユーザー管理', '/staff?tab=members']}
     saveLabel="招待メールを送る"
     fields={fields}
-    onSave={async () => { if (!selectedAccountId) throw new Error('店舗を選択してください'); const res = await api.staff.create({ name: name.trim(), email: email.trim(), role, permissionKeys: normalizeStaffPermissionKeys(permissionKeys), notificationPreferences: notifications, assignedLineAccountId: selectedAccountId, canAccessDescendantAccounts: false, accountScope: 'accounts', scopedLineAccountIds: [selectedAccountId] }); if (!res.success) throw new Error(res.error); return res.data.id }}
+    onSave={async () => { if (!selectedAccountId) throw new Error('店舗を選択してください'); if (!role) throw new Error('役割を選んでください'); const res = await api.staff.create({ name: name.trim(), email: email.trim(), role, permissionKeys: normalizeStaffPermissionKeys(permissionKeys), notificationPreferences: notifications, assignedLineAccountId: selectedAccountId, canAccessDescendantAccounts: false, accountScope: 'accounts', scopedLineAccountIds: [selectedAccountId] }); if (!res.success) throw new Error(res.error); return res.data.id }}
     aside={<>
       <AsideCard title="追加後の流れ"><ol className="space-y-3 text-sm text-ink-secondary"><li><b className="text-ink">1.</b> 招待メールでアドレスを確認</li><li><b className="text-ink">2.</b> 続けて届くメールからLINE認証</li><li><b className="text-ink">3.</b> 連携完了後はLINE認証でログイン</li></ol></AsideCard>
-      <AsideCard title="設定内容"><dl className="space-y-2 text-sm"><div className="flex justify-between"><dt className="text-ink-faint">役割</dt><dd className="text-ink">{ROLES.find((item) => item.value === role)?.label}</dd></div><div className="flex justify-between"><dt className="text-ink-faint">表示機能</dt><dd className="text-ink">{role === 'staff' ? `${formatNumber(permissionKeys.length)}件` : 'すべて'}</dd></div></dl></AsideCard>
+      <AsideCard title="設定内容"><dl className="space-y-2 text-sm"><div className="flex justify-between"><dt className="text-ink-faint">役割</dt><dd className="text-ink">{ROLES.find((item) => item.value === role)?.label ?? '未選択'}</dd></div><div className="flex justify-between"><dt className="text-ink-faint">表示機能</dt><dd className="text-ink">{role === 'staff' ? `${formatNumber(permissionKeys.length)}件` : 'すべて'}</dd></div></dl></AsideCard>
     </>}
   >
     <Notice tone="info">{selectedAccount?.name ? `担当範囲は${selectedAccount.name}のみです。` : '担当範囲はこの店舗のみです。'}</Notice>
@@ -114,7 +116,10 @@ export default function NewStaffPage() {
     </FormSection>
 
     <FormSection step={2} label="役割" note="役割を選ぶと、できることの範囲が決まります。">
-      <RadioCardGroup legend="役割" className="grid gap-3 lg:grid-cols-3">{ROLES.map((item) => <RadioCard key={item.value} name="staff-role" value={item.value} checked={role === item.value} onChange={(value) => setRole(value as Role)} title={item.label} note={item.note} />)}</RadioCardGroup>
+      <div {...fields.bind('role')}>
+        <RadioCardGroup legend="役割" className="grid gap-3 lg:grid-cols-3" invalid={fields.invalid('role')} aria-describedby={fields.invalid('role') ? 'staff-role-error' : undefined}>{ROLES.map((item) => <RadioCard key={item.value} name="staff-role" value={item.value} checked={role === item.value} onChange={(value) => { fields.touch('role'); setRole(value as Role) }} title={item.label} note={item.note} invalid={fields.invalid('role')} />)}</RadioCardGroup>
+        {fields.error('role') ? <p id="staff-role-error" className="text-danger mt-2 text-xs" role="alert">{fields.error('role')}</p> : null}
+      </div>
     </FormSection>
 
     {role === 'staff' && <FormSection step={3} label="スタッフに表示する機能" note="選択した機能だけが左のメニューに表示され、操作できます。">
@@ -133,7 +138,7 @@ export default function NewStaffPage() {
         </SettingsFormRow>
         <SettingsFormRow layout="columns" keepColumns>
           <div><DetailField label="担当する店舗"><TruncatedText value={selectedAccount?.name || '店舗を選択してください'} /></DetailField></div>
-          <div><DetailField label="役割">{ROLES.find(item => item.value === role)?.label}</DetailField></div>
+          <div><DetailField label="役割">{ROLES.find(item => item.value === role)?.label ?? '未選択'}</DetailField></div>
         </SettingsFormRow>
         {role === 'staff' ? <DetailField label="操作できる機能"><TruncatedText value={PERMISSION_GROUPS.flatMap(group => group.items.filter(([key]) => permissionKeys.includes(key)).map(([, label]) => label)).join('・') || '未選択'} /></DetailField> : null}
       </DetailContent>
