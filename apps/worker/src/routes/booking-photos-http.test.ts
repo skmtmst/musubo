@@ -200,7 +200,7 @@ describe('予約写真：実HTTP・実SQLite・使用台帳', () => {
     expect(env.IMAGES.delete).not.toHaveBeenCalled();
     const replacement = await app.request('/api/media/p/replacement-impact?accountId=a&replacementId=p-more', {}, env);
     const plan = await replacement.json() as { data:{ canReplace:boolean; canPartiallyReplace:boolean; usageCount:number } };
-    // 別店の応答・カードも使用中に数える（名前は返さない）。
+    // 別店の応答・カードも使用中に数える（名称は返さない）。
     expect(plan.data).toMatchObject({ canReplace:false, canPartiallyReplace:false, usageCount:5 });
     expect(JSON.stringify(plan)).not.toContain('別店');
   });
@@ -215,7 +215,7 @@ describe('予約写真：実HTTP・実SQLite・使用台帳', () => {
     const impact = await app.request('/api/media/p/delete-impact?accountId=a', {}, env);
     expect(impact.status).toBe(200);
     const body = await impact.json() as {data:{usageCount:number;canDelete:boolean;references:Array<{name:string}>}};
-    // 別店だけの応答も使用中に数える（名前は返さない）。
+    // 別店だけの応答も使用中に数える（名称は返さない）。
     expect(body.data).toMatchObject({ usageCount:2, canDelete:false });
     expect(body.data.references.map(reference => reference.name)).toContain('全店共通の応答');
     expect(JSON.stringify(body)).not.toContain('別店だけの応答');
