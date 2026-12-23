@@ -76,6 +76,8 @@ import Notice from '@/components/shared/notice'
 import FriendFilterBand from '@/components/shared/friend-filter-band'
 import { friendReminderPage } from '@/lib/friend-reminder-list'
 import type { FriendDetail } from '@/lib/api'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON, BulkRunStopped } from '@/components/shared/bulk-scope'
 
 /*
  * ★V8 リマインダの一覧（Pencil「★V8 画面の地図」のリマインダの行：
@@ -386,24 +388,33 @@ export default function RemindersListV8() {
     const attempt = confirmedStops.current
     const key = listContextKey
     const current = () => key === currentListContext.current && confirmedStops.current === attempt
+    /* まとめての窓なら、今も選ばれていて動いている行だけが対象。1件の窓なら、今も一覧にあって動いている行。 */
+    const fromSelection = Array.isArray(target)
+    const stoppable = (row: ReminderRow) => statusKeyOf(row) === 'active' && !attempt.done.has(row.id) && (!fromSelection || selectedIdsRef.current.has(row.id))
+    const remaining = ids.filter(id => !attempt.done.has(id))
+    const fixed = new Set(remaining)
+    /* 押す直前に、窓の対象（済んだ分を除く）が今の対象と同じかを ID の組で照らす。1件の窓はその行だけで照らす。違えば送らずに確かめ直してもらう。 */
+    const check = bulkRunner.verify(remaining, { applies: fromSelection ? stoppable : row => fixed.has(row.id) && stoppable(row) })
+    if (!check.same) { setStopError(check.ids.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`); return false }
+    if (bulkRunner.blocked) return false
     stopLock.current = true; setStopBusy(true); setStopError('')
     try {
-      for (const id of ids) {
-        if (attempt.done.has(id)) continue
-        if (!current()) return
-        if (!moveAllowed.current) { setStopError(`${formatNumber(ids.length)} 件中 ${formatNumber(attempt.done.size)} 件を保存しました。残りは本人・権限・LINEアカウントが変わったため送っていません。`); return false }
-        try {
-          const response = await api.reminders.update(id, { isActive: false })
-          if (!response.success) throw new Error(response.error)
-          attempt.done.add(id)
-        } catch (failure) {
-          if (!current()) return
-          saveErrors.capture(failure)
-          setStopError(`${formatNumber(ids.length)} 件中 ${formatNumber(attempt.done.size)} 件を保存しました。残り ${formatNumber(ids.length - attempt.done.size)} 件は停止できませんでした。${describeSaveFailure(failure)}`)
-          return false
-        }
+      const out = await bulkRunner.each(remaining, async (row) => {
+        if (!moveAllowed.current) throw new BulkRunStopped()
+        const response = await api.reminders.update(row.id, { isActive: false })
+        if (!response.success) throw new Error(response.error)
+        attempt.done.add(row.id)
+      }, { applies: stoppable, stopOnFailure: true, ownStopNotice: true })
+      if (!out || !current()) return
+      if (out.interrupted) { setStopError(`${formatNumber(ids.length)} 件中 ${formatNumber(attempt.done.size)} 件を保存しました。残りは本人・権限・LINEアカウントが変わったため送っていません。`); return false }
+      const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}。` : ''
+      if (out.failed.length > 0) {
+        const failure = out.failed[0].cause
+        saveErrors.capture(failure)
+        setStopError(`${missingNote}${formatNumber(ids.length)} 件中 ${formatNumber(attempt.done.size)} 件を保存しました。残り ${formatNumber(ids.length - attempt.done.size - out.missing.length)} 件は停止できませんでした。${describeSaveFailure(failure)}`)
+        return false
       }
-      if (!current()) return
+      if (out.missing.length) notifyToast(`${missingNote}ほかは停止しました。`, { tone: 'info' })
       setSelectedIds(new Set()); setOptimisticRows(null)
       reminderList.retry(); void loadStats()
       return true
@@ -502,7 +513,8 @@ export default function RemindersListV8() {
    * （★V8 サクサク感 B）。5秒のあいだ知らせの「元に戻す」で送らずに戻せる。
    */
   const runMove = async () => {
-    if (!moveAllowed.current || !moveIds?.length) return
+    if (!moveAllowed.current || !moveIds?.length || bulkRunner.blocked) return
+    const since = bulkRunner.scopeKey
     const confirmed = moveConfirmed.current
     const ids = moveIds
     const folderId = moveDraft || null
@@ -522,24 +534,24 @@ export default function RemindersListV8() {
       confirmation: true,
       message: folderId ? 'フォルダへ移しました' : 'フォルダから外しました',
       commit: async () => {
-        for (const id of ids) {
-          if (confirmed.has(id) && confirmed.get(id) === folderId) continue
-          if (!(moveConfirmed.current === confirmed && currentListContext.current === key) || !(moveAllowed.current)) {
-            const saved = ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
-            moveFailure = `${formatNumber(ids.length)} 件中 ${formatNumber(saved)} 件を保存しました。残りは本人・権限・LINEアカウントが変わったため送っていません。`
-            throw new Error(moveFailure)
-          }
-          try {
-            const result = await api.reminders.update(id, { folderId })
-            if (!result.success) throw new Error(result.error)
-            confirmed.set(id, folderId)
-          } catch (reason) {
-            saveErrors.capture(reason)
-            const saved = ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
-            moveFailure = `全 ${formatNumber(ids.length)} 件中 ${formatNumber(saved)} 件の保存を確認しました。${formatNumber(ids.indexOf(id) + 1)} 件目で止めました。未送信は ${formatNumber(ids.slice(ids.indexOf(id) + 1).filter(value => !confirmed.has(value) || confirmed.get(value) !== folderId).length)} 件です。理由：${describeApiFailure(reason, 'フォルダ移動')}`
-            throw reason
-          }
+        const savedCount = () => ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
+        const out = await bulkRunner.each(ids.filter(id => !(confirmed.has(id) && confirmed.get(id) === folderId)), async (row) => {
+          if (!(moveConfirmed.current === confirmed && currentListContext.current === key) || !(moveAllowed.current)) throw new BulkRunStopped()
+          const result = await api.reminders.update(row.id, { folderId })
+          if (!result.success) throw new Error(result.error)
+          confirmed.set(row.id, folderId)
+        }, { since, ownStopNotice: true, stopOnFailure: true })
+        if (!out || out.interrupted) {
+          moveFailure = `${formatNumber(ids.length)} 件中 ${formatNumber(savedCount())} 件を保存しました。残りは本人・権限・LINEアカウントが変わったため送っていません。`
+          throw new Error(moveFailure)
         }
+        const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}。` : ''
+        if (out.failed.length > 0) {
+          for (const { cause } of out.failed) saveErrors.capture(cause)
+          moveFailure = `${missingNote}全 ${formatNumber(ids.length)} 件中 ${formatNumber(savedCount())} 件の保存を確認しました。${formatNumber(ids.indexOf(out.failed[0].row.id) + 1)} 件目で止めました。未送信は ${formatNumber(out.unsent.filter(value => !confirmed.has(value) || confirmed.get(value) !== folderId).length)} 件です。理由：${describeApiFailure(out.failed[0].cause, 'フォルダ移動')}`
+          throw out.failed[0].cause
+        }
+        if (out.missing.length) notifyToast(`${missingNote}ほかはフォルダへ移しました。`, { tone: 'info' })
       },
       undo: restore,
       onCommitError: restore,
@@ -591,6 +603,18 @@ export default function RemindersListV8() {
   const selectedRows = [...new Map([...selectionRows, ...reminders].map(row => [row.id, row])).values()].filter((row) => selectedIds.has(row.id))
   const stoppableIds = selectedRows.filter((row) => statusKeyOf(row) === 'active').map((row) => row.id)
   const resumableIds = selectedRows.filter((row) => statusKeyOf(row) === 'stopped').map((row) => row.id)
+  /*
+    まとめての書き込みは共通の実行の仕組みを通す。候補はサーバーから読んだ行（今のページと、全件を選んだ時に読んだ行）で、
+    押した瞬間の描き換えは含まない。店・条件・ページが変わったら、取り消しの猶予の後でも送らない。
+  */
+  const bulkRunner = useBulkRunner<ReminderRow>({
+    getId: row => row.id,
+    live: [...new Map([...reminderList.items, ...selectionRows].map(row => [row.id, row])).values()],
+    scope: selectionScope,
+    allowed: canEdit && role !== null,
+    loading: !reminderList.loaded,
+  })
+  const selectedIdsRef = useRef(selectedIds); selectedIdsRef.current = selectedIds
 
   const toggleAllOnPage = () => {
     setSelectedIds((current) => {
@@ -615,7 +639,7 @@ export default function RemindersListV8() {
    * 「元に戻す」で送らずに戻せる。
    */
   const runBulkToggle = (next: boolean, ids: string[]) => {
-    if (ids.length === 0) return
+    if (ids.length === 0 || bulkRunner.blocked) return
     const key = listContextKey
     setOptimisticRows({
       key,
@@ -628,12 +652,16 @@ export default function RemindersListV8() {
     runOptimistic({
       isCurrent: () => key === currentListContext.current,
       request: async () => {
-        const results = await Promise.all(
-          ids.map((id) => api.reminders.update(id, { isActive: next }).catch((saveFailure) => { saveErrors.capture(saveFailure); return null })),
-        );
-
-        const failed = results.filter((res) => !res || !res.success).length
-        if (failed > 0) throw new Error(`${formatNumber(failed)}件の保存に失敗しました`)
+        /* 1件ずつ、今も選ばれていて止まっている（動いている）行だけに送る。 */
+        const out = await bulkRunner.each(ids, async (row) => {
+          if (!moveAllowed.current) throw new BulkRunStopped()
+          const res = await api.reminders.update(row.id, { isActive: next })
+          if (!res.success) throw new Error(res.error)
+        }, { applies: row => statusKeyOf(row) === (next ? 'stopped' : 'active') && selectedIdsRef.current.has(row.id) })
+        if (!out || out.interrupted) throw new Error('stopped')
+        for (const { cause } of out.failed) saveErrors.capture(cause)
+        if (out.failed.length > 0) throw new Error(`${formatNumber(out.failed.length)}件の保存に失敗しました`)
+        if (out.missing.length) notifyToast(`${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}でした。ほかは${next ? '再開' : '一時停止'}しました。`, { tone: 'info' })
       },
       revert: () => setOptimisticRows(null),
       failureMessage: next ? '再開できませんでした。' : '一時停止できませんでした。',
@@ -1135,7 +1163,7 @@ export default function RemindersListV8() {
 
         {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
         {canEdit && selectedCount > 0 ? (
-          <BulkBar filtered={filterActive} count={selectedCount} total={reminderList.total} onSelectAll={selectAllReminders} onClear={clearSelection}>
+          <BulkBar runner={bulkRunner} filtered={filterActive} count={selectedCount} total={reminderList.total} onSelectAll={selectAllReminders} onClear={clearSelection}>
             <Button
               type="button"
               variant="secondary"

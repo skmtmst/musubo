@@ -259,3 +259,35 @@ it('閲覧のみでは折り畳んだリマインダの作成入口を止める'
     expect(b.getAttribute('href')).toBeNull()
   }
 })
+
+const rowCheck = (name: string) => within(screen.getByText(name).closest('tr')!).getByRole('checkbox')
+
+it('まとめて止める窓を開いた後に選択から外した行は止めず、確かめ直してもらう', async () => {
+  render(<RemindersList />)
+  await screen.findByText('お知らせ1')
+  fireEvent.click(rowCheck('お知らせ1'))
+  fireEvent.click(rowCheck('お知らせ2'))
+  fireEvent.click(screen.getByRole('button', { name: '止める', exact: true }))
+  const dialog = await screen.findByRole('dialog', { name: '2 件のリマインダを停止しますか？' })
+  fireEvent.click(rowCheck('お知らせ2'))
+  await act(async () => { fireEvent.click(within(dialog).getAllByRole('button').find(button => button.textContent?.includes('停止'))!) })
+  expect(net.update).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
+})
+
+it('まとめて再開の1件目の返事を待つ間に選択から外した行は再開しない', async () => {
+  net.read.mockResolvedValue({ success: true, data: { items: rows.map(row => ({ ...row, isActive: false, lifecycleStatus: 'stopped' })), total: 2, limit: 20, sort: [] } })
+  let release!: (value: unknown) => void
+  net.update.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+  render(<RemindersList />)
+  await screen.findByText('お知らせ1')
+  fireEvent.click(rowCheck('お知らせ1'))
+  fireEvent.click(rowCheck('お知らせ2'))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '再開', exact: true })) })
+  await waitFor(() => expect(net.update).toHaveBeenCalledTimes(1))
+  fireEvent.click(rowCheck('お知らせ2'))
+  await act(async () => { release({ success: true, data: {} }) })
+  await act(async () => { await Promise.resolve() })
+  expect(net.update).toHaveBeenCalledTimes(1)
+  expect(net.update).toHaveBeenCalledWith('r1', { isActive: true })
+})
