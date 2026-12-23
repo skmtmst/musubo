@@ -76,3 +76,31 @@ it('元の画像の幅の決まりの中で広げるだけなら、自動で決�
   expect(hook.result.current.open).toBeNull()
   expect(hook.result.current.stretchProblem).toBeNull()
 })
+
+it('形を変えた時、前のタブが引き伸ばしすぎになっても、後ろのタブは最後まで決め直し、理由は前のタブで開く', async () => {
+  const { hook, commits } = mount(SMALL)
+  await act(async () => { await hook.result.current.start(0, picked('wide-tab1.png', { w: 1200, h: 400 })) })
+  await act(async () => { await hook.result.current.start(1, picked('tab2.png', { w: 2500, h: 1686 })) })
+  expect(commits.map((item) => item.index)).toEqual([0, 1])
+  commits.length = 0
+  await act(async () => { hook.rerender({ size: LARGE }) })
+  await act(async () => { await Promise.resolve(); await Promise.resolve() })
+  expect(commits.map((item) => item.index)).toEqual([1])
+  expect(commits[0].body.startsWith('2500x1686:')).toBe(true)
+  expect(hook.result.current.open?.index).toBe(0)
+  expect(hook.result.current.stretchProblem).not.toBeNull()
+})
+
+it('前の画像づくりが先に終わっても、あとの画像づくりが終わるまで処理中のままにする', async () => {
+  const { hook } = mount()
+  images.hold = true
+  let first!: Promise<void>
+  let second!: Promise<void>
+  await act(async () => { first = hook.result.current.start(0, picked('slow1.png', { w: 3000, h: 2400 })) })
+  await act(async () => { second = hook.result.current.start(0, picked('slow2.png', { w: 3000, h: 2400 })) })
+  expect(images.gates).toHaveLength(2)
+  await act(async () => { images.gates.shift()!(); await first })
+  expect(hook.result.current.working).toBe(true)
+  await act(async () => { images.gates.shift()!(); await second })
+  expect(hook.result.current.working).toBe(false)
+})

@@ -33,11 +33,14 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
   const [softened, setSoftened] = useState<Record<number, boolean>>({})
   const urls = useRef(new Set<string>())
   const token = useRef(0)
+  /** 動いている画像づくりの数。0 になった時だけ押せる形に戻す。 */
+  const running = useRef(0)
 
   useEffect(() => () => { for (const url of urls.current) URL.revokeObjectURL(url) }, [])
 
   /** 範囲を決めた元の画像を、リッチメニューの大きさに描き直して枠へ入れる。mine が古くなったら入れない。 */
   const commit = useCallback(async (source: CropSource, mine: number) => {
+    running.current += 1
     setWorking(true)
     try {
       const img = await loadSourceImage(source.url)
@@ -54,7 +57,9 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
     } catch (e) {
       if (mine === token.current) onError(e instanceof ImageCropError ? e.reason : 'リッチメニュー用の画像にできませんでした。もう一度お試しください。')
     } finally {
-      setWorking(false)
+      // 古い画像づくりが先に終わっても、まだ動いている画像づくりがあれば押せない形のままにする。
+      running.current -= 1
+      if (running.current === 0) setWorking(false)
     }
   }, [dims, onCommit, onError])
 
@@ -76,12 +81,17 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
     const mine = ++token.current
     setOpen(null)
     void (async () => {
+      // 引き伸ばしすぎるタブがあっても、残りのタブは最後まで決め直す。理由は最初のそのタブで開く。
+      let firstProblem: CropSource | null = null
       for (const source of all) {
         if (mine !== token.current) return
-        if (!(await autoCommit(source, mine))) return
+        const rect = initialCropRect(source.size, ratio)
+        if (cropStretchProblem(rect, dims)) { firstProblem ??= { ...source, rect }; continue }
+        await commit({ ...source, rect }, mine)
       }
+      if (firstProblem && mine === token.current) setOpen(firstProblem)
     })()
-  }, [autoCommit, ratio, sources])
+  }, [commit, dims, ratio, sources])
 
   /** 入れた画像を読み、受け付けられれば真ん中の範囲で自動で決める。 */
   const start = useCallback(async (index: number, file: File) => {
