@@ -689,14 +689,14 @@ export type {
   AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, SettlementWriteTarget,
 } from './affiliate-settlements';
 export {
-  EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, accountPreviewVersion, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
+  EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, LINE_STATEMENT_RETRY_KEY_TTL_MS, STATEMENT_NOTICE_PENDING_CODE, STATEMENT_NOTICE_SKIPPED_CODE, accountPreviewVersion, claimOrGetAffiliateStatement, closeAffiliateAccountSettlement, confirmAffiliateStatementFile, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
   getAffiliatePayoutBatchExport, getAffiliatePayoutDownload, getAffiliateStatementDownload, getAffiliateStatementReplay, getClosedAccountSettlement, listAffiliateStatementsForSelf,
-  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, saveAffiliateBankProfile, unappliedSettlementDebits,
+  markAffiliatePayoutExported, prepareAffiliateStatement, previewAffiliateAccountSettlement, rollbackUnstoredAffiliateStatement, saveAffiliateBankProfile, unappliedSettlementDebits,
 } from './affiliate-payouts';
 export type {
   AffiliateAccountSettlementPreview, AffiliateBankAccountType, AffiliateBankProfile, AffiliatePayoutBatch, AffiliateSettlementExcludedRow, AffiliateSettlementPreviewRow,
-  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementSnapshot, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
-  MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult,
+  AffiliateSettlementResume, AffiliateStatement, AffiliateStatementNotificationStatus, AffiliateStatementSnapshot, ClaimAffiliateStatementResult, CloseAffiliateAccountSettlementResult, CreateAffiliatePayoutBatchResult, EligibleRewardRow,
+  MarkAffiliatePayoutExportedResult, SaveAffiliateBankProfileResult, StoredAffiliateStatementRecord,
 } from './affiliate-payouts';
 export {
   accountFeatureOffExclusionSql, getAccountSetting, getAccountSettings, getLinkBaseUrl, getMileageManualAdjustmentPolicy, getTrackedLinkBaseUrl,

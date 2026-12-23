@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -55,6 +55,8 @@ vi.mock('@/v8/affiliates/frame', async (orig) => {
   }
 })
 
+const defaultLedgerIssued = vi.hoisted(() => new Set<string>())
+
 vi.mock('@/lib/api', async (orig) => {
   const actual = await orig<typeof import('@/lib/api')>()
   return {
@@ -67,7 +69,14 @@ vi.mock('@/lib/api', async (orig) => {
         paymentSummaries: mocks.paymentSummaries,
         settlementCurrent: mocks.settlementCurrent,
         closeSettlement: mocks.closeSettlement,
-        createStatement: mocks.createStatement,
+        createStatement: async (...args: unknown[]) => {
+          const res = await mocks.createStatement(...args)
+          const input = args[0] as { affiliateId?: string } | undefined
+          if (res && typeof res === 'object' && 'success' in res && (res as { success?: boolean }).success && input?.affiliateId) {
+            defaultLedgerIssued.add(input.affiliateId)
+          }
+          return res
+        },
         createPayoutBatch: mocks.createPayoutBatch,
         payoutStepUp: mocks.payoutStepUp,
         exportPayoutBatch: mocks.exportPayoutBatch,
@@ -109,21 +118,42 @@ const sampleSettlement = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  defaultLedgerIssued.clear()
   mocks.settlementPreview.mockResolvedValue({ success: true, data: sampleSettlement })
   mocks.paymentSummaries.mockResolvedValue({ success: true, data: [] })
   mocks.settlementCurrent.mockResolvedValue({ success: true, data: null })
-  mocks.closeSettlement.mockResolvedValue({
-    success: true,
-    data: {
-      kind: 'created',
-      settlementId: 'stl-1',
-      totalAmount: 15000,
-      conversionCount: 2,
-      version: 1,
-      closedAt: '2026-10-31T15:00:00Z',
-    },
+  mocks.closeSettlement.mockImplementation(async () => {
+    mocks.settlementCurrent.mockImplementation(async () => ({
+      success: true,
+      data: {
+        settlementId: 'stl-1',
+        state: 'closed',
+        version: 1,
+        closedAt: '2026-10-31T15:00:00Z',
+        totalAmount: 15000,
+        conversionCount: 2,
+        periodFrom: sampleSettlement.periodFrom,
+        periodTo: sampleSettlement.periodTo,
+        affiliates: sampleSettlement.affiliates.map((item) => ({
+          ...item,
+          statementIssued: defaultLedgerIssued.has(item.affiliateId),
+        })),
+        batch: null,
+      },
+    }))
+    return {
+      success: true,
+      data: {
+        kind: 'created',
+        settlementId: 'stl-1',
+        totalAmount: 15000,
+        conversionCount: 2,
+        version: 1,
+        closedAt: '2026-10-31T15:00:00Z',
+      },
+    }
   })
-  mocks.createStatement.mockResolvedValue({ success: true, data: { statementId: 'st-1' } })
+  mocks.createStatement.mockResolvedValue({ success: true, data: { statementId: 'st-1' }, notificationAttempted: true })
   mocks.createPayoutBatch.mockResolvedValue({
     success: true,
     data: { batchId: 'batch-1', count: 1, totalAmount: 10000, skippedMissingBank: 1 },
@@ -160,7 +190,7 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
 
   it('明細一括発行で1人失敗しても全体を止めず、失敗した人の名前と再試行案内を出す', async () => {
     mocks.createStatement
-      .mockResolvedValueOnce({ success: true, data: { statementId: 'st-1' } })
+      .mockResolvedValueOnce({ success: true, data: { statementId: 'st-1' }, notificationAttempted: true })
       .mockRejectedValueOnce(new Error('line error'))
 
     const { container } = render(React.createElement(PaymentTab))
@@ -173,6 +203,8 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
     const issueBtn = screen.getByRole('button', { name: /支払明細をまとめて出す/ }) as HTMLButtonElement
     expect(issueBtn.disabled).toBe(false)
     fireEvent.click(issueBtn)
+    const confirmDialog = await screen.findByRole('dialog')
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '支払明細を発行する' }))
 
     await waitFor(() => {
       expect(container.textContent).toContain('佐藤花子')

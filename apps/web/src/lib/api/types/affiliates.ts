@@ -234,6 +234,8 @@ export type AffiliateSettlementResume = {
     amount: number
     conversionCount: number
     statementIssued: boolean
+    statementNotificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
+    statementNotificationRetryable?: boolean
     bankProfileRegistered: boolean
   }>
   batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null

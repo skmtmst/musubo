@@ -237,7 +237,16 @@ export const affiliatesMethods = {
     createStatement: (
       data: { lineAccountId: string; settlementId: string; affiliateId: string; expectedVersion: number },
       idempotencyKey: string,
-    ) => fetchApi<ApiResponse<AffiliateStatement> & { notificationAttempted?: boolean }>(
+    ) => fetchApi<
+      ApiResponse<AffiliateStatement> & {
+        created?: boolean
+        alreadyIssued?: boolean
+        notificationAttempted?: boolean
+        notificationRetried?: boolean
+        notificationStatus?: 'sent' | 'failed' | 'unknown' | 'skipped'
+        notificationRetryable?: boolean
+      }
+    >(
       '/api/affiliate-statements',
       {
         method: 'POST',
