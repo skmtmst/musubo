@@ -69,8 +69,7 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
       const claim = await db.prepare(`UPDATE ${table} SET notification_claim_until=? WHERE id=? AND status='invited' AND julianday(hold_expires_at)>julianday('now') AND notified_at IS NULL AND (notification_claim_until IS NULL OR julianday(notification_claim_until)<=julianday(?))`).bind(new Date(Date.now() + 60_000).toISOString(), row.id, now).run();
       if (!claim.meta.changes) continue;
       try {
-        const seatBase = table === 'rt_seat_waitlist' ? await restaurantLiffBase(db, row.account_id, liffBaseUrl) : null;
-        if (table === 'rt_seat_waitlist' && !seatBase) throw new Error('restaurant_liff_unavailable');
+        const seatBase = table === 'rt_seat_waitlist' ? (await restaurantLiffBase(db, row.account_id, liffBaseUrl)) ?? '' : '';
         const book = table === 'booking_waitlist' ? waitlistBookUrl(liffBaseUrl, row.id) : `${seatBase}/booking?seat_waitlist=${encodeURIComponent(row.id)}`;
         const decline = table === 'booking_waitlist' ? waitlistDeclineUrl(liffBaseUrl, row.id) : `${book}&action=decline`;
         const fallbackText = `${formatSlotHeadline(row.starts_at, row.timezone ?? 'Asia/Tokyo')} に空きが出ました。\n${row.detail}\n${new Date(row.hold_expires_at).toLocaleTimeString('ja-JP', { timeZone: row.timezone ?? 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' })}まで仮押さえしています。\nこの時間で予約する：${book}\n今回は見送る：${decline}`;
