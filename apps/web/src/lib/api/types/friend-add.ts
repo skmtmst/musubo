@@ -11,6 +11,7 @@ export type FriendAddRuleAction = {
 }
 
 export type FriendAddRuleDefinition = {
+  allRoutes?: boolean
   routeIds: string[]
   scenarioId: string | null
   messageType: 'text' | 'template' | 'form' | 'scenario'

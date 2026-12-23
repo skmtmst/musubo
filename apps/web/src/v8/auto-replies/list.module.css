@@ -40,15 +40,6 @@
   transition: opacity var(--motion-exit) var(--motion-ease-out);
 }
 
-.selectCell {
-  text-align: center;
-}
-
-.gripCell {
-  color: var(--color-hairline);
-  text-align: center;
-}
-
 .cellTitle {
   display: block;
   max-width: 100%;

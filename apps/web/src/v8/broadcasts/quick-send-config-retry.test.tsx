@@ -96,7 +96,7 @@ describe('かんたんに送るの承認設定読み込み失敗時再読み込�
       await Promise.resolve()
     })
 
-    expect((screen.getByRole('button', { name: '送る' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '確認へ進む' }) as HTMLButtonElement).disabled).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
     await act(async () => { await Promise.resolve() })
@@ -104,6 +104,6 @@ describe('かんたんに送るの承認設定読み込み失敗時再読み込�
     expect(mocks.config).toHaveBeenCalledTimes(2)
     expect(screen.queryByText('承認の設定を読み込めませんでした。開き直してください。')).toBeNull()
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('大事なご案内')
-    expect((screen.getByRole('button', { name: '送る' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: '確認へ進む' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

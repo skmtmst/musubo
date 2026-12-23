@@ -120,7 +120,7 @@ export interface UsageRow {
   href: string | null
 }
 
-/** 使っている所の行。一斉配信・自動応答・シナリオ・リマインダ・リッチメニュー・流入リンク・旧オートメーションの順。 */
+/** 使っている所の行。一斉配信・自動応答・シナリオ・リマインダ・リッチメニュー・友だち追加URL・旧オートメーションの順。 */
 export function buildUsageRows(usage: TemplateUsage | null | undefined): UsageRow[] {
   if (!usage) return []
   const broadcasts = usage.broadcasts ?? []
@@ -191,7 +191,7 @@ export function buildUsageRows(usage: TemplateUsage | null | undefined): UsageRo
     })),
     ...usage.trackedLinks.map((u) => ({
       key: `tracked-link-${u.id}`,
-      kind: '流入リンク',
+      kind: '友だち追加URL',
       name: u.name,
       version: 'いまの版',
       versionNumber: null,

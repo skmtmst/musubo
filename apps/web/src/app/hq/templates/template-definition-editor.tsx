@@ -11,7 +11,7 @@ import { extractApiErrorMessage } from '@/lib/api'
 import EntitySelect from '@/components/shared/entity-select'
 
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseHqMessageCard, type HqMessageCard, type HqMessageReference } from '@line-crm/shared'
 import { hqTemplatesApi } from '@/lib/hq-templates-api'
 import { decodeImageSize } from './image-size'
@@ -137,12 +137,19 @@ export function ImageUpload({ purpose, disabled, expectedSize, onUploaded, onBus
 export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt }: { value: MessageTemplateDefinition; disabled: boolean; onChange: (next: MessageTemplateDefinition) => void; onBusyChange?: (busy: boolean) => void; onReceipt?: (media: MessageTemplateDefinition['media'][number]) => void }) {
   const card: HqMessageCard = value.card ?? { format: 'text', title: '', body: value.template.messageContent, buttons: [] }
   const [references, setReferences] = useState<HqMessageReference[]>([]), [referenceError, setReferenceError] = useState('')
-  const load = () => hqTemplatesApi.messageReferences().then(rows => { setReferences(rows); setReferenceError('') }).catch(() => setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。'))
-  useEffect(() => {
-    let alive = true
-    void hqTemplatesApi.messageReferences().then(rows => { if (alive) setReferences(rows) }).catch(() => { if (alive) setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。') })
-    return () => { alive = false }
+  const [referencesStatus, setReferencesStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const referenceRequest = useRef(0)
+  const load = useCallback(() => {
+    const request = ++referenceRequest.current
+    setReferencesStatus('loading')
+    return hqTemplatesApi.messageReferences()
+      .then(rows => { if (request !== referenceRequest.current) return; setReferences(rows); setReferenceError(''); setReferencesStatus('ready') })
+      .catch(() => { if (request !== referenceRequest.current) return; setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。'); setReferencesStatus('error') })
   }, [])
+  useEffect(() => {
+    void load()
+    return () => { referenceRequest.current += 1 }
+  }, [load])
   const update = (next: HqMessageCard) => onChange(withMessageCard(value, next))
   const updateButton = (id: string, patch: Partial<HqMessageCard['buttons'][number]>) => update({ ...card, buttons: card.buttons.map(button => button.id === id ? { ...button, ...patch } : button) })
   return <div className={styles.stack}>
@@ -153,7 +160,7 @@ export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt 
       <ImageUpload purpose="message" disabled={disabled} onBusyChange={onBusyChange} onReceipt={onReceipt} onUploaded={media => { const next = withUploadedImage(value, media); onChange(withMessageCard(next, { ...card, imageMediaId: media.id })) }} />
       {card.imageMediaId && <button type="button" disabled={disabled} onClick={() => { const { imageMediaId: removed, ...next } = card; update(next) }}>画像を外す</button>}
       <h2>ボタン</h2>
-      {referenceError && <Notice tone="danger" action={<Button type="button" size="compact" disabled={disabled} onClick={() => void load()}>参照先を再読み込み</Button>}>{referenceError}</Notice>}
+      {referenceError && <Notice tone="danger" action={<Button type="button" size="compact" disabled={disabled || referencesStatus === 'loading'} onClick={() => void load()}>参照先を再読み込み</Button>}>{referenceError}</Notice>}
       {card.buttons.map((button, index) => <div key={button.id} className={styles.stack}>
         <label className={styles.field}>ボタン{index + 1}の文字<SharedTextField bordered padding="lg" aria-label={`ボタン${index + 1}の文字`} maxLength={20} disabled={disabled} value={button.label} onChange={event => updateButton(button.id, { label: event.target.value })} /></label>
         <TapActionField name={`ボタン${index + 1}`} kindLabel={`ボタン${index + 1}を押したとき`} scope="hq" hasLiff readOnly={disabled} layout="stack"
@@ -161,7 +168,7 @@ export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt 
           value={messageCardTapValue(button)}
           onChange={patch=>{if(patch.kind) updateButton(button.id,{action:messageCardActionOf(patch.kind),value:''})}}
           renderBody={()=>(button.action === 'form' || button.action === 'scenario'
-          ? <div className={styles.field}><span className="text-label">参照先</span><EntitySelect aria-label={`ボタン${index + 1}の参照先`} disabled={disabled || !!referenceError} value={button.value} onChange={value => updateButton(button.id, { value })} options={[{ value: '', label: '選択してください' }, ...(button.value && !references.some(row => row.kind === button.action && row.id === button.value) ? [{ value: button.value, label: '保存済みの参照先（候補を確認してください）', disabled: true }] : []), ...references.filter(row => row.kind === button.action).map(row => ({ value: row.id, label: `${row.name}（${row.accountName}）` }))]} /></div>
+          ? <div className={styles.field}><span className="text-label">参照先</span><EntitySelect aria-label={`ボタン${index + 1}の参照先`} noun="参照先" candidatesStatus={referencesStatus} disabled={disabled || !!referenceError} value={button.value} onChange={value => updateButton(button.id, { value })} options={[{ value: '', label: '選択してください' }, ...references.filter(row => row.kind === button.action).map(row => ({ value: row.id, label: `${row.name}（${row.accountName}）` }))]} /></div>
           : <label className={styles.field}>{button.action === 'url' ? 'URL' : 'メッセージ'}<SharedTextField bordered padding="lg" aria-label={`ボタン${index + 1}の内容`} maxLength={button.action === 'message' ? 300 : 2000} disabled={disabled} value={button.value} onChange={event => updateButton(button.id, { value: event.target.value })} /></label>)} />
         <button type="button" disabled={disabled} onClick={() => update({ ...card, buttons: card.buttons.filter(row => row.id !== button.id) })}>ボタン{index + 1}を外す</button>
       </div>)}
@@ -257,11 +264,11 @@ function RichMenuEditor({ value, disabled, onChange, onBusyChange, onNameChange,
   />
 }
 
-export default function TemplateDefinitionEditor({ type, value, disabled, editing = false, tenantId, onChange, onBusyChange, onMediaUploaded, richMenuReferences, formReferences, onRichMenuNameChange, onCanonicalSave, onCanonicalCancel }: { type: TemplateType; value: TemplateDefinition; disabled: boolean; editing?: boolean; tenantId?: string; onChange: (next: TemplateDefinition) => void; onBusyChange?: (busy: boolean) => void; onMediaUploaded?: (media: MessageTemplateDefinition['media'][number]) => void; richMenuReferences?: RichMenuEditorReferences; formReferences?: FormRefs; onRichMenuNameChange?: (name: string) => void; onCanonicalSave?: (definition: TagDefinition | FormDefinition, andAnother?: boolean) => void | Promise<void>; onCanonicalCancel?: () => void }) {
+export default function TemplateDefinitionEditor({ type, value, disabled, editing = false, tenantId, onChange, onBusyChange, onMediaUploaded, richMenuReferences, formReferences, formTagsStatus, onRichMenuNameChange, onCanonicalSave, onCanonicalCancel }: { type: TemplateType; value: TemplateDefinition; disabled: boolean; editing?: boolean; tenantId?: string; onChange: (next: TemplateDefinition) => void; onBusyChange?: (busy: boolean) => void; onMediaUploaded?: (media: MessageTemplateDefinition['media'][number]) => void; richMenuReferences?: RichMenuEditorReferences; formReferences?: FormRefs; formTagsStatus?: 'loading' | 'ready' | 'error'; onRichMenuNameChange?: (name: string) => void; onCanonicalSave?: (definition: TagDefinition | FormDefinition, andAnother?: boolean) => void | Promise<void>; onCanonicalCancel?: () => void }) {
   if (type === 'scenario' && 'scenario' in value) return <div className={styles.stack}>{value.steps.map((step,index)=><section key={step.id} className={styles.panel}><h2>ステップ{index+1}</h2><label className={styles.field}>前のステップからの遅延（分）<SharedTextField type="number" min={0} max={525600} aria-label={`ステップ${index+1}の遅延`} disabled={disabled} value={step.delayMinutes} onChange={e=>onChange({...value,steps:value.steps.map(s=>s.id===step.id?{...s,delayMinutes:Number(e.target.value)}:s)})}/></label><label className={styles.field}>形式<Select size="full" aria-label={`ステップ${index+1}の形式`} disabled={disabled} value={step.messageType} onChange={messageType=>onChange({...value,steps:value.steps.map(s=>s.id===step.id?{...s,messageType:messageType as 'text'|'flex'}:s)})} options={[{value:"text",label:"テキスト"},{value:"flex",label:"カード型"}]} /></label><label className={styles.field}>本文<SharedTextArea className={styles.textarea} aria-label={`ステップ${index+1}の本文`} disabled={disabled} value={step.messageContent} onChange={e=>onChange({...value,steps:value.steps.map(s=>s.id===step.id?{...s,messageContent:e.target.value}:s)})}/></label><button type="button" disabled={disabled||value.steps.length===1} onClick={()=>onChange({...value,steps:value.steps.filter(s=>s.id!==step.id)})}>このステップを外す</button></section>)}<button type="button" disabled={disabled||value.steps.length>=100} onClick={()=>onChange({...value,steps:[...value.steps,{id:crypto.randomUUID(),delayMinutes:0,messageType:'text',messageContent:''}]})}>ステップを追加</button><p className="text-body">配布先では停止中の下書きになります。内容を確認して公開してください。</p></div>
   if (type === 'tag' && 'tag' in value) return <HqTagEditorV8 definition={value} editing={editing} saving={disabled} onCancel={onCanonicalCancel ?? (() => undefined)} onSave={async (next, andAnother) => { onChange(next); await onCanonicalSave?.(next, andAnother) }} />
   if (type === 'template' && 'template' in value) return <MessageEditor value={value} disabled={disabled} onChange={onChange} onBusyChange={onBusyChange} onReceipt={onMediaUploaded} />
   if (type === 'rich_menu' && 'richMenu' in value) return <RichMenuEditor value={value} disabled={disabled} tenantId={tenantId} onChange={onChange} onBusyChange={onBusyChange} onNameChange={onRichMenuNameChange} onReceipt={onMediaUploaded} references={richMenuReferences} />
-  if (type === 'form' && 'form' in value) return <HqFormDefinitionEditor definition={value} refs={formReferences} saving={disabled} onCancel={onCanonicalCancel ?? (() => undefined)} onSave={async next => { onChange(next); await onCanonicalSave?.(next) }} />
+  if (type === 'form' && 'form' in value) return <HqFormDefinitionEditor definition={value} refs={formReferences} tagsStatus={formTagsStatus} saving={disabled} onCancel={onCanonicalCancel ?? (() => undefined)} onSave={async next => { onChange(next); await onCanonicalSave?.(next) }} />
   return <Notice tone="danger">ひな形の種類と保存内容が一致しません。</Notice>
 }

@@ -76,7 +76,10 @@ export default function WebhooksApiTokensV8() {
       headingSize="regular"
       title="外部連携"
 
-      actions={<Button lockedReason={management.reason} {...(management.allowed ? { href: "/webhooks?tab=notify" } : { disabled: true })}><LayoutTemplate size={16} aria-hidden="true" />見本から作る</Button>}
+      actions={<>
+        <Button variant="primary" disabled={!canManage} lockedReason={ownership.reason} onClick={openCreate}><Plus size={16} aria-hidden="true" />API 接続の鍵を発行する</Button>
+        <Button lockedReason={management.reason} {...(management.allowed ? { href: "/webhooks?tab=notify" } : { disabled: true })}><LayoutTemplate size={16} aria-hidden="true" />見本から作る</Button>
+      </>}
       tabs={<WebhookTabs active="api-tokens" outgoingCount={overview.outgoingCount} incomingCount={overview.incomingCount} />}
       stats={<>
         {ownership.known && !canManage ? <ViewerBand need="owner" /> : null}
@@ -187,11 +190,7 @@ export default function WebhooksApiTokensV8() {
       </>}
     >
       <div className={styles.body}>
-        <div className={styles.createRow}>
-          <Button variant="primary" disabled={!canManage} lockedReason={ownership.reason} onClick={openCreate}><Plus size={16} aria-hidden="true" />API 接続の鍵を発行する</Button>
-          <span className={styles.spacer} aria-hidden="true" />
-          <p className={styles.createRule}>鍵の発行・入れ替え・停止は統括だけができます</p>
-        </div>
+        <p className={styles.createRule}>鍵の発行・入れ替え・停止は統括だけができます</p>
 
         {canManage ? <Notice tone="info" icon={<KeyRound size={16} aria-hidden="true" />}>鍵は発行したときに1回だけ表示されます。外の仕組みに書き写してから閉じてください。入れ替えると、今の鍵はすぐ使えなくなります。</Notice> : null}
 

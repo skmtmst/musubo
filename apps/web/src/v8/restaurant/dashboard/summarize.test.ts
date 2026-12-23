@@ -9,7 +9,7 @@ import type { RestaurantChannelCloseTask } from '@line-crm/shared'
 import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
 import { reservation, tables } from '../booking-kit/test-data'
 import { WALK_IN_NOTE } from '../front-desk/walk-in'
-import { canMarkVisited, canWriteRole, closeGroupKey, groupCloseTasks, openItems, reasonText, summarizeToday, visitState } from './summarize'
+import { canMarkVisited, canWriteRole, closeGroupKey, closeGroupTitle, groupCloseTasks, openItems, reasonText, summarizeToday, visitState } from './summarize'
 import { mergeMediaLinks, toMedia } from './use-store-today'
 
 const today = (hour: number, minute = 0) => { const d = new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')}:00+09:00` }
@@ -128,6 +128,45 @@ describe('枠の無い知らせ（予約・臨時休業から出たもの）', (
     expect(groups[0].items.map((item) => item.channel)).toEqual(['hotpepper', 'tabelog'])
     expect(closeGroupKey({ slotId: null, reservationId: 'r1', startsAt: at })).toBe(`reservation:r1:${at}`)
     expect(reasonText(groups[0])).toBe('LINE・電話で予約が入りました')
+  })
+})
+
+describe('時間帯別の知らせ（満席の時間帯・始まりと終わり）', () => {
+  const at = '2030-05-10T05:00:00.000Z'
+  const windowTask = (id: string, channel: string, endsAt: string | undefined, windowKey?: string): RestaurantChannelCloseTask => ({
+    id, storeId: 's', slotId: null, startsAt: at, channel, status: 'close', reason: 'full', remainingSeats: 0,
+    recipientIds: [], createdAt: at, updatedAt: at, kind: 'window', ...(endsAt ? { endsAt } : {}), ...(windowKey ? { windowKey } : {}),
+  })
+  it('時間帯ごとに媒体をまとめ、始まりと終わりを「14:00〜14:05」と1行で出す', () => {
+    const end = '2030-05-10T05:05:00.000Z'
+    const groups = groupCloseTasks([windowTask('a', 'hotpepper', end, 'inventory:1:2'), windowTask('b', 'tabelog', end, 'inventory:1:2')], [])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].items.map((item) => item.channel)).toEqual(['hotpepper', 'tabelog'])
+    expect(groups[0].endsAt).toBe(end)
+    expect(closeGroupTitle(groups[0])).toBe('5/10（金）14:00〜14:05')
+  })
+  it('同じ始まりで終わりが違う時間帯は1つにまとめない', () => {
+    const groups = groupCloseTasks([
+      windowTask('a', 'hotpepper', '2030-05-10T05:05:00.000Z', 'inventory:1:2'),
+      windowTask('b', 'hotpepper', '2030-05-10T05:30:00.000Z', 'inventory:1:3'),
+      windowTask('c', 'tabelog', '2030-05-10T05:15:00.000Z'),
+    ], [])
+    expect(groups.map(closeGroupTitle).sort()).toEqual(['5/10（金）14:00〜14:05', '5/10（金）14:00〜14:15', '5/10（金）14:00〜14:30'])
+  })
+  it('次の日に終わる時間帯は「翌」を付け、それより先は終わりにも日付を付ける', () => {
+    const group = groupCloseTasks([{ ...windowTask('a', 'hotpepper', '2030-05-10T15:05:00.000Z'), startsAt: '2030-05-10T14:55:00.000Z' }], [])[0]
+    expect(closeGroupTitle(group)).toBe('5/10（金）23:55〜翌00:05')
+    expect(closeGroupTitle({ startsAt: '2030-05-10T14:55:00.000Z', endsAt: '2030-05-12T01:00:00.000Z' })).toBe('5/10（金）23:55〜5/12（日）10:00')
+  })
+  it('終わりの無い古い応答と予約ごとの知らせは、今どおり始まりだけで出してまとめ方も変えない', () => {
+    const old = groupCloseTasks([windowTask('a', 'hotpepper', undefined), windowTask('b', 'tabelog', undefined)], [])
+    expect(old).toHaveLength(1)
+    expect(old[0].endsAt).toBeUndefined()
+    expect(closeGroupTitle(old[0])).toBe('5/10（金）14:00')
+    const reservation = groupCloseTasks([{ ...windowTask('r', 'hotpepper', '2030-05-10T07:00:00.000Z'), kind: 'reservation', reservationId: 'r1', reason: 'limited', remainingSeats: null }], [])
+    expect(reservation[0].endsAt).toBeUndefined()
+    expect(closeGroupTitle(reservation[0])).toBe('5/10（金）14:00')
+    expect(closeGroupKey({ slotId: null, reservationId: 'r1', startsAt: at })).toBe(`reservation:r1:${at}`)
   })
 })
 

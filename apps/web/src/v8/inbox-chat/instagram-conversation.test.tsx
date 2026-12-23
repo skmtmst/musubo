@@ -22,7 +22,7 @@ type Detail = Awaited<ReturnType<typeof api.instagram.conversation>>['data']
 function Harness({ target = chat, role = 'owner', onChanged = () => {}, onRead }: { target?: InstagramInboxConversation | null; role?: string | null; onChanged?: () => void; onRead?: () => void }) {
   const thread = useInstagramThread(target, role, onChanged, onRead)
   return target ? <>
-    <InstagramConversation chat={target} thread={thread} panel={{ open: false, onToggle: () => {} }} onBack={() => {}} />
+    <InstagramConversation chat={target} thread={thread} onBack={() => {}} />
   </> : null
 }
 

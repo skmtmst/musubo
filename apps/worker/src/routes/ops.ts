@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { jstMonthStart as japanMonthStart } from '@line-crm/shared';
 import type { TenantStatus, TenantListRow } from './ops-tenant-types.js';
@@ -112,10 +113,9 @@ ops.get('/api/ops/tenants', async (c) => {
   const binds: unknown[] = [];
   if (status && TENANT_STATUSES.has(status as TenantStatus)) { where.push('t.status = ?'); binds.push(status); }
   if (q) {
-    where.push(`(t.name LIKE ? OR EXISTS (SELECT 1 FROM line_accounts la WHERE la.tenant_id = t.id AND la.name LIKE ?)
-      OR EXISTS (SELECT 1 FROM staff_members sm WHERE sm.tenant_id = t.id AND (sm.email LIKE ? OR sm.name LIKE ?)))`);
-    const like = `%${q}%`;
-    binds.push(like, like, like, like);
+    where.push(`(${containsText('t.name')} OR EXISTS (SELECT 1 FROM line_accounts la WHERE la.tenant_id = t.id AND ${containsText('la.name')})
+      OR EXISTS (SELECT 1 FROM staff_members sm WHERE sm.tenant_id = t.id AND (${containsText('sm.email')} OR ${containsText('sm.name')})))`);
+    binds.push(q, q, q, q);
   }
   const clause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
   const { results } = await dbFor(c.env)

@@ -91,16 +91,21 @@ export type FriendTagSideEffectClaim =
   /** 行が無い。台帳を開けなかったか、376 より前に付いたタグ。 */
   | 'missing';
 
-/** last_error に残す長さの上限。理由の先頭だけで十分で、台帳を太らせない。 */
-const LAST_ERROR_MAX_LENGTH = 500;
+/**
+ * 落ちた理由として台帳とお知らせに出す言葉。例外の文は顧客の本文や接続先を含み得るので残さない。
+ */
+const FAILURE_REASONS: Record<FriendTagSideEffectStep, string> = {
+  mileage: 'マイルの記録の途中でエラーが起きました',
+  scenario_enroll: 'シナリオ登録の途中でエラーが起きました',
+  event_tag_change: 'タグ変化イベントの発火の途中でエラーが起きました',
+};
+
+export function friendTagSideEffectFailureReason(step: FriendTagSideEffectStep): string {
+  return FAILURE_REASONS[step];
+}
 
 const RUN_COLUMNS = `friend_id, tag_id, step_key, assigned_at, status, attempt_count,
               last_error, last_attempt_at, created_at, updated_at`;
-
-function describeError(error: unknown): string {
-  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  return text.length > LAST_ERROR_MAX_LENGTH ? text.slice(0, LAST_ERROR_MAX_LENGTH) : text;
-}
 
 /**
  * 「その工程が、その status から自動で走り直してよい」を SQL で表す断片。
@@ -282,7 +287,7 @@ export async function markFriendTagSideEffectCompleted(
 }
 
 /**
- * 工程が落ちた印。理由を last_error に残す。
+ * 工程が落ちた印。決まった理由を last_error に残す。
  *
  * 呼び出し口は .catch で握り潰していることがあるため、ここに残る行が
  * 「何が走らなかったか」を知る手がかりになる。
@@ -292,7 +297,6 @@ export async function markFriendTagSideEffectFailed(
   friendId: string,
   tagId: string,
   stepKey: FriendTagSideEffectStep,
-  error: unknown,
   assignedAt: string,
 ): Promise<void> {
   const now = jstNow();
@@ -302,7 +306,7 @@ export async function markFriendTagSideEffectFailed(
           SET status = 'failed', last_error = ?, updated_at = ?
         WHERE friend_id = ? AND tag_id = ? AND step_key = ? AND assigned_at = ?`,
     )
-    .bind(describeError(error), now, friendId, tagId, stepKey, assignedAt)
+    .bind(friendTagSideEffectFailureReason(stepKey), now, friendId, tagId, stepKey, assignedAt)
     .run();
 }
 

@@ -13,6 +13,7 @@ import TemplatePicker from '@/components/chats/template-picker'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import Select from '@/components/shared/select'
 
+import InboxPanelGrip, { InboxGripArea } from '@/components/shared/inbox-panel-grip'
 import { ConversationHead } from '@/v8/inbox-chat/public/conversation-head/index'
 import { formatDateTime } from '@/lib/format'
 import Button from '@/components/shared/button'
@@ -608,13 +609,10 @@ export default function EmailThread({
             onChange: (next) => { void updateAssignee(next === 'unassigned' ? null : next) },
           }}
           status={{ value: detail.thread.status, onChange: (next) => void updateStatus(next) }}
-          panel={onOpenCustomerInfo ? {
-            open: customerInfoOpen,
-            onToggle: () => (customerInfoOpen ? onCloseCustomerInfo?.() : onOpenCustomerInfo()),
-          } : undefined}
         />
       )}
 
+      <InboxGripArea>
       <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto bg-canvas-sunken p-4">
         {/*
           PERF-11: 初回は新しい側の100件だけ。もっと古い履歴があるときは
@@ -660,6 +658,8 @@ export default function EmailThread({
         ))}
         <div ref={bottomRef} />
       </div>
+      {onOpenCustomerInfo ? <InboxPanelGrip open={customerInfoOpen} onToggle={() => (customerInfoOpen ? onCloseCustomerInfo?.() : onOpenCustomerInfo())} /> : null}
+      </InboxGripArea>
 
       <div data-inbox-v4="composer" className="sticky bottom-0 border-t border-hairline bg-canvas px-4 py-3">
         {/*

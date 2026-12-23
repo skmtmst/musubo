@@ -228,7 +228,7 @@ async function openStepForm(index: number) {
 
 async function openDeleteScenario() {
   fireEvent.click(screen.getByRole('button', { name: 'このシナリオのその他操作' }))
-  await chooseMenuItem('このシナリオを削除')
+  await chooseMenuItem('このシナリオを削除する')
   return screen.findByRole('alertdialog')
 }
 
@@ -286,7 +286,7 @@ describe('シナリオ全体を削除する確認', () => {
   it('通の削除にも操作先と環境を示す', async () => {
     await render()
     await openRowMenu(1)
-    await chooseMenuItem('この通を削除')
+    await chooseMenuItem('この通を削除する')
     const dialog = screen.getByRole('alertdialog')
     expect(within(dialog).getByText('LINEアカウント')).toBeTruthy()
     expect(within(dialog).getByText('環境')).toBeTruthy()
@@ -299,7 +299,7 @@ describe('シナリオ全体を削除する確認', () => {
     expect(within(stop).getByText('環境')).toBeTruthy()
     fireEvent.click(within(stop).getByRole('button', { name: 'キャンセル' }))
     await openRowMenu(1)
-    await chooseMenuItem('この通を削除')
+    await chooseMenuItem('この通を削除する')
     const step = screen.getByRole('alertdialog')
     expect(within(step).getByText('LINEアカウント')).toBeTruthy()
     expect(within(step).getByText('環境')).toBeTruthy()
@@ -323,7 +323,7 @@ describe('シナリオ全体を削除する確認', () => {
     stubStats(undefined)
     await render()
     fireEvent.click(screen.getByRole('button', { name: 'このシナリオのその他操作' }))
-    await chooseMenuItem('このシナリオを削除')
+    await chooseMenuItem('このシナリオを削除する')
     await waitFor(() => expect(host.textContent).toContain('確認できません'))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(calls.remove).not.toHaveBeenCalled()
@@ -648,6 +648,24 @@ describe('保存・開始のきっかけ・配信の3つの段', () => {
     expect(calls.update).not.toHaveBeenCalled()
   })
 
+  it('一度も始めていないシナリオは「配信を始める」を出す', async () => {
+    stubScenario({ isActive: false, stoppedAt: null, stoppedBy: null })
+    calls.stats.mockResolvedValue(ok({ enrolledTotal: 0, activeNow: 0, completed: 0, paused: 0, steps: [] }))
+    await render()
+    expect(screen.getByRole('button', { name: /配信を始める/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /配信を再開する/ })).toBeNull()
+    expect(screen.getByText('始めると、きっかけが来た人から順に届きます')).toBeTruthy()
+  })
+
+  it('停止履歴があるシナリオは「配信を再開する」を出す', async () => {
+    stubScenario({ isActive: false, stoppedAt: '2026-10-01T12:00:00+09:00', stoppedBy: 'staff-1' })
+    calls.stats.mockResolvedValue(ok({ enrolledTotal: 0, activeNow: 0, completed: 0, paused: 0, steps: [] }))
+    await render()
+    expect(screen.getByRole('button', { name: /配信を再開する/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /配信を始める/ })).toBeNull()
+    expect(screen.getByText('再開すると、止めたところから続きを送ります')).toBeTruthy()
+  })
+
   it('開始のきっかけの段の「設定を変える」で開始条件の窓を開き、保存したら試算を取り直す', async () => {
     await render()
     const before = calls.simulate.mock.calls.length
@@ -664,7 +682,7 @@ describe('保存・開始のきっかけ・配信の3つの段', () => {
     expect(screen.getByRole('menuitem', { name: 'まとめて下見' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'まとめてテストを送る' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'このシナリオを複製' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'このシナリオを削除' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'このシナリオを削除する' })).toBeTruthy()
     await chooseMenuItem('対象を絞る')
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('対象の絞り込み')
@@ -727,7 +745,7 @@ describe('通ごとの数と通の行', () => {
     const menu = await openRowMenu(1)
     const names = within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim() ?? '')
     expect(names).toHaveLength(6)
-    for (const name of ['プレビュー', 'テスト', 'アクション', 'この通を複製', 'この通を削除']) expect(names, name).toContain(name)
+    for (const name of ['プレビュー', 'テスト', 'アクション', 'この通を複製', 'この通を削除する']) expect(names, name).toContain(name)
     expect(names.some((name) => name.startsWith('編集'))).toBe(true)
   })
 
@@ -745,14 +763,13 @@ describe('通ごとの数と通の行', () => {
     expect(host.querySelector('[data-design-node="r6Gzsu"]')).toBeNull()
   })
 
-  it('取れない配信前チェックに数も印も作らず、繋がっていないと書く', async () => {
+  it('配信前チェックに開発中の「まだ繋がっていません・取得口」文言を出さない', async () => {
     await render()
     await act(async () => { fireEvent.click(within(host.querySelector('ol')!).getAllByTitle('この通を編集する')[0]) })
     const summary = screen.getByRole('heading', { name: '設定内容' }).parentElement!
-    const check = within(summary).getByText('配信前チェック').parentElement!
-    expect(check.querySelector('dd')?.textContent).toBe('—')
     expect(summary.textContent).not.toContain('送信枠を超えていません')
-    expect(document.body.textContent).toContain('配信前チェックはまだ繋がっていません。残りの送信枠とテスト送信の記録を返す取得口が接続されると表示されます。')
+    expect(document.body.textContent).not.toContain('まだ繋がっていません')
+    expect(document.body.textContent).not.toContain('取得口が接続されると表示されます')
   })
 })
 

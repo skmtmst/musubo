@@ -9,8 +9,11 @@ export const CROP_SOURCE_MAX_BYTES = 20 * 1024 * 1024
 export const RICH_MENU_MAX_BYTES = 1024 * 1024
 /** 元の画像の幅がこれより小さいと、メニューがぼやけるので受け付けない。 */
 export const CROP_SOURCE_MIN_WIDTH = 800
-/** 枠を縮めすぎて元の数ピクセルを引き伸ばさないための、枠の最小の幅（元の画像のピクセル）。 */
-const CROP_MIN_WIDTH = 200
+/**
+ * 枠の最小の幅（元の画像のピクセル）。元の画像の幅の決まりと同じで、これより狭い範囲は
+ * リッチメニューの幅（2500）へ 3 倍をこえて引き伸ばすことになり、ぼやける。
+ */
+const CROP_MIN_WIDTH = CROP_SOURCE_MIN_WIDTH
 
 export type CropRect = { x: number; y: number; w: number; h: number }
 export type CropCorner = 'nw' | 'ne' | 'sw' | 'se'
@@ -61,6 +64,16 @@ export function sourceImageProblem(size: CropSize): string | null {
     return `この画像は小さすぎます（${size.w}×${size.h}）。リッチメニューの画像は幅 ${CROP_SOURCE_MIN_WIDTH} 以上が必要です。幅 2500 で作るときれいに出ます。`
   }
   return null
+}
+
+/**
+ * 選んだ範囲を使えないときの理由。範囲の幅が元の画像の幅の決まりより狭いと、引き伸ばしすぎて
+ * ぼやけるので使わない。使えるときは null。
+ */
+export function cropStretchProblem(rect: CropRect, dims: { width: number; height: number }): string | null {
+  if (Math.round(rect.w) >= Math.min(CROP_SOURCE_MIN_WIDTH, dims.width)) return null
+  const scale = Math.floor((dims.width / rect.w) * 10) / 10
+  return `使える範囲が ${Math.round(rect.w)}×${Math.round(rect.h)} しかなく、${dims.width}×${dims.height} に約${scale}倍で引き伸ばすことになるため、ぼやけます。横幅 ${CROP_SOURCE_MIN_WIDTH} 以上の範囲がとれる画像を選んでください。`
 }
 
 /** ボタンの区切り（元のメニュー画像のピクセル）を、枠の中の割合（%）にする。 */

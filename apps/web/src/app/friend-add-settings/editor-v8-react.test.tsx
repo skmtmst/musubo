@@ -33,6 +33,8 @@ vi.mock('@/lib/staff-role', async (importOriginal) => {
 
 let root: Root
 let host: HTMLDivElement
+/** 下書きの「この画面で書く」の本文。本文があればシナリオは要らない。 */
+let draftMessageText = 'こんにちは'
 const response = (data: unknown, status = 200) => new Response(
   JSON.stringify(data),
   { status, headers: { 'Content-Type': 'application/json' } },
@@ -60,7 +62,7 @@ function base(url: URL) {
     rule: {
       id: 'test-draft', name: '案内', folderName: null, priority: 1, friendKind: 'first_time',
       isFallback: false, status: 'draft', matchedLast7Days: null, lastTestStatus: null, version: 1,
-      definition: { routeIds: [], scenarioId: null, messageType: 'text', messageText: 'こんにちは',
+      definition: { routeIds: [], scenarioId: null, messageType: 'text', messageText: draftMessageText,
         timing: 'immediate', actions: [], friendCondition: '', activeFrom: '2026-10-01T00:00', activeUntil: '2026-11-30T23:59' },
     },
     options: listData.options,
@@ -83,6 +85,7 @@ async function eventually(check: () => void, timeout = 5000) {
 
 beforeEach(() => {
   navigation.account = 'account-a'
+  draftMessageText = 'こんにちは'
   navigation.query = 'view=new&step=basic'
   vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
   const values = new Map<string, string>()
@@ -121,7 +124,7 @@ test('v8 の作る①は板 wDzkc・手順の輪・設定内容・下の帯が�
   expect(host.textContent).toContain('初回案内を作る')
   expect(host.textContent).toContain('設定内容')
   expect(getPageAction({ name: '下書きを保存' })).toBeTruthy()
-  expect(host.textContent).toContain('次へ：流入リンク')
+  expect(host.textContent).toContain('次へ：友だち追加URL')
   expect(host.textContent).toContain('だれに送るか')
 })
 
@@ -144,25 +147,26 @@ test('名前が空なら保存せず、理由を1回だけ出し、赤い名前�
   expect(host.querySelector('[role="alert"]')).toBeNull()
 })
 
-test('流入リンクが未選択なら次へ進まず、選択欄と理由をつなぎ、最初の選択欄へ移る', async () => {
+test('友だち追加URLが未選択なら次へ進まず、選択欄と理由をつなぎ、最初の選択欄へ移る', async () => {
   navigation.query = 'view=edit&id=test-draft&step=routes'
   document.documentElement.dataset.theme = 'v8'
   await act(async () => root.render(<FriendAddSettingsPage />))
   await eventually(() => expect(host.querySelector('[data-friend-add-routes] input[type="checkbox"]')).toBeTruthy())
-  const search = host.querySelector<HTMLInputElement>('input[aria-label="流入リンクの名前で探す"]')!
+  const search = host.querySelector<HTMLInputElement>('input[aria-label="友だち追加URLの名前で探す"]')!
   const next = ([...host.querySelectorAll('button')].find((button) => button.textContent?.includes('次へ：初回案内')) ?? querySupplementaryPageAction('次へ：初回案内'))!
   await act(async () => next.click())
   const checkbox = host.querySelector<HTMLInputElement>('[data-friend-add-routes] input[type="checkbox"]')!
   await eventually(() => expect(document.activeElement).toBe(checkbox))
   expect(checkbox.getAttribute('aria-invalid')).toBe('true')
-  expect(document.getElementById(checkbox.getAttribute('aria-describedby')!)?.textContent).toBe('対象にする流入リンクを1つ以上選んでください。')
+  expect(document.getElementById(checkbox.getAttribute('aria-describedby')!)?.textContent).toBe('対象にする友だち追加URLを1つ以上選んでください。')
   expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1)
   expect(search.getAttribute('aria-invalid')).toBeNull()
   await act(async () => checkbox.click())
   expect(checkbox.getAttribute('aria-invalid')).toBeNull()
 })
 
-test('シナリオが未選択なら選べる赤い欄へ移り、選ぶと誤りを消す', async () => {
+test('本文が無くシナリオも未選択なら選べる赤い欄へ移り、選ぶと誤りを消す', async () => {
+  draftMessageText = ''
   navigation.query = 'view=edit&id=test-draft&step=message'
   document.documentElement.dataset.theme = 'v8'
   await act(async () => root.render(<FriendAddSettingsPage />))
@@ -185,7 +189,7 @@ test('未入力のまま次へを押しても、名前欄へ移り、保存・�
   document.documentElement.dataset.theme = 'v8'
   await act(async () => root.render(<FriendAddSettingsPage />))
   await eventually(() => expect(host.querySelector('#fa-name')).toBeTruthy())
-  const next = ([...host.querySelectorAll('button')].find((button) => button.textContent?.includes('次へ：流入リンク')) ?? querySupplementaryPageAction('次へ：流入リンク'))!
+  const next = ([...host.querySelectorAll('button')].find((button) => button.textContent?.includes('次へ：友だち追加URL')) ?? querySupplementaryPageAction('次へ：友だち追加URL'))!
   await act(async () => next.click())
   await eventually(() => expect(document.activeElement?.id).toBe('fa-name'))
   expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1)
@@ -267,4 +271,16 @@ test('初回案内の複製は変更と作りかけのフォルダを両方確�
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '初回案内の操作' })) })
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '複製する' })) })
   expect(screen.getByRole('dialog', { name: '保存していない変更があります' }).textContent).toContain('作りかけのフォルダ')
+})
+
+test('手順②ですべての友だち追加を選ぶと、右の設定内容の友だち追加URLもその呼び名になる', async () => {
+  navigation.query = 'view=edit&id=test-draft&step=routes'
+  document.documentElement.dataset.theme = 'v8'
+  await act(async () => root.render(<FriendAddSettingsPage />))
+  await eventually(() => expect(host.querySelector('[data-friend-add-routes] input[type="checkbox"]')).toBeTruthy())
+  const summaryRow = () => [...host.querySelectorAll('[data-part="create-summary"] dt')].find((node) => node.textContent === '友だち追加URL')?.nextElementSibling?.textContent ?? ''
+  expect(summaryRow()).toContain('未選択')
+  await act(async () => fireEvent.click(screen.getByRole('radio', { name: /すべての友だち追加/ })))
+  await eventually(() => expect(summaryRow()).toContain('すべての友だち追加'))
+  expect(summaryRow()).not.toContain('未選択')
 })

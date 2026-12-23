@@ -107,6 +107,20 @@ describe('自動応答の一覧・競合・下書き保存口', () => {
     insertRule(testDb.raw, 'rule-2', '予約変更', 2);
   });
 
+  it('停止中のクーポン応答を本文だけで部分更新しても未完成にはできない', async () => {
+    const complete = JSON.stringify({ assetId: 'coupon-1', description: '特典', startsAt: '2026-01-01', endsAt: '2027-01-01' });
+    testDb.raw.prepare("UPDATE auto_replies SET is_active=0, lifecycle_status='draft', response_type='coupon', response_content=? WHERE id='rule-1'").run(complete);
+    const target = app(testDb.db);
+    const rejected = await target.instance.request('/api/auto-replies/rule-1', request('PUT', {
+      responseContent: JSON.stringify({ assetId: 'coupon-1', assetName: '下書き' }),
+    }), target.bindings);
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toMatchObject({ success: false, error: 'クーポンの内容を入力してください' });
+    expect(testDb.raw.prepare("SELECT response_content FROM auto_replies WHERE id='rule-1'").get()).toEqual({ response_content: complete });
+    const valid = await target.instance.request('/api/auto-replies/rule-1', request('PUT', { responseContent: complete }), target.bindings);
+    expect(valid.status).toBe(200);
+  });
+
   it('通知先が未選択なら下書きを残せるが公開できず、別所属の通知を保存しない',async()=>{
     const target=app(testDb.db);
     const config={notificationRuleId:'',notificationRuleVersion:0,message:'受信箱を確認してください'};

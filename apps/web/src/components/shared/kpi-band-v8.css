@@ -109,7 +109,7 @@ html:root [data-kpi-strip][data-kpi-presentation='band'] [data-kpi-detail-layout
 /* ：補足はマスでなく帯全体で有無を決める。1つでもあれば全マスをそろえる。 */
 html:root [data-kpi-strip][data-kpi-presentation='band']:not(:has([data-kpi-detail-present])) [data-kpi-detail] { display: none; }
 html:root [data-kpi-strip][data-kpi-presentation='band']:has([data-kpi-detail-present]) [data-kpi-detail] { display: flex; min-height: var(--tpl-band-detail-h); }
-html:root [data-list-skeleton] [data-kpi-strip][data-kpi-presentation='band']:not([data-kpi-density='compact']):not(:has([data-kpi-detail-present])) > [data-design-version] { min-height: var(--tpl-list-band-no-detail-h); }
+/* どのカードにも説明の行が無い帯は、説明の行の高さも最低の高さも取らない（数の下の余白は上と同じ）。1枚でも説明があれば上の決まりで全部同じ高さ。 */
 
 /* 帯の寸法は帯が持つ。画面の親から古い詰め方の変数を継承しない。
    明示的にcompactを選んだ段・引き出しは既存の小さい口を保つ。 */

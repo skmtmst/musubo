@@ -1,6 +1,7 @@
 'use client'
 
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
@@ -9,6 +10,9 @@ import { isSaveConflict } from '@/components/shared/save-conflict'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import StatusBadge from '@/components/shared/status-badge'
 import { RowNameLink } from '@/components/shared/table';
+import { ListLeadCell, ListLeadTh, type ListLeadHeadSelection } from '@/components/shared/list-lead'
+import { useListBulk } from '@/components/shared/use-list-bulk'
+import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import { useListUrlValue, writeListUrlParam } from '@/components/shared/list-url-state';
 import { useSamePageUrl } from '@/lib/use-same-page-url';
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton';
@@ -18,7 +22,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Activity, Archive, Copy, CircleCheck, CircleHelp, FilePen, Lock, MessageSquareMore, Pause, Pencil, Plus, Send, UserPlus } from 'lucide-react';
+import { Activity, Archive, Copy, CircleCheck, CircleHelp, FilePen, MessageSquareMore, Pause, Pencil, Plus, Send, UserPlus } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
@@ -84,7 +88,7 @@ const KIND_LABELS: Record<FriendAddRuleKind, string> = {
 /** 未分類の印。サーバでは '__uncategorized' を使う。 */
 const UNFILED = '__uncategorized'
 const READONLY_REASON = 'この操作にはオーナーか管理者の権限が要ります'
-const SINK_NOTE = '基本の追加URL・素のQR・検索など｜いちばん最後に動く・消せない'
+const SINK_NOTE = '基本の追加URL・素のQR・検索など｜いちばん最後に動く・削除できない'
 const ORDER_NOTE = '順番は上から見て、最初に当てはまった1つだけが動きます。行の左のつまみで入れ替えます。'
 const ROUTE_NOTICE = '経路が分かるのは「友だち追加URL」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。'
 
@@ -155,11 +159,11 @@ function statusTone(rule: FriendAddRule) {
   return rule.status === 'published' ? 'active' : 'neutral'
 }
 
-function TableHead() {
+function TableHead({ selection }: { selection: ListLeadHeadSelection }) {
   return (
     <thead>
       <TableHeadRow className={styles.headRow} data-table-layout="columns">
-        <Th className={styles.colOrder}>順</Th>
+        <ListLeadTh ordered selection={selection} />
         <Th className={styles.colName}>設定（対象の友だち追加URL）</Th>
         <Th className={styles.colSend}>最初に送るもの</Th>
         <Th className={styles.colStatus}>状態</Th>
@@ -219,9 +223,10 @@ function FriendAddList() {
   const [folderColor, setFolderColor] = useState<string | null>(FOLDER_SELECT_COLORS[0].value)
   const [editingFolder, setEditingFolder] = useState<FriendAddRuleFolder | null>(null)
   const [folderError, setFolderError] = useState('')
+  const [folderNameError, setFolderNameError] = useState('')
   const [folderBusy, setFolderBusy] = useState(false)
   const depth = useContext(OverlayDepthContext)
-  const closeFolder = () => { setFolderDialogOpen(false); setFolderName(''); setEditingFolder(null) }
+  const closeFolder = () => { setFolderDialogOpen(false); setFolderName(''); setFolderNameError(''); setEditingFolder(null) }
   const folderGuard = useUnsavedGuard({
     dirty: folderDialogOpen && (folderName !== (editingFolder?.name ?? '') || folderColor !== (editingFolder ? (editingFolder.color ?? null) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
     busy: folderDialogOpen && folderBusy,
@@ -379,14 +384,13 @@ function FriendAddList() {
     if (!name) return
     setFolderBusy(true)
     setFolderError('')
+    setFolderNameError('')
     try {
       const response = editingFolder
         ? await api.friendAddRules.updateFolder(selectedAccountId, editingFolder.id, { name, color: folderColor })
         : await api.friendAddRules.createFolder(selectedAccountId, name, folderKey.current, folderColor)
-      if (!response.success) {
-        setFolderError(response.error)
-        return
-      }
+      // 成功でない応答の文は英語や内部の文のことがあるので、そのまま出さず理由の文にする。
+      if (!response.success) throw new Error(response.error)
       if (editingFolder && folder === editingFolder.name) setFolder(name)
       setEditingFolder(null)
       folderKey.current = crypto.randomUUID()
@@ -394,10 +398,15 @@ function FriendAddList() {
       setFolderDialogOpen(false)
       await load()
     } catch (caught) {
-      const fieldFailure = saveErrors.capture(caught)
-
-      { if (!fieldFailure)
-      setFolderError(describeFriendAddFailure(caught, 'フォルダ', 'create').message) }
+      if (saveErrors.capture(caught)) return
+      const failure = describeFolderFailure(caught, 'save')
+      if (failure.kind === 'missing') {
+        setEditingFolder(null)
+        setFolderDialogOpen(false)
+        notifyToast(failure.message, { tone: 'error' })
+      } else if (failure.nameError) setFolderNameError(failure.nameError)
+      else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void load()
     } finally {
       setFolderBusy(false)
     }
@@ -443,6 +452,50 @@ function FriendAddList() {
 
   /* 動かしている間、置き場所を入れ替えて見せ、ほかの行は滑らかに場所を空ける（自動応答と同じ動き）。 */
   const liveOrder = useLiveReorder(regularItems, (rule) => rule.id, dragId)
+
+  /* 一覧の左はしの四角と、まとめて操作（止める・保管する）。いちばん最後の受け皿は選べない。 */
+  const bulk = useListBulk<FriendAddRule>({
+    items: liveOrder.shown,
+    getId: (rule) => rule.id,
+    getName: (rule) => rule.name,
+    noun: '友だち追加時の設定',
+    accountId: selectedAccountId,
+    resetKey: [kind, search, appliedSearch, statusFilter, folder, perPage, page, cursor ?? '', highlightedId ?? ''].join('|'),
+    canEdit,
+    pending: role === null,
+    loading,
+    onChanged: () => { void load() },
+    actions: [
+      {
+        key: 'stop', button: '止める', label: '止める',
+        applies: (rule) => rule.status === 'published',
+        skipReason: '有効ではない設定',
+        note: '止めた設定に当たる人には、次の順の設定（最後は受け皿）が届きます。',
+        run: async (rule) => {
+          if (!selectedAccountId) throw new Error('アカウントを選び直してください')
+          try {
+            const response = await api.friendAddRules.stop(selectedAccountId, rule.id, rule.version)
+            if (!response.success) throw new Error('止められませんでした')
+          } catch (cause) { throw new Error(bulkFailureReason(cause, '止められませんでした')) }
+        },
+      },
+      {
+        key: 'archive', button: '保管する', label: '保管する',
+        applies: (rule) => rule.status !== 'archived',
+        skipReason: 'すでに保管済み',
+        note: '保管した設定は動かなくなります。保管から戻すこともできます。',
+        run: async (rule) => {
+          if (!selectedAccountId) throw new Error('アカウントを選び直してください')
+          if (rule.status === 'archived') throw new Error('すでに保管済みです')
+          const status = rule.status
+          try {
+            const response = await api.friendAddRules.archive(selectedAccountId, rule.id, { version: rule.version, status })
+            if (!response.success) throw new Error('保管できませんでした')
+          } catch (cause) { throw new Error(bulkFailureReason(cause, '保管できませんでした')) }
+        },
+      },
+    ],
+  })
   const bodyRef = useRef<HTMLTableSectionElement>(null)
   useFlipRows(bodyRef, liveOrder.shown.map((rule) => rule.id).join(','))
 
@@ -645,7 +698,7 @@ function FriendAddList() {
   const folderRows = [
     { kind: 'all' as const, id: '', label: 'すべて', count: folderCountsReady ? (data?.total ?? items.length) : null },
     ...folders.map((entry) => ({ kind: entry.key === UNFILED ? 'unfiled' as const : 'folder' as const, id: entry.key, label: entry.name, color: entry.color, count: folderCountsReady ? entry.count : null,
-      onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor((entry.color ?? null)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderDialogOpen(true) } : undefined })),
+      onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor((entry.color ?? null)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderNameError(''); setFolderDialogOpen(true) } : undefined })),
   ]
   const createButton = (
     <PermissionGatedButton allowed={canEdit} variant="primary" href="/friend-add-settings?view=new" className={styles.createButton}>
@@ -690,7 +743,7 @@ function FriendAddList() {
             label={label}
             appearance="box"
             size="row"
-            note={rule.isFallback && canEdit ? 'この設定は消せません（いちばん最後の受け皿）' : undefined}
+            note={rule.isFallback && canEdit ? 'この設定は削除できません（いちばん最後の受け皿）' : undefined}
             items={rowMenuItems(rule).map((item) => ({ ...item, onSelect: () => { setOpenMenuId(null); item.onSelect?.() } }))}
             open={openMenuId === rule.id}
             onOpenChange={(next) => setOpenMenuId(next ? rule.id : null)}
@@ -771,12 +824,12 @@ function FriendAddList() {
         <span className="sr-only" role="status" aria-live="polite">{moveNotice}</span>
         <div className={styles.tableWrap}>
           <DataTable className={styles.table}>
-            <TableHead />
+            <TableHead selection={bulk.pageSelection} />
             <tbody ref={bodyRef}>
               {liveOrder.shown.map((rule, index) => (
                 <Tr
                   key={rule.id}
-                  selected={highlightedId === rule.id}
+                  selected={highlightedId === rule.id || bulk.isSelected(rule.id)}
                   className={styles.row}
                   data-table-layout="columns"
                   data-row-id={rule.id}
@@ -785,24 +838,25 @@ function FriendAddList() {
                   onDragOver={dragId ? (event) => event.preventDefault() : undefined}
                   onDrop={dragId ? () => dropOn(liveOrder.dropTarget(rule.id)) : undefined}
                  href={editHref(rule.id)}>
-                  <Td
-                    className={styles.colOrder}
+                  <ListLeadCell
+                    ordered
+                    selection={bulk.rowSelection(rule)}
                     draggable={canReorder}
                     onDragStart={() => setDragId(rule.id)}
                     onDragEnd={() => setDragId(null)}
                     title={canReorder ? '上下に動かして並び替え' : reorderReason}
-                  >
-                    <span className={styles.orderBox}>
-                      <ReorderHandle
+                    order={{
+                      kind: 'handle',
+                      handle: <ReorderHandle
                         label={rule.name}
                         disabledReason={canReorder ? null : reorderReason ?? READONLY_REASON}
                         onMove={(direction) => keyboardMove(rule.id, direction)}
                       >
-                        <span aria-hidden="true" className={styles.grip}>⠿</span>
-                      </ReorderHandle>
-                      <span className={styles.orderNum}>{rule.priority}</span>
-                    </span>
-                  </Td>
+                        <span aria-hidden="true">⠿</span>
+                      </ReorderHandle>,
+                      number: rule.priority,
+                    }}
+                  />
                   <Td className={styles.colName}>
                     <FolderDotName folder={folderDotOf(rule.folderName)}>
                       <RowNameLink href={editHref(rule.id)} title={rule.name} className={styles.name}><TruncatedText value={String(rule.name ?? '')} /></RowNameLink>
@@ -819,11 +873,11 @@ function FriendAddList() {
               ))}
               {sinkRule ? (
                 <Tr key={sinkRule.id} className={`${styles.row} ${styles.sinkRow}`} data-table-layout="columns" data-row-id={sinkRule.id} href={editHref(sinkRule.id)}>
-                  <Td className={styles.colOrder}>
-                    <span className={styles.orderBox} title="いちばん最後に動く・動かせない">
-                      <Lock size={16} aria-hidden="true" className={styles.lock} />
-                    </span>
-                  </Td>
+                  <ListLeadCell
+                    ordered
+                    selection={{ label: `${sinkRule.name}を選ぶ`, checked: false, onCheckedChange: () => {}, unavailableReason: canEdit ? 'いちばん最後の受け皿は、止めたり保管したりできません' : '閲覧のみのため選べません' }}
+                    order={{ kind: 'locked', reason: 'いちばん最後に動く受け皿なので、動かせません' }}
+                  />
                   <Td className={styles.colName}>
                     <FolderDotName folder={folderDotOf(sinkRule.folderName)}>
                       <RowNameLink href={editHref(sinkRule.id)}  className={styles.name}><TruncatedText value={String(sinkRule.name ?? '')} /></RowNameLink>
@@ -907,18 +961,19 @@ function FriendAddList() {
           reserveCreateSpace={canEdit}
           activeId={folder ?? ''}
           onSelect={(id) => selectFolder(id || null)}
-          onAddFolder={canEdit ? () => { setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setEditingFolder(null); setFolderError(''); setFolderDialogOpen(true) } : undefined}
+          onAddFolder={canEdit ? () => { setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setEditingFolder(null); setFolderError(''); setFolderNameError(''); setFolderDialogOpen(true) } : undefined}
           addFolderLabel="フォルダを追加"
           addFolderDisabled={folderBusy}
           rows={folderRows}
         >
-          <FolderPanelNote>フォルダを消しても、中の設定は未分類に残ります</FolderPanelNote>
+          <FolderPanelNote>フォルダを削除しても、中の設定は未分類に残ります</FolderPanelNote>
         </FolderPanel>
       </>}
       folderNav={{ rows: folderRows, activeId: folder ?? '', onSelect: (id) => selectFolder(id || null), createAction: createButton ?? undefined }}
       toolbar={toolbar}
       pagination={pager}
       overlays={<>
+        {bulk.dialog}
         {/* 受け皿を止められない案内（cFo2p）。 */}
         <ConfirmDialog
           open={fallbackStop}
@@ -975,7 +1030,7 @@ function FriendAddList() {
         </ConfirmDialog>
         <FolderEditorDialog open={folderDialogOpen} title={editingFolder ? 'フォルダを直す' : 'フォルダを追加'}
           description="設定を分けてしまう箱です。"
-          name={folderName} onNameChange={setFolderName} color={folderColor} onColorChange={setFolderColor} maxLength={50}
+          name={folderName} onNameChange={(next) => { setFolderName(next); setFolderNameError('') }} nameError={folderNameError || undefined} color={folderColor} onColorChange={setFolderColor} maxLength={50}
           confirmLabel={editingFolder ? '保存する' : 'フォルダを追加'} busy={folderBusy} error={folderError || undefined}
           onCancel={closeFolder}
           onConfirm={() => createFolder()} />
@@ -983,6 +1038,7 @@ function FriendAddList() {
       </>}
     >
       {listBody}
+      {bulk.bar}
     </ListPage></SaveErrorScope>
   )
 }

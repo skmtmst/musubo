@@ -25,7 +25,14 @@ function adapter(sql: Database.Database): D1Database {
       return bindable(values);
     }, first: async () => sql.prepare(query).get(...args) ?? null,
       all: async () => ({ results: sql.prepare(query).all(...args), success: true }), run: async () => ({ meta: { changes: sql.prepare(query).run(...args).changes } }),
-      execute: () => ({ meta: { changes: sql.prepare(query).run(...args).changes } }) });
+      execute: () => {
+        const statement = sql.prepare(query);
+        if (statement.reader) {
+          const results = statement.all(...args);
+          return { results, meta: { changes: statement.readonly ? 0 : results.length } };
+        }
+        return { results: [], meta: { changes: statement.run(...args).changes } };
+      } });
     return bindable([]);
   };
   return { prepare, batch: async (stmts: any[]) => sql.transaction(() => stmts.map(s => s.execute()))() } as unknown as D1Database;

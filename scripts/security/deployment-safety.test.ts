@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { evaluateDeploymentSafety, inspectDeployment, REQUIRED_SECURITY_SECRETS, type SafetySnapshot, type SafetyConfig } from './deployment-safety.js';
-const vars={DEPLOY_ENV:'production',ADMIN_ORIGIN:'https://admin.musubo.jp',RESTAURANT_TEST_ENABLED:'false'};
+const vars={DEPLOY_ENV:'production',ADMIN_ORIGIN:'https://admin.musubo.jp',RESTAURANT_TEST_ENABLED:'true'};
 function snapshot():SafetySnapshot { return {bindings:[{name:'IMAGES',type:'r2_bucket',bucket_name:'private-fixture'},...Object.entries(vars).map(([name,text])=>({name,type:'plain_text',text})),...REQUIRED_SECURITY_SECRETS.map(name=>({name,type:'secret_text'}))],buckets:[{name:'private-fixture',managed:false,custom:false}]}; }
 const config={vars,r2_buckets:[{binding:'IMAGES',bucket_name:'private-fixture'}]};
 describe('deployment safety fails closed on unsafe candidate and deployed metadata',()=>{
   it('accepts a fully private production configuration',()=>expect(evaluateDeploymentSafety(config,snapshot(),'production')).toEqual([]));
-  it.each(['RESTAURANT_TEST_ENABLED','AUTH_BYPASS','MOCK_EMAIL'])('rejects enabled %s',name=>expect(evaluateDeploymentSafety({...config,vars:{...vars,[name]:'true'}},snapshot(),'production')).toContain(`candidate:test-flag:${name}`));
+  it.each(['BOOKING_STRIPE_TEST_ENABLED','RESTAURANT_TEST_ENABLED_2','XRESTAURANT_TEST_ENABLED','AUTH_BYPASS','MOCK_EMAIL'])('rejects enabled %s',name=>expect(evaluateDeploymentSafety({...config,vars:{...vars,[name]:'true'}},snapshot(),'production')).toContain(`candidate:test-flag:${name}`));
   it.each(['https://evil.example','*','http://admin.musubo.jp','https://admin.musubo.jp.evil.example'])('rejects unsafe CORS %s',origin=>expect(evaluateDeploymentSafety({...config,vars:{...vars,ADMIN_ORIGIN:origin}},snapshot(),'production')).toContain('candidate:ADMIN_ORIGIN'));
   it.each(REQUIRED_SECURITY_SECRETS)('rejects absent or plaintext %s without returning its value',name=>{
     const state=snapshot();state.bindings=state.bindings.filter(b=>b.name!==name);state.bindings.push({name,type:'plain_text',text:'fixture-must-never-appear'});
@@ -86,19 +86,21 @@ describe('本番の実設定と管理画面buildの整合', () => {
       const value = workflow.match(new RegExp(`^\\s*${publicName}: '([^']+)'$`, 'm'))?.[1];
       expect([...workflow.matchAll(new RegExp(`^\\s*${publicName}:`, 'gm'))]).toHaveLength(1);
       expect(value).toBe(c.vars[name]);
-      expect(value).toBe(name === 'GOOGLE_BUSINESS_ENABLED' || environment === 'staging' ? 'true' : 'false');
+      expect(value).toBe('true');
       publicFlags[publicName] = value!;
     }
     expect(workflow).not.toContain('SECURITY_ADMIN_TEST_ENABLED');
     const candidate = { ...c, vars: { ...c.vars, ...publicFlags } };
     expect(evaluateDeploymentSafety(candidate, privateState(c), environment)).toEqual([]);
     if (environment === 'production') {
-      for (const name of ['RESTAURANT_TEST_ENABLED', 'NEXT_PUBLIC_RESTAURANT_TEST_ENABLED']) {
+      // 飲食店の旗だけは本番で認める。ほかの試験用の旗は、候補でも稼働中でも拒否する。
+      for (const name of ['BOOKING_STRIPE_TEST_ENABLED', 'NEXT_PUBLIC_BOOKING_TEST_ENABLED']) {
         expect(evaluateDeploymentSafety({ ...candidate, vars: { ...candidate.vars, [name]: 'true' } }, privateState(c), environment)).toContain(`candidate:test-flag:${name}`);
+        const live = privateState(c);
+        live.bindings.push({ name, type: 'plain_text', text: 'true' });
+        expect(evaluateDeploymentSafety(candidate, live, environment)).toContain(`deployed:test-flag:${name}`);
       }
-      const live = privateState(c);
-      live.bindings.push({ name: 'RESTAURANT_TEST_ENABLED', type: 'plain_text', text: 'true' });
-      expect(evaluateDeploymentSafety(candidate, live, environment)).toContain('deployed:test-flag:RESTAURANT_TEST_ENABLED');
+      expect(evaluateDeploymentSafety({ ...candidate, vars: { ...candidate.vars, NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'false' } }, privateState(c), environment)).toContain('candidate:feature-flag-mismatch:RESTAURANT_TEST_ENABLED');
     }
     expect(evaluateDeploymentSafety({ ...candidate, vars: { ...candidate.vars, NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'false' } }, privateState(c), environment)).toContain('candidate:feature-flag-mismatch:GOOGLE_BUSINESS_ENABLED');
   });
@@ -111,13 +113,13 @@ describe('本番の実設定と管理画面buildの整合', () => {
     expect(r.stderr).toContain('deployment_safety_check_failed');
     expect(r.stdout).not.toContain('"failures":[]');
   }, 30000);
-  it('本番で管理画面の試験旗を有効にしたら、実際のinspectでも拒否する', async () => {
+  it('本番で画面とAPIの飲食店の旗が食い違ったら、実際のinspectでも拒否する', async () => {
     const c = await realConfig('production');
     const bindings = privateState(c).bindings;
     const fake = (async (url: unknown) => Response.json({ success: true, result: String(url).endsWith('/settings') ? { bindings } : String(url).endsWith('/managed') ? { enabled: false } : { domains: [] } })) as typeof fetch;
-    vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'true');
-    expect(await inspectDeployment('apps/worker/wrangler.toml', 'production', 'fixture-token', 'fixture-account', fake)).toContain('candidate:test-flag:NEXT_PUBLIC_RESTAURANT_TEST_ENABLED');
     vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'false');
+    expect(await inspectDeployment('apps/worker/wrangler.toml', 'production', 'fixture-token', 'fixture-account', fake)).toContain('candidate:feature-flag-mismatch:RESTAURANT_TEST_ENABLED');
+    vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'true');
     vi.stubEnv('NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED', 'true');
     expect(await inspectDeployment('apps/worker/wrangler.toml', 'production', 'fixture-token', 'fixture-account', fake)).toEqual([]);
   });

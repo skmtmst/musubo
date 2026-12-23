@@ -49,7 +49,7 @@ import { TextField } from '@/components/shared/text-field'
 import { ApprovalRequestFields } from '@/components/broadcasts/broadcast-approval'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates'
-import { messageTypeLabel } from '@/lib/broadcast-summary'
+import { isAudienceUnselected, messageTypeLabel } from '@/lib/broadcast-summary'
 import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
 import { formatNumber } from '@/lib/format'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
@@ -437,7 +437,7 @@ export default function BroadcastDetail({
                   : scheduledLabel ? `${scheduledLabel} に送る予定` : '未設定（すぐに送る）'
               }
             />
-            <Row label="送り方" value={broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : '今すぐ全員へ一斉送信'} />
+            <Row label="送り方" value={isAudienceUnselected(broadcast) ? '送る相手を選んでから決まります' : broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : '今すぐ全員へ一斉送信'} />
             <Row label="送り手" value={broadcast.sender?.name??'アカウントの名前'} />
             <Row label="メッセージ" value={messageText} />
             <Row label="承認" value={approvalRowText(approvalStatus, approval)} />

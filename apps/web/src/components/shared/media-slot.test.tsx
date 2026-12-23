@@ -106,7 +106,7 @@ it('入った形：画像を出し、［差し替える］［消す］。消す�
   const click = vi.spyOn(inputOf(container), 'click')
   fireEvent.click(screen.getByRole('button', { name: '差し替える' }))
   expect(click).toHaveBeenCalledTimes(1)
-  fireEvent.click(screen.getByRole('button', { name: '消す' }))
+  fireEvent.click(screen.getByRole('button', { name: '削除する' }))
   expect(onChange).toHaveBeenCalledWith(null)
 })
 
@@ -176,7 +176,7 @@ it('ファイルを受け取る口が無いときは、枠を押しても窓を�
 it('外せないもの（removable=false）は［差し替える］だけを出し、［消す］は出さない', () => {
   render(<MediaSlot title="メイン画像を追加" value="https://cdn.example/a.png" removable={false} onFile={() => {}} />)
   expect(screen.getByRole('button', { name: '差し替える' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: '消す' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '削除する' })).toBeNull()
 })
 
 

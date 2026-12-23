@@ -2,11 +2,17 @@ import { formatStartsAtForStore } from '../features/booking/booking-notifier/ind
 import { reservationInstant } from '@line-crm/shared';
 import type { RestaurantBookingContext } from './restaurant-booking-context.js';
 
+/** お客さまは店のLINEの友だちなので、店のLIFFを優先する。店に無いときだけ共通のLIFFを使う。 */
+export async function restaurantLiffBase(db:D1Database,accountId:string,defaultLiffUrl?:string):Promise<string|null>{
+ const account=await db.prepare('SELECT liff_id FROM line_accounts WHERE id=? AND archived_at IS NULL').bind(accountId).first<{liff_id:string|null}>();
+ const base=account?.liff_id?`https://liff.line.me/${encodeURIComponent(account.liff_id)}`:(defaultLiffUrl??'').replace(/\/$/,'');
+ return /^https:\/\//.test(base)?base:null;
+}
+
 /** 招待先の店のLIFFを使い、予約と見送りの入口を同じ場所で組み立てる。 */
-export async function restaurantWaitlistVariables(db:D1Database,accountId:string,waitlistId:string,liffUrl?:string){
- const account=liffUrl?null:await db.prepare('SELECT liff_id FROM line_accounts WHERE id=? AND archived_at IS NULL').bind(accountId).first<{liff_id:string|null}>();
- const base=liffUrl?.replace(/\/$/,'')??(account?.liff_id?`https://liff.line.me/${encodeURIComponent(account.liff_id)}`:'');
- if(!/^https:\/\//.test(base))throw new Error('restaurant_liff_unavailable');
+export async function restaurantWaitlistVariables(db:D1Database,accountId:string,waitlistId:string,defaultLiffUrl?:string){
+ const base=await restaurantLiffBase(db,accountId,defaultLiffUrl);
+ if(!base)throw new Error('restaurant_liff_unavailable');
  const wait=await db.prepare('SELECT hold_expires_at FROM rt_seat_waitlist WHERE id=?').bind(waitlistId).first<{hold_expires_at:string}>();
  return {waitlist_book_url:`${base}/booking?seat_waitlist=${encodeURIComponent(waitlistId)}`,
   waitlist_decline_url:`${base}/booking?seat_waitlist=${encodeURIComponent(waitlistId)}&action=decline`,

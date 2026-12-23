@@ -1,4 +1,6 @@
 'use client'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
+import { BulkRunStopped } from '@/components/shared/bulk-scope'
 import { missingInputsReason } from '@/lib/required-input-reason'
 import PageLoadFrame from '@/components/templates/page-load-frame'
 
@@ -456,6 +458,13 @@ function EditCommonVarV8Inner() {
     }
   }
 
+  /* 予定をまとめて消す流れ。店・共通情報・権限が変わったら残りは消さず、終わった件数と残りを知らせる。 */
+  const clearRunner = useBulkRunner<CommonVarSchedule>({
+    getId: (schedule) => schedule.id,
+    live: canWrite && item ? schedules : [],
+    scope: `${selectedAccountId ?? ''}|${item?.id ?? ''}|${canWrite}`,
+    allowed: canWrite,
+  })
   const clearSchedules = async () => {
     if (!item || !selectedAccountId || !clearScope || clearScope.itemId !== item.id || clearScope.accountId !== selectedAccountId || latestAccountRef.current !== clearScope.accountId || clearScope.window !== clearWindow.current || clearSchedulesBusy || clearSchedulesNeedsReview) return
     if (schedules.length !== clearScope.scheduleIds.length || schedules.some(schedule => !clearScope.scheduleIds.includes(schedule.id))) {
@@ -466,11 +475,14 @@ function EditCommonVarV8Inner() {
     setClearSchedulesBusy(true)
     setClearSchedulesError('')
     try {
-      for (const scheduleId of clearScope.scheduleIds) {
-        if (latestAccountRef.current !== clearScope.accountId || clearWindow.current !== clearScope.window) return
-        const response = await api.commonVars.deleteSchedule(item.id, scheduleId, selectedAccountId)
+      const out = await clearRunner.each(clearScope.scheduleIds, async (schedule) => {
+        if (latestAccountRef.current !== clearScope.accountId || clearWindow.current !== clearScope.window) throw new BulkRunStopped()
+        const response = await api.commonVars.deleteSchedule(item.id, schedule.id, selectedAccountId)
         if (!response.success) throw new Error('schedule_delete_failed')
-      }
+      }, { stopOnFailure: true })
+      if (!out || out.interrupted) return
+      if (out.failed[0]) throw out.failed[0].cause
+      if (out.missing.length > 0) throw new Error('schedule_missing')
       if (latestAccountRef.current !== clearScope.accountId || clearWindow.current !== clearScope.window) return
       setClearSchedulesBusy(false); clearWindow.current = {}
       setClearSchedulesOpen(false)
@@ -481,7 +493,7 @@ function EditCommonVarV8Inner() {
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
-      setClearSchedulesError('消せなかった予定があります。通信を確かめて、もう一度お試しください。') }
+      setClearSchedulesError('削除できなかった予定があります。通信を確かめて、もう一度お試しください。') }
     } finally {
       if (latestAccountRef.current === clearScope.accountId && clearWindow.current === clearScope.window) setClearSchedulesBusy(false)
     }
@@ -959,7 +971,7 @@ function EditCommonVarV8Inner() {
                   : '使っている設定はありません。'}
               </p>
               {deleteImpact.unavailableReferences?.map((reference) => <p key={reference.kind} className={styles.fieldHint}>{reference.kindLabel}：{reference.reason}</p>)}
-              <Field label="消した理由" required><SaveErrorField names={["deleteReason","delete_reason"]}><SharedTextField
+              <Field label="削除した理由" required><SaveErrorField names={["deleteReason","delete_reason"]}><SharedTextField
                   value={deleteReason}
                   onChange={(event) => setDeleteReason(event.target.value)}
                   placeholder="例：店舗情報の変更のため"
@@ -1029,7 +1041,7 @@ function EditCommonVarV8Inner() {
 
       <ConfirmDialog
         open={clearSchedulesOpen && clearScope?.accountId === selectedAccountId && clearScope.window === clearWindow.current}
-        title={schedules.length > 1 ? "更新の予定をすべて消しますか？" : "更新の予定を消しますか？"}
+        title={schedules.length > 1 ? "更新の予定をすべて削除しますか？" : "更新の予定を削除しますか？"}
         description="予定の時刻に値が変わる設定をすべて取り消します。いま入力中の内容はそのまま残ります。"
         confirmLabel="すべて削除する"
         destructive

@@ -480,7 +480,7 @@ export async function archiveSupportMarkAutomationRule(
   const result = await db.prepare(
     `UPDATE automation_definitions SET confirmation_revision = confirmation_revision + 1, status = 'archived', archived_at = ?, updated_at = ?
       WHERE id = ? AND line_account_id = ? AND current_published_version_id =
-        (SELECT id FROM automation_versions WHERE automation_id = ? AND version_number = ?)`,
-  ).bind(now, now, ruleId, scope.lineAccountId, ruleId, expectedVersion).run();
-  return (result.meta?.changes ?? 0) === 1 ? 'archived' : 'conflict';
+        (SELECT id FROM automation_versions WHERE automation_id = ? AND version_number = ?) RETURNING id`,
+  ).bind(now, now, ruleId, scope.lineAccountId, ruleId, expectedVersion).all<{ id: string }>();
+  return result.results.length === 1 ? 'archived' : 'conflict';
 }

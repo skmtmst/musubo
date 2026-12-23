@@ -22,9 +22,10 @@ for (const canEdit of [true, false]) {
         { ...FRIEND_ATTRIBUTES_QA_TAGS[1], isStarred: false },
       ]
       const { container } = render(<TagsTab accountId="account-1" fixture={{ items, groups: [] }} canEdit={canEdit} narrow={narrow} csvOpen={false} onCsvClose={() => {}} />)
-      expect(container.querySelector('thead th')?.textContent).toBe('タグ')
+      expect(container.querySelector('thead th')?.hasAttribute('data-list-lead')).toBe(true)
+      expect(container.querySelector('thead th:not([data-list-lead])')?.textContent).toBe('タグ')
       expect(container.querySelectorAll('tbody tr')).toHaveLength(2)
-      expect(container.querySelectorAll('tbody tr')[0].querySelector('td')?.textContent).toContain(items[0].name)
+      expect(container.querySelectorAll('tbody tr')[0].querySelector('td:not([data-list-lead])')?.textContent).toContain(items[0].name)
       expect(container.querySelector('svg.lucide-star')).toBeNull()
       expect(screen.queryByText('一覧に出す')).toBeNull()
       expect(screen.queryAllByLabelText(/友だち一覧に表示/)).toHaveLength(0)

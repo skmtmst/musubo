@@ -1376,14 +1376,6 @@
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
   {
-    "route": "/inflow-links/edit",
-    "node": "J33xq",
-    "tag": "P",
-    "text": "この経路を編集できません",
-    "px": "15px",
-    "reason": "見出し・名前・プレビュー・指定された強調文字"
-  },
-  {
     "route": "/mileage/score-rules",
     "node": "J33xq",
     "tag": "P",

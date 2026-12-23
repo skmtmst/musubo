@@ -20,6 +20,8 @@ import ListDateTime from '@/components/shared/list-date-time'
 import { RowNameLink } from '@/components/shared/table';
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useBulkRunner } from '@/components/shared/bulk-runner';
+import { useOptionalAccount } from '@/contexts/account-context';
 import { useSearchParams } from 'next/navigation';
 import { ArrowLeft, MessageSquare, Users, Timer, Download, MessageCircle, Pause, Pencil, RotateCcw } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
@@ -167,6 +169,11 @@ export function periodFrom(period: PeriodKey, now: Date): string | null {
 const SAFE_FAILURE_REASONS = new Set(['LINEへの返信を受け付けてもらえませんでした', '返信または一部の処理だけ完了しました', '自動応答を完了できませんでした'])
 const safeFailureReason = (detail: string | null | undefined) => (detail && SAFE_FAILURE_REASONS.has(detail) ? detail : null)
 
+/** まとめて実行し直す途中で、実行し直す権限が無くなった。 */
+class RetryDenied extends Error {}
+/** もう動いている・済んでいる（失敗に数えない）。 */
+class RetryAlreadyHandled extends Error {}
+
 export default function AutoReplyRunsV8() {
   const [logEntry, setLogEntry] = useState<LogEntryFacts | null>(null)
   const router = useRouter()
@@ -195,7 +202,6 @@ export default function AutoReplyRunsV8() {
   const [stopReason, setStopReason] = useState('')
   const [stopping, setStopping] = useState(false)
   const [retryingId, setRetryingId] = useState<string | null>(null)
-  const [retryingAll, setRetryingAll] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [menuId, setMenuId] = useState<string | null>(null)
   const exportCancelledRef = useRef(false)
@@ -351,33 +357,47 @@ export default function AutoReplyRunsV8() {
 
   const items = data?.items ?? []
 
-  /* 「失敗した処理をもう一度」：今のページでやり直せる失敗を順に実行する。 */
+  /*
+   * 「失敗した処理をもう一度」：今のページでやり直せる失敗を、まとめて操作の共通の流れで順に実行する。
+   * 途中でページ・期間・権限が変わったら残りは実行しない。
+   */
+  /* 店を切り替えたら残りは実行しない。 */
+  const storeScope = useOptionalAccount()?.selectedAccountId ?? ''
+  const retryRunner = useBulkRunner<AutoReplyRun>({
+    getId: (item) => item.id,
+    live: canChange ? items.filter((item) => !isDeliveryUnconfirmed(item) && item.canRetry && matchesFilter(item, 'failed')) : [],
+    scope: `${storeScope}|${requestedRuleId}|${page}|${pageSize}|${range.from ?? ''}|${range.to ?? ''}|${canChange}`,
+    allowed: canChange,
+    loading,
+  })
+  const retryingAll = retryRunner.busy
   const retryAllFailed = async () => {
-    if (!canManageRunsNow()) return
-    const targets = items.filter((item) => !isDeliveryUnconfirmed(item) && item.canRetry && matchesFilter(item, 'failed'))
-    if (targets.length === 0 || retryingAll || retryingId !== null) return
-    setRetryingAll(true)
+    if (!canManageRunsNow() || retryRunner.blocked || retryingId !== null) return
+    const ids = retryRunner.targets().map((item) => item.id)
+    if (ids.length === 0) return
     setActionMessage('')
-    let retried = 0
     let denied = false
-    let failed = 0
-    for (const item of targets) {
-      if (!canManageRunsNow()) { denied = true; break }
+    const out = await retryRunner.each(ids, async (item) => {
+      if (denied || !canManageRunsNow()) { denied = true; throw new RetryDenied() }
       try {
         const response = await api.autoReplies.retryRun(item.id)
         if (!response.success) throw new Error(response.error)
-        retried += 1
       } catch (e) {
-        if (e instanceof ApiError && e.status === 403) denied = true
-        if (!(e instanceof ApiError && e.status === 409)) failed += 1
-        /* 409（もう動いている・済み）などは飛ばして次へ。 */
+        if (e instanceof ApiError && e.status === 403) { denied = true; throw new RetryDenied() }
+        /* 409（もう動いている・済み）は失敗に数えず次へ。 */
+        if (e instanceof ApiError && e.status === 409) throw new RetryAlreadyHandled()
+        throw e
       }
-    }
-    setRetryingAll(false)
+    })
+    if (!out || out.interrupted) return
+    const retried = out.succeeded.length
+    /* 途中で権限が無いと断られても、済んだ分は伝えて一覧を読み直す。 */
     if (denied) {
-      setActionMessage(NO_RETRY_PERMISSION)
+      setActionMessage(`${retried > 0 ? `失敗した処理を${retried} 件もう一度実行しました。` : ''}${NO_RETRY_PERMISSION}`)
+      await load()
       return
     }
+    const failed = out.failed.filter(({ cause }) => !(cause instanceof RetryAlreadyHandled)).length
     setActionMessage(
       failed > 0
         ? `${retried > 0 ? `失敗した処理を${retried} 件もう一度実行しました。` : ''}${formatNumber(failed)} 件をもう一度実行できませんでした。時間を置いてお試しください。`

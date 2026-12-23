@@ -1,3 +1,4 @@
+import {noticeQueueJoinSql,noteNoticeQueueScopes,noticeQueueOrderSql} from './notice-queue-cursor.js';
 import { BookingLineDeliveryIncomplete, BookingLineNotSent, bookingLinePlan, deliverBookingLine } from '../features/booking/booking-line-delivery/index.js';
 import { LineApiError } from '@line-crm/line-sdk';
 import { parseRetryAfter } from '../lib/external-call/policy.js';
@@ -121,9 +122,13 @@ export async function processRestaurantConfirmationDeliveries(env: Env['Bindings
       AND (? IS NULL OR json_extract(input_json,'$.snapshot.reservationId')=?) AND (NOT (${guard.sql}) OR ${followupFinishedWithoutWorkSql})`)
       .bind(Date.now(),row.store_id,reservationId??null,reservationId??null,...guard.binds).run();
   }
-  const rows = await db.prepare(`SELECT w.scope_id,w.subject_id,w.input_json FROM workflow_steps w
+  const rows = await db.prepare(`SELECT w.scope_id,w.subject_id,w.input_json,s.id store_id,s.line_account_id FROM workflow_steps w
     JOIN rt_reservations r ON r.id=json_extract(w.input_json,'$.snapshot.reservationId')
-    WHERE r.status='confirmed' AND r.store_id=json_extract(w.input_json,'$.snapshot.storeId')
+    JOIN rt_stores s ON s.id=r.store_id JOIN line_accounts la ON la.id=s.line_account_id
+    JOIN friends f ON f.line_account_id=la.id AND f.line_platform_user_id=r.line_uid
+    ${storeId?'':noticeQueueJoinSql('confirmation','la.id','s.id')}
+    WHERE s.status='active' AND f.is_following=1 AND f.is_hidden=0 AND r.line_uid=json_extract(w.input_json,'$.snapshot.to')
+      AND ${activeTenantLineAccountSql('la.id')} AND r.status='confirmed' AND r.store_id=json_extract(w.input_json,'$.snapshot.storeId')
       AND r.customer_version>=json_extract(w.input_json,'$.snapshot.version')
       AND julianday(r.starts_at)=julianday(json_extract(w.input_json,'$.snapshot.startsAt'))
       AND r.guest_count=json_extract(w.input_json,'$.snapshot.guestCount')
@@ -134,8 +139,9 @@ export async function processRestaurantConfirmationDeliveries(env: Env['Bindings
       AND json_extract(w.input_json,'$.snapshot.route')='standard'
       AND (? IS NULL OR json_extract(w.input_json,'$.snapshot.storeId')=?)
       AND (? IS NULL OR json_extract(w.input_json,'$.snapshot.reservationId')=?)
-      AND (w.next_attempt_at IS NULL OR w.next_attempt_at<=?) ORDER BY w.created_at LIMIT 50`)
-    .bind(storeId ?? null, storeId ?? null, reservationId??null,reservationId??null, Date.now()).all<{ scope_id:string;subject_id: string; input_json: string }>();
+      AND (w.next_attempt_at IS NULL OR w.next_attempt_at<=?) ${noticeQueueOrderSql('s.id',"COALESCE(w.next_attempt_at,0)",'w.subject_id',Boolean(storeId))} LIMIT 50`)
+    .bind(storeId ?? null, storeId ?? null, reservationId??null,reservationId??null, Date.now()).all<{ scope_id:string;subject_id: string; input_json: string;store_id:string;line_account_id:string }>();
+  if(!storeId)await noteNoticeQueueScopes(db,'confirmation',rows.results.map(row=>({accountId:row.line_account_id,scopeId:row.store_id})));
   let sent = 0;
   for (const row of rows.results) {
     let retryAfterAt: number | undefined;
@@ -172,6 +178,12 @@ export async function processRestaurantConfirmationDeliveries(env: Env['Bindings
       });
       sent++;
     } catch (error) {
+      // LINEを呼ぶ前の拒否だけを待機へ回す。送信中・結果不明・成功の記録は変えない。
+      if(error instanceof BookingLineDeliveryIncomplete&&error.beforeSend&&error.kind==='stopped'){
+        await db.prepare(`UPDATE workflow_steps SET next_attempt_at=? WHERE scope_id=? AND subject_id=?
+          AND process_kind='booking_line_delivery' AND step_key='send' AND status='pending'`)
+          .bind(Date.now()+300000,row.scope_id,row.subject_id).run();
+      }
       // 任意の例外文や送信内容は渡さず、共通実行器の固定分類だけを運用ログへ残す。
       const code = error instanceof BookingLineDeliveryIncomplete && error.kind === 'unknown' ? 'restaurant_confirmation.delivery_failed.unknown'
         : error instanceof BookingLineDeliveryIncomplete && error.kind === 'stopped' ? 'restaurant_confirmation.delivery_failed.stopped'

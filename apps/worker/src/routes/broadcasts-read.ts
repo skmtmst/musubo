@@ -314,7 +314,7 @@ export const get__api_broadcasts_id_recipients_9 = async (c: Context<Env, "/api/
     retryableCount,
   };
   const responseItems = page.map((row) => {
-        const view = row.retryable_unsent ? {group:'failed_temporary' as const, label:'未送信（再送できます）', detail:'まだ送っていないため、再送できます', retryable:true} : classifyBroadcastRecipient(row.state, row.error_code);
+        const view = row.error_code==='coupon_not_deliverable' ? classifyBroadcastRecipient(row.state,row.error_code) : row.retryable_unsent ? {group:'failed_temporary' as const, label:'未送信（再送できます）', detail:'まだ送っていないため、再送できます', retryable:true} : classifyBroadcastRecipient(row.state, row.error_code);
         return {
           friendId: row.friend_id,
           displayName: row.display_name || '名前がありません',

@@ -118,7 +118,7 @@ export async function createTrackedLink(
   db: D1Database,
   input: CreateTrackedLinkInput,
 ): Promise<TrackedLink> {
-  const id = crypto.randomUUID();
+  let id = crypto.randomUUID();
   const now = jstNow();
 
   // Retry on the (astronomically unlikely) short-code UNIQUE collision.
@@ -126,10 +126,11 @@ export async function createTrackedLink(
   for (let attempt = 1; ; attempt++) {
     const shortCode = generateShortCode();
     try {
-      await db
+      const saved = await db
         .prepare(
           `INSERT INTO tracked_links (id, name, original_url, tag_id, scenario_id, intro_template_id, reward_template_id, line_account_id, short_code, dedup_key, template_id, is_active, click_count, og_title, og_description, og_image_url, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)`,
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?
+           WHERE NOT EXISTS (SELECT 1 FROM entry_route_slugs WHERE slug=?)`,
         )
         .bind(
           id,
@@ -148,8 +149,14 @@ export async function createTrackedLink(
           input.ogImageUrl ?? null,
           now,
           now,
+          id,
         )
         .run();
+      if (saved.meta.changes !== 1) {
+        if (attempt >= MAX_ATTEMPTS) throw new Error('ENTRY_ROUTE_SLUG_TAKEN');
+        id = crypto.randomUUID();
+        continue;
+      }
       break;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

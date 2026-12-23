@@ -726,6 +726,7 @@ export async function getScenarioRuns(
       // なぜ止まっているか（432）。画面はこれで「再開」と「失敗を再送」を
       // 出し分ける。止まっていない行・列より前の行は null。
       pauseReason: row.pause_reason ?? null,
+      ...(row.pause_reason==='coupon_not_deliverable'?{failureReason:'クーポンを公開してから失敗した配信を再送してください'}:{}),
       updatedAt: row.updated_at,
     })),
     pagination: {
@@ -798,6 +799,7 @@ export type ScenarioFriendPlan = {
     startedAt: string;
     nextDeliveryAt: string | null;
     pauseReason: string | null;
+    failureReason?: string;
   } | null;
   /**
    * 予定のもとになった通の定義。
@@ -1059,7 +1061,7 @@ export async function simulateFriendPlan(
       // 余計な読みをせず、全ての通を未確定で返す（形だけは見える）。
       halt = reasons[0] ?? 'いまは配信できないため、予定は未確定です';
     } else if (inFlight && subscription!.status === 'paused') {
-      halt = subscription!.pause_reason === 'delivery_failed'
+      halt = subscription!.pause_reason === 'coupon_not_deliverable' ? 'クーポンを公開してから失敗した配信を再送してください' : subscription!.pause_reason === 'delivery_failed'
         ? '配信失敗で止まっています。再開・再送されるまで以降の予定は未確定です'
         : '一時停止中です。再開されるまで以降の予定は未確定です';
     } else if (inFlight && subscription!.status === 'delivering') {
@@ -1298,6 +1300,7 @@ export async function simulateFriendPlan(
             startedAt: subscription.started_at,
             nextDeliveryAt: subscription.next_delivery_at ?? null,
             pauseReason: subscription.pause_reason ?? null,
+            ...(subscription.pause_reason==='coupon_not_deliverable'?{failureReason:'クーポンを公開してから失敗した配信を再送してください'}:{}),
           },
     basis,
     start: { state: blocked ? 'blocked' : 'ok', reasons },

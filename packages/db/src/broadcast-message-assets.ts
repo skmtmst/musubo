@@ -118,7 +118,7 @@ export async function listBroadcastMessageAssets(
   db: D1Database,
   lineAccountId?: string,
   kind?: BroadcastMessageAssetKind,
-  filter?: { folderId?: string | null; status?: BroadcastMessageAssetStatus },
+  filter?: { folderId?: string | null; status?: BroadcastMessageAssetStatus; deliverable?: boolean },
 ) {
   const clauses: string[] = [];
   const bindings: unknown[] = [];
@@ -130,6 +130,7 @@ export async function listBroadcastMessageAssets(
     clauses.push('kind = ?');
     bindings.push(kind);
   }
+  if (filter?.deliverable) clauses.push("(kind <> 'coupon' OR published_version >= 1)");
   if (filter?.folderId !== undefined) {
     if (filter.folderId === null) clauses.push('folder_id IS NULL');
     else {
@@ -292,7 +293,7 @@ function fingerprintPayload(payloadJson: string): string {
 export async function publishBroadcastMessageAsset(
   db: D1Database,
   id: string,
-  options: { expectedVersion: number; expectedDraftRevision: number; idempotencyKey: string; createdByStaffId?: string | null },
+  options: { expectedVersion: number; expectedDraftRevision: number; idempotencyKey: string; createdByStaffId?: string | null; validateDraft?: (payloadJson: string) => void },
 ): Promise<AssetPublishResult> {
   const current = await getBroadcastMessageAsset(db, id);
   if (!current) throw new Error('ASSET_NOT_FOUND');
@@ -321,6 +322,9 @@ export async function publishBroadcastMessageAsset(
 
   if (Number(current.published_version) !== options.expectedVersion) throw new Error('ASSET_VERSION_CONFLICT');
   if (Number(current.draft_revision ?? 0) !== options.expectedDraftRevision) throw new Error('ASSET_DRAFT_CONFLICT');
+
+  // 再送は当時の結果を返し、新しい公開だけをCASで確定する本文で検査する。
+  options.validateDraft?.(draftPayload);
 
   const hasDraft = hasAssetDraft(current);
   const nextVersion = Number(current.published_version) + 1;

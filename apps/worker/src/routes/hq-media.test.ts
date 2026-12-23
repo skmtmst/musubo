@@ -162,7 +162,7 @@ describe('store materialization',()=>{
     const mapped = await resolveHqBroadcastMaterials(sql.db,'tenant','a',richInput);
     expect(mapped.messageBubbles![0].content.baseUrl).toContain('/images/media/a/hq/');
     expect(buildMessages(parseBroadcastMessageParts(mapped))).toMatchObject([{type:'imagemap',video:{originalContentUrl:expect.stringContaining('/images/media/a/hq/')}}]);
-    expect((await request(`/media?r2Key=${encodeURIComponent(media.r2Key)}`,'DELETE')).status).toBe(409);
+    expect((await request(`/media?r2Key=${encodeURIComponent(media.r2Key)}`,'DELETE')).status).toBe(200);expect(objects.has(media.r2Key)).toBe(true);
     expect((await request(`/${id}/distribute`,'POST',{preflightId:p.body.data.preflightId,resolutions})).body.data.stores.map((s:any)=>s.status)).toEqual(['succeeded','succeeded']);
   });
   test('MP4 metadata corruption cannot force an unbounded range allocation',async()=>{

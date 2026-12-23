@@ -28,11 +28,11 @@ it('設定の要約を設定の確認の1か所に集約し、手順バー下や
  expect(view.container.querySelector('[data-part="create-summary"]')).toBeNull()
  const confirmCard=screen.getByLabelText('設定の確認')
  expect(confirmCard.textContent).toContain('状態：停止中 → 有効にする')
- for (const label of ['名前・フォルダ','だれに','流入リンク','最初に送るもの','あわせて行うこと','順番']) {
+ for (const label of ['名前・フォルダ','だれに','友だち追加URL','最初に送るもの','あわせて行うこと','順番']) {
   expect(within(confirmCard).getByText(label)).toBeTruthy()
  }
  expect(within(confirmCard).getAllByRole('link',{name:'変更する'})).toHaveLength(6)
- for (const stepLabel of ['基本設定に戻る','流入リンクに戻る','初回案内に戻る','あわせて行うことに戻る']) {
+ for (const stepLabel of ['基本設定に戻る','友だち追加URLに戻る','初回案内に戻る','あわせて行うことに戻る']) {
   expect(screen.getByRole('button',{name:stepLabel})).toBeTruthy()
  }
  expect(screen.getByRole('region',{name:'LINEでの見え方'})).toBeTruthy()

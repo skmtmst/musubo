@@ -106,7 +106,7 @@ describe('通知ステップの差し込みボタンと見本', () => {
   it('差し込みは押せるボタンで表示だけの札を出さない', async () => {
     const { container } = render(<ReminderEditV8 stage="messages" reminderId="r-1" />)
     await waitFor(() => expect(container.querySelector('[role="textbox"][contenteditable]')).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
     const nameButton = await screen.findByRole('button', { name: '名前を差し込む' })
     expect(nameButton.tagName).toBe('BUTTON')
     // 表示だけの札 (Pill) は差し込み欄に出さない。
@@ -124,7 +124,7 @@ describe('通知ステップの差し込みボタンと見本', () => {
     range.collapse(false)
     window.getSelection()!.removeAllRanges()
     window.getSelection()!.addRange(range)
-    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
     fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
     await waitFor(() => expect(area.value).toContain('{{name}}さん、こんにちは{{name}}'))
     // 保存する本文は差し込みのまま、現在のLINEプレビューで見本値を確認する。

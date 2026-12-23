@@ -457,6 +457,8 @@ describe('一括配信を作る（BBRDb：店の一斉配信と同じ5段＋送�
     await waitFor(() => expect(hq.create).toHaveBeenCalled())
     const input = hq.create.mock.calls[0][0]
     expect(JSON.parse(input.messageBubblesJson)).toEqual([expect.objectContaining({ type: 'coupon', content: expect.objectContaining({ assetId: 'as-1', assetName: '冬の10%オフ' }) })])
+    // 下書き・未公開のクーポンは候補に出さない（公開した版だけを読む）。
+    expect(assets).toHaveBeenCalledWith(expect.objectContaining({ deliverable: true }))
     expect(input.messageType).not.toBe('text')
   })
 
@@ -1149,4 +1151,23 @@ it('C04 基本設定の副題・配信名字数を示し、配信方法の印を
   const method = screen.getByRole('group', { name: '配信方法' })
   expect(method.querySelectorAll('svg')).toHaveLength(0)
   expect(screen.getByText(/7\/60文字/)).toBeTruthy()
+})
+
+it('失敗した店へまとめてやり直す途中で権限が無くなったら、残りの店へは送らない', async () => {
+ params.value=new URLSearchParams('id=run-retry-role-lost')
+ const target=(id:string)=>({...check(id,id==='a1'?'銀座店':'名古屋店',10),status:'failed',totalCount:0,successCount:0,version:5,retryableCount:5,stopped:false,broadcastId:'b-'+id})
+ hq.get.mockResolvedValue({data:{id:'run-retry-role-lost',title:'結果の確認',status:'completed',version:4,scheduledAt:null,targets:[target('a1'),target('a3')]}})
+ hq.retryPreview.mockImplementation(async (_id:string,accountId:string)=>({success:true,data:{count:5,token:'token-'+accountId}}))
+ let release:(value:unknown)=>void=()=>{}
+ hq.retry.mockReset().mockImplementationOnce(()=>new Promise(resolve=>{release=resolve})).mockResolvedValue({data:{}})
+ const view=render(<HqBroadcastDetail />);fireEvent.click(await screen.findByRole('button',{name:/失敗した店にやり直す/}))
+ const dialog=await screen.findByRole('dialog',{name:'失敗した店にやり直します'})
+ fireEvent.click(within(dialog).getByRole('button',{name:'やり直す'}))
+ await waitFor(()=>expect(hq.retry).toHaveBeenCalledTimes(1))
+ role.value='viewer'
+ view.rerender(<HqBroadcastDetail />)
+ await act(async()=>{release({data:{}})})
+ await act(async()=>{})
+ expect(hq.retry).toHaveBeenCalledTimes(1)
+ expect(hq.retry).not.toHaveBeenCalledWith('run-retry-role-lost','a3',5,expect.anything())
 })

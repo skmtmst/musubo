@@ -7,8 +7,9 @@
  * 409 は「同じ名前がある」。見た目だけ共通の窓（Dialog）にした。
  */
 import { useContext, useEffect, useId, useRef, useState } from 'react'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 import type { EntryRouteGenre } from '@line-crm/shared'
-import { api, ApiError } from '@/lib/api'
+import { api } from '@/lib/api'
 import Dialog from '@/components/shared/dialog'
 import { notifySaved } from '@/components/shared/toast'
 import { Field } from '@/components/shared/form-controls'
@@ -55,11 +56,8 @@ export default function GenreDialog({
         ? await api.entryRouteGenres.update(genre.id, normalized)
         : await api.entryRouteGenres.create(normalized)
       if (!currentScope.current.mounted || currentScope.current.scope !== scope) return
-      if (!response.success) {
-        setSubmitting(false)
-        setError(response.error || 'フォルダを保存できませんでした。時間をおいて、もう一度お試しください。')
-        return
-      }
+      // 成功でない応答の文は英語や内部の文のことがあるので、そのまま出さず理由の文にする。
+      if (!response.success) throw new Error(response.error)
       guard.disarm()
       notifySaved(genre ? 'フォルダ名を変更しました。' : 'フォルダを作りました。')
       onSaved(response.data, genre?.name ?? null)
@@ -67,12 +65,12 @@ export default function GenreDialog({
       if (!currentScope.current.mounted || currentScope.current.scope !== scope) return
       const fieldFailure = saveErrors.capture(err)
       setSubmitting(false)
-      if (err instanceof ApiError && err.status === 409) {
-        { if (!fieldFailure)
-        setNameError('同じ名前のフォルダが既にあります。') }
+      if (fieldFailure) return
+      const failure = describeFolderFailure(err, 'save')
+      if (failure.nameError) {
+        setNameError(failure.nameError)
         focusField(inputId)
-      } else { if (!fieldFailure) setError('フォルダを保存できませんでした。時間をおいて、もう一度お試しください。')
-    }
+      } else setError(failure.message)
   }
   }
 
@@ -81,7 +79,7 @@ export default function GenreDialog({
     <Dialog contentLayout="form"
       open
       title={genre ? 'フォルダ名を変更' : 'フォルダを追加'}
-      description="協力会社名や媒体のまとまりなど、友だち追加URLをまとめる名前を入れてください。消しても、中の経路は未分類に残ります。"
+      description="協力会社名や媒体のまとまりなど、友だち追加URLをまとめる名前を入れてください。削除しても、中の経路は未分類に残ります。"
       busy={submitting}
       initialFocusId={nameError ? inputId : undefined}
       error={error || undefined}
@@ -89,7 +87,7 @@ export default function GenreDialog({
       onCancel={onClose}
       onConfirm={() => save()}
     >
-      <Field label="フォルダ名" htmlFor={inputId} error={nameError}>
+      <Field label="フォルダ名" htmlFor={inputId} error={nameError} required>
       <SaveErrorField names={["name"]}>
       <TextField
         id={inputId}

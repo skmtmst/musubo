@@ -14,6 +14,19 @@ const card = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('素材の保存時の形', () => {
+  it('クーポン下書きの未入力を許しても公開や送信の検査は緩めない', () => {
+    const incomplete = {
+      assetId: 'coupon-1', description: '', startsAt: '', endsAt: '',
+      couponType: 'discount', discount: { mode: 'amount', amountYen: null },
+    };
+    expect(validateAssetPayload('coupon', incomplete, { couponDraft: true })).toBeNull();
+    expect(validateAssetPayload('coupon', incomplete)).toContain('クーポンの内容');
+    expect(convertBroadcastAsset('coupon', '下書き', incomplete).ok).toBe(false);
+    const complete = { ...incomplete, description: '特典', startsAt: '2026-01-01', endsAt: '2027-01-01',
+      discount: { mode: 'amount', amountYen: 500 } };
+    expect(validateAssetPayload('coupon', complete)).toBeNull();
+    expect(convertBroadcastAsset('coupon', '公開', complete).ok).toBe(true);
+  });
   it('10枚まで保てる', () => {
     const cards = Array.from({ length: 10 }, (_, i) => card({ title: `パネル${i + 1}` }));
     expect(validateAssetPayload('card_message', { cards })).toBeNull();

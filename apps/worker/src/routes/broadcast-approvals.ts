@@ -5,7 +5,8 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
 import { getBroadcastById, createNotification, type Broadcast } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
-import { BROADCAST_APPROVE_KEY, BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
+import { BROADCAST_APPROVE_KEY, BROADCAST_DEFINITION_PUBLISH_KEY, type SegmentCondition } from '@line-crm/shared';
+import { rejectIfConditionInvalid } from './broadcasts-definition.js';
 import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { requireRole } from '../middleware/role-guard.js';
@@ -203,6 +204,27 @@ broadcastApprovals.post('/api/broadcasts/:id/approval-request', inputJsonBoundar
   }
   if (broadcast.status !== 'draft' && broadcast.status !== 'scheduled') {
     return inputError(c, { success: false, error: '下書き・予約の配信だけ承認を依頼できます' }, 400, []);
+  }
+  if (broadcast.target_type === 'segment') {
+    let parsedConditions: SegmentCondition | null = null;
+    try {
+      parsedConditions = broadcast.segment_conditions
+        ? (JSON.parse(broadcast.segment_conditions) as SegmentCondition)
+        : null;
+    } catch {
+      parsedConditions = null;
+    }
+    if (!parsedConditions || !Array.isArray(parsedConditions.rules)) {
+      return inputError(c, { success: false, error: 'この配信には絞り込み条件が入っていません' }, 400, []);
+    }
+    const conditionError = await rejectIfConditionInvalid(
+      c,
+      parsedConditions,
+      broadcast.line_account_id ?? null,
+      ['segmentConditions'],
+      { existingConditions: [parsedConditions] },
+    );
+    if (conditionError) return conditionError;
   }
   const gate = await evaluateApprovalGate(c.env.DB, broadcast);
   if (!gate.required) {

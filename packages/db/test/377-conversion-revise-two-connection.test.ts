@@ -66,7 +66,12 @@ function asWriteD1(sqlite: DatabaseType.Database): D1Database {
     const statement = {
       bind(...next: unknown[]) { params = next; return statement; },
       runSync() {
-        const info = sqlite.prepare(query).run(...params);
+        const prepared = sqlite.prepare(query);
+        if (prepared.reader) {
+          const results = prepared.all(...params);
+          return { success: true, meta: { changes: prepared.readonly ? 0 : results.length }, results } as unknown as D1Result<unknown>;
+        }
+        const info = prepared.run(...params);
         return { success: true, meta: { changes: info.changes }, results: [] } as unknown as D1Result<unknown>;
       },
       async run<T>() { return statement.runSync() as T; },

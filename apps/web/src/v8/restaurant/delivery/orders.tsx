@@ -48,6 +48,7 @@ import {
 } from './format'
 import styles from './delivery.module.css'
 import { intakeActionReason } from './intake-access'
+import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 
 const CONNECTION_LABELS: Record<DeliveryConnectionStatus, string> = {
   connected: '接続済み',
@@ -630,7 +631,7 @@ export default function OrdersBoard({
 
       {/* 閲覧のみの人は選べないので、まとめての帯は出さない。選んだ数の帯は共通の一括バー。 */}
       {canManage ? (
-        <BulkBar count={checkedCount} unit="件" onClear={() => onToggleSelectAll(false)}>
+        <BulkBar runner={moneyDeferredRunner('delivery-accept')} count={checkedCount} unit="件" onClear={() => onToggleSelectAll(false)}>
           <Button variant="primary" busy={bulkBusy} busyLabel="受付中…" disabled={bulkBusy} onClick={onBulkAccept}>
             まとめて受け付ける
           </Button>

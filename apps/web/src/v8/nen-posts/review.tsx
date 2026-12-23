@@ -48,6 +48,8 @@ import { safePhotoSrc } from './src';
 import MediaThumbnail from '@/components/shared/media-thumbnail';
 import { formatPhotoReceivedAt } from './time';
 import PhotoSafetyQueue from './safety-queue';
+import { useBulkRunner } from '@/components/shared/bulk-runner'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON } from '@/components/shared/bulk-scope'
 
 /** 確認を閉じた後やアカウント・権限が変わった後の確定を無効にする。 */
 function usePhotoConfirmWindow(accountId: string | null, canEdit: boolean) {
@@ -509,7 +511,17 @@ export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId:
   const bulkLive = useRef({ accountId, signature: bulkSignature, canEdit })
   bulkLive.current = { accountId, signature: bulkSignature, canEdit }
   const renderedBulkTicket = bulkTicket.current
-  const validBulkTicket = (kind: 'approve' | 'return') => Boolean(renderedBulkTicket && bulkTicket.current === renderedBulkTicket && renderedBulkTicket.kind === kind && renderedBulkTicket.scope === bulkScope.current && renderedBulkTicket.signature === bulkLive.current.signature && bulkLive.current.canEdit && !bulkBusy.current)
+  /* 窓の印（開いた操作・店・権限）が今も同じか。対象の写真と版は、押す直前に共通の実行の仕組みで照らす。 */
+  const validBulkTicket = (kind: 'approve' | 'return') => Boolean(renderedBulkTicket && bulkTicket.current === renderedBulkTicket && renderedBulkTicket.kind === kind && renderedBulkTicket.scope === bulkScope.current && bulkLive.current.canEdit && !bulkBusy.current)
+  /* まとめての審査は共通の実行の仕組みを通す。候補は今見えていて選ばれている審査待ちの写真。 */
+  const bulkRunner = useBulkRunner<(typeof selectedPendingPhotos)[number]>({
+    getId: photo => text(photo.id),
+    live: canEdit ? selectedPendingPhotos : [],
+    scope: `${accountId ?? ''}|${canEdit}`,
+    allowed: canEdit,
+    loading: loadedAccountId !== accountId,
+  })
+  const [bulkChanged, setBulkChanged] = useState('')
   useEffect(() => () => { bulkTicket.current = null }, [])
   const selectedPhotosAreLowRisk = selectedPendingPhotos.length > 0
     && selectedPendingPhotos.every((photo) => ['safe', 'none', 'low'].includes(text(photo.latest_risk_flag)))
@@ -524,7 +536,16 @@ export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId:
     decision: 'approve' | 'return',
     rejection?: { reasonCode: ReviewReasonCode; reasonNote: string },
   ) => {
-    if (!accountId || loadedAccountId !== accountId || selectedPendingPhotos.length === 0 || bulkBusy.current) return
+    if (!accountId || loadedAccountId !== accountId || selectedPendingPhotos.length === 0 || bulkBusy.current || bulkRunner.blocked) return
+    /* 押す直前に、窓を開いた時の写真と版が、今も選ばれている審査待ちの写真と同じかを照らす。違えば送らずに確かめ直してもらう。 */
+    const fixed = JSON.parse(bulkTicket.current?.signature ?? '[]') as Array<[string, number]>
+    const check = bulkRunner.verify(fixed.map(([id]) => id), { versions: new Map(fixed.map(([id, version]) => [id, String(version)])), versionOf: photo => String(reviewVersionOf(photo)) })
+    if (!check.same) {
+      if (bulkTicket.current) bulkTicket.current = { ...bulkTicket.current, signature: bulkSignature }
+      setBulkChanged(check.ids.length ? BULK_CHANGED_NOTICE : `選んだ写真は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+      return
+    }
+    setBulkChanged('')
     const targetKeys = selectedPendingPhotos.map((photo) => `${accountId}:review:${text(photo.id)}`)
     if (targetKeys.some((key) => inFlightPhotoWritesRef.current.has(key))) return
     for (const key of targetKeys) inFlightPhotoWritesRef.current.add(key)
@@ -532,20 +553,26 @@ export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId:
     const generation = accountGeneration.current
     setBulkReviewing(true)
     try {
-      const response = await api.nenMembers.bulkReviewPhotos({
-        lineAccountId: accountId,
-        decisions: selectedPendingPhotos.map((photo) => ({
-          photoId: text(photo.id),
-          decision,
-          expectedVersion: reviewVersionOf(photo),
-          reasonCode: rejection?.reasonCode ?? null,
-          reasonNote: rejection?.reasonNote || null,
-        })),
-      }, crypto.randomUUID())
-      if (generation !== accountGeneration.current) return
-      if (!response.success) throw new Error(response.error)
-      const data = response.data as Partial<PhotoBulkReviewResult>
-      const count = typeof data.updatedCount === 'number' ? data.updatedCount : selectedPendingPhotos.length
+      const received: { data?: unknown } = {}
+      const out = await bulkRunner.batch(check.ids, async (rows) => {
+        const sent = await api.nenMembers.bulkReviewPhotos({
+          lineAccountId: accountId,
+          decisions: rows.map((photo) => ({
+            photoId: text(photo.id),
+            decision,
+            expectedVersion: reviewVersionOf(photo),
+            reasonCode: rejection?.reasonCode ?? null,
+            reasonNote: rejection?.reasonNote || null,
+          })),
+        }, crypto.randomUUID())
+        if (!sent.success) throw new Error(sent.error)
+        received.data = sent.data
+      })
+      if (generation !== accountGeneration.current || !out || out.interrupted) return
+      if (out.failed.length > 0) throw out.failed[0].cause
+      if (out.succeeded.length === 0) { setBulkChanged(`選んだ写真は${BULK_MISSING_REASON}。閉じて選び直してください。`); return }
+      const data = (received.data ?? {}) as Partial<PhotoBulkReviewResult>
+      const count = typeof data.updatedCount === 'number' ? data.updatedCount : out.succeeded.length
       const names = new Map(selectedPendingPhotos.map((photo) => [text(photo.id), photoPetDisplayName(photo.pet_name, { callName: photo.pet_call_name, gender: photo.pet_gender })]))
       const failed = Array.isArray(data.notificationFailures) ? data.notificationFailures : []
       const failedPhotos = failed.map((item) => {
@@ -708,7 +735,7 @@ export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId:
             />
           ) : null}
 
-          <Dialog open={bulkApproveOpen} title={`${formatNumber(selectedPendingPhotos.length)}枚をまとめて採用`} description="選択した写真の件数、マイル、公開範囲を確認してください。" busy={bulkReviewing} confirmLabel="まとめて採用" cancelLabel="審査へ戻る" onCancel={() => { bulkTicket.current = null; setBulkApproveOpen(false) }} onConfirm={() => validBulkTicket('approve') ? bulkReview('approve') : undefined}>
+          <Dialog open={bulkApproveOpen} title={`${formatNumber(selectedPendingPhotos.length)}枚をまとめて採用`} description="選択した写真の件数、マイル、公開範囲を確認してください。" busy={bulkReviewing} error={bulkChanged || undefined} confirmLabel="まとめて採用" cancelLabel="審査へ戻る" onCancel={() => { bulkTicket.current = null; setBulkChanged(''); setBulkApproveOpen(false) }} onConfirm={() => validBulkTicket('approve') ? bulkReview('approve') : undefined}>
             <OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />
             <dl className={styles.bulkSummary}>
               <div><dt>写真</dt><dd>{formatNumber(selectedPendingPhotos.length)}枚</dd></div>
@@ -717,7 +744,7 @@ export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId:
             </dl>
             <p className={styles.railNote}>写真を採用しても自動公開しません。本人の公開同意を確認したあと、公式サイト掲載画面で公開先を選びます。</p>
           </Dialog>
-          <Dialog open={bulkReturnOpen} title={`${formatNumber(selectedPendingPhotos.length)} 枚をまとめて見送り`} description="選んだ理由と補足は、選択した写真すべてに記録され、投稿者へLINEで届きます。" tone="destructive" busy={bulkReviewing} error={reasonError} confirmLabel="この理由でまとめて見送り" cancelLabel="審査へ戻る" onCancel={() => { bulkTicket.current = null; setBulkReturnOpen(false); setReasonError(''); setReasonFieldError('') }} onConfirm={() => {
+          <Dialog open={bulkReturnOpen} title={`${formatNumber(selectedPendingPhotos.length)} 枚をまとめて見送り`} description="選んだ理由と補足は、選択した写真すべてに記録され、投稿者へLINEで届きます。" tone="destructive" busy={bulkReviewing} error={bulkChanged || reasonError} confirmLabel="この理由でまとめて見送り" cancelLabel="審査へ戻る" onCancel={() => { bulkTicket.current = null; setBulkChanged(''); setBulkReturnOpen(false); setReasonError(''); setReasonFieldError('') }} onConfirm={() => {
             if (!validBulkTicket('return')) return
             if (reasonCode === 'other' && !reasonNote.trim()) { setReasonFieldError('そのほかの理由を入力してください'); focusFormField('photo-reject-note'); return }
             return bulkReview('return', { reasonCode, reasonNote: reasonNote.trim() })
@@ -803,6 +830,7 @@ export default function PhotoReviewV8({ accountId, inFlightLocks }: { accountId:
           reasonCounts={reasonCounts}
           selectedPhotoIds={selectedPhotoIds}
           selectedPendingCount={selectedPendingPhotos.length}
+          bulkRunner={bulkRunner}
           totalPendingCount={allPhotoRows?.filter(photo => text(photo.status) === 'pending').length}
           allPhotosLoading={allPhotosLoading}
           allPhotosError={allPhotosError}

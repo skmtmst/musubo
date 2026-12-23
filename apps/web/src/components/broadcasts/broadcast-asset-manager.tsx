@@ -328,7 +328,7 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
         {/* 作成画面は選んだ時点で中身を写している（broadcast-form の
             contentTemplateToBubble）。あとから参照し直していないので、
             作成済み・送信済みの配信は動かない。 */}
-        <li>・残ること: すでに作った一斉配信は、引用した時点の内容を写して持っています。消しても中身は変わりません。</li>
+        <li>・残ること: すでに作った一斉配信は、引用した時点の内容を写して持っています。削除しても中身は変わりません。</li>
         {/* 削除するのは broadcast_message_assets の行だけ。R2 の画像は消えない。 */}
         <li>・残ること: アップロードした画像そのものは残ります。この操作では消えません。</li>
         <li>・戻せません: 同じ{meta.singular}が必要になったときは、作り直してください。</li>

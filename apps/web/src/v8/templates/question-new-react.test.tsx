@@ -50,6 +50,7 @@ vi.mock('@/components/auto-replies/inline-action-list', async original => ({
   useActionOptions: () => ({ tags: [], fields: [], marks: [], scenarios: [], vars: [], templates: [], reminders: [], events: [], notificationRules: [] }),
 }))
 import QuestionNewV8 from './question-new'
+import { questionTemplateExamplesForStyle } from '@/lib/style-examples'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -158,7 +159,9 @@ describe('質問を作る：保存で欄に知らせる', () => {
     expect(intro.value).toBe('')
     expect(intro.placeholder).toBe('例：いつもありがとうございます。')
     expect(text.value).toBe('')
-    expect(text.placeholder).toBe('例：来月も定期便を続けますか？')
+    // 例文はお店の業種で変わる（業種が読めない時は標準）。値と同じ物を例に出さないことを確かめる。
+    expect(text.placeholder).toBe(questionTemplateExamplesForStyle(null).textPlaceholder)
+    expect(text.placeholder).toMatch(/^例：/)
   })
 
   it('空のまま保存すると、名前・質問文・選択肢の欄が赤くなり理由が出て、名前の欄へ移る。直すと消える', async () => {
@@ -169,8 +172,8 @@ describe('質問を作る：保存で欄に知らせる', () => {
     await act(async () => { fireEvent.click(save) })
     await frames()
     expect(templatesApi.create).not.toHaveBeenCalled()
-    const name = document.querySelector('input[placeholder="例：継続の意思をうかがう"]') as HTMLInputElement
-    const text = document.querySelector('input[placeholder="例：来月も定期便を続けますか？"]') as HTMLInputElement
+    const name = screen.getByLabelText('テンプレート名') as HTMLInputElement
+    const text = screen.getByLabelText('質問文（160文字まで）') as HTMLInputElement
     expect(name.getAttribute('aria-invalid')).toBe('true')
     expect(text.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById('q-name-error')?.textContent).toBe('テンプレート名を入力してください。')

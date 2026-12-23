@@ -11,6 +11,8 @@ export interface AttributeListHost<T> {
   onCreate: () => void
   onEdit: (id: string) => void
   onRemove: (id: string) => void
+  /** まとめて削除で1件を消す（確かめは一覧のまとめての窓が持つ）。渡したときだけ一覧でまとめて削除できる。 */
+  bulkRemove?: (id: string) => Promise<void>
   onDistribute: (id: string) => void
   onOrder: (ids: string[]) => Promise<void>
   kpis?: ReactNode

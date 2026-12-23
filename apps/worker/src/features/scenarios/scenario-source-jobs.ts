@@ -1,7 +1,8 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { claimRestaurantConfirmationFollowup, completeRestaurantConfirmationFollowup } from '../../services/restaurant-confirmation-scope.js';
 import { restaurantFollowupSendingGuard } from '../../services/restaurant-followup-enabled.js';
-import { restaurantWaitlistVariables,restaurantConfirmationVariables } from '../../services/restaurant-followup-delivery-variables.js';
 import { unsentWaitlistSql } from '../../services/restaurant-automation-source.js';
+import { restaurantLiffBase, restaurantWaitlistVariables,restaurantConfirmationVariables } from '../../services/restaurant-followup-delivery-variables.js';
 export type { ScenarioSourceJob } from './source-job-types.js';
 import type { ScenarioSourceJob } from './source-job-types.js';
 import { scheduleRestaurantAnniversaries, restaurantAnniversaryState } from '../../services/restaurant-anniversary-followup.js';
@@ -156,7 +157,7 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
             const friend = await getFriendById(db, j.friend_id);
             if (!friend)
                 throw new Error('friend_unavailable');
-            if (state.trigger === 'waitlist_invited' && !/^https:\/\//.test(env.LIFF_URL ?? ''))
+            if (state.trigger === 'waitlist_invited' && !await restaurantLiffBase(db, j.line_account_id, env.LIFF_URL))
                 throw new Error('liff_unavailable');
             const vars: Record<string, string> = state.trigger==='anniversary_before' ? {store_name:state.store_name,anniversary_date:formatStartsAtForStore(reservationInstant(state.starts_at),state.timezone)} : { reservation_end: formatStartsAtForStore(reservationInstant(state.ends_at), state.timezone), guest_count: String(state.guest_count), course_name: state.course_name ?? '席のみ', store_name: state.store_name, reservation_datetime: formatStartsAtForStore(reservationInstant(state.starts_at), state.timezone),
                 ...(j.source_kind==='restaurant_waitlist'?await restaurantWaitlistVariables(db,j.line_account_id,j.source_id,env.LIFF_URL):{}),
@@ -194,8 +195,12 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
             if ((await db.prepare("UPDATE scenario_source_jobs SET status='sent',lease_until=NULL,message_log_id=? WHERE id=? AND lease_until=? AND status='running'").bind(logId, j.id, lease).run()).meta.changes)
                 sent++;
         }
-        catch {
-            await db.prepare("UPDATE scenario_source_jobs SET status='failed',lease_until=? WHERE id=? AND status='running' AND lease_until=?").bind(new Date(Date.now() + 60000).toISOString(), j.id, lease).run();
+        catch (error) {
+            if (error instanceof CouponDeliveryBlockedError) {
+                await db.prepare("UPDATE scenario_source_jobs SET status='cancelled',lease_until=NULL WHERE id=? AND status='running' AND lease_until=?").bind(j.id, lease).run();
+            } else {
+                await db.prepare("UPDATE scenario_source_jobs SET status='failed',lease_until=? WHERE id=? AND status='running' AND lease_until=?").bind(new Date(Date.now() + 60000).toISOString(), j.id, lease).run();
+            }
         }
     }
     return sent;

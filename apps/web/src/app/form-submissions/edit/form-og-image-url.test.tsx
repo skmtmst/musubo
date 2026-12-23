@@ -217,7 +217,7 @@ describe('カードの画像URLは https だけ（FORM-18）', () => {
   it('画像を消すと「設定しない」として保存できる', async () => {
     formsUpdate.mockResolvedValue({ success: true, data: { contentRevision: 2 } })
     await show({ ogImageUrl: 'https://cdn.example.com/og.png' })
-    const remove = [...ogFrame().querySelectorAll('button')].find((button) => button.textContent === '消す')!
+    const remove = [...ogFrame().querySelectorAll('button')].find((button) => button.textContent === '削除する')!
     await act(async () => remove.click())
     await clickSave()
     expect(formsUpdate).toHaveBeenCalledTimes(1)

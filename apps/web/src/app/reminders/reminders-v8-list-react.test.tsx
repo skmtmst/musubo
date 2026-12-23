@@ -251,7 +251,7 @@ test('v8 の行の「登録者を管理」「配信予定を見る」「実行�
   }
 })
 
-test('v8 の閲覧のみは選択を隠し、作成とフォルダ追加を理由付きで拒否する', async () => {
+test('v8 の閲覧のみは選ぶ四角を灰色にし、作成とフォルダ追加を理由付きで拒否する', async () => {
   document.documentElement.dataset.theme = 'v8'
   handler = (url) => {
     if (url.pathname === '/api/staff/me') return response({ success: true, data: { role: 'viewer' } })
@@ -269,7 +269,13 @@ test('v8 の閲覧のみは選択を隠し、作成とフォルダ追加を理�
   expect(host.querySelector('a[href="/reminders/new"]')).toBeNull()
   await expectPermissionLocked([...host.querySelectorAll('button')].find(button => button.textContent?.includes('フォルダを追加')))
   const selections = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
-  expect(selections).toHaveLength(0)
+  expect(selections.length).toBeGreaterThan(0)
+  for (const box of selections) {
+    expect(box.closest('[data-disabled="true"]')).toBeTruthy()
+    await act(async () => { box.click() })
+    expect(box.checked).toBe(false)
+  }
+  expect(host.querySelector('[aria-label="選択中のまとめ操作"]')).toBeNull()
   const trigger = [...host.querySelectorAll('button')]
     .find((item) => item.getAttribute('aria-label') === 'リマインダ「契約終了の前に知らせる」の操作')
   await act(async () => { trigger!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })

@@ -9,6 +9,8 @@ import { getRichMenuGroupWithPages, acquirePublishLease, releasePublishLease, re
 import { fail } from '../lib/fail.js';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
+import { parseCondition } from '../services/segment-query.js';
+import { validateConditionReferences } from '../services/segment-condition-owner.js';
 import { assertRichMenuPagesHaveImages, createRichMenuShells, switchRichMenuLive, deleteRichMenuShells, resolveSwitcherActions, validateRichMenuGroupForPublish, validateRichMenuPagesWithLine, PublishLeaseLostError, RichMenuValidationError, buildAliasId, type LineRichMenuClient, type R2Like, type GroupInput } from '../lib/rich-menu-publisher.js';
 import { manualPublishFingerprint, serializeGroupWithPages, recoverManualPublishShellsFromLine, manualPublishShellName } from './rich-menu-groups-definition-serialize-group-with-pages.js';
 
@@ -261,7 +263,7 @@ function publishRunMessage(code: string | null): string | null {
     case 'lease_lost':
       return '公開の担当が切り替わり、途中で止めました。前のメニューのままです。';
     case 'publish_failed':
-      return '割り当てに失敗したので、作ったメニューをLINEから消し、前のメニューのままにしました。もう一度公開できます。';
+      return '割り当てに失敗したので、作ったメニューをLINEから削除し、前のメニューのままにしました。もう一度公開できます。';
     default:
       return code ? '公開の途中で失敗したため、前のメニューのままにしました。もう一度公開できます。' : null;
   }
@@ -282,6 +284,27 @@ async function handleManualPublish(
     return fail(c, 404, 'NOT_FOUND');
   }
   if (hqMediaPreviewUrls(group).length) return hqMediaPreviewNotDeliverable(c);
+  if (group.targeting_enabled === 1 && group.targeting_condition) {
+    const cond = parseCondition(group.targeting_condition);
+    if (!cond) {
+      return inputError(c, { success: false, error: '出し分けの条件を読めません。見直してから公開してください。' }, 422, ["targetingCondition"]);
+    }
+    const refCheck = await validateConditionReferences(
+      c.env.DB,
+      group.account_id,
+      cond,
+      undefined,
+      { existingConditions: [cond] },
+    );
+    if (!refCheck.ok) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+        422,
+        ["targetingCondition"],
+      );
+    }
+  }
   const matches=(current:RichMenuGroupWithPages,leased=false)=>{
     if(!expected)return true;
     const pages=new Map(expected.pages.map(page=>[page.orderIndex,JSON.stringify([page.imageR2Key,page.imageContentType])]));

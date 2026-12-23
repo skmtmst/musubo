@@ -19,7 +19,7 @@ function Host() {
     <span>{holding ? '保持中' : '保持なし'}</span>
     <Detail />
     <button onClick={() => setOpen(true)}>窓を開く</button>
-    {open && <FolderAddDialog kind="form" accountId="a" onClose={() => setOpen(false)} onAdded={() => {}} />}
+    {open && <FolderAddDialog onReload={() => {}} kind="form" accountId="a" onClose={() => setOpen(false)} onAdded={() => {}} />}
   </InlineDetailHoldingContext.Provider>
 }
 it('詳細が未保存なら空のフォルダ窓を閉じても保持を続ける', () => {

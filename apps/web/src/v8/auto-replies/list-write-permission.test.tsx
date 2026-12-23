@@ -10,6 +10,7 @@ import type { AutoReply } from './list-model'
 import { toggleAutoReply } from './list-toggle-action'
 import { duplicateAutoReply } from './list-duplicate-action'
 import { ApiError } from '@/lib/api'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 
 const net = vi.hoisted(() => ({
   stop: vi.fn(), update: vi.fn(), create: vi.fn(),
@@ -36,12 +37,17 @@ const restrict = (kind: string) => {
   else if (kind === 'read-proxy') rememberSessionSnapshot(proxy('read'))
   else rememberStaffIdentity({ ...readStaffIdentity()!, role: kind === 'viewer' ? 'viewer' : 'staff', permissionKeys: [], ...(kind === 'readOnly' ? { readOnly: true } : kind === 'view_only' ? { roleBundle: 'view_only' as const } : {}) })
 }
-const toggleContext = (ids = [row.id], kind: 'stop' | 'resume' = 'stop'): Parameters<typeof toggleAutoReply>[0] => ({
+/* 一覧の行（再開なら止まっている行）を候補にした、共通の実行の仕組み。 */
+const runnerFor = (rules: AutoReply[]) => renderHook(() => useBulkRunner<AutoReply>({ getId: rule => rule.id, live: rules, scope: 'account-a', allowed: true })).result.current
+const toggleContext = (ids = [row.id], kind: 'stop' | 'resume' = 'stop'): Parameters<typeof toggleAutoReply>[0] => {
+  const rules = [row, { ...row, id: 'rule-two' }].map(rule => kind === 'resume' ? { ...rule, isActive: false } : rule)
+  return {
   listContextKey: 'account-a:list', load: vi.fn(async () => {}), pendingToggle: { ids, names: ids, kind, accountId: 'account-a', versions: Object.fromEntries(ids.map(id => [id, 1])) },
-  rules: [row, { ...row, id: 'rule-two' }], saveErrors: renderHook(useSaveFormErrors).result.current,
+  rules, runner: runnerFor(rules), saveErrors: renderHook(useSaveFormErrors).result.current,
   selectedAccountId: 'account-a', selectedAccountIdRef: { current: 'account-a' },
   setOptimisticRows: vi.fn(), setPendingToggle: vi.fn(), setSelectedIds: vi.fn(), setToggleError: vi.fn(), setToggleReason: vi.fn(), toggleReason: '停止の理由',
-})
+  }
+}
 const duplicateContext = (): Parameters<typeof duplicateAutoReply>[0] => ({
   duplicateFeedback: { highlightedId: null, clear: vi.fn(), mark: vi.fn(), order: rows => rows },
   duplicateKeysRef: { current: new Map() }, duplicateLock: { current: false }, duplicating: false,
@@ -89,7 +95,7 @@ it.each(['stop', 'resume'] as const)('まとめて%sの1件目を待つ間にrea
   await waitFor(() => expect(context.load).toHaveBeenCalledTimes(1))
   expect(send).toHaveBeenCalledTimes(1)
   expect(context.setOptimisticRows).toHaveBeenLastCalledWith(null)
-  expect(net.toast).not.toHaveBeenCalled()
+  expect(net.toast).toHaveBeenCalledExactlyOnceWith('1件は終わりました。残り1件はしていません。一覧を読み直します。', { tone: 'info' })
 })
 
 it('停止失敗の保持された再試行はread代理で送らず、復帰後は同じ確認キーで送る', async () => {
@@ -116,7 +122,7 @@ it('まとめて停止の途中でアカウントが変わると、古いアカ�
   await waitFor(() => expect(context.setOptimisticRows).toHaveBeenLastCalledWith(null))
   expect(net.stop).toHaveBeenCalledTimes(1)
   expect(context.load).not.toHaveBeenCalled()
-  expect(net.toast).not.toHaveBeenCalled()
+  expect(net.toast).toHaveBeenCalledExactlyOnceWith('1件は終わりました。残り1件はしていません。一覧を読み直します。', { tone: 'info' })
 })
 
 it('まとめて停止は確認した各版を送り、409なら読み直して再試行を出さない', async () => {
@@ -136,4 +142,19 @@ it('1件の停止で版が違う場合は他の対象の停止を示さない', 
   toggleAutoReply(context)
   await waitFor(() => expect(context.load).toHaveBeenCalledTimes(1))
   expect(net.toast).toHaveBeenCalledWith('内容が変わった自動応答は停止していません。一覧を読み直して確認してください。', { tone: 'error' })
+})
+
+it('1件目の返事を待つ間に一覧から消えた2件目は止めず、「一覧にありません」と伝える', async () => {
+  let release!: (value: { success: boolean; data: null }) => void
+  net.stop.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+  const rules = [row, { ...row, id: 'rule-two' }]
+  const hook = renderHook(({ live }) => useBulkRunner<AutoReply>({ getId: rule => rule.id, live, scope: 'account-a', allowed: true }), { initialProps: { live: rules } })
+  const context = { ...toggleContext([row.id, 'rule-two']), runner: hook.result.current }
+  toggleAutoReply(context)
+  expect(net.stop).toHaveBeenCalledTimes(1)
+  hook.rerender({ live: [row] })
+  release({ success: true, data: null })
+  await waitFor(() => expect(context.load).toHaveBeenCalledTimes(1))
+  expect(net.stop).toHaveBeenCalledTimes(1)
+  expect(net.toast).toHaveBeenCalledWith('自動応答を停止しました。1 件は一覧にありませんでした。')
 })

@@ -22,6 +22,16 @@ export interface FormRefs {
   bookingGroupsError?: boolean
   /** メニューごとの担当選び。読んでいないメニューは不在＝まだ読んでいない */
   bookingMenuStaff?: Record<string, { id: string; name: string }[]>
+  /** 見る権限が無くて候補を読めなかった種類。候補が空でも、設定済みの値は消えていない。 */
+  restricted?: Partial<Record<RestrictableRef, true>>
+}
+
+export type RestrictableRef = 'tags' | 'friendFields' | 'scenarios' | 'reminders' | 'templates'
+
+/** 候補に無い値の呼び方。見る権限が無い種類は「消えた」と言い切らない。 */
+export function missingRefName(refs: FormRefs | undefined, kind: RestrictableRef, gone: string): string {
+  if (!refs?.restricted?.[kind]) return gone
+  return { tags: '見る権限のないタグ', friendFields: '見る権限のない項目', scenarios: '見る権限のないシナリオ', reminders: '見る権限のないリマインダ', templates: '見る権限のないテンプレート' }[kind]
 }
 
 export const EMPTY_REFS: FormRefs = {
@@ -46,3 +56,8 @@ export const cellInput =
 /** 押せる小さなボタン（追加・複製など）。 */
 export const miniButton =
   'text-accent-deep hover:bg-accent-soft rounded-control px-2 py-1 text-xs font-medium transition-colors'
+
+/** 選ぶ欄へ渡す候補の状態。見る権限が無い種類だけ 'forbidden'、ほかは今の扱いのまま。 */
+export function refCandidatesStatus(refs: FormRefs | undefined, kind: RestrictableRef): 'forbidden' | undefined {
+  return refs?.restricted?.[kind] ? 'forbidden' : undefined
+}

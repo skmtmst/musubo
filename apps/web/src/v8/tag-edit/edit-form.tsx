@@ -41,6 +41,8 @@ import NumberInput from '@/components/shared/number-field';
 import { SaveErrorField, useSaveErrorReveal } from '@/components/shared/save-form-errors';
 import ReadOnlyNotice from '@/components/shared/read-only-notice';
 import { requestUnsavedAction } from '@/lib/unsaved-action'
+import { useAccountStyle } from '@/hooks/use-account-style'
+import { tagNamePlaceholderForStyle } from '@/lib/style-examples'
 
 export function TagEditForm({
   tag,
@@ -65,6 +67,8 @@ export function TagEditForm({
   const folderDraftGuard = useRef<FolderDraftGuard | null>(null)
   const [folderCreating, setFolderCreating] = useState(false)
   const guardFolder = (action: () => void) => { if (folderDraftGuard.current) folderDraftGuard.current(action); else action() }
+  const { data: accountStyle } = useAccountStyle(accountId)
+  const tagNamePlaceholder = tagNamePlaceholderForStyle(accountStyle?.style)
   const [name, setName] = useState(tag.name ?? '')
   const [nameError, setNameError] = useState('')
   const nameRef = useRef<HTMLInputElement>(null)
@@ -187,7 +191,7 @@ export function TagEditForm({
   /* 使っている所：削除の影響確認と同じ数え方（dependencies）。取れないときはタグの一覧の数。 */
   const usageRows = buildUsageRows(dependencies, tag.usedIn)
   /* このタグが付く物（絵 zOc7f）：自動応答・回答フォーム・オートメーションなど、付ける側。 */
-  const grantAttachers = usageRows.filter((row) => ['自動応答', '回答フォーム', 'オートメーション', '友だち追加時の配信', '流入リンク', '友だち追加の経路'].includes(row.label) && row.count > 0)
+  const grantAttachers = usageRows.filter((row) => ['自動応答', '回答フォーム', 'オートメーション', '友だち追加時の配信', '計測リンク', '友だち追加URL'].includes(row.label) && row.count > 0)
   /* 競合の帯は共通部品（save-conflict）。絵は （頭の説明の下・横いっぱい）。 */
   const conflictBand = conflict ? (
     <div className={styles.conflictSlot}>
@@ -229,7 +233,7 @@ export function TagEditForm({
         </div>
       </dl>
       <Notice tone="info" icon={<TriangleAlert size={16} aria-hidden="true" />}>
-        <span>このタグを消すと、上の配信やフォームの条件から外れます。消す前に確認が出ます。</span>
+        <span>このタグを削除すると、上の配信やフォームの条件から外れます。削除する前に確認が出ます。</span>
       </Notice>
     </div>
   )
@@ -269,7 +273,7 @@ export function TagEditForm({
         <fieldset disabled={saving} className={styles.fieldset}>
           <Card variant="form" gap="normal" aria-label="基本">
             <CardHeader size="stacked" title="基本" />
-            <div className={styles.field}><Field required error={nameError || undefined} label="タグ名" htmlFor="tag-edit-name">{readOnly ? <span className={styles.roValue}>{name}</span> : <SaveErrorField names={["name", "tag.name", "definition.tag.name"]}><TextField id="tag-edit-name" ref={nameRef} value={name} onChange={(event) => { setName(event.target.value); setNameError('') }} placeholder="例：定期購入者" aria-required="true" /></SaveErrorField>}
+            <div className={styles.field}><Field required error={nameError || undefined} label="タグ名" htmlFor="tag-edit-name">{readOnly ? <span className={styles.roValue}>{name}</span> : <SaveErrorField names={["name", "tag.name", "definition.tag.name"]}><TextField id="tag-edit-name" ref={nameRef} value={name} onChange={(event) => { setName(event.target.value); setNameError('') }} placeholder={tagNamePlaceholder} aria-required="true" /></SaveErrorField>}
 <DuplicateNameNote duplicates={nameDuplicates} kindLabel="タグ" />
 {duplicateFailed ? <Notice tone="warn" action={<Button onClick={() => setSiblingsRetry(n => n + 1)}>重複を確認し直す</Button>}>同じ名前のタグを確認できませんでした。</Notice> : null}</Field></div>
             <div className={styles.field}>

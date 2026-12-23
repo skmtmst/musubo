@@ -318,7 +318,7 @@ export default function GenerationPanel({
                   <button
                     type="button"
                     disabled={disabled}
-                    aria-label={`${i + 1}行目を消す`}
+                    aria-label={`${i + 1}行目を削除する`}
                     onClick={() =>
                       setLines(
                         value.textLines.filter((_, j) => j !== i),

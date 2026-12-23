@@ -25,19 +25,19 @@ async function measure(page) {
     }
     const rows = [...table.querySelectorAll('tbody tr[data-row-id]')]
     return {
-      dataRowCount: rows.length, sixCellRowCount: rows.filter(row => row.children.length === 6).length,
+      dataRowCount: rows.length, fullRowCount: rows.filter(row => row.children.length === 5).length,
       main: r(main), table: r(table), columns: [...table.querySelectorAll('col')].map(r),
       rows: rows.map(row => {
         const id = row.getAttribute('data-row-id'), cellCount = row.children.length
-        if (cellCount !== 6) return { id, cellCount }
-        const name = row.children[2].querySelector('[data-truncated-text]')
+        if (cellCount !== 5) return { id, cellCount }
+        const name = row.children[1].querySelector('[data-truncated-text]')
         const nameStyle = name ? getComputedStyle(name) : null
         return { id, cellCount, name: name ? { text: name.textContent, title: name.title, whiteSpace: nameStyle.whiteSpace, overflow: nameStyle.overflow, textOverflow: nameStyle.textOverflow, box: r(name) } : null,
-        text: row.innerText, countText: row.children[3].innerText,
-        detail: row.children[3].children[1]?.lastElementChild ? r(row.children[3].children[1].lastElementChild) : null,
-        count: r(row.children[3]), menu: r(row.children[5]),
+        text: row.innerText, countText: row.children[2].innerText,
+        detail: row.children[2].children[1]?.lastElementChild ? r(row.children[2].children[1].lastElementChild) : null,
+        count: r(row.children[2]), menu: r(row.children[4]),
         bars: [...row.querySelectorAll('[role="progressbar"]')].map(bar => ({ box: r(bar), value: bar.getAttribute('aria-valuenow'), max: bar.getAttribute('aria-valuemax'), label: bar.getAttribute('aria-label') })),
-        actions: [...row.children[5].querySelectorAll('button')].map(button => ({ label: button.getAttribute('aria-label'), box: r(button) })),
+        actions: [...row.children[4].querySelectorAll('button')].map(button => ({ label: button.getAttribute('aria-label'), box: r(button) })),
       } }),
     }
   })
@@ -61,7 +61,7 @@ function numbersPreserved(row) {
 }
 function healthy(m) {
   const detailRight = m.rows.find(row => row.bars?.length === 1)?.detail?.right
-  return m.table.right <= m.main.right + 1 && m.columns.length === 6 && Math.abs(m.columns[3].width - 230) <= 1 && m.dataRowCount > 0 && m.rows.length === m.dataRowCount && m.sixCellRowCount === m.dataRowCount && m.rows.every(row => row.cellCount === 6 && row.name?.whiteSpace === 'nowrap' && row.name.overflow === 'hidden' && row.name.textOverflow === 'ellipsis' && row.name.title === row.name.text && row.name.box.width > 0 && numbersPreserved(row) && (row.id !== 'counts-zero' || row.detail && Math.abs(row.detail.right - detailRight) <= 1) && row.count.right <= m.main.right + 1 && row.menu.right <= m.main.right + 1 && row.bars.every(bar => bar.box.width >= 32) && row.actions.length > 0 && row.actions.every(action => action.box.width > 0 && action.box.height > 0 && action.box.right <= m.main.right + 1))
+  return m.table.right <= m.main.right + 1 && m.columns.length === 5 && Math.abs(m.columns[2].width - 230) <= 1 && m.dataRowCount > 0 && m.rows.length === m.dataRowCount && m.fullRowCount === m.dataRowCount && m.rows.every(row => row.cellCount === 5 && row.name?.whiteSpace === 'nowrap' && row.name.overflow === 'hidden' && row.name.textOverflow === 'ellipsis' && row.name.title === row.name.text && row.name.box.width > 0 && numbersPreserved(row) && (row.id !== 'counts-zero' || row.detail && Math.abs(row.detail.right - detailRight) <= 1) && row.count.right <= m.main.right + 1 && row.menu.right <= m.main.right + 1 && row.bars.every(bar => bar.box.width >= 32) && row.actions.length > 0 && row.actions.every(action => action.box.width > 0 && action.box.height > 0 && action.box.right <= m.main.right + 1))
 }
 for (const width of [1152, 1440]) {
   test(`シナリオの実表で人数と操作を収め、固定名列の故障を検出する ${width}`, async () => {
@@ -95,7 +95,7 @@ for (const width of [1152, 1440]) {
       const normal = await measure(page)
       expect(errors).toEqual([])
       await shot('normal')
-      const col = page.locator('main table colgroup col').nth(2)
+      const col = page.locator('main table colgroup col').nth(1)
       await col.evaluate(element => element.style.setProperty('width', '608px'))
       await expect.poll(async () => valid(await measure(page))).toBe(false)
       const fault = await measure(page)
@@ -111,7 +111,7 @@ for (const width of [1152, 1440]) {
       await lastCell.evaluate(cell => cell.remove())
       const missingCell = await measure(page)
       expect(missingCell.dataRowCount).toBe(normal.dataRowCount)
-      expect(missingCell.sixCellRowCount).toBe(normal.dataRowCount - 1)
+      expect(missingCell.fullRowCount).toBe(normal.dataRowCount - 1)
       expect(valid(missingCell)).toBe(false)
       await shot('missing-cell')
       await dataRow.evaluate((row, cell) => row.append(cell), lastCell)
@@ -122,7 +122,7 @@ for (const width of [1152, 1440]) {
       await lastCell.dispose()
       const countFaults = []
       for (const item of countCases) {
-        const cell = page.locator(`main table tbody tr[data-row-id="${item.id}"] > td`).nth(3)
+        const cell = page.locator(`main table tbody tr[data-row-id="${item.id}"] > td`).nth(2)
         const original = await cell.evaluate((element, zero) => {
           const target = zero ? element.lastElementChild.lastElementChild : element.firstElementChild
           const text = target.textContent
@@ -139,7 +139,7 @@ for (const width of [1152, 1440]) {
         expect(await measure(page)).toEqual(normal)
         countFaults.push({ id: item.id, broken, restored: true })
       }
-      const zeroDetail = page.locator('tr[data-row-id="counts-zero"] > td').nth(3)
+      const zeroDetail = page.locator('tr[data-row-id="counts-zero"] > td').nth(2)
       await zeroDetail.evaluate(cell => { cell.lastElementChild.style.justifyContent = 'flex-start' })
       const alignmentFault = await measure(page)
       expect(valid(alignmentFault)).toBe(false)

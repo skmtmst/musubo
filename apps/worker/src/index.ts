@@ -1,3 +1,4 @@
+import { withCouponDeliveryGuard } from './services/coupon-delivery-guard.js';
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
@@ -65,7 +66,7 @@ import { Hono, type Context } from 'hono';
 import { noindexHeaderMiddleware, robotsTxtHandler } from './lib/robots.js';
 import { cors } from 'hono/cors';
 
-import { getTrafficPoolBySlug, getTrafficPoolById, getRandomPoolAccount, getPoolAccounts, getEntryRouteByRefCode, getEntryRouteByRefCodeAny, getLineAccountById, getAffiliateLinkByRefCode, incrementAffiliateLinkClick, getStaffById } from '@line-crm/db';
+import { getTrafficPoolBySlug, getTrafficPoolById, getRandomPoolAccount, getPoolAccounts, resolveEntryRouteRef, getEntryRouteByRefCode, getEntryRouteByRefCodeAny, getLineAccountById, getAffiliateLinkByRefCode, incrementAffiliateLinkClick, getStaffById } from '@line-crm/db';
 
 import { authMiddleware } from './middleware/auth.js';
 import { tenantScopeMiddleware } from './middleware/tenant-scope.js';
@@ -293,7 +294,7 @@ app.use('*', async (c, next) => {
   }
   const env = c.env;
   c.env = qaSafeBindings(env);
-  return withQaOutboundBoundary(env, next);
+  return withCouponDeliveryGuard(env, () => withQaOutboundBoundary(env, next));
 });
 app.get('/robots.txt', robotsTxtHandler);
 
@@ -610,7 +611,7 @@ const ENTRY_ROUTE_STOPPED_HTML =
 
 // 短縮 URL は端末共通の LIFF リンクへ案内する。PC では QR を出し、起動できない場合だけ /help で外部ブラウザへの手順を案内する。form は友だち追加後の案内へ引き継ぐ。
 app.get('/r/:ref', async (c) => {
-  const ref = c.req.param('ref');
+  const ref = await resolveEntryRouteRef(c.env.DB, c.req.param('ref'));
   const formId = c.req.query('form') || '';
 
   // 送信先は経路の pool_id、クエリの pool、main の順で選ぶ。
@@ -829,7 +830,7 @@ body{font-family:'Hiragino Sans','Helvetica Neue',system-ui,sans-serif;backgroun
 
 // LINE が開かないときだけ、iOS の長押しまたは URL コピーと外部ブラウザを案内する。システムのメニューはアプリ内ブラウザのリンク制限を受けにくい。
 app.get('/r/:ref/help', async (c) => {
-  const ref = c.req.param('ref');
+  const ref = await resolveEntryRouteRef(c.env.DB, c.req.param('ref'));
   // 停止した経路の回復ページも同じ終了応答で止める。直接開かれても
   // 受付へ戻さない。属さない ref は従来どおり回復ページを出す。
   const helpRoute = await getEntryRouteByRefCode(c.env.DB, ref);
@@ -1154,7 +1155,7 @@ export default {
   },
   async scheduled(event: ScheduledEvent, env: Env['Bindings'], ctx: ExecutionContext): Promise<void> {
     if (qaOutboundStopped(env)) return;
-    return withInvocation('cron', () => scheduled(event, env, ctx));
+    return withInvocation('cron', () => withCouponDeliveryGuard(env, () => scheduled(event, env, ctx)));
   },
   async queue(
     batch: MessageBatch<CodexMentionQueueMessage>,
@@ -1165,7 +1166,7 @@ export default {
       return;
     }
     for (const message of batch.messages) {
-      await withInvocation('queue', () => resumeInvocation(message.body?.requestId, async () => {
+      await withInvocation('queue', () => withCouponDeliveryGuard(env, () => resumeInvocation(message.body?.requestId, async () => {
         try {
           await processCodexMentionMessage(env, message.body);
           message.ack();
@@ -1189,7 +1190,7 @@ export default {
             message.retry({ delaySeconds: 60 });
           }
         }
-      }));
+      })));
     }
   },
   async email(
@@ -1201,6 +1202,6 @@ export default {
       message.setReject('Staging QA outbound stop is active');
       return;
     }
-    await withInvocation('email', () => routeInboundEmail(message, env));
+    await withInvocation('email', () => withCouponDeliveryGuard(env, () => routeInboundEmail(message, env)));
   },
 };

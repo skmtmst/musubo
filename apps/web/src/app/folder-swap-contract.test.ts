@@ -91,7 +91,7 @@ describe('フォルダの並べ替えは1回の swapOrder で行う', () => {
   it('一斉配信一覧は swapOrder を1回だけ呼び、update で2回に分けない', async () => {
     render(React.createElement(BroadcastsListV8))
     await triggerMoveDown()
-    await waitFor(() => expect(fx.swapOrder).toHaveBeenCalledWith('f-1', 'f-2'))
+    await waitFor(() => expect(fx.swapOrder).toHaveBeenCalledWith('f-1', 'f-2', 'acc-1'))
     expect(fx.updateFolder).not.toHaveBeenCalled()
   })
 })

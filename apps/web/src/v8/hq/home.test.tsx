@@ -147,7 +147,7 @@ it('閉じた統括アカウントフォルダの古い確定は削除しない'
   accountFolders.mockResolvedValue({ success: true, data: { folders: [{ id: 'folder-a', name: '確認用フォルダ', displayOrder: 0, color: null, itemCount: 1 }], total: 1, unclassifiedCount: 0 } })
   await render()
   await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="フォルダ「確認用フォルダ」の操作"]')!.click() })
-  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === '消す')!.click() })
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === '削除する')!.click() })
   const held = heldFolderConfirm.current!
   await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(el => el.textContent?.trim() === 'キャンセル')!.click() })
   await act(async () => { await held() })
@@ -159,7 +159,7 @@ it('統括アカウントのフォルダ削除前に環境と対象の不確実�
   await render()
   const action = container.querySelector<HTMLButtonElement>('[aria-label="フォルダ「確認用フォルダ」の操作"]')!
   await act(async () => { action.click() })
-  const remove = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === '消す')!
+  const remove = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === '削除する')!
   await act(async () => { remove.click() })
   const dialog = document.querySelector('[role="alertdialog"]')!
   expect(dialog.textContent).toContain('環境')

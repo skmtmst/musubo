@@ -4,12 +4,12 @@ import { CHAT_INSERT_TOKENS, unresolvedNoticeText, unresolvedSendFailureText, wi
 describe('入らない差し込みの知らせ（何が・なぜ・どうすれば）', () => {
   it('予約の差し込みは「予約が無い」と言い切らず、予約情報から取れないと言う', () => {
     const text = unresolvedNoticeText(['var.guest_count'], { vars: {}, varsComplete: true }, 'insert')
-    expect(text).toBe('「人数」はこの方の予約情報から値を取得できないため入りません。このまま入力欄に入れられますが、送る前にその部分を書き換えるか消してください。')
+    expect(text).toBe('「人数」はこの方の予約情報から値を取得できないため入りません。このまま入力欄に入れられますが、送る前にその部分を書き換えるか削除してください。')
   })
 
   it('登録のある共通情報は理由を言い切らず、登録の無いもの・置き換えられない形と分けて言う', () => {
     const text = unresolvedNoticeText(['var.hours', 'var.closure_datetime', 'pet', 'var.hours'], { vars: { hours: '営業時間' }, varsComplete: true }, 'compose')
-    expect(text).toBe('「営業時間」は共通情報の値を取得できないため、「休業の日時」は共通情報に登録が無いため、「不明な差し込み」は送るときに置き換えられない形のため入りません。送る前にその部分を書き換えるか消してください（このままでは送れません）。')
+    expect(text).toBe('「営業時間」は共通情報の値を取得できないため、「休業の日時」は共通情報に登録が無いため、「不明な差し込み」は送るときに置き換えられない形のため入りません。送る前にその部分を書き換えるか削除してください（このままでは送れません）。')
   })
 
   it('共通情報の一覧を読み込み中は、登録が無いとは言わない', () => {
@@ -31,8 +31,8 @@ describe('入らない差し込みの知らせ（何が・なぜ・どうすれ�
 
 describe('送信口が止めた時の文', () => {
   it('名前が分かれば札の名前、無ければ記号を出さずに直し方を言う', () => {
-    expect(unresolvedSendFailureText(['var.course_name'])).toBe('「コース名」が入らないため、送りませんでした。その部分を書き換えるか消してから、送り直してください。')
-    expect(unresolvedSendFailureText([])).toBe('差し込みの値が入らないため、送りませんでした。その部分を書き換えるか消してから、送り直してください。')
+    expect(unresolvedSendFailureText(['var.course_name'])).toBe('「コース名」が入らないため、送りませんでした。その部分を書き換えるか削除してから、送り直してください。')
+    expect(unresolvedSendFailureText([])).toBe('差し込みの値が入らないため、送りませんでした。その部分を書き換えるか削除してから、送り直してください。')
   })
 
   it('口の失敗文に記号が混ざっても、受信箱の名前で置き換えて見せる', () => {

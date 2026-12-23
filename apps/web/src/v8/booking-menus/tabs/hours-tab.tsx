@@ -284,7 +284,7 @@ export function HoursTabV8({ accountId, settings, settingsStatus, settingsError,
                     /></SaveErrorField>
                     <Button
                       type="button" variant="text" size="inline" disabled={!canEdit || saving} lockedReason={lockedReason}
-                      aria-label={`${label}の${index + 1}区間目を削除`}
+                      aria-label={`${label}の${index + 1}区間目を削除する`}
                       onClick={() => updateDay(weekday, (list) => list.filter((_, i) => i !== index))}
                     >
                       <svg width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" strokeLinecap="round" /></svg>

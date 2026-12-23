@@ -136,3 +136,7 @@
 
 .identityLine { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .identityLine > strong { min-width: 0; }
+
+/* お知らせの前後は12（並びのすき間との差だけ戻す。お知らせは自分の上下の余白を持たない）。 */
+.main > :global([data-design-part='notice']):not(:first-child),
+.main > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--polish-space-card)); }

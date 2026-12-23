@@ -1,5 +1,5 @@
 /*
-  開店準備ガイドの台本。承認済み Pen
+  はじめの設定ガイドの台本。承認済み Pen
   /Users/masatosakamoto/Documents/musubo-course-media-upload-20261110.pen
   枠 14 (orKSi) の進行表と、各手順の枠（04-1 dQfu4 / 04-2 SZBsN / 04-3 n7yEY /
   05-1 k6VII / 05-2 S3krL / 06-1 F32DI / 06-2 snX33 / 06-3 v21sow /

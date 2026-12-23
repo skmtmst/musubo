@@ -23,7 +23,7 @@ import { useGuideSignal } from './guide-signal'
 import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
 
 /*
-  開店準備ガイドの入れ物。全画面で1つ。画面側は置かない。
+  はじめの設定ガイドの入れ物。全画面で1つ。画面側は置かない。
   案内はどの画面でも同じ形で出すため、画面ごとに別の入れ物を作らない。
 
   案内する手順の対象（卓を作る・メニューを保存する…）は、はじめにやることの画面ではなく
@@ -31,11 +31,11 @@ import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
 
   進み具合は全画面で共有する。
 
-  札（開店準備 N/M）と途中からの再開はどの画面でも出すので、進み具合はどの画面でも持つ（札そのものは統括の画面では出さない。setup-chip）。
+  札（はじめの設定 N/M）と途中からの再開はどの画面でも出すので、進み具合はどの画面でも持つ（札そのものは統括の画面では出さない。setup-chip）。
   ただし、ガイドの中身を出す画面（ダッシュボード・はじめの設定・LINEアカウントの一覧）と、
   案内中・最初の1通を待っている間だけは毎回読み直す。それ以外の画面では、同じタブで
   少し前に読んだ値を使い回して開いた時の読み込みを省く。保存した時・タブへ戻った時・店を切り替えた時は今までどおり読み直す。
-  開店準備を閉じている人には、札の数のための業種の設定は読まない。
+  はじめの設定を閉じている人には、札の数のための業種の設定は読まない。
 */
 
 /** 札だけを出す画面で、同じタブの前の読み込みを使い回す長さ。 */
@@ -109,7 +109,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
 }) {
   const account = useOptionalAccount()
   const pathname = usePathname()
-  /* 閲覧のみの人は開店準備を読めない（サーバーが断る）ので読まない。ログインと稼働確認の画面でも読まない。 */
+  /* 閲覧のみの人ははじめの設定を読めない（サーバーが断る）ので読まない。ログインと稼働確認の画面でも読まない。 */
   const setupEligible = Boolean(accountId && role !== null && role !== 'viewer' && pathname !== '/login' && pathname !== '/health')
   const targetAccountId = setupEligible ? accountId : null
   const style = useAccountStyle(targetAccountId)
@@ -327,7 +327,6 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
         onTargetScreen={!leavingGuideScreen}
         showOverlay={onTargetScreen}
         scripted={scripted}
-        guideTitle={currentStyle === 'standard' ? 'はじめの設定ガイド' : '開店準備ガイド'}
         showProcedure={!inPublishReview}
         procedureOverride={manualHours ? MANUAL_HOURS_PROCEDURE : null}
         nextLabel={next?.label}

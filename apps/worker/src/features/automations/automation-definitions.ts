@@ -610,13 +610,13 @@ export async function updateAutomationDefinitionStatus(
   const updated = await db.prepare(
     `UPDATE automation_definitions SET status = ?, updated_at = ?, confirmation_revision = confirmation_revision + 1
       WHERE id = ? AND line_account_id = ? AND status = ?
-        AND (? IS NULL OR confirmation_revision = ?)`,
+        AND (? IS NULL OR confirmation_revision = ?) RETURNING id`,
   ).bind(
     input.status, new Date().toISOString(),
     definition.id, input.lineAccountId, definition.status,
     input.expectedConfirmationRevision ?? null, input.expectedConfirmationRevision ?? null,
-  ).run();
-  if ((updated.meta?.changes ?? 0) !== 1) {
+  ).all<{ id: string }>();
+  if (updated.results.length !== 1) {
     throw new AutomationDefinitionError('version_conflict', '状態が変わりました。再読み込みしてください');
   }
   return { id: definition.id, status: input.status };
@@ -632,8 +632,8 @@ export async function restoreAutomationDefinition(db: D1Database, input: { id: s
   const status = definition.current_published_version_id ? 'stopped' : 'draft';
   const updated = await db.prepare(`UPDATE automation_definitions SET confirmation_revision = confirmation_revision + 1, status = ?, archived_at = NULL, updated_at = ?
     WHERE id = ? AND line_account_id = ? AND status = 'archived'
-      AND current_published_version_id IS ?`)
-    .bind(status, new Date().toISOString(), input.id, input.lineAccountId, definition.current_published_version_id).run();
-  if ((updated.meta?.changes ?? 0) !== 1) throw new AutomationDefinitionError('version_conflict', '状態が変わりました。再読み込みしてください');
+      AND current_published_version_id IS ? RETURNING id`)
+    .bind(status, new Date().toISOString(), input.id, input.lineAccountId, definition.current_published_version_id).all<{ id: string }>();
+  if (updated.results.length !== 1) throw new AutomationDefinitionError('version_conflict', '状態が変わりました。再読み込みしてください');
   return { id: input.id, status };
 }

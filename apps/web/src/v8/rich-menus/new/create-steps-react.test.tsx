@@ -49,6 +49,7 @@ import type { HqRichMenuSeed } from '@/lib/hq-rich-menu-create'
 import { describeMenuSummary } from './create-draft'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { getPageAction } from '@/test-utils/page-action'
+import { loadSourceImage } from './image-crop-encode'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -405,7 +406,7 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     await act(async () => { requestUnsavedAction(leave) })
     expect(leave).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '下書きを残して移る' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '下書きを消して移る' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '下書きを削除して移る' })).toBeTruthy()
   })
 
   it.each(['keep','delete'] as const)('保存済み下書きの%sを選んで移る', async (choice) => {
@@ -415,7 +416,7 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     await settle()
     const leave = vi.fn()
     await act(async () => { requestUnsavedAction(leave) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: choice === 'keep' ? '下書きを残して移る' : '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: choice === 'keep' ? '下書きを残して移る' : '下書きを削除して移る' })) })
     await settle()
     expect(leave).toHaveBeenCalledOnce()
     const deletion = writes.find(write => write.method === 'DELETE')
@@ -431,7 +432,7 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     failing['/api/rich-menu-groups/rmg-x'] = 1
     const leave = vi.fn()
     await act(async () => { requestUnsavedAction(leave) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' })) })
     await settle()
     expect(leave).not.toHaveBeenCalled()
     expect(screen.getByText(/下書きの削除結果を確認できません/)).toBeTruthy()
@@ -444,7 +445,7 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     await settle()
     failing['/api/rich-menu-groups/rmg-x'] = 1
     await act(async () => { requestUnsavedAction(vi.fn()) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' })) })
     await settle()
     expect(screen.getByText(/削除結果を確認できません/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: '下書きを残して移る' })).toBeNull()
@@ -553,18 +554,111 @@ it('統括の画像ファイルも再読込後に残す', async () => {
   const input = host.querySelector('input[type="file"]') as HTMLInputElement
   await act(async () => { fireEvent.change(input, { target:{ files:[file] } }) })
   await settle()
-  // 入れた後は使う範囲を選ぶ形になり、［次へ］は範囲が決まるまで押せない。
+  // 入れた画像は真ん中の範囲で自動で決まり、範囲を選ぶ形は開かない。範囲を変えたい人だけ［範囲を調整する］から開く。
+  expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name:'範囲を調整する' })[0]!) })
+  await settle()
   expect(screen.getByTestId('rich-menu-image-crop')).toBeTruthy()
   expect(screen.getByText(/3000×2400 → 2500×1686/)).toBeTruthy()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name:'この範囲で使う' })) })
   await settle()
   expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
-  expect(screen.getByRole('button', { name:'範囲を直す' })).toBeTruthy()
+  expect(screen.getAllByRole('button', { name:'範囲を調整する' }).length).toBeGreaterThan(0)
   const saved = hqDraftMemory.get('test-hq-image') as {pendingImages:Array<{file:File}>}
   expect(saved.pendingImages[0]?.file.name).toBe('架空.png')
   await act(async () => { root.unmount(); root = createRoot(host) })
   await open('', { host:hq })
   expect(screen.getByText('架空.png')).toBeTruthy()
+})
+
+it('画像の範囲を確定する前に「次へ：ボタンの動き」を押しても押せて、理由と赤枠を出して「この範囲で使う」へ移動する', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test-image-crop-err'), revokeObjectURL: vi.fn() }))
+  await open('')
+  await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: /^メニュー名/ }), { target: { value: '予約メニュー' } }) })
+  const file = new File(['fixture'], 'menu.png', { type: 'image/png' })
+  const input = host.querySelector('input[type="file"]') as HTMLInputElement
+  await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
+  await settle()
+
+  // 画像の範囲は自動で決まる。変えたい人が範囲を開いたまま進もうとした時を確かめる。
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '範囲を調整する' })[0]!) })
+  await settle()
+  const cropPanel = screen.getByTestId('rich-menu-image-crop')
+  const nextBtn = getPageAction({ name: '次へ：ボタンの動き', exact: true }) as HTMLButtonElement
+  expect(nextBtn.disabled).toBe(false)
+
+  await act(async () => { fireEvent.click(nextBtn) })
+  await settle()
+
+  expect(currentStep()).not.toContain('ボタンの動き')
+  expect(writes).toHaveLength(0)
+  expect(cropPanel.getAttribute('data-invalid')).toBe('true')
+  expect(within(cropPanel).getByRole('alert').textContent).toContain('この範囲で使う')
+  expect(document.activeElement).toBe(within(cropPanel).getByRole('button', { name: 'この範囲で使う' }))
+
+  await act(async () => { fireEvent.click(within(cropPanel).getByRole('button', { name: 'この範囲で使う' })) })
+  await settle()
+  expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
+})
+
+it('引き伸ばしすぎる画像のまま「次へ」を押すと、別の画像を選ぶよう案内してそのボタンへ移動する', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test-image-stretch'), revokeObjectURL: vi.fn() }))
+  vi.mocked(loadSourceImage).mockResolvedValueOnce({ naturalWidth: 3000, naturalHeight: 200 } as HTMLImageElement)
+  await open('')
+  await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: /^メニュー名/ }), { target: { value: '予約メニュー' } }) })
+  await act(async () => { fireEvent.change(host.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(['fixture'], 'thin.png', { type: 'image/png' })] } }) })
+  await settle()
+
+  const cropPanel = screen.getByTestId('rich-menu-image-crop')
+  await act(async () => { fireEvent.click(getPageAction({ name: '次へ：ボタンの動き', exact: true })) })
+  await settle()
+  expect(writes).toHaveLength(0)
+  expect(within(cropPanel).getByText('この画像はこのまま使えません。「別の画像を選ぶ」から選び直してください。')).toBeTruthy()
+  expect(document.activeElement).toBe(within(cropPanel).getByRole('button', { name: '別の画像を選ぶ' }))
+})
+
+it('統括で画像の範囲を確定するまで下書き保存が押せず、確定後に選んだ画像ごと下書きを保存できる', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test-hq-crop-save'), revokeObjectURL: vi.fn() }))
+  const hq = makeHqHost()
+  await open('', { host: hq })
+  await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: /^メニュー名/ }), { target: { value: '統括テストメニュー' } }) })
+  const file = new File(['fixture'], 'hq-menu.png', { type: 'image/png' })
+  const input = host.querySelector('input[type="file"]') as HTMLInputElement
+  await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
+  await settle()
+
+  // 画像の範囲は自動で決まる。変えたい人が範囲を開いたまま進もうとした時を確かめる。
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '範囲を調整する' })[0]!) })
+  await settle()
+  const cropPanel = screen.getByTestId('rich-menu-image-crop')
+  const saveBtn = getPageAction({ name: '下書きを保存', exact: true }) as HTMLButtonElement
+  const cancelBtn = getPageAction({ name: 'キャンセル', exact: true }) as HTMLButtonElement
+  const nextBtn = getPageAction({ name: '次へ：ボタンの動き', exact: true }) as HTMLButtonElement
+
+  expect(saveBtn.disabled).toBe(true)
+  expect(cancelBtn.disabled).toBe(true)
+  expect(nextBtn.disabled).toBe(false)
+
+  await act(async () => { fireEvent.click(saveBtn) })
+  await settle()
+  expect(hq.onSave).not.toHaveBeenCalled()
+
+  await act(async () => { fireEvent.click(nextBtn) })
+  await settle()
+  expect(cropPanel.getAttribute('data-invalid')).toBe('true')
+  expect(within(cropPanel).getByRole('alert').textContent).toContain('この範囲で使う')
+  expect(hq.onSave).not.toHaveBeenCalled()
+
+  await act(async () => { fireEvent.click(within(cropPanel).getByRole('button', { name: 'この範囲で使う' })) })
+  await settle()
+  expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
+  expect((getPageAction({ name: '下書きを保存', exact: true }) as HTMLButtonElement).disabled).toBe(false)
+
+  await act(async () => { fireEvent.click(getPageAction({ name: '下書きを保存', exact: true })) })
+  await settle()
+  expect(hq.onSave).toHaveBeenCalledTimes(1)
+  const saved = vi.mocked(hq.onSave).mock.calls[0][0]
+  expect(saved.pages[0]?.imageR2Key).toBe('test-image')
 })
 
 it('所属が変わると別の一時下書きを読まない', async () => {

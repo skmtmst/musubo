@@ -1,3 +1,6 @@
+import { noticeQueueJoinSql, noteNoticeQueueScopes } from '../../services/notice-queue-cursor.js';
+import { noteManagedWaitlistInspection, waitlistQueueOrderSql } from './booking-waitlist-queue.js';
+import { restaurantLiffBase } from '../../services/restaurant-followup-delivery-variables.js';
 import { ensureWorkflowStep } from '@line-crm/db';
 import { bookingNoticeMessages } from './booking-notice-template.js';
 import { formatStartsAtForStore } from './booking-notifier.js';
@@ -57,8 +60,9 @@ export async function promoteBookingWaitlist(db: D1Database, slot: WaitlistSlot,
 /** 通知のリースとLINEの再送キーで、並行実行・応答を失った再試行も1通にする。 */
 export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: string, liffBaseUrl = env.LIFF_URL ?? ''): Promise<void> {
   const db = env.DB, now = new Date().toISOString();
-  const people = await db.prepare(`SELECT w.id,w.line_account_id account_id,f.line_platform_user_id AS line_user_id,w.starts_at,w.hold_expires_at,w.notification_retry_key,m.name detail,la.timezone,1 guest_count,(SELECT display_name FROM staff WHERE id=w.staff_id AND line_account_id=w.line_account_id) staff_name FROM booking_waitlist w JOIN friends f ON f.id=w.friend_id AND f.line_account_id=w.line_account_id JOIN menus m ON m.id=w.menu_id JOIN line_accounts la ON la.id=w.line_account_id WHERE w.status='invited' AND w.notified_at IS NULL AND f.is_following=1 AND julianday(w.hold_expires_at)>julianday(?) AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?)) AND (? IS NULL OR w.line_account_id=?) LIMIT 100`).bind(now, now, accountId ?? null, accountId ?? null).all<InviteRow>();
-  const seats = restaurantTestEnabled(env) ? await db.prepare(`SELECT w.id,s.line_account_id account_id,w.line_uid line_user_id,w.starts_at,w.hold_expires_at,w.notification_retry_key,s.name detail,s.timezone,w.guest_count,NULL staff_name FROM rt_seat_waitlist w JOIN rt_stores s ON s.id=w.store_id JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=w.line_uid AND f.is_following=1 WHERE w.status='invited' AND w.notified_at IS NULL AND julianday(w.hold_expires_at)>julianday(?) AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?)) AND (? IS NULL OR s.line_account_id=?) LIMIT 100`).bind(now, now, accountId ?? null, accountId ?? null).all<InviteRow>() : { results: [] as InviteRow[] };
+  const people = await db.prepare(`SELECT w.id,w.line_account_id account_id,w.line_account_id queue_scope,f.line_platform_user_id AS line_user_id,w.starts_at,w.hold_expires_at,w.notification_retry_key,m.name detail,la.timezone,1 guest_count,(SELECT display_name FROM staff WHERE id=w.staff_id AND line_account_id=w.line_account_id) staff_name FROM booking_waitlist w JOIN friends f ON f.id=w.friend_id AND f.line_account_id=w.line_account_id JOIN menus m ON m.id=w.menu_id JOIN line_accounts la ON la.id=w.line_account_id ${accountId?'':noticeQueueJoinSql('waitlist_people','la.id','w.line_account_id')} WHERE f.line_platform_user_id IS NOT NULL AND f.line_platform_user_id<>'' AND w.status='invited' AND w.notified_at IS NULL AND f.is_following=1 AND julianday(w.hold_expires_at)>julianday(?) AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?)) AND (? IS NULL OR w.line_account_id=?) ${waitlistQueueOrderSql('w.line_account_id',Boolean(accountId))} LIMIT 100`).bind(now, now, accountId ?? null, accountId ?? null).all<InviteRow>();
+  const seats = restaurantTestEnabled(env) ? await db.prepare(`SELECT w.id,s.line_account_id account_id,w.store_id queue_scope,w.line_uid line_user_id,w.starts_at,w.hold_expires_at,w.notification_retry_key,s.name detail,s.timezone,w.guest_count,NULL staff_name FROM rt_seat_waitlist w JOIN rt_stores s ON s.id=w.store_id JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=w.line_uid AND f.is_following=1 ${accountId?'':noticeQueueJoinSql('waitlist_seats','s.line_account_id','w.store_id')} WHERE w.status='invited' AND w.notified_at IS NULL AND julianday(w.hold_expires_at)>julianday(?) AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?)) AND (? IS NULL OR s.line_account_id=?) ${waitlistQueueOrderSql('w.store_id',Boolean(accountId))} LIMIT 100`).bind(now, now, accountId ?? null, accountId ?? null).all<InviteRow>() : { results: [] as InviteRow[] };
+  if(!accountId){await noteNoticeQueueScopes(db,'waitlist_people',people.results.map(r=>({accountId:r.account_id,scopeId:r.queue_scope})));await noteNoticeQueueScopes(db,'waitlist_seats',seats.results.map(r=>({accountId:r.account_id,scopeId:r.queue_scope})));}
   for (const [table, rows, featureId] of [['booking_waitlist', people.results, 'booking'], ['rt_seat_waitlist', seats.results, 'restaurant_test']] as const) {
     for (const row of rows) {
       if(table==='rt_seat_waitlist') {
@@ -69,14 +73,15 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
           await processRestaurantEvents(env,managed.store_id);await processScenarioSourceJobs(env);
           // フォローにまだ送る仕事が残っている間だけ任せる。止まっている間に出来事の処理が済んでいた招待などは、
           // フォローから送られないので、下の決まった案内で1通送る（0通にしない）。フォローが送っていれば下のつかみで止まる。
-          if(await followupStillPending(db,row.id,managed.event_id))continue;
+          if(await followupStillPending(db,row.id,managed.event_id)){await noteManagedWaitlistInspection(db,row.id,now);continue;}
         }
       }
 
       const claim = await db.prepare(`UPDATE ${table} SET notification_claim_until=? WHERE id=? AND status='invited' AND julianday(hold_expires_at)>julianday('now') AND notified_at IS NULL AND (notification_claim_until IS NULL OR julianday(notification_claim_until)<=julianday(?))`).bind(new Date(Date.now() + 60_000).toISOString(), row.id, now).run();
       if (!claim.meta.changes) continue;
       try {
-        const book = table === 'booking_waitlist' ? waitlistBookUrl(liffBaseUrl, row.id) : `${liffBaseUrl.replace(/\/$/, '')}/booking?seat_waitlist=${encodeURIComponent(row.id)}`;
+        const seatBase = table === 'rt_seat_waitlist' ? (await restaurantLiffBase(db, row.account_id, liffBaseUrl)) ?? '' : '';
+        const book = table === 'booking_waitlist' ? waitlistBookUrl(liffBaseUrl, row.id) : `${seatBase}/booking?seat_waitlist=${encodeURIComponent(row.id)}`;
         const decline = table === 'booking_waitlist' ? waitlistDeclineUrl(liffBaseUrl, row.id) : `${book}&action=decline`;
         const fallbackText = `${formatSlotHeadline(row.starts_at, row.timezone ?? 'Asia/Tokyo')} に空きが出ました。\n${row.detail}\n${new Date(row.hold_expires_at).toLocaleTimeString('ja-JP', { timeZone: row.timezone ?? 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' })}まで仮押さえしています。\nこの時間で予約する：${book}\n今回は見送る：${decline}`;
         const templateMessages = await bookingNoticeMessages(db, { reservationFeature:featureId,accountId: row.account_id, to: row.line_user_id, kind: 'waitlist_invite',
@@ -102,4 +107,4 @@ async function followupStillPending(db: D1Database, waitlistId: string, eventId:
     OR EXISTS(SELECT 1 FROM scenario_source_jobs WHERE source_kind='restaurant_waitlist' AND source_id=? AND source_event_id=? AND status IN('pending','running','failed') AND attempt_count<50)
     OR EXISTS(SELECT 1 FROM automation_runs WHERE source_event_id=? AND status IN('queued','running','waiting'))`).bind(eventId, waitlistId, eventId, eventId).first());
 }
-interface InviteRow { id: string; account_id: string; line_user_id: string; starts_at: string; hold_expires_at: string; notification_retry_key: string; detail: string; timezone: string | null; guest_count: number; staff_name: string | null; }
+interface InviteRow { queue_scope:string; id: string; account_id: string; line_user_id: string; starts_at: string; hold_expires_at: string; notification_retry_key: string; detail: string; timezone: string | null; guest_count: number; staff_name: string | null; }

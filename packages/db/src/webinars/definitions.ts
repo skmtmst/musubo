@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import { sqlIdSet } from '../id-queries.js';
 import { jstNow } from '../utils.js';
 import { type WebinarParticipantClassification, type Webinar, type WebinarListScope, type WebinarListFilters, type WebinarListPaging, type WebinarListRow, type WebinarOverview, type WebinarOverviewMetric, type WebinarCreateInput } from './types.js';
@@ -65,9 +66,8 @@ export function webinarListFilterWhere(
   const bindings: string[] = [];
   const q = filters.q?.trim();
   if (q) {
-    const like = `%${q.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-    conditions.push(`(LOWER(${alias}.title) LIKE ? ESCAPE '\\' OR LOWER(${alias}.slug) LIKE ? ESCAPE '\\')`);
-    bindings.push(like, like);
+    conditions.push(`(${containsText(`${alias}.title`)} OR ${containsText(`${alias}.slug`)})`);
+    bindings.push(q.toLowerCase(), q.toLowerCase());
   }
   if (filters.folderId !== undefined) {
     if (filters.folderId === null) {
@@ -269,7 +269,7 @@ export async function updateWebinar(
          video_prefix = ?, duration_seconds = ?, schedule_json = ?, cta_json = ?,
          tag_on_attend = ?, tag_on_cta_click = ?, folder_id = ?,
          publication_starts_at = ?, publication_ends_at = ?, updated_at = ?
-       WHERE id = ?${expectedVersion === undefined ? '' : ' AND EXISTS (SELECT 1 FROM webinar_editor_settings s WHERE s.webinar_id = webinars.id AND s.version = ?)'}${expectedStatus === undefined ? '' : ' AND status = ?'}`,
+       WHERE id = ?${expectedVersion === undefined ? '' : ' AND EXISTS (SELECT 1 FROM webinar_editor_settings s WHERE s.webinar_id = webinars.id AND s.version = ?)'}${expectedStatus === undefined ? '' : ' AND status = ?'} RETURNING id`,
     )
     .bind(
       patch.accountId !== undefined ? patch.accountId : existing.account_id,
@@ -288,7 +288,7 @@ export async function updateWebinar(
       patch.publicationEndsAt !== undefined ? patch.publicationEndsAt : existing.publication_ends_at,
       jstNow(), id, ...(expectedVersion === undefined ? [] : [expectedVersion]), ...(expectedStatus === undefined ? [] : [expectedStatus]),
     );
-  if (expectedVersion === undefined) await update.run();
+  if (expectedVersion === undefined) await update.all();
   else {
     const result = await db.batch([
       db.prepare(`INSERT OR IGNORE INTO webinar_editor_settings (webinar_id,version,created_at,updated_at) VALUES (?,0,?,?)`).bind(id,jstNow(),jstNow()),
@@ -306,7 +306,7 @@ export async function updateWebinar(
         .bind(crypto.randomUUID(),jstNow(),id,expectedVersion+1),
 
     ]);
-    if (Number(result[1].meta?.changes ?? 0) !== 1) return null;
+    if (result[1].results.length !== 1) return null;
   }
   return getWebinarById(db, id);
 }

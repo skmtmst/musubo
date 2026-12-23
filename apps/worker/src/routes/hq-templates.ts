@@ -16,7 +16,7 @@ import { TEMPLATE_KINDS, type TemplateKindCounts, type TemplateKind } from '@lin
 
 import { listTemplateFolders, saveTemplateFolder, deleteTemplateFolder, duplicateTemplate } from '../services/hq-templates/folders.js';
 import { listMessageReferences } from '../services/hq-templates/message-card-references.js';
-import { deleteHqImage, uploadHqImage, uploadHqImagemap } from '../services/hq-templates/authoring-media.js';
+import { cancelHqImageUpload, uploadHqImage, uploadHqImagemap } from '../services/hq-templates/authoring-media.js';
 import { TemplateHqTemplateError } from '../services/hq-templates/template.js';
 import { createHqMediaSession, completeHqMediaSession, cancelHqMediaSession, listHqRegisteredMedia } from '../services/hq-media.js';
 import { Hono, type Context } from 'hono';
@@ -116,20 +116,11 @@ hqTemplates.post('/api/hq/templates/media', inputJsonBoundary(), async c => {
     throw error;
   }
 });
-// 未採用のアップロードを回収する。deleteHqImage 内で所有権を確認し、別統括は NOT_FOUND にする。
+// 画像の追加を取り消す。画像は残し、cancelHqImageUpload 内で所有権を確認して別統括は NOT_FOUND にする。
 hqTemplates.delete('/api/hq/templates/media', async c => {
   const auth = await authority(c);
   try {
-    const key = c.req.query('r2Key');
-    if (key?.startsWith(`hq-templates/${auth.tenantId}/uploads/`)) {
-      // 履歴を含む保存済みの版・実行が参照するファイルは保持する。
-      const adopted = await dbFor(c.env).prepare(`SELECT 1 AS used WHERE EXISTS(
-        SELECT 1 FROM hq_template_versions v,json_tree(v.definition_json) j WHERE v.tenant_id=? AND j.type='text' AND (j.value=? OR j.value LIKE ?))
-        OR EXISTS(SELECT 1 FROM hq_broadcast_runs r,json_tree(r.input_json) j WHERE r.tenant_id=? AND j.type='text' AND (j.value=? OR j.value LIKE ?))`)
-        .bind(auth.tenantId,key,`%/images/${key}`,auth.tenantId,key,`%/images/${key}`).first();
-      if (adopted) throw new HqTemplateError('MEDIA_IN_USE', 409);
-    }
-    const data = await deleteHqImage(c.env.IMAGES, auth, c.req.query('r2Key'));
+    const data = await cancelHqImageUpload(c.env.IMAGES, auth, c.req.query('r2Key'));
     return c.json({ success: true, data });
   } catch (error) {
     if (error instanceof TemplateHqTemplateError) throw new HqTemplateError(error.code, error.code === 'NOT_FOUND' ? 404 : 422);

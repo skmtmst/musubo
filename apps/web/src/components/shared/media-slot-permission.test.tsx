@@ -61,7 +61,7 @@ it('既存画像と差し替え・消去・登録メディアの口を残し、�
   const { container } = render(<MediaSlot title={title} value="https://cdn.test/old.png" onFile={vi.fn()} onChange={onChange} onRemove={onRemove} onMediaPick={onMediaPick} controlsBelow lockedReason={reason} />)
   const open = vi.spyOn(input(container), 'click')
   expect(screen.getByRole('img').getAttribute('src')).toBe('https://cdn.test/old.png')
-  for (const name of ['差し替える', '消す', '登録メディアから選択する']) {
+  for (const name of ['差し替える', '削除する', '登録メディアから選択する']) {
     const button = screen.getByRole('button', { name }) as HTMLButtonElement
     expect(button.disabled).toBe(false)
     expect(button.tabIndex).toBe(0)
@@ -177,10 +177,10 @@ it('口が未指定なら権限属性・余分な包み・Tabの変更を足さ�
   expect(view.container.querySelector('[data-permission-locked], [hidden], [aria-disabled]')).toBeNull()
   const buttons = screen.getAllByRole('button') as HTMLButtonElement[]
   expect(buttons.map((button) => [button.textContent, button.disabled, button.tabIndex])).toEqual([
-    ['差し替える', false, 0], ['消す', false, 0], ['登録メディアから選択する', false, 0],
+    ['差し替える', false, 0], ['削除する', false, 0], ['登録メディアから選択する', false, 0],
   ])
   fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' }))
-  fireEvent.click(screen.getByRole('button', { name: '消す' }))
+  fireEvent.click(screen.getByRole('button', { name: '削除する' }))
   expect(onMediaPick).toHaveBeenCalledExactlyOnceWith()
   expect(onChange).toHaveBeenCalledExactlyOnceWith(null)
 })

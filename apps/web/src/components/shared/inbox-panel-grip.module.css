@@ -1,0 +1,33 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* つまみを置く場所。中の吹き出しの欄は残りの高さをすべて使う。 */
+.area { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; }
+/* 会話の右端の縦のつまみ。左の角だけ丸い。会話を動かしても同じ高さに留まる。 */
+.grip {
+  position: absolute;
+  top: var(--tpl-inbox-grip-top);
+  right: 0;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-inbox-grip-w);
+  height: var(--tpl-inbox-grip-h);
+  padding: 0;
+  border: 1px solid var(--color-hairline);
+  border-right: 0;
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+  background: var(--color-canvas);
+  box-shadow: var(--control-shadow);
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+.grip:hover { background: var(--color-canvas-sunken); color: var(--color-ink); }
+.grip:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.grip svg { width: var(--tpl-inbox-chead-panel-icon); height: var(--tpl-inbox-chead-panel-icon); }
+}
+
+/* つまみの幅だけ吹き出しの欄を右から空ける。スクロールの棒はつまみの左に来る。 */
+:global(:root) :global([data-inbox-thread-scroller]):has(~ .grip),
+:global(:root) .area > :first-child:has(~ .grip) { margin-inline-end: var(--tpl-inbox-grip-w); }
+:global(:root) :global([data-inbox-thread-scroller]):has(~ .grip) { padding-inline-end: var(--tpl-inbox-chead-search-right); }

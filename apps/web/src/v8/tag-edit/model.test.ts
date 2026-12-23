@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { actionCategory, actionsSummary, buildUsageRows, mileageSummary } from './model'
-import { headUsageText, optionsWithCurrent, usageRowsOf } from './search-model'
+import { headUsageText, usageRowsOf } from './search-model'
 
 describe('タグの編集の計算', () => {
   it('タグ連動の要約は数と種類（重ねない）。オフ・空はそれと分かる言葉', () => {
@@ -57,9 +57,4 @@ describe('保存した検索の編集の計算', () => {
     expect(headUsageText([])).toBe('使っている所はありません')
   })
 
-  it('一覧に無い保存済みの値は消さず「選択済み」で残す', () => {
-    expect(optionsWithCurrent([{ value: 'a', label: 'A' }], 'x', '選択済み', '選ぶ')).toEqual([
-      { value: '', label: '選ぶ' }, { value: 'x', label: '選択済み' }, { value: 'a', label: 'A' },
-    ])
-  })
 })

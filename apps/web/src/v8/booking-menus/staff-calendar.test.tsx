@@ -28,7 +28,7 @@ it('書き込みをオフにするときは確かめの窓で「先の予定を�
   render(<StaffCalendarPanel accountId="acc-1" person={person} menuCount={4} canEdit onClose={() => undefined} />)
   fireEvent.click(await screen.findByRole('switch', { name: 'Google カレンダーの書き込み' }))
   expect(net.saveSwitches).not.toHaveBeenCalled()
-  fireEvent.click(await screen.findByRole('radio', { name: /これから先の予約の予定を消す（12 件）/ }))
+  fireEvent.click(await screen.findByRole('radio', { name: /これから先の予約の予定を削除する（12 件）/ }))
   fireEvent.click(screen.getByRole('button', { name: '書き込みをオフにする' }))
   await waitFor(() => expect(net.saveSwitches).toHaveBeenCalledWith('acc-1', { readEnabled: true, writeEnabled: false, expectedVersion: 3, confirmed: true, removeFutureEvents: true }, 'bs-1'))
 })

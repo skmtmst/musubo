@@ -34,13 +34,35 @@ import { getStaffById, applyMileageRulesForEvent } from '@line-crm/db';
 import { featureJobCanRun } from './feature-enforcement.js';
 import { dbFor } from './db-router.js';
 
+type StampManagementState={id:string;management:'managed'|'chain'|'legacy'};
+// 単独の旧カードは会員・種類のつながりの有無まで同じ読取で確認する。
+function stampManagementSql(card:string,callerId:string){
+ return `CASE WHEN ${card}.reward_rule='milestone' OR EXISTS(
+ SELECT 1 FROM visit_stamp_series_members m
+ JOIN friends caller ON caller.id=${callerId} LEFT JOIN friends owner ON owner.id=m.friend_id
+ WHERE m.series_id=COALESCE(${card}.series_id,${card}.id)
+ AND (m.friend_id=caller.id OR (caller.user_id IS NOT NULL AND owner.user_id=caller.user_id)
+ OR EXISTS(SELECT 1 FROM visit_stamp_holder_aliases a WHERE a.program_id=m.program_id AND a.holder_key=m.holder_key AND ((a.alias_kind='friend' AND a.alias_id=caller.id) OR (a.alias_kind='user' AND a.alias_id=caller.user_id))))) THEN 'managed'
+ WHEN (json_extract(${card}.settings_json,'$.completion')='next_card' AND COALESCE(json_extract(${card}.settings_json,'$.nextCardId'),'')<>'')
+ OR EXISTS(SELECT 1 FROM visit_stamp_cards parent WHERE parent.tenant_id=${card}.tenant_id AND parent.is_current=1
+ AND json_extract(parent.settings_json,'$.completion')='next_card' AND json_extract(parent.settings_json,'$.nextCardId')=COALESCE(${card}.series_id,${card}.id))
+ THEN 'chain' ELSE 'legacy' END`;
+}
+async function readStampManagementState(db:D1Database,cardId:string,friendId:string){
+ const live=await db.prepare(`SELECT latest.*, ${stampManagementSql('latest','?2')} AS management FROM visit_stamp_cards original JOIN visit_stamp_cards latest
+ ON COALESCE(latest.series_id,latest.id)=COALESCE(original.series_id,original.id) AND latest.is_current=1
+ WHERE original.id=?1`).bind(stampId(cardId),friendId).first<CardRow&StampManagementState>();
+ if(!live)throw new StampError('カードが見つかりません',404);
+ return live;
+}
+async function isManagedStampState(db:D1Database,state:StampManagementState){
+ if(state.management==='managed')return true;
+ if(state.management==='legacy')return false;
+ // 種類の連鎖は既存の検証を通して、循環・複数の前段も拒否する。
+ return (await stampProgramCards(db,state.id)).some(card=>card.reward_rule==='milestone');
+}
 export async function usesManagedStamp(db:D1Database,cardId:string,friendId:string){
- const live=await latestStampCard(db,cardId);if(live.reward_rule==='milestone')return true;
- const known=await db.prepare(`SELECT 1 FROM visit_stamp_series_members m JOIN visit_stamp_cards c ON m.series_id=COALESCE(c.series_id,c.id)
- JOIN friends caller ON caller.id=? LEFT JOIN friends owner ON owner.id=m.friend_id WHERE c.id=? AND (m.friend_id=caller.id OR (caller.user_id IS NOT NULL AND owner.user_id=caller.user_id)
- OR EXISTS(SELECT 1 FROM visit_stamp_holder_aliases a WHERE a.program_id=m.program_id AND a.holder_key=m.holder_key AND ((a.alias_kind='friend' AND a.alias_id=caller.id) OR (a.alias_kind='user' AND a.alias_id=caller.user_id)))) LIMIT 1`).bind(friendId,cardId).first();
- if(known)return true;
- return (await stampProgramCards(db,cardId)).some(card=>card.reward_rule==='milestone');
+ return isManagedStampState(db,await readStampManagementState(db,cardId,friendId));
 }
 async function usesMilestone(db:D1Database,cardId:string,friendId:string,accountId:string){
  if((await latestStampCard(db,cardId)).reward_rule!=='milestone')return false;
@@ -114,18 +136,20 @@ export async function currentStampTier(db:D1Database,cardId:string,friendId:stri
   return {cardId:id,cardName:card.name,tier:s.tier??null,balance:w?.balance??0,slots:s.slotCount??null,hasWallet:!!w};
 }
 export async function stampWallet(db:D1Database,cardId:string,friendId:string,accountId:string,writeGuard?:{sql:string;args:unknown[]},allowPending=false):Promise<VisitStampWallet> {
-  if(await usesManagedStamp(db,cardId,friendId))return milestoneStampWallet(db,cardId,friendId,accountId,allowPending);
   // 所属・同じ人の財布・前段カードを同じ読取で照合し、同じ友だちを繰り返し読まない。
   const context=await db.prepare(`WITH subject AS (
     SELECT c.*,CASE WHEN COALESCE(f.user_id,'')='' THEN f.id ELSE COALESCE(
       (SELECT w.friend_id FROM visit_stamp_wallets w JOIN friends wf ON wf.id=w.friend_id JOIN line_accounts owner ON owner.id=wf.line_account_id WHERE w.card_id=c.id AND wf.user_id=f.user_id AND owner.tenant_id=c.tenant_id ORDER BY w.friend_id LIMIT 1),
       (SELECT cf.id FROM friends cf JOIN visit_stamp_card_accounts ca ON ca.line_account_id=cf.line_account_id JOIN line_accounts owner ON owner.id=cf.line_account_id WHERE ca.card_id=c.id AND cf.user_id=f.user_id AND owner.tenant_id=c.tenant_id ORDER BY cf.id LIMIT 1),f.id) END AS friend_id
     FROM friends f JOIN line_accounts a ON a.id=f.line_account_id JOIN visit_stamp_cards c ON c.tenant_id=a.tenant_id
-    JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id AND ca.line_account_id=a.id WHERE c.id=? AND f.id=? AND a.id=?
-  ) SELECT subject.*,NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=subject.id AND w.friend_id=subject.friend_id)
-    AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=? AND c.is_current=1 AND c.active=1
-      AND json_extract(c.settings_json,'$.completion')='next_card' AND json_extract(c.settings_json,'$.nextCardId')=subject.id) AS locked FROM subject`)
-    .bind(cardId,friendId,accountId,accountId).first<CardRow&{friend_id:string;locked:number}>();
+    JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id AND ca.line_account_id=a.id WHERE c.id=?1 AND f.id=?2 AND a.id=?3
+  ) SELECT subject.*,
+    ${stampManagementSql('latest','?2')} AS management,NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=subject.id AND w.friend_id=subject.friend_id)
+    AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?3 AND c.is_current=1 AND c.active=1
+      AND json_extract(c.settings_json,'$.completion')='next_card' AND json_extract(c.settings_json,'$.nextCardId')=subject.id) AS locked FROM subject
+    JOIN visit_stamp_cards latest ON COALESCE(latest.series_id,latest.id)=COALESCE(subject.series_id,subject.id) AND latest.is_current=1`)
+    .bind(stampId(cardId),friendId,accountId).first<CardRow&StampManagementState&{friend_id:string;locked:number}>();
+  if(context?await isManagedStampState(db,context):await usesManagedStamp(db,cardId,friendId))return milestoneStampWallet(db,cardId,friendId,accountId,allowPending);
   if(!context)throw new StampError('カードとお客さまの店舗が一致しません',403);
   if(context.locked)throw new StampError('前のカードのゴール特典を使うと受け取れます',409);
   friendId=context.friend_id;
@@ -382,6 +406,36 @@ function stampVisitWriteGuard(kind:StampVisitKind,visit:StampVisit):{sql:string;
     AND COALESCE((SELECT generation FROM visit_stamp_visit_queue WHERE kind=? AND visit_id=?),0)=?`,
     args:[visit.id,visit.source_version,visit.source_updated_at,visit.visited,kind,visit.id,visit.queue_generation]};
 }
+/** 来店1件のカードで共通に使う名寄せ、段階制限、既存押印を同じスナップショットから読む。 */
+async function readStampVisitCardState(db:D1Database,cardId:string,friendId:string,accountId:string,key:string) {
+  return db.prepare(`WITH owner AS (SELECT (SELECT user_id FROM friends WHERE id=?1) AS user_id), subject AS (
+    SELECT CASE WHEN COALESCE(owner.user_id,'')='' THEN ?1 ELSE COALESCE(
+      (SELECT w.friend_id FROM visit_stamp_wallets w JOIN friends f ON f.id=w.friend_id
+        JOIN line_accounts account ON account.id=f.line_account_id JOIN visit_stamp_cards card ON card.id=w.card_id
+        WHERE w.card_id=?2 AND f.user_id=owner.user_id AND account.tenant_id=card.tenant_id ORDER BY w.friend_id LIMIT 1),
+      (SELECT f.id FROM friends f JOIN visit_stamp_card_accounts a ON a.line_account_id=f.line_account_id
+        JOIN line_accounts account ON account.id=f.line_account_id JOIN visit_stamp_cards card ON card.id=a.card_id
+        WHERE a.card_id=?2 AND f.user_id=owner.user_id AND account.tenant_id=card.tenant_id ORDER BY f.id LIMIT 1),?1) END AS friend_id FROM owner
+  ) SELECT subject.friend_id,
+    NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=?2 AND w.friend_id=subject.friend_id)
+    AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
+      WHERE a.line_account_id=?3 AND c.is_current=1 AND c.active=1 AND json_extract(c.settings_json,'$.completion')='next_card'
+        AND json_extract(c.settings_json,'$.nextCardId')=?2) AS locked,
+    card.settings_json,live.id,
+    ${stampManagementSql('live','?1')} AS management,e.id AS original_id
+  FROM subject JOIN visit_stamp_cards card ON card.id=?2 JOIN visit_stamp_cards live
+    ON COALESCE(live.series_id,live.id)=COALESCE(card.series_id,card.id) AND live.is_current=1
+    LEFT JOIN visit_stamp_entries e ON e.card_id=?2 AND e.friend_id=subject.friend_id
+    AND e.visit_key=?4 AND e.kind='visit' LIMIT 1`)
+    .bind(friendId,cardId,accountId,key).first<StampManagementState&{friend_id:string;locked:number;settings_json:string|null;original_id:string|null}>();
+}
+
+async function assertUnmanagedVisitCard(db:D1Database,card:CardRow,friendId:string){
+ const operational=await readStampManagementState(db,card.id,friendId);
+ if(operational.id!==card.id||operational.version!==card.version||await isManagedStampState(db,operational))
+  throw new StampError('カードの設定を更新しています。同じ来店を再確認してください',409);
+}
+
 /** 来店と会計から同じキーで押す。再送・同時処理では既存の押印を増やさない。 */
 export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:string,expectedGeneration?:number) {
   const visit=await getStampVisit(db,kind,id);if(!visit?.account_id||!visit.friend_id)return;
@@ -392,8 +446,9 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   const key=kind+':'+id;
   const cards=(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=? AND c.is_current=1`).bind(visit.account_id).all<CardRow>()).results;
   const handled=new Set<string>();
-  for(let card of cards) {
-    if(card.reward_rule==='milestone'||await usesManagedStamp(db,card.id,visit.friend_id)){
+  for(const card of cards) {
+    const cardState=card.reward_rule==='milestone'?null:await readStampVisitCardState(db,card.id,visit.friend_id,visit.account_id,key);
+    if(card.reward_rule==='milestone'||cardState&&await isManagedStampState(db,cardState)){
       const program=(await stampProgramCards(db,card.id))[0],programId=stampSeriesId(program);
       if(handled.has(programId))continue;
       let existing;
@@ -404,16 +459,24 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
       if(!visit.visited||await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))await reconcileMilestoneVisit(db,ctx.member.series_id,kind,visit,guard);
       continue;
     }
-    if(visit.visited&&(await stampCardLocked(db,card.id,visit.friend_id,visit.account_id)||await stampTierPassed(db,card.id,visit.friend_id)))continue;
-    const subject=await canonicalStampFriend(db,card.id,visit.friend_id);
-    const original=await db.prepare(`SELECT id,delta FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit'`).bind(card.id,subject,key).first<{id:string;delta:number}>();
+    if(!cardState)continue;
+    if(visit.visited){
+      if(cardState.locked)continue;
+      const tier=cardState.settings_json?JSON.parse(cardState.settings_json) as VisitStampSettings:null;
+      if(tier?.tier&&tier.completion==='next_card'&&tier.nextCardId){
+        const nextSubject=await canonicalStampFriend(db,tier.nextCardId,visit.friend_id);
+        if(await db.prepare('SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(tier.nextCardId,nextSubject).first())continue;
+      }
+    }
+    const subject=cardState.friend_id;
+    const original=cardState.original_id!==null;
     if(!visit.visited) {
       if(original) {
         const positive=await db.prepare(`SELECT e.id,e.delta FROM visit_stamp_entries e WHERE e.card_id=? AND e.friend_id=? AND e.visit_key=? AND e.kind IN ('visit','restore') AND e.delta>0
           AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries r WHERE r.original_id=e.id) ORDER BY e.created_at DESC LIMIT 1`).bind(card.id,subject,key).first<{id:string;delta:number}>();
         if(positive)await db.batch([db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
           SELECT ?,?,?,?,'reverse',?,'来店記録の取消',?,?,?,datetime('now') FROM visit_stamp_entries original WHERE (${guard.sql}) AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND is_current=1 AND version=?) AND original.id=? AND ${unmanagedStampWalletSql('original.card_id','original.friend_id')}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-positive.delta,'reverse:'+positive.id,positive.id,key,...guard.args,card.id,card.version,positive.id),refreshStampVisitCount(db,card.id,subject)]);
-        const operational=await latestStampCard(db,card.id);if(operational.id!==card.id||operational.version!==card.version||await usesManagedStamp(db,card.id,visit.friend_id))throw new StampError('カードの設定を更新しています。同じ来店を再確認してください',409);
+        await assertUnmanagedVisitCard(db,card,visit.friend_id);
       }
       continue;
     }
@@ -422,26 +485,32 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
         AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.original_id=r.id) ORDER BY r.created_at DESC LIMIT 1`).bind(card.id,subject,key).first<{id:string;delta:number}>();
       if(cancelled&&card.active&&await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))await db.batch([db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
         SELECT ?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now') FROM visit_stamp_entries original WHERE EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1 AND is_current=1 AND version=?) AND ${guard.sql} AND original.id=? AND ${unmanagedStampWalletSql('original.card_id','original.friend_id')}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-cancelled.delta,'restore:'+cancelled.id,cancelled.id,key,card.id,card.version,...guard.args,cancelled.id),refreshStampVisitCount(db,card.id,subject)]);
-      const operational=await latestStampCard(db,card.id);if(operational.id!==card.id||operational.version!==card.version||await usesManagedStamp(db,card.id,visit.friend_id))throw new StampError('カードの設定を更新しています。同じ来店を再確認してください',409);
+      await assertUnmanagedVisitCard(db,card,visit.friend_id);
       continue;
     }
     if(!card.active||!await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))continue;
     const s=JSON.parse(card.settings_json) as VisitStampSettings;
-    const checkout=await db.prepare('SELECT amount FROM visit_stamp_checkouts WHERE kind=? AND visit_id=?').bind(kind,id).first<{amount:number}>();
+    // 会計・版と世代・タグは互いに依存しない読み取り。財布を更新する前に全て確かめる。
+    const [checkoutResult,guardResult,tagsResult]=await db.batch<Record<string,unknown>>([
+      db.prepare('SELECT amount FROM visit_stamp_checkouts WHERE kind=? AND visit_id=?').bind(kind,id),
+      db.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.args),
+      db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(visit.friend_id),
+    ]);
+    const checkout=checkoutResult.results[0] as {amount:number}|undefined;
     if(kind==='restaurant'&&s.mode==='amount'&&!checkout)continue;
-    if(!await db.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.args).first())continue;
-    await stampWallet(db,card.id,visit.friend_id,visit.account_id,guard);
-    const tags=(await db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(visit.friend_id).all<{name:string}>()).results.map(x=>x.name);
+    if(!guardResult.results.length)continue;
+    const tags=(tagsResult.results as {name:string}[]).map(x=>x.name);
     // SQLで初回かどうかを最後に判定し、別の来店との競合でも初回ボーナスは1度。
     // 通常予約の完了は1予約につき1個。金額換算・初回加算・倍率で自動分を増やさない。
     const regular=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,false,tags),first=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,true,tags);
+    await stampWallet(db,card.id,visit.friend_id,visit.account_id,guard);
     if(!first&&!regular)continue;
     const expiry=stampExpiryExpression(s,visit.occurred_at),interval=stampIntervalCondition(s,visit.occurred_at);
     await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,visit_key,expires_at,occurred_at)
       SELECT ?,?,?,?,'visit',CASE WHEN w.visit_count=0 THEN ? ELSE ? END,'来店から自動押印',?,?,${expiry.sql},? FROM visit_stamp_wallets w
       WHERE w.card_id=? AND w.friend_id=? AND EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1 AND is_current=1 AND version=?) AND ${unmanagedStampWalletSql('w.card_id','w.friend_id')}
       AND CASE WHEN w.visit_count=0 THEN ? ELSE ? END>0 AND ${interval.sql} AND ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,first,regular,'auto:'+key,key,...expiry.args,visit.occurred_at,card.id,subject,card.id,card.version,first,regular,...interval.args,...guard.args).run();
-    const operational=await latestStampCard(db,card.id);if(operational.id!==card.id||operational.version!==card.version||await usesManagedStamp(db,card.id,visit.friend_id))throw new StampError('カードの設定を更新しています。同じ来店を再確認してください',409);
+    await assertUnmanagedVisitCard(db,card,visit.friend_id);
   }
   // 既存の予約完了ルールだけを通常のマイルキューへ渡す。予約IDで再完了も一度だけ。
   // 失敗は呼出元へ返して来店キューを残し、cronで同じキーを再試行する。

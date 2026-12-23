@@ -2,7 +2,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fireEvent, getByRole, screen } from '@testing-library/react'
+import { fireEvent, getAllByRole, getByRole, screen } from '@testing-library/react'
 
 // apiクライアントは起動時にAPI URLを要求する。実通信はfetch差替で止める。
 vi.hoisted(() => {
@@ -14,8 +14,7 @@ import InflowLinkDetailPage from './page'
 /*
  * ★V8-B 友だち追加URLの詳細（Pencil ）の契約。
  * テーマを選ぶことなく現役V8を出し、
- * 見本が決めた見出し・数の帯・その後・友だちの表・つながる先・
- * QR の欄が出ることを実DOMで固定する。
+ * 数の帯・設定と配る物・来た友だちと内訳が出ることを実DOMで固定する。
  */
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
@@ -147,23 +146,18 @@ test('v8 の下では Pencil Q5le3 の詳細に切り替わる', async () => {
     expect(host.querySelector('[data-design-node="Q5le3"]')).toBeTruthy()
   })
   expect(host.textContent).toContain('夏のInstagram投稿')
-  // 見出しはコピーが副操作、編集が主操作。QRはその他の操作から開ける。
-  expect(getByRole(host, 'button', { name: 'URL をコピー', exact: true }).getAttribute('data-variant')).toBe('text')
-  expect(getByRole(host, 'button', { name: 'リンクを編集', exact: true }).getAttribute('data-variant')).toBe('primary')
-  await act(async () => { fireEvent.click(getByRole(host, 'button', { name: 'その他の操作', exact: true })) })
-  expect(await screen.findByRole('menuitem', { name: 'QR コードを表示', exact: true })).toBeTruthy()
-  await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
+  await eventually(() => { expect(host.textContent).toContain('Demo Person') })
   // 数の帯
-  expect(host.textContent).toContain('今月 友だちになった')
-  expect(host.textContent).toContain('成果（コンバージョン）')
-  // その後と友だちの表
-  expect(host.textContent).toContain('その後（この経路から来た人）')
-  expect(host.textContent).toContain('注文を見る')
-  expect(host.textContent).toContain('Demo Person')
+  const band = host.querySelector('[data-kpi-strip]')!
+  for (const text of ['クリック', '友だち追加', 'いま残っている', '成果', '購入', '¥19,200']) expect(band.textContent).toContain(text)
+  // 設定と配る物
+  for (const name of ['基本', '友だちになったら', 'お客さまに配る']) expect(getByRole(host, 'heading', { name })).toBeTruthy()
+  expect(getByRole(host, 'button', { name: '保存する' }).getAttribute('data-variant')).toBe('primary')
+  expect(getByRole(host, 'button', { name: 'QRを保存' })).toBeTruthy()
+  // 来た友だち・月別・注文
+  expect(getAllByRole(host, 'tab').map(tab => tab.textContent?.replace(/\s/g, ''))).toEqual(['来た友だち2', '月別の内訳', '注文4'])
+  expect([...host.querySelectorAll('thead th')].map(cell => cell.textContent)).toEqual(['日時', '友だち', '今の状態', '成果', '操作'])
   expect(host.textContent).toContain('ブロック')
-  // 下の2枚
-  expect(host.textContent).toContain('この経路のつながる先')
-  expect(host.textContent).toContain('QR コードを保存')
-  // 青い帯の操作
-  expect(host.textContent).toContain('することを変更する')
+  await act(async () => { fireEvent.click(getByRole(host, 'button', { name: 'この経路の操作' })) })
+  expect(await screen.findByRole('menuitem', { name: '削除する' })).toBeTruthy()
 })

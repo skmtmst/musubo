@@ -1,5 +1,5 @@
 import {countInterpolationTemplateCharacters,maskInterpolationTextPropertiesForValidation} from './interpolation-template-length.js';
-import { couponPresentation, couponPresentationError, couponViewUrl, hasCouponPresentation, type CouponPresentationInput } from './coupon-presentation.js';
+import { couponPresentation, couponPresentationError, isCouponType, couponViewUrl, hasCouponPresentation, type CouponPresentationInput } from './coupon-presentation.js';
 import { researchFormLayout } from './research-form.js';
 import { validateTapExtrasTree, type TapExtras } from './tap-extras.js';
 import { validateFlexMessage } from './line-message-limits.js';
@@ -103,7 +103,7 @@ function httpsUrl(value: string): boolean {
  * 保存はできるが、そのままでは配信できないことは変換（convertBroadcastAsset）
  * が保存・送信の直前で具体的に指摘する。
  */
-export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPayloadInput, options:{template?:boolean}={}): string | null {
+export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPayloadInput, options:{template?:boolean; couponDraft?:boolean}={}): string | null {
   const extrasError = validateTapExtrasTree(payload);
   if (extrasError) return extrasError;
   if (kind === 'card_message') {
@@ -125,7 +125,7 @@ export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPay
     if (payload.tapAreas !== undefined) return richMessageActions(payload, Number((payload.baseSize as { height?: number } | undefined)?.height ?? 1040),options.template).error ?? null;
     return null;
   }
-  if (kind === 'coupon') return couponPayloadError(payload);
+  if (kind === 'coupon') return options.couponDraft ? couponDraftPayloadError(payload) : couponPayloadError(payload);
   if (payload.questions !== undefined) {
     if(!Array.isArray(payload.questions) || payload.questions.length<1 || payload.questions.length>10) return '質問は1〜10問で設定してください';
     for(const item of payload.questions) {
@@ -293,6 +293,37 @@ function convertCoupon(name: string, payload: AssetPayloadInput, template=false)
   const sizeError = validateFlexMessage(template?maskInterpolationTextPropertiesForValidation(bubble):bubble);
   if (sizeError) return {ok:false,error:sizeError};
   return { ok: true, message: { messageType: 'flex', messageContent: JSON.stringify(bubble), altText: template?title:title.slice(0,400) } };
+}
+
+/** 下書きでは未入力を許し、入力済みの値の形と送信できない抽選設定を確認する。 */
+export function couponDraftPayloadError(payload: AssetPayloadInput): string | null {
+  for (const key of ['title', 'description', 'conditions', 'instructions', 'imageUrl', 'startsAt', 'endsAt'] as const) {
+    if (payload[key] != null && typeof payload[key] !== 'string') return 'クーポンの入力内容を確認してください';
+  }
+  if (payload.couponType != null && payload.couponType !== 'none' && !isCouponType(payload.couponType)) return 'クーポンの種類を選び直してください';
+  for (const key of ['discount', 'cashback'] as const) {
+    const value = payload[key];
+    if (value == null) continue;
+    if (typeof value !== 'object' || Array.isArray(value)) return '特典の入力内容を確認してください';
+    const detail = value as Record<string, unknown>;
+    const modes = key === 'discount' ? ['none', 'amount', 'percent', 'price'] : ['none', 'amount', 'percent'];
+    if (typeof detail.mode !== 'string' || !modes.includes(detail.mode)) return '特典の表示方法を選び直してください';
+    for (const field of ['amountYen', 'percent', 'beforeYen', 'afterYen']) {
+      if (detail[field] != null && !Number.isSafeInteger(detail[field])) return '特典の金額や割合は整数で入力してください';
+    }
+  }
+  if (payload.code != null && (typeof payload.code !== 'object' || Array.isArray(payload.code)
+    || typeof (payload.code as Record<string, unknown>).text !== 'string')) return 'クーポンコードの入力内容を確認してください';
+  if (payload.oncePerFriend != null && typeof payload.oncePerFriend !== 'boolean') return '使える回数の指定を確認してください';
+  if (payload.maxUsesPerFriend != null && (!Number.isSafeInteger(payload.maxUsesPerFriend) || Number(payload.maxUsesPerFriend) < 1)) return '使える回数は1以上の整数で入力してください';
+  if (text(payload.imageUrl) && !httpsUrl(text(payload.imageUrl))) return 'クーポンの画像は https:// から始めてください';
+  if (payload.lottery != null && payload.lottery !== false) return '抽選クーポンはまだ送れません。抽選を外してください';
+  if (payload.visibility != null && payload.visibility !== 'friends' && payload.visibility !== 'link') return '公開範囲を確認してください';
+  if (payload.useActions != null && !Array.isArray(payload.useActions)) return 'クーポンを使ったときの処理を確認してください';
+  for (const value of [payload.startsAt, payload.endsAt]) {
+    if (text(value) && !Number.isFinite(couponDate(text(value)))) return 'クーポンの日付を確認してください';
+  }
+  return null;
 }
 
 /** 日付入力は日本時間。期限・上限を欠いたクーポンを文章に落とさない。 */

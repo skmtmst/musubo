@@ -195,7 +195,7 @@ describe('運営画面の処理中スピナーと非連動・二度押し防止'
 
     fireEvent.click(screen.getByRole('button', { name: '返信する' }))
     const dialog = await screen.findByRole('dialog')
-    const deleteDraftButton = within(dialog).getByRole('button', { name: '下書きを削除' })
+    const deleteDraftButton = within(dialog).getByRole('button', { name: '下書きを削除する' })
     const sendButton = within(dialog).getByRole('button', { name: '送信する' })
 
     fireEvent.click(sendButton)

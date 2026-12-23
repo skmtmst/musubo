@@ -8,6 +8,7 @@
 import React, { act, createRef } from 'react'
 import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import InboxPanelGrip from '@/components/shared/inbox-panel-grip'
 import ConversationHead from '@/v8/inbox-chat/conversation-head'
 import InboxCustomerPanel from '@/v8/inbox-chat/inbox-customer-panel'
 import { useInboxPanel } from '@/v8/inbox-chat/use-inbox-panel'
@@ -18,29 +19,31 @@ vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNod
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-describe('H3lAOB トーク見出しの顧客情報ボタン', () => {
-  const head = (open: boolean, onToggle = vi.fn()) => (
-    <ConversationHead
+describe('H3lAOB お客さまの情報の出し入れ（会話の右端のつまみ）', () => {
+  it('会話の頭には出し入れのボタンを置かない', () => {
+    render(<ConversationHead
       name="見本 25"
       operator={{ value: 'op-k', operators: [{ id: 'op-k', name: 'Kenta' }], onChange: vi.fn() }}
       status={{ value: 'unread', onChange: vi.fn() }}
-      panel={{ open, onToggle }}
-    />
-  )
+    />)
+    expect(document.querySelector('[data-inbox-v6="customer-info-toggle"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: /お客さまの情報|顧客情報/ })).toBeNull()
+  })
 
-  it('開いていても閉じていても同じ1つのボタンで切り替え、文言と aria-expanded を開閉に合わせる', () => {
+  it('開いていても閉じていても同じ1つのつまみで切り替え、名前と aria-expanded を開閉に合わせる', () => {
     const onToggle = vi.fn()
-    const { rerender } = render(head(false, onToggle))
-    const closed = screen.getByRole('button', { name: '顧客情報を表示' })
+    const { rerender } = render(<InboxPanelGrip open={false} onToggle={onToggle} />)
+    const closed = screen.getByRole('button', { name: 'お客さまの情報を開く' })
     expect(closed.getAttribute('aria-expanded')).toBe('false')
+    expect(closed.textContent?.trim()).toBe('')
     fireEvent.click(closed)
     expect(onToggle).toHaveBeenCalledTimes(1)
 
-    rerender(head(true, onToggle))
-    const opened = screen.getByRole('button', { name: '顧客情報を閉じる' })
+    rerender(<InboxPanelGrip open onToggle={onToggle} />)
+    const opened = screen.getByRole('button', { name: 'お客さまの情報を閉じる' })
     expect(opened).toBe(closed)
     expect(opened.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.queryByRole('button', { name: '顧客情報を表示' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'お客さまの情報を開く' })).toBeNull()
   })
 })
 

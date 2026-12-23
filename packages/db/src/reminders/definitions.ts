@@ -198,11 +198,11 @@ export async function restoreReminder(
     .prepare(
       `UPDATE reminders
           SET deleted_at = NULL, is_active = 0, updated_at = ?
-        WHERE id = ? AND deleted_at IS NOT NULL`,
+        WHERE id = ? AND deleted_at IS NOT NULL RETURNING id`,
     )
     .bind(now, id)
-    .run();
-  if ((result.meta.changes ?? 0) !== 1) return null;
+    .all<{ id: string }>();
+  if (result.results.length !== 1) return null;
   return db
     .prepare(`SELECT * FROM reminders WHERE id = ?`)
     .bind(id)

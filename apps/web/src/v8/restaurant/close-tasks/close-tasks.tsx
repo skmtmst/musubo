@@ -29,7 +29,8 @@ import { useAccount } from '@/contexts/account-context'
 import { useStaffRole } from '@/lib/staff-role'
 import { canEditFeature } from '@/lib/staff-capability'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
-import { type CloseGroup, groupCloseTasks, openItems, reasonText, slotTitle } from '@/v8/restaurant/dashboard/public/summarize/index'
+import TagOverflow from '@/components/shared/tag-overflow'
+import { type CloseGroup, closeGroupTitle, groupCloseTasks, openItems, reasonText } from '@/v8/restaurant/dashboard/public/summarize/index'
 import { type StoreMedium, loadStoreMedia, selectAccountStore } from '@/v8/restaurant/dashboard/public/use-store-today/index'
 import styles from './close-tasks.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -127,7 +128,7 @@ export default function CloseTasksPage() {
   const shown = groups
     .filter((g) => (tab === 'open' ? g.state !== 'done' : g.state === 'done'))
     .filter((g) => medium === 'all' || g.items.some((item) => item.channel === medium))
-    .filter((g) => !query.trim() || slotTitle(g.startsAt).includes(query.trim()) || g.items.some((item) => item.name.includes(query.trim())))
+    .filter((g) => !query.trim() || closeGroupTitle(g).includes(query.trim()) || g.items.some((item) => item.name.includes(query.trim())))
     .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.startsAt.localeCompare(b.startsAt))
   const pageCount = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
@@ -192,19 +193,19 @@ export default function CloseTasksPage() {
             return (
               <Tr key={group.slotId} data-table-layout="columns">
                 <Td className={styles.colSlot}>
-                  <span className={styles.slot}>{slotTitle(group.startsAt)}</span>
+                  <span className={styles.slot}>{closeGroupTitle(group)}</span>
                   <span className={styles.reason}>{reasonText(group)}</span>
                 </Td>
                 {/* 予約と知らせの結び付け（どの経路で入った予約か）は口がまだ無い（Codex 担当）。来たらここに経路の札。 */}
                 <Td className={styles.colRoute} collapseAt="narrow"><span className={styles.none} title="どの経路の予約で出た知らせかは、まだ出せません">{emptyValue('unknown')}</span></Td>
                 <Td className={styles.colMedia}>
-                  <span className={styles.chips} title={group.items.map((item) => `${item.name}${item.status === 'done' ? '（閉じた）' : ''}`).join('・')}>
+                  <TagOverflow label="閉じる媒体">
                     {group.items.map((item) => (
                       <Chip key={item.id}>
                         {item.name}{item.status === 'done' ? <Check size={16} aria-label="閉じた" /> : null}
                       </Chip>
                     ))}
-                  </span>
+                  </TagOverflow>
                 </Td>
                 <Td className={styles.colState}>
                   <StatusBadge tone={badge.tone}>{group.state === 'partly' ? `残り ${remaining.length}つ` : badge.label}</StatusBadge>
@@ -221,7 +222,7 @@ export default function CloseTasksPage() {
                     ) : null,
                     <RowMenu key="more"
                       appearance="box"
-                      label={`${slotTitle(group.startsAt)}の操作`}
+                      label={`${closeGroupTitle(group)}の操作`}
                       items={[
                         ...remaining.slice(1).map((item) => ({ id: item.id, label: `${item.name}を閉じた`, disabled: !canWrite || busyId !== '', lockedReason: writeLock, onSelect: () => { if (canWrite) void close(item.id, item.name) } })),
                         { id: 'ledger', label: '予約台帳でこの日を見る', external: false, href: targetLedgerHref, onSelect: () => { router.push(targetLedgerHref) } },

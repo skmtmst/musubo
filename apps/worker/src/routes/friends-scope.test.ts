@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { unhandledWorkerError } from '../lib/unhandled-error.js';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
@@ -204,7 +205,7 @@ describe('A-8 friends tenant scope', () => {
     );
     expect(response.status).toBe(200);
     const sql = prepared.map((entry) => entry.sql).join('\n');
-    expect(sql).toContain('(SELECT memo_chat.notes FROM chats memo_chat WHERE memo_chat.friend_id = f.id) LIKE ?');
+    expect(sql).toContain(containsText('(SELECT memo_chat.notes FROM chats memo_chat WHERE memo_chat.friend_id = f.id)'));
     expect(sql).toContain('event_bookings');
     expect(sql).toContain('friend_reminders');
     expect(sql).toContain(' OR ');
@@ -410,8 +411,8 @@ describe('A-8 friends tenant scope', () => {
     );
     expect(response.status).toBe(200);
     expect(prepared.some(({ sql, binds }) =>
-      sql.includes('friend_tags sft') && sql.includes('f.display_name LIKE ?')
-      && binds.includes('vip') && binds.includes('%田中%'))).toBe(true);
+      sql.includes('friend_tags sft') && sql.includes(containsText('f.display_name'))
+      && binds.includes('vip') && binds.includes('田中'))).toBe(true);
     expect(mocks.recordSavedSearchUsage).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -468,21 +469,17 @@ describe('A-8 friends tenant scope', () => {
     expect(mocks.getSavedSearchById).not.toHaveBeenCalled();
   });
 
-  test('search と statusMessage の %/_ はLIKE通しにしない (#496-18)', async () => {
+  test('search と statusMessage の %/_ は文字として探す (#496-18)', async () => {
     const prepared: Array<{ sql: string; binds: unknown[] }> = [];
     const response = await createApp(prepared).request(
       '/api/friends?includeTags=false&search=100%25_%5Cx&statusMessage=a%25b',
     );
     expect(response.status).toBe(200);
-    const likeStatements = prepared.filter(({ sql }) => sql.includes('LIKE ?'));
-    expect(likeStatements.length).toBeGreaterThan(0);
-    for (const { sql } of likeStatements) {
-      expect(sql).toContain(`ESCAPE '\\'`);
-    }
+    expect(prepared.some(({ sql }) => sql.includes(containsText('f.display_name')) && sql.includes(containsText('f.status_message')))).toBe(true);
+    expect(prepared.some(({ sql }) => sql.includes('LIKE ?'))).toBe(false);
     const stringBinds = prepared.flatMap(({ binds }) => binds).filter((bind) => typeof bind === 'string');
-    // search=`100%_\x` → `%100\%\_\\x%`、statusMessage=`a%b` → `%a\%b%`
-    expect(stringBinds).toContain('%100\\%\\_\\\\x%');
-    expect(stringBinds).toContain('%a\\%b%');
+    expect(stringBinds).toContain('100%_\\x');
+    expect(stringBinds).toContain('a%b');
   });
 });
 
