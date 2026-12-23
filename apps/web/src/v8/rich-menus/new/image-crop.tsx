@@ -1,6 +1,7 @@
 'use client'
 
 import Button from '@/components/shared/button'
+import { FieldError } from '@/components/shared/form-controls'
 import { Loader } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import styles from '../../../app/rich-menus/new/create-v8.module.css'
@@ -115,7 +116,7 @@ export function ImageCropPanel({ crop, dims, guides, label, disabled, error }: {
           この大きさで保存します
         </p>
         <p className={styles.cropSideHint}>白い線がボタンの区切りです</p>
-        {error ? <p className={styles.fieldError} role="alert">{error}</p> : null}
+        <FieldError id={`rich-menu-crop-error-${source.index}`}>{error}</FieldError>
         <div className={styles.cropButtons}>
           <Button type="button" variant="primary" fullWidth disabled={locked} data-crop-confirm="true" onClick={() => void crop.use()}>この範囲で使う</Button>
           <Button type="button" fullWidth disabled={locked} onClick={() => crop.repick(source.index)}>選び直す</Button>
