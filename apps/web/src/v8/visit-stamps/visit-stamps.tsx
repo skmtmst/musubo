@@ -890,7 +890,12 @@ function VisitStampsScreen() {
       {canManage && tab === 'settings' ? (
         <div className={tpl.footer} data-template-region="footer">
           <StickyBar
-            status={hasUnsavedChanges ? '保存していない変更があります' : cards !== null && draftReady && !card ? 'まだ公開していません' : undefined}
+            status={(
+              <>
+                {hasUnsavedChanges ? <><span data-status-line>保存していない変更があります</span>{' ・ '}</> : cards !== null && draftReady && !card ? <><span data-status-line>まだ公開していません</span>{' ・ '}</> : null}
+                <span data-status-line>保存するとお客さまのカードにすぐ反映されます</span>
+              </>
+            )}
             actions={(
               <>
                 <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; resetDraft(card) }}>キャンセル</Button>
