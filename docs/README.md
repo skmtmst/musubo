@@ -2311,3 +2311,4 @@
 - [成果の失敗通知の修正履歴](release-log/unreleased/670-kenta-notice-dup-1223.md) — 反映履歴、確認 2026-12-23。
 
 - [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
+- [シナリオ1通目の即時配信で絞り込み条件・分岐条件を守る修正履歴](release-log/unreleased/pending-kenta-first-step-condition.md) — 反映履歴、確認 2026-12-23。
