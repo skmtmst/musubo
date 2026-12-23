@@ -142,9 +142,9 @@ export function renderAutoReplyList({ bulkRunner, selectionResetKey, activeAccou
       <div className={narrow ? `${styles.tableWrap} ${styles.narrowTable}` : styles.tableWrap} data-content-in="">
         <DataTable>
           <colgroup>
-            {/* ★V8 列の幅＝絵の中身の幅＋欄の間16。端の列は端の24も足す（uE9gf：選ぶ16・つまみ14・返すもの200・回数96・状態60・操作28） */}
+            {/* ★V8 左はしは共通の幅（ListLeadCol ordered）。名前の列は残りの幅を取り、右の列は絵の中身の幅＋欄の間16（操作列は右端24も足す：返すもの200・回数96・状態80・操作28） */}
             <ListLeadCol ordered />
-            {!narrow ? <col style={{ width: 426 }} /> : <col />}
+            <col />
             <col style={{ width: 200 + 16 }} />
             {!narrow && <col style={{ width: 96 + 16 }} />}
             <col style={{ width: 80 + 16 }} />
