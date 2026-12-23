@@ -51,7 +51,8 @@ function glob(pattern: unknown, value: unknown): number | null {
 
 /**
  * better-sqlite3 に D1 と同じ上限を付ける。上限のない手元の SQLite では、本番だけで落ちる
- * 長い模様を試験で見つけられないため。引数の数ごとに登録しないと SQLite は元の関数を使い続ける。
+ * 長い模様を試験で見つけられないため。長さの見張り用の近似で、NUL 文字・壊れた ESCAPE・
+ * 閉じていない `[` や逆順の範囲の判定は D1 と違う。引数の数ごとに登録しないと SQLite は元の関数を使い続ける。
  */
 export function limitD1Patterns(raw: Database.Database): void {
   raw.function('like', { deterministic: true }, (pattern: unknown, value: unknown) => like(pattern, value));
