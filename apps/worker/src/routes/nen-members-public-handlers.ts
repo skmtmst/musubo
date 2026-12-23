@@ -347,10 +347,21 @@ export const post__api_liff_nen_pets_id_photo_6 = async (c: Context<Env, "/api/l
   // 公開配信される画像なので、撮影場所などの付帯メタデータは外して保存する。
   await c.env.IMAGES.put(key, stripImageMetadata(bytes, 'image/jpeg'), { httpMetadata: { contentType: 'image/jpeg' }, customMetadata: { friendId: friend.id, petId: pet.id } });
   const imageUrl = `${c.env.WORKER_PUBLIC_URL || new URL(c.req.url).origin}/images/${key}`;
-  await c.env.DB.prepare(`UPDATE nen_pet_profiles SET image_r2_key=?, image_url=?, updated_at=? WHERE id=? AND friend_id=?`)
-    .bind(key, imageUrl, jstNow(), pet.id, friend.id).run();
+  // 読んだ時の写真のまま・ペットが外されていない時だけ替える。負けたら上げた実体だけ片付ける。
+  const result = await c.env.DB.prepare(`UPDATE nen_pet_profiles SET image_r2_key=?, image_url=?, updated_at=?
+      WHERE id=? AND friend_id=? AND archived_at IS NULL AND image_r2_key IS ?`)
+    .bind(key, imageUrl, jstNow(), pet.id, friend.id, pet.image_r2_key).run();
+  if ((result.meta?.changes ?? 0) !== 1) {
+    c.executionCtx.waitUntil(c.env.IMAGES.delete(key).catch(() => undefined));
+    return c.json({ success: false, error: 'ペットの情報が変わりました。読み直してから、もう一度お試しください' }, 409);
+  }
   await syncNenPetTags(c.env.DB, friend.id);
-  if (pet.image_r2_key) c.executionCtx.waitUntil(c.env.IMAGES.delete(pet.image_r2_key).catch(() => undefined));
+  const previous = pet.image_r2_key;
+  // 前の写真は、このお客さまの写真の置き場の物で、ほかの行が指していない時だけ消す。
+  if (previous && previous !== key && previous.startsWith(`nen-pet-profiles/${friend.id}/`) && !previous.includes('..')) {
+    const shared = await c.env.DB.prepare(`SELECT 1 FROM nen_pet_profiles WHERE image_r2_key=? LIMIT 1`).bind(previous).first();
+    if (!shared) c.executionCtx.waitUntil(c.env.IMAGES.delete(previous).catch(() => undefined));
+  }
   return c.json({ success: true, data: { imageUrl } });
 };
 
