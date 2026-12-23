@@ -582,7 +582,7 @@ function RuleEditor({ rule, onChange, tags, fields, marks, scenarios, optionsLoa
               ]}
             />
           </div>
-          <EntitySelect aria-label="条件の対応マーク" size="full" values={selected}
+          <EntitySelect aria-label="条件の対応マーク" noun="対応マーク" size="full" candidatesStatus={pickStatus(marks)} values={selected}
             options=
             {marks.map((mark) =>({ ...entityOptionMetadata(mark), value:mark.id, label: mark.name }))}
             onChange={(markIds) =>

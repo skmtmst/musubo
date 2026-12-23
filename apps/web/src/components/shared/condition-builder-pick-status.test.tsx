@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SegmentCondition } from '@/lib/segment-condition'
 
 const fx = vi.hoisted(() => ({ tags: vi.fn(), fields: vi.fn(), marks: vi.fn(), scenarios: vi.fn(), tiers: vi.fn() }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a' }) }))
+const acct = vi.hoisted(() => ({ id: 'account-a' as string | null }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: acct.id }) }))
 vi.mock('@/lib/use-feature-visibility', () => ({ useFeatureVisibility: () => ({ enabled: () => true }) }))
 vi.mock('@/lib/api', () => ({
   api: {
@@ -23,6 +24,7 @@ import ConditionBuilder from './condition-builder'
 const ok = (data: unknown[]) => async () => ({ success: true, data })
 const never = () => new Promise(() => {})
 beforeEach(() => {
+  acct.id = 'account-a'
   fx.tags.mockImplementation(ok([]))
   fx.fields.mockImplementation(ok([]))
   fx.marks.mockImplementation(ok([]))
@@ -95,4 +97,54 @@ it('ほかの種類だけ読み込めなかった時も、読めた候補に無�
   fx.scenarios.mockImplementation(ok([{ id: 'sc-9', name: '冬のフォロー' }]))
   await show({ type: 'scenario_subscribed', value: 'sc-1' })
   expect(field('購読中のシナリオ').textContent).toContain('シナリオは今は選べません')
+})
+
+const multiCases = [
+  { name: '条件のタグ', rule: { type: 'tag_all', value: ['tg-1'] }, noun: 'タグ', api: 'tags' as const, other: [{ id: 'tg-9', name: '常連' }] },
+  { name: '条件の対応マーク', rule: { type: 'support_mark', value: { markIds: ['mk-1'], exclude: false } }, noun: '対応マーク', api: 'marks' as const, other: [{ id: 'mk-9', name: '要折り返し' }] },
+]
+
+describe('複数を選ぶ条件の札も、候補の読み込みの状態を分けて出す', () => {
+  for (const c of multiCases) {
+    it(`${c.name}：読み込み中は札に読み込み中と出し、選べないとは言わない`, async () => {
+      fx[c.api].mockImplementation(never)
+      await show(c.rule)
+      expect(field(c.name).textContent).toContain('読み込み中')
+      expect(field(c.name).textContent).not.toContain('現在は選べません')
+    })
+    it(`${c.name}：読み込めず候補も無い時は、札に読み込めなかったと出す`, async () => {
+      fx[c.api].mockImplementation(async () => ({ success: false, error: 'network' }))
+      await show(c.rule)
+      expect(field(c.name).textContent).toContain(`${c.noun}を読み込めませんでした`)
+    })
+    it(`${c.name}：読み込んだ候補に無い時は、札に今は選べないと出す`, async () => {
+      fx[c.api].mockImplementation(ok(c.other))
+      await show(c.rule)
+      expect(field(c.name).textContent).toContain(`${c.noun}は今は選べません`)
+    })
+  }
+})
+
+describe('会員ランクの候補はアカウントごと', () => {
+  it('アカウントを選んでいない時は、読み込み中のまま止まらない', async () => {
+    acct.id = null
+    await show({ type: 'member_tier', value: 'tier-1' })
+    expect(fx.tiers).not.toHaveBeenCalled()
+    expect(field('会員ランク').textContent).not.toContain('読み込み中')
+  })
+  it('別のアカウントへ切り替えて読めなかった時、前のアカウントのランクを候補に残さない', async () => {
+    fx.tiers.mockImplementation(async (id: string) => id === 'account-a'
+      ? { success: true, data: { tiers: [{ id: 'tier-1', name: 'ゴールド' }] } }
+      : { success: false, error: 'network' })
+    const condition = { operator: 'AND', rules: [{ type: 'member_tier', value: 'tier-1' }], groups: [] } as unknown as SegmentCondition
+    const view = render(<ConditionBuilder value={condition} onChange={() => undefined} showCount={false} />)
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() })
+    expect(field('会員ランク').textContent).toContain('ゴールドの人')
+    acct.id = 'account-b'
+    view.rerender(<ConditionBuilder value={condition} onChange={() => undefined} showCount={false} />)
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() })
+    expect(field('会員ランク').textContent).toContain('会員ランクを読み込めませんでした')
+    fireEvent.click(field('会員ランク').querySelector('button')!)
+    expect(screen.queryByText('ゴールドの人')).toBeNull()
+  })
 })

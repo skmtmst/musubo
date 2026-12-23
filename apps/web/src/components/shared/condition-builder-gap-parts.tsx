@@ -82,7 +82,7 @@ function TagPicker({
   selected: string[]; multiple: boolean; onChange: (ids: string[]) => void
 }) {
   const options = tags.map((tag) =>({...entityOptionMetadata(tag), value: tag.id, label: tag.name }))
-  return multiple ?<EntitySelect kind="tag" aria-label="条件のタグ" size ="full" options={options} values={selected} onChange={onChange}/>
+  return multiple ?<EntitySelect kind="tag" aria-label="条件のタグ" size ="full" options={options} candidatesStatus={candidatesStatus} values={selected} onChange={onChange}/>
     : <EntitySelect kind="tag" aria-label="条件のタグ" size="full" options={[{ value: '', label: 'タグを選ぶ' }, ...options]} candidatesStatus={candidatesStatus} value={selected[0] ?? ''} onChange={(id) => onChange(id ? [id] : []
       )}/>
 }
@@ -95,7 +95,8 @@ function MemberTierRule({ value, onChange }: { value: string; onChange: (next: s
   const [tiers, setTiers] = useState<Array<{ id: string; name: string }>>([])
   const [tiersStatus, setTiersStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   useEffect(() => {
-    if (!selectedAccountId) return
+    setTiers([])
+    if (!selectedAccountId) { setTiersStatus('ready'); return }
     let alive = true
     setTiersStatus('loading')
     memberRanksApi.program(selectedAccountId)
