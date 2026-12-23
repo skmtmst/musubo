@@ -1166,12 +1166,7 @@ describe('期限が過ぎた受付停止の自動再開（受入条件2）', () 
     expect(failed.find((state) => state.service === 'demaecan')?.intakeStatus).toBe('stopped');
     expect(stateRow()).toMatchObject({ intake_status: 'stopped' });
     expect(dispatchRows().at(-1)).toMatchObject({ action: 'intake_resume', status: 'retryable_failed' });
-    sendFailStatus = null;
-    // すぐ読み直しても送らない（間隔の詳しい試験は restaurant-delivery-intake-auto-resume.test.ts）。
-    deliveryCalls = [];
-    expect((await servicesFromOrders()).find((state) => state.service === 'demaecan')?.intakeStatus).toBe('stopped');
-    expect(deliveryCalls).toHaveLength(0);
-    vi.setSystemTime(new Date(NOW.getTime() + 32 * 60 * 1000));
+    sendFailStatus = null; vi.setSystemTime(new Date(NOW.getTime() + 32 * 60 * 1000)); // 間隔の試験は intake-auto-resume.test.ts
     const retried = await servicesFromOrders();
     expect(retried.find((state) => state.service === 'demaecan')?.intakeStatus).toBe('open');
     expect(stateRow()).toMatchObject({ intake_status: 'open', stop_until: null });
