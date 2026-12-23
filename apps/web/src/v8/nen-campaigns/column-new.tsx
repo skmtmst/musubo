@@ -88,13 +88,14 @@ export default function ColumnNew() {
   useEffect(() => {
     let active = true
     setAudience(null)
-    if (!selectedAccountId || !tagsReady || (draft.targetMode === 'tag' && !draft.targetTagId)) return () => { active = false }
+    // 今のアカウントに無いタグで人数を数えに行かない（選び直しを待つ）。
+    if (!selectedAccountId || !tagsReady || (draft.targetMode === 'tag' && (!draft.targetTagId || !visibleAccountTags(tags, selectedAccountId).some(tag => tag.id === draft.targetTagId)))) return () => { active = false }
     setAudience({ key: audienceKey, status: 'loading', count: null })
     void api.nenCampaigns.columnAudience(selectedAccountId, draft.targetMode, draft.targetTagId || null)
       .then(response => { if (!active) return; if (!response.success) throw new Error('audience unavailable'); setAudience({ key: audienceKey, status: 'ready', count: response.data.count }) })
       .catch(() => { if (active) setAudience({ key: audienceKey, status: 'error', count: null }) })
     return () => { active = false }
-  }, [draft.targetMode, draft.targetTagId, selectedAccountId, tagsReady, audienceKey, audienceRetry])
+  }, [draft.targetMode, draft.targetTagId, selectedAccountId, tagsReady, tags, audienceKey, audienceRetry])
   if (!selectedAccountId) {
     return (
       <SaveErrorScope errors={saveErrors}><ListState
