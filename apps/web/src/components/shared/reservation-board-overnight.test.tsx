@@ -53,18 +53,26 @@ describe('0時をまたぐ盤', () => {
   })
   it('紙の盤と一覧にも、翌日の明け方の予約を1回だけ載せる', async () => {
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
-    let paper = '', blocks = 0, listed = 0
+    let paper = '', blocks = 0, listed = 0, box = '', axisText = ''
     vi.spyOn(window, 'print').mockImplementation(() => {
       const sheet = document.querySelector('[data-reservation-print]')!
       paper = sheet.textContent ?? ''
-      blocks = [...sheet.querySelectorAll('[aria-label]')].filter((node) => node.getAttribute('aria-label')?.startsWith('明け方の予約')).length
-      listed = [...sheet.querySelectorAll('tbody tr')].filter((node) => node.textContent?.includes('明け方の予約')).length
+      // 紙の盤は罫線の表（data-board-paper）で、予約1件が data-state の箱1つ。一覧は盤の外の表の行。
+      const dawnBoxes = [...sheet.querySelectorAll('[data-board-paper] [data-state]')].filter((node) => node.textContent?.includes('明け方の予約'))
+      blocks = dawnBoxes.length
+      box = dawnBoxes[0]?.textContent ?? ''
+      axisText = sheet.querySelector('[data-board-paper] thead')?.textContent ?? ''
+      listed = [...sheet.querySelectorAll('tbody tr')].filter((node) => !node.closest('[data-board-paper]') && node.textContent?.includes('明け方の予約')).length
     })
     render(<ReservationBoard {...base} entries={[evening]} nextDayEntries={[dawn]} loadPrintEntries={async () => [evening]} />)
     fireEvent.click(screen.getByRole('button', { name: '印刷' }))
     await waitFor(() => expect(paper).toContain('明け方の予約'))
     expect([blocks, listed]).toEqual([1, 1])
     expect(paper).toContain('翌3:00')
+    // 紙の盤の箱と目盛りも、日をまたいだ時刻を「翌」で書く（25:00 などにしない）
+    expect(box).toMatch(/翌\d+:\d{2}/)
+    expect(axisText).toContain('翌')
+    expect(axisText).not.toMatch(/2[4-9]:00/)
   })
 })
 
