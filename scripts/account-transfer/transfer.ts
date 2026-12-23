@@ -1,16 +1,18 @@
 import { DatabaseSync } from 'node:sqlite';
-import { EXCLUDED, exclusionReason, FORCED_VALUES, IRREPLACEABLE_SECRETS, SECRET_COLUMN, SHARED_PARENTS, SOFT_REFERENCES, STOPPED_STATES } from './policy.js';
+import { exclusionReason, FORCED_VALUES, IRREPLACEABLE_SECRETS, SECRET_COLUMN, SHARED_PARENTS, SOFT_REFERENCES, STOPPED_STATES } from './policy.js';
 
 export type Value = string | number | bigint | null | Uint8Array;
 export type Row = Record<string, Value>;
 type ForeignKey = { from: string; table: string; to: string };
-type Column = { name: string; notnull: number; pk: number };
+type Column = { name: string; type: string; notnull: number; pk: number };
 export type Table = { name: string; columns: Column[]; key: string[]; foreignKeys: ForeignKey[] };
 
 export type TransferOptions = {
   accountId: string;
   /** 移し元の文字列を、移し先の文字列へ置き換える（APIのホスト名など）。 */
   replaceText: ReadonlyArray<readonly [string, string]>;
+  /** これより後の予定は生かし、前の予定は止める。 */
+  keepAfter: Date;
 };
 
 export type TransferPlan = {
@@ -23,10 +25,15 @@ export type TransferPlan = {
 export type TransferReport = {
   selected: Record<string, number>;
   alreadyThere: Record<string, number>;
-  excluded: Record<string, { rows: number; reason: string; byStatus?: Record<string, number> }>;
+  /** shared は、アカウントを見分ける列が無く、環境全体の件数しか出せない表。 */
+  excluded: Record<string, { rows: number; reason: string; shared: boolean; byStatus?: Record<string, number> }>;
   clearedSecrets: Record<string, number>;
   /** 動き出さないように止めた予約・途中の送信の件数。 */
   stopped: Record<string, number>;
+  /** 本番で続けて動く、これからの予定の件数。 */
+  keptSchedules: Record<string, number>;
+  /** 移さない行を指していたため、空にした参照の件数。 */
+  clearedReferences: Record<string, number>;
   mappedStaff: number;
   unmappedStaff: number;
   objectKeys: string[];
@@ -75,9 +82,9 @@ const ownerColumns = (table: Table) => table.columns
   .filter(column => column.name === 'line_account_id' || column.name === 'account_id').map(column => column.name);
 
 /** アカウントに属する行を、外部キーと決めた参照だけでたどる。別のアカウントの行には進まない。 */
-function selectOwned(tables: Map<string, Table>, data: Map<string, Row[]>, accountId: string): Map<string, Set<Row>> {
+function selectOwned(tables: Map<string, Table>, data: Map<string, Row[]>, accountId: string,
+  selected = new Map<string, Set<Row>>(), notMine: ReadonlySet<Row> = new Set()): Map<string, Set<Row>> {
   const accounts = new Set((data.get('line_accounts') ?? []).map(row => row.id));
-  const selected = new Map<string, Set<Row>>();
   const add = (table: string, row: Row) => {
     const rows = selected.get(table) ?? new Set<Row>();
     if (rows.has(row)) return false;
@@ -105,7 +112,7 @@ function selectOwned(tables: Map<string, Table>, data: Map<string, Row[]>, accou
         .flatMap(([column, targets]) => targets.map(target => [column, ...target.split('.')] as [string, string, string]))
         .filter(([, target]) => target !== table.name && tables.has(target));
       for (const row of data.get(table.name) ?? []) {
-        if (selected.get(table.name)?.has(row)) continue;
+        if (selected.get(table.name)?.has(row) || notMine.has(row)) continue;
         if (owners.some(column => row[column] !== accountId && accounts.has(row[column]))) continue;
         const mine = owners.some(column => row[column] === accountId) || row.line_message_account_key === `account:${accountId}`
           || parents.some(foreign => row[foreign.from] !== null && selectedValues(foreign.table, foreign.to).has(row[foreign.from]))
@@ -115,6 +122,11 @@ function selectOwned(tables: Map<string, Table>, data: Map<string, Row[]>, accou
     }
   }
   return selected;
+}
+
+/** 文章の中の「50%」のような、符号になっていない文字はそのまま扱う。 */
+function decodeKey(value: string): string {
+  try { return decodeURIComponent(value); } catch { return value; }
 }
 
 const text = (value: Value) => typeof value === 'string' ? value : null;
@@ -129,6 +141,7 @@ function literal(value: Value): string {
     return Number.isInteger(value) ? value.toFixed(1) : String(value);
   }
   if (value instanceof Uint8Array) return `X'${Buffer.from(value).toString('hex')}'`;
+  if (value.includes('\0')) throw new TransferBlocked(['文字列として扱えない値があります']);
   return `'${value.replaceAll("'", "''")}'`;
 }
 
@@ -164,7 +177,12 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
     throw new TransferBlocked(['移し先に同じ統括がありません']);
   }
 
-  const selected = selectOwned(tables, data, options.accountId);
+  // ほかのアカウントの行を先に確かめ、共有の親をたどったときに混ざらないようにする。
+  const own = selectOwned(tables, data, options.accountId);
+  const mine = new Set([...own.values()].flatMap(rows => [...rows]));
+  const notMine = new Set((data.get('line_accounts') ?? []).filter(row => row.id !== options.accountId)
+    .flatMap(row => [...selectOwned(tables, data, String(row.id)).values()].flatMap(rows => [...rows])).filter(row => !mine.has(row)));
+  const selected = own;
   const staff = staffMapping(data.get('staff_members') ?? [], readRows(target, targetTables.get('staff_members')!), account.tenant_id);
   const replacements = new Map<string, string>(staff.map);
 
@@ -189,10 +207,24 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
   };
   const accountIds = new Set((data.get('line_accounts') ?? []).map(row => row.id));
   const cleared = new Map<Row, Set<string>>();
-  const pending = [...selected].flatMap(([table, rows]) => [...rows].map(row => [table, row] as const));
+  const size = () => [...selected.values()].reduce((sum, rows) => sum + rows.size, 0);
+  const expand = () => {
+    const before = size();
+    selectOwned(tables, data, options.accountId, selected, notMine);
+    return size() > before;
+  };
   const unmapped = new Set<string>();
-  while (pending.length) {
-    const [name, row] = pending.pop()!;
+  const droppedReferences: string[] = [];
+  const visited = new Set<Row>();
+  const next = () => {
+    for (const [table, rows] of selected) for (const row of rows) if (!visited.has(row)) return [table, row] as const;
+    return null;
+  };
+  // 親を足したら、その親にぶら下がる行（フォームの版など）も選び直す。新しい行が無くなるまで繰り返す。
+  for (let item = next(); item || expand(); item = next()) {
+    if (!item) continue;
+    const [name, row] = item;
+    visited.add(row);
     const table = tables.get(name)!;
     for (const foreign of table.foreignKeys) {
       const value = row[foreign.from];
@@ -207,7 +239,10 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
       const drop = () => {
         const column = table.columns.find(item => item.name === foreign.from)!;
         if (column.notnull || column.pk) problems.push(`${name}.${foreign.from}: 必須の参照先（${foreign.table}）を移せません`);
-        else cleared.set(row, (cleared.get(row) ?? new Set()).add(foreign.from));
+        else {
+          cleared.set(row, (cleared.get(row) ?? new Set()).add(foreign.from));
+          droppedReferences.push(`${name}.${foreign.from}`);
+        }
       };
       if (SHARED_PARENTS.has(foreign.table)) {
         if (foreign.table === 'staff_members' && !staff.missing.has(String(value))) continue;
@@ -228,13 +263,13 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
         continue;
       }
       const owner = ownerColumns(tables.get(foreign.table)!).find(column => accountIds.has(parent[column]) && parent[column] !== options.accountId);
-      if (owner || foreign.table === 'line_accounts') { drop(); continue; }
+      if (owner || notMine.has(parent) || foreign.table === 'line_accounts') { drop(); continue; }
       selected.set(foreign.table, (selected.get(foreign.table) ?? new Set()).add(parent));
-      pending.push([foreign.table, parent]);
     }
   }
 
-  const report: TransferReport = { selected: {}, alreadyThere: {}, excluded: {}, clearedSecrets: {}, stopped: {}, mappedStaff: staff.map.size, unmappedStaff: unmapped.size, objectKeys: [] };
+  const report: TransferReport = { selected: {}, alreadyThere: {}, excluded: {}, clearedSecrets: {}, stopped: {}, keptSchedules: {}, clearedReferences: {}, mappedStaff: staff.map.size, unmappedStaff: unmapped.size, objectKeys: [] };
+  for (const label of droppedReferences) report.clearedReferences[label] = (report.clearedReferences[label] ?? 0) + 1;
   const swaps = [...replacements].filter(([from, to]) => from !== to).concat(options.replaceText.map(pair => [...pair] as [string, string]));
   const rewrite = (value: Value) => typeof value === 'string'
     ? swaps.reduce((current, [from, to]) => current.includes(from) ? current.replaceAll(from, to) : current, value) : value;
@@ -247,10 +282,15 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
       problems.push(`${name}: 移し元と移し先で列が違います`);
       continue;
     }
+    const serial = table.columns.find(column => column.pk && column.type.toUpperCase() === 'INTEGER' && table.key.length === 1);
+    let nextSerial = serial ? readRows(target, destination).reduce((max, row) => (row[serial.name] as bigint) > max ? row[serial.name] as bigint : max, 0n) : 0n;
+    if (serial && [...tables.values()].some(other => other.foreignKeys.some(foreign => foreign.table === name))) problems.push(`${name}: 連番を指す表があり、番号を振り直せません`);
     const present = new Map(readRows(target, destination).map(row => [JSON.stringify(table.key.map(column => String(row[column]))), row]));
+    const owners = ownerColumns(table).filter(column => [...rows].some(row => row[column] === options.accountId));
     const result: Row[] = [];
     for (const row of rows) {
       const next: Row = {};
+      if (serial) nextSerial += 1n;
       for (const column of table.columns) {
         let value = cleared.get(row)?.has(column.name) ? null : rewrite(row[column.name]);
         if (value !== null && value !== '' && SECRET_COLUMN.test(column.name)) {
@@ -260,20 +300,26 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
           value = column.notnull ? '' : null;
         }
         const stop = STOPPED_STATES[name];
-        if (stop?.column === column.name && typeof value === 'string' && stop.from.includes(value)) {
-          report.stopped[name] = (report.stopped[name] ?? 0) + 1;
-          value = stop.to;
+        if (stop?.column === column.name && typeof value === 'string' && value in stop.to) {
+          const due = stop.keepAfter ? Date.parse(String(row[stop.keepAfter])) : Number.NaN;
+          if (value !== 'failed' && due > options.keepAfter.getTime()) report.keptSchedules[name] = (report.keptSchedules[name] ?? 0) + 1;
+          else {
+            report.stopped[name] = (report.stopped[name] ?? 0) + 1;
+            value = stop.to[value];
+          }
         }
         const forced = FORCED_VALUES[name];
         if (forced && column.name in forced) value = forced[column.name];
-        next[column.name] = value;
+        // 連番は環境ごとに独立しているので、本番の続きの番号にする。
+        next[column.name] = column === serial ? nextSerial : value;
         const content = text(value);
         if (content && /(^|_)(r2|object|storage)_key$/.test(column.name)) keys.add(content);
-        if (content) for (const match of content.matchAll(/\/images\/([A-Za-z0-9._/%-]+)/g)) keys.add(decodeURIComponent(match[1]));
+        if (content) for (const match of content.matchAll(/\/images\/([A-Za-z0-9._/%-]+)/g)) keys.add(decodeKey(match[1]));
       }
       const existing = present.get(JSON.stringify(table.key.map(column => String(next[column]))));
       if (existing) {
-        if (names.every(column => same(existing[column], next[column])) || !ownerColumns(table).some(column => next[column] === options.accountId)) {
+        // 統括で共有する行は、作成・更新の日時だけの違いなら同じ行とみなす。
+        if (names.every(column => same(existing[column], next[column]) || (!owners.length && /_at$/.test(column)))) {
           report.alreadyThere[name] = (report.alreadyThere[name] ?? 0) + 1;
         } else problems.push(`${name}: 同じ番号で中身の違う行が移し先にあります`);
         continue;
@@ -303,7 +349,7 @@ function describeExcluded(tables: Map<string, Table>, data: Map<string, Row[]>, 
     if (!rows.length) continue;
     const byStatus: Record<string, number> = {};
     for (const row of rows) if (typeof row.status === 'string') byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
-    report.excluded[table.name] = { rows: rows.length, reason, ...(Object.keys(byStatus).length ? { byStatus } : {}) };
+    report.excluded[table.name] = { rows: rows.length, reason, shared: !owners.length, ...(Object.keys(byStatus).length ? { byStatus } : {}) };
   }
 }
 
@@ -347,16 +393,12 @@ function statements(target: DatabaseSync, tables: Map<string, Table>, output: Ma
   return { importSql: wrap(insert), rollbackSql: wrap(remove.reverse()) };
 }
 
-/** 取り込んだ後のDBが、移した行だけ増えていて、ほかは変わっていないことを確かめる。 */
+/** 手元の写しで、移した行だけが増え、ほかは変わっていないことを確かめる。 */
 export function verifyTransfer(before: DatabaseSync, after: DatabaseSync, plan: TransferPlan): void {
-  const problems: string[] = [];
-  const schema = (db: DatabaseSync) => JSON.stringify(db.prepare(`SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name`).all());
-  if (schema(before) !== schema(after)) problems.push('表・索引・トリガーの形が変わりました');
+  const problems = schemaChanges(before, after);
   for (const table of readTables(before).values()) {
-    if (/^_cf_/.test(table.name)) continue;
-    const serial = (row: Row) => table.columns.map(column => literal(row[column.name])).join('|');
-    const expected = [...readRows(before, table), ...(plan.rows.get(table.name) ?? [])].map(serial).sort();
-    const actual = readRows(after, table).map(serial).sort();
+    const expected = [...readRows(before, table), ...(plan.rows.get(table.name) ?? [])].map(row => serialize(table, row)).sort();
+    const actual = readRows(after, table).map(row => serialize(table, row)).sort();
     if (expected.length !== actual.length) problems.push(`${table.name}: 行数が合いません（予定 ${expected.length}・実際 ${actual.length}）`);
     else if (expected.some((row, index) => row !== actual[index])) problems.push(`${table.name}: 中身が合いません`);
   }
@@ -364,4 +406,29 @@ export function verifyTransfer(before: DatabaseSync, after: DatabaseSync, plan: 
   if (problems.length) throw new TransferBlocked(problems);
 }
 
-export { EXCLUDED };
+/** 本番は動き続けているので、移した行だけを数える。ほかの行の増減は比べない。 */
+export function importedRows(after: DatabaseSync, plan: TransferPlan): { expected: number; present: number; matching: number } {
+  const tables = readTables(after);
+  const count = { expected: 0, present: 0, matching: 0 };
+  for (const [name, rows] of plan.rows) {
+    const table = tables.get(name)!;
+    const key = (row: Row) => JSON.stringify(table.key.map(column => String(row[column])));
+    const actual = new Map(readRows(after, table).map(row => [key(row), serialize(table, row)]));
+    for (const row of rows) {
+      count.expected += 1;
+      const found = actual.get(key(row));
+      if (found !== undefined) count.present += 1;
+      if (found === serialize(table, row)) count.matching += 1;
+    }
+  }
+  return count;
+}
+
+const serialize = (table: Table, row: Row) => table.columns.map(column => literal(row[column.name])).join('|');
+
+/** 取り込みの間に外したトリガーを含め、表の形が元どおりかを確かめる。 */
+export function schemaChanges(before: DatabaseSync, after: DatabaseSync): string[] {
+  const schema = (db: DatabaseSync) => JSON.stringify(db.prepare(`SELECT type,name,tbl_name,sql FROM sqlite_schema
+    WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY type,name`).all());
+  return schema(before) === schema(after) ? [] : ['表・索引・トリガーの形が変わりました'];
+}
