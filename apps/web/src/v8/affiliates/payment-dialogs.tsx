@@ -1,5 +1,5 @@
 'use client'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { useEffect, useState } from 'react'
 import { CircleHelp, Download, Lock } from 'lucide-react'
 import {
@@ -144,21 +144,37 @@ export function SettlementCloseDialog({
   )
 }
 
+export type PayoutBatchSummary = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'>
+
+/** 同じ締めにもう振込データがあって断られた時の、その振込データ。別の理由の断りなら null。 */
+export function existingPayoutBatch(cause: unknown, code: 'PAYOUT_BATCH_ALREADY_EXISTS' | 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED'): PayoutBatchSummary | null {
+  if (!isApiErrorInstance(cause) || cause.code !== code) return null
+  const batch = (cause.data as { batch?: Partial<PayoutBatchSummary> } | undefined)?.batch
+  return batch && typeof batch.id === 'string' && typeof batch.state === 'string' ? batch as PayoutBatchSummary : null
+}
+
+export const payoutBatchText = (batch: PayoutBatchSummary) => `${formatNumber(batch.lineCount)} 件・${formatYen(batch.totalAmount)}`
+
 export function PayoutStepUpDialog({
   batch,
   accountId,
   onClose,
   onExported,
+  onAlreadyExported,
 }: {
-  batch: Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'> | null
+  batch: PayoutBatchSummary | null
   accountId: string
   onClose: () => void
   onExported: (downloadUrl: string) => void
+  /** 同じ締めの別の振込データが、先に書き出されていた時。 */
+  onAlreadyExported?: (batch: PayoutBatchSummary) => void
 }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [exportKey, setExportKey] = useState('')
+  /* 先に書き出されていた別の振込データ。ある間は、この窓から書き出させない。 */
+  const [blocked, setBlocked] = useState<PayoutBatchSummary | null>(null)
   /* 二段階認証を使っている人は6桁、無い人はパスワードで確認する。6桁の人も「パスワードで本人確認」に切り替えられる。 */
   const stepUpMethod = readSessionSnapshot()?.stepUpMethod ?? 'totp'
   const [preferPassword, setPreferPassword] = useState(false)
@@ -170,11 +186,12 @@ export function PayoutStepUpDialog({
     setCode('')
     setError('')
     setPreferPassword(false)
+    setBlocked(null)
     setExportKey(crypto.randomUUID())
   }, [batch])
 
   const exportCsv = async () => {
-    if (!batch || !ready || busy || stepUpMethod === 'none') return
+    if (!batch || !ready || busy || blocked || stepUpMethod === 'none') return
     setBusy(true)
     setError('')
     try {
@@ -185,13 +202,17 @@ export function PayoutStepUpDialog({
       onExported(exported.data.downloadUrl)
       onClose()
     } catch (cause) {
-      setError(describeApiFailure(cause, 'CSVの出力'))
+      const exported = existingPayoutBatch(cause, 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED')
+      if (exported) {
+        setBlocked(exported)
+        onAlreadyExported?.(exported)
+      } else setError(describeApiFailure(cause, 'CSVの出力'))
     } finally {
       setBusy(false)
     }
   }
 
-  const summary = batch ? `書き出す中身：${formatNumber(batch.lineCount)} 件・${formatYen(batch.totalAmount)}` : undefined
+  const summary = batch ? `書き出す中身：${payoutBatchText(batch)}` : undefined
 
   return (
     <Dialog
@@ -201,19 +222,26 @@ export function PayoutStepUpDialog({
       confirmation
       designHeaderPadding="29px 24px 0"
       designHeaderHeight={52}
-      title="本人確認をしてください"
+      title={blocked ? 'この振込データは書き出していません' : '本人確認をしてください'}
       busy={busy}
       error={stepUpMethod === 'none' ? 'この操作には二段階認証またはパスワードの設定が必要です。' : error}
       onCancel={onClose}
     >
       {/* 絵 CVz5d：説明・6桁の欄・切り替えのリンク・ボタン（本文の続き・真ん中）を間 12 で縦に並べる。 */}
       <div className={styles.closeBody}>
-        <p className={styles.closeDesc} title={summary}>
-          {usePassword
-            ? '銀行用 CSV には口座情報が入ります。パスワードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'
-            : '銀行用 CSV には口座情報が入ります。認証アプリの 6 桁コードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'}
-        </p>
-        {usePassword ? (
+        {blocked ? (
+          <Notice tone="warn" role="alert" message={`この締めの別の振込データ（${payoutBatchText(blocked)}）が、先に書き出されています。二重の振込を防ぐために止めました。`} />
+        ) : (
+          <>
+            <p className={styles.closeDesc} title={summary}>
+              {usePassword
+                ? '銀行用 CSV には口座情報が入ります。パスワードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'
+                : '銀行用 CSV には口座情報が入ります。認証アプリの 6 桁コードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'}
+            </p>
+            <p className={styles.closeDesc}>口座は、振込データを作った時の内容です。</p>
+          </>
+        )}
+        {blocked ? null : usePassword ? (
           <Field label="パスワード" htmlFor="affiliate-payout-step-up"><SaveErrorField names={["code"]}><SharedTextField
               id="affiliate-payout-step-up"
               type="password"
@@ -234,7 +262,7 @@ export function PayoutStepUpDialog({
             autoFocus
           /></SaveErrorField>
         ) : null}
-        {stepUpMethod === 'totp' ? (
+        {stepUpMethod === 'totp' && !blocked ? (
           <p className={styles.stepSwitch}>
             {usePassword ? '認証アプリが使えるときは ' : '認証アプリが使えないときは '}
             <button type="button" className={styles.linkButton} onClick={() => { setPreferPassword((current) => !current); setCode(''); setError('') }}>
@@ -243,8 +271,8 @@ export function PayoutStepUpDialog({
           </p>
         ) : null}
         <div className={styles.closeFooter}>
-          <Button type="button" onClick={onClose} disabled={busy}>やめる</Button>
-          {stepUpMethod !== 'none' ? (
+          <Button type="button" onClick={onClose} disabled={busy}>{blocked ? '閉じる' : 'やめる'}</Button>
+          {stepUpMethod !== 'none' && !blocked ? (
             <Button type="button" variant="primary" title={summary} onClick={() => { void exportCsv() }} disabled={busy || !ready} busy={busy} busyLabel="確認しています">
               <Download size={16} aria-hidden="true" />
               確認して書き出す

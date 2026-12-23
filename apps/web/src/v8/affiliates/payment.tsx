@@ -30,7 +30,7 @@ import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
-import { PayoutStepUpDialog, SettlementCloseDialog } from './payment-dialogs'
+import { PayoutStepUpDialog, SettlementCloseDialog, existingPayoutBatch, payoutBatchText } from './payment-dialogs'
 import { AffiliateToolbar, PerPageSelect, RetryButton, RowMenu, SavedSelect, StateCard, StatusPill, ToolbarNotices } from './parts'
 import styles from './affiliates.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -77,6 +77,8 @@ export default function PaymentTab() {
   const [operationError, setOperationError] = useState('')
   const [operationBusy, setOperationBusy] = useState(false)
   const [payoutKey, setPayoutKey] = useState('')
+  /* 同じ締めの振込データがもうあって、作る・書き出すを断られた時の知らせ。 */
+  const [existingPayout, setExistingPayout] = useState<PayoutResumeBatch | null>(null)
   const statementKeys = useRef(new Map<string, string>())
   /* アカウント切替で遅れて戻った前アカウントの応答を捨てる。 */
   const loadSeq = useRef(0)
@@ -93,6 +95,7 @@ export default function PaymentTab() {
     setResumed(null)
     setBatch(null)
     setPreparedBatch(null)
+    setExistingPayout(null)
     setPayoutKey('')
     setOperationError('')
     try {
@@ -197,14 +200,23 @@ export default function PaymentTab() {
     }
     const key = payoutKey || crypto.randomUUID()
     setPayoutKey(key)
+    const seq = loadSeq.current
     setOperationBusy(true)
     setOperationError('')
+    setExistingPayout(null)
     try {
       const response = await api.affiliates.createPayoutBatch({ lineAccountId: accountId, settlementId: closed.settlementId, expectedVersion: closed.version, bankFormat: 'zengin_csv' }, key)
       if (!response.success) throw new Error(response.error)
       setBatch(response.data)
       setPreparedBatch(response.data)
     } catch (cause) {
+      if (seq !== loadSeq.current) return
+      const existing = existingPayoutBatch(cause, 'PAYOUT_BATCH_ALREADY_EXISTS')
+      if (existing) {
+        setPreparedBatch(existing)
+        setExistingPayout(existing)
+        return
+      }
       const fieldFailure = saveErrors.capture(cause)
 
       { if (!fieldFailure)
@@ -318,6 +330,20 @@ export default function PaymentTab() {
         ) : null}
         {preview?.excludedZeroAmount && preview.excludedZeroAmount.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="warn">{`報酬が0円の成果 ${formatNumber(preview.excludedZeroAmount.count)} 件は、支払えないため今回の締め対象から外れています。対象は「期間を締める」の確かめで見られます。`}</Notice></div>
+        ) : null}
+        {existingPayout ? (
+          <div className={styles.fullRow}>
+            <Notice
+              tone="warn"
+              role="alert"
+              message={existingPayout.state === 'created'
+                ? `この締めの振込データはすでにあります（${payoutBatchText(existingPayout)}）。新しくは作っていません。`
+                : `この締めの振込データはすでにあり、書き出し済みです（${payoutBatchText(existingPayout)}）。二重の振込を防ぐため、もう1つは書き出せません。`}
+              action={existingPayout.state === 'created' && !readonly ? (
+                <Button type="button" onClick={() => { setBatch(existingPayout); setExistingPayout(null) }}>すでにある振込データを開く</Button>
+              ) : undefined}
+            />
+          </div>
         ) : null}
         {closed ? (
           <div className={styles.fullRow}>
@@ -490,7 +516,7 @@ export default function PaymentTab() {
             notifyToast('締めの記録を追記しました。')
           }}
         />
-        <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
+        <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onAlreadyExported={(exported) => { setPreparedBatch(exported); setExistingPayout(exported) }} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
         <AffiliatePaymentConfirmDialog
           target={confirmTarget}
           accountId={accountId}
