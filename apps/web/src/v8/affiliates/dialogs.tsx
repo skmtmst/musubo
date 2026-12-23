@@ -309,6 +309,11 @@ export function AffiliatePaymentConfirmDialog({
             expectedVersion: 1,
           }, statementKey)
           if (!statement.success) throw new Error(statement.error)
+          if (statement.notificationStatus === 'failed' && statement.notificationRetryable) {
+            onConfirmed()
+            setError('支払明細は作成しましたが、LINEの知らせを送れませんでした。もう一度押すと知らせだけ送り直せます。')
+            return
+          }
         } catch (saveFailure) {
           const fieldFailure = saveErrors.capture(saveFailure)
           onConfirmed()
