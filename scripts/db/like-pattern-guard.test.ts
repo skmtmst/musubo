@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-  longFixedPatterns, longFixedPatternsInCode, readSource, schemaObjectsWithLongPattern, sqlSourceFiles, variablePatternLines,
+  longFixedPatterns, longFixedPatternsInCode, readSource, schemaObjectsWithLongPattern, sqlSourceFiles, unexpectedVariablePatterns, variablePatternLines,
 } from './like-pattern-guard';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -17,7 +17,7 @@ const BOUNDED: Record<string, { lines: string[]; reason: string }> = {
   'apps/worker/src/features/scenarios/scenario-question.ts': { lines: ['AND content LIKE ?'], reason: '質問の押下 sq:v:<UUID>:%（最大43）' },
   'apps/worker/src/routes/ec-commerce.ts': { lines: ["lower(${expr}) LIKE '%${needle}%'"], reason: '定期便の状態を見分けるコード内の固定の言葉（最大8バイト）' },
   // 安全だから残すのではない。文字の行が無い統括では LIKE が評価されず、確かめないまま削除まで進む。
-  // codex/kenta-hq-image-keep-1223 で確かめ方ごと作り直すので、それが入ったらこの行を消す。
+  // codex/kenta-hq-image-stop-1223 が入ると LIKE ごと無くなり、この行が余って赤になる。その時に外す。
   'apps/worker/src/routes/hq-templates.ts': { lines: ['FROM hq_template_versions v,json_tree', 'FROM hq_broadcast_runs r,json_tree'], reason: '画像の URL。別の枝で直す' },
   'apps/worker/src/services/getting-started-first-message.ts': { lines: ['AND key LIKE ? AND json_valid(value)'], reason: '設定キーの固定の接頭辞' },
   'packages/db/src/ops-support-templates.ts': { lines: ['.bind(`${FOLDER_PREFIX}%`)', '.bind(`${TEMPLATE_PREFIX}%`)'], reason: '設定キーの固定の接頭辞' },
@@ -29,14 +29,8 @@ const KNOWN_LONG_SCHEMA_PATTERNS = ['friend_add_rule_folders', 'hq_banner_folder
 
 describe('D1 が断る長い LIKE / GLOB を増やさない', () => {
   it('検索語などの変数を LIKE / GLOB の模様に入れない', () => {
-    const files = sqlSourceFiles(ROOT);
-    expect(files.length).toBeGreaterThan(500);
-    const found = Object.fromEntries(files.flatMap((file) => {
-      const source = readSource(ROOT, file), text = source.split('\n');
-      const lines = variablePatternLines(source).map((line) => text[line - 1]!.trim());
-      const allowed = BOUNDED[file]?.lines ?? [];
-      return lines.length === allowed.length && lines.every((line, index) => line.includes(allowed[index]!)) ? [] : [[file, lines]];
-    }));
+    expect(sqlSourceFiles(ROOT).length).toBeGreaterThan(500);
+    const found = unexpectedVariablePatterns(ROOT, Object.fromEntries(Object.entries(BOUNDED).map(([file, { lines }]) => [file, lines])));
     expect(found, 'LIKE ? を足さず、@line-crm/db の text-search の containsText などを使ってください').toEqual({});
   });
 

@@ -66,6 +66,15 @@ export function sqlSourceFiles(root: string): string[] {
 
 export const readSource = (root: string, file: string) => readFileSync(join(root, file), 'utf8');
 
+/** 変数の模様がある行のうち、許した行と数・順・中の文字が合わないファイル。余った許可も出す。 */
+export function unexpectedVariablePatterns(root: string, allowed: Record<string, string[]>): Record<string, string[]> {
+  return Object.fromEntries([...new Set([...sqlSourceFiles(root), ...Object.keys(allowed)])].flatMap((file) => {
+    const source = readSource(root, file), rows = source.split('\n'), expected = allowed[file] ?? [];
+    const lines = variablePatternLines(source).map((line) => rows[line - 1]!.trim());
+    return lines.length === expected.length && lines.every((line, index) => line.includes(expected[index]!)) ? [] : [[file, lines]];
+  }));
+}
+
 /** 出来上がりの DB を作る SQL から、上限を超える固定の模様を持つ表・索引・トリガー・ビューの名前を集める。 */
 export function schemaObjectsWithLongPattern(bootstrapSql: string): string[] {
   return bootstrapSql.split(/^(?=CREATE\s)/im)
