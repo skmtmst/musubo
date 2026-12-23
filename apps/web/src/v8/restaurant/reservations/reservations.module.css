@@ -694,3 +694,9 @@
   font-size: var(--text-caption);
   line-height: var(--text-lh);
 }
+
+/* お客さまのご要望と店内メモは、改行を残し、長い文字も枠の中で折り返す。 */
+.memoText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

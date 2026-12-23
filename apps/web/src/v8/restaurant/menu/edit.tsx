@@ -1,4 +1,5 @@
 'use client'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import PageLoadFrame from '@/components/templates/page-load-frame'
 
 
@@ -47,7 +48,8 @@ import { api, ApiError, fetchApi } from '@/lib/api'
 import { formatDateTime as polishFormatDateTime, formatYen } from '@/lib/format'
 import { formatDurationMinutes } from '@/lib/format-duration'
 import { datetimeLocalJstToUtcIso } from '@/lib/jst-datetime'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
+import { canEditFeature } from '@/lib/staff-capability'
 import { restaurantTestApi, type RestaurantMenuItem } from '@/lib/restaurant-test-api'
 import { MenuPaymentFields, PaymentConflictError, PaymentSideCard, PaymentUnconnectedSideCard, useMenuPayment } from '@/v8/booking-payments/public/menu-payment/index'
 import { emitGuideSignal, guideProcedureTotal } from '@/v8/onboarding/public/guide-overlay/index'
@@ -115,7 +117,11 @@ function MenuEditBody() {
   const currentContext = useRef(contextKey)
   currentContext.current = contextKey
   const loadSequence = useRef(0)
-  const canEdit = canManageRole(useStaffRole())
+  const role = useStaffRole()
+  const canEdit = canEditFeature('/restaurant-test/menu', role)
+  const editLock = usePermissionLockReason(canEdit)
+  /* お支払いの方法は、メニューを変えられる人の中でもオーナーと管理者だけが決める。 */
+  const canSetPayment = canAdministerRole(role)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [item, setItem] = useState<RestaurantMenuItem | null>(null)
   const [storeId, setStoreId] = useState<string | null>(null)
@@ -202,7 +208,7 @@ function MenuEditBody() {
   const priceStartsAt = draft.effectiveAt ? new Date(datetimeLocalJstToUtcIso(draft.effectiveAt)) : null
   const priceStartsLater = Boolean(priceStartsAt && priceStartsAt.getTime() > Date.now())
   const dirty = state === 'ready' && (JSON.stringify(draft) !== JSON.stringify(saved) || payment.dirty)
-  const pendingTitle = id ? 'メニューを編集' : course ? 'コースを追加する' : 'メニューを追加する'
+  const pendingTitle = id ? 'メニューを編集' : 'メニューを作る'
   const title = resolveResourceTitle({ name: editing?.name, loaded: state === 'ready', pendingTitle })
   usePageTitle(title)
   usePageCrumbs([{ label: 'メニュー管理', href: LIST_HREF }])
@@ -434,11 +440,12 @@ function MenuEditBody() {
         preview={side}
         previewSurface="plain"
         previewToggle={<PreviewLauncher title="お支払いの説明" label="お支払いの説明を見る">{side}</PreviewLauncher>}
-        destructive={canEdit && editing ? <Button variant="text" textTone="danger" onClick={() => { setConfirmationScope(currentConfirmationScope); setConfirmedRevision(editing.confirmation_revision); setError(null); setDeleting(true) }} disabled={busy || menuConflict}>削除する</Button> : undefined}
+        destructive={editing ? <Button variant="text" textTone="danger" lockedReason={editLock} onClick={() => { if (!canEdit) return; setConfirmationScope(currentConfirmationScope); setConfirmedRevision(editing.confirmation_revision); setError(null); setDeleting(true) }} disabled={!canEdit || busy || menuConflict}>削除する</Button> : undefined}
         footerActions={<>
           <Button onClick={() => { writeGuideDraft(guideCourseKey, null); router.push(LIST_HREF) }} disabled={busy}>キャンセル</Button>
           {/* 開店準備ガイド⑥の手順3/3（枠14 hYTr8）の光らせる先。 */}
-          {canEdit ? <Button data-guide-anchor="menu.save" variant="primary" busy={busy} disabled={imageUploading || menuConflict || Boolean(saveBlockedReason)} disabledReason={imageUploading ? '画像を取り込んでいます。' : saveBlockedReason} missingInput={{ reason: missingReason, onPress: () => { setError(null); fields.submit() } }} onClick={() => {
+          <Button data-guide-anchor="menu.save" variant="primary" busy={busy} lockedReason={editLock} disabled={!canEdit || imageUploading || menuConflict || Boolean(saveBlockedReason)} disabledReason={imageUploading ? '画像を取り込んでいます。' : saveBlockedReason} missingInput={{ reason: missingReason, onPress: () => { if (!canEdit) return; setError(null); fields.submit() } }} onClick={() => {
+            if (!canEdit) return
             const version = editing?.confirmation_revision ?? null
             const publishing = (!editing || (draftItem && !publishedAfterPartialSave)) && draft.status === 'active'
             if (!publishing && !priceChanged) return save(version)
@@ -447,7 +454,7 @@ function MenuEditBody() {
             setError(null)
             if (publishing) setConfirmingPublish(true)
             else setConfirmingPrice(true)
-          }}><Check size={16} aria-hidden="true" />{editing ? '保存する' : '保存して追加する'}</Button> : null}
+          }}><Check size={16} aria-hidden="true" />{editing ? '保存する' : '保存して追加する'}</Button>
 
         </>}
       >
@@ -463,7 +470,7 @@ function MenuEditBody() {
                 </Field>
               </div>
               <div data-guide-anchor="menu.price" data-guide-ready={priceValid || undefined}>
-                <Field label={course ? '1名の値段' : '値段'} htmlFor="rs-menu-price" required error={priceError ?? fields.error('price') ?? undefined}>
+                <Field label={course ? '1名の値段（税込）' : '値段（税込）'} htmlFor="rs-menu-price" required error={priceError ?? fields.error('price') ?? undefined}>
                   <SaveErrorField names={['price', 'draft.price']}><NumberInput {...fields.bind('price')} id="rs-menu-price" aria-label="価格（税込）" unit="円" type="number" min={0} required value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></SaveErrorField>
                 </Field>
               </div>
@@ -532,7 +539,7 @@ function MenuEditBody() {
         {course && editing ? (
           <Card variant="form" gap="normal">
             <CardHeader size="stacked" title="お支払い" help={<HelpTip label="お支払いの説明">先払いのときは、予約の最後に Stripe の支払いページへ進みます。</HelpTip>} />
-            <MenuPaymentFields state={payment} name="course" price={draft.price === '' ? editing.price : Number(draft.price)} people={1} readOnly={!canEdit} />
+            <MenuPaymentFields state={payment} name="course" price={draft.price === '' ? editing.price : Number(draft.price)} people={1} readOnly={!canSetPayment} />
           </Card>
         ) : course && canEdit ? <p className={styles.note}>お支払いの方法は、コースを追加したあとにこのページで決められます。</p> : null}
       </CreatePage>

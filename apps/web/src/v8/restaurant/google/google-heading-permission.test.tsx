@@ -61,7 +61,7 @@ it('アカウント自体を読んでいる間も帯を出さない', async () =
   expect(notices()).toHaveLength(0)
 })
 it.each([
-  ['reviews', 'feature'], ['posts', 'feature'], ['performance', 'feature'], ['profile', 'manager'],
+  ['reviews', 'feature'], ['posts', 'feature'], ['performance', 'feature'], ['profile', 'feature'],
 ] as const)('%s はデータを読んだ後に %s の帯を題の下へ1本だけ出す', async (tab, need) => {
   fixture.tab = tab; identity('staff'); render(<GoogleV8 />)
   await act(async () => { resolve(data(false)) })

@@ -53,8 +53,6 @@
 
 .booking[data-compact] { padding-inline: 0; }
 
-.unassigned { display: flex; flex: 1; flex-wrap: wrap; min-width: 0; align-items: center; gap: var(--polish-space-row); padding: var(--polish-space-row); }
-.unassigned > :global(button) { max-width: 100%; min-width: 0; }
 
 .resourceCapacity { display: block; font-size: var(--text-micro); font-weight: 500; color: var(--color-ink-secondary); }
 .resourceGroup { display: block; font-size: var(--text-micro); color: var(--color-ink-secondary); overflow: hidden; text-overflow: ellipsis; }

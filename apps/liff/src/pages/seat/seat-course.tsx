@@ -1,12 +1,8 @@
-import { formatYen, type RestaurantCustomerCourse } from '@line-crm/shared';
+import type { RestaurantCustomerCourse } from '@line-crm/shared';
 import type { ReactNode } from 'react';
 import { FieldError } from '../../components/forms/controls.js';
 import MenuChoiceCard, { MenuChoiceCardList } from '../../components/menu-choice-card.js';
-
-/** 料金は「3,500円」の形（カードの時間と並べて「120分・3,500円」にする）。 */
-function yenText(price: number): string {
-  return `${formatYen(price).replace(/^¥/, '')}円`;
-}
+import { coursePriceText } from '../../lib/seat-reserve.js';
 
 /**
  * ② コース (V8)。写真のカード（appearance="course"）で「席のみ」か公開コースを1つ選ぶ。席のみと写真の無いコースは「写真なし」の箱。
@@ -48,7 +44,7 @@ export default function SeatCourse({
               name={course.name}
               photoUrl={course.photoUrl}
               durationMinutes={course.durationMinutes}
-              priceText={yenText(course.price)}
+              priceText={coursePriceText(course.price)}
               selected={value === course.id}
               disabled={disabled}
               onSelect={() => onChange(course.id)}
