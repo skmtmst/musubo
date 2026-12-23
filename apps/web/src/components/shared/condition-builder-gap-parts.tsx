@@ -75,15 +75,15 @@ function KindPicker({
  * もう一度同じ言葉を打ち直さないと見つからない。
  */
 function TagPicker({
-  tags,
+  tags, candidatesStatus,
   selected, multiple, onChange
 }: {
-  tags: Option[];
+  tags: Option[]; candidatesStatus: 'loading' | 'ready' | 'error';
   selected: string[]; multiple: boolean; onChange: (ids: string[]) => void
 }) {
   const options = tags.map((tag) =>({...entityOptionMetadata(tag), value: tag.id, label: tag.name }))
   return multiple ?<EntitySelect kind="tag" aria-label="条件のタグ" size ="full" options={options} values={selected} onChange={onChange}/>
-    : <EntitySelect kind="tag" aria-label="条件のタグ" size="full" options={[{ value: '', label: 'タグを選ぶ' }, ...options]} value={selected[0] ?? ''} onChange={(id) => onChange(id ? [id] : []
+    : <EntitySelect kind="tag" aria-label="条件のタグ" size="full" options={[{ value: '', label: 'タグを選ぶ' }, ...options]} candidatesStatus={candidatesStatus} value={selected[0] ?? ''} onChange={(id) => onChange(id ? [id] : []
       )}/>
 }
 
@@ -93,18 +93,23 @@ function TagPicker({
 function MemberTierRule({ value, onChange }: { value: string; onChange: (next: string) => void }) {
   const { selectedAccountId } = useAccount()
   const [tiers, setTiers] = useState<Array<{ id: string; name: string }>>([])
+  const [tiersStatus, setTiersStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   useEffect(() => {
     if (!selectedAccountId) return
     let alive = true
+    setTiersStatus('loading')
     memberRanksApi.program(selectedAccountId)
-      .then((response) => { if (alive && response.success) setTiers(response.data.tiers.map((tier) => ({ id: tier.id, name: tier.name }))) })
-      .catch(() => undefined)
+      .then((response) => {
+        if (!alive) return
+        if (response.success) { setTiers(response.data.tiers.map((tier) => ({ id: tier.id, name: tier.name }))); setTiersStatus('ready') } else setTiersStatus('error')
+      })
+      .catch(() => { if (alive) setTiersStatus('error') })
     return () => { alive = false }
   }, [selectedAccountId])
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-ink text-sm font-semibold">会員ランク</span>
-      <EntitySelect aria-label="会員ランク" value={value} onChange={onChange} options={[{ value: '', label: 'ランクを選ぶ' }, ...tiers.map((tier) => ({ value: tier.id, label: `${tier.name}の人` }))]} />
+      <EntitySelect aria-label="会員ランク" value={value} candidatesStatus={tiersStatus} onChange={onChange} options={[{ value: '', label: 'ランクを選ぶ' }, ...tiers.map((tier) => ({ value: tier.id, label: `${tier.name}の人` }))]} />
     </div>
   )
 }
