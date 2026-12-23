@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ImageCropError, loadSourceImage, renderCroppedImage } from './image-crop-encode'
 import { clampCropRect, CROP_SOURCE_MAX_BYTES, initialCropRect, sourceImageProblem, type CropRect, type CropSize } from './image-crop-model'
 
-/** 範囲を選んでいる（または選んだ）元の画像。［範囲を直す］で同じ画像から選び直せるよう手元に残す。 */
+/** 範囲を選んでいる（または選んだ）元の画像。［範囲を調整する］で同じ画像から選び直せるよう手元に残す。 */
 export type CropSource = { index: number; file: File; url: string; size: CropSize; rect: CropRect }
 
 type Options = {
@@ -20,8 +20,8 @@ type Options = {
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg']
 
 /**
- * 画像を入れてから決まるまで（入れる→使う範囲を選ぶ→リッチメニュー用の画像にする→決まった）の状態。
- * 範囲を選んでいる間は open、画像を作っている間は working。
+ * 画像を入れてから決まるまで（入れる→真ん中の範囲で自動で決める→リッチメニュー用の画像にする→決まった）の状態。
+ * 直したい人だけ［範囲を調整する］で範囲を選ぶ形（open）を開く。画像を作っている間は working。
  */
 export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
   const ratio = dims.width / dims.height
@@ -34,43 +34,8 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
 
   useEffect(() => () => { for (const url of urls.current) URL.revokeObjectURL(url) }, [])
 
-  // 大きい形⇔小さい形を変えると縦横の比が変わる。決まった画像があれば、元の画像から範囲を選び直す形に戻す。
-  const lastRatio = useRef(ratio)
-  useEffect(() => {
-    if (lastRatio.current === ratio) return
-    lastRatio.current = ratio
-    const first = Object.values(sources)[0]
-    if (first) setOpen({ ...first, rect: initialCropRect(first.size, ratio) })
-  }, [ratio, sources])
-
-  /** 入れた画像を読み、受け付けられれば範囲を選ぶ形にする。 */
-  const start = useCallback(async (index: number, file: File) => {
-    if (file.type && !ACCEPTED_TYPES.includes(file.type)) { onError('入れられない形式です。PNG か JPEG の画像にしてください。'); return }
-    if (file.size > CROP_SOURCE_MAX_BYTES) { onError('20MB をこえる画像は入れられません。書き出すときの大きさか画質を下げてから入れてください。'); return }
-    const mine = ++token.current
-    const url = URL.createObjectURL(file)
-    urls.current.add(url)
-    try {
-      const img = await loadSourceImage(url)
-      if (mine !== token.current) return
-      const size = { w: img.naturalWidth, h: img.naturalHeight }
-      const problem = sourceImageProblem(size)
-      if (problem) { onError(problem); return }
-      setOpen({ index, file, url, size, rect: initialCropRect(size, ratio) })
-    } catch (e) {
-      if (mine === token.current) onError(e instanceof ImageCropError ? e.reason : '画像を読み込めませんでした。もう一度お試しください。')
-    }
-  }, [onError, ratio])
-
-  /** 枠を動かした・大きさを変えた。 */
-  const setRect = useCallback((rect: CropRect) => {
-    setOpen((current) => (current ? { ...current, rect: clampCropRect(rect, current.size, ratio) } : current))
-  }, [ratio])
-
-  /** ［この範囲で使う］：リッチメニューの大きさに描き直して、枠へ入れる。 */
-  const use = useCallback(async () => {
-    if (!open || working) return
-    const source = { ...open, rect: clampCropRect(open.rect, open.size, ratio) }
+  /** 範囲を決めた元の画像を、リッチメニューの大きさに描き直して枠へ入れる。 */
+  const commit = useCallback(async (source: CropSource) => {
     setWorking(true)
     try {
       const img = await loadSourceImage(source.url)
@@ -88,7 +53,47 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
     } finally {
       setWorking(false)
     }
-  }, [dims, onCommit, onError, open, ratio, working])
+  }, [dims, onCommit, onError])
+
+  // 大きい形⇔小さい形を変えると縦横の比が変わる。決まった画像があれば、元の画像の真ん中の範囲で自動で決め直す。
+  const lastRatio = useRef(ratio)
+  useEffect(() => {
+    if (lastRatio.current === ratio) return
+    lastRatio.current = ratio
+    const first = Object.values(sources)[0]
+    if (first) void commit({ ...first, rect: initialCropRect(first.size, ratio) })
+  }, [commit, ratio, sources])
+
+  /** 入れた画像を読み、受け付けられれば真ん中の範囲で自動で決める。 */
+  const start = useCallback(async (index: number, file: File) => {
+    if (file.type && !ACCEPTED_TYPES.includes(file.type)) { onError('入れられない形式です。PNG か JPEG の画像にしてください。'); return }
+    if (file.size > CROP_SOURCE_MAX_BYTES) { onError('20MB をこえる画像は入れられません。書き出すときの大きさか画質を下げてから入れてください。'); return }
+    const mine = ++token.current
+    const url = URL.createObjectURL(file)
+    urls.current.add(url)
+    try {
+      const img = await loadSourceImage(url)
+      if (mine !== token.current) return
+      const size = { w: img.naturalWidth, h: img.naturalHeight }
+      const problem = sourceImageProblem(size)
+      if (problem) { onError(problem); return }
+      setOpen(null)
+      await commit({ index, file, url, size, rect: initialCropRect(size, ratio) })
+    } catch (e) {
+      if (mine === token.current) onError(e instanceof ImageCropError ? e.reason : '画像を読み込めませんでした。もう一度お試しください。')
+    }
+  }, [commit, onError, ratio])
+
+  /** 枠を動かした・大きさを変えた。 */
+  const setRect = useCallback((rect: CropRect) => {
+    setOpen((current) => (current ? { ...current, rect: clampCropRect(rect, current.size, ratio) } : current))
+  }, [ratio])
+
+  /** ［この範囲で使う］（［範囲を調整する］で開いた時）：選んだ範囲で描き直して、枠へ入れる。 */
+  const use = useCallback(async () => {
+    if (!open || working) return
+    await commit({ ...open, rect: clampCropRect(open.rect, open.size, ratio) })
+  }, [commit, open, ratio, working])
 
   /** ［選び直す］：範囲を選ぶのをやめて、別の画像を選ぶ口を開く。 */
   const repick = useCallback((index: number) => {
@@ -100,7 +105,7 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
     onRepick(index)
   }, [onRepick, sources])
 
-  /** ［範囲を直す］：決まった画像の元の画像から、もう一度範囲を選ぶ。入れ直しは要らない。 */
+  /** ［範囲を調整する］：決まった画像の元の画像から、もう一度範囲を選ぶ。入れ直しは要らない。 */
   const adjust = useCallback((index: number) => {
     const source = sources[index]
     if (!source) return

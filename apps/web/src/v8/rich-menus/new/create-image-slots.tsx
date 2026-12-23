@@ -31,7 +31,7 @@ function SoftNotice({ crop, index }: { crop: ImageCrop; index: number }) {
       <span>LINE の決まりの重さに収めるため画質を下げました。決まった画像で文字が読めるか見てください。</span>
       <span className={styles.softNoticeActions}>
         <Button type="button" variant="primary" size="compact" onClick={() => crop.dismissSoftened(index)}>このまま使う</Button>
-        {crop.canAdjust(index) ? <Button type="button" size="compact" onClick={() => crop.adjust(index)}>範囲を直す</Button> : null}
+        {crop.canAdjust(index) ? <Button type="button" size="compact" onClick={() => crop.adjust(index)}>範囲を調整する</Button> : null}
       </span>
     </div>
   )
@@ -126,7 +126,7 @@ export function renderSingleImageSlot({ accountId, busy, clearPendingImage, crop
               disabled={!canEdit}
               removable={Boolean(image?.removable)}
               replaceLabel="選び直す"
-              extraActions={crop.canAdjust(0) ? [{ label: '範囲を直す', onClick: () => { if (canEdit) crop.adjust(0) } }] : undefined}
+              extraActions={crop.canAdjust(0) ? [{ label: '範囲を調整する', onClick: () => { if (canEdit) crop.adjust(0) } }] : undefined}
               onFile={(file) => { if (canEdit) void crop.start(0, file) }}
               onRemove={() => { if (canEdit) { crop.forget(0); clearPendingImage(0) } }}
               onMediaPick={host || !accountId || busy ? undefined : () => { if (!busy) { setImagePickTarget(0); setMediaPickerOpen(true) } }}
@@ -194,7 +194,7 @@ export function renderTabSlot({ accountId, busy, clearPendingImage, crop, group,
           disabled={!canPick || Boolean(crop.open)}
           removable={Boolean(image?.removable)}
           replaceLabel="選び直す"
-          extraActions={crop.canAdjust(index) ? [{ label: '範囲を直す', onClick: () => { if (canPick) crop.adjust(index) } }] : undefined}
+          extraActions={crop.canAdjust(index) ? [{ label: '範囲を調整する', onClick: () => { if (canPick) crop.adjust(index) } }] : undefined}
           onFile={(file) => { if (canPick) void crop.start(index, file) }}
           onRemove={() => { if (canPick) { crop.forget(index); clearPendingImage(index) } }}
           onMediaPick={host || !accountId || !canPick ? undefined : () => { if (canPick) { setImagePickTarget(index); setMediaPickerOpen(true) } }}
