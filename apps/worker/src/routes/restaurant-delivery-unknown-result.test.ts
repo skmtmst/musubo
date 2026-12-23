@@ -553,6 +553,13 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       expect(again.status).toBe(409);
       expect(await again.json()).toMatchObject({ data: { outcome: 'unknown', alreadyPending: true, pendingResult: { id: 'old-accept' } } });
       expect(deliveryCalls).toHaveLength(0);
+      // 残った古い印の id で続けて記録できる。これも通っていなかったなら、印が無くなり、普通に送れるようになる。
+      const next = await confirm({ expectedVersion: 2, expectedPendingId: 'old-accept', outcome: 'not_applied' });
+      expect(next.status).toBe(200);
+      expect(await next.json()).toMatchObject({ order: { status: 'new', version: 3 }, pendingResult: null });
+      expect((await accept({ expectedVersion: 3 })).status).toBe(200);
+      expect(deliveryCalls).toHaveLength(1);
+      expect(orderRow()).toMatchObject({ status: 'cooking', version: 4 });
     });
 
     it('「通っていた」はほかの操作の印も閉じるが、「通っていなかった」とは書かず、後の結果で決まったと残す', async () => {
