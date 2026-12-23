@@ -1,3 +1,6 @@
+- [読み込み中の表示の位置と幅の修正履歴](release-log/unreleased/673-kenta-loading-width.md)
+- [お知らせの上下のすき間の修正履歴](release-log/unreleased/673-kenta-notice-gap.md)
+- [すべての友だち追加への配信（サーバー側）の変更履歴](release-log/unreleased/673-kenta-usability-api.md)
 - [保存済みなのに競合と出る不具合の修正履歴](release-log/unreleased/673-kenta-friend-add-conflict.md)
 - [フォルダの窓の失敗理由と並べ替えの修正履歴](release-log/unreleased/673-kenta-folder-ui-1223.md)
 - [統括のひな形で画像の追加を取り消した時の画像の扱い](release-log/unreleased/673-kenta-hq-image-stop-1223.md)
@@ -2208,7 +2211,7 @@
 
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
-- [友だち追加時の配信で「すべての友だち追加」を選べるようにした反映履歴](release-log/unreleased/0000-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
+- [友だち追加時の配信で「すべての友だち追加」を選べるようにした反映履歴](release-log/unreleased/673-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
 
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
 
