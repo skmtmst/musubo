@@ -160,6 +160,15 @@ async function findMatches(
 }
 
 /**
+ * 店の側に、このキー（の一部）を含む本文・画像欄があるか。記録表は更新しない。
+ * complete が false の時は読めなかった表があり、「使われていない」とは言えない。
+ */
+export async function findMediaKeyUsage(db: D1Database, key: string): Promise<{ used: boolean; complete: boolean }> {
+  const found = await findMatches(db, [key], key);
+  return { used: found.matches.length > 0, complete: found.skippedTables.length === 0 };
+}
+
+/**
  * 削除確認のため、1件だけを厳密に走査する。
  *
  * 定期走査と違い、1つでも読み口が失敗したら例外にする。途中まで読めた結果を

@@ -24,6 +24,19 @@ const dimensionParam = (value: string | null): number | null => {
   return parsed;
 };
 
+/**
+ * 同じ画像が2回上がったことをファイルに残す。キーは内容で決まるので、別の人の保存前の下書きも同じファイルを
+ * 指す。下書きはサーバーから見えず「使われていない」と確かめられないため、印のあるファイルは片付けない。
+ */
+async function markReused(bucket: R2Bucket, object: R2Object, bytes: Uint8Array): Promise<void> {
+  if (object.customMetadata?.hqReused === '1') return;
+  const saved = await bucket.put(object.key, bytes, {
+    onlyIf: { etagMatches: object.etag }, httpMetadata: object.httpMetadata, customMetadata: { ...object.customMetadata, hqReused: '1' },
+  });
+  // 確認と書き込みの間に片付けられた時は、消えたファイルを使わせずやり直してもらう。
+  if (!saved && (await bucket.head(object.key))?.customMetadata?.hqReused !== '1') error('UPLOAD_UNCONFIRMED');
+}
+
 /** 認証済みの生のアップロードだけを受け、外部 URL の取得・利用者指定キー・アカウント資格情報は受け付けない。 */
 export async function uploadHqImage(bucket: R2Bucket, authority: HqTemplateAuthority, request: Request, publicBaseUrl: string) {
   if (requireHqTemplateAuthority(authority).kind !== 'AUTHORIZED' || !/^[A-Za-z0-9_-]{1,128}$/.test(authority.tenantId)) error('FORBIDDEN');
@@ -50,6 +63,7 @@ export async function uploadHqImage(bucket: R2Bucket, authority: HqTemplateAutho
   const existing = await bucket.head(r2Key);
   if (existing) {
     if (!isRegisteredHqMedia(existing, media, authority.tenantId)) error('SOURCE_MEDIA_UNAVAILABLE');
+    await markReused(bucket, existing, bytes);
     return media;
   }
   // 内容に基づく不変キーで再試行を同じ受領票へ戻す。PUT の結果不明を理由に別キーを作ったり破壊的に巻き戻したりしない。
@@ -57,7 +71,9 @@ export async function uploadHqImage(bucket: R2Bucket, authority: HqTemplateAutho
     const saved = await bucket.put(r2Key, bytes, { onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: mimeType }, customMetadata: { hqTenant: authority.tenantId, hqMedia: JSON.stringify(media) } });
     if (saved) return media;
   } catch { /* reconcile the exact key below */ }
-  if (!isRegisteredHqMedia(await bucket.head(r2Key), media, authority.tenantId)) error('UPLOAD_UNCONFIRMED');
+  const reconciled = await bucket.head(r2Key);
+  if (!isRegisteredHqMedia(reconciled, media, authority.tenantId)) error('UPLOAD_UNCONFIRMED');
+  await markReused(bucket, reconciled!, bytes);
   return media;
 }
 
@@ -79,6 +95,7 @@ export async function deleteHqImage(bucket: R2Bucket, authority: HqTemplateAutho
     registered = Boolean(manifest) && typeof manifest === 'object';
   } catch { registered = false; }
   if (!registered) error('NOT_FOUND');
+  if (stored.hqReused === '1') error('MEDIA_IN_USE');
   await bucket.delete(key);
   return { deleted: true };
 }
