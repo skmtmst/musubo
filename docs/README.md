@@ -30,7 +30,7 @@
 - [お客さまの画面の見本を全体表示する変更履歴](release-log/unreleased/527-kenta-customer-look-phone-fit.md)
 - [一覧と問い合わせの状態の絞り込み](release-log/unreleased/0000-kenta-favorite-filter-screens-1212.md)
 - [一覧の共通の絞り込み](release-log/unreleased/0000-kenta-favorite-filters-1212.md)
-- [一覧の道具を1段にし白い面を板の下まで](release-log/unreleased/0000-kenta-list-toolbar-1223.md)
+- [一覧の道具を1段にし白い面を板の下まで](release-log/unreleased/668-kenta-list-toolbar-1223.md)
 - [シナリオ配信の通数の単位](release-log/unreleased/498-kenta-e16-kpi-unit-1212.md)
 - [設定の目次と一覧の間隔の修正履歴](release-log/unreleased/0000-kenta-ds017-rail-gap-1212.md)
 
