@@ -410,7 +410,7 @@ export default function HqBroadcastList() {
           <TableHeadRow>
             <Th className={styles.colTitle}>タイトル・内容</Th>
             <Th className={styles.colStatus}>状態</Th>
-            <Th className={styles.colAudience}>配信条件</Th>
+            <Th className={styles.colAudienceHq}>配信条件</Th>
             <Th className={styles.colDate}>配信日時</Th>
             {!narrow && <Th className={styles.colResultWide}>結果</Th>}
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>

@@ -162,6 +162,7 @@ describe('紹介停止・アーカイブ', () => {
       tenantId: 'tenant-1',
       lineAccountId: 'account-1',
       lifecycle: 'paused',
+      requireNoPendingConversions: false,
     }));
     expect(await stopped.json()).toMatchObject({ success: true, data: { recordsPreserved: true } });
   });
@@ -177,6 +178,48 @@ describe('紹介停止・アーカイブ', () => {
     expect((await get('/api/affiliates/affiliate-1/archive-impact', 'staff')).status).toBe(403);
     dbMocks.getAffiliateArchiveImpact.mockRejectedValueOnce(new Error('db unavailable'));
     expect((await get('/api/affiliates/affiliate-1/archive-impact')).status).toBe(500);
+  });
+
+  it('まとめて停止の承認待ち無し指定で承認待ちがあれば 409 と件数を返し、単体停止は従来どおり通す', async () => {
+    dbMocks.updateAffiliateLifecycle.mockResolvedValueOnce({
+      ok: false,
+      reason: 'pending_conversions',
+      pendingConversions: 2,
+    });
+    const conflict = await post('/api/affiliates/affiliate-1/archive', {
+      mode: 'pause',
+      requireNoPendingConversions: true,
+    });
+    expect(conflict.status).toBe(409);
+    expect(dbMocks.updateAffiliateLifecycle).toHaveBeenCalledWith(env.DB, expect.objectContaining({
+      affiliateId: 'affiliate-1',
+      lifecycle: 'paused',
+      requireNoPendingConversions: true,
+    }));
+    expect(await conflict.json()).toMatchObject({
+      success: false,
+      code: 'PENDING_CONVERSIONS_EXIST',
+      data: { pendingConversions: 2 },
+    });
+
+    // 型違いの指定は 400 で弾く
+    const invalid = await post('/api/affiliates/affiliate-1/archive', {
+      mode: 'pause',
+      requireNoPendingConversions: 'yes',
+    });
+    expect(invalid.status).toBe(400);
+
+    // アーカイブ済みの紹介者への pause は 409 で弾く
+    dbMocks.updateAffiliateLifecycle.mockResolvedValueOnce({
+      ok: false,
+      reason: 'archived',
+    });
+    const archived = await post('/api/affiliates/affiliate-1/archive', { mode: 'pause' });
+    expect(archived.status).toBe(409);
+    expect(await archived.json()).toMatchObject({
+      success: false,
+      code: 'AFFILIATE_ALREADY_ARCHIVED',
+    });
   });
 });
 

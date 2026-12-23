@@ -835,6 +835,18 @@ async function settlementEntries(
   };
 }
 
+export function affiliatePendingConversionsSubquery(alias = 'a'): string {
+  return `(SELECT COUNT(*) FROM conversion_events ce
+    JOIN friends f ON f.id = ce.friend_id AND f.line_account_id = ${alias}.line_account_id
+   WHERE (ce.affiliate_id = ${alias}.id OR (ce.affiliate_id IS NULL AND ce.affiliate_code = ${alias}.code))
+     AND COALESCE(NULLIF(TRIM(ce.approval_status), ''), 'pending') = 'pending')`;
+}
+
+export type UpdateAffiliateLifecycleResult =
+  | boolean
+  | { ok: false; reason: 'archived' }
+  | { ok: false; reason: 'pending_conversions'; pendingConversions: number };
+
 export async function getAffiliateArchiveImpact(
   db: D1Database,
   input: { tenantId: string; affiliateId: string; lineAccountId: string; now?: string },
@@ -846,10 +858,7 @@ export async function getAffiliateArchiveImpact(
             COALESCE(a.lifecycle_status, CASE WHEN a.is_active = 1 THEN 'active' ELSE 'paused' END) AS lifecycle,
             (SELECT COUNT(*) FROM affiliate_links al
               WHERE al.affiliate_id = a.id AND al.line_account_id = a.line_account_id AND al.is_active = 1) AS active_links,
-            (SELECT COUNT(*) FROM conversion_events ce
-               JOIN friends f ON f.id = ce.friend_id AND f.line_account_id = a.line_account_id
-              WHERE (ce.affiliate_id = a.id OR (ce.affiliate_id IS NULL AND ce.affiliate_code = a.code))
-                AND COALESCE(ce.approval_status, 'pending') = 'pending') AS pending_conversions
+            ${affiliatePendingConversionsSubquery('a')} AS pending_conversions
        FROM affiliates a
       WHERE a.id = ? AND a.tenant_id = ? AND a.line_account_id = ?`,
   ).bind(input.affiliateId, input.tenantId, input.lineAccountId).first<{
@@ -882,15 +891,19 @@ export async function updateAffiliateLifecycle(
     affiliateId: string;
     lineAccountId: string;
     lifecycle: Exclude<AffiliateLifecycle, 'active'>;
+    requireNoPendingConversions?: boolean;
     now?: string;
   },
-): Promise<boolean> {
+): Promise<UpdateAffiliateLifecycleResult> {
+  const checkPending = input.lifecycle === 'paused' && input.requireNoPendingConversions === true ? 1 : 0;
   const result = await db.prepare(
     `UPDATE affiliates
         SET is_active = 0,
             lifecycle_status = ?,
             archived_at = CASE WHEN ? = 'archived' THEN ? ELSE archived_at END
-      WHERE id = ? AND tenant_id = ? AND line_account_id = ?`,
+      WHERE id = ? AND tenant_id = ? AND line_account_id = ?
+        AND (? != 'paused' OR COALESCE(lifecycle_status, 'active') != 'archived')
+        AND (? = 0 OR ${affiliatePendingConversionsSubquery('affiliates')} = 0)`,
   ).bind(
     input.lifecycle,
     input.lifecycle,
@@ -898,8 +911,32 @@ export async function updateAffiliateLifecycle(
     input.affiliateId,
     input.tenantId,
     input.lineAccountId,
+    input.lifecycle,
+    checkPending,
   ).run();
-  return (result.meta.changes ?? 0) > 0;
+  if ((result.meta.changes ?? 0) > 0) return true;
+
+  const existing = await db.prepare(
+    `SELECT COALESCE(a.lifecycle_status, CASE WHEN a.is_active = 1 THEN 'active' ELSE 'paused' END) AS lifecycle,
+            ${affiliatePendingConversionsSubquery('a')} AS pending_conversions
+       FROM affiliates a
+      WHERE a.id = ? AND a.tenant_id = ? AND a.line_account_id = ?`,
+  ).bind(input.affiliateId, input.tenantId, input.lineAccountId).first<{
+    lifecycle: AffiliateLifecycle;
+    pending_conversions: number;
+  }>();
+  if (!existing) return false;
+  if (input.lifecycle === 'paused' && existing.lifecycle === 'archived') {
+    return { ok: false, reason: 'archived' };
+  }
+  if (checkPending === 1) {
+    return {
+      ok: false,
+      reason: 'pending_conversions',
+      pendingConversions: Math.max(1, Number(existing.pending_conversions)),
+    };
+  }
+  return false;
 }
 
 export async function previewAffiliateSettlement(

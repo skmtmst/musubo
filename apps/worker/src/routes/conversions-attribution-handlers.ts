@@ -4,7 +4,7 @@ import { fail } from '../lib/fail.js';
 import { decideConversionApproval, syncAffiliateConversionMileage, getAttributionDecisionView } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
-import { readApprovalDecision, notifyApprovalOnce, runApprovedConversionOfferActions, offerActionFailureMessage, BULK_APPROVAL_MAX_ITEMS, BulkApprovalItemResult, isEventVisibleToStaff, bulkItemAccountId } from './conversions-definition.js';
+import { readApprovalDecision, notifyApprovalOnce, runApprovedConversionOfferActions, offerActionFailureMessage, BULK_APPROVAL_MAX_ITEMS, BulkApprovalItemResult, isEventVisibleToStaff, bulkItemAccountId, bulkApprovalReviewCheck, verifyBulkApprovalAccountScope } from './conversions-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_conversions_events_id_attribution_1 = async (c: Context<Env, "/api/conversions/events/:id/attribution">) => {
@@ -145,12 +145,14 @@ export const patch__api_conversions_events_id_approval_2 = async (c: Context<Env
 export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/api/conversions/approvals/bulk">) => {
   try {
     const body = await c.req
-      .json<{ items?: unknown }>()
-      .catch(() => ({}) as { items?: unknown });
+      .json<{ items?: unknown; lineAccountId?: unknown }>()
+      .catch(() => ({}) as { items?: unknown; lineAccountId?: unknown });
     if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > BULK_APPROVAL_MAX_ITEMS) {
       return inputError(c, { success: false, error: `items must be 1-${BULK_APPROVAL_MAX_ITEMS} approval decisions` }, 400, ["items"]);
     }
-    const result: BulkApprovalItemResult = { succeeded: [], conflicted: [], denied: [], failed: [] };
+    const accountScopeError = await verifyBulkApprovalAccountScope(c, body.lineAccountId, body.items);
+    if (accountScopeError) return accountScopeError;
+    const result: BulkApprovalItemResult = { succeeded: [], conflicted: [], denied: [], reviewRequired: [], failed: [] };
     // m22u : 入口で有効と判定されたアカウントの集合。対象ごとに機能オフを
     // 確認し、オフなら1件ずつ失敗として返す（A指定でB対象を通さない）。
     const enabledAccounts = c.get('staff')?.featureEnabledLineAccountIds;
@@ -176,6 +178,13 @@ export const post__api_conversions_approvals_bulk_3 = async (c: Context<Env, "/a
           const accountId = await bulkItemAccountId(c.env.DB, itemId);
           if (accountId === null || !enabledAccounts.includes(accountId)) {
             result.failed.push({ id: itemId, error: 'このLINEアカウントでは成果の承認機能がオフになっています' });
+            continue;
+          }
+        }
+        if (parsed.status === 'approved') {
+          const reviewCheck = await bulkApprovalReviewCheck(c.env.DB, itemId);
+          if (reviewCheck && reviewCheck.approvalStatus === parsed.expectedStatus && reviewCheck.reasons.length > 0) {
+            result.reviewRequired.push({ id: itemId, reasons: reviewCheck.reasons });
             continue;
           }
         }

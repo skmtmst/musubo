@@ -3,6 +3,7 @@ import { formatYen as yen } from '@line-crm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
+import { isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -16,12 +17,15 @@ import {
   type AffiliateArchiveImpact,
   type AffiliateSettlementPreview,
 } from '@/lib/api'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { formatNumber } from '@/lib/format'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { Field } from '@/components/shared/form-controls'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
+import { isUncertainFailure } from './uncertain-failure'
+import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
 /*
  * 紹介を止める・アーカイブの確認（AffiliateArchiveDialog）と、1人分の支払い確定
@@ -34,6 +38,8 @@ function dateLabel(value: string | null): string {
   return polishFormatDate(value, { style: 'day', fallback: '—' })
 }
 
+const STOP_KINDS = ['pause', 'archive'] as const
+
 export function AffiliateArchiveDialog({
   target,
   accountId,
@@ -45,23 +51,16 @@ export function AffiliateArchiveDialog({
   onClose: () => void
   onChanged: () => void
 }) {
-  const scopeRef = useRef<{ targetId: string; accountId: string | null | undefined; stale: boolean } | null>(null)
-  if (!target) {
-    if (scopeRef.current) scopeRef.current.stale = true
-    scopeRef.current = null
-  } else if (!scopeRef.current || scopeRef.current.targetId !== target.id) {
-    if (scopeRef.current) scopeRef.current.stale = true
-    scopeRef.current = { targetId: target.id, accountId, stale: false }
-  } else if (scopeRef.current.accountId !== accountId) scopeRef.current.stale = true
-  const scope = scopeRef.current
+  const change = useReferralChange({ target, accountId, kinds: STOP_KINDS, onClose, onChanged })
+  const { scope, isCurrent, busy, error } = change
   const loadedScopeRef = useRef<typeof scope>(null)
+  const openScope = useRef(scope)
+  openScope.current = scope
   const [phase, setPhase] = useState<LoadPhase>('loading')
   const [impact, setImpact] = useState<AffiliateArchiveImpact | null>(null)
   const [targetAccountId, setTargetAccountId] = useState<string | null>(null)
   const [choice, setChoice] = useState<'pause' | 'pay_first' | 'archive'>('pause')
   const [confirmationName, setConfirmationName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
 
   const load = useCallback(async () => {
     if (!target) return
@@ -69,13 +68,12 @@ export function AffiliateArchiveDialog({
     setPhase('loading')
     setImpact(null)
     setTargetAccountId(null)
-    setError('')
     try {
       const [response, detail] = await Promise.all([
         api.affiliates.archiveImpact(target.id),
         api.affiliates.get(target.id).catch(() => null),
       ])
-      if (scopeRef.current !== scope || scope?.stale) return
+      if (openScope.current !== scope || scope?.stale) return
       if (!response.success) throw new Error(response.error)
       loadedScopeRef.current = scope
       setTargetAccountId(detail?.success ? detail.data.lineAccountId ?? null : null)
@@ -93,26 +91,14 @@ export function AffiliateArchiveDialog({
     void load()
   }, [load, target])
 
-  const apply = async () => {
-    if (!target || !scope || scopeRef.current !== scope || loadedScopeRef.current !== scope || scope.stale || phase !== 'ready' || choice === 'pay_first') return
-    setBusy(true)
-    setError('')
-    try {
-      const response = await api.affiliates.archive(target.id, {
-        mode: choice,
-        confirmationName: choice === 'archive' ? confirmationName : undefined,
-      })
-      if (!response.success) {
-        setError(response.error)
-        return
-      }
-      onChanged()
-      onClose()
-    } catch {
-      setError('紹介を止められませんでした。もう一度お試しください。')
-    } finally {
-      setBusy(false)
-    }
+  const apply = () => {
+    if (!target || !isCurrent() || loadedScopeRef.current !== scope || phase !== 'ready' || choice === 'pay_first') return
+    const archive = choice === 'archive'
+    void change.run({
+      kind: archive ? 'archive' : 'pause',
+      listAccountId: targetAccountId,
+      send: () => api.affiliates.archive(target.id, { mode: choice, confirmationName: archive ? confirmationName : undefined }),
+    })
   }
 
   const archiveDisabled = choice === 'archive' && confirmationName !== target?.name
@@ -126,15 +112,16 @@ export function AffiliateArchiveDialog({
       busy={busy}
       error={error}
       onCancel={onClose}
-      footer={(<DialogActions>
+      footer={(<DialogActions note={change.locked ? REFERRAL_LOCKED_REASON : undefined}>
           <Button type="button" onClick={onClose} disabled={busy}>キャンセル</Button>
           {choice === 'pay_first' ? (<Button type="button" variant="primary" href="/affiliates?tab=payment">
               支払いの画面へ
             </Button>) : (<Button
               type="button"
               variant="primary"
-              disabled={busy || phase !== 'ready' || loadedScopeRef.current !== scope || archiveDisabled || scope?.stale}
-              onClick={() => { void apply() }} busy={busy} busyLabel="処理中…">
+              disabled={busy || change.locked || phase !== 'ready' || loadedScopeRef.current !== scope || archiveDisabled || scope?.stale}
+              aria-description={change.locked ? REFERRAL_LOCKED_REASON : undefined}
+              onClick={apply} busy={busy} busyLabel="処理中…">
               {choice === 'pause' ? '紹介を止める' : 'アーカイブする'}
             </Button>)}
         </DialogActions>)}
@@ -144,14 +131,18 @@ export function AffiliateArchiveDialog({
       {phase === 'loading' ? (
         <ListState kind="loading" title="使われている場所を確認しています" />
       ) : phase === 'error' ? (
-        <ListState
-          kind="error"
-          title="使われている場所を確認できませんでした"
-          description="件数を0とは扱いません。読み直してから選んでください。"
-          onRetry={() => { void load() }}
-        />
+        <div className="grid gap-4">
+          {change.outcomeNotice}
+          <ListState
+            kind="error"
+            title="使われている場所を確認できませんでした"
+            description="件数を0とは扱いません。読み直してから選んでください。"
+            onRetry={() => { void load() }}
+          />
+        </div>
       ) : impact ? (
-        <div className="space-y-4">
+        <div className="grid gap-4">
+          {change.outcomeNotice}
           <Notice tone="warn" role="alert" heading={<> <h3>アーカイブすると、次の3つが変わります</h3> </>}>
 
             {/*
@@ -193,6 +184,30 @@ export function AffiliateArchiveDialog({
   )
 }
 
+type SettledTotal = { amount: number; conversionCount: number }
+
+async function readSettledTotal(affiliateId: string, accountId: string): Promise<SettledTotal | null> {
+  try {
+    const response = await api.affiliates.paymentSummaries(accountId)
+    const row = response.success ? response.data.find((item) => item.affiliateId === affiliateId) : undefined
+    return row ? { amount: row.settledReward, conversionCount: row.settledConversions } : null
+  } catch {
+    return null
+  }
+}
+
+function settledText(sent: SettledTotal, before: SettledTotal | null, now: SettledTotal | null): string {
+  if (!now) return '確定済みの金額は読めませんでした。もう一度読み直してください。'
+  const total = `今の確定済みは ${yen(now.amount)}（${formatNumber(now.conversionCount)} 件）です。`
+  if (!before) return `${total}支払いの一覧で確かめてください。`
+  const added = { amount: now.amount - before.amount, conversionCount: now.conversionCount - before.conversionCount }
+  if (added.amount === 0 && added.conversionCount === 0) return `${total}窓を開いた時から増えていないので、まだ確定されていません。`
+  if (added.amount === sent.amount && added.conversionCount === sent.conversionCount) {
+    return `${total}送った ${yen(sent.amount)}（${formatNumber(sent.conversionCount)} 件）の分だけ増えているので、確定は済んでいます。この操作では、支払明細とLINEの知らせは出していません。`
+  }
+  return `${total}送った ${yen(sent.amount)} と増えた額が違うので、支払いの一覧で確かめてください。`
+}
+
 export function AffiliatePaymentConfirmDialog({
   target,
   accountId,
@@ -227,6 +242,8 @@ export function AffiliatePaymentConfirmDialog({
   const [error, setError] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState('')
   const confirmLock = useRef(false)
+  /* 返事が途切れて、確定できたか分からない送信。確かめるのは読み取りだけで、送り直さない。 */
+  const [unsure, setUnsure] = useState<{ amount: number; conversionCount: number } | null>(null)
   const targetId = target?.id
   const session = useRef<{ targetId: string; accountId: string; invalid: boolean } | null>(null)
   const invalidSession = Boolean(session.current && targetId && (session.current.invalid || session.current.targetId !== targetId || session.current.accountId !== accountId))
@@ -240,19 +257,32 @@ export function AffiliatePaymentConfirmDialog({
   */
   const [contact, setContact] = useState<{ friendId: string | null; email: string | null } | null>(null)
 
-  const load = useCallback(async () => {
+  /* この人の確定済みの合計。送る前と今を比べて、確定が済んだかを示す。 */
+  const [settledBefore, setSettledBefore] = useState<SettledTotal | null>(null)
+  const [settledNow, setSettledNow] = useState<SettledTotal | null>(null)
+
+  const load = useCallback(async (sent: typeof unsure = null) => {
     const opened = session.current
     if (!targetId || !opened || opened.invalid || opened.targetId !== targetId || opened.accountId !== accountId) return
     setPhase('loading')
     setPreview(null)
     setContact(null)
     setError('')
+    // 送った後の読み取りは、送る前に始まった取得中の答えを使わない。
+    if (sent) invalidateApiReads('/api/affiliate-payments')
     try {
-      const response = await api.affiliates.paymentPreview(targetId, accountId)
+      const [response, settled] = await Promise.all([api.affiliates.paymentPreview(targetId, accountId), readSettledTotal(targetId, accountId)])
       if (session.current !== opened || opened.invalid) return
       if (!response.success) throw new Error(response.error)
+      if (sent) setSettledNow(settled)
+      else setSettledBefore(settled)
       setPreview(response.data)
       setPhase(response.data.conversionCount === 0 ? 'empty' : 'ready')
+      // 残っている報酬が送った内容と違えば、別の確定として新しい鍵で送る。
+      if (sent && response.data.conversionCount > 0 && (response.data.amount !== sent.amount || response.data.conversionCount !== sent.conversionCount)) {
+        setIdempotencyKey(crypto.randomUUID())
+        setStatementKey(crypto.randomUUID())
+      }
     } catch (saveFailure) {
       if (session.current !== opened || opened.invalid) return
       saveErrors.capture(saveFailure)
@@ -293,24 +323,27 @@ export function AffiliatePaymentConfirmDialog({
     setIdempotencyKey(crypto.randomUUID())
     setStatementKey(crypto.randomUUID())
     setIssueStatement(true)
+    setUnsure(null)
     void load()
   }, [load, targetId])
 
   const confirmPayment = async () => {
     if (!target || !preview || phase !== 'ready' || !idempotencyKey || confirmLock.current || !session.current || session.current.invalid || session.current.targetId !== target.id || session.current.accountId !== accountId || !scope?.accountId || scope.stale || confirmedScope.current !== scope || scope.accountId !== accountId) return
+    const sent = { amount: preview.amount, conversionCount: preview.conversionCount }
     confirmLock.current = true
     setBusy(true)
     setError('')
     try {
       const response = await api.affiliates.confirmPayment(target.id, {
         lineAccountId: scope.accountId,
-        expectedAmount: preview.amount,
+        expectedAmount: sent.amount,
         idempotencyKey,
       })
       if (!response.success) {
         setError(response.error)
         return
       }
+      setUnsure(null)
       if (issueStatement) {
         try {
           const statement = await api.affiliates.createStatement({
@@ -337,6 +370,15 @@ export function AffiliatePaymentConfirmDialog({
       onConfirmed()
       onClose()
     } catch (saveFailure) {
+      if (isUncertainFailure(saveFailure)) {
+        setUnsure(sent)
+        // この後に親が読む一覧も、送る前に始まった取得中の答えを使わない。
+        invalidateApiReads('/api/affiliate-payments')
+        onConfirmed()
+        await load(sent)
+        return
+      }
+      setUnsure(null)
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
@@ -348,6 +390,16 @@ export function AffiliatePaymentConfirmDialog({
     }
   }
 
+  const unsureText = unsure
+    ? `支払いを確定できたか、確認できませんでした。${phase === 'loading'
+      ? '今の状態を読み直しています。'
+      : phase === 'error'
+        ? '今の状態も読み直せませんでした。通信を確かめて、読み直してください。'
+        : phase === 'empty'
+          ? `読み直したところ、確定できる報酬は残っていません。${settledText(unsure, settledBefore, settledNow)}`
+          : `読み直したところ、まだ確定していない報酬が ${yen(preview?.amount ?? 0)} あります。もう一度確定できます。同じ成果は二重に確定しません。`}`
+    : null
+
   const title = useMemo(
     () => `${target?.name ?? ''} への支払いを確定しますか？`,
     [target],
@@ -356,17 +408,21 @@ export function AffiliatePaymentConfirmDialog({
   if (!target) return null
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={title} description="確定すると金額が固定され、振込用のデータに入ります。" onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。振込用CSVを書き出して銀行で処理してください。</p>}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title={title} description="確定すると、この金額で固定されます。" onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />キャンセル</Button>
             {!invalidSession && phase === 'ready' && preview ? (<Button type="button" variant="primary" disabled={busy || !scope?.accountId || scope.stale} title={!scope?.accountId || scope.stale ? '対象を確認し直してください' : undefined} onClick={() => { void confirmPayment() }} className="gap-1.5" busy={busy} busyLabel="処理中…">
                 <Check size={16} />{`${yen(preview.amount)} で確定する`}
               </Button>) : null}
+            {!invalidSession && phase === 'empty' && unsure && scope?.accountId && !scope.stale ? (
+              <Button type="button" onClick={() => { void load(unsure) }}>今の状態を読み直す</Button>
+            ) : null}
           </>
         </DialogActions>)}>
         <div className="space-y-3 px-6 py-5">
       <OperationTargetSummary accounts={[{ id: scope?.accountId ?? '' }]} />
+      {unsureText && !invalidSession && scope?.accountId && !scope.stale ? <div><Notice tone="warn" role="alert" message={unsureText} /></div> : null}
       {invalidSession ? (
         <Notice tone="warn">アカウントが変わりました。窓を閉じて選び直してください</Notice>
       ) : !scope?.accountId || scope.stale ? (
@@ -378,7 +434,7 @@ export function AffiliatePaymentConfirmDialog({
           kind="error"
           title="確定する内容を表示できませんでした"
           description="金額を0とは扱いません。読み直してから確定してください。"
-          onRetry={() => { void load() }}
+          onRetry={() => { void load(unsure) }}
         />
       ) : phase === 'empty' ? (
         <ListState
@@ -388,11 +444,11 @@ export function AffiliatePaymentConfirmDialog({
         />
       ) : preview ? (
         <div className="space-y-3">
-          <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-3 rounded-control bg-canvas-sunken p-4 sm:grid-cols-[1fr_1fr_1.4fr_1.4fr]">
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">確定する額</dt><dd className="text-ink mt-1 text-lg font-medium">{yen(preview.amount)}</dd></div>
             <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">成果の件数</dt><dd className="text-ink mt-1 text-lg font-medium">{formatNumber(preview.conversionCount)} 件</dd></div>
-            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">締め日</dt><dd className="text-ink mt-1 text-lg font-medium">{dateLabel(periodTo ?? preview.closeDate)}</dd></div>
-            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">支払日</dt><dd className="mt-1 text-lg font-medium text-success">{dateLabel(preview.paymentDate)}</dd></div>
+            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">締め日</dt><dd className="text-ink mt-1 whitespace-nowrap text-lg font-medium">{dateLabel(periodTo ?? preview.closeDate)}</dd></div>
+            <div className="bg-canvas-sunken rounded-control p-3"><dt className="text-ink-faint text-xs">支払日</dt><dd className="mt-1 whitespace-nowrap text-lg font-medium text-success">{dateLabel(preview.paymentDate)}</dd></div>
           </dl>
 
           <div className="border-hairline overflow-hidden rounded-control border">
@@ -445,7 +501,7 @@ export function AffiliatePaymentConfirmDialog({
               )
             ) : null}
           </div>
-          <Notice tone="warn" message="確定したあとに成果を却下しても、この支払いからは外れません。次の未確定期間へマイナス調整として残します。" />
+          <div><Notice tone="warn" message="確定したあとに成果を却下しても、この支払いからは外れません。次の未確定期間へマイナス調整として残します。" /></div>
           {/*
             明細の作成とLINE通知は createStatement の単一処理で同時に実行されるため、
             実際の動作に合わせて1つのチェックボックスにまとめている。
@@ -454,7 +510,7 @@ export function AffiliatePaymentConfirmDialog({
             <SaveErrorField names={["issueStatement","issue_statement"]}><Checkbox
               checked={issueStatement}
               onCheckedChange={setIssueStatement}
-              description={`内訳が入った明細を作り、「${dateLabel(preview.paymentDate)} に ${yen(preview.amount)} をお振込みします」と届きます。`}
+              description={`明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
             >支払明細を作成して、この方のLINEに知らせる</Checkbox></SaveErrorField>
           </div>
         </div>

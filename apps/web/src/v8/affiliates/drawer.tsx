@@ -40,6 +40,9 @@ import {
 } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { StatusPill } from './parts'
+import { isUncertainFailure } from './uncertain-failure'
+import { UnconfirmedBulkNote, acknowledgeUnconfirmed, heldUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
+import { unconfirmedApproval } from './approvals'
 import styles from './affiliate-drawer.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import NumberInput from '@/components/shared/number-field'
@@ -150,17 +153,23 @@ export default function AffiliateDrawer({
     if (isCurrent(id, gen)) setLoading(false)
   }, [isCurrent, period])
 
-  const loadPending = useCallback(async (id: string, gen: number) => {
+  const loadPending = useCallback(async (id: string, gen: number, fresh = false) => {
     setPendingError(false)
     try {
-      const all = await listAllConversionApprovals('pending')
+      const all = await listAllConversionApprovals('pending', 0, { fresh })
       if (!isCurrent(id, gen)) return
       setPending(all.items.filter((item) => item.affiliateId === id))
       setPendingTruncated(all.truncated)
+      // 全件を読めて承認待ちにいなければ、もう判断が済んでいる。
+      if (!all.truncated) {
+        const waiting = new Set(all.items.map((item) => item.eventId))
+        settleUnconfirmed('approval', accountId ?? null, new Map(heldUnconfirmed('approval', accountId ?? null)
+          .filter((item) => item.affiliateId === id && item.before === 'pending' && !waiting.has(item.id)).map((item) => [item.id, 'decided'])))
+      }
     } catch {
       if (isCurrent(id, gen)) setPendingError(true)
     }
-  }, [isCurrent])
+  }, [accountId, isCurrent])
 
   const loadJourneys = useCallback(async (id: string, gen: number) => {
     setJourneyState('loading')
@@ -234,17 +243,18 @@ export default function AffiliateDrawer({
   }, [accountId, isCurrent, period, saveErrors]);
 
 
-  const reloadAll = useCallback(() => {
+  /* 操作の後は fresh で読み、操作より先に始まった承認待ちの読み取りを使い回さない。 */
+  const reloadAll = useCallback((fresh = true) => {
     genRef.current += 1
     idRef.current = affiliate.id
     const gen = genRef.current
     void loadDetail(affiliate.id, gen)
-    void loadPending(affiliate.id, gen)
+    void loadPending(affiliate.id, gen, fresh)
     void loadJourneys(affiliate.id, gen)
     void loadSettlement(affiliate.id, gen)
   }, [affiliate.id, loadDetail, loadJourneys, loadPending, loadSettlement])
 
-  useEffect(() => { reloadAll() }, [reloadAll])
+  useEffect(() => { reloadAll(false) }, [reloadAll])
 
   const decide = useCallback(async (item: ConversionApprovalItem, status: 'approved' | 'rejected') => {
     if (decidingLock.current) return
@@ -262,14 +272,22 @@ export default function AffiliateDrawer({
         notifyToast(status === 'approved' ? '成果を認めました。次の締めで報酬に入ります。' : '成果を断りました。報酬には入りません。')
         onChanged()
       }
-    } catch {
-      notifyToast('決められませんでした。もう一度お試しください。')
+    } catch (cause) {
+      if (isUncertainFailure(cause)) {
+        rememberUnconfirmed('approval', accountId ?? null, [unconfirmedApproval(item)])
+        notifyToast('成果を決められたか確認できません。今の状態を読み直します。', { tone: 'error' })
+        onChanged()
+      } else {
+        notifyToast('決められませんでした。もう一度お試しください。')
+      }
     } finally {
       decidingLock.current = false
       setDeciding(null)
       reloadAll()
     }
-  }, [onChanged, reloadAll])
+  }, [accountId, onChanged, reloadAll])
+
+  const heldApprovals = useUnconfirmedBulk('approval', accountId ?? null).filter((item) => item.affiliateId === affiliate.id)
 
   const subLine = [
     `紹介コード ${affiliate.code}`,
@@ -326,6 +344,19 @@ export default function AffiliateDrawer({
         <div className={styles.sectionHead}>
           <DetailSectionTitle>認めるのを待っている成果</DetailSectionTitle>
         </div>
+        {heldApprovals.length > 0 ? (
+          <div className={styles.sectionNote}>
+            <Notice tone="warn">
+              <UnconfirmedBulkNote
+                items={heldApprovals}
+                subject="前の操作で結果を確認できない成果"
+                unit="件"
+                onReload={() => reloadAll()}
+                onAcknowledge={() => acknowledgeUnconfirmed('approval', accountId ?? null, heldApprovals.map((item) => item.id))}
+              />
+            </Notice>
+          </div>
+        ) : null}
         {pendingTruncated && !pendingError ? (
           <p className={styles.empty}>件数が多いため、一部だけを出しています。</p>
         ) : null}
@@ -370,7 +401,7 @@ export default function AffiliateDrawer({
       kind="error"
       title="この期間の集計を読み込めませんでした"
       description="選んだ期間にこの人の成果が1件も無いか、集計が読めませんでした。リンクと成果の記録は消えていません。"
-      onRetry={reloadAll}
+      onRetry={() => reloadAll()}
     />
   ) : (
     <>
