@@ -169,3 +169,22 @@ it('予約の取消理由を取消状態と同時に保存し、通常の編集�
   expect(edit.status).toBe(200)
   expect(testDb.raw.prepare('SELECT cancel_reason FROM rt_reservations WHERE id=?').get('reservation-ginza')).toEqual({ cancel_reason: '店舗の都合' })
 })
+
+it('一覧と日の台帳にも来店の確かめ情報を付け、来店の印がある予約には付けない', async () => {
+  seedRestaurantFixture();
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-22T16:00:00Z'));
+  try {
+    testDb.raw.exec("UPDATE rt_reservations SET status='confirmed',starts_at='2026-12-29T10:00:00Z',ends_at='2026-12-29T12:00:00Z' WHERE id='reservation-ginza'");
+    const expected={code:'future_reservation',requiresConfirmation:true,reservationDate:'2026-12-29',today:'2026-12-23'};
+    const warnings=async()=>{
+      const snapshot=await (await requestWithMethod('/api/restaurant-test/snapshot?account_id=account-1&period=all','GET')).json() as {data:{reservations:Array<{id:string;attendanceWarning?:unknown}>}};
+      const day=await (await requestWithMethod('/api/restaurant-test/reservations/day?account_id=account-1&storeId=store-ginza&date=2026-12-29','GET')).json() as {data:{reservations:Array<{id:string;attendanceWarning?:unknown}>}};
+      const detail=await (await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1','GET')).json() as {data:{reservation:{attendanceWarning?:unknown}}};
+      const board=await (await requestWithMethod('/api/restaurant-test/board?account_id=account-1&from=2026-12-29&to=2026-12-30','GET')).json() as {data:{entries:Array<{id:string;attendanceWarning?:unknown}>}};
+      return [snapshot.data.reservations.find(r=>r.id==='reservation-ginza')?.attendanceWarning,day.data.reservations.find(r=>r.id==='reservation-ginza')?.attendanceWarning,detail.data.reservation.attendanceWarning,board.data.entries.find(r=>r.id==='reservation-ginza')?.attendanceWarning];
+    };
+    for(const warning of await warnings())expect(warning).toMatchObject(expected);
+    testDb.raw.exec("INSERT INTO rt_seat_visit_marks(id,reservation_id,store_id,kind,marked_at) VALUES('mark-1','reservation-ginza','store-ginza','visited','2026-12-22T15:00:00Z')");
+    expect(await warnings()).toEqual([null,null,null,null]);
+  } finally {vi.useRealTimers();}
+});

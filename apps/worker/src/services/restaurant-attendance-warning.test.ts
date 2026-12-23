@@ -17,3 +17,6 @@ it('店舗の日付が同じならUTCの日が違っても警告せず、不明�
   expect(restaurantAttendanceWarning({...reservation,store_timezone:'not/timezone'},now)).toBeNull();
   expect(restaurantAttendanceWarning({...reservation,starts_at:'invalid'},now)).toBeNull();
 });
+it('来店の印がすでにある予約には確かめを求めない',()=>{
+  expect(restaurantAttendanceWarning({...reservation,arrived_at:'2026-12-22T15:00:00Z'},now)).toBeNull();
+});
