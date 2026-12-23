@@ -1,0 +1,542 @@
+/**
+ * 受付の停止・再開を、版つきの台帳と DB の時刻でそろえる決まり。実 SQLite で状態と台帳を確かめ、外部通信だけを差し替える。
+ * 相手の受付（remote）は、届いた順に最後の操作が勝つ相手として真似る。
+ */
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Hono } from 'hono';
+import type { Env } from '../worker-env.js';
+import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { restaurantDelivery } from './restaurant-delivery.js';
+import { analyzeIntake, sweepIntakeSync } from '../services/restaurant-delivery-intake-sync.js';
+
+const TENANT = '00000000-0000-4000-8000-000000000001';
+const NOW = new Date('2026-10-09T03:00:00.000Z');
+const NOW_SEC = Math.floor(NOW.getTime() / 1000);
+const STOP_CONFIRM = 'delivery-intake-stop';
+const EXPIRES = NOW_SEC + 30 * 60;
+type Service = 'demaecan' | 'rocketnow';
+type Reply = () => Promise<Response>;
+
+let testDb: SqliteD1;
+let env: Env['Bindings'];
+let role: 'owner' | 'admin' | 'staff';
+/** 相手に届いた操作（返事を返す前に記録する）。 */
+let sent: Array<{ service: Service; action: 'stop' | 'resume'; stopUntil?: number }>;
+let remote: Record<Service, 'open' | 'stopped'>;
+/** 次の送信への返し方。先頭から1つずつ使う。空なら 200。 */
+let replies: Reply[];
+
+const ok: Reply = async () => new Response('{}', { status: 200 });
+const busy: Reply = async () => new Response('{}', { status: 503 });
+const refused: Reply = async () => new Response('{}', { status: 400 });
+const timeout: Reply = async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
+function gated(): { reply: Reply; release: () => void } {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  return { reply: async () => { await gate; return new Response('{}', { status: 200 }); }, release };
+}
+
+function setUp(options?: { now?: () => Date }) {
+  testDb = createTestD1({ loginPolicy: 'off', ...(options?.now ? { now: options.now } : {}) });
+  testDb.raw.prepare(`UPDATE tenants SET feature_packs = '["restaurant"]' WHERE id = ?`).run(TENANT);
+  testDb.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
+    VALUES ('account-2', 'ch-account-2', '渋谷店', 'token', 'secret', 1, ?)`).run(TENANT);
+  testDb.raw.prepare(`INSERT INTO rt_organizations (id, account_id, tenant_id, name) VALUES ('org-1', 'account-2', ?, '飲食店LAB')`).run(TENANT);
+  testDb.raw.prepare(`INSERT INTO rt_stores (id, organization_id, name, code, area, capacity, status, line_account_id)
+    VALUES ('store-shibuya', 'org-1', 'こもれび食堂 渋谷店', 'SHIBUYA', '東京', 20, 'active', 'account-2')`).run();
+  env = {
+    DB: testDb.db,
+    DEPLOY_ENV: 'test',
+    RESTAURANT_TEST_ENABLED: 'true',
+    RT_DELIVERY_SEND_ENABLED: 'true',
+    RT_DELIVERY_DEMAECAN_API_BASE_URL: 'https://demaecan.example.test',
+    RT_DELIVERY_DEMAECAN_API_TOKEN: 'demaecan-token',
+    RT_DELIVERY_ROCKETNOW_API_BASE_URL: 'https://rocketnow.example.test',
+    RT_DELIVERY_ROCKETNOW_API_TOKEN: 'rocketnow-token',
+  } as unknown as Env['Bindings'];
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  role = 'owner';
+  sent = [];
+  remote = { demaecan: 'open', rocketnow: 'open' };
+  replies = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+    const service: Service = url.hostname.startsWith('demaecan') ? 'demaecan' : 'rocketnow';
+    const reply = replies.shift() ?? ok;
+    if (url.pathname === '/intake/stop') {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { stop_until?: number };
+      sent.push({ service, action: 'stop', stopUntil: body.stop_until });
+      const response = await reply();
+      if (response.ok) remote[service] = 'stopped';
+      return response;
+    }
+    if (url.pathname === '/intake/resume') {
+      sent.push({ service, action: 'resume' });
+      const response = await reply();
+      if (response.ok) remote[service] = 'open';
+      return response;
+    }
+    return ok();
+  }));
+  setUp();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  testDb.raw.close();
+});
+
+function app() {
+  const instance = new Hono<Env>();
+  instance.use('*', async (c, next) => {
+    c.set('staff', { id: 'owner-1', name: '運営', role, readOnly: false, tenantId: TENANT });
+    return next();
+  });
+  instance.route('/', restaurantDelivery);
+  return instance;
+}
+function backgroundCtx() {
+  const tasks: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
+  return { ctx, done: () => Promise.all(tasks) };
+}
+function post(path: string, body: unknown, confirm?: string, ctx?: ExecutionContext) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (confirm) headers['x-confirm-irreversible'] = confirm;
+  return app().request(`/api/restaurant-test/delivery${path}?account_id=account-2`, { method: 'POST', headers, body: JSON.stringify(body) }, env, ctx);
+}
+type ListedService = { service: string; intakeStatus: string; version: number; sync?: string };
+async function list(ctx?: ExecutionContext): Promise<Record<string, ListedService>> {
+  const response = await app().request('/api/restaurant-test/delivery/orders?account_id=account-2', {}, env, ctx);
+  expect(response.status).toBe(200);
+  const body = await response.json() as { services: ListedService[] };
+  return Object.fromEntries(body.services.map((entry) => [entry.service, entry]));
+}
+function at(seconds: number): void {
+  vi.setSystemTime(new Date(seconds * 1000));
+}
+function stop(services: Service[], preset = '30m', ctx?: ExecutionContext) {
+  return post('/intake/stop', { preset, services }, STOP_CONFIRM, ctx);
+}
+function resume(services: Service[], ctx?: ExecutionContext) {
+  return post('/intake/resume', { services }, undefined, ctx);
+}
+function ack(service: Service, expectedVersion: number) {
+  return post('/intake/check-confirmed', { service, expectedVersion });
+}
+function state(service: Service) {
+  return testDb.raw.prepare(`SELECT intake_status, stop_until, version, needs_check_since, checked_through_version
+      FROM rt_delivery_service_states WHERE store_id = 'store-shibuya' AND service = ?`)
+    .get(service) as { intake_status: string; stop_until: number | null; version: number; needs_check_since: number | null; checked_through_version: number | null } | undefined;
+}
+function syncOf(listed: Record<string, ListedService>, service: Service) {
+  return listed[service]?.sync;
+}
+/** 最後に相手へ届いた（200 を返した）操作は remote を見る。ここでは送った順の最後の操作。 */
+function lastSent(service: Service) {
+  return sent.filter((entry) => entry.service === service).at(-1);
+}
+
+describe('手動と自動が重なった時', () => {
+  it('再開を送る → 停止を送る → 停止が200 → 再開が200 の順でも、最後は停止にそろう（手動どうし）', async () => {
+    await (await stop(['demaecan'])).json();
+    const slow = gated();
+    replies = [slow.reply];
+    const resuming = resume(['demaecan']);
+    await vi.waitFor(() => expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(1));
+    at(NOW_SEC + 5);
+    const stopped = await stop(['demaecan'], '60m');
+    expect(stopped.status).toBe(200);
+    slow.release();
+    const resumed = await resuming;
+    expect(resumed.status).toBe(409);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: NOW_SEC + 5 + 3600 });
+    expect(remote.demaecan).toBe('stopped');
+    expect(lastSent('demaecan')).toMatchObject({ action: 'stop', stopUntil: NOW_SEC + 5 + 3600 });
+    expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+  });
+
+  it('自動の再開を送っている同じ秒に延長（止め直し）しても、延長は消えない', async () => {
+    await stop(['demaecan']);
+    const slow = gated();
+    replies = [slow.reply];
+    const background = backgroundCtx();
+    at(EXPIRES);
+    await list(background.ctx);
+    await vi.waitFor(() => expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(1));
+    expect((await stop(['demaecan'], '60m')).status).toBe(200);
+    slow.release();
+    await background.done();
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES + 3600 });
+    expect(remote.demaecan).toBe('stopped');
+    expect(lastSent('demaecan')).toMatchObject({ action: 'stop', stopUntil: EXPIRES + 3600 });
+  });
+
+  for (const next of ['resume', 'extend', 'stop again'] as const) {
+    it(`補正の停止を送っている間に手動で ${next} しても、最後は押した方にそろう`, async () => {
+      await stop(['demaecan']);
+      const autoResume = gated();
+      replies = [autoResume.reply];
+      const background = backgroundCtx();
+      at(EXPIRES);
+      await list(background.ctx);
+      await vi.waitFor(() => expect(sent).toHaveLength(2));
+      at(EXPIRES + 5);
+      expect((await stop(['demaecan'], '60m')).status).toBe(200);
+      // 遅れて届いた再開の後、送った処理が停止を送り直す（補正）。その補正の送信を止めておく。
+      const correcting = gated();
+      replies = [correcting.reply];
+      autoResume.release();
+      await vi.waitFor(() => expect(sent).toHaveLength(4));
+      expect(sent[3]).toMatchObject({ action: 'stop', stopUntil: EXPIRES + 5 + 3600 });
+      at(EXPIRES + 10);
+      const pressed = next === 'resume' ? await resume(['demaecan'])
+        : await stop(['demaecan'], next === 'extend' ? '90m' : '60m');
+      expect(pressed.status).toBe(200);
+      correcting.release();
+      await background.done();
+      await list();
+      const expected = next === 'resume' ? { intake_status: 'open' }
+        : { intake_status: 'stopped', stop_until: EXPIRES + 10 + (next === 'extend' ? 5400 : 3600) };
+      expect(state('demaecan')).toMatchObject(expected);
+      expect(remote.demaecan).toBe(next === 'resume' ? 'open' : 'stopped');
+      const last = lastSent('demaecan');
+      expect(last?.action).toBe(next === 'resume' ? 'resume' : 'stop');
+      if (next !== 'resume') expect(last?.stopUntil).toBe(expected.stop_until);
+    });
+  }
+
+  it('手動の再開が断られた同じ秒に2つの画面が読んでも、自動の再開は1回だけ送る', async () => {
+    await stop(['demaecan']);
+    at(EXPIRES);
+    replies = [refused];
+    expect((await resume(['demaecan'])).status).toBe(502);
+    const background = backgroundCtx();
+    await Promise.all([list(background.ctx), list(background.ctx)]);
+    await background.done();
+    expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(2);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
+  });
+
+  it('自動も手動も送る権利を取れなかった時も、次の読み込みでそろう', async () => {
+    await stop(['demaecan']);
+    at(EXPIRES);
+    // 自動の送る権利の行を書く直前に、ほかの試みが先に行を書いた（送る権利を取れない）。
+    const original = testDb.db.prepare.bind(testDb.db);
+    let fired = false;
+    const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+      if (!fired && sql.startsWith('INSERT INTO rt_delivery_dispatches') && sql.includes("'intake_resume'") && sql.includes('NOT EXISTS')) {
+        fired = true;
+        testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+          (id, account_id, store_id, service, action, target_kind, target_id, status, error_code, reach, attempts,
+           requested_at, created_at, updated_at, completed_at, target_version, started_at_ms, completed_at_ms)
+          VALUES ('other', 'account-2', 'store-shibuya', 'demaecan', 'intake_resume', 'service', 'demaecan', 'failed', 'delivery_rejected', 'rejected', 1, ?, ?, ?, ?, 2, 1, 2)`)
+          .run(EXPIRES, EXPIRES, EXPIRES, EXPIRES);
+      }
+      return original(sql);
+    });
+    try {
+      await Promise.all([list(), list()]);
+    } finally { spy.mockRestore(); }
+    expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(0);
+    at(EXPIRES + 60);
+    await sweepIntakeSync(env, EXPIRES + 60, async () => true);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
+    expect(remote.demaecan).toBe('open');
+    expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+  });
+});
+
+describe('結果が分からない・送信者が落ちた・DB の記録が書けない', () => {
+  it('返事の記録が書けなかった手動の停止は結果が分からない扱い（202・確認中）で、60秒後に閉じて送り直す', async () => {
+    const original = testDb.db.prepare.bind(testDb.db);
+    let failed = false;
+    const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+      if (!failed && sql.includes("WHERE id = ? AND status = 'pending'")) {
+        failed = true;
+        throw new Error('D1_ERROR: timeout');
+      }
+      return original(sql);
+    });
+    let response: Response;
+    try {
+      response = await stop(['demaecan']);
+    } finally { spy.mockRestore(); }
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ stopped: ['demaecan'], sync: { demaecan: 'sending' } });
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped' });
+    at(NOW_SEC + 59);
+    await list();
+    expect(sent).toHaveLength(1);
+    at(NOW_SEC + 60);
+    expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ action: 'stop', stopUntil: NOW_SEC + 30 * 60 });
+  });
+
+  it('時間切れの手動の停止は 202 で返し、一覧を読んだ時にすぐ送り直す（手動は自動の間隔に数えない）', async () => {
+    replies = [timeout];
+    const response = await stop(['demaecan']);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ sync: { demaecan: 'sending' } });
+    expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+    expect(sent).toHaveLength(2);
+  });
+
+  it('送信者が落ちて送信中の行が残った後、2つの画面が同時に開いても送り直しは1回', async () => {
+    await stop(['demaecan']);
+    at(EXPIRES);
+    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at, target_version, started_at_ms)
+      VALUES ('crashed', 'account-2', 'store-shibuya', 'demaecan', 'intake_resume', 'service', 'demaecan', 'pending', 0, ?, ?, ?, 2, 1)`)
+      .run(EXPIRES, EXPIRES, EXPIRES);
+    at(EXPIRES + 59);
+    await list();
+    expect(sent).toHaveLength(1);
+    at(EXPIRES + 60);
+    const background = backgroundCtx();
+    await Promise.all([list(background.ctx), list(background.ctx)]);
+    await background.done();
+    expect(sent.filter((entry) => entry.action === 'resume')).toHaveLength(1);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
+  });
+});
+
+describe('要確認と［確かめました］', () => {
+  /** 自動の再開が時間切れ（相手で開いたか分からない）になった後に、手動で止め直す。 */
+  async function unknownResumeThenStop(): Promise<number> {
+    await stop(['demaecan']);
+    at(EXPIRES);
+    replies = [timeout];
+    await list();
+    at(EXPIRES + 10);
+    expect((await stop(['demaecan'], '60m')).status).toBe(200);
+    return state('demaecan')!.version;
+  }
+
+  it('止め直しが200でも、開いたか分からない再開が残る間は要確認のまま（押し直し・時間がたっても消えない）', async () => {
+    await unknownResumeThenStop();
+    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
+    expect(state('demaecan')?.needs_check_since).not.toBeNull();
+    at(EXPIRES + 20);
+    const again = await stop(['demaecan'], '60m');
+    expect(await again.json()).toMatchObject({ sync: { demaecan: 'needs_check' } });
+    at(EXPIRES + 20 + 50 * 60);
+    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
+  });
+
+  it('［確かめました］で要確認が消え、誰がいつ押したかを監査に残す', async () => {
+    const version = await unknownResumeThenStop();
+    const response = await ack('demaecan', version);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, sync: 'confirmed', version: version + 1 });
+    expect(state('demaecan')).toMatchObject({ needs_check_since: null, checked_through_version: version + 1 });
+    expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+    await vi.waitFor(() => expect(testDb.raw.prepare(`SELECT actor_principal_id, created_at FROM audit_events WHERE action = 'restaurant.delivery.intake.check_confirmed'`).all())
+      .toEqual([expect.objectContaining({ actor_principal_id: 'owner-1' })]));
+  });
+
+  it('望む状態が変わって、分からない操作と同じ結果になったら要確認は消える（押さなくてよい）', async () => {
+    await unknownResumeThenStop();
+    expect((await resume(['demaecan'])).status).toBe(200);
+    expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+  });
+
+  it('期限の違う停止は違う結果として要確認にする（期限を相手へ送っているため）', async () => {
+    replies = [timeout];
+    expect((await stop(['demaecan'])).status).toBe(202);
+    replies = [ok, ok];
+    at(NOW_SEC + 5);
+    const extended = await stop(['demaecan'], '60m');
+    expect(await extended.json()).toMatchObject({ sync: { demaecan: 'needs_check' } });
+  });
+
+  it('送っている途中は確かめられない（409）。見ていた版が変わった・確かめる物が無い時も 409', async () => {
+    const version = await unknownResumeThenStop();
+    const slow = gated();
+    replies = [slow.reply];
+    const pressing = stop(['demaecan'], '60m');
+    await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ action: 'stop' }));
+    const during = await ack('demaecan', version);
+    expect(during.status).toBe(409);
+    expect(await during.json()).toMatchObject({ code: 'INTAKE_SENDING' });
+    expect(state('demaecan')?.checked_through_version).toBeNull();
+    slow.release();
+    await pressing;
+    const stale = await ack('demaecan', version);
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'STALE_INTAKE' });
+    const current = state('demaecan')!.version;
+    expect((await ack('demaecan', current)).status).toBe(200);
+    const nothing = await ack('demaecan', current + 1);
+    expect(nothing.status).toBe(409);
+    expect(await nothing.json()).toMatchObject({ code: 'NOTHING_TO_CHECK' });
+  });
+
+  it('［確かめました］は停止・再開と同じ権限（店舗管理者以上）', async () => {
+    const version = await unknownResumeThenStop();
+    role = 'staff';
+    expect((await ack('demaecan', version)).status).toBe(403);
+    expect(state('demaecan')?.checked_through_version).toBeNull();
+  });
+
+  it('確かめた後に新しく分からない操作ができたら、また要確認になる', async () => {
+    const version = await unknownResumeThenStop();
+    expect((await ack('demaecan', version)).status).toBe(200);
+    at(EXPIRES + 10 + 3600);
+    replies = [timeout];
+    await list();
+    at(EXPIRES + 10 + 3600 + 5);
+    expect((await stop(['demaecan'], '60m')).status).toBe(200);
+    expect(syncOf(await list(), 'demaecan')).toBe('needs_check');
+  });
+});
+
+describe('両方のサービス', () => {
+  it('片方が届き、片方が分からない時は 202 で、サービスごとにそろい具合を返す', async () => {
+    replies = [ok, busy];
+    const response = await stop(['demaecan', 'rocketnow']);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ stopped: ['demaecan', 'rocketnow'], sync: { demaecan: 'confirmed', rocketnow: 'sending' } });
+    const listed = await list();
+    expect(syncOf(listed, 'demaecan')).toBe('confirmed');
+    expect(syncOf(listed, 'rocketnow')).toBe('confirmed');
+    expect(remote).toEqual({ demaecan: 'stopped', rocketnow: 'stopped' });
+  });
+
+  it('停止→再開→停止を両方へ送ると、どちらも最後の操作にそろう', async () => {
+    for (const [press, when] of [[() => stop(['demaecan', 'rocketnow']), 0], [() => resume(['demaecan', 'rocketnow']), 10], [() => stop(['demaecan', 'rocketnow'], '60m'), 20]] as const) {
+      at(NOW_SEC + when);
+      const response = await press();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ sync: { demaecan: 'confirmed', rocketnow: 'confirmed' } });
+    }
+    expect(remote).toEqual({ demaecan: 'stopped', rocketnow: 'stopped' });
+    expect(sent).toHaveLength(6);
+    expect(state('rocketnow')).toMatchObject({ intake_status: 'stopped', stop_until: NOW_SEC + 20 + 3600 });
+  });
+});
+
+describe('毎分の処理', () => {
+  function addStore(id: string, account: string, tenantPack: boolean) {
+    const tenant = tenantPack ? '00000000-0000-4000-8000-000000000008' : '00000000-0000-4000-8000-000000000009';
+    testDb.raw.prepare(`INSERT OR IGNORE INTO tenants (id, name, feature_packs) VALUES (?, '別の統括', ?)`).run(tenant, tenantPack ? '["restaurant"]' : '[]');
+    testDb.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
+      VALUES (?, ?, '別の店', 'token', 'secret', 1, ?)`).run(account, `ch-${account}`, tenant);
+    testDb.raw.prepare(`INSERT INTO rt_organizations (id, account_id, tenant_id, name) VALUES (?, ?, ?, '別の会社')`).run(`org-${id}`, account, tenant);
+    testDb.raw.prepare(`INSERT INTO rt_stores (id, organization_id, name, code, area, capacity, status, line_account_id)
+      VALUES (?, ?, '別の店', ?, '東京', 20, 'active', ?)`).run(id, `org-${id}`, id.toUpperCase(), account);
+    testDb.raw.prepare(`INSERT INTO rt_delivery_service_states (account_id, store_id, service, intake_status, stop_until, version, created_at, updated_at)
+      VALUES (?, ?, 'demaecan', 'stopped', ?, 1, ?, ?)`).run(account, id, EXPIRES, NOW_SEC, NOW_SEC);
+  }
+
+  it('対象が無い時は何も送らずに終わる', async () => {
+    expect(await sweepIntakeSync(env, NOW_SEC, async () => true)).toEqual({ checked: 0, failed: 0 });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('期限の過ぎた停止を拾い、1回の件数の上限を守り、使っていない店は外し、1店の失敗はほかへ広げない', async () => {
+    const { restaurantDeliveryAllowedForAccount } = await import('../services/tenant-features.js');
+    await stop(['demaecan', 'rocketnow']);
+    addStore('store-b', 'account-b', true);
+    addStore('store-off', 'account-off', false);
+    at(EXPIRES);
+    const first = await sweepIntakeSync(env, EXPIRES, (account) => restaurantDeliveryAllowedForAccount(env, account), 2);
+    expect(first.checked).toBe(2);
+    let calls = 0;
+    const result = await sweepIntakeSync(env, EXPIRES, async (account) => {
+      calls += 1;
+      if (calls === 1) throw new Error('boom');
+      return restaurantDeliveryAllowedForAccount(env, account);
+    });
+    expect(result.failed).toBe(1);
+    await sweepIntakeSync(env, EXPIRES, (account) => restaurantDeliveryAllowedForAccount(env, account));
+    const resumedStores = testDb.raw.prepare(`SELECT DISTINCT store_id FROM rt_delivery_dispatches WHERE action = 'intake_resume' ORDER BY store_id`).all();
+    expect(resumedStores).toEqual([{ store_id: 'store-b' }, { store_id: 'store-shibuya' }]);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
+    expect(state('rocketnow')).toMatchObject({ intake_status: 'open' });
+  });
+});
+
+describe('記録の列より前の行（DB の更新の前に書かれた行）', () => {
+  function insertLegacy(id: string, status: string, createdAt: number) {
+    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at)
+      VALUES (?, 'account-2', 'store-shibuya', 'demaecan', 'intake_stop', 'service', 'demaecan', ?, 0, ?, ?, ?)`)
+      .run(id, status, createdAt, createdAt, createdAt);
+  }
+
+  it('前からの送信中・失敗の行は、当てた後に送り直さない（一斉の送り直しは起きない）', async () => {
+    testDb.raw.prepare(`INSERT INTO rt_delivery_service_states (account_id, store_id, service, intake_status, version, created_at, updated_at)
+      VALUES ('account-2', 'store-shibuya', 'demaecan', 'open', 3, 1, 1)`).run();
+    insertLegacy('legacy-pending', 'pending', NOW_SEC - 3600);
+    insertLegacy('legacy-failed', 'retryable_failed', NOW_SEC - 7200);
+    const listed = await list();
+    expect(syncOf(listed, 'demaecan')).toBe('confirmed');
+    expect(await sweepIntakeSync(env, NOW_SEC, async () => true)).toEqual({ checked: 0, failed: 0 });
+    expect(sent).toHaveLength(0);
+    expect(testDb.raw.prepare(`SELECT id, status, target_version FROM rt_delivery_dispatches ORDER BY id`).all()).toEqual([
+      { id: 'legacy-failed', status: 'retryable_failed', target_version: null },
+      { id: 'legacy-pending', status: 'pending', target_version: null },
+    ]);
+  });
+
+  it('DB の更新の途中（列がまだ無い）でも一覧は読め、当てた後も前からの行は書き換えない', async () => {
+    testDb.raw.exec(`DROP INDEX rt_delivery_dispatches_intake_version`);
+    for (const column of ['target_version', 'reach', 'sent_stop_until', 'started_at_ms', 'completed_at_ms']) {
+      testDb.raw.exec(`ALTER TABLE rt_delivery_dispatches DROP COLUMN ${column}`);
+    }
+    for (const column of ['needs_check_since', 'needs_check_version', 'checked_through_version']) {
+      testDb.raw.exec(`ALTER TABLE rt_delivery_service_states DROP COLUMN ${column}`);
+    }
+    testDb.raw.prepare(`INSERT INTO rt_delivery_service_states (account_id, store_id, service, intake_status, stop_until, version, created_at, updated_at)
+      VALUES ('account-2', 'store-shibuya', 'demaecan', 'stopped', ?, 2, 1, 1)`).run(EXPIRES);
+    insertLegacy('legacy-pending', 'pending', NOW_SEC - 10);
+    const before = await list();
+    expect(before.demaecan).toMatchObject({ intakeStatus: 'stopped' });
+    expect(before.demaecan).not.toHaveProperty('sync');
+    testDb.raw.exec(readFileSync(new URL('../../../../packages/db/migrations/841_delivery_intake_sync.sql', import.meta.url), 'utf8'));
+    expect(testDb.raw.prepare(`SELECT target_version, reach, started_at_ms FROM rt_delivery_dispatches WHERE id = 'legacy-pending'`).get())
+      .toEqual({ target_version: null, reach: null, started_at_ms: null });
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', version: 2, needs_check_since: null, checked_through_version: null });
+    expect(() => testDb.raw.prepare(`UPDATE rt_delivery_dispatches SET reach = 'maybe' WHERE id = 'legacy-pending'`).run()).toThrow(/CHECK/);
+    expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe('前後の判断（DB の時刻）', () => {
+  const base = { id: 'x', target_id: 'demaecan' as const, status: 'succeeded', reach: 'delivered' as const, target_version: 2, sent_stop_until: null, created_at: NOW_SEC - 120, completed_at: NOW_SEC - 120 };
+  const stateRow = { intake_status: 'open' as const, stop_until: null, version: 2, needs_check_since: null, needs_check_version: null, checked_through_version: null };
+  const stopRow = { ...base, id: 'stop', action: 'intake_stop' as const, sent_stop_until: NOW_SEC + 600, target_version: 1 };
+  function resumeRow(startedAtMs: number | null) {
+    return { ...base, id: 'resume', action: 'intake_resume' as const, started_at_ms: startedAtMs, completed_at_ms: 3000 };
+  }
+
+  it('前の返事 < 次の送り始め の時だけ、前が先に終わったとする（同じ値・記録なしは重なったとみなす）', () => {
+    const stop = { ...stopRow, started_at_ms: 1000, completed_at_ms: 2000 };
+    expect(analyzeIntake(stateRow, [stop, resumeRow(2001)], NOW_SEC).settled).toBe(true);
+    expect(analyzeIntake(stateRow, [stop, resumeRow(2000)], NOW_SEC).settled).toBe(false);
+    expect(analyzeIntake(stateRow, [stop, resumeRow(null)], NOW_SEC).settled).toBe(false);
+    expect(analyzeIntake(stateRow, [{ ...stop, completed_at_ms: null }, resumeRow(5000)], NOW_SEC).settled).toBe(false);
+  });
+
+  it('DB の時計が止まって全部同じミリ秒でも、書いた順で前後が決まり、送り直しは増えない', async () => {
+    testDb.raw.close();
+    const frozen = new Date('2026-10-09T03:00:00.000Z');
+    setUp({ now: () => frozen });
+    expect((await stop(['demaecan'])).status).toBe(200);
+    expect((await resume(['demaecan'])).status).toBe(200);
+    expect(syncOf(await list(), 'demaecan')).toBe('confirmed');
+    expect(sent).toHaveLength(2);
+    const rows = testDb.raw.prepare(`SELECT started_at_ms, completed_at_ms FROM rt_delivery_dispatches ORDER BY rowid`).all() as Array<{ started_at_ms: number; completed_at_ms: number }>;
+    expect(rows[0]!.started_at_ms).toBe(frozen.getTime());
+    expect(rows[0]!.completed_at_ms).toBeGreaterThan(rows[0]!.started_at_ms);
+    expect(rows[1]!.started_at_ms).toBeGreaterThan(rows[0]!.completed_at_ms);
+  });
+});
