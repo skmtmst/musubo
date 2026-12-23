@@ -123,7 +123,7 @@ export function renderSingleImageSlot({ accountId, busy, clearPendingImage, crop
               accept="image/png,image/jpeg"
               maxBytes={CROP_SOURCE_MAX_BYTES}
               aspectRatio={`${dims.width} / ${dims.height}`}
-              disabled={!canEdit}
+              disabled={!canEdit || crop.working}
               removable={Boolean(image?.removable)}
               replaceLabel="選び直す"
               extraActions={crop.canAdjust(0) ? [{ label: '範囲を調整する', onClick: () => { if (canEdit) crop.adjust(0) } }] : undefined}
@@ -191,7 +191,7 @@ export function renderTabSlot({ accountId, busy, clearPendingImage, crop, group,
           accept="image/png,image/jpeg"
           maxBytes={CROP_SOURCE_MAX_BYTES}
           aspectRatio={`${dims.width} / ${dims.height}`}
-          disabled={!canPick || Boolean(crop.open)}
+          disabled={!canPick || Boolean(crop.open) || crop.working}
           removable={Boolean(image?.removable)}
           replaceLabel="選び直す"
           extraActions={crop.canAdjust(index) ? [{ label: '範囲を調整する', onClick: () => { if (canPick) crop.adjust(index) } }] : undefined}

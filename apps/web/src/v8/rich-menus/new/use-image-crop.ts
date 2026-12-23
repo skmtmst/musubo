@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ImageCropError, loadSourceImage, renderCroppedImage } from './image-crop-encode'
-import { clampCropRect, CROP_SOURCE_MAX_BYTES, initialCropRect, sourceImageProblem, type CropRect, type CropSize } from './image-crop-model'
+import { clampCropRect, cropStretchProblem, CROP_SOURCE_MAX_BYTES, initialCropRect, sourceImageProblem, type CropRect, type CropSize } from './image-crop-model'
 
 /** 範囲を選んでいる（または選んだ）元の画像。［範囲を調整する］で同じ画像から選び直せるよう手元に残す。 */
 export type CropSource = { index: number; file: File; url: string; size: CropSize; rect: CropRect }
@@ -22,6 +22,8 @@ const ACCEPTED_TYPES = ['image/png', 'image/jpeg']
 /**
  * 画像を入れてから決まるまで（入れる→真ん中の範囲で自動で決める→リッチメニュー用の画像にする→決まった）の状態。
  * 範囲を変えたい人だけ［範囲を調整する］で範囲を選ぶ形（open）を開く。画像を作っている間は working。
+ * 真ん中の範囲でも引き伸ばしすぎる画像は自動で決めず、理由をつけて範囲を選ぶ形を開く（stretchProblem）。
+ * 新しく入れた・外した・形を変えた時は token を進め、前の描き直しが後から枠を上書きしないようにする。
  */
 export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
   const ratio = dims.width / dims.height
@@ -34,12 +36,13 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
 
   useEffect(() => () => { for (const url of urls.current) URL.revokeObjectURL(url) }, [])
 
-  /** 範囲を決めた元の画像を、リッチメニューの大きさに描き直して枠へ入れる。 */
-  const commit = useCallback(async (source: CropSource) => {
+  /** 範囲を決めた元の画像を、リッチメニューの大きさに描き直して枠へ入れる。mine が古くなったら入れない。 */
+  const commit = useCallback(async (source: CropSource, mine: number) => {
     setWorking(true)
     try {
       const img = await loadSourceImage(source.url)
       const result = await renderCroppedImage(img, source.rect, dims, { name: source.file.name, type: source.file.type })
+      if (mine !== token.current) return
       await onCommit(source.index, result.file)
       setSources((prev) => {
         const before = prev[source.index]
@@ -49,20 +52,36 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
       setSoftened((prev) => ({ ...prev, [source.index]: result.softened }))
       setOpen(null)
     } catch (e) {
-      onError(e instanceof ImageCropError ? e.reason : 'リッチメニュー用の画像にできませんでした。もう一度お試しください。')
+      if (mine === token.current) onError(e instanceof ImageCropError ? e.reason : 'リッチメニュー用の画像にできませんでした。もう一度お試しください。')
     } finally {
       setWorking(false)
     }
   }, [dims, onCommit, onError])
 
-  // 大きい形⇔小さい形を変えると縦横の比が変わる。決まった画像があれば、元の画像の真ん中の範囲で自動で決め直す。
+  /** 真ん中の範囲で決められれば決め、引き伸ばしすぎるなら範囲を選ぶ形を開いて理由を見せる。 */
+  const autoCommit = useCallback(async (source: Omit<CropSource, 'rect'>, mine: number) => {
+    const rect = initialCropRect(source.size, ratio)
+    if (cropStretchProblem(rect, dims)) { setOpen({ ...source, rect }); return false }
+    await commit({ ...source, rect }, mine)
+    return true
+  }, [commit, dims, ratio])
+
+  // 大きい形⇔小さい形を変えると縦横の比が変わる。決まった画像はタブの全部を、元の画像の真ん中の範囲で順に決め直す。
   const lastRatio = useRef(ratio)
   useEffect(() => {
     if (lastRatio.current === ratio) return
     lastRatio.current = ratio
-    const first = Object.values(sources)[0]
-    if (first) void commit({ ...first, rect: initialCropRect(first.size, ratio) })
-  }, [commit, ratio, sources])
+    const all = Object.values(sources).sort((a, b) => a.index - b.index)
+    if (all.length === 0) return
+    const mine = ++token.current
+    setOpen(null)
+    void (async () => {
+      for (const source of all) {
+        if (mine !== token.current) return
+        if (!(await autoCommit(source, mine))) return
+      }
+    })()
+  }, [autoCommit, ratio, sources])
 
   /** 入れた画像を読み、受け付けられれば真ん中の範囲で自動で決める。 */
   const start = useCallback(async (index: number, file: File) => {
@@ -78,11 +97,11 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
       const problem = sourceImageProblem(size)
       if (problem) { onError(problem); return }
       setOpen(null)
-      await commit({ index, file, url, size, rect: initialCropRect(size, ratio) })
+      await autoCommit({ index, file, url, size }, mine)
     } catch (e) {
       if (mine === token.current) onError(e instanceof ImageCropError ? e.reason : '画像を読み込めませんでした。もう一度お試しください。')
     }
-  }, [commit, onError, ratio])
+  }, [autoCommit, onError])
 
   /** 枠を動かした・大きさを変えた。 */
   const setRect = useCallback((rect: CropRect) => {
@@ -92,8 +111,10 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
   /** ［この範囲で使う］（［範囲を調整する］で開いた時）：選んだ範囲で描き直して、枠へ入れる。 */
   const use = useCallback(async () => {
     if (!open || working) return
-    await commit({ ...open, rect: clampCropRect(open.rect, open.size, ratio) })
-  }, [commit, open, ratio, working])
+    const rect = clampCropRect(open.rect, open.size, ratio)
+    if (cropStretchProblem(rect, dims)) return
+    await commit({ ...open, rect }, ++token.current)
+  }, [commit, dims, open, ratio, working])
 
   /** ［選び直す］：範囲を選ぶのをやめて、別の画像を選ぶ口を開く。 */
   const repick = useCallback((index: number) => {
@@ -114,6 +135,7 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
 
   /** 枠の画像を外すときは、その枠の元の画像も手放す。 */
   const forget = useCallback((index: number) => {
+    token.current += 1
     setSources((prev) => {
       const before = prev[index]
       if (!before) return prev
@@ -128,7 +150,10 @@ export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
 
   const dismissSoftened = useCallback((index: number) => setSoftened((prev) => ({ ...prev, [index]: false })), [])
 
-  return { open, working, ratio, start, setRect, use, repick, adjust, forget, canAdjust: (index: number) => Boolean(sources[index]), softened: (index: number) => Boolean(softened[index]), dismissSoftened }
+  /** 開いている範囲を使えない理由（引き伸ばしすぎ）。使えるときは null。 */
+  const stretchProblem = open ? cropStretchProblem(clampCropRect(open.rect, open.size, ratio), dims) : null
+
+  return { open, working, ratio, stretchProblem, start, setRect, use, repick, adjust, forget, canAdjust: (index: number) => Boolean(sources[index]), softened: (index: number) => Boolean(softened[index]), dismissSoftened }
 }
 
 export type ImageCrop = ReturnType<typeof useImageCrop>
