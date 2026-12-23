@@ -1,0 +1,163 @@
+import type { VisitStampCard, VisitStampIssuedCard, VisitStampRewardGroup, VisitStampRewardRule, VisitStampWallet } from '@line-crm/shared';
+import { VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
+import Badge from './ui/badge.js';
+import Button from './ui/button/index.js';
+import Icon from './ui/icon.js';
+import stampStyles from '../pages/visit-stamps.module.css';
+import {
+  MILESTONE_FULL_NOTE, MILESTONE_FULL_TITLE, MILESTONE_KEEPS_STAMPS, MILESTONE_LEGACY_NEXT, MILESTONE_PENDING, MILESTONE_PENDING_LONG,
+  canPick, expiryText, groupText, isLegacyUnderMilestone, legacyUseNote, nextGroupText, ordinalText, previousUsableCount, progressText,
+  usablePreviousCards, type MilestonePick,
+} from '../pages/visit-stamp-milestone.js';
+
+/*
+ * 紙のカードと同じ決まり（案A）のカード本体・マスごとの特典・前のカード・満杯・処理中。
+ * 今の来店スタンプの画面と同じ部品とクラスだけで組む。数はサーバーの progress と rewardGroups をそのまま出す。
+ */
+
+/** マス。使った特典のマスも埋まったまま。特典のマスは同じ個数の選択肢を1つにまとめる。 */
+function MilestoneSlots({ progress, slotCount, groups }: { progress: number; slotCount: number; groups: readonly VisitStampRewardGroup[] }) {
+  const rewardAt = new Map(groups.map((group) => [group.stamps, group]));
+  return (
+    <div className={stampStyles.slots} role="list" aria-label={`${slotCount}個中 ${Math.min(progress, slotCount)}個 たまっています`}>
+      {Array.from({ length: slotCount }, (_, i) => {
+        const n = i + 1;
+        const done = n <= progress;
+        const group = rewardAt.get(n);
+        return (
+          <span key={n} role="listitem"
+            aria-label={done ? `${n}個目 済み` : group ? `${n}個目 ${group.stamps}個の特典` : `${n}個目`}
+            className={`${stampStyles.slot} ${group ? stampStyles.reward : ''} ${done ? stampStyles.done : ''}`}>
+            {done ? <Icon name="check" className="h-6 w-6" /> : group ? (
+              <>
+                <Icon name="gift" className="h-4 w-4" />
+                <span className="text-[9px] leading-[14px] font-semibold">{`${n}個`}</span>
+              </>
+            ) : <span className="liff-num text-[13px] leading-5">{n}</span>}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 1つのマスの特典。選べるものだけ押せる。選択肢が2つ以上なら1つ選ぶ。 */
+function RewardGroup({ group, progress, issuedCardId, pick, onPick }: {
+  group: VisitStampRewardGroup; progress: number; issuedCardId: string; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void;
+}) {
+  const text = groupText(group, progress);
+  const open = canPick(group);
+  const choosing = group.rewards.length > 1;
+  return (
+    <li className="flex flex-col gap-1.5">
+      <p className="flex items-center gap-2 text-[13px] leading-5 font-semibold text-ink">
+        <span className="min-w-0 flex-1 truncate">{text.title}</span>
+        <span className="shrink-0 font-normal text-liff-sub">{text.note}</span>
+      </p>
+      <ul className="flex flex-col gap-1.5" aria-label={text.title}>
+        {group.rewards.map((reward) => {
+          const selected = pick?.issuedCardId === issuedCardId && pick.rewardId === reward.id;
+          return (
+            <li key={reward.id}>
+              <Button variant={choosing ? 'stamp-choice' : 'stamp-reward'} selected={selected} type="button" disabled={!open}
+                role="radio" aria-checked={selected} onClick={() => onPick({ issuedCardId, rewardId: reward.id })}>
+                <span className="min-w-0 flex-1 truncate text-sm leading-[21px] text-ink">{reward.name}</span>
+                {group.status === 'used' || group.status === 'expired' ? <span className="text-[13px] leading-5 text-liff-sub">{text.note}</span> : null}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </li>
+  );
+}
+
+/** 今のカード。 */
+export function MilestoneCard({ card, wallet, pick, onPick }: {
+  card: VisitStampCard; wallet: VisitStampWallet; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void;
+}) {
+  const progress = wallet.progress ?? 0;
+  const slotCount = wallet.slotCount ?? 0;
+  const groups = wallet.rewardGroups ?? [];
+  const full = wallet.issuedStatus === 'full';
+  const next = nextGroupText(groups, progress);
+  const ordinal = ordinalText(wallet.ordinal);
+  const tint = card.settings.backgroundColor;
+  const sub = card.settings.backgroundImageUrl ? { backgroundColor: tint ?? 'var(--color-canvas)' } : undefined;
+  return (
+    <>
+      <section className={stampStyles.card} aria-label={card.name}
+        style={tint ? { backgroundColor: tint, color: visitStampDarkInk(tint) ? 'var(--color-ink)' : 'var(--color-canvas)' } : undefined}>
+        {card.settings.backgroundImageUrl ? <img className={stampStyles.background} src={card.settings.backgroundImageUrl} alt="" /> : null}
+        <div className={stampStyles.content}>
+          <div className={stampStyles.title} style={sub}>
+            <h2 className="min-w-0 flex-1 truncate text-sm leading-[21px] font-semibold">{card.name}</h2>
+            {card.settings.tier ? <Badge tone="neutral">{VISIT_STAMP_TIER_LABELS[card.settings.tier]}</Badge> : null}
+            <span className={`${stampStyles.balance} liff-num text-sm leading-[21px] font-bold`} style={tint ? { color: 'inherit' } : undefined}>{progressText(progress, slotCount)}</span>
+          </div>
+          <MilestoneSlots progress={progress} slotCount={slotCount} groups={groups} />
+          <p className={stampStyles.expiry} style={sub}>{[ordinal, expiryText(wallet.expiresAt)].filter(Boolean).join('・')}</p>
+        </div>
+      </section>
+      <p className="flex items-center gap-2 text-[13px] leading-5 text-liff-sub"><Icon name="info" className="h-4 w-4 shrink-0" />{MILESTONE_KEEPS_STAMPS}</p>
+      {full ? (
+        <section className="flex flex-col gap-1.5 rounded-2xl bg-liff-ok-bg p-4 outline-[1.5px] outline-liff-primary" aria-label={MILESTONE_FULL_TITLE}>
+          <p className="flex items-center gap-2 text-base leading-6 font-semibold text-liff-primary"><Icon name="check" className="h-4 w-4" />{MILESTONE_FULL_TITLE}</p>
+          <p className="text-[13px] leading-5 text-ink">{MILESTONE_FULL_NOTE}</p>
+        </section>
+      ) : null}
+      {next ? <h2 className="text-[15px] leading-[23px] font-semibold text-ink">{next}</h2> : null}
+      <ul className="flex flex-col gap-3" aria-label="特典の一覧">
+        {groups.map((group) => <RewardGroup key={group.stamps} group={group} progress={progress} issuedCardId={wallet.issuedCardId ?? ''} pick={pick} onPick={onPick} />)}
+      </ul>
+    </>
+  );
+}
+
+/** 前のカードで使える特典。使える特典が無ければ欄ごと出さない。カードは loadAllPreviousCards で最後まで読んでから渡す。 */
+export function MilestonePreviousCards({ cards, pick, onPick }: {
+  cards: readonly VisitStampIssuedCard[]; pick: MilestonePick | null; onPick: (pick: MilestonePick) => void;
+}) {
+  const usable = usablePreviousCards(cards);
+  if (usable.length === 0) return null;
+  const count = previousUsableCount(cards);
+  return (
+    <section className="flex flex-col gap-3 border-t border-liff-line pt-4" aria-label="前のカード">
+      <h2 className="text-[15px] leading-[23px] font-semibold text-ink">{`前のカードで使える特典 ${count}件`}</h2>
+      {usable.map((card) => (
+        <div key={card.issuedCardId} className="flex flex-col gap-2 rounded-xl bg-liff-off-bg p-4">
+          <p className="flex items-center gap-2 text-[13px] leading-5">
+            <span className="min-w-0 flex-1 truncate font-semibold text-ink">{ordinalText(card.ordinal) ?? '前のカード'}</span>
+            <span className="shrink-0 text-liff-sub">{expiryText(card.expiresAt)}</span>
+          </p>
+          <ul className="flex flex-col gap-3" aria-label={`${ordinalText(card.ordinal) ?? '前のカード'}の特典`}>
+            {card.rewardGroups.filter(canPick).map((group) => <RewardGroup key={group.stamps} group={group} progress={card.progress} issuedCardId={card.issuedCardId} pick={pick} onPick={onPick} />)}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** 旧ルールのカードを使っている間の案内。 */
+export function MilestoneLegacyNotice({ card, wallet, latestRule }: { card: VisitStampCard; wallet: VisitStampWallet; latestRule: VisitStampRewardRule | undefined }) {
+  if (!isLegacyUnderMilestone(latestRule, wallet)) return null;
+  return (
+    <div className="flex items-start gap-2 rounded-(--liff-radius) bg-liff-note px-3 py-2.5 text-[13px] leading-5 text-ink" role="note">
+      <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-liff-sat" />
+      <p className="flex flex-col gap-0.5"><span>{legacyUseNote(card.settings.rewards)}</span><span>{MILESTONE_LEGACY_NEXT}</span></p>
+    </div>
+  );
+}
+
+/** 処理中。お客さまの画面は読み直すだけ。何分も続くときは店の人に声をかける案内を足す。 */
+export function MilestonePending({ long, busy, onReload }: { long: boolean; busy: boolean; onReload: () => void }) {
+  return (
+    <section className="flex flex-col items-center gap-3 px-4 pt-12 pb-6 text-center" aria-live="polite">
+      <span className="flex h-18 w-18 items-center justify-center rounded-full bg-liff-off-bg text-liff-sub" aria-hidden="true"><Icon name="info" className="h-9 w-9" /></span>
+      <p className="text-base leading-6 font-semibold text-ink">{MILESTONE_PENDING}</p>
+      {long ? <p className="text-[13px] leading-5 text-liff-sub">{MILESTONE_PENDING_LONG}</p> : null}
+      <Button variant="secondary" className="min-h-12" type="button" disabled={busy} onClick={onReload}>もう一度開く</Button>
+    </section>
+  );
+}

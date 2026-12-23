@@ -10,7 +10,13 @@ export const MILESTONE_FULL_NOTE = '最後の特典を使うか、次の押印�
 export const MILESTONE_LEGACY_NOTE = 'このカードは今の決まりで最後まで使えます。次のカードから新しい決まりになります'
 export const MILESTONE_REVERSE_NOTE = '来店の取り消しだけでは、使った特典は使用済みのままです。戻すときは特典の使用を取り消してください'
 export const MILESTONE_RECEIPT_BONUS_NOTE = '受け取りボーナスは、同じ種類のカードで最初の1回だけです'
-export const MILESTONE_PENDING = '処理中です。しばらくしてから読み直してください'
+export const MILESTONE_PENDING = '処理中です。少し待って、もう一度開いてください'
+/** 店の画面の処理中。同じ操作を［続ける］で進める（別の操作でやり直さない）。 */
+export const MILESTONE_PENDING_STAFF = '処理中です。［続ける］で同じ操作を進めます'
+/** お客さまの画面で何分も処理中が続くとき。続ける操作は店の画面だけ。 */
+export const MILESTONE_PENDING_LONG = '何分たっても変わらないときは、お店の人に声をかけてください'
+/** 失効は1回に1枚。選んだカードの未使用の特典だけが対象。 */
+export const MILESTONE_REVOKE_CONFIRM = 'このカードの未使用の特典が使えなくなります。ほかのカードはそのままです'
 export const LEGACY_CORRECTION_EXPIRED = '期限が切れているため移せません'
 
 export function isMilestone(wallet: Pick<VisitStampWallet, 'rewardRule'> | null | undefined): boolean {
