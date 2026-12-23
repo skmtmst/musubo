@@ -280,6 +280,51 @@ describe('同時に読んだ時・送っている間', () => {
     expect((await readList(ctx)).demaecan).toBe('open');
   });
 
+  /** 読み終えた後、送る権利の行を書く直前に、割り込みを1回だけ起こす。 */
+  function interruptBeforeClaim(interrupt: () => void) {
+    const original = testDb.db.prepare.bind(testDb.db);
+    let fired = false;
+    return vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
+      if (!fired && sql.startsWith('INSERT INTO rt_delivery_dispatches') && sql.includes("'intake_resume'")) {
+        fired = true;
+        interrupt();
+      }
+      return original(sql);
+    });
+  }
+
+  it('読んだ後にほかの画面が先に試していたら（送り終わっていても）、こちらは送らない', async () => {
+    await stop('demaecan');
+    respond = busy;
+    at(EXPIRES);
+    const spy = interruptBeforeClaim(() => {
+      testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+        (id, account_id, store_id, service, action, target_kind, target_id, status, error_code, attempts, requested_at, created_at, updated_at)
+        VALUES ('other', 'account-2', 'store-shibuya', 'demaecan', 'intake_resume', 'service', 'demaecan', 'retryable_failed', 'delivery_temporary_failure', 1, ?, ?, ?)`)
+        .run(EXPIRES, EXPIRES, EXPIRES);
+    });
+    try {
+      await readList();
+    } finally { spy.mockRestore(); }
+    expect(resumeCalls).toHaveLength(0);
+    expect(resumeRows('demaecan')).toHaveLength(1);
+  });
+
+  it('読んだ後に手動で止め直されていたら（期限が先でも過去でも）、こちらは送らない', async () => {
+    await stop('demaecan');
+    at(EXPIRES);
+    const spy = interruptBeforeClaim(() => {
+      // 停止の期限だけ過去のまま、数え始め（更新時刻）が動いた状態。
+      testDb.raw.prepare(`UPDATE rt_delivery_service_states SET updated_at = ?, version = version + 1 WHERE store_id = 'store-shibuya' AND service = 'demaecan'`)
+        .run(EXPIRES);
+    });
+    try {
+      await readList();
+    } finally { spy.mockRestore(); }
+    expect(resumeCalls).toHaveLength(0);
+    expect(resumeRows('demaecan')).toHaveLength(0);
+  });
+
   it('前の要求が落ちて送信中の行が残っても、60秒たてば失敗として数えて送り直す', async () => {
     await stop('demaecan');
     at(EXPIRES);
