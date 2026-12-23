@@ -5,7 +5,7 @@ import { knownValue } from '@/lib/known-value'
  * 古い画面ファイルを import できないので、同じ中身をここに持つ（動きは同じ）。
  */
 import { makeFormBlock } from '@/components/forms/form-definition-operations'
-import type { FormRefs } from '@/components/forms/form-refs'
+import { missingRefName, type FormRefs } from '@/components/forms/form-refs'
 import { formatDateTime } from '@/lib/format'
 import type { FormAction,FormBlock,FormInputBlock,FormInputType,FormLayout } from '@line-crm/shared'
 import { DEFAULT_ALLERGY_OPTIONS,FIXED_FRIEND_FIELDS,fixedFieldForBlock } from '@line-crm/shared'
@@ -294,20 +294,20 @@ export function describeAfterAction(action: FormAction, refs: FormRefs): string 
       const text = typeof action.text === 'string' ? action.text.trim() : ''
       return text ? `テキストを送る「${text}」` : 'テキストを送る（本文が未設定）'
     }
-    case 'send_template': return action.templateId ? `テンプレート「${nameOf(refs?.templates, action.templateId, '消えたテンプレート')}」を送る` : 'テンプレートを送る（未選択）'
+    case 'send_template': return action.templateId ? `テンプレート「${nameOf(refs?.templates, action.templateId, missingRefName(refs, 'templates', '消えたテンプレート'))}」を送る` : 'テンプレートを送る（未選択）'
     case 'tag': {
       const tagIds = Array.isArray(action.tagIds) ? action.tagIds : []
       if (tagIds.length === 0) return 'タグを付ける・外す（未選択）'
-      const names = tagIds.map((id) => `「${nameOf(refs?.tags, id, '消えたタグ')}」`).join('・')
+      const names = tagIds.map((id) => `「${nameOf(refs?.tags, id, missingRefName(refs, 'tags', '消えたタグ'))}」`).join('・')
       return action.op === 'remove' ? `タグ${names}を外す` : `タグ${names}を付ける`
     }
-    case 'friend_field': return action.fieldId ? `友だち情報「${nameOf(refs?.friendFields, action.fieldId, '消えた項目')}」に書く` : '友だち情報に書く（未選択）'
+    case 'friend_field': return action.fieldId ? `友だち情報「${nameOf(refs?.friendFields, action.fieldId, missingRefName(refs, 'friendFields', '消えた項目'))}」に書く` : '友だち情報に書く（未選択）'
     case 'scenario': {
       if (!action.scenarioId) return 'シナリオを始める・止める（未選択）'
-      const name = nameOf(refs?.scenarios, action.scenarioId, '消えたシナリオ')
+      const name = nameOf(refs?.scenarios, action.scenarioId, missingRefName(refs, 'scenarios', '消えたシナリオ'))
       return action.op === 'stop' ? `シナリオ「${name}」を止める` : `シナリオ「${name}」を始める`
     }
-    case 'reminder': return action.reminderId ? `リマインダ「${nameOf(refs?.reminders, action.reminderId, '消えたリマインダ')}」に登録` : 'リマインダに登録（未選択）'
+    case 'reminder': return action.reminderId ? `リマインダ「${nameOf(refs?.reminders, action.reminderId, missingRefName(refs, 'reminders', '消えたリマインダ'))}」に登録` : 'リマインダに登録（未選択）'
     default: return '回答後の動作を確認できません'
   }
 }

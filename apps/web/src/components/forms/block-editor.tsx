@@ -17,7 +17,7 @@ import Checkbox from '@/components/shared/checkbox'
 import Select from '@/components/shared/select'
 import DateField from '@/components/shared/date-field'
 import { describeInputUpdates } from './form-update-summary'
-import { cellInput, fieldInput, type FormRefs } from './form-refs'
+import { cellInput, fieldInput, missingRefName, refCandidatesStatus, type FormRefs } from './form-refs'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
@@ -478,7 +478,7 @@ export default function BlockEditor({
                           key={id}
                           className="bg-accent-soft text-accent-deep rounded-pill inline-flex items-center gap-1 px-2 py-0.5 text-xs"
                         >
-                          {field?.name ?? '（消えた項目）'}
+                          {field?.name ?? `（${missingRefName(refs, 'friendFields', '消えた項目')}）`}
                           <CloseButton aria-label={`${field?.name ?? ''}を外す`} onClick={() =>
                               patchInput({
                                 destinations: {
@@ -704,6 +704,7 @@ export default function BlockEditor({
                       <SaveErrorField names={["reminderId","block.reminder.reminderId","reminder.reminderId","reminder_id","block.reminder.reminder_id","reminder.reminder_id"]}><EntitySelect kind="reminder"
                         aria-label="リマインダ"
                         value={block.reminder.reminderId}
+                        candidatesStatus={refCandidatesStatus(refs, 'reminders')}
                         onChange={(value) =>
                           patchInput({
                             reminder: { ...block.reminder!, reminderId: value },
