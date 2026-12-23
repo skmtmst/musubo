@@ -34,6 +34,8 @@ type Options = {
   saveChatStatus: (next: NonNullable<ChatStatusInfo["status"]>) => void
   chatStatus: ChatStatusInfo | undefined
   operators: { id: string; name: string; }[] | undefined
+  operatorsStatus?: 'loading' | 'ready' | 'error'
+  onRetryOperators?: () => void
   effectiveOperatorId: string | null | undefined
   saveAssignee: (nextOperatorId: string | null) => void
   operatorName: string | null | undefined
@@ -76,7 +78,7 @@ type Options = {
   setPurchaseRetry: Dispatch<SetStateAction<number>>
 }
 
-export function createFriendInfoSections({ sectionStyle, canEditChat, statusButtonRef, effectiveStatus, saveChatStatus, chatStatus, operators, effectiveOperatorId, saveAssignee, operatorName, memoSaving, memoAreaRef, chatId, effectiveNotes, queueMemoSave, upcoming, setUpcomingRetry, friendId, canEditFriend, tagPickerOpen, setTagPickerOpen, effectiveTags, setTagToRemove, tagOptions, tagFolders, loadTagFolders, createTagForPicker, tagSaving, applyTagSelection, tagSearchRef, tagQuery, setTagQuery, setTagActive, tagActive, addTagById, createAndAddTag, richMenu, setRichMenuRetry, accountId, canClearPrepay, friendFields, setFieldsRetry, metadataLabel, targetKey, saveMetadata, purchase, setPurchaseRetry }: Options) {
+export function createFriendInfoSections({ sectionStyle, canEditChat, statusButtonRef, effectiveStatus, saveChatStatus, chatStatus, operators, operatorsStatus, onRetryOperators, effectiveOperatorId, saveAssignee, operatorName, memoSaving, memoAreaRef, chatId, effectiveNotes, queueMemoSave, upcoming, setUpcomingRetry, friendId, canEditFriend, tagPickerOpen, setTagPickerOpen, effectiveTags, setTagToRemove, tagOptions, tagFolders, loadTagFolders, createTagForPicker, tagSaving, applyTagSelection, tagSearchRef, tagQuery, setTagQuery, setTagActive, tagActive, addTagById, createAndAddTag, richMenu, setRichMenuRetry, accountId, canClearPrepay, friendFields, setFieldsRetry, metadataLabel, targetKey, saveMetadata, purchase, setPurchaseRetry }: Options) {
 
   /*
    * 顧客情報の節（基本情報・マイル・次の対応・タグ・★つき・リッチメニュー・友だち情報・フォーム回答）。
@@ -140,6 +142,9 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
               id="inbox-panel-assignee"
               size="full"
               aria-label="担当者を変える"
+              noun="担当者"
+              candidatesStatus={operatorsStatus}
+              onRetryCandidates={onRetryOperators}
               value={effectiveOperatorId ?? ''}
               onChange={(value) => saveAssignee(value || null)}
               options={[{ value: '', label: '未割り当て' }, ...operators.map((op) => ({ ...entityOptionMetadata(op), value: op.id, label: op.name }))]}

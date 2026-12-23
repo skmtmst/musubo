@@ -371,6 +371,8 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
 
   const {
     operators,
+    operatorsStatus,
+    retryOperators,
     assigneeUnread,
     assigneeUnreadStatus,
     statusCountsNow,
@@ -797,7 +799,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     lastContactAt={currentLineChat?.lastMessageAt ?? null}
     friendId={activeFriendId} accountId={selectedAccountId ?? undefined}
     chatId={currentLineChat?.id ?? null} revision={currentLineChat?.revision}
-    operators={operators} operatorId={currentLineChat?.operatorId ?? null}
+    operators={operators} operatorsStatus={operatorsStatus} onRetryOperators={retryOperators} operatorId={currentLineChat?.operatorId ?? null}
     onChatChanged={() => { if (selectedChatId) void loadChatDetail(selectedChatId); void loadChats() }}
     operatorName={chatDetail?.operatorId ? operators.find(operator => operator.id === chatDetail.operatorId)?.name ?? chatDetail.operatorName ?? '担当者不明' : null}
     chatStatus={currentLineChat ? { status: currentLineChat.status, notes: currentLineChat.notes } : undefined}
@@ -817,7 +819,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
           setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId,
           savedViewMenuId, selectedAccountId, loadSavedViews, setSavedViewSuccess, setSaveDialogOpen,
           savedViewError, setSlaReload, slaEnabled, overdueTotal, quickFilter, setQuickFilter,
-          dropSavedViewParam, quickCountsNow, saveDialogOpen, statusFilter, assigneeFilter, operators,
+          dropSavedViewParam, quickCountsNow, saveDialogOpen, statusFilter, assigneeFilter, operators, operatorsStatus, retryOperators,
           savingView, setSavedViewName, createSavedView, showTemplatePicker, setStatusFilter,
           setAssigneeFilter, setUnreadOnly, channel, emailInboxEnabled, router, nameQuery, setNameQuery, assigneeUnreadStatus,
           assigneeUnread, listScrollRef,
