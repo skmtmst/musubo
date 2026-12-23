@@ -1,4 +1,4 @@
-import type { RestaurantReservationAllergy } from '@line-crm/shared';
+import type { ReservationBoardEntry, RestaurantReservationAllergy } from '@line-crm/shared';
 import { compareRestaurantTables } from './restaurant-table-order'
 export { compareRestaurantTables } from './restaurant-table-order'
 import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosurePreview, RestaurantClosureSaveResult, RestaurantSeatAvailability } from '@line-crm/shared'
@@ -43,6 +43,8 @@ export type RestaurantReservation = {
   /** 店だけが見るメモ。お客さまの画面には出ない。 */
   staff_memo?: string | null;
   hold_expires_at?: string | null; customer_version?: number; confirmation_revision?: number; dining_snapshot_json?: string | null; table_ids_json?: string;
+  /** 先の日付の予約を来店にする前に確かめるための情報（店の暦で判定。来店の印がある予約は null）。 */
+  attendanceWarning?: ReservationBoardEntry['attendanceWarning'];
   sync_direction: 'inbound_only'
 }
 export type RestaurantTable = {

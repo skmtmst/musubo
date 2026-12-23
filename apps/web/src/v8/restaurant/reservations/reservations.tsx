@@ -16,6 +16,7 @@ import { usePermissionAccess } from '@/lib/use-feature-access'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { ApiError } from '@/lib/api'
 import Button from '@/components/shared/button'
+import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { copyText } from '@/components/shared/copy-text-button'
 import ListState from '@/components/shared/list-state'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -30,14 +31,14 @@ import { restaurantTestApi,type ReservationQuery,type RestaurantClosure,type Res
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
-import { Lock, Plus } from 'lucide-react'
+import { CalendarClock, Check, Lock, Plus } from 'lucide-react'
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
 import { QuietError, RestaurantShell, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { KIND_LABEL, dayTitle, scopeText } from '@/v8/restaurant/closures/public/format/index'
 import { ReservationCreateDialog, type ReservationCreatePreset } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
 import { CancelReservationDialog,EditReservationDialog,InboundTrialDialog,StopTableDialog,type ReservationPatch } from './dialogs'
-import { dayRange,monthRange,sameDay,toYmd,weekRange,type LedgerView } from './format'
+import { dayRange,dayTitle,hm,monthRange,sameDay,toYmd,weekRange,type LedgerView } from './format'
 import ListView,{ PAGE_SIZE } from './list'
 import ReservationListDetailDrawer from './list-detail-drawer'
 import PhoneReservation from './phone'
@@ -317,6 +318,29 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
   const attendanceActive = useRef(true)
   const attendanceWorking = useRef(false)
   useEffect(() => { attendanceActive.current = true; return () => { attendanceActive.current = false } }, [])
+  /* 先の日付の予約を来店にする前の確かめ。API の attendanceWarning（店の暦で判定）がある時だけ窓を出し、答えを待つ。 */
+  const [visitConfirm, setVisitConfirm] = useState<{ row: RestaurantReservation; scope: object } | null>(null)
+  const visitConfirmResolve = useRef<((ok: boolean) => void) | null>(null)
+  const settleVisitConfirm = (ok: boolean) => {
+    const resolve = visitConfirmResolve.current
+    visitConfirmResolve.current = null
+    setVisitConfirm(null)
+    resolve?.(ok)
+  }
+  const confirmFutureVisit = (row: RestaurantReservation) => {
+    if (!row.attendanceWarning) return Promise.resolve(true)
+    visitConfirmResolve.current?.(false)
+    return new Promise<boolean>((resolve) => {
+      visitConfirmResolve.current = resolve
+      setVisitConfirm({ row, scope })
+    })
+  }
+  /* 見ている予約・見方が変わったら、開いたままの確かめは「やめる」で閉じる（呼び出し側を待たせたままにしない）。 */
+  useEffect(() => () => {
+    const resolve = visitConfirmResolve.current
+    visitConfirmResolve.current = null
+    resolve?.(false)
+  }, [scope])
   /* 来店・退店の答え（新しい状態と版）を、読み直しを待たずに表と詳細へ反映する。 */
   const applyAttendance = (id: string, result: Awaited<ReturnType<typeof restaurantTestApi.attendance>>, checkout?: { checkoutAmount?: number }) => {
     const saved = result.data
@@ -338,6 +362,12 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     const closed = () => attendanceActive.current && attendanceLocation.current.token === location.token && attendanceLocation.current.key === locationKey && attendanceLocation.current.detailId === closedDetailId
     const row = rows.find(r => r.id === id) ?? data.reservations.find(r => r.id === id)
     if (!canWrite || busy || attendanceWorking.current || !current() || detailReservation?.id !== id || !row) return
+    if (action === 'visited' && row.attendanceWarning) {
+      attendanceWorking.current = true
+      let confirmed = false
+      try { confirmed = await confirmFutureVisit(row) } finally { attendanceWorking.current = false }
+      if (!confirmed || !current()) return
+    }
     attendanceWorking.current = true
     let failure: { error: unknown } | undefined
     let savedButUnread = false
@@ -368,6 +398,12 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     const row = rows.find((r) => r.id === id) ?? data.reservations.find((r) => r.id === id)
     if (!canWrite || busy || attendanceWorking.current || !row || attendanceScope.current !== scope) return
     if (action === 'depart' && !checkout) { setRowCheckout({ row, scope }); return }
+    if (action === 'visited' && row.attendanceWarning) {
+      attendanceWorking.current = true
+      let confirmed = false
+      try { confirmed = await confirmFutureVisit(row) } finally { attendanceWorking.current = false }
+      if (!confirmed || attendanceScope.current !== scope) return
+    }
     attendanceWorking.current = true
     let failure: { error: unknown } | undefined
     let savedButUnread = false
@@ -541,6 +577,17 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           if (attendanceScope.current !== scope) throw new ApiError(409, '最新の予約を読み直してください。')
           return rowAttendance(rowCheckoutCurrent.id, 'depart', { checkoutAmount, requestId })
         }}
+      /> : null}
+      {visitConfirm?.scope === scope && visitConfirm.row.attendanceWarning ? <ConfirmDialog
+        open
+        warning
+        title="先の日付の予約を来店にしますか？"
+        headerIcon={<CalendarClock size={20} />}
+        description={`${withHonorific(visitConfirm.row.customer_name)}の予約は${dayTitle(new Date(`${visitConfirm.row.attendanceWarning.reservationDate}T12:00:00+09:00`))} ${hm(visitConfirm.row.starts_at)}からです。今日（${dayTitle(new Date(`${visitConfirm.row.attendanceWarning.today}T12:00:00+09:00`))}）の来店ではありません。日付を確かめてから来店にしてください。`}
+        confirmLabel="来店にする"
+        confirmIcon={<Check size={16} />}
+        onConfirm={() => settleVisitConfirm(true)}
+        onCancel={() => settleVisitConfirm(false)}
       /> : null}
       <ReservationListDetailDrawer
         accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null}
