@@ -1,6 +1,6 @@
 /** 受信でフォロー中へ戻した後、ブロック中に予定時刻が来ていた送信がまとめて届かないこと。実DBで、種類ごとに確かめる。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { restoreFollowFromContact, updateFriendFollowStatus, wasBeforeRestore } from '@line-crm/db';
+import { getFollowSendStop, restoreFollowFromContact, updateFriendFollowStatus, wasBeforeRestore } from '@line-crm/db';
 import { gapFixture, seedGapBooking } from '../test-utils/gap1.js';
 import { processDueReminders } from '../features/booking/booking-reminders.js';
 import { processWebinarFollowups } from '../features/webinars/webinar-followups.js';
@@ -305,4 +305,84 @@ describe('最新の復元より前かの判定', () => {
     await updateFriendFollowStatus(d.db, 'Uf', true, 'a', iso(AFTER + 1000));
     expect(await due(IN_GAP)).toBe(false);
   });
+});
+
+it('独立レビュー：ブロック時刻が空の人も復元後に古いフォローの案内を再開しない', async () => {
+  d.raw.exec("UPDATE friends SET is_following=0,last_unfollowed_at=NULL WHERE id='f'");
+  vi.setSystemTime(RESTORED);
+  expect(await restoreFollowFromContact(d.db, { lineUserId:'Uf', lineAccountId:'a', occurredAt:iso(RESTORED), firstDelivery:true })).toBe(true);
+  const result=await getFollowSendStop(d.db,{lineAccountId:'a',friendId:'f',eventId:null,occurredAt:iso(BLOCKED-1000)});
+  expect(result.stop).toBe('friend_blocked');
+});
+
+it('独立レビュー：最初のブロック中に来た予定は、処理される前にもう一度ブロックと復元があっても送らない', async () => {
+  rankNotice(IN_GAP);
+  await comeBack();
+  vi.setSystemTime(RESTORED+1000);
+  expect(await updateFriendFollowStatus(d.db,'Uf',false,'a',iso(RESTORED+1000))).toBe(true);
+  vi.setSystemTime(RESTORED+2000);
+  expect(await restoreFollowFromContact(d.db,{lineUserId:'Uf',lineAccountId:'a',occurredAt:iso(RESTORED+2000),firstDelivery:true})).toBe(true);
+  vi.setSystemTime(NOW);
+  const send=accepted();
+  await processLiveRankNotices(d.db,NOW,{transmit:async()=>{await send(new Request('https://proxy.invalid'));}});
+  expect(send).not.toHaveBeenCalled();
+  expect(all('SELECT status FROM member_rank_notices')).toEqual([{status:'skipped_blocked'}]);
+});
+
+it('独立レビュー：予約の貸出中の古い案内は取り消さない', async () => {
+  reminders['予約'].seed([['day',IN_GAP],['hour',RESTORED+60*MINUTE]]);
+  await comeBack();
+  d.raw.prepare("UPDATE booking_reminders SET sent_at=?,retry_count=1 WHERE id='day'").run(NOW.toISOString());
+  const send=vi.fn();
+  await reminders['予約'].run(send);
+  expect(send).not.toHaveBeenCalled();
+  expect(reminders['予約'].state()).toEqual([{id:'day',status:'pending',last_error:null},{id:'hour',status:'pending',last_error:null}]);
+});
+
+it('独立レビュー：イベントの実行権を持つ古い案内は取り消さない', async () => {
+  reminders['イベント'].seed([['day',IN_GAP],['hour',RESTORED+60*MINUTE]]);
+  await comeBack();
+  d.raw.prepare(`INSERT INTO workflow_steps(scope_id,process_kind,subject_id,step_key,status,lease_owner,lease_expires_at,retry_key,created_at,updated_at)
+    VALUES('line:a','event_reminder','day','send','running','owner',?,'key',?,?)`).run(NOW.getTime()+60000,NOW.getTime(),NOW.getTime());
+  const send=vi.fn();
+  await reminders['イベント'].run(send);
+  expect(send).not.toHaveBeenCalled();
+  expect(reminders['イベント'].state()).toEqual([{id:'day',status:'pending',last_error:null},{id:'hour',status:'pending',last_error:null}]);
+});
+
+it('独立レビュー：Meetの送信を開始した古い案内は、新しい近い案内が増えても取り消さない', async () => {
+  reminders['Meet'].seed([['day',IN_GAP]]);
+  await comeBack();
+  let started!: () => void;
+  let release!: () => void;
+  const ready=new Promise<void>(resolve=>{started=resolve;});
+  const hold=new Promise<void>(resolve=>{release=resolve;});
+  const sender=vi.fn(async () => { started(); await hold; return new Response('{}',{status:200}); });
+  const first=processDueMeetConsultationReminders(d.db,proxy(sender));
+  try {
+    await Promise.race([ready,first.then(()=>{throw new Error('送信を開始せず終了');})]);
+    d.raw.prepare(`INSERT INTO meet_consultation_notification_runs
+      (id,consultation_id,line_account_id,friend_id,recipient_id,starts_at,ends_at,meet_url,kind,scheduled_at,retry_key,status)
+      VALUES('hour','m','a','f','Uf',?,'2026-10-17T07:00:00.000Z','https://meet.google.com/abc-defg-hij','hour_before',?,'key-hour','pending')`).run(START,iso(RESTORED+60*MINUTE));
+    const second=vi.fn(async()=>new Response('{}',{status:200}));
+    await processDueMeetConsultationReminders(d.db,proxy(second));
+    expect(second).not.toHaveBeenCalled();
+    const row=d.raw.prepare("SELECT status,last_error FROM meet_consultation_notification_runs WHERE id='day'").get();
+    expect(row).not.toMatchObject({status:'cancelled',last_error:'friend_not_following'});
+  } finally {release();await first;}
+  expect(reminders['Meet'].state()).toMatchObject([{id:'day',status:'sent',last_error:null},{id:'hour',status:'pending',last_error:null}]);
+});
+
+it('独立レビュー：終了済みのウェビナー追いかけは本物のフォローで期間の判定が外れても再送しない', async () => {
+  followupConfig();
+  clicked(IN_GAP-30*MINUTE);
+  await comeBack();
+  const send=accepted();
+  await processWebinarFollowups(d.db,proxy(send));
+  expect(all("SELECT last_error FROM webinar_followups WHERE kind='after_30m'")).toEqual([{last_error:'friend_not_following'}]);
+  await updateFriendFollowStatus(d.db,'Uf',true,'a',iso(RESTORED+1000));
+  expect(await wasBeforeRestore(d.db,'f',iso(IN_GAP))).toBe(false);
+  await processWebinarFollowups(d.db,proxy(send));
+  expect(send).not.toHaveBeenCalled();
+  expect(all("SELECT last_error FROM webinar_followups WHERE kind='after_30m'")).toEqual([{last_error:'friend_not_following'}]);
 });
