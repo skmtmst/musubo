@@ -78,3 +78,18 @@ it('タグの一覧が読めて選んでいたタグがある時は、その名�
   await openPublishTab()
   expect(await screen.findByText('常連 を持つ人だけ')).toBeTruthy()
 })
+
+it('別のアカウントへ切り替えてタグを読めなかった時、前のアカウントのタグを候補に残さず、選んでいたタグも外さない', async () => {
+  listTags.mockImplementation(async (params?: { accountId?: string }) => params?.accountId === 'acc-1'
+    ? { success: true, data: [{ id: 'tag-vip', name: '常連' }, { id: 'tag-old', name: '前の店のタグ' }] }
+    : { success: false, error: 'boom' })
+  const view = render(<EventForm accountId="acc-1" eventId="ev-1" />)
+  await screen.findByLabelText('イベント名')
+  fireEvent.click(screen.getByRole('tab', { name: '3. 公開設定' }))
+  expect(await screen.findByText('常連 を持つ人だけ')).toBeTruthy()
+  view.rerender(<EventForm accountId="acc-2" eventId="ev-1" />)
+  expect(await screen.findByText('タグを読み込めませんでした')).toBeTruthy()
+  fireEvent.click(document.querySelector<HTMLElement>('#ev-visible-tag, button[aria-label^="公開対象："]')!)
+  expect(screen.queryByText('前の店のタグ を持つ人だけ')).toBeNull()
+  expect(screen.queryByText(/外しました/)).toBeNull()
+})

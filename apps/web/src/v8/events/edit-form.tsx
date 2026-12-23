@@ -166,6 +166,8 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   // R23横展開: 候補はこのイベントのアカウントだけ。切替で取り直す。
   useEffect(() => {
     let cancelled = false
+    // 前のアカウントのタグを、次の一覧が届く前や読めなかった時に選べるまま残さない。
+    setTags([])
     setTagsStatus('loading')
     void api.tags
       .list(accountId ? { accountId } : undefined)
@@ -1024,7 +1026,7 @@ function PublishTab({
       setTagPruned(true)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tags])
+  }, [tags, tagsStatus])
   return <>
     <FormSection id="ev-form-publish" title="公開設定">
       <ToggleField checked={draft.requires_approval === 1} onChange={(checked) => update('requires_approval', checked ? 1 : 0)}
