@@ -48,7 +48,7 @@ function Toolbar(){return <ListToolbarFrame>
   <ListToolbarRow as="form" onSubmit={e=>e.preventDefault()}>
     <ListToolbarSearchSlot><SearchField aria-label="名前・LINE名・タグ・メモで探す" value="" onChange={noop} onClear={noop} placeholder="名前・LINE名・タグ・メモで探す"/></ListToolbarSearchSlot>
     <Select aria-label="タグで絞り込む" size="content" value="" valuePrefix="タグ" onChange={noop} options={[{value:'',label:'タグ：すべて'}]}/>
-    <FilterPopover open={false} onClose={noop} label="絞り込み" trigger={<FilterChip selected={false} showCheck={false} onChange={noop}>絞り込み</FilterChip>}><span/></FilterPopover>
+    <FilterPopover open={false} onClose={noop} label="絞り込み" trigger={<FilterChip selected={false} showCheck={false} aria-haspopup="dialog" aria-expanded={false} onChange={noop}>絞り込み</FilterChip>}><span/></FilterPopover>
   </ListToolbarRow>
   <ListToolbarRow>
     <ListToolbarEnd>
@@ -182,5 +182,31 @@ test('友だちの道具は 1440 で1段、1152 では文字を切らずに折�
     await page.addStyleTag({ content: '[data-template-layout="friends"] [data-shared-part="list-toolbar"]:not([data-toolbar-row]){display:flex!important;flex-direction:column!important;align-items:stretch!important;flex-wrap:nowrap!important}[data-template-layout="friends"] [data-list-toolbar]>[data-toolbar-row]{display:flex!important}' })
     await paint(page); await paint(page)
     assert.ok((await page.evaluate(toolbarFacts)).rows >= 2, '段を縦に積む決まりを戻した故障を検出する')
+  } finally { await browser.close() }
+})
+
+test('窓を開く［絞り込み］は隣の選ぶ欄と同じ角、条件を切り替える札は丸いまま', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    await mount(page, 1440, 900, { folders: false, state: 'ready', rows: 3 })
+    const corners = () => page.evaluate(() => {
+      const toolbar = document.querySelector('[data-shared-part="list-toolbar"][data-toolbar-layout]')
+      const trigger = [...toolbar.querySelectorAll('[data-part="filter-chip"]')].find(e => e.getAttribute('aria-haspopup') === 'dialog')
+      const select = toolbar.querySelector('[data-choice-field]')
+      const chip = document.createElement('button'); chip.className = 'v6-filter-chip'; chip.setAttribute('aria-pressed', 'false'); chip.textContent = 'すべて'
+      toolbar.after(chip)
+      const radius = e => parseFloat(getComputedStyle(e).borderTopLeftRadius)
+      const out = { trigger: radius(trigger), select: radius(select), chip: radius(chip), chipHeight: chip.getBoundingClientRect().height }
+      chip.remove()
+      return out
+    })
+    const fixed = await corners()
+    assert.equal(fixed.trigger, fixed.select, `窓を開く札の角が選ぶ欄と違う ${JSON.stringify(fixed)}`)
+    assert.ok(fixed.chip >= fixed.chipHeight / 2, `条件を切り替える札が丸くない ${JSON.stringify(fixed)}`)
+    // 故障の検出：窓を開く札も丸く戻すと落ちる。
+    await page.addStyleTag({ content: '[data-part="filter-chip"]{border-radius:999px!important}' })
+    const broken = await corners()
+    assert.notEqual(broken.trigger, broken.select, '窓を開く札を丸く戻した故障を検出する')
   } finally { await browser.close() }
 })
