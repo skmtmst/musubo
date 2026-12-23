@@ -1,21 +1,21 @@
-- [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/0000-kenta-list-lead.md)
-- [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/pending-kenta-unfollow-replay-1223.md)
+- [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
+- [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/673-kenta-unfollow-replay-1223.md)
 - [読み込み中の表示の位置と幅の修正履歴](release-log/unreleased/673-kenta-loading-width.md)
 - [お知らせの上下のすき間の修正履歴](release-log/unreleased/673-kenta-notice-gap.md)
 - [すべての友だち追加への配信（サーバー側）の変更履歴](release-log/unreleased/673-kenta-usability-api.md)
-- [長い言葉の検索の修正履歴](release-log/unreleased/pending-kenta-long-search-1223.md)
+- [長い言葉の検索の修正履歴](release-log/unreleased/673-kenta-long-search-1223.md)
 - [保存済みなのに競合と出る不具合の修正履歴](release-log/unreleased/673-kenta-friend-add-conflict.md)
 - [フォルダの窓の失敗理由と並べ替えの修正履歴](release-log/unreleased/673-kenta-folder-ui-1223.md)
 - [統括のひな形で画像の追加を取り消した時の画像の扱い](release-log/unreleased/673-kenta-hq-image-stop-1223.md)
-- [本番公開前の大きいデータの速度点検の修正履歴](release-log/unreleased/pending-kenta-release-readiness-fix-1223.md)
-- [本番公開前の大きいデータの速度点検の反映履歴](release-log/unreleased/0000-kenta-release-readiness-1223.md)
+- [本番公開前の大きいデータの速度点検の修正履歴](release-log/unreleased/673-kenta-release-readiness-fix-1223.md)
+- [本番公開前の大きいデータの速度点検の反映履歴](release-log/unreleased/673-kenta-release-readiness-1223.md)
 - [12月24日にまとめて入れる直しの変更履歴](release-log/unreleased/673-kenta-train-1224.md)
 - [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/663-kenta-seat-waitlist-promote.md)
 - [見た目の列車（印刷の盤・来店フォロー・イベントの右の欄・クーポンの作成）の変更履歴](release-log/unreleased/659-kenta-train-look.md)
 - [友だち追加と統括のフォルダの色の修正履歴](release-log/unreleased/671-kenta-folder-color.md)
 - [友だち追加URLの末尾変更の反映履歴](release-log/unreleased/673-kenta-route-slug-api.md)
 - [止まった処理のお知らせの理由の修正履歴](release-log/unreleased/673-kenta-tag-side-effect-reason-1223.md)
-- [分析の定期レポートが送れなかった理由の表示](release-log/unreleased/pending-kenta-report-reason-1223.md)
+- [分析の定期レポートが送れなかった理由の表示](release-log/unreleased/673-kenta-report-reason-1223.md)
 - [削除中の回数券・月謝の利用停止](release-log/unreleased/621-kenta-c8-tickets-1221.md)
 - [飲食店の修正のまとめの反映履歴](release-log/unreleased/664-kenta-train-restaurant-1223.md)
 - [フォルダの並べ替えと失敗理由の記録](release-log/unreleased/667-kenta-folder-reorder.md)
@@ -62,7 +62,7 @@
 - [一覧列幅・標準ホーム・担当スタッフ割当表の表示修正履歴](release-log/unreleased/0000-kenta-shared-table-dashboard.md)
 - [業種ホームの5列の集計帯の段差修正履歴](release-log/unreleased/0000-kenta-fix-ds096-rest-1213.md)
 - [マイルの編集画面の題と種類選択の修正](release-log/unreleased/0000-kenta-fix-ds102-1213.md)
-- [選ぶ欄の読み込み中・読み込めない・今は選べないを分けた反映履歴](release-log/unreleased/0000-kenta-entity-status-a1.md)
+- [選ぶ欄の読み込み中・読み込めない・今は選べないを分けた反映履歴](release-log/unreleased/673-kenta-entity-status-a1.md)
 - [イベント編集の操作間隔と注意欄の修正](release-log/unreleased/0000-kenta-fix-ds108-1213.md)
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [店メールの受信専用APIと反映前の設定](account-email-inbox-api.md)
@@ -2205,12 +2205,12 @@
 - [予約メニューのフォルダ](booking-menu-folders.md)
 
 - [予約メニューのフォルダ対応履歴](release-log/unreleased/0000-kenta-booking-menu-folders.md)
-- [配信対象と行うことの選ぶ欄で読み込みの状態を分けた反映履歴](release-log/unreleased/0000-kenta-entity-status-send.md)
-- [予約の選ぶ欄で読み込みの状態を分けた反映履歴](release-log/unreleased/0000-kenta-entity-status-booking.md)
-- [絞り込み条件の選ぶ欄で読み込みの状態を分けた反映履歴](release-log/unreleased/0000-kenta-entity-status-cond.md)
-- [予約でメニューを変えた時の担当の候補の反映履歴](release-log/unreleased/0000-kenta-entity-status-stale.md)
-- [選ぶ欄の読み込み状態の対応履歴（公開対象・ひな形の参照先）](release-log/unreleased/0000-kenta-entity-status-send2.md)
-- [回答フォームで見る権限のない候補の言い方の反映履歴](release-log/unreleased/0000-kenta-entity-status-perm.md)
+- [配信対象と行うことの選ぶ欄で読み込みの状態を分けた反映履歴](release-log/unreleased/673-kenta-entity-status-send.md)
+- [予約の選ぶ欄で読み込みの状態を分けた反映履歴](release-log/unreleased/673-kenta-entity-status-booking.md)
+- [絞り込み条件の選ぶ欄で読み込みの状態を分けた反映履歴](release-log/unreleased/673-kenta-entity-status-cond.md)
+- [予約でメニューを変えた時の担当の候補の反映履歴](release-log/unreleased/673-kenta-entity-status-stale.md)
+- [選ぶ欄の読み込み状態の対応履歴（公開対象・ひな形の参照先）](release-log/unreleased/673-kenta-entity-status-send2.md)
+- [回答フォームで見る権限のない候補の言い方の反映履歴](release-log/unreleased/673-kenta-entity-status-perm.md)
 - [友だちの詳細の左の欄・タグとリッチメニューの窓の反映履歴](release-log/unreleased/665-kenta-friend-side.md) — 反映履歴、確認 2026-12-23。
 - [受信箱の見張りの見本を今の作りにそろえた反映履歴](release-log/unreleased/665-kenta-inbox-guard-fixture.md) — 反映履歴、確認 2026-12-23。
 - [送り手のいない店で送り手の行を出さない反映履歴](release-log/unreleased/665-kenta-sender-line.md) — 反映履歴、確認 2026-12-23。
@@ -2226,9 +2226,9 @@
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
 - [友だち追加時の配信で「すべての友だち追加」を選べるようにした反映履歴](release-log/unreleased/673-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
-- [クーポンの下書き保存・公開時チェックと配信での未公開クーポン表示の反映履歴](release-log/unreleased/0000-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
+- [クーポンの下書き保存・公開時チェックと配信での未公開クーポン表示の反映履歴](release-log/unreleased/673-kenta-usability-screens-2.md) — 反映履歴、確認 2026-12-23。
 
-- [友だち追加URLで選べなくなったクーポンの名前と理由を出す反映履歴](release-log/unreleased/0000-kenta-inflow-coupon-pick.md) — 反映履歴、確認 2026-12-23。
+- [友だち追加URLで選べなくなったクーポンの名前と理由を出す反映履歴](release-log/unreleased/673-kenta-inflow-coupon-pick.md) — 反映履歴、確認 2026-12-23。
 
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
 
@@ -2328,6 +2328,6 @@
 - [成果の失敗通知の修正履歴](release-log/unreleased/670-kenta-notice-dup-1223.md) — 反映履歴、確認 2026-12-23。
 
 - [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
-- [クーポンの下書き保存・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/0000-kenta-usability-api.md) — 反映履歴、確認 2026-12-23。
-- [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/0000-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
+- [クーポンの下書き保存・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/673-kenta-usability-api-2.md) — 反映履歴、確認 2026-12-23。
+- [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/673-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
 - [来店操作の速度検査（2026-12-23）](restaurant-visit-speed-1223.md) — 検証記録、確認 2026-12-23。
