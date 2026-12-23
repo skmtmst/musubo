@@ -212,7 +212,7 @@
 .fieldChips button { position: relative; pointer-events: auto; }
 .fieldNamePill { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; flex-shrink: 1; }
 .fieldPrefix { color: var(--color-ink); font-size: var(--polish-text-body); font-weight: var(--font-weight-ui); white-space: nowrap; }
-.pillChip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; }
+.pillChip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; overflow: hidden; }
 .pillRemove { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-ink-secondary); cursor: pointer; }
 .pillRemove:hover:not(:disabled) { background: var(--color-hover); color: var(--color-ink); }
 .pillRemove:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
@@ -307,6 +307,7 @@ html:root .multiName > [data-design-node='xRvDB'],
 html:root .pillChip > :not(.pillRemove) {
   flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 html:root .fieldPrefix,
 html:root .pillRemove {

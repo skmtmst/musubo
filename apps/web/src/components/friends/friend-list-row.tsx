@@ -7,8 +7,7 @@ import TagOverflow from '@/components/shared/tag-overflow'
 import React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Star, MessageCircle, UserRound } from 'lucide-react'
-import { SupportMarkBadge, SupportStatusBadge } from '@/components/shared/status-pill'
+import { Circle, Star, MessageCircle, UserRound } from 'lucide-react'
 import type { FriendListItem } from '@/lib/api'
 import type { FriendListColumn } from './friend-list-types'
 import { RowActions } from '@/components/shared/row-actions'
@@ -27,6 +26,17 @@ interface Props {
   allowedActions?: FriendAction[]
   onAction?: (action: FriendAction) => void
   visibleColumns: Set<FriendListColumn>
+}
+
+function statusView(status: FriendListItem['chatStatus']) {
+  /*
+   * FRIEND-06: 固定4状態は受信箱・詳細・検索と同じ名前で出す。
+   * on_hold を対応中へ畳むと、受信箱で保留にした相手が別状態に見える。
+   */
+  if (status === 'unread') return { label: '未対応', className: 'bg-status-danger-soft text-danger' }
+  if (status === 'in_progress') return { label: '対応中', className: 'bg-status-warn-soft text-status-warn-deep' }
+  if (status === 'on_hold') return { label: '保留', className: 'bg-action-soft text-action' }
+  return { label: '対応済み', className: 'bg-accent-soft text-accent-deep' }
 }
 
 /*
@@ -55,6 +65,7 @@ export default function FriendListRow({
 }: Props) {
   const router = useRouter()
   const attentionMotion = useAttentionStarMotion()
+  const status = statusView(friend.chatStatus)
   const latest = friend.latestIncomingMessage
   const lastContact = selectLastContactAt(friend)
   const attention = String(friend.metadata?.__attention ?? '') === '1'
@@ -128,9 +139,12 @@ export default function FriendListRow({
             「対応済み」の札と「●対応中」のマークが縦に並んで食い違って見えた。マークが無い時は何も出さない。
           */}
           <p className="text-micro flex min-w-0 items-center gap-2">
-            <SupportStatusBadge status={friend.chatStatus ?? 'resolved'} />
+            <span className={`inline-flex whitespace-nowrap rounded-pill px-2 py-0.5 text-micro font-medium ${status.className}`}>{status.label}</span>
             {friend.supportMark ? (
-              <SupportMarkBadge mark={friend.supportMark} title={`対応マーク：${friend.supportMark.name}`} />
+              <span className="flex min-w-0 items-center gap-1 truncate text-micro font-semibold text-ink-secondary" title={`対応マーク：${friend.supportMark.name}`}>
+                <Circle aria-hidden="true" className="h-2 w-2 shrink-0 fill-current" style={{ color: friend.supportMark.color ?? 'var(--color-ink-disabled)' }} />
+                {friend.supportMark.name}
+              </span>
             ) : null}
           </p>
           {/*
@@ -225,6 +239,7 @@ export function FriendListCard({
 }: Props) {
   const router = useRouter()
   const attentionMotion = useAttentionStarMotion()
+  const status = statusView(friend.chatStatus)
   const latest = friend.latestIncomingMessage
   const lastContact = selectLastContactAt(friend)
   const attention = String(friend.metadata?.__attention ?? '') === '1'
@@ -300,14 +315,26 @@ export function FriendListCard({
             {friend.displayName}
           </Link>
           {friend.supportMark ? (
-            <p className="mt-1 flex min-w-0 items-center gap-1">
-              <SupportMarkBadge mark={friend.supportMark} title={`対応マーク：${friend.supportMark.name}`} />
+            <p className="mt-1 flex min-w-0 items-center gap-1 truncate text-micro font-semibold text-ink-secondary">
+              <Circle aria-hidden="true" className="h-2 w-2 shrink-0 fill-current" style={{ color: friend.supportMark.color ?? 'var(--color-ink-disabled)' }} />
+              {friend.supportMark.name}
             </p>
           ) : null}
           <p className="mt-0.5 truncate text-micro text-ink-secondary">担当：{friend.operator?.name ?? '未割り当て'}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <SupportStatusBadge status={friend.chatStatus ?? 'resolved'} />
+          {/* statusView() の戻り値を className へ入れると静的に読めない。判定をここへ展開する。 */}
+          <span
+            className={`inline-flex whitespace-nowrap rounded-pill px-2 py-1 text-micro font-medium ${
+              friend.chatStatus === 'unread'
+                ? 'bg-status-danger-soft text-danger'
+                : friend.chatStatus === 'in_progress' || friend.chatStatus === 'on_hold'
+                  ? 'bg-status-warn-soft text-status-warn-deep'
+                  : 'bg-accent-soft text-accent-deep'
+            }`}
+          >
+            {status.label}
+          </span>
           <span className="text-micro tabular-nums text-ink-faint" title={formatDateTime(lastContact)}>{formatDate(lastContact)}</span>
         </div>
       </div>

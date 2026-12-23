@@ -427,7 +427,7 @@ function PillChip({ noun, name, pill, lockedReason, onRemove }: {
 }) {
   const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason)
   return (
-    <span className={styles.pillChip} role="group" aria-label={`${noun}「${name}」`}>
+    <span className={styles.pillChip} title={name} role="group" aria-label={`${noun}「${name}」`}>
       {pill}
       {onRemove ? (
         <button

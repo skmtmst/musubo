@@ -20,7 +20,7 @@ import { useListScrollMemory,useListUrlJsonValue,useListUrlValue } from '@/compo
 import StatusBadge from '@/components/shared/status-badge';
 import DeltaChip from '@/components/shared/delta-chip';
 import { statusLabel } from '@/lib/status-labels';
-import { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill';
+import { SupportStatusBadge } from '@/components/shared/status-pill';
 import TagOverflow from '@/components/shared/tag-overflow';
 import { Bookmark, Columns3, Download, Megaphone, MessageSquare, SlidersHorizontal, Star, Upload, UserPlus, UserRoundX, Users, type LucideIcon } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
@@ -889,7 +889,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
           <Td key={column.key} presentation="friend-list">
             <div className={styles.supportCell}>
               <span className={styles.statusRow}>
-                <StatusBadge tone={SUPPORT_STATUS_TONES[friend.chatStatus ?? 'resolved']} title={friend.supportMark && friend.supportMark.name !== status.label ? `対応マーク：${friend.supportMark.name}` : undefined}>{status.label}</StatusBadge>
+                <SupportStatusBadge status={friend.chatStatus ?? 'resolved'} title={friend.supportMark && friend.supportMark.name !== status.label ? `対応マーク：${friend.supportMark.name}` : undefined} />
               </span>
               {/* 絵 y2n1z：札は対応の状態1つ、下の行は担当だけ。対応マークは札の title で読む（札と違う言葉を並べない）。 */}
               <span className={styles.sub}>{`担当：${friend.operator?.name ?? 'なし'}`}</span>
