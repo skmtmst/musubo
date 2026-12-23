@@ -104,6 +104,9 @@
 /* 時刻の目盛りと予約の位置は、左右の端に半目盛りの余白を取った同じ帯の上で測る。 */
 .paperTrack{position:relative;height:100%;margin-inline:5mm;}
 .paperTime{position:absolute;top:3pt;transform:translateX(-50%);white-space:nowrap;font-size:7pt;font-weight:600;font-variant-numeric:tabular-nums;}
+/* 両端の文字は線の内側へ寄せ、卓の列や紙の外へ出さない。 */
+.paperTime[data-edge='start']{transform:none;}
+.paperTime[data-edge='end']{transform:translateX(-100%);}
 .paperGrid{position:absolute;inset-block:0;width:0;border-left:0.75pt solid #9a9a9a;}
 .paperGrid[data-grid='hour']{border-left:1.5pt solid #4a4a4a;}
 .paperBooking{position:absolute;inset-block:3pt;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;gap:0.5pt;min-width:0;overflow:hidden;padding:2pt 3pt 2pt 4pt;color:#111;background:#fff;border:0.75pt solid #222;border-left:3pt solid #111;}

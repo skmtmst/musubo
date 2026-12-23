@@ -78,14 +78,23 @@ describe('0時をまたぐ盤', () => {
 
 it('画面を絞り込んでいても、紙には前の夜からの続きと翌日の明け方を全件載せる', async () => {
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
-  let paper = ''
-  vi.spyOn(window, 'print').mockImplementation(() => { paper = document.querySelector('[data-reservation-print]')!.textContent ?? '' })
+  let paper = '', marks: Array<[string, string | null]> = []
+  vi.spyOn(window, 'print').mockImplementation(() => {
+    const sheet = document.querySelector('[data-reservation-print]')!
+    paper = sheet.textContent ?? ''
+    marks = [...sheet.querySelectorAll('[data-board-paper] thead [data-edge], [data-board-paper] thead span')].map((node) => [node.textContent ?? '', node.getAttribute('data-edge')] as [string, string | null])
+  })
   const previous = entry('前夜の予約', at('2027-01-31', '23:00'), at(DAY, '01:00'))
   render(<ReservationBoard {...base} entries={[]} nextDayEntries={[]} printAroundEntries={[previous, dawn]} loadPrintEntries={async () => [evening]} />)
   fireEvent.click(screen.getByRole('button', { name: '印刷' }))
   await waitFor(() => expect(paper).toContain('夜の予約'))
   expect(paper).toContain('前夜の予約')
   expect(paper).toContain('明け方の予約')
+  // 前日23:00〜翌3:00の28時間は2時間おきの文字にし、両端は線の内側へ寄せる
+  const unique = marks.filter(([text], i) => marks.findIndex(([other]) => other === text) === i)
+  expect(unique.map(([text]) => text)).toEqual(['前日23:00', '1:00', '3:00', '5:00', '7:00', '9:00', '11:00', '13:00', '15:00', '17:00', '19:00', '21:00', '23:00', '翌1:00', '翌3:00'])
+  expect(unique[0][1]).toBe('start')
+  expect(unique.at(-1)![1]).toBe('end')
 })
 
 describe('盤の横移動', () => {

@@ -214,9 +214,11 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const paperTimeline=(date:string)=>{
   const rows=dayRows(date),{at,clock,spoken}=dayClock(date),span=to-from,x=(m:number)=>`${(m-from)/span*100}%`
   const lines=Array.from({length:span/30+1},(_,i)=>from+i*30)
+  /* 紙の目盛りの文字。16時間を超える盤は2時間おきにして隣どうしを重ねない（縦線は1時間・30分のまま）。最後の文字は右端の時刻。 */
+  const labelStep=span>16*60?120:60,paperLabels=[...hours.filter(m=>(m-from)%labelStep===0&&to-m>=labelStep),to]
   return <div key={date} className={styles.paperDay}>{date===renderedDays[0]?<p className={styles.paperLegend} data-paper-legend>{[['confirmed','確定'],['hold','押さえ・承認待ち'],['cancelled','取消・休み'],['attention','重なり・無断取消']].map(([state,label])=><span key={state}><i data-state={state} aria-hidden="true"/>{label}</span>)}<span>太い縦線＝1時間・細い縦線＝30分</span></p>:null}{renderedDays.length>1?<h3 className={styles.paperDate}>{paperDate(date)}</h3>:null}{unassigned(rows,date)}
   <table className={styles.paperBoard} data-board-paper data-kind={kind}>
-   <thead><tr><th scope="col" className={styles.paperCorner}>{kind==='seats'?'卓':'担当'}</th><th scope="col" className={styles.paperAxis}><div className={styles.paperTrack}>{[...hours,to].map(m=><span key={m} className={styles.paperTime} data-edge={m===from?'start':m===to?'end':undefined} style={{left:x(m)}}>{hourLabel(m)}</span>)}</div></th></tr></thead>
+   <thead><tr><th scope="col" className={styles.paperCorner}>{kind==='seats'?'卓':'担当'}</th><th scope="col" className={styles.paperAxis}><div className={styles.paperTrack}>{paperLabels.map(m=><span key={m} className={styles.paperTime} data-edge={m===from?'start':m===to?'end':undefined} style={{left:x(m)}}>{hourLabel(m)}</span>)}</div></th></tr></thead>
    <tbody>{resources.filter(r=>r.active||rows.some(e=>e.resourceIds.includes(r.id))).map(resource=><tr key={resource.id}>
     <th scope="row" className={styles.paperResource}><span>{resourceNames?.[resource.id]||resource.label}</span>{kind==='seats'?<small>{`${resource.capacity}名`}</small>:null}{resource.groupLabel?<small>{resource.groupLabel}</small>:null}</th>
     <td className={styles.paperCell}><div className={styles.paperTrack}>{lines.map(m=><i key={m} aria-hidden="true" className={styles.paperGrid} data-grid={(m-from)%60===0?'hour':'half'} style={{left:x(m)}}/>)}
