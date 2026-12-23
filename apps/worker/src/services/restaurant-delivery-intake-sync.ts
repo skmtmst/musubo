@@ -110,7 +110,11 @@ export function analyzeIntake(state: StateRow, ops: readonly OpRow[], now: numbe
     earlier.completed_at_ms !== null && later.started_at_ms !== null && earlier.completed_at_ms < later.started_at_ms;
   const lastsAfterConflicts = ops.some((op) => op.reach === 'delivered' && sameOp(rowOp(op), desired)
     && conflicts.every((conflict) => finishedBefore(conflict, op)));
-  const settled = sameOp(desired, literalOp(state)) && !busy && !lost && (conflicts.length === 0 || lastsAfterConflicts);
+  // 違う結果の操作が無くても、望む操作が結果の分からないまま（後で届いた試みが無い）なら、相手は前の状態のままかもしれない。
+  const lastDeliveredDesired = ops.reduce((index, op, at) => (op.reach === 'delivered' && sameOp(rowOp(op), desired) ? at : index), -1);
+  const unsureDesired = ops.some((op, at) => at > lastDeliveredDesired && op.reach === 'unknown' && sameOp(rowOp(op), desired));
+  const settled = sameOp(desired, literalOp(state)) && !busy && !lost
+    && (lastsAfterConflicts || (conflicts.length === 0 && !unsureDesired));
   // 要確認は、保存した状態（押した結果・自動の再開を書いた結果）と比べる。時間がたって期限が過ぎただけでは消えない。
   const checkedThrough = state.checked_through_version;
   const needsCheck = ops.some((op) => (op.reach === 'unknown' || (op.status === 'pending' && op.created_at <= now - INTAKE_SENDING_SECONDS))
@@ -159,15 +163,15 @@ async function opCount(db: D1Database, storeId: string, service: DeliveryService
 
 /**
  * 送信者が落ちて残った送信中の行を、結果が分からない試みとして閉じる（版つきの行だけ）。
- * 落ちたとみなした時刻（送り始め＋60秒）を終わりの時刻にし、送り直しの間隔はそこから数える。
+ * 終わりの時刻は送り始めの時刻にする（送り直しの間隔は送り始めから数え、落ちたと分かった時にはもう1分たっている）。
  */
 async function closeLostSends(db: D1Database, storeId: string, service: DeliveryService, now: number): Promise<void> {
   await db.prepare(`UPDATE rt_delivery_dispatches
       SET status = 'failed', reach = 'unknown', error_code = 'delivery_sender_lost',
-          completed_at = created_at + ?, completed_at_ms = ${ROW_ORDERED_NOW_MS}, version = version + 1, updated_at = ?
+          completed_at = created_at, completed_at_ms = ${ROW_ORDERED_NOW_MS}, version = version + 1, updated_at = ?
     WHERE store_id = ? AND target_kind = 'service' AND target_id = ? AND target_version IS NOT NULL
       AND status = 'pending' AND created_at <= ?`)
-    .bind(INTAKE_SENDING_SECONDS, now, storeId, service, now - INTAKE_SENDING_SECONDS).run();
+    .bind(now, storeId, service, now - INTAKE_SENDING_SECONDS).run();
 }
 
 /**
