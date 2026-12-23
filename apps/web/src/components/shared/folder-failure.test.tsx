@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '@/lib/api'
+import { ApiError, NETWORK_FAILURE_MESSAGE } from '@/lib/api'
 import { describeFolderFailure } from './folder-failure'
 import FolderEditorDialog from './folder-editor-dialog'
 
@@ -17,21 +17,32 @@ import FolderEditorDialog from './folder-editor-dialog'
 const here = dirname(fileURLToPath(import.meta.url))
 
 describe('フォルダの失敗の言葉', () => {
-  it('理由ごとに言い分ける', () => {
-    expect(describeFolderFailure(new ApiError(409, 'x', 'VERSION_CONFLICT')).message).toBe('ほかの人が先に直しました。最新の内容を読み込みました。もう一度保存してください。')
-    expect(describeFolderFailure(new ApiError(409, 'x', 'VERSION_CONFLICT'), 'delete').kind).toBe('conflict')
+  it('理由ごとに言い分け、次にすることを添える', () => {
+    expect(describeFolderFailure(new ApiError(409, 'x', 'VERSION_CONFLICT')).message).toBe('ほかの人が先にこのフォルダを変更しました。最新の内容を確かめてから、もう一度保存してください。入力した内容はそのまま残っています。')
+    expect(describeFolderFailure(new ApiError(409, 'x', 'VERSION_CONFLICT'), 'delete')).toEqual({ kind: 'conflict', message: 'ほかの人が先にこのフォルダを変更しました。最新の内容を確かめてから、もう一度削除してください。' })
     const name = describeFolderFailure(new ApiError(409, 'x', 'FOLDER_NAME_CONFLICT'))
     expect(name.kind).toBe('name')
-    expect(name.nameError).toBe('同じ名前のフォルダがあります。')
-    expect(describeFolderFailure(new ApiError(404, 'x', 'NOT_FOUND')).message).toBe('このフォルダは消されています。')
+    expect(name.nameError).toBe('同じ名前のフォルダがあります。別の名前にしてください。')
+    expect(describeFolderFailure(new ApiError(404, 'x', 'NOT_FOUND')).message).toBe('このフォルダはすでに削除されています。一覧で最新の状態を確かめてください。')
     expect(describeFolderFailure(new ApiError(422, 'x', 'INVALID_FOLDER_COLOR')).kind).toBe('color')
-    expect(describeFolderFailure(new ApiError(403, 'x', 'FORBIDDEN')).kind).toBe('forbidden')
-    expect(describeFolderFailure(new TypeError('Failed to fetch')).message).toBe('つながりませんでした。もう一度お試しください。')
+    expect(describeFolderFailure(new ApiError(403, 'x', 'FORBIDDEN')).message).toBe('フォルダを変える権限がありません。オーナーか管理者に頼んでください。')
+    expect(describeFolderFailure(new TypeError('Failed to fetch')).message).toBe('通信がつながりませんでした。接続を確かめて、もう一度保存してください。入力した内容はそのまま残っています。')
+    expect(describeFolderFailure(new TypeError('Failed to fetch'), 'delete').message).toBe('通信がつながりませんでした。接続を確かめて、もう一度削除してください。')
+    expect(describeFolderFailure(new Error(NETWORK_FAILURE_MESSAGE), 'delete').kind).toBe('network')
   })
 
-  it('読めない理由も状態番号と理由の符号を小さく添える', () => {
-    expect(describeFolderFailure(new ApiError(500, 'x', 'UNAVAILABLE')).message).toBe('フォルダを保存できませんでした。（状態 500・UNAVAILABLE）')
-    expect(describeFolderFailure(new ApiError(502, 'x'), 'delete').message).toBe('フォルダを消せませんでした。（状態 502）')
+  it('権限の言葉は画面が本人の役割から選んだ文に差し替えられ、ログイン切れ・本人確認は権限と分ける', () => {
+    expect(describeFolderFailure(new ApiError(403, 'x'), 'delete', { forbiddenMessage: '統括の管理者に頼んでください。' }).message).toBe('統括の管理者に頼んでください。')
+    expect(describeFolderFailure(new ApiError(401, 'x'), 'delete', { forbiddenMessage: '使わない' })).toEqual({ kind: 'auth', message: 'ログインの状態が切れています。ログインし直してから、もう一度削除してください。' })
+    expect(describeFolderFailure(new ApiError(401, 'x', 'STEP_UP_REQUIRED')).kind).toBe('auth')
+    expect(describeFolderFailure(new ApiError(400, 'フォルダ名は30文字までです。')).message).toBe('フォルダ名は30文字までです。フォルダ名と色を確かめて、もう一度保存してください。入力した内容はそのまま残っています。')
+    expect(describeFolderFailure(new ApiError(400, 'bad request')).message).toBe('入力を受け付けられませんでした。フォルダ名と色を確かめて、もう一度保存してください。入力した内容はそのまま残っています。')
+    expect(describeFolderFailure(new ApiError(429, 'x'), 'delete').message).toBe('短い時間に操作が集中しました。少し待ってから、もう一度削除してください。')
+  })
+
+  it('読めない理由は状態番号・符号・追跡番号を添え、時間をおいてやり直すか管理者に伝える', () => {
+    expect(describeFolderFailure(new ApiError(500, 'x', 'UNAVAILABLE')).message).toBe('フォルダを保存できませんでした（状態 500・UNAVAILABLE）。時間をおいて、もう一度保存してください。入力した内容はそのまま残っています。続くときは管理者に知らせてください。')
+    expect(describeFolderFailure(new ApiError(500, 'x', undefined, undefined, 'inc-123'), 'delete').message).toBe('フォルダを削除できませんでした（状態 500）。時間をおいて、もう一度削除してください。続くときは、追跡番号 inc-123 を管理者に伝えてください。')
   })
 })
 

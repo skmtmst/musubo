@@ -43,7 +43,7 @@ export function FolderNameColorFields({ name, nameError, nameRef, onNameChange, 
   const id = nameId ?? generatedId
   return <div className={styles.row} data-folder-name-color="" data-color-layout={showColor && onColorChange ? colorAppearance : 'none'}>
     <div className={styles.name}>
-      <Field label={nameLabel} htmlFor={id} error={nameError}>
+      <Field label={nameLabel} htmlFor={id} error={nameError} required>
       <SaveErrorField names={["name", "folderName"]}><TextField ref={nameRef} id={id} invalid={Boolean(nameError)} value={name} onChange={(event) => onNameChange(event.target.value)} autoFocus
         placeholder={placeholder} maxLength={maxLength} disabled={disabled}
         onKeyDown={(event) => {

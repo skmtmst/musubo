@@ -21,7 +21,7 @@ export function scheduledConfirmation(options: Options): { handle: ConfirmedUndo
       if (result && result.success === false) throw new Error(result.error ?? '')
     } catch (error) {
       try { (options.onCommitError ?? options.undo)() }
-      finally { finish({ status: 'failed', error, message: options.failureMessage }) }
+      finally { finish({ status: 'failed', error, message: typeof options.failureMessage === 'function' ? options.failureMessage(error) : options.failureMessage }) }
       throw error
     }
     finish({ status: 'committed' })
