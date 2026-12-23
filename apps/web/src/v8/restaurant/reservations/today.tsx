@@ -119,7 +119,7 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
 
 const NO_NIGHT: RestaurantReservation[] = []
 
-export default function TodayView({ rows, later, night = NO_NIGHT, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
+export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
   initialAxis?: 'resource' | 'floor'
   onView:(view:import('./format').LedgerView)=>void
   /** その日の予約（取消・無断も含む。表と数では除く）。 */
@@ -131,6 +131,8 @@ export default function TodayView({ rows, later, night = NO_NIGHT, tables, day, 
   later: RestaurantReservation[]
   /** 営業が0時をまたぐ日だけ渡す、翌日の予約。 */
   night?: RestaurantReservation[]
+  /** 翌日の予約を読めなかった時だけ渡す、読み直しの操作。 */
+  onNightRetry?: () => void
   tables: RestaurantTable[]
   day: Date
   isToday: boolean
@@ -198,9 +200,10 @@ export default function TodayView({ rows, later, night = NO_NIGHT, tables, day, 
 
   /* 結合予約の全卓を残し、時間の盤では卓番で並べる。 */
   const columns = useMemo(() => {
-    const used = new Set(entries.flatMap(item => item.resourceIds))
+    // 翌日の明け方だけに使う停止中の卓も、時間の盤では行を残す。
+    const used = new Set([...entries, ...(axis === 'resource' ? nextDayEntries : [])].flatMap(item => item.resourceIds))
     return tables.filter((table) => table.is_active || used.has(table.id)).sort(compareRestaurantTables)
-  }, [tables, entries])
+  }, [tables, entries, nextDayEntries, axis])
   const visibleFloors = useMemo(
     () => rawFloors ? rawFloors.map(f => ({ ...f, tables: f.tables.filter(table => columns.some(column => column.id === table.id)) })) : undefined,
     [rawFloors, columns],
@@ -353,7 +356,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, tables, day, 
             onChange={onSource}
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
-            </span>} notice={boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
+            </span>} notice={onNightRetry && axis === 'resource' ? <NoticeStack>{boardNotice}<Notice tone="danger" action={<Button size="compact" onClick={onNightRetry}>もう一度読み込む</Button>}>最新の予約を読み込めませんでした。</Notice></NoticeStack> : boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
           nextDayEntries={nextDayEntries} onSlot={newLock || closed ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}

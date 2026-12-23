@@ -269,8 +269,12 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     return scoped
   }, [data.reservations, store, view, day, todayRows])
   /* 営業が0時をまたぐ日の、翌日の予約。月末でも翌月1日の明け方まで続けて出し、押した時も当日と同じに扱う。 */
-  const nightRows = useOvernightRows({ accountId, storeId: view === 'today' ? storeId : '', date: toYmd(day), rows, refreshKey: todayRows })
-  const otherRow = (id: string) => data.reservations.find((r) => r.id === id) ?? nightRows.find((r) => r.id === id)
+  const night = useOvernightRows({ accountId, storeId: view === 'today' ? storeId : '', date: toYmd(day), rows, refreshKey: todayRows })
+  /* 翌日の予約は当日と同じ間隔で新しくなる。画面全体の控えより新しい版があれば、そちらで詳細と操作を行う。 */
+  const otherRow = (id: string) => {
+    const kept = data.reservations.find((r) => r.id === id), fresh = night.rows.find((r) => r.id === id)
+    return kept && fresh ? ((fresh.customer_version ?? 0) > (kept.customer_version ?? 0) ? fresh : kept) : kept ?? fresh
+  }
 
   /* background：保存できたら窓をすぐ閉じ、読み直しは裏で行う（来店ボタンと同じ形）。 */
   const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean, rethrow?: (error: unknown) => boolean, background = false) => {
@@ -494,7 +498,8 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           onView={onView} onReload={()=>reload()} storeId={storeId} storeName={store?.name}
           rows={rows}
           later={store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations}
-          night={nightRows}
+          night={night.rows}
+          onNightRetry={night.failed ? night.retry : undefined}
           tables={tables}
           day={day}
           closed={regularClosed !== null}

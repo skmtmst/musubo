@@ -68,6 +68,18 @@ describe('0時をまたぐ盤', () => {
   })
 })
 
+it('画面を絞り込んでいても、紙には前の夜からの続きと翌日の明け方を全件載せる', async () => {
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => setTimeout(() => cb(0), 0) as unknown as number)
+  let paper = ''
+  vi.spyOn(window, 'print').mockImplementation(() => { paper = document.querySelector('[data-reservation-print]')!.textContent ?? '' })
+  const previous = entry('前夜の予約', at('2027-01-31', '23:00'), at(DAY, '01:00'))
+  render(<ReservationBoard {...base} entries={[]} nextDayEntries={[]} printAroundEntries={[previous, dawn]} loadPrintEntries={async () => [evening]} />)
+  fireEvent.click(screen.getByRole('button', { name: '印刷' }))
+  await waitFor(() => expect(paper).toContain('夜の予約'))
+  expect(paper).toContain('前夜の予約')
+  expect(paper).toContain('明け方の予約')
+})
+
 describe('盤の横移動', () => {
   it('夜通しで狭くなる時だけ、前後の時間へ動かす操作を出す', () => {
     setWidth(700)
@@ -80,6 +92,17 @@ describe('盤の横移動', () => {
     scroll.mockClear()
     fireEvent.click(screen.getByRole('button', { name: '後の時間' }))
     expect(scroll).toHaveBeenCalledTimes(1)
+  })
+  it('前の日の盤を開いたまま0時を過ぎても、［今の時刻へ］で今に戻れる', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${NEXT}T00:30:00+09:00`))
+    setWidth(700)
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollTo').mockImplementation(() => {})
+    render(<ReservationBoard {...base} entries={[entry('朝の予約', at(DAY, '09:00'), at(DAY, '10:00')), evening]} nextDayEntries={[dawn]} />)
+    scroll.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: '今の時刻へ' }))
+    // 始まりは9時、見せるのは90分前の23時。88px×14時間。
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ left: 1232 }))
   })
   it('幅が足りる夜だけの盤は、横に動かさない', () => {
     setWidth(900)

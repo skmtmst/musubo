@@ -838,5 +838,52 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
       fireEvent.click(dawn)
       expect((await screen.findByRole('dialog')).textContent).toContain('佐藤 花子')
     })
+
+    const overnight = () => restaurantCalls.openingHours.mockResolvedValue({ data: { hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '05:00' }] })) } })
+
+    it('翌日の予約だけが検索に当たる時も、その予約を盤に残す', async () => {
+      overnight()
+      render(<StyleDashboard style="restaurant" />)
+      await screen.findByRole('button', { name: /佐藤 花子 3名 翌0:30/ })
+      const box = within(screen.getByRole('region', { name: /の時間×卓$/ })).getByRole('searchbox')
+      fireEvent.change(box, { target: { value: '佐藤' } })
+      await waitFor(() => expect(screen.queryByRole('button', { name: /山田 太郎/ })).toBeNull())
+      expect(screen.getByRole('button', { name: /佐藤 花子 3名 翌0:30/ })).toBeTruthy()
+      fireEvent.change(box, { target: { value: 'いない人' } })
+      expect(await screen.findByText('条件に合うものがありません')).toBeTruthy()
+    })
+
+    it('翌日の予約が停止中の卓にあっても、その卓の行を出す', async () => {
+      overnight()
+      const target = storeState.snapshot!
+      storeState.snapshot = { ...target, tables: target.tables.map((table) => (table.id === 't2' ? { ...table, is_active: 0 } : table)) }
+      render(<StyleDashboard style="restaurant" />)
+      expect(await screen.findByRole('button', { name: /佐藤 花子 3名 翌0:30/ })).toBeTruthy()
+    })
+
+    it('翌日の予約が読めない時は、当日の盤を残したまま知らせて読み直せる', async () => {
+      overnight()
+      let down = true
+      restaurantCalls.reservationsDay.mockImplementation(async (_account: string, _store: string, date: string) => {
+        if (date !== fixedToday && down) throw new Error('通信エラー')
+        return { data: { reservations: [sampleReservation(date, date === fixedToday ? {} : { id: 'dawn', customer_name: '佐藤 花子', starts_at: `${date}T00:30:00+09:00`, ends_at: `${date}T02:00:00+09:00` })] } }
+      })
+      render(<StyleDashboard style="restaurant" />)
+      expect(await screen.findByText('最新の予約を読み込めませんでした。')).toBeTruthy()
+      expect(screen.getByRole('button', { name: /山田 太郎 2名 18:00/ })).toBeTruthy()
+      down = false
+      fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+      expect(await screen.findByRole('button', { name: /佐藤 花子/ })).toBeTruthy()
+      await waitFor(() => expect(screen.queryByText('最新の予約を読み込めませんでした。')).toBeNull())
+    })
+
+    it('別の日の盤を見て頭の［予約を入れる］を押すと、その日の日付で窓が開く', async () => {
+      render(<StyleDashboard style="restaurant" />)
+      await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })
+      fireEvent.click(screen.getByRole('button', { name: '次の日' }))
+      await screen.findByText('1組・3名')
+      fireEvent.click(screen.getAllByRole('button', { name: '予約を入れる' })[0])
+      expect((await screen.findByRole('dialog')).textContent).toContain('10月11日')
+    })
   })
 })

@@ -141,7 +141,8 @@ export function RestaurantTimeTableBoard({
   const dayRows = useMemo(() => (hasFreshRows && dayState ? dayState.rows : previousRows ?? []), [hasFreshRows, dayState, previousRows])
 
   /* 0時をまたぐ日だけ読む、翌日の明け方までの予約。押した時の詳細・来店の操作も当日と同じに扱う。 */
-  const nightRows = useOvernightRows({ accountId, storeId, date, rows: dayRows, refreshKey: dayState })
+  const night = useOvernightRows({ accountId, storeId, date, rows: dayRows, refreshKey: dayState })
+  const nightRows = night.rows
   const findRow = (id: string) => dayRows.find((r) => r.id === id) ?? nightRows.find((r) => r.id === id)
 
   const liveRows = useMemo(
@@ -182,18 +183,25 @@ export function RestaurantTimeTableBoard({
     [allEntries, matchedTableIds],
   )
 
+  const nightEntries = useMemo(() => overnightEntries(nightRows, date), [nightRows, date])
   const nextDayEntries = useMemo(
-    () => overnightEntries(nightRows, date).filter((entry) => {
+    () => nightEntries.filter((entry) => {
       if (matchedTableIds && !entry.resourceIds.some((id) => matchedTableIds.has(id))) return false
       return !queryText || [entry.customerName, entry.courseName, entry.currentAllergy, entry.note].some((field) => (field ?? '').includes(queryText))
     }),
-    [nightRows, date, matchedTableIds, queryText],
+    [nightEntries, matchedTableIds, queryText],
   )
 
   const allColumns = useMemo(() => {
-    const used = new Set(allEntries.flatMap((item) => item.resourceIds))
+    const used = new Set([...allEntries, ...nightEntries].flatMap((item) => item.resourceIds))
     return tables.filter((table) => table.is_active || used.has(table.id)).sort(compareRestaurantTables)
-  }, [tables, allEntries])
+  }, [tables, allEntries, nightEntries])
+
+  /* 紙は絞り込みに関係なく、前の夜から続く予約と翌日の明け方の予約も全件を載せる。 */
+  const printAroundEntries = useMemo(() => {
+    const start = Date.parse(`${date}T00:00:00+09:00`)
+    return [...liveRows.filter((row) => Date.parse(row.starts_at) < start).map((row) => seatBoardEntry(row as unknown as Record<string, unknown>)), ...nightEntries]
+  }, [liveRows, nightEntries, date])
 
   const columns = useMemo(
     () => (matchedTableIds ? allColumns.filter((table) => matchedTableIds.has(table.id)) : allColumns),
@@ -277,6 +285,7 @@ export function RestaurantTimeTableBoard({
     }
   }
 
+  const noMatch = Boolean(queryText) && entries.length === 0 && nextDayEntries.length === 0 && liveRows.length + nightEntries.length > 0
   /* 読み込み中と失敗でも日にちの操作は残し、盤の中身だけを替える。 */
   const pendingBody = hasCurrentRows ? null : currentError !== null ? (
     <ListState kind="error" title="予約を読み込めませんでした" error={currentError} onRetry={() => setRetryCount((n) => n + 1)} />
@@ -297,6 +306,7 @@ export function RestaurantTimeTableBoard({
           dates={[date]}
           entries={entries}
           nextDayEntries={nextDayEntries}
+          printAroundEntries={printAroundEntries}
           resourceNames={Object.fromEntries(
             columns.map((t) => [t.id, t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]),
           )}
@@ -321,8 +331,8 @@ export function RestaurantTimeTableBoard({
             <BoardSearch value={search} onChange={onSearch} placeholder={searchPlaceholder} />
           }
           notice={
-            pendingBody ? null : currentError !== null ? (
-              <Notice tone="danger" action={<Button size="compact" onClick={() => setRetryCount((n) => n + 1)}>もう一度読み込む</Button>}>
+            pendingBody ? null : currentError !== null || night.failed ? (
+              <Notice tone="danger" action={<Button size="compact" onClick={() => { setRetryCount((n) => n + 1); night.retry() }}>もう一度読み込む</Button>}>
                 最新の予約を読み込めませんでした。
               </Notice>
             ) : hiddenTables.length > 0 ? (
@@ -330,9 +340,9 @@ export function RestaurantTimeTableBoard({
             ) : null
           }
           renderBody={
-            pendingBody ? () => pendingBody : columns.length === 0 || (Boolean(queryText) && entries.length === 0 && liveRows.length > 0)
+            pendingBody ? () => pendingBody : columns.length === 0 || noMatch
               ? (boardBody) =>
-                  Boolean(queryText) && entries.length === 0 && liveRows.length > 0 ? (
+                  noMatch ? (
                     <ListState kind="empty" emptyPreset="filtered" action={<Button onClick={() => onSearch('')}>検索を外す</Button>} />
                   ) : (
                     <>

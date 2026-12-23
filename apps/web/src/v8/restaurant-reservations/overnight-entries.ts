@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { seatBoardEntry, type ReservationBoardEntry, type RestaurantOpeningHours } from '@line-crm/shared'
 import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
 import { INACTIVE_STATUSES } from '@/v8/restaurant/reservations/public/format/index'
@@ -31,33 +31,43 @@ export function overnightEntries(rows: readonly RestaurantReservation[], date: s
 
 const NONE: RestaurantReservation[] = []
 
+/** 翌日の予約と、最後の読み込みに失敗したか。失敗した時も、先に読めた分は残す。 */
+export type OvernightRows = { rows: RestaurantReservation[]; failed: boolean; retry: () => void }
+
 /**
  * 営業が0時をまたぐ日だけ、翌日の予約を読む。またがない店・分からない店は読まず、空を返す。
  * refreshKey は当日の予約を読み直すたびに変わる値。翌日の分も同じ間隔で新しくする。
  */
 export function useOvernightRows({ accountId, storeId, date, rows, refreshKey }: {
   accountId: string; storeId: string; date: string; rows: readonly RestaurantReservation[]; refreshKey: unknown
-}): RestaurantReservation[] {
+}): OvernightRows {
   const scope = JSON.stringify([accountId, storeId, date])
   const [hours, setHours] = useState<{ scope: string; past: boolean } | null>(null)
+  const [failure, setFailure] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt((count) => count + 1), [])
   const [next, setNext] = useState<{ scope: string; rows: RestaurantReservation[] } | null>(null)
   useEffect(() => {
-    if (!accountId || !storeId || !date) return
+    // 読めるまでは、当日の予約を読み直すたびに営業時間も読み直す。
+    if (!accountId || !storeId || !date || hours?.scope === scope) return
     let current = true
     restaurantTestApi.openingHours(accountId, storeId, date)
       .then((res) => { if (current) setHours({ scope, past: opensPastMidnight(res?.data?.hours, date) }) })
       .catch(() => { /* 営業時間が読めない時は、0時をまたぐ予約の有無だけで決める */ })
     return () => { current = false }
-  }, [accountId, storeId, date, scope])
+  }, [accountId, storeId, date, scope, hours, refreshKey])
   const crossing = useMemo(() => hasBookingPastMidnight(rows, date), [rows, date])
   const past = (hours?.scope === scope && hours.past) || crossing
   useEffect(() => {
     if (!past || !accountId || !storeId) return
     let current = true
     restaurantTestApi.reservationsDay(accountId, storeId, nextDate(date))
-      .then((res) => { if (current && Array.isArray(res?.data?.reservations)) setNext({ scope, rows: res.data.reservations }) })
-      .catch(() => { /* 当日の盤は出したままにする。次の読み直しでまた読む */ })
+      .then((res) => {
+        if (!Array.isArray(res?.data?.reservations)) throw new Error('読み込めませんでした')
+        if (current) { setNext({ scope, rows: res.data.reservations }); setFailure('') }
+      })
+      .catch(() => { if (current) setFailure(scope) /* 当日の盤は出したまま、呼び出し側が知らせる */ })
     return () => { current = false }
-  }, [past, accountId, storeId, date, scope, refreshKey])
-  return past && next?.scope === scope ? next.rows : NONE
+  }, [past, accountId, storeId, date, scope, refreshKey, attempt])
+  return { rows: past && next?.scope === scope ? next.rows : NONE, failed: past && failure === scope, retry }
 }

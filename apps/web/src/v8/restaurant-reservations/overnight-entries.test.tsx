@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RestaurantReservation } from '@/lib/restaurant-test-api'
 
@@ -45,12 +45,12 @@ describe('翌日の予約の読み方', () => {
     calls.openingHours.mockResolvedValue(hours('17:00', '05:00'))
     calls.reservationsDay.mockResolvedValue({ data: { reservations: [row('0時', '2026-11-01T00:30', '2026-11-01T02:00')] } })
     const { result, rerender } = renderHook((value) => useOvernightRows(value), { initialProps: props })
-    await waitFor(() => expect(result.current.map((item) => item.id)).toEqual(['0時']))
+    await waitFor(() => expect(result.current.rows.map((item) => item.id)).toEqual(['0時']))
     expect(calls.reservationsDay).toHaveBeenCalledWith('a', 's', '2026-11-01')
     rerender({ ...props, refreshKey: 2 })
     await waitFor(() => expect(calls.reservationsDay).toHaveBeenCalledTimes(2))
     rerender({ ...props, date: '2026-11-05' })
-    expect(result.current).toEqual([])
+    expect(result.current.rows).toEqual([])
   })
   it('0時までに閉まる店では翌日を読まない', async () => {
     calls.openingHours.mockResolvedValue(hours('17:00', '23:00'))
@@ -58,20 +58,33 @@ describe('翌日の予約の読み方', () => {
     await waitFor(() => expect(calls.openingHours).toHaveBeenCalled())
     await Promise.resolve()
     expect(calls.reservationsDay).not.toHaveBeenCalled()
-    expect(result.current).toEqual([])
+    expect(result.current.rows).toEqual([])
   })
   it('営業時間が読めなくても、0時をまたぐ予約があれば翌日を読む', async () => {
     calls.openingHours.mockRejectedValue(new Error('x'))
     calls.reservationsDay.mockResolvedValue({ data: { reservations: [row('0時', '2026-11-01T00:30', '2026-11-01T02:00')] } })
     const rows = [row('夜', '2026-10-31T23:00', '2026-11-01T01:00')]
     const { result } = renderHook(() => useOvernightRows({ ...props, rows }))
-    await waitFor(() => expect(result.current).toHaveLength(1))
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
   })
-  it('翌日が読めない時は何も足さず、当日の盤を止めない', async () => {
+  it('翌日が読めない時は失敗を伝え、読み直して出せる', async () => {
     calls.openingHours.mockResolvedValue(hours('17:00', '05:00'))
-    calls.reservationsDay.mockRejectedValue(new Error('x'))
+    calls.reservationsDay.mockRejectedValueOnce(new Error('x')).mockResolvedValue({ data: { reservations: [row('0時', '2026-11-01T00:30', '2026-11-01T02:00')] } })
     const { result } = renderHook(() => useOvernightRows(props))
-    await waitFor(() => expect(calls.reservationsDay).toHaveBeenCalled())
-    expect(result.current).toEqual([])
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    expect(result.current.rows).toEqual([])
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
+    expect(result.current.failed).toBe(false)
+  })
+  it('営業時間は、読めるまで当日の読み直しに合わせて読み直す', async () => {
+    calls.openingHours.mockRejectedValueOnce(new Error('x')).mockResolvedValue(hours('17:00', '05:00'))
+    calls.reservationsDay.mockResolvedValue({ data: { reservations: [row('0時', '2026-11-01T00:30', '2026-11-01T02:00')] } })
+    const { result, rerender } = renderHook((value) => useOvernightRows(value), { initialProps: props })
+    await waitFor(() => expect(calls.openingHours).toHaveBeenCalledTimes(1))
+    rerender({ ...props, refreshKey: 2 })
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
+    rerender({ ...props, refreshKey: 3 })
+    expect(calls.openingHours).toHaveBeenCalledTimes(2)
   })
 })
