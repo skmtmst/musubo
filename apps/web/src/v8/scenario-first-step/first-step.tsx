@@ -127,6 +127,7 @@ export default function ScenarioFirstStepV8() {
   /** 復元元の1通目。テンプレ一覧が読めていないときの内容保持に使う。 */
   const [restoredStep, setRestoredStep] = useState<ScenarioStep | null>(null)
   const [tags, setTags] = useState<Tag[]>([])
+  const [tagsStatus, setTagsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [body, setBody] = useState('')
   /** 差し込みをカーソルの位置に入れるために、入力欄そのものを持つ。 */
   const bodyRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement>(null)
@@ -228,10 +229,11 @@ export default function ScenarioFirstStepV8() {
         setScenario(res.data)
         // 対象タグ・テンプレートの候補はこのシナリオのアカウントだけ（R23横展開）。
         const candidateAccountId = res.data.lineAccountId ?? undefined
+        setTagsStatus('loading')
         void scenarioReferenceData.tags(candidateAccountId).then((tagRes) => {
           if (seq !== loadSeq.current) return
-          if (tagRes.success) setTags(tagRes.data)
-        })
+          if (tagRes.success) { setTags(tagRes.data); setTagsStatus('ready') } else setTagsStatus('error')
+        }, () => { if (seq === loadSeq.current) setTagsStatus('error') })
         void scenarioReferenceData.templates(candidateAccountId).then((tplRes) => {
           if (seq !== loadSeq.current) return
           if (tplRes.success) setTemplates(tplRes.data as unknown as Template[])
@@ -705,6 +707,7 @@ export default function ScenarioFirstStepV8() {
               onChange={(value) => { setTargetTagId(value); setTargetError('') }}
               error={targetError || undefined}
               aria-label="絞り込みに使うタグ"
+              candidatesStatus={tagsStatus}
               options={[{ value: '', label: '選んでください' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]}
             /></SaveErrorField>
           </div>
