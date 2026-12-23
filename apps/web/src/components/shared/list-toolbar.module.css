@@ -280,6 +280,8 @@ html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-widt
   :root .slots[data-toolbar-single-row] .rowBreak { display: none; }
   :root .slots[data-toolbar-single-row] .slotTool[data-toolbar-role='search'] { flex: 0 1 240px; min-width: 120px; }
   :root .slots[data-toolbar-single-row] .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: center; }
+  /* 右端の組がいちばん後ろの道具なら、検索が縮んでも右端に寄せる。 */
+  :root .slots[data-toolbar-single-row] .slotTool:last-child:has(> [data-toolbar-end]) { margin-left: auto; }
   :root .slots[data-toolbar-single-row] .slotsRow { display: contents; }
 }
 

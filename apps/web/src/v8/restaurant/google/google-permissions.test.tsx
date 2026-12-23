@@ -9,7 +9,7 @@ import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { rememberStaffIdentity, readStaffIdentity } from '@/lib/staff-identity-state'
 import { useGooglePermission } from './use-google-permission'
 import type { GoogleConnectionData, GoogleProfileData } from '@/lib/restaurant-google-api'
-import { PostsBoard, PostEditor, PostConfirm } from './posts'
+import { PostCreateButton, PostsBoard, PostEditor, PostConfirm } from './posts'
 import { ReviewsBoard } from './reviews'
 import ProfileBoard from './profile'
 import SettingsBoard from './settings'
@@ -78,7 +78,7 @@ afterEach(() => { cleanup(); forgetSessionSnapshot() })
 describe.each(['viewer', null])('Googleの閲覧状態 %s', current => {
   it('投稿の作成は止め、行メニューの読む操作は残す', async () => {
     role(current); const go = vi.fn()
-    render(<PostsBoard accountId="a" go={go} />)
+    render(<><PostCreateButton go={go} /><PostsBoard accountId="a" go={go} /></>)
     await screen.findByText('合成の投稿')
     locked('投稿を作る', current)
     locked('今すぐ取り込む', current)
@@ -149,7 +149,7 @@ describe.each(['viewer', null])('Googleの閲覧状態 %s', current => {
   })
 })
 it('オーナーは作成と行操作、設定の確認を開けるが、確認前には解除しない', async () => {
-  const go = vi.fn(); const view = render(<PostsBoard accountId="a" go={go} />)
+  const go = vi.fn(); const view = render(<><PostCreateButton go={go} /><PostsBoard accountId="a" go={go} /></>)
   fireEvent.click(await screen.findByRole('button', { name: '投稿を作る' }))
   expect(go).toHaveBeenCalledWith({ tab: 'posts', view: 'new', kind: 'standard' })
   fireEvent.click(await screen.findByRole('button', { name: '投稿「合成の投稿」の操作' }))

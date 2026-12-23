@@ -135,7 +135,7 @@ test('役割と権限では名前と役割を分けて一度ずつ表示し、�
   expect(row.querySelector('button[aria-label="架空 花子の操作"]')).toBeTruthy()
 })
 
-test('ユーザーの検索・状態・招待は共通の1行にまとめる', async () => {
+test('ユーザーの検索・状態は共通の1行にまとめ、招待は見出しの右に置く', async () => {
   net.users.mockResolvedValue({ success: true, data: { items: [user(1)], pagination: { total: 1, limit: 200, offset: 0 }, summary: { active: 1, suspended: 0, mfaEnabled: 0, invited: 0 } } })
   const { container } = render(<StaffV8 />)
   await screen.findByRole('table', { name: 'ユーザーの一覧' })
@@ -143,7 +143,9 @@ test('ユーザーの検索・状態・招待は共通の1行にまとめる', a
   expect(toolbar).toBeTruthy()
   expect(toolbar.contains(screen.getByRole('searchbox', { name: '名前・メールで探す' }))).toBe(true)
   expect(toolbar.contains(screen.getByRole('button', { name: /^よく使う絞り込み/ }))).toBe(true)
-  expect(toolbar.contains(screen.getByRole('link', { name: /招待する/ }))).toBe(true)
+  const invite = screen.getByRole('link', { name: /招待する/ })
+  expect(toolbar.contains(invite)).toBe(false)
+  expect(screen.getByRole('heading', { level: 1 }).closest('[data-template-region="heading"]')!.contains(invite)).toBe(true)
 })
 
 

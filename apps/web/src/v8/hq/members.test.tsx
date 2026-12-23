@@ -129,6 +129,7 @@ describe('V8 統括のメンバーの窓', () => {
   })
 
   it('招待は担当者から始め、範囲の選択は無く全アカウントを付けて送る', async () => {
+    expect(document.querySelector('[data-template-region="heading"]')?.contains(buttonByText('招待する')!)).toBe(true)
     await act(async () => { buttonByText('招待する')!.click() })
     await flush()
     expect(dialogTitles()).toContain('権限者を招待')

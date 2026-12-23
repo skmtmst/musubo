@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/restaurant-test/google'
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn(), usePageCrumbs: vi.fn() }))
 vi.mock('@/lib/admin-version-cache', () => ({ loadAdminVersionDetail: async () => ({version:'1',deploy_env:'staging'}) }))
 vi.mock('@/lib/restaurant-google-api', () => ({ restaurantGoogleApi: { connection: fixture.connection } }))
-vi.mock('./posts', () => ({ PostsBoard: () => <div>投稿の見本</div>, PostEditor: () => null, PostConfirm: () => null }))
+vi.mock('./posts', () => ({ PostCreateButton: () => <button>投稿を作る</button>, PostsBoard: () => <div>投稿の見本</div>, PostEditor: () => null, PostConfirm: () => null }))
 vi.mock('./reviews', () => ({ ReviewsBoard: () => <div>口コミの見本</div>, ReviewDraft: () => null }))
 vi.mock('./performance', () => ({ default: () => <div>数値の見本</div> }))
 vi.mock('./profile', () => ({ default: () => <div>プロフィールの見本</div> }))
@@ -76,6 +76,13 @@ it.each([
   expect(group.firstElementChild).toBe(notices()[0])
   expect(group.lastElementChild?.textContent).toContain('検証環境です。予約サイトへは送りません')
   expect(header.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+it.each([['posts', true], ['reviews', false], ['performance', false], ['profile', false]] as const)('%s：「投稿を作る」は投稿の一覧を読めた後だけ、見出しの右に出す（%s）', async (tab, shown) => {
+  fixture.tab = tab; identity('owner'); render(<GoogleV8 />)
+  expect(screen.queryByRole('button', { name: '投稿を作る' })).toBeNull()
+  await act(async () => { resolve(data()) })
+  await waitFor(() => expect(Boolean(screen.queryByRole('button', { name: '投稿を作る' }))).toBe(shown))
+  if (shown) expect(document.querySelector('header[data-template-region="heading"]')!.contains(screen.getByRole('button', { name: '投稿を作る' }))).toBe(true)
 })
 it.each(['reviews', 'posts', 'performance', 'profile'])('閲覧のみの %s も標準の帯が1本だけ', async tab => {
   fixture.tab = tab; identity('viewer'); render(<GoogleV8 />)

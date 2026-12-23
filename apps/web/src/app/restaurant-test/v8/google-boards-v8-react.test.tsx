@@ -19,7 +19,7 @@ vi.mock('@/lib/restaurant-google-api', () => ({
 }))
 // Inspect the live URL-to-board mapping; child behavior has its own tests.
 vi.mock('@/v8/restaurant/google/reviews',()=>({ReviewDraft:()=> <div>現役の子画面</div>,ReviewsBoard:()=> <div>現役の子画面</div>}))
-vi.mock('@/v8/restaurant/google/posts',()=>({PostEditor:()=> <div>現役の子画面</div>,PostConfirm:()=> <div>現役の子画面</div>,PostsBoard:()=> <div>現役の子画面</div>}))
+vi.mock('@/v8/restaurant/google/posts',()=>({PostCreateButton:()=>null,PostEditor:()=> <div>現役の子画面</div>,PostConfirm:()=> <div>現役の子画面</div>,PostsBoard:()=> <div>現役の子画面</div>}))
 vi.mock('@/v8/restaurant/google/performance',()=>({default:()=> <div>現役の子画面</div>}))
 vi.mock('@/v8/restaurant/google/hours',()=>({default:()=> <div data-design-node="tYbl8">現役の子画面</div>}))
 vi.mock('@/v8/restaurant/google/profile',()=>({default:()=> <div>現役の子画面</div>}))

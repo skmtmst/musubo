@@ -161,6 +161,7 @@ describe('閲覧のみには隠さず押せない形＋理由で出す', () => {
     await act(async () => { root.render(<OpsMembersV8 />) })
     await settle()
     expect(buttons('招待する')).toHaveLength(1)
+    expect(document.querySelector('[data-template-region="heading"]')?.contains(buttons('招待する')[0])).toBe(true)
     const menu = document.querySelector<HTMLButtonElement>('button[aria-label="見本 次郎のその他操作"]')!
     expect(menu).not.toBeNull()
     act(() => menu.click())
