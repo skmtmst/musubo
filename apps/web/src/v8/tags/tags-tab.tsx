@@ -44,6 +44,7 @@ import { withViewTransition } from '@/components/shared/view-transition';
 import { notifyToast } from '@/components/shared/toast';
 import { japaneseDetailOf } from '@/components/shared/api-error-message';
 import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
+import { describeFolderFailure } from '@/components/shared/folder-failure';
 import { useStaffRole } from '@/lib/staff-role';
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
@@ -463,11 +464,30 @@ export default function TagsTab({
     }
   }
 
-  /* フォルダの並び順。押した瞬間に並び替え、裏で保存。失敗は戻して「もう一度」。 */
+  /* フォルダの並びだけを読み直す。読めなければ null（今の並びはそのまま）。 */
+  const reloadGroups = async (requestAccount: typeof accountId): Promise<TagGroup[] | null> => {
+    try {
+      const res = await api.tagGroups.list(requestAccount)
+      if (requestAccount !== currentAccount.current || !res.success || !Array.isArray(res.data)) return null
+      setGroups(res.data)
+      return res.data
+    } catch {
+      return null
+    }
+  }
+
+  /*
+   * フォルダの並び順。押した瞬間に並び替え、隣との入れ替えを1回の要求で保存する（片方だけ保存されない）。
+   * 保存中の連打は送らない。失敗したら元の並びへ戻して読み直し、理由に合った案内を出す。
+   * 保存できても、ほかの人が先に並べ替えていれば、読み直した並びを見せて知らせる。
+   */
+  const reorderLock = useRef(false)
   const moveGroupOrder = async (group: TagGroup, direction: -1 | 1) => {
     const index = groups.findIndex((item) => item.id === group.id)
     const other = groups[index + direction]
-    if (!other || folderBusy) return
+    if (index < 0 || !other || folderBusy || reorderLock.current) return
+    reorderLock.current = true
+    const requestAccount = accountId
     const previous = groups
     const next = [...groups]
     next[index] = other
@@ -476,27 +496,36 @@ export default function TagsTab({
     setFolderBusy(true)
     setFolderError('')
     try {
-      const [currentResult, otherResult] = await Promise.all([
-        api.tagGroups.update(group.id, { sortOrder: index + direction, accountId: group.accountId }),
-        api.tagGroups.update(other.id, { sortOrder: index, accountId: other.accountId }),
-      ])
-      if (!currentResult.success) throw new Error(currentResult.error)
-      if (!otherResult.success) throw new Error(otherResult.error)
-      void load()
+      const result = await api.tagGroups.swapOrder(group.id, other.id, group.accountId)
+      if (!result.success) throw new Error(result.error)
+      const latest = await reloadGroups(requestAccount)
+      if (latest && latest.map((item) => item.id).join('\n') !== next.map((item) => item.id).join('\n')) {
+        notifyToast('ほかの人もフォルダを並べ替えていたため、最新の並びを表示しました。', { tone: 'info' })
+      }
     } catch (reason) {
+      if (requestAccount !== currentAccount.current) return
       const fieldFailure = saveErrors.capture(reason)
-      setGroups(previous);
-      const message = describeApiFailureForRole(reason, '保存', staffRoleRef.current, 'store')
+      setGroups(previous)
+      const failure = describeFolderFailure(reason, 'reorder')
+      const message = failure.kind === 'forbidden'
+        ? describeApiFailureForRole(reason, '保存', staffRoleRef.current, 'store')
+        : failure.message
       { if (!fieldFailure) setFolderError(message) }
-      notifyToast(message, {
+      await reloadGroups(requestAccount)
+      // 食い違い・消えたフォルダは、読み直した並びを見てから選び直してもらう。
+      const retryable = failure.kind === 'network' || failure.kind === 'unknown'
+      notifyToast(message, retryable ? {
         tone: 'error',
         actionLabel: 'もう一度',
-        onAction: () => { void moveGroupOrder(group, direction) },
-      })
+        onAction: () => { void moveGroupOrderRef.current(group, direction) },
+      } : { tone: 'error' })
     } finally {
+      reorderLock.current = false
       setFolderBusy(false)
     }
   }
+  const moveGroupOrderRef = useRef(moveGroupOrder)
+  moveGroupOrderRef.current = moveGroupOrder
 
   const removeGroup = async () => {
     if (!deletingGroup || folderBusy || !renderedDeleteTicket || renderedDeleteTicket !== deleteTicket.current || deleteLock.current || accountId !== currentAccount.current) return
