@@ -16,6 +16,16 @@ export interface FolderFailure {
   nameError?: string
 }
 
+/** Worker が「同じ名前のフォルダがある」ときに返す符号。口ごとに名前が違うので全部ここに集める。 */
+const NAME_CONFLICT_CODES = new Set(['FOLDER_NAME_CONFLICT', 'DUPLICATE_FOLDER_NAME', 'FOLDER_NAME_TAKEN', 'DUPLICATE_NAME', 'NAME_CONFLICT'])
+
+/** 409 で名前の欄に理由が付いていれば、符号が新しくても同じ名前の失敗として扱う。 */
+function hasNameFieldError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const fields = (err as { fields?: unknown }).fields
+  return Boolean(fields && typeof fields === 'object' && typeof (fields as Record<string, unknown>).name === 'string')
+}
+
 function statusAndCode(err: unknown): { status?: number; code?: string } {
   if (!err || typeof err !== 'object') return {}
   const value = err as { status?: unknown; code?: unknown; cause?: unknown }
@@ -68,7 +78,7 @@ export function describeFolderFailure(err: unknown, action: 'save' | 'delete' | 
   if (code === 'VERSION_CONFLICT' || (status === 409 && code === undefined && action === 'delete')) {
     return { kind: 'conflict', message: `ほかの人が先にこのフォルダを変更しました。最新の内容を確かめてから、${words.retry}。${kept}` }
   }
-  if (code === 'FOLDER_NAME_CONFLICT' || code === 'DUPLICATE_NAME' || code === 'NAME_CONFLICT' || (status === 409 && action === 'save' && code === undefined)) {
+  if ((code !== undefined && NAME_CONFLICT_CODES.has(code.toUpperCase())) || (status === 409 && action === 'save' && (code === undefined || hasNameFieldError(err)))) {
     const message = '同じ名前のフォルダがあります。別の名前にしてください。'
     return { kind: 'name', message, nameError: message }
   }

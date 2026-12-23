@@ -40,6 +40,17 @@ describe('フォルダの失敗の言葉', () => {
     expect(describeFolderFailure(new ApiError(429, 'x'), 'delete').message).toBe('短い時間に操作が集中しました。少し待ってから、もう一度削除してください。')
   })
 
+  it.each(['FOLDER_NAME_CONFLICT', 'DUPLICATE_FOLDER_NAME', 'FOLDER_NAME_TAKEN', 'DUPLICATE_NAME', 'NAME_CONFLICT', 'name_conflict'])('Worker の同じ名前の符号 %s は名前の欄に出し、内部の符号を見せない', (code) => {
+    const failure = describeFolderFailure(new ApiError(409, '同じ名前のフォルダがあります', code))
+    expect(failure).toEqual({ kind: 'name', message: '同じ名前のフォルダがあります。別の名前にしてください。', nameError: '同じ名前のフォルダがあります。別の名前にしてください。' })
+  })
+
+  it('符号が新しくても、409 で名前の欄の理由が付いていれば同じ名前として扱う', () => {
+    const failure = describeFolderFailure(new ApiError(409, 'x', 'SOMETHING_NEW', undefined, undefined, undefined, { name: '同じ名前のフォルダがあります' }))
+    expect(failure.kind).toBe('name')
+    expect(failure.message).not.toContain('SOMETHING_NEW')
+  })
+
   it('読めない理由は状態番号・符号・追跡番号を添え、時間をおいてやり直すか管理者に伝える', () => {
     expect(describeFolderFailure(new ApiError(500, 'x', 'UNAVAILABLE')).message).toBe('フォルダを保存できませんでした（状態 500・UNAVAILABLE）。時間をおいて、もう一度保存してください。入力した内容はそのまま残っています。続くときは管理者に知らせてください。')
     expect(describeFolderFailure(new ApiError(500, 'x', undefined, undefined, 'inc-123'), 'delete').message).toBe('フォルダを削除できませんでした（状態 500）。時間をおいて、もう一度削除してください。続くときは、追跡番号 inc-123 を管理者に伝えてください。')
@@ -53,7 +64,7 @@ describe('フォルダの窓の知らせの置き方', () => {
     document.body.appendChild(host)
     const root = createRoot(host)
     await act(async () => {
-      root.render(<FolderEditorDialog open title="フォルダを直す" name="テスト" onNameChange={() => {}} color={null} onColorChange={() => {}}
+      root.render(<FolderEditorDialog nameError={undefined} open title="フォルダを直す" name="テスト" onNameChange={() => {}} color={null} onColorChange={() => {}}
         error="フォルダを保存できませんでした。（状態 500）" confirmLabel="保存する" cancelLabel="やめる" onCancel={() => {}} onConfirm={() => {}} />)
     })
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement

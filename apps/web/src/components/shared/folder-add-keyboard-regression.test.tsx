@@ -9,7 +9,7 @@ import FolderAddDialog from './folder-add-dialog'
 beforeEach(() => { vi.resetAllMocks(); document.documentElement.dataset.theme = 'v8' })
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 function host(onClose = vi.fn()) {
-  render(<FolderAddDialog kind="template" accountId="a-1" onClose={onClose} onAdded={() => {}} />)
+  render(<FolderAddDialog onReload={() => {}} kind="template" accountId="a-1" onClose={onClose} onAdded={() => {}} />)
   return onClose
 }
 it.each([{ isComposing: true }, { keyCode: 229 }])('WEB-C08: 名前と常設の色を保ち、IME %j のEnterは追加しない', (ime) => {
@@ -48,8 +48,10 @@ it('WEB-C08: Tabを窓の中で循環、Escで閉じ、保存中はEsc・背景�
   fireEvent.mouseDown(screen.getByRole('presentation'))
   expect(close).not.toHaveBeenCalled()
   expect((input as HTMLInputElement).disabled).toBe(true)
-  await act(async () => { finish({ success: false, error: '通信が切れました' }) })
-  expect(screen.getByRole('alert').textContent).toContain('通信')
+  await act(async () => { finish({ success: false, error: 'internal: connection reset' }) })
+  // 成功でない応答の生の文は出さず、理由と次にすることの文にする。
+  expect(screen.getByRole('alert').textContent).toContain('フォルダを保存できませんでした。時間をおいて、もう一度保存してください。')
+  expect(screen.getByRole('alert').textContent).not.toContain('internal')
   fireEvent.keyDown(input, { key: 'Escape' })
   expect(close).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
