@@ -19,7 +19,7 @@ export function useSlugCheck(routeId: string, slug: string, savedSlug: string): 
     const timer = window.setTimeout(() => {
       void api.entryRoutes.slugAvailability(slug, routeId).then((response) => {
         if (cancelled || !response.success || typeof response.data?.available !== 'boolean') return
-        // 空いたと分かった時は、同じ末尾に残っている前の理由も消す。
+        // 使えると分かった末尾には、理由を残さない。
         setResult({ slug, message: response.data.available ? '' : response.data.reason === 'format' ? ROUTE_SLUG_FORMAT_MESSAGE : ROUTE_SLUG_TAKEN_MESSAGE })
       }).catch(() => {})
     }, WAIT_MS)
