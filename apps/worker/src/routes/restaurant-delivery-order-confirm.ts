@@ -6,7 +6,7 @@ import { canTransitionOrder, nowSec, safeDeliveryError, type DeliveryAction, typ
 import { acquireOrderMutationLease, releaseOrderMutationLease } from '../features/uber-delivery/order-dispatch-retry.js';
 import { fail } from './restaurant-google.js';
 import { ORDER_STATUS_LABELS, deliveryStore, dispatchFailure, isoOrNull, orderFor } from './restaurant-delivery-common.js';
-import { advanceOrderStatement, pendingIsInProgress, pendingOrderDispatch, usesOrderSendOnce } from './restaurant-delivery-order-send.js';
+import { advanceOrderStatement, pendingIsInProgress, pendingOrderDispatch, settleMarkStatement, usesOrderSendOnce } from './restaurant-delivery-order-send.js';
 import type { DeliveryOrderRow } from './restaurant-delivery-types.js';
 
 /** 操作ごとの行き先。送信の印に残した操作から、確かめた後の注文の状態を決める。 */
@@ -18,7 +18,6 @@ const ACTION_TARGETS: Partial<Record<DeliveryAction, { to: DeliveryOrderStatus; 
   cancel: { to: 'canceled', timeColumn: 'canceled_at' },
 };
 const CANCEL_REASON_CODES = new Set(['out_of_stock', 'store_busy', 'equipment_trouble', 'customer_request', 'other']);
-type ConfirmBody = { expectedVersion?: unknown; outcome?: unknown; reason_code?: unknown };
 
 /**
  * 送信結果を確認できない注文を、人が相手の画面で確かめた結果で動かす（外へは送らない）。
@@ -26,12 +25,13 @@ type ConfirmBody = { expectedVersion?: unknown; outcome?: unknown; reason_code?:
  * - applied（受け付けられていた）：注文を、その操作の後の状態へ進める
  * - not_applied（受け付けられていなかった）：送信の印を閉じ、注文の版を1つ進めて、もう一度押せるようにする
  *   （Uber は送信の予約を注文の版ごとに1つしか作らないので、版を進めないと押し直せない。ほかも同じにそろえる）
- * 送っている途中・版が違う・相手から取り消しが届いた注文は動かさない。
+ * 送っている途中（出前館・ロケットナウは印から60秒以内、Uber は注文ごとの鍵が生きている間）と、版が違う注文は動かさない。
  */
 export async function confirmOrderResult(c: Context<Env>) {
   const store = await deliveryStore(c);
   if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
-  const body = await c.req.json<ConfirmBody>().catch(() => ({} as ConfirmBody));
+  const body = await c.req.json<{ expectedVersion?: unknown; outcome?: unknown; reason_code?: unknown }>()
+    .catch(() => ({} as { expectedVersion?: unknown; outcome?: unknown; reason_code?: unknown }));
   if (!Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 1) return fail(c, 400, '注文の版を確認してください');
   if (body.outcome !== 'applied' && body.outcome !== 'not_applied') {
     return fail(c, 400, '相手の画面で確かめた結果を選んでください', { code: 'OUTCOME_REQUIRED' });
@@ -39,6 +39,7 @@ export async function confirmOrderResult(c: Context<Env>) {
   const orderId = c.req.param('id');
   const order = orderId ? await orderFor(c, store, orderId) : null;
   if (!order) return fail(c, 404, 'この注文は見つかりません');
+  const target = { id: order.id, kind: 'rt_delivery_order' };
   if (body.expectedVersion !== order.version) {
     return fail(c, 409, '注文が変わりました。画面を開き直してください', { code: 'STALE_ORDER', order: { id: order.id, status: order.status, version: order.version } });
   }
@@ -51,67 +52,93 @@ export async function confirmOrderResult(c: Context<Env>) {
   const lease = uber ? await acquireOrderMutationLease(db, order.external_order_id, now).catch(() => null) : null;
   if (uber && !lease) return dispatchFailure(c, { ok: false, error: safeDeliveryError('delivery_order_in_progress'), nextAttemptAt: null });
   try {
-    return await record(c, db, store.id, order, body, now);
+    return await record(c, db, store, order, target, body, now);
   } finally {
     if (lease) await releaseOrderMutationLease(db, lease).catch(() => {});
   }
 }
 
-async function record(c: Context<Env>, db: D1Database, storeId: string, order: DeliveryOrderRow, body: ConfirmBody, now: number) {
-  const pending = await pendingOrderDispatch(db, storeId, order.id);
+async function record(
+  c: Context<Env>,
+  db: D1Database,
+  store: { id: string },
+  order: DeliveryOrderRow,
+  target: { id: string; kind: string },
+  body: { outcome?: unknown; reason_code?: unknown },
+  now: number,
+) {
+  const pending = await pendingOrderDispatch(db, store.id, order.id);
   if (!pending) return fail(c, 409, 'この注文に、確かめる送信はありません。画面を開き直してください', { code: 'NOTHING_TO_CONFIRM' });
   if (order.service !== 'ubereats' && pendingIsInProgress(pending, now)) {
     return dispatchFailure(c, { ok: false, error: safeDeliveryError('delivery_order_in_progress'), nextAttemptAt: null });
   }
-  const stale = () => fail(c, 409, 'ほかの端末がこの注文を進めました。画面を開き直してください', { code: 'STALE_ORDER' });
-  const done = (status: DeliveryOrderStatus) => {
-    auditLog(c, 'restaurant.delivery.order.confirm_result', { id: order.id, kind: 'rt_delivery_order' }, { result: 'success', lineAccountId: order.account_id });
-    return c.json({ success: true, order: { id: order.id, status, statusLabel: ORDER_STATUS_LABELS[status], version: order.version + 1, updatedAt: isoOrNull(now) } });
-  };
-  // 印は読んだ時のまま（同じ更新時刻）の時だけ書く。2人が同時に記録しても1人だけ通す。
-  const sameMark = `id = ? AND status = 'pending' AND updated_at = ?`;
+  const mark = { id: pending.id, version: pending.version };
+  const applied = body.outcome === 'applied';
+  const errorCode = applied ? 'delivery_confirmed_applied' : 'delivery_confirmed_not_applied';
+  const settleStatus = applied ? 'succeeded' : 'failed';
 
-  if (body.outcome === 'not_applied') {
-    const [closed, bumped] = await db.batch([
-      db.prepare(`UPDATE rt_delivery_dispatches
-          SET status = 'failed', error_code = 'delivery_confirmed_not_applied', next_attempt_at = NULL,
-              completed_at = ?, version = version + 1, updated_at = ?
-        WHERE ${sameMark}
-          AND EXISTS (SELECT 1 FROM rt_delivery_orders WHERE id = ? AND store_id = ? AND version = ?)`)
-        .bind(now, now, pending.id, pending.updated_at, order.id, storeId, order.version),
-      db.prepare(`UPDATE rt_delivery_orders SET version = version + 1, updated_at = ?
-        WHERE id = ? AND store_id = ? AND version = ? AND changes() = 1`)
-        .bind(now, order.id, storeId, order.version),
-    ]);
-    if (Number(closed?.meta?.changes ?? 0) !== 1 || Number(bumped?.meta?.changes ?? 0) !== 1) return stale();
-    return done(order.status);
-  }
-
-  const next = ACTION_TARGETS[pending.action];
-  if (!next) return dispatchFailure(c, { ok: false, error: safeDeliveryError('delivery_action_unsupported'), nextAttemptAt: null });
-  if (!canTransitionOrder(order.status, next.to)) {
-    return fail(c, 409, `この注文は${ORDER_STATUS_LABELS[order.status]}のため、この操作はできません`, { code: 'INVALID_STATUS', status: order.status });
-  }
-  if (order.service === 'ubereats' && await uberCancellationArrived(db, order)) {
-    return fail(c, 409, 'Uber Eats から取り消しが届いています。画面を開き直してください', { code: 'INVALID_STATUS', status: order.status });
-  }
+  // 進める先。相手が受け付けていて、注文がまだその手前にいる時だけ注文を進める。
+  // 注文がほかの道で先へ進んだ・取り消された後は、事実（受け付けられていた）を記録して印だけ閉じ、注文は巻き戻さない。
+  const next = applied ? ACTION_TARGETS[pending.action] : undefined;
+  // Uber から取り消し・失敗の通知が届いていれば、注文の状態へ反映される前でも進めない。
+  const advance = next !== undefined && canTransitionOrder(order.status, next.to)
+    && !(order.service === 'ubereats' && await uberCancellationArrived(db, order));
   let cancel: { reasonCode: string; canceledBy: 'store' } | undefined;
-  if (pending.action === 'cancel') {
+  if (advance && pending.action === 'cancel') {
     if (typeof body.reason_code !== 'string' || !CANCEL_REASON_CODES.has(body.reason_code)) {
       return fail(c, 400, 'キャンセルの理由を選んでください', { code: 'REASON_REQUIRED' });
     }
     cancel = { reasonCode: body.reason_code, canceledBy: 'store' };
   }
-  const [advanced, settled] = await db.batch([
-    advanceOrderStatement(db, { order, to: next.to, timeColumn: next.timeColumn, cancel, now }, storeId, pending.id),
-    db.prepare(`UPDATE rt_delivery_dispatches
-        SET status = 'succeeded', error_code = 'delivery_confirmed_applied', next_attempt_at = NULL,
-            completed_at = ?, version = version + 1, updated_at = ?
-      WHERE ${sameMark} AND changes() = 1`)
-      .bind(now, now, pending.id, pending.updated_at),
-  ]);
-  if (Number(advanced?.meta?.changes ?? 0) !== 1 || Number(settled?.meta?.changes ?? 0) !== 1) return stale();
-  return done(next.to);
+
+  // 1文目：注文を進める（または、注文の版がそのままかを確かめて）印を閉じる。2文目以降は1文目が書けた時だけ動く。
+  const first: D1PreparedStatement[] = advance && next
+    ? [
+        advanceOrderStatement(db, { order, to: next.to, timeColumn: next.timeColumn, cancel, now }, store.id, mark),
+        settleMarkStatement(db, mark, { status: settleStatus, errorCode, now, afterOrderUpdate: true }),
+      ]
+    : [db.prepare(`UPDATE rt_delivery_dispatches
+          SET status = ?, error_code = ?, next_attempt_at = NULL,
+              attempts = CASE WHEN attempts < 1 THEN 1 ELSE attempts END,
+              completed_at = ?, version = version + 1, updated_at = ?
+        WHERE id = ? AND status = 'pending' AND version = ?
+          AND EXISTS (SELECT 1 FROM rt_delivery_orders WHERE id = ? AND store_id = ? AND version = ?)`)
+        .bind(settleStatus, errorCode, now, now, mark.id, mark.version, order.id, store.id, order.version)];
+  // 同じ注文に前から残っている印（この仕組みより前の残骸など）も、人の確かめた結果で一緒に閉じる。
+  const rest = db.prepare(`UPDATE rt_delivery_dispatches
+      SET status = ?, error_code = ?, next_attempt_at = NULL,
+          completed_at = ?, version = version + 1, updated_at = ?
+    WHERE store_id = ? AND target_kind = 'order' AND target_id = ? AND status = 'pending' AND id <> ?
+      AND changes() >= 1`)
+    .bind(settleStatus, errorCode, now, now, store.id, order.id, mark.id);
+  // 受け付けられていなかった時は、注文の版を1つ進めて押し直せるようにする（状態はそのまま）。
+  const bump = applied ? [] : [db.prepare(`UPDATE rt_delivery_orders SET version = version + 1, updated_at = ?
+      WHERE id = ? AND store_id = ? AND version = ? AND changes() = 1`)
+    .bind(now, order.id, store.id, order.version)];
+  const must = [...first, ...bump];
+  const results = await db.batch([...must, rest]);
+  const written = results.slice(0, must.length).every((r) => Number(r?.meta?.changes ?? 0) === 1);
+  if (!written) return fail(c, 409, 'ほかの端末がこの注文を進めました。画面を開き直してください', { code: 'STALE_ORDER' });
+
+  const status = advance && next ? next.to : order.status;
+  const changed = advance || !applied;
+  // 誰が・いつは監査の記録そのものに残る。ここでは確かめた結果と操作だけを足す（お客さまの情報は入れない）。
+  auditLog(c, 'restaurant.delivery.order.confirm_result', target, {
+    result: 'success',
+    lineAccountId: order.account_id,
+    after: { outcome: body.outcome, action: pending.action, orderChanged: advance, confirmedAt: isoOrNull(now) },
+  });
+  return c.json({
+    success: true,
+    orderChanged: advance,
+    order: {
+      id: order.id,
+      status,
+      statusLabel: ORDER_STATUS_LABELS[status],
+      version: changed ? order.version + 1 : order.version,
+      updatedAt: changed ? isoOrNull(now) : null,
+    },
+  });
 }
 
 /** Uber から取り消し・失敗の通知が届いているか（注文の状態へ反映される前でも見る）。 */
