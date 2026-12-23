@@ -111,7 +111,7 @@ apex（`https://musubo.jp` 直下）への反映は専用スクリプト `sites/
 - 配備先は `/home/<user>/musubo.jp/public_html`。排他ロックは `/home/<user>/.musubo-production-site-deploy.lock`、バックアップはWebルート外の `/home/<user>/musubo-site-backups`。
 - `--apply` は `config.origin === "https://musubo.jp"` でなければ停止する。作業ツリーがクリーンで、対象SHAがGitHubの最新統合版と一致することも確認する。
 - 配るのは毎回その場で生成した `build({ production: true })` の成果物。`sites/musubo/dist/` はGit管理外で古い可能性があるため、必ず再ビルドする。対象は18ファイル（2026-10-13の刷新で11件から追加）：`.htaccess`、`404.html`、`assets/site.css`、`assets/site.js`、`assets/symbol.svg`、`assets/og.png`、`assets/favicon-16.png`、`assets/favicon-32.png`、`assets/apple-touch-icon.png`、`assets/icon-512.png`、`assets/site.webmanifest`、`terms/index.html`、`privacy/index.html`、`legal/index.html`、`contact/index.html`、`robots.txt`、`sitemap.xml`、`index.html`。サーバーが刷新前の11件構成なら一度だけ受け付けて新ファイルを追加する。この一覧以外は転送せず、`--delete` や広いディレクトリ削除は行わない。
-- HTMLガードは本番マーカー向き。`施行日：2026-10-04` と保存期限の記載が**あること**、`noindex`・`確認用サイト`・`stg.musubo.jp` のstgマーカーが**ないこと**を要求する。確認版の文面を本番へ流すと停止する。
+- HTMLガードは本番マーカー向き。`施行日：2026-12-23` と保存期限の記載が**あること**、`noindex`・`確認用サイト`・`stg.musubo.jp` のstgマーカーが**ないこと**を要求する。確認版の文面を本番へ流すと停止する。
 - 遠隔の事前確認は、ウェブルート直下に想定外のエントリがないこと、apexに想定外のファイルがないこと、シンボリックリンクが1つもないことの3点。いずれかに該当したら上書きせず停止し、見つかった一覧を報告する。
 - 書き込み前に `before.tar.gz` と `BEFORE_SHA256SUMS` をバックアップ先へ作り、作成後に `sha256sum -c` で検証する。`--exclude='./stg.musubo.jp'` でstgは含めない。
 - 配信物も `sha256sum -c SHA256SUMS` で検証してから `install -m 644` で設置し、設置後にもう一度ハッシュを照合する。`readlink -f` でパス一致を確認し、`umask` はバックアップ時 077・設置時 022。
