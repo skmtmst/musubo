@@ -8,6 +8,10 @@ import { classifySingleStatement } from './incoming-webhook-fenced-db.js';
 
 const aliasesForDb=new WeakMap<D1Database,Map<string,string>>();
 const rawForDb=new WeakMap<D1Database,D1Database>();
+/** 友だちの照会（packages/db の friend-account-identity.ts）が SQL の末尾に付ける印。 */
+const FRIEND_IDENTITY_READ='/* workflow:friend-identity */';
+const FRIEND_INSERT=/^\s*INSERT\s+(OR\s+IGNORE\s+)?INTO\s+friends\b/i;
+const FRIEND_CLAIM=/^\s*UPDATE\s+friends\s+SET\s+line_account_id\s*=/i;
 /** 送信直前の最新状態は、再生される SQL 計画とは別に読み取る。 */
 export function rawWorkflowDb(db:D1Database):D1Database { return rawForDb.get(db) ?? db; }
 export function normalizeWorkflowResult<T>(db:D1Database,value:T):T{
@@ -52,8 +56,20 @@ export function workflowMutationDb(db:D1Database,root:WorkflowStepRef,owner:stri
       return plan.map((_item,i)=>results[3+2*i]!);
     }catch(error){await failWorkflowStep(db,ref,claimed.lease_owner!,{delayMs:0});throw error;}
   };
+  /**
+   * 友だちの照会は、行を足す・引き当てると次から答えが変わる。答えは控えず、記録済みの次の書込から当時の答えを戻す。
+   * 次の書込が友だちの追加なら「いなかった」、未割当の引き当てなら「未割当だった」。記録が無ければいまの値を使う。
+   */
+  const readFriendIdentity=async(statement:D1PreparedStatement)=>{
+    const next=await getWorkflowStep(db,{...root,stepKey:`${prefix}:sql:${writes}`});
+    const planned=(JSON.parse(next?.input_json ?? '[]') as Array<{sql:string}>)[0]?.sql ?? '';
+    if(FRIEND_INSERT.test(planned))return null;
+    const row=await statement.first<{line_account_id:string|null}>();
+    return row && FRIEND_CLAIM.test(planned)?{...row,line_account_id:null}:row;
+  };
   const read=async(sql:string,args:unknown[],method:'first'|'all',column?:string)=>{
     const statement=db.prepare(sql).bind(...mapped(args));
+    if(sql.includes(FRIEND_IDENTITY_READ))return readFriendIdentity(statement);
     // 資格情報は常に現在値を使い、アカウントや秘密値を含む問い合わせを写しやキャッシュへ残さない。
     if(/\b(line_accounts|.*credentials.*|.*secrets.*|.*tokens.*|staff_sessions)\b/i.test(sql))return column===undefined?statement[method]():statement.first(column);
     const ref={...root,stepKey:`${prefix}:read:${reads++}`};
