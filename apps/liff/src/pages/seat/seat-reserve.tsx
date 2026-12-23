@@ -77,6 +77,13 @@ function stripStartFor(current: string, picked: string, today: string): string {
   }
   return start;
 }
+/** 横に流せる帯の日。今日から、見えている週の8週先まで（流すと続きが足される）。 */
+const BAND_AHEAD_DAYS = 56;
+function bandOf(today: string, start: string): string[] {
+  if (!today) return [];
+  const ahead = Math.max(0, Math.round((Date.parse(start || today) - Date.parse(today)) / 86_400_000));
+  return dayChips(today, ahead + BAND_AHEAD_DAYS).map((c) => c.date);
+}
 const stripOf = (start: string): string[] => (start ? dayChips(start, STRIP_DAYS).map((c) => c.date) : []);
 
 /**
@@ -112,9 +119,12 @@ export default function SeatReserve() {
   /* 帯の始まり。帯は stripOf(stripStart) の7日。 */
   const [stripStart, setStripStart] = useState('');
   const strip = stripOf(stripStart);
+  const band = bandOf(today, stripStart);
   /* 本人が日を選んだら、空きが無くても勝手に別の日へ替えない（はじめの自動選択だけ行う）。 */
   const dateTouched = useRef(false);
   const [days, setDays] = useState<Record<string, DaySlots>>({});
+  const daysRef = useRef(days);
+  daysRef.current = days;
   /* 空きが無い日の理由と、店の遅れたときの決まり（空きの口が返す）。 */
   const [reasons, setReasons] = useState<Record<string, RestaurantUnavailableReason | undefined>>({});
   const [late, setLate] = useState<RestaurantLateArrivalPolicy | null>(null);
@@ -240,6 +250,34 @@ export default function SeatReserve() {
     },[],
   );
 
+  /** まだ読んでいない日だけを1週ずつ読んで足す（読んだ日は消さない）。帯を流した先と、カレンダーの月で使う。 */
+  const loadMissing = useCallback(async (s: Store, list: string[], guests: number) => {
+    const missing = list.filter((d) => daysRef.current[d] === undefined || daysRef.current[d] === 'error');
+    if (!missing.length) return;
+    const gen = generation.current;
+    const course = courseRef.current;
+    setDays((prev) => ({ ...prev, ...Object.fromEntries(missing.map((d) => [d, 'loading' as const])) }));
+    if (releasing.current) { await releasing.current; if (gen !== generation.current) return; }
+    for (let i = 0; i < missing.length; i += STRIP_DAYS) {
+      const week = missing.slice(i, i + STRIP_DAYS);
+      try {
+        const result = await restaurantBookingApi.availabilityWeek(s.id, week, guests, course);
+        if (gen !== generation.current) return;
+        if (!Array.isArray(result.data) || result.data.length !== week.length) throw new Error('Invalid availability week');
+        const read = week.map((d, index) => {
+          const day = result.data[index];
+          return { d, slots: !day ? 'closed' as const : 'error' in day ? 'error' as const : day.slots, reason: day && !('error' in day) && !hasOpenSlot(day.slots) ? dayReason(day.slots, day.unavailableReason) : undefined };
+        });
+        setReasons((prev) => ({ ...prev, ...Object.fromEntries(read.map((x) => [x.d, x.reason])) }));
+        setDays((prev) => ({ ...prev, ...Object.fromEntries(read.map((x) => [x.d, x.slots])) }));
+      } catch (e) {
+        if (gen !== generation.current) return;
+        logFailure('seat-availability', e);
+        setDays((prev) => ({ ...prev, ...Object.fromEntries(week.map((d) => [d, 'error' as const])) }));
+      }
+    }
+  }, []);
+
   const applyMineRows = useCallback((rows: RestaurantCustomerBooking[]) => {
     const upcoming = upcomingBookings(rows);
     const serverById = new Map(rows.map((row) => [row.id, row]));
@@ -339,9 +377,14 @@ export default function SeatReserve() {
     setStartsAt(null);
     setError(null);
     requestId.current = null;
-    const missing=stripOf(start).filter(x=>days[x]===undefined||days[x]==='error');
-    if(missing.length===1)void fetchDay(store,missing[0],guestCount,generation.current);
-    else if(missing.length)void loadDays(store,stripOf(start),guestCount);
+    void loadMissing(store, stripOf(start), guestCount);
+  }
+
+  /** 帯を指で流した。選んだ日は変えず、見えた日の空きだけ読む。 */
+  function moveStrip(start: string) {
+    if (!store || start === stripStart) return;
+    setStripStart(start);
+    void loadMissing(store, stripOf(start), guestCount);
   }
 
   function pickTime(s: string | null) {
@@ -771,6 +814,9 @@ export default function SeatReserve() {
               timeZone={store.timezone}
               today={today}
               strip={strip}
+              band={band}
+              onVisibleStart={moveStrip}
+              onNeedDays={(list) => void loadMissing(store, list, guestCount)}
               days={days}
               reasons={reasons}
               guestCount={guestCount}

@@ -1,5 +1,5 @@
 /** LIFF と管理画面の見本で共有する入力の形。通信・送信は呼ぶ側が持つ。 */
-import { useEffect, useState, useRef, forwardRef, type InputHTMLAttributes, type ReactNode, type LabelHTMLAttributes, type TextareaHTMLAttributes, type SelectHTMLAttributes, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef, forwardRef, type InputHTMLAttributes, type ReactNode, type LabelHTMLAttributes, type TextareaHTMLAttributes, type SelectHTMLAttributes, type Ref } from 'react'
 import { PREFECTURES, type FormInputBlock, type FormFileAnswer } from '@line-crm/shared'
 import Button from '../ui/button/index'
 import Icon from '../ui/icon'
@@ -308,13 +308,38 @@ export function RestaurantTimeChoices({ options, value, onChange }: {
 }
 
 /** 7日の帯。曜日と日。選んだ日は主の緑、休み・満席の日は押せない（読み込めなかった日は休みと決めずに押せる）。 */
-export function RestaurantDayChoices({ options, value, onChange, semantics = 'radio' }: {
+export function RestaurantDayChoices({ options, value, onChange, semantics = 'radio', onVisibleStart }: {
   semantics?: 'radio' | 'button';
   options: { value: string; weekday: string; day: string; accessibleLabel: string; available: boolean; mark?: string }[];
   value: string;
   onChange: (value: string) => void;
+  /** 渡すと横に流せる帯になる。流し終わったとき、左端に見えている日を返す。 */
+  onVisibleStart?: (value: string) => void;
 }) {
-  return <div className="grid grid-cols-7 gap-1.5" role={semantics === 'radio' ? 'radiogroup' : 'group'} aria-label={semantics === 'radio' ? '日にち' : '日付'}>{options.map(option =>
+  const band = useRef<HTMLDivElement>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const scrolls = onVisibleStart !== undefined;
+  const at = options.findIndex(option => option.value === value);
+  // 矢印・カレンダーで選んだ日が帯の外なら、見える所まで帯を送る。指で流している間は動かさない。
+  useLayoutEffect(() => {
+    const box = band.current, cell = box?.children[at] as HTMLElement | undefined;
+    if (!scrolls || !box || !cell) return;
+    const left = cell.offsetLeft - box.offsetLeft, right = left + cell.offsetWidth;
+    if (left < box.scrollLeft) box.scrollLeft = left;
+    else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
+  }, [scrolls, at]);
+  useEffect(() => () => clearTimeout(settle.current), []);
+  function scrolled() {
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      const box = band.current, first = box?.children[0] as HTMLElement | undefined, second = box?.children[1] as HTMLElement | undefined;
+      if (!box || !first || !second) return;
+      const index = Math.round(box.scrollLeft / (second.offsetLeft - first.offsetLeft));
+      const option = options[Math.min(index, options.length - 1)];
+      if (option) onVisibleStart?.(option.value);
+    }, 120);
+  }
+  return <div ref={band} onScroll={scrolls ? scrolled : undefined} className={scrolls ? 'liff-day-band' : 'grid grid-cols-7 gap-1.5'} role={semantics === 'radio' ? 'radiogroup' : 'group'} aria-label={semantics === 'radio' ? '日にち' : '日付'}>{options.map(option =>
     <Button variant="restaurant-day" key={option.value} role={semantics} aria-checked={semantics === 'radio' ? option.value === value : undefined} aria-pressed={semantics === 'button' ? option.value === value : undefined}
       aria-label={option.accessibleLabel} selected={option.value === value} disabled={!option.available}
       onClick={() => onChange(option.value)}>

@@ -1,3 +1,4 @@
+import SeatCalendarSheet from './seat-calendar-sheet.js';
 import SegmentedControl from '../../components/ui/segmented-control.js';
 import { useState } from 'react';
 import Icon from '../../components/ui/icon.js';
@@ -58,6 +59,7 @@ export default function SeatPick({
   dateLabel = '日にち・時間',
   today,
   strip,
+  band,
   days,
   reasons = {},
   guestCount,
@@ -69,13 +71,17 @@ export default function SeatPick({
   onTime,
   onRetry,
   onOpenWaitlist,
+  onVisibleStart,
+  onNeedDays,
 }: {
   timeZone: string;
   guestLabel?: string;
   dateLabel?: string;
   today: string;
-  /** 7日の帯の日（選んだ日を必ず含む）。 */
+  /** 帯のうち、いま見えている7日。 */
   strip: string[];
+  /** 横に流せる帯の日ぜんぶ（今日から）。 */
+  band: string[];
   /** 日ごとの空き。帯の日を先に読む。 */
   days: Record<string, DaySlots>;
   /** 空きが無い日の理由（臨時休業・貸切・定休日・満席）。 */
@@ -90,8 +96,13 @@ export default function SeatPick({
   onRetry: () => void;
   /** 空いたら知らせるが使える店・時刻のときだけ渡す。 */
   onOpenWaitlist?: () => void;
+  /** 帯を流し終わったとき、左端の日を渡す。 */
+  onVisibleStart: (date: string) => void;
+  /** まだ読んでいない日の空きを読む。 */
+  onNeedDays: (dates: string[]) => void;
 }) {
   const [manualPeriod, setManualPeriod] = useState<{ date: string; period: SeatServicePeriod } | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const day = days[date];
   const hasFullSlot = (v: DaySlots | undefined) =>
     Array.isArray(v) && v.some((s) => !s.available && (!s.unavailableReason || s.unavailableReason === 'full'));
@@ -148,19 +159,26 @@ export default function SeatPick({
         <Button variant="restaurant-control" aria-label="人数を増やす" disabled={guestCount >= 100} onClick={() => onGuest(guestCount + 1)}>＋</Button>
       </div>
       <p className="text-xs leading-[18px] font-semibold text-liff-sub">{dateLabel}</p>
-      <BookingDateNavigation date={date} today={today} onDate={onDate} />
+      <BookingDateNavigation date={date} today={today} onDate={onDate} onOpenCalendar={() => setCalendarOpen(true)} />
       <RestaurantDayChoices
         value={date}
         onChange={onDate}
-        options={strip.map((d) => ({
+        onVisibleStart={onVisibleStart}
+        options={band.map((d) => ({
           value: d,
           weekday: weekday(d),
-          day: String(Number(d.slice(8))),
+          day: d.endsWith('-01') ? `${Number(d.slice(5, 7))}/1` : String(Number(d.slice(8))),
           accessibleLabel: unavailableDay(days[d]) ? `${longDate(d).trim()} ${reasonOf(d)}` : longDate(d).trim(),
           available: !unavailableDay(days[d]),
           mark: dayStripMark(days[d], reasons[d]),
         }))}
       />
+      <SeatCalendarSheet open={calendarOpen} date={date} today={today} onNeedDays={onNeedDays} onPick={onDate} onClose={() => setCalendarOpen(false)}
+        dayOf={(d) => {
+          const mark = dayStripMark(days[d], reasons[d]);
+          const full = mark === '満席';
+          return { mark, full, available: full || !unavailableDay(days[d]), accessibleLabel: `${longDate(d).trim()} ${mark ?? '空きを読み込み中'}` };
+        }} />
 
       {day === 'loading' || day === undefined ? (
         <div role="status" aria-busy="true" className="space-y-2">
