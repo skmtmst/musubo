@@ -161,7 +161,7 @@ export function useReferralChange({ target, accountId, kinds, readonly = false, 
   const confirmRef = useRef(confirmByList)
   confirmRef.current = confirmByList
 
-  /* 返事が無かった直後も、閉じた窓を開き直した時も、ここで確かめ始める。 */
+  /* 返事が無かった直後も、閉じた窓をもう一度開く時も、ここで確かめ始める。 */
   const unknownMark = mark && mark.unknownAt !== null && !stale ? mark : undefined
   const shouldCheck = Boolean(unknownMark) && view.unknown === null
   useEffect(() => {
