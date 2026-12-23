@@ -399,6 +399,30 @@ describe('受信でフォロー中へ戻した後の自動化', () => {
     expect(openReservations()).toBe(0);
   });
 
+  const NEXT_DAY = { ...WAIT, params: { mode: 'next_day', sendAtTime: '10:00' } };
+  test.each([
+    ['60分待つ：1分前', WAIT, 60, 61, 0], ['60分待つ：1分後', WAIT, 60, 59, 1],
+    ['翌日の10時：1分前', NEXT_DAY, 1200, 1201, 0], ['翌日の10時：1分後', NEXT_DAY, 1200, 1199, 1],
+  ] as const)('「待つ」が明ける予定が復元の前後1分でも決まりどおり：%s', async (_name, wait, due, restoredAt, count) => {
+    const runId = await start('form_submitted', [wait, ...SEND_THEN_TAG]);
+    await run(runId);
+    expect(db.raw.prepare("SELECT json_extract(output_json,'$.resumeAt') due FROM automation_run_steps WHERE step_key='wait'").get()).toEqual({ due: at(due) });
+    await comeBack('受信で復元', restoredAt);
+    expect(await run(runId, at(due + 5))).toBe('success');
+    expect(sent()).toBe(count);
+  });
+
+  test.each([['1分前', 29, true], ['1分後', 31, false]] as const)('もとの友だち追加（日本時間の印つき）とやり直しの予定が、復元の%sの時', async (_name, minutes, blocked) => {
+    const jst = new Date(Date.parse(at(minutes)) + 9 * 3_600_000).toISOString().replace('Z', '+09:00');
+    const runId = await start('friend_add');
+    await comeBack('受信で復元', 30);
+    followed(minutes);
+    db.raw.prepare('UPDATE friend_add_events SET occurred_at=?').run(jst);
+    const stopped = async (type: string, retryAt: string | null) =>
+      isBlockedForSend(db.db, { friendId: 'f', ...await automationSendTiming({ db: db.db, runId, inputEvent: { type }, retryAt }) });
+    expect([await stopped('friend_add', null), await stopped('form_submitted', at(minutes))]).toEqual([blocked, blocked]);
+  });
+
   test('2つ目の「待つ」が復元の後に明ける分は送る', async () => {
     const runId = await start('form_submitted', [WAIT, { ...WAIT, id: 'wait2' }, ...SEND_THEN_TAG]);
     await run(runId);
