@@ -2201,6 +2201,7 @@
 - [予約メニューのフォルダ](booking-menu-folders.md)
 
 - [予約メニューのフォルダ対応履歴](release-log/unreleased/0000-kenta-booking-menu-folders.md)
+- [配信対象と行うことの選ぶ欄で読み込みの状態を分けた反映履歴](release-log/unreleased/0000-kenta-entity-status-send.md)
 - [友だちの詳細の左の欄・タグとリッチメニューの窓の反映履歴](release-log/unreleased/665-kenta-friend-side.md) — 反映履歴、確認 2026-12-23。
 - [受信箱の見張りの見本を今の作りにそろえた反映履歴](release-log/unreleased/665-kenta-inbox-guard-fixture.md) — 反映履歴、確認 2026-12-23。
 - [送り手のいない店で送り手の行を出さない反映履歴](release-log/unreleased/665-kenta-sender-line.md) — 反映履歴、確認 2026-12-23。

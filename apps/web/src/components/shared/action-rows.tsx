@@ -92,13 +92,14 @@ export default function InlineActionRowsV8({ actions, onChange, disabled, locked
         </div>
         {action.actionType === 'notify_staff' ? <div className={styles.notify}>
         <EntityPickerField label="通知先" noun="担当者通知" value={String(cfg(action).notificationRuleId ?? '')} items={options.notificationRules ?? []}
+          candidatesStatus={options.targetsLoading ? 'loading' : options.targetsError && !options.notificationRules?.length ? 'error' : 'ready'}
           onChange={id => update({ ...action, config: { ...cfg(action), notificationRuleId: id, notificationRuleVersion: options.notificationRules?.find(r => r.id === id)?.version ?? 0 } })} />
         <textarea aria-label="通知の本文" maxLength={2000} className={styles.notifyText} value={String(cfg(action).message ?? '')}
           onChange={event => update({ ...action, config: { ...cfg(action), message: event.target.value } })} />
       </div> : <ActionConfigEditor
         action={{ id: action.key, scenarioId: '', hook: 'step_sent', stepId: null, choiceIndex: null, sortOrder: index, actionType: action.actionType, config: action.config, condition: null, repeatOnRefire: true }}
         tags={options.tags} fields={options.fields} marks={options.marks} scenarios={options.scenarios} vars={options.vars}
-        templates={options.templates} reminders={options.reminders} events={options.events} targetsLoading={options.targetsLoading}
+        templates={options.templates} reminders={options.reminders} events={options.events} targetsLoading={options.targetsLoading} targetsFailed={Boolean(options.targetsError)}
         onChange={config => update({ ...action, config })} />}</>} />
   </>
 }
