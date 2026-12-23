@@ -65,6 +65,21 @@ describe('再送の窓の範囲', () => {
     expect(screen.queryAllByText(/クーポンが公開されておらず/).map((line) => line.textContent)).toEqual(lines ? ['クーポンが公開されておらず送らなかった 2人'] : [])
   })
 
+  it('止めた人にも送るを選ぶと「要確認」の注意が出て「失敗」とは出ず、外すと消える', async () => {
+    fixture.retryScope.mockResolvedValue(ok(snapshot({ withoutStopped: 3, all: 5 })))
+    renderDialog()
+    await screen.findByText(/送り直せる 3人へ/)
+    const dialogText = () => screen.getByRole('dialog').textContent ?? ''
+    expect(dialogText()).not.toContain('止めた配信の続きも送ります')
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(dialogText()).toContain('止めた配信の続きも送ります。文面を確かめてください。')
+    expect(dialogText()).toContain('要確認：')
+    expect(dialogText()).not.toContain('失敗：')
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(dialogText()).not.toContain('止めた配信の続きも送ります')
+    expect(dialogText()).not.toContain('要確認：')
+  })
+
   it('範囲を読めなかった時は送らず、理由を出す', async () => {
     fixture.retryScope.mockRejectedValue(new Error('network'))
     renderDialog()

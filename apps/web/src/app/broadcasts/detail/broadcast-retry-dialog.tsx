@@ -133,7 +133,7 @@ export default function BroadcastRetryDialog({ open, broadcastId, onDone, onCanc
               {`止めたので送らなかった ${formatNumber(breakdown.stopped)}人にも送る`}
             </Checkbox>
           ) : null}
-          {includeStopped ? <Notice tone="danger" role="status" message="止めた配信の続きも送ります。文面を確かめてください。" /> : null}
+          {includeStopped ? <Notice tone="warn" role="status" message="止めた配信の続きも送ります。文面を確かめてください。" /> : null}
         </div>
       ) : null}
     </ConfirmDialog>
