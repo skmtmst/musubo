@@ -11,7 +11,9 @@ import {
   isOperationCapabilityStopped,
   resolveLineCredential,
   type V6WriteGuard,
+  DUE_WHILE_BLOCKED_CODE,
 } from '@line-crm/db';
+import { supersededReminderSql } from './blocked-reminder-cleanup.js';
 
 import { stoppedTenantLineAccountSql } from './tenant-runtime-status.js';
 import { featureJobCanRun } from './feature-enforcement.js';
@@ -700,6 +702,15 @@ export async function processDueMeetConsultationReminders(
              AND ${stoppedTenantLineAccountSql('stopped_friend.line_account_id')}
         )`,
   ).bind(nowIso, nowIso).run();
+  // ブロック中に過ぎた分は、開始にいちばん近い1通だけを残す。送り始めた行は触らない。
+  await db.prepare(
+    `UPDATE meet_consultation_notification_runs SET status='cancelled', last_error=?, updated_at=?
+      WHERE id IN (SELECT r.id FROM meet_consultation_notification_runs r
+        JOIN meet_consultation_notification_runs near
+          ON near.consultation_id=r.consultation_id AND near.schedule_revision=r.schedule_revision
+       WHERE r.status IN ('pending','failed') AND r.scheduled_at <= ? AND COALESCE(r.call_state,'') NOT IN ('started','unknown','succeeded')
+         AND ${supersededReminderSql('r.friend_id', 'near.friend_id=r.friend_id')})`,
+  ).bind(DUE_WHILE_BLOCKED_CODE, nowIso, nowIso).run();
   const due = await db
     .prepare(
       `SELECT r.id, r.consultation_id, r.kind, r.retry_count, r.last_error,

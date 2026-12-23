@@ -3,7 +3,7 @@ import { reservationInstant } from '@line-crm/shared';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { createTestD1,type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { setRestaurantAttendance } from './restaurant-attendance.js';
-import { publishScenarioVersion } from '@line-crm/db';
+import { publishScenarioVersion, restoreFollowFromContact, updateFriendFollowStatus } from '@line-crm/db';
 import { requestRestaurantFollowupApproval,scheduleRestaurantFollowup } from './restaurant-followup.js';
 import { processScenarioSourceJobs, type SourceJobSend } from '../features/scenarios/scenario-source-jobs.js';
 import { respondToRestaurantConfirmation } from './restaurant-confirmations.js';
@@ -91,6 +91,20 @@ describe('飲食3・承認した共通版と予約ごとの送り方',()=>{
   await scheduleRestaurantFollowup(t.db,e);await scheduleRestaurantFollowup(t.db,e);
   expect(t.raw.prepare("SELECT COUNT(*) n FROM scenario_source_jobs WHERE source_id='r'").get()).toEqual({n:3});
   expect(await processScenarioSourceJobs(env,sender)).toBe(1);expect(sender).toHaveBeenCalledTimes(1);
+ });
+ it.each([['予約の確定',0,1],['前日の案内',1500,0]] as const)('受信でフォロー中へ戻した後、ブロック中に予定が来た%sは決まりどおりに扱う',async(_name,startsIn,sent)=>{
+  await activate();
+  // 確定の案内は今すぐ、前日の案内は1時間後が予定時刻。
+  await scheduleRestaurantFollowup(t.db,reservation('r',iso(startsIn||3000)));
+  t.raw.exec(`DELETE FROM scenario_source_jobs WHERE step_id NOT LIKE '%:${sent?0:1}'`);
+  expect(t.raw.prepare('SELECT count(*) n FROM scenario_source_jobs').get()).toEqual({n:1});
+  // 予定の登録はフォロー中に済ませ、どちらも期限が来る前にブロックする。
+  await updateFriendFollowStatus(t.db,'UID',false,'a',new Date().toISOString());
+  t.raw.exec("UPDATE scenario_source_jobs SET scheduled_at=strftime('%Y-%m-%dT%H:%M:%fZ',scheduled_at,'+1 minute')");
+  vi.setSystemTime(new Date(Date.now()+2*60*60000));
+  expect(await restoreFollowFromContact(t.db,{lineUserId:'UID',lineAccountId:'a',occurredAt:new Date().toISOString(),firstDelivery:true})).toBe(true);
+  expect(await processScenarioSourceJobs(env,sender)).toBe(sent);expect(sender).toHaveBeenCalledTimes(sent);
+  expect(t.raw.prepare('SELECT status FROM scenario_source_jobs').get()).toEqual({status:sent?'sent':'cancelled'});
  });
  it('同じ人の2予約を別ジョブにし、競争・再実行でも予約入りを1回ずつ送る',async()=>{
   await activate();const a=reservation('r1'),b=reservation('r2',iso(4500));

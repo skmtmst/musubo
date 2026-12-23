@@ -12,6 +12,8 @@ import {
   isOperationCapabilityStopped,
   jstNow,
   listLineAccountsWithTenantStatus,
+  DUE_WHILE_BLOCKED_CODE,
+  wasDueWhileBlocked,
 } from '@line-crm/db';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 import { isStoppedTenantStatus } from '../../services/tenant-runtime-status.js';
@@ -38,6 +40,7 @@ type Candidate = {
   slug: string;
   form_id: string;
   cta_clicked_at: string;
+  due_at: string;
 };
 
 type FollowupRow = {
@@ -55,6 +58,7 @@ type JourneyCandidate = {
   title: string;
   booking_url: string | null;
   source_at: string;
+  due_at: string;
 };
 
 type JourneyFollowupRow = {
@@ -139,7 +143,7 @@ async function candidates(
        GROUP BY v.webinar_id, v.friend_id
      )
      SELECT w.id AS webinar_id, w.account_id, c.friend_id, w.slug,
-            c.cta_clicked_at,
+            c.cta_clicked_at, strftime('%Y-%m-%dT%H:%M:%SZ', c.cta_clicked_at, '+' || cfg.${delayColumn} || ' minutes') AS due_at,
             (SELECT wc.form_id FROM webinar_ctas wc
              WHERE wc.webinar_id = w.id AND wc.form_id IS NOT NULL
              ORDER BY wc.at_seconds ASC LIMIT 1) AS form_id
@@ -158,7 +162,7 @@ async function candidates(
        AND NOT EXISTS (
          SELECT 1 FROM webinar_followups wf
          WHERE wf.webinar_id = w.id AND wf.friend_id = c.friend_id
-           AND wf.kind = ? AND (wf.status = 'sent' OR EXISTS (SELECT 1 FROM workflow_steps ws
+           AND wf.kind = ? AND (wf.status = 'sent' OR wf.last_error = '${DUE_WHILE_BLOCKED_CODE}' OR EXISTS (SELECT 1 FROM workflow_steps ws
              WHERE ws.process_kind='webinar_followup' AND ws.subject_id=wf.id AND ws.step_key='send'
                AND (ws.status IN ('exhausted','unknown') OR ws.next_attempt_at>${Date.now()}
                  OR (ws.status='running' AND ws.lease_expires_at>${Date.now()}))))
@@ -210,7 +214,8 @@ async function journeyCandidates(
   if (kind === 'picker_no_registration') {
     const { results } = await db.prepare(
       `SELECT w.id AS webinar_id, w.account_id, p.friend_id, w.slug, w.title,
-              cfg.booking_url, p.opened_at AS source_at
+              cfg.booking_url, p.opened_at AS source_at,
+              strftime('%Y-%m-%dT%H:%M:%SZ', p.opened_at, '+' || cfg.picker_delay_minutes || ' minutes') AS due_at
        FROM webinar_picker_opens p
        JOIN webinars w ON w.id = p.webinar_id
        JOIN webinar_followup_configs cfg
@@ -262,7 +267,8 @@ async function journeyCandidates(
          GROUP BY r.webinar_id, r.friend_id
        )
        SELECT w.id AS webinar_id, w.account_id, m.friend_id, w.slug, w.title,
-              cfg.booking_url, datetime(m.missed_session_at, 'unixepoch') AS source_at
+              cfg.booking_url, datetime(m.missed_session_at, 'unixepoch') AS source_at,
+              strftime('%Y-%m-%dT%H:%M:%SZ', m.missed_session_at + cfg.no_show_delay_minutes * 60, 'unixepoch') AS due_at
        FROM missed m
        JOIN webinars w ON w.id = m.webinar_id
        JOIN webinar_followup_configs cfg
@@ -314,7 +320,8 @@ async function journeyCandidates(
        GROUP BY wc.webinar_id, fs.friend_id
      )
      SELECT w.id AS webinar_id, w.account_id, s.friend_id, w.slug, w.title,
-            cfg.booking_url, s.submitted_at AS source_at
+            cfg.booking_url, s.submitted_at AS source_at,
+            strftime('%Y-%m-%dT%H:%M:%SZ', s.submitted_at, '+' || cfg.${delayColumn} || ' minutes') AS due_at
      FROM submissions s
      JOIN webinars w ON w.id = s.webinar_id
      JOIN webinar_followup_configs cfg
@@ -442,6 +449,12 @@ export async function processWebinarFollowups(
     if (!friend?.is_following) {
       await db.prepare(`UPDATE ${table} SET status=?,last_error='not_following',updated_at=? WHERE id=? AND status!='sent'`)
         .bind(journey?'skipped':'failed',jstNow(),followup.id).run();
+      return;
+    }
+    // ブロック中に予定時刻が来ていた分は、ここで終わらせる。候補の検索もこの理由の行を外す。
+    if (await wasDueWhileBlocked(db,candidate.friend_id,candidate.due_at)) {
+      await db.prepare(`UPDATE ${table} SET status=?,last_error=?,updated_at=? WHERE id=? AND status!='sent'`)
+        .bind(journey?'skipped':'failed',DUE_WHILE_BLOCKED_CODE,jstNow(),followup.id).run();
       return;
     }
     const ref={scopeId:`line:${candidate.account_id ?? 'default'}`,processKind:'webinar_followup',subjectId:followup.id,stepKey:'send'};

@@ -1,0 +1,267 @@
+/** 受信でフォロー中へ戻した後、ブロック中に予定時刻が来ていた送信がまとめて届かないこと。実DBで、種類ごとに確かめる。 */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { restoreFollowFromContact, updateFriendFollowStatus, wasDueWhileBlocked } from '@line-crm/db';
+import { gapFixture, seedGapBooking } from '../test-utils/gap1.js';
+import { processDueReminders } from '../features/booking/booking-reminders.js';
+import { processWebinarFollowups } from '../features/webinars/webinar-followups.js';
+import { processWebinarNotificationJobs } from '../features/webinars/webinar-notifications.js';
+import { processWebinarReminders } from '../features/webinars/webinar-reminders.js';
+import { processDueEventReminders } from './event-booking-reminders.js';
+import { processDueMeetConsultationReminders } from './meet-consultation-reminders.js';
+import { processLiveRankNotices } from './member-rank-live-notices.js';
+import { processRankNotices } from './member-ranks.js';
+import { processNenDeliveries } from './nen-engagement.js';
+import { processVisitStampReminders } from './visit-stamp-reminders.js';
+
+vi.mock('./feature-enforcement.js', async () => ({
+  ...await vi.importActual<typeof import('./feature-enforcement.js')>('./feature-enforcement.js'), featureJobCanRun: async () => true,
+}));
+
+const MINUTE = 60_000;
+const BLOCKED = Date.parse('2026-10-17T00:00:00.000Z');
+const IN_GAP = BLOCKED + 60 * MINUTE;
+const RESTORED = BLOCKED + 120 * MINUTE;
+const AFTER = RESTORED + 3 * MINUTE;
+const NOW = new Date(RESTORED + 5 * MINUTE);
+const START = '2026-10-17T06:00:00.000Z';
+const iso = (at: number) => new Date(at).toISOString();
+const seconds = (at: number) => Math.floor(at / 1000);
+
+let d: ReturnType<typeof gapFixture>;
+beforeEach(() => {
+  d = gapFixture();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  d.raw.exec("UPDATE friends SET last_followed_at='2026-09-01T00:00:00.000Z',created_at='2026-09-01T00:00:00.000Z'");
+});
+afterEach(() => { vi.useRealTimers(); d.raw.close(); });
+
+type Return = '受信で復元' | 'もう一度友だち追加';
+async function comeBack(how: Return = '受信で復元'): Promise<void> {
+  vi.setSystemTime(BLOCKED);
+  await updateFriendFollowStatus(d.db, 'Uf', false, 'a', iso(BLOCKED));
+  vi.setSystemTime(RESTORED);
+  if (how === '受信で復元') {
+    expect(await restoreFollowFromContact(d.db, { lineUserId: 'Uf', lineAccountId: 'a', occurredAt: iso(RESTORED), firstDelivery: true })).toBe(true);
+  } else await updateFriendFollowStatus(d.db, 'Uf', true, 'a', iso(RESTORED));
+  expect(d.raw.prepare("SELECT is_following f FROM friends WHERE id='f'").get()).toEqual({ f: 1 });
+  vi.setSystemTime(NOW);
+}
+const accepted = () => vi.fn(async (_request: Request) => new Response('{}', { status: 200, headers: { 'x-line-request-id': 'fixture' } }));
+const proxy = (proxyDispatch: ReturnType<typeof accepted>) => ({
+  now: NOW, proxyBaseUrl: 'https://proxy.invalid', defaultAccessToken: 'fixture', defaultLiffId: 'liff', proxyDispatch,
+});
+const all = (sql: string) => d.raw.prepare(sql).all();
+
+function webinar(extra = ''): void {
+  d.raw.exec(`INSERT INTO webinars(id,account_id,title,slug,status,duration_seconds,created_at,updated_at)
+      VALUES('w','a','説明会','demo','active',86400,'2026-09-01','2026-09-01');${extra}`);
+}
+function followupConfig(): void {
+  webinar(`INSERT INTO webinar_followup_configs(webinar_id,enabled_at,stage_enabled_at,booking_menu_id,booking_url)
+      VALUES('w','2026-09-01','2026-09-01','menu','https://example.test/book');
+    INSERT INTO forms(id,name) VALUES('form','申込');
+    INSERT INTO webinar_ctas(id,webinar_id,at_seconds,kind,title,button_label,form_id,created_at,updated_at)
+      VALUES('cta','w',0,'form','申込','申込','form','2026-09-01','2026-09-01');`);
+}
+
+/** 1件だけ作り、処理し、残った状態を返す。due は予定時刻。 */
+const kinds: Record<string, { seed(due: number): void; run(send: ReturnType<typeof accepted>): Promise<unknown>; state(): unknown[]; stopped: unknown }> = {
+  会員ランクの知らせ: {
+    seed: (due) => rankNotice(due),
+    run: (send) => processLiveRankNotices(d.db, NOW, { transmit: async () => { await send(new Request('https://proxy.invalid')); } }),
+    state: () => all('SELECT status FROM member_rank_notices'), stopped: { status: 'skipped_blocked' },
+  },
+  NENの案内: {
+    seed: (due) => {
+      d.raw.exec(`INSERT OR REPLACE INTO nen_campaign_settings(campaign_key,label,category,title,body_text,created_at,updated_at)
+        VALUES('column','コラム','column','題名','本文','2026-01-01','2026-01-01')`);
+      d.raw.prepare(`INSERT INTO nen_delivery_jobs(id,campaign_key,friend_id,line_account_id,source_key,payload,campaign_snapshot,scheduled_at,created_at,updated_at)
+        VALUES('job','column','f','a','column:1','{}',?,?,'2026-01-01','2026-01-01')`).run(JSON.stringify({
+        campaign_key: 'column', label: 'コラム', category: 'column', delay_days: 0, delivery_time: '10:00', is_enabled: 1, title: '題名', body_text: '本文',
+      }), iso(due));
+    },
+    run: (send) => processNenDeliveries(d.db, proxy(send)),
+    state: () => all('SELECT status,last_error FROM nen_delivery_jobs'), stopped: { status: 'skipped', last_error: 'friend_unavailable' },
+  },
+  来店スタンプの期限: {
+    seed: (due) => {
+      d.raw.prepare(`INSERT INTO visit_stamp_cards(id,tenant_id,name,settings_json,active,created_at,updated_at) VALUES('card','t','カード',?,1,'2026-09-01','2026-09-01')`)
+        .run(JSON.stringify({ mode: 'visit', amountUnit: 1000, maxPerVisit: 10, firstVisitBonus: 0, expiryMonths: 6, timezone: 'Asia/Tokyo', multipliers: [], rankMultipliers: [], rewards: [], expiryReminder: 'day_before' }));
+      d.raw.exec("INSERT INTO visit_stamp_card_accounts(card_id,line_account_id) VALUES('card','a')");
+      d.raw.prepare("INSERT INTO visit_stamp_wallets(card_id,friend_id,balance,expires_at) VALUES('card','f',1,?)").run(iso(due + 24 * 60 * MINUTE));
+    },
+    run: (send) => processVisitStampReminders(d.db, proxy(send)),
+    state: () => all('SELECT status,error_code FROM notification_deliveries'), stopped: { status: 'excluded', error_code: 'friend_not_following' },
+  },
+  ウェビナーの通知: {
+    seed: (due) => {
+      webinar(`INSERT INTO webinar_notification_settings(webinar_id,created_at,updated_at) VALUES('w','2026-09-01','2026-09-01');
+        INSERT INTO webinar_registrations(id,webinar_id,friend_id,session_start_at,created_at) VALUES('reg','w','f',${seconds(Date.parse(START))},'2026-09-01');`);
+      d.raw.prepare(`INSERT INTO webinar_notification_jobs(id,webinar_id,registration_id,friend_id,session_start_at,settings_version,kind,scheduled_at,next_retry_at,line_retry_key,created_at,updated_at)
+        SELECT 'n','w','reg','f',?,version,'day_before',?,?,'retry-1','2026-09-01','2026-09-01' FROM webinar_notification_settings`)
+        .run(seconds(Date.parse(START)), seconds(due), seconds(due));
+    },
+    run: (send) => processWebinarNotificationJobs(d.db, proxy(send)),
+    state: () => all('SELECT status,last_error_code FROM webinar_notification_jobs'), stopped: { status: 'skipped', last_error_code: 'friend_not_following' },
+  },
+  ウェビナー開始前の案内: {
+    seed: (due) => webinar(`INSERT INTO webinar_registrations(id,webinar_id,friend_id,session_start_at,created_at)
+      VALUES('reg','w','f',${seconds(due) + 300},'2026-09-01');`),
+    run: (send) => processWebinarReminders(d.db, proxy(send)),
+    state: () => all('SELECT notified_at IS NOT NULL done FROM webinar_registrations'), stopped: { done: 1 },
+  },
+};
+function rankNotice(due: number): void {
+  d.raw.exec(`INSERT INTO tags(id,name,line_account_id) VALUES('rank-tag','ランク','a');
+    INSERT INTO member_rank_programs(account_id,status,updated_at) VALUES('a','active','2026-09-01T00:00:00Z');
+    INSERT INTO member_rank_tiers(id,account_id,sort,name,threshold,tag_id) VALUES('tier','a',0,'金',0,'rank-tag');
+    INSERT INTO account_settings(id,line_account_id,key,value) VALUES('rank-test','a','test_recipients','["f"]');`);
+  d.raw.prepare(`INSERT INTO member_rank_notices(id,account_id,friend_id,change_key,kind,tier_id,purpose,messages_json,base_messages_json,scheduled_at)
+    VALUES('n','a','f','k','upgrade','tier','notice','[{"type":"text","text":"変更"}]','[{"type":"text","text":"変更"}]',?)`).run(iso(due));
+}
+const followups: Record<string, (due: number) => void> = {
+  日程を選ばなかった人: (due) => d.raw.prepare("INSERT INTO webinar_picker_opens(id,webinar_id,friend_id,opened_at) VALUES('p','w','f',?)").run(iso(due - 30 * MINUTE)),
+  見に来なかった人: (due) => d.raw.prepare(`INSERT INTO webinar_registrations(id,webinar_id,friend_id,session_start_at,notified_at,created_at)
+    VALUES('reg','w','f',?,'2026-09-01','2026-09-02')`).run(seconds(due - 30 * MINUTE)),
+  申込後に予約がない人: (due) => d.raw.prepare("INSERT INTO form_submissions(id,form_id,friend_id,created_at) VALUES('fs','form','f',?)").run(iso(due - 30 * MINUTE)),
+  '申込ボタンの30分後': (due) => clicked(due - 30 * MINUTE),
+  '申込ボタンの24時間後': (due) => {
+    clicked(due - 1440 * MINUTE);
+    d.raw.exec(`INSERT INTO webinar_followups(id,webinar_id,friend_id,kind,retry_key,status,created_at,updated_at)
+      VALUES('first','w','f','after_30m','first-key','sent','2026-10-16','2026-10-16')`);
+  },
+};
+function clicked(at: number): void {
+  d.raw.prepare(`INSERT INTO webinar_viewers(id,webinar_id,friend_id,session_start_at,joined_at,cta_clicked_at) VALUES('v','w','f',1,?,?)`).run(iso(at), iso(at));
+}
+for (const [name, seed] of Object.entries(followups)) kinds[`ウェビナーの追いかけ：${name}`] = {
+  seed: (due) => { followupConfig(); seed(due); },
+  run: (send) => processWebinarFollowups(d.db, proxy(send)),
+  state: () => [...all('SELECT last_error FROM webinar_journey_followups'), ...all("SELECT last_error FROM webinar_followups WHERE id!='first'")],
+  stopped: { last_error: 'friend_not_following' },
+};
+
+describe.each(Object.entries(kinds))('受信で復元した後の送信：%s', (_name, kind) => {
+  it('ブロック中に予定時刻が来た分は送らずに終わり、次の回でも送らない', async () => {
+    kind.seed(IN_GAP);
+    await comeBack();
+    const send = accepted();
+    await kind.run(send);
+    expect(kind.state()).toEqual([kind.stopped]);
+    await kind.run(send);
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('復元より後の予定は、ふだんどおり1通送る', async () => {
+    kind.seed(AFTER);
+    await comeBack();
+    const send = accepted();
+    await kind.run(send);
+    expect(send).toHaveBeenCalledOnce();
+  });
+  it('本人がもう一度友だち追加した時の動きは変えない', async () => {
+    kind.seed(IN_GAP);
+    await comeBack('もう一度友だち追加');
+    const send = accepted();
+    await kind.run(send);
+    expect(send).toHaveBeenCalledOnce();
+  });
+});
+
+it('会員ランクの模擬の処理も、ブロック中に過ぎた知らせを送った扱いにしない', async () => {
+  rankNotice(IN_GAP);
+  await comeBack();
+  await processRankNotices(d.db, NOW);
+  expect(all('SELECT status FROM member_rank_notices')).toEqual([{ status: 'skipped_blocked' }]);
+});
+
+type Slot = 'day' | 'hour';
+const reminders: Record<string, { seed(rows: Array<[Slot, number, string?]>): void; run(send: () => void): Promise<unknown>; state(): unknown[] }> = {
+  予約: {
+    seed: (rows) => {
+      seedGapBooking(d, 'bk', 'confirmed', START);
+      for (const [slot, due, status = 'pending'] of rows) d.raw.prepare('INSERT INTO booking_reminders(id,booking_id,kind,scheduled_at,status) VALUES(?,?,?,?,?)')
+        .run(slot, 'bk', slot === 'day' ? 'day_before' : 'hours_before', iso(due), status);
+    },
+    run: (send) => processDueReminders(d.db, { now: NOW, sender: async () => send() }),
+    state: () => all('SELECT id,status,last_error FROM booking_reminders ORDER BY id'),
+  },
+  イベント: {
+    seed: (rows) => {
+      d.raw.exec(`INSERT INTO events(id,line_account_id,name) VALUES('e','a','催し');
+        INSERT INTO event_slots(id,event_id,starts_at,ends_at) VALUES('slot','e','${START}','2026-10-17T07:00:00.000Z');
+        INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at,lock_version) VALUES('eb','a','e','slot','f','confirmed','2026-10-01',1);`);
+      for (const [slot, due, status = 'pending'] of rows) d.raw.prepare('INSERT INTO event_booking_reminders(id,booking_id,kind,scheduled_at,status,booking_version) VALUES(?,?,?,?,?,1)')
+        .run(slot, 'eb', slot === 'day' ? 'day_before' : 'hours_before', iso(due), status);
+    },
+    run: (send) => processDueEventReminders(d.db, { now: NOW, sender: async () => send() }),
+    state: () => all('SELECT id,status,last_error FROM event_booking_reminders ORDER BY id'),
+  },
+  Meet: {
+    seed: (rows) => {
+      d.raw.exec(`INSERT INTO meet_consultations(id,external_event_id,friend_id,title,starts_at,ends_at,meet_url)
+        VALUES('m','ext','f','相談','${START}','2026-10-17T07:00:00.000Z','https://meet.google.com/abc-defg-hij');`);
+      for (const [slot, due, status = 'pending'] of rows) d.raw.prepare(`INSERT INTO meet_consultation_notification_runs
+        (id,consultation_id,line_account_id,friend_id,recipient_id,starts_at,ends_at,meet_url,kind,scheduled_at,retry_key,status)
+        VALUES(?,'m','a','f','Uf',?,'2026-10-17T07:00:00.000Z','https://meet.google.com/abc-defg-hij',?,?,?,?)`)
+        .run(slot, START, slot === 'day' ? 'day_before' : 'hour_before', iso(due), `key-${slot}`, status);
+    },
+    run: (send) => processDueMeetConsultationReminders(d.db, { ...proxy(vi.fn(async () => { send(); return new Response('{}', { status: 200 }); })) }),
+    state: () => all('SELECT id,status,last_error FROM meet_consultation_notification_runs ORDER BY id'),
+  },
+};
+const dropped = { id: 'day', status: 'cancelled', last_error: 'friend_not_following' };
+describe.each(Object.entries(reminders))('受信で復元した後の開始前の案内：%s', (_name, kind) => {
+  async function run(rows: Array<[Slot, number, string?]>, how?: Return) {
+    kind.seed(rows);
+    await comeBack(how);
+    const send = vi.fn();
+    await kind.run(send);
+    await kind.run(send);
+    return { sent: send.mock.calls.length, rows: kind.state() };
+  }
+  it('2通とも過ぎていたら、開始にいちばん近い1通だけを送る', async () => {
+    const result = await run([['day', IN_GAP], ['hour', IN_GAP + 30 * MINUTE]]);
+    expect(result).toEqual({ sent: 1, rows: [dropped, { id: 'hour', status: 'sent', last_error: null }] });
+  });
+  it('2通が同じ時刻でも、開始前の1通だけを送る', async () => {
+    const result = await run([['day', IN_GAP], ['hour', IN_GAP]]);
+    expect(result).toEqual({ sent: 1, rows: [dropped, { id: 'hour', status: 'sent', last_error: null }] });
+  });
+  it('これから届く分があれば、過ぎた分は送らない', async () => {
+    const result = await run([['day', IN_GAP], ['hour', RESTORED + 60 * MINUTE]]);
+    expect(result).toEqual({ sent: 0, rows: [dropped, { id: 'hour', status: 'pending', last_error: null }] });
+  });
+  it('近い分がもう送信済みなら、過ぎた分は送らない', async () => {
+    const result = await run([['day', IN_GAP], ['hour', IN_GAP + 30 * MINUTE, 'sent']]);
+    expect(result).toEqual({ sent: 0, rows: [dropped, { id: 'hour', status: 'sent', last_error: null }] });
+  });
+  it.each([['1通しか無い', []], ['近い分が取り消し済み', [['hour', IN_GAP + 30 * MINUTE, 'cancelled']]]] as Array<[string, Array<[Slot, number, string]>]>)(
+    '%s時は、過ぎた1通を送る', async (_case, more) => {
+      const result = await run([['day', IN_GAP], ...more]);
+      expect(result).toMatchObject({ sent: 1, rows: [{ id: 'day', status: 'sent' }, ...more.map(() => ({ id: 'hour', status: 'cancelled' }))] });
+    });
+  it('本人がもう一度友だち追加した時は、今までどおり2通送る', async () => {
+    expect((await run([['day', IN_GAP], ['hour', IN_GAP + 30 * MINUTE]], 'もう一度友だち追加')).sent).toBe(2);
+  });
+});
+
+describe('ブロック中に予定時刻が来たかの判定', () => {
+  const due = (at: number | null) => wasDueWhileBlocked(d.db, 'f', at === null ? null : iso(at));
+  it('ブロックと復元のちょうどの時刻を含み、その外と予定なしは含めない', async () => {
+    await comeBack();
+    expect([await due(BLOCKED - 1000), await due(BLOCKED), await due(RESTORED), await due(RESTORED + 1000), await due(null)])
+      .toEqual([false, true, true, false, false]);
+  });
+  it('ブロックの時刻が残っていない人は、復元までに来た予定をすべて送らない側にする', async () => {
+    await comeBack();
+    d.raw.exec("UPDATE friends SET last_unfollowed_at=NULL WHERE id='f'");
+    expect([await due(BLOCKED - 1000), await due(RESTORED + 1000)]).toEqual([true, false]);
+  });
+  it('復元の後にもう一度友だち追加した人と、別の人には当てはめない', async () => {
+    await comeBack();
+    expect(await wasDueWhileBlocked(d.db, 'f2', iso(IN_GAP))).toBe(false);
+    await updateFriendFollowStatus(d.db, 'Uf', false, 'a', iso(AFTER));
+    await updateFriendFollowStatus(d.db, 'Uf', true, 'a', iso(AFTER + 1000));
+    expect(await due(IN_GAP)).toBe(false);
+  });
+});

@@ -20,7 +20,9 @@ import {
   activeTenantLineAccountSql,
   isOperationCapabilityStopped,
   resolveLineCredential,
+  DUE_WHILE_BLOCKED_CODE,
 } from '@line-crm/db';
+import { supersededReminderSql } from './blocked-reminder-cleanup.js';
 import { stoppedTenantLineAccountSql } from './tenant-runtime-status.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 
@@ -76,6 +78,18 @@ export async function processDueEventReminders(
              AND ${stoppedTenantLineAccountSql('stopped_booking.line_account_id')}
         )`,
   ).bind(params.now.toISOString()).run();
+  // ブロック中に過ぎた分は、開始にいちばん近い1通だけを残す。送り始めた行は触らない。
+  await db.prepare(
+    `UPDATE event_booking_reminders SET status='cancelled', last_error=?
+      WHERE id IN (SELECT r.id FROM event_booking_reminders r
+        JOIN event_bookings b ON b.id=r.booking_id
+        JOIN event_booking_reminders near ON near.booking_id=r.booking_id AND near.booking_version=r.booking_version
+       WHERE r.status IN ('pending','failed') AND r.scheduled_at <= ?
+         AND NOT EXISTS(SELECT 1 FROM workflow_steps ws WHERE ws.scope_id='line:' || b.line_account_id
+           AND ws.process_kind='event_reminder' AND ws.subject_id=r.id AND ws.step_key='send'
+           AND ws.status IN ('running','unknown','succeeded'))
+         AND ${supersededReminderSql('b.friend_id', 'b.lock_version=r.booking_version')})`,
+  ).bind(DUE_WHILE_BLOCKED_CODE, params.now.toISOString()).run();
   // pending と再試行可能な failed だけを拾い、成功・恒久失敗・取消を除く。処理時点でも予約が確定済みで開始前であることを求める。
   const due = await db
     .prepare(

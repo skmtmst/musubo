@@ -12,6 +12,7 @@ import {
   isOperationCapabilityStopped,
   jstNow,
   nextVersionToken,
+  wasDueWhileBlocked,
 } from '@line-crm/db';
 import { stoppedTenantLineAccountSql } from './tenant-runtime-status.js';
 import { NEN_CAMPAIGN_BODY_MAX_LENGTH, effectiveAnniversaryMonthDay, type LeapYearPolicy } from '@line-crm/shared';
@@ -1242,11 +1243,12 @@ export async function processNenDeliveries(
       const accountMismatch = Boolean(
         friend && job.line_account_id && friend.line_account_id !== job.line_account_id,
       );
+      const dueWhileBlocked = friend ? await wasDueWhileBlocked(db, friend.id, job.scheduled_at) : false;
       if (
-        !friend || !friend.is_following || !job.line_account_id || !account?.channel_access_token || accountMismatch
+        !friend || !friend.is_following || dueWhileBlocked || !job.line_account_id || !account?.channel_access_token || accountMismatch
         || !currentCampaign || currentCampaign.is_enabled !== 1 || !campaign
       ) {
-        const reason = !friend || !friend.is_following
+        const reason = !friend || !friend.is_following || dueWhileBlocked
           ? 'friend_unavailable'
           : !job.line_account_id || !account?.channel_access_token
             ? 'line_account_unavailable'
