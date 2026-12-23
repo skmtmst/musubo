@@ -61,5 +61,6 @@ export function deliveryStatusLabel(status: AnalyticsReportDelivery['status']): 
     case 'sent': return '送信済み'
     case 'failed': return '失敗'
     case 'skipped': return '送らず'
+    case 'unknown': return '届いたか分からない'
   }
 }

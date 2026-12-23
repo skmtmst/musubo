@@ -98,6 +98,7 @@ const EMAIL_ONLY_SCHEDULE = {
 }
 
 const FAILED_ONE_TIME = {
+  canResend: true,
   schedule: {
     ...STAFF_SCHEDULE, id: 'once-1', name: '1回送信', isOneTime: true, status: 'archived',
   },
@@ -272,14 +273,14 @@ describe('R454 しまった1回送信の結果へ到達し送り直せる', () =
     const base = listHandler([])
     const run = { ...FAILED_ONE_TIME.runs[0], deliveryResults: [
       { channel: 'email', recipient: 'direct@example.com', status: 'failed', reason: 'D1_ERROR: token=secret-value' },
-      { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEで送る途中でエラーが起きました' },
+      { channel: 'line', recipient: 'u-1', status: 'unknown', reason: 'LINEが届いたか確かめられませんでした' },
     ] }
     net.handler = (path, init) => path.includes('/once-1/runs')
-      ? Promise.resolve({ success: true, data: { ...FAILED_ONE_TIME, runs: [run] } }) : base(path, init)
+      ? Promise.resolve({ success: true, data: { ...FAILED_ONE_TIME, canResend: false, runs: [run] } }) : base(path, init)
     await render()
     expect(host.textContent).not.toContain('secret-value')
     expect(host.textContent).toContain('送れませんでした（理由を確かめられません）')
-    expect(host.textContent).toContain('LINEで送る途中でエラーが起きました')
+    expect(host.textContent).toContain('届いたか分からない（LINEが届いたか確かめられませんでした）')
   })
 
   it('途中で止まった回は、届いたか分からないので送り直すボタンを出さない', async () => {
@@ -287,9 +288,10 @@ describe('R454 しまった1回送信の結果へ到達し送り直せる', () =
     const base = listHandler([])
     const run = { ...FAILED_ONE_TIME.runs[0], deliveryResults: [], errorCode: 'worker_interrupted' }
     net.handler = (path, init) => path.includes('/once-1/runs')
-      ? Promise.resolve({ success: true, data: { ...FAILED_ONE_TIME, runs: [run] } }) : base(path, init)
+      ? Promise.resolve({ success: true, data: { ...FAILED_ONE_TIME, canResend: false, runs: [run] } }) : base(path, init)
     await render()
     expect(host.textContent).toContain('送達不明')
+    expect(host.textContent).toContain('もう一度送る時は、新しく作ってください')
     expect(host.textContent).not.toContain('届いていない分を送り直す')
   })
 

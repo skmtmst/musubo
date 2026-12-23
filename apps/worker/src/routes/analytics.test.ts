@@ -1234,8 +1234,8 @@ describe('R454 1回送信の履歴と送り直し', () => {
   const failedRun = {
     id: 'run-1', scheduleId: 'once-1', lineAccountId: 'account-a',
     scheduledFor: '2026-09-07T00:00:00.000Z', state: 'failed',
-    deliveryResults: [{ channel: 'email', recipient: 'a@example.com', status: 'failed', reason: 'x' }],
-    errorCode: 'synthetic_mail_failed',
+    deliveryResults: [{ channel: 'email', recipient: 'a@example.com', status: 'failed', reason: 'x', retryable: true }],
+    errorCode: null,
   };
 
   it('しまった1回送信の履歴を依頼IDで返す', async () => {
@@ -1276,6 +1276,7 @@ describe('R454 1回送信の履歴と送り直し', () => {
     }]);
     const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
     expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: '一部は届いているため送り直せません' });
     expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
   });
 
@@ -1295,6 +1296,22 @@ describe('R454 1回送信の履歴と送り直し', () => {
     mocks.requeueOneTimeAnalyticsReportSchedule.mockResolvedValueOnce('missing');
     const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
     expect(res.status).toBe(409);
+  });
+
+  it.each([
+    ['届いたか分からない', { status: 'unknown' }, null],
+    ['届いていない印の無い、前からある', { status: 'failed', reason: 'mail_failed' }, null],
+    ['中身の無い、前からある', null, 'D1_ERROR: 前の版の生の文'],
+  ])('%s失敗は送り直さず、画面にも送り直せないと返す', async (_name, item, errorCode) => {
+    mocks.getAnalyticsReportScheduleIncludingArchived.mockResolvedValue(archivedOneTime);
+    mocks.getAnalyticsReportRuns.mockResolvedValue([{
+      ...failedRun, errorCode, deliveryResults: item ? [{ channel: 'email', recipient: 'a@example.com', ...item }] : [],
+    }]);
+    expect((await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {})).status).toBe(422);
+    expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
+    expect(await (await req(`/api/analytics/report-schedules/once-1/runs?${ACCOUNT}`)).json()).toMatchObject({ data: { canResend: false } });
+    mocks.getAnalyticsReportRuns.mockResolvedValue([failedRun]);
+    expect(await (await req(`/api/analytics/report-schedules/once-1/runs?${ACCOUNT}`)).json()).toMatchObject({ data: { canResend: true } });
   });
 
   it('途中で止まった1回送信は、届いたか分からないため送り直さない', async () => {

@@ -309,11 +309,11 @@ describe('定期レポート', () => {
 
   describe('送り直しへ戻す条件は、更新の文の中で確かめる', () => {
     const ARCHIVED_AT = '2026-09-08T01:00:00.000Z';
-    const insertRun = (id: string, day: string, state: string, errorCode: string | null, status: string) => sqlite.prepare(
+    const insertRun = (id: string, day: string, state: string, errorCode: string | null, status: string, retryable = status === 'failed') => sqlite.prepare(
       `INSERT INTO analytics_report_runs (id, schedule_id, line_account_id, scheduled_for, period_from, period_to,
          time_zone, data_cutoff_at, state, result_json, delivery_results_json, error_code, started_at)
        VALUES (?, 'once', 'account-a', ?, '2026-09-01', '2026-09-07', 'Asia/Tokyo', ?, ?, '{}', ?, ?, ?)`,
-    ).run(id, day, day, state, JSON.stringify([{ channel: 'email', recipient: 'a@example.com', status }]), errorCode, day);
+    ).run(id, day, day, state, JSON.stringify([{ channel: 'email', recipient: 'a@example.com', status, ...(retryable ? { retryable } : {}) }]), errorCode, day);
     const requeue = (over: { expectedUpdatedAt?: string; latestRunId?: string } = {}) => requeueOneTimeAnalyticsReportSchedule(db, {
       id: 'once', lineAccountId: 'account-a', expectedUpdatedAt: ARCHIVED_AT, latestRunId: 'latest',
       now: '2026-09-09T00:00:00.000Z', ...over,
@@ -331,16 +331,20 @@ describe('定期レポート', () => {
       insertRun('latest', '2026-09-08T00:00:00.000Z', 'failed', null, 'failed');
     });
 
-    it('全部の回が失敗なら戻す', async () => {
-      insertRun('older', '2026-09-07T00:00:00.000Z', 'failed', null, 'failed');
+    it('全部の回で届いていないと確かめられていれば戻す', async () => {
+      insertRun('older', '2026-09-07T00:00:00.000Z', 'failed', 'analytics_report_failed', 'failed');
+      insertRun('oldest', '2026-09-06T00:00:00.000Z', 'available', null, 'skipped');
       expect(await requeue()).toBe('requeued');
     });
     it.each([
-      ['届いた回', 'partial', null, 'sent'],
-      ['届いたか分からない回', 'failed', 'worker_interrupted', 'failed'],
-      ['送信中の回', 'running', null, 'failed'],
-    ])('過去に%sがあれば戻さない', async (_name, state, errorCode, status) => {
-      insertRun('older', '2026-09-07T00:00:00.000Z', state, errorCode, status);
+      ['届いた回', 'partial', null, 'sent', false],
+      ['届いたか分からない宛先', 'partial', null, 'unknown', false],
+      ['届いていない印の無い、前からの失敗', 'partial', null, 'failed', false],
+      ['途中で止まった回', 'failed', 'worker_interrupted', 'failed', true],
+      ['前の版の生の文が残る回', 'failed', 'D1_ERROR: x', 'failed', true],
+      ['送信中の回', 'running', null, 'failed', true],
+    ])('過去に%sがあれば戻さない', async (_name, state, errorCode, status, retryable) => {
+      insertRun('older', '2026-09-07T00:00:00.000Z', state, errorCode, status, retryable);
       expect(await requeue()).toBe('missing');
     });
     it('見た後に別の回が増えていたら、その回も失敗でも戻さない', async () => {

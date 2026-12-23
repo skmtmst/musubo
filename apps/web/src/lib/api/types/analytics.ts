@@ -320,7 +320,7 @@ export type AnalyticsReportSchedule = {
 export type AnalyticsReportDelivery = {
   channel: string
   recipient: string
-  status: 'sent' | 'failed' | 'skipped'
+  status: 'sent' | 'failed' | 'skipped' | 'unknown'
   reason?: string
 }
 

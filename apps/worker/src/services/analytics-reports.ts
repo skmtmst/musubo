@@ -1,5 +1,7 @@
 import { LineClient } from '@line-crm/line-sdk';
 import { ANALYTICS_REPORT_DELIVERY_REASONS as REASONS } from '@line-crm/shared';
+import { classifyDeliveryFailure } from '../features/broadcasts/broadcast-delivery-outcome/index.js';
+import { isMailNotSent } from './mail-not-sent.js';
 import { logger } from '@line-crm/shared/server';
 import {
   advanceAnalyticsReportSchedule,
@@ -530,7 +532,9 @@ export function reportText(
 }
 
 export type DeliveryOutcome = {
-  channel: string; recipient: string; status: 'sent' | 'failed' | 'skipped'; reason?: string;
+  channel: string; recipient: string; status: 'sent' | 'failed' | 'skipped' | 'unknown'; reason?: string;
+  /** 届いていないと確定した失敗だけに付ける。送り直してよいかは、この印で決める。 */
+  retryable?: true;
 };
 
 /**
@@ -561,18 +565,29 @@ async function validStaffFor(
 
 const failureKind = (error: unknown) => error instanceof TypeError ? 'type_error' : 'error';
 
-/** 1件送って結果を返す。例外の文は宛先や内部の情報を含みうるので、履歴にもログにも残さない。 */
-async function attempt(
-  channel: 'dashboard' | 'email' | 'line', recipient: string, send: () => Promise<unknown>,
-): Promise<DeliveryOutcome> {
-  try {
-    await send();
-    return { channel, recipient, status: 'sent' };
-  } catch (error) {
-    logger.error(`analytics_report.${channel}_failed`, { failureKind: failureKind(error) });
-    return { channel, recipient, status: 'failed', reason: REASONS[`${channel}_failed`] };
-  }
+type SendChannel = 'dashboard' | 'email' | 'line';
+
+/** 届いていないと確定した失敗か。推測はせず、確かめられない物は「届いたか分からない」に倒す。 */
+function isConfirmedNotSent(channel: SendChannel, error: unknown): boolean {
+  if (channel === 'email') return isMailNotSent(error);
+  return channel === 'line' && classifyDeliveryFailure(error) === 'failed';
 }
+
+/** 例外の文は宛先や内部の情報を含みうるので、履歴にもログにも残さない。 */
+function failedOutcome(channel: SendChannel, recipient: string, error: unknown): DeliveryOutcome {
+  if (channel !== 'dashboard' && isConfirmedNotSent(channel, error)) {
+    logger.error(`analytics_report.${channel}_not_sent`, { failureKind: failureKind(error) });
+    return { channel, recipient, status: 'failed', reason: REASONS[`${channel}_not_sent`], retryable: true };
+  }
+  logger.error(`analytics_report.${channel}_unknown`, { failureKind: failureKind(error) });
+  return { channel, recipient, status: 'unknown', reason: REASONS[`${channel}_unknown`] };
+}
+
+type DeliveryLog = {
+  record(outcome: DeliveryOutcome): Promise<void>;
+  /** 待つ準備が全部終わってから呼ぶ。持ち主かを確かめた直後に send を始める。 */
+  attempt(channel: SendChannel, recipient: string, send: () => Promise<unknown>): Promise<void>;
+};
 
 /** この回が中断として回収された。続きを送ると、送達不明とした宛先へ届いてしまう。 */
 class ReportRunLost extends Error {}
@@ -585,10 +600,8 @@ async function reportLineToken(env: AnalyticsReportEnv, lineAccountId: string) {
   ) : '';
 }
 
-/** 宛先ごとに、結果が分かった時点で record へ渡す。後の宛先で止まっても、送れた分を失わないため。 */
 async function deliver(
-  env: AnalyticsReportEnv, schedule: AnalyticsReportSchedule, text: string,
-  record: (outcome: DeliveryOutcome) => Promise<void>,
+  env: AnalyticsReportEnv, schedule: AnalyticsReportSchedule, text: string, log: DeliveryLog,
 ) {
   const staff = new Map<string, NonNullable<Awaited<ReturnType<typeof getStaffById>>>>();
   for (const recipient of schedule.recipients) {
@@ -598,26 +611,26 @@ async function deliver(
       // 除外した理由を履歴に残す。有効な宛先への送信は続ける。
       for (const channel of schedule.channels) {
         if (channel === 'dashboard') continue;
-        await record({ channel, recipient: recipient.staffId, status: 'skipped', reason: checked.reason });
+        await log.record({ channel, recipient: recipient.staffId, status: 'skipped', reason: checked.reason });
       }
       continue;
     }
     staff.set(recipient.staffId, checked.member);
   }
   if (schedule.channels.includes('dashboard')) {
-    await record(await attempt('dashboard', 'notification-center', () => createNotification(env.DB, {
+    await log.attempt('dashboard', 'notification-center', () => createNotification(env.DB, {
       eventType: 'analytics_report_ready', title: schedule.name, body: text,
       channel: 'dashboard', lineAccountId: schedule.lineAccountId, category: 'info',
       metadata: JSON.stringify({ scheduleId: schedule.id, recipientStaffIds: [...staff.keys()] }),
-    })));
+    }));
   }
   if (schedule.channels.includes('email')) {
     const emails = new Set(schedule.recipients.flatMap((recipient) => recipient.kind === 'email' && recipient.email
       ? [recipient.email] : recipient.staffId && staff.get(recipient.staffId)?.email ? [staff.get(recipient.staffId)!.email!] : []));
     for (const email of emails) {
-      await record(await attempt('email', email, () => sendXServerMail(env, {
+      await log.attempt('email', email, () => sendXServerMail(env, {
         to: email, from: env.CONTACT_EMAIL || env.XSERVER_MAIL_USER || '', subject: schedule.name, body: text,
-      })));
+      }));
     }
   }
   if (schedule.channels.includes('line')) {
@@ -632,11 +645,11 @@ async function deliver(
     for (const [staffId, member] of staff) {
       if (!member?.line_user_id) continue;
       if (!token) {
-        await record({ channel: 'line', recipient: staffId, status: 'failed', reason: missingReason });
+        await log.record({ channel: 'line', recipient: staffId, status: 'failed', reason: missingReason, retryable: true });
         continue;
       }
       const lineUserId = member.line_user_id;
-      await record(await attempt('line', staffId, () => new LineClient(token).pushMessage(lineUserId, [{ type: 'text', text }])));
+      await log.attempt('line', staffId, () => new LineClient(token).pushMessage(lineUserId, [{ type: 'text', text }]));
     }
   }
 }
@@ -665,7 +678,6 @@ export function isClaimStale(
 
 export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = new Date()) {
   const nowISO = now.toISOString();
-  const startedMs = Date.now();
   // 前回取り残された running 行を先に回収する。回収しないと
   // 同じ予定時刻の begin がずっと null になり、次回以降も止まる。
   const staleCutoff = new Date(now.getTime() - STALE_RUN_MS).toISOString();
@@ -710,20 +722,38 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
     // 履歴保存が失敗しても、確認済みの送信結果を空にしない。
     // catch 側でもここまでの deliveryResults を引き継ぐ。
     const deliveryResults: DeliveryOutcome[] = [];
-    const saveProgress = async () => {
-      let owned: boolean;
-      try {
-        owned = await recordAnalyticsReportDeliveries(env.DB, runId, deliveryResults);
-      } catch (error) {
-        // 途中の記録に失敗しても、回収されえない早いうちは残りの宛先へ送る。全員分は最後にもう一度書く。
-        logger.error('analytics_report.progress_failed', { failureKind: failureKind(error) });
-        owned = Date.now() - startedMs < STALE_RUN_MS / 2;
-      }
-      if (!owned) throw new ReportRunLost();
+    const saveProgress = async (outcomes: DeliveryOutcome[], settled: boolean) => {
+      if (!await recordAnalyticsReportDeliveries(env.DB, runId, outcomes, settled)) throw new ReportRunLost();
     };
-    const record = async (outcome: DeliveryOutcome) => {
-      deliveryResults.push(outcome);
-      await saveProgress();
+    const progressFailed = (error: unknown) => {
+      if (error instanceof ReportRunLost) throw error;
+      logger.error('analytics_report.progress_failed', { failureKind: failureKind(error) });
+    };
+    const log: DeliveryLog = {
+      async record(outcome) {
+        deliveryResults.push(outcome);
+        // 結果の記録に失敗しても続ける。次の宛先へ送る前に持ち主かを確かめ、全員分は最後にもう一度書く。
+        await saveProgress(deliveryResults, true).catch(progressFailed);
+      },
+      async attempt(channel, recipient, send) {
+        try {
+          // 送る前に「届いたか分からない」と書く。ここで止まっても、この宛先を送っていないとは言わない。
+          await saveProgress([...deliveryResults, { channel, recipient, status: 'unknown', reason: REASONS.interrupted }], false);
+        } catch (error) {
+          // まだこの回の持ち主か確かめられない宛先へは送らない。
+          progressFailed(error);
+          await log.record({ channel, recipient, status: 'failed', reason: REASONS.not_attempted, retryable: true });
+          return;
+        }
+        let outcome: DeliveryOutcome;
+        try {
+          await send();
+          outcome = { channel, recipient, status: 'sent' };
+        } catch (error) {
+          outcome = failedOutcome(channel, recipient, error);
+        }
+        await log.record(outcome);
+      },
     };
     try {
       const report = await buildReport(env.DB, schedule, now);
@@ -738,9 +768,8 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
         // 変更後の予定は編集側が管理するので、ここでは進めない。
         continue;
       }
-      await saveProgress();
-      await deliver(env, schedule, reportText(schedule, report, env.ADMIN_ORIGIN ?? null), record);
-      const hasFailedDelivery = deliveryResults.some((item) => item.status === 'failed');
+      await deliver(env, schedule, reportText(schedule, report, env.ADMIN_ORIGIN ?? null), log);
+      const hasFailedDelivery = deliveryResults.some((item) => item.status === 'failed' || item.status === 'unknown');
       const backlog = futureRunAt(schedule, nowISO);
       await finishAnalyticsReportRun(env.DB, {
         id: runId, state: hasFailedDelivery && report.state === 'available' ? 'partial' : report.state,

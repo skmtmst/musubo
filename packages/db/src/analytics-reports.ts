@@ -126,8 +126,8 @@ export async function getAnalyticsReportScheduleIncludingArchived(
 /**
  * 失敗した1回送信をもう一度送れる状態へ戻す。
  *
- * 一部でも届いた回、途中で止まって届いたか分からない回、送信中の回が
- * これまでに1つでもあれば戻さない。確認の後に別の操作が送り終えることが
+ * 届いていないと確かめられない宛先（届いた・届いたか分からない・印の無い
+ * 前からの失敗）や、送信中・中断の回が1つでもあれば戻さない。確認の後に別の操作が送り終えることが
  * あるので、確認と更新を1つの文で行う。呼び出し側が見た最新の回と予約の版も
  * 条件に入れ、見た後に変わっていたら戻さない。
  */
@@ -142,8 +142,13 @@ export async function requeueOneTimeAnalyticsReportSchedule(db: D1Database, inpu
           ORDER BY l.scheduled_for DESC, l.started_at DESC LIMIT 1) IS ?
         AND NOT EXISTS (
           SELECT 1 FROM analytics_report_runs r WHERE r.schedule_id = analytics_report_schedules.id
-            AND (r.state = 'running' OR r.error_code = 'worker_interrupted' OR EXISTS (
-              SELECT 1 FROM json_each(r.delivery_results_json) d WHERE json_extract(d.value, '$.status') = 'sent')))`,
+            AND (r.state = 'running'
+              OR COALESCE(r.error_code, '') NOT IN ('', 'analytics_report_failed', 'schedule_changed_before_send')
+              OR EXISTS (
+                SELECT 1 FROM json_each(r.delivery_results_json) d WHERE NOT (
+                  COALESCE(json_extract(d.value, '$.status'), '') = 'skipped' OR (
+                    COALESCE(json_extract(d.value, '$.status'), '') = 'failed'
+                    AND COALESCE(json_extract(d.value, '$.retryable'), 0) = 1)))))`,
   ).bind(input.now, input.now, input.id, input.lineAccountId, input.expectedUpdatedAt, input.latestRunId).run();
   return Number(result.meta.changes ?? 0) ? 'requeued' : 'missing';
 }
@@ -344,16 +349,17 @@ export async function beginAnalyticsReportRun(db: D1Database, input: {
 /**
  * 送信の途中経過。Worker が止まっても、送れた宛先が履歴に残る。
  *
- * 中断として回収された後に遅れて届いた結果も残す。戻り値が false の時は
- * もうこの回の持ち主ではないので、呼び出し側は続きを送らない。
+ * 戻り値が false の時はもうこの回の持ち主ではないので、呼び出し側は続きを
+ * 送らない。settled は送り終えて分かった結果で、中断として回収された後でも残す。
+ * 送る前の書き込み（settled でない）は、回収された行を書き換えない。
  */
 export async function recordAnalyticsReportDeliveries(
-  db: D1Database, id: string, deliveryResults: unknown[],
+  db: D1Database, id: string, deliveryResults: unknown[], settled: boolean,
 ): Promise<boolean> {
   const row = await db.prepare(
     `UPDATE analytics_report_runs SET delivery_results_json = ?
-      WHERE id = ? AND (state = 'running' OR error_code = 'worker_interrupted') RETURNING state`,
-  ).bind(JSON.stringify(deliveryResults), id).first<{ state: string }>();
+      WHERE id = ? AND (state = 'running' OR (? = 1 AND error_code = 'worker_interrupted')) RETURNING state`,
+  ).bind(JSON.stringify(deliveryResults), id, settled ? 1 : 0).first<{ state: string }>();
   return row?.state === 'running';
 }
 
