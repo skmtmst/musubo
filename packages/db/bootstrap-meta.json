@@ -717,14 +717,9 @@
     "829_restaurant_reservation_payments.sql",
     "830_inbox_response_samples.sql",
     "831_restaurant_media_tenant.sql",
-<<<<<<< HEAD
+    "832_restaurant_scope_items.sql",
+    "833_restaurant_reservation_staff_memo.sql",
     "834_restaurant_waitlist_unassigned_capacity.sql"
   ],
-  "migrationCount": 716
-=======
-    "832_restaurant_scope_items.sql",
-    "833_restaurant_reservation_staff_memo.sql"
-  ],
-  "migrationCount": 719
->>>>>>> origin/codex/development
+  "migrationCount": 720
 }
