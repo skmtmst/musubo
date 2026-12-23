@@ -441,6 +441,20 @@ describe('確認待ちの注文', () => {
     expect(confirmResult.mock.calls[1]).toEqual(confirmResult.mock.calls[0])
   })
 
+  it('選んだ後に閉じる時は破棄を確かめ、編集を続けると選んだ物が残る', async () => {
+    const { record } = await openRecord()
+    pick(record, /^通っていた/)
+    fireEvent.click(within(record).getByRole('button', { name: 'キャンセル' }))
+    expect(await screen.findByText('入力を破棄しますか？')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+    await waitFor(() => expect(screen.queryByText('入力を破棄しますか？')).toBeNull())
+    expect(within(record).getByRole<HTMLInputElement>('radio', { name: /^通っていた/ }).checked).toBe(true)
+    fireEvent.click(within(record).getByRole('button', { name: 'キャンセル' }))
+    fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '配達サービスで確かめた結果を記録' })).toBeNull())
+    expect(confirmResult).not.toHaveBeenCalled()
+  })
+
   it('店を替えたら窓を閉じ、前の店の返事を今の店に出さない', async () => {
     let release: (value: ReturnType<typeof done>) => void = () => {}
     confirmResult.mockImplementation(() => new Promise((resolve) => { release = resolve }))
