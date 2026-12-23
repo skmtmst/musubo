@@ -534,8 +534,9 @@ export default function NewProxyBookingPage() {
     setStaffId('')
     setTime('')
     setSlots([])
+    // 前のメニューの担当を、次の一覧が届く前や読めなかった時に選べるまま残さない。
+    setStaff([])
     if (!selectedAccountId || !menuId) {
-      setStaff([])
       setStaffStatus('idle')
       return
     }
