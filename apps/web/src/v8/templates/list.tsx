@@ -1,6 +1,7 @@
 'use client'
 
-import { pruneSelection } from '@/components/shared/bulk-scope'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON, pruneSelection } from '@/components/shared/bulk-scope'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { isRichVideoTemplate } from './list-model'
 
 import { renderTemplateDialogs } from './list-dialogs'
@@ -57,6 +58,9 @@ import styles from './list.module.css'
 import { useTemplatePanelDetail } from './panel-detail'
 import { createBlockedReason,failureOf,failureOfResponse,listView,usageRows,type TemplatesFailure,type UsageDetail } from './words'
 import { formatNumber } from '@/lib/format'
+
+/** まとめての削除の口が断った（版が変わった・消せない物が混じった）。 */
+class BulkDeleteRefused extends Error {}
 
 export default function TemplatesListV8() {
   const saveErrors = useSaveFormErrors()
@@ -501,6 +505,22 @@ export default function TemplatesListV8() {
   const selectedTemplates = filteredTemplates.filter((t) => selectedIds.has(t.id))
   /** まとめて削除は「使っていない」ものだけ。 */
   const removableSelected = selectedTemplates.filter((t) => t.usageCount === 0)
+  /*
+    まとめての書き込みは共通の実行の仕組みを通す。候補はこの店で読み込んだ全部の行で、
+    操作ごとに「今見えていて選ばれていて消せる」「移す対象に入っている」で絞る。
+    フォルダの移動は押した瞬間に移した形を見せるので、表示の条件ではなく「まだこの店の一覧にあるか」で照らす。
+  */
+  const visibleRemovableIds = useRef(new Set<string>()); visibleRemovableIds.current = new Set(removableSelected.map(t => t.id))
+  const visibleIdsRef = useRef(new Set<string>()); visibleIdsRef.current = new Set(filteredTemplates.map(t => t.id))
+  const bulkRunner = useBulkRunner<Template>({
+    getId: t => t.id,
+    live: templates,
+    scope: String(renderedScope.generation),
+    allowed: canMutateTemplates,
+    loading: loading || loadedScope.current !== renderedScope,
+  })
+  const removableNow = (t: Template) => visibleRemovableIds.current.has(t.id)
+  const revisionOf = (t: Template) => String(t.confirmationRevision ?? '')
   const usedSelectedCount = selectedTemplates.length - removableSelected.length
 
   /* ===== 操作 ===== */
@@ -625,7 +645,15 @@ export default function TemplatesListV8() {
    * 1件でも失敗したら元に戻して知らせる（「もう一度」で同じ移動をやり直せる）。
    */
   const runMove = async () => {
-    if (!moveIds || moveLock.current) return
+    if (!moveIds || moveLock.current || bulkRunner.blocked) return
+    /* 押す直前に、移す対象が今も見えている行と同じかを ID の組で照らす。違えば送らずに確かめ直してもらう。 */
+    const fixed = new Set(moveIds)
+    const check = bulkRunner.verify(moveIds, { applies: t => fixed.has(t.id) && visibleIdsRef.current.has(t.id) })
+    if (!check.same) {
+      if (check.ids.length) setMoveIds(check.ids)
+      setMoveError(check.ids.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+      return
+    }
     moveLock.current = true
     setMoving(true)
     const requestAccountId = selectedAccountId
@@ -638,14 +666,16 @@ export default function TemplatesListV8() {
     setPanelMove(false)
     setSelectedIds(new Set())
     setMoveError('')
+    let missing = 0
     const send = async () => {
       try {
-        let failed = 0
-        for (const id of ids) {
-          const result = await api.templates.update(id, { folderId })
-          if (!result.success) failed += 1
-        }
-        return failed > 0 ? { success: false as const, error: `${formatNumber(failed)} 件` } : { success: true as const }
+        const out = await bulkRunner.each(ids, async (t) => {
+          const result = await api.templates.update(t.id, { folderId })
+          if (!result.success) throw new Error(result.error)
+        }, { applies: t => idSet.has(t.id) })
+        if (!out || out.interrupted || out.failed.length > 0) return { success: false as const, error: `${formatNumber(out?.failed.length ?? ids.length)} 件` }
+        missing = out.missing.length
+        return { success: true as const }
       } finally {
         moveLock.current = false
         setMoving(false)
@@ -660,8 +690,8 @@ export default function TemplatesListV8() {
       },
       failureMessage: 'フォルダへ移せませんでした。状態を読み直したので、もう一度お試しください。',
       onSuccess: () => {
-        notifyToast('フォルダへ移しました', { tone: 'success' })
-        void loadFolders()
+        notifyToast(missing > 0 ? `フォルダへ移しました。${formatNumber(missing)} 件は${BULK_MISSING_REASON}でした。` : 'フォルダへ移しました', { tone: 'success' })
+        void (missing > 0 ? Promise.all([load(), loadFolders()]) : loadFolders())
       },
     })
   }
@@ -712,21 +742,40 @@ export default function TemplatesListV8() {
   const runBulkDelete = async () => {
     if (!pendingBulkDelete || !bulkScope || bulkScope.scope !== accountScope.current || bulkScope.ticket !== bulkTicket.current || loadedScope.current !== bulkScope.scope || !mounted.current || !canMutateRef.current || bulkLock.current) return
     const current = () => mounted.current && canMutateRef.current && bulkScope.scope === accountScope.current && bulkScope.ticket === bulkTicket.current
+    /*
+      実行の直前に、今見えていて選ばれていて消せる物（版も同じ）と照らす。違えば送らずに、
+      減った後の内容で確かめ直してもらう（窓を開いた時の行をそのまま送らない）。
+    */
+    if (bulkRunner.blocked) return
+    const versions = new Map(pendingBulkDelete.map(t => [t.id, revisionOf(t)]))
+    const check = bulkRunner.verify(pendingBulkDelete.map(t => t.id), { applies: removableNow, versions, versionOf: revisionOf })
+    if (check.rows.length === 0 || !check.same) {
+      setPendingBulkDelete(check.rows)
+      setBulkDeleteError(check.rows.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+      return
+    }
     const lock = {}; bulkLock.current = lock; setBulkDeleting(true)
     setBulkDeleteError('')
     try {
-      if (pendingBulkDelete.some(t => !Number.isSafeInteger(t.confirmationRevision) || !t.confirmationRevision || t.confirmationRevision < 1)) throw new Error('確認した版を読み直してください')
-      const result = await api.templates.bulkDelete(pendingBulkDelete.map(t => ({ id: t.id, expectedRevision: t.confirmationRevision! })))
-      if (!current()) return
-      if (!result.success) {
-        setBulkDeleteError(`${formatNumber(pendingBulkDelete.length)} 件を削除できませんでした。状態を読み直してからお試しください。`)
+      const out = await bulkRunner.batch(check.ids, async (rows) => {
+        if (rows.some(t => !Number.isSafeInteger(t.confirmationRevision) || !t.confirmationRevision || t.confirmationRevision < 1)) throw new Error('確認した版を読み直してください')
+        const result = await api.templates.bulkDelete(rows.map(t => ({ id: t.id, expectedRevision: t.confirmationRevision! })))
+        if (!result.success) throw new BulkDeleteRefused()
+      }, { applies: removableNow })
+      if (!out || out.interrupted || !current()) return
+      if (out.failed.length > 0) {
+        const cause = out.failed[0].cause
+        if (!(cause instanceof BulkDeleteRefused)) throw cause
+        setBulkDeleteError(`${formatNumber(out.failed.length)} 件を削除できませんでした。状態を読み直してからお試しください。`)
         await Promise.all([load(), loadFolders()])
         return
       }
       bulkTicket.current = null
       setPendingBulkDelete(null)
       setSelectedIds(new Set())
-      notifyToast(`${formatNumber(pendingBulkDelete.length)} 件のテンプレートを削除しました`, { tone: 'success' })
+      const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}でした。` : ''
+      if (out.succeeded.length) notifyToast(`${formatNumber(out.succeeded.length)} 件のテンプレートを削除しました${missingNote ? `。${missingNote}` : ''}`, { tone: 'success' })
+      else notifyToast(`選んだ物は${BULK_MISSING_REASON}でした。`, { tone: 'info' })
       await Promise.all([load(), loadFolders()])
     } catch (reason) {
       if (!current()) return
@@ -1046,7 +1095,7 @@ export default function TemplatesListV8() {
 
   /* ===== 一覧の中身（：読込中・読み込めない・空・0件を分ける） ===== */
   const sectionWord = activeSection === 'rich_video' ? 'リッチビデオのテンプレート' : activeSection === 'question' ? '質問のテンプレート' : 'メッセージのテンプレート'
-  const listBody = renderTemplateList({ leadPending: staffRole === null, selectionResetKey, accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref: createKind.href, createLabel: createKind.title, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove: ids => requestUnsavedAction(() => detailGuard.protect(() => openMove(ids))), removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId: changeActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete: changeBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view })
+  const listBody = renderTemplateList({ leadPending: staffRole === null, selectionResetKey, accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref: createKind.href, createLabel: createKind.title, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove: ids => requestUnsavedAction(() => detailGuard.protect(() => openMove(ids))), removableSelected, bulkRunner, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId: changeActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete: changeBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view })
 
   /* ページ送りは型の pagination 枠へ。件数は部品の summary に入れる（絵：左に「26件中 1〜20件」、右に頁。帯の内側は部品の 10・20）。 */
   const showPager = view === 'ready' && filteredTemplates.length > 0

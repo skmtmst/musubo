@@ -51,6 +51,7 @@ import { RowMenu } from '@/components/shared/row-actions';
 import BulkBar from '@/components/shared/bulk-bar'
 import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
 import { pruneSelection } from '@/components/shared/bulk-scope'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import { describeApiFailure, japaneseDetailOf, loadFailureCopy, permissionDeniedMessage } from '@/components/shared/api-error-message';
@@ -460,6 +461,8 @@ export default function InflowListV8({
   const selectedRoutes = routes.filter((route) => selectableSet.has(route.id) && selectedRouteIds.has(route.id))
   /* 権限を確かめている間は、鍵や「閲覧のみ」を出さず押せないだけにする。 */
   const rolePending = role === null
+  /* まとめて操作の書き込みは共通の実行の仕組みを通す（店・条件・権限・一覧にあるかを1件ごとに照らす）。 */
+  const bulkRunner = useBulkRunner<EntryRoute>({ getId: (route) => route.id, live: selectedRoutes, scope: `${accountScope.current.generation}|${selectionResetKey}`, allowed: !readonly && !rolePending, loading })
   const leadReadonlyReason = readonly && !rolePending ? '閲覧のみのため選べません' : null
   useEffect(() => {
     if (page > pageCount) setPage(pageCount)
@@ -777,7 +780,7 @@ export default function InflowListV8({
           </DataTable>
         </div>
 
-        <BulkBar filtered={Boolean(normalizedSearch || filter !== 'all' || selectedGenre)} count={selectedRoutes.length} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
+        <BulkBar runner={bulkRunner} filtered={Boolean(normalizedSearch || filter !== 'all' || selectedGenre)} count={selectedRoutes.length} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
           <Button onClick={() => setBulkAction('pause')}>まとめて止める</Button>
           <Button onClick={() => setBulkAction('resume')}>まとめて再開する</Button>
           <Button onClick={() => setBulkAction('move')}>フォルダへ移す</Button>
@@ -967,7 +970,7 @@ export default function InflowListV8({
           <BulkDialog
             scopeRef={accountScope}
             targets={selectedRoutes}
-            live={selectedRoutes}
+            runner={bulkRunner}
             genreOptions={genreNames}
             initialAction={bulkAction}
             onApplied={(remainingIds) => {

@@ -3,14 +3,21 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { EntryRoute } from '@line-crm/shared'
-import BulkRoutesDialog from './bulk-dialog'
+import BulkRoutesDialogView from './bulk-dialog'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
+
+/* 窓は一覧の側の実行の仕組みを受け取る。試験では今見えていて選ばれている経路（live）から作る。 */
+function BulkRoutesDialog({ live, ...props }: Omit<React.ComponentProps<typeof BulkRoutesDialogView>, 'runner'> & { live: EntryRoute[] }) {
+  const runner = useBulkRunner<EntryRoute>({ getId: route => route.id, live, scope: 'all', allowed: true })
+  return <BulkRoutesDialogView {...props} runner={runner} />
+}
 const calls = vi.hoisted(() => ({ update: vi.fn() }))
 vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, entryRoutes: { ...actual.api.entryRoutes, update: calls.update } } } })
 
 afterEach(() => { cleanup(); calls.update.mockReset() })
 
 it('一括操作の受付先アカウントは推測せず環境とともに示す', () => {
-  render(<BulkRoutesDialog targets={[{ id: 'route-1', name: '人工経路', isActive: true } as EntryRoute]} genreOptions={[]} initialAction="pause" onApplied={vi.fn()} onClose={vi.fn()} />)
+  render(<BulkRoutesDialog targets={[{ id: 'route-1', name: '人工経路', isActive: true } as EntryRoute]} live={[{ id: 'route-1', name: '人工経路', isActive: true } as EntryRoute]} genreOptions={[]} initialAction="pause" onApplied={vi.fn()} onClose={vi.fn()} />)
   const dialog = screen.getByRole('dialog', { name: '流入経路をまとめて操作' })
   expect(within(dialog).getByText('受付先アカウント')).toBeTruthy()
   expect(within(dialog).getByText('受付先の全アカウントは確認できません。')).toBeTruthy()
@@ -23,7 +30,7 @@ it('一括操作中に対象が変わったら残りを送らない', async () =
   let finish!: (value: { success: boolean }) => void
   calls.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   const scope = { current: { id: 'a', generation: 0 } }
-  render(<BulkRoutesDialog targets={['r1', 'r2'].map(id => ({ id, name: id, isActive: true } as EntryRoute))} genreOptions={[]} initialAction="pause" scopeRef={scope} onApplied={vi.fn()} onClose={vi.fn()} />)
+  render(<BulkRoutesDialog targets={['r1', 'r2'].map(id => ({ id, name: id, isActive: true } as EntryRoute))} live={['r1', 'r2'].map(id => ({ id, name: id, isActive: true } as EntryRoute))} genreOptions={[]} initialAction="pause" scopeRef={scope} onApplied={vi.fn()} onClose={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: '2 件に実行する' }))
   expect(calls.update).toHaveBeenCalledTimes(1)
   scope.current = { id: 'b', generation: 1 }
@@ -31,9 +38,34 @@ it('一括操作中に対象が変わったら残りを送らない', async () =
   expect(calls.update).toHaveBeenCalledTimes(1)
 })
 
+it('同じ条件のまま読み直して、まだ送っていない経路が一覧から消えたら送らず「一覧にありません」と出す', async () => {
+  let finish!: (value: { success: boolean }) => void
+  calls.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const rows = ['r1', 'r2'].map(id => ({ id, name: `経路${id}`, isActive: true } as EntryRoute))
+  const applied = vi.fn()
+  const view = render(<BulkRoutesDialog targets={rows} live={rows} genreOptions={[]} initialAction="pause" onApplied={applied} onClose={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: '2 件に実行する' }))
+  view.rerender(<BulkRoutesDialog targets={rows} live={[rows[0]]} genreOptions={[]} initialAction="pause" onApplied={applied} onClose={vi.fn()} />)
+  await act(async () => { finish({ success: true }) })
+  expect(calls.update.mock.calls.map(([id]) => id)).toEqual(['r1'])
+  expect(screen.getByText('一覧にありません')).toBeTruthy()
+  expect(applied).toHaveBeenCalledWith([])
+})
+
+it('自分で止めた経路が一覧から消えていっても、残りの経路は止まらずに送る', async () => {
+  let finish!: (value: { success: boolean }) => void
+  calls.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue({ success: true })
+  const rows = ['r1', 'r2'].map(id => ({ id, name: `経路${id}`, isActive: true } as EntryRoute))
+  const view = render(<BulkRoutesDialog targets={rows} live={rows} genreOptions={[]} initialAction="pause" onApplied={vi.fn()} onClose={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: '2 件に実行する' }))
+  view.rerender(<BulkRoutesDialog targets={rows} live={[rows[1]]} genreOptions={[]} initialAction="pause" onApplied={vi.fn()} onClose={vi.fn()} />)
+  await act(async () => { finish({ success: true }) })
+  expect(calls.update.mock.calls.map(([id]) => id)).toEqual(['r1', 'r2'])
+})
+
 it('アカウント切替後の古い一括確認は実行しない', () => {
   const scope = { current: { id: 'a', generation: 0 } }
-  const view = render(<BulkRoutesDialog targets={[{ id: 'route-1', name: '人工経路', isActive: true } as EntryRoute]} genreOptions={[]} initialAction="pause" scopeRef={scope} onApplied={vi.fn()} onClose={vi.fn()} />)
+  const view = render(<BulkRoutesDialog targets={[{ id: 'route-1', name: '人工経路', isActive: true } as EntryRoute]} live={[{ id: 'route-1', name: '人工経路', isActive: true } as EntryRoute]} genreOptions={[]} initialAction="pause" scopeRef={scope} onApplied={vi.fn()} onClose={vi.fn()} />)
   const button = screen.getByRole('button', { name: '1 件に実行する' })
   const key = Object.keys(button).find(k => k.startsWith('__reactProps$'))!
   const old = (button as unknown as Record<string, { onClick: () => void }>)[key].onClick
@@ -41,4 +73,25 @@ it('アカウント切替後の古い一括確認は実行しない', () => {
   view.unmount()
   old()
   expect(calls.update).not.toHaveBeenCalled()
+})
+
+it('停止対象が同じ件数でもAからBへ変わったら確かめ直す', async () => {
+  const rows = [{ id: 'r1', name: 'A', isActive: true }, { id: 'r2', name: 'B', isActive: false }] as EntryRoute[]
+  const props = { targets: rows, genreOptions: [], initialAction: 'pause' as const, onApplied: vi.fn(), onClose: vi.fn() }
+  const view = render(<BulkRoutesDialog {...props} live={rows} />)
+  view.rerender(<BulkRoutesDialog {...props} live={rows.map(row => ({ ...row, isActive: !row.isActive }))} />)
+  calls.update.mockResolvedValue({ success: true })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '1 件に実行する' })) })
+  expect(calls.update).not.toHaveBeenCalled()
+})
+it('流入経路の実行中に消えた二件目を送らない', async () => {
+  const rows = [{ id: 'r1', name: 'A', isActive: true }, { id: 'r2', name: 'B', isActive: true }] as EntryRoute[]
+  let finish!: (value: { success: boolean }) => void
+  calls.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue({ success: true })
+  const props = { targets: rows, genreOptions: [], initialAction: 'pause' as const, onApplied: vi.fn(), onClose: vi.fn() }
+  const view = render(<BulkRoutesDialog {...props} live={rows} />)
+  fireEvent.click(screen.getByRole('button', { name: '2 件に実行する' }))
+  view.rerender(<BulkRoutesDialog {...props} live={[rows[0]]} />)
+  await act(async () => { finish({ success: true }) })
+  expect(calls.update.mock.calls.map(([id]) => id)).toEqual(['r1'])
 })

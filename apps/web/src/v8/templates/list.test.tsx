@@ -28,6 +28,7 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
 })
 const removeTemplate = vi.hoisted(() => vi.fn())
 const removeTemplates = vi.hoisted(() => vi.fn())
+const createTemplate = vi.hoisted(() => vi.fn())
 const role = vi.hoisted(() => ({ value: 'owner' as string | null }))
 const account = vi.hoisted(() => ({ id: 'account-1' }))
 const push = vi.hoisted(() => vi.fn())
@@ -65,7 +66,7 @@ vi.mock('@/lib/api', () => ({
     ? Promise.resolve({ success: true, data: { style: 'standard', items: [] } })
     : path.startsWith('/api/dashboard/style?') ? Promise.resolve({ success: true, data: { style: 'standard' } }) : fetchApi(path),
   api: {
-    templates: { list: listTemplates, usages, delete: removeTemplate, bulkDelete: removeTemplates },
+    templates: { list: listTemplates, usages, delete: removeTemplate, bulkDelete: removeTemplates, create: createTemplate },
     friendFields: { list: () => Promise.resolve({ success: true, data: [{ fieldKey: 'pet_name', name: 'ペットの名前' }] }) },
     commonVars: { list: () => Promise.resolve({ success: true, data: [{ varKey: 'business_hours', name: '営業時間' }] }) },
     broadcastMessageAssets: { counts: () => Promise.resolve({ success: true, data: { card_message: 4 } }), list: assetList, delete: assetDelete, folders: { list: () => Promise.resolve({ success: true, data: [] }) } },
@@ -346,6 +347,22 @@ describe('V8 テンプレートの一覧', () => {
     expect(removeTemplates).not.toHaveBeenCalled()
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '削除する' })) })
     expect(removeTemplates).toHaveBeenCalledExactlyOnceWith([{ id: 't-unused', expectedRevision: 3 }])
+  })
+
+  it('まとめて削除の窓を開いた後に、同じ条件の読み直しで行が消えたら送らず、確かめ直してもらう', async () => {
+    let finishCopy!: (value: unknown) => void
+    createTemplate.mockImplementationOnce(() => new Promise(resolve => { finishCopy = resolve }))
+    await renderList()
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート「予約前日のご案内」の操作' }))
+    fireEvent.click(screen.getByText('複製する'))
+    fireEvent.click(screen.getByRole('checkbox', { name: '「秋の新商品（画像）」を選択' }))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて削除' }))
+    listTemplates.mockResolvedValue({ success: true, data: [used] })
+    await act(async () => { finishCopy({ success: true, data: { id: 't-copy' } }); await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+    const dialog = screen.queryByRole('alertdialog')
+    if (dialog) await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する' })) })
+    expect(removeTemplates).not.toHaveBeenCalled()
   })
 
   it('決まり2：確認をキャンセルしたら削除しない', async () => {
