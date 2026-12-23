@@ -759,6 +759,77 @@ describe('ブロックの記録が残った人から1対1の受信があった�
     expect(Date.parse(row().last_followed_at as string) - at).toBe(1000);
     expect(row().current_follow_started_at).toBe(row().last_followed_at);
   });
+  describe('ブロックの時刻が空の人を戻した後に、本物の友だち追加が遅れて届いた時', () => {
+    const CONTACT = 2000;
+    beforeEach(() => {
+      // 戻ってきた人へのあいさつ。直前の案内からの間隔では止めない。
+      item.raw.exec(`INSERT INTO friend_add_rules (id,line_account_id,friend_kind,name,priority,is_unknown_route_fallback,status,current_version_id,created_at,updated_at)
+          SELECT 'r2',line_account_id,'returning','おかえり',2,is_unknown_route_fallback,status,'v2',created_at,updated_at FROM friend_add_rules WHERE id='r';
+        INSERT INTO friend_add_rule_versions (id,rule_id,version_number,definition_snapshot,status)
+          SELECT 'v2','r2',1,json_set(definition_snapshot,'$.resendSuppressionHours',0),status FROM friend_add_rule_versions WHERE id='v';`);
+    });
+    /** ブロックの時刻を空にし、受信で戻す。戻した時刻は受信より後になる。 */
+    const restoredWithoutTime = async (times = 1) => {
+      setBlockedAt(null);
+      for (let turn = 0; turn < times; turn++) {
+        if (turn) item.raw.exec('UPDATE friends SET is_following=0,last_unfollowed_at=NULL');
+        await post(event('message', `back-${turn}`, CONTACT, { message: { type: 'text', id: `back-${turn}`, text: 'こんにちは' } }));
+        expect(row()).toMatchObject({ is_following: 1, last_unfollowed_at: null });
+      }
+      vi.clearAllMocks();
+      return restores()[0]!.updated_at - at;
+    };
+    const cases = [
+      ['受信の1秒前', () => CONTACT - 1000], ['受信の1秒後', () => CONTACT + 1000],
+      ['戻した時刻ちょうど', (restored: number) => restored], ['戻した時刻の1秒後', (restored: number) => restored + 1000],
+    ] as const;
+    it.each(cases.flatMap(([when, after]) => (['記録あり', '記録なし'] as const).map((last) => [when, last, after] as const)))(
+      '%sの追加（前の追加の%s）なら、あいさつを1回だけ始め、再送では増やさない', async (_when, last, after) => {
+        const old = await blocked();
+        if (last === '記録なし') item.raw.exec('UPDATE friends SET last_followed_at=NULL');
+        const followedAt = after(await restoredWithoutTime());
+        await post(follow('real', followedAt));
+        expect(started()).toMatchObject({ greeting: 1, ledger: old.started.ledger + 1 });
+        expect(Date.parse(row().last_followed_at as string) - at).toBe(followedAt);
+        const once = started();
+        await post(follow('real', followedAt));
+        await post({ ...follow('real', followedAt), deliveryContext: { isRedelivery: true } });
+        expect(started()).toEqual(once);
+      });
+    it('2回戻した後も、2回目の後に届いた本物の追加だけであいさつを始める', async () => {
+      await blocked();
+      await restoredWithoutTime(2);
+      await post(follow('real', CONTACT + 1000));
+      expect(started().greeting).toBe(1);
+    });
+    it.each([['同じ', -20_000], ['もっと古い', -30_000]] as const)('控えと%s時刻の追加が届いても、あいさつを始めない', async (_name, after) => {
+      const old = await blocked();
+      await restoredWithoutTime();
+      await post(follow('late', after));
+      expect(started()).toMatchObject({ greeting: 0, scenario: old.started.scenario });
+    });
+    it('1回目の後の本物の追加を送り切れないまま、もう一度戻した時は、その追加を再開しない', async () => {
+      await blocked();
+      await restoredWithoutTime();
+      await post(follow('real', CONTACT + 1000), before(/AS newer/, stopped));
+      expect({ greeting: started().greeting, receipt: receipt('real') }).toEqual({ greeting: 0, receipt: 'failed' });
+      item.raw.exec('UPDATE friends SET is_following=0,last_unfollowed_at=NULL');
+      await post(event('message', 'again', CONTACT + 2000, { message: { type: 'text', id: 'again', text: 'こんにちは' } }));
+      expect(row().is_following).toBe(1);
+      vi.clearAllMocks();
+      await post(follow('real', CONTACT + 1000));
+      expect(started().greeting).toBe(0);
+    });
+    it('控えの無い記録では、前の分を送らない側に倒し、戻した時刻より後の追加だけを新しい追加とみなす', async () => {
+      await blocked();
+      const restored = await restoredWithoutTime();
+      item.raw.exec("UPDATE workflow_steps SET result_json=json_remove(result_json,'$.followedAt') WHERE process_kind='follow_restore'");
+      await post(follow('before', restored - 1000));
+      expect(started().greeting).toBe(0);
+      await post(follow('after', restored + 1000));
+      expect(started().greeting).toBe(1);
+    });
+  });
   it('記録を直せなくても、受信の処理は続ける', async () => {
     await blocked();
     await post(message(), before(/UPDATE friends SET is_following = 1/, () => { throw new Error('D1_ERROR'); }));
