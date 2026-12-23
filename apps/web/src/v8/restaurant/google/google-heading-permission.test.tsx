@@ -9,9 +9,9 @@ import { READ_ONLY_MESSAGE } from '@/components/shared/read-only-notice'
 import type { GoogleConnectionData } from '@/lib/restaurant-google-api'
 import GoogleV8 from './google'
 
-const fixture = vi.hoisted(() => ({ role: 'owner' as string | null, tab: 'posts', accountLoading: false, connection: vi.fn() }))
+const fixture = vi.hoisted(() => ({ role: 'owner' as string | null, tab: 'posts', accountId: 'a', accountLoading: false, connection: vi.fn() }))
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fixture.role, canManageRole: (role: string | null) => role === 'owner' || role === 'admin' }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'a', setSelectedAccountId: vi.fn(), accounts: [], loading: fixture.accountLoading }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.accountId, setSelectedAccountId: vi.fn(), accounts: [], loading: fixture.accountLoading }) }))
 vi.mock('next/navigation', () => ({ usePathname: () => '/restaurant-test/google', useSearchParams: () => new URLSearchParams(`tab=${fixture.tab}`), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn(), usePageCrumbs: vi.fn() }))
 vi.mock('@/lib/admin-version-cache', () => ({ loadAdminVersionDetail: async () => ({version:'1',deploy_env:'staging'}) }))
@@ -31,7 +31,7 @@ function identity(role: string | null) {
   if (role !== null) rememberStaffIdentity({ ...readStaffIdentity()!, ...(role === 'viewer' ? { role: 'staff' as const, readOnly: true, roleBundle: 'view_only' as const } : {}), permissionViewKeys: ['/restaurant-test/google'] })
 }
 beforeEach(() => {
-  vi.clearAllMocks(); fixture.tab = 'posts'; fixture.accountLoading = false; identity('owner')
+  vi.clearAllMocks(); fixture.tab = 'posts'; fixture.accountId = 'a'; fixture.accountLoading = false; identity('owner')
   fixture.connection.mockReturnValue(new Promise<GoogleConnectionData>((ok, fail) => { resolve = ok; reject = fail }))
 })
 afterEach(cleanup)
@@ -83,6 +83,33 @@ it.each([['posts', true], ['reviews', false], ['performance', false], ['profile'
   await act(async () => { resolve(data()) })
   await waitFor(() => expect(Boolean(screen.queryByRole('button', { name: '投稿を作る' }))).toBe(shown))
   if (shown) expect(document.querySelector('header[data-template-region="heading"]')!.contains(screen.getByRole('button', { name: '投稿を作る' }))).toBe(true)
+})
+const createButton = () => screen.queryByRole('button', { name: '投稿を作る' })
+it('Googleと未接続の店では「投稿を作る」を出さない', async () => {
+  render(<GoogleV8 />)
+  await act(async () => { resolve({ ...data(), connection: { status: 'disconnected' } } as unknown as GoogleConnectionData) })
+  await waitFor(() => expect(screen.queryByLabelText('Googleビジネスを読み込んでいます')).toBeNull())
+  expect(createButton()).toBeNull()
+})
+it('アカウントを読み直している間は、接続済みのデータが残っていても「投稿を作る」を出さない', async () => {
+  const view = render(<GoogleV8 />)
+  await act(async () => { resolve(data()) })
+  expect(createButton()).toBeTruthy()
+  fixture.accountLoading = true
+  view.rerender(<GoogleV8 />)
+  expect(createButton()).toBeNull()
+})
+it('別のアカウントへ切り替えて読み終えるまで、前の店の「投稿を作る」を残さない', async () => {
+  const view = render(<GoogleV8 />)
+  await act(async () => { resolve(data()) })
+  expect(createButton()).toBeTruthy()
+  fixture.connection.mockReturnValue(new Promise<GoogleConnectionData>((ok) => { resolve = ok }))
+  fixture.accountId = 'b'
+  view.rerender(<GoogleV8 />)
+  await waitFor(() => expect(fixture.connection).toHaveBeenLastCalledWith('b'))
+  expect(createButton()).toBeNull()
+  await act(async () => { resolve(data()) })
+  expect(createButton()).toBeTruthy()
 })
 it.each(['reviews', 'posts', 'performance', 'profile'])('閲覧のみの %s も標準の帯が1本だけ', async tab => {
   fixture.tab = tab; identity('viewer'); render(<GoogleV8 />)

@@ -5,17 +5,19 @@
  */
 import React from 'react'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const net = vi.hoisted(() => ({ users: vi.fn() }))
 const route = vi.hoisted(() => ({ query: '' }))
+const session = vi.hoisted(() => ({ accountId: 'acc' as string | null, me: vi.fn() }))
+const meAs = (role: string) => ({ success: true, data: { id: 'me', role, name: '自分' } })
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(route.query),
   usePathname: () => '/staff',
 }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children?: React.ReactNode }) => <a href={href}>{children}</a> }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc', loading: false }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: session.accountId, loading: false }) }))
 vi.mock('@/components/shell/page-chrome', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/shell/page-chrome')>()
   return { ...actual, usePageTitle: () => undefined, usePageCrumbs: () => undefined }
@@ -31,7 +33,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     ...actual,
     api: {
       ...actual.api,
-      staff: { ...actual.api.staff, list: async () => ({ success: true, data: [] }), me: async () => ({ success: true, data: { id: 'me', role: 'owner', name: '自分' } }) },
+      staff: { ...actual.api.staff, list: async () => ({ success: true, data: [] }), me: () => session.me() },
       lineAccounts: { ...actual.api.lineAccounts, list: async () => ({ success: true, data: [] }) },
       access: {
         ...actual.api.access,
@@ -43,6 +45,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 })
 
 import StaffV8 from './staff'
+beforeEach(() => { session.accountId = 'acc'; session.me.mockReset().mockResolvedValue(meAs('owner')) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); route.query = '' })
 
 test.each([false, true])('招待中が0件のとき未読込の有無 %s を区別する', async partial => {
@@ -164,4 +167,59 @@ test('未設定の有効ユーザーに知らせと札を出す', async () => {
   expect(within(row as HTMLElement).getByText('二段階認証なし')).toBeTruthy()
   const enabled = within(table).getByRole('button', { name: '利用者2の中身を見る' }).closest('[role="row"]')!
   expect(within(enabled as HTMLElement).queryByText('二段階認証なし')).toBeNull()
+})
+
+function oneUser() {
+  net.users.mockResolvedValue({ success: true, data: {
+    items: [user(1)], pagination: { total: 1, limit: 200, offset: 0 },
+    summary: { active: 1, suspended: 0, mfaEnabled: 0, invited: 0 },
+  } })
+}
+const inviteLink = () => screen.queryByRole('link', { name: '招待する' })
+const inviteButton = () => screen.queryByRole('button', { name: '招待する' })
+
+test('管理者には見出しの右に、招待の画面へ進む「招待する」を出す', async () => {
+  oneUser()
+  render(<StaffV8 />)
+  expect((await screen.findByRole('link', { name: '招待する' })).getAttribute('href')).toBe('/staff/new')
+  expect(document.querySelector('[data-template-region="heading"]')!.contains(inviteLink())).toBe(true)
+})
+
+test('ログイン履歴のタブでは「招待する」を出さない', async () => {
+  oneUser()
+  const view = render(<StaffV8 />)
+  await screen.findByRole('link', { name: '招待する' })
+  route.query = 'tab=audit'
+  view.rerender(<StaffV8 />)
+  await waitFor(() => expect(inviteLink()).toBeNull())
+  expect(inviteButton()).toBeNull()
+})
+
+test('LINEアカウントを選んでいない間は「招待する」を出さない', async () => {
+  oneUser()
+  const view = render(<StaffV8 />)
+  await screen.findByRole('link', { name: '招待する' })
+  session.accountId = null
+  view.rerender(<StaffV8 />)
+  await waitFor(() => expect(inviteLink()).toBeNull())
+  expect(inviteButton()).toBeNull()
+})
+
+test.each(['staff', 'viewer'])('管理者でない人（%s）の「招待する」は理由つきで押せず、招待の画面へも進めない', async role => {
+  oneUser()
+  session.me.mockResolvedValue(meAs(role))
+  render(<StaffV8 />)
+  await waitFor(() => expect(inviteButton()?.getAttribute('aria-disabled')).toBe('true'))
+  const describedBy = inviteButton()!.getAttribute('aria-describedby')
+  expect(document.getElementById(describedBy ?? '')?.textContent).toBeTruthy()
+  expect(inviteLink()).toBeNull()
+})
+
+test('自分の権限が分からない間の「招待する」は押せない', async () => {
+  oneUser()
+  session.me.mockReturnValue(new Promise(() => {}))
+  render(<StaffV8 />)
+  await waitFor(() => expect(inviteButton()).toBeTruthy())
+  expect((inviteButton() as HTMLButtonElement).disabled).toBe(true)
+  expect(inviteLink()).toBeNull()
 })

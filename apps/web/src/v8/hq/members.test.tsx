@@ -110,6 +110,39 @@ describe('統括の設定の配置', () => {
   })
 })
 
+describe('見出しの「招待する」', () => {
+  const remount = async () => {
+    await act(async () => { root!.unmount() })
+    root = createRoot(host)
+    await act(async () => { root!.render(<HqMembersV8 />) })
+    await flush()
+  }
+  it('全アカウントを見る管理者は押せる', () => {
+    expect(buttonByText('招待する')?.disabled).toBe(false)
+  })
+  it.each(['staff', 'viewer'])('管理者でない人（%s）は押しても招待の窓が開かない', async (role) => {
+    me.mockResolvedValue({ success: true, data: { id: 'other', name: '別の人', role, accountScope: 'all' } })
+    await remount()
+    expect(buttonByText('招待する')?.disabled).toBe(true)
+    await act(async () => { buttonByText('招待する')!.click() })
+    expect(dialogTitles()).toEqual([])
+  })
+  it('担当アカウントが限られた管理者には出さない', async () => {
+    me.mockResolvedValue({ success: true, data: { id: 'owner', name: 'Kenta', role: 'owner', accountScope: 'accounts' } })
+    await remount()
+    expect(buttonByText('招待する')).toBeUndefined()
+  })
+  it('一覧を読み終えるまで、また読めなかった時は出さない', async () => {
+    let fail!: (cause: Error) => void
+    list.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    await remount()
+    expect(buttonByText('招待する')).toBeUndefined()
+    await act(async () => { fail(new Error('fixture failure')) })
+    await flush()
+    expect(buttonByText('招待する')).toBeUndefined()
+  })
+})
+
 describe('V8 統括のメンバーの窓', () => {
   it('未設定の有効メンバーを一覧より前の知らせと行の札で示す', () => {
     const table = screen.getByRole('table', { name: '権限者の一覧' })
