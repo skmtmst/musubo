@@ -426,8 +426,9 @@ export type {
 export {
   createEntryRoute, deleteEntryRoute, getEntryRouteById, getEntryRouteByRefCode, getEntryRouteByRefCodeAny, getEntryRouteFunnel,
   getEntryRouteSources, getEntryRoutes, getRefTrackingByFriend, getRefTrackingStats, getRefTrackingWithClickIds, recordRefTracking,
-  selectAdClickForPlatform, updateEntryRoute,
+  selectAdClickForPlatform, updateEntryRoute, resolveEntryRouteRef,
 } from './entry-routes';
+export { EntryRouteSlugTaken, entryRouteSlugAvailability, isEntryRouteSlugFormat } from './entry-route-slugs';
 export type {
   AdClickIdType, AdClickSelection, CreateEntryRouteInput, DeleteEntryRouteResult, EntryRoute, EntryRouteFunnel,
   EntryRouteSource, RefTracking,

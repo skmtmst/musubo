@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetStaffIdentity } from '@/lib/staff-identity-state'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
@@ -75,26 +75,24 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('友だち追加URL詳細のつながる先・停止再開・削除操作', () => {
-  it('つながる先に実データの件数と連携項目を出し、停止中は受付を再開する操作を出す', async () => {
+describe('友だち追加URL詳細の成果・つなぐ先・停止再開', () => {
+  it('実データの成果と、選んであるシナリオを出し、停止中は再開の操作を出す', async () => {
     fx.isActive = false
-    const { container } = render(React.createElement(InflowLinkDetailPage))
-    await screen.findByText('この経路のつながる先')
-    expect(container.textContent).toContain('コンバージョン')
-    expect(container.textContent).toContain('14')
-    expect(container.textContent).toContain('シナリオ配信')
-    expect(container.textContent).toContain('マイル')
-    expect(container.textContent).toContain('受付を再開する')
+    render(React.createElement(InflowLinkDetailPage))
+    await screen.findByText('停止中')
+    expect(document.querySelector('[data-kpi-strip]')?.textContent).toMatch(/成果\s*14\s*件.*フォーム 20件/)
+    await waitFor(() => expect(document.getElementById('route-scenario')?.closest('[data-entity-picker-field]')?.textContent).toContain('初回シナリオ'))
+    fireEvent.click(screen.getByRole('button', { name: 'この経路の操作' }))
+    expect(await screen.findByRole('menuitem', { name: '受付を再開する' })).toBeTruthy()
   })
 
-  it('稼働中では操作メニューから受付を止めるを開け、削除ダイアログ内の操作切替ができる', async () => {
+  it('稼働中では操作メニューから受付を止めるを開け、窓の中で操作を切り替えられる', async () => {
     render(React.createElement(InflowLinkDetailPage))
-    const card = await screen.findByRole('region', { name: 'その後（この経路から来た人）' })
-    const opener = await within(card).findByRole('button', { name: /^この経路の操作/ })
-    fireEvent.click(opener)
-    const stopItem = await screen.findByRole('menuitem', { name: '受付を止める' })
-    fireEvent.click(stopItem)
+    fireEvent.click(await screen.findByRole('button', { name: 'この経路の操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '受付を止める' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog.textContent).toContain('どうしますか？')
+    fireEvent.click(within(dialog).getByRole('radio', { name: /別の友だち追加URLへ送る/ }))
+    expect(within(dialog).getByRole('button', { name: '別のリンクへ送る' })).toBeTruthy()
   })
 })

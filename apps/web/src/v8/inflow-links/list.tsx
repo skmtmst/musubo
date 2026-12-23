@@ -54,9 +54,11 @@ import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import { describeApiFailure, japaneseDetailOf, loadFailureCopy, permissionDeniedMessage } from '@/components/shared/api-error-message';
 import { notifyToast } from '@/components/shared/toast';
-import EditRouteDialog from './edit-route-dialog'
+import RegisterRouteDialog from './register-route-dialog'
 import GenreDialog from './genre-dialog'
 import BulkDialog, { type BulkRouteAction } from './bulk-dialog';
+import { ROUTE_CONFLICT_REASON, isRouteVersionConflict, useRouteConflict } from './use-route-conflict'
+import { CONFLICT_TEXT } from '@/components/shared/save-conflict'
 import StatusBadge from '@/components/shared/status-badge'
 import QrDialog, { referralUrl, type QrRoute } from './qr-dialog';
 import { becameLines, buildRows, isRefSummaryData, isUnconfigured, matchesFilter, routeStatus, shouldShowRow, sortRows, type RefSummaryData, type RouteFilter, type RouteRow, type RouteSort, type TrackedLinkRow } from './rows';
@@ -98,17 +100,15 @@ const INFLOW_LINKS_EDIT_KEY = '/inflow-links'
 
 export default function InflowListV8({
   onRouteCountChange,
-  editId,
 }: {
   /** 入口（page.tsx）へ「この一覧に見えている経路の数」を渡す。読み込み前・失敗は null。 */
-  editId?: string | null
   onRouteCountChange?: (count: number | null) => void
 }) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('友だち追加URL')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, accounts } = useAccount()
   // PERF-03: 編集窓の候補が属する機能のオン・オフ。切られている系統は取らない。
   const visibility = useFeatureVisibility(selectedAccountId)
   const role = useStaffRole()
@@ -144,11 +144,8 @@ export default function InflowListV8({
   const [filter, setFilter] = useListUrlValue<RouteFilter>('filter', 'all')
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [page, setPage] = useListUrlValue('page', 1)
-  // null＝閉じている／'new'＝作る／EntryRoute＝直す／{register}＝未登録 ref を登録する
-  const [editing, setEditing] = useState<EntryRoute | 'new' | { register: string } | null>(null)
-  useEffect(() => {
-    if (editId) setEditing(routes.find((route) => route.id === editId) ?? null)
-  }, [editId, routes])
+  // 登録する窓で扱う、まだ登録していない流入の識別子。null＝閉じている。
+  const [registering, setRegistering] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [copyFailedId, setCopyFailedId] = useState<string | null>(null)
   const [selectedGenre, setSelectedGenre] = useListUrlValue('selectedGenre', '')
@@ -164,7 +161,7 @@ export default function InflowListV8({
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; accountId: string | null; routeAccountId: string | null; generation: number } | null>(null)
   const activeDelete = useRef<typeof deleteTarget>(null)
   const [deleteName, setDeleteName] = useState('')
-  const [stopTarget, setStopTarget] = useState<{ id: string; name: string; routeAccountId: string | null; generation: number } | null>(null)
+  const [stopTarget, setStopTarget] = useState<{ id: string; name: string; updatedAt: string; routeAccountId: string | null; generation: number } | null>(null)
   const activeStop = useRef<typeof stopTarget>(null)
   const toggleLocks = useRef(new Set<string>())
   const [bulkAction, setBulkAction] = useState<BulkRouteAction | null>(null)
@@ -246,7 +243,7 @@ export default function InflowListV8({
     setSummaryAvailable(false)
     setPoolMembers({})
     setPoolMemberNames({})
-    setEditing(null)
+    setRegistering(null)
     setQrRoute(null)
     setSelectedRouteIds(new Set())
     setBulkAction(null)
@@ -365,7 +362,14 @@ export default function InflowListV8({
    * （動きの点検・7）。失敗したら元に戻して知らせる。終わったら取り直す。
    */
   const [stopError, setStopError] = useState('')
-  const toggleRouteActive = async (entryRouteId: string, nextActive: boolean, name: string, confirmed = false) => {
+  const stopConflict = useRouteConflict(stopTarget?.id ?? '', (latest) => {
+    setRoutes((current) => current.map((route) => (route.id === latest.id ? latest : route)))
+    if (!activeStop.current || activeStop.current.id !== latest.id) return
+    const value = { ...activeStop.current, name: latest.name, updatedAt: latest.updatedAt }
+    activeStop.current = value
+    setStopTarget(value)
+  })
+  const toggleRouteActive = async (entryRouteId: string, nextActive: boolean, name: string, expectedUpdatedAt: string, confirmed = false) => {
     if (confirmed) setStopError('')
     if (toggleLocks.current.has(entryRouteId)) return false
     toggleLocks.current.add(entryRouteId)
@@ -375,24 +379,28 @@ export default function InflowListV8({
     const setActive = (active: boolean) => setRoutes((current) => current.map((route) => (route.id === entryRouteId ? { ...route, isActive: active } : route)))
     setActive(nextActive)
     try {
-      const res = await api.entryRoutes.update(entryRouteId, { isActive: nextActive })
+      const res = await api.entryRoutes.update(entryRouteId, { isActive: nextActive, expectedUpdatedAt })
       if (!isCurrent()) return false
       if (!res.success) throw new Error(res.error || '更新できませんでした。時間をおいて、もう一度お試しください。')
       notifyToast(nextActive ? `「${name}」の受付を再開しました` : `「${name}」の受付を停止しました`)
       void load()
       return true
     } catch (cause) {
-      const fieldFailure = saveErrors.capture(cause);
-
-      if (!isCurrent())
-
- return false
+      const conflicted = isRouteVersionConflict(cause)
+      const fieldFailure = !conflicted && saveErrors.capture(cause)
+      if (!isCurrent()) return false
       setActive(!nextActive)
+      if (conflicted) {
+        // 確認の窓では窓の中で、すぐ切り替える再開では知らせから、最新を読み直してもらう。
+        if (confirmed) stopConflict.mark()
+        else notifyToast(CONFLICT_TEXT.retry, { tone: 'error', actionLabel: '最新を読み込む', onAction: () => { void load() } })
+        return undefined
+      }
       if (confirmed) setStopError(cause instanceof ApiError && cause.status === 403 ? permissionDeniedMessage('store') : '受付を切り替えられませんでした。')
       { if (!fieldFailure && !confirmed)
       notifyToast(
         cause instanceof ApiError && cause.status === 403 ? permissionDeniedMessage('store') : '受付を切り替えられませんでした。',
-        { tone: 'error', actionLabel: 'もう一度', onAction: () => { void toggleRouteActive(entryRouteId, nextActive, name) } },
+        { tone: 'error', actionLabel: 'もう一度', onAction: () => { void toggleRouteActive(entryRouteId, nextActive, name, expectedUpdatedAt) } },
       )
       }
       return false
@@ -439,7 +447,8 @@ export default function InflowListV8({
   const searchedRows = normalizedSearch
     ? genreRows.filter((row) =>
         row.name.toLocaleLowerCase('ja').includes(normalizedSearch)
-        || row.refCode.toLocaleLowerCase('ja').includes(normalizedSearch))
+        || row.refCode.toLocaleLowerCase('ja').includes(normalizedSearch)
+        || row.urlSlug.toLocaleLowerCase('ja').includes(normalizedSearch))
     : genreRows
   const sortedRows = sortRows(searchedRows.filter((row) => matchesFilter(row, filter, summaryAvailable)), sort)
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / pageSize))
@@ -474,19 +483,26 @@ export default function InflowListV8({
   }, [onRouteCountChange, routeCountAvailable, accountRows.length])
 
   /* ===== 行の「…」 ===== */
-  const qrFor = (row: RouteRow): QrRoute => ({
-    refCode: row.refCode,
-    couponEnabled: routes.find((route) => route.id === row.entryRouteId)?.couponEnabled,
-    name: row.name,
-    genre: row.genre,
-    isActive: row.isActive,
-    id: row.entryRouteId ?? undefined,
+  const withShopName = <T extends QrRoute>(route: T, lineAccountId: string | null | undefined): T => ({
+    ...route, shopName: accounts?.find((account) => account.id === (lineAccountId ?? selectedAccountId))?.name,
   })
+  const qrFor = (row: RouteRow): QrRoute => {
+    const entry = routes.find((route) => route.id === row.entryRouteId)
+    return withShopName({
+      refCode: row.refCode,
+      urlSlug: row.urlSlug,
+      couponEnabled: entry?.couponEnabled,
+      name: row.name,
+      genre: row.genre,
+      isActive: row.isActive,
+      id: row.entryRouteId ?? undefined,
+    }, entry?.lineAccountId)
+  }
   const rowMenuItems = (row: RouteRow): ActionMenuItem[] => {
     const items: ActionMenuItem[] = []
     {
       items.push({ id: 'qr', label: 'QRコードを見る', onSelect: () => { setOpenMenuRefCode(null); setQrRoute(qrFor(row)) } })
-      items.push({ id: 'copy', label: 'URLをコピー', content: <CopyTextButton role="menuitem" value={referralUrl(row.refCode)} aria-label={`${row.name}のURLをコピー`} />, onSelect: () => {} })
+      items.push({ id: 'copy', label: 'URLをコピー', content: <CopyTextButton role="menuitem" value={referralUrl(row.urlSlug)} aria-label={`${row.name}のURLをコピー`} />, onSelect: () => {} })
     }
     // 閲覧のみ権限には押せない項目を置かず、参照系（QR・コピー）だけ残す。
     if (row.entryRouteId && !readonly) {
@@ -494,8 +510,8 @@ export default function InflowListV8({
       if (target) {
         items.push({
           id: 'edit',
-          label: 'リンクを編集',
-          onSelect: () => { setOpenMenuRefCode(null); router.push(`/inflow-links/edit?id=${encodeURIComponent(target.id)}`) },
+          label: '編集する',
+          onSelect: () => { setOpenMenuRefCode(null); router.push(`/inflow-links/detail?id=${encodeURIComponent(target.id)}`) },
         })
       }
       if (target && canManageRole(role)) items.push({
@@ -506,13 +522,13 @@ export default function InflowListV8({
         ? {
           id: 'resume',
           label: '受付を再開する',
-          onSelect: () => void toggleRouteActive(row.entryRouteId!, true, row.name),
+          onSelect: () => void toggleRouteActive(row.entryRouteId!, true, row.name, target?.updatedAt ?? ''),
         }
         : {
           id: 'stop',
           label: '受付を止める',
           tone: 'danger' as const,
-          onSelect: () => { const value = { id: row.entryRouteId!, name: row.name, routeAccountId: target?.lineAccountId ?? null, generation: accountScope.current.generation }; activeStop.current = value; setOpenMenuRefCode(null); setStopError(''); setStopTarget(value) },
+          onSelect: () => { const value = { id: row.entryRouteId!, name: row.name, updatedAt: target?.updatedAt ?? '', routeAccountId: target?.lineAccountId ?? null, generation: accountScope.current.generation }; activeStop.current = value; setOpenMenuRefCode(null); setStopError(''); setStopTarget(value) },
         })
     }
     return items
@@ -751,7 +767,7 @@ export default function InflowListV8({
                           <Button
                             size="compact"
                             data-row-quick-action=""
-                            onClick={() => setEditing({ register: r.refCode })}
+                            onClick={() => setRegistering(r.refCode)}
                             title="未登録 ref を登録します。流入実績はそのまま引き継がれます。"
                           >
                             登録する
@@ -784,37 +800,31 @@ export default function InflowListV8({
     </ListPagePagination>
   ) : null
 
-  const routeEditor = editing ? (auxiliaryError?<ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={()=>setAuxiliaryRetry(value=>value+1)}/>: <EditRouteDialog surface={editId !== undefined ? 'page' : 'dialog'}
-            route={editing === 'new' || (typeof editing === 'object' && 'register' in editing) ? null : editing}
-            initialRefCode={typeof editing === 'object' && editing !== null && 'register' in editing ? editing.register : undefined}
-            initialGenre={editing === 'new' && selectedGenre !== UNCATEGORIZED ? selectedGenre : undefined}
-            pools={pools}
-            scenarios={scenarios}
-            templates={templates}
-            tags={tags}
-            existingGenres={genreNames}
-            poolMemberNames={poolMemberNames}
-            accountId={selectedAccountId}
-            onClose={() => editId ? router.push('/inflow-links') : setEditing(null)}
-            onSaved={(savedRoute, created) => {
-              if (editId !== undefined) { router.push(`/inflow-links?highlight=${savedRoute.id}`); return }
-              setEditing(null)
-              void load()
-              if (created) setQrRoute({ refCode: savedRoute.refCode, name: savedRoute.name, genre: savedRoute.genre, isActive: savedRoute.isActive, id: savedRoute.id })
-            }}
-          />) : null
-  if (editId !== undefined) {
-    if (loading) return <ListState kind="loading" />
-    if (readonly || !routeEditor) return <ListState kind="error" title="この経路を編集できません" description="権限と経路を確認してください。" />
-    return routeEditor
-  }
+  const registerDialog = registering === null ? null : auxiliaryError
+    ? <ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={() => setAuxiliaryRetry((value) => value + 1)} />
+    : <RegisterRouteDialog surface="dialog"
+        initialRefCode={registering}
+        pools={pools}
+        scenarios={scenarios}
+        templates={templates}
+        tags={tags}
+        existingGenres={genreNames}
+        poolMemberNames={poolMemberNames}
+        accountId={selectedAccountId}
+        onClose={() => setRegistering(null)}
+        onSaved={(savedRoute) => {
+          setRegistering(null)
+          void load()
+          setQrRoute(withShopName(savedRoute, savedRoute.lineAccountId))
+        }}
+      />
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
       skeleton
       help={readonly
             ? '行の「…」から QRコードを表示・URLをコピーできます。'
-            : '行の「…」から QRコードを表示・URLをコピー・リンクを編集・止める。左のチェックで、まとめて操作できます。'}
+            : '行の「…」から QRコードを表示・URLをコピー・編集する・止める。左のチェックで、まとめて操作できます。'}
       boardId="xbHxg"
       headingSize="regular"
       title="友だち追加URL"
@@ -902,12 +912,14 @@ export default function InflowListV8({
           description="この経路からの新しい受付が止まります。再開するまで、お客さまはこのリンクから登録できません。"
           confirmLabel="受付を停止する"
           destructive
+          confirmDisabled={stopConflict.conflicted} confirmDisabledReason={ROUTE_CONFLICT_REASON}
           error={stopError || undefined} onSuccess={() => { activeStop.current = null; setStopTarget(null) }} onCancel={() => { activeStop.current = null; setStopTarget(null); setStopError('') }}
           onConfirm={async () => {
             if (!stopTarget || activeStop.current !== stopTarget || stopTarget.generation !== accountScope.current.generation) return false
-            return toggleRouteActive(stopTarget.id, false, stopTarget.name, true)
+            return toggleRouteActive(stopTarget.id, false, stopTarget.name, stopTarget.updatedAt, true)
           }}
         >
+          {stopConflict.notice}
           <OperationTargetSummary accounts={[{ id: stopTarget?.routeAccountId ?? '', label: '経路の所属LINEアカウント' }]} externalTarget={{ label: '対象件数', name: stopTarget ? '1件' : null }} />
           <p className="text-body">受付先のすべてのアカウントは確認できません。リンクの設定や利用時の指定によって変わります。</p>
         </ConfirmDialog>
@@ -937,7 +949,7 @@ export default function InflowListV8({
             <TextField required value={deleteName} onChange={event => setDeleteName(event.target.value)} autoComplete="off" />
           </Field>
         </ConfirmDialog>
-        {routeEditor}
+        {registerDialog}
         {editingGenre ? (
           <GenreDialog
             genre={editingGenre === 'new' ? null : editingGenre}
@@ -948,13 +960,15 @@ export default function InflowListV8({
                 : [...current, savedGenre])
               if (previousName) {
                 setRoutes((current) => current.map((route) => (route.genre === previousName ? { ...route, genre: savedGenre.name } : route)))
+                // フォルダ名の変更は、中の経路の版も進める。
+                void load()
               }
               setSelectedGenre(savedGenre.name)
               setEditingGenre(null)
             }}
           />
         ) : null}
-        {qrRoute ? <QrDialog route={qrRoute} routes={routes} onClose={() => setQrRoute(null)} /> : null}
+        {qrRoute ? <QrDialog route={qrRoute} routes={routes.map((route) => withShopName(route, route.lineAccountId))} onClose={() => setQrRoute(null)} /> : null}
         {bulkAction ? (
           <BulkDialog
             scopeRef={accountScope}

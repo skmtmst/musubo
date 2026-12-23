@@ -11,25 +11,7 @@ import {
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-function asD1(sqlite: Database.Database): D1Database {
-  return {
-    prepare(query: string) {
-      const statement = sqlite.prepare(query);
-      return {
-        bind(...params: unknown[]) {
-          return {
-            async run() {
-              const result = statement.run(...params);
-              return { success: true, meta: { changes: result.changes } };
-            },
-            async first<T>() { return (statement.get(...params) as T) ?? null; },
-            async all<T>() { return { results: statement.all(...params) as T[], success: true, meta: {} }; },
-          };
-        },
-      };
-    },
-  } as unknown as D1Database;
-}
+import { asD1 } from './d1-test-helper.js';
 
 describe('流入経路の完全削除安全契約 (N-246 #906)', () => {
   let sqlite: Database.Database;

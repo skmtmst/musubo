@@ -8,8 +8,11 @@ import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
+import { isRouteVersionConflict } from './use-route-conflict'
 import { permissionDeniedMessage } from '@/components/shared/api-error-message'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+
+const CONFLICTED = 'ほかの人が先に変えました'
 
 export type BulkRouteAction = 'pause' | 'resume' | 'move'
 
@@ -75,15 +78,16 @@ export default function BulkRoutesDialog({
       if (!current()) return
       try {
         const res = action === 'move'
-          ? await api.entryRoutes.update(route.id, { genre: genre === '' ? null : genre })
-          : await api.entryRoutes.update(route.id, { isActive: action === 'resume' })
+          ? await api.entryRoutes.update(route.id, { genre: genre === '' ? null : genre, expectedUpdatedAt: route.updatedAt })
+          : await api.entryRoutes.update(route.id, { isActive: action === 'resume', expectedUpdatedAt: route.updatedAt })
         if (res.success) succeeded.push(route)
         else failed.push({ route, error: res.error || '更新できませんでした' })
       } catch (cause) {
-        saveErrors.capture(cause)
+        const conflicted = isRouteVersionConflict(cause)
+        if (!conflicted) saveErrors.capture(cause)
         failed.push({
           route,
-          error: cause instanceof ApiError && cause.status === 403
+          error: conflicted ? CONFLICTED : cause instanceof ApiError && cause.status === 403
             ? permissionDeniedMessage('store')
             : '通信できませんでした',
         })
@@ -114,7 +118,7 @@ export default function BulkRoutesDialog({
           <Button type="button" onClick={close} disabled={busy}>
             キャンセル
           </Button>
-          {action && affected.length > 0 ? (<Button type="button" variant="primary" disabled={busy} onClick={() => { void run() }} busy={busy} busyLabel="実行中…">
+          {action && affected.length > 0 ? (<Button type="button" variant="primary" disabled={busy} onClick={() => run()} busy={busy} busyLabel="実行中…">
               {`${formatNumber(affected.length)} 件に実行する`}
             </Button>) : null}
         </DialogActions>)}
@@ -143,6 +147,9 @@ export default function BulkRoutesDialog({
                 <p className="text-ink-faint text-xs leading-5">
                   すべて権限で止められました。統括または管理者に依頼してください。
                 </p>
+              ) : null}
+              {result.failed.some((entry) => entry.error === CONFLICTED) ? (
+                <p className="text-ink-faint text-xs leading-5">一覧は読み直しています。最新の内容を確かめてから、もう一度お試しください。</p>
               ) : null}
               <p className="text-ink-faint text-xs leading-5">
                 閉じると、実行できなかった分だけが選ばれた状態に戻ります。

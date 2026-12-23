@@ -395,6 +395,7 @@
 :global(:root) [data-page-template='create'] .heading { row-gap: var(--tpl-create-head-row-gap); }
 :global(:root) [data-page-template='detail'] .heading { row-gap: var(--tpl-detail-head-row-gap); }
 :global(:root) [data-page-template='detail'] .headingText { gap: var(--tpl-detail-title-gap); }
+/* 操作が「…」だけの頭は、長い名前でも「…」を次の行へ落とさない。名前のほうを省略する。 */ :global(:root) [data-page-template='detail'] .heading:has(> .actions > [data-page-heading-actions] > [data-row-menu]:first-child:last-child) > .headingText { flex-basis: 0; }
 :global(:root) [data-page-template='detail'] .description { font-size: var(--tpl-detail-desc-size); line-height: var(--tpl-detail-desc-lh); }
 /*
  * ★V8 手順（共通部品 Fa8ED・決まり q1xNMz 2026-10-08）：作る型では題 → 説明 → 手順の順。手順は題と説明のすぐ下・左寄せ・1行で、

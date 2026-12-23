@@ -5,6 +5,8 @@
 export interface EntryRoute {
   id: string;
   refCode: string;
+  /** 現在配布するURLの末尾。旧サーバーの応答では refCode を使う。 */
+  urlSlug?: string;
   genre: string | null;
   name: string;
   tagId: string | null;
@@ -61,6 +63,27 @@ export interface CreateEntryRouteInput {
   isActive?: boolean;
   /** 作成時に所属させるLINEアカウント。Worker の必須検査と保存に使う。 */
   lineAccountId?: string | null;
+}
+
+export type UpdateEntryRouteInput = Partial<CreateEntryRouteInput> & {
+  expectedUpdatedAt?: string;
+  urlSlug?: string;
+};
+
+export interface EntryRouteSlugAvailability {
+  available: boolean;
+  reason?: 'format' | 'taken';
+}
+
+export interface EntryRouteOrderSummary {
+  refCode: string;
+  total: number;
+  summary: {
+    refunded: number;
+    cancelled: number;
+    totalAmount: number | null;
+    refundedAmount: number | null;
+  };
 }
 
 export interface EntryRouteMonth {

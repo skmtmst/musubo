@@ -54,7 +54,9 @@ vi.mock('@/lib/api', async importOriginal => ({
         data: { click_count: 0, friend_add_count: 0, form_submission_count: 0, cv_count: 0 },
       }),
       update: fixture.update,
+      orderSummary: async () => { throw new fixture.ApiError(503, 'down') },
     },
+    entryRouteGenres: { list: async () => ({ success: true, data: [] }) },
     tags: { list: async () => ({ success: true, data: [] }) },
     scenarios: { list: async () => ({ success: true, data: [] }) },
     pools: { list: async () => ({ success: true, data: [] }) },
@@ -69,10 +71,10 @@ const { default: InflowLinkDetailPage } = await import('./page')
 
 async function mountAndOpen() {
   render(<InflowLinkDetailPage />)
-  // 板  では青い帯の「止める」から削除の窓を開く。
-  const opener = await screen.findByRole('button', { name: '止める' })
+  const opener = await screen.findByRole('button', { name: 'この経路の操作' })
   opener.focus()
-  await act(async () => { fireEvent.click(opener) })
+  fireEvent.click(opener)
+  await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: '受付を止める' })) })
   const dialog = await screen.findByRole('alertdialog')
   return { opener, dialog }
 }
@@ -136,6 +138,7 @@ describe('流入経路の削除確認操作 (N-246/N-250 #906)', () => {
       method: 'DELETE',
       body: JSON.stringify({ confirmationName: '店頭QR' }),
     })
+    await waitFor(() => expect(fixture.replace).toHaveBeenCalledWith('/inflow-links'))
   })
 
   it('利用履歴ありの409を受付停止の案内として表示し、確認窓を残す', async () => {
@@ -203,17 +206,18 @@ describe('流入経路の削除確認操作 (N-246/N-250 #906)', () => {
     })
     render(<InflowLinkDetailPage />)
 
-    expect(await screen.findByRole('button', { name: 'リンクを編集' })).toBeTruthy()
-    // 板  では青い帯の「止める」から削除の窓を開く。
-    const opener = await screen.findByRole('button', { name: '止める' })
-    await act(async () => { fireEvent.click(opener) })
+    const opener = await screen.findByRole('button', { name: 'この経路の操作' })
+    expect((document.getElementById('route-name') as HTMLInputElement).disabled).toBe(false)
+    fireEvent.click(opener)
+    expect(screen.queryByRole('menuitem', { name: '削除する' })).toBeNull()
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: '受付を止める' })) })
     const dialog = await screen.findByRole('alertdialog')
 
     expect(within(dialog).queryByRole('radio', { name: /このまま削除する/ })).toBeNull()
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: '受けるのをやめる' }))
     })
-    expect(fixture.update).toHaveBeenCalledWith(route.id, { isActive: false })
+    expect(fixture.update).toHaveBeenCalledWith(route.id, { isActive: false, expectedUpdatedAt: route.updatedAt })
     expect(fixture.fetchApi).not.toHaveBeenCalledWith(
       `/api/entry-routes/${route.id}`,
       expect.objectContaining({ method: 'DELETE' }),

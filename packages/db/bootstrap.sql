@@ -3309,6 +3309,13 @@ CREATE TABLE entry_route_genres (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE entry_route_slugs (
+  slug TEXT PRIMARY KEY NOT NULL,
+  entry_route_id TEXT NOT NULL REFERENCES entry_routes(id) ON DELETE CASCADE,
+  is_current INTEGER NOT NULL CHECK (is_current IN (0, 1)),
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE entry_route_stop_suppressions (
   id              TEXT PRIMARY KEY,
   line_account_id TEXT NOT NULL REFERENCES line_accounts(id) ON DELETE CASCADE,
@@ -11085,6 +11092,10 @@ CREATE INDEX idx_entry_coupon_receipts_asset_friend ON entry_route_coupon_receip
 
 CREATE INDEX idx_entry_route_genres_created
   ON entry_route_genres (created_at ASC);
+
+CREATE UNIQUE INDEX idx_entry_route_slugs_current ON entry_route_slugs(entry_route_id) WHERE is_current = 1;
+
+CREATE INDEX idx_entry_route_slugs_route ON entry_route_slugs(entry_route_id);
 
 CREATE INDEX idx_entry_routes_account_active
   ON entry_routes(line_account_id, is_active);

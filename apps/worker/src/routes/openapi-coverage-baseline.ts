@@ -438,6 +438,8 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/hq/templates/media/upload-sessions',
   'POST /api/hq/templates/media/upload-sessions/{id}/complete',
   'DELETE /api/hq/templates/media/upload-sessions/{id}',
+  'GET /api/entry-routes/slug-availability',
+  'PATCH /api/entry-routes/{id}',
   'POST /api/entry-routes/{id}/qr-image',
   'POST /api/liff/entry-route-coupon',
   'POST /api/liff/entry-route-coupon/use',
