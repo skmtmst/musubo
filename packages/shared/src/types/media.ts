@@ -70,7 +70,12 @@ export type MediaDeleteImpactReferenceKind =
   | "ec_auto_line_rule"
   | "member_rank"
   | "reminder"
-  | "style_starter_set";
+  | "style_starter_set"
+  | "ai_answer"
+  | "customer_notification"
+  | "line_flow"
+  | "scheduled_notice"
+  | "friend_add_rule";
 
 /** 登録メディアを消す前に、運用者が確認する現在の使用先。 */
 export interface MediaDeleteImpactReference {

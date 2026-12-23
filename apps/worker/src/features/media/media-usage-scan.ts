@@ -57,6 +57,9 @@ const SOURCES: Array<{ refKind: MediaRefKind; table: string; idColumn: string; c
   { refKind: 'form', table: 'forms', idColumn: 'id', columns: ['layout', 'published_layout'] },
 ];
 
+/** 補修走査が見る列（見張りの試験が、削除の前の確認と食い違わないかを照らす）。 */
+export const MEDIA_USAGE_SCAN_COLUMNS: Array<{ table: string; columns: string[] }> = SOURCES.map(source => ({ table: source.table, columns: source.columns }));
+
 /** 店の6種類は同じテンプレート参照として点検する。 */
 function sourceTable(source: typeof SOURCES[number]): string {
   if (source.refKind === 'form') return `(SELECT f.id,f.layout,v.layout AS published_layout FROM forms f

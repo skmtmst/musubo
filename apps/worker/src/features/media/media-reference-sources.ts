@@ -106,7 +106,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     kind: 'form', table: 'forms', name: 't.name',
     accountIds: '(SELECT json_group_array(fa.line_account_id) FROM form_accounts fa WHERE fa.form_id = t.id)',
-    text: ['og_image_url', 'on_submit_message_content', 'fields'], coveredText: ['layout'], idInText: true,
+    text: ['og_image_url', 'on_submit_message_content', 'on_submit_webhook_fail_message', 'fields'], coveredText: ['layout'], idInText: true,
     href: ({ refId }) => `/form-submissions/edit?id=${enc(refId)}`,
   },
   {
@@ -115,7 +115,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     from: 'form_versions t JOIN forms f ON f.id = t.form_id AND f.current_published_version_id = t.id',
     id: 't.form_id', name: 'f.name',
     accountIds: '(SELECT json_group_array(fa.line_account_id) FROM form_accounts fa WHERE fa.form_id = t.form_id)',
-    text: ['og_image_url', 'on_submit_message_content', 'fields'], coveredText: ['layout'], idInText: true,
+    text: ['og_image_url', 'on_submit_message_content', 'on_submit_webhook_fail_message', 'fields'], coveredText: ['layout'], idInText: true,
     href: ({ refId }) => `/form-submissions/edit?id=${enc(refId)}`,
   },
   {
@@ -192,7 +192,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     kind: 'scenario_step', table: 'scenario_steps',
     from: 'scenario_steps t JOIN scenarios sc ON sc.id = t.scenario_id', name: 'sc.name', account: 'sc.line_account_id',
-    coveredText: ['message_content', 'message_bubbles_json'],
+    text: ['question_json'], coveredText: ['message_content', 'message_bubbles_json'],
   },
   {
     kind: 'scenario_step', table: 'scenario_edit_drafts', id: 't.draft_key', name: "'シナリオの編集中の下書き'",
@@ -217,10 +217,10 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   },
   {
     kind: 'event', table: 'events', name: 't.name', account: 't.line_account_id', accountIds: 't.account_ids',
-    coveredText: ['image_url', 'og_image_url'], href: ({ refId }) => `/events/edit?id=${enc(refId)}`,
+    text: ['confirmation_message_extra', 'reminder_message_extra', 'questions_json'], coveredText: ['image_url', 'og_image_url'], href: ({ refId }) => `/events/edit?id=${enc(refId)}`,
   },
   {
-    kind: 'webinar', table: 'webinars', name: 't.title', account: 't.account_id', coveredText: ['video_prefix'],
+    kind: 'webinar', table: 'webinars', name: 't.title', account: 't.account_id', text: ['cta_json'], coveredText: ['video_prefix'],
   },
   {
     kind: 'auto_reply', table: 'auto_replies', where: 't.deleted_at IS NULL',
@@ -256,5 +256,135 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     from: 'rt_menu_items t LEFT JOIN rt_stores s ON s.id = t.store_id', name: 't.name', account: 's.line_account_id',
     coveredIds: ['image_media_id'], coveredText: ['photo_gallery_json'],
     href: ({ refId }) => `/restaurant-test/menu/edit?id=${enc(refId)}`,
+  },
+  {
+    kind: 'broadcast', table: 'broadcast_variants', from: 'broadcast_variants t JOIN broadcasts b ON b.id = t.broadcast_id',
+    id: 't.broadcast_id', name: 'b.title', account: 'b.line_account_id', accountIds: 'b.account_ids', text: ['messages_json'],
+    href: ({ refId }) => `/broadcasts/detail?id=${enc(refId)}`,
+  },
+  {
+    // 公開中の版の素材。一斉配信は公開版の中身を送る。
+    kind: 'template', table: 'broadcast_asset_versions',
+    from: 'broadcast_asset_versions t JOIN broadcast_message_assets a ON a.id = t.asset_id AND a.published_version = t.version_number',
+    id: 't.asset_id', name: 'a.name', account: 'a.line_account_id', text: ['payload_json'],
+  },
+  {
+    kind: 'template', table: 'message_templates', name: 't.name', text: ['message_content'],
+  },
+  {
+    kind: 'scenario_step', table: 'scenario_versions', from: 'scenario_versions t JOIN scenarios sc ON sc.id = t.scenario_id',
+    where: "t.status = 'published'", id: 't.scenario_id', name: 'sc.name', account: 'sc.line_account_id',
+    text: ['steps_snapshot', 'actions_snapshot'],
+  },
+  {
+    kind: 'scenario_step', table: 'scenario_actions', from: 'scenario_actions t JOIN scenarios sc ON sc.id = t.scenario_id',
+    id: 't.scenario_id', name: 'sc.name', account: 'sc.line_account_id', text: ['config_json'],
+  },
+  {
+    kind: 'scenario_step', table: 'scenario_drafts', id: 't.scenario_id', name: "'シナリオの編集中の下書き'",
+    account: 't.line_account_id', text: ['after_actions_json'],
+  },
+  {
+    kind: 'rich_menu', table: 'rich_menu_versions', from: 'rich_menu_versions t JOIN rich_menu_groups g ON g.id = t.group_id',
+    where: "t.status IN ('draft', 'published')", id: 't.group_id', name: 'g.name', account: 'g.account_id', text: ['definition_snapshot'],
+  },
+  {
+    kind: 'reminder', table: 'friend_reminders', from: 'friend_reminders t JOIN reminders r ON r.id = t.reminder_id',
+    where: "t.status = 'active'", id: 't.reminder_id', groupBy: 't.reminder_id', name: 'MAX(r.name)', account: 'MAX(r.line_account_id)',
+    text: ['template_version_snapshot'],
+  },
+  {
+    kind: 'mileage_reward', table: 'mileage_earning_rule_published_versions', where: "t.status = 'published'", id: 't.rule_id',
+    name: "'マイルのたまる条件'", text: ['content_json'], href: () => '/mileage',
+  },
+  {
+    kind: 'mileage_reward', table: 'mileage_earning_rule_drafts', id: 't.rule_id', name: "'マイルのたまる条件（下書き）'",
+    account: 't.line_account_id', text: ['draft_json'], href: () => '/mileage',
+  },
+  {
+    kind: 'ai_answer', table: 'qa_entries', where: "t.status <> 'stopped'", name: "'AI応答の答え'", account: 't.account_id',
+    text: ['answer_messages_json'],
+  },
+  {
+    kind: 'ai_answer', table: 'ai_settings', id: 't.account_id', name: "'人へ引き継ぐ時の文'", account: 't.account_id',
+    text: ['handoff_message'],
+  },
+  {
+    kind: 'auto_reply', table: 'auto_reply_unmatched_settings', id: 't.line_account_id', name: "'当てはまらない時の応答'",
+    account: 't.line_account_id', text: ['message'],
+  },
+  {
+    kind: 'customer_notification', table: 'customer_notification_definitions', name: 't.name', account: 't.line_account_id',
+    text: ['draft_config_json'],
+  },
+  {
+    kind: 'customer_notification', table: 'customer_notification_versions',
+    from: 'customer_notification_versions t JOIN customer_notification_definitions d ON d.current_version_id = t.id',
+    id: 't.definition_id', name: 'd.name', account: 'd.line_account_id', text: ['config_json', 'line_template_json'],
+  },
+  {
+    kind: 'webinar', table: 'webinar_editor_settings', from: 'webinar_editor_settings t JOIN webinars w ON w.id = t.webinar_id',
+    id: 't.webinar_id', name: 'w.title', account: 'w.account_id', text: ['notification_messages_json', 'action_template_body', 'public_description'],
+  },
+  {
+    kind: 'webinar', table: 'webinar_ctas', from: 'webinar_ctas t JOIN webinars w ON w.id = t.webinar_id',
+    id: 't.webinar_id', name: 'w.title', account: 'w.account_id', text: ['body', 'url'],
+  },
+  {
+    kind: 'google_post', table: 'rt_gbp_posts', from: 'rt_gbp_posts t LEFT JOIN rt_stores s ON s.id = t.store_id',
+    name: 't.title', account: 's.line_account_id', text: ['body', 'media_url'], href: () => '/restaurant-test/google',
+  },
+  {
+    kind: 'line_flow', table: 'rt_line_flows', from: 'rt_line_flows t LEFT JOIN rt_stores s ON s.id = t.store_id',
+    name: 't.title', account: 's.line_account_id', text: ['body'],
+  },
+  {
+    kind: 'line_flow', table: 'rt_opening_hours_settings', from: 'rt_opening_hours_settings t LEFT JOIN rt_stores s ON s.id = t.store_id',
+    id: 't.store_id', name: "'遅れて来る人への案内'", account: 's.line_account_id', text: ['late_arrival_message'],
+  },
+  {
+    kind: 'style_starter_set', table: 'style_starter_items', id: "t.line_account_id || ':' || t.item_key", name: 't.item_key',
+    account: 't.line_account_id', text: ['source_snapshot'],
+  },
+  {
+    kind: 'style_starter_set', table: 'style_starter_catalog_resources', id: "t.resource_kind || ':' || t.target_id",
+    name: 't.resource_kind', account: "COALESCE(t.line_account_id, '@tenant:' || t.tenant_id)", text: ['source_snapshot'],
+  },
+  {
+    // 送る前のお知らせ。送り終わった物は履歴なので数えない。
+    kind: 'scheduled_notice', table: 'booking_reminders', where: "t.status = 'pending'", name: "'予約のリマインド'",
+    account: '(SELECT b.line_account_id FROM bookings b WHERE b.id = t.booking_id)', text: ['messages_json'],
+  },
+  {
+    kind: 'scheduled_notice', table: 'booking_entitlement_notices', where: "t.status = 'scheduled'", name: "'回数券・会員のお知らせ'",
+    account: 't.line_account_id', text: ['messages_json'],
+  },
+  {
+    kind: 'scheduled_notice', table: 'member_rank_notices', where: "t.status = 'scheduled'", name: "'会員ランクのお知らせ'",
+    account: 't.account_id', text: ['messages_json', 'base_messages_json'],
+  },
+  {
+    kind: 'scheduled_notice', table: 'nen_delivery_jobs', where: "t.status IN ('pending', 'processing')", name: "'NENキャンペーンの配信'",
+    account: 't.line_account_id', text: ['payload', 'campaign_snapshot'],
+  },
+  {
+    kind: 'scheduled_notice', table: 'rt_customer_notice_outbox', from: 'rt_customer_notice_outbox t LEFT JOIN rt_stores s ON s.id = t.store_id',
+    where: 't.sent_at IS NULL', name: "'飲食店のお客さまへのお知らせ'", account: 's.line_account_id', text: ['message'],
+  },
+  {
+    kind: 'ec_auto_line_rule', table: 'ec_auto_line_live_intents', where: "t.state IN ('scheduled', 'sending', 'unknown')",
+    id: "t.account_id || ':' || t.kind", groupBy: "t.account_id, t.kind", name: 'MAX(t.kind)', account: 'MAX(t.account_id)',
+    text: ['payload_json'],
+  },
+  {
+    kind: 'friend_add_rule', table: 'friend_add_rule_versions', from: 'friend_add_rule_versions t JOIN friend_add_rules r ON r.id = t.rule_id',
+    where: "t.status <> 'retired'", id: 't.rule_id', name: 'r.name', account: 'r.line_account_id', text: ['definition_snapshot'],
+  },
+  {
+    kind: 'friend_add_rule', table: 'friend_add_routing_versions', where: "t.status <> 'retired'", id: 't.line_account_id',
+    name: "'友だち追加の振り分け'", account: 't.line_account_id', text: ['definition_snapshot'],
+  },
+  {
+    kind: 'line_account', table: 'account_settings', name: "'アカウントの設定'", account: 't.line_account_id', text: ['value'],
   },
 ];

@@ -257,6 +257,23 @@ describe('登録メディアの削除：使用先の列ごと', () => {
   });
 });
 
+describe('登録メディアの削除：送る前の物だけを数える列', () => {
+  it('一斉配信の出し分け（A/B）の中身', async () => {
+    run(`INSERT INTO broadcasts (id, title, message_type, message_content, line_account_id) VALUES ('b-ab','出し分け','text','{}','acc-1')`);
+    run(`INSERT INTO broadcast_variants (id, broadcast_id, variant_key, messages_json, created_at) VALUES ('bv-1','b-ab','B',?,'2026-12-01')`,
+      JSON.stringify([{ type: 'image', originalContentUrl: PINNED_URL }]));
+    await expectMediaBlocked('broadcast');
+  });
+
+  it('予約のリマインドは送る前だけ止め、送った後は止めない', async () => {
+    run(`INSERT INTO booking_reminders (id, booking_id, kind, scheduled_at, status, retry_key, messages_json)
+      VALUES ('br-1','bk-1','day_before','2099-01-01T00:00:00','pending','rk-1',?)`, JSON.stringify([{ type: 'image', originalContentUrl: PINNED_URL }]));
+    await expectMediaBlocked('scheduled_notice');
+    run(`UPDATE booking_reminders SET status = 'sent'`);
+    expect((await deleteMedia()).status).toBe(200);
+  });
+});
+
 describe('登録メディアの削除：書き方の違い', () => {
   const template = (content: string) => run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id)
     VALUES ('t-1','画像','image',?,'acc-1')`, content);
