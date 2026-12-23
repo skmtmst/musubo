@@ -1208,6 +1208,18 @@ describe('条件木と分岐条件の参照所有者・空ID検査（保存・�
     });
     expect(renameRes.status).toBe(200);
 
+    // 有効中に他店のタグ（tag-2）へ条件を変更しようとすると 422 で断る
+    const crossTagActiveRes = await api(`/api/support-mark-rules/${createdRule.id}?lineAccountId=acc-1`, 'PATCH', {
+      name: '一時タグルール（名称変更）',
+      event: 'message_received',
+      priority: 2,
+      manualProtectionMinutes: 0,
+      condition: { operator: 'AND', rules: [{ type: 'tag_exists', value: 'tag-2' }] },
+      isActive: true,
+      expectedVersion: createdRule.version + 1,
+    });
+    expect(crossTagActiveRes.status).toBe(422);
+
     // 画面の「有効」を外して止める保存（元の condition をそのまま送る）は 200 で通り、確実に止まる
     const stopRes = await api(`/api/support-mark-rules/${createdRule.id}?lineAccountId=acc-1`, 'PATCH', {
       name: '一時タグルール（名称変更）',
@@ -1221,6 +1233,18 @@ describe('条件木と分岐条件の参照所有者・空ID検査（保存・�
     expect(stopRes.status).toBe(200);
     const stoppedBody = (await stopRes.json()) as { data: { isActive: boolean; version: number } };
     expect(stoppedBody.data.isActive).toBe(false);
+
+    // 止まったままでも他店のタグ（tag-2）へ条件を変更する保存は 422 で断る
+    const crossTagStoppedRes = await api(`/api/support-mark-rules/${createdRule.id}?lineAccountId=acc-1`, 'PATCH', {
+      name: '一時タグルール（名称変更）',
+      event: 'message_received',
+      priority: 2,
+      manualProtectionMinutes: 0,
+      condition: { operator: 'AND', rules: [{ type: 'tag_exists', value: 'tag-2' }] },
+      isActive: false,
+      expectedVersion: stoppedBody.data.version,
+    });
+    expect(crossTagStoppedRes.status).toBe(422);
 
     // 止まったルールを削除済みタグのまま再び有効（isActive: true）に戻そうとすると 422 で断る
     const reactivateRes = await api(`/api/support-mark-rules/${createdRule.id}?lineAccountId=acc-1`, 'PATCH', {
