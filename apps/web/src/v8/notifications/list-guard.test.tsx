@@ -280,3 +280,28 @@ it('未読が他端末で減って続きが空で返ったら、1ページ目を
   await act(async () => { button.click() })
   expect(fx.markAllRead).toHaveBeenCalledExactlyOnceWith('account-a', 'all', SCOPE(50))
 })
+
+it('続きが空で1ページ目を取り直す間に1件既読が失敗しても、新しい数と古い範囲を混ぜない', async () => {
+  cleanup()
+  vi.resetAllMocks(); fx.query = 'category=unread'; fx.role = 'owner'
+  fx.markAllRead.mockReturnValue(new Promise(() => {}))
+  const rows = Array.from({ length: 50 }, (_, index) => makeItem('n-' + index, 'update', '通知' + index, false, '2026-11-28T02:00:00Z'))
+  const page = (count: number, items: NotificationCenterItem[]) => ({ success: true, data: { items, counts: { all: 51, error: 0, update: 51, unread: count }, unreadCount: count, readScopes: { all: SCOPE(count), error: SCOPE(0), update: SCOPE(count) } } })
+  const append = deferred<ReturnType<typeof page>>()
+  const mark = deferred<{ success: boolean; error?: string }>()
+  fx.list.mockResolvedValueOnce(page(51,rows)).mockReturnValueOnce(append.promise).mockResolvedValue(page(50,rows))
+  fx.markRead.mockReturnValue(mark.promise)
+  render(<NotificationsV8 />)
+  await screen.findByText('通知0')
+  fireEvent.click(screen.getByRole('button', { name: /さらに読み込む/ }))
+  fireEvent.click(screen.getByText('通知0').closest('a')!)
+  await waitFor(() => expect(fx.markRead).toHaveBeenCalledTimes(1))
+  await act(async () => { append.resolve(page(50,[])) })
+  await waitFor(() => expect(fx.list).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(screen.getByRole('tab', { name: '未読 50' })).toBeTruthy())
+  await act(async () => { mark.resolve({success:false,error:'offline'}) })
+  const button = screen.getByRole('button', { name: 'すべて既読にする' }) as HTMLButtonElement
+  await waitFor(() => expect(button.disabled).toBe(false))
+  await act(async () => { button.click() })
+  expect(fx.markAllRead).toHaveBeenCalledExactlyOnceWith('account-a','all',SCOPE(50))
+})

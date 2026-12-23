@@ -161,7 +161,11 @@ export default function NotificationsV8() {
       if (rangeId !== null && rangeRequest.current === rangeId && pendingMarksRef.current.size === 0) {
         const scope = response.data.readScopes?.[markAllCategoryForTab(filter)]
         setMarkAllRange(scope ? { state: 'ready', scope, viewKey } : { state: 'error', viewKey })
-      } else if (!append) void refreshRangeRef.current()
+      } else if (!append) {
+        /* 数だけ新しくなり範囲は読めていないので、前に読めた範囲はもう戻さない（戻すと新しい数と古い範囲が混ざる）。 */
+        rangeEntryRef.current = { state: 'loading' }
+        void refreshRangeRef.current()
+      }
       setLoadError(null)
       if (!append) setError('')
       else setError((current) => current === lastListFailure.current ? '' : current)
