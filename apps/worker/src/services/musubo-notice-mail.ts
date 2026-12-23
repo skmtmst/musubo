@@ -27,9 +27,19 @@ ${item.title ? `<p style="margin:0 0 10px;color:#087c43;font-size:14px;font-weig
   return `<p style="margin:0 0 12px;color:#59687b;font-size:14px;line-height:1.7;">${lines(item.text)}</p>`;
 }
 
-export function musuboNoticeMailHtml(input: { eyebrow: string; title: string; greeting?: string; blocks: readonly NoticeMailBlock[] }): string {
+type NoticeMail = { eyebrow: string; title: string; greeting?: string; blocks: readonly NoticeMailBlock[] };
+
+function render(input: NoticeMail): string {
   return musuboMailShell(`<div style="overflow-wrap:anywhere;word-break:break-word;"><p style="margin:0 0 12px;color:#087c43;font-size:14px;font-weight:700;">${escapeMailHtml(input.eyebrow)}</p>
 <h1 style="margin:0 0 26px;color:#202428;font-size:26px;line-height:1.45;">${escapeMailHtml(input.title)}</h1>
 ${input.greeting ? `<p style="margin:0 0 14px;color:#202428;font-size:16px;line-height:1.7;">${escapeMailHtml(input.greeting)}</p>` : ''}
 ${input.blocks.map(block).join('\n')}</div>`);
+}
+
+/**
+ * 飾りの版を作る。URLが空・https でないなどで作れない時は undefined を返し、呼び出し側は文字だけの版で送る。
+ * 飾りのせいでメールが届かなくなることを防ぐ。
+ */
+export function musuboNoticeMailHtml(input: NoticeMail): string | undefined {
+  try { return render(input); } catch { return undefined; }
 }

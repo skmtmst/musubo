@@ -26,6 +26,7 @@ import {
 import type { Env } from '../worker-env.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { requireRole } from '../middleware/role-guard.js';
+import { supportOperatorMailHtml, supportReceiptMailHtml } from '../services/musubo-notice-mails.js';
 import { sendPlainMail } from '../services/plain-mail.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { findPlan, formatJstMonthDay } from '../services/billing-plans.js';
@@ -298,6 +299,14 @@ hqSupport.post('/api/hq/support/requests', requireRole('owner', 'admin', 'staff'
       uploads.length > 0 ? '' : null,
       uploads.length > 0 ? `添付: ${uploads.map((u) => `${base}/images/${u.key}`).join('\n')}` : null,
     ].filter((line): line is string => line !== null);
+    const mailContent = {
+      rows: [
+        { label: '種類', value: kindLabel }, { label: '件名', value: subject }, { label: '統括', value: tenant?.name ?? tenantId },
+        { label: '送信者', value: `${staffName}${staffEmail ? ` <${staffEmail}>` : ''}` },
+        ...(lineAccountName ? [{ label: '関係する店舗', value: lineAccountName }] : []),
+      ],
+      body: text, attachmentUrls: uploads.map((u) => `${base}/images/${u.key}`),
+    };
     let notified = false;
     const operatorTo = c.env.SUPPORT_NOTIFY_EMAIL || c.env.CONTACT_EMAIL;
     if (operatorTo) {
@@ -306,6 +315,7 @@ hqSupport.post('/api/hq/support/requests', requireRole('owner', 'admin', 'staff'
           to: operatorTo,
           subject: `【musubo お問い合わせ】${kindLabel}: ${subject}`,
           body: lines.join('\n'),
+          html: supportOperatorMailHtml({ ...mailContent, title: `${kindLabel}: ${subject}` }),
         });
         notified = true;
       } catch { logger.warn('hq_support.send_request_notification_failed'); }
@@ -320,6 +330,7 @@ hqSupport.post('/api/hq/support/requests', requireRole('owner', 'admin', 'staff'
             to: receiptEmail,
             subject: `【musubo】お問い合わせを受け付けました: ${subject}`,
             body: `${staffName} 様\n\nお問い合わせを受け付けました。返信は登録メールアドレスに届きます（平日 2営業日以内）。\n\n${lines.join('\n')}`,
+            html: supportReceiptMailHtml({ ...mailContent, name: staffName, followUp: false }),
           });
         }
       } catch { logger.warn('hq_support.send_request_receipt_failed'); }
@@ -414,6 +425,13 @@ hqSupport.post('/api/hq/support/requests/:id/messages', requireRole('owner', 'ad
       parsed.uploads.length > 0 ? '' : null,
       parsed.uploads.length > 0 ? `添付: ${parsed.uploads.map((u) => `${base}/images/${u.key}`).join('\n')}` : null,
     ].filter((line): line is string => line !== null);
+    const mailContent = {
+      rows: [
+        { label: 'チケット', value: ticketLabel }, { label: '件名', value: row.subject }, { label: '統括', value: ticket?.tenant_name ?? tenantId },
+        { label: '送信者', value: `${staffName}${staffEmail ? ` <${staffEmail}>` : ''}` },
+      ],
+      body: text, attachmentUrls: parsed.uploads.map((u) => `${base}/images/${u.key}`),
+    };
     const operatorTo = c.env.SUPPORT_NOTIFY_EMAIL || c.env.CONTACT_EMAIL;
     try {
       if (operatorTo) {
@@ -421,6 +439,7 @@ hqSupport.post('/api/hq/support/requests/:id/messages', requireRole('owner', 'ad
           to: operatorTo,
           subject: `【musubo お問い合わせ】続き ${ticketLabel}: ${row.subject}`,
           body: lines.join('\n'),
+          html: supportOperatorMailHtml({ ...mailContent, title: `続き ${ticketLabel}: ${row.subject}` }),
         });
       }
       if (staffEmail) {
@@ -428,6 +447,7 @@ hqSupport.post('/api/hq/support/requests/:id/messages', requireRole('owner', 'ad
           to: staffEmail,
           subject: `【musubo】お問い合わせの続きを受け付けました ${ticketLabel}: ${row.subject}`,
           body: `${staffName} 様\n\nお問い合わせの続きを受け付けました。返信は登録メールアドレスと管理画面のお問い合わせに届きます。\n\n${lines.join('\n')}`,
+          html: supportReceiptMailHtml({ ...mailContent, name: staffName, followUp: true }),
         });
       }
     } catch (error) {

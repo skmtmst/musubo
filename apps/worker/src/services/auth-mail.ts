@@ -1,5 +1,6 @@
 import type { Env } from '../worker-env.js';
 import { sendPlainMail } from './plain-mail.js';
+import { alreadyRegisteredMailHtml, passwordResetMailHtml } from './musubo-notice-mails.js';
 import { registrationReceiptMailHtml, signupMailHtml } from './signup-mail-design.js';
 
 /**
@@ -88,6 +89,7 @@ export async function sendAlreadyRegisteredMail(env: Env['Bindings'], input: { e
       'お心当たりが無い場合は、このメールを破棄してください。',
       ...MAIL_FOOTER,
     ].join('\n'),
+    html: alreadyRegisteredMailHtml(input),
   });
 }
 
@@ -105,5 +107,6 @@ export async function sendPasswordResetMail(env: Env['Bindings'], input: { email
       'お心当たりが無い場合は、このメールを破棄してください。パスワードは変わりません。',
       ...MAIL_FOOTER,
     ].join('\n'),
+    html: passwordResetMailHtml(input),
   });
 }
