@@ -79,6 +79,8 @@ export function useBookingDetail() {
   const [editing, setEditing] = useState(false)
   const [editMenus, setEditMenus] = useState<BookingMenu[]>([])
   const [editStaff, setEditStaff] = useState<BookingMenuStaff[]>([])
+  const [editMenusStatus, setEditMenusStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [editStaffStatus, setEditStaffStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [editMenuId, setEditMenuId] = useState('')
   const [editStaffId, setEditStaffId] = useState('')
   const [editDate, setEditDate] = useState('')
@@ -361,6 +363,8 @@ export function useBookingDetail() {
     if (!detail) return
     setEditMenuId(detail.menuId)
     setEditStaffId(detail.staffId)
+    setEditMenusStatus('loading')
+    setEditStaffStatus('loading')
     setEditDate(jstDate(detail.startsAt, detail.timeZone))
     setEditTime(jstHHMM(detail.startsAt, detail.timeZone))
     setEditPrice(String(detail.price))
@@ -378,23 +382,26 @@ export function useBookingDetail() {
   useEffect(() => {
     if (!editing || !selectedAccountId) return
     let active = true
+    setEditMenusStatus('loading')
     void bookingApi.listMenus(selectedAccountId)
       .then((response) => {
-        if (active) setEditMenus(response.menus.filter((item) => item.is_active === 1))
+        if (active) { setEditMenus(response.menus.filter((item) => item.is_active === 1)); setEditMenusStatus('ready') }
       })
-      .catch(() => { if (active) setError('予約メニューを読み込めませんでした') })
+      .catch(() => { if (active) { setEditMenusStatus('error'); setError('予約メニューを読み込めませんでした') } })
     return () => { active = false }
   }, [editing, selectedAccountId])
 
   useEffect(() => {
     if (!editing || !selectedAccountId || !editMenuId) {
       setEditStaff([])
+      setEditStaffStatus('ready')
       return
     }
     let active = true
+    setEditStaffStatus('loading')
     void bookingApi.listMenuStaff(selectedAccountId, editMenuId)
-      .then((response) => { if (active) setEditStaff(response.staff) })
-      .catch(() => { if (active) setError('担当者を読み込めませんでした') })
+      .then((response) => { if (active) { setEditStaff(response.staff); setEditStaffStatus('ready') } })
+      .catch(() => { if (active) { setEditStaffStatus('error'); setError('担当者を読み込めませんでした') } })
     return () => { active = false }
   }, [editing, selectedAccountId, editMenuId])
 
@@ -610,6 +617,8 @@ export function useBookingDetail() {
     setEditing,
     editMenus,
     editStaff,
+    editMenusStatus,
+    editStaffStatus,
     editMenuId,
     setEditMenuId,
     editStaffId,

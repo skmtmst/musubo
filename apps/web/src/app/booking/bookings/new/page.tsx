@@ -44,6 +44,8 @@ interface ProxyBookingDraft {
   customerSavedInput?: { name: string; phone: string; pet: string } | null
   menuId: string
   staffId: string
+  /** 下書きの担当が今は選べない時に、名前を添えて知らせるための控え。 */
+  staffName?: string
   date: string
   time: string
   customerNote: string
@@ -201,7 +203,10 @@ export default function NewProxyBookingPage() {
   }, [])
   // N-399/N-400: URL 指定・下書きの「担当者・時刻」は、担当一覧や空き枠が
   // 届いてから存在を確かめて選ぶ。到着を待つ分だけこの ref に預ける。
-  const pendingSelect = useRef<{ staffId?: string; staffName?: string; date?: string; time?: string }>({})
+  const pendingSelect = useRef<{ staffId?: string; staffName?: string; draftStaffName?: string; staffFrom?: 'draft' | 'calendar' | 'pick'; date?: string; time?: string }>({})
+  /* 下書き・カレンダーから持って来た担当が、一覧を読み終えて今は選べないと分かった時の控え。選び直すまで欄で知らせる。 */
+  const [unavailableStaff, setUnavailableStaff] = useState<{ from: 'draft' | 'calendar' | 'pick'; id?: string; name?: string } | null>(null)
+  const [staffStatus, setStaffStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const restoredAccount = useRef<string | null>(null)
   const [draftRestored, setDraftRestored] = useState(false)
 
@@ -294,6 +299,7 @@ export default function NewProxyBookingPage() {
     setLoading(false)
     setError('')
     pendingSelect.current = {}
+    setUnavailableStaff(null)
   }
 
   useEffect(() => {
@@ -348,6 +354,8 @@ export default function NewProxyBookingPage() {
           // 担当・時刻は一覧の到着後に存在を確かめてから選ぶ。
           pendingSelect.current = {
             staffId: typeof draft.staffId === 'string' && draft.staffId ? draft.staffId : undefined,
+            draftStaffName: typeof draft.staffName === 'string' && draft.staffName ? draft.staffName : undefined,
+            staffFrom: 'draft',
             date: typeof draft.date === 'string' ? draft.date : undefined,
             time: typeof draft.time === 'string' ? draft.time : undefined,
           }
@@ -374,37 +382,42 @@ export default function NewProxyBookingPage() {
     if (paramMenu) setMenuId(paramMenu)
     if (paramStaffId) {
       pendingSelect.current.staffId = paramStaffId
+      pendingSelect.current.staffFrom = 'calendar'
       delete pendingSelect.current.staffName
+      delete pendingSelect.current.draftStaffName
     } else if (paramStaff) {
       pendingSelect.current.staffName = paramStaff
+      pendingSelect.current.staffFrom = 'calendar'
       delete pendingSelect.current.staffId
+      delete pendingSelect.current.draftStaffName
     }
     if (paramTime && /^\d{2}:\d{2}$/.test(paramTime)) pendingSelect.current.time = paramTime
   }, [selectedAccountId])
 
   // N-399/N-400: メニューを選ぶと担当者一覧が届く。下書き・URLの担当が
   // 一覧にあれば選び直す。台帳は担当ID、既存カレンダーは担当名で照合する。
+  // 読み込み中・失敗の間は持って来た担当を残し、読み終えて居ないと分かった時だけ欄で知らせる。
   useEffect(() => {
+    if (staffStatus !== 'ready') return
     const pending = pendingSelect.current
     if (pending.staffId) {
-      if (staff.some((item) => item.id === pending.staffId)) {
-        setStaffId(pending.staffId)
-        delete pending.staffId
-      } else if (staff.length > 0) {
-        delete pending.staffId
-      }
+      const id = pending.staffId
+      const name = pending.draftStaffName
+      const from = pending.staffFrom ?? 'pick'
+      delete pending.staffId
+      delete pending.draftStaffName
+      delete pending.staffFrom
+      if (staff.some((item) => item.id === id)) setStaffId(id)
+      else setUnavailableStaff({ from, id, name })
     } else if (pending.staffName) {
-      const match = staff.find((item) => item.display_name === pending.staffName)
-      if (match) {
-        setStaffId(match.id)
-        delete pending.staffName
-      } else if (staff.length > 0) {
-        // 一覧が届いたのに居ない担当名（改名・非担当）は捨てる。
-        // 空の一覧は「まだ届いていない」だけなので残す。
-        delete pending.staffName
-      }
+      const name = pending.staffName
+      delete pending.staffName
+      delete pending.staffFrom
+      const match = staff.find((item) => item.display_name === name)
+      if (match) setStaffId(match.id)
+      else setUnavailableStaff({ from: 'calendar', name })
     }
-  }, [staff])
+  }, [staff, staffStatus])
 
   // N-399/N-400: 空き枠が届いたら、指定の開始時刻が実際に取れるときだけ選ぶ。
   // 取れない時刻（埋まった・営業時間外）は黙って捨て、選び直しに委ねる。
@@ -433,7 +446,9 @@ export default function NewProxyBookingPage() {
       customer,
       customerSavedInput: customerSavedInput.current,
       menuId,
-      staffId,
+      // 今は選べないと知らせている間も、選び直すまでは元の担当を下書きに残す。
+      staffId: staffId || unavailableStaff?.id || pendingSelect.current.staffId || '',
+      staffName: staffId ? staff.find((item) => item.id === staffId)?.display_name : unavailableStaff?.name ?? pendingSelect.current.draftStaffName,
       date,
       time,
       customerNote,
@@ -448,7 +463,7 @@ export default function NewProxyBookingPage() {
     } catch {
       // 容量超過などは無視する
     }
-  }, [selectedAccountId, step, phoneCustomer, customerName, customerPhone, petName, friend, customer, menuId, staffId, date, time, customerNote, notification])
+  }, [selectedAccountId, step, phoneCustomer, customerName, customerPhone, petName, friend, customer, menuId, staffId, staff, unavailableStaff, date, time, customerNote, notification])
 
   function discardDraft() {
     if (selectedAccountId) {
@@ -482,6 +497,7 @@ export default function NewProxyBookingPage() {
   // R534: メニュー取得専用の失敗保持。403は権限案内で再試行なし、
   // 429は混雑の待ち案内で再試行あり、それ以外は同じ条件で取り直せる。
   const [menusLoadError, setMenusLoadError] = useState<unknown>(null)
+  const [menusStatus, setMenusStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const menuGeneration = useRef(0)
   const menuAccount = useRef(selectedAccountId)
   menuAccount.current = selectedAccountId
@@ -491,16 +507,20 @@ export default function NewProxyBookingPage() {
     setMenus([])
     if (!selectedAccountId) {
       setMenus([])
+      setMenusStatus('ready')
       return
     }
     setMenusLoadError(null)
+    setMenusStatus('loading')
     try {
       const response = await bookingApi.listMenus(selectedAccountId)
       if (!current()) return
       setMenus(response.menus.filter((item) => item.is_active === 1))
+      setMenusStatus('ready')
     } catch (caught) {
       if (!current()) return
       setMenusLoadError(caught)
+      setMenusStatus('error')
       setError(isForbiddenOrRateLimited(caught) ? loadFailureNotice(caught, '予約メニュー') : '予約メニューを読み込めませんでした')
     }
   }, [selectedAccountId])
@@ -516,15 +536,17 @@ export default function NewProxyBookingPage() {
     setSlots([])
     if (!selectedAccountId || !menuId) {
       setStaff([])
+      setStaffStatus('idle')
       return
     }
     let active = true
+    setStaffStatus('loading')
     void bookingApi.listMenuStaff(selectedAccountId, menuId)
       .then((response) => {
-        if (active) setStaff(response.staff)
+        if (active) { setStaff(response.staff); setStaffStatus('ready') }
       })
       .catch(() => {
-        if (active) setError('担当者を読み込めませんでした')
+        if (active) { setStaffStatus('error'); setError('担当者を読み込めませんでした') }
       })
     return () => { active = false }
   }, [selectedAccountId, menuId])
@@ -906,6 +928,7 @@ export default function NewProxyBookingPage() {
                     aria-label="予約メニュー"
                     value={menuId}
                     onChange={setMenuId}
+                    candidatesStatus={menusStatus}
                     options={[{ value: '', label: '選択してください' }, ...menus.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))]}
                     size="full"
                   />
@@ -914,7 +937,8 @@ export default function NewProxyBookingPage() {
                   <EntitySelect
                     aria-label="担当"
                     value={staffId}
-                    onChange={setStaffId}
+                    onChange={(value) => { setStaffId(value); if (value) setUnavailableStaff(null) }}
+                    error={unavailableStaff ? unavailableStaffMessage(unavailableStaff) : undefined}
                     options={[{ value: '', label: '選択してください' }, ...staff.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.display_name }))]}
                     disabled={!menuId}
                     size="full"
@@ -1116,7 +1140,7 @@ export default function NewProxyBookingPage() {
                   <div className="space-y-2">{conflictAlternatives.alternateStaff.map((candidate) => (
                     <div key={candidate.staffId} className="border-hairline flex items-center justify-between gap-3 border-b pb-2 last:border-0 last:pb-0">
                       <span className="text-sm font-semibold">{candidate.displayName}　{candidate.slot.start}〜{candidate.slot.end}</span>
-                      <Button onClick={() => { pendingSelect.current = { staffId: candidate.staffId, date: candidate.slot.date, time: candidate.slot.start }; setStaffId(candidate.staffId); setTime(''); setStep('input'); setConflictAlternatives(null); setError('') }}>この担当に変更する</Button>
+                      <Button onClick={() => { pendingSelect.current = { staffId: candidate.staffId, staffFrom: 'pick', date: candidate.slot.date, time: candidate.slot.start }; setStaffId(candidate.staffId); setTime(''); setStep('input'); setConflictAlternatives(null); setError('') }}>この担当に変更する</Button>
                     </div>
                   ))}</div>
                 ) : <p className="text-ink-faint text-xs">同じ時刻に空いている別担当はいません。</p>}
@@ -1194,6 +1218,13 @@ export default function NewProxyBookingPage() {
       />
     </div>
   )
+}
+
+const STAFF_FROM_LABEL = { draft: '下書きの担当', calendar: 'カレンダーで選んだ担当', pick: '選んだ担当' } as const
+
+/** 名前が分からない時は名前を作らない。 */
+function unavailableStaffMessage(staff: { from: keyof typeof STAFF_FROM_LABEL; name?: string }): string {
+  return `${STAFF_FROM_LABEL[staff.from]}${staff.name ? `（${staff.name}）` : ''}は今は選べません。選び直してください。`
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
