@@ -2204,6 +2204,8 @@
 
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
+- [友だち追加時の配信で「すべての友だち追加」を選べるようにした反映履歴](release-log/unreleased/0000-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
+
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
 
 - [はじめにやることのリンクの読み上げ名を直した反映履歴](release-log/unreleased/545-claude-first-steps-link-name.md) — 反映履歴、確認 2026-12-16。
