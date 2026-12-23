@@ -27,6 +27,11 @@ import { resolveMetadata } from './step-metadata.js';
 import { messageToLogPayload } from './message-log-payload.js';
 import { decorateForFriendPush } from './auto-track.js';
 import { resolveSendInterpolationExtra } from './interpolation-context.js';
+import {
+  evaluateAudienceCondition,
+  evaluateStepConditions,
+  hasStepDeliveryConditions,
+} from './step-condition.js';
 import { buildQuestionMessages, parseQuestion, questionInterpolationContent } from '../features/scenarios/scenario-question/index.js';
 
 export interface ImmediatePushContext {
@@ -220,6 +225,45 @@ export async function pushImmediateFirstStep(
       return firstScheduledAt.getTime() <= enrolledAtJst.getTime();
     };
 
+    const releaseClaim = async () => {
+      if (!claimedEnrollmentId) return;
+      await releaseClaimById(db, claimedEnrollmentId);
+      claimedEnrollmentId = null;
+    };
+
+    const hasAnyEnrollment = async (): Promise<boolean> => {
+      const existing = await db
+        .prepare(
+          `SELECT 1 FROM friend_scenarios
+           WHERE friend_id = ? AND scenario_id = ?
+           LIMIT 1`,
+        )
+        .bind(friendId, scenarioId)
+        .first();
+      return existing !== null;
+    };
+
+    // 定期配信と同じ共通関数で1通目の条件（全体対象・分岐・絞り込み）を判定する。
+    // 合わない・壊れている・判定に失敗した時は送らず進めず、定期配信へ委ねる。
+    const matchesFirstStepConditions = async (
+      source: ScenarioDeliverySource,
+      firstStep: PinnedScenarioStep,
+    ): Promise<{ matched: true } | { matched: false; failed: boolean }> => {
+      if (!hasStepDeliveryConditions(source.audienceConditionJson, firstStep)) {
+        return { matched: true };
+      }
+      try {
+        const audience = await evaluateAudienceCondition(db, friendId, source.audienceConditionJson);
+        if (!audience.matched) return { matched: false, failed: false };
+        const step = await evaluateStepConditions(db, friendId, firstStep);
+        if (!step.matched) return { matched: false, failed: false };
+        return { matched: true };
+      } catch {
+        logger.error("immediate_first_step.evaluate_condition_failed");
+        return { matched: false, failed: true };
+      }
+    };
+
     // 進行済みの純粋な再訪では、送信後に通番を変更しない。
     let advanceTargetId: string | null = null;
     let pinned: { source: ScenarioDeliverySource; firstStep: PinnedScenarioStep } | null = null;
@@ -242,6 +286,14 @@ export async function pushImmediateFirstStep(
       claimedEnrollmentId = enrollmentRow.id;
       advanceTargetId = enrollmentRow.id;
 
+      // 1通目に条件がある時は、送る前（かつクールダウン進捗の前）に定期配信と同じ関数で判定する。
+      // 合わない・壊れている・判定に失敗した時は実行権を返し、飛ばす・分岐・完了を cron に1回だけ任せる。
+      const condition = await matchesFirstStepConditions(pinned.source, pinned.firstStep);
+      if (!condition.matched) {
+        await releaseClaim();
+        return false;
+      }
+
       // 別経路が送った間隔内でも初回待ちを残さないよう、once は送らず通番を進め、到達タグも適用する。
       if (!options?.skipCooldown && (await isRecentDuplicate(pinned.firstStep))) {
         await advancePastFirstStep(enrollmentRow.id, pinned.source, pinned.firstStep);
@@ -250,11 +302,22 @@ export async function pushImmediateFirstStep(
         return false;
       }
     } else {
-      // LIFF の再読込だけで新規購読を残さないよう、every-click は登録より先に間隔を確認する。完了済みは部分 UNIQUE に掛からないため、この順序を守る。
+      // LIFF の再読込だけで新規購読を残さないよう、every-click は登録より先に間隔と条件を確認する。完了済みは部分 UNIQUE に掛からないため、この順序を守る。
       const currentVersion = await getScenarioPublishedVersion(db, scenarioId);
       const pre = currentVersion ? await loadPinnedFirstStep(currentVersion.id) : null;
       if (!pre || !isImmediate(pre.source, pre.firstStep)) return false;
       if (await isRecentDuplicate(pre.firstStep)) return false;
+
+      const preCondition = await matchesFirstStepConditions(pre.source, pre.firstStep);
+      if (!preCondition.matched) {
+        if (preCondition.failed) return false;
+        // すでに購読履歴がある（進行中・完了済み・一時停止を含む）なら登録を増やさず繰り返さない。
+        // 初回だけ登録を残して cron に1回だけ飛ばす・分岐・完了を任せる。
+        if (!(await hasAnyEnrollment())) {
+          await enrollFriendInScenario(db, friendId, scenarioId);
+        }
+        return false;
+      }
 
       // 再訪で INSERT OR IGNORE が行を作らなくても、クリック配信は続ける。
       const enrollment = await enrollFriendInScenario(db, friendId, scenarioId);
@@ -272,14 +335,16 @@ export async function pushImmediateFirstStep(
         // 最初の確認から登録の往復中に別の送信が起こり得るため、純粋な再訪でも間隔を再確認する。
         if (await isRecentDuplicate(pinned.firstStep)) return false;
       }
+      // 購読が古い固定版を持つ場合は、その固定版の条件でもう一度判定する。
+      if (pinned.source.pinnedVersionId !== pre.source.pinnedVersionId) {
+        const pinnedCondition = await matchesFirstStepConditions(pinned.source, pinned.firstStep);
+        if (!pinnedCondition.matched) {
+          await releaseClaim();
+          return false;
+        }
+      }
     }
     const { source, firstStep } = pinned;
-
-    const releaseClaim = async () => {
-      if (!claimedEnrollmentId) return;
-      await releaseClaimById(db, claimedEnrollmentId);
-      claimedEnrollmentId = null;
-    };
 
     // 結び付け・ref・所属の更新後の値を差し込むため、送信前に友だちを読み直す。
     const friend = await getFriendById(db, friendId);

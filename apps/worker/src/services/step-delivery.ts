@@ -43,7 +43,15 @@ import { isStoppedTenantStatus } from './tenant-runtime-status.js';
 import type { Message } from '@line-crm/line-sdk';
 import { jitterDeliveryTime, addJitter, sleep } from './stealth.js';
 import { getSendPermissionForAccount, type SendPermissionCache } from './send-entitlements.js';
-import { matchesCondition, parseCondition } from './segment-query.js';
+import {
+  SUPPORTED_CONDITION_TYPES,
+  type ConditionType,
+  isSupportedConditionType,
+  evaluateAudienceCondition,
+  evaluateStepConditions,
+  evaluateCondition,
+} from './step-condition.js';
+export { SUPPORTED_CONDITION_TYPES, type ConditionType, isSupportedConditionType, evaluateCondition };
 import { runScenarioActions, resumePreviousScenario, runScenarioOp, type RunActionRowsOptions } from '../features/scenarios/scenario-actions/index.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 
@@ -288,13 +296,8 @@ async function processSingleDelivery(
    * 変わった等）。外れた人には**送らずに止める**。完了にしないのは、
    * 条件に戻ったときに人が再開できるようにするため。
    */
-  const audience = parseCondition(source.audienceConditionJson);
-  if (source.audienceConditionJson && !audience) {
-    logger.error("step_delivery.parse_audience_failed");
-    await pauseFriendScenarioDelivery(db, fs.id);
-    return false;
-  }
-  if (audience && !(await matchesCondition(db, fs.friend_id, audience))) {
+  const audienceResult = await evaluateAudienceCondition(db, fs.friend_id, source.audienceConditionJson);
+  if (!audienceResult.matched) {
     await pauseFriendScenarioDelivery(db, fs.id);
     return false;
   }
@@ -326,9 +329,17 @@ async function processSingleDelivery(
   }
 
 
-  if (currentStep.condition_type) {
-    const conditionMet = await evaluateCondition(db, fs.friend_id, currentStep);
-    if (!conditionMet) {
+  /*
+   * 1通ごとの分岐条件と配信対象の絞り込み（即時配信と同じ共通関数で判定する）。
+   *
+   * 分岐条件に合わなければ指定ステップまたは次通へ進める。
+   * 配信対象から外れている人には、この通だけ送らずに次へ進める。止めないのは、
+   * 「今回はこの人向けではない」だけであって、シナリオそのものを降りた
+   * わけではないため。Lステップの「配信対象の絞り込み」と同じ扱い。
+   */
+  const stepCondition = await evaluateStepConditions(db, fs.friend_id, currentStep);
+  if (!stepCondition.matched) {
+    if (stepCondition.reason === 'branch_unmatched') {
       if (currentStep.next_step_on_false !== null && currentStep.next_step_on_false !== undefined) {
         const jumpStep = steps.find((s) => s.step_order === currentStep.next_step_on_false);
         if (jumpStep) {
@@ -348,25 +359,6 @@ async function processSingleDelivery(
       }
       return false;
     }
-  }
-
-  /*
-   * 1通ごとの配信対象。
-   *
-   * 対象から外れている人には、この通だけ送らずに次へ進める。止めないのは、
-   * 「今回はこの人向けではない」だけであって、シナリオそのものを降りた
-   * わけではないため。Lステップの「配信対象の絞り込み」と同じ扱い。
-   */
-  const stepTarget = parseCondition(currentStep.target_condition_json);
-  if (currentStep.target_condition_json && !stepTarget) {
-    logger.error("step_delivery.parse_step_target_failed");
-  }
-  const stepTargeted = currentStep.target_condition_json
-    ? stepTarget
-      ? await matchesCondition(db, fs.friend_id, stepTarget)
-      : false
-    : true;
-  if (!stepTargeted) {
     const skipIndex = steps.indexOf(currentStep) + 1;
     if (skipIndex < steps.length) {
       const jitteredDate = jitterDeliveryTime(nextDeliveryFor(steps[skipIndex]));
@@ -625,113 +617,4 @@ export async function finishScenario(
     ...runtime,
     sourceEventId: `scenario-complete:${enrollmentId}`,
   });
-}
-
-/** 配信時に評価できる、シナリオの条件種別。 */
-export const SUPPORTED_CONDITION_TYPES = [
-  'tag_exists',
-  'tag_not_exists',
-  'metadata_equals',
-  'metadata_not_equals',
-] as const;
-export type ConditionType = (typeof SUPPORTED_CONDITION_TYPES)[number];
-
-export function isSupportedConditionType(value: unknown): value is ConditionType {
-  return typeof value === 'string' && (SUPPORTED_CONDITION_TYPES as readonly string[]).includes(value);
-}
-
-/** 条件なしは通常配信、条件ありで値なし・未知の種類・不正 JSON は省略して記録する。空の条件値を全員一致と解釈して過剰配信しないよう、有効な組だけを評価する。 */
-export async function evaluateCondition(
-  db: D1Database,
-  friendId: string,
-  step: { condition_type: string | null; condition_value: string | null },
-): Promise<boolean> {
-  // 条件自体が設定されていなければ通常どおり配信する。
-  if (!step.condition_type) return true;
-
-  if (!isSupportedConditionType(step.condition_type)) {
-    logger.error("step_delivery.validate_condition_type_failed");
-    return false;
-  }
-
-  if (!step.condition_value) {
-    logger.error("step_delivery.validate_condition_value_failed");
-    return false;
-  }
-
-  switch (step.condition_type) {
-    case 'tag_exists': {
-      const tag = await db
-        .prepare(
-          `SELECT 1 FROM friend_tags ft
-           INNER JOIN friends tagged_friend ON tagged_friend.id = ft.friend_id
-           WHERE ft.tag_id = ?
-             AND (
-               tagged_friend.id = ?
-               OR tagged_friend.user_id = (
-                 SELECT user_id FROM friends WHERE id = ? AND user_id IS NOT NULL
-               )
-             )
-           LIMIT 1`,
-        )
-        .bind(step.condition_value, friendId, friendId)
-        .first();
-      return !!tag;
-    }
-    case 'tag_not_exists': {
-      const tag = await db
-        .prepare(
-          `SELECT 1 FROM friend_tags ft
-           INNER JOIN friends tagged_friend ON tagged_friend.id = ft.friend_id
-           WHERE ft.tag_id = ?
-             AND (
-               tagged_friend.id = ?
-               OR tagged_friend.user_id = (
-                 SELECT user_id FROM friends WHERE id = ? AND user_id IS NOT NULL
-               )
-             )
-           LIMIT 1`,
-        )
-        .bind(step.condition_value, friendId, friendId)
-        .first();
-      return !tag;
-    }
-    case 'metadata_equals':
-    case 'metadata_not_equals': {
-      let raw: unknown;
-      try {
-        raw = JSON.parse(step.condition_value);
-      } catch {
-        logger.error("step_delivery.parse_metadata_condition_failed");
-        return false;
-      }
-      if (
-        !raw ||
-        typeof raw !== 'object' ||
-        Array.isArray(raw) ||
-        typeof (raw as { key?: unknown }).key !== 'string' ||
-        !('value' in (raw as Record<string, unknown>))
-      ) {
-        // 既存行や直接 INSERT された行で {"key":"x"} のように value が欠落しているケースは
-        // friend.metadata[x] === undefined と比較されて「key 不在の全友だち」に一致する
-        // (= 同じ OSS issue  の over-delivery を再現する) ので明示的にスキップする。
-        logger.error("step_delivery.validate_metadata_condition_failed");
-        return false;
-      }
-      const parsed = raw as { key: string; value: unknown };
-      const friend = await db
-        .prepare('SELECT user_id, metadata, line_account_id FROM friends WHERE id = ?')
-        .bind(friendId)
-        .first<{ user_id: string | null; metadata: string | null; line_account_id: string | null }>();
-      const metadata = await resolveMetadata(db, {
-        user_id: friend?.user_id ?? null,
-        metadata: friend?.metadata ?? null,
-        line_account_id: friend?.line_account_id ?? null,
-      });
-      const actual = metadata[parsed.key];
-      return step.condition_type === 'metadata_equals'
-        ? actual === parsed.value
-        : actual !== parsed.value;
-    }
-  }
 }
