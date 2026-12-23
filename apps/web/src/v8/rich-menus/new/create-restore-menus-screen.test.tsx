@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
  * リッチメニューの公開の手順で、「終わったらどうする」の戻す先の一覧を読めなかった時に、
- * 選ぶ窓で失敗と出して確定させず、「もう一度読み込む」で一覧を読み直して候補が出る（画面全体で確かめる）。
+ * 選ぶ窓で失敗と出したまま「前のメニュー」だけを選べ、「もう一度読み込む」で一覧を読み直して候補が出る（画面全体で確かめる）。
  */
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -99,7 +99,7 @@ afterEach(() => {
 })
 
 describe('終わったらどうするの戻す先（画面全体）', () => {
-  it('戻す先の一覧を読めない時は窓で失敗と出し、もう一度読み込むと公開中のメニューが候補に出る', async () => {
+  it('戻す先の一覧を読めない時は窓で失敗と出して「前のメニュー」だけを選べ、もう一度読み込むと公開中のメニューが候補に出る', async () => {
     const pages: Page[] = [{ id: 'p-1', orderIndex: 0, name: 'トップ', aliasId: 'a-top', lineRichmenuId: null, imageR2Key: 'img-1', imageContentType: 'image/jpeg', areas: makeAreas(1) }] as unknown as Page[]
     const groupData = makeGroup('large', pages)
     let listCalls = 0
@@ -124,7 +124,8 @@ describe('終わったらどうするの戻す先（画面全体）', () => {
     await waitFor(() => expect((field as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(field)
     const picker = await waitFor(() => { const dialogs = screen.getAllByRole('dialog'); const last = dialogs[dialogs.length - 1]; expect(last.textContent).toContain('リッチメニューを読み込めませんでした'); return last })
-    expect((within(picker).getByRole('button', { name: /選択する/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(within(picker).getByRole('radio', { name: '前のメニュー' })).toBeTruthy()
+    expect(within(picker).queryByRole('radio', { name: '通常メニュー' })).toBeNull()
     fireEvent.click(within(picker).getByRole('button', { name: 'もう一度読み込む' }))
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2))
     await waitFor(() => expect(within(picker).getByRole('radio', { name: '通常メニュー' })).toBeTruthy())
