@@ -207,6 +207,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [forms, setForms] = useState<Array<{ id: string; name: string; folderId?: string | null; updatedAt?: string | null }>>([])
   const [trackedLinks, setTrackedLinks] = useState<Array<{ id: string; name: string }>>([])
   const [otherMenus, setOtherMenus] = useState<RichMenuGroupListItem[]>([])
+  const [menusStatus, setMenusStatus] = useState<CandidateKindStatus>('loading')
   const staffRole = useStaffRole()
   const [loadError, setLoadError] = useState<unknown>(null)
   const [loadFailedKinds, setLoadFailedKinds] = useState<string[]>([])
@@ -412,8 +413,8 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       return
     }
     // 前のアカウントの候補を、次の一覧が届く前や読めなかった時に残さない。
-    setTags([]); setTemplates([]); setForms([]); setTrackedLinks([])
-    setKindStatus(LOADING_KIND_STATUS)
+    setTags([]); setTemplates([]); setForms([]); setTrackedLinks([]); setOtherMenus([])
+    setKindStatus(LOADING_KIND_STATUS); setMenusStatus('loading')
     const [folderRes, tagRes, templateRes, formRes, linkRes, menuRes] =
       await Promise.allSettled([
         api.folders.list('rich_menu'),
@@ -429,7 +430,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       tags: tagRes.status === 'fulfilled' && tagRes.value.success ? new Set(tagRes.value.data.map(({ id }) => id)) : null,
       templates: templateRes.status === 'fulfilled' && templateRes.value.success ? new Set(templateRes.value.data.map(({ id }) => id)) : null,
     })
-    setKindStatus({ tags: candidateStatusOf(tagRes), templates: candidateStatusOf(templateRes), forms: candidateStatusOf(formRes), trackedLinks: candidateStatusOf(linkRes) })
+    setKindStatus({ tags: candidateStatusOf(tagRes), templates: candidateStatusOf(templateRes), forms: candidateStatusOf(formRes), trackedLinks: candidateStatusOf(linkRes) }); setMenusStatus(candidateStatusOf(menuRes))
     const failed: string[] = []
     let firstError: unknown = null
     const noteFailure = (label: string, res: unknown) => {
@@ -1485,7 +1486,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function renderHqPublish() { return renderHqPublishStep({ areaActionSummary, goToStep, group, host, hqDuplicateMode, pages, setHqDuplicateMode, size, tabCount, totalAreaCount }) }
 
   /* ======== 手順④：公開 ======== */
-  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
+  function renderPublish() { return renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus: host ? undefined : menusStatus, onRetryRestoreMenus: () => void load(), setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
   /* ======== 右の列 ======== */
   /* LINEでの見え方（スマホの見本）。広い板は右の列に、狭い板は右の列のボタンから窓で開く。 */
   function renderLinePreview() { return renderMenuLinePreview({ activePage, chatBarText, group, host, previewAreas, previewImageUrl, previewPage, previewPages, selectedAccount, size }) }

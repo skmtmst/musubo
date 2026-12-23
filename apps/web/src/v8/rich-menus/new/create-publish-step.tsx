@@ -237,6 +237,9 @@ type RenderPublishStepContext = {
   publishPlan: PublishPlanInput
   renderHqPublish: () => JSX.Element
   restoreMenus: { id: string; name: string; folderId?: string | null }[]
+  /** 戻す先のメニューの一覧の読み込みの状態。渡した時だけ、読み込み中・失敗を欄に出す。 */
+  restoreMenusStatus?: 'loading' | 'ready' | 'error' | 'forbidden'
+  onRetryRestoreMenus?: () => void
   setActivePageId: Dispatch<SetStateAction<string | null>>
   setEndEnabled: Dispatch<SetStateAction<boolean>>
   setSelectedAreaId: Dispatch<SetStateAction<string | null>>
@@ -249,7 +252,7 @@ type RenderPublishStepContext = {
   validating: boolean
 }
 
-export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
+export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus, onRetryRestoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
     if (host) return renderHqPublish()
     const timingIsScheduled = publishPlan.mode !== 'now'
     if (done) {
@@ -423,6 +426,9 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               <span>{publishPlan.endsAt ? 'に終わり、' : '終わる日時を選ぶと、'}</span>
               <Field label="終わったらどうする" labelHidden optional={false}><SaveErrorField names={["restoreGroupId","publishPlan.restoreGroupId","restore_group_id","publish_plan.restore_group_id","publish_plan"]}><EntitySelect kind="rich_menu"
                 aria-label="終わったらどうする"
+                noun="リッチメニュー"
+                candidatesStatus={restoreMenusStatus}
+                onRetryCandidates={onRetryRestoreMenus}
                 aria-describedby={!endEnabled ? 'rich-menu-end-note' : undefined}
                 value={publishPlan.restoreGroupId}
                 onChange={(v) => updatePublishPlan({ ...publishPlan, restoreGroupId: v })}
