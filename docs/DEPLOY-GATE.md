@@ -279,6 +279,16 @@ Worker 配備は止まります（当てれば解けます）。互換性の確�
 root へ追加すると、`packageManager` の pin より新しい pnpm で生成された
 `pnpm-lock.yaml` が広範囲に書き換わるためです。
 
+### `main` を検証済みの版にそろえるPR
+
+`main` へのPRで、古い版と見比べる5つの検査（司令塔の文書・反映履歴・画面の部品の持ち主・画面の決まりの試験・画面の動作の基準の組み立て）は、次が全部そろったときだけ、検証側の同じ版を基準にします。
+
+- `codex/development` の先頭になったcommitを直接の親に持つ
+- そのcommitと、全ファイルの中身が完全に同じ
+- そのcommit自身で V8 behavior guard (post-merge) が合格している
+
+1つでも欠ければ、`main` の今の版と見比べます。型・試験・組み立て・画面の動作の検査は、どちらの場合も全部走ります。判定は `.github/scripts/resolve-comparison-base.py` です。
+
 ## upstream 取り込み
 
 `.github/workflows/update-from-upstream.yml` が毎日 JST 4:17 に、
