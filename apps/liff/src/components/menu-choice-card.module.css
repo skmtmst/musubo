@@ -9,7 +9,9 @@
 
 /* 名前の表示は2行まで。はみ出す分は省き、全文は title で読める。 */
 .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; font-weight: 700; color: var(--color-ink); }
-.meta { display: block; margin-top: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 18px; color: var(--color-liff-sub); }
+.meta { display: block; margin-top: 4px; font-size: 12px; line-height: 18px; color: var(--color-liff-sub); }
+/* 時間と料金はそれぞれ途中で折らない。狭い画面では料金ごと次の行へ送る。 */
+.metaPart { display: inline-block; }
 
 /* 右の丸。フォームの丸と同じ大きさ・線・中の点。選んだ時だけ主の緑で点を入れる。 */
 .radio { box-sizing: border-box; flex-shrink: 0; width: var(--liff-radio-size); height: var(--liff-radio-size); border: var(--choice-ring) solid var(--color-choice-border); border-radius: 50%; background: var(--color-canvas); }

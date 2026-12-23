@@ -200,7 +200,7 @@ function cardFaults(a, b) {
     }
     for (const c of list) {
       if (c.lines > 2) faults.push(`${state}：名前が2行を超える ${c.name.slice(0, 8)}=${c.lines}行`);
-      if (!c.meta || !/^\d+分(・[\d,]+円)?$/.test(c.meta)) faults.push(`${state}：時間と金額の行が「120分・3,500円」の形でない ${c.name.slice(0, 8)}=${c.meta}`);
+      if (!c.meta || !/^\d+分(・[\d,]+円（税込・1名）)?$/.test(c.meta)) faults.push(`${state}：時間と金額の行が「120分・3,500円（税込・1名）」の形でない ${c.name.slice(0, 8)}=${c.meta}`);
       if (!c.indicator) faults.push(`${state}：右の丸が無い ${c.name.slice(0, 8)}`);
       else {
         if (c.indicator.x < c.nameRight) faults.push(`${state}：丸が名前の右にない ${c.name.slice(0, 8)}`);
