@@ -27,10 +27,17 @@ export const remindersMethods = {
       試験送信は `Idempotency-Key` を付ける——二度押しで2通届くと、
       受け取った人には本番と見分けが付かない。
     */
-    createDraft: (settings: ReminderDraftSettings, copiedFromReminderId?: string) =>
+    createDraft: (settings: ReminderDraftSettings) =>
       fetchApi<ApiResponse<ReminderDraftVersion>>('/api/reminders/drafts', {
         method: 'POST',
-        body: JSON.stringify(copiedFromReminderId ? { ...settings, copiedFromReminderId } : settings),
+        body: JSON.stringify(settings),
+      }),
+    /** 今の下書きを写した、別のリマインダの下書きを作る。同じ鍵なら2つ目を作らず、前に作った物を返す。 */
+    duplicate: (id: string, name: string, idempotencyKey: string) =>
+      fetchApi<ApiResponse<ReminderDraftVersion>>(`/api/reminders/${id}/duplicate`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ name }),
       }),
     getDraft: (id: string) =>
       fetchApi<ApiResponse<ReminderDraftVersion>>(`/api/reminders/${id}/draft`),

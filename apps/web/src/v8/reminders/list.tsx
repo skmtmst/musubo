@@ -57,7 +57,8 @@ import { DelayedSkeleton } from '@/components/shared/skeleton';
 import { DataTable, TableHeadRow, Tr, Td, Th, NameCell } from '@/components/shared/table';
 import { type FolderDotFolder } from '@/components/shared/folder-dot';
 import { describeSaveFailure } from '@/lib/api'
-import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
+import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeDuplicateFailure, requestDuplicate } from '@/components/shared/duplicate-request'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import type { ConfirmedUndoHandle } from '@/lib/undoable'
 import { runUndoable, runOptimistic } from '@/lib/undoable';
@@ -472,27 +473,18 @@ export default function RemindersListV8() {
     if (duplicateLock.current) return
     if (!duplicateTarget || duplicating) return
     duplicateLock.current = true
+    const name = `${duplicateTarget.name} のコピー`
     setDuplicating(true)
     setDuplicateError('')
     try {
-      const draft = await api.reminders.getDraft(duplicateTarget.id)
-      if (!draft.success) throw new Error(draft.error)
-      const settings = draft.data.settings
-      const res = await api.reminders.createDraft({
-        ...settings,
-        name: `${duplicateTarget.name} のコピー`,
-      }, duplicateTarget.id)
-      if (!res.success) throw new Error(res.error)
-      const newId = String(res.data.reminderId)
+      const copied = await requestDuplicate(`reminder:${duplicateTarget.id}:${name}`, (key) => api.reminders.duplicate(duplicateTarget.id, name, key))
+      const newId = String(copied.reminderId)
 
       notifyToast('複製しました', { tone: 'success' })
       reminderList.retry()
       duplicateFeedback.mark(duplicateTarget.id, newId)
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setDuplicateError(japaneseDetailOf(saveFailure) || '複製できませんでした。通信を確かめて、もう一度お試しください。') }
+      setDuplicateError(describeDuplicateFailure(saveFailure, `「${name}」`))
       reminderList.retry()
     } finally {
       duplicateLock.current = false

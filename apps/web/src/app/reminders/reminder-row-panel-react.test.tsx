@@ -159,14 +159,13 @@ test('管理者は主・副とメニューから編集・複製・削除を使�
   for (const label of ['複製する', '削除する']) expect((await findDetailMenuItem(label, panel)).getAttribute('aria-disabled')).not.toBe('true')
 })
 
-test('複製は複製元のIDを添えて下書きを作り、断られた理由をそのまま知らせる', async () => {
+test('複製は元のリマインダと名前だけを送り、断られた理由をそのまま知らせる', async () => {
   const error = '条件に含まれる対応マークが見つかりません（削除された可能性があります）。'
   const created: unknown[] = []
   vi.stubGlobal('fetch', vi.fn((input: URL | RequestInfo, init?: RequestInit) => {
     const url = new URL(String(input))
-    if (url.pathname === '/api/reminders/r1/draft') return Promise.resolve(response({ success: true, data: { settings: { name: '一つ目', steps: [] } } }))
-    if (url.pathname === '/api/reminders/drafts') {
-      created.push(JSON.parse(String(init?.body)))
+    if (url.pathname === '/api/reminders/r1/duplicate') {
+      created.push([init?.method, JSON.parse(String(init?.body)), new Headers(init?.headers).get('Idempotency-Key')])
       return Promise.resolve(response({ success: false, error }, 422))
     }
     return Promise.resolve(handler(url))
@@ -174,5 +173,5 @@ test('複製は複製元のIDを添えて下書きを作り、断られた理由
   await openFirstRow()
   fireEvent.click(await findDetailMenuItem('複製する', await screen.findByRole('dialog')))
   await eventually(() => expect(toast).toHaveBeenCalledWith(error, { tone: 'error' }))
-  expect(created).toEqual([{ name: '一つ目 のコピー', steps: [], copiedFromReminderId: 'r1' }])
+  expect(created).toEqual([['POST', { name: '一つ目 のコピー' }, expect.stringMatching(/^[0-9a-f-]{36}$/)]])
 })

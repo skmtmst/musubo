@@ -6,8 +6,7 @@ import { getPageAction, querySupplementaryPageAction } from '@/test-utils/page-a
  * シナリオ配信の編集（src/v8/scenario-detail）で、消す・写す・始めた直後・テスト送信・置き場の動きを、
  * 画面を描いて押して確かめる。口（api）のモックに何が渡ったかと、画面に何が出たかを見る。
  * - シナリオを消す：共通の確認窓で影響（購読中の人数・残る履歴）を読んでから。成功だけ閉じて一覧へ、失敗は窓に残す
- * - 通の複製：後ろの通を1つずつずらしてから、時刻・絞り込み・質問・下書きを写して足す
- * - シナリオの複製：通・全体の設定・きっかけ・アクションを写す。途中で止まったら作りかけを見せ、続きから写す
+ * - 通の複製・シナリオの複製：写す手順はサーバーの1つの口に任せ、画面は元と名前と操作の鍵だけを送る
  * - 始めた直後：試算の人数と開始の記録で知らせ、配信結果へ進める
  * - まとめてテスト：同じ LINE アカウントの友だちから選び、送る通を配信の時刻つきで並べる
  * - 置き場：所属アカウントのフォルダだけを候補にし、候補に無い保存値・読めない時を示す
@@ -24,7 +23,12 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: notify }))
+
 const calls = vi.hoisted(() => ({
+  duplicate: vi.fn(),
+  duplicateStep: vi.fn(),
   push: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -102,6 +106,8 @@ vi.mock('@/lib/api', () => ({
       confirmation: calls.confirmation,
       delete: calls.remove,
       reorderSteps: calls.reorderSteps,
+      duplicate: calls.duplicate,
+      duplicateStep: calls.duplicateStep,
       addStep: calls.addStep,
       simulate: calls.simulate,
       runs: calls.runs,
@@ -244,6 +250,9 @@ beforeEach(() => {
   calls.reorderSteps.mockResolvedValue(ok(null))
   calls.addStep.mockImplementation(async (_id: string, body: { stepOrder: number }) => ok({ id: `copied-${body.stepOrder}` }))
   calls.create.mockResolvedValue(ok({ id: 'copy-1' }))
+  calls.duplicate.mockResolvedValue(ok({ id: 'copy-1' }))
+  calls.duplicateStep.mockResolvedValue(ok({ id: 'copied-step' }))
+  notify.mockReset()
   calls.triggerList.mockImplementation(async (scenarioId: string) => ok(scenarioId === 'sc-1'
     ? [{ id: 't1', kind: 'tag_added', tagId: 'tag-1' }]
     : []))
@@ -394,76 +403,44 @@ describe('シナリオ全体を削除する確認', () => {
   })
 })
 
-describe('通の複製は後ろをずらしてから足す', () => {
-  it('後ろの通を後ろから順に +1 ずらし、すぐ後ろの番号へ写す', async () => {
+const UUID = expect.stringMatching(/^[0-9a-f-]{36}$/)
+
+describe('通の複製はサーバーの1つの口へ任せる', () => {
+  it('元の通と読んだ版だけを送り、並べ替えや追加を画面から送らず、読み直す', async () => {
     await render()
+    const reads = calls.scenario.mock.calls.length
     await openRowMenu(1)
     await chooseMenuItem('この通を複製')
-    await waitFor(() => expect(calls.addStep).toHaveBeenCalledOnce())
-    expect(calls.reorderSteps).toHaveBeenCalledWith('sc-1', [
-      { stepId: 'step-3', stepOrder: 4 },
-      { stepId: 'step-2', stepOrder: 3 },
-    ])
-    expect(calls.reorderSteps.mock.invocationCallOrder[0]).toBeLessThan(calls.addStep.mock.invocationCallOrder[0])
-    expect(calls.addStep.mock.calls[0][1]).toMatchObject({ stepOrder: 2, messageContent: 'ご登録ありがとうございます。', copiedFromStepId: 'step-1' })
-    expect(calls.reorderSteps).toHaveBeenCalledOnce()
-  })
-
-  it('時刻は方式に合う欄だけ、絞り込み・質問・下書きの別・送信後の止め方まで写す', async () => {
-    await render()
-    await openRowMenu(2)
-    await chooseMenuItem('この通を複製')
-    await waitFor(() => expect(calls.addStep).toHaveBeenCalledOnce())
-    const body = calls.addStep.mock.calls[0][1]
-    expect(body).toMatchObject({
-      stepOrder: 3,
-      offsetDays: 1,
-      deliveryTime: '20:00',
-      targetCondition: base.steps[1].targetCondition,
-      question: null,
-      isDraft: true,
-      afterSend: 'pause',
-    })
-    // 時刻で指定する方式に、経過時間の欄（delayMinutes）を混ぜない。
-    expect(body).not.toHaveProperty('delayMinutes')
-    expect(body).not.toHaveProperty('offsetMinutes')
-  })
-
-  it('並べ替えに失敗したら足さずに理由を出す', async () => {
-    calls.reorderSteps.mockResolvedValueOnce({ success: false, error: 'conflict' })
-    await render()
-    // 理由は通の編集欄に出る（開いていない時は出る場所が無い。報告に残した）。
-    await openStepForm(0)
-    await openRowMenu(1)
-    await chooseMenuItem('この通を複製')
-    await screen.findByText('あいだに入れるための並べ替えに失敗しました。通信を確かめて、もう一度お試しください。')
+    await waitFor(() => expect(calls.duplicateStep).toHaveBeenCalledExactlyOnceWith('sc-1', 'step-1', 1, UUID))
+    await waitFor(() => expect(calls.scenario.mock.calls.length).toBeGreaterThan(reads))
+    expect(calls.reorderSteps).not.toHaveBeenCalled()
     expect(calls.addStep).not.toHaveBeenCalled()
+    expect(notify).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['success:false', () => calls.addStep.mockResolvedValueOnce({ success: false, error: '条件に含まれる対応マークが見つかりません。' })],
-    ['422', () => calls.addStep.mockRejectedValueOnce(Object.assign(new Error('条件に含まれる対応マークが見つかりません。'), { name: 'ApiError', status: 422 }))],
-  ])('足せなかったら（%s）空けた番号を元へ戻し、理由を出す', async (_label, refuse) => {
+    ['success:false', () => calls.duplicateStep.mockResolvedValueOnce({ success: false, error: '条件に含まれる対応マークが見つかりません。' })],
+    ['422', () => calls.duplicateStep.mockRejectedValueOnce(new ApiError(422, '条件に含まれる対応マークが見つかりません。'))],
+  ])('断られたら（%s）編集欄が閉じていても理由を出し、次に押す時は新しい操作として送る', async (_label, refuse) => {
     refuse()
     await render()
-    await openStepForm(0)
     await openRowMenu(1)
     await chooseMenuItem('この通を複製')
-    await screen.findByText('条件に含まれる対応マークが見つかりません。')
-    expect(calls.reorderSteps.mock.calls.map(([, orders]) => orders)).toEqual([
-      [{ stepId: 'step-3', stepOrder: 4 }, { stepId: 'step-2', stepOrder: 3 }],
-      [{ stepId: 'step-3', stepOrder: 3 }, { stepId: 'step-2', stepOrder: 2 }],
-    ])
+    await waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith('条件に含まれる対応マークが見つかりません。', { tone: 'error' }))
+    await openRowMenu(1)
+    await chooseMenuItem('この通を複製')
+    await waitFor(() => expect(calls.duplicateStep).toHaveBeenCalledTimes(2))
+    expect(calls.duplicateStep.mock.calls[1][3]).not.toBe(calls.duplicateStep.mock.calls[0][3])
   })
 
-  it('足す口が success:false を返したら、その理由を通のエラーに出す', async () => {
-    calls.addStep.mockResolvedValueOnce({ success: false, error: '同じ番号の通があります' })
+  it('ほかの人が先に変えていたら（409）、理由を出して今の並びを読み直す', async () => {
+    calls.duplicateStep.mockRejectedValueOnce(new ApiError(409, '複製の途中で、元の内容か権限が変わったため、何も作りませんでした。'))
     await render()
-    await openStepForm(2)
-    await openRowMenu(3)
+    const reads = calls.scenario.mock.calls.length
+    await openRowMenu(1)
     await chooseMenuItem('この通を複製')
-    await screen.findByText('同じ番号の通があります')
-    expect(calls.reorderSteps).not.toHaveBeenCalled()
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('複製の途中で、元の内容か権限が変わったため、何も作りませんでした。', { tone: 'error' }))
+    await waitFor(() => expect(calls.scenario.mock.calls.length).toBeGreaterThan(reads))
   })
 })
 
@@ -476,84 +453,46 @@ async function runDuplicate(name = '新規登録フォロー のコピー') {
   return dialog
 }
 
-describe('シナリオの複製は通の中身を落とさない', () => {
-  it('停止中で作り、全体の配信対象・終了後の処理を入れ、通を時刻・絞り込み・質問・下書きの別まで写す', async () => {
+describe('シナリオの複製はサーバーの1つの口へ任せる', () => {
+  it('元のシナリオと名前だけを送り、終わったら窓を閉じて知らせる', async () => {
     await render()
-    await runDuplicate()
-    await waitFor(() => expect(calls.addStep).toHaveBeenCalledTimes(3))
-    expect(calls.create).toHaveBeenCalledWith(expect.objectContaining({ name: '新規登録フォロー のコピー', isActive: false, lineAccountId: 'account-a', deliveryMode: 'absolute_time' }))
-    expect(calls.update).toHaveBeenCalledWith('copy-1', {
-      audienceCondition: base.audienceCondition,
-      copiedFromScenarioId: 'sc-1',
-      onCompleteMode: 'move',
-      onCompleteScenarioId: 'sc-next',
-    })
-    const bodies = calls.addStep.mock.calls.map(([copyId, body]) => ({ copyId, ...body }))
-    expect(bodies.map((b) => b.copyId)).toEqual(['copy-1', 'copy-1', 'copy-1'])
-    expect(bodies[1]).toMatchObject({ stepOrder: 2, offsetDays: 1, deliveryTime: '20:00', targetCondition: base.steps[1].targetCondition, isDraft: true, afterSend: 'pause', question: null })
-    for (const body of bodies) {
-      expect(body.copiedFromScenarioId).toBe('sc-1')
-      // 時刻で指定する方式に、経過時間の欄を混ぜない（混ぜるとAPIが 400 で止め、作りかけが残る）。
-      expect(body).not.toHaveProperty('delayMinutes')
-    }
+    await runDuplicate('夏のフォロー')
+    await waitFor(() => expect(calls.duplicate).toHaveBeenCalledExactlyOnceWith('sc-1', '夏のフォロー', UUID))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'このシナリオを複製する' })).toBeNull())
+    expect(notify).toHaveBeenCalledExactlyOnceWith('「夏のフォロー」を下書きで作りました')
+    for (const write of [calls.create, calls.update, calls.addStep, calls.triggerAdd, calls.actionCreate, calls.remove]) expect(write).not.toHaveBeenCalled()
   })
 
-  it('SCENARIO-08: 開始のきっかけとアクションも写し、通にぶら下がるものは写した先の通へ張り替える', async () => {
+  it('断られたら、窓と名前を残したまま理由を窓の中に出し、何も消さない', async () => {
+    calls.duplicate.mockRejectedValueOnce(new ApiError(422, '対応マークが見つかりません。選び直してください。'))
     await render()
-    await runDuplicate()
-    await waitFor(() => expect(calls.actionCreate).toHaveBeenCalledTimes(2))
-    expect(calls.triggerList).toHaveBeenCalledWith('sc-1')
-    expect(calls.triggerAdd).toHaveBeenCalledWith('copy-1', 'tag_added', 'tag-1')
-    expect(calls.actionList).toHaveBeenCalledWith('sc-1')
-    expect(calls.actionCreate).toHaveBeenCalledWith('copy-1', expect.objectContaining({ hook: 'step_sent', stepId: 'copied-2', actionType: 'add_tag' }))
-    expect(calls.actionCreate).toHaveBeenCalledWith('copy-1', expect.objectContaining({ hook: 'completed', stepId: null, repeatOnRefire: true }))
-    for (const [, body] of calls.actionCreate.mock.calls) expect(body.copiedFromScenarioId).toBe('sc-1')
+    const dialog = await runDuplicate('夏のフォロー')
+    await within(dialog).findByText('対応マークが見つかりません。選び直してください。')
+    expect((within(dialog).getByLabelText('新しい名前') as HTMLInputElement).value).toBe('夏のフォロー')
+    expect(calls.remove).not.toHaveBeenCalled()
+  })
+
+  it('返事が届かなければ窓の中で確認できないと知らせ、押し直しは同じ鍵で送る', async () => {
+    calls.duplicate.mockRejectedValueOnce(new Error('通信できませんでした。接続を確かめて、もう一度お試しください。'))
+    await render()
+    const dialog = await runDuplicate('秋のフォロー')
+    await within(dialog).findByText('「秋のフォロー」を作れたか確認できませんでした。一覧を確かめて、無ければもう一度複製してください。')
+    expect(calls.remove).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '複製する', exact: true })) })
+    await waitFor(() => expect(calls.duplicate).toHaveBeenCalledTimes(2))
+    expect(calls.duplicate.mock.calls[1]).toEqual(calls.duplicate.mock.calls[0])
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'このシナリオを複製する' })).toBeNull())
   })
 
-  it('1通でも失敗したらそこで止め、作りかけのコピーと止まった段階を見せる（成功扱いにしない）', async () => {
-    calls.addStep.mockImplementation(async (_id: string, body: { stepOrder: number }) => body.stepOrder === 2
-      ? { success: false, error: '通をコピーできませんでした' }
-      : ok({ id: `copied-${body.stepOrder}` }))
-    calls.remove.mockResolvedValue({ success: false, error: '削除できません' })
+  it('理由を出した窓を閉じて開き直すと、前の理由は残らない', async () => {
+    calls.duplicate.mockRejectedValueOnce(new ApiError(422, '対応マークが見つかりません。'))
     await render()
-    await runDuplicate()
-    await screen.findByText('前回の複製が途中で止まり、作りかけのコピーが残っています')
-    expect(calls.addStep).toHaveBeenCalledTimes(2)
-    expect(calls.triggerAdd).not.toHaveBeenCalled()
-    expect(calls.actionCreate).not.toHaveBeenCalled()
-    expect(host.textContent).toContain('複製が「2 通目のコピー」で止まりました。途中まで作成されたコピーが残っています。')
-    expect(screen.getByRole('link', { name: 'コピーを確認する' }).getAttribute('href')).toBe('/scenarios/detail?id=copy-1')
-  })
-
-  it('途中で断られたら作りかけのコピーを取り消し、止まった段階と理由を出す', async () => {
-    calls.actionCreate.mockResolvedValue({ success: false, error: '対応マークが見つかりません。選び直してください。' })
-    calls.remove.mockResolvedValue(ok(null))
-    await render()
-    await runDuplicate()
-    await waitFor(() => expect(host.textContent).toContain('「アクション」を写せなかったため、複製を取り消しました。対応マークが見つかりません。選び直してください。'))
-    expect(calls.remove).toHaveBeenCalledExactlyOnceWith('copy-1')
-    expect(screen.queryByText('前回の複製が途中で止まり、作りかけのコピーが残っています')).toBeNull()
-    expect(screen.queryByRole('dialog', { name: 'このシナリオを複製する' })).toBeNull()
-  })
-
-  it('SCENARIO-09: 続きからやり直すと新しいコピーを作らず、コピーに既にある通は足さない', async () => {
-    calls.addStep.mockImplementation(async (_id: string, body: { stepOrder: number }) => body.stepOrder === 2
-      ? { success: false, error: '通をコピーできませんでした' }
-      : ok({ id: `copied-${body.stepOrder}` }))
-    calls.remove.mockResolvedValue({ success: false, error: '削除できません' })
-    await render()
-    await runDuplicate()
-    await screen.findByText('前回の複製が途中で止まり、作りかけのコピーが残っています')
-    calls.addStep.mockClear()
-    calls.addStep.mockImplementation(async (_id: string, body: { stepOrder: number }) => ok({ id: `copied-${body.stepOrder}` }))
-    calls.get.mockResolvedValue(ok({ ...base, id: 'copy-1', steps: [{ ...base.steps[0], id: 'copied-1' }] }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '続きからやり直す' })) })
-    await settle()
-    expect(calls.create).toHaveBeenCalledTimes(1)
-    expect(calls.get).toHaveBeenLastCalledWith('copy-1')
-    expect(calls.addStep.mock.calls.map(([copyId, body]) => [copyId, body.stepOrder])).toEqual([['copy-1', 2], ['copy-1', 3]])
-    await waitFor(() => expect(screen.queryByText('前回の複製が途中で止まり、作りかけのコピーが残っています')).toBeNull())
+    const dialog = await runDuplicate()
+    await within(dialog).findByText('対応マークが見つかりません。')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'このシナリオを複製する' })).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '複製する', exact: true }))
+    expect((await screen.findByRole('dialog', { name: 'このシナリオを複製する' })).textContent).not.toContain('対応マークが見つかりません。')
   })
 })
 

@@ -143,10 +143,24 @@ export const scenariosMethods = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
-    update: (id: string, data: ScenarioUpdateInput & { copiedFromScenarioId?: string }) =>
+    update: (id: string, data: ScenarioUpdateInput) =>
       fetchApi<ApiResponse<Scenario>>(`/api/scenarios/${id}`, {
         method: 'PUT',
         body: JSON.stringify(data),
+      }),
+    /** 中身を全部写した、停止中の別のシナリオを作る。同じ鍵なら2つ目を作らず、前に作った物を返す。 */
+    duplicate: (id: string, name: string, idempotencyKey: string) =>
+      fetchApi<ApiResponse<Scenario>>(`/api/scenarios/${id}/duplicate`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ name }),
+      }),
+    /** この通をすぐ下へ写す。後ろの番号もサーバーが同時にずらす。読んだ版と違えば 409。 */
+    duplicateStep: (id: string, stepId: string, expectedContentRevision: number | undefined, idempotencyKey: string) =>
+      fetchApi<ApiResponse<ScenarioStep>>(`/api/scenarios/${id}/steps/${stepId}/duplicate`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ expectedContentRevision }),
       }),
     /** 配信を一時停止する。理由を省略しても止められる。 */
     stop: (id: string, data: ScenarioStopInput = {}) =>
@@ -181,10 +195,6 @@ export const scenariosMethods = {
         afterSend?: 'continue' | 'pause'
         /** 1通ごとの配信対象。null は「購読中の全員に配信する」。 */
         targetCondition?: unknown
-        /** 複製のときの複製元。元に入っていた保管済みの項目を引き継ぐ。 */
-        copiedFromScenarioId?: string
-        /** 「この通を複製」のときの、同じシナリオの元の通。 */
-        copiedFromStepId?: string
         /** 質問メッセージ（分岐）。 */
         question?: unknown
         isDraft?: boolean
@@ -371,7 +381,6 @@ export const scenariosMethods = {
           actionType: ScenarioActionType
           config: unknown
           condition?: unknown
-          copiedFromScenarioId?: string
           repeatOnRefire?: boolean
           sortOrder?: number
         },

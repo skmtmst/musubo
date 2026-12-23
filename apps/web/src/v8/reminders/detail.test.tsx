@@ -94,8 +94,7 @@ vi.mock('@/lib/api', () => {
           state.updates.push(body)
           return { success: true, data: null }
         }),
-        getDraft: vi.fn(),
-        createDraft: vi.fn(),
+        duplicate: vi.fn(),
         delete: vi.fn(async (id: string) => { state.deletes.push(id); return { success: true, data: null } }),
         retryRun: state.retry,
         registrants: {
@@ -419,17 +418,24 @@ describe('V8 リマインダの詳細', () => {
     } finally { runs.mockImplementation(originalRuns); get.mockImplementation(originalGet) }
   })
 
-  it('複製は複製元のIDを添えて下書きを作り、断られた理由をそのまま出す', async () => {
+  it('複製は元のリマインダと名前だけを送り、断られた理由も、返事が届かないことも知らせる', async () => {
     const error = '条件に含まれる対応マークが見つかりません（削除された可能性があります）。'
-    vi.mocked(api.reminders.getDraft).mockResolvedValueOnce({ success: true, data: { settings: { name: '予約前日のご案内', steps: [] } } } as never)
-    vi.mocked(api.reminders.createDraft).mockRejectedValueOnce(Object.assign(new ApiError(422, error), { name: 'ApiError' }))
+    const duplicate = vi.mocked(api.reminders.duplicate)
+    duplicate.mockRejectedValueOnce(Object.assign(new ApiError(422, error), { name: 'ApiError' })).mockRejectedValueOnce(new Error('offline'))
     await render()
-    const more = [...document.querySelectorAll('button')].find((el) => el.getAttribute('aria-label')?.includes('その他の操作')) as HTMLButtonElement
-    await act(async () => { more.click() })
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === '複製する')!
-    await act(async () => { item.click() })
+    const press = async () => {
+      const more = [...document.querySelectorAll('button')].find((el) => el.getAttribute('aria-label')?.includes('その他の操作')) as HTMLButtonElement
+      await act(async () => { more.click() })
+      const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === '複製する')!
+      await act(async () => { item.click() })
+    }
+    await press()
     await waitFor(() => expect(host.textContent).toContain(error))
-    expect(api.reminders.createDraft).toHaveBeenCalledExactlyOnceWith({ name: '予約前日のご案内 のコピー', steps: [] }, 'reminder-1')
+    await press()
+    await waitFor(() => expect(host.textContent).toContain('「予約前日のご案内 のコピー」を作れたか確認できませんでした。'))
+    const id = expect.stringMatching(/^[0-9a-f-]{36}$/)
+    expect(duplicate.mock.calls).toEqual([['reminder-1', '予約前日のご案内 のコピー', id], ['reminder-1', '予約前日のご案内 のコピー', id]])
+    expect(state.deletes).toEqual([])
   })
 
   it('閲覧のみ：一時停止・編集・複製・削除を置かず、書き出しだけ残す', async () => {

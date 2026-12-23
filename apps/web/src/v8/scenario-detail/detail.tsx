@@ -175,21 +175,8 @@ export default function ScenarioDetailV8({
 
   const router = useRouter()
   const [duplicating, setDuplicating] = useState(false)
-  /*
-   * SCENARIO-09: 複製が途中で止まったとき、作りかけのコピーが残る。
-   * 残っているコピーの所在・どこで止まったかを保持し、窓から
-   * 「続きからやり直す」「コピーを削除する」「コピーを開いて見る」を
-   * 選べるようにする。
-   */
-  const [duplicateRemainder, setDuplicateRemainder] = useState<{
-    copyId: string
-    copyName: string
-    stage: string
-    detail: string
-  } | null>(null)
-  const [discardDuplicateOpen, setDiscardDuplicateOpen] = useState(false)
-  const [discardingDuplicate, setDiscardingDuplicate] = useState(false)
-  const [discardDuplicateError, setDiscardDuplicateError] = useState('')
+  /** 複製できなかった理由。複製の窓の中に出す。 */
+  const [duplicateError, setDuplicateError] = useState('')
   /** 表の行で開いている1通ぶんのプレビュー。設計の「プレビュー」。 */
   /* ★V8: 行の「プレビュー」は右の欄のスマホに出すので、行内の展開は持たない。 */
   const [duplicatingStepId, setDuplicatingStepId] = useState<string | null>(null)
@@ -339,12 +326,9 @@ const { loadScenario, reloadStats, simulationRefreshing, simulation, reloadActio
    * 中身だけ写して、名前に「のコピー」を付け、止めた状態で作る。
    * 作った直後に配信が始まると、確かめる前に届いてしまう。
    */
-const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handleDiscardDuplicate } = useScenarioCopy({
+const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario } = useScenarioCopy({
     scenario, duplicating, setDuplicating,
-    setError, duplicateRemainder, saveErrors,
-    sortedSteps, deliveryMode, id,
-    setDuplicateRemainder, setDuplicateOpen, discardingDuplicate,
-    setDiscardingDuplicate, setDiscardDuplicateError, setDiscardDuplicateOpen,
+    setDuplicateError, saveErrors, id, setDuplicateOpen,
     deletingScenario, setDeletingScenario, setDeleteScenarioError, deleteConfirmation: currentDeleteConfirmation, deleteConfirmationValid,
     refreshDeleteConfirmation: () => prepareConfirmation('delete'),
     setDeleteScenarioOpen: closeDeleteConfirmation, router,
@@ -719,12 +703,6 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         id={id}
         startedAt={startedAt}
         error={error}
-        duplicateRemainder={duplicateRemainder}
-        duplicating={duplicating}
-        handleDuplicate={handleDuplicate}
-        discardingDuplicate={discardingDuplicate}
-        setDiscardDuplicateError={setDiscardDuplicateError}
-        setDiscardDuplicateOpen={setDiscardDuplicateOpen}
         editDirty={editDirty}
         scenario={scenario}
         triggerHeadline={triggerHeadline}
@@ -870,6 +848,8 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         handleStop={handleStop}
         duplicateOpen={duplicateOpen}
         duplicating={duplicating}
+        duplicateError={duplicateError}
+        setDuplicateError={setDuplicateError}
         setDuplicateOpen={setDuplicateOpen}
         duplicateName={duplicateName}
         setDuplicateName={setDuplicateName}
@@ -890,13 +870,6 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         handleDeleteScenario={handleDeleteScenario}
         setDeleteScenarioOpen={closeDeleteConfirmation}
         setDeleteScenarioError={setDeleteScenarioError}
-        discardDuplicateOpen={discardDuplicateOpen}
-        duplicateRemainder={duplicateRemainder}
-        discardingDuplicate={discardingDuplicate}
-        discardDuplicateError={discardDuplicateError}
-        handleDiscardDuplicate={handleDiscardDuplicate}
-        setDiscardDuplicateOpen={setDiscardDuplicateOpen}
-        setDiscardDuplicateError={setDiscardDuplicateError}
         audienceOpen={audienceOpen}
         loadScenario={loadScenario}
         setAudienceOpen={setAudienceOpen}

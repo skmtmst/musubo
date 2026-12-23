@@ -1,5 +1,4 @@
-import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
-import { questionInheritedActions } from '../services/copy-source-conditions.js';
+import { prepareQuestionActionsDetail, questionInheritedActions } from '../services/question-choice-actions.js';
 import { jstCalendar as japanCalendar, type SegmentCondition } from '@line-crm/shared';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';

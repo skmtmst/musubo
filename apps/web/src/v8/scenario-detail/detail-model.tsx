@@ -1,7 +1,6 @@
 'use client'
 
 import { contentExcerpt } from '@/lib/broadcast-summary'
-import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/components/shared/api-error-message'
 
 import { type ScenarioQuestion } from '@/components/scenarios/question-editor';
 import { type OnCompleteMode } from '@/components/scenarios/scenario-dialogs';
@@ -162,43 +161,6 @@ export interface StepFormState {
  */
 export function nextStepOrder(steps: ReadonlyArray<{ stepOrder: number }>): number {
   return steps.length > 0 ? Math.max(...steps.map((s) => s.stepOrder)) + 1 : 1
-}
-
-/*
- * SCENARIO-09: 複製の途中で止まったことを、作りかけのコピーと
- * 一緒に運ぶ印。stage は「どの段階で止まったか」を運用者の言葉で持つ。
- */
-export class DuplicateAborted extends Error {
-  constructor(
-    readonly copyId: string,
-    readonly stage: string,
-    cause?: unknown,
-  ) {
-    super(isApiErrorInstance(cause) ? japaneseDetailOf(cause) || '複製できませんでした' : describeApiFailure(cause, '複製'))
-  }
-}
-
-/*
- * 複製で送る時刻の欄は、配信方式ごとに必要なものだけにする。
- * 全部送ると、口（validateStepSchedule）が余分な欄を見て 400 で止める。
- * 経過時間なのに delayMinutes を送ると、1通目で止まって作りかけの
- * コピーが残る。保存の buildSchedulePayload と同じ分け方にする。
- */
-export function stepScheduleForClone(
-  mode: DeliveryMode,
-  step: Pick<ScenarioStep, 'delayMinutes' | 'offsetDays' | 'offsetMinutes' | 'deliveryTime'>,
-): { delayMinutes?: number; offsetDays?: number; offsetMinutes?: number; deliveryTime?: string } {
-  if (mode === 'relative') return { delayMinutes: step.delayMinutes }
-  if (mode === 'elapsed') {
-    return {
-      offsetDays: step.offsetDays ?? 0,
-      offsetMinutes: step.offsetMinutes ?? 0,
-    }
-  }
-  return {
-    offsetDays: step.offsetDays ?? 0,
-    deliveryTime: step.deliveryTime ?? '09:00',
-  }
 }
 
 export function emptyStepForm(stepOrder: number): StepFormState {

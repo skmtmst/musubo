@@ -5,7 +5,7 @@ import { questionActionsError, type QuestionChoiceAction } from '@line-crm/share
 import { isScenarioActionComplete } from '../features/scenarios/scenario-actions/index.js'
 import { validateAutoReplyOperatorAction, type AutoReplyExecutionAction } from '../features/auto-replies/auto-reply-operator-action/index.js'
 import { validateActionConfig } from '../routes/scenarios-definition.js'
-import type { ScenarioQuestion } from '../features/scenarios/scenario-question/index.js'
+import { parseQuestion, type ScenarioQuestion } from '../features/scenarios/scenario-question/index.js'
 
 export interface QuestionActionsIssue {
   message: string
@@ -17,6 +17,11 @@ export interface QuestionActionsIssue {
 export function questionActionRow(action: QuestionChoiceAction, id: string, scenarioId: string): AutoReplyExecutionAction {
   return { id, scenario_id: scenarioId, hook: 'choice_selected', step_id: null, choice_index: null,
     sort_order: 0, action_type: action.actionType, config_json: JSON.stringify(action.config), condition_json: null, repeat_on_refire: 1 }
+}
+
+/** 保存済みの質問の選択肢に入っているアクション。保管済みの項目を保ってよいかの根拠に使う。 */
+export function questionInheritedActions(raw: string | null | undefined): InheritedAction[] {
+  return (parseQuestion(raw)?.choices ?? []).flatMap((choice) => choice.actions ?? [])
 }
 
 /** 質問JSONに含む処理の検査と版ごとの固定を行い、HTTP応答用の詳細（400欄別理由または422）を返す。 */

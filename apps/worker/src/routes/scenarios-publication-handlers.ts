@@ -3,7 +3,6 @@ import { checkAutomatedEventBookingConfig } from '../services/event-questions.js
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
-import { scenarioCopyActions } from '../services/copy-source-conditions.js';
 import { parseCondition } from '../services/segment-query.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import type { ActionBody } from './scenario-action-input-types.js';
@@ -229,8 +228,6 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
         c.env.DB,
         scenarioRow.line_account_id,
         JSON.parse(conditionCheck.json) as SegmentCondition,
-        undefined,
-        { existingConditions: async () => (await scenarioCopyActions(c.env.DB, scenarioId, body)).conditions },
       );
       if (!condRef.ok) {
         return inputError(
@@ -243,7 +240,6 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
     }
     const refCheck = await validateScenarioActionReferences(
       c.env.DB, scenarioRow.line_account_id, actionType, body.config,
-      async () => (await scenarioCopyActions(c.env.DB, scenarioId, body)).actions,
     );
     if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["actionType","config"]);
     if (actionType === 'event_booking') {

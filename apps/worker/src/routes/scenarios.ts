@@ -12,6 +12,8 @@ import { put__api_scenarios_id_steps_stepId_1, delete__api_scenarios_id_steps_st
 
 import { post__api_scenarios_id_publish_1, get__api_scenarios_id_actions_2, post__api_scenarios_id_actions_3, put__api_scenarios_id_actions_actionId_4, delete__api_scenarios_id_actions_actionId_5, post__api_scenarios_id_test_send_6, post__api_scenarios_id_steps_stepId_test_send_7, get__api_scenarios_id_triggers_8, post__api_scenarios_id_triggers_9, get__api_scenarios_id_draft_10, delete__api_scenarios_id_triggers_triggerId_11, post__api_scenario_subscriptions_subscriptionId_pause_12, post__api_scenario_subscriptions_subscriptionId_resume_13, post__api_scenario_subscriptions_subscriptionId_retry_14, post__api_scenario_subscriptions_subscriptionId_move_15 } from './scenarios-publication-handlers.js';
 
+import { postScenarioDuplicate, postScenarioStepDuplicate } from './duplicate-handlers.js';
+
 const scenarios = new Hono<Env>();
 
 scenarios.post('/api/scenarios/bulk-stop', requireDeliveryAccess('scenarios', 'publish'), inputJsonBoundary(), bulkStopScenarios);
@@ -61,7 +63,7 @@ scenarios.get('/api/scenarios/:id/confirmation', requireScenarioEditBoundary, as
 scenarios.post('/api/scenarios', requireDeliveryAccess('scenarios'), inputJsonBoundary({"name":["string"],"description":["null","string"],"triggerType":["string"],"triggerTagId":["null","string"],"isActive":["boolean"],"lineAccountId":["null","string"],"deliveryMode":["string"],"allowConcurrent":["boolean"],"folderId":["null","string"]}), post__api_scenarios_6);
 
 // 入力はクライアントの camelCase を受け付ける。
-scenarios.put('/api/scenarios/:id', requireScenarioEditBoundary, inputJsonBoundary({"copiedFromScenarioId":["null","string"],"name":["string"],"description":["null","string"],"triggerType":["string"],"triggerTagId":["null","string"],"isActive":["boolean"],"reason":["string"],"deliveryMode":["string"],"allowConcurrent":["boolean"],"folderId":["null","string"],"onCompleteMode":["string"],"onCompleteScenarioId":["null","string"]}), put__api_scenarios_id_7);
+scenarios.put('/api/scenarios/:id', requireScenarioEditBoundary, inputJsonBoundary({"name":["string"],"description":["null","string"],"triggerType":["string"],"triggerTagId":["null","string"],"isActive":["boolean"],"reason":["string"],"deliveryMode":["string"],"allowConcurrent":["boolean"],"folderId":["null","string"],"onCompleteMode":["string"],"onCompleteScenarioId":["null","string"]}), put__api_scenarios_id_7);
 
 // GET /api/scenarios/:id/move-referrers - 終了後の移動先にしているシナリオの一覧
 //
@@ -73,8 +75,12 @@ scenarios.get('/api/scenarios/:id/move-referrers', scenarioPermission('view'), g
 // 移動先のない遷移を残さないよう、参照されていたシナリオの終了後処理は削除と同じ batch で一時停止へ戻す。
 scenarios.delete('/api/scenarios/:id', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, delete__api_scenarios_id_9);
 
+// 複製は1つの口で全部を写す。途中までのコピーを残さず、保管済みの項目は元の行を根拠に引き継ぐ。
+scenarios.post('/api/scenarios/:id/duplicate', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"name":["string"]}), postScenarioDuplicate);
+scenarios.post('/api/scenarios/:id/steps/:stepId/duplicate', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"expectedContentRevision":["number"]}), postScenarioStepDuplicate);
+
 // POST /api/scenarios/:id/steps - add step
-scenarios.post('/api/scenarios/:id/steps', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"copiedFromScenarioId":["null","string"],"copiedFromStepId":["null","string"],"stepOrder":["number"],"delayMinutes":["number"],"offsetDays":["number"],"offsetMinutes":["number"],"deliveryTime":["string"],"messageType":["string"],"messageContent":["string"],"conditionType":["null","string"],"conditionValue":["null","string"],"nextStepOnFalse":["null","number"],"templateId":["null","string"],"onReachTagId":["null","string"],"afterSend":["string"],"isDraft":["boolean"]}), post__api_scenarios_id_steps_10);
+scenarios.post('/api/scenarios/:id/steps', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"stepOrder":["number"],"delayMinutes":["number"],"offsetDays":["number"],"offsetMinutes":["number"],"deliveryTime":["string"],"messageType":["string"],"messageContent":["string"],"conditionType":["null","string"],"conditionValue":["null","string"],"nextStepOnFalse":["null","number"],"templateId":["null","string"],"onReachTagId":["null","string"],"afterSend":["string"],"isDraft":["boolean"]}), post__api_scenarios_id_steps_10);
 
 // PUT /api/scenarios/:id/steps/:stepId - update step (accepts camelCase)
 scenarios.put('/api/scenarios/:id/steps/:stepId', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"stepOrder":["number"],"delayMinutes":["number"],"offsetDays":["number"],"offsetMinutes":["number"],"deliveryTime":["string"],"messageType":["string"],"messageContent":["string"],"conditionType":["null","string"],"conditionValue":["null","string"],"nextStepOnFalse":["null","number"],"templateId":["null","string"],"onReachTagId":["null","string"],"afterSend":["string"],"isDraft":["boolean"]}), put__api_scenarios_id_steps_stepId_1);
@@ -123,7 +129,7 @@ scenarios.post('/api/scenarios/:id/publish', requireDeliveryAccess('scenarios', 
 scenarios.get('/api/scenarios/:id/actions', scenarioPermission('view'), get__api_scenarios_id_actions_2);
 
 // POST /api/scenarios/:id/actions — アクションを1つ足す
-scenarios.post('/api/scenarios/:id/actions', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"copiedFromScenarioId":["null","string"],"hook":["string"],"stepId":["null","string"],"choiceIndex":["null","number"],"actionType":["string"],"repeatOnRefire":["boolean"],"sortOrder":["number"]}), post__api_scenarios_id_actions_3);
+scenarios.post('/api/scenarios/:id/actions', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"hook":["string"],"stepId":["null","string"],"choiceIndex":["null","number"],"actionType":["string"],"repeatOnRefire":["boolean"],"sortOrder":["number"]}), post__api_scenarios_id_actions_3);
 
 // PUT /api/scenarios/:id/actions/:actionId — 中身と並び順を変える
 scenarios.put('/api/scenarios/:id/actions/:actionId', requireDeliveryAccess('scenarios'), requireScenarioEditBoundary, inputJsonBoundary({"hook":["string"],"stepId":["null","string"],"choiceIndex":["null","number"],"actionType":["string"],"repeatOnRefire":["boolean"],"sortOrder":["number"]}), put__api_scenarios_id_actions_actionId_4);

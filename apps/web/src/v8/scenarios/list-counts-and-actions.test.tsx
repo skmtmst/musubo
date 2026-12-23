@@ -60,11 +60,6 @@ const reorder = vi.hoisted(() => vi.fn())
 const undo = vi.hoisted(() => ({ hold: false, queue: [] as Array<{ commit: () => unknown }> }))
 const duplicate = vi.hoisted(() => vi.fn())
 
-vi.mock('@/components/scenarios/duplicate-scenario', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/components/scenarios/duplicate-scenario')>(),
-  duplicateScenario: duplicate,
-}))
-
 /* 取り消しの5秒を待たずに送る。失敗したら画面を戻し、画面が渡した文で知らせる（本物と同じ順）。 */
 vi.mock('@/lib/undoable', async (importOriginal: () => Promise<typeof import('@/lib/undoable')>) => {
   const actual = await importOriginal()
@@ -124,7 +119,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
     ...actual,
     api: {
       ...api,
-      scenarios: { ...api.scenarios, confirmation: vi.fn(async () => ({ success: true, data: { contentRevision: 7, activeCount: 0, rowIdSum: 0, rowIdSquareSum: 0, totalCount: 0, totalRowIdSum: 0, totalRowIdSquareSum: 0, referrers: [] } })), listPage, update, bulkStop, create, delete: remove, moveReferrers: vi.fn(async () => ({ success: true, data: { items: [] } })), reorder },
+      scenarios: { ...api.scenarios, confirmation: vi.fn(async () => ({ success: true, data: { contentRevision: 7, activeCount: 0, rowIdSum: 0, rowIdSquareSum: 0, totalCount: 0, totalRowIdSum: 0, totalRowIdSquareSum: 0, referrers: [] } })), listPage, duplicate, update, bulkStop, create, delete: remove, moveReferrers: vi.fn(async () => ({ success: true, data: { items: [] } })), reorder },
       folders: { ...api.folders, list: folderList, update: folderUpdate },
       listStats: { get: statsGet },
     },
@@ -132,6 +127,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
 })
 
 import ScenariosListV8 from './list'
+import { ApiError } from '@/lib/api/transport/errors'
 import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 
@@ -186,7 +182,7 @@ beforeEach(() => {
   update.mockResolvedValue({ success: true, data: {} })
   bulkStop.mockReset().mockResolvedValue({ success: true, data: { stopped: 1 } })
   folderUpdate.mockResolvedValue({ success: true, data: {} })
-  duplicate.mockResolvedValue('duplicate-result')
+  duplicate.mockResolvedValue({ success: true, data: { id: 'duplicate-result' } })
 })
 
 afterEach(() => {
@@ -690,28 +686,33 @@ describe('保持した書込操作の実行直前の判定', () => {
     await undo.queue[1].commit()
     expect(reorder).toHaveBeenCalledTimes(1)
   })
-  test.each([
-    [true, '「アクション」を写せなかったため、複製を取り消しました。対応マークが見つかりません。'],
-    [false, '複製が「アクション」で止まりました。作成済みのコピーを一覧で確認してください。'],
-  ])('複製が途中で止まったら、コピーを取り消せたか（%s）で知らせを分ける', async (discarded, message) => {
-    const { DuplicateAborted } = await import('@/components/scenarios/duplicate-scenario')
-    duplicate.mockRejectedValueOnce(new DuplicateAborted('copy-1', 'アクション', new Error('対応マークが見つかりません。'), discarded))
-    await mount()
+  const pressDuplicate = () => {
     fireEvent.click(screen.getByRole('button', { name: 'シナリオ「新規登録7日間フォロー」の操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '複製する', exact: true }))
-    expect(await screen.findByText(message)).toBeTruthy()
+  }
+  test('複製は元のシナリオと名前だけを1回送り、断られた理由をそのまま知らせる', async () => {
+    duplicate.mockRejectedValueOnce(new ApiError(422, '対応マークが見つかりません。'))
+    await mount(); pressDuplicate()
+    expect(await screen.findByText('対応マークが見つかりません。')).toBeTruthy()
+    expect(duplicate).toHaveBeenCalledExactlyOnceWith('s-filed', '新規登録7日間フォローのコピー', expect.stringMatching(/^[0-9a-f-]{36}$/))
+    expect(create).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled()
   })
-  test('複製の共通手順へ最新判定を渡し、切替後にコピーを勝手に再開しない', async () => {
-    const response = pending<string>(); duplicate.mockReturnValueOnce(response.promise)
-    await mount()
-    fireEvent.click(screen.getByRole('button', { name: 'シナリオ「新規登録7日間フォロー」の操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '複製する', exact: true }))
+  test('複製の返事が届かなければ一覧を読み直して知らせ、消さず、押し直しは同じ鍵で送る', async () => {
+    duplicate.mockRejectedValueOnce(new Error('offline'))
+    await mount(); const reads = listPage.mock.calls.length; pressDuplicate()
+    expect(await screen.findByText('「新規登録7日間フォローのコピー」を作れたか確認できませんでした。一覧を確かめて、無ければもう一度複製してください。')).toBeTruthy()
+    expect(listPage.mock.calls.length).toBeGreaterThan(reads)
+    expect(duplicate).toHaveBeenCalledTimes(1); expect(remove).not.toHaveBeenCalled()
+    pressDuplicate()
+    expect(await screen.findByText('複製しました')).toBeTruthy()
+    expect(duplicate.mock.calls[1]).toEqual(duplicate.mock.calls[0])
+  })
+  test('複製の応答中に権限が変わったら、成功と言わずに一覧で確かめてもらう', async () => {
+    const response = pending<unknown>(); duplicate.mockReturnValueOnce(response.promise)
+    await mount(); pressDuplicate()
     await waitFor(() => expect(duplicate).toHaveBeenCalledTimes(1))
-    const allowed = duplicate.mock.calls[0][2] as () => boolean
-    expect(allowed).toBeTypeOf('function'); expect(allowed()).toBe(true)
-    act(proxyRead); expect(allowed()).toBe(false)
-    act(() => forgetSessionSnapshot()); expect(allowed()).toBe(false)
-    await act(async () => response.resolve('saved-copy'))
+    act(proxyRead)
+    await act(async () => response.resolve({ success: true, data: { id: 'saved-copy' } }))
     expect(await screen.findByText('本人・権限が変わったため処理を止めました。作成済みのコピーを一覧で確認してください。')).toBeTruthy()
     expect(duplicate).toHaveBeenCalledTimes(1)
     expect(screen.queryByText('複製しました')).toBeNull()
@@ -756,15 +757,12 @@ describe('保持した書込操作の実行直前の判定', () => {
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(1))
     expect(remove).toHaveBeenCalledWith('s-filed', { contentRevision: 7, activeCount: 0, rowIdSum: 0, rowIdSquareSum: 0, totalCount: 0, totalRowIdSum: 0, totalRowIdSquareSum: 0, referrers: [] })
   })
-  test('複製の待機中に画面を離れたら保持した許可も失効する', async () => {
-    const response = pending<string>(); duplicate.mockReturnValueOnce(response.promise)
-    const view = await mount()
-    fireEvent.click(screen.getByRole('button', { name: 'シナリオ「新規登録7日間フォロー」の操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '複製する', exact: true }))
+  test('複製の待機中に画面を離れたら、終わっても知らせない', async () => {
+    const response = pending<unknown>(); duplicate.mockReturnValueOnce(response.promise)
+    const view = await mount(); pressDuplicate()
     await waitFor(() => expect(duplicate).toHaveBeenCalledTimes(1))
-    const allowed = duplicate.mock.calls[0][2] as () => boolean
-    expect(allowed()).toBe(true); view.unmount(); expect(allowed()).toBe(false)
-    await act(async () => response.resolve('saved-copy'))
+    view.unmount(); render(<ToastHost />)
+    await act(async () => response.resolve({ success: true, data: { id: 'saved-copy' } }))
     expect(screen.queryByText('複製しました')).toBeNull()
   })
 
