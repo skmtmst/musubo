@@ -579,7 +579,7 @@ jobs:
 
       # 管理画面のビルド・サーバーを使わない故障対照だけを速い必須へ置く。
       - name: Additional fast V8 standalone guards
-        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/coupon-preview.test.mjs apps/web/scripts/v8-guard/date-group.test.mjs apps/web/scripts/v8-guard/floating-surface.test.mjs apps/web/scripts/v8-guard/insert-token-fit.test.mjs apps/web/scripts/v8-guard/list-row-tag-first.test.mjs apps/web/scripts/v8-guard/saved-search-label.test.mjs apps/web/scripts/v8-guard/screen-ready.test.mjs apps/web/scripts/v8-guard/presentation-ready.test.mjs apps/web/scripts/v8-guard/short-text.test.mjs apps/web/scripts/v8-guard/table-control-sizing.test.mjs apps/web/scripts/v8-guard/verification-list.test.mjs
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/coupon-preview.test.mjs apps/web/scripts/v8-guard/date-group.test.mjs apps/web/scripts/v8-guard/floating-surface.test.mjs apps/web/scripts/v8-guard/insert-token-fit.test.mjs apps/web/scripts/v8-guard/list-row-tag-first.test.mjs apps/web/scripts/v8-guard/list-lead-start.test.mjs apps/web/scripts/v8-guard/saved-search-label.test.mjs apps/web/scripts/v8-guard/screen-ready.test.mjs apps/web/scripts/v8-guard/presentation-ready.test.mjs apps/web/scripts/v8-guard/short-text.test.mjs apps/web/scripts/v8-guard/table-control-sizing.test.mjs apps/web/scripts/v8-guard/verification-list.test.mjs
 
   mcp-checks:
     name: MCP contract tests, typecheck and build
