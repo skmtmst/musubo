@@ -109,11 +109,11 @@
   .cardMeta:has([data-booking-guests]) > [data-booking-source], .cardMeta [data-booking-warning-text] { display: none; }
   :root [data-placement='timeline'] .cardMeta svg[data-booking-warning-mark] { display: block; width: var(--space-16); height: var(--space-16); flex: none; }
 }
-/* お客さまの名前を先に残す。時刻は開始だけを2段目へ移す（終わりは箱の長さ、状態は枠の線と説明で分かる）。 */
-@container booking-card (max-width: 10rem) {
+/* お客さまの名前を先に残す。時刻は開始だけを2段目へ移す（終わりは箱の長さ、状態は枠の線と説明で分かる）。90分の帯（最小の表示幅で内側159px）は名前と札がどちらも入るので、畳まない。 */
+@container booking-card (max-width: 9.75rem) {
   .cardHeading:has(+ .cardDetails > [data-booking-start]) > .time { display: none; }
   .cardDetails > [data-booking-start] { display: block; }
-  .cardDetails > [data-booking-start] ~ .detail { display: none; }
+  .cardDetails:has(> [data-booking-start]) > .detail { display: none; }
   .cardDetails > [data-booking-start] ~ .cardMeta { max-width: 100%; }
   .cardDetails > [data-booking-start] ~ .cardMeta:has([data-booking-guests]) > .label { display: none; }
 }
