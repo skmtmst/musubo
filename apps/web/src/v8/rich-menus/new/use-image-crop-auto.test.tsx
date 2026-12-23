@@ -49,7 +49,7 @@ it('形を変えると、画像のあるタブを全部その形で決め直す'
   expect(commits.every((item) => item.body.startsWith('2500x843:'))).toBe(true)
 })
 
-it('画像を作っている途中で消したら、作りかけの画像を枠へ入れない', async () => {
+it('画像を作っている途中で枠から除くと、作りかけの画像を枠へ入れない', async () => {
   const { hook, commits } = mount()
   images.hold = true
   let pending!: Promise<void>
