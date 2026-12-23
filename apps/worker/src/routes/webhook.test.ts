@@ -38,6 +38,7 @@ vi.mock('@line-crm/db', () => ({
   recordFriendAddEvent: vi.fn().mockResolvedValue('friend-add-event-1'),
   captureFriendAddEventAttribution: vi.fn().mockResolvedValue(null),
   markFriendAddEventRouting: vi.fn().mockResolvedValue(undefined),
+  getFollowSendStop: vi.fn().mockResolvedValue({ stop: null, finished: false, sentCount: 0 }),
   claimFriendAddSendRight: vi.fn().mockResolvedValue({ held: true, generation: 1, previousDispatchUnknown: false }),
   touchFriendAddSendClaim: vi.fn().mockResolvedValue(true),
   releaseFriendAddSendRight: vi.fn().mockResolvedValue(undefined),
