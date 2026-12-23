@@ -81,6 +81,19 @@ it('アカウント切り替え後は古い処理で次の行を動かさず、�
   expect(net.toast).toHaveBeenCalledExactlyOnceWith('1件は終わりました。残り1件はしていません。一覧を読み直します。', { tone: 'info' })
 })
 
+it('まとめ移動の途中で店を替えて元の店へ戻っても、残りの行は動かさない', async () => {
+  let finish!: () => void
+  net.move.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByLabelText('このページを全部選ぶ'))
+  fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す' }))
+  fireEvent.click(screen.getByText('分類へ確定'))
+  view.rerender(<Harness accountId="b" />)
+  view.rerender(<Harness accountId="a" />)
+  await act(async () => { finish() })
+  expect(net.move).toHaveBeenCalledTimes(1)
+})
+
 it('閲覧のみでは選択の操作を描かず、行からの移動も送らない', () => {
   render(<Harness canEdit={false} />)
   expect(screen.queryAllByRole('checkbox')).toHaveLength(0)

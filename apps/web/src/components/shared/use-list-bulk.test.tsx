@@ -264,6 +264,21 @@ describe('独立レビューの再現と、対象・世代の守り', () => {
     expect(onChanged).not.toHaveBeenCalled()
   })
 
+  it('影響の取得と更新の間に店を替えて元の店へ戻っても、次の更新を始めない', async () => {
+    const impact = deferred()
+    const update = vi.fn(async () => {})
+    const actions: ListBulkAction<Row>[] = [{ key: 'stop', button: '停止', label: '停止する', run: async (row, context) => { if (row.id === 'b') await impact.promise; context.ensureCurrent(); await update(row) } }]
+    const view = render(<Fixture actions={actions} />)
+    pick('来店アンケート'); pick('資料請求')
+    fireEvent.click(screen.getByRole('button', { name: '停止' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '2件を停止する' })) })
+    expect(update).toHaveBeenCalledTimes(1)
+    view.rerender(<Fixture accountId="acc-2" actions={actions} />)
+    view.rerender(<Fixture accountId="acc" actions={actions} />)
+    await act(async () => { impact.resolve(); await impact.promise })
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
   it('同じ条件のまま読み直して、まだ送っていない行が一覧から消えたら、その行へは送らず「一覧にありません」と出す', async () => {
     const gate = deferred()
     const run = vi.fn(async (row: Row) => { if (row.id === 'a') await gate.promise })
