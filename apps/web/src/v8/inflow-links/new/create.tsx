@@ -165,7 +165,6 @@ function InflowCreate() {
   const [scenarios, setScenarios] = useState<Scenario[]>([])
   const [pools, setPools] = useState<TrafficPool[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
-  const [pruneNotice, setPruneNotice] = useState<string | null>(null)
   /* 発行が 409（見分けるための文字が使用中）で返り、同じ文字の発行済みリンクが見つかったときだけ立つ。 */
   const [conflict, setConflict] = useState<EntryRoute | null>(null)
   const [showCompare, setShowCompare] = useState(false)
@@ -209,18 +208,12 @@ function InflowCreate() {
     // 候補はアカウントごとに違う。切替後に古い候補のまま保存しないよう取り直す（入力は残す）。
   }, [selectedAccountId,candidatesRetry])
 
-  /* 新しい候補にない選択は解除し、解除したときだけ帯で知らせる。 */
-  useEffect(() => {
-    const tagIds = new Set(tags.map((tag) => tag.id))
-    const scenarioIds = new Set(scenarios.map((scenario) => scenario.id))
-    const templateIds = new Set(templates.map((template) => template.id))
-    let removed = 0
-    if (tagId && !tagIds.has(tagId)) { setTagId(''); removed += 1 }
-    if (scenarioId && !scenarioIds.has(scenarioId)) { setScenarioId(''); removed += 1 }
-    if (introTemplateId && !templateIds.has(introTemplateId)) { setIntroTemplateId(''); removed += 1 }
-    if (removed > 0) setPruneNotice(`選んでいた候補のうち${removed} 件は、今のアカウントにないため外しました。選び直してください。`)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tags, scenarios, templates])
+  /* 候補を最後まで読めて、今のアカウントに無いと分かった選択だけを数える。値は外さず、選び直すまで発行しない。 */
+  const candidatesKnown = !candidatesLoading && !candidatesError
+  const staleCount = candidatesKnown
+    ? [tagId && !tags.some((tag) => tag.id === tagId), scenarioId && !scenarios.some((scenario) => scenario.id === scenarioId), introTemplateId && !templates.some((template) => template.id === introTemplateId)].filter(Boolean).length
+    : 0
+  const staleReason = staleCount ? `選んでいた候補のうち${staleCount}件は、今のアカウントにありません。選び直してください。` : null
 
   const validRef = REF_PATTERN.test(refCode)
   const workerBase = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/, '')
@@ -296,7 +289,7 @@ function InflowCreate() {
 
   /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
   const publishOnce = async (refOverride?: string, autoRetry = 0): Promise<void> => {
-    if(candidatesError || candidatesLoading)return
+    if(candidatesError || candidatesLoading || staleReason)return
     if (refOverride === undefined && !validateFields()) return
     const ref = (refOverride ?? refCode).trim()
     if (!selectedAccountId) {
@@ -520,7 +513,7 @@ function InflowCreate() {
           {conflict ? (
             <Button variant="primary" onClick={() => setShowCompare(true)} disabled={saving}><ArrowLeftRight size={16} aria-hidden="true" />比べてから保存</Button>
           ) : (
-            <Button variant="primary" onClick={() => doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]), onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
+            <Button variant="primary" onClick={() => doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]) ?? staleReason, onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
               <Link2 size={16} aria-hidden="true" />発行して URL を受け取る
             </Button>
           )}
@@ -528,7 +521,7 @@ function InflowCreate() {
       )} dirty={false}
     >
       {candidatesError?<ListState kind="error" title="候補を読み込めませんでした" onRetry={()=>setCandidatesRetry(value=>value+1)}/>:null}
-      {pruneNotice ? <Notice tone="warn" message={pruneNotice} onClose={() => setPruneNotice(null)} /> : null}
+      {staleReason ? <Notice tone="warn" message={staleReason} /> : null}
       {saveError ? <Notice tone="danger" message={saveError} onClose={() => setSaveError(null)} /> : null}
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-where">
