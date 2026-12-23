@@ -3,7 +3,7 @@ import type { VisitStampCard,VisitStampCardInput,VisitStampWallet,VisitStampEntr
 type Response<T>={success:true;data:T};
 const path=(s:string)=>`/api/visit-stamps${s}`;
 const send=<T>(s:string,method:string,body:unknown)=>fetchApi<Response<T>>(path(s),{method,body:JSON.stringify(body)});
-/** 案A（紙のカードと同じ決まり）を読み書きできる画面だと伝える印。付けない呼び出しは案Aの権利を従来の残高として扱わない。 */
+/** 案A（紙のカードと同じ決まり）を読み書きできる画面だと伝える印。付けない呼び出しは案Aの権利を残高の決まりとして扱わない。 */
 export const VISIT_STAMP_CONTRACT={'X-Visit-Stamp-Contract':'milestone-v1'} as const;
 const milestoneSend=<T>(s:string,method:string,body:unknown)=>fetchApi<Response<T>>(path(s),{method,body:JSON.stringify(body),headers:VISIT_STAMP_CONTRACT});
 const milestoneGet=<T>(s:string)=>fetchApi<Response<T>>(path(s),{headers:VISIT_STAMP_CONTRACT});
@@ -20,8 +20,8 @@ export const visitStampsApi={
  cards:()=>fetchApi<Response<VisitStampCard[]>>(path('/cards')),
  create:(body:VisitStampCardInput)=>send<VisitStampCard>('/cards','POST',body),
  save:(id:string,body:VisitStampCardInput)=>send<VisitStampCard>(`/cards/${encodeURIComponent(id)}`,'PUT',body),
- wallet:(id:string,accountId:string,friendId:string)=>fetchApi<Response<{wallet:VisitStampWallet;entries:VisitStampEntry[]}>>(path(`/cards/${encodeURIComponent(id)}/wallet?${new URLSearchParams({accountId,friendId})}`)),
- grant:(id:string,body:{accountId:string;friendId:string;count:number;reason:string;requestId:string;source?:'manual'|'paper'})=>send<VisitStampWallet>(`/cards/${encodeURIComponent(id)}/grants`,'POST',body),
+ wallet:(id:string,accountId:string,friendId:string)=>milestoneGet<{wallet:VisitStampWallet;entries:VisitStampEntry[]}>(`/cards/${encodeURIComponent(id)}/wallet?${new URLSearchParams({accountId,friendId})}`),
+ grant:(id:string,body:{accountId:string;friendId:string;count:number;reason:string;requestId:string;source?:'manual'|'paper'})=>milestoneSend<VisitStampWallet>(`/cards/${encodeURIComponent(id)}/grants`,'POST',body),
  reverse:(id:string,reason:string)=>send<VisitStampWallet>(`/entries/${encodeURIComponent(id)}/reverse`,'POST',{reason}),
  current:(id:string,accountId:string,friendId:string)=>fetchApi<Response<import('@line-crm/shared').VisitStampCurrentTier>>(path(`/cards/${encodeURIComponent(id)}/current?${new URLSearchParams({accountId,friendId})}`)),
  revoke:(id:string,friendId:string,accountId:string,requestId:string)=>send<import('@line-crm/shared').VisitStampRevokeResult>(`/cards/${encodeURIComponent(id)}/wallets/${encodeURIComponent(friendId)}/revoke`,'POST',{accountId,requestId}),

@@ -53,6 +53,7 @@ import { storeStampCard } from './store-card'
 import { TierTabs, UpgradeAfterGoals, choosesNextTier, isTierCard, nextTierInput, tierChain } from './tiers'
 import { StampPlaces } from './stamp-places'
 import { CurrentCard } from './current-card'
+import { MilestoneCurrentCard } from './milestone-current-card'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
 import styles from './visit-stamps.module.css'
@@ -820,6 +821,14 @@ function VisitStampsScreen() {
           ) : null}
           {tab === 'history' ? (
             <HistoryColumns expanded={manualExpanded} onExpandedChange={setManualExpanded}>
+              <>
+              {/* 案Aのカードは、店で手入力で選んだ友だちの今のカードを記録の上に表で出す */}
+              {card?.rewardRule === 'milestone' && selectedAccountId && friendId ? (
+                <Card as="section" variant="form" className={styles.section} aria-label="今のカード">
+                  <SectionTitle help="店で手入力で選んだ友だちの今のカードです。特典を使ってもスタンプは減りません。失効は「…」から1枚ずつ選びます。">今のカード</SectionTitle>
+                  <MilestoneCurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={log?.total ?? 0} onRevoked={() => void loadLog()} />
+                </Card>
+              ) : null}
               {/* 押した・使った記録 */}
               <Card as="section" variant="form" className={styles.section} aria-label="押した・使った記録">
                 <SectionTitle
@@ -847,6 +856,7 @@ function VisitStampsScreen() {
                     range={{ total: log.total, first: logTotal ? (logPage - 1) * logPageSize + 1 : 0, last: Math.min(logPage * logPageSize, logTotal) }} />
                 ) : null}
               </Card>
+              </>
               {!canStamp ? (
                 <section className={styles.side} aria-label="店で手入力">
                   <h3 className={styles.sectionTitle}>店で手入力</h3>
@@ -861,7 +871,7 @@ function VisitStampsScreen() {
                     <SaveErrorField names={["friendId","friend_id"]} key={selectedFriend ? `f-${friendId}` : 'none'}><EntitySelect clearable size="full" key={selectedFriend ? `f-${friendId}` : 'none'} aria-label="友だちを探す" placeholder="名前で探す" value={friendId} onChange={(v) => { setFriendId(v) }} options={friendOptions}
                       disabled={!card} noun="友だち" /></SaveErrorField>
                   </div>
-                  {card && selectedAccountId && friendId ? <CurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={log?.total ?? 0} onRevoked={() => void loadLog()} /> : null}
+                  {card && card.rewardRule !== 'milestone' && selectedAccountId && friendId ? <CurrentCard cardId={card.id} accountId={selectedAccountId} friendId={friendId} friendName={selectedFriend ? friendNames(selectedFriend).name : '友だち'} canManage={canManage} reloadKey={log?.total ?? 0} onRevoked={() => void loadLog()} /> : null}
                   {stampable ? (
                     <>
                       <div className={styles.field}>
