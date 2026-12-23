@@ -226,11 +226,6 @@
 /* 入力不足の1行は操作の並びと分け、横に押し込まない。 */
 .footer > :global([role='status']) { order: 1; }
 
-/* 確認へ進もうとして選んでいない群は、札の枠を赤にする。 */
-.chips[data-invalid] .chip:not([aria-checked='true']) {
-  outline-color: var(--color-danger);
-}
-
 .nextNote {
   margin: 0;
   color: var(--color-ink-secondary);

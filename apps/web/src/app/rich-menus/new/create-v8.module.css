@@ -725,14 +725,6 @@
   font-size: var(--tpl-rm-crop-hint);
 }
 
-/* 引き伸ばしすぎて使えない時の理由。説明の文と同じ大きさで、色だけ失敗の色。 */
-.cropSideProblem {
-  margin: 0;
-  color: var(--color-danger);
-  font-size: var(--tpl-rm-crop-text);
-  line-height: 1.6;
-}
-
 /* ［この範囲で使う］［選び直す］：同じ幅・同じ高さで横に並べる。 */
 .cropButtons {
   display: grid;

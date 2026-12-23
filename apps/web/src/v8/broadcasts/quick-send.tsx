@@ -477,7 +477,7 @@ export default function QuickSendV8({
         </MessageBody></SaveErrorField></Field>
 
 <p className={styles.label} id="quick-send-v8-target">送る相手</p>
-<div className={styles.chips} role="radiogroup" aria-labelledby="quick-send-v8-target" data-invalid={showMissing && target === 'unselected' ? '' : undefined}>
+<Field errorFrame error={showMissing && target === 'unselected' ? '送る相手を選んでください。' : undefined}><div className={styles.chips} role="radiogroup" aria-labelledby="quick-send-v8-target">
           {([['all', '友だち全員'], ['tag', 'タグで絞る']] as const).map(([value, label]) => (
             <QuickSendChoice key={value} lockedReason={editReason} type="button" role="radio" disabled={busy || pending || !access.create} aria-checked={target === value} className={styles.chip} onClick={() => { if (canUseQuickSendNow('create')) setTarget(value) }}>
               {label}
@@ -488,9 +488,9 @@ export default function QuickSendV8({
               <SaveErrorField names={["tagId"]}><EntityKindField kind="tag" label="タグ" disabled={busy || pending || !access.create} value={tagId} onChange={changeInput(setTagId)} options={tags} /></SaveErrorField>
             </div>
           ) : null}
-        </div>
+        </div></Field>
 <p className={styles.label} id="quick-send-v8-when">いつ</p>
-<div className={styles.chips} role="radiogroup" aria-labelledby="quick-send-v8-when" data-invalid={showMissing && when === 'unselected' ? '' : undefined}>
+<Field errorFrame error={showMissing && when === 'unselected' ? '送る時間を選んでください。' : undefined}><div className={styles.chips} role="radiogroup" aria-labelledby="quick-send-v8-when">
           {([['now', '今すぐ'], ['scheduled', '日時を決める']] as const).map(([value, label]) => (
             <QuickSendChoice key={value} lockedReason={editReason} type="button" role="radio" disabled={busy || pending || !access.create} aria-checked={when === value} className={styles.chip} onClick={() => { if (canUseQuickSendNow('create')) setWhen(value) }}>
               {label}
@@ -501,7 +501,7 @@ export default function QuickSendV8({
               <SaveErrorField names={["scheduledValue","scheduled_value"]}><DateTimeField disabled={busy || pending || !access.create} value={scheduledValue} onChange={changeInput(setScheduledValue)} aria-label="送る日時" /></SaveErrorField>
             </div>
           ) : null}
-        </div>
+        </div></Field>
 <div className={styles.estimateBox}>
           <div className={styles.estimate} aria-live="polite">
             <Users size={16} aria-hidden="true" className={styles.estimateIcon} />
