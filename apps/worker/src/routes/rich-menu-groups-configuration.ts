@@ -13,7 +13,8 @@ import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { validateRichMenuImage } from '../lib/image-validator.js';
-import { buildSegmentWhere, parseCondition } from '../services/segment-query.js';
+import { buildPublicSegmentQuery, buildSegmentWhere, parseCondition } from '../services/segment-query.js';
+import { findEmptyMemberTierIssue, validateConditionReferences } from '../services/segment-condition-owner.js';
 import { type SegmentCondition } from '@line-crm/shared';
 import { countPreviewRules, PREVIEW_MAX_RULES, serializeGroupWithPages, parseCreateBody, isJsonRecord, parsePatchBody } from './rich-menu-groups-definition.js';
 import type { Context } from 'hono';
@@ -66,6 +67,32 @@ export const post__api_rich_menu_groups_groupId_preview_targets_2 = async (c: Co
   }
   if (condition && countPreviewRules(condition, 1) > PREVIEW_MAX_RULES) {
     return inputError(c, { success: false, error: '条件が複雑すぎます。条件を減らしてください' }, 400, ["conditions"]);
+  }
+  if (supplied !== undefined && condition) {
+    const emptyTier = findEmptyMemberTierIssue(condition);
+    if (emptyTier) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: emptyTier.error, reason: emptyTier.reason, kind: emptyTier.kind },
+        422,
+        ["conditions"],
+      );
+    }
+    const refCheck = await validateConditionReferences(
+      c.env.DB,
+      group.account_id,
+      condition,
+      undefined,
+      { existingConditions: [parseCondition(group.targeting_condition)] },
+    );
+    if (!refCheck.ok) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+        422,
+        ["conditions"],
+      );
+    }
   }
 
   try {
@@ -214,6 +241,27 @@ export const post__api_rich_menu_groups_groupId_schedule_4 = async (c: Context<E
         return inputError(c, { success: false, error: 'restoreGroupId must be a published menu in the same account' }, 400, ["restoreGroupId"]);
       }
     }
+    if (group.targeting_enabled === 1 && group.targeting_condition) {
+      const cond = parseCondition(group.targeting_condition);
+      if (!cond) {
+        return inputError(c, { success: false, error: '出し分けの条件を読めません。見直してください。' }, 422, ["targetingCondition"]);
+      }
+      const refCheck = await validateConditionReferences(
+        c.env.DB,
+        group.account_id,
+        cond,
+        undefined,
+        { existingConditions: [cond] },
+      );
+      if (!refCheck.ok) {
+        return inputError(
+          c,
+          { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+          422,
+          ["targetingCondition"],
+        );
+      }
+    }
 
     // 同時2要求でも片方だけ作るため atomic にINSERTし、同key異内容は成功扱いにしない。
     const { createRichMenuScheduleAtomic } = await import('@line-crm/db');
@@ -314,6 +362,40 @@ export const post__api_rich_menu_groups_8 = async (c: Context<Env, "/api/rich-me
   if (!parsed.ok) return inputError(c, { success: false, error: parsed.error, field: parsed.field }, 400);
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [parsed.value.accountId])) {
     return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
+  }
+  if (parsed.value.targetingCondition) {
+    const cond = parseCondition(parsed.value.targetingCondition);
+    if (!cond) {
+      return inputError(c, { success: false, error: '出し分けの条件を読めません。見直してください。' }, 422, ["targetingCondition"]);
+    }
+    const emptyTier = findEmptyMemberTierIssue(cond);
+    if (emptyTier) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: emptyTier.error, reason: emptyTier.reason, kind: emptyTier.kind },
+        422,
+        ["targetingCondition"],
+      );
+    }
+    try {
+      buildPublicSegmentQuery(cond);
+    } catch (err) {
+      return inputError(
+        c,
+        { success: false, error: err instanceof Error ? err.message : '出し分けの条件を読めません。' },
+        400,
+        ["targetingCondition"],
+      );
+    }
+    const refCheck = await validateConditionReferences(c.env.DB, parsed.value.accountId, cond);
+    if (!refCheck.ok) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+        422,
+        ["targetingCondition"],
+      );
+    }
   }
   const created = await createRichMenuGroup(c.env.DB, parsed.value);
   // 登録メディアを選んで作った場合、既定ページの画像としてここで登録する。
@@ -426,6 +508,48 @@ export const patch__api_rich_menu_groups_groupId_9 = async (c: Context<Env, "/ap
         success: false,
         error: '「条件で出し分ける」を使うには、出し分けの条件が必要です。条件を設定するか、「条件で出し分ける」をオフにしてください。',
       }, 400, ["targetingCondition"]);
+  }
+  const conditionToValidate = parsed.value.meta.targetingCondition
+    ?? (parsed.value.meta.targetingEnabled === true && existing.targeting_enabled !== 1 ? existing.targeting_condition : null);
+  if (conditionToValidate) {
+    const cond = parseCondition(conditionToValidate);
+    if (!cond) {
+      return inputError(c, { success: false, error: '出し分けの条件を読めません。見直してください。' }, 422, ["targetingCondition"]);
+    }
+    const emptyTier = findEmptyMemberTierIssue(cond);
+    if (emptyTier) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: emptyTier.error, reason: emptyTier.reason, kind: emptyTier.kind },
+        422,
+        ["targetingCondition"],
+      );
+    }
+    try {
+      buildPublicSegmentQuery(cond);
+    } catch (err) {
+      return inputError(
+        c,
+        { success: false, error: err instanceof Error ? err.message : '出し分けの条件を読めません。' },
+        400,
+        ["targetingCondition"],
+      );
+    }
+    const refCheck = await validateConditionReferences(
+      c.env.DB,
+      existing.account_id,
+      cond,
+      undefined,
+      { existingConditions: [parseCondition(existing.targeting_condition)] },
+    );
+    if (!refCheck.ok) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+        422,
+        ["targetingCondition"],
+      );
+    }
   }
 
   //  公開中の定義(LINEに出ている形)は直接上書きしない。ページ構成・

@@ -9,6 +9,8 @@ import { LineClient } from '@line-crm/line-sdk';
 import { processQueuedBroadcasts } from '../features/broadcasts/broadcast/index.js';
 import { parseBroadcastDeliveryLimit, type SegmentCondition } from '@line-crm/shared';
 import { assertAnalyticsAudiencesUsable, BroadcastAudienceError } from '../services/segment-audience-guard.js';
+import { findEmptyMemberTierIssue, validateConditionReferences, type ValidateConditionOptions } from '../services/segment-condition-owner.js';
+import { inputError } from '../lib/input-errors.js';
 import type { Env } from '../worker-env.js';
 import { hasStaffPermission } from '../middleware/role-guard.js';
 import { getUnsupportedBroadcastVariables } from '../services/render-message.js';
@@ -162,6 +164,51 @@ export function validateMessageOptions(value: unknown): string | null {
     }
   }
   return null;
+}
+
+export function rejectIfEmptyMemberTier(
+  c: Context<Env>,
+  conditions: SegmentCondition | null,
+  fields: string[] = ['segmentConditions'],
+): Response | null {
+  const issue = findEmptyMemberTierIssue(conditions);
+  if (!issue) return null;
+  return inputError(
+    c,
+    {
+      success: false,
+      code: 'CONDITION_REFERENCE_INVALID',
+      error: issue.error,
+      reason: issue.reason,
+      kind: issue.kind,
+    },
+    422,
+    fields,
+  );
+}
+
+export async function rejectIfConditionInvalid(
+  c: Context<Env>,
+  conditions: SegmentCondition | null,
+  accountId: string | null,
+  fields: string[] = ['segmentConditions'],
+  options?: ValidateConditionOptions,
+): Promise<Response | null> {
+  if (!conditions) return null;
+  const checked = await validateConditionReferences(c.env.DB, accountId, conditions, undefined, options);
+  if (checked.ok) return null;
+  return inputError(
+    c,
+    {
+      success: false,
+      code: 'CONDITION_REFERENCE_INVALID',
+      error: checked.error,
+      reason: checked.reason,
+      kind: checked.kind,
+    },
+    422,
+    fields,
+  );
 }
 
 export /*
