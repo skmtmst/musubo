@@ -71,7 +71,7 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
   const waiting = cards.reduce((sum, card) => sum + todayCheckBadgeCount(card), 0)
   return (
     <Card layout="vertical" className={narrow ? `${styles.sideCard} ${rail.rail}` : styles.sideCard} data-today-rail={narrow || undefined} contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby={titleId} data-today-check>
-      <div ref={headRef} className={narrow ? `${styles.todayHeader} ${rail.head}` : styles.todayHeader}>
+      <div ref={headRef} className={narrow ? rail.head : styles.todayHeader}>
         <h3 id={titleId} className={styles.todayTitle}>今日の確認</h3>
         {folded && !narrow ? cards.map(card => {
           const badge = todayCheckBadgeText(card)
