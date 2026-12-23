@@ -159,9 +159,12 @@ export function SupportStatusBadge({
   status,
   ...props
 }: Omit<HTMLAttributes<HTMLSpanElement>, 'children'> & { status: SupportStatus }) {
+  const normalized: SupportStatus = Object.prototype.hasOwnProperty.call(SUPPORT_STATUS_LABELS, status)
+    ? status
+    : 'resolved'
   return (
-    <StatusBadge tone={SUPPORT_STATUS_TONES[status]} {...props}>
-      {SUPPORT_STATUS_LABELS[status]}
+    <StatusBadge tone={SUPPORT_STATUS_TONES[normalized]} {...props}>
+      {SUPPORT_STATUS_LABELS[normalized]}
     </StatusBadge>
   )
 }
