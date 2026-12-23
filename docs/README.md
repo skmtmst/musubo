@@ -1,3 +1,4 @@
+- [まとめて操作を途中で止めた時の動きの修正履歴](release-log/unreleased/673-kenta-bulk-aba.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/673-kenta-unfollow-replay-1223.md)
 - [使用中の画像を消さない削除の守りの修正履歴](release-log/unreleased/673-kenta-media-delete-guard.md)
