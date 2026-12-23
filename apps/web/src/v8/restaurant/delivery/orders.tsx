@@ -22,7 +22,7 @@ import Pagination from '@/components/shared/pagination'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { RowMenu } from '@/components/shared/row-actions'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
-import { ActionCell, DataTable, TableHeadRow, TableStateRow, Td, Th, Tr } from '@/components/shared/table'
+import { ActionCell, DataTable, StatusCell, TableHeadRow, TableStateRow, Td, Th, Tr } from '@/components/shared/table'
 import { Tabs, type TabItem } from '@/components/shared/tabs'
 import TruncatedText from '@/components/shared/truncated-text'
 import {
@@ -281,6 +281,7 @@ function OrderRow({
   checked,
   selectable,
   selectionDisabledReason,
+  showOrderStatus,
   onToggleSelect,
   onOpen,
   onAccept,
@@ -300,6 +301,8 @@ function OrderRow({
   selectable: boolean
   /** 店舗の照合ずれなどで選択操作を止めている理由。 */
   selectionDisabledReason?: string
+  /** 確認待ち・送信中の印の下に、注文の段階を出すか。 */
+  showOrderStatus: boolean
   onToggleSelect: (id: string, checked: boolean) => void
   onOpen: (id: string) => void
   onAccept: (order: DeliveryOrderSummary) => void
@@ -362,13 +365,18 @@ function OrderRow({
           <UrgencyMark urgency={order.urgency} />
         </span>
       </Td>
-      <Td>
-        {pending ? <PendingResultMark pending={pending} /> : (
+      {/* 確認待ち・送信中の間も、注文がいまどの段階かを2行目に残す（印だけだと新着か調理中か分からない）。「新着」のタブは全部が新着なので出さない。 */}
+      {pending ? (
+        <StatusCell primary={<PendingResultMark pending={pending} />}>
+          {showOrderStatus ? <span className={styles.muted}>{order.statusLabel || DASH}</span> : null}
+        </StatusCell>
+      ) : (
+        <Td>
           <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
             {order.statusLabel || DASH}
           </StatusBadge>
-        )}
-      </Td>
+        </Td>
+      )}
       <ActionCell>
         <span className={styles.rowActions}>
           {/* 確認待ちの間は、もう一度送る操作を出さない。詳細を開く入口だけにし、送信中は結果をまだ記録できないので言葉も分ける。 */}
@@ -676,6 +684,7 @@ export default function OrdersBoard({
               checked={selectedSet.has(order.id)}
               selectable={canManage && isBulkAcceptOrder(order)}
               selectionDisabledReason={selectionDisabledReason}
+              showOrderStatus={data.tab !== 'new'}
               onToggleSelect={onToggleSelect}
               onOpen={onOpenOrder}
               onAccept={onAccept}

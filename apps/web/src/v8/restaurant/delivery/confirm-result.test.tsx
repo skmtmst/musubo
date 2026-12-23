@@ -322,6 +322,44 @@ describe('確認待ちの注文', () => {
     expect(await screen.findByRole('dialog', { name: /注文の詳細/ })).toBeTruthy()
   })
 
+  it('「すべて」では印の下に注文の段階を出し、「新着」では繰り返さない', async () => {
+    const orders = [
+      orderWith('o1', 'DM-1001', PENDING),
+      makeOrder('o3', 'DM-1003', { status: 'cooking', statusLabel: '調理中', pendingResult: { ...PENDING, id: 'p3', action: 'ready', state: 'in_progress' } }),
+    ]
+    const rowText = (number: string) => screen.getByRole('button', { name: `注文${number}の詳細` }).closest('tr')?.textContent
+    fixture.orders.mockResolvedValue({ ...makeOrdersData(orders), tab: 'all' })
+    window.history.replaceState(null, '', '/restaurant-test/delivery?tab=all')
+    const view = render(<DeliveryPage />)
+    await screen.findByText('確認待ち')
+    expect(rowText('DM-1001')).toContain('確認待ち新着')
+    expect(rowText('DM-1003')).toContain('送信中調理中')
+    view.unmount()
+    fixture.orders.mockResolvedValue(makeOrdersData([orders[0]]))
+    window.history.replaceState(null, '', '/restaurant-test/delivery?tab=new')
+    render(<DeliveryPage />)
+    await screen.findByText('確認待ち')
+    expect(rowText('DM-1001')).not.toContain('新着')
+  })
+
+  it('Uber Eats の注文も、サーバーの印の id で結果を記録できる', async () => {
+    const uberPending: DeliveryPendingResult = { ...PENDING, id: 'uber-order-mutation:v2:o1:1:uber-store:1' }
+    const uber = makeOrder('o1', 'UB-1001', { service: 'ubereats', serviceLabel: 'Uber Eats', pendingResult: uberPending })
+    const base = makeOrderDetail(uber)
+    fixture.orders.mockResolvedValue(makeOrdersData([uber]))
+    fixture.order.mockResolvedValue({ ...base, order: { ...base.order, pendingResult: uberPending } })
+    render(<DeliveryPage />)
+    expect((await screen.findByLabelText('注文UB-1001を選ぶ') as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '注文UB-1001の結果を確かめる' }))
+    fireEvent.click(await screen.findByRole('button', { name: '結果を記録する' }))
+    const record = await screen.findByRole('dialog', { name: '配達サービスで確かめた結果を記録' })
+    expect(within(record).getByText(/Uber Eatsの画面で注文の状態を見てから/)).toBeTruthy()
+    pick(record, /^通っていた/)
+    save(record)
+    expect(await screen.findByText(/「調理中」に進めました/)).toBeTruthy()
+    expect(confirmResult).toHaveBeenCalledWith('account-1', 'o1', { expectedVersion: 1, expectedPendingId: uberPending.id, outcome: 'applied' })
+  })
+
   it('詳細には送り直す操作を出さず、選ばずに記録すると理由を出して送らない', async () => {
     const { record } = await openRecord()
     expect(screen.queryByRole('button', { name: '受け付ける' })).toBeNull()
