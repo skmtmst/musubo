@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 
@@ -26,6 +26,7 @@ it('友だち追加URLを発行できたら完了を知らせる', async () => {
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false))
   await act(async () => { fireEvent.click(save) })
   expect(await screen.findByText('友だち追加URLを発行しました。')).toBeTruthy()
+  fireEvent.click(within(screen.getByRole('dialog', { name: '見本 の QR コード' })).getByRole('button', { name: '閉じる' }))
   expect(fixture.push).toHaveBeenCalledWith('/inflow-links?highlight=sample-id')
 })
 

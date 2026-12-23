@@ -320,6 +320,16 @@ describe('V8 一斉配信の詳細', () => {
     expect(onConflictReload).toHaveBeenCalledTimes(1)
   })
 
+  it('送る相手を選んでいない下書きは、対象も送り方も全員と読ませない', async () => {
+    await render(<BroadcastDetail {...detailProps({
+      broadcast: broadcast({ status: 'draft', displayStatus: 'draft', displayStatusLabel: '下書き', scheduledAt: null, targetType: 'tag', targetTagId: null, draftPayload: { draftTargetMode: 'unselected', draftSendChoice: 'unselected' } }),
+      audienceLabel: '送る相手は未選択',
+    })} />)
+    expect(host.textContent).toContain('送る相手は未選択')
+    expect(host.textContent).toContain('送る相手を選んでから決まります')
+    expect(host.textContent).not.toContain('全員')
+  })
+
   it('承認を頼まれた人は空の理由で押すと欄を知らされ、理由を入れてから差し戻せる（pNiUk）', async () => {
     const state: BroadcastApprovalState = {
       approval: {

@@ -1,6 +1,7 @@
 'use client'
 
 import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import { Loader } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import styles from '../../../app/rich-menus/new/create-v8.module.css'
@@ -109,9 +110,10 @@ export function ImageCropPanel({ crop, dims, guides, label, disabled }: {
           この大きさで保存します
         </p>
         <p className={styles.cropSideHint}>白い線がボタンの区切りです</p>
+        {crop.stretchProblem ? <Notice tone="danger" message={crop.stretchProblem} /> : null}
         <div className={styles.cropButtons}>
-          <Button type="button" variant="primary" fullWidth disabled={locked} onClick={() => void crop.use()}>この範囲で使う</Button>
-          <Button type="button" fullWidth disabled={locked} onClick={() => crop.repick(source.index)}>選び直す</Button>
+          <Button type="button" variant="primary" fullWidth disabled={locked || Boolean(crop.stretchProblem)} onClick={() => void crop.use()}>この範囲で使う</Button>
+          <Button type="button" fullWidth disabled={locked} onClick={() => crop.repick(source.index)}>{crop.stretchProblem ? '別の画像を選ぶ' : '選び直す'}</Button>
         </div>
       </div>
     </div>
