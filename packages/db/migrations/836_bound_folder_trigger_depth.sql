@@ -2,9 +2,12 @@
 -- each folders operation so both legacy mirrors and the rule-name update do
 -- not create separate nested programs around the same cycle.
 -- Keep the reverse legacy triggers: old friend-add endpoints still write there.
+-- New triggers are dropped first too, so the file can be applied again when only
+-- the migration record failed to save.
 DROP TRIGGER IF EXISTS folders_friend_add_rule_legacy_update;
 DROP TRIGGER IF EXISTS folders_mileage_reward_legacy_update;
 DROP TRIGGER IF EXISTS folders_friend_add_rename;
+DROP TRIGGER IF EXISTS folders_legacy_update;
 CREATE TRIGGER folders_legacy_update
 AFTER UPDATE OF id, kind, account_id, name, color, display_order, updated_at ON folders
 BEGIN
@@ -24,6 +27,7 @@ BEGIN
 DROP TRIGGER IF EXISTS folders_friend_add_rule_legacy_insert;
 DROP TRIGGER IF EXISTS folders_mileage_reward_legacy_insert;
 DROP TRIGGER IF EXISTS folder_child_insert;
+DROP TRIGGER IF EXISTS folders_legacy_insert;
 CREATE TRIGGER folders_legacy_insert
 AFTER INSERT ON folders
 BEGIN
@@ -42,6 +46,7 @@ BEGIN
 
 DROP TRIGGER IF EXISTS folders_friend_add_rule_legacy_delete;
 DROP TRIGGER IF EXISTS folders_mileage_reward_legacy_delete;
+DROP TRIGGER IF EXISTS folders_legacy_delete;
 CREATE TRIGGER folders_legacy_delete
 AFTER DELETE ON folders
 BEGIN
@@ -53,6 +58,7 @@ BEGIN
 -- If both columns change, the original id takes precedence as before.
 DROP TRIGGER IF EXISTS friend_add_rules_folder_name_update;
 DROP TRIGGER IF EXISTS friend_add_rules_folder_id_update;
+DROP TRIGGER IF EXISTS friend_add_rules_folder_sync_update;
 CREATE TRIGGER friend_add_rules_folder_sync_update
 AFTER UPDATE OF folder_name, folder_id ON friend_add_rules
 WHEN NEW.folder_name IS NOT OLD.folder_name OR NEW.folder_id IS NOT OLD.folder_id
