@@ -210,5 +210,6 @@
 /* スマホ幅では、日にち・今日と卓・検索と印刷の3段にそろえる。 */
 @container (max-width: 480px) {
   .boardWrap .dateBox { flex: 1 1 170px; inline-size: auto; min-inline-size: 0; }
-  .boardWrap .boardSearch { max-inline-size: none; }
+  .boardWrap .dateBox ~ button:nth-of-type(n) { flex: none; }
+  .boardWrap .boardSearch { max-inline-size: none; flex-basis: 180px; }
 }

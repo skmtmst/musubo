@@ -142,13 +142,17 @@ export function RestaurantTimeTableBoard({
   const hasCurrentRows = hasFreshRows || Boolean(previousRows)
   const dayRows = useMemo(() => (hasFreshRows && dayState ? dayState.rows : previousRows ?? []), [hasFreshRows, dayState, previousRows])
 
+  /* 0時をまたぐ日だけ読む、翌日の明け方までの予約。押した時の詳細・来店の操作も当日と同じに扱う。 */
+  const nightRows = useMemo(() => (nextRows?.baseScope === baseScope ? nextRows.rows : []), [nextRows, baseScope])
+  const findRow = (id: string) => dayRows.find((r) => r.id === id) ?? nightRows.find((r) => r.id === id)
+
   const liveRows = useMemo(
     () => dayRows.filter((item) => !INACTIVE_STATUSES.includes(item.status)),
     [dayRows],
   )
 
   /* 押さえは組数に数えない（予約台帳の数の帯と同じ）。 */
-  const counted = liveRows.filter((row) => !row.hold_expires_at)
+  const counted = liveRows.filter((row) => !row.hold_expires_at && Date.parse(row.starts_at) >= Date.parse(`${date}T00:00:00+09:00`))
 
   const queryText = search.trim()
   const searchedRows = useMemo(() => {
@@ -181,8 +185,11 @@ export function RestaurantTimeTableBoard({
   )
 
   const nextDayEntries = useMemo(
-    () => overnightEntries([...dayRows, ...(nextRows?.baseScope === baseScope ? nextRows.rows : [])], date),
-    [dayRows, nextRows, baseScope, date],
+    () => overnightEntries([...dayRows, ...nightRows], date).filter((entry) => {
+      if (matchedTableIds && !entry.resourceIds.some((id) => matchedTableIds.has(id))) return false
+      return !queryText || [entry.customerName, entry.courseName, entry.currentAllergy, entry.note].some((field) => (field ?? '').includes(queryText))
+    }),
+    [dayRows, nightRows, date, matchedTableIds, queryText],
   )
 
   const allColumns = useMemo(() => {
@@ -201,7 +208,7 @@ export function RestaurantTimeTableBoard({
   )
 
   const detailId = detailTarget?.baseScope === baseScope ? detailTarget.id : ''
-  const detailedReservation = detailId ? dayRows.find((r) => r.id === detailId) ?? null : null
+  const detailedReservation = detailId ? findRow(detailId) ?? null : null
   const operationScope = useMemo(() => ({ baseScope, detailId }), [baseScope, detailId])
 
   const handleAttendance = async (
@@ -209,7 +216,7 @@ export function RestaurantTimeTableBoard({
     action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show',
     checkout?: { checkoutAmount?: number; requestId: string },
   ) => {
-    const row = dayRows.find((r) => r.id === id)
+    const row = findRow(id)
     if (!canWrite || busy || working || !row) return undefined
     setWorking(true)
     const success =
@@ -248,7 +255,7 @@ export function RestaurantTimeTableBoard({
   }
 
   const handleRestore = async (id: string) => {
-    const target = dayRows.find((r) => r.id === id)
+    const target = findRow(id)
     if (!canWrite || busy || working || !target) return
     saveErrors.reset()
     setWorking(true)
@@ -272,20 +279,10 @@ export function RestaurantTimeTableBoard({
     }
   }
 
-  if (currentError !== null && !hasCurrentRows) {
-    return (
-      <ListState
-        kind="error"
-        title="予約を読み込めませんでした"
-        error={currentError}
-        onRetry={() => setRetryCount((n) => n + 1)}
-      />
-    )
-  }
-
-  if (!hasCurrentRows) {
-    return <ListState kind="loading" />
-  }
+  /* 読み込み中と失敗でも日にちの操作は残し、盤の中身だけを替える。 */
+  const pendingBody = hasCurrentRows ? null : currentError !== null ? (
+    <ListState kind="error" title="予約を読み込めませんでした" error={currentError} onRetry={() => setRetryCount((n) => n + 1)} />
+  ) : <ListState kind="loading" />
 
   const dayDate = new Date(`${date}T00:00:00+09:00`)
   const dayLabel = formatDate(dayDate, { style: 'day' })
@@ -315,11 +312,11 @@ export function RestaurantTimeTableBoard({
           toolbar={
             <div className={styles.boardDate}>
               <IconButton aria-label="前の日" onClick={() => onDate(shiftDate(date, 'today', -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
-              <div className={styles.dateBox}><DateField aria-label="盤の日にち" value={date} onChange={(value) => { if (value) onDate(value) }} displayFormat="day" clearable={false} /></div>
+              <div className={styles.dateBox}><DateField value={date} onChange={(value) => { if (value) onDate(value) }} displayFormat="day" clearable={false} /></div>
               <IconButton aria-label="次の日" onClick={() => onDate(shiftDate(date, 'today', 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
               <Button presentation="restaurant" onClick={() => onDate(today)} disabled={date === today}>今日へ</Button>
               <EntitySelect compact width={132} aria-label="卓" valuePrefix="卓：" value={staffFilter} onChange={onStaff} options={staffOptions} />
-              <span className={styles.boardCount}>{date === today ? '今日' : 'この日'} <strong>{formatNumber(counted.length)}組・{formatNumber(counted.reduce((sum, row) => sum + row.guest_count, 0))}名</strong></span>
+              <span className={styles.boardCount}>{date === today ? '今日' : 'この日'} <strong>{pendingBody ? '—' : `${formatNumber(counted.length)}組・${formatNumber(counted.reduce((sum, row) => sum + row.guest_count, 0))}名`}</strong></span>
               <div className={styles.boardSearch}>
               <ListToolbarSearchSlot
                 
@@ -329,7 +326,7 @@ export function RestaurantTimeTableBoard({
             </div>
           }
           notice={
-            currentError !== null ? (
+            pendingBody ? null : currentError !== null ? (
               <Notice tone="danger" action={<Button size="compact" onClick={() => setRetryCount((n) => n + 1)}>もう一度読み込む</Button>}>
                 最新の予約を読み込めませんでした。
               </Notice>
@@ -338,7 +335,7 @@ export function RestaurantTimeTableBoard({
             ) : null
           }
           renderBody={
-            columns.length === 0 || (Boolean(queryText) && entries.length === 0 && liveRows.length > 0)
+            pendingBody ? () => pendingBody : columns.length === 0 || (Boolean(queryText) && entries.length === 0 && liveRows.length > 0)
               ? (boardBody) =>
                   Boolean(queryText) && entries.length === 0 && liveRows.length > 0 ? (
                     <ListState kind="empty" emptyPreset="filtered" action={<Button onClick={() => onSearch('')}>検索を外す</Button>} />
@@ -416,7 +413,7 @@ export function RestaurantTimeTableBoard({
         }}
         onAttendance={handleAttendance}
         onCancel={(id) => {
-          const target = dayRows.find((r) => r.id === id)
+          const target = findRow(id)
           if (!target) return
           setDetailTarget(null)
           onCancelReservation(target)

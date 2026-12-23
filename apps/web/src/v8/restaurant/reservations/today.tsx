@@ -1,5 +1,5 @@
 'use client'
-import TodayCheckRail from '@/components/shared/today-check-rail'
+import rail from '@/components/shared/today-check-rail.module.css'
 import { overnightEntries } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import { useLedgerFloor } from './use-ledger-floor'
@@ -452,12 +452,12 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
               </Card>
             )
           })() : (
-          <>{sideFolded ? <TodayCheckRail count={careCount} onOpen={toggleSide} /> : null}
-          <Card layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby="rs-next-title">
-            <div className={styles.sideHeader}><h3 id="rs-next-title">今日の確認</h3>
-              {sideFolded && next ? <StatusBadge tone="danger" size="micro" dot={false}>次の予約 1</StatusBadge> : null}
-              {sideFolded && careCount > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`注意 ${careCount}`}</StatusBadge> : null}
-              {sideFolded && countedBookings.length > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`予約 ${countedBookings.length}`}</StatusBadge> : null}
+          <Card className={sideFolded ? rail.rail : undefined} data-today-rail={sideFolded || undefined} layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby="rs-next-title">
+            <div className={sideFolded ? `${styles.sideHeader} ${rail.head}` : styles.sideHeader}><h3 id="rs-next-title">今日の確認</h3>
+              {sideFolded && next ? <span data-rail-badge><StatusBadge tone="danger" size="micro" dot={false}>次の予約 1</StatusBadge></span> : null}
+              {sideFolded && careCount > 0 ? <span data-rail-badge><StatusBadge tone="danger" size="micro" dot={false}>{`注意 ${careCount}`}</StatusBadge></span> : null}
+              {sideFolded && countedBookings.length > 0 ? <span data-rail-badge><StatusBadge tone="danger" size="micro" dot={false}>{`予約 ${countedBookings.length}`}</StatusBadge></span> : null}
+              {sideFolded && careCount > 0 ? <span className={rail.count} aria-hidden="true">{careCount > 99 ? '99+' : careCount}</span> : null}
               <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" />
             </div>
             <div id={sideId} hidden={sideFolded}>
@@ -480,7 +480,7 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
                 <Link className={styles.sideLink} href="/restaurant-test/line-followup">LINE来店フォロー → 前日・当日のご案内</Link></div>
               </DisclosureItem>
             </div>
-          </Card></>
+          </Card>
           )}
         </div>
       </div>

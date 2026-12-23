@@ -6,7 +6,7 @@ import Button from '@/components/shared/button'
 import HelpTip from '@/components/shared/help-tip'
 import TextLink from '@/components/shared/text-link'
 import { DisclosureItem, DisclosureToggle } from '@/components/shared/disclosure'
-import TodayCheckRail from '@/components/shared/today-check-rail'
+import rail from '@/components/shared/today-check-rail.module.css'
 import StatusBadge from '@/components/shared/status-badge'
 import { ReservationSource } from '@/components/shared/booking-presentation'
 import { formatCount } from '@/lib/format'
@@ -62,15 +62,18 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
       </Button>
     )
   }
-  return (<>
-    {folded ? <TodayCheckRail count={cards.reduce((sum, card) => sum + todayCheckBadgeCount(card), 0)} onOpen={toggle} /> : null}
-    <Card layout="vertical" className={styles.sideCard} contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby={titleId} data-today-check>
-      <div className={styles.todayHeader}>
+  /* 細い帯は飲食の盤だけ。ほかの業種の畳み方は変えない。 */
+  const narrow = folded && style === 'restaurant'
+  const waiting = cards.reduce((sum, card) => sum + todayCheckBadgeCount(card), 0)
+  return (
+    <Card layout="vertical" className={narrow ? `${styles.sideCard} ${rail.rail}` : styles.sideCard} data-today-rail={narrow || undefined} contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby={titleId} data-today-check>
+      <div className={narrow ? `${styles.todayHeader} ${rail.head}` : styles.todayHeader}>
         <h3 id={titleId} className={styles.todayTitle}>今日の確認</h3>
         {folded ? cards.map(card => {
           const badge = todayCheckBadgeText(card)
-          return badge ? <StatusBadge key={card.id} tone="danger" size="micro" dot={false}>{badge}</StatusBadge> : null
+          return badge ? <span key={card.id} data-rail-badge><StatusBadge tone="danger" size="micro" dot={false}>{badge}</StatusBadge></span> : null
         }) : null}
+        {narrow && waiting > 0 ? <span className={rail.count} aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span> : null}
         <DisclosureToggle open={!folded} controls={contentId} onToggle={toggle} subject="今日の確認" />
       </div>
       <div id={contentId} hidden={folded}>
@@ -86,7 +89,7 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
         ))}
       </div>
     </Card>
-  </>)
+  )
 }
 
 /** 細い帯に出す「確認が要る件数」。札に出せる件数だけを足す。 */

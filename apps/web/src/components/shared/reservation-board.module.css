@@ -102,3 +102,6 @@
 .board[data-kind='seats'] .timeHead > span { white-space: nowrap; }
 /* 盤のすぐ上の道具。入りきらない幅では、検索と印刷を次の段へ送る。 */
 .boardTools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-6); padding-block: var(--space-12); min-inline-size: 0; }
+/* 左に隠れかけた予約も、名前と時刻を見えている左端に留める。 */
+.scroller[data-wide] .booking button { overflow: clip; }
+.scroller[data-wide] .booking button > span { position: sticky; inset-inline-start: calc(var(--tpl-board-resource-w) + var(--space-8)); width: auto; max-inline-size: 100%; align-self: flex-start; }

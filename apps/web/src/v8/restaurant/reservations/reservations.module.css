@@ -704,5 +704,4 @@
 /* 「今日の確認」を畳んだら細い帯だけを残し、盤を右まで広げる。 */
 @container v8-page (min-width: 1101px) {
   .side:has([data-today-rail]) { flex-basis: 56px; min-width: 56px; }
-  .side [data-today-rail] + * { display: none; }
 }

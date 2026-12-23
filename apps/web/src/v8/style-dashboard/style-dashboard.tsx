@@ -164,7 +164,9 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   /* 盤の日にちは盤だけの物。上の数の帯は今日のまま動かさない（2026-12-23 決定）。 */
   const boardFilters = style === 'restaurant' && tab === 'main' && view === 'board'
   const [boardDate, setBoardDate] = useState(date)
+  const [boardStaff, setBoardStaff] = useState('all')
   useEffect(() => { if (boardFilters && date !== jstToday()) { setBoardDate(date); setDate(jstToday()) } }, [boardFilters, date, setDate])
+  useEffect(() => { if (boardFilters && staff !== 'all') { setBoardStaff(staff); setStaff('all') } }, [boardFilters, staff, setStaff])
 
   const filters = (
     <ListToolbarFrame singleRow data-control-row>
@@ -268,9 +270,9 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             today={jstToday()}
             onDate={setBoardDate}
             staffOptions={staffOptions}
-            onStaff={setStaff}
-            staffFilter={staff}
-            staffFilterName={today.staff.find((s) => s.id === staff)?.name}
+            onStaff={setBoardStaff}
+            staffFilter={boardStaff}
+            staffFilterName={today.staff.find((s) => s.id === boardStaff)?.name}
             search={search}
             onSearch={setSearch}
             searchPlaceholder={cfg.search}
