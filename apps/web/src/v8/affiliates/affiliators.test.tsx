@@ -61,6 +61,7 @@ vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('
 
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import AffiliatesV8 from './affiliates'
+import { resetReferralMarks } from './referral-marks'
 import { ApiError } from '@/lib/api'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -100,6 +101,7 @@ beforeEach(() => {
   root = createRoot(host)
 })
 
+afterEach(() => { resetReferralMarks() })
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
@@ -236,6 +238,41 @@ describe('紹介の再開で返事が無かった時', () => {
     await render()
     const dialog = screen.queryByRole('dialog')
     if (dialog) press()
+    expect(updateAffiliate).not.toHaveBeenCalled()
+  })
+
+
+  it('結果も一覧も読めず窓を閉じて開き直しても、古い行から再開を送らない', async () => {
+    const press = await resume()
+    updateAffiliate.mockRejectedValue(new TypeError('Failed to fetch'))
+    affiliatesList.mockRejectedValue(new TypeError('Failed to fetch'))
+    press()
+    await waitFor(()=>expect(screen.getByRole('dialog').textContent).toContain('一覧も読み直せませんでした'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'キャンセル'}))
+    await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button',{name:/少ない人.*操作/}))
+    fireEvent.click(screen.getByRole('menuitem',{name:'紹介を再開する'}))
+    press()
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('一覧も読み直せませんでした'))
+
+    /* 店を切り替えて戻っても残り、一覧で分かった時だけ押せる形に戻る。 */
+    for (const account of ['account-b', 'account-a']) { role.account = account; affiliatesList.mockResolvedValueOnce(stopped); await render() }
+    affiliatesList.mockResolvedValue(stopped)
+    if (!screen.queryByRole('dialog')) {
+      fireEvent.click(screen.getByRole('button', { name: /少ない人.*操作/ }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '紹介を再開する' }))
+    }
+    await waitFor(() => expect((within(screen.getByRole('dialog')).getByRole('button', { name: '紹介を再開する', exact: true }) as HTMLButtonElement).disabled).toBe(false))
+    expect(updateAffiliate).toHaveBeenCalledTimes(1)
+  })
+
+  it('再開の窓を開いた後に閲覧のみになったら送らない', async () => {
+    const press = await resume()
+    role.manage = false
+    verifiedStaffRole('staff')
+    await render()
+    if (screen.queryByRole('dialog')) press()
     expect(updateAffiliate).not.toHaveBeenCalled()
   })
 

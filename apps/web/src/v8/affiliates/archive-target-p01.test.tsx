@@ -12,8 +12,10 @@ vi.mock('@/lib/api', async original => {
  } } }
 })
 import { AffiliateArchiveDialog } from './dialogs'
+import { resetReferralMarks } from './referral-marks'
 import { ApiError } from '@/lib/api'
 beforeEach(() => { calls.list.mockRejectedValue(new TypeError('Failed to fetch')) })
+afterEach(() => { resetReferralMarks() })
 afterEach(() => { cleanup(); calls.archive.mockReset(); calls.toast.mockReset(); calls.lifecycle = 'active'; calls.list.mockReset().mockRejectedValue(new TypeError('Failed to fetch')); calls.get.mockReset().mockResolvedValue({ success: true, data: { lineAccountId: null } }) })
 it('紹介停止の確認に不明なアカウントと環境を示し、閉じた古い窓から実行しない', async () => {
  const props = { target: { id: 'p1', name: '紹介者' }, onClose: vi.fn(), onChanged: vi.fn() }
@@ -156,4 +158,26 @@ it('店が替わったら窓を閉じ、送っていた分の結果は元の店�
  expect(opened.onClose).toHaveBeenCalledTimes(1)
  fail(new TypeError('Failed to fetch'))
  await waitFor(() => expect(calls.toast.mock.calls[0]?.[0]).toContain('元のアカウントの一覧で確かめてください'))
+})
+
+it.each(['pause', 'archive'] as const)('結果が分からないまま閉じて開き直しても、一覧で分かるまで送れない（%s）', async (choice) => {
+ const opened = await openUnknown(choice)
+ await opened.reload()
+ const show = (target: { id: string; name: string } | null, accountId = 'a') =>
+  opened.view.rerender(<AffiliateArchiveDialog target={target} accountId={accountId} onClose={opened.onClose} onChanged={opened.onChanged} />)
+ show(null)
+ show({ id: 'p2', name: '別の人' })
+ await waitFor(() => expect((screen.getByRole('button', { name: '紹介を止める' }) as HTMLButtonElement).disabled).toBe(false))
+ show(null)
+ show(null, 'b')
+ let answer!: (value: unknown) => void
+ calls.list.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+ show({ id: 'p1', name: '紹介者' })
+ const stop = () => screen.getByRole('button', { name: '紹介を止める' }) as HTMLButtonElement
+ await screen.findByRole('button', { name: /読み直しています/ })
+ expect(stop().disabled).toBe(true)
+ fireEvent.click(stop())
+ expect(calls.archive).toHaveBeenCalledTimes(1)
+ answer(person(true))
+ await waitFor(() => expect(stop().disabled).toBe(false))
 })

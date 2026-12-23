@@ -163,13 +163,17 @@ export function hasAffiliatePendingConversions(
   return (typeof row.pendingConversions === 'number' && row.pendingConversions > 0) || pendingAffiliateIds.has(row.id)
 }
 
+export const UNCONFIRMED_STOP_REASON = '前の操作の結果を確認できていないため、行の「…」から今の状態を確かめてください'
+
 export function bulkStopUnavailableReason(
   row: AffiliateListRow,
   approvalState: 'loading' | 'ready' | 'error',
   approvalTruncated: boolean,
   pendingAffiliateIds: ReadonlySet<string>,
+  unconfirmed = false,
 ): string | null {
   if (!row.isActive) return 'すでに停止中です'
+  if (unconfirmed) return UNCONFIRMED_STOP_REASON
   if (hasAffiliatePendingConversions(row, pendingAffiliateIds)) {
     return '承認待ちの成果があるため、行の「…」から個別に確認して止めてください'
   }

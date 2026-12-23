@@ -36,6 +36,8 @@ function dateLabel(value: string | null): string {
   return polishFormatDate(value, { style: 'day', fallback: '—' })
 }
 
+const STOP_KINDS = ['pause', 'archive'] as const
+
 export function AffiliateArchiveDialog({
   target,
   accountId,
@@ -47,7 +49,7 @@ export function AffiliateArchiveDialog({
   onClose: () => void
   onChanged: () => void
 }) {
-  const change = useReferralChange({ target, accountId, onClose, onChanged })
+  const change = useReferralChange({ target, accountId, kinds: STOP_KINDS, onClose, onChanged })
   const { scope, isCurrent, busy, error } = change
   const loadedScopeRef = useRef<typeof scope>(null)
   const openScope = useRef(scope)
@@ -91,22 +93,9 @@ export function AffiliateArchiveDialog({
     if (!target || !isCurrent() || loadedScopeRef.current !== scope || phase !== 'ready' || choice === 'pay_first') return
     const archive = choice === 'archive'
     void change.run({
-      asked: archive ? 'アーカイブできたか' : '紹介を止められたか',
-      accountId: targetAccountId ?? accountId,
+      kind: archive ? 'archive' : 'pause',
+      listAccountId: targetAccountId,
       send: () => api.affiliates.archive(target.id, { mode: choice, confirmationName: archive ? confirmationName : undefined }),
-      isDone: async (current) => {
-        if (current.isActive || !archive) return !current.isActive
-        const latest = await api.affiliates.archiveImpact(target.id)
-        if (!latest.success) throw new Error(latest.error)
-        return latest.data.lifecycle === 'archived'
-      },
-      refusedText: archive ? 'アーカイブできませんでした。もう一度お試しください。' : '紹介を止められませんでした。もう一度お試しください。',
-      foundDoneText: archive
-        ? `一覧を読み直しました。「${target.name}」はアーカイブされています。`
-        : `一覧を読み直しました。「${target.name}」の紹介は止まっています。`,
-      notDoneText: archive
-        ? 'アーカイブできたか確認できなかったため、今の状態を読み直しました。まだアーカイブされていません。もう一度押すとアーカイブします。'
-        : '紹介を止められたか確認できなかったため、一覧を読み直しました。今は計測中です。もう一度押すと止めます。',
     })
   }
 

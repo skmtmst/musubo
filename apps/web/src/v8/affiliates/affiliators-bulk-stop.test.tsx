@@ -122,6 +122,7 @@ vi.mock('@/lib/line-accounts-cache', () => ({
 }))
 
 import AffiliatesV8 from './affiliates'
+import { resetReferralMarks } from './referral-marks'
 import { BULK_STOP_REQUEST_TIMEOUT_MS } from './bulk-stop'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -193,6 +194,7 @@ beforeEach(() => {
   mocks.updateAffiliate.mockReset().mockResolvedValue({ success: true })
 })
 
+afterEach(() => { resetReferralMarks() })
 afterEach(() => {
   cleanup()
   verifiedStaffRole(null)
@@ -514,6 +516,29 @@ describe('紹介者のまとめて紹介を止める', () => {
     expect(document.body.textContent).not.toContain('紹介を止められなかった人がいます')
     expect(document.body.textContent).not.toContain('止まったか確認できない')
     expect(screen.getByText('田中紹介').closest('tr')?.textContent).toContain('停止中')
+  })
+
+  it('返事を待つ間に店を切り替えて戻っても、同じ人を選び直せない。返事の後の一覧で分かったら選べる', async () => {
+    let fail!: () => void
+    mocks.archiveAffiliate.mockImplementation(() => new Promise((_resolve, reject) => { fail = () => reject(new TypeError('Failed to fetch')) }))
+    const view = render(<AffiliatesV8 />)
+    await flush()
+    fireEvent.click(screen.getByRole('checkbox', { name: '田中紹介を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'まとめて止める' }))
+    await flush()
+    for (const account of ['account-b', 'account-a']) {
+      state.accountId = account
+      view.rerender(<AffiliatesV8 />)
+      await flush()
+    }
+    expect(screen.getByRole('checkbox', { name: '佐藤紹介を選ぶ' })).toBeTruthy()
+    const tanaka = () => screen.getByRole('checkbox', { name: '田中紹介を選ぶ' }) as HTMLInputElement
+    expect(tanaka().disabled).toBe(true)
+    await act(async () => { fail() })
+    await flush()
+    expect(tanaka().disabled).toBe(false)
+    expect(mocks.archiveAffiliate).toHaveBeenCalledTimes(1)
   })
 
   it('一部だけ失敗した後の確認窓では、題の人数も残りの対象人数と一致する', async () => {

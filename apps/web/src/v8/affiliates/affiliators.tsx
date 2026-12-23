@@ -59,11 +59,13 @@ import {
 } from './display'
 import { AffiliateArchiveDialog } from './dialogs'
 import { AffiliateResumeDialog, isUnknownReferralOutcome } from './referral-change'
+import { beginReferralRead, clearReferralMark, getReferralMark, markReferralUnknown, settleReferralMarks, startReferralSend, useReferralMarks } from './referral-marks'
 import {
   AffiliateBulkStopDialog,
   BULK_STOP_REQUEST_TIMEOUT_MS,
   bulkStopFailureReason,
   bulkStopUnavailableReason,
+  UNCONFIRMED_STOP_REASON,
   formatBulkFailureSummary,
   formatBulkInterruptedToast,
   formatBulkStoppedSummary,
@@ -330,12 +332,14 @@ export default function AffiliatorsTab() {
 
     if (!startAccountId) { setLoadState('ready'); return }
     if (!options.background) setLoadState('loading')
+    const readAt = beginReferralRead()
     try {
       const [affiliatesRes, reportRes] = await Promise.all([api.affiliates.list(startAccountId), api.affiliates.allReport()])
       if (!affiliatesRes.success || !reportRes.success) throw new Error('fetch failed')
       const affiliates = affiliatesRes.data as unknown as AffiliateItem[]
       const report = new Map((reportRes.data as unknown as AffiliateReportRow[]).map((r) => [r.affiliateId, r]))
       if (!isLatest()) return
+      settleReferralMarks(startAccountId, affiliates, readAt)
       const mappedRows: AffiliateListRow[] = affiliates.map((a) => {
         const rep = report.get(a.id)
         return {
@@ -530,9 +534,16 @@ export default function AffiliatorsTab() {
     () => new Set(pendingItems.map((item) => item.affiliateId).filter(Boolean)),
     [pendingItems],
   )
+  const markVersion = useReferralMarks()
+  const stopUnavailableReason = useCallback(
+    (row: AffiliateListRow) => bulkStopUnavailableReason(row, approvalState, approvalTruncated, pendingAffiliateIds, Boolean(getReferralMark(accountId, row.id))),
+    // 印は部品の外にあるため、番号が進んだ時に選べる人を数え直す。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [accountId, approvalState, approvalTruncated, pendingAffiliateIds, markVersion],
+  )
   const stoppablePagedRows = useMemo(
-    () => pagedRows.filter((row) => bulkStopUnavailableReason(row, approvalState, approvalTruncated, pendingAffiliateIds) === null),
-    [pagedRows, approvalState, approvalTruncated, pendingAffiliateIds],
+    () => pagedRows.filter((row) => stopUnavailableReason(row) === null),
+    [pagedRows, stopUnavailableReason],
   )
   const stoppablePagedIds = useMemo(() => stoppablePagedRows.map((row) => row.id), [stoppablePagedRows])
   const selectedStoppableRows = useMemo(
@@ -795,8 +806,15 @@ export default function AffiliatorsTab() {
           continue
         }
 
+        if (getReferralMark(startAccountId, target.id)) {
+          failures.push({ id: target.id, name: liveRow.name, reason: UNCONFIRMED_STOP_REASON, retryable: false })
+          continue
+        }
+
+        const sent = startReferralSend(startAccountId, target.id, 'pause')
         try {
           const res = await archiveWithSessionControl(sessionId, target.id)
+          clearReferralMark(sent)
           if (!res.success) {
             const detail = res.error
               ? bulkFailureReason(
@@ -833,11 +851,13 @@ export default function AffiliatorsTab() {
           })
         } catch (cause) {
           if (isUnknownBulkStopOutcome(cause)) {
+            markReferralUnknown(sent)
             unknownItems.push({ id: target.id, name: liveRow.name, code: liveRow.code })
             notSentItems.push(...queue.slice(index + 1))
             if (!isCurrent()) interrupted = true
             break
           }
+          clearReferralMark(sent)
           const retryable = isRetryableBulkStopFailure(cause)
           failures.push({
             id: target.id,
@@ -1178,7 +1198,7 @@ export default function AffiliatorsTab() {
         </thead>
         <tbody>
           {pagedRows.map((row, saveFieldIndex) => {
-            const unavailableReason = bulkStopUnavailableReason(row, approvalState, approvalTruncated, pendingAffiliateIds)
+            const unavailableReason = stopUnavailableReason(row)
             return (
               <Tr selected={selected.has(row.id) && unavailableReason === null} key={row.id} data-table-layout="columns" data-row-id={row.id} detailKey="affiliate" onOpen={() => { setDrawerId(current => current === row.id ? null : row.id); setDrawerEdit(false) }}>
                 <Td className={styles.colCheck}>
@@ -1307,6 +1327,7 @@ export default function AffiliatorsTab() {
         <AffiliateResumeDialog
           target={resumeTarget}
           accountId={accountId}
+          readonly={readonly}
           onClose={() => setResumeTarget(null)}
           onChanged={() => { void loadList({ background: true }) }}
         />
