@@ -79,7 +79,10 @@ export function formActionTitle(action: FormAction, refs: FormRefs): string {
   const ids = action.kind === 'tag' ? action.tagIds : [action.kind === 'send_template' ? action.templateId : action.kind === 'friend_field' ? action.fieldId : action.kind === 'scenario' ? action.scenarioId : action.reminderId]
   if (ids.length === 0 || ids.every((id) => !id)) return '（未選択）'
   const names = ids.map((id) => targets(action.kind, refs).find((item) => item.id === id)?.name)
-  if (names.some((name) => name === undefined)) return '（見つかりません）'
+  if (names.some((name) => name === undefined)) {
+    const ref = action.kind === 'tag' ? 'tags' : action.kind === 'send_template' ? 'templates' : action.kind === 'friend_field' ? 'friendFields' : action.kind === 'scenario' ? 'scenarios' : 'reminders'
+    return refs.restricted?.[ref] ? '（見る権限がありません）' : '（見つかりません）'
+  }
   const joined = (names as string[]).join('・')
   switch (action.kind) {
     case 'tag': return `「${joined}」`
@@ -100,7 +103,7 @@ export function FormActionConfig({ action, refs, onChange, index = 0 }: { index?
   return <>
     {action.kind === 'send_text' ? <SaveErrorField names={[`value.${index}.text`,"text","action.text"]}><TextField aria-label="送る文面" value={action.text} onChange={event => onChange({ ...action, text: event.target.value })} /></SaveErrorField>
       : action.kind === 'tag' ? <EntityKindPickerField kind="tag" label="タグ" options={targets(action.kind, refs)} candidatesStatus={refCandidatesStatus(refs, 'tags')} multiple value={action.tagIds} onChange={ids => onChange(applyTarget(action, ids))} />
-      : action.kind === 'friend_field' ? <EntityPickerField kind="friend_field" label={label} noun={label} items={targets(action.kind, refs)} candidatesStatus={refCandidatesStatus(refs, 'friendFields')} value={action.fieldId} onChange={id => onChange(applyTarget(action, [id]))} />
+      : action.kind === 'friend_field' ? <EntityPickerField kind="friend_field" label={label} noun="友だち情報欄" items={targets(action.kind, refs)} candidatesStatus={refCandidatesStatus(refs, 'friendFields')} value={action.fieldId} onChange={id => onChange(applyTarget(action, [id]))} />
       : <EntityKindPickerField kind={entityKindOf(action.kind)!} label={label} options={targets(action.kind, refs)} candidatesStatus={refCandidatesStatus(refs, action.kind === 'send_template' ? 'templates' : action.kind === 'scenario' ? 'scenarios' : 'reminders')} value={action.kind === 'send_template' ? action.templateId : action.kind === 'scenario' ? action.scenarioId : action.reminderId} onChange={id => onChange(applyTarget(action, [id]))} />}
     {action.kind === 'tag' ? <SaveErrorField names={[`value.${index}.op`,"op","action.op"]}><Select aria-label="タグの付け外し" value={action.op} onChange={op => onChange({ ...action, op: op as 'add' | 'remove' })} options={[{ value: 'add', label: '付ける' }, { value: 'remove', label: '外す' }]} /></SaveErrorField> : null}
     {action.kind === 'scenario' ? <SaveErrorField names={[`value.${index}.op`,"op","action.op"]}><Select aria-label="シナリオの操作" value={action.op} onChange={op => onChange({ ...action, op: op as 'start' | 'stop' })} options={[{ value: 'start', label: '開始する' }, { value: 'stop', label: '停止する' }]} /></SaveErrorField> : null}

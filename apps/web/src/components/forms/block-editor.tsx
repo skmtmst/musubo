@@ -438,6 +438,7 @@ export default function BlockEditor({
                       })
                     }}
                     kind="friend_field" aria-label="友だち情報欄を足す"
+                    candidatesStatus={refCandidatesStatus(refs, 'friendFields')}
                     options={[
                       { value: '', label: '＋ 友だち情報欄' },
                       ...refs.friendFields.map((f) => ({ ...entityOptionMetadata(f),
