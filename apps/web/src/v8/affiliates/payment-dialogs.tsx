@@ -1,7 +1,7 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useState } from 'react'
-import { CircleHelp, Download, Lock } from 'lucide-react'
+import { CircleHelp, Download, FileText, Lock } from 'lucide-react'
 import {
   api,
   type AffiliateAccountSettlementPreview,
@@ -11,7 +11,9 @@ import {
 import { formatNumber } from '@/lib/format'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
 import Button from '@/components/shared/button'
+import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog from '@/components/shared/dialog'
+import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import OtpInput from '@/components/shared/otp-input'
 import { formatDate, formatYen, periodText } from './display'
 import styles from './affiliates.module.css'
@@ -253,5 +255,90 @@ export function PayoutStepUpDialog({
         </div>
       </div>
     </Dialog>
+  )
+}
+
+export type StatementIssueTarget = {
+  affiliateId: string
+  affiliateName: string
+  code: string
+  amount: number
+}
+
+export type StatementConfirmSnapshot = {
+  accountId: string
+  accountGeneration: number
+  settlementId: string
+  expectedVersion: number
+  filtered: boolean
+  targets: StatementIssueTarget[]
+}
+
+const MAX_SHOWN_STATEMENT_TARGETS = 10
+
+export function BulkStatementConfirmDialog({
+  snapshot,
+  busy,
+  stale,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  snapshot: StatementConfirmSnapshot | null
+  busy: boolean
+  stale: boolean
+  error: string
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const targets = snapshot?.targets ?? []
+  const totalAmount = targets.reduce((sum, item) => sum + item.amount, 0)
+  const shownTargets = targets.slice(0, MAX_SHOWN_STATEMENT_TARGETS)
+  const hiddenCount = Math.max(0, targets.length - shownTargets.length)
+  const staleReason = stale ? '店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。' : undefined
+
+  return (
+    <ConfirmDialog
+      open={Boolean(snapshot)}
+      title={snapshot?.filtered
+        ? `表示中の ${formatNumber(targets.length)} 人に支払明細を発行しますか？`
+        : `${formatNumber(targets.length)} 人に支払明細を発行しますか？`}
+      description="発行すると、支払明細が LINE で本人へ届きます。送った通知は取り消せません。"
+      confirmLabel="支払明細を発行する"
+      confirmIcon={<FileText size={16} aria-hidden="true" />}
+      cancelLabel="キャンセル"
+      busy={busy}
+      busyLabel="発行中…"
+      confirmDisabled={stale || targets.length === 0}
+      confirmDisabledReason={staleReason}
+      error={error || undefined}
+      onConfirm={onConfirm}
+      onCancel={onClose}
+    >
+      {snapshot ? (
+        <div className={`${styles.bulkBody} ${styles.noticeStack}`}>
+          <OperationTargetSummary accounts={[{ id: snapshot.accountId }]} />
+          <dl className={styles.closeLines}>
+            <div>
+              <dt>対象</dt>
+              <dd>
+                {snapshot.filtered ? `表示中の ${formatNumber(targets.length)} 人` : `${formatNumber(targets.length)} 人`}
+                {snapshot.filtered ? <span className={styles.closeSub}>検索・絞り込みで表示中の未発行分</span> : null}
+              </dd>
+            </div>
+            <div>
+              <dt>合計額</dt>
+              <dd>{formatYen(totalAmount)}</dd>
+            </div>
+          </dl>
+          <ul className={styles.resultList}>
+            {shownTargets.map((item) => (
+              <li key={item.affiliateId}>{`${item.affiliateName}（${formatYen(item.amount)}）`}</li>
+            ))}
+            {hiddenCount > 0 ? <li>{`ほか ${formatNumber(hiddenCount)} 人`}</li> : null}
+          </ul>
+        </div>
+      ) : null}
+    </ConfirmDialog>
   )
 }

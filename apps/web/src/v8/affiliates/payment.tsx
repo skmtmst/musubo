@@ -30,7 +30,13 @@ import { PAYMENT_SECURITY_NOTICE, PaymentPagination } from './payment-footer'
 import { currentSettlementPeriod, formatDate, formatMonthDay, formatYen, pageCountOf, pageOf, periodText } from './display'
 import { AffiliatePaymentConfirmDialog } from './dialogs'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
-import { PayoutStepUpDialog, SettlementCloseDialog } from './payment-dialogs'
+import {
+  BulkStatementConfirmDialog,
+  PayoutStepUpDialog,
+  SettlementCloseDialog,
+  type StatementConfirmSnapshot,
+  type StatementIssueTarget,
+} from './payment-dialogs'
 import { AffiliateToolbar, PerPageSelect, RetryButton, RowMenu, SavedSelect, StateCard, StatusPill, ToolbarNotices } from './parts'
 import styles from './affiliates.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -49,6 +55,29 @@ type PayoutResumeBatch = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount'
 
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
 
+type StatementMemberSource = {
+  affiliateId: string
+  affiliateName: string
+  code?: string
+  amount?: number
+  bankProfileRegistered?: boolean
+  statementIssued?: boolean
+}
+
+type FailedStatementRecord = {
+  affiliateId: string
+  affiliateName: string
+  reason: string
+}
+
+function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
+  const needle = query.trim().toLocaleLowerCase('ja-JP')
+  if (needle && !`${item.affiliateName} ${item.code ?? ''}`.toLocaleLowerCase('ja-JP').includes(needle)) return false
+  if (filter === 'bank_missing') return !item.bankProfileRegistered
+  if (filter === 'bank_ok') return Boolean(item.bankProfileRegistered)
+  return true
+}
+
 const SAVED_VIEWS = [
   { value: '', label: 'よく使う絞り込み' },
   { value: 'all', label: '今回払う人' },
@@ -59,6 +88,10 @@ const SAVED_VIEWS = [
 export default function PaymentTab() {
   const saveErrors = useSaveFormErrors()
   const { readonly, narrow, accountId } = useAffiliateShell()
+  const accountScope = useRef({ id: accountId, generation: 0 })
+  if (accountScope.current.id !== accountId) {
+    accountScope.current = { id: accountId, generation: accountScope.current.generation + 1 }
+  }
   const period = useMemo(() => currentSettlementPeriod(), [])
   const [items, setItems] = useState<AffiliatePaymentSummary[]>([])
   const [preview, setPreview] = useState<AffiliateAccountSettlementPreview | null>(null)
@@ -77,24 +110,36 @@ export default function PaymentTab() {
   const [operationError, setOperationError] = useState('')
   const [operationBusy, setOperationBusy] = useState(false)
   const [payoutKey, setPayoutKey] = useState('')
+  const [issuedAffiliateIds, setIssuedAffiliateIds] = useState<Set<string>>(() => new Set())
+  const [failedStatements, setFailedStatements] = useState<FailedStatementRecord[]>([])
+  const [statementConfirm, setStatementConfirm] = useState<StatementConfirmSnapshot | null>(null)
+  const [statementDialogError, setStatementDialogError] = useState('')
+  const statementConfirmRef = useRef<StatementConfirmSnapshot | null>(null)
+  statementConfirmRef.current = statementConfirm
   const statementKeys = useRef(new Map<string, string>())
   /* アカウント切替で遅れて戻った前アカウントの応答を捨てる。 */
   const loadSeq = useRef(0)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { background?: boolean }) => {
+    const background = options?.background === true
     const seq = ++loadSeq.current
     if (!accountId) {
       setLoadState('error')
       return
     }
-    setLoadState('loading')
-    setPreview(null)
-    setClosed(null)
-    setResumed(null)
-    setBatch(null)
-    setPreparedBatch(null)
-    setPayoutKey('')
-    setOperationError('')
+    if (!background) {
+      setLoadState('loading')
+      setPreview(null)
+      setClosed(null)
+      setResumed(null)
+      setBatch(null)
+      setPreparedBatch(null)
+      setPayoutKey('')
+      setOperationError('')
+      setIssuedAffiliateIds(new Set())
+      setFailedStatements([])
+      statementKeys.current.clear()
+    }
     try {
       const [settlement, summaries, current] = await Promise.all([
         api.affiliates.settlementPreview(accountId, period),
@@ -110,6 +155,12 @@ export default function PaymentTab() {
       setResumed(found)
       setPreparedBatch(found?.batch ?? null)
       if (found) {
+        if (background) {
+          const serverIssued = new Set(found.affiliates.filter((item) => item.statementIssued).map((item) => item.affiliateId))
+          if (serverIssued.size > 0) {
+            setFailedStatements((prev) => prev.filter((item) => !serverIssued.has(item.affiliateId)))
+          }
+        }
         setClosed({
           kind: 'created',
           settlementId: found.settlementId,
@@ -118,10 +169,13 @@ export default function PaymentTab() {
           version: found.version,
           closedAt: found.closedAt ?? '',
         })
+      } else if (background) {
+        setClosed(null)
       }
       setLoadState('ready')
     } catch (saveFailure) {
       if (seq !== loadSeq.current) return
+      if (background) return
       const fieldFailure = saveErrors.capture(saveFailure)
       setItems([])
       setPreview(null)
@@ -135,54 +189,233 @@ export default function PaymentTab() {
   const summaries = useMemo(() => new Map(items.map((item) => [item.affiliateId, item])), [items])
   const rows = useMemo(() => preview?.affiliates ?? [], [preview])
   const missingBanks = rows.filter((item) => !item.bankProfileRegistered)
-  const shown = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase('ja-JP')
-    return rows.filter((item) => {
-      if (needle && !`${item.affiliateName} ${item.code}`.toLocaleLowerCase('ja-JP').includes(needle)) return false
-      if (filter === 'bank_missing') return !item.bankProfileRegistered
-      if (filter === 'bank_ok') return item.bankProfileRegistered
-      return true
-    })
-  }, [filter, query, rows])
+  const shown = useMemo(
+    () => rows.filter((item) => matchesPaymentFilter(item, query, filter)),
+    [filter, query, rows],
+  )
+  const isFiltered = query.trim().length > 0 || filter !== 'all'
 
   /* 締め済み台帳から再開したときは、明細の対象を台帳の内訳から取る。 */
-  const statementTargets = useMemo<Array<{ affiliateId: string; affiliateName: string }>>(() => {
+  const settlementMembers = useMemo<StatementMemberSource[]>(
+    () => (resumed ? resumed.affiliates : rows),
+    [resumed, rows],
+  )
+  const effectiveIssuedIds = useMemo(() => {
+    const next = new Set(issuedAffiliateIds)
     if (resumed) {
-      return resumed.affiliates.filter((item) => !item.statementIssued).map((item) => ({ affiliateId: item.affiliateId, affiliateName: item.affiliateName }))
+      for (const item of resumed.affiliates) {
+        if (item.statementIssued) next.add(item.affiliateId)
+      }
     }
-    return rows.map((item) => ({ affiliateId: item.affiliateId, affiliateName: item.affiliateName }))
-  }, [rows, resumed])
+    return next
+  }, [issuedAffiliateIds, resumed])
+  const effectiveIssuedIdsRef = useRef(effectiveIssuedIds)
+  effectiveIssuedIdsRef.current = effectiveIssuedIds
 
-  const issueStatements = async () => {
-    if (!closed || !accountId || operationBusy || statementTargets.length === 0) return
+  const effectiveIssuedCount = useMemo(
+    () => settlementMembers.filter((item) => effectiveIssuedIds.has(item.affiliateId)).length,
+    [effectiveIssuedIds, settlementMembers],
+  )
+  const allStatementsIssued = Boolean(closed)
+    && settlementMembers.length > 0
+    && effectiveIssuedCount >= settlementMembers.length
+
+  const visibleSettlementMembers = useMemo(
+    () => settlementMembers.filter((item) => matchesPaymentFilter(item, query, filter)),
+    [filter, query, settlementMembers],
+  )
+
+  const statementTargets = useMemo<StatementIssueTarget[]>(
+    () =>
+      visibleSettlementMembers
+        .filter((item) => !effectiveIssuedIds.has(item.affiliateId))
+        .map((item) => ({
+          affiliateId: item.affiliateId,
+          affiliateName: item.affiliateName,
+          code: item.code ?? '',
+          amount: item.amount ?? 0,
+        })),
+    [effectiveIssuedIds, visibleSettlementMembers],
+  )
+
+  const isStatementConfirmStale = statementConfirm !== null && (
+    accountId !== statementConfirm.accountId
+    || accountScope.current.generation !== statementConfirm.accountGeneration
+    || !closed
+    || closed.settlementId !== statementConfirm.settlementId
+    || closed.version !== statementConfirm.expectedVersion
+  )
+
+  const openStatementConfirm = () => {
+    if (!closed || !accountId || operationBusy || allStatementsIssued || statementTargets.length === 0) return
+    setStatementDialogError('')
+    setStatementConfirm({
+      accountId,
+      accountGeneration: accountScope.current.generation,
+      settlementId: closed.settlementId,
+      expectedVersion: closed.version,
+      filtered: isFiltered,
+      targets: statementTargets.map((item) => ({ ...item })),
+    })
+  }
+
+  const issueConfirmedStatements = async () => {
+    const snapshot = statementConfirmRef.current
+    if (!snapshot || operationBusy) return
+    if (
+      accountId !== snapshot.accountId
+      || accountScope.current.generation !== snapshot.accountGeneration
+      || !closed
+      || closed.settlementId !== snapshot.settlementId
+      || closed.version !== snapshot.expectedVersion
+    ) {
+      setStatementDialogError('店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。')
+      return
+    }
+    const initialTargets = snapshot.targets.filter((item) => !effectiveIssuedIdsRef.current.has(item.affiliateId))
+    if (initialTargets.length === 0) {
+      setStatementDialogError('')
+      setStatementConfirm(null)
+      return
+    }
     setOperationBusy(true)
     setOperationError('')
+    setStatementDialogError('')
     try {
-      const settled = await Promise.allSettled(statementTargets.map((item) => {
+      const latest = await api.affiliates.settlementCurrent(snapshot.accountId, period)
+      if (
+        accountScope.current.generation !== snapshot.accountGeneration
+        || accountScope.current.id !== snapshot.accountId
+      ) {
+        setStatementDialogError('店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。')
+        return
+      }
+      if (!latest.success) throw new Error('締めの状態を確認できませんでした。')
+      const latestSettlement = latest.data && typeof latest.data === 'object' && 'settlementId' in latest.data
+        ? latest.data
+        : null
+      if (
+        latestSettlement
+        && (latestSettlement.settlementId !== snapshot.settlementId || latestSettlement.version !== snapshot.expectedVersion)
+      ) {
+        setResumed(latestSettlement)
+        setPreparedBatch(latestSettlement.batch ?? null)
+        setClosed({
+          kind: 'created',
+          settlementId: latestSettlement.settlementId,
+          totalAmount: latestSettlement.totalAmount,
+          conversionCount: latestSettlement.conversionCount,
+          version: latestSettlement.version,
+          closedAt: latestSettlement.closedAt ?? '',
+        })
+        setStatementDialogError('店または締めの状態が変わりました。窓を閉じて対象を確かめ直してください。')
+        return
+      }
+      const serverIssuedIds = new Set(
+        latestSettlement?.affiliates.filter((item) => item.statementIssued).map((item) => item.affiliateId) ?? [],
+      )
+      if (serverIssuedIds.size > 0) {
+        setIssuedAffiliateIds((prev) => {
+          const next = new Set(prev)
+          for (const id of serverIssuedIds) next.add(id)
+          return next
+        })
+        setFailedStatements((prev) => prev.filter((item) => !serverIssuedIds.has(item.affiliateId)))
+      }
+      const targetsToSend = initialTargets.filter((item) => !serverIssuedIds.has(item.affiliateId))
+      if (targetsToSend.length === 0) {
+        notifyToast(`新しく発行した支払明細はありません（${formatNumber(initialTargets.length)} 人分はすでに発行済みでした）。`)
+        setStatementConfirm(null)
+        return
+      }
+
+      const settled = await Promise.allSettled(targetsToSend.map((item) => {
         const key = statementKeys.current.get(item.affiliateId) ?? crypto.randomUUID()
         statementKeys.current.set(item.affiliateId, key)
-        return api.affiliates.createStatement({ lineAccountId: accountId, settlementId: closed.settlementId, affiliateId: item.affiliateId, expectedVersion: closed.version }, key)
+        return api.affiliates.createStatement(
+          {
+            lineAccountId: snapshot.accountId,
+            settlementId: snapshot.settlementId,
+            affiliateId: item.affiliateId,
+            expectedVersion: snapshot.expectedVersion,
+          },
+          key,
+        )
       }))
-      const failedNames: string[] = []
-      let succeeded = 0
+
+      let createdCount = 0
+      let replayedCount = initialTargets.length - targetsToSend.length
+      const newlyIssued: string[] = []
+      const batchFailures: Array<{ target: StatementIssueTarget; reason: string }> = []
+
       settled.forEach((result, index) => {
-        if (result.status === 'fulfilled' && result.value.success) succeeded += 1
-        else failedNames.push(statementTargets[index].affiliateName)
+        const target = targetsToSend[index]
+        if (result.status === 'fulfilled' && result.value.success) {
+          newlyIssued.push(target.affiliateId)
+          if (result.value.notificationAttempted === true) createdCount += 1
+          else replayedCount += 1
+        } else {
+          const cause = result.status === 'rejected'
+            ? result.reason
+            : new Error(result.value.success ? '' : result.value.error)
+          batchFailures.push({
+            target,
+            reason: describeApiFailure(cause, '支払明細の発行'),
+          })
+        }
       })
-      if (failedNames.length === 0) {
-        notifyToast(`${formatNumber(statementTargets.length)} 人分の支払明細を発行し、LINE通知を依頼しました。`)
-      } else {
-        if (succeeded > 0) notifyToast(`${formatNumber(succeeded)} 人分の支払明細を発行しました。`)
-        const names = failedNames.slice(0, 5).join('、')
-        const rest = failedNames.length > 5 ? `ほか${failedNames.length - 5} 人` : ''
-        setOperationError(`${formatNumber(failedNames.length)} 人分を発行できませんでした（${names}${rest}）。もう一度押すと失敗分を試し直せます。`)
+
+      const sameScope = accountScope.current.generation === snapshot.accountGeneration
+        && accountScope.current.id === snapshot.accountId
+
+      if (sameScope) {
+        if (newlyIssued.length > 0) {
+          setIssuedAffiliateIds((prev) => {
+            const next = new Set(prev)
+            for (const id of newlyIssued) next.add(id)
+            return next
+          })
+        }
+        const issuedSet = new Set(newlyIssued)
+        const failedMap = new Map(batchFailures.map((entry) => [
+          entry.target.affiliateId,
+          {
+            affiliateId: entry.target.affiliateId,
+            affiliateName: entry.target.affiliateName,
+            reason: entry.reason,
+          },
+        ]))
+        setFailedStatements((prev) => {
+          const kept = prev.filter((item) => !issuedSet.has(item.affiliateId) && !failedMap.has(item.affiliateId))
+          return [...kept, ...failedMap.values()]
+        })
       }
-      if (resumed && succeeded > 0) void load()
+
+      if (createdCount > 0) {
+        const replaySuffix = replayedCount > 0 ? `（${formatNumber(replayedCount)} 人分は発行済みでした）` : ''
+        notifyToast(`${formatNumber(createdCount)} 人分の支払明細を発行し、LINE通知を依頼しました${replaySuffix}。`)
+      } else if (batchFailures.length === 0 && replayedCount > 0) {
+        notifyToast(`新しく発行した支払明細はありません（${formatNumber(replayedCount)} 人分はすでに発行済みでした）。`)
+      }
+
+      if (sameScope) {
+        if (batchFailures.length === 0) {
+          setStatementDialogError('')
+          setStatementConfirm(null)
+        } else {
+          setStatementConfirm({
+            ...snapshot,
+            targets: batchFailures.map((entry) => entry.target),
+          })
+          setStatementDialogError(`${formatNumber(batchFailures.length)} 人分の支払明細を発行できませんでした。一覧の上の案内で理由を確かめてください。`)
+        }
+        if (resumed && newlyIssued.length > 0) void load({ background: true })
+      }
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause)
-
-      { if (!fieldFailure)
-      setOperationError(describeApiFailure(cause, '支払明細の発行')) }
+      if (!fieldFailure) {
+        setStatementDialogError(describeApiFailure(cause, '支払明細の発行'))
+      }
     } finally {
       setOperationBusy(false)
     }
@@ -227,7 +460,6 @@ export default function PaymentTab() {
   const currentPage = Math.min(page, pageCount)
   const paged = pageOf(shown, currentPage, pageSize)
   const closeInDays = daysUntilClose(preview?.periodTo)
-  const issuedCount = resumed?.affiliates.filter((item) => item.statementIssued).length ?? 0
   const unsettledYen = items.reduce((sum, item) => sum + (item.unsettledReward ?? 0), 0)
 
   const loadingWord = '読み込んでいます'
@@ -310,6 +542,20 @@ export default function PaymentTab() {
   const notices = (
     <>
       <ToolbarNotices error={operationError || undefined}>
+        {failedStatements.length > 0 ? (
+          <div className={styles.fullRow}>
+            <Notice
+              tone="danger"
+              heading={`${formatNumber(failedStatements.length)} 人分の支払明細を発行できませんでした。もう一度押すと失敗分を試し直せます。`}
+            >
+              <ul className={styles.resultList}>
+                {failedStatements.map((item) => (
+                  <li key={item.affiliateId}>{`${item.affiliateName}：${item.reason}`}</li>
+                ))}
+              </ul>
+            </Notice>
+          </div>
+        ) : null}
         {preview?.carriedOver && preview.carriedOver.count > 0 ? (
           <div className={styles.fullRow}><Notice tone="info">{`前の締めから持ち越した分 ${formatNumber(preview.carriedOver.count)} 件・${formatYen(preview.carriedOver.amount)} を含んでいます。締める期間は ${formatDate(preview.periodFrom)}〜${formatDate(preview.periodTo)} です。`}</Notice></div>
         ) : null}
@@ -323,8 +569,14 @@ export default function PaymentTab() {
           <div className={styles.fullRow}>
             <Notice tone="success">
               {resumed
-                ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${issuedCount > 0 ? `明細は ${formatNumber(resumed.affiliates.length)} 人中 ${formatNumber(issuedCount)} 人分が発行済みです。` : ''}${resumed.batch ? '振込用CSVの準備も作成済みです。' : '明細と銀行用CSVの準備を続けられます。'}`
-                : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細と銀行用CSVを準備できます。`}
+                ? allStatementsIssued
+                  ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。全員分の支払明細を発行済みです。${resumed.batch ? '振込用CSVの準備も作成済みです。' : '銀行用CSVの準備を続けられます。'}`
+                  : `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${effectiveIssuedCount > 0 ? `明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。` : ''}${resumed.batch ? '振込用CSVの準備も作成済みです。' : '明細と銀行用CSVの準備を続けられます。'}`
+                : allStatementsIssued
+                  ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。全員分の支払明細を発行済みです。`
+                  : effectiveIssuedCount > 0
+                    ? `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細は ${formatNumber(settlementMembers.length)} 人中 ${formatNumber(effectiveIssuedCount)} 人分が発行済みです。`
+                    : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細と銀行用CSVを準備できます。`}
             </Notice>
           </div>
         ) : null}
@@ -358,7 +610,7 @@ export default function PaymentTab() {
     <AffiliateToolbar
       narrow={narrow}
       notices={notices}
-      search={{ placeholder: '名前・振込先で探す', value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
+      search={{ placeholder: '名前・振込先で探す', value: query, updateMode: 'immediate', onChange: (value) => { setQuery(value); setPage(1) } }}
       chips={undefined}
       trailing={trailing}
     />
@@ -450,6 +702,28 @@ export default function PaymentTab() {
     <PaymentPagination total={shown.length} page={currentPage} pageSize={pageSize} pageCount={pageCount} onPageChange={setPage} />
   ) : undefined
 
+  const statementButtonLabel = !closed
+    ? '支払明細をまとめて出す'
+    : allStatementsIssued
+      ? '支払明細は全員分を発行済み'
+      : isFiltered
+        ? `支払明細をまとめて出す（表示中 ${formatNumber(statementTargets.length)} 人）`
+        : effectiveIssuedCount > 0
+          ? `支払明細をまとめて出す（残り ${formatNumber(statementTargets.length)} 人）`
+          : '支払明細をまとめて出す'
+
+  const statementButtonTitle = !closed
+    ? '期間を締めると出せます'
+    : allStatementsIssued
+      ? '全員分の支払明細を発行済みです'
+      : statementTargets.length === 0
+        ? isFiltered
+          ? visibleSettlementMembers.length === 0
+            ? '現在の絞り込み条件に合う対象がいません'
+            : '表示中の対象はすべて支払明細を発行済みです'
+          : '支払明細を出せる対象がいません'
+        : undefined
+
   const actions = readonly ? undefined : (
     <span className={styles.headActions}>
       <Button
@@ -462,11 +736,13 @@ export default function PaymentTab() {
       </Button>
       <Button
         type="button"
-        onClick={() => { void issueStatements() }}
-        disabled={!closed || operationBusy || statementTargets.length === 0}
-        title={!closed ? '期間を締めると出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        onClick={openStatementConfirm}
+        disabled={!closed || operationBusy || allStatementsIssued || statementTargets.length === 0}
+        title={statementButtonTitle}
+        busy={Boolean(operationBusy)}
+        busyLabel="処理中…"
       >
-        <FileText size={16} aria-hidden="true" /> {resumed && issuedCount > 0 ? `支払明細をまとめて出す（残り${formatNumber(statementTargets.length)} 人）` : '支払明細をまとめて出す'}
+        <FileText size={16} aria-hidden="true" /> {statementButtonLabel}
       </Button>
     </span>
   )
@@ -478,28 +754,40 @@ export default function PaymentTab() {
       stats={stats}
       toolbar={toolbar}
       pagination={pager}
-      overlays={accountId ? <>
-        <SettlementCloseDialog
-          preview={closeOpen ? preview : null}
-          accountId={accountId}
-          onClose={() => setCloseOpen(false)}
-          onClosed={(result) => {
-            setClosed(result)
-            setPayoutKey(crypto.randomUUID())
-            statementKeys.current.clear()
-            notifyToast('締めの記録を追記しました。')
-          }}
+      overlays={<>
+        <BulkStatementConfirmDialog
+          snapshot={statementConfirm}
+          busy={operationBusy}
+          stale={isStatementConfirmStale}
+          error={statementDialogError}
+          onClose={() => { if (!operationBusy) { setStatementConfirm(null); setStatementDialogError('') } }}
+          onConfirm={() => { void issueConfirmedStatements() }}
         />
-        <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
-        <AffiliatePaymentConfirmDialog
-          target={confirmTarget}
-          accountId={accountId}
-          settlement={preview?.affiliates.find((item) => item.affiliateId === confirmTarget?.id) ?? null}
-          periodTo={preview?.periodTo ?? null}
-          onClose={() => setConfirmTarget(null)}
-          onConfirmed={() => { void load() }}
-        />
-      </> : null}
+        {accountId ? <>
+          <SettlementCloseDialog
+            preview={closeOpen ? preview : null}
+            accountId={accountId}
+            onClose={() => setCloseOpen(false)}
+            onClosed={(result) => {
+              setClosed(result)
+              setPayoutKey(crypto.randomUUID())
+              statementKeys.current.clear()
+              setIssuedAffiliateIds(new Set())
+              setFailedStatements([])
+              notifyToast('締めの記録を追記しました。')
+            }}
+          />
+          <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
+          <AffiliatePaymentConfirmDialog
+            target={confirmTarget}
+            accountId={accountId}
+            settlement={preview?.affiliates.find((item) => item.affiliateId === confirmTarget?.id) ?? null}
+            periodTo={preview?.periodTo ?? null}
+            onClose={() => setConfirmTarget(null)}
+            onConfirmed={() => { void load() }}
+          />
+        </> : null}
+      </>}
     >
       {body}
     </AffiliateFrame></SaveErrorScope>
