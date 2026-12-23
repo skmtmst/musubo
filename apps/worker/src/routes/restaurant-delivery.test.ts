@@ -342,7 +342,8 @@ describe('送信台帳（受入条件2）', () => {
     const original = testDb.db.prepare.bind(testDb.db);
     let changed = false;
     const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-      if (!changed && sql.startsWith('SELECT version FROM rt_delivery_orders')) {
+      // 送信の印を書く直前（版を確かめる文）に、ほかの端末が注文を進めた状態を作る。
+      if (!changed && sql.startsWith('INSERT INTO rt_delivery_dispatches')) {
         changed = true;
         testDb.raw.prepare("UPDATE rt_delivery_orders SET version = 2 WHERE id = 'order-1'").run();
       }
@@ -401,27 +402,28 @@ describe('送信台帳（受入条件2）', () => {
     expect(order?.accepted_at).toBe(NOW_SEC);
     expect(order?.version).toBe(2);
   });
-  it('送信が一時的に失敗したら状態は進めず、台帳には分類済み符号だけを残す', async () => {
+  it('相手が5xxを返したら状態は進めず、「確認できない」として台帳には分類済み符号だけを残す', async () => {
     seedOrder({ status: 'new' });
     sendFailStatus = 500;
     const response = await call('/api/restaurant-test/delivery/orders/order-1/accept', { body: {} });
-    expect(response.status).toBe(503);
+    // 5xx は相手が受け付けたかどうか分からない。二重の受け付けを防ぐため、再送の予定は立てない。
+    expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
       success: false,
-      code: 'delivery_temporary_failure',
-      retryable: true,
+      code: 'delivery_result_unknown',
+      outcome: 'unknown',
+      retryable: false,
     });
     const rows = dispatchRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: 'retryable_failed', error_code: 'delivery_temporary_failure' });
+    expect(rows[0]).toMatchObject({ status: 'pending', error_code: 'delivery_result_unknown' });
     // サービスから返った自由文は台帳のどこにも入れない。
     expect(JSON.stringify(rows[0])).not.toContain(PROVIDER_FREE_TEXT);
-    // D1の状態は動かさない。再送は台帳の next_attempt_at から行う。
     const order = orderRow();
     expect(order?.status).toBe('new');
     expect(order?.accepted_at).toBeNull();
     expect(order?.version).toBe(1);
-    expect(rows[0]?.next_attempt_at).not.toBeNull();
+    expect(rows[0]?.next_attempt_at).toBeNull();
   });
   it('認証が通らない失敗は再試行しない符号で残し、502を返す', async () => {
     seedOrder({ status: 'cooking' });
@@ -2328,5 +2330,269 @@ describe('Uber Sandbox 接続確認の口', () => {
     expect(body.code).toBe('probe_cooldown');
     expect(body.retryAfterSec).toBeGreaterThan(0);
     expect(deliveryCalls).toHaveLength(0);
+  });
+});
+
+/* ======================= 結果が分からない送信（出前館・ロケットナウ） ======================= */
+describe('結果が分からない送信は普通の操作で送り直さない（出前館・ロケットナウ）', () => {
+  /** 外部への送信をその場で差し替える。返す値か投げる例外を指定する。 */
+  function external(respond: () => Promise<Response>): void {
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      deliveryCalls.push({ url, init });
+      return respond();
+    }));
+  }
+  const ok = async () => new Response('{}', { status: 200 });
+  const timeout = async (): Promise<Response> => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
+  const network = async (): Promise<Response> => { throw new TypeError('fetch failed'); };
+  const status = (code: number) => async () => new Response(JSON.stringify({ message: PROVIDER_FREE_TEXT }), { status: code });
+  const accept = (body: Record<string, unknown> = { expectedVersion: 1 }) =>
+    call('/api/restaurant-test/delivery/orders/order-1/accept', { body });
+
+  for (const [name, respond] of [
+    ['時間切れ', timeout],
+    ['通信失敗', network],
+    ['相手の 500', status(500)],
+    ['相手の 503', status(503)],
+    ['相手の 408', status(408)],
+  ] as const) {
+    it(`${name}の後は「確認できない」で返し、同じ注文をもう一度押しても外へ出さない`, async () => {
+      seedOrder({ status: 'new', version: 1 });
+      external(respond);
+      const first = await accept();
+      expect(first.status).toBe(409);
+      const body = await first.json() as Record<string, unknown>;
+      expect(body).toMatchObject({ success: false, code: 'delivery_result_unknown', outcome: 'unknown', retryable: false });
+      expect(String(body.error)).toContain('出前館');
+      expect(JSON.stringify(body)).not.toContain(PROVIDER_FREE_TEXT);
+      expect(dispatchRows()).toHaveLength(1);
+      expect(dispatchRows()[0]).toMatchObject({ status: 'pending', error_code: 'delivery_result_unknown', action: 'accept' });
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+      // 30秒より後に押し直しても、外へは出ない。
+      vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+      external(ok);
+      const again = await accept();
+      expect(again.status).toBe(409);
+      expect(await again.json()).toMatchObject({ code: 'delivery_result_unknown', outcome: 'unknown' });
+      expect(deliveryCalls).toHaveLength(1);
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+    });
+  }
+
+  it('結果が分からない間は、断る・キャンセルなどほかの操作も外へ出さない', async () => {
+    seedOrder({ status: 'new', version: 1 });
+    external(timeout);
+    expect((await accept()).status).toBe(409);
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    external(ok);
+    const reject = await call('/api/restaurant-test/delivery/orders/order-1/reject', { body: { expectedVersion: 1 } });
+    expect(reject.status).toBe(409);
+    expect(await reject.json()).toMatchObject({ code: 'delivery_result_unknown', outcome: 'unknown' });
+    const cancel = await call('/api/restaurant-test/delivery/orders/order-1/cancel', {
+      body: { reason_code: 'out_of_stock', expectedVersion: 1 }, confirm: CANCEL_CONFIRM_TOKEN,
+    });
+    expect(cancel.status).toBe(409);
+    expect(deliveryCalls).toHaveLength(1);
+  });
+
+  it('注文の版が後から変わっても、結果が分からない操作が残る注文は外へ出さない', async () => {
+    seedOrder({ status: 'new', version: 1 });
+    external(timeout);
+    expect((await accept()).status).toBe(409);
+    testDb.raw.prepare("UPDATE rt_delivery_orders SET version = 2 WHERE id = 'order-1'").run();
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    external(ok);
+    const again = await accept({ expectedVersion: 2 });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: 'delivery_result_unknown' });
+    expect(deliveryCalls).toHaveLength(1);
+  });
+
+  it('外へ出た後、記録の途中で処理が切れた注文も「確認できない」として送り直さない', async () => {
+    seedOrder({ status: 'new', version: 1 });
+    // 送信を始めた印だけが残り、結果を書く前に処理が消えた状態。
+    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, error_code, attempts,
+       requested_at, created_at, updated_at)
+      VALUES ('cut-1', 'account-2', 'store-shibuya', 'demaecan', 'accept', 'order', 'order-1', 'pending',
+       'delivery_send_started', 1, ?, ?, ?)`).run(NOW_SEC - 600, NOW_SEC - 600, NOW_SEC - 600);
+    external(ok);
+    const response = await accept();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'delivery_result_unknown', outcome: 'unknown' });
+    expect(deliveryCalls).toHaveLength(0);
+  });
+
+  it('外で受け付けられた直後に注文がほかで変わったら、成功にも失敗にもせず「確認できない」で残す', async () => {
+    seedOrder({ status: 'new', version: 1 });
+    external(async () => {
+      testDb.raw.prepare("UPDATE rt_delivery_orders SET version = 2 WHERE id = 'order-1'").run();
+      return new Response('{}', { status: 200 });
+    });
+    const response = await accept();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'delivery_result_unknown', outcome: 'unknown' });
+    expect(dispatchRows()[0]).toMatchObject({ status: 'pending', error_code: 'delivery_result_unknown' });
+    expect(orderRow()).toMatchObject({ status: 'new', version: 2 });
+  });
+
+  for (const [name, code, expected] of [
+    ['はっきり断られた（400）', 400, 'delivery_rejected'],
+    ['処理できないと返された（422）', 422, 'delivery_rejected'],
+    ['混み合いで受け付けられなかった（429）', 429, 'delivery_rate_limited'],
+    ['認証が通らなかった（401）', 401, 'delivery_authentication_failed'],
+  ] as const) {
+    it(`${name}時は「失敗」で返し、押し直せば送れる`, async () => {
+      seedOrder({ status: 'new', version: 1 });
+      external(status(code));
+      const first = await accept();
+      expect(await first.json()).toMatchObject({ success: false, code: expected, outcome: 'failed' });
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+      external(ok);
+      const again = await accept();
+      expect(again.status).toBe(200);
+      expect(deliveryCalls).toHaveLength(2);
+      expect(orderRow()).toMatchObject({ status: 'cooking', version: 2 });
+    });
+  }
+
+  it('送信が止められている環境で断った分は送っていないので、設定後に押し直せる', async () => {
+    seedOrder({ status: 'new', version: 1 });
+    env = { ...env, RT_DELIVERY_SEND_ENABLED: 'false' } as Env['Bindings'];
+    const first = await accept();
+    expect(await first.json()).toMatchObject({ code: 'delivery_send_disabled', outcome: 'failed' });
+    env = { ...env, RT_DELIVERY_SEND_ENABLED: 'true' } as Env['Bindings'];
+    external(ok);
+    expect((await accept()).status).toBe(200);
+    expect(deliveryCalls).toHaveLength(1);
+  });
+
+  it('同時に2人が押しても、外へ出るのは1回だけ', async () => {
+    seedOrder({ status: 'new', version: 1 });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    external(async () => { await gate; return new Response('{}', { status: 200 }); });
+    const first = accept();
+    const second = accept();
+    // 先に届いた方が外へ出るのを待つ間に、もう1人の押しが決着する。
+    await vi.waitFor(() => expect(deliveryCalls.length).toBeGreaterThanOrEqual(1));
+    const late = await second;
+    release();
+    const early = await first;
+    const statuses = [early.status, late.status].sort();
+    expect(statuses).toEqual([200, 409]);
+    expect(await late.json()).toMatchObject({ code: 'delivery_order_in_progress', outcome: 'in_progress' });
+    expect(deliveryCalls).toHaveLength(1);
+    expect(orderRow()).toMatchObject({ status: 'cooking', version: 2 });
+  });
+
+  it('ロケットナウでも同じに止める', async () => {
+    env = { ...env, RT_DELIVERY_ROCKETNOW_API_BASE_URL: 'https://rocketnow.example.test', RT_DELIVERY_ROCKETNOW_API_TOKEN: 'rn-token' } as Env['Bindings'];
+    seedOrder({ status: 'cooking', version: 1, service: 'rocketnow' });
+    external(timeout);
+    const first = await call('/api/restaurant-test/delivery/orders/order-1/ready', { body: { expectedVersion: 1 } });
+    expect(first.status).toBe(409);
+    const body = await first.json() as Record<string, unknown>;
+    expect(body).toMatchObject({ code: 'delivery_result_unknown', outcome: 'unknown' });
+    expect(String(body.error)).toContain('ロケットナウ');
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    external(ok);
+    expect((await call('/api/restaurant-test/delivery/orders/order-1/ready', { body: { expectedVersion: 1 } })).status).toBe(409);
+    expect(deliveryCalls).toHaveLength(1);
+  });
+
+  describe('相手の画面で確かめた後に進める', () => {
+    const CONFIRM_RESULT = 'delivery-order-confirm-result';
+    const confirm = (body: Record<string, unknown>) =>
+      call('/api/restaurant-test/delivery/orders/order-1/confirm-result', { body, confirm: CONFIRM_RESULT });
+
+    async function unknownAccept(): Promise<void> {
+      seedOrder({ status: 'new', version: 1 });
+      external(timeout);
+      expect((await accept()).status).toBe(409);
+      vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+      external(ok);
+    }
+
+    it('「受け付けられていた」を選ぶと、外へ送らずに注文を進める', async () => {
+      await unknownAccept();
+      const response = await confirm({ expectedVersion: 1, outcome: 'applied' });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ success: true, order: { id: 'order-1', status: 'cooking' } });
+      expect(deliveryCalls).toHaveLength(1);
+      expect(orderRow()).toMatchObject({ status: 'cooking', version: 2 });
+      expect(dispatchRows()[0]).toMatchObject({ status: 'succeeded', error_code: 'delivery_confirmed_applied' });
+    });
+
+    it('「受け付けられていなかった」を選ぶと、もう一度押して送れる', async () => {
+      await unknownAccept();
+      const response = await confirm({ expectedVersion: 1, outcome: 'not_applied' });
+      expect(response.status).toBe(200);
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+      expect(dispatchRows()[0]).toMatchObject({ status: 'failed', error_code: 'delivery_confirmed_not_applied' });
+      expect((await accept()).status).toBe(200);
+      expect(deliveryCalls).toHaveLength(2);
+    });
+
+    it('送っている途中（30秒以内）は確かめの記録を受け付けない', async () => {
+      seedOrder({ status: 'new', version: 1 });
+      // ほかの端末が10秒前に送り始め、まだ結果を待っている状態。
+      testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+        (id, account_id, store_id, service, action, target_kind, target_id, status, error_code, attempts,
+         requested_at, created_at, updated_at)
+        VALUES ('busy-1', 'account-2', 'store-shibuya', 'demaecan', 'accept', 'order', 'order-1', 'pending',
+         'delivery_send_started', 1, ?, ?, ?)`).run(NOW_SEC - 10, NOW_SEC - 10, NOW_SEC - 10);
+      const response = await confirm({ expectedVersion: 1, outcome: 'not_applied' });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'delivery_order_in_progress' });
+    });
+
+    it('確かめることが無い注文・違う版・違う選び方は断る', async () => {
+      seedOrder({ status: 'new', version: 1 });
+      expect((await confirm({ expectedVersion: 1, outcome: 'applied' })).status).toBe(409);
+      await (async () => {
+        external(timeout);
+        expect((await accept()).status).toBe(409);
+        vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+      })();
+      expect((await confirm({ expectedVersion: 2, outcome: 'applied' })).status).toBe(409);
+      expect((await confirm({ expectedVersion: 1, outcome: 'maybe' })).status).toBe(400);
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+    });
+
+    it('取り消せない操作の確認なしでは記録しない', async () => {
+      await unknownAccept();
+      const response = await call('/api/restaurant-test/delivery/orders/order-1/confirm-result', {
+        body: { expectedVersion: 1, outcome: 'applied' },
+      });
+      expect(response.status).toBe(428);
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+      expect(dispatchRows()[0]).toMatchObject({ status: 'pending', error_code: 'delivery_result_unknown' });
+    });
+
+    it('取り消しの結果を「受け付けられていた」にするときは理由を求め、理由つきで進める', async () => {
+      seedOrder({ status: 'cooking', version: 2 });
+      external(timeout);
+      expect((await call('/api/restaurant-test/delivery/orders/order-1/cancel', {
+        body: { expectedVersion: 2, reason_code: 'store_busy' }, confirm: CANCEL_CONFIRM_TOKEN,
+      })).status).toBe(409);
+      vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+      expect((await confirm({ expectedVersion: 2, outcome: 'applied' })).status).toBe(400);
+      const response = await confirm({ expectedVersion: 2, outcome: 'applied', reason_code: 'store_busy' });
+      expect(response.status).toBe(200);
+      expect(orderRow()).toMatchObject({ status: 'canceled', version: 3, cancel_reason_code: 'store_busy', canceled_by: 'store' });
+      expect(deliveryCalls).toHaveLength(1);
+    });
+
+    it('担当者（staff）は確かめの記録をできない', async () => {
+      await unknownAccept();
+      useStaffRole('staff');
+      const response = await call('/api/restaurant-test/delivery/orders/order-1/confirm-result', {
+        body: { expectedVersion: 1, outcome: 'applied' }, token: 'staff-session', confirm: CONFIRM_RESULT,
+      });
+      expect(response.status).toBe(403);
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+    });
   });
 });
