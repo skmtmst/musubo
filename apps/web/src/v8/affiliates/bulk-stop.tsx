@@ -7,8 +7,14 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import { formatNumber } from '@/lib/format'
 import type { AffiliateListRow } from './display'
 
-export type BulkStopTarget = { id: string; name: string }
+export type BulkStopTarget = { id: string; name: string; code?: string }
 export type BulkStopFailure = { id: string; name: string; reason: string }
+export type BulkStopOutcome = {
+  doneCount: number
+  failures: BulkStopFailure[]
+  unknown: BulkStopTarget[]
+  notSent: BulkStopTarget[]
+}
 
 export type BulkStopSession = {
   accountId: string | null
@@ -19,6 +25,18 @@ export type BulkStopSession = {
 }
 
 const NAME_PREVIEW_LIMIT = 5
+
+export function formatBulkTargetWithCode(person: BulkStopTarget): string {
+  const code = typeof person.code === 'string' ? person.code.trim() : ''
+  return code ? `${person.name}（${code}）` : person.name
+}
+
+export function formatBulkTargetsWithCode(people: readonly BulkStopTarget[], limit = NAME_PREVIEW_LIMIT): string {
+  if (people.length === 0) return 'なし'
+  const head = people.slice(0, limit).map(formatBulkTargetWithCode).join('、')
+  const rest = people.length - limit
+  return rest > 0 ? `${head} ほか ${formatNumber(rest)} 人` : head
+}
 
 export function formatBulkPeopleNames(people: readonly BulkStopTarget[], limit = NAME_PREVIEW_LIMIT): string {
   if (people.length === 0) return 'なし'
@@ -35,6 +53,28 @@ export function formatBulkFailureSummary(failures: readonly BulkStopFailure[]): 
   const rest = failures.length - NAME_PREVIEW_LIMIT
   const suffix = rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ''
   return `紹介を止められなかった人がいます（${formatNumber(failures.length)} 人）：${details}${suffix}`
+}
+
+export function formatBulkStoppedSummary(outcome: BulkStopOutcome): string {
+  const parts = [
+    `途中で紹介のまとめ停止を止めました（済み ${formatNumber(outcome.doneCount)} 人／失敗 ${formatNumber(outcome.failures.length)} 人／結果を確認できない ${formatNumber(outcome.unknown.length)} 人／していない ${formatNumber(outcome.notSent.length)} 人）。`,
+  ]
+  if (outcome.unknown.length > 0) {
+    parts.push(`結果を確認できない紹介者：${formatBulkTargetsWithCode(outcome.unknown)}。`)
+  }
+  if (outcome.failures.length > 0) {
+    const failedDetails = outcome.failures
+      .slice(0, NAME_PREVIEW_LIMIT)
+      .map((item) => `${item.name}（${item.reason}）`)
+      .join('、')
+    const rest = outcome.failures.length - NAME_PREVIEW_LIMIT
+    parts.push(`失敗した紹介者：${failedDetails}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ''}。`)
+  }
+  if (outcome.notSent.length > 0) {
+    parts.push(`していない紹介者：${formatBulkPeopleNames(outcome.notSent)}。`)
+  }
+  parts.push('一覧を読み直して今の状態を確かめてください。')
+  return parts.join('')
 }
 
 export function bulkStopUnavailableReason(
@@ -63,6 +103,9 @@ export function AffiliateBulkStopDialog({
   busy,
   error,
   failures,
+  unknown,
+  notSent,
+  retryableIds,
   retryableCount,
   acknowledgedIds,
   onConfirm,
@@ -77,6 +120,9 @@ export function AffiliateBulkStopDialog({
   busy: boolean
   error: string
   failures: readonly BulkStopFailure[]
+  unknown: readonly BulkStopTarget[]
+  notSent: readonly BulkStopTarget[]
+  retryableIds: ReadonlySet<string>
   retryableCount: number
   acknowledgedIds: ReadonlySet<string>
   onConfirm: () => Promise<boolean | undefined>
@@ -85,15 +131,25 @@ export function AffiliateBulkStopDialog({
 }) {
   if (!session) return null
 
+  const hasStopped = unknown.length > 0 || notSent.length > 0
   const remainingTargets = session.started
     ? session.targets.filter((target) => !acknowledgedIds.has(target.id))
     : session.targets
-  const shownTargets = failures.length > 0 && retryableCount === 0 ? [] : remainingTargets
+  const shownTargets =
+    hasStopped || (failures.length > 0 && retryableCount === 0)
+      ? []
+      : failures.length > 0
+        ? remainingTargets.filter((target) => retryableIds.has(target.id))
+        : remainingTargets
   const scopeChanged = session.accountId !== currentAccountId || session.scopeKey !== currentScopeKey || readonly || rolePending
-  const cannotRun = scopeChanged || shownTargets.length === 0 || (failures.length > 0 && retryableCount === 0)
+  const cannotRun = scopeChanged || hasStopped || shownTargets.length === 0 || (failures.length > 0 && retryableCount === 0)
   const disabledReason = scopeChanged
     ? '一覧の条件やアカウントが変わりました。閉じて選び直してください。'
-    : '止められる対象がありません。閉じて一覧を確かめてください。'
+    : unknown.length > 0
+      ? '結果を確認できない紹介者がいるため、閉じて一覧を読み直し、今の状態を確かめてください。'
+      : notSent.length > 0
+        ? '途中で処理を止めたため、閉じて一覧を読み直し、今の状態を確かめてください。'
+        : '止められる対象がありません。閉じて一覧を確かめてください。'
   const titleCount = shownTargets.length
 
   return (
@@ -142,6 +198,20 @@ export function AffiliateBulkStopDialog({
           </DetailSection>
         </DetailContent>
       ) : null}
+      {unknown.length > 0 ? (
+        <DetailContent>
+          <DetailSection title={`結果を確認できない紹介者（${formatNumber(unknown.length)} 人）`}>
+            <DetailFields>
+              {unknown.map((item) => (
+                <div key={item.id}>
+                  <dt title={formatBulkTargetWithCode(item)}>{formatBulkTargetWithCode(item)}</dt>
+                  <dd>通信失敗または時間切れのため、閉じて一覧を読み直し今の状態を確かめてください</dd>
+                </div>
+              ))}
+            </DetailFields>
+          </DetailSection>
+        </DetailContent>
+      ) : null}
       {failures.length > 0 ? (
         <DetailContent>
           <DetailSection title={`止められなかった紹介者（${formatNumber(failures.length)} 人）`}>
@@ -152,6 +222,20 @@ export function AffiliateBulkStopDialog({
                   <dd>{item.reason}</dd>
                 </div>
               ))}
+            </DetailFields>
+          </DetailSection>
+        </DetailContent>
+      ) : null}
+      {notSent.length > 0 ? (
+        <DetailContent>
+          <DetailSection title={`していない紹介者（${formatNumber(notSent.length)} 人）`}>
+            <DetailFields>
+              <div>
+                <dt>{`未送信（${formatNumber(notSent.length)} 人）`}</dt>
+                <dd title={notSent.map((item) => item.name).join('、')}>
+                  {formatBulkPeopleNames(notSent)}
+                </dd>
+              </div>
             </DetailFields>
           </DetailSection>
         </DetailContent>

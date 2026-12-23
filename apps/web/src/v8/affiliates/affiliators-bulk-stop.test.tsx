@@ -35,6 +35,8 @@ const state = vi.hoisted(() => ({
   failApprovals: false,
 }))
 
+const toastSpy = vi.hoisted(() => vi.fn())
+
 const mocks = vi.hoisted(() => ({
   affiliatesList: vi.fn(),
   allReport: vi.fn(),
@@ -46,6 +48,14 @@ const mocks = vi.hoisted(() => ({
   archiveAffiliate: vi.fn(),
   updateAffiliate: vi.fn(),
 }))
+
+vi.mock('@/components/shared/toast', async (importOriginal: () => Promise<typeof import('@/components/shared/toast')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    notifyToast: (...args: unknown[]) => toastSpy(...args),
+  }
+})
 
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
@@ -149,6 +159,7 @@ beforeEach(() => {
   state.pendingApprovals = []
   verifiedStaffRole('owner')
 
+  toastSpy.mockReset()
   mocks.folderList.mockReset().mockResolvedValue({ success: true, data: [] })
   mocks.folderCreate.mockReset().mockResolvedValue({
     success: true,
@@ -344,8 +355,8 @@ describe('紹介者のまとめて紹介を止める', () => {
   it('一部だけ失敗した時は誰がなぜ止められなかったかを窓と閉じた後の画面に残す', async () => {
     mocks.archiveAffiliate.mockImplementation(async (id: string) => {
       if (id === 'af-1') return { success: true }
-      if (id === 'af-2') throw new ApiError(403, JSON.stringify({ error: 'この紹介者を止める権限がありません' }))
-      throw new Error('通信が切れました')
+      if (id === 'af-2') throw new ApiError(403, 'この紹介者を止める権限がありません')
+      return { success: false, error: '停止条件を確認してください' }
     })
 
     render(<AffiliatesV8 />)
@@ -363,7 +374,7 @@ describe('紹介者のまとめて紹介を止める', () => {
     expect(dialog.textContent).toContain('佐藤紹介')
     expect(dialog.textContent).toContain('この紹介者を止める権限がありません')
     expect(dialog.textContent).toContain('鈴木紹介')
-    expect(dialog.textContent).toContain('通信が切れました')
+    expect(dialog.textContent).toContain('停止条件を確認してください')
 
     // 窓を閉じて一覧を再読込したあとも、誰がなぜ失敗したかが画面に残る
     fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
@@ -372,7 +383,67 @@ describe('紹介者のまとめて紹介を止める', () => {
     expect(document.body.textContent).toContain('佐藤紹介')
     expect(document.body.textContent).toContain('この紹介者を止める権限がありません')
     expect(document.body.textContent).toContain('鈴木紹介')
-    expect(document.body.textContent).toContain('通信が切れました')
+    expect(document.body.textContent).toContain('停止条件を確認してください')
+  })
+
+  it('通信失敗・時間切れ・5xxでは残りの紹介者へ送らずに止め、結果を確認できない名前と番号を分けて4分類で出し一覧の再読込を案内する', async () => {
+    state.affiliates = [
+      makeAffiliate(1, { name: '田中紹介', code: 'tanaka' }),
+      makeAffiliate(2, { name: '佐藤紹介', code: 'sato' }),
+      makeAffiliate(3, { name: '鈴木紹介', code: 'suzuki' }),
+      makeAffiliate(4, { name: '高橋紹介', code: 'takahashi' }),
+    ]
+    mocks.archiveAffiliate.mockImplementation(async (id: string) => {
+      if (id === 'af-1') return { success: true }
+      if (id === 'af-2') throw new ApiError(403, 'この紹介者を止める権限がありません')
+      if (id === 'af-3') throw new Error('通信できませんでした。接続を確かめて、もう一度お試しください。')
+      return { success: true }
+    })
+
+    render(<AffiliatesV8 />)
+    await flush()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'このページの全員を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
+    const dialog = await screen.findByRole('alertdialog', { name: '4 人の紹介をまとめて止めますか？' })
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'まとめて止める' }))
+    })
+
+    // 3人目の通信不明で直ちに止まり、4人目（af-4）は送信しない
+    expect(mocks.archiveAffiliate.mock.calls.map((call) => call[0])).toEqual(['af-1', 'af-2', 'af-3'])
+
+    const currentDialog = screen.getByRole('alertdialog')
+    const alertText = within(currentDialog).getByRole('alert').textContent ?? ''
+    expect(alertText).toContain('済み 1 人')
+    expect(alertText).toContain('失敗 1 人')
+    expect(alertText).toContain('結果を確認できない 1 人')
+    expect(alertText).toContain('していない 1 人')
+    expect(alertText).toContain('鈴木紹介（suzuki）')
+    expect(alertText).toContain('高橋紹介')
+    expect(alertText).toContain('一覧を読み直')
+    expect(alertText).not.toContain('できませんでした')
+    expect(alertText).not.toContain('もう一度押すと')
+    expect(within(currentDialog).getByRole('button', { name: 'もう一度' }).hasAttribute('disabled')).toBe(true)
+
+    expect(currentDialog.textContent).toContain('結果を確認できない紹介者（1 人）')
+    expect(currentDialog.textContent).toContain('止められなかった紹介者（1 人）')
+    expect(currentDialog.textContent).toContain('していない紹介者（1 人）')
+
+    // 閉じた後も一覧の帯に4分類と対象が残り、再読込を案内する
+    fireEvent.click(within(currentDialog).getByRole('button', { name: 'キャンセル' }))
+    await flush()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(document.body.textContent).toContain('済み 1 人')
+    expect(document.body.textContent).toContain('失敗 1 人')
+    expect(document.body.textContent).toContain('結果を確認できない 1 人')
+    expect(document.body.textContent).toContain('していない 1 人')
+    expect(document.body.textContent).toContain('鈴木紹介（suzuki）')
+    expect(document.body.textContent).toContain('佐藤紹介')
+    expect(document.body.textContent).toContain('高橋紹介')
+    expect(document.body.textContent).not.toContain('もう一度押すと')
+    expect(screen.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
   })
 
   it('一部だけ失敗した後の確認窓では、題の人数も残りの対象人数と一致する', async () => {
@@ -436,6 +507,12 @@ describe('紹介者のまとめて紹介を止める', () => {
     // 2人目（af-2）には送られず、店Bの画面に前の店の失敗帯も出さない
     expect(mocks.archiveAffiliate.mock.calls.map((call) => call[0])).toEqual(['af-1'])
     expect(document.body.textContent).not.toContain('紹介を止められなかった人がいます')
+    expect(toastSpy).toHaveBeenCalledTimes(1)
+    const toastText = String(toastSpy.mock.calls[0]?.[0] ?? '')
+    expect(toastText).toContain('済み 1 人')
+    expect(toastText).toContain('失敗 0 人')
+    expect(toastText).toContain('結果を確認できない 0 人')
+    expect(toastText).toContain('していない 1 人')
   })
 
   it('承認待ち一覧の取得に失敗している間は0件とみなさず、まとめて紹介を止められない', async () => {

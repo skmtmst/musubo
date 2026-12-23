@@ -3,11 +3,11 @@
 import type { FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
+import { isApiErrorInstance } from '@/components/shared/api-error-message'
 import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import {
   BULK_CHANGED_NOTICE,
   BULK_MISSING_REASON,
-  bulkStoppedMessage,
   pruneSelection,
   sameIds,
 } from '@/components/shared/bulk-scope'
@@ -22,7 +22,7 @@ import CopyTextButton from '@/components/shared/copy-text-button'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Banknote, CircleHelp, Download, Plus, Trophy, Users } from 'lucide-react';
-import { ApiError, api, type ConversionApprovalItem } from '@/lib/api'
+import { api, type ConversionApprovalItem } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import Button from '@/components/shared/button'
 import StatusBadge from '@/components/shared/status-badge'
@@ -64,8 +64,13 @@ import {
   AffiliateBulkStopDialog,
   bulkStopUnavailableReason,
   formatBulkFailureSummary,
+  formatBulkPeopleNames,
+  formatBulkStoppedSummary,
+  formatBulkTargetsWithCode,
   type BulkStopFailure,
+  type BulkStopOutcome,
   type BulkStopSession,
+  type BulkStopTarget,
 } from './bulk-stop'
 import AffiliateDrawer from './drawer'
 import { useFolderMove } from '@/components/shared/use-folder-move'
@@ -96,6 +101,14 @@ type FilterKey = 'active' | 'reward'
 type SortKey = 'conversions' | 'reward' | 'name' | 'newest'
 type GroupKey = 'all' | 'rate' | 'fixed' | 'none' | 'stopped'
 type LoadState = 'loading' | 'ready' | 'error'
+
+/* 通信失敗・時間切れ・5xx は成否を断定できないため「結果を確認できない」に分類する。 */
+function isUnknownBulkStopOutcome(cause: unknown): boolean {
+  if (isApiErrorInstance(cause)) {
+    return cause.status >= 500 || cause.status === 408 || cause.status <= 0
+  }
+  return true
+}
 
 /** 「よく使う絞り込み」：絞り込みと並びを1つにまとめた見方。 */
 const SAVED_VIEWS: Array<{ value: string; label: string; filters: FilterKey[]; sort: SortKey; group?: GroupKey }> = [
@@ -165,9 +178,11 @@ export default function AffiliatorsTab() {
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkError, setBulkError] = useState('')
   const [bulkFailures, setBulkFailures] = useState<BulkStopFailure[]>([])
+  const [bulkUnknown, setBulkUnknown] = useState<BulkStopTarget[]>([])
+  const [bulkNotSent, setBulkNotSent] = useState<BulkStopTarget[]>([])
   const [bulkRetryableIds, setBulkRetryableIds] = useState<string[]>([])
   const [bulkAckSnapshot, setBulkAckSnapshot] = useState<Set<string>>(() => new Set())
-  const [lastBulkFailures, setLastBulkFailures] = useState<BulkStopFailure[]>([])
+  const [lastBulkOutcome, setLastBulkOutcome] = useState<BulkStopOutcome | null>(null)
   const [linkBaseUrl, setLinkBaseUrl] = useState<string | null>(null)
 
   const listAccount = useRef(accountId)
@@ -177,7 +192,7 @@ export default function AffiliatorsTab() {
     setPendingItems([])
     setApprovalTruncated(false)
     setApprovalState('loading')
-    setLastBulkFailures([])
+    setLastBulkOutcome(null)
   }, [accountId])
   const mounted = useRef(true)
   useEffect(() => {
@@ -432,6 +447,8 @@ export default function AffiliatorsTab() {
     setBulkSession(null)
     setBulkError('')
     setBulkFailures([])
+    setBulkUnknown([])
+    setBulkNotSent([])
     setBulkRetryableIds([])
   }, [])
 
@@ -458,12 +475,14 @@ export default function AffiliatorsTab() {
     setBulkAckSnapshot(new Set())
     setBulkError('')
     setBulkFailures([])
+    setBulkUnknown([])
+    setBulkNotSent([])
     setBulkRetryableIds([])
     setBulkSession({
       accountId,
       scopeKey: bulkScopeKey,
-      targets: selectedStoppableRows.map((row) => ({ id: row.id, name: row.name })),
-      excludedPending: excludedPendingOnPage.map((row) => ({ id: row.id, name: row.name })),
+      targets: selectedStoppableRows.map((row) => ({ id: row.id, name: row.name, code: row.code })),
+      excludedPending: excludedPendingOnPage.map((row) => ({ id: row.id, name: row.name, code: row.code })),
       started: false,
     })
   }
@@ -480,10 +499,10 @@ export default function AffiliatorsTab() {
     if (!bulkSession.started) {
       const nowTargets = live.stoppablePagedRows
         .filter((row) => live.selected.has(row.id))
-        .map((row) => ({ id: row.id, name: row.name }))
+        .map((row) => ({ id: row.id, name: row.name, code: row.code }))
       const nowExcluded = live.pagedRows
         .filter((row) => row.isActive && live.pendingAffiliateIds.has(row.id))
-        .map((row) => ({ id: row.id, name: row.name }))
+        .map((row) => ({ id: row.id, name: row.name, code: row.code }))
       const pinnedIds = bulkSession.targets.map((target) => target.id)
       const nowIds = nowTargets.map((target) => target.id)
       if (!sameIds(pinnedIds, nowIds)) {
@@ -494,7 +513,10 @@ export default function AffiliatorsTab() {
       setBulkSession((cur) => (cur ? { ...cur, started: true } : null))
     }
 
-    const queue = bulkSession.targets.filter((target) => !bulkAcknowledged.current.has(target.id))
+    const retryFilter = bulkSession.started && bulkRetryableIds.length > 0 ? new Set(bulkRetryableIds) : null
+    const queue = bulkSession.targets.filter(
+      (target) => !bulkAcknowledged.current.has(target.id) && (!retryFilter || retryFilter.has(target.id)),
+    )
     if (queue.length === 0) return undefined
 
     const startScopeKey = bulkSession.scopeKey
@@ -508,17 +530,22 @@ export default function AffiliatorsTab() {
     setBulkError('')
 
     const failures: Array<BulkStopFailure & { retryable: boolean }> = []
+    const unknownItems: BulkStopTarget[] = []
+    const notSentItems: BulkStopTarget[] = []
     let interrupted = false
     let inFlightDone = 0
 
     try {
-      for (const target of queue) {
+      for (let index = 0; index < queue.length; index += 1) {
+        const target = queue[index]!
         if (!isCurrent()) {
+          notSentItems.push(...queue.slice(index))
           interrupted = true
           break
         }
         const currentState = liveBulkState.current
         if (currentState.approvalState !== 'ready' || currentState.approvalTruncated) {
+          notSentItems.push(...queue.slice(index))
           interrupted = true
           break
         }
@@ -543,9 +570,23 @@ export default function AffiliatorsTab() {
 
         try {
           const res = await api.affiliates.archive(target.id, { mode: 'pause' })
-          if (!res.success) throw new Error(res.error || '紹介を止められませんでした')
+          if (!res.success) {
+            if (!isCurrent()) {
+              notSentItems.push(...queue.slice(index + 1))
+              interrupted = true
+              break
+            }
+            failures.push({
+              id: target.id,
+              name: liveRow.name,
+              reason: bulkFailureReason(new Error(res.error || ''), '紹介を止められませんでした'),
+              retryable: true,
+            })
+            continue
+          }
           if (!isCurrent()) {
             inFlightDone += 1
+            notSentItems.push(...queue.slice(index + 1))
             interrupted = true
             break
           }
@@ -558,11 +599,18 @@ export default function AffiliatorsTab() {
             return next
           })
         } catch (cause) {
+          if (isUnknownBulkStopOutcome(cause)) {
+            unknownItems.push({ id: target.id, name: liveRow.name, code: liveRow.code })
+            notSentItems.push(...queue.slice(index + 1))
+            if (!isCurrent()) interrupted = true
+            break
+          }
           if (!isCurrent()) {
+            notSentItems.push(...queue.slice(index + 1))
             interrupted = true
             break
           }
-          const retryable = !(cause instanceof ApiError && cause.status === 404)
+          const retryable = !(isApiErrorInstance(cause) && cause.status === 404)
           failures.push({
             id: target.id,
             name: liveRow.name,
@@ -576,8 +624,10 @@ export default function AffiliatorsTab() {
 
       if (interrupted) {
         const doneCount = bulkAcknowledged.current.size + inFlightDone
-        const remainingCount = Math.max(0, bulkSession.targets.length - doneCount)
-        notifyToast(bulkStoppedMessage(doneCount, remainingCount), { tone: 'info' })
+        notifyToast(
+          `途中で紹介のまとめ停止を止めました（済み ${formatNumber(doneCount)} 人／失敗 ${formatNumber(failures.length)} 人／結果を確認できない ${formatNumber(unknownItems.length)} 人／していない ${formatNumber(notSentItems.length)} 人）。一覧を読み直します。`,
+          { tone: unknownItems.length > 0 || failures.length > 0 ? 'error' : 'info' },
+        )
         if (liveBulkState.current.scopeKey === startScopeKey) {
           void loadList()
           void loadApprovals({ fresh: true })
@@ -588,20 +638,49 @@ export default function AffiliatorsTab() {
       const acknowledged = new Set(bulkAcknowledged.current)
       setBulkAckSnapshot(acknowledged)
       const doneTotal = bulkSession.targets.filter((target) => acknowledged.has(target.id)).length
+      const failureList = failures.map(({ id, name, reason }) => ({ id, name, reason }))
 
-      if (failures.length > 0) {
-        const retryIds = failures.filter((item) => item.retryable).map((item) => item.id)
-        const failureList = failures.map(({ id, name, reason }) => ({ id, name, reason }))
+      if (unknownItems.length > 0 || notSentItems.length > 0) {
+        const outcome: BulkStopOutcome = {
+          doneCount: doneTotal,
+          failures: failureList,
+          unknown: unknownItems,
+          notSent: notSentItems,
+        }
         setBulkFailures(failureList)
-        setBulkRetryableIds(retryIds)
-        setLastBulkFailures(failureList)
-        setSelected(new Set(retryIds))
-        const retryNote = retryIds.length > 0 ? 'もう一度押すと未完了の人だけやり直します。' : '閉じて一覧の状態を確かめてください。'
-        setBulkError(`${formatNumber(doneTotal)} 人を止めました。${formatNumber(failures.length)} 人は止められませんでした。${retryNote}`)
+        setBulkUnknown(unknownItems)
+        setBulkNotSent(notSentItems)
+        setBulkRetryableIds([])
+        setLastBulkOutcome(outcome)
+        setSelected(new Set())
+        const unknownPart = unknownItems.length > 0 ? `結果を確認できない紹介者：${formatBulkTargetsWithCode(unknownItems)}` : ''
+        const notSentPart = notSentItems.length > 0 ? `${unknownPart ? '。' : ''}していない紹介者：${formatBulkPeopleNames(notSentItems)}` : ''
+        const detailPart = unknownPart || notSentPart ? `${unknownPart}${notSentPart}。` : ''
+        setBulkError(
+          `途中で処理を止めました（済み ${formatNumber(doneTotal)} 人／失敗 ${formatNumber(failureList.length)} 人／結果を確認できない ${formatNumber(unknownItems.length)} 人／していない ${formatNumber(notSentItems.length)} 人）。${detailPart}閉じて一覧を読み直し、今の状態を確かめてください。`,
+        )
         return false
       }
 
-      setLastBulkFailures([])
+      if (failureList.length > 0) {
+        const retryIds = failures.filter((item) => item.retryable).map((item) => item.id)
+        setBulkFailures(failureList)
+        setBulkUnknown([])
+        setBulkNotSent([])
+        setBulkRetryableIds(retryIds)
+        setLastBulkOutcome({
+          doneCount: doneTotal,
+          failures: failureList,
+          unknown: [],
+          notSent: [],
+        })
+        setSelected(new Set(retryIds))
+        const retryNote = retryIds.length > 0 ? 'もう一度押すと未完了の人だけやり直します。' : '閉じて一覧の状態を確かめてください。'
+        setBulkError(`${formatNumber(doneTotal)} 人を止めました。${formatNumber(failureList.length)} 人は止められませんでした。${retryNote}`)
+        return false
+      }
+
+      setLastBulkOutcome(null)
       setSelected(new Set())
       clearBulkDialog()
       notifyToast(`${formatNumber(doneTotal)} 人の紹介を止めました。`)
@@ -612,7 +691,7 @@ export default function AffiliatorsTab() {
       bulkRunningRef.current = false
       if (mounted.current) setBulkBusy(false)
     }
-  }, [bulkBusy, bulkSession, clearBulkDialog, loadApprovals, loadList])
+  }, [bulkBusy, bulkRetryableIds, bulkSession, clearBulkDialog, loadApprovals, loadList])
 
   const exportCsv = () => {
     downloadCsv(csvFileName("アフィリエイター"), [
@@ -721,22 +800,31 @@ export default function AffiliatorsTab() {
     </>
   )
 
-  const bulkFailureNotice = lastBulkFailures.length > 0 ? formatBulkFailureSummary(lastBulkFailures) : undefined
-  const approvalWarning = !bulkFailureNotice && !readonly && approvalState === 'error' ? (
+  const closedBulkOutcome = bulkSession ? null : lastBulkOutcome
+  const bulkStoppedWarn =
+    closedBulkOutcome && (closedBulkOutcome.unknown.length > 0 || closedBulkOutcome.notSent.length > 0)
+      ? formatBulkStoppedSummary(closedBulkOutcome)
+      : undefined
+  const bulkFailureNotice =
+    closedBulkOutcome && !bulkStoppedWarn && closedBulkOutcome.failures.length > 0
+      ? formatBulkFailureSummary(closedBulkOutcome.failures)
+      : undefined
+  const hasBulkNotice = Boolean(bulkStoppedWarn || bulkFailureNotice)
+  const approvalWarning = !hasBulkNotice && !readonly && approvalState === 'error' ? (
     <>
       承認待ちの成果を確認できなかったため、まとめて紹介を止める操作を止めています。{' '}
       <Button type="button" variant="text" size="inline" onClick={() => { void loadApprovals({ fresh: true }) }}>
         もう一度読み込む
       </Button>
     </>
-  ) : !bulkFailureNotice && !readonly && approvalState === 'ready' && approvalTruncated ? (
+  ) : !hasBulkNotice && !readonly && approvalState === 'ready' && approvalTruncated ? (
     '承認待ちの成果が多いため一部のみ表示しています。まとめて紹介を止める代わりに、行の「…」から個別に確認して止めてください。'
   ) : undefined
   const notices = (
     <ToolbarNotices
       error={bulkFailureNotice}
-      warn={approvalWarning}
-      info={!bulkFailureNotice && !approvalWarning && approvalState === 'ready' && pendingCount > 0
+      warn={bulkStoppedWarn ?? approvalWarning}
+      info={!hasBulkNotice && !approvalWarning && approvalState === 'ready' && pendingCount > 0
         ? `承認待ちの成果が ${formatNumber(pendingCount)} 件あります。「成果承認」で認めると、次の締めで報酬に入ります。`
         : undefined}
     />
@@ -952,6 +1040,9 @@ export default function AffiliatorsTab() {
           busy={bulkBusy}
           error={bulkError}
           failures={bulkFailures}
+          unknown={bulkUnknown}
+          notSent={bulkNotSent}
+          retryableIds={new Set(bulkRetryableIds)}
           retryableCount={bulkRetryableIds.length}
           acknowledgedIds={bulkAckSnapshot}
           onConfirm={runBulkArchive}

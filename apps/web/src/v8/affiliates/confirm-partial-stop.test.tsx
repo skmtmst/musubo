@@ -102,7 +102,7 @@ afterEach(() => {
 })
 
 it('まとめ停止の受け付けた分を行へ反映し、取消後の読み込みでも未完了だけ選択に残る', async () => {
- archiveAffiliate.mockReset().mockImplementation(async (id: string) => { if (id === 'af-2') return { success: true }; throw new Error('通信できませんでした。') })
+ archiveAffiliate.mockReset().mockImplementation(async (id: string) => { if (id === 'af-2') return { success: true }; return { success: false, error: '停止条件を確認してください' } })
  await render()
  fireEvent.click(screen.getByRole('checkbox', { name: '多い人を選ぶ' })); fireEvent.click(screen.getByRole('checkbox', { name: '少ない人を選ぶ' }))
  fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
@@ -123,7 +123,7 @@ it('まとめ停止の受け付けた分を行へ反映し、取消後の読み�
 })
 
 it('まとめ停止の再試行は受け付け済みを飛ばし、未完了だけ1回送って閉じる', async () => {
- archiveAffiliate.mockReset().mockImplementation(async (id: string) => { if (id === 'af-2') return { success: true }; throw new Error('通信できませんでした。') })
+ archiveAffiliate.mockReset().mockImplementation(async (id: string) => { if (id === 'af-2') return { success: true }; return { success: false, error: '停止条件を確認してください' } })
  await render()
  fireEvent.click(screen.getByRole('checkbox', { name: '多い人を選ぶ' })); fireEvent.click(screen.getByRole('checkbox', { name: '少ない人を選ぶ' }))
  fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
