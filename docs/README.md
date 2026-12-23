@@ -1191,6 +1191,7 @@
 - [機能8 自動応答を設計と並べる](release-log/unreleased/450-kenta-auto-replies-v6-visual.md)
 - [568-masato-opsa-tenant-create.md](release-log/unreleased/568-masato-opsa-tenant-create.md)
 - [README.md](release-log/unreleased/README.md)
+- [pending-kenta-approvals-bulk-1223.md](release-log/unreleased/pending-kenta-approvals-bulk-1223.md)
 - [pending-kenta-matchg-g14.md](release-log/unreleased/pending-kenta-matchg-g14.md)
 - [pending-kenta-matchg-g20.md](release-log/unreleased/pending-kenta-matchg-g20.md)
 - [pending-kenta-matchg-g23-support.md](release-log/unreleased/pending-kenta-matchg-g23-support.md)
