@@ -29,3 +29,18 @@ it('候補を読み込んで見つからない時は、選び直しを求める'
   open()
   expect(markField()?.textContent).toContain('対応マークは今は選べません')
 })
+
+it('候補を読み込めなかった後も［行うことを足す］は押せて、［もう一度読み込む］で読み直せる', () => {
+  const retryTargets = vi.fn()
+  render(<InlineActionRowsV8 actions={[]} onChange={() => {}} {...base} targetsLoading={false} targetsError="選ぶ候補の一部を読み込めませんでした。" retryTargets={retryTargets} />)
+  const add = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('行うことを足す'))
+  expect(add).toBeTruthy()
+  expect(add!.disabled).toBe(false)
+  expect(add!.getAttribute('aria-disabled')).not.toBe('true')
+  fireEvent.click(add!)
+  const items = screen.getAllByRole('menuitem', { hidden: true })
+  expect(items.length).toBeGreaterThan(1)
+  for (const item of items) expect(item.getAttribute('aria-disabled') === 'true' || (item as HTMLButtonElement).disabled, item.textContent ?? '').toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  expect(retryTargets).toHaveBeenCalledTimes(1)
+})
