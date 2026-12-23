@@ -12,7 +12,7 @@ import {
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { accountFeatureIsEnabled } from '../services/feature-enforcement.js';
 import { restaurantEffectivelyEnabledForAccount } from '../services/tenant-features.js';
-import { restaurantTestEnabled } from '../lib/environment-features.js';
+import { restaurantChoiceRequired, restaurantTestEnabled } from '../lib/environment-features.js';
 import { Hono, type Context } from 'hono';
 
 import type { Env } from '../worker-env.js';
@@ -116,6 +116,7 @@ styles.put(base, async (c) => {
         images: c.env.IMAGES,
         catalogRuntime: starterCatalogRuntime(c),
         provisionRestaurantWorkspace: restaurantTestEnabled(c.env),
+        grantRestaurantPack: restaurantTestEnabled(c.env) && restaurantChoiceRequired(c.env),
       },
     ),
   });

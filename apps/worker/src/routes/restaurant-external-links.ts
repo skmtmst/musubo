@@ -8,7 +8,7 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { adminSessionTokenHashFromRequest } from '../middleware/auth.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { dbFor } from '../services/db-router.js';
-import { restaurantAccessMode } from '../services/tenant-features.js';
+import { restaurantDeliveryAllowed } from '../services/tenant-features.js';
 
 /** 独立した対応表だけを更新する。予約・在庫・待ち・送信処理へ渡さない。 */
 export const restaurantExternalLinks = new Hono<Env>();
@@ -25,7 +25,7 @@ async function selectedStore(c: Context<Env>): Promise<Store | Response> {
   if (!staff) return c.json({ success: false, error: '認証が必要です' }, 401);
   const tenantId = staff.tenantId ?? DEFAULT_TENANT_ID;
   const db = dbFor(c.env);
-  if (await restaurantAccessMode(c, c.req.query('account_id') ?? null) !== 'legacy') {
+  if (!await restaurantDeliveryAllowed(c, c.req.query('account_id') ?? null)) {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
   if (c.req.query('tenant_id') && c.req.query('tenant_id') !== tenantId) {
