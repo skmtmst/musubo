@@ -18,7 +18,7 @@ import { getLineAccountById } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
-import { countRetryableRecipients, RETRYABLE_UNSENT_CLAIM_SQL } from '@line-crm/db';
+import { getBroadcastRetryScopes, RETRYABLE_UNSENT_CLAIM_SQL } from '@line-crm/db';
 import { ACCOUNT_ACCESS_ERROR, ledgerCountsForBroadcasts, serializeBroadcast, storedBroadcastAudienceCount, BroadcastNotificationSettings, BROADCAST_NOTIFICATION_KEY, DEFAULT_BROADCAST_NOTIFICATIONS, notificationSentence, canAccessBroadcast, broadcastStatusView, recipientResultFilter, failedBreakdown } from './broadcasts-definition.js';
 import type { Context, Next } from 'hono';
 
@@ -296,11 +296,12 @@ export const get__api_broadcasts_id_recipients_9 = async (c: Context<Env, "/api/
     ).bind(...visibleAccounts.binds,...visibleAccounts.binds,...visibleAccounts.binds,id,...visible.bindings,limit + 1,cursor).all<RecipientRow>();
   const allRows = queryResult.results ?? [];
   const page = allRows.slice(0, limit);
-  const [counts, breakdown, retryableCount] = await Promise.all([
+  const [counts, breakdown, retry] = await Promise.all([
     countBroadcastLedger(c.env.DB, id),
     failedBreakdown(c.env.DB, id),
-    countRetryableRecipients(c.env.DB, id),
+    getBroadcastRetryScopes(c.env.DB, id),
   ]);
+  const {retryableCount,retryScopes,retryBreakdown}=retry;
   const ledgerRows = counts.sent + counts.failed + counts.unknown + counts.claimed;
   const totalCount = raw.total_count as number | null | undefined;
   const summary = {
@@ -308,10 +309,10 @@ export const get__api_broadcasts_id_recipients_9 = async (c: Context<Env, "/api/
     failedTemporary: breakdown.temporary,
     failedPermanent: breakdown.permanent,
     unknown: counts.unknown,
-    inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
-    pending: totalCount == null ? null : Math.max(0, Number(totalCount) - ledgerRows) + Math.max(0, retryableCount - breakdown.temporary),
+    inFlight: Math.max(0, counts.claimed - retryBreakdown.unsent),
+    pending: totalCount == null ? null : Math.max(0, Number(totalCount) - ledgerRows) + retryBreakdown.unsent,
     total: totalCount == null ? ledgerRows : Number(totalCount),
-    retryableCount,
+    retryableCount,retryScopes,retryBreakdown,
   };
   const responseItems = page.map((row) => {
         const view = row.retryable_unsent ? {group:'failed_temporary' as const, label:'未送信（再送できます）', detail:'まだ送っていないため、再送できます', retryable:true} : classifyBroadcastRecipient(row.state, row.error_code);

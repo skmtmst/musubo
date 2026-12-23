@@ -139,3 +139,47 @@ describe('GET /api/notifications/center?unread=1', () => {
     expect((await list('staff-a', { lineAccountId: 'account-a', unread: '0' })).status).toBe(200);
   });
 });
+
+async function markScope(scope: unknown, category = 'error') {
+  return app('staff-a').request('/api/notifications/center/read-all', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lineAccountId: 'account-a', category, scope }),
+  }, { DB: db.db } as Env['Bindings']);
+}
+
+test('読み込んだ種類の未読だけを既読にし、同じ時刻に増えた通知と既読時刻を保つ', async () => {
+  seed('shown', 10);
+  seed('already', 9); markRead('staff-a', 'already');
+  seed('update', 8, 'update');
+  seed('other-account', 7, 'error', 'account-b');
+  const { body } = await list('staff-a', {lineAccountId:'account-a',category:'error'});
+  const scope = (body.data as any).readScopes?.error;
+  expect(scope).toMatchObject({expectedCount:1});
+  seed('new-at-same-time', 10);
+  const result = await markScope(scope);
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({data:{updated:1}});
+  expect(db.raw.prepare("SELECT notification_id,read_at FROM staff_notification_reads WHERE staff_id='staff-a' ORDER BY notification_id").all()).toEqual([
+    {notification_id:'already',read_at:'2026-10-25T11:00:00.000Z'},
+    {notification_id:'shown',read_at:expect.any(String)},
+  ]);
+});
+
+test('同じ範囲の未読が減ったら409で現在数を返し、残りを既読にしない', async () => {
+  seed('a', 9); seed('b', 10);
+  const { body } = await list('staff-a',{lineAccountId:'account-a'});
+  const scope = (body.data as any).readScopes?.all;
+  expect(scope).toMatchObject({expectedCount:2});
+  markRead('staff-a','a');
+  const result = await markScope(scope,'all');
+  expect(result.status).toBe(409);
+  expect(await result.json()).toMatchObject({code:'BULK_SCOPE_CHANGED',data:{currentCount:1}});
+  expect(db.raw.prepare("SELECT notification_id FROM staff_notification_reads").all()).toEqual([{notification_id:'a'}]);
+});
+
+test('範囲のないまとめて既読も既読時刻を保つ', async () => {
+  seed('already',9); markRead('staff-a','already'); seed('unread',10);
+  const result = await markScope(undefined,'all');
+  expect(result.status).toBe(200);
+  expect(db.raw.prepare("SELECT read_at FROM staff_notification_reads WHERE notification_id='already'").get()).toEqual({read_at:'2026-10-25T11:00:00.000Z'});
+});

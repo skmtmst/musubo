@@ -1,3 +1,4 @@
+import { broadcastRetryScope, bulkScopeConflict } from '../lib/bulk-operation-scope.js';
 import { selectedBroadcastSender,mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { GapError } from '../services/gap-common.js';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
@@ -9,7 +10,7 @@ import { validateAfterActionVersion } from './broadcast-after-action-validation.
 import { parseJsonArray, sameJsonMeaning } from './broadcast-json.js';
 import { inputError, validatedInputBody, readBoundedBytes } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getBroadcastById, updateBroadcast, requestBroadcastStop, resumeBroadcastSending, beginBroadcastRetryAttempt, closeClaimsForStop, reopenFailedClaims, reopenUnsentClaims, getRetryableRecipientIds } from '@line-crm/db';
+import { getBroadcastById, updateBroadcast, requestBroadcastStop, resumeBroadcastSending, beginBroadcastRetryAttempt, beginScopedBroadcastRetryAttempt, closeClaimsForStop, reopenFailedClaims, reopenUnsentClaims, getRetryableRecipientIds } from '@line-crm/db';
 import type { BroadcastMessageType, BroadcastTargetType } from '@line-crm/db';
 import { MAX_BROADCAST_MESSAGES, parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import type { SegmentCondition } from '@line-crm/shared';
@@ -713,16 +714,14 @@ export const post__api_broadcasts_id_retry_failed_5 = async (c: Context<Env, "/a
 
     // 再送できるのは一時的な失敗だけ。恒常的な失敗（ブロックなど）は
     // 送り直しても通らないので対象にしない。
-    const retryable = await getRetryableRecipientIds(c.env.DB, id);
-    if (retryable.length === 0) {
-      return c.json({
-        success: false,
-        error: '再送できる相手がいません。一時的な失敗だけを送り直します（送達不明・届けられなかった相手は送りません）。',
-        code: 'NO_RETRY_TARGET',
-      }, 409);
+    const body = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+    const scope=body.scope;
+    if (scope!==undefined&&!broadcastRetryScope(scope)) {
+      return inputError(c,{success:false,error:'確認範囲が正しくありません',code:'INVALID_BULK_SCOPE'},400,['scope']);
     }
-
-    const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+    if (scope===undefined&&(await getRetryableRecipientIds(c.env.DB,id)).length===0) {
+      return c.json({success:false,error:'再送できる相手がいません。一時的な失敗だけを送り直します（送達不明・届けられなかった相手は送りません）。',code:'NO_RETRY_TARGET'},409);
+    }
     const expectedVersion = parseExpectedVersion((body as Record<string, unknown>).expectedVersion);
     if (expectedVersion === null) {
       return inputError(c, {
@@ -732,11 +731,11 @@ export const post__api_broadcasts_id_retry_failed_5 = async (c: Context<Env, "/a
       }, 400, ["expectedVersion"]);
     }
 
-    const attempt = await beginBroadcastRetryAttempt(c.env.DB, {
-      id,
-      expectedVersion,
-      segmentConditions: queueMarkerFor(existing),
-    });
+    const retryInput={id,expectedVersion,segmentConditions:queueMarkerFor(existing)};
+    const scopedAttempt=scope===undefined?null:await beginScopedBroadcastRetryAttempt(c.env.DB,retryInput,scope);
+    if(scopedAttempt&&!scopedAttempt.matched) return c.json(bulkScopeConflict(scopedAttempt.currentCount),409);
+    if(scopedAttempt&&scopedAttempt.currentCount===0) return c.json({success:false,error:'再送できる相手がいません。',code:'NO_RETRY_TARGET'},409);
+    const attempt=scopedAttempt??await beginBroadcastRetryAttempt(c.env.DB,retryInput);
     if (attempt.changes !== 1 || attempt.attemptNo === null) {
       return c.json({
         success: false,
@@ -747,8 +746,7 @@ export const post__api_broadcasts_id_retry_failed_5 = async (c: Context<Env, "/a
 
     // 失敗した相手だけを新しい試行番号で開け直す。送達済み・送達不明の行は
     // 触らない（`state = 'failed'` で絞る）。
-    const reopenedFailed = await reopenFailedClaims(c.env.DB, id, attempt.attemptNo);
-    const reopened = reopenedFailed + await reopenUnsentClaims(c.env.DB, id, attempt.attemptNo);
+    const reopened = scopedAttempt?.reopened ?? (await reopenFailedClaims(c.env.DB, id, attempt.attemptNo) + await reopenUnsentClaims(c.env.DB, id, attempt.attemptNo));
     const updated = await getBroadcastById(c.env.DB, id);
     const ledger = await broadcastLedgerSummary(c.env.DB, id);
     await recordBroadcastControlAudit(c, 'broadcast.retry_failed', existing, {

@@ -288,14 +288,14 @@ export async function processMultiAccountDedupBroadcast(
    * 違うので、両方を見る。
    */
   const blocked = await getBlockedRecipientIds(db, broadcast.id);
-  // 送り直せない失敗や、すでに送信を始めた相手も次の束から除く。
+  const attemptNo = Number(broadcast.send_attempt_no ?? 1) || 1;
+  // 送り直せない失敗や今の試行で開け直していない失敗、すでに送信を始めた相手も次の束から除く。
   // それらを束に含めると原子的な送信直前の照合が束全体を止めてしまう。
   const ineligible = await db.prepare(`SELECT friend_id FROM broadcast_send_claims WHERE broadcast_id=?
-    AND ((state='failed' AND COALESCE(error_code,'') NOT IN ('line_http_429','stopped_before_dispatch'))
+    AND ((state='failed' AND (COALESCE(error_code,'') NOT IN ('line_http_429','stopped_before_dispatch') OR attempt_no != ?))
       OR (state='claimed' AND dispatched_at IS NOT NULL))`)
-    .bind(broadcast.id).all<{friend_id:string}>();
+    .bind(broadcast.id, attemptNo).all<{friend_id:string}>();
   for (const row of ineligible.results ?? []) blocked.add(row.friend_id);
-  const attemptNo = Number(broadcast.send_attempt_no ?? 1) || 1;
   for(const id of await getBroadcastPreparationFailureIds(db,broadcast.id,attemptNo))blocked.add(id);
   // 成功数の正本は台帳の sent。台帳に行が無い既送キー（台帳より前に送った分）だけを足す。
   const preLedgerSent = await countPreLedgerSentKeys(db, broadcast.id, progress.sentIdentKeys, preview);

@@ -1,5 +1,5 @@
 import { fetchApi } from '../transport/request'
-import type { ApiResponse, LineMessageType, BroadcastBubble, BroadcastMessageOptions } from '@line-crm/shared'
+import type { ApiResponse, LineMessageType, BroadcastBubble, BroadcastMessageOptions, BroadcastRetryScope } from '@line-crm/shared'
 import type {
   ApiBroadcast,
   BroadcastApprovalCandidate,
@@ -223,13 +223,13 @@ export const broadcastsMethods = {
      * （ブロックなど）は含まれない**。相手へ実際に届くので、送信と同じ
      * 確認を要求する。
      */
-    retryFailed: (id: string, expectedVersion: number) =>
+    retryFailed: (id: string, expectedVersion: number, scope?: BroadcastRetryScope) =>
       fetchApi<ApiResponse<ApiBroadcast & { ledger: BroadcastLedger }> & { attemptNo?: number; retryTargets?: number }>(
         `/api/broadcasts/${id}/retry-failed`,
         {
           method: 'POST',
           headers: IRREVERSIBLE_BROADCAST_HEADERS,
-          body: JSON.stringify({ expectedVersion }),
+          body: JSON.stringify({ expectedVersion, scope }),
         },
       ),
     /**

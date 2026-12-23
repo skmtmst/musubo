@@ -400,7 +400,7 @@ describe('一斉配信の停止・再開・失敗分再送（#662）', () => {
       };
       // 「送信成功 N人」だけだと「残りは失敗」と読めてしまい、送達不明の
       // 相手を再送してよいものと誤解させる。
-      expect(body.data.ledger).toEqual({
+      expect(body.data.ledger).toMatchObject({
         sent: 1, failed: 1, failedTemporary: 1, failedPermanent: 0,
         unknown: 1, inFlight: 0, retryableCount: 1,
       });
@@ -408,4 +408,73 @@ describe('一斉配信の停止・再開・失敗分再送（#662）', () => {
       expect(body.data.sendAttemptNo).toBe(1);
     });
   });
+});
+
+describe('読み込んだ宛先だけの再送', () => {
+  let fixture: SqliteD1;
+  beforeEach(() => {
+    fixture = createTestD1();
+    fixture.raw.exec("INSERT INTO tenants(id,name) VALUES('tenant-1','統括'); INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret,tenant_id) VALUES('account-1','店','ch','fixture','fixture','tenant-1')");
+    for(const id of ['f1','f2','f3']) insertFriend(fixture.raw,id,{line_account_id:'account-1'});
+  });
+  afterEach(() => fixture.raw.close());
+  it('台帳だけ変わった場合は数を返して配信にも台帳にも手を付けない', async () => {
+    seedBroadcast(fixture,'b1',{status:'sent'});
+    seedClaim(fixture,'f1','failed',{errorCode:'line_http_429'});
+    const route=app(fixture.db);
+    const progress=await route.request('/api/broadcasts/b1/progress');
+    const scope=(await progress.json() as any).data.ledger.retryScopes?.all;
+    expect(scope).toMatchObject({expectedCount:1});
+    seedClaim(fixture,'f2','failed',{errorCode:'line_http_429'});
+    const before=fixture.raw.prepare('SELECT * FROM broadcast_send_claims ORDER BY friend_id').all();
+    const res=await route.request('/api/broadcasts/b1/retry-failed',post({expectedVersion:1,scope},CONFIRM_HEADERS));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({code:'BULK_SCOPE_CHANGED',data:{currentCount:2}});
+    expect(broadcastRow(fixture).send_attempt_no).toBe(1);
+    expect(fixture.raw.prepare('SELECT * FROM broadcast_send_claims ORDER BY friend_id').all()).toEqual(before);
+  });
+  it('停止分を選ばない再送は混み合いだけを新しい世代にし、送達不明もそのまま残す', async () => {
+    seedBroadcast(fixture,'b1',{status:'sending',stopped_at:'2026-09-11T10:00:00.000'});
+    seedClaim(fixture,'f1','failed',{errorCode:'line_http_429'});
+    seedClaim(fixture,'f2','failed',{errorCode:'stopped_before_dispatch',dispatched:false});
+    seedClaim(fixture,'f3','unknown');
+    const route=app(fixture.db);
+    const ledger=(await (await route.request('/api/broadcasts/b1/progress')).json() as {data:{ledger:{retryScopes:{withoutStopped:unknown};retryBreakdown:unknown}}}).data.ledger;
+    expect(ledger.retryBreakdown).toEqual({rateLimited:1,stopped:1,interpolation:0,unsent:0});
+    expect(ledger.retryScopes.withoutStopped).toMatchObject({expectedCount:1});
+    const res=await route.request('/api/broadcasts/b1/retry-failed',post({expectedVersion:1,scope:ledger.retryScopes.withoutStopped},CONFIRM_HEADERS));
+    expect(res.status,await res.clone().text()).toBe(202);
+    expect(await res.json()).toMatchObject({retryTargets:1,attemptNo:2});
+    expect(fixture.raw.prepare('SELECT friend_id,state,attempt_no FROM broadcast_send_claims ORDER BY friend_id').all()).toEqual([
+      {friend_id:'f1',state:'claimed',attempt_no:2},{friend_id:'f2',state:'failed',attempt_no:1},{friend_id:'f3',state:'unknown',attempt_no:1},
+    ]);
+  });
+  it('同じ数でも宛先が入れ替わったら開始しない',async()=>{
+    seedBroadcast(fixture,'b1',{status:'sent'});
+    seedClaim(fixture,'f1','failed',{errorCode:'line_http_429'});
+    const route=app(fixture.db);
+    const scope=(await (await route.request('/api/broadcasts/b1/progress')).json() as any).data.ledger.retryScopes.all;
+    fixture.raw.exec("UPDATE broadcast_send_claims SET state='unknown' WHERE friend_id='f1'");
+    seedClaim(fixture,'f2','failed',{errorCode:'line_http_429'});
+    const res=await route.request('/api/broadcasts/b1/retry-failed',post({expectedVersion:1,scope},CONFIRM_HEADERS));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({code:'BULK_SCOPE_CHANGED',data:{currentCount:1}});
+    expect(broadcastRow(fixture).send_attempt_no).toBe(1);
+  });
+  it('照合後に台帳を増やしても、同じbatch内で再確認し配信を開始しない',async()=>{
+    seedBroadcast(fixture,'b1',{status:'sent'});
+    seedClaim(fixture,'f1','failed',{errorCode:'line_http_429'});
+    const scope=(await (await app(fixture.db).request('/api/broadcasts/b1/progress')).json() as any).data.ledger.retryScopes.all;
+    let injected=false;
+    const raceDb={...fixture.db,async batch(statements:D1PreparedStatement[]){
+      if(!injected){injected=true;seedClaim(fixture,'f2','failed',{errorCode:'line_http_429'});}
+      return fixture.db.batch(statements);
+    }} as D1Database;
+    const res=await app(raceDb).request('/api/broadcasts/b1/retry-failed',post({expectedVersion:1,scope},CONFIRM_HEADERS));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({code:'BULK_SCOPE_CHANGED',data:{currentCount:2}});
+    expect(broadcastRow(fixture).send_attempt_no).toBe(1);
+    expect(fixture.raw.prepare("SELECT count(*) n FROM broadcast_send_claims WHERE state='failed'").get()).toEqual({n:2});
+  });
+
 });

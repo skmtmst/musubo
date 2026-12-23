@@ -1,3 +1,5 @@
+import type { BroadcastRetryBreakdown, BroadcastRetryScope } from '@line-crm/shared';
+import { bulkScopeToken } from './bulk-operation-scope.js';
 import { jstNow } from './utils.js';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from './friend-delivery-consents.js';
 
@@ -51,14 +53,101 @@ export async function getBlockedRecipientIds(
 }
 
 /** 宛先台帳の alias c に対する、完了・停止中で再送できる未送信行の条件。 */
-export const RETRYABLE_UNSENT_CLAIM_SQL = `(c.state='claimed' AND c.dispatched_at IS NULL
+const RETRYABLE_UNSENT_CORE_SQL = `(c.state='claimed' AND c.dispatched_at IS NULL
   AND COALESCE(c.error_code,'') NOT LIKE 'simulation_%'
   AND NOT EXISTS (SELECT 1 FROM messages_log m WHERE m.broadcast_id=c.broadcast_id AND m.friend_id=c.friend_id
-    AND m.direction='outgoing' AND COALESCE(m.delivery_type,'') != 'test')
+    AND m.direction='outgoing' AND COALESCE(m.delivery_type,'') != 'test'))`;
+export const RETRYABLE_UNSENT_CLAIM_SQL = `(${RETRYABLE_UNSENT_CORE_SQL}
   AND EXISTS (SELECT 1 FROM broadcasts b WHERE b.id=c.broadcast_id AND
     (b.status='sent' OR (b.status='sending' AND b.stopped_at IS NOT NULL))))`;
-const RETRYABLE_CLAIM = `((c.state='failed' AND (c.error_code IN ('line_http_429','stopped_before_dispatch') OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL)))
-  OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
+const RETRYABLE_FAILED_CLAIM_SQL = `(c.state='failed' AND (c.error_code IN ('line_http_429','stopped_before_dispatch') OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL)))`;
+const RETRYABLE_CLAIM = `(${RETRYABLE_FAILED_CLAIM_SQL} OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
+export const RETRYABLE_CLAIM_CORE_SQL = `(${RETRYABLE_FAILED_CLAIM_SQL} OR ${RETRYABLE_UNSENT_CORE_SQL})`;
+
+export type BroadcastRetryCandidate = {
+  friend_id: string;
+  line_account_id: string | null;
+  candidate_key: string;
+  reason: keyof BroadcastRetryBreakdown;
+};
+
+export function broadcastRetryCandidateQuery(broadcastId:string,includeStopped:boolean) {
+  return {sql:`SELECT c.friend_id, c.line_account_id,
+    json_array(c.friend_id,c.state,c.error_code,c.attempt_no,c.dispatched_at,c.updated_at,c.line_account_id) AS candidate_key,
+    CASE WHEN c.state='claimed' THEN 'unsent' WHEN c.error_code='stopped_before_dispatch' THEN 'stopped'
+      WHEN c.error_code='recipient_interpolation_unresolved' THEN 'interpolation' ELSE 'rateLimited' END AS reason
+    FROM broadcast_send_claims c WHERE c.broadcast_id=? AND ${RETRYABLE_CLAIM}
+      ${includeStopped?'':"AND (c.state='claimed' OR c.error_code<>'stopped_before_dispatch')"}`,values:[broadcastId]};
+}
+
+export async function readBroadcastDbRetryCandidates(db:D1Database,broadcastId:string,includeStopped:boolean):Promise<BroadcastRetryCandidate[]> {
+  const query=broadcastRetryCandidateQuery(broadcastId,includeStopped);
+  return (await db.prepare(query.sql).bind(...query.values).all<BroadcastRetryCandidate>()).results ?? [];
+}
+
+/** 複数アカウント重複除外で停止により未到達のまま台帳に未登録の宛先を抽出する。 */
+export async function readUnclaimedStoppedDedupRecipients(db:D1Database,broadcastId:string):Promise<BroadcastRetryCandidate[]> {
+  const row=await db.prepare(`SELECT target_type, status, stopped_at, send_attempt_no, dedup_progress
+    FROM broadcasts WHERE id=?`).bind(broadcastId).first<{
+      target_type:string;status:string;stopped_at:string|null;send_attempt_no:number|null;dedup_progress:string|null;
+    }>();
+  if (!row || row.target_type!=='multi-account-dedup' || row.status!=='sending' || row.stopped_at==null || !row.dedup_progress) {
+    return [];
+  }
+  let parsed:{sentIdentKeys?:unknown;audience?:{perAccount?:Array<{accountId?:unknown;recipients?:Array<{friendId?:unknown;identKey?:unknown}>}>}};
+  try { parsed=JSON.parse(row.dedup_progress); } catch { return []; }
+  const perAccount=Array.isArray(parsed?.audience?.perAccount)?parsed.audience!.perAccount!:[];
+  if (perAccount.length===0) return [];
+  const accountIds=perAccount.map(entry=>typeof entry?.accountId==='string'?entry.accountId:'').filter(Boolean);
+  if (accountIds.length===0) return [];
+  const [activeRows,claimedRows]=await db.batch([
+    db.prepare(`SELECT id FROM line_accounts WHERE is_active=1 AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(accountIds)),
+    db.prepare(`SELECT friend_id FROM broadcast_send_claims WHERE broadcast_id=?`).bind(broadcastId),
+  ]);
+  const activeAccounts=new Set(((activeRows.results??[]) as Array<{id:string}>).map(item=>item.id));
+  const claimedIds=new Set(((claimedRows.results??[]) as Array<{friend_id:string}>).map(item=>item.friend_id));
+  const sentKeys=new Set(Array.isArray(parsed.sentIdentKeys)?parsed.sentIdentKeys.filter((item):item is string=>typeof item==='string'):[]);
+  const attemptNo=Number(row.send_attempt_no??1)||1;
+  const out:BroadcastRetryCandidate[]=[];
+  const seenFriends=new Set<string>();
+  for (const account of perAccount) {
+    const accountId=typeof account?.accountId==='string'?account.accountId:'';
+    if (!accountId || !activeAccounts.has(accountId)) continue;
+    for (const recipient of Array.isArray(account?.recipients)?account.recipients:[]) {
+      const friendId=typeof recipient?.friendId==='string'?recipient.friendId:'';
+      const identKey=typeof recipient?.identKey==='string'?recipient.identKey:'';
+      if (!friendId || seenFriends.has(friendId)) continue;
+      if (claimedIds.has(friendId) || (identKey && sentKeys.has(identKey))) continue;
+      seenFriends.add(friendId);
+      out.push({
+        friend_id:friendId,
+        line_account_id:accountId,
+        candidate_key:JSON.stringify([friendId,'unclaimed_stopped','stopped_before_dispatch',attemptNo,null,row.stopped_at,accountId]),
+        reason:'stopped',
+      });
+    }
+  }
+  return out;
+}
+
+export async function readBroadcastRetryCandidates(db:D1Database,broadcastId:string,includeStopped:boolean) {
+  const dbRows=await readBroadcastDbRetryCandidates(db,broadcastId,includeStopped);
+  if (!includeStopped) return dbRows;
+  const unclaimed=await readUnclaimedStoppedDedupRecipients(db,broadcastId);
+  return unclaimed.length===0 ? dbRows : [...dbRows,...unclaimed];
+}
+
+export async function getBroadcastRetryScopes(db:D1Database,broadcastId:string) {
+  const rows=await readBroadcastRetryCandidates(db,broadcastId,true);
+  const retryBreakdown:BroadcastRetryBreakdown={rateLimited:0,stopped:0,interpolation:0,unsent:0};
+  for(const row of rows) retryBreakdown[row.reason]++;
+  const before=jstNow();
+  const withoutStopped=rows.filter(row=>row.reason!=='stopped');
+  const make=async(candidates:BroadcastRetryCandidate[],includeStopped:boolean):Promise<BroadcastRetryScope>=>({
+    before,includeStopped,expectedCount:candidates.length,token:await bulkScopeToken(candidates.map(row=>row.candidate_key)),
+  });
+  return {retryableCount:rows.length,retryBreakdown,retryScopes:{all:await make(rows,true),withoutStopped:await make(withoutStopped,false)}};
+}
 
 /**
  * 再送の対象（一時的な失敗だけ）。
@@ -71,23 +160,19 @@ export async function getRetryableRecipientIds(
   db: D1Database,
   broadcastId: string,
 ): Promise<string[]> {
-  const rows = await db
-    .prepare(
-      `SELECT c.friend_id FROM broadcast_send_claims c JOIN broadcasts b ON b.id=c.broadcast_id
-        WHERE c.broadcast_id = ? AND ${RETRYABLE_CLAIM}
-        ORDER BY c.friend_id`,
-    )
-    .bind(broadcastId)
-    .all<{ friend_id: string }>();
-  return (rows.results ?? []).map((row) => row.friend_id);
+  const rows = await readBroadcastRetryCandidates(db, broadcastId, true);
+  return rows.map((row) => row.friend_id).sort();
 }
 
 /** 完了・停止中に残った未送信の押さえも再送対象として数える。 */
 export async function countRetryableRecipients(db: D1Database, broadcastId: string): Promise<number> {
-  const row = await db.prepare(`SELECT COUNT(*) AS n FROM broadcast_send_claims c JOIN broadcasts b ON b.id=c.broadcast_id
-    WHERE c.broadcast_id=? AND ${RETRYABLE_CLAIM}`)
-    .bind(broadcastId).first<{n:number}>();
-  return Number(row?.n ?? 0);
+  const [row, unclaimed] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS n FROM broadcast_send_claims c JOIN broadcasts b ON b.id=c.broadcast_id
+      WHERE c.broadcast_id=? AND ${RETRYABLE_CLAIM}`)
+      .bind(broadcastId).first<{n:number}>(),
+    readUnclaimedStoppedDedupRecipients(db, broadcastId),
+  ]);
+  return Number(row?.n ?? 0) + unclaimed.length;
 }
 
 /** 世代を更新した後、前の世代で外へ出していない押さえだけを引き継ぐ。 */
