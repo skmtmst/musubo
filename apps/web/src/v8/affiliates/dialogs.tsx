@@ -3,6 +3,7 @@ import { formatYen as yen } from '@line-crm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
+import { isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -108,8 +109,15 @@ export function AffiliateArchiveDialog({
       }
       onChanged()
       onClose()
-    } catch {
-      setError('紹介を止められませんでした。もう一度お試しください。')
+    } catch (cause) {
+      /* 返事が無い時は止まったか分からない。失敗と言い切らず、裏の一覧を読み直して確かめてもらう。 */
+      const refused = isApiErrorInstance(cause) && cause.status > 0 && cause.status < 500 && cause.status !== 408
+      if (refused) {
+        setError('紹介を止められませんでした。もう一度お試しください。')
+        return
+      }
+      setError('紹介を止められたか確認できません。閉じて、一覧で今の状態を確かめてください。')
+      onChanged()
     } finally {
       setBusy(false)
     }

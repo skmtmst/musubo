@@ -11,6 +11,7 @@ vi.mock('@/lib/api', async original => {
  } } }
 })
 import { AffiliateArchiveDialog } from './dialogs'
+import { ApiError } from '@/lib/api'
 afterEach(() => { cleanup(); calls.archive.mockReset(); calls.get.mockReset().mockResolvedValue({ success: true, data: { lineAccountId: null } }) })
 it('紹介停止の確認に不明なアカウントと環境を示し、閉じた古い窓から実行しない', async () => {
  const props = { target: { id: 'p1', name: '紹介者' }, onClose: vi.fn(), onChanged: vi.fn() }
@@ -49,4 +50,20 @@ it('アカウントを切り替えて戻しても古い確認で操作しない'
  expect(button.disabled).toBe(true)
  fireEvent.click(button)
  expect(calls.archive).not.toHaveBeenCalled()
+})
+
+it.each([
+ ['通信の途切れ', () => new TypeError('Failed to fetch'), '紹介を止められたか確認できません', 1],
+ ['サーバーの不調', () => new ApiError(503, '一時的な不調'), '紹介を止められたか確認できません', 1],
+ ['断られた時', () => new ApiError(409, '承認待ちがあります'), '紹介を止められませんでした', 0],
+])('%s は、止まったか分からないことと止められなかったことを分けて出す', async (_name, cause, message, reloads) => {
+ const onChanged = vi.fn(), onClose = vi.fn()
+ calls.archive.mockRejectedValue(cause())
+ render(<AffiliateArchiveDialog target={{ id: 'p1', name: '紹介者' }} onClose={onClose} onChanged={onChanged} />)
+ const button = await screen.findByRole('button', { name: '紹介を止める' }) as HTMLButtonElement
+ await waitFor(() => expect(button.disabled).toBe(false))
+ fireEvent.click(button)
+ expect(await screen.findByText(new RegExp(message))).toBeTruthy()
+ expect(onChanged).toHaveBeenCalledTimes(reloads)
+ expect(onClose).not.toHaveBeenCalled()
 })
