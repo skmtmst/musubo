@@ -11,7 +11,7 @@ import type {
   FriendAddRuleStatus,
 } from '@/lib/api'
 import { knownValue } from '@/lib/known-value'
-import { resendSuppressionText } from './text'
+import { ALL_ROUTES_LABEL, ALL_ROUTES_OVERLAP_NOTE, resendSuppressionText } from './text'
 import { formatNumber } from '@/lib/format'
 
 export type FriendAddFlowStep = {
@@ -54,6 +54,9 @@ export function friendAddFlowSteps(input: {
   if (input.isFallback) {
     routeTitle = '経路が分からなかった人（受け皿）'
     routeDetail = '基本の追加URL・素のQRなど、流入経路を特定できない追加にいちばん最後に動きます。'
+  } else if (definition.allRoutes === true) {
+    routeTitle = ALL_ROUTES_LABEL
+    routeDetail = `基本の追加URL・ふつうのQR・検索・流入リンクのどこから友だちになった人にも動きます。${ALL_ROUTES_OVERLAP_NOTE}`
   } else {
     routeTitle = input.routeNames.length > 0
       ? input.routeNames.join('、')
