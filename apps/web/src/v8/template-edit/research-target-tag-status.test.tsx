@@ -32,7 +32,7 @@ async function pickRegular() {
   return view
 }
 
-it('選んだあと候補を読み直している間は、読み込み中と出して選んだタグを外さない', async () => {
+it('選んだあと候補をもう一度読んでいる間は、読み込み中と出して選んだタグを外さない', async () => {
   const view = await pickRegular()
   options.current = { ...base, tags: [], targetsLoading: true }
   view.rerender(<TemplateAssetEditor kind="research" visual />)
@@ -47,7 +47,7 @@ it('選んだあと候補を読み込めなかった時は、タグを読み込�
   expect(field().textContent).toContain('タグを読み込めませんでした')
 })
 
-it('読み直した候補に選んだタグが無い時は、タグは今は選べないと出す', async () => {
+it('もう一度読んだ候補に選んだタグが無い時は、タグは今は選べないと出す', async () => {
   const view = await pickRegular()
   options.current = { ...base, tags: [{ id: 'tg-9', name: '新規' }], targetsLoading: false }
   view.rerender(<TemplateAssetEditor kind="research" visual />)
