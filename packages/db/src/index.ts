@@ -367,7 +367,7 @@ export type {
   InboxChannel,
 } from './inbox-reads';
 export {
-  createNotification, createNotificationRule, deleteNotificationRule, getActiveNotificationRulesByEvent, getNotificationCenter, getNotificationCenterCounts,
+  createNotification, createNotificationOnce, createNotificationRule, deleteNotificationRule, getActiveNotificationRulesByEvent, getNotificationCenter, getNotificationCenterCounts,
   getNotificationRuleById, getNotificationRules, getNotifications, markAllNotificationsRead, markNotificationRead, updateNotificationRule,
   updateNotificationStatus,
 } from './notifications';
@@ -426,8 +426,9 @@ export type {
 export {
   createEntryRoute, deleteEntryRoute, getEntryRouteById, getEntryRouteByRefCode, getEntryRouteByRefCodeAny, getEntryRouteFunnel,
   getEntryRouteSources, getEntryRoutes, getRefTrackingByFriend, getRefTrackingStats, getRefTrackingWithClickIds, recordRefTracking,
-  selectAdClickForPlatform, updateEntryRoute,
+  selectAdClickForPlatform, updateEntryRoute, resolveEntryRouteRef,
 } from './entry-routes';
+export { EntryRouteSlugTaken, entryRouteSlugAvailability, isEntryRouteSlugFormat } from './entry-route-slugs';
 export type {
   AdClickIdType, AdClickSelection, CreateEntryRouteInput, DeleteEntryRouteResult, EntryRoute, EntryRouteFunnel,
   EntryRouteSource, RefTracking,
@@ -1272,7 +1273,7 @@ export type {
 
 export {
   attachLineAccountRegistrationTags, createLineAccountTag, deleteLineAccountTag, getLineAccountFoldersByAccountIds, getLineAccountTag, getLineAccountTagsByAccountIds,
-  listLineAccountFolders, listLineAccountTags, replaceLineAccountTags, serializeLineAccountTag, updateLineAccountTag,
+  listLineAccountFolders, listLineAccountTags, replaceLineAccountTags, serializeLineAccountTag, swapLineAccountTagOrder, updateLineAccountTag,
 } from './line-account-tags';
 export type {
   LineAccountTag,
@@ -1298,7 +1299,7 @@ export {
   getBookingSyncRules, listBookingSyncNotices, saveBookingSyncRules, validateBookingSyncRules,
 } from './booking/sync-rules.js';
 export {
-  getRestaurantInventoryRules, getRestaurantInventoryRuleState, listRestaurantCloseTasks, saveRestaurantInventoryRules, validateRestaurantInventoryRules,
+  hasRestaurantInventoryWindowTables, selectRestaurantInventoryWindowCompatible, getRestaurantInventoryRules, getRestaurantInventoryRuleState, listRestaurantCloseTasks, saveRestaurantInventoryRules, validateRestaurantInventoryRules,
 } from './restaurant-inventory-rules.js';
 export {
   getFriendSummary,

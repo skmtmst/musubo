@@ -196,7 +196,7 @@ async function createQueuedRun(
          idempotency_key, request_fingerprint, created_at)
        SELECT ?, id, line_account_id, review_version, 'queued', ?, ?, ?, ?
          FROM nen_photo_submissions
-        WHERE id = ? AND line_account_id = ? AND review_version = ?`,
+        WHERE id = ? AND line_account_id = ? AND review_version = ? RETURNING id`,
     ).bind(input.id, input.actorId, input.idempotencyKey, input.requestFingerprint, now,
       input.photoId, input.lineAccountId, input.expectedVersion)
     : db.prepare(
@@ -205,11 +205,11 @@ async function createQueuedRun(
          idempotency_key, request_fingerprint, created_at)
        SELECT ?, id, line_account_id, ?, review_version, 'queued', ?, ?, ?, ?
          FROM nen_photo_submissions
-        WHERE id = ? AND line_account_id = ? AND review_version = ?`,
+        WHERE id = ? AND line_account_id = ? AND review_version = ? RETURNING id`,
     ).bind(input.id, input.operation, input.actorId, input.idempotencyKey,
       input.requestFingerprint, now, input.photoId, input.lineAccountId, input.expectedVersion);
-  const inserted = await statement.run();
-  if (Number(inserted.meta?.changes ?? 0) !== 1) return { kind: 'changed' };
+  const inserted = await statement.all<{ id: string }>();
+  if (inserted.results.length !== 1) return { kind: 'changed' };
   const row = await db.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(input.id).first<QueueRow>();
   if (!row) throw new Error(`created ${kind} run was not found`);
   return { kind: 'created', run: mapQueue(row) };
@@ -382,7 +382,7 @@ export async function applyBulkPhotoDecisions(
          awarded_points, reviewed_by, reviewed_by_name, notification_status, created_at, updated_at)
        SELECT ?, id, line_account_id, 'pending', ?, ?, ?, ?, ?, ?, 'pending', ?, ?
          FROM nen_photo_submissions
-        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?`,
+        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ? RETURNING id`,
     ).bind(eventId, status, decision.reasonCode, decision.reasonNote,
       awarded, input.actorId, input.actorName,
       now, now, decision.photoId, input.lineAccountId, decision.expectedVersion));
@@ -391,7 +391,7 @@ export async function applyBulkPhotoDecisions(
           SET status = ?, awarded_points = ?, review_reason_code = ?, review_reason_note = ?,
               reviewed_by = ?, reviewed_by_name = ?, review_notification_status = 'pending',
               reviewed_at = ?, review_version = review_version + 1, updated_at = ?
-        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?`,
+        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ? RETURNING id`,
     ).bind(status, awarded, decision.reasonCode, decision.reasonNote,
       input.actorId, input.actorName, now, now, decision.photoId, input.lineAccountId, decision.expectedVersion));
     if (decision.decision === 'approve' && awarded > 0 && subject.customerId) {
@@ -399,7 +399,7 @@ export async function applyBulkPhotoDecisions(
         `INSERT INTO nen_photo_reward_outbox
           (id, photo_id, line_account_id, friend_id, customer_id, provider_award_key,
            policy_version, points, status, next_attempt_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?) RETURNING id`,
       ).bind(crypto.randomUUID(), decision.photoId, input.lineAccountId, subject.friendId,
         subject.customerId, `nen-photo:${decision.photoId}`, policy.policyKey, awarded, now, now, now));
     }
@@ -412,7 +412,7 @@ export async function applyBulkPhotoDecisions(
     input.requestFingerprint, JSON.stringify(result), now));
   try {
     const outcomes = await db.batch(statements);
-    if (outcomes.slice(0, -1).some((outcome) => Number(outcome.meta?.changes ?? 0) !== 1)) {
+    if (outcomes.slice(0, -1).some((outcome) => outcome.results.length !== 1)) {
       return { kind: 'changed' };
     }
   } catch (error) {
@@ -699,10 +699,10 @@ export async function issuePhotoOriginalDownload(
        idempotency_key, request_fingerprint, expires_at, created_at)
      SELECT ?, id, line_account_id, ?, review_version, ?, ?, ?, ?
        FROM nen_photo_submissions
-      WHERE id = ? AND line_account_id = ? AND review_version = ?`,
+      WHERE id = ? AND line_account_id = ? AND review_version = ? RETURNING token_hash`,
   ).bind(input.tokenHash, input.actorId, input.idempotencyKey, input.requestFingerprint,
-    input.expiresAt, now, input.photoId, input.lineAccountId, input.expectedVersion).run();
-  if (Number(inserted.meta?.changes ?? 0) !== 1) return { kind: 'changed' };
+    input.expiresAt, now, input.photoId, input.lineAccountId, input.expectedVersion).all<{ token_hash: string }>();
+  if (inserted.results.length !== 1) return { kind: 'changed' };
   await db.prepare(
     `INSERT INTO nen_photo_original_download_audit
       (id, photo_id, line_account_id, requested_by, event, created_at)

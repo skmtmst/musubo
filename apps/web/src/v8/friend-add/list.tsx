@@ -1,6 +1,7 @@
 'use client'
 
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
@@ -222,9 +223,10 @@ function FriendAddList() {
   const [folderColor, setFolderColor] = useState<string | null>(FOLDER_SELECT_COLORS[0].value)
   const [editingFolder, setEditingFolder] = useState<FriendAddRuleFolder | null>(null)
   const [folderError, setFolderError] = useState('')
+  const [folderNameError, setFolderNameError] = useState('')
   const [folderBusy, setFolderBusy] = useState(false)
   const depth = useContext(OverlayDepthContext)
-  const closeFolder = () => { setFolderDialogOpen(false); setFolderName(''); setEditingFolder(null) }
+  const closeFolder = () => { setFolderDialogOpen(false); setFolderName(''); setFolderNameError(''); setEditingFolder(null) }
   const folderGuard = useUnsavedGuard({
     dirty: folderDialogOpen && (folderName !== (editingFolder?.name ?? '') || folderColor !== (editingFolder ? (editingFolder.color ?? null) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
     busy: folderDialogOpen && folderBusy,
@@ -382,14 +384,13 @@ function FriendAddList() {
     if (!name) return
     setFolderBusy(true)
     setFolderError('')
+    setFolderNameError('')
     try {
       const response = editingFolder
         ? await api.friendAddRules.updateFolder(selectedAccountId, editingFolder.id, { name, color: folderColor })
         : await api.friendAddRules.createFolder(selectedAccountId, name, folderKey.current, folderColor)
-      if (!response.success) {
-        setFolderError(response.error)
-        return
-      }
+      // 成功でない応答の文は英語や内部の文のことがあるので、そのまま出さず理由の文にする。
+      if (!response.success) throw new Error(response.error)
       if (editingFolder && folder === editingFolder.name) setFolder(name)
       setEditingFolder(null)
       folderKey.current = crypto.randomUUID()
@@ -397,10 +398,15 @@ function FriendAddList() {
       setFolderDialogOpen(false)
       await load()
     } catch (caught) {
-      const fieldFailure = saveErrors.capture(caught)
-
-      { if (!fieldFailure)
-      setFolderError(describeFriendAddFailure(caught, 'フォルダ', 'create').message) }
+      if (saveErrors.capture(caught)) return
+      const failure = describeFolderFailure(caught, 'save')
+      if (failure.kind === 'missing') {
+        setEditingFolder(null)
+        setFolderDialogOpen(false)
+        notifyToast(failure.message, { tone: 'error' })
+      } else if (failure.nameError) setFolderNameError(failure.nameError)
+      else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void load()
     } finally {
       setFolderBusy(false)
     }
@@ -692,7 +698,7 @@ function FriendAddList() {
   const folderRows = [
     { kind: 'all' as const, id: '', label: 'すべて', count: folderCountsReady ? (data?.total ?? items.length) : null },
     ...folders.map((entry) => ({ kind: entry.key === UNFILED ? 'unfiled' as const : 'folder' as const, id: entry.key, label: entry.name, color: entry.color, count: folderCountsReady ? entry.count : null,
-      onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor((entry.color ?? null)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderDialogOpen(true) } : undefined })),
+      onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor((entry.color ?? null)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderNameError(''); setFolderDialogOpen(true) } : undefined })),
   ]
   const createButton = (
     <PermissionGatedButton allowed={canEdit} variant="primary" href="/friend-add-settings?view=new" className={styles.createButton}>
@@ -955,7 +961,7 @@ function FriendAddList() {
           reserveCreateSpace={canEdit}
           activeId={folder ?? ''}
           onSelect={(id) => selectFolder(id || null)}
-          onAddFolder={canEdit ? () => { setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setEditingFolder(null); setFolderError(''); setFolderDialogOpen(true) } : undefined}
+          onAddFolder={canEdit ? () => { setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setEditingFolder(null); setFolderError(''); setFolderNameError(''); setFolderDialogOpen(true) } : undefined}
           addFolderLabel="フォルダを追加"
           addFolderDisabled={folderBusy}
           rows={folderRows}
@@ -1024,7 +1030,7 @@ function FriendAddList() {
         </ConfirmDialog>
         <FolderEditorDialog open={folderDialogOpen} title={editingFolder ? 'フォルダを直す' : 'フォルダを追加'}
           description="設定を分けてしまう箱です。"
-          name={folderName} onNameChange={setFolderName} color={folderColor} onColorChange={setFolderColor} maxLength={50}
+          name={folderName} onNameChange={(next) => { setFolderName(next); setFolderNameError('') }} nameError={folderNameError || undefined} color={folderColor} onColorChange={setFolderColor} maxLength={50}
           confirmLabel={editingFolder ? '保存する' : 'フォルダを追加'} busy={folderBusy} error={folderError || undefined}
           onCancel={closeFolder}
           onConfirm={() => createFolder()} />

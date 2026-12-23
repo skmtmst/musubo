@@ -4,7 +4,7 @@ export interface CustomerBookingWaitlist {
   hold_minutes: number; hold_expires_at: string | null; created_at: string; ends_at?: string | null; menu_name?: string; staff_name?: string;
 }
 export interface CustomerSeatWaitlist {
-  id: string; store_id: string; store_name: string; starts_at: string; ends_at: string; guest_count: number;
+  id: string; store_id: string; store_name: string; starts_at: string; ends_at: string | null; guest_count: number;
   status: BookingWaitlistStatus; hold_minutes: number; hold_expires_at: string | null; created_at: string;
 }
 export interface BookingWaitlistSlotSummary { staff_id: string; starts_at: string; waiting: number; invited: number; finished: number; }

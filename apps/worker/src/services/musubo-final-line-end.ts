@@ -246,11 +246,11 @@ export async function requestMusuboFinalLineEnd(env: WorkerBindings, tenantId: s
         .bind(now, tenantId, line.line_account_id),
       ...(action === 'now' ? [env.DB.prepare(`UPDATE line_accounts SET is_active=0,is_default=0,
         inactive_reason='manual',inactive_reason_detail='musuboの利用終了',inactivated_at=?,updated_at=?
-        WHERE id=? AND tenant_id=? AND is_active=1 AND changes()=1`)
+        WHERE id=? AND tenant_id=? AND is_active=1 AND changes()=1 RETURNING id`)
         .bind(now, now, line.line_account_id, tenantId)] : []),
     ]);
     if ((result[0]?.meta?.changes ?? 0) !== 1 || (result[1]?.meta?.changes ?? 0) !== 1
-      || (action === 'now' && (result[2]?.meta?.changes ?? 0) !== 1)) {
+      || (action === 'now' && result[2]?.results.length !== 1)) {
       throw new Error('Termination state changed');
     }
   }

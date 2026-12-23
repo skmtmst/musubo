@@ -63,7 +63,7 @@ export default function Button({
     'inline-action': 'liff-hit inline-flex min-h-7 shrink-0 items-center justify-center gap-1 rounded-lg border border-liff-line-strong bg-canvas px-3 text-[11px] leading-[17px] font-semibold whitespace-nowrap text-ink',
     'inline-danger': 'liff-hit inline-flex min-h-7 shrink-0 items-center justify-center gap-1 rounded-lg border border-danger bg-canvas px-3 text-[11px] leading-[17px] font-semibold whitespace-nowrap text-danger',
     'notify-text': 'liff-hit inline-flex min-h-9 items-center justify-center gap-2 rounded-(--liff-radius) px-3 text-xs whitespace-nowrap text-liff-primary border border-liff-line-strong bg-canvas',
-    /** 飲食の日付ボタン（枠付き・端末のカレンダーを開く）。左右の矢印と同じ高さ。 */
+    /** 飲食の日付ボタン（枠付き・カレンダーを開く）。左右の矢印と同じ高さ。 */
     'restaurant-date': 'liff-hit inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-(--liff-radius) bg-canvas px-3 text-[15px] leading-[23px] font-bold whitespace-nowrap text-ink outline-1 -outline-offset-1 outline-liff-line-strong',
     /** 飲食の日付の左右（1日ずつ）。押せない時は薄くする。 */
     'restaurant-arrow': 'liff-hit inline-flex size-11 shrink-0 items-center justify-center rounded-(--liff-radius) bg-canvas text-ink outline-1 -outline-offset-1 outline-liff-line-strong disabled:opacity-100 disabled:bg-liff-off-bg disabled:text-liff-off-ink disabled:outline-liff-line',

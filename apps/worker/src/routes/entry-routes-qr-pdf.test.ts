@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { createQrImage } from '../lib/qr-response.js';
 import type { Env } from '../worker-env.js';
 
 const mocks = {
@@ -92,6 +93,22 @@ describe('entry routes qr-pdf', () => {
     expect(head).toBe('%PDF-1.4');
     const text = Array.from(bytes).map((byte) => String.fromCharCode(byte)).join('');
     expect(text).toContain('https://example.com/r/summer');
+  });
+
+  it('現在の末尾でPNG・SVG・PDFを作る', async () => {
+    mocks.getEntryRouteById.mockResolvedValue({ ...activeRoute, url_slug: 'current-slug' });
+    const roleApp = appFor('owner');
+    for (const format of ['png','svg'] as const) {
+      const response = await roleApp.fetch(new Request('https://example.com/api/entry-routes/route-active/qr-image', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ format, size: 'medium' }),
+      }), env);
+      expect(response.status).toBe(200);
+      const expected = await createQrImage('https://example.com/r/current-slug', '512x512', format);
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(expected.bytes);
+    }
+    const pdf = await postPdf(roleApp, 'route-active');
+    expect(pdf.status).toBe(200);
+    expect(new TextDecoder().decode(await pdf.arrayBuffer())).toContain('https://example.com/r/current-slug');
   });
 
   it('帳簿を書き換えない(読み取りだけ)', async () => {

@@ -26,19 +26,7 @@
 .search { width: var(--tpl-fr-search-w); flex-shrink: 1; min-width: 0; }
 .searchField { width: 100%; }
 
-.spacer { flex: 1; min-width: 0; }
-
 .chips { display: flex; align-items: center; gap: var(--tpl-toolbar-gap); }
-
-.count {
-  display: inline-flex;
-  align-items: center;
-  height: var(--tpl-chip-h);
-  color: var(--color-ink-faint);
-  font-size: var(--text-caption);
-  line-height: var(--tpl-fr-delta-lh);
-  white-space: nowrap;
-}
 
 .selectedCount {
   color: var(--color-accent-deep);

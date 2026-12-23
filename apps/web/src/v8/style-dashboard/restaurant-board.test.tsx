@@ -9,6 +9,7 @@ import { snapshotOf, store, tables } from '@/v8/restaurant/booking-kit/test-data
 import { firstRunPopupDismissedKey } from '@/v8/dashboard/first-run-popup'
 import { buildStepsFromApi } from '@/v8/settings/getting-started/steps'
 import { dashboardViewStorageKey } from './use-style-dashboard'
+import ToastHost from '@/components/shared/toast'
 
 const state = vi.hoisted(() => ({
   account: 'acc-1',
@@ -32,6 +33,8 @@ const restaurantCalls = vi.hoisted(() => ({
   createReservation: vi.fn(),
   updateReservation: vi.fn(),
   attendance: vi.fn(),
+  postSeatVisitMark: vi.fn(),
+  reservationEntry: vi.fn(),
   customerHistory: vi.fn(),
   sendLineConfirmation: vi.fn(),
   snapshot: vi.fn(),
@@ -621,6 +624,145 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     await waitFor(() => expect(restaurantCalls.attendance).toHaveBeenCalledWith(state.account, 'res-1', {
       action: 'depart', expectedVersion: 7, requestId: expect.any(String), checkoutAmount: amount,
     }))
+  })
+
+  describe('先の日付の予約を来店にする前の確かめ', () => {
+    const futureDay = () => new Date(Date.parse(`${todayDate}T00:00:00+09:00`) + 7 * 86400000).toISOString().slice(0, 10)
+    const warningFor = (day: string) => ({ code: 'future_reservation' as const, requiresConfirmation: true as const, reservationDate: day, today: todayDate, timezone: 'Asia/Tokyo', startsAt: `${day}T09:00:00.000Z` })
+    const confirmName = '先の日付の予約を来店にしますか？'
+    const entryFor = (id: string, name: string, day: string) => {
+      const startsAt = `${day}T18:00:00+09:00`
+      return { id, kind: 'restaurant' as const, columnIds: [], tableNames: ['T1'], startsAt, endsAt: `${day}T20:00:00+09:00`, title: name, booking: { id, version: 4, updatedAt: null, kind: 'restaurant' as const, friendId: null, personKey: id, name, startsAt, endsAt: `${day}T20:00:00+09:00`, requestedAt: startsAt, status: 'confirmed', staffId: null, menuId: null, storeId: store.id, slotId: null, partySize: 2, price: 0, visited: false, attendance: null, held: false, meetingMode: null, meetingUrl: null, location: null, outcome: null, source: 'phone', entryPoint: null, refCode: null, designation: null, cancelledAt: null, confirmedResponse: null, participationMode: null } }
+    }
+    const listWith = (day: string, extra: Array<[string, string]> = []) => {
+      state.search = 'view=list'
+      styleCalls.schedule.mockResolvedValue({ success: true, data: { ...buildStyleSchedule(todayDate), entries: [entryFor('res-1', '山田 太郎', day), ...extra.map(([id, name]) => entryFor(id, name, day))] } })
+    }
+    const entry = (day: string, over: Record<string, unknown> = {}) => ({ success: true, data: { reservation: { customerName: '山田 太郎', startsAt: `${day}T09:00:00.000Z`, version: 4, scopeId: store.id, attendanceWarning: null, ...over } } })
+
+    it('盤の詳細：窓でやめたら送らず、来店にするを選んだら1回だけ送る', async () => {
+      state.search = 'view=board'
+      restaurantCalls.reservationsDay.mockResolvedValue({ data: { reservations: [sampleReservation(todayDate, { attendanceWarning: warningFor(futureDay()) })] } })
+      restaurantCalls.attendance.mockResolvedValue({ data: { stamp: { status: 'recorded', count: 1 } } })
+      render(<StyleDashboard style="restaurant" />)
+      fireEvent.click(await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ }))
+      const detail = await screen.findByRole('dialog', { name: /山田 太郎.*2名/ })
+      fireEvent.click(within(detail).getByRole('button', { name: '来店にする', exact: true }))
+      let confirm = await screen.findByRole('dialog', { name: confirmName })
+      expect(within(detail).queryByText('予約を反映しています。完了するまでお待ちください。')).toBeNull()
+      fireEvent.click(within(confirm).getByRole('button', { name: 'キャンセル' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: confirmName })).toBeNull())
+      expect(restaurantCalls.attendance).not.toHaveBeenCalled()
+      fireEvent.click(within(detail).getByRole('button', { name: '来店にする', exact: true }))
+      confirm = await screen.findByRole('dialog', { name: confirmName })
+      fireEvent.click(within(confirm).getByRole('button', { name: '来店にする' }))
+      await waitFor(() => expect(restaurantCalls.attendance).toHaveBeenCalledOnce())
+      expect(restaurantCalls.attendance.mock.calls[0][2]).toMatchObject({ action: 'visited', expectedVersion: 1 })
+    })
+
+    it('一覧の［来店］：今日の表に無い予約は1件を読み、先の日付なら窓で確かめてから送る', async () => {
+      const day = futureDay()
+      listWith(day)
+      restaurantCalls.reservationEntry.mockResolvedValue(entry(day, { attendanceWarning: warningFor(day) }))
+      restaurantCalls.postSeatVisitMark.mockResolvedValue({ success: true })
+      render(<StyleDashboard style="restaurant" />)
+      fireEvent.click(await screen.findByRole('button', { name: /を来店にする/ }))
+      let confirm = await screen.findByRole('dialog', { name: confirmName })
+      expect(restaurantCalls.reservationEntry).toHaveBeenCalledWith(state.account, 'res-1')
+      fireEvent.click(within(confirm).getByRole('button', { name: 'キャンセル' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: confirmName })).toBeNull())
+      expect(restaurantCalls.postSeatVisitMark).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: /を来店にする/ }))
+      confirm = await screen.findByRole('dialog', { name: confirmName })
+      fireEvent.click(within(confirm).getByRole('button', { name: '来店にする' }))
+      await waitFor(() => expect(restaurantCalls.postSeatVisitMark).toHaveBeenCalledOnce())
+      expect(restaurantCalls.postSeatVisitMark.mock.calls[0][2]).toMatchObject({ kind: 'visited', expectedVersion: 4 })
+    })
+
+    it('一覧の［来店］：確かめ情報が無ければ窓を出さずに送り、1件を読めなければ送らない', async () => {
+      listWith(todayDate)
+      restaurantCalls.reservationEntry.mockResolvedValueOnce(entry(todayDate))
+      restaurantCalls.postSeatVisitMark.mockResolvedValue({ success: true })
+      render(<StyleDashboard style="restaurant" />)
+      fireEvent.click(await screen.findByRole('button', { name: /を来店にする/ }))
+      await waitFor(() => expect(restaurantCalls.postSeatVisitMark).toHaveBeenCalledOnce())
+      expect(screen.queryByRole('dialog', { name: confirmName })).toBeNull()
+      restaurantCalls.reservationEntry.mockRejectedValueOnce(new Error('offline'))
+      fireEvent.click(await screen.findByRole('button', { name: /を来店にする/ }))
+      await waitFor(() => expect(restaurantCalls.reservationEntry).toHaveBeenCalledTimes(2))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(restaurantCalls.postSeatVisitMark).toHaveBeenCalledOnce()
+    })
+  })
+
+  describe('一覧の［来店］で予約1件を読んだときの守り', () => {
+    const day = () => new Date(Date.parse(`${todayDate}T00:00:00+09:00`) + 7 * 86400000).toISOString().slice(0, 10)
+    const confirmName = '先の日付の予約を来店にしますか？'
+    const entryFor = (id: string, name: string, d: string) => {
+      const startsAt = `${d}T18:00:00+09:00`
+      return { id, kind: 'restaurant' as const, columnIds: [], tableNames: ['T1'], startsAt, endsAt: `${d}T20:00:00+09:00`, title: name, booking: { id, version: 4, updatedAt: null, kind: 'restaurant' as const, friendId: null, personKey: id, name, startsAt, endsAt: `${d}T20:00:00+09:00`, requestedAt: startsAt, status: 'confirmed', staffId: null, menuId: null, storeId: store.id, slotId: null, partySize: 2, price: 0, visited: false, attendance: null, held: false, meetingMode: null, meetingUrl: null, location: null, outcome: null, source: 'phone', entryPoint: null, refCode: null, designation: null, cancelledAt: null, confirmedResponse: null, participationMode: null } }
+    }
+    const listOf = (...rows: Array<[string, string]>) => {
+      state.search = 'view=list'
+      styleCalls.schedule.mockResolvedValue({ success: true, data: { ...buildStyleSchedule(todayDate), entries: rows.map(([id, name]) => entryFor(id, name, day())) } })
+    }
+    const entry = (over: Record<string, unknown> = {}) => ({ success: true, data: { reservation: { customerName: '山田 太郎', startsAt: `${day()}T09:00:00.000Z`, version: 4, scopeId: store.id, attendanceWarning: null, ...over } } })
+
+    it.each([
+      ['別の店の予約', { scopeId: 'other-store' }, 'この店の予約か確かめられませんでした。一覧を読み直しました。'],
+      ['行を出した後に版が変わった予約', { version: 5 }, '予約の内容が変わりました。一覧を読み直しました。もう一度選んでください。'],
+    ])('%sは窓を出さずに送らず、一覧を読み直して知らせる', async (_name, over, message) => {
+      listOf(['res-1', '山田 太郎'])
+      restaurantCalls.reservationEntry.mockResolvedValue(entry({ ...over, attendanceWarning: { code: 'future_reservation', requiresConfirmation: true, reservationDate: day(), today: todayDate, timezone: 'Asia/Tokyo', startsAt: `${day()}T09:00:00.000Z` } }))
+      render(<><StyleDashboard style="restaurant" /><ToastHost /></>)
+      fireEvent.click(await screen.findByRole('button', { name: /を来店にする/ }))
+      expect(await screen.findByText(message)).toBeTruthy()
+      const reads = styleCalls.schedule.mock.calls.length
+      await waitFor(() => expect(styleCalls.schedule.mock.calls.length).toBeGreaterThanOrEqual(reads))
+      expect(screen.queryByRole('dialog', { name: confirmName })).toBeNull()
+      expect(restaurantCalls.postSeatVisitMark).not.toHaveBeenCalled()
+      expect(styleCalls.schedule.mock.calls.length).toBeGreaterThan(1)
+    })
+
+    it('送信と読み直しが終わるまでは、同じ行の連打も別の行も送らず、終われば次を受ける', async () => {
+      listOf(['res-1', '山田 太郎'], ['res-2', '佐藤 花子'])
+      restaurantCalls.reservationEntry.mockImplementation(async (_account: string, id: string) => entry({ customerName: id === 'res-1' ? '山田 太郎' : '佐藤 花子' }))
+      let release: () => void = () => {}
+      restaurantCalls.postSeatVisitMark.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ success: true }) }))
+      restaurantCalls.postSeatVisitMark.mockResolvedValue({ success: true })
+      render(<StyleDashboard style="restaurant" />)
+      const first = await screen.findByRole('button', { name: '山田 太郎さんを来店にする' })
+      fireEvent.click(first)
+      fireEvent.click(first)
+      await waitFor(() => expect(restaurantCalls.postSeatVisitMark).toHaveBeenCalledOnce())
+      fireEvent.click(screen.getByRole('button', { name: '佐藤 花子さんを来店にする' }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(restaurantCalls.reservationEntry).toHaveBeenCalledOnce()
+      expect(restaurantCalls.postSeatVisitMark).toHaveBeenCalledOnce()
+      release()
+      await waitFor(() => expect(screen.getByRole('button', { name: '佐藤 花子さんを来店にする' }).hasAttribute('disabled')).toBe(false))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      fireEvent.click(screen.getByRole('button', { name: '佐藤 花子さんを来店にする' }))
+      await waitFor(() => expect(restaurantCalls.postSeatVisitMark).toHaveBeenCalledTimes(2))
+      expect(restaurantCalls.postSeatVisitMark.mock.calls[1][1]).toBe('res-2')
+    })
+
+    it('窓でやめた時・送信に失敗した時は守りを解き、もう一度押せる', async () => {
+      listOf(['res-1', '山田 太郎'])
+      restaurantCalls.reservationEntry.mockResolvedValue(entry({ attendanceWarning: { code: 'future_reservation', requiresConfirmation: true, reservationDate: day(), today: todayDate, timezone: 'Asia/Tokyo', startsAt: `${day()}T09:00:00.000Z` } }))
+      restaurantCalls.postSeatVisitMark.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ success: true })
+      render(<StyleDashboard style="restaurant" />)
+      fireEvent.click(await screen.findByRole('button', { name: /を来店にする/ }))
+      fireEvent.click(within(await screen.findByRole('dialog', { name: confirmName })).getByRole('button', { name: 'キャンセル' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: confirmName })).toBeNull())
+      fireEvent.click(screen.getByRole('button', { name: /を来店にする/ }))
+      fireEvent.click(within(await screen.findByRole('dialog', { name: confirmName })).getByRole('button', { name: '来店にする' }))
+      await waitFor(() => expect(restaurantCalls.postSeatVisitMark).toHaveBeenCalledOnce())
+      await waitFor(() => expect(screen.getByRole('button', { name: /を来店にする/ }).hasAttribute('disabled')).toBe(false))
+      fireEvent.click(screen.getByRole('button', { name: /を来店にする/ }))
+      fireEvent.click(within(await screen.findByRole('dialog', { name: confirmName })).getByRole('button', { name: '来店にする' }))
+      await waitFor(() => expect(restaurantCalls.postSeatVisitMark).toHaveBeenCalledTimes(2))
+    })
   })
 
   it('盤の空いたマスを押すと日時と卓が入った「予約を入れる」窓が開き、保存すると盤を再取得する', async () => {

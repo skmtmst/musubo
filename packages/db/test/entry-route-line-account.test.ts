@@ -4,25 +4,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEntryRoute } from '../src/entry-routes.js';
+import { asD1 } from './d1-test-helper.js';
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-function asD1(sqlite: Database.Database): D1Database {
-  return {
-    prepare(query: string) {
-      return {
-        bind(...params: unknown[]) {
-          const statement = sqlite.prepare(query);
-          return {
-            async run() { statement.run(...params); return { results: [], success: true, meta: {} }; },
-            async first<T>() { return (statement.get(...params) as T) ?? null; },
-            async all<T>() { return { results: statement.all(...params) as T[], success: true, meta: {} }; },
-          };
-        },
-      };
-    },
-  } as unknown as D1Database;
-}
 
 // 作成時に選んだLINEアカウントが line_account_id 列へ残る。
 describe('entry route line account', () => {

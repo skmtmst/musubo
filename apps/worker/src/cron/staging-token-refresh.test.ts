@@ -133,6 +133,31 @@ describe('staging LINE token renewal', () => {
     vi.restoreAllMocks();
   });
 
+  it('検証の2分tickは顧客通知の後に満席を見直し、顧客通知の失敗を分離し、大量配信を呼ばない', async () => {
+    const customer = await import('../services/restaurant-customer-booking.js');
+    const inventory = await import('../services/restaurant-inventory-rules.js');
+    const banners = await import('../services/banner-jobs.js');
+    const broadcasts = await import('../features/broadcasts/broadcast/index.js');
+    const calls: string[] = [];
+    const recovery = vi.spyOn(customer, 'recoverRestaurantCustomerNotices').mockImplementation(async () => { calls.push('customer'); throw new Error('fixture'); });
+    const review = vi.spyOn(inventory, 'processRestaurantInventoryRuleQueue').mockImplementation(async () => { calls.push('inventory'); });
+    vi.spyOn(banners, 'processDueBannerGenerations').mockResolvedValue(undefined as never);
+    const bulk = vi.spyOn(broadcasts, 'processScheduledBroadcasts').mockResolvedValue(undefined as never);
+    const env = { ...staging, DB: {} as D1Database, RESTAURANT_TEST_ENABLED: 'true' };
+    await tick(STAGING_BANNER_GENERATION_CRON, env);
+    expect(calls).toEqual(['customer', 'inventory']);
+    expect(bulk).not.toHaveBeenCalled();
+    recovery.mockClear(); review.mockClear();
+    for (const patch of [{ RESTAURANT_TEST_ENABLED: 'false' }, { STAGING_QA_OUTBOUND_DISABLED: 'true' }, { D1_DATABASE_ID: 'incorrect-db' }, { DEPLOY_ENV: 'production' }]) {
+      await tick(STAGING_BANNER_GENERATION_CRON, { ...env, ...patch });
+    }
+    expect(review).not.toHaveBeenCalled();
+    review.mockRejectedValueOnce(new Error('inventory fixture'));
+    recovery.mockResolvedValueOnce(undefined as never);
+    await expect(tick(STAGING_BANNER_GENERATION_CRON, env)).resolves.toBeUndefined();
+    expect(recovery).toHaveBeenCalledOnce();
+  });
+
   it('does not overwrite credentials changed while LINE is issuing a token', async () => {
     const { db, raw } = createTestD1();
     raw.prepare(`INSERT INTO line_accounts (id, name, channel_id, channel_secret, channel_access_token)

@@ -8,9 +8,9 @@
 .rows { display: flex; flex-direction: column; gap: var(--tpl-fdt-group-gap); margin: 0; }
 .row { display: grid; grid-template-columns: var(--customer-info-label-width, var(--tpl-customer-label)) minmax(0, 1fr); row-gap: var(--space-4); column-gap: var(--customer-info-column-gap, var(--tpl-fdt-group-gap)); font-size: var(--customer-info-value-size, var(--text-callout)); line-height: var(--tpl-inbox-row-preview-lh); }
 .row dt { color: var(--color-ink-secondary); font-size: var(--customer-info-label-size, var(--text-caption)); line-height: var(--tpl-inbox-row-preview-lh); white-space: nowrap; }
-.row dd { display: flex; align-items: center; gap: var(--space-8); margin: 0; min-width: 0; }
-.value { display: block; margin: 0; min-width: 0; color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--customer-info-value-size, var(--polish-text-body)); line-height: var(--tpl-inbox-row-preview-lh); font-style: normal; }
-.emptyValue { display: block; margin: 0; min-width: 0; color: var(--color-ink-faint); font-size: var(--customer-info-value-size, var(--polish-text-body)); line-height: var(--tpl-inbox-row-preview-lh); font-style: normal; }
+.row dd { display: flex; align-items: center; gap: var(--space-8); margin: 0; min-width: 0; font-weight: var(--customer-info-value-weight, inherit); }
+.value { display: block; margin: 0; min-width: 0; color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--customer-info-value-size, var(--polish-text-body)); font-weight: var(--customer-info-value-weight, inherit); line-height: var(--tpl-inbox-row-preview-lh); font-style: normal; }
+.emptyValue { display: block; margin: 0; min-width: 0; color: var(--color-ink-faint); font-weight: 400; font-size: var(--customer-info-value-size, var(--polish-text-body)); line-height: var(--tpl-inbox-row-preview-lh); font-style: normal; }
 .row small { display: block; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--text-micro--line-height); overflow-wrap: anywhere; }
 .note { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); }
 .allergyNote { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); }
@@ -34,7 +34,9 @@
   --customer-info-label-width: calc(5 * var(--text-caption));
   --customer-info-column-gap: var(--space-12);
   --customer-info-label-size: var(--text-caption);
-  --customer-info-value-size: var(--text-callout);
+  /* 値は項目名と同じ大きさにし、中身がある値だけ太字（600）で区別する。中身が無い値（未設定・なし）はふつうの太さ・少し薄い色。 */
+  --customer-info-value-size: var(--customer-info-label-size);
+  --customer-info-value-weight: 600;
   padding: var(--polish-space-section);
   border: 0;
   border-radius: var(--radius-flat);

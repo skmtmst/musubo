@@ -681,4 +681,18 @@ describe('tenant data retention purge', () => {
     expect(count('form_submission_files', 'id = ?', 'doc-t1')).toBe(0);
     expect(IMAGES.delete).toHaveBeenCalledTimes(2);
   });
+  test('通知専用の時間帯とoutboxも退会した統括だけを子から削除する',async()=>{
+    seedTenant('window-ended',{anchor:jst(-100)});seedTenant('window-active',{planStatus:'active'});
+    for(const id of ['window-ended','window-active']){
+      sqlite.raw.prepare("INSERT INTO rt_organizations(id,account_id,name) VALUES(?,?,'試験')").run(id,'acc-'+id);
+      sqlite.raw.prepare("INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES(?,?,'試験',?,?)").run(id,id,id,'acc-'+id);
+      sqlite.raw.prepare("INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,status) VALUES(?,?,?,'店長','store_manager','active')").run(id,id,id);
+      sqlite.raw.prepare("INSERT INTO rt_inventory_window_tasks(id,store_id,window_key,starts_at,ends_at,channel,status,reason,remaining_seats) VALUES(?,?,'key','2030-01-01T00:00:00Z','2030-01-01T00:05:00Z','test','close','full',0)").run(id,id);
+      sqlite.raw.prepare("INSERT INTO rt_inventory_window_outbox(id,task_id,generation,membership_id,retry_key) VALUES(?,?,1,?,?)").run(id,id,id,id);
+    }
+    await processTenantDataPurge({DB:sqlite.db,IMAGES:createR2()},{now:NOW});
+    expect(count('rt_inventory_window_tasks',"id='window-ended'")).toBe(0);expect(count('rt_inventory_window_outbox',"id='window-ended'")).toBe(0);
+    expect(count('rt_inventory_window_tasks',"id='window-active'")).toBe(1);expect(count('rt_inventory_window_outbox',"id='window-active'")).toBe(1);
+  });
+
 });

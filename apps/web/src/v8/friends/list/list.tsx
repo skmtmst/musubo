@@ -747,7 +747,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
   const extraFilterCount = Number(responseFilter !== 'all') + Number(Boolean(operatorId)) + Number(Boolean(scenarioId)) + Number(advanced !== null)
   const toolbar = (
     <>
-    <ListToolbarFrame layout="stacked" data-design="V8SearchPanel">
+    <ListToolbarFrame data-design="V8SearchPanel">
       <ListToolbarRow as="form"
         onSubmit={(event) => {
           event.preventDefault()
@@ -795,9 +795,6 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
         </FilterPopover>
       </ListToolbarRow>
       <ListToolbarRow>
-
-        <span className={styles.count}>{loadStatus === 'ready' ? `${formatNumber(total)}件` : emptyValue('unknown')}</span>
-        <span className={styles.spacer} />
         {selectedCount > 0 ? <span className={styles.selectedCount}>{selectedCount} 件選択中</span> : null}
         {columnsOpen && !readOnly ? <DisplayItemsDialog presentation="columns" items={columnItems} selected={[...visible]} maxSelected={maxColumns} manageHref="/tags?tab=fields" onCancel={() => setColumnsOpen(false)} onConfirm={keys => {setVisible(new Set(keys));setColumnsOpen(false)}} /> : null}
         {/* 絞り込みと操作を分け、操作は右端へ集める。 */}
@@ -823,31 +820,31 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
         ]} />
         </ListToolbarEnd>
       </ListToolbarRow>
-      {advanced?.summary.length ? (
-        <div className={styles.applied}>
-          <span className={styles.appliedLabel}>絞り込み中</span>
-          {advanced.summary.map((summary) => <Chip key={summary} tone="neutral">{summary}</Chip>)}
-          <button type="button" onClick={() => resetPageWith(() => setAdvanced(null))} className={styles.linkButton}>条件を外す</button>
-        </div>
-      ) : null}
-      {hasScoreRange ? (
-        <div className={styles.applied}>
-          <span>
-            行動スコア：{scoreMin !== undefined ? `${scoreMin} 点以上` : ''}
-            {scoreMin !== undefined && scoreMax !== undefined ? '〜' : ''}
-            {scoreMax !== undefined ? `${scoreMax} 点以下` : ''}
-            {scoredOnly ? '（点数がついている人のみ）' : ''}
-          </span>
-          <Link href="/friends" className={styles.linkButton}>この条件を外す</Link>
-        </div>
-      ) : null}
-      {optionsFailed ? (
-        <p className={styles.optionsFailed}>
-          絞り込みの選択肢を読み込めませんでした。タグが空なのは、取れなかっただけかもしれません。
-          <button type="button" disabled={optionsRetrying} onClick={() => void retryOptions()} className={styles.linkButton}>もう一度読み込む</button>
-        </p>
-      ) : null}
     </ListToolbarFrame>
+    {advanced?.summary.length ? (
+      <div className={styles.applied}>
+        <span className={styles.appliedLabel}>絞り込み中</span>
+        {advanced.summary.map((summary) => <Chip key={summary} tone="neutral">{summary}</Chip>)}
+        <button type="button" onClick={() => resetPageWith(() => setAdvanced(null))} className={styles.linkButton}>条件を外す</button>
+      </div>
+    ) : null}
+    {hasScoreRange ? (
+      <div className={styles.applied}>
+        <span>
+          行動スコア：{scoreMin !== undefined ? `${scoreMin} 点以上` : ''}
+          {scoreMin !== undefined && scoreMax !== undefined ? '〜' : ''}
+          {scoreMax !== undefined ? `${scoreMax} 点以下` : ''}
+          {scoredOnly ? '（点数がついている人のみ）' : ''}
+        </span>
+        <Link href="/friends" className={styles.linkButton}>この条件を外す</Link>
+      </div>
+    ) : null}
+    {optionsFailed ? (
+      <p className={styles.optionsFailed}>
+        絞り込みの選択肢を読み込めませんでした。タグが空なのは、取れなかっただけかもしれません。
+        <button type="button" disabled={optionsRetrying} onClick={() => void retryOptions()} className={styles.linkButton}>もう一度読み込む</button>
+      </p>
+    ) : null}
     </>
   )
 

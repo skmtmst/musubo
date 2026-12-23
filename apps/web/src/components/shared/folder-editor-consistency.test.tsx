@@ -8,7 +8,7 @@ afterEach(cleanup)
 function Host() {
   const [name, setName] = useState('')
   const [color, setColor] = useState<string | null>('#3b82f6')
-  return <FolderEditorDialog open title="フォルダを追加" name={name} onNameChange={setName} color={color} onColorChange={setColor} allowClear onCancel={() => {}} onConfirm={() => {}} />
+  return <FolderEditorDialog nameError={undefined} open title="フォルダを追加" name={name} onNameChange={setName} color={color} onColorChange={setColor} allowClear onCancel={() => {}} onConfirm={() => {}} />
 }
 it('フォルダの9色を初めから選べ、色なしを追加しない', () => {
   render(<Host />)
@@ -28,7 +28,7 @@ it('名前の上限を変えず字数を表示し、追加と取消の呼び名�
 })
 it('名前だけを保存する窓は色を出さず、空欄の検査を呼出元へ渡せる', () => {
   const confirm = vi.fn()
-  render(<FolderEditorDialog open title="フォルダを追加" name="" onNameChange={() => {}} color={null} onColorChange={() => {}} showColor={false} allowEmptyConfirm maxLength={80} onConfirm={confirm} onCancel={() => {}} />)
+  render(<FolderEditorDialog nameError={undefined} open title="フォルダを追加" name="" onNameChange={() => {}} color={null} onColorChange={() => {}} showColor={false} allowEmptyConfirm maxLength={80} onConfirm={confirm} onCancel={() => {}} />)
   expect(screen.queryByRole('radiogroup')).toBeNull()
   expect(screen.queryByRole('button', { name: /フォルダの色/ })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' }))

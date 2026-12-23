@@ -3,6 +3,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { EntryRoute } from '@line-crm/shared'
+import { ApiError } from '@/lib/api'
 import BulkRoutesDialogView from './bulk-dialog'
 import { useBulkRunner } from '@/components/shared/bulk-runner'
 
@@ -94,4 +95,20 @@ it('流入経路の実行中に消えた二件目を送らない', async () => {
   view.rerender(<BulkRoutesDialog {...props} live={[rows[0]]} />)
   await act(async () => { finish({ success: true }) })
   expect(calls.update.mock.calls.map(([id]) => id)).toEqual(['r1'])
+})
+it.each([
+  ['pause', true, { isActive: false }],
+  ['resume', false, { isActive: true }],
+  ['move', true, { genre: null }],
+] as const)('%s は選んだ時の版を添え、ほかの人が先に変えた経路だけを残す', async (action, isActive, change) => {
+  calls.update.mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new ApiError(409, 'conflict', 'VERSION_CONFLICT'))
+  const onApplied = vi.fn()
+  const targets = ['r1', 'r2'].map(id => ({ id, name: id, genre: 'SNS', isActive, updatedAt: `${id}-version` } as EntryRoute))
+  render(<BulkRoutesDialog targets={targets} live={targets} genreOptions={['SNS']} initialAction={action} onApplied={onApplied} onClose={vi.fn()} />)
+  const button = screen.getByRole('button', { name: '2 件に実行する' })
+  await act(async () => { button.click(); button.click() })
+  expect(calls.update.mock.calls).toEqual([['r1', { ...change, expectedUpdatedAt: 'r1-version' }], ['r2', { ...change, expectedUpdatedAt: 'r2-version' }]])
+  expect(screen.getByRole('dialog').textContent).toContain('ほかの人が先に変えました')
+  expect(screen.getByRole('dialog').textContent).toContain('最新の内容を確かめてから')
+  expect(onApplied).toHaveBeenCalledExactlyOnceWith(['r2'])
 })

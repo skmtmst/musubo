@@ -1,3 +1,4 @@
+import { inventoryReviewStatement,googleConnectionReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { fail } from '../lib/fail.js';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
@@ -558,7 +559,7 @@ export const googleAccessGuard: MiddlewareHandler<Env> = async (c, next) => {
   // 長期間使えるAPIキーでは通さない。管理画面に人がログインした状態だけを受ける。
   //
   // Google Business Profile APIのポリシー
-  // （https://developers.google.com/my-business/content/policies、2026-08-28更新）は
+  // （https://developers.google.com/my-business/content/policies）は
   // 「End users of your Business Profile APIs need to manually sign in to use it.」
   // 「They're not allowed automatic access to make manual or programmatic changes to
   // their accounts.」「You cannot provide indirect access to your Business Profile
@@ -829,7 +830,7 @@ restaurantGoogle.get('/api/restaurant-test/google/oauth/callback', requireConnec
           await writeLog(c, existing, { kind: 'reconnect', targetName: existing.location_name, result: 'failed', error: 'no_locations' });
           return c.redirect(returnToSetup('error:no_locations'));
         }
-        await db
+        await db.batch([db
           .prepare(
             `UPDATE rt_google_connections
              SET confirmation_revision = confirmation_revision + 1, google_account_email = ?, refresh_token_enc = ?, access_token_enc = ?, access_token_expires_at = ?,
@@ -837,13 +838,12 @@ restaurantGoogle.get('/api/restaurant-test/google/oauth/callback', requireConnec
                  last_sync_error = NULL, updated_at = ?
              WHERE id = ?`,
           )
-          .bind(email, refreshEnc, accessEnc, accessExpires, c.get('staff')!.id, nowIso(), existing.id)
-          .run();
+          .bind(email, refreshEnc, accessEnc, accessExpires, c.get('staff')!.id, nowIso(), existing.id),inventoryReviewStatement(db,store.id,'google_connection_changed')]);
         await replaceLocationCandidates(db, store.id, existing.id, locations);
         await writeLog(c, existing, { kind: 'reconnect', targetName: existing.location_name, result: 'unknown', error: 'location_switch_pending' });
         return c.redirect(returnToSetup('select_location'));
       }
-      await db
+      await db.batch([db
         .prepare(
           `UPDATE rt_google_connections
            SET confirmation_revision = confirmation_revision + 1, google_account_email = ?, location_title = ?, location_maps_url = COALESCE(?, location_maps_url),
@@ -852,8 +852,7 @@ restaurantGoogle.get('/api/restaurant-test/google/oauth/callback', requireConnec
                last_sync_error = NULL, updated_at = ?
            WHERE id = ?`,
         )
-        .bind(email, same.title, same.mapsUri, refreshEnc, accessEnc, accessExpires, c.get('staff')!.id, nowIso(), nowIso(), existing.id)
-        .run();
+        .bind(email, same.title, same.mapsUri, refreshEnc, accessEnc, accessExpires, c.get('staff')!.id, nowIso(), nowIso(), existing.id),inventoryReviewStatement(db,store.id,'google_connection_changed')]);
       await writeLog(c, existing, { kind: 'reconnect', targetName: same.name, result: 'accepted' });
       auditLog(c, 'restaurant.google.reconnect', { id: store.id, kind: 'rt_store' }, { lineAccountId });
       return c.redirect(returnToSetup('reconnected'));
@@ -880,7 +879,7 @@ restaurantGoogle.get('/api/restaurant-test/google/oauth/callback', requireConnec
       if (taken) return c.redirect(returnToSetup('error:location_already_connected'));
     }
     if (existing) {
-      await db
+      await db.batch([db
         .prepare(
           `UPDATE rt_google_connections
            SET confirmation_revision = confirmation_revision + 1, line_account_id = ?, google_account_email = ?,
@@ -905,10 +904,9 @@ restaurantGoogle.get('/api/restaurant-test/google/oauth/callback', requireConnec
           single ? nowIso() : null,
           nowIso(),
           connectionId,
-        )
-        .run();
+        ),inventoryReviewStatement(db,store.id,'google_connection_changed')]);
     } else {
-      await db
+      await db.batch([db
         .prepare(
           `INSERT INTO rt_google_connections
              (id, store_id, line_account_id, google_account_email, location_name, location_title, location_maps_url,
@@ -930,8 +928,7 @@ restaurantGoogle.get('/api/restaurant-test/google/oauth/callback', requireConnec
           c.get('staff')!.id,
           single ? nowIso() : null,
           nowIso(),
-        )
-        .run();
+        ),inventoryReviewStatement(db,store.id,'google_connection_changed')]);
     }
     const connected: ConnectionRef = { id: connectionId, store_id: store.id };
     if (!single) {
@@ -1041,7 +1038,7 @@ restaurantGoogle.post('/api/restaurant-test/google/connect/select-location', req
         db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM rt_google_connections WHERE id = ? AND store_id = ? AND confirmation_revision = ? AND status = 'pending_location')
           AND EXISTS(SELECT 1 FROM rt_google_location_candidates WHERE store_id = ? AND location_name = ? AND (connection_id = ? OR connection_id IS NULL)) THEN '{}' ELSE 'CONNECTION_CHANGED' END)`)
           .bind(connection.id, store.id, connection.confirmation_revision, store.id, candidate.location_name, connection.id),
-        update,
+        update,inventoryReviewStatement(db,store.id,'google_connection_changed'),
         ...(switching ? switchedOutStatements() : []),
         db.prepare('DELETE FROM rt_google_location_candidates WHERE store_id = ? AND (connection_id = ? OR connection_id IS NULL)').bind(store.id, connection.id),
       ]);
@@ -1057,7 +1054,7 @@ restaurantGoogle.post('/api/restaurant-test/google/connect/select-location', req
       throw error;
     }
   } else {
-    await update.run();
+    await db.batch([update,inventoryReviewStatement(db,store.id,'google_connection_changed')]);
     await replaceLocationCandidates(db, store.id, connection.id, []);
   }
   await writeLog(c, connection, {
@@ -1138,7 +1135,7 @@ restaurantGoogle.post('/api/restaurant-test/google/disconnect', requireConnectio
       await db.batch([
         db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM rt_google_connections WHERE store_id = ? AND id = ? AND confirmation_revision = ?) THEN '{}' ELSE 'CONNECTION_CHANGED' END)`)
           .bind(store.id, connection.id, claimedRevision),
-        clear,
+        clear,inventoryReviewStatement(db,store.id,'google_connection_changed'),
         ...deleteGoogleContentStatements(db, { storeId: store.id, connectionId: connection.id }),
       ]);
     } catch (error) {
@@ -1147,7 +1144,7 @@ restaurantGoogle.post('/api/restaurant-test/google/disconnect', requireConnectio
       throw error;
     }
   } else {
-    await clear.run();
+    await db.batch([clear,inventoryReviewStatement(db,store.id,'google_connection_changed')]);
     await deleteGoogleContentForConnection(db, store.id, connection.id);
   }
   await writeLog(c, connection, { kind: 'disconnect', targetName: connection.location_name, result: revoked ? 'accepted' : 'unknown', error: revoked ? null : 'revoke_failed' });
@@ -1166,7 +1163,8 @@ export async function recordReviewSyncResult(
   connection: ConnectionRef,
   result: { complete: boolean; averageRating: number | null; totalReviewCount: number | null },
 ): Promise<void> {
-  await dbFor(env, connection.store_id)
+  const db=dbFor(env,connection.store_id);
+  await db.batch([googleConnectionReviewStatement(db,connection.store_id,connection.id,'connected'),db
     .prepare(
       `UPDATE rt_google_connections
        SET confirmation_revision = confirmation_revision + CASE WHEN status IS NOT 'connected' THEN 1 ELSE 0 END, last_synced_at = ?, last_sync_error = ?, average_rating = COALESCE(?, average_rating),
@@ -1174,7 +1172,7 @@ export async function recordReviewSyncResult(
        WHERE id = ?`,
     )
     .bind(nowIso(), result.complete ? null : 'partial', result.averageRating, result.totalReviewCount, nowIso(), connection.id)
-    .run();
+]);
 }
 
 restaurantGoogle.post('/api/restaurant-test/google/reviews/sync', inputJsonBoundary(), async (c) => {

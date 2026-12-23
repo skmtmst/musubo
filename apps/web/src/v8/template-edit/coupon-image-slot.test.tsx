@@ -90,11 +90,12 @@ afterEach(() => {
 })
 
 describe('クーポンの画像欄の段組みと操作維持', () => {
-  it('画像だけの独立クーポンは2列のmedia-fieldsを使わず、1列の通常MediaSlotで出し、切り抜きへ進む', async () => {
+  it('独立クーポンは「画像と特典」の左に通常MediaSlot、右に特典を並べ、切り抜きへ進む', async () => {
     render(<TemplateAssetEditor kind="coupon" />)
     const section = basicsCard()
-    expect(within(section).getByRole('heading', { name: '画像' })).toBeTruthy()
-    expect(section.querySelector('[data-form-row="media-fields"]')).toBeNull()
+    expect(within(section).getByRole('heading', { name: '画像と特典' })).toBeTruthy()
+    const row = section.querySelector<HTMLElement>('[data-coupon-media-row]')!
+    expect(within(row).getByLabelText('クーポンタイプ')).toBeTruthy()
 
     const slot = within(section).getByRole('group', { name: '画像を追加' })
     expect(slot.getAttribute('data-size')).toBe('regular')
@@ -108,7 +109,7 @@ describe('クーポンの画像欄の段組みと操作維持', () => {
     expect(await screen.findByText('画像を正方形に切り取る')).toBeTruthy()
   })
 
-  it('横に欄がある統括ひな形や抽選付きの既存クーポンでは2列のmedia-fieldsとImageFrameを保つ', async () => {
+  it('統括ひな形や抽選付きの既存クーポンも同じ形（左に通常MediaSlot、右にクーポン名・獲得条件と特典）', async () => {
     const host: TemplateEditHost = {
       description: '統括の見本',
       folders: [],
@@ -120,9 +121,11 @@ describe('クーポンの画像欄の段組みと操作維持', () => {
     }
     const first = render(<TemplateAssetEditor kind="coupon" host={host} />)
     const hostSection = basicsCard()
-    expect(hostSection.querySelector('[data-form-row="media-fields"]')).toBeTruthy()
-    expect(within(hostSection).getByRole('group', { name: '画像を追加' }).hasAttribute('data-image-frame')).toBe(true)
-    expect(within(hostSection).getByLabelText('クーポン名')).toBeTruthy()
+    const hostRow = hostSection.querySelector<HTMLElement>('[data-coupon-media-row]')!
+    expect(within(hostRow).getByRole('group', { name: '画像を追加' }).hasAttribute('data-image-frame')).toBe(false)
+    expect(within(hostRow).getByRole('group', { name: '画像を追加' }).getAttribute('data-size')).toBe('regular')
+    expect(within(hostRow).getByLabelText('クーポン名')).toBeTruthy()
+    expect(within(hostRow).getByLabelText('クーポンタイプ')).toBeTruthy()
     first.unmount()
 
     const lotteryCoupon: BroadcastMessageAsset = {
@@ -146,11 +149,12 @@ describe('クーポンの画像欄の段組みと操作維持', () => {
     }
     render(<TemplateAssetEditor kind="coupon" existing={lotteryCoupon} />)
     const lotterySection = basicsCard()
-    expect(lotterySection.querySelector('[data-form-row="media-fields"]')).toBeTruthy()
-    expect(within(lotterySection).getByLabelText('獲得条件')).toBeTruthy()
+    const lotteryRow = lotterySection.querySelector<HTMLElement>('[data-coupon-media-row]')!
+    expect(within(lotteryRow).getByLabelText('獲得条件')).toBeTruthy()
+    expect(within(lotteryRow).getByRole('group', { name: '画像を追加' }).getAttribute('data-size')).toBe('regular')
   })
 
-  it('1列の通常MediaSlotでも閲覧のみでは画像変更操作を理由付きで拒む', async () => {
+  it('閲覧のみでは画像変更操作を理由付きで拒む', async () => {
     state.role = verifiedStaffRole('viewer')
     const existing: BroadcastMessageAsset = {
       id: 'coupon-img',
@@ -171,7 +175,7 @@ describe('クーポンの画像欄の段組みと操作維持', () => {
     }
     render(<TemplateAssetEditor kind="coupon" existing={existing} />)
     const section = basicsCard()
-    expect(section.querySelector('[data-form-row="media-fields"]')).toBeNull()
+    expect(section.querySelector('[data-coupon-media-row]')).toBeTruthy()
     for (const label of ['差し替える', '消す', '登録メディアから選択する']) {
       const button = within(section).getByRole('button', { name: label })
       expect(button.getAttribute('aria-disabled')).toBe('true')

@@ -20,7 +20,7 @@ afterEach(cleanup)
 it.each([false, true])('保持したフォルダ%sの保存は現在の権限を確かめ、窓と入力を残して書込0', editing => {
   let allowed = true
   const close = vi.fn(), added = vi.fn()
-  render(<FolderAddDialog kind="broadcast" folder={editing ? { id: 'f', name: '前の名前', color: null } as Folder : undefined} accountId="a" canSaveNow={() => allowed} onClose={close} onAdded={added} />)
+  render(<FolderAddDialog onReload={() => {}} kind="broadcast" folder={editing ? { id: 'f', name: '前の名前', color: null } as Folder : undefined} accountId="a" canSaveNow={() => allowed} onClose={close} onAdded={added} />)
   const dialog = screen.getByRole('dialog')
   const input = screen.getByRole('textbox', { name: 'フォルダ名' }) as HTMLInputElement
   fireEvent.change(input, { target: { value: '新しい名前' } })
@@ -35,7 +35,7 @@ it.each([false, true])('保持したフォルダ%sの保存は現在の権限を
   expect(close).not.toHaveBeenCalled(); expect(added).not.toHaveBeenCalled()
 })
 it('理由がある確定は灰色の焦点可能な口で、理由を示し保存しない', () => {
-  render(<FolderAddDialog kind="broadcast" accountId="a" canSaveNow={() => false} confirmLockedReason="この操作はオーナーか管理者だけができます。" onClose={vi.fn()} onAdded={vi.fn()} />)
+  render(<FolderAddDialog onReload={() => {}} kind="broadcast" accountId="a" canSaveNow={() => false} confirmLockedReason="この操作はオーナーか管理者だけができます。" onClose={vi.fn()} onAdded={vi.fn()} />)
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '分類' } })
   const confirm = screen.getByRole('button', { name: 'フォルダを追加' }) as HTMLButtonElement
   expect(confirm.disabled).toBe(false); expect(confirm.getAttribute('aria-disabled')).toBe('true')
@@ -45,7 +45,7 @@ it('理由がある確定は灰色の焦点可能な口で、理由を示し保�
 it.each([false, true])('新しい口を省略した%sでは従来どおり保存して閉じる', async editing => {
   create.mockResolvedValue({ success: true, data: { id: 'new' } }); update.mockResolvedValue({ success: true, data: { id: 'f' } })
   const close = vi.fn(), added = vi.fn()
-  render(<FolderAddDialog kind="broadcast" accountId="a" folder={editing ? { id: 'f', name: '元の分類', color: null } as Folder : undefined} onClose={close} onAdded={added} />)
+  render(<FolderAddDialog onReload={() => {}} kind="broadcast" accountId="a" folder={editing ? { id: 'f', name: '元の分類', color: null } as Folder : undefined} onClose={close} onAdded={added} />)
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '新しい名前' } })
   const confirm = screen.getByRole('button', { name: editing ? '保存する' : 'フォルダを追加' })
   expect(confirm.hasAttribute('data-permission-locked')).toBe(false)
@@ -56,7 +56,7 @@ it.each([false, true])('新しい口を省略した%sでは従来どおり保存
 })
 
 it.each([false, true])('理由だけを渡したフォルダ%sはEnterでも確定でも保存しない', editing => {
-  render(<FolderAddDialog kind="broadcast" accountId="a" folder={editing ? { id: 'f', name: '分類', color: null } as Folder : undefined} confirmLockedReason="閲覧のみのため変更できません。" onClose={vi.fn()} onAdded={vi.fn()} />)
+  render(<FolderAddDialog onReload={() => {}} kind="broadcast" accountId="a" folder={editing ? { id: 'f', name: '分類', color: null } as Folder : undefined} confirmLockedReason="閲覧のみのため変更できません。" onClose={vi.fn()} onAdded={vi.fn()} />)
   const input = screen.getByRole('textbox', { name: 'フォルダ名' })
   fireEvent.change(input, { target: { value: '残す名前' } })
   fireEvent.keyDown(input, { key: 'Enter' })
@@ -67,12 +67,12 @@ it.each([false, true])('理由だけを渡したフォルダ%sはEnterでも確�
 })
 it('FolderEditorを直接使う時も理由付きのEnterはonConfirmを呼ばない', () => {
   const save = vi.fn()
-  render(<FolderEditorDialog open title="フォルダを追加" name="分類" onNameChange={vi.fn()} color={null} onColorChange={vi.fn()} onCancel={vi.fn()} onConfirm={save} confirmLockedReason="閲覧のみのため変更できません。" />)
+  render(<FolderEditorDialog nameError={undefined} open title="フォルダを追加" name="分類" onNameChange={vi.fn()} color={null} onColorChange={vi.fn()} onCancel={vi.fn()} onConfirm={save} confirmLockedReason="閲覧のみのため変更できません。" />)
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'フォルダ名' }), { key: 'Enter' })
   expect(save).not.toHaveBeenCalled()
 })
 it('本人確認中は理由なしnative disabledで、Enterでも保存せず偽の権限変更文を出さない', () => {
-  render(<FolderAddDialog kind="broadcast" accountId="a" confirmDisabled canSaveNow={() => false} onClose={vi.fn()} onAdded={vi.fn()} />)
+  render(<FolderAddDialog onReload={() => {}} kind="broadcast" accountId="a" confirmDisabled canSaveNow={() => false} onClose={vi.fn()} onAdded={vi.fn()} />)
   const input = screen.getByRole('textbox', { name: 'フォルダ名' })
   fireEvent.change(input, { target: { value: '分類' } })
   const confirm = screen.getByRole('button', { name: 'フォルダを追加' }) as HTMLButtonElement

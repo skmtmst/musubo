@@ -1,6 +1,7 @@
 'use client'
 
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 
 import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
 
@@ -8,7 +9,6 @@ import ActionMenu from '@/components/shared/action-menu'
 
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { useStaffRole } from '@/lib/staff-role'
 import { FolderCreateError } from '@/components/shared/folder-select'
@@ -188,8 +188,7 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
       setFolderName('')
     } catch (reason) {
       const fieldFailure = saveErrors.capture(reason)
-      if (!fieldFailure) setCreateError((reason instanceof FolderCreateError ? reason.reason : japaneseDetailOf(reason))
-        || 'フォルダを追加できませんでした。もう一度お試しください。')
+      if (!fieldFailure) setCreateError((reason instanceof FolderCreateError ? reason.reason : '') || describeFolderFailure(reason, 'save').message)
     }
     finally { setFolderBusy(false) }
   }
@@ -246,7 +245,7 @@ function AssetListLayout({ nativeCarousels, kind, accountId, tabs, page: pageCon
       onCancel={() => { if (!folderBusy) closeFolder() }} onConfirm={() => void addFolder()}
       confirmLabel="追加する" confirmDisabled={!folderName.trim() || !canMutate}
       busy={folderBusy} error={createError}>
-      <Field label="フォルダ名"><SaveErrorField names={['name', 'folderName']}><TextField value={folderName}
+      <Field label="フォルダ名" required><SaveErrorField names={['name', 'folderName']}><TextField value={folderName}
         onChange={event => setFolderName(event.target.value)} /></SaveErrorField></Field>
     </Dialog><OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={folderOpen && guard.leaveTarget !== null} subject="フォルダ名" onConfirm={discardAndLeave} onCancel={guard.cancelLeave} busy={folderBusy} /></OverlayDepthContext.Provider></>}>
     {editor}

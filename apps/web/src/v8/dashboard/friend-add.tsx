@@ -78,7 +78,7 @@ export function FriendAddLink({ officialProfileUrl, visualQa, canManage, dialogO
     ? `${base}/auth/line?account=${encodeURIComponent(selectedAccount.channelId)}`
     : `${base}/auth/line`)
   const route = (routes ?? []).find((entry) => entry.id === routeId)
-  const link = route ? `${base}/r/${route.refCode}` : baseLink
+  const link = route ? `${base}/r/${encodeURIComponent(route.urlSlug ?? route.refCode)}` : baseLink
   const dialog = <QrDialog
     key={selectedAccountId}
     open={showQr && Boolean(selectedAccountId && selectedAccount)}

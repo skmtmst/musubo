@@ -57,7 +57,9 @@ vi.mock('@/lib/api', () => ({
         data: { click_count: 200, friend_add_count: 100, form_submission_count: 0, cv_count: 0, remainingCount: 98, blockedCount: 2, valuePerFriend: 1200, monthly:[{month:'2026-10',friendAddCount:100,remainingCount:98,blockedCount:2,conversionCount:2,conversionValueSum:120000}] },
       }),
       update: fixture.update,
+      orderSummary: async () => { throw new fixture.ApiError(503, 'down') },
     },
+    entryRouteGenres: { list: async () => ({ success: true, data: [] }) },
     tags: { list: async () => ({ success: true, data: [] }) },
     scenarios: { list: async () => ({ success: true, data: [] }) },
     pools: { list: async () => ({ success: true, data: [] }) },
@@ -89,13 +91,13 @@ describe('流入経路のURLコピーに失敗したとき（V6R-S3-f）', () =>
       value: { writeText: vi.fn(async () => { throw new Error('denied') }) },
     })
     render(<InflowLinkDetailPage />)
-    const button = await screen.findByRole('button', { name: 'URL をコピー' })
+    const button = await screen.findByRole('button', { name: 'URLをコピー' })
     await act(async () => { fireEvent.click(button) })
 
     const alerts = await screen.findAllByRole('alert')
     const alert = alerts.find((node) => node.textContent?.includes('コピーできませんでした'))
     if (!alert) throw new Error('コピー失敗の知らせが出ていません')
-    const field = screen.getByLabelText('URL をコピー') as HTMLInputElement
+    const field = screen.getByLabelText('URLをコピー') as HTMLInputElement
     expect(field.value).toContain('/r/shop-qr')
     expect(field.readOnly).toBe(true)
     expect(promptSpy).not.toHaveBeenCalled()
@@ -107,17 +109,18 @@ describe('流入経路のURLコピーに失敗したとき（V6R-S3-f）', () =>
       value: { writeText: vi.fn(async () => undefined) },
     })
     render(<InflowLinkDetailPage />)
-    const button = await screen.findByRole('button', { name: 'URL をコピー' })
+    const button = await screen.findByRole('button', { name: 'URLをコピー' })
     await act(async () => { fireEvent.click(button) })
 
     expect(button.textContent).toBe('コピーしました')
-    expect(screen.queryByRole('textbox', { name: 'URL をコピー' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'URLをコピー' })).toBeNull()
   })
 })
 
- it('shows server totals and monthly detail even when the friend page is empty',async()=>{
-  render(<InflowLinkDetailPage />); await screen.findByRole('button',{name:'URL をコピー'});
-  expect(await screen.findByText(/いま残っている 98人/)).toBeTruthy();
-  expect(screen.getByRole('region',{name:'月別内訳'}).textContent).toContain('100 人');
-  expect(screen.getByText(/1人あたり.*1,200/)).toBeTruthy();
- });
+it('友だちの一覧が空でも、サーバーの合計と月別の内訳は出す', async () => {
+  render(<InflowLinkDetailPage />)
+  await waitFor(() => expect(document.querySelector('[data-kpi-strip]')?.textContent).toMatch(/いま残っている\s*98\s*人/))
+  fireEvent.click(screen.getByRole('tab', { name: '月別の内訳' }))
+  expect(screen.getByRole('tabpanel').textContent).toContain('100 人')
+  expect(screen.getByText(/1人あたり.*1,200/)).toBeTruthy()
+})
