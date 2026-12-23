@@ -48,9 +48,16 @@ function inProgressSql(now: number): { sql: string; binds: unknown[] } {
   };
 }
 
+/**
+ * 開いている注文ごとの、いちばん新しい送信の印（pendingOrderDispatch と同じ並び：updated_at、同じなら id）。
+ * 一覧の印と運用状態の数は、どちらもこの1件で判定する。
+ */
 const PENDING_ORDER_DISPATCH = `FROM rt_delivery_dispatches d
   JOIN rt_delivery_orders o ON o.id = d.target_id AND o.store_id = d.store_id
-  WHERE d.target_kind = 'order' AND d.status = 'pending' AND ${OPEN_ORDER}`;
+  WHERE d.target_kind = 'order' AND d.status = 'pending' AND ${OPEN_ORDER}
+    AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches n
+      WHERE n.store_id = d.store_id AND n.target_kind = 'order' AND n.target_id = d.target_id AND n.status = 'pending'
+        AND (n.updated_at > d.updated_at OR (n.updated_at = d.updated_at AND n.id > d.id)))`;
 
 /**
  * 注文ごとの「確認できない」「送信中」。印の無い注文は Map に入らない。

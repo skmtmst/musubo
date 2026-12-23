@@ -68,6 +68,14 @@ describe('送信中と確認できないの線', () => {
     expect(await resultUnknownOrderCount(database.db, 'account-1', NOW)).toBe(1);
   });
 
+  it('古い「確認できない」印が残っていても、最新の印が送信中なら、一覧も運用状態も送信中として扱う', async () => {
+    order('mixed', 'demaecan');
+    mark('mixed', 'demaecan', 'delivery_result_unknown', NOW - 900, 'pending', 'old', 'accept');
+    mark('mixed', 'demaecan', 'delivery_send_started', NOW - 10, 'pending', 'live', 'ready');
+    expect(await outcomes(['mixed'])).toEqual({ mixed: 'in_progress' });
+    expect(await resultUnknownOrderCount(database.db, 'account-1', NOW)).toBe(0);
+  });
+
   it('終わった注文・閉じた印・印の無い注文は出さず、運用状態では失敗の数と混ぜない', async () => {
     order('done', 'demaecan', 'canceled'); mark('done', 'demaecan', 'delivery_result_unknown', NOW - 600);
     order('failed', 'demaecan'); mark('failed', 'demaecan', 'delivery_rejected', NOW - 600, 'failed');
