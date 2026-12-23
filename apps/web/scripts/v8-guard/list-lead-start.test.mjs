@@ -69,7 +69,7 @@ const CASES = [
   { kind: 'columns-ordered', start: 114 },
 ]
 
-for (const { kind, start } of CASES) test(`${kind}: 四角は外側24、名前の見出しと行は ${start}px から始まる（1152・1440）`, async () => {
+for (const { kind, start } of CASES) test(`${kind}: 四角は外側24、名前の見出しと行は ${start}px から始まり、行の線は端から端まで（1152・1440）`, async () => {
   const browser = await connectGuardBrowser()
   try {
     const page = await browser.newPage({ reducedMotion: 'reduce' })
@@ -89,8 +89,17 @@ for (const { kind, start } of CASES) test(`${kind}: 四角は外側24、名前�
           rows: [...frame.querySelectorAll('tbody [data-name]')].map(textLeft),
           checks: [...frame.querySelectorAll('[data-list-lead-check]')].map(element => Math.round(element.getBoundingClientRect().left - left)),
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          /* 行の下の線：行が描くか、各ますが描く。左端から右端まで切れずに続くか。 */
+          lines: [...frame.querySelectorAll('tbody tr')].map(row => {
+            const table = row.closest('table').getBoundingClientRect()
+            const drawn = element => { const style = getComputedStyle(element); return /inset/.test(style.boxShadow) || (parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== 'none') }
+            const span = drawn(row) ? [row] : [...row.children].filter(drawn)
+            const gaps = drawn(row) ? 0 : row.children.length - span.length
+            return { start: Math.round(span[0].getBoundingClientRect().left - table.left), end: Math.round(table.right - span.at(-1).getBoundingClientRect().right), gaps }
+          }),
         }
       })
+      assert.deepEqual(measured.lines, measured.lines.map(() => ({ start: 0, end: 0, gaps: 0 })), `${width}: 行の線は左端から右端まで`)
       assert.deepEqual(measured.checks, measured.checks.map(() => 24), `${width}: 四角は外側24から`)
       assert.equal(measured.head, start, `${width}: 見出しの名前`)
       assert.deepEqual(measured.rows, measured.rows.map(() => start), `${width}: 行の名前`)

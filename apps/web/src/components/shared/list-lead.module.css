@@ -29,3 +29,7 @@ html:root [data-shared-part='list-table'] table > :is(thead, tbody) > tr[data-ta
 /* 左はしの列の幅（表の外側の余白＋四角（＋間＋順））。ほかの列の決まった幅に押されて狭くならないよう、列にも同じ幅を置く。 */
 html:root [data-shared-part='list-table'] table > colgroup > col.col.col { width: calc(var(--tpl-list-inset) + var(--tpl-list-lead-check-w)); }
 html:root [data-shared-part='list-table'] table > colgroup > col.col.col[data-list-lead-ordered] { width: calc(var(--tpl-list-inset) + var(--tpl-list-lead-check-w) + var(--tpl-list-lead-gap) + var(--tpl-list-lead-order-w)); }
+/* 行の下の線は表の左端から右端まで（共通の表の決まり）。普通の行は各ますが線を描くので、左はしのますも同じ線を描く。columns の行は行そのものが描く。 */
+html:root [data-shared-part='list-table'] table > tbody > tr:not([data-table-layout='columns']) > td.lead.lead.lead {
+  box-shadow: var(--shadow-row-line);
+}
