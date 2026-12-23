@@ -38,6 +38,7 @@ import {
   personName,
   type AffiliateItem,
 } from './display'
+import { UnconfirmedBulkNote, acknowledgeUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
 import AttributionSection from './attribution-view'
 import { formatBulkMoneyNote } from './bulk-money-note'
 import BulkOpWizard from './bulk-op'
@@ -189,7 +190,9 @@ export default function ApprovalsTab() {
       const statuses = ['pending', 'approved', 'rejected'] as const
       const results = await Promise.all(statuses.map((value) => listAllConversionApprovals(value, 0, { accountId, fresh: options.fresh })))
       if (!current()) return false
-      setItems(results.flatMap((result) => result.items))
+      const loaded = results.flatMap((result) => result.items)
+      setItems(loaded)
+      settleUnconfirmed('approval', accountId, new Map(loaded.map((item) => [item.eventId, item.approvalStatus])))
       setTruncatedStatuses(statuses.filter((_, index) => results[index].truncated))
       if (!options.preserveSelection) setSelected(new Set())
       if (!options.keepUnknownNotice) setUnknownSingleNotice(null)
@@ -477,6 +480,7 @@ export default function ApprovalsTab() {
         } catch (cause) {
           if (isUnknownBulkOutcome(cause)) {
             for (const item of chunk) unknown.push(item.eventId)
+            rememberUnconfirmed('approval', startAccountId, payload.map((entry) => ({ id: entry.id, label: labels[entry.id] ?? entry.id, before: entry.expectedStatus })))
           } else {
             const reason = describeApiFailure(cause, action === 'approved' ? '承認' : '却下')
             for (const item of chunk) failed.push({ id: item.eventId, error: reason })
@@ -836,32 +840,49 @@ export default function ApprovalsTab() {
     </>
   )
 
+  /* 前の操作で結果が分からない成果。いまの結果の欄に出ている成果は、そちらに任せる。 */
+  const heldApprovals = useUnconfirmedBulk('approval', accountId)
+  const earlierApprovals = activeConfirm ? [] : heldApprovals.filter((item) => !activeResult?.unknown.includes(item.id))
+  const singleWarn = !activeConfirm && !activeResult && unknownSingleNotice ? (
+    <>
+      {unknownSingleNotice.message}
+      {unknownSingleNotice.needsReload ? (
+        <>
+          {' '}
+          <Button
+            type="button"
+            variant="text"
+            size="inline"
+            onClick={() => {
+              void loadItems({ fresh: true })
+            }}
+          >
+            一覧を読み直す
+          </Button>
+        </>
+      ) : null}
+    </>
+  ) : undefined
+
   const notices = (
     <ToolbarNotices
-      warn={
-        !activeConfirm && !activeResult && unknownSingleNotice ? (
-          <>
-            {unknownSingleNotice.message}
-            {unknownSingleNotice.needsReload ? (
-              <>
-                {' '}
-                <Button
-                  type="button"
-                  variant="text"
-                  size="inline"
-                  onClick={() => {
-                    void loadItems({ fresh: true })
-                  }}
-                >
-                  一覧を読み直す
-                </Button>
-              </>
-            ) : null}
-          </>
-        ) : undefined
-      }
+      warn={singleWarn}
       error={!activeConfirm && !activeResult ? (actionError ?? undefined) : undefined}
-    />
+    >
+      {earlierApprovals.length > 0 ? (
+        <div className={styles.fullRow}>
+          <Notice tone="warn">
+            <UnconfirmedBulkNote
+              items={earlierApprovals}
+              subject="前の操作で、承認・却下できたか確認できない成果"
+              unit="件"
+              onReload={() => { void loadItems({ fresh: true }) }}
+              onAcknowledge={() => acknowledgeUnconfirmed('approval', accountId, earlierApprovals.map((item) => item.id))}
+            />
+          </Notice>
+        </div>
+      ) : null}
+    </ToolbarNotices>
   )
 
   const toolbar = (

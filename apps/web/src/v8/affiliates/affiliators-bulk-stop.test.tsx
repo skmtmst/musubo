@@ -124,6 +124,7 @@ vi.mock('@/lib/line-accounts-cache', () => ({
 
 import AffiliatesV8 from './affiliates'
 import { resetReferralMarks } from './referral-marks'
+import { resetUnconfirmedBulk } from './unconfirmed-bulk'
 import { BULK_STOP_REQUEST_TIMEOUT_MS } from './bulk-stop'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -195,7 +196,7 @@ beforeEach(() => {
   mocks.updateAffiliate.mockReset().mockResolvedValue({ success: true })
 })
 
-afterEach(() => { resetReferralMarks() })
+afterEach(() => { resetReferralMarks(); resetUnconfirmedBulk() })
 afterEach(() => {
   cleanup()
   verifiedStaffRole(null)
@@ -1181,5 +1182,88 @@ describe('紹介者のまとめて紹介を止める', () => {
 
     expect(screen.queryByRole('checkbox', { name: '田中紹介を選ぶ' })).toBeNull()
     expect(screen.queryByRole('region', { name: '選択中のまとめ操作' })).toBeNull()
+  })
+})
+
+describe('前のまとめて停止で、止まったか確認できない人の知らせ', () => {
+  const heldNote = /前の操作で、止まったか確認できない紹介者が 1 人残っています：田中紹介（tanaka）/
+  async function stop(name: string) {
+    fireEvent.click(screen.getByRole('checkbox', { name: `${name}を選ぶ` }))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'まとめて止める' })) })
+    await flush()
+  }
+  async function leaveTanakaUnknown() {
+    mocks.archiveAffiliate.mockImplementation(async (id: string) => {
+      if (id === 'af-1') throw new ApiError(503, 'Service Unavailable')
+      state.affiliates = state.affiliates.map((item) => (item.id === id ? { ...item, isActive: false } : item))
+      return { success: true }
+    })
+    const view = render(<AffiliatesV8 />)
+    await flush()
+    await stop('田中紹介')
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '閉じる' }))
+    await flush()
+    return view
+  }
+
+  it('次のまとめて停止が成功しても残り、一覧で止まったと分かった時に消える', async () => {
+    await leaveTanakaUnknown()
+    expect(screen.queryByText(heldNote)).toBeNull()
+    await stop('佐藤紹介')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByText(heldNote)).toBeTruthy()
+
+    state.affiliates = state.affiliates.map((item) => (item.id === 'af-1' ? { ...item, isActive: false } : item))
+    fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
+    await flush()
+    expect(screen.queryByText(heldNote)).toBeNull()
+  })
+
+  it('店を替えて戻っても、画面を開き直しても残り、［確かめました］で消える', async () => {
+    const view = await leaveTanakaUnknown()
+    state.accountId = 'account-b'
+    view.rerender(<AffiliatesV8 />)
+    await flush()
+    expect(screen.queryByText(heldNote)).toBeNull()
+    state.accountId = 'account-a'
+    view.rerender(<AffiliatesV8 />)
+    await flush()
+    expect(screen.getByText(heldNote)).toBeTruthy()
+    view.unmount()
+    render(<AffiliatesV8 />)
+    await flush()
+    expect(screen.getByText(heldNote)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '確かめました' }))
+    await flush()
+    expect(screen.queryByText(heldNote)).toBeNull()
+  })
+
+  it('いまの結果の知らせも［確かめました］で消え、次の操作の後に出てこない', async () => {
+    await leaveTanakaUnknown()
+    fireEvent.click(screen.getByRole('button', { name: '確かめました' }))
+    await flush()
+    expect(document.body.textContent).not.toContain('止まったか確認できない')
+    await stop('佐藤紹介')
+    expect(screen.queryByText(heldNote)).toBeNull()
+  })
+
+  it('送っている間に店が替わった時も、元の店へ戻ると残っている', async () => {
+    let fail!: (cause: unknown) => void
+    mocks.archiveAffiliate.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject }))
+    const view = render(<AffiliatesV8 />)
+    await flush()
+    await stop('田中紹介')
+    state.accountId = 'account-b'
+    view.rerender(<AffiliatesV8 />)
+    await flush()
+    await act(async () => { fail(new ApiError(503, 'Service Unavailable')) })
+    await flush()
+    expect(screen.queryByText(heldNote)).toBeNull()
+    state.accountId = 'account-a'
+    view.rerender(<AffiliatesV8 />)
+    await flush()
+    expect(screen.getByText(heldNote)).toBeTruthy()
   })
 })

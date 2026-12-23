@@ -114,6 +114,7 @@ vi.mock('./display', async (original) => ({
 }))
 
 import ApprovalsTab from './approvals'
+import { resetUnconfirmedBulk } from './unconfirmed-bulk'
 import { ApiError } from '@/lib/api/transport/errors'
 
 beforeEach(() => {
@@ -131,7 +132,7 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => cleanup())
+afterEach(() => { cleanup(); resetUnconfirmedBulk() })
 
 async function openWizardForShopA() {
   fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様Aの成果を選ぶ' }))
@@ -842,4 +843,52 @@ it('確認窓を開いている間にすでに承認済みへ変わった成果�
     [{ id: 'ev-a1', status: 'approved', expectedStatus: 'pending' }],
     { lineAccountId: 'shop-a' },
   )
+})
+
+const heldNote = /前の操作で、承認・却下できたか確認できない成果が 1 件残っています：お客様A/
+
+async function leaveAUnknown() {
+  state.shopAItems = [state.item('a'), { ...state.item('a'), eventId: 'ev-c1', friendName: 'お客様C' }]
+  state.send.mockRejectedValueOnce(new ApiError(503, 'Service Unavailable'))
+  const view = render(<ApprovalsTab />)
+  await openWizardForShopA()
+  fireEvent.click(screen.getByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+  await act(async () => { fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' })) })
+  fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: 'キャンセル' }))
+  await screen.findByRole('status', { name: 'まとめて処理の結果' })
+  expect(screen.queryByText(heldNote)).toBeNull()
+  return view
+}
+
+it('承認できたか確認できない成果の知らせは、結果の欄を閉じても次の操作が成功しても残り、一覧で承認済みと分かると消える', async () => {
+  await leaveAUnknown()
+  fireEvent.click(within(screen.getByRole('status', { name: 'まとめて処理の結果' })).getByRole('button', { name: '閉じる' }))
+  expect(screen.getByText(heldNote)).toBeTruthy()
+
+  state.send.mockResolvedValueOnce({ success: true, data: { succeeded: ['ev-c1'], conflicted: [], denied: [], reviewRequired: [], failed: [] } })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'お客様Cの成果を選ぶ' }))
+  fireEvent.click(await screen.findByRole('button', { name: /操作を選択する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+  await act(async () => { fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' })) })
+  await waitFor(() => expect(confirmDialogOrNull()).toBeNull())
+  expect(await screen.findByText(heldNote)).toBeTruthy()
+
+  state.shopAItems = state.shopAItems.map((entry) => ({ ...entry, approvalStatus: 'approved' as never }))
+  fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
+  await waitFor(() => expect(screen.queryByText(heldNote)).toBeNull())
+})
+
+it('承認できたか確認できない成果の知らせは店ごとに残り、［確かめました］で消える', async () => {
+  const view = await leaveAUnknown()
+  state.account = 'shop-b'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByRole('button', { name: 'お客様Bの成果の操作' })
+  expect(screen.queryByText(heldNote)).toBeNull()
+  state.account = 'shop-a'
+  view.rerender(<ApprovalsTab />)
+  expect(await screen.findByText(heldNote)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '確かめました' }))
+  expect(screen.queryByText(heldNote)).toBeNull()
 })
