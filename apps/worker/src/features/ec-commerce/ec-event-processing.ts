@@ -3,7 +3,7 @@ export type { EcDispatchSubscriber } from './dispatch-types.js';
 import type { EcDispatchSubscriber } from './dispatch-types.js';
 import { logger } from '@line-crm/shared/server';
 import { workflowLineClient } from '../../services/workflow-line-client.js';
-import { getEcDispatchStatus, markEcDispatch } from './ec-dispatch-ledger.js';
+import { getEcDispatchResult, getEcDispatchStatus, markEcDispatch } from './ec-dispatch-ledger.js';
 import { upsertEcEventReadModels } from '@line-crm/db';
 import { acquireWorkflow, type WorkflowExecution } from '../../services/workflow-execution.js';
 import {
@@ -390,7 +390,7 @@ async function processClaimedEcEvent(db:D1Database,input:Parameters<typeof proce
     //  共通台帳の冪等キーはLINEへ渡す固定retry keyと同じ値。
     // イベント再送や再試行で新しい送達行を作らず同じ行を確定する。
     const retryKey = await ecNotificationRetryKey(lineAccountId, event.event_id);
-    const priorNotification=await db.prepare("SELECT status,last_error FROM ec_v6_dispatches WHERE event_id=? AND subscriber='notification'").bind(row.id).first<{status:string;last_error:string|null}>();
+    const priorNotification=await getEcDispatchResult(db, row.id, 'notification');
     if (priorNotification?.status === 'failed' && priorNotification.last_error === 'coupon_not_deliverable') {
       // 拒否済みの配信は、別のイベント工程を回復しても送り直さない。
     } else if (priorNotification?.status !== 'sent') {
