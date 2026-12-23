@@ -12,7 +12,9 @@
 ## 呼ぶ口（今の画面と同じ）
 - 候補：`tags.list({ accountId })`・`tagGroups.list(accountId)`・`scenarios.list({ accountId })`・`templates.list(undefined, accountId)`・`entryRouteGenres.list()`・プールは機能が有効なときだけ `pools.list`
 - アカウントを切り替えたら候補を取り直し、今のアカウントに無い選択は外して帯で知らせる
-- 発行：`entryRoutes.create({ name, genre, refCode, tagId, scenarioId, introTemplateId, poolId, redirectUrl, isActive, lineAccountId })` → 一覧 `/inflow-links?highlight=…` の発行した行へ（現役の戻り先）。
+- 見分けるための文字は空で始めない。名前から英数字で作れればそれ、作れない時（日本語の名前など）は `line-` ＋英小文字と数字8文字を自動で入れ、欄の下に「自動で作りました。ほかと重なったら作り直して発行します。直したいときは書き換えてください。」。書き換えた文字・`?ref=` で入れた文字は人が決めた文字として扱う。
+- 発行：`entryRoutes.create({ name, genre, refCode, tagId, scenarioId, introTemplateId, poolId, redirectUrl, isActive, lineAccountId })`。できたらその場で QR コードと URL の窓（一覧の「…」と同じ `QrDialog`。URL のコピー・QR の保存つき）を出し、閉じたら一覧 `/inflow-links?highlight=…` の発行した行へ。
+- 自動の文字が 409（使用中）で返ったら、新しい自動の文字に作り直して発行し直す（3回まで）。人が決めた文字は作り直さず、下の競合の帯へ。
 - 409（見分けるための文字が使用中）：`entryRoutes.list(accountId)`、無ければ `entryRoutes.list()` から同じ文字のリンクを探し、見つかれば競合の帯
 - 失敗の言葉は `describeApiFailure`（403 は権限の案内）
 - 入力の途中で離れるときは確認を出す（`useUnsavedGuard`）

@@ -46,6 +46,8 @@ import { scrollMotion } from '@/components/shared/overlay-utils'
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 const posted: Array<Record<string, unknown>> = []
 let createStatus = 200
+/** 先頭から順に使う発行の応答の状態。空なら createStatus。 */
+const createStatuses: number[] = []
 
 const saved = {
   id: 'er-1', refCode: 'summer-ig', genre: 'SNS', name: '夏のInstagram投稿', tagId: 'tag-vip', scenarioId: null, redirectUrl: null, poolId: null,
@@ -76,13 +78,16 @@ beforeEach(() => {
   push.mockReset()
   posted.length = 0
   createStatus = 200
+  createStatuses.length = 0
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
     const method = init?.method ?? 'GET'
     if (method === 'POST' && url.pathname === '/api/entry-routes') {
       posted.push(JSON.parse(String(init?.body ?? '{}')))
-      if (createStatus === 409) return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
-      return json({ success: true, data: { ...saved, id: 'er-new' } })
+      const status = createStatuses.shift() ?? createStatus
+      if (status === 409) return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
+      const body = posted.at(-1)!
+      return json({ success: true, data: { ...saved, id: 'er-new', name: body.name, refCode: body.refCode } })
     }
     if (url.pathname === '/api/entry-routes') return json({ success: true, data: [saved] })
     if (url.pathname === '/api/broadcast-message-assets') return json({ success: true, data: [
@@ -144,7 +149,7 @@ describe('V8 友だち追加URLを作る', () => {
     expect(document.activeElement).toBe(name)
     expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: scrollMotion() })
     expect(name.getAttribute('aria-describedby')?.split(' ')).toContain(screen.getByText('リンク名を入力してください').id)
-    expect(screen.getByText('保存できません。リンク名・URLに出る識別子を入れてください。')).toBeTruthy()
+    expect(screen.getByText('保存できません。リンク名を入れてください。')).toBeTruthy()
     expect(posted).toHaveLength(0)
     fireEvent.change(name, { target: { value: 'autumn' } })
     await flush()
@@ -170,6 +175,11 @@ describe('V8 友だち追加URLを作る', () => {
     await flush()
     expect(posted).toHaveLength(1)
     expect(posted[0]).toMatchObject({ name: '秋の店頭POP', refCode: 'autumn-pop', lineAccountId: 'account-a', isActive: true, tagId: null, poolId: null })
+    // 発行した直後は QR コードと URL の窓を出し、閉じたら一覧へ戻る。
+    expect(push).not.toHaveBeenCalled()
+    const qr = screen.getByRole('dialog', { name: '秋の店頭POP の QR コード' })
+    expect(within(qr).getAllByText(/\/r\/autumn-pop/).length).toBeGreaterThan(0)
+    fireEvent.click(within(qr).getByRole('button', { name: '閉じる' }))
     expect(push).toHaveBeenCalledWith('/inflow-links?highlight=er-new')
   })
 
@@ -249,4 +259,47 @@ it('分類候補の取得失敗を隠さず、入力を残して再取得する'
  expect((document.getElementById('ir-name') as HTMLInputElement).value).toBe('入力を保持')
  expect(reads).toBe(2)
  expect(posted).toHaveLength(0)
+})
+
+describe('V8 友だち追加URLを作る：末尾の文字の自動と発行の直後', () => {
+  const autoRef = /^line-[a-z0-9]{8}$/
+
+  it('日本語の名前でも末尾の文字を自動で入れ、その文字で発行する', async () => {
+    await mount()
+    fireEvent.change(screen.getByLabelText('流入元の名前'), { target: { value: '冬の店頭ポスター' } })
+    const ref = document.getElementById('ir-ref') as HTMLInputElement
+    expect(ref.value).toMatch(autoRef)
+    expect(screen.getByText(/自動で作りました。ほかと重なったら作り直して発行します。/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(posted).toHaveLength(1)
+    expect(posted[0].refCode).toBe(ref.value)
+  })
+
+  it('自動の文字が使用中なら作り直して発行し直し、発行した直後に QR と URL の窓を出す', async () => {
+    createStatuses.push(409, 200)
+    await mount()
+    fireEvent.change(screen.getByLabelText('流入元の名前'), { target: { value: '冬の店頭ポスター' } })
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(posted).toHaveLength(2)
+    expect(posted[0].refCode).toMatch(autoRef); expect(posted[1].refCode).toMatch(autoRef)
+    expect(posted[1].refCode).not.toBe(posted[0].refCode)
+    expect(screen.queryByRole('alert')).toBeNull()
+    const qr = screen.getByRole('dialog', { name: '冬の店頭ポスター の QR コード' })
+    expect(within(qr).getAllByText(new RegExp(`/r/${posted[1].refCode}`)).length).toBeGreaterThan(0)
+    expect(within(qr).getByRole('button', { name: /コピー/ })).toBeTruthy()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('人が決めた文字が使用中のときは勝手に作り直さず、競合の帯を出す', async () => {
+    createStatus = 409
+    query.value = 'name=夏のInstagram投稿&ref=summer-ig'
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(posted).toHaveLength(1)
+    expect(screen.getByRole('alert').textContent).toContain('「summer-ig」は')
+    expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+  })
 })

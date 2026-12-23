@@ -27,6 +27,7 @@ import type { ApiResponse, EntryRoute, EntryRouteGenre, Scenario, Tag, TagGroup,
 import { ApiError, api, type BroadcastMessageAsset } from '@/lib/api'
 import { isPoolsFeatureAvailable } from '@/lib/pools-availability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import QrDialog, { type QrRoute } from '../qr-dialog'
 import { useAccount } from '@/contexts/account-context'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -78,6 +79,16 @@ function suggestRef(name: string): string {
   return /^[a-z0-9]/.test(ascii) ? ascii.slice(0, 64) : ''
 }
 
+/** 名前から作れないとき（日本語の名前など）の末尾の文字。英小文字と数字だけで、重なったら作り直す。 */
+export function randomRef(): string {
+  const alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
+  const bytes = crypto.getRandomValues(new Uint8Array(8))
+  return `line-${Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('')}`
+}
+
+/** 自動で作り直して発行し直す回数の上限。 */
+const AUTO_REF_RETRIES = 3
+
 /** 保存日時（実データ）を「M月d日 H:mm」にする。壊れていたら出さない。 */
 function formatSavedAt(value: string): string {
   return polishFormatDate(value, { style: 'detail', fallback: '' })
@@ -117,7 +128,11 @@ function InflowCreate() {
   const [candidatesError,setCandidatesError]=useState(false)
   const [candidatesLoading,setCandidatesLoading]=useState(true)
   const [candidatesRetry,setCandidatesRetry]=useState(0)
-  const [refCode, setRefCode] = useState(initialRef || suggestRef(initialName))
+  /* 名前から作れない間に使う自動の文字。名前を打つたびには変えない。 */
+  const [autoRef, setAutoRef] = useState(randomRef)
+  const [refCode, setRefCode] = useState(() => initialRef || suggestRef(initialName) || autoRef)
+  /* 発行できたリンク。QR と URL の窓を出し、閉じたら一覧へ戻る。 */
+  const [published, setPublished] = useState<(QrRoute & { id: string }) | null>(null)
   const [refTouched, setRefTouched] = useState(initialRef !== '')
   const [tagId, setTagId] = useState('')
   const [scenarioId, setScenarioId] = useState('')
@@ -195,10 +210,10 @@ function InflowCreate() {
   const previewUrl = validRef ? `${workerBase}/r/${refCode}` : ''
 
   const dirty = Boolean(
-    (name && name !== initialName) || genre || newGenre || (refCode && refCode !== initialRef && refCode !== suggestRef(initialName))
+    (name && name !== initialName) || genre || newGenre || (refTouched && refCode && refCode !== initialRef)
     || coupon.couponEnabled || coupon.couponAssetId || tagId || scenarioId || introTemplateId || poolId || redirectUrl || !isActive,
   )
-  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy: saving })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty, busy: saving })
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
@@ -225,9 +240,10 @@ function InflowCreate() {
   }
 
   /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
-  const doSave = async () => {
+  const doSave = async (refOverride?: string, autoRetry = 0): Promise<void> => {
     if(candidatesError || candidatesLoading)return
-    if (!validateFields()) return
+    if (refOverride === undefined && !validateFields()) return
+    const ref = (refOverride ?? refCode).trim()
     if (!selectedAccountId) {
       setSaveError('LINEアカウントを選んでください（画面上部で選べます）')
       return
@@ -241,7 +257,7 @@ function InflowCreate() {
       const res = await api.entryRoutes.create({
         name: name.trim(),
         genre: genreName || null,
-        refCode: refCode.trim(),
+        refCode: ref,
         tagId: tagId || null,
         scenarioId: scenarioId || null,
         introTemplateId: introTemplateId || null,
@@ -254,14 +270,25 @@ function InflowCreate() {
       if (!current()) return
       if (!res.success) throw new Error(res.error)
       notifySaved('友だち追加URLを発行しました。')
-      router.push(createPageReturnHref('/inflow-links', res.data.id))
+      // 発行した直後に QR コードと URL を見せる（コピー・QR の保存はこの窓から）。閉じたら一覧へ戻る。
+      disarm()
+      setPublished({ id: res.data.id, refCode: res.data.refCode ?? ref, name: res.data.name ?? name.trim(), genre: res.data.genre ?? null, isActive: res.data.isActive ?? isActive, couponEnabled: res.data.couponEnabled ?? coupon.couponEnabled })
     } catch (error) {
       if (!current()) return
       const fieldFailure = saveErrors.capture(error);
 
+      if (error instanceof ApiError && error.status === 409 && !refTouched && autoRetry < AUTO_REF_RETRIES) {
+        /* 自動で作った文字が使用中。作り直してそのまま発行し直す（人が決めた文字は勝手に変えない）。 */
+        const next = randomRef()
+        setAutoRef(next)
+        setRefCode(next)
+        setSaving(false)
+        await doSave(next, autoRetry + 1)
+        return
+      }
       if (error instanceof ApiError && error.status === 409) {
         /* 見分けるための文字が使用中。同じ文字の発行済みリンクを探して比べられるようにする。 */
-        const existing = await findRouteByRef(refCode.trim(), selectedAccountId)
+        const existing = await findRouteByRef(ref, selectedAccountId)
         if (!current()) return
         if (existing) {
           setConflict(existing)
@@ -438,7 +465,7 @@ function InflowCreate() {
             onChange={event => {
               setName(event.target.value)
               setFieldErrors(previous => ({ ...previous, 'ir-name': '' }))
-              if (!refTouched) { setRefCode(suggestRef(event.target.value)); setFieldErrors(previous => ({ ...previous, 'ir-ref': '' })) }
+              if (!refTouched) { setRefCode(suggestRef(event.target.value) || autoRef); setFieldErrors(previous => ({ ...previous, 'ir-ref': '' })) }
               if (saveError) setSaveError(null)
             }} placeholder="夏のInstagram投稿" />
           <div className={styles.field}>
@@ -482,7 +509,7 @@ function InflowCreate() {
             aria-invalid={Boolean(fieldErrors['ir-ref']) || (refCode !== '' && !validRef)}
             aria-describedby={fieldErrors['ir-ref'] || (refCode !== '' && !validRef) ? 'ir-ref-error' : undefined}
           /></SaveErrorField>
-{fieldErrors['ir-ref'] || (refCode !== '' && !validRef) ? <FieldError id="ir-ref-error">半角英数字・_・ハイフンで1〜64文字にしてください</FieldError> : null}</Field>
+{fieldErrors['ir-ref'] || (refCode !== '' && !validRef) ? <FieldError id="ir-ref-error">半角英数字・_・ハイフンで1〜64文字にしてください</FieldError> : !refTouched ? <p className={styles.cardNote}>自動で作りました。ほかと重なったら作り直して発行します。直したいときは書き換えてください。</p> : null}</Field>
       </Card>
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-account">
@@ -535,7 +562,7 @@ function InflowCreate() {
       </Card>
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-url">
-        <CardHeader size="stacked" titleId="ir-new-url" title={<>発行される URL</>} meta={<>発行したあと、一覧の「…」から QR コードと URL をコピーできます</>} />
+        <CardHeader size="stacked" titleId="ir-new-url" title={<>発行される URL</>} meta={<>発行するとすぐ QR コードと URL が出ます。あとで一覧の「…」からも出せます</>} />
         <div className={styles.urlBox}>
           <Link2 size={16} aria-hidden="true" className={styles.urlIcon} />
           <span className={styles.urlText} title={previewUrl || undefined}>{previewUrl || `例：${workerBase}/r/summer-ig`}</span>
@@ -572,6 +599,7 @@ function InflowCreate() {
         </p>
       </Dialog>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した友だち追加URL" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      {published ? <QrDialog route={published} onClose={() => router.push(createPageReturnHref('/inflow-links', published.id))} /> : null}
     </CreatePage></SaveErrorScope>
   )
 }
