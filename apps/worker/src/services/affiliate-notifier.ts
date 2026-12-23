@@ -3,6 +3,14 @@ import { logger } from '@line-crm/shared/server';
 import { LineClient } from '@line-crm/line-sdk';
 import { resolveLineToken } from './line-token.js';
 import {
+  classifyLineOutboundFailure,
+  completeOutboundSendStatement,
+  createOutboundRetryKey,
+  failOutboundSend,
+  hashOutboundPayload,
+  reserveOutboundSend,
+} from './outbound-idempotency.js';
+import {
   getAffiliateById,
   getFriendById,
   getLineAccountById,
@@ -15,6 +23,35 @@ export interface AffiliateNotifierEnv {
   LINE_CHANNEL_ACCESS_TOKEN: string;
 }
 
+async function resolveAffiliatePushTarget(
+  db: D1Database,
+  env: AffiliateNotifierEnv,
+  affiliateId: string,
+): Promise<{ lineUserId: string; accessToken: string; accountId: string | null } | null> {
+  const affiliate = await getAffiliateById(db, affiliateId);
+  if (!affiliate?.friend_id) return null;
+
+  const friend = await getFriendById(db, affiliate.friend_id);
+  if (!friend?.line_user_id) return null;
+
+  let accountToken: string | null = null;
+  let accountId: string | null = friend.line_account_id ?? null;
+  if (friend.line_account_id) {
+    const account = await getLineAccountById(db, friend.line_account_id);
+    if (account && !account.is_active) return null;
+    accountToken = account?.channel_access_token ?? null;
+    accountId = account?.id ?? friend.line_account_id;
+  }
+  const accessToken = resolveLineToken({
+    accountToken,
+    defaultToken: env.LINE_CHANNEL_ACCESS_TOKEN,
+    accountId,
+    context: 'affiliate-notifier.push',
+  });
+  if (!accessToken) return null;
+  return { lineUserId: friend.line_user_id, accessToken, accountId };
+}
+
 /** 参加者・結び付いた友だち・LINE ID・トークンがなければ送信しない。配送エラーは上へ渡し、公開の継続可能な入口で記録する。 */
 async function pushAffiliate(
   db: D1Database,
@@ -23,33 +60,129 @@ async function pushAffiliate(
   text: string,
   retryKey?: string,
 ): Promise<void> {
-    const affiliate = await getAffiliateById(db, affiliateId);
-    if (!affiliate?.friend_id) return; // 結び付いた友だちがなければ送信先がない。
+  const target = await resolveAffiliatePushTarget(db, env, affiliateId);
+  if (!target) return;
+  const client = new LineClient(target.accessToken);
+  if (retryKey) await client.pushMessage(target.lineUserId, [{ type: 'text', text }], retryKey);
+  else await client.pushMessage(target.lineUserId, [{ type: 'text', text }]);
+}
 
-    const friend = await getFriendById(db, affiliate.friend_id);
-    if (!friend?.line_user_id) return;
+export type StatementNoticeStatus = 'sent' | 'failed' | 'unknown' | 'skipped';
 
-    // 友だちの所属トークンを優先し、行や値がない場合は環境の既定へ戻す。
-    let accountToken: string | null = null;
-    let accountId: string | null = friend.line_account_id ?? null;
-    if (friend.line_account_id) {
-      const account = await getLineAccountById(db, friend.line_account_id);
-      // 止めているアカウント宛の通知は送らない（X-1）。
-      if (account && !account.is_active) return;
-      accountToken = account?.channel_access_token ?? null;
-      accountId = account?.id ?? friend.line_account_id;
+export interface StatementNoticeDeliveryResult {
+  attempted: boolean;
+  status: StatementNoticeStatus;
+  retryable: boolean;
+  retried: boolean;
+}
+
+export async function deliverAffiliateStatementNotice(input: {
+  db: D1Database;
+  env: AffiliateNotifierEnv;
+  lineAccountId: string;
+  affiliateId: string;
+  statementId: string;
+  text: string;
+  mode: 'initial' | 'retry_failed_only';
+  now?: string;
+}): Promise<StatementNoticeDeliveryResult> {
+  const now = input.now ?? new Date().toISOString();
+  const key = await createOutboundRetryKey('affiliate-statement-notify', input.statementId);
+  const resourceId = `affiliate-statement:${input.statementId}`;
+
+  if (input.mode === 'retry_failed_only') {
+    const existing = await input.db
+      .prepare(
+        `SELECT status, retryable, next_retry_at
+           FROM outbound_send_requests
+          WHERE idempotency_key = ?`,
+      )
+      .bind(key)
+      .first<{ status: string; retryable: number; next_retry_at: string | null }>();
+
+    if (!existing || existing.status === 'succeeded') {
+      return { attempted: false, status: 'sent', retryable: false, retried: false };
     }
-    const accessToken = resolveLineToken({
-      accountToken,
-      defaultToken: env.LINE_CHANNEL_ACCESS_TOKEN,
-      accountId,
-      context: 'affiliate-notifier.push',
-    });
-    if (!accessToken) return;
+    if (existing.status === 'unknown' || existing.status === 'in_progress') {
+      return { attempted: false, status: 'unknown', retryable: false, retried: false };
+    }
+    if (
+      existing.status !== 'failed'
+      || existing.retryable !== 1
+      || (existing.next_retry_at != null && existing.next_retry_at > now)
+    ) {
+      return {
+        attempted: false,
+        status: 'failed',
+        retryable: existing.retryable === 1,
+        retried: false,
+      };
+    }
+  }
 
-    const client = new LineClient(accessToken);
-    if (retryKey) await client.pushMessage(friend.line_user_id, [{ type: 'text', text }], retryKey);
-    else await client.pushMessage(friend.line_user_id, [{ type: 'text', text }]);
+  const target = await resolveAffiliatePushTarget(input.db, input.env, input.affiliateId);
+  if (!target) {
+    return { attempted: false, status: 'skipped', retryable: false, retried: false };
+  }
+
+  const payloadHash = await hashOutboundPayload(input.text);
+  const reservation = await reserveOutboundSend(input.db, {
+    key,
+    channel: 'line',
+    resourceId,
+    payloadHash,
+    lineAccountId: input.lineAccountId,
+    retryInProgress: false,
+    now,
+  });
+
+  if (reservation.kind === 'replay') {
+    return { attempted: false, status: 'sent', retryable: false, retried: false };
+  }
+  if (reservation.kind === 'unknown' || reservation.kind === 'in_progress') {
+    return { attempted: false, status: 'unknown', retryable: false, retried: false };
+  }
+  if (reservation.kind === 'failed' || reservation.kind === 'conflict') {
+    return {
+      attempted: false,
+      status: 'failed',
+      retryable: reservation.kind === 'failed' ? reservation.retryable : false,
+      retried: false,
+    };
+  }
+
+  const retried = reservation.kind === 'retry';
+  const client = new LineClient(target.accessToken);
+  try {
+    await client.pushMessage(target.lineUserId, [{ type: 'text', text: input.text }], key);
+    await completeOutboundSendStatement(input.db, {
+      key,
+      responseId: key,
+      leaseToken: reservation.leaseToken,
+      now,
+    }).run();
+    return { attempted: true, status: 'sent', retryable: false, retried };
+  } catch (err) {
+    logger.error('affiliate_notifier.notify_affiliate_failed');
+    const classified = classifyLineOutboundFailure(err, now);
+    const hasExplicitRetryAfter =
+      (err as { retryAfter?: unknown } | null)?.retryAfter != null;
+    await failOutboundSend(input.db, {
+      key,
+      leaseToken: reservation.leaseToken,
+      status: classified.status,
+      code: classified.code,
+      retryable: classified.retryable,
+      nextRetryAt: hasExplicitRetryAfter ? classified.nextRetryAt : null,
+      now,
+    });
+    return {
+      attempted: true,
+      status: classified.status,
+      retryable: classified.retryable,
+      retried,
+    };
+  }
 }
 
 /** 友だち追加など、従来の通知は主処理を止めない。 */

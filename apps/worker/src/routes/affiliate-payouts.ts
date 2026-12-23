@@ -4,10 +4,11 @@ import { customerDownloadEntry } from '../services/download-entrypoints.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
 import {
+  claimOrGetAffiliateStatement,
   closeAffiliateAccountSettlement,
+  confirmAffiliateStatementFile,
   consumeStepUpGrant,
   createAffiliatePayoutBatch,
-  createAffiliateStatement,
   decryptCredential,
   getAffiliatePayoutBatchExport,
   getAffiliatePayoutDownload,
@@ -16,6 +17,9 @@ import {
   markAffiliatePayoutExported,
   prepareAffiliateStatement,
   previewAffiliateAccountSettlement,
+  rollbackUnstoredAffiliateStatement,
+  type AffiliateStatementSnapshot,
+  type StoredAffiliateStatementRecord,
 } from '@line-crm/db';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -23,7 +27,7 @@ import { auditLog } from '../lib/audit-log.js';
 import { adminSessionTokenHashFromRequest, sha256Hex } from '../middleware/auth.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
-import { notifyAffiliate } from '../services/affiliate-notifier.js';
+import { deliverAffiliateStatementNotice } from '../services/affiliate-notifier.js';
 
 export const affiliatePayouts = new Hono<Env>();
 
@@ -336,6 +340,58 @@ affiliatePayouts.get(
   },
 );
 
+function statementNoticeMessage(c: Context<Env>, totalAmount: number, statementId: string): string {
+  const origin = c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin;
+  return `支払明細を発行しました。確定額: ${formatYen(totalAmount)}。LINEで本人確認して確認できます。\n${customerDownloadEntry(origin, 'statements', statementId)}`;
+}
+
+function parseStoredStatementSnapshot(
+  snapshotJson: string | undefined,
+  fallback: AffiliateStatementSnapshot | null,
+): AffiliateStatementSnapshot | null {
+  if (typeof snapshotJson === 'string' && snapshotJson.trim()) {
+    try {
+      const parsed = JSON.parse(snapshotJson) as Partial<AffiliateStatementSnapshot>;
+      if (
+        typeof parsed.affiliateCode === 'string'
+        && typeof parsed.periodFrom === 'string'
+        && typeof parsed.periodTo === 'string'
+        && typeof parsed.totalAmount === 'number'
+        && typeof parsed.currency === 'string'
+      ) {
+        return parsed as AffiliateStatementSnapshot;
+      }
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+async function ensureExistingStatementPdf(
+  c: Context<Env>,
+  record: StoredAffiliateStatementRecord,
+  fallbackSnapshot: AffiliateStatementSnapshot | null,
+): Promise<boolean> {
+  const existsInBucket = record.fileChecksum !== null && Boolean(await c.env.IMAGES.head(record.objectKey));
+  if (existsInBucket) return true;
+  const resolvedSnapshot = parseStoredStatementSnapshot(record.snapshotJson, fallbackSnapshot);
+  if (!resolvedSnapshot) return Boolean(await c.env.IMAGES.head(record.objectKey));
+  const pdf = simplePdf({
+    ...resolvedSnapshot,
+    exportedBy: record.generatedBy || c.get('staff')!.id,
+    exportedAt: record.statement.createdAt,
+  });
+  const checksum = await sha256Hex(new TextDecoder().decode(pdf));
+  try {
+    await c.env.IMAGES.put(record.objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
+  } catch {
+    return false;
+  }
+  await confirmAffiliateStatementFile(c.env.DB, { statementId: record.statement.id, checksum });
+  return true;
+}
+
 affiliatePayouts.post(
   '/api/affiliate-statements',
   requireRole('owner', 'admin', 'staff'),
@@ -355,44 +411,123 @@ affiliatePayouts.post(
     if (!await accountVisible(c, body.lineAccountId)) {
       return c.json({ success: false, error: '明細対象が見つかりません' }, 404);
     }
-    try {
-      const requestFingerprint = await sha256Hex(JSON.stringify(body));
-      const replay = await getAffiliateStatementReplay(c.env.DB, {
-        tenantId: tenantId(c), lineAccountId: body.lineAccountId, idempotencyKey: key,
-      });
-      if (replay) {
-        if (replay.requestFingerprint !== requestFingerprint) {
-          return c.json({ success: false, error: '同じ再実行キーが別の入力に使われています', code: 'IDEMPOTENCY_CONFLICT' }, 409);
-        }
-        return c.json({ success: true, data: replay.statement });
+    const requestFingerprint = await sha256Hex(JSON.stringify(body));
+    const replay = await getAffiliateStatementReplay(c.env.DB, {
+      tenantId: tenantId(c), lineAccountId: body.lineAccountId, idempotencyKey: key,
+    });
+    if (replay) {
+      if (replay.requestFingerprint !== requestFingerprint) {
+        return c.json({ success: false, error: '同じ再実行キーが別の入力に使われています', code: 'IDEMPOTENCY_CONFLICT' }, 409);
       }
-      const snapshot = await prepareAffiliateStatement(c.env.DB, {
+      const fallbackSnapshot = await prepareAffiliateStatement(c.env.DB, {
         tenantId: tenantId(c), lineAccountId: body.lineAccountId,
         settlementId: body.settlementId, affiliateId: body.affiliateId,
       });
-      if (!snapshot) return c.json({ success: false, error: '明細対象が見つかりません' }, 404);
-      if (snapshot.settlementVersion !== version) {
-        return c.json({ success: false, error: '締め内容が更新されています', code: 'VERSION_CONFLICT' }, 409);
+      if (!await ensureExistingStatementPdf(c, replay, fallbackSnapshot)) {
+        return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
       }
-      const pdf = simplePdf({...snapshot,exportedBy:c.get('staff').id,exportedAt:new Date().toISOString()});
-      const checksum = await sha256Hex(new TextDecoder().decode(pdf));
-      const objectKey = `affiliate-statements/${body.lineAccountId}/${randomToken(18)}.pdf`;
-      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
-      await c.env.IMAGES.put(objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
-      const statement = await createAffiliateStatement(c.env.DB, {
-        tenantId: tenantId(c), lineAccountId: body.lineAccountId, snapshot,
-        objectKey, checksum, idempotencyKey: key, requestFingerprint,
-        actorId: c.get('staff')!.id, expiresAt,
+      const notice = await deliverAffiliateStatementNotice({
+        db: c.env.DB,
+        env: c.env,
+        lineAccountId: body.lineAccountId,
+        affiliateId: body.affiliateId,
+        statementId: replay.statement.id,
+        text: statementNoticeMessage(c, replay.statement.totalAmount, replay.statement.id),
+        mode: 'retry_failed_only',
       });
-      await notifyAffiliate(
-        c.env.DB,
-        c.env,
-        body.affiliateId,
-        `支払明細を発行しました。確定額: ${formatYen(snapshot.totalAmount)}。LINEで本人確認して確認できます。\n${customerDownloadEntry(c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin, 'statements', statement.id)}`,
-      );
-      return c.json({ success: true, data: statement, notificationAttempted: true }, 201);
-    } catch (error) {
-      throw error;
+      return c.json({
+        success: true,
+        data: replay.statement,
+        created: false,
+        alreadyIssued: true,
+        ...(notice.attempted ? { notificationAttempted: true, notificationRetried: true } : {}),
+        notificationStatus: notice.status,
+        notificationRetryable: notice.retryable,
+      });
     }
+
+    const snapshot = await prepareAffiliateStatement(c.env.DB, {
+      tenantId: tenantId(c), lineAccountId: body.lineAccountId,
+      settlementId: body.settlementId, affiliateId: body.affiliateId,
+    });
+    if (!snapshot) return c.json({ success: false, error: '明細対象が見つかりません' }, 404);
+    if (snapshot.settlementVersion !== version) {
+      return c.json({ success: false, error: '締め内容が更新されています', code: 'VERSION_CONFLICT' }, 409);
+    }
+
+    const now = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
+    const candidateObjectKey = `affiliate-statements/${body.lineAccountId}/${randomToken(18)}.pdf`;
+    const staffId = c.get('staff')!.id;
+
+    const claim = await claimOrGetAffiliateStatement(c.env.DB, {
+      tenantId: tenantId(c),
+      lineAccountId: body.lineAccountId,
+      snapshot,
+      objectKey: candidateObjectKey,
+      idempotencyKey: key,
+      requestFingerprint,
+      actorId: staffId,
+      expiresAt,
+      now,
+    });
+
+    if (claim.kind === 'idempotency_conflict') {
+      return c.json({ success: false, error: '同じ再実行キーが別の入力に使われています', code: 'IDEMPOTENCY_CONFLICT' }, 409);
+    }
+
+    if (claim.kind === 'existing') {
+      if (!await ensureExistingStatementPdf(c, claim, snapshot)) {
+        return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
+      }
+      const notice = await deliverAffiliateStatementNotice({
+        db: c.env.DB,
+        env: c.env,
+        lineAccountId: body.lineAccountId,
+        affiliateId: body.affiliateId,
+        statementId: claim.statement.id,
+        text: statementNoticeMessage(c, claim.statement.totalAmount, claim.statement.id),
+        mode: 'retry_failed_only',
+      });
+      return c.json({
+        success: true,
+        data: claim.statement,
+        created: false,
+        alreadyIssued: true,
+        ...(notice.attempted ? { notificationAttempted: true, notificationRetried: true } : {}),
+        notificationStatus: notice.status,
+        notificationRetryable: notice.retryable,
+      });
+    }
+
+    const pdf = simplePdf({ ...snapshot, exportedBy: staffId, exportedAt: claim.statement.createdAt });
+    const checksum = await sha256Hex(new TextDecoder().decode(pdf));
+    try {
+      await c.env.IMAGES.put(claim.objectKey, pdf, { httpMetadata: { contentType: 'application/pdf' } });
+    } catch {
+      await rollbackUnstoredAffiliateStatement(c.env.DB, { statementId: claim.statement.id });
+      return c.json({ success: false, error: '支払明細ファイルの保存に失敗しました。もう一度お試しください', code: 'STATEMENT_STORAGE_FAILED' }, 502);
+    }
+    await confirmAffiliateStatementFile(c.env.DB, { statementId: claim.statement.id, checksum });
+
+    const notice = await deliverAffiliateStatementNotice({
+      db: c.env.DB,
+      env: c.env,
+      lineAccountId: body.lineAccountId,
+      affiliateId: body.affiliateId,
+      statementId: claim.statement.id,
+      text: statementNoticeMessage(c, snapshot.totalAmount, claim.statement.id),
+      mode: 'initial',
+    });
+
+    return c.json({
+      success: true,
+      data: claim.statement,
+      created: true,
+      alreadyIssued: false,
+      notificationAttempted: notice.attempted,
+      notificationStatus: notice.status,
+      notificationRetryable: notice.retryable,
+    }, 201);
   },
 );

@@ -70,6 +70,18 @@ type FailedStatementRecord = {
   reason: string
 }
 
+type StatementNoticeState = {
+  status: 'sent' | 'failed' | 'unknown'
+  retryable: boolean
+}
+
+type UnnotifiedStatementRecord = {
+  affiliateId: string
+  affiliateName: string
+  status: 'failed' | 'unknown'
+  retryable: boolean
+}
+
 function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
   const needle = query.trim().toLocaleLowerCase('ja-JP')
   if (needle && !`${item.affiliateName} ${item.code ?? ''}`.toLocaleLowerCase('ja-JP').includes(needle)) return false
@@ -112,6 +124,7 @@ export default function PaymentTab() {
   const [payoutKey, setPayoutKey] = useState('')
   const [issuedAffiliateIds, setIssuedAffiliateIds] = useState<Set<string>>(() => new Set())
   const [failedStatements, setFailedStatements] = useState<FailedStatementRecord[]>([])
+  const [statementNoticeStates, setStatementNoticeStates] = useState<Record<string, StatementNoticeState>>({})
   const [statementConfirm, setStatementConfirm] = useState<StatementConfirmSnapshot | null>(null)
   const [statementDialogError, setStatementDialogError] = useState('')
   const statementConfirmRef = useRef<StatementConfirmSnapshot | null>(null)
@@ -138,6 +151,7 @@ export default function PaymentTab() {
       setOperationError('')
       setIssuedAffiliateIds(new Set())
       setFailedStatements([])
+      setStatementNoticeStates({})
       statementKeys.current.clear()
     }
     try {
@@ -215,6 +229,29 @@ export default function PaymentTab() {
   const effectiveIssuedCount = useMemo(
     () => settlementMembers.filter((item) => effectiveIssuedIds.has(item.affiliateId)).length,
     [effectiveIssuedIds, settlementMembers],
+  )
+  const unnotifiedStatements = useMemo<UnnotifiedStatementRecord[]>(() => {
+    const records: UnnotifiedStatementRecord[] = []
+    for (const member of settlementMembers) {
+      if (!effectiveIssuedIds.has(member.affiliateId)) continue
+      const local = statementNoticeStates[member.affiliateId]
+      const resumedMember = resumed?.affiliates.find((item) => item.affiliateId === member.affiliateId)
+      const status = local?.status ?? resumedMember?.statementNotificationStatus ?? 'sent'
+      const retryable = local !== undefined ? local.retryable : Boolean(resumedMember?.statementNotificationRetryable)
+      if (status === 'failed' || status === 'unknown') {
+        records.push({
+          affiliateId: member.affiliateId,
+          affiliateName: member.affiliateName,
+          status,
+          retryable: status === 'failed' && retryable,
+        })
+      }
+    }
+    return records
+  }, [effectiveIssuedIds, resumed, settlementMembers, statementNoticeStates])
+  const retryableNoticeTargets = useMemo(
+    () => unnotifiedStatements.filter((item) => item.status === 'failed' && item.retryable),
+    [unnotifiedStatements],
   )
   const allStatementsIssued = Boolean(closed)
     && settlementMembers.length > 0
@@ -345,15 +382,30 @@ export default function PaymentTab() {
 
       let createdCount = 0
       let replayedCount = initialTargets.length - targetsToSend.length
+      let noticeIssueCount = 0
       const newlyIssued: string[] = []
+      const noticeUpdates: Record<string, StatementNoticeState> = {}
       const batchFailures: Array<{ target: StatementIssueTarget; reason: string }> = []
 
       settled.forEach((result, index) => {
         const target = targetsToSend[index]
         if (result.status === 'fulfilled' && result.value.success) {
           newlyIssued.push(target.affiliateId)
-          if (result.value.notificationAttempted === true) createdCount += 1
+          const wasCreated = result.value.created === true
+            || (result.value.created === undefined && result.value.alreadyIssued !== true && result.value.notificationAttempted === true)
+          if (wasCreated) createdCount += 1
           else replayedCount += 1
+
+          const noticeStatus = result.value.notificationStatus
+          if (noticeStatus === 'failed' || noticeStatus === 'unknown') {
+            noticeIssueCount += 1
+            noticeUpdates[target.affiliateId] = {
+              status: noticeStatus,
+              retryable: noticeStatus === 'failed' && result.value.notificationRetryable === true,
+            }
+          } else {
+            noticeUpdates[target.affiliateId] = { status: 'sent', retryable: false }
+          }
         } else {
           const cause = result.status === 'rejected'
             ? result.reason
@@ -375,6 +427,7 @@ export default function PaymentTab() {
             for (const id of newlyIssued) next.add(id)
             return next
           })
+          setStatementNoticeStates((prev) => ({ ...prev, ...noticeUpdates }))
         }
         const issuedSet = new Set(newlyIssued)
         const failedMap = new Map(batchFailures.map((entry) => [
@@ -393,7 +446,11 @@ export default function PaymentTab() {
 
       if (createdCount > 0) {
         const replaySuffix = replayedCount > 0 ? `（${formatNumber(replayedCount)} 人分は発行済みでした）` : ''
-        notifyToast(`${formatNumber(createdCount)} 人分の支払明細を発行し、LINE通知を依頼しました${replaySuffix}。`)
+        if (noticeIssueCount > 0) {
+          notifyToast(`${formatNumber(createdCount)} 人分の支払明細を発行しました（${formatNumber(noticeIssueCount)} 人分はLINEの知らせを要確認です）${replaySuffix}。`)
+        } else {
+          notifyToast(`${formatNumber(createdCount)} 人分の支払明細を発行し、LINE通知を依頼しました${replaySuffix}。`)
+        }
       } else if (batchFailures.length === 0 && replayedCount > 0) {
         notifyToast(`新しく発行した支払明細はありません（${formatNumber(replayedCount)} 人分はすでに発行済みでした）。`)
       }
@@ -416,6 +473,63 @@ export default function PaymentTab() {
       if (!fieldFailure) {
         setStatementDialogError(describeApiFailure(cause, '支払明細の発行'))
       }
+    } finally {
+      setOperationBusy(false)
+    }
+  }
+
+  const resendStatementNotifications = async () => {
+    if (!closed || !accountId || operationBusy || retryableNoticeTargets.length === 0) return
+    const scopeAccountId = accountId
+    const scopeGeneration = accountScope.current.generation
+    const targetSettlementId = closed.settlementId
+    const expectedVersion = closed.version
+    const targets = retryableNoticeTargets.map((item) => ({ ...item }))
+
+    setOperationBusy(true)
+    setOperationError('')
+    try {
+      const settled = await Promise.allSettled(
+        targets.map((item) =>
+          api.affiliates.createStatement(
+            {
+              lineAccountId: scopeAccountId,
+              settlementId: targetSettlementId,
+              affiliateId: item.affiliateId,
+              expectedVersion,
+            },
+            crypto.randomUUID(),
+          ),
+        ),
+      )
+
+      let resentCount = 0
+      const updates: Record<string, StatementNoticeState> = {}
+      settled.forEach((result, index) => {
+        const target = targets[index]
+        if (result.status === 'fulfilled' && result.value.success) {
+          const status = result.value.notificationStatus
+          if (status === 'failed' || status === 'unknown') {
+            updates[target.affiliateId] = {
+              status,
+              retryable: status === 'failed' && result.value.notificationRetryable === true,
+            }
+          } else {
+            resentCount += 1
+            updates[target.affiliateId] = { status: 'sent', retryable: false }
+          }
+        }
+      })
+
+      if (accountScope.current.generation === scopeGeneration && accountScope.current.id === scopeAccountId) {
+        setStatementNoticeStates((prev) => ({ ...prev, ...updates }))
+        if (resentCount > 0) {
+          notifyToast(`${formatNumber(resentCount)} 人分のLINEの知らせを送り直しました。`)
+        }
+        if (resumed) void load({ background: true })
+      }
+    } catch (cause) {
+      setOperationError(describeApiFailure(cause, 'LINEの知らせの再送'))
     } finally {
       setOperationBusy(false)
     }
@@ -551,6 +665,44 @@ export default function PaymentTab() {
               <ul className={styles.resultList}>
                 {failedStatements.map((item) => (
                   <li key={item.affiliateId}>{`${item.affiliateName}：${item.reason}`}</li>
+                ))}
+              </ul>
+            </Notice>
+          </div>
+        ) : null}
+        {unnotifiedStatements.length > 0 ? (
+          <div className={styles.fullRow}>
+            <Notice
+              tone="warn"
+              actionLayout="stack-on-narrow"
+              heading={
+                retryableNoticeTargets.length > 0
+                  ? `${formatNumber(unnotifiedStatements.length)} 人分の支払明細は発行済みですが、LINEの知らせが届いていません。`
+                  : `${formatNumber(unnotifiedStatements.length)} 人分の支払明細は発行済みですが、LINEの知らせの送達を確認できていません。`
+              }
+              action={
+                !readonly && closed && retryableNoticeTargets.length > 0 ? (
+                  <Button
+                    type="button"
+                    onClick={() => { void resendStatementNotifications() }}
+                    disabled={operationBusy}
+                    busy={operationBusy}
+                    busyLabel="送信中…"
+                  >
+                    LINEの知らせだけ送り直す
+                  </Button>
+                ) : undefined
+              }
+            >
+              <ul className={styles.resultList}>
+                {unnotifiedStatements.map((item) => (
+                  <li key={item.affiliateId}>
+                    {item.status === 'unknown'
+                      ? `${item.affiliateName}：通信が切れたため届いたか確認できませんでした（二重送信を防ぐため自動では送り直しません）`
+                      : item.retryable
+                        ? `${item.affiliateName}：LINEの一時エラーで知らせを送れませんでした（明細は作成済みです）`
+                        : `${item.affiliateName}：LINEの送信先を確認できず知らせを送れませんでした（明細は作成済みです）`}
+                  </li>
                 ))}
               </ul>
             </Notice>
@@ -774,6 +926,7 @@ export default function PaymentTab() {
               statementKeys.current.clear()
               setIssuedAffiliateIds(new Set())
               setFailedStatements([])
+              setStatementNoticeStates({})
               notifyToast('締めの記録を追記しました。')
             }}
           />

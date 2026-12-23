@@ -360,4 +360,176 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     expect(confirmBtn.disabled).toBe(true)
     expect(mocks.createStatement).not.toHaveBeenCalled()
   })
+
+  it('別タブ等で作成済みの明細（alreadyIssued）が返った人を失敗に入れず発行済みと数える', async () => {
+    mocks.createStatement
+      .mockResolvedValueOnce({
+        success: true,
+        data: { id: 'st-1' },
+        created: true,
+        alreadyIssued: false,
+        notificationAttempted: true,
+        notificationStatus: 'sent',
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { id: 'st-2' },
+        created: false,
+        alreadyIssued: true,
+        notificationAttempted: true,
+        notificationStatus: 'sent',
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { id: 'st-3' },
+        created: false,
+        alreadyIssued: true,
+        notificationStatus: 'sent',
+      })
+
+    render(<Shell accountId="acc-1" />)
+    await closePeriodOnTheSpot()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+    expect(mocks.notifyToast).toHaveBeenCalledWith(
+      '1 人分の支払明細を発行し、LINE通知を依頼しました（2 人分は発行済みでした）。',
+    )
+    expect(screen.queryByText(/支払明細を発行できませんでした/)).toBeNull()
+    const doneBtn = await screen.findByRole('button', { name: '支払明細は全員分を発行済み' })
+    expect((doneBtn as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('LINE通知の一時失敗時は明細を発行済みのまま未達を表示し、知らせだけ送り直せる', async () => {
+    mocks.createStatement
+      .mockResolvedValueOnce({
+        success: true,
+        data: { id: 'st-1' },
+        created: true,
+        alreadyIssued: false,
+        notificationAttempted: true,
+        notificationStatus: 'sent',
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { id: 'st-2' },
+        created: true,
+        alreadyIssued: false,
+        notificationAttempted: true,
+        notificationStatus: 'failed',
+        notificationRetryable: true,
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { id: 'st-3' },
+        created: true,
+        alreadyIssued: false,
+        notificationAttempted: true,
+        notificationStatus: 'sent',
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { id: 'st-2' },
+        created: false,
+        alreadyIssued: true,
+        notificationAttempted: true,
+        notificationRetried: true,
+        notificationStatus: 'sent',
+        notificationRetryable: false,
+      })
+
+    render(<Shell accountId="acc-1" />)
+    await closePeriodOnTheSpot()
+
+    fireEvent.click(screen.getByRole('button', { name: '支払明細をまとめて出す' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '支払明細を発行する' }))
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(3))
+
+    // 明細自体は3人全員分が発行済みとなり、未達の知らせ帯と再送ボタンが出る
+    const doneBtn = await screen.findByRole('button', { name: '支払明細は全員分を発行済み' })
+    expect((doneBtn as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/LINEの知らせが届いていません/)).toBeTruthy()
+    expect(screen.getByText(/佐藤花子：LINEの一時エラーで知らせを送れませんでした/)).toBeTruthy()
+
+    const resendBtn = screen.getByRole('button', { name: 'LINEの知らせだけ送り直す' })
+    fireEvent.click(resendBtn)
+
+    await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(4))
+    expect(mocks.createStatement).toHaveBeenNthCalledWith(
+      4,
+      expect.objectContaining({
+        lineAccountId: 'acc-1',
+        settlementId: 'stl-1',
+        affiliateId: 'aff-2',
+        expectedVersion: 1,
+      }),
+      expect.any(String),
+    )
+    await waitFor(() => {
+      expect(screen.queryByText(/LINEの知らせが届いていません/)).toBeNull()
+    })
+  })
+
+  it('LINE通知の結果が不明（unknown）のときは確認できない旨だけを出して再送ボタンを出さない', async () => {
+    mocks.settlementCurrent.mockResolvedValue({
+      success: true,
+      data: {
+        settlementId: 'stl-1',
+        state: 'closed',
+        version: 1,
+        closedAt: '2026-10-31T15:00:00Z',
+        totalAmount: 23000,
+        conversionCount: 5,
+        periodFrom: THREE_AFFILIATES_PREVIEW.periodFrom,
+        periodTo: THREE_AFFILIATES_PREVIEW.periodTo,
+        affiliates: [
+          {
+            affiliateId: 'aff-1',
+            affiliateName: '山田太郎',
+            code: 'YAMADA',
+            amount: 10000,
+            conversionCount: 2,
+            statementIssued: true,
+            statementNotificationStatus: 'unknown',
+            statementNotificationRetryable: false,
+            bankProfileRegistered: true,
+          },
+          {
+            affiliateId: 'aff-2',
+            affiliateName: '佐藤花子',
+            code: 'SATO',
+            amount: 5000,
+            conversionCount: 1,
+            statementIssued: true,
+            statementNotificationStatus: 'sent',
+            statementNotificationRetryable: false,
+            bankProfileRegistered: true,
+          },
+          {
+            affiliateId: 'aff-3',
+            affiliateName: '鈴木一郎',
+            code: 'SUZUKI',
+            amount: 8000,
+            conversionCount: 2,
+            statementIssued: true,
+            statementNotificationStatus: 'sent',
+            statementNotificationRetryable: false,
+            bankProfileRegistered: false,
+          },
+        ],
+        batch: null,
+      },
+    })
+
+    render(<Shell accountId="acc-1" />)
+
+    await screen.findByText(/LINEの知らせの送達を確認できていません/)
+    expect(screen.getByText(/山田太郎：通信が切れたため届いたか確認できませんでした/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'LINEの知らせだけ送り直す' })).toBeNull()
+  })
 })
