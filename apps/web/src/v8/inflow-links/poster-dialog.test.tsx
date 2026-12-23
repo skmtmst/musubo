@@ -131,3 +131,13 @@ it('QRの窓からも開き、閉じるとQRの窓へ戻る', async () => {
   fireEvent.click(button('キャンセル'))
   expect(await screen.findByRole('dialog', { name: '店頭 の QR コード' })).toBeTruthy()
 })
+
+it('保存を続けて押しても、1つだけ作って保存する', async () => {
+  open()
+  await ready()
+  const save = button('PDFで保存')
+  save.click(); save.click()
+  await waitFor(() => expect(names).toHaveLength(1))
+  await ready()
+  expect(file).toHaveBeenCalledTimes(1)
+})

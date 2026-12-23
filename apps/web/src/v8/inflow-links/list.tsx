@@ -470,9 +470,12 @@ export default function InflowListV8({
   }, [onRouteCountChange, routeCountAvailable, accountRows.length])
 
   /* ===== 行の「…」 ===== */
+  const withShopName = <T extends QrRoute>(route: T, lineAccountId: string | null | undefined): T => ({
+    ...route, shopName: accounts?.find((account) => account.id === (lineAccountId ?? selectedAccountId))?.name,
+  })
   const qrFor = (row: RouteRow): QrRoute => {
     const entry = routes.find((route) => route.id === row.entryRouteId)
-    return {
+    return withShopName({
       refCode: row.refCode,
       urlSlug: row.urlSlug,
       couponEnabled: entry?.couponEnabled,
@@ -480,8 +483,7 @@ export default function InflowListV8({
       genre: row.genre,
       isActive: row.isActive,
       id: row.entryRouteId ?? undefined,
-      shopName: accounts?.find((account) => account.id === (entry?.lineAccountId ?? selectedAccountId))?.name,
-    }
+    }, entry?.lineAccountId)
   }
   const rowMenuItems = (row: RouteRow): ActionMenuItem[] => {
     const items: ActionMenuItem[] = []
@@ -800,7 +802,7 @@ export default function InflowListV8({
         onSaved={(savedRoute) => {
           setRegistering(null)
           void load()
-          setQrRoute(savedRoute)
+          setQrRoute(withShopName(savedRoute, savedRoute.lineAccountId))
         }}
       />
 
@@ -949,7 +951,7 @@ export default function InflowListV8({
             }}
           />
         ) : null}
-        {qrRoute ? <QrDialog route={qrRoute} routes={routes} onClose={() => setQrRoute(null)} /> : null}
+        {qrRoute ? <QrDialog route={qrRoute} routes={routes.map((route) => withShopName(route, route.lineAccountId))} onClose={() => setQrRoute(null)} /> : null}
         {bulkAction ? (
           <BulkDialog
             scopeRef={accountScope}

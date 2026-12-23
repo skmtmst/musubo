@@ -42,7 +42,7 @@ export default function RouteShareCard({ route, shopName }: {
     <Card variant="form" gap="normal" aria-labelledby="route-share">
       <CardHeader size="stacked" titleId="route-share" title="お客さまに配る" />
       {stopped ? (
-        <Notice tone="warn" message="受付を止めています。URLを開いた人には「受付を終了しました」と出ます。" />
+        <Notice tone="warn" message="受付を止めています。URLを開いた人には「このページは利用できません」と出ます。" />
       ) : failed ? (
         <ListState density="compact" kind="error" title="QRコードを作れませんでした" onRetry={() => setAttempt((value) => value + 1)} />
       ) : (

@@ -18,8 +18,9 @@ export function useSlugCheck(routeId: string, slug: string, savedSlug: string): 
     let cancelled = false
     const timer = window.setTimeout(() => {
       void api.entryRoutes.slugAvailability(slug, routeId).then((response) => {
-        if (cancelled || !response.success || response.data?.available !== false) return
-        setResult({ slug, message: response.data.reason === 'format' ? ROUTE_SLUG_FORMAT_MESSAGE : ROUTE_SLUG_TAKEN_MESSAGE })
+        if (cancelled || !response.success || typeof response.data?.available !== 'boolean') return
+        // 使えると分かった末尾には、理由を残さない。
+        setResult({ slug, message: response.data.available ? '' : response.data.reason === 'format' ? ROUTE_SLUG_FORMAT_MESSAGE : ROUTE_SLUG_TAKEN_MESSAGE })
       }).catch(() => {})
     }, WAIT_MS)
     return () => { cancelled = true; window.clearTimeout(timer) }

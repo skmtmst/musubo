@@ -8,18 +8,20 @@ import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-er
 import Dialog from '@/components/shared/dialog'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { Field } from '@/components/shared/form-controls'
-import Notice from '@/components/shared/notice'
+import Notice, { NoticeStack } from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextField } from '@/components/shared/text-field'
 import { referralUrl } from './qr-dialog'
+import { givesCoupon, redirectsInCircle } from './redirect-target'
+import { routeSlug } from './route-form'
 import styles from './detail.module.css'
 
 export type RouteEndChoice = 'stop' | 'redirect' | 'delete'
 
 const CHOICES: ReadonlyArray<{ value: RouteEndChoice; title: string; note: string; confirm: string }> = [
-  { value: 'stop', title: '新しい人を受けるのをやめる（おすすめ）', note: 'URLは残し、「受付を終了しました」と表示します。', confirm: '受けるのをやめる' },
+  { value: 'stop', title: '新しい人を受けるのをやめる（おすすめ）', note: 'URLは残し、「このページは利用できません」と表示します。', confirm: '受けるのをやめる' },
   { value: 'redirect', title: '別の友だち追加URLへ送るようにする', note: '印刷ずみのQRコードを別の経路へつなぎます。', confirm: '別のリンクへ送る' },
   { value: 'delete', title: 'このまま削除する', note: '利用履歴がない経路だけ完全に削除できます。元には戻せません。', confirm: 'この経路を削除する' },
 ]
@@ -27,7 +29,7 @@ const CHOICES: ReadonlyArray<{ value: RouteEndChoice; title: string; note: strin
 /** 選んだ操作ごとの、窓の題と起きること。止めるだけの人に「削除しますか」と聞かない。 */
 const CONSEQUENCES: Record<RouteEndChoice, { question: string; description: string; lead: string; url: string }> = {
   stop: { question: 'の受付を止めますか？', description: 'あとで「…」から受付を再開できます。', lead: '止めると、次のことが起きます',
-    url: '貼り付けたURL・QRコード：開いた人に「受付を終了しました」と出ます' },
+    url: '貼り付けたURL・QRコード：開いた人に「このページは利用できません」と出ます' },
   redirect: { question: 'を別のリンクへ送りますか？', description: 'このURLを開いた人を、選んだ友だち追加URLへ送ります。', lead: '送ると、次のことが起きます',
     url: '貼り付けたURL・QRコード：そのまま使えて、選んだ友だち追加URLが開きます' },
   delete: { question: 'を削除しますか？', description: '削除すると同じURLは開けなくなります。', lead: '削除すると、次のことが起きます',
@@ -84,6 +86,8 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
       if (saveErrors.capture(cause)) return
       setError(cause instanceof ApiError && (cause.code === 'ENTRY_ROUTE_IN_USE' || cause.code === 'ENTRY_ROUTE_NAME_CONFIRMATION_MISMATCH')
         ? japaneseDetailOf(cause) || describeApiFailure(cause, '削除')
+        : choice === 'redirect' && cause instanceof ApiError && (cause.status === 400 || cause.status === 409) && japaneseDetailOf(cause)
+          ? japaneseDetailOf(cause)
         : '選んだ処理を完了できませんでした。状態を読み直してから、もう一度お試しください。')
     } finally {
       setBusy(false)
@@ -91,6 +95,14 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
   }
 
   const consequence = CONSEQUENCES[choice]
+  const selected = choice === 'redirect' ? routes.find((candidate) => candidate.id === targetId) : undefined
+  const customer = !selected ? consequence.url
+    : `${route.isActive ? '' : '受付を再開したあと、'}このURLやQRコードを開いたお客さまは、「${selected.name}」の友だち追加へ進みます。`
+  const targets = routes.filter((candidate) => candidate.id !== route.id).map((candidate) => {
+    const blocked = !candidate.isActive ? '受付を止めているため選べません'
+      : redirectsInCircle(route.id, candidate, routes) ? '送り合いになるため選べません' : undefined
+    return { ...entityOptionMetadata(candidate), value: candidate.id, label: `${candidate.name}（${routeSlug(candidate)}）`, disabled: Boolean(blocked), description: blocked }
+  })
 
   return (
     <SaveErrorScope errors={saveErrors}>
@@ -111,27 +123,27 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
         <div className={styles.endBody}>
           <OperationTargetSummary accounts={[{ id: route.lineAccountId ?? '', name: accountName, label: '受付先アカウント' }]} />
           {route.poolId || !route.lineAccountId ? <p className="text-body">受付先の全アカウントは確認できません。</p> : null}
-          <Notice tone="warn" role="alert" message={consequence.lead}>
+          <NoticeStack><Notice tone="warn" role="alert" heading={consequence.lead}>
             <ul className={styles.endEffects}>
-              <li>{consequence.url}</li>
-              <li>{`この経路から来た記録：${friendAddCount == null ? '' : `${formatNumber(friendAddCount)} 人の`}流入元と成果は過去の記録として残ります`}</li>
-              <li>追加時の動き：新しい友だちへのタグ付けとシナリオ開始が止まります</li>
+              <li>{customer}</li>
+              <li>{`これまでに来た人の記録：${friendAddCount == null ? '' : `${formatNumber(friendAddCount)} 人の`}流入元と成果は過去の記録として残ります`}</li>
+              <li>{choice === 'redirect' ? 'これから来る人：人数・タグ・シナリオは、送り先の設定で動きます' : '追加時の動き：新しい友だちへのタグ付けとシナリオ開始が止まります'}</li>
             </ul>
           </Notice>
-          <Notice tone="success">この経路から来た友だちと、付いたタグ・進んでいるシナリオは消えません。</Notice>
+          <Notice tone="success">この経路から来た友だちと、付いたタグ・進んでいるシナリオは消えません。</Notice></NoticeStack>
           <SaveErrorField names={['inflow-delete-choice', 'value', 'deleteChoice']}><RadioCardGroup legend="どうしますか？" legendVisible className={styles.endChoices}>
             {CHOICES.filter((item) => item.value !== 'delete' || canDelete).map((item) => (
-              <RadioCard key={item.value} name="inflow-delete-choice" value={item.value} checked={choice === item.value} disabled={busy}
-                onChange={() => { setChoice(item.value); setError('') }} title={item.title} note={item.note} />
+              <RadioCard key={item.value} name="inflow-delete-choice" value={item.value} checked={choice === item.value} disabled={busy || (item.value === 'redirect' && givesCoupon(route))}
+                onChange={() => { setChoice(item.value); setError('') }} title={item.title} note={item.value === 'redirect' && givesCoupon(route) ? 'クーポンを渡すURLは、別のリンクへ送れません。' : item.note} />
             ))}
           </RadioCardGroup></SaveErrorField>
           {choice === 'redirect' ? (
-            <Field label="転送先のリンク" note="先頭を自動で選ぶことはしません。必ず選んでください。">
-              <SaveErrorField names={['redirectTargetId', 'redirect_target_id']}><EntitySelect aria-label="転送先のリンク" id="inflow-redirect-target" size="full"
+            <Field label="転送先のリンク" required note="先頭を自動で選ぶことはしません。必ず選んでください。">
+              <SaveErrorField names={['redirectTargetId', 'redirect_target_id', 'redirectUrl', 'redirect_url']}><EntitySelect aria-label="転送先のリンク" id="inflow-redirect-target" size="full"
                 value={targetId} disabled={busy} onChange={setTargetId}
                 options={[
                   { value: '', label: '選んでください' },
-                  ...routes.filter((candidate) => candidate.id !== route.id).map((candidate) => ({ ...entityOptionMetadata(candidate), value: candidate.id, label: `${candidate.name}（${candidate.urlSlug ?? candidate.refCode}）` })),
+                  ...targets,
                 ]} /></SaveErrorField>
             </Field>
           ) : null}
