@@ -451,7 +451,9 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     getName: (mark) => mark.name,
     noun: '対応マーク',
     accountId,
+    resetKey: [query, usage, onlyArchived, pageSize, page].join('|'),
     canEdit,
+    pending: staffRole === null,
     hint: host ? undefined : '付いている人がいるマークは、「…」から置き換え先を選んで保管します',
     onChanged: () => { if (host) host.reload(); else void load() },
     actions: host ? (bulkHostRemove ? [{

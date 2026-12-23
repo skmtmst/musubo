@@ -454,7 +454,9 @@ function FriendAddList() {
     getName: (rule) => rule.name,
     noun: '友だち追加時の設定',
     accountId: selectedAccountId,
+    resetKey: [search, appliedSearch, statusFilter, folder, perPage, page].join('|'),
     canEdit,
+    pending: role === null,
     onChanged: () => { void load() },
     actions: [
       {

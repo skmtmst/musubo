@@ -21,6 +21,8 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
 import { api, type BroadcastMessageAsset, type CouponStats } from '@/lib/api'
 import { useFeatureAccess } from '@/lib/use-feature-access'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import CouponHistoryDrawer from './history-drawer'
 import { COUPON_STATUS_WORDS, couponCount, couponPeriod, couponStatus, couponTypeLabel } from './words'
 import styles from './coupons.module.css'
@@ -90,16 +92,22 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload 
   const stopStats = stopTarget ? stats[stopTarget.id] : undefined
   /* 一覧の左はしの四角と、まとめて操作。「…」のうち、まとめてやって安全なのは「公開を止める」だけ（削除は1件ずつ確かめる）。 */
   const { selectedAccountId } = useAccount()
+  /* 公開を止める・再開するは、サーバと同じくオーナーか管理者だけ。 */
+  const staffRole = useStaffRole()
+  const canStop = canMutate && canManageRole(staffRole)
+  const stopLockedReason = canStop || staffRole === null ? undefined : canMutate ? PERMISSION_LOCK_REASON.manager : lockedReason
   const bulk = useListBulk<BroadcastMessageAsset>({
     items,
     getId: (item) => item.id,
     getName: (item) => item.name,
     noun: 'クーポン',
     accountId: selectedAccountId,
+    resetKey: ids,
     canEdit: canMutate,
+    pending: staffRole === null,
     onChanged: () => { refresh(); void reload() },
     actions: [{
-      key: 'stop', button: '公開を止める', label: '公開を止める',
+      key: 'stop', button: '公開を止める', label: '公開を止める', lockedReason: canStop ? null : PERMISSION_LOCK_REASON.manager,
       applies: (item) => { const status = couponStatus(item, stats[item.id]); return status === 'published' || status === 'unpublished_changes' },
       skipReason: '公開中ではないクーポン',
       note: '止めたあとは新しく配れません。受け取り済みの人は、期限まで今までどおり使えます。あとから公開を再開できます。',
@@ -143,8 +151,8 @@ function CouponTable({ items, canMutate, lockedReason, onEdit, onDelete, reload 
               disabled: !canMutate || status === 'stopped' || status === 'draft', lockedReason: lockedReason ?? (status === 'stopped' ? '公開を止めているクーポンは配れません' : status === 'draft' ? '公開してから配れます' : undefined) },
             { id: 'history', label: '使用の履歴', onSelect: () => setHistory({ id: item.id, name: item.name }) },
             ...(published ? [status === 'stopped'
-              ? { id: 'resume', label: '公開を再開する', disabled: !canMutate, lockedReason, onSelect: () => { if (canMutate) void resume(item) } }
-              : { id: 'stop', label: '公開を止める', disabled: !canMutate, lockedReason, onSelect: () => { if (canMutate) { setError(''); setStopTarget(item) } } }] : []),
+              ? { id: 'resume', label: '公開を再開する', disabled: !canStop, lockedReason: stopLockedReason, onSelect: () => { if (canStop) void resume(item) } }
+              : { id: 'stop', label: '公開を止める', disabled: !canStop, lockedReason: stopLockedReason, onSelect: () => { if (canStop) { setError(''); setStopTarget(item) } } }] : []),
             { id: 'delete', label: '削除する', tone: 'danger' as const, disabled: !canMutate, lockedReason, onSelect: () => { if (canMutate) onDelete(item) } },
           ]} /></Td>
         </Tr>

@@ -550,7 +550,7 @@ export default function RichMenusListV8() {
 
   /* 動かしている間、置き場所を入れ替えて見せ、ほかの行は滑らかに場所を空ける（自動応答と同じ動き）。 */
   const liveOrder = useLiveReorder(groups, (g) => g.id, dragId)
-  const bulk = useRichMenuBulk({ groups: liveOrder.shown, accountId: selectedAccount?.id, canEdit, onChanged: () => { void reload() } })
+  const bulk = useRichMenuBulk({ groups: liveOrder.shown, accountId: selectedAccount?.id, resetKey: [query, folderFilter, savedFilter, sortKey, pageSize, page, showExternal].join('|'), canEdit, pending: role === null, onChanged: () => { void reload() } })
   const bodyRef = useRef<HTMLTableSectionElement>(null)
   useFlipRows(bodyRef, duplicateFeedback.order( liveOrder.shown).map((g) => g.id).join(','))
 

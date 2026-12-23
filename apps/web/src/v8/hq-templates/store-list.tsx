@@ -24,9 +24,9 @@ import { type HqStoreListProps } from './store-list-types'
 
 import ActionMenu,{ type ActionMenuItem } from '@/components/shared/action-menu'
 import Button from '@/components/shared/button'
-import BulkBar from '@/components/shared/bulk-bar'
-import BulkRunDialog, { bulkFailureReason, type BulkRunAction } from '@/components/shared/bulk-run-dialog'
-import { ListLeadCell, ListLeadCol, ListLeadTh, type ListLeadSelection } from '@/components/shared/list-lead'
+import { bulkFailureReason, type BulkRunAction } from '@/components/shared/bulk-run-dialog'
+import { useListBulk } from '@/components/shared/use-list-bulk'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import EmptyList from '@/components/shared/empty-list'
@@ -97,7 +97,6 @@ export default function HqStoreList(props: HqStoreListProps) {
   /* テンプレート：1通のみ・複数通・差し込みありの札（保存版の通数・差し込みの有無。API 組5）と、行のまとめて選ぶ印。 */
   const [tplCount, setTplCount] = useState<'single' | 'multiple' | null>(null)
   const [tplVars, setTplVars] = useState(false)
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const narrow = useNarrowViewport()
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [page, setPage] = useListUrlValue('page', 1)
@@ -398,24 +397,6 @@ export default function HqStoreList(props: HqStoreListProps) {
   const ordered = type === 'rich_menu' ? [...shown].sort((a, b) => (rankOf.get(a.id) ?? 0) - (rankOf.get(b.id) ?? 0)) : shown
 
   /* 一覧の左はし（四角）と、まとめて削除。「…」のうち、まとめてやって安全なのは削除だけ（配るは1件ずつ）。 */
-  const readonlyReason = canEdit ? null : '閲覧のみのため選べません'
-  const [bulkOpen, setBulkOpen] = useState(false)
-  const shownSelected = shown.filter((row) => selectedIds.includes(row.id))
-  const pageLeadSelection: ListLeadSelection = {
-    label: `表示中の${words.item}をすべて選ぶ`,
-    checked: shown.length > 0 && shownSelected.length === shown.length,
-    indeterminate: shownSelected.length > 0 && shownSelected.length < shown.length,
-    onCheckedChange: (checked) => setSelectedIds((current) => checked ? [...new Set([...current, ...shown.map((row) => row.id)])] : current.filter((id) => !shown.some((row) => row.id === id))),
-    unavailableReason: readonlyReason ?? (shown.length ? null : `選べる${words.item}がありません`),
-    disabled: busy,
-  }
-  const rowLeadSelection = (row: HqTemplate): ListLeadSelection => ({
-    label: `「${row.name}」を選ぶ`,
-    checked: selectedIds.includes(row.id),
-    onCheckedChange: (checked) => setSelectedIds((current) => checked ? [...current, row.id] : current.filter((id) => id !== row.id)),
-    unavailableReason: readonlyReason,
-    disabled: busy,
-  })
   const removeAction: BulkRunAction<HqTemplate> = {
     label: '削除する',
     destructive: true,
@@ -424,19 +405,23 @@ export default function HqStoreList(props: HqStoreListProps) {
       try { await hqTemplatesApi.remove(row.id, row.revision) } catch (cause) { throw new Error(bulkFailureReason(cause, '削除できませんでした')) }
     },
   }
-  const bulkTargets = rows.filter((row) => selectedIds.includes(row.id))
-  const bulkBar = canEdit && onBulkRemoved && bulkTargets.length > 0 ? <BulkBar count={bulkTargets.length} total={shown.length} onSelectAll={() => setSelectedIds((current) => [...new Set([...current, ...shown.map((row) => row.id)])])} onClear={() => setSelectedIds([])}>
-    <Button type="button" variant="text" textTone="danger" disabled={busy} onClick={() => setBulkOpen(true)}>削除</Button>
-  </BulkBar> : null
-  const bulkDialog = bulkOpen && onBulkRemoved ? <BulkRunDialog
-    noun={words.item}
-    targets={bulkTargets}
-    getId={(row) => row.id}
-    getName={(row) => row.name}
-    action={removeAction}
-    onFinish={({ succeededIds, failedIds }) => { if (succeededIds.length) onBulkRemoved(succeededIds); setSelectedIds(failedIds) }}
-    onClose={() => setBulkOpen(false)}
-  /> : null
+  const bulk = useListBulk<HqTemplate>({
+    items: shown,
+    getId: (row) => row.id,
+    getName: (row) => row.name,
+    noun: words.item,
+    accountId: type,
+    resetKey: [kind, folderFilter, query, undistributedOnly, couponState, tagUsage, tagMethod, tagQuick.join(','), tplCount, tplVars, pageSize, current].join('|'),
+    canEdit: canEdit && Boolean(onBulkRemoved),
+    pending: staffRole === null,
+    busy,
+    actions: [{ key: 'delete', button: '削除', ...removeAction }],
+    onChanged: ({ succeededIds }) => { if (succeededIds.length) onBulkRemoved?.(succeededIds) },
+  })
+  const pageLeadSelection = bulk.pageSelection
+  const rowLeadSelection = bulk.rowSelection
+  const bulkBar = bulk.bar
+  const bulkDialog = bulk.dialog
   const destCell = (row: HqTemplate) => {
     const destLine = couponOnly ? '' : distributedAccountsLine(row)
     return row.distributed_account_count === undefined ? (
@@ -544,7 +529,7 @@ export default function HqStoreList(props: HqStoreListProps) {
             const folder = folderOf(row.folder_id)
             const sub = couponOnly ? undefined : templateSubLine(row, knownValue(KIND_LABEL, (row.kind ?? 'message') as TemplateKind, words.item))
             return (
-              <Tr selected={selectedIds.includes(row.id)} key={row.id} data-row-id={row.id} density="template" onOpen={() => type === 'template' && !couponOnly ? setPreviewId(previewId === row.id ? null : row.id) : (onOpen ?? onEdit)(row)}>
+              <Tr selected={bulk.isSelected(row.id)} key={row.id} data-row-id={row.id} density="template" onOpen={() => type === 'template' && !couponOnly ? setPreviewId(previewId === row.id ? null : row.id) : (onOpen ?? onEdit)(row)}>
                 {/* 統括のリッチメニューは番号だけ（並べ替えは配布先の評価順で、ここでは動かさない）。 */}
                 <ListLeadCell ordered={type === 'rich_menu'} selection={rowLeadSelection(row)} order={type === 'rich_menu' ? { kind: 'handle', number: rankOf.get(row.id) ?? emptyValue('unknown') } : null} />
                 {type === 'tag' ? (

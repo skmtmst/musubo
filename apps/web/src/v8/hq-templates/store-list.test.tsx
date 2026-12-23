@@ -29,7 +29,9 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
 })
 import HqStoreList, { type HqStoreListProps } from './store-list'
 import { ApiError } from '@/lib/api'
-import type { HqTemplate } from '@/lib/hq-templates-api'
+import { hqTemplatesApi, type HqTemplate } from '@/lib/hq-templates-api'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
+import type { StaffMember } from '@line-crm/shared'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -545,5 +547,31 @@ describe('統括のクーポン（左メニューの「クーポン」）', () =
     const names = [...host.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '')
     expect(names.some((text) => text.includes('来店のお礼'))).toBe(true)
     expect(names.some((text) => text.includes('冬の割引'))).toBe(false)
+  })
+
+  it('フォルダを変えたら選択を外し、見えていないひな形を一括削除に入れない', async () => {
+    rememberStaffIdentity({ role: 'owner' } as StaffMember)
+    const remove = vi.spyOn(hqTemplatesApi, 'remove').mockResolvedValue(undefined)
+    const onBulkRemoved = vi.fn()
+    try {
+      await render({ onBulkRemoved })
+      const box = (name: string) => document.querySelector(`input[aria-label="${name}を選ぶ"]`) as HTMLInputElement
+      await act(async () => { box('秋の新商品').click() })
+      expect(box('秋の新商品').checked).toBe(true)
+      await render({ onBulkRemoved, folderFilter: 'none' })
+      expect(box('秋の新商品')).toBeNull()
+      expect(document.body.textContent).not.toMatch(/[1-9][0-9]*件を選択中/)
+      await render({ onBulkRemoved, folderFilter: 'all' })
+      expect(box('秋の新商品').checked).toBe(false)
+      await render({ onBulkRemoved, folderFilter: 'none' })
+      await act(async () => { (document.querySelector('input[aria-label^="表示中の"]') as HTMLInputElement).click() })
+      await act(async () => { buttons().find(button => button.textContent === '削除')!.click() })
+      expect(document.body.textContent).toContain('選んだ 1件のうち、1件を削除する。')
+      expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).not.toContain('秋の新商品')
+      await act(async () => { buttons().find(button => button.textContent === '1件を削除する')!.click() })
+      await waitFor(() => expect(remove).toHaveBeenCalledTimes(1))
+      expect(remove).toHaveBeenCalledWith('t-2', 1)
+      expect(onBulkRemoved).toHaveBeenCalledWith(['t-2'])
+    } finally { remove.mockRestore(); forgetStaffIdentity() }
   })
 })

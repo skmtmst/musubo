@@ -338,7 +338,7 @@ export default function FormsListV8() {
     ? clientFilteredForms.slice(pageStart, pageStart + pageSize)
     : forms
   const visibleForms = pageForms
-  const bulk = useFormBulk({ forms: reviewMode ? [] : visibleForms, accountId: selectedAccountId, canEdit: canEditForms, folders, onChanged: () => { void loadForms(); void loadStats() } })
+  const bulk = useFormBulk({ forms: reviewMode ? [] : visibleForms, accountId: selectedAccountId, resetKey: [activeFolderId, query, fetchQuery, formFilter, formSort, pageSize, page, reviewMode].join('|'), canEdit: canEditForms, canManage: canManageRole(staffRole), pending: staffRole === null, folders, onChanged: () => { void loadForms(); void loadStats() } })
   /* 行の名前の前の丸は、左のフォルダの列と同じフォルダ（同じ色）を引く。無ければ未分類の輪。 */
   const folderDotOf = (folderId: string | null | undefined) => {
     const folder = folderId ? folders.find((f) => f.id === folderId) : undefined

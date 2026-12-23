@@ -401,6 +401,8 @@ export default function ScenariosListV8() {
   useListScrollMemory(scenarioList.loaded)
   const loadScenarios = scenarioList.retry
   const editDisabled = !canEdit || !scenarioList.loaded || accountLoading
+  /* 権限が無いと分かった時だけ鍵と理由。権限の確認中・読み込み中は押せないだけ。 */
+  const selectLockReason = !canEdit && staffRole !== null ? editAccess.reason ?? '閲覧のみのため選べません' : null
 
   /*
    * 選択状態はIDで持ち、一覧が読み直されたときに居なくなった行はそのまま
@@ -1077,7 +1079,8 @@ export default function ScenariosListV8() {
                   checked: allOnPageSelected,
                   indeterminate: !allOnPageSelected && selectedCount > 0,
                   onCheckedChange: () => toggleAllOnPage(),
-                  unavailableReason: editDisabled ? editAccess.reason ?? '閲覧のみのため選べません' : null,
+                  unavailableReason: selectLockReason,
+                  disabled: editDisabled && !selectLockReason,
                 }} />
                 {tableHeadCells}
               </TableHeadRow>
@@ -1114,7 +1117,7 @@ export default function ScenariosListV8() {
                   >
                     <ListLeadCell
                       ordered
-                      selection={{ label: `${s.name}を選択`, checked: selectedIds.has(s.id), onCheckedChange: () => toggleOne(s.id), unavailableReason: editDisabled ? editAccess.reason ?? '閲覧のみのため選べません' : null }}
+                      selection={{ label: `${s.name}を選択`, checked: selectedIds.has(s.id), onCheckedChange: () => toggleOne(s.id), unavailableReason: selectLockReason, disabled: editDisabled && !selectLockReason }}
                       draggable={canReorder}
                       onDragStart={() => { if (canWriteHere() && canReorder) setDragId(s.id) }}
                       onDragEnd={() => setDragId(null)}

@@ -28,7 +28,7 @@ import { classifyApiFailure } from '@/components/shared/api-error-message';
 import type { useFieldsTab } from './use-fields-tab'
 import { fieldTypeWord } from './fields-list-model'
 
-export default function FieldsTable({ accountId, canEdit, host, items, loaded, status, error, errorCause, setQuery, type, setType, setFolderFilter, pageSize, page, setPage, dragId, setDragId, leavingId, openMenuId, setOpenMenuId, openFieldDetail, load, visible, pages, currentPage, liveOrder, bodyRef, move, keyboardMove, rowMenuItems, fieldContextItems, folderDotOf, filterActive, createButton }: ReturnType<typeof useFieldsTab>) {
+export default function FieldsTable({ accountId, canEdit, host, items, loaded, status, error, errorCause, query, setQuery, type, setType, folderFilter, setFolderFilter, pageSize, page, setPage, dragId, setDragId, leavingId, openMenuId, setOpenMenuId, openFieldDetail, load, visible, pages, currentPage, liveOrder, bodyRef, move, keyboardMove, rowMenuItems, fieldContextItems, folderDotOf, filterActive, createButton }: ReturnType<typeof useFieldsTab>) {
   const staffRole = useStaffRole()
   const ready = loaded && (status === 'ready' || status === 'loading')
   /* 一覧の左はしの四角と、まとめて削除（「…」の削除を1件ずつくり返す）。共通項目は動かせず選べない。 */
@@ -43,7 +43,9 @@ export default function FieldsTable({ accountId, canEdit, host, items, loaded, s
     getName: (field) => field.name,
     noun: '友だち情報欄',
     accountId,
+    resetKey: [query, type, folderFilter, pageSize, page].join('|'),
     canEdit,
+    pending: staffRole === null,
     hint: host ? undefined : '使われている項目と共通項目は、まとめて削除できません',
     onChanged: () => { if (host) host.reload(); else void load() },
     actions: bulkRun ? [{
