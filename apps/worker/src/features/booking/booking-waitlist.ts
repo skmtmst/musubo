@@ -62,7 +62,7 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
   for (const [table, rows, featureId] of [['booking_waitlist', people.results, 'booking'], ['rt_seat_waitlist', seats.results, 'restaurant_test']] as const) {
     for (const row of rows) {
       if(table==='rt_seat_waitlist') {
-        // 来店フォローが送信中ならフォローだけ。作成待ち・停止中などは下の決まった案内を送る（2026-12-22 オーナー決定）。
+        // 来店フォローが送信中ならフォローだけ。作成待ち・停止中などは下の決まった案内を送る。
         const managed=await db.prepare(`SELECT w.store_id,e.id event_id FROM rt_seat_waitlist w JOIN rt_reservation_events e ON json_extract(e.payload_json,'$.waitlistId')=w.id AND e.request_id=w.notification_retry_key JOIN rt_reservation_event_receipts r ON r.event_id=e.id AND r.consumer_key='followup' WHERE w.id=?`).bind(row.id).first<{store_id:string;event_id:string}>();
         if(managed&&await isRestaurantFollowupSending(db,managed.store_id,'waitlist_invited')){
           const {processRestaurantEvents}=await import('../../services/restaurant-events.js');const {processScenarioSourceJobs}=await import('../scenarios/scenario-source-jobs/index.js');

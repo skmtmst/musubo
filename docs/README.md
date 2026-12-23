@@ -1,4 +1,4 @@
-- [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/0000-kenta-seat-waitlist-promote.md)
+- [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/663-kenta-seat-waitlist-promote.md)
 - [削除中の回数券・月謝の利用停止](release-log/unreleased/621-kenta-c8-tickets-1221.md)
 - [数の帯と一覧の間隔をそろえる修正履歴](release-log/unreleased/657-kenta-kpi-band-gap.md)
 - [飲食店の予約確認と待ち時間の修正をまとめた履歴](release-log/unreleased/657-kenta-train-restaurant-confirm.md)
@@ -2232,6 +2232,7 @@
 - [予約を入れる窓が処理中のまま閉じられないのを直した反映履歴](release-log/unreleased/646-claude-create-dialog-reopen.md)
 - [健太の点検の残り22件を直した反映履歴](release-log/unreleased/648-claude-kenta-findings-rest.md)
 - [予約に店内メモを足した反映履歴](release-log/unreleased/652-claude-restaurant-staff-memo.md)
+- [予約の名前・未配席・コースの料金の表示の反映履歴](release-log/unreleased/661-claude-ledger-name-course-price.md)
 - [リッチメニュー作成の回る印の速さをそろえた反映履歴](release-log/unreleased/639-claude-crop-spin-motion.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
@@ -2277,7 +2278,7 @@
 - [LINEの予約の日付カレンダーが開かない不具合の修正履歴](release-log/unreleased/660-claude-liff-date-calendar-open.md)
 
 - [飲食店の管理操作の待ち時間と貸切の満席通知の修正履歴](release-log/unreleased/657-kenta-admin-slow-ops.md) — 反映履歴、確認 2026-12-22。
-- [お客さまのLINE飲食店予約で自分の空いたら知らせるを確認・解除できるようにした反映履歴](release-log/unreleased/0000-kenta-my-waitlist.md) — 反映履歴、確認 2026-12-22。
+- [お客さまのLINE飲食店予約で自分の空いたら知らせるを確認・解除できるようにした反映履歴](release-log/unreleased/663-kenta-my-waitlist.md) — 反映履歴、確認 2026-12-22。
 
 - [飲食店の満席時の他サイト作業の修正履歴](release-log/unreleased/0000-kenta-full-house-notice.md) — 反映履歴、確認 2026-12-23。
 - [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。

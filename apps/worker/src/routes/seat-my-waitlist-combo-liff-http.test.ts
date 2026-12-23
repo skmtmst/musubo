@@ -62,7 +62,7 @@ describe('お客さまが外す × 繰り上げ', () => {
     expect(row('b')).toEqual({ status: 'invited', table_id: 't' });
   });
 
-  it('外したら仮押さえは必ず放れる（次の人がいなくても、その卓に予約が入れられる）', async () => {
+  it('登録解除で仮押さえを解放し、同じ卓に新しい予約を受け付ける', async () => {
     test.raw.exec("DELETE FROM rt_seat_waitlist WHERE id='b'");
     await inviteFirst();
     const insert = () => test.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES('walk','store','manual','店頭',2,?,?,'t','confirmed')")
@@ -72,10 +72,10 @@ describe('お客さまが外す × 繰り上げ', () => {
     expect(insert).not.toThrow();
   });
 
-  it('外した登録は、そのあと卓が空いても見回りでも、もう一度繰り上がらない', async () => {
+  it('解除済みの登録は、空きと再回収があっても繰り上がらない', async () => {
     await inviteFirst();
     expect((await request('/api/liff/booking/seat-waitlist/a', 'DELETE')).status).toBe(200);
-    // 次の人も外して卓が空く。見回りと繰り上げを何度回しても、外した a は戻らない。
+    // 次の人も解除して卓が空く。見回りと繰り上げを何度回しても、解除済みのaは戻らない。
     user = 'test-user-1';
     expect((await request('/api/liff/booking/seat-waitlist/b', 'DELETE')).status).toBe(200);
     await processBookingWaitlists(env, 'a', 'store');
@@ -96,7 +96,7 @@ describe('お客さまが外す × 繰り上げ', () => {
     expect(row('b')).toEqual({ status: 'invited', table_id: 't' });
   });
 
-  it('外したあとに古い案内から予約しようとしても入らない', async () => {
+  it('解除済みの登録の古い案内からの予約を拒否する', async () => {
     await inviteFirst();
     expect((await request('/api/liff/booking/seat-waitlist/a', 'DELETE')).status).toBe(200);
     const accepted = await request('/api/liff/booking/seat-waitlist/a/accept', 'POST', 'after-cancel');

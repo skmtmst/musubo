@@ -786,7 +786,7 @@ for(const broken of ['{broken',JSON.stringify({version:3,data:{fields:[]}})])it(
  }finally{warn.mockRestore();}
 });
 
-// 2026-12-22（REVIEW-MIGRATION-834 3回目・司令塔）：読み直しを1回する決まりに合わせ、古い営業時間で作らないことを
+// 読み直しを1回する決まりに合わせ、古い営業時間で作らないことを
 // 「版だけ変わった→読み直して新しい営業時間で成立」「その時刻を閉じた→読み直しても作らない」の2つで守る。
 it.each([
  ['営業時間の版だけ変わった（内容は同じ）→ 読み直して成立',"UPDATE rt_opening_hours_settings SET version=version+1 WHERE store_id='store'",201,1],
@@ -895,7 +895,7 @@ it('LINEの取消だけでは写しの取得時刻・コース注意を変更し
  expect((db.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(held.data.id) as {dining_snapshot_json:string}).dining_snapshot_json).toBe(before);
 });
 
-// REVIEW-MIGRATION-834 3回目。空きを読んだ後・予約を書く前（INSERT を組み立てる直前）に変更を入れる。
+// 空きを読み終えてから予約のINSERTを組み立てるまでの間に変更を入れ、書込み直前の照合を確かめる。
 describe('空きを読んだ後の変更と、1回だけの読み直し', () => {
   /** 予約の INSERT を組み立てる直前に change を流す。times 回まで（読み直しの2回目にも入れるなら 2）。 */
   function interveneBeforeInsert(change: () => void, times = 1) {
@@ -944,7 +944,7 @@ describe('空きを読んだ後の変更と、1回だけの読み直し', () => 
     } finally { hook.spy.mockRestore(); }
   });
 
-  it('読み直したら満席だったときは「埋まりました」（理由なしの slot_conflict）で、二重に入らない', async () => {
+  it('再読込時に満席なら理由なしのslot_conflictを返し、予約を重複登録しない', async () => {
     const hook = interveneBeforeInsert(() => db.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES(?,'store','manual','客',2,?,?,?,'confirmed')")
       .run(`fill-${hook.count()}`, start, new Date(Date.parse(start) + 120 * 60_000).toISOString(), hook.count() === 1 ? 'table1' : 'table2'), 1);
     db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table2'");
