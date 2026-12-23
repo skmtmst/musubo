@@ -40,7 +40,7 @@ import { BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
 import { listInterpolations } from '@line-crm/shared';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
 import { dispatchOperatorEvent } from '../services/operator-notification-dispatch.js';
-import { canAccessBroadcast, broadcastDeleteConflictMessage, broadcastWriteBoundary, broadcastAccountIds, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, serializeBroadcast, checkSendableAfterActionVersion, recordLifecycle, kickQueueProcessing } from './broadcasts-definition.js';
+import { canAccessBroadcast, broadcastDeleteConflictMessage, broadcastWriteBoundary, broadcastAccountIds, parseStoredSegmentConditions, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, serializeBroadcast, checkSendableAfterActionVersion, recordLifecycle, kickQueueProcessing } from './broadcasts-definition.js';
 import type { Context } from 'hono';
 
 function deliveryParts(broadcast:{message_type:string;message_content:string;message_bubbles_json?:string|null;message_options_json?:string|null;alt_text?:string|null}) {
@@ -121,6 +121,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       parsedConditions,
       (existing as unknown as Record<string, unknown>).line_account_id as string | null,
       ["segmentConditions"],
+      { existingConditions: [parsedConditions] },
     );
     if (conditionError) return conditionError;
   }
@@ -655,6 +656,7 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
     body.conditions,
     (existing as unknown as Record<string, unknown>).line_account_id as string | null,
     ["conditions"],
+    { existingConditions: [parseStoredSegmentConditions((existing as unknown as Record<string, unknown>).segment_conditions)] },
   );
   if (segmentConditionError) return segmentConditionError;
 

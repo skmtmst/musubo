@@ -9,6 +9,7 @@ import type { Env } from '../worker-env.js';
 import { archiveSupportMarkAutomationRule, createSupportMarkAutomationRuleIdempotent, listSupportMarkAutomationRules, listSupportMarkAutomationRulesForAccount, SupportMarkRuleCreateError, updateSupportMarkAutomationRule, validateSupportMarkAutomationRuleInput, type SaveSupportMarkAutomationRule } from '../services/support-mark-automation.js';
 import { supportMarkAccess, SUPPORT_MARK_NAME_MAX, COLOR_PATTERN, supportMarkRuleInput, markReferenceCount, serializeMarkImpact, sameMarkImpact } from './friend-attributes-definition.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import { parseCondition } from '../services/segment-query.js';
 import type { Context } from 'hono';
 
 export const get__api_support_marks_1 = async (c: Context<Env, "/api/support-marks">) => {
@@ -318,7 +319,26 @@ export const patch__api_support_mark_rules_ruleId_8 = async (c: Context<Env, "/a
         return inputError(c, { success: false, error: '最新の版を指定してください' }, 400, ["event","priority","manualProtectionMinutes","name","condition","isActive","expectedVersion"]);
       }
       if (input.condition) {
-        const refCheck = await validateConditionReferences(c.env.DB, scope.lineAccountId, input.condition);
+        const refCheck = await validateConditionReferences(
+          c.env.DB,
+          scope.lineAccountId,
+          input.condition,
+          undefined,
+          {
+            existingConditions: async () => {
+              const row = await c.env.DB
+                .prepare(
+                  `SELECT v.condition_config
+                     FROM automation_definitions d
+                     JOIN automation_versions v ON v.id = d.current_published_version_id
+                    WHERE d.id = ? AND d.line_account_id = ?`,
+                )
+                .bind(c.req.param('ruleId'), scope.lineAccountId)
+                .first<{ condition_config: string }>();
+              return row ? [parseCondition(row.condition_config)] : [];
+            },
+          },
+        );
         if (!refCheck.ok) {
           return inputError(
             c,

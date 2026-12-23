@@ -78,7 +78,13 @@ export const post__api_rich_menu_groups_groupId_preview_targets_2 = async (c: Co
         ["conditions"],
       );
     }
-    const refCheck = await validateConditionReferences(c.env.DB, group.account_id, condition);
+    const refCheck = await validateConditionReferences(
+      c.env.DB,
+      group.account_id,
+      condition,
+      undefined,
+      { existingConditions: [parseCondition(group.targeting_condition)] },
+    );
     if (!refCheck.ok) {
       return inputError(
         c,
@@ -240,7 +246,13 @@ export const post__api_rich_menu_groups_groupId_schedule_4 = async (c: Context<E
       if (!cond) {
         return inputError(c, { success: false, error: '出し分けの条件を読めません。見直してください。' }, 422, ["targetingCondition"]);
       }
-      const refCheck = await validateConditionReferences(c.env.DB, group.account_id, cond);
+      const refCheck = await validateConditionReferences(
+        c.env.DB,
+        group.account_id,
+        cond,
+        undefined,
+        { existingConditions: [cond] },
+      );
       if (!refCheck.ok) {
         return inputError(
           c,
@@ -523,7 +535,13 @@ export const patch__api_rich_menu_groups_groupId_9 = async (c: Context<Env, "/ap
         ["targetingCondition"],
       );
     }
-    const refCheck = await validateConditionReferences(c.env.DB, existing.account_id, cond);
+    const refCheck = await validateConditionReferences(
+      c.env.DB,
+      existing.account_id,
+      cond,
+      undefined,
+      { existingConditions: [parseCondition(existing.targeting_condition)] },
+    );
     if (!refCheck.ok) {
       return inputError(
         c,

@@ -357,7 +357,19 @@ export const patch__api_saved_searches_id_7 = async (c: Context<Env, "/api/saved
         if (!conditions.ok) return inputError(c, { success: false, error: conditions.error }, 422, ["conditions"]);
         if (format === 'segment_v1') {
           const segCond = (conditions.value as { condition?: SegmentCondition }).condition ?? null;
-          const refCheck = await validateConditionReferences(c.env.DB, access.lineAccountId, segCond);
+          let existingSegCond: SegmentCondition | null = null;
+          try {
+            existingSegCond = (JSON.parse(existing.conditions_json) as { condition?: SegmentCondition }).condition ?? null;
+          } catch {
+            existingSegCond = null;
+          }
+          const refCheck = await validateConditionReferences(
+            c.env.DB,
+            access.lineAccountId,
+            segCond,
+            undefined,
+            { existingConditions: [existingSegCond] },
+          );
           if (!refCheck.ok) {
             return inputError(
               c,

@@ -2,6 +2,7 @@ import { prepareQuestionActionsDetail } from '../services/question-choice-action
 import { jstCalendar as japanCalendar, type SegmentCondition } from '@line-crm/shared';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import { parseCondition } from '../services/segment-query.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
 import { getScenarioById, updateScenarioStep, deleteScenarioStep, enrollFriendInScenario, getFriendById, getScenarioPublishedVersion, computeNextDeliveryAt } from '@line-crm/db';
@@ -216,14 +217,22 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
       targetJson = checked.json;
     }
     if (targetJson || effectiveCondType !== undefined) {
-      const ownerRow = await c.env.DB.prepare(`SELECT line_account_id FROM scenarios WHERE id = ?`)
-        .bind(scenarioId).first<{ line_account_id: string | null }>();
+      const ownerRow = await c.env.DB
+        .prepare(
+          `SELECT s.line_account_id, st.target_condition_json
+             FROM scenarios s
+             LEFT JOIN scenario_steps st ON st.id = ? AND st.scenario_id = s.id
+            WHERE s.id = ?`,
+        )
+        .bind(stepId, scenarioId)
+        .first<{ line_account_id: string | null; target_condition_json: string | null }>();
       if (!ownerRow) return fail(c, 404, 'SCENARIO_NOT_FOUND');
       const stepRefCheck = await validateConditionReferences(
         c.env.DB,
         ownerRow.line_account_id,
         targetJson ? (JSON.parse(targetJson) as SegmentCondition) : null,
         { stepConditionType: effectiveCondType ?? null, stepConditionValue: effectiveCondValue ?? null },
+        { existingConditions: [parseCondition(ownerRow.target_condition_json)] },
       );
       if (!stepRefCheck.ok) {
         return inputError(

@@ -289,7 +289,13 @@ async function handleManualPublish(
     if (!cond) {
       return inputError(c, { success: false, error: '出し分けの条件を読めません。見直してから公開してください。' }, 422, ["targetingCondition"]);
     }
-    const refCheck = await validateConditionReferences(c.env.DB, group.account_id, cond);
+    const refCheck = await validateConditionReferences(
+      c.env.DB,
+      group.account_id,
+      cond,
+      undefined,
+      { existingConditions: [cond] },
+    );
     if (!refCheck.ok) {
       return inputError(
         c,

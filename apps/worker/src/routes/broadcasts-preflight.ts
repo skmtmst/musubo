@@ -19,7 +19,7 @@ import { hasStaffPermission } from '../middleware/role-guard.js';
 import { buildWarnings, hasRecentSimilarBroadcast, previewAudience } from '../features/broadcasts/broadcast-preflight/index.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { fetchQuotaDetails } from '../features/broadcasts/broadcast-quota-guard/index.js';
-import { canAccessBroadcast, ACCOUNT_ACCESS_ERROR, STANDARD_CONDITION_AXES, BROADCAST_ONLY_CONDITION_AXES, CreateBroadcastBody, UUID_PATTERN, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, sameCreateRequest, serializeBroadcast, recordLifecycle } from './broadcasts-definition.js';
+import { canAccessBroadcast, ACCOUNT_ACCESS_ERROR, STANDARD_CONDITION_AXES, BROADCAST_ONLY_CONDITION_AXES, CreateBroadcastBody, UUID_PATTERN, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, parseStoredSegmentConditions, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, sameCreateRequest, serializeBroadcast, recordLifecycle } from './broadcasts-definition.js';
 import type { Context } from 'hono';
 
 export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/broadcasts/preflight">) => {
@@ -66,11 +66,27 @@ export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/bro
     } catch (segmentError) {
       return inputError(c, { success: false, error: segmentError instanceof Error ? segmentError.message : 'invalid segmentConditions' }, 400, ["targetType","segmentConditions"]);
     }
+    const preflightAccountId = body.lineAccountId ? String(body.lineAccountId) : null;
     const conditionError = await rejectIfConditionInvalid(
       c,
       segmentConditions,
-      body.lineAccountId ? String(body.lineAccountId) : null,
+      preflightAccountId,
       ["targetType", "segmentConditions"],
+      body.broadcastId
+        ? {
+            existingConditions: async () => {
+              const stored = await getBroadcastById(c.env.DB, String(body.broadcastId));
+              if (
+                !stored
+                || stored.line_account_id !== preflightAccountId
+                || !await canAccessBroadcast(c.env.DB, c.get('staff'), stored)
+              ) {
+                return [];
+              }
+              return [parseStoredSegmentConditions((stored as unknown as Record<string, unknown>).segment_conditions)];
+            },
+          }
+        : undefined,
     );
     if (conditionError) return conditionError;
   }

@@ -2,6 +2,7 @@ import { parseQuestion } from '../features/scenarios/scenario-question/index.js'
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import { parseCondition } from '../services/segment-query.js';
 import { hasDeliveryAccess, type SegmentCondition } from '@line-crm/shared';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
@@ -400,13 +401,15 @@ export const put__api_scenarios_id_7 = async (c: Context<Env, "/api/scenarios/:i
         );
       }
       if (checked.json) {
-        const ownerRow = await c.env.DB.prepare(`SELECT line_account_id FROM scenarios WHERE id = ?`)
-          .bind(id).first<{ line_account_id: string | null }>();
+        const ownerRow = await c.env.DB.prepare(`SELECT line_account_id, audience_condition_json FROM scenarios WHERE id = ?`)
+          .bind(id).first<{ line_account_id: string | null; audience_condition_json: string | null }>();
         if (!ownerRow) return fail(c, 404, 'SCENARIO_NOT_FOUND');
         const refCheck = await validateConditionReferences(
           c.env.DB,
           ownerRow.line_account_id,
           JSON.parse(checked.json) as SegmentCondition,
+          undefined,
+          { existingConditions: [parseCondition(ownerRow.audience_condition_json)] },
         );
         if (!refCheck.ok) {
           return inputError(

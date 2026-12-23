@@ -9,7 +9,7 @@ import { LineClient } from '@line-crm/line-sdk';
 import { processQueuedBroadcasts } from '../features/broadcasts/broadcast/index.js';
 import { parseBroadcastDeliveryLimit, type SegmentCondition } from '@line-crm/shared';
 import { assertAnalyticsAudiencesUsable, BroadcastAudienceError } from '../services/segment-audience-guard.js';
-import { findEmptyMemberTierIssue, validateConditionReferences } from '../services/segment-condition-owner.js';
+import { findEmptyMemberTierIssue, validateConditionReferences, type ValidateConditionOptions } from '../services/segment-condition-owner.js';
 import { inputError } from '../lib/input-errors.js';
 import type { Env } from '../worker-env.js';
 import { hasStaffPermission } from '../middleware/role-guard.js';
@@ -192,9 +192,10 @@ export async function rejectIfConditionInvalid(
   conditions: SegmentCondition | null,
   accountId: string | null,
   fields: string[] = ['segmentConditions'],
+  options?: ValidateConditionOptions,
 ): Promise<Response | null> {
   if (!conditions) return null;
-  const checked = await validateConditionReferences(c.env.DB, accountId, conditions);
+  const checked = await validateConditionReferences(c.env.DB, accountId, conditions, undefined, options);
   if (checked.ok) return null;
   return inputError(
     c,

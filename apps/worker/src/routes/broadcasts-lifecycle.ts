@@ -207,8 +207,16 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
     || resultingStatus === 'scheduled';
   if (resultingTargetType === 'segment' && resultingSegmentConditions) {
     if (checksConditionOwners) {
+      const previousStoredCondition =
+        resultingAccountId === existing.line_account_id
+          ? parseStoredSegmentConditions(existingRaw.segment_conditions)
+          : null;
       const conditionError = await rejectIfConditionInvalid(
-        c, resultingSegmentConditions, resultingAccountId, ["segmentConditions"],
+        c,
+        resultingSegmentConditions,
+        resultingAccountId,
+        ["segmentConditions"],
+        { existingConditions: [previousStoredCondition] },
       );
       if (conditionError) return conditionError;
     }

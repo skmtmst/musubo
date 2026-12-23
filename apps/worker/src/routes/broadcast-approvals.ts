@@ -222,6 +222,7 @@ broadcastApprovals.post('/api/broadcasts/:id/approval-request', inputJsonBoundar
       parsedConditions,
       broadcast.line_account_id ?? null,
       ['segmentConditions'],
+      { existingConditions: [parsedConditions] },
     );
     if (conditionError) return conditionError;
   }

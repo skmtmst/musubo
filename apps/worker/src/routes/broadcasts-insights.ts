@@ -542,7 +542,13 @@ export const post__api_segments_count_5 = async (c: Context<Env, "/api/segments/
         ["conditions"],
       );
     }
-    const refCheck = await validateConditionReferences(c.env.DB, accountId ?? null, body.conditions as SegmentCondition);
+    const refCheck = await validateConditionReferences(
+      c.env.DB,
+      accountId ?? null,
+      body.conditions as SegmentCondition,
+      undefined,
+      { allowArchived: true },
+    );
     if (!refCheck.ok) {
       return inputError(
         c,

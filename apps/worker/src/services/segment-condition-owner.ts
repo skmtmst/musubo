@@ -31,7 +31,7 @@ const KIND_LABELS: Record<ConditionReferenceKind, string> = {
   broadcast: '配信',
 };
 
-export type ConditionReferenceIssueReason = 'empty' | 'missing' | 'cross_account';
+export type ConditionReferenceIssueReason = 'empty' | 'missing' | 'cross_account' | 'archived';
 
 export type ConditionReferenceFailure = {
   ok: false;
@@ -48,6 +48,19 @@ export type ConditionReferenceValidationResult =
 export type ExtraConditionRefs = {
   stepConditionType?: string | null;
   stepConditionValue?: string | null;
+};
+
+export type ValidateConditionOptions = {
+  /**
+   * 更新前の条件（または遅延取得関数）。
+   * すでに条件へ入っていた同一アカウントの保管（アーカイブ）済み項目（対応マーク・回答フォーム・友だち情報欄）は、
+   * 別の箇所を直す保存・公開・送信でもそのまま通す。新しく条件へ足された保管済み項目は断る。
+   */
+  existingConditions?:
+    | Array<SegmentCondition | null | undefined>
+    | (() => Promise<Array<SegmentCondition | null | undefined>> | Array<SegmentCondition | null | undefined>);
+  /** 件数集計など保存を伴わない読み取り口で、同一アカウントの保管済み項目の集計を許すか。 */
+  allowArchived?: boolean;
 };
 
 export type CollectedConditionRefs = Record<ConditionReferenceKind, string[]> & {
@@ -184,6 +197,9 @@ function buildErrorMessage(kind: ConditionReferenceKind, reason: ConditionRefere
   if (reason === 'cross_account') {
     return `別のLINEアカウントの${label}は条件に使えません。このアカウントの${label}を選び直してください。`;
   }
+  if (reason === 'archived') {
+    return `保管済みの${label}は新しく条件に追加できません。有効な${label}を選び直してください。`;
+  }
   return `条件に含まれる${label}が見つかりません（削除された可能性があります）。条件から外すか選び直してから保存してください。`;
 }
 
@@ -202,18 +218,47 @@ export function findEmptyMemberTierIssue(
   };
 }
 
+const ALL_KINDS: readonly ConditionReferenceKind[] = [
+  'tag',
+  'member_tier',
+  'support_mark',
+  'friend_field',
+  'scenario',
+  'form',
+  'broadcast',
+];
+
+async function collectExistingRefSet(
+  source: ValidateConditionOptions['existingConditions'],
+): Promise<Set<string>> {
+  const set = new Set<string>();
+  if (!source) return set;
+  const list = typeof source === 'function' ? await source() : source;
+  for (const cond of list) {
+    if (!cond) continue;
+    const collected = collectConditionReferenceIds(cond);
+    for (const kind of ALL_KINDS) {
+      for (const id of collected[kind]) {
+        set.add(`${kind}:${id}`);
+      }
+    }
+  }
+  return set;
+}
+
 /**
  * 条件木（およびステップ分岐条件）に含まれる全参照 ID が、指定アカウントで使えるか 1 回の問い合わせで検証する。
  *
  * - 空の会員ランク ID は常に日本語の案内文で拒否する。
  * - accountId が null（共通設定・アカウント未設定）のときはアカウント固有の会員ランク ID だけを拒否し、既存の共通設定は保つ。
- * - accountId があるときは全 7 種別を UNION ALL 1 文でまとめて照合し、別アカウントまたは存在しない ID を拒否する。
+ * - accountId があるときは全 7 種別を UNION ALL 1 文でまとめて照合し、別アカウント・存在しない ID・新規追加の保管済み ID を拒否する。
  */
 export async function validateConditionReferences(
   db: D1Database,
   accountId: string | null,
   condition: SegmentCondition | null | undefined,
   extra?: ExtraConditionRefs,
+  options?: ValidateConditionOptions,
 ): Promise<ConditionReferenceValidationResult> {
   const collected = collectConditionReferenceIds(condition, extra);
   if (collected.emptyMemberTier) {
@@ -226,16 +271,7 @@ export async function validateConditionReferences(
     };
   }
 
-  const kinds: ConditionReferenceKind[] = [
-    'tag',
-    'member_tier',
-    'support_mark',
-    'friend_field',
-    'scenario',
-    'form',
-    'broadcast',
-  ];
-  const presentKinds = kinds.filter((kind) => collected[kind].length > 0);
+  const presentKinds = ALL_KINDS.filter((kind) => collected[kind].length > 0);
   if (presentKinds.length === 0) return { ok: true };
 
   if (!accountId) {
@@ -259,7 +295,8 @@ export async function validateConditionReferences(
   if (collected.tag.length > 0) {
     branches.push(
       `SELECT 'tag' AS kind, t.id AS id,
-              CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable
+              CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable,
+              0 AS archived
          FROM tags t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
@@ -268,7 +305,8 @@ export async function validateConditionReferences(
   if (collected.member_tier.length > 0) {
     branches.push(
       `SELECT 'member_tier' AS kind, t.id AS id,
-              CASE WHEN t.account_id = ? THEN 1 ELSE 0 END AS usable
+              CASE WHEN t.account_id = ? THEN 1 ELSE 0 END AS usable,
+              0 AS archived
          FROM member_rank_tiers t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
@@ -279,10 +317,11 @@ export async function validateConditionReferences(
       `SELECT 'support_mark' AS kind, t.id AS id,
               CASE WHEN COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') = ${tenantExpr}
                     AND (s.line_account_id IS NULL OR s.line_account_id = ?)
-                   THEN 1 ELSE 0 END AS usable
+                   THEN 1 ELSE 0 END AS usable,
+              CASE WHEN t.archived_at IS NOT NULL THEN 1 ELSE 0 END AS archived
          FROM support_marks t
          LEFT JOIN support_mark_scopes s ON s.mark_id = t.id
-        WHERE t.archived_at IS NULL AND t.id IN (SELECT value FROM json_each(?))`,
+        WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
     binds.push(accountId, accountId, JSON.stringify(collected.support_mark));
   }
@@ -291,17 +330,19 @@ export async function validateConditionReferences(
       `SELECT 'friend_field' AS kind, t.id AS id,
               CASE WHEN COALESCE(s.tenant_id, '${DEFAULT_TENANT_ID}') = ${tenantExpr}
                     AND (s.line_account_id IS NULL OR s.line_account_id = ?)
-                   THEN 1 ELSE 0 END AS usable
+                   THEN 1 ELSE 0 END AS usable,
+              CASE WHEN t.status = 'archived' THEN 1 ELSE 0 END AS archived
          FROM friend_fields t
          LEFT JOIN friend_field_scopes s ON s.field_id = t.id
-        WHERE t.status != 'archived' AND t.id IN (SELECT value FROM json_each(?))`,
+        WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
     binds.push(accountId, accountId, JSON.stringify(collected.friend_field));
   }
   if (collected.scenario.length > 0) {
     branches.push(
       `SELECT 'scenario' AS kind, t.id AS id,
-              CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable
+              CASE WHEN (t.line_account_id IS NULL OR t.line_account_id = ?) THEN 1 ELSE 0 END AS usable,
+              0 AS archived
          FROM scenarios t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
@@ -312,10 +353,10 @@ export async function validateConditionReferences(
       `SELECT 'form' AS kind, t.id AS id,
               CASE WHEN (NOT EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id)
                          OR EXISTS (SELECT 1 FROM form_accounts fa WHERE fa.form_id = t.id AND fa.line_account_id = ?))
-                   THEN 1 ELSE 0 END AS usable
+                   THEN 1 ELSE 0 END AS usable,
+              CASE WHEN t.archived_at IS NOT NULL OR COALESCE(t.status, 'active') = 'archived' THEN 1 ELSE 0 END AS archived
          FROM forms t
-        WHERE t.archived_at IS NULL AND COALESCE(t.status, 'active') != 'archived'
-          AND t.id IN (SELECT value FROM json_each(?))`,
+        WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
     binds.push(accountId, JSON.stringify(collected.form));
   }
@@ -325,7 +366,8 @@ export async function validateConditionReferences(
               CASE WHEN t.line_account_id IS NULL
                     OR t.line_account_id = ?
                     OR (t.account_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(t.account_ids) a WHERE a.value = ?))
-                   THEN 1 ELSE 0 END AS usable
+                   THEN 1 ELSE 0 END AS usable,
+              0 AS archived
          FROM broadcasts t
         WHERE t.id IN (SELECT value FROM json_each(?))`,
     );
@@ -335,22 +377,38 @@ export async function validateConditionReferences(
   const rows = await db
     .prepare(branches.join(' UNION ALL '))
     .bind(...binds)
-    .all<{ kind: ConditionReferenceKind; id: string; usable: number }>();
+    .all<{ kind: ConditionReferenceKind; id: string; usable: number; archived?: number }>();
 
-  const found = new Map<string, number>();
+  const found = new Map<string, { usable: number; archived: number }>();
+  let hasUsableArchived = false;
   for (const row of rows.results) {
     const key = `${row.kind}:${row.id}`;
-    const prev = found.get(key) ?? 0;
-    found.set(key, prev === 1 || Number(row.usable) === 1 ? 1 : 0);
+    const prev = found.get(key);
+    const usable = (prev?.usable ?? 0) === 1 || Number(row.usable) === 1 ? 1 : 0;
+    const archived = (prev?.archived ?? 0) === 1 || Number(row.archived ?? 0) === 1 ? 1 : 0;
+    found.set(key, { usable, archived });
+    if (usable === 1 && archived === 1) hasUsableArchived = true;
   }
+
+  const existingSet =
+    hasUsableArchived && !options?.allowArchived
+      ? await collectExistingRefSet(options?.existingConditions)
+      : null;
 
   for (const kind of presentKinds) {
     const crossIds: string[] = [];
     const missingIds: string[] = [];
+    const archivedIds: string[] = [];
     for (const id of collected[kind]) {
-      const state = found.get(`${kind}:${id}`);
-      if (state === undefined) missingIds.push(id);
-      else if (state === 0) crossIds.push(id);
+      const key = `${kind}:${id}`;
+      const state = found.get(key);
+      if (state === undefined) {
+        missingIds.push(id);
+      } else if (state.usable === 0) {
+        crossIds.push(id);
+      } else if (state.archived === 1 && !options?.allowArchived && !existingSet?.has(key)) {
+        archivedIds.push(id);
+      }
     }
     if (crossIds.length > 0) {
       return {
@@ -368,6 +426,15 @@ export async function validateConditionReferences(
         kind,
         ids: missingIds,
         error: buildErrorMessage(kind, 'missing'),
+      };
+    }
+    if (archivedIds.length > 0) {
+      return {
+        ok: false,
+        reason: 'archived',
+        kind,
+        ids: archivedIds,
+        error: buildErrorMessage(kind, 'archived'),
       };
     }
   }

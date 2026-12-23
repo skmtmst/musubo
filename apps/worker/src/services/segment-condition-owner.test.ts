@@ -12,6 +12,7 @@ import { scenarios } from '../routes/scenarios.js';
 import { reminders } from '../routes/reminders.js';
 import { richMenuGroups } from '../routes/rich-menu-groups.js';
 import { friendAttributes } from '../routes/friend-attributes.js';
+import { hqTemplates } from '../routes/hq-templates.js';
 import { buildPublicSegmentQuery, matchesCondition } from './segment-query.js';
 import { validateConditionReferences } from './segment-condition-owner.js';
 import { processScheduledBroadcasts } from '../features/broadcasts/broadcast.js';
@@ -52,6 +53,7 @@ function app() {
   instance.route('/', reminders);
   instance.route('/', richMenuGroups);
   instance.route('/', friendAttributes);
+  instance.route('/', hqTemplates);
   return instance;
 }
 
@@ -83,6 +85,7 @@ async function api(path: string, method: string, body?: unknown, headers?: Recor
 beforeEach(() => {
   testDb = createTestD1({ loginPolicy: 'off' });
   vi.clearAllMocks();
+  run(`INSERT OR IGNORE INTO tenants (id, name) VALUES (?, '本社')`, DEFAULT_TENANT_ID);
   run(
     `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id, is_active)
      VALUES ('acc-1', 'ch-1', '店1', 'tok-1', 'sec-1', ?, 1),
@@ -793,5 +796,377 @@ describe('条件木と分岐条件の参照所有者・空ID検査（保存・�
     await expect(
       processStepDeliveries(testDb.db, fallbackClient, 'https://worker.example.com'),
     ).resolves.toBeUndefined();
+  });
+
+  it('判断B: 保管（アーカイブ）済みの対応マーク・フォーム・友だち情報欄は新規追加だけ 422 で断り、既存条件に残したまま別の箇所を直す保存は通す', async () => {
+    const archivedMarkRule = { type: 'support_mark' as const, value: { markIds: ['mark-archived'], exclude: false } };
+    const archivedFormRule = { type: 'form_answered' as const, value: 'form-archived' };
+    const archivedFieldRule = { type: 'friend_field' as const, value: { fieldId: 'ff-archived', op: 'exists' as const } };
+    const ownTagRule = { type: 'tag_exists' as const, value: 'tag-1' };
+
+    // 1. 一斉配信: 既存下書きに mark-1 と form-1 を入れて保存したあと、mark-1 と form-1 が保管（アーカイブ）される
+    const createBc = await api('/api/broadcasts', 'POST', {
+      title: '保管前の配信',
+      messageType: 'text',
+      messageContent: '案内',
+      targetType: 'segment',
+      lineAccountId: 'acc-1',
+      segmentConditions: {
+        operator: 'AND',
+        rules: [{ type: 'support_mark', value: { markIds: ['mark-1'], exclude: false } }],
+      },
+      saveAsDraft: true,
+    });
+    expect(createBc.status).toBe(201);
+    const bcId = ((await createBc.json()) as { data: { id: string } }).data.id;
+
+    // 新しく mark-archived や form-archived を足す編集は 422 で断る
+    const addArchivedToBc = await api(`/api/broadcasts/${bcId}`, 'PUT', {
+      expectedVersion: 1,
+      segmentConditions: {
+        operator: 'AND',
+        rules: [
+          { type: 'support_mark', value: { markIds: ['mark-1'], exclude: false } },
+          archivedFormRule,
+        ],
+      },
+      saveAsDraft: true,
+    });
+    expect(addArchivedToBc.status).toBe(422);
+
+    // その後 mark-1 が保管された状態でも、mark-1 を残したまま別ルール（tag-1）や本文を直す保存は 200 で通る
+    run(`UPDATE support_marks SET archived_at = '2026-10-01T00:00:00Z' WHERE id = 'mark-1'`);
+    const keepArchivedEditBc = await api(`/api/broadcasts/${bcId}`, 'PUT', {
+      expectedVersion: 1,
+      title: '保管後も別箇所を編集',
+      segmentConditions: {
+        operator: 'AND',
+        rules: [{ type: 'support_mark', value: { markIds: ['mark-1'], exclude: false } }, ownTagRule],
+      },
+      saveAsDraft: true,
+    });
+    expect(keepArchivedEditBc.status).toBe(200);
+
+    // 件数集計（読み取り）と既存配信の preflight（broadcastId 指定）も通る
+    const countWithArchived = await api('/api/segments/count', 'POST', {
+      accountId: 'acc-1',
+      conditions: {
+        operator: 'AND',
+        rules: [{ type: 'support_mark', value: { markIds: ['mark-1'], exclude: false } }, ownTagRule],
+      },
+    });
+    expect(countWithArchived.status).toBe(200);
+    const preflightExisting = await api('/api/broadcasts/preflight', 'POST', {
+      broadcastId: bcId,
+      targetType: 'segment',
+      lineAccountId: 'acc-1',
+      segmentConditions: {
+        operator: 'AND',
+        rules: [{ type: 'support_mark', value: { markIds: ['mark-1'], exclude: false } }, ownTagRule],
+      },
+    });
+    expect(preflightExisting.status).toBe(200);
+
+    // ただし別アカウント（acc-2）へ切り替えようとすると、保管済み項目（共通マークの保管済みを含む）は別店への付け替えとして 422 で断る
+    const directBcApp = new Hono<Env>();
+    directBcApp.use('*', authMiddleware);
+    directBcApp.route('/', broadcasts);
+    const switchAccountWithArchived = await directBcApp.request(
+      `/api/broadcasts/${bcId}`,
+      {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${OWNER_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: 2, lineAccountId: 'acc-2', saveAsDraft: true }),
+      },
+      env(),
+    );
+    expect(switchAccountWithArchived.status).toBe(422);
+
+    run(
+      `INSERT INTO broadcasts (id, title, message_type, message_content, target_type, segment_conditions, status, line_account_id)
+       VALUES ('bc-shared-arch', '共通保管マーク配信', 'text', '案内', 'segment', ?, 'draft', 'acc-1')`,
+      JSON.stringify({ operator: 'AND', rules: [{ type: 'support_mark', value: { markIds: ['mark-shared'], exclude: false } }] }),
+    );
+    run(`UPDATE support_marks SET archived_at = '2026-10-02T00:00:00Z' WHERE id = 'mark-shared'`);
+    const switchSharedArchivedAccount = await directBcApp.request(
+      '/api/broadcasts/bc-shared-arch',
+      {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${OWNER_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expectedVersion: 1, lineAccountId: 'acc-2', saveAsDraft: true }),
+      },
+      env(),
+    );
+    expect(switchSharedArchivedAccount.status).toBe(422);
+
+    // 2. シナリオ・リッチメニュー・リマインダ・保存検索でも、既存に入った保管済み参照の維持は通り、新規追加は 422 で断る
+    run(
+      `UPDATE scenarios SET audience_condition_json = ? WHERE id = 'scn-1'`,
+      JSON.stringify({ operator: 'AND', rules: [archivedFormRule] }),
+    );
+    // すでに入っていた form-archived を残したまま tag-1 を足す保存は 200
+    expect(
+      (
+        await api('/api/scenarios/scn-1', 'PUT', {
+          audienceCondition: { operator: 'AND', rules: [archivedFormRule, ownTagRule] },
+        })
+      ).status,
+    ).toBe(200);
+    // まだ入っていなかった ff-archived を新しく足す保存は 422
+    expect(
+      (
+        await api('/api/scenarios/scn-1', 'PUT', {
+          audienceCondition: { operator: 'AND', rules: [archivedFormRule, archivedFieldRule] },
+        })
+      ).status,
+    ).toBe(422);
+
+    // リッチメニュー: 既存に入っていた mark-archived を残して名前と tag-1 を編集すると 200、form-archived の新規追加は 422
+    const rmRes = await api('/api/rich-menu-groups', 'POST', {
+      accountId: 'acc-1',
+      name: 'メニュー保管テスト',
+      chatBarText: 'メニュー',
+      size: 'large',
+      targetingEnabled: true,
+      targetingCondition: JSON.stringify({ operator: 'AND', rules: [ownTagRule] }),
+      pages: [{ orderIndex: 0, name: '1', areas: [] }],
+    });
+    expect(rmRes.status).toBe(200);
+    const rmData = ((await rmRes.json()) as { data: { id: string; version: number } }).data;
+    run(
+      `UPDATE rich_menu_groups SET targeting_condition = ? WHERE id = ?`,
+      JSON.stringify({ operator: 'AND', rules: [archivedMarkRule] }),
+      rmData.id,
+    );
+    expect(
+      (
+        await api(`/api/rich-menu-groups/${rmData.id}`, 'PATCH', {
+          expectedVersion: rmData.version,
+          name: '保管マーク維持編集',
+          targetingCondition: JSON.stringify({ operator: 'AND', rules: [archivedMarkRule, ownTagRule] }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(`/api/rich-menu-groups/${rmData.id}`, 'PATCH', {
+          expectedVersion: rmData.version + 1,
+          targetingCondition: JSON.stringify({ operator: 'AND', rules: [archivedMarkRule, archivedFormRule] }),
+        })
+      ).status,
+    ).toBe(422);
+
+    // 保存検索: 既存に入った form-archived を残して tag-1 を足す PATCH は 200、mark-archived の新規追加は 422
+    const ssCreate = await api('/api/saved-searches?format=segment_v1&lineAccountId=acc-1', 'POST', {
+      name: '検索保管テスト',
+      conditions: { version: 1, condition: { operator: 'AND', rules: [ownTagRule] } },
+    });
+    expect(ssCreate.status).toBe(201);
+    const ssId = ((await ssCreate.json()) as { data: { id: string } }).data.id;
+    run(
+      `UPDATE saved_searches SET conditions_json = ? WHERE id = ?`,
+      JSON.stringify({ version: 1, condition: { operator: 'AND', rules: [archivedFormRule] } }),
+      ssId,
+    );
+    expect(
+      (
+        await api(`/api/saved-searches/${ssId}?format=segment_v1&lineAccountId=acc-1`, 'PATCH', {
+          expectedRevision: 1,
+          conditions: { version: 1, condition: { operator: 'AND', rules: [archivedFormRule, ownTagRule] } },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(`/api/saved-searches/${ssId}?format=segment_v1&lineAccountId=acc-1`, 'PATCH', {
+          expectedRevision: 2,
+          conditions: { version: 1, condition: { operator: 'AND', rules: [archivedFormRule, archivedMarkRule] } },
+        })
+      ).status,
+    ).toBe(422);
+  });
+
+  it('シナリオ複製と、店どうしのひな型配布（店1→店2のリマインダ配布＋編集）で正当な条件が断られない', async () => {
+    // 1. シナリオ複製の再現（duplicateScenario と同じ API 手順）
+    const createdCopy = await api('/api/scenarios', 'POST', {
+      name: '店1シナリオ（コピー）',
+      triggerType: 'tag_added',
+      triggerTagId: 'tag-1',
+      lineAccountId: 'acc-1',
+      isActive: false,
+      deliveryMode: 'relative',
+      allowConcurrent: true,
+    });
+    expect(createdCopy.status).toBe(201);
+    const copyId = ((await createdCopy.json()) as { data: { id: string } }).data.id;
+
+    expect(
+      (
+        await api(`/api/scenarios/${copyId}`, 'PUT', {
+          audienceCondition: {
+            operator: 'AND',
+            rules: [
+              { type: 'tag_exists', value: 'tag-1' },
+              { type: 'member_tier', value: 'tier-1' },
+            ],
+          },
+          onCompleteMode: 'pause',
+        })
+      ).status,
+    ).toBe(200);
+
+    const copiedStep = await api(`/api/scenarios/${copyId}/steps`, 'POST', {
+      stepOrder: 0,
+      delayMinutes: 5,
+      messageType: 'text',
+      messageContent: '複製1通目',
+      conditionType: 'tag_not_exists',
+      conditionValue: 'tag-shared',
+      targetCondition: {
+        operator: 'AND',
+        rules: [{ type: 'form_answered', value: 'form-1' }],
+      },
+    });
+    expect(copiedStep.status).toBe(201);
+
+    const copiedAction = await api(`/api/scenarios/${copyId}/actions`, 'POST', {
+      hook: 'scenario_completed',
+      actionType: 'tag',
+      config: { op: 'add', tagIds: ['tag-1'] },
+      condition: {
+        operator: 'AND',
+        rules: [{ type: 'support_mark', value: { markIds: ['mark-1'], exclude: false } }],
+      },
+    });
+    expect(copiedAction.status).toBe(200);
+
+    const pubCopy = await api(`/api/scenarios/${copyId}/publish`, 'POST', {}, { 'Idempotency-Key': 'dup-scn-pub-1' });
+    expect(pubCopy.status).toBe(200);
+
+    // 2. 店どうしのひな型配布の再現（店1の項目名をもとにしたリマインダひな型を店2へ配布）
+    run(
+      `INSERT INTO tags (id, name, color, line_account_id, normalized_name)
+       VALUES ('tag-vip-1', 'VIP会員', '#00aa00', 'acc-1', 'vip会員'),
+              ('tag-vip-2', 'VIP会員', '#00aa00', 'acc-2', 'vip会員')`,
+    );
+    run(
+      `INSERT INTO forms (id, name, status, archived_at)
+       VALUES ('form-common-name-1', '来店アンケート', 'active', NULL),
+              ('form-common-name-2', '来店アンケート', 'active', NULL)`,
+    );
+    run(
+      `INSERT INTO form_accounts (form_id, line_account_id)
+       VALUES ('form-common-name-1', 'acc-1'),
+              ('form-common-name-2', 'acc-2')`,
+    );
+
+    const reminderTemplateDef = {
+      schemaVersion: 1,
+      settings: {
+        name: 'VIPフォローリマインダ',
+        description: '店間配布の検証',
+        triggerType: 'manual',
+        deliveryMode: 'time',
+        triggerFieldId: null,
+        triggerEventId: null,
+        repeatYearly: false,
+        leapYearPolicy: 'feb28',
+        triggerOffsetMinutes: null,
+        sendAtTime: null,
+        targetTagId: null,
+        targetCondition: {
+          operator: 'AND',
+          rules: [
+            { type: 'tag_exists', value: 'tag-vip-1' },
+            { type: 'form_answered', value: 'form-common-name-1' },
+          ],
+        },
+        stopConditions: {
+          bookingCancelled: true,
+          supportMarkCompleted: false,
+          daysAfterTarget: null,
+          friendBlocked: true,
+        },
+        steps: [
+          {
+            stableStepId: 'step-vip-1',
+            offsetMinutes: 1440,
+            offsetDays: 1,
+            sendAtTime: '10:00',
+            messageType: 'text',
+            messageContent: 'ご来店ありがとうございました',
+            templateId: null,
+            targetCondition: {},
+            action: {},
+          },
+        ],
+      },
+      references: [
+        { sourceId: 'tag-vip-1', kind: 'tag', name: 'VIP会員', accountId: 'acc-1' },
+        { sourceId: 'form-common-name-1', kind: 'form', name: '来店アンケート', accountId: 'acc-1' },
+      ],
+    };
+
+    const saveTplRes = await api('/api/hq/templates', 'POST', {
+      type: 'reminder',
+      name: 'VIPフォローひな型',
+      definition: reminderTemplateDef,
+      requestId: '11111111-1111-4111-8111-111111111111',
+    });
+    expect(saveTplRes.status).toBe(201);
+    const tplId = ((await saveTplRes.json()) as { data: { template: { id: string } } }).data.template.id;
+
+    // 店2（acc-2）への配布前確認と配布実行が両方成功する
+    const preflightTpl = await api(`/api/hq/templates/${tplId}/preflight`, 'POST', { accountIds: ['acc-2'] });
+    expect(preflightTpl.status).toBe(200);
+    const pfData = (
+      (await preflightTpl.json()) as {
+        data: {
+          preflightId: string;
+          stores: Array<{ accountId: string; items: Array<{ sourceId: string; itemKind: string; duplicate: boolean }> }>;
+        };
+      }
+    ).data;
+
+    const distributeRes = await api(`/api/hq/templates/${tplId}/distribute`, 'POST', {
+      preflightId: pfData.preflightId,
+      resolutions: pfData.stores.flatMap((s) =>
+        s.items.map((item) => ({
+          accountId: s.accountId,
+          sourceId: item.sourceId,
+          itemKind: item.itemKind,
+          mode: item.duplicate ? 'overwrite' : 'create',
+        })),
+      ),
+    });
+    expect(distributeRes.status).toBe(200);
+    const distBody = (await distributeRes.json()) as { data: { stores: Array<{ status: string }> } };
+    expect(distBody.data.stores.map((s) => s.status)).toEqual(['succeeded']);
+
+    // 店2に作られたリマインダ下書きの条件が店2自身の ID（tag-vip-2 / form-common-name-2）に張り替わっており、店2での編集保存も通る
+    const distReminder = testDb.raw
+      .prepare(`SELECT id, current_draft_version_id FROM reminders WHERE line_account_id = 'acc-2'`)
+      .get() as { id: string; current_draft_version_id: string };
+    const distVersion = testDb.raw
+      .prepare(`SELECT settings_snapshot, updated_at FROM reminder_versions WHERE id = ?`)
+      .get(distReminder.current_draft_version_id) as { settings_snapshot: string; updated_at: string };
+    const distSettings = JSON.parse(distVersion.settings_snapshot) as {
+      targetCondition: { operator: 'AND'; rules: Array<{ type: string; value: string }> };
+    };
+    expect(distSettings.targetCondition.rules).toEqual([
+      { type: 'tag_exists', value: 'tag-vip-2' },
+      { type: 'form_answered', value: 'form-common-name-2' },
+    ]);
+
+    const audienceOnStore2 = await api(`/api/reminders/${distReminder.id}/audience?account_id=acc-2`, 'POST', {});
+    expect(audienceOnStore2.status).toBe(200);
+
+    const editOnStore2 = await api(`/api/reminders/${distReminder.id}/draft?account_id=acc-2`, 'PUT', {
+      ...JSON.parse(distVersion.settings_snapshot),
+      description: '店2で文面調整',
+      expectedVersionId: distReminder.current_draft_version_id,
+      expectedUpdatedAt: distVersion.updated_at,
+    });
+    expect(editOnStore2.status).toBe(200);
   });
 });

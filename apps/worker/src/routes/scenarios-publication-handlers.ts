@@ -35,7 +35,13 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
           if (!audience) {
             return inputError(c, { success: false, error: 'シナリオの配信対象の条件を読めません。見直してから公開してください。' }, 422, ["audienceCondition"]);
           }
-          const audienceRef = await validateConditionReferences(c.env.DB, scenarioAccountId, audience);
+          const audienceRef = await validateConditionReferences(
+            c.env.DB,
+            scenarioAccountId,
+            audience,
+            undefined,
+            { existingConditions: [audience] },
+          );
           if (!audienceRef.ok) {
             return inputError(
               c,
@@ -54,10 +60,16 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
           if (step.target_condition_json && !target) {
             return inputError(c, { success: false, error: '通の配信対象の条件を読めません。見直してから公開してください。' }, 422, ["targetCondition"]);
           }
-          const stepRef = await validateConditionReferences(c.env.DB, scenarioAccountId, target, {
-            stepConditionType: step.condition_type,
-            stepConditionValue: step.condition_value,
-          });
+          const stepRef = await validateConditionReferences(
+            c.env.DB,
+            scenarioAccountId,
+            target,
+            {
+              stepConditionType: step.condition_type,
+              stepConditionValue: step.condition_value,
+            },
+            { existingConditions: [target] },
+          );
           if (!stepRef.ok) {
             return inputError(
               c,
@@ -76,7 +88,13 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
           if (!actCond) {
             return inputError(c, { success: false, error: 'アクションの実行条件を読めません。見直してから公開してください。' }, 422, ["condition"]);
           }
-          const actRef = await validateConditionReferences(c.env.DB, scenarioAccountId, actCond);
+          const actRef = await validateConditionReferences(
+            c.env.DB,
+            scenarioAccountId,
+            actCond,
+            undefined,
+            { existingConditions: [actCond] },
+          );
           if (!actRef.ok) {
             return inputError(
               c,
@@ -289,10 +307,10 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
     const body = await c.req.json<ActionBody>();
 
     const existing = await c.env.DB.prepare(
-      `SELECT action_type FROM scenario_actions WHERE id = ? AND scenario_id = ?`,
+      `SELECT action_type, condition_json FROM scenario_actions WHERE id = ? AND scenario_id = ?`,
     )
       .bind(actionId, scenarioId)
-      .first<{ action_type: string }>();
+      .first<{ action_type: string; condition_json: string | null }>();
     if (!existing) return c.json({ success: false, error: 'アクションが見つかりません。' }, 404);
 
     const fields: string[] = [];
@@ -348,6 +366,8 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
           c.env.DB,
           scenarioRow.line_account_id,
           JSON.parse(check.json) as SegmentCondition,
+          undefined,
+          { existingConditions: [parseCondition(existing.condition_json)] },
         );
         if (!condRef.ok) {
           return inputError(

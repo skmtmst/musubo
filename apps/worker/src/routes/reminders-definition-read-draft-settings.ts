@@ -6,7 +6,7 @@ import { getReminderById, getReminderSteps, listReminderRegistrants, moveReminde
 import { LEAP_YEAR_POLICIES, REMINDER_NAME_MAX_LENGTH, REMINDER_NAME_TOO_LONG_MESSAGE, resolveReminderSendAt, type SegmentCondition } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { buildPublicSegmentQuery, isEmptySegmentCondition } from '../services/segment-query.js';
-import { findEmptyMemberTierIssue, validateConditionReferences } from '../services/segment-condition-owner.js';
+import { findEmptyMemberTierIssue, validateConditionReferences, type ValidateConditionOptions } from '../services/segment-condition-owner.js';
 import { TRIGGER_TYPES, type TriggerType, DELIVERY_MODES, REMINDER_MESSAGE_TYPES, readTargetCondition } from './reminders-definition-is-reminder-row-scoped-path.js';
 
 export function readDraftSettings(
@@ -168,6 +168,7 @@ export function readDraftSettings(
 export async function validateReminderDraftReferences(
   db: D1Database,
   settings: ReminderDraftSettings,
+  options?: ValidateConditionOptions,
 ): Promise<string | null> {
   if (settings.targetTagId) {
     const tag = await db.prepare(
@@ -189,6 +190,8 @@ export async function validateReminderDraftReferences(
       db,
       settings.lineAccountId,
       settings.targetCondition as SegmentCondition,
+      undefined,
+      options,
     );
     if (!condRef.ok) return condRef.error;
   }

@@ -343,7 +343,16 @@ export const put__api_reminders_id_draft_6 = async (c: Context<Env, "/api/remind
     }
     const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId, parsed.value.lineAccountId, async () => (await getVisibleLineAccountScope(c.env.DB, c.get('staff'))).canSeeUnassigned);
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
-    const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value, {
+      existingConditions: async () => {
+        const current = await getReminderDraftVersion(c.env.DB, c.req.param('id'));
+        if (!current) return [];
+        const currentSettings = parseReminderVersionSettings(current);
+        return currentSettings.lineAccountId === parsed.value.lineAccountId
+          ? [currentSettings.targetCondition as SegmentCondition]
+          : [];
+      },
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     // 画面を開いたときの下書き版を送ってもらい、先に別の保存・公開が
     // 走っていたら 409 で止める。古い画面からの上書き保存を防ぐ。
@@ -388,7 +397,9 @@ export const post__api_reminders_id_validate_7 = async (c: Context<Env, "/api/re
     const draft = await getReminderDraftVersion(c.env.DB, c.req.param('id'));
     if (!draft) return c.json({ success: false, error: '下書きが見つかりません' }, 404);
     const settings = parseReminderVersionSettings(draft);
-    const referenceError = await validateReminderDraftReferences(c.env.DB, settings);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
+      existingConditions: [settings.targetCondition as SegmentCondition],
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     return c.json({ success: true, data: await validateReminderDraft(c.env.DB, settings, draft) });
   } catch (err) {
@@ -422,6 +433,8 @@ export const post__api_reminders_id_audience_8 = async (c: Context<Env, "/api/re
         c.env.DB,
         settings.lineAccountId,
         checked.value as SegmentCondition,
+        undefined,
+        { existingConditions: [settings.targetCondition as SegmentCondition] },
       );
       if (!condRef.ok) {
         return inputError(
@@ -532,7 +545,9 @@ export const post__api_reminders_id_test_send_12 = async (c: Context<Env, "/api/
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [settings.lineAccountId])) {
       return fail(c, 404, 'REMINDER_NOT_FOUND');
     }
-    const referenceError = await validateReminderDraftReferences(c.env.DB, settings);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
+      existingConditions: [settings.targetCondition as SegmentCondition],
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     const result = await testReminderDraft(c.env.DB, draft, settings, requestKey, {
       staffId: c.get('staff')?.id,
@@ -580,7 +595,9 @@ export const post__api_reminders_id_publish_13 = async (c: Context<Env, "/api/re
     const draft = await getReminderDraftVersion(c.env.DB, reminderId);
     if (!draft) return c.json({ success: false, error: '下書きが見つかりません' }, 404);
     const settings = parseReminderVersionSettings(draft);
-    const referenceError = await validateReminderDraftReferences(c.env.DB, settings);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
+      existingConditions: [settings.targetCondition as SegmentCondition],
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     const validation = await validateReminderDraft(c.env.DB, settings, draft);
     if (!validation.valid) {
