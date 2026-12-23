@@ -86,7 +86,7 @@ const SAVED_VIEWS: Array<{ value: string; label: string; filters: FilterKey[]; s
 
 export default function OffersTab() {
   const saveErrors = useSaveFormErrors()
-  const { readonly, narrow, setCount, accountId } = useAffiliateShell()
+  const { readonly, rolePending, narrow, setCount, accountId } = useAffiliateShell()
   const [folderId, setFolderId] = useListUrlValue('folderId', 'all')
   const settlementPeriod = useMemo(() => currentSettlementPeriod(), [])
 
@@ -424,7 +424,8 @@ export default function OffersTab() {
       countOf={(item) => ready ? offers.filter((offer) => offer.folderId === item.id).length : null}
       onDeleted={(id) => { if (folderId === id) chooseFolder('all'); void loadOffers() }} />
   )
-  const folderMove = useFolderMove({ accountId, canEdit: !readonly, items: paged, folders,
+  const folderMove = useFolderMove({ accountId, canEdit: !readonly, pending: rolePending, items: paged, folders,
+    resetKey: [folderId, query, filters.join(','), folder, sort, pageSize, currentPage].join('|'),
     move: async (offer, targetId) => { const result = await api.affiliateOffers.update(offer.id, { folderId: targetId }); if (!result.success) throw new Error('案件をフォルダへ移せませんでした') },
     onChanged: async () => { await loadOffers(); await reloadFolders() },
   })

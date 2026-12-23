@@ -236,6 +236,46 @@ describe('V8 回答フォーム一覧', () => {
     expect(screen.queryByRole('button', { name: /フォルダを追加/ })).toBeNull()
   })
 
+  it('まとめての受付を止める・アーカイブ・削除はオーナーか管理者だけ。編集できる staff には灰色で出し、フォルダへ移すは押せる', async () => {
+    role.value = verifiedStaffRole('staff', ['/form-submissions'])
+    await mount()
+    await act(async () => { (document.querySelector('input[aria-label="来店アンケートを選ぶ"]') as HTMLInputElement).click() })
+    const bar = document.querySelector('[aria-label="選択中のまとめ操作"]') as HTMLElement
+    const button = (label: string) => [...bar.querySelectorAll('button')].find(item => item.textContent === label) as HTMLButtonElement
+    for (const label of ['受付を止める', 'アーカイブ', '削除']) {
+      expect(button(label).getAttribute('aria-disabled')).toBe('true')
+      await act(async () => { button(label).click() })
+    }
+    expect(document.body.textContent).not.toMatch(/選んだ 1件のうち/)
+    expect(button('フォルダへ移す').getAttribute('aria-disabled')).not.toBe('true')
+    await act(async () => { button('フォルダへ移す').click() })
+    expect(document.body.textContent).toContain('選んだ 1件のうち、1件をフォルダへ移す。')
+  })
+
+  it('まとめて止める時に店の一部を扱えず 404 が返ったら、消えたとだけ言わず両方の理由を出す（独立レビュー R9）', async () => {
+    const { ApiError } = await import('@/lib/api')
+    deleteImpact.mockRejectedValue(new ApiError(404, 'Not found'))
+    await mount()
+    await act(async () => { (document.querySelector('input[aria-label="来店アンケートを選ぶ"]') as HTMLInputElement).click() })
+    const bar = document.querySelector('[aria-label="選択中のまとめ操作"]') as HTMLElement
+    await act(async () => { ([...bar.querySelectorAll('button')].find(item => item.textContent === '受付を止める') as HTMLButtonElement).click() })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '1件を受付を止める' })) })
+    await flush()
+    expect(document.body.textContent).toContain('すでにないか、このフォームを使う店の一部を操作できません')
+  })
+
+  it('検索語を変えたら、選んでいたフォームの選択を外す', async () => {
+    await mount()
+    const box = () => document.querySelector('input[aria-label="来店アンケートを選ぶ"]') as HTMLInputElement
+    await act(async () => { box().click() })
+    expect(document.querySelector('[aria-label="選択中のまとめ操作"]')).not.toBeNull()
+    await act(async () => { fireEvent.change(host.querySelector('input[aria-label="フォーム名・質問文で探す"]') as HTMLInputElement, { target: { value: '来店' } }) })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
+    await flush()
+    expect(box()?.checked ?? false).toBe(false)
+    expect(document.body.textContent).not.toMatch(/[1-9][0-9]*件を選択中/)
+  })
+
   it('管理できる人には帯を出さず、「フォルダを追加」を押せる', async () => {
     await mount()
     expect(screen.queryByText('閲覧のみで見ています。変える操作はオーナーか管理者に頼んでください。')).toBeNull()

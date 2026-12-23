@@ -1,5 +1,6 @@
 'use client'
 
+import { useStaffRole } from '@/lib/staff-role'
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
@@ -149,6 +150,7 @@ const PRESETS: Array<{ value: string; label: string }> = [
 export default function RewardsTab() {
   const saveErrors = useSaveFormErrors()
   const { readonly: roleReadonly, narrow, setCount, balanceSource } = useMileageShell()
+  const leadRole = useStaffRole()
   const readonly = roleReadonly || balanceSource === 'ec'
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const accountId = selectedAccountId
@@ -601,7 +603,8 @@ export default function RewardsTab() {
       countOf={(item) => status === 'ready' ? rewards.filter((reward) => reward.folderId === item.id).length : null}
       onDeleted={(id) => { if (folderId === id) chooseFolder('all'); void load() }} />
   )
-  const folderMove = useFolderMove({ accountId, canEdit: !readonly, items: visible, folders,
+  const folderMove = useFolderMove({ accountId, canEdit: !readonly, pending: leadRole === null, items: visible, folders,
+    resetKey: [search, folder, folderId, publishedOnly, draftOnly, preset, pageSize, page].join('|'),
     move: async (reward, targetId) => {
       if (!accountId) throw new Error('アカウントを選んでください')
       const result = await api.mileage.moveRewardToFolder(reward.id, accountId, targetId)

@@ -322,6 +322,16 @@ it('WEB160: 主シナリオと別の開始処理を両方要約する',()=>{
  expect(actionLine(target)).toContain('別シナリオ')
 });
 
+it('初回・再来の種類を切り替えたら、同じ行が出ても選択を外す（独立レビュー R4）', async () => {
+  await render()
+  const box = () => host.querySelector<HTMLInputElement>('input[aria-label="店頭QRの初回案内を選ぶ"]')!
+  await act(async () => { box().click() })
+  expect(box().checked).toBe(true)
+  navigation.query = 'kind=returning'
+  await render()
+  expect(box().checked).toBe(false)
+})
+
 it('WEB158: 表にはページ内の番号でなく保存済み優先順位を出す',async()=>{
  items[0].priority=21
  try { await render()

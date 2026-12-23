@@ -255,12 +255,19 @@ describe('V8 テンプレートの一覧', () => {
   })
 
   // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
-  it('サーバの役割が staff なら閲覧のみの帯が出て、選ぶ枠と作るボタンは出さない', async () => {
+  it('サーバの役割が staff なら閲覧のみの帯が出て、選ぶ枠は灰色・作るボタンは押せない', async () => {
     role.value = verifiedStaffRole('staff')
     await renderList()
     expect(screen.getByText(PERMISSION_LOCK_SUMMARY.feature)).toBeTruthy()
     expect(screen.getByRole('button', { name: '種類を選んで作る' }).getAttribute('aria-disabled')).toBe('true')
-    expect(screen.queryAllByRole('checkbox', { name: /を選択$/ })).toHaveLength(0)
+    const boxes = screen.queryAllByRole('checkbox', { name: /を選択$/ }) as HTMLInputElement[]
+    expect(boxes.length).toBeGreaterThan(0)
+    for (const box of boxes) {
+      expect(box.closest('[data-disabled="true"]')).toBeTruthy()
+      fireEvent.click(box)
+      expect(box.checked).toBe(false)
+    }
+    expect(screen.queryByRole('button', { name: 'まとめて削除' })).toBeNull()
   })
 
   it('オーナーには閲覧のみの帯を出さない', async () => {

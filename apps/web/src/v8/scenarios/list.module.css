@@ -44,8 +44,6 @@
   min-width: 0;
 }
 
-.colSelect { width: var(--tpl-scn-col-select); }
-.colGrip { width: var(--tpl-scn-col-grip); }
 .colName { width: auto; }
 .colCount { width: calc(var(--tpl-scn-col-count) + var(--space-32) * 2 + var(--space-20)); }
 .colState { width: var(--tpl-scn-col-state); }
@@ -62,15 +60,6 @@
 
 .rowClick td {
   transition: background-color var(--motion-fast) var(--motion-ease-out);
-}
-
-.selectCell {
-  text-align: center;
-}
-
-.gripCell {
-  color: var(--color-hairline);
-  text-align: center;
 }
 
 .headCell {

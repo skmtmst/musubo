@@ -38,7 +38,6 @@
 /* 表：列の幅＝中身＋欄の間16（端の列は端の24も）。 */
 .tableWrap { min-width: 0; }
 .tableWrap table { table-layout: fixed; }
-.colOrder { width: var(--tpl-rml-col-order); }
 .colThumb { width: var(--tpl-rml-col-thumb); }
 .colAudience { width: var(--tpl-rml-col-audience); }
 .colState { width: var(--tpl-rml-col-state); }
@@ -48,10 +47,6 @@
 .row { cursor: pointer; }
 .row > td { height: var(--tpl-rml-row-h); padding-block: 0; vertical-align: middle; }
 
-.orderInner { display: inline-flex; align-items: center; gap: var(--tpl-rml-order-gap); }
-/* つまみが押せない（閲覧のみ・絞り込み中）ときも番号の位置を変えない。 */
-.orderInner > :first-child { min-width: var(--tpl-rml-grip-w); }
-.orderCell { color: var(--color-hairline); }
 .orderNumber {
   color: var(--color-ink-secondary);
   font-size: var(--text-micro);
@@ -214,4 +209,3 @@
 /* 閲覧のみ：作るボタンを隠したあとも、その高さだけ空けてフォルダの列の並びを保つ。 */
 .viewerCreateSpace { display: block; height: var(--tpl-viewer-create-space-h); }
 /* 閲覧のみ：つまみと同じ大きさの見えない印で、順番の数字の位置を保つ。 */
-.gripSpace { display: inline-flex; padding: var(--tpl-compact-gap); visibility: hidden; }

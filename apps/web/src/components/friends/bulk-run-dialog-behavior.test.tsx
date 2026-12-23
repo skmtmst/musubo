@@ -22,6 +22,8 @@ vi.mock('@/components/shared/combobox', () => ({
     </select>
   ),
 }))
+const toasts = vi.hoisted(() => ({ notify: vi.fn() }))
+vi.mock('@/components/shared/toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/components/shared/toast')>()), notifyToast: toasts.notify }))
 vi.mock('@/components/shared/date-time-field', () => ({ default: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
   <input aria-label="予定日時" value={value} onChange={(event) => onChange(event.target.value)} />
 ) }))
@@ -172,6 +174,19 @@ describe('一括操作の小窓の確認と実行', () => {
     expect(calls.reminders).toHaveBeenLastCalledWith({ accountId: 'account-b' })
     expect(calls.preview).not.toHaveBeenCalled()
     expect(calls.create).not.toHaveBeenCalled()
+  })
+  it('受け付けの返事を待つ間に店を切り替えても、受け付けたことを知らせて一覧を読み直す（独立レビュー R6）', async () => {
+    const done = vi.fn()
+    let accept!: (value: unknown) => void
+    calls.create.mockImplementationOnce(() => new Promise(resolve => { accept = resolve }))
+    await act(async () => root.render(<BulkRunDialog open friendIds={['a', 'b']} selectedFriends={[]} tags={[{ id: 'vip', name: 'VIP', lineAccountId: 'account-a', manualAssignmentAllowed: true, status: 'active' }]} accountId="account-a" onClose={closed} onDone={done} />))
+    await preview()
+    await press('1人に実行する')
+    await act(async () => root.render(<BulkRunDialog open friendIds={['a', 'b']} selectedFriends={[]} tags={[]} accountId="account-b" onClose={closed} onDone={done} />))
+    await act(async () => { accept({ success: true, data: { id: 'run-1' } }) })
+    expect(toasts.notify).toHaveBeenCalledWith('一括操作は受け付けました。切り替える前の店で進みます。一覧を読み直します。', { tone: 'info' })
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(calls.get).not.toHaveBeenCalled()
   })
   it('対応マークが無効なアカウントでは入口も候補取得も出さない', async () => {
     await act(async () => root.render(<BulkRunDialog open friendIds={['a', 'b']} selectedFriends={[]} tags={[]} accountId="account-a" supportMarksEnabled={false} onClose={closed} onDone={() => {}} />))

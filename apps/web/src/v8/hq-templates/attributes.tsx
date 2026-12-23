@@ -211,7 +211,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   const band = <KpiBand data-design="KPIs" className={listStyles.kpis}>{kpis.map((kpi) => <KpiCard key={kpi.title} presentation="band" title={kpi.title} icon={<kpi.icon size={16} />} value={kpi.value} unit={kpi.value == null ? '' : kpi.unit} detail={kpi.detail} />)}</KpiBand>
   const hostBase: Omit<AttributeListHost<FriendField>, 'items'> = {
     status, busy, error, reload: () => { void load(); void loadFolders() }, onCreate: () => { if (!busy && canEdit) { setEditor('new'); setRestored(null); setError('') } },
-    onEdit: (id) => open(id), onRemove: (id) => setDeleting(entries.find((entry) => entry.row.id === id) ?? null), onDistribute: (id) => open(id, true), onOrder: order, kpis: null,
+    onEdit: (id) => open(id), onRemove: (id) => setDeleting(entries.find((entry) => entry.row.id === id) ?? null), bulkRemove: canEdit ? async (id) => { const entry = entries.find((row) => row.row.id === id); if (!entry) throw new Error('一覧を読み直してください'); await api.remove(entry.row.id, entry.row.revision) } : undefined, onDistribute: (id) => open(id, true), onOrder: order, kpis: null,
     folders: folderRows, foldersFailed, onAddFolder: () => { setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setFolderError(''); setFolderDialog('new') },
     onEditFolder: (id) => { const folder = folders.find((row) => row.id === id); if (folder) { setFolderName(folder.name); setFolderColor((folder.color ?? null)); setFolderError(''); setFolderDialog(folder) } },
     onRemoveFolder: (id) => { const folder = folders.find((row) => row.id === id) ?? null; folderDeleteTicket.current = folder ? {} : null; setDeletingFolder(folder) },
