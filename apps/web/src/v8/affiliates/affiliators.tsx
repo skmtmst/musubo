@@ -60,7 +60,7 @@ import {
 import { AffiliateArchiveDialog } from './dialogs'
 import { AffiliateResumeDialog, followReferralSend, isUnknownReferralOutcome } from './referral-change'
 import { beginReferralRead, getReferralMark, settleReferralMarks, startReferralSend, useReferralMarks } from './referral-marks'
-import { UnconfirmedBulkActions, UnconfirmedBulkNote, acknowledgeUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
+import { CheckListSentence, UnconfirmedBulkActions, UnconfirmedBulkNote, acknowledgeUnconfirmed, rememberUnconfirmed, settleUnconfirmed, useUnconfirmedBulk } from './unconfirmed-bulk'
 import {
   AffiliateBulkStopDialog,
   BULK_STOP_REQUEST_TIMEOUT_MS,
@@ -70,6 +70,7 @@ import {
   unconfirmedStopReason,
   formatBulkFailureSummary,
   formatBulkInterruptedToast,
+  formatBulkStoppedDetail,
   formatBulkStoppedSummary,
   hasAffiliatePendingConversions,
   isRetryableBulkStopFailure,
@@ -1107,11 +1108,12 @@ export default function AffiliatorsTab() {
   const earlierStops = bulkSession ? [] : heldStops.filter((item) => !closedBulkOutcome?.unknown.some((entry) => entry.id === item.id))
   const bulkStoppedWarn =
     closedBulkOutcome && (closedBulkOutcome.unknown.length > 0 || closedBulkOutcome.notSent.length > 0)
-      ? formatBulkStoppedSummary(closedBulkOutcome)
+      ? formatBulkStoppedDetail(closedBulkOutcome)
       : undefined
   const bulkStoppedWarnNode = bulkStoppedWarn ? (
     <>
       {bulkStoppedWarn}
+      <CheckListSentence />
       <UnconfirmedBulkActions
         onReload={rereadList}
         onAcknowledge={closedBulkOutcome && closedBulkOutcome.unknown.length > 0 ? () => {
@@ -1139,7 +1141,7 @@ export default function AffiliatorsTab() {
   const earlierStopsNode = earlierStops.length > 0 ? (
     <UnconfirmedBulkNote
       items={earlierStops}
-      subject="前の操作で、止まったか確認できない紹介者"
+      subject="前の操作で止まったか確認できない紹介者"
       unit="人"
       onReload={rereadList}
       onAcknowledge={() => acknowledgeUnconfirmed('stop', accountId, earlierStops.map((item) => item.id))}

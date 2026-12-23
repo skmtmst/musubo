@@ -369,10 +369,10 @@ it('通信失敗・時間切れ・5xxでは「できませんでした」や「�
   const dialog = confirmDialogOrNull()!
   const alertText = within(dialog).getByRole('alert').textContent ?? ''
   expect(alertText).toContain('結果を確認できない')
-  expect(alertText).toContain('済み 0 件')
-  expect(alertText).toContain('失敗 0 件')
+  expect(alertText).not.toContain('済み 0 件')
+  expect(alertText).not.toContain('失敗 0 件')
   expect(alertText).toContain('結果を確認できない 2 件')
-  expect(alertText).toContain('していない 0 件')
+  expect(alertText).not.toContain('していない 0 件')
   expect(alertText).toContain('お客様A1（ORD-101）')
   expect(alertText).toContain('お客様A2（ORD-102）')
   expect(alertText).toContain('一覧を読み直')
@@ -383,10 +383,10 @@ it('通信失敗・時間切れ・5xxでは「できませんでした」や「�
   fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
   const result = await screen.findByRole('status', { name: 'まとめて処理の結果' })
   const resultText = result.textContent ?? ''
-  expect(resultText).toContain('済み 0 件')
-  expect(resultText).toContain('失敗 0 件')
+  expect(resultText).not.toContain('済み 0 件')
+  expect(resultText).not.toContain('失敗 0 件')
   expect(resultText).toContain('結果を確認できない 2 件')
-  expect(resultText).toContain('していない 0 件')
+  expect(resultText).not.toContain('していない 0 件')
   expect(resultText).toContain('結果を確認できない：お客様A1（ORD-101）')
   expect(resultText).toContain('結果を確認できない：お客様A2（ORD-102）')
   expect(resultText).not.toContain('できませんでした')
@@ -507,7 +507,7 @@ it('分割送信の途中で店を切り替えたら次の束を送らずに止�
   const toastText = String(toastSpy.mock.calls[0]?.[0] ?? '')
   expect(toastText).toContain('済み 99 件')
   expect(toastText).toContain('失敗 1 件')
-  expect(toastText).toContain('結果を確認できない 0 件')
+  expect(toastText).not.toContain('結果を確認できない 0 件')
   expect(toastText).toContain('していない 2 件')
 })
 
@@ -845,7 +845,7 @@ it('確認窓を開いている間にすでに承認済みへ変わった成果�
   )
 })
 
-const heldNote = /前の操作で、承認・却下できたか確認できない成果が 1 件残っています：お客様A/
+const heldNote = /前の操作で結果を確認できない成果 1 件：お客様A/
 
 async function leaveAUnknown() {
   state.shopAItems = [state.item('a'), { ...state.item('a'), eventId: 'ev-c1', friendName: 'お客様C' }]
@@ -890,5 +890,58 @@ it('承認できたか確認できない成果の知らせは店ごとに残り�
   view.rerender(<ApprovalsTab />)
   expect(await screen.findByText(heldNote)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '確かめました' }))
+  expect(screen.queryByText(heldNote)).toBeNull()
+})
+
+async function approveOneUnknown(item = state.item('a')) {
+  state.shopAItems = [item, { ...state.item('a'), eventId: 'ev-c1', friendName: 'お客様C' }]
+  state.approveOne.mockRejectedValueOnce(new ApiError(503, 'Service Unavailable'))
+  const view = render(<ApprovalsTab />)
+  const row = (await screen.findByRole('button', { name: 'お客様Aの成果の操作' })).closest('tr')!
+  await act(async () => { fireEvent.click(within(row).getByRole('button', { name: '認める' })) })
+  await screen.findByText(/お客様A の成果は、結果を確認できません。一覧を読み直しましたので/)
+  return view
+}
+async function approveC() {
+  const row = screen.getByRole('button', { name: 'お客様Cの成果の操作' }).closest('tr')!
+  await act(async () => { fireEvent.click(within(row).getByRole('button', { name: '認める' })) })
+}
+
+it('1件ずつの「認める」で確認できない成果の知らせも、次の1件を認めても店を替えて戻っても残り、一覧で承認済みと分かると消える', async () => {
+  const view = await approveOneUnknown()
+  expect(screen.queryByText(heldNote)).toBeNull()
+  await approveC()
+  expect(await screen.findByText(heldNote)).toBeTruthy()
+  state.account = 'shop-b'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByRole('button', { name: 'お客様Bの成果の操作' })
+  expect(screen.queryByText(heldNote)).toBeNull()
+  state.account = 'shop-a'
+  view.rerender(<ApprovalsTab />)
+  expect(await screen.findByText(heldNote)).toBeTruthy()
+  state.shopAItems = state.shopAItems.map((entry) => ({ ...entry, approvalStatus: 'approved' as never }))
+  fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
+  await waitFor(() => expect(screen.queryByText(heldNote)).toBeNull())
+})
+
+it('1件ずつの「認める」の知らせは［確かめました］で消え、次の操作の後にも出ない', async () => {
+  await approveOneUnknown()
+  fireEvent.click(screen.getByRole('button', { name: '確かめました' }))
+  expect(screen.queryByText(/結果を確認できません/)).toBeNull()
+  await approveC()
+  expect(screen.queryByText(heldNote)).toBeNull()
+})
+
+it('1件ずつの「認める」が届いていた時は、次の操作の後に知らせを残さない', async () => {
+  state.approveOne.mockImplementationOnce(async () => {
+    state.shopAItems = state.shopAItems.map((entry) => (entry.eventId === 'ev-a1' ? { ...entry, approvalStatus: 'approved' as never } : entry))
+    throw new ApiError(503, 'Service Unavailable')
+  })
+  state.shopAItems = [state.item('a'), { ...state.item('a'), eventId: 'ev-c1', friendName: 'お客様C' }]
+  render(<ApprovalsTab />)
+  const row = (await screen.findByRole('button', { name: 'お客様Aの成果の操作' })).closest('tr')!
+  await act(async () => { fireEvent.click(within(row).getByRole('button', { name: '認める' })) })
+  await screen.findByText(/結果を確認できません。一覧を読み直しましたので/)
+  await approveC()
   expect(screen.queryByText(heldNote)).toBeNull()
 })

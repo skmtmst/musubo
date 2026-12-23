@@ -7,6 +7,7 @@ import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { setCsrfToken } from '@/lib/api/transport/session'
 import ApprovalsTab from './approvals'
 import AffiliateDrawer from './drawer'
+import { resetUnconfirmedBulk } from './unconfirmed-bulk'
 import type { AffiliateListRow } from './display'
 
 vi.mock('next/navigation', () => ({
@@ -43,7 +44,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const release of server.held) release(json({ success: true, data: [] }))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  cleanup(); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear()
+  cleanup(); resetUnconfirmedBulk(); vi.unstubAllGlobals(); clearApiReadCache(); localStorage.clear()
 })
 
 it.each([
@@ -78,4 +79,21 @@ it('引き出しで認めた結果が分からない後も、承認待ちを新�
   fireEvent.click(button)
   await waitFor(() => expect(server.pendingReads).toBe(reads + 1))
   await waitFor(() => expect(screen.queryByRole('button', { name: /認める/ })).toBeNull())
+  await waitFor(() => expect(screen.queryByText(/前の操作で結果を確認できない成果/)).toBeNull())
+})
+
+it('引き出しで認めた結果が分からず承認待ちのままなら、その人の引き出しにだけ知らせを残す', async () => {
+  const person = (id: string) => ({ id, name: '紹介者', code: 'c1', commissionRate: 10, isActive: true, createdAt: '2026-08-01T00:00:00Z', friendId: null }) as unknown as AffiliateListRow
+  const drawer = (id: string) => <AffiliateDrawer key={id} affiliate={person(id)} accountId="a" readonly={false} startInEdit={false} linkBaseUrl="https://example.invalid" onClose={() => {}} onChanged={() => {}} onStopRequest={() => {}} />
+  const view = render(drawer('af-1'))
+  server.send = async () => json({ success: false }, 503)
+  fireEvent.click(await screen.findByRole('button', { name: /認める/ }))
+  await screen.findByText(/前の操作で結果を確認できない成果 1 件：お客様/)
+  view.rerender(drawer('af-2'))
+  await screen.findByText(/待っている成果はありません/)
+  expect(screen.queryByText(/前の操作で結果を確認できない成果/)).toBeNull()
+  view.rerender(drawer('af-1'))
+  await screen.findByText(/前の操作で結果を確認できない成果 1 件：お客様/)
+  fireEvent.click(screen.getByRole('button', { name: '確かめました' }))
+  expect(screen.queryByText(/前の操作で結果を確認できない成果/)).toBeNull()
 })

@@ -489,8 +489,8 @@ describe('紹介者のまとめて紹介を止める', () => {
     fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
     await flush()
     expect(document.body.textContent).toContain('済み 2 人')
-    expect(document.body.textContent).toContain('止まったか確認できない 0 人')
-    expect(document.body.textContent).not.toContain('止まったか確認できない紹介者：鈴木紹介')
+    expect(document.body.textContent).not.toContain('止まったか確認できない 0 人')
+    expect(document.body.textContent).not.toContain('止まったか確認できない')
   })
 
   it('1人だけの503でサーバー側では停止済みだった場合、一覧の再読込で「止めた」と確認して失敗や不明の帯を残さない', async () => {
@@ -663,8 +663,8 @@ describe('紹介者のまとめて紹介を止める', () => {
     const toastText = String(toastSpy.mock.calls[0]?.[0] ?? '')
     expect(toastText).toContain('「本店」')
     expect(toastText).toContain('済み 1 人')
-    expect(toastText).toContain('止められなかった 0 人')
-    expect(toastText).toContain('止まったか確認できない 0 人')
+    expect(toastText).not.toContain('止められなかった 0 人')
+    expect(toastText).not.toContain('止まったか確認できない 0 人')
     expect(toastText).toContain('していない 1 人')
     expect(toastText).not.toContain('一覧を読み直します')
   })
@@ -751,7 +751,7 @@ describe('紹介者のまとめて紹介を止める', () => {
     expect(document.body.textContent).not.toContain('佐藤紹介')
     const toastText = String(toastSpy.mock.calls[0]?.[0] ?? '')
     expect(toastText).toContain('「本店」')
-    expect(toastText).toContain('済み 0 人')
+    expect(toastText).not.toContain('済み 0 人')
     expect(toastText).toContain('止められなかった 1 人')
     expect(toastText).toContain('田中紹介')
     expect(toastText).toContain('この紹介者を止める権限がありません')
@@ -1186,7 +1186,7 @@ describe('紹介者のまとめて紹介を止める', () => {
 })
 
 describe('前のまとめて停止で、止まったか確認できない人の知らせ', () => {
-  const heldNote = /前の操作で、止まったか確認できない紹介者が 1 人残っています：田中紹介（tanaka）/
+  const heldNote = /前の操作で止まったか確認できない紹介者 1 人：田中紹介（tanaka）/
   async function stop(name: string) {
     fireEvent.click(screen.getByRole('checkbox', { name: `${name}を選ぶ` }))
     fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))

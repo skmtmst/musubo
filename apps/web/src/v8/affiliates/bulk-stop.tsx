@@ -9,6 +9,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { DetailContent, DetailFields, DetailSection } from '@/components/shared/detail-content'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { formatNumber } from '@/lib/format'
+import { bulkBreakdown } from './bulk-breakdown'
 import type { AffiliateListRow } from './display'
 
 export const BULK_STOP_REQUEST_TIMEOUT_MS = 15_000
@@ -55,43 +56,32 @@ export function formatBulkPeopleNames(people: readonly BulkStopTarget[], limit =
   return rest > 0 ? `${head} ほか ${formatNumber(rest)} 人` : head
 }
 
+function formatFailureReasons(failures: readonly BulkStopFailure[]): string {
+  const rest = failures.length - NAME_PREVIEW_LIMIT
+  return `${failures.slice(0, NAME_PREVIEW_LIMIT).map((item) => `${item.name}（${item.reason}）`).join('、')}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ''}`
+}
+
 export function formatBulkFailureSummary(
   failures: readonly BulkStopFailure[],
   alreadyStopped: readonly BulkStopTarget[] = [],
 ): string {
-  const details = failures
-    .slice(0, NAME_PREVIEW_LIMIT)
-    .map((item) => `${item.name}（${item.reason}）`)
-    .join('、')
-  const rest = failures.length - NAME_PREVIEW_LIMIT
-  const suffix = rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ''
   const alreadyPart =
     alreadyStopped.length > 0 ? `（ほか ${formatNumber(alreadyStopped.length)} 人はすでに止まっていました）` : ''
-  return `紹介を止められなかった人がいます（${formatNumber(failures.length)} 人）${alreadyPart}：${details}${suffix}`
+  return `紹介を止められなかった人がいます（${formatNumber(failures.length)} 人）${alreadyPart}：${formatFailureReasons(failures)}`
+}
+
+/** 残った人の人数と名前を先に、済んだ人数を後に出す。0 人の項目は出さない。 */
+export function formatBulkStoppedDetail(outcome: BulkStopOutcome): string {
+  const segments: string[] = []
+  if (outcome.unknown.length > 0) segments.push(`${bulkBreakdown([['止まったか確認できない', outcome.unknown.length]], '人')}：${formatBulkTargetsWithCode(outcome.unknown)}。`)
+  if (outcome.failures.length > 0) segments.push(`${bulkBreakdown([['止められなかった', outcome.failures.length]], '人')}：${formatFailureReasons(outcome.failures)}。`)
+  if (outcome.notSent.length > 0) segments.push(`${bulkBreakdown([['していない', outcome.notSent.length]], '人')}：${formatBulkPeopleNames(outcome.notSent)}。`)
+  const finished = bulkBreakdown([['済み', outcome.doneCount], ['すでに止まっていた', outcome.alreadyStopped.length]], '人')
+  return `${outcome.notSent.length > 0 ? 'まとめて停止を途中で止めました。' : ''}${segments.join('')}${finished ? `${finished}。` : ''}`
 }
 
 export function formatBulkStoppedSummary(outcome: BulkStopOutcome): string {
-  const alreadyPart =
-    outcome.alreadyStopped.length > 0 ? `／すでに止まっていた ${formatNumber(outcome.alreadyStopped.length)} 人` : ''
-  const parts = [
-    `途中で紹介のまとめ停止を止めました（済み ${formatNumber(outcome.doneCount)} 人${alreadyPart}／止められなかった ${formatNumber(outcome.failures.length)} 人／止まったか確認できない ${formatNumber(outcome.unknown.length)} 人／していない ${formatNumber(outcome.notSent.length)} 人）。`,
-  ]
-  if (outcome.unknown.length > 0) {
-    parts.push(`止まったか確認できない紹介者：${formatBulkTargetsWithCode(outcome.unknown)}。`)
-  }
-  if (outcome.failures.length > 0) {
-    const failedDetails = outcome.failures
-      .slice(0, NAME_PREVIEW_LIMIT)
-      .map((item) => `${item.name}（${item.reason}）`)
-      .join('、')
-    const rest = outcome.failures.length - NAME_PREVIEW_LIMIT
-    parts.push(`止められなかった紹介者：${failedDetails}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ''}。`)
-  }
-  if (outcome.notSent.length > 0) {
-    parts.push(`していない紹介者：${formatBulkPeopleNames(outcome.notSent)}。`)
-  }
-  parts.push('一覧を読み直して今の状態を確かめてください。')
-  return parts.join('')
+  return `${formatBulkStoppedDetail(outcome)}一覧を読み直して今の状態を確かめてください。`
 }
 
 export function formatBulkInterruptedToast(params: {
@@ -106,22 +96,16 @@ export function formatBulkInterruptedToast(params: {
   const lead = params.accountName
     ? `「${params.accountName}」でのまとめて停止を途中で止めました`
     : 'まとめて停止を途中で止めました'
-  const alreadyPart =
-    params.alreadyStoppedCount > 0 ? `／すでに止まっていた ${formatNumber(params.alreadyStoppedCount)} 人` : ''
-  const parts = [
-    `${lead}（済み ${formatNumber(params.doneCount)} 人${alreadyPart}／止められなかった ${formatNumber(params.failures.length)} 人／止まったか確認できない ${formatNumber(params.unknown.length)} 人／していない ${formatNumber(params.notSentCount)} 人）。`,
-  ]
-  if (params.failures.length > 0) {
-    const failedDetails = params.failures
-      .slice(0, NAME_PREVIEW_LIMIT)
-      .map((item) => `${item.name}（${item.reason}）`)
-      .join('、')
-    const rest = params.failures.length - NAME_PREVIEW_LIMIT
-    parts.push(`止められなかった紹介者：${failedDetails}${rest > 0 ? ` ほか ${formatNumber(rest)} 人` : ''}。`)
-  }
-  if (params.unknown.length > 0) {
-    parts.push(`止まったか確認できない紹介者：${formatBulkTargetsWithCode(params.unknown)}。`)
-  }
+  const counts = bulkBreakdown([
+    ['済み', params.doneCount],
+    ['すでに止まっていた', params.alreadyStoppedCount],
+    ['止められなかった', params.failures.length],
+    ['止まったか確認できない', params.unknown.length],
+    ['していない', params.notSentCount],
+  ], '人')
+  const parts = [`${lead}${counts ? `（${counts}）` : ''}。`]
+  if (params.failures.length > 0) parts.push(`止められなかった紹介者：${formatFailureReasons(params.failures)}。`)
+  if (params.unknown.length > 0) parts.push(`止まったか確認できない紹介者：${formatBulkTargetsWithCode(params.unknown)}。`)
   parts.push(params.sameAccount ? '一覧を読み直します。' : '元のアカウントに戻って今の状態を確かめてください。')
   return parts.join('')
 }

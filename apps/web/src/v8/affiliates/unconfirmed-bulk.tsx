@@ -5,7 +5,7 @@ import Button from '@/components/shared/button'
 import { formatNumber } from '@/lib/format'
 
 /**
- * まとめて操作で結果を確認できない対象の控え。店ごとに持ち、次の操作・店の切り替え・画面の移動では消さない。
+ * 停止・承認の操作で、結果を確認できない対象の控え。店ごとに持ち、次の操作・店の切り替え・画面の移動では消さない。
  * 消えるのは、一覧で状態が変わったと分かった時と、本人が［確かめました］を押した時だけ。
  */
 export type UnconfirmedBulkItem = {
@@ -13,6 +13,8 @@ export type UnconfirmedBulkItem = {
   label: string
   /** 送る前の状態。一覧の状態がこれと違えば、確かめられたとみなす。 */
   before: string
+  /** 引き出しで、その人の対象だけを出すための紹介者 ID。 */
+  affiliateId?: string
 }
 export type UnconfirmedBulkKind = 'stop' | 'approval'
 
@@ -42,6 +44,10 @@ export function settleUnconfirmed(kind: UnconfirmedBulkKind, accountId: string |
   if (next.length !== current.length) write(key, next)
 }
 
+export function heldUnconfirmed(kind: UnconfirmedBulkKind, accountId: string | null): readonly UnconfirmedBulkItem[] {
+  return held.get(keyOf(kind, accountId)) ?? EMPTY
+}
+
 export function acknowledgeUnconfirmed(kind: UnconfirmedBulkKind, accountId: string | null, ids: readonly string[]) {
   const key = keyOf(kind, accountId)
   write(key, (held.get(key) ?? EMPTY).filter((item) => !ids.includes(item.id)))
@@ -64,10 +70,20 @@ export function resetUnconfirmedBulk() {
 
 const LABEL_LIMIT = 5
 
-export function UnconfirmedBulkActions({ onReload, onAcknowledge }: { onReload: () => void; onAcknowledge?: () => void }) {
+/** 知らせの中の1文。入り切らない時は文の頭で折り返し、言葉の途中では割らない。 */
+export function WholeSentence({ children }: { children: string }) {
+  return <span className="inline-block">{children}</span>
+}
+
+export function CheckListSentence() {
+  return <WholeSentence>一覧で今の状態を確かめてください。</WholeSentence>
+}
+
+export function UnconfirmedBulkActions({ onReload, onAcknowledge }: { onReload?: () => void; onAcknowledge?: () => void }) {
+  if (!onReload && !onAcknowledge) return null
   return (
     <span className="ml-2 inline-flex gap-4">
-      <Button type="button" variant="text" size="inline" onClick={onReload}>一覧を読み直す</Button>
+      {onReload ? <Button type="button" variant="text" size="inline" onClick={onReload}>一覧を読み直す</Button> : null}
       {onAcknowledge ? <Button type="button" variant="text" size="inline" onClick={onAcknowledge}>確かめました</Button> : null}
     </span>
   )
@@ -84,7 +100,8 @@ export function UnconfirmedBulkNote({ items, subject, unit, onReload, onAcknowle
   const rest = items.length - LABEL_LIMIT
   return (
     <>
-      {`${subject}が ${formatNumber(items.length)} ${unit}残っています：${items.slice(0, LABEL_LIMIT).map((item) => item.label).join('、')}${rest > 0 ? ` ほか ${formatNumber(rest)} ${unit}` : ''}。一覧で今の状態を確かめてください。`}
+      {`${subject} ${formatNumber(items.length)} ${unit}：${items.slice(0, LABEL_LIMIT).map((item) => item.label).join('、')}${rest > 0 ? ` ほか ${formatNumber(rest)} ${unit}` : ''}。`}
+      <CheckListSentence />
       <UnconfirmedBulkActions onReload={onReload} onAcknowledge={onAcknowledge} />
     </>
   )
