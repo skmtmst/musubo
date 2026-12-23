@@ -176,7 +176,7 @@ for (const entry of ['apps', 'worker'] as const) {
   });
 }
 
-/* フォーム予約の400は、何を直せばよいかを言い、同じ答えのまま取り直すボタンは出さない（12/23 司令塔）。 */
+/* フォーム予約の400は、何を直せばよいかを言い、同じ答えのまま取り直すボタンは出さない。 */
 for (const [title, body, message] of [
   ['電話の形', { success: false, code: 'invalid_customer_details', error: '入力内容を確認してください', message: '電話番号は0から始まる10〜11桁の数字で入れてください。', fields: { customerPhone: '入力内容を確認してください' } }, '電話番号は0から始まる10〜11桁の数字で入れてください。回答を直して、もう一度送ってください。'],
   ['店の必須項目', { success: false, code: 'invalid_reservation_answers', error: '入力内容を確認してください', message: '電話番号を入れてください', fields: { customerPhone: '入力内容を確認してください' } }, '電話番号を入れてください。回答を直して、もう一度送ってください。'],
