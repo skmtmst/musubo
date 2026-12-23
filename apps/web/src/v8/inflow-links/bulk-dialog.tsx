@@ -6,6 +6,7 @@ import type { EntryRoute } from '@line-crm/shared'
 import { formatNumber } from '@/lib/format'
 import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
+import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { isRouteVersionConflict } from './use-route-conflict'
@@ -183,7 +184,7 @@ export default function BulkRoutesDialog({
         </p>
       ) : (
         <div className="space-y-4">
-          {notice ? <p className="text-danger text-sm font-semibold" role="alert">{notice}</p> : null}
+          {notice ? <Notice tone="danger" message={notice} /> : null}
           <div>
             <p className="text-ink text-sm font-semibold">
               対象 {formatNumber(remaining.length)} 件
