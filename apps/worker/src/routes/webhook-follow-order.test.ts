@@ -782,6 +782,16 @@ describe('受信で復元した直後：ブロック中に予定時刻が来て�
   }
   afterEach(() => { vi.useRealTimers(); });
   const cases = [['ブロック中', IN_GAP, 0], ['復元より後', AFTER_RESTORE, 1]] as const;
+  const boundary = [['1分前', -60_000, 0], ['1分後', 60_000, 1]] as const;
+  /** 復元の記録に残った時刻からの差で、予定を本番と同じ書式で置き直す。時計は復元の2分後まで進め、その時刻を返す。 */
+  const moveDue = (sql: string, offset: number, zone: 'Z' | '+09:00'): Date => {
+    const { restored } = item.raw.prepare("SELECT updated_at restored FROM workflow_steps WHERE process_kind='follow_restore'").get() as { restored: number };
+    const due = restored + offset;
+    item.raw.prepare(sql).run(zone === 'Z' ? new Date(due).toISOString() : new Date(due + 9 * 3_600_000).toISOString().replace('Z', zone));
+    const now = new Date(restored + 120_000);
+    vi.setSystemTime(now);
+    return now;
+  };
 
   it.each(cases)('シナリオの次の1通：予定が%sなら、送るのは決まりどおり', async (_when, after, sent) => {
     // 友だち追加で始まったシナリオはブロックで終わるので、別のきっかけのシナリオで確かめる。
@@ -793,6 +803,40 @@ describe('受信で復元した直後：ブロック中に予定時刻が来て�
     await cron();
     expect(line.pushMessage).toHaveBeenCalledTimes(sent);
     expect(item.raw.prepare('SELECT status FROM friend_scenarios').get()).toEqual({ status: 'completed' });
+  });
+  it.each(boundary)('シナリオの次の1通：予定が復元の%sなら、送るのは決まりどおり', async (_when, offset, sent) => {
+    item.raw.exec("UPDATE scenarios SET trigger_type='manual' WHERE id='s'");
+    const enrollment = await enrollFriendInScenario(item.db, (await liff()).id, 's');
+    item.raw.prepare('UPDATE friend_scenarios SET started_at=? WHERE id=?').run(old(), enrollment!.id);
+    await restore();
+    moveDue('UPDATE friend_scenarios SET next_delivery_at=?', offset, '+09:00');
+    await cron();
+    expect(line.pushMessage).toHaveBeenCalledTimes(sent);
+  });
+  it.each(boundary)('予約した1対1の送信：予定が復元の%sなら、送るのは決まりどおり', async (_when, offset, sent) => {
+    const friend = await liff();
+    item.raw.exec("INSERT INTO staff_members(id,name,role,api_key) VALUES('owner-1','owner','owner','fixture-owner')");
+    await createScheduledChatSend(item.db, {
+      id: 'sc', friendId: friend.id, lineAccountId: 'a', staffId: 'owner-1', messageType: 'text', content: '予約した送信', quotedMessageId: null,
+      idempotencyKey: '11111111-2222-4333-8444-555555555555', scheduledAt: new Date(at + IN_GAP).toISOString(), now: old(),
+    });
+    await restore();
+    const now = moveDue('UPDATE scheduled_chat_sends SET scheduled_at=?', offset, 'Z');
+    await processDueScheduledChatSends({ DB: item.db, LINE_CHANNEL_ACCESS_TOKEN: 'ta' }, { now: now.toISOString() });
+    expect(line.pushMessage).toHaveBeenCalledTimes(sent);
+  });
+  it.each(boundary)('リマインダの1通：日本時間で登録した予定が復元の%sなら、送るのは決まりどおり', async (_when, offset, sent) => {
+    const friend = await liff();
+    item.raw.exec(`INSERT INTO reminders(id,name,line_account_id,is_active,trigger_type,delivery_mode) VALUES('rm','通知','a',1,'manual','countdown');
+      INSERT INTO reminder_steps(id,reminder_id,offset_minutes,message_type,message_content) VALUES('rm1','rm',0,'text','お知らせ');`);
+    item.raw.prepare("INSERT INTO friend_reminders(id,friend_id,reminder_id,target_date,status,created_at,updated_at) VALUES('en',?,'rm',?,'active',?,?)")
+      .run(friend.id, old(), old(), old());
+    await restore();
+    const now = moveDue('UPDATE friend_reminders SET target_date=?', offset, '+09:00');
+    const send = vi.fn(async () => ({ data: {}, requestId: 'fixture' }));
+    const client = { pushMessageWithRequestId: send } as never;
+    await processReminderDeliveries(item.db, client, { now, pause: async () => {}, resolveClient: async () => client });
+    expect(send).toHaveBeenCalledTimes(sent);
   });
   it.each(cases)('予約した1対1の送信：予定が%sなら、送るのは決まりどおり', async (_when, after, sent) => {
     const friend = await liff();
