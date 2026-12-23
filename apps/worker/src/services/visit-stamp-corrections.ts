@@ -1,3 +1,4 @@
+import {assertStampCorrectionAllowed,stampCorrectionAllowed} from './visit-stamp-erased-friends.js';
 import {stampPlanJson} from './visit-stamp-plan-codec.js';
 import {stampAwardDefinitions} from './visit-stamp-award-definitions.js';
 import {legacyTransferRestoration,transferredLegacyMember} from './visit-stamp-transfer-adjustments.js';
@@ -11,6 +12,7 @@ export async function reverseMilestoneEntry(db:D1Database,id:string,tenantId:str
  const e=await db.prepare(`SELECT e.* FROM visit_stamp_entries e JOIN visit_stamp_cards c ON c.id=e.card_id WHERE e.id=? AND c.tenant_id=?`).bind(stampId(id),tenantId).first<Source>();
  if(!e)throw new StampError('記録が見つかりません',404);
  if(!['visit','manual','paper','restore','redeem'].includes(e.kind))throw new StampError('この記録は取り消せません',409);
+ await assertStampCorrectionAllowed(db,e);
  if(e.kind!=='redeem'&&await transferredLegacyMember(db,e.card_id,e.friend_id))return null;
  const op=await db.prepare('SELECT id,payload_json FROM visit_stamp_award_operations WHERE source_entry_id=?').bind(id).first<{id:string;payload_json:string}>();
  const redeemed=e.kind==='redeem'?await db.prepare('SELECT id,issued_card_id FROM visit_stamp_redemptions WHERE id=?').bind(e.idempotency_key.slice(7)).first<{id:string;issued_card_id:string|null}>():null;
@@ -22,7 +24,8 @@ export async function reverseMilestoneEntry(db:D1Database,id:string,tenantId:str
  await assertNoStampOperation(db,ctx);
  if(await db.prepare('SELECT 1 FROM visit_stamp_entries WHERE original_id=?').bind(id).first())throw new StampError('すでに取り消しています',409);
  let correctionId:string|undefined;
- const entry=crypto.randomUUID(),statements=[memberGuard(db,ctx,guard?.sql??'1=1',guard?.args??[]),
+ const allowed=stampCorrectionAllowed(e);
+ const entry=crypto.randomUUID(),statements=[memberGuard(db,ctx,`(${guard?.sql??'1=1'}) AND ${allowed.sql}`,[...guard?.args??[],...allowed.args]),
  db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,original_id,visit_key,occurred_at) VALUES(?,?,?,?,'reverse',?,?,?,?,?,?,datetime('now'))`)
  .bind(entry,e.card_id,target?.friendId??e.friend_id,e.line_account_id,-e.delta,actorId,reason.trim(),'reverse:'+id,id,e.visit_key)];
  if(redeemed?.issued_card_id){
@@ -53,7 +56,8 @@ export async function restoreMilestoneEntry(db:D1Database,id:string,guard?:{sql:
  const total=legacy?.difference??(await db.prepare('SELECT COALESCE(SUM(-COALESCE(source_delta,delta)),0) n FROM visit_stamp_issue_allocations WHERE operation_id=? AND COALESCE(source_delta,delta)<0').bind(original!.id).first<{n:number}>())!.n,cards=await stampAwardDefinitions(db,ctx);
  const plan:AwardPlan={memberId:ctx.member.id,cards,at,accountId:target?.accountId??e.line_account_id,receipt:false,legacyTransfer:false,part:0,restoreAt:new Date().toISOString(),...(legacy?{restoreFamilyRootId:legacy.root.id,units:[]}:{restoreSourceOperationId:original!.id,restoreAfterPart:-1,units:[]})};
  const entry=crypto.randomUUID(),operation=crypto.randomUUID(),payload=JSON.stringify({original:id,legacyTransferOperationId:legacy?.root.id??null});
- const statements=[memberGuard(db,ctx,guard?.sql??'1=1',guard?.args??[]),
+ const allowed=stampCorrectionAllowed(e);
+ const statements=[memberGuard(db,ctx,`(${guard?.sql??'1=1'}) AND ${allowed.sql}`,[...guard?.args??[],...allowed.args]),
  db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at) VALUES(?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,?)`).bind(entry,e.card_id,target?.friendId??e.friend_id,e.line_account_id,-e.delta,key,id,e.visit_key,ledgerAt),
  db.prepare(`INSERT INTO visit_stamp_award_operations(id,tenant_id,program_id,holder_key,operation_key,payload_hash,payload_json,source_entry_id,total_delta,allocation_plan_json,original_operation_id,legacy_transfer_operation_id) VALUES(?,?,?,?,?,?,?,?,?,json_set(?,'$.restoreAt',strftime('%Y-%m-%dT%H:%M:%fZ','now')),?,?)`)
  .bind(operation,ctx.member.tenant_id,ctx.member.program_id,ctx.member.holder_key,key,payload,payload,entry,total,stampPlanJson(plan),original?.id??null,legacy?.root.id??original?.legacy_transfer_operation_id??null),

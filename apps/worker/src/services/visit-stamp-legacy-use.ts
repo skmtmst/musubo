@@ -1,3 +1,4 @@
+import {erasedStampFriendMatches} from './visit-stamp-erased-friends.js';
 import type {VisitStampSettings} from '@line-crm/shared';
 import {getStaffById} from '@line-crm/db';
 import {StampError,stampId} from './visit-stamp-rules.js';
@@ -15,7 +16,7 @@ export async function useLegacyStampCorrection(db:D1Database,input:LegacyStampUs
  const card=await rawStampCard(db,input.cardId),source=(await stampLegacyFunds(db,ctx)).find(row=>row.card_id===card.id);if(!source)throw new StampError('終了した旧カードの訂正分が見つかりません',409);
  const request='legacy-correction:'+input.requestId,prior=await db.prepare(`SELECT r.id,r.reward_id,r.status,r.used_by,r.line_account_id,e.reason FROM visit_stamp_redemptions r
  JOIN visit_stamp_entries e ON e.card_id=r.card_id AND e.friend_id=r.friend_id AND e.idempotency_key='redeem:'||r.id
- WHERE r.card_id=? AND (r.friend_id=? OR r.friend_id IN(SELECT value FROM json_each(?))) AND r.request_id=?`).bind(card.id,source.friend_id,source.erased_friend_ids_json,request).first<{id:string;reward_id:string;status:string;used_by:string;line_account_id:string;reason:string}>();
+ WHERE r.card_id=? AND (r.friend_id=? OR ${erasedStampFriendMatches('?','r.friend_id','r.card_id')}) AND r.request_id=?`).bind(card.id,source.friend_id,source.erased_friend_ids_json,request).first<{id:string;reward_id:string;status:string;used_by:string;line_account_id:string;reason:string}>();
  const result=async(id:string,staffId:string)=>({id,status:'used' as const,staffId,staffName:(await getStaffById(db,staffId))?.name??'店員',wallet:await milestoneStampWallet(db,input.cardId,input.friendId,input.accountId)});
  if(prior){if(prior.reward_id!==input.rewardId||prior.used_by!==input.actorId||prior.line_account_id!==input.accountId||prior.reason!==input.reason.trim()||prior.status!=='used')throw new StampError('同じ使用依頼の内容が変わっているか、使用が取り消されています',409);return result(prior.id,prior.used_by);}
  const settings=JSON.parse(card.settings_json) as VisitStampSettings,reward=settings.rewards.find(r=>r.id===input.rewardId),live=await latestStampCard(db,card.id);

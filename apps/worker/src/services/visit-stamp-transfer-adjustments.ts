@@ -1,3 +1,4 @@
+import {erasedStampFriendMatches,stampCorrectionAllowed} from './visit-stamp-erased-friends.js';
 import {stampPlanJson} from './visit-stamp-plan-codec.js';
 import {completeStampInverseEntry} from './visit-stamp-inverse-plan.js';
 import {stampCasGuard,stampWriteBatch} from './visit-stamp-members.js';
@@ -8,7 +9,7 @@ interface LegacySource {card_id:string;friend_id:string;line_account_id:string;k
 async function legacyTransferState(db:D1Database,source:LegacySource,ledgerDelta:number){
  if(source.kind==='redeem')return null;
  const card=await rawStampCard(db,source.card_id);if(card.reward_rule!=='balance')return null;
- const frozen=await db.prepare('SELECT 1 FROM visit_stamp_series_members WHERE series_id=? AND (friend_id=? OR EXISTS(SELECT 1 FROM json_each(erased_friend_ids_json) WHERE value=?)) AND legacy_closed_at IS NOT NULL').bind(stampSeriesId(card),source.friend_id,source.friend_id).first();if(!frozen)return null;
+ const frozen=await db.prepare(`SELECT 1 FROM visit_stamp_series_members WHERE series_id=? AND (friend_id=? OR ${erasedStampFriendMatches('erased_friend_ids_json','?','?')}) AND legacy_closed_at IS NOT NULL`).bind(stampSeriesId(card),source.friend_id,source.friend_id,source.card_id).first();if(!frozen)return null;
  const targetContext=await stampCorrectionContext(db,source),ctx=targetContext?.ctx??await currentStampIssueContext(db,source.card_id,await stampEntryCaller(db,source.friend_id,source.line_account_id),source.line_account_id);
  const old=await db.prepare(`SELECT id,legacy_transfer_balance,legacy_adjustment_delta,legacy_closed_at FROM visit_stamp_series_members WHERE series_id=? AND holder_key=?`).bind(stampSeriesId(card),ctx.member.holder_key).first<{id:string;legacy_transfer_balance:number;legacy_adjustment_delta:number;legacy_closed_at:string|null}>();
  if(!old?.legacy_closed_at)return null;
@@ -42,7 +43,7 @@ export async function legacyTransferRestoration(db:D1Database,source:LegacySourc
 }
 
 export async function transferredLegacyMember(db:D1Database,cardId:string,friendId:string){
- const card=await rawStampCard(db,cardId);return card.reward_rule==='balance'&&!!await db.prepare('SELECT 1 FROM visit_stamp_series_members WHERE series_id=? AND (friend_id=? OR EXISTS(SELECT 1 FROM json_each(erased_friend_ids_json) WHERE value=?)) AND legacy_closed_at IS NOT NULL').bind(stampSeriesId(card),friendId,friendId).first();
+ const card=await rawStampCard(db,cardId);return card.reward_rule==='balance'&&!!await db.prepare(`SELECT 1 FROM visit_stamp_series_members WHERE series_id=? AND (friend_id=? OR ${erasedStampFriendMatches('erased_friend_ids_json','?','?')}) AND legacy_closed_at IS NOT NULL`).bind(stampSeriesId(card),friendId,friendId,cardId).first();
 }
 /** 移行前の台帳も同じ来店キーで逆転し、移行した部分だけを併せて訂正する。 */
 export async function reverseLegacyVisit(db:D1Database,id:string,guard:{sql:string;args:unknown[]}){
@@ -50,10 +51,12 @@ export async function reverseLegacyVisit(db:D1Database,id:string,guard:{sql:stri
  if(!e||!['visit','restore'].includes(e.kind))return false;
  const card=await rawStampCard(db,e.card_id);if(card.reward_rule!=='balance')return false;
  if(await db.prepare('SELECT 1 FROM visit_stamp_entries WHERE original_id=?').bind(id).first())return true;
- const inverse=crypto.randomUUID(),ctx=await currentStampIssueContext(db,e.card_id,await stampEntryCaller(db,e.friend_id,e.line_account_id),e.line_account_id);
+ const target=await stampCorrectionContext(db,e);
+ const inverse=crypto.randomUUID(),ctx=target?.ctx??await currentStampIssueContext(db,e.card_id,await stampEntryCaller(db,e.friend_id,e.line_account_id),e.line_account_id);
  const adjustments=await legacyTransferAdjustment(db,e,inverse,-e.delta,'auto','来店記録の取消');
- const statements=[stampCasGuard(db,guard.sql,guard.args),
- db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at) VALUES(?,?,?,?,'reverse',?,'来店記録の取消',?,?,?,datetime('now'))`).bind(inverse,e.card_id,e.friend_id,e.line_account_id,-e.delta,'reverse:'+id,id,e.visit_key),
+ const allowed=stampCorrectionAllowed(e);
+ const statements=[stampCasGuard(db,guard.sql,guard.args),stampCasGuard(db,allowed.sql,allowed.args),
+ db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at) VALUES(?,?,?,?,'reverse',?,'来店記録の取消',?,?,?,datetime('now'))`).bind(inverse,e.card_id,target?.friendId??e.friend_id,e.line_account_id,-e.delta,'reverse:'+id,id,e.visit_key),
  ...adjustments];
  if(!adjustments.length)statements.push(memberGuard(db,ctx),db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id,ctx.member.revision));
  await stampWriteBatch(db,statements);await completeStampInverseEntry(db,inverse);return true;

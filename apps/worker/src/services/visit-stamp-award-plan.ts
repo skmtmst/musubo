@@ -1,3 +1,4 @@
+import {legacyWalletUnavailableSql} from './visit-stamp-erased-friends.js';
 import {applyStampInversePage} from './visit-stamp-inverse-plan.js';
 import {stampPlanJson,readStampPlan} from './visit-stamp-plan-codec.js';
 import {legacyExtraRestoreDebit} from './visit-stamp-legacy-extra-ledger.js';
@@ -145,6 +146,22 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
   if(unit.legacyMemberId){
    const legacy=await db.prepare('SELECT * FROM visit_stamp_series_members WHERE id=?').bind(unit.legacyMemberId).first<StampMember>();
    if(!legacy?.friend_id||!unit.legacyCardId)throw new StampError('元の旧カードの配分を確認してください',409);
+   const unavailable=legacyWalletUnavailableSql('m','e.card_id','e.friend_id');
+   const originSql=`FROM visit_stamp_issue_allocations inverse JOIN visit_stamp_issue_allocations original ON original.id=inverse.original_allocation_id
+    JOIN visit_stamp_entries e ON e.id=original.entry_id JOIN visit_stamp_series_members m ON m.id=original.legacy_member_id
+    WHERE inverse.id=? AND m.id=? AND e.card_id=?`;
+   const originArgs=[unit.originalId,legacy.id,unit.legacyCardId];
+   const origin=await db.prepare(`SELECT e.friend_id,e.line_account_id,CASE WHEN ${unavailable} THEN 1 ELSE 0 END unavailable ${originSql}`).bind(...originArgs).first<{friend_id:string;line_account_id:string;unavailable:number}>();
+   if(!origin)throw new StampError('元の旧カードの配分を確認してください',409);
+   prelude.push(stampCasGuard(db,`EXISTS(SELECT 1 ${originSql} AND (CASE WHEN ${unavailable} THEN 1 ELSE 0 END)=?)`,[...originArgs,origin.unavailable]));
+   if(origin.unavailable){
+    const entryId=crypto.randomUUID(),op=unit.operationId??operation.id,part=plan.part++,amount=unit.remaining;
+    allocations.push(stampAllocationGuard(db,unit.originalId!,amount,'restore'),
+     db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,occurred_at) VALUES(?,?,?,?,'restore',0,'削除された旧財布のため残高に反映しません',?,?)`).bind(entryId,unit.legacyCardId,origin.friend_id,origin.line_account_id,'allocation:'+op+':'+part,unit.at??plan.at),
+     db.prepare(`INSERT INTO visit_stamp_issue_allocations(id,operation_id,legacy_member_id,entry_id,delta,source_delta,kind,part_no,original_allocation_id,occurred_at,legacy_extra_operation_id)
+      VALUES(?,?,?,?,0,?,'restore',?,?,?,?)`).bind(crypto.randomUUID(),op,legacy.id,entryId,amount,part,unit.originalId,unit.at??plan.at,unit.extraOperationId??null));
+    account(unit,amount);continue;
+   }
    const target=await rawStampCard(db,unit.legacyCardId);await live(target);wallet(target,legacy);
    allocations.push(...await legacyStampAllocation(db,{member:legacy,card:target,operationId:unit.operationId??operation.id,sourceEntryId:unitEntry,amount:unit.remaining,part:plan.part++,accountId:plan.accountId,at:unit.at??plan.at,originalId:unit.originalId,walletPrepared:true,allocationKind:'restore',source:sources.get(unitEntry??''),extraOperationId:unit.extraOperationId}));
    if(unit.extraOperationId&&unit.kind==='restore')allocations.push(...legacyExtraRestoreDebit(db,unit.extraOperationId,unit.remaining,unit.operationId??operation.id,plan.part));

@@ -1,3 +1,4 @@
+import {stampCorrectionAllowed} from './visit-stamp-erased-friends.js';
 import {completeStampInverseEntry} from './visit-stamp-inverse-plan.js';
 import {unmanagedStampWalletSql} from './visit-stamp-members.js';
 import {stampFriend as currentStampFriend} from './visit-stamp-members.js';
@@ -198,6 +199,8 @@ export async function reverseStampEntry(db:D1Database,id:string,tenantId:string,
   const adjustments=await legacyTransferAdjustment(db,entry,inverseId,-entry.delta,actorId,reason.trim());
   const sourceCard=await stampCard(db,entry.card_id);
   const guards=correction&&!adjustments.length?[memberGuard(db,correction.ctx,'NOT EXISTS(SELECT 1 FROM visit_stamp_entries WHERE original_id=?)',[id])]:!correction?[stampCasGuard(db,`EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=?1 AND is_current=1 AND version=?2) AND ${unmanagedStampWalletSql('(SELECT card_id FROM visit_stamp_entries WHERE id=?3)','(SELECT friend_id FROM visit_stamp_entries WHERE id=?3)')}`,[sourceCard.id,sourceCard.version,id])]:[];
+  const correctionAllowed=stampCorrectionAllowed(entry);
+  guards.push(stampCasGuard(db,correctionAllowed.sql,correctionAllowed.args));
   const correctionStatements:D1PreparedStatement[]=[];
   if(correction&&!adjustments.length){
     const settings=JSON.parse((await stampCard(db,entry.card_id)).settings_json) as VisitStampSettings,goal=Math.max(...settings.rewards.map(r=>r.stamps));

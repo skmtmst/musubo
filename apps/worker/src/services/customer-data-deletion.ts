@@ -211,7 +211,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     // 予約の所属が削除対象と違えば、会計の参照を安全に消し分けられない。
     if(target.kind==='friend_data' && (snapshots.find(snapshot=>snapshot.table==='bookings')?.rows ?? []).some(row=>!target.accountId || row.line_account_id!==target.accountId))
       throw new DeletionFailure(409,'deletion_account_scope_conflict');
-    const stampDeletion=target.kind==='friend_data'?await stampCustomerDeletion(db,target.id,target.accountId!,()=>{throw new DeletionFailure(409,'deletion_stamp_wallet_merge_required');}):null;
+    const stampDeletion=target.kind==='friend_data'?await stampCustomerDeletion(db,target.id,target.accountId!):null;
     const keys = [...new Set(snapshots.flatMap(snapshot => snapshot.keys))];
     if (keys.length && !env.IMAGES) throw new DeletionFailure(503, 'deletion_retry_required');
     // R2 の削除は冪等なので、全削除が成功するまで DB のキーを残して再試行可能にする。

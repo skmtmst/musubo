@@ -1,4 +1,5 @@
 import {stampCasGuard,type StampMember} from './visit-stamp-members.js';
+import {recordStampErasure} from './visit-stamp-erased-friends.js';
 
 /** 別店舗の本人が残る共通カードだけを保全する。氏名・電話・LINE IDでは結び付けない。 */
 export const stampRemainingFriendSql=`SELECT other.id FROM friends removed JOIN line_accounts source ON source.id=removed.line_account_id
@@ -9,8 +10,8 @@ export const stampRemainingFriendSql=`SELECT other.id FROM friends removed JOIN 
  OR (removed.user_id IS NOT NULL AND other.user_id=removed.user_id AND EXISTS(
  SELECT 1 FROM visit_stamp_series_members m JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=m.series_id AND c.is_current=1
  JOIN visit_stamp_card_accounts ca ON ca.card_id=c.id WHERE m.program_id=?4 AND m.holder_key=?5 AND ca.line_account_id=other.line_account_id)))`;
-interface Wallet {rowid:number;card_id:string;friend_id:string;version:number}
-export async function stampCustomerDeletion(db:D1Database,friendId:string,accountId:string,conflict:()=>never){
+interface Wallet {rowid:number;card_id:string;series_id:string;friend_id:string;version:number}
+export async function stampCustomerDeletion(db:D1Database,friendId:string,accountId:string){
  const members=(await db.prepare(`SELECT m.* FROM visit_stamp_series_members m WHERE m.friend_id=? OR EXISTS(
  SELECT 1 FROM visit_stamp_holder_aliases x WHERE x.program_id=m.program_id AND x.holder_key=m.holder_key AND x.alias_kind='friend' AND x.alias_id=?)`).bind(friendId,friendId).all<StampMember>()).results;
  const groups=new Map<string,StampMember[]>();for(const m of members){const key=JSON.stringify([m.program_id,m.holder_key]);groups.set(key,[...groups.get(key)??[],m]);}
@@ -22,18 +23,32 @@ export async function stampCustomerDeletion(db:D1Database,friendId:string,accoun
   statements.push(stampCasGuard(db,remaining?`EXISTS(${stampRemainingFriendSql} AND other.id=?6)`:`NOT EXISTS(${stampRemainingFriendSql})`,remaining?[...args,remaining.id]:args));
   for(const member of group)statements.push(stampCasGuard(db,'EXISTS(SELECT 1 FROM visit_stamp_series_members WHERE id=? AND revision=? AND program_revision=? AND friend_id IS ?)',[member.id,member.revision,member.program_revision,member.friend_id]));
   if(remaining){
-   const wallets=(await db.prepare(`SELECT w.rowid,w.card_id,w.friend_id,w.version FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id
+   const wallets=(await db.prepare(`SELECT w.rowid,w.card_id,COALESCE(c.series_id,c.id) series_id,w.friend_id,w.version FROM visit_stamp_wallets w JOIN visit_stamp_cards c ON c.id=w.card_id
     WHERE w.friend_id=? AND COALESCE(c.series_id,c.id) IN(SELECT series_id FROM visit_stamp_series_members WHERE program_id=? AND holder_key=?)`).bind(friendId,first.program_id,first.holder_key).all<Wallet>()).results;
+   const discardedBySeries=new Map<string,string[]>();
    for(const w of wallets){
-    if(await db.prepare('SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(w.card_id,remaining.id).first())conflict();
-    statements.push(stampCasGuard(db,`EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE rowid=? AND friend_id=? AND version=?) AND NOT EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?)`,[w.rowid,friendId,w.version,w.card_id,remaining.id]));
+    const remainingWallet=await db.prepare('SELECT rowid,version FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(w.card_id,remaining.id).first<{rowid:number;version:number}>();
+    const sourceExists='EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE rowid=? AND friend_id=? AND version=?)';
+    const sourceArgs=[w.rowid,friendId,w.version];
+    if(remainingWallet){
+     // 残る人の財布はそのまま使い、削除対象の財布は通常の個人情報削除に任せる。
+     statements.push(stampCasGuard(db,`${sourceExists} AND EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=? AND rowid=? AND version=?)`,[...sourceArgs,w.card_id,remaining.id,remainingWallet.rowid,remainingWallet.version]));
+     discardedBySeries.set(w.series_id,[...discardedBySeries.get(w.series_id)??[],w.card_id]);
+     continue;
+    }
+    statements.push(stampCasGuard(db,`${sourceExists} AND NOT EXISTS(SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?)`,[...sourceArgs,w.card_id,remaining.id]));
     statements.push(db.prepare('UPDATE visit_stamp_wallets SET friend_id=?,version=version+1 WHERE rowid=?').bind(remaining.id,w.rowid));preservedWalletRows.add(w.rowid);
    }
    statements.push(stampCasGuard(db,`NOT EXISTS(SELECT 1 FROM visit_stamp_holder_aliases WHERE program_id=? AND alias_kind='friend' AND alias_id=? AND holder_key<>?)`,[first.program_id,remaining.id,first.holder_key]));
    statements.push(db.prepare(`INSERT OR IGNORE INTO visit_stamp_holder_aliases(program_id,tenant_id,alias_kind,alias_id,holder_key) VALUES(?,?,'friend',?,?)`).bind(first.program_id,first.tenant_id,remaining.id,first.holder_key));
-   statements.push(db.prepare(`UPDATE visit_stamp_series_members SET erased_friend_ids_json=CASE WHEN friend_id=? THEN json_insert(erased_friend_ids_json,'$[#]',friend_id) ELSE erased_friend_ids_json END,friend_id=CASE WHEN friend_id=? THEN ? ELSE friend_id END,revision=revision+1,program_revision=program_revision+1,
+   const erasures=group.map(member=>{
+    const json=member.erased_friend_ids_json??'[]',discarded=discardedBySeries.get(member.series_id)??[];
+    return {id:member.id,json:member.friend_id===friendId||wallets.some(w=>w.series_id===member.series_id)?recordStampErasure(json,friendId,discarded,member.friend_id===friendId):json};
+   });
+   statements.push(db.prepare(`UPDATE visit_stamp_series_members SET erased_friend_ids_json=(SELECT json_extract(history.value,'$.json') FROM json_each(?) history WHERE json_extract(history.value,'$.id')=visit_stamp_series_members.id),
+    friend_id=CASE WHEN friend_id=? THEN ? ELSE friend_id END,revision=revision+1,program_revision=program_revision+1,
     erased_visit_proof=MAX(erased_visit_proof,EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.card_id=current_card_id AND e.friend_id=? AND (e.kind='visit' OR e.kind='paper' AND e.delta>0)
-    AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries inverse WHERE inverse.original_id=e.id))) WHERE program_id=? AND holder_key=?`).bind(friendId,friendId,remaining.id,friendId,first.program_id,first.holder_key));
+    AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries inverse WHERE inverse.original_id=e.id))) WHERE program_id=? AND holder_key=?`).bind(JSON.stringify(erasures),friendId,remaining.id,friendId,first.program_id,first.holder_key));
    statements.push(db.prepare(`DELETE FROM visit_stamp_holder_aliases AS x WHERE x.program_id=? AND x.holder_key=? AND x.alias_kind='user'
     AND NOT EXISTS(SELECT 1 FROM visit_stamp_holder_aliases a JOIN friends f ON f.id=a.alias_id WHERE a.program_id=x.program_id AND a.holder_key=x.holder_key
     AND a.alias_kind='friend' AND f.id<>? AND f.user_id=x.alias_id)`).bind(first.program_id,first.holder_key,friendId));

@@ -1,3 +1,4 @@
+import {assertStampCorrectionAllowed,erasedStampFriendIdSql,erasedStampFriendMatches} from './visit-stamp-erased-friends.js';
 import {stampLegacyFunds} from './visit-stamp-legacy-funds.js';
 import {acquiredStampContext} from './visit-stamp-acquired-types.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
@@ -166,8 +167,9 @@ export function stampProgramEntryScope(ctx:{member:Pick<StampMember,'program_id'
  OR (e.card_id IN(SELECT c.id FROM visit_stamp_series_members m JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=m.series_id WHERE m.program_id=? AND m.holder_key=? AND c.tenant_id=?)
  AND e.friend_id IN(SELECT alias_id FROM visit_stamp_holder_aliases WHERE program_id=? AND holder_key=? AND alias_kind='friend'
  UNION SELECT friend_id FROM visit_stamp_series_members WHERE program_id=? AND holder_key=? AND friend_id IS NOT NULL
- UNION SELECT j.value FROM visit_stamp_series_members m,json_each(m.erased_friend_ids_json) j WHERE m.program_id=? AND m.holder_key=?)))`,
- args:[ctx.member.program_id,ctx.member.holder_key,ctx.member.program_id,ctx.member.holder_key,ctx.member.tenant_id,ctx.member.program_id,ctx.member.holder_key,ctx.member.program_id,ctx.member.holder_key,ctx.member.program_id,ctx.member.holder_key]};
+ UNION SELECT ${erasedStampFriendIdSql('j')} FROM visit_stamp_series_members m,json_each(m.erased_friend_ids_json) j WHERE m.program_id=? AND m.holder_key=?)))
+ AND NOT EXISTS(SELECT 1 FROM visit_stamp_series_members m WHERE m.program_id=? AND m.holder_key=? AND ${erasedStampFriendMatches('m.erased_friend_ids_json','e.friend_id','e.card_id','discarded')})`,
+ args:[ctx.member.program_id,ctx.member.holder_key,ctx.member.program_id,ctx.member.holder_key,ctx.member.tenant_id,ctx.member.program_id,ctx.member.holder_key,ctx.member.program_id,ctx.member.holder_key,ctx.member.program_id,ctx.member.holder_key,ctx.member.program_id,ctx.member.holder_key]};
 }
 /** 台帳の代表IDと実際に押した店舗の友だちIDを区別する。名前や電話では結び付けない。 */
 export async function stampEntryCaller(db:D1Database,friendId:string,accountId:string){
@@ -180,8 +182,9 @@ export async function stampEntryCaller(db:D1Database,friendId:string,accountId:s
 
 /** 訂正元の監査IDだけで、現在も残る同じ会員の財布へ到達する。新規登録の本人照合には使わない。 */
 export async function stampCorrectionContext(db:D1Database,source:{card_id:string;friend_id:string;line_account_id:string}){
+ await assertStampCorrectionAllowed(db,source);
  const card=await rawStampCard(db,source.card_id),members=(await db.prepare(`SELECT m.* FROM visit_stamp_series_members m WHERE m.series_id=? AND m.tenant_id=? AND m.friend_id IS NOT NULL
- AND (m.friend_id=? OR EXISTS(SELECT 1 FROM json_each(m.erased_friend_ids_json) WHERE value=?))`).bind(stampSeriesId(card),card.tenant_id,source.friend_id,source.friend_id).all<StampMember>()).results;
+ AND (m.friend_id=? OR ${erasedStampFriendMatches('m.erased_friend_ids_json','?','?')})`).bind(stampSeriesId(card),card.tenant_id,source.friend_id,source.friend_id,source.card_id).all<StampMember>()).results;
  if(members.length>1)throw new StampError('元のカードの会員を管理者が確認してください',409);
  const member=members[0];if(!member)return null;
  const person=await db.prepare('SELECT line_account_id FROM friends WHERE id=?').bind(member.friend_id).first<{line_account_id:string}>();if(!person)throw new StampError('訂正元のお客さまが見つかりません',409);
