@@ -97,7 +97,7 @@ export default function RegisterRouteDialog({ pools, scenarios, templates, tags,
         </div>
       }>
       <div className="space-y-3">
-        <Field label="フォルダ（任意）" note="同じ協力会社や媒体を同じフォルダ名にすると、一覧でまとめて管理できます。空欄のまま保存すると未分類になります。">
+        <Field label="フォルダ" note="同じ協力会社や媒体を同じフォルダ名にすると、一覧でまとめて管理できます。空欄のまま保存すると未分類になります。">
           <SaveErrorField names={['genre', 'form.genre']}><TextField list="referral-genre-options" value={form.genre ?? ''} maxLength={80} placeholder="例：SNS（空欄なら未分類）"
             // 空文字は保存先が断るので、未分類は null で送る。
             onChange={(event) => change({ genre: event.target.value.trim() ? event.target.value : null })} /></SaveErrorField>
@@ -105,14 +105,14 @@ export default function RegisterRouteDialog({ pools, scenarios, templates, tags,
         </Field>
         <RouteNameField id="route-name" error={fieldErrors['route-name']} value={form.name} names={['name', 'form.name']} placeholder="例：Instagram プロフィール"
           onChange={(event) => change({ name: event.target.value }, 'route-name')} />
-        <Field label="URLに出る識別子" htmlFor="route-ref" error={fieldErrors['route-ref']}>
+        <Field label="URLに出る識別子" required htmlFor="route-ref" error={fieldErrors['route-ref']}>
           <SaveErrorField names={['refCode', 'form.refCode', 'ref_code', 'form.ref_code']}><TextField value={form.refCode} disabled={Boolean(initialRefCode)} placeholder="例：youtube"
             aria-describedby={initialRefCode ? 'route-ref-lock-reason' : undefined}
             onChange={(event) => change({ refCode: event.target.value }, 'route-ref')} /></SaveErrorField>
           {initialRefCode ? <p id="route-ref-lock-reason" className="text-ink-faint mt-1 text-xs">既に流入があった識別子を登録中のため、URLに出る識別子は変更できません。</p> : null}
         </Field>
-        <Field label="自動付与タグ（任意）" note="友だち追加時にこのタグを自動付与します。タグ未作成の場合は先にタグを作成してください。">
-          <SaveErrorField names={['tagId', 'form.tagId', 'tag_id', 'form.tag_id']}><EntitySelect {...picker} kind="tag" aria-label="自動付与タグ（任意）" value={form.tagId ?? ''}
+        <Field label="自動付与タグ" note="友だち追加時にこのタグを自動付与します。タグ未作成の場合は先にタグを作成してください。">
+          <SaveErrorField names={['tagId', 'form.tagId', 'tag_id', 'form.tag_id']}><EntitySelect {...picker} kind="tag" aria-label="自動付与タグ" value={form.tagId ?? ''}
             onChange={(next) => change({ tagId: next || null })}
             options={tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))} /></SaveErrorField>
         </Field>
@@ -120,13 +120,13 @@ export default function RegisterRouteDialog({ pools, scenarios, templates, tags,
           <SaveErrorField names={['poolId', 'form.poolId', 'pool_id', 'form.pool_id']}><EntitySelect aria-label="追加先のアカウントグループ" size="full" value={form.poolId ?? ''}
             onChange={(next) => change({ poolId: next || null })} options={poolOptions} /></SaveErrorField>
         </Field>
-        <Field label="起動シナリオ（任意）">
-          <SaveErrorField names={['scenarioId', 'form.scenarioId', 'scenario_id', 'form.scenario_id']}><EntitySelect {...picker} kind="scenario" aria-label="起動シナリオ（任意）" value={form.scenarioId ?? ''}
+        <Field label="起動シナリオ">
+          <SaveErrorField names={['scenarioId', 'form.scenarioId', 'scenario_id', 'form.scenario_id']}><EntitySelect {...picker} kind="scenario" aria-label="起動シナリオ" value={form.scenarioId ?? ''}
             onChange={(next) => change({ scenarioId: next || null })}
             options={scenarios.map((scenario) => ({ ...entityOptionMetadata(scenario), value: scenario.id, label: scenario.name }))} /></SaveErrorField>
         </Field>
-        <Field label="追加直後に送るテンプレート（任意）">
-          <SaveErrorField names={['introTemplateId', 'form.introTemplateId', 'intro_template_id', 'form.intro_template_id']}><EntitySelect {...picker} kind="template" aria-label="追加直後に送るテンプレート（任意）" value={form.introTemplateId ?? ''}
+        <Field label="追加直後に送るテンプレート">
+          <SaveErrorField names={['introTemplateId', 'form.introTemplateId', 'intro_template_id', 'form.intro_template_id']}><EntitySelect {...picker} kind="template" aria-label="追加直後に送るテンプレート" value={form.introTemplateId ?? ''}
             onChange={(next) => change({ introTemplateId: next || null })}
             options={templates.map((template) => ({ ...entityOptionMetadata(template), value: template.id, label: template.name }))} /></SaveErrorField>
         </Field>
