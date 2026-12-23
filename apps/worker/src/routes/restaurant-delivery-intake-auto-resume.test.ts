@@ -196,7 +196,7 @@ describe('数え直し', () => {
     at(last + 11);
     await readList();
     expect(resumeCalls).toHaveLength(4);
-    // 数え直した後の1回目が失敗したので、次は1分あける。
+    // 手で押した後の自動の1回目が失敗したので、次は1分あける。
     at(last + 11 + 59);
     await readList();
     expect(resumeCalls).toHaveLength(4);

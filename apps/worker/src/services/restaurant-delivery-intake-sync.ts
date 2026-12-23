@@ -193,7 +193,7 @@ async function startOp(
       AND (SELECT COUNT(*) FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?) = ?
       AND NOT EXISTS (SELECT 1 FROM rt_delivery_dispatches WHERE store_id = ? AND target_kind = 'service' AND target_id = ?
         AND status = 'pending' AND (target_version IS NOT NULL OR created_at > ?))` : '';
-  // 操作の名前は決まった2つだけなので文に直接書く（台帳の行の種類が文から読める）。
+  // 操作の名前は決まった2つだけなので、SQL の文の中に書く（台帳の行の種類が文から読める）。
   const action = op.action === 'intake_stop' ? 'intake_stop' : 'intake_resume';
   const result = await db.prepare(`INSERT INTO rt_delivery_dispatches
       (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at,
