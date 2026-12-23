@@ -11,7 +11,7 @@ import Button from '@/components/shared/button'
 import MediaThumbnail from '@/components/shared/media-thumbnail'
 import styles from './friend-rich-menu-picker.module.css'
 import { notifyToast } from '@/components/shared/toast'
-import { richMenuDisplayName } from '@/lib/rich-menu-display-name'
+import { isInternalRichMenuName, richMenuDisplayName } from '@/lib/rich-menu-display-name'
 
 export type FriendRichMenuState = { id: string | null; name: string | null; isDefault: boolean }
 
@@ -21,7 +21,10 @@ export const EVERYONE_CHOICE = '__everyone__'
 /** 今どれが出ているかの1行。API は「手で指定」と「条件で自動」を区別して返さないので、個別のときはまとめて言う。 */
 export function currentRichMenuLine(current: FriendRichMenuState | null): string {
   if (!current?.id) return '今は、リッチメニューが出ていません。'
-  if (current.isDefault) return `今は、みんなと同じメニュー（${richMenuDisplayName(current)}）が出ています。`
+  if (current.isDefault) {
+    const readable = isInternalRichMenuName(current.name) ? null : current.name!.trim()
+    return readable ? `今は、みんなと同じメニュー（${readable}）が出ています。` : '今は、みんなと同じメニューが出ています。'
+  }
   return `今は、この友だちに個別のメニュー（${richMenuDisplayName(current)}）が出ています。`
 }
 
@@ -90,7 +93,8 @@ export default function FriendRichMenuPicker({ friendId, accountId, current, onC
       if (picked === EVERYONE_CHOICE) {
         const res = await api.friends.unlinkRichMenu(friendId)
         if (!res.success) throw new Error('unlink')
-        onChanged({ id: everyoneGroup?.id ?? 'everyone', name: everyoneGroup?.name ?? null, isDefault: true })
+        // 全員向けが無い店では、指定を外すとメニューは出ない（「設定なし」）。仮の番号を入れない。
+        onChanged({ id: everyoneGroup?.id ?? null, name: everyoneGroup?.name ?? null, isDefault: true })
       } else {
         const detail = await api.richMenuGroups.get(picked)
         if (!detail.success) throw new Error('detail')

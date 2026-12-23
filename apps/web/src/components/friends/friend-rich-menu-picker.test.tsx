@@ -49,7 +49,8 @@ describe('友だちのリッチメニューを選ぶ窓', () => {
   it('今の状態を1行で出し、候補は公開中だけ。いちばん上に「みんなと同じにする」、画像の無い物は理由つきで押せない', async () => {
     open()
     const dialog = await screen.findByRole('dialog', { name: 'リッチメニューを選ぶ' })
-    expect(dialog.textContent).toContain('今は、みんなと同じメニュー（みんなと同じメニュー）が出ています。')
+    expect(dialog.textContent).toContain('今は、みんなと同じメニューが出ています。')
+    expect(dialog.textContent).not.toMatch(/みんなと同じ.*みんなと同じ.*が出ています/)
     await within(dialog).findByRole('radio', { name: /VIP 向け/ })
     expect(within(dialog).queryByRole('radio', { name: /下書きのメニュー/ })).toBeNull()
     const radios = within(dialog).getAllByRole('radio')
@@ -101,9 +102,20 @@ describe('友だちのリッチメニューを選ぶ窓', () => {
     const confirm = await pick('VIP 向け')
     expect(confirm.textContent).toContain('あとで自動で変わることがあります')
   })
-  it('今の状態の1行', () => {
-    expect(currentRichMenuLine({ id: 'r', name: 'VIP 向け', isDefault: false })).toBe('今は、この友だちに個別のメニュー（VIP 向け）が出ています。')
+  it('今の状態の1行：未設定・通常（みんなと同じ）・個別の3つ。「みんなと同じ」を二重に言わない', () => {
     expect(currentRichMenuLine({ id: null, name: null, isDefault: false })).toBe('今は、リッチメニューが出ていません。')
+    expect(currentRichMenuLine({ id: null, name: null, isDefault: true })).toBe('今は、リッチメニューが出ていません。')
+    expect(currentRichMenuLine({ id: 'everyone', name: '通常メニュー', isDefault: true })).toBe('今は、みんなと同じメニュー（通常メニュー）が出ています。')
+    expect(currentRichMenuLine({ id: 'richmenu-everyone', name: 'lhm:a:b', isDefault: true })).toBe('今は、みんなと同じメニューが出ています。')
+    expect(currentRichMenuLine({ id: 'r', name: 'VIP 向け', isDefault: false })).toBe('今は、この友だちに個別のメニュー（VIP 向け）が出ています。')
+  })
+  it('全員向けのメニューが無い店で「みんなと同じにする」と、欄は「設定なし」になる（仮の番号を入れない）', async () => {
+    fx.list.mockResolvedValue({ success: true, data: groups.filter((g) => !g.isDefaultForAll) })
+    open({ id: 'richmenu-vip', name: 'VIP 向け', isDefault: false })
+    const confirm = await pick('みんなと同じにする')
+    fireEvent.click(within(confirm).getByRole('button', { name: '変更する' }))
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith({ id: null, name: null, isDefault: true }))
+    expect(currentRichMenuLine(onChanged.mock.calls[0][0])).toBe('今は、リッチメニューが出ていません。')
   })
   it('読み込みに失敗したら読み直せる', async () => {
     fx.list.mockRejectedValueOnce(new Error('network'))
