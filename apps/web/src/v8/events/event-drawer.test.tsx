@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { eventsApi, type EventListItem, type EventSlot } from '@/lib/api'
 import { EventDrawerBody, eventDrawerActions, useEventDrawerSlots } from './event-drawer'
@@ -111,21 +111,35 @@ describe('イベントの右の欄', () => {
     expect(screen.getByRole('img', { name: '2026大忘年会の画像' })).toBeTruthy()
   })
 
-  it('回の一覧が読めないときは空にせず、読めなかったことを欄の中で知らせる', async () => {
-    const spy = vi.spyOn(eventsApi, 'listOccurrenceSelector').mockRejectedValueOnce(new Error('offline'))
-    const { result } = renderHook(() => useEventDrawerSlots('acc', 'ev'))
-    await waitFor(() => expect(result.current.failed).toBe(true))
-    expect(result.current.slots).toEqual([])
-    spy.mockResolvedValueOnce({ items: [] } as never)
-    const ok = renderHook(() => useEventDrawerSlots('acc', 'ev2'))
-    await waitFor(() => expect(ok.result.current.slots).toEqual([]))
-    expect(ok.result.current.failed).toBe(false)
+  it('回の一覧が読めないときは数の箱のすぐ下で知らせ、［もう一度読み込む］で回だけを読み直す。読めたら知らせは消え、ほかの内容は残る', async () => {
+    const start = future(7), end = future(7, '21:00')
+    const spy = vi.spyOn(eventsApi, 'listOccurrenceSelector')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ items: [slot(start, end), slot(future(14), future(14, '21:00'))] } as never)
+    function Harness() {
+      const s = useEventDrawerSlots('acc', 'ev')
+      return <EventDrawerBody item={item({ next_slot_starts_at: start })} slots={s.slots} slotsFailed={s.failed} slotsRetrying={s.retrying} onRetrySlots={s.retry} />
+    }
+    render(<Harness />)
+    const notice = await screen.findByText(/回の一覧を読み込めませんでした/)
+    const alert = notice.closest('[data-event-slots-failed]') as HTMLElement
+    /* 知らせは数の箱のすぐ後ろ（開催の内容より前）にある。 */
+    const stats = screen.getByRole('group', { name: '申込の状況' })
+    expect(stats.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(alert.compareDocumentPosition(document.querySelector('[data-detail-facts]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(facts().schedule).not.toMatch(/〜/)
+    expect(spy).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(alert).getByRole('button', { name: 'もう一度読み込む' }))
+    await waitFor(() => expect(screen.queryByText(/回の一覧を読み込めませんでした/)).toBeNull())
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(facts().schedule).toMatch(/18:00〜21:00　ほか 1回$/)
+    expect(screen.getByRole('group', { name: '申込の状況' }).textContent).toContain('14')
     spy.mockRestore()
-    render(<EventDrawerBody item={item()} slots={[]} slotsFailed />)
-    expect(screen.getByRole('status').textContent).toBe('回の一覧を読み込めませんでした。終わりの時刻と回の数は出していません。')
-    cleanup()
-    render(<EventDrawerBody item={item()} slots={[]} />)
-    expect(screen.queryByText(/回の一覧を読み込めませんでした/)).toBeNull()
+  })
+  it('読めていない数は 0 や空にせず「—」で出す', () => {
+    render(<EventDrawerBody item={item({ total_active: null as unknown as number })} slots={[]} />)
+    const box = screen.getByRole('group', { name: '申込の状況' }).querySelector('[data-detail-stat]')!
+    expect(box.textContent).toBe('申込—')
   })
   it('本文で名前を繰り返さない', () => {
     render(<EventDrawerBody item={item()} slots={[]} />)

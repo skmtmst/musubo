@@ -98,8 +98,9 @@ export function DetailStats({ children, label }: { children: ReactNode; label?: 
 export function DetailStat({ label, value, unit, progress, action }: { label: ReactNode; value: ReactNode; unit?: ReactNode; progress?: { value: number; max: number; label: string }; action?: ReactNode }) {
   return <div className={styles.stat} data-detail-stat>
     <span className={styles.statLabel}>{label}</span>
-    <span className={styles.statValue}><strong>{value}</strong>{unit ? <span>{unit}</span> : null}</span>
-    {progress ? <ProgressBar value={progress.value} max={progress.max} label={progress.label} className={styles.statMeter} /> : null}
+    {/* 読めていない数は 0 や空にせず「—」で出す。 */}
+    <span className={styles.statValue}><strong>{value ?? '—'}</strong>{unit && value != null ? <span>{unit}</span> : null}</span>
+    {progress && value != null ? <ProgressBar value={progress.value} max={progress.max} label={progress.label} className={styles.statMeter} /> : null}
     {action ? <span className={styles.statAction}>{action}</span> : null}
   </div>
 }

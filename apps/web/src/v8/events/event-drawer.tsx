@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Bell, CalendarDays, CircleCheck, Clock, MapPin, Users } from 'lucide-react'
 import { eventsApi, type EventListItem, type EventSlot } from '@/lib/api'
 import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import type { DetailActionsProps } from '@/components/shared/detail-actions'
 import { DetailChecklist, DetailContent, DetailFacts, DetailMedia, DetailStat, DetailStats } from '@/components/shared/detail-content'
 import { EVENT_CANCEL_DEADLINE_OPTIONS, deadlineOptionsWithSaved, deadlineSelectValue } from '@/components/events/event-draft-shared'
@@ -17,8 +18,10 @@ import { jstDay, jstTime } from './shared'
  */
 
 /** 開いた行の回（終わりの時刻と「ほか N 回」）。一覧の応答に無いので、開いたときに申込者の画面と同じ最小の口で読む。 */
-export function useEventDrawerSlots(accountId: string | null, eventId: string | null): { slots: EventSlot[] | null; failed: boolean } {
+export function useEventDrawerSlots(accountId: string | null, eventId: string | null): { slots: EventSlot[] | null; failed: boolean; retrying: boolean; retry: () => void } {
   const [state, setState] = useState<{ key: string; slots: EventSlot[]; status: 'ready' | 'error' } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [retrying, setRetrying] = useState(false)
   const key = accountId && eventId ? `${accountId}:${eventId}` : ''
   useEffect(() => {
     if (!accountId || !eventId) return
@@ -27,9 +30,13 @@ export function useEventDrawerSlots(accountId: string | null, eventId: string | 
       .then(result => { if (alive) setState({ key: `${accountId}:${eventId}`, slots: result.items ?? [], status: 'ready' }) })
       // 読めないときは日時を一覧の値で出し、終わりの時刻と回の数が無いことを欄の中で知らせる。
       .catch(() => { if (alive) setState({ key: `${accountId}:${eventId}`, slots: [], status: 'error' }) })
+      .finally(() => { if (alive) setRetrying(false) })
     return () => { alive = false }
-  }, [accountId, eventId])
-  return state && state.key === key ? { slots: state.slots, failed: state.status === 'error' } : { slots: null, failed: false }
+  }, [accountId, eventId, attempt])
+  /* 読み直すのは回だけ。読めるまでは前の内容（一覧の日時など）を消さない。 */
+  const retry = useCallback(() => { setRetrying(true); setAttempt(n => n + 1) }, [])
+  const shown = state && state.key === key ? state : null
+  return { slots: shown ? shown.slots : null, failed: shown?.status === 'error', retrying, retry }
 }
 
 /** 一覧の行と同じ「次の回、無ければ直近の過去の回」。 */
@@ -73,7 +80,7 @@ const STATE_NOTE: Partial<Record<EventRowState, string>> = {
   cancelled: '中止にしました。申込の記録は残っています。',
 }
 
-export function EventDrawerBody({ item, slots, slotsFailed = false, notice }: { item: EventListItem; slots: EventSlot[] | null; slotsFailed?: boolean; notice?: ReactNode }) {
+export function EventDrawerBody({ item, slots, slotsFailed = false, slotsRetrying = false, onRetrySlots, notice }: { item: EventListItem; slots: EventSlot[] | null; slotsFailed?: boolean; slotsRetrying?: boolean; onRetrySlots?: () => void; notice?: ReactNode }) {
   const state = eventRowState(item)
   const capacity = item.total_capacity
   const facts = [
@@ -99,9 +106,11 @@ export function EventDrawerBody({ item, slots, slotsFailed = false, notice }: { 
             : null}
         </DetailStats>
       </>}
+    {slotsFailed ? <Notice tone="danger" role="status" data-event-slots-failed
+      heading="回の一覧を読み込めませんでした" message="終わりの時刻と回の数は出していません。日時は一覧の値です。"
+      action={onRetrySlots ? <Button busy={slotsRetrying} onClick={onRetrySlots}>{slotsRetrying ? '読み込んでいます' : 'もう一度読み込む'}</Button> : undefined} /> : null}
     {notice}
     <DetailFacts title="開催の内容" rows={facts} />
-    {slotsFailed ? <p className="text-caption text-ink-secondary" role="status" data-event-slots-failed>回の一覧を読み込めませんでした。終わりの時刻と回の数は出していません。</p> : null}
   </DetailContent>
 }
 
