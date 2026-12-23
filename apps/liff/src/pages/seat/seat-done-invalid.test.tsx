@@ -21,3 +21,27 @@ it('受け付けた予約の内容は共通の Card（枠・影・角丸の標�
   expect(list.closest('[data-liff-card]')).toBeTruthy();
   expect(list.className).not.toMatch(/outline|rounded|shadow|border/);
 });
+
+it('コースの予約は税込の合計を出し、料金が分からない予約と席のみは出さない', () => {
+  const shared = { storeName: 'お店', timeZone: 'Asia/Tokyo', cancelDeadlineMinutesBefore: 60, changed: false };
+  const course = { ...booking, courseId: 'c', courseName: '季節のコース' };
+  const view = render(<SeatDone booking={course} coursePrice={4800} {...shared} />);
+  expect(screen.getByText('9,600円（税込・2名）')).toBeTruthy();
+  view.rerender(<SeatDone booking={course} coursePrice={null} {...shared} />);
+  expect(screen.queryByText('合計')).toBeNull();
+  view.rerender(<SeatDone booking={booking} coursePrice={4800} {...shared} />);
+  expect(screen.queryByText('合計')).toBeNull();
+});
+
+it.each(['pending', 'confirmed'] as const)('%sでもカード内の複数名コース合計は1回だけ表示する', (status) => {
+  render(<SeatDone booking={{ ...booking, status, guestCount: 5, courseName: '季節のコース' } as RestaurantCustomerBooking} coursePrice={4800} storeName="お店" timeZone="Asia/Tokyo" cancelDeadlineMinutesBefore={60} changed={false} />);
+  expect(screen.getAllByText('合計')).toHaveLength(1);
+  expect(screen.getAllByText('24,000円（税込・5名）')).toHaveLength(1);
+  expect(document.querySelector('dl')!.closest('[data-liff-card]')).toBeTruthy();
+});
+
+it('空き待ちは予約成功やコース合計を表示せず状態確認へ案内する', () => {
+  render(<SeatDone booking={{ ...booking, status: 'waiting', courseName: '季節のコース' } as unknown as RestaurantCustomerBooking} coursePrice={4800} storeName="お店" timeZone="Asia/Tokyo" cancelDeadlineMinutesBefore={60} changed={false} />);
+  expect(screen.getByText('予約の状態を確認してください')).toBeTruthy();
+  expect(screen.queryByText('合計')).toBeNull();
+});

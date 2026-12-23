@@ -2,7 +2,7 @@ import type { RestaurantCustomerBooking } from '@line-crm/shared';
 import StatusView from '../../components/ui/status-view.js';
 import CompletionPanel from '../../components/ui/completion-panel.js';
 import Card from '../../components/ui/card.js';
-import { STATUS_LABEL, changeRule, longDate, zonedParts } from '../../lib/seat-reserve.js';
+import { STATUS_LABEL, changeRule, courseTotalText, longDate, zonedParts } from '../../lib/seat-reserve.js';
 
 /**
  * ③ 受け付けました。予約内容と店名を表示する。
@@ -10,12 +10,15 @@ import { STATUS_LABEL, changeRule, longDate, zonedParts } from '../../lib/seat-r
  */
 export default function SeatDone({
   booking,
+  coursePrice,
   storeName,
   timeZone,
   cancelDeadlineMinutesBefore,
   changed,completionMessage,
 }: {
   booking: RestaurantCustomerBooking;
+  /** コースの1名の料金（税込）。分からないときは合計を出さない。 */
+  coursePrice?: number | null;
   storeName: string;
   timeZone: string;
   cancelDeadlineMinutesBefore: number;
@@ -29,10 +32,12 @@ export default function SeatDone({
     </CompletionPanel>;
   }
   const p = zonedParts(booking.startsAt, timeZone);
+  const total = booking.courseName ? courseTotalText(coursePrice, booking.guestCount) : null;
   const rows: Array<[string, string]> = [
     ['日時', `${longDate(p.date)}${p.hm}〜`],
     ['人数', `${booking.guestCount}名`],
     ...(booking.courseName ? [['コース', booking.courseName] as [string, string]] : []),
+    ...(total ? [['合計', total] as [string, string]] : []),
     ['お店', storeName],
     ['状態', booking.status === 'confirmed' ? '確定' : STATUS_LABEL[booking.status] ?? booking.status],
   ];

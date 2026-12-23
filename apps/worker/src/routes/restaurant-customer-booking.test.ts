@@ -895,7 +895,7 @@ it('LINEの取消だけでは写しの取得時刻・コース注意を変更し
  expect((db.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(held.data.id) as {dining_snapshot_json:string}).dining_snapshot_json).toBe(before);
 });
 
-// REVIEW-MIGRATION-834 3回目。空きを読んだ後・予約を書く前（INSERT を組み立てる直前）に変更を入れる。
+// 空きを読み終えてから予約のINSERTを組み立てるまでの間に変更を入れ、書込み直前の照合を確かめる。
 describe('空きを読んだ後の変更と、1回だけの読み直し', () => {
   /** 予約の INSERT を組み立てる直前に change を流す。times 回まで（読み直しの2回目にも入れるなら 2）。 */
   function interveneBeforeInsert(change: () => void, times = 1) {

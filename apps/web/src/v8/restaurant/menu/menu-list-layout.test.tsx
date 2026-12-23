@@ -96,14 +96,14 @@ describe('飲食店メニュー一覧の共通構成と変更予定価格の表�
     expect(table.querySelectorAll('[data-list-name-description]')).toHaveLength(0)
 
     const approvedRow = screen.getByRole('row', { name: /秋の鹿肉コース/ })
-    expect(within(approvedRow).getByText('¥8,800')).toBeTruthy()
-    expect(within(approvedRow).getByText(/変更後 ¥9,900/)).toBeTruthy()
+    expect(within(approvedRow).getByText('1名 ¥8,800')).toBeTruthy()
+    expect(within(approvedRow).getByText(/変更後 1名 ¥9,900/)).toBeTruthy()
     expect(within(approvedRow).getByText(/2099/)).toBeTruthy()
     expect(within(approvedRow).getByText('開始待ち')).toBeTruthy()
 
     const pendingRow = screen.getByRole('row', { name: /ランチコース/ })
-    expect(within(pendingRow).getByText('¥4,200')).toBeTruthy()
-    expect(within(pendingRow).getByText('申請価格 ¥4,500・日時未定')).toBeTruthy()
+    expect(within(pendingRow).getByText('1名 ¥4,200')).toBeTruthy()
+    expect(within(pendingRow).getByText('申請価格 1名 ¥4,500・日時未定')).toBeTruthy()
     expect(within(pendingRow).getByText('申請中')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'メニュー一覧の説明' }))

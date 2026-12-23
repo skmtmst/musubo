@@ -236,7 +236,7 @@ it('申請中と承認済み開始待ちの新価格を現行価格と併記す�
  render(<MenuV8 />)
  const row = (await screen.findByText('秋の鹿肉コース')).closest('tr')!
  expect(within(row).getByText('開始待ち')).not.toBeNull()
- expect(screen.getByText('¥8,800')).not.toBeNull()
+ expect(screen.getByText('1名 ¥8,800')).not.toBeNull()
  expect(screen.getByTitle(/^新価格 ¥9,900/)).not.toBeNull()
 })
 it.each(['2026-10-11T15:09:00Z','2026-10-11T23:59:00Z'])('日本時間00:09・08:59でも価格変更の開始日時を添えて確認後に保存する（%s）',async(now)=>{
