@@ -23,7 +23,7 @@ function snapshot(db: Database.Database) {
   };
 }
 
-it('続けて2回当てても、途中で止まった後に当て直しても、同じ定義とデータになる', () => {
+it('続けて2回当てても、途中で止まった後に最初から当てても、同じ定義とデータになる', () => {
   const db = database();
   try {
     const before = snapshot(db);
@@ -38,7 +38,7 @@ it('続けて2回当てても、途中で止まった後に当て直しても、
   } finally { db.close(); }
 });
 
-it('当て直した後も、友だち追加フォルダの名前と色を新旧の表とルールへ1回だけ同期する', () => {
+it('2回目の適用の後も、友だち追加フォルダの名前と色を新旧の表とルールへ1回だけ同期する', () => {
   const db = database();
   try {
     db.exec(migration);
