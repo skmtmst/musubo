@@ -63,6 +63,33 @@ describe('保存した検索', () => {
   });
 });
 
+describe('見えない文字（NUL）の後ろにある言葉', () => {
+  // LIKE は NUL で探すのをやめていた。今は後ろも探すので「含む」では増え、「含まない」では対象から外れる。
+  beforeEach(() => {
+    insertFriend(fixture.raw, 'nul', { display_name: '前\u0000後ろ', line_account_id: 'shop' });
+    fixture.raw.prepare("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('nul','field',?)").run('前\u0000後ろ');
+  });
+  const field = (op: 'contains' | 'not_contains'): SegmentCondition => ({ operator: 'AND', rules: [{ type: 'friend_field', value: { fieldId: 'field', op, text: '後ろ' } }] });
+
+  it.each([
+    ['名前に含む', { operator: 'AND', rules: [{ type: 'name', value: { text: '後ろ', targets: ['display'] } }] }, true],
+    ['情報欄に含む', field('contains'), true],
+    ['情報欄に含まない', field('not_contains'), false],
+  ] as [string, SegmentCondition, boolean][])('配信の対象：%s', async (_label, condition, expected) => {
+    const query = buildSegmentQuery(condition);
+    const rows = await fixture.db.prepare(query.sql).bind(...query.bindings).all<{ id: string }>();
+    expect(rows.results.some((row) => row.id === 'nul')).toBe(expected);
+    expect(await matchesCondition(fixture.db, 'nul', condition)).toBe(expected);
+  });
+
+  it.each([['contains', true], ['not_contains', false]] as const)('保存した検索：%s', async (op, expected) => {
+    const compiled = compileSavedSearch({ all: [{ kind: 'field', key: 'memo', op, value: '後ろ' } as SavedSearchCondition] });
+    if (!compiled.ok) throw new Error(compiled.error);
+    const rows = await fixture.db.prepare(`SELECT f.id FROM friends f WHERE ${compiled.value.sql}`).bind(...compiled.value.binds).all<{ id: string }>();
+    expect(rows.results.some((row) => row.id === 'nul')).toBe(expected);
+  });
+});
+
 it('友だち一覧は長い名前でも、同じ・先頭・単語の先頭・途中の順に並べる', async () => {
   for (const [id, name] of [['middle', `あ${LONG}`], ['word-wide', `様　${LONG}`], ['prefix', `${LONG}2`], ['exact', LONG]]) {
     insertFriend(fixture.raw, id!, { display_name: name, line_account_id: 'shop', created_at: `2026-02-0${id!.length % 9 + 1}T00:00:00.000` });
