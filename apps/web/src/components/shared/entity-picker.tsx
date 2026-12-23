@@ -270,7 +270,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
 }
 
 /** まとめて選ぶ窓。確定するまでは呼ぶ側の値を変えない。 */
-export function EntityMultiPickerDialog({ missingNoun = 'もの', confirmLabel, title, description, headerIcon, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
+export function EntityMultiPickerDialog({ missingNoun, confirmLabel, title, description, headerIcon, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
   const permissionProvided = canChangeNow !== undefined || confirmDisabled !== undefined || confirmLockedReason !== undefined
   const canConfirmNow = usePickerChangeAccess({ canChangeNow, disabled: confirmDisabled, lockedReason: confirmLockedReason }, permissionProvided)
   const changeDisabled = Boolean(!confirmLockedReason && (confirmDisabled || canChangeNow?.() === false))
@@ -304,7 +304,9 @@ export function EntityMultiPickerDialog({ missingNoun = 'もの', confirmLabel, 
   }
   const countText = `${formatNumber(selected.length)}件`
   // 候補に無い選択は、窓の中で外せるように行を出す（選び直しの案内から開いても外せる）。
-  const missingIds = selected.filter((value) => !allItems.some((item) => item.id === value))
+  // 出すのは呼び出し側が種類の名前を渡した時だけ。候補をわざと絞る窓（手で付けられないタグを除く等）や、
+  // 読み込み中・失敗の時には出さない。
+  const missingIds = missingNoun && !state && !error ? selected.filter((value) => !allItems.some((item) => item.id === value)) : []
   const pickedNames = selected.map((value) => allItems.find((item) => item.id === value)?.name ?? '見つからないもの').join('・')
   const footNote = note ?? (maxSelected !== undefined ? `${maxSelected}${unit === '件' ? '件' : ` ${unit}`}まで選べます` : 'いくつでも選べます')
   // S2Vgi（正の形）：頭に「＋〇〇を作る」、一覧の下に「選んだもの」の帯、下の段は案内と［キャンセル］［選ぶ（N件）］。
@@ -330,7 +332,7 @@ export function EntityMultiPickerDialog({ missingNoun = 'もの', confirmLabel, 
     </div>
     </>}
   >
-    <EntityMultiSelect items={maxSelected && selected.length >= maxSelected ? allItems.map((item) => ({ ...item, disabled: item.disabled || !selected.includes(item.id) })) :allItems} folders={folders} foldersFailed={foldersFailed} selected={selected} onChange={setSelected} query={query} onlySelected={onlySelected} readOnly={readOnly} busy={busy || createBusy} state={state} listFooter={!state && missingIds.length ? <>{missingIds.map((key) => <div key={key} className={styles.missingRow}><Checkbox checked disabled={busy || changeDisabled} lockedReason={confirmLockedReason} aria-label={`見つからない${missingNoun}を外す`} onCheckedChange={() => { if (canConfirmNow()) setSelected((now) => now.filter((id) => id !== key)) }}>{`見つからない${missingNoun}（選び直してください）`}</Checkbox></div>)}{listFooter}</> : listFooter} rowExtra={rowExtra} initialFolder={initialFolder} stacked={stacked} disabled={changeDisabled} lockedReason={confirmLockedReason} canChangeNow={canChangeNow ? canConfirmNow : undefined}
+    <EntityMultiSelect items={maxSelected && selected.length >= maxSelected ? allItems.map((item) => ({ ...item, disabled: item.disabled || !selected.includes(item.id) })) :allItems} folders={folders} foldersFailed={foldersFailed} selected={selected} onChange={setSelected} query={query} onlySelected={onlySelected} readOnly={readOnly} busy={busy || createBusy} state={state} listFooter={missingIds.length ? <>{missingIds.map((key) => <div key={key} className={styles.missingRow}><Checkbox checked disabled={readOnly || busy || changeDisabled} lockedReason={confirmLockedReason} aria-label={`見つからない${missingNoun}を外す`} onCheckedChange={() => { if (canConfirmNow()) setSelected((now) => now.filter((id) => id !== key)) }}>{`見つからない${missingNoun}（選び直してください）`}</Checkbox></div>)}{listFooter}</> : listFooter} rowExtra={rowExtra} initialFolder={initialFolder} stacked={stacked} disabled={changeDisabled} lockedReason={confirmLockedReason} canChangeNow={canChangeNow ? canConfirmNow : undefined}
       searchSlot={<>
         <SearchField ref={searchRef} aria-label={`${title}：${searchPlaceholder}`} placeholder={searchPlaceholder} value={query} onChange={setQuery} onClear={() => setQuery('')} />
         {creating && createAction ? <div className={styles.createRow}>

@@ -188,6 +188,20 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
     expect(host.querySelector('[aria-invalid="true"]')).toBeNull()
   })
 
+  it('切り替えた先でほかの口だけが失敗しても、読めたタグは名前で出し「今は選べません」と言わない', async () => {
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    await addAction('タグを付ける', '会員')
+    TAGS['account-4'] = [{ id: 'tag-a1', name: '会員' }]
+    api.genresList.mockResolvedValue({ success: false as const, error: 'offline' })
+    fixture.accountId = 'account-4'
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    expect(api.tagsList).toHaveBeenLastCalledWith({ accountId: 'account-4' })
+    expect(host.textContent).not.toContain('今は選べません')
+    expect(host.textContent).toContain('会員')
+  })
+
   it('外すものがなければ知らせは出ない', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle()
