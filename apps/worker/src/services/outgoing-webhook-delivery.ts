@@ -833,7 +833,9 @@ export async function recordDeliveryOutcome(
           AND consecutive_failures >= ? RETURNING id`,
     )
     .bind(webhookId, OUTGOING_WEBHOOK_AUTO_STOP_FAILURES)]);
-  if (stopped?.results.length !== 1) return;
+  // 工程の再実行では前回の結果が変更行数だけで返る（トリガーの分は含まない）。その時も通知の続きへ進む。
+  const stoppedNow = stopped?.results ? stopped.results.length === 1 : stopped?.meta?.changes === 1;
+  if (!stoppedNow) return;
   const webhook = await db
     .prepare(`SELECT name, line_account_id FROM outgoing_webhooks WHERE id = ?`)
     .bind(webhookId)
