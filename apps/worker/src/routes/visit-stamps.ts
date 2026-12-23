@@ -1,6 +1,6 @@
 import {useLegacyStampCorrection} from '../services/visit-stamp-legacy-use.js';
 import {transferLegacyStampCorrection} from '../services/visit-stamp-legacy-extra.js';
-import {requireStampPublication,requireStampClient} from '../services/visit-stamp-api-contract.js';
+import {requireStampPublication,requireStampClient,stampClientCompatible} from '../services/visit-stamp-api-contract.js';
 import {latestStampCard,rawStampCard} from '../services/visit-stamp-definition-read.js';
 import {stampIssueHistory,stampOwnedOperation,stampEntryAllocations} from '../services/visit-stamp-history.js';
 import { verifyLineIdToken } from '../services/line-id-token-verify.js';
@@ -71,7 +71,7 @@ visitStamps.put('/api/visit-stamps/cards/:id',requireRole('owner','admin'),input
 visitStamps.get('/api/visit-stamps/cards/:id/wallet',async c=>{
   const a=await account(c,c.req.query('accountId')),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));const friend=stampId(c.req.query('friendId'));
   await requireStampClient(db,c.req.param('id'),friend,a,c.req.header('X-Visit-Stamp-Contract'));
-  const wallet=await inspectStampWallet(db,c.req.param('id'),friend,a);return c.json({success:true,data:{wallet,entries:await stampEntries(db,c.req.param('id'),wallet.friendId)}});
+  const wallet=await inspectStampWallet(db,c.req.param('id'),friend,a);return c.json({success:true,data:{wallet,entries:await stampEntries(db,c.req.param('id'),friend,a,wallet.friendId)}});
 });
 visitStamps.post('/api/visit-stamps/cards/:id/grants',requireRole('owner','admin','staff'),inputJsonBoundary(), async c=>{
   const b=await body(c),a=await account(c,b.accountId),db=dbFor(c.env);await stampCard(db,c.req.param('id'),tenant(c));
@@ -171,7 +171,7 @@ visitStamps.get('/api/liff/visit-stamps/cards',async c=>{
   const x=await customer(c),rows=(await x.db.prepare('SELECT a.card_id FROM visit_stamp_card_accounts a JOIN visit_stamp_cards c ON c.id=a.card_id WHERE a.line_account_id=? AND c.is_current=1').bind(x.a).all<{card_id:string}>()).results;
   const data:Array<{card:VisitStampCard;wallet:VisitStampWallet}>=[];for(const r of rows){const card=await stampCard(x.db,r.card_id,x.tenantId);
     if(card.active&&!await stampCardLocked(x.db,card.id,x.friendId,x.a)&&!await stampTierPassed(x.db,card.id,x.friendId)){
-      await requireStampClient(x.db,card.id,x.friendId,x.a,c.req.header('X-Visit-Stamp-Contract'));
+      if(!await stampClientCompatible(x.db,card.id,x.friendId,x.a,c.req.header('X-Visit-Stamp-Contract')))continue;
       const wallet=await stampWallet(x.db,r.card_id,x.friendId,x.a);
       if(data.some(item=>item.wallet.cardId===wallet.cardId))continue;
       data.push({card:await readStampCard(x.db,await rawStampCard(x.db,wallet.editionId??card.id),true),wallet});
@@ -183,7 +183,7 @@ visitStamps.get('/api/liff/visit-stamps/cards/:id',async c=>{
   const x=await customer(c),card=await stampCard(x.db,c.req.param('id'),x.tenantId);
   await requireStampClient(x.db,card.id,x.friendId,x.a,c.req.header('X-Visit-Stamp-Contract'));
   const wallet=await stampWallet(x.db,card.id,x.friendId,x.a);
-  return c.json({success:true,data:{card:await readStampCard(x.db,await rawStampCard(x.db,wallet.editionId??card.id),true),wallet,entries:await stampEntries(x.db,card.id,wallet.friendId)}});
+  return c.json({success:true,data:{card:await readStampCard(x.db,await rawStampCard(x.db,wallet.editionId??card.id),true),wallet,entries:await stampEntries(x.db,card.id,x.friendId,x.a,wallet.friendId)}});
 });
 visitStamps.post('/api/liff/visit-stamps/cards/:id/rewards',inputJsonBoundary(), async c=>{
   const x=await customer(c),b=await body(c);await stampCard(x.db,c.req.param('id'),x.tenantId);

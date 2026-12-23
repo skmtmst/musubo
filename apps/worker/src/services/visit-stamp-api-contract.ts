@@ -8,7 +8,11 @@ export function requireStampPublication(enabled:unknown,contract:unknown){
 }
 /** 旧カードを持つ人には旧契約を保ち、新規の案A受取は書き込む前に再読込を求める。 */
 export async function requireStampClient(db:D1Database,cardId:string,friendId:string,accountId:string,contract:unknown){
- if(contract===STAMP_MILESTONE_CONTRACT)return;
+ if(await stampClientCompatible(db,cardId,friendId,accountId,contract))return;
+ throw new StampError('画面を更新して、スタンプカードを読み直してください',409);
+}
+export async function stampClientCompatible(db:D1Database,cardId:string,friendId:string,accountId:string,contract:unknown){
+ if(contract===STAMP_MILESTONE_CONTRACT)return true;
  const existing=await peekStampIssueContext(db,cardId,friendId,accountId),rule=existing?.card.reward_rule??(await latestStampCard(db,cardId)).reward_rule;
- if(rule==='milestone')throw new StampError('画面を更新して、スタンプカードを読み直してください',409);
+ return rule!=='milestone';
 }

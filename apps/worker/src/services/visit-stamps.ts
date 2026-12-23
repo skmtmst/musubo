@@ -178,9 +178,11 @@ export async function grantStamps(db:D1Database,input:{cardId:string;friendId:st
   if(receipt.delta!==input.count||receipt.reason!==input.reason.trim()||receipt.kind!==input.kind||receipt.line_account_id!==input.accountId)throw new StampError('同じ押印の依頼で内容が変わっています', 409, ["count","reason","kind","accountId"]);
   return readStampWallet(db,input.cardId,input.friendId);
 }
-export async function stampEntries(db:D1Database,cardId:string,friendId:string):Promise<VisitStampEntry[]> {
+export async function stampEntries(db:D1Database,cardId:string,friendId:string,accountId:string,walletFriendId:string):Promise<VisitStampEntry[]> {
+  const ctx=await usesManagedStamp(db,cardId,friendId)?await peekStampIssueContext(db,cardId,friendId,accountId):null;
+  const scope=ctx?stampProgramEntryScope(ctx):{sql:'e.card_id=? AND e.friend_id=?',args:[cardId,walletFriendId]};
   return (await db.prepare(`SELECT id,card_id AS cardId,friend_id AS friendId,line_account_id AS accountId,kind,delta,actor_id AS actorId,reason,created_at AS createdAt,original_id AS originalId
-    FROM visit_stamp_entries WHERE card_id=? AND friend_id=? ORDER BY created_at DESC,id LIMIT 200`).bind(cardId,friendId).all<VisitStampEntry>()).results;
+    FROM visit_stamp_entries e WHERE ${scope.sql} ORDER BY created_at DESC,id LIMIT 200`).bind(...scope.args).all<VisitStampEntry>()).results;
 }
 export async function reverseStampEntry(db:D1Database,id:string,tenantId:string,actorId:string,reason:string) {
   if(typeof reason!=='string'||!reason.trim()||reason.length>500)throw new StampError('取消理由を入力してください');

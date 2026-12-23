@@ -152,3 +152,33 @@ it('店の操作応答は、期限切れで使えない復元余りの理由と�
  expect((await stampWallet(f.db,card,'friend','shop')).balance).toBe(1);
  }finally{vi.useRealTimers();}
 });
+
+it('旧契約の一覧では案Aだけを飛ばし、旧カードを表示する',async()=>{
+ const legacy=await saveStampCard(f.db,tenant,{name:'旧カード',accountIds:['shop'],active:true,expectedVersion:0,settings:{mode:'visit',amountUnit:1000,maxPerVisit:1,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],rewards:[{id:'r',name:'特典',stamps:1}]}});
+ await saveA();
+ const result=await call('/api/liff/visit-stamps/cards?accountId=shop');
+ expect(result.status).toBe(200);
+ expect((await result.json() as any).data.map((x:any)=>x.card.id)).toEqual([legacy.id]);
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_series_members').get()).toEqual({n:0});
+});
+
+it('切替前後の押印と使用履歴を本人の詳細・管理財布で読める',async()=>{
+ const {setStampPin,offerStampReward,useStampReward,stampWallet}=await import('../services/visit-stamps.js');
+ await setStampPin(f.db,'shop','staff','1234');
+ const grant=(requestId:string,reason:string)=>grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,reason,actorId:'staff',requestId,kind:'manual'});
+ await grant('old-history','旧押印');await saveA();
+ const offer=await offerStampReward(f.db,card,'friend','shop','reward','old-reward');
+ await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
+ const wallet=await stampWallet(f.db,card,'friend','shop');await grant('new-history','新押印');
+ const selected=await offerStampReward(f.db,card,'friend','shop','reward','new-reward',wallet.issuedCardId);
+ await useStampReward(f.db,selected.id,'friend','shop','staff','1234');
+ f.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES('another-friend','U-another','shop')");
+ await grantStamps(f.db,{cardId:card,friendId:'another-friend',accountId:'shop',count:1,reason:'別の人の押印',actorId:'staff',requestId:'another-history',kind:'manual'});
+ for(const path of [`/api/liff/visit-stamps/cards/${card}?accountId=shop`,`/api/visit-stamps/cards/${card}/wallet?accountId=shop&friendId=friend`]){
+  const response=await contractCall(path);expect(response.status).toBe(200);
+  const entries=(await response.json() as any).data.entries;
+  expect(entries.map((e:any)=>e.reason)).toEqual(expect.arrayContaining(['旧押印','新押印']));
+  expect(entries.some((e:any)=>e.kind==='redeem'&&e.delta===0)).toBe(true);
+  expect(entries.map((e:any)=>e.reason)).not.toContain('別の人の押印');
+ }
+});
