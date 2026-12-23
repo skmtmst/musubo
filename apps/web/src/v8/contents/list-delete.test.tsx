@@ -488,6 +488,33 @@ describe('まとめて削除', () => {
     expect(host.textContent).not.toContain('失敗')
   })
 
+  it('窓を開いた後に選択から外した札は消さず、確かめ直してもらう', async () => {
+    media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
+    await render()
+    await selectAll()
+    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(host.querySelector('input[aria-label="B.pngを選ぶ"]'))
+    await click(buttonIn(dialog(), '削除する'))
+    await settle()
+    expect(deleteCalls()).toHaveLength(0)
+    expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
+  })
+
+  it('1件目の返事を待つ間に選択から外した札は消さず、「一覧にありません」と伝える', async () => {
+    media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
+    const firstDelete = deferred<number>()
+    deleteStatus.set('m-a', () => firstDelete.promise)
+    await render()
+    await selectAll()
+    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(dialog(), '削除する'))
+    await click(host.querySelector('input[aria-label="B.pngを選ぶ"]'))
+    await act(async () => { firstDelete.resolve(200) })
+    await settle()
+    expect(deleteCalls().map((call) => call.path)).toEqual(['/api/media/m-a'])
+    expect(toast).toHaveBeenCalledWith('削除しました（1 件）。1 件は一覧にありませんでした。')
+  })
+
   it('M2 途中でアカウントが変わったら処理中の窓を閉じて抜け、残りを消さない', async () => {
     media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
     const firstDelete = deferred<number>()
@@ -505,6 +532,6 @@ describe('まとめて削除', () => {
     expect(deleteCalls().map((call) => call.path)).toEqual(['/api/media/m-a'])
     expect(dialog()).toBeNull()
     expect(document.body.textContent).not.toContain('処理中…（')
-    expect(toast).not.toHaveBeenCalled()
+    expect(toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('1件は終わりました。残り1件はしていません。'), { tone: 'info' })
   })
 })

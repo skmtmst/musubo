@@ -66,6 +66,7 @@ import { MediaQuotaGuidance } from './media-quota-guidance'
 import MediaUploadDialog from './media-upload-dialog'
 import { formatMediaSize } from './media-usage-display'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 
 const EMPTY_KPIS: MediaKpis = {
   known: false,
@@ -561,7 +562,7 @@ export default function MediaLibraryListV8() {
     const current = () => mounted.current && canManageRef.current && context?.scope === accountScope.current && context.ticket === bulkTicket.current
     if (!current() || bulkLock.current) return
     bulkLock.current = true
-    void deleteMediaSelection({ items, latestAccountRef, load, loadKpis, saveErrors, selectedAccountId, selectionItems, setBulkBusy, setBulkConfirm, setBulkProgress, setError, setSelected, isCurrent: current }, ids).finally(() => {
+    void deleteMediaSelection({ items, runner: bulkRunner, latestAccountRef, load, loadKpis, saveErrors, selectedAccountId, selectionItems, setBulkBusy, setBulkConfirm, setBulkProgress, setError, setSelected, isCurrent: current }, ids).finally(() => {
       bulkLock.current = false
       if (mounted.current && context?.scope === accountScope.current && context.ticket === bulkTicket.current) {
         bulkTicket.current = null; setBulkBusy(false); setBulkConfirm(null); setBulkProgress(null)
@@ -785,6 +786,14 @@ export default function MediaLibraryListV8() {
   const [selectionLoading, setSelectionLoading] = useState(false)
   const [selectionError, setSelectionError] = useState('')
   const selectionScope = JSON.stringify([selectedAccountId, folderFilter, query, [...kinds].sort(), showNearLimitOnly, showArchivedOnly, sort])
+  /* まとめての削除は共通の実行の仕組みを通す。候補は今選ばれていて、使っていないと分かっている札。 */
+  const bulkRunner = useBulkRunner<MediaItem>({
+    getId: item => item.id,
+    live: canManageMedia ? [...new Map([...items, ...selectionItems].map(item => [item.id, item])).values()].filter(item => selected.has(item.id) && isKnownUnused(item)) : [],
+    scope: `${renderedScope.generation}|${selectionScope}`,
+    allowed: canManageMedia,
+    loading,
+  })
   const selectionScopeRef = useRef(selectionScope)
   selectionScopeRef.current = selectionScope
   useEffect(() => { setSelected(new Set()); setSelectionItems([]); setSelectionTotal(undefined); setSelectionLoading(false); setSelectionError('') }, [selectionScope])
@@ -1102,6 +1111,7 @@ export default function MediaLibraryListV8() {
           ) : null}
           {canManageMedia ? (
             <BulkBar
+              runner={bulkRunner}
               filtered={hasFilter}
               onClear={() => setSelected(new Set())}
               count={selected.size}
