@@ -36,7 +36,7 @@
    "pinned": "送信待ちの配信は値を common_var_snapshot に写して持つ（broadcasts を確かめる）",
    "reserved": "予定の値は common_var_schedules を確かめる",
    "pending": "同上",
-   "outside": "全部の版。書くだけで、送る口も画面も読まない"
+   "outside": "全部の版。変更履歴の画面に出すだけで、送る口も値を戻す口も読まない"
   },
   "customer_notification_versions": {
    "current": "customer_notification_definitions.current_version_id の版",
