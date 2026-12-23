@@ -62,11 +62,14 @@ import {
 import { AffiliateArchiveDialog } from './dialogs'
 import {
   AffiliateBulkStopDialog,
+  BULK_STOP_REQUEST_TIMEOUT_MS,
+  bulkStopFailureReason,
   bulkStopUnavailableReason,
   formatBulkFailureSummary,
-  formatBulkPeopleNames,
+  formatBulkInterruptedToast,
   formatBulkStoppedSummary,
-  formatBulkTargetsWithCode,
+  hasAffiliatePendingConversions,
+  isRetryableBulkStopFailure,
   type BulkStopFailure,
   type BulkStopOutcome,
   type BulkStopSession,
@@ -102,8 +105,16 @@ type SortKey = 'conversions' | 'reward' | 'name' | 'newest'
 type GroupKey = 'all' | 'rate' | 'fixed' | 'none' | 'stopped'
 type LoadState = 'loading' | 'ready' | 'error'
 
-/* 通信失敗・時間切れ・5xx は成否を断定できないため「結果を確認できない」に分類する。 */
+/* 通信失敗・時間切れ・手動中断・5xx は成否を断定できないため「止まったか確認できない」に分類する。 */
+class BulkStopUncertainError extends Error {
+  constructor(reason: 'timeout' | 'manual-stop') {
+    super(reason)
+    this.name = 'BulkStopUncertainError'
+  }
+}
+
 function isUnknownBulkStopOutcome(cause: unknown): boolean {
+  if (cause instanceof BulkStopUncertainError) return true
   if (isApiErrorInstance(cause)) {
     return cause.status >= 500 || cause.status === 408 || cause.status <= 0
   }
@@ -135,7 +146,7 @@ const GROUPS: Array<{ key: GroupKey; label: string; match: (row: AffiliateListRo
 export default function AffiliatorsTab() {
   const saveErrors = useSaveFormErrors()
   const samePageUrl = useSamePageUrl()
-  const { readonly, rolePending, narrow, accountId, setCount, focusAffiliateId } = useAffiliateShell()
+  const { readonly, rolePending, narrow, accountId, accountName = null, setCount, focusAffiliateId } = useAffiliateShell()
   const settlementPeriod = useMemo(() => currentSettlementPeriod(), [])
 
   /* ===== 一覧 ===== */
@@ -175,29 +186,60 @@ export default function AffiliatorsTab() {
   const [monthlyFlowOpen, setMonthlyFlowOpen] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [bulkSession, setBulkSession] = useState<BulkStopSession | null>(null)
-  const [bulkBusy, setBulkBusy] = useState(false)
+  const [busySessionIds, setBusySessionIds] = useState<Set<number>>(() => new Set())
   const [bulkError, setBulkError] = useState('')
   const [bulkFailures, setBulkFailures] = useState<BulkStopFailure[]>([])
+  const [bulkAlreadyStopped, setBulkAlreadyStopped] = useState<BulkStopTarget[]>([])
   const [bulkUnknown, setBulkUnknown] = useState<BulkStopTarget[]>([])
   const [bulkNotSent, setBulkNotSent] = useState<BulkStopTarget[]>([])
   const [bulkRetryableIds, setBulkRetryableIds] = useState<string[]>([])
   const [bulkAckSnapshot, setBulkAckSnapshot] = useState<Set<string>>(() => new Set())
   const [lastBulkOutcome, setLastBulkOutcome] = useState<BulkStopOutcome | null>(null)
+  const [dialogCloseGen, setDialogCloseGen] = useState(0)
   const [linkBaseUrl, setLinkBaseUrl] = useState<string | null>(null)
 
-  const listAccount = useRef(accountId)
-  listAccount.current = accountId
+  const accountGenRef = useRef<{ id: string | null; generation: number }>({
+    id: accountId,
+    generation: 0,
+  })
+  if (accountGenRef.current.id !== accountId) {
+    accountGenRef.current = {
+      id: accountId,
+      generation: accountGenRef.current.generation + 1,
+    }
+  }
+  const listLoadVersionRef = useRef(0)
+  const approvalsLoadVersionRef = useRef(0)
+  const nextBulkSessionIdRef = useRef(0)
+  const runningSessionIdsRef = useRef(new Set<number>())
+  const manualStopCallbacksRef = useRef(new Map<number, () => void>())
+  const doneBySessionRef = useRef(new Map<number, Set<string>>())
+  const alreadyStoppedBySessionRef = useRef(new Map<number, Set<string>>())
+  const dialogCloseGenRef = useRef(0)
+  const bulkSessionRef = useRef<BulkStopSession | null>(null)
+  bulkSessionRef.current = bulkSession
+  const bulkRetryableIdsRef = useRef<string[]>([])
+  bulkRetryableIdsRef.current = bulkRetryableIds
+  const lastBulkOutcomeRef = useRef<BulkStopOutcome | null>(null)
+  const updateLastBulkOutcome = useCallback((next: BulkStopOutcome | null) => {
+    lastBulkOutcomeRef.current = next
+    setLastBulkOutcome(next)
+  }, [])
+
   useEffect(() => {
     setRows([])
     setPendingItems([])
     setApprovalTruncated(false)
     setApprovalState('loading')
-    setLastBulkOutcome(null)
-  }, [accountId])
+    updateLastBulkOutcome(null)
+  }, [accountId, updateLastBulkOutcome])
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+      manualStopCallbacksRef.current.clear()
+    }
   }, [])
 
   /* 配布URLの土台（短縮ドメイン）。取れなくても /r/ で作れる。 */
@@ -210,16 +252,95 @@ export default function AffiliatorsTab() {
     return () => { cancelled = true }
   }, [])
 
-  const loadList = useCallback(async () => {
-    if (!accountId) { setLoadState('ready'); return }
-    setLoadState('loading')
+  const clearBulkDialog = useCallback(() => {
+    if (bulkSessionRef.current !== null) {
+      dialogCloseGenRef.current += 1
+      setDialogCloseGen(dialogCloseGenRef.current)
+    }
+    bulkSessionRef.current = null
+    setBulkAckSnapshot(new Set())
+    setBulkSession(null)
+    setBulkError('')
+    setBulkFailures([])
+    setBulkAlreadyStopped([])
+    setBulkUnknown([])
+    setBulkNotSent([])
+    setBulkRetryableIds([])
+  }, [])
+
+  const reconcileBulkOutcome = useCallback(
+    (nextRows: AffiliateListRow[], targetAccountId: string | null) => {
+      const current = lastBulkOutcomeRef.current
+      if (!current || current.accountId !== targetAccountId || current.unknown.length === 0) return
+      const stoppedIds = new Set(nextRows.filter((row) => !row.isActive).map((row) => row.id))
+      const confirmed = current.unknown.filter((item) => stoppedIds.has(item.id))
+      if (confirmed.length === 0) return
+      const stillUnknown = current.unknown.filter((item) => !stoppedIds.has(item.id))
+      const nextDoneCount = current.doneCount + confirmed.length
+
+      const activeSession = bulkSessionRef.current
+      if (activeSession && activeSession.accountId === targetAccountId) {
+        const doneSet = doneBySessionRef.current.get(activeSession.sessionId)
+        if (doneSet) {
+          for (const item of confirmed) doneSet.add(item.id)
+          const alreadySet = alreadyStoppedBySessionRef.current.get(activeSession.sessionId) ?? new Set<string>()
+          setBulkAckSnapshot(new Set([...doneSet, ...alreadySet]))
+        }
+      }
+
+      if (stillUnknown.length === 0 && current.failures.length === 0 && current.notSent.length === 0) {
+        updateLastBulkOutcome(null)
+        setSelected(new Set())
+        if (activeSession && activeSession.accountId === targetAccountId) {
+          clearBulkDialog()
+        }
+        notifyToast(`${formatNumber(nextDoneCount)} 人の紹介を止めました。`)
+        return
+      }
+
+      const nextOutcome: BulkStopOutcome = {
+        ...current,
+        doneCount: nextDoneCount,
+        unknown: stillUnknown,
+      }
+      updateLastBulkOutcome(nextOutcome)
+      if (activeSession && activeSession.accountId === targetAccountId) {
+        setBulkUnknown(stillUnknown)
+        if (stillUnknown.length > 0 || nextOutcome.notSent.length > 0) {
+          setBulkError(formatBulkStoppedSummary(nextOutcome))
+        } else if (nextOutcome.failures.length > 0) {
+          const retryNote =
+            bulkRetryableIdsRef.current.length > 0
+              ? 'もう一度押すと未完了の人だけやり直します。'
+              : '閉じて一覧の状態を確かめてください。'
+          setBulkError(
+            `${formatNumber(nextDoneCount)} 人を止めました。${formatNumber(nextOutcome.failures.length)} 人は止められませんでした。${retryNote}`,
+          )
+        }
+      }
+    },
+    [clearBulkDialog, updateLastBulkOutcome],
+  )
+
+  const loadList = useCallback(async (options: { background?: boolean } = {}) => {
+    const startAccountId = accountId
+    const startAccountGen = accountGenRef.current.generation
+    const requestVersion = ++listLoadVersionRef.current
+    const isLatest = () =>
+      mounted.current &&
+      accountGenRef.current.id === startAccountId &&
+      accountGenRef.current.generation === startAccountGen &&
+      listLoadVersionRef.current === requestVersion
+
+    if (!startAccountId) { setLoadState('ready'); return }
+    if (!options.background) setLoadState('loading')
     try {
-      const [affiliatesRes, reportRes] = await Promise.all([api.affiliates.list(accountId), api.affiliates.allReport()])
+      const [affiliatesRes, reportRes] = await Promise.all([api.affiliates.list(startAccountId), api.affiliates.allReport()])
       if (!affiliatesRes.success || !reportRes.success) throw new Error('fetch failed')
       const affiliates = affiliatesRes.data as unknown as AffiliateItem[]
       const report = new Map((reportRes.data as unknown as AffiliateReportRow[]).map((r) => [r.affiliateId, r]))
-      if (!mounted.current || listAccount.current !== accountId) return
-      setRows(affiliates.map((a) => {
+      if (!isLatest()) return
+      const mappedRows: AffiliateListRow[] = affiliates.map((a) => {
         const rep = report.get(a.id)
         return {
           ...a,
@@ -234,26 +355,37 @@ export default function AffiliatorsTab() {
           linkCount: rep?.linkCount ?? 0,
           friendAdds: rep?.friendAdds ?? 0,
         }
-      }))
+      })
+      setRows(mappedRows)
       setLoadState('ready')
+      reconcileBulkOutcome(mappedRows, startAccountId)
     } catch {
-      if (!mounted.current || listAccount.current !== accountId) return
+      if (!isLatest() || options.background) return
       setRows([])
       setLoadState('error')
     }
-  }, [accountId])
+  }, [accountId, reconcileBulkOutcome])
 
   const loadApprovals = useCallback(async (options: { fresh?: boolean } = {}) => {
+    const startAccountId = accountId
+    const startAccountGen = accountGenRef.current.generation
+    const requestVersion = ++approvalsLoadVersionRef.current
+    const isLatest = () =>
+      mounted.current &&
+      accountGenRef.current.id === startAccountId &&
+      accountGenRef.current.generation === startAccountGen &&
+      approvalsLoadVersionRef.current === requestVersion
+
     setApprovalState('loading')
     try {
       // 件数取得（affiliates.tsx）と同じ条件のため、同時に実行された場合は1本にまとまる。
-      const pending = await listAllConversionApprovals('pending', 0, { accountId, fresh: options.fresh })
-      if (!mounted.current || listAccount.current !== accountId) return
+      const pending = await listAllConversionApprovals('pending', 0, { accountId: startAccountId, fresh: options.fresh })
+      if (!isLatest()) return
       setPendingItems(pending.items)
       setApprovalTruncated(pending.truncated)
       setApprovalState('ready')
     } catch {
-      if (mounted.current && listAccount.current === accountId) setApprovalState('error')
+      if (isLatest()) setApprovalState('error')
     }
   }, [accountId])
 
@@ -412,16 +544,28 @@ export default function AffiliatorsTab() {
     [stoppablePagedRows, selected],
   )
   const excludedPendingOnPage = useMemo(
-    () => pagedRows.filter((row) => row.isActive && pendingAffiliateIds.has(row.id)),
+    () => pagedRows.filter((row) => row.isActive && hasAffiliatePendingConversions(row, pendingAffiliateIds)),
     [pagedRows, pendingAffiliateIds],
   )
   const resetKey = [folderId, query, filters.join(','), group, sort, pageSize, currentPage].join('|')
   const bulkScopeKey = `${accountId ?? ''}\u0000${readonly ? 'ro' : 'rw'}\u0000${resetKey}`
+  const scopeGenRef = useRef<{ key: string; generation: number }>({
+    key: bulkScopeKey,
+    generation: 0,
+  })
+  if (scopeGenRef.current.key !== bulkScopeKey) {
+    scopeGenRef.current = {
+      key: bulkScopeKey,
+      generation: scopeGenRef.current.generation + 1,
+    }
+  }
+  const currentScopeGeneration = scopeGenRef.current.generation + dialogCloseGen
+  const dialogBusy = bulkSession !== null && busySessionIds.has(bulkSession.sessionId)
 
-  const bulkAcknowledged = useRef(new Set<string>())
-  const bulkRunningRef = useRef(false)
   const liveBulkState = useRef({
-    scopeKey: bulkScopeKey,
+    accountId,
+    scopeGeneration: scopeGenRef.current.generation + dialogCloseGenRef.current,
+    readonly,
     rolePending,
     approvalState,
     approvalTruncated,
@@ -431,7 +575,9 @@ export default function AffiliatorsTab() {
     selected,
   })
   liveBulkState.current = {
-    scopeKey: bulkScopeKey,
+    accountId,
+    scopeGeneration: scopeGenRef.current.generation + dialogCloseGenRef.current,
+    readonly,
     rolePending,
     approvalState,
     approvalTruncated,
@@ -440,17 +586,6 @@ export default function AffiliatorsTab() {
     pendingAffiliateIds,
     selected,
   }
-
-  const clearBulkDialog = useCallback(() => {
-    bulkAcknowledged.current.clear()
-    setBulkAckSnapshot(new Set())
-    setBulkSession(null)
-    setBulkError('')
-    setBulkFailures([])
-    setBulkUnknown([])
-    setBulkNotSent([])
-    setBulkRetryableIds([])
-  }, [])
 
   const previousScopeKey = useRef(bulkScopeKey)
   useEffect(() => {
@@ -469,64 +604,141 @@ export default function AffiliatorsTab() {
     setSelected((cur) => pruneSelection(cur, stoppablePagedIds))
   }, [loadState, approvalState, approvalTruncated, stoppablePagedIds])
 
+  const setSessionBusy = useCallback((sessionId: number, active: boolean) => {
+    setBusySessionIds((cur) => {
+      const has = cur.has(sessionId)
+      if (active === has) return cur
+      const next = new Set(cur)
+      if (active) next.add(sessionId)
+      else next.delete(sessionId)
+      return next
+    })
+  }, [])
+
+  const archiveWithSessionControl = useCallback(
+    (sessionId: number, targetId: string) =>
+      new Promise<Awaited<ReturnType<typeof api.affiliates.archive>>>((resolve, reject) => {
+        let settled = false
+        const finish = (fn: () => void) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          manualStopCallbacksRef.current.delete(sessionId)
+          fn()
+        }
+        const timer = setTimeout(() => {
+          finish(() => reject(new BulkStopUncertainError('timeout')))
+        }, BULK_STOP_REQUEST_TIMEOUT_MS)
+        manualStopCallbacksRef.current.set(sessionId, () => {
+          finish(() => reject(new BulkStopUncertainError('manual-stop')))
+        })
+        api.affiliates
+          .archive(targetId, { mode: 'pause', requireNoPendingConversions: true })
+          .then(
+            (res) => finish(() => resolve(res)),
+            (err) => finish(() => reject(err)),
+          )
+      }),
+    [],
+  )
+
+  const stopRemainingForCurrentSession = useCallback(() => {
+    const active = bulkSessionRef.current
+    if (!active) return
+    manualStopCallbacksRef.current.get(active.sessionId)?.()
+  }, [])
+
   const openBulkStopDialog = () => {
     if (readonly || rolePending || selectedStoppableRows.length === 0) return
-    bulkAcknowledged.current.clear()
+    const sessionId = ++nextBulkSessionIdRef.current
+    const scopeGeneration = scopeGenRef.current.generation + dialogCloseGenRef.current
+    doneBySessionRef.current.set(sessionId, new Set())
+    alreadyStoppedBySessionRef.current.set(sessionId, new Set())
     setBulkAckSnapshot(new Set())
     setBulkError('')
     setBulkFailures([])
+    setBulkAlreadyStopped([])
     setBulkUnknown([])
     setBulkNotSent([])
     setBulkRetryableIds([])
-    setBulkSession({
+    const nextSession: BulkStopSession = {
+      sessionId,
       accountId,
-      scopeKey: bulkScopeKey,
+      accountName,
+      scopeGeneration,
       targets: selectedStoppableRows.map((row) => ({ id: row.id, name: row.name, code: row.code })),
       excludedPending: excludedPendingOnPage.map((row) => ({ id: row.id, name: row.name, code: row.code })),
       started: false,
-    })
+    }
+    bulkSessionRef.current = nextSession
+    setBulkSession(nextSession)
   }
 
   const runBulkArchive = useCallback(async (): Promise<boolean | undefined> => {
-    if (!bulkSession || bulkRunningRef.current || bulkBusy) return undefined
+    const session = bulkSession
+    if (!session || runningSessionIdsRef.current.has(session.sessionId)) return undefined
     const live = liveBulkState.current
-    if (live.scopeKey !== bulkSession.scopeKey || live.rolePending) return undefined
+    if (
+      live.scopeGeneration !== session.scopeGeneration ||
+      live.accountId !== session.accountId ||
+      live.readonly ||
+      live.rolePending
+    ) {
+      return undefined
+    }
     if (live.approvalState !== 'ready' || live.approvalTruncated) {
       setBulkError('承認待ちの成果を確認できませんでした。閉じて一覧を読み直してください。')
       return undefined
     }
 
-    if (!bulkSession.started) {
+    if (!session.started) {
       const nowTargets = live.stoppablePagedRows
         .filter((row) => live.selected.has(row.id))
         .map((row) => ({ id: row.id, name: row.name, code: row.code }))
       const nowExcluded = live.pagedRows
-        .filter((row) => row.isActive && live.pendingAffiliateIds.has(row.id))
+        .filter((row) => row.isActive && hasAffiliatePendingConversions(row, live.pendingAffiliateIds))
         .map((row) => ({ id: row.id, name: row.name, code: row.code }))
-      const pinnedIds = bulkSession.targets.map((target) => target.id)
+      const pinnedIds = session.targets.map((target) => target.id)
       const nowIds = nowTargets.map((target) => target.id)
       if (!sameIds(pinnedIds, nowIds)) {
-        setBulkSession((cur) => (cur ? { ...cur, targets: nowTargets, excludedPending: nowExcluded } : null))
+        setBulkSession((cur) =>
+          cur && cur.sessionId === session.sessionId
+            ? { ...cur, targets: nowTargets, excludedPending: nowExcluded }
+            : cur,
+        )
         setBulkError(BULK_CHANGED_NOTICE)
         return undefined
       }
-      setBulkSession((cur) => (cur ? { ...cur, started: true } : null))
+      setBulkSession((cur) => (cur && cur.sessionId === session.sessionId ? { ...cur, started: true } : cur))
     }
 
-    const retryFilter = bulkSession.started && bulkRetryableIds.length > 0 ? new Set(bulkRetryableIds) : null
-    const queue = bulkSession.targets.filter(
-      (target) => !bulkAcknowledged.current.has(target.id) && (!retryFilter || retryFilter.has(target.id)),
+    const sessionId = session.sessionId
+    const doneSet = doneBySessionRef.current.get(sessionId) ?? new Set<string>()
+    doneBySessionRef.current.set(sessionId, doneSet)
+    const alreadySet = alreadyStoppedBySessionRef.current.get(sessionId) ?? new Set<string>()
+    alreadyStoppedBySessionRef.current.set(sessionId, alreadySet)
+
+    const retryFilter = session.started && bulkRetryableIds.length > 0 ? new Set(bulkRetryableIds) : null
+    const queue = session.targets.filter(
+      (target) =>
+        !doneSet.has(target.id) &&
+        !alreadySet.has(target.id) &&
+        (!retryFilter || retryFilter.has(target.id)),
     )
     if (queue.length === 0) return undefined
 
-    const startScopeKey = bulkSession.scopeKey
+    const startAccountId = session.accountId
+    const startAccountName = session.accountName
+    const startScopeGeneration = session.scopeGeneration
     const isCurrent = () =>
       mounted.current &&
-      liveBulkState.current.scopeKey === startScopeKey &&
+      liveBulkState.current.scopeGeneration === startScopeGeneration &&
+      liveBulkState.current.accountId === startAccountId &&
+      !liveBulkState.current.readonly &&
       !liveBulkState.current.rolePending
 
-    bulkRunningRef.current = true
-    setBulkBusy(true)
+    runningSessionIdsRef.current.add(sessionId)
+    setSessionBusy(sessionId, true)
     setBulkError('')
 
     const failures: Array<BulkStopFailure & { retryable: boolean }> = []
@@ -555,33 +767,45 @@ export default function AffiliatorsTab() {
           continue
         }
         if (!liveRow.isActive) {
-          failures.push({ id: target.id, name: liveRow.name, reason: 'すでに停止中です', retryable: false })
+          alreadySet.add(target.id)
+          setSelected((cur) => {
+            if (!cur.has(target.id)) return cur
+            const next = new Set(cur)
+            next.delete(target.id)
+            return next
+          })
           continue
         }
-        if (currentState.pendingAffiliateIds.has(target.id)) {
+        if (hasAffiliatePendingConversions(liveRow, currentState.pendingAffiliateIds)) {
           failures.push({
             id: target.id,
             name: liveRow.name,
-            reason: '承認待ちの成果があるため止められません',
+            reason: '承認待ちの成果があるため止めていません',
             retryable: false,
           })
           continue
         }
 
         try {
-          const res = await api.affiliates.archive(target.id, { mode: 'pause' })
+          const res = await archiveWithSessionControl(sessionId, target.id)
           if (!res.success) {
+            const detail = res.error
+              ? bulkFailureReason(
+                  new Error(res.error),
+                  '理由を取得できませんでした（一覧を読み直して状態を確かめてください）',
+                )
+              : '理由を取得できませんでした（一覧を読み直して状態を確かめてください）'
+            failures.push({
+              id: target.id,
+              name: liveRow.name,
+              reason: detail,
+              retryable: true,
+            })
             if (!isCurrent()) {
               notSentItems.push(...queue.slice(index + 1))
               interrupted = true
               break
             }
-            failures.push({
-              id: target.id,
-              name: liveRow.name,
-              reason: bulkFailureReason(new Error(res.error || ''), '紹介を止められませんでした'),
-              retryable: true,
-            })
             continue
           }
           if (!isCurrent()) {
@@ -590,7 +814,7 @@ export default function AffiliatorsTab() {
             interrupted = true
             break
           }
-          bulkAcknowledged.current.add(target.id)
+          doneSet.add(target.id)
           setRows((cur) => cur.map((row) => (row.id === target.id ? { ...row, isActive: false } : row)))
           setSelected((cur) => {
             if (!cur.has(target.id)) return cur
@@ -605,44 +829,56 @@ export default function AffiliatorsTab() {
             if (!isCurrent()) interrupted = true
             break
           }
+          const retryable = isRetryableBulkStopFailure(cause)
+          failures.push({
+            id: target.id,
+            name: liveRow.name,
+            reason: bulkStopFailureReason(cause),
+            retryable,
+          })
           if (!isCurrent()) {
             notSentItems.push(...queue.slice(index + 1))
             interrupted = true
             break
           }
-          const retryable = !(isApiErrorInstance(cause) && cause.status === 404)
-          failures.push({
-            id: target.id,
-            name: liveRow.name,
-            reason: bulkFailureReason(cause, '紹介を止められませんでした'),
-            retryable,
-          })
         }
       }
 
       if (!mounted.current) return undefined
 
+      const allAlreadyStopped = session.targets.filter((target) => alreadySet.has(target.id))
+      const doneTotal = session.targets.filter((target) => doneSet.has(target.id)).length + inFlightDone
+      const failureList = failures.map(({ id, name, reason }) => ({ id, name, reason }))
+
       if (interrupted) {
-        const doneCount = bulkAcknowledged.current.size + inFlightDone
+        const sameAccountNow = liveBulkState.current.accountId === startAccountId
         notifyToast(
-          `途中で紹介のまとめ停止を止めました（済み ${formatNumber(doneCount)} 人／失敗 ${formatNumber(failures.length)} 人／結果を確認できない ${formatNumber(unknownItems.length)} 人／していない ${formatNumber(notSentItems.length)} 人）。一覧を読み直します。`,
-          { tone: unknownItems.length > 0 || failures.length > 0 ? 'error' : 'info' },
+          formatBulkInterruptedToast({
+            accountName: startAccountName,
+            sameAccount: sameAccountNow,
+            doneCount: doneTotal,
+            alreadyStoppedCount: allAlreadyStopped.length,
+            failures: failureList,
+            unknown: unknownItems,
+            notSentCount: notSentItems.length,
+          }),
+          { tone: unknownItems.length > 0 || failureList.length > 0 ? 'error' : 'info' },
         )
-        if (liveBulkState.current.scopeKey === startScopeKey) {
-          void loadList()
+        if (sameAccountNow) {
+          void loadList({ background: true })
           void loadApprovals({ fresh: true })
         }
         return undefined
       }
 
-      const acknowledged = new Set(bulkAcknowledged.current)
-      setBulkAckSnapshot(acknowledged)
-      const doneTotal = bulkSession.targets.filter((target) => acknowledged.has(target.id)).length
-      const failureList = failures.map(({ id, name, reason }) => ({ id, name, reason }))
+      setBulkAckSnapshot(new Set([...doneSet, ...alreadySet]))
+      setBulkAlreadyStopped(allAlreadyStopped)
 
       if (unknownItems.length > 0 || notSentItems.length > 0) {
         const outcome: BulkStopOutcome = {
+          accountId: startAccountId,
           doneCount: doneTotal,
+          alreadyStopped: allAlreadyStopped,
           failures: failureList,
           unknown: unknownItems,
           notSent: notSentItems,
@@ -651,14 +887,11 @@ export default function AffiliatorsTab() {
         setBulkUnknown(unknownItems)
         setBulkNotSent(notSentItems)
         setBulkRetryableIds([])
-        setLastBulkOutcome(outcome)
+        updateLastBulkOutcome(outcome)
         setSelected(new Set())
-        const unknownPart = unknownItems.length > 0 ? `結果を確認できない紹介者：${formatBulkTargetsWithCode(unknownItems)}` : ''
-        const notSentPart = notSentItems.length > 0 ? `${unknownPart ? '。' : ''}していない紹介者：${formatBulkPeopleNames(notSentItems)}` : ''
-        const detailPart = unknownPart || notSentPart ? `${unknownPart}${notSentPart}。` : ''
-        setBulkError(
-          `途中で処理を止めました（済み ${formatNumber(doneTotal)} 人／失敗 ${formatNumber(failureList.length)} 人／結果を確認できない ${formatNumber(unknownItems.length)} 人／していない ${formatNumber(notSentItems.length)} 人）。${detailPart}閉じて一覧を読み直し、今の状態を確かめてください。`,
-        )
+        setBulkError(formatBulkStoppedSummary(outcome))
+        void loadList({ background: true })
+        void loadApprovals({ fresh: true })
         return false
       }
 
@@ -668,30 +901,52 @@ export default function AffiliatorsTab() {
         setBulkUnknown([])
         setBulkNotSent([])
         setBulkRetryableIds(retryIds)
-        setLastBulkOutcome({
+        updateLastBulkOutcome({
+          accountId: startAccountId,
           doneCount: doneTotal,
+          alreadyStopped: allAlreadyStopped,
           failures: failureList,
           unknown: [],
           notSent: [],
         })
         setSelected(new Set(retryIds))
+        const alreadyNote =
+          allAlreadyStopped.length > 0 ? `（ほか ${formatNumber(allAlreadyStopped.length)} 人はすでに止まっていました）` : ''
         const retryNote = retryIds.length > 0 ? 'もう一度押すと未完了の人だけやり直します。' : '閉じて一覧の状態を確かめてください。'
-        setBulkError(`${formatNumber(doneTotal)} 人を止めました。${formatNumber(failureList.length)} 人は止められませんでした。${retryNote}`)
+        setBulkError(`${formatNumber(doneTotal)} 人を止めました${alreadyNote}。${formatNumber(failureList.length)} 人は止められませんでした。${retryNote}`)
         return false
       }
 
-      setLastBulkOutcome(null)
+      updateLastBulkOutcome(null)
       setSelected(new Set())
       clearBulkDialog()
-      notifyToast(`${formatNumber(doneTotal)} 人の紹介を止めました。`)
+      if (allAlreadyStopped.length > 0 && doneTotal > 0) {
+        notifyToast(
+          `${formatNumber(doneTotal)} 人の紹介を止めました（ほか ${formatNumber(allAlreadyStopped.length)} 人はすでに止まっていました）。`,
+        )
+      } else if (allAlreadyStopped.length > 0) {
+        notifyToast(`選んだ ${formatNumber(allAlreadyStopped.length)} 人はすでに紹介が止まっていました。`)
+      } else {
+        notifyToast(`${formatNumber(doneTotal)} 人の紹介を止めました。`)
+      }
       void loadList()
       void loadApprovals({ fresh: true })
       return true
     } finally {
-      bulkRunningRef.current = false
-      if (mounted.current) setBulkBusy(false)
+      runningSessionIdsRef.current.delete(sessionId)
+      manualStopCallbacksRef.current.delete(sessionId)
+      if (mounted.current) setSessionBusy(sessionId, false)
     }
-  }, [bulkBusy, bulkRetryableIds, bulkSession, clearBulkDialog, loadApprovals, loadList])
+  }, [
+    archiveWithSessionControl,
+    bulkRetryableIds,
+    bulkSession,
+    clearBulkDialog,
+    loadApprovals,
+    loadList,
+    setSessionBusy,
+    updateLastBulkOutcome,
+  ])
 
   const exportCsv = () => {
     downloadCsv(csvFileName("アフィリエイター"), [
@@ -805,25 +1060,50 @@ export default function AffiliatorsTab() {
     closedBulkOutcome && (closedBulkOutcome.unknown.length > 0 || closedBulkOutcome.notSent.length > 0)
       ? formatBulkStoppedSummary(closedBulkOutcome)
       : undefined
+  const bulkStoppedWarnNode = bulkStoppedWarn ? (
+    <>
+      {bulkStoppedWarn}{' '}
+      <Button
+        type="button"
+        variant="text"
+        size="inline"
+        onClick={() => {
+          void loadList()
+          void loadApprovals({ fresh: true })
+        }}
+      >
+        一覧を読み直す
+      </Button>
+    </>
+  ) : undefined
   const bulkFailureNotice =
     closedBulkOutcome && !bulkStoppedWarn && closedBulkOutcome.failures.length > 0
-      ? formatBulkFailureSummary(closedBulkOutcome.failures)
+      ? formatBulkFailureSummary(closedBulkOutcome.failures, closedBulkOutcome.alreadyStopped)
       : undefined
   const hasBulkNotice = Boolean(bulkStoppedWarn || bulkFailureNotice)
-  const approvalWarning = !hasBulkNotice && !readonly && approvalState === 'error' ? (
+  const approvalWarning = !readonly && approvalState === 'error' ? (
     <>
       承認待ちの成果を確認できなかったため、まとめて紹介を止める操作を止めています。{' '}
       <Button type="button" variant="text" size="inline" onClick={() => { void loadApprovals({ fresh: true }) }}>
         もう一度読み込む
       </Button>
     </>
-  ) : !hasBulkNotice && !readonly && approvalState === 'ready' && approvalTruncated ? (
+  ) : !readonly && approvalState === 'ready' && approvalTruncated ? (
     '承認待ちの成果が多いため一部のみ表示しています。まとめて紹介を止める代わりに、行の「…」から個別に確認して止めてください。'
   ) : undefined
+  const combinedWarn =
+    bulkStoppedWarnNode && approvalWarning ? (
+      <>
+        <div>{bulkStoppedWarnNode}</div>
+        <div>{approvalWarning}</div>
+      </>
+    ) : (
+      bulkStoppedWarnNode ?? approvalWarning
+    )
   const notices = (
     <ToolbarNotices
       error={bulkFailureNotice}
-      warn={bulkStoppedWarn ?? approvalWarning}
+      warn={combinedWarn}
       info={!hasBulkNotice && !approvalWarning && approvalState === 'ready' && pendingCount > 0
         ? `承認待ちの成果が ${formatNumber(pendingCount)} 件あります。「成果承認」で認めると、次の締めで報酬に入ります。`
         : undefined}
@@ -1034,17 +1314,19 @@ export default function AffiliatorsTab() {
         <AffiliateBulkStopDialog
           session={bulkSession}
           currentAccountId={accountId}
-          currentScopeKey={bulkScopeKey}
+          currentScopeGeneration={currentScopeGeneration}
           readonly={readonly}
           rolePending={rolePending}
-          busy={bulkBusy}
+          busy={dialogBusy}
           error={bulkError}
           failures={bulkFailures}
+          alreadyStopped={bulkAlreadyStopped}
           unknown={bulkUnknown}
           notSent={bulkNotSent}
           retryableIds={new Set(bulkRetryableIds)}
           retryableCount={bulkRetryableIds.length}
           acknowledgedIds={bulkAckSnapshot}
+          onStopRemaining={stopRemainingForCurrentSession}
           onConfirm={runBulkArchive}
           onSuccess={clearBulkDialog}
           onCancel={() => {
