@@ -124,15 +124,17 @@ const defaultSend: SourceJobSend = async (env, j, messages) => {
     await pushViaHarnessProxy(env.WORKER_PUBLIC_URL || env.WORKER_URL || 'https://worker.invalid', account.channel_access_token, friend.line_user_id, messages, j.idempotency_key, req => dispatchLineProxyLocally(req, env));
 };
 /** 共通の公開版・差し込み・メッセージ組立・計測・Harness経路を使用する。 */
-export async function processScenarioSourceJobs(env: Env['Bindings'], send: SourceJobSend = defaultSend) {
+export async function processScenarioSourceJobs(env: Env['Bindings'], send: SourceJobSend = defaultSend, confirmationReservationId?: string) {
     if (!restaurantTestEnabled(env))
         return 0;
     const db = dbFor(env);
-    await scheduleRestaurantAnniversaries(db);
+    if (!confirmationReservationId) await scheduleRestaurantAnniversaries(db);
     let sent = 0;
     const jobs = (await db.prepare(`SELECT * FROM scenario_source_jobs WHERE source_kind IN('restaurant_reservation','restaurant_waitlist','restaurant_anniversary')
+  AND (? IS NULL OR (source_kind='restaurant_reservation' AND source_id=?
+    AND EXISTS(SELECT 1 FROM rt_reservation_events e WHERE e.id=scenario_source_jobs.source_event_id AND e.event_type='restaurant.reservation.created')))
   AND status IN('pending','running','failed') AND attempt_count<50 AND julianday(scheduled_at)<=julianday(?)
-  AND (lease_until IS NULL OR julianday(lease_until)<=julianday(?)) ORDER BY scheduled_at LIMIT 50`).bind(new Date().toISOString(), new Date().toISOString()).all<ScenarioSourceJob>()).results;
+  AND (lease_until IS NULL OR julianday(lease_until)<=julianday(?)) ORDER BY scheduled_at LIMIT 50`).bind(confirmationReservationId??null,confirmationReservationId??null,new Date().toISOString(), new Date().toISOString()).all<ScenarioSourceJob>()).results;
     for (const j of jobs) {
         const lease = new Date(Date.now() + 5 * 60000).toISOString();
         if (!(await db.prepare(`UPDATE scenario_source_jobs SET status='running',attempt_count=attempt_count+1,lease_until=?

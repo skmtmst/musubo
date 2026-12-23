@@ -84,6 +84,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/restaurant-test/reservations'); clearToastsForTest(); verifiedStaffRole(null); forgetSessionSnapshot(); vi.useRealTimers(); vi.clearAllMocks() })
 
 describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
+  it('定休日の台帳は定休と知らせ、空きマスから予約を入れさせない', async () => {
+    fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: [], version: 1, updatedBy: null, updatedAt: null } })
+    render(<ReservationsPage />)
+    expect(await screen.findByText(/は定休日です。新しい予約は入れられません。/)).toBeTruthy()
+    expect(screen.queryAllByRole('button', { name: /に予約を入れる|空き/ })).toHaveLength(0)
+  })
+
   it('今日のこれからの予約を現在進行中と誤表示しない', async () => {
     render(<ReservationsPage />)
     await screen.findByText('見本 141')
@@ -144,7 +151,7 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     render(<ReservationsPage />)
     fireEvent.click(await screen.findByRole('button', { name: /^見本 114 2名/ }))
     fireEvent.click(await screen.findByRole('button', { name: '内容を変更する' }))
-    fireEvent.change(screen.getByLabelText('お客様名'), { target: { value: '見本 116' } })
+    fireEvent.change(screen.getByLabelText('お名前'), { target: { value: '見本 116' } })
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fixture.updateReservation).toHaveBeenCalledWith('account-1', 'r1', expect.objectContaining({ customerName: '見本 116', tableId: 't1' })))
   })
@@ -298,7 +305,7 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '変更', exact: true }))
     expect(fixture.updateReservation).not.toHaveBeenCalled()
     const dialog = screen.getByRole('dialog')
-    fireEvent.change(within(dialog).getByLabelText('お客様名'), { target: { value: '見本 116' } })
+    fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 116' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fixture.updateReservation).toHaveBeenCalledWith('account-1', 'r1', expect.objectContaining({ customerName: '見本 116', expectedVersion: 1 })))
   })
@@ -363,18 +370,18 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     scroll.mockRestore()
   })
 
-  it('変更でお客様名が空なら、欄を赤くしてフォーカスを移し、予約を更新しない', async () => {
+  it('変更でお名前が空なら、欄を赤くしてフォーカスを移し、予約を更新しない', async () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
     render(<ReservationsPage />)
     fireEvent.click(await screen.findByRole('button', { name: /^見本 114 2名/ }))
     fireEvent.click(await screen.findByRole('button', { name: '内容を変更する' }))
-    const name = screen.getByLabelText('お客様名')
+    const name = screen.getByLabelText('お名前')
     fireEvent.change(name, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
     await waitFor(() => expect(document.activeElement).toBe(name))
     expect(fixture.updateReservation).not.toHaveBeenCalled()
-    expect(screen.getByText('お客様名を入れてください。')).not.toBeNull()
+    expect(screen.getByText('お名前を入れてください。')).not.toBeNull()
     scroll.mockRestore()
   })
 })
@@ -438,7 +445,14 @@ describe('予約台帳の初期状態', () => {
     const action=screen.getByRole('button',{name:'座席・卓を設定する'})
     expect(action.getAttribute('aria-disabled')).toBe('true')
     fireEvent.focus(action)
-    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent',value==='viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.manager)
+    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent',value==='viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.feature)
+  })
+  it('座席・卓を任された staff は、卓の設定へ進める', async () => {
+    emptyStore()
+    role.value=verifiedStaffRole('staff',['/restaurant-test/tables'])
+    render(<ReservationsPage />)
+    await screen.findByText('卓がまだ設定されていません')
+    expect(screen.getByRole('link',{name:'座席・卓を設定する'}).getAttribute('href')).toBe('/restaurant-test/tables')
   })
   it('卓があれば予約0件でも空きマスから選んだ卓と時刻で予約ダイアログが開く', async () => {
     emptyStore(false)

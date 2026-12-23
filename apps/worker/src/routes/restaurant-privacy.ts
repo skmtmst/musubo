@@ -49,6 +49,9 @@ export function sanitizeRestaurantReservationRow<T extends Record<string, unknow
   if ('note' in next) {
     next.note = sanitizeRestaurantNote(next.source, next.note);
   }
+  if ('staff_memo' in next) {
+    next.staff_memo = null;
+  }
   if ('checkout_amount' in next) {
     next.checkout_amount = null;
   }

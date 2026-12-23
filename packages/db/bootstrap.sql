@@ -8669,7 +8669,7 @@ CREATE TABLE "rt_reservations" (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 , media_id TEXT REFERENCES rt_media(id), hold_expires_at TEXT, cancel_reason TEXT, stay_minutes INTEGER, media_store_code TEXT, table_label TEXT, inbound_email_id TEXT REFERENCES rt_inbound_emails(id), parser_key TEXT, parser_version TEXT, waitlist_entry_id TEXT, customer_version INTEGER NOT NULL DEFAULT 1, customer_request_id TEXT, dining_snapshot_json TEXT CHECK(dining_snapshot_json IS NULL OR json_valid(dining_snapshot_json)), departed_at TEXT, staff_id TEXT REFERENCES staff(id), confirmation_revision INTEGER NOT NULL DEFAULT 1, customer_anonymized INTEGER NOT NULL DEFAULT 0
   CHECK (customer_anonymized IN (0, 1)), allergies_json TEXT CHECK(allergies_json IS NULL OR json_valid(allergies_json)), entry_point TEXT
-  CHECK (entry_point IS NULL OR (typeof(entry_point) = 'text' AND length(entry_point) BETWEEN 1 AND 100)));
+  CHECK (entry_point IS NULL OR (typeof(entry_point) = 'text' AND length(entry_point) BETWEEN 1 AND 100)), staff_memo TEXT CHECK(staff_memo IS NULL OR (typeof(staff_memo) = 'text' AND length(staff_memo) <= 500)));
 
 CREATE TABLE rt_resource_locks (
   resource_key TEXT PRIMARY KEY,
@@ -10335,6 +10335,10 @@ CREATE INDEX account_email_latest ON account_email_threads(connection_id,last_me
 CREATE INDEX account_email_timeline ON account_email_messages(thread_id,created_at,id);
 
 CREATE INDEX ai_answer_logs_account ON ai_answer_logs(account_id,created_at,id);
+
+CREATE INDEX booking_entitlement_deletions ON operation_audit(friend_id)
+WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+  AND id='customer-delete:friend_data:'||friend_id;
 
 CREATE INDEX booking_entitlement_notices_due ON booking_entitlement_notices(status,scheduled_at);
 
@@ -12796,6 +12800,8 @@ CREATE INDEX inbox_response_samples_unsettled ON inbox_response_samples(account_
 
 CREATE INDEX makeup_friend_status ON booking_makeup_credits(line_account_id,friend_id,status,expires_at);
 
+CREATE INDEX makeup_used_booking ON booking_makeup_credits(used_event_booking_id) WHERE used_event_booking_id IS NOT NULL;
+
 CREATE INDEX mcp_call_logs_connection ON mcp_call_logs(connection_id,at,id);
 
 CREATE UNIQUE INDEX member_rank_active_sort ON member_rank_tiers(account_id,sort) WHERE sort>=0;
@@ -13037,6 +13043,19 @@ BEGIN  UPDATE booking_entitlements SET remaining=CASE WHEN kind='ticket' THEN re
 
 CREATE TRIGGER booking_entitlement_consume_guard BEFORE UPDATE OF consumed_at ON booking_entitlement_uses WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL BEGIN  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM booking_entitlements e JOIN bookings b ON b.id=NEW.booking_id WHERE e.id=NEW.entitlement_id AND b.line_account_id=e.line_account_id AND b.friend_id=e.friend_id AND (e.menu_id IS NULL OR e.menu_id=b.menu_id) AND e.status='active' AND julianday(b.starts_at)>=julianday(e.valid_from) AND julianday(b.starts_at)<julianday(e.expires_at) AND (e.kind='ticket' AND e.remaining>0 OR e.kind='monthly' AND julianday(b.starts_at)>=julianday(NEW.period_start) AND julianday(b.starts_at)<julianday(NEW.period_end) AND (COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit) IS NULL OR ((SELECT COUNT(*) FROM booking_entitlement_uses u JOIN bookings other ON other.id=u.booking_id WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(other.starts_at)>=julianday(NEW.period_start) AND julianday(other.starts_at)<julianday(NEW.period_end)) + (SELECT COUNT(*) FROM event_booking_entitlement_uses u WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(u.starts_at)>=julianday(NEW.period_start) AND julianday(u.starts_at)<julianday(NEW.period_end)))<COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit)))) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
 
+CREATE TRIGGER booking_entitlement_deletion_guard
+BEFORE UPDATE OF consumed_at ON booking_entitlement_uses
+WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM operation_audit INDEXED BY booking_entitlement_deletions
+    WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+      AND id='customer-delete:friend_data:'||friend_id)
+BEGIN
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM booking_entitlements e JOIN operation_audit d INDEXED BY booking_entitlement_deletions ON d.friend_id=e.friend_id
+    WHERE e.id=NEW.entitlement_id AND d.target_kind='customer_deletion' AND d.action IN ('deleting','retryable')
+      AND d.id='customer-delete:friend_data:'||d.friend_id
+  ) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
+
 CREATE TRIGGER booking_entitlement_immediate AFTER INSERT ON booking_entitlement_uses
 WHEN (SELECT status FROM bookings WHERE id=NEW.booking_id)='confirmed'
 BEGIN  UPDATE booking_entitlement_uses SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE booking_id=NEW.booking_id AND consumed_at IS NULL; END;
@@ -13081,6 +13100,26 @@ BEGIN SELECT RAISE(ABORT,'hq_origin_account_mismatch'); END;
 CREATE TRIGGER booking_hq_origin_update BEFORE UPDATE OF hq_template_id,hq_template_version_id ON menus WHEN NEW.hq_template_id IS NOT NULL
 AND NOT EXISTS(SELECT 1 FROM hq_templates t JOIN hq_template_versions v ON v.template_id=t.id AND v.tenant_id=t.tenant_id JOIN line_accounts a ON a.tenant_id=t.tenant_id WHERE t.id=NEW.hq_template_id AND v.id=NEW.hq_template_version_id AND a.id=NEW.line_account_id)
 BEGIN SELECT RAISE(ABORT,'hq_origin_account_mismatch'); END;
+
+CREATE TRIGGER booking_makeup_entitlement_insert_guard
+BEFORE INSERT ON booking_makeup_credits
+WHEN NEW.source_event_booking_id IS NOT NULL AND (EXISTS(
+ SELECT 1 FROM event_booking_entitlement_uses
+ WHERE (event_booking_id=NEW.source_event_booking_id OR event_booking_id_history=NEW.source_event_booking_id)
+ AND (consumed_at IS NULL OR returned_at IS NOT NULL OR (makeup_credit_id IS NOT NULL AND makeup_credit_id<>NEW.id)))
+ OR EXISTS(SELECT 1 FROM booking_makeup_credits WHERE used_event_booking_id=NEW.source_event_booking_id)
+ OR EXISTS(SELECT 1 FROM event_bookings WHERE id=NEW.source_event_booking_id AND json_extract(event_snapshot_json,'$.makeupCreditId') IS NOT NULL))
+BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
+
+CREATE TRIGGER booking_makeup_entitlement_update_guard
+BEFORE UPDATE OF source_event_booking_id ON booking_makeup_credits
+WHEN NEW.source_event_booking_id IS NOT NULL AND (EXISTS(
+ SELECT 1 FROM event_booking_entitlement_uses
+ WHERE (event_booking_id=NEW.source_event_booking_id OR event_booking_id_history=NEW.source_event_booking_id)
+ AND (consumed_at IS NULL OR returned_at IS NOT NULL OR (makeup_credit_id IS NOT NULL AND makeup_credit_id<>NEW.id)))
+ OR EXISTS(SELECT 1 FROM booking_makeup_credits WHERE used_event_booking_id=NEW.source_event_booking_id)
+ OR EXISTS(SELECT 1 FROM event_bookings WHERE id=NEW.source_event_booking_id AND json_extract(event_snapshot_json,'$.makeupCreditId') IS NOT NULL))
+BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
 
 CREATE TRIGGER booking_menu_photo_guard_insert BEFORE INSERT ON menus BEGIN SELECT CASE WHEN NEW.photo_media_id IS NOT NULL AND NEW.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM media WHERE id = NEW.photo_media_id AND line_account_id = NEW.line_account_id AND kind = 'image' AND (archived_at IS NULL OR NEW.photo_media_id IS NULL)) THEN RAISE(ABORT, 'booking_photo_media_unavailable') END; END;
 
@@ -13318,7 +13357,32 @@ CREATE TRIGGER event_entitlement_consume AFTER UPDATE OF consumed_at ON event_bo
 
 CREATE TRIGGER event_entitlement_consume_guard BEFORE UPDATE OF consumed_at ON event_booking_entitlement_uses WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL BEGIN SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id JOIN events ev ON ev.id=b.event_id AND ev.line_account_id=b.line_account_id  JOIN booking_entitlements e ON e.id=NEW.entitlement_id JOIN booking_pass_plans p ON p.id=e.plan_id  WHERE b.id=NEW.event_booking_id AND b.line_account_id=NEW.line_account_id AND e.line_account_id=b.line_account_id AND p.line_account_id=b.line_account_id  AND e.friend_id=b.friend_id AND e.menu_id IS NULL AND e.status='active' AND (EXISTS(SELECT 1 FROM booking_monthly_rights mr WHERE mr.entitlement_id=e.id) OR (e.billing_status<>'stopped' AND NOT(e.billing_status='grace' AND julianday(e.grace_until)<=julianday('now'))))  AND b.party_size=1 AND b.event_id=NEW.event_id AND b.slot_id=NEW.slot_id AND julianday(s.starts_at)=julianday(NEW.starts_at)  AND julianday(s.starts_at)>=julianday(e.valid_from) AND julianday(s.starts_at)<julianday(e.expires_at)  AND julianday(s.starts_at)>=julianday(NEW.period_start) AND julianday(s.starts_at)<julianday(NEW.period_end)  AND (EXISTS(SELECT 1 FROM booking_monthly_rights mr WHERE mr.entitlement_id=e.id) OR (p.event_target_scope_json IS NOT NULL AND (json_array_length(p.event_target_scope_json)=0 OR EXISTS(SELECT 1 FROM json_each(p.event_target_scope_json) WHERE value=b.event_id)))) AND b.status='confirmed' AND (e.kind='ticket' AND e.remaining>0 OR e.kind='monthly' AND (COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit) IS NULL OR ((SELECT COUNT(*) FROM booking_entitlement_uses u JOIN bookings b ON b.id=u.booking_id WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(b.starts_at)>=julianday(NEW.period_start) AND julianday(b.starts_at)<julianday(NEW.period_end)) + (SELECT COUNT(*) FROM event_booking_entitlement_uses u WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(u.starts_at)>=julianday(NEW.period_start) AND julianday(u.starts_at)<julianday(NEW.period_end)))<COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit)))) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
 
+CREATE TRIGGER event_entitlement_deletion_guard
+BEFORE UPDATE OF consumed_at ON event_booking_entitlement_uses
+WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM operation_audit INDEXED BY booking_entitlement_deletions
+    WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+      AND id='customer-delete:friend_data:'||friend_id)
+BEGIN
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM booking_entitlements e JOIN operation_audit d INDEXED BY booking_entitlement_deletions ON d.friend_id=e.friend_id
+    WHERE e.id=NEW.entitlement_id AND d.target_kind='customer_deletion' AND d.action IN ('deleting','retryable')
+      AND d.id='customer-delete:friend_data:'||d.friend_id
+  ) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
+
 CREATE TRIGGER event_entitlement_immediate AFTER INSERT ON event_booking_entitlement_uses WHEN (SELECT status FROM event_bookings WHERE id=NEW.event_booking_id)='confirmed' BEGIN UPDATE event_booking_entitlement_uses SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE event_booking_id=NEW.event_booking_id AND consumed_at IS NULL; END;
+
+CREATE TRIGGER event_entitlement_makeup_insert_guard
+BEFORE INSERT ON event_booking_entitlement_uses
+WHEN NEW.makeup_credit_id IS NOT NULL AND (NEW.consumed_at IS NULL OR NEW.returned_at IS NOT NULL)
+BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
+
+CREATE TRIGGER event_entitlement_makeup_update_guard
+BEFORE UPDATE OF returned_at,makeup_credit_id ON event_booking_entitlement_uses
+WHEN (NEW.makeup_credit_id IS NOT NULL AND (NEW.consumed_at IS NULL OR NEW.returned_at IS NOT NULL))
+ OR (NEW.returned_at IS NOT NULL AND EXISTS(
+  SELECT 1 FROM booking_makeup_credits WHERE source_event_booking_id IN(NEW.event_booking_id,NEW.event_booking_id_history)))
+BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
 
 CREATE TRIGGER event_entitlement_month_change BEFORE UPDATE OF starts_at ON event_slots WHEN EXISTS(SELECT 1 FROM event_booking_entitlement_uses u JOIN booking_entitlements e ON e.id=u.entitlement_id WHERE u.slot_id=NEW.id AND u.returned_at IS NULL AND (julianday(NEW.starts_at)<julianday(e.valid_from) OR julianday(NEW.starts_at)>=julianday(e.expires_at) OR e.kind='monthly' AND (julianday(NEW.starts_at)<julianday(u.period_start) OR julianday(NEW.starts_at)>=julianday(u.period_end)))) BEGIN SELECT RAISE(ABORT,'entitlement_month_change'); END;
 

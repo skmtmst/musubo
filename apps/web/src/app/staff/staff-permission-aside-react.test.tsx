@@ -114,11 +114,11 @@ describe('権限詳細の説明欄は選択中の権限から生成する (#983)
   it('「スタッフ」の説明はプリセットから項目数と名前を組み立て、人数は実集計を使う', async () => {
     await openPermissionView()
 
-    // 運用プリセット: settings と飲食店の予約は none。feature行12件（来店スタンプを含む）のうち、
-    // 店の人には出さない「運用状態」（1204-1205 A34）を除いた11件で数え、出るのは9項目。
-    expect(screen.getByText(/メニューに出るのは9項目/)).toBeTruthy()
+    // 運用プリセットではsettingsだけがnone。飲食6項目を含むfeature行17件のうち、
+    // 店の人には出さない「運用状態」を除いた16件で数え、出るのは15項目。
+    expect(screen.getByText(/メニューに出るのは15項目/)).toBeTruthy()
     expect(screen.queryByText(/運用状態/)).toBeNull()
-    expect(screen.getByText(/出さないのは2項目/)).toBeTruthy()
+    expect(screen.getByText(/出さないのは1項目/)).toBeTruthy()
     expect(screen.queryByText(/サイドメニューに出るのは4項目/)).toBeNull()
 
     // かたまりの人数は固定文ではなく roleCounts（administrator=1）から出る
@@ -141,7 +141,7 @@ describe('権限詳細の説明欄は選択中の権限から生成する (#983)
     expect(screen.getByRole('button', { name: '見せる範囲を保存する' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'キャンセル' })).toBeTruthy()
     expect(screen.getByText(/いまの設定から変わるのは1項目/)).toBeTruthy()
-    expect(screen.getByText(/出さないのは1項目/)).toBeTruthy()
+    expect(screen.getByText(/出さないのは0項目/)).toBeTruthy()
     expect(screen.getByRole('group', { name: '飲食店の予約の見せ方' })).toBeTruthy()
   })
 

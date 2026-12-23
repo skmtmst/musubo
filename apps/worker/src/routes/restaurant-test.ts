@@ -137,22 +137,22 @@ restaurantTest.delete('/api/restaurant-test/reservations/:id/visit',requireRole(
  */
 restaurantTest.post('/api/restaurant-test/inbound/reservations', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"eventId":["string"]}), post__api_restaurant_test_inbound_reservations_13);
 
-restaurantTest.put('/api/restaurant-test/tables/layout', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"tables":["array"]}), put__api_restaurant_test_tables_layout_1);
+restaurantTest.put('/api/restaurant-test/tables/layout', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), inputJsonBoundary({"storeId":["string"],"tables":["array"]}), put__api_restaurant_test_tables_layout_1);
 
-restaurantTest.post('/api/restaurant-test/tables', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"code":["string"],"label":["string"],"seatType":["string"],"minCapacity":["number"],"maxCapacity":["number"],"floorX":["number"],"floorY":["number"],"joinGroup":["null","string"]}), post__api_restaurant_test_tables_2);
+restaurantTest.post('/api/restaurant-test/tables', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), inputJsonBoundary({"storeId":["string"],"code":["string"],"label":["string"],"seatType":["string"],"minCapacity":["number"],"maxCapacity":["number"],"floorX":["number"],"floorY":["number"],"joinGroup":["null","string"]}), post__api_restaurant_test_tables_2);
 
 restaurantTest.post('/api/restaurant-test/memberships', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["null","string"],"staffName":["string"],"email":["string"],"role":["string"],"lineUid":["string"],"googleEmail":["string"]}), post__api_restaurant_test_memberships_3);
 
-restaurantTest.delete('/api/restaurant-test/tables/:id', requireRole('owner', 'admin'), delete__api_restaurant_test_tables_id);
+restaurantTest.delete('/api/restaurant-test/tables/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), delete__api_restaurant_test_tables_id);
 
-restaurantTest.patch('/api/restaurant-test/tables/:id', requireRole('owner', 'admin'), inputJsonBoundary({"code":["string"],"label":["string"],"seatType":["string"],"minCapacity":["number"],"maxCapacity":["number"],"isActive":["boolean"],"floorX":["number"],"floorY":["number"],"joinGroup":["null","string"]}), patch__api_restaurant_test_tables_id_4);
-restaurantTest.post('/api/restaurant-test/tables/:id/stop', requireRole('owner', 'admin'), inputJsonBoundary(), stopRestaurantTable);
+restaurantTest.patch('/api/restaurant-test/tables/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), inputJsonBoundary({"code":["string"],"label":["string"],"seatType":["string"],"minCapacity":["number"],"maxCapacity":["number"],"isActive":["boolean"],"floorX":["number"],"floorY":["number"],"joinGroup":["null","string"]}), patch__api_restaurant_test_tables_id_4);
+restaurantTest.post('/api/restaurant-test/tables/:id/stop', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'), inputJsonBoundary(), stopRestaurantTable);
 
 restaurantTest.patch('/api/restaurant-test/memberships/:id', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["null","string"],"staffName":["string"],"email":["null","string"],"role":["string"],"lineUid":["null","string"],"googleEmail":["null","string"],"status":["string"],"expectedPolicyVersion":["number"],"idempotencyKey":["string"]}), patch__api_restaurant_test_memberships_id_5);
 
-restaurantTest.patch('/api/restaurant-test/menu/:id', requireRole('owner', 'admin'), inputJsonBoundary({"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"effectiveAt":["null","string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), updateRestaurantMenu);
+restaurantTest.patch('/api/restaurant-test/menu/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), inputJsonBoundary({"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"effectiveAt":["null","string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), updateRestaurantMenu);
 
-restaurantTest.patch('/api/restaurant-test/menus/:id', requireRole('owner', 'admin'), inputJsonBoundary({"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"effectiveAt":["null","string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), updateRestaurantMenu);
+restaurantTest.patch('/api/restaurant-test/menus/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), inputJsonBoundary({"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"effectiveAt":["null","string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), updateRestaurantMenu);
 
 // 飲食の既存の統括/店/機能の境界を先に通す。
 for (const method of ['get','put'] as const) {
@@ -172,59 +172,59 @@ for (const method of ['get','put'] as const) {
 }
 
 /** 全枠を一括保存し、どれか一つの版が古ければ一件も変更しない。 */
-restaurantTest.put('/api/restaurant-test/inventory/allocation', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"slots":["array"],"otaCapacity":["number"],"lineCapacity":["number"],"walkInCapacity":["number"],"sameDayCapacity":["number"]}), put__api_restaurant_test_inventory_allocation_6);
+restaurantTest.put('/api/restaurant-test/inventory/allocation', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), inputJsonBoundary({"storeId":["string"],"slots":["array"],"otaCapacity":["number"],"lineCapacity":["number"],"walkInCapacity":["number"],"sameDayCapacity":["number"]}), put__api_restaurant_test_inventory_allocation_6);
 
-restaurantTest.put('/api/restaurant-test/inventory/:id', requireRole('owner', 'admin'), inputJsonBoundary(), put__api_restaurant_test_inventory_id_7);
+restaurantTest.put('/api/restaurant-test/inventory/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), inputJsonBoundary(), put__api_restaurant_test_inventory_id_7);
 
 restaurantTest.get('/api/restaurant-test/opening-hours', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_opening_hours_8);
 
 restaurantTest.put('/api/restaurant-test/opening-hours', requireRole('owner', 'admin'), inputJsonBoundary(), put__api_restaurant_test_opening_hours_9);
 
-restaurantTest.get('/api/restaurant-test/service-period-boundary', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_service_period_boundary);
+restaurantTest.get('/api/restaurant-test/service-period-boundary', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), get__api_restaurant_test_service_period_boundary);
 
-restaurantTest.put('/api/restaurant-test/service-period-boundary', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"dinnerFromMinute":["number","null"],"expectedRevision":["number"]}), put__api_restaurant_test_service_period_boundary);
+restaurantTest.put('/api/restaurant-test/service-period-boundary', requireRole('owner', 'admin'), requirePermission('/restaurant-test/inventory'), inputJsonBoundary({"storeId":["string"],"dinnerFromMinute":["number","null"],"expectedRevision":["number"]}), put__api_restaurant_test_service_period_boundary);
 
-restaurantTest.post('/api/restaurant-test/menu', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), post__api_restaurant_test_menu_10);
+restaurantTest.post('/api/restaurant-test/menu', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), inputJsonBoundary({"storeId":["string"],"kind":["string"],"name":["string"],"price":["number"],"allergens":["array"],"servicePeriods":["array"],"status":["string"],"description":["null","string"],"imageMediaId":["null","string"],"photos":["array"]}), post__api_restaurant_test_menu_10);
 
-restaurantTest.get('/api/restaurant-test/menus', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_menus_11);
+restaurantTest.get('/api/restaurant-test/menus', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), get__api_restaurant_test_menus_11);
 
-restaurantTest.delete('/api/restaurant-test/menus/:id', requireRole('owner', 'admin'), delete__api_restaurant_test_menus_id_12);
+restaurantTest.delete('/api/restaurant-test/menus/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/menu'), delete__api_restaurant_test_menus_id_12);
 
-restaurantTest.post('/api/restaurant-test/gbp/posts', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"postType":["string"],"title":["string"],"body":["string"],"ctaType":["string"],"ctaUrl":["string"]}), post__api_restaurant_test_gbp_posts_13);
+restaurantTest.post('/api/restaurant-test/gbp/posts', requireRole('owner', 'admin'), requirePermission('/restaurant-test/google'), inputJsonBoundary({"storeId":["string"],"postType":["string"],"title":["string"],"body":["string"],"ctaType":["string"],"ctaUrl":["string"]}), post__api_restaurant_test_gbp_posts_13);
 
-restaurantTest.put('/api/restaurant-test/gbp/reviews/:id/draft', requireRole('owner', 'admin'), inputJsonBoundary({"replyDraft":["string"]}), put__api_restaurant_test_gbp_reviews_id_draft_14);
+restaurantTest.put('/api/restaurant-test/gbp/reviews/:id/draft', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/google'), inputJsonBoundary({"replyDraft":["string"]}), put__api_restaurant_test_gbp_reviews_id_draft_14);
 
-restaurantTest.get('/api/restaurant-test/followups/:storeId',requireRole('owner','admin','staff'),get__api_restaurant_test_followups_storeId_15);
+restaurantTest.get('/api/restaurant-test/followups/:storeId',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),get__api_restaurant_test_followups_storeId_15);
 
-restaurantTest.get('/api/restaurant-test/followups/:storeId/reservation-form',requireRole('owner','admin','staff'),getRestaurantReservationForm);
-restaurantTest.put('/api/restaurant-test/followups/:storeId/reservation-form',requireRole('owner','admin'),inputJsonBoundary(),putRestaurantReservationForm);
-restaurantTest.get('/api/restaurant-test/followups/:storeId/engines',requireRole('owner','admin','staff'),getRestaurantFollowupEngines);
-restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/initialize',requireRole('owner','admin'),inputJsonBoundary(),initializeRestaurantFollowupEngines);
-restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/draft',requireRole('owner','admin'),inputJsonBoundary(),saveRestaurantFollowupEngine);
-restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/test-send',requireRole('owner','admin'),inputJsonBoundary(),testRestaurantFollowupEngineHandler);
-restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/start',requireRole('owner','admin'),inputJsonBoundary(),startRestaurantFollowupEngineHandler);
+restaurantTest.get('/api/restaurant-test/followups/:storeId/reservation-form',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),getRestaurantReservationForm);
+restaurantTest.put('/api/restaurant-test/followups/:storeId/reservation-form',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),putRestaurantReservationForm);
+restaurantTest.get('/api/restaurant-test/followups/:storeId/engines',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),getRestaurantFollowupEngines);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/initialize',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),initializeRestaurantFollowupEngines);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/draft',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),saveRestaurantFollowupEngine);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/test-send',requireRole('owner', 'admin'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),testRestaurantFollowupEngineHandler);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/engines/:trigger/start',requireRole('owner', 'admin'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),startRestaurantFollowupEngineHandler);
 
-restaurantTest.put('/api/restaurant-test/followups/:storeId/setup',requireRole('owner','admin'),inputJsonBoundary(),putRestaurantFollowupSetup);
-restaurantTest.put('/api/restaurant-test/followups/:storeId/rows/:trigger',requireRole('owner','admin'),inputJsonBoundary(),putRestaurantFollowupRow);
+restaurantTest.put('/api/restaurant-test/followups/:storeId/setup',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),putRestaurantFollowupSetup);
+restaurantTest.put('/api/restaurant-test/followups/:storeId/rows/:trigger',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),putRestaurantFollowupRow);
 
 // 同じ共通シナリオの行へ保存し、既存トリガーで旧承認を失効させる。
-restaurantTest.put('/api/restaurant-test/followups/:storeId/steps/:stepId/messages',requireRole('owner','admin'),inputJsonBoundary(),put__api_restaurant_test_followups_storeId_steps_stepId_messages_16);
+restaurantTest.put('/api/restaurant-test/followups/:storeId/steps/:stepId/messages',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),put__api_restaurant_test_followups_storeId_steps_stepId_messages_16);
 
-restaurantTest.post('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner','admin'),inputJsonBoundary(),updateRestaurantFollowupBinding);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),updateRestaurantFollowupBinding);
 
-restaurantTest.patch('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner','admin'),inputJsonBoundary(),updateRestaurantFollowupBinding);
+restaurantTest.patch('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),updateRestaurantFollowupBinding);
 
-restaurantTest.delete('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner','admin'),inputJsonBoundary(),delete__api_restaurant_test_followups_storeId_bindings_stepId_17);
+restaurantTest.delete('/api/restaurant-test/followups/:storeId/bindings/:stepId',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),delete__api_restaurant_test_followups_storeId_bindings_stepId_17);
 
-restaurantTest.post('/api/restaurant-test/followups/:storeId/request-start',requireRole('owner','admin'),inputJsonBoundary(),post__api_restaurant_test_followups_storeId_request_start_18);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/request-start',requireRole('owner', 'admin'), requirePermission('/restaurant-test/line-followup'),inputJsonBoundary(),post__api_restaurant_test_followups_storeId_request_start_18);
 
-restaurantTest.post('/api/restaurant-test/followups/:storeId/stop',requireRole('owner','admin'),post__api_restaurant_test_followups_storeId_stop_19);
+restaurantTest.post('/api/restaurant-test/followups/:storeId/stop',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),post__api_restaurant_test_followups_storeId_stop_19);
 
 restaurantTest.get('/api/restaurant-test/reservations/:id/confirmations',requireRole('owner','admin','staff'),get__api_restaurant_test_reservations_id_confirmations_20);
 
-restaurantTest.get('/api/restaurant-test/followups/:storeId/review-history',requireRole('owner','admin','staff'),get__api_restaurant_test_followups_storeId_review_history_21);
+restaurantTest.get('/api/restaurant-test/followups/:storeId/review-history',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'),get__api_restaurant_test_followups_storeId_review_history_21);
 
-restaurantTest.put('/api/restaurant-test/line-flows/:id', requireRole('owner', 'admin'), inputJsonBoundary({"title":["string"],"body":["string"],"timingMinutes":["null","number"],"isEnabled":["boolean"]}), put__api_restaurant_test_line_flows_id_22);
+restaurantTest.put('/api/restaurant-test/line-flows/:id', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/line-followup'), inputJsonBoundary({"title":["string"],"body":["string"],"timingMinutes":["null","number"],"isEnabled":["boolean"]}), put__api_restaurant_test_line_flows_id_22);
 
 restaurantTest.post('/api/restaurant-test/reservations/holds', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), inputJsonBoundary(), retryOnceOnRestaurantChange(post__api_restaurant_test_reservations_holds_23));
 
@@ -235,23 +235,23 @@ restaurantTest.get('/api/restaurant-test/customers/history', requireRole('owner'
 
 restaurantTest.get('/api/restaurant-test/customers/search', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_customers_search_26);
 
-restaurantTest.get('/api/restaurant-test/inventory/day', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_inventory_day_27);
+restaurantTest.get('/api/restaurant-test/inventory/day', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), get__api_restaurant_test_inventory_day_27);
 
-restaurantTest.post('/api/restaurant-test/inventory/generate', requireRole('owner', 'admin'), inputJsonBoundary({"storeId":["string"],"date":["string"],"expectedHoursVersion":["number"],"otaCapacity":["number"],"lineCapacity":["number"],"walkInCapacity":["number"],"sameDayCapacity":["number"]}), post__api_restaurant_test_inventory_generate_1);
+restaurantTest.post('/api/restaurant-test/inventory/generate', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), inputJsonBoundary({"storeId":["string"],"date":["string"],"expectedHoursVersion":["number"],"otaCapacity":["number"],"lineCapacity":["number"],"walkInCapacity":["number"],"sameDayCapacity":["number"]}), post__api_restaurant_test_inventory_generate_1);
 
 restaurantTest.get('/api/restaurant-test/login-members', requireRole('owner','admin'), get__api_restaurant_test_login_members_2);
 
 restaurantTest.put('/api/restaurant-test/memberships/:id/login', requireRole('owner','admin'), inputJsonBoundary({"staffId":["null","string"]}), put__api_restaurant_test_memberships_id_login_3);
 
-restaurantTest.get('/api/restaurant-test/inventory-rules',requireRole('owner','admin','staff'),get__api_restaurant_test_inventory_rules_4);
+restaurantTest.get('/api/restaurant-test/inventory-rules',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'),get__api_restaurant_test_inventory_rules_4);
 
-restaurantTest.put('/api/restaurant-test/inventory-rules',requireRole('owner','admin'),inputJsonBoundary(), put__api_restaurant_test_inventory_rules_5);
+restaurantTest.put('/api/restaurant-test/inventory-rules',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'),inputJsonBoundary(), put__api_restaurant_test_inventory_rules_5);
 
-restaurantTest.get('/api/restaurant-test/channel-close-tasks',requireRole('owner','admin','staff'),get__api_restaurant_test_channel_close_tasks_6);
+restaurantTest.get('/api/restaurant-test/channel-close-tasks',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory', '/restaurant-test/reservations'),get__api_restaurant_test_channel_close_tasks_6);
 
-restaurantTest.post('/api/restaurant-test/channel-close-tasks/:id/opened',requireRole('owner','admin','staff'),inputJsonBoundary(),post__api_restaurant_test_channel_close_tasks_id_opened_7);
+restaurantTest.post('/api/restaurant-test/channel-close-tasks/:id/opened',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory', '/restaurant-test/reservations'),inputJsonBoundary(),post__api_restaurant_test_channel_close_tasks_id_opened_7);
 
-restaurantTest.post('/api/restaurant-test/channel-close-tasks/:id/done',requireRole('owner','admin','staff'),inputJsonBoundary(), post__api_restaurant_test_channel_close_tasks_id_done_8);
+restaurantTest.post('/api/restaurant-test/channel-close-tasks/:id/done',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory', '/restaurant-test/reservations'),inputJsonBoundary(), post__api_restaurant_test_channel_close_tasks_id_done_8);
 
 restaurantTest.get('/api/restaurant-test/media', requireRole('owner','admin','staff'), get__api_restaurant_test_media_9);
 
@@ -265,7 +265,7 @@ restaurantTest.put('/api/restaurant-test/media-email-import/:code', requireRole(
 
 restaurantTest.post('/api/restaurant-test/reservation-link', requireRole('owner','admin'),inputJsonBoundary({"storeId":["string"]}), post__api_restaurant_test_reservation_link_13);
 
-restaurantTest.get('/api/restaurant-test/closures', requireRole('owner','admin','staff'), get__api_restaurant_test_closures_14);
+restaurantTest.get('/api/restaurant-test/closures', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'), get__api_restaurant_test_closures_14);
 
 /** previewと保存でメモ以外の入力（店舗・日付・時間帯・種類・対象卓・他サイト通知）が一致しているかを検査する。 */
 function sameClosureConfirmedInput(expectedInput: unknown, currentInput: import('@line-crm/shared').RestaurantClosureInput): boolean {
@@ -420,7 +420,7 @@ function closureNotifyBatchGuardSql(
 /** previewも保存も同じ検査・影響計算。版はPATCH/DELETEで必須。 */
 for(const action of ['preview','create','patch'] as const) {
  const path=action==='preview'?'/api/restaurant-test/closures/preview':action==='create'?'/api/restaurant-test/closures':'/api/restaurant-test/closures/:id';
- restaurantTest.on(action==='patch'?'PATCH':'POST',path,requireRole('owner','admin','staff'),async c=>{
+ restaurantTest.on(action==='patch'?'PATCH':'POST',path,requireRole('owner','admin','staff'),requirePermission('/restaurant-test/inventory'),async c=>{
   if(!hasOrganizationSelector(c))return requiredAccount(c);
   const org=await organizationFor(c),b=await c.req.json().catch(()=>null);
   if(!org||!b||typeof b.storeId!=='string'||!await storeBelongsTo(c,org.id,b.storeId))return inputError(c, {success:false,error:'店舗が正しくありません'}, 400, ["storeId"]);
@@ -506,11 +506,11 @@ for(const action of ['preview','create','patch'] as const) {
  });
 }
 
-restaurantTest.delete('/api/restaurant-test/closures/:id',requireRole('owner','admin','staff'),delete__api_restaurant_test_closures_id_15);
+restaurantTest.delete('/api/restaurant-test/closures/:id',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'),delete__api_restaurant_test_closures_id_15);
 
 restaurantTest.get('/api/restaurant-test/availability',requireRole('owner','admin','staff'),get__api_restaurant_test_availability_16);
 
-for(const method of ['GET','PUT'] as const)restaurantTest.on(method,'/api/restaurant-test/close-notification-settings',requireRole('owner','admin','staff'),async c=>{
+for(const method of ['GET','PUT'] as const)restaurantTest.on(method,'/api/restaurant-test/close-notification-settings',requireRole('owner','admin','staff'),requirePermission('/restaurant-test/inventory'),async c=>{
  if(!hasOrganizationSelector(c))return requiredAccount(c);
  const org=await organizationFor(c),b=method==='PUT'?await c.req.json().catch(()=>null):null,storeId=method==='PUT'?b?.storeId:c.req.query('storeId');
  if(!org||typeof storeId!=='string'||!await storeBelongsTo(c,org.id,storeId))return c.json({success:false,code:'restaurant_store_mismatch',error:'店舗が正しくありません'},404);
@@ -518,18 +518,18 @@ for(const method of ['GET','PUT'] as const)restaurantTest.on(method,'/api/restau
  catch(e){if(e instanceof StampError)return inputError(c, {success:false,error:e.message}, e.status, []);throw e;}
 });
 
-restaurantTest.get('/api/restaurant-test/closures/:id/contact-status',requireRole('owner','admin','staff'),get__api_restaurant_test_closures_id_contact_status_17);
+restaurantTest.get('/api/restaurant-test/closures/:id/contact-status',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/inventory'),get__api_restaurant_test_closures_id_contact_status_17);
 
 restaurantTest.get('/api/restaurant-test/board',requireRole('owner','admin','staff'),get__api_restaurant_test_board_18);
 
-restaurantTest.post('/api/restaurant-test/floors',requireRole('owner','admin'),inputJsonBoundary(),post__api_restaurant_test_floors_19);
+restaurantTest.post('/api/restaurant-test/floors',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),inputJsonBoundary(),post__api_restaurant_test_floors_19);
 
-restaurantTest.get('/api/restaurant-test/floors',requireRole('owner','admin','staff'),get__api_restaurant_test_floors_20);
+restaurantTest.get('/api/restaurant-test/floors',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),get__api_restaurant_test_floors_20);
 
-restaurantTest.put('/api/restaurant-test/floors/order',requireRole('owner','admin'),inputJsonBoundary(),put__api_restaurant_test_floors_order);
+restaurantTest.put('/api/restaurant-test/floors/order',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),inputJsonBoundary(),put__api_restaurant_test_floors_order);
 
-restaurantTest.put('/api/restaurant-test/floors/:id',requireRole('owner','admin'),inputJsonBoundary(),put__api_restaurant_test_floors_id_21);
-restaurantTest.delete('/api/restaurant-test/floors/:id',requireRole('owner','admin'),inputJsonBoundary(),delete__api_restaurant_test_floors_id);
+restaurantTest.put('/api/restaurant-test/floors/:id',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),inputJsonBoundary(),put__api_restaurant_test_floors_id_21);
+restaurantTest.delete('/api/restaurant-test/floors/:id',requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/tables'),inputJsonBoundary(),delete__api_restaurant_test_floors_id);
 
 restaurantTest.get('/api/restaurant-test/rotation',requireRole('owner','admin','staff'),get__api_restaurant_test_rotation_22);
 

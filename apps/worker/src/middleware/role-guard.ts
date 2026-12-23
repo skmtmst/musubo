@@ -54,9 +54,9 @@ export function hasStaffPermission(c: Context<Env>, permission: string): boolean
     || (safeRead && staff.viewPermissionKeys?.includes(permission) === true);
 }
 
-export function requirePermission(permission: string): MiddlewareHandler<Env> {
+export function requirePermission(permission: string, ...alternatives: string[]): MiddlewareHandler<Env> {
   return async (c, next) => {
-    if (!hasStaffPermission(c, permission)) {
+    if (![permission, ...alternatives].some(key => hasStaffPermission(c, key))) {
       return c.json(
         { success: false, error: 'この操作を実行する権限がありません' },
         403,

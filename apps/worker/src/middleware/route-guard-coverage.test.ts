@@ -422,10 +422,6 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'DELETE /api/ops/support/templates/:id',
     'DELETE /api/ops/support/tickets/:id/draft',
     'DELETE /api/restaurant-test/delivery/ubereats/connection',
-    'DELETE /api/restaurant-test/floors/:id',
-    'DELETE /api/restaurant-test/followups/:storeId/bindings/:stepId',
-    'DELETE /api/restaurant-test/menus/:id',
-    'DELETE /api/restaurant-test/tables/:id',
     'DELETE /api/staff/:id',
     'DELETE /api/traffic-pools/:id',
     'DELETE /api/traffic-pools/:id/accounts/:accountId',
@@ -645,13 +641,9 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'PATCH /api/ops/tenants/:id/feature-packs',
     'PATCH /api/ops/tenants/:id/status',
     'PATCH /api/restaurant-test/approvals/:id',
-    'PATCH /api/restaurant-test/followups/:storeId/bindings/:stepId',
     'PATCH /api/restaurant-test/memberships/:id',
-    'PATCH /api/restaurant-test/menu/:id',
-    'PATCH /api/restaurant-test/menus/:id',
     'PATCH /api/restaurant-test/store-groups/:id/members/:storeId',
     'PATCH /api/restaurant-test/stores/:id',
-    'PATCH /api/restaurant-test/tables/:id',
     'PATCH /api/tenants/:id/feature-packs',
     'PATCH /api/tenants/:id/status',
     'PATCH /api/tenants/me',
@@ -815,34 +807,15 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/restaurant-test/delivery/ubereats/connect/start',
     'POST /api/restaurant-test/delivery/ubereats/connection/check',
     'POST /api/restaurant-test/delivery/ubereats/stores/select',
-    'POST /api/restaurant-test/floors',
-    'POST /api/restaurant-test/followups/:storeId/bindings/:stepId',
-    'POST /api/restaurant-test/followups/:storeId/request-start',
-    'POST /api/restaurant-test/followups/:storeId/stop',
-    'POST /api/restaurant-test/gbp/posts',
-    'POST /api/restaurant-test/google/changes/:id/send',
-    'POST /api/restaurant-test/google/connect/select-location',
-    'POST /api/restaurant-test/google/connect/start',
-    'POST /api/restaurant-test/google/disconnect',
-    'POST /api/restaurant-test/google/hours/review',
-    'POST /api/restaurant-test/google/posts/:id/instagram/retry',
-    'POST /api/restaurant-test/google/posts/:id/publish',
-    'POST /api/restaurant-test/google/posts/:id/remove',
-    'POST /api/restaurant-test/google/posts/:id/unschedule',
-    'POST /api/restaurant-test/google/reviews/:id/reply',
     'POST /api/restaurant-test/inbound-emails/:id/manual-import',
     'POST /api/restaurant-test/inbound/reservations',
     'POST /api/restaurant-test/intake-addresses',
-    'POST /api/restaurant-test/inventory/generate',
     'POST /api/restaurant-test/media-verifications/:id/start',
     'POST /api/restaurant-test/memberships',
-    'POST /api/restaurant-test/menu',
     'POST /api/restaurant-test/setup-progress/booking-sites',
     'POST /api/restaurant-test/store-groups',
     'POST /api/restaurant-test/stores',
     'POST /api/restaurant-test/stores/connect',
-    'POST /api/restaurant-test/tables',
-    'POST /api/restaurant-test/tables/:id/stop',
     'POST /api/restaurant-test/terms-agreement',
     'POST /api/settings/features/impact',
     'POST /api/site/link',
@@ -881,21 +854,10 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'PUT /api/ops/notice-line-account',
     'PUT /api/ops/pricing-conditions/:id',
     'PUT /api/ops/support/tickets/:id/draft',
-    'PUT /api/restaurant-test/floors/:id',
-    'PUT /api/restaurant-test/floors/order', // タブの並び替えは階・エリアの編集と同じく owner/admin 専用。
-    'PUT /api/restaurant-test/followups/:storeId/setup', // 今は使わない＝店の設定なので owner/admin のみ。スタッフは拒否。
     // 新しい保存口も担当者には拒否する。許可を増やす表ではない。
-    'PUT /api/restaurant-test/followups/:storeId/steps/:stepId/messages',
-    'PUT /api/restaurant-test/gbp/reviews/:id/draft',
-    'PUT /api/restaurant-test/google/hours/workspace',
-    'PUT /api/restaurant-test/inventory/:id',
-    'PUT /api/restaurant-test/inventory/allocation',
-    'PUT /api/restaurant-test/line-flows/:id',
     'PUT /api/restaurant-test/memberships/:id/login',
     'PUT /api/restaurant-test/opening-hours',
-    'PUT /api/restaurant-test/service-period-boundary', // 店のランチ／ディナーの境目は営業時間と同じく owner/admin のみ。
     'PUT /api/restaurant-test/stores/:id/referral-location',
-    'PUT /api/restaurant-test/tables/layout',
     'PUT /api/settings/company',
     'PUT /api/settings/features',
     'PUT /api/settings/sns/google-primary',
@@ -938,4 +900,11 @@ it('Connect受信の管理認証例外は共通口のPOSTだけ',()=>{
   expect(isPublicApiBoundary('POST',path)).toBe(true);
   for(const method of ['GET','PUT','PATCH','DELETE'])expect(isPublicApiBoundary(method,path)).toBe(false);
   expect(isPublicApiBoundary('POST',path+'/unexpected')).toBe(false);
+});
+
+it('ディナー開始の読取りは在庫の鍵へ帰属し、保存はルート側の管理者検査も残す',()=>{
+ const path='/api/restaurant-test/service-period-boundary';
+ expect(permissionForApiPath(path)).toBe('/restaurant-test/inventory');
+ expect(isStaffExplicitAllow('GET',path)).toBe(false);
+ expect(isStaffExplicitAllow('PUT',path)).toBe(false);
 });

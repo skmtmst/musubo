@@ -108,8 +108,10 @@ test('媒体作業は予約経路で絞り、開けた印はその世代だけ�
  authMocks.getStaffByApiKey.mockResolvedValue({id:'staff',role:'staff',name:'担当',permission_keys:'[]',tenant_id:TENANT} as never);
  const headers={Authorization:'Bearer staff-key','Content-Type':'application/json'};
  const acknowledge=()=>app().request('/api/restaurant-test/channel-close-tasks/line-task/opened?account_id=account-1',{method:'POST',headers,body:JSON.stringify({expectedGeneration:2})},env);
+ expect((await acknowledge()).status).toBe(403);
+ authMocks.getStaffByApiKey.mockResolvedValue({id:'staff',role:'staff',name:'担当',permission_keys:'["/restaurant-test/inventory"]',tenant_id:TENANT} as never);
  expect((await acknowledge()).status).toBe(200);
- authMocks.getStaffByApiKey.mockResolvedValue({id:'staff',role:'staff',name:'担当',access_level:'read_only',permission_keys:'[]',tenant_id:TENANT} as never);
+ authMocks.getStaffByApiKey.mockResolvedValue({id:'staff',role:'staff',name:'担当',access_level:'read_only',permission_keys:'["/restaurant-test/inventory"]',tenant_id:TENANT} as never);
  expect((await acknowledge()).status).toBe(403);
 });
 

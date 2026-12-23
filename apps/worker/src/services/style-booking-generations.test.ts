@@ -156,9 +156,9 @@ test('the approved nullable table rebuild preserves populated plans, balances, u
   const tables=['booking_pass_plans','booking_entitlements','event_booking_entitlement_uses','booking_entitlement_events'];
   const before=tables.map(table=>f.raw.prepare(`SELECT * FROM ${table}`).all());
   const sql=readFileSync(new URL('../../../../packages/db/migrations/734_unlimited_monthly_passes.sql',import.meta.url),'utf8');
-  // 後から追加された月謝の依存物は過去の作り直しの対象外。
+  // 後から追加された月謝・削除ガードは過去の作り直しの対象外。
   // 試験の空の月謝schemaだけを一時的に外し、同じtransactionで完全に戻す。
-  const extensions=f.raw.prepare("SELECT type,name,sql FROM sqlite_master WHERE type IN('view','trigger') AND sql LIKE '%booking_monthly_%'").all() as Array<{type:string;name:string;sql:string}>;
+  const extensions=f.raw.prepare("SELECT type,name,sql FROM sqlite_master WHERE type IN('view','trigger') AND (sql LIKE '%booking_monthly_%' OR name IN('booking_entitlement_deletion_guard','event_entitlement_deletion_guard'))").all() as Array<{type:string;name:string;sql:string}>;
   const planIndex=f.raw.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='monthly_plan_scope'").get() as {sql:string}|undefined;
   const replacedTriggers=new Set([...sql.matchAll(/DROP TRIGGER (\w+)/g)].map(match=>match[1]));
   const rename='ALTER TABLE booking_pass_plans_new RENAME TO booking_pass_plans;';
@@ -298,4 +298,22 @@ test('retrying the same Meet registration within the final hour cancels only the
  await registerMeetConsultation(f.db,input,now);
  await registerMeetConsultation(f.db,input,new Date('2030-01-10T00:30:00Z'));
  expect(f.raw.prepare('SELECT kind,status,schedule_revision FROM meet_consultation_notification_runs ORDER BY kind').all()).toEqual([{kind:'day_before',status:'cancelled',schedule_revision:0},{kind:'hour_before',status:'pending',schedule_revision:0}]);
+});
+
+test('LIFF immediate confirmation returns 409 during deletion without leaving a booking, consumption or notification',async()=>{
+ const e=await grant();
+ f.raw.exec(`UPDATE line_accounts SET liff_id='liff-a' WHERE id='a';
+  INSERT INTO operation_audit(id,target_kind,target_id,action,friend_id,detail_json)
+  VALUES('customer-delete:friend_data:f','customer_deletion','f','deleting','f','{"accountId":"a","leaseUntil":0}')`);
+ const app=new Hono<Env>();app.route('/',events);
+ const response=await app.request('/api/liff/events/class/bookings?liffId=liff-a',{
+  method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer synthetic','Idempotency-Key':'during-deletion'},
+  body:JSON.stringify({slot_id:'slot',entitlement_id:e.id}),
+ },{DB:f.db} as Env['Bindings']);
+ expect(response.status).toBe(409);
+ expect(await response.json()).toMatchObject({error:'entitlement_unavailable'});
+ expect(f.raw.prepare('SELECT remaining FROM booking_entitlements').get()).toEqual({remaining:1});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM event_bookings').get()).toEqual({n:0});
+ expect(f.raw.prepare("SELECT COUNT(*) n FROM booking_entitlement_events WHERE action='consume'").get()).toEqual({n:0});
+ expect(f.raw.prepare("SELECT COUNT(*) n FROM workflow_steps WHERE process_kind='booking_line_delivery'").get()).toEqual({n:0});
 });
