@@ -861,7 +861,7 @@ analytics.get('/api/analytics/report-schedules/:id/runs', async (c) => {
 });
 
 // 確定失敗の1回送信だけ送り直せる入口。一部でも届いたものは
-// 送り直さない（重複を防ぐ）。届いていないことの確認は最新履歴の
+// 送り直さない（重複を防ぐ）。届いていないことの確認はこれまでの全部の回の
 // 宛先別結果で行い、送り直しは新しい実行記録として残す。
 analytics.post('/api/analytics/report-schedules/:id/retry', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
   try {
@@ -874,26 +874,28 @@ analytics.post('/api/analytics/report-schedules/:id/retry', requireRole('owner',
       return c.json({ success: false, error: 'Not found' }, 404);
     }
     const runs = await getAnalyticsReportRuns(c.env.DB, {
-      scheduleId: schedule.id, lineAccountId: account.accountId, limit: 1,
+      scheduleId: schedule.id, lineAccountId: account.accountId,
     });
     const latest = runs[0] ?? null;
     if (!latest || latest.state === 'running') {
       return inputError(c, { success: false, error: '送信結果がまだ確定していません' }, 422, []);
     }
-    if (latest.errorCode === 'worker_interrupted') {
+    if (runs.some((run) => run.errorCode === 'worker_interrupted')) {
       return inputError(c, { success: false, error: '届いたか分からない宛先があるため送り直せません' }, 422, []);
     }
-    const sent = latest.deliveryResults.some(
+    const sent = runs.some((run) => run.deliveryResults.some(
       (item) => Boolean(item) && typeof item === 'object'
         && (item as { status?: unknown }).status === 'sent',
-    );
+    ));
     if (sent) {
       return inputError(c, { success: false, error: '一部は届いているため送り直せません' }, 422, []);
     }
     const outcome = await requeueOneTimeAnalyticsReportSchedule(c.env.DB, {
-      id: schedule.id, lineAccountId: account.accountId, now: new Date().toISOString(),
+      id: schedule.id, lineAccountId: account.accountId,
+      expectedUpdatedAt: schedule.updatedAt, latestRunId: latest.id, now: new Date().toISOString(),
     });
-    if (outcome === 'missing') return c.json({ success: false, error: 'Not found' }, 404);
+    // 上で確かめた後に、ほかの操作が送り直しへ戻したか、送り終えた。
+    if (outcome === 'missing') return c.json({ success: false, error: '状態が変わったため送り直せません。もう一度確認してください' }, 409);
     const item = await getAnalyticsReportSchedule(c.env.DB, schedule.id, account.accountId);
     return c.json({ success: true, data: item });
   } catch (error) {

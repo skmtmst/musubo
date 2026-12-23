@@ -126,16 +126,25 @@ export async function getAnalyticsReportScheduleIncludingArchived(
 /**
  * 失敗した1回送信をもう一度送れる状態へ戻す。
  *
- * 一部でも届いたものは送り直さない（重複を防ぐ）。呼び出し側で
- * 最新履歴の宛先別結果を確かめてから使う。
+ * 一部でも届いた回、途中で止まって届いたか分からない回、送信中の回が
+ * これまでに1つでもあれば戻さない。確認の後に別の操作が送り終えることが
+ * あるので、確認と更新を1つの文で行う。呼び出し側が見た最新の回と予約の版も
+ * 条件に入れ、見た後に変わっていたら戻さない。
  */
 export async function requeueOneTimeAnalyticsReportSchedule(db: D1Database, input: {
-  id: string; lineAccountId: string; now: string;
+  id: string; lineAccountId: string; expectedUpdatedAt: string; latestRunId: string | null; now: string;
 }): Promise<'requeued' | 'missing'> {
   const result = await db.prepare(
     `UPDATE analytics_report_schedules SET status = 'active', next_run_at = ?, updated_at = ?
-      WHERE id = ? AND line_account_id = ? AND status = 'archived' AND is_one_time = 1`,
-  ).bind(input.now, input.now, input.id, input.lineAccountId).run();
+      WHERE id = ? AND line_account_id = ? AND status = 'archived' AND is_one_time = 1
+        AND updated_at = ?
+        AND (SELECT l.id FROM analytics_report_runs l WHERE l.schedule_id = analytics_report_schedules.id
+          ORDER BY l.scheduled_for DESC, l.started_at DESC LIMIT 1) IS ?
+        AND NOT EXISTS (
+          SELECT 1 FROM analytics_report_runs r WHERE r.schedule_id = analytics_report_schedules.id
+            AND (r.state = 'running' OR r.error_code = 'worker_interrupted' OR EXISTS (
+              SELECT 1 FROM json_each(r.delivery_results_json) d WHERE json_extract(d.value, '$.status') = 'sent')))`,
+  ).bind(input.now, input.now, input.id, input.lineAccountId, input.expectedUpdatedAt, input.latestRunId).run();
   return Number(result.meta.changes ?? 0) ? 'requeued' : 'missing';
 }
 
@@ -332,11 +341,20 @@ export async function beginAnalyticsReportRun(db: D1Database, input: {
   return Number(result.meta.changes ?? 0) ? id : null;
 }
 
-/** 送信の途中経過。Worker が止まっても、送れた宛先が履歴に残る。 */
-export async function recordAnalyticsReportDeliveries(db: D1Database, id: string, deliveryResults: unknown[]) {
-  await db.prepare(
-    `UPDATE analytics_report_runs SET delivery_results_json = ? WHERE id = ? AND state = 'running'`,
-  ).bind(JSON.stringify(deliveryResults), id).run();
+/**
+ * 送信の途中経過。Worker が止まっても、送れた宛先が履歴に残る。
+ *
+ * 中断として回収された後に遅れて届いた結果も残す。戻り値が false の時は
+ * もうこの回の持ち主ではないので、呼び出し側は続きを送らない。
+ */
+export async function recordAnalyticsReportDeliveries(
+  db: D1Database, id: string, deliveryResults: unknown[],
+): Promise<boolean> {
+  const row = await db.prepare(
+    `UPDATE analytics_report_runs SET delivery_results_json = ?
+      WHERE id = ? AND (state = 'running' OR error_code = 'worker_interrupted') RETURNING state`,
+  ).bind(JSON.stringify(deliveryResults), id).first<{ state: string }>();
+  return row?.state === 'running';
 }
 
 export async function finishAnalyticsReportRun(db: D1Database, input: {
@@ -359,11 +377,14 @@ export async function advanceAnalyticsReportSchedule(
   ).bind(nextRunAt, now, id, previousNextRunAt).run();
 }
 
-export async function archiveAnalyticsReportSchedule(db: D1Database, id: string, now: string) {
+/** previousNextRunAt は読んだ時の予定。その後に送り直しへ戻されていたら、しまわない。 */
+export async function archiveAnalyticsReportSchedule(
+  db: D1Database, id: string, previousNextRunAt: string, now: string,
+) {
   await db.prepare(
     `UPDATE analytics_report_schedules SET status = 'archived', updated_at = ?
-      WHERE id = ? AND is_one_time = 1`,
-  ).bind(now, id).run();
+      WHERE id = ? AND is_one_time = 1 AND next_run_at = ?`,
+  ).bind(now, id, previousNextRunAt).run();
 }
 
 export async function purgeExpiredAnalyticsReportRuns(db: D1Database, cutoff: string) {

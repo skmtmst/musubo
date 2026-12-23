@@ -214,7 +214,7 @@ function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }
   const latest = runs[0] ?? null
   const sentAny = runs.some((run) => run.deliveryResults.some((item) => item.status === 'sent'))
   // 途中で止まった回は、届いたか分からない宛先がある。送り直すと二重に届きうる。
-  const interrupted = latest?.errorCode === 'worker_interrupted'
+  const interrupted = runs.some((run) => run.errorCode === 'worker_interrupted')
   const canRetry = canManage && latest !== null && latest.state !== 'running' && !sentAny && !interrupted
 
   const retry = async () => {

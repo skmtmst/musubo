@@ -1258,7 +1258,9 @@ describe('R454 1回送信の履歴と送り直し', () => {
     mocks.getAnalyticsReportSchedule.mockResolvedValue({ ...archivedOneTime, status: 'active' });
     const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
     expect(res.status).toBe(200);
-    expect(mocks.requeueOneTimeAnalyticsReportSchedule).toHaveBeenCalled();
+    expect(mocks.requeueOneTimeAnalyticsReportSchedule).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      latestRunId: 'run-1', expectedUpdatedAt: archivedOneTime.updatedAt,
+    }));
     // 運用担当は送り直せない
     expect((await reqAsStaff(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {})).status).toBe(403);
   });
@@ -1275,6 +1277,24 @@ describe('R454 1回送信の履歴と送り直し', () => {
     const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
     expect(res.status).toBe(422);
     expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
+  });
+
+  it('過去の回で送信済み又は送達不明があれば、最新が全部失敗でも再送しない', async () => {
+    mocks.getAnalyticsReportScheduleIncludingArchived.mockResolvedValue(archivedOneTime);
+    const history = [failedRun, { ...failedRun, id:'older-run', scheduledFor:'2026-09-06T00:00:00.000Z', deliveryResults:[{channel:'email', recipient:'a@example.com', status:'sent'}] }];
+    mocks.getAnalyticsReportRuns.mockImplementation(async (_db, options) => history.slice(0, (options as { limit?: number }).limit ?? 20));
+    mocks.getAnalyticsReportSchedule.mockResolvedValue({ ...archivedOneTime, status:'active' });
+    const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
+    expect(res.status).toBe(422);
+    expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
+  });
+
+  it('確かめた後に状態が変わっていたら、送り直しを受け付けたと返さない', async () => {
+    mocks.getAnalyticsReportScheduleIncludingArchived.mockResolvedValue(archivedOneTime);
+    mocks.getAnalyticsReportRuns.mockResolvedValue([failedRun]);
+    mocks.requeueOneTimeAnalyticsReportSchedule.mockResolvedValueOnce('missing');
+    const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
+    expect(res.status).toBe(409);
   });
 
   it('途中で止まった1回送信は、届いたか分からないため送り直さない', async () => {

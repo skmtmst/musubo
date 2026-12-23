@@ -295,6 +295,7 @@ describe('定期レポート', () => {
     // 送り直し待ちに戻せる
     expect(await requeueOneTimeAnalyticsReportSchedule(db, {
       id: schedule.id, lineAccountId: 'account-a', now: '2026-09-08T00:00:00.000Z',
+      expectedUpdatedAt: '2026-09-07T01:00:00.000Z', latestRunId: null,
     })).toBe('requeued');
     const requeued = await getAnalyticsReportSchedule(db, schedule.id, 'account-a');
     expect(requeued?.status).toBe('active');
@@ -302,7 +303,53 @@ describe('定期レポート', () => {
     // 定期レポートや別アカウントは対象外
     expect(await requeueOneTimeAnalyticsReportSchedule(db, {
       id: schedule.id, lineAccountId: 'account-b', now: '2026-09-08T00:00:00.000Z',
+      expectedUpdatedAt: '2026-09-07T01:00:00.000Z', latestRunId: null,
     })).toBe('missing');
+  });
+
+  describe('送り直しへ戻す条件は、更新の文の中で確かめる', () => {
+    const ARCHIVED_AT = '2026-09-08T01:00:00.000Z';
+    const insertRun = (id: string, day: string, state: string, errorCode: string | null, status: string) => sqlite.prepare(
+      `INSERT INTO analytics_report_runs (id, schedule_id, line_account_id, scheduled_for, period_from, period_to,
+         time_zone, data_cutoff_at, state, result_json, delivery_results_json, error_code, started_at)
+       VALUES (?, 'once', 'account-a', ?, '2026-09-01', '2026-09-07', 'Asia/Tokyo', ?, ?, '{}', ?, ?, ?)`,
+    ).run(id, day, day, state, JSON.stringify([{ channel: 'email', recipient: 'a@example.com', status }]), errorCode, day);
+    const requeue = (over: { expectedUpdatedAt?: string; latestRunId?: string } = {}) => requeueOneTimeAnalyticsReportSchedule(db, {
+      id: 'once', lineAccountId: 'account-a', expectedUpdatedAt: ARCHIVED_AT, latestRunId: 'latest',
+      now: '2026-09-09T00:00:00.000Z', ...over,
+    });
+    beforeEach(async () => {
+      await createAnalyticsReportSchedule(db, {
+        id: 'once', lineAccountId: 'account-a', name: '1回送信', sections: ['friends'],
+        savedAnalysisIds: [], cadence: 'weekly', weekday: 1, monthDay: null,
+        sendTime: '09:00', timeZone: 'Asia/Tokyo', periodDays: 7,
+        recipients: [{ kind: 'email', email: 'a@example.com', label: 'a' }],
+        channels: ['email'], alertRules: [], nextRunAt: '2026-09-08T00:00:00.000Z',
+        createdBy: 'staff-a', now: '2026-09-06T00:00:00.000Z', isOneTime: true,
+      });
+      sqlite.prepare("UPDATE analytics_report_schedules SET status = 'archived', updated_at = ? WHERE id = 'once'").run(ARCHIVED_AT);
+      insertRun('latest', '2026-09-08T00:00:00.000Z', 'failed', null, 'failed');
+    });
+
+    it('全部の回が失敗なら戻す', async () => {
+      insertRun('older', '2026-09-07T00:00:00.000Z', 'failed', null, 'failed');
+      expect(await requeue()).toBe('requeued');
+    });
+    it.each([
+      ['届いた回', 'partial', null, 'sent'],
+      ['届いたか分からない回', 'failed', 'worker_interrupted', 'failed'],
+      ['送信中の回', 'running', null, 'failed'],
+    ])('過去に%sがあれば戻さない', async (_name, state, errorCode, status) => {
+      insertRun('older', '2026-09-07T00:00:00.000Z', state, errorCode, status);
+      expect(await requeue()).toBe('missing');
+    });
+    it('見た後に別の回が増えていたら、その回も失敗でも戻さない', async () => {
+      insertRun('newer', '2026-09-08T12:00:00.000Z', 'failed', null, 'failed');
+      expect(await requeue()).toBe('missing');
+    });
+    it('見た後に戻してからしまい直されていたら戻さない', async () => {
+      expect(await requeue({ expectedUpdatedAt: '2026-09-08T00:30:00.000Z' })).toBe('missing');
+    });
   });
 
   it('R454: しまった1回送信の直近分を一覧とは別に返す', async () => {
