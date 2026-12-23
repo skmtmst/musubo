@@ -108,6 +108,7 @@ function dbWith(
   handlers: Array<{ match: string; first?: unknown; all?: unknown[] }>,
 ): D1Database {
   return {
+    batch: vi.fn(async (statements: Array<{ run: () => Promise<unknown> }>) => Promise.all(statements.map(statement => statement.run()))),
     prepare: vi.fn((sql: string) => ({
       bind: vi.fn(() => {
         const handler = handlers.find((h) => sql.includes(h.match));
@@ -135,6 +136,7 @@ describe('webhook 無受信の監視', () => {
     await checkAccountHealth(dbWith([{ match: 'messages_log', first: { count: 0 } }]));
     expect(createAccountHealthLog).toHaveBeenCalledWith(expect.anything(),
       expect.objectContaining({ lineAccountId: 'account-a', riskLevel: 'warning' }));
+    expect(createNotification).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ title: 'Webhook が届いていません' }));
   });
 
   it('作ったばかり（24時間未満）で受信実績が無くても warning にしない', async () => {
@@ -175,7 +177,7 @@ describe('プールの自動切替', () => {
     const { checkAccountHealth } = await import('./ban-monitor.js');
     await checkAccountHealth(db);
 
-    expect(togglePoolAccount).toHaveBeenCalledWith(db, 'pa-1', false);
+    expect(togglePoolAccount).toHaveBeenCalledWith(db, 'pa-1', false,'pool-1');
     expect(recordPoolSwitchEvent).toHaveBeenCalledWith(db, expect.objectContaining({
       poolId: 'pool-1', lineAccountId: 'account-a', direction: 'out', reason: 'health_danger',
     }));

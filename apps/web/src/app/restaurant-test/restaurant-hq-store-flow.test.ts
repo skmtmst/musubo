@@ -1,100 +1,154 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const stores = readFileSync(new URL('./stores/store-list.tsx', import.meta.url), 'utf8')
-const wizard = readFileSync(new URL('./stores/new/page.tsx', import.meta.url), 'utf8')
-const terms = readFileSync(new URL('./terms/page.tsx', import.meta.url), 'utf8')
-const banner = readFileSync(new URL('./stores/store-context-banner.tsx', import.meta.url), 'utf8')
-const index = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8')
-const storesPage = readFileSync(new URL('./stores/page.tsx', import.meta.url), 'utf8')
-const accountsPage = readFileSync(new URL('../accounts/page.tsx', import.meta.url), 'utf8')
-const accountsNewPage = readFileSync(new URL('../accounts/new/page.tsx', import.meta.url), 'utf8')
-const consolePage = readFileSync(new URL('./restaurant-console.tsx', import.meta.url), 'utf8')
-const api = readFileSync(new URL('../../lib/restaurant-test-api.ts', import.meta.url), 'utf8')
-const manualLinks = readFileSync(new URL('../../lib/manual-links.ts', import.meta.url), 'utf8')
+const state = vi.hoisted(() => ({
+  redirect: vi.fn(),
+  push: vi.fn(),
+  pageTitles: [] as string[],
+  crumbs: [] as Array<Array<{ label: string; href?: string }>>,
+  selectedAccountId: 'account-1' as string | null,
+  clearSelectedAccountId: vi.fn(),
+  snapshot: vi.fn(),
+  termsAgreement: vi.fn(),
+  clearStoreSelection: vi.fn(),
+}))
+
+vi.mock('next/navigation', () => ({
+  redirect: state.redirect,
+  useRouter: () => ({ push: state.push, replace: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
+  usePathname: () => '/restaurant-test/dashboard',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({
+  usePageTitle: (title: string) => { state.pageTitles.push(title) },
+  usePageCrumbs: (items: Array<{ label: string; href?: string }>) => { state.crumbs.push(items) },
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({
+    selectedAccountId: state.selectedAccountId,
+    selectedAccount: state.selectedAccountId ? { id: state.selectedAccountId, name: '銀座店' } : null,
+    accounts: [],
+    loading: false,
+    clearSelectedAccountId: state.clearSelectedAccountId,
+  }),
+}))
+vi.mock('@/lib/staff-role', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+  useStaffIdentity: () => ({ id: 'u1', name: '統括オーナー', role: 'owner', accountScope: 'all', assignedLineAccountId: null }),
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      hqBilling: { ...actual.api.hqBilling, summary: vi.fn(async () => ({ success: false, data: null })) },
+    },
+  }
+})
+vi.mock('@/lib/restaurant-test-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/restaurant-test-api')>()
+  return {
+    ...actual,
+    restaurantTestApi: {
+      ...actual.restaurantTestApi,
+      snapshot: state.snapshot,
+      termsAgreement: state.termsAgreement,
+      clearStoreSelection: state.clearStoreSelection,
+    },
+  }
+})
+vi.mock('@/v8/restaurant/booking-kit/use-table-definition', () => ({
+  useTableDefinition: () => ({ begin: () => 1, accept: () => {}, tableDefinition: undefined }),
+}))
+
+import RestaurantIndex from './page'
+import RestaurantStores from './stores/page'
+import RestaurantShell from '@/v8/restaurant/booking-kit/shell'
+import { SidebarAccountMenu } from '@/components/hq/account-menu'
+import TermsV8 from '@/v8/restaurant/terms/terms'
+import StoreNewV8 from '@/v8/restaurant/store-new/store-new'
+import { restaurantTestApi } from '@/lib/restaurant-test-api'
+
+beforeEach(() => {
+  state.redirect.mockClear()
+  state.push.mockClear()
+  state.pageTitles = []
+  state.crumbs = []
+  state.selectedAccountId = 'account-1'
+  state.clearSelectedAccountId.mockClear()
+  state.snapshot.mockResolvedValue({
+    data: {
+      organization: null,
+      stores: [],
+      memberships: [], tables: [], menuItems: [], reservations: [], reservationTotal: 0,
+      inventory: [], approvals: [], connectors: [], reviews: [], posts: [], lineFlows: [],
+    },
+  })
+  state.termsAgreement.mockResolvedValue({ data: { agreedVersion: null, agreedAt: null } })
+  state.clearStoreSelection.mockResolvedValue({ success: true })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('飲食店向けHQと店舗追加動線', () => {
-  it('店舗一覧と追加の重複入口を統括と店舗追加ウィザードへ転送する', () => {
-    // D-3: 旧URLを消さず、店舗の一覧と追加の正本だけを1か所にする。
-    expect(index).toContain("redirect('/hq')")
-    expect(storesPage).toContain("redirect('/hq')")
-    expect(stores).toContain("router.replace('/hq')")
-    /*
-      2026-09-04: `/accounts` と `/accounts/new` の転送はどちらもやめた。
-      **統括の店舗管理と、LINE公式アカウントの設定は別のもの。**
-      **店舗を作ることと、アカウントを登録することも別**（要件 §5-3）。
-      店舗の入口はここで見張るが、`/accounts` は設計 ★V6 33-1 の一覧、
-      `/accounts/new` は 33-2 の登録になった。
-    */
-    expect(accountsPage).not.toContain("redirect('/hq')")
-    expect(accountsNewPage).not.toContain("redirect('/restaurant-test/stores/new')")
+  it('店舗一覧と追加の重複入口を統括へ転送する', () => {
+    RestaurantIndex()
+    expect(state.redirect).toHaveBeenLastCalledWith('/hq')
+    RestaurantStores()
+    expect(state.redirect).toHaveBeenLastCalledWith('/hq')
+    expect(state.redirect).toHaveBeenCalledTimes(2)
   })
 
-  it('デモ作成UIと公開bootstrap呼出しを持たず、空組織を統括へ案内する', () => {
-    expect(api).not.toContain('bootstrap:')
-    expect(consolePage).not.toContain('restaurantTestApi.bootstrap')
-    expect(consolePage).not.toContain('テスト領域を作成')
-    expect(consolePage).toContain('統括から店舗を登録してください。')
+  it('公開bootstrapを持たず、空組織では統括からの店舗登録を案内する', async () => {
+    expect('bootstrap' in restaurantTestApi).toBe(false)
+    render(React.createElement(
+      RestaurantShell,
+      {
+        boardId: 'TEST',
+        title: 'テスト',
+        description: '説明',
+      } as Omit<React.ComponentProps<typeof RestaurantShell>, 'children'>,
+      (() => React.createElement('div', null, '本体')) as unknown as React.ReactNode,
+    ))
+    expect(await screen.findByText('統括から店舗を登録してください。')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('テスト領域を作る')
   })
 
-  it('URLへ店舗識別子を付けず、サーバーセッションAPIで切り替える', () => {
-    expect(api).toContain('selectStore:')
-    expect(api).toContain('clearStoreSelection:')
-    expect(banner).toContain('を表示しています')
-    expect(banner).toContain('統括に戻る')
-    expect(banner).toContain("router.push('/hq')")
-    expect(banner).not.toContain('?store=')
+  it('統括へ戻る操作はセッション解除APIを呼んで /hq へ遷移し、URLへstoreを付けない', async () => {
+    expect(typeof restaurantTestApi.selectStore).toBe('function')
+    expect(typeof restaurantTestApi.clearStoreSelection).toBe('function')
+    render(React.createElement(SidebarAccountMenu, { hq: false }))
+    const trigger = screen.getByRole('button')
+    fireEvent.click(trigger)
+    const back = await screen.findByRole('menuitem', { name: /統括に戻る/ })
+    fireEvent.click(back)
+    await waitFor(() => expect(state.clearStoreSelection).toHaveBeenCalledWith('account-1'))
+    await waitFor(() => expect(state.push).toHaveBeenCalledWith('/hq'))
+    expect(state.push.mock.calls.every(([url]) => !String(url).includes('?store='))).toBe(true)
   })
 
-  it('規約同意を先頭にした5ステップで、資格情報は2項目だけ入力する', () => {
-    for (const label of [
-      '利用規約への同意',
-      '店舗の基本情報',
-      'LINE公式アカウントを作る',
-      'Messaging APIを有効にして接続する',
-      '接続の確認',
-      'まずはLINE公式アカウントの登録を行いましょう。',
-      'アカウントセットアップ実行',
-      'よくある質問',
-    ]) expect(wizard).toContain(label)
-    expect(wizard).toContain('ステップ {step} / 5')
-    expect(wizard).toContain('チャネルID')
-    expect(wizard).toContain('チャネルシークレット')
-    expect(wizard).not.toContain('チャネルアクセストークン（長期）')
-    expect(wizard).not.toContain('ベーシックIDを入力')
-    expect(wizard).toContain('type="password"')
-  })
+  it('店舗追加と利用規約はページタイトルを登録し、店舗未選択でも利用規約同意から進める', async () => {
+    state.selectedAccountId = null
+    render(React.createElement(TermsV8))
+    expect(state.pageTitles).toContain('利用規約')
+    expect(state.crumbs.some((list) => list.some((c) => c.label === '店舗を追加' && c.href === '/restaurant-test/stores/new'))).toBe(true)
+    cleanup()
 
-  it('店舗追加と利用規約の画面名はトップバーだけに置き、戻る導線は本文に残す', () => {
-    expect(wizard).toContain("usePageTitle('店舗を追加')")
-    expect(terms).toContain("usePageTitle('利用規約')")
-    expect(wizard).toContain('統括へ戻る')
-    expect(terms).toContain('店舗追加へ戻る')
-    expect(wizard).not.toContain("@/components/layout/header")
-    expect(terms).not.toContain("@/components/layout/header")
-    expect(wizard).not.toContain('<Header')
-    expect(terms).not.toContain('<Header')
-  })
-
-  it('店舗未選択の新しい統括でも規約同意から店舗登録まで進める', () => {
-    expect(api).toContain('withOptionalAccount')
-    expect(wizard).toContain('restaurantTestApi.termsAgreement(selectedAccountId)')
-    expect(wizard).not.toContain("if (!selectedAccountId) throw new Error")
-    expect(wizard).not.toContain('disabled={!selectedAccountId || saving}')
-    expect(wizard).toContain('統括の店舗一覧へ')
-  })
-
-  it('マニュアルURLをJSXへ直書きせず、空の間は押し口を出さない', () => {
-    expect(wizard).toContain('MANUAL_LINKS')
-    expect(wizard).toContain('if (!href) return null')
-    expect(manualLinks).toContain("createOfficialAccount: ''")
-    expect(manualLinks).toContain("enableMessagingApi: ''")
-    expect(manualLinks).toContain("findChannelCredentials: ''")
-  })
-
-  it('店舗ごとに別のLINEプロバイダーを作る理由を利用者向けに案内する', () => {
-    expect(wizard).toContain('店舗ごとに、新しいプロバイダーを作ってください。')
-    expect(wizard).toContain('同じお客様を店舗ごとに別々に管理できなくなります。')
-    expect(wizard).not.toContain('一意制約')
+    render(React.createElement(StoreNewV8))
+    expect(state.pageTitles).toContain('店舗を追加')
+    expect(await screen.findByRole('region', { name: '利用規約' })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('チャネルアクセストークン（長期）')
+    expect(document.body.textContent).not.toContain('ベーシックIDを入力')
+    expect(document.body.textContent).not.toContain('一意制約')
   })
 })

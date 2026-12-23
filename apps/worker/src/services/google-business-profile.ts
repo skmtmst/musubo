@@ -11,7 +11,7 @@ import { authorizedJson, type RequestOptions } from './google-business.js';
 const BUSINESS_INFO_URL = 'https://mybusinessbusinessinformation.googleapis.com/v1';
 const MEDIA_URL = 'https://mybusiness.googleapis.com/v4';
 
-export const PROFILE_READ_MASK = 'name,title,storefrontAddress,phoneNumbers,websiteUri,regularHours,specialHours,openInfo,profile,metadata';
+export const PROFILE_READ_MASK = 'name,title,storefrontAddress,phoneNumbers,websiteUri,regularHours,specialHours,moreHours,categories,openInfo,profile,metadata';
 export const DESCRIPTION_MAX_LENGTH = 750;
 export const MAX_PERIODS_PER_DAY = 3;
 export const MAX_SPECIAL_DAYS_AHEAD = 366;
@@ -52,7 +52,12 @@ export interface GoogleProfile {
   description: string | null;
   openStatus: string | null; // OPEN / CLOSED_TEMPORARILY / CLOSED_PERMANENTLY
   regularHours: WeeklyHours;
+  /** 応答に有効な通常営業時間があったか。古い写しには無い。 */
+  regularHoursKnown?: boolean;
   specialHours: SpecialDay[];
+  moreHours?: Array<{ hoursTypeId: string; weekly: WeeklyHours }>;
+  moreHoursTypes?: Array<{ id: string; label: string }>;
+  categoryNames?: string[];
   /** Google が返した specialHours の原文。送信時、変更しない日はこの原文をそのまま送り返す（変換で意味が変わるのを防ぐ）。 */
   rawSpecialHours: GoogleSpecialHourPeriod[];
   mapsUri: string | null;
@@ -93,6 +98,8 @@ interface RawLocation {
   websiteUri?: string;
   regularHours?: { periods?: GoogleTimePeriod[] };
   specialHours?: { specialHourPeriods?: GoogleSpecialHourPeriod[] };
+  moreHours?: Array<{ hoursTypeId: string; periods?: GoogleTimePeriod[] }>;
+  categories?: { primaryCategory?: { name?: string; moreHoursTypes?: Array<{ hoursTypeId: string; localizedDisplayName?: string; displayName?: string }> }; additionalCategories?: Array<{ name?: string }> };
   openInfo?: { status?: string };
   profile?: { description?: string };
   metadata?: { mapsUri?: string };
@@ -186,8 +193,8 @@ export function specialFromGoogle(periods: GoogleSpecialHourPeriod[] | undefined
 }
 
 /**
- * 送信用：変更する日付だけ画面の値から作り、それ以外の日は Google の原文（rawSpecialHours）をそのまま返す。
- * specialHours は全置換なので、変換の往復で他の日が変わる事故（0:00 終了が翌日へ延びた 2026-09-26 の事故）を構造的に防ぐ。
+ * specialHours は全置換なので、変更する日だけを画面値から作り、他の日は Google の rawSpecialHours を保持する。
+ * 往復変換で0時終了が翌日へ延びるなど、編集していない日を変更しないため。
  */
 export function mergeSpecialHours(raw: GoogleSpecialHourPeriod[], changed: SpecialDay[], removeDates: string[] = []): { untouched: GoogleSpecialHourPeriod[]; changed: SpecialDay[] } {
   const targets = new Set([...changed.map((d) => d.date), ...removeDates]);
@@ -312,7 +319,17 @@ export async function fingerprintOf(value: unknown): Promise<string> {
 }
 
 export async function normalizeProfile(raw: RawLocation, locationName: string): Promise<GoogleProfile> {
-  const regularHours = weeklyFromGoogle(raw.regularHours?.periods);
+  const periods = raw.regularHours?.periods;
+  const validTime = (time: GoogleTimeOfDay | undefined) =>
+    Number.isInteger(time?.hours ?? 0) && (time?.hours ?? 0) >= 0 && (time?.hours ?? 0) <= 24
+    && Number.isInteger(time?.minutes ?? 0) && (time?.minutes ?? 0) >= 0 && (time?.minutes ?? 0) < 60
+    && ((time?.hours ?? 0) !== 24 || (time?.minutes ?? 0) === 0);
+  const regularHoursKnown = Array.isArray(periods) && periods.every(period => period != null
+    && period.openDay != null && WEEKDAYS.includes(period.openDay)
+    && period.closeDay != null && WEEKDAYS.includes(period.closeDay)
+    && validTime(period.openTime) && validTime(period.closeTime));
+  // Google編集用の時間は保持し、予約で安全に使えるかは別の印で判定する。
+  const regularHours = weeklyFromGoogle(Array.isArray(periods) ? periods.filter(period => period != null) : undefined);
   const specialHours = specialFromGoogle(raw.specialHours?.specialHourPeriods);
   const base = {
     name: raw.name ?? locationName.replace(/^accounts\/[^/]+\//, ''),
@@ -330,7 +347,11 @@ export async function normalizeProfile(raw: RawLocation, locationName: string): 
     description: raw.profile?.description ?? null,
     openStatus: raw.openInfo?.status ?? null,
     regularHours,
+    regularHoursKnown,
     specialHours,
+    moreHours: (raw.moreHours ?? []).map(h => ({ hoursTypeId: h.hoursTypeId, weekly: weeklyFromGoogle(h.periods) })).sort((a, b) => a.hoursTypeId.localeCompare(b.hoursTypeId)),
+    moreHoursTypes: (raw.categories?.primaryCategory?.moreHoursTypes ?? []).map(h => ({ id: h.hoursTypeId, label: h.localizedDisplayName ?? h.displayName ?? h.hoursTypeId })),
+    categoryNames: [raw.categories?.primaryCategory?.name, ...(raw.categories?.additionalCategories ?? []).map(c => c.name)].filter((n): n is string => Boolean(n)),
     mapsUri: raw.metadata?.mapsUri ?? null,
   };
   return { ...base, rawSpecialHours: raw.specialHours?.specialHourPeriods ?? [], fingerprint: await fingerprintOf(base) };
@@ -352,6 +373,17 @@ export async function getProfile(options: RequestOptions, locationName: string):
   url.searchParams.set('readMask', PROFILE_READ_MASK);
   const raw = await authorized<RawLocation>(options, url.toString());
   return normalizeProfile(raw, locationName);
+}
+
+export async function getMoreHoursTypes(options: RequestOptions, names: string[]): Promise<Array<{ id: string; label: string }>> {
+  if (!names.length) return [];
+  const url = new URL(`${BUSINESS_INFO_URL}/categories:batchGet`);
+  for (const name of names.slice(0, 10)) url.searchParams.append('names', name);
+  url.searchParams.set('languageCode', 'ja');
+  url.searchParams.set('regionCode', 'JP');
+  url.searchParams.set('view', 'FULL');
+  const raw = await authorized<{ categories?: Array<{ moreHoursTypes?: Array<{ hoursTypeId: string; localizedDisplayName?: string; displayName?: string }> }> }>(options, url.toString());
+  return [...new Map((raw.categories ?? []).flatMap(c => c.moreHoursTypes ?? []).map(t => [t.hoursTypeId, { id: t.hoursTypeId, label: t.localizedDisplayName ?? t.displayName ?? t.hoursTypeId }])).values()];
 }
 
 /** Google 側からの変更提案（getGoogleUpdated）。diffMask が空なら提案なし。 */
@@ -397,6 +429,7 @@ export async function getGoogleUpdates(options: RequestOptions, locationName: st
 }
 
 export type ProfilePatch =
+  | { field: 'moreHours'; value: Array<{ hoursTypeId: string; weekly: WeeklyHours }> }
   | { field: 'regularHours'; value: WeeklyHours }
   | { field: 'specialHours'; value: SpecialDay[] }
   /** 変更しない日は Google の原文をそのまま、変更する日だけ画面の値から作る。 */
@@ -410,6 +443,8 @@ export type ProfilePatch =
 /** updateMask と本文を組み立てる。呼び出し側は送信前に最新との照合を済ませていること。 */
 export function buildPatch(patch: ProfilePatch): { updateMask: string; body: Record<string, unknown> } {
   switch (patch.field) {
+    case 'moreHours':
+      return { updateMask: 'moreHours', body: { moreHours: patch.value.map(h => ({ hoursTypeId: h.hoursTypeId, periods: weeklyToGoogle(h.weekly).periods })) } };
     case 'regularHours':
       return { updateMask: 'regularHours', body: { regularHours: weeklyToGoogle(patch.value) } };
     case 'specialHours':

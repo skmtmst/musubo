@@ -15,6 +15,7 @@ import { createServer } from 'node:http'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import { chromium } from '@playwright/test'
+import { waitForOverlayLayout } from '../../../../../scripts/browser/overlay-ready.mjs'
 
 /*
  * #1060: 一覧の絞り込み・並び替えは Worker が済ませて1ページ分だけ返す。
@@ -59,6 +60,7 @@ const formMatchesListFilter = (f, filter) => {
   if (filter === 'published') return f.isActive
   if (filter === 'draft') return !f.isActive
   if (filter === 'stored') return hasStoredDestination(f.layout, f.onSubmitTagId)
+  if (filter === 'pending') return (f.pendingPostActionCount ?? 0) > 0
   return true
 }
 const formMatchesListQuery = (f, raw) => {
@@ -91,6 +93,9 @@ const sortFormListItems = (forms, sort) => {
     return displayFormName(a.name).localeCompare(displayFormName(b.name), 'ja-JP') || a.id.localeCompare(b.id)
   })
 }
+
+let lastHarness
+
 
 const outDir = join(process.cwd(), 'apps/web/out')
 
@@ -178,6 +183,7 @@ function form(index, overrides = {}) {
     monthlySubmitCount: index,
     monthlyOpenCount: index + 1,
     monthlyCompletionRate: 50,
+    pendingPostActionCount: 0,
     destinationSummary: { friendFieldCount: 0, tagCount: 0 },
     createdAt: `2025-01-${day}T00:00:00.000Z`,
     updatedAt: `2026-09-${day}T00:00:00.000Z`,
@@ -189,10 +195,10 @@ function form(index, overrides = {}) {
 
 async function openHarness(browser, {
   role = 'admin', formsByAccount = {}, fail = false, listDelayMs = {},
-  detail = null, putResults = [], viewport = { width: 1440, height: 1000 },
+  detail = null, putResults = [], tags = [], viewport = { width: 1440, height: 1000 },
 } = {}) {
   const state = {
-    listCalls: [], folderWrites: [], formWrites: [], putBodies: [],
+    listCalls: [], folderWrites: [], putBodies: [], publishBodies: [], fail,
     formFolders: [
       {
         id: 'fol-a', kind: 'form', accountId: 'account-a', name: 'A箱',
@@ -201,6 +207,7 @@ async function openHarness(browser, {
       },
     ],
   }
+  let savedDetail = detail
   const context = await browser.newContext({ viewport })
   await context.addInitScript(() => {
     localStorage.setItem('lh_selected_account', 'account-a')
@@ -212,6 +219,9 @@ async function openHarness(browser, {
     if (message.type() === 'error') console.error('browser console:', message.text())
   })
 
+  await page.route('https://example.test/ogp.png', (route) => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
+  }))
   await page.route('**/admin/version', (route) => route.fulfill({
     contentType: 'application/json',
     body: JSON.stringify({ version: '0.24.0', worker_hash: 'test', admin_hash: 'test', liff_hash: 'test' }),
@@ -233,7 +243,19 @@ async function openHarness(browser, {
     if (path === '/api/auth/session') {
       return json({ success: true, data: { id: 'staff-1', name: `${role}利用者`, role, permissionKeys: [] }, csrfToken: 'test-csrf' })
     }
+    // V8 は保存値でなくこの口で役割を読む。既定の空配列では管理者も閲覧用になる。
+    if (path === '/api/staff/me' && request.method() === 'GET') {
+      return json({ success: true, data: { id: 'staff-1', name: `${role}利用者`, role, permissionKeys: [], permissionViewKeys: ['/form-submissions'] } })
+    }
     if (path === '/api/line-accounts') return json({ success: true, data: ACCOUNTS })
+    const entryAccount = /^\/api\/line-accounts\/([^/]+)\/follower-import$/.exec(path)
+    if (request.method() === 'GET' && entryAccount && url.searchParams.get('entry') === '1') {
+      return ACCOUNTS.some(account => account.id === decodeURIComponent(entryAccount[1]))
+        ? json({ success: true, data: { destination: 'dashboard', canResume: false } })
+        : json({ success: false, code: 'LINE_ACCOUNT_NOT_FOUND' }, 404)
+    }
+    if (path === '/api/dashboard/style') return json({ success: true, data: { style: 'standard', styleSelected: true } })
+    if (path === '/api/tags') return json({ success: true, data: tags })
     // 左メニューは表示設定を読む。形が違うと画面全体が落ちるので、既定の形で返す。
     if (path === '/api/settings/features') {
       return json({
@@ -259,7 +281,8 @@ async function openHarness(browser, {
     }
     if (detail && path === `/api/forms/${detail.id}`) {
       if (request.method() === 'PUT') {
-        state.putBodies.push(JSON.parse(request.postData() ?? '{}'))
+        const body = JSON.parse(request.postData() ?? '{}')
+        state.putBodies.push(body)
         const next = putResults.shift() ?? 'ok'
         if (next === 'conflict') {
           return json({
@@ -269,12 +292,14 @@ async function openHarness(browser, {
             data: { contentRevision: detail.contentRevision + 1, updatedAt: '2026-09-11T14:32:00.000+09:00' },
           }, 409)
         }
-        return json({ success: true, data: { ...detail, contentRevision: detail.contentRevision + 1 } })
+        if (next === 'failed') return json({ success: false, error: '保存できませんでした' }, 500)
+        savedDetail = { ...savedDetail, ...body, contentRevision: savedDetail.contentRevision + 1 }
+        return json({ success: true, data: savedDetail })
       }
-      return json({ success: true, data: detail })
+      return json({ success: true, data: savedDetail })
     }
     if (path === '/api/forms') {
-      if (fail) return json({ success: false, error: 'failed' }, 500)
+      if (state.fail) return json({ success: false, error: 'failed' }, 500)
       const accountId = url.searchParams.get('account_id')
       state.listCalls.push(accountId)
       const delay = listDelayMs[accountId ?? ''] ?? 0
@@ -286,7 +311,7 @@ async function openHarness(browser, {
        */
       const rawFilter = url.searchParams.get('filter')
       const rawSort = url.searchParams.get('sort')
-      const filter = ['published', 'draft', 'stored'].includes(rawFilter) ? rawFilter : 'all'
+      const filter = ['published', 'draft', 'stored', 'pending'].includes(rawFilter) ? rawFilter : 'all'
       const sort = ['answers', 'updated', 'name'].includes(rawSort) ? rawSort : 'latest-answer'
       const search = url.searchParams.get('q') ?? ''
       let list = filter === 'all' ? all : all.filter((f) => formMatchesListFilter(f, filter))
@@ -314,10 +339,10 @@ async function openHarness(browser, {
     if (path === '/api/scenarios') {
       return json({ success: true, data: { items: [], total: 0, limit: 0, sort: [] } })
     }
-    // #725: デザイン設定の保存が何を送るかを見るために足した。
-    if (/^\/api\/forms\/[^/]+$/.test(path) && request.method() === 'PUT') {
-      state.formWrites.push(JSON.parse(request.postData() ?? '{}'))
-      return json({ success: true, data: { id: path.split('/').pop() } })
+    if (detail && path === `/api/forms/${detail.id}/publish` && request.method() === 'POST') {
+      state.publishBodies.push(request.postDataJSON())
+      savedDetail = { ...savedDetail, isActive: true, publishedVersionId: 'published-1', publishedContentRevision: savedDetail.contentRevision }
+      return json({ success: true, data: { id: 'published-1', contentRevision: savedDetail.contentRevision, replayed: false } })
     }
     /*
      * R25: 箱の口の見本。作る・直す・消す・並べ替えを本物と同じ形で返す。
@@ -370,26 +395,29 @@ async function openHarness(browser, {
     return json({ success: true, data: [] })
   })
 
-  return { context, page, state }
+  lastHarness = { context, page, state }
+  return lastHarness
 }
 
 /**
  * この画面が「出し終えた」と言える条件。
  *
- * 認証の確認が済んで本体（`EMBIK`）が現れ、一覧が読み込み中でなくなり、
+ * 認証の確認が済んで本体（）が現れ、一覧が読み込み中でなくなり、
  * 表の行か「1件も無い／読み込めなかった」のどれかが立っている状態。
- * `ListState` が出す `data-list-state` をそのまま使う。
+ * V8の一覧本体が出す `data-list-state` をそのまま使う。
  */
 async function waitForFormList(page) {
   try {
     await page.waitForFunction(() => {
-      const root = document.querySelector('[data-design-node="EMBIK"]')
+      const root = document.querySelector('[data-design-node="I3L41O"]')
       if (!root) return false
-      if (root.querySelector('[data-list-state="loading"]')) return false
+      // 2026-10-06：一覧は src/v8/forms/list。板の印は型の枠に、状態はそれを包む要素に付く。
+      const state = root.closest('[data-list-state]')?.dataset.listState ?? root.dataset.listState
+      if (state === 'loading') return false
       return Boolean(
         root.querySelector('tbody tr')
-        || root.querySelector('[data-list-state="empty"]')
-        || root.querySelector('[data-list-state="error"]'),
+        || state === 'empty'
+        || state === 'error',
       )
     }, undefined, { timeout: 15_000 })
   } catch (error) {
@@ -433,6 +461,14 @@ function waitForRowCount(page, count) {
   )
 }
 
+async function switchAccount(page, accountId) {
+  const account = ACCOUNTS.find((item) => item.id === accountId)
+  assert.ok(account, '切り替えるアカウントを用意している')
+  await page.getByRole('button', { name: 'アカウントを切り替える', exact: true }).click()
+  await page.getByRole('menu', { name: 'LINEアカウントの切り替え', exact: true })
+    .getByRole('menuitemradio', { name: account.name, exact: true }).click()
+}
+
 const browser = await chromium.launch({ headless: true })
 try {
   // 1. 並び順・表示件数・ページ送りが実際の一覧へ効き、URLと再読み込みへ残る（N-172）
@@ -443,9 +479,14 @@ try {
 
     assert.equal(await rows(page).count(), 20, '既定は20件表示')
 
-    await page.getByRole('button', { name: '並び順' }).click()
-    await page.getByRole('button', { name: '回答が多い順', exact: true }).click()
+    await page.getByRole('button', { name: '並び', exact: true }).click()
+    await page.getByRole('option', { name: '回答が多い順', exact: true }).click()
     await waitForQuery(page, 'sort', 'answers')
+    // URL の更新と、API が返した並びの描画は別。先頭行が更新されるまで待つ。
+    await page.waitForFunction(
+      () => document.querySelector('tbody tr')?.textContent?.includes('フォーム23'),
+      undefined, { timeout: 10_000 },
+    )
     assert.equal((await rows(page).first().innerText()).includes('フォーム23'), true, '回答が多い順が先頭へ来る')
 
     await page.getByRole('button', { name: '次のページ' }).click()
@@ -456,7 +497,7 @@ try {
     assert.equal((await rows(page).first().innerText()).includes('フォーム03'), true, '2ページ目の先頭が変わらない')
 
     await page.getByRole('button', { name: '表示件数' }).click()
-    await page.getByRole('button', { name: '50件表示', exact: true }).click()
+    await page.getByRole('option', { name: '50件表示', exact: true }).click()
     await waitForQuery(page, 'limit', '50')
     await waitForRowCount(page, 23)
     assert.equal(/page=2/.test(page.url()), false, '件数を増やしたら1ページ目へ戻る')
@@ -466,36 +507,42 @@ try {
     await context.close()
   }
 
-  // 2. 回答の導線と更新日時が、その行のフォームの実データを指す（N-173 / N-180）
+  // 2. 回答の導線と月次集計が、その行のフォームの実データを指す（N-173 / N-180）
   {
     const forms = [
       form(1, { id: 'sales-new', name: '営業フォーム', createdAt: '2020-01-01T00:00:00.000Z', updatedAt: '2026-09-08T00:00:00.000Z' }),
-      form(2, { id: 'sales-old', name: '古い営業フォーム', updatedAt: null }),
+      form(2, { id: 'sales-old', name: '古い営業フォーム', updatedAt: null, monthlySubmitCount: null, monthlyCompletionRate: null }),
     ]
     const { context, page } = await openHarness(browser, { formsByAccount: { 'account-a': forms } })
-    await openList(page)
+    await openList(page, `?q=${encodeURIComponent('営業')}`)
+    const listSource = new URL(page.url()).pathname + new URL(page.url()).search
 
     const newLink = page.getByRole('link', { name: '営業フォームの集まった回答を見る', exact: true })
     const oldLink = page.getByRole('link', { name: '古い営業フォームの集まった回答を見る', exact: true })
-    assert.equal(await newLink.getAttribute('href'), '/form-submissions/responses?id=sales-new')
-    assert.equal(await oldLink.getAttribute('href'), '/form-submissions/responses?id=sales-old')
+    for (const [link, id] of [[newLink, 'sales-new'], [oldLink, 'sales-old']]) {
+      const destination = new URL(await link.getAttribute('href'), baseUrl)
+      assert.equal(destination.pathname, '/form-submissions/responses')
+      assert.equal(destination.searchParams.get('id'), id, '回答はその行のフォームを指す')
+      const returnDestination = new URL(destination.searchParams.get('returnTo'), baseUrl)
+      assert.equal(returnDestination.pathname, '/form-submissions', '回答から同じ一覧へ戻れる')
+      assert.equal(returnDestination.searchParams.get('q'), '営業', '検索条件を持ち運ぶ')
+      assert.equal(returnDestination.searchParams.get('form'), id, '戻る対象を持ち運ぶ')
+      assert.equal(destination.searchParams.get('returnAccount'), 'account-a', '戻り先のアカウントを持ち運ぶ')
+    }
 
     const newRow = rows(page).filter({ has: newLink })
-    const newRowText = await newRow.innerText()
-    assert.equal(newRowText.includes('9月8日'), true, '更新列に updated_at が出る')
-    assert.equal(newRowText.includes('1月1日'), false, '更新列に created_at を出さない')
-    assert.equal(
-      await rows(page).filter({ hasText: '古い営業フォーム' }).getByTitle('更新日時を取得できません').innerText(),
-      '—',
-      '更新日時が無い状態を0や作成日にすり替えない',
-    )
-    // R27: 行の「編集」は名前変更の窓ではなく、質問の編集（編集画面）へ。
-    const editLink = rows(page).filter({ has: newLink }).getByRole('link', { name: '編集' })
-    assert.equal(
-      await editLink.getAttribute('href'),
-      '/form-submissions/edit?id=sales-new&tab=basic',
-      'R27: 行の編集は質問の編集へ',
-    )
+    // V8は更新日時の独立列を廃止し、回答数と今月の回答・完了率をまとめる。
+    assert.equal((await newRow.innerText()).includes('今月 1・完了 50%'), true, 'その行の月次集計を出す')
+    assert.equal((await rows(page).filter({ has: oldLink }).innerText()).includes('今月 —・完了 —'), true,
+      '取れていない月次集計を0と表示しない')
+    // R27: 行の「編集」は質問の編集へ。「…」内の操作から対象を引き継ぐ。
+    await newRow.getByRole('button', { name: /その他の操作/ }).click()
+    await page.getByRole('menuitem', { name: '編集する', exact: true }).click()
+    await page.waitForURL((url) => url.pathname === '/form-submissions/edit'
+      && url.searchParams.get('id') === 'sales-new' && url.searchParams.get('tab') === 'basic')
+    const editDestination = new URL(page.url())
+    assert.equal(editDestination.searchParams.get('returnTo'), listSource, '編集メニューも検索条件を持ち運ぶ')
+    assert.equal(editDestination.searchParams.get('returnAccount'), 'account-a')
     await context.close()
   }
 
@@ -507,19 +554,20 @@ try {
     const { context, page, state } = await openHarness(browser, { role: 'staff', formsByAccount: { 'account-a': [form(1)] } })
     await openList(page)
     await page.getByRole('button', { name: /^すべて\s*\d/ }).waitFor()
-    assert.equal(await page.getByRole('button', { name: 'フォルダを追加' }).count(), 0, 'staff にフォルダ追加を出さない')
+    assert.equal(await page.getByRole('button', { name: 'フォルダを追加', exact: true }).count(), 0, 'staff にフォルダ追加を出さない')
     assert.equal(state.folderWrites.length, 0, 'フォルダ作成の要求を出さない')
     await context.close()
   }
   for (const role of ['owner', 'admin']) {
     const { context, page, state } = await openHarness(browser, { role, formsByAccount: { 'account-a': [form(1)] } })
     await openList(page)
-    const addFolder = page.getByRole('button', { name: 'フォルダを追加' })
+    const addFolder = page.getByRole('button', { name: 'フォルダを追加', exact: true })
     await addFolder.waitFor()
     assert.equal(await addFolder.isDisabled(), false, `${role} は箱を作れる`)
     await addFolder.click()
     await page.getByRole('textbox', { name: /フォルダ名/ }).fill('来店・予約')
-    await page.getByRole('button', { name: '追加する' }).click()
+    await page.getByRole('dialog', { name: 'フォルダを追加', exact: true })
+      .getByRole('button', { name: 'フォルダを追加', exact: true }).click()
     // 行ボタンだけを待つ。先頭一致にしないと「フォルダ「来店・予約」の操作」
     // （…ボタン）にも当たって strict mode violation になる。
     await page.getByRole('button', { name: /^来店・予約/ }).waitFor()
@@ -536,13 +584,13 @@ try {
       formsByAccount: { 'account-a': [], 'account-b': [form(7, { id: 'prod-form', name: '本店フォーム' })] },
     })
     await openList(page)
-    await page.getByText('まだフォームがありません', { exact: true }).waitFor()
-    await page.getByText('最初の1つを作ると、集まった回答もここから見られます。').waitFor()
+    await page.getByText('まだ回答フォームがありません', { exact: true }).waitFor()
+    await page.getByText('アンケートや申し込みを LINE の中で受け付け、答えを友だち情報に保存します。').waitFor()
     assert.equal(await page.getByText(/見え方です/).count(), 0, '実装事情の文を出さない')
 
-    await page.getByLabel('LINEアカウント').selectOption('account-b')
+    await switchAccount(page, 'account-b')
     await page.getByText('本店フォーム', { exact: true }).waitFor()
-    assert.equal(await page.getByText('まだフォームがありません', { exact: true }).count(), 0)
+    assert.equal(await page.getByText('まだ回答フォームがありません', { exact: true }).count(), 0)
     assert.deepEqual([...new Set(state.listCalls)].sort(), ['account-a', 'account-b'], '選んだアカウント以外を読まない')
     await context.close()
   }
@@ -556,12 +604,11 @@ try {
       },
       listDelayMs: { 'account-a': 2_000 },
     })
-    const lateListA = page.waitForResponse((response) =>
-      response.url().includes('/api/forms') && response.url().includes('account_id=account-a'))
+    const startedListA = page.waitForRequest((request) =>
+      request.url().includes('/api/forms') && request.url().includes('account_id=account-a'))
     await page.goto(`${baseUrl}/form-submissions`, { waitUntil: 'domcontentloaded' })
-    const accountSelect = page.getByLabel('LINEアカウント')
-    await accountSelect.waitFor()
-    await accountSelect.selectOption('account-b')
+    const lateListA = (await startedListA).response()
+    await switchAccount(page, 'account-b')
     await page.getByText('本店フォーム', { exact: true }).waitFor()
     await lateListA
     await page.waitForTimeout(500)
@@ -572,116 +619,57 @@ try {
 
   // 6. 取得失敗を0件扱いにしない
   {
-    const { context, page } = await openHarness(browser, { fail: true })
+    const { context, page, state } = await openHarness(browser, { fail: true })
     await openList(page)
-    await page.getByText('表示できませんでした', { exact: true }).waitFor()
+    await page.getByText('読み込めませんでした', { exact: true }).waitFor()
     assert.equal(await page.getByRole('button', { name: 'もう一度読み込む' }).count(), 1)
-    assert.equal(await page.getByText('まだフォームがありません', { exact: true }).count(), 0, '失敗を0件と言わない')
+    assert.equal(await page.getByText('まだ回答フォームがありません', { exact: true }).count(), 0, '失敗を0件と言わない')
+    state.fail = false
+    await page.getByRole('button', { name: 'もう一度読み込む' }).click()
+    await page.getByText('まだ回答フォームがありません', { exact: true }).waitFor()
     await context.close()
   }
 
-  /*
-   * 7. 編集保存の版競合（#723）。
-   *
-   * ほかの人が先に保存していたとき（409）、**入力を捨てないこと**。
-   * 読み直すかどうかは運用者が決める——押すまで読み直さない。
-   */
-  {
-    const detail = {
-      ...form(1, { id: 'form-1', name: 'サーバ側の名前' }),
-      contentRevision: 4,
+  // 7. V8の3タブで409になっても入力を残す。比べるだけでは書き換えず、明示した読み直しで戻す。
+  for (const tab of ['content', 'after', 'appearance']) {
+    const detail = { ...form(1, { id: 'form-1', name: 'サーバ側の名前' }), contentRevision: 4,
+      layout: { ...LAYOUT, sections: [{ id: 'section-1', name: '質問', blocks: [
+        { id: 'question-1', kind: 'input', type: 'text', name: 'answer', label: 'お名前' },
+      ] }] },
     }
     const { context, page, state } = await openHarness(browser, {
-      formsByAccount: { 'account-a': [detail] },
-      detail,
-      putResults: ['conflict'],
+      formsByAccount: { 'account-a': [detail] }, detail, putResults: ['conflict'],
     })
-    /*
-     * 編集画面へは**一覧の名前を押して**入る。直接 URL を開くと、静的書き出し
-     * された頁では `useSearchParams` が `?id=` を拾えず、読み込みが始まらない。
-     * 運用者の通り道と同じ経路で確かめる。
-     */
-    await openList(page)
-    await page.getByRole('link', { name: 'サーバ側の名前', exact: true }).click()
-    const nameInput = page.locator('#fm-name')
-    await nameInput.waitFor({ timeout: 15_000 })
-    await page.waitForFunction(
-      () => document.querySelector('#fm-name')?.value === 'サーバ側の名前',
-      undefined, { timeout: 15_000 },
-    )
-
-    await nameInput.fill('わたしが直した名前')
-    await page.getByRole('button', { name: '下書きを保存' }).click()
-
-    const conflictButton = page.getByRole('button', { name: '最新の内容を読み込む（入力中の内容は消えます）' })
-    await conflictButton.waitFor({ timeout: 15_000 })
-    // 確認した版を送っている（送らなければサーバが 400 にする）。
-    assert.equal(state.putBodies.length, 1, '保存を1回だけ出す')
-    assert.equal(state.putBodies[0].expectedContentRevision, 4, '読み込んだ版をそのまま送る')
-    // 相手がいつ保存したかを添える。
-    await page.getByText(/ほかの人が.*に先に保存しました/).waitFor()
-    // 二重に出さない（元の位置からは消してある）。
-    assert.equal(await page.getByText(/ほかの人が.*に先に保存しました/).count(), 1, '文言を二重に出さない')
-    // **ここが要点。入力は残っている。**
-    assert.equal(await nameInput.inputValue(), 'わたしが直した名前', '409 で入力を捨てない')
-
-    // 押すまで読み直さない。押したら相手の内容に入れ替わる。
-    await conflictButton.click()
-    await page.waitForFunction(() => document.querySelector('#fm-name')?.value === 'サーバ側の名前', undefined, { timeout: 15_000 })
-    assert.equal(await page.getByRole('button', { name: '最新の内容を読み込む（入力中の内容は消えます）' }).count(), 0,
-      '読み直したら競合の出口は消える')
-    await context.close()
-  }
-
-  /*
-   * 7b. オプション設定タブで、409 の知らせが**覆いの下敷きにならない**
-   *     （#723 独立審査の差し戻し）。
-   *
-   * 以前は知らせが基本タブの枠の中にあったので、`OptionsDialog`
-   * （`aria-modal`・`z-50`）の下に隠れていた。**DOM にあるだけでは足りない。**
-   * ここでは実物のブラウザで、その場所が本当に掴めるか（`elementFromPoint`）で見る。
-   * 重なりは実ブラウザでしか確かめられないので、この検査はここに置く。
-   * 3タブとも DOM に出ることは実マウント側（edit/save-conflict-tabs.test.tsx）で見る。
-   */
-  {
-    const detail = {
-      ...form(1, { id: 'form-1', name: 'サーバ側の名前' }),
-      contentRevision: 4,
-    }
-    const { context, page, state } = await openHarness(browser, {
-      formsByAccount: { 'account-a': [detail] },
-      detail,
-      putResults: ['conflict'],
-    })
-    await openList(page)
-    await page.getByRole('link', { name: 'サーバ側の名前', exact: true }).click()
-    await page.locator('#fm-name').waitFor({ timeout: 15_000 })
-    await page.waitForFunction(
-      () => document.querySelector('#fm-name')?.value === 'サーバ側の名前',
-      undefined, { timeout: 15_000 },
-    )
-    await page.getByRole('link', { name: 'オプション設定' }).click()
-    const dialog = page.locator('[aria-modal="true"]')
-    await dialog.waitFor({ timeout: 15_000 })
-
-    await page.getByRole('button', { name: '保存する' }).click()
-
-    const message = page.getByText(/ほかの人が.*に先に保存しました/)
-    const reload = page.getByRole('button', { name: '最新の内容を読み込む（入力中の内容は消えます）' })
-    await message.waitFor({ timeout: 15_000 })
-    assert.equal(state.putBodies.length, 1, 'オプション: 保存を1回出す')
-    assert.equal(state.putBodies[0].expectedContentRevision, 4, 'オプション: 読み込んだ版を送る')
-    assert.equal(await message.count(), 1, 'オプション: 文言を二重に出さない')
-    assert.equal(await dialog.count(), 1, 'オプション: 覆いは出たまま（閉じていない）')
-    assert.equal(await reload.isVisible(), true, 'オプション: 読み直す出口が見えている')
-
-    // **覆いの下敷きになっていないこと。**その場所で実際に掴めるかで見る。
-    const reachable = await reload.evaluate((node) => {
+    await openV8Editor(page, detail.name, tab)
+    const input = tab === 'content' ? page.locator('#fe-q-question-1')
+      : tab === 'after' ? page.locator('#fe-thanks-text') : page.locator('#fe-name')
+    const original = await input.inputValue()
+    await input.fill('わたしが直した内容')
+    await page.getByRole('button', { name: '下書きを保存', exact: true }).click()
+    const band = page.locator('[data-save-conflict]')
+    await band.waitFor({ timeout: 15_000 })
+    assert.equal(state.putBodies.length, 1, `${tab}: 保存は1回だけ`)
+    assert.equal(state.putBodies[0].expectedContentRevision, 4, `${tab}: 読み込んだ版を送る`)
+    assert.equal(await page.getByText(/^要確認：ほかの人が.*を保存しました$/).count(), 1, `${tab}: 競合の知らせは1つ`)
+    assert.equal(await input.inputValue(), 'わたしが直した内容', `${tab}: 409で入力を捨てない`)
+    await page.getByRole('button', { name: '比べてから保存', exact: true }).click()
+    const compare = page.getByRole('dialog', { name: '最新の保存と比べる', exact: true })
+    await compare.waitFor()
+    assert.equal(await input.inputValue(), 'わたしが直した内容', `${tab}: 比べるだけでは読み直さない`)
+    const reload = compare.getByRole('button', { name: '最新を読み込んで続ける', exact: true })
+    await reload.scrollIntoViewIfNeeded()
+    assert.equal(await reload.evaluate((node) => {
       const box = node.getBoundingClientRect()
       const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
       return node === top || node.contains(top)
-    })
-    assert.equal(reachable, true, 'オプション: 読み直す出口が覆いの下敷きになっていない')
+    }), true, `${tab}: 読み直す出口が覆いの下敷きにならない`)
+    await compare.getByRole('button', { name: 'キャンセル', exact: true }).click()
+    assert.equal(await input.inputValue(), 'わたしが直した内容', `${tab}: 比較を取り消しても入力が残る`)
+    await band.getByRole('button', { name: '最新を読み込んで続ける', exact: true }).click()
+    await page.waitForFunction(({ selector, expected }) => document.querySelector(selector)?.value === expected,
+      { selector: tab === 'content' ? '#fe-q-question-1' : tab === 'after' ? '#fe-thanks-text' : '#fe-name', expected: original })
+    assert.equal(await band.count(), 0, `${tab}: 読み直すと競合の出口が消える`)
+    console.log(`409・入力保持・比較の取り消し・明示した読み直し（${tab}）: PASS`)
     await context.close()
   }
 
@@ -693,7 +681,7 @@ try {
    */
   {
     const detail = {
-      ...form(1, { id: 'form-1', name: '停止するフォーム' }),
+      ...form(1, { id: 'form-1', name: '停止するフォーム', isActive: true }),
       contentRevision: 4,
     }
     const { context, page, state } = await openHarness(browser, {
@@ -701,10 +689,10 @@ try {
       detail,
     })
     await openList(page)
-    // 削除は行の「…」メニューの中の危ない操作へ移したので、 menu から開く。
-    await page.getByRole('button', { name: '停止するフォームのその他操作' }).click()
-    await page.getByRole('menuitem', { name: '削除する' }).click()
-    const stop = page.getByRole('button', { name: '受付だけ止める' })
+    // V8では受付停止の確認へ行の「…」メニューから直接入る。
+    await page.getByRole('button', { name: /「停止するフォーム」のその他の操作/ }).click()
+    await page.getByRole('menuitem', { name: '受付を止める', exact: true }).click()
+    const stop = page.getByRole('button', { name: '受付を止める', exact: true })
     await stop.waitFor({ timeout: 15_000 })
     await stop.click()
     await page.waitForFunction(() => true)
@@ -717,105 +705,195 @@ try {
     await context.close()
   }
 
-  /*
-   * 9. #725 デザイン設定の死にUI。
-   *
-   *    OGPの入力は `void [...]` で捨てられていて、この窓から編集できなかった。
-   *    値は保存経路には乗っていたので「保存されているのに直す口が無い」形だった。
-   *    ここでは本物のブラウザで、**窓に打った文字が保存の中身まで届く**ことと、
-   *    押しても何も起きない操作面が残っていないことを見る。
-   *
-   *    「保存済みの値が欄に出る」ほうは、ここでは見ない。書き出した管理画面を
-   *    直接URLで開くと、`/form-submissions/edit?id=...` は `GET /api/forms/:id`
-   *    を一度も呼ばない（`useSearchParams` が最初の描画で空を返し、読み込みの
-   *    効果がそのまま素通りする）。**これは #725 の変更前からそうで、この票の
-   *    範囲外**。値が欄に出ることは、親から props を渡す実マウントの試験
-   *    `edit/form-design-settings.dead-ui.test.tsx` で見張っている。
-   */
+  async function openV8Editor(page, formName, tab = 'appearance') {
+    await openList(page)
+    await page.getByRole('link', { name: `「${formName}」の詳細を見る`, exact: true }).click()
+    await page.getByRole('tab', { name: '受付と見た目', exact: true }).click()
+    await page.waitForFunction(
+      (expected) => document.querySelector('#fe-name')?.value === expected,
+      formName, { timeout: 15_000 },
+    )
+    if (tab !== 'appearance') await page.getByRole('tab', { name: tab === 'after' ? '答え終わったあと' : '中身', exact: true }).click()
+  }
+
+  // 10. 390pxで共通の追加メニュー・対象を選ぶ窓・行の編集と削除が操作できる。
   {
-    const { context, page, state } = await openHarness(browser)
-    await page.goto(`${baseUrl}/form-submissions/edit?id=form-1&tab=design`, { waitUntil: 'domcontentloaded' })
-
-    const dialog = page.getByRole('dialog', { name: 'デザイン設定' })
-    await dialog.waitFor({ timeout: 15_000 })
-
-    // (1) OGPの3欄がこの窓にあり、打った文字が保存の中身へ乗る。
-    //     窓は `z-50` の覆いで下部追従帯（`z-index: 20`）を隠すので、
-    //     利用者と同じ順（打つ → 閉じる → 保存）でたどる。
-    await page.locator('#form-og-title').fill('ごはんの相談フォーム')
-    await page.locator('#form-og-description').fill('3分で終わります')
-    await page.locator('#form-og-image-url').fill('https://example.test/ogp.png')
-    // 「閉じる」は2つある（見出しの × と下段のボタン）。下段のほうを押す。
-    await dialog.getByRole('button', { name: '閉じる', exact: true }).last().click()
-    await dialog.waitFor({ state: 'detached', timeout: 10_000 })
-    // 直接URLで開くと1件取得が走らずフォーム名が空のままなので、保存の
-    // 前提条件だけ満たす（#725 の対象外。上の但し書きを参照）。
-    await page.locator('#fm-name').fill('ごはんの相談')
-    await page.getByRole('button', { name: '下書きを保存' }).click()
-    for (let i = 0; i < 100 && state.formWrites.length === 0; i += 1) await page.waitForTimeout(50)
-    assert.equal(state.formWrites.length, 1, '保存が1回だけ飛ぶ')
-    assert.equal(state.formWrites[0].ogTitle, 'ごはんの相談フォーム', '打った見出しが保存へ乗る')
-    assert.equal(state.formWrites[0].ogDescription, '3分で終わります', '打った説明が保存へ乗る')
-    assert.equal(state.formWrites[0].ogImageUrl, 'https://example.test/ogp.png', '打った画像URLが保存へ乗る')
-
-    // (2) 窓の中に無反応な操作面が残っていない（窓を開き直して見る）
-    await page.goto(`${baseUrl}/form-submissions/edit?id=form-1&tab=design`, { waitUntil: 'domcontentloaded' })
-    await dialog.waitFor({ timeout: 15_000 })
-    assert.equal(await dialog.getByRole('button', { name: '保存する', exact: true }).count(), 0,
-      '窓の中に2つ目の保存を置かない')
-    assert.equal(await dialog.locator('#form-theme-background').count(), 0,
-      '選択肢が「なし」だけの背景画像欄を出さない')
-    assert.equal(await dialog.getByText('CSSで細かく', { exact: true }).count(), 0,
-      '中身の無い押せないタブを出さない')
-    assert.equal(await dialog.getByText('背景画像', { exact: true }).count(), 0,
-      '背景画像の見出しごと消えている')
+    const detail = { ...form(1, { id: 'form-1', name: '動作を設定するフォーム' }), contentRevision: 4 }
+    const { context, page } = await openHarness(browser, {
+      detail, viewport: { width: 390, height: 844 }, formsByAccount: { 'account-a': [detail] },
+      tags: [{ id: 'tag-mobile', name: '回答済み' }],
+    })
+    await page.goto(`${baseUrl}/form-submissions/edit?id=form-1&tab=after`, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: '行うことを足す', exact: true }).click()
+    const kinds = page.getByRole('menu', { name: '行うことの種類', exact: true })
+    await kinds.waitFor()
+    for (const right of await kinds.getByRole('menuitem').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().right))) {
+      assert.ok(right <= 390, `R26: 種類の選択が画面に収まる（右端 ${Math.round(right)}px）`)
+    }
+    await kinds.getByRole('menuitem', { name: 'タグを付ける・外す', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'タグを選ぶ', exact: true })
+    await waitForOverlayLayout(dialog)
+    const box = await dialog.boundingBox()
+    assert.ok(box && box.height <= 844, 'R26: 窓の高さが画面に収まる')
+    await dialog.getByRole('checkbox', { name: '回答済み', exact: true }).check()
+    for (const right of await dialog.locator('button').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().right))) {
+      assert.ok(right <= 390, `R26: 動作の操作が画面に収まる（右端 ${Math.round(right)}px）`)
+    }
+    await dialog.getByRole('button', { name: '選択する（1件）', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    const action = page.locator('[data-action-row]')
+    assert.equal(await action.count(), 1, '対象を確定した行だけ追加する')
+    await action.getByRole('button', { name: 'タグ：変更する', exact: true }).waitFor()
+    const title = await action.getByRole('button', { name: '「回答済み」', exact: true }).boundingBox()
+    assert.ok(title && title.width > 0 && title.x >= 0 && title.x + title.width <= 390,
+      'R26: 行の名前も省略できる幅を保って画面内に表示する')
+    for (const right of await action.getByRole('button').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().right))) {
+      assert.ok(right <= 390, `R26: 行の操作が画面に収まる（右端 ${Math.round(right)}px）`)
+    }
+    await action.getByRole('button', { name: '1つ目の行うことのその他操作', exact: true }).click()
+    await page.getByRole('menuitem', { name: '削除する', exact: true }).click()
+    const removeDialog = page.getByRole('dialog', { name: '「行うこと」を削除しますか？', exact: true })
+    await waitForOverlayLayout(removeDialog)
+    const remove = await removeDialog.getByRole('button', { name: '削除する', exact: true }).boundingBox()
+    assert.ok(remove && remove.x + remove.width <= 390, 'R26: 動作の削除が画面に収まる')
+    await removeDialog.getByRole('button', { name: '削除する', exact: true }).click()
+    assert.equal(await action.count(), 0, '確認した後に行を削除する')
     await context.close()
   }
 
   /*
-   * 10. スマホ幅（390px）でオプション設定の動作欄が画面に収まる（R26）。
-   *
-   * 窓を開き、「アクションを設定」から動作を1つ足す。種類・対象の選択と
-   * 削除が、初期表示の画面外へ出ないこと。窓の高さも画面に収めること。
+   * 9. V8 の編集画面で、カード（OGP）の見出し・説明が保存へ届き、入っている画像も一緒に残る（#725 を V8 でも）。
+   *    画像は枠（ファイル・登録メディア）で入れる。URL を手で入れる欄は無い。
    */
   {
     const detail = {
-      ...form(1, { id: 'form-1', name: 'サーバ側の名前' }),
+      ...form(1, { id: 'form-1', name: 'ごはんの相談' }),
+      ogImageUrl: 'https://example.test/ogp.png',
       contentRevision: 4,
     }
-    const { context, page } = await openHarness(browser, {
+    const { context, page, state } = await openHarness(browser, {
       formsByAccount: { 'account-a': [detail] },
       detail,
-      viewport: { width: 390, height: 844 },
     })
-    await page.goto(`${baseUrl}/form-submissions/edit?id=form-1&tab=options`, { waitUntil: 'domcontentloaded' })
-    const dialog = page.locator('[aria-modal="true"]')
-    await dialog.waitFor({ timeout: 15_000 })
-    const dialogBox = await dialog.boundingBox()
-    assert.equal(dialogBox.height <= 844, true, 'R26: 窓の高さが画面に収まる')
-
-    // R26: 動作の欄は折りたたみの中。閉じたままだと足す口が見えないので、
-    // 見えているかで開閉を決める（開き直しの有無で裏返らないように）。
-    const actionFold = dialog.locator('details', { hasText: 'アクションを設定' })
-    if (!(await actionFold.getByRole('button', { name: '＋ 動作を追加' }).isVisible())) {
-      await page.getByText('アクションを設定', { exact: true }).click()
-    }
-    await actionFold.getByRole('button', { name: '＋ 動作を追加' }).click()
-    // 共通 Select は素の select を置かず操作子（button）で作ってあるため、
-    // 足した動作の種類の操作子を待つのが、開いて足せたことの印になる。
-    await actionFold.getByRole('button', { name: '動作の種類' }).waitFor()
-    const edges = await actionFold.locator('button').evaluateAll((nodes) =>
-      nodes.map((node) => node.getBoundingClientRect().right),
+    await openV8Editor(page, 'ごはんの相談')
+    // カードの3欄は「リンクの見え方」の窓の中。利用者と同じ順（開く → 打つ → 閉じる → 保存）でたどる。
+    await page.getByRole('button', { name: /^リンクの見え方：/ }).click()
+    const linkDialog = page.getByRole('dialog', { name: 'リンクの見え方' })
+    await waitForOverlayLayout(linkDialog)
+    assert.equal(await linkDialog.getByRole('button', { name: '保存する', exact: true }).count(), 0,
+      'V8: 設定の窓に2つ目の保存を置かない')
+    await page.locator('#fe-og-title').fill('ごはんの相談フォーム')
+    assert.equal(await page.locator('#fe-og-title').inputValue(), 'ごはんの相談フォーム', 'V8: 最初の入力を窓の描き直しで失わない')
+    await page.locator('#fe-og-desc').fill('3分で終わります')
+    // 画像の枠に URL を手で入れる口は無い。入っている画像は見本に出る。
+    assert.equal(await linkDialog.getByRole('button', { name: 'URL で入れる', exact: true }).count(), 0, 'V8: URL で入れる口を出さない')
+    assert.equal(await linkDialog.locator('input#fe-og-image').count(), 0, 'V8: 画像URLの入力欄を出さない')
+    assert.equal(await linkDialog.getByRole('img', { name: 'カードの画像', exact: true }).getAttribute('src'), 'https://example.test/ogp.png',
+      'V8: 入っている画像を見本に出す')
+    await linkDialog.getByRole('button', { name: '閉じる', exact: true }).last().click()
+    await linkDialog.waitFor({ state: 'detached', timeout: 10_000 })
+    const saved = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/forms/form-1' && response.request().method() === 'PUT' && response.ok(),
     )
-    for (const right of edges) {
-      assert.equal(right <= 390, true, `R26: 動作の欄が画面に収まる（右端 ${Math.round(right)}px）`)
+    await page.getByRole('button', { name: '下書きを保存', exact: true }).click()
+    await saved
+    const sent = state.putBodies.at(-1)
+    assert.ok(sent, 'V8: 保存が飛ぶ')
+    assert.equal(sent.ogTitle, 'ごはんの相談フォーム', 'V8: 打った見出しが保存へ乗る')
+    assert.equal(sent.ogDescription, '3分で終わります', 'V8: 打った説明が保存へ乗る')
+    assert.equal(sent.ogImageUrl, 'https://example.test/ogp.png', 'V8: 入っている画像が保存へ乗る')
+    // 編集画面を読み直し、サーバが返した値を同じ操作で確かめる。
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('#fe-name').waitFor({ timeout: 15_000 })
+    await page.waitForFunction(
+      (expected) => document.querySelector('#fe-name')?.value === expected,
+      sent.name, { timeout: 15_000 },
+    )
+    await page.getByRole('button', { name: /^リンクの見え方：/ }).click()
+    await waitForOverlayLayout(linkDialog)
+    assert.equal(await linkDialog.locator('#fe-og-title').inputValue(), sent.ogTitle, 'V8: 再読込で見出しが残る')
+    assert.equal(await linkDialog.locator('#fe-og-desc').inputValue(), sent.ogDescription, 'V8: 再読込で説明が残る')
+    // 保存済みの MediaSlot は URL の入口でなく画像の見本を出す。
+    assert.equal(await linkDialog.getByRole('img', { name: 'カードの画像', exact: true }).getAttribute('src'), sent.ogImageUrl,
+      'V8: 再読込で保存した画像URLを見本に使う')
+    await context.close()
+  }
+
+  // 保存が失敗しても入力を残し、手で再試行できる。下書きの保存だけでは公開しない。
+  {
+    const detail = { ...form(1, { id: 'form-1', name: '保存をやり直すフォーム' }), contentRevision: 4 }
+    const { context, page, state } = await openHarness(browser, {
+      detail, formsByAccount: { 'account-a': [detail] }, putResults: ['failed'],
+    })
+    await openV8Editor(page, detail.name)
+    await page.locator('#fe-name').fill('残しておく入力')
+    const failed = page.waitForResponse((response) => response.request().method() === 'PUT' && response.status() === 500)
+    await page.getByRole('button', { name: '下書きを保存', exact: true }).click()
+    await failed
+    await page.getByRole('alert').filter({ hasText: /保存/ }).waitFor()
+    assert.equal(await page.locator('#fe-name').inputValue(), '残しておく入力', '保存失敗でも入力が残る')
+    const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.ok())
+    await page.getByRole('button', { name: '下書きを保存', exact: true }).click()
+    await saved
+    assert.equal(state.putBodies.length, 2, '失敗後の再試行は1回だけ送る')
+    assert.equal(state.putBodies[1].expectedContentRevision, 4, '失敗で版を進めない')
+    assert.equal(state.publishBodies.length, 0, '下書きの保存では公開しない')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('#fe-name')?.value === '残しておく入力')
+    await context.close()
+    console.log('保存失敗・入力保持・再試行・読み直し: PASS')
+  }
+
+  // 公開は確認の窓で確定したときだけ。保存で返った版を送る。
+  {
+    const detail = {
+      ...form(1, { id: 'form-1', name: '公開するフォーム' }), contentRevision: 4,
+      layout: { ...LAYOUT, sections: [{ id: 'section-1', name: '質問', blocks: [
+        { id: 'question-1', kind: 'input', type: 'text', name: 'answer', label: 'お名前', required: true },
+      ] }] },
     }
-    const removeBox = await page.getByRole('button', { name: 'この動作を削除' }).boundingBox()
-    assert.equal(removeBox.x + removeBox.width <= 390, true, 'R26: 動作の削除が画面に収まる')
+    const { context, page, state } = await openHarness(browser, { detail, formsByAccount: { 'account-a': [detail] } })
+    await openV8Editor(page, detail.name)
+    await page.getByRole('button', { name: 'この版を公開', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'この版を公開する', exact: true })
+    await dialog.waitFor()
+    assert.equal(state.publishBodies.length, 0, '窓を開くだけでは公開しない')
+    await dialog.getByRole('button', { name: 'キャンセル', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    assert.equal(state.putBodies.length, 0, '公開を取り消すと保存も送らない')
+    await page.getByRole('button', { name: 'この版を公開', exact: true }).click()
+    await dialog.getByRole('button', { name: 'この版を公開', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    assert.equal(state.putBodies.length, 1, '公開前の保存は1回')
+    assert.deepEqual(state.publishBodies, [{ expectedContentRevision: 5 }], '保存で返った版を1回だけ公開')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.getByText('公開中の版と同じです', { exact: true }).waitFor()
+    await context.close()
+    console.log('公開の確認・取り消し・版・読み直し: PASS')
+  }
+
+  // 管理者の編集を通すだけでなく、同じ役割の口で staff が閲覧用になることも守る。
+  {
+    const detail = { ...form(1, { id: 'form-1', name: '閲覧するフォーム' }), contentRevision: 4 }
+    const { context, page, state } = await openHarness(browser, {
+      role: 'staff', detail, formsByAccount: { 'account-a': [detail] },
+    })
+    await page.goto(`${baseUrl}/form-submissions/edit?id=form-1&tab=appearance`, { waitUntil: 'domcontentloaded' })
+    await page.getByText('閲覧のみで見ています。変える操作は管理者に頼んでください。', { exact: true }).waitFor({ timeout: 15_000 })
+    await page.locator('dd').getByText(detail.name, { exact: true }).waitFor({ timeout: 15_000 })
+    assert.equal(await page.locator('#fe-name').count(), 0, 'V8: 閲覧のみでは名前の入力欄を出さない')
+    assert.equal(await page.getByRole('button', { name: '下書きを保存', exact: true }).count(), 0, 'V8: 閲覧のみでは保存を出さない')
+    assert.equal(await page.getByRole('button', { name: 'この版を公開', exact: true }).count(), 0, 'V8: 閲覧のみでは公開を出さない')
+    assert.equal(state.putBodies.length, 0, 'V8: 閲覧のみでは保存を送らない')
     await context.close()
   }
 
   console.log('form submissions browser behavior: PASS')
+} catch (error) {
+  console.error('browser current URL:', lastHarness.page.url())
+  console.error('browser body:', (await lastHarness.page.locator('body').innerText()).slice(0, 4000))
+  console.error('form writes:', JSON.stringify(lastHarness.state.putBodies))
+  throw error
 } finally {
   await browser.close()
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))

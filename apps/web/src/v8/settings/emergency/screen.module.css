@@ -1,0 +1,232 @@
+/*
+ * ★V8 運用状態。外側（型・中のメニュー 200）は sb-frame の narrow-nav。
+ * 数字は書かない（globals.css の [data-theme="v8"] の --tpl-sb-*）。
+ */
+
+.btnIcon {
+  width: var(--tpl-sb-icon-m);
+  height: var(--tpl-sb-icon-m);
+  flex-shrink: 0;
+}
+
+.tabs {
+  display: flex;
+  gap: var(--tpl-sb-tab-gap);
+  box-shadow: var(--tpl-sb-line-bottom);
+}
+
+.tab {
+  padding-bottom: var(--tpl-sb-tab-pad-bottom);
+  border-bottom: var(--tpl-sb-tab-line) solid transparent;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-band-text);
+  font-weight: 500;
+  line-height: var(--tpl-sb-row-name-lh);
+  white-space: nowrap;
+}
+
+.tab[aria-current='page'] {
+  border-bottom-color: var(--color-ink);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.tab:focus-visible {
+  outline: var(--tpl-sb-focus-ring);
+}
+
+.inlineLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font-size: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.minor {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-row-sub);
+}
+
+/* 全体の状態（角丸 12・余白 14/18・印 20＋間 12・題 15/700・本文 12）。 */
+
+.bannerIcon {
+  flex-shrink: 0;
+  width: var(--tpl-sb-hc-banner-icon);
+  height: var(--tpl-sb-hc-banner-icon);
+  color: var(--color-action);
+}
+
+.bannerText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-sb-row-sub-gap);
+  min-width: 0;
+}
+
+.bannerTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-hc-banner-title);
+  font-weight: 700;
+  line-height: var(--tpl-sb-hc-banner-title-lh);
+}
+
+.bannerBody {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-chip-text);
+  line-height: var(--tpl-sb-hc-body-lh);
+}
+
+/* 表（枠 1・角丸 12）。上に開いている異常、見出し 9/16、行 12/16（間 14）。列は 残り・90・110・220。 */
+.table {
+  overflow: hidden;
+  border-radius: var(--tpl-sb-card-radius);
+  outline: 1px solid var(--card-edge);
+  box-shadow: var(--card-shadow);
+}
+
+.alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-group-gap);
+  padding: var(--tpl-sb-ext-pad);
+  border-radius: var(--tpl-sb-card-radius);
+  outline: 1px solid var(--card-edge);
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+
+.alertsTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-group-title);
+  font-weight: 700;
+  line-height: var(--tpl-sb-group-title-lh);
+}
+
+.alertsNote {
+  margin: 0;
+  padding: var(--tpl-sb-ec-head-pad);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-chip-text);
+}
+
+.alertRows {
+  display: flex;
+  flex-direction: column;
+}
+
+.alertRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-ctl-gap);
+  padding: var(--tpl-sb-hc-alert-pad);
+  box-shadow: var(--tpl-sb-line-bottom-soft);
+}
+
+.alertLine {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sb-group-gap);
+}
+
+.alertText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-band-text);
+  line-height: var(--tpl-sb-row-name-lh);
+  /* 警告の要旨は欠けさせない。1行に収めると後ろの日時が見えなくなる。 */
+  white-space: normal;
+}
+
+.noteField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-field-gap);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-chip-text);
+}
+
+.noteField input {
+  height: var(--tpl-sb-ctl-h);
+  padding: var(--tpl-sb-ctl-pad);
+  border: 0;
+  border-radius: var(--tpl-sb-ctl-radius);
+  outline: 1px solid var(--color-control-border);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-band-text);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--tpl-sb-hc-col-judge) var(--tpl-sb-hc-col-time) var(--tpl-sb-hc-col-how);
+  align-items: center;
+  column-gap: var(--tpl-sb-ec-gap);
+  padding: var(--tpl-sb-hc-row-pad);
+  box-shadow: var(--tpl-sb-line-top);
+  color: var(--color-ink-secondary);
+}
+
+.headRow {
+  padding: var(--tpl-sb-ec-head-pad);
+  background: var(--color-surface-pearl);
+  box-shadow: none;
+  font-size: var(--tpl-sb-row-sub);
+  font-weight: 600;
+  line-height: var(--tpl-sb-row-sub-lh);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-row-sub-gap);
+  min-width: 0;
+}
+
+.main {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-band-text);
+  font-weight: 600;
+  line-height: var(--tpl-sb-row-name-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub {
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+}
+
+.time {
+  font-size: var(--tpl-sb-chip-text);
+  white-space: nowrap;
+}
+
+.judge { display: flex; align-items: center; }
+
+.how {
+  min-width: 0;
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+  word-break: normal;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

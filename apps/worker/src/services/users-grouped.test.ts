@@ -1,3 +1,4 @@
+import { createD1Timing, timedD1 } from '../lib/d1-timing.js';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { _resetCacheForTest, computeUsersGrouped } from './users-grouped.js';
 
@@ -222,11 +223,11 @@ describe('computeUsersGrouped', () => {
       forms: [
         {
           friend_id: 'f1',
-          data: JSON.stringify({ email: 'a@example.com', phone: '090-1111-2222' }),
+          data: JSON.stringify({ email: 'a@example.com', phone: '090-0000-2222' }),
         },
         {
           friend_id: 'f1',
-          data: JSON.stringify({ email: 'a@example.com', tel: '090-3333-4444' }),
+          data: JSON.stringify({ email: 'a@example.com', tel: '090-0000-4444' }),
         },
         {
           friend_id: 'f1',
@@ -238,7 +239,7 @@ describe('computeUsersGrouped', () => {
     const result = await computeUsersGrouped(db);
     const row = result.rows[0];
     expect(row.emails.sort()).toEqual(['a@example.com', 'b@example.com']);
-    expect(row.phones.sort()).toEqual(['090-1111-2222', '090-3333-4444', '090-5555']);
+    expect(row.phones.sort()).toEqual(['090-0000-2222', '090-0000-4444', '090-5555']);
   });
 
   test('metadata.x_username が抽出される（最初の非空を採用）', async () => {
@@ -472,21 +473,21 @@ describe('computeUsersGrouped', () => {
           line_user_id: 'Uspecial',
         },
       ],
-      forms: [{ friend_id: 'f1_0', data: JSON.stringify({ email: 'taro@x.com' }) }],
+      forms: [{ friend_id: 'f1_0', data: JSON.stringify({ email: 'user@example.com' }) }],
     });
 
     expect((await computeUsersGrouped(db, { q: '山田' })).total).toBe(1);
     expect((await computeUsersGrouped(db, { q: 'YAMADA' })).total).toBe(1);
     // 先頭の @ は剥がして xUsername と突き合わせる（`@yamada` でも当たる）
     expect((await computeUsersGrouped(db, { q: '@yamada' })).total).toBe(1);
-    expect((await computeUsersGrouped(db, { q: 'taro@' })).total).toBe(1);
+    expect((await computeUsersGrouped(db, { q: 'user@' })).total).toBe(1);
     expect((await computeUsersGrouped(db, { q: 'special' })).total).toBe(1);
     expect((await computeUsersGrouped(db, { q: 'kabc' })).total).toBe(1);
     expect((await computeUsersGrouped(db, { q: 'no-hit' })).total).toBe(0);
   });
 
   /*
-   * FRIEND-09: uid 絞り込みは「表示中の1ページ」ではなく全件へかけてから
+   * uid 絞り込みは「表示中の1ページ」ではなく全件へかけてから
    * ページを切る。絞った集まりの2ページ目へも辿れ、total は絞った後の数。
    */
   test('uid 絞り込みはページネーションより先に全件へかかる（FRIEND-09）', async () => {
@@ -601,12 +602,17 @@ describe('computeUsersGrouped', () => {
       },
     } as unknown as D1Database;
 
-    await computeUsersGrouped(db);
-    await computeUsersGrouped(db);
+    const initial = createD1Timing();
+    const repeated = createD1Timing();
+    await computeUsersGrouped(timedD1(db, initial));
+    await computeUsersGrouped(timedD1(db, repeated));
     expect(identCalls).toBe(1);
+    expect(initial.count).toBe(2);
+    expect(repeated.count).toBe(0);
 
-    await computeUsersGrouped(db, { forceRefresh: true });
+    await computeUsersGrouped(timedD1(db, repeated), { forceRefresh: true });
     expect(identCalls).toBe(2);
+    expect(repeated.count).toBe(2);
   });
 
   test('空結果はキャッシュされない（誤検知マスクを避ける）', async () => {

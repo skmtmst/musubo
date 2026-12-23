@@ -1,3 +1,15 @@
+import { jstCalendar as japanCalendar } from '@line-crm/shared';
+export { messageToLogPayload } from './message-log-payload.js';
+import { messageToLogPayload } from './message-log-payload.js';
+export { expandVariables } from './message-interpolation.js';
+import { expandVariables } from './message-interpolation.js';
+import { logger } from '@line-crm/shared/server';
+import { resolveMetadata } from './step-metadata.js';
+export { resolveMetadata } from './step-metadata.js';
+import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-consents.js';
+import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
+import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement } from './outbound-idempotency.js';
+import { decorateTapExtras } from './tap-extra-links.js';
 import { extractFlexAltText } from '../utils/flex-alt-text.js';
 // メッセージの組み立ては一斉配信と共有する。ここからも取れるようにしておく（呼び出し側が多い）。
 import { buildMessage } from './line-message.js';
@@ -13,6 +25,7 @@ import {
   recoverStuckDeliveries,
   pauseFriendScenarioDelivery,
   getFriendById,
+  normalizeFriendLineUserId,
   jstNow,
   computeNextDeliveryAt,
   scenarioStepExists,
@@ -22,155 +35,23 @@ import {
   listLineAccountsWithTenantStatus,
   recordSkippedDelivery,
 } from '@line-crm/db';
+import { isOperationCapabilityStopped } from '@line-crm/db';
+
+
 import type { LineClient } from '@line-crm/line-sdk';
 import { isStoppedTenantStatus } from './tenant-runtime-status.js';
 import type { Message } from '@line-crm/line-sdk';
 import { jitterDeliveryTime, addJitter, sleep } from './stealth.js';
 import { getSendPermissionForAccount, type SendPermissionCache } from './send-entitlements.js';
 import { matchesCondition, parseCondition } from './segment-query.js';
-import { runScenarioActions, resumePreviousScenario, runScenarioOp } from './scenario-actions.js';
+import { runScenarioActions, resumePreviousScenario, runScenarioOp, type RunActionRowsOptions } from '../features/scenarios/scenario-actions/index.js';
 import { featureJobCanRun } from './feature-enforcement.js';
-import { isOperationCapabilityStopped } from '@line-crm/db';
-import { parseQuestion, buildQuestionMessages } from './scenario-question.js';
+
+import { parseQuestion, buildQuestionMessages, questionInterpolationContent } from '../features/scenarios/scenario-question/index.js';
 import { expandDateVariables } from './interpolation-date.js';
 
-/**
- * Replace template variables in message content.
- *
- * Supported variables:
- * - {{name}}                → friend's display name
- * - {{uid}}                 → friend's user UUID
- * - {{friend_id}}           → friend's internal ID
- * - {{auth_url:CHANNEL_ID}} → full /auth/line URL with uid for cross-account linking
- * - {{metadata.KEY}}       → friend's metadata value (from form responses etc.)
- */
-/**
- * 差し込みの記法について。
- *
- * 友だち情報欄は {{field.pet_name}}、共通情報は {{var.shop_hours}} で書く。
- * 要件定義書は {pet_name} という単一の波括弧を想定していたが、それは採れない。
- * Flex メッセージの本文は JSON で、{ が至るところに出てくる。単一の波括弧で
- * 置換すると、差し込みのつもりが無い箇所まで書き換えて本文を壊す。
- *
- * 既存の {{metadata.KEY}} と同じ形にそろえたので、書き方も1つで済む。
- */
-export function expandVariables(
-  content: string,
-  friend: { id: string; display_name: string | null; user_id: string | null; ref_code?: string | null; metadata?: Record<string, unknown> | string | null },
-  apiOrigin?: string,
-  messageType?: string,
-  extra?: {
-    /** 友だち情報欄。field_key => 値 */
-    fields?: Record<string, string>;
-    /** 共通情報。var_key => 値 */
-    vars?: Record<string, string>;
-    /**
-     * この通が届く日時。{{date}} や {{days_until:…}} の起点。
-     * 省略したら「いま」。テスト送信やプレビューはそれでよい。
-     */
-    deliveredAt?: Date;
-  },
-): string {
-  let result = content;
-
-  /*
-   * 日付の差し込みを先に処理する。
-   *
-   * 後にすると、{{field.x}} に入っていた文字列が偶然 {{date}} の形を
-   * していた場合に二重に置き換わる。差し込みの値は利用者が入れたもので、
-   * それが差し込みとして解釈されるのは事故のもと。
-   */
-  result = expandDateVariables(result, extra?.deliveredAt ?? new Date());
-  result = result.replace(/\{\{name\}\}/g, friend.display_name || '');
-  result = result.replace(/\{\{uid\}\}/g, friend.user_id || '');
-  result = result.replace(/\{\{friend_id\}\}/g, friend.id);
-  result = result.replace(/\{\{ref\}\}/g, friend.ref_code || '');
-  // Conditional block: {{#if_ref}}...{{/if_ref}} — only shown if ref_code exists
-  if (friend.ref_code) {
-    result = result.replace(/\{\{#if_ref\}\}([\s\S]*?)\{\{\/if_ref\}\}/g, '$1');
-  } else {
-    result = result.replace(/\{\{#if_ref\}\}[\s\S]*?\{\{\/if_ref\}\}/g, '');
-  }
-  // Metadata variables: {{metadata.KEY}} → value from friend's metadata
-  const meta = friend.metadata
-    ? (typeof friend.metadata === 'string' ? JSON.parse(friend.metadata) as Record<string, unknown> : friend.metadata)
-    : {};
-  // Conditional block: {{#if_metadata.KEY}}...{{/if_metadata.KEY}} — only shown if metadata key has a value
-  // When inside JSON arrays, removes the element and fixes trailing/leading commas
-  result = result.replace(/\{\{#if_metadata\.([^}]+)\}\}([\s\S]*?)\{\{\/if_metadata\.\1\}\}/g, (_match, key, inner) => {
-    const val = meta[key];
-    if (val == null || val === '') return '';
-    return inner;
-  });
-  // Clean up broken JSON commas from removed conditional blocks (e.g. ",," or "[," or ",]").
-  // Flex only: this is JSON repair — running it on plain text silently rewrote
-  // user-authored bodies containing ",," / "[," / ",]" (bug present since initial release).
-  if (messageType === 'flex') {
-    result = result.replace(/,\s*,/g, ',');
-    result = result.replace(/\[\s*,/g, '[');
-    result = result.replace(/,\s*\]/g, ']');
-  }
-  result = result.replace(/\{\{metadata\.([^}]+)\}\}/g, (_match, key) => {
-    const val = meta[key];
-    if (val == null) return '';
-    return Array.isArray(val) ? val.join(', ') : String(val);
-  });
-
-  // 友だち情報欄。{{#if_field.KEY}}...{{/if_field.KEY}} で「値があるときだけ」も書ける。
-  // 条件ブロックを先に処理するのは、中の {{field.KEY}} を消してからでは
-  // 判定できないため。
-  const fields = extra?.fields ?? {};
-  result = result.replace(
-    /\{\{#if_field\.([a-z][a-z0-9_]*)\}\}([\s\S]*?)\{\{\/if_field\.\1\}\}/g,
-    (_match, key: string, inner: string) => {
-      const val = fields[key];
-      return val == null || val === '' ? '' : inner;
-    },
-  );
-  result = result.replace(/\{\{field\.([a-z][a-z0-9_]*)\}\}/g, (_match, key: string) => {
-    // 未設定の項目は空文字にする。「未設定」と書くと、そのまま送られて
-    // お客様に見えてしまう。空にしておけば文として不自然でも意味は壊れない。
-    return fields[key] ?? '';
-  });
-
-  // 共通情報。営業時間や電話番号のように、全テンプレートで同じ値を使うもの。
-  // スキャン側（commonVarKeysInContent）と同じ空白許容の表記で拾う。
-  const vars = extra?.vars ?? {};
-  result = result.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g, (_match, key: string) => {
-    return vars[key] ?? '';
-  });
-  if (apiOrigin) {
-    result = result.replace(/\{\{auth_url:([^}]+)\}\}/g, (_match, channelId) => {
-      const params = new URLSearchParams({ account: channelId, ref: 'cross-link' });
-      if (friend.user_id) params.set('uid', friend.user_id);
-      return `${apiOrigin}/auth/line?${params.toString()}`;
-    });
-  }
-  return result;
-}
-
-/**
- * Resolve metadata for a friend, merging across all UUID-linked records.
- * Falls back to the friend's own metadata if no user_id.
- */
-export async function resolveMetadata(
-  db: D1Database,
-  friend: { user_id?: string | null; metadata?: string | null },
-): Promise<Record<string, unknown>> {
-  // If friend has a UUID, merge metadata from all linked records
-  if (friend.user_id) {
-    const { getMergedMetadataByUserId } = await import('@line-crm/db');
-    return getMergedMetadataByUserId(db, friend.user_id);
-  }
-  // Fallback: parse own metadata
-  if (friend.metadata) {
-    try { return JSON.parse(friend.metadata); } catch { return {}; }
-  }
-  return {};
-}
-
-const MAX_SENDS_PER_CRON = 40; // CF Free plan: 50 subrequests limit (margin for other jobs)
-const MAX_ATTEMPTS_PER_CRON = 40; // condition skips/errors also consume CPU and D1 work
+const MAX_SENDS_PER_CRON = 40; // Cloudflare 無料枠の50問い合わせに対し、ほかの処理の余裕を残す。
+const MAX_ATTEMPTS_PER_CRON = 40; // 条件による省略や失敗も CPU と D1 を使うため、処理予算に含める。
 
 export function getLineApiErrorStatus(err: unknown): number | null {
   if (!(err instanceof Error)) return null;
@@ -187,6 +68,7 @@ export async function processStepDeliveries(
   db: D1Database,
   lineClient: LineClient,
   workerUrl?: string,
+  credentialKey?: string,
 ): Promise<void> {
   const accountsWithStatus = await listLineAccountsWithTenantStatus(db);
   const tenantStatusByAccount = new Map(
@@ -197,14 +79,10 @@ export async function processStepDeliveries(
   const activeByAccount = new Map(
     accountsWithStatus.map((account) => [account.id, Boolean(account.is_active)]),
   );
-  // Crash recovery: a claim (active→delivering) that never got released means
-  // the worker died mid-delivery — without this, the enrollment is stranded
-  // forever because the due query only picks up 'active' rows. Reclaim after
-  // 5 minutes (at-least-once: a crash after the LINE push but before advance
-  // re-sends that step once).
+  // 中断した delivering は active だけの取得で取り残されるため、5分後に実行権を回復する。送信予約は同じ LINE キーを使い、24時間超の結果不明は人の確認へ残す。
   const recovered = await recoverStuckDeliveries(db);
   if (recovered > 0) {
-    console.warn(`[step-delivery] recovered ${recovered} stuck 'delivering' enrollment(s)`);
+    logger.warn("services_step_delivery_warn");
   }
 
   const now = jstNow();
@@ -242,22 +120,21 @@ export async function processStepDeliveries(
             title: `friend_scenario:${fs.scenario_id}`,
           });
         } catch (skipError) {
-          console.error(`[step-delivery] skipped ledger write failed for ${fs.id}:`, skipError);
+          logger.error("step_delivery.record_feature_skip_failed");
         }
         await db.prepare(
           `UPDATE friend_scenarios
-              SET status = 'paused', pause_reason = 'account_inactive',
+              SET confirmation_revision = confirmation_revision + 1, status = 'paused', pause_reason = 'account_inactive',
                   next_delivery_at = NULL, updated_at = ?
             WHERE id = ? AND status = 'active'`,
         ).bind(now, fs.id).run();
         continue;
       }
       if (ownerRow?.line_account_id && isStoppedTenantStatus(tenantStatusByAccount.get(ownerRow.line_account_id))) {
-        // A stop is a point-in-time cancellation for due deliveries. Pausing
-        // prevents an overdue message from being pushed automatically after restore.
+        // 停止中の期限到達は一時停止し、復旧後に古い通知を自動送信しない。
         await db.prepare(
           `UPDATE friend_scenarios
-              SET status = 'paused', pause_reason = 'tenant_suspended',
+              SET confirmation_revision = confirmation_revision + 1, status = 'paused', pause_reason = 'tenant_suspended',
                   next_delivery_at = NULL, updated_at = ?
             WHERE id = ? AND status = 'active'`,
         ).bind(now, fs.id).run();
@@ -266,47 +143,31 @@ export async function processStepDeliveries(
       if (ownerRow?.line_account_id && !await featureJobCanRun(db, { accountId: ownerRow.line_account_id, featureId: 'scenarios', job: 'scenario deliveries' })) {
         continue;
       }
-      // 緊急停止 (#1050): scenario_dispatch が止まっている統括は claim せず
+      // 緊急停止 : scenario_dispatch が止まっている統括は claim せず
       // active のまま残す。復旧すれば next_delivery_at を過ぎた分から順に届く。
       // アカウント未割当の旧行はグローバル停止 (*) だけに従う。
       if (await isOperationCapabilityStopped(db, ownerRow?.line_account_id ?? null, 'scenario_dispatch')) {
         continue;
       }
-      // Stealth: add small random delay between deliveries to avoid burst patterns
+      // 短時間の集中を避けるため、配信間に小さいランダム遅延を入れる。
       if (i > 0) {
         await sleep(addJitter(50, 200));
       }
-      const sent = await processSingleDelivery(db, lineClient, fs, workerUrl, sendPermissions);
+      const sent = await processSingleDelivery(db, lineClient, fs, workerUrl, sendPermissions, credentialKey);
       if (sent) sendCount++;
     } catch (err) {
-      console.error(`Error processing friend_scenario ${fs.id}:`, err);
-      // A permanent LINE 4xx (invalid/unreachable recipient, invalid payload,
-      // unauthorized channel, etc.) must not be recovered and retried forever.
-      // 408/409/429 are transient and retain the existing 5-minute recovery.
+      logger.error("step_delivery.deliver_step_failed");
+      // 不正宛先・本文・チャネルなどの恒久4xxは無限に回復しない。408/409/429は一時失敗として既存の5分回復を保つ。
       if (isPermanentLineDeliveryError(err)) {
         await pauseFriendScenarioDelivery(db, fs.id);
-        console.warn(
-          `[step-delivery] paused enrollment=${fs.id} after permanent LINE ${getLineApiErrorStatus(err)}`,
-        );
+        logger.warn("step_delivery.deliver_permanent_failed");
       }
       // Continue with next one.
     }
   }
 }
 
-/**
- * Resolve the account-specific friend that an account-bound scenario may
- * safely message.
- *
- * - Same-account enrollment: use it directly.
- * - UUID-linked cross-account enrollment: use the friend row belonging to the
- *   scenario account.
- * - OAuth-before-webhook legacy row (line_account_id NULL): the row's LINE user
- *   id was issued in the scenario account context, so allow one attempt with
- *   the scenario token. A permanent 4xx pauses it.
- * - A friend explicitly belonging to another account is never sent through a
- *   fallback/default token when no linked destination exists.
- */
+/** 同じアカウントの購読はその友だちを使い、UUID 連携ならシナリオ所属側の友だちへ解決する。follow 前の所属なしはその文脈のトークンで1回試し、恒久4xxなら停止する。明示的な別所属に連携先がなければ既定トークンで送らない。 */
 export async function resolveScenarioDeliveryFriend(
   db: D1Database,
   enrolledFriend: Friend,
@@ -326,7 +187,7 @@ export async function resolveScenarioDeliveryFriend(
       )
       .bind(enrolledFriend.user_id, scenarioAccountId)
       .first<Friend>();
-    if (linked) return linked.is_following ? linked : null;
+    if (linked) return linked.is_following ? normalizeFriendLineUserId(linked) : null;
   }
 
   return enrolledFriend.line_account_id === null ? enrolledFriend : null;
@@ -347,6 +208,7 @@ async function processSingleDelivery(
   },
   workerUrl?: string,
   sendPermissions?: SendPermissionCache,
+  credentialKey?: string,
 ): Promise<boolean> {
   // 課金の状態（トライアル終了・解約）で配信が止まっている統括は送らない。
   // 予約は触らず（claim もしない）、次の cron でまた確かめる。プランを選べば続きから届く。
@@ -357,7 +219,7 @@ async function processSingleDelivery(
   const permission = await getSendPermissionForAccount(db, scenarioAccount?.line_account_id ?? null, sendPermissions);
   if (!permission.allowed) return false;
 
-  // Optimistic lock: claim this delivery (prevents duplicate sends from parallel workers)
+  // 並行 Worker の二重送信を防ぐため、楽観ロックで実行権を取る。
   const claimed = await claimFriendScenarioForDelivery(db, fs.id, fs.current_step_order);
   if (!claimed) return false;
 
@@ -367,8 +229,7 @@ async function processSingleDelivery(
     return false;
   }
 
-  // Fetch scenario account together with delivery_mode. Account-bound
-  // scenarios must use that account's friend identity and token.
+  // アカウント固定のシナリオは、その所属の本人とトークンを使うため delivery_mode と一緒に取得する。
   const scenarioRow = await db
     .prepare(
       `SELECT delivery_mode, line_account_id, audience_condition_json,
@@ -395,9 +256,11 @@ async function processSingleDelivery(
   );
   if (!friend) {
     await pauseFriendScenarioDelivery(db, fs.id);
-    console.warn(
-      `[step-delivery] paused enrollment=${fs.id}: no following friend for scenario account=${scenarioRow.line_account_id}`,
-    );
+    logger.warn("step_delivery.resolve_friend_failed");
+    return false;
+  }
+  if (await isFriendDeliverySuppressed(db, friend.id)) {
+    await pauseFriendScenarioDelivery(db, fs.id);
     return false;
   }
   if (!friend.is_following) {
@@ -405,21 +268,11 @@ async function processSingleDelivery(
     return false;
   }
 
-  // Get all steps for this scenario.
-  //
-  // 購読に固定した公開版だけを読む（351）。開始後の下書き編集は既存配信へ
-  // 混入しない。版が無い・欠損しているときは送らずに止める。live の表へ
-  // 戻ると編集中身が混入するので、安全停止が契約。
-  //
-  // 下書き (is_draft) はここで落とす。落としておけば「次の通」を探す処理が
-  // そのまま次の公開ぶんを選ぶ。あとから条件で弾く作りにすると、下書きに
-  // 到達した時点で止まって見える。
+  // 開始後の編集を混ぜないよう、購読に固定した公開版だけを読む。版がなければ live へ戻らず停止する。下書きの通は先に除き、次の公開通をそのまま探せるようにする。
   const source = await getStepsForDelivery(db, fs.scenario_id, fs.published_version_id ?? null);
   if (!source) {
     await pauseFriendScenarioDelivery(db, fs.id);
-    console.warn(
-      `[step-delivery] paused enrollment=${fs.id}: no pinned published version for scenario=${fs.scenario_id}`,
-    );
+    logger.warn("step_delivery.resolve_published_steps_failed");
     return false;
   }
   const steps = source.steps.filter((s) => (s.is_draft ?? 0) === 0);
@@ -437,9 +290,7 @@ async function processSingleDelivery(
    */
   const audience = parseCondition(source.audienceConditionJson);
   if (source.audienceConditionJson && !audience) {
-    console.error(
-      `[step-delivery] unreadable audience condition scenario=${fs.scenario_id} — paused enrollment=${fs.id}`,
-    );
+    logger.error("step_delivery.parse_audience_failed");
     await pauseFriendScenarioDelivery(db, fs.id);
     return false;
   }
@@ -452,8 +303,8 @@ async function processSingleDelivery(
   // (setHours/getDate が JST clock 通りに動くようにオフセット済みの Date)。
   // fs.started_at は "+09:00" 付き ISO で本物の UTC instant として parse されるため、
   // +9h ずらして JST clock-time 表現に揃える必要がある。
-  const enrolledAtDate = new Date(new Date(fs.started_at).getTime() + 9 * 60 * 60_000);
-  const nowJstDate = new Date(Date.now() + 9 * 60 * 60_000);
+  const enrolledAtDate = japanCalendar(new Date(new Date(fs.started_at).getTime()));
+  const nowJstDate = japanCalendar();
   const nextDeliveryFor = (step: { delay_minutes: number; offset_days: number | null; offset_minutes: number | null; delivery_time: string | null }): Date =>
     computeNextDeliveryAt(
       { delivery_mode: source.deliveryMode },
@@ -466,16 +317,15 @@ async function processSingleDelivery(
     on_complete_scenario_id: source.onCompleteScenarioId,
   };
 
-  // Steps are sorted by step_order but may not be contiguous (e.g., 1, 3, 5 after deletions).
-  // Find the next step whose step_order > current_step_order.
+  // 通番は削除で飛ぶ場合があるため、現在の値より大きい最初の通を選ぶ。
   const currentStep = steps.find((s) => s.step_order > fs.current_step_order);
 
   if (!currentStep) {
-    await finishScenario(db, fs.id, fs.scenario_id, fs.friend_id, onComplete);
+    await finishScenario(db, fs.id, fs.scenario_id, fs.friend_id, onComplete, {executorDependencies:{credentialEncryptionKey:credentialKey}});
     return false;
   }
 
-  // Check step condition before sending
+
   if (currentStep.condition_type) {
     const conditionMet = await evaluateCondition(db, fs.friend_id, currentStep);
     if (!conditionMet) {
@@ -483,10 +333,7 @@ async function processSingleDelivery(
         const jumpStep = steps.find((s) => s.step_order === currentStep.next_step_on_false);
         if (jumpStep) {
           const jitteredDate = jitterDeliveryTime(nextDeliveryFor(jumpStep));
-          // Advance to just before the jump target so the next tick's
-          // `find(step_order > current_step_order)` selects jumpStep itself.
-          // Passing currentStep.step_order here (pre-fix) delivered the
-          // sequentially-next step and silently ignored next_step_on_false.
+          // 次の取得で指定した遷移先を選ぶため、その直前の通番まで進める。現在通のままでは順番の次へ送ってしまう。
           await advanceFriendScenario(db, fs.id, jumpStep.step_order - 1, jitteredDate.toISOString().slice(0, -1) + '+09:00');
           return false;
         }
@@ -512,9 +359,7 @@ async function processSingleDelivery(
    */
   const stepTarget = parseCondition(currentStep.target_condition_json);
   if (currentStep.target_condition_json && !stepTarget) {
-    console.error(
-      `[step-delivery] unreadable target condition step=${currentStep.id} — skipping this step`,
-    );
+    logger.error("step_delivery.parse_step_target_failed");
   }
   const stepTargeted = currentStep.target_condition_json
     ? stepTarget
@@ -532,7 +377,7 @@ async function processSingleDelivery(
         jitteredDate.toISOString().slice(0, -1) + '+09:00',
       );
     } else {
-      await finishScenario(db, fs.id, fs.scenario_id, fs.friend_id, onComplete);
+      await finishScenario(db, fs.id, fs.scenario_id, fs.friend_id, onComplete, {executorDependencies:{credentialEncryptionKey:credentialKey}});
     }
     return false;
   }
@@ -545,7 +390,7 @@ async function processSingleDelivery(
   // 通の文面・質問は公開時に確定した写しを使う（351）。配信時に templates 表を
   // 読み直さないので、公開後の template 編集は固定済みの購読へ混入しない。
   //
-  // テンプレートの公開版をシナリオの持ち主アカウントだけで解決する(#645)のは、
+  // テンプレートの公開版をシナリオの持ち主アカウントだけで解決するのは、
   // 公開時の写し作り（packages/db/src/scenarios.ts の版snapshot）へ移した。
   // 配信時にはもう templates 表を読まないので、ここでは解決しない。
   const resolved = {
@@ -555,14 +400,14 @@ async function processSingleDelivery(
     questionJson: currentStep.question_json ?? null,
   };
 
-  // Expand template variables ({{name}}, {{uid}}, {{auth_url:CHANNEL_ID}}, {{metadata.KEY}}, etc.)
-  const resolvedMeta = await resolveMetadata(db, { user_id: (friend as unknown as Record<string, string | null>).user_id, metadata: (friend as unknown as Record<string, string | null>).metadata });
+
+  const resolvedMeta = await resolveMetadata(db, friend);
   const friendWithMeta = { ...friend, metadata: resolvedMeta } as Parameters<typeof expandVariables>[1];
-  // 質問の前文・選択肢文にも expandVariables が効くので、共通情報の
-  // 厳格スキャンは本文と質問JSONを合わせた全体で行う。
+  // 今送る質問の前文・本文だけを解決する。選択後の返信は押した時点で解決する。
+  const question = parseQuestion(resolved.questionJson);
   const extra = await resolveSendInterpolationExtra(
     db, friend.id,
-    `${resolved.messageContent}\n${resolved.questionJson ?? ''}`,
+    question ? questionInterpolationContent(resolved.questionJson) : resolved.messageContent,
     { kind: 'scenario', id: fs.id },
   );
   /*
@@ -572,20 +417,19 @@ async function processSingleDelivery(
    * 数分ずれることがあり、深夜0時前後の配信で予定と実際の日付が割れる。
    * 相手が受け取った日と、本文に書かれた日は合っていないといけない。
    */
-  const expandedContent = expandVariables(
+  const expandedContent = question ? '' : expandVariables(
     resolved.messageContent,
     friendWithMeta,
     workerUrl,
     resolved.messageType,
     { ...extra, deliveredAt: new Date() },
   );
-  // Auto-wrap URLs with tracking links + bake f=<friendId> into /t links —
-  // shared pipeline with the instant first-step push (immediate-first-step.ts).
-  // リンクの所有アカウントは実際に配信するアカウント (= friend の account) に合わせる
+  // 即時初回文と同じ計測リンク・署名付き本人情報の加工を使い、リンク所有者を実際の送信アカウントへ合わせる。
   const { decorateForFriendPush } = await import('./auto-track.js');
-  const tracked = await decorateForFriendPush(db, resolved.messageType, expandedContent, workerUrl, {
+  const tracked = question ? {messageType:resolved.messageType,content:resolved.messageContent} : await decorateForFriendPush(db, resolved.messageType, expandedContent, workerUrl, {
     lineAccountId: deliveryAccountId ?? null,
     friendId: friend.id,
+    sourceContent: resolved.messageContent,
   });
   /*
    * 質問メッセージなら、本文の代わりに選択肢つきのメッセージを組み立てる。
@@ -599,7 +443,6 @@ async function processSingleDelivery(
   const liveStepId = (await scenarioStepExists(db, currentStep.live_step_id ?? null))
     ? currentStep.live_step_id!
     : null;
-  const question = parseQuestion(resolved.questionJson);
   const messages: Message[] = question
     ? buildQuestionMessages(
         {
@@ -616,51 +459,74 @@ async function processSingleDelivery(
         // 入るので、旧形として送ると受信側の `parseQuestionPostback` が
         // 「旧形にコロンは入らない」で弾き、押しても無反応になる。
         // 下書き削除後も配信が続くのはこの票で新しく作った振る舞いなので、
-        // その経路の押し口もここで揃える（#644 独立審査）。
+        // その経路の押し口もここで揃える。
         liveStepId
           ? { kind: 'live' as const, stepId: liveStepId }
           : { kind: 'version' as const, stepId: currentStep.id },
       )
     : [buildMessage(tracked.messageType, tracked.content)];
-  // Resolve the correct LINE client for this friend's account
+  if (question && JSON.stringify(messages).includes('\"tapExtras\"')) {
+    const decorated = await decorateTapExtras(db, messages, workerUrl || '', deliveryAccountId ?? null);
+      const { appendFriendToTrackedLinks } = await import('./auto-track.js');
+      const personalized = JSON.parse(await appendFriendToTrackedLinks(db, JSON.stringify(decorated), workerUrl || '', friend.id));
+    messages.splice(0, messages.length, ...(personalized as Message[]));
+  }
+  // 別アカウントの送信を防ぐため、友だちの所属に合う LINE クライアントを使う。
   let deliveryClient = lineClient;
   if (deliveryAccountId) {
     const { getLineAccountById } = await import('@line-crm/db');
-    const account = await getLineAccountById(db, deliveryAccountId);
+    const account = await getLineAccountById(db, deliveryAccountId, credentialKey);
     if (!account) {
       await pauseFriendScenarioDelivery(db, fs.id);
-      console.warn(
-        `[step-delivery] paused enrollment=${fs.id}: missing LINE account=${deliveryAccountId}`,
-      );
+      logger.warn("step_delivery.resolve_account_failed");
       return false;
     }
     const { LineClient: LC } = await import('@line-crm/line-sdk');
     deliveryClient = new LC(account.channel_access_token);
   }
-  await deliveryClient.pushMessage(friend.line_user_id, messages);
-
-  // Log what we actually pushed: variables expanded, URLs auto-tracked, AND
-  // any cleanEmptyNodes() mutation or parse-failure text fallback applied by
-  // buildMessage().
-  //
-  // 二重送信防止の正体は scenario_version_step_id（版所有の通ID）。下書きの
-  // 通を消しても照合が外れない。scenario_step_id には live が残っている
-  // ときだけ入れ、消されたあとは NULL（外部キーを壊さない）。
-  //
-  // 質問は前文と本体で2通になることがある。押した記録と突き合わせられるよう、
-  // 送った通ぶんすべて残す。
-  for (const sent of messages) {
-    const logPayload = messageToLogPayload(sent);
-    await db
-      .prepare(
-        `INSERT INTO messages_log (id, friend_id, direction, message_type, content, broadcast_id, scenario_step_id, scenario_version_step_id, source, template_id_at_send, line_account_id, created_at)
-         VALUES (?, ?, 'outgoing', ?, ?, NULL, ?, ?, 'scenario', ?, ?, ?)`,
-      )
-      .bind(crypto.randomUUID(), friend.id, logPayload.messageType, logPayload.content, liveStepId, currentStep.id, resolved.templateIdAtSend, deliveryAccountId, jstNow())
-      .run();
+  // 実行・友だち・固定版の通・開始時刻から同じUUIDを作る。
+  // 再開で変わる予定時刻や文面をキーへ混ぜない。
+  const sendKey = await createBroadcastRetryKey('scenario-step', fs.id, friend.id, currentStep.id, fs.started_at);
+  const previous = await db.prepare(`SELECT status,created_at FROM outbound_send_requests WHERE idempotency_key=?`)
+    .bind(sendKey).first<{status:string;created_at:string}>();
+  if (previous && previous.status !== 'succeeded'
+      && (!Number.isFinite(Date.parse(previous.created_at)) || Date.now()-Date.parse(previous.created_at) >= 24*60*60_000)) {
+    const at = new Date().toISOString();
+    await db.batch([
+      db.prepare(`UPDATE outbound_send_requests SET status='unknown',failure_code='LINE_RETRY_KEY_EXPIRED',
+        retryable=0,next_retry_at=NULL,last_failed_at=?,updated_at=?,lease_token=NULL,lease_expires_at=NULL
+        WHERE idempotency_key=? AND status!='succeeded'`).bind(at,at,sendKey),
+      db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='paused',pause_reason='delivery_unconfirmed',updated_at=? WHERE id=? AND status='delivering'`).bind(jstNow(),fs.id),
+    ]);
+    return false;
+  }
+  const reservation = await reserveOutboundSend(db, {
+    key:sendKey,channel:'line',resourceId:`scenario-step:${fs.id}:${currentStep.id}`,
+    lineAccountId:deliveryAccountId,payloadHash:await hashOutboundPayload(JSON.stringify(messages)),
+    retryInProgress:true,now:new Date().toISOString(),
+  });
+  if (reservation.kind === 'conflict' || reservation.kind === 'unknown' || reservation.kind === 'failed') {
+    await db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='paused',pause_reason='delivery_unconfirmed',updated_at=? WHERE id=? AND status='delivering'`).bind(jstNow(),fs.id).run();
+    return false;
+  }
+  if (reservation.kind === 'in_progress') return false;
+  if (reservation.kind !== 'replay') {
+    await deliveryClient.pushMessage(friend.line_user_id, messages, sendKey);
+    // 台帳のresponse_idは内部の受理記録ID。LINE要求IDを捏造しない。
+    // 履歴と受理記録を同じbatchで残し、回復時は外へ送り直さず進行だけ続ける。
+    await db.batch([
+      ...messages.map((sent,index) => {
+        const payload = messageToLogPayload(sent);
+        return db.prepare(`INSERT OR IGNORE INTO messages_log
+          (id,friend_id,direction,message_type,content,broadcast_id,scenario_step_id,scenario_version_step_id,source,template_id_at_send,line_account_id,created_at)
+          VALUES (?,?,'outgoing',?,?,NULL,?,?,'scenario',?,?,?)`)
+          .bind(`scenario:${sendKey}:${index}`,friend.id,payload.messageType,payload.content,liveStepId,currentStep.id,resolved.templateIdAtSend,deliveryAccountId,jstNow());
+      }),
+      completeOutboundSendStatement(db,{key:sendKey,responseId:`scenario:${sendKey}`,now:new Date().toISOString()}),
+    ]);
   }
 
-  // Determine next step (find the step after currentStep in the sorted list)
+
   const currentIndex = steps.indexOf(currentStep);
   const nextStep = currentIndex + 1 < steps.length ? steps[currentIndex + 1] : null;
 
@@ -679,8 +545,8 @@ async function processSingleDelivery(
     const jitteredDate = jitterDeliveryTime(nextDeliveryFor(nextStep));
     await advanceFriendScenario(db, fs.id, currentStep.step_order, jitteredDate.toISOString().slice(0, -1) + '+09:00');
   } else {
-    // This was the last step
-    await finishScenario(db, fs.id, fs.scenario_id, fs.friend_id, onComplete);
+
+    await finishScenario(db, fs.id, fs.scenario_id, fs.friend_id, onComplete, {executorDependencies:{credentialEncryptionKey:credentialKey}});
   }
 
   // 到達タグ付与 (advance / complete の後 = 再送が起きてもタグ付与は影響しない順序)
@@ -689,7 +555,7 @@ async function processSingleDelivery(
     try {
       await addTagToFriend(db, friend.id, currentStep.on_reach_tag_id);
     } catch (err) {
-      console.error(`[scenario] tag attach failed step=${currentStep.id}:`, err);
+      logger.error("step_delivery.attach_reach_tag_failed");
     }
   }
 
@@ -706,6 +572,9 @@ async function processSingleDelivery(
     hook: 'step_sent',
     friendId: friend.id,
     stepId: liveStepId ?? currentStep.id,
+    accountId: deliveryAccountId,
+    sourceEventId: `scenario-step:${fs.id}:${currentStep.id}:${fs.next_delivery_at}`,
+    executorDependencies: {resolveLineAccessToken:async()=> 'existing-client',createLineClient:()=>deliveryClient},
   });
 
   return true;
@@ -729,6 +598,7 @@ export async function finishScenario(
   scenarioId: string,
   friendId: string,
   scenario: { on_complete_mode: string | null; on_complete_scenario_id: string | null },
+  runtime: RunActionRowsOptions = {},
 ): Promise<void> {
   const mode = scenario.on_complete_mode ?? 'pause';
 
@@ -745,17 +615,19 @@ export async function finishScenario(
       });
     }
   } catch (err) {
-    console.error(`[step-delivery] on-complete (${mode}) failed scenario=${scenarioId}`, err);
+    logger.error("step_delivery.start_completion_scenario_failed");
   }
 
   await runScenarioActions(db, {
     scenarioId,
     hook: 'scenario_completed',
     friendId,
+    ...runtime,
+    sourceEventId: `scenario-complete:${enrollmentId}`,
   });
 }
 
-/** Supported scenario step condition_type values evaluated at delivery time. */
+/** 配信時に評価できる、シナリオの条件種別。 */
 export const SUPPORTED_CONDITION_TYPES = [
   'tag_exists',
   'tag_not_exists',
@@ -768,38 +640,22 @@ export function isSupportedConditionType(value: unknown): value is ConditionType
   return typeof value === 'string' && (SUPPORTED_CONDITION_TYPES as readonly string[]).includes(value);
 }
 
-/**
- * Evaluate a scenario step's condition_type/condition_value at delivery time.
- *
- * Semantics:
- *  - condition_type null/empty (no condition configured) → `true` (deliver normally).
- *  - condition_type set but condition_value missing/empty → `false` (skip + log).
- *    This is the same OSS issue #120 over-delivery pattern: a configured condition with
- *    no value would otherwise match every friend, e.g. tag_not_exists with empty value
- *    binds '' into the SQL and returns 0 rows → "tag absent" for everyone.
- *  - unknown condition_type or malformed condition_value JSON → `false` (skip + log).
- *  - condition_type + condition_value valid → actually evaluate.
- */
+/** 条件なしは通常配信、条件ありで値なし・未知の種類・不正 JSON は省略して記録する。空の条件値を全員一致と解釈して過剰配信しないよう、有効な組だけを評価する。 */
 export async function evaluateCondition(
   db: D1Database,
   friendId: string,
   step: { condition_type: string | null; condition_value: string | null },
 ): Promise<boolean> {
-  // No condition configured at all → deliver as usual.
+  // 条件自体が設定されていなければ通常どおり配信する。
   if (!step.condition_type) return true;
 
   if (!isSupportedConditionType(step.condition_type)) {
-    console.error(
-      `[scenario] unknown condition_type "${step.condition_type}" for friend=${friendId} — skipping step. ` +
-        `Supported types: ${SUPPORTED_CONDITION_TYPES.join(', ')}`,
-    );
+    logger.error("step_delivery.validate_condition_type_failed");
     return false;
   }
 
   if (!step.condition_value) {
-    console.error(
-      `[scenario] condition_type=${step.condition_type} is set but condition_value is empty for friend=${friendId} — skipping step`,
-    );
+    logger.error("step_delivery.validate_condition_value_failed");
     return false;
   }
 
@@ -846,9 +702,7 @@ export async function evaluateCondition(
       try {
         raw = JSON.parse(step.condition_value);
       } catch {
-        console.error(
-          `[scenario] malformed condition_value JSON for friend=${friendId} type=${step.condition_type} — skipping step`,
-        );
+        logger.error("step_delivery.parse_metadata_condition_failed");
         return false;
       }
       if (
@@ -860,20 +714,19 @@ export async function evaluateCondition(
       ) {
         // 既存行や直接 INSERT された行で {"key":"x"} のように value が欠落しているケースは
         // friend.metadata[x] === undefined と比較されて「key 不在の全友だち」に一致する
-        // (= 同じ OSS issue #120 の over-delivery を再現する) ので明示的にスキップする。
-        console.error(
-          `[scenario] condition_value missing key/value for friend=${friendId} type=${step.condition_type} — skipping step`,
-        );
+        // (= 同じ OSS issue  の over-delivery を再現する) ので明示的にスキップする。
+        logger.error("step_delivery.validate_metadata_condition_failed");
         return false;
       }
       const parsed = raw as { key: string; value: unknown };
       const friend = await db
-        .prepare('SELECT user_id, metadata FROM friends WHERE id = ?')
+        .prepare('SELECT user_id, metadata, line_account_id FROM friends WHERE id = ?')
         .bind(friendId)
-        .first<{ user_id: string | null; metadata: string | null }>();
+        .first<{ user_id: string | null; metadata: string | null; line_account_id: string | null }>();
       const metadata = await resolveMetadata(db, {
         user_id: friend?.user_id ?? null,
         metadata: friend?.metadata ?? null,
+        line_account_id: friend?.line_account_id ?? null,
       });
       const actual = metadata[parsed.key];
       return step.condition_type === 'metadata_equals'
@@ -881,26 +734,4 @@ export async function evaluateCondition(
         : actual !== parsed.value;
     }
   }
-}
-
-
-/**
- * Derive (messageType, content) from a built `Message` object so that what
- * lands in messages_log mirrors what was actually pushed to LINE — including
- * cleanEmptyNodes() mutations and any parse-failure text fallback inside
- * buildMessage(). Use this whenever you log a message you just pushed.
- */
-export function messageToLogPayload(message: Message): { messageType: string; content: string } {
-  if (message.type === 'text') return { messageType: 'text', content: message.text };
-  if (message.type === 'flex') return { messageType: 'flex', content: JSON.stringify(message.contents) };
-  if (message.type === 'image') {
-    return {
-      messageType: 'image',
-      content: JSON.stringify({
-        originalContentUrl: message.originalContentUrl,
-        previewImageUrl: message.previewImageUrl,
-      }),
-    };
-  }
-  return { messageType: message.type, content: JSON.stringify(message) };
 }

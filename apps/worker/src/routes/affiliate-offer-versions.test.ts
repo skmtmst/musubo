@@ -1,13 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Route-level test for the offer version endpoints (#823):
-//   GET  /api/affiliate-offers/:id/versions
-//   GET  /api/affiliate-offers/:id/cap-status
-//   POST /api/affiliate-offers/:id/versions
-// The db layer is mocked — real version/cap behaviour is covered against
-// SQLite in packages/db/test/472_473_affiliate_rules.test.ts. Here we assert
-// wiring, validation, serialization, permission (owner/admin only for POST),
-// and the 404 for a missing offer.
+// 版・上限の実 SQL は DB パッケージの試験で守り、ここでは引数・検証・応答・POST の owner/admin 権限・不存在の404を確かめる。
 const dbMocks = {
   getLineAccounts: vi.fn().mockResolvedValue([]),
   getLineAccountScopeEntries: vi.fn(async (...args: unknown[]) => dbMocks.getLineAccounts(...args)),
@@ -16,11 +9,12 @@ const dbMocks = {
     version: 1,
     data: { features: { affiliates: true } },
   }),
+  getPlatformSetting: async () => 'false', // Explicit Off fixture for route authorization.
   getStaffByApiKey: vi.fn(),
   getActiveImpersonation: vi.fn(async () => null),
   recoverStalledBroadcasts: vi.fn(),
   recoverStuckDeliveries: vi.fn(),
-  // offer route deps
+
   createAffiliateOffer: vi.fn(),
   updateAffiliateOffer: vi.fn(),
   listAffiliateOffers: vi.fn(),
@@ -36,7 +30,7 @@ const worker = (await import('../index.js')).default;
 
 const API_KEY = 'test-owner-key';
 const env = {
-  DB: {} as D1Database,
+  DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } as unknown as D1Database,
   LINE_LOGIN_CHANNEL_ID: '2000000000',
   API_KEY,
   WORKER_URL: 'https://worker.example.com',

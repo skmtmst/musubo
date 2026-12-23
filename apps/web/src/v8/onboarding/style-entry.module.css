@@ -1,0 +1,53 @@
+/* 設定 › アカウントのスタイルの行。 */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--polish-space-field);
+  padding: var(--polish-space-card);
+  border-radius: var(--polish-radius-card);
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+
+.text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 var(--tpl-sa-search-w);
+  flex-direction: column;
+}
+
+.title {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+}
+
+/* 見出しの行の短い入口。「使い方：」は灰色の小さな字、スタイル名は濃い字、操作は緑の文字。 */
+.inline {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: var(--space-8);
+  white-space: nowrap;
+}
+
+.inlineState {
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.inlineLabel {
+  color: var(--color-ink-secondary);
+  font-weight: var(--font-weight-ui);
+}

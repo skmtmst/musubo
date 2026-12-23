@@ -1,4 +1,11 @@
-// N-327 (#663): 公開済み運用者通知ルールの自動実行と回復。
+import { jstCalendar as japanCalendar } from '@line-crm/shared';
+import { jstDateOffset as japanDateOffset } from '@line-crm/shared';
+export type { OperatorRuleConditions } from './operator-rule-types.js';
+import type { OperatorRuleConditions } from './operator-rule-types.js';
+import {deliverOperatorPush} from './operator-push.js';
+import { ensureOperatorInstance } from './operator-notification-instance.js';
+import { accountOpeningHours, openingDay } from './account-opening-hours.js';
+//  公開済み運用者通知ルールの自動実行と回復。
 //
 // 業務イベント → dispatchOperatorEvent → 公開ルールだけ発火 → 台帳へ先に積む
 // (durable) → 送る。Worker中断・cron再実行・再送は冪等キーで重複を作らない。
@@ -8,9 +15,11 @@
 import { LineClient } from '@line-crm/line-sdk';
 import {
   getActiveNotificationRulesByEvent,
+  operatorRuleRecipientIds,
+  eligibleTeamStaffIds,
   type NotificationRuleRow,
 } from '@line-crm/db';
-import { renderMailHtml } from './mail-html.js';
+
 import { sendOperationEmail } from './operation-notifications.js';
 import { isKnownOperatorEventType } from './operator-notification-registry.js';
 import {
@@ -19,7 +28,7 @@ import {
   EXTERNAL_DELIVERY_MAX_ATTEMPTS,
 } from './external-delivery-retry.js';
 
-const OPERATOR_NOTIFICATION_CHANNELS = new Set(['dashboard', 'email', 'line']);
+const OPERATOR_NOTIFICATION_CHANNELS = new Set(['dashboard', 'email', 'line','push']);
 
 /** 共通基盤 §6-2の値をそのまま公開し、独自の回数を持たない。 */
 export const OPERATOR_DELIVERY_MAX_ATTEMPTS = EXTERNAL_DELIVERY_MAX_ATTEMPTS;
@@ -75,15 +84,6 @@ export type OperatorRecipient = {
   notification_preferences: string;
 };
 
-export type OperatorRuleConditions = {
-  importance?: string;
-  recipientIds?: string[];
-  recipientLabel?: string;
-  message?: string;
-  actionUrl?: string;
-  dedupeMinutes?: number;
-};
-
 export type OperatorDispatchPerRule = {
   ruleId: string;
   ruleVersion: number;
@@ -127,6 +127,20 @@ function ruleVersion(rule: NotificationRuleRow): number {
   return Number.isInteger(version) && version > 0 ? version : 1;
 }
 
+import { canAssignChatTo } from './chat-assignees.js';
+
+async function assignedReplyChat(db: D1Database, accountId: string, sourceEventId: string) {
+  return db.prepare(`SELECT c.assignee_staff_id, c.operator_id FROM messages_log m
+    JOIN chats c ON c.friend_id = m.friend_id JOIN friends f ON f.id = c.friend_id
+    WHERE m.id = ? AND m.line_account_id = ? AND f.line_account_id = ?`)
+    .bind(sourceEventId, accountId, accountId).first<{assignee_staff_id:string|null;operator_id:string|null}>();
+}
+
+async function assignedReplyRecipient(db: D1Database, accountId: string, sourceEventId: string): Promise<string | null> {
+  const id = (await assignedReplyChat(db, accountId, sourceEventId))?.assignee_staff_id;
+  return id && await canAssignChatTo(db, id, accountId) ? id : null;
+}
+
 export async function operatorRecipients(
   db: D1Database,
   lineAccountId: string,
@@ -139,10 +153,11 @@ export async function operatorRecipients(
       JOIN line_accounts la ON la.id = ?
      WHERE sm.is_active = 1
        AND COALESCE(sm.tenant_id, 'default') = COALESCE(la.tenant_id, 'default')
-       AND (COALESCE(sm.account_scope, 'all') = 'all' OR sm.assigned_line_account_id = ?)
+       AND (COALESCE(sm.account_scope, 'all') = 'all' OR sm.assigned_line_account_id = ?
+         OR EXISTS (SELECT 1 FROM staff_account_scopes sas WHERE sas.staff_id = sm.id AND sas.line_account_id = la.id))
      ORDER BY sm.name, sm.id
   `).bind(lineAccountId, lineAccountId).all<OperatorRecipient>();
-  const requested = recipientIds?.length ? new Set(recipientIds) : null;
+  const requested = recipientIds !== undefined ? new Set(recipientIds) : null;
   return (result.results ?? []).filter((recipient) => !requested || requested.has(recipient.id));
 }
 
@@ -178,78 +193,6 @@ function operatorMessage(
   const conditions = ruleConditions(rule);
   return override?.trim() || conditions.message?.trim()
     || `【運用者へのお知らせ】${rule.name}\n管理画面で内容を確認してください。`;
-}
-
-async function ensureOperatorInstance(
-  db: D1Database,
-  input: {
-    lineAccountId: string;
-    ruleId: string;
-    ruleVersion: number;
-    ruleName: string;
-    message: string;
-    sourceEventType: string;
-    sourceEventId: string;
-    dedupeMinutes: number;
-    conditions: OperatorRuleConditions;
-    channels: string[];
-  },
-): Promise<string> {
-  const instanceId = crypto.randomUUID();
-  const now = new Date().toISOString();
-  const windowMs = Math.max(0, input.dedupeMinutes) * 60_000;
-  const dedupeKey = windowMs > 0
-    ? `${input.ruleId}:${input.sourceEventType}:${Math.floor(Date.now() / windowMs)}`
-    : `${input.ruleId}:${input.sourceEventId}`;
-  const metadata = JSON.stringify({
-    ruleVersion: input.ruleVersion,
-    ruleName: input.ruleName,
-    message: input.message,
-    conditions: input.conditions,
-    channels: input.channels,
-  });
-  try {
-    await db.prepare(`
-      INSERT INTO notification_instances
-        (id, line_account_id, audience_type, definition_id, definition_version_id,
-         source_event_type, source_event_id, source_metadata_json,
-         dedupe_key, status, created_at, updated_at)
-      VALUES (?, ?, 'operator', ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-    `).bind(
-      instanceId, input.lineAccountId, input.ruleId, String(input.ruleVersion),
-      input.sourceEventType, input.sourceEventId, metadata, dedupeKey, now, now,
-    ).run();
-    return instanceId;
-  } catch (error) {
-    if (error instanceof Error && /UNIQUE/i.test(error.message)) {
-      const existing = await db.prepare(`
-        SELECT id, source_event_id FROM notification_instances
-         WHERE line_account_id = ?
-           AND audience_type = 'operator'
-           AND definition_id = ?
-           AND ((source_event_type = ? AND source_event_id = ?) OR dedupe_key = ?)
-         ORDER BY CASE WHEN source_event_type = ? AND source_event_id = ? THEN 0 ELSE 1 END
-         LIMIT 1
-      `).bind(
-        input.lineAccountId, input.ruleId,
-        input.sourceEventType, input.sourceEventId, dedupeKey,
-        input.sourceEventType, input.sourceEventId,
-      ).first<{ id: string; source_event_id: string }>();
-      if (existing) {
-        if (existing.source_event_id !== input.sourceEventId) {
-          await db.prepare(`
-            UPDATE notification_instances
-               SET occurrence_count = occurrence_count + 1,
-                   grouped_count = grouped_count + 1,
-                   updated_at = ?
-             WHERE id = ? AND line_account_id = ?
-          `).bind(now, existing.id, input.lineAccountId).run();
-        }
-        return existing.id;
-      }
-    }
-    throw error;
-  }
 }
 
 async function claimOperatorDelivery(
@@ -528,11 +471,6 @@ async function sendEmailDelivery(
       to: input.to,
       subject: input.subject,
       body: input.text,
-      // 見出しは件名から【musubo】を外したもの。本文の正本は text のまま。
-      html: renderMailHtml({
-        heading: input.subject.replace(/^【[^】]*】/, '').trim() || input.subject,
-        paragraphs: [input.text],
-      }),
     });
     return finishOperatorDelivery(db, {
       id: input.deliveryId,
@@ -617,6 +555,43 @@ export async function dispatchOperatorEvent(
   return results;
 }
 
+export async function operatorRuleDeferredUntil(db: D1Database, accountId: string, conditions: OperatorRuleConditions, instanceId: string, now = new Date()): Promise<string|null> {
+  const instance = await db.prepare('SELECT created_at,occurrence_count FROM notification_instances WHERE id=? AND line_account_id=?').bind(instanceId,accountId).first<{created_at:string;occurrence_count:number}>();
+  const count = conditions.threshold === 'ten' ? 10 : conditions.threshold === 'three' ? 3 : 1;
+  if (Number(instance?.occurrence_count ?? 0) < count) return new Date(now.getTime()+60_000).toISOString();
+  if (conditions.schedule === 'morning_digest') {
+    const setting = await db.prepare("SELECT value FROM account_settings WHERE line_account_id=? AND key='notifications.digest_time'").bind(accountId).first<{value:string}>();
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(setting?.value ?? '') ? setting!.value : '09:00';
+    const day = japanDateOffset(1, new Date(instance!.created_at));
+    const due = new Date(`${day}T${time}:00+09:00`);
+    if (due > now) return due.toISOString();
+  }
+  if (conditions.schedule === 'business_hours') {
+    const setting = await db.prepare('SELECT timezone FROM booking_settings WHERE line_account_id=?').bind(accountId).first<{timezone:string}>();
+    let weekday:number,time:string,date:string;
+    try {
+      const parts=new Intl.DateTimeFormat('en-US',{timeZone:setting?.timezone??'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
+      const part=(kind:string)=>parts.find(value=>value.type===kind)?.value??'';
+      weekday=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(part('weekday'));
+      time=`${part('hour')}:${part('minute')}`;
+      date=`${part('year')}-${part('month')}-${part('day')}`;
+    } catch {return new Date(now.getTime()+60_000).toISOString();}
+    const source = await accountOpeningHours(db, accountId);
+    const google = openingDay(source, date!);
+    const open = google !== null ? google.some(period => period.start <= time && time < period.end) : await db.prepare(`SELECT 1 FROM booking_business_hours h JOIN booking_settings s ON s.id=h.booking_settings_id
+      WHERE s.line_account_id=? AND s.business_hours_configured=1 AND h.weekday=? AND h.start_time<=? AND h.end_time>?`).bind(accountId,weekday,time,time).first();
+    if (!open) return new Date(now.getTime()+60_000).toISOString();
+  }
+  return null;
+}
+
+async function operatorIsOnShift(db: D1Database, accountId: string, recipientId: string, now=new Date()): Promise<boolean> {
+  const local=japanCalendar(now).toISOString();
+  return Boolean(await db.prepare(`SELECT 1 FROM staff_shifts sh JOIN staff s ON s.id=sh.staff_id
+    WHERE s.staff_member_id=? AND s.line_account_id=? AND s.is_active=1 AND s.deleted_at IS NULL
+      AND sh.work_date=? AND sh.start_time<=? AND sh.end_time>?`).bind(recipientId,accountId,local.slice(0,10),local.slice(11,16),local.slice(11,16)).first());
+}
+
 export async function dispatchOperatorRule(
   db: D1Database,
   env: Parameters<typeof sendOperationEmail>[0],
@@ -630,7 +605,7 @@ export async function dispatchOperatorRule(
     recipientIds?: string[];
   },
 ): Promise<OperatorDispatchPerRule> {
-  const channels = ruleChannels(rule);
+  const channels = ruleChannels(rule);if(channels.includes('push')&&!channels.includes('dashboard'))channels.push('dashboard');
   const conditions = ruleConditions(rule);
   const version = ruleVersion(rule);
   const text = operatorMessage(rule, input.message);
@@ -646,9 +621,19 @@ export async function dispatchOperatorRule(
     conditions,
     channels,
   });
-  const recipients = await operatorRecipients(
-    db, input.lineAccountId, input.recipientIds ?? conditions.recipientIds,
-  );
+  const configuredRecipients = input.recipientIds ?? await operatorRuleRecipientIds(db, input.lineAccountId, conditions);
+  let recipients = await operatorRecipients(db, input.lineAccountId, configuredRecipients);
+  let assignedRecipient: string | null = null;
+  if (rule.event_type === 'inbox_assigned_reply' && input.executionMode !== 'test') {
+    const chat = await assignedReplyChat(db, input.lineAccountId, input.sourceEventId);
+    assignedRecipient = chat?.assignee_staff_id && await canAssignChatTo(db, chat.assignee_staff_id, input.lineAccountId)
+      ? chat.assignee_staff_id : null;
+    const legacy = Boolean(chat && !chat.assignee_staff_id && chat.operator_id);
+    if (!chat) recipients = [];
+    else if (configuredRecipients === undefined && !legacy) recipients = recipients.filter(recipient => recipient.id === assignedRecipient);
+    const allowed = await Promise.all(recipients.map(recipient => canAssignChatTo(db, recipient.id, input.lineAccountId)));
+    recipients = recipients.filter((_, index) => allowed[index]);
+  }
   const token = channels.includes('line') ? await accountToken(db, input.lineAccountId) : null;
   let accepted = 0;
   let excluded = 0;
@@ -656,9 +641,20 @@ export async function dispatchOperatorRule(
   let pending = 0;
   let duplicate = 0;
 
+  const deferUntil = input.executionMode === 'test' ? null : await operatorRuleDeferredUntil(db,input.lineAccountId,conditions,instanceId);
   for (const recipient of recipients) {
     const preview = recipientPreview(recipient, channels);
     for (const requestedChannel of channels) {
+      if (rule.event_type === 'inbox_assigned_reply' && input.executionMode !== 'test'
+        && requestedChannel === 'push' && recipient.id !== assignedRecipient) continue;
+      if(requestedChannel==='push'){
+        const message=await db.prepare('SELECT c.id,c.operator_id FROM messages_log m JOIN chats c ON c.friend_id=m.friend_id WHERE m.id=? AND m.line_account_id=?').bind(input.sourceEventId,input.lineAccountId).first<{id:string;operator_id:string|null}>();
+        if(message&&['inbox_new_inquiry','inbox_assigned_reply'].includes(rule.event_type)){
+          const result=await deliverOperatorPush(db,env,{staffId:recipient.id,account:input.lineAccountId,kind:rule.event_type==='inbox_new_inquiry'?'new_inquiry':'assigned_reply',refId:input.sourceEventId,chatId:message.id});accepted+=result.sent;failed+=result.failed;
+        }
+        continue;
+      }
+
       const channel = requestedChannel === 'dashboard' ? 'in_app' : requestedChannel as 'line' | 'email';
       const claimed = await claimOperatorDelivery(db, {
         lineAccountId: input.lineAccountId,
@@ -672,6 +668,14 @@ export async function dispatchOperatorRule(
       if (!claimed) {
         duplicate += 1;
         continue;
+      }
+      if (deferUntil) {
+        await db.prepare("UPDATE notification_deliveries SET status='retry_wait',retryable=1,error_code='schedule_wait',error_message_safe='通知条件を満たすまで待っています',next_retry_at=? WHERE id=?").bind(deferUntil,claimed.id).run();
+        pending++; continue;
+      }
+      if (input.executionMode !== 'test' && conditions.onlyAvailable && !await operatorIsOnShift(db,input.lineAccountId,recipient.id)) {
+        await finishOperatorDelivery(db,{id:claimed.id,lineAccountId:input.lineAccountId,retryKey:claimed.retryKey,finish:{kind:'excluded',errorCode:'staff_off_shift',errorMessage:'勤務時間外です'}});
+        excluded++; continue;
       }
       if (channel === 'in_app') {
         /*
@@ -716,7 +720,7 @@ export async function dispatchOperatorRule(
           retryKey: claimed.retryKey,
           to: recipient.email,
           canUseEmail: preview.channels.email,
-          subject: `【musubo】運用者へのお知らせ：${rule.name}`,
+          subject: `【運用者へのお知らせ】${rule.name}`,
           text,
         });
       if (outcome === 'accepted') accepted += 1;
@@ -834,10 +838,20 @@ export async function sweepOperatorNotifications(
     `).bind(row.line_account_id).first<{ tenant_id: string | null }>();
     const sameTenant = Boolean(recipient && account
       && (recipient.tenant_id ?? 'default') === (account.tenant_id ?? 'default'));
-    const inScope = Boolean(recipient
-      && ((recipient.account_scope ?? 'all') === 'all'
-        || recipient.assigned_line_account_id === row.line_account_id));
-    if (!recipient || recipient.is_active !== 1 || !sameTenant || !inScope) {
+    const inScope = (await eligibleTeamStaffIds(db, row.line_account_id, [row.recipient_id])).length === 1;
+    const teamConditions = metadata.conditions as OperatorRuleConditions | undefined;
+    const inTeam = row.execution_mode === 'test' || !teamConditions?.teamId
+      || (await operatorRuleRecipientIds(db, row.line_account_id, teamConditions))?.includes(row.recipient_id);
+    let assigned = true;
+    if (instance.source_event_type === 'inbox_assigned_reply' && row.execution_mode !== 'test') {
+      const chat = await assignedReplyChat(db, row.line_account_id, instance.source_event_id);
+      const legacy = Boolean(chat && !chat.assignee_staff_id && chat.operator_id);
+      const specified = Boolean(teamConditions?.teamId) || Array.isArray(teamConditions?.recipientIds);
+      const mustMatch = !specified && !legacy;
+      assigned = Boolean(chat) && await canAssignChatTo(db, row.recipient_id, row.line_account_id)
+        && (!mustMatch || await assignedReplyRecipient(db, row.line_account_id, instance.source_event_id) === row.recipient_id);
+    }
+    if (!recipient || recipient.is_active !== 1 || !sameTenant || !inScope || !inTeam || !assigned) {
       await finishOperatorDelivery(db, {
         id: row.id,
         lineAccountId: row.line_account_id,
@@ -852,6 +866,16 @@ export async function sweepOperatorNotifications(
         typeof value === 'string' && OPERATOR_NOTIFICATION_CHANNELS.has(value)
       ))
       : [];
+    const conditions = metadata.conditions as OperatorRuleConditions ?? {};
+    const deferUntil = await operatorRuleDeferredUntil(db,row.line_account_id,conditions,row.instance_id,now);
+    if (deferUntil) {
+      await db.prepare("UPDATE notification_deliveries SET status='retry_wait',retryable=1,error_code='schedule_wait',error_message_safe='通知条件を満たすまで待っています',next_retry_at=? WHERE id=? AND updated_at=?").bind(deferUntil,row.id,leaseToken).run();
+      result.pending++; continue;
+    }
+    if (conditions.onlyAvailable && !await operatorIsOnShift(db,row.line_account_id,row.recipient_id,now)) {
+      await finishOperatorDelivery(db,{id:row.id,lineAccountId:row.line_account_id,retryKey:row.idempotency_key,finish:{kind:'excluded',errorCode:'staff_off_shift',errorMessage:'勤務時間外です'}});
+      result.excluded++; continue;
+    }
     const preview = recipientPreview(recipient, channels);
     const ruleConditionsSnapshot = metadata.conditions
       && typeof metadata.conditions === 'object'
@@ -892,7 +916,7 @@ export async function sweepOperatorNotifications(
           retryKey: row.idempotency_key,
           to: recipient.email,
           canUseEmail: preview.channels.email,
-          subject: `【musubo】運用者へのお知らせ：${ruleName}`,
+          subject: `【運用者へのお知らせ】${ruleName}`,
           text,
         })
         : await finishOperatorDelivery(db, {

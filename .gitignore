@@ -37,11 +37,6 @@ apps/worker/dist/
 apps/web/src/generated/release-log.json
 apps/web/src/generated/release-log-summary.json
 
-# DBの完成形。schema.sqlとmigrationsからビルド・テスト前に毎回生成する。
-# PRには正本のschema/migrationだけを載せ、巨大な生成差分を載せない。
-packages/db/bootstrap.sql
-packages/db/bootstrap-meta.json
-
 # 画像比較の差分と結果。基準画像だけを版に残す。
 test-results/
 playwright-report/
@@ -49,6 +44,11 @@ playwright-report/
 # data/ の SQL は同名の .json から scripts/build-*-knowledge-sql.mjs で生成する。
 # CI・配備では使わず、手動投入用の出力なので版に載せない。
 data/nen-knowledge-*.sql
+
+# 日本郵便の取り込み生成物（zip・生CSV・取込SQL）。由来・SHA・件数の
+# manifest.json だけ版に残し、大きく作り直せるものは載せない。
+data/postal/*
+!data/postal/manifest.json
 
 # 画面確認の絵。
 #
@@ -71,3 +71,27 @@ docs/design-reference/**/*.png
 # 手元で `capture.spec.mjs` を回すときは、その場で作り直す。
 scripts/visual-qa/capture.spec.mjs-snapshots/
 apps/liff/scripts/qa-shots-out/
+# V8 の見本の写し。`sync-v8-design-refs.mjs` で作り直せるので版に入れない。
+scripts/visual-qa/v8-design-refs/
+# V8 見本比較の出力。`v8-parity.mjs` で作り直せるので版に入れない。
+scripts/visual-qa/v8-parity-out/
+# Playwright のブラウザ置き場（砂場では ~/Library に書けないための作業場所）。
+.playwright-browsers/
+# 担当レーンの撮影対応表の写しと計測前の点。正本から再生成する。
+.measure/
+
+# bnr G-6 のローカル比較画像・測定用の対応表。
+.g6-qa/
+
+# fdist G-7 のローカル撮影・比較結果。
+.g7-qa/
+scripts/visual-qa/design-archive/
+
+# オーナー指定の比較画像・実測値（手元で作り直す撮影結果）。
+review/DESIGN-AUDIT-1023/
+
+# Pythonの構文・ワークフロー検査で生成されるローカルキャッシュ。
+__pycache__/
+
+# 実LIFFのソースからWebのビルド前に作る、隔離した予約の見本。
+apps/web/public/customer-booking-preview/

@@ -1,3 +1,4 @@
+import { seedCleanPhotoScans } from '../test-utils/photo-scans.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type Database from 'better-sqlite3';
@@ -5,7 +6,7 @@ import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqli
 import { nenMembers } from './nen-members.js';
 
 /*
- * PHOTO-06 (#1079): 止まったポイント手続きの復旧口（point-retry /
+ * 止まったポイント手続きの復旧口（point-retry /
  * point-reconcile）と、詳細応答の派生状態を実DBで確かめる。
  */
 
@@ -14,7 +15,7 @@ const OLD = '2026-08-10T00:00:00.000+09:00';
 const SECRET = 's'.repeat(40);
 
 type TestEnv = {
-  Bindings: { DB: D1Database; NEN_EC_BASE_URL?: string; ECCUBE_WEBHOOK_SECRET?: string };
+  Bindings: { DB: D1Database; NEN_EC_BASE_URL?: string; ECCUBE_WEBHOOK_SECRET?: string; NEN_PHOTO_PUBLIC_PIPELINE_ENABLED?: string };
   Variables: { staff: Record<string, unknown> };
 };
 
@@ -56,6 +57,7 @@ function insertPhoto(
        ON CONFLICT(friend_id) DO UPDATE SET customer_id = excluded.customer_id`,
     ).run(input.friendId ?? 'friend-a', input.customerId, NOW);
   }
+  seedCleanPhotoScans(raw);
 }
 
 function insertReward(
@@ -81,6 +83,7 @@ function app(db: D1Database, options: { ec?: boolean; staff?: Record<string, unk
     c.set('staff', options.staff ?? { id: 'owner-1', name: '管理者', role: 'owner', readOnly: false });
     c.env = {
       DB: db,
+      NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true',
       ...(options.ec ? { NEN_EC_BASE_URL: 'https://ec.example', ECCUBE_WEBHOOK_SECRET: SECRET } : {}),
     };
     await next();

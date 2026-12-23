@@ -1,0 +1,635 @@
+/*
+ * ★V8 予約枠・在庫（Pencil Y8SjT2・競合 ・媒体を閉じる知らせ ・予約経路の連携 hQQlt）。
+ * 寸法は板の書き出しから読み、globals.css の --tpl-rs-* に置いた値だけを使う。
+ */
+
+.stockBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rs-body-gap);
+  margin-top: var(--tpl-rs-tabs-body-top);
+  min-width: 0;
+}
+
+.tabs {
+  min-width: 0;
+}
+
+/* 休業日・貸切：検証環境の帯が無いので、店のタブの下にタブを置く（切り替えの文字の高さにそろえる） */
+.tabsClosures {
+  margin-top: var(--tpl-e10-tabs-top);
+}
+
+/* 左（配分・在庫・営業時間）と右（その時間帯の卓 320） */
+.columns {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tpl-rs-body-gap);
+  min-width: 0;
+}
+
+.mainColumn {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--tpl-rs-body-gap);
+  min-width: 0;
+}
+
+.sideColumn {
+  display: flex;
+  flex: 0 0 var(--tpl-rs-inv-side-w);
+  flex-direction: column;
+  gap: var(--tpl-rs-body-gap);
+  width: var(--tpl-rs-inv-side-w);
+}
+
+.sectionHeadRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tpl-rs-panel-head-gap);
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: var(--tpl-rs-lh-14);
+}
+
+/* 1つの時間帯の総数 */
+.totalLine {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rs-panel-head-gap);
+  padding: var(--tpl-rs-inv-total-pad);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+}
+
+.totalIcon {
+  flex: 0 0 auto;
+  color: var(--color-accent-deep);
+}
+
+.totalText {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--tpl-rs-panel-head-text-gap);
+  min-width: 0;
+}
+
+.totalValue {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: var(--tpl-rs-lh-14);
+}
+
+.totalSub {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-rs-lh-11);
+}
+
+.allocGrid {
+  display: flex;
+  gap: var(--tpl-rs-panel-head-gap);
+}
+
+.allocField {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--tpl-rs-field-gap);
+  min-width: 0;
+}
+
+.allocLabel {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  line-height: var(--tpl-rs-lh-11);
+}
+
+.remainder {
+  padding: var(--tpl-rs-inv-remainder-pad);
+  border-radius: var(--radius-segment);
+  background: var(--color-surface-pearl);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: var(--tpl-rs-lh-12);
+}
+
+.note {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-rs-lh-11);
+}
+
+.noteInvalid {
+  color: var(--color-danger);
+  font-size: var(--text-micro);
+  font-weight: 600;
+}
+
+.stateBox {
+  padding: var(--tpl-rs-state-pad);
+}
+
+/* 表の密度は共通 DataTable、画面は列幅と内容だけを持つ。 */
+.colTime { width: var(--tpl-rs-inv-col-time); }
+.colUse { width: var(--tpl-rs-inv-col-use); }
+.colTables { width: auto; }
+.colSeats { width: var(--tpl-rs-inv-col-seats); }
+.colFree { width: var(--tpl-rs-inv-col-free); }
+.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; }
+
+.allocationCardHead,
+.allocationSummaryActions {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-12);
+}
+
+.allocationTotal {
+  flex: none;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+}
+
+.allocationSummary,
+.allocationFields {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  min-width: 0;
+}
+
+.allocationSummary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.allocationFields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.allocationMetric {
+  padding: var(--space-8);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  font-size: var(--text-caption);
+}
+
+.allocationMetric dt { color: var(--color-ink-secondary); }
+.allocationMetric dd {
+  margin: var(--space-4) 0 0;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.allocationDialogBody {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.allocationTableActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.colAllocation {
+  width: 12%;
+}
+
+/* LINE の列は席の右に札が入るぶん広い。 */
+.colLine {
+  width: 17%;
+}
+
+/* 読み上げ用の文字を、表の本文の中に置く。 */
+.allocationCell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.allocationSeats {
+  min-inline-size: calc(var(--space-32) + var(--space-8));
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .allocationSummary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .allocationSummaryActions { justify-content: flex-end; }
+  .allocationSummaryActions p { display: none; }
+  .sectionHeadRow { flex-wrap: wrap; }
+  .colUse,
+  .colSeats,
+  .colTables { display: none; }
+  .colAllocation,
+  .colLine { width: auto; }
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.bold {
+  font-weight: 700;
+}
+
+.useBar {
+  display: block;
+  width: var(--tpl-rs-inv-col-use-bar);
+  height: var(--tpl-rs-inv-bar-h);
+}
+
+.useTrack {
+  fill: var(--color-surface-pearl);
+}
+
+.useFill {
+  fill: var(--color-accent-deep); /* 使っている量の棒は画面の緑（LINE の緑ではない） */
+}
+
+.useFillBusy {
+  fill: var(--color-warning);
+}
+
+.freeLow {
+  color: var(--color-danger);
+}
+
+/* 行を押したとき：その時間帯の配分だけ直す */
+
+.slotGrid {
+  display: flex;
+  gap: var(--tpl-rs-panel-head-gap);
+}
+
+.slotField {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--tpl-rs-field-gap);
+  min-width: 0;
+}
+
+.slotLabel {
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: var(--tpl-rs-lh-14);
+}
+
+.slotActions {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rs-table-row-gap);
+}
+
+.slotBase {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-rs-lh-12);
+}
+
+/* 営業時間：曜日の行（上下10・下に線） */
+.hoursError {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.dayRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tpl-rs-panel-head-gap);
+  padding: var(--tpl-rs-inv-day-pad);
+  box-shadow: var(--tpl-rs-line-bottom);
+}
+
+.dayHead {
+  display: flex;
+  flex: 0 0 var(--tpl-rs-inv-day-head-w);
+  align-items: center;
+  gap: var(--tpl-rs-table-row-gap);
+}
+
+.dayName {
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: var(--tpl-rs-lh-12);
+}
+
+.dayClosed {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-rs-lh-12);
+}
+
+.dayPeriods {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--tpl-rs-field-gap);
+  min-width: 0;
+}
+
+.period {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rs-table-row-gap);
+}
+
+.timeInput {
+  display: block;
+  flex: 0 0 var(--tpl-rs-inv-time-w);
+  width: var(--tpl-rs-inv-time-w);
+}
+
+.timeInput :global(*) {
+  max-width: 100%;
+}
+
+.tilde {
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-rs-lh-12);
+}
+
+/* 右：その時間帯の卓（3列・高さ64） */
+.tablesGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tpl-rs-table-row-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.freeInfo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rs-stat-gap);
+  padding: var(--tpl-rs-dlg-note-pad);
+  border-radius: var(--radius-segment);
+  background: var(--color-surface-pearl);
+}
+
+.freeTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-rs-lh-12);
+}
+
+.freeSub {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-rs-lh-11);
+}
+
+.sideActions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--tpl-rs-table-row-gap);
+}
+
+/* 窓 */
+.dialogLead {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-rs-lh-12);
+}
+
+.checkList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rs-table-row-gap);
+}
+
+.diffTable {
+  width: 100%;
+}
+
+/* 予約経路の連携（hQQlt） */
+.channels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rs-body-gap);
+  min-width: 0;
+  /*
+    経路の表は表の中で横に送る。表が画面全体を横に広げないよう、この画面の外枠で切る
+    （はみ出すとスマホの表示幅ごと広がり、案内の吹き出しが画面の外へ出る。A06）。
+  */
+  max-width: 100%;
+  overflow-x: clip;
+  /* 表の中の読み上げ用の見出し（絶対配置の要素）もこの外枠で切る。 */
+  position: relative;
+}
+
+.channelCards {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tpl-rs-panel-head-gap);
+}
+
+.card { flex: 1 1 0; min-width: 0; }
+/* 今日の取り込み（絵 ：幅 300・中身の高さ） */
+.todayCard { flex: 0 0 var(--tpl-rs-inv-today-card-w); min-width: 0; }
+/* スマホ幅では取り込みアドレスと今日の取り込みを縦に並べる（A06 Card A06 v02 t7Wl9Q）。 */
+@media (max-width: 768px) {
+  .channelCards { flex-direction: column; align-items: stretch; }
+  .channelCards > .card,
+  .channelCards > .todayCard { flex: 0 0 auto; }
+}
+
+.cardText {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-rs-lh-11);
+}
+
+.addressBox {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rs-table-row-gap);
+}
+
+.addressBox > :first-child { flex: 1 1 0; min-width: 0; }
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-rs-table-row-gap);
+}
+
+.todayStats {
+  display: flex;
+  gap: var(--tpl-rs-inv-today-gap);
+}
+
+.todayStat { flex: none; width: var(--tpl-rs-inv-today-w); }
+
+.chName { width: var(--tpl-rs-inv-ch-name); }
+.chMethod { width: var(--tpl-rs-inv-ch-method); }
+.chStatus { width: var(--tpl-rs-inv-ch-status); }
+.chToday { width: var(--tpl-rs-inv-ch-today); }
+.chLast { width: var(--tpl-rs-inv-ch-last); }
+.chUnread { width: var(--tpl-rs-inv-ch-unread); }
+.chOps { width: auto; }
+
+.unreadRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rs-panel-head-gap);
+}
+
+.unreadMain {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-rs-lh-12);
+}
+
+.howTo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rs-stat-gap);
+  margin: 0;
+  padding-left: var(--tpl-rs-cell-side);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-rs-lh-12);
+}
+
+.detailList {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--tpl-rs-stat-gap) var(--tpl-rs-panel-head-gap);
+  margin: 0;
+  font-size: var(--text-caption);
+}
+
+.detailList dt {
+  color: var(--color-ink-secondary);
+}
+
+.detailList dd {
+  margin: 0;
+  color: var(--color-ink);
+}
+
+.pair {
+  display: flex;
+  gap: var(--tpl-rs-pair-gap);
+}
+
+.manualFields { display: flex; flex-direction: column; gap: var(--tpl-rs-dlg-gap); }
+
+.hoursError, .hoursErrorNoticePlacement { margin: 0; }
+
+/* Googleビジネスにつないでいる時の営業時間。本文の大きさで、月曜から並べる。 */
+.googleHoursLink { display: flex; justify-content: flex-start; }
+.googleHoursList { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-ink); font-size: var(--text-body); line-height: 1.6; }
+.tableGroup { display:flex; flex-direction:column; gap:var(--space-8); }
+.tableGroup h3 { margin:0; font-size:var(--text-caption); color:var(--color-ink-secondary); }
+
+/* 予約サイトの確認：名前・状態・操作と手順・時刻を1行に並べる。 */
+.verifyTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.verifyList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.verifyRow {
+  display: grid;
+  grid-template-columns: var(--tpl-rs-inv-verify-name) var(--tpl-rs-inv-verify-state) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-16);
+  min-height: var(--tpl-rs-inv-verify-row-h);
+  padding: var(--space-8) var(--space-4);
+}
+.verifyRow + .verifyRow { border-top: 1px solid var(--color-hairline); }
+.verifyName { min-width: 0; font-weight: 600; }
+.verifyState { min-width: 0; }
+.verifyAction {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.verifyPin {
+  display: inline-flex;
+  gap: var(--space-6);
+}
+.verifyDigit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-rs-inv-verify-digit);
+  height: var(--tpl-rs-inv-verify-digit);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas-sunken);
+  font-size: var(--text-heading);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.verifyHint {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--color-ink);
+  font-size: var(--text-micro);
+}
+.verifyMeta {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+/* 狭い幅は名前と状態を1段目、操作と残り時間を次の段に置く。 */
+@media (max-width: 768px) {
+  .verifyRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .verifyAction { grid-column: 1 / -1; flex-wrap: wrap; }
+  .verifyHint { flex-basis: 100%; }
+  .verifyMeta { grid-column: 1 / -1; }
+}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-type RelayMessage = { to: string; subject: string; body: string; fromName?: string };
+type RelayMessage = { to: string; subject: string; body: string; html?: string; fromName?: string };
 
 // 差出人名は引数として渡るので、引数の型まで書いておく（型検査で中身を確かめるため）。
 const sendViaXServerRelay = vi.hoisted(() =>
@@ -13,15 +13,12 @@ const sendXServerMail = vi.hoisted(() =>
 vi.mock('./support-relay.js', () => ({ sendViaXServerRelay }));
 vi.mock('./xserver-mail.js', () => ({ sendXServerMail }));
 
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { mailFromName, MUSUBO_FROM_NAME, NEN_FROM_NAME } from './mail-from-name.js';
 import { sendPlainMail } from './plain-mail.js';
 
 /**
- * 差出人の表示名（2026-09-30）。
- *
- * musubo の会員登録メールが「然-NEN- お客様窓口」から届いていたので、件名の呼び名から
- * 表示名を決めるようにした。ここが崩れると、ペットフードとSaaSの名前が入れ替わる。
+ * 共有のメール送信経路でも SaaS とペットフードの差出人名が混ざらないよう、件名に対応した表示名を確かめる。
  */
 describe('mailFromName', () => {
   it('件名が【musubo】で始まるメールは musubo から送る', () => {
@@ -30,10 +27,10 @@ describe('mailFromName', () => {
     expect(mailFromName('【musubo運用】お知らせ')).toBe(MUSUBO_FROM_NAME);
   });
 
-  it('それ以外は 然-NEN- の窓口名から送る', () => {
+  it('然-NEN- の明示的な件名だけ専用の窓口名から送る', () => {
     expect(mailFromName('【然-NEN-】ご注文ありがとうございます')).toBe(NEN_FROM_NAME);
-    expect(mailFromName('お問い合わせへの返信')).toBe(NEN_FROM_NAME);
-    expect(mailFromName('')).toBe(NEN_FROM_NAME);
+    expect(mailFromName('お問い合わせへの返信')).toBe(MUSUBO_FROM_NAME);
+    expect(mailFromName('')).toBe(MUSUBO_FROM_NAME);
   });
 
   it('表示名に改行は入らない（From ヘッダーを壊さない）', () => {
@@ -45,7 +42,7 @@ describe('mailFromName', () => {
 
 describe('sendPlainMail の差出人名', () => {
   const env = {
-    CONTACT_EMAIL: 'contact-shed@nen-petfood.com',
+    CONTACT_EMAIL: 'contact@example.com',
     XSERVER_RELAY_URL: 'https://example.test/_system/support-mail-relay.php',
     XSERVER_RELAY_SECRET: 'x'.repeat(48),
   } as unknown as Env['Bindings'];
@@ -64,17 +61,27 @@ describe('sendPlainMail の差出人名', () => {
     });
   });
 
+  it('検証環境の中継へHTMLと文字版を両方渡す', async () => {
+    await sendPlainMail(env, {
+      to: 'user@example.test', subject: '【musubo】管理画面への招待',
+      body: '文字版', html: '<p>HTML版</p>',
+    });
+    expect(sendViaXServerRelay.mock.calls[0]?.[2]).toMatchObject({
+      body: '文字版', html: '<p>HTML版</p>', fromName: MUSUBO_FROM_NAME,
+    });
+  });
+
   it('然-NEN- 側の件名は窓口名のまま', async () => {
     await sendPlainMail(env, { to: 'user@example.test', subject: '【然-NEN-】お知らせ', body: '本文' });
     expect(sendViaXServerRelay.mock.calls[0]?.[2]).toMatchObject({ fromName: NEN_FROM_NAME });
   });
 
   it('中継が無い環境では SMTP にも同じ表示名を渡す', async () => {
-    const smtpEnv = { CONTACT_EMAIL: 'contact-shed@nen-petfood.com' } as unknown as Env['Bindings'];
+    const smtpEnv = { CONTACT_EMAIL: 'contact@example.com' } as unknown as Env['Bindings'];
     await sendPlainMail(smtpEnv, { to: 'user@example.test', subject: '【musubo】メールアドレスの確認と本登録', body: '本文' });
     expect(sendViaXServerRelay).not.toHaveBeenCalled();
     expect(sendXServerMail.mock.calls[0]?.[1]).toMatchObject({
-      from: 'contact-shed@nen-petfood.com',
+      from: 'contact@example.com',
       fromName: MUSUBO_FROM_NAME,
     });
   });

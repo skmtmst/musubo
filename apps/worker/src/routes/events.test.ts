@@ -1,8 +1,8 @@
+import { runEventSlotUpdate } from '../test-utils/event-slot-update.js';
 import { describe, expect, test, beforeEach, vi } from 'vitest';
 import { Hono } from 'hono';
 
-// Mock availability so LIFF /slots route tests don't need to re-implement
-// the COUNT subquery — those are covered in event-availability.test.ts.
+// 空き枠の SQL は専用試験で守り、ここでは /slots の接続を試すため空き判定を差し替える。
 const availabilityMocks = {
   getSlotsWithRemaining: vi.fn(),
   getActiveBookingCountsBySlot: vi.fn(),
@@ -36,6 +36,7 @@ const notifierMocks = {
 vi.mock('../services/event-booking-notifier.js', () => notifierMocks);
 
 const waitlistMocks = {
+  getMyEventWaitlist: vi.fn(async () => []),
   createEventWaitlistOfferSender: vi.fn(() => vi.fn()),
   enqueueEventWaitlistPromotion: vi.fn(async () => true),
   getEventOccurrenceApplicants: vi.fn(),
@@ -137,10 +138,13 @@ function makeEventDb(state: {
   tags?: Array<{ id: string; name: string }>;
   /** キャンセル待ちの行。INSERT がここへ積まれる */
   waitlist?: Array<Record<string, unknown>>;
-  /** 予約ごとの通知予定 (event_booking_reminders)。IDEA-07 の一覧添付用。 */
+  /** 予約ごとの通知予定 (event_booking_reminders)。 の一覧添付用。 */
   reminders?: Array<Record<string, unknown>>;
 }): D1Database {
   state.slots ??= [];
+  // 本番の event_slots.version は DEFAULT 1（migration 324）。版を持たない
+  //  fixture は初版として扱い、m26g の期待版の事前確認が本番と同じになる。
+  for (const s of state.slots) s.version ??= 1;
   state.bookings ??= [];
   state.accounts ??= [];
   state.friends ??= [];
@@ -160,14 +164,14 @@ function makeEventDb(state: {
   };
   const filterAdminEvents = (sql: string, bound: unknown[]): EventRow[] => {
     const account = bound[0] as string;
-    // #625: 名前検索は LIKE ではなく instr(lower(e.name), lower(?)) > 0。
+    // 名前検索は LIKE ではなく instr(lower(e.name), lower(?)) > 0。
     // 束縛は `%q%` ではなく検索語そのものが来る。
     const query = sql.includes('instr(lower(e.name)') ? String(bound[2] ?? '') : '';
     return state.events.filter((event) => {
       if (event.deleted_at != null || !eventMatchesAccount(event, account)) return false;
       if (query && !event.name.includes(query)) return false;
       if (sql.includes('e.is_published = 1') && event.is_published !== 1) return false;
-      // R81: 公開済みを要求する問い（受付中のみ・全体集計）は、今後の有効な
+      // 公開済みを要求する問い（受付中のみ・全体集計）は、今後の有効な
       // 枠がある行だけ（本番の EXISTS と同じ決め方）。次回日時の副問い合わせ
       // にも同じ文字列があるため、公開条件と組み合わせて判定する。
       if (sql.includes('e.is_published = 1') && sql.includes('s.starts_at >= strftime')) {
@@ -211,9 +215,7 @@ function makeEventDb(state: {
             const acc = (state.accounts ?? []).find((a) => a.id === id);
             return (acc ? { channel_access_token: acc.channel_access_token ?? '' } : null) as T | null;
           }
-          // immediate booking notification: SELECT la.channel_access_token,
-          //   la.channel_access_token_encrypted, e.confirmation_message_extra
-          //   FROM line_accounts la JOIN events e ON e.id = ? WHERE la.id = ?
+          // 即時通知で使うアカウントと追加文面の取得を扱う。
           if (
             sql.startsWith('SELECT la.channel_access_token,') &&
             sql.includes('la.channel_access_token_encrypted') &&
@@ -229,9 +231,7 @@ function makeEventDb(state: {
               confirmation_message_extra: (ev as Record<string, unknown>).confirmation_message_extra ?? null,
             } as T;
           }
-          // SELECT 1 FROM friend_tags WHERE friend_id = ? AND tag_id = ?
-          // FROM friends より前に置く。詳細画面側の JOIN 版も "FROM friends" を
-          // 含むので、後ろに置くと友だちの検索として拾われてしまう。
+          // 詳細の JOIN も FROM friends を含むため、タグの判定を先に置き、友だち検索と誤認しないようにする。
           if (sql.includes('friend_tags')) {
             if (sql.includes('JOIN friends')) {
               const [lineUserId, account, tagId] = bound as [string, string, string];
@@ -267,7 +267,7 @@ function makeEventDb(state: {
             }
             return { id: f.id } as T;
           }
-          // LIFF event row for booking creation: SELECT id, name, ... FROM events WHERE ...
+
           if (sql.includes('SELECT id, name, image_url, description, venue_name')) {
             const [id, account] = bound as [string, string];
             const e = state.events.find(
@@ -278,6 +278,14 @@ function makeEventDb(state: {
               approval_deadline_hours: e.approval_deadline_hours ?? 24,
               current_published_version_id: e.current_published_version_id ?? null,
             } : null) as T | null;
+          }
+          if(sql.startsWith('SELECT capacity,classroom_capacity,online_capacity FROM event_slots')){
+            const slot=(state.slots??[]).find(row=>row.id===bound[0]);
+            return (slot?{capacity:slot.capacity,classroom_capacity:null,online_capacity:null}:null) as T|null;
+          }
+          if(sql.startsWith('SELECT COALESCE((SELECT SUM(party_size) FROM event_bookings')){
+            const count=(state.bookings??[]).filter(row=>(row as Record<string,unknown>).slot_id===bound[0]&&['requested','confirmed'].includes(row.status)).reduce((n,row)=>n+Number((row as Record<string,unknown>).party_size??1),0)+(state.waitlist??[]).filter(row=>row.slot_id===bound[3]&&['offered','accepted'].includes(String(row.status))).reduce((n,row)=>n+Number(row.party_size??1),0);
+            return {count} as T;
           }
           // SELECT capacity FROM event_slots WHERE id = ?
           if (sql.startsWith('SELECT capacity FROM event_slots')) {
@@ -293,7 +301,7 @@ function makeEventDb(state: {
             );
             return (s ?? null) as T | null;
           }
-          // notification JOIN: SELECT e.name AS event_name, e.venue_name, ... line_accounts la
+          // 通知文面が使うイベント名・会場・アカウントの JOIN を扱う。
           if (sql.includes('FROM event_bookings b') && sql.includes('channel_access_token')) {
             const [bookingId] = bound as [string];
             const b = (state.bookings ?? []).find((x) => x.id === bookingId);
@@ -314,8 +322,7 @@ function makeEventDb(state: {
               line_user_id: f.line_user_id,
             } as T;
           }
-          // booking action loader: SELECT id, line_account_id, event_id, slot_id, friend_id, status, decided_at FROM event_bookings WHERE id = ? AND event_id = ?
-          // (multi-account 対応で line_account_id 制約を削除)
+          // 操作対象の予約を ID とイベント ID で解決する。複数アカウントの予約を、代表アカウント1つだけで絞らない。
           if (sql.includes('FROM event_bookings\n        WHERE id = ? AND event_id = ?')) {
             const [id, event_id] = bound as [string, string];
             const b = (state.bookings ?? []).find(
@@ -355,7 +362,7 @@ function makeEventDb(state: {
               reminder_hours_before: e.reminder_hours_before,
             } : null) as T | null;
           }
-          // notifications/pending count: SELECT COUNT(*) AS c FROM event_bookings WHERE line_account_id = ? AND status = 'requested'
+          // 通知待ちの件数はアカウントと requested 状態で数える。
           if (sql.includes('COUNT(*) AS c') && sql.includes('FROM event_bookings') && sql.includes("status = 'requested'")) {
             const [account_id] = bound as [string];
             const c = (state.bookings ?? []).filter(
@@ -365,7 +372,7 @@ function makeEventDb(state: {
             ).length;
             return { c } as T;
           }
-          // POST の sameIdentityActive 検出 (window 関数 COUNT(*) OVER () で total を返す)
+          // POST の sameIdentityActive 検出 (window 関数 COUNT(*) OVER  で total を返す)
           if (sql.includes('FROM event_bookings b') && sql.includes('identity_key') && sql.includes('COUNT(*) OVER')) {
             const [event_id, idKey] = bound as [string, string];
             const matches = (state.bookings ?? [])
@@ -385,7 +392,7 @@ function makeEventDb(state: {
               total: matches.length,
             } as T;
           }
-          // POST post-insert verify: COUNT(*) AS c FROM event_bookings WHERE event_id = ? AND identity_key = ?
+          // INSERT 後にも、イベントと本人識別で上限を数え直す。
           if (sql.includes('FROM event_bookings') && sql.includes('COUNT(*) AS c') && sql.includes('identity_key')) {
             const [event_id, idKey] = bound as [string, string];
             const c = (state.bookings ?? []).filter(
@@ -396,10 +403,7 @@ function makeEventDb(state: {
             ).length;
             return { c } as T;
           }
-          // self-cancel JOIN: SELECT b.id, b.status, e.cancel_deadline_hours_before, s.starts_at
-          // LIFF GET event の my_existing_booking 検出:
-          // SELECT b.id, b.status, b.line_account_id, s.starts_at FROM event_bookings b
-          //   JOIN event_slots s WHERE b.event_id = ? AND b.identity_key = ?
+          // 自己取消と予約済み判定は、予約と枠を JOIN して状態・開始時刻・所属を取得する。
           if (sql.includes('FROM event_bookings b') && sql.includes('identity_key')) {
             const [event_id, idKey] = bound as [string, string];
             const b = (state.bookings ?? []).find(
@@ -417,8 +421,7 @@ function makeEventDb(state: {
               slot_starts_at: s?.starts_at ?? null,
             } as T;
           }
-          // booking detail: SELECT b.id, ... e.description AS event_description, CASE WHEN ... END AS confirmation_message_extra
-          //   FROM event_bookings b JOIN events e JOIN event_slots s WHERE b.id = ? AND b.friend_id = ? AND b.line_account_id = ?
+          // 詳細は予約・イベント・枠を JOIN し、予約 ID・本人・アカウントで絞る。
           if (sql.includes('FROM event_bookings b') && sql.includes('event_description') && sql.includes('cancel_deadline_hours_before')) {
             const [bookingId, friend_id, account_id] = bound as [string, string, string];
             const b = (state.bookings ?? []).find(
@@ -447,7 +450,7 @@ function makeEventDb(state: {
               slot_ends_at: s.ends_at,
             } as T;
           }
-          // self-cancel JOIN: SELECT b.id, b.status, e.cancel_deadline_hours_before, s.starts_at
+          // 自己取消の締切を、予約状態とイベント設定・枠時刻から解決する。
           if (sql.includes('FROM event_bookings b') && sql.includes('cancel_deadline_hours_before')) {
             const [bookingId, friend_id, account_id] = bound as [string, string, string];
             const b = (state.bookings ?? []).find(
@@ -471,7 +474,7 @@ function makeEventDb(state: {
           if (sql.startsWith('SELECT id FROM event_slots')) {
             const [id, event_id] = bound as [string, string];
             const s = (state.slots ?? []).find(
-              (x) => x.id === id && x.event_id === event_id && x.deleted_at == null,
+              (x) => x.id === id && (!sql.includes('event_id = ?') || x.event_id === event_id) && x.deleted_at == null,
             );
             return (s ? { id: s.id } : null) as T | null;
           }
@@ -550,7 +553,7 @@ function makeEventDb(state: {
               total_capacity: slots.reduce((sum, slot) => sum + (slot.capacity ?? 0), 0),
             } as T;
           }
-          // 申込一覧の総数(点検#520の中8)。使用席数の枝より前に置く。
+          // 申込一覧の総数(点検の中8)。使用席数の枝より前に置く。
           // 絞りがあるときは bound が [event_id, status?, slot_id?] の順に積まれる。
           if (sql.startsWith('SELECT COUNT(*) AS c FROM event_bookings b')) {
             const [event_id, second, third] = bound as [string, string?, string?];
@@ -577,10 +580,7 @@ function makeEventDb(state: {
               .reduce((sum, booking) => sum + Number((booking as Record<string, unknown>).party_size ?? 1), 0);
             return { c } as T;
           }
-          // Multi-account 対応の events lookup helper:
-          // single モード → line_account_id 一致、multi-account-dedup モード
-          // → account_ids JSON 配列に含まれる、のどちらか。
-          // LIFF SELECT id FROM events ... AND is_published = 1
+          // 単一アカウントは line_account_id、複数アカウントは account_ids に含まれるかでイベントの所属を判定する。
           if (sql.includes('SELECT id FROM events') && sql.includes('is_published')) {
             const [id, account, account2] = bound as [string, string, string?];
             const acct = account2 ?? account;
@@ -589,7 +589,7 @@ function makeEventDb(state: {
             );
             return (e ? { id: e.id } : null) as T | null;
           }
-          // admin SELECT id FROM events
+
           if (sql.includes('SELECT id FROM events')) {
             const [id, account, account2] = bound as [string, string, string?];
             const acct = account2 ?? account;
@@ -598,7 +598,7 @@ function makeEventDb(state: {
             );
             return (e ? { id: e.id } : null) as T | null;
           }
-          // LIFF SELECT * FROM events ... AND is_published = 1
+
           if (sql.includes('SELECT * FROM events') && sql.includes('is_published')) {
             const [id, account, account2] = bound as [string, string, string?];
             const acct = account2 ?? account;
@@ -622,7 +622,7 @@ function makeEventDb(state: {
             const e = state.events.find((x) => x.id === id);
             return (e ?? null) as T | null;
           }
-          // イベント一覧の総数(点検#520の中8)。
+          // イベント一覧の総数(点検の中8)。
           if (sql.startsWith('SELECT COUNT(*) AS c FROM events e')) {
             const c = filterAdminEvents(sql, bound).length;
             return { c } as T;
@@ -651,7 +651,7 @@ function makeEventDb(state: {
           if (sql.startsWith('SELECT * FROM line_accounts')) {
             return { results: state.accounts ?? [] } as { results: T[] };
           }
-          // R79/R80: 一覧の全体集計。今後の有効な枠だけを数える。
+          // 一覧の全体集計。今後の有効な枠だけを数える。
           // 管理一覧の問い（`FROM events e` を含む）より前に置く。
           if (sql.includes('e.id = s.event_id')) {
             const nowIso = new Date().toISOString();
@@ -673,8 +673,7 @@ function makeEventDb(state: {
             }
             return { results: rows as unknown as T[] };
           }
-          // admin events list (must come before event_slots branch since
-          // its sub-queries also reference event_slots s)
+          // 副問い合わせも event_slots を参照するため、管理一覧の判定を枠の分岐より先に置く。
           if (sql.startsWith('SELECT\n         e.*') || (sql.includes('FROM events e') && (sql.includes('e.line_account_id') || sql.includes('e.target_type')))) {
             const items = filterAdminEvents(sql, bound)
               .map((e) => {
@@ -690,7 +689,7 @@ function makeEventDb(state: {
                         .map((s) => s.starts_at)
                         .sort()[0]
                     : null;
-                // 本番と同じ決め方(点検#520の中6): 定員なしの枠が混ざれば合計なし。
+                // 本番と同じ決め方(点検の中6): 定員なしの枠が混ざれば合計なし。
                 const cap = slots.some((s) => s.capacity == null)
                   ? null
                   : slots.length > 0
@@ -718,20 +717,22 @@ function makeEventDb(state: {
               .sort((a, b) => sql.includes('e.name COLLATE NOCASE')
                 ? a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
                 : (a.next_slot_starts_at == null ? 1 : b.next_slot_starts_at == null ? -1 : a.next_slot_starts_at.localeCompare(b.next_slot_starts_at)) || a.id.localeCompare(b.id));
-            // 本番は LIMIT/OFFSET を付ける(点検#520の中8)。bound の末尾2つ。
+            // 本番は LIMIT/OFFSET を付ける(点検の中8)。bound の末尾2つ。
             const limit = typeof bound[bound.length - 2] === 'number' ? (bound[bound.length - 2] as number) : items.length;
             const offset = typeof bound[bound.length - 1] === 'number' ? (bound[bound.length - 1] as number) : 0;
             return { results: items.slice(offset, offset + limit) as unknown as T[] };
           }
-          // IDEA-07: 一覧に添える通知予定。booking_id IN (...) の行だけ返す。
+          // 一覧に添える通知予定。booking_id IN (...) の行だけ返す。
           if (sql.includes('FROM event_booking_reminders')) {
-            const ids = new Set(bound as string[]);
+            const ids = new Set(sql.includes('json_each(?)')
+              ? JSON.parse(bound[0] as string) as string[]
+              : bound as string[]);
             const rows = (state.reminders ?? [])
               .filter((r) => ids.has(String(r.booking_id)))
               .sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)));
             return { results: rows as unknown as T[] };
           }
-          // admin bookings list: SELECT b.*, s.starts_at, ..., friends.display_name FROM event_bookings b JOIN event_slots s ...
+
           if (sql.includes('FROM event_bookings b') && sql.includes('friend_display_name')) {
             const event_id = bound[0] as string;
             const filterStatus = sql.includes('b.status = ?') ? (bound[1] as string) : null;
@@ -753,12 +754,12 @@ function makeEventDb(state: {
                   friend_line_user_id: f?.line_user_id ?? null,
                 };
               });
-            // 本番は LIMIT/OFFSET を付ける(点検#520の中8)。bound の末尾2つ。
+            // 本番は LIMIT/OFFSET を付ける(点検の中8)。bound の末尾2つ。
             const limit = typeof bound[bound.length - 2] === 'number' ? (bound[bound.length - 2] as number) : items.length;
             const offset = typeof bound[bound.length - 1] === 'number' ? (bound[bound.length - 1] as number) : 0;
             return { results: items.slice(offset, offset + limit) as unknown as T[] };
           }
-          // LIFF history JOIN: FROM event_bookings b JOIN events e JOIN event_slots s
+
           if (sql.includes('FROM event_bookings b') && sql.includes('event_name')) {
             const [friend_id, account_id, nowIso] = bound as [string, string, string];
             const isUpcoming = sql.includes("status IN ('requested','confirmed')")
@@ -802,7 +803,7 @@ function makeEventDb(state: {
               );
             return { results: items as unknown as T[] };
           }
-          // admin slots list: SELECT s.*, COUNT(...) AS active_count FROM event_slots s
+
           if (sql.includes('SELECT id, event_id, starts_at, ends_at, capacity, is_active, sort_order')
             && sql.includes('FROM event_slots WHERE event_id = ?')) {
             const [event_id] = bound as [string];
@@ -834,7 +835,7 @@ function makeEventDb(state: {
               results: (state.slots ?? []).filter((slot) => ids.has(slot.id)) as unknown as T[],
             };
           }
-          // #1000: SELECT * FROM event_slots WHERE event_id = ? AND deleted_at IS NULL AND client_key IN (...)
+          // SELECT * FROM event_slots WHERE event_id = ? AND deleted_at IS NULL AND client_key IN (...)
           if (sql.startsWith('SELECT * FROM event_slots') && sql.includes('client_key IN (')) {
             const [event_id, ...keys] = bound as [string, ...string[]];
             const keySet = new Set(keys);
@@ -883,7 +884,7 @@ function makeEventDb(state: {
             return { success: true, meta: { changes: 1 } };
           }
           if (sql.startsWith('UPDATE event_bookings') && sql.includes('internal_note = COALESCE')) {
-            // reject reason append
+
             const [appended, _updated_at, id] = bound as [string, string, string];
             const b = (state.bookings ?? []).find((x) => x.id === id);
             if (!b) return { success: true, meta: { changes: 0 } };
@@ -892,7 +893,7 @@ function makeEventDb(state: {
             return { success: true, meta: { changes: 1 } };
           }
           if (sql.startsWith('UPDATE event_bookings') && sql.includes('decided_at = ?, decided_by_staff_id')) {
-            // decide
+
             const [next, decided_at, decided_by, _updated_at, id] = bound as [string, string, string | null, string, string];
             const b = (state.bookings ?? []).find((x) => x.id === id);
             if (!b) return { success: true, meta: { changes: 0 } };
@@ -902,7 +903,7 @@ function makeEventDb(state: {
             return { success: true, meta: { changes: 1 } };
           }
           if (sql.startsWith('UPDATE event_bookings') && sql.includes("status = 'cancelled'")) {
-            // admin or friend cancel
+
             const isFriend = sql.includes("cancelled_by = 'friend'");
             const [cancelled_at, _updated_at, id] = bound as [string, string, string];
             const b = (state.bookings ?? []).find((x) => x.id === id);
@@ -913,8 +914,7 @@ function makeEventDb(state: {
             return { success: true, meta: { changes: 1 } };
           }
           if (sql.startsWith('UPDATE event_bookings SET ')) {
-            // generic PUT — conditional on (id, expected status)
-            // bound = [...setValues, id, expectedStatus]
+            // 状態を同時に変更されても上書きしないよう、id と元の状態を更新条件へ含める。
             const expectedStatus = bound[bound.length - 1] as string;
             const id = bound[bound.length - 2] as string;
             const b = (state.bookings ?? []).find((x) => x.id === id);
@@ -973,33 +973,12 @@ function makeEventDb(state: {
               id, event_id, starts_at, ends_at, capacity,
               is_active, sort_order, deleted_at: null,
               client_key: client_key ?? null,
+              version: 1,
             });
             return { success: true, meta: { changes: 1 } };
           }
-          if (sql.startsWith('UPDATE event_slots SET deleted_at')) {
-            const [deleted_at, _updated, id] = bound as [string, string, string];
-            const s = (state.slots ?? []).find((x) => x.id === id);
-            if (!s) return { success: true, meta: { changes: 0 } };
-            s.deleted_at = deleted_at;
-            return { success: true, meta: { changes: 1 } };
-          }
           if (sql.startsWith('UPDATE event_slots SET ')) {
-            const id = bound[bound.length - 1] as string;
-            const s = (state.slots ?? []).find((x) => x.id === id);
-            if (!s) return { success: true, meta: { changes: 0 } };
-            const setPart = sql.substring('UPDATE event_slots SET '.length, sql.indexOf(' WHERE'));
-            const cols = setPart.split(',').map((x) => x.trim());
-            let valIdx = 0;
-            for (const col of cols) {
-              const m = /^(\w+)\s*=\s*(\?|strftime)/.exec(col);
-              if (!m) continue;
-              const colName = m[1];
-              if (m[2] === '?') {
-                (s as Record<string, unknown>)[colName] = bound[valIdx];
-                valIdx++;
-              }
-            }
-            return { success: true, meta: { changes: 1 } };
+            return runEventSlotUpdate(sql, bound, state.slots ?? [], state.bookings ?? [], state.waitlist ?? []);
           }
           if (sql.startsWith('INSERT INTO events')) {
             const [
@@ -1063,7 +1042,7 @@ function makeEventDb(state: {
             return { success: true, meta: { changes: 1 } };
           }
           if (sql.startsWith('UPDATE events SET ')) {
-            // Generic field update — parse SET ... WHERE id = ?
+
             const conditionalVersion = sql.includes('AND version = ?');
             const conditionalToken = sql.includes('AND version_write_token = ?');
             const id = bound[bound.length - (conditionalToken ? 3 : conditionalVersion ? 2 : 1)] as string;
@@ -1072,7 +1051,7 @@ function makeEventDb(state: {
             if (conditionalVersion && e.version !== bound[bound.length - 1]) {
               return { success: true, meta: { changes: 0 } };
             }
-            // Extract column list from SET clause
+
             const setPart = sql.substring('UPDATE events SET '.length, sql.indexOf(' WHERE'));
             const cols = setPart.split(',').map((s) => s.trim());
             let valIdx = 0;
@@ -1108,6 +1087,7 @@ function makeEventDb(state: {
 function setupApp(
   state: Parameters<typeof makeEventDb>[0],
   staffRole: 'owner' | 'admin' | 'staff' = 'owner',
+  inspectDb?: (db:D1Database) => void,
 ) {
   state.accounts ??= [];
   for (const account of state.accounts) {
@@ -1123,6 +1103,7 @@ function setupApp(
   }
   const app = new Hono<TestEnv>();
   const db = makeEventDb(state);
+  inspectDb?.(db);
   waitlistMocks.getEventOccurrenceUsedSeats.mockImplementation(
     async (_db: D1Database, slotId: string) => {
       const bookingSeats = (state.bookings ?? [])
@@ -1287,8 +1268,8 @@ describe('POST /api/events/admin/events', () => {
       body: JSON.stringify({ name: '' }),
     });
     expect(res.status).toBe(422);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toBe('invalid_name');
+    const body = (await res.json()) as { error: string; code: string };
+    expect(body.code).toBe('invalid_name');
   });
 
   test('422 for blank name, waitlist_enabled=2, negative sort_order (点検#520軽14)', async () => {
@@ -1316,8 +1297,8 @@ describe('POST /api/events/admin/events', () => {
       body: JSON.stringify({ name: 'X', venue_url: 'javascript:alert(1)' }),
     });
     expect(res.status).toBe(422);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toBe('invalid_venue_url');
+    const body = (await res.json()) as { error: string; code: string };
+    expect(body.code).toBe('invalid_venue_url');
   });
 
   test('422 when name >255', async () => {
@@ -1338,8 +1319,8 @@ describe('POST /api/events/admin/events', () => {
       body: JSON.stringify({ name: 'X', description: 'a'.repeat(20001) }),
     });
     expect(res.status).toBe(422);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toBe('invalid_description');
+    const body = (await res.json()) as { error: string; code: string };
+    expect(body.code).toBe('invalid_description');
   });
 
   test('422 when requires_approval is not 0/1', async () => {
@@ -1384,7 +1365,7 @@ describe('POST /api/events/admin/events', () => {
     const body = (await res.json()) as EventRow;
     expect(body.target_type).toBe('multi-account-dedup');
     expect(typeof body.account_ids === 'string' ? JSON.parse(body.account_ids) : body.account_ids).toEqual(['la1', 'la2']);
-    // sentinel: line_account_id = account_ids[0]
+    // 複数アカウントの代表値は account_ids[0] と一致させる。
     expect(body.line_account_id).toBe('la1');
   });
 
@@ -1587,7 +1568,7 @@ describe('GET /api/events/admin/events', () => {
         baseEvent({ id: 'e2', line_account_id: 'la1', name: 'Hidden meeting', is_published: 0 }),
         baseEvent({ id: 'e3', line_account_id: 'la1', name: 'Alpha meeting', is_published: 1 }),
       ],
-      // R81: 受付中のみは今後の枠がある行だけ。公開済みの行には枠を付ける。
+      // 受付中のみは今後の枠がある行だけ。公開済みの行には枠を付ける。
       slots: [
         { id: 's1', event_id: 'e1', starts_at: '2099-06-01T10:00:00Z', ends_at: '2099-06-01T12:00:00Z', capacity: 5, is_active: 1, sort_order: 0, deleted_at: null },
         { id: 's3', event_id: 'e3', starts_at: '2099-06-02T10:00:00Z', ends_at: '2099-06-02T12:00:00Z', capacity: 5, is_active: 1, sort_order: 0, deleted_at: null },
@@ -1884,7 +1865,7 @@ describe('event_slots admin', () => {
     expect(body.items.map((item) => item.starts_at)).toEqual(slots.map((slot) => slot.starts_at));
   });
 
-  // #1000 DETAIL-11: client_key で再送を吸収する。400+1の分割送信が
+  //  client_key で再送を吸収する。400+1の分割送信が
   // 後半だけ失敗しても、同じキーでの再送は成功済みの枠を増やさない。
   test('POST re-sends with the same client_key do not duplicate slots', async () => {
     const state = {
@@ -2003,8 +1984,8 @@ describe('event_slots admin', () => {
       }),
     });
     expect(res.status).toBe(422);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toBe('invalid_slot_range');
+    const body = (await res.json()) as { error: string; code: string };
+    expect(body.code).toBe('invalid_slot_range');
   });
 
   test('POST 422 when capacity invalid', async () => {
@@ -2029,7 +2010,7 @@ describe('event_slots admin', () => {
     const res = await app.request('/api/events/admin/events/e1/slots/s1?account_id=la1', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ capacity: 10, is_active: 0 }),
+      body: JSON.stringify({ capacity: 10, is_active: 0, expected_version: 1 }),
     });
     expect(res.status).toBe(200);
     expect(state.slots[0].capacity).toBe(10);
@@ -2045,7 +2026,7 @@ describe('event_slots admin', () => {
     const res = await app.request('/api/events/admin/events/e1/slots/s1?account_id=la1', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ends_at: '2099-06-01T09:00:00Z' }),
+      body: JSON.stringify({ ends_at: '2099-06-01T09:00:00Z', expected_version: 1 }),
     });
     expect(res.status).toBe(422);
   });
@@ -2063,10 +2044,10 @@ describe('event_slots admin', () => {
     const res = await app.request('/api/events/admin/events/e1/slots/s1?account_id=la1', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ capacity: 2 }),
+      body: JSON.stringify({ capacity: 2, expected_version: 1 }),
     });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string };
+    const body = (await res.json()) as { error: string; code: string };
     expect(body.error).toBe('slot_capacity_below_bookings');
     expect(state.slots[0].capacity).toBe(5);
   });
@@ -2083,7 +2064,7 @@ describe('event_slots admin', () => {
     const res = await app.request('/api/events/admin/events/e1/slots/s1?account_id=la1', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ capacity: 2 }),
+      body: JSON.stringify({ capacity: 2, expected_version: 1 }),
     });
     expect(res.status).toBe(200);
     expect(state.slots[0].capacity).toBe(2);
@@ -2114,7 +2095,7 @@ describe('event_slots admin', () => {
       method: 'DELETE',
     });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string };
+    const body = (await res.json()) as { error: string; code: string };
     expect(body.error).toBe('slot_has_bookings');
     expect(state.slots[0].deleted_at).toBeNull();
   });
@@ -2413,7 +2394,7 @@ describe('LIFF POST /api/liff/events/:id/bookings', () => {
       body: JSON.stringify({ slot_id: 's1' }),
     });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string };
+    const body = (await res.json()) as { error: string; code: string };
     expect(body.error).toBe('slot_full');
   });
 
@@ -2441,7 +2422,7 @@ describe('LIFF POST /api/liff/events/:id/bookings', () => {
       body: JSON.stringify({ slot_id: 's1' }),
     });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string };
+    const body = (await res.json()) as { error: string; code: string };
     expect(body.error).toBe('over_friend_limit');
   });
 
@@ -2657,7 +2638,7 @@ describe('LIFF GET /api/liff/events/me/:bookingId', () => {
 });
 
 describe('LIFF POST /api/liff/events/me/:bookingId/cancel', () => {
-  test('cancels confirmed booking when within deadline', async () => {
+  test('R83: 本人取消は期限内に予約を止め、自動案内の仕事を1件積む', async () => {
     const futureMs = Date.now() + 7 * 24 * 3600_000;
     const state = {
       events: [baseEvent({ id: 'e1', line_account_id: 'la1', is_published: 1, cancel_deadline_hours_before: 24 })],
@@ -2675,6 +2656,7 @@ describe('LIFF POST /api/liff/events/me/:bookingId/cancel', () => {
     expect(res.status).toBe(200);
     expect(state.bookings[0].status).toBe('cancelled');
     expect(reminderMocks.cancelPendingRemindersFor).toHaveBeenCalledWith(expect.anything(), 'b1');
+    expect(waitlistMocks.enqueueEventWaitlistPromotion).toHaveBeenCalledTimes(1);
     expect(waitlistMocks.enqueueEventWaitlistPromotion).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -2703,7 +2685,7 @@ describe('LIFF POST /api/liff/events/me/:bookingId/cancel', () => {
   });
 
   test('409 cancel_deadline_passed when too late', async () => {
-    const soonMs = Date.now() + 60_000; // 1 minute from now
+    const soonMs = Date.now() + 60_000; // 現在から1分後にする。
     const state = {
       events: [baseEvent({ id: 'e1', line_account_id: 'la1', is_published: 1, cancel_deadline_hours_before: 24 })],
       slots: [{ id: 's1', event_id: 'e1', starts_at: new Date(soonMs).toISOString(), ends_at: new Date(soonMs + 7200_000).toISOString(), capacity: null, is_active: 1, sort_order: 0, deleted_at: null }],
@@ -2720,7 +2702,7 @@ describe('LIFF POST /api/liff/events/me/:bookingId/cancel', () => {
     expect(res.status).toBe(409);
   });
 
-  test('200 retry for already-cancelled booking repairs V6 instead of 409 (N-065)', async () => {
+  test('200 retry for already-cancelled booking repairs instead of 409 (N-065)', async () => {
     const futureMs = Date.now() + 7 * 24 * 3600_000;
     const state = {
       events: [baseEvent({ id: 'e1', line_account_id: 'la1', is_published: 1, cancel_deadline_hours_before: 24 })],
@@ -2735,7 +2717,7 @@ describe('LIFF POST /api/liff/events/me/:bookingId/cancel', () => {
       method: 'POST',
       headers: { 'Authorization': 'Bearer t' },
     });
-    // N-065: V6 取消が投げた直後の再送は、業務が済みでも V6 だけ直して 200 を返す。
+    // 取消が投げた直後の再送は、業務が済みでも だけ直して 200 を返す。
     expect(res.status).toBe(200);
   });
 
@@ -2870,7 +2852,20 @@ describe('admin bookings management', () => {
         { id: 'r9', booking_id: 'bx', kind: 'day_before', scheduled_at: '2099-05-30T09:00:00Z', sent_at: null, status: 'pending' },
       ],
     };
-    const app = setupApp(state);
+    const reminderReads: unknown[][] = [];
+    const app = setupApp(state,'owner',db=>{
+      const prepare=db.prepare.bind(db);
+      db.prepare=(sql:string)=>{
+        const statement=prepare(sql);
+        if(!/FROM event_booking_reminders\b/.test(sql))return statement;
+        const bind=statement.bind.bind(statement);
+        statement.bind=(...args:unknown[])=>{
+          reminderReads.push(args.flatMap(value=>typeof value==='string'&&value.startsWith('[')?JSON.parse(value) as unknown[]:[value]));
+          return bind(...args);
+        };
+        return statement;
+      };
+    });
     const res = await app.request('/api/events/admin/events/e1/bookings?account_id=la1');
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -2879,6 +2874,8 @@ describe('admin bookings management', () => {
         reminders: Array<{ kind: string; status: string; scheduled_at: string }>;
       }>;
     };
+    expect(reminderReads).toHaveLength(1);
+    expect([...reminderReads[0]].sort()).toEqual(body.items.map(item=>item.id).sort());
     const b1 = body.items.find((item) => item.id === 'b1');
     const b2 = body.items.find((item) => item.id === 'b2');
     expect(b1?.reminders.map((reminder) => reminder.kind)).toEqual(['day_before', 'hours_before']);
@@ -2886,6 +2883,11 @@ describe('admin bookings management', () => {
     expect(b2?.reminders).toEqual([
       expect.objectContaining({ kind: 'day_before', status: 'cancelled' }),
     ]);
+    const page=await app.request('/api/events/admin/events/e1/bookings?account_id=la1&page=2&limit=1');
+    const pageBody=await page.json<{items:Array<{id:string;reminders:unknown[]}>}>();
+    expect(pageBody.items).toHaveLength(1);
+    expect(reminderReads).toHaveLength(2); // 2回のHTTPにつき各1問。行ごとの取得にしない。
+    expect(reminderReads[1]).toEqual([pageBody.items[0].id]);
   });
 
   test('GET /:id/bookings/summary returns all-status counts and capacity without list rows', async () => {
@@ -2915,7 +2917,7 @@ describe('admin bookings management', () => {
       cancelled: 1,
       waitlist: 2,
       totalCapacity: 5,
-      // IDEA-29: 席(人数)の内訳。待機中は席を消費せず、
+      // 席(人数)の内訳。待機中は席を消費せず、
       // 案内中・受諾済みだけを残席の計算へ入れる。
       requestedSeats: 2,
       confirmedSeats: 1,
@@ -2997,7 +2999,7 @@ describe('admin bookings management', () => {
       body: JSON.stringify({ action: 'confirm' }),
     });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string };
+    const body = (await res.json()) as { error: string; code: string };
     expect(body.error).toBe('already_decided');
   });
 
@@ -3019,7 +3021,7 @@ describe('admin bookings management', () => {
       body: JSON.stringify({ action: 'confirm' }),
     });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string };
+    const body = (await res.json()) as { error: string; code: string };
     expect(body.error).toBe('slot_full');
     expect(state.bookings[0].status).toBe('requested');
   });
@@ -3045,7 +3047,7 @@ describe('admin bookings management', () => {
     expect(state.bookings[0].status).toBe('confirmed');
   });
 
-  test('POST admin cancel transitions to cancelled by admin', async () => {
+  test('R83: 管理者取消は予約を止め、自動案内の仕事を1件積む', async () => {
     const state = {
       events: [baseEvent({ id: 'e1', line_account_id: 'la1' })],
       slots: [{ id: 's1', event_id: 'e1', starts_at: '2099-06-01T10:00:00Z', ends_at: '2099-06-01T12:00:00Z', capacity: null, is_active: 1, sort_order: 0, deleted_at: null }],
@@ -3061,6 +3063,7 @@ describe('admin bookings management', () => {
     expect(state.bookings[0].status).toBe('cancelled');
     expect((state.bookings[0] as Record<string, unknown>).cancelled_by).toBe('admin');
     expect(reminderMocks.cancelPendingRemindersFor).toHaveBeenCalled();
+    expect(waitlistMocks.enqueueEventWaitlistPromotion).toHaveBeenCalledTimes(1);
     expect(waitlistMocks.enqueueEventWaitlistPromotion).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ sourceKey: 'booking:b1:cancelled', occurrenceId: 's1' }),
@@ -3139,7 +3142,7 @@ describe('admin bookings management', () => {
   });
 });
 
-describe('V6 occurrence applicants / waitlist promotion routes', () => {
+describe('occurrence applicants / waitlist promotion routes', () => {
   const state = {
     events: [baseEvent({ id: 'e1', line_account_id: 'la1' })],
     accounts: [{ id: 'la1', liff_id: 'L1', is_active: 1 }],
@@ -3234,7 +3237,7 @@ describe('V6 occurrence applicants / waitlist promotion routes', () => {
     );
     expect(missingVersion.status).toBe(422);
 
-    // U: 手動の繰り上げは理由が必須。版より先に見る。
+    // 手動の繰り上げは理由が必須。版より先に見る。
     const noReason = await app.request(
       '/api/events/admin/occurrences/s1/waitlist/promote?account_id=la1',
       {
@@ -3244,7 +3247,7 @@ describe('V6 occurrence applicants / waitlist promotion routes', () => {
       },
     );
     expect(noReason.status).toBe(422);
-    await expect(noReason.json()).resolves.toEqual({ error: 'waitlist_reason_required' });
+    await expect(noReason.json()).resolves.toMatchObject({ code: 'waitlist_reason_required' , fields: expect.any(Object), error: expect.any(String) });
 
     waitlistMocks.promoteEventWaitlist.mockResolvedValueOnce({ kind: 'conflict', currentVersion: 3 });
     const conflict = await app.request(
@@ -3340,7 +3343,7 @@ describe('094 公開対象・申込締切・キャンセル待ち', () => {
     const res = await book(setupApp(state));
     expect(res.status).toBe(409);
     // 「タグが無い」ではなく「公開されていない」として返す。存在を伝えない。
-    expect((await res.json()) as { error: string }).toEqual({ error: 'event_unpublished' });
+    expect((await res.json()) as { error: string; code: string }).toEqual({ success: false, code: 'event_unpublished', error: 'event_unpublished' });
     expect(state.bookings).toHaveLength(0);
   });
 
@@ -3373,7 +3376,7 @@ describe('094 公開対象・申込締切・キャンセル待ち', () => {
     idempotencyMocks.reserveEventIdempotency.mockResolvedValue({ kind: 'inserted' });
     const res = await book(setupApp(state));
     expect(res.status).toBe(410);
-    expect((await res.json()) as { error: string }).toEqual({ error: 'entry_closed' });
+    expect((await res.json()) as { error: string; code: string }).toEqual({ success: false, code: 'entry_closed', error: 'entry_closed' });
   });
 
   test('締め切りより前なら申し込める', async () => {
@@ -3404,7 +3407,7 @@ describe('094 公開対象・申込締切・キャンセル待ち', () => {
     idempotencyMocks.reserveEventIdempotency.mockResolvedValue({ kind: 'inserted' });
     const res = await book(setupApp(state));
     expect(res.status).toBe(409);
-    expect((await res.json()) as { error: string }).toEqual({ error: 'slot_full' });
+    expect((await res.json()) as { error: string; code: string }).toEqual({ success: false, code: 'slot_full', error: 'slot_full' });
     expect(state.waitlist).toHaveLength(0);
   });
 
@@ -3466,7 +3469,7 @@ describe('094 公開対象・申込締切・キャンセル待ち', () => {
     idempotencyMocks.reserveEventIdempotency.mockResolvedValue({ kind: 'inserted' });
     const res = await book(setupApp(state));
     expect(res.status).toBe(409);
-    await expect(res.json()).resolves.toEqual({ error: 'slot_full' });
+    await expect(res.json()).resolves.toEqual({ success: false, code: 'slot_full', error: 'slot_full' });
   });
 });
 
@@ -3534,7 +3537,7 @@ describe('イベント申込のカスタム質問 (#841)', () => {
         body: JSON.stringify({ name: 'X', questions }),
       });
       expect(res.status).toBe(422);
-      expect((await res.json()) as { error: string }).toEqual({ error: 'invalid_questions' });
+      expect((await res.json()) as { error: string; code: string }).toMatchObject({ code: 'invalid_questions' , fields: expect.any(Object), error: expect.any(String) });
     }
   });
 
@@ -3574,7 +3577,7 @@ describe('イベント申込のカスタム質問 (#841)', () => {
     ]);
   });
 
-  test('必須質問への回答が無い申込は 422 missing_required_answers', async () => {
+  test('必須質問への回答が無い申込は 400 missing_required_answers と欄別理由を返す', async () => {
     const state = {
       events: [baseEvent({
         id: 'e1',
@@ -3593,8 +3596,8 @@ describe('イベント申込のカスタム質問 (#841)', () => {
     idempotencyMocks.reserveEventIdempotency.mockResolvedValue({ kind: 'inserted' });
     const app = setupApp(state);
     const res = await book(app, { slot_id: 's1', answers: { q2: ['A'] } });
-    expect(res.status).toBe(422);
-    expect((await res.json()) as { error: string }).toEqual({ error: 'missing_required_answers' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ success: false, code: 'missing_required_answers', error: '未回答の必須項目があります。入力してからもう一度お試しください。', fields: { 'answers.q1': 'この項目を入力してください。' } });
     expect(state.bookings).toHaveLength(0);
   });
 

@@ -2,7 +2,7 @@
 /**
  * 問い合わせの画像添付の裏の input（sr-only = 1px）は、見えない入力欄
  * として検出される。裏の input は出さない（hidden）。
- * 開くのは「クリックして画像を選ぶ」ボタンからのまま変えないことが約束。
+ * 開くのは「画像を添える」（MediaSlot の枠と題のボタン）から。
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -14,7 +14,7 @@ const calls = vi.hoisted(() => ({
     data: {
       kinds: [{ key: 'billing', label: '料金・契約について' }],
       accounts: [{ id: 'line-1', name: '表参道店' }],
-      sender: { tenantName: '株式会社サンプル', name: '山田 太郎', email: 'owner@example.com', planLabel: 'スタンダード' },
+      sender: { tenantName: '株式会社サンプル', name: '見本 141', email: 'owner@example.com', planLabel: 'スタンダード' },
     },
   })),
   list: vi.fn(async () => ({ success: true, data: [] })),
@@ -22,7 +22,7 @@ const calls = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({ api: { hqSupport: calls } }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined, usePageCrumbs: () => undefined, usePageChrome: () => ({}) }))
 vi.mock('@/components/tenant-access-context', () => ({ useTenantStatus: () => 'active' }))
 vi.mock('@/components/hq/notice-line-register-dialog', () => ({ default: () => <div data-line-guide /> }))
 
@@ -56,12 +56,15 @@ describe('問い合わせの添付 input は出さない（m22a）', () => {
     await settle()
     const input = host.querySelector('input[type="file"]') as HTMLInputElement | null
     if (!input) throw new Error('file input がありません')
-    expect(input.className).toMatch(/(^|\s)hidden(\s|$)/)
+    // 画像を添える所は共通の MediaSlot。裏の input は display:none の .input。
+    expect(input.className).toMatch(/hiddenInput|input/)
     expect(input.getAttribute('aria-hidden')).toBe('true')
     expect(
       [...host.querySelectorAll('button')].some((button) =>
-        (button.textContent ?? '').includes('クリックして画像を選ぶ'),
+        (button.textContent ?? '').includes('画像を選ぶ'),
       ),
     ).toBe(true)
   })
 })
+
+vi.mock('next/navigation', () => ({ usePathname: () => window.location.pathname, useSearchParams: () => new URLSearchParams(window.location.search), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))

@@ -1,3 +1,6 @@
+import { tracedFetch as fetch } from '@line-crm/shared/server';
+import { musuboChargeDateEpoch } from '@line-crm/shared';
+import { boundedHttpRequest } from '../lib/external-call/bounded-http.js';
 /**
  * Stripe の API を呼ぶ小さな道具。SDK は使わず fetch で叩く（Workers で軽く保つ）。
  *
@@ -12,11 +15,13 @@ export interface StripeEnv {
 export class StripeApiError extends Error {
   readonly status: number;
   readonly code: string | null;
-  constructor(status: number, message: string, code: string | null = null) {
+  readonly resultUnknown: boolean;
+  constructor(status: number, message: string, code: string | null = null, resultUnknown = false) {
     super(message);
     this.name = 'StripeApiError';
     this.status = status;
     this.code = code;
+    this.resultUnknown = resultUnknown;
   }
 }
 
@@ -43,16 +48,16 @@ export function encodeForm(input: Record<string, FormValue>): string {
 
 export async function stripeRequest<T>(
   env: StripeEnv,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   body?: Record<string, FormValue>,
-  options: { idempotencyKey?: string; fetchImpl?: typeof fetch } = {},
+  options: { idempotencyKey?: string; fetchImpl?: typeof fetch; signal?: AbortSignal; apiVersion?: string } = {},
 ): Promise<T> {
   if (!env.STRIPE_SECRET_KEY) throw new StripeApiError(503, 'Stripe の接続設定がまだありません', 'not_configured');
   const fetchImpl = options.fetchImpl ?? fetch;
   const headers: Record<string, string> = {
     Authorization: `Basic ${btoa(`${env.STRIPE_SECRET_KEY}:`)}`,
-    'Stripe-Version': '2024-06-20',
+    'Stripe-Version': options.apiVersion ?? '2024-06-20',
   };
   let url = `https://api.stripe.com${path}`;
   let payload: string | undefined;
@@ -63,7 +68,18 @@ export async function stripeRequest<T>(
     payload = body ? encodeForm(body) : '';
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
   }
-  const res = await fetchImpl(url, { method, headers, body: payload });
+  /*
+   * Stripe への輸送失敗（到達不能）は fetch 自体の throw になる。
+   * 包まずに投げると口側の汎用 500（内部文）へ落ちる。502 の
+   * StripeApiError に包み、口側の日本語案内（502）へ載せる。
+   * 実際の決済・送信はしない（試験は偽の応答で）。
+   */
+  let res: Response;
+  try {
+    res = await boundedHttpRequest(url, { method, headers, body: payload, signal: options.signal }, { timeoutMs: 10_000, maxResponseBytes: 1024 * 1024, fetch: fetchImpl });
+  } catch {
+    throw new StripeApiError(502, '決済サービスにつながりませんでした', 'network_unreachable', method !== 'GET');
+  }
   const text = await res.text();
   let json: unknown = null;
   try {
@@ -73,7 +89,7 @@ export async function stripeRequest<T>(
   }
   if (!res.ok) {
     const error = (json as { error?: { message?: string; code?: string } } | null)?.error;
-    throw new StripeApiError(res.status, error?.message ?? `Stripe error ${res.status}`, error?.code ?? null);
+    throw new StripeApiError(res.status, error?.message ?? `Stripe error ${res.status}`, error?.code ?? null, method !== 'GET' && (res.status === 408 || res.status >= 500));
   }
   return json as T;
 }
@@ -82,6 +98,7 @@ export interface StripeCustomer {
   id: string;
   email: string | null;
   name: string | null;
+  invoice_settings?: { default_payment_method?: string | null } | null;
 }
 
 export interface StripeCheckoutSession {
@@ -89,8 +106,18 @@ export interface StripeCheckoutSession {
   url: string | null;
   customer: string | null;
   subscription: string | null;
+  setup_intent?: string | null;
+  mode?: 'payment' | 'setup' | 'subscription';
+  status?: 'open' | 'complete' | 'expired';
   client_reference_id: string | null;
   metadata?: Record<string, string>;
+}
+
+export interface StripeSetupIntent {
+  id: string;
+  status: string;
+  customer: string | null;
+  payment_method: string | null;
 }
 
 export interface StripePortalSession {
@@ -109,10 +136,29 @@ export interface StripeSubscription {
   id: string;
   status: string;
   customer: string;
+  trial_end?: number | null;
+  latest_invoice?: string | null;
   current_period_end?: number;
+  current_period_start?: number;
+  cancel_at?: number | null;
   cancel_at_period_end?: boolean;
   metadata?: Record<string, string>;
-  items: { data: Array<{ price: { id: string }; current_period_end?: number }> };
+  items: { data: Array<{ id?: string; quantity?: number; current_period_start?: number; price: {
+    id: string; product?: string; unit_amount?: number | null; currency?: string;
+    tax_behavior?: string; recurring?: { interval: string } | null;
+  }; current_period_end?: number }> };
+}
+
+export interface StripeInvoicePreview {
+  amount_due: number;
+  currency: string;
+  lines: { has_more: boolean; data: Array<{
+    amount: number;
+    proration: boolean;
+    type: string;
+    subscription_item: string | null;
+    period: { start: number; end: number };
+  }> };
 }
 
 export interface StripeInvoice {
@@ -126,6 +172,9 @@ export interface StripeInvoice {
   created: number;
   customer: string | null;
   subscription: string | null;
+  parent?: unknown;
+  billing_reason?: string | null;
+  metadata?: Record<string, string> | null;
   charge: string | { id: string; amount_refunded: number } | null;
   period_start: number | null;
   period_end: number | null;
@@ -133,9 +182,28 @@ export interface StripeInvoice {
   hosted_invoice_url: string | null;
   invoice_pdf: string | null;
   lines?: { data: Array<{
+    id?: string;
+    amount?: number;
+    metadata?: Record<string, string> | null;
     description: string | null;
     price?: { recurring?: { interval?: string | null } | null } | null;
   }> };
+}
+
+/** Snapshot events can contain an ID or an expanded reference. */
+export function stripeExpandableId(value: unknown): string | null {
+  if (typeof value === 'string') return value || null;
+  if (value && typeof value === 'object' && 'id' in value && typeof value.id === 'string') return value.id || null;
+  return null;
+}
+
+/** The endpoint's snapshot version may differ from the version pinned for API requests. */
+export function stripeInvoiceSubscriptionId(invoice: object): string | null {
+  const parent = 'parent' in invoice
+    ? invoice.parent as { subscription_details?: { subscription?: unknown } } | null | undefined
+    : undefined;
+  const direct = 'subscription' in invoice ? stripeExpandableId(invoice.subscription) : null;
+  return direct ?? stripeExpandableId(parent?.subscription_details?.subscription);
 }
 
 export interface StripeInvoiceListOptions {
@@ -144,7 +212,195 @@ export interface StripeInvoiceListOptions {
   createdGte?: number;
 }
 
+export interface StripePaymentIntent {
+  id: string;
+  invoice: string | null;
+}
+
+export interface MusuboSubscriptionInput {
+  customerId: string;
+  tenantId: string;
+  productId: string;
+  purpose: 'core' | 'options';
+  interval: 'month' | 'year';
+  unitAmountYen: number;
+  firstChargeDateJst: string;
+  idempotencyKey: string;
+}
+
+function validMusuboSubscription(input: MusuboSubscriptionInput): void {
+  if (!/^cus_[A-Za-z0-9]+$/.test(input.customerId)
+    || !/^prod_[A-Za-z0-9]+$/.test(input.productId)
+    || !input.tenantId.trim()
+    || !['core', 'options'].includes(input.purpose)
+    || !['month', 'year'].includes(input.interval)
+    || !Number.isSafeInteger(input.unitAmountYen) || input.unitAmountYen < 0
+    || !/^\d{4}-\d{2}-\d{2}$/.test(input.firstChargeDateJst)
+    || !input.idempotencyKey || input.idempotencyKey.length > 255) {
+    throw new RangeError('Invalid musubo subscription request');
+  }
+}
+
 export const stripeApi = {
+  scheduleMusuboTermination: (env: StripeEnv, subscriptionId: string, endEpoch: number,
+    idempotencyKey: string, fetchImpl?: typeof fetch) => {
+    if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId) || !Number.isSafeInteger(endEpoch)
+      || endEpoch <= 0) throw new RangeError('Invalid musubo termination');
+    return stripeRequest<StripeSubscription>(env, 'POST',
+      `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { cancel_at: endEpoch, proration_behavior: 'none' }, { fetchImpl, idempotencyKey });
+  },
+  undoMusuboTermination: (env: StripeEnv, subscriptionId: string,
+    idempotencyKey: string, fetchImpl?: typeof fetch) => {
+    if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) throw new RangeError('Invalid musubo termination');
+    return stripeRequest<StripeSubscription>(env, 'POST',
+      `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { cancel_at: '', cancel_at_period_end: false, proration_behavior: 'none' },
+      { fetchImpl, idempotencyKey });
+  },
+  cancelMusuboSubscription: (env: StripeEnv, subscriptionId: string,
+    idempotencyKey: string, fetchImpl?: typeof fetch) => {
+    if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) throw new RangeError('Invalid musubo termination');
+    return stripeRequest<StripeSubscription>(env, 'DELETE',
+      `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { invoice_now: false, prorate: false }, { fetchImpl, idempotencyKey });
+  },
+  updateMusuboRecurringAmount: (env: StripeEnv, input: {
+    subscriptionId: string; itemId: string; productId: string;
+    interval: 'month' | 'year'; amountYen: number; idempotencyKey: string;
+  }, fetchImpl?: typeof fetch) => {
+    if (!/^sub_[A-Za-z0-9]+$/.test(input.subscriptionId)
+      || !/^si_[A-Za-z0-9]+$/.test(input.itemId)
+      || !/^prod_[A-Za-z0-9]+$/.test(input.productId)
+      || !Number.isSafeInteger(input.amountYen) || input.amountYen < 0) {
+      throw new RangeError('Invalid musubo recurring amount');
+    }
+    return stripeRequest<StripeSubscription>(env, 'POST',
+      `/v1/subscriptions/${encodeURIComponent(input.subscriptionId)}`, {
+        items: [{ id: input.itemId, price_data: {
+          currency: 'jpy', product: input.productId, unit_amount: input.amountYen,
+          tax_behavior: 'inclusive', recurring: { interval: input.interval },
+        }, quantity: 1 }],
+        proration_behavior: 'none', payment_behavior: 'error_if_incomplete',
+      }, { fetchImpl, idempotencyKey: input.idempotencyKey });
+  },
+  /** An addition invoice owns its only line item; unrelated pending items are excluded. */
+  createMusuboAdditionInvoice: (
+    env: StripeEnv,
+    input: { customerId: string; tenantId: string; additionId: string },
+    fetchImpl?: typeof fetch,
+  ) => stripeRequest<StripeInvoice>(env, 'POST', '/v1/invoices', {
+    customer: input.customerId,
+    collection_method: 'charge_automatically',
+    auto_advance: false,
+    pending_invoice_items_behavior: 'exclude',
+    currency: 'jpy',
+    metadata: { tenant_id: input.tenantId, purpose: 'musubo_addition', addition_id: input.additionId },
+  }, { fetchImpl, idempotencyKey: `musubo-addition-invoice-${input.additionId}` }),
+
+  createMusuboAdditionInvoiceItem: (
+    env: StripeEnv,
+    input: { customerId: string; invoiceId: string; additionId: string; amountYen: number; description: string },
+    fetchImpl?: typeof fetch,
+  ) => stripeRequest<{ id: string; invoice: string; amount: number }>(env, 'POST', '/v1/invoiceitems', {
+    customer: input.customerId,
+    invoice: input.invoiceId,
+    amount: input.amountYen,
+    currency: 'jpy',
+    description: input.description,
+    metadata: { addition_id: input.additionId },
+  }, { fetchImpl, idempotencyKey: `musubo-addition-item-${input.additionId}` }),
+
+  finalizeMusuboAdditionInvoice: (env: StripeEnv, invoiceId: string, additionId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeInvoice>(env, 'POST', `/v1/invoices/${encodeURIComponent(invoiceId)}/finalize`, {
+      auto_advance: false,
+    }, { fetchImpl, idempotencyKey: `musubo-addition-finalize-${additionId}` }),
+
+  payMusuboAdditionInvoice: (env: StripeEnv, invoiceId: string, additionId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeInvoice>(env, 'POST', `/v1/invoices/${encodeURIComponent(invoiceId)}/pay`, undefined,
+      { fetchImpl, idempotencyKey: `musubo-addition-pay-${additionId}` }),
+
+  retrieveInvoice: (env: StripeEnv, invoiceId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeInvoice>(env, 'GET', `/v1/invoices/${encodeURIComponent(invoiceId)}`, undefined, { fetchImpl }),
+
+  voidInvoice: (env: StripeEnv, invoiceId: string, additionId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeInvoice>(env, 'POST', `/v1/invoices/${encodeURIComponent(invoiceId)}/void`, undefined,
+      { fetchImpl, idempotencyKey: `musubo-addition-void-${additionId}` }),
+
+  listInvoiceLines: (env: StripeEnv, invoiceId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<{ data: Array<{ id: string; amount: number; metadata?: Record<string, string> | null }>; has_more: boolean }>(
+      env, 'GET', `/v1/invoices/${encodeURIComponent(invoiceId)}/lines`, { limit: 100 }, { fetchImpl }),
+
+  listCustomerSubscriptions: (
+    env: StripeEnv, customerId: string, startingAfter?: string, fetchImpl?: typeof fetch,
+  ) => stripeRequest<{ data: StripeSubscription[]; has_more: boolean }>(env, 'GET', '/v1/subscriptions', {
+    customer: customerId, status: 'all', limit: 100, starting_after: startingAfter,
+  }, { fetchImpl }),
+
+  /** 年払いの基本料金と月払いのオプションは別契約にし、同じ無料期間終了日で開始する。 */
+  createMusuboSubscription: (
+    env: StripeEnv,
+    input: MusuboSubscriptionInput,
+    fetchImpl?: typeof fetch,
+  ) => {
+    validMusuboSubscription(input);
+    const trialEndEpoch = musuboChargeDateEpoch(input.firstChargeDateJst);
+    return stripeRequest<StripeSubscription>(env, 'POST', '/v1/subscriptions', {
+      customer: input.customerId,
+      collection_method: 'charge_automatically',
+      payment_behavior: 'default_incomplete',
+      trial_end: trialEndEpoch,
+      trial_settings: { end_behavior: { missing_payment_method: 'create_invoice' } },
+      items: [{ price_data: {
+        currency: 'jpy', product: input.productId, unit_amount: input.unitAmountYen,
+        tax_behavior: 'inclusive', recurring: { interval: input.interval },
+      }, quantity: 1 }],
+      metadata: { tenant_id: input.tenantId, purpose: `musubo_${input.purpose}` },
+    }, { fetchImpl, idempotencyKey: input.idempotencyKey });
+  },
+
+  /** A restarted contract is a new generation; prepaid time is deferred, expired time bills now. */
+  createMusuboResumptionSubscription: (env: StripeEnv, input: {
+    customerId: string; tenantId: string; productId: string; purpose: 'core' | 'options';
+    interval: 'month' | 'year'; unitAmountYen: number; generation: number;
+    chargeAtEpoch?: number; idempotencyKey: string;
+  }, fetchImpl?: typeof fetch) => {
+    if (!/^cus_[A-Za-z0-9]+$/.test(input.customerId)
+      || !/^prod_[A-Za-z0-9]+$/.test(input.productId) || !input.tenantId.trim()
+      || !Number.isSafeInteger(input.generation) || input.generation < 1
+      || !Number.isSafeInteger(input.unitAmountYen) || input.unitAmountYen < 0
+      || (input.chargeAtEpoch !== undefined && (!Number.isSafeInteger(input.chargeAtEpoch)
+        || input.chargeAtEpoch <= Math.floor(Date.now() / 1000)))
+      || !input.idempotencyKey || input.idempotencyKey.length > 255) {
+      throw new RangeError('Invalid musubo resumption subscription request');
+    }
+    return stripeRequest<StripeSubscription>(env, 'POST', '/v1/subscriptions', {
+      customer: input.customerId,
+      collection_method: 'charge_automatically',
+      payment_behavior: input.chargeAtEpoch ? 'default_incomplete' : 'error_if_incomplete',
+      ...(input.chargeAtEpoch ? { trial_end: input.chargeAtEpoch,
+        trial_settings: { end_behavior: { missing_payment_method: 'create_invoice' } } } : {}),
+      items: [{ price_data: { currency: 'jpy', product: input.productId,
+        unit_amount: input.unitAmountYen, tax_behavior: 'inclusive',
+        recurring: { interval: input.interval } }, quantity: 1 }],
+      metadata: { tenant_id: input.tenantId, purpose: `musubo_${input.purpose}`,
+        resumption_generation: String(input.generation) },
+    }, { fetchImpl, idempotencyKey: input.idempotencyKey });
+  },
+
+  createInvoicePreview: (
+    env: StripeEnv,
+    input: { subscriptionId: string; itemId: string; priceId: string; quantity: number; prorationDate: number },
+    fetchImpl?: typeof fetch,
+  ) => stripeRequest<StripeInvoicePreview>(env, 'POST', '/v1/invoices/create_preview', {
+    subscription: input.subscriptionId,
+    subscription_details: {
+      items: [{ id: input.itemId, price: input.priceId, quantity: input.quantity }],
+      proration_behavior: 'create_prorations',
+      proration_date: input.prorationDate,
+    },
+  }, { fetchImpl }),
+
   createCustomer: (env: StripeEnv, input: { name: string; email: string | null; tenantId: string }, fetchImpl?: typeof fetch) =>
     stripeRequest<StripeCustomer>(env, 'POST', '/v1/customers', {
       name: input.name,
@@ -170,6 +426,45 @@ export const stripeApi = {
       subscription_data: { metadata: { tenant_id: input.tenantId, plan_key: input.planKey } },
     }, { fetchImpl }),
 
+  /** Card collection without a charge or a subscription. The webhook must verify the SetupIntent. */
+  createCardSetupSession: (
+    env: StripeEnv,
+    input: { customerId: string; tenantId: string; successUrl: string; cancelUrl: string; logoUrl: string },
+    fetchImpl?: typeof fetch,
+  ) => stripeRequest<StripeCheckoutSession>(env, 'POST', '/v1/checkout/sessions', {
+    mode: 'setup',
+    customer: input.customerId,
+    client_reference_id: input.tenantId,
+    currency: 'jpy',
+    payment_method_types: ['card'],
+    success_url: input.successUrl,
+    cancel_url: input.cancelUrl,
+    locale: 'ja',
+    branding_settings: {
+      display_name: 'musubo',
+      logo: { type: 'url', url: input.logoUrl },
+    },
+    metadata: { tenant_id: input.tenantId, purpose: 'musubo_card_setup' },
+  }, { fetchImpl, apiVersion: '2025-10-29.clover' }),
+
+  retrieveCheckoutSession: (env: StripeEnv, sessionId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeCheckoutSession>(env, 'GET', `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, undefined, { fetchImpl }),
+
+  listCustomerCheckoutSessions: (env: StripeEnv, customerId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<{ data: StripeCheckoutSession[]; has_more: boolean }>(env, 'GET', '/v1/checkout/sessions',
+      { customer: customerId, limit: 10, status: 'complete' }, { fetchImpl }),
+
+  retrieveSetupIntent: (env: StripeEnv, setupIntentId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeSetupIntent>(env, 'GET', `/v1/setup_intents/${encodeURIComponent(setupIntentId)}`, undefined, { fetchImpl }),
+
+  retrieveCustomer: (env: StripeEnv, customerId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeCustomer>(env, 'GET', `/v1/customers/${encodeURIComponent(customerId)}`, undefined, { fetchImpl }),
+
+  setCustomerDefaultPaymentMethod: (env: StripeEnv, customerId: string, paymentMethodId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripeCustomer>(env, 'POST', `/v1/customers/${encodeURIComponent(customerId)}`, {
+      invoice_settings: { default_payment_method: paymentMethodId },
+    }, { fetchImpl, idempotencyKey: `default-card-${customerId}-${paymentMethodId}` }),
+
   createPortalSession: (env: StripeEnv, input: { customerId: string; returnUrl: string }, fetchImpl?: typeof fetch) =>
     stripeRequest<StripePortalSession>(env, 'POST', '/v1/billing_portal/sessions', {
       customer: input.customerId,
@@ -182,6 +477,11 @@ export const stripeApi = {
 
   retrieveSubscription: (env: StripeEnv, subscriptionId: string, fetchImpl?: typeof fetch) =>
     stripeRequest<StripeSubscription>(env, 'GET', `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, undefined, { fetchImpl }),
+
+  // charge.refunded の Charge に invoice が付かず payment_intent だけの場合の解決用。
+  // PaymentIntent.invoice は請求書払いなら常にIDが入る（2024-06-20 API版で有効）。
+  retrievePaymentIntent: (env: StripeEnv, paymentIntentId: string, fetchImpl?: typeof fetch) =>
+    stripeRequest<StripePaymentIntent>(env, 'GET', `/v1/payment_intents/${encodeURIComponent(paymentIntentId)}`, undefined, { fetchImpl }),
 
   listInvoices: (
     env: StripeEnv,

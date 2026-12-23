@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EcNotificationRun } from '@/lib/api'
-import { filterNotificationRuns } from './notification-run-list'
+import { filterNotificationRuns } from './notification-run-state'
 
 const NOW = Date.parse('2026-09-09T12:00:00+09:00')
 
@@ -11,7 +11,7 @@ function run(overrides: Partial<EcNotificationRun> & Pick<EcNotificationRun, 'id
     source: 'EC連携',
     sourceEventId: `event-${overrides.id}`,
     friendId: `friend-${overrides.id}`,
-    friendName: '山田 花子',
+    friendName: '見本 143',
     orderNumber: `NEN-${overrides.id}`,
     channel: 'line',
     status: 'failed',

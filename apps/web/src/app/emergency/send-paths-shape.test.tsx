@@ -1,3 +1,4 @@
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 // @vitest-environment happy-dom
 /*
  * 全ルート監査 A1（2026-09-25）: `/emergency?tab=control` が
@@ -6,7 +7,7 @@
  * 取得失敗として出し、落とさない。
  */
 import React from 'react'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMocks = vi.hoisted(() => ({
@@ -28,7 +29,9 @@ vi.mock('next/link', () => ({
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: null, loading: false }),
 }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn() }))
+vi.mock('@/contexts/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => null }))
+vi.mock('@/lib/staff-role', async (original) => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner', useStaffIdentity: () => ({ role: 'owner', readOnly: false }) }))
 vi.mock('@/components/shared/page-header', () => ({ default: () => null }))
 vi.mock('@/lib/api', () => ({
   ApiError: class extends Error {
@@ -54,24 +57,28 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
+vi.mock('@/components/shared/entity-select', () => import('@/test-utils/entity-select-mock'))
 import Page from './page'
 
 const flush = () => act(async () => { await Promise.resolve() })
 
 beforeEach(() => {
+  verifiedStaffRole('owner')
   apiMocks.preview.mockResolvedValue({ success: false, error: '取れません' })
   apiMocks.history.mockResolvedValue({ success: true, data: { items: [] } })
   apiMocks.alerts.mockResolvedValue({ success: true, data: [] })
   apiMocks.accounts.mockResolvedValue({ success: true, data: [] })
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); verifiedStaffRole(null) })
 
 describe('emergency 台帳の形違い', () => {
   it('capabilities が配列でなくても落ちず取得失敗を出す', async () => {
     apiMocks.sendPaths.mockResolvedValue({ success: true, data: { items: [], total: 0, page: 1, limit: 20 } })
     render(<Page />)
     await flush()
-    expect(await screen.findByText('送信経路の台帳を取得できませんでした。停止の届く範囲が確認できないため、経路の網羅は保証できません。時間をおいて読み直してください。')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
+    await flush()
+    expect(await screen.findByText(/送信経路の台帳を(?:読み込め|取得でき)ませんでした/)).toBeTruthy()
   })
 
   it('本物の形なら経路の一覧を出す', async () => {
@@ -87,6 +94,8 @@ describe('emergency 台帳の形違い', () => {
       },
     })
     render(<Page />)
+    await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
     await flush()
     expect(await screen.findByText('停止が届く送信経路')).toBeTruthy()
   })

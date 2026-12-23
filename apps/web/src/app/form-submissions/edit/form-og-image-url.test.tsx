@@ -1,3 +1,4 @@
+import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
 /*
  * カードの画像URLが https だけを受け付けるかの試験（FORM-18 / #1061）。
@@ -22,7 +23,8 @@ const navigation = vi.hoisted(() => ({
   refresh: vi.fn(),
 }))
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
+vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useRouter: () => navigation,
   usePathname: () => navigation.pathname,
   useSearchParams: () => new URLSearchParams(navigation.query),
@@ -62,6 +64,13 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
     fetchApi: vi.fn(async () => ({ success: true, data: [] })),
     api: {
       ...actual.api,
+      // 「予約を入れる」欄のメニュー・担当読み。予約を使わない店では空。
+      // 素通しすると実通信で試験が環境へ依存するので、ここで空を返す。
+      bookingApi: {
+        ...actual.bookingApi,
+        listMenus: async () => ({ menus: [] }),
+        listMenuStaff: async () => ({ staff: [] }),
+      },
       forms: {
         ...actual.api.forms,
         get: formsGet,
@@ -153,23 +162,21 @@ async function show(over: Partial<ApiForm> = {}) {
   await act(async () => {
     for (let step = 0; step < 10; step += 1) await Promise.resolve()
   })
+  const linkAppearance = ([...host.querySelectorAll('button')].find((button) => button.textContent?.includes('リンクの見え方：')) ?? querySupplementaryPageAction('リンクの見え方：'))!
+  await act(async () => linkAppearance.click())
 }
 
-function ogInput(): HTMLInputElement {
-  const input = host.querySelector<HTMLInputElement>('#form-og-image-url')
-  expect(input, 'カードの画像URLの欄がある').toBeTruthy()
-  return input!
-}
-
-function setOgUrl(value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-  const input = ogInput()
-  setter?.call(input, value)
-  input.dispatchEvent(new Event('input', { bubbles: true }))
+/** 画像の枠。URL を手で入れる欄は無く、保存済みの値は画像として出る。 */
+function ogFrame(): HTMLElement {
+  const frame = document.body.querySelector<HTMLElement>('#fe-og-image')
+  expect(frame, 'カードの画像の枠がある').toBeTruthy()
+  return frame!
 }
 
 async function clickSave() {
-  const button = [...host.querySelectorAll('button')].find((b) => b.textContent === '下書きを保存' && !b.disabled)
+  const close = ([...document.body.querySelectorAll('button')].find((button) => button.textContent?.trim() === '閉じる') ?? querySupplementaryPageAction('閉じる'))!
+  await act(async () => close.click())
+  const button = ([...host.querySelectorAll('button')].find((b) => b.textContent === '下書きを保存' && !b.disabled) ?? querySupplementaryPageAction('下書きを保存'))
   expect(button, '「下書きを保存」がある').toBeTruthy()
   await act(async () => {
     button!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -178,37 +185,40 @@ async function clickSave() {
 }
 
 describe('カードの画像URLは https だけ（FORM-18）', () => {
-  it('http:// を入れると理由が出て、入力はそのまま残る', async () => {
+  it('URL を手で入れる口は無い', async () => {
     await show()
-    await act(async () => { setOgUrl('http://example.com/og.png') })
-    expect(ogInput().value).toBe('http://example.com/og.png')
-    expect(host.querySelector('#form-og-image-url-error')?.textContent).toBe(OG_IMAGE_URL_ERROR)
+    expect(document.body.querySelector('input#fe-og-image')).toBeNull()
+    expect([...document.body.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'URL で入れる')).toBe(false)
+  })
+
+  it('保存済みが http:// のときは理由が出て、画像はそのまま残る', async () => {
+    await show({ ogImageUrl: 'http://example.com/og.png' })
+    expect(ogFrame().querySelector('img')?.getAttribute('src')).toBe('http://example.com/og.png')
+    expect(document.body.textContent).toContain(OG_IMAGE_URL_ERROR)
   })
 
   it('http:// のままでは保存を送らず、理由を出す', async () => {
-    await show()
-    await act(async () => { setOgUrl('http://example.com/og.png') })
+    await show({ ogImageUrl: 'http://example.com/og.png' })
     await clickSave()
     expect(formsUpdate).not.toHaveBeenCalled()
-    expect(host.textContent).toContain(OG_IMAGE_URL_ERROR)
-    // 入力は消えない。直してもう一度保存できる。
-    expect(ogInput().value).toBe('http://example.com/og.png')
+    // 値は消えない。画像を選び直してもう一度保存できる。
+    const linkAppearance = ([...host.querySelectorAll('button')].find((button) => button.textContent?.includes('リンクの見え方：')) ?? querySupplementaryPageAction('リンクの見え方：'))!
+    await act(async () => linkAppearance.click())
+    expect(document.body.textContent).toContain(OG_IMAGE_URL_ERROR)
+    expect(ogFrame().querySelector('img')?.getAttribute('src')).toBe('http://example.com/og.png')
   })
 
-  it('https:// に直すと保存でき、trimしたURLを送る', async () => {
-    formsUpdate.mockResolvedValue({ success: true, data: { contentRevision: 2 } })
-    await show()
-    await act(async () => { setOgUrl('  https://cdn.example.com/og.png  ') })
-    expect(host.querySelector('#form-og-image-url-error')).toBeNull()
-    await clickSave()
-    expect(formsUpdate).toHaveBeenCalledTimes(1)
-    expect(formsUpdate.mock.calls[0][2]).toMatchObject({ ogImageUrl: 'https://cdn.example.com/og.png' })
+  it('https:// の画像は理由を出さない', async () => {
+    await show({ ogImageUrl: 'https://cdn.example.com/og.png' })
+    expect(ogFrame().querySelector('img')?.getAttribute('src')).toBe('https://cdn.example.com/og.png')
+    expect(document.body.textContent).not.toContain(OG_IMAGE_URL_ERROR)
   })
 
-  it('空欄は「設定しない」として保存できる', async () => {
+  it('画像を消すと「設定しない」として保存できる', async () => {
     formsUpdate.mockResolvedValue({ success: true, data: { contentRevision: 2 } })
     await show({ ogImageUrl: 'https://cdn.example.com/og.png' })
-    await act(async () => { setOgUrl('') })
+    const remove = [...ogFrame().querySelectorAll('button')].find((button) => button.textContent === '消す')!
+    await act(async () => remove.click())
     await clickSave()
     expect(formsUpdate).toHaveBeenCalledTimes(1)
     expect(formsUpdate.mock.calls[0][2]).toMatchObject({ ogImageUrl: null })

@@ -1,0 +1,108 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* faSbC: 板の地にそのまま置き、右に一本だけの線。いまの行は左メニューと同じ白＋薄い影。 */
+:root .panel {
+  display: flex; flex-direction: column; gap: 2px;
+  width: var(--tpl-folder-width); min-height: 0; height: auto; flex-shrink: 0; align-self: stretch;
+  padding: var(--tpl-folder-pad-block) var(--tpl-folder-pad-side); border: 0; border-right: 1px solid var(--color-hairline);
+  border-radius: 0; background: transparent; box-shadow: none;
+  font-family: var(--font-sans);
+}
+:root .heading { border: 0; padding: 0; margin-bottom: 8px; }
+:root .heading > p { font-size: 12px; font-weight: 600; line-height: normal; color: var(--color-ink-faint); }
+/* 見出しと「？」は、ほかの見出しと同じく間 6・行の真ん中。 */
+:root .heading > p { display: inline-flex; align-items: center; gap: 6px; }
+/* S2Vgi：「すべて」の下に置くフォルダの見出し。 */
+.inlineHeading { font-size: 12px; }
+:root .inlineHeading { margin: 0; padding: 4px 0 0; font-size: 12px; font-weight: 600; line-height: normal; color: var(--color-ink-faint); }
+:root .rows { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 0; }
+:root .select:focus-visible,
+:root .add:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+:root .select {
+  padding: var(--folder-row-pad-block, var(--tpl-toolbar-gap)) var(--tpl-folder-pad-side); gap: 8px; border-radius: var(--polish-radius-control);
+  font-size: 13px; font-weight: 500; line-height: normal; color: var(--color-ink-secondary);
+}
+:root .row[data-active] { border-radius: var(--polish-radius-control); background: var(--color-canvas); box-shadow: var(--shadow-nav-active); }
+:root .row[data-active] .select { background: var(--color-canvas); color: var(--color-ink); font-weight: 600; }
+:root .folderIcon { display: inline-flex; align-items: center; justify-content: center; width: var(--tpl-folder-dot-indent); flex-shrink: 0; }
+:root .count { font-family: var(--font-inter), Inter, sans-serif; font-size: 12px; font-weight: var(--font-weight-ui); line-height: normal; }
+:root .footer { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: 0; padding: 0; margin-top: 12px; }
+/* 追加はボタンではなく、フォルダの行と同じ形の「行」にする（地の塗りなし・同じ余白と高さ）。 */
+:root .add {
+  display: flex; align-items: center; justify-content: flex-start;
+  width: 100%; height: auto; min-height: 0;
+  margin-top: 2px;
+  padding: var(--folder-row-pad-block, var(--tpl-toolbar-gap)) var(--tpl-folder-pad-side);
+  gap: 8px;
+  border: 0; border-radius: var(--polish-radius-control);
+  background: transparent; box-shadow: none;
+  color: var(--color-ink-secondary);
+  font-family: inherit; font-size: 13px; font-weight: 500; line-height: normal;
+  text-align: left; cursor: pointer;
+}
+:root .add:hover:not(:disabled) { background: var(--color-canvas-sunken); color: var(--color-ink); }
+:root .add:disabled { cursor: not-allowed; opacity: var(--polish-disabled-opacity); }
+:root .addIcon { display: inline-flex; align-items: center; justify-content: center; width: var(--tpl-folder-dot-indent); flex-shrink: 0; }
+:root .add:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+:root .footer { font-size: 12px; line-height: 17px; color: var(--color-ink-faint); }
+/* ：主ボタンの縁と影は Button が持つ。 */
+:root .label { min-width: 0; }
+:root .row[data-active] .label { font-weight: 600; }
+
+:root .panel { max-width: 100%; min-width: 0; }
+:root .row { padding: var(--folder-row-pad-block, var(--tpl-toolbar-gap)) var(--tpl-folder-pad-side); gap: 8px; border-radius: var(--polish-radius-control); }
+:root .row .select { padding: 0; }
+:root .menu { position: relative; width: 14px; height: 14px; flex-shrink: 0; }
+/*
+ * （部品正本 faSbC も同じ）：「…」は選んだ行だけが場所を取る。
+ * 選んでいない行に箱を置くと件数が絵より左へ22ずれる（14の箱＋8の隙間）。
+ * 選んでいない行の箱は重ねて出し、触る・キーボード・開いている間だけ見せる。
+ * 場所を取らないので件数は動かない。触れない端末では常に出す。
+ */
+:root .row:not([data-active]) .menu {
+  position: absolute; right: 10px; top: 50%; translate: 0 -50%;
+  /* 見た目は乗せるまで出さないが、当たり判定は残す。外すと触らずに
+     押す操作（自動試験・ホバーなしの当たり判定）が件数の札に遮られて
+     押せない。マウスの動きは変わらない（乗せた時点で出ている）。 */
+  opacity: 0; pointer-events: auto;
+}
+:root .row:not([data-active]):hover .menu,
+:root .row:not([data-active]):focus-within .menu,
+:root .row:not([data-active])[data-menu-open] .menu {
+  opacity: 1; pointer-events: auto;
+}
+@media (hover: none) {
+  :root .row:not([data-active]) .menu { opacity: 1; pointer-events: auto; }
+}
+/*
+ * 動きの点検（2026-10-07）4 番：選んでいない行で「…」を出すと、件数の上に
+ * 斜めにずれて重なり、件数を押したつもりでメニューが開いていた。
+ * 「…」は件数と同じ場所（右端・上下の真ん中）に重ねて出し、その間だけ件数を隠す。
+ * 場所は取らないので、件数も名前も動かない。
+ */
+:root .row[data-has-actions]:not([data-active]):is(:hover, :focus-within, [data-menu-open]) .count { visibility: hidden; }
+/* 選んだ行の場所取り（操作なしの行用。絵では選んだ行に「…」がある）。互換経路では出さない。 */
+:root .menuSlot { display: block; width: 14px; height: 14px; flex-shrink: 0; }
+:root .menuButton { position: absolute; left: -8px; top: -9px; width: 32px; height: 32px; opacity: 1; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+/* 絵（・・）：「…」の場所を取るのは選んでいる行だけ。ほかの行は件数が右端に来る。
+   乗せたとき・キーボードで中へ入ったときだけ場所を取って出す（押せなくはしない）。 */
+:root .row:not([data-active]) .menuButton { opacity: 0; }
+:root .row:not([data-active]):hover .menuButton,
+:root .row:not([data-active]):focus-within .menuButton,
+:root .row:not([data-active])[data-menu-open] .menuButton { opacity: 1; }
+/* 触れない端末では「…」を常に出すので、重ねずに場所を取って並べる。 */
+@media (hover: none) {
+  :root .row:not([data-active]) .menu { position: relative; right: auto; top: auto; translate: none; }
+  :root .row:not([data-active]) .menuButton { opacity: 1; }
+}
+:root .row .select { min-height: 0; height: auto; }
+.leading { display: inline-flex; align-items: center; flex-shrink: 0; }
+}
+
+/* ★V8 型のフォルダの列（[data-template-region=folders]）の中では、列が余白と線を持つので部品は二重に持たない（司令塔 2026-10-05） */
+:global(:root) :global([data-template-region='folders']) .panel { padding: 0; border-right: 0; width: auto; }
+
+/* ：画面から渡された幅のクラスより、列の作る操作の形を優先する。 */
+:root .create { width: fit-content; max-width: 100%; align-self: flex-start; margin-bottom: 16px; }
+:root .create > * { width: fit-content; max-width: 100%; height: var(--tpl-folder-create-h); min-height: 0; padding: var(--tpl-folder-create-pad); }
+:root .createPlaceholder { height: var(--tpl-folder-create-h); }

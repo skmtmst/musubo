@@ -1,114 +1,208 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, test } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { OutgoingWebhookOverview } from '@/lib/api'
 
-const source = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8')
-const overviews = readFileSync(new URL('./webhook-overviews.tsx', import.meta.url), 'utf8')
+const state = vi.hoisted(() => ({
+  tab: 'outgoing' as 'outgoing' | 'incoming',
+  toasts: [] as Array<{ message: string; options?: Record<string, unknown> }>,
+}))
 
-describe('N-381 見本タブは外部連携の中で開く', () => {
-  test('別機能の通知画面を埋め込まない', () => {
-    expect(source).not.toContain('NotificationsPage')
-    expect(source).not.toContain('@/app/notifications')
-  })
-
-  test('見本タブは外部連携の見本パネルを開く', () => {
-    expect(source).toContain('WebhookSamples')
-    expect(source).toContain("{tab === 'notify' && <WebhookSamples />}")
-  })
-
-  test('受け取る見本は種類を選んだ状態の作成へつなげる', () => {
-    expect(source).toContain('tab=incoming&source=')
-    // 見本に無い値は無視し、空のままにする。
-    expect(source).toContain("searchParams.get('source')")
-    expect(source).toContain('SOURCE_PRESETS.some')
-  })
-
-  test('送る見本は送り先の作成へつなげる', () => {
-    expect(source).toContain('OUTGOING_SAMPLES')
-    // R150: 見本は作られる出来事の種類IDを持ち、作成画面へ ?event= で渡す。
-    // イベント指定なしのリンクは「すべて送る」の初期値を選んだことに
-    // なるので、見本からの導線では使わない。
-    expect(source).toContain('href={`/webhooks/new?event=${sample.event}`}')
-  })
-
-  test('送る見本の出来事は実際に購読できる種別コード', () => {
-    // KNOWN_OUTGOING_EVENT_TYPES（packages/db/src/webhooks.ts）と一致する
-    // ものだけ。作られない出来事を見せると「全イベント送信」の誤設定を生む。
-    for (const event of ['friend_add', 'form_submitted', 'booking_created', 'ec.order.confirmed']) {
-      expect(source).toContain(`event: '${event}'`)
-    }
-  })
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push() {}, replace() {}, prefetch() {} }),
+  usePathname: () => '/webhooks',
+  useSearchParams: () => new URLSearchParams([['tab', state.tab]]),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: null, accounts: [], loading: false }),
+}))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...await original<typeof import('@/lib/staff-role')>(),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/components/shared/toast', async (original) => {
+  const actual = await original<typeof import('@/components/shared/toast')>()
+  return {
+    ...actual,
+    notifyToast: (message: string, options?: Record<string, unknown>) => {
+      state.toasts.push({ message, options })
+      return actual.notifyToast(message, options as never)
+    },
+  }
 })
 
-describe('N-382 開始/停止の二重押しで意図と逆にならない', () => {
-  /*
-    #707 で、二重押し防止の印(ref)と送信中の見え方(state)を必ず一緒に動かすため、
-    印の付け外しを `beginToggle` / `endToggle` の1か所へ寄せた。ref が正本である
-    ことは変えていない（stateを正本にすると、次の描画まで古い値が見えるので
-    素早い二重押しを2回とも通す）。ここでは受信・送信の両方がその1か所を
-    通っていることを見る。
-  */
-  test('送信中の行の再押下は送らずに戻る（受信・送信の2つ）', () => {
-    expect(source.match(/if \(togglingIdsRef\.current\.has\(key\)\) \{/g)).toHaveLength(2)
-    /* 案内を出したあと必ず return する（落とすと素通りして二重に送る）。 */
-    expect(source.match(/setToggleBusyNotices\(\(current\) => \(\{ \.\.\.current, \[key\][^\n]*\n {6}return\n {4}\}/g)).toHaveLength(2)
-    expect(source.match(/^ {4}beginToggle\(key\)$/gm)).toHaveLength(2)
-    expect(source).toContain('togglingIdsRef.current.add(key)')
-  })
+import WebhooksPage from './page'
 
-  test('応答の成否にかかわらず送信中の印を外す（受信・送信の2つ）', () => {
-    expect(source.match(/^ {6}endToggle\(key\)$/gm)).toHaveLength(2)
-    expect(source).toContain('togglingIdsRef.current.delete(key)')
-    expect(source).toContain('finally')
-  })
+function makeOutgoing(overrides: Partial<OutgoingWebhookOverview> = {}): OutgoingWebhookOverview {
+  return {
+    id: 'wh-1',
+    name: '顧客台帳（CRM）',
+    url: 'https://crm.example.com/line/hook',
+    eventTypes: ['friend.added'],
+    hasSecret: true,
+    isActive: true,
+    createdAt: '2026-06-02T00:00:00.000Z',
+    updatedAt: '2026-09-30T10:12:00.000Z',
+    deliverySummary: {
+      periodDays: 30,
+      total: 10,
+      succeeded: 10,
+      failed: 0,
+      pending: 0,
+      successRate: 1,
+      lastResult: { status: 'succeeded', responseStatus: 200, completedAt: '2026-09-30T10:12:00.000Z', failureReason: null },
+      canRetry: false,
+    },
+    ...overrides,
+  }
+}
 
-  test('成功時だけ一覧を読み直してサーバ状態へ寄せる', () => {
-    expect(source).toContain('if (selectedAccountIdRef.current === requestAccountId) await load()')
-  })
+const inlet = {
+  id: 'in-1',
+  name: '申込フォーム',
+  sourceType: 'form',
+  hasSecret: true,
+  isActive: true,
+  createdAt: '2026-06-02T00:00:00.000Z',
+  updatedAt: '2026-09-30T10:12:00.000Z',
+}
 
-  test('失敗時は状態を変えず次に何をすべきか出す', () => {
-    expect(source).toContain('状態は変わっていません')
-    expect(source).toContain('もう一度お試しください')
-  })
+const inletDetail = {
+  ...inlet,
+  version: 1,
+  identityMatching: { methods: [{ kind: 'verified_email', path: 'email' }], onNotFound: 'create_candidate' },
+  actions: [{ refKind: 'tag', refId: 'tag-1', refVersionId: null, displayName: 'フォーム申込' }],
+  actionExecution: { state: 'connected', reason: null },
+  latestSample: null,
+  templateFields: [],
+  pendingUnmatched: 0,
+  previousSecretUsableUntil: null,
+}
 
-  test('行ごとに印を持つので他の行の操作は止めない', () => {
-    expect(source).toContain('useRef<Set<string>>(new Set())')
-    expect(source).toContain('setToggleFailures((current) => ({')
-    expect(source).toContain('data-webhook-toggle-error={key}')
-  })
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { 'Content-Type': 'application/json' },
 })
 
-describe('#707 送信中が見え、二重押し防止の当て先が残る', () => {
-  test('2回目の押下を黙って落とさず、待っている旨を返す（受信・送信の2つ）', () => {
-    expect(source.match(/setToggleBusyNotices\(\(current\) => \(\{ \.\.\.current, \[key\]/g)).toHaveLength(2)
-    expect(source).toContain('data-webhook-toggle-busy={key}')
-    expect(source).toContain('返事が来るまでお待ちください')
+beforeEach(() => {
+  state.tab = 'outgoing'
+  state.toasts = []
+  document.documentElement.dataset.theme = 'v8'
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  delete document.documentElement.dataset.theme
+})
+
+describe('外部連携のV8画面と切替の二度押し防止・失敗時復帰', () => {
+  it('送り先の切替中は切り替え中を表示し、同じ行の再押下は待たせつつ別の行は切り替えられ、失敗時は戻して再試行を案内する', async () => {
+    const outgoingList = [
+      makeOutgoing({ id: 'wh-1', name: '顧客台帳（CRM）', isActive: true }),
+      makeOutgoing({ id: 'wh-2', name: '予約連携', isActive: true }),
+    ]
+    const pendingUpdates: Record<string, (response: Response) => void> = {}
+    const updateCalls: string[] = []
+    let listCalls = 0
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/api/staff/me') || url.includes('/staff/me')) return json({ success: true, data: { role: 'owner' } })
+      if (url.includes('/api/webhooks/incoming')) return json({ success: true, data: [] })
+      if (url.includes('/api/webhooks/outgoing/') && init?.method && init.method !== 'GET') {
+        const id = url.includes('wh-2') ? 'wh-2' : 'wh-1'
+        updateCalls.push(id)
+        return new Promise<Response>((resolve) => { pendingUpdates[id] = resolve })
+      }
+      if (url.includes('/api/webhooks/outgoing')) {
+        listCalls += 1
+        return json({ success: true, data: outgoingList })
+      }
+      if (url.includes('/interactions')) {
+        return json({ success: true, data: { summary: { total: 10, outgoing: 10, incoming: 0, succeeded: 10, failed: 0, resultUnknown: 0, outgoingFailed: 0, retryable: 0, averageDurationMs: 100 } } })
+      }
+      return json({ success: true, data: [] })
+    })
+
+    const { container } = render(React.createElement(WebhooksPage))
+    const board = await waitFor(() => {
+      const el = container.querySelector('[data-design-node="ZSbFY"], [data-design-node="AsfFB"]') as HTMLElement | null
+      expect(el).not.toBeNull()
+      return el!
+    })
+    await within(board).findByText('顧客台帳（CRM）')
+    const initialListCalls = listCalls
+
+    // 1行目の「…」→「止める」を押す
+    fireEvent.click(within(board).getByRole('button', { name: '「顧客台帳（CRM）」の操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '止める' }))
+    expect(updateCalls).toEqual(['wh-1'])
+    expect(board.textContent).toContain('切り替え中')
+
+    // 処理中に同じ行をもう一度押しても2回目の送信をせず待機を案内する
+    fireEvent.click(within(board).getByRole('button', { name: '「顧客台帳（CRM）」の操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /動かす|止める/ }))
+    expect(updateCalls).toEqual(['wh-1'])
+    expect(state.toasts.some((item) => item.message.includes('返事が来るまでお待ちください。'))).toBe(true)
+
+    // 別の行（予約連携）は止められずに切り替えられる
+    fireEvent.click(within(board).getByRole('button', { name: '「予約連携」の操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '止める' }))
+    expect(updateCalls).toEqual(['wh-1', 'wh-2'])
+
+    // 1行目が失敗したら元に戻り、再試行の知らせが出る（再読込しない）
+    await act(async () => { pendingUpdates['wh-1'](json({ success: false, error: 'boom' })) })
+    expect(state.toasts.some((item) => item.message.includes('状態は変わっていません') && item.options?.actionLabel === 'もう一度')).toBe(true)
+    expect(listCalls).toBe(initialListCalls)
+
+    // 2行目が成功したら一覧を読み直す
+    await act(async () => { pendingUpdates['wh-2'](json({ success: true, data: makeOutgoing({ id: 'wh-2', isActive: false }) })) })
+    await waitFor(() => expect(listCalls).toBeGreaterThan(initialListCalls))
   })
 
-  test('送信中の行を一覧へ渡す（受信・送信の2つ）', () => {
-    expect(source.match(/togglingIds=\{togglingIdsOf\('(incoming|outgoing)'\)\}/g)).toHaveLength(2)
-  })
+  it('受け取り口の切替も処理中を示して二度押しを止め、失敗時は元へ戻して再試行を案内する', async () => {
+    state.tab = 'incoming'
+    let resolveToggle!: (response: Response) => void
+    let toggleCalls = 0
 
-  /*
-    **押せなくして解決しない。**送信中に `止める` を `disabled` にすると、
-    二重押しがそもそも起こせず、二重押し防止を外しても
-    `webhook-runtime.spec.ts` の試験2が緑のままになる（#705 の実測）。
-    幅を固定するのは、吹き出しが `right-full` で左へ伸びるため、文言が伸びると
-    ボタンの箱が動き、`dblclick` の2発目が外れかねないから。
-  */
-  test('外向きは送信中でも押せる状態を保ち、箱の幅を固定する', () => {
-    expect(overviews).toContain('data-webhook-toggle-pending={toggling ? `outgoing:${item.id}` : undefined}')
-    expect(overviews).toContain('aria-busy={toggling || undefined}')
-    expect(overviews).not.toContain('disabled={toggling')
-    expect(overviews.match(/className="min-w-36"/g)).toHaveLength(2)
-  })
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/api/staff/me') || url.includes('/staff/me')) return json({ success: true, data: { role: 'owner' } })
+      if (url.includes('/api/webhooks/outgoing')) return json({ success: true, data: [] })
+      if (url.includes('/api/webhooks/incoming/in-1') && init?.method && init.method !== 'GET') {
+        toggleCalls += 1
+        return new Promise<Response>((resolve) => { resolveToggle = resolve })
+      }
+      if (url.includes('/api/webhooks/incoming/in-1?')) return json({ success: true, data: inletDetail })
+      if (url.includes('/unmatched')) return json({ success: true, data: [], total: 0 })
+      if (url.includes('/api/webhooks/incoming')) return json({ success: true, data: [inlet] })
+      if (url.includes('/interactions')) {
+        return json({ success: true, data: { summary: { total: 10, outgoing: 0, incoming: 10, succeeded: 10, failed: 0, resultUnknown: 0, outgoingFailed: 0, retryable: 0, averageDurationMs: 100 } } })
+      }
+      return json({ success: true, data: [] })
+    })
 
-  /*
-    内向きも同じ「黙って落とす」作りだったので見え方を揃える。ただし内向きの
-    `止める` は詳細の窓の中にあり、`webhook-runtime.spec.ts` に当て先が無い。
-    **内向きの見張りはこの文字列の契約だけで、実ブラウザの当て先は無い。**
-  */
-  test('内向きも送信中だと分かる（実ブラウザの当て先は無い）', () => {
-    expect(overviews).toContain('data-webhook-toggle-pending={togglingIds.includes(selected.id) ? `incoming:${selected.id}` : undefined}')
-    expect(overviews).toContain("? (selected.isActive ? '止めています…' : '動かしています…')")
+    const { container } = render(React.createElement(WebhooksPage))
+    const board = await waitFor(() => {
+      const el = container.querySelector('[data-design-node="gW0F2"]') as HTMLElement | null
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect((await within(board).findAllByText('申込フォーム')).length).toBeGreaterThan(0)
+
+    const toggle = within(board).getByRole('switch')
+    fireEvent.click(toggle)
+    expect(toggleCalls).toBe(1)
+    expect(board.textContent).toContain('切り替え中')
+
+    // 同じスイッチの再押下は送信を増やさない
+    fireEvent.click(toggle)
+    expect(toggleCalls).toBe(1)
+
+    await act(async () => { resolveToggle(json({ success: false, error: 'boom' })) })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(state.toasts.some((item) => item.message.includes('状態は変わっていません') && item.options?.actionLabel === 'もう一度')).toBe(true)
   })
 })

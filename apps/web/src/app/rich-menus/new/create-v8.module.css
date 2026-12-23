@@ -1,0 +1,760 @@
+/*
+ * ★V8 リッチメニューを作る（作る① 形と画像 、② ボタンの動き 、
+ * ③ 誰に出すか 、④ 公開 ）。
+ * 左に積んだ白カード＋右に説明カードと本物のスマホ（LINEでの見え方）。
+ * 畳みの基準は板の幅（board の幅）。1100px 未満で右の列を下へ畳む。
+ */
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  container-type: inline-size;
+}
+
+/* 戻る導線（← リッチメニューへ）。 */
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-action);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.backLink:hover {
+  text-decoration: underline;
+}
+
+/* 画面名＋手順の段は型に任せる。画面側に見出しの箱・文字の大きさを書かない。 */
+
+/* 板  の競合の帯の置き場（頭の説明の下・横いっぱい）。帯の見た目は共通部品（save-conflict）が持つ。 */
+.conflictSlot {
+  display: block;
+  margin: var(--tpl-eds-band-mt) 0 var(--tpl-eds-band-mb);
+}
+
+/* 左=白カードの縦積み、右=説明カード＋スマホ。 */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 0;
+  align-items: stretch;
+}
+
+@container (max-width: 1100px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 24px 24px;
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 作る型どおり：説明の行は 12px/17（1.6 は行が1つずつずれるので使わない）。 */
+.cardNote {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+/* 右の箱の題の下の行き先は部品（LinePreview の題の行）に任せる。画面側に置くと題が二重になる。 */
+
+/* 入力欄の並び（名前＋フォルダを横に）。 */
+.fieldGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  color: var(--color-ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.input {
+  width: 100%;
+  padding: var(--tpl-toolbar-gap) var(--tpl-row-pad-block);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 12px;
+}
+
+.fieldHint {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: 1.5;
+}
+
+/* 切替タブの数・トークを開いたとき（セグメント＋説明文を横に）。 */
+.segRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.segLabel {
+  color: var(--color-ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 板 「トークを開いたとき」：前の短い字は太字にしない。 */
+.segLabelPlain {
+  font-weight: var(--font-weight-ui);
+}
+
+.segHint {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: 12px;
+}
+
+/* 板 「画像」：文の列の間は 8。絵の置き場は上そろえ。 */
+.imageRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* 画像の枠（MediaSlot）の幅。絵の置き場 180。 */
+/* 枠の中の［登録メディアから選択する］が切れない幅（カルーセルの画像の枠と同じ）。 */
+.imageSlot { width: var(--tpl-carousel-media-first-w); flex-shrink: 0; }
+
+.imageMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-ink-secondary);
+}
+
+/* 板 ：大きさが合っているときの文は濃い緑。 */
+.imageMetaOk {
+  color: var(--color-accent-deep);
+}
+
+/* 板 「画像の作り方」：箱にせず文字だけの押しボタン。 */
+.guideLink {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.imageGuideLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-action);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.imageGuideLink:hover {
+  text-decoration: underline;
+}
+
+/* 右の箱の行の値の色（共通部品 CreateSummaryCard の行の中に掛ける）。 */
+.summaryValueWarn {
+  color: var(--color-warning);
+}
+
+.summaryValueOk {
+  color: var(--color-success);
+}
+
+/* ページの札（切替タブ）。 */
+.pageChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pageChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pageChip:hover {
+  background: var(--color-canvas-sunken);
+}
+
+.pageChipOn {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-deep);
+  color: var(--color-accent-deep);
+}
+
+.pageChipOn:hover {
+  background: var(--color-accent-soft);
+}
+
+.pageChipDefault {
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-ui);
+  opacity: 0.85;
+}
+
+/* ページ名＋消す操作。 */
+.pageTools {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* 切替タブの中で面を描くときの帯（見本表示用）。 */
+.previewMenuTabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--color-hairline);
+  background: var(--color-canvas-sunken);
+  padding: 2px 4px 0;
+}
+
+.previewMenuTab {
+  flex: 1;
+  padding: 2px 4px;
+  border-radius: var(--radius-mini) var(--radius-mini) 0 0;
+  font-size: var(--text-nano);
+  line-height: 1.4;
+  text-align: center;
+  color: var(--color-ink-faint);
+  background: var(--color-canvas);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewMenuTabOn {
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.previewMenuImage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+.previewMenuImage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.previewMenuAreas {
+  position: absolute;
+  inset: 0;
+}
+
+.previewMenuAreaBox {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4, 4px);
+  min-width: 0;
+  border: 1px dashed rgba(29, 29, 31, 0.4);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.previewMenuAreaIcon { flex-shrink: 0; color: var(--color-ink); }
+.previewMenuAreaName { max-width: 100%; padding-inline: var(--tpl-rich-menu-area-label-pad); overflow: hidden; color: var(--color-ink); font-size: var(--text-micro); font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 3px var(--color-canvas), 0 0 3px var(--color-canvas); }
+
+.previewMenuEmpty {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 2500 / 1686;
+  border: 1px dashed var(--color-hairline);
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-faint);
+  font-size: 10px;
+  padding: 8px;
+  text-align: center;
+}
+
+/* 画像が無いときも面の区切り（点線）を出し、文はその上に重ねる。 */
+.previewMenuEmptyText {
+  position: relative;
+  padding: 0 4px;
+  background: var(--color-canvas-sunken);
+}
+
+/* 出す順番（番号つきの並び）。 */
+/* 板 「出す順番」：行の間 6、順番の数字は裸の 13px 太字。 */
+.orderList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orderRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-control, 8px);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  font-size: 13px;
+}
+
+.orderRowSelf {
+  outline-color: var(--color-accent-deep);
+  background: var(--color-accent-soft);
+}
+
+.orderNum {
+  flex: none;
+  color: var(--color-ink-faint);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.orderRowSelf .orderNum {
+  color: var(--color-accent-deep);
+}
+
+.orderName {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--color-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 使っていない補助の余白・文字は置かない（予算のため。使うときに足す）。 */
+
+/* 青い案内帯（既定が入れ替わる注意など）。 */
+/* 板  の注意の帯：絵の青い地・13px・印は青。段の中に置く。 */
+
+.infoBandIcon {
+  flex: none;
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--color-action);
+}
+
+/* 公開の前の確認（3つの行）。 */
+.checkList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-eds-tag-card-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 板 「公開の前の確認」：行は下の線で区切る。印は 18。 */
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 0;
+  box-shadow: var(--shadow-row-line);
+}
+
+.checkIcon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.checkIconOk {
+  color: var(--color-accent-deep);
+}
+
+.checkIconWarn {
+  color: var(--color-warning);
+}
+
+.checkIconYet {
+  color: var(--color-ink-faint);
+}
+
+.checkIconNg {
+  color: var(--color-danger);
+}
+
+.checkBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+/* 板 ：1・2行目の「見直す」は枠の無い押しボタン（高さ36・左右14）。 */
+.checkRetry {
+  flex: none;
+  height: var(--tpl-eds-ghost-h);
+  padding: var(--tpl-eds-ghost-pad);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.checkRetry:disabled {
+  opacity: var(--polish-disabled-opacity);
+  cursor: not-allowed;
+}
+
+.checkName {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: var(--tpl-eds-name-lh);
+}
+
+.checkNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-eds-hint-lh);
+}
+
+.checkAction {
+  flex: none;
+}
+
+/* 「終わりを決める」の箱（枠・角10・余白12/14・間8）。上の行は題とトグル。 */
+.endBox { display: flex; flex-direction: column; gap: var(--tpl-eds-head-gap); padding: var(--tpl-eds-end-pad); border-radius: var(--radius-control); outline: 1px solid var(--color-hairline); outline-offset: -1px; }
+.endHead { display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-eds-head-gap); }
+.endTitle { color: var(--color-ink); font-size: var(--text-label); font-weight: 600; }
+.endDate { flex: none; width: var(--tpl-eds-end-date-w); }
+.endDate > * { width: 100%; }
+.endDate button { height: var(--tpl-eds-ghost-h); min-height: 0; }
+/* 「終わりを決める」の入力行（題の下）。 */
+.endRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--color-ink-secondary);
+}
+
+/* 面の動きカードの見出し。 */
+.areaEditTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 読み込み・失敗の板。 */
+.stateCard {
+  padding: var(--tpl-rm-state-pad);
+  border: 1px solid var(--card-edge);
+  border-radius: var(--radius-card, 12px);
+  background: var(--color-canvas);
+  text-align: center;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  box-shadow: var(--card-shadow);
+}
+
+.pageHead { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: var(--tpl-rm-head-pad); border-bottom: 1px solid var(--color-hairline); }
+.previewColumn { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 24px; border-left: 1px solid var(--color-hairline); background: var(--color-surface-pearl); }
+
+@container (max-width: 560px) { .fieldGrid { grid-template-columns: minmax(0, 1fr); } }
+
+/* 段の中の間（絵どおり14・題と説明の間2）。Tailwind の半端な段の代わりに型の変数。 */
+.stackSection { gap: var(--tpl-section-gap); }
+.stackCompact { gap: var(--tpl-compact-gap); }
+
+/* 右の列の「LINEでの見え方を見る」は狭い板（・白い板 1100 未満）だけ。そのときスマホの見本は畳む。 */
+.railPhoneButton { display: none; width: 100%; }
+.railPhoneButton > * { width: 100%; }
+@container v8-page (max-width: 1099px) {
+  .railPhoneButton { display: flex; }
+  .railPhone { display: none; }
+}
+
+/* 採用案 K6Ot7O：①のタブの名前（タブの数だけ横に並べる）。 */
+.tabNameGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--tpl-hb2-op-col-gap); }
+
+/* 採用案 K6Ot7O：①の画像（タブごとに1枚）。枠（MediaSlot）を横に並べ、上にタブ〇「名前」。 */
+.tabImageGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tpl-carousel-media-first-w)), 1fr)); gap: var(--tpl-hb2-op-col-gap); }
+.tabImageSlot { display: flex; flex-direction: column; gap: var(--tpl-hb2-op-field-gap); min-width: 0; }
+.tabImageHead { overflow: hidden; color: var(--color-ink); font-size: var(--text-caption); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 採用案 K6Ot7O：②の頭は「直すタブ」の切り替えと、①へ戻る文字リンクの1段だけ。 */
+.tabSwitchRow { display: flex; align-items: center; gap: var(--tpl-hb2-op-col-gap); flex-wrap: wrap; min-width: 0; }
+.tabSwitchLink { margin-left: auto; }
+
+/* 押された回数の注意（絵：11px・行 18）。2行に収める。 */
+.tapNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-hb2-op-note-lh);
+}
+
+/* 直すとき（/rich-menus/edit）：下書きを読み込むまでの一行。 */
+.editLoading { margin: 0; padding: var(--tpl-eds-loading-pad); color: var(--color-ink-faint); font-size: var(--text-label); }
+
+/* 作る③④の段（絵：枠1本は内側の線・影なし）。共通のカードは外側の線で2px 高くなるので、この画面の段だけ線を内側へ。 */
+.flatCard { border: 0; outline: 1px solid var(--card-edge); outline-offset: -1px; box-shadow: var(--card-shadow); }
+/* 段の題は 15/700・行の高さ 22（共通の見出しは 23）。 */
+.flatCard h3 { line-height: var(--tpl-eds-card-title-lh); }
+
+/* 統括の④「確かめる」：左に形（幅 240）、右に面ごとの動きの一覧（行の間は線）。 */
+.hqReview { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-24); align-items: start; }
+.hqReviewShape { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.hqReviewActions { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.hqReviewLabel { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-label); line-height: var(--tpl-rm-review-label-lh); }
+.hqActionList { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.hqActionRow { display: flex; align-items: center; gap: var(--space-12); min-height: var(--tpl-rm-review-action-h); padding: var(--space-6) 0; box-shadow: var(--shadow-row-line); }
+.hqActionLetter {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tpl-rm-review-letter); height: var(--tpl-rm-review-letter);
+  border-radius: var(--radius-pill); background: var(--color-canvas-sunken); color: var(--color-accent-deep);
+  font-size: var(--text-label); font-weight: 600;
+}
+.hqActionName { flex: 1; min-width: 0; overflow: hidden; color: var(--color-ink); font-size: var(--text-body); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.hqActionValue { flex: none; color: var(--color-ink-secondary); font-size: var(--text-caption); white-space: nowrap; }
+
+/* 板 「確かめる」：左に小さな見本（幅 165）、右に面ごとの動き。 */
+.reviewRow { display: flex; align-items: flex-start; gap: var(--polish-space-card); min-width: 0; }
+.reviewThumb { flex: none; width: var(--tpl-rm-review-thumb-w); display: flex; flex-direction: column; gap: var(--space-8); }
+.reviewCaption { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-rm-face-label-lh); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reviewFaces { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-8); }
+.reviewFacesTitle { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: 500; line-height: var(--tpl-rm-face-label-lh); }
+.faceList { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.faceGroup { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.faceGroupName { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: 600; line-height: var(--tpl-rm-face-label-lh); }
+.faceRow { display: flex; align-items: center; gap: var(--space-10); min-height: var(--tpl-rm-face-row-h); min-width: 0; }
+.faceLetter { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--space-20); height: var(--space-20); border-radius: var(--radius-pill); background: var(--color-surface-pearl); color: var(--color-ink-secondary); font-size: var(--text-micro); font-weight: 600; }
+.faceName { flex: 1; min-width: 0; color: var(--color-ink); font-size: var(--text-body); font-weight: 600; line-height: var(--tpl-rm-face-name-lh); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.faceSummary { flex: none; max-width: 55%; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-rm-face-summary-lh); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.faceSummaryWarn { flex: none; color: var(--color-warning); font-size: var(--text-caption); font-weight: 600; line-height: var(--tpl-rm-face-summary-lh); white-space: nowrap; }
+.endNote { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-rm-face-summary-lh); }
+
+/* 文字だけのボタンの押せる範囲は高さ 24（§6.5 の 7）。 */
+.checkAction > button { position: relative; }
+.checkAction > button::before { content: ''; position: absolute; inset-inline: 0; inset-block: min(0px, calc((100% - var(--polish-hit-min)) / 2)); }
+
+/* 板 v02「3 画像の大きさ」：使う範囲を選ぶ。左に入れた画像と枠、右に説明と2つのボタン。 */
+.cropRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.cropStage {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--color-ink-secondary);
+  touch-action: none;
+  user-select: none;
+}
+
+.cropImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 枠の外は暗く、枠の中は明るく見せる。 */
+.cropFrame {
+  position: absolute;
+  border: 2px solid var(--color-canvas);
+  box-shadow: var(--tpl-rm-crop-dim);
+  cursor: move;
+  outline: none;
+}
+
+.cropFrame:focus-visible {
+  border-color: var(--color-focus-ring);
+}
+
+/* ボタンの区切り：今の形の面を白い線で重ねる。 */
+.cropGuide {
+  position: absolute;
+  border: 1px solid var(--tpl-rm-crop-guide);
+  pointer-events: none;
+}
+
+.cropHandle {
+  position: absolute;
+  width: var(--tpl-rm-crop-handle);
+  height: var(--tpl-rm-crop-handle);
+  border: 1px solid var(--color-ink-secondary);
+  border-radius: var(--tpl-rm-crop-handle-radius);
+  background: var(--color-canvas);
+}
+
+/* 角は枠の内側に置き、画像の端に枠が来ても切れないようにする。 */
+.cropHandle[data-corner='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.cropHandle[data-corner='ne'] { right: 0; top: 0; cursor: nesw-resize; }
+.cropHandle[data-corner='sw'] { left: 0; bottom: 0; cursor: nesw-resize; }
+.cropHandle[data-corner='se'] { right: 0; bottom: 0; cursor: nwse-resize; }
+
+/* 作っている間：画像の上に処理中を重ねる。 */
+.cropWorking {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--tpl-rm-crop-working-bg);
+  color: var(--color-canvas);
+  font-size: var(--tpl-rm-crop-title);
+  font-weight: 700;
+  text-align: center;
+}
+
+.cropSpin {
+  animation: cropSpin var(--motion-spin) linear infinite;
+}
+
+@keyframes cropSpin {
+  to { transform: rotate(360deg); }
+}
+
+.cropSide {
+  display: flex;
+  flex: 1 1 var(--tpl-rm-crop-side-min);
+  flex-direction: column;
+  gap: 8px;
+  min-width: var(--tpl-rm-crop-side-min);
+}
+
+.cropSideTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-rm-crop-title);
+  font-weight: 700;
+}
+
+.cropSideText {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-rm-crop-text);
+  line-height: 1.5;
+}
+
+.cropSideHint {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: var(--tpl-rm-crop-hint);
+}
+
+/* ［この範囲で使う］［選び直す］：同じ幅・同じ高さで横に並べる。 */
+.cropButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* 1MB 以下にするため画質を下げたときの知らせ（止めずに知らせる）。 */
+.softNotice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-card);
+  background: var(--color-warning-bg);
+  color: var(--color-ink);
+  font-size: var(--tpl-rm-soft-text);
+  line-height: 1.6;
+}
+
+.softNoticeTitle {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: var(--tpl-rm-soft-title);
+  font-weight: 700;
+}
+
+.softNoticeActions {
+  display: flex;
+  gap: 8px;
+}

@@ -1,3 +1,4 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 /*
  * ページ内タブ。Pencil V5 の `VPn1F`（選択中）と `ISA1Q`（通常）。
@@ -11,11 +12,8 @@
  */
 
 .list {
-  display: flex;
-  align-items: flex-end; /* alignItems: end */
-  justify-content: space-between; /* justifyContent: space_between */
-  gap: 26px; /* gap: 26 */
-  height: 44px; /* 種別タブ height: 44 */
+  display: flex; /* alignItems: end */
+  justify-content: space-between; /* justifyContent: space_between */ /* gap: 26 */ /* 種別タブ height: 44 */
   border-bottom: 1px solid var(--color-hairline);
 }
 
@@ -23,8 +21,6 @@
 .items {
   display: flex;
   min-width: 0;
-  align-items: flex-end;
-  gap: 26px;
 }
 
 /* タブ行の右端。ヘッダー操作を独立した行にしない。 */
@@ -37,14 +33,9 @@
 }
 
 .tab {
-  display: inline-flex;
-  align-items: center; /* alignItems: center */
-  height: 44px; /* height: 44 */
-  padding: 0 4px; /* padding: [0, 4] */
+  display: inline-flex; /* alignItems: center */ /* height: 44 */ /* padding: [0, 4] */
   border-bottom: 2px solid transparent; /* strokeWidth: {bottom: 2} / stroke: #00000000 */
-  color: var(--color-ink-secondary); /* fill: $ink-secondary */
-  font-size: var(--text-body); /* fontSize: $size-body */
-  font-weight: 500; /* fontWeight: 500 */
+  color: var(--color-ink-secondary); /* fill: $ink-secondary */ /* fontSize: $size-body */ /* fontWeight: 500 */
   white-space: nowrap;
   cursor: pointer;
   background: none;
@@ -55,22 +46,19 @@
 }
 
 .tab:focus-visible {
-  outline: 2px solid var(--color-status-info);
+  outline: 2px solid var(--color-action);
   outline-offset: 2px;
 }
 
 .tab:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  opacity: var(--polish-disabled-opacity);
 }
 
 /* VPn1F 共通 ページ内タブ項目（選択中）
  * #976 U084: 文字色は `$accent`(#06c755、白地で2.26:1) から
  * `$accent-deep`(#087a3e、5.44:1) へ。下線も同じ色で揃える。 */
-.current {
-  border-bottom-color: var(--color-accent-deep);
-  color: var(--color-accent-deep);
-  font-weight: 700; /* fontWeight: 700 */
+.current { /* fontWeight: 500 */
   cursor: default;
 }
 
@@ -82,10 +70,6 @@
   font-weight: 600;
 }
 
-.current .count {
-  color: var(--color-accent-deep);
-}
-
 /*
  * #1014 U029: 390pxではタブ4個と右端の操作が44pxの1行に入らず、
  * 重なって読めなかった。狭い画面ではタブ行を折り返し、タブは横に
@@ -94,7 +78,6 @@
 @media (max-width: 767px) {
   .list {
     flex-wrap: wrap;
-    height: auto;
     padding-bottom: 8px;
   }
 
@@ -107,4 +90,147 @@
     padding-bottom: 0;
   }
 }
+
+/*
+ * ★V8「タブ」（clV5c）：選んだタブは緑ではなく墨の下線＋墨の600。
+ * 選んでないタブは ink-secondary の 500。下線は共通FLIPの200ms、文字色は120msで切り替える。
+ */
+:root .list {
+  gap: 24px;
+  height: var(--tpl-tabs-h); /* 画面の板（ ほか72枚）：高さ28。部品見本 clV5c の35は少数なので板に合わせる */
 }
+
+:root .items {
+  gap: 24px;
+}
+
+:root .tab {
+  height: var(--tpl-tabs-h);
+  align-items: flex-end; /* 文字は下付き（文字の下10） */
+  padding-bottom: var(--tpl-tabs-pad-bottom);
+  font-size: var(--text-body); /* ：13px */
+  line-height: var(--tpl-tabs-text-lh);
+  transition:
+    color var(--motion-fast) var(--motion-ease-out),
+    border-color var(--motion-fast) var(--motion-ease-out);
+}
+
+:root .current {
+  border-bottom-color: var(--color-ink);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+/*
+ * ★V8 仕上げ（M10）：選ばれている下線が共通FLIPで移る（200ms）。
+ * 測れたときだけ動く印を出し、枠線の下線は消す。
+ * 測れないときは枠線の下線が残る（tabs.tsx の data-sliding）。
+ */
+:root .items {
+  position: relative;
+}
+
+:root .indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: var(--radius-mini);
+  background: var(--color-ink);
+  transform-origin: left center;
+  transition-property: none;
+}
+
+:root .items[data-sliding='true'] .current {
+  border-bottom-color: transparent;
+}
+
+:root .current .count {
+  color: var(--color-ink-faint);
+}
+
+/* 狭い幅ではタブが折り返すので、帯の高さ固定を外す（v8 のみ）。 */
+@media (max-width: 767px) {
+  :root .list {
+    height: auto;
+  }
+}
+
+/* V8 正本HTMLの実寸。管理画面には適用しない。 */
+:root .list { height: auto; align-items: flex-start; }
+:root .items { align-items: flex-start; }
+:root .tab { height: auto; padding: 0 0 12px; border: 0; line-height: 20px; font-family: var(--font-sans); }
+:root .current { border-bottom: 2px solid var(--color-ink); }
+:root .items[data-sliding='true'] .current { border-bottom-color: transparent; }
+:root .indicator { border-radius: 0; }
+/* 詰めた段（size="compact"）：文字の行だけ詰める。下12・間24・線は同じ。 */
+:root .list[data-size='compact'] .tab { min-height: 0; line-height: var(--tpl-tabs-compact-lh); }
+/* 選んだタブの下線は段の線に重ねる（絵の下線は段の高さを足さない）。 */
+:root .list[data-size='compact'] .current { margin-bottom: var(--tpl-tabs-compact-line-overlap); }
+:root .list[data-spacing='settings'] .items { gap: var(--tpl-sb-tab-gap); }
+:root .list[data-spacing='settings'] .tab { padding-bottom: var(--tpl-sb-tab-pad-bottom); }
+:root .count[data-tone='warning'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  padding: var(--tpl-tab-count-pad);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-tabs-text-lh);
+  color: var(--color-on-accent);
+  background: var(--color-status-danger);
+}
+:root .list[data-size='notification'] .items { gap: var(--tpl-nt-tab-gap); }
+:root .list[data-size='notification'] .tab { min-height: 0; padding-bottom: var(--tpl-nt-tab-pad); line-height: var(--tpl-nt-tab-lh); }
+}
+
+:root .list[data-spacing="compact"] .items { gap: var(--tpl-rt-tab-gap); }
+/* EC等の設定本文に入る詰めたタブ。 */
+:root .list[data-size='settings'] .items { gap: var(--tpl-sb-tab-gap); }
+:root .list[data-size='settings'] .tab {
+  padding-bottom: var(--tpl-sb-tab-pad-bottom);
+  line-height: var(--tpl-sb-row-name-lh);
+  border-bottom: var(--tpl-sb-tab-line) solid transparent;
+}
+:root .list[data-size='settings'] .current { border-bottom-color: var(--color-ink); }
+:root .list[data-size='settings'] .items[data-sliding='true'] .current { border-bottom-color: transparent; }
+/* 文字18＋下の余白10の段。指定したタブだけで使う。 */
+:root .list[data-size='short'] .tab {
+  box-sizing: border-box; height: var(--tpl-wh-tab-h); min-height: 0;
+  align-items: flex-start; padding-bottom: 0; line-height: var(--tpl-tabs-text-lh);
+}
+
+:root .list[data-wrap='true'] { min-width: 0; max-width: 100%; height: auto; min-height: var(--tpl-tabs-h); }
+.list[data-wrap='true'] .items { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+
+/* ：形の指定にかかわらず36px。滑る下線の動きは保つ。 */
+:root .list .tab.tab {
+  box-sizing: border-box;
+  height: var(--tpl-tabs-h);
+  min-height: var(--tpl-tabs-h);
+  padding: 0;
+  align-items: center;
+  line-height: 20px;
+  font-size: var(--text-body);
+  font-weight: var(--tpl-tabs-weight);
+  border-bottom: 2px solid transparent;
+  margin-bottom: 0;
+}
+:root .list .current.current {
+  font-weight: var(--tpl-tabs-current-weight);
+  border-bottom-color: var(--color-ink);
+}
+:root .list .items[data-sliding='true'] .current { border-bottom-color: transparent; }
+/* 通知の固定絵は文字を段の上へ置く。高さ36と切り替えの動きは共通。 */
+:root .list[data-size='notification'] .tab.tab { align-items: flex-start; }
+
+:root .list .tab.tab { padding-block-start: var(--tpl-tabs-center-inset); }
+
+html:root .list .current.current {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* 右の操作の下へ区切り線を伸ばさない。操作のない行の全幅線は保つ。 */
+html:root .list[data-line='tabs'] { border-bottom: 0; }
+html:root .list[data-line='tabs'] > .items { border-bottom: 1px solid var(--color-hairline); }

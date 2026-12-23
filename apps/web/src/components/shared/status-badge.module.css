@@ -1,61 +1,51 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
-.badge {
+:root .badge {
   display: inline-flex;
+  box-sizing: border-box;
   align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-pill);
-  padding: 7px 12px;
-  font-size: var(--text-caption);
-  font-weight: 700;
-  line-height: 1;
+  justify-content: flex-start;
+  flex-shrink: 0;
+  gap: var(--polish-status-gap);
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  height: var(--tpl-badge-h);
+  padding: var(--badge-padding, var(--polish-status-pad));
+  border: 0;
+  border-radius: var(--polish-status-radius);
+  background: var(--status-bg, var(--polish-status-neutral-bg));
+  color: var(--status-ink, var(--polish-status-neutral-ink));
+  font-family: var(--font-sans);
+  font-size: var(--polish-text-support);
+  font-weight: var(--polish-status-weight);
+  line-height: calc(var(--polish-text-support) * var(--text-lh));
   white-space: nowrap;
 }
-
-.compact {
-  padding: 4px 8px;
-  /* ★V7：10px は表の中で読みにくかった（better-typography：12px を大きく下回らない）。 */
-  font-size: var(--text-micro);
+.badge::before {
+  content: '';
+  width: var(--polish-status-dot-size);
+  height: var(--polish-status-dot-size);
+  flex: 0 0 var(--polish-status-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--status-dot, var(--polish-status-neutral-dot));
+}
+.noDot::before { content: none; }
+/* 地の色のある札：色の点＋色の字＋薄い地。色の値は globals.css の --polish-status-*。 */
+.success { --status-dot: var(--polish-status-success-dot); --status-bg: var(--polish-status-success-bg); --status-ink: var(--polish-status-success-ink); }
+.info { --status-dot: var(--polish-status-info-dot); --status-bg: var(--polish-status-info-bg); --status-ink: var(--polish-status-info-ink); }
+.warning { --status-dot: var(--polish-status-warning-dot); --status-bg: var(--polish-status-warning-bg); --status-ink: var(--polish-status-warning-ink); }
+.caution { --status-dot: var(--polish-status-caution-dot); --status-bg: var(--polish-status-caution-bg); --status-ink: var(--polish-status-caution-ink); }
+.danger { --status-dot: var(--polish-status-danger-dot); --status-bg: var(--polish-status-danger-bg); --status-ink: var(--polish-status-danger-ink); }
+.neutral { --status-dot: var(--polish-status-neutral-dot); --status-bg: var(--polish-status-neutral-bg); --status-ink: var(--polish-status-neutral-ink); }
+.instagram { --status-dot: var(--polish-status-instagram-dot); --status-bg: var(--polish-status-instagram-bg); --status-ink: var(--polish-status-instagram-ink); }
+.badge[data-surface='white'] { background: var(--color-canvas); }
+.compact, .micro { font-size: var(--polish-text-support); }
+.annotation { padding: 0 var(--tpl-tag-name-gap); background: transparent; color: var(--color-ink-faint); font-size: var(--tpl-tag-note-size); font-weight: 500; line-height: var(--tpl-row-sub-lh); }
+.badge[data-size='dining'] { padding: 2px 14px; }
+.badge[data-size='delivery'] { padding: var(--tpl-rt-dlv-badge-pad); gap: var(--tpl-rt-dlv-badge-gap); }
+.badge[data-size='delivery']:has(> svg) { gap: var(--tpl-rt-dlv-badge-mark-gap); }
+.badge a:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
 }
 
-.neutral {
-  background: var(--color-shell);
-  color: var(--color-ink-secondary);
-}
-
-.info {
-  background: var(--color-status-info-soft);
-  color: var(--color-status-info);
-}
-
-.warning {
-  background: var(--color-status-warn-soft);
-  color: var(--color-status-warn-deep);
-}
-
-/*
- * #669 成功の札の文字は success に1本化する。accent-deep（#087a3e）と
- * success（#047833）が同役で共存していた。地は同値（#e8f8ee）のまま。
- */
-.success {
-  background: var(--color-success-bg);
-  color: var(--color-success);
-}
-
-.danger {
-  background: var(--color-status-danger-soft);
-  /*
-   * #702: 文字は --color-danger(#b3261e)。--color-status-danger(#e5484d)
-   * だと薄い地で 3.53:1 しかなく AA(4.5:1)に届かない。#b3261e なら 5.89:1。
-   */
-  color: var(--color-danger);
-}
-
-/*
- * 「？」の吹き出しの中の「くわしく」。見た目は HelpTip 側が持つ。
- * ここでは押せるものとして輪郭の存在を契約へ示す。
- */
-.badge a:focus-visible {
-  outline: 2px solid var(--color-status-info);
-  outline-offset: 1px;
-}
-}
+:root .badge { padding-block-start: calc(2px + var(--polish-text-center-inset)); }

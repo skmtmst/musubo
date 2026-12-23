@@ -1,3 +1,8 @@
+import { canonicalAllergyOptions } from '@line-crm/shared';
+import { jstCalendar as japanCalendar } from '@line-crm/shared';
+import { personalDataRetention } from './personal-data-retention.js';
+import { sqlIdSet } from '@line-crm/db/id-queries';
+import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
 import {
   getLinkBaseUrl,
@@ -5,35 +10,97 @@ import {
   getTrackedLinkBaseUrl,
   setTrackedLinkBaseUrl,
 } from '@line-crm/db';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-
+import { saveVersionedAccountSetting } from '@line-crm/db';
+import {accountCustomerLook, CUSTOMER_LOOK_KEY} from '../services/customer-look.js';
+import {customerLookError, resolveCustomerLook} from '@line-crm/shared';
+import { validateAllergyValues } from '@line-crm/shared';
+import { ALLERGY_OPTIONS_KEY, accountAllergyOptions } from '../services/allergy-options.js';
+import { fail } from '../lib/fail.js';
+import { readSetupPrecheck } from '@line-crm/shared';
+import { SETUP_PRECHECK_SETTING_KEY, accountSetupPrecheck } from '../services/setup-precheck.js';
 const accountSettings = new Hono<Env>();
+accountSettings.route('/', personalDataRetention);
+accountSettings.put('/api/account-settings/customer-look',requireRole('owner','admin'),inputJsonBoundary(),async c=>{
+ const body=await c.req.json<{accountId?:unknown;expectedVersion?:unknown;look?:unknown}>();
+ if (typeof body.accountId !== 'string' || !body.accountId || typeof body.expectedVersion !== 'number' || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 0) return c.json({success:false,error:'店と確認した版を指定してください'},422);
+ if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[body.accountId])) return c.json({success:false,error:'権限がありません'},403);
+ const error=customerLookError(body.look);if(error)return c.json({success:false,error},422);
+ const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:CUSTOMER_LOOK_KEY,expectedVersion:body.expectedVersion,data:resolveCustomerLook(body.look)});
+ if(result.status==='conflict')return c.json({success:false,code:'SAVE_CONFLICT',error:'ほかの人が保存しました。最新の設定を読み直してください。'},409);
+ return c.json({success:true,data:{version:result.setting.version,look:result.setting.data}});
+});
+accountSettings.get('/api/account-settings/customer-look',requireRole('owner','admin','staff'),async c=>{
+ const accountId=c.req.query('accountId');
+ if (!accountId) return c.json({success:false,error:'店を選んでください'},400);
+ if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[accountId])) return c.json({success:false,error:'権限がありません'},403);
+ return c.json({success:true,data:await accountCustomerLook(c.env.DB,accountId)});
+});
 const MAX_TEST_RECIPIENTS = 90;
+
+// はじめにやることの「事前確認」（使うものを4つ）。読むのは担当者も、保存はオーナー・管理者。
+accountSettings.get('/api/account-settings/setup-precheck', requireRole('owner','admin','staff'), async c => {
+  const accountId=c.req.query('accountId');
+  if (!accountId) return inputError(c,{success:false,error:'お店を選んでください'},400,['accountId']);
+  if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[accountId])) return c.json({success:false,error:'このお店の設定は読めません'},403);
+  return c.json({success:true,data:await accountSetupPrecheck(c.env.DB,accountId)});
+});
+accountSettings.put('/api/account-settings/setup-precheck', requireRole('owner','admin'), inputJsonBoundary(), async c => {
+  const body=await c.req.json<{accountId?:unknown;expectedVersion?:unknown;answers?:unknown}>();
+  if (typeof body.accountId !== 'string' || !body.accountId || typeof body.expectedVersion !== 'number' || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 0) return inputError(c,{success:false,error:'お店と保存した版を確認してください'},400,['accountId','expectedVersion']);
+  if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[body.accountId])) return c.json({success:false,error:'このお店の設定は変えられません'},403);
+  const answers=readSetupPrecheck(body.answers);
+  if (!answers) return inputError(c,{success:false,error:'4つの質問すべてに答えてください'},422,['answers']);
+  const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:SETUP_PRECHECK_SETTING_KEY,expectedVersion:body.expectedVersion,data:answers});
+  if (result.status==='conflict') return c.json({success:false,code:'SAVE_CONFLICT',error:'ほかの人が先に保存しました。最新の答えを読み直してください。'},409);
+  return c.json({success:true,data:{version:result.setting.version,answers:result.setting.data}});
+});
+
+accountSettings.get('/api/account-settings/allergy-options', requireRole('owner','admin','staff'), async c => {
+  const accountId=c.req.query('accountId');
+  if (!accountId) return inputError(c,{success:false,error:'お店を選んでください'},400,['accountId']);
+  if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[accountId])) return c.json({success:false,error:'このお店の設定は読めません'},403);
+  return c.json({success:true,data:await accountAllergyOptions(c.env.DB,accountId)});
+});
+accountSettings.put('/api/account-settings/allergy-options', requireRole('owner','admin'), inputJsonBoundary(), async c => {
+  const body=await c.req.json<{accountId?:string;expectedVersion?:number;options?:unknown}>();
+  if (!body.accountId || !Number.isInteger(body.expectedVersion) || Number(body.expectedVersion)<0) return inputError(c,{success:false,error:'お店と保存した版を確認してください'},400,['accountId','expectedVersion']);
+  if (!await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[body.accountId])) return c.json({success:false,error:'このお店の設定は変えられません'},403);
+  if (!Array.isArray(body.options)) return inputError(c,{success:false,error:'選択肢を確認してください'},422,['options']);
+  const checked=validateAllergyValues(body.options);
+  if (!checked.ok) return inputError(c,{success:false,error:checked.error},422,['options']);
+  const result=await saveVersionedAccountSetting(c.env.DB,{accountId:body.accountId,key:ALLERGY_OPTIONS_KEY,expectedVersion:body.expectedVersion!,data:canonicalAllergyOptions(checked.values)});
+  return result.status==='conflict' ? c.json({success:false,code:'SAVE_CONFLICT',error:'ほかの人が先に保存しました',data:result.current},409) : c.json({success:true,data:{version:result.setting.version,options:result.setting.data}});
+});
 
 // GET /api/account-settings/test-recipients?accountId=xxx
 accountSettings.get('/api/account-settings/test-recipients', async (c) => {
   const accountId = c.req.query('accountId');
-  if (!accountId) return c.json({ success: false, error: 'accountId required' }, 400);
+  if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED');
+  if (!(await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId]))) {
+    return fail(c, 403, 'FORBIDDEN');
+  }
 
   const row = await c.env.DB.prepare(
-    `SELECT value FROM account_settings WHERE line_account_id = ? AND key = 'test_recipients'`
-  ).bind(accountId).first<{ value: string }>();
+    `SELECT value, confirmation_revision FROM account_settings WHERE line_account_id = ? AND key = 'test_recipients'`
+  ).bind(accountId).first<{ value: string; confirmation_revision: number }>();
 
   const friendIds: string[] = row ? JSON.parse(row.value) : [];
 
   if (friendIds.length === 0) {
-    return c.json({ success: true, data: [] });
+    return c.json({ success: true, data: [], confirmationRevision: row?.confirmation_revision ?? 0 });
   }
-  const placeholders = friendIds.map(() => '?').join(',');
+  const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
     `SELECT id, display_name, picture_url FROM friends WHERE id IN (${placeholders})`
-  ).bind(...friendIds).all<{ id: string; display_name: string; picture_url: string | null }>();
+  ).bind(...(friendIds.length ? sqlIdSet(friendIds).binds : [])).all<{ id: string; display_name: string; picture_url: string | null }>();
 
   return c.json({
     success: true,
+    confirmationRevision: row?.confirmation_revision ?? 0,
     data: friends.results.map(f => ({
       id: f.id,
       displayName: f.display_name,
@@ -49,50 +116,42 @@ accountSettings.get('/api/account-settings/test-recipients', async (c) => {
 // line_user_idで両方が一致する有効な行だけを候補にする。
 accountSettings.get('/api/account-settings/test-recipient-login-users', async (c) => {
   const accountId = c.req.query('accountId');
-  if (!accountId) return c.json({ success: false, error: 'accountId required' }, 400);
+  if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED');
+  if (!(await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId]))) {
+    return fail(c, 403, 'FORBIDDEN');
+  }
   const tenantId = c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID;
 
   const result = await c.env.DB.prepare(
-    `SELECT
-       f.id,
-       COALESCE(NULLIF(f.display_name, ''), sm.name) AS display_name,
-       f.picture_url,
-       sm.name AS staff_name,
-       CASE WHEN f.line_account_id = ? THEN 1 ELSE 0 END AS same_account
-     FROM staff_members sm
-     JOIN friends f ON f.line_user_id = sm.line_user_id
-       AND (
-         f.line_account_id = ?
-         OR NOT EXISTS (
-           SELECT 1 FROM friends scoped
-            WHERE scoped.line_user_id = sm.line_user_id
-              AND scoped.line_account_id = ?
-         ) AND (
-           EXISTS (
-             SELECT 1 FROM line_accounts fallback_account
-              WHERE fallback_account.id = f.line_account_id
-                AND COALESCE(fallback_account.tenant_id, ?) = ?
-           ) OR (f.line_account_id IS NULL AND ? = ?)
-         )
-       )
-     WHERE sm.is_active = 1
-       AND COALESCE(sm.tenant_id, ?) = ?
-       AND sm.line_user_id IS NOT NULL
-       AND f.is_following = 1
-     ORDER BY same_account DESC, sm.created_at ASC`
-  // C-2bで複合一意制約へ移行したら、上のNOT EXISTSフォールバックを外す。
-  // 現在は既存の別アカウント・未割当行を候補から消さず、同じ応答を保つ。
-  ).bind(
-    accountId,
-    accountId,
-    accountId,
-    DEFAULT_TENANT_ID,
-    tenantId,
-    tenantId,
-    DEFAULT_TENANT_ID,
-    DEFAULT_TENANT_ID,
-    tenantId,
-  ).all<{
+    `WITH scope(account_id, tenant_id, default_tenant_id) AS (VALUES (?, ?, ?)),
+     candidates AS (
+       SELECT f.id, COALESCE(NULLIF(f.display_name, ''), sm.name) AS display_name,
+              f.picture_url, sm.name AS staff_name, sm.created_at AS staff_created_at,
+              CASE WHEN f.line_account_id = scope.account_id THEN 1 ELSE 0 END AS same_account,
+              ROW_NUMBER() OVER (PARTITION BY sm.id ORDER BY f.line_account_id IS NULL, f.line_account_id, f.id) AS candidate_rank
+         FROM scope
+         JOIN staff_members sm ON COALESCE(sm.tenant_id, scope.default_tenant_id) = scope.tenant_id
+         JOIN friends f ON f.line_platform_user_id = sm.line_user_id
+         LEFT JOIN line_accounts friend_owner ON friend_owner.id = f.line_account_id
+        WHERE sm.is_active = 1 AND f.is_following = 1
+          AND (COALESCE(sm.account_scope, 'all') = 'all'
+               OR sm.assigned_line_account_id = scope.account_id
+               OR EXISTS (
+                 SELECT 1 FROM staff_account_scopes sas
+                  WHERE sas.staff_id = sm.id
+                    AND sas.line_account_id = scope.account_id
+               ))
+          AND (f.line_account_id IS NULL OR friend_owner.id IS NOT NULL)
+          AND COALESCE(friend_owner.tenant_id, scope.default_tenant_id) = scope.tenant_id
+          AND (f.line_account_id = scope.account_id OR NOT EXISTS (
+            SELECT 1 FROM friends scoped
+             WHERE scoped.line_platform_user_id = sm.line_user_id
+               AND scoped.line_account_id = scope.account_id
+          ))
+     )
+     SELECT id, display_name, picture_url, staff_name, same_account
+       FROM candidates WHERE candidate_rank = 1 ORDER BY same_account DESC, staff_created_at ASC, id ASC`
+  ).bind(accountId, tenantId, DEFAULT_TENANT_ID).all<{
     id: string;
     display_name: string | null;
     picture_url: string | null;
@@ -113,17 +172,17 @@ accountSettings.get('/api/account-settings/test-recipient-login-users', async (c
 });
 
 // PUT /api/account-settings/test-recipients
-accountSettings.put('/api/account-settings/test-recipients', requireRole('owner', 'admin'), async (c) => {
+accountSettings.put('/api/account-settings/test-recipients', requireRole('owner', 'admin'), inputJsonBoundary({"accountId":["string"],"friendIds":["array"]}), async (c) => {
   const body = await c.req.json<{ accountId: string; friendIds: string[] }>();
-  if (!body.accountId) return c.json({ success: false, error: 'accountId required' }, 400);
+  if (!body.accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED', {}, ["accountId"]);
   if (!Array.isArray(body.friendIds)) {
-    return c.json({ success: false, error: 'friendIds must be an array' }, 400);
+    return inputError(c, { success: false, error: 'friendIds must be an array' }, 400, ["friendIds"]);
   }
   if (body.friendIds.length > MAX_TEST_RECIPIENTS) {
-    return c.json({ success: false, error: `friendIds must contain at most ${MAX_TEST_RECIPIENTS} items` }, 400);
+    return inputError(c, { success: false, error: `friendIds must contain at most ${MAX_TEST_RECIPIENTS} items` }, 400, ["friendIds"]);
   }
   if (body.friendIds.some((friendId) => typeof friendId !== 'string' || friendId.length === 0)) {
-    return c.json({ success: false, error: 'friendIds must contain non-empty strings' }, 400);
+    return inputError(c, { success: false, error: 'friendIds must contain non-empty strings' }, 400, ["friendIds"]);
   }
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [body.accountId])) {
     return c.json({ success: false, error: 'Forbidden' }, 403);
@@ -131,22 +190,22 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
 
   const uniqueFriendIds = [...new Set(body.friendIds)];
   if (uniqueFriendIds.length > 0) {
-    const placeholders = uniqueFriendIds.map(() => '?').join(',');
+    const placeholders = sqlIdSet(uniqueFriendIds).sql;
     const matchingFriends = await c.env.DB.prepare(
       `SELECT id FROM friends WHERE line_account_id = ? AND id IN (${placeholders})`
-    ).bind(body.accountId, ...uniqueFriendIds).all<{ id: string }>();
+    ).bind(body.accountId, ...(uniqueFriendIds.length ? sqlIdSet(uniqueFriendIds).binds : [])).all<{ id: string }>();
     if (matchingFriends.results.length !== uniqueFriendIds.length) {
-      return c.json({ success: false, error: 'One or more friendIds are invalid for this account' }, 400);
+      return inputError(c, { success: false, error: 'One or more friendIds are invalid for this account' }, 400, ["accountId","friendIds"]);
     }
   }
 
   const id = crypto.randomUUID();
-  const now = new Date(Date.now() + 9 * 60 * 60_000).toISOString().replace('Z', '+09:00');
+  const now = japanCalendar().toISOString().replace('Z', '+09:00');
 
   await c.env.DB.prepare(
     `INSERT INTO account_settings (id, line_account_id, key, value, created_at, updated_at)
      VALUES (?, ?, 'test_recipients', ?, ?, ?)
-     ON CONFLICT (line_account_id, key) DO UPDATE SET value = ?, updated_at = ?`
+     ON CONFLICT (line_account_id, key) DO UPDATE SET value = ?, updated_at = ?, confirmation_revision = confirmation_revision + 1`
   ).bind(
     id, body.accountId, JSON.stringify(body.friendIds), now, now,
     JSON.stringify(body.friendIds), now,
@@ -157,10 +216,7 @@ accountSettings.put('/api/account-settings/test-recipients', requireRole('owner'
 
 // ── link_base_url (global setting, stored under sentinel '__global__') ─────────
 
-/**
- * GET /api/account-settings/link-base-url
- * Returns the configured short-link base URL (or null if not set).
- */
+
 accountSettings.get('/api/account-settings/link-base-url', async (c) => {
   const value = await getLinkBaseUrl(c.env.DB, '__global__');
   return c.json({ success: true, data: value });
@@ -173,7 +229,7 @@ accountSettings.get('/api/account-settings/link-base-url', async (c) => {
  * - Must start with https:// (if non-empty).
  * - Trailing slash is stripped before saving.
  */
-accountSettings.put('/api/account-settings/link-base-url', requireRole('owner'), async (c) => {
+accountSettings.put('/api/account-settings/link-base-url', requireRole('owner'), inputJsonBoundary(), async (c) => {
   const body = await c.req
     .json<{ value?: string }>()
     .catch((): { value?: string } => ({}));
@@ -184,20 +240,18 @@ accountSettings.put('/api/account-settings/link-base-url', requireRole('owner'),
     return c.json({ success: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Validation error';
-    return c.json({ success: false, error: message }, 400);
+    return inputError(c, { success: false, error: message }, 400, ["value"]);
   }
 });
 
-// ── tracked_link_base_url (global setting) ────────────────────────────────────
-// Base domain for message tracked links (/t/<code>). The domain must route
-// /t/* to the Worker (Redirect Rule or Custom Domain). Unset → WORKER_URL.
+// 計測リンクの独自ドメインは /t/* を Worker へ向ける必要がある。未設定なら WORKER_URL を使う。
 
 accountSettings.get('/api/account-settings/tracked-link-base-url', async (c) => {
   const value = await getTrackedLinkBaseUrl(c.env.DB, '__global__');
   return c.json({ success: true, data: value });
 });
 
-accountSettings.put('/api/account-settings/tracked-link-base-url', requireRole('owner'), async (c) => {
+accountSettings.put('/api/account-settings/tracked-link-base-url', requireRole('owner'), inputJsonBoundary(), async (c) => {
   const body = await c.req
     .json<{ value?: string }>()
     .catch((): { value?: string } => ({}));
@@ -208,7 +262,7 @@ accountSettings.put('/api/account-settings/tracked-link-base-url', requireRole('
     return c.json({ success: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Validation error';
-    return c.json({ success: false, error: message }, 400);
+    return inputError(c, { success: false, error: message }, 400, ["value"]);
   }
 });
 

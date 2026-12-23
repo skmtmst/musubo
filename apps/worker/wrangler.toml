@@ -38,21 +38,27 @@ binding = "AI"
 [images]
 binding = "CF_IMAGES"
 
+[[workflows]]
+binding = "BANNER_GENERATION_WORKFLOW"
+name = "musubo-banner-generation"
+class_name = "BannerGenerationWorkflow"
+
 [triggers]
 # :00/:05... は時刻厳守の通知・配信、:01/:06... は再実行可能な重い集計。
 # 6時間処理も別 invocation にして、走査の遅延を通知へ波及させない。
-crons = ["*/5 * * * *", "1-56/5 * * * *", "0 */6 * * *"]
+crons = ["* * * * *", "*/5 * * * *", "1-56/5 * * * *", "0 */6 * * *", "3-58/5 * * * *"]
 
 [vars]
+HQ_MEDIA_PURGE_ENABLED = "false"
+HQ_MEDIA_PURGE_D1_PLAN = "free"
 DEPLOY_ENV = "production"
 # Googleの機密スコープ審査（デモ動画の撮影と本番運用）のため本番でも有効。
-# 'true' で左メニューの「Googleビジネス」と /restaurant-test 配下のAPIが動く。
-# 管理画面の NEXT_PUBLIC_RESTAURANT_TEST_ENABLED と必ず同じ値にする。
+# 書き込みは確認画面＋owner/adminの権限が前提。確認していない内容の自動送信はしない
+# （時間をおいて送るのは、確認して予約した投稿だけ）。
+GOOGLE_BUSINESS_ENABLED = "true"
+# 飲食店の機能。本番でも使う。「使い方」で飲食店を選んだアカウントだけに開く。
 RESTAURANT_TEST_ENABLED = "true"
-# 実店舗のGoogleビジネスプロフィールへ、口コミ返信・店舗情報・写真・投稿を本当に公開する。
-# 利用者が2026-09-29に本番での公開を選んだため有効にした。
-# 書き込みは確認画面＋owner/adminの権限が前提で、自動送信はしない。
-# 無効に戻すと、表示と下書きの保存はそのまま使えて、公開操作だけ403になる。
+# 返信・店舗情報・写真・投稿のGoogleへの送信を許可する。
 # クライアントIDとシークレットは [vars] に書かず、本番Workerのシークレットとして登録する
 # （GOOGLE_BUSINESS_OAUTH_CLIENT_ID / GOOGLE_BUSINESS_OAUTH_CLIENT_SECRET）。
 GOOGLE_BUSINESS_WRITE_ENABLED = "true"
@@ -63,13 +69,6 @@ D1_DATABASE_ID = "5b0fcea8-e05e-42bf-9efa-f2bc4c459552"
 MANIFEST_URL = "https://github.com/Shudesu/line-harness-oss/releases/latest/download/release-manifest.json"
 WORKER_PUBLIC_URL = "https://api.musubo.jp"
 ADMIN_PUBLIC_URL = "https://admin.musubo.jp"
-# Instagram（Instagram直接ログイン方式）の折り返し先と API の版。検証環境と同じアプリを使い、
-# Meta側「InstagramログインによるAPI設定」の OAuth リダイレクトURI にこの本番URLを追記して使う。
-# INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET / META_TOKEN_ENCRYPTION_KEY は [vars] に書かず、
-# 本番Workerのシークレットとして登録する（同名のvarsはシークレットを上書きするため）。
-# 手順は docs/instagram-production-rollout.md を参照。
-META_GRAPH_API_VERSION = "v24.0"
-META_REDIRECT_URI = "https://api.musubo.jp/api/instagram/oauth/callback"
 LIFF_PUBLIC_URL = "https://api.musubo.jp"
 CF_ACCOUNT_ID = "55f40f5577bd68828d67716f8d900642"
 MEDIA_R2_BUCKET_NAME = "nen-line-images"

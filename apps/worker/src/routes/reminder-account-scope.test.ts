@@ -1,29 +1,12 @@
 /*
- * R348/R349: 通知ルールの所属を A から B へ変えた後の、履歴と登録の
- * アカウント境界。
- *
- * 前提の壊れ方（最新本線で再現する）:
- *   R349: 親ルールが B になった途端、Bだけの担当者が A の実行履歴
- *     （顧客名・友だちID・予定日時）を読める。親の所属だけで判定し、
- *     実行行の送信元アカウントで絞っていないため。
- *   R348: 同じ状態で A の送信待ち登録が一覧から消え、取消・日時変更が
- *     404 になる。登録の表示条件が「親と友だちの所属が一致」なため。
- *
- * 直した姿:
- *   - 履歴・集計・検索は、実行行の送信元アカウントで絞る
- *     （B担当にA行を返さない）。
- *   - 登録の一覧・日時変更・取消・再開・再試行は、友だちの所属
- *     （＝送信元アカウント）が見える担当に通す（A担当がA行を操作できる）。
- *   - 見える行が1件もなく親も見えないときは、あるなしを区別せず 404。
- *
- * 実DB（better-sqlite3 + bootstrap.sql）に実物の reminders ルートを当て、
- * アカウント権限だけを差し替える。送信自体はしない。
+ * ルールの所属変更で他店の履歴が見えたり元の店の登録が操作不能になったりしないよう、実 route と実 SQLite で境界を確かめる。
+ * 履歴・集計・検索は実行行の送信元で、登録操作は友だちの所属で絞る。親も行も見えなければ存在を漏らさず404とする。アカウント権限だけを差し替え、送信はしない。
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
-import type { Env } from '../index.js';
-import type { AuthenticatedStaff } from '../middleware/auth.js';
+import type { Env } from '../worker-env.js';
+import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 
 let scope: { allowedAccountIds: string[]; canSeeUnassigned: boolean } = {
   allowedAccountIds: ['acct-b'],
@@ -121,10 +104,11 @@ describe('R349 履歴は実行行の送信元アカウントで絞る', () => {
     const response = await app().request('/api/reminders/rem-1/runs');
     const body = await response.json() as {
       success: boolean;
-      data: { items: Array<{ id: string; friendName: string }>; summary: { sent: number; scheduled: number } };
+      data: { reminder: { lineAccountId: string | null }; items: Array<{ id: string; friendName: string }>; summary: { sent: number; scheduled: number } };
     };
 
     expect(response.status).toBe(200);
+    expect(body.data.reminder.lineAccountId).toBe('acct-b');
     expect(body.data.items.map((row) => row.id)).toEqual(['run-b']);
     expect(body.data.summary).toMatchObject({ sent: 1, scheduled: 0 });
   });
@@ -145,7 +129,7 @@ describe('R349 履歴は実行行の送信元アカウントで絞る', () => {
     setScope(['acct-b']);
 
     const response = await app().request('/api/reminders/rem-1/runs?account_id=acct-b');
-    const body = await response.json() as { data: { items: Array<{ id: string }> } };
+    const body = await response.json() as { data: { reminder: { lineAccountId: string | null }; items: Array<{ id: string }> } };
 
     expect(response.status).toBe(200);
     expect(body.data.items.map((row) => row.id)).toEqual(['run-b']);
@@ -169,9 +153,10 @@ describe('R348 旧所属の送信待ちは見える担当が操作できる', ()
     setScope(['acct-a']);
 
     const response = await app().request('/api/reminders/rem-1/runs');
-    const body = await response.json() as { data: { items: Array<{ id: string }> } };
+    const body = await response.json() as { data: { reminder: { lineAccountId: string | null }; items: Array<{ id: string }> } };
 
     expect(response.status).toBe(200);
+    expect(body.data.reminder.lineAccountId).toBeNull();
     expect(body.data.items.map((row) => row.id)).toEqual(['run-a']);
   });
 

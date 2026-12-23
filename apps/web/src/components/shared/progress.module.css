@@ -1,6 +1,7 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 /*
- * 処理の進み。Pencil ★V7 `xiHO8`。
+ * 処理の進み。Pencil ★V8 `tydx2`「進みの棒」。
  *
  *   見出し  14px 700 $ink（割合は $accent-deep、等幅数字）
  *   棒      高さ 8 角丸 4、地 $shell、伸び $accent-deep
@@ -27,20 +28,21 @@
   align-items: center;
   gap: 8px; /* gap: 8 */
   margin: 0;
+  font-size: var(--text-body);
 }
 
 .title {
   color: var(--color-ink); /* fill: $ink */
   font-size: var(--text-body); /* fontSize: 14 */
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .percent {
   margin-left: auto;
   color: var(--color-accent-deep); /* fill: $accent-deep（進み具合＝うまくいっている途中） */
   font-size: var(--text-body); /* fontSize: 14 */
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-variant-numeric: var(--font-numeric);
 }
 
 .meta {
@@ -51,7 +53,7 @@
   margin: 0;
   color: var(--color-ink-secondary); /* fill: $ink-secondary */
   font-size: 13px; /* fontSize: 13 */
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--font-numeric);
 }
 
 .note {
@@ -62,20 +64,22 @@
 
 .actions {
   margin: 0;
+  font-size: var(--text-caption);
 }
 
-.track {
-  height: 8px; /* height: 8 */
-  overflow: hidden;
-  border-radius: 4px; /* cornerRadius: 4 */
-  background: var(--color-shell); /* fill: $shell */
+.track { /* height: 8 */
+  overflow: hidden; /* cornerRadius: 4 */ /* fill: $shell */
   position: relative;
+}
+
+/* ★V8（夕13）：進みの棒の溝は track の色（TOKENS-20261001）。 */
+:root .track {
+  background: var(--color-track);
 }
 
 .fill {
   position: absolute;
-  inset: 0;
-  border-radius: 4px; /* cornerRadius: 4 */
+  inset: 0; /* cornerRadius: 4 */
   background: var(--color-accent-deep); /* fill: $accent-deep */
   transform: scaleX(0);
   transform-origin: left center;
@@ -98,8 +102,7 @@
   top: 0;
   bottom: 0;
   left: 0;
-  width: 29%; /* width: 110（380 の帯のとき） */
-  border-radius: 4px; /* cornerRadius: 4 */
+  width: 29%; /* width: 110（380 の帯のとき） */ /* cornerRadius: 4 */
   background: var(--color-accent-deep); /* fill: $accent-deep */
   opacity: 0.6; /* opacity: 0.6 */
   animation: progress-slide var(--motion-slow) var(--motion-ease-in-out) infinite alternate;
@@ -147,4 +150,30 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+:root .track { height: 6px; border-radius: 3px; }
+:root .fill,
+:root .indeterminate { border-radius: 3px; }
+
+.track[data-appearance='onboarding'] { flex-shrink: 0; width: var(--progress-steps-w, var(--tpl-d23-ob-bar-w)); height: var(--tpl-d23-ob-bar-h); border-radius: var(--tpl-d23-ob-bar-radius); background: var(--color-progress-track); }
+.track[data-appearance='onboarding'] .fill { background: var(--color-progress-on); border-radius: var(--tpl-d23-ob-bar-radius); }
+/* 段に区切った緑：済んだ段は緑、まだの段は棒の地の色。段の間は白く抜かず、地を透かさない隙間にする。 */
+.track[data-segmented] { display: flex; gap: var(--progress-segment-gap); overflow: visible; background: transparent; }
+.segment { flex: 1 1 0; min-width: 0; height: 100%; border-radius: var(--polish-radius-pill); background: var(--color-progress-track); transition: background-color var(--motion-base) var(--motion-ease-out); }
+.segment[data-on] { background: var(--color-progress-on); }
+
+/* 段の済み・まだの印（押せる形にしない丸）。 */
+.stepMark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--step-mark-size); height: var(--step-mark-size); border-radius: var(--polish-radius-pill); background: var(--color-canvas); box-shadow: inset 0 0 0 var(--step-mark-ring) var(--color-step-todo-border); color: var(--color-canvas); }
+.stepMark[data-step-mark='done'] { background: var(--color-progress-on); box-shadow: none; }
+.stepMarkIcon { display: block; width: var(--step-mark-icon); height: var(--step-mark-icon); fill: none; stroke: currentColor; stroke-width: var(--polish-choice-mark-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.track[data-appearance='quota'] { display: block; width: 100%; height: var(--tpl-db-bar-h); border-radius: var(--tpl-db-bar-radius); }
+.track[data-appearance='quota'] .fill { border-radius: var(--tpl-db-bar-radius); }
+.track[data-tone='danger'] .fill { background: var(--color-danger); }
+.track[data-tone='warning'] .fill { background: var(--color-warning); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fill, .fail, .segment { transition: none; }
+  .indeterminate, .spin { animation: none; }
+}
+
 }

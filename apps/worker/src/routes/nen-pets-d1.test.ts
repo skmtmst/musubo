@@ -1,5 +1,5 @@
 /*
- * 管理画面 マイペット（★V6 37-3）／健康日記（★V6 37-4）の API を実D1で固定する。
+ * 管理画面 マイペット（★37-3）／健康日記（★37-4）の API を実D1で固定する。
  *  1. /api/nen/pets：一覧・KPI・今日の目安・体重の更新日（90日）・絞り込み・並び
  *  2. /api/nen/health：記録のあるペットだけ。8週の週平均体重・気になる変化・KPI・絞り込み
  *  3. /api/nen/health/:petId/summary：30日のまとめ。別アカウントのペットは 404
@@ -8,8 +8,10 @@
  */
 import type Database from 'better-sqlite3';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
+import { privateImageResponseMiddleware, privateImageSignatureValid } from '../services/image-access.js';
+import { images } from './images.js';
 
 const { nenPets } = await import('./nen-pets.js');
 
@@ -17,8 +19,8 @@ const ACCOUNT = 'account-nen';
 let sql: Database.Database;
 let db: D1Database;
 
-const day = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
-const stamp = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
+const day = (daysAgo: number) => new Date(Date.parse('2026-10-20T00:00:00Z') - daysAgo * 86_400_000).toISOString().slice(0, 10);
+const stamp = (daysAgo: number) => new Date(Date.parse('2026-10-20T00:09:00Z') - daysAgo * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
 const birthdayYearsAgo = (years: number) => {
   const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - years); d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
@@ -31,8 +33,8 @@ function seed(raw: Database.Database): void {
     VALUES ('${ACCOUNT}', 'channel-nen', '然', 'token', 'secret', NULL),
            ('account-other', 'channel-o', '別', 'token', 'secret', 'tenant-other');
     INSERT INTO friends (id, line_user_id, display_name, line_account_id, is_following, created_at, updated_at) VALUES
-      ('friend-a', 'U-a', '山田 太郎', '${ACCOUNT}', 1, '2026-09-01', '2026-09-01'),
-      ('friend-b', 'U-b', '鈴木 一郎', '${ACCOUNT}', 1, '2026-09-01', '2026-09-01'),
+      ('friend-a', 'U-a', '見本 141', '${ACCOUNT}', 1, '2026-09-01', '2026-09-01'),
+      ('friend-b', 'U-b', '見本 176', '${ACCOUNT}', 1, '2026-09-01', '2026-09-01'),
       ('friend-c', 'U-c', '別店', 'account-other', 1, '2026-09-01', '2026-09-01');
     INSERT INTO nen_ec_member_snapshots (friend_id, customer_id, purchase_count, purchase_amount, point_balance, member_rank, synced_at)
     VALUES ('friend-a', '10231', 12, 412300, 2840, 'プラチナ', '2026-09-16');
@@ -82,13 +84,46 @@ async function get(path: string, role: 'owner' | 'admin' | 'staff' = 'owner', te
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-19T15:09:00Z')); // 日本の10月20日00:09。見本の日付もこの暦日。
   const created = createTestD1();
   sql = created.raw;
   db = created.db;
   seed(sql);
 });
 
-describe('GET /api/nen/pets（★V6 37-3 マイペット）', () => {
+describe('GET /api/nen/pets（★37-3 マイペット）', () => {
+  it('signs an accessible pet image in the list and serves the stored object', async () => {
+    const origin = 'https://worker.example';
+    const alias = 'https://alias.example';
+    const key = 'nen-pet-profiles/friend-a/pet.jpg';
+    const photo = `${alias}/images/${key}`;
+    const secret = 'test-signing-secret';
+    sql.prepare('UPDATE nen_pet_profiles SET image_url = ? WHERE id = ?').run(photo, 'pet-momo');
+    const app = new Hono<any>();
+    const getObject = vi.fn(async (objectKey: string) => objectKey === key ? { body: 'photo', httpEtag: '"fixture"', httpMetadata: { contentType: 'image/jpeg' } } : null);
+    app.use('*', async (c, next) => {
+      c.set('staff', { id: 'staff-a', name: '担当者', role: 'owner', readOnly: false, accountScope: 'all' });
+      c.env = { DB: db, API_KEY: secret, WORKER_PUBLIC_URL: origin, WORKER_ALIAS_URLS: alias,
+        IMAGES: { head: async (objectKey: string) => objectKey === key ? { customMetadata: { friendId: 'friend-a' } } : null, get: getObject } };
+      await next();
+    });
+    app.use('/api/*', privateImageResponseMiddleware);
+    app.route('/', nenPets);
+    app.route('/', images);
+    const response = await app.request(`/api/nen/pets?accountId=${ACCOUNT}`);
+    expect(response.status).toBe(200);
+    const body = await response.json() as any;
+    const signed = body.data.items.find((pet: any) => pet.id === 'pet-momo').imageUrl;
+    expect(await privateImageSignatureValid(new URL(signed), secret)).toBe(true);
+    expect((await app.request(signed)).status).toBe(200);
+    getObject.mockClear();
+    expect((await app.request(photo)).status).toBe(404);
+    expect(getObject).not.toHaveBeenCalled();
+    getObject.mockResolvedValueOnce(null);
+    expect((await app.request(signed)).status).toBe(404);
+    expect(getObject).toHaveBeenCalledWith(key);
+  });
   it('一覧・KPI・今日の目安・体重の更新日を返し、別アカウントのペットは含めない', async () => {
     const { status, body } = await get(`/api/nen/pets?accountId=${ACCOUNT}`);
     expect(status).toBe(200);
@@ -102,7 +137,7 @@ describe('GET /api/nen/pets（★V6 37-3 マイペット）', () => {
     expect(momo).toMatchObject({
       animalType: 'dog', breed: '柴犬', weightKg: 10, neutered: 'yes', activityLevel: 'normal', activityLabel: 'ふつう',
       productName: '鹿肉ミンチ', weightStale: false, ageLabel: expect.stringMatching(/^(3歳11か月|4歳0か月)$/),
-      owner: { friendId: 'friend-a', name: '山田 太郎', pictureUrl: null, customerId: '10231' },
+      owner: { friendId: 'friend-a', name: '見本 141', pictureUrl: null, customerId: '10231' },
     });
     expect(momo.feeding).toMatchObject({ dailyKcal: 630, dailyGrams: 525, factorLabel: '成犬・避妊去勢済み' });
 
@@ -134,7 +169,7 @@ describe('GET /api/nen/pets（★V6 37-3 マイペット）', () => {
     const byAge = await get(`/api/nen/pets?accountId=${ACCOUNT}&sort=age_desc`);
     expect(byAge.body.data.items.map((p: any) => p.name)).toEqual(['モモ', 'ハナ', 'タロウ']);
 
-    const search = await get(`/api/nen/pets?accountId=${ACCOUNT}&q=鈴木`);
+    const search = await get(`/api/nen/pets?accountId=${ACCOUNT}&q=176`);
     expect(search.body.data.items.map((p: any) => p.name).sort()).toEqual(['タロウ', 'ハナ']);
     const byCustomer = await get(`/api/nen/pets?accountId=${ACCOUNT}&q=10231`);
     expect(byCustomer.body.data.items.map((p: any) => p.name)).toEqual(['モモ']);
@@ -202,7 +237,7 @@ describe('GET /api/nen/pets（★V6 37-3 マイペット）', () => {
   });
 });
 
-describe('GET /api/nen/health（★V6 37-4 健康日記）', () => {
+describe('GET /api/nen/health（★37-4 健康日記）', () => {
   beforeEach(() => seedHealth(sql));
 
   it('記録のあるペットだけを、気になる変化の順に返す。KPI と 8週の体重も付く', async () => {
@@ -214,7 +249,7 @@ describe('GET /api/nen/health（★V6 37-4 健康日記）', () => {
 
     const momo = body.data.items.find((r: any) => r.pet.name === 'モモ');
     expect(momo).toMatchObject({
-      owner: { friendId: 'friend-a', name: '山田 太郎', customerId: '10231' },
+      owner: { friendId: 'friend-a', name: '見本 141', customerId: '10231' },
       lastLoggedLabel: '今日', daysSinceLast: 0, count30d: 4, totalRecords: 6, latestWeightKg: 9.6,
       latestStool: '正常', latestAppetite: '普通', concerning: true,
     });
@@ -245,7 +280,7 @@ describe('GET /api/nen/health（★V6 37-4 健康日記）', () => {
     expect(week.body.data.items.map((r: any) => r.pet.name).sort()).toEqual(['ハナ', 'モモ']);
     const records = await get(`/api/nen/health?accountId=${ACCOUNT}&sort=records_desc`);
     expect(records.body.data.items.map((r: any) => r.pet.name)).toEqual(['モモ', 'ハナ', 'タロウ']);
-    const q = await get(`/api/nen/health?accountId=${ACCOUNT}&q=山田`);
+    const q = await get(`/api/nen/health?accountId=${ACCOUNT}&q=141`);
     expect(q.body.data.items.map((r: any) => r.pet.name)).toEqual(['モモ']);
   });
 
@@ -253,7 +288,7 @@ describe('GET /api/nen/health（★V6 37-4 健康日記）', () => {
     const { status, body } = await get(`/api/nen/health/pet-momo/summary?accountId=${ACCOUNT}`);
     expect(status).toBe(200);
     expect(body.data.pet).toMatchObject({ id: 'pet-momo', name: 'モモ', animalType: 'dog', breed: '柴犬', weightKg: 10 });
-    expect(body.data.owner).toEqual({ friendId: 'friend-a', name: '山田 太郎' });
+    expect(body.data.owner).toEqual({ friendId: 'friend-a', name: '見本 141' });
     expect(body.data.summary).toMatchObject({
       days: 30, records: 4,
       weight: { first: 10.4, last: 9.6, min: 9.6, max: 10.4 },
@@ -269,7 +304,7 @@ describe('GET /api/nen/health（★V6 37-4 健康日記）', () => {
     expect((await get('/api/nen/health/pet-other/summary?accountId=account-other')).status).toBe(403);
   });
 
-  // DEEP-24: 「その他」の動物を犬へ変換しない。登録→一覧→健康まとめで種類を保持し、
+  // 「その他」の動物を犬へ変換しない。登録→一覧→健康まとめで種類を保持し、
   // 犬・猫専用の給与計算には進めない。
   it('種別が「その他」のペットは一覧・健康日記・まとめで other のまま返し、給与目安を計算しない', async () => {
     sql.exec(`
@@ -295,4 +330,23 @@ describe('GET /api/nen/health（★V6 37-4 健康日記）', () => {
     expect(summary.status).toBe(200);
     expect(summary.body.data.pet.animalType).toBe('other');
   });
+});
+
+
+afterEach(() => vi.useRealTimers());
+it.each(['2026-09-30T15:00:00Z', '2026-09-30T23:59:59Z'])('日本の月初の朝に前月のペットや7日前より古い日記を混ぜない: %s', async (at) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(at));
+  sql.prepare("UPDATE nen_pet_profiles SET created_at='2026-09-15T00:00:00+09:00'").run();
+  sql.prepare("UPDATE nen_pet_profiles SET created_at='2026-10-01T00:01:00+09:00' WHERE id='pet-momo'").run();
+  const pets = await get(`/api/nen/pets?accountId=${ACCOUNT}`);
+  expect(pets.status).toBe(200);
+  expect(pets.body.data.kpis.newThisMonth).toBe(1);
+  for (const [id, day] of [['old', '2026-09-23'], ['edge', '2026-09-24'], ['today', '2026-10-01']]) {
+    sql.prepare("INSERT INTO nen_health_logs(id,pet_id,friend_id,logged_on,weight_kg,stool_status,appetite,created_at) VALUES(?,'pet-momo','friend-a',?,10,'normal','normal','2026-10-01T00:00:00+09:00')").run(id, day);
+  }
+  const health = await get(`/api/nen/health?accountId=${ACCOUNT}`);
+  expect(health.status).toBe(200);
+  expect(health.body.data.kpis.recordsThisWeek).toBe(2);
+  expect(health.body.data.items.find((row: any) => row.pet.id === 'pet-momo').daysSinceLast).toBe(0);
 });

@@ -1,91 +1,63 @@
-import fs from 'node:fs'
-import path from 'node:path'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { formatWaitRough } from '../lib/format-duration'
+import { STATE_TEXT } from '@/components/shared/not-connected'
 
-import { describe, expect, it } from 'vitest'
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
 
-const PAGE = fs.readFileSync(path.join(__dirname, 'page.tsx'), 'utf8')
+import { OperationalAlerts, SendQuota, SupportStatus } from '@/v8/dashboard/sections'
 
-/** 注釈を落とす。「なぜ直したか」を書いた文が、直したはずの字面に当たるのを避ける。 */
-function code(src: string): string {
-  return src
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '')
-}
+afterEach(cleanup)
 
-const CODE = code(PAGE)
+describe('ダッシュボードの文言統一と送信枠・待ち時間表示', () => {
+  it('送信枠の残りを「LINE公式 残り」でlimit - usedとして表示し、待ち時間は共通の粗い単位でそろえる', () => {
+    expect(formatWaitRough(65)).toBe('1時間前')
+    expect(formatWaitRough(24 * 60)).toBe('24時間前')
+    expect(STATE_TEXT.error).not.toContain('取得できません')
 
-/**
- * 設計 `vUXKb` と突き合わせて見つけた3点。
- *
- * ① 送信枠が「197 / 200通」だけで、使用数か残りか読めない。
- *    この値は `limit - used`（＝残り）なので、言葉を付けて向きを固定する。
- * ② 「最も古い未対応：9,110分前」は、何日前か暗算しないと分からない。
- * ③ 並び順ラベルが「優先度順」で、他画面の「〜が多い順」「〜が新しい順」と揃っていない。
- */
-describe('ダッシュボードの言葉を設計にそろえる', () => {
-  it('送信枠は、使用数か残りかが分かる形で書く', () => {
-    expect(CODE, '数字だけで向きが分からない').not.toMatch(/\$\{remaining\.toLocaleString\('ja-JP'\)\} \/ \$\{limit/)
-    expect(CODE).toContain('残り ${remaining.toLocaleString(\'ja-JP\')} / 上限 ${limit.toLocaleString(\'ja-JP\')}通')
-  })
+    const { container } = render(
+      React.createElement(
+        'div',
+        null,
+        React.createElement(SendQuota, {
+          delivery: { quotaLimit: 200, quotaUsed: 3, sentToday: 2, sentThisMonth: 3, failedThisMonth: 0 } as never,
+          metric: undefined,
+          section: { status: 'ready', updatedAt: '2026-12-01T00:00:00Z' } as never,
+          onRetry: vi.fn(),
+          overviewFailed: false,
+        }),
+        React.createElement(OperationalAlerts, {
+          risk: null,
+          healthIssues: [],
+          oldestWaitMinutes: 9110,
+          twoFactor: null,
+          referenceCount: null,
+          failed: false,
+          updatedAt: null,
+        } as never),
+        React.createElement(SupportStatus, {
+          inbox: { unreadCount: 2, needsReplyCount: 2, oldestWaitMinutes: 9110 } as never,
+          autoOnInbound: null,
+        }),
+      ),
+    )
 
-  it('残りは limit - used から出す（向きを取り違えない）', () => {
-    expect(CODE).toContain('const remaining = used !== null && limit !== null ? Math.max(0, limit - used) : null')
-  })
-
-  it('待ち時間は読める単位で言う', () => {
-    expect(CODE, '分のまま出している').not.toContain("`${oldestWaitMinutes.toLocaleString('ja-JP')}分前`")
-    expect(CODE).toContain('formatWaitRough(oldestWaitMinutes)')
-  })
-
-  /**
-   * **同じ画面で同じ値を2通りに書かない。**
-   * 一度は運用アラートだけ「6日前」に直し、すぐ上の「対応が必要な受信」は
-   * 「6日7時間50分」のままにしていた。1枚の中で食い違っていた。
-   */
-  it('待ち時間の言い方は、画面の中で1つにそろえる', () => {
-    expect(CODE, 'ダッシュボードの中で細かいほうを混ぜている').not.toContain('formatDurationMinutes(inboxSummary')
-    const rough = [...CODE.matchAll(/formatWaitRough\(/g)].length
-    expect(rough, '待ち時間を出す場所が2つとも粗いほうを使う').toBe(2)
-  })
-
-  it('待ち時間の整形は共通の場所に置く（画面ごとに書かない）', () => {
-    const shared = code(fs.readFileSync(path.join(__dirname, '..', 'lib', 'format-duration.ts'), 'utf8'))
-    expect(shared).toContain('export function formatWaitRough(minutes: number): string')
-    expect(shared).toContain('if (total < 60) return `${total}分前`')
-    expect(shared).toContain('if (total < 60 * 24) return `${Math.floor(total / 60)}時間前`')
-    expect(shared).toContain('return `${Math.floor(total / (60 * 24))}日前`')
-    expect(CODE, 'ダッシュボードの中に自前の整形を書かない').not.toContain('function humanWait')
-  })
-
-  it('並び順ラベルは実際の並べ方と合う言い方にする', () => {
-    /*
-     * 並びは編集パネルで本人が決めた順（A01-05）。「優先度が高い順」だと
-     * システムが重要度順に並べたように読めるため使わない。
-     */
-    expect(CODE, '「優先度順」のまま').not.toContain('>優先度順<')
-    expect(CODE).not.toContain('優先度が高い順')
-    // ★V7（2026-09-24）：並び順のラベル自体を出さない。見出しの横の小さな説明は読まれず、場所を取るだけだった。
-    expect(CODE).not.toContain('自分で並べた順')
-  })
-
-  /*
-   * N-008。画面に出る字で「取得できません」「読み込み中」を使わない。
-   * 状態の言葉は STATE_TEXT（components/shared/not-connected.tsx）に
-   * そろえる。注釈は落としてから見る（直した理由を書いた文が残るため）。
-   */
-  it('禁止文言は STATE_TEXT に統一する（N-008）', () => {
-    const targets = [
-      PAGE,
-      fs.readFileSync(path.join(__dirname, '..', 'components', 'dashboard', 'shipment-panel.tsx'), 'utf8'),
-      fs.readFileSync(path.join(__dirname, '..', 'components', 'support', 'pending-inbox-card.tsx'), 'utf8'),
-    ]
-    for (const [i, raw] of targets.entries()) {
-      const source = code(raw)
-      expect(source, `ファイル${i} に「取得できません」が残っている`).not.toContain('取得できません')
-      expect(source, `ファイル${i} に「読み込み中」が残っている`).not.toContain('読み込み中')
-    }
-    expect(CODE).toContain('STATE_TEXT.error')
-    expect(CODE).toContain('STATE_TEXT.loading')
+    const text = container.textContent ?? ''
+    expect(text).toContain('LINE公式 残り')
+    expect(text).toContain('197')
+    expect(text).toContain('/ 200通')
+    expect(text).toContain(formatWaitRough(9110))
+    expect(text).not.toContain('9,110分前')
+    expect(text).not.toContain('6日7時間')
+    expect(text).not.toContain('優先度順')
+    expect(text).not.toContain('優先度が高い順')
+    expect(text).not.toContain('自分で並べた順')
+    expect(text).not.toContain('取得できません')
+    expect(text).not.toContain('API error:')
   })
 })

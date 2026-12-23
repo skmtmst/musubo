@@ -1,3 +1,4 @@
+import { writePrivateState } from '../lib/private-state.js';
 import * as p from "@clack/prompts";
 import pc from "picocolors";
 import { readFileSync, writeFileSync, existsSync, rmSync, unlinkSync } from "node:fs";
@@ -7,7 +8,8 @@ import { randomUUID } from "node:crypto";
 import { checkDeps } from "../steps/check-deps.js";
 import { ensureAuth, getAccountId } from "../steps/auth.js";
 import { promptLineCredentials } from "../steps/prompt.js";
-import { createDatabase } from "../steps/database.js";
+import { createR2Bucket } from "../steps/r2.js";
+import { createSetupDatabase, SetupDatabaseStoppedError, type SetupDatabaseProgress } from '../lib/setup-database.js';
 import { deployWorker, syncInstalledWorkerConfig } from "../steps/deploy-worker.js";
 import { ensureWorkersDevSubdomain } from "../steps/ensure-subdomain.js";
 import { deployAdmin } from "../steps/deploy-admin.js";
@@ -43,6 +45,8 @@ interface SetupState {
   lineCredentialEncryptionKey?: string;
   d1DatabaseId?: string;
   d1DatabaseName?: string;
+  databaseSetup?: SetupDatabaseProgress;
+  databaseSetupHistory?: SetupDatabaseProgress[];
   r2BucketName?: string;
   workerName?: string;
   accountId?: string;
@@ -97,7 +101,7 @@ function loadState(repoDir: string): SetupState {
 }
 
 function saveState(repoDir: string, state: SetupState): void {
-  writeFileSync(getStatePath(repoDir), JSON.stringify(state, null, 2) + "\n");
+  writePrivateState(repoDir, getStatePath(repoDir), JSON.stringify(state, null, 2) + "\n");
 }
 
 function removeStateFile(repoDir: string): void {
@@ -119,7 +123,7 @@ function isDone(state: SetupState, step: string): boolean {
  * `YOUR_DEV_ACCOUNT_ID` / `YOUR_DEV_D1_DATABASE_ID` so it never leaks the
  * upstream maintainer's IDs. Wrangler reads those placeholders verbatim and
  * fails routing (`Could not route to /accounts/YOUR_DEV_ACCOUNT_ID/...`),
- * which used to surface as "no such table: line_accounts" two steps later.
+ * producing a misleading "no such table: line_accounts" error later.
  *
  * We patch the file in-place (so `wrangler` resolves `main = "src/index.ts"`
  * and `assets.directory` correctly relative to apps/worker/) and capture the
@@ -331,7 +335,7 @@ export async function runSetup(
   // Resume hygiene: a previous (possibly aborted) run may have left
   // wrangler.toml patched and cached the now-stale baseline in state.json.
   // Roll the file back to that baseline first, then forget it — the next
-  // applyPatchedConfig() will re-capture the current (possibly git-pulled)
+  // applyPatchedConfig will re-capture the current (possibly git-pulled)
   // version. Without this, resuming overwrites a freshly-pulled toml with
   // the stale snapshot.
   if (state.originalWranglerToml !== undefined) {
@@ -340,7 +344,7 @@ export async function runSetup(
     saveState(repoDir, state);
   }
 
-  // process.exit() skips the finally block in Node, and clack's p.cancel()
+  // process.exit skips the finally block in Node, and clack's p.cancel
   // inside runSetupInner can call it too. Centralise restore + persist into
   // one helper so every exit path runs it before exiting.
   // Critically: also clear originalWranglerToml in state so a future rerun
@@ -358,7 +362,7 @@ export async function runSetup(
   };
 
   // Best-effort restore on SIGINT (Ctrl-C). Without this the user's repo
-  // is left dirty and `ensureRepo()` next time can't ff-only.
+  // is left dirty and `ensureRepo` next time can't ff-only.
   const onSignal = (sig: NodeJS.Signals) => {
     cleanupFailure();
     process.exit(sig === "SIGINT" ? 130 : 143);
@@ -370,7 +374,10 @@ export async function runSetup(
     await runSetupInner(state, repoDir, options);
     cleanupSuccess();
   } catch (error) {
-    cleanupFailure();
+    try { cleanupFailure(); } catch (saveError) {
+      // 保存先の故障でも、作成したUUIDと手動復旧の案内を別のエラーで隠さない。
+      if (!(error instanceof SetupDatabaseStoppedError)) throw saveError;
+    }
     if (error instanceof WranglerError) {
       const help = error.getHelp();
       if (help) {
@@ -558,7 +565,7 @@ async function runSetupInner(
 
   // Step 7: Create D1 database + run migrations
   if (!isDone(state, "database")) {
-    const { databaseId, databaseName } = await createDatabase(repoDir, state.projectName!);
+    const { databaseId, databaseName } = await createSetupDatabase(repoDir, state, () => saveState(repoDir, state));
     state.d1DatabaseId = databaseId;
     state.d1DatabaseName = databaseName;
     // Now that the real D1 ID is known, finish patching wrangler.toml so
@@ -579,18 +586,7 @@ async function runSetupInner(
   // Step 8: Create R2 bucket for image uploads
   const r2BucketName = `${state.projectName}-images`;
   if (!isDone(state, "r2")) {
-    const s = p.spinner();
-    s.start("R2 バケット作成中...");
-    try {
-      await wrangler(["r2", "bucket", "create", r2BucketName]);
-      s.stop("R2 バケット作成完了");
-    } catch (error: any) {
-      if (error?.stderr?.includes("already exists")) {
-        s.stop("R2 バケットは既に存在します");
-      } else {
-        s.stop("R2 バケット作成完了");
-      }
-    }
+    await createR2Bucket(r2BucketName);
     state.r2BucketName = r2BucketName;
     markDone(state, "r2");
     saveState(repoDir, state);
@@ -686,7 +682,7 @@ async function runSetupInner(
 
     try {
       const id = randomUUID();
-      // Use the same timestamp format the rest of the app writes via jstNow()
+      // Use the same timestamp format the rest of the app writes via jstNow
       // — ISO 8601 with an explicit '+09:00' suffix. Relying on table defaults
       // or raw strftime(...) drops the timezone marker, which makes the row
       // sort inconsistently with rows written by the worker.
@@ -713,7 +709,7 @@ ON CONFLICT(channel_id) DO UPDATE SET
   channel_secret_encrypted = excluded.channel_secret_encrypted,
   updated_at = ${q(jstNowStr)};
 `;
-      // Restrict to the owner — os.tmpdir() can be a shared directory
+      // Restrict to the owner — os.tmpdir can be a shared directory
       // (Linux /tmp), and the file holds plaintext channel secrets.
       writeFileSync(insertSqlFile, insertSql, { mode: 0o600 });
       try {
@@ -727,7 +723,7 @@ ON CONFLICT(channel_id) DO UPDATE SET
         ]);
       } finally {
         // Remove the secrets-bearing file before any further work (including
-        // a possible exit). Don't wait for an outer finally that exit() skips.
+        // a possible exit). Don't wait for an outer finally that exit skips.
         try { rmSync(insertSqlFile, { force: true }); } catch { /* best-effort */ }
       }
     } catch (err) {

@@ -1,0 +1,369 @@
+/*
+ * ★V8 機能設定（・1152 ・競合 ）。外側（型・中のメニュー）は sb-frame。
+ * 数字は書かない（globals.css の [data-theme="v8"] の --tpl-sb-*）。
+ */
+
+.inlineLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 道具の段：探す（220）＋空き＋並びを変える。 */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sb-ctl-gap);
+}
+
+.search {
+  width: var(--tpl-sb-search-w);
+  flex-shrink: 0;
+}
+
+.spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.btnIcon {
+  width: var(--tpl-sb-icon-m);
+  height: var(--tpl-sb-icon-m);
+  flex-shrink: 0;
+}
+
+/* 区分のカード（1列・間 12）。狭い幅でも1列のまま縮む。 */
+.cardCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-group-gap);
+  min-width: 0;
+}
+
+
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sb-group-head-gap);
+  padding: var(--tpl-sb-group-head-pad);
+  background: var(--color-canvas);
+}
+
+.groupHead:hover {
+  background: var(--color-canvas-sunken);
+}
+
+.groupToggle {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--tpl-sb-band-icon);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+
+.chevron {
+  width: var(--tpl-sb-band-icon);
+  height: var(--tpl-sb-band-icon);
+}
+
+.groupTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-group-title);
+  font-weight: 700;
+  line-height: var(--tpl-sb-group-title-lh);
+  white-space: nowrap;
+}
+
+.groupMeta {
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+  white-space: nowrap;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 機能の行：上に薄い線・余白 10/14・名前 13/600 と説明 11（間 2）・右に必須の札かスイッチ。 */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sb-row-gap);
+  padding: var(--tpl-sb-row-pad);
+  box-shadow: var(--tpl-sb-line-top-soft);
+}
+
+.rowText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-sb-row-sub-gap);
+  min-width: 0;
+}
+
+.rowName {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sb-row-badge-gap);
+  margin: 0;
+  min-width: 0;
+  font-size: var(--tpl-sb-row-name);
+}
+
+.rowLabel {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-row-name);
+  font-weight: 600;
+  line-height: var(--tpl-sb-row-name-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowTag {
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+  white-space: nowrap;
+}
+
+.rowNote {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 準備中の行：名前・札・説明を薄くして「まだ使えない」ことを示す（スイッチは共通の押せない灰色）。 */
+.row[data-preparing] .rowText {
+  opacity: var(--polish-disabled-opacity);
+}
+
+
+.usage {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-sb-pill-gap);
+  padding: var(--tpl-sb-usage-pad);
+  border-radius: var(--radius-pill);
+  background: var(--color-shell);
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-usage-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.usage button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-action);
+  font-size: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.required {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--tpl-sb-pill-gap);
+  padding: var(--tpl-sb-pill-pad);
+  border-radius: var(--radius-pill);
+  outline: 1px solid var(--color-hairline);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+  white-space: nowrap;
+}
+
+.requiredIcon {
+  width: var(--tpl-sb-row-sub);
+  height: var(--tpl-sb-row-sub);
+}
+
+.stateText {
+  flex-shrink: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-row-sub);
+  white-space: nowrap;
+}
+
+/* 変更理由（ラベル 13/500・枠 36・間 6）。 */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-field-gap);
+}
+
+.fieldLabel {
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-band-text);
+  font-weight: 500;
+  line-height: var(--tpl-sb-band-lh);
+}
+
+.fieldInput {
+  height: var(--tpl-sb-ctl-h);
+  padding: var(--tpl-sb-ctl-pad);
+  border: 0;
+  border-radius: var(--tpl-sb-ctl-radius);
+  outline: 1px solid var(--color-control-border);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-field-value);
+  line-height: var(--tpl-sb-field-value-lh);
+}
+
+.fieldInput:focus-visible {
+  outline: var(--tpl-sb-focus-ring);
+}
+
+.fieldHint {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-chip-text);
+  line-height: var(--tpl-sb-chip-lh);
+}
+
+/* 下の帯の左：初期値に戻す＋未保存の印。 */
+.barLead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-sb-conflict-gap);
+}
+
+.barStatus {
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+}
+
+/* 競合の帯。題の下・本文の上、板の幅いっぱい。 */
+.conflictSlot {
+  display: block;
+  margin-top: var(--tpl-sb-conflict-band-top);
+  margin-bottom: var(--tpl-sb-conflict-band-bottom);
+}
+
+.conflictIcon {
+  flex-shrink: 0;
+  width: var(--tpl-sb-conflict-icon);
+  height: var(--tpl-sb-conflict-icon);
+  color: var(--color-status-warn-deep);
+}
+
+.conflictText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-sb-row-sub-gap);
+  min-width: 0;
+}
+
+.conflictTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sb-conflict-title);
+  font-weight: 600;
+  line-height: var(--tpl-sb-conflict-title-lh);
+}
+
+.conflictDesc {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-band-text);
+  line-height: var(--tpl-sb-conflict-lh);
+}
+
+/* 読み込み中・アカウント未選択。 */
+.stateBox {
+  margin: 0;
+  padding: var(--tpl-sb-state-pad);
+  border-radius: var(--tpl-sb-card-radius);
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-band-text);
+  box-shadow: var(--card-shadow);
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-skeleton-gap);
+}
+
+.skeletonRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sb-skeleton-gap);
+}
+
+.skeletonGrow {
+  flex: 1;
+}
+
+.compareList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-ctl-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-band-text);
+}
+
+.compareNote {
+  margin: var(--tpl-sb-skeleton-gap) 0 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-chip-text);
+}
+
+.orderDescription {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-sb-row-name-lh);
+}
+.orderGroupName {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-sb-row-sub-lh);
+}
+
+.live {
+  display: contents;
+}
+.favoriteButton { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--space-32); height: var(--space-32); border: 0; background: transparent; color: var(--polish-status-neutral-dot); cursor: pointer; }
+.favoriteButton svg { width: var(--polish-feature-favorite-icon); height: var(--polish-feature-favorite-icon); }
+.favoriteButton:disabled { cursor: not-allowed; }
+.favoriteActive { color: var(--color-star-on-edge); }
+.favoriteActive svg { fill: var(--color-star-on); stroke: var(--color-star-on-edge); }
+
+/* 事前確認の答え（A01）。題と［変える］の行、4つの答えの一覧。 */
+.precheckHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.precheckList { display: grid; gap: var(--space-8); margin: 0; }
+.precheckRow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-12); font-size: var(--text-body); }
+.precheckRow dt { color: var(--color-ink-secondary); }
+.precheckRow dd { margin: 0; color: var(--color-ink); font-weight: 600; }
+.precheckEmpty { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-body); }

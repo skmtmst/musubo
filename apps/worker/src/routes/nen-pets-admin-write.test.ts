@@ -1,5 +1,5 @@
 /*
- * #934 N-292/N-293: 管理画面のペット登録・編集口を実D1で固定する。
+ *  管理画面のペット登録・編集口を実D1で固定する。
  *  1. POST /api/nen-campaigns/pets：種別・性別の選択肢と月日だけ（MM-DD）の誕生日を受け付ける
  *  2. PUT /api/nen-campaigns/pets/:id：同じ形で直せる。誕生日を変えると予約済みの誕生日配信を取消す
  *  3. 別アカウントの友だち・ペットは見えない（404/403）。staff は書けない（403）
@@ -23,7 +23,7 @@ function seed(raw: Database.Database): void {
     VALUES ('${ACCOUNT}', 'channel-nen', '然', 'token', 'secret', NULL),
            ('account-other', 'channel-o', '別', 'token', 'secret', 'tenant-other');
     INSERT INTO friends (id, line_user_id, display_name, line_account_id, is_following, created_at, updated_at) VALUES
-      ('friend-a', 'U-a', '山田 太郎', '${ACCOUNT}', 1, '2026-09-01', '2026-09-01'),
+      ('friend-a', 'U-a', '見本 141', '${ACCOUNT}', 1, '2026-09-01', '2026-09-01'),
       ('friend-x', 'U-x', '別店', 'account-other', 1, '2026-09-01', '2026-09-01');
     INSERT INTO nen_pet_profiles (id, friend_id, name, animal_type, gender, birthday, created_at, updated_at) VALUES
       ('pet-1', 'friend-a', 'モモ', 'dog', 'female', '2020-03-15', '2026-09-01', '2026-09-01'),

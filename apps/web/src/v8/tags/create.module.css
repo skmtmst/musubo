@@ -1,0 +1,393 @@
+/*
+ * ★V8 タグの作る・直す画面（タグを作る  ほか）。枠・頭・本文の余白・右の列・下の帯は型（CreatePage）が持つ。
+ * ここは段のカード（枠1・角12・余白20・間14）と欄・右の列の中身だけ。寸法は globals.css の --tpl-cn-*・--tpl-tg2-*。
+ */
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-compact-gap);
+  color: var(--color-action);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-cn-back-lh);
+}
+
+.backLink:hover {
+  text-decoration: underline;
+}
+
+.cardHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-tg2-card-head-gap);
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-cn-card-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-cn-card-title-lh);
+}
+
+.cardNote {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cn-main-lh);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  height: var(--tpl-cn-control-h);
+  padding: var(--tpl-cn-input-pad);
+  border: 0;
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--color-control-border);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: var(--tpl-tg2-input-lh);
+}
+
+.input:focus-visible {
+  outline: var(--tpl-tag-ring) solid var(--color-focus-ring);
+}
+
+/* 選ぶ欄（絵 320）。 */
+.selectBox {
+  width: var(--tpl-tg2-select-w);
+  max-width: 100%;
+}
+
+.selectBox :global(*) {
+  max-width: 100%;
+}
+
+.fieldNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cn-main-lh);
+}
+
+.fieldError {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cn-main-lh);
+}
+
+.inlineRetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-cn-field-gap);
+}
+
+/* 切り替えの行（左に題と説明、右にスイッチ）。 */
+.switchRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-cn-field-row-gap);
+}
+
+.switchText {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--tpl-tg2-card-head-gap);
+  min-width: 0;
+}
+
+.switchTitle {
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-cn-name-lh);
+}
+
+.switchNote {
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-tg2-safety-body-size);
+  line-height: var(--tpl-cn-sub-lh);
+}
+
+/* 付け方の3枚（地は薄い灰・角10・余白14・間6）。 */
+.waysRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tpl-tg2-ways-gap);
+}
+
+.way {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-cn-field-gap);
+  padding: var(--tpl-tg2-way-pad);
+  border-radius: var(--radius-control);
+  background: var(--color-table-head);
+  color: var(--color-ink);
+}
+
+a.way:hover {
+  outline: 1px solid var(--color-hairline);
+}
+
+.wayLink { display: block; border-radius: var(--radius-control); }
+.wayIconRow { display: flex; align-items: center; justify-content: space-between; color: var(--color-action); }
+
+.wayIcon {
+  width: var(--tpl-tag-ro-icon);
+  height: var(--tpl-tag-ro-icon);
+  color: var(--color-ink-secondary);
+}
+
+.wayTitle {
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-cn-name-lh);
+}
+
+.wayNote {
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-tg2-safety-body-size);
+  line-height: var(--tpl-cn-sub-lh);
+}
+
+/* 右の列（このあと）。型の右の列の地を白にし、上に寄せる。 */
+.aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-tg2-aside-gap);
+  width: 100%;
+}
+
+.asideTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-cn-card-title-size);
+  font-weight: 600;
+  line-height: var(--tpl-tg2-aside-title-lh);
+}
+
+.asideText {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-tg2-aside-text-lh);
+}
+
+/* ★友だち情報欄を作る・編集。 */
+.labelStrong {
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-tg2-label-lh);
+}
+
+.keyRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-tg2-key-gap);
+}
+
+.keyNote {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-tg2-safety-body-size);
+  line-height: var(--tpl-tg2-note-lh);
+}
+
+/* 右の列の箱（枠1・角12・余白16・間12）。 */
+.sideStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-tg2-side-gap);
+}
+
+.sideCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-tg2-side-gap);
+  padding: var(--tpl-tg2-side-pad);
+  border-radius: var(--radius-card);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+
+.sideCardTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-tg2-side-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-cn-label-lh);
+}
+
+.optionStack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--tpl-tg2-option-gap);
+}
+
+.defaultBox {
+  width: var(--tpl-tg2-default-w);
+  max-width: 100%;
+}
+
+.placeList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.placeRow {
+  display: flex;
+  padding: var(--tpl-tg2-place-pad);
+  line-height: var(--tpl-tg2-note-lh);
+  border-bottom: 1px solid var(--color-hairline);
+  font-size: var(--text-caption);
+}
+
+.placeRow dt {
+  width: var(--tpl-tg2-place-name-w);
+  flex-shrink: 0;
+  color: var(--color-ink);
+}
+
+.placeRow dd {
+  margin: 0;
+  color: var(--color-ink-secondary);
+}
+
+/* ★対応マークの作る・編集。 */
+.colorField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-tg2-option-gap);
+  min-width: 0;
+}
+
+.ruleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-tg2-swatch-gap);
+  box-sizing: border-box;
+  height: var(--tpl-tg2-rule-h);
+  padding: var(--tpl-tg2-rule-pad);
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+}
+
+.ruleRow[data-off] {
+  color: var(--color-ink-secondary);
+}
+
+.ruleIcon {
+  width: var(--tpl-tg2-rule-icon);
+  height: var(--tpl-tg2-rule-icon);
+  flex-shrink: 0;
+  color: var(--color-ink-secondary);
+}
+
+.ruleWhen {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ruleThen {
+  flex-shrink: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-tg2-icon-btn);
+  height: var(--tpl-tg2-icon-btn);
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  background: var(--color-canvas-sunken);
+}
+
+.ruleForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-cn-card-gap);
+}
+
+.twoCols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tpl-cn-field-row-gap);
+}
+
+.choiceRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-tg2-ways-gap) var(--tpl-cn-card-gap);
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-tg2-option-gap);
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  line-height: var(--tpl-cn-label-lh);
+  cursor: pointer;
+}
+
+.choice > input {
+  accent-color: var(--color-accent-deep);
+}
+
+/* ★フォルダを追加の窓：幅560・余白24・段の間16、ボタンは右寄せ。 */
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-tg2-dialog-body-gap);
+  width: 100%;
+  margin-top: var(--tpl-tg2-dialog-pull-top);
+  margin-bottom: var(--tpl-tg2-dialog-body-pull-bottom);
+}
+
+.dialogFooter {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-tg2-option-gap);
+  width: 100%;
+  padding: var(--tpl-tg2-dialog-footer-pad);
+}
+
+.dialogFooterEnd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--tpl-tg2-option-gap);
+  margin-left: auto;
+}
+
+.fieldError, .fieldErrorNoticePlacement { margin: 0; }

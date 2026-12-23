@@ -9,7 +9,7 @@ import ChatsPage from './page'
  *
  * `inbox-673-account-switch-react.test.tsx` と同じく本物のReactで
  * `ChatsPage` を mount し、通信(fetch)だけを差し替える。会話の切替は
- * `useSearchParams()` が返す `?friend=` を試験の途中で書き換えることで
+ * `useSearchParams` が返す `?friend=` を試験の途中で書き換えることで
  * 実際の効果再実行を通す。
  *
  * 見るもの:
@@ -118,6 +118,7 @@ function chatMessage(id: string, content: string, createdAt = '2026-09-09T00:00:
     id,
     direction: 'incoming',
     messageType: 'text',
+    isUnsent: false,
     content,
     source: 'line',
     originKind: null,
@@ -292,22 +293,19 @@ async function openFriend(friendId: string) {
   await flush()
 }
 
-function textarea(): HTMLTextAreaElement | null {
-  return document.querySelector('textarea[aria-label="メッセージを入力"]')
+/** 返信欄（差し込みを札で見せる欄）。textarea と同じく value を読める。 */
+function textarea(): (HTMLElement & { value: string }) | null {
+  return document.querySelector('[aria-label="メッセージを入力"]')
 }
 
 async function typeMessage(text: string) {
   const el = textarea()
   if (!el) throw new Error('入力欄が見つからない')
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!
-  await act(async () => {
-    setter.call(el, text)
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+  await act(async () => { setTextControlValue(el, text) })
 }
 
 async function typeDatetime(text: string) {
-  // 日時の選択（★V7）で選ぶ。値は今までどおり YYYY-MM-DDTHH:mm（日本時間）。
+  // 日時の選択（★管理画面）で選ぶ。値は今までどおり YYYY-MM-DDTHH:mm（日本時間）。
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(text)
   if (!match) throw new Error('日時が読めない')
   const year = Number(match[1])
@@ -318,8 +316,6 @@ async function typeDatetime(text: string) {
   const trigger = document.querySelector<HTMLElement>('#schedule-at')
   if (!trigger) throw new Error('予約日時の入力が見つからない')
   if (!dialog()) await click(trigger)
-  const dateButton = dialog()?.querySelector('button[aria-label="日付"]')
-  if (dateButton) await click(dateButton)
   for (let i = 0; i < 36; i += 1) {
     const grid = document.querySelector('[role="grid"]')
     const label = grid?.getAttribute('aria-label')
@@ -339,13 +335,18 @@ async function typeDatetime(text: string) {
       (b.getAttribute('aria-label') ?? '').startsWith(`${year}年${month}月${day}日（${week}）`),
     ) ?? null,
   )
-  for (const [label, v] of [['時', match[4]], ['分', match[5]]] as const) {
-    const select = dialog()?.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)
-    if (!select) throw new Error('時刻の選択が見つからない')
-    await act(async () => {
-      select.value = v
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+  await setTimeControl(dialog()?.querySelector('input[role="combobox"]') ?? null, `${match[4]}:${match[5]}`)
+  await click(Array.from(dialog()!.querySelectorAll('button')).find((b) => b.textContent?.trim() === '確定')!)
+}
+import { setTimeControl } from '@/test-utils/time-control'
+import { setTextControlValue } from '@/test-utils/text-control'
+
+async function eventually(check: () => void) {
+  for (let attempt = 0; ; attempt++) {
+    try { check(); return } catch (error) {
+      if (attempt >= 100) throw error
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+    }
   }
 }
 
@@ -375,6 +376,48 @@ async function openSchedulePanel() {
 }
 
 describe('受信箱の遅延応答の対象照合(#962)と予約の冪等キー(#965)', () => {
+  it('会話切替直後から前の本文を隠し、遅い取得だけ骨組みを出す', async () => {
+    const slow = deferred<unknown>()
+    const normal = baseHandler({})
+    net.handler = (path, init) => /^\/api\/chats\/friend-b(\?|$)/.test(path) ? slow.promise : normal(path, init)
+    fixture.params = new URLSearchParams('friend=friend-a')
+    await act(async () => root.render(<ChatsPage />))
+    await eventually(() => expect(talkPaneText()).toContain('friend-aの会話'))
+    fixture.params = new URLSearchParams('friend=friend-b')
+    await act(async () => root.render(<ChatsPage />))
+    expect(talkPaneText()).not.toContain('friend-aの会話')
+    const loading = host.querySelector('[aria-label="会話を読み込んでいます"]')
+    expect(loading).not.toBeNull()
+    expect(loading?.closest('[data-skeleton-reserve]')).not.toBeNull()
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 330)) })
+    expect(host.querySelector('[aria-label="会話を読み込んでいます"]')?.closest('[data-skeleton-reserve]')).toBeNull()
+    expect(loading?.querySelector('[data-skeleton]')).not.toBeNull()
+    await act(async () => { slow.resolve({ success: true, data: chatDetail('friend-b', 'Bさん', '新しい会話') }) })
+    await eventually(() => expect(talkPaneText()).toContain('新しい会話'))
+    expect(talkPaneText()).not.toContain('friend-aの会話')
+  })
+
+  it('送信待ちの吹き出しは送信中、成功後は送信済みになり連打で増えない', async () => {
+    const slow = deferred<unknown>()
+    net.handler = baseHandler({ send: () => slow.promise })
+    fixture.params = new URLSearchParams('friend=friend-a')
+    await act(async () => root.render(<ChatsPage />))
+    await eventually(() => expect(host.querySelector('[aria-label="メッセージを入力"]')).not.toBeNull())
+    await typeMessage('確認の返信')
+    const send = [...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '送信する')!
+    await act(async () => { send.click(); send.click() })
+    expect(talkPaneText()).toContain('送信中…')
+    expect(talkPaneText()).toContain('確認の返信')
+    const pending = [...host.querySelectorAll('[role="article"]')].find((article) => article.textContent?.includes('確認の返信'))
+    expect(pending?.querySelector('[data-inbox-v6="quote-reply"]')).toBeNull()
+    expect(pending?.querySelector('[data-inbox-v6="correct-message"]')).toBeNull()
+    expect(net.posts.filter((post) => post.path.endsWith('/send'))).toHaveLength(1)
+    await act(async () => { slow.resolve({ success: true, data: { sent: true, sentByStaffName: '担当者', revision: 2 } }) })
+    await eventually(() => expect(talkPaneText()).toContain('送信済み'))
+    expect(talkPaneText()).not.toContain('送信中…')
+    expect([...host.querySelectorAll('[role="article"]')].filter((article) => article.textContent?.includes('確認の返信'))).toHaveLength(1)
+  })
+
   it('F07: Aの予約一覧応答が遅れてBへ切替後に届いても、Bの予約パネルに混ざらない', async () => {
     const schedA = deferred<unknown>()
     net.handler = baseHandler({
@@ -413,9 +456,90 @@ describe('受信箱の遅延応答の対象照合(#962)と予約の冪等キー(
 
     // Bの予約パネルにはBの分だけが出る。Aの「予約文面」も件数も混ざらない。
     await openSchedulePanel()
-    expect(scheduleToggleText()).toBe('予約(1)')
+    expect(scheduleToggleText()).toBe('送信予約(1)')
     expect(scheduledRowsText()).toContain('Bの予約文面')
     expect(scheduledRowsText()).not.toContain('Aの予約文面')
+  })
+
+  it('同じ会話IDでアカウントだけ切り替えた後、旧アカウントの遅い予約一覧と過去履歴の応答が混ざらない', async () => {
+    const schedOldAccount = deferred<unknown>()
+    const olderOldAccount = deferred<unknown>()
+    const base = baseHandler({
+      scheduled: (id) => {
+        if (id === 'friend-a' && fixture.accountId === 'account-a') return schedOldAccount.promise
+        return Promise.resolve({
+          success: true,
+          data: {
+            scheduled: [{
+              id: 'sched-acc-b', friendId: 'friend-a', content: 'Bアカウントの予約文面',
+              scheduledAt: '2026-09-21T10:00:00.000Z', status: 'scheduled',
+              createdAt: '2026-09-10T00:00:00.000Z',
+            }],
+          },
+        })
+      },
+      older: (id) => {
+        if (id === 'friend-a' && fixture.accountId === 'account-a') return olderOldAccount.promise
+        return Promise.resolve({ success: true, data: chatDetail(id, 'B店のお客さま', 'Bアカウントの最新', false) })
+      },
+    })
+    net.handler = (path, init) => {
+      if (/^\/api\/chats\/friend-a(\?|$)/.test(path) && !path.includes('beforeId=')) {
+        return Promise.resolve({
+          success: true,
+          data: fixture.accountId === 'account-a'
+            ? chatDetail('friend-a', 'A店のお客さま', 'Aアカウントの最新', true)
+            : chatDetail('friend-a', 'B店のお客さま', 'Bアカウントの最新', false),
+        })
+      }
+      return base(path, init)
+    }
+
+    await openFriend('friend-a')
+    expect(talkPaneText()).toContain('Aアカウントの最新')
+    const olderButton = [...document.querySelectorAll('button')].find((b) => b.textContent === '前のメッセージ')
+    await click(olderButton ?? null)
+    await flush()
+    expect(net.calls.some((c) => c === 'GET /api/chats/friend-a/scheduled')).toBe(true)
+    expect(net.calls.some((c) => c.startsWith('GET /api/chats/friend-a?') && c.includes('beforeId='))).toBe(true)
+
+    // 会話IDは同じ friend-a のまま、アカウントだけ account-b へ切り替えて開き直す。
+    fixture.accountId = 'account-b'
+    fixture.params = new URLSearchParams()
+    await render()
+    await flush()
+    await openFriend('friend-a')
+    await eventually(() => expect(talkPaneText()).toContain('Bアカウントの最新'))
+    await openSchedulePanel()
+    await eventually(() => expect(scheduledRowsText()).toContain('Bアカウントの予約文面'))
+
+    // 遅れていた account-a の予約一覧・過去履歴の応答が届いても無視される。
+    await act(async () => {
+      schedOldAccount.resolve({
+        success: true,
+        data: {
+          scheduled: [{
+            id: 'sched-acc-a', friendId: 'friend-a', content: 'Aアカウントの予約文面',
+            scheduledAt: '2026-09-20T10:00:00.000Z', status: 'scheduled',
+            createdAt: '2026-09-10T00:00:00.000Z',
+          }],
+        },
+      })
+      olderOldAccount.resolve({
+        success: true,
+        data: {
+          ...chatDetail('friend-a', 'A店のお客さま', 'Aアカウントの最新', false),
+          messages: [chatMessage('old-acc-a-1', 'Aアカウントの古いメッセージ', '2026-09-01T00:00:00.000Z')],
+        },
+      })
+    })
+    await flush()
+
+    expect(scheduleToggleText()).toBe('送信予約(1)')
+    expect(scheduledRowsText()).toContain('Bアカウントの予約文面')
+    expect(scheduledRowsText()).not.toContain('Aアカウントの予約文面')
+    expect(talkPaneText()).toContain('Bアカウントの最新')
+    expect(talkPaneText()).not.toContain('Aアカウントの古いメッセージ')
   })
 
   it('F07失敗: 予約一覧の取得失敗は「予約なし」にせず再読み込みを出す', async () => {
@@ -431,9 +555,9 @@ describe('受信箱の遅延応答の対象照合(#962)と予約の冪等キー(
     await flush()
 
     // 0件として黙るのではなく、読み込めなかったことと再読み込み口が出る。
-    expect(host.textContent).toContain('予約の一覧を読み込めませんでした。')
+    expect(document.body.textContent).toContain('予約の一覧を読み込めませんでした。')
     expect(document.querySelector('[data-inbox-v6="scheduled-retry"]')).not.toBeNull()
-    expect(scheduleToggleText()).toBe('予約')
+    expect(scheduleToggleText()).toBe('送信予約')
   })
 
   it('F03: Aの「前のメッセージ」応答が遅れてBへ切替後に届いても、Bの履歴に混ざらない', async () => {
@@ -494,7 +618,7 @@ describe('受信箱の遅延応答の対象照合(#962)と予約の冪等キー(
     // Aへ送信を開始し、応答は保留のまま。(ダイレクト送信パネルにも
     // 「送信」ボタンがあるので、トーク画面の中に限定する)
     const pane = document.querySelector('[data-inbox-v4="talk-pane"]')
-    const sendButton = [...(pane?.querySelectorAll('button') ?? [])].find((b) => b.textContent === '送信')
+    const sendButton = [...(pane?.querySelectorAll('button') ?? [])].find((b) => b.textContent === '送信する')
     await click(sendButton ?? null)
     await flush()
     expect(net.posts.some((p) => p.path === '/api/chats/friend-a/send')).toBe(true)
@@ -558,7 +682,7 @@ describe('受信箱の遅延応答の対象照合(#962)と予約の冪等キー(
     await typeDatetime('2026-09-25T10:30')
 
     const scheduleButton = () =>
-      [...document.querySelectorAll('button')].find((b) => b.textContent === 'この日時で予約する' || b.textContent === '予約中...')
+      [...document.querySelectorAll('button')].find((b) => /に予約$/.test(b.textContent ?? '') || b.textContent === '予約中...' )
 
     // 1回目: 通信中に保留 → 失敗させる。
     await click(scheduleButton() ?? null)

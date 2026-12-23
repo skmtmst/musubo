@@ -1,0 +1,35 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.header { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-8); row-gap: var(--tpl-inbox-head-gap); padding: var(--tpl-inbox-head-pad-top) var(--tpl-inbox-head-pad-x) 0; }
+.headline { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--tpl-inbox-head-tools-gap); }
+.headlineTitle { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--space-8); }
+.headline > [data-page-title] { flex: 1; min-width: max-content; }
+.search { padding: var(--tpl-inbox-head-gap) var(--polish-space-section) 0; }
+.header > [data-segmented-control] { width: 100%; }
+.filters { display: flex; flex-wrap: nowrap; gap: var(--space-8); margin-top: var(--tpl-inbox-head-gap); }
+.filters > * { flex: 1 1 0; min-width: 0; }
+.filters > .contentSlot, .filters > .sortSlot { position: relative; flex: none; }
+.sortSlot[data-inbox-sort-changed]::after { content: ''; position: absolute; top: var(--tpl-inbox-head-tools-gap); right: var(--tpl-inbox-head-tools-gap); width: var(--tpl-inbox-dot); height: var(--tpl-inbox-dot); border-radius: var(--radius-pill); background: var(--color-accent-deep); pointer-events: none; }
+.row { padding: var(--tpl-inbox-row-pad); width: 100%; text-align: left; background: transparent; }
+.row:hover { background: var(--color-shell); }
+.row[aria-current='true'], .row[aria-current='true']:hover { background: var(--color-accent-soft); }
+.row:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+}
+
+/* 従来の続きの操作の寸法。画面は見た目を上書きしない。 */
+html:root .loadMore { width: 100%; padding: var(--polish-space-field) var(--polish-space-card); font-size: var(--text-body); color: var(--color-success); border-bottom: 1px solid var(--color-hairline); }
+html:root .loadMore:hover { background: var(--color-accent-soft); }
+html:root .olderMessages { padding: var(--space-4) var(--polish-space-field); background: color-mix(in srgb, var(--color-canvas) 90%, transparent); border-radius: var(--radius-pill); color: var(--color-action); font-size: var(--text-caption); font-weight: 600; box-shadow: var(--card-shadow); }
+
+.name { --tpl-inbox-unread-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--polish-weight-body); }
+.name[data-unread] { font-weight: var(--tpl-inbox-unread-weight); }
+.attention { flex: none; color: var(--color-star-on-edge); fill: var(--color-star-on); stroke: var(--color-star-on-edge); }
+
+@layer components {
+.channelContent { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-8); align-items: flex-start; }
+.channelPreview { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-faint); font-size: var(--text-caption); }
+.channelAside { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; gap: var(--space-8); color: var(--color-ink-faint); font-size: var(--text-caption); }
+.channelRow { display: flex; align-items: flex-start; gap: var(--space-12); }
+.channelDivider { border-bottom: 1px solid var(--color-hairline); }
+.channelRows { flex: 1; min-height: 0; overflow-y: auto; }
+}

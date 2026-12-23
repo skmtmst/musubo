@@ -1,3 +1,4 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 .chart {
   display: flex;
@@ -23,7 +24,7 @@
 .swatch {
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: var(--radius-mini);
 }
 
 .swatchAdded {
@@ -38,7 +39,7 @@
 .plot {
   position: relative;
   height: 180px;
-  padding-left: 28px;
+  padding-left: 24px;
 }
 
 /* 横の薄い線と左の目盛り（11px・ink-faint）。 */
@@ -93,7 +94,7 @@
 }
 
 .dayButton:focus-visible {
-  outline: 2px solid var(--color-action);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
@@ -112,7 +113,7 @@
   width: 100%;
   max-width: 14px;
   min-width: 2px;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-mini) var(--radius-mini) 0 0;
 }
 
 .addedBar {
@@ -123,7 +124,7 @@
   background: var(--color-ink-faint);
 }
 
-/* 指を乗せた日・選んだ日の黒い吹き出し。 */
+/* 指を乗せた日・選んだ日の白い吹き出し（オーナー「黒がいや」・白地＋細い線＋浮く影）。 */
 .tooltip {
   position: absolute;
   bottom: calc(100% + 4px);
@@ -135,13 +136,27 @@
   width: max-content;
   max-width: 220px;
   padding: 8px 12px;
+  border: 1px solid var(--color-hairline);
   border-radius: var(--radius-control);
-  background: var(--color-ink);
-  color: var(--color-canvas);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
   font-size: var(--text-label);
   text-align: left;
   white-space: nowrap;
   pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.dayButton[data-tip-edge='start'] .tooltip {
+  left: 0;
+  transform: none;
+}
+
+.dayButton[data-tip-edge='end'] .tooltip {
+  right: 0;
+  left: auto;
+  transform: none;
 }
 
 .dayButton:hover .tooltip,
@@ -151,7 +166,7 @@
 }
 
 .tooltipTitle {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* 横軸の日付は1つおき。短い語なので折らない。 */
@@ -163,11 +178,84 @@
   white-space: nowrap;
 }
 
-/* 読み上げ用の表は目に見せない。点検の表の余白測りから外すため大きさは0にする（読み上げは残る）。 */
+/* 固定版の短い日別グラフ。既定の分析グラフの寸法は保つ。 */
+.chart[data-layout='dashboard'] { height: var(--tpl-db-chart-h); flex-shrink: 0; gap: 0; }
+.chart[data-layout='dashboard'] .plot { height: var(--tpl-db-chart-plot-h); margin-top: var(--tpl-db-chart-top); padding-left: var(--tpl-db-chart-axis); padding-right: var(--tpl-db-chart-right); }
+.chart[data-layout='dashboard'] .gridline { left: var(--tpl-db-chart-axis); right: var(--tpl-db-chart-right); }
+.chart[data-layout='dashboard'] .tick { left: calc(var(--tpl-db-chart-tick-left) - var(--tpl-db-chart-axis)); width: auto; top: var(--tpl-db-chart-tick-shift); text-align: left; font-family: var(--font-inter), Inter, sans-serif; line-height: var(--tpl-db-small-lh); }
+.chart[data-layout='dashboard'] .dayButton { flex: 0 0 auto; height: var(--tpl-db-chart-plot-h); }
+.chart[data-layout='dashboard'] .bars { gap: var(--tpl-db-chart-bar-gap); padding: 0; }
+.chart[data-layout='dashboard'] .bar { width: var(--tpl-db-chart-bar-w); max-width: var(--tpl-db-chart-bar-w); min-height: 1px; border-radius: var(--tpl-db-chart-bar-r); }
+.chart[data-layout='dashboard'] .addedBar { background: var(--tpl-db-chart-bar-soft); }
+.chart[data-layout='dashboard'] .dashboardRemovedBar { background: var(--tpl-db-chart-bar-blocked); }
+.chart[data-layout='dashboard'] .column[data-latest] .addedBar { background: var(--color-accent-deep); }
+.chart[data-layout='dashboard'] .axisLabel { align-self: center; width: var(--tpl-db-chart-day-w); padding-top: var(--tpl-db-chart-label-gap); font-family: var(--font-inter), Inter, sans-serif; line-height: var(--tpl-db-small-lh); }
+.chart[data-layout='dashboard'] .column[data-latest] .axisLabel { color: var(--color-ink); font-weight: 600; }
+.legend[data-layout='dashboard'] { justify-content: flex-start; gap: var(--tpl-db-legend-gap); padding: 0; margin: 0; list-style: none; font-size: var(--text-caption); line-height: var(--tpl-db-caption-lh); }
+.legend[data-layout='dashboard'] .legendItem { gap: var(--polish-space-row); }
+.legend[data-layout='dashboard'] .swatch { width: var(--tpl-db-swatch); height: var(--tpl-db-swatch); border-radius: var(--tpl-db-swatch-r); }
+.legend[data-layout='dashboard'] .swatchRemoved { background: var(--tpl-db-chart-bar-blocked); }
+
+.swatchBroadcast { background: var(--color-status-info); }
+.swatchScenario { background: var(--color-avatar-purple-ink); }
+.eventMark { display: inline-block; flex-shrink: 0; width: var(--tpl-an-mark); height: var(--tpl-an-mark); border-radius: var(--tpl-an-mark-radius); }
+.legend[data-layout='analytics'] { justify-content: flex-start; flex-wrap: wrap; gap: var(--tpl-an-legend-gap); padding: 0; margin: 0; list-style: none; font-size: var(--text-caption); line-height: var(--tpl-an-text-lh); }
+.legend[data-layout='analytics'] .legendItem { gap: var(--tpl-an-swatch-gap); }
+.legend[data-layout='analytics'] .swatch { width: var(--tpl-an-swatch); height: var(--tpl-an-swatch); border-radius: var(--radius-chart-dot); }
+.chart[data-chart-distribution='diverging'] .plot { margin-top: calc(var(--tpl-an-mark) + var(--tpl-an-mark-gap)); margin-bottom: calc(var(--text-micro) * 2); }
+.chart[data-chart-distribution='diverging'] .dayButton { flex: 0 0 auto; height: 100%; }
+.chart[data-chart-distribution='diverging'] .bars { position: relative; padding: 0; }
+.chart[data-chart-distribution='diverging'] .bar { position: absolute; }
+/* 分析の日ごとの増減：棒は細く（5px）、増えたは LINE の緑。凡例の四角も同じ色。 */
+.chart[data-chart-distribution='diverging'] .bars { gap: 0; }
+.chart[data-chart-distribution='diverging'] .bar { width: var(--tpl-an-bar-w); min-width: var(--tpl-an-bar-w); max-width: var(--tpl-an-bar-w); left: calc(50% - var(--tpl-an-bar-w) / 2); }
+.chart[data-chart-distribution='diverging'] .addedBar,
+.legend[data-layout='analytics'] .swatchAdded { background: var(--color-accent); }
+.chart[data-chart-distribution='diverging'] .addedBar { bottom: var(--chart-zero); }
+.chart[data-chart-distribution='diverging'] .removedBar { top: calc(100% - var(--chart-zero)); border-radius: var(--radius-mini); border-start-start-radius: 0; border-start-end-radius: 0; }
+.chart[data-chart-distribution='diverging'] .axisLabel {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: max-content;
+  min-width: 100%;
+  transform: translateX(-50%);
+}
+.chart[data-chart-distribution='diverging'] .column:first-child .axisLabel {
+  left: 0;
+  transform: none;
+}
+.chart[data-chart-distribution='diverging'] [data-chart-baseline] { border-color: var(--color-ink-faint); }
+.events { position: absolute; top: calc(0px - var(--tpl-an-mark) - var(--tpl-an-mark-gap)); display: flex; justify-content: center; gap: var(--tpl-an-mark-gap); }
+
+/*
+ * ★V8 G3 はみ出し直し（parity 1004-0513：目盛り 58＞24 など 104 件）。
+ * 狭い列で中央寄せの字が隣の列へはみ出すと、後に描かれる隣の列の棒の
+ * 下に隠れる（.column が relative のため）。字を前に出す＋地を敷いて、
+ * 曜日まで読めるようにする。位置・大きさは変えない。互換経路は今までどおり。
+ */
+:root .axisLabel {
+  position: relative;
+  z-index: 1;
+  background: var(--color-canvas);
+}
+
+/*
+ * 読み上げ用の表は目に見せない（読み上げは残る）。
+ *
+ * `width: 0` だけでは足りない。表は `height: 0` を最小の高さと読むうえ、
+ * 画面側の `table { width: 100% }`（層の外＝無条件に勝つ）が幅を奪う。
+ * 絶対配置の包含塊は画面なので、表が見えないまま画面いっぱいの箱になり、
+ * 画面全体の横はみ出し・点検の表外れの原因になる（V8 QA 1003-1459）。
+ * 最小・最大の両方を 0 で押さえ、箱を作らない（中身は隠したまま残る）。
+ */
 .srOnly {
   position: absolute;
   width: 0;
+  min-width: 0;
+  max-width: 0;
   height: 0;
+  max-height: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -194,11 +282,33 @@
 .emptyTitle {
   color: var(--color-ink);
   font-size: var(--text-body);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .emptyDetail {
   color: var(--color-ink-faint);
   font-size: var(--text-label);
+}
+
+/*
+ * ★V8 仕上げ（M10-2）：棒のふきだしの開く動き。
+ * 選んだ日の白いふきだしは少し下からふっと出る
+ * （小さいふきだしなので 120ms）。横の位置合わせは変えない。
+ */
+:root [aria-pressed='true'] .tooltip {
+  animation: bar-chart-v8-tooltip-in var(--motion-fast) var(--motion-ease-out);
+}
+
+@keyframes bar-chart-v8-tooltip-in {
+  /* 左右の位置は .tooltip の transform が持つ。動きは上下だけ（translate）にして、両端の寄せを崩さない。 */
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
 }
 }

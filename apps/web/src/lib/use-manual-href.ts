@@ -16,18 +16,50 @@ import { manualScreenKeyForPath } from '@/lib/manual-screen-key'
 export function useManualHref(pathname?: string): string | null {
   const current = usePathname()
   const path = pathname ?? current
-  const [href, setHref] = useState<string | null>(null)
+  const screen = path ? manualScreenKeyForPath(path) : null
+  const [resolved, setResolved] = useState<{ screen: string; url: string | null } | null>(null)
   useEffect(() => {
-    const screen = manualScreenKeyForPath(path)
     if (!screen) {
-      setHref(null)
+      setResolved(null)
       return
     }
     let live = true
     api.manualLinks.lookup(screen)
-      .then((res) => { if (live) setHref(res.success ? res.data.url : null) })
-      .catch(() => { if (live) setHref(null) })
+      .then((res) => {
+        if (!live) return
+        const raw = res.success && typeof res.data?.url === 'string' ? res.data.url.trim() : ''
+        setResolved({ screen, url: raw || null })
+      })
+      .catch(() => {
+        if (live) setResolved({ screen, url: null })
+      })
     return () => { live = false }
-  }, [path])
-  return href
+  }, [screen])
+  return screen && resolved?.screen === screen ? resolved.url : null
+}
+
+/**
+ * 手順（task）のガイドURLを正本表から引く（API 組2：keyKind=task）。
+ * 未設定・未確認・開けないときは null。受け側はボタンを出さない。
+ */
+export function useTaskManualHref(key: string): string | null {
+  const [resolved, setResolved] = useState<{ key: string; url: string | null } | null>(null)
+  useEffect(() => {
+    if (!key) {
+      setResolved(null)
+      return
+    }
+    let live = true
+    api.manualLinks.lookup(key, 'task')
+      .then((res) => {
+        if (!live) return
+        const raw = res.success && typeof res.data?.url === 'string' ? res.data.url.trim() : ''
+        setResolved({ key, url: raw || null })
+      })
+      .catch(() => {
+        if (live) setResolved({ key, url: null })
+      })
+    return () => { live = false }
+  }, [key])
+  return key && resolved?.key === key ? resolved.url : null
 }

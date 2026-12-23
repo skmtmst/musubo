@@ -1,0 +1,11 @@
+/* ダッシュボードの「今日の確認」の席のキャンセル待ちの行。1段目＝名前・人数と時刻・「…」、2段目＝状態の札・［空きを知らせる］。 */
+.todayBody { display: flex; flex-direction: column; gap: var(--polish-space-row); min-inline-size: 0; }
+.todayRows { display: flex; flex-direction: column; gap: var(--polish-space-field); margin: 0; padding: 0; list-style: none; }
+.todayRow { display: flex; flex-direction: column; gap: var(--space-6); min-inline-size: 0; }
+.todayRowHead,
+.todayRowFoot { display: flex; align-items: center; gap: var(--polish-space-row); min-inline-size: 0; }
+.todayName { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: var(--text-callout); font-weight: var(--font-weight-bold); line-height: var(--text-lh); white-space: nowrap; text-overflow: ellipsis; }
+.todayMeta { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
+.todayMenu,
+.todayAction { display: inline-flex; flex: 0 0 auto; margin-inline-start: auto; }
+.todayNote { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); }

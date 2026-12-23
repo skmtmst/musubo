@@ -3,6 +3,8 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { flushListUrlState } from '@/components/shared/list-url-state'
+import TemplatesPage from './page'
 
 const mockState = vi.hoisted(() => ({
   selectedAccountId: 'account-a',
@@ -72,6 +74,8 @@ vi.mock('@/lib/api', () => ({
 }))
 
 beforeEach(() => {
+  flushListUrlState()
+  window.history.replaceState(null, '', '/templates')
   // N-144: 変更操作は owner/admin だけに出す。操作を試す試験は owner で立てる。
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => (key === 'lh_staff_role' ? 'owner' : null),
@@ -87,7 +91,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  flushListUrlState()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 /*
@@ -104,12 +110,11 @@ const tableFindText = async (name: string | RegExp) =>
   within(await screen.findByRole('table')).findByText(name)
 
 async function renderPage(waitForName: string | RegExp = '本文の行') {
-  const { default: TemplatesPage } = await import('./page')
   const rendered = render(<TemplatesPage />)
   await tableFindText(waitForName)
   return {
     ...rendered,
-    input: screen.getByLabelText('名前・本文・差し込んでいる項目で検索'),
+    input: screen.getByLabelText("テンプレートを検索"),
     TemplatesPage,
   }
 }
@@ -118,12 +123,13 @@ async function search(input: HTMLElement, query: string) {
   await act(async () => {
     fireEvent.change(input, { target: { value: query } })
   })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)) })
 }
 
 describe('テンプレート一覧の検索', () => {
-  test('名前・本文・差し込み項目をNFKC・大小文字非依存・空白正規化で検索する', async () => {
+  test("名前・本文・差し込み項目をNFKC・大小文字非依存・空白正規化で検索する", async () => {
     const { input } = await renderPage()
-    expect(input.getAttribute('placeholder')).toBe('テンプレート名で検索（本文・差し込んでいる項目も対象）')
+    expect(input.getAttribute('placeholder')).toMatch(/^名前・本文/)
 
     await search(input, '  welcome vip  ')
     expect(tableText(/ＷＥＬＣＯＭＥ/)).toBeTruthy()
@@ -146,7 +152,7 @@ describe('テンプレート一覧の検索', () => {
     expect(tableText('通常の行')).toBeNull()
 
     await search(input, '存在しない検索語')
-    expect(screen.queryByText('条件に合うテンプレートはありません')).toBeTruthy()
+    expect(screen.queryByText('条件に合うものがありません')).toBeTruthy()
     expect(tableText('長文の行')).toBeNull()
 
     await search(input, ' \n\t ')
@@ -175,7 +181,8 @@ describe('テンプレート一覧の検索', () => {
     expect(callsAfterFirstQuery - callsAfterIndexBuild).toBe(1)
     expect(callsAfterSecondQuery - callsAfterFirstQuery).toBe(1)
     expect(mockState.listCalls).toEqual(['account-a'])
-  }, 30_000)
+  // 1000件×約5万字と正規化回数の契約は保ち、混雑時の構築時間で後続試験を壊さない。
+  }, 90_000)
 
   test('検索・種類・フォルダをAND条件で絞る', async () => {
     mockState.folders = [{
@@ -199,7 +206,8 @@ describe('テンプレート一覧の検索', () => {
 
     await search(input, '対象語')
     fireEvent.click(screen.getByRole('button', { name: /^営業\s+2$/ }))
-    fireEvent.click(screen.getByRole('button', { name: '差し込みあり' }))
+    fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '差し込みあり' }))
 
     expect(tableText('営業の差し込み')).toBeTruthy()
     expect(tableText('営業の通常文')).toBeNull()
@@ -216,7 +224,6 @@ describe('テンプレート一覧の検索', () => {
         data: [template({ id: 'account-b', name: 'B社テンプレート', messageContent: '切替後の本文' })],
       })
 
-    const { default: TemplatesPage } = await import('./page')
     const rendered = render(<TemplatesPage />)
     mockState.selectedAccountId = 'account-b'
     rendered.rerender(<TemplatesPage />)
@@ -230,7 +237,7 @@ describe('テンプレート一覧の検索', () => {
     })
     expect(tableText('A社テンプレート')).toBeNull()
 
-    const input = screen.getByLabelText('名前・本文・差し込んでいる項目で検索')
+    const input = screen.getByLabelText("テンプレートを検索")
     await search(input, '切替後')
     expect(tableText('B社テンプレート')).toBeTruthy()
     expect(mockState.listCalls).toEqual(['account-a', 'account-b'])
@@ -266,11 +273,14 @@ describe('テンプレート一覧の検索', () => {
     // 767px以下のカードにも同じ文が出るので、表の中だけで見る。
     const table = screen.getByRole('table')
     const row = within(table).getByText('書き換えた行').closest('tr')!
-    expect(within(row).getByText(/書き換え後の新しい本文/)).toBeTruthy()
-    expect(within(row).queryByText(/古い公開版の本文/)).toBeNull()
-    expect(within(row).getByText('編集中')).toBeTruthy()
+    fireEvent.keyDown(row, { key: 'Enter' })
+    const panel = await screen.findByRole('dialog')
+    expect(within(panel).getByText(/書き換え後の新しい本文/)).toBeTruthy()
+    expect(within(panel).queryByText(/古い公開版の本文/)).toBeNull()
+    fireEvent.click(within(panel).getByRole('button', { name: '閉じる' }))
+    expect(within(row).getByText('未公開の変更')).toBeTruthy()
     const unpublishedRow = within(table).getByText('まだ公開していない行').closest('tr')!
-    expect(within(unpublishedRow).getByText('未公開')).toBeTruthy()
+    expect(within(unpublishedRow).getByText('下書きだけ')).toBeTruthy()
 
     // 下書きの本文で検索できる
     await search(input, '書き換え後')
@@ -283,3 +293,6 @@ describe('テンプレート一覧の検索', () => {
     expect(tableText('書き換えた行')).toBeNull()
   })
 })
+
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())

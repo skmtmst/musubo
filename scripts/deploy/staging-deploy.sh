@@ -14,6 +14,7 @@
 # environment variables; a parent path we cannot confirm stops the run rather
 # than being guessed, because "the parent repo is clean" is one of the gates.
 #
+# ローカルはdry-run専用。--applyは共通Actionsへ案内して停止する。
 # Usage:
 #   scripts/deploy/staging-deploy.sh                      # dry-run
 #   scripts/deploy/staging-deploy.sh --apply              # actually deploy
@@ -76,6 +77,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+if [ "$APPLY" -eq 1 ]; then
+  echo "[停止] 共有検証環境への配備は共通Actionsの順番待ちを使用してください。ローカルの--applyは禁止です。" >&2
+  exit 1
+fi
+
 if [ -z "$PARENT_REPO" ]; then
   cat >&2 <<'EOS'
 親の EC-CUBE リポジトリが指定されていません。
@@ -109,14 +115,24 @@ step "1/4 事前確認（preflight）"
   --remote "$REMOTE" \
   --parent-repo "$PARENT_REPO"
 
+# 公開URLから配備元を照合できるよう、GitHub Actions と同じ版情報を渡す。
+STAGING_SHA="$(git rev-parse HEAD)"
+STAGING_VERSION="$(node -p "require('./package.json').version")"
+STAGING_RELEASED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+BUILD_VARS=(
+  --var "BUILD_GIT_COMMIT:$STAGING_SHA"
+  --var "BUILD_VERSION:$STAGING_VERSION"
+  --var "BUILD_RELEASED_AT:$STAGING_RELEASED_AT"
+)
+
 step "2/4 Worker ビルド"
 pnpm --filter worker build
 
 step "3/4 Worker デプロイ"
 if [ "$APPLY" -eq 1 ]; then
-  "$WRANGLER" deploy --config "$STAGING_CONFIG"
+  "$WRANGLER" deploy --config "$STAGING_CONFIG" "${BUILD_VARS[@]}"
 else
-  "$WRANGLER" deploy --config "$STAGING_CONFIG" --dry-run
+  "$WRANGLER" deploy --config "$STAGING_CONFIG" --dry-run "${BUILD_VARS[@]}"
   echo "(dry-run のため Cloudflare へは反映していません)"
 fi
 
@@ -127,6 +143,7 @@ else
   NEXT_PUBLIC_API_URL="$STAGING_API_URL" \
     NEXT_PUBLIC_TURNSTILE_SITE_KEY="${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}" \
     NEXT_PUBLIC_RESTAURANT_TEST_ENABLED="true" \
+    NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED="true" \
     pnpm --filter web build
   if [ "$APPLY" -eq 1 ]; then
     # `pages deploy` は wrangler.staging.toml を読まないため、Worker と違って

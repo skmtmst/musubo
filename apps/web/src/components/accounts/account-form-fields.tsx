@@ -1,7 +1,9 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
+import Disclosure from '@/components/shared/disclosure'
 import OgEditor from '@/components/shared/og-editor'
+import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 // Shared form field building blocks for the LINE account create / edit flows.
 // Kept as primitives (not a full form) so the create page (single submit) and
@@ -11,7 +13,6 @@ import OgEditor from '@/components/shared/og-editor'
 export interface AccountFormState {
   name: string
   channelId: string
-  channelAccessToken: string
   channelSecret: string
   loginChannelId: string
   loginChannelSecret: string
@@ -25,7 +26,6 @@ export interface AccountFormState {
 export const emptyAccountFormState: AccountFormState = {
   name: '',
   channelId: '',
-  channelAccessToken: '',
   channelSecret: '',
   loginChannelId: '',
   loginChannelSecret: '',
@@ -49,22 +49,15 @@ export function FormSection({
   defaultOpen?: boolean
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(defaultOpen)
   return (
-    <div className="border border-gray-200 rounded-lg overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 hover:bg-gray-100 text-left"
-      >
-        <div className="min-w-0 pr-3">
-          <p className="text-sm font-semibold text-gray-800">{title}</p>
-          {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
-        </div>
-        <span className="shrink-0 text-xs text-gray-400">{open ? '▼' : '▶'}</span>
-      </button>
-      {open && <div className="p-4 space-y-3 bg-white">{children}</div>}
-    </div>
+    <Disclosure
+      size="body"
+      defaultOpen={defaultOpen}
+      title={title}
+      description={description}
+    >
+      <div className="space-y-3">{children}</div>
+    </Disclosure>
   )
 }
 
@@ -87,19 +80,19 @@ export function TextField({
 }) {
   return (
     <div>
-      <label className="block text-xs font-medium text-gray-700 mb-1">
+      <label className="block text-xs font-medium text-ink-secondary mb-1">
         {label}
-        {required && <span className="text-red-500 ml-1">*</span>}
+        {required && <span className="text-status-danger ml-1">*</span>}
       </label>
-      <input
+      <SharedTextField
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         required={required}
-        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
+        textSize="body"
       />
-      {hint && <p className="text-[11px] text-gray-400 mt-1">{hint}</p>}
+      {hint && <p className="text-micro text-ink-faint mt-1">{hint}</p>}
     </div>
   )
 }
@@ -144,30 +137,23 @@ export function AccountFormSections({
           />
         ) : (
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Channel ID</label>
-            <input
+            <label className="block text-xs font-medium text-ink-secondary mb-1">Channel ID</label>
+            <SharedTextField
               value={state.channelId}
               readOnly
               disabled
-              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-mono bg-gray-50 text-gray-500 cursor-not-allowed"
+              bordered
+              padding="md"
+              textSize="body"
+              lineHeight="body"
+              monospace
+              tone="secondary"
             />
-            <p className="text-[11px] text-gray-400 mt-1">
+            <p className="text-micro text-ink-faint mt-1">
               Channel ID は変更できません（LINE 側で固定の識別子）
             </p>
           </div>
         )}
-        <TextField
-          label="Channel Access Token"
-          value={state.channelAccessToken}
-          onChange={(v) => update({ channelAccessToken: v })}
-          required={showMessagingRequired}
-          type="password"
-          hint={
-            showMessagingRequired
-              ? undefined
-              : '設定済み（再発行して変更する場合のみ入力）'
-          }
-        />
         <TextField
           label="Channel Secret"
           value={state.channelSecret}
@@ -176,6 +162,7 @@ export function AccountFormSections({
           type="password"
           hint={showMessagingRequired ? undefined : '設定済み（変更する場合のみ入力）'}
         />
+        <p className="text-xs text-ink-secondary">チャネルアクセストークンはmusuboが自動更新します。</p>
       </FormSection>
 
       <FormSection
@@ -219,17 +206,17 @@ export function AccountFormSections({
         defaultOpen={defaultOpen?.ogp ?? false}
       >
         <div>
-          <label className="block text-xs font-medium text-gray-700 mb-1">
+          <label className="block text-xs font-medium text-ink-secondary mb-1">
             サイト名（og:site_name）
           </label>
-          <input
+          <SharedTextField
             type="text"
             value={state.ogSiteName ?? ''}
             placeholder={`空欄なら「${state.name || 'アカウント名'}」がフォールバック`}
             onChange={(e) => update({ ogSiteName: e.target.value || null })}
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
+            textSize="body"
           />
-          <p className="text-[11px] text-gray-400 mt-1">
+          <p className="text-micro text-ink-faint mt-1">
             リンクプレビューでブランド名として表示されます。
           </p>
         </div>

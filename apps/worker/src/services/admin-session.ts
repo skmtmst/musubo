@@ -1,6 +1,8 @@
+import { logger } from '@line-crm/shared/server';
+import { parseCookieHeader } from '../middleware/auth-http.js';
 import type { Context } from 'hono';
-import type { Env } from '../index.js';
-import { adminSessionCookie, csrfCookie, SESSION_DEFAULT_MAX_AGE, SESSION_REMEMBER_MAX_AGE, sha256Hex } from '../middleware/auth.js';
+import type { Env } from '../worker-env.js';
+import { adminSessionCookie, csrfCookie, SESSION_DEFAULT_MAX_AGE, SESSION_REMEMBER_MAX_AGE, sha256Hex } from '../middleware/auth/credentials/auth.js';
 import {
   adminSessionFamiliarity,
   createAdminSession,
@@ -8,10 +10,14 @@ import {
   deleteExpiredTwoFactorChallenges,
   getStaffById,
   recordAuditEvent,
+  recordLoginAudit,
+  setPlatformSetting,
   type StaffMember,
   type TwoFactorChallengePurpose,
 } from '@line-crm/db';
+
 import { sendPlainMail } from './plain-mail.js';
+import { securityEmailEnabled } from './staff-security-notice.js';
 
 /**
  * 権限者のセッション発行と、それに付随する小さな道具。
@@ -77,7 +83,7 @@ export function deviceHashFromUserAgent(userAgent: string | null): Promise<strin
 }
 
 /**
- * いつもと違う端末・場所からのログインを本人へ知らせる（v6-30 §14、V-2）。
+ * いつもと違う端末・場所からのログインを本人へ知らせる（-30 §14、V-2）。
  *
  * 管理画面の帯は session の unfamiliar_at が担う。ここでは監査（要確認の行）と
  * メールを出す。通知の失敗でログイン自体を止めない。
@@ -106,9 +112,15 @@ async function notifyUnfamiliarLogin(
       after: { note: 'いつもと違う端末・場所からのログイン' },
     });
   } catch (error) {
-    console.error('[admin-session] unfamiliar login audit failed', error instanceof Error ? error.name : 'unknown');
+    logger.error("admin_session.record_unfamiliar_login_failed");
   }
+  // メール通知の「ログイン・権限変更」をオフにした人には送らない（記録の行は上で残す）。
+  if (!securityEmailEnabled(staff?.notification_preferences)) return;
   try {
+    if (c.env.DEPLOY_ENV === 'staging' || c.env.DEPLOY_ENV === 'test') {
+      await recordAuditEvent(c.env.DB, { category: 'auth', action: 'auth.login_notice.simulated', actorPrincipalId: staffId, tenantId: staff?.tenant_id, targetKind: 'staff', targetId: staffId, result: 'success', retentionClass: 'security' });
+      return;
+    }
     if (!staff?.email) return;
     const deviceLabel = device.userAgent
       ? (/iPhone|iPad/.test(device.userAgent) ? 'iPhone / iPad'
@@ -132,41 +144,54 @@ async function notifyUnfamiliarLogin(
       ].join('\n'),
     });
   } catch (error) {
-    console.error('[admin-session] unfamiliar login mail failed', error instanceof Error ? error.name : 'unknown');
+    logger.error("admin_session.notify_unfamiliar_login_failed");
   }
 }
 
-export async function issueSession(c: Context<Env>, staffId: string, sameSite: 'Strict' | 'Lax' | 'None', remember = false) {
+export async function issueSession(c: Context<Env>, staffId: string, sameSite: 'Strict' | 'Lax' | 'None', remember = false, mfaVerified = false) {
   const sessionToken = randomToken();
   const maxAge = remember ? SESSION_REMEMBER_MAX_AGE : SESSION_DEFAULT_MAX_AGE;
   const expiresAt = new Date(Date.now() + maxAge * 1000).toISOString();
   const userAgent = c.req.header('user-agent')?.slice(0, 300) ?? null;
   const ipPrefix = maskIpPrefix(clientIp(c));
   const deviceHash = await deviceHashFromUserAgent(userAgent);
+  const previousMarker = parseCookieHeader(c.req.header('Cookie')).lh_login_device;
+  const marker = previousMarker && /^[A-Za-z0-9_-]{20,128}$/.test(previousMarker) ? previousMarker : randomToken(24);
+  const knownDeviceHash = await sha256Hex(`login-device:${marker}`);
   /*
    * いつもと違う判定。過去のセッションに同じ端末・同じ場所の形跡が無いときだけ
-   * 立てる。検知クエリが失敗しても発行は止めない（未確認フラグは無いまま
-   * 通すが、監査側のログイン記録は別途残る）。
+   * 立てる。検知クエリが失敗した場合は未確認に倒し、本人確認の再利用をさせない。
    */
   let unfamiliarAt: string | null = null;
   try {
     const familiarity = await adminSessionFamiliarity(c.env.DB, staffId, { deviceHash, ipPrefix });
+    const known = await c.env.DB.prepare('SELECT device_hash FROM auth_known_devices WHERE staff_id = ?').bind(staffId).all<{ device_hash: string }>();
+    if (known.results.length && !known.results.some(row => row.device_hash === knownDeviceHash)) unfamiliarAt = new Date().toISOString();
     if (familiarity.hasBaseline && (!familiarity.deviceKnown || !familiarity.ipKnown)) {
       unfamiliarAt = new Date().toISOString();
     }
+    if (unfamiliarAt && ipPrefix) {
+      const trusted = await c.env.DB.prepare("SELECT 1 AS found FROM auth_trusted_logins WHERE staff_id = ? AND marker_hash = ? AND ip_prefix = ? AND datetime(confirmed_at) > datetime('now', '-90 days')").bind(staffId, knownDeviceHash, ipPrefix).first();
+      if (trusted) unfamiliarAt = null;
+    }
   } catch (error) {
-    console.error('[admin-session] unfamiliar check failed', error instanceof Error ? error.name : 'unknown');
+    unfamiliarAt = new Date().toISOString();
+    logger.error("admin_session.check_device_familiarity_failed");
   }
+  await c.env.DB.prepare(`INSERT INTO auth_known_devices(staff_id, device_hash, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(staff_id, device_hash) DO UPDATE SET last_seen_at=excluded.last_seen_at`).bind(staffId, knownDeviceHash, new Date().toISOString(), new Date().toISOString()).run();
   await createAdminSession(c.env.DB, await sha256Hex(sessionToken), staffId, expiresAt, {
     userAgent,
     ipPrefix,
     deviceHash,
     unfamiliarAt,
   });
+  if (mfaVerified) await setPlatformSetting(c.env.DB, `auth.mfa.session:${await sha256Hex(sessionToken)}`, staffId, staffId);
   if (unfamiliarAt) {
     await notifyUnfamiliarLogin(c, staffId, { ipPrefix, userAgent });
   }
   const csrfToken = randomToken();
+  c.header('Set-Cookie', `lh_login_device=${marker}; Path=/api/auth; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=31536000`, { append: true });
   c.header('Set-Cookie', adminSessionCookie(sessionToken, sameSite, maxAge), { append: true });
   c.header('Set-Cookie', csrfCookie(csrfToken, sameSite, maxAge), { append: true });
   return { csrfToken, sessionToken };
@@ -201,7 +226,7 @@ export function twoFactorLoginUrl(c: Context<Env>, challengeToken: string, next?
   if (!base) throw new Error('ADMIN_PUBLIC_URL is not configured');
   const url = new URL(`${base}/login/two-factor`);
   if (next === 'ops') url.searchParams.set('next', 'ops');
-  url.hash = new URLSearchParams({ lh_2fa: challengeToken }).toString();
+  url.hash = new URLSearchParams({ lh_2fa: challengeToken, lh_nonce: c.get('adminHandoffNonce') || '' }).toString();
   return url.toString();
 }
 
@@ -211,6 +236,20 @@ export function twoFactorSetupUrl(c: Context<Env>, challengeToken: string, next?
   if (!base) throw new Error('ADMIN_PUBLIC_URL is not configured');
   const url = new URL(`${base}/login/two-factor/setup`);
   if (next === 'ops') url.searchParams.set('next', 'ops');
-  url.hash = new URLSearchParams({ lh_2fa: challengeToken }).toString();
+  url.hash = new URLSearchParams({ lh_2fa: challengeToken, lh_nonce: c.get('adminHandoffNonce') || '' }).toString();
   return url.toString();
+}
+
+export async function recordSuccessfulLoginAudit(c: Context<Env>, staffId: string, onFailure?: () => void): Promise<void> {
+  try {
+    await recordLoginAudit(c.env.DB, {
+      adminUserId: staffId,
+      action: 'login',
+      ip: clientIp(c),
+      userAgent: c.req.header('user-agent') ?? null,
+    });
+  } catch (error) {
+    if (onFailure) onFailure();
+    else logger.error("auth_email.record_successful_login_audit_failed");
+  }
 }

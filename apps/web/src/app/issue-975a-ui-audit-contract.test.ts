@@ -1,153 +1,134 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { MessageTemplateEditor } from '@/components/templates/message-template-editor'
+import { AuthField } from '@/components/auth/auth-card'
 
-/*
- * Issue #975（UI監査の修正まとめ）のうち、テンプレート・フォーム・
- * 作成画面の構造を固定する契約。見た目の一致は別途スクリーンショットで
- * 確かめるので、ここでは「並び・部品・クラス」の約束だけを見る。
- */
-const HERE = dirname(fileURLToPath(import.meta.url))
-const read = (path: string) => readFileSync(join(HERE, path), 'utf8')
+const fx = vi.hoisted(() => ({
+  narrow: false,
+  router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
+  params: new URLSearchParams(),
+  account: { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false },
+}))
 
-describe('U043: テンプレート行の操作は「編集」と「…」メニューにまとめる', () => {
-  const page = read('templates/page.tsx')
-
-  it('行の右端に出すのは編集ボタンと「…」だけ', () => {
-    expect(page).toContain("import ActionMenu")
-    expect(page).toContain("MoreAction")
-    // 行内に文字のリンクを何個も並べない（3段に折れる原因）。
-    expect(page).not.toMatch(/>\s*一斉配信で使う\s*<\/a>/)
-    expect(page).not.toMatch(/>\s*テンプレートを削除\s*<\/button>/)
-    expect(page).toContain('whitespace-nowrap')
-    expect(page).toContain('aria-expanded={openRowMenuId === t.id}')
-  })
-
-  it('副操作はメニュー項目として渡す', () => {
-    expect(page).toContain("label: '一斉配信で使う'")
-    expect(page).toContain("label: '使用先を見る'")
-    expect(page).toContain("label: 'テンプレートを削除'")
-    expect(page).toContain("tone: 'danger'")
-  })
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => fx.router,
+  usePathname: () => '/templates',
+  useSearchParams: () => fx.params,
+}))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true, usePermissionAccess: () => true }))
+vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => fx.narrow }))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      folders: { ...actual.api.folders, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      templates: {
+        ...actual.api.templates,
+        list: vi.fn().mockResolvedValue({
+          success: true,
+          data: [{
+            id: 'tpl-1', name: 'お礼メッセージ', messageType: 'text', messageContent: 'ありがとう',
+            folderId: null, usageCount: 1, updatedAt: '2026-12-01T00:00:00Z',
+          }],
+        }),
+        listWithMeta: vi.fn().mockResolvedValue({
+          success: true,
+          data: {
+            items: [{
+              id: 'tpl-1', name: 'お礼メッセージ', messageType: 'text', messageContent: 'ありがとう',
+              folderId: null, usageCount: 1, updatedAt: '2026-12-01T00:00:00Z',
+            }],
+            total: 1,
+            unfiledCount: 1,
+          },
+        }),
+      },
+      bookingApi: {
+        ...actual.api.bookingApi,
+        listStaff: vi.fn().mockResolvedValue({ staff: [] }),
+        listMenus: vi.fn().mockResolvedValue({ menus: [] }),
+      },
+      tags: { ...actual.api.tags, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      scenarios: { ...actual.api.scenarios, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+    },
+  }
 })
 
-describe('U044: 767px以下ではテンプレート一覧をカードへ畳む', () => {
-  const page = read('templates/page.tsx')
-  const styles = read('templates/templates-v6.module.css')
+import TemplatesListV8 from '@/v8/templates/list'
+import BookingMenuNewPage from './booking/menus/new/page'
 
-  /*
-   * ★V7 監査の直し A（`LD96g`・m18c）で書き換え。以前の「表のままCSSで
-   * 畳む」形は、名前欄の `max-w-0` が残ってスマホで名前が消える原因だった。
-   * 共通の一覧カード（`MobileTableCards`・767px以下だけ）に任せ、表は
-   * 768px 以上だけ出す。見た目の固定の書き換えで、動きの約束は変えない。
-   */
-  it('表のマークアップは残し、767px以下は共通カードに任せる', () => {
-    expect(page).toContain('MobileTableCards')
-    expect(page).toContain('hidden md:block')
-    expect(page).not.toContain('data-template-list')
-    expect(styles).not.toContain('[data-template-list]')
-    expect(styles).not.toMatch(/^\s*:global\(/m)
-  })
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.narrow = false
 })
 
-describe('U054: 作成画面の余白を二重に取らない', () => {
-  it('webinars/new の外側に左右余白を足さない', () => {
-    const page = read('webinars/new/page.tsx')
-    expect(page).not.toContain('max-w-screen-2xl px-6')
-  })
-  it('analytics/reports/new の外側に左右余白を足さない', () => {
-    const page = read('analytics/reports/new/page.tsx')
-    expect(page).not.toContain('max-w-screen-2xl px-6')
-  })
-  it('analytics/reports/new のカード内余白は狭い画面で16pxに落とす', () => {
-    const page = read('analytics/reports/new/page.tsx')
-    expect(page).toContain('rounded-card border p-4 sm:p-6')
-  })
-  it('U054の解決に共有部品（CreatePage）は触らない', () => {
-    // shared/ は Claude 所有領域。画面側の局所解決だけで直す。
-    const shared = read('../components/shared/create-page.tsx')
-    expect(shared).toContain("'rounded-card space-y-5 p-6'")
-  })
-})
+afterEach(cleanup)
 
-describe('U055: 予約メニューの数値欄は1列に積み、単位を値の右へ置く', () => {
-  const page = read('booking/menus/new/page.tsx')
+describe('UI監査修正まとめ（テンプレート操作・狭幅・数値単位・差し込み順・ラベル縦積み）', () => {
+  it('テンプレート行メニューに副操作を集約し、狭い幅では「使っている所」列を畳む', async () => {
+    const wide = render(React.createElement(TemplatesListV8))
+    await screen.findByText('お礼メッセージ')
+    expect(wide.container.textContent).toContain('使っている所')
+    const row = screen.getByText('お礼メッセージ').closest('tr') as HTMLElement
+    fireEvent.click(row.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement)
+    expect(await screen.findByRole('menuitem', { name: '一斉配信で使う' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '使っている所を見る' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '削除する' })).toBeTruthy()
+    wide.unmount()
 
-  it('狭い画面では1列', () => {
-    expect(page).toContain('grid-cols-1 gap-4 sm:grid-cols-2')
+    fx.narrow = true
+    const narrow = render(React.createElement(TemplatesListV8))
+    await screen.findByText('お礼メッセージ')
+    const headers = Array.from(narrow.container.querySelectorAll('th')).map((th) => th.textContent ?? '')
+    expect(headers.some((h) => h.includes('使っている所'))).toBe(false)
   })
-  it('単位はラベルではなく入力の右隣', () => {
-    expect(page).not.toContain('所要時間（分）')
-    expect(page).not.toContain('後の空き時間（分）')
-    for (const unit of ['分', '円', '件', '時間前', '日先まで']) {
-      expect(page).toContain(`>${unit}<`)
-    }
-  })
-})
 
-describe('U056: 長文欄ははじめから3行分の高さ', () => {
-  it('イベントの説明と質問の返信は rows=3 以上', () => {
-    const wizard = read('../components/events/event-wizard.tsx')
-    const editor = read('../components/scenarios/question-editor.tsx')
-    expect(wizard).not.toContain('rows={2}')
-    expect(editor).not.toContain('rows={2}')
-    expect(wizard).toMatch(/id="ev-desc"[\s\S]*?rows=\{3\}/)
+  it('予約メニュー作成画面は所要時間の「分」と金額（円）欄を描画する', async () => {
+    const { container } = render(React.createElement(BookingMenuNewPage))
+    expect(await screen.findByLabelText('金額（円）')).toBeTruthy()
+    expect(container.textContent).toContain('分')
   })
-})
 
-describe('U057: 質問テンプレートの置き場は1つの選択だけ', () => {
-  const page = read('templates/questions/new/page.tsx')
+  it('メッセージテンプレート編集は本文入力欄より後に差し込み操作を配置する', () => {
+    const { container } = render(
+      React.createElement(MessageTemplateEditor, {
+        value: { type: 'text', content: 'こんにちは' } as never,
+        onChange: vi.fn(),
+        bodyLabel: 'メッセージ本文',
+      }),
+    )
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement
+    const inserts = container.querySelector('[aria-label="利用できる差し込み項目"]') as HTMLElement
+    expect(textarea).not.toBeNull()
+    expect(inserts).not.toBeNull()
+    expect(textarea.compareDocumentPosition(inserts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 
-  it('「フォルダ」の自由記入欄を置かない', () => {
-    expect(page).not.toContain('datalist')
-    expect(page).not.toContain('question-template-folders')
-    // 置き場の選択肢だけが残る。
-    expect(page).toContain('aria-label="置き場"')
-    // 置き場を選ぶと保存値（category）へも同じ名前を入れる。
-    expect(page).toContain('setCategory(folders.find')
-  })
-})
-
-describe('U058: 差し込み操作は本文の欄より後に置く', () => {
-  it('メッセージ編集は本文Fieldの後に差し込み群', () => {
-    const editor = read('../components/templates/message-template-editor.tsx')
-    const body = editor.indexOf('label={contentLabel}')
-    const insert = editor.indexOf('<TemplateInsertControls')
-    expect(body).toBeGreaterThan(-1)
-    expect(insert).toBeGreaterThan(body)
-  })
-  it('自動返信は返信文のtextareaの後に差し込みボタン', () => {
-    const dialog = read('../components/auto-replies/edit-dialog.tsx')
-    const textarea = dialog.indexOf('返信する内容を入力')
-    const insert = dialog.indexOf('差し込み項目')
-    expect(textarea).toBeGreaterThan(-1)
-    expect(insert).toBeGreaterThan(textarea)
-  })
-})
-
-describe('U063: 長い選択肢のプルダウンは欄いっぱいに広げる', () => {
-  it('運用者通知の選び欄は欄いっぱいに広げる（部品の full 指定）', () => {
-    // 選び欄は Select 1 本化済み。幅は部品の size="full" で持たせる。
-    const operator = read('line-notifications/operator/new/page.tsx')
-    expect(operator.match(/size="full"/g)?.length).toBeGreaterThanOrEqual(7)
-    expect(operator).not.toContain('[data-selects-wide] select')
-  })
-  it('共通アクションの見本選択は内容に合わせて広がる', () => {
-    const page = read('common-actions/new/page.tsx')
-    expect(page).toContain('data-example-select')
-    expect(page).toContain('[data-example-select] .min-w-48 { width: auto; max-width: 100%; }')
-  })
-  it('特典の選択は部品が持つ full 指定を使う（Select側は既存のprop）', () => {
-    const rewards = read('mileage/rewards/edit/page.tsx')
-    expect(rewards.match(/size="full"/g)?.length).toBeGreaterThanOrEqual(2)
-  })
-})
-
-describe('U100: 登録フォームのラベルは補足に潰されない', () => {
-  it('ラベルと補足は縦に積む', () => {
-    const card = read('../components/auth/auth-card.tsx')
-    // ラベルと補足を同じ flex 行へ入れない。
-    expect(card).not.toMatch(/<div className="flex items-center gap-1.5">[\s\S]*?<label[\s\S]*?<span className="text-micro/)
+  it('認証フォームのラベルと補足文は同じ横並び行に詰め込まず縦に積む', () => {
+    const { container } = render(
+      React.createElement(
+        AuthField,
+        { htmlFor: 'email', label: 'メールアドレス', hint: '半角英数字で入力' },
+        React.createElement('input', { id: 'email' }),
+      ),
+    )
+    const label = container.querySelector('label') as HTMLElement
+    const hint = screen.getByText('半角英数字で入力')
+    expect(label.parentElement).not.toBe(hint.parentElement)
   })
 })

@@ -1,17 +1,11 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
-/*
- * 入力欄。Pencil V5 の `ytG7l`「共通 入力欄」（102回）と
- * `keKe3`「共通 入力欄（複数行）」（22回）。
- *
- * 1行と複数行で、地・枠・角丸・文字は同じ。違うのは高さと余白だけ。
- *   1行   高さ40px  余白 [0,12]
- *   複数行 高さ120px 余白 14px  行間1.7
- */
+/* 共通の1行・複数行入力。寸法は globals.css の共通入力値から読む。 */
 
 .field {
   display: block;
   width: 100%;
-  border: 1px solid var(--color-hairline); /* stroke: $hairline */
+  border: 1px solid var(--color-field-border); /* stroke: $hairline */
   border-radius: var(--radius-control); /* cornerRadius: $radius-sm */
   background: var(--color-canvas); /* fill: $canvas */
   color: var(--color-ink); /* fill: $ink */
@@ -20,43 +14,45 @@
    * 同じ大きさにそろえる（以前は `$size-label` の13pxで小さかった）。
    */
   font-size: var(--text-body);
-  font-weight: 400; /* fontWeight: normal */
+  font-weight: var(--font-weight-ui); /* fontWeight: normal */
   font-family: inherit;
 }
 
 .field::placeholder {
-  color: var(--color-ink-faint);
+  color: var(--color-placeholder);
+  opacity: 1;
 }
 
 .field:disabled {
   cursor: not-allowed;
-  background: var(--color-canvas-sunken);
-  opacity: 0.6;
 }
 
-.field:focus-visible {
-  outline: 2px solid var(--color-action);
-  outline-offset: 2px;
+/* 計算で決まる読むだけの欄（年齢など）。絵 ：灰色の地・薄い文字。 */
+.field[data-look='derived'] {
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-secondary);
 }
+
 
 /* ytG7l 共通 入力欄 */
-.single {
-  height: 40px; /* height: 40 */
-  padding: 0 12px; /* padding: [0, 12] */
+.single { /* height: 40 */ /* padding: [0, 12] */
 }
 
-/* keKe3 共通 入力欄（複数行） */
+/* keKe3 共通 入力欄（複数行）／★V8 i5BW8b。最小の高さ120・縦にだけ広げられる（下の層の外の決まり）。 */
 .multi {
-  min-height: 120px; /* height: 120 */
-  padding: 14px; /* padding: 14 */
-  line-height: 1.7; /* lineHeight: 1.7 */
+  min-height: var(--tpl-textarea-min-h); /* height: 120 */
+  padding: var(--tpl-textarea-pad); /* padding: 14 */
+  line-height: var(--tpl-textarea-lh); /* lineHeight: 1.7 */
   resize: vertical;
+}
+.multi[data-density='compact'] {
+  font-size: var(--text-label);
+  line-height: var(--tpl-compact-textarea-lh);
+  padding: var(--tpl-compact-textarea-pad);
+  min-height: var(--tpl-compact-textarea-h);
 }
 
 /* 入力が正しくないとき。枠を赤くするだけで、文字色は変えない。 */
-.invalid {
-  border-color: var(--color-status-danger);
-}
 
 /*
  * #976 U079/U083: タッチ端末は入力文字16px・欄の高さ44px。
@@ -71,4 +67,199 @@
     height: 44px;
   }
 }
+
+/* ★V8「枠線の色」：操作する欄の枠は control-border。誤りの赤は変えない。 */
+:root .field {
+  border-color: var(--color-control-border);
+  box-shadow: var(--control-shadow);
+  font-size: var(--polish-text-body);
 }
+
+@media (pointer: coarse) {
+  :root .field { font-size: var(--text-lead); }
+}
+
+:root .invalid {
+  border-color: var(--color-status-danger);
+}
+
+/* V8の1行欄。高さ・左右の余白・行間は共通値。 */
+:root .single { height: var(--tpl-field-h); border: 0; padding: 0 var(--tpl-field-pad-x); outline: 1px solid var(--color-control-border); outline-offset: -1px; box-shadow: var(--control-shadow); line-height: var(--tpl-field-lh); font-family: var(--font-sans); }
+:root .single[aria-invalid='true'] { outline-color: var(--color-danger); }
+/* 誤りのある欄へ移したとき、青い枠で赤を消さない（2026-10-08 オーナー：入力が要る欄は周りが赤くなってそこへ移る）。 */
+
+
+:root .single { gap: 0; }
+/* 1行の欄は、入りきらない見本の文・中身を字の途中で切らず「…」で省く（全文は欄を押すと読める）。 */
+:root .single { text-overflow: ellipsis; }
+
+/*
+ * 打ち直している間（Field の data-field-quiet）は v8 の複数行も普段の枠に戻す。
+ * 1行は outline 側で form-controls.module.css が戻す。
+ */
+:root [data-field-quiet] .multi[aria-invalid='true'] { border-color: var(--color-control-border); }
+}
+
+/*
+ * 複数行の入力欄の決まり（2026-10-08 共通部品の1本化）。
+ * 縦にだけ手で広げられる・横は広げられない。層の外に置くのは、画面が
+ * className で resize-none などを渡しても、この決まりを上書きさせないため。
+ * 管理画面 の TextArea（form-controls の包み）は form-controls.module.css が
+ * 互換経路のときだけ元の resize: none に戻す（管理画面 の見た目は変えない）。
+ */
+.multi {
+  resize: vertical;
+  max-width: 100%;
+  min-height: var(--tpl-textarea-min-h);
+  padding: var(--tpl-textarea-pad);
+  line-height: var(--tpl-textarea-lh);
+}
+
+/* 2行の説明用。指定した欄だけを小さくする。 */
+:root .multiCompact { min-height: var(--tpl-textarea-compact-h); padding: var(--tpl-e78-pair-gap); line-height: var(--tpl-e78-name-lh); }
+:root .multi[data-density="compact"] { padding: var(--tpl-rt-gray-note-pad); border: 0; border-radius: var(--tpl-rt-inner-radius); outline: 1px solid var(--color-control-border); outline-offset: -1px; font-size: var(--text-caption); line-height: var(--tpl-rt-draft-lh); }
+:root .multi[data-density="compact"][aria-invalid="true"] { outline-color: var(--color-danger); }
+
+:root .multi[data-height='post'] { min-height: var(--tpl-rt-summary-h); height: var(--tpl-rt-summary-h); }
+:root .multi[data-height='reply'] { min-height: var(--tpl-rt-draft-h); height: var(--tpl-rt-draft-h); }
+
+/* 見送りの補足2行。指定した欄だけを56pxにする。 */
+:root .multiShort { min-height: var(--tpl-nm-textarea-h); height: var(--tpl-nm-textarea-h); padding: var(--tpl-nm-textarea-pad); font-size: var(--tpl-nm-row-size); line-height: var(--tpl-nm-textarea-lh); }
+
+/* コラムの紹介文。改行を保ち、最初は1行分の高さで表示する。 */
+:root .multiSingleRow { min-height: var(--tpl-field-h); height: var(--tpl-field-h); border: 0; padding: var(--tpl-field-pad-y) var(--tpl-field-pad-x); outline: 1px solid var(--color-control-border); outline-offset: -1px; line-height: var(--tpl-field-lh); box-shadow: var(--control-shadow); }
+:root .multiSingleRow[aria-invalid='true'] { outline-color: var(--color-danger); }
+
+/* 社内メモなど。普段は1行分の高さに収め、マウスを乗せる・入力欄に入るときだけ複数行へ広げる。 */
+:root .expandableWrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+:root .multiExpandable {
+  min-height: var(--tpl-field-h);
+  height: var(--tpl-field-h);
+  padding: var(--tpl-field-pad-y) var(--tpl-field-pad-x);
+  line-height: var(--tpl-field-lh);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  resize: none;
+  transition: min-height var(--motion-fast) var(--motion-ease-out), height var(--motion-fast) var(--motion-ease-out), padding var(--motion-fast) var(--motion-ease-out);
+}
+:root .expandableWrap:not(:hover):not(:focus-within) .multiExpandable[data-has-preview] {
+  color: transparent;
+  caret-color: transparent;
+}
+:root .multiExpandable:is(:hover, :focus, :focus-visible),
+:root .expandableWrap:is(:hover, :focus-within) .multiExpandable {
+  min-height: var(--tpl-textarea-min-h);
+  height: auto;
+  padding: var(--tpl-textarea-pad);
+  line-height: var(--tpl-textarea-lh);
+  white-space: pre-wrap;
+  overflow: auto;
+  text-overflow: clip;
+  resize: vertical;
+}
+:root .expandablePreview {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: var(--tpl-field-pad-y) var(--tpl-field-pad-x);
+  font-size: var(--polish-text-body);
+  font-weight: var(--font-weight-ui);
+  line-height: var(--tpl-field-lh);
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+:root .expandableWrap:has(.multiExpandable:disabled) .expandablePreview {
+  opacity: var(--polish-disabled-opacity);
+}
+:root .expandableWrap:has(.multiExpandable:is([data-permission-locked], [data-look='derived'])) .expandablePreview {
+  color: var(--color-ink-secondary);
+}
+:root .expandableWrap:is(:hover, :focus-within) .expandablePreview {
+  display: none;
+}
+
+/* ・仕上げ7 */
+:root .field:disabled { opacity: var(--polish-disabled-opacity); }
+
+
+/* 前後の固定文字も同じ入力枠へ。既定の1行欄の寸法は変えない。 */
+html:root .affixed { display: flex; align-items: center; flex: 1 1 0; gap: var(--space-8); min-width: 0; }
+html:root .affixed[data-affixed-layout="field"] { flex: none; }
+html:root .affixed[data-monospace] { font-family: var(--font-mono); }
+html:root .affixed .affixedControl { width: auto; min-width: 0; max-width: 100%; height: 100%; flex: 0 1 auto; padding: 0; border: 0; outline: 1px solid transparent; box-shadow: none; background: transparent; font: inherit; field-sizing: content; }
+html:root .adornment { flex-shrink: 0; color: var(--color-ink-faint); }
+html:root .affixed:is([data-disabled], :has(.affixedControl:disabled)) { opacity: var(--polish-disabled-opacity); }
+html:root .affixed .affixedControl:disabled { opacity: 1; }
+
+/*
+ * 文字を入れる欄も選ぶ欄（プルダウン）と同じ影と地で浮かせる。
+ * 細い線だけだと平らに見えて埋もれる。焦点の青い輪・誤りの赤い枠・計算で決まる灰色の欄は今のまま。
+ * 前後の固定文字つきの欄は外枠だけに付け、中の入力は透明のまま。
+ */
+html:root .single[data-bordered] { border:1px solid var(--color-control-border); }
+html:root .single[data-bordered][aria-invalid='true'] { border-color:var(--color-danger); }
+html:root .field:is(.single, .multi):not(.affixedControl):not([data-look='derived']):not(:global([data-input-field] *)) {
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-raised-control);
+}
+html:root .field:is(.single, .multi):not(.affixedControl):not([data-look='derived']):not([aria-invalid='true']):not(:focus-visible):not(:focus-within) {
+  outline-color: transparent;
+  border-color: transparent;
+}
+html:root .field:is(.single, .multi):not(.affixedControl)[aria-invalid='true']:is(:focus-visible, :focus-within):not(:global([data-input-field] *)) {
+  box-shadow: var(--shadow-raised-control), inset 0 0 0 1px var(--color-danger);
+}
+
+/* 権限で止めた欄にも保存済みの内容と焦点の輪を残す。 */
+html:root .field[data-permission-locked] { color: var(--color-ink-secondary); cursor: not-allowed; }
+html:root .field[data-permission-locked]:not(.affixedControl),
+html:root .field:is(.single, .multi)[data-permission-locked]:not(.affixedControl):not([data-look='derived']):not(:global([data-input-field] *)) { background: var(--color-canvas-sunken); }
+
+/* 補助操作を入力の右下に収める複数行欄。 */
+.composedArea { display:flex; flex-direction:column; gap:12px; height:140px; padding:16px; border:1px solid var(--hours-textarea-border); border-radius:10px; background:var(--hours-textarea-background); min-width:0; }
+html:root .composedArea .field.multi.composedControl { flex:1; min-height:0; width:100%; padding:0; border:0; outline:1px solid transparent; box-shadow:none; background:transparent; font-size:14px; line-height:1.55; }
+.composedArea:focus-within { outline:2px solid var(--color-focus-ring); outline-offset:var(--focus-ring-offset); }
+.areaAction { display:flex; justify-content:flex-end; }
+
+html:root .field[data-text-size='body'] { font-size:14px; font-weight:500; }
+html:root .field[data-text-size='caption'] { font-size:var(--text-caption); }
+html:root .field[data-monospace] { font-family:var(--font-mono); }
+html:root .field[data-tone='secondary'] { color:var(--color-ink-secondary); }
+html:root .field[data-radius='card'] { border-radius:var(--radius-card); }
+html:root .field[data-radius='mini'] { border-radius:var(--radius-mini); }
+html:root .field[data-leading='tight'] { line-height:var(--tpl-rm-small-lh); }
+html:root .field[data-leading='hq'] { line-height:var(--tpl-rm-note-lh); }
+html:root .field[data-leading='compact'] { line-height:var(--tpl-field-label-lh); }
+html:root .field[data-leading='snug'] { line-height:var(--tpl-desc-lh); }
+html:root .field[data-leading='normal'] { line-height:var(--text-caption--line-height); }
+html:root .field[data-leading='body'] { line-height:var(--tpl-inbox-search-text-lh); }
+html:root .field[data-leading='field'] { line-height:var(--tpl-field-lh); }
+html:root .single[data-control-height='tall'] { height:calc(var(--tpl-field-h) + var(--space-4)); }
+html:root .single[data-control-height='xl'] { height:calc(var(--tpl-field-h) + var(--space-8)); }
+html:root .single[data-padding='xs'] { padding:var(--space-6) var(--space-8); }
+html:root .single[data-padding='sm'] { padding:var(--space-6) var(--space-12); }
+html:root .single[data-padding='compact'] { padding:var(--space-8) var(--space-10); }
+html:root .single[data-padding='md'] { padding:var(--space-8) var(--space-12); }
+html:root .single[data-padding='lg'] { padding:var(--space-10) var(--space-12); }
+html:root .multi[data-height='dialog'] { min-height:var(--tpl-ml-textarea-h); }
+html:root .multi[data-height='reason'] { min-height:calc(var(--tpl-field-h) * 2); }
+html:root .multi[data-height='compose'] { min-height:var(--tpl-hq-compose-h); height:var(--tpl-hq-compose-h); }
+html:root .multi[data-height='inquiry'] { min-height:var(--tpl-hq-textarea-h); height:var(--tpl-hq-textarea-h); }
+html:root .multi[data-area-padding='snug'] { padding:var(--space-8) var(--space-10); }
+html:root .multi[data-area-padding='compact'] { padding:var(--space-10) var(--space-12); }
+html:root .multi[data-borderless] { border:0; outline:1px solid var(--color-control-border); outline-offset:-1px; }
+html:root .multi[data-borderless][aria-invalid='true'] { outline-color:var(--color-danger); }
+html:root .field[data-leading='relaxed'] { line-height:1.6; }
+html:root .single[data-padding='none'] { padding:0; }
+html:root .multi[data-height='short'] { min-height:var(--tpl-nm-textarea-h); }
+html:root .multi[data-area-padding='inline'] { padding:0 var(--tpl-field-pad-x); }
+html:root .multi[data-area-padding='md'] { padding:var(--space-8) var(--space-12); }

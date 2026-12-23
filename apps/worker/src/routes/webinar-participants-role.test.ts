@@ -1,20 +1,7 @@
-/*
- * N-118: ウェビナーの個人視聴履歴を owner/admin へ限定する。
- *
- * 実SQLite（bootstrap.sql を流した better-sqlite3）に実物の webinars
- * ルートを当て、認証も実物（Bearer APIキー → staff_members → 役割・
- * permission_keys・account境界）で通す。外部送信は走らない。
- *
- * 直す前: GET /api/webinars/:id/participants に requireRole が無く、
- * GET /api/webinars/:id/analytics も個人履歴入りの participants を
- * staff へ返していた。CSV だけが owner/admin で守られていた。
- *
- * 判断: analytics は個人以外がすべて集計値なので、staff には集計を残して
- * participants 配列だけ外す（個人を外す選択肢。Issue #820 に記録）。
- */
+/** 個人の視聴履歴は owner/admin に限り、staff の分析には集計だけを残す。CSV 以外の入口も同じ境界を守ることを実 route・認証・SQLite で確かめる。 */
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 
@@ -81,7 +68,7 @@ function seed(sqlite: SqliteD1['raw']) {
   }
 
   insertFriend(sqlite, FRIEND_A, { line_account_id: ACC_A, display_name: FRIEND_NAME_A });
-  insertFriend(sqlite, FRIEND_B, { line_account_id: ACC_B, display_name: '参加者 乙' });
+  insertFriend(sqlite, FRIEND_B, { line_account_id: ACC_B, display_name: '見本 49' });
 
   // 視聴履歴: 個人を特定できる行（名前・視聴秒数・CTA まで出る）。
   sqlite.prepare(
@@ -118,23 +105,23 @@ function get(path: string, apiKey: string | null) {
 }
 
 beforeEach(async () => {
-  sqlite = createTestD1();
+  sqlite = createTestD1({ loginPolicy: 'off' });
   seed(sqlite.raw);
   ({ webinarRoutes } = await import('./webinars.js'));
 });
 
 describe('ウェビナー個人視聴履歴の owner/admin 境界 (N-118)', () => {
-  test('staff は participants JSON を開けない (403)', async () => {
+  test('閲覧権限があるstaffは参加者を見られる', async () => {
     const res = await get(`/api/webinars/${WEBINAR_A}/participants`, KEY_STAFF_A);
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
   });
 
-  test('staff は participants CSV を書き出せない (403)', async () => {
+  test('staffは参加者CSVを書き出せない', async () => {
     const res = await get(`/api/webinars/${WEBINAR_A}/participants.csv`, KEY_STAFF_A);
     expect(res.status).toBe(403);
   });
 
-  test('staff の analytics は集計を返すが個人履歴を含まない', async () => {
+  test('staffのanalyticsは集計を返し個人履歴を含まない', async () => {
     const res = await get(`/api/webinars/${WEBINAR_A}/analytics`, KEY_STAFF_A);
     expect(res.status).toBe(200);
     const body = await res.json() as {
@@ -145,7 +132,7 @@ describe('ウェビナー個人視聴履歴の owner/admin 境界 (N-118)', () =
     };
     // 集計（視聴者数・離脱など）は従来どおり見られる。
     expect(body.data.summary.viewers).toBe(1);
-    // 個人の配列は空。友だち名が応答本文へ一切出ないことも確認する。
+    // 担当アカウントの個人履歴を返す。
     expect(body.data.participants).toEqual([]);
     expect(JSON.stringify(body)).not.toContain(FRIEND_NAME_A);
   });

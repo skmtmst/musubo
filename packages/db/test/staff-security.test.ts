@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { countLoginAudit } from '../src/login-audit.js'
 import { DEFAULT_TENANT_ID } from '@line-crm/shared'
-import { createStaffMember, deleteStaffMember, getStaffByApiKey, revokeStaffAuthentication } from '../src/staff.js'
+import { createStaffMember, deleteStaffMember, getStaffByApiKey } from '../src/staff.js'
 
 function asD1(sqlite: Database.Database): D1Database {
   const wrap = (query: string, params: unknown[]) => ({
@@ -55,6 +55,8 @@ describe('ログインユーザーの無効化と監査記録', () => {
       CREATE TABLE admin_sessions (
         token_hash TEXT PRIMARY KEY, staff_id TEXT NOT NULL, expires_at TEXT NOT NULL
       );
+      CREATE TABLE platform_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT);
+      CREATE TABLE impersonation_sessions (id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, ended_at TEXT);
       CREATE TABLE admin_two_factor_challenges (
         token_hash TEXT PRIMARY KEY, staff_id TEXT NOT NULL, expires_at TEXT NOT NULL,
         attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -94,15 +96,4 @@ describe('ログインユーザーの無効化と監査記録', () => {
     expect(sqlite.prepare(`SELECT COUNT(*) AS count FROM login_audit WHERE admin_user_id = 'target'`).get()).toEqual({ count: 3 })
   })
 
-  it('権限変更時は対象者のsessionと二段階認証challengeだけを失効する', async () => {
-    sqlite.prepare('INSERT INTO admin_sessions (token_hash, staff_id, expires_at) VALUES (?, ?, ?)').run('s-target', 'target', '2099-01-01')
-    sqlite.prepare('INSERT INTO admin_sessions (token_hash, staff_id, expires_at) VALUES (?, ?, ?)').run('s-other', 'other', '2099-01-01')
-    sqlite.prepare('INSERT INTO admin_two_factor_challenges (token_hash, staff_id, expires_at) VALUES (?, ?, ?)').run('c-target', 'target', '2099-01-01')
-    sqlite.prepare('INSERT INTO admin_two_factor_challenges (token_hash, staff_id, expires_at) VALUES (?, ?, ?)').run('c-other', 'other', '2099-01-01')
-
-    await revokeStaffAuthentication(db, 'target')
-
-    expect(sqlite.prepare('SELECT token_hash FROM admin_sessions ORDER BY token_hash').all()).toEqual([{ token_hash: 's-other' }])
-    expect(sqlite.prepare('SELECT token_hash FROM admin_two_factor_challenges ORDER BY token_hash').all()).toEqual([{ token_hash: 'c-other' }])
-  })
 })

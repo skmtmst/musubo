@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
 const personMocks = vi.hoisted(() => {
   class TestMergedPersonError extends Error {
@@ -35,19 +35,19 @@ const profileMocks = vi.hoisted(() => ({
 
 vi.mock('../services/merged-people.js', () => personMocks);
 vi.mock('../services/account-access.js', () => accessMocks);
-vi.mock('../services/friend-profile-candidates.js', () => profileMocks);
+vi.mock('../features/friends/friend-profile-candidates.js', () => profileMocks);
 
 const { mergedPeople } = await import('./merged-people.js');
 
 const detail = {
-  id: 'user-a', status: 'active', revision: 1, primaryDisplayName: '田中 花子',
+  id: 'user-a', status: 'active', revision: 1, primaryDisplayName: '見本 171',
   linkedFriends: [{
-    friendId: 'friend-a', displayName: '田中 花子', lineAccountId: 'account-a',
+    friendId: 'friend-a', displayName: '見本 171', lineAccountId: 'account-a',
     lineAccountName: '本店', isFollowing: true, linkedAt: '2026-08-30',
     linkMethod: 'operator_review', confidence: 92, candidateId: 'candidate-a', candidateVersion: 2,
   }],
   profileValues: [{
-    fieldKey: 'email', fieldLabel: 'メール', valuePreview: 'ta***@example.jp',
+    fieldKey: 'email', fieldLabel: 'メール', valuePreview: 'ta***@example.com',
     sourceType: 'form', sourceLabel: '来店アンケート', sourceFriendId: 'friend-a',
     verifiedAt: null, selectedByName: '担当者', selectedAt: '2026-08-30', updateMode: 'fixed',
   }],
@@ -85,14 +85,23 @@ beforeEach(() => {
     profileCandidates: [], tagCandidates: [],
   });
   profileMocks.resolveProfileCandidateSelections.mockResolvedValue([{
-    fieldKey: 'display_name', fieldLabel: 'LINE表示名', value: '田中 花子',
-    valuePreview: '田中 花子', sourceType: 'friend', sourceId: 'friend-a',
-    sourceLabel: '田中 花子', sourceFriendId: 'friend-a', verifiedAt: null,
+    fieldKey: 'display_name', fieldLabel: 'LINE表示名', value: '見本 171',
+    valuePreview: '見本 171', sourceType: 'friend', sourceId: 'friend-a',
+    sourceLabel: '見本 171', sourceFriendId: 'friend-a', verifiedAt: null,
     updateMode: 'fixed',
   }]);
 });
 
 describe('merged person HTTP contract', () => {
+  it.each(['limit=0', 'limit=101', 'limit=abc', 'limit=1.5', 'offset=-1', 'offset=100001', 'offset=abc'])(
+    'ページ指定%sを400で断り、一覧を取得しない', async (query) => {
+      const response = await harness().request(`/api/friends/people?${query}`);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'INVALID_PAGINATION' });
+      expect(personMocks.listMergedPeople).not.toHaveBeenCalled();
+    },
+  );
+
   it('returns the normal detail shape only after every linked account is authorized', async () => {
     const response = await harness({ role: 'staff' }).request('/api/friends/people/user-a');
     expect(response.status).toBe(200);
@@ -110,7 +119,7 @@ describe('merged person HTTP contract', () => {
     expect(response.status).toBe(403);
     const body = JSON.stringify(await response.json());
     expect(body).not.toContain('田中');
-    expect(body).not.toContain('ta***@example.jp');
+    expect(body).not.toContain('ta***@example.com');
     expect(personMocks.getMergedPerson).not.toHaveBeenCalled();
   });
 
@@ -134,11 +143,11 @@ describe('merged person HTTP contract', () => {
     );
   });
 
-  it('returns 422 for malformed JSON and 409 for a stale revision', async () => {
+  it('returns 400 for malformed JSON and 409 for a stale revision', async () => {
     const malformed = await harness().request('/api/friends/people/user-a', {
       method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{',
     });
-    expect(malformed.status).toBe(422);
+    expect(malformed.status).toBe(400);
     expect(await malformed.json()).toMatchObject({ success: false, code: 'INVALID_JSON' });
 
     personMocks.updateMergedPerson.mockRejectedValue(
@@ -252,7 +261,8 @@ describe('merged person HTTP contract', () => {
     const response = await harness({ role: 'staff' }).request('/api/friends/people');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      success: true, data: { items: [], total: 0, limit: 20, offset: 0 },
+      success: true, data: { items: [], total: 0, limit: 20, offset: 0,
+        sort: [{ field: 'updatedAt', direction: 'desc' }, { field: 'id', direction: 'asc' }] },
     });
     expect(personMocks.listMergedPeople).toHaveBeenCalledWith(
       expect.anything(), 'tenant-a', ['account-a'], 20, 0,

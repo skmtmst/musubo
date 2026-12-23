@@ -1,3 +1,11 @@
+@layer properties, theme, base, components, utilities;
+
+.inlineEmpty {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-label);
+  text-align: center;
+}
 @layer components {
 /*
  * 一覧の「中身が出せないとき」の1枚。
@@ -6,9 +14,9 @@
  *   `BDOJu` データがありません
  *   `sZE9Q` 読み込んでいます
  * どちらも 高さ132・$surface-pearl・$radius-md(10)・padding 24・gap 8・中央寄せ で、
- * 変わるのは **絵・文言だけ**。数字を変えるときは Pencil を先に直す。
+ * 変わるのは **絵の文言だけ**。数字を変えるときは Pencil を先に直す。
  *
- * 失敗（`error`）はここで描かない。★V7 `x63W5x` の決まりで TargetMissing の
+ * 失敗（`error`）はここで描かない。★管理画面 `x63W5x` の決まりで TargetMissing の
  * error と同じ中立の見た目にするため、`list-state.tsx` から
  * `target-missing.tsx` の中身を使う。赤い三角・赤い見出しはやめた。
  */
@@ -19,8 +27,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border-radius: var(--radius-card);
-  background: var(--color-surface-pearl);
   padding: 24px;
   text-align: center;
 }
@@ -34,8 +40,7 @@
 /* `PzPQY` ほか。$size-label 13 / 700。 */
 .title {
   color: var(--color-ink);
-  font-size: var(--text-label);
-  font-weight: 700;
+  font-size: var(--polish-text-section);
   line-height: 1.2;
 }
 
@@ -48,13 +53,18 @@
   max-width: 220px;
   color: var(--color-ink-faint);
   font-size: var(--text-micro);
-  font-weight: 400;
+  font-weight: var(--font-weight-ui);
   line-height: 1.4;
 }
 
 /* 作成導線つきのとき（`fRgeK` の `a3d3Ku`）。設計は高さ40。 */
 .action {
   margin-top: 4px;
+  /* ボタンが2つ以上並ぶとき（もう一度読み込む＋機能設定を開く など）、くっつけずに 8 あける。 */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-8);
 }
 
 /*
@@ -62,7 +72,7 @@
  * 回らなくても文言で伝わる。
  */
 .spin {
-  animation: list-state-spin 1.1s linear infinite;
+  animation: list-state-spin var(--motion-spin) linear infinite;
 }
 
 @keyframes list-state-spin {
@@ -76,4 +86,65 @@
     animation: none;
   }
 }
+
+/*
+ * ★V8：空・読み込み中の1枚は白い板の中に出るので、真珠地のカードを
+ * 重ねず平らにする（入れ子のカードを置かない決まり）。高さ・中央寄せ・
+ * 文言の大きさは変えない。
+ */
+:root .root {
+  border-radius: 0;
+  background: transparent;
 }
+}
+
+.iconWrap { display: contents; }
+/* 正本 hNXm7。空の表示以外の失敗・権限・読込の扱いは維持する。 */
+:root .root[data-list-state='empty'] {
+  justify-content: flex-start; min-height: 0; padding: 24px 24px;
+  /* 枠は付けない：空の表示は表・カードの中に出るので、箱の中に箱を重ねない（2026-10-08 オーナー「ここに枠があるのは違和感」。Pencil hNXm7 の線も外した）。 */
+  font-family: var(--font-sans);
+}
+:root [data-list-state='empty'] .iconWrap {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 32px; height: 32px; border-radius: 9px; background: var(--color-canvas);
+  outline: 1px solid var(--color-hairline); outline-offset: -1px;
+  color: var(--color-ink-secondary);
+}
+:root [data-list-state='empty'] .iconWrap svg { width: 20px; height: 20px; }
+:root [data-list-state='empty'] .title { width: 100%; font-size: 14px; line-height: 21px; }
+:root [data-list-state='empty'] .description { width: 100%; max-width: none; font-size: 12px; line-height: 18px; color: var(--color-ink-secondary); }
+:root [data-list-state='empty'] .action { margin: 0; }
+/* 空の表示の主操作を正本の枠なし36pxにする（ほかのボタンは変更しない）。 */
+:root [data-list-state='empty'] .action > :is(button, a) { border: 0; line-height: 20px; font-family: inherit; }
+:root [data-list-state='empty'] .action svg { width: 16px; height: 16px; }
+
+:root [data-list-state='empty'] .action { --shadow-primary-action: var(--v8-parts-primary-shadow); }
+
+/* 正本HTMLと同じ文字の描画。管理画面 の描画には触れない。 */
+
+/* ・仕上げ2 */
+:root .title { font-size: var(--polish-text-section); font-weight: var(--polish-weight-title); }
+
+/*
+ * 空の表示の印：48px の薄い灰の丸に、24px の線画。
+ * 題・説明・操作と同じ縦の中心にそろえる（左右は .root の中央寄せ）。
+ */
+:root [data-list-state='empty'] .iconWrap {
+  width: 48px; height: 48px; flex: none;
+  border-radius: var(--radius-pill);
+  outline: 1px solid transparent;
+  background: var(--color-shell);
+  color: var(--color-ink-secondary);
+}
+:root [data-list-state='empty'] .iconWrap svg { width: 20px; height: 20px; stroke-width: var(--polish-icon-stroke); color: inherit; }
+
+/* レイヤーの外にある共通の `svg.lucide`（16px）より強く、空の表示の印だけ 24px にする。 */
+html:root [data-list-state='empty'] .iconWrap svg:global(.lucide) {
+  width: 20px;
+  height: 20px;
+  stroke-width: var(--polish-icon-stroke);
+  color: inherit;
+}
+
+.compactError { container-type: inline-size; min-width: 0; width: 100%; }

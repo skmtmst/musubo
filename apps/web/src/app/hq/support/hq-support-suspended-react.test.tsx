@@ -9,7 +9,7 @@ const calls = vi.hoisted(() => ({
     data: {
       kinds: [{ key: 'billing', label: '料金・契約について' }],
       accounts: [{ id: 'line-1', name: '表参道店' }],
-      sender: { tenantName: '株式会社サンプル', name: '山田 太郎', email: 'owner@example.com', planLabel: 'スタンダード' },
+      sender: { tenantName: '株式会社サンプル', name: '見本 141', email: 'owner@example.com', planLabel: 'スタンダード' },
     },
   })),
   list: vi.fn(async () => ({ success: true, data: [] })),
@@ -17,7 +17,7 @@ const calls = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({ api: { hqSupport: calls } }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined, usePageCrumbs: () => undefined, usePageChrome: () => ({}) }))
 vi.mock('@/components/tenant-access-context', () => ({ useTenantStatus: () => 'suspended' }))
 vi.mock('@/components/hq/notice-line-register-dialog', () => ({ default: () => <div data-line-guide /> }))
 
@@ -32,7 +32,7 @@ async function settle() {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
 }
 
-describe('停止中のお問い合わせ本文（V6 IwfA0）', () => {
+describe('停止中のお問い合わせ本文（管理画面 IwfA0）', () => {
   beforeEach(() => {
     calls.context.mockClear()
     calls.list.mockClear()
@@ -54,10 +54,12 @@ describe('停止中のお問い合わせ本文（V6 IwfA0）', () => {
     expect(calls.list).toHaveBeenCalledTimes(1)
     expect(host.textContent).toContain('関係する店舗')
     expect(host.textContent).toContain('株式会社サンプル')
-    expect(host.textContent).toContain('山田 太郎')
+    expect(host.textContent).toContain('見本 141')
     expect(host.textContent).toContain('owner@example.com')
     expect(host.textContent).toContain('スタンダード')
     expect(host.querySelector('[data-line-guide]')).toBeNull()
     expect(host.textContent).not.toContain('契約者専用LINEの登録案内')
   })
 })
+
+vi.mock('next/navigation', () => ({ usePathname: () => window.location.pathname, useSearchParams: () => new URLSearchParams(window.location.search), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))

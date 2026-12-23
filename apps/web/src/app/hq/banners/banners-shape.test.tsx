@@ -18,13 +18,17 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  usePathname: () => '/hq/banners',
 }))
-vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn() }))
-vi.mock('@/components/hq/banners/projects-section', () => ({ default: () => null }))
-vi.mock('@/components/hq/banners/library-section', () => ({ default: () => null }))
-vi.mock('@/lib/api', () => ({
+vi.mock('@/components/shell/page-chrome', () => ({ usePageCrumbs: () => {},  usePageTitle: vi.fn(), usePageChrome: () => ({ title: null, fullWidth: false, crumbs: null }) }))
+vi.mock('@/lib/api', async (original) => ({
+  ...await original<typeof import('@/lib/api')>(),
   api: {
-    hqBanners: { presets: apiMocks.presets, stats: apiMocks.stats },
+    hqBanners: {
+      presets: apiMocks.presets, stats: apiMocks.stats,
+      projects: { list: vi.fn(async () => ({ success: true, data: [] })) },
+      images: { list: vi.fn(async () => ({ success: true, data: [] })) },
+    },
     lineAccounts: { list: apiMocks.listAccounts },
   },
 }))
@@ -57,12 +61,15 @@ describe('hq/banners の形違い応答', () => {
       data: {
         presets: [],
         maxCount: 4,
-        usage: { month: { used: 7, limit: 100, remaining: 93 }, today: { used: 1, limit: 4, remaining: 3 }, paused: false, pausedReason: null },
+        usage: { month: { used: 7, limit: 100, remaining: 93 }, today: { used: 1 }, paused: false, pausedReason: null },
       },
     })
     apiMocks.stats.mockResolvedValue({ success: true, data: { projects: { active: 2, archived: 1 }, deliveredImages: 18, deliveredAccounts: 3 } })
     render(<Page />)
     await flush()
-    expect(await screen.findByText('アーカイブ 1')).toBeTruthy()
+    // 数の帯と、上の絞り込みの札（見る：アーカイブ）の両方に出る。
+    expect((await screen.findAllByText('アーカイブ 1')).length).toBeGreaterThan(0)
   })
 })
+
+vi.mock('@/lib/staff-role', () => ({ useStaffIdentity: () => ({ id: 'banner-test-staff' }), useTenantWideAccess: () => true, useStaffRole: () => 'owner', canManageRole: () => true }))

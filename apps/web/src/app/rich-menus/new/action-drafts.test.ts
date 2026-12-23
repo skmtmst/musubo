@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Area } from '@/components/rich-menus/canvas-editor'
-import { isAreaActionConfigured, pruneStaleAreaTags, pruneStaleAreaTemplates, saveAreaDraft, unsetAreaLabels } from './action-drafts'
+import type { Area } from '../../../components/rich-menus/area-types'
+// 古い ./action-drafts.ts（中身は下の再書き出しだけ）はどこからも読まれないので 2026-10-07 に消し、元を直接読む。
+import { isAreaActionConfigured, pruneStaleAreaTags, pruneStaleAreaTemplates, saveAreaDraft, unsetAreaLabels } from '@/components/rich-menus/action-drafts'
 
 function textArea(id: string, text = ''): Area {
   return {
@@ -83,7 +84,7 @@ describe('R203 「URLを開く」の飛び先検査', () => {
     expect(isAreaActionConfigured(urlArea('a', 'https://example.com/apply'))).toBe(true)
     expect(isAreaActionConfigured(urlArea('a', '', 'link-1'))).toBe(true)
     // LINEのuriアクションが通す scheme（電話・メール）も設定済みとして扱う
-    expect(isAreaActionConfigured(urlArea('a', 'tel:0312345678'))).toBe(true)
+    expect(isAreaActionConfigured(urlArea('a', 'tel:0300005678'))).toBe(true)
     expect(isAreaActionConfigured(urlArea('a', 'mailto:info@example.com'))).toBe(true)
   })
 

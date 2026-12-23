@@ -1,3 +1,8 @@
+import {countInterpolationTemplateCharacters,maskInterpolationTextPropertiesForValidation} from './interpolation-template-length.js';
+import { couponPresentation, couponPresentationError, couponViewUrl, hasCouponPresentation, type CouponPresentationInput } from './coupon-presentation.js';
+import { researchFormLayout } from './research-form.js';
+import { validateTapExtrasTree, type TapExtras } from './tap-extras.js';
+import { validateFlexMessage } from './line-message-limits.js';
 /**
  * 配信用素材 → LINE の正規形。
  *
@@ -13,23 +18,52 @@
 export type BroadcastAssetKind = 'rich_message' | 'card_message' | 'coupon' | 'research';
 
 export interface AssetCardInput {
+  tapExtras?: TapExtras;
   imageUrl?: unknown;
   title?: unknown;
   description?: unknown;
   actionLabel?: unknown;
   actionUrl?: unknown;
+  actionType?: unknown;
+  actionText?: unknown;
 }
 
-export interface AssetPayloadInput {
+export interface AssetPayloadInput extends CouponPresentationInput {
   cards?: unknown;
   moreCard?: unknown;
+  tapExtras?: TapExtras;
   imageUrl?: unknown;
   description?: unknown;
   actionUrl?: unknown;
+  baseUrl?: unknown;
+  baseSize?: unknown;
+  tapAreas?: unknown;
+  coordinateUnit?: unknown;
+  assetId?: unknown;
+  assetVersion?: unknown;
+  startsAt?: unknown;
+  endsAt?: unknown;
+  oncePerFriend?: unknown;
+  maxUsesPerFriend?: unknown;
+  instructions?: unknown;
+  title?: unknown;
+  lottery?: unknown;
+  questions?: unknown;
+  answerActions?: unknown;
+  imageMediaId?: unknown;
+  imageMediaKind?: unknown;
+  imagemapImages?: unknown;
+  visibility?: unknown;
+  lotteryRate?: unknown;
+  winnerLimit?: unknown;
+  useActions?: unknown;
+  targetTagId?: unknown;
+  showProgress?: unknown;
+  showResult?: unknown;
 }
 
 export interface ConvertedAssetMessage {
-  messageType: 'carousel' | 'flex' | 'text';
+  messageType: 'carousel' | 'flex' | 'text' | 'imagemap';
   messageContent: string;
   altText: string;
 }
@@ -69,7 +103,9 @@ function httpsUrl(value: string): boolean {
  * 保存はできるが、そのままでは配信できないことは変換（convertBroadcastAsset）
  * が保存・送信の直前で具体的に指摘する。
  */
-export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPayloadInput): string | null {
+export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPayloadInput, options:{template?:boolean}={}): string | null {
+  const extrasError = validateTapExtrasTree(payload);
+  if (extrasError) return extrasError;
   if (kind === 'card_message') {
     const cards = Array.isArray(payload.cards) ? payload.cards : [];
     if (cards.length < 1 || cards.length > ASSET_MAX_PANELS) {
@@ -86,6 +122,20 @@ export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPay
   }
   if (kind === 'rich_message') {
     if (!text(payload.imageUrl)) return '画像を設定してください';
+    if (payload.tapAreas !== undefined) return richMessageActions(payload, Number((payload.baseSize as { height?: number } | undefined)?.height ?? 1040),options.template).error ?? null;
+    return null;
+  }
+  if (kind === 'coupon') return couponPayloadError(payload);
+  if (payload.questions !== undefined) {
+    if(!Array.isArray(payload.questions) || payload.questions.length<1 || payload.questions.length>10) return '質問は1〜10問で設定してください';
+    for(const item of payload.questions) {
+      if(!item || typeof item!=='object') return '質問の内容を確認してください';
+      const q=item as Record<string,unknown>;
+      if(!text(q.text) || !['single','multiple','free'].includes(String(q.format)) || typeof q.required!=='boolean') return '質問文・答え方・必須の指定を確認してください';
+      if(q.choiceTapExtras !== undefined && (!Array.isArray(q.choiceTapExtras) || q.choiceTapExtras.length !== (q.format === 'free' ? 0 : Array.isArray(q.choices) ? q.choices.length : 0))) return '選択肢ごとの追加処理を確認してください';
+      if(q.format!=='free' && (!Array.isArray(q.choices) || q.choices.length<1 || q.choices.length>13 || q.choices.some(choice=>!text(choice)))) return '選択肢は1〜13件で設定してください';
+    }
+    try { researchFormLayout('validation', 1, 'リサーチ', payload as Record<string, unknown>); } catch (error) { return error instanceof Error ? error.message : '質問を確認してください'; }
     return null;
   }
   if (!text(payload.description) && !text(payload.actionUrl)) {
@@ -98,10 +148,11 @@ interface CarouselColumn {
   thumbnailImageUrl?: string;
   title?: string;
   text: string;
-  actions: Array<{ type: 'uri'; label: string; uri: string }>;
+  actions: Array<{ type: 'uri'; label: string; uri: string } | { type: 'message'; label: string; text: string }>;
 }
 
-function convertCardMessage(name: string, payload: AssetPayloadInput): AssetConversion {
+function convertCardMessage(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
+  const count=(value:string)=>template?countInterpolationTemplateCharacters(value):[...value].length;
   const shapeError = validateAssetPayload('card_message', payload);
   if (shapeError) return { ok: false, error: shapeError };
   const cards = (payload.cards as AssetCardInput[]).map((card) => ({
@@ -110,6 +161,9 @@ function convertCardMessage(name: string, payload: AssetPayloadInput): AssetConv
     description: text(card.description),
     actionLabel: text(card.actionLabel),
     actionUrl: text(card.actionUrl),
+    actionType: card.actionType ?? 'uri',
+    actionText: text(card.actionText),
+    tapExtras: card.tapExtras,
   }));
 
   // 画像の有無は全部そろえる決まり。1枚だけ違うと、その枚だけ高さが
@@ -124,20 +178,25 @@ function convertCardMessage(name: string, payload: AssetPayloadInput): AssetConv
     const card = cards[index];
     const body = card.description || card.title;
     if (!body) return { ok: false, error: `パネル${index + 1}の説明を入力してください` };
-    if (!card.actionUrl) return { ok: false, error: `パネル${index + 1}のリンク先を入力してください（配信で開くページ）` };
-    if (!httpsUrl(card.actionUrl)) {
+    if (!['uri', 'message'].includes(String(card.actionType))) return { ok: false, error: `パネル${index + 1}はURLまたはメッセージを選んでください` };
+    if (card.actionType === 'message' && (!card.actionText || count(card.actionText) > 300)) return { ok: false, error: `パネル${index + 1}の送る文章は1〜300文字で入力してください` };
+    if (card.actionType !== 'message' && !card.actionUrl) return { ok: false, error: `パネル${index + 1}のリンク先を入力してください（配信で開くページ）` };
+    if (card.actionType !== 'message' && !httpsUrl(card.actionUrl)) {
       return { ok: false, error: `パネル${index + 1}のリンク先は https:// から始まるURLにしてください` };
     }
     // タイトルか画像があると本文に使える文字数が半分になる（LINE の決まり）。
     const textMax = card.title || card.imageUrl ? 60 : 120;
-    if ([...body].length > textMax) {
-      return { ok: false, error: `パネル${index + 1}の説明は${textMax}文字までです（いまは${[...body].length}文字）` };
+    if (count(body) > textMax) {
+      return { ok: false, error: `パネル${index + 1}の説明は${textMax}文字までです（いまは${count(body)}文字）` };
     }
+    if(count(card.title)>40||count(card.actionLabel)>20)return {ok:false,error:`パネル${index+1}のタイトルは40文字、ボタンは20文字までです`};
     columns.push({
       ...(card.imageUrl ? { thumbnailImageUrl: card.imageUrl } : {}),
       ...(card.title ? { title: card.title } : {}),
       text: body,
-      actions: [{ type: 'uri', label: card.actionLabel || '詳しく見る', uri: card.actionUrl }],
+      actions: [card.actionType === 'message'
+        ? { type: 'message', label: card.actionLabel || '送る', text: card.actionText, ...(card.tapExtras ? { tapExtras: card.tapExtras } : {}) }
+        : { type: 'uri', label: card.actionLabel || '詳しく見る', uri: card.actionUrl, ...(card.tapExtras ? { tapExtras: card.tapExtras } : {}) }],
     });
   }
 
@@ -155,56 +214,119 @@ function convertCardMessage(name: string, payload: AssetPayloadInput): AssetConv
     });
   }
 
-  const altText = (columns[0]?.title || columns[0]?.text || name || 'カルーセル').slice(0, 400);
+  const altTextSource=columns[0]?.title || columns[0]?.text || name || 'カルーセル';
+  const altText = template?altTextSource:altTextSource.slice(0,400);
   return { ok: true, message: { messageType: 'carousel', messageContent: JSON.stringify(columns), altText } };
 }
 
-function convertRichMessage(name: string, payload: AssetPayloadInput): AssetConversion {
-  const imageUrl = text(payload.imageUrl);
-  if (!imageUrl) return { ok: false, error: '画像を設定してください' };
-  if (!httpsUrl(imageUrl)) return { ok: false, error: '画像は https:// から始まるURLにしてください' };
-  const description = text(payload.description);
-  const actionUrl = text(payload.actionUrl);
-  if (actionUrl && !httpsUrl(actionUrl)) {
-    return { ok: false, error: 'タップ時に開くURLは https:// から始まるURLにしてください' };
+export function richMessageActions(payload: AssetPayloadInput, height: number, template=false): { actions?: Record<string, unknown>[]; error?: string } {
+  const taps = Array.isArray(payload.tapAreas) ? payload.tapAreas : [];
+  if (taps.length > 50) return { error: 'タップ範囲は50個までです' };
+  const actions: Record<string, unknown>[] = [];
+  for (const [index, tap] of taps.entries()) {
+    if (!tap || typeof tap !== 'object') return { error: `タップ範囲${index + 1}を確認してください` };
+    const area = tap as Record<string, unknown>;
+    const raw = [area.x, area.y, area.width, area.height];
+    if (raw.some(v => typeof v !== 'number' || !Number.isFinite(v))) return { error: `タップ範囲${index + 1}の座標を数値で入力してください` };
+    const [x, y, w, h] = raw as number[];
+    const percent = payload.coordinateUnit !== 'px';
+    const maxX = percent ? 100 : 1040;
+    const maxY = percent ? 100 : height;
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > maxX + 0.02 || y + h > maxY + 0.02) return { error: `タップ範囲${index + 1}が画像の外にはみ出しています` };
+    if (area.actionType === 'none') continue;
+    const left = Math.round(percent ? x * 10.4 : x);
+    const top = Math.round(percent ? y * height / 100 : y);
+    const right = Math.min(1040, Math.round(percent ? (x + w) * 10.4 : x + w));
+    const bottom = Math.min(height, Math.round(percent ? (y + h) * height / 100 : y + h));
+    if (right <= left || bottom <= top) return { error: `タップ範囲${index + 1}が小さすぎます` };
+    const action = { ...(area.tapExtras ? { tapExtras: area.tapExtras } : {}), area: { x: left, y: top, width: right - left, height: bottom - top }, ...(text(area.label) ? { label: template?text(area.label):text(area.label).slice(0,100) } : {}) };
+    if (area.actionType === 'uri') {
+      const uri = text(area.uri ?? area.value ?? area.linkUri);
+      if (!/^(https?:|line:|tel:)/i.test(uri) || uri.length > 1000) return { error: `タップ範囲${index + 1}のリンク先を確認してください` };
+      actions.push({ ...action, type: 'uri', linkUri: uri });
+    } else if (area.actionType === 'message') {
+      const message = text(area.text ?? area.value);
+      if (!message || (template?countInterpolationTemplateCharacters(message):[...message].length) > 400) return { error: `タップ範囲${index + 1}の送る文章は1〜400文字で入力してください` };
+      actions.push({ ...action, type: 'message', text: message });
+    } else return { error: `タップ範囲${index + 1}はURLまたはメッセージを選んでください。イメージマップはpostbackに対応していません` };
   }
-  // 画像＋説明＋タップ時のリンクを1つの Flex バブルに直す。画像だけの
-  // メッセージに落とすと、説明とリンクが消えてしまう。
-  const bubble: Record<string, unknown> = {
-    type: 'bubble',
-    hero: {
-      type: 'image',
-      url: imageUrl,
-      size: 'full',
-      aspectRatio: '20:13',
-      aspectMode: 'cover',
-      ...(actionUrl ? { action: { type: 'uri', uri: actionUrl } } : {}),
-    },
-  };
-  if (description) {
-    bubble.body = {
-      type: 'box',
-      layout: 'vertical',
-      contents: [{ type: 'text', text: description, wrap: true }],
-    };
-  }
-  const altText = (description || name || 'リッチメッセージ').slice(0, 400);
-  return { ok: true, message: { messageType: 'flex', messageContent: JSON.stringify(bubble), altText } };
+  return { actions };
 }
 
-function convertNotice(kind: 'coupon' | 'research', payload: AssetPayloadInput): AssetConversion {
-  // クーポン・リサーチに LINE の専用種別は無い。内容とリンク先をそのまま
-  // 読める文にする。**素材の中身の JSON を本文にしない。**
-  const description = text(payload.description);
-  const actionUrl = text(payload.actionUrl);
-  if (!description && !actionUrl) {
-    return { ok: false, error: `${KIND_LABEL[kind]}の内容またはリンク先を入力してください` };
+function convertRichMessage(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
+  const baseUrl = text(payload.baseUrl);
+  const size = payload.baseSize as { width?: unknown; height?: unknown } | undefined;
+  if (!httpsUrl(baseUrl) || baseUrl.length > 2000 || !size || size.width !== 1040 || !Number.isInteger(size.height) || Number(size.height) <= 0) {
+    return { ok: false, error: 'リッチメッセージの画像サイズを準備してください。素材を保存し直してください' };
   }
-  if (actionUrl && !httpsUrl(actionUrl)) {
-    return { ok: false, error: 'リンク先は https:// から始まるURLにしてください' };
-  }
-  const body = [description, actionUrl].filter(Boolean).join('\n');
-  return { ok: true, message: { messageType: 'text', messageContent: body, altText: body.slice(0, 400) } };
+  const result = richMessageActions(payload, Number(size.height), template);
+  if (result.error) return { ok: false, error: result.error };
+  if (!result.actions?.length) return { ok:false,error:'タップ範囲にURLかメッセージを1つ以上設定してください' };
+  const altTextSource=text(payload.description)||name||'リッチメッセージ';
+  const altText=template?altTextSource:altTextSource.slice(0,1500);
+  return { ok: true, message: { messageType: 'imagemap', altText, messageContent: JSON.stringify({ baseUrl, baseSize: size, actions: result.actions, altText }) } };
+}
+
+function convertCoupon(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
+  const assetId = text(payload.assetId);
+  if (!assetId) return { ok: false, error: 'クーポンを素材として保存してから選んでください' };
+  const error = couponPayloadError(payload);
+  if (error) return { ok: false, error };
+  const title = text(payload.title) || name || 'クーポン';
+  // 利用条件・コード・利用ガイドはカードに出さず、お客さまの詳細で見せる。押しただけでは使用済みにならない。
+  const view = couponPresentation(payload, name);
+  const open = { type: 'uri', label: 'クーポンを見る', uri: couponViewUrl(assetId) };
+  const badges = hasCouponPresentation(payload) ? [view.kindLabel, view.countLabel].filter(Boolean) : [];
+  const body: Record<string, unknown>[] = [
+    ...(badges.length ? [{ type: 'box', layout: 'horizontal', spacing: 'sm', contents: badges.map(value => ({ type: 'text', text: value, size: 'xs', wrap: true })) }] : []),
+    { type: 'text', text: title, weight: 'bold', wrap: true },
+    ...(view.beforePrice ? [{ type: 'text', text: view.beforePrice, decoration: 'line-through', size: 'sm' }] : []),
+    ...(view.benefit ? [{ type: 'text', text: view.benefit, weight: 'bold', size: 'xxl', wrap: true }] : []),
+    ...(!hasCouponPresentation(payload) ? [{ type: 'text', text: text(payload.description), wrap: true }] : []),
+    { type: 'text', text: view.periodShort, size: 'sm', wrap: true },
+  ];
+  const bubble = { type: 'bubble',
+    ...(text(payload.imageUrl) ? { hero: { type: 'image', url: text(payload.imageUrl), size: 'full', aspectRatio: '1:1', aspectMode: 'cover', action: open } } : {}),
+    body: { type: 'box', layout: 'vertical', spacing: 'md', contents: body, action: open },
+    footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: open }] },
+  };
+  const sizeError = validateFlexMessage(template?maskInterpolationTextPropertiesForValidation(bubble):bubble);
+  if (sizeError) return {ok:false,error:sizeError};
+  return { ok: true, message: { messageType: 'flex', messageContent: JSON.stringify(bubble), altText: template?title:title.slice(0,400) } };
+}
+
+/** 日付入力は日本時間。期限・上限を欠いたクーポンを文章に落とさない。 */
+export function couponPayloadError(payload: AssetPayloadInput): string | null {
+  if (!text(payload.description)) return 'クーポンの内容を入力してください';
+  const presentationError = couponPresentationError(payload);
+  if (presentationError) return presentationError;
+  const from = couponDate(text(payload.startsAt));
+  const until = couponDate(text(payload.endsAt));
+  if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from) return 'クーポンの開始と終了を正しい順で入力してください';
+  if (payload.maxUsesPerFriend != null && (!Number.isSafeInteger(payload.maxUsesPerFriend) || Number(payload.maxUsesPerFriend) < 1)) return '使える回数は1以上の整数で入力してください';
+  if (text(payload.imageUrl) && !httpsUrl(text(payload.imageUrl))) return 'クーポンの画像は https:// から始めてください';
+  if (payload.lottery === true) return '抽選クーポンはまだ送れません。抽選を外してください';
+  return null;
+}
+export function couponDate(value: string): number {
+  if (!value) return NaN;
+  return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value.replace(' ', 'T')}${value.length === 10 ? 'T00:00:00' : ''}+09:00`);
+}
+
+function convertResearch(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
+  const assetId = text(payload.assetId);
+  if (!assetId) return { ok: false, error: 'リサーチを保存して公開してから選んでください' };
+  try { researchFormLayout(assetId, 1, name, payload as Record<string, unknown>); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '質問を確認してください' }; }
+  const description = text(payload.description) || '質問への回答をお願いします';
+  const bubble = { type: 'bubble', body: { type: 'box', layout: 'vertical', contents: [
+    { type: 'text', text: name || 'リサーチ', weight: 'bold', wrap: true },
+    { type: 'text', text: description, wrap: true },
+  ] }, footer: { type: 'box', layout: 'vertical', contents: [
+    { type: 'button', style: 'primary', action: { type: 'uri', label: '回答する', uri: `https://liff.line.me/{{liff_id}}/?page=research&researchId=${encodeURIComponent(assetId)}` } },
+  ] } };
+  const sizeError = validateFlexMessage(template?maskInterpolationTextPropertiesForValidation(bubble):bubble);
+  if (sizeError) return { ok: false, error: sizeError };
+  return { ok: true, message: { messageType: 'flex', messageContent: JSON.stringify(bubble), altText: template?(name||description):(name || description).slice(0, 400) } };
 }
 
 /**
@@ -218,10 +340,12 @@ export function convertBroadcastAsset(
   kind: BroadcastAssetKind,
   name: string,
   payload: AssetPayloadInput,
+  options:{template?:boolean}={},
 ): AssetConversion {
-  if (kind === 'card_message') return convertCardMessage(name, payload);
-  if (kind === 'rich_message') return convertRichMessage(name, payload);
-  return convertNotice(kind, payload);
+  if (kind === 'card_message') return convertCardMessage(name, payload, options.template);
+  if (kind === 'rich_message') return convertRichMessage(name, payload, options.template);
+  if (kind === 'coupon') return convertCoupon(name, payload, options.template);
+  return convertResearch(name, payload, options.template);
 }
 
 /** 素材の種類か（送信用の種別への変換が要るもの）。 */

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
 import Database from 'better-sqlite3';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
 const access = vi.hoisted(() => ({
   canAccessAllLineAccounts: vi.fn(async (_db: unknown, _staff: unknown, ids: string[]) => (
@@ -147,7 +147,7 @@ beforeEach(() => {
            ('mv-b1','menu-b',1,'施術B',60,0,1000,'fixed',0,1,'{}');
     INSERT INTO booking_customers
       (id, line_account_id, display_name, phone_normalized_hash, phone_encrypted, phone_last4)
-    VALUES ('customer-1','account-a','山田 花子','hash','cipher','5678');
+    VALUES ('customer-1','account-a','見本 143','hash','cipher','5678');
   `);
   d1 = sqliteAsD1(sqlite);
   access.canAccessAllLineAccounts.mockClear();
@@ -295,7 +295,7 @@ describe('予約の写し HTTP (T)', () => {
       menuSnapshot: { version: number; name: string; durationMinutes: number; basePrice: number } | null;
     } };
     expect(detailBody.booking.price).toBe(1000);
-    expect(detailBody.booking.menuName).toBe('カット');
+    expect(detailBody.booking.menuName).toBe('施術A');
     expect(detailBody.booking.menuSnapshot).toMatchObject({
       version: 1, name: '施術A', durationMinutes: 60, basePrice: 1000,
     });

@@ -1,0 +1,39 @@
+/* ★V8 ウェビナーの ⑤確認。カード・札の形は form.module.css。 */
+
+/* 設定のまとめ：題は左・値は右、行の間14。 */
+.summary { display: flex; flex-direction: column; gap: var(--tpl-wc-rv-summary-gap); margin: 0; }
+.summaryRow { display: flex; justify-content: space-between; gap: var(--tpl-wc-nt-row-gap); }
+.summaryLabel { flex-shrink: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); }
+.summaryValue { min-width: 0; margin: 0; color: var(--color-ink); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); text-align: right; }
+
+.pageCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-wc-an-row-gap);
+  align-self: stretch;
+  padding: var(--tpl-wc-cm-side-pad);
+  border-radius: var(--tpl-wc-card-radius);
+
+  background: var(--color-canvas);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--card-shadow);
+}
+.pageTitle {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-an-card-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-an-card-title-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--tpl-wc-rv-player-h);
+  border-radius: var(--tpl-wc-an-chart-radius);
+  background: var(--color-ink);
+  color: var(--color-canvas);
+}

@@ -1,9 +1,13 @@
+import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WebinarNotificationOverview, WebinarNotificationSettings } from '@/lib/api'
-import WebinarNotifications from './webinar-notifications'
+import WebinarNotifications from '@/test-utils/webinar-notifications'
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ accounts: [] }) }))
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 
 /*
@@ -25,7 +29,7 @@ vi.mock('../../lib/api', async (importOriginal: () => Promise<typeof import('../
   return {
     ...actual,
     webinarApi: {
-      ...actual.webinarApi,
+      ...actual.webinarApi, actions: async () => ({ data: [] }), editor: async () => ({ data: { version: 2 } }),
       notifications: (...args: unknown[]) => net.notifications(...args),
       saveNotifications: (...args: unknown[]) => net.saveNotifications(...args),
     },
@@ -74,12 +78,31 @@ async function mount() {
 }
 
 function button(text: string): HTMLButtonElement {
-  const found = [...host.querySelectorAll('button')].find((node) => node.textContent === text)
+  const found = ([...host.querySelectorAll('button')].find((node) => node.textContent === text) ?? querySupplementaryPageAction(text))
   if (!found) throw new Error(`ボタンが見つかりません: ${text}`)
   return found as HTMLButtonElement
 }
 
 describe('通知の設定がまだ無いウェビナー（WEBINAR-09）', () => {
+  it('読み込み中は失敗や未設定にしない', async () => {
+    net.notifications.mockImplementation(() => new Promise(() => {}))
+    await mount()
+    expect(host.querySelector('[data-list-state="loading"]')).not.toBeNull()
+    expect(host.textContent).not.toContain('通知の設定がまだありません')
+    expect(host.textContent).not.toContain('通知の設定を読み込めませんでした')
+  })
+  it('返事の器が不正なら失敗として表示する', async () => {
+    net.notifications.mockResolvedValue({ data: null })
+    await mount()
+    expect(host.textContent).toContain('通知の設定を読み込めませんでした')
+    expect(host.textContent).not.toContain('通知の設定がまだありません')
+  })
+  it('返事が物でないなら失敗として表示する', async () => {
+    net.notifications.mockResolvedValue({ data: 'unexpected' })
+    await mount()
+    expect(host.textContent).toContain('通知の設定を読み込めませんでした')
+    expect(host.textContent).not.toContain('通知の設定がまだありません')
+  })
   it('未設定には入力入口を出し、押すと全部OFFの編集に入る', async () => {
     net.notifications.mockResolvedValue({ data: { settings: null, overview: overview() } })
     await mount()
@@ -91,11 +114,11 @@ describe('通知の設定がまだ無いウェビナー（WEBINAR-09）', () => 
     await act(async () => { entry.click() })
 
     // 編集面が出る。勝手にONになっている通知は1つもない。
-    expect(host.querySelector('[data-design-node="Ho8z4"]')).not.toBeNull()
-    const toggles = [...host.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[]
+    expect(host.querySelector('section[aria-labelledby="webinar-notify-title"]')).not.toBeNull()
+    const toggles = [...host.querySelectorAll('[role="switch"]')] as HTMLInputElement[]
     expect(toggles.length).toBe(6)
     for (const toggle of toggles) {
-      expect(toggle.checked, `${toggle.getAttribute('aria-label')} が勝手にONになっている`).toBe(false)
+      expect((toggle.getAttribute('aria-checked') === 'true'), `${toggle.getAttribute('aria-label')} が勝手にONになっている`).toBe(false)
     }
   })
 
@@ -109,7 +132,7 @@ describe('通知の設定がまだ無いウェビナー（WEBINAR-09）', () => 
     })
     await mount()
     await act(async () => { button('通知の設定を入力する').click() })
-    await act(async () => { button('通知の設定を保存').click() })
+    await act(async () => { button('下書きを保存').click() })
 
     expect(net.saveNotifications).toHaveBeenCalledWith('w1', {
       registrationEnabled: false,

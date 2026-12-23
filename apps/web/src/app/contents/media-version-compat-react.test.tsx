@@ -2,6 +2,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 import type { MediaItem } from '@line-crm/shared'
 import type { MediaVersionBlocker } from '@/lib/api'
 
@@ -10,6 +11,8 @@ const fixture = vi.hoisted(() => ({
   previewBlockers: ['incompatible_dimensions'] as MediaVersionBlocker[],
   canReplace: false,
   createdVersions: [] as Array<Record<string, unknown>>,
+  usageCount: 0,
+  versionMessages: [] as string[],
 }))
 
 class ApiError extends Error {
@@ -26,7 +29,7 @@ vi.mock('@/lib/api', () => ({
         success: true,
         data: {
           media: { id: 'media-a', filename: 'A.png', kind: 'image' },
-          usageCount: 0,
+          usageCount: fixture.usageCount,
           references: [],
           versions: [{ versionNo: 1 }],
           checkedAt: '2026-09-16T09:00:00+09:00',
@@ -76,7 +79,8 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
-vi.mock('./media-direct-upload', () => ({
+vi.mock('@/v8/contents/media-direct-upload', async (importOriginal: () => Promise<typeof import('@/v8/contents/media-direct-upload')>) => ({
+  ...await importOriginal(),
   extractMediaMetadata: () => Promise.resolve({ width: 200, height: 100 }),
   fileMatchesMediaKind: () => true,
   mediaAcceptForKind: () => 'image/png',
@@ -84,7 +88,7 @@ vi.mock('./media-direct-upload', () => ({
   validateMediaFile: () => null,
 }))
 
-const { default: MediaDetailDialog } = await import('./media-detail-dialog')
+const { default: MediaDetailDialog } = await import('@/v8/contents/media-detail-dialog')
 
 const ITEM: MediaItem = {
   id: 'media-a',
@@ -122,8 +126,7 @@ async function renderDialog() {
         folderName=""
         canManage
         onClose={() => undefined}
-        onOpenReplacement={() => undefined}
-        onVersionCreated={() => undefined}
+        onVersionCreated={(message) => { fixture.versionMessages.push(message) }}
       />,
     )
     await settle()
@@ -162,6 +165,8 @@ beforeEach(() => {
   fixture.createdVersions.length = 0
   fixture.previewBlockers = ['incompatible_dimensions']
   fixture.canReplace = false
+  fixture.usageCount = 0
+  fixture.versionMessages.length = 0
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -177,6 +182,28 @@ afterEach(async () => {
   })
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+describe('使用中のメディアの詳細（voJtX）', () => {
+  it('使っている数を添えて、版を足しても固定版は変わらない・使っているあいだは消せないと言う', async () => {
+    fixture.usageCount = 2
+    await renderDialog()
+    const detail = document.querySelector('[data-design-node="voJtX"]')
+    expect(detail).not.toBeNull()
+    const text = detail?.textContent ?? ''
+    expect(text).toContain('この画像を差し替える')
+    expect(text).toContain('名前と管理用URLを保ったまま新しい版を追加します。')
+    expect(text).toContain('現在このメディアを使っている2か所の固定版は変わりません')
+    expect(text).toContain('使われているあいだは削除できません。先にこの2か所から外してください。')
+    expect(text).not.toContain('使用先を差し替える')
+  })
+
+  it('使っていなければ「使用先を差し替える」と消せない理由を出さない', async () => {
+    await renderDialog()
+    const text = document.querySelector('[data-design-node="voJtX"]')?.textContent ?? ''
+    expect(text).not.toContain('使われているあいだは削除できません')
+    expect(text).not.toContain('使用先を差し替える')
+  })
 })
 
 describe('メディア版追加の内容互換性（N-199）', () => {
@@ -238,4 +265,26 @@ describe('メディア版追加の内容互換性（N-199）', () => {
       changeReason: '秋の写真へ更新',
     })])
   })
+})
+
+it('版を追加した後、期限と同意の未保存入力を残して編集を続けられる', async () => {
+  fixture.previewBlockers = []
+  fixture.canReplace = true
+  await renderDialog()
+  await clickButton('記録する')
+  const consent = portal().querySelector<HTMLInputElement>('input[id$="-consent"]')!
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(consent, '同意を確認'); consent.dispatchEvent(new Event('input', { bubbles: true })); await settle() })
+  await pickFile()
+  await clickButton('差し替え内容を確認')
+  const reason = document.querySelector<HTMLInputElement>('input[id$="-reason"]')!
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(reason, '写真を更新'); reason.dispatchEvent(new Event('input', { bubbles: true })); await settle() })
+  await clickButton('新しい版を追加する')
+  expect(fixture.createdVersions).toHaveLength(1)
+  expect(fixture.versionMessages).toHaveLength(0)
+  expect(document.body.textContent).toContain('保存していない変更があります')
+  const keep = [...document.querySelectorAll('button')].find(button => button.textContent === '編集を続ける')!
+  await act(async () => { keep.click(); await settle() })
+  expect(consent.value).toBe('同意を確認')
+  expect(document.body.textContent).toContain('第2版を追加しました')
+  expect(fixture.versionMessages).toHaveLength(0)
 })

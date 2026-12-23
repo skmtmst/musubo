@@ -1,22 +1,10 @@
-/*
- * N-072 / N-077 / N-078: 一覧の実配線と名前の上限。
- *
- * 実SQLite（bootstrap.sql を流した better-sqlite3）に実物の reminders
- * ルートと実物の認証を当てる。
- *
- * 直す前:
- * - N-072 … 一覧の「表示件数」「並び順」は選択肢が1つしかない飾りで、
- *   「基準日」は実データに対応しない固定の日付入力だった。
- * - N-077 … 「名前・内容で検索」と書きながら、通知本文（reminder_steps /
- *   reminder_version_steps の message_content）は検索していなかった。
- * - N-078 … 名前の60文字上限は画面の maxLength だけで、作成・更新・
- *   下書き保存のどの口もサーバー側で止めていなかった。
- */
+/** ページ件数・並び順・基準日・本文検索を実データへ接続し、名前の60文字上限を保存側でも守ることを実 route・認証・SQLite で確かめる。 */
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { publicReminder } from './reminder-display.js';
 
 const ACC_A = 'acc-a';
 const ACC_B = 'acc-b';
@@ -88,7 +76,7 @@ function seed(sqlite: SqliteD1['raw']) {
     sqlite.prepare(
       `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id)
        VALUES (?, ?, ?, 'token', 'secret', 'tenant-1')`,
-    ).run(id, `channel-${id}`, id);
+    ).run(id, `channel-${id}`, id === ACC_A ? '本店' : '二号店');
   }
   sqlite.prepare(
     `INSERT INTO staff_members (id, name, role, api_key, tenant_id, account_scope)
@@ -174,9 +162,46 @@ function list(query: string, apiKey = KEY_OWNER) {
 }
 
 beforeEach(async () => {
-  sqlite = createTestD1();
+  sqlite = createTestD1({ loginPolicy: 'off' });
   seed(sqlite.raw);
   ({ reminders: remindersRoute } = await import('./reminders.js'));
+});
+
+test('一覧と詳細は各リマインダの実際の所属先を返す', async () => {
+  const paged = await list('limit=20');
+  expect(paged.status).toBe(200);
+  const pagedBody = await paged.json() as { data: { items: Array<{ id: string; lineAccountId: string | null; lineAccount: { id: string; name: string | null } | null }> } };
+  expect(pagedBody.data.items.find(row => row.id === 'r-1')?.lineAccountId).toBe(ACC_A);
+  expect(pagedBody.data.items.find(row => row.id === 'r-b')?.lineAccountId).toBe(ACC_B);
+  expect(pagedBody.data.items.find(row => row.id === 'r-1')?.lineAccount).toEqual({ id: ACC_A, name: '本店' });
+  expect(pagedBody.data.items.find(row => row.id === 'r-b')?.lineAccount).toEqual({ id: ACC_B, name: '二号店' });
+  const scoped = await (await list('limit=20', KEY_STAFF_B)).json() as { data: { items: Array<{ id: string; lineAccount: unknown }> } };
+  expect(scoped.data.items.map(row => row.id)).toEqual(['r-b']);
+  expect(scoped.data.items[0].lineAccount).toEqual({ id: ACC_B, name: '二号店' });
+  const legacy = await list('');
+  const legacyBody = await legacy.json() as { data: Array<{ id: string; lineAccountId: string | null; lineAccount: { id: string; name: string | null } | null }> };
+  expect(legacyBody.data.find(row => row.id === 'r-b')?.lineAccountId).toBe(ACC_B);
+  expect(legacyBody.data.find(row => row.id === 'r-b')?.lineAccount).toEqual({ id: ACC_B, name: '二号店' });
+  for (const suffix of ['', '/runs']) {
+    const response = await app().request(`/api/reminders/r-b${suffix}`, { headers: { Authorization: `Bearer ${KEY_OWNER}` } }, env());
+    expect(response.status).toBe(200);
+    const body = await response.json() as { data: { lineAccountId?: string; lineAccount?: unknown; reminder?: { lineAccountId: string } } };
+    expect(suffix ? body.data.reminder?.lineAccountId : body.data.lineAccountId).toBe(ACC_B);
+    if (!suffix) expect(body.data.lineAccount).toEqual({ id: ACC_B, name: '二号店' });
+    const forbidden = await app().request(`/api/reminders/r-1${suffix}`, { headers: { Authorization: `Bearer ${KEY_STAFF_B}` } }, env());
+    expect(forbidden.status).toBe(404);
+  }
+});
+
+test('所属先のないリマインダは null とし、権限がなければ表示しない', async () => {
+  sqlite.raw.prepare('UPDATE reminders SET line_account_id = NULL WHERE id = ?').run('r-1');
+  const row = sqlite.raw.prepare('SELECT * FROM reminders WHERE id = ?').get('r-1') as Parameters<typeof publicReminder>[0];
+  expect(publicReminder(row).lineAccountId).toBeNull();
+  const paged = await list('limit=20');
+  const body = await paged.json() as { data: { items: Array<{ id: string; lineAccountId: string | null; lineAccount: { id: string; name: string | null } | null }> } };
+  expect(body.data.items.find(item => item.id === 'r-1')).toBeUndefined();
+  const detail = await app().request('/api/reminders/r-1', { headers: { Authorization: `Bearer ${KEY_OWNER}` } }, env());
+  expect(detail.status).toBe(404);
 });
 
 describe('一覧の検索 (N-077)', () => {

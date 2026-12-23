@@ -1,0 +1,457 @@
+/*
+ * ★V8 テンプレートの一覧（Pencil ・1152 ・閲覧のみ 、
+ * 削除 ・削除できない 、状態は ）。
+ * 枠・見出し・タブ・数の帯・フォルダの列・道具の段の外枠は型（ListPage）が持つ。
+ * 値は globals.css の `:root` の `--tpl-tl-*`。
+ */
+
+.folderNote {
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-tl-note-lh);
+}
+
+/* 閲覧のみの帯。タブの上。薄い青の地・目の印・枠なし。 */
+.viewerBand { margin-bottom: var(--tpl-tl-band-after); }
+
+/* 数の帯の説明：狭い板では2行に折る（絵どおり）。 */
+.kpiDetailWrap {
+  display: block;
+  white-space: normal;
+}
+
+/* 道具の段（広い板）：探す・札4つ … よく使う絞り込み・件数を1本に。 */
+.wideTools {
+  display: flex;
+  flex-basis: 100%;
+  min-width: 0;
+  --list-search-width: var(--tpl-tl-search-w);
+}
+
+.wideTools > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.chipGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+}
+
+.perPageBox {
+  flex-shrink: 0;
+}
+
+.checkSpace {
+  display: inline-block;
+  width: var(--tpl-tag-grip);
+}
+
+/* 1152 の板：1段目と2段目。 */
+.narrowTools {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: var(--tpl-tl-narrow-row-gap);
+}
+
+.narrowRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+}
+
+.narrowFolder {
+  width: var(--tpl-tl-folder-w);
+}
+
+.narrowFolder :global(*) {
+  max-width: 100%;
+}
+
+.narrowFolder :global(button) {
+  width: 100%;
+}
+
+.narrowSearch {
+  width: var(--tpl-tl-narrow-search-w);
+}
+
+.spacer {
+  flex: 1 1 0;
+}
+
+/* 表。見出しと行の区切り線だけ。外側の枠は作らない。 */
+.tableWrap {
+  min-width: 0;
+}
+
+.colSelect { width: var(--tpl-tl-col-select); }
+.colKind { width: var(--tpl-tl-col-kind); }
+.colPublish { width: var(--tpl-tl-col-publish); }
+.colUsage { width: var(--tpl-tl-col-usage); }
+.colMonthly { width: var(--tpl-tl-col-monthly); }
+/* 店のテンプレート一覧の数の2列。見出しが切れない 96 にして、残りを名前へ回す。 */
+.colCountFit { --count-col-w: 96px; width: var(--count-col-w); }
+.colUpdated { width: var(--tpl-tl-col-updated); }
+.colMenu { width: var(--tpl-tl-col-menu); }
+
+.headCell {
+  text-align: left;
+}
+
+.rowClick {
+  cursor: pointer;
+}
+
+.rowClick > td {
+  height: var(--tpl-tl-row-h);
+  padding-block: var(--tpl-tl-row-pad-block);
+}
+
+.selectCell {
+  text-align: left;
+}
+
+.cellTitle {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-action);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cellTitle:hover {
+  text-decoration: underline;
+}
+
+.cellSub {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 名前の前のフォルダの丸の分だけ下げて、名前の頭にそろえる（説明の行）。 */
+.dotLine {
+  /* 丸と名前の行。ブロックの flex にして、行の箱が字の高さより伸びないようにする（名の行）。 */
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.dotIndent {
+  padding-inline-start: var(--tpl-folder-dot-indent);
+}
+
+/* 統括の一覧もこのクラスを読む。店側を共通札へ移しても宣言を残す。 */
+.kindBadge {
+  display: inline-block;
+  padding: var(--tpl-tl-badge-pad);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--tpl-tl-kind-radius);
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-tl-badge-lh);
+  white-space: nowrap;
+}
+
+.usageLink {
+  color: var(--color-action);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-tl-cell-lh);
+  white-space: nowrap;
+}
+
+.usageLink:hover {
+  text-decoration: underline;
+}
+
+.cellFaint {
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-tl-cell-lh);
+  white-space: nowrap;
+}
+
+.cellPlain {
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-tl-cell-lh);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.menuCell {
+  text-align: right;
+}
+
+.menuBox {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* まとめての帯（選ぶと表の下に出る）。 */
+.bulkRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-cell-gap-half);
+  padding: var(--tpl-tl-bulk-pad);
+  border-top: 1px solid var(--color-hairline);
+  background: var(--color-canvas);
+}
+
+.bulkCount {
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.pagerSolo {
+  margin: 0;
+  padding: var(--tpl-tl-pager-pad);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-label);
+  line-height: var(--tpl-tl-pager-lh);
+}
+
+.pagerCount {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-label);
+  line-height: var(--tpl-tl-pager-lh);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 読み込み中の骨の行。 */
+.skeletonRows {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeletonRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-tl-skeleton-gap);
+  padding: var(--tpl-tl-skeleton-pad);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.skeletonDot {
+  width: var(--tpl-tl-skeleton-dot);
+  height: var(--tpl-tl-skeleton-dot);
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-canvas-sunken);
+}
+
+.skeletonBar {
+  flex: 1;
+  height: var(--tpl-tl-skeleton-bar);
+  border-radius: var(--radius-chart-bar);
+  background: var(--color-canvas-sunken);
+}
+
+/* 空・失敗の1枚。 */
+.stateCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tpl-cell-gap-half);
+  padding: var(--tpl-tl-state-pad);
+  text-align: center;
+}
+
+.stateIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-tl-state-icon);
+  height: var(--tpl-tl-state-icon);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-tile);
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+}
+
+.stateIconError {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.stateTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-card-title-size);
+  font-weight: 600;
+}
+
+.stateDesc {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-label);
+}
+
+.faintText {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+
+.alertText {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.assetBody {
+  padding: var(--tpl-toolbar-pad-block) var(--tpl-toolbar-pad-side);
+}
+
+/* 窓の下の帯。危ないボタンは左端・キャンセルは真ん中。 */
+.dangerFooter {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+  width: 100%;
+  padding: var(--tpl-tl-dialog-actions-pad);
+  border-top: 1px solid var(--color-hairline);
+}
+
+/* 窓の中の注意の帯は横いっぱい。 */
+.fullWidth {
+  align-self: stretch;
+}
+
+.fullWidth > * {
+  width: 100%;
+}
+
+.footerLeft {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.footerRight {
+  display: block;
+}
+
+.centerFooter {
+  display: flex;
+  justify-content: center;
+  gap: var(--tpl-toolbar-gap);
+  width: 100%;
+  padding: var(--tpl-tl-dialog-actions-pad);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.usageList {
+  align-self: stretch;
+}
+
+/* 削除できない窓の「使っている所」。 */
+.usageList ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usageRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-tl-usage-gap);
+  padding: var(--tpl-tl-usage-pad);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.usageKind {
+  width: var(--tpl-tl-usage-kind-w);
+  flex-shrink: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+
+.usageName {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usageMore {
+  margin: 0;
+  padding-top: var(--tpl-tl-usage-more-pad);
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+
+/* 種類を選ぶ窓：段の間 20・カードの間 12・カードは高さ 184・余白 16・中の間 6。 */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-feat-picker-gap);
+  width: 100%;
+}
+
+.pickerFooter {
+  display: flex;
+  justify-content: center;
+}
+
+/* 詳細パネルの中身。 */
+.panelBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-tl-pill-gap);
+}
+
+.panelLabel {
+  margin: var(--tpl-cell-gap-half) 0 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  font-weight: 600;
+}
+
+.panelText {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+}
+
+.panelActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-cell-gap-half);
+}
+
+/* 閲覧のみ：作るボタンを隠したあとも、その高さだけ空けてフォルダの列の並びを保つ。 */
+
+/* ===== 統括のひな形（src/v8/hq-templates/store-list.tsx）：店と同じ一覧に「配布先」を足す（［配る］は「…」の中・）。：行の左右 24 ===== */
+.colHqDest { width: var(--tpl-tl-col-hq-dest); }
+.hqTable tr > :first-child { padding-left: var(--tpl-tl-hq-row-pad-x); }
+.hqTable tr > :last-child { padding-right: var(--tpl-tl-hq-row-pad-x); }
+.hqDest { display: flex; flex-direction: column; min-width: 0; }
+.hqActions { display: flex; align-items: center; justify-content: flex-end; gap: var(--tpl-tl-hq-actions-gap); }
+.hqNameButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.folderNote, .folderNoteNoticePlacement { margin: 0; }
+
+.alertText, .alertTextNoticePlacement { margin: 0; }

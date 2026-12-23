@@ -1,0 +1,227 @@
+/*
+ * ★V8 共通情報の編集（Pencil ・1152 の ・競合 ）。
+ * 頭・左右の列・下の帯の余白は型（CreatePage）が持つ。ここはカードの中身と右の列の箱だけ。
+ */
+.backLink { display: inline-flex; align-items: center; gap: var(--tpl-label-tag-gap); font-size: var(--text-label); text-decoration: none; }
+
+/* カード：枠1本・角12・余白20・間14。題 15/700・説明 12。 */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-section-gap);
+  padding: var(--tpl-section-pad);
+  border-radius: var(--radius-card);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+.cardHead { display: flex; flex-direction: column; gap: var(--tpl-compact-gap); }
+.cardTitle { margin: 0; color: var(--color-ink); font-size: var(--tpl-card-title-size); font-weight: 700; line-height: var(--tpl-ar-cv-title-lh); }
+.cardNote { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); }
+
+.field { display: flex; flex-direction: column; gap: var(--tpl-field-gap-basic); min-width: 0; }
+.nameRow { display: flex; gap: var(--tpl-rule-row-gap); }
+.nameRow > .field:first-child { flex: 1 1 0; }
+.folderField { width: var(--tpl-ar-cv-folder-w); flex-shrink: 0; }
+.folderError { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-sub-gap); }
+.fieldLabelStrong { color: var(--color-ink); font-size: var(--text-label); font-weight: 500; line-height: var(--tpl-chip-label-lh); }
+.fieldLabel { color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: 600; line-height: var(--tpl-text-sm-lh); }
+.optional { margin-left: var(--tpl-label-tag-gap); color: var(--color-ink-faint); font-size: var(--text-micro); font-weight: var(--font-weight-ui); }
+.required { color: var(--color-danger); }
+.fieldInput, .fieldArea { min-width: 0; }
+.fieldHint { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-text-sm-lh); }
+.fieldError { color: var(--color-danger); font-size: var(--text-caption); }
+.selectBox { min-width: 0; }
+.selectBox :global(*) { max-width: 100%; }
+.selectBox :global(button) { width: 100%; }
+
+
+/* いまの中身・新しい中身は題の行をそろえる。新しい中身だけ文字数の行があるので下ぞろえにしない。 */
+.valueRow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: var(--tpl-rule-row-gap); }
+/* 矢印は欄の高さの中央：共通の欄の題の行20＋間6だけ下げる。 */
+.valueArrow { display: inline-flex; align-items: center; height: var(--tpl-chip-h); margin-top: var(--tpl-field-control-offset); color: var(--color-ink-faint); }
+.savedNote { margin: 0; color: var(--color-success); font-size: var(--text-label); }
+
+/* 変更前の影響確認：行は余白12/0・間6・下に線。旧値は薄い赤、新値は薄い緑（角8・余白10）。 */
+.impactState { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-body-gap); }
+.impactList { display: flex; flex-direction: column; gap: var(--tpl-section-gap); }
+.impactRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-field-gap-basic);
+  padding: var(--tpl-rule-row-gap) 0;
+  box-shadow: var(--shadow-row-line);
+}
+.impactHead { display: flex; align-items: baseline; gap: var(--tpl-body-gap); min-width: 0; }
+.impactKind { flex-shrink: 0; color: var(--color-ink-faint); font-size: var(--text-micro); }
+.impactName { min-width: 0; overflow: hidden; color: var(--color-action); font-size: var(--text-label); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.impactSpacer { flex: 1 1 0; }
+.impactStatus { flex-shrink: 0; color: var(--color-ink-secondary); font-size: var(--text-micro); font-weight: 600; }
+.impactStatusWarn { flex-shrink: 0; color: var(--color-warning); font-size: var(--text-micro); font-weight: 600; }
+.impactPair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tpl-body-gap); }
+.impactBefore,
+.impactAfter {
+  margin: 0;
+  overflow: hidden;
+  padding: var(--tpl-ar-cv-impact-pad);
+  border-radius: var(--tpl-ar-cv-impact-radius);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-text-sm-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.impactBefore { background: var(--color-danger-bg); }
+.impactAfter { background: var(--color-success-bg); }
+.impactFoot { display: flex; align-items: center; gap: var(--tpl-body-gap); }
+.validNote {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-ro-band-gap);
+  margin: 0;
+  padding: var(--tpl-ar-cv-valid-pad);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-pearl);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+}
+.validNote > svg { flex-shrink: 0; color: var(--color-success); }
+.blockList { margin: 0; padding-left: var(--tpl-ar-cv-list-indent); color: var(--color-danger); font-size: var(--text-caption); }
+
+/* 右の列：名前とフォルダ・使える期間・社内メモをひとまとまり（間12）。箱は 余白16・間12・題14/700。 */
+.sideGroup { display: flex; flex-direction: column; align-self: stretch; gap: var(--tpl-rule-row-gap); }
+.sideCard {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--tpl-rule-row-gap);
+  padding: var(--tpl-side-card-pad);
+  border-radius: var(--radius-card);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+.sideTitle { margin: 0; color: var(--color-ink); font-size: var(--text-body); font-weight: 700; line-height: var(--tpl-chip-label-lh); }
+.sideFields { display: flex; flex-direction: column; gap: var(--tpl-body-gap); }
+.periodCard { gap: var(--tpl-body-gap); }
+.inlineError { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-sub-gap); }
+
+/* 決めた日に変える：箱 余白16・間6・題13/700。行は 34.5（線は下）。 */
+.schedCard {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--tpl-field-gap-basic);
+  padding: var(--tpl-side-card-pad);
+  border-radius: var(--radius-card);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+.schedTitle { margin: 0; color: var(--color-ink); font-size: var(--text-label); font-weight: 700; line-height: var(--tpl-ar-cv-sched-title-lh); }
+.schedNote { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); }
+/* 予定を足す・消すは1行（絵 ：字12・余白16）。1152 の右の欄は枠線の1px だけ絵より狭いので、間は 4 に詰めて折り返さない。 */
+.schedActions { display: flex; flex-wrap: wrap; row-gap: var(--tpl-body-gap); column-gap: var(--space-4); }
+.kv { display: flex; flex-direction: column; margin: 0; }
+.kvRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-body-gap);
+  padding: var(--tpl-side-row-pad) 0;
+  box-shadow: var(--shadow-row-line);
+}
+.kvRow > dt { flex: 1 1 auto; color: var(--color-ink-secondary); font-size: var(--text-caption); white-space: nowrap; }
+.kvRow > dd { min-width: 0; margin: 0; overflow: hidden; color: var(--color-ink); font-size: var(--text-caption); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.kvRemove {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-faint);
+  cursor: pointer;
+}
+
+/* これまでの変更：行は 余白8/0・間12・下に線。日付 幅100。 */
+.historyList { display: flex; flex-direction: column; gap: var(--tpl-rule-row-gap); margin: 0; padding: 0; list-style: none; }
+.historyItem {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rule-row-gap);
+  padding: var(--tpl-body-gap) 0;
+  box-shadow: var(--shadow-row-line);
+  font-size: var(--text-label);
+}
+.historyDate { flex: 0 0 var(--tpl-ar-cv-history-date-w); color: var(--color-ink); white-space: nowrap; }
+.historyText { min-width: 0; color: var(--color-ink); }
+.historyTextQuiet { min-width: 0; color: var(--color-ink-secondary); }
+
+/* スマホの中の届いた吹き出し（アイコン34・名前10・吹き出し 幅200・11.5/18・時刻9）。 */
+.talkRow { display: flex; gap: var(--tpl-label-tag-gap); }
+.talkIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-ar-cv-talk-icon);
+  height: var(--tpl-ar-cv-talk-icon);
+  border-radius: var(--radius-pill);
+  background: var(--color-success);
+  color: var(--v8-line-chrome);
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+.talkCol { display: flex; flex-direction: column; gap: var(--tpl-ar-cv-talk-gap); min-width: 0; }
+.talkName { color: var(--v8-line-sender); font-size: var(--tpl-ar-cv-talk-name-size); }
+.talkBubbleRow { display: flex; align-items: flex-end; gap: var(--tpl-sub-gap); }
+.talkBubble {
+  width: var(--tpl-ar-cv-talk-bubble-w);
+  margin: 0;
+  padding: var(--tpl-ar-cv-talk-bubble-pad);
+  border-radius: var(--v8-line-bubble-in-radius);
+  background: var(--v8-line-chrome);
+  color: var(--color-ink);
+  font-size: var(--tpl-ar-cv-talk-text-size);
+  line-height: var(--tpl-ar-cv-talk-text-lh);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.talkTime { color: var(--v8-line-time); font-size: var(--tpl-ar-cv-talk-time-size); white-space: nowrap; }
+
+
+/* 競合の帯の置き場：頭の「使っています」の行の下。帯の見た目は共通部品（save-conflict）。 */
+.conflictSlot {
+  margin: var(--tpl-ar-ed-band-mt) 0 var(--tpl-ar-ed-band-mb);
+}
+
+/* 期間外の選択肢と矢印が収まる幅を、プレビューと内側のカードで共有する。 */
+:global([data-page-template='create']):has(.narrowPhoneOpen) {
+  --tpl-preview-pad: var(--tpl-ar-ed-narrow-pad);
+  --tpl-preview-narrow-width: var(--tpl-cv-period-preview-width);
+  --tpl-preview-narrow-content-width: var(--tpl-cv-period-content-width);
+  --tpl-r2-rail-compact-content-width: var(--tpl-cv-period-content-width);
+}
+.narrowPhoneOpen { display: flex; flex-direction: column; align-self: stretch; }
+.narrowPhoneOpen > :global(*) { width: 100%; }
+
+/* 見え方：絵はスマホの上の題との間が 14（部品は 10）。右の列の中だけ 4 下げてそろえる。 */
+.phoneWrap { align-self: stretch; padding-top: var(--tpl-ar-cv-phone-nudge); }
+
+/* 窓の中身。 */
+.dialogBody { display: flex; flex-direction: column; gap: var(--tpl-rule-row-gap); }
+.dialogPair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tpl-rule-row-gap); }
+.dialogActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--tpl-body-gap); }
+.compareBox { margin: 0; padding: var(--tpl-ar-cv-impact-pad); border-radius: var(--tpl-ar-cv-impact-radius); color: var(--color-ink); font-size: var(--text-label); white-space: pre-wrap; }
+.compareServer { background: var(--color-surface-pearl); }
+.compareMine { background: var(--color-success-bg); }
+
+/* 共通部品を包む位置だけの口。見た目は shared が持つ。 */
+
+.fieldError, .fieldErrorNoticePlacement { margin: 0; }
+.roBand { }

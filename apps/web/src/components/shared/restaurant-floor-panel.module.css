@@ -1,0 +1,5 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.floorPanel{flex:0 0 auto;min-height:var(--tpl-rs-floor-panel-min-height);padding:17px;border:1px solid var(--color-border-soft);border-radius:var(--radius-card);background:var(--color-canvas)}
+
+}

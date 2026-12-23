@@ -1,0 +1,14 @@
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-16); }
+.title { margin: 0; font-size: var(--text-section); font-weight: var(--font-weight-ui); }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menuMap { position: relative; width: 100%; background: var(--color-canvas); border: 1px solid var(--color-hairline); border-radius: var(--radius-control); overflow: hidden; }
+.menuArea { position: absolute; display: grid; place-items: center; border: 1px solid var(--color-hairline); color: var(--color-ink-secondary); font-size: var(--text-body); box-sizing: border-box; }
+.bodyText { font-size: var(--text-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.menuPage { display: grid; gap: var(--space-12); }
+.destinations { font-size: var(--text-body); display: grid; gap: var(--space-12); list-style: none; padding: 0; margin: 0; }
+.destinations li { display: grid; gap: var(--space-4); }
+.selection { display: grid; gap: var(--space-8); min-width: 0; }
+.preview { display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
+
+.compactNav { display: none; }
+@container v8-page (width < 1100px) { .compactNav { display: block; } }

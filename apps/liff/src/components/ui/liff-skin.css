@@ -1,0 +1,265 @@
+/* 数字だけの所 (日付の数字・時刻・マイル)。板では Inter。 */
+.liff-num {
+  font-family: "Inter", "Noto Sans JP", sans-serif;
+}
+
+/*
+ * 押せる所の大きさ（リリース前点検 2026-10-07）。見た目が 44px より小さいボタン・リンクも、
+ * 指で押せる範囲は 44×44 以上にする。見た目と並び（絵との一致）は変えず、透明な ::after で
+ * 押せる範囲だけ広げる。
+ */
+.liff-hit:not(.absolute):not(.fixed):not(.sticky) {
+  position: relative;
+}
+.liff-hit::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+
+/* 一覧や画面の読み込み中は中身の形 (LoadingView の骨組み) を出し、押した操作の待ち中はボタン内に Spinner を出す。 */
+
+/* 処理中ボタンのくるくる (0.8s で1周。prefers-reduced-motion では回さない)。 */
+@keyframes liff-feel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.liff-spinner {
+  animation: liff-feel-spin 0.8s linear infinite;
+}
+
+/* ─── ★A LIFF の手応え (V8.pen 修正案 L-1・L-4)。色・書体は変えない ─── */
+/* 押す: 80ms で 0.96 に縮み色を濃く、離すとばねで戻る (160ms)。 */
+.liff-press {
+  transition:
+    transform 160ms cubic-bezier(0.34, 1.36, 0.64, 1),
+    filter 160ms cubic-bezier(0.34, 1.36, 0.64, 1);
+}
+.liff-press:active {
+  transform: scale(0.96);
+  filter: brightness(0.94);
+  transition-duration: 80ms;
+}
+/* 読み込み: 骨の上を左から右へ流れる光 (1.2s)。 */
+@keyframes liff-feel-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.liff-shimmer-bone {
+  position: relative;
+  overflow: hidden;
+}
+.liff-shimmer-bone::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgb(255 255 255 / 0.65) 50%,
+    transparent 80%
+  );
+  animation: liff-feel-shimmer 1.2s linear infinite;
+}
+/* 次へ・戻る: ページを移らず中身だけ右から 24px＋薄く (240ms)。 */
+@keyframes liff-feel-step {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.liff-step {
+  animation: liff-feel-step 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* 動きを減らす設定では薄く入れ替えるだけ。 */
+@keyframes liff-feel-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .liff-press {
+    transition: none;
+  }
+  .liff-press:active {
+    transform: none;
+    filter: none;
+  }
+  .liff-shimmer-bone::after {
+    animation: none;
+  }
+  .liff-spinner {
+    animation: none;
+  }
+  .liff-step {
+    animation: liff-feel-fade 120ms ease-out;
+  }
+}
+
+/* ─── M2 LIFF の見た目の型 (V8.pen 修正案 L-2・L-3。値は色見本どおり) ───
+ * 5つの型は包み (LiffLookScope) の div の data-liff-theme で切り替える。
+ * 型を選んでいない店と ⑤ LINE らしいは専用の上書きを持たない
+ * (⑤＝今の見た目そのまま。主 #03873a・契約テストもそのまま)。
+ * 地は --color-canvas に、面は --color-ground に重ねる。
+ * ④夜は深い紺 (黒は使わない)。②モダンの主は真っ黒を避けた #2b2d31。
+ * 上の字は見本＋司令塔の直しどおりで、4つとも白字 4.5 以上を実測済み
+ * (①12.11・②13.79・③4.95・④7.59)。店が自由に決める色だけ、
+ * 見やすさの計算で濃字に替える。
+ * 知らせ (注意書きの箱 --color-liff-note) はどの型でも白地のまま
+ * (オーナー)。動き (L-1・L-4) はどの型でも共通。 */
+
+/* 見出しの書体。型・店の設定で --liff-font-heading を渡す。 */
+[data-liff-theme] h1,
+[data-liff-theme] h2 {
+  font-family: var(--liff-font-heading, inherit);
+}
+/* ②モダンの見出しは太く (800)。 */
+[data-liff-theme="modern"] h1,
+[data-liff-theme="modern"] h2 {
+  font-weight: 800;
+}
+/* 日付・時刻の数字。型ごとに見た目の書体と太さ (⑤は今のまま)。 */
+[data-liff-theme="natural"] .liff-num,
+[data-liff-theme="night"] .liff-num {
+  font-family: "Inter", "Noto Sans JP", sans-serif;
+  font-weight: 300;
+}
+[data-liff-theme="modern"] .liff-num {
+  font-family: "Inter", "Noto Sans JP", sans-serif;
+  font-weight: 500;
+}
+[data-liff-theme="gentle"] .liff-num {
+  font-family: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", sans-serif;
+  font-weight: 500;
+}
+
+/* ①ナチュラル。 */
+[data-liff-theme="natural"] {
+  --color-canvas: #fbfaf7;
+  --color-ground: #ffffff;
+  --color-hairline: #e9e4dc;
+  --color-liff-line: #e9e4dc;
+  --color-liff-line-strong: #e9e4dc;
+  --color-liff-divider: #e9e4dc;
+  --color-ink-secondary: #76716a;
+  --color-ink-faint: #76716a;
+  --color-liff-sub: #76716a;
+  --color-liff-idle: #76716a;
+  --color-liff-off-ink: #76716a;
+  --color-ink: #1a1a1a;
+  --color-liff-primary: #123d2f;
+  --color-liff-soft: #e7ecea;
+  --liff-on-primary: #ffffff;
+  --color-liff-dot-few: #c9a96a;
+  --color-liff-full: #c4beb4;
+  --liff-font-heading: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --liff-radius: 23px;
+  --liff-radius-lg: 23px;
+}
+
+/* ②モダン。 */
+[data-liff-theme="modern"] {
+  --color-canvas: #ffffff;
+  --color-ground: #f5f5f5;
+  --color-hairline: #e8e8e8;
+  --color-liff-line: #e8e8e8;
+  --color-liff-line-strong: #e8e8e8;
+  --color-liff-divider: #e8e8e8;
+  --color-ink-secondary: #6e6e73;
+  --color-ink-faint: #6e6e73;
+  --color-liff-sub: #6e6e73;
+  --color-liff-idle: #6e6e73;
+  --color-liff-off-ink: #6e6e73;
+  --color-ink: #111111;
+  --color-liff-primary: #2b2d31;
+  --color-liff-soft: #f5f5f5;
+  --liff-on-primary: #ffffff;
+  --color-liff-dot-few: #ff9f0a;
+  --color-liff-full: #c7c7cc;
+  --liff-radius: 10px;
+  --liff-radius-lg: 10px;
+}
+
+/* ③やさしい。主は見やすさ 4.5 のため濃くした #b5532f (白字 4.95)。 */
+[data-liff-theme="gentle"] {
+  --color-canvas: #fff8f3;
+  --color-ground: #ffffff;
+  --color-hairline: #f1e2d6;
+  --color-liff-line: #f1e2d6;
+  --color-liff-line-strong: #f1e2d6;
+  --color-liff-divider: #f1e2d6;
+  --color-ink-secondary: #8a7468;
+  --color-ink-faint: #8a7468;
+  --color-liff-sub: #8a7468;
+  --color-liff-idle: #8a7468;
+  --color-liff-off-ink: #8a7468;
+  --color-ink: #3b2a22;
+  --color-liff-primary: #b5532f;
+  --color-liff-soft: #f8eeea;
+  --liff-on-primary: #ffffff;
+  --color-liff-dot-few: #e8b04a;
+  --color-liff-full: #d6c6bb;
+  --liff-font-heading: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", sans-serif;
+  --liff-radius: 21px;
+  --liff-radius-lg: 21px;
+}
+
+/* ④夜 (深い紺。黒は使わない。主は金で字は紺)。 */
+[data-liff-theme="night"] {
+  --color-canvas: #0f1c33;
+  --color-ground: #172a47;
+  --color-liff-chip: #172a47;
+  --color-liff-off-bg: #172a47;
+  --color-liff-soft: #172a47;
+  --color-skeleton: #172a47;
+  --color-hairline: #27406a;
+  --color-liff-line: #27406a;
+  --color-liff-line-strong: #27406a;
+  --color-liff-divider: #27406a;
+  --color-ink: #f2f5fa;
+  --color-ink-secondary: #a9b8d0;
+  --color-ink-faint: #a9b8d0;
+  --color-liff-sub: #a9b8d0;
+  --color-liff-idle: #a9b8d0;
+  --color-liff-off-ink: #a9b8d0;
+  --color-liff-primary: #c9a96a;
+  --liff-on-primary: #0f1c33;
+  --color-liff-dot-few: #e0c48a;
+  --color-liff-full: #4a5f82;
+  --color-liff-wait-ink: #c9a96a;
+  --liff-font-heading: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --liff-radius: 23px;
+  --liff-radius-lg: 23px;
+}
+
+
+/* ：フォーム以外の申込欄も16の輪・点・チェック。 */
+:root input:is([type='radio'], [type='checkbox']) { appearance: none; flex-shrink: 0; width: var(--choice-size); height: var(--choice-size); margin: 0; border: var(--choice-ring) solid var(--color-choice-border); background-color: var(--color-canvas); vertical-align: middle; }
+:root input[type='radio'] { border-radius: 50%; }
+:root input[type='radio']:checked { border-color: var(--color-selection-border); background: radial-gradient(circle, var(--color-selection-border) calc(var(--choice-dot) / 2), var(--color-canvas) calc(var(--choice-dot) / 2)); }
+:root input[type='checkbox'] { border-radius: 3px; }
+:root input[type='checkbox']:checked { border-color: var(--color-selection-border); background: var(--color-selection-border) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='white' stroke-width='2' d='m3 8 3 3 7-7'/%3E%3C/svg%3E") center/contain no-repeat; }
+:root input:is([type='radio'], [type='checkbox']):focus-visible { outline: 2px solid var(--color-status-info); outline-offset: 2px; }
+
+[data-liff-theme="line"].restaurant-fusion { --color-liff-primary: var(--color-accent-deep); --color-liff-soft: #e8f5ec; --color-liff-sub: #4a5565; --color-liff-chip: #fafafc; }
+
+/* 横に流せる日にちの帯。6日と半分を見せて、続きがあることが分かるようにする。止まる所は日の頭。 */
+.liff-day-band { position: relative; display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.liff-day-band::-webkit-scrollbar { display: none; }
+.liff-day-band > * { flex: 0 0 calc((100% - 36px) / 6.5); scroll-snap-align: start; }

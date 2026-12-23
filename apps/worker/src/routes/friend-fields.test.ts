@@ -1,14 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
 const mocks = {
   getFriendFields: vi.fn(),
+  getVersionedAccountSetting: vi.fn(async()=>null),
   getFriendFieldsForScope: vi.fn(),
   getFriendFieldById: vi.fn(),
   getFriendFieldByIdForScope: vi.fn(),
   createFriendField: vi.fn(),
   createFriendFieldForScope: vi.fn(),
+  createFriendFieldIdempotent: vi.fn(),
+  FriendFieldCreateError: class FriendFieldCreateError extends Error {
+    constructor(public readonly code: string, message: string) {
+      super(message);
+    }
+  },
   updateFriendField: vi.fn(),
   reorderFriendFields: vi.fn(),
   deleteFriendField: vi.fn(),
@@ -30,6 +37,8 @@ const mocks = {
   getFriendById: vi.fn(),
   setFriendFieldValue: vi.fn(),
   setFriendFieldValuesBulk: vi.fn(),
+  // 単票 PUT は1件ずつ書かず、1人の複数項目を1回の batch で書く。
+  setFriendFieldValuesForFriend: vi.fn(),
   jstNow: () => '2026-09-14T00:00:00.000+09:00',
   recordLoginAudit: vi.fn(),
   validateFriendFieldValue: vi.fn(),
@@ -43,6 +52,7 @@ const mocks = {
     'number',
     'date',
     'datetime',
+    'time',
     'select',
     'multi_select',
     'checkbox',
@@ -93,15 +103,23 @@ function req(
   path: string,
   method: string,
   body?: unknown,
+  headers: Record<string, string> = {},
 ) {
   return app.fetch(
     new Request(`https://example.com${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
     env,
   );
+}
+
+/** 項目作成の口を叩く。で要求キーが必須になったため、鍵を付けて送る。 */
+function createReq(app: ReturnType<typeof makeApp>, body: unknown, key = 'field-key-1') {
+  return req(app, '/api/friend-fields?lineAccountId=account-1', 'POST', body, {
+    'Idempotency-Key': key,
+  });
 }
 
 const FIELD = {
@@ -130,11 +148,15 @@ beforeEach(() => {
   accountMocks.canAccessAllLineAccounts.mockResolvedValue(true);
   mocks.getFriendById.mockResolvedValue({ id: 'f-1', line_account_id: 'account-1' });
   mocks.getFriendFields.mockResolvedValue([FIELD]);
-  mocks.getFriendFieldsForScope.mockResolvedValue([{ ...FIELD, line_account_id: 'account-1', tenant_id: 'tenant-1', is_inherited: 0 }]);
+  mocks.getFriendFieldsForScope.mockImplementation(async()=>[...await mocks.getFriendFields(),...await mocks.getFriendFieldsWithValues()]);
   mocks.getFriendFieldById.mockResolvedValue(FIELD);
   mocks.getFriendFieldByIdForScope.mockResolvedValue({ ...FIELD, line_account_id: 'account-1', tenant_id: 'tenant-1', is_inherited: 0 });
   mocks.createFriendField.mockResolvedValue(FIELD);
   mocks.createFriendFieldForScope.mockResolvedValue({ ...FIELD, line_account_id: 'account-1', tenant_id: 'tenant-1', is_inherited: 0 });
+  mocks.createFriendFieldIdempotent.mockResolvedValue({
+    field: { ...FIELD, line_account_id: 'account-1', tenant_id: 'tenant-1', is_inherited: 0 },
+    replayed: false,
+  });
   mocks.updateFriendField.mockResolvedValue(FIELD);
   mocks.reorderFriendFields.mockResolvedValue(undefined);
   mocks.countFriendFieldValues.mockResolvedValue(0);
@@ -158,26 +180,110 @@ beforeEach(() => {
 
 describe('項目の作成', () => {
   it('差し込み名の形が正しければ作れる', async () => {
-    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+    const res = await createReq(makeApp(), {
       name: 'ペットの名前',
       fieldKey: 'pet_name',
       type: 'text',
     });
     expect(res.status).toBe(201);
+    expect(mocks.createFriendFieldIdempotent).toHaveBeenCalledWith(
+      env.DB,
+      expect.anything(),
+      expect.objectContaining({ name: 'ペットの名前', fieldKey: 'pet_name' }),
+      'field-key-1',
+    );
+  });
+
+  it('R515: 要求キーなしの作成は実行しない', async () => {
+    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+      name: 'ペットの名前',
+      fieldKey: 'pet_name',
+      type: 'text',
+    });
+    expect(res.status).toBe(400);
+    expect(mocks.createFriendFieldIdempotent).not.toHaveBeenCalled();
+  });
+
+  it('R515: 同じ要求キーの再送は保存済みを200で返す', async () => {
+    mocks.createFriendFieldIdempotent.mockResolvedValue({
+      field: { ...FIELD, line_account_id: 'account-1', tenant_id: 'tenant-1', is_inherited: 0 },
+      replayed: true,
+    });
+    const res = await createReq(makeApp(), { name: 'ペットの名前', fieldKey: 'pet_name', type: 'text' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { id: 'ff-1' } });
+  });
+
+  it('R515: 同じ要求キーに異なる内容は409で止める', async () => {
+    mocks.createFriendFieldIdempotent.mockRejectedValue(
+      new mocks.FriendFieldCreateError('idempotency_conflict', '同じ要求キーに異なる内容が指定されました'),
+    );
+    const res = await createReq(makeApp(), { name: '別の名前', fieldKey: 'other_key', type: 'text' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'idempotency_conflict' });
+  });
+
+  describe('差し込みの名前を送らないときは自動で付ける', () => {
+    function fakeDb(taken: string[], previousKey: string | null = null) {
+      return {
+        prepare: (sql: string) => ({
+          bind: (...args: unknown[]) => ({
+            first: async () => {
+              if (sql.includes('friend_field_create_requests')) return previousKey ? { field_key: previousKey } : null;
+              return taken.includes(String(args[0])) ? { hit: 1 } : null;
+            },
+          }),
+        }),
+      } as unknown as D1Database;
+    }
+    function createWith(db: D1Database, body: unknown, key = 'auto-1') {
+      return makeApp().fetch(new Request('https://example.com/api/friend-fields?lineAccountId=account-1', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(body),
+      }), { DB: db });
+    }
+    const sentKey = () => (mocks.createFriendFieldIdempotent.mock.calls.at(-1)?.[2] as { fieldKey: string }).fieldKey;
+
+    it('日本語だけなら f_ ＋英数字6文字', async () => {
+      const res = await createWith(fakeDb([]), { name: 'ペットの名前', type: 'text' });
+      expect(res.status).toBe(201);
+      expect(sentKey()).toMatch(/^f_[a-z0-9]{6}$/);
+    });
+
+    it('英字に直せるならその英字、使われていれば _2', async () => {
+      await createWith(fakeDb([]), { name: 'Pet Name', fieldKey: '', type: 'text' });
+      expect(sentKey()).toBe('pet_name');
+      await createWith(fakeDb(['pet_name']), { name: 'Pet Name', type: 'text' }, 'auto-2');
+      expect(sentKey()).toBe('pet_name_2');
+    });
+
+    it('使えない英字（予約語）は避ける', async () => {
+      await createWith(fakeDb([]), { name: 'name', type: 'text' });
+      expect(sentKey()).toBe('name_2');
+    });
+
+    it('同じ要求キーの再送は前に付けた名前を使う', async () => {
+      await createWith(fakeDb([], 'f_abc123'), { name: 'ペットの名前', type: 'text' });
+      expect(sentKey()).toBe('f_abc123');
+    });
+
+    it('送られた差し込みの名前をそのまま使う', async () => {
+      await createWith(fakeDb(['pet_name']), { name: 'ペットの名前', fieldKey: 'pet_name', type: 'text' });
+      expect(sentKey()).toBe('pet_name');
+    });
   });
 
   it('差し込み名の形が違えば422', async () => {
-    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+    const res = await createReq(makeApp(), {
       name: 'x',
       fieldKey: 'ペット',
       type: 'text',
     });
     expect(res.status).toBe(422);
-    expect(mocks.createFriendFieldForScope).not.toHaveBeenCalled();
+    expect(mocks.createFriendFieldIdempotent).not.toHaveBeenCalled();
   });
 
   it('知らない種類は422', async () => {
-    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+    const res = await createReq(makeApp(), {
       name: 'x',
       fieldKey: 'x',
       type: 'rating',
@@ -186,7 +292,7 @@ describe('項目の作成', () => {
   });
 
   it('選択肢は文字列の配列だけ', async () => {
-    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+    const res = await createReq(makeApp(), {
       name: 'x',
       fieldKey: 'x',
       type: 'select',
@@ -196,8 +302,8 @@ describe('項目の作成', () => {
   });
 
   it('差し込み名が重複したら409', async () => {
-    mocks.createFriendFieldForScope.mockRejectedValue(new Error('UNIQUE constraint failed'));
-    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+    mocks.createFriendFieldIdempotent.mockRejectedValue(new Error('UNIQUE constraint failed'));
+    const res = await createReq(makeApp(), {
       name: 'x',
       fieldKey: 'dup',
       type: 'text',
@@ -205,23 +311,24 @@ describe('項目の作成', () => {
     expect(res.status).toBe(409);
   });
 
-  it.each(['datetime', 'image', 'pdf'])('V6の%s項目を作れる', async (type) => {
-    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+  it.each(['datetime', 'time', 'image', 'pdf'])('%s項目を作れる', async (type) => {
+    const res = await createReq(makeApp(), {
       name: type,
       fieldKey: `field_${type}`,
       type,
     });
     expect(res.status).toBe(201);
-    expect(mocks.createFriendFieldForScope).toHaveBeenCalledWith(
+    expect(mocks.createFriendFieldIdempotent).toHaveBeenCalledWith(
       env.DB,
       expect.anything(),
       expect.objectContaining({ type }),
+      expect.anything(),
     );
   });
 
 describe('R181 既定値は個別値と同じ物差しで検証する', () => {
   async function createDefault(type: string, defaultValue: unknown) {
-    return req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+    return createReq(makeApp(), {
       name: '検査項目', fieldKey: `check_${type}`, type, defaultValue,
     });
   }
@@ -229,7 +336,7 @@ describe('R181 既定値は個別値と同じ物差しで検証する', () => {
   it('存在しない日付の既定値は422', async () => {
     const res = await createDefault('date', '2026-02-31');
     expect(res.status).toBe(422);
-    expect(mocks.createFriendFieldForScope).not.toHaveBeenCalled();
+    expect(mocks.createFriendFieldIdempotent).not.toHaveBeenCalled();
   });
 
   it('うるう日の既定値は作れる', async () => {
@@ -240,17 +347,17 @@ describe('R181 既定値は個別値と同じ物差しで検証する', () => {
   it('存在しない日時の既定値は422', async () => {
     const res = await createDefault('datetime', '2026-02-31T10:00:00+09:00');
     expect(res.status).toBe(422);
-    expect(mocks.createFriendFieldForScope).not.toHaveBeenCalled();
+    expect(mocks.createFriendFieldIdempotent).not.toHaveBeenCalled();
   });
 
   it('数字のない電話番号の既定値は422', async () => {
     const res = await createDefault('tel', '--------');
     expect(res.status).toBe(422);
-    expect(mocks.createFriendFieldForScope).not.toHaveBeenCalled();
+    expect(mocks.createFriendFieldIdempotent).not.toHaveBeenCalled();
   });
 
   it('正しい電話番号の既定値は作れる', async () => {
-    const res = await createDefault('tel', '090-1234-5678');
+    const res = await createDefault('tel', '090-0000-5678');
     expect(res.status).toBe(201);
   });
 
@@ -268,11 +375,11 @@ describe('R181 既定値は個別値と同じ物差しで検証する', () => {
 });
 
   it('選択肢を不変ID付きで保存する', async () => {
-    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+    const res = await createReq(makeApp(), {
       name: '都道府県', fieldKey: 'prefecture', type: 'select', options: ['東京', '大阪'], defaultValue: '東京',
     });
     expect(res.status).toBe(201);
-    const input = mocks.createFriendFieldForScope.mock.calls.at(-1)?.[2] as { optionsJson: string; defaultValue: string };
+    const input = mocks.createFriendFieldIdempotent.mock.calls.at(-1)?.[2] as { optionsJson: string; defaultValue: string };
     const options = JSON.parse(input.optionsJson) as Array<{ id: string; label: string }>;
     expect(options.map((item) => item.label)).toEqual(['東京', '大阪']);
     expect(options.every((item) => item.id.length > 0)).toBe(true);
@@ -280,11 +387,11 @@ describe('R181 既定値は個別値と同じ物差しで検証する', () => {
   });
 
   it('画像・PDFの既定値と本文差し込みを拒否する', async () => {
-    const res = await req(makeApp(), '/api/friend-fields?lineAccountId=account-1', 'POST', {
+    const res = await createReq(makeApp(), {
       name: '本人確認', fieldKey: 'identity_file', type: 'pdf', defaultValue: 'media-1', allowTextInsertion: true,
     });
     expect(res.status).toBe(422);
-    expect(mocks.createFriendFieldForScope).not.toHaveBeenCalled();
+    expect(mocks.createFriendFieldIdempotent).not.toHaveBeenCalled();
   });
 
   it('staffは定義を作れない', async () => {
@@ -356,6 +463,22 @@ describe('項目の更新', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'VERSION_CONFLICT' });
   });
+
+  it('R517: 版の衝突では最新の内容を付けて返す', async () => {
+    mocks.updateFriendField.mockResolvedValue(null);
+    mocks.getFriendFieldByIdForScope.mockResolvedValue({
+      ...FIELD, id: 'ff-1', name: 'Bの名前', version: 2,
+      line_account_id: 'account-1', tenant_id: 'tenant-1', is_inherited: 0,
+    });
+    const res = await req(makeApp(), '/api/friend-fields/ff-1?lineAccountId=account-1', 'PATCH', {
+      version: 1, name: 'Aの名前',
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: 'VERSION_CONFLICT',
+      data: { latest: { id: 'ff-1', name: 'Bの名前', version: 2 } },
+    });
+  });
 });
 
 describe('項目の削除', () => {
@@ -384,7 +507,7 @@ describe('項目の削除', () => {
 describe('項目移行の事前確認', () => {
   it('選択中アカウントの値だけを種類に合わせて数える', async () => {
     mocks.getFriendFieldValuesForMigration.mockResolvedValue([
-      { friend_id: 'friend-1', value: '090-1234-5678' },
+      { friend_id: 'friend-1', value: '090-0000-5678' },
       { friend_id: 'friend-2', value: '電話なし' },
       { friend_id: 'friend-3', value: '' },
     ]);
@@ -443,7 +566,7 @@ describe('項目移行の事前確認', () => {
     const target = { ...FIELD, id: 'ff-2', field_key: 'pet_name_new', type: 'tel', version: 2 };
     mocks.getFriendFieldByIdForScope.mockImplementation(async (_db: unknown, id: string) =>
       id === 'ff-2' ? target : { ...FIELD, line_account_id: 'account-1', tenant_id: 'tenant-1', is_inherited: 0 });
-    mocks.getFriendFieldValuesForMigration.mockResolvedValue([{ friend_id: 'friend-1', value: '090-1234-5678' }]);
+    mocks.getFriendFieldValuesForMigration.mockResolvedValue([{ friend_id: 'friend-1', value: '090-0000-5678' }]);
     mocks.getFriendFieldUsageForScope.mockResolvedValue([
       { kind: 'form', id: 'form-1', name: '申込フォーム', fieldId: 'ff-1', switchable: true },
     ]);
@@ -560,7 +683,7 @@ describe('個人情報の項目', () => {
     expect(body.data.items).toHaveLength(1);
     expect(mocks.recordLoginAudit).toHaveBeenCalledWith(
       env.DB,
-      expect.objectContaining({ action: 'view_personal', adminUserId: 'u-1' }),
+      expect.objectContaining({ action: 'view_personal', adminUserId: 'u-1', lineAccountId: 'account-1' }),
     );
   });
 
@@ -587,6 +710,7 @@ describe('友だちのLINEアカウント境界', () => {
     expect(res.status).toBe(404);
     expect(mocks.getFriendFieldsWithValues).not.toHaveBeenCalled();
     expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
+    expect(mocks.setFriendFieldValuesForFriend).not.toHaveBeenCalled();
   });
 });
 
@@ -664,7 +788,7 @@ describe('一括変更', () => {
       value: 'ポチ',
     });
     expect(res.status).toBe(200);
-    // N-046(#812): 書き込みは1回のbatchにまとめる。
+    // 書き込みは1回のbatchにまとめる。
     expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
     expect(mocks.setFriendFieldValuesBulk).toHaveBeenCalledTimes(1);
     expect(mocks.setFriendFieldValuesBulk).toHaveBeenCalledWith(expect.anything(), {
@@ -853,7 +977,7 @@ const DATE_FIELD = {
   type: 'date',
 };
 
-describe('値の型検証（N-042 単票）', () => {
+describe('友だち情報の個別更新は値の型を検証して保存する', () => {
   it('数値項目に文字列は422で何も保存しない', async () => {
     mocks.getFriendFields.mockResolvedValue([NUMBER_FIELD]);
     const res = await req(makeApp(), '/api/friends/f-1/fields', 'PUT', {
@@ -884,20 +1008,17 @@ describe('値の型検証（N-042 単票）', () => {
       values: { 'ff-num': '1,000', 'ff-sel': '柴犬' },
     });
     expect(res.status).toBe(200);
-    expect(mocks.setFriendFieldValue).toHaveBeenCalledTimes(2);
-    expect(mocks.setFriendFieldValue).toHaveBeenCalledWith(expect.anything(), {
+    // 1件ずつ書かず、正規化ずみを1回の batch にまとめる。
+    expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenCalledTimes(1);
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenCalledWith(expect.anything(), {
       friendId: 'f-1',
-      fieldId: 'ff-num',
-      value: '1000',
+      entries: [
+        { fieldId: 'ff-num', value: '1000' },
+        { fieldId: 'ff-sel', value: 'opt-1' },
+      ],
       updatedBy: 'u-1',
-      field: expect.objectContaining({ type: 'number' }),
-    });
-    expect(mocks.setFriendFieldValue).toHaveBeenCalledWith(expect.anything(), {
-      friendId: 'f-1',
-      fieldId: 'ff-sel',
-      value: 'opt-1',
-      updatedBy: 'u-1',
-      field: expect.objectContaining({ type: 'select' }),
+      now: '2026-09-14T00:00:00.000+09:00',
     });
   });
 
@@ -939,13 +1060,13 @@ describe('値の型検証（N-042 単票）', () => {
     const second = await req(makeApp(), '/api/friends/f-1/fields', 'PUT', body);
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
-    expect(mocks.setFriendFieldValue).toHaveBeenCalledTimes(2);
-    expect(mocks.setFriendFieldValue).toHaveBeenLastCalledWith(expect.anything(), {
+    expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenCalledTimes(2);
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenLastCalledWith(expect.anything(), {
       friendId: 'f-1',
-      fieldId: 'ff-num',
-      value: '1000',
+      entries: [{ fieldId: 'ff-num', value: '1000' }],
       updatedBy: 'u-1',
-      field: expect.objectContaining({ type: 'number' }),
+      now: '2026-09-14T00:00:00.000+09:00',
     });
   });
 
@@ -955,17 +1076,17 @@ describe('値の型検証（N-042 単票）', () => {
       values: { 'ff-1': '' },
     });
     expect(res.status).toBe(200);
-    expect(mocks.setFriendFieldValue).toHaveBeenCalledWith(expect.anything(), {
+    expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenCalledWith(expect.anything(), {
       friendId: 'f-1',
-      fieldId: 'ff-1',
-      value: null,
+      entries: [{ fieldId: 'ff-1', value: null }],
       updatedBy: 'u-1',
-      field: expect.objectContaining({ type: 'text' }),
+      now: '2026-09-14T00:00:00.000+09:00',
     });
   });
 });
 
-describe('値の型検証（N-042 一括）', () => {
+describe('友だち情報の一括更新は値の型と所属を検証する', () => {
   const bulk = (fieldId: string, value: unknown) => ({
     lineAccountId: 'account-1',
     friendIds: ['f-1', 'f-2'],
@@ -987,7 +1108,7 @@ describe('値の型検証（N-042 一括）', () => {
     mocks.getFriendFieldByIdForScope.mockResolvedValue({ ...NUMBER_FIELD, line_account_id: 'account-1', tenant_id: 'tenant-1', is_inherited: 0 });
     const res = await req(makeApp(), '/api/friend-fields/bulk', 'POST', bulk('ff-num', '1,000'));
     expect(res.status).toBe(200);
-    // N-046(#812): 正規化ずみを1回のbatchにまとめる。
+    // 正規化ずみを1回のbatchにまとめる。
     expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
     expect(mocks.setFriendFieldValuesBulk).toHaveBeenCalledTimes(1);
     expect(mocks.setFriendFieldValuesBulk).toHaveBeenCalledWith(expect.anything(), {
@@ -1025,7 +1146,7 @@ describe('値の型検証（N-042 一括）', () => {
   });
 });
 
-describe('個人情報の個別権限（N-045）', () => {
+describe('個人情報の閲覧と更新はそれぞれの権限を確認する', () => {
   const personal = { ...FIELD, id: 'ff-2', name: '電話番号', field_key: 'phone', is_personal: 1, value: '090' };
 
   it('view キーを持つ staff は個人情報を読め、見たことが記録される', async () => {
@@ -1040,7 +1161,7 @@ describe('個人情報の個別権限（N-045）', () => {
     expect(body.data.hiddenPersonalCount).toBe(0);
     expect(mocks.recordLoginAudit).toHaveBeenCalledWith(
       env.DB,
-      expect.objectContaining({ action: 'view_personal', adminUserId: 'u-1' }),
+      expect.objectContaining({ action: 'view_personal', adminUserId: 'u-1', lineAccountId: 'account-1' }),
     );
   });
 
@@ -1075,6 +1196,7 @@ describe('個人情報の個別権限（N-045）', () => {
     });
     expect(res.status).toBe(403);
     expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
+    expect(mocks.setFriendFieldValuesForFriend).not.toHaveBeenCalled();
   });
 
   it('view キーだけでは保存できない', async () => {
@@ -1085,6 +1207,7 @@ describe('個人情報の個別権限（N-045）', () => {
     );
     expect(res.status).toBe(403);
     expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
+    expect(mocks.setFriendFieldValuesForFriend).not.toHaveBeenCalled();
   });
 
   it('edit キーを持つ staff は個人情報の項目を保存できる', async () => {
@@ -1095,10 +1218,10 @@ describe('個人情報の個別権限（N-045）', () => {
       { values: { 'ff-2': '080-0000-0000' } },
     );
     expect(res.status).toBe(200);
-    expect(mocks.setFriendFieldValue).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+    expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       friendId: 'f-1',
-      fieldId: 'ff-2',
-      value: '080-0000-0000',
+      entries: [{ fieldId: 'ff-2', value: '080-0000-0000' }],
     }));
   });
 
@@ -1113,8 +1236,12 @@ describe('個人情報の個別権限（N-045）', () => {
     const body = (await res.json()) as { data: { updated: number }; warnings: string[] };
     expect(body.data.updated).toBe(1);
     expect(body.warnings[0]).toContain('ペットの名前');
-    expect(mocks.setFriendFieldValue).toHaveBeenCalledTimes(1);
-    expect(mocks.setFriendFieldValue).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ fieldId: 'ff-2' }));
+    expect(mocks.setFriendFieldValue).not.toHaveBeenCalled();
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenCalledTimes(1);
+    expect(mocks.setFriendFieldValuesForFriend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      friendId: 'f-1',
+      entries: [{ fieldId: 'ff-2', value: '080-0000-0000' }],
+    }));
   });
 
   it('一括変更: edit キーを持つ staff は個人情報の項目だけ実行できる', async () => {
@@ -1148,7 +1275,7 @@ describe('個人情報の個別権限（N-045）', () => {
   });
 });
 
-describe('項目の並び替え（#1014 ATTR-02/03/04）', () => {
+describe('友だち情報の並び替えはアカウントと権限を確認して保存する', () => {
   it('並び替えは1回の呼び出しでまとめて保存される', async () => {
     const res = await req(makeApp(), '/api/friend-fields/reorder?lineAccountId=account-1', 'PATCH', { ids: ['ff-2', 'ff-1'] });
     expect(res.status).toBe(200);

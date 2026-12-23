@@ -1,11 +1,12 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 /*
- * 見出し・ラベル横の「？」（共通ルール 2-1b・★V7 `LYs5d`「？ 補足の印」）。
+ * 見出し・ラベル横の「？」（共通ルール 2-1b・★管理画面 `LYs5d`「？ 補足の印」）。
  *
  * 印は 18px の正円（枠 1px `ink-faint`・地 `canvas`）の
  * 中に「?」11px 太字 `ink-secondary`。角丸の正方形・楕円・枠なしは使わない。
  * 押せる範囲は 28px（指では 44px）。吹き出しは最大幅 300px。
- * 色は `var()` だけを使う。
+ * 色は `var` だけを使う。
  */
 
 .wrap {
@@ -30,24 +31,15 @@
   align-items: center; /* alignItems: center */
   justify-content: center; /* justifyContent: center */
   flex: none; /* 押し潰されて楕円・縦長にならない */
-  width: 18px;
-  height: 18px;
-  min-width: 18px;
   min-height: 0; /* globals の 32px を上書き。題の行を伸ばさない */
-  max-width: 18px;
-  max-height: 18px;
-  aspect-ratio: 1 / 1; /* 縦横は必ず同じ */
-  padding: 0;
-  border: 1px solid var(--color-ink-faint); /* border: $ink-faint */
-  border-radius: 50%; /* ★V7 `LYs5d` 18px 正円 */
-  background: var(--color-canvas); /* fill: $canvas */
+  aspect-ratio: 1 / 1; /* 縦横は必ず同じ */ /* border: $ink-faint */
+  border-radius: var(--radius-pill); /* ★管理画面 `LYs5d` 18px 正円 */ /* fill: $canvas */
   color: var(--color-ink-secondary); /* color: $ink-secondary */
   cursor: pointer;
 }
 
 /* 当たりだけを広げる。absolute のため行の高さ・幅に影響しない。 */
 .button::before {
-  content: "";
   position: absolute;
   inset: -5px; /* 18 + 10 = 28px の当たり */
 }
@@ -61,14 +53,10 @@
 
 .button:focus-visible {
   outline: 2px solid var(--color-status-info); /* keyboard focus */
-  outline-offset: 1px;
 }
 
-/* 箱の中の「?」。★V7 `LYs5d`：11px 太字 `ink-secondary`。 */
-.mark {
-  font-size: var(--text-micro); /* fontSize: 11 */
-  font-weight: 700;
-  line-height: 1;
+/* 箱の中の「?」。★管理画面 `LYs5d`：11px 太字 `ink-secondary`。 */
+.mark { /* fontSize: 12 */
 }
 
 .tip {
@@ -77,15 +65,7 @@
   left: 0;
   z-index: 10;
   width: max-content;
-  max-width: 300px; /* maxWidth: 300 */
-  padding: 8px 10px; /* padding: [8, 10] */
-  border: 1px solid var(--color-hairline); /* border: $hairline */
-  border-radius: var(--radius-control); /* cornerRadius: $radius-control */
-  background: var(--color-canvas); /* fill: $canvas */
-  box-shadow: var(--shadow-card);
-  color: var(--color-ink-secondary); /* color: $ink-secondary */
-  font-size: var(--text-caption); /* fontSize: $size-caption */
-  line-height: 1.6;
+  max-width: 300px; /* maxWidth: 300 */ /* padding: [8, 10] */ /* border: $hairline */ /* cornerRadius: $radius-control */ /* fill: $canvas */ /* color: $ink-secondary */ /* fontSize: $size-caption */
   white-space: normal;
 }
 
@@ -93,7 +73,6 @@
 .tip a {
   display: inline-block;
   margin-left: 8px;
-  color: var(--color-action);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -102,4 +81,192 @@
   outline: 2px solid var(--color-status-info);
   outline-offset: 1px;
 }
+
+/*
+ * ★V8 `f6zwfs`：ふきだしは黒（ink）の地に白い字。印の18px正円は変えない。
+ */
+:root .tip {
+  border-color: transparent;
+  background: var(--color-ink);
+  box-shadow: var(--shadow-float);
+  color: var(--color-canvas);
+}
+
+:root .tip a {
+  color: var(--color-canvas);
+}
+
+/*
+ * ★V8 `KjC1z`：印は 16px の正円（枠 1.2px）・「?」10px/600。
+ * 互換経路は 18px・11px/500・枠 1px のまま。
+ *
+ * ★V8 G3 はみ出し直し（parity 1004-0513：？印 181 件）。
+ * 28px の当たりを位置を持たない ::before で広げていたが、見えない
+ * はみ出しが表のセルの外側判定に載る（#1367 のチェックと同じ構図：
+ * 枠16＞中21）。V8 では正円を中の「?」の箱（.mark）が持ち、札自体を
+ * 透明な 28px の当たりにする（外側の配置は戻し余白で 16 に保つ）。
+ * 見た目の円・28px の当たり・読み上げは変わらない。互換経路は今までどおり。
+ */
+:root .button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  max-width: 28px;
+  max-height: 28px;
+  margin: -6px; /* 外側の配置は 16 のまま */
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* V8 の当たりは札自体。透明の ::before は出さない（指の 44px も同じ）。 */
+:root .button::before {
+  content: none;
+}
+
+:root .mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1.2px solid var(--color-ink-faint);
+  border-radius: var(--radius-pill);
+  background: var(--color-canvas);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* 札は透明なので、キーボードの輪は中の円に寄せる。 */
+:root .button:focus-visible {
+  outline-offset: -5px;
+}
+
+/*
+ * ★V8 仕上げ（M10-2）：「?」の乗せた・押した・中身の開く動き。
+ * 印に乗せたときは地を少し沈め、押したときはほんの少し縮む。
+ * 中身は少し下からふっと出る（小さいふきだしなので 120ms）。
+ * （G3：沈みの地は円（.mark）側へ。札は透明の当たりのまま。）
+ */
+:root .button {
+  transition: scale var(--motion-fast) var(--motion-ease-out);
+}
+
+:root .mark {
+  transition: background-color var(--motion-fast) var(--motion-ease-out);
+}
+
+:root .button:hover .mark {
+  background: var(--color-canvas-sunken);
+}
+
+:root .button:active {
+  scale: 0.88;
+}
+
+:root .tip {
+  animation: help-tip-v8-in var(--motion-fast) var(--motion-ease-out);
+  transform-origin: top left;
+}
+
+@keyframes help-tip-v8-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+}
+
+/* 正本 f6zwfs：影なし、枠なし、上下6、行間18。
+ * 中身は文と <br /> の並び。flex にすると文・太字・改行が横一列の細い列になる（A14・投稿の説明）。 */
+:root .tip {
+  display: block; padding: 6px 10px;
+  border: 0; border-radius: var(--polish-radius-small); box-shadow: none;
+  font-family: var(--font-sans);
+  font-size: 12px; line-height: 18px; font-weight: var(--font-weight-ui);
+}
+
+/* 正本HTMLと同じ文字の描画。管理画面 の描画には触れない。 */
+
+@layer components {
+:root .mark {
+  gap: 0;
+  border: 0;
+  outline: 1.2px solid var(--color-ink-faint);
+  outline-offset: -0.6px;
+  border-radius: var(--polish-radius-pill);
+  background: transparent;
+  color: var(--color-ink-faint);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  line-height: 11px;
+}
+}
+
+/*
+ * 触り心地 5 回目（司令塔の許可）：「?」の字の箱を絵の行の高さ（10）に近づける。
+ * 行の高さ（line-height）は 10 にしてあるが、字の箱の高さは書体の上下の幅で決まり、
+ * Noto Sans JP の 10px では 15 になる（絵は 10。上に 3 ずれて見える）。「?」は半角の字なので、
+ * 上下の幅の小さい Inter で描く（箱は 12・中心は円の中心のまま）。円の大きさ（16）・字の大きさ・太さは変えない。
+ */
+@layer components {
+:root .mark {
+  font-family: var(--tpl-ux5-help-mark-font);
+}
+}
+
+/* ・・：10-10 に採用した共通の形。 */
+html:root .tip { background: var(--color-canvas); color: var(--color-ink); border: 1px solid var(--color-code-border); box-shadow: var(--shadow-float); padding: var(--space-12); }
+html:root .tip a { color: var(--color-link); }
+
+.sourceMark { display: inline-flex; width: var(--choice-size); height: var(--choice-size); color: var(--color-ink-secondary); align-items: center; justify-content: center; }
+.sourceMark svg { width: var(--text-caption); height: var(--text-caption); }
+
+/* 題から開く説明は、印の寸法・戻し余白を持たない。 */
+html:root .button[data-help-trigger='text'] {
+  width: auto; height: 1lh; min-height: 1lh; min-width: 0; max-width: 100%; max-height: none;
+  margin: 0; aspect-ratio: auto; border-radius: var(--radius-control);
+  color: inherit; font: inherit; text-align: inherit; justify-content: flex-start;
+}
+/*
+  題から開く説明は1行の高さ（18px）しかないので、押せる範囲だけを上下に広げる
+  （§6.5 の 7「文字の大きさは変えず、押せる範囲を広げる」）。
+  位置を持つ透明な ::before なので、行の高さ・幅・見た目は変わらない。
+  印から開く札は今までどおり札自体が当たり（上の content: none）。
+*/
+html:root .button[data-help-trigger='text']::before {
+  content: '';
+  position: absolute;
+  inset-block: -4px;
+  inset-inline: 0;
+}
+html:root .button[data-help-trigger='text']:hover { text-decoration: underline; }
+html:root .button[data-help-trigger='text']:focus-visible { outline-offset: 2px; }
+html:root .button[data-help-trigger='text']:active { scale: 1; }
+
+/* 「?」は文字ではなく図形のアイコンで描く。文字は上下の余白のくせで丸の真ん中に来ない。 */
+:root .markIcon { display: block; flex: none; width: 16px; height: 16px; color: var(--color-ink-faint); transition: color var(--motion-fast) var(--motion-ease-out); }
+:root .button:hover .markIcon { color: var(--color-ink-secondary); }
+
+:root .button[data-help-trigger='text'] { padding-block-start: var(--polish-text-center-inset); }
+:root .tip { max-width: min(300px, calc(100vw - 24px)); overflow-wrap: anywhere; }
+
+:root .tip { position: fixed; transition-property: opacity, transform; }
+
+/* 「？」と隣の見出し・ラベルの間は 8（並べる側の間の値によらずそろえる。§6.5 の 5）。 */
+html:root :has(> .wrap):not(th, td, [role='columnheader'], [role='cell']) { column-gap: var(--polish-space-row); }
+/* 表の見出しのセルは文字の流れの中に置くので、間は「？」の側で取る。 */
+html:root :is(th, td, [role='columnheader'], [role='cell']) > .wrap { margin-inline-start: var(--polish-space-row); }
+
+.labelWithHelp {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }

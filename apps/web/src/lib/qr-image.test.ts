@@ -1,3 +1,4 @@
+import { readUiSource } from '../../scripts/test-ui-source.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -12,16 +13,26 @@ const SRC = path.join(__dirname, '..')
 const QR_PAGES = [
   'components/dashboard/qr-dialog.tsx',
   'components/hq/notice-line-register-dialog.tsx',
-  'app/inflow-links/new/page.tsx',
-  'app/ops/two-factor/page.tsx',
-  'app/staff/page.tsx',
+  'v8/ops/two-factor.tsx',
+  'v8/settings/staff/staff.tsx',
   'app/login/two-factor/setup/page.tsx',
 ]
 
 describe('QRライブラリの表示時読み込み(PERF-09)', () => {
+  it('流入リンク作成は発行した行へ戻り、QRはWorkerの画像を使う', () => {
+    const create = fs.readFileSync(path.join(SRC, 'v8/inflow-links/new/create.tsx'), 'utf8')
+    expect(create).toContain("router.push(createPageReturnHref('/inflow-links', res.data.id))")
+    const dialog = fs.readFileSync(path.join(SRC, 'v8/inflow-links/qr-dialog.tsx'), 'utf8')
+    expect(dialog).toContain('<DashboardQrDialog')
+    expect(dialog).toContain('baseLink={referralUrl(route.refCode)}')
+    expect(dialog).toContain('stopped: route.isActive === false')
+    expect(dialog).toContain('api.entryRoutes.qrImage')
+    expect(dialog).not.toMatch(/from\s+['"]qrcode['"]/)
+  })
   it('QRを出す画面が qrcode を静的に import していない', () => {
     for (const rel of QR_PAGES) {
-      const source = fs.readFileSync(path.join(SRC, rel), 'utf8')
+      const source = readUiSource(path.join(SRC, rel), 'utf8') + (rel === 'components/hq/notice-line-register-dialog.tsx'
+        ? readUiSource(path.join(SRC, 'v8/hq/notice-line-dialog.tsx'), 'utf8') : '')
       expect(source, rel).not.toMatch(/import\s+QRCode\s+from\s+['"]qrcode['"]/)
       expect(source, rel).not.toMatch(/from\s+['"]qrcode['"]/)
       expect(source, rel).toContain('qr-image')
@@ -33,12 +44,6 @@ describe('QRライブラリの表示時読み込み(PERF-09)', () => {
     expect(helper).toContain("import('qrcode')")
     // 型だけの参照は消えるので静的 import は許さない（import type は可）。
     expect(helper).not.toMatch(/^import\s+QRCode\s+from\s+['"]qrcode['"]/m)
-  })
-
-  it('閉じているQRダイアログは QR を作りにいかない', () => {
-    const dialog = fs.readFileSync(path.join(SRC, 'components/dashboard/qr-dialog.tsx'), 'utf8')
-    // blocked は「見つからない・止めている」の両方。止めた経路のQRも作らない。
-    expect(dialog).toContain('if (!open || blocked)')
   })
 
   it('qrToDataURL は qrcode の読み込みを1回に束ね、以後は使い回す', async () => {

@@ -1,0 +1,155 @@
+/*
+ * ★V8 自動応答 かんたんに作る（板 、小窓 560）。窓の枠・題・× は共通の Dialog。
+ * この窓は「余白24・題18太字・欄の間14・題と欄の間6・下の段は上8・キャンセルと保存は真ん中」。
+ * × は絵に無いが共通の決まり（閉じ方は右上の×）なので残し、題の行の高さを変えないよう重ねる。
+ * 値は globals.css の --tpl-ms-qc-*。色・角丸は名前だけ。
+ */
+:global(:root [data-design-part='dialog']):has(.body) > :global(div:first-child) {
+  position: relative;
+  padding: var(--tpl-ms-qc-head-pad);
+}
+
+:global(:root [data-design-part='dialog']):has(.body) > :global(div:first-child) > :global(button) {
+  position: absolute;
+  top: var(--tpl-ms-qc-close-inset);
+  right: var(--tpl-ms-qc-close-inset);
+}
+
+:global(:root [data-design-part='dialog']):has(.body) :global(h2) {
+  font-size: var(--tpl-ms-qc-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-ms-qc-title-lh);
+}
+
+:global(:root [data-design-part='dialog']):has(.body) > :global(div:nth-child(2)) {
+  padding: var(--tpl-ms-key-content-pad);
+}
+
+.body {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: var(--tpl-ms-key-gap);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  /* 絵は題と欄も窓の中の兄弟（間14）。 */
+  gap: var(--tpl-ms-key-gap);
+}
+
+.label {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-ms-key-token-size);
+  font-weight: 600;
+  line-height: var(--tpl-ms-key-cell-lh);
+}
+
+.chipBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-ms-fn-field-gap);
+  padding: var(--tpl-ms-qc-chipbox-pad);
+  border-radius: var(--tpl-ms-key-box-radius);
+  outline: 1px solid var(--color-control-border);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+}
+
+
+/* 言葉と外す印は編集画面と同じ札の中で並べる。 */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-label-tag-gap);
+  padding: var(--tpl-kw-chip-pad);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-ms-key-cell-lh);
+  white-space: nowrap;
+}
+
+.chipRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-faint);
+  cursor: pointer;
+  margin-block: var(--tpl-ar-ed-chip-x-pull);
+}
+
+.chipRemove:disabled { color: var(--color-ink-faint); cursor: not-allowed; }
+.chipRemove:hover:not(:disabled) { color: var(--color-danger); }
+
+.chipInput {
+  min-width: var(--tpl-ms-qc-input-min);
+  flex: 1 1 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--tpl-ms-key-token-size);
+  line-height: var(--tpl-ms-key-cell-lh);
+  outline: none;
+}
+
+.chipInput::placeholder {
+  color: var(--color-placeholder);
+}
+
+.textarea {
+  width: 100%;
+  height: var(--tpl-ms-qc-textarea-h);
+  padding: var(--tpl-ms-key-box-pad);
+  border: 0;
+  border-radius: var(--tpl-ms-key-box-radius);
+  outline: 1px solid var(--color-control-border);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  line-height: var(--tpl-ms-fn-input-lh);
+  resize: vertical;
+}
+
+.textarea:focus-visible {
+  outline: var(--tpl-ms-focus-w) solid var(--color-focus-ring);
+  outline-offset: var(--tpl-ms-focus-offset);
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.overlapIcon {
+  flex: none;
+  color: var(--color-warning);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-ms-key-row-gap);
+  margin: var(--tpl-ms-qc-foot-margin);
+  padding-top: var(--tpl-ms-key-row-gap);
+}
+
+.footerSpacer {
+  flex: 1 1 0;
+}
+
+.footerBalance {
+  flex: 0 0 var(--tpl-ms-qc-balance-w);
+}

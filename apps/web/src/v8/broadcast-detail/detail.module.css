@@ -1,0 +1,654 @@
+/*
+ * ★V8 一斉配信の詳細。
+ * 白い板いっぱいに 頭 → 競合の帯 → タブ → 左の本文／右の欄（380）。カードで囲まず線で分ける。
+ * 値は app/globals.css の `--tpl-bd-*`（[data-theme="v8"]）。線は内側の影で描き、高さを足さない。
+ */
+
+/* 板の頭：名前の列（題＋札・説明・進みの帯）と右の操作。 */
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bd-head-gap);
+  padding: var(--tpl-bd-head-pad);
+}
+
+.name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--tpl-bd-name-gap);
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bd-rail-gap);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-title-size);
+  font-weight: var(--tpl-title-weight);
+  line-height: var(--tpl-title-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-bd-meta-size);
+  line-height: var(--tpl-bd-meta-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 下書きの進み（型の共通部品 Steps）。説明の行の下。 */
+.draftSteps {
+  min-width: 0;
+  padding-top: var(--tpl-bd-draft-steps-top);
+}
+
+/* 進みの帯（送るまでの段階）：丸18・丸と字の間5・線20・間8。 */
+.rail {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--tpl-bd-rail-gap);
+  margin: 0;
+  padding: var(--tpl-bd-rail-pad-top) 0 0;
+  list-style: none;
+}
+
+.railItem {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bd-rail-gap);
+}
+
+.railLine {
+  width: var(--tpl-bd-rail-line);
+  height: 1px;
+  background: var(--color-hairline);
+}
+
+.railLine[data-done] {
+  background: var(--tpl-bd-green);
+}
+
+.railStep {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-bd-rail-step-gap);
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-bd-rail-size);
+  font-weight: 500;
+  line-height: var(--tpl-bd-rail-lh);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.railStep:hover .railLabel {
+  text-decoration: underline;
+}
+
+/* 送るまでの段の字は絵の幅（12px の字＋1）に合わせ、段の間を 108・96 にそろえる。 */
+.railItem.railDelivery .railLabel {
+  padding-inline-end: 1px;
+}
+
+.railMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--tpl-bd-rail-mark);
+  height: var(--tpl-bd-rail-mark);
+  border-radius: var(--radius-pill);
+  background: var(--color-canvas-sunken);
+  color: var(--color-canvas);
+}
+
+.railItem[data-delivery-stage='done'] .railMark {
+  background: var(--tpl-bd-green);
+}
+
+.railItem[data-delivery-stage='done'] .railStep {
+  color: var(--color-action);
+}
+
+.railItem.railDelivery[data-delivery-stage='done'] .railStep {
+  color: var(--color-ink-secondary);
+}
+
+.railItem[data-delivery-stage='current'] .railMark {
+  background: var(--color-canvas);
+  outline: var(--tpl-bd-mark-stroke) solid var(--tpl-bd-green);
+  outline-offset: calc(-1 * var(--tpl-bd-mark-stroke));
+}
+
+.railItem[data-delivery-stage='current'] .railStep {
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--tpl-bd-head-gap);
+}
+
+/* 「…」は共通の RowMenu。絵の枠（影の輪）・色（墨）・大きさを共通の印ボタンより強く当てる。 */
+.actions > button.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-bd-icon-btn);
+  height: var(--tpl-bd-icon-btn);
+  flex: 0 0 var(--tpl-bd-icon-btn);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  outline: 0;
+  background: var(--color-canvas);
+  box-shadow: var(--tpl-bd-ring);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.actions > button.iconButton:hover {
+  background: var(--color-canvas-sunken);
+}
+
+.actions > button.iconButton:focus-visible {
+  outline: var(--tpl-bd-focus) solid var(--color-focus-ring);
+  outline-offset: var(--tpl-bd-focus);
+}
+
+/* ほかの人が更新した：頭とタブの間の琥珀の帯。 */
+.conflictWrap {
+  padding: var(--tpl-bd-conflict-wrap-pad);
+}
+
+.conflictIcon {
+  flex-shrink: 0;
+  width: var(--tpl-bd-conflict-icon);
+  height: var(--tpl-bd-conflict-icon);
+  color: var(--color-warning);
+}
+
+.conflictText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-bd-conflict-text-gap);
+  min-width: 0;
+}
+
+.conflictTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-bd-conflict-title-size);
+  font-weight: 600;
+  line-height: var(--tpl-bd-conflict-title-lh);
+}
+
+.conflictDesc {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-bd-conflict-desc-size);
+  line-height: var(--tpl-bd-conflict-desc-lh);
+}
+
+.tabs {
+  padding: var(--tpl-bd-tabs-pad);
+  box-shadow: var(--tpl-bd-line-b);
+}
+
+/* 左の本文と右の欄。右の欄は左の線で分ける。 */
+.split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-bd-main-gap);
+  min-width: 0;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--tpl-bd-side-gap);
+  box-sizing: border-box;
+  width: var(--tpl-bd-side-width);
+  padding: var(--tpl-bd-side-pad);
+  box-shadow: var(--tpl-bd-line-l);
+}
+
+.secTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-bd-sec-size);
+  font-weight: 600;
+  line-height: var(--tpl-bd-sec-lh);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  min-width: 0;
+  padding: var(--tpl-bd-row-pad);
+  font-size: var(--tpl-bd-row-size);
+  line-height: var(--tpl-bd-row-lh);
+  box-shadow: var(--shadow-row-line);
+}
+
+.row:last-child {
+  box-shadow: none;
+}
+
+.row dt {
+  flex-shrink: 0;
+  width: var(--tpl-bd-row-label);
+  color: var(--color-ink-secondary);
+}
+
+.row dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 左の本文の段。 */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-bd-sec-gap);
+  min-width: 0;
+}
+
+.secHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-bd-sec-gap);
+}
+
+.softBox {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bd-box-gap);
+  padding: var(--tpl-bd-box-pad);
+  border-radius: var(--radius-card);
+  background: var(--tpl-bd-soft-bg);
+}
+
+.boxIcon {
+  flex-shrink: 0;
+  width: var(--tpl-bd-box-icon);
+  height: var(--tpl-bd-box-icon);
+  color: var(--color-ink-secondary);
+}
+
+.boxText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-bd-box-text-gap);
+  min-width: 0;
+}
+
+.boxTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-bd-box-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-bd-box-title-lh);
+}
+
+.desc {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-bd-desc-size);
+  line-height: var(--tpl-bd-desc-lh);
+}
+
+.faint {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-bd-desc-size);
+  line-height: var(--tpl-bd-desc-lh);
+}
+
+.plain {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-bd-meta-size);
+  line-height: var(--tpl-bd-desc-lh);
+}
+
+.note {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-bd-note-size);
+  line-height: var(--tpl-bd-note-lh);
+}
+
+.error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--tpl-bd-desc-size);
+  line-height: var(--tpl-bd-row-lh);
+}
+
+.inlineRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-bd-box-gap);
+}
+
+/* 数の帯：枠1つ・4つの升を縦の線で分ける（絵「数の帯」）。 */
+
+/* 反応：リンクごとの行（枠1つ・行の間は線）。 */
+.linkList {
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-card);
+  box-shadow: var(--tpl-bd-ring);
+  list-style: none;
+}
+
+.linkRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-bd-linkrow-gap);
+  padding: var(--tpl-bd-linkrow-pad);
+}
+
+.linkRow + .linkRow {
+  box-shadow: var(--tpl-bd-line-t);
+}
+
+.linkTop {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bd-rail-gap);
+  min-width: 0;
+}
+
+.linkText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-bd-box-text-gap);
+  min-width: 0;
+}
+
+.linkTitle,
+.linkUrl {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linkTitle {
+  color: var(--color-ink);
+  font-size: var(--tpl-bd-linkrow-title-size);
+  font-weight: 600;
+  line-height: var(--tpl-bd-linkrow-title-lh);
+}
+
+.linkUrl {
+  color: var(--color-ink-faint);
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  font-size: var(--tpl-bd-linkrow-url-size);
+  line-height: var(--tpl-bd-linkrow-url-lh);
+}
+
+.linkCount {
+  flex-shrink: 0;
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-bd-linkrow-count-size);
+  line-height: var(--tpl-bd-linkrow-count-lh);
+  white-space: nowrap;
+}
+
+.bar {
+  display: block;
+  width: 100%;
+  height: var(--tpl-bd-bar-h);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-track);
+  appearance: none;
+}
+
+.bar::-webkit-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--color-track);
+}
+
+.bar::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+
+.bar::-moz-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+
+.chase {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--tpl-bd-soft-gap);
+  padding: var(--tpl-bd-box-pad);
+  border-radius: var(--radius-card);
+  background: var(--tpl-bd-soft-bg);
+}
+
+.chase .boxTitle {
+  font-weight: 600;
+}
+
+/* 承認待ち：緑の箱。 */
+.approval {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-bd-ap-gap);
+  padding: var(--tpl-bd-ap-pad);
+  border-radius: var(--radius-card);
+  background: var(--color-accent-soft);
+  box-shadow: var(--tpl-bd-ring-accent);
+}
+
+.approvalTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-bd-soft-gap);
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-bd-ap-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-bd-ap-title-lh);
+}
+
+.approvalIcon {
+  flex-shrink: 0;
+  width: var(--tpl-bd-box-icon);
+  height: var(--tpl-bd-box-icon);
+  color: var(--tpl-bd-green);
+}
+
+.approvalRequest {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-bd-desc-size);
+  line-height: var(--tpl-bd-row-lh);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-bd-ap-facts-gap);
+  margin: 0;
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-bd-ap-fact-gap);
+}
+
+.fact dt {
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-bd-ap-fact-label-size);
+  line-height: var(--tpl-bd-ap-fact-label-lh);
+}
+
+.fact dd {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-bd-ap-fact-value-size);
+  font-weight: 700;
+  line-height: var(--tpl-bd-ap-fact-value-lh);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-bd-ap-field-gap);
+}
+
+.fieldLabel {
+  color: var(--color-ink);
+  font-size: var(--tpl-bd-ap-label-size);
+  font-weight: 500;
+  line-height: var(--tpl-bd-ap-label-lh);
+}
+
+.approvalButtons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--tpl-bd-ap-btn-gap);
+}
+
+/* 期限の注意は共通の帯（Notice 注意・枠なし）。ここでは置き場だけ。 */
+.deadline {
+  margin: 0;
+}
+
+/* 予約を取り消す窓：ボタンは左から 取り消す・やめる・残す。 */
+.dialogButtons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-bd-ap-btn-gap);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--tpl-bd-dialog-pad);
+}
+
+/* 狭い板では右の欄を本文の下へ畳む。 */
+@container v8-page (max-width: 1023px) {
+  .head {
+    flex-wrap: wrap;
+  }
+
+  .split {
+    flex-direction: column; flex: 0 0 auto;
+  }
+
+  .main { flex: 0 0 auto; width: 100%; }
+
+  .side {
+    width: 100%;
+    box-shadow: var(--tpl-bd-line-t);
+  }
+}
+
+/* 予約を取り消す窓：赤の取り消しと、残す側の2つの間を少し空ける。 */
+.dialogButtons.cancelButtons {
+  padding: var(--tpl-sc2-cancel-foot-pad);
+}
+
+.cancelKeep {
+  margin-left: var(--tpl-sc2-cancel-keep-gap);
+}
+
+/*
+ * 予約を取り消す窓の頭：題は 16/700 の1行（幅432）、説明は題の12下・行21。
+ * 共通の窓は右上の×が頭の行で幅を取り、題が2行に折れていた。×は消さず（閉じ方は×・UI-25）、
+ * この窓だけ右上の角（窓の余白の中・24角）へ浮かせて題の幅を空ける。共通部品は変えない（下のボタンの段を持つ窓だけに効かせる）。
+ */
+:global(:root [data-design-part='dialog']):has(.cancelButtons) {
+  position: relative;
+}
+:global(:root [data-design-part='dialog']):has(.cancelButtons) :global([aria-label='閉じる']) {
+  position: absolute;
+  top: var(--tpl-wb-bc-close-inset);
+  right: var(--tpl-wb-bc-close-inset);
+  width: var(--tpl-wb-bc-close-size);
+  height: var(--tpl-wb-bc-close-size);
+  min-width: 0;
+  min-height: 0;
+}
+:global(:root [data-design-part='dialog']):has(.cancelButtons) h2 {
+  font-size: var(--text-lead);
+  font-weight: var(--tpl-wb-bc-title-weight);
+  line-height: var(--tpl-wb-bc-title-lh);
+}
+:global(:root [data-design-part='dialog']):has(.cancelButtons) h2 + p {
+  margin-top: var(--tpl-wb-bc-desc-after-title);
+  line-height: var(--tpl-wb-bc-desc-lh);
+  /* 絵は字の途中で折る（全体の言葉のまとまりで折ると3行になる）。 */
+  word-break: normal;
+}
+
+.side > .secTitle { font-size: var(--tpl-bd-side-title-size); line-height: var(--tpl-bd-side-title-lh); }
+
+.head:has(.rail) { padding-bottom: var(--tpl-bd-delivery-head-bottom); }
+.conflictWrap { padding-top: var(--tpl-body-gap); }
+
+.head:has(.rail) ~ .split .side { padding-top: var(--tpl-section-pad); }
+
+/* 丸・線の色は型の共通部品 Steps（Fa8ED・）とそろえる：済み＝緑の丸＋レ、今＝白に緑の輪、まだ＝白に枠、済んだ線＝緑 1.5。 */
+.railLine { height: var(--tpl-steps-line-h); background: var(--color-divider); }
+.railLine[data-done] { background: var(--color-accent-deep); }
+.railItem[data-finished] .railMark { background: var(--color-accent-deep); color: var(--color-canvas); }
+.railItem[data-finished] .railStep { color: var(--color-ink); font-weight: 700; }
+.railItem[data-delivery-stage='current'] .railMark { background: var(--color-canvas); color: var(--color-accent-deep); box-shadow: none; }
+.railItem[data-delivery-stage='todo'] .railMark { background: var(--color-canvas); box-shadow: none; outline: 1px solid var(--color-control-border); outline-offset: -1px; }
+.railItem.railDelivery[data-delivery-stage='done'] .railStep { color: var(--color-ink); }
+.railItem[data-delivery-stage='todo'] .railStep { color: var(--color-ink-secondary); }

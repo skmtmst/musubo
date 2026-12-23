@@ -1,8 +1,9 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 /*
- * 日時の選択・時刻の選択。Pencil ★V7「日付の選択」（V7 文書 `Fw065`）の仲間。
+ * 日時の選択・時刻の選択。Pencil ★V8（V8.pen）「日時の入力（15分きざみ）」。
  *
- * 欄の見た目は `date-field` と同じものを使う（高さ 40・余白 [0,12]・角丸 8・
+ * 欄の見た目は `date-field` と同じものを使う（高さ 36・余白 [0,12]・角丸 8・
  * 枠 $hairline・文字 14px）。違うのは、欄の下に出る箱の中身だけ。
  *   日時 箱 幅 328・余白 16・角丸 12・影 beautiful-shadows md・欄の 6px 下
  *       中身は日付の選択（そのまま使い回す）＋ 時・分の選択 ＋ 閉じる・消す
@@ -20,16 +21,10 @@
   max-width: calc(100vw - 48px);
   padding: 16px;
   border: 1px solid var(--color-hairline);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--color-canvas);
   /* beautiful-shadows md（date-field と同じ影） */
-  box-shadow:
-    0 0 0 1px rgb(0 0 0 / 6%),
-    0 1px 1px -0.5px rgb(0 0 0 / 6%),
-    0 3px 3px -1.5px rgb(0 0 0 / 6%),
-    0 6px 6px -3px rgb(0 0 0 / 6%),
-    0 12px 12px -6px rgb(0 0 0 / 6%),
-    0 24px 24px -12px rgb(0 0 0 / 6%);
+  box-shadow: var(--shadow-card);
   transform-origin: top left;
   animation: date-time-field-in var(--motion-fast) var(--motion-ease-out);
 }
@@ -37,28 +32,12 @@
 @keyframes date-time-field-in {
   from {
     opacity: 0;
-    scale: 0.97;
+    scale: var(--popover-enter-scale);
   }
 }
 
 .dateWrap {
-  margin-bottom: 12px;
-}
-
-.timeRow {
-  display: flex;
-  gap: 8px;
-}
-
-.timeLabel {
-  display: grid;
-  flex: 1;
-  /* 中の選択欄を幅に追従させるため、flex の最小幅（内容の幅）を外す（監査 R156）。 */
-  min-width: 0;
-  gap: 4px;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-label);
-  font-weight: 600;
+  margin-bottom: 4px;
 }
 
 .footer {
@@ -97,7 +76,23 @@
 
 .closeBtn:focus-visible,
 .clearBtn:focus-visible {
-  outline: 2px solid var(--color-action);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
+.timeV8 {
+  display: grid;
+  gap: 4px;
 }
+
+.timeV8Label {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+}
+
+.compactField { height: var(--tpl-chip-h); }
+
+:root .closeBtn { box-sizing: border-box; height: 32px; padding-block-start: calc(4px + var(--polish-text-center-inset)); }
+
+:root .clearableField { padding-inline-end: calc(36px + var(--space-8)); }

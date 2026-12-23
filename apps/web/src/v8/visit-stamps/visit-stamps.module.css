@@ -1,0 +1,536 @@
+/* ★V8 来店スタンプ（G-8a〜a3）。寸法は globals.css の --tpl-e78-* だけを使う。表・ボタン・選ぶ欄は共通部品が持つ。 */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-e78-body-gap);
+  padding: var(--tpl-e78-body-pad);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pair {
+  display: flex;
+  gap: var(--tpl-e78-row-gap);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+/* 左：① カードの設定 → ② たまる決まり を縦に並べる。右：お客さまの見え方（スマホ枠）。 */
+.settingsMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-e78-row-gap);
+  min-width: 0;
+}
+
+.settingsMain > .card { flex: none; }
+
+.look {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--polish-space-field);
+  width: var(--tpl-preview-width);
+  max-height: var(--tpl-preview-max-h);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.lookContent {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  width: var(--tpl-preview-content-width);
+}
+
+.card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-e78-card-gap);
+  padding: var(--tpl-e78-card-pad);
+  border-radius: var(--tpl-e78-radius);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--card-shadow);
+  background: var(--color-canvas);
+}
+
+.cardRules {
+  gap: var(--tpl-e78-card-gap-s);
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-e78-title-gap);
+  margin: 0;
+  font-size: var(--tpl-e78-title-size);
+  line-height: var(--tpl-e78-title-lh);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-e78-title-gap);
+}
+
+.grow {
+  flex: 1;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-e78-field-gap);
+  min-width: 0;
+}
+
+.fieldGrow {
+  flex: 1;
+}
+
+.label {
+  font-size: var(--tpl-e78-label-size);
+  line-height: var(--tpl-e78-label-lh);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.optional {
+  margin-left: var(--tpl-e78-title-gap);
+  font-size: var(--tpl-e78-sub-size);
+  font-weight: var(--font-weight-ui);
+  color: var(--color-ink-faint);
+}
+
+.row2 {
+  display: flex;
+  gap: var(--tpl-e78-pair-gap);
+  min-width: 0;
+}
+
+.row2 > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.row2 :global(*) {
+  max-width: 100%;
+}
+
+.rewards {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--tpl-e78-radius-s);
+  box-shadow: var(--tpl-e78-ring);
+}
+
+.reward {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-e78-pair-gap);
+  padding: var(--tpl-e78-reward-pad);
+}
+
+.reward + .reward {
+  box-shadow: var(--tpl-rt-line-top);
+}
+
+.count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--tpl-e78-chip-w);
+  height: var(--tpl-e78-chip-h);
+  border-radius: var(--tpl-e78-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.texts {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  font-size: var(--tpl-e78-name-size);
+  line-height: var(--tpl-e78-name-lh);
+  font-weight: 500;
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sub {
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.addLine {
+  display: flex;
+  align-self: flex-start;
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  justify-items: center;
+  gap: var(--tpl-e78-slot-gap);
+}
+
+.slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-stamp-slot);
+  height: var(--tpl-stamp-slot);
+  border-radius: var(--tpl-e78-pill);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  box-shadow: var(--tpl-stamp-slot-ring);
+  color: inherit;
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  font-weight: 600;
+}
+
+.slotDone {
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+}
+
+.slotReward {
+  box-shadow: var(--tpl-e78-ring-reward);
+  color: var(--color-accent-deep);
+  font-size: var(--tpl-e78-tiny-size);
+  line-height: var(--tpl-e78-tiny-lh);
+}
+
+.radio {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-e78-card-gap-s);
+}
+
+.amount {
+  padding-left: var(--tpl-e78-indent);
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-e78-pair-gap);
+  padding: var(--tpl-e78-switch-pad);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-e78-section-gap);
+  min-width: 0;
+}
+
+.paperRow {
+  display: flex;
+  gap: var(--tpl-e78-row-gap);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.paperRow > .section {
+  flex: 1;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tpl-e78-title-gap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-action);
+  font-size: var(--tpl-e78-sub-size);
+  line-height: var(--tpl-e78-sub-lh);
+  font-weight: 500;
+  cursor: pointer;
+  height: var(--tpl-e78-sub-lh);
+  min-height: 0;
+}
+
+.table {
+  border: 0;
+}
+
+:global(:root) .table .headRow > th,
+:global(:root) .table .row > td {
+  height: auto;
+  border: 0;
+  box-shadow: none;
+}
+
+:global(:root) .table .headRow > th {
+  padding: var(--tpl-e78-head-pad);
+  padding-inline: 0;
+  line-height: var(--tpl-e78-sub-lh);
+}
+
+:global(:root) .table .row > td {
+  padding-block: 0;
+  padding-inline: 0;
+}
+
+/* 表の列：両端は 20、列の間は 16（絵の「表の行」padding 9/13・20、gap 16）。列の幅は中身の幅＋左の余白。 */
+:global(:root) .table .headRow > th,
+:global(:root) .table .row > td {
+  padding-left: var(--tpl-e78-col-gap);
+}
+
+:global(:root) .table .headRow > th:first-child,
+:global(:root) .table .row > td:first-child {
+  padding-left: var(--tpl-e78-edge);
+}
+
+:global(:root) .table .headRow > th:last-child,
+:global(:root) .table .row > td:last-child {
+  padding-right: var(--tpl-e78-edge);
+}
+
+:global(:root) .table .row {
+  height: var(--tpl-e78-row-h);
+  box-shadow: var(--shadow-row-line);
+}
+
+:global(:root) .table .paperLine {
+  height: var(--tpl-e78-paper-row-h);
+}
+
+.table { table-layout: fixed; width: 100%; }
+.colPhoto { width: calc(var(--tpl-e78-col-photo) + var(--tpl-e78-edge)); }
+.colStamps { width: calc(var(--tpl-e78-col-stamps) + var(--tpl-e78-col-gap)); }
+.colDate { width: calc(var(--tpl-e78-col-date) + var(--tpl-e78-col-gap)); }
+.colState { width: calc(var(--tpl-e78-col-state) + var(--tpl-e78-col-gap) + var(--tpl-e78-edge)); }
+.colWhen { width: calc(var(--tpl-e78-col-when) + var(--tpl-e78-edge)); }
+.colCount { width: calc(var(--tpl-e78-col-count) + var(--tpl-e78-col-gap)); }
+.colWhy { width: calc(var(--tpl-e78-col-why) + var(--tpl-e78-col-gap)); }
+.colActor { width: calc(var(--tpl-e78-col-actor) + var(--tpl-e78-col-gap)); }
+.colMenu { width: calc(var(--tpl-e78-col-menu) + var(--tpl-e78-col-gap) + var(--tpl-e78-edge)); }
+
+.thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-e78-thumb-w);
+  height: var(--tpl-e78-thumb-h);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--tpl-e78-radius-xs);
+  background: var(--color-surface-pearl);
+  box-shadow: var(--tpl-e78-ring);
+  color: var(--color-ink-faint);
+  cursor: zoom-in;
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.strong {
+  font-size: var(--tpl-e78-name-size);
+  line-height: var(--tpl-e78-name-lh);
+  font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.muted {
+  font-size: var(--tpl-e78-label-size);
+  line-height: var(--tpl-e78-label-lh);
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plain {
+  font-size: var(--tpl-e78-label-size);
+  line-height: var(--tpl-e78-label-lh);
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.countText {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--tpl-e78-label-size);
+  line-height: var(--tpl-e78-label-lh);
+  font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.countReversed {
+  font-weight: var(--font-weight-ui);
+  color: var(--color-ink-secondary);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-e78-step-gap);
+}
+
+.side {
+  width: var(--tpl-e78-side-w);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-e78-card-gap-s);
+  padding: var(--tpl-e78-card-pad);
+  border-radius: var(--tpl-e78-radius);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--card-shadow);
+  background: var(--color-canvas);
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-e78-step-gap);
+}
+
+.stepValue {
+  font-size: var(--tpl-e78-step-size);
+  line-height: var(--tpl-e78-step-lh);
+  font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.empty {
+  padding: var(--tpl-e78-head-pad);
+  font-size: var(--tpl-e78-label-size);
+  line-height: var(--tpl-e78-label-lh);
+  color: var(--color-ink-secondary);
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-e78-card-gap-s);
+}
+
+.weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-e78-step-gap);
+}
+
+.photo {
+  display: block;
+  max-width: 100%;
+  max-height: var(--tpl-e78-photo-max);
+  margin: 0 auto;
+  border-radius: var(--tpl-e78-radius-s);
+}
+
+.pin {
+  width: var(--tpl-e78-pin-w);
+}
+
+@media (max-width: 1100px) {
+  .pair,
+  .paperRow {
+    flex-direction: column;
+  }
+
+  .side {
+    width: 100%;
+}
+}
+
+.historyTable .colWhen { width: var(--tpl-stamp-history-date-w); }
+.historyTable .colFriend { width: var(--tpl-stamp-history-friend-w); }
+.historyTable .colCount { width: var(--tpl-stamp-history-count-w); }
+.historyTable .colWhy { width: var(--tpl-stamp-history-reason-w); }
+.historyTable .colActor { width: var(--tpl-stamp-history-actor-w); }
+.historyTable .colMenu { width: var(--tpl-stamp-history-menu-w); }
+
+
+.appearance { display: flex; align-items: flex-start; gap: var(--tpl-stamp-appearance-gap); min-width: 0; }
+/* 画像と色は同じ高さに見出しを並べ、上端をそろえる。 */
+.subLabel { color: var(--color-ink-secondary); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
+/* 背景画像は画像を入れる所（MediaSlot・Z7vd2）の小さい形。 */
+.imageSlot { display: flex; flex-direction: column; gap: var(--tpl-e78-field-gap); flex-shrink: 0; width: var(--tpl-slot-w-compact); }
+.colorField { display: flex; flex-direction: column; gap: var(--tpl-e78-field-gap); min-width: 0; }
+.colorSwatch { display: block; width: var(--tpl-stamp-hours-w); height: var(--tpl-e78-chip-h); border-radius: var(--tpl-e78-radius-xs); }
+.expiryRow { display: flex; align-items: flex-end; gap: var(--tpl-e78-step-gap); min-width: 0; }
+.expiryRow > .field:first-child { width: min(var(--tpl-stamp-expiry-slot-w), 26%); }
+.expiryLength { width: min(var(--tpl-stamp-expiry-length-w), 23%); }
+.expiryRow :global(*) { max-width: 100%; }
+.hoursRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); }
+.hoursRow input, .receiptRow input { width: var(--tpl-stamp-hours-w); }
+.hoursRow :global([data-number-unit]), .receiptRow :global([data-number-unit]) { flex: 0 0 auto; }
+.receiptRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); padding: var(--tpl-e78-switch-pad); }
+.counter { align-self: flex-end; color: var(--color-ink-faint); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
+.customerCard { position: relative; width: var(--tpl-stamp-card-w); max-width: 100%; border-radius: var(--tpl-e78-radius); overflow: hidden; }
+.cardImage { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.customerCardContent { position: relative; display: flex; flex-direction: column; gap: var(--tpl-stamp-card-gap); padding: var(--tpl-stamp-card-pad); }
+.cardTitle { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-name-size); line-height: var(--tpl-e78-name-lh); font-weight: 600; }
+.cardTitle > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardTitle > span:last-child { white-space: nowrap; font-size: var(--tpl-e78-sub-size); }
+.cardInstructions { margin: 0; font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cardExpiry { font-size: var(--tpl-e78-tiny-size); line-height: var(--tpl-e78-tiny-lh); }
+@container v8-page (max-width: 1099px) {
+  .stacking { flex-direction: column; }
+  .appearance { flex-wrap: wrap; }
+  .hoursRow { flex-wrap: wrap; }
+  .paperRow { flex-direction: column; }
+  .side { width: 100%;
+}
+  .colWhy { width: 22%; }
+  .colActor { width: 18%; }
+  .colWhen { width: 16%; }
+  .colCount { width: 17%; }
+
+}
+
+/* 設定タブの①②は、タブの線から 28（上の余白 4＋24）あけて置く。ほかのタブは見出しから始まるので変えない。 */
+.body > .pair:first-child { padding-top: var(--tpl-e78-row-gap); }
+.receiptCount { width: var(--tpl-e78-col-stamps); flex: 0 0 auto; }
+/* カードの種類（ノーマル・シルバー・ゴールド）。見出しと切り替えを1行に並べる。 */
+.tierRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); min-width: 0; }
+.upgradeRow { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
+.upgradeRow input { width: var(--tpl-stamp-hours-w); }
+.currentCard { display: flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-e78-step-gap); font-size: var(--tpl-e78-sub-size); line-height: var(--tpl-e78-sub-lh); }
+.placeChecks { display: flex; flex-wrap: wrap; gap: var(--tpl-e78-step-gap) var(--tpl-stamp-appearance-gap); }
+.pinList { display: flex; flex-direction: column; }
+.pinRow { display: flex; align-items: center; gap: var(--tpl-e78-step-gap); padding: var(--tpl-e78-switch-pad); border-bottom: 1px solid var(--color-hairline); }
+.pinRow > .name { flex: 1; min-width: 0; }
+.cardTitle > .tierChip { flex: 0 0 auto; padding: 0 var(--tpl-e78-step-gap); border-radius: var(--tpl-e78-radius-xs); background: color-mix(in srgb, currentColor 18%, transparent); font-size: var(--tpl-e78-tiny-size); line-height: var(--tpl-e78-tiny-lh); font-weight: 600; white-space: nowrap; }

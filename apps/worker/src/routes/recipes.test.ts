@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
 /**
- * レシピ。設計 ★V6 34-2 / 34-3。台帳 #134。
+ * レシピ。設計 ★34-2 / 34-3。台帳。
  *
  * 守りたいのは 2 点。
  *   **部分的に作らない**（半分だけ残ると、何を消せばよいか分からない）
@@ -240,6 +240,14 @@ describe('複製', () => {
     const sql = prepare.mock.calls.map((call) => String(call[0])).find((s) => /INSERT INTO scenarios/.test(s));
     expect(sql).toBeDefined();
     expect(sql).toContain('is_active');
+  });
+
+  it('レシピ由来の長いシナリオ名をそのまま作る', async () => {
+    const name = '長い案内'.repeat(18);
+    db.getRecipeById.mockResolvedValue({ ...RECIPE, item_count: 1, items_json: JSON.stringify([{ kind: 'シナリオ', name, note: '見本' }]) });
+    const response = await makeApp().fetch(clone({ accountId: 'acc-1' }), env);
+    expect(response.status).toBe(202);
+    expect(bind.mock.calls.some(args => args.includes(name))).toBe(true);
   });
 
   it('見えないアカウントには作らない', async () => {

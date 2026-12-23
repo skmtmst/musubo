@@ -8,6 +8,7 @@ type MockStaff = {
   role: 'owner' | 'admin' | 'staff';
   access_level: 'full' | 'read_only';
   permission_keys: string;
+  view_permission_keys?: string;
   assigned_line_account_id: string | null;
   can_access_descendant_accounts: number;
   tenant_id?: string | null;
@@ -87,7 +88,7 @@ function baseLocation(): Record<string, unknown> {
     name: 'locations/222',
     title: 'こもれび食堂 渋谷店',
     storefrontAddress: { postalCode: '150-0001', administrativeArea: '東京都', locality: '渋谷区', addressLines: ['神宮前1-2-3'] },
-    phoneNumbers: { primaryPhone: '03-1234-5678' },
+    phoneNumbers: { primaryPhone: '03-0000-5678' },
     websiteUri: 'https://example.jp',
     profile: { description: '季節の定食' },
     openInfo: { status: 'OPEN' },
@@ -144,7 +145,7 @@ function useStaffRole(role: 'admin' | 'staff'): void {
   testDb.raw
     .prepare(`INSERT OR REPLACE INTO staff_members (id, name, role, api_key, tenant_id, account_scope, can_access_descendant_accounts, is_active) VALUES (?, ?, ?, ?, ?, 'all', 1, 1)`)
     .run(`${role}-1`, role, role, `${role}-key`, TENANT);
-  authMocks.sessions.set(`${role}-session`, { id: `${role}-1`, name: role, role, access_level: 'full', permission_keys: '[]', assigned_line_account_id: null, can_access_descendant_accounts: 1 });
+  authMocks.sessions.set(`${role}-session`, { id: `${role}-1`, name: role, role, access_level: 'full', permission_keys: '["/restaurant-test/google"]', assigned_line_account_id: null, can_access_descendant_accounts: 1 });
 }
 
 function patchCalls() {
@@ -173,7 +174,8 @@ beforeEach(async () => {
     { id: 'account-1', name: '統括', is_active: 1, channel_access_token: 'token-1' },
     { id: 'account-2', name: '渋谷店', is_active: 1, channel_access_token: 'token-2' },
   ];
-  testDb = createTestD1();
+  testDb = createTestD1({ loginPolicy: 'off' });
+  testDb.raw.prepare(`UPDATE tenants SET feature_packs = '["restaurant"]' WHERE id = ?`).run(TENANT);
   googleCalls = [];
   location = baseLocation();
   aiResponse = '';
@@ -201,7 +203,7 @@ beforeEach(async () => {
     RAW_MAIL: {} as R2Bucket,
     ASSETS: {} as Fetcher,
     AI: { run: vi.fn(async () => ({ response: aiResponse })) } as unknown as Ai,
-    RESTAURANT_TEST_ENABLED: 'true',
+    DEPLOY_ENV: 'test', RESTAURANT_TEST_ENABLED: 'true', GOOGLE_BUSINESS_ENABLED: 'true',
     LINE_CHANNEL_SECRET: 'unused', LINE_CHANNEL_ACCESS_TOKEN: 'unused',
     LIFF_URL: 'https://example.test', LINE_CHANNEL_ID: 'unused',
     LINE_LOGIN_CHANNEL_ID: 'unused', LINE_LOGIN_CHANNEL_SECRET: 'unused',
@@ -295,7 +297,7 @@ describe('Googleビジネス：営業時間の変更案（GB-11）', () => {
     expect(s.status).toBe(200);
     expect(s.json.change!.status).toBe('applied');
     const body = JSON.parse(String(patchCalls()[0].init?.body)) as { specialHours: { specialHourPeriods: unknown[] } };
-    expect(body.specialHours.specialHourPeriods).toEqual([]); // 10/1 が唯一の登録だったので空リスト
+    expect(body.specialHours.specialHourPeriods).toEqual([]); // 登録が1件も残らないため空リストになる。
   });
 
   it('毎週：変わった曜日だけを対象にし、深夜またぎも受け付ける', async () => {
@@ -349,9 +351,9 @@ describe('Googleビジネス：変更の送信（GB-12 / GB-15）', () => {
     const body = JSON.parse(String(patch[0].init?.body)) as { specialHours: { specialHourPeriods: Array<{ startDate: { day: number }; closed?: boolean }> } };
     expect(body.specialHours.specialHourPeriods.map((x) => x.startDate.day).sort((a, b) => a - b)).toEqual([1, 23]);
     expect(body.specialHours.specialHourPeriods.every((x) => x.closed)).toBe(true);
-    const audit = logSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('"tag":"audit"') && line.includes('restaurant.google.change.send'));
+    const audit = testDb.raw.prepare("SELECT action FROM audit_events WHERE action='restaurant.google.change.send'").all();
     expect(audit).toHaveLength(1);
-    expect(audit[0]).not.toContain('access-secret');
+    expect(logSpy.mock.calls.flat().join(' ')).not.toContain('access-secret');
   });
 
   it('送信では変更しない日の specialHours を Google の原文のまま送り返す（他の日が変わらない）', async () => {
@@ -413,6 +415,15 @@ describe('Googleビジネス：変更の送信（GB-12 / GB-15）', () => {
     const s = await send(r.json.change!.id);
     expect(s.status).toBe(403);
     expect(s.json.code).toBe('write_disabled');
+    expect(patchCalls()).toHaveLength(0);
+  });
+
+  it('確認なしの送信は書き込み無効より先に400で、patch を呼ばない', async () => {
+    const r = await propose({ source: 'shortcut', shortcut: 'close_today' });
+    env.GOOGLE_BUSINESS_WRITE_ENABLED = 'false';
+    const s = await send(r.json.change!.id, undefined, false);
+    expect(s.status).toBe(400);
+    expect(s.json.code).toBe('confirmation_required');
     expect(patchCalls()).toHaveLength(0);
   });
 
@@ -554,5 +565,182 @@ describe('Googleビジネス：変更履歴（GB-17）', () => {
     expect(onlyHours.counts.all).toBe(3);
     const detail = await call(`/api/restaurant-test/google/changes/${a.json.change!.id}`);
     expect(((await detail.json()) as { change: { status: string }; canSend: boolean }).canSend).toBe(true);
+  });
+});
+
+describe('休業・貸切からGoogleの変更案',()=>{
+ async function close(kind='temporary_closed',tables:string[]=[],allDay=true){
+  const {validateClosure}=await import('../services/restaurant-closures.js');
+  const checked=validateClosure({storeId:'store-shibuya',startDate:'2026-09-25',endDate:'2026-09-25',allDay,startTime:'12:00',endTime:'14:00',kind,tableIds:tables},'Asia/Tokyo',NOW)!;
+  const r=checked.input;
+  testDb.raw.prepare(`INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,start_time,end_time,kind,table_ids_json,periods_json) VALUES('closure','store-shibuya',?,?,?,?,?,?,?,?)`)
+   .run(r.startDate,r.endDate,Number(r.allDay),r.startTime,r.endTime,r.kind,JSON.stringify(r.tableIds),JSON.stringify(checked.periods));
+ }
+ it('案だけを作り、外部を呼ばず、通常の確認済み送信で初めて書き換える',async()=>{
+  await call('/api/restaurant-test/google/profile');await close();googleCalls=[];
+  const res=await call('/api/restaurant-test/google/hours/from-closure',{body:{closureId:'closure',expectedVersion:1}});expect(res.status).toBe(200);
+  const result=await res.json() as any;expect(result.change).toMatchObject({kind:'special_hours',source:'calendar',status:'draft',after:[{date:'2026-09-25',closed:true,periods:[]}]});
+  expect(googleCalls).toEqual([]);expect((await send(result.change.id,undefined,false)).status).toBe(400);expect(patchCalls()).toEqual([]);
+  expect((await send(result.change.id)).status).toBe(200);expect(patchCalls()).toHaveLength(1);
+ });
+ it('貸切は明示したときだけ案を作る。古い版と別店舗の記録は拒否する',async()=>{
+  await call('/api/restaurant-test/google/profile');await close('private_event');
+  const propose=(body:unknown)=>call('/api/restaurant-test/google/hours/from-closure',{body});
+  expect((await propose({closureId:'closure',expectedVersion:1})).status).toBe(409);
+  expect((await propose({closureId:'closure',expectedVersion:2,includePrivateEvent:true})).status).toBe(409);
+  expect((await propose({closureId:'other',expectedVersion:1,includePrivateEvent:true})).status).toBe(404);
+  expect((await propose({closureId:'closure',expectedVersion:1,includePrivateEvent:true})).status).toBe(200);
+ });
+ it('時間帯の休業は営業時間を分割し、全体を終日にしない',async()=>{
+  await call('/api/restaurant-test/google/profile');await close('temporary_closed',[],false);
+  const res=await call('/api/restaurant-test/google/hours/from-closure',{body:{closureId:'closure',expectedVersion:1}});expect(res.status).toBe(200);
+  expect((await res.json() as any).change.after).toEqual([{date:'2026-09-25',closed:false,periods:[{open:'11:00',close:'12:00'},{open:'14:00',close:'15:00'},{open:'17:00',close:'22:00'}]}]);
+ });
+ it('一部の卓の貸切から店舗全体の営業時間を変える案は作らない',async()=>{
+  await call('/api/restaurant-test/google/profile');await close('private_event',['a-table']);
+  const res=await call('/api/restaurant-test/google/hours/from-closure',{body:{closureId:'closure',expectedVersion:1,includePrivateEvent:true}});expect(res.status).toBe(409);expect((await res.json() as any).code).toBe('partial_tables');
+ });
+});
+
+describe('営業時間ツールの店舗別下書きと変更確認', () => {
+  async function draft() {
+    await call('/api/restaurant-test/google/profile');
+    const response = await call('/api/restaurant-test/google/hours/workspace');
+    expect(response.status).toBe(200);
+    return await response.json() as import('@line-crm/shared').HoursWorkspaceData;
+  }
+  it('下書きだけを保存し、再読み込みで復元する。古い版は上書きしない', async () => {
+    const workspace = await draft();
+    workspace.data.draft.days = [{ date: '2026-12-14', closed: true, periods: [] }, { date: '2026-12-18', closed: true, periods: [] }];
+    const saved = await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } });
+    expect(saved.status).toBe(200);
+    const restored = await (await call('/api/restaurant-test/google/hours/workspace')).json() as typeof workspace;
+    expect(restored.data.draft.days.map(d => d.date)).toEqual(['2026-12-14', '2026-12-18']);
+    expect(restored.version).toBe(1);
+    expect(patchCalls()).toHaveLength(0);
+    const stale = await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } });
+    expect(stale.status).toBe(409);
+  });
+  it.each(['pending_confirm','accepted','applied','missing'])('履歴の送信済みは実際の変更記録に従う（%s）', async status => {
+    const workspace = await draft();
+    workspace.data.draft.days = [{ date:'2026-12-14',closed:true,periods:[] }];
+    await call('/api/restaurant-test/google/hours/workspace', {method:'PUT',body:{expectedVersion:0,data:workspace.data,summary:'Googleへ営業時間の変更を送信'}});
+    const first = await (await call('/api/restaurant-test/google/hours/workspace')).json() as typeof workspace;
+    expect(first.history[0]).toMatchObject({googleState:'draft',description:'12月14日を休業'});
+    const reviewed = await (await call('/api/restaurant-test/google/hours/review',{body:{expectedVersion:1}})).json() as {changes:Array<{id:string}>};
+    const ids = reviewed.changes.map(change=>change.id);
+    workspace.data.draft.reviewIds=ids;
+    await call('/api/restaurant-test/google/hours/workspace',{method:'PUT',body:{expectedVersion:1,data:workspace.data}});
+    if(status==='missing') testDb.raw.prepare('DELETE FROM rt_google_changes WHERE id = ?').run(ids[0]);
+    else testDb.raw.prepare('UPDATE rt_google_changes SET status = ? WHERE id = ?').run(status,ids[0]);
+    workspace.data.draft = (await import('@line-crm/shared')).emptyHoursWorkspace().draft;
+    const cleared=await (await call('/api/restaurant-test/google/hours/workspace',{method:'PUT',body:{expectedVersion:2,data:workspace.data,summary:'Googleへ営業時間の変更を送信'}})).json() as typeof workspace;
+    expect(cleared.history[0].googleState).toBe(['accepted','applied'].includes(status)?'sent':'draft');
+    expect(patchCalls()).toHaveLength(0);
+  });
+  it('曜日を休みに変えると、曜日優先の祝日と同じ営業日のサービスにも適用する', async () => {
+    location.moreHours = [{ hoursTypeId: 'TAKEOUT', periods: [p('MONDAY', 17, 22), p('FRIDAY', 17, 22)] }];
+    const workspace = await draft();
+    const profile = await (await call('/api/restaurant-test/google/profile')).json() as any;
+    workspace.data.draft.weekly = { ...profile.profile.regularHours, MONDAY: [] };
+    workspace.data.holiday = { mode: 'custom', periods: [{open:'11:00',close:'22:00'}], overrideClosedWeekday:false };
+    workspace.data.services = [{id:'takeout',kind:'takeout',label:'テイクアウト',googleTypeId:'TAKEOUT',sameWeekdays:true,weekdays:['MONDAY','FRIDAY'],periods:[{open:'17:00',close:'22:00'}],orderDeadline:'',menu:''}];
+    await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } });
+    const response = await call('/api/restaurant-test/google/hours/review', { body: { expectedVersion: 1 } });
+    expect(response.status).toBe(200);
+    const result = await response.json() as any;
+    expect(result.changes.find((c:any)=>c.kind==='special_hours').after).toContainEqual({date:'2026-11-23',closed:true,periods:[]});
+    expect(result.changes.find((c:any)=>c.target.field==='moreHours').after[0].weekly.MONDAY).toEqual([]);
+    expect(patchCalls()).toHaveLength(0);
+  });
+  it('日付が過ぎた下書きが残っていても、新しく指定した将来の日だけ確認できる', async () => {
+    const workspace = await draft();
+    workspace.data.draft.days = [{date:'2026-09-01',closed:true,periods:[]},{date:'2026-12-14',closed:true,periods:[]}];
+    expect((await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } })).status).toBe(200);
+    const response = await call('/api/restaurant-test/google/hours/review', { body: { expectedVersion: 1 } });
+    expect(response.status).toBe(200);
+    const result = await response.json() as any;
+    expect(result.changes[0].target.dates).toEqual(['2026-12-14']);
+    expect(patchCalls()).toHaveLength(0);
+  });
+  it('離れた日だけを特別営業時間の確認へ送り、その間の日を変更しない', async () => {
+    const workspace = await draft();
+    workspace.data.draft.days = [{ date: '2026-12-14', closed: true, periods: [] }, { date: '2026-12-18', closed: true, periods: [] }];
+    await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } });
+    const response = await call('/api/restaurant-test/google/hours/review', { body: { expectedVersion: 1 } });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { changes: Array<{ target: { dates: string[] }; after: unknown }> };
+    expect(result.changes[0].target.dates).toEqual(['2026-12-14', '2026-12-18']);
+    expect(patchCalls()).toHaveLength(0);
+  });
+  it('祝日用の営業を設定しても、個別に休業指定した祝日は保持する', async () => {
+    location.specialHours = { specialHourPeriods: [{ startDate: { year: 2026, month: 11, day: 23 }, closed: true }] };
+    const workspace = await draft();
+    workspace.data.holiday = { mode: 'custom', periods: [{ open: '11:00', close: '22:00' }], overrideClosedWeekday: true };
+    workspace.data.draft.holidayChanged = true;
+    await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } });
+    const result = await (await call('/api/restaurant-test/google/hours/review', { body: { expectedVersion: 1 } })).json() as { changes: Array<{ target: { dates: string[] } }> };
+    expect(result.changes.flatMap(c => c.target.dates)).not.toContain('2026-11-23');
+    expect(patchCalls()).toHaveLength(0);
+  });
+  it('サービスのGoogle時間だけを送り、メニューと受付締切を送らず、ほかの種類を保持する', async () => {
+    location.moreHours = [{ hoursTypeId: 'TAKEOUT', periods: [p('MONDAY', 17, 21)] }, { hoursTypeId: 'DELIVERY', periods: [p('FRIDAY', 17, 22)] }];
+    const workspace = await draft();
+    workspace.data.services = [{ id: 'TAKEOUT', kind: 'takeout', label: 'テイクアウト', googleTypeId: 'TAKEOUT', sameWeekdays: false, weekdays: ['MONDAY'], periods: [{ open: '17:00', close: '22:00' }], orderDeadline: '21:30', menu: 'テイクアウトメニュー' }];
+    workspace.data.draft.serviceIds = ['TAKEOUT'];
+    await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } });
+    const response = await call('/api/restaurant-test/google/hours/review', { body: { expectedVersion: 1 } });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { changes: Array<{ id: string }> };
+    const sent = await send(result.changes[0].id);
+    expect(sent.status).toBe(200);
+    const body = JSON.parse(String(patchCalls()[0].init?.body));
+    expect(body.moreHours).toHaveLength(2);
+    expect(body.moreHours.find((h: { hoursTypeId: string }) => h.hoursTypeId === 'DELIVERY').periods).toMatchObject([p('FRIDAY', 17, 22)]);
+    expect(JSON.stringify(body)).not.toContain('21:30');
+    expect(JSON.stringify(body)).not.toContain('テイクアウトメニュー');
+  });
+  it('編集スタッフは下書き保存と案の確認だけができ、鍵なし・閲覧だけ・範囲外は保存できない', async () => {
+    const workspace = await draft();
+    useStaffRole('staff');
+    const editor = authMocks.sessions.get('staff-session')!;
+    const saved = await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', token: 'staff-session', body: { expectedVersion: 0, data: workspace.data } });
+    expect(saved.status).toBe(200);
+    expect((await call('/api/restaurant-test/google/hours/review', { token: 'staff-session', body: { expectedVersion: 1 } })).status).toBe(200);
+    expect(patchCalls()).toHaveLength(0);
+    for (const view of [[], ['/restaurant-test/google']]) {
+      authMocks.sessions.set('staff-session', { ...editor, permission_keys: '[]', view_permission_keys: JSON.stringify(view) });
+      expect((await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', token: 'staff-session', body: { expectedVersion: 1, data: workspace.data } })).status).toBe(403);
+      expect((await call('/api/restaurant-test/google/hours/review', { token: 'staff-session', body: { expectedVersion: 1 } })).status).toBe(403);
+    }
+    authMocks.sessions.set('staff-session', editor);
+    authMocks.lineAccounts = authMocks.lineAccounts.filter(a => a.id !== 'account-2');
+    expect((await call('/api/restaurant-test/google/hours/workspace')).status).toBe(403);
+    expect((await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', token: 'staff-session', body: { expectedVersion: 1, data: workspace.data } })).status).toBe(403);
+  });
+  it('削除したサービスだけをGoogleから外し、別のサービスを保持する', async () => {
+    location.moreHours = [{ hoursTypeId: 'TAKEOUT', periods: [p('MONDAY', 17, 21)] }, { hoursTypeId: 'DELIVERY', periods: [p('FRIDAY', 17, 22)] }];
+    const workspace = await draft();
+    workspace.data.draft.serviceIds = ['remove:TAKEOUT'];
+    await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } });
+    const response = await call('/api/restaurant-test/google/hours/review', { body: { expectedVersion: 1 } });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { changes: Array<{ id: string }> };
+    expect((await send(result.changes[0].id)).status).toBe(200);
+    const body = JSON.parse(String(patchCalls()[0].init?.body));
+    expect(body.moreHours.map((h: { hoursTypeId: string }) => h.hoursTypeId)).toEqual(['DELIVERY']);
+  });
+  it('祝日の独自設定を曜日どおりに戻すと、自動作成した特別営業時間だけを外す', async () => {
+    location.specialHours = { specialHourPeriods: [{ startDate: { year: 2026, month: 11, day: 23 }, closed: true }, { startDate: { year: 2027, month: 1, day: 1 }, closed: true }] };
+    const workspace = await draft();
+    workspace.data.holidayManagedDates = ['2026-11-23'];
+    workspace.data.draft.holidayChanged = true;
+    workspace.data.holiday.mode = 'weekly';
+    await call('/api/restaurant-test/google/hours/workspace', { method: 'PUT', body: { expectedVersion: 0, data: workspace.data } });
+    const response = await call('/api/restaurant-test/google/hours/review', { body: { expectedVersion: 1 } });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { changes: Array<{ after: Array<{ date: string; remove?: boolean }> }> };
+    expect(result.changes.flatMap(c=>c.after)).toEqual([expect.objectContaining({date:'2026-11-23',remove:true})]);
+    expect(patchCalls()).toHaveLength(0);
   });
 });

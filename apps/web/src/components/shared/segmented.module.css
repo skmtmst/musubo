@@ -1,0 +1,234 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/*
+ * 切り替え（3つ）（Pencil ★V8 `dtJVi`）。
+ *
+ *   器：track の地（#1d1d1f0a）・border-soft の枠・余白 2・間隔 2・
+ *     角丸 control（高さ 36。Pencil は余白 3→2 に更新済み）
+ *   つまみ（選択中）：canvas の白・角丸 8・薄い影・中の文字 13/600 ink
+ *   未選択：文字 13/500 ink-secondary（地は器の track が透ける）
+ *   つまみは前の位置から 200ms で滑って着く。
+ *   V8 で新たに生えた部品のため 管理画面 側の規定は持たない。
+ */
+
+.root {
+  position: relative;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  /* 枠は高さ（36）を変えないよう内側の影で引く（border だと 38 になる）。 */
+  border: 0;
+  border-radius: var(--radius-control);
+}
+
+.root[data-segmented-fit='content'] {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+}
+
+/* 白いつまみ。選択項目の後ろへ位置・幅を JS で合わせる。 */
+.thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: var(--radius-segment);
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-segment-thumb);
+  pointer-events: none;
+}
+
+.item {
+  position: relative;
+  z-index: 1;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-segment);
+  background: transparent;
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+
+.item:hover:not(:disabled) {
+  color: var(--color-ink);
+}
+
+/* 件数は文字の後ろに小さく添える（「要確認 3」）。選んだ位置は文字の太さで示す。 */
+.count {
+  margin-inline-start: var(--tpl-chip-gap);
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-ui);
+  font-variant-numeric: var(--font-numeric);
+}
+
+.selected .count { color: var(--color-ink-secondary); }
+
+/* 通常の切り替えでは数の左だけが間を持つ。予約用のflex gapとは重ねない。 */
+:root .root:not([data-size='booking']) .count { margin-inline-start: var(--tpl-chip-gap); }
+
+.selected,
+.selected:hover:not(:disabled) {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+/* 操作を止めているとき（生成中など）。行内ラジオと同じ薄さにそろえる。 */
+.item:disabled {
+  cursor: not-allowed;
+}
+
+.root[data-disabled] {
+  opacity: var(--polish-disabled-opacity);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ★V8 仕上げ3回目（M10）②：つまみは共通FLIP、文字の色は --motion-fast（120ms）。V8 にだけ生えた部品のため 管理画面 の規定は持たない。 */
+:root .thumb {
+  transform-origin: left center;
+  transition-property: none;
+}
+
+:root .item {
+  transition: color var(--motion-fast) var(--motion-ease-out);
+}
+
+/* V8 正本HTMLの実寸。管理画面には適用しない。 */
+:root .root { background: var(--color-shell); box-shadow: none; }
+:root .item { font-size: var(--text-body); line-height: 20px; font-family: var(--font-sans); }
+
+/*
+ * 小型のグラフ／表。器 r8・項目 3/12・文 12/18・
+ * つまみ r6。箱型（dtJVi）の合格は変えない。v8 だけ。
+ */
+:root .root[data-size='small'] { border-radius: var(--radius-segment); }
+:root .root[data-size='small'] .item { min-height: 0; padding: 2px var(--polish-space-field); font-size: var(--text-caption); line-height: 20px; }
+:root .root[data-size='small'] .thumb { border-radius: var(--radius-mini); }
+
+/* 詰めた形（ベルの小窓 mV28V の分類）。器・つまみの角丸は既定のまま。v8 だけ。 */
+:root .root[data-size='compact'] .item { min-height: 0; padding: var(--seg-compact-pad); font-size: var(--text-caption); line-height: var(--seg-compact-lh); }
+
+/*
+ * パネル内（★BG-B `SLgY5` つくる枚数の4択）。
+ * 器 余白3・r8・横いっぱい・項目は左から詰める／項目 5/12・文 12/17・
+ * 選択中 700 ink・未選択 500 ink-secondary／つまみ r6・上下 3。
+ * 小型（d8X09）と箱型（dtJVi）の合格は変えない。v8 だけ。
+ */
+:root .root[data-equal-width][data-size='panel'] .item { padding: var(--space-4); }
+.root[data-equal-width] .item { flex: 1; min-width: 0; min-height: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root .root[data-size='panel'] { display: flex; padding: 2px; border-radius: var(--radius-segment); }
+:root .root[data-size='panel'] .item { padding: 6px 12px; font-size: var(--text-caption); line-height: 17px; }
+:root .root[data-size='panel'] .selected { font-weight: 700; }
+:root .root[data-size='panel'] .thumb { top: 3px; bottom: 3px; border-radius: var(--radius-mini); }
+/* 連動タイミング。この寸法を頼んだ場所だけに効く。 */
+:root .root[data-size='timing'] {
+  width: var(--seg-timing-w);
+  max-width: 100%;
+  height: var(--seg-timing-h);
+  padding: var(--seg-timing-pad);
+  gap: var(--seg-timing-gap);
+}
+:root .root[data-size='timing'] .item {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  white-space: nowrap;
+}
+:root .root[data-size='timing'] .thumb {
+  top: var(--seg-timing-pad);
+  bottom: var(--seg-timing-pad);
+  box-shadow: var(--shadow-segment-ring);
+}
+/*  の探し方。既定の切り替えの寸法・動きは変えない。 */
+:root .root:is([data-appearance='choices'],[data-appearance='reservation']) { padding: 0; gap: 8px; background: transparent; }
+:root .root:is([data-appearance='choices'],[data-appearance='reservation']) .item { min-height: 0; padding: 6px 12px; border-radius: var(--radius-pill); outline: 1px solid var(--color-hairline); outline-offset: -1px; font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: 17px; }
+:root .root:is([data-appearance='choices'],[data-appearance='reservation']) .selected { outline-color: transparent; background: var(--color-accent-soft); color: var(--color-accent-deep); font-weight: 600; }
+:root .root:is([data-appearance='choices'],[data-appearance='reservation']) .item:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+/*
+ * デリバリー受注の受付一括停止（★V8 `XCVGd` の時間行 `To5Y0`）。
+ * 離れた枠付きの札4つ。選んだ札だけ薄い緑の面と緑の枠にする。
+ * 文字の太さと角丸は  の共通の段（下の2行）に従う。
+ */
+:root .root[data-appearance='intake-stop'] { padding: 0; gap: 8px; background: transparent; }
+:root .root[data-appearance='intake-stop'] .item { min-height: var(--tpl-rt-dlv-time-h); padding: var(--tpl-rt-dlv-time-pad); border-radius: var(--radius-segment); background: var(--color-canvas); outline: 1px solid var(--color-choice-border); outline-offset: -1px; color: var(--color-ink-secondary); font-size: var(--text-caption); }
+:root .root[data-appearance='intake-stop'] .selected { background: var(--color-accent-soft); outline-color: var(--color-accent); color: var(--color-accent-deep); }
+:root .root[data-appearance='intake-stop'] .item:disabled { cursor: not-allowed; opacity: var(--polish-disabled-opacity); }
+:root .root[data-appearance='intake-stop'] .item:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+}
+
+:root .root[data-size='sticker'] { height: var(--seg-timing-h); max-width: 100%; gap: 0; }
+:root .root[data-size='sticker'] .item { padding: var(--tpl-msg-composer-sticker-switch-pad); font-size: var(--text-body); line-height: var(--tpl-msg-composer-text-lh); white-space: nowrap; }
+
+/* ：通常500・選択600。大きさを変えても選択の太さを保つ。 */
+:root .item { font-weight: var(--polish-weight-label); }
+:root .selected, :root .root[data-size] .selected { font-weight: 600; }
+
+/* ⑨：切り替える各ボタンの角丸。 */
+html:root .root .item, html:root .root .thumb, html:root .root[data-size] .thumb { border-radius: var(--polish-radius-control); }
+
+/* 予約の表示切替。数は別の文字として添え、4つの項目を絵の幅へそろえる。 */
+:root .root[data-size='booking'] { padding: 0; gap: 0; }
+:root .root[data-size='booking'] .item { display: flex; align-items: center; justify-content: center; gap: var(--tpl-chip-gap); width: var(--tpl-booking-seg-item-width); height: var(--tpl-chip-h); padding: 0; white-space: nowrap; }
+:root .root[data-size='booking'] .item:last-child { width: var(--tpl-booking-seg-last-width); }
+:root .root[data-size='booking'] .count { font-size: var(--text-caption); }
+@layer components { html:root .root[data-appearance='reservation'] .item{padding:6px 12px;min-height:36px;border-radius:var(--radius-pill);} html:root .root[data-appearance='reservation'] .selected{outline-color:var(--color-accent);font-weight:600;} }
+
+/* ・・：10-10 に採用した共通の形。 */
+:root .thumb { background: var(--color-selection-bg); box-shadow: var(--choice-selected-shadow); }
+:root .selected, :root .root[data-appearance] .selected { background: var(--color-selection-bg); color: var(--color-selection-border); outline: 1px solid var(--color-selection-border); outline-offset: -1px; font-weight: 600; }
+html:root .item { white-space: nowrap; flex-shrink: 0; }
+
+/* 選択面を一枚にし、文字の背景で滑るつまみを覆わない。 */
+html:root .root[data-sliding] .selected { background: transparent; outline-color: transparent; }
+html:root .root .thumb { outline: 1px solid var(--color-selection-border); outline-offset: -1px; }
+html:root .root:is([data-appearance='choices'], [data-appearance='reservation'], [data-appearance='intake-stop']) .thumb { top: 0; bottom: 0; }
+html:root .root:is([data-appearance='choices'], [data-appearance='reservation']) .thumb { border-radius: var(--radius-pill); }
+
+html:root .root .item:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+
+/* 表示を切り替える帯は白いつまみ。離れた選択札の意味色は別に保つ。 */
+:root .root[data-appearance='track'] .thumb { background: var(--color-canvas); box-shadow: var(--shadow-segment-thumb); }
+:root .root[data-appearance='track'] .selected { background: transparent; color: var(--color-ink); box-shadow: none; }
+:root .root[data-appearance='track'] .selected:not(:focus-visible) { outline-color: transparent; }
+:root .root[data-appearance='track'] .item:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: var(--polish-focus-offset); }
+
+/* 切り替え帯は白いつまみ一枚で現在地を示す。 */
+html:root .root[data-appearance="track"] .thumb { background: var(--color-canvas); outline-color: transparent; box-shadow: var(--shadow-segment-thumb); }
+html:root .root[data-appearance="track"] .selected { color: var(--color-ink); background: transparent; outline-color: transparent; box-shadow: none; }
+html:root .root[data-appearance="track"] .item:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: var(--polish-focus-offset); }
+
+:root .root[data-size='booking'] .item { padding-block: 0; } /* 予約の切り替えは行の高さだけで真ん中（Inter のあとは補正が要らない） */
+
+/* 切り替えの項目は、指を乗せても地を塗らない（文字の色だけ変える）。つまみの白を濁らせない。 */
+html:root .root .item.item:hover:not(:disabled) {
+  --polish-overlay-strength: 0;
+}
+
+html:root :is([data-toolbar-row], [data-control-row]) .root { height: var(--control-h); box-sizing: border-box; }
+html:root :is([data-toolbar-row], [data-control-row]) .root .item { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; height: auto; min-height: 0; padding-block: 0; }
+
+:root .root:is([data-size='medium'], [data-size='panel']) { height: var(--control-h); box-sizing: border-box; }
+:root .root[data-size='panel'] .count { margin-inline-start: var(--space-4); }
+
+/* 内容幅でも最長の項目を基準に等分し、空きがあるのに文字を切らない。 */
+html:root .root[data-equal-width] { display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+html:root .root[data-equal-width]:is([data-size='panel'], [data-segmented-fit='fill']):not([data-segmented-fit='content']) { display: grid; width: 100%; }
+html:root .root[data-equal-width] .item { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 0件は項目全体を薄く示す。読めていない件数と押せない状態にはしない。 */
+html:root .root .item[data-empty],
+html:root .root .item[data-empty] .count { color: var(--color-ink-faint); }
+
+html:root .root[data-equal-width][data-segmented-fit='content'] { grid-auto-columns: minmax(max-content, 1fr); flex-shrink: 0; }
+
+@media (max-width: 480px) {
+  html:root .root[data-appearance='intake-stop'] { flex-wrap: wrap; max-width: 100%; }
+  html:root .root[data-appearance='intake-stop'] .thumb { display: none; }
+  html:root .root[data-appearance='intake-stop'][data-sliding] .selected { background: var(--color-selection-bg); outline-color: var(--color-selection-border); }
+}
+html:root .root[data-size='hours'] .item { font-size:13px; font-weight:600; }

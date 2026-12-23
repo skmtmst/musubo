@@ -14,13 +14,16 @@ export type RichMenuAreaIntent =
   | "tel"
   | "text"
   | "template"
+  | "booking"
+  | "booking_history"
+  | "visit_stamp"
   | "form"
   | "switch"
   | "postback"
   | "datetime"
   | "clipboard";
 
-/** 1つのメニューが持てるページの上限（要件 v6-12 §5-2）。 */
+/** 1つのメニューが持てるページの上限（要件 -12 §5-2）。 */
 export const RICH_MENU_MAX_PAGES = 10;
 
 /** LINEへ登録できるリッチメニュー画像の寸法。 */
@@ -34,6 +37,9 @@ export const RICH_MENU_ACTION_TYPE_BY_INTENT = {
   url: "uri",
   tel: "uri",
   form: "uri",
+  booking: "uri",
+  booking_history: "uri",
+  visit_stamp: "uri",
   text: "message",
   template: "postback",
   switch: "richmenuswitch",
@@ -65,6 +71,18 @@ export function richMenuUriError(uri: string): string | null {
   if (!RICH_MENU_URI_ALLOWED_SCHEMES.includes(parsed.protocol as (typeof RICH_MENU_URI_ALLOWED_SCHEMES)[number])) {
     return "URLは https://・http://・tel:・mailto: のいずれかで始めてください";
   }
+  // お客さまのボタンから運用者のログイン画面へ誘導しない。
+  // URLで正規化し、大文字・末尾ドット・ポート付きも同じホストとして見る。
+  const host = parsed.hostname.replace(/\.$/, "");
+  const adminPages = [
+    "nen-line-stg-admin.pages.dev",
+    "nen-line-stg-admin-git.pages.dev",
+    "nen-line-admin-98712679.pages.dev",
+  ];
+  if (["admin.musubo.jp", "stg-admin.musubo.jp"].includes(host)
+    || adminPages.some(domain => host === domain || host.endsWith(`.${domain}`))) {
+    return "管理画面のURLは使えません。お客さま用のページを指定してください";
+  }
   return null;
 }
 
@@ -77,6 +95,9 @@ export const RICH_MENU_DB_ACTION_TYPE_BY_INTENT = {
   url: "uri",
   tel: "uri",
   form: "uri",
+  booking: "uri",
+  booking_history: "uri",
+  visit_stamp: "uri",
   text: "message",
   template: "postback",
   switch: "richmenuswitch",
@@ -84,3 +105,27 @@ export const RICH_MENU_DB_ACTION_TYPE_BY_INTENT = {
   datetime: "postback",
   clipboard: "postback",
 } as const satisfies Record<RichMenuAreaIntent, "uri" | "message" | "postback" | "richmenuswitch">;
+
+/** Portable HQ definition. Account-owned references are resolved when distributing. */
+export interface HqRichMenuDefinition {
+  schemaVersion: 1;
+  richMenu: {
+    id: string; name: string; chatBarText: string; size: RichMenuSize; defaultPageId: string;
+    displayOrder?: number; displayAudience?: 'all' | 'store' | 'tag'; displayTagName?: string; defaultOpen?: boolean;
+    pages: Array<{
+      id: string; name: string; imageR2Key: string;
+      areas: Array<{
+        id: string; bounds: {x:number;y:number;width:number;height:number};
+        actionType: 'uri' | 'message' | 'postback' | 'richmenuswitch'; actionData: Record<string,string>;
+        intent?: RichMenuAreaIntent;
+        /** Use the receiving account’s uniquely named menu. */
+        bookingMenuName?: string;
+        /** Create an account-owned measured link when distributing a URI action. */
+        useTrackedLink?: boolean;
+        /** actionData field -> common information name in each receiving account. */
+        dataBindings?: Partial<Record<'uri'|'text'|'initial'|'min'|'max',string>>;
+        label?: string; tagIds?: string[]; formId?: string; templateId?: string; scenarioId?: string;
+      }>;
+    }>;
+  };
+}

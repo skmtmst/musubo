@@ -1,5 +1,5 @@
 /*
- * #934 N-297: ECからのクーポン利用通知口を実D1で固定する。
+ *  ECからのクーポン利用通知口を実D1で固定する。
  *  1. 署名のある通知で発行台帳の used_at が立ち、利用率の分母に入る
  *  2. 同じコードの再送は上書きしない（alreadyUsed）
  *  3. 署名が違う・コードが無い・知らないコードは記録しない
@@ -22,7 +22,7 @@ function seed(raw: Database.Database): void {
     VALUES ('account-nen', 'channel-nen', '然', 'token', 'secret'),
            ('account-other', 'channel-o', '別', 'token', 'secret');
     INSERT INTO friends (id, line_user_id, display_name, line_account_id, is_following, created_at, updated_at) VALUES
-      ('friend-a', 'U-a', '山田 太郎', 'account-nen', 1, '2026-09-01', '2026-09-01'),
+      ('friend-a', 'U-a', '見本 141', 'account-nen', 1, '2026-09-01', '2026-09-01'),
       ('friend-x', 'U-x', '別店', 'account-other', 1, '2026-09-01', '2026-09-01');
     INSERT INTO nen_pet_profiles (id, friend_id, name, animal_type, gender, birthday, created_at, updated_at) VALUES
       ('pet-1', 'friend-a', 'モモ', 'dog', 'female', '2020-03-15', '2026-09-01', '2026-09-01'),

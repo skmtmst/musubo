@@ -1,9 +1,9 @@
 /*
  * 友だちタイムライン `GET /api/friends/:id/timeline` の問い合わせ試験。
  *
- * 元は票 #717 の「8項 compound SELECT を D1 の
+ * 元は票  の「8項 compound SELECT を D1 の
  * SQLITE_MAX_COMPOUND_SELECT(既定5) 以下に収めるため 4+4 の CTE へ割る」
- * 直しの試験。IDEA-03 で専用ソースが 10 項（group_a 4 + group_b 4 +
+ * 直しの試験。 で専用ソースが 10 項（group_a 4 + group_b 4 +
  * group_c 2、外側 3 項）へ増えたので、ここでは今の問い合わせの
  * 契約を固定する。
  *
@@ -22,17 +22,17 @@ import Database from 'better-sqlite3';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
-const FRIENDS_TS = join(process.cwd(), 'src/routes/friends.ts');
+const TIMELINE_SOURCE_TS = join(process.cwd(), 'src/routes/friends-timeline-handlers.ts');
 
-/** friends.ts からタイムラインの問い合わせをそのまま抜き出す。 */
+/** friends-timeline-handlers.ts からタイムラインの問い合わせをそのまま抜き出す。 */
 function extractTimelineQuery(): string {
-  const source = readFileSync(FRIENDS_TS, 'utf8');
+  const source = readFileSync(TIMELINE_SOURCE_TS, 'utf8');
   const match = /`(WITH group_a AS[\s\S]*?LIMIT \? OFFSET \?)`/.exec(source);
   if (!match) {
     throw new Error(
-      'friends.ts からタイムラインの問い合わせを抜き出せませんでした。' +
+      'friends-timeline-handlers.ts からタイムラインの問い合わせを抜き出せませんでした。' +
         'クエリの書き方を変えたなら、この抽出パターンも合わせて直してください。',
     );
   }
@@ -91,11 +91,11 @@ function asD1(sqlite: Database.Database): D1Database {
   return db as unknown as D1Database;
 }
 
-function createApp(db: D1Database) {
+function createApp(db: D1Database, extraEnv: Partial<Env['Bindings']> = {}) {
   const app = new Hono<Env>();
   app.use('*', async (c, next) => {
     c.set('staff', { id: 'staff-1', name: 'テスト', role: 'owner', readOnly: false, tenantId: 'tenant-1' });
-    c.env = { DB: db } as Env['Bindings'];
+    c.env = { DB: db, ...extraEnv } as Env['Bindings'];
     await next();
   });
   app.route('/', friends);
@@ -306,7 +306,9 @@ describe('GET /api/friends/:id/timeline（10ソースを3CTEへ割った問い�
                  '2026-09-06T10:00:00.000', '2026-09-06T10:00:00.000')`,
       )
       .run();
-    const app = createApp(asD1(sqlite));
+    const pausedBody = await fetchTimeline(createApp(asD1(sqlite)));
+    expect(pausedBody.data.items.find((i) => i.id === 'photo-1')?.source.url).toBeNull();
+    const app = createApp(asD1(sqlite), { NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' });
     const body = await fetchTimeline(app);
     const photo = body.data.items.find((i) => i.id === 'photo-1');
     expect(photo?.type).toBe('photo_submitted');
@@ -352,7 +354,7 @@ describe('GET /api/friends/:id/timeline（10ソースを3CTEへ割った問い�
   });
 
   /*
-   * IDEA-03「重複なし」。受信メッセージは messages_log と
+   * 「重複なし」。受信メッセージは messages_log と
    * analytics_events の両方へ記録される（webhook.ts）。
    * analytics 側の同じ出来事は履歴から外す。
    */
@@ -426,4 +428,40 @@ describe('ORDER BYのtiebreak（仕様固定）', () => {
     // 文字列としての id 降順 = tie-c, tie-b, tie-a。
     expect(tieIds).toEqual(['tie-c', 'tie-b', 'tie-a']);
   });
+});
+
+test('予約の日本時間の記録へオフセットを付け、UTCの記録は動かさない', async () => {
+  sqlite.pragma('foreign_keys = OFF');
+  sqlite.exec(`INSERT INTO bookings (id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at,updated_at)
+    VALUES ('jst-booking','acct-1','friend-1','staff-x','menu-x','2999-01-01T00:00:00Z','2999-01-01T01:00:00Z','2999-01-01T01:00:00Z','confirmed',0,'2026-12-09T09:46:00Z','2026-12-09T18:46:00.000');`);
+  sqlite.exec("INSERT INTO messages_log(id,friend_id,direction,message_type,content,created_at) VALUES ('utc-message','friend-1','incoming','text','QA-1209','2026-12-09T10:00:00Z')");
+  const res = await createApp(asD1(sqlite)).request('/api/friends/friend-1/timeline');
+  const body = await res.json() as {data:{items:Array<{id:string;occurredAt:string}>}};
+  expect(body.data.items.slice(0,2).map(i=>i.id)).toEqual(['utc-message','jst-booking']);
+  const at = body.data.items.find(i => i.id === 'jst-booking')?.occurredAt;
+  expect(at).toBe('2026-12-09T18:46:00.000+09:00');
+  expect(new Date(at!).toISOString()).toBe('2026-12-09T09:46:00.000Z');
+  sqlite.prepare("UPDATE bookings SET updated_at='2026-12-09T09:46:00.000Z' WHERE id='jst-booking'").run();
+  const again = await createApp(asD1(sqlite)).request('/api/friends/friend-1/timeline');
+  const next = await again.json() as typeof body;
+  expect(next.data.items.find(i => i.id === 'jst-booking')?.occurredAt).toBe('2026-12-09T09:46:00.000Z');
+});
+
+test('event/calendar/reminder/message のJSTと旧フォームのUTCを同じ瞬間で表示・整列する',async()=>{
+  sqlite.pragma('foreign_keys = OFF');
+  sqlite.exec(`UPDATE event_bookings SET updated_at='2026-12-10T18:00:00.000' WHERE id='booking-1';
+    INSERT INTO calendar_bookings(id,connection_id,friend_id,title,start_at,end_at,created_at,updated_at)
+      VALUES ('time-calendar','unused','friend-1','QA-409','2999-01-01','2999-01-01','2026-12-10T17:55:00.000','2026-12-10T17:55:00.000');
+    INSERT INTO friend_reminders(id,friend_id,reminder_id,target_date,updated_at) VALUES ('time-reminder','friend-1','unused','2999-01-01','2026-12-10T17:50:00.000');
+    INSERT INTO form_submissions(id,form_id,friend_id,created_at) VALUES ('time-form','form-1','friend-1','2026-12-10 08:45:00');
+    INSERT INTO messages_log(id,friend_id,direction,message_type,content,created_at) VALUES
+      ('time-message','friend-1','incoming','text','QA-409','2026-12-10T08:30:00Z'),
+      ('time-compact','friend-1','incoming','text','QA-409','2026-12-10T18:01:00+0900'),
+      ('time-lower-z','friend-1','incoming','text','QA-409','2026-12-10T09:02:00z'),
+      ('time-date','friend-1','incoming','text','QA-409','2026-12-10');`);
+  const body=await fetchTimeline(createApp(asD1(sqlite)));
+  const rows=body.data.items.filter(i=>i.id.startsWith('time-')||i.id==='booking-1');
+  expect(rows.map(i=>i.id)).toEqual(['time-lower-z','time-compact','booking-1','time-calendar','time-reminder','time-form','time-message','time-date']);
+  const times=Object.fromEntries(rows.map(i=>[i.id,new Date(i.occurredAt).toISOString()]));
+  expect(times).toMatchObject({'booking-1':'2026-12-10T09:00:00.000Z','time-calendar':'2026-12-10T08:55:00.000Z','time-reminder':'2026-12-10T08:50:00.000Z','time-form':'2026-12-10T08:45:00.000Z','time-date':'2026-12-09T15:00:00.000Z'});
 });

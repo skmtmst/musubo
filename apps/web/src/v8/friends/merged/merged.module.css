@@ -1,0 +1,76 @@
+/* ★V8 統合ユーザー（Pencil ）。値は globals.css の --tpl-fr-*。 */
+.colFriends { width: var(--tpl-fr-mu-col-friends); }
+.colState { width: var(--tpl-fr-mu-col-state); }
+.colDate { width: var(--tpl-fr-mu-col-date); }
+.colMenu { width: var(--tpl-fr-mu-col-menu); }
+
+:global(:root) .table thead th.th {
+  height: var(--tpl-fr-mu-thead-h);
+  padding: 0 var(--tpl-fr-stack-gap) 0 0;
+  border-top: 0;
+  background: transparent;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-fr-desc-lh);
+}
+
+:global(:root) .table thead th.th:first-child { padding-left: var(--tpl-fr-cell-inset); }
+:global(:root) .table thead th.th:last-child { padding-right: var(--tpl-fr-cell-inset); }
+:global(:root) .table thead tr { background: transparent; border-top: 0; }
+
+:global(:root) .table td.td,
+:global(:root) .table td.tdMenu {
+  height: var(--tpl-fr-mu-row-h);
+  padding: 0 var(--tpl-fr-stack-gap) 0 0;
+  font-size: var(--text-caption);
+  line-height: var(--tpl-fr-desc-lh);
+  vertical-align: middle;
+}
+
+:global(:root) .table td.td:first-child { padding-left: var(--tpl-fr-cell-inset); }
+:global(:root) .table td.tdMenu { padding-right: var(--tpl-fr-cell-inset); }
+
+.person { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-compact-gap); min-width: 0; }
+
+.name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-action);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-fr-back-lh);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.name:hover { text-decoration: underline; }
+.nameStatic { color: var(--color-ink); }
+
+.contact {
+  display: block;
+  color: var(--color-ink-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-fr-contact-lh);
+  white-space: nowrap;
+}
+
+.cellText { display: block; overflow: hidden; color: var(--color-ink); text-overflow: ellipsis; white-space: nowrap; }
+.menuBox { display: flex; justify-content: flex-end; }
+.stateCell { padding: var(--tpl-fr-state-pad); }
+
+.accountsRow td { padding: var(--tpl-fr-applied-pad); background: var(--color-canvas-sunken); }
+.accounts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--tpl-fr-area-gap); font-size: var(--text-caption); color: var(--color-ink-secondary); }
+.accountsTitle { margin: 0 0 var(--tpl-fr-btn-gap); color: var(--color-ink-faint); font-size: var(--text-caption); }
+.accountList { display: flex; flex-direction: column; gap: var(--tpl-fr-tag-gap); margin: 0; padding: 0; list-style: none; }
+.accountList li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-toolbar-gap); }
+.accountName { color: var(--color-ink); font-weight: 600; }
+.contacts p { margin: 0; }
+.closeLink { display: inline-flex; align-items: flex-start; gap: var(--tpl-fr-tag-gap); color: var(--color-action); font-weight: 600; }
+
+.pagerCount { color: var(--color-ink-secondary); font-size: var(--text-label); line-height: var(--tpl-fr-pager-lh); }
+
+/* 行（乗せたときの地の変化は共通の動きの速さ）。 */
+.row { transition: background-color var(--motion-fast) var(--motion-ease-out); }

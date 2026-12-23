@@ -86,17 +86,17 @@ describe('カルーセル素材の変換', () => {
 });
 
 describe('リッチメッセージの変換', () => {
-  it('画像・説明・リンクを1つの Flex に直す', () => {
+  it('タップ範囲を持つイメージマップに直す', () => {
     const result = convertBroadcastAsset('rich_message', '秋の便り', {
-      imageUrl: 'https://example.com/a.png',
+      imageUrl: 'https://example.com/a.png',baseUrl:'https://example.com/images/map',baseSize:{width:1040,height:520},tapAreas:[{x:0,y:0,width:100,height:100,actionType:'uri',uri:'https://example.com/lp'}],
       description: '新米の季節です',
       actionUrl: 'https://example.com/lp',
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.message.messageType).toBe('flex');
+    expect(result.message.messageType).toBe('imagemap');
     const bubble = JSON.parse(result.message.messageContent) as Record<string, unknown>;
-    expect(bubble.type).toBe('bubble');
+    expect(bubble.baseSize).toEqual({width:1040,height:520});
     expect(result.message.messageContent).toContain('新米の季節です');
     expect(result.message.messageContent).not.toContain('assetId');
   });
@@ -108,16 +108,26 @@ describe('リッチメッセージの変換', () => {
 });
 
 describe('クーポン・リサーチの変換', () => {
-  it.each(['coupon', 'research'] as const)('%sは内容とリンク先を読める文にする', (kind) => {
-    const result = convertBroadcastAsset(kind, '案内', {
-      description: '500円引き',
-      actionUrl: 'https://example.com/c',
+  it('リサーチは同じLIFFの回答画面を開くボタンにする', () => {
+    const result = convertBroadcastAsset('research', '案内', {
+      assetId: 'research-1', description: '答えてください', questions: [{ text: 'お名前', format: 'free', required: true }],
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.message.messageType).toBe('text');
-    expect(result.message.messageContent).toBe('500円引き\nhttps://example.com/c');
-    expect(result.message.messageContent).not.toContain('assetId');
+    expect(result.message.messageType).toBe('flex');
+    const card = JSON.parse(result.message.messageContent);
+    expect(card.footer.contents[0].action).toEqual({ type: 'uri', label: '回答する', uri: 'https://liff.line.me/{{liff_id}}/?page=research&researchId=research-1' });
+  });
+  it('未保存・質問なしのリサーチは送信できない', () => {
+    expect(convertBroadcastAsset('research', '案内', { description: '旧設定' }).ok).toBe(false);
+    expect(convertBroadcastAsset('research', '案内', { assetId: 'r1', description: '旧設定' }).ok).toBe(false);
+  });
+  it('次に空いている回へ申し込むリサーチを送信できる', () => {
+    const result = convertBroadcastAsset('research', '案内', {
+      assetId: 'r1', questions: [{ text: 'お名前', format: 'free', required: true }],
+      answerActions: [{ actionType: 'event_booking', config: { eventId: 'e1' } }],
+    });
+    expect(result.ok).toBe(true);
   });
 
   it('空のクーポンは作り直し方で止める', () => {
@@ -131,4 +141,21 @@ describe('種類の判定', () => {
     expect(isBroadcastAssetKind('carousel')).toBe(false);
     expect(isBroadcastAssetKind('text')).toBe(false);
   });
+});
+
+it('札1文字で保存検査したカードも原文の安定IDを保持し、実値の検査は別に行う',()=>{
+  const token=`{{answer:${'form'.repeat(15)}:stable-block}}`;
+  const payload={cards:[{title:token,description:token,actionType:'message',actionLabel:token,actionText:token}]};
+  const source=convertBroadcastAsset('card_message','見本',payload,{template:true});
+  expect(source.ok).toBe(true);
+  if(source.ok)expect(source.message.messageContent).toContain(token);
+  expect(convertBroadcastAsset('card_message','見本',payload).ok).toBe(false);
+  expect(convertBroadcastAsset('card_message','見本',{cards:[{title:'見本',description:'見本',actionType:'message',actionLabel:'あ'.repeat(21),actionText:'見本'}]}).ok).toBe(false);
+});
+
+it('素材編集中の長い参照は札として検査し、送信時は実値の長さを調べる',()=>{
+  const token='{{answer:sample-form:sample-question}}';
+  const payload={baseSize:{width:1040,height:1040},tapAreas:[{x:0,y:0,width:100,height:100,actionType:'message',value:token.repeat(20)}]};
+  expect(validateAssetPayload('rich_message',{...payload,imageUrl:'https://example.invalid/sample.png'},{template:true})).toBeNull();
+  expect(validateAssetPayload('rich_message',{...payload,imageUrl:'https://example.invalid/sample.png'})).not.toBeNull();
 });

@@ -1,0 +1,365 @@
+/*
+ * ★V8-B オートメーション ルールを作る（・競合 ）。
+ * 枠・頭・右の列の外枠・下の帯は型（CreatePage）が持つ。ここは段（カード）と右の列の中身だけ。
+ */
+
+.inputError { margin: 0; color: var(--color-danger); font-size: var(--text-caption); }
+
+.viewerBand { margin: 0; }
+
+/* 競合の帯：頭の下・左右の列の上に板いっぱい。型の「頭と本文の間の段」に置く。 */
+.conflictIcon {
+  flex-shrink: 0;
+  color: var(--color-status-warn-deep);
+}
+.conflictText {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--tpl-cfl-head-gap);
+  min-width: 0;
+}
+.conflictTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 700;
+  line-height: var(--tpl-row-name-lh);
+}
+.conflictNote {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-text-sm-lh);
+}
+
+/* 段の枠・余白・間は共通Card(form/normal)が持つ。 */
+.cardHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-cfl-head-gap);
+}
+.cardTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-card-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-cfl-title-lh);
+}
+.cardDesc {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-text-sm-lh);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-fa-ed-field-gap);
+  min-width: 0;
+}
+.label {
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: var(--tpl-chip-label-lh);
+}
+.subLabel {
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: var(--tpl-text-sm-lh);
+}
+
+/* 青い字のリンク（ほかのきっかけ・条件を足す・することを足す）。 */
+.linkButton {
+  align-self: flex-start;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-action);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-text-sm-lh);
+  text-align: left;
+  cursor: pointer;
+}
+.linkButton:hover {
+  text-decoration: underline;
+}
+.linkRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-cfl-link-gap);
+}
+
+/* どんなときに：選ぶカード（高さ98・余白14・間10）。 */
+.triggerGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-body-gap);
+}
+.groupLabel {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-text-sm-lh);
+}
+.triggerGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tpl-cfl-target-gap);
+}
+.triggerCard {
+  min-height: var(--tpl-cfl-target-h);
+}
+
+/* 段の中の小さな箱（きっかけの詳しい設定・確認・読めない条件）。 */
+.subBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-body-gap);
+  padding: var(--tpl-fa-ed-sub-pad);
+  border-radius: var(--radius-card);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  box-shadow: var(--card-shadow);
+}
+.subTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 700;
+  line-height: var(--tpl-chip-label-lh);
+}
+.formGrid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-body-gap);
+}
+
+/* だれに：選ぶ欄の形のボタン（押すと条件の窓）。 */
+.selectBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tpl-fa-ed-field-gap);
+  width: 100%;
+  height: var(--tpl-chip-h);
+  padding: var(--tpl-fa-ed-select-pad);
+  border: 0;
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--color-control-border);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: var(--tpl-chip-label-lh);
+  cursor: pointer;
+}
+.selectBox > svg {
+  flex-shrink: 0;
+  color: var(--color-ink-secondary);
+}
+.selectText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 何をするか：1行＝番号・何を・どれを・「…」。行は枠1・角10・余白12。 */
+.actionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-section-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-rule-row-gap);
+  padding: var(--tpl-rule-row-gap);
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+}
+.actionNum {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--tpl-cfl-num);
+  height: var(--tpl-cfl-num);
+  border-radius: var(--radius-pill);
+  background: var(--color-shell);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--tpl-text-sm-lh);
+}
+.actionText {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--tpl-cfl-head-gap);
+  min-width: 0;
+}
+.actionText strong {
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-row-name-lh);
+}
+.actionText small {
+  overflow: hidden;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-row-sub-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 「…」とメニューの目印を1つの横並びに包む（目印が行の中で1段を取らない）。 */
+.menuBox {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+/* 「…」は共通の RowMenu。絵の大きさ（chip の高さ）を共通の印ボタン（36）より強く当てる。 */
+.menuBox > button.menuButton {
+  display: inline-grid;
+  place-items: center;
+  width: var(--tpl-chip-h);
+  height: var(--tpl-chip-h);
+  flex: 0 0 var(--tpl-chip-h);
+  border: 0;
+  border-radius: var(--radius-control);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+.menuBox > button.menuButton:hover {
+  background: var(--color-shell);
+}
+
+/* ===== 右の列：小さなカード（枠1・角12・余白16・中の間8）を間14で積む ===== */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-row);
+  width: 100%;
+}
+.sideHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-body-gap);
+}
+.sideTitleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-fa-ed-field-gap);
+}
+.sideTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: var(--tpl-chip-label-lh);
+}
+.sideBody {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cfl-side-lh);
+}
+.sideNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-row-sub-lh);
+}
+.kvList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-body-gap);
+  margin: 0;
+}
+.kvRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--tpl-body-gap);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-text-sm-lh);
+}
+.kvRow dt {
+  flex-shrink: 0;
+  color: var(--color-ink-secondary);
+}
+.kvRow dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-weight: 700;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kvRow dd.kvLight {
+  font-weight: 600;
+}
+.cautionList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-cfl-side-lh);
+}
+.noteList {
+  margin: 0;
+  padding-left: var(--tpl-cfl-list-indent);
+}
+.buttonRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-body-gap);
+}
+.testAction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-fa-ed-field-gap);
+}
+.testAction > [role='status'] {
+  text-align: left;
+}
+
+/* 窓の中身。 */
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-section-gap);
+}
+.compareGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tpl-rule-row-gap);
+}
+
+/* 下書きを仕上げる：どの見本から作ったかの帯。頭の説明のすぐ下（間 8）。 */
+.sourceIcon {
+  flex-shrink: 0;
+  color: var(--color-status-info);
+}

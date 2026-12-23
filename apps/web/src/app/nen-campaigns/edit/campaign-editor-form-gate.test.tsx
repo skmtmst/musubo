@@ -29,7 +29,7 @@ vi.mock('next/link', () => ({
     <a href={href} {...rest}>{children}</a>
   ),
 }))
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useRouter: () => ({ push: navigation.push }),
 }))
 
@@ -49,8 +49,11 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
   }
 })
 
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({ ...(await importOriginal()), useStaffRole: () => 'owner' }))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+
 const { AccountProvider } = await import('@/contexts/account-context')
-const { default: CampaignEditor } = await import('./campaign-editor')
+const { default: CampaignEditor } = await import('@/v8/nen-campaigns/edit')
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -107,7 +110,7 @@ async function mount() {
 
 function saveButton(): HTMLButtonElement {
   const found = Array.from(container.querySelectorAll('button')).find(
-    (element) => element.textContent === '配信内容を保存',
+    (element) => element.textContent === '配信内容を保存する',
   )
   if (!found) throw new Error('保存ボタンが見つかりません')
   return found as HTMLButtonElement
@@ -130,6 +133,7 @@ function fakeStorage(): Storage {
 }
 
 beforeEach(() => {
+  document.documentElement.dataset.theme = 'v8'
   vi.clearAllMocks()
   vi.stubGlobal('localStorage', fakeStorage())
   lineAccountsListApi.mockResolvedValue({
@@ -152,6 +156,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   if (root) await act(async () => { root.unmount() })
+  container.remove()
+  delete document.documentElement.dataset.theme
   localStorage.clear()
   vi.unstubAllGlobals()
 })
@@ -171,7 +177,7 @@ describe('NEN-07: つなぐ回答フォームが使えない設定（実mount）
     await click(saveButton())
     await settle()
     expect(updateSettingApi).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('選び直してから保存してください')
+    expect(container.querySelector('#nen-edit-form')?.getAttribute('aria-invalid')).toBe('true')
   })
 
   it('公開されていないフォームは候補つき入力で理由つきで選べない', async () => {
@@ -188,37 +194,24 @@ describe('NEN-07: つなぐ回答フォームが使えない設定（実mount）
     })
     await mount()
 
-    const input = container.querySelector('input[role="combobox"]')
-    expect(input).not.toBeNull()
-    const toggle = Array.from(container.querySelectorAll('button')).find(
-      (element) => element.getAttribute('aria-label') === '候補を開く',
-    )
-    expect(toggle).toBeDefined()
-    await click(toggle!)
-
-    // 候補は最上層（MenuPortal→document.body）に出る。器の中にはいない。
-    const options = Array.from(document.querySelectorAll('[role="option"]'))
-    const live = options.find((option) => option.textContent?.includes('公開中のフォーム'))
-    const draft = options.find((option) => option.textContent?.includes('下書きフォーム'))
-    expect(live?.getAttribute('aria-disabled')).toBeNull()
-    expect(draft?.getAttribute('aria-disabled')).toBe('true')
-    expect(draft?.textContent).toContain('公開されていないため選べません')
-    // 緑の点は「使える」の意味だけ。下書きは灰色の点。
-    expect(live?.querySelector('[data-dot="green"]')).not.toBeNull()
-    expect(draft?.querySelector('[data-dot="gray"]')).not.toBeNull()
-
-    // 公開されていない候補を押しても動作は足されない。
-    await click(draft as HTMLElement)
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="回答フォームを開かせる：選択する"]')!
+    expect(toggle).toBeTruthy()
+    await click(toggle)
+    const options = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="radio"]')]
+    const live = options.find((option) => option.getAttribute('aria-label') === '公開中のフォーム')!
+    const draft = options.find((option) => option.getAttribute('aria-label') === '下書きフォーム')!
+    expect(live.disabled).toBe(false)
+    expect(draft.disabled).toBe(true)
+    expect(draft.closest('label')?.textContent).toContain('公開されていないため選べません')
+    await click(draft)
+    expect(container.querySelector('#nen-edit-form')?.parentElement?.textContent).not.toContain('下書きフォーム')
+    await click(live)
+    await click([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) => button.textContent === '選択する')!)
     await settle()
-    expect(container.textContent).not.toContain('回答フォーム「下書きフォーム」を開く')
-
-    // キーボードだけで公開中の候補を選ぶと動作が足される。
-    await act(async () => {
-      (input as HTMLInputElement).focus()
-      ;(input as HTMLInputElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    })
+    expect(container.querySelector('#nen-edit-form')?.parentElement?.textContent).toContain('公開中のフォーム')
+    await click(saveButton())
     await settle()
-    expect(container.textContent).toContain('回答フォーム「公開中のフォーム」を開く')
+    expect(updateSettingApi).toHaveBeenCalledWith(ACCOUNT_ID, CAMPAIGN_KEY, expect.objectContaining({ afterActions: [expect.objectContaining({ kind: 'open_form', formId: 'form-live', formName: '公開中のフォーム' })] }))
   })
 
   it('使えるフォームなら「つながる先」に名前と公開状態が出て保存できる', async () => {
@@ -229,7 +222,9 @@ describe('NEN-07: つなぐ回答フォームが使えない設定（実mount）
     })
     await mount()
 
-    expect(container.textContent).toContain('口コミ（公開中）')
+    // ★V8 の編集（campaign-editor-v8）は「つながる先」の欄に公開状態を出さない。つないだ名前と、問題の知らせが無いことを見る。
+    expect(container.querySelector('#nen-edit-form')?.parentElement?.textContent).toContain('口コミ')
+    expect(container.textContent).not.toContain('つなぐ回答フォームは公開されていません')
     await click(saveButton())
     await settle()
     expect(updateSettingApi).toHaveBeenCalledTimes(1)

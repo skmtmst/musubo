@@ -1,0 +1,304 @@
+import { formatYen } from '@line-crm/shared';
+import { useCustomerWords } from '../components/customer-style-scope.js';
+import { useUrlStep } from '../lib/use-url-step.js';
+import WaitlistOfferSheet from '../components/waitlist-offer-sheet.js';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import MenuList from '../components/menu-list.js';
+import BookingStorePhotos from '../components/booking-store-photos.js';
+import RepeatCard from '../components/repeat-card.js';
+import StaffList, { nominationFee } from '../components/staff-list.js';
+import DateTimePicker, { type SlotPick } from '../components/date-time-picker.js';
+import Confirm from '../components/confirm.js';
+import BookingPayment from '../components/booking-payment.js';
+import Done from '../components/done.js';
+import LiffHeader from '../components/ui/liff-header.js';
+import LiffLookScope from '../components/liff-look-scope.js';
+import Stepper from '../components/ui/Stepper.js';
+import BottomBar from '../components/ui/bottom-bar.js';
+import Button from '../components/ui/button/index.js';
+import { api, type MenuItem, type StaffItem } from '../lib/api.js';
+import PartyMenuStep, { PartyStaffStep, PartySummary } from '../components/party-step.js';
+import { staffBookingPrice } from '../lib/booking-price.js';
+import { initialParty, partyCapable, totals, type PartyState } from '../lib/party.js';
+
+type Step = 'menu' | 'staff' | 'datetime' | 'confirm' | 'payment' | 'done';
+
+
+/**
+ * ご予約 (★V8・→→/→→)。手順は4つ。
+ * 進む操作は下の操作の帯に1つだけ。API・画面の流れ・保存の中身はそのまま。
+ * 上の帯は ×・題・店名 (LiffHeader)。手順の印は短い緑の棒 (Stepper)。
+ */
+export default function Booking() {
+  const words = useCustomerWords();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const isPeek = params.get('mode') === 'peek';
+
+  const [initialMenuId] = useState(params.get('menu_id'));
+  const menuTouched = useRef(false);
+  const [step, setStep] = useUrlStep<Step>('menu', { search: params.toString(), write: (query, replace) => setParams(query, { replace }) });
+  const [menu, setMenu] = useState<MenuItem | null>(null);
+  const [addonStatus, setAddonStatus] = useState<'idle' | 'loading' | 'failed' | 'ready'>('idle');
+  const addonGeneration = useRef(0);
+  useEffect(() => () => { addonGeneration.current++; }, []);
+  const [staff, setStaff] = useState<StaffItem | null>(null);
+  /* 同伴・追加メニュー（B5）。メニューが許したときだけ使う。1 人で追加なしなら今までどおり。 */
+  const [party, setParty] = useState<PartyState>(initialParty);
+  const [changingMenu, setChangingMenu] = useState(false);
+  const confirmBack = useRef<(() => void) | null>(null);
+  const [slot, setSlot] = useState<SlotPick | null>(null);
+  const [bookingId, setBookingId] = useState<string | null>(null);
+  const [paymentDue, setPaymentDue] = useState(false);
+  /* キャンセル料の決まりがオンの店は、確認の段から手順の帯に「お支払い」（カードの登録）を出す（kwC8E）。 */
+  const [cardStep, setCardStep] = useState(false);
+  const [prepayNotice, setPrepayNotice] = useState<string | null>(null);
+  const [doneStatus, setDoneStatus] = useState('requested');
+  // 予約のルール「ご利用先が承認してから確定する」。読めなければ承認あり扱い。
+  const [autoConfirm, setAutoConfirm] = useState(false);
+  const [cancelDeadline, setCancelDeadline] = useState<number | null>(null);
+  useEffect(() => {
+    if (!initialMenuId) return;
+    let alive = true;
+    api.menus().then(({ menus }) => {
+      if (!alive || menuTouched.current) return;
+      const selected = menus.find(item => item.id === initialMenuId);
+      if (selected) { setMenu(selected); loadAddons(selected); setStep('staff'); }
+    }).catch(() => { /* 非公開・削除済み・取得失敗は通常の選択へ戻す。 */ });
+    return () => { alive = false; };
+  }, [initialMenuId]);
+  useEffect(() => {
+    let alive = true;
+    api
+      .bookingSettings()
+      .then((r) => {
+        if (alive) { setAutoConfirm(r.approval_mode === 'automatic'); setCancelDeadline(r.cancel_deadline_minutes_before ?? null); }
+      })
+      .catch(() => {
+        if (alive) setAutoConfirm(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // 読み込み中・失敗の間は下の帯を出さない (押せないボタンの飾りを置かない)。
+  const [stepReady, setStepReady] = useState(false);
+  const [emptyDatetime, setEmptyDatetime] = useState(false);
+  useEffect(() => {
+    setStepReady(false);
+  }, [step]);
+
+  function exitPeekToBooking() {
+    // peek モードを抜けて通常フローへ。同じ menu/staff/slot を持ち回したまま step を進める。
+    const next = new URLSearchParams(params);
+    next.delete('mode');
+    next.set('step', 'confirm');
+    setStep('confirm');
+    navigate({ pathname: '/booking', search: next.toString() }, { replace: true });
+  }
+
+  /** 追加メニューを確認できるまで予約を進めない。 */
+  function loadAddons(m: MenuItem) {
+    const generation = ++addonGeneration.current;
+    setAddonStatus('loading');
+    Promise.resolve().then(() => api.addons(m.id)).then((addons) => {
+      if (generation !== addonGeneration.current) return;
+      setMenu((cur) => (cur && cur.id === m.id ? { ...cur, addons } : cur));
+      setAddonStatus('ready');
+    }).catch(() => {
+      if (generation === addonGeneration.current) setAddonStatus('failed');
+    });
+  }
+
+  function pickMenu(m: MenuItem) {
+    menuTouched.current = true;
+    // 選び直したら後の選択は捨てる (古い担当・日時のまま送らない)。
+    if (m.id !== menu?.id) {
+      setStaff(null);
+      setSlot(null);
+      setParty(initialParty());
+    }
+    setChangingMenu(false);
+    setMenu(m);
+    loadAddons(m);
+  }
+
+  function pickStaff(s: StaffItem) {
+    if (s.id !== staff?.id) setSlot(null);
+    setStaff(s);
+    setParty(current => ({ ...current, members: current.members.map((member, index) => index === 0 ? { ...member, staff: s, designated: s.is_designation_optional !== 1 } : member) }));
+  }
+
+  function changeParty(next: PartyState) {
+    setParty(next);
+    setSlot(null);
+  }
+
+  /* 2 人以上・追加メニューあり。確認と送信を組の形にする。 */
+  const addonsBlocked = menu !== null && addonStatus !== 'ready';
+  const partyActive = party.size > 1 || party.members[0]?.addonIds.length > 0;
+  const partyMode = step === 'menu' && !changingMenu && partyCapable(menu);
+  /* 受け付けましたの札の担当。指名なしの枠（店の仮の担当）は名前でなく「指名なし」。2人以上の同伴は人ごとに違うので出さない。 */
+  const doneStaffName = !staff || party.size > 1 ? null : staff.is_designation_optional === 1 ? '指名なし' : staff.display_name;
+  const STEPS = [words.bookingContent, words.staff, '日時', '確認'];
+  const steps = paymentDue || cardStep ? [...STEPS, 'お支払い'] : STEPS;
+  const stepIndex =
+    step === 'menu' ? 0 : step === 'staff' ? 1 : step === 'datetime' ? 2 : step === 'payment' ? 4 : 3;
+  /**
+   * メニュー・担当の読み込み中と失敗の間は、手順の印を出さない
+   * (★V8 ・ は上の帯の下がすぐ骨組み・失敗の案内)。
+   */
+  const waiting = (step === 'menu' || step === 'staff') && !stepReady;
+  /* 予約トップ（メニューを選ぶ段）から、これからの予約と済んだ予約を確かめる入口。
+     同伴・追加メニューの形の帯でも同じ場所（主ボタンの下の小さな文字）に置く。 */
+  const historyEntry = (
+    <Button variant="text" onClick={() => navigate({ pathname: '/booking/history', search: params.toString() })}>
+      予約の履歴を見る
+    </Button>
+  );
+
+  return (
+    <LiffLookScope className="min-h-screen bg-canvas">
+      <LiffHeader title={words.bookingTitle} backLabel={step === 'confirm' ? '確かめを閉じて日時に戻る' : '戻る'} onBack={step === 'staff' ? () => setStep('menu') : step === 'datetime' ? () => setStep('staff') : step === 'confirm' ? () => (confirmBack.current ? confirmBack.current() : setStep('datetime')) : undefined} />
+      {(params.get('waitlist')||params.get('seat_waitlist'))&&<WaitlistOfferSheet id={params.get('waitlist')||params.get('seat_waitlist')!} seat={!!params.get('seat_waitlist')} decline={params.get('action')==='decline'} onClose={()=>{const next=new URLSearchParams(params);next.delete('waitlist');next.delete('seat_waitlist');next.delete('action');navigate({pathname:'/booking',search:next.toString()},{replace:true});}} />}
+      {step !== 'done' && !waiting && !(step === 'datetime' && emptyDatetime) && <Stepper steps={steps} current={stepIndex} />}
+      <div className={`mx-auto w-full max-w-md px-4 pt-3 ${waiting ? 'pb-3' : 'pb-40'}`}>
+        {/* ★A: ページを移らず、段が替わるたび中身だけ右から移り変わる。 */}
+        <div key={step} className="liff-step">
+        {addonsBlocked && menu ? (
+          <div role="status" className="space-y-3 text-center">
+            <p>{addonStatus === 'failed' ? '追加メニューを読み込めませんでした。もう一度お試しください。' : '追加メニューを読み込んでいます…'}</p>
+            {addonStatus === 'failed' && <Button variant="secondary" onClick={() => loadAddons(menu)}>もう一度読み込む</Button>}
+            <Button variant="text" onClick={() => { addonGeneration.current++; setMenu(null); setAddonStatus('idle'); setParty(initialParty()); setStep('menu'); }}>{`${words.bookingContent}を選び直す`}</Button>
+          </div>
+        ) : <>
+        {step === 'menu' && partyMode && (
+          <PartyMenuStep menu={menu!} party={party} onParty={changeParty} onChangeMenu={() => setChangingMenu(true)} />
+        )}
+        {step === 'menu' && !partyMode && (
+          <div data-design-node="IruGD" className="flex flex-col gap-3.5">
+            <RepeatCard
+              onRepeat={(m, s) => {
+                pickMenu(m);
+                pickStaff(s);
+                setStep('datetime');
+              }}
+            />
+            <MenuList selectedId={menu?.id ?? null} onSelect={pickMenu} onLoadState={setStepReady} />
+            <BookingStorePhotos />
+          </div>
+        )}
+        {step === 'staff' && menu && party.size > 1 && (
+          <PartyStaffStep menu={menu} party={party} onParty={changeParty} onLoadState={setStepReady} />
+        )}
+        {step === 'staff' && menu && party.size === 1 && (
+          <div data-design-node="biNP5">
+            <StaffList
+              key={menu.id}
+              menu={menu}
+              selectedId={staff?.id ?? null}
+              onSelect={pickStaff}
+              onLoadState={setStepReady}
+            />
+          </div>
+        )}
+        {step === 'datetime' && menu && staff && (
+          <DateTimePicker
+            key={`${menu.id}-${staff.id}-${party.members[0].addonIds.join(',')}`}
+            addonIds={party.members[0].addonIds}
+            additionalDurationMinutes={(menu.addons ?? []).filter(a => party.members[0].addonIds.includes(a.id)).reduce((sum, a) => sum + a.duration_minutes, 0)}
+            menu={menu}
+            staff={staff}
+            hint={isPeek ? '空き状況の確認モードです' : undefined}
+            selected={slot}
+            onSelect={setSlot}
+            onConfirm={isPeek ? exitPeekToBooking : () => setStep('confirm')}
+            confirmLabel={isPeek ? 'この時間で予約に進む' : undefined}
+            onBackToStaff={() => setStep('staff')}
+            onEmptyState={setEmptyDatetime}
+          />
+        )}
+        {step === 'confirm' && menu && staff && slot && (
+          <Confirm
+            menu={menu}
+            staff={staff}
+            slot={slot}
+            autoConfirm={autoConfirm}
+            cancelDeadlineMinutesBefore={cancelDeadline}
+            onPolicyChange={setCardStep}
+            onPaymentChange={setPaymentDue}
+            onBack={() => { setPaymentDue(false); setStep('datetime'); }}
+            onRegisterBack={(fn) => { confirmBack.current = fn; }}
+            party={partyActive ? party : undefined}
+            onSubmitted={(result) => {
+              setBookingId(result.bookingId);
+              setDoneStatus(result.status);
+              // お支払いありのときだけ支払いの段へ。なしの店では今までどおり完了へ。
+              // 前払いのみの案内があるときは完了の段で案内と支払いへのボタンを出す。
+              setPaymentDue(Boolean(result.payment));
+              setPrepayNotice(result.prepayNotice);
+              setStep(result.payment ? 'payment' : 'done');
+            }}
+          />
+        )}
+        {step === 'payment' && menu && staff && slot && bookingId && paymentDue && (
+          <BookingPayment
+            bookingId={bookingId}
+            menuName={menu.name}
+            initialAmount={partyActive ? totals(party, menu).price : staffBookingPrice(staff)}
+            slot={slot}
+            durationMinutes={partyActive ? totals(party, menu).minutes : staff.duration_minutes}
+          />
+        )}
+        {step === 'done' && menu && staff && slot && (
+          <Done
+            menuName={menu.name}
+            staffName={doneStaffName}
+            slot={slot}
+            durationMinutes={partyActive ? totals(party, menu).minutes : staff.duration_minutes}
+            status={doneStatus}
+            bookingId={bookingId}
+            prepayNotice={prepayNotice}
+          />
+        )}
+        </>}
+        </div>
+      </div>
+      {!addonsBlocked && step === 'menu' && !partyMode && stepReady && (
+        <BottomBar>
+          <Button variant="primary" disabled={!menu} onClick={() => setStep('staff')}>
+            担当を選ぶ
+          </Button>
+          {historyEntry}
+        </BottomBar>
+      )}
+      {!addonsBlocked && step === 'menu' && partyMode && menu && (
+        <BottomBar>
+          <PartySummary party={party} first={menu} />
+          <Button variant="primary" onClick={() => setStep('staff')}>
+            担当を選ぶ
+          </Button>
+          {historyEntry}
+        </BottomBar>
+      )}
+      {!addonsBlocked && step === 'staff' && stepReady && (
+        <BottomBar>
+          {!partyActive && menu && staff && menu.price_mode !== 'inquiry' && menu.base_price > 0 ? (
+            <p className="mb-2.5 flex items-baseline gap-2 text-[13px] text-liff-sub" data-booking-total="">
+              <span>合計</span>
+              <span className="text-[17px] font-bold text-ink">{formatYen(staffBookingPrice(staff))}</span>
+              <span className="text-xs">{nominationFee(menu, staff) > 0
+                ? `（料金 ${formatYen(staff.price)}・指名料 ${formatYen(nominationFee(menu, staff))}）`
+                : `（料金 ${formatYen(staff.price)}・指名料なし）`}</span>
+            </p>
+          ) : null}
+          {partyActive && menu ? <PartySummary party={party} first={menu} withFee /> : null}
+          <Button variant="primary" disabled={party.size > 1 ? !party.members[0].staff : !staff} onClick={() => { if (party.size > 1) { const lead = party.members[0].staff; if (lead && lead.id !== staff?.id) { setSlot(null); setStaff(lead); } } setStep('datetime'); }}>
+            日時を選ぶ
+          </Button>
+        </BottomBar>
+      )}
+    </LiffLookScope>
+  );
+}

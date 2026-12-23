@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
-// #513 M1・M7 の契約。
+// 承認の権限と成功時の監査記録の契約を検証する。
 //
 // M1: 旧口3つ(GET points/events/approvals)は定義系と同じ
 //     `conversionPermission('view')` で縛る。`/conversions` 権限の無い
@@ -10,6 +10,9 @@ import type { Env } from '../index.js';
 // M7: 承認 PATCH の監査は成功確定後に残す。400/404 の失敗では
 //     `conversion.approval.update` の監査を残さない。
 const dbMocks = {
+  recordAuditEvent: vi.fn(async () => undefined),
+  maskAuditIp: () => null,
+  auditDeviceFamily: () => null,
   getConversionPoints: vi.fn(),
   getConversionEvents: vi.fn(),
   getConversionApprovalQueue: vi.fn(),
@@ -17,9 +20,9 @@ const dbMocks = {
   decideConversionApproval: vi.fn(),
   syncAffiliateConversionMileage: vi.fn().mockResolvedValue(undefined),
   getConversionApprovalNotifyInfo: vi.fn().mockResolvedValue(null),
-  // N-212 の案件動作はここでは対象外 — 案件なしとして通す。
+  //  の案件動作はここでは対象外 — 案件なしとして通す。
   getConversionOfferActionPlan: vi.fn().mockResolvedValue(null),
-  // #819: 取消台帳。権限試験では「取り消し無し」にする。
+  // 取消台帳。権限試験では「取り消し無し」にする。
   getReversedEventIds: vi.fn().mockResolvedValue(new Set<string>()),
   listConversionReversals: vi.fn().mockResolvedValue([]),
   appendConversionReversal: vi.fn(),
@@ -83,9 +86,8 @@ function request(
 }
 
 function auditLogged(calls: unknown[][]): boolean {
-  return calls.some((args) => typeof args[0] === 'string'
-    && args[0].includes('"tag":"audit"')
-    && args[0].includes('"action":"conversion.approval.update"'));
+  return dbMocks.recordAuditEvent.mock.calls.some((args) =>
+    (args as unknown as [unknown, { action: string }])[1].action === 'conversion.approval.update');
 }
 
 beforeEach(() => {
@@ -101,7 +103,7 @@ beforeEach(() => {
   dbMocks.getConversionApprovalNotifyInfo.mockResolvedValue(null);
 });
 
-describe('旧口3つの /conversions 権限 (#513 M1)', () => {
+describe('成果地点・成果・承認の一覧は閲覧権限を確認する', () => {
   it.each([
     ['/api/conversions/points'],
     ['/api/conversions/events'],
@@ -128,7 +130,7 @@ describe('旧口3つの /conversions 権限 (#513 M1)', () => {
   });
 });
 
-describe('承認 PATCH の監査は成功後だけ (#513 M7)', () => {
+describe('成果の承認は保存が成功したときだけ監査を残す', () => {
   it('入力不備の 400 では監査を残さない', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {

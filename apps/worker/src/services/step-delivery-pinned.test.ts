@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite';
+import { useSqliteClock } from '../test-utils/sqlite-clock.js';
 import {
   createScenario,
   createScenarioStep,
@@ -9,7 +10,7 @@ import {
   updateScenarioStep,
 } from '@line-crm/db';
 import { processStepDeliveries } from './step-delivery';
-import { parseQuestionPostback } from './scenario-question';
+import { parseQuestionPostback } from '../features/scenarios/scenario-question';
 
 // 文面パリティ装飾だけモック（中身の同一性は既存の decoration テストが
 // 保証）。LINE 送信は偽クライアントで受け、DB は本物を使う。
@@ -51,7 +52,7 @@ function pushHarness() {
 }
 
 /**
- * cron 配信の版固定（#644）の実D1テスト。
+ * cron 配信の版固定の実D1テスト。
  *
  * 既存購読・同時公開・部分失敗・通削除・欠損参照・template 編集を、
  * 本物の SQLite（bootstrap 適用）で確かめる。
@@ -85,9 +86,37 @@ describe('processStepDeliveries の版固定（実D1）', () => {
     return { scenario, step1, enrollment };
   }
 
+  it('シナリオの配信は未解決の共通情報を送らない', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-17T00:00:00Z'));
+    useSqliteClock(testDb.raw, () => new Date());
+    try {
+      testDb.raw.prepare("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('account','店','ch','token','secret')").run();
+      const scenario = await createScenario(testDb.db, { name: '案内', triggerType: 'manual' });
+      testDb.raw.prepare("UPDATE scenarios SET line_account_id='account' WHERE id=?").run(scenario.id);
+      await createScenarioStep(testDb.db, { scenarioId: scenario.id, stepOrder: 0, messageType: 'text', messageContent: '営業時間: {{var.hours}}' });
+      insertFriend(testDb.raw, 'friend-1', { line_user_id: 'U-friend-1', line_account_id: 'account' });
+      await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'cron-var' });
+      await enrollFriendInScenario(testDb.db, 'friend-1', scenario.id);
+      const { sent, client } = pushHarness();
+      await processStepDeliveries(testDb.db, client as never);
+      expect(sent).toEqual([]);
+      expect(accountSends).toEqual([]);
+      expect(testDb.raw.prepare('SELECT var_key,reason FROM common_var_resolution_failures').all()).toEqual([{var_key:'hours',reason:'missing'}]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('配信停止の人には送らず、購読を一時停止する',async()=>{
+    const {enrollment}=await seedPublished();
+    testDb.raw.exec("INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token) VALUES('consent-account','試験','consent-channel','secret','token');UPDATE friends SET line_account_id='consent-account' WHERE id='friend-1';INSERT INTO friend_delivery_consents(line_account_id,friend_id,purpose,state,reason,source) VALUES('consent-account','friend-1','marketing','revoked','停止希望','manual')");
+    const {sent,client}=pushHarness();await processStepDeliveries(testDb.db,client as never);
+    expect(sent).toHaveLength(0);expect(accountSends).toHaveLength(0);
+    expect(testDb.raw.prepare('SELECT status FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({status:'paused'});
+  });
+
   it('下書き編集のあとも固定版の文面を送る', async () => {
     const { scenario, step1 } = await seedPublished();
-    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' });
+    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' }, step1.scenario_id);
 
     const { sent, client } = pushHarness();
     await processStepDeliveries(testDb.db, client as never);
@@ -143,7 +172,7 @@ describe('processStepDeliveries の版固定（実D1）', () => {
   it('公開後の template 編集は固定版へ混入しない', async () => {
     const scenario = await createScenario(testDb.db, { name: '案内', triggerType: 'manual' });
     // template の解決は「公開版があり、持ち主が両方はっきりしていて一致する」
-    // ときだけ通る（#645）。その条件を満たす形で置く。
+    // ときだけ通る。その条件を満たす形で置く。
     //
     // シナリオ側の持ち主は friends 経由で決まる（scenarios.line_account_id を
     // 直に入れると、cron が実アカウントの資格情報で送りにいってしまい、
@@ -231,11 +260,7 @@ describe('processStepDeliveries の版固定（実D1）', () => {
   }
 
   /*
-   * 下書きを消したあとも、押し口は「押して反応する」形で届く（#644 独立審査）。
-   *
-   * 下書き削除後も固定版から配信を続けるのは、この票で新しく作った振る舞い。
-   * そこで初めて「版所有の通ID（コロンを含む）を押し口へ載せる」経路が生まれる。
-   * 旧形として載せると受信側が弾き、友だちが押しても無反応になる。
+   * 下書き削除後も質問押下が反応するよう、固定版の通 ID を押し口へ載せ、コロンを含む ID を受信側が受け付けることを確かめる。
    */
   it('下書きの通を消しても、送る質問の押し口は受信側が読める形になっている', async () => {
     const { step1, enrollment } = await seedPublishedQuestion();
@@ -271,4 +296,17 @@ describe('processStepDeliveries の版固定（実D1）', () => {
       choiceIndex: 0,
     });
   });
+  it('質問つきflexの配信は控え本文を描画せず、選択後の札をまだ要求しない',async()=>{
+    const scenario=await createScenario(testDb.db,{name:'見本の質問',triggerType:'manual'});
+    const step=await createScenarioStep(testDb.db,{scenarioId:scenario.id,stepOrder:0,messageType:'flex',messageContent:'控え {{answer:sample-missing:block-missing}}'});
+    testDb.raw.prepare('UPDATE scenario_steps SET question_json=? WHERE id=?').run(JSON.stringify({intro:'見本の前文',text:'見本の質問',tapMode:'single',choices:[{label:'はい',behavior:'none',reply:'{{answer:sample-later:block-later}}'}]}),step.id);
+    insertFriend(testDb.raw,'friend-1',{line_user_id:'U-friend-1'});
+    await publishScenarioVersion(testDb.db,scenario.id,{staffId:null,idempotencyKey:'sample-cron-question-flex'});
+    await enrollFriendInScenario(testDb.db,'friend-1',scenario.id);
+    const {sent,client}=pushHarness();
+    await processStepDeliveries(testDb.db,client as never);
+    expect(JSON.stringify(sent)).toContain('見本の質問');
+    expect(JSON.stringify(sent)).not.toContain('sample-missing');
+  });
+
 });

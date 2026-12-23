@@ -1,5 +1,5 @@
 /*
- * #816 — 一斉配信の宛先台帳・記録・10の状態。
+ *  — 一斉配信の宛先台帳・記録・10の状態。
  *
  * 見張るのは契約の3点。
  *
@@ -8,10 +8,10 @@
  *   - 宛先台帳: 人の言葉の札・一時的な失敗だけの絞り込み・旧配信の捏造禁止。
  *   - 記録: 操作と承認を時刻順に混ぜて返す。追記だけ（消さない）。
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { Env } from '../index';
-import type { AuthenticatedStaff } from '../middleware/auth';
+import type { Env } from '../worker-env';
+import type { AuthenticatedStaff } from '../middleware/auth/principal/auth';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite';
 import { settleBroadcastRecipients, markBroadcastRecipientsDispatched } from '@line-crm/db';
 import { broadcasts } from './broadcasts';
@@ -84,7 +84,7 @@ async function displayStatusOf(db: SqliteD1, id: string): Promise<{ displayStatu
   return { displayStatus: body.data.displayStatus, label: body.data.displayStatusLabel };
 }
 
-describe('10の状態（#816）', () => {
+describe('配信の承認・送信・停止の状態を一覧と詳細に表示する', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {
@@ -171,6 +171,61 @@ describe('10の状態（#816）', () => {
     expect(await displayStatusOf(testDb, 'b1')).toMatchObject({ displayStatus: 'failed', label: '失敗' });
   });
 
+  it('一部が送達不明なら送信済みにも失敗にもせず確認が必要にする', async () => {
+    seedBroadcast(testDb, 'b1', { status: 'sent' });
+    seedClaim(testDb, 'f1', 'sent');
+    seedClaim(testDb, 'f2', 'unknown', { errorCode: 'record_failed' });
+    expect(await displayStatusOf(testDb, 'b1')).toMatchObject({ displayStatus: 'needs_confirmation', label: '確認が必要' });
+    const listRes = await app(testDb.db).request('/api/broadcasts');
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json() as { data: Array<{ id: string; displayStatus: string; displayStatusLabel: string }> };
+    expect(listBody.data.find((item) => item.id === 'b1')).toMatchObject({ displayStatus: 'needs_confirmation', displayStatusLabel: '確認が必要' });
+  });
+
+  it('送達不明だけなら送信済みにも失敗にもせず確認が必要にする', async () => {
+    seedBroadcast(testDb, 'b1', { status: 'sent' });
+    seedClaim(testDb, 'f1', 'unknown', { errorCode: 'record_failed' });
+    expect(await displayStatusOf(testDb, 'b1')).toMatchObject({ displayStatus: 'needs_confirmation', label: '確認が必要' });
+    const listRes = await app(testDb.db).request('/api/broadcasts?displayStatus=needs_confirmation');
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json() as { data: Array<{ id: string; displayStatus: string }>; statusCounts: Record<string, number> };
+    expect(listBody.data.map((item) => item.id)).toEqual(['b1']);
+    expect(listBody.statusCounts.needs_confirmation).toBe(1);
+    expect(listBody.statusCounts.failed ?? 0).toBe(0);
+    expect(listBody.statusCounts.sent ?? 0).toBe(0);
+  });
+
+  it('SCALE-01 配信本文と宛先台帳は表示ページの分だけを読む', async () => {
+    for(let i=0;i<250;i++) seedBroadcast(testDb, `synthetic-${i}`, { status: 'draft' });
+    let hydrated=0;
+    const ledgerBindings:number[]=[];
+    const original=testDb.db.prepare.bind(testDb.db);
+    vi.spyOn(testDb.db,'prepare').mockImplementation(sql=>{
+      const wrap=(stmt:D1PreparedStatement):D1PreparedStatement=>new Proxy(stmt,{
+        get(target,key,receiver){
+          if(key==='bind')return(...args:unknown[])=>{
+            if(sql.includes('GROUP BY broadcast_id'))ledgerBindings.push(args.length);
+            return wrap(target.bind(...args));
+          };
+          if(key==='all')return async()=>{const result=await target.all<Record<string,unknown>>();
+            hydrated+=result.results.filter(row=>'message_content' in row).length;
+            return result;
+          };
+          return Reflect.get(target,key,receiver);
+        },
+      });
+      return wrap(original(sql));
+    });
+    const res=await app(testDb.db).request('/api/broadcasts?limit=20');
+    expect(res.status).toBe(200);
+    const body=await res.json() as {data:unknown[];pagination:{total:number;nextCursor:string};statusCounts:{all:number;draft:number}};
+    expect(body.data).toHaveLength(20);
+    expect(body.pagination).toMatchObject({total:250,nextCursor:'20'});
+    expect(body.statusCounts).toMatchObject({all:250,draft:250});
+    expect(hydrated).toBe(20);
+    expect(Math.max(...ledgerBindings)).toBeLessThanOrEqual(20);
+  });
+
   it('一覧にも10の状態が載る', async () => {
     seedBroadcast(testDb, 'b1', { status: 'sent' });
     seedClaim(testDb, 'f1', 'sent');
@@ -182,7 +237,7 @@ describe('10の状態（#816）', () => {
   });
 });
 
-describe('宛先台帳（#816）', () => {
+describe('配信の宛先を統括ごとに絞り状態と送信結果を返す', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {
@@ -347,7 +402,7 @@ describe('再送は一時的な失敗だけ（#816）', () => {
   });
 });
 
-describe('操作の記録（#816）', () => {
+describe('配信の操作と承認の記録を統括の範囲で返す', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {
@@ -359,7 +414,7 @@ describe('操作の記録（#816）', () => {
       VALUES ('account-1', 'channel-1', '店舗1', 'token-1', 'secret-1', 1, 'tenant-1')
     `).run();
     testDb.raw.prepare(
-      `INSERT INTO staff_members (id, name, email, role, api_key) VALUES ('owner-1', '川野健太', 'owner@example.com', 'owner', 'key-1')`,
+      `INSERT INTO staff_members (id, name, email, role, api_key) VALUES ('owner-1', '見本太郎', 'owner@example.com', 'owner', 'key-1')`,
     ).run();
     for (const id of ['f1', 'f2']) insertFriend(testDb.raw, id, { line_account_id: 'account-1' });
   });
@@ -377,7 +432,7 @@ describe('操作の記録（#816）', () => {
       data: Array<{ kind: string; action: string; label: string; actorName: string }>;
     };
     expect(body.data).toHaveLength(1);
-    expect(body.data[0]).toMatchObject({ kind: 'lifecycle', action: 'stopped', label: '送信を止めた', actorName: '川野健太' });
+    expect(body.data[0]).toMatchObject({ kind: 'lifecycle', action: 'stopped', label: '送信を止めた', actorName: '見本太郎' });
   });
 
   it('承認の記録と混ぜて返す', async () => {
@@ -393,7 +448,7 @@ describe('操作の記録（#816）', () => {
     const res = await app(testDb.db).request('/api/broadcasts/b1/activity');
     const body = await res.json() as { data: Array<{ label: string; actorName: string }> };
     expect(body.data.map((entry) => entry.label)).toEqual(['送信を始めた', '承認を依頼した']);
-    expect(body.data[0].actorName).toBe('川野健太');
+    expect(body.data[0].actorName).toBe('見本太郎');
   });
 
   it('担当者のいない自動の記録は「自動」と出す', async () => {

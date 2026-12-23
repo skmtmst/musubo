@@ -1,3 +1,6 @@
+import { jstDate as japanDate } from '@line-crm/shared';
+import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
+
 /**
  * 飲食店向け「Googleビジネス」第4段：定期再同期。
  *
@@ -8,9 +11,10 @@
  * - 取り込みの書き込み経路は手動syncと同じ関数（upsertReviewsForEnv / applyGooglePostsSync）を
  *   使い、二重実装しない。
  * - 機能「restaurant_test」がオフのアカウントは gate で止める（google-sheets と同じ作法）。
+ * - 口コミ・投稿の取り込みは全業種共通。業種や飲食店パックでは止めない。
  * - ログは種別名（error.kind / error.name）だけ。応答本文・トークンは出さない。
  */
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 import { dbFor } from './db-router.js';
 import { GoogleBusinessError, listAllReviews, type FetchLike } from './google-business.js';
 import { listLocalPosts } from './google-business-posts.js';
@@ -24,6 +28,8 @@ import {
   type ConnectionRow,
 } from '../routes/restaurant-google.js';
 import { applyGooglePostsSync } from '../routes/restaurant-google-posts.js';
+import { getProfile } from './google-business-profile.js';
+import { syncGoogleOpeningWeek } from './restaurant-google-hours-source.js';
 
 const HOURLY_STALE_MS = 55 * 60 * 1000;
 const METRICS_BACKFILL_DAYS = 180;
@@ -35,6 +41,8 @@ interface ResyncInput {
   sleep?: (ms: number) => Promise<void>;
   /** 指定時はこの店舗だけを対象にする（検証環境の手動同期など）。省略時は全店舗（cronの通常挙動）。 */
   storeId?: string;
+  /** 指定時はこの接続だけを対象にする（画面からの手動取り直し）。省略時は店舗の全接続。 */
+  connectionId?: string;
   /** trueならJST当日ゲートを無視して取り直す（手動同期用。cronからは渡さない）。 */
   force?: boolean;
 }
@@ -42,11 +50,13 @@ interface ResyncInput {
 type ResyncConnectionRow = ConnectionRow & {
   last_posts_synced_at: string | null;
   last_metrics_synced_at: string | null;
+  last_profile_fetched_at: string | null;
   store_line_account_id: string | null;
+  tenant_id: string;
 };
 
 function jstDate(iso: string): string {
-  return new Date(Date.parse(iso) + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return japanDate(new Date(iso));
 }
 
 function daysBefore(isoDate: string, days: number): string {
@@ -60,14 +70,38 @@ function isStale(lastSyncedAt: string | null, nowIso: string, staleMs: number): 
   return Date.parse(nowIso) - last >= staleMs;
 }
 
-async function listActiveConnections(env: Env['Bindings'], storeId?: string): Promise<ResyncConnectionRow[]> {
-  const base = `SELECT c.*, s.line_account_id AS store_line_account_id
+/**
+ * 定期処理の対象になる接続の一覧。
+ *
+ * プロフィールは接続ごとに1行なので、前回取得時刻は接続IDで結ぶ。店舗IDと場所名で結ぶと、
+ * 同じ店舗の2件目の接続が「まだ1度も取っていない」判定にならず、毎tickで取り直すか
+ * 逆に1件目の時刻で止まる（どちらも誤り）。
+ */
+async function listActiveConnections(
+  env: Env['Bindings'],
+  storeId?: string,
+  connectionId?: string,
+): Promise<ResyncConnectionRow[]> {
+  const base = `SELECT c.*, s.line_account_id AS store_line_account_id, o.tenant_id, p.fetched_at AS last_profile_fetched_at
        FROM rt_google_connections c
        JOIN rt_stores s ON s.id = c.store_id
+       JOIN rt_organizations o ON o.id = s.organization_id
+       LEFT JOIN rt_google_profiles p ON p.connection_id = c.id
       WHERE c.status = 'connected' AND c.location_name IS NOT NULL AND s.status = 'active'`;
-  const rows = storeId
-    ? await env.DB.prepare(`${base} AND c.store_id = ? ORDER BY s.line_account_id`).bind(storeId).all<ResyncConnectionRow>()
-    : await env.DB.prepare(`${base} ORDER BY s.line_account_id`).all<ResyncConnectionRow>();
+  const where: string[] = [];
+  const binds: string[] = [];
+  if (storeId) {
+    where.push(' AND c.store_id = ?');
+    binds.push(storeId);
+  }
+  if (connectionId) {
+    where.push(' AND c.id = ?');
+    binds.push(connectionId);
+  }
+  const sql = `${base}${where.join('')} ORDER BY s.line_account_id, c.sort_order, c.id`;
+  const rows = binds.length
+    ? await env.DB.prepare(sql).bind(...binds).all<ResyncConnectionRow>()
+    : await env.DB.prepare(sql).all<ResyncConnectionRow>();
   return rows.results;
 }
 
@@ -116,13 +150,7 @@ export async function processGoogleBusinessTokenKeepalive(
       refreshed += 1;
     } catch (error) {
       failed += 1;
-      console.error(
-        JSON.stringify({
-          event: 'google_business_token_keepalive_failed',
-          storeId: connection.store_id,
-          error: errorKindOf(error),
-        }),
-      );
+      logger.error("google_business.refresh_token_failed");
     }
   }
   return { refreshed, failed };
@@ -135,7 +163,7 @@ export async function processGoogleBusinessHourlyResync(
 ): Promise<{ reviewsSynced: number; postsSynced: number; skipped: number; failed: number }> {
   const fetchFn = input.fetch ?? fetch;
   const gate = createFeatureJobGate();
-  const connections = await listActiveConnections(env);
+  const connections = await listActiveConnections(env, input.storeId, input.connectionId);
 
   let reviewsSynced = 0;
   let postsSynced = 0;
@@ -145,41 +173,64 @@ export async function processGoogleBusinessHourlyResync(
   for (const connection of connections) {
     const dueReviews = isStale(connection.last_synced_at, input.now, HOURLY_STALE_MS);
     const duePosts = isStale(connection.last_posts_synced_at, input.now, HOURLY_STALE_MS);
-    if (!dueReviews && !duePosts) {
+    const dueProfile = isStale(connection.last_profile_fetched_at, input.now, HOURLY_STALE_MS);
+    if (!dueReviews && !duePosts && !dueProfile) {
       skipped += 1;
       continue;
     }
-    if (!(await gate.canRun(env.DB, connection.store_line_account_id, 'restaurant_test', 'google business resync'))) {
+    const syncRestaurantContent = (dueReviews || duePosts)
+      && await gate.canRun(env.DB, connection.store_line_account_id, 'restaurant_test', 'google business resync');
+    if (!dueProfile && !syncRestaurantContent) {
       skipped += 1;
       continue;
     }
     try {
       const accessToken = await accessTokenForConnection(env, connection);
       const options = { fetch: fetchFn, accessToken, sleep: input.sleep };
-      if (dueReviews) {
+      if (dueProfile) {
+        const profile = await getProfile(options, connection.location_name!);
+        const db = dbFor(env, connection.store_id);
+        // 写真枚数などの追加情報は別経路で入るので、同じ接続の前回分を引き継ぐ。
+        const previous = await db.prepare('SELECT profile_json FROM rt_google_profiles WHERE connection_id=?')
+          .bind(connection.id).first<{ profile_json: string }>();
+        let extras: unknown = { photoCount: null, googleUpdates: null };
+        try { extras = JSON.parse(previous?.profile_json ?? '{}').extras ?? extras; } catch { /* 本体を優先 */ }
+        // 接続ごとに1行。移行で接続が付いていない行は店舗ごとに1行として残っているので、
+        // 一意鍵は COALESCE(connection_id, 'store:' || store_id)（772の式一意索引）に合わせる。
+        await db.prepare(`INSERT INTO rt_google_profiles(store_id,connection_id,location_name,profile_json,fingerprint,fetched_at,updated_at)
+          VALUES(?,?,?,?,?,?,?) ON CONFLICT(COALESCE(connection_id, 'store:' || store_id)) DO UPDATE SET connection_id=excluded.connection_id,location_name=excluded.location_name,
+          profile_json=excluded.profile_json,fingerprint=excluded.fingerprint,fetched_at=excluded.fetched_at,updated_at=excluded.updated_at`)
+          .bind(connection.store_id, connection.id, connection.location_name, JSON.stringify({ profile, extras }), profile.fingerprint, input.now, input.now).run();
+        // 今取り込んだ接続を渡す。予約の週設定は店舗に1行なので、主連携でない接続の
+        // 営業時間で上書きしない（syncGoogleOpeningWeek 側で主連携と照合する）。
+        await syncGoogleOpeningWeek(db, connection.store_id, connection.location_name!, profile, connection.id);
+      }
+      if (dueReviews && syncRestaurantContent) {
         const result = await listAllReviews(options, connection.location_name!);
-        await upsertReviewsForEnv(env, connection.store_id, result.reviews);
-        await recordReviewSyncResult(env, connection.store_id, result);
+        await upsertReviewsForEnv(env, connection, result.reviews);
+        await recordReviewSyncResult(env, connection, result);
         reviewsSynced += 1;
       }
-      if (duePosts) {
+      if (duePosts && syncRestaurantContent) {
         const googlePosts = await listLocalPosts(options, connection.location_name!);
-        await applyGooglePostsSync(env, connection.store_id, googlePosts);
+        await applyGooglePostsSync(env, connection, googlePosts);
+        // 同期した接続の行だけ進める。店舗単位で進めると、2件目の接続はいつまでも
+        // 「55分たっていない」判定になり、取り込みが永久に飛ばされる。
         await dbFor(env, connection.store_id)
-          .prepare(`UPDATE rt_google_connections SET last_posts_synced_at = ?, updated_at = ? WHERE store_id = ?`)
-          .bind(input.now, input.now, connection.store_id)
+          .prepare(`UPDATE rt_google_connections SET last_posts_synced_at = ?, updated_at = ? WHERE id = ?`)
+          .bind(input.now, input.now, connection.id)
           .run();
         postsSynced += 1;
       }
     } catch (error) {
       failed += 1;
       if (error instanceof GoogleBusinessError && error.kind === 'no_permission') {
-        await setConnectionStatusForEnv(env, connection.store_id, 'no_permission', 'no_permission');
+        await setConnectionStatusForEnv(env, connection, 'no_permission', 'no_permission');
       } else if (error instanceof GoogleBusinessError && error.kind !== 'auth_expired') {
         // auth_expired は accessTokenForConnection 内で expired へ落とし済み。
-        await setConnectionStatusForEnv(env, connection.store_id, connection.status, error.kind);
+        await setConnectionStatusForEnv(env, connection, connection.status, error.kind);
       }
-      console.error(JSON.stringify({ event: 'google_business_resync_failed', storeId: connection.store_id, error: errorKindOf(error) }));
+      logger.error("google_business.resync_failed");
     }
   }
   return { reviewsSynced, postsSynced, skipped, failed };
@@ -206,7 +257,7 @@ export async function processGoogleBusinessDailyMetrics(
   const fetchFn = input.fetch ?? fetch;
   const gate = createFeatureJobGate();
   const today = jstDate(input.now);
-  const connections = await listActiveConnections(env, input.storeId);
+  const connections = await listActiveConnections(env, input.storeId, input.connectionId);
 
   let synced = 0;
   let skipped = 0;
@@ -235,28 +286,32 @@ export async function processGoogleBusinessDailyMetrics(
       const statements = Object.entries(days).map(([date, values]) =>
         db
           .prepare(
-            `INSERT INTO rt_google_metrics_daily (store_id, date, ${columns.join(', ')}, fetched_at)
-             VALUES (?, ?, ${columns.map(() => '?').join(', ')}, ?)
-             ON CONFLICT(store_id, date) DO UPDATE SET
+            // 接続ごと・日付ごとに1行。一意鍵は772の式一意索引
+            // COALESCE(connection_id, 'store:' || store_id), date に合わせる。
+            `INSERT INTO rt_google_metrics_daily (store_id, connection_id, date, ${columns.join(', ')}, fetched_at)
+             VALUES (?, ?, ?, ${columns.map(() => '?').join(', ')}, ?)
+             ON CONFLICT(COALESCE(connection_id, 'store:' || store_id), date) DO UPDATE SET
+               connection_id = excluded.connection_id,
                ${columns.map((column) => `${column} = excluded.${column}`).join(', ')},
                fetched_at = excluded.fetched_at`,
           )
-          .bind(connection.store_id, date, ...METRIC_COLUMNS.map(([key]) => values[key]), input.now),
+          .bind(connection.store_id, connection.id, date, ...METRIC_COLUMNS.map(([key]) => values[key]), input.now),
       );
       for (let index = 0; index < statements.length; index += 50) {
         await db.batch(statements.slice(index, index + 50));
       }
+      // 取り込んだ接続の行だけ進める（店舗単位だと他の接続が当日分を取り込めなくなる）。
       await db
-        .prepare(`UPDATE rt_google_connections SET last_metrics_synced_at = ?, updated_at = ? WHERE store_id = ?`)
-        .bind(input.now, input.now, connection.store_id)
+        .prepare(`UPDATE rt_google_connections SET last_metrics_synced_at = ?, updated_at = ? WHERE id = ?`)
+        .bind(input.now, input.now, connection.id)
         .run();
       synced += 1;
     } catch (error) {
       failed += 1;
       if (error instanceof GoogleBusinessError && error.kind === 'no_permission') {
-        await setConnectionStatusForEnv(env, connection.store_id, 'no_permission', 'no_permission');
+        await setConnectionStatusForEnv(env, connection, 'no_permission', 'no_permission');
       }
-      console.error(JSON.stringify({ event: 'google_business_metrics_failed', storeId: connection.store_id, error: errorKindOf(error) }));
+      logger.error("google_business.refresh_daily_metrics_failed");
     }
   }
   return { synced, skipped, failed };

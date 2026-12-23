@@ -1,0 +1,1347 @@
+import * as database from '@line-crm/db';
+import { LineClient } from '@line-crm/line-sdk';
+import { readFollowupEngineSnapshot } from '../services/restaurant-followup-engine-approval.js';
+import { startAutomationRun, processAutomationRun } from '../features/automations/automation-engine.js';
+import { createAutomationActionExecutors } from '../features/automations/automation-action-executors.js';
+import { seedExistingRestaurantFollowup } from '../test-utils/restaurant-followup-fixture.js';
+import { publishScenarioVersion } from '@line-crm/db';
+import { requestRestaurantFollowupApproval } from '../services/restaurant-followup.js';
+import { processScenarioSourceJobs } from '../features/scenarios/scenario-source-jobs/index.js';
+import { logger } from '@line-crm/shared/server';
+import { type RestaurantCustomerAvailability,type RestaurantCustomerBooking,defaultRestaurantReservationForm } from '@line-crm/shared';
+import { saveRestaurantReservationForm } from '../services/restaurant-reservation-form.js';
+import { saveTableAutomation } from '../services/restaurant-table-automation.js';
+import { saveInventoryAllocation } from '../services/restaurant-inventory-allocation.js';
+import { Hono } from 'hono';
+import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
+import type { Env } from '../worker-env.js';
+import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+const mocks = vi.hoisted(() => ({
+  send: vi.fn(async (_env: unknown, _input: unknown) => true),
+  followupSend: vi.fn(async () => ({})),
+}));
+vi.mock('../features/booking/booking-automatic-line.js', () => ({
+  sendAutomaticBookingLine: mocks.send,
+}));
+vi.mock('../services/waitlist-tick.js', () => ({
+  processBookingWaitlists: vi.fn(),
+}));
+vi.mock('@line-crm/db', async (o) => ({
+  ...(await o<Record<string, unknown>>()),
+  isAccountFeatureEnabled: vi.fn(async () => true),
+}));
+import { restaurantCustomerBooking } from './restaurant-customer-booking.js';import { resetVerifiedTokensForTest } from './restaurant-customer-identity.js';
+import {
+  customerAvailability,
+  processRestaurantCustomerNotices,
+} from '../services/restaurant-customer-booking.js';
+let db: SqliteD1;
+async function read(r: Response) {
+  return (await r.json()) as {
+    data: import('@line-crm/shared').RestaurantCustomerBooking;
+  };
+}
+const start = '2027-10-01T03:00:00.000Z';
+function app() {
+  const a = new Hono<Env>();
+  a.use('*', async (c, next) => {
+    c.env = { DB: db.db, DEPLOY_ENV: 'test', RESTAURANT_TEST_ENABLED: 'true' } as Env['Bindings'];
+    await next();
+  });
+  a.route('/', restaurantCustomerBooking);
+  return a;
+}
+const request = (path: string, body?: unknown, token = 'one') =>
+  app().request(path + (path.includes('?') ? '&' : '?') + 'liffId=liff1', {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+const hold = (requestId = 'request_123', token = 'one') =>
+  request(
+    '/api/liff/restaurant/holds',
+    { storeId: 'store', startsAt: start, guestCount: 2, requestId },
+    token,
+  );
+
+describe('未配席で受け付ける自動配席オフ',()=>{
+  it('卓を決めずに確保・確定し、同じ時間の次の組を空席以上に受け付けない',async()=>{
+    db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table2'");
+    await saveTableAutomation(db.db,'a1','store',{enabled:false,expectedVersion:0});
+    const first=await hold('manual_seating');
+    expect(first.status).toBe(201);
+    const booking=(await read(first)).data;
+    expect(db.raw.prepare('SELECT table_id FROM rt_reservations WHERE id=?').get(booking.id)).toEqual({table_id:null});
+    const confirmed=await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,{expectedVersion:booking.version});
+    expect(confirmed.status).toBe(200);
+    expect(db.raw.prepare('SELECT table_id,status FROM rt_reservations WHERE id=?').get(booking.id)).toEqual({table_id:null,status:'confirmed'});
+    expect((await hold('second_party','two')).status).toBe(409);
+    await saveTableAutomation(db.db,'a1','store',{enabled:true,expectedVersion:1});
+    expect((await hold('after_enable','two')).status).toBe(409);
+  });
+  it('オフに切り替えても既存予約の卓は変えず、未配席の同時受付も一組だけにする',async()=>{
+    const assigned=(await read(await hold('assigned'))).data;
+    const before=db.raw.prepare('SELECT table_id FROM rt_reservations WHERE id=?').get(assigned.id);
+    await saveTableAutomation(db.db,'a1','store',{enabled:false,expectedVersion:0});
+    expect(db.raw.prepare('SELECT table_id FROM rt_reservations WHERE id=?').get(assigned.id)).toEqual(before);
+    const results=await Promise.all([hold('off_party_one','two'),hold('off_party_two','two')]);
+    expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+    const unassigned=db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations WHERE table_id IS NULL').get();
+    expect(unassigned).toEqual({n:1});
+  });
+});
+beforeEach(() => {
+  vi.clearAllMocks();resetVerifiedTokensForTest();
+  db = createTestD1();
+  db.raw.exec(`
+ INSERT INTO tenants(id,name) VALUES('t1','1'),('t2','2');
+ INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,login_channel_id,liff_id,tenant_id) VALUES('a1','1','1','','','login1','liff1','t1'),('a2','2','2','','','login2','liff2','t2');
+ INSERT INTO friends(id,line_user_id,line_account_id,display_name) VALUES('f1','Uone','a1','本人'),('f2','Utwo','a1','二人目');
+ INSERT INTO rt_organizations(id,account_id,name) VALUES('org','a1','店');
+ INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','店','s','a1');
+ INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('other','org','他店','o','a2');
+ INSERT INTO rt_tables(id,store_id,code,label,seat_type,max_capacity) VALUES('table1','store','1','卓1','table',4),('table2','store','2','卓2','table',4);
+ INSERT INTO rt_media(id,code,name,sender_addresses,parser_key) VALUES('media','hotpepper','媒体','[]','hp');
+ INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store','media',1);
+ INSERT INTO booking_settings(id,line_account_id,booking_window_days,cutoff_minutes_before,cancel_deadline_minutes_before) VALUES('bs','a1',365,0,0);
+ `);
+  db.raw
+    .prepare(
+      "INSERT INTO rt_opening_hours_settings(store_id,hours_json,updated_by) VALUES('store',?,'staff')",
+    )
+    .run(
+      JSON.stringify(
+        Array.from({ length: 7 }, (_, weekday) => ({
+          weekday,
+          periods: [{ opensAt: '12:00', closesAt: '16:00' }],
+        })),
+      ),
+    );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const b = new URLSearchParams(String(init?.body));
+      return new Response(
+        JSON.stringify({
+          sub: 'U' + b.get('id_token'),
+          aud: b.get('client_id'),
+          exp: Date.now() / 1000 + 3600,
+        }),
+        { status: 200 },
+      );
+    }),
+  );
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  db.raw.close();
+  vi.unstubAllGlobals();
+});
+describe('飲食店の本人予約', () => {
+  it('本人の席予約で複数選択を保存し、確定時の追加も保持する', async () => {
+    const allergies=[{kind:'option',value:'卵'},{kind:'other',value:'キウイ'}];
+    const input={storeId:'store',startsAt:start,guestCount:2,requestId:'allergy_input_1',allergies};
+    const held=await request('/api/liff/restaurant/holds',input);
+    expect(held.status).toBe(201);
+    const booking=(await read(held)).data;
+    expect(booking.allergies).toEqual(allergies);
+    expect((await request('/api/liff/restaurant/holds',input)).status).toBe(200);
+    expect((await request('/api/liff/restaurant/holds',{...input,allergies:[{kind:'option',value:'乳'}]})).status).toBe(409);
+    const confirmBody={expectedVersion:booking.version,allergies:[{kind:'other',value:'ごま'}]};
+    const confirmed=await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,confirmBody);
+    expect(confirmed.status).toBe(200);
+    expect((await read(confirmed)).data.allergies).toEqual([...allergies,{kind:'other',value:'ごま'}]);
+    expect((await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,confirmBody)).status).toBe(200);
+  });
+  it('本人の席予約で候補外を候補として送れない', async () => {
+    const response=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'allergy_input_2',allergies:[{kind:'option',value:'未知'}]});
+    expect(response.status).toBe(400);
+  });
+  it('仮押さえ→確定→変更→取消。通知と媒体の知らせを一度だけ作る', async () => {
+    const h = await hold();
+    expect(h.status).toBe(201);
+    const { data } = await read(h);
+    expect(data.status).toBe('pending');
+    expect((await hold()).status).toBe(200);
+    const confirm = await request(
+      `/api/liff/restaurant/reservations/${data.id}/confirm`,
+      { expectedVersion: 1 },
+    );
+    expect(confirm.status).toBe(200);
+    const confirmed = (await read(confirm)).data;
+    expect(confirmed.version).toBe(2);
+    expect(
+      db.raw.prepare('SELECT COUNT(*) n FROM rt_reservation_close_tasks').get(),
+    ).toEqual({ n: 1 });
+    await request(`/api/liff/restaurant/reservations/${data.id}/confirm`, {
+      expectedVersion: 1,
+    });
+    expect(mocks.send).toHaveBeenCalledTimes(1); // 未承認なら標準確認だけ
+    const change = await request(
+      `/api/liff/restaurant/reservations/${data.id}/reschedule`,
+      { expectedVersion: 2, startsAt: '2027-10-01T04:00:00Z', guestCount: 2 },
+    );
+    expect(change.status).toBe(200);
+    const cancelled = await request(
+      `/api/liff/restaurant/reservations/${data.id}/cancel`,
+      { expectedVersion: 3 },
+    );
+    expect(cancelled.status).toBe(200);
+    expect(db.raw.prepare('SELECT status FROM rt_reservations').get()).toEqual({
+      status: 'cancelled',
+    });
+    expect(
+      db.raw
+        .prepare('SELECT DISTINCT status FROM rt_reservation_close_tasks')
+        .all(),
+    ).toEqual([{ status: 'reopen' }]);
+    expect(mocks.send.mock.calls[0]?.[1]).toMatchObject({
+      featureId: 'restaurant_test',
+      to: 'Uone',
+    });
+  });
+  it('空席を読んだ後に卓が消えた場合は競合として返す', async () => {
+    const prepare = db.db.prepare.bind(db.db)
+    const spy = vi.spyOn(db.db, 'prepare').mockImplementation((sql) => {
+      if (sql.includes('INSERT INTO rt_reservations(id,store_id,source')) {
+        db.raw.exec("DELETE FROM rt_tables WHERE id IN ('table1','table2')")
+      }
+      return prepare(sql)
+    })
+    try {
+      expect((await hold()).status).toBe(409)
+      expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:0})
+    } finally { spy.mockRestore() }
+  })
+  it('同じ本人の同時予約、同じ卓の同時確保をDBで拒否する', async () => {
+    const [a, b] = await Promise.all([
+      hold('request_one'),
+      hold('request_two'),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    // 均等方式の同点は乱数で選ばれる。本人重複の対照は実際に空いている卓へ入れる。
+    const occupied=(db.raw.prepare("SELECT table_id FROM rt_reservations WHERE store_id='store'").get() as {table_id:string}).table_id;
+    const vacant=occupied==='table1'?'table2':'table1';
+    expect(() =>
+      db.raw.exec(
+        `INSERT INTO rt_reservations(id,store_id,source,external_id,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status,customer_request_id) VALUES('duplicate','store','line','unique','本人','Uone',2,'${start}','2027-10-01T05:00:00Z','${vacant}','confirmed','request_direct')`,
+      ),
+    ).toThrow('customer_duplicate_booking');
+    db.raw.prepare('UPDATE rt_tables SET is_active=0 WHERE id=?').run(vacant);
+    const other = await hold('request_three', 'two');
+    expect(other.status).toBe(409);
+    expect(() =>
+      db.raw.exec(
+        `INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,table_id,status) VALUES('external','store','manual','外部','other',2,'${start}','2027-10-01T05:00:00Z','${occupied}','confirmed')`,
+      ),
+    ).toThrow(/(?:customer|restaurant)_table_conflict/);
+  });
+  it('未認証・対象外店舗・他人の予約・期限・版を拒否する', async () => {
+    expect(
+      (
+        await app().request(
+          '/api/liff/restaurant/availability?liffId=liff1&storeId=store&date=2027-10-01&guestCount=2',
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await request(
+          '/api/liff/restaurant/availability?storeId=other&date=2027-10-01&guestCount=2',
+        )
+      ).status,
+    ).toBe(404);
+    const { data } = await read(await hold());
+    expect(
+      (
+        await request(
+          `/api/liff/restaurant/reservations/${data.id}/confirm`,
+          { expectedVersion: 1 },
+          'two',
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await request(`/api/liff/restaurant/reservations/${data.id}/confirm`, {
+          expectedVersion: 2,
+        })
+      ).status,
+    ).toBe(409);
+    db.raw
+      .prepare(
+        "UPDATE rt_reservations SET hold_expires_at='2000-01-01' WHERE id=?",
+      )
+      .run(data.id);
+    expect(
+      (
+        await request(`/api/liff/restaurant/reservations/${data.id}/confirm`, {
+          expectedVersion: 1,
+        })
+      ).status,
+    ).toBe(409);
+  });
+  it('営業時間外・臨時休業・貸切・席待ちの仮押さえ・LINE枠0を反映する', async () => {
+    const store = {
+      id: 'store',
+      name: '店',
+      timezone: 'Asia/Tokyo',
+      line_account_id: 'a1',
+      tenant_id: 't1',
+    };
+    expect(
+      (await customerAvailability(db.db, store, '2027-10-01', 2))!.data
+        .slots[0]!.available,
+    ).toBe(true);
+    expect(
+      (
+        await request('/api/liff/restaurant/holds', {
+          storeId: 'store',
+          startsAt: '2027-10-01T01:00:00Z',
+          guestCount: 2,
+          requestId: 'request_wrong',
+        })
+      ).status,
+    ).toBe(409);
+    db.raw
+      .prepare(
+        `INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json) VALUES('c','store','2027-10-01','2027-10-01',1,'private_event','[]',?)`,
+      )
+      .run(
+        JSON.stringify([
+          { startsAt: '2027-09-30T15:00:00Z', endsAt: '2027-10-01T15:00:00Z' },
+        ]),
+      );
+    expect((await hold()).status).toBe(409);
+    db.raw.exec(
+      "UPDATE rt_closures SET archived_at=datetime('now'); INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity,line_capacity) VALUES('slot','store','2027-10-01T03:00:00Z',8,0)",
+    );
+    expect((await hold()).status).toBe(409);
+  });
+  it('席待ちの招待は空席として返さず、期限切れで戻す', async () => {
+    db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table2'");
+    db.raw
+      .prepare(
+        "INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,line_uid,identity_key,status,table_id,hold_expires_at) VALUES('waiting','store',?,'2027-10-01T05:00:00Z',2,'待つ人','Uwait','wait','invited','table1',datetime('now','+30 minutes'))",
+      )
+      .run(start);
+    expect((await hold()).status).toBe(409);
+    db.raw.exec("UPDATE rt_seat_waitlist SET hold_expires_at='2000-01-01'");
+    expect((await hold()).status).toBe(201);
+  });
+  it('締切後の変更・取消、偽のaudと期限切れの本人トークンを拒否する', async () => {
+    const { data } = await read(await hold());
+    await request(`/api/liff/restaurant/reservations/${data.id}/confirm`, {
+      expectedVersion: 1,
+    });
+    db.raw.exec(
+      "UPDATE booking_settings SET cancel_deadline_minutes_before=43200; UPDATE rt_reservations SET starts_at=datetime('now','+1 day'),ends_at=datetime('now','+1 day','+120 minutes')",
+    );
+    expect(
+      (
+        await request(`/api/liff/restaurant/reservations/${data.id}/cancel`, {
+          expectedVersion: 3,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(
+          `/api/liff/restaurant/reservations/${data.id}/reschedule`,
+          { expectedVersion: 3, startsAt: start, guestCount: 2 },
+        )
+      ).status,
+    ).toBe(403);
+    resetVerifiedTokensForTest();vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ sub: 'Uone', aud: 'wrong', exp: Date.now() / 1000 + 60 }),
+    );
+    expect((await hold()).status).toBe(401);
+    resetVerifiedTokensForTest();vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ sub: 'Uone', aud: 'login1', exp: 1 }),
+    );
+    expect((await hold()).status).toBe(401);
+  });
+  it('通知失敗で予約を戻さず、同じ鍵で再試行する', async () => {
+    const { data } = await read(await hold());
+    expect(
+      (
+        await request(`/api/liff/restaurant/reservations/${data.id}/confirm`, {
+          expectedVersion: 1,
+        })
+      ).status,
+    ).toBe(200);
+    expect(db.raw.prepare('SELECT status FROM rt_reservations').get()).toEqual({
+      status: 'confirmed',
+    });
+    mocks.send.mockRejectedValueOnce(new Error('mock failure'));
+    expect((await request(`/api/liff/restaurant/reservations/${data.id}/reschedule`,{expectedVersion:2,startsAt:'2027-10-01T04:00:00Z',guestCount:2})).status).toBe(200);
+    db.raw.exec('UPDATE rt_customer_notice_outbox SET lease_until=NULL');
+    expect(
+      await processRestaurantCustomerNotices({ DB: db.db } as Env['Bindings']),
+    ).toBe(1);
+    expect(mocks.send.mock.calls[1]?.[1]).toEqual(
+      mocks.send.mock.calls[2]?.[1],
+    );
+  });
+});
+
+it('停止したアカウントは本人確認と予約へ進めない', async () => {
+  db.raw.exec("UPDATE line_accounts SET is_active=0 WHERE id='a1'");
+  expect((await hold()).status).toBe(404);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('電話と200文字の要望を仮押さえ・確定・履歴・台帳用の予約に残す',async()=>{
+  const details={note:'🍽'.repeat(200),customerPhone:'090-0000-5678'};
+  const input={storeId:'store',startsAt:start,guestCount:2,requestId:'request_details',...details};
+  const h=await request('/api/liff/restaurant/holds',input);
+  expect(h.status).toBe(201);
+  const {data}=await read(h);
+  expect(data).toMatchObject({...details,customerPhone:'09000005678',seatType:'table'});
+  expect((await request('/api/liff/restaurant/holds',input)).status).toBe(200);
+  expect((await request('/api/liff/restaurant/holds',{...input,note:'違う'})).status).toBe(409);
+  const confirmed=await request(`/api/liff/restaurant/reservations/${data.id}/confirm`,{expectedVersion:1,note:'窓際を希望',customerPhone:'0300005678'});
+  expect(confirmed.status).toBe(200);
+  expect((await read(confirmed)).data).toMatchObject({status:'confirmed',note:'窓際を希望',customerPhone:'0300005678',seatType:'table'});
+  expect(db.raw.prepare('SELECT note,customer_phone FROM rt_reservations WHERE id=?').get(data.id)).toEqual({note:'窓際を希望',customer_phone:'0300005678'});
+  const history=await (await request('/api/liff/restaurant/reservations?storeId=store')).json() as {data:RestaurantCustomerBooking[]};
+  expect(history.data[0]).toMatchObject({note:'窓際を希望',customerPhone:'0300005678',seatType:'table'});
+  expect((await request(`/api/liff/restaurant/reservations/${data.id}/confirm`,{expectedVersion:1,note:'再送で違う内容'})).status).toBe(409);
+});
+it('任意欄の省略で維持し、空欄で消す。201文字・型違い・不正電話は保存しない',async()=>{
+  for (const details of [{note:'あ'.repeat(201)},{note:123},{customerPhone:{}},{customerPhone:'x'.repeat(51)},{customerPhone:'abc'},{customerPhone:'1234567890'},{customerPhone:'090123456'},{customerPhone:'090123456789'},{customerPhone:'+819012345678'}]) {
+    expect((await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'request_bad',...details})).status).toBe(400);
+  }
+  const {data}=await read(await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'request_optional',note:'希望',customerPhone:'090-0000-5678'}));
+  expect((await request(`/api/liff/restaurant/reservations/${data.id}/confirm`,{expectedVersion:1,note:'あ'.repeat(201)})).status).toBe(400);
+  expect((await request(`/api/liff/restaurant/reservations/${data.id}/confirm`,{expectedVersion:1,customerPhone:4})).status).toBe(400);
+  expect((await read(await request(`/api/liff/restaurant/reservations/${data.id}/confirm`,{expectedVersion:1}))).data).toMatchObject({note:'希望',customerPhone:'09000005678'});
+  await request(`/api/liff/restaurant/reservations/${data.id}/cancel`,{expectedVersion:2});
+  const {data:other}=await read(await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'request_empty',note:'希望',customerPhone:'090-0000-5678'}));
+  expect((await read(await request(`/api/liff/restaurant/reservations/${other.id}/confirm`,{expectedVersion:1,note:' ',customerPhone:null}))).data).toMatchObject({note:null,customerPhone:null});
+});
+it('空きは卓の種類と設定した店だけの遅刻案内を返す',async()=>{
+  db.raw.exec("UPDATE rt_tables SET seat_type='counter' WHERE id='table2'");
+  const path='/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2';
+  let data=(await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data;
+  expect(data.slots[0].seatTypes.sort()).toEqual(['counter','table']);
+  expect(data).not.toHaveProperty('lateArrivalPolicy');
+  expect(data).not.toHaveProperty('unavailableReason');
+  db.raw.exec("UPDATE rt_opening_hours_settings SET late_cancel_after_minutes=15,late_arrival_message='15分で取り消す場合があります'");
+  data=(await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data;
+  expect(data.lateArrivalPolicy).toEqual({cancelAfterMinutes:15,message:'15分で取り消す場合があります'});
+  db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table1'");
+  const {data:h}=await read(await hold());
+  expect((await read(await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:1}))).data.seatType).toBe('counter');
+});
+it.each(['temporary_closed','private_event'])('全卓の%sを空きなしの理由として返し、部分閉鎖は店全体の休業にしない',async(kind)=>{
+  db.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json,memo) VALUES('closure','store','2027-10-01','2027-10-01',1,?,'[]',?,'内部メモ')").run(kind,JSON.stringify([{startsAt:'2027-09-30T15:00:00Z',endsAt:'2027-10-01T15:00:00Z'}]));
+  const path='/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2';
+  let body=await (await request(path)).json() as {data:RestaurantCustomerAvailability};
+  expect(body.data.unavailableReason).toBe(kind);
+  expect(body.data.slots.every(s=>!s.available&&s.unavailableReason===kind&&s.seatTypes.length===0)).toBe(true);
+  expect(JSON.stringify(body)).not.toContain('内部メモ');
+  db.raw.exec(`UPDATE rt_closures SET table_ids_json='["table1"]',version=version+1`);
+  body=await (await request(path)).json() as {data:RestaurantCustomerAvailability};
+  expect(body.data).not.toHaveProperty('unavailableReason');
+  expect(body.data.slots[0]).toMatchObject({available:true,remainingTables:1});
+});
+it('定休と満席を区別し、定休の日でも臨時休業の指定を優先する',async()=>{
+  const path='/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2';
+  db.raw.exec('UPDATE rt_tables SET is_active=0');
+  expect((await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data.unavailableReason).toBe('full');
+  db.raw.exec('UPDATE rt_tables SET is_active=1');
+  db.raw.prepare('UPDATE rt_opening_hours_settings SET hours_json=?').run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[]}))));
+  expect((await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data).toMatchObject({slots:[],unavailableReason:'regular_closed'});
+  db.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json) VALUES('closure','store','2027-10-01','2027-10-01',1,'temporary_closed','[]',?)").run(JSON.stringify([{startsAt:'2027-09-30T15:00:00Z',endsAt:'2027-10-01T15:00:00Z'}]));
+  expect((await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data.unavailableReason).toBe('temporary_closed');
+});
+it('営業時間があって受付終了した日は、定休とも満席とも表示せず受付終了とする',async()=>{
+  const now=vi.spyOn(Date,'now').mockReturnValue(Date.parse('2027-10-01T06:00:00Z'));
+  try {
+    const body=await (await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:RestaurantCustomerAvailability};
+    expect(body.data).toMatchObject({slots:[],unavailableReason:'cutoff'});
+  } finally {now.mockRestore();}
+});
+
+it('来店の返事はLIFF本人・予約版で受け、未認証・他人・型違いを拒否する',async()=>{
+ const id=crypto.randomUUID();
+ db.raw.prepare("INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,status) VALUES('confirmed','store','phone','本人','Uone',2,?,?,'confirmed')").run(start,'2027-10-01T04:30:00.000Z');
+ db.raw.prepare("INSERT INTO rt_reservation_confirmations(request_id,reservation_id,reservation_version,friend_id,requested_at,expires_at) VALUES(?,'confirmed',1,'f1',?,?)").run(id,new Date().toISOString(),start);
+ const path='/api/liff/restaurant/confirmations/'+id+'/respond';
+ expect((await request(path,{expectedVersion:1,response:'going'},'two')).status).toBe(404);
+ expect((await request(path,{expectedVersion:'1',response:'going'})).status).toBe(400);
+ expect((await request(path,{expectedVersion:2,response:'going'})).status).toBe(409);
+ const accepted=await request(path,{expectedVersion:1,response:'going'});expect(accepted.status).toBe(200);
+ expect(await accepted.json()).toMatchObject({success:true,data:{response:'going',version:1}});
+ expect(db.raw.prepare("SELECT customer_version,status FROM rt_reservations WHERE id='confirmed'").get()).toEqual({customer_version:1,status:'confirmed'});
+ const unauthenticated=await app().request(path+'?liffId=liff1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion:1,response:'going'})});
+ expect(unauthenticated.status).toBe(401);
+});
+
+describe('飲食4：コース・フォーム・系列店',()=>{
+ function course(){db.raw.exec(`INSERT INTO rt_menu_items(id,store_id,kind,name,price,duration_minutes,allergens_json,service_periods_json) VALUES('c90','store','course','90分コース',5000,90,'["乳"]','["lunch","dinner"]'),('c180','store','course','180分コース',8000,180,'[]','["lunch","dinner"]'),('foreign','other','course','他店',1000,60,'[]','["lunch","dinner"]')`);}
+ it('同じ店の公開コースと所要時間で空き・hold・確定・変更を通す。別店と卓の指定は採用しない',async()=>{
+  course();
+  const r=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,courseId:'c90',tableId:'foreign',requestId:'course_hold'});
+  expect(r.status).toBe(201);const h=(await read(r)).data;
+  expect(h.endsAt).toBe('2027-10-01T04:30:00.000Z');expect(h.courseId).toBe('c90');
+  expect(db.raw.prepare('SELECT table_id,dining_snapshot_json FROM rt_reservations WHERE id=?').get(h.id)).toMatchObject({table_id:expect.stringMatching(/^table[12]$/),dining_snapshot_json:expect.stringContaining('乳')});
+  expect((await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:1})).status).toBe(200);
+  const changed=await request(`/api/liff/restaurant/reservations/${h.id}/reschedule`,{expectedVersion:2,startsAt:start,guestCount:2,courseId:'c180'});
+  expect(changed.status).toBe(200);expect((await read(changed)).data.endsAt).toBe('2027-10-01T06:00:00.000Z');
+  expect((await request(`/api/liff/restaurant/reservations/${h.id}/reschedule`,{expectedVersion:2,startsAt:start,guestCount:2,courseId:'c90'})).status).toBe(409);
+  expect((await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,courseId:'foreign',requestId:'foreign_hold'})).status).toBe(400);
+  expect(mocks.send).toHaveBeenCalledTimes(2); // 標準確認と日時変更
+ });
+ it('コースの長い滞在は隣の在庫と閉店時刻まで確認する。確定前の改版も拒否する',async()=>{
+  course();db.raw.exec(`INSERT INTO rt_inventory_slots(id,store_id,starts_at,line_capacity,total_capacity) VALUES('closed','store','2027-10-01T05:30:00Z',0,8)`);
+  expect((await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,courseId:'c180',requestId:'inventory_hold'})).status).toBe(409);
+  const r=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,courseId:'c90',requestId:'changed_course'});expect(r.status).toBe(201);
+  const h=(await read(r)).data;db.raw.exec("UPDATE rt_menu_items SET duration_minutes=60 WHERE id='c90'");
+  expect((await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:1})).status).toBe(409);
+  expect((await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:'2027-10-01T05:00:00Z',guestCount:2,courseId:'c180',requestId:'late_course'})).status).toBe(409);
+ });
+ it('最後の1卓のコース確保は同時に1件だけ。同じ受付番号でコースを変えない',async()=>{
+  course();db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table2'");
+  const bodies=['one','two'].map((x)=>({storeId:'store',startsAt:start,guestCount:2,courseId:'c90',requestId:'course_race_'+x}));
+  const result=await Promise.all(bodies.map((b,i)=>request('/api/liff/restaurant/holds',b,i===0?'one':'two')));
+  expect(result.map(r=>r.status).sort()).toEqual([201,409]);
+  const winner=result[0]!.status===201?0:1;
+  expect((await request('/api/liff/restaurant/holds',{...bodies[winner],courseId:'c180'},winner===0?'one':'two')).status).toBe(409);
+ });
+ function referralSetup(){
+  db.raw.exec(`UPDATE rt_stores SET latitude=35,longitude=139;
+   INSERT INTO booking_settings(id,line_account_id,booking_window_days,cutoff_minutes_before) VALUES('other-bs','a2',365,0);
+   INSERT INTO rt_tables(id,store_id,code,label,seat_type,max_capacity) VALUES('other-table','other','1','卓','table',4);
+   INSERT INTO rt_reservation_links(store_id,token) VALUES('other','target-link');
+   INSERT INTO rt_store_groups(id,organization_id,name) VALUES('group','org','系列');
+   INSERT INTO rt_store_group_members(group_id,store_id,referral_enabled,max_distance) VALUES('group','store',1,10),('group','other',1,10);
+   UPDATE rt_tables SET is_active=0 WHERE store_id='store';`);
+  db.raw.prepare("INSERT INTO rt_opening_hours_settings(store_id,hours_json,updated_by) SELECT 'other',hours_json,'staff' FROM rt_opening_hours_settings WHERE store_id='store'").run();
+ }
+ it('満席から許可した系列店だけを案内。入口に顧客のID・情報を含めず案内先で本人確認',async()=>{
+  referralSetup();
+  const rows=await (await request('/api/liff/restaurant/referrals?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:Array<{storeId:string;bookingUrl:string}>};
+  expect(rows.data.map(r=>r.storeId)).toEqual(['other']);
+  expect(rows.data[0]!.bookingUrl).toContain('page=restaurant');expect(rows.data[0]!.bookingUrl).not.toMatch(/Uone|f1|lineUser|friendId/);
+  const offered=await request('/api/liff/restaurant/referrals',{storeId:'store',targetStoreId:'other',date:'2027-10-01',startsAt:start,guestCount:2});
+  expect(offered.status).toBe(200);
+  expect((await request('/api/liff/restaurant/link/target-link')).status).toBe(404);
+  db.raw.exec("UPDATE rt_store_group_members SET referral_enabled=0 WHERE store_id='other'");
+  expect((await (await request('/api/liff/restaurant/referrals?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:unknown[]}).data).toEqual([]);
+  expect((await request('/api/liff/restaurant/referrals',{storeId:'store',targetStoreId:'other',date:'2027-10-01',startsAt:start,guestCount:2})).status).toBe(409);
+ });
+ it('座標未確認・距離超過・別組織・未許可・満席の案内先を返さない',async()=>{
+  referralSetup();
+  db.raw.exec("UPDATE rt_stores SET latitude=NULL WHERE id='other'");
+  expect((await (await request('/api/liff/restaurant/referrals?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:unknown[]}).data).toEqual([]);
+  db.raw.exec("UPDATE rt_stores SET latitude=40 WHERE id='other'");
+  expect((await (await request('/api/liff/restaurant/referrals?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:unknown[]}).data).toEqual([]);
+  db.raw.exec("INSERT INTO rt_organizations(id,account_id,name) VALUES('foreign-org','a2','別組織'); INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('third','foreign-org','別店','f',NULL)");
+  expect(()=>db.raw.exec("INSERT INTO rt_store_group_members(group_id,store_id,referral_enabled) VALUES('group','third',1)")).toThrow('referral_organization_conflict');
+ });
+ function savedAnswer(){
+  const layout={version:1,header:[],sections:[{id:'section',blocks:[{id:'seat-block',kind:'input',type:'booking',name:'seat',label:'予約',booking:{kind:'seats',storeId:'store',menuId:''}}]}],options:{}};
+  db.raw.prepare("INSERT INTO forms(id,name,fields,layout,is_active) VALUES('form','フォーム','[]',?,1)").run(JSON.stringify(layout));
+  const version=db.raw.prepare("SELECT current_published_version_id v FROM forms WHERE id='form'").get() as {v:string};
+  db.raw.prepare("INSERT INTO form_submissions(id,form_id,friend_id,data,form_version_id) VALUES('answer','form','f1',?,?)").run(JSON.stringify({seat:{kind:'seats',storeId:'store',guestCount:2,startsAt:start}}),version.v);
+  db.raw.exec(`INSERT INTO form_submit_claims(tenant_id,line_account_id,form_id,friend_id,idempotency_key,request_hash,status,submission_id,owner,created_at,updated_at,expires_at) VALUES('t1','a1','form','f1','submission-key','hash','completed','answer','owner',datetime('now'),datetime('now'),datetime('now','+1 day'))`);
+ }
+ it('保存済みフォームの公開版から既存台帳へ予約。同時再試行で回答と予約を増やさず下書き変更を使わない',async()=>{
+  savedAnswer();
+  db.raw.exec("UPDATE forms SET layout='{}' WHERE id='form'");
+  const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key'};
+  const first=await request('/api/liff/restaurant/form-booking',body);expect(first.status).toBe(200);
+  const again=await request('/api/liff/restaurant/form-booking',body);expect(again.status).toBe(200);
+  expect((await read(first)).data.id).toBe((await read(again)).data.id);
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:1});expect(db.raw.prepare('SELECT COUNT(*) n FROM form_submissions').get()).toEqual({n:1});
+  expect((await request('/api/liff/restaurant/form-booking',body,'two')).status).toBe(404);
+  expect((await request('/api/liff/restaurant/form-booking',{...body,blockId:'other'})).status).toBe(400);
+  expect(mocks.send).toHaveBeenCalledTimes(1);
+ });
+ it('フォームの回答は残し、満席失敗後に同じキーで席を確保し直せる',async()=>{
+  savedAnswer();db.raw.exec("UPDATE rt_tables SET is_active=0");
+  const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key'};
+  expect((await request('/api/liff/restaurant/form-booking',body)).status).toBe(409);
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:0});
+  db.raw.exec("UPDATE rt_tables SET is_active=1");
+  expect((await request('/api/liff/restaurant/form-booking',body)).status).toBe(200);
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM form_submissions').get()).toEqual({n:1});
+ });
+ it('回答保存後の期限切れholdを同じ予約で取り直し、取消済みの回答再試行では再予約しない',async()=>{
+  savedAnswer();
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('answer:seat-block'));
+  const requestId='form_'+Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+  const initial=await read(await hold(requestId));
+  db.raw.prepare("UPDATE rt_reservations SET hold_expires_at=datetime('now','-1 minute') WHERE id=?").run(initial.data.id);
+  const body={formId:'form',blockId:'seat-block',submissionKey:'submission-key'};
+  const retried=await request('/api/liff/restaurant/form-booking',body);expect(retried.status).toBe(200);
+  const confirmed=(await read(retried)).data;
+  expect(confirmed.id).toBe(initial.data.id);expect(confirmed.status).toBe('confirmed');
+  expect((await request(`/api/liff/restaurant/reservations/${confirmed.id}/cancel`,{expectedVersion:confirmed.version})).status).toBe(200);
+  expect((await read(await request('/api/liff/restaurant/form-booking',body))).data.status).toBe('cancelled');
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:1});
+  expect((await request('/api/liff/restaurant/form-booking',{})).status).toBe(400);
+ });
+ it('紹介先の再認証後に確定と受諾を同時保存。途中失敗を戻し、再試行も通知を増やさない',async()=>{
+  referralSetup();
+  const offer=await (await request('/api/liff/restaurant/referrals',{storeId:'store',targetStoreId:'other',date:'2027-10-01',startsAt:start,guestCount:2})).json() as {data:{bookingUrl:string}};
+  const referralId=new URL(offer.data.bookingUrl).searchParams.get('referralId')!;
+  db.raw.exec("INSERT INTO friends(id,line_account_id,line_user_id,display_name) VALUES('target-friend','a2','Utarget','本人')");
+  const target=(path:string,body:unknown)=>app().request(path+'?liffId=liff2',{method:'POST',headers:{Authorization:'Bearer target','Content-Type':'application/json'},body:JSON.stringify(body)});
+  const held=await read(await target('/api/liff/restaurant/holds',{storeId:'other',startsAt:start,guestCount:2,requestId:'target_request'}));
+  db.raw.exec("CREATE TRIGGER referral_write_failure BEFORE UPDATE ON rt_reservation_referrals BEGIN SELECT RAISE(ABORT,'fixture_failure'); END");
+  const body={expectedVersion:held.data.version,referralId};
+  expect((await target(`/api/liff/restaurant/reservations/${held.data.id}/confirm`,body)).status).toBe(500);
+  expect(db.raw.prepare('SELECT status FROM rt_reservations WHERE id=?').get(held.data.id)).toEqual({status:'pending'});
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_customer_notice_outbox').get()).toEqual({n:0});
+  db.raw.exec('DROP TRIGGER referral_write_failure');
+  expect((await target(`/api/liff/restaurant/reservations/${held.data.id}/confirm`,body)).status).toBe(200);
+  expect((await target(`/api/liff/restaurant/reservations/${held.data.id}/confirm`,body)).status).toBe(200);
+  expect(db.raw.prepare('SELECT accepted_at FROM rt_reservation_referrals WHERE id=?').get(referralId)).toEqual({accepted_at:expect.any(String)});
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_customer_notice_outbox').get()).toEqual({n:0});
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM workflow_steps WHERE process_kind='booking_line_delivery' AND subject_id LIKE 'restaurant-confirmation:%'").get()).toEqual({n:1});
+ });
+});
+
+it('全角・区切りを数字だけで保存し、旧行は読み取り時だけ整える', async () => {
+  const input={storeId:'store',startsAt:start,guestCount:2,requestId:'normalized-phone',customerPhone:'　０９０－００００－５６７８ '};
+  const held=await read(await request('/api/liff/restaurant/holds',input));
+  expect(held.data.customerPhone).toBe('09000005678');
+  expect(db.raw.prepare('SELECT customer_phone FROM rt_reservations WHERE id=?').get(held.data.id)).toEqual({customer_phone:'09000005678'});
+  db.raw.prepare('UPDATE rt_reservations SET customer_phone=? WHERE id=?').run('０９０－００００－５６７８',held.data.id);
+  const history=await (await request('/api/liff/restaurant/reservations?storeId=store')).json() as {data:Array<{customerPhone:string|null}>};
+  expect(history.data[0].customerPhone).toBe('09000005678');
+  expect((await request('/api/liff/restaurant/holds',{...input,customerPhone:'090 0000 5678'})).status).toBe(200);
+  expect(db.raw.prepare('SELECT customer_phone FROM rt_reservations WHERE id=?').get(held.data.id)).toEqual({customer_phone:'０９０－００００－５６７８'});
+});
+
+describe('専用の予約フォームの設定と確定',()=>{
+ const settings=async(requiredPhone=false)=>{
+  const definition=defaultRestaurantReservationForm();
+  definition.title='お席の受付';definition.completionMessage='お席を受け付けました。';
+  definition.fields=definition.fields.map(field=>field.id==='phone'?{...field,required:requiredPhone}:field);
+  await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition});
+  return definition;
+ };
+ it('予約リンクは同じ店の設定を読み、別アカウントには見せない',async()=>{
+  db.raw.exec("INSERT INTO rt_reservation_links(store_id,token) VALUES('store','form-link')");
+  const definition=await settings();
+  const link=await request('/api/liff/restaurant/link/form-link');
+  expect(link.status).toBe(200);expect(await link.json()).toMatchObject({data:{id:'store',reservationForm:{version:1,definition}}});
+ });
+ it('入力の検査後にフォームが変わると確定と通知を両方戻す',async()=>{
+  await settings();const {data:h}=await read(await hold());
+  const batch=db.db.batch.bind(db.db);
+  vi.spyOn(db.db,'batch').mockImplementationOnce(async statements=>{
+   db.raw.exec("UPDATE account_settings SET value=json_set(value,'$.version',2) WHERE key='restaurant.reservation_form:store'");
+   return batch(statements);
+  });
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1});
+  expect(response.status).toBe(409);expect(await response.json()).toMatchObject({error:'reservation_form_changed'});
+  expect(db.raw.prepare('SELECT status FROM rt_reservations WHERE id=?').get(h.id)).toEqual({status:'pending'});
+  expect(db.raw.prepare('SELECT count(*) n FROM rt_customer_notice_outbox WHERE reservation_id=?').get(h.id)).toEqual({n:0});
+ });
+ it('店が記録したアレルギーを空の入力で消さず、追加の申告も残す',async()=>{
+  await settings();const {data:h}=await read(await hold());
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?, allergies_json=? WHERE id=?').run('卵', JSON.stringify([{kind:'option',value:'卵'}]), h.id);
+  const current=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:current.customer_version,expectedFormVersion:1,allergyNote:'キウイ'});
+  expect(confirmed.status).toBe(200);
+  const saved=db.raw.prepare('SELECT allergy_note,allergies_json FROM rt_reservations WHERE id=?').get(h.id) as {allergy_note:string;allergies_json:string};
+  expect(saved.allergy_note).toBe('卵、その他：キウイ');
+  expect(JSON.parse(saved.allergies_json)).toEqual([{kind:'option',value:'卵'},{kind:'other',value:'キウイ'}]);
+ });
+ it('確定時の空の入力で店のアレルギーを消さない',async()=>{
+  await settings();const {data:h}=await read(await hold());
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?, allergies_json=? WHERE id=?').run('卵', JSON.stringify([{kind:'option',value:'卵'}]), h.id);
+  const current=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:current.customer_version,expectedFormVersion:1,allergyNote:null});
+  expect(confirmed.status).toBe(200);
+  expect(db.raw.prepare('SELECT allergy_note,allergies_json FROM rt_reservations WHERE id=?').get(h.id)).toEqual({allergy_note:'卵',allergies_json:JSON.stringify([{kind:'option',value:'卵'}])});
+ });
+ it('店の記録が長くても、お客さまの空の入力で確定できる',async()=>{
+  await settings();const {data:h}=await read(await hold());
+  const entries=[{kind:'other',value:'あ'.repeat(100)},{kind:'other',value:'い'.repeat(100)},{kind:'other',value:'う'.repeat(100)}];
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=?, allergies_json=? WHERE id=?').run(entries.map(item=>'その他：'+item.value).join('、'), JSON.stringify(entries), h.id);
+  const current=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:current.customer_version,expectedFormVersion:1,allergyNote:null});
+  expect(confirmed.status).toBe(200);
+  expect(JSON.parse((db.raw.prepare('SELECT allergies_json FROM rt_reservations WHERE id=?').get(h.id) as {allergies_json:string}).allergies_json)).toEqual(entries);
+ });
+ it.each([null,'キウイ'])('古い自由記述を確定時に失わない（入力=%s）',async(input)=>{
+  await settings();const {data:h}=await read(await hold());
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=? WHERE id=?').run('えび、調味料', h.id);
+  const current=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:current.customer_version,expectedFormVersion:1,allergyNote:input});
+  expect(confirmed.status).toBe(200);
+  const saved=db.raw.prepare('SELECT allergy_note,allergies_json FROM rt_reservations WHERE id=?').get(h.id) as {allergy_note:string;allergies_json:string|null};
+  if(input){
+   expect(saved.allergy_note).toBe('その他：えび、調味料、その他：キウイ');
+   expect(JSON.parse(saved.allergies_json!)).toEqual([{kind:'other',value:'えび、調味料'},{kind:'other',value:'キウイ'}]);
+  }else{expect(saved.allergy_note).toBe('えび、調味料');expect(saved.allergies_json).toBeNull()}
+ });
+ it('旧自由記述がある席予約へ候補を追加しても旧記録を保つ',async()=>{
+  await settings();const {data:h}=await read(await hold());
+  db.raw.prepare('UPDATE rt_reservations SET allergy_note=? WHERE id=?').run('えび、調味料', h.id);
+  const current=db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(h.id) as {customer_version:number};
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:current.customer_version,expectedFormVersion:1,allergies:[{kind:'option',value:'卵'}]});
+  expect(confirmed.status).toBe(200);
+  expect((await read(confirmed)).data.allergies).toEqual([{kind:'other',value:'えび、調味料'},{kind:'option',value:'卵'}]);
+ });
+ it('必須の電話はAPIでも検証し、名前とアレルギーを同じ予約の確定と一緒に保存する',async()=>{
+  await settings(true);const {data:h}=await read(await hold());
+  const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  expect((await request(url,{expectedVersion:h.version})).status).toBe(409);
+  expect((await request(url,{expectedVersion:h.version,expectedFormVersion:1})).status).toBe(400);
+  const details={expectedVersion:h.version,expectedFormVersion:1,customerName:'予約した方',customerPhone:'09000005678',allergyNote:'乳製品',note:'窓側希望'};
+  const confirmed=await request(url,details);expect(confirmed.status).toBe(200);
+  expect((await read(confirmed)).data).toMatchObject({customerName:'予約した方',allergyNote:'乳製品'});
+  const saved=db.raw.prepare('SELECT customer_name,allergy_note,dining_snapshot_json FROM rt_reservations WHERE id=?').get(h.id) as {customer_name:string;allergy_note:string;dining_snapshot_json:string};
+  expect(saved.customer_name).toBe('予約した方');expect(saved.allergy_note).toBe('乳製品');expect(JSON.parse(saved.dining_snapshot_json).allergy).toBe('乳製品');
+  expect((await request(url,details)).status).toBe(200);
+  expect((await request(url,{...details,allergyNote:'卵'})).status).toBe(409);
+  expect(db.raw.prepare('SELECT count(*) n FROM rt_customer_notice_outbox WHERE reservation_id=?').get(h.id)).toEqual({n:0});
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM workflow_steps WHERE process_kind='booking_line_delivery' AND subject_id LIKE 'restaurant-confirmation:%'").get()).toEqual({n:1});
+ });
+ it('確定時に生年月日を友だちの基本情報へ保存し、他の友だちには影響しない',async()=>{
+  await settings();const {data:h}=await read(await hold('birthday_save_1'));
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1,customerName:'誕生日の方',customerBirthday:'1990-04-12'});
+  expect(confirmed.status).toBe(200);
+  expect(db.raw.prepare("SELECT value FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({value:'1990-04-12'});
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f2' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+ });
+ it('任意の生年月日が空欄や未指定でも予約を確定でき、空の値は書き込まない',async()=>{
+  await settings();
+  const {data:h1}=await read(await hold('birthday_empty_1'));
+  expect((await request(`/api/liff/restaurant/reservations/${h1.id}/confirm`,{expectedVersion:h1.version,expectedFormVersion:1,customerBirthday:''})).status).toBe(200);
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+  const {data:h2}=await read(await hold('birthday_empty_2','two'));
+  expect((await request(`/api/liff/restaurant/reservations/${h2.id}/confirm`,{expectedVersion:h2.version,expectedFormVersion:1},'two')).status).toBe(200);
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f2' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+ });
+ it('既に生年月日が登録されている友だちは予約時の入力や空欄で既存の生年月日を上書きしない',async()=>{
+  await settings();
+  db.raw.exec("INSERT INTO friend_field_values(friend_id,field_id,value,updated_by,updated_at,source_type,source_id) VALUES('f1','fixed-birthday','1985-08-20','manual','2026-10-01 10:00:00',NULL,NULL)");
+  const {data:h}=await read(await hold('birthday_keep_existing'));
+  const confirmed=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1,customerBirthday:'1995-12-01'});
+  expect(confirmed.status).toBe(200);
+  expect(db.raw.prepare("SELECT value,updated_by FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({value:'1985-08-20',updated_by:'manual'});
+ });
+ it.each(['2099-01-01','2026-02-30','2000/01/01','not-a-date'])('未来日や暦にない不正な生年月日（%s）は断り、予約も基本情報も変更しない',async(badDate)=>{
+  await settings();const {data:h}=await read(await hold(`birthday_bad_${badDate.replace(/\W/g,'_')}`));
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1,customerBirthday:badDate});
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({code:'invalid_reservation_answers',message:'生年月日は過去の存在する日付で入力してください'});
+  expect(db.raw.prepare('SELECT status FROM rt_reservations WHERE id=?').get(h.id)).toEqual({status:'pending'});
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+  expect(db.raw.prepare('SELECT count(*) n FROM rt_customer_notice_outbox WHERE reservation_id=?').get(h.id)).toEqual({n:0});
+ });
+ it('生年月日を必須に設定した店では空欄を断り、版ずれ時は生年月日だけ部分保存しない',async()=>{
+  const definition=defaultRestaurantReservationForm();
+  definition.fields=definition.fields.map(field=>field.id==='birthday'?{...field,required:true}:field);
+  await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition});
+  const {data:h}=await read(await hold('birthday_required_1'));
+  const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  const missing=await request(url,{expectedVersion:h.version,expectedFormVersion:1,customerBirthday:''});
+  expect(missing.status).toBe(400);
+  expect(await missing.json()).toMatchObject({code:'invalid_reservation_answers',message:'生年月日を入れてください'});
+  const conflict=await request(url,{expectedVersion:h.version+1,expectedFormVersion:1,customerBirthday:'1992-06-15'});
+  expect(conflict.status).toBe(409);
+  expect(db.raw.prepare("SELECT count(*) n FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({n:0});
+  const ok=await request(url,{expectedVersion:h.version,expectedFormVersion:1,customerBirthday:'1992-06-15'});
+  expect(ok.status).toBe(200);
+  expect(db.raw.prepare("SELECT value FROM friend_field_values WHERE friend_id='f1' AND field_id='fixed-birthday'").get()).toEqual({value:'1992-06-15'});
+ });
+});
+
+for(const broken of ['{broken',JSON.stringify({version:3,data:{fields:[]}})])it('保存済みフォームが壊れても必須3項目で予約を受け、版が変われば通知も確定も残さない',async()=>{
+ const warn=vi.spyOn(logger,'warn').mockImplementation(()=>{});
+ try{
+  await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition:defaultRestaurantReservationForm()});
+  db.raw.prepare("UPDATE account_settings SET value=? WHERE key='restaurant.reservation_form:store'").run(broken);
+  db.raw.exec("INSERT INTO rt_reservation_links(store_id,token) VALUES('store','recovery-link')");
+  const link=await request('/api/liff/restaurant/link/recovery-link');expect(link.status).toBe(200);
+  const form=(await link.json() as {data:{reservationForm:{version:number;definition:{fields:{id:string;enabled:boolean}[]}}}}).data.reservationForm;
+  expect(form.version).toBe(-1);expect(form.definition.fields.filter(field=>field.enabled).map(field=>field.id)).toEqual(['name','dateTime','guestCount']);
+  const {data:h}=await read(await hold());const url=`/api/liff/restaurant/reservations/${h.id}/confirm`;
+  expect((await request(url,{expectedVersion:h.version,expectedFormVersion:0})).status).toBe(409);
+  const batch=db.db.batch.bind(db.db);
+  vi.spyOn(db.db,'batch').mockImplementationOnce(async statements=>{
+   db.raw.prepare("UPDATE account_settings SET value=? WHERE key='restaurant.reservation_form:store'").run(JSON.stringify({version:4,data:defaultRestaurantReservationForm()}));return batch(statements);
+  });
+  expect((await request(url,{expectedVersion:h.version,expectedFormVersion:-1})).status).toBe(409);
+  expect(db.raw.prepare('SELECT status FROM rt_reservations WHERE id=?').get(h.id)).toEqual({status:'pending'});
+  expect(db.raw.prepare('SELECT count(*) n FROM rt_customer_notice_outbox').get()).toEqual({n:0});
+  db.raw.prepare("UPDATE account_settings SET value=? WHERE key='restaurant.reservation_form:store'").run(broken);
+  expect((await request(url,{expectedVersion:h.version,expectedFormVersion:-1,customerName:'本人'})).status).toBe(200);
+  expect(db.raw.prepare('SELECT count(*) n FROM rt_customer_notice_outbox').get()).toEqual({n:0});
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM workflow_steps WHERE process_kind='booking_line_delivery' AND subject_id LIKE 'restaurant-confirmation:%'").get()).toEqual({n:1});
+  expect(warn).toHaveBeenCalledWith('restaurant_reservation_form_recovery');
+ }finally{warn.mockRestore();}
+});
+
+it('styles §6-3: 営業時間の版が予約直前に変われば仮押さえを作らない',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-09-30T00:00:00Z'));
+ const {useSqliteClock}=await import('../test-utils/sqlite-clock.js');useSqliteClock(db.raw,()=>new Date());
+ const prepare=db.db.prepare.bind(db.db);let changed=false;
+ const spy=vi.spyOn(db.db,'prepare').mockImplementation(sql=>{
+  if(!changed&&sql.includes('INSERT INTO rt_reservations(id,store_id,source')){changed=true;db.raw.exec("UPDATE rt_opening_hours_settings SET version=version+1 WHERE store_id='store'");}
+  return prepare(sql);
+ });
+ try{const r=await hold('hours_race');expect(changed).toBe(true);expect(r.status).toBe(409);expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:0});}
+ finally{spy.mockRestore();vi.useRealTimers();}
+});
+it('styles §6-3: 空席確認後に別の人が両方の卓を取ったら確保しない',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-09-30T00:00:00Z'));
+ const {useSqliteClock}=await import('../test-utils/sqlite-clock.js');useSqliteClock(db.raw,()=>new Date());
+ try{
+  const store={id:'store',name:'店',timezone:'Asia/Tokyo',line_account_id:'a1',tenant_id:'t1'};
+  expect((await customerAvailability(db.db,store,'2027-10-01',2))!.data.slots.some(s=>s.available)).toBe(true);
+  db.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id,display_name) VALUES('f3','Uthree','a1','三人目')");
+  expect((await hold('first_seat','two')).status).toBe(201);expect((await hold('second_seat','three')).status).toBe(201);
+  const last=await hold('third_seat','one');expect(last.status).toBe(409);expect(await last.json()).toMatchObject({error:'slot_conflict'});
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:2});
+ }finally{vi.useRealTimers();}
+});
+it('styles §6-3: 空席確認後にLINE枠を停止したら新規の仮押さえを拒否する',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-09-30T00:00:00Z'));
+ const {useSqliteClock}=await import('../test-utils/sqlite-clock.js');useSqliteClock(db.raw,()=>new Date());
+ try{
+  const store={id:'store',name:'店',timezone:'Asia/Tokyo',line_account_id:'a1',tenant_id:'t1'};
+  expect((await customerAvailability(db.db,store,'2027-10-01',2))!.data.slots.some(s=>s.available)).toBe(true);
+  db.raw.exec("INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity,line_capacity) VALUES('slot','store','2027-10-01T03:00:00Z',8,0)");
+  expect((await hold('closed_line')).status).toBe(409);
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_reservations').get()).toEqual({n:0});
+ }finally{vi.useRealTimers();}
+});
+
+it('営業日のLINE配分を実枠なしで表示・仮押さえ・確定へ適用する', async () => {
+  vi.useFakeTimers({toFake:['Date']});
+  vi.setSystemTime(new Date('2027-09-30T00:00:00Z'));
+  const {useSqliteClock}=await import('../test-utils/sqlite-clock.js');
+  useSqliteClock(db.raw,()=>new Date());
+  const allocation = {otaCapacity:1,lineCapacity:2,walkInCapacity:1};
+  try {
+    expect(await saveInventoryAllocation(db.db,'store','staff',0,{scope:'standard',allocation})).toEqual({version:1});
+    const slot = async () => (await (await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {
+      data:{slots:Array<{startsAt:string;available:boolean}>}
+    }).data.slots.find(candidate => candidate.startsAt === start);
+    expect(await slot()).toMatchObject({available:true});
+    const first = await hold('standard-first');
+    expect(first.status).toBe(201);
+    expect(await slot()).toMatchObject({available:false});
+    expect((await hold('standard-second','two')).status).toBe(409);
+    const saved = (await read(first)).data;
+    expect(await saveInventoryAllocation(db.db,'store','staff',1,{scope:'standard',allocation:{...allocation,lineCapacity:0}})).toEqual({version:2});
+    expect((await request(`/api/liff/restaurant/reservations/${saved.id}/confirm`,{expectedVersion:saved.version})).status).toBe(409);
+    expect(db.raw.prepare('SELECT COUNT(*) AS n FROM rt_inventory_slots').get()).toEqual({n:0});
+  } finally { vi.useRealTimers(); }
+});
+
+it('空き卓が複数でも、共通のLINE席数を同時の仮押さえで超えない', async () => {
+  vi.useFakeTimers({toFake:['Date']});
+  vi.setSystemTime(new Date('2027-09-30T00:00:00Z'));
+  const {useSqliteClock}=await import('../test-utils/sqlite-clock.js');
+  useSqliteClock(db.raw,()=>new Date());
+  try {
+    expect(await saveInventoryAllocation(db.db,'store','staff',0,{
+      scope:'standard',allocation:{otaCapacity:0,lineCapacity:2,walkInCapacity:0},
+    })).toEqual({version:1});
+    const responses = await Promise.all([hold('same-slot-first'), hold('same-slot-second','two')]);
+    expect(responses.map(response => response.status).sort()).toEqual([201,409]);
+    expect(db.raw.prepare('SELECT SUM(guest_count) AS seats FROM rt_reservations').get()).toEqual({seats:2});
+  } finally { vi.useRealTimers(); }
+});
+it.each([true,false])('飲食店: 満席表示=%sで満席の時刻を返す・隠す',async showFullSlots=>{
+ db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','a1','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots}}));
+ db.raw.exec("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,table_id) VALUES('busy1','store','phone','満席',2,'2027-10-01T00:00:00Z','2027-10-01T12:00:00Z','confirmed','table1'),('busy2','store','phone','満席',4,'2027-10-01T00:00:00Z','2027-10-01T12:00:00Z','confirmed','table2')");
+ const body=await(await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:{slots:Array<{available:boolean}>,unavailableReason?:string}};
+ expect(body.data.slots.some(s=>!s.available)).toBe(showFullSlots);
+ if(!showFullSlots)expect(body.data.unavailableReason).not.toBe('full');
+});
+
+it('別アカウントの満席非表示をこの店へ適用しない',async()=>{
+ db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look-other','a2','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false}}));
+ db.raw.exec('UPDATE rt_tables SET is_active=0');
+ const result=await(await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:RestaurantCustomerAvailability};
+ expect(result.data.unavailableReason).toBe('full');
+});
+
+it('LINEの日時変更で友だち由来の注意を消さず、取消では写しを一切変えない',async()=>{
+ db.raw.exec(`INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f1','fixed-allergy','["えび"]')`);
+ const held=await read(await hold('review_snapshot'));const confirmed=await read(await request(`/api/liff/restaurant/reservations/${held.data.id}/confirm`,{expectedVersion:held.data.version}));
+ const snapshot=()=> (db.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(held.data.id) as {dining_snapshot_json:string}).dining_snapshot_json;
+ expect(JSON.parse(snapshot()).allergy).toBe('["えび"]');
+ const moved=await request(`/api/liff/restaurant/reservations/${held.data.id}/reschedule`,{expectedVersion:confirmed.data.version,startsAt:'2027-10-02T03:00:00.000Z',guestCount:2});expect(moved.status).toBe(200);
+ expect(await moved.json()).toMatchObject({data:{allergyState:'present'}});expect(JSON.parse(snapshot()).allergy).toBe('["えび"]');
+ const before=snapshot();const version=(db.raw.prepare('SELECT customer_version FROM rt_reservations WHERE id=?').get(held.data.id) as {customer_version:number}).customer_version;
+ const cancelled=await request(`/api/liff/restaurant/reservations/${held.data.id}/cancel`,{expectedVersion:version});expect(cancelled.status).toBe(200);expect(snapshot()).toBe(before);
+});
+it('LINEの取消だけでは写しの取得時刻・コース注意を変更しない',async()=>{
+ const held=await read(await hold('review_cancel'));const confirmed=await read(await request(`/api/liff/restaurant/reservations/${held.data.id}/confirm`,{expectedVersion:held.data.version}));
+ const before=JSON.stringify({allergy:'えび',courseAllergens:['卵'],capturedAt:'2000-01-01'});db.raw.prepare('UPDATE rt_reservations SET dining_snapshot_json=? WHERE id=?').run(before,held.data.id);
+ const cancelled=await request(`/api/liff/restaurant/reservations/${held.data.id}/cancel`,{expectedVersion:confirmed.data.version});expect(cancelled.status).toBe(200);
+ expect((db.raw.prepare('SELECT dining_snapshot_json FROM rt_reservations WHERE id=?').get(held.data.id) as {dining_snapshot_json:string}).dining_snapshot_json).toBe(before);
+});
+
+
+it('LINEの候補は昼休み・閉店を越える入店を出さず、短いコースと日またぎは所要時間で判定する',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-09-30T00:00:00Z'))
+ const setHours=(periods:Array<{opensAt:string;closesAt:string}>)=>db.raw.prepare('UPDATE rt_opening_hours_settings SET hours_json=?').run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods}))))
+ setHours([{opensAt:'11:00',closesAt:'15:00'},{opensAt:'17:00',closesAt:'24:00'}])
+ const slots=async(courseId?:string)=>{
+  const r=await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2'+(courseId?'&courseId='+courseId:''))
+  expect(r.status).toBe(200)
+  return ((await r.json()) as {data:RestaurantCustomerAvailability}).data.slots
+ }
+ const standard=await slots()
+ const at=(hour:string)=>'2027-10-01T'+hour+':00.000Z'
+ expect(standard.find(s=>s.startsAt===at('04:00'))?.available).toBe(true) // 13時→15時
+ expect(standard.some(s=>s.startsAt===at('05:30'))).toBe(false) // 14時30分→16時30分
+ expect(standard.find(s=>s.startsAt===at('13:00'))?.available).toBe(true) // 22時→24時
+ expect(standard.some(s=>s.startsAt===at('14:30'))).toBe(false) // 23時30分→翌1時30分
+ const rejected=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:at('14:30'),guestCount:2,requestId:'after_closing'})
+ expect(rejected.status).toBe(409)
+ db.raw.exec("INSERT INTO rt_menu_items(id,store_id,kind,name,price,duration_minutes,allergens_json) VALUES('short','store','course','30分コース',1000,30,'[]')")
+ const short=await slots('short')
+ expect(short.find(s=>s.startsAt===at('05:30'))?.available).toBe(true)
+ expect(short.find(s=>s.startsAt===at('14:30'))?.available).toBe(true)
+ setHours([{opensAt:'17:00',closesAt:'02:00'}])
+ const overnight=await slots()
+ expect(overnight.find(s=>s.startsAt===at('14:30'))?.available).toBe(true)
+ expect(overnight.find(s=>s.startsAt===at('15:00'))?.available).toBeUndefined() // 当日リストに翌日開始は含めない
+})
+
+
+describe('予約確定の最低限のLINE確認',()=>{
+ const confirm=async()=>{const h=(await read(await hold())).data;const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:1});expect(response.status).toBe(200);return (await read(response)).data}
+ const notices=()=>db.raw.prepare("SELECT * FROM workflow_steps WHERE process_kind='booking_line_delivery' AND subject_id LIKE 'restaurant-confirmation:%'").all() as Array<{input_json:string;status:string;attempt_count:number}>
+ async function active(){
+  seedExistingRestaurantFollowup(db,'store');const scenario='restaurant-followup:store'
+  await publishScenarioVersion(db.db,scenario,{staffId:'owner',idempotencyKey:crypto.randomUUID()})
+  const version=(db.raw.prepare('SELECT template_version FROM rt_store_followup_templates').get() as {template_version:number}).template_version
+  const approval=await requestRestaurantFollowupApproval(db.db,'store',version,'owner');expect(approval).not.toBeNull()
+  db.raw.prepare("UPDATE rt_approval_requests SET status='approved',reviewed_by='owner' WHERE id=?").run(approval!.id)
+ }
+ async function rowFollowup(seedLegacy=true,bubbles=1) {
+  vi.spyOn(LineClient.prototype,'pushMessage').mockImplementation(mocks.followupSend as never)
+  db.raw.exec("UPDATE line_accounts SET channel_access_token='test-only-token' WHERE id='a1'")
+  // 古い承認済みの型も残る移行中の店で、行別経路だけが送ることを確かめる。
+  if(seedLegacy)await active()
+  const actions=Array.from({length:bubbles},(_,i)=>({id:'send'+i,type:'send_message',params:{content:i?'予約の確認はこちら':'行別の予約確認'},onFailure:'stop'}))
+  db.raw.exec("INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('confirm-auto','a1','予約確認','active')")
+  db.raw.prepare("INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) VALUES('confirm-v','confirm-auto',1,'published','restaurant.reservation.created',?)").run(JSON.stringify(actions))
+  db.raw.exec("UPDATE automation_definitions SET current_published_version_id='confirm-v' WHERE id='confirm-auto'")
+  const snapshot=await readFollowupEngineSnapshot(db.db,{engine:'automation',targetId:'confirm-auto',lineAccountId:'a1',storeId:'store'})
+  expect(snapshot).not.toBeNull()
+  db.raw.prepare("INSERT INTO rt_approval_requests(id,organization_id,store_id,kind,title,status,payload_json) VALUES('confirm-approval','org','store','line_message','開始','approved',?)").run(JSON.stringify({operation:'start_restaurant_followup_engines',lineAccountId:'a1',targets:[{trigger:'reservation_created',engine:'automation',targetId:'confirm-auto',versionId:'confirm-v',contentHash:snapshot!.contentHash}]}))
+  db.raw.prepare("INSERT INTO rt_store_followup_targets(store_id,trigger,engine,automation_id,enabled,sending_status,approved_version_id,approved_content_hash,approval_id) VALUES('store','reservation_created','automation','confirm-auto',1,'active','confirm-v',?,'confirm-approval')").run(snapshot!.contentHash)
+ }
+ async function drainFollowups(reservationId:string) {
+  const event=db.raw.prepare("SELECT id FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(reservationId) as {id:string}
+  const push=mocks.followupSend
+  const run=await startAutomationRun(db.db,{lineAccountId:'a1',automationId:'confirm-auto',friendId:'f1',sourceEventId:event.id,idempotencyKey:event.id,inputEvent:{type:'restaurant.reservation.created'},conditionMatched:true,now:new Date().toISOString()})
+  if(run.runId)await processAutomationRun(db.db,run.runId,{now:new Date().toISOString(),executors:createAutomationActionExecutors({now:()=>new Date().toISOString(),resolveLineAccessToken:async()=>'test-only',createLineClient:()=>({pushMessage:push,linkRichMenuToUser:vi.fn(),unlinkRichMenuFromUser:vi.fn()}) as never})})
+  const legacy=vi.fn(async()=>{})
+  db.raw.exec('UPDATE scenario_source_jobs SET lease_until=NULL')
+  await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],legacy)
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  return {push,legacy}
+ }
+ it.each([
+  ['承認済みで送信中','',1],
+  ['実物を停止',"UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'",0],
+  ['承認を取り消し',"UPDATE rt_approval_requests SET status='returned' WHERE id='confirm-approval'",0],
+  ['実物の下書きを変更',"INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) SELECT 'confirm-v2',automation_id,2,'draft',trigger_type,replace(action_config,'行別の予約確認','変更した文') FROM automation_versions WHERE id='confirm-v';UPDATE automation_definitions SET current_draft_version_id='confirm-v2' WHERE id='confirm-auto'",0],
+  ['行をオフ',"UPDATE rt_store_followup_targets SET enabled=0 WHERE trigger='reservation_created'",0],
+ ])('行別フォローが%sなら旧型・標準確認と重ねず合計1通だけ送る',async(_label,change,followupCount)=>{
+  await rowFollowup();if(change)db.raw.exec(change)
+  const r=await confirm()
+  const {push,legacy}=await drainFollowups(r.id)
+  expect(push).toHaveBeenCalledTimes(followupCount)
+  expect(legacy).not.toHaveBeenCalled()
+  expect(mocks.send).toHaveBeenCalledTimes(1-followupCount)
+  expect(notices()).toMatchObject([{status:'succeeded'}])
+  await request(`/api/liff/restaurant/reservations/${r.id}/confirm`,{expectedVersion:1})
+  await drainFollowups(r.id)
+  expect(push).toHaveBeenCalledTimes(followupCount)
+  expect(mocks.send).toHaveBeenCalledTimes(1-followupCount)
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM automation_runs WHERE automation_id='confirm-auto'").get()).toEqual({n:followupCount})
+ })
+ it('標準確認を選んだ予約を直後に行別フォローへ切り替えても2通目を送らない',async()=>{
+  await rowFollowup()
+  db.raw.exec("UPDATE rt_store_followup_targets SET enabled=0 WHERE trigger='reservation_created'")
+  const r=await confirm();expect(mocks.send).toHaveBeenCalledTimes(1)
+  db.raw.exec("UPDATE rt_store_followup_targets SET enabled=1 WHERE trigger='reservation_created'")
+  const {push,legacy}=await drainFollowups(r.id)
+  await drainFollowups(r.id)
+  expect(push).not.toHaveBeenCalled();expect(legacy).not.toHaveBeenCalled()
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  expect(notices()).toMatchObject([{status:'succeeded'}])
+ })
+ it('旧型の判定後に停止中の行別経路へ移しても旧型を送信中とせず標準確認を1通送る',async()=>{
+  await active()
+  const h=(await read(await hold())).data
+  const {prepareRestaurantConfirmation}=await import('../services/restaurant-confirmation-delivery.js')
+  const plan=await prepareRestaurantConfirmation(db.db,{accountId:'a1',storeId:'store',storeName:'店',timezone:'Asia/Tokyo',reservationId:h.id,version:2,startsAt:start,guestCount:2,to:'Uone'})
+  await rowFollowup(false)
+  db.raw.exec("UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'")
+  await db.db.batch([db.db.prepare("UPDATE rt_reservations SET status='confirmed',customer_version=2 WHERE id=?").bind(h.id),plan])
+  const {push,legacy}=await drainFollowups(h.id)
+  expect(push).not.toHaveBeenCalled();expect(legacy).not.toHaveBeenCalled()
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  expect(notices()).toMatchObject([{status:'succeeded'}])
+ })
+ it('行別経路の判定後から確定の取引までに実物が停止したら標準確認を1通だけ送る',async()=>{
+  await rowFollowup()
+  const h=(await read(await hold())).data
+  const {prepareRestaurantConfirmation}=await import('../services/restaurant-confirmation-delivery.js')
+  const plan=await prepareRestaurantConfirmation(db.db,{accountId:'a1',storeId:'store',storeName:'店',timezone:'Asia/Tokyo',reservationId:h.id,version:2,startsAt:start,guestCount:2,to:'Uone'})
+  db.raw.exec("UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'")
+  await db.db.batch([db.db.prepare("UPDATE rt_reservations SET status='confirmed',customer_version=2 WHERE id=?").bind(h.id),plan])
+  await drainFollowups(h.id)
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  expect(notices()).toMatchObject([{status:'succeeded'}])
+ })
+ async function confirmBeforeDelivery(){
+  const h=(await read(await hold())).data
+  const {prepareRestaurantConfirmation}=await import('../services/restaurant-confirmation-delivery.js')
+  const plan=await prepareRestaurantConfirmation(db.db,{accountId:'a1',storeId:'store',storeName:'店',timezone:'Asia/Tokyo',reservationId:h.id,version:2,startsAt:start,guestCount:2,to:'Uone'})
+  await db.db.batch([db.db.prepare("UPDATE rt_reservations SET status='confirmed',customer_version=2 WHERE id=?").bind(h.id),plan])
+  return h.id
+ }
+ it.each([
+  ['legacy','停止',"UPDATE rt_store_followup_templates SET sending_status='stopped'"],
+  ['legacy','承認取消',"UPDATE rt_approval_requests SET status='returned'"],
+  ['legacy','行オフ',"UPDATE rt_store_followup_step_bindings SET enabled=0 WHERE trigger='reservation_created'"],
+  ['automation','停止',"UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'"],
+  ['automation','承認取消',"UPDATE rt_approval_requests SET status='returned' WHERE id='confirm-approval'"],
+  ['automation','下書き変更',"INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config) SELECT 'after-confirm-draft',automation_id,2,'draft',trigger_type,replace(action_config,'行別の予約確認','変更後') FROM automation_versions WHERE id='confirm-v';UPDATE automation_definitions SET current_draft_version_id='after-confirm-draft' WHERE id='confirm-auto'"],
+  ['automation','行オフ',"UPDATE rt_store_followup_targets SET enabled=0 WHERE trigger='reservation_created'"],
+ ] as const)('確定後から送信前に%sフォローが%sでも標準確認を1通送り、再開しても重ねない',async(engine,_label,stop)=>{
+  if(engine==='legacy')await active();else await rowFollowup()
+  const id=await confirmBeforeDelivery()
+  expect(notices()).toMatchObject([{status:'canceled'}])
+  db.raw.exec(stop)
+  await Promise.all([processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']),processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])])
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  expect(notices()).toMatchObject([{status:'succeeded'}])
+  if(engine==='legacy'){
+   db.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=1 WHERE trigger='reservation_created' AND enabled=0")
+   const version=(db.raw.prepare('SELECT template_version FROM rt_store_followup_templates').get() as {template_version:number}).template_version
+   const approval=await requestRestaurantFollowupApproval(db.db,'store',version,'owner');expect(approval).not.toBeNull()
+   db.raw.prepare("UPDATE rt_approval_requests SET status='approved',reviewed_by='owner' WHERE id=?").run(approval!.id)
+  }else{
+   db.raw.exec("UPDATE automation_definitions SET status='active',current_draft_version_id=NULL WHERE id='confirm-auto';UPDATE rt_approval_requests SET status='approved' WHERE id='confirm-approval';UPDATE rt_store_followup_targets SET enabled=1 WHERE trigger='reservation_created'")
+  }
+  if(engine==='automation')expect((await drainFollowups(id)).push).not.toHaveBeenCalled()
+  const {scheduleRestaurantFollowup}=await import('../services/restaurant-followup.js')
+  const event=db.raw.prepare("SELECT * FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(id) as import('../services/restaurant-event-types.js').RestaurantEvent
+  await scheduleRestaurantFollowup(db.db,event)
+  const send=vi.fn(async()=>{});await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],send)
+  expect(send).not.toHaveBeenCalled();expect(mocks.send).toHaveBeenCalledTimes(1)
+ })
+ it.each(['legacy','automation'] as const)('停止中に%sの出来事処理が終わり、直後に再開しても0通にしない',async engine=>{
+  if(engine==='legacy')await active();else await rowFollowup()
+  const id=await confirmBeforeDelivery()
+  db.raw.exec(engine==='legacy'?"UPDATE rt_store_followup_templates SET sending_status='stopped'":"UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'")
+  const {processRestaurantEvents}=await import('../services/restaurant-events.js')
+  await processRestaurantEvents({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],'store')
+  db.raw.exec(engine==='legacy'?"UPDATE rt_store_followup_templates SET sending_status='active'":"UPDATE automation_definitions SET status='active' WHERE id='confirm-auto'")
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  if(engine==='automation')expect((await drainFollowups(id)).push).not.toHaveBeenCalled()
+  expect(notices()).toMatchObject([{status:'succeeded'}])
+ })
+ it('送信待ちの旧型フォローが残っている間は標準確認へ切り替えない',async()=>{
+  await active();const id=await confirmBeforeDelivery()
+  const {scheduleRestaurantFollowup}=await import('../services/restaurant-followup.js')
+  const event=db.raw.prepare("SELECT * FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(id) as import('../services/restaurant-event-types.js').RestaurantEvent
+  await scheduleRestaurantFollowup(db.db,event)
+  db.raw.exec("UPDATE rt_reservation_event_receipts SET status='succeeded'")
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);expect(mocks.send).not.toHaveBeenCalled()
+  const send=vi.fn(async()=>{});await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],send)
+  expect(send).toHaveBeenCalledTimes(1);expect(mocks.send).not.toHaveBeenCalled()
+ })
+ it('行別フォローがLINEを呼んだ後で停止しても、標準確認を追加しない（応答不明も同じ）',async()=>{
+  await rowFollowup()
+  mocks.followupSend.mockImplementationOnce(async()=>{
+   db.raw.exec("UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'")
+   await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+   throw new Error('accepted_response_lost')
+  })
+  await confirm()
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(mocks.followupSend).toHaveBeenCalledTimes(1);expect(mocks.send).not.toHaveBeenCalled()
+ })
+ it('旧型フォローの送信と停止後の見回りが並行しても、標準確認を追加しない',async()=>{
+  await active();const id=await confirmBeforeDelivery()
+  const {scheduleRestaurantFollowup}=await import('../services/restaurant-followup.js')
+  const event=db.raw.prepare("SELECT * FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(id) as import('../services/restaurant-event-types.js').RestaurantEvent
+  await scheduleRestaurantFollowup(db.db,event)
+  const send=vi.fn(async()=>{
+   db.raw.exec("UPDATE rt_store_followup_templates SET sending_status='stopped'")
+   await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  })
+  await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],send)
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(send).toHaveBeenCalledTimes(1);expect(mocks.send).not.toHaveBeenCalled()
+ })
+ it('同じ行別フォローの2吹き出しを通し、別実行や送信後の停止では標準確認を追加しない',async()=>{
+  await rowFollowup(true,2);const r=await confirm()
+  expect(mocks.followupSend).toHaveBeenCalledTimes(2);expect(mocks.send).not.toHaveBeenCalled()
+  const event=db.raw.prepare("SELECT id FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(r.id) as {id:string}
+  const run=await startAutomationRun(db.db,{lineAccountId:'a1',automationId:'confirm-auto',friendId:'f1',sourceEventId:event.id,idempotencyKey:'another:'+event.id,inputEvent:{type:'restaurant.reservation.created'},conditionMatched:true,now:new Date().toISOString()})
+  if(run.runId)await processAutomationRun(db.db,run.runId,{now:new Date().toISOString(),executors:createAutomationActionExecutors({resolveLineAccessToken:async()=>'test-only',createLineClient:()=>({pushMessage:mocks.followupSend,linkRichMenuToUser:vi.fn(),unlinkRichMenuFromUser:vi.fn()}) as never})})
+  db.raw.exec("UPDATE automation_definitions SET status='stopped' WHERE id='confirm-auto'")
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(mocks.followupSend).toHaveBeenCalledTimes(2);expect(mocks.send).not.toHaveBeenCalled()
+  expect(notices()).toMatchObject([{status:'succeeded',attempt_count:1}])
+ })
+ it('LINEを呼ばずfalseが返った標準確認はunknownにせず、同じキーで再試行する',async()=>{
+  mocks.send.mockResolvedValueOnce(false)
+  await confirm()
+  expect(notices()).toMatchObject([{status:'pending',attempt_count:1}])
+  const first=mocks.send.mock.calls[0]![1] as {retryKey:string}
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(Date.now()+120000)
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])
+  expect(notices()).toMatchObject([{status:'succeeded',attempt_count:2}])
+  expect((mocks.send.mock.calls[1]![1] as {retryKey:string}).retryKey).toBe(first.retryKey)
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);expect(mocks.send).toHaveBeenCalledTimes(2)
+ })
+ it('未作成なら標準確認だけを送り、送信記録を保存し、確定の再要求でも2通にしない',async()=>{
+  const r=await confirm();expect(mocks.send).toHaveBeenCalledTimes(1)
+  const input=mocks.send.mock.calls[0]![1] as {text:string;retryKey:string}
+  expect(input.text).toContain('ご予約を承りました。');expect(input.text).toContain('店');expect(input.text).toContain('2名');expect(input.text).toContain('view=mine')
+  expect(notices()).toMatchObject([{status:'succeeded',attempt_count:1}])
+  expect(JSON.parse(notices()[0]!.input_json).snapshot.to).toBe('Uone')
+  expect(db.raw.prepare('SELECT COUNT(*) n FROM rt_customer_notice_outbox').get()).toEqual({n:0})
+  expect((await request(`/api/liff/restaurant/reservations/${r.id}/confirm`,{expectedVersion:1})).status).toBe(200)
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);expect(mocks.send).toHaveBeenCalledTimes(1)
+ })
+ it('承認済みで送信中ならフォローだけを送り、標準文を送らない',async()=>{
+  await active();const r=await confirm();expect(mocks.send).not.toHaveBeenCalled()
+  const sender=vi.fn(async()=>{});db.raw.exec('UPDATE scenario_source_jobs SET lease_until=NULL')
+  await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],sender)
+  expect(sender).toHaveBeenCalledTimes(1)
+  expect(notices()).toMatchObject([{status:'succeeded',attempt_count:1}])
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);expect(mocks.send).not.toHaveBeenCalled()
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM scenario_source_jobs WHERE source_id=? AND status='sent'").get(r.id)).toEqual({n:1})
+ })
+ it.each(['draft','pending','stopped','off','version_changed'] as const)('フォローが%sなら標準確認を1回送る',async state=>{
+  if(state==='stopped'||state==='off'||state==='version_changed')await active();else seedExistingRestaurantFollowup(db,'store')
+  if(state==='pending')db.raw.exec("UPDATE rt_store_followup_templates SET sending_status='pending'")
+  if(state==='stopped')db.raw.exec("UPDATE rt_store_followup_templates SET sending_status='stopped'")
+  if(state==='off')db.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=0 WHERE trigger='reservation_created'")
+  if(state==='version_changed')db.raw.exec("UPDATE scenarios SET current_published_version_id=NULL")
+  await confirm();expect(mocks.send).toHaveBeenCalledTimes(1);expect(notices()).toMatchObject([{status:'succeeded'}])
+ })
+ it('応答喪失は結果不明として記録し、同じ確定の再要求・回収でも2通目を送らない',async()=>{
+  const failure=vi.spyOn(logger,'error').mockImplementation(()=>{})
+  try {
+  mocks.send.mockRejectedValueOnce(new Error('accepted_response_lost'))
+  const r=await confirm();expect(mocks.send).toHaveBeenCalledTimes(1);expect(notices()).toMatchObject([{status:'unknown',attempt_count:1}])
+  await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);await request(`/api/liff/restaurant/reservations/${r.id}/confirm`,{expectedVersion:1})
+  expect(mocks.send).toHaveBeenCalledTimes(1);expect(notices()).toMatchObject([{status:'unknown',attempt_count:1}])
+  expect(failure).toHaveBeenCalledWith('restaurant_confirmation.delivery_failed.unknown',{failedCount:1})
+  expect(JSON.stringify(failure.mock.calls)).not.toMatch(/Uone|view=mine|accepted_response_lost|ご予約/)
+  } finally { failure.mockRestore() }
+ })
+ it('確定と予定だけ保存して処理が止まっても回収でき、並行した回収は1通にする',async()=>{
+  const h=(await read(await hold())).data
+  const {prepareRestaurantConfirmation}=await import('../services/restaurant-confirmation-delivery.js')
+  const plan=await prepareRestaurantConfirmation(db.db,{accountId:'a1',storeId:'store',storeName:'店',timezone:'Asia/Tokyo',reservationId:h.id,version:2,startsAt:start,guestCount:2,to:'Uone'})
+  await db.db.batch([db.db.prepare("UPDATE rt_reservations SET status='confirmed',customer_version=2 WHERE id=?").bind(h.id),plan])
+  expect(notices()).toMatchObject([{status:'pending',attempt_count:0}]);expect(mocks.send).not.toHaveBeenCalled()
+  await Promise.all([processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']),processRestaurantCustomerNotices({DB:db.db} as Env['Bindings'])])
+  expect(mocks.send).toHaveBeenCalledTimes(1);expect(notices()).toMatchObject([{status:'succeeded',attempt_count:1}])
+ })
+ it('確定CASが失敗すれば標準確認の予定を残さない',async()=>{
+  const h=(await read(await hold())).data
+  const {prepareRestaurantConfirmation}=await import('../services/restaurant-confirmation-delivery.js')
+  const plan=await prepareRestaurantConfirmation(db.db,{accountId:'a1',storeId:'store',storeName:'店',timezone:'Asia/Tokyo',reservationId:h.id,version:2,startsAt:start,guestCount:2,to:'Uone'})
+  await db.db.batch([db.db.prepare("UPDATE rt_reservations SET status='confirmed',customer_version=2 WHERE id=? AND customer_version=999").bind(h.id),plan])
+  expect(notices()).toEqual([]);await processRestaurantCustomerNotices({DB:db.db} as Env['Bindings']);expect(mocks.send).not.toHaveBeenCalled()
+ })
+ it('標準予定を決めた後で承認しても、同じ予約版のフォローを追加送信しない',async()=>{
+  const r=await confirm();await active()
+  db.raw.prepare("UPDATE rt_reservation_event_receipts SET status='pending' WHERE event_id IN(SELECT id FROM rt_reservation_events WHERE reservation_id=?)").run(r.id)
+  const {scheduleRestaurantFollowup}=await import('../services/restaurant-followup.js')
+  const event=db.raw.prepare("SELECT * FROM rt_reservation_events WHERE reservation_id=? AND event_type='restaurant.reservation.created'").get(r.id) as import('../services/restaurant-event-types.js').RestaurantEvent
+  await scheduleRestaurantFollowup(db.db,event)
+  const sender=vi.fn(async()=>{});await processScenarioSourceJobs({DB:db.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'],sender)
+  expect(sender).not.toHaveBeenCalled();expect(mocks.send).toHaveBeenCalledTimes(1)
+ })
+})
+describe('お客さまの空き：コースの時間帯・座れない人数・受付の締め切り（実機QA 12-22）',()=>{
+ const store={id:'store',name:'店',timezone:'Asia/Tokyo',line_account_id:'a1',tenant_id:'t1'};
+ const lunchDinner=()=>{
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'15:00'},{opensAt:'17:00',closesAt:'23:00'}]}))));
+  db.raw.exec(`INSERT INTO rt_menu_items(id,store_id,kind,name,price,duration_minutes,allergens_json,service_periods_json) VALUES('lunch','store','course','ランチ',3500,120,'[]','["lunch"]'),('dinner','store','course','ディナー',4800,120,'[]','["dinner"]'),('any','store','course','いつでも',3000,120,'[]','[]')`);
+ };
+ const at=(hm:string)=>`2027-10-01T${String(Number(hm.slice(0,2))-9).padStart(2,'0')}:${hm.slice(3)}:00.000Z`;
+ const holdAt=(requestId:string,startsAt:string,courseId:string|null,guestCount=2)=>request('/api/liff/restaurant/holds',{storeId:'store',startsAt,guestCount,requestId,courseId});
+ const clock=async(iso:string)=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(iso));const {useSqliteClock}=await import('../test-utils/sqlite-clock.js');useSqliteClock(db.raw,()=>new Date());};
+ afterEach(()=>{vi.useRealTimers();});
+
+ it('夜の時刻にランチだけのコースは仮押さえできず、昼なら取れる。時間帯の無いコースはいつでも取れる',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  const night=await holdAt('lunch_at_night',at('19:00'),'lunch');
+  expect(night.status).toBe(409);expect(await night.json()).toMatchObject({error:'course_period_unavailable'});
+  expect((await holdAt('dinner_at_noon',at('12:00'),'dinner')).status).toBe(409);
+  expect((await holdAt('lunch_at_noon',at('12:00'),'lunch')).status).toBe(201);
+  expect((await holdAt('any_at_night',at('19:00'),'any')).status).toBe(201);
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservations WHERE course_id='lunch' AND starts_at=?").get(at('19:00'))).toEqual({n:0});
+ });
+ it('境目は16:00固定ではなく店の区切り：15:00から夜の部の店では15:00はディナー', async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'10:00',closesAt:'13:00'},{opensAt:'15:00',closesAt:'21:00'}]}))));
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(day.slots.find(s=>s.startsAt===at('15:00'))?.servicePeriod).toBe('dinner');
+  expect(day.slots.find(s=>s.startsAt===at('10:00'))?.servicePeriod).toBe('lunch');
+  expect((await holdAt('lunch_at_15',at('15:00'),'lunch')).status).toBe(409);
+  expect((await holdAt('dinner_at_15',at('15:00'),'dinner')).status).toBe(201);
+ });
+ it('区切りの無い通し営業の店は、ランチ・ディナーのコースの区別では止めない', async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'23:00'}]}))));
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(day.slots.every(s=>s.servicePeriod===null)).toBe(true);
+  expect((await holdAt('lunch_all_day',at('19:00'),'lunch')).status).toBe(201);
+ });
+ it('予約の変更でも、夜へ動かすならランチだけのコースは断る',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  const held=(await read(await holdAt('lunch_booking',at('12:00'),'lunch'))).data;
+  const confirmed=(await read(await request(`/api/liff/restaurant/reservations/${held.id}/confirm`,{expectedVersion:held.version}))).data;
+  const moved=await request(`/api/liff/restaurant/reservations/${held.id}/reschedule`,{expectedVersion:confirmed.version,startsAt:at('19:00'),guestCount:2,courseId:'lunch'});
+  expect(moved.status).toBe(409);expect(await moved.json()).toMatchObject({error:'course_period_unavailable'});
+  const kept=await request(`/api/liff/restaurant/reservations/${held.id}/reschedule`,{expectedVersion:confirmed.version,startsAt:at('19:00'),guestCount:2});
+  expect(kept.status).toBe(409);
+  const switched=await request(`/api/liff/restaurant/reservations/${held.id}/reschedule`,{expectedVersion:confirmed.version,startsAt:at('19:00'),guestCount:2,courseId:'dinner'});
+  expect(switched.status).toBe(200);
+ });
+ it('コースの一覧は出す時間帯を返す',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  const list=await (await request('/api/liff/restaurant/courses?storeId=store')).json() as {data:Array<{id:string;servicePeriods?:string[]}>};
+  expect(Object.fromEntries(list.data.map(c=>[c.id,c.servicePeriods]))).toEqual({lunch:['lunch'],dinner:['dinner'],any:[]});
+ });
+ it('どの卓にも座れない人数は「満席」ではなく人数の理由で返し、時刻を並べない',async()=>{
+  await clock('2027-09-30T00:00:00Z');
+  const five=(await customerAvailability(db.db,store,'2027-10-01',5))!.data;
+  expect(five.unavailableReason).toBe('party_too_large');expect(five.slots).toEqual([]);
+  db.raw.exec("UPDATE rt_tables SET join_group='g' WHERE store_id='store'");
+  const joined=(await customerAvailability(db.db,store,'2027-10-01',5))!.data;
+  expect(joined.unavailableReason).toBeUndefined();expect(joined.slots.some(s=>s.available)).toBe(true);
+ });
+ it('座れない人数でも、定休日・臨時休業・貸切の日はその日の理由を先に返す（レビュー1）',async()=>{
+  await clock('2027-09-30T00:00:00Z');
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:weekday===5?[]:[{opensAt:'12:00',closesAt:'16:00'}]}))));
+  expect((await customerAvailability(db.db,store,'2027-10-01',5))!.data.unavailableReason).toBe('regular_closed');
+  db.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json) VALUES('c1','store','2027-10-02','2027-10-02',1,'temporary_closed','[]',?)").run(JSON.stringify([{startsAt:'2027-10-01T15:00:00Z',endsAt:'2027-10-02T15:00:00Z'}]));
+  expect((await customerAvailability(db.db,store,'2027-10-02',5))!.data.unavailableReason).toBe('temporary_closed');
+  db.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json) VALUES('c2','store','2027-10-03','2027-10-03',1,'private_event','[]',?)").run(JSON.stringify([{startsAt:'2027-10-02T15:00:00Z',endsAt:'2027-10-03T15:00:00Z'}]));
+  expect((await customerAvailability(db.db,store,'2027-10-03',5))!.data.unavailableReason).toBe('private_event');
+  expect((await customerAvailability(db.db,store,'2027-10-04',5))!.data.unavailableReason).toBe('party_too_large');
+ });
+ it('朝・昼・夜の3部の店では、昼の部はランチ（部の始まりが15:00より前）',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'07:00',closesAt:'10:00'},{opensAt:'11:00',closesAt:'14:00'},{opensAt:'17:00',closesAt:'22:00'}]}))));
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(day.slots.find(s=>s.startsAt===at('12:00'))?.servicePeriod).toBe('lunch');
+  expect(day.slots.find(s=>s.startsAt==='2027-09-30T22:00:00.000Z')?.servicePeriod).toBe('lunch');
+  expect((await holdAt('lunch_noon_3part',at('12:00'),'lunch')).status).toBe(201);
+ });
+ it('店が境目を変えると判定が変わる：16:30 からの部は既定ではディナー、境目を17:00に保存するとランチ',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'14:00'},{opensAt:'16:30',closesAt:'22:00'}]}))));
+  expect((await customerAvailability(db.db,store,'2027-10-01',2))!.data.slots.find(s=>s.startsAt===at('17:00'))?.servicePeriod).toBe('dinner');
+  expect((await holdAt('lunch_1700_default',at('17:00'),'lunch')).status).toBe(409);
+  db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('b1','a1','restaurant.service_period_boundary:store',?)").run(JSON.stringify({version:1,dinnerFromMinute:1020}));
+  expect((await customerAvailability(db.db,store,'2027-10-01',2))!.data.slots.find(s=>s.startsAt===at('17:00'))?.servicePeriod).toBe('lunch');
+  expect((await holdAt('lunch_1700_saved',at('17:00'),'lunch')).status).toBe(201);
+ });
+ it('通し営業の日は、店が境目を保存したときだけその時刻で分ける（保存が無ければ判定しない）',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'23:00'}]}))));
+  expect((await customerAvailability(db.db,store,'2027-10-01',2))!.data.slots.every(s=>s.servicePeriod===null)).toBe(true);
+  db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('b2','a1','restaurant.service_period_boundary:store',?)").run(JSON.stringify({version:1,dinnerFromMinute:1050}));
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(day.slots.find(s=>s.startsAt===at('17:00'))?.servicePeriod).toBe('lunch');
+  expect(day.slots.find(s=>s.startsAt===at('17:30'))?.servicePeriod).toBe('dinner');
+  expect((await holdAt('lunch_all_day_saved',at('19:00'),'lunch')).status).toBe(409);
+  expect((await holdAt('lunch_all_day_noon',at('12:00'),'lunch')).status).toBe(201);
+ });
+ it('仮押さえのあとにコースの時間帯が変わったら、確定でも断る（レビュー4）',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  const held=(await read(await holdAt('then_changed',at('12:00'),'lunch'))).data;
+  db.raw.exec(`UPDATE rt_menu_items SET service_periods_json='["dinner"]' WHERE id='lunch'`);
+  const confirmed=await request(`/api/liff/restaurant/reservations/${held.id}/confirm`,{expectedVersion:held.version});
+  expect(confirmed.status).toBe(409);expect(await confirmed.json()).toMatchObject({error:'course_period_unavailable'});
+  expect(db.raw.prepare('SELECT status FROM rt_reservations WHERE id=?').get(held.id)).toEqual({status:'pending'});
+ });
+ it('昼・夜・深夜の3部の店では、夜の部もディナー（レビュー5）',async()=>{
+  await clock('2027-09-30T00:00:00Z');lunchDinner();
+  db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'14:00'},{opensAt:'17:00',closesAt:'21:00'},{opensAt:'22:00',closesAt:'02:00'}]}))));
+  expect((await holdAt('dinner_evening',at('18:00'),'dinner')).status).toBe(201);
+  expect((await holdAt('lunch_evening',at('19:00'),'lunch')).status).toBe(409);
+ });
+ it('満席のときは今までどおり満席（座れる卓はあるが埋まっている）',async()=>{
+  await clock('2027-09-30T00:00:00Z');
+  db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table2'");
+  db.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id,display_name) VALUES('f3','Uthree','a1','三人目')");
+  for(const [i,t] of [['a','one'],['b','two'],['c','three'],['d','one']] as const)await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:['2027-10-01T03:00:00.000Z','2027-10-01T05:00:00.000Z','2027-10-01T04:00:00.000Z','2027-10-01T06:00:00.000Z'][['a','b','c','d'].indexOf(i)],guestCount:2,requestId:'full_'+i},t);
+  const day=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  if(day.slots.every(s=>!s.available))expect(day.unavailableReason).toBe('full');
+  expect(day.unavailableReason).not.toBe('party_too_large');
+ });
+ it('今日の枠がすべて受付の締め切りを過ぎたら「満席」ではなく「受付終了」と返す',async()=>{
+  db.raw.exec("UPDATE booking_settings SET cutoff_minutes_before=1440 WHERE line_account_id='a1'");
+  await clock('2027-10-01T00:00:00Z');
+  const today=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(today.slots).toEqual([]);expect(today.unavailableReason).toBe('cutoff');
+ });
+ it('営業の最後の枠を過ぎた今日も「受付終了」',async()=>{
+  await clock('2027-10-01T08:00:00Z');
+  const today=(await customerAvailability(db.db,store,'2027-10-01',2))!.data;
+  expect(today.unavailableReason).toBe('cutoff');
+ });
+});
+
+describe('断った確定はリンク未発行でも何も書き込まない',()=>{
+ it.each(['availability','course_period','assigned_table','birthday_field'] as const)('%s の検査で断ったら全DBの変更数と内容が変わらない',async reason=>{
+  const definition=defaultRestaurantReservationForm();
+  definition.fields=definition.fields.map(field=>field.id==='birthday'?{...field,enabled:true}:field);
+  await saveRestaurantReservationForm(db.db,{storeId:'store',accountId:'a1',staffId:'owner',expectedVersion:0,definition});
+  if(reason==='course_period'){
+   db.raw.prepare("UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id='store'").run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[{opensAt:'11:00',closesAt:'15:00'},{opensAt:'17:00',closesAt:'23:00'}]}))));
+   db.raw.exec(`INSERT INTO rt_menu_items(id,store_id,kind,name,price,duration_minutes,service_periods_json) VALUES('guard-course','store','course','見本',0,120,'["lunch"]')`);
+  }
+  const held=await request('/api/liff/restaurant/holds',{storeId:'store',startsAt:start,guestCount:2,requestId:'no_write_'+reason,...(reason==='course_period'?{courseId:'guard-course'}:{})});
+  expect(held.status).toBe(201);const {data:h}=await read(held);
+  if(reason==='availability')db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE store_id='store'");
+  if(reason==='course_period')db.raw.exec(`UPDATE rt_menu_items SET service_periods_json='["dinner"]' WHERE id='guard-course'`);
+  if(reason==='assigned_table'){
+   db.raw.prepare("UPDATE rt_reservations SET table_id='table1' WHERE id=?").run(h.id);
+   db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table1'");
+  }
+  if(reason==='birthday_field'){
+   // 保存項目の検査だけが断る状況。DBの固定項目を壊さず、公開境界で再現する。
+   const field=await database.getFixedFriendField(db.db,'birthday');
+   vi.spyOn(database,'getFixedFriendField').mockResolvedValue({...field!,type:'select',options_json:'[]'});
+  }
+  db.raw.exec("DELETE FROM rt_reservation_links WHERE store_id='store'");
+  const before=db.raw.serialize(),changes=db.raw.prepare('SELECT total_changes() n').get();
+  const response=await request(`/api/liff/restaurant/reservations/${h.id}/confirm`,{expectedVersion:h.version,expectedFormVersion:1,...(reason==='birthday_field'?{customerBirthday:'1990-04-12'}:{})});
+  expect(response.status).toBe(reason==='birthday_field'?400:409);
+  expect(db.raw.prepare('SELECT total_changes() n').get()).toEqual(changes);
+  expect(db.raw.serialize().equals(before)).toBe(true);
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_reservation_links WHERE store_id='store'").get()).toEqual({n:0});
+  expect(db.raw.prepare('SELECT status,customer_version FROM rt_reservations WHERE id=?').get(h.id)).toEqual({status:'pending',customer_version:h.version});
+ });
+});

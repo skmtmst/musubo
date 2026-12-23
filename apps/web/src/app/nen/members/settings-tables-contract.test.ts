@@ -1,138 +1,94 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { NenRankSettingsData } from '@/lib/nen-ranks-api'
+
+const fetchApi = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return { ...actual, fetchApi }
+})
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  usePathname: () => '/nen/members',
+  useSearchParams: () => new URLSearchParams(''),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+}))
+
+import MembersV8 from '@/v8/nen-members/members'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const RANK = readFileSync(join(HERE, 'rank-settings-tab.tsx'), 'utf8')
-const LIFETIME = readFileSync(join(HERE, 'lifetime-tab.tsx'), 'utf8')
-const MEMBERS = readFileSync(join(HERE, 'members-tab.tsx'), 'utf8')
+// コンテナクエリ・共通グリッド列幅・省略表示のCSS規則はDOM単体描画では実寸計測できないためCSS文字確認を残す。
+const CSS = readFileSync(join(HERE, '../../../v8/nen-members/members.module.css'), 'utf8')
 
-/**
- * R55: 会員の設定表が1440px・768pxで重なって読めない。
- * 会員一覧と同じ形（@container＋谷間帯の列削減＋1行省略＋title）で守る。
- * 幅の前提：768pxではサイドバーなし（表幅688）・1440pxでは2/3幅（表幅741）。
- * タグ見出しは約115px要る。戻すと赤くなるよう、畳まない列の固定幅に
- * 上限を置く（数字は「狭い表でも残す列が収まる」ための予算）。
- */
-
-/** thead内の w-NN をpxに直して合計する。 */
-function fixedHeadWidths(source: string): number {
-  const head = source.slice(source.indexOf('<thead>'), source.indexOf('</thead>'))
-  return [...head.matchAll(/\bw-(\d+)\b/g)]
-    .reduce((sum, match) => sum + Number(match[1]) * 4, 0)
+const SETTINGS: NenRankSettingsData = {
+  ranks: [
+    { id: 'r-pt', key: 'platinum', name: 'プラチナ', annualThresholdYen: 200000, mileRatePercent: 3, tagId: 't-pt', tagName: '会員ランク：プラチナ', memberCount: 1 },
+  ],
+  rules: {
+    yearStartMonth: 1, applyOnReach: 'immediate', keepUntil: 'next_year_end', countOrders: 'paid',
+    version: 3, syncStatus: 'synced', syncError: null, syncedAt: '2026-09-30T10:12:00+09:00', updatedAt: '2026-09-30T10:12:00+09:00',
+  },
+  milestones: [
+    { id: 'm1', thresholdYen: 50000, title: 'なかよし', benefitKind: null, benefitNote: '送料無料クーポン 1 枚', notifyOnReach: true, reachedCount: 5 },
+  ],
+  kpis: { members: 1, annualTotalYen: 10000, lifetimeTotalYen: 50000, balanceTotal: 100, usedThisMonth: 0, byRank: { platinum: 1 }, linkedMembers: 1, petMembers: 1, monthPurchaseYen: 10000, monthBuyers: 1 },
 }
 
-/**
- * cq-hide-below-* が付くThとTdの組が同じ数だけある（片方だけ畳まない）。
- * 行が別関数（会員一覧のMemberRow）のときは bodyFrom で探す起点を変える。
- */
-function hiddenPairs(source: string, marker: string, bodyFrom = '<tbody>'): { th: number; td: number } {
-  const head = source.slice(source.indexOf('<thead>'), source.indexOf('</thead>'))
-  const body = source.slice(source.indexOf(bodyFrom))
-  const th = (head.match(new RegExp(`<Th[^>]*${marker}`, 'g')) ?? []).length
-  const td = (body.match(new RegExp(`<Td[^>]*${marker}`, 'g')) ?? []).length
-  return { th, td }
-}
-
-describe('R55 会員設定表の重なり', () => {
-  it('ランク設定表は表幅で列を畳み、畳まない列は予算に収める', () => {
-    /*
-     * m18s: 器（@container）は区画に置き、表の枠には付けない。表の幅（100%）
-     * がサイズ封じ込めの中で決まると、枠いっぱいに広がらず右側が空く
-     * （1440pxで帯と区切り線が約912pxで止まった）。区画に余白はなく枠と
-     * 同幅のため、会員数を畳む境目（800）は変わらない。戻すと赤。
-     */
-    expect(RANK).toContain('@container min-w-0 xl:col-span-2')
-    expect(RANK).not.toContain('<DataTable className="@container">')
-    // 操作列は固定幅・右寄せで表の右端に付く。戻すと赤。
-    expect(RANK).toContain('<Th className="w-14" align="right">')
-    // 会員数だけを狭い表で畳む。ThとTdの組が一致する。
-    const pairs = hiddenPairs(RANK, 'cq-hide-below-800')
-    expect(pairs.th).toBe(1)
-    expect(pairs.td).toBe(1)
-    // 畳まない固定列の合計（600）が、741pxの表でタグ見出し115pxを残せる。
-    // 戻す（680）と赤くなる。
-    expect(fixedHeadWidths(RANK)).toBeLessThanOrEqual(600)
-  })
-
-  it('ライフタイム表は2段階で畳み、説明文は省略＋titleで読める', () => {
-    expect(LIFETIME).toContain('<DataTable className="@container">')
-    const narrow = hiddenPairs(LIFETIME, 'cq-hide-below-1010')
-    expect(narrow.th).toBe(1)
-    expect(narrow.td).toBe(1)
-    const narrower = hiddenPairs(LIFETIME, 'cq-hide-below-800')
-    expect(narrower.th).toBe(1)
-    expect(narrower.td).toBe(1)
-    // 畳むまでの間は説明文が隣へ重ならない。
-    expect(LIFETIME).toContain('truncate')
-    expect(LIFETIME).toContain('title="限定グッズは決まり次第ここで設定します"')
+beforeEach(() => {
+  fetchApi.mockImplementation(async (path: string) => {
+    if (path.includes('/ranks/settings')) return { success: true, data: SETTINGS }
+    if (path.includes('/tags')) return { success: true, data: [] }
+    return {
+      success: true,
+      data: {
+        items: [{ id: 'mem-1', friendId: 'f-1', customerId: '100', name: '会員太郎', pictureUrl: null, rankKey: 'platinum', rankName: 'プラチナ', annualSpendYen: 200000, lifetimeSpendYen: 500000, mileageBalance: 100, petCount: 1, lastOrderAt: '2026-09-20T00:00:00Z' }],
+        total: 1, page: 1, pageSize: 20, kpis: SETTINGS.kpis,
+      },
+    }
   })
 })
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
-/*
- * m18s: 3表とも「幅を固定しない列は1つだけ・隠す列はThとTdの両方を消す」
- * の形にする。固定列の合計＋吸収列＝表の幅になるため、1440px・1152px・
- * 1920px のどの幅でも見出しの帯と行の線が右端まで届く。幅の決め方は
- * 幅によらない（器の判定だけが幅で変わる）ため、文字どおりの構造で守る。
- * 戻すと赤。
- */
+describe('V8 会員設定の狭幅と列幅', () => {
+  it('会員一覧・ランク設定・ライフタイム設定を描画し、見出しと行の列構造と全文titleを保つ', async () => {
+    const base = { accountId: 'account-a', status: 'ready' as const, settings: SETTINGS, onRetry: vi.fn(), onSaved: vi.fn(), onChangeTab: vi.fn() }
+    const membersView = render(React.createElement(MembersV8, { ...base, tab: 'members' }))
+    expect(await screen.findByText('会員太郎')).toBeTruthy()
+    const headRow = membersView.container.querySelector('[role="row"]')
+    expect(headRow?.querySelectorAll('[role="columnheader"]').length).toBeGreaterThan(0)
+    cleanup()
 
-/** 最初の行のTdのclassを順に取り出す（colSpanの行は除く）。 */
-function firstRowTdClasses(source: string, from = '<tbody>'): Array<string | null> {
-  const body = source.slice(source.indexOf(from))
-  const row = body.slice(body.indexOf('<Tr'), body.indexOf('</Tr>'))
-  return [...row.matchAll(/<Td([^>]*)>/g)].map((match) =>
-    /className="([^"]*)"/.exec(match[1])?.[1] ?? null,
-  )
-}
+    const lifeView = render(React.createElement(MembersV8, { ...base, tab: 'lifetime' }))
+    expect(await screen.findByText('なかよし')).toBeTruthy()
+    expect(lifeView.container.querySelector('[title="送料無料クーポン 1 枚"]')).not.toBeNull()
+    cleanup()
 
-/** 幅クラス（w-NN）だけを取り出す。無い列は吸収列。 */
-function widthOf(className: string | null): string | null {
-  return className === null ? null : (/\bw-\d+\b/.exec(className)?.[0] ?? null)
-}
-
-describe('m18s 3表とも列幅の合計が表の幅になる', () => {
-  it('ランク表はタグの1列だけが残りを受け取る', () => {
-    const widths = firstRowTdClasses(RANK)
-    expect(widths).toEqual(['w-44', 'w-40', 'w-28', null, 'cq-hide-below-800 w-24', 'w-14'])
-    // タグ以外の幅は見出しと行で同じ。幅指定なしはタグだけ。
-    expect(widthOf(widths[3])).toBeNull()
-    expect(widths.filter((w) => widthOf(w) === null)).toHaveLength(1)
+    const rankView = render(React.createElement(MembersV8, { ...base, tab: 'ranks' }))
+    expect(await screen.findByDisplayValue('プラチナ')).toBeTruthy()
+    expect(rankView.container.querySelectorAll('input').length).toBeGreaterThanOrEqual(2)
   })
 
-  it('ライフタイム表は特典の1列だけが残りを受け取る', () => {
-    const widths = firstRowTdClasses(LIFETIME)
-    expect(widths).toEqual(['w-52', 'w-56', 'cq-hide-below-800', 'cq-hide-below-1010 w-28', 'w-44', 'w-14'])
-    expect(widths.filter((w) => widthOf(w) === null)).toHaveLength(1)
-  })
-
-  it('会員一覧表はペットの1列だけが残りを受け取る', () => {
-    const widths = firstRowTdClasses(MEMBERS, 'function MemberRow')
-    expect(widths).toEqual([
-      'w-72',
-      'w-28',
-      'w-32',
-      'w-32',
-      'w-28',
-      null,
-      'cq-hide-below-1120 w-28',
-      'cq-hide-below-1010 w-24',
-      'bg-canvas sticky right-0 w-16',
-    ])
-    expect(widths.filter((w) => widthOf(w) === null)).toHaveLength(1)
-  })
-
-  it('隠す列はThとTdの両方を消す（片方だけ残さない）', () => {
-    for (const [name, source, marker, bodyFrom] of [
-      ['ranks', RANK, 'cq-hide-below-800', undefined],
-      ['lifetime-benefit', LIFETIME, 'cq-hide-below-800', undefined],
-      ['lifetime-reached', LIFETIME, 'cq-hide-below-1010', undefined],
-      ['members-last', MEMBERS, 'cq-hide-below-1120', 'function MemberRow'],
-      ['members-rate', MEMBERS, 'cq-hide-below-1010', 'function MemberRow'],
-    ] as const) {
-      const pairs = hiddenPairs(source, marker, bodyFrom)
-      expect({ name, ...pairs }).toEqual({ name, th: 1, td: 1 })
-    }
+  it('狭幅の折り畳み・省略表示・見出しと行の共通列幅CSS規則を持つ', () => {
+    expect(CSS).toMatch(/@container \(max-width: 900px\)[\s\S]*?\.rankSplit/)
+    expect(CSS).toMatch(/\.rankColName\s*\{[^}]*min-width: 0/)
+    expect(CSS).toMatch(/\.lifeColBenefit\s*\{[^}]*text-overflow: ellipsis/)
+    expect(CSS).toMatch(/\.lifeColTitle\s*\{[^}]*min-width: 0/)
+    expect(CSS).toMatch(/\.rankHeadRow,\s*\.rankRow\s*\{/)
+    expect(CSS).toMatch(/\.lifeHeadRow,\s*\.lifeRow,/)
   })
 })

@@ -1,0 +1,287 @@
+/*
+ * ★V8 LINE通知。外側（型・中のメニュー 200）は sb-frame の narrow-nav。
+ * 数字は書かない（globals.css の [data-theme="v8"] の --tpl-sb-*）。
+ */
+
+.minor {
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-row-sub);
+}
+
+.inlineLink {
+  margin-left: var(--tpl-sb-ctl-gap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font-size: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inlineRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-sb-ctl-gap);
+}
+
+.viewerBand { margin: 0; }
+
+.bandIcon {
+  flex-shrink: 0;
+  width: var(--tpl-sb-band-icon);
+  height: var(--tpl-sb-band-icon);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-sb-ctl-gap);
+}
+
+/* 表：枠 1・角丸 12。見出しは薄い地・余白 9/16、行は余白 10/16・上に線（間 14）。 */
+.table {
+  overflow: hidden;
+  border-radius: var(--tpl-sb-card-radius);
+  outline: 1px solid var(--card-edge);
+  box-shadow: var(--card-shadow);
+}
+
+.cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 種類は2行まで（絵は長い名前を折る）。 */
+.name {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--color-ink);
+  font-weight: 600;
+  word-break: normal;
+}
+
+.num {
+  display: block;
+  padding-right: var(--tpl-sb-tbl-gap);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.numStrong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.numFaint {
+  color: var(--color-ink-faint);
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-skeleton-gap);
+  padding: var(--tpl-sb-ec-row-pad);
+}
+
+.skeletonRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sb-skeleton-gap);
+}
+
+.skeletonGrow {
+  flex: 1;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* 内容を編集（左に入力・右に見え方 390）。 */
+.editorGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--tpl-sb-group-gap);
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .editorGrid {
+    grid-template-columns: minmax(0, 1fr) var(--tpl-sb-ln-preview-w);
+  }
+}
+
+.previewImage {
+  width: 100%;
+  aspect-ratio: 20 / 9;
+  object-fit: cover;
+}
+
+.previewBrand {
+  letter-spacing: var(--tpl-sb-ln-brand-track);
+}
+
+/*
+ * 運用者へのお知らせ：数のマスは印つき（内側 16/20・間 8・数 22/26・題 12/18）。
+ * 帯は印なし。探す 260・並び 150。表はお知らせ・きっかけ・受け取る人・送る時間・今日・状態・操作。
+ */
+
+.opSearch {
+  width: var(--tpl-rest3-op-search-w);
+  max-width: 100%;
+}
+
+.opSort {
+  width: var(--tpl-rest3-op-sort-w);
+}
+
+.opSearch :global(*),
+.opSort :global(*) {
+  max-width: 100%;
+}
+
+.opName {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-row-sub-gap);
+  min-width: 0;
+}
+
+.opNameLink {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--color-ink);
+  font-weight: 600;
+  word-break: normal;
+}
+
+.opNameLink:hover { text-decoration: underline; }
+
+.opSub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+}
+
+.opNum {
+  display: block;
+  padding-right: var(--tpl-rest3-op-num-pad);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.opActions {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sb-ctl-gap);
+}
+
+/*
+ * 送れなかったもの・記録：探す 300・対象 150・期間 136。
+ * 表は日時・お知らせ・対象者・状態・理由・対応・試行・クリック（1行 53）。
+ */
+.runSearch {
+  width: var(--tpl-rest3-run-search-w);
+  max-width: 100%;
+}
+
+.runRecipient {
+  width: var(--tpl-rest3-op-sort-w);
+}
+
+.runPeriod {
+  width: calc(var(--tpl-rest3-run-period-w) + var(--space-32) + var(--space-16));
+  flex-shrink: 0;
+}
+
+.runSearch :global(*),
+.runRecipient :global(*),
+.runPeriod :global(*) {
+  max-width: 100%;
+}
+
+.runSpacer {
+  flex: 1;
+}
+
+.runWhen {
+  align-self: start;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.runWho {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.runOpen {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: var(--font-weight-ui);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.runOpen:hover { text-decoration: underline; }
+.runOpen:focus-visible { outline: var(--tpl-sb-focus-ring); }
+
+
+.runDetail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-ctl-gap);
+}
+
+.runAttempts {
+  margin: 0;
+  padding-left: var(--tpl-rest3-run-list-indent);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+}
+
+.runWhoCell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sb-row-sub-gap);
+  min-width: 0;
+}
+
+@container shared-grid-table (max-width: 800px) {
+  .opSchedule { display: none; }
+  .name, .opNameLink { display: block; white-space: nowrap; text-overflow: ellipsis; }
+}
+
+.minor, .minorNoticePlacement { margin: 0; }

@@ -1,7 +1,5 @@
-import type { CommonVarChangeImpact } from '@line-crm/shared'
-import { readFileSync } from 'node:fs'
+import type { CommonVarChangeImpact, CommonVarDeleteImpact, CommonVarDeleteImpactItem } from '@line-crm/shared'
 import { describe, expect, it } from 'vitest'
-import type { CommonVarDeleteImpact, CommonVarDeleteImpactItem } from '@line-crm/shared'
 import { ApiError } from '@/lib/api'
 import {
   CHANGE_PREVIEW_SOURCE,
@@ -22,24 +20,6 @@ import {
   saveErrorText,
   scheduleErrorText,
 } from './change-impact'
-
-const EDIT = readFileSync(new URL('./edit/page.tsx', import.meta.url), 'utf8')
-const IMPACT_REVIEW = readFileSync(new URL('./impact-review.tsx', import.meta.url), 'utf8')
-
-/**
- * **ファイル全体を `toContain` で見ない。** 画面のどこかに同じ字が
- * あるだけで通ってしまう。保存の関数と影響確認の節を切り出して見る。
- */
-function sliceBetween(source: string, start: string, end: string): string {
-  const from = source.indexOf(start)
-  expect(from, `${start} が見つからない`).toBeGreaterThan(-1)
-  const to = source.indexOf(end, from + start.length)
-  expect(to, `${end} が見つからない`).toBeGreaterThan(from)
-  return source.slice(from, to)
-}
-
-const SAVE_FN = sliceBetween(EDIT, '  const save = async () => {', '  const remove = async () => {')
-const IMPACT_SECTION = sliceBetween(EDIT, '<section data-design-node="uNBlA">', '</section>')
 
 function usage(over: Partial<CommonVarDeleteImpactItem> = {}): CommonVarDeleteImpactItem {
   return {
@@ -202,13 +182,13 @@ describe('反映範囲は状態ごとに分け、いつ効くかを保存前に�
     expect(reflectionScopeText(impact())).toBeNull()
   })
 
-  it('予約中があるときは「送信を始めるときの新しい値」と言う', () => {
+  it('予約中があるときは「予約したときの値で送る」と言う', () => {
     const text = reflectionTimingText(impact({
       blockingTotal: 1,
       items: [usage({ status: '配信予約中' })],
     }))
-    expect(text).toContain('配信予約中')
-    expect(text).toContain('送信を始めるとき')
+    expect(text).toContain('配信予約中の一斉配信は、予約したときの値で送られます。')
+    expect(text).not.toContain('送信を始めるときの新しい値')
   })
 
   it('予約中が無ければ、次に送る・実行されるときからとだけ言う', () => {
@@ -261,103 +241,25 @@ describe('取れないものは、取れないと書く', () => {
   })
 })
 
-describe('共通情報編集（uNBlA）の画面', () => {
-  it('保存の catch は一言で片付けず、理由を作る関数を通す', () => {
-    expect(SAVE_FN).toContain('setError(saveErrorText(e))')
-    expect(SAVE_FN).not.toContain("setError('保存に失敗しました。通信を確かめて、もう一度お試しください。')")
+/*
+ * 編集画面の動き（保存・予約の失敗の言葉・競合で入力を残す・影響確認の節の状態・
+ * 作れない行と上限超えの出し方・型の検査）は `edit/page-behavior.test.tsx` が描いて押して守る。
+ * 一覧の権限なし／通信障害の言い分けは `vars-load-failure-react.test.tsx`。
+ * ここは一言で片付ける文・断言の文へ戻さない禁止の見張りだけを残す。
+ */
+describe('共通情報編集の失敗言い分けと反映範囲の文言', () => {
+  it('保存・予約の失敗を汎用文や生エラー文字列で上書きしない', () => {
+    const save409 = saveErrorText(new ApiError(409, 'RAW_CONFLICT_CODE'))
+    expect(save409).not.toContain('RAW_CONFLICT_CODE')
+    expect(save409).not.toBe('保存に失敗しました。通信を確かめて、もう一度お試しください。')
+
+    const sched500 = scheduleErrorText(new ApiError(500, 'RAW_SCHED_ERR'))
+    expect(sched500).not.toContain('RAW_SCHED_ERR')
   })
 
-  it('予約の catch は生文言を出さず、予約用の変換を通す（#578 L7）', () => {
-    expect(EDIT).toContain('setError(scheduleErrorText(e))')
-    expect(EDIT).not.toContain("e.message : '予約に失敗しました'")
-  })
-
-  it('入力を変えたら古い「保存しました。」を消す（#578 L9）', () => {
-    expect(EDIT).toContain('{saved &&')
-    expect(EDIT).toContain('setSaved(false); setName')
-    expect(EDIT).toContain('setSaved(false); setValue')
-  })
-
-  it('一覧の読み込み失敗は権限なしと通信障害で分ける（#578 L8）', () => {
-    const LIST = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8')
-    expect(LIST).toContain('見る権限がありません')
-    expect(LIST).toContain('接続を確かめて')
-  })
-
-  it('影響確認の節を必ず出す。読めないときも節ごと消さない', () => {
-    expect(IMPACT_SECTION).toContain('影響確認')
-    expect(IMPACT_SECTION).toContain(': NOT_AVAILABLE')
-    expect(IMPACT_SECTION).toContain('impactStateText(impactState)')
-  })
-
-  it('節の中で、変わる場所・送信済み・使用先の種類を書き分ける', () => {
-    expect(IMPACT_SECTION).toContain('changeSummaryText(impact)')
-    expect(IMPACT_SECTION).toContain('historicalText(impact)')
-    expect(IMPACT_SECTION).toContain('usageGroups.map')
-    expect(IMPACT_SECTION).toContain('group.count.toLocaleString')
-  })
-
-  it('1件ずつ見る画面では、保存後の文を作れない行を空文字で埋めない', () => {
-    // 空で出すと「保存すると空になる」と読める。
-    expect(IMPACT_REVIEW).toContain("item.nextPreview ?? '—（未取得）'")
-  })
-
-  it('1件ずつ見る画面では、上限を超える行の文字数を強調する', () => {
-    expect(IMPACT_REVIEW).toContain('item.exceedsCharacterLimit')
-    expect(IMPACT_REVIEW).toContain('characterCountText(item)')
-  })
-
-  it('状態の語彙は口とそろえ、編集中・公開中・予約中の内訳を保存前に出す（IDEA-14）', () => {
-    // 「公開中」は口（commonVarUsageStatus）が返す状態名になった。
-    // 画面は口の呼び名をそのまま数え、自分で呼び名を作らない。
-    expect(IMPACT_REVIEW).toContain('配信予約中')
-    expect(EDIT).toContain('reflectionScopeText(impact)')
-    expect(EDIT).toContain('reflectionTimingText(impact)')
-    expect(IMPACT_SECTION).toContain('reflectionScopeText(impact)')
-    // 「配信中にも全部反映」のような、固定済み送信を直すと読める断言をしない。
-    expect(EDIT).not.toContain('配信中の設定にも反映されます')
-  })
-
-  it('競合で入力を消さない。load()ではなく版だけ取り直す（IDEA-14）', () => {
-    // load() は名前・値・メモまで初期化する。409/428で呼ぶと入力が消える。
-    const CATCH = sliceBetween(SAVE_FN, '} catch (e) {', '} finally {')
-    expect(CATCH).toContain('void refreshBaseline(item.id, accountAtRequest, e)')
-    expect(CATCH).not.toContain('void load()')
-  })
-
-  it('読み込めなかったときだけ再読み込みを出す', () => {
-    expect(IMPACT_SECTION).toContain("impactState === 'error'")
-    expect(IMPACT_SECTION).toContain('{STATE_TEXT.retry}')
-  })
-
-  it('未取得を0か所として描かない', () => {
-    expect(IMPACT_SECTION).toContain("impactState !== 'ready' || !impact")
-  })
-
-  it('0か所確定のとき「1件ずつ見る」への案内を出さない（VAR-02）', () => {
-    // ボタンは blockingTotal > 0 かつ変更確認（canSave）のときだけ出る。
-    // 案内文も同じ条件にしないと、存在しない操作を探させる。
-    expect(IMPACT_SECTION).toContain("'canSave' in impact && impact.blockingTotal > 0")
-  })
-
-  it('見え方の節は、確認中・0件確定・使用先ありを分けて言う（VAR-02）', () => {
-    const PREVIEW_SECTION = sliceBetween(EDIT, '差し込んだときの見え方', '</section>')
-    // 0件が確定したあとも「確認中です」と出し続けない
-    expect(PREVIEW_SECTION).toContain('impact.total === 0')
-    expect(PREVIEW_SECTION).toContain('使われている場所がないため')
-    expect(PREVIEW_SECTION).not.toContain('使用先の本文を確認中です')
-    // 読み込み中・失敗は状態の言葉で言う。0件と混ぜない
-    expect(PREVIEW_SECTION).toContain("impactState !== 'ready' || !impact")
-    expect(PREVIEW_SECTION).toContain('impactStateText(impactState)')
-    // 使用先はあるが保存ですぐ変わるものが無い（送信済みだけ等）も分ける
-    expect(PREVIEW_SECTION).toContain('すぐ変わる使用先の文はありません')
-  })
-
-  it('VAR-06: 保存と更新予約は新規画面と同じ型検査を通す', () => {
-    // 型に合わない値・代替値は影響確認を呼ぶ前に止めて理由を出す。
-    expect(EDIT).toContain('commonVarValueError(item.type, value)')
-    expect(EDIT).toContain("commonVarValueError(item.type, fallbackValue, '代替値')")
-    expect(EDIT).toContain("commonVarValueError(item.type, draft.value, '更新後の値')")
+  it('反映範囲の文言で配信中にも反映されると断言しない', () => {
+    const scopeText = reflectionScopeText(impact({ items: [usage()] }))
+    expect(scopeText).not.toContain('配信中の設定にも反映されます')
   })
 })
 

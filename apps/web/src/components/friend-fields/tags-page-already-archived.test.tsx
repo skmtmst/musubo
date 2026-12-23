@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * #708: 保管の確定直前にほかが保管したタグで、archive の 409 already_archived を
@@ -24,7 +26,7 @@ const fixture = vi.hoisted(() => ({
   archive: null as null | ((...args: unknown[]) => Promise<unknown>),
 }))
 
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }))
@@ -63,6 +65,7 @@ vi.mock('@/lib/api', () => {
         update: async () => ({ success: true, data: null }),
         delete: async () => ({ success: true, data: null }),
       },
+      listStats: { get: async () => ({ success: false, error: 'unused' }) },
       featureSettings: {
         visibility: async () => ({
           success: true,
@@ -73,7 +76,10 @@ vi.mock('@/lib/api', () => {
   }
 })
 
-import TagsPageV4 from './tags-page-v4'
+vi.mock('@/lib/staff-role', async (original) => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
+
+import TagsList from '@/v8/tags/list'
+import { flushListUrlState } from '@/components/shared/list-url-state'
 
 const TAGS = [
   {
@@ -118,6 +124,7 @@ function dependencies() {
 }
 
 beforeEach(() => {
+  flushListUrlState(); window.history.replaceState(null, '', '/tags')
   fixture.tagsList = vi.fn(async () => ({ success: true, data: TAGS }))
   fixture.tagGroupsList = vi.fn(async () => ({ success: true, data: [] }))
   fixture.dependencies = vi.fn(async () => dependencies())
@@ -133,11 +140,11 @@ afterEach(() => {
 async function openDeleteDialog() {
   // 整理の結果は Toast（右下・4秒）で出す。置き場所も一緒に描く。
   clearToastsForTest()
-  render(<><TagsPageV4 accountId="account-a" /><ToastHost /></>)
+  render(<><TagsList accountId="account-a" /><ToastHost /></>)
   // 表と狭幅カードの両方に同じ操作が出るため、見えている側として先頭を取る。
-  // ★V7 `Xn1Mz`：削除は「…」メニューの中の危ない操作へ。赤いゴミ箱だけの
+  // ★管理画面 `Xn1Mz`：削除は「…」メニューの中の危ない操作へ。赤いゴミ箱だけの
   // ボタンは行に直に置かない。確認窓の動き（#708）はそのまま守る。
-  const moreButton = (await screen.findAllByRole('button', { name: '旧キャンペーンのその他操作' }))[0]
+  const moreButton = (await screen.findAllByRole('button', { name: 'タグ「旧キャンペーン」の操作' }))[0]
   await act(async () => { fireEvent.click(moreButton) })
   const deleteItem = await screen.findByRole('menuitem', { name: '保管する' })
   await act(async () => { fireEvent.click(deleteItem) })
@@ -170,6 +177,16 @@ describe('#708 保管の確定直前にほかが保管したとき', () => {
     })
   })
 
+  test('受付に失敗した応答では確認窓を閉じず、成功を知らせない', async () => {
+    fixture.archive = vi.fn(async () => ({ success: false, error: '保存できません' }))
+    await openDeleteDialog()
+    expect(fixture.archive).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'このタグを保管する' })) })
+    expect(await screen.findByText('保管できませんでした。影響を読み直して、もう一度お試しください。')).toBeTruthy()
+    expect(screen.getByText('「旧キャンペーン」を保管しますか？')).toBeTruthy()
+    expect(screen.queryByText('「旧キャンペーン」を保管しました')).toBeNull()
+  })
+
   test('ほかの 409 は今までどおり失敗として出る', async () => {
     const { ApiError } = await import('@/lib/api')
     fixture.archive = vi.fn(async () => {
@@ -194,12 +211,21 @@ describe('R190 保管済みの行に同じ確認を繰り返さない', () => {
       success: true,
       data: [{ ...TAGS[0], status: 'archived' }],
     }))
-    render(<><TagsPageV4 accountId="account-a" /><ToastHost /></>)
+    render(<><TagsList accountId="account-a" /><ToastHost /></>)
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: '保管', exact: true }))
     expect((await screen.findAllByText('旧キャンペーン')).length).toBeGreaterThan(0)
-    // 入れる操作が無いので「…」自体が出ない。開いても何も無い飾りにしない。
-    expect(screen.queryByRole('button', { name: '旧キャンペーンのその他操作' })).toBeNull()
+    // 保管済みでも編集は「…」に残し、保管を繰り返す口は出さない。
+    fireEvent.click(screen.getAllByRole('button', { name: 'タグ「旧キャンペーン」の操作' })[0])
     expect(screen.queryByRole('menuitem', { name: '保管する' })).toBeNull()
     // 編集への道は残す。保管済みでも名前・説明の訂正はできる（#710）。
-    expect(screen.getAllByRole('link', { name: '編集' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('menuitem', { name: '編集する' })).toBeTruthy()
   })
+})
+
+test('保管が完了したら対象の名前を知らせて一覧を読み直す', async () => {
+  fixture.archive = vi.fn(async () => ({ success: true }))
+  await openDeleteDialog()
+  fireEvent.click(screen.getByRole('button', { name: 'このタグを保管する' }))
+  await screen.findByText('「旧キャンペーン」を保管しました')
+  await waitFor(() => expect(fixture.tagsList).toHaveBeenCalledTimes(2))
 })

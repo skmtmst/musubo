@@ -1,60 +1,74 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { NenPetListData, NenPetRow } from '@/lib/nen-pets-api'
 
-const PAGE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'pets-tab.tsx'), 'utf8')
+const fetchApi = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return { ...actual, fetchApi }
+})
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  usePathname: () => '/nen/pets',
+  useSearchParams: () => new URLSearchParams(''),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+}))
 
-/**
- * #984 LAY-17: ペット一覧の操作列。
- *
- * 幅64px（w-16）の操作列に「編集」「詳細」が入らず、1文字ずつ縦に
- * 折れていた。幅を先に確保し、折り返さず、縮まないこと。
- * スマホでは細い表の列に頼らず、カードの下に操作行を置く。
- */
-describe('ペット一覧の操作列（#984 LAY-17）', () => {
-  it('表の操作列は先に幅を確保する', () => {
-    // 「飼い主」「編集」の枠付きボタンが横に並べて入る幅。w-16（64px）へは戻さない。
-    expect(PAGE).toContain('w-40')
-    expect(PAGE).not.toContain('<Th className="w-16"')
-  })
+import PetsV8 from '@/v8/nen-pets/pets'
 
-  it('操作は折り返さず縮まない', () => {
-    // 折り返し禁止は共用 ActionCell と RowActions（white-space: nowrap）で担保する。
-    expect(PAGE).toContain('<ActionCell>')
-    expect(PAGE).toContain('<RowActions')
-  })
+const HERE = dirname(fileURLToPath(import.meta.url))
+// コンテナクエリ・列幅・省略表示のCSS規則はDOM単体描画では実寸計測できないためCSS文字確認を残す。
+const CSS = readFileSync(join(HERE, '../../../v8/nen-pets/pets.module.css'), 'utf8')
 
-  it('行の操作は共用 RowActions で「詳細→編集」の順にする（#985 LAY-18）', () => {
-    // 「詳細」の行き先は飼い主の友だち詳細なので「飼い主」と明記する。
-    expect(PAGE).toContain("import { RowActions } from '@/components/shared/row-actions'")
-    expect(PAGE).toContain("detail={{ label: '飼い主'")
-    expect(PAGE).toContain('edit={canEdit ? { onClick: onEdit } : undefined}')
-    // 画面ごとの裸の文字リンク・ボタン装飾へは戻さない。
-    expect(PAGE).not.toContain('text-accent-deep">編集</button>')
-  })
+const PET: NenPetRow = {
+  id: 'pet-1', name: 'こむぎ', callName: 'こむぎちゃん', gender: 'female', animalType: 'dog', breed: '柴', birthday: '2022-04-03', ageLabel: '4歳',
+  weightKg: 9.2, neutered: 'yes', activityLevel: 'normal', activityLabel: 'ふつう', productName: null,
+  feeding: { dailyKcal: 560, dailyGrams: 128, factorLabel: '避妊・去勢済み', stageLabel: '成犬', venisonGrams: 12, venisonKcal: 56, treatName: null },
+  imageUrl: null, updatedAt: '2026-09-28T10:00:00+09:00', weightUpdatedAt: '2026-09-28T10:00:00+09:00', weightStale: false,
+  owner: { friendId: 'friend-1', name: '飼い主A', pictureUrl: null, customerId: '10234' },
+}
 
-  it('スマホではカードの下に操作行を置く', () => {
-    expect(PAGE).toContain('md:hidden')
-    expect(PAGE).toContain('hidden md:block')
-    expect(PAGE).toContain('data-design="CardActions"')
-    expect(PAGE).toContain('function PetCard(')
-  })
+const LIST: NenPetListData = {
+  items: [PET], total: 1, page: 1, pageSize: 10,
+  kpis: { total: 1, dogs: 1, cats: 0, newThisMonth: 1, computable: 1, staleWeight: 0 },
+  products: [], treatLimitPercent: 10,
+}
+
+beforeEach(() => {
+  fetchApi.mockResolvedValue({ success: true, data: LIST })
+})
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
 })
 
-describe('ペット一覧の1440px収まり（監査・崩れ1）', () => {
-  it('固定幅の合計が容器（1103px）に収まる', () => {
-    // 1440 - 脇メニュー256 - 枠線1 - 本文余白80 = 1103。操作列 w-40 は保つ。
-    for (const width of ['w-48', 'w-36', 'w-20', 'w-28', 'w-24', 'w-40']) {
-      expect(PAGE).toContain(width)
-    }
-    expect(PAGE).not.toContain('<Th className="w-64"')
-    expect(PAGE).not.toContain('<Th className="w-16"')
+describe('V8 ペット一覧の操作と狭幅', () => {
+  it('行の操作を共通の行メニュー1つにまとめ、省略項目へ全文titleを付ける', async () => {
+    const { container } = render(React.createElement(PetsV8, { accountId: 'account-a', tab: 'pets', onTab: vi.fn() }))
+    expect(await screen.findByText('こむぎ')).toBeTruthy()
+    expect(container.querySelectorAll('[data-row-menu]')).toHaveLength(1)
+    expect(container.querySelector('[title="済み"]')).not.toBeNull()
+    expect(container.querySelector('[title="ふつう"]')).not.toBeNull()
+    expect(container.querySelector('[title="（未設定）"]')).not.toBeNull()
   })
 
-  it('短い値は1行省略＋全文を出す', () => {
-    expect(PAGE).toContain('title={NEUTERED_LABEL[pet.neutered]}')
-    expect(PAGE).toContain('title={pet.activityLabel}')
-    expect(PAGE).toContain("title={pet.productName ?? '（未設定）'}")
+  it('操作列の幅確保・狭幅での列非表示・1行省略のCSS規則を持つ', () => {
+    expect(CSS).toMatch(/\.colMenu \{ width: var\(--tpl-nph-menu-size\); \}/)
+    expect(CSS).toMatch(/> th,\s*[\s\S]*?> td \{[^}]*min-width: 0/)
+    expect(CSS).toContain('@container v8-page (max-width: 1099px)')
+    for (const column of ['Age', 'Neutered', 'Activity']) {
+      expect(CSS).toContain('th.col' + column)
+      expect(CSS).toContain('td.col' + column)
+    }
+    expect(CSS).toMatch(/\.cell \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/)
   })
 })

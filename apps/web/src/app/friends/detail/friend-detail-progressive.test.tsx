@@ -94,6 +94,7 @@ const net = vi.hoisted(() => ({
 
 // 試験ごとに差し替える応答。
 const state = vi.hoisted(() => ({
+  upcoming: undefined as (() => Promise<unknown>) | undefined,
   mileage: undefined as
     | (() => Promise<unknown>)
     | undefined,
@@ -159,8 +160,18 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
     },
     api: {
       ...actual.api,
+      staff: {
+        ...actual.api.staff,
+        me: async () => ({ success: true, data: { role: 'admin', permissionKeys: [] } }),
+      },
       friends: {
         ...actual.api.friends,
+        // 友だち詳細の門が読む所属店の口。友だちは選んでいる店（account-a）の友だちとして答える。
+        store: async () => ({ success: true, data: { lineAccountId: 'account-a', displayName: '本店' } }),
+        upcoming: (...args: unknown[]) => {
+          net.calls.push({ name: 'friends.upcoming', args })
+          return state.upcoming ? state.upcoming() : Promise.resolve({ success: true, data: { nextBooking: null, nextBookingError: false, nextAutoDelivery: null, nextAutoDeliveryError: false } })
+        },
         get: (...args: unknown[]) => {
           net.calls.push({ name: 'friends.get', args })
           return Promise.resolve({ success: true, data: fixtures.friendDetail })
@@ -212,6 +223,7 @@ beforeEach(async () => {
   ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   net.calls.length = 0
   net.pushed.length = 0
+  state.upcoming = undefined
   state.mileage = undefined
   state.timeline = undefined
   routing.params = new URLSearchParams('id=friend-1')
@@ -280,31 +292,31 @@ describe('NEXT-11 遅い補助パネルが顧客名の表示を止めない', ()
     await render()
 
     // マイルの応答を待たずに本体が出る
-    await eventually(() => expect(host.textContent).toContain('テスト太郎'))
-    expect(host.textContent).not.toContain('読み込み中...')
+    await eventually(() => expect(document.body.textContent).toContain('テスト太郎'))
+    expect(document.body.textContent).not.toContain('読み込み中…')
     // 戻る導線（友だち一覧へのリンク）が使える
-    const back = Array.from(document.querySelectorAll('a')).find((a) => a.getAttribute('href') === '/friends')
+    const back = Array.from(document.querySelectorAll('a')).find((a) => a.getAttribute('href') === '/chats?friend=friend-1')
     expect(back).toBeTruthy()
 
     // マイルが失敗で返ってきても、顧客名は出たまま・失敗表示はマイル欄だけ
     await act(async () => {
       finishMileage({ success: false, error: 'unavailable' })
     })
-    await eventually(() => expect(host.textContent).toContain('マイルを取得できませんでした'))
-    expect(host.textContent).toContain('テスト太郎')
+    await eventually(() => expect(document.body.textContent).toContain('マイルを読み込めませんでした'))
+    expect(document.body.textContent).toContain('テスト太郎')
   })
 
   it('マイルの取り損ねには再試行口があり、再試行で値が出る', async () => {
     state.mileage = () => Promise.resolve({ success: false, error: 'unavailable' })
     await render()
-    await eventually(() => expect(host.textContent).toContain('マイルを取得できませんでした'))
+    await eventually(() => expect(document.body.textContent).toContain('マイルを読み込めませんでした'))
 
     state.mileage = () => Promise.resolve({ success: true, data: fixtures.mileageData })
     await act(async () => {
-      buttonByText('再試行').click()
+      buttonByText('もう一度読み込む').click()
     })
-    await eventually(() => expect(host.textContent).toContain('120'))
-    expect(host.textContent).not.toContain('マイルを取得できませんでした')
+    await eventually(() => expect(document.body.textContent).toContain('120'))
+    expect(document.body.textContent).not.toContain('マイルを読み込めませんでした')
   })
 })
 
@@ -317,10 +329,10 @@ describe('NEXT-08 「個別操作」「…」が操作メニューにつなが�
     })
     expect(host.innerHTML).not.toBe(before)
     const labels = menuItems().map((b) => b.textContent)
-    // ★V7（m13g）：「受信箱で開く」は画面右上のボタンにあるので、メニューには重ねない。
+    // ★管理画面（m13g）：「受信箱で開く」は画面右上のボタンにあるので、メニューには重ねない。
     expect(labels.some((text) => text === '受信箱で開く')).toBe(false)
     expect(labels.some((text) => text?.includes('テンプレートを送る'))).toBe(true)
-    expect(labels).toContain('シナリオに登録')
+    expect(labels).toContain('シナリオに登録する')
 
     await act(async () => {
       menuItems().find((b) => b.textContent?.includes('テンプレートを送る'))!.click()
@@ -338,7 +350,7 @@ describe('NEXT-08 「個別操作」「…」が操作メニューにつなが�
       expect(item.querySelector('svg')).toBeTruthy()
     }
     const template = menuItems().find((b) => b.textContent?.includes('テンプレートを送る'))!
-    expect(template.querySelectorAll('svg')).toHaveLength(2)
+    expect(template.querySelectorAll('svg')).toHaveLength(1)
     await act(async () => {
       buttonByText('個別操作').click()
     })
@@ -367,25 +379,29 @@ describe('NEXT-08 「個別操作」「…」が操作メニューにつなが�
 describe('NEXT-09 対象の友だちを引き継ぐ操作', () => {
   it('「シナリオに登録」は選択肢を開き、選ぶとこの友だちの登録へ届く', async () => {
     await render()
-    await eventually(() => expect(host.textContent).toContain('テスト太郎'))
+    await eventually(() => expect(document.body.textContent).toContain('テスト太郎'))
 
     await act(async () => {
-      buttonByText('シナリオに登録').click()
+      buttonByText('シナリオに登録する').click()
     })
     await eventually(() => expect(document.querySelector('[data-scenario-picker]')).toBeTruthy())
     // 表示中アカウントのシナリオを選択肢として取る
     const listCall = net.calls.find((c) => c.name === 'scenarios.list')
     expect(listCall).toBeTruthy()
 
-    const select = document.querySelector<HTMLSelectElement>('select[aria-label="登録するシナリオを選ぶ"]')!
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+    // 欄の［選ぶ］で選ぶ窓を開き、候補を選んで確定する。
     await act(async () => {
-      setter.call(select, 'sc-1')
-      select.dispatchEvent(new Event('input', { bubbles: true }))
-      select.dispatchEvent(new Event('change', { bubbles: true }))
+      document.querySelector<HTMLButtonElement>('button[aria-label="登録するシナリオ：選択する"]')!.click()
+    })
+    const pickerDialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!
+    await act(async () => {
+      pickerDialog.querySelector<HTMLInputElement>(`input[type="radio"][aria-label="お迎えシナリオ"]`)!.click()
+    })
+    await act(async () => {
+      [...pickerDialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '選択する')!.click()
     })
     // 選択→確認→実行
-    await eventually(() => expect(host.textContent).toContain('を登録します'))
+    await eventually(() => expect(document.body.textContent).toContain('を登録します'))
     await act(async () => {
       buttonByText('このシナリオに登録する').click()
     })
@@ -394,10 +410,10 @@ describe('NEXT-09 対象の友だちを引き継ぐ操作', () => {
       expect(call).toBeTruthy()
       expect(call!.args).toEqual(['sc-1', 'friend-1'])
     })
-    await eventually(() => expect(host.textContent).toContain('に登録しました'))
+    await eventually(() => expect(document.body.textContent).toContain('に登録しました'))
   })
 
-  // ★V7（2026-09-24）：この友だちに関係の無い「〜一覧を見る」は操作節に置かない（左のメニューから行ける）。
+  // ★管理画面（2026-09-24）：この友だちに関係の無い「〜一覧を見る」は操作節に置かない（左のメニューから行ける）。
   it('操作節に汎用一覧へ行くだけの入口を置かず、対象を引き継がない「送信」「設定」も名乗らない', async () => {
     await render()
     const hrefs = Array.from(document.querySelectorAll('a')).map((a) => ({
@@ -416,43 +432,73 @@ describe('NEXT-09 対象の友だちを引き継ぐ操作', () => {
 describe('NEXT-10 履歴は実際の活動履歴につながっている', () => {
   it('「すべてを見る」先の履歴タブが実データを表示する', async () => {
     await render('history')
-    await eventually(() => expect(host.textContent).toContain('メッセージを受信しました'))
-    expect(host.textContent).toContain('回答フォームへ回答しました')
+    await eventually(() => expect(document.body.textContent).toContain('メッセージを受信しました'))
+    expect(document.body.textContent).toContain('回答フォームへ回答しました')
     // いちばん古い記録として友だち追加が末尾に出る
-    expect(host.textContent).toContain('友だち追加')
-    expect(host.textContent).toContain('春のキャンペーンから追加されました')
+    expect(document.body.textContent).toContain('友だち追加')
+    expect(document.body.textContent).toContain('春のキャンペーンから追加されました')
     // 未接続の説明文はもう出ない
-    expect(host.textContent).not.toContain('全履歴を取得する仕組みがまだありません')
+    expect(document.body.textContent).not.toContain('全履歴を取得する仕組みがまだありません')
   })
 
   it('履歴0件は0件と表示し、友だち追加の記録だけが残る', async () => {
     state.timeline = () => Promise.resolve({ success: true, data: { items: [], nextCursor: null } })
     await render('history')
-    await eventually(() => expect(host.textContent).toContain('活動履歴はまだありません'))
-    expect(host.textContent).toContain('友だち追加')
+    await eventually(() => expect(document.body.textContent).toContain('活動履歴はまだありません'))
+    expect(document.body.textContent).toContain('友だち追加')
     // 0件表示は失敗表示とは違う文面
-    expect(host.textContent).not.toContain('履歴を取得できませんでした')
+    expect(document.body.textContent).not.toContain('履歴を読み込めませんでした')
   })
 
   it('履歴の取得に失敗すると「取得できませんでした」と再試行口が出る', async () => {
     state.timeline = () => Promise.resolve({ success: false, error: 'failed' })
     await render('history')
-    await eventually(() => expect(host.textContent).toContain('履歴を取得できませんでした'))
+    await eventually(() => expect(document.body.textContent).toContain('履歴を読み込めませんでした'))
     expect(buttonByText('もう一度読み込む')).toBeTruthy()
     // 0件表示とは違う文面
-    expect(host.textContent).not.toContain('活動履歴はまだありません')
+    expect(document.body.textContent).not.toContain('活動履歴はまだありません')
   })
 
   it('名寄せ件数は固定文ではなく実際の統合情報から出す', async () => {
     await render()
-    await eventually(() => expect(host.textContent).toContain('2件のLINEアカウントで同じ人としてつながっています'))
-    expect(host.textContent).toContain('支店アカウント')
-    expect(host.textContent).not.toContain('現在は1アカウントのみ')
+    await eventually(() => expect(document.body.textContent).toContain('2 件のLINEアカウントで同じ人としてつながっています'))
+    expect(document.body.textContent).toContain('支店アカウント')
+    expect(document.body.textContent).not.toContain('現在は1アカウントのみ')
   })
 
   it('つながり情報が取れないときは未取得と表示する', async () => {
     state.mileage = () => Promise.resolve({ success: false, error: 'unavailable' })
     await render()
-    await eventually(() => expect(host.textContent).toContain('つながり情報を取得できませんでした'))
+    await eventually(() => expect(document.body.textContent).toContain('つながり情報を読み込めませんでした'))
   })
 })
+
+describe('概要の次の予定', () => {
+  it('予約と自動配信を実際の応答から出す', async () => {
+    state.upcoming = () => Promise.resolve({ success: true, data: {
+      nextBooking: { kind: 'booking', id: 'bk-2', title: 'オンライン相談', startsAt: '2026-10-08T09:00:00+09:00', status: 'confirmed' }, nextBookingError: false,
+      nextAutoDelivery: { kind: 'scenario', id: 'sc-2', name: '秋のご案内', scheduledAt: '2026-10-07T10:00:00+09:00' }, nextAutoDeliveryError: false,
+    } })
+    await render()
+    await eventually(() => expect(document.querySelector('button[aria-label="次の予約の説明"]')).toBeTruthy())
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[aria-label="次の予約の説明"]')!.click() })
+    expect(document.body.textContent).toContain('オンライン相談')
+    expect(document.body.textContent).toContain('10月8日')
+    expect(document.body.textContent).toContain('秋のご案内')
+    expect(host.querySelector('a[href="/scenarios/detail?id=sc-2"]')).toBeTruthy()
+    expect(net.calls.some((call) => call.name === 'friends.upcoming' && call.args[0] === 'friend-1')).toBe(true)
+  })
+  it('配信の取り損ねを予定なしで代用せず、再試行で回復する', async () => {
+    state.upcoming = () => Promise.reject(new Error('offline'))
+    await render()
+    await eventually(() => expect(document.body.textContent).toContain('配信予定を読み込めませんでした'))
+    expect(document.body.textContent).not.toContain('確定した配信予定はありません')
+    state.upcoming = () => Promise.resolve({ success: true, data: { nextBooking: null, nextBookingError: false, nextAutoDelivery: null, nextAutoDeliveryError: false } })
+    const retry = [...host.querySelectorAll('button')].find((button) => button.closest('[role="alert"]')?.textContent?.includes('配信予定を読み込めませんでした'))!
+    await act(async () => { retry.click() })
+    await eventually(() => expect(document.body.textContent).toContain('確定した配信予定はありません'))
+  })
+})
+
+// 選ぶ物の欄も、保存/API境界の試験では以前のSelectと同じ差し替えにする。
+vi.mock('@/components/shared/entity-select', () => import('@/test-utils/entity-select-mock'))

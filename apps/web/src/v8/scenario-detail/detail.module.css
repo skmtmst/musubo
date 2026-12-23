@@ -1,0 +1,773 @@
+/*
+ * ★V8 シナリオ配信の編集。
+ * 寸法はすべて app/globals.css の [data-theme="v8"] の --tpl-sd-*。
+ * 外側（白い板・高さ・下の帯の居場所）は型の PageFrame が持つ。
+ */
+
+.board {
+  padding: var(--tpl-sd-loading-pad);
+}
+
+/* ── 板の頭 ─────────────────────────────── */
+.head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--tpl-sd-head-gap);
+  padding: var(--tpl-sd-head-pad);
+  /* 線は高さに数えない（絵の座標どおり）。 */
+  box-shadow: var(--tpl-sd-line-bottom);
+}
+
+.headText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-sd-head-text-gap);
+  min-width: 0;
+}
+
+.back {
+  align-self: flex-start;
+  color: var(--color-action);
+  font-size: var(--tpl-sd-back-size);
+  font-weight: 600;
+  line-height: var(--tpl-sd-back-lh);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sd-title-gap);
+  min-width: 0;
+}
+
+.title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-sd-title-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sd-meta-size);
+  line-height: var(--tpl-sd-meta-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--tpl-sd-head-gap);
+}
+
+.iconButton {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-sd-icon-btn);
+  height: var(--tpl-sd-icon-btn);
+  padding: 0;
+  border: 0;
+  border-radius: var(--tpl-sd-icon-btn-radius);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+
+.iconButton:disabled {
+  cursor: not-allowed;
+}
+
+.iconButton:focus-visible {
+  outline: 1px solid var(--color-focus-ring);
+}
+
+.iconButton > svg {
+  width: var(--tpl-sd-icon);
+  height: var(--tpl-sd-icon);
+}
+
+/* ── 競合の帯 ─────────────────────── */
+.conflictWrap {
+  flex-shrink: 0;
+  padding: var(--tpl-sd-conflict-wrap-pad);
+}
+
+.conflictIcon {
+  flex-shrink: 0;
+  width: var(--tpl-sd-conflict-icon);
+  height: var(--tpl-sd-conflict-icon);
+  color: var(--color-warning);
+}
+
+.conflictText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-sd-conflict-text-gap);
+  min-width: 0;
+}
+
+.conflictTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-conflict-title-size);
+  font-weight: 600;
+  line-height: var(--tpl-sd-conflict-title-lh);
+}
+
+.conflictBody {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sd-conflict-body-size);
+  line-height: var(--tpl-sd-conflict-body-lh);
+}
+
+/* ── 中身（左・右） ─────────────────────── */
+.body {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.left {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--tpl-sd-left-gap);
+  min-width: 0;
+}
+
+.right {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: var(--tpl-sd-right-gap);
+  box-sizing: border-box;
+  width: var(--tpl-sd-right-w);
+  padding: var(--tpl-sd-right-pad);
+  box-shadow: var(--tpl-sd-line-left);
+}
+
+/* ── 帯（閲覧のみ・始めた直後） ───────────────── */
+.viewerBand,
+.startedBand {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sd-band-gap);
+  padding: var(--tpl-sd-band-pad);
+  border-radius: var(--tpl-sd-band-radius);
+  font-size: var(--tpl-sd-band-size);
+  line-height: var(--tpl-sd-band-lh);
+}
+
+.startedBand {
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  box-shadow: var(--tpl-sd-started-shadow);
+  color: var(--color-ink);
+}
+
+.viewerBand > svg,
+.startedBand > svg {
+  flex-shrink: 0;
+  width: var(--tpl-sd-band-icon);
+  height: var(--tpl-sd-band-icon);
+}
+
+.startedBand > svg {
+  color: var(--color-accent-deep);
+}
+
+.startedText {
+  flex: 1;
+  min-width: 0;
+}
+
+.remainderDetail {
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sd-band-size);
+}
+
+.remainderActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-sd-oc-gap);
+  color: var(--color-action);
+  font-weight: 600;
+}
+
+.dangerLink {
+  color: var(--color-danger);
+}
+
+/* ── 3つの箱 ─────────────────────────────── */
+.stageCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tpl-sd-cards-gap);
+}
+
+.stageCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sd-card-gap);
+  box-sizing: border-box;
+  padding: var(--tpl-sd-card-pad);
+  border-radius: var(--tpl-sd-card-radius);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  box-shadow: var(--card-shadow);
+}
+
+.stageHead {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sd-card-head-gap);
+  margin: 0;
+  font-size: var(--tpl-sd-card-title-size);
+}
+
+.stageNum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-sd-num);
+  height: var(--tpl-sd-num);
+  border-radius: var(--radius-pill);
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sd-num-size);
+  font-weight: 700;
+}
+
+.stageTitle {
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-card-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-sd-card-title-lh);
+}
+
+.stageMain {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-card-main-size);
+  font-weight: 700;
+  line-height: var(--tpl-sd-card-main-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stageState {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sd-state-gap);
+}
+
+.stageStateText {
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-state-size);
+  line-height: var(--tpl-sd-state-lh);
+}
+
+.stageNote,
+.emptyNote {
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sd-note-size);
+  line-height: var(--tpl-sd-note-lh);
+}
+
+.stageAction {
+  display: flex;
+  margin-top: auto;
+}
+
+/* ── 数の帯 ─────────────────────────────── */
+
+/* ── 最後の1通の後 ─────────────────────────── */
+.onComplete {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sd-oc-gap);
+  padding: var(--tpl-sd-oc-pad);
+  border-radius: var(--tpl-sd-oc-radius);
+  background: var(--color-surface-pearl);
+}
+
+.onCompleteLabel {
+  flex-shrink: 0;
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sd-oc-label-size);
+  font-weight: 600;
+  line-height: var(--tpl-sd-oc-label-lh);
+}
+
+.onCompleteValue {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-oc-value-size);
+  line-height: var(--tpl-sd-oc-value-lh);
+}
+
+.onCompleteNote {
+  flex-shrink: 0;
+  margin: 0;
+  color: var(--color-ink-faint);
+  font-size: var(--tpl-sd-note-size);
+  line-height: var(--tpl-sd-note-lh);
+}
+
+/* 行の右の「変える」。印＋文字の副ボタン（高さは部品の36のまま）。 */
+.onComplete > button {
+  flex-shrink: 0;
+}
+
+/* ── メッセージの行 ─────────────────────────── */
+.sectionTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-section-size);
+  font-weight: 600;
+  line-height: var(--tpl-sd-section-lh);
+}
+
+.stepList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sd-steps-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepRow,
+.stepRowSelected {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sd-row-gap);
+  padding: var(--tpl-sd-row-pad);
+  border-radius: var(--tpl-sd-row-radius);
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  cursor: pointer;
+}
+
+.stepRowSelected {
+  outline: var(--tpl-sd-row-ring) solid var(--color-accent);
+  outline-offset: calc(var(--tpl-sd-row-ring) * -1);
+  background: var(--color-success-bg);
+}
+
+.stepNo {
+  flex-shrink: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sd-row-no-size);
+  font-weight: 700;
+  line-height: var(--tpl-sd-row-no-lh);
+}
+
+.stepWhen {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: var(--tpl-sd-when-gap);
+  width: var(--tpl-sd-when-w);
+}
+
+.stepWhenMain {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-row-no-size);
+  font-weight: 600;
+  line-height: var(--tpl-sd-when-main-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepWhenSub {
+  overflow: hidden;
+  color: var(--color-action);
+  font-size: var(--tpl-sd-when-sub-size);
+  line-height: var(--tpl-sd-when-sub-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepTitle {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--tpl-sd-row-title-size);
+  line-height: var(--tpl-sd-row-title-lh);
+  text-align: left;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+button.stepTitle {
+  cursor: pointer;
+}
+
+button.stepTitle:hover {
+  color: var(--color-action);
+}
+
+.stepOps {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--tpl-sd-row-gap);
+}
+
+.insertRow {
+  display: flex;
+  justify-content: center;
+  padding: var(--tpl-sd-insert-pad);
+}
+
+.insertRow > button {
+  height: var(--tpl-sd-insert-lh);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-action);
+  font-size: var(--tpl-sd-insert-size);
+  font-weight: 600;
+  line-height: var(--tpl-sd-insert-lh);
+  cursor: pointer;
+}
+
+.insertRow > button:hover {
+  text-decoration: underline;
+}
+
+/* 閲覧のみ：挿入ボタンは置かず、行の間だけ同じ高さで空ける。 */
+.insertSpacer {
+  display: block;
+  height: var(--tpl-sd-insert-lh);
+}
+
+.stepEdit {
+  list-style: none;
+}
+
+/* ── 通ごとの数 ─────────────────────────── */
+.statPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sd-stat-gap);
+  padding: var(--tpl-sd-stat-pad);
+  border-radius: var(--tpl-sd-card-radius);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  background: var(--color-canvas);
+  box-shadow: var(--card-shadow);
+}
+
+.statPanelTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-stat-title-size);
+  font-weight: 700;
+  line-height: var(--tpl-sd-stat-title-lh);
+}
+
+.statList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sd-stat-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.statRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sd-stat-gap);
+  padding: var(--tpl-sd-stat-row-pad);
+  box-shadow: var(--shadow-row-line);
+  font-size: var(--tpl-sd-stat-size);
+  line-height: var(--tpl-sd-stat-row-lh);
+}
+
+.statNo {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.statAudience {
+  flex-shrink: 0;
+  width: var(--tpl-sd-stat-aud-w);
+  overflow: hidden;
+  color: var(--color-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statBarCell {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: var(--tpl-sd-stat-bar-w);
+}
+
+.statBar {
+  display: block;
+  width: 100%;
+  height: var(--tpl-sd-stat-bar-h);
+  overflow: hidden;
+  border-radius: var(--tpl-sd-stat-bar-radius);
+  background: var(--color-divider);
+}
+
+.statBarFill {
+  display: block;
+  height: 100%;
+  border-radius: var(--tpl-sd-stat-bar-radius);
+  background: var(--color-accent);
+}
+
+.statReachText {
+  flex-shrink: 0;
+  width: var(--tpl-sd-stat-reach-w);
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.statAfter,
+.statAfterPause {
+  flex-shrink: 0;
+  width: var(--tpl-sd-stat-after-w);
+  overflow: hidden;
+  color: var(--color-ink-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statAfterPause {
+  color: var(--tpl-sd-stat-after-pause);
+}
+
+/* ── 足すボタン ─────────────────────────── */
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-sd-add-gap);
+}
+
+/* ── 下の帯（ページ末尾） ─────────────── */
+.footer {
+  position: static;
+  flex-shrink: 0;
+  margin: var(--tpl-sd-footer-margin);
+}
+
+/* ── スマホの中身 ───────────────────────── */
+.talkBubble {
+  max-width: var(--tpl-sd-talk-max);
+  padding: var(--tpl-sd-talk-pad);
+  border-radius: var(--tpl-sd-card-radius);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-talk-size);
+  line-height: var(--tpl-sd-talk-lh);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.talkIntro {
+  margin: 0 0 var(--tpl-sd-talk-choice-gap);
+  font-size: var(--tpl-sd-talk-size);
+  line-height: var(--tpl-sd-talk-lh);
+}
+
+.talkChoice {
+  display: block;
+  margin-top: var(--tpl-sd-talk-choice-gap);
+  padding-top: var(--tpl-sd-talk-choice-gap);
+  box-shadow: var(--tpl-sd-line-top);
+  color: var(--color-action);
+  font-weight: 600;
+  text-align: center;
+}
+
+.talkImage {
+  display: block;
+  max-width: var(--tpl-sd-talk-max);
+  border-radius: var(--tpl-sd-card-radius);
+}
+
+/* ── 窓 ─────────────────────────────────── */
+.dupBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sd-dup-gap);
+  /* 共通の窓は題の段と本文の間が絵（間14）より広い。本文だけ絵の位置まで引き上げる。 */
+  margin-top: calc(var(--tpl-sd-dup-pull) * -1);
+}
+
+.dupActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--tpl-sd-add-gap);
+}
+
+.dupField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sd-dup-field-gap);
+}
+
+.dupLabel {
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-dup-label-size);
+  font-weight: 500;
+  line-height: var(--tpl-sd-dup-label-lh);
+}
+
+.dupBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-sd-dup-box-gap);
+  padding: var(--tpl-sd-dup-box-pad);
+  border-radius: var(--tpl-sd-dup-box-radius);
+  background: var(--color-surface-pearl);
+}
+
+.dupBoxTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--tpl-sd-dup-size);
+  font-weight: 700;
+  line-height: var(--tpl-sd-dup-lh);
+}
+
+.dupBoxBody {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sd-dup-size);
+  line-height: var(--tpl-sd-dup-lh);
+}
+
+/* 止める確認：説明・数の行・ボタンを間 12 で縦に並べる。 */
+.stopBody {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: var(--tpl-bc2-stop-gap);
+}
+
+.stopDesc {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-bc2-stop-desc-size);
+  line-height: var(--tpl-bc2-stop-desc-lh);
+}
+
+.stopRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-sd-stop-row-gap);
+  margin: 0;
+  padding: var(--tpl-sd-stop-row-pad);
+  border-bottom: 1px solid var(--color-divider);
+  font-size: var(--tpl-sd-stop-size);
+}
+
+/* 絵のボタンは窓の帯ではなく本文の続き：上に線・間 14・右寄せ。 */
+.stopFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--tpl-bc2-stop-footer-gap);
+  padding-top: var(--tpl-bc2-stop-footer-pad);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.stopRow > dt {
+  flex: 1;
+  color: var(--color-ink-secondary);
+}
+
+.stopRow > dd {
+  flex: 1;
+  margin: 0;
+  color: var(--color-ink);
+}
+
+/* 開始前の確認の行。 */
+.checkRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tpl-sd-check-gap);
+  font-size: var(--tpl-sd-check-size);
+  line-height: var(--tpl-sd-check-lh);
+}
+
+.checkMark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-sd-check-mark);
+  height: var(--tpl-sd-check-mark);
+  border-radius: var(--radius-pill);
+  font-size: var(--tpl-sd-check-mark-size);
+  font-weight: 700;
+}
+
+.checkOk {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.checkWarn {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.checkUnknown {
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-faint);
+}
+
+/* 「＋ ここに挿入」の押せる範囲は高さ 24（§6.5 の 7）。行の高さは変えない。 */
+.insertRow > button { position: relative; }
+.insertRow > button::before { content: ''; position: absolute; inset-inline: 0; inset-block: min(0px, calc((100% - var(--polish-hit-min)) / 2)); }

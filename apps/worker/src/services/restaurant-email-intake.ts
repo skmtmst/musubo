@@ -1,11 +1,14 @@
-import type { Env } from '../index.js';
+import { logger } from '@line-crm/shared/server';
+import type { Env } from '../worker-env.js';
 import { accountFeatureOffExclusionSql } from '@line-crm/db';
 import { dbFor } from './db-router.js';
+import { verifyDkimForDomain } from './dkim-verify.js';
 import {
   findRestaurantMediaBySender,
   processStoredRestaurantEmail,
   type RestaurantMediaRow,
 } from './restaurant-reservation-email.js';
+import { expireHeldReservationEmails } from './restaurant-media-email-import.js';
 
 const LOCAL_PART_PREFIX = 'r-';
 const RANDOM_LENGTH = 32;
@@ -179,10 +182,7 @@ async function storeRawEmail(
   objectKey: string,
   customMetadata?: Record<string, string>,
 ): Promise<void> {
-  // Cloudflare Email Routing rejects messages over 25 MiB before this handler runs.
-  // Workers share a 128 MB isolate limit, so never turn the raw MIME stream into an
-  // ArrayBuffer/string here. EmailMessage.raw does not carry a content length that
-  // R2 can rely on, so preserve streaming while attaching the authoritative rawSize.
+  // Email Routing は25MiB超を先に拒むが、Worker の128MB内で複製を増やさないよう MIME を文字列や ArrayBuffer にしない。stream を保ち、R2 へ正規の rawSize を渡す。
   const fixedLength = new FixedLengthStream(message.rawSize);
   const pipeAbort = new AbortController();
   const pipePromise = message.raw.pipeTo(fixedLength.writable, { signal: pipeAbort.signal });
@@ -194,8 +194,7 @@ async function storeRawEmail(
     });
     await pipePromise;
   } catch (error) {
-    // If R2 rejects before consuming the body, release the single-use source stream
-    // instead of leaving the pipe blocked on backpressure.
+    // R2 が本文を読む前に拒んだ場合、背圧で止まらないよう一度限りの元 stream を解放する。
     pipeAbort.abort(error);
     await fixedLength.readable.cancel(error).catch(() => undefined);
     await pipePromise.catch(() => undefined);
@@ -245,12 +244,7 @@ async function markRawStorageFailure(
     await dbFor(env, storeId).prepare(`UPDATE rt_inbound_emails
       SET status = 'storage_failed', r2_key = '' WHERE id = ?`).bind(inboundId).run();
   } catch (recordError) {
-    console.error(JSON.stringify({
-      event: 'restaurant_email_storage_failure_record_failed',
-      inboundId,
-      error: String(recordError),
-      originalError: String(error),
-    }));
+    logger.error("restaurant_email.record_storage_failure_failed");
   }
 }
 
@@ -291,13 +285,7 @@ async function quarantineRestaurantEmail(
   }
   await dbFor(env, storeId).prepare(`UPDATE rt_inbound_emails
     SET r2_key = ?, status = 'quarantined' WHERE id = ?`).bind(objectKey, claim.id).run();
-  console.warn(JSON.stringify({
-    event: 'restaurant_email_quarantined',
-    reason,
-    objectKey,
-    domain: parts?.domain ?? null,
-    rawSize: message.rawSize,
-  }));
+  logger.warn("restaurant_email_quarantined");
   return { quarantined: true, duplicate: false, objectKey };
 }
 
@@ -329,7 +317,7 @@ async function storeRestaurantReservationEmail(
   }
 
   await dbFor(env, storeId).prepare(`UPDATE rt_inbound_emails
-    SET r2_key = ?, status = 'stored' WHERE id = ?`).bind(objectKey, claim.id).run();
+    SET r2_key = ?, status = 'stored', media_id = ? WHERE id = ?`).bind(objectKey, media.id, claim.id).run();
 
   const eventId = crypto.randomUUID();
   const inserted = await dbFor(env, storeId).prepare(`INSERT INTO rt_sync_events
@@ -344,6 +332,7 @@ async function storeRestaurantReservationEmail(
         rawSize: message.rawSize,
         recipient: message.to,
         media: media.code,
+        dateHeader: message.headers.get('date') ?? null,
       }),
     ).run();
 
@@ -369,6 +358,67 @@ async function storeRestaurantReservationEmail(
     duplicate: !inserted.meta.changes,
     objectKey,
   };
+}
+
+/** 表の差出人（From）からメールアドレスだけを取り出す。表示名やかっこ書きは使わない。 */
+export function headerFromAddress(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const angled = value.match(/<\s*([^<>\s]+@[^<>\s]+)\s*>/);
+  const address = (angled?.[1] ?? value.match(/[^\s<>"(),;:]+@[^\s<>"(),;:]+/)?.[0] ?? '').trim().toLowerCase();
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address) ? address : null;
+}
+
+/** 署名を確かめるために読み込む原文の上限。予約サイトの通知は数KBなので、これを超えるメールは確かめずに隔離へ回す。 */
+const DKIM_VERIFY_MAX_BYTES = 512 * 1024;
+
+/**
+ * 上限以下の原文だけを読み込み、あとの保存でもう一度読めるように、同じ中身を毎回新しく流す形に替える。
+ * 上限を超えるメールは読まずに null を返す（原文はそのまま流せる）。
+ */
+async function bufferSmallRawMessage(message: ForwardableEmailMessage): Promise<{ message: ForwardableEmailMessage; text: string } | null> {
+  if (message.rawSize > DKIM_VERIFY_MAX_BYTES) return null;
+  const reader = message.raw.getReader();
+  const bytes = new Uint8Array(message.rawSize);
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (length + value.byteLength > bytes.byteLength) {
+      await reader.cancel('raw_size_mismatch');
+      throw new Error('RAW_SIZE_MISMATCH');
+    }
+    bytes.set(value, length);
+    length += value.byteLength;
+  }
+  const filled = bytes.subarray(0, length);
+  const buffered = new Proxy(message, {
+    get(target, key) {
+      if (key === 'raw') return new Response(filled).body;
+      if (key === 'rawSize') return length;
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { message: buffered, text: new TextDecoder('latin1').decode(filled) };
+}
+
+/**
+ * 表の差出人（From）で媒体を見分ける。From は送る人が自由に書けるので、
+ * その差出人のドメインで DKIM 署名が合格したときだけ使う。
+ */
+async function findRestaurantMediaByHeaderFrom(
+  env: Env['Bindings'],
+  message: ForwardableEmailMessage,
+  storeId: string,
+): Promise<{ media: Awaited<ReturnType<typeof findRestaurantMediaBySender>>; message: ForwardableEmailMessage }> {
+  const address = headerFromAddress(message.headers.get('from'));
+  if (!address || address === message.from.trim().toLowerCase()) return { media: null, message };
+  const media = await findRestaurantMediaBySender(env, address, storeId);
+  if (!media) return { media: null, message };
+  const buffered = await bufferSmallRawMessage(message);
+  if (!buffered) return { media: null, message };
+  const dkim = await verifyDkimForDomain(buffered.text, address.slice(address.lastIndexOf('@') + 1));
+  return { media: dkim.pass ? media : null, message: buffered.message };
 }
 
 /** catch-allで届いた飲食店向けメールを店舗へ結び付け、原文をストリーム保存する。 */
@@ -402,7 +452,15 @@ export async function receiveRestaurantIntakeEmail(
       row?.store_id ?? null,
     );
   }
-  const media = await findRestaurantMediaBySender(env, message.from, row.store_id);
+  let media = await findRestaurantMediaBySender(env, message.from, row.store_id);
+  if (!media) {
+    // 予約サイトの多くは配送会社（SendGrid・Amazon SES など）経由で送るため、配送用の差出人
+    // （エンベロープ）はサイトのアドレスにならない。見つからないときは、署名を確かめたうえで
+    // 表の差出人（From）でも見分ける。原文を読んだので、以降は読み直せる形のメールを使う。
+    const byHeader = await findRestaurantMediaByHeaderFrom(env, message, row.store_id);
+    media = byHeader.media;
+    message = byHeader.message;
+  }
   if (!media) {
     return quarantineRestaurantEmail(message, env, 'media_unknown', parts, row.store_id);
   }
@@ -419,7 +477,7 @@ function rawMailRetentionDays(env: Env['Bindings']): number {
   return parsed;
 }
 
-/** 6時間cronから呼び、期限超過の原文だけをR2から破棄する。 */
+/** 6時間cronから呼び、期限超過の保留メールと原文をR2から破棄する。 */
 export async function deleteExpiredRestaurantRawEmails(
   env: Env['Bindings'],
   options: { now?: Date; maxPerRun?: number } = {},
@@ -429,17 +487,27 @@ export async function deleteExpiredRestaurantRawEmails(
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000).toISOString();
   const maxPerRun = Math.max(1, Math.min(options.maxPerRun ?? RETENTION_MAX_PER_RUN, RETENTION_MAX_PER_RUN));
   const db = dbFor(env);
-  let checked = 0;
-  let deleted = 0;
-  let failed = 0;
+
+  const heldExpired = await expireHeldReservationEmails(env, { now, maxPerRun });
+  let checked = heldExpired.checked;
+  let deleted = heldExpired.deleted;
+  let failed = heldExpired.failed;
+  if (failed > 0) {
+    return { checked, deleted, failed, retentionDays };
+  }
 
   while (checked < maxPerRun) {
     const limit = Math.min(RETENTION_BATCH_SIZE, maxPerRun - checked);
-    // 機能オフ中の店舗分は消さずに残す。持ち主不明(storeなし)は従来どおり消す。
+    // 30日期限の管理台帳がある原文は、専用の削除処理と監査が完了するまで他の経路で消さない。
     const { results } = await db.prepare(`SELECT e.id, e.r2_key
       FROM rt_inbound_emails e LEFT JOIN rt_stores st ON st.id = e.store_id
       WHERE e.r2_key <> '' AND datetime(e.received_at) < datetime(?)
         AND NOT ${accountFeatureOffExclusionSql('st.line_account_id', 'restaurant_test')}
+        AND NOT EXISTS (
+          SELECT 1 FROM rt_held_reservation_emails h
+          WHERE h.inbound_email_id = e.id
+            AND h.state <> 'expired'
+        )
       ORDER BY e.received_at, e.id
       LIMIT ?`).bind(cutoff, limit).all<{ id: string; r2_key: string }>();
     if (results.length === 0) break;
@@ -456,11 +524,7 @@ export async function deleteExpiredRestaurantRawEmails(
       deleted += results.length;
     } catch (error) {
       failed += results.length;
-      console.error(JSON.stringify({
-        event: 'restaurant_raw_mail_retention_failed',
-        count: results.length,
-        error: String(error),
-      }));
+      logger.error("restaurant_email.delete_expired_raw_mail_failed");
       break;
     }
   }

@@ -1,0 +1,35 @@
+/* ★V8-B デリバリー連携（DL-1 `dF4Ov`・DL-2 `OIY4Z`・DL-3 `kJLks`・DL-4 `X5d8UF`）。寸法は globals.css の --tpl-e1-dl-* だけを使う。板の頭は型（PageHeading）が持つ。 */
+
+.body { display: flex; flex-direction: column; gap: var(--tpl-e1-dl-gap); }
+
+/* カードは1列で横幅いっぱい（上下左右20・行の間12）。
+   角丸・線・影は共通の Card（appearance="outlined"）に任せる。
+   承認案 v03 の絵には影が無いが、「カードの角丸と枠を持つ規則には共通の影がある」が正本なので共通の形に合わせる。 */
+.card {
+  gap: var(--tpl-e1-dl-card-gap); padding: var(--tpl-e1-dl-card-pad);
+}
+
+/* 段の頭：題（15/700）と説明（12）の縦並び、間は2 */
+.cardHead { display: flex; flex-direction: column; gap: var(--tpl-e1-dl-head-gap); min-width: 0; }
+.cardTitle { margin: 0; color: var(--color-ink); font-size: var(--tpl-e1-dl-title-size); font-weight: 700; line-height: var(--tpl-e1-dl-title-lh); }
+.cardSub { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-e1-dl-sub-lh); }
+
+/* 行（ことば＋こたえ）は共通の CustomerInfoRows が持つ。ここには置かない。 */
+
+/* サービスごとの手順の注記：地は真珠色（承認案の $surface-pearl）。図柄は描かない。
+   状態の色（接続エラー・申し込み受付中）はここで塗らず、共通の帯（Notice）に任せる
+   （ status-badge）。この囲みは色の意味を持たない案内だけに使う。 */
+.note {
+  margin: 0; padding: var(--tpl-e1-dl-note-pad);
+  border-radius: var(--tpl-e1-dl-note-radius);
+  background: var(--color-surface-pearl);
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-e1-dl-note-size); line-height: var(--tpl-e1-dl-note-lh);
+}
+
+/* 追加決まり1: 操作は左に1行で並べる。1つだけ中央に浮かせない。 */
+.actions { display: flex; justify-content: flex-start; flex-wrap: wrap; align-items: center; gap: var(--tpl-e1-dl-row-gap); }
+
+/* つなぐお店を選ぶ窓（DL-4 `X5d8UF`）：行の並びだけを持つ。
+   1つだけ選ぶ箱の形と選んだときの色は共通の RadioCard（variant="form"）に任せる。 */
+.stores { display: flex; flex-direction: column; gap: var(--tpl-e1-dl-row-gap); }

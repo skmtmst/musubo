@@ -1,91 +1,42 @@
 // @vitest-environment happy-dom
-/*
- * R295: 紹介者作成の窓は共通の窓を使う。開いている間はフォーカスが内側を
- * 循環し、Escapeで閉じて起動ボタンへ戻る。
- */
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import React, { useState } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { openAffiliateFriendPicker } from '@/test-utils/affiliate-create'
 
-vi.mock('@/lib/api', () => ({
-  api: {
-    friends: {
-      list: async () => ({ success: true, data: { items: [] } }),
-    },
-    affiliates: {
-      create: async () => ({ success: true, data: {}, link: null }),
-    },
-  },
-}))
+vi.mock('@/lib/api', async original => ({ ...await original<typeof import('@/lib/api')>(), api: { friends: { list: async () => ({ success: true, data: { items: [], total: 0 } }) } } }))
+vi.mock('next/navigation', async () => (await import('@/test-utils/affiliate-navigation-mock')).affiliateNavigationMock())
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' } }) }))
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
+const { default: CreateAffiliateV8 } = await import('@/v8/affiliates/create')
+afterEach(cleanup)
 
-const { CreateAffiliateModal } = await import('./tabs')
-
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-
-afterEach(() => {
-  cleanup()
-})
-
-function Opener() {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}>
-        ＋ アフィリエイターを作る
-      </button>
-      {open ? (
-        <CreateAffiliateModal accountId="acc-1" onClose={() => setOpen(false)} onCreated={() => {}} />
-      ) : null}
-    </>
-  )
-}
-
-describe('R295 作成窓は共通Dialogの動きをする', () => {
+describe('R295 現役V8の友だち選択窓は共通Dialogの動きをする', () => {
   test('Escapeで閉じる', async () => {
-    render(<Opener />)
-    fireEvent.click(screen.getByRole('button', { name: '＋ アフィリエイターを作る' }))
-    await screen.findByRole('dialog')
-    await act(async () => {
-      fireEvent.keyDown(document, { key: 'Escape' })
-    })
+    render(<CreateAffiliateV8 />)
+    await openAffiliateFriendPicker()
+    await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   test('Tabは窓の内側を循環し、背景へ抜けない', async () => {
-    render(<Opener />)
-    const trigger = screen.getByRole('button', { name: '＋ アフィリエイターを作る' })
-    fireEvent.click(trigger)
-    await screen.findByRole('dialog')
-
-    const dialog = screen.getByRole('dialog')
-    const close = screen.getByRole('button', { name: '閉じる' })
-    const cancel = screen.getByRole('button', { name: 'キャンセル' })
-
-    // 最後（キャンセル）からTabで最初（×）へ戻る。
-    cancel.focus()
-    await act(async () => {
-      fireEvent.keyDown(document, { key: 'Tab' })
-    })
+    render(<CreateAffiliateV8 />)
+    const { dialog } = await openAffiliateFriendPicker()
+    const close = within(dialog).getByRole('button', { name: '閉じる' })
+    const last = within(dialog).getByRole('button', { name: '選択する' })
+    last.focus()
+    await act(async () => { fireEvent.keyDown(document, { key: 'Tab' }) })
     expect(dialog.contains(document.activeElement)).toBe(true)
     expect(document.activeElement).toBe(close)
-
-    // 最初（×）からShift+Tabで最後（キャンセル）へ戻る。
     close.focus()
-    await act(async () => {
-      fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
-    })
-    expect(document.activeElement).toBe(cancel)
+    await act(async () => { fireEvent.keyDown(document, { key: 'Tab', shiftKey: true }) })
+    expect(document.activeElement).toBe(last)
   })
 
   test('閉じたら起動ボタンへフォーカスが戻る', async () => {
-    render(<Opener />)
-    const trigger = screen.getByRole('button', { name: '＋ アフィリエイターを作る' })
-    trigger.focus()
-    fireEvent.click(trigger)
-    await screen.findByRole('dialog')
-    await act(async () => {
-      fireEvent.keyDown(document, { key: 'Escape' })
-    })
+    render(<CreateAffiliateV8 />)
+    const { trigger } = await openAffiliateFriendPicker()
+    await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement).toBe(trigger)
   })

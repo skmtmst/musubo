@@ -1,0 +1,84 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/*
+ * リンク（→つき。Pencil ★V8 `g5Db8`）。
+ *
+ *   「〇〇へ →」の1つの形。文字 12px/500 の緑（color-link）・矢印 16px、間 8（§6.5 の 5）
+ *   乗せると矢印が 2px 右へ滑る（120ms）
+ *   V8 で新たに生えた部品のため 管理画面 側の規定は持たない
+ */
+
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--polish-space-row);
+  color: var(--color-link);
+  text-decoration: none;
+}
+
+.root:hover { color: var(--color-link); }
+
+.label {
+  font-size: var(--text-caption);
+}
+
+/* Pencil の文字は行の高さ 1.5（--text-lh）。互換経路は書かない（既定のまま）。 */
+:root .label {
+  line-height: var(--text-lh);
+}
+
+.arrow {
+  flex-shrink: 0;
+}
+
+.root:hover .arrow {
+  transform: translateX(2px);
+}
+
+.root:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-mini);
+}
+
+.arrow {
+  transition: transform var(--motion-fast) var(--motion-ease-out);
+}
+
+/* V8 正本HTMLの実寸。管理画面には適用しない。 */
+:root .root { font-family: var(--font-sans); }
+:root .label { line-height: 18px; }
+}
+
+/* ②：役割ごとの文字の段。 */
+:root .label { font-weight: var(--polish-weight-label); }
+
+@layer components { .root[data-tone='action']{color:var(--color-accent-deep);} }
+
+.root[data-icon-tone='link'] { color: var(--color-link); }
+.root[data-icon-tone='link'] svg { flex: none; color: var(--color-link); }
+
+/* 押せる範囲は高さ 24 以上（§6.5 の 7）。文字の大きさと並びは変えず、透明な当たりで上下に広げる。 */
+.root { position: relative; }
+.root::before { content: ''; position: absolute; inset-inline: 0; inset-block: min(0px, calc((100% - var(--polish-hit-min)) / 2)); }
+
+/* 本文の中のリンク：矢印なし・周りの文字の大きさと行の高さのまま・緑・乗せると下線・語の途中で折らない。 */
+.root[data-inline] { display: inline; color: var(--color-link); white-space: nowrap; }
+.root[data-inline] .label { font-size: inherit; line-height: inherit; }
+.root[data-inline]:hover { text-decoration: underline; }
+
+/*
+ * 一覧の段の行で使う強めのリンク（emphasis="row-step"）。
+ * 文字を描く子は `.label` なので、ここで大きさと太さを持つ。値は画面が段で渡す。
+ * 指定したリンクだけに効かせ、既定の 12/500 は変えない。
+ */
+html:root .root[data-emphasis='row-step'] .label {
+  font-size: var(--text-link-row-step-size, var(--text-caption));
+  font-weight: var(--text-link-row-step-weight, var(--polish-weight-label));
+}
+
+/* 幅が限られる短い操作名だけを省略する。文中・長い名前の既定は変えない。 */
+.root[data-truncate] { min-width: 0; max-width: 100%; white-space: nowrap; }
+.root[data-truncate] .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+:root .root[data-tone='menu'] { align-self: flex-start; color: var(--color-action); font-size: var(--text-caption); font-weight: 600; }

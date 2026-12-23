@@ -1,0 +1,145 @@
+
+/*
+ * ★V8 運用者へのお知らせを作る・なおす（板 ・）。
+ * 値は globals.css の [data-theme="v8"] の --tpl-hb2-op-* と共通の --tpl-* から。
+ */
+
+.body {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+/* 狭い板では設定の目次を上にたたみ、本文を全幅にする（設定のほかの画面と同じ）。 */
+@container v8-page (max-width: 1099px) {
+  .body { flex-direction: column; }
+  .body > nav { padding-inline: var(--tpl-head-pad-side); box-sizing: border-box; }
+}
+
+.content {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--tpl-hb2-op-gap);
+  min-width: 0;
+  padding: var(--tpl-hb2-content-pad);
+}
+
+.cardNote {
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: normal;
+}
+
+.pair {
+  display: flex;
+  gap: var(--tpl-hb2-op-col-gap);
+  min-width: 0;
+}
+
+/* 受け取るスタッフの箱（絵：角 12・余白 16・行は 37.5 で下に線）。 */
+.staffList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-hb2-op-col-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staffRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-hb2-op-col-gap);
+  height: var(--tpl-hb2-op-row-h);
+  padding: var(--tpl-hb2-op-row-pad);
+  box-shadow: var(--shadow-row-line);
+}
+
+.staffSpacer {
+  flex: 1 1 0;
+}
+
+.staffSummary {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: normal;
+}
+
+.staffNote {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-hb2-op-note-lh);
+}
+
+.teamForm {
+  display: flex;
+  gap: var(--tpl-hb2-op-chip-gap);
+}
+
+.teamError {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-hb2-op-chip-gap);
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.emptyRecipients {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-hb2-op-head-gap);
+}
+
+.emptyTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 700;
+}
+
+/* 届き方の見本（LINE のトークの地に吹き出し）。 */
+.previewBack {
+  display: flex;
+  padding: var(--tpl-hb2-op-preview-pad);
+  border-radius: var(--tpl-hb2-op-control-radius);
+  background: var(--tpl-hb2-op-preview-bg);
+}
+
+.wideButton {
+  width: 100%;
+}
+
+.linkRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-hb2-op-link-gap);
+  margin: 0;
+  font-size: var(--text-micro);
+  line-height: var(--tpl-hb2-op-lh);
+}
+
+.formError {
+  color: var(--color-danger);
+  font-size: var(--text-label);
+}
+
+/* 保存で落ちた欄。枠を危険の色にする。 */
+.input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+  outline-color: var(--color-danger);
+}
+
+/* 共通部品を包む位置だけの口。見た目は shared が持つ。 */
+
+.cardNote, .cardNoteNoticePlacement { margin: 0; }
+
+.formError, .formErrorNoticePlacement { margin: 0; }
+.roBand { }
+
+/* 受け取るスタッフの箱：幅が足りないときは見出しの右の操作を下の行へ回し、重ならないようにする。 */
+.recipientsCard [data-design-node="t0jk8p"] { flex-wrap: wrap; row-gap: var(--space-4); }
+.recipientsCard [data-design-node="t0jk8p"] > :first-child { flex: 1 1 auto; }

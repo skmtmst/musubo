@@ -6,6 +6,8 @@ import {
   clearSelectionAfterAuthentication,
   decideRootLanding,
   hqOpenHref,
+  isOnboardingContinuationPath,
+  musuboOnboardingResumePath,
   resolveHqOpenTarget,
   resolveStoreReturnPath,
   resetAuthSelectionCleared,
@@ -42,9 +44,34 @@ describe('ログイン直後の着地点', () => {
   })
 })
 
+describe('登録途中の再開先', () => {
+  it('保存済みの段階へ戻し、利用開始後と旧契約は対象にしない', () => {
+    expect(musuboOnboardingResumePath({ status: 'awaiting_first_line', quoteId: null, consentedAt: null }))
+      .toBe('/hq/onboarding/pricing')
+    expect(musuboOnboardingResumePath({ status: 'awaiting_first_line', quoteId: null, consentedAt: '2026-11-09' }))
+      .toBe('/hq/onboarding/card')
+    expect(musuboOnboardingResumePath({ status: 'awaiting_first_line', quoteId: 'quote-1', consentedAt: null }))
+      .toBe('/hq/onboarding/quotes?id=quote-1')
+    expect(musuboOnboardingResumePath({ status: 'trialing', quoteId: null, consentedAt: '2026-11-09' }))
+      .toBeNull()
+  })
+
+  it('利用開始中は通常画面を閉じ、必要な再開画面だけを開ける', () => {
+    expect(isOnboardingContinuationPath('/hq/onboarding/pricing', '/hq/onboarding/pricing')).toBe(true)
+    expect(isOnboardingContinuationPath('/hq/onboarding/card', '/hq/onboarding/card')).toBe(true)
+    expect(isOnboardingContinuationPath('/hq/support', '/hq/onboarding/quotes?id=q1')).toBe(true)
+    expect(isOnboardingContinuationPath('/accounts/new', '/hq/onboarding/pricing')).toBe(false)
+    expect(isOnboardingContinuationPath('/accounts/new', '/hq/onboarding/card')).toBe(true)
+    for (const path of ['/', '/hq', '/friends', '/notifications']) {
+      expect(isOnboardingContinuationPath(path, '/hq/onboarding/card')).toBe(false)
+    }
+  })
+})
+
 describe('統括から店舗画面を開く', () => {
   it('4つの許可済み遷移先を1か所で管理する', () => {
     expect(HQ_OPEN_TARGETS).toEqual({
+      scenarios: { label: 'シナリオ管理', destination: '/scenarios' },
       tags: { label: 'タグ', destination: '/tags' },
       templates: { label: 'テンプレート管理', destination: '/templates' },
       'rich-menus': { label: 'リッチメニュー管理', destination: '/rich-menus' },
@@ -139,4 +166,9 @@ describe('店舗選択から元の画面へ戻る', () => {
     expect(storeSelectionHref('/hq')).toBe('/hq')
     expect(storeSelectionHref('https://example.com')).toBe('/hq')
   })
+})
+
+
+it.each(['/\\evil.example', '/%09/evil.example', '/%5cevil.example', '/%2f/evil.example', '/\t/evil.example'])('F21/F30: store return path rejects %s', value => {
+  expect(resolveStoreReturnPath(value)).toBeNull()
 })

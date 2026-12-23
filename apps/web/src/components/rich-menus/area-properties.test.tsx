@@ -1,15 +1,11 @@
-// @vitest-environment happy-dom
-/*
- * R19/R20: ボタンのタグ選びは共通の複数選択（★V7 WUVcz §2）。
- * - 打つと絞り込める（104件を小さな枠から探さない）
- * - まとまりの読み上げ名の入れ子がない（各項目は個別の名前だけ）
- * - 選んだタグは札で並び、札の×で外せる
- */
+
 import React, { useState } from 'react'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AreaProperties } from './area-properties'
-import type { Area } from './canvas-editor'
+import type { Area } from './area-types'
+// @vitest-environment happy-dom
+// : メニュー→選ぶ窓→確定。取消では保存値を変えない。
 
 afterEach(() => cleanup())
 
@@ -20,7 +16,7 @@ const TAGS = [
   { id: 'tag-4', name: 'ギフト' },
 ]
 
-function Harness({ initial = [] as string[] }: { initial?: string[] }) {
+function Harness({ initial = [] as string[], initialScore = null as number | null }: { initial?: string[]; initialScore?: number | null }) {
   const [area, setArea] = useState<Area>({
     id: 'area-a',
     boundsX: 0,
@@ -32,6 +28,7 @@ function Harness({ initial = [] as string[] }: { initial?: string[] }) {
     intent: 'text',
     label: '予約する',
     tagIds: initial,
+    scoreChange: initialScore,
   })
   const onUpdate = vi.fn((patch: Partial<Area>) => setArea((prev) => ({ ...prev, ...patch })))
   return (
@@ -48,48 +45,69 @@ function Harness({ initial = [] as string[] }: { initial?: string[] }) {
         showManagementDetails={false}
       />
       <span data-testid="tag-ids">{(area.tagIds ?? []).join(',')}</span>
+      <span data-testid="score-change">{area.scoreChange ?? ''}</span>
     </>
   )
 }
 
-describe('ボタンのタグ選び（R19/R20）', () => {
-  it('打つと候補が絞り込める', () => {
+function openTags() {
+  fireEvent.click(screen.getByRole('button', { name: '行うことを足す' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: /タグを付ける/ }))
+  return screen.getByRole('dialog', { name: 'タグを選ぶ' })
+}
+
+describe('ボタンのタグ選び（・R19/R20）', () => {
+  it('打つと候補が絞り込める', async () => {
     render(<Harness />)
-    const field = screen.getByRole('combobox', { name: 'タグを付ける' })
-    fireEvent.focus(field)
-    fireEvent.change(field, { target: { value: '定期' } })
-    const listbox = screen.getByRole('listbox')
-    expect(within(listbox).getAllByRole('option')).toHaveLength(2)
+    const dialog = openTags()
+    fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: '定期' } })
+    await waitFor(() => expect(within(dialog).queryByRole('checkbox', { name: 'NEN会員' })).toBeNull())
+    expect(within(dialog).getByRole('checkbox', { name: '定期便' })).toBeTruthy()
+    expect(within(dialog).getByRole('checkbox', { name: '定期便提案対象' })).toBeTruthy()
   })
-
   it('まとまりの読み上げ名の入れ子がなく、各項目は個別の名前だけ', () => {
-    const { container } = render(<Harness />)
-    // label の入れ子（外側 label が全タグ名を連結して読む原因）はない
-    expect(container.querySelectorAll('label label')).toHaveLength(0)
-    const field = screen.getByRole('combobox', { name: 'タグを付ける' })
-    fireEvent.focus(field)
-    const listbox = screen.getByRole('listbox')
-    const options = within(listbox).getAllByRole('option')
-    expect(options).toHaveLength(4)
-    // 先頭の項目名に他のタグ名が混ざらない
-    expect(options[0].textContent).not.toContain('定期便')
-    expect(within(listbox).getByRole('option', { name: /NEN会員/ })).toBeTruthy()
+    render(<Harness />)
+    const dialog = openTags()
+    expect(dialog.querySelectorAll('label label')).toHaveLength(0)
+    expect(within(dialog).getByRole('checkbox', { name: 'NEN会員' })).toBeTruthy()
+    expect(within(dialog).getByRole('checkbox', { name: 'ギフト' })).toBeTruthy()
   })
-
-  it('選んだタグは札で並び、札の×で外せる', () => {
+  it('設定済みの行からタグを外せる', () => {
     render(<Harness initial={['tag-1']} />)
-    expect(screen.getByRole('button', { name: '「NEN会員」を外す' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '「NEN会員」を外す' }))
+    fireEvent.click(screen.getByRole('button', { name: 'NEN会員' }))
+    fireEvent.click(screen.getByRole('button', { name: 'タグを付ける：変更する' }))
+    const dialog = screen.getByRole('dialog', { name: 'タグを選ぶ' })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'NEN会員' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する（0件）' }))
     expect(screen.getByTestId('tag-ids').textContent).toBe('')
   })
-
-  it('候補を選ぶと足され、開いたままになる', () => {
+  it('確定まで保存値を変えず、取消しても空の行を作らない', () => {
     render(<Harness />)
-    const field = screen.getByRole('combobox', { name: 'タグを付ける' })
-    fireEvent.focus(field)
-    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: /ギフト/ }))
+    let dialog = openTags()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'ギフト' }))
+    expect(screen.getByTestId('tag-ids').textContent).toBe('')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+    expect(screen.queryByRole('button', { name: 'ギフト' })).toBeNull()
+    dialog = openTags()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'ギフト' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する（1件）' }))
     expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
-    expect(screen.getByRole('listbox')).toBeTruthy()
+  })
+  it('保存済みのスコアだけがある面は案内と読むだけの行を出し、タグ変更で消さず外せる', () => {
+    render(<Harness initialScore={10} />)
+    expect(screen.getByText(/タグや保存済みのスコアが設定されていると/)).toBeTruthy()
+    expect(screen.getByText('+10 点（新しく足せません）')).toBeTruthy()
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+    const dialog = openTags()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'ギフト' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する（1件）' }))
+    expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
+    expect(screen.getByTestId('score-change').textContent).toBe('10')
+    fireEvent.click(screen.getByRole('button', { name: '保存済みスコアを外す' }))
+    expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
+    expect(screen.getByTestId('score-change').textContent).toBe('')
+    expect(screen.queryByText('+10 点（新しく足せません）')).toBeNull()
+    expect(screen.getByText(/タグを設定すると、押されたことを受け取るしくみに切り替わります。/)).toBeTruthy()
   })
 })
 
@@ -135,9 +153,26 @@ describe('日時を選ぶ・文字をコピーするボタン（O）', () => {
 
   it('種類の選択肢に日時・コピーが増えている', () => {
     render(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: '押したときの動き' }))
-    const listbox = screen.getByRole('listbox')
-    expect(within(listbox).getByRole('option', { name: /日時を選ぶ/ })).toBeTruthy()
-    expect(within(listbox).getByRole('option', { name: /文字をコピーする/ })).toBeTruthy()
+    const group = screen.getByRole('group', { name: '押したときの動き' })
+    expect(within(group).getByRole('radio', { name: '日時を選ぶ' })).toBeTruthy()
+    expect(within(group).getByRole('radio', { name: '文字をコピーする' })).toBeTruthy()
+  })
+})
+
+describe('送るテンプレートを選ぶ窓', () => {
+  it('見本を並べない窓で開き、テンプレートの候補を選べる', () => {
+    const onUpdate = vi.fn()
+    render(<AreaProperties
+      area={{ id: 'area-a', boundsX: 0, boundsY: 0, boundsWidth: 100, boundsHeight: 100, actionType: 'postback', actionData: {}, intent: 'template', label: '案内', templateId: null } as Area}
+      pages={[]} tags={[]} forms={[]} trackedLinks={[]} taps={null} onUpdate={onUpdate} showManagementDetails={false} accountId={null}
+      templates={[{ id: 'tpl-1', name: '予約前日のご案内', folderId: 'folder-1', messageType: 'text' }, { id: 'tpl-2', name: '発送完了のお知らせ', folderId: null, messageType: 'text' }]}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: /送るテンプレート/ }))
+    const dialog = screen.getByRole('dialog', { name: 'テンプレートを選ぶ' })
+    expect(within(dialog).queryByLabelText('テンプレートの中身')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('radio', { name: '予約前日のご案内' }))
+    expect(dialog.querySelector('[aria-label="選んだ候補の見え方"]')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する' }))
+    expect(onUpdate).toHaveBeenCalledWith({ templateId: 'tpl-1' })
   })
 })

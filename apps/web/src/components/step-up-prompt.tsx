@@ -1,9 +1,12 @@
 'use client'
 
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import React, { useCallback, useState } from 'react'
 import { api, ApiError, type StepUpPurpose } from '@/lib/api'
+export { isStepUpRequired } from '@/lib/api/transport/errors'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
 import StepUpDialog from '@/components/shared/step-up-dialog'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 
 export type StepUpRequest = {
   purpose: StepUpPurpose
@@ -13,9 +16,24 @@ export type StepUpRequest = {
   retry: (token: string) => Promise<void>
 }
 
-/** STEP_UP_REQUIRED で止まったか。401/428 両方でこの code が来る。 */
-export function isStepUpRequired(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'STEP_UP_REQUIRED'
+
+/*
+ * R503: 入力上限（429）は回数制限と待ち時間の案内にする。
+ * サーバーは待ち秒数を data.retryAfterSeconds と Retry-After で返す。
+ * 無ければ本文（429も表示対象）か汎用文へ落とす。内部情報は出さない。
+ */
+export function stepUpFailureMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 429) {
+    const data = error.data as { retryAfterSeconds?: unknown } | null | undefined
+    const seconds = typeof data?.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0
+      ? Math.ceil(data.retryAfterSeconds)
+      : null
+    if (seconds !== null) {
+      const minutes = Math.max(1, Math.ceil(seconds / 60))
+      return `入力回数の上限に達しました。約${minutes}分待ってからやり直してください。正しい内容でも待ち時間中は通りません。`
+    }
+  }
+  return describeApiFailure(error, '読み込み')
 }
 
 type PendingStepUp = { purpose: StepUpPurpose; action: string; resolve: (token: string | null) => void }
@@ -23,11 +41,11 @@ type PendingStepUp = { purpose: StepUpPurpose; action: string; resolve: (token: 
 /**
  * onSave のような「async関数の途中で待つ」画面向けの窓。
  *
- * `gate()` が呼ばれると V-1 ダイアログを開き、本人確認が済むか窓を閉じるまで
+ * `gate` が呼ばれると V-1 ダイアログを開き、本人確認が済むか窓を閉じるまで
  * Promise で待つ。戻り値は発行された grant token（閉じられたら null）。
  * フォームシェルが onSave を呼ぶ形でも、その場で待ってやり直せる。
  */
-export function useStepUpGate(): {
+export function useStepUpGate({ showActionInTitle = false, fullWidthPassword = false }: { showActionInTitle?: boolean; fullWidthPassword?: boolean } = {}): {
   gate: (purpose: StepUpPurpose, action: string) => Promise<string | null>
   prompt: React.ReactNode
   /**
@@ -48,6 +66,8 @@ export function useStepUpGate(): {
   }, [])
   const prompt = pending ? (
     <StepUpPrompt
+      showActionInTitle={showActionInTitle}
+      fullWidthPassword={fullWidthPassword}
       request={{
         purpose: pending.purpose,
         action: pending.action,
@@ -68,13 +88,19 @@ export function useStepUpGate(): {
  */
 export default function StepUpPrompt({
   request,
+  showActionInTitle = false,
+  fullWidthPassword = false,
   onDone,
   onClose,
 }: {
   request: StepUpRequest
+  showActionInTitle?: boolean
+  fullWidthPassword?: boolean
   onDone: () => void
   onClose: () => void
 }) {
+  const saveErrors = useSaveFormErrors()
+
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const method = readSessionSnapshot()?.stepUpMethod ?? 'totp'
@@ -89,20 +115,25 @@ export default function StepUpPrompt({
       await request.retry(res.data.token)
       onDone()
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '確認できませんでした。もう一度お試しください。')
+      const fieldFailure = saveErrors.capture(caught)
+
+      { if (!fieldFailure) setError(stepUpFailureMessage(caught)) }
     } finally {
       setBusy(false)
     }
   }
   return (
-    <StepUpDialog
+    <SaveErrorScope errors={saveErrors}><StepUpDialog
       open
       action={request.action}
-      method={method === 'password' ? 'password' : 'totp'}
+      showActionInTitle={showActionInTitle}
+      fullWidthPassword={fullWidthPassword}
+      presentation={request.purpose === 'auth.mfa.policy' ? 'mfa-off' : undefined}
+      method={method}
       busy={busy}
-      error={method === 'none' ? 'この操作には二段階認証またはパスワードの設定が必要です。設定画面で登録してください。' : error}
+      error={method === 'none' ? undefined : error}
       onSubmit={(value) => void submit(value)}
       onCancel={onClose}
-    />
+    /></SaveErrorScope>
   )
 }

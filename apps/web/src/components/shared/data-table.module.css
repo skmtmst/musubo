@@ -1,3 +1,4 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 /* ---------------------------------------------------------------------
  * 一覧表の外枠と行。Pencil V5 の `RwC76`「共通 標準一覧表」。★V5 で60回。
@@ -21,62 +22,59 @@
    * 横スクロールで届ける（PC幅では収まるので見た目は変わらない）。
    * 角丸の切り抜きは overflow-x:auto でも保たれる。 */
   overflow-x: auto; /* clip: true → 390pxでは送って見せる */
-  overflow-y: hidden;
-  border: 1px solid var(--color-hairline); /* stroke: $hairline */
-  border-radius: var(--radius-card); /* cornerRadius: $radius-md */
+  overflow-y: hidden; /* stroke: $hairline */ /* cornerRadius: $radius-md */;
+  box-shadow: var(--card-shadow);
 }
 
-.row {
-  height: 58px; /* 行 height: 58 */
+.row { /* 行 height: 58 */
 }
 
-/* ★V7のゆったりした行（高さ64px）。付けないときは58pxのまま。 */
-.rowComfortable {
-  height: 64px;
-}
+/* ★管理画面のゆったりした行（高さ64px）。付けないときは58pxのまま。 */
 
-/* ★V7：選んでいる行は薄い緑の地。色だけでなく aria-selected でも伝える。 */
-.rowSelected {
-  background: var(--color-accent-soft);
-}
+/* ★管理画面：選んでいる行は薄い緑の地。色だけでなく aria-selected でも伝える。 */
 
-/* ★V7：押せる行・選べる行だけ、指を乗せたときに一段沈んだ地を敷く。 */
+/* ★管理画面：押せる行・選べる行だけ、指を乗せたときに一段沈んだ地を敷く。 */
 .rowInteractive:hover {
   background: var(--color-canvas-sunken);
 }
 
+/*
+ * ★V8 仕上げ（M10）：行に乗せたときの薄い背景の変化は 120ms。
+ * 互換経路は今までどおり即時に変わる。
+ */
+:root .rowInteractive {
+  transition: background-color var(--motion-fast) var(--motion-ease-out);
+}
+
+/* 押して開ける行は、行のどこでも押せると分かるよう指の形にする（§6.11 の 4）。 */
+html:root .row[data-row-open] { cursor: pointer; }
+html:root .row[data-row-open]:not(.rowInteractive):hover:not([aria-selected='true']) { background: var(--polish-table-hover); }
+
 .rowInteractive.rowSelected:hover {
-  background: var(--color-accent-soft);
+  background: var(--polish-selection-bg);
 }
 
-.row + .row .bodyCell {
-  border-top: 1px solid var(--color-hairline); /* strokeWidth: {top: 1} */
+.row + .row .bodyCell { /* strokeWidth: {top: 1} */
 }
 
-.bodyCell {
-  padding: 0 12px; /* padding: [0, 12] */
-  color: var(--color-ink); /* fill: $ink */
-  font-size: var(--text-body); /* fontSize: $size-body */
+.bodyCell { /* padding: [0, 12] */
+  color: var(--color-ink); /* fill: $ink */ /* fontSize: $size-body */
   vertical-align: middle; /* justifyContent: center */
 }
 
 /* 名前のセル。名前・副題・注記の3段。副題と注記は無くてよい。 */
-.name {
-  font-weight: 700; /* fontWeight: 700 */
+.name { /* fontWeight: 600 */
 }
 
-.sub {
-  margin-top: 2px; /* gap: 2 */
-  color: var(--color-ink-faint); /* fill: $ink-faint */
-  font-size: var(--text-label); /* fontSize: $size-label */
-  font-weight: 400;
+.sub { /* gap: 2 */ /* fill: $ink-faint */ /* fontSize: $size-label */
+  font-weight: var(--font-weight-ui);
 }
 
 .memo {
   margin-top: 2px;
   color: var(--color-ink-faint);
   font-size: var(--text-micro); /* fontSize: $size-micro */
-  font-weight: 400;
+  font-weight: var(--font-weight-ui);
 }
 
 /* 並び替えハンドルの列。行の先頭に置く。幅40px・中央。 */
@@ -94,4 +92,639 @@
   white-space: nowrap;
   text-align: right; /* 中身を右端にそろえ、右の余白を左（12px）と同じにする。 */
 }
+
+/*
+ * ★V8「表の行」（JpOg0）：行は高さ52前後・左右20・下に divider の
+ * 細い線だけ。名前は 13px/500、補足は 12px ink-faint。外側のカード枠は
+ * やめ、白い板の中に直接置く（箱の中に箱を作らない）。
+ */
+:root .frame {
+  border: 0;
+  border-radius: var(--radius-flat);
+  --color-divider: var(--color-hairline);
+}
+
+/*
+ * ★V8「表の行」（ 計測の訂正：2行の行は 62px）。
+ * 行の高さは上下の余白12＋中身で決まる（下の bodyCell を見る）。
+ * tr の高さは最小値。60/86 の切り替えは測り違いだったので使わない。
+ */
+:root .row {
+  height: 52px;
+}
+
+:root .rowComfortable {
+  height: 56px;
+}
+
+/* 店と同じひな形の板 ・ に渡す密度。既定の行は変えない。 */
+:root .rowTemplate { height: 61px; }
+:root .rowTemplate .bodyCell { padding-block: 10px; }
+
+:root .row + .row .bodyCell {
+  border-top: 1px solid var(--color-divider);
+}
+
+:root .bodyCell {
+  padding: var(--tpl-row-pad-block) var(--tpl-row-pad-side);
+}
+
+:root .name {
+  font-size: var(--text-label);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+:root .sub {
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: 1.35;
+}
+
+:root .memo {
+  line-height: 1.35;
+}
+
+/*
+ * ★V8 仕上げ3回目（M10）④：消える行は 150ms で薄くなる
+ * （--motion-exit。閉じる・消える系の速さ）。外す合図は画面側が
+ * `leaving` で渡す。動きを減らす設定では globals の規定で一瞬になる。
+ */
+:root .row[data-leaving='true'] {
+  opacity: 0;
+  transition: opacity var(--motion-exit) var(--motion-ease-out);
+}
+
+
+:root .bodyCell {
+  /*
+   * 行の下の線は行の内側に描く（絵：線を含めて1行 62）。border だと1行ごとに 1px 増えて
+   * 下へ行くほどずれ、しかも読み込み順で Tailwind の border:0 に負けて線ごと消える画面があった。
+   */
+  border-bottom: 0; box-shadow: var(--shadow-row-line); font-size: 13px; line-height: 20px;
+}
+:root .row + .row .bodyCell { border-top: 0; }
+:root .name { line-height: 18px; }
+:root .statusCell { padding-block: 0; }
+.statusStack { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-slot-gap); width: max-content; max-width: 100%; }
+.statusPrimary { display: inline-flex; align-items: center; gap: var(--tpl-slot-gap); white-space: nowrap; }
+:root .sub { margin-top: var(--tpl-sub-gap); line-height: 16px; }
+:root .memo { line-height: 16px; }
+:root .row[data-table-layout='columns'] {
+  display: flex; align-items: center; gap: 16px; height: auto;
+  padding: 8px 20px; border-bottom: 1px solid var(--color-divider);
+}
+:root .row[data-table-layout='columns'] .bodyCell {
+  display: block; padding: 0; border: 0; flex-shrink: 0; color: var(--color-ink);
+}
+
+:root .row { background: var(--color-canvas); }
+:root .rowSelected { background: var(--polish-selection-bg); }
+:root .rowInteractive:hover:not(.rowSelected) { background: var(--color-table-head); }
+}
+/* ★V8 一覧の行の「名前＋下の説明」（ 行：名前 13/600 高さ19 → 間3 → 説明 11 高さ16、行 62）。説明の中の印で行を押し上げない（司令塔 2026-10-05） */
+:root .name { font-size: var(--tpl-row-name-size); font-weight: 600; line-height: var(--tpl-row-name-lh); }
+:root .sub { display: flex; align-items: center; gap: 6px; margin-top: var(--tpl-row-sub-gap); font-size: var(--tpl-row-sub-size); line-height: var(--tpl-row-sub-lh); min-height: 0; }
+:root .sub svg { flex: none; width: 16px; height: 16px; }
+:root .sub > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+:root .sub svg { display: inline-block; }
+/* ★V8 表の横の余白（Pencil の行：左右24・欄の間16）。各セルの左右24（欄の間48）を、欄の間16＝左右8・端だけ24 にする（司令塔 2026-10-06） */
+:root .bodyCell { padding-inline: var(--tpl-cell-gap-half); }
+:root .bodyCell:first-child { padding-left: var(--tpl-row-pad-side); }
+:root .bodyCell:last-child { padding-right: var(--tpl-row-pad-side); }
+
+/* 連携画面の行の密度。画面からセルの見た目を上書きさせない。 */
+:root .frame[data-density='reviews'] {
+  border-radius: var(--tpl-rt-card-radius); outline: 1px solid var(--card-edge); outline-offset: -1px; box-shadow: var(--card-shadow); }
+:root .frame[data-density='reviews'] table { display: block; }
+:root .frame[data-density='reviews'] :is(thead, tbody) { display: block; }
+:root .frame[data-density='reviews'] tr {
+  display: flex; align-items: center; gap: var(--tpl-rt-col-gap); min-width: 0; height: auto; border: 0;
+}
+:root .frame[data-density='reviews'] thead tr { padding: var(--tpl-rt-thead-pad); background: var(--color-table-head); }
+:root .frame[data-density='reviews'] tbody tr { padding: var(--tpl-rt-review-row-pad); box-shadow: var(--tpl-rt-line-top); }
+:root .frame[data-density='reviews'] :is(th, td) {
+  display: flex; flex-direction: column; gap: var(--tpl-rt-cell-gap); min-width: 0; height: auto; padding: 0; border: 0; box-shadow: none;
+  color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: normal; white-space: nowrap;
+}
+:root .frame[data-density='reviews'] th { font-size: var(--text-micro); font-weight: var(--polish-weight-label); }
+/* 中身の列と状態行を残りの幅いっぱいに広げる。 */
+:root .frame[data-density='reviews'][data-column-sizing='content'] :is(th, td)[data-cell-grow],
+:root .frame[data-density='reviews'][data-column-sizing='content'] td[colspan] { flex: 1 1 0; }
+
+:root .frame[data-density='media'] th {
+  height: auto; padding: var(--tpl-e49-head-pad); color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--polish-weight-label); line-height: var(--tpl-e49-lh-18);
+}
+:root .frame[data-density='media'] td { height: var(--tpl-e49-row-h); padding: var(--tpl-e49-row-pad); }
+:root .frame[data-density='media'] :is(th, td):first-child { padding-left: var(--tpl-e49-edge); }
+:root .frame[data-density='media'] :is(th, td):last-child { padding-right: var(--tpl-e49-edge); }
+:root .frame[data-density='sample'] { overflow: hidden; border: 1px solid var(--card-edge); border-radius: var(--tpl-e1-radius-l); box-shadow: var(--card-shadow); }
+:root .frame[data-density='sample'] thead tr { border-top: 0; }
+:root .frame[data-density='sample'] :is(th, td) { height: auto; padding: 0; border: 0; box-shadow: none; }
+:root .frame[data-density='sample'] tbody tr { border-bottom: 0; box-shadow: var(--shadow-row-line); }
+:root .frame[data-density='sample'] tbody tr:last-child { box-shadow: none; }
+:root .frame[data-density='sample'] th { text-align: left; }
+
+:root .frame[data-density='sample'] tr :is(th, td):is(:first-child, :last-child) { padding-inline: 0; }
+
+:root .frame[data-density='reviews'] tr :is(th, td):is(:first-child, :last-child) { padding-inline: 0; }
+
+/* 飲食店のカード内の表（Y8SjT2・hQQlt）。既定の表は変えない。 */
+:root .frame[data-table-presentation='inventory'],
+:root .frame[data-table-presentation='channels'] {
+  border: 0; border-radius: var(--radius-control);
+  outline: 1px solid var(--color-hairline); outline-offset: -1px;
+}
+:root .frame[data-table-presentation='channels'] { border-radius: var(--radius-card); }
+:root .frame[data-table-presentation='inventory'] thead tr,
+:root .frame[data-table-presentation='channels'] thead tr {
+  height: auto; border: 0; background: var(--color-surface-pearl);
+}
+:root .frame[data-table-presentation='inventory'] .table th {
+  height: auto; padding: var(--tpl-rs-th-pad-block) var(--tpl-rs-inv-col-gap) var(--tpl-rs-th-pad-block) 0;
+  border: 0; color: var(--color-ink-secondary); font-size: var(--text-micro);
+  font-weight: var(--polish-weight-label); line-height: var(--tpl-rs-lh-11);
+}
+:root .frame[data-table-presentation='inventory'] .row { height: var(--tpl-rs-inv-row-h); }
+:root .frame[data-table-presentation='inventory'] .bodyCell {
+  padding: 0 var(--tpl-rs-inv-col-gap) 0 0; border: 0; box-shadow: var(--tpl-rs-line-top);
+  color: var(--color-ink); font-size: var(--text-caption); line-height: var(--tpl-rs-lh-12); white-space: nowrap;
+}
+:root .frame[data-table-presentation='inventory'] .table th:first-child,
+:root .frame[data-table-presentation='inventory'] .bodyCell:first-child { padding-left: var(--tpl-rs-inv-side-pad); }
+:root .frame[data-table-presentation='inventory'] .table th:nth-child(3),
+:root .frame[data-table-presentation='inventory'] .bodyCell:nth-child(3) { padding-right: var(--tpl-rs-inv-col-pad-num); }
+:root .frame[data-table-presentation='inventory'] .table th:last-child,
+:root .frame[data-table-presentation='inventory'] .bodyCell:last-child { padding-right: var(--tpl-rs-inv-col-pad-end); }
+/* 狭い幅で auto 列が縮んでも、補足「？」付き見出し（文字＋間隔＋「？」＋右列間）が列内に収まる幅を保つ。 */
+@container v8-list-table (max-width: 700px) {
+  :root .frame[data-table-presentation='inventory'] .table th:has(svg[data-help-mark]) {
+    width: calc(var(--th-help-chars, 1) * 1em + var(--polish-space-row) + var(--polish-icon-control) + var(--tpl-rs-inv-col-gap) + var(--space-4));
+  }
+}
+:root .frame[data-table-presentation='channels'] thead tr { height: var(--tpl-rs-inv-ch-head-h); }
+:root .frame[data-table-presentation='channels'] .table th {
+  height: auto; padding: 0 var(--tpl-rs-cell-gap) 0 0; border: 0; color: var(--color-ink-secondary);
+  font-size: var(--text-caption); font-weight: var(--polish-weight-label); line-height: var(--tpl-rs-lh-12);
+}
+:root .frame[data-table-presentation='channels'] .row { height: var(--tpl-rs-inv-ch-row-h); }
+:root .frame[data-table-presentation='channels'] .bodyCell {
+  padding: 0 var(--tpl-rs-cell-gap) 0 0; border: 0; box-shadow: var(--tpl-rs-line-top);
+  color: var(--color-ink); font-size: var(--text-caption); line-height: var(--tpl-rs-lh-12); white-space: nowrap;
+}
+:root .frame[data-table-presentation='channels'] .table th:first-child,
+:root .frame[data-table-presentation='channels'] .bodyCell:first-child { padding-left: var(--tpl-rs-cell-side); }
+:root .frame[data-table-presentation='channels'] .table th:last-child,
+:root .frame[data-table-presentation='channels'] .bodyCell:last-child { padding-right: var(--tpl-rs-cell-side); }
+/*  の列の並び。共通の行メニューと同じ高さの行。 */
+:root .frame[data-table-presentation='columns'] th,
+:root .frame[data-table-presentation='columns'] .bodyCell {
+  height: auto; padding: 0; border: 0; box-shadow: none;
+}
+:root .frame[data-table-presentation='columns'] .row {
+  height: auto; min-height: var(--tpl-e1-close-row-h); border-bottom: 0; box-shadow: var(--shadow-row-line);
+}
+@container v8-page (max-width: 1099px) {
+  :root .frame[data-table-presentation='columns'] th[data-cell-collapse='narrow'],
+  :root .frame[data-table-presentation='columns'] .bodyCell[data-cell-collapse='narrow'] { display: none; }
+}
+/* 設定内の詰めた一覧。指定した表だけに効く（通常の一覧は変えない）。 */
+:root .frame[data-table-density] {
+  overflow: hidden;
+  border-radius: var(--tpl-sb-card-radius);
+  outline: 1px solid var(--card-edge);
+  --table-pad: var(--tpl-st2-id-row-pad);
+  box-shadow: var(--card-shadow);
+}
+:root .frame[data-table-density='records'] { --table-pad: var(--tpl-sb-ec-row-pad); }
+:root .frame[data-table-density] .table,
+:root .frame[data-table-density] :is(thead, tbody) { display: block; }
+:root .frame[data-table-density] tr {
+  display: grid;
+  grid-template-columns: var(--table-content-columns, var(--table-columns));
+  align-items: center;
+  column-gap: var(--table-grid-gap,var(--tpl-sb-ec-gap));
+  height: auto;
+  padding: var(--table-pad);
+  box-shadow: var(--tpl-sb-line-top);
+}
+:root .frame[data-table-density] thead tr {
+  padding: var(--tpl-st2-id-row-pad);
+  border: 0;
+  box-shadow: none;
+  background: var(--color-surface-pearl);
+}
+:root .frame[data-table-density='records'] thead tr { padding: var(--tpl-sb-ec-head-pad); }
+:root .frame[data-table-density] .table :is(th, td) {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  font-size: var(--text-caption);
+  line-height: var(--tpl-sb-ec-lh);
+}
+:root .frame[data-table-density] .table th {
+  color: var(--color-ink-secondary);
+  font-size: var(--tpl-sb-row-sub);
+  font-weight: var(--polish-weight-label);
+  line-height: var(--tpl-sb-row-sub-lh);
+}
+
+:root .frame[data-table-density] .table :is(th, td)[data-align='right'] { padding-right: var(--tpl-rest3-ec-row-gap); }
+
+:root .frame[data-table-density] .table td[colspan] { grid-column: 1 / -1; }
+/* 指定した列型一覧だけ。行の線・セルの余白を画面CSSで上書きしない。 */
+:root .frame[data-column-layout] .table,
+:root .frame[data-column-layout] .table tbody {
+  display: flex; flex-direction: column; gap: var(--table-row-gap);
+}
+:root .frame[data-column-layout] .table :is(thead, tbody) { width: 100%; }
+:root .frame[data-column-layout] .table tr[data-table-layout='columns'] {
+  gap: var(--table-column-gap); padding: var(--table-column-padding); border: 0;
+}
+:root .frame[data-column-layout] .table thead tr[data-table-layout='columns'] {
+  height: var(--table-head-height); padding: var(--table-head-padding); border-radius: var(--table-head-radius);
+}
+:root .frame[data-column-layout] .table tbody tr[data-table-layout='columns'] { height: var(--table-row-height); box-shadow: var(--shadow-row-line); }
+:root .frame[data-column-layout] .table tr[data-table-layout='columns'] > :is(th, td) {
+  height: auto; padding: 0; border: 0; box-shadow: none; line-height: normal; flex-shrink: 1; min-width: 0;
+}
+:root .frame[data-column-layout] .table th { font-size: var(--table-head-text-size); }
+:root .frame[data-column-layout] .table td { font-size: var(--table-body-text-size); }
+:root .frame[data-column-layout] .table tr[data-table-layout='columns'] > [data-cell-grow] {
+  flex: 1 1 0; min-width: 0; padding-inline-end: var(--table-name-inset);
+}
+:root .frame[data-column-layout] .table tr[data-table-layout='columns'] > [data-cell-align='right'] {
+  padding-right: var(--table-number-inset); text-align: right;
+}
+
+/* 指定された列組みだけに適用。通常の一覧表の寸法は変えない。 */
+:root .frame[data-grid-table] {
+  container-type: inline-size;
+  container-name: shared-grid-table;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-card);
+  outline: 1px solid var(--card-edge);
+  outline-offset: -1px;
+  box-shadow: var(--card-shadow);
+}
+:root .frame[data-grid-table] .table { display: block; }
+:root .frame[data-grid-table] .table :is(thead, tbody) { display: block; }
+:root .frame[data-grid-table] .table tr {
+  display: grid;
+  grid-template-columns: var(--table-columns);
+  align-items: center;
+  column-gap: var(--table-grid-gap,var(--tpl-sb-ec-gap));
+  height: auto;
+  border: 0;
+  padding: var(--table-row-padding);
+  box-shadow: var(--tpl-sb-line-top);
+  font-size: var(--tpl-sb-tbl-head);
+  line-height: var(--tpl-sb-ec-lh);
+}
+:root .frame[data-grid-table] .table tbody tr {min-height:var(--table-grid-row-height,0px);}
+:root .frame[data-grid-table] .table tbody tr { font-size: var(--table-body-text-size); }
+:root .frame[data-grid-table] .table thead tr {
+  font-size: var(--table-head-text-size);
+  padding: var(--table-head-padding);
+  background: var(--color-surface-pearl);
+  box-shadow: none;
+}
+html:root .frame[data-grid-table] .table.table > :is(thead, tbody) > tr > :is(th, td):nth-child(n) {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  color: var(--color-ink);
+  font-size: inherit;
+  line-height: inherit;
+}
+html:root .frame[data-grid-table] .table.table > thead > tr > th:nth-child(n) { color: var(--color-ink-secondary); }
+:root .frame[data-grid-table] .table th {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--polish-weight-label);
+}
+
+/* 狭い板では同じ列を保ちながら、指定された比率で収める。 */
+@container shared-grid-table (max-width: 800px) {
+  :root .frame[data-grid-table] .table tr {
+    grid-template-columns: var(--table-compact-columns);
+  }
+}
+/* カード内の表。既定の一覧には効かせず、部品側で余白と線を持つ。 */
+:root .frame[data-table-presentation='account-list'],
+:root .frame[data-table-presentation='account-handover'] {
+  overflow: hidden; border-radius: var(--radius-card); box-shadow: var(--tpl-sa-ring);
+}
+:root .table.table:is([data-table-presentation='account-list'], [data-table-presentation='account-handover']) { display: block; }
+:root .table.table:is([data-table-presentation='account-list'], [data-table-presentation='account-handover']) :is(thead, tbody) { display: block; }
+:root .table.table:is([data-table-presentation='account-list'], [data-table-presentation='account-handover']) tr {
+  display: flex; align-items: center; gap: var(--tpl-sa-acc-gap); height: auto; min-width: 0;
+}
+:root .table[data-table-presentation='account-list'] thead tr { padding: var(--tpl-sa-acc-head-pad); }
+:root .table[data-table-presentation='account-list'] tbody tr { padding: var(--tpl-sa-acc-row-pad); }
+:root .table[data-table-presentation='account-handover'] thead tr { padding: var(--tpl-acd-ho-head-pad); }
+:root .table[data-table-presentation='account-handover'] tbody tr { padding: var(--tpl-acd-ho-row-pad); }
+:root .table.table:is([data-table-presentation='account-list'], [data-table-presentation='account-handover']) th {
+  display: block; height: auto; padding: 0; font-size: var(--text-micro); font-weight: var(--polish-weight-label); line-height: var(--tpl-sa-label-lh);
+}
+:root .table.table:is([data-table-presentation='account-list'], [data-table-presentation='account-handover']) td {
+  display: block; padding: 0; box-shadow: none; font-size: var(--text-caption); line-height: var(--tpl-sa-member-name-lh); min-width: 0;
+}
+:root .table.table:is([data-table-presentation='account-list'], [data-table-presentation='account-handover']) tbody tr { box-shadow: var(--tpl-sa-line-top); }
+
+/* 版の履歴（窓の中の表）。欄の間12（左右6ずつ）・端14、本文 13/17・見出し 12/16。上下は行の高さで決める。 */
+html:root .table.table[data-table-presentation='version-history'] > :is(thead, tbody) > tr > :is(th, td):nth-child(n) {
+  height: auto;
+  padding: var(--tpl-nm-hist-cell-pad);
+  padding-block: 0;
+  font-size: var(--tpl-nm-row-size);
+  line-height: var(--tpl-nm-row-lh);
+  vertical-align: middle;
+}
+html:root .table.table[data-table-presentation='version-history'] > :is(thead, tbody) > tr > th:nth-child(n) {
+  height: var(--tpl-nm-hist-head-h);
+  padding-block: 0;
+  font-size: var(--tpl-nm-small-size);
+  line-height: var(--tpl-nm-small-lh);
+  font-weight: var(--font-weight-ui);
+}
+html:root .table.table[data-table-presentation='version-history'] > :is(thead, tbody) > tr > :is(th, td):first-child:nth-child(n) { padding-left: var(--tpl-nm-hist-edge); }
+html:root .table.table[data-table-presentation='version-history'] > :is(thead, tbody) > tr > :is(th, td):last-child:nth-child(n) { padding-right: var(--tpl-nm-hist-edge); text-align: right; white-space: nowrap; }
+html:root .table.table[data-table-presentation='version-history'] > :is(thead, tbody) > tr > td:first-child:nth-child(n) { font-weight: 600; }
+:root .table[data-table-presentation='account-list'] tbody tr:hover { background: var(--color-canvas-sunken); }
+:root .table[data-table-presentation='connection-check'] { border-collapse: collapse; }
+:root .table[data-table-presentation='connection-check'] tr { height: var(--tpl-htn-result-row-h); box-shadow: var(--tpl-htn-line-bottom); }
+:root .table[data-table-presentation='connection-check'] td {
+  padding: 0; box-shadow: none; font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-17); color: var(--color-ink-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+:root .table[data-table-presentation='connection-check'] td:first-child { width: var(--tpl-htn-result-label-w); color: var(--color-ink); font-weight: var(--polish-weight-label); }
+:root .table[data-table-presentation='connection-check'] td:last-child { width: var(--tpl-htn-result-badge-w); text-align: right; }
+
+:root .table.table[data-table-presentation='account-list'] :is(th, td):nth-child(4) { padding-right: var(--tpl-sa-acc-friends-pad); }
+
+/* ・仕上げ3。列幅・権限・並べ替えは従来の口を保つ。 */
+:root .frame .row { height: var(--polish-table-row); min-height: var(--polish-table-row); }
+:root .frame .row .bodyCell { padding-block: 0; font-size: var(--polish-text-body); }
+:root .frame .row:hover:not(.rowSelected) { background: var(--polish-table-hover); }
+:root .frame .row { transition: background-color var(--motion-fast) var(--motion-ease-out); }
+:root .frame :is(th, td)[data-align='right'] { text-align: right; font-family: var(--font-sans); font-variant-numeric: var(--font-numeric); }
+:root .frame :is(th, td)[data-align='right'] + :is(th, td) { padding-inline-start: var(--polish-table-number-gap); }
+:root .frame thead tr { height: var(--polish-table-head); min-height: var(--polish-table-head); background: var(--polish-table-head-bg); }
+:root .frame thead th { height: var(--polish-table-head); padding-block: 0; color: var(--color-ink-secondary); font-size: var(--polish-text-support); font-weight: var(--polish-weight-label); }
+:root .frame[data-column-layout] .row { padding-block: 0; }
+:root .frame[data-column-layout] .row .bodyCell { padding-block: 0; }
+/* Native tables use the same optional-column contract as column layouts. */
+@container v8-page (max-width: 1099px) {
+  :root .frame:not([data-table-presentation='columns']) .table [data-cell-collapse='narrow'] {
+    display: none;
+  }
+}
+
+
+/* ：一覧の型の中は表の持ち主が寸法を決める。状態行・窓内は除く。 */
+:root :global([data-page-template='list'] [data-template-region='content']) .frame:not([data-table-presentation]):not([data-column-layout]):not([data-grid-table]) .row:not(:has([colspan])) {
+  height: var(--list-content-row-h, var(--tpl-list-row-h)); min-height: var(--list-content-row-h, var(--tpl-list-row-h));
+}
+:root :global([data-list-skeleton]) .table.table > thead > tr {
+  height: var(--tpl-list-head-h);
+}
+:root :global([data-list-skeleton]) .table.table > thead > tr > th {
+  height: var(--tpl-list-head-h); padding-block: 0;
+  padding-inline: calc(var(--tpl-list-cell-side) / 2);
+}
+:root :global([data-list-skeleton]) .table.table > tbody > tr:not(:has([colspan])) {
+  height: var(--list-content-row-h, var(--tpl-list-row-h));
+}
+:root :global([data-list-skeleton]) .table.table > tbody > tr:not(:has([colspan])) > td {
+  height: var(--list-content-row-h, var(--tpl-list-row-h)); padding-block: 0;
+  padding-inline: calc(var(--tpl-list-cell-side) / 2);
+}
+
+/* 固定した絵の列間16は隣り合うセルの8＋8。表の両端だけ24を持つ。 */
+:root :global([data-list-skeleton]) .table.table > :is(thead, tbody) > tr:not([data-table-layout='columns']) > :is(th, td):first-child {
+  padding-inline-start: var(--tpl-list-inset);
+}
+:root :global([data-list-skeleton]) .table.table > :is(thead, tbody) > tr:not([data-table-layout='columns']) > :is(th, td):last-child {
+  padding-inline-end: var(--tpl-list-inset);
+}
+
+/* 選択＋並び替えの列は、端24・選択16・列間の半分8を確保する。
+   古い40pxのcol指定で名前の開始位置を8px左へ詰めない。 */
+:root :global([data-list-skeleton]) .table:has(> tbody > tr > td:first-child input[type='checkbox']):has([data-reorder-handle], [data-reorder-disabled]) > colgroup > col:first-child {
+  width: calc(var(--tpl-list-inset) + var(--polish-icon-control) + var(--tpl-cell-gap-half));
+}
+
+/* 列型も同じ行高。縦の余白は行が持ち、セルの高さを二重に足さない。 */
+:root :global([data-list-skeleton]) .table.table > :is(thead, tbody) > tr[data-table-layout='columns'] { padding-block: 0; box-sizing: border-box; }
+:root :global([data-list-skeleton]) .table.table > :is(thead, tbody) > tr[data-table-layout='columns'] > :is(th, td) { height: auto; padding-inline: 0; }
+:root :global([data-list-skeleton]) .table.table > thead > tr { min-height: var(--tpl-list-head-h); }
+:root :global([data-list-skeleton]) .table.table > tbody > tr:not(:has([colspan])) { min-height: var(--list-content-row-h, var(--tpl-list-row-h)); }
+
+/* 列型の見出しは指定の口を保つ。一覧はの中身52/60、一般表は指定の口。 */
+:root :global([data-list-skeleton]) .frame[data-column-layout] .table > thead > tr[data-table-layout='columns'] { height: var(--table-head-height, var(--tpl-list-head-h)); min-height: var(--table-head-height, var(--tpl-list-head-h)); }
+:root :global([data-list-skeleton]) .frame[data-column-layout] .table > tbody > tr[data-table-layout='columns']:not(:has([colspan])) { height: var(--list-content-row-h, var(--tpl-list-row-h)); min-height: var(--list-content-row-h, var(--tpl-list-row-h)); }
+.row[data-highlighted] {
+  background: var(--polish-selection-bg);
+}
+
+/* ：列の余白・行の高さは表の部品が持つ。 */
+:root .frame[data-table-presentation='event-list'] .table thead th:first-child,
+:root .frame[data-table-presentation='event-list'] .bodyCell:first-child {
+  padding-left: var(--tpl-ev-ls-first-pad);
+}
+:root .frame[data-table-presentation='event-list'] .table thead th:nth-child(5),
+:root .frame[data-table-presentation='event-list'] .bodyCell:nth-child(5) {
+  padding-left: var(--tpl-ev-ls-state-pad);
+}
+:root .frame[data-table-presentation='event-list'] .bodyCell {
+  height: var(--tpl-ev-ls-row-h);
+  padding-block: 0;
+}
+
+/* ：一覧は平ら。見出しと線は全幅、中身だけ左右24。 */
+html:root .frame:not([data-table-presentation='calendar']) {
+  border: 0; border-radius: var(--radius-flat); outline-color: transparent; box-shadow: none;
+}
+html:root .frame:not([data-table-presentation='calendar']) { overflow-x: clip; }
+html:root .frame[data-table-presentation='account-list'] { position: relative; overflow-x: auto; }
+html:root .table.table[data-table-presentation='account-list'] :is(th, td):first-child { min-width: var(--tpl-list-name-min); }
+html:root .frame .row[data-table-layout='columns'] { padding-inline: var(--tpl-list-inset); }
+/* 選択列のあるreviewsも、見出しと行の左右を同じ余白にそろえる。 */
+html:root .frame[data-density='reviews'] thead tr[data-table-layout='columns']:has(input[type='checkbox']) { padding-inline: var(--tpl-list-inset); }
+html:root .name { color: var(--color-ink); font-weight: 700; white-space: nowrap; }
+html:root .frame [data-list-name-cell] { min-width: var(--tpl-list-name-min); }
+html:root .actionCell > :is(button, a):not([data-row-menu]) { min-width: var(--row-action-width, max-content); }
+
+/* 表に実際に残る幅で、補助列を畳む。名前と操作を潰して収めない。 */
+/* inline-size のコンテナは子の幅で広がらない。窓の flex-start 内でも幅を保つ。 */
+html:root .frame:not([data-table-presentation='calendar']) { width: 100%; min-width: 0; container-type: inline-size; container-name: v8-list-table; }
+@container v8-list-table (max-width: 1100px) { html:root .frame[data-shared-part='list-table']:not([data-collapse-scope='page']) .table > :is(thead, tbody) > tr > :is(th, td)[data-cell-collapse='narrow'] { display: none; } }
+html:root .actionCell { flex: none; min-width: max-content; }
+/* 行末の操作は文字のボタンと「…」（字なし）を同じ高さの真ん中にそろえる。既定の baseline だと「…」が約5px 上に浮く。 */
+html:root .actionCell > * { vertical-align: middle; }
+html:root .actionCell :is(button, a):not([data-row-menu]) { min-width: var(--row-action-width, max-content); }
+
+/* 既存の細いGridTableの判定も同じ器を使う。名前を置き換えない。 */
+html:root .frame[data-grid-table] { container-name: v8-list-table shared-grid-table; }
+
+/* 固定V8：名前の横に置く札を同じ1行にそろえる。 */
+html:root [data-list-name-cell] .name { display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
+
+/* : one rendered line is 52; two or three are 60. The table sets the count. */
+html:root .table.table > tbody > tr[data-list-content-lines] {
+  --list-content-row-h: var(--tpl-list-row-h);
+  height: var(--list-content-row-h); min-height: var(--list-content-row-h);
+}
+html:root .table.table > tbody > tr[data-list-content-lines]:is([data-list-content-lines='2'], [data-list-content-lines='3']) {
+  --list-content-row-h: var(--tpl-list-row-multi-h);
+}
+
+/* Card-contained general tables keep their own 56px density inside a list page. */
+html:root .frame[data-list-density-scope='general'] .table.table > tbody > tr:not(:has([colspan])),
+html:root .frame[data-list-density-scope='general'] .table.table > tbody > tr:not(:has([colspan])) > td {
+  height: var(--polish-table-row); min-height: var(--polish-table-row);
+}
+
+/* Content-sized list columns keep their existing padding and truncation budget. */
+html:root .frame:is([data-column-sizing='content'], [data-column-sizing='controls']) .table.table tr > :is(th, td)[data-content-name-column] {
+  width: auto; min-width: 0;
+}
+html:root .frame:is([data-column-sizing='content'], [data-column-sizing='controls']) .table.table tr > :is(th, td)[data-content-support-column] {
+  width: var(--list-content-column-width);
+}
+html:root .frame:is([data-column-sizing='content'], [data-column-sizing='controls']) .table.table tr[data-table-layout='columns'] > :is(th, td)[data-content-name-column] {
+  flex: 1 1 0;
+}
+html:root .frame:is([data-column-sizing='content'], [data-column-sizing='controls']) .table.table tr[data-table-layout='columns'] > :is(th, td)[data-content-support-column] {
+  flex: 0 0 var(--list-content-column-width); min-width: 0;
+}
+
+/* 中身で測る設定表でも、全行が同じ列幅を使う。外部リンクの印も幅に含める。 */
+:root .frame[data-grid-table]:is([data-column-sizing='content'], [data-column-sizing='controls']) .table tr { grid-template-columns: var(--table-content-columns, var(--table-columns)); }
+
+/* すべての共通表で文字階層と数字の桁をそろえる。 */
+:root .table tbody { font-size: var(--polish-text-body); font-weight: var(--polish-weight-body); font-variant-numeric: var(--font-numeric); }
+html:root .frame .table tbody td { font-size: var(--polish-text-body); }
+:root .table thead tr { background: var(--color-canvas); border-top: 0; }
+html:root .name { font-weight: var(--polish-value-weight); }
+
+:root .frame .row:hover { background: var(--polish-table-hover); box-shadow: var(--shadow-row-line), var(--polish-band-shadow); }
+
+.nameDescription { display: block; color: var(--color-ink-secondary); font-size: var(--text-caption); }
+
+/* 見出しの実幅を下回る時だけ段を増やし、列の値と操作を0幅へ押し潰さない。 */
+html:root .frame[data-column-layout][data-content-stacked] .table tr[data-table-layout='columns'] {
+  display: flex; flex-wrap: wrap; height: auto; min-height: var(--table-row-height); gap: var(--table-column-gap); padding-block: var(--polish-space-row);
+}
+html:root .frame[data-column-layout][data-content-stacked] .table tr[data-table-layout='columns'] > [data-content-name-column] { flex: 1 0 100%; }
+html:root .frame[data-column-layout][data-content-stacked] .table tr[data-table-layout='columns'] > [data-content-support-column] { flex: 0 0 var(--list-content-column-width); }
+
+/* 長い内容を省けない一覧のみ、狭い画面では表の中を横に送る。 */
+@media (max-width: 640px) {
+  html:root .frame[data-mobile-scroll] { overflow-x: auto; }
+  html:root .frame[data-mobile-scroll] .table { min-width: var(--table-mobile-min-width); }
+}
+
+/* 一覧の表は白い板に直接置く。詳細内の表のまとまりは保つ。 */
+:root :global([data-list-skeleton]) .frame,
+:root :global([data-list-table-section]) .frame { box-shadow: none; }
+
+html:root .frame .bodyCell[data-cell-interactive] {
+  cursor: pointer;
+}
+
+html:root .frame .table > tbody > .row > th[scope='row'] {
+  height: var(--polish-table-row);
+  padding: 0 var(--tpl-cell-gap-half);
+  border-bottom: 0;
+  box-shadow: var(--shadow-row-line);
+  color: var(--color-ink);
+  font-size: var(--polish-text-body);
+  font-weight: var(--polish-value-weight);
+  line-height: var(--tpl-row-name-lh);
+  text-align: left;
+  vertical-align: middle;
+}
+
+html:root .frame .table > tbody > .row > th[scope='row']:first-child {
+  padding-inline-start: var(--tpl-row-pad-side);
+}
+
+/* 中身の幅＋上限で収める表。全幅へ引き伸ばさず、全列を比べる表だけ枠内を横に送る。 */
+html:root .frame[data-content-width]:not([data-table-presentation='calendar']) {
+  container-type: normal;
+  width: fit-content;
+  max-width: min(100%, var(--table-max-width, 100%));
+  border: 0;
+  border-radius: var(--radius-flat);
+  background: var(--color-canvas);
+}
+
+html:root .frame[data-content-width][data-scroll-x]:not([data-table-presentation='calendar']) {
+  overflow-x: auto;
+}
+
+html:root .frame[data-content-width] .table {
+  width: max-content;
+  max-width: 100%;
+  table-layout: auto;
+}
+
+html:root .frame[data-content-width][data-scroll-x] .table {
+  max-width: none;
+}
+
+html:root .frame[data-content-width] .table > thead > tr {
+  background: var(--color-surface-pearl);
+}
+
+html:root .frame[data-content-width] .table > :is(thead, tbody) > tr > :is(th, td):first-child {
+  padding-inline-start: var(--polish-space-card);
+  min-width: var(--table-lead-min-width, 0px);
+  max-width: var(--table-lead-max-width, none);
+}
+
+html:root .frame[data-content-width] .table > :is(thead, tbody) > tr > :is(th, td):last-child {
+  padding-inline-end: var(--polish-space-card);
+}
+
+html:root :global([data-design-part='card']) .frame[data-content-width] .table.table > :is(thead, tbody) > tr > :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+html:root :global([data-design-part='card']) .frame[data-content-width] .table.table > :is(thead, tbody) > tr > :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+html:root .frame[data-content-width][data-compare-columns] .table > :is(thead, tbody) > tr > :is(th, td):not(:first-child) {
+  width: var(--table-compare-column-width);
+  min-width: var(--table-compare-column-width);
+  max-width: var(--table-compare-column-width);
+}
+
+html:root .frame[data-content-width] .table > tbody > .row:last-child > :is(th, td) {
+  box-shadow: none;
+}
+
+/*
+ * スマホ幅（640以下）の一覧の表（Pen 1216-mobile-list-table）。
+ * 列は中身の幅で並べ、入りきらない列は表の中で横に送る（ページは横に動かさない）。
+ * 名前の列を0幅に潰さず、操作の「…」の列は右端に固定して、横に送っても押せるようにする。
+ * 行を自前で並べる表（カレンダー・口コミ・列の段組み）は対象にしない。
+ */
+@media (max-width: 640px) {
+  html:root .frame[data-shared-part='list-table']:not([data-table-presentation='calendar']):not([data-density='reviews']):not([data-column-layout]) { overflow-x: auto; }
+  html:root .frame[data-shared-part='list-table']:not([data-table-presentation='calendar']):not([data-density='reviews']):not([data-column-layout]) > .table {
+    table-layout: auto; width: max-content; min-width: 100%;
+  }
+  html:root .frame[data-shared-part='list-table']:not([data-table-presentation='calendar']):not([data-density='reviews']):not([data-column-layout]) > .table > :is(thead, tbody) > tr > :is(th, td) { min-width: max-content; }
+  html:root .frame[data-shared-part='list-table']:not([data-table-presentation='calendar']):not([data-density='reviews']):not([data-column-layout]) > .table > :is(thead, tbody) > tr > :is(th, td):last-child {
+    position: sticky; right: 0; z-index: 1; background: var(--color-canvas);
+  }
 }

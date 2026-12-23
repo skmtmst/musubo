@@ -1,13 +1,15 @@
 'use client'
 
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import { Upload } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import Button from '@/components/shared/button'
-import Dialog from '@/components/shared/dialog'
+import MediaSlot from '@/components/shared/media-slot'
+import Dialog, { DialogActions } from '@/components/shared/dialog'
 import Select from '@/components/shared/select'
 import { api } from '@/lib/api'
-import type { BannerProject } from '@/lib/hq-banners'
-import UploadButton from './upload-button'
+import { readFileAsBase64, type BannerProject } from '@/lib/hq-banners'
+import { BANNER_UPLOAD_ACCEPT, BANNER_UPLOAD_MAX_BYTES } from './upload-button'
 
 /**
  * 画像ライブラリの「画像を取り込む」。Pencil 35-3 `Lveyd`。
@@ -30,12 +32,23 @@ export default function UploadTargetDialog({
   const [projectId, setProjectId] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  /** 選んだファイル。選んでから「取り込む」を押すまで送らない。 */
+  const [file, setFile] = useState<File | null>(null)
+  const [filePreview, setFilePreview] = useState('')
+  useEffect(() => {
+    if (!file) { setFilePreview(''); return }
+    const url = URL.createObjectURL(file); setFilePreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     if (!open) return
     let cancelled = false
     setLoading(true)
     setError('')
+    setFile(null)
+    setUploading(false)
     void api.hqBanners.projects
       .list()
       .then((res) => {
@@ -55,6 +68,53 @@ export default function UploadTargetDialog({
     }
   }, [open])
 
+  /** ファイルを選ぶ（置く・選ぶのどちらも）。形式と大きさを手元で確かめる。 */
+  const pickFile = (next: File | undefined) => {
+    if (!next) return
+    if (!BANNER_UPLOAD_ACCEPT.includes(next.type)) {
+      setError('画像は PNG・JPEG・WebP のみ取り込めます')
+      return
+    }
+    if (next.size > BANNER_UPLOAD_MAX_BYTES) {
+      setError('ファイルが大きすぎます（上限 10MB）')
+      return
+    }
+    setError('')
+    setFile(next)
+  }
+
+  const takeIn = async () => {
+    if (!file || !projectId || uploading) return
+    setUploading(true)
+    setError('')
+    try {
+      const data = await readFileAsBase64(file)
+      const res = await api.hqBanners.projects.upload(projectId, { filename: file.name, mimeType: file.type, data })
+      if (!res.success) throw new Error(res.error)
+      onPick(projectId)
+    } catch (caught) {
+      setError(describeApiFailure(caught, '取り込み', { scope: 'hq' }))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const projectField = (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={`${uid}-project`} className="text-label font-medium text-ink">入れるプロジェクト</label>
+      <Select
+        aria-label="入れるプロジェクト"
+        size="full"
+        id={`${uid}-project`}
+        className="w-full"
+        value={projectId}
+        disabled={loading}
+        onChange={(value) => setProjectId(value)}
+        options={projects.map((p) => ({ value: p.id, label: p.name }))}
+      />
+    </div>
+  )
+
   return (
     <Dialog
       open={open}
@@ -62,35 +122,31 @@ export default function UploadTargetDialog({
       description="手持ちの画像をプロジェクトへ入れます。PNG・JPEG・WebP、10MB まで。取り込んだ画像も生成した画像と同じようにアカウントへ渡せます。"
       onCancel={onClose}
       error={error || undefined}
+      designNode="AnwtH"
       footer={
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <UploadButton
-            disabled={!projectId || loading}
-            onError={setError}
-            onUpload={async (input) => {
-              const res = await api.hqBanners.projects.upload(projectId, input)
-              if (!res.success) throw new Error(res.error)
-              onPick(projectId)
-            }}
-          />
-        </div>
+        <DialogActions>
+          <Button onClick={onClose} disabled={uploading}>キャンセル</Button>
+          <Button
+            variant="primary"
+            onClick={() => void takeIn()}
+            disabled={!file || !projectId || loading || uploading}
+            busy={uploading}
+            busyLabel="取り込み中…"
+          >
+            <Upload aria-hidden="true" className="h-4 w-4" />
+            取り込む
+          </Button>
+        </DialogActions>
       }
     >
       {projects.length === 0 && !loading ? (
         <p className="text-caption text-ink-secondary">まずプロジェクトを作ってください。画像はプロジェクトの中に入ります。</p>
       ) : (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${uid}-project`} className="text-label font-bold text-ink">入れるプロジェクト</label>
-          <Select
-            aria-label="入れるプロジェクト"
-            size="full"
-            id={`${uid}-project`}
-            className="w-full"
-            value={projectId}
-            disabled={loading}
-            onChange={(value) => setProjectId(value)}
-            options={projects.map((p) => ({ value: p.id, label: p.name }))}
-          />
+        <div className="flex flex-col gap-4">
+          {projectField}
+          <MediaSlot kind="image" title="取り込むファイルを選ぶ" accept={BANNER_UPLOAD_ACCEPT.join(',')}
+            maxBytes={BANNER_UPLOAD_MAX_BYTES} busy={uploading} value={filePreview} previewAlt={file?.name} onRemove={() => setFile(null)} onFile={pickFile} />
+          {file ? <p className="text-caption">{file.name}</p> : null}
         </div>
       )}
     </Dialog>

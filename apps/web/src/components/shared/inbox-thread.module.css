@@ -1,0 +1,70 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.loading { flex: 1; min-height: 0; padding: var(--tpl-inbox-thread-gap); background: var(--color-surface-pearl); }
+.loadingBubbles { display: flex; flex-direction: column; gap: var(--tpl-inbox-thread-gap); }
+.day {
+  margin: 0 0 var(--tpl-inbox-thread-gap);
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  line-height: var(--tpl-inbox-badge-lh);
+  text-align: center;
+}
+.day[data-first] { margin-top: 0; }
+.rowIn, .rowOut { display: flex; align-items: flex-end; gap: var(--tpl-inbox-chead-gap); width: 100%; }
+.rowIn { justify-content: flex-start; }
+.rowOut { justify-content: flex-end; }
+.outCol { display: flex; min-width: 0; flex-direction: column; align-items: flex-end; gap: var(--tpl-inbox-out-column-gap); }
+.outLine { max-width: 100%; display: flex; min-width: 0; align-items: flex-end; gap: var(--tpl-inbox-chead-gap); }
+.bubbleIn, .bubbleOut {
+  min-width: 0;
+  max-width: var(--tpl-inbox-bubble-w);
+  padding: var(--tpl-inbox-bubble-pad);
+  border-radius: var(--tpl-inbox-bubble-radius);
+  color: var(--color-ink);
+  font-size: var(--tpl-inbox-bubble-text);
+  line-height: var(--tpl-inbox-bubble-lh);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* 絵は文字の途中でも折る（全体の :lang(ja) の auto-phrase は中の要素にも付くので、中も外す） */
+.bubbleIn, .bubbleOut, .bubbleIn *, .bubbleOut * { word-break: normal; }
+.bubbleIn { background: var(--color-canvas); outline: 1px solid var(--color-hairline); outline-offset: -1px; }
+.bubbleOut { background: var(--tpl-inbox-bubble-out); }
+.delivery { display: inline-flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); }
+.meta { position: relative; display: inline-flex; flex: none; align-items: flex-end; gap: var(--tpl-inbox-head-tools-gap); color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-inbox-badge-lh); white-space: nowrap; }
+/* 操作の幅を確保し、表示しても吹き出しの折り返しが変わらないようにする。 */
+.actions { display: flex; gap: var(--tpl-inbox-head-tools-gap); opacity: 0; pointer-events: none; }
+.quoteBtn {
+  border: 0;
+  background: none;
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  cursor: pointer;
+}
+.rowIn:hover .actions, .rowOut:hover .actions, .actions:focus-within { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .actions { opacity: 1; pointer-events: auto; } }
+.quoteBtn:hover { color: var(--color-action); text-decoration: underline; }
+.quoteBtn:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.quoted {
+  margin-bottom: var(--tpl-inbox-chip-gap);
+  padding-left: var(--tpl-inbox-chead-gap);
+  box-shadow: var(--tpl-inbox-quote-line);
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+.sender { display: inline-flex; max-width: 100%; align-items: center; gap: var(--tpl-inbox-chip-gap); color: var(--color-ink-secondary); font-size: var(--text-micro); font-weight: 600; white-space: nowrap; }
+.senderFace, .senderBot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-inbox-icon-md);
+  height: var(--tpl-inbox-icon-md);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-nano);
+  font-weight: 700;
+}
+.senderFace { background: var(--polish-status-info-dot); color: var(--color-on-action); }
+.senderBot { background: var(--color-canvas-sunken); color: var(--color-ink-secondary); }
+.senderBot svg { width: var(--tpl-inbox-menu-search-icon); height: var(--tpl-inbox-menu-search-icon); }
+}

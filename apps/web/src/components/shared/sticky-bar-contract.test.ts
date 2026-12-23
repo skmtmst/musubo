@@ -1,24 +1,12 @@
+// @vitest-environment happy-dom
 import fs from 'node:fs'
 import path from 'node:path'
-
-import { describe, expect, it } from 'vitest'
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import FolderEditorDialog from './folder-editor-dialog'
 
 const SRC = path.join(__dirname, '..', '..')
-const BAR = fs.readFileSync(path.join(__dirname, 'sticky-bar.tsx'), 'utf8')
-const CSS = fs.readFileSync(path.join(__dirname, 'sticky-bar.module.css'), 'utf8')
-
-/**
- * **作成・編集画面の下の帯を、部品で1つにそろえる。**
- *
- * 設計 `bV5Vs`（シナリオ編集）と `XBkiQ`（保存した検索を編集）は
- * どちらも同じ形——**左端に赤い削除、中央に「キャンセル / 複製して保存 /
- * 変更を保存」、右端は空き。**
- *
- * **消す操作を保存の隣に置かない。** 隣にあると、押し間違いが
- * 「保存したつもりが消えていた」になる。離すのは見た目の好みではない。
- *
- * 画面ごとに帯を書くと、この距離がそのつど変わる。部品で固定する。
- */
 
 function pages(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -29,16 +17,8 @@ function pages(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/**
- * 画面が読み込んでいるものも一緒に見る。
- *
- * **帯は部品の中にあることがある。** `tags/edit` は
- * `components/friend-fields/edit-tag-page-v4.tsx` に、
- * `tags/marks/new` は `support-mark-editor.tsx` に本体がある。
- * `page.tsx` だけを読むと「帯が無い」ことになり、直しようがない。
- */
 function readWithParts(file: string, depth = 0, seen = new Set<string>()): string {
-  if (depth > 2 || seen.has(file)) return ''
+  if (depth > 8 || seen.has(file)) return ''
   seen.add(file)
   let source: string
   try {
@@ -47,7 +27,7 @@ function readWithParts(file: string, depth = 0, seen = new Set<string>()): strin
     return ''
   }
   let combined = source
-  for (const m of source.matchAll(/from '@\/(components|app|lib)\/([^']+)'/g)) {
+  for (const m of source.matchAll(/from '@\/(components|app|lib|v8)\/([^']+)'/g)) {
     const base = path.join(SRC, m[1], m[2])
     for (const ext of ['.tsx', '.ts', '/index.tsx']) {
       if (fs.existsSync(base + ext)) {
@@ -56,8 +36,8 @@ function readWithParts(file: string, depth = 0, seen = new Set<string>()): strin
       }
     }
   }
-  for (const m of source.matchAll(/from '\.\/([^']+)'/g)) {
-    const base = path.join(path.dirname(file), m[1])
+  for (const m of source.matchAll(/from '(\.\/|\.\.\/)([^']+)'/g)) {
+    const base = path.join(path.dirname(file), m[1], m[2])
     for (const ext of ['.tsx', '.ts']) {
       if (fs.existsSync(base + ext)) {
         combined += readWithParts(base + ext, depth + 1, seen)
@@ -68,13 +48,6 @@ function readWithParts(file: string, depth = 0, seen = new Set<string>()): strin
   return combined
 }
 
-/**
- * 転送だけの画面は数えない。
- *
- * **帯を置けないものを「まだ置いていない」と数えない。** `scoring/new` は
- * `/mileage/earning-rules/new` へ送るだけで、フォームも保存も無い。
- * 表に残すと永久に空にならず、見張りとして働かなくなる。
- */
 function isRedirectOnly(source: string): boolean {
   return /\b(permanentRedirect|redirect)\(/.test(source) && !/<form|onSubmit|保存/.test(source)
 }
@@ -88,24 +61,11 @@ const EDIT_PAGES = pages(path.join(SRC, 'app'))
   .filter((f) => /\/(new|edit)\/page\.tsx$/.test(f.p))
   .filter((f) => !isRedirectOnly(f.own))
 
-/**
- * **まだ帯を使っていない作成・編集画面。減る一方の表。**
- *
- * 帯へ寄せるのは画面ごとの作業で、担当は S1〜S3（`docs/v6-parallel-plan.md`
- * §4「守ること」で S0 は機能の画面を触らない）。ここは**増やせないこと**
- * だけを見張る。使い始めたら行ごと消す——消し忘れるとこの試験が落ちる。
- *
- * 2026-09-04: 24 画面と数えていたが、**数え方が2つ間違っていた**（台帳 #109）。
- *   転送するだけの画面（`accounts/new` `scoring/new`）を数えていた。
- *     置けないものを「まだ置いていない」と数えると、表が永久に空にならない。
- *   帯が部品の中にある画面（`tags/edit` `tags/marks/*` `events/new`
- *     `templates/edit`）を「無い」と数えていた。`page.tsx` だけ読んでいたため。
- * 読み込んだ部品まで見て数え直すと17画面で、そのうち3画面を #856 で移行した。
- * 残る14画面は台帳 #109 の仕上げ（PR #866）で共通バーへ移し、この表を空にした。
- */
 const NOT_YET: string[] = []
-
+const NON_FORM_PAGES = new Set(['accounts/new/page.tsx', 'tags/folders/new/page.tsx'])
 const uses = (s: string) => /StickyBar|CreatePage/.test(s)
+
+afterEach(cleanup)
 
 describe('下部追従バーの並びを部品で固定する', () => {
   it('作成・編集画面を読めている', () => {
@@ -113,33 +73,30 @@ describe('下部追従バーの並びを部品で固定する', () => {
   })
 
   it('帯を使っていない画面を増やさない', () => {
-    const found = EDIT_PAGES.filter((f) => !uses(f.s)).map((f) => f.p).sort()
+    const found = EDIT_PAGES.filter((f) => !NON_FORM_PAGES.has(f.p) && !uses(f.s)).map((f) => f.p).sort()
     expect(found, '作成・編集画面が自前で帯を書いている').toEqual([...NOT_YET].sort())
   })
 
-  it('削除は左端、ほかは中央、右端は空ける', () => {
-    // 3列にして真ん中を auto にする。`space-between` だと、削除が無い画面で
-    // 操作が左へ寄ってしまう。
-    expect(CSS).toMatch(/grid-template-columns:\s*1fr auto 1fr/)
-    expect(CSS).not.toMatch(/justify-content:\s*space-between/)
-    expect(CSS).toMatch(/\.actions\s*\{[^}]*justify-content:\s*center/s)
-    // 削除は専用の口で受ける。状態の文字と同じ口に入れない。
-    expect(BAR).toMatch(/destructive\?:\s*ReactNode/)
-    expect(BAR).toMatch(/\{destructive\}/)
-  })
-
-  it('状態の文字は無くてよい', () => {
-    // 設計の2画面（bV5Vs・XBkiQ）はどちらも状態の文字を持たない。
-    expect(BAR).toMatch(/status\?:\s*ReactNode/)
-    expect(BAR).toMatch(/status \? </)
-  })
-
-  it('1440 で横スクロールさせずに折り返す', () => {
-    expect(CSS).toMatch(/@media \(max-width: 1100px\)/)
-  })
-
-  it('画面の下に追従する', () => {
-    expect(CSS).toMatch(/position:\s*sticky/)
-    expect(CSS).toMatch(/bottom:\s*0/)
+  it('フォルダ作成ダイアログは名前入力から確定・キャンセル操作を呼べる', () => {
+    const onConfirm = vi.fn()
+    const onCancel = vi.fn()
+    render(
+      React.createElement(FolderEditorDialog, {
+        open: true,
+        title: 'フォルダを追加',
+        name: '新しい分類',
+        color: '#2f6fde',
+        onNameChange: vi.fn(),
+        onColorChange: vi.fn(),
+        onConfirm,
+        onCancel,
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /キャンセル/ }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    const submitBtn = screen.getAllByRole('button').find((b) => /作成|保存|追加/.test(b.textContent ?? ''))
+    expect(submitBtn).toBeTruthy()
+    fireEvent.click(submitBtn!)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
   })
 })

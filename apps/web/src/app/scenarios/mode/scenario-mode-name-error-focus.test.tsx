@@ -1,11 +1,11 @@
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { forgetStaffIdentity } from '@/lib/staff-identity-state'
+import { forgetSessionSnapshot } from '@/lib/session-snapshot'
+import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
-/*
- * R172: シナリオ新規作成の必須エラーがスマホの画面外に出る。
- *
- * 名前空欄で画面下の下書き保存を押すと、エラーは画面上方の帯だけに
- * 出て、操作位置（画面下）のままになる。最初の不正入力欄の下にも
- * 短い案内を出し、入力欄へフォーカスとスクロールを移す。
- */
+vi.mock('@/lib/staff-role', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
+/* 押せる保存：シナリオ名が空でも押せ、押すと作らずに欄を赤くして「保存できません」を出し、最初の欄へ移る。
+ * 編集（id あり）の確かめは create-existing.test.tsx で守る。 */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: 'account-a' }),
 }))
@@ -35,6 +36,7 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import ScenarioModePage from './page'
+import { api } from '@/lib/api'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -43,6 +45,9 @@ let root: Root
 let scrolled: string[]
 
 beforeEach(() => {
+  vi.clearAllMocks()
+  forgetSessionSnapshot()
+  verifiedStaffRole('owner')
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -56,6 +61,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  forgetStaffIdentity()
+  forgetSessionSnapshot()
 })
 
 async function mount() {
@@ -65,40 +72,40 @@ async function mount() {
 }
 
 function nameInput(): HTMLInputElement {
-  const input = host.querySelector('input[placeholder="例: 友だち追加ウェルカム"]') as HTMLInputElement
+  const input = host.querySelector("input[placeholder=\"例：友だち追加ウェルカム\"]") as HTMLInputElement
   expect(input, 'シナリオ名の入力欄が見つかりません').toBeTruthy()
   return input
 }
 
-describe('R172 名前空欄の下書き保存', () => {
-  it('入力欄の下に案内を出し、欄へフォーカスとスクロールを移す', async () => {
+describe('名前空欄の下書き保存', () => {
+  it('作る時は名前が空でも押せ、押すと作らずに名前の欄を赤くして「保存できません」を出す', async () => {
     await mount()
-    const draft = [...host.querySelectorAll('button')].find((el) =>
-      el.textContent?.includes('あとで決める'),
-    ) as HTMLButtonElement
-    expect(draft, '下書き保存ボタンが見つかりません').toBeTruthy()
-    await act(async () => {
-      draft.click()
-    })
-    // 該当欄の下に短い案内が出る。
-    expect(host.textContent).toContain('シナリオ名を入力してください')
-    // 該当欄へフォーカスとスクロールが移る（スマホで原因が画面内に見える）。
-    expect(document.activeElement).toBe(nameInput())
-    expect(scrolled).toContain('INPUT')
-    // 読み上げ用に欄と案内を結ぶ。
-    expect(nameInput().getAttribute('aria-describedby')).toBe('scenario-name-error')
+    expect(nameInput().closest('[data-template-region="content"]')?.closest('[data-page-template="create"]')).toBeTruthy()
+    const draft = ([...host.querySelectorAll('button')].find(el => el.textContent?.includes('あとで決める')) ?? querySupplementaryPageAction('あとで決める')) as HTMLButtonElement
+    expect(draft).toBeTruthy()
+    expect(draft.disabled).toBe(false)
+    expect(draft.getAttribute('aria-disabled')).toBeNull()
+    expect(draft.hasAttribute('data-permission-locked')).toBe(false)
+    expect(draft.getAttribute('aria-description')).toBeNull()
+    expect(host.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
+    await act(async () => { draft.click() })
+    expect(api.scenarios.create).not.toHaveBeenCalled()
+    expect(host.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入れてください。')
     expect(nameInput().getAttribute('aria-invalid')).toBe('true')
+    expect(host.querySelector('#scenario-name-error')?.textContent).toBe('シナリオ名を入力してください')
   })
 
-  it('名前を入れ直すと欄下の案内が消える', async () => {
+  it('名前を入れると「保存できません」と欄の理由が消えて保存できる', async () => {
     await mount()
-    const draft = [...host.querySelectorAll('button')].find((el) =>
+    const draft = ([...host.querySelectorAll('button')].find((el) =>
       el.textContent?.includes('あとで決める'),
-    ) as HTMLButtonElement
+    ) ?? querySupplementaryPageAction('あとで決める')) as HTMLButtonElement
     await act(async () => {
       draft.click()
     })
-    expect(host.querySelector('#scenario-name-error')).toBeTruthy()
+    const save = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('この方式で保存する'))!
+    expect(save.disabled).toBe(false)
+    expect(api.scenarios.create).not.toHaveBeenCalled()
     const input = nameInput()
     await act(async () => {
       // React の onChange を通すためネイティブ setter を使う。
@@ -107,5 +114,10 @@ describe('R172 名前空欄の下書き保存', () => {
       input.dispatchEvent(new window.Event('input', { bubbles: true }))
     })
     expect(host.querySelector('#scenario-name-error')).toBeNull()
+    expect(host.querySelector('[data-missing-input]')).toBeNull()
+    expect(save.disabled).toBe(false)
+    expect(save.getAttribute('aria-description')).toBeNull()
+    await act(async () => { save.click() })
+    expect(api.scenarios.create).toHaveBeenCalledTimes(1)
   })
 })

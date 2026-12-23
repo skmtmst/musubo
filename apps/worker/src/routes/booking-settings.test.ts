@@ -5,7 +5,7 @@ import Database from 'better-sqlite3';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { Env } from '../index.js';
+import type { Env } from '../worker-env.js';
 
 const accountAccessMocks = vi.hoisted(() => ({
   canAccessAllLineAccounts: vi.fn(async () => true),
@@ -118,6 +118,37 @@ describe('店舗共通の予約設定API', () => {
   });
 
   afterEach(() => sqlite.close());
+
+  test('全業種の予約設定はGoogle営業時間を表示し、接続後の手入力を拒否する', async () => {
+    sqlite.exec(`
+      INSERT INTO rt_organizations(id,account_id,name,status) VALUES('org-a','account-a','相談室','active');
+      INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store-a','org-a','相談室','CONSULT','account-a');
+      INSERT INTO rt_google_connections(id,store_id,line_account_id,location_name,status)
+        VALUES('connection-a','store-a','account-a','accounts/1/locations/2','connected');
+    `);
+    const profile = { profile: { name: 'locations/2', openStatus: 'OPEN', regularHours: {
+      SUNDAY: [], MONDAY: [{ open: '10:00', close: '18:00' }], TUESDAY: [], WEDNESDAY: [],
+      THURSDAY: [], FRIDAY: [], SATURDAY: [],
+    }, specialHours: [] } };
+    sqlite.prepare(`INSERT INTO rt_google_profiles(store_id,location_name,profile_json,fingerprint,fetched_at)
+      VALUES('store-a','accounts/1/locations/2',?,'fp','2026-11-11T00:00:00Z')`).run(JSON.stringify(profile));
+    const { app, env } = makeApp(db);
+    const read = await app.request('/api/booking/admin/settings?account_id=account-a', {}, env);
+    expect(read.status).toBe(200);
+    await expect(read.json()).resolves.toMatchObject({ data: {
+      openingHoursSource: 'google_business', businessHoursConfigured: true,
+      businessHours: expect.arrayContaining([{ weekday: 1, intervals: [{ start: '10:00', end: '18:00', capacity: 1 }] }]),
+    } });
+    const write = await app.request('/api/booking/admin/settings?account_id=account-a', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        expectedVersion: 1, timeZone: 'Asia/Tokyo', bookingWindowDays: 60, cutoffMinutesBefore: 1440,
+        cancelDeadlineMinutesBefore: 720, maxActiveBookingsPerFriend: 1, approvalMode: 'manual',
+        holdMinutes: 15, slotGranularityMinutes: 15,
+        businessHours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, intervals: [] })),
+      }),
+    }, env);
+    expect(write.status).toBe(409);
+  });
 
   test('通常設定は店舗の営業時間・例外日・実メニュー件数を返す', async () => {
     const { app, env } = makeApp(db);
@@ -794,6 +825,18 @@ describe('店舗共通の予約設定API', () => {
     expect(tooMany.status).toBe(400);
   });
 
+  test('SL-C02: 既存シフトを新規件数へ数えず、再生成しても既存時刻を変えない', async () => {
+    const { app, env } = makeApp(db);
+    sqlite.prepare(`INSERT INTO staff_shifts (id,staff_id,work_date,start_time,end_time) VALUES ('existing','staff-a','2026-09-20','10:00','17:00')`).run();
+    const request = () => app.request('/api/booking/admin/staff/staff-a/shifts/generate?account_id=account-a', {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({from_date:'2026-09-20',weeks:1,weekly_template:{sun:{start:'09:00',end:'18:00'},mon:{start:'09:00',end:'18:00'}}}),
+    },env);
+    await expect((await request()).json()).resolves.toEqual({inserted:1});
+    await expect((await request()).json()).resolves.toEqual({inserted:0});
+    expect(sqlite.prepare(`SELECT start_time,end_time FROM staff_shifts WHERE id='existing'`).get()).toEqual({start_time:'10:00',end_time:'17:00'});
+    expect(sqlite.prepare(`SELECT COUNT(*) AS count FROM staff_shifts WHERE staff_id='staff-a'`).get()).toEqual({count:2});
+  });
+
   test('シフト自動生成は12週を上限にし、日付と時刻を検証する', async () => {
     const { app, env } = makeApp(db);
     const request = async (body: unknown): Promise<Response> => app.request(
@@ -993,15 +1036,54 @@ describe('LIFF 日時表示の最初の形 (liff_date_view)', () => {
     const own = await app.request('/api/liff/booking/settings?liffId=liff-a', {}, env);
     expect(own.status).toBe(200);
     await expect(own.json()).resolves.toEqual({
-      liff_date_view: 'calendar',
+      success: true, liff_date_view: 'calendar',
+      liff_show_full_slots: true,
+      liff_waitlist_enabled: true,
+      liff_theme: 'line',
+      shop_primary_color: null,
+      shop_background_color: null,
+      shop_heading_font: 'default',
       booking_window_days: 45,
+      // 承認なし確定の店だけ automatic。ここは通常の店なので manual。
+      approval_mode: 'manual',
+      cancel_deadline_minutes_before: 720,
     });
-    // 別店舗の liffId では別店舗の値にならない（設定行が無い新店舗は既定値）。
+    sqlite.prepare(`INSERT INTO account_settings (id, line_account_id, key, value)
+      VALUES ('look-a', 'account-a', 'customer.look_v1', ?)`).run(JSON.stringify({
+      version: 1,
+      data: {
+        preset: 'custom', primaryColor: '#123456', backgroundColor: '#abcdef',
+        headingFont: 'mincho', showFullSlots: false, waitlistEnabled: false,
+      },
+    }));
+    const updatedOwn = await app.request('/api/liff/booking/settings?liffId=liff-a', {}, env);
+    expect(updatedOwn.status).toBe(200);
+    await expect(updatedOwn.json()).resolves.toEqual({
+      success: true, liff_date_view: 'calendar',
+      liff_show_full_slots: false,
+      liff_waitlist_enabled: false,
+      liff_theme: 'line',
+      shop_primary_color: '#123456',
+      shop_background_color: '#abcdef',
+      shop_heading_font: 'mincho',
+      booking_window_days: 45,
+      approval_mode: 'manual',
+      cancel_deadline_minutes_before: 720,
+    });
+    // 自店の表示・待ち受付をOFFにしても、設定行が無い別店舗は既定値のまま。
     const other = await app.request('/api/liff/booking/settings?liffId=liff-empty', {}, env);
     expect(other.status).toBe(200);
     await expect(other.json()).resolves.toEqual({
-      liff_date_view: 'list',
+      success: true, liff_date_view: 'list',
+      liff_show_full_slots: true,
+      liff_waitlist_enabled: true,
+      liff_theme: 'line',
+      shop_primary_color: null,
+      shop_background_color: null,
+      shop_heading_font: 'default',
       booking_window_days: 60,
+      approval_mode: 'manual',
+      cancel_deadline_minutes_before: 1440,
     });
   });
 
@@ -1014,7 +1096,7 @@ describe('LIFF 日時表示の最初の形 (liff_date_view)', () => {
   });
 
   test('LIFF の空き枠口は休みの日を closed_dates で返す', async () => {
-    // R92: 店舗の受付期間（60日）の内側の日で確かめる。期間の外は
+    // 店舗の受付期間（60日）の内側の日で確かめる。期間の外は
     // 休み印の対象外（枠自体が出ない）になる。
     const jst = (offsetDays: number) =>
       new Date(Date.now() + offsetDays * 86_400_000 + 9 * 3_600_000).toISOString().slice(0, 10);

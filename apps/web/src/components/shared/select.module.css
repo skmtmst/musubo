@@ -1,3 +1,4 @@
+@layer properties, theme, base, components, utilities;
 @layer components {
 .root {
   position: relative;
@@ -8,58 +9,37 @@
   width: 176px;
 }
 
-.pageSize {
-  width: 128px;
-}
-
 .full {
   width: 100%;
 }
 
-.trigger {
+.trigger:not([data-choice-field]) {
   box-sizing: border-box;
   display: flex;
   width: 100%;
   /* #976 U083: 42px だった高さを入力欄・ボタンと同じ40pxへそろえる */
-  height: 40px;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 0 13px;
-  border: 1px solid var(--color-hairline);
   background: var(--color-canvas);
   color: var(--color-ink);
-  font-family: inherit;
   /* #976 U079: 選択欄の文字も入力欄と同じ14px */
-  font-size: var(--text-body);
-  font-weight: 600;
   cursor: pointer;
 }
 
-.trigger:focus-visible,
-.option:focus-visible {
-  outline: 2px solid var(--color-action);
-  outline-offset: 2px;
+.trigger:not([data-choice-field]):focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: var(--polish-focus-offset);
 }
 
 .closedTrigger {
   border-radius: var(--radius-control);
 }
 
-.openTrigger {
-  border-color: var(--color-accent);
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
-}
-
-.invalid .trigger {
-  border-color: var(--color-danger);
-}
-
 .disabled {
-  opacity: 0.5;
+  opacity: var(--polish-disabled-opacity);
 }
 
-.disabled .trigger {
+.disabled .trigger:not([data-choice-field]) {
   cursor: not-allowed;
 }
 
@@ -71,103 +51,16 @@
 }
 
 .chevron {
-  width: 16px;
-  height: 16px;
   flex: 0 0 16px;
   color: var(--color-ink-faint);
 }
 
-.listbox {
-  position: absolute;
-  z-index: 50;
-  top: calc(100% - 1px);
-  left: 0;
-  width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--color-accent);
-  border-top: 0;
-  border-radius: 0 0 var(--radius-control) var(--radius-control);
-  background: var(--color-canvas);
-}
-
-.option {
-  display: flex;
-  width: 100%;
-  height: 38px;
-  align-items: center;
-  gap: 10px;
-  padding: 0 13px;
-  border: 0;
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: inherit;
-  font-size: var(--text-body);
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-
 /* #976 U079/U083: タッチ端末は文字16px・高さ44px（入力欄と同じ規定）。 */
 @media (pointer: coarse) {
-  .trigger {
+  .trigger:not([data-choice-field]) {
     height: 44px;
     font-size: var(--text-lead);
   }
-
-  .option {
-    font-size: var(--text-lead);
-  }
-}
-
-.option:hover,
-.option[data-active='true'] {
-  background: var(--color-canvas-sunken);
-}
-
-.option:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.selectedBackground {
-  background: var(--color-accent-soft);
-}
-
-.selected {
-  font-weight: 700;
-}
-
-.selectedBackground:hover,
-.selectedBackground[data-active='true'] {
-  background: var(--color-accent-soft);
-}
-
-.check {
-  box-sizing: border-box;
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--radius-icon);
-  background: var(--color-canvas);
-}
-
-/*
- * 選んでいる行。**白文字が乗るので `$accent-deep`。**
- * `$accent`(#06c755) に白文字は 2.26:1 で読めない。枠は緑のまま。
- */
-.checked {
-  border-color: var(--color-accent-deep);
-  background: var(--color-accent-deep);
-  color: var(--color-on-accent);
-}
-
-.checkIcon {
-  width: 13px;
-  height: 13px;
 }
 
 .error {
@@ -175,4 +68,211 @@
   color: var(--color-danger);
   font-size: var(--text-caption);
 }
+
+/*
+ * ★V8「選ぶ欄」（wMMk6）：高さ36・左右12・間8（wMMk6）。文字の段はを優先。
+ * 開いた矢印は ink-faint のまま（管理画面 と同じ）。
+ */
+:root .trigger:not([data-choice-field]) {
+  height: var(--control-h);
+  gap: var(--tpl-select-gap);
+  padding: 0 var(--tpl-select-inset);
+  border-color: var(--color-control-border);
+  font-size: var(--text-label);
+  font-weight: 500;
 }
+
+/*
+ * 開いている・誤りの枠色は v8 でもそれぞれの意味の色を保つ。
+ * ★V8 は中身が離れて浮く（StFE7・ボタンの下 4px）ので、開いても下の角は丸いまま。
+ */
+:root .openTrigger {
+  border-color: var(--color-accent);
+  border-radius: var(--radius-control);
+}
+
+/*
+ * ★V8 仕上げ（M10-2）：選ぶ欄の乗せた・押した・候補の動き。
+ * 枠は 120ms で色が変わり、押したときはほんの少し沈む（明るさで）。
+ * 候補の行に乗せたときの薄い背景も 120ms。開く動きは候補の箱が持つ。
+ */
+:root .trigger:not([data-choice-field]) {
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-out),
+    border-color var(--motion-fast) var(--motion-ease-out),
+    filter var(--motion-fast) var(--motion-ease-out);
+}
+
+:root .trigger:not([data-choice-field]):hover {
+  background: var(--color-canvas-sunken);
+}
+
+:root .trigger:not([data-choice-field]):active:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+:root .invalid .trigger:not([data-choice-field]) {
+  border-color: var(--color-danger);
+}
+
+/* V8 正本HTMLの実寸。管理画面には適用しない。 */
+:root .trigger:not([data-choice-field]) { border: 0; outline: 1px solid var(--color-control-border); outline-offset: -1px; padding: 0 var(--tpl-select-inset); gap: var(--tpl-select-gap); box-shadow: var(--control-shadow); font-family: var(--font-sans); }
+:root .value { font-size: 13px; font-weight: 500; line-height: 20px; }
+:root .chevron { width: var(--polish-icon-control); height: var(--polish-icon-control); }
+:root .trigger:not([data-choice-field]):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: var(--polish-focus-offset); }
+:root .invalid .trigger:not([data-choice-field]) { outline-color: var(--color-danger); }
+:root .chevron { flex-basis: var(--polish-icon-control); }
+}
+/* ：左右12・間8・矢印16を含め、件数の文字を省略しない幅を共通で確保する。 */
+:root .pageSize { width: max-content; min-width: max-content; flex-shrink: 0; display: flex; justify-content: flex-end; }
+
+/*
+ * ★V8「枠なしの並び替え」（：枠なし文字＋上下矢印）。
+ * treatment="text" のときだけ枠を消す。箱の合格は変えない。
+ * 焦点の輪は .trigger:not([data-choice-field]):focus-visible が枠なしでも出す。
+ */
+:root .textTrigger:not([data-choice-field]) {
+  height: 32px;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  outline-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--text-label);
+  font-weight: 500;
+}
+
+:root .textTrigger:not([data-choice-field]) .chevron {
+  display: block;
+}
+
+:root .directionIcon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--color-ink-secondary);
+}
+
+/*
+ * 箱の先頭の図柄（ のよく使う絞り込みの栞）。
+ * 渡さないときは出ない。互換経路は変えない。
+ */
+
+:root .leadingIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--color-ink);
+}
+
+:root .leadingIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/*
+ * 欄いっぱい（full）で先頭の図柄があるときは、値を図柄のすぐ右に寄せる
+ * （space-between のままだと値が箱の真ん中に浮く。受信箱の右の欄の対応状況・）。
+ * 決まった幅の箱（会話の頭・よく使う絞り込み）は今のまま。
+ */
+:root .full .leadingIcon + .value {
+  flex: 1;
+  text-align: left;
+}
+
+/*
+ * 決まった幅の箱でも、絵が「図柄のすぐ右から文字」と描いているときは
+ * `valueAlign="start"` を渡して同じ寄せ方にする
+ * （★V8 デリバリー受注の注文履歴 OzHLO：余白12・印15・間6で文字は x1120 から）。
+ * 渡さない箱は上の両端寄せのまま。
+ */
+:root .trigger:not([data-choice-field])[data-value-align='start'] .leadingIcon + .value {
+  flex: 1;
+  text-align: left;
+}
+
+/* 狭い一覧の栞。幅は呼ぶ型が持ち、印と候補は同じSelectが持つ。 */
+:root .trigger:not([data-choice-field]):not([data-chevron]) { padding-inline: var(--tpl-button-pad-side); }
+:root .trigger:not([data-choice-field])[data-icon-only] { justify-content: center; padding: 0; gap: 0; }
+:root .trigger:not([data-choice-field])[data-icon-only] .value { display: none; }
+
+/* WEB-006: 枠なしでも焦点の輪を残す。 */
+:root .textTrigger:not([data-choice-field]):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: var(--polish-focus-offset); }
+
+/* ・仕上げ7 */
+:root .trigger:not([data-choice-field]):disabled { opacity: var(--polish-disabled-opacity); }
+
+/* List controls reserve the whole selected label, icon and existing inset. */
+html:root .content { width: var(--list-select-content-width, max-content); min-width: var(--list-select-content-width, max-content); flex: none; }
+html:root .content .trigger:not([data-choice-field]) { width: var(--list-select-content-width, max-content); min-width: var(--list-select-content-width, max-content); max-width: none; }
+
+/*
+ * ラベル＋値を出す選ぶ欄（EntitySelect）は、中身の幅で広がる。
+ * 短い言葉を「タグ：す…」と切らない。狭い時は道具の段が折り返す。
+ */
+:root .root[data-entity-content] {
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+:root .root[data-select-icon-only] { width: var(--tpl-button-h); min-width: var(--tpl-button-h); flex: none; }
+
+/* 選択欄は白い地と薄い枠。副ボタンとは面で区別する。 */
+:root .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])):not([data-tone]) {
+  outline-color: var(--color-control-border); border: 0; box-shadow: none; background: var(--color-canvas);
+  font-size: var(--polish-control-text); font-weight: var(--polish-control-weight);
+}
+:root .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])):not([data-tone]):hover:not(:disabled) { background: var(--color-canvas-sunken); }
+:root .invalid .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])) { outline: 1px solid var(--color-danger); outline-offset: -1px; }
+:root .leadingIcon svg { width: var(--polish-icon-control); height: var(--polish-icon-control); }
+
+:root .trigger:not([data-choice-field]) { padding-block: 0; }
+
+:root .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])):not([data-tone]):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: var(--polish-focus-offset); }
+
+:root .textTrigger:not([data-choice-field]) { height: var(--tpl-button-h); padding-inline: var(--tpl-select-inset); gap: var(--tpl-select-gap); outline: 1px solid var(--color-control-border); outline-offset: -1px; background: var(--color-canvas); }
+
+/*
+ * 選ぶ欄は1pxの線をやめ、影で浮かせる。
+ * 開いた・焦点・誤り（赤）・無効の見え方は今の決まりを保つ。
+ */
+:root .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])):not([data-tone]) {
+  border: 0;
+  outline: 1px solid transparent;
+  background: var(--color-canvas);
+  box-shadow: var(--shadow-raised-control);
+}
+
+:root .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])):not([data-tone]):hover:not(:disabled) {
+  background: var(--color-canvas-sunken);
+}
+
+:root .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])):not([data-tone]):focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: var(--polish-focus-offset);
+}
+
+:root .invalid .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])) {
+  outline: 1px solid transparent;
+  box-shadow: var(--shadow-raised-control), inset 0 0 0 1px var(--color-danger);
+}
+
+/* 箱ごと薄くした時は、中の押せない部品を重ねて薄くしない。 */
+html:root .disabled :is(button, input, textarea):is(:disabled, [aria-disabled='true']) { opacity: var(--polish-enabled-opacity); }
+
+/* 絞り込みで「すべて」以外を選んでいる欄は、枠を緑の細い線にする。焦点の青い輪は今のまま。 */
+:root .trigger:not([data-choice-field]):not(.textTrigger:not([data-choice-field])):not([data-tone])[data-filter-active]:not(:focus-visible) {
+  box-shadow: var(--shadow-raised-control), inset 0 0 0 var(--choice-ring) var(--color-selection-border);
+}
+
+/* 同じ操作の段では、部品の小型指定より共通の高さを優先する。 */
+html:root :is([data-toolbar-row], [data-control-row]) .trigger:not([data-choice-field]) { height: var(--control-h); min-height: var(--control-h); }
+
+/* 短い既定値は欄の内容幅を下限にして省略しない。長い選択値だけを省略する。 */
+.root[data-entity-default] { min-width: max-content; }
+
+html:root .value[data-text-size='body'] { font-size:14px; font-weight:500; }
+html:root .trigger[data-text-size='body'] { font-size:14px; font-weight:500; }

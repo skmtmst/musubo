@@ -1,0 +1,164 @@
+/*
+ * ★V8 イベントを作る。枠・頭・本文の余白・右の列・下の帯は型（CreatePage）が持つ。
+ * ここはカード（枠1・角12・余白20・間12）と、右の列のカード（余白16・間8）の中身だけ。
+ */
+.cardRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tpl-toolbar-gap);
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tpl-rule-row-gap);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-wh-ops-gap);
+  min-width: 0;
+}
+.field :global(*) {
+  max-width: 100%;
+}
+.timeRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-wh-ops-gap);
+}
+.timeSep {
+  color: var(--color-ink-faint);
+  font-size: var(--text-label);
+}
+.fieldError {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+.questionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-toolbar-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.questionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+  min-height: var(--tpl-ev-question-h);
+  padding: var(--tpl-kw-input-pad);
+  border-radius: var(--radius-segment);
+  background: var(--color-surface-pearl);
+}
+.questionLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--tpl-row-name-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-toolbar-gap);
+}
+.questionToggle { flex: 0 0 auto; }
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rule-row-gap);
+}
+
+/* 右の列。 */
+.side {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-body-pad);
+}
+.sideTitle {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: var(--tpl-chip-label-lh);
+}
+.phoneName {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  font-weight: 700;
+  line-height: var(--tpl-row-name-lh);
+}
+.phoneWhen {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-wh-cell-lh);
+}
+.phoneLeft {
+  margin: 0;
+  color: var(--color-accent-deep);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: var(--tpl-wh-cell-lh);
+}
+.phoneButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--tpl-ev-phone-button-h);
+  margin-top: var(--tpl-ev-phone-button-top);
+  border-radius: var(--radius-segment);
+  background: var(--color-accent-deep);
+  color: var(--color-canvas);
+  font-size: var(--text-caption);
+  font-weight: 700;
+}
+.careText {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-wh-care-lh);
+}
+.previewBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-toolbar-gap);
+  color: var(--color-ink);
+  font-size: var(--text-label);
+}
+.previewText {
+  font-size: var(--text-label);
+  white-space: pre-wrap;
+}
+.previewQuestion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-wh-ops-gap);
+}
+.questionEmpty {
+  display: flex;
+  align-items: center;
+  min-height: var(--tpl-ev-question-h);
+  margin: 0;
+  padding: var(--tpl-kw-input-pad);
+  border-radius: var(--radius-segment);
+  background: var(--color-surface-pearl);
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+}
+.linkRow {
+  display: flex;
+}
+
+/* 共通の日付欄の高さとの差は、次の段との間で吸収する。 */
+
+/* 申込の見え方（application-preview）の押せない入力欄。作成の手直しで消えたのを戻す。 */

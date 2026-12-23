@@ -1,0 +1,9 @@
+/* この窓だけの寸法。共通に無い値はここに閉じる（値は元のまま）。 */
+.body { --pick-search-btn-w: 178px; }
+.body { display: flex; width: 100%; min-width: 0; flex-direction: column; gap: var(--space-20); }
+.search { display: flex; gap: var(--space-12); }
+.search > :first-child { flex: 1; min-width: 0; }
+.search button { width: var(--pick-search-btn-w); justify-content: center; }
+.listHeading { display: flex; justify-content: space-between; gap: var(--space-16); color: var(--color-ink-secondary); font-size: var(--text-micro); }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); color: var(--color-ink-secondary); font-size: var(--text-micro); }
+@media (max-width: 600px) { .search { gap: var(--space-8); } .search button { width: auto; } .listHeading { flex-wrap: wrap; } }

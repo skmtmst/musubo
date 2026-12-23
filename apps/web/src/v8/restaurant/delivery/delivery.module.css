@@ -1,0 +1,429 @@
+/*
+ * ★V8 デリバリー受注（kDQHr・hjdqV・dgeTy・OzHLO・h7OeT・XCVGd）。
+ * 寸法の値は globals.css の [data-theme="v8"] の --tpl-rt-* から取る。
+ * ここで新しい色・新しい寸法を作らない（飲食店向けの板は Googleビジネスと同じ器）。
+ */
+
+/* 頭の右の操作（品切れ一括設定・受付を一括停止）。絵は操作の間を 12 で描く。 */
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rt-action-gap);
+}
+
+/*
+ * 自動更新の印。更新した時刻を必ず添える（古い数字を今の数字と見間違えないため）。
+ * 絵（kDQHr の更新の行）は印と字の間を 6 で描く。
+ */
+.refreshRow {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rt-dlv-act-gap);
+  min-width: 0;
+}
+
+/*
+ * 補足の文。絵は kDQHr の更新の注・kDQHr と OzHLO の表の足（「33件中 1〜7件を表示」）を
+ * どれも 12/18/500 の設計。行の高さを決めずにいると 14 になり、
+ * 絵より 2 詰まる。
+ */
+.muted {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-rt-dlv-note-lh);
+  font-weight: var(--tpl-rt-dlv-note-weight);
+}
+
+.spacer {
+  flex: 1 1 0;
+}
+
+/* 更新の印（絵 `CjYcP`）は 14 角。ここだけで使う印。 */
+.refreshIcon {
+  width: var(--tpl-rt-dlv-refresh-icon);
+  height: var(--tpl-rt-dlv-refresh-icon);
+  flex-shrink: 0;
+}
+
+.spin {
+  animation: deliverySpin var(--motion-spin) linear infinite;
+}
+
+@keyframes deliverySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+/* サービスごとの札（Uber Eats・出前館・ロケットナウ）。箱は共通の Card（outlined）。 */
+.serviceRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tpl-rt-dlv-card-gap);
+}
+
+/* 札の中は2段：1段目＝印・名前・操作、2段目＝札・数。狭い幅でも札と数が重ならない。 */
+.serviceCard {
+  min-width: 0;
+  padding: var(--tpl-rt-dlv-service-pad);
+}
+
+.serviceTop,
+.serviceBottom {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rt-card-gap);
+  min-width: 0;
+}
+
+/* サービスの印。頭の一文字を薄い緑の角丸に入れる。 */
+.serviceMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--tpl-rt-dlv-mark);
+  width: var(--tpl-rt-dlv-mark);
+  height: var(--tpl-rt-dlv-mark);
+  border-radius: var(--tpl-rt-inner-radius);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  font-size: var(--text-lead);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.serviceName {
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.serviceBadges {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rt-dlv-service-badges-gap);
+  min-width: 0;
+}
+
+/* 数と「本日の注文」。数は大きく、説明は小さく。 */
+.serviceStat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rt-dlv-stat-gap);
+  flex-shrink: 0;
+}
+
+.serviceCount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--tpl-rt-dlv-count-unit-gap);
+  font-size: var(--text-lead);
+  font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.serviceCountUnit {
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--color-ink-faint);
+}
+
+.serviceCaption {
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+}
+
+.orderNumber {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/*
+ * 表の中の注文番号は押せる（共通の `variant="text" size="inline"`）。
+ * 字の形・太さ・折り返しは共通のボタンがそのまま絵と同じなので、
+ * ここで渡すのは数字の幅をそろえる指定だけ（見た目は共通部品が持つ・設計ルール2節）。
+ */
+.orderNumberButton {
+  font-variant-numeric: tabular-nums;
+}
+
+.amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.elapsed {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/*
+ * 急ぎ度（kDQHr）・状態（OzHLO）の列。絵のとおり札だけを置く。
+ * 理由の文は絵に無いので下に書かず、指を当てたときの吹き出し（title）にする。
+ * 判定はWorker側だけで行うので、ここには結果と理由しか来ない（内部の仕組みの名称は出さない）。
+ */
+.urgencyCell {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/*
+ * 札の中のすき間（点6＋間5／印12＋間3）は共通の札の `size="delivery"` が持つ
+ * （status-badge.module.css）。画面CSSから共通の札を削る書き方は★V8 §24で禁止。
+ */
+
+/* 行の右端の操作：主なボタン＋「…」。「…」の位置が行ごとにそろうよう、右端へ寄せる。 */
+.rowActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--tpl-rt-dlv-act-gap);
+  width: 100%;
+}
+
+/* 注文詳細の窓（hjdqV）。 */
+.detailHead {
+  display: flex;
+  align-items: center;
+  gap: var(--tpl-rt-dlv-gap);
+  flex-wrap: wrap;
+}
+
+/*
+ * 札行の注文番号（絵 hjdqV）。絵は 14 の太字で幅 69・高さ 20。
+ * `.orderNumber` は表（注文一覧・注文履歴）とも使うので大きさを持たせていない。
+ * 窓の中だけ字が窓の既定の 16 を受け取ってしまい、幅が 74 になって
+ * 右のサービス・状態・急ぎの札を 5〜14 押していたので、ここでだけ絵の値に戻す。
+ */
+.detailHead .orderNumber {
+  font-size: var(--text-callout);
+  font-weight: 700;
+  line-height: var(--tpl-rs-lh-14);
+}
+
+/*
+ * 受け取り情報の表（絵 hjdqV）。題は x464・値は x586 なので、
+ * 左の列は 110＋間 12 で 122 にする。段は「文字 20＋下 6＋線 1＋間 6」で 33 ずつ下がる
+ * （絵 540→573→606）。最後の段には線を引かない。
+ */
+.detailFacts {
+  display: grid;
+  grid-template-columns: var(--tpl-rt-dlv-fact-key) minmax(0, 1fr);
+  gap: var(--tpl-rt-payload-gap) var(--tpl-rt-dlv-card-gap);
+  /*
+   * 絵は「受け取り情報」の題の文字から最初の段の文字まで 25。題の行が 20 なので間は 5 で、
+   * 共通の欄の任意の引数 contentGap={5}（order-detail.tsx）で渡す。ここでは足さない。
+   */
+  margin: 0;
+}
+
+.factKey,
+.factValue {
+  margin: 0;
+  padding-bottom: var(--tpl-rt-payload-gap);
+  border-bottom: 1px solid var(--color-divider);
+  line-height: var(--tpl-rs-lh-14);
+}
+
+/* 最後の段（題と値の 2 つ）は線で区切らない。 */
+.detailFacts > :nth-last-child(-n + 2) {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* 絵の題は 12・値は 13。太さは決まりの文字の段（ラベル 12/500・本文 13/400）に合わせる。 */
+.factKey {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+
+.factValue {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+/*
+ * 確認の窓（絵 dgeTy・XCVGd）の先頭の一文。
+ * 絵では段の区切りを窓の段の間だけで取るので、受け取り情報の段と違い
+ * 下の余白と線を持たない（持つと次の欄の題が 6 下がる）。
+ */
+.targetSummary {
+  padding-top: var(--space-12);
+}
+
+.dialogLead {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-label);
+  line-height: var(--tpl-rs-lh-14);
+  overflow-wrap: anywhere;
+}
+
+/*
+ * 注文内容の品目（絵 hjdqV）。1 行ずつ下に線を引き、上下に 10 の余白を取る。
+ * 絵は品名だけの行が 41（10＋20＋10＋線 1）、補足つきの行が 61（10＋20＋2＋18＋10＋線 1）。
+ * 題の文字から最初の品名まで 28（題の行 20＋間 8）。間は共通の欄の任意の引数
+ * contentGap={8}（order-detail.tsx）で渡すので、ここでは足さない。
+ */
+.itemList {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.itemRow {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  padding-bottom: var(--tpl-rt-dlv-item-pad);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.itemRow + .itemRow {
+  padding-top: var(--tpl-rt-dlv-item-pad);
+}
+
+/* 合計の前の線だけは絵のとおり濃い線（#dadde2）。 */
+.itemList > .itemRow:last-child {
+  border-bottom-color: var(--color-hairline);
+}
+
+/* 品名・数量・金額は絵のとおり本文の 13（決まりの文字の段も本文は 13）。補足だけ 12。 */
+.itemName {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: var(--tpl-rt-dlv-gap);
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: var(--tpl-rs-lh-14);
+  overflow-wrap: anywhere;
+}
+
+.itemNote {
+  display: block;
+  margin-top: var(--tpl-rt-dlv-note-gap);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-ui);
+  /* 絵の補足は高さ 18（y355-373）。共通の 12px の行の高さ 17 では補足つきの行が 60 になる。 */
+  line-height: var(--tpl-rt-dlv-note-lh);
+  overflow-wrap: anywhere;
+}
+
+/*
+ * 数量と金額は離れた 2 つの右寄せの列（絵は右端が 884 と 976）。
+ * 金額の列を 92 にすると、数量の右端が絵と同じ 884 になる。
+ */
+.itemQty,
+.itemAmount {
+  font-size: var(--text-body);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--tpl-rs-lh-14);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.itemQty {
+  flex: 0 0 var(--tpl-rt-dlv-item-qty);
+  font-weight: 500;
+}
+
+.itemAmount {
+  flex: 0 0 var(--tpl-rt-dlv-item-amount);
+  font-weight: 600;
+}
+
+/* 合計の段。区切りの線は最後の品目の行が持つのでここでは引かない。 */
+.total {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding-top: var(--tpl-rt-dlv-total-pad-top);
+}
+
+.total .itemName,
+.total .itemAmount {
+  font-weight: 700;
+}
+
+.total .itemAmount {
+  font-size: var(--tpl-rt-dlv-total-amount);
+  line-height: var(--tpl-rt-dlv-total-lh);
+}
+
+/*
+ * 絵（dgeTy・XCVGd）の確認の窓の頭は白地で、左に丸い印が付く。中身は絵ごとに違う
+ * （dgeTy は注意三角、XCVGd は一時停止の印）が、印の地色と大きさは同じなのでここで持つ。
+ * 題の段の形（中央そろえ・間12・題 18/700）は共通の窓の任意の引数 `titleRow="mark"` に
+ * 移した。画面CSSから共通部品の見た目を上書きしない（設計ルール§2）。
+ */
+.warnMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-rt-dlv-mark);
+  height: var(--tpl-rt-dlv-mark);
+  border-radius: var(--radius-pill);
+  background: var(--color-status-danger-soft);
+  color: var(--color-danger);
+}
+
+/* 停止するサービスの並び。1枚ずつの箱は共通の CheckCard。 */
+.stopList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tpl-rt-dlv-gap);
+}
+
+/*
+ * 絵（XCVGd `To5Y0`）の「停止する時間」は、つながった帯ではなく
+ * 離れた枠付きの札を4つ（30分・60分・90分・本日中、高さ32・間8）並べる。
+ * この見た目は共通の切り替え部品が持つ（segmented.module.css の
+ * `[data-appearance='intake-stop']`）。画面側では上書きしない。
+ * 高さ・左右の余白は --tpl-rt-dlv-time-h / --tpl-rt-dlv-time-pad をそのまま使う。
+ */
+
+/* 日付の欄は絵の幅（185）で置く。欄は部品の外の幅いっぱいに広がるので、幅はこの外箱が決める。 */
+.filterDate {
+  flex: 0 0 var(--tpl-rt-dlv-filter-date);
+  min-width: 0;
+}
+
+/* 状態による理由は、同じサービスの操作の次の行にまとめる。 */
+.serviceTop,
+.headActions { flex-wrap: wrap; }
+
+/* 状態理由の行数が違っても、横並びの札と件数は同じ下端にそろえる。 */
+.serviceBottom { margin-top: auto; }
+
+/* 理由の行はその操作だけと縦に組み、頭の操作列全体へ広げない。 */
+.intakeAction {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tpl-rt-dlv-act-gap);
+}
+
+/* 店舗の数が分かるまで操作欄の位置だけを保つ。 */
+.pendingStore { visibility: hidden; }

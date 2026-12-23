@@ -1,0 +1,202 @@
+/* 業種ダッシュボード（XBkC2）。寸法は --tpl-sd-*・--polish-*・--text-* だけで書く。 */
+
+.grow { flex: 1 1 auto; min-inline-size: 0; }
+.muted, .cellMuted { color: var(--color-ink-faint); font-size: var(--text-label); line-height: var(--text-caption--line-height); white-space: nowrap; }
+
+/* 頭の下の段（日付・担当・比べる・読み直す） */
+.head { display: flex; flex-direction: column; gap: var(--polish-space-row); }
+.dateBox { flex: 0 0 var(--tpl-sd-date-w); inline-size: var(--tpl-sd-date-w); }
+.dateBox[data-short] { flex-basis: var(--tpl-sd-date-short-w); inline-size: var(--tpl-sd-date-short-w); }
+.updated { color: var(--color-ink-faint); font-size: var(--text-label); white-space: nowrap; }
+
+.inset { display: flex; flex-direction: column; gap: var(--polish-space-field); padding-inline: var(--polish-space-section); }
+/* 頭の下の縦積みが間隔の唯一の持ち主。共有Noticeの上下余白を消し、帯→帯を12にそろえる。 */
+:global(:root) .inset > :global([data-design-part='notice']) { margin-block: 0; }
+.alert { min-inline-size: 0; }
+.alertActions { display: flex; gap: var(--polish-space-row); flex-wrap: nowrap; }
+
+.tabRow { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--polish-space-row) var(--polish-space-section); padding-block-start: var(--polish-space-field); padding-inline: var(--polish-space-section); border-bottom: 1px solid var(--color-hairline); }
+/* タブの段の右端の操作。狭い幅ではタブの下へ折り返して右に寄せる（タブに重ねない）。 */
+.tabRowActions { display: flex; align-items: center; gap: var(--polish-space-row); margin-inline-start: auto; padding-block-end: var(--space-4); }
+/* 追加決まり1: 右の列の開閉はタブの段に入れる。右の列が畳む幅でのみ出す。 */
+.tabAsideToggle { display: none; }
+.content { padding: var(--polish-space-card) var(--polish-space-section) var(--polish-space-section); }
+
+/* 右の列のカード */
+.sideCard { min-inline-size: 0; }
+.sideHead { display: flex; align-items: center; gap: var(--polish-space-row); min-inline-size: 0; }
+.sideTitle { margin: var(--tpl-sd-text-margin); color: var(--color-ink); font-size: var(--text-callout); font-weight: 700; line-height: var(--text-body--line-height); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todayHeader { display: flex; align-items: center; flex-wrap: wrap; gap: var(--polish-space-row); min-inline-size: 0; }
+.todayHeader > button { margin-inline-start: auto; }
+.todayTitle { margin: var(--tpl-sd-text-margin); color: var(--color-ink); font-size: var(--tpl-sd-today-title-size); font-weight: var(--font-weight-bold); line-height: var(--text-lead--line-height); }
+.sideLink { display: inline-flex; align-items: center; gap: var(--polish-space-row); color: var(--color-accent-deep); font-size: var(--text-label); font-weight: 500; white-space: nowrap; text-decoration: none; }
+.sideRow { display: flex; align-items: baseline; gap: var(--polish-space-row); min-inline-size: 0; }
+.sideLabel { color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
+.sideValue { color: var(--color-ink); font-size: var(--text-body); font-weight: 700; white-space: nowrap; }
+.sideValue[data-tone='danger'] { color: var(--color-danger); }
+.sideMore { color: var(--color-link); font-size: var(--text-body); font-weight: 600; text-decoration: none; }
+.sideAction { display: flex; }
+/* 今日の確認：開いた項目の中身。項目名・日時は 12 の灰、名前と値は 14 の黒（右の欄の決まり）。 */
+.todayBookings { display: flex; flex-direction: column; gap: var(--polish-space-field); margin: 0; padding: 0; list-style: none; }
+.todayBooking { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name source' 'when when'; align-items: center; column-gap: var(--polish-space-row); row-gap: var(--space-2); min-inline-size: 0; }
+.todayBookingName { grid-area: name; min-inline-size: 0; overflow: hidden; color: var(--color-ink); font-size: var(--text-callout); font-weight: var(--font-weight-ui); line-height: var(--text-lh); white-space: nowrap; text-overflow: ellipsis; }
+.todayBookingSource { grid-area: source; display: inline-flex; min-inline-size: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); }
+.todayBookingWhen { grid-area: when; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.todayValues { display: flex; flex-direction: column; gap: var(--polish-space-row); margin: 0; }
+.todayValue { display: flex; align-items: baseline; gap: var(--polish-space-row); min-inline-size: 0; }
+.todayValueLabel { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); white-space: nowrap; text-overflow: ellipsis; }
+.todayValueText { flex: 0 0 auto; margin: 0; color: var(--color-ink); font-size: var(--text-callout); font-weight: var(--font-weight-ui); line-height: var(--text-lh); white-space: nowrap; }
+.todayValueText[data-tone='danger'] { color: var(--color-danger); }
+.todayNote { margin: var(--polish-space-row) 0 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); }
+.todayNote:first-child { margin-top: 0; }
+/* 飲食の新着予約の確認済み：行の操作は来店の日時の右（2段目の右端）。すべて確認済み・直前の分を戻す操作は行の下に1行ずつ。 */
+.todayBooking[data-ack] { grid-template-areas: 'name source' 'when ack'; }
+.todayBookingAck { grid-area: ack; display: inline-flex; justify-self: end; min-inline-size: 0; }
+.todayAckAll { display: flex; min-inline-size: 0; margin-block-start: var(--polish-space-row); }
+/* 戻す操作は文のすぐ右。並ばない幅では次の行へ送り、文は1行のまま（入りきらない時だけ省略し title で全文）。 */
+.todayAckDone { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--polish-space-row); row-gap: var(--space-2); min-inline-size: 0; margin: var(--polish-space-row) 0 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--font-weight-ui); line-height: var(--text-lh); }
+.todayAckDoneText { flex: 0 1 auto; max-inline-size: 100%; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.todayAckDoneAction { display: inline-flex; flex: none; }
+.cardNote { margin: var(--tpl-sd-text-margin); color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--text-caption--line-height); }
+
+/* 一覧（表） */
+.list { display: flex; flex-direction: column; min-inline-size: 0; }
+.listTools { display: flex; align-items: center; gap: var(--polish-space-row); }
+.search { inline-size: var(--tpl-sd-search-w); flex: 0 0 auto; }
+.cellText { color: var(--color-ink); font-size: var(--text-body); white-space: nowrap; }
+.cellStrong { color: var(--color-ink); font-size: var(--text-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
+.cellSub { color: var(--color-ink-secondary); font-size: var(--text-micro); line-height: var(--text-caption--line-height); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
+.nameButton { all: unset; cursor: pointer; color: var(--color-ink); font-size: var(--text-body); font-weight: 600; min-inline-size: 0; overflow: hidden; }
+.nameButton:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); }
+.textAction { all: unset; cursor: pointer; color: var(--color-ink); font-size: var(--text-body); font-weight: 600; white-space: nowrap; }
+.textAction:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); }
+.resultChoices { display: flex; gap: var(--polish-space-card); }
+.actionPair { display: inline-flex; gap: var(--polish-space-row); }
+.listNote { margin: var(--tpl-sd-text-margin); padding-block-start: var(--polish-space-field); color: var(--color-ink-faint); font-size: var(--text-label); }
+.fill { display: flex; flex-direction: column; gap: var(--polish-space-row); }
+.fillTrack { display: block; inline-size: var(--tpl-sd-fill-w); block-size: var(--tpl-sd-fill-h); border-radius: var(--radius-pill); background: var(--color-track); overflow: hidden; }
+.fillBar { display: block; block-size: 100%; border-radius: var(--radius-pill); background: var(--color-success); }
+.fillBar[data-tone='full'] { background: var(--tpl-sd-amber); }
+
+/* 盤（時間×担当） */
+.board { display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--color-canvas); box-shadow: var(--card-shadow), var(--card-edge); overflow: hidden; }
+.boardTools { display: flex; align-items: center; gap: var(--polish-space-row); min-block-size: var(--tpl-sd-tools-h); padding-inline: var(--polish-space-card); }
+.nextChip { display: inline-flex; align-items: center; gap: var(--polish-space-row); min-block-size: var(--tpl-sd-head-h); padding-inline: var(--polish-space-field); border-radius: var(--radius-pill); background: var(--color-accent-soft); color: var(--color-accent-deep); font-size: var(--text-label); white-space: nowrap; }
+.nextChip strong { font-size: var(--text-body); }
+.boardStaff, .weekHead { display: flex; min-block-size: var(--tpl-sd-staff-h); }
+.boardTimeHead { flex: 0 0 var(--tpl-sd-time-col); }
+.boardColumnHead { display: flex; flex: 1 1 0; align-items: center; gap: var(--polish-space-row); padding-inline: var(--polish-space-field); min-inline-size: 0; }
+.face { display: inline-flex; flex: 0 0 var(--tpl-sd-face); align-items: center; justify-content: center; block-size: var(--tpl-sd-face); border-radius: var(--radius-pill); background: var(--color-shell); color: var(--color-ink-secondary); font-size: var(--text-body); font-weight: 600; }
+.faceText { display: flex; flex: 1 1 auto; flex-direction: column; min-inline-size: 0; }
+.faceName { display: flex; align-items: baseline; gap: var(--polish-space-row); font-size: var(--text-body); white-space: nowrap; min-inline-size: 0; }
+.faceName strong { overflow: hidden; text-overflow: ellipsis; }
+.faceNext { color: var(--color-accent-deep); font-size: var(--text-label); font-weight: 600; white-space: nowrap; }
+.faceNext[data-off] { color: var(--color-status-warn-deep); }
+.boardGrid, .weekGrid { position: relative; isolation: isolate; min-inline-size: 0; }
+.weekGrid { block-size: calc(var(--tpl-sd-week-hour) * 10 + var(--tpl-sd-board-top)); }
+.boardPast { position: absolute; inset-inline: var(--tpl-sd-time-col) 0; inset-block-start: 0; background: var(--tpl-sd-past); }
+.boardLine { position: absolute; inset-inline: var(--tpl-sd-time-col) 0; border-block-start: 1px solid var(--tpl-sd-line); }
+.boardLine[data-half] { border-block-start-color: var(--tpl-sd-line-soft); }
+.boardHour { position: absolute; inset-inline-start: calc(var(--tpl-sd-time-col) * -1); inline-size: var(--tpl-sd-time-col); transform: translateY(-50%); padding-inline: var(--polish-space-row); color: var(--color-ink-faint); font-size: var(--text-micro); font-weight: 500; }
+.boardDivider { position: absolute; inset-block: 0; border-inline-start: 1px solid var(--tpl-sd-line); }
+.boardDivider[data-closed] { display: flex; align-items: center; justify-content: center; background: var(--color-canvas-sunken); }
+.closedLabel { color: var(--color-ink-secondary); font-size: var(--text-label); font-weight: 600; }
+.entryWrap { position: absolute; z-index: 2; padding-inline: var(--polish-space-row); }
+.star { color: inherit; flex: 0 0 auto; }
+.boardLegend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-field); padding: var(--polish-space-field) var(--polish-space-card); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
+
+/* カレンダー */
+.calendar { display: flex; flex-direction: column; gap: var(--polish-space-field); min-inline-size: 0; }
+.calTools { display: flex; align-items: center; gap: var(--polish-space-row); }
+.calPager { display: flex; align-items: center; gap: var(--polish-space-row); }
+.calTitle { margin: var(--tpl-sd-text-margin); color: var(--color-ink); font-size: var(--text-section); font-weight: 700; white-space: nowrap; }
+.calLegend { display: inline-flex; align-items: center; gap: var(--polish-space-row); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
+.calLegend i { display: inline-block; inline-size: var(--polish-space-field); block-size: var(--polish-space-field); border-radius: var(--radius-mini); background: var(--color-canvas); border: 1px solid var(--color-control-border); }
+.calLegend i[data-k='free'] { background: var(--tpl-sd-free); }
+.calLegend i[data-k='off'] { background: var(--color-canvas-sunken); }
+.calLegend i[data-k='few'] { background: var(--polish-status-warning-bg); }
+.calLegend i[data-k='full'] { background: var(--polish-status-danger-bg); }
+.calLegend i[data-k='now'] { background: var(--color-success); }
+.calLegend i[data-k='prev'] { background: var(--color-ink-disabled); }
+.weekFrame { border: 1px solid var(--card-edge); box-shadow: var(--card-shadow); border-radius: var(--radius-card); overflow: hidden; }
+.weekHead { border-block-end: 1px solid var(--color-hairline); background: var(--polish-table-head-bg); }
+.weekDay { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; min-inline-size: 0; color: var(--color-ink-secondary); font-size: var(--text-micro); }
+.weekDay strong { color: var(--color-ink); font-size: var(--text-body); }
+.weekDay[data-today] { background: var(--tpl-sd-week-today); }
+.weekDay[data-today] strong { color: var(--color-accent-deep); }
+.weekEntry, .weekFree { all: unset; box-sizing: border-box; position: absolute; display: flex; flex-direction: column; padding: var(--polish-space-row); border-radius: var(--radius-control); cursor: pointer; overflow: hidden; font-size: var(--text-micro); }
+.weekEntry { border-inline-start: var(--tpl-sd-accent-w) solid var(--color-info); background: var(--tpl-sd-booked); color: var(--color-ink-secondary); box-shadow: var(--tpl-style-inset-line); }
+.weekEntry strong { color: var(--color-ink); font-size: var(--text-micro); }
+.weekFree { flex-direction: row; align-items: flex-start; gap: var(--polish-space-row); background: var(--tpl-sd-free); color: var(--color-accent-deep); font-weight: 600; }
+.weekEntry, .weekFree { inline-size: auto; }
+.weekEntry:focus-visible, .weekFree:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); }
+.dayList { display: flex; flex-direction: column; gap: var(--polish-space-field); }
+.dayListHead { display: flex; align-items: center; gap: var(--polish-space-row); }
+.dayListCard { display: flex; flex-direction: column; padding: var(--polish-space-row) var(--polish-space-card); border-radius: var(--radius-card); background: var(--color-canvas); box-shadow: var(--card-shadow), var(--card-edge); }
+.dayRow { display: flex; align-items: center; gap: var(--polish-space-field); min-block-size: var(--tpl-sd-row-h); min-inline-size: 0; }
+.dayTime { color: var(--color-ink); font-size: var(--text-body); }
+.dayHint { display: flex; gap: var(--polish-space-row); margin: var(--tpl-sd-text-margin); color: var(--color-ink-secondary); font-size: var(--text-label); }
+
+/* 教室の名簿 */
+.roster { display: flex; flex-direction: column; gap: var(--polish-space-field); padding: var(--polish-space-section) var(--polish-space-section) var(--polish-space-card); border-radius: var(--radius-card); background: var(--color-canvas); box-shadow: var(--card-shadow), var(--card-edge); }
+.rosterHead { display: flex; align-items: flex-start; gap: var(--polish-space-row); }
+.rosterTitle { display: flex; flex: 1 1 auto; flex-direction: column; min-inline-size: 0; }
+.rosterTitle h3 { margin: var(--tpl-sd-text-margin); color: var(--color-ink); font-size: var(--text-title); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rosterMeta, .rosterTools, .rosterFoot { display: flex; align-items: center; gap: var(--polish-space-row); }
+.rosterList { display: flex; flex-direction: column; }
+.rosterRow { display: flex; align-items: center; gap: var(--polish-space-field); min-block-size: var(--tpl-sd-row-h); border-block-end: 1px solid var(--color-hairline); }
+.rosterName { display: flex; flex-direction: column; min-inline-size: 0; }
+.rosterName strong { font-size: var(--text-body); white-space: nowrap; }
+.rosterAttend { display: flex; justify-content: flex-end; min-inline-size: var(--tpl-sd-col-state); }
+.sideMoreButton { all: unset; display: inline-flex; align-items: center; gap: var(--polish-space-row); color: var(--color-accent-deep); font-size: var(--text-label); font-weight: 600; cursor: pointer; }
+.sideMoreButton:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); }
+.attendDone { color: var(--color-accent-deep); font-size: var(--text-label); font-weight: 600; white-space: nowrap; }
+
+/* 分析 */
+.chartCard { min-inline-size: 0; }
+.sectionTitle { display: flex; align-items: center; gap: var(--polish-space-row); margin: var(--tpl-sd-text-margin); color: var(--color-ink); font-size: var(--text-callout); font-weight: 700; white-space: nowrap; }
+.pairChart { display: grid; grid-template-columns: var(--tpl-sd-time-col) minmax(0, 1fr); grid-template-rows: var(--tpl-sd-chart-h) auto; }
+.pairTicks { display: flex; flex-direction: column; justify-content: space-between; color: var(--color-ink-faint); font-size: var(--text-nano); }
+.pairPlot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--polish-space-row); border-block-end: 1px solid var(--tpl-sd-line); background-image: linear-gradient(var(--tpl-sd-line) 1px, transparent 1px); background-size: 100% 50%; }
+.pairGroup { display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; gap: var(--space-2); block-size: 100%; }
+.pairGroup i { display: block; inline-size: 40%; border-radius: var(--radius-mini) var(--radius-mini) 0 0; background: var(--color-success); }
+.pairGroup i[data-k='prev'] { background: var(--color-ink-disabled); }
+.pairAxis { grid-column: 2; display: flex; justify-content: space-between; padding-block-start: var(--polish-space-row); color: var(--color-ink-faint); font-size: var(--text-nano); }
+.split { display: block; block-size: var(--tpl-sd-split-h); border-radius: var(--radius-pill); background: var(--color-track); overflow: hidden; }
+.split i { display: block; block-size: 100%; border-radius: var(--radius-pill); background: var(--color-success); }
+.barRow { display: flex; flex-direction: column; gap: var(--polish-space-row); }
+.barRow .split { block-size: var(--tpl-sd-bar-h); }
+
+/* 表示を変える・休みを入れる */
+.drawerBody { display: flex; flex-direction: column; gap: var(--polish-space-section); }
+.drawerBase, .drawerLocked { display: flex; align-items: center; gap: var(--polish-space-field); padding: var(--polish-space-card); border-radius: var(--radius-card); background: var(--polish-table-head-bg); }
+.drawerPick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-row); }
+.drawerLocked { background: transparent; border: 1px solid var(--color-hairline); }
+.drawerBaseText { display: flex; flex-direction: column; min-inline-size: 0; font-size: var(--text-body); }
+.drawerSection { display: flex; flex-direction: column; gap: var(--polish-space-row); }
+.drawerSectionHead { display: flex; align-items: center; gap: var(--polish-space-row); }
+.drawerSectionHead h3 { margin: var(--tpl-sd-text-margin); font-size: var(--text-callout); font-weight: 700; }
+.drawerRow { display: flex; align-items: center; gap: var(--polish-space-field); min-block-size: var(--polish-table-head); }
+.drawerLabel { color: var(--color-ink); font-size: var(--text-body); font-weight: 500; white-space: nowrap; }
+.drawerFoot { display: flex; justify-content: center; gap: var(--polish-space-field); }
+.dialogBody { display: flex; flex-direction: column; gap: var(--polish-space-card); }
+.dialogInline { display: flex; align-items: center; gap: var(--polish-space-row); }
+.chipRow { display: flex; flex-wrap: wrap; gap: var(--polish-space-row); padding-block-start: var(--polish-space-row); }
+
+/* 白い板が 1100 未満のときは右の列を畳む（決まり：右の欄は 1100 未満で畳む）。 */
+@container v8-page (max-width: 1099px) {
+  .tabAsideToggle { display: contents; }
+  /* 更新時刻は補足なので狭い板では隠し、1段の操作を落とさない。 */
+  .updated { display: none; }
+  /* 前回の表示を出している間は、古い数字だと分かるよう狭い板でも出す。 */
+  .updated[data-dashboard-previous] { display: inline; }
+}
+
+.statePay { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
+
+/* スマホの幅では、分析の表の行の名前（コース名など）を省略せず折り返す。2 文字で切れると何の行か分からない（12/21 健太の点検 7）。 */
+@container v8-page (max-width: 639px) {
+  .cellStrong[data-analytics-row-name] { white-space: normal; overflow-wrap: anywhere; }
+  /* 列の間を詰めて、名前の列に幅を回す（数の列は中身の幅のまま）。 */
+  .chartCard { --sd-analytics-table-gap: 6px; }
+}

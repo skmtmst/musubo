@@ -1,35 +1,66 @@
-/*
- * 統合ユーザーの表は、表の外側の余白を左右で同じにする。
- *
- * 見出しの「操作」と各行の「詳細を見る」が右の枠にくっついて見えた。
- * 最後の列の右の余白を、最初の列の左の余白と同じ px-5 にそろえる。
- * 見出し行と本文行の両方でそろえないと、1440px で左右がずれる。
- */
-
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const TABLE = readFileSync(join(HERE, 'users-table.tsx'), 'utf8')
-const ROW = readFileSync(join(HERE, 'user-row.tsx'), 'utf8')
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
+const stableRole = verifiedStaffRole('owner')
+const stableAccount = { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }
 
-/** 説明の文だけで通ってしまわないよう、判定の前にコメントを落とす。 */
-function code(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-}
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/users',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => stableAccount }))
+vi.mock('@/lib/staff-role', async (orig: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await orig()),
+  useStaffRole: () => stableRole,
+  canManageRole: () => true,
+}))
+vi.mock('@/v8/users', () => ({
+  USERS_PAGE_SIZE: 20,
+  useMergedUsers: () => ({
+    rows: [{
+      key: 'u-1', primaryName: '山田太郎', identityKeyKind: 'uid', identityKey: 'uid-1',
+      emails: [], phones: [], tags: [],
+      accounts: [{ accountId: 'acc-1', accountName: '本店', friendId: 'f-1', displayName: '山田太郎', followedAt: '2026-10-01T00:00:00Z', status: 'active' }],
+      latestActivityAt: '2026-10-01T00:00:00Z',
+    }],
+    total: 1, memberTotal: 1, page: 1, setPage: vi.fn(),
+    search: '', setSearch: vi.fn(), uidFilter: 'all', setUidFilter: vi.fn(),
+    accountFilter: 'all', setAccountFilter: vi.fn(),
+    accounts: [{ id: 'acc-1', name: '本店' }],
+    accountOptions: [{ id: 'acc-1', name: '本店' }],
+    loading: false, error: null, reload: vi.fn(), onlyDups: false, setOnlyDups: vi.fn(),
+  }),
+}))
+vi.mock('@/components/users/use-users-summary', () => ({
+  useUsersSummary: () => ({ loading: false, error: null, data: { totalPeople: 1, linkedUid: 1, multiAccount: 0, unlinked: 0 } }),
+}))
+
+import UsersV8 from '@/app/users/users-screen'
+
+const CSS = readFileSync(join(__dirname, '../../app/friends/friends-v8.module.css'), 'utf8')
+
+afterEach(cleanup)
 
 describe('統合ユーザーの表の左右の余白', () => {
-  it('見出し行の左端と右端は px-5', () => {
-    const body = code(TABLE)
-    expect(body).toContain('<Th className="pl-5">統合ユーザー</Th>')
-    expect(body).toContain('<Th align="right" className="pr-5">操作</Th>')
-  })
-
-  it('本文行の左端と右端は px-5', () => {
-    const body = code(ROW)
-    expect(body).toContain('py-3 pr-3 pl-5 text-sm font-semibold text-ink')
-    expect(body).toContain('py-3 pr-5 pl-3 text-right')
+  it('統合ユーザー表はthead/tbodyを描画し、CSSの見出し・本文セル余白12pxを保つ', () => {
+    const { container } = render(React.createElement(UsersV8))
+    expect(container.querySelector('table thead th')).not.toBeNull()
+    expect(container.querySelector('table tbody td')).not.toBeNull()
+    expect(CSS).toMatch(/\.table th\s*{[^}]*padding:\s*10px 12px/s)
+    expect(CSS).toMatch(/\.table td\s*{[^}]*padding:\s*12px;/s)
   })
 })

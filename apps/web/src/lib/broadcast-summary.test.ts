@@ -6,7 +6,7 @@
  * 気づく手がかりが画面のどこにも無い。
  */
 import { describe, it, expect } from 'vitest'
-import { messageTypeLabel, contentExcerpt, audienceSummary, rowExcerpt } from './broadcast-summary'
+import { messageTypeLabel, contentExcerpt, audienceSummary, rowExcerpt, audienceNamesNeeded, audienceNamesUsable } from './broadcast-summary'
 
 describe('送るものの種別', () => {
   it('種別ごとの名前を出す', () => {
@@ -19,6 +19,7 @@ describe('送るものの種別', () => {
   it('知らない種別を「Flex」と言い張らない', () => {
     // 前は text / image 以外をすべて「Flex」と出していた。
     expect(messageTypeLabel('unknown_kind')).toBe('unknown_kind')
+    expect(messageTypeLabel('__proto__')).toBe('__proto__')
   })
 })
 
@@ -55,7 +56,7 @@ describe('本文の抜粋', () => {
 
   it('Flex は最初の文字列を拾う', () => {
     const flex = JSON.stringify({ type: 'bubble', body: { type: 'box', contents: [{ type: 'text', text: 'こんにちは' }] } })
-    expect(contentExcerpt('flex', flex)).toBe('こんにちは')
+    expect(contentExcerpt('flex', flex)).toBe('カード：こんにちは')
   })
 
   it('壊れたJSONでも一覧を壊さない', () => {
@@ -81,6 +82,13 @@ describe('宛先の要約', () => {
 
   it('消えたタグでも壊れない', () => {
     expect(audienceSummary({ targetType: 'tag', targetTagId: 'gone' }, tagName)).toBe('タグ（削除済み）')
+  })
+
+  it('未選択の印がある空タグだけ未選択と表示し、実物や削除済みのタグを変えない', () => {
+    expect(audienceSummary({ targetType: 'tag', targetTagId: '', draftPayload: { draftTargetMode: 'unselected' } }, tagName)).toBe('送る相手は未選択')
+    expect(audienceSummary({ targetType: 'tag', targetTagId: 't1', draftPayload: { draftTargetMode: 'unselected' } }, tagName)).toBe('タグ：VIP')
+    expect(audienceSummary({ targetType: 'tag', targetTagId: 'gone', draftPayload: { draftTargetMode: 'unselected' } }, tagName)).toBe('タグ（削除済み）')
+    expect(audienceSummary({ targetType: 'tag', targetTagId: null }, tagName)).toBe('タグ（削除済み）')
   })
 
   it('詳細条件を「タグ指定」と言い張らない', () => {
@@ -173,5 +181,26 @@ describe('一覧の1行目に出す「内容／種別」', () => {
     const value = rowExcerpt('text', '')
     expect(value).toBe('テキスト')
     expect(value).not.toContain('undefined')
+  })
+})
+
+describe('宛先の名前が片方だけ読めないとき（監査 WEB310）', () => {
+  const scenarioOnly = {
+    targetType: 'segment',
+    segmentConditions: { operator: 'AND', rules: [{ type: 'scenario_subscribed', value: 'sc-1' }] },
+  } as unknown as Parameters<typeof audienceNamesNeeded>[0]
+  const tagOnly = { targetType: 'tag', targetTagId: 't-1' }
+
+  it('シナリオ1つの宛先は、シナリオ名が読めていなければ要約しない', () => {
+    const needed = audienceNamesNeeded(scenarioOnly)
+    expect(needed).toEqual({ tags: false, scenarios: true })
+    expect(audienceNamesUsable(needed, { tags: true, scenarios: false })).toBe(false)
+    expect(audienceNamesUsable(needed, { tags: false, scenarios: true })).toBe(true)
+  })
+
+  it('タグの宛先は、タグ名が読めていなければ要約しない（シナリオの失敗は関係ない）', () => {
+    const needed = audienceNamesNeeded(tagOnly)
+    expect(audienceNamesUsable(needed, { tags: false, scenarios: true })).toBe(false)
+    expect(audienceNamesUsable(needed, { tags: true, scenarios: false })).toBe(true)
   })
 })

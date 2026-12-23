@@ -11,7 +11,7 @@ import {
   scopeLevelsToKeys,
 } from './staff-permissions.js';
 
-describe('一斉配信の操作キー（v6-06 §6）', () => {
+describe('一斉配信の操作キー（-06 §6）', () => {
   it('運用の配信editには下書き・テスト・送信・CSVが組で付く', async () => {
     const { edit } = scopeLevelsToKeys(BUNDLE_PRESETS.operations.levels);
     expect(edit).toContain('/broadcasts');
@@ -43,5 +43,21 @@ describe('一斉配信の操作キー（v6-06 §6）', () => {
     const withoutOperationKeys = edit.filter((key) => !key.startsWith('broadcast.'));
     const levels = keysToScopeLevels(withoutOperationKeys, []);
     expect(levels.delivery).toBe('edit');
+  });
+});
+
+describe('飲食店の予約の権限設定', () => {
+  it('飲食店の予約の編集を付与でき、ホームには広げず保存した設定を復元できる', () => {
+    const { edit, view } = scopeLevelsToKeys({ restaurant_reservations: 'edit' });
+    expect(edit).toEqual(['/restaurant-test/reservations']);
+    expect(view).toEqual([]);
+    expect(keysToScopeLevels(edit, view).restaurant_reservations).toBe('edit');
+    expect(keysToScopeLevels(['/booking/bookings', '/events'], []).booking).toBe('edit');
+  });
+  it('閲覧の設定では予約編集の鍵を付けない', () => {
+    const { edit, view } = scopeLevelsToKeys({ restaurant_reservations: 'view' });
+    expect(edit).toEqual([]);
+    expect(view).toEqual(['/restaurant-test/reservations']);
+    expect(keysToScopeLevels(edit, view).restaurant_reservations).toBe('view');
   });
 });

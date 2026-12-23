@@ -1,6 +1,10 @@
+import { hasStaffAccess, hasDeliveryAccess, type DeliveryFeature, type StaffFeatureOperation } from '@line-crm/shared';
+
 import type { Context, MiddlewareHandler } from 'hono';
-import type { Env } from '../index.js';
-import type { StaffRole } from './auth.js';
+import type { Env } from '../worker-env.js';
+import type { StaffRole } from './auth/principal/auth.js';
+import { readOperationPermissions } from './auth/permissions/auth.js';
+import { isHqBusinessOperation } from './hq-role-policy.js';
 
 /**
  * 役割による門番。
@@ -15,7 +19,12 @@ import type { StaffRole } from './auth.js';
 export function requireRole(...allowed: StaffRole[]): MiddlewareHandler<Env> {
   return async (c, next) => {
     const staff = c.get('staff');
-    if (!staff || !allowed.includes(staff.role)) {
+    const hqBusiness = staff?.hqRole === 'operator' && allowed.includes('admin')
+      && isHqBusinessOperation(c.req.method, c.req.path, staff.id);
+    const hqRead = staff?.hqRole === 'viewer' && allowed.includes('admin')
+      && ['GET', 'HEAD', 'OPTIONS'].includes(c.req.method.toUpperCase())
+      && isHqBusinessOperation(c.req.method, c.req.path, staff.id);
+    if (!staff || (!allowed.includes(staff.role) && !hqBusiness && !hqRead)) {
       return c.json(
         { success: false, error: `この操作には${roleLabel(allowed[0])}権限が必要です` },
         403,
@@ -26,7 +35,7 @@ export function requireRole(...allowed: StaffRole[]): MiddlewareHandler<Env> {
 }
 
 /**
- * 項目別permissionによる門番（N-411）。
+ * 項目別permissionによる門番。
  *
  * owner/admin は常に通す。staff は保存済みの権限キーで判定する:
  *   - permissionKeys … すべてのメソッドで有効（edit）
@@ -38,18 +47,31 @@ export function hasStaffPermission(c: Context<Env>, permission: string): boolean
   const staff = c.get('staff');
   if (!staff) return false;
   if (staff.role === 'owner' || staff.role === 'admin') return true;
+  if (staff.hqRole === 'operator') return permission !== 'administrator';
+  if (staff.hqRole === 'viewer') return ['GET', 'HEAD', 'OPTIONS'].includes(c.req.method.toUpperCase()) && permission !== 'administrator';
   const safeRead = c.req.method === 'GET' || c.req.method === 'HEAD' || c.req.method === 'OPTIONS';
   return staff.permissionKeys?.includes(permission) === true
     || (safeRead && staff.viewPermissionKeys?.includes(permission) === true);
 }
 
-export function requirePermission(permission: string): MiddlewareHandler<Env> {
+export function requirePermission(permission: string, ...alternatives: string[]): MiddlewareHandler<Env> {
   return async (c, next) => {
-    if (!hasStaffPermission(c, permission)) {
+    if (![permission, ...alternatives].some(key => hasStaffPermission(c, key))) {
       return c.json(
         { success: false, error: 'この操作を実行する権限がありません' },
         403,
       );
+    }
+    return next();
+  };
+}
+
+/** 表に明記された読取操作だけを、指定のいずれかの閲覧鍵で通す。 */
+export function requireReadOperationPermission(): MiddlewareHandler<Env> {
+  return async (c, next) => {
+    const permissions = readOperationPermissions(c.req.method, c.req.path);
+    if (!permissions?.some(permission => hasStaffAccess(c.get('staff'), permission, true))) {
+      return c.json({ success: false, error: 'この操作を実行する権限がありません' }, 403);
     }
     return next();
   };
@@ -112,4 +134,14 @@ function roleLabel(role: StaffRole | undefined): string {
     default:
       return '相応の';
   }
+}
+
+/** 操作の鍵を束と共通の表から選ぶ。アカウント境界は各routeで確認する。 */
+export function requireDeliveryAccess(feature: DeliveryFeature, operation: StaffFeatureOperation = 'edit'): MiddlewareHandler<Env> {
+  return async (c, next) => {
+    if (!hasDeliveryAccess(c.get('staff'), feature, operation)) {
+      return c.json({ success: false, error: 'この機能を操作する権限がありません' }, 403);
+    }
+    return next();
+  };
 }

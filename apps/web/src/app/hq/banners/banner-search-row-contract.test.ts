@@ -1,75 +1,90 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
+import { within } from '@testing-library/react'
+// @vitest-environment happy-dom
+import { createElement } from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const read = (rel: string) => readFileSync(join(HERE, rel), 'utf8')
-const PROJECTS = read('../../../components/hq/banners/projects-section.tsx')
-const LIBRARY = read('../../../components/hq/banners/library-section.tsx')
-const SHELL = read('../../../components/hq/banners/banner-shell.tsx')
+const navigation = vi.hoisted(() => ({ query: '' }))
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(navigation.query),
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn() }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', useStaffIdentity: () => ({ id: 'banner-qa', role: 'owner' }), canManageRole: () => true }))
+vi.mock('@/lib/api', async (original) => ({
+  ...await original<typeof import('@/lib/api')>(),
+  api: {
+    hqBanners: {
+      presets: vi.fn(async () => ({ success: true, data: { presets: [], usage: null } })),
+      stats: vi.fn(async () => ({ success: true, data: { projects: { active: 0, archived: 0 }, deliveredImages: 0, deliveredAccounts: 0 } })),
+      projects: { list: vi.fn(async () => ({ success: true, data: [] })) },
+      images: { list: vi.fn(async () => ({ success: true, data: [] })) },
+    },
+    lineAccounts: { list: vi.fn(async () => ({ success: true, data: [] })) },
+  },
+}))
 
-/**
- * U017 / U032: バナー生成の検索欄の潰れと、タブへの操作ボタンの重なり
- * （外部UI監査 ab9d80b07）。
- *
- * U017: 390pxで並び順に幅を取られ、検索欄がほぼ四角形まで潰れていた。
- * 検索は全幅の独立行にし、並び順は次の行へ。画像ライブラリの検索も同じ形。
- *
- * U032: 390pxでタブと右端の操作（プロジェクトを作る・アーカイブを見る）が
- * 表示領域を取り合い、ラベルを隠していた。狭い幅ではタブ行を折り返して
- * 操作を別行にする。
- *
- * ブラウザの実測幅は vitest では取れないので、**潰れない構造**を
- * 契約として見る。
- */
-const searchRowBlock = (src: string): string => {
-  const start = src.indexOf('data-search-row')
-  const end = src.indexOf('</div>', start)
-  return src.slice(start, end)
-}
+import HqBannersListV8 from '@/v8/hq-banners/list'
+import { flushListUrlState } from '@/components/shared/list-url-state'
+
+beforeEach(() => {
+  flushListUrlState()
+  navigation.query = ''
+  window.history.replaceState(null, '', '/hq/banners')
+  document.documentElement.dataset.theme = 'v8'
+})
+afterEach(() => {
+  cleanup()
+  flushListUrlState()
+  delete document.documentElement.dataset.theme
+})
 
 describe('バナー生成の検索行（U017）', () => {
-  it('プロジェクト一覧の検索欄は独立した全幅の行に1つだけ置く', () => {
-    const row = searchRowBlock(PROJECTS)
-    expect(row).toContain('プロジェクト名・説明で検索')
-    expect(row, '検索欄が全幅でない').toContain('className="w-full"')
-    expect(row).not.toContain('SelectField')
-    expect(row).not.toContain('並び順')
+  it('プロジェクト検索は共通の検索スロットへ置く', async () => {
+    render(createElement(HqBannersListV8))
+    await screen.findByText('まだプロジェクトがありません')
+    expect(screen.getByRole('searchbox', { name: 'プロジェクト名・説明で探す' }).closest('[data-toolbar-search]')).not.toBeNull()
   })
+  it('プロジェクトの並び順は検索スロットの外に置く', async () => {
+    render(createElement(HqBannersListV8))
+    await screen.findByText('まだプロジェクトがありません')
+    const search = screen.getByRole('searchbox', { name: 'プロジェクト名・説明で探す' })
+    const sort = screen.getByRole('button', { name: '並び', exact: true })
+    const searchSlot = search.closest('[data-toolbar-search]')
+    const toolbar = search.closest('[data-list-toolbar]')
 
-  it('プロジェクト一覧の並び順は検索の次の行（絞り込み行）へ置く', () => {
-    const rowEnd = PROJECTS.indexOf('</div>', PROJECTS.indexOf('data-search-row'))
-    const sortAt = PROJECTS.indexOf('aria-label="並び順"')
-    expect(sortAt).toBeGreaterThan(rowEnd)
-    // 絞り込みチップと同じ行にある。
-    expect(sortAt).toBeGreaterThan(PROJECTS.indexOf('お気に入り'))
-    expect(sortAt).toBeLessThan(PROJECTS.indexOf('border-t border-hairline'))
+    // U017は描画した検索の口と並びの口の関係で守る。画面固有のCSS名には依存しない。
+    expect(searchSlot).not.toBeNull()
+    expect(toolbar).not.toBeNull()
+    expect(sort.closest('[data-list-sort]')).not.toBeNull()
+    expect(sort.closest('[data-list-toolbar]')).toBe(toolbar)
+    expect(searchSlot!.contains(sort)).toBe(false)
+    expect(sort.closest('[data-toolbar-search]')).toBeNull()
+    expect(sort.closest('[data-toolbar-end]')).not.toBeNull()
   })
-
-  it('画像ライブラリの検索欄も同じく独立した全幅の行にする', () => {
-    const row = searchRowBlock(LIBRARY)
-    expect(row).toContain('テキスト・指示・プロジェクト名で検索')
-    expect(row, '検索欄が全幅でない').toContain('className="w-full"')
-    expect(row).not.toContain('並び順')
-    // 並び順の注記は絞り込み行へ移す。
-    const rowEnd = LIBRARY.indexOf('</div>', LIBRARY.indexOf('data-search-row'))
-    expect(LIBRARY.indexOf('並び順: 作成が新しい順')).toBeGreaterThan(rowEnd)
+  it('画像検索と札・用途を同じ道具の段に置き、動かない並びを出さない', async () => {
+    navigation.query = 'tab=library'
+    render(createElement(HqBannersListV8))
+    const search = await screen.findByRole('searchbox', { name: 'テキスト・指示で探す' })
+    const chips = screen.getByRole('button', { name: /^よく使う絞り込み/ })
+    const shape = screen.getByRole('button', { name: /^よく使う絞り込み/ })
+    const searchSlot = search.closest('[data-toolbar-search]')
+    const toolbar = search.closest('[data-list-toolbar]')
+    expect(searchSlot).not.toBeNull()
+    expect(toolbar).not.toBeNull()
+    for (const control of [chips, shape]) {
+      expect(toolbar!.contains(control)).toBe(true)
+      expect(searchSlot!.contains(control)).toBe(false)
+    }
+    const menu = favoriteFiltersMenu()
+    expect(within(menu).getByText('見るもの')).toBeTruthy()
+    expect(within(menu).getByText('用途')).toBeTruthy()
+    expect(screen.queryByText('並び：作成が新しい順')).toBeNull()
   })
 })
-
-describe('バナー生成のタブ行（U032）', () => {
-  it('狭い幅ではタブと操作を別行へ折る（行の折り返しを持つ）', () => {
-    expect(SHELL).toContain('@media (width < 768px)')
-    expect(SHELL).toContain('flex-wrap: wrap')
-    expect(SHELL).toContain('height: auto')
-    // 両タブ状態（プロジェクト一覧 jGeAF／画像ライブラリ bpdek）の nav に効く。
-    expect(SHELL).toContain("[data-design-node='jGeAF'] > nav")
-    expect(SHELL).toContain("[data-design-node='bpdek'] > nav")
-  })
-
-  it('広い幅では設計どおり操作をタブ行の右端に置く（actions を渡す）', () => {
-    // `docs/v6-common-rules.md` §1-4: ヘッダー操作を独立した行にしない。
-    expect(SHELL).toContain('actions={actions}')
-  })
-})
+/*
+ * タブ行：作成の口が型の作成の場所へ渡ることとタブは v8/hq-banners/list.test.tsx
+ * 「数・タブ・説明とフォルダなしの作成入口を型へ接続する」が描いて見る。狭い幅の折り返しは
+ * v8-screen-guard（1152/1440/1920 のはみ出し0）が見る。
+ */

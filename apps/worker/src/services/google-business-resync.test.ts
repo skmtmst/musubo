@@ -7,6 +7,7 @@ import {
   processGoogleBusinessTokenKeepalive,
 } from './google-business-resync.js';
 import type { FetchLike } from './google-business.js';
+import { setConnectionStatusForEnv } from '../routes/restaurant-google.js';
 
 type Env = import('../index.js').Env;
 
@@ -84,6 +85,13 @@ function googleFetch(overrides: { failLocationId?: string } = {}): FetchLike {
         ],
       });
     }
+    if (url.includes('mybusinessbusinessinformation.googleapis.com/v1/locations/222?')) {
+      return jsonResponse({
+        name: 'locations/222',
+        openInfo: { status: 'OPEN' },
+        regularHours: { periods: [{ openDay: 'MONDAY', openTime: { hours: 10 }, closeDay: 'MONDAY', closeTime: { hours: 19 } }] },
+      });
+    }
     return jsonResponse({}, 404);
   };
 }
@@ -108,10 +116,17 @@ function connectionRow(storeId: string): Record<string, unknown> {
   return testDb.raw.prepare('SELECT * FROM rt_google_connections WHERE store_id = ?').get(storeId) as Record<string, unknown>;
 }
 
+/** 状態更新は接続1件を指すので、店舗からその接続の id を引いて渡す。 */
+function connectionRef(storeId: string): { id: string; store_id: string } {
+  const row = connectionRow(storeId);
+  return { id: String(row.id), store_id: String(row.store_id) };
+}
+
 beforeEach(async () => {
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
   testDb = createTestD1();
+  testDb.raw.prepare('UPDATE tenants SET feature_packs = ? WHERE id = ?').run('["restaurant"]', TENANT);
   calls = [];
   env = {
     DB: testDb.db,
@@ -153,21 +168,81 @@ describe('processGoogleBusinessHourlyResync', () => {
     expect(connection.average_rating).toBe(4.5);
   });
 
+  it('内容が変わらない定期同期では接続と投稿の確認版を変えない', async () => {
+    await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
+    const connection = () => testDb.raw.prepare("SELECT confirmation_revision FROM rt_google_connections WHERE store_id='store-shibuya'").get();
+    const post = () => testDb.raw.prepare("SELECT confirmation_revision FROM rt_google_posts WHERE store_id='store-shibuya'").get();
+    expect(connection()).toEqual({ confirmation_revision: 1 });
+    const postRevision = post();
+    testDb.raw.exec("UPDATE rt_google_connections SET last_synced_at=NULL,last_posts_synced_at=NULL WHERE store_id='store-shibuya'");
+    await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
+    expect(connection()).toEqual({ confirmation_revision: 1 });
+    expect(post()).toEqual(postRevision);
+    testDb.raw.exec("UPDATE rt_google_posts SET google_state='SCHEDULED', status='scheduled' WHERE store_id='store-shibuya'");
+    testDb.raw.exec("UPDATE rt_google_connections SET last_synced_at=NULL,last_posts_synced_at=NULL WHERE store_id='store-shibuya'");
+    await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
+    expect(post()).toEqual({ confirmation_revision: (postRevision as { confirmation_revision: number }).confirmation_revision + 1 });
+  });
+
   it('55分以内に同期済みならGoogleを呼ばない', async () => {
     const recent = '2026-09-28T17:40:00.000Z';
     testDb.raw
       .prepare('UPDATE rt_google_connections SET last_synced_at = ?, last_posts_synced_at = ? WHERE store_id = ?')
       .run(recent, recent, 'store-shibuya');
+    // プロフィールの写しは接続ごと。どの接続のぶんかを入れないと「まだ取っていない」扱いになる。
+    testDb.raw.prepare(`INSERT INTO rt_google_profiles(store_id,connection_id,location_name,profile_json,fingerprint,fetched_at,updated_at)
+      VALUES(?,?,?,?,?,?,?)`).run('store-shibuya', 'conn-1', LOCATION, JSON.stringify({ profile: {} }), 'recent', recent, recent);
     const result = await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
     expect(result).toMatchObject({ reviewsSynced: 0, postsSynced: 0, skipped: 1, failed: 0 });
     expect(calls).toHaveLength(0);
   });
 
-  it('機能 restaurant_test がオフのアカウントは同期しない', async () => {
+  it('接続済みでプロフィールの写しがない店舗も次の同期で営業時間を取り込む', async () => {
+    const recent = '2026-09-28T17:40:00.000Z';
+    testDb.raw.prepare('UPDATE rt_google_connections SET last_synced_at=?,last_posts_synced_at=? WHERE store_id=?')
+      .run(recent, recent, 'store-shibuya');
+    const result = await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
+    expect(result.failed).toBe(0);
+    expect(calls.some(call => call.url.includes('mybusinessbusinessinformation.googleapis.com/v1/locations/222?'))).toBe(true);
+    const row = testDb.raw.prepare('SELECT updated_by FROM rt_opening_hours_settings WHERE store_id=?').get('store-shibuya') as { updated_by: string };
+    expect(row.updated_by).toBe('google_business');
+  });
+
+  it('Google側で変わった営業時間を次の同期で予約用の週時間へ反映する', async () => {
+    const recent = '2026-09-28T17:40:00.000Z';
+    testDb.raw.prepare('UPDATE rt_google_connections SET last_synced_at=?,last_posts_synced_at=? WHERE store_id=?')
+      .run(recent, recent, 'store-shibuya');
+    // 772 は既存のプロフィール行の connection_id を店舗の先頭接続で埋める。
+    // 接続のある店舗に connection_id の無い行は残らないので、ここも接続ごとの行で置く。
+    testDb.raw.prepare(`INSERT INTO rt_google_profiles(store_id,connection_id,location_name,profile_json,fingerprint,fetched_at,updated_at)
+      VALUES(?,?,?,?,?,?,?)`).run('store-shibuya', 'conn-1', LOCATION, JSON.stringify({ profile: {} }), 'old', '2026-09-28T16:00:00.000Z', '2026-09-28T16:00:00.000Z');
+    const result = await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
+    expect(result.failed).toBe(0);
+    expect(calls.some(call => call.url.includes('mybusinessbusinessinformation.googleapis.com/v1/locations/222?'))).toBe(true);
+    const row = testDb.raw.prepare('SELECT hours_json,updated_by FROM rt_opening_hours_settings WHERE store_id=?').get('store-shibuya') as { hours_json: string; updated_by: string };
+    expect(row.updated_by).toBe('google_business');
+    expect(JSON.parse(row.hours_json)[1].periods).toEqual([{ opensAt: '10:00', closesAt: '19:00' }]);
+  });
+
+  it('飲食店機能がオフでもGoogle営業時間を更新し、口コミと投稿は同期しない', async () => {
     await setAccountSetting(testDb.db, 'account-2', 'feature.restaurant_test', 'false');
     const result = await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
-    expect(result).toMatchObject({ reviewsSynced: 0, postsSynced: 0, skipped: 1, failed: 0 });
-    expect(calls).toHaveLength(0);
+    expect(result).toMatchObject({ reviewsSynced: 0, postsSynced: 0, skipped: 0, failed: 0 });
+    expect(calls.some(call => call.url.includes('mybusinessbusinessinformation.googleapis.com/v1/locations/222?'))).toBe(true);
+    expect(calls.some(call => call.url.includes('/reviews') || call.url.includes('/localPosts'))).toBe(false);
+    const row = testDb.raw.prepare('SELECT updated_by FROM rt_opening_hours_settings WHERE store_id=?').get('store-shibuya') as { updated_by: string };
+    expect(row.updated_by).toBe('google_business');
+  });
+
+  it('飲食店パックのない業種でも、Googleの営業時間・口コミ・投稿を定期更新する', async () => {
+    testDb.raw.prepare('UPDATE tenants SET feature_packs = ? WHERE id = ?').run('[]', TENANT);
+    const result = await processGoogleBusinessHourlyResync(env, { now: NOW, fetch: googleFetch(), sleep: noSleep });
+    expect(result).toMatchObject({ reviewsSynced: 1, postsSynced: 1, skipped: 0, failed: 0 });
+    expect(calls.some(call => call.url.includes('mybusinessbusinessinformation.googleapis.com/v1/locations/222?'))).toBe(true);
+    const review = testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_reviews WHERE store_id = ?').get('store-shibuya') as { n: number };
+    expect(review.n).toBe(1);
+    const row = testDb.raw.prepare('SELECT updated_by FROM rt_opening_hours_settings WHERE store_id=?').get('store-shibuya') as { updated_by: string };
+    expect(row.updated_by).toBe('google_business');
   });
 
   it('1店舗の失敗が他店舗の同期を止めない', async () => {
@@ -265,6 +340,22 @@ describe('processGoogleBusinessDailyMetrics', () => {
     // 応答に無い指標は null（0件と区別）
     expect(row.menu_clicks).toBeNull();
     expect(connectionRow('store-shibuya').last_metrics_synced_at).toBe(NOW);
+  });
+
+  it('指標の同期だけでは接続の確認版を進めない', async () => {
+    const before = connectionRow('store-shibuya').confirmation_revision;
+    expect((await processGoogleBusinessDailyMetrics(env, { now: NOW, fetch: googleFetch(), sleep: noSleep })).synced).toBe(1);
+    expect(connectionRow('store-shibuya').confirmation_revision).toBe(before);
+  });
+
+  it('同じ接続状態では版を保ち、状態が変わった時だけ進める', async () => {
+    const before = Number(connectionRow('store-shibuya').confirmation_revision);
+    await setConnectionStatusForEnv(env, connectionRef('store-shibuya'),'connected', 'internal_error');
+    expect(connectionRow('store-shibuya').confirmation_revision).toBe(before);
+    await setConnectionStatusForEnv(env, connectionRef('store-shibuya'),'no_permission', 'no_permission');
+    expect(connectionRow('store-shibuya').confirmation_revision).toBe(before + 1);
+    await setConnectionStatusForEnv(env, connectionRef('store-shibuya'),'no_permission', 'no_permission');
+    expect(connectionRow('store-shibuya').confirmation_revision).toBe(before + 1);
   });
 
   it('同じJST日の2回目はスキップし、翌日は直近7日だけ取り直す', async () => {

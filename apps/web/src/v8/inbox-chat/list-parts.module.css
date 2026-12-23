@@ -1,0 +1,175 @@
+
+/*
+ * ★V8 受信箱の左の列の頭（「1. ふだん」XqSvX の「上」）。
+ * 絵は 題の行・札・検索・担当と経路・状態・並び順 を1つの頭（上18・左右16・下14、段の間12）に
+ * まとめ、線は並び順の下の1本だけ。互換経路は段ごとに線で区切る作りのままにするので、
+ * ここは v8 のときだけ効かせる。値は globals.css の [data-theme="v8"] の --tpl-inbox-*。
+ */
+/* 題の横の印は共通の IconButton にした（F12の字付きは廃止）。点の置き場だけ残す。 */
+
+/* ID33：絞り込み中だけ、保存した検索の肩に小さな緑の点を付ける。 */
+:global(:root) .toolDotWrap {
+  position: relative;
+}
+
+:global(:root) .toolDot {
+  position: absolute;
+  top: var(--tpl-inbox-seg-gap);
+  right: var(--tpl-inbox-seg-gap);
+  width: var(--tpl-inbox-dot);
+  height: var(--tpl-inbox-dot);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-deep);
+  pointer-events: none;
+}
+
+/* 札：選んでいない＝白地・薄い枠・墨の字、選んだ＝墨の地・白い字（共通の札 O2fCAt・XGJDa と同じ形）。 */
+/* 件数は共通の札と同じ：小さく・普通の太さ・薄い字。選んだ札では白。 */
+/* 担当者と経路：列の幅に半分ずつ・間8。どちらも同じ選ぶ欄の形（高さ36・枠 control-border・13/500）。 */
+:global(:root) .statusBlock {
+  padding: var(--tpl-inbox-head-gap) var(--tpl-inbox-head-pad-x) 0;
+  border-bottom: 0;
+}
+
+:global(:root) .statusSeg {
+  gap: var(--tpl-inbox-seg-gap);
+  height: var(--tpl-inbox-auto);
+  padding: var(--tpl-inbox-seg-pad);
+}
+
+:global(:root) .statusItem {
+  padding: var(--tpl-inbox-seg-item-pad);
+  border-radius: var(--tpl-inbox-seg-item-radius);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+}
+
+/* 並び順：状態の切り替えから12あけ、下14で頭の線。 */
+:global(:root) .sortLine {
+  padding: var(--tpl-inbox-head-gap) var(--tpl-inbox-head-pad-x) var(--tpl-inbox-head-pad-bottom);
+  color: var(--color-ink-faint);
+}
+
+/*
+ * ★V8：3つの列は白い板の中いっぱい（絵 XqSvX は板の上端から列が始まり、下端まで伸びる）。
+ * v8 の板の中の余白（上20・左右24・下28）を打ち消し、高さは板の内側にそろえる。
+ * 板の高さが画面で決まるのは PC 幅（1024px 以上）だけなので、そこだけ。
+ */
+@media (min-width: 1024px) {
+  :global(:root) .panes {
+    height: var(--tpl-inbox-panes-h);
+    margin: var(--tpl-inbox-panes-bleed);
+  }
+}
+
+/*
+ * ★V8 会話の行（XqSvX「会話 …」）：内側 上下12・左右16、顔34と文の間10、
+ * 名前・内容・札の段の間2、内容は13pxの1行で省略、経路は枠だけの小さな札、
+ * 担当の前の丸い頭文字は置かない。互換経路は今までどおり。
+ */
+:global(:root) .rowInner {
+  gap: var(--tpl-inbox-row-gap);
+}
+
+:global(:root) .unreadDot {
+  top: 0;
+  right: var(--tpl-inbox-unread-dot-right);
+  width: var(--tpl-inbox-unread-dot);
+  height: var(--tpl-inbox-unread-dot);
+  border-width: var(--tpl-inbox-unread-dot-ring);
+}
+
+:global(:root) .rowLine {
+  margin-top: var(--tpl-inbox-row-line-gap);
+}
+
+:global(:root) .rowPreview {
+  display: block;
+  overflow: hidden;
+  font-size: var(--text-label);
+  line-height: var(--tpl-inbox-row-preview-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+}
+
+:global(:root) .rowMeta {
+  gap: var(--tpl-inbox-head-tools-gap);
+}
+
+:global(:root) .rowColumns {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-8);
+}
+
+:global(:root) .rowMain {
+  flex: 1;
+  min-width: 0;
+}
+
+:global(:root) .rowAside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+:global(:root) .channelBadge {
+  height: var(--tpl-inbox-auto);
+  min-width: 0;
+  padding: var(--tpl-inbox-badge-pad);
+  border: 0;
+  outline: 1px solid var(--color-hairline);
+  outline-offset: -1px;
+  border-radius: var(--radius-mini);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  line-height: var(--tpl-inbox-badge-lh);
+}
+
+:global(:root) .rowAssignee {
+  font-size: var(--text-micro);
+  line-height: var(--tpl-inbox-badge-lh);
+}
+
+:global(:root) .rowAssigneeMark {
+  display: none;
+}
+
+/* 一覧の列の幅：PC 幅では 340〜372 の間で、3つの列の幅の 32%（1440 で絵の 372）。 */
+@media (min-width: 1024px) {
+  :global(:root) .listCol {
+    width: clamp(var(--tpl-inbox-list-w-min), var(--tpl-inbox-list-w-ratio), var(--tpl-inbox-list-w));
+  }
+}
+
+/* 状態の切り替えの件数（絵 XqSvX「状態」の「数」：11/600・薄い字・文字との間4）。 */
+.statusCount {
+  margin-left: var(--tpl-inbox-status-count-gap);
+  color: var(--color-ink-faint);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 一覧の行の右上の時刻（XqSvX「時」：12px・薄い字、未読は濃い字・600）。 */
+.rowTime {
+  flex: none;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-inbox-chead-sub-lh);
+  white-space: nowrap;
+}
+
+.rowTime[data-unread] {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+/* hold：右の友だち情報は320。狭い板では今までどおり重ねて開く。 */
+:global(:root) .infoPanel { width: var(--tpl-inbox-summary-width); }
+
+.unreadCount { position: absolute; top: -2px; right: -6px; }

@@ -1,7 +1,9 @@
+import { hasConversionApprovalRevision } from './conversion-approval-revision.js';
+import { sqlIdSet } from './id-queries.js';
 import { jstNow, jstDateString } from './utils.js';
 
 /**
- * Web計測の公開口 (#819)。
+ * Web計測の公開口。
  *
  * サイトごとの公開IDと許可ドメインを持ち、タグはサイトIDだけを載せる
  * (秘密の鍵はタグに含めない)。許可にないドメインからの送信は成果に
@@ -17,10 +19,11 @@ export interface MeasurementSite {
   label: string;
   created_at: string;
   updated_at: string | null;
-  /** R275: 停止した日時。NULL なら計測を受け付ける。 */
+  /** 停止した日時。NULL なら計測を受け付ける。 */
   stopped_at: string | null;
-  /** R275: 停止の理由(画面で入力)。履歴として残す。 */
+  /** 停止の理由(画面で入力)。履歴として残す。 */
   stopped_reason: string | null;
+  last_received_at: string | null;
 }
 
 export interface MeasurementSiteWithDomains extends MeasurementSite {
@@ -151,7 +154,7 @@ export async function updateMeasurementSiteDomains(
 }
 
 /**
- * R275: 計測を止める。行は消さず、サイトと許可ドメイン・これまでの
+ * 計測を止める。行は消さず、サイトと許可ドメイン・これまでの
  * 記録は残る。止めると公開口は成果を受け付けなくなる。
  * すでに止まっているサイトへの重ねがけは 'already_stopped' を返す。
  */
@@ -172,7 +175,7 @@ export async function stopMeasurementSite(
   return result.meta.changes > 0 ? 'stopped' : 'already_stopped';
 }
 
-/** R275: 止めた計測をもう一度受け付ける。止まっていなければ 'not_stopped'。 */
+/** 止めた計測をもう一度受け付ける。止まっていなければ 'not_stopped'。 */
 export async function resumeMeasurementSite(
   db: D1Database,
   siteId: string,
@@ -289,7 +292,7 @@ export async function getReversedEventIds(
   eventIds: string[],
 ): Promise<Set<string>> {
   if (eventIds.length === 0) return new Set();
-  const placeholders = eventIds.map(() => '?').join(',');
+  const placeholders = sqlIdSet(eventIds).sql;
   const rows = await db
     .prepare(
       `SELECT conversion_event_id, kind FROM conversion_event_reversals r
@@ -301,7 +304,7 @@ export async function getReversedEventIds(
                  OR (newer.created_at = r.created_at AND newer.rowid > r.rowid))
           )`,
     )
-    .bind(...eventIds)
+    .bind(...(eventIds.length ? sqlIdSet(eventIds).binds : []))
     .all<{ conversion_event_id: string; kind: string }>();
   return new Set(
     rows.results.filter((r) => r.kind === 'reverse').map((r) => r.conversion_event_id),
@@ -321,6 +324,10 @@ export async function appendConversionReversal(
     reason: string;
     actorId?: string | null;
     actorName?: string | null;
+    expectedReversalId?: string | null;
+    expectedApprovalStatus?: 'pending' | 'approved' | 'rejected' | null;
+    expectedApprovalRevision?: number;
+    expectedCancelled?: boolean;
   },
 ): Promise<ConversionReversal> {
   const currentlyReversed = await isConversionEventReversed(db, input.conversionEventId);
@@ -332,22 +339,32 @@ export async function appendConversionReversal(
   }
   const id = crypto.randomUUID();
   const now = jstNow();
-  await db
+  const conditional = input.expectedReversalId !== undefined;
+  const hasRevision = conditional && await hasConversionApprovalRevision(db);
+  const checkRevision = hasRevision && input.expectedApprovalRevision !== undefined;
+  const tables = conditional ? await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('affiliate_adjustments','affiliate_reward_entries')").all<{ name: string }>() : null;
+  const names = new Set(tables?.results.map((row) => row.name) ?? []);
+  const affiliateCancelled = names.has('affiliate_adjustments') && names.has('affiliate_reward_entries')
+    ? `EXISTS (SELECT 1 FROM affiliate_reward_entries re JOIN affiliate_adjustments aa ON aa.source_entry_id = re.id WHERE re.conversion_event_id = ce.id AND aa.reason_type = 'cancel')`
+    : '0';
+  const result = await db
     .prepare(
       `INSERT INTO conversion_event_reversals
          (id, conversion_event_id, kind, reason, actor_id, actor_name, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?
+       ${conditional ? `WHERE (SELECT r.id FROM conversion_event_reversals r
+         WHERE r.conversion_event_id = ? ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1) IS ?
+       AND EXISTS (SELECT 1 FROM conversion_events ce WHERE ce.id = ? AND ce.approval_status IS ?
+         ${!checkRevision ? '' : 'AND ce.approval_revision = ?'}
+         AND (COALESCE((SELECT r.kind FROM conversion_event_reversals r WHERE r.conversion_event_id = ce.id ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1) = 'reverse', 0) OR ${affiliateCancelled}) = ?)` : ''}`,
     )
     .bind(
-      id,
-      input.conversionEventId,
-      input.kind,
-      input.reason.trim(),
-      input.actorId ?? null,
-      input.actorName ?? null,
-      now,
+      id, input.conversionEventId, input.kind, input.reason.trim(),
+      input.actorId ?? null, input.actorName ?? null, now,
+      ...(conditional ? [input.conversionEventId, input.expectedReversalId, input.conversionEventId, input.expectedApprovalStatus, ...(checkRevision ? [input.expectedApprovalRevision] : []), input.expectedCancelled ? 1 : 0] : []),
     )
     .run();
+  if (conditional && result.meta.changes === 0) throw new Error('conversion_event_stale');
   return (await db
     .prepare(`SELECT * FROM conversion_event_reversals WHERE id = ?`)
     .bind(id)
@@ -363,7 +380,7 @@ export async function getReversalMetricsByPoint(
   pointIds: string[],
 ): Promise<Map<string, { count: number; value: number }>> {
   if (pointIds.length === 0) return new Map();
-  const placeholders = pointIds.map(() => '?').join(',');
+  const placeholders = sqlIdSet(pointIds).sql;
   const rows = await db
     .prepare(
       `SELECT ce.conversion_point_id, COUNT(*) AS cnt,
@@ -382,9 +399,17 @@ export async function getReversalMetricsByPoint(
           )
         GROUP BY ce.conversion_point_id`,
     )
-    .bind(...pointIds)
+    .bind(...(pointIds.length ? sqlIdSet(pointIds).binds : []))
     .all<{ conversion_point_id: string; cnt: number; val: number }>();
   return new Map(
     rows.results.map((r) => [r.conversion_point_id, { count: Number(r.cnt), value: Number(r.val) }]),
   );
+}
+
+/** 許可ドメイン・同意済みの受信。URLや訪問者情報は保存しない。 */
+export async function recordMeasurementSiteReceipt(db: D1Database, siteId: string, lineAccountId: string, at = jstNow()): Promise<void> {
+  await db.prepare(`UPDATE measurement_sites SET last_received_at = ?
+    WHERE id = ? AND line_account_id = ? AND stopped_at IS NULL
+      AND (last_received_at IS NULL OR julianday(last_received_at) < julianday(?))`)
+    .bind(at, siteId, lineAccountId, at).run();
 }

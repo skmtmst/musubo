@@ -1,15 +1,15 @@
 /*
- * #938 監査是正（N-369 / N-370 / N-375）の直接試験。
+ *  監査是正の直接試験。
  *
  * ここで止めたい崩れ方:
  *   1. 台帳へ積まずに送る設計に戻ると、Worker中断・cron再実行の
- *      送り残しを誰も拾わない（N-370）。
+ *      送り残しを誰も拾わない。
  *   2. 再送をリクエスト内の数秒待ちに戻すと、長時間障害を救えない
- *      （N-369）。再送は next_retry_at のスケジュールで行う。
+ *。再送は next_retry_at のスケジュールで行う。
  *   3. Retry-After を無視したり上限なく信じると、混雑中の再送が
  *      空振りするか遠すぎる未来に飛ぶ。
  *   4. 連続失敗で止めず通知もしないと、壊れた送り先へ送り続ける
- *      （N-375）。
+ *。
  *
  * 実 SQLite（本物の bootstrap.sql）に当てる。SQLが仕様なので
  * 手書きモックでは意味がない。
@@ -81,7 +81,7 @@ function stubFetch(responses: Array<{ status: number; retryAfter?: string } | 't
   return { fetchImpl, calls: () => calls };
 }
 
-describe('N-370: 台帳へ先に積む（durable outbox）', () => {
+describe('Webhook配送を台帳に保存し同じ要求を重複登録しない', () => {
   it('積んだ配送は pending で残り、冪等キーの重複は積み増さない', async () => {
     const testDb = createTestD1();
     seed(testDb);
@@ -113,7 +113,7 @@ describe('N-370: 台帳へ先に積む（durable outbox）', () => {
   });
 });
 
-describe('N-369: 再送は Worker 内 sleep でなく台帳のスケジュールで', () => {
+describe('Webhook配送の失敗は次の再送時刻と上限を台帳で管理する', () => {
   it('初回失敗は retry_wait で残り、次回は分単位の時刻へ積む', async () => {
     const testDb = createTestD1();
     seed(testDb);
@@ -182,7 +182,7 @@ describe('N-369: 再送は Worker 内 sleep でなく台帳のスケジュール
   });
 });
 
-describe('N-374: Retry-After を再送スケジュールでも尊重する', () => {
+describe('Webhookの再送は応答の待機指定と再試行可能な失敗を判定する', () => {
   it('429 の指定どおりに待ち、読めない指定だけ既定の指数待ちへ', () => {
     const queuedAt = NOW.toISOString();
     const respected = outgoingDeliveryNextRetryAt({
@@ -191,12 +191,12 @@ describe('N-374: Retry-After を再送スケジュールでも尊重する', () 
     });
     expect(respected!.getTime() - NOW.getTime()).toBe(20 * 60_000);
 
-    // 上限のない指定は30分へクランプする。
+    // 30分を超える指定は短縮せず、自動再送を止める。
     const clamped = outgoingDeliveryNextRetryAt({
       attemptsDone: 1, maxAttempts: 8, queuedAt, now: NOW,
       responseStatus: 429, retryAfterMs: 6 * 60 * 60_000, jitterKey: 'd:1',
     });
-    expect(clamped!.getTime() - NOW.getTime()).toBe(30 * 60_000);
+    expect(clamped).toBeNull();
   });
 
   it('自動再送は 425・429・5xx・接続失敗だけ。408/409/その他4xxは恒久失敗', () => {
@@ -326,7 +326,7 @@ describe('sweep: 送り残しの回収', () => {
   });
 });
 
-describe('N-375: 連続失敗で自動停止して運用者へ通知する', () => {
+describe('Webhookの連続失敗は送り先を自動停止して運用者に通知する', () => {
   it('閾値に達した連続失敗で is_active を落とし通知センターへ1件残す', async () => {
     const testDb = createTestD1();
     seed(testDb);
@@ -380,4 +380,41 @@ describe('N-375: 連続失敗で自動停止して運用者へ通知する', () 
     expect(webhook.is_active).toBe(1);
     expect(webhook.auto_stopped_at).toBeNull();
   });
+});
+
+it('stops an over-budget provider wait without claiming that the 24-hour window expired', async () => {
+  const testDb = createTestD1(); seed(testDb);
+  try {
+    const queued = (await enqueueOutgoingWebhookDelivery(testDb.db, {
+      lineAccountId: ACCOUNT, webhookId: 'wh-1', eventType: 'friend_add', body: '{}',
+      idempotencyKey: 'retry-after-over-budget', maxAttempts: 4, now: NOW,
+    }))!;
+    const lease = (await claimOutgoingDelivery(testDb.db, queued, NOW))!;
+    expect(await finishOutgoingDelivery(testDb.db, queued, lease, {
+      kind: 'retry', responseStatus: 429, retryAfterMs: 3600000,
+      errorCode: 'response_429', errorMessage: 'busy',
+    }, NOW)).toBe('failed');
+    expect(deliveryRow(testDb, queued.id)).toMatchObject({
+      status: 'failed', attempts: 1, next_retry_at: '2026-11-02T04:00:00.000Z', error_code: 'retry_after_exceeds_budget',
+      error_message_safe: expect.stringContaining('待ち時間'),
+    });
+    const held = deliveryRow(testDb, queued.id);
+    expect(await claimOutgoingDelivery(testDb.db, held, new Date('2026-11-02T03:59:59Z'))).toBeNull();
+    expect(deliveryRow(testDb, queued.id)).toMatchObject({
+      status: 'failed', attempts: 1, idempotency_key: 'retry-after-over-budget',
+    });
+    expect(await claimOutgoingDelivery(testDb.db, held, new Date('2026-11-02T04:00:00Z'))).toBeTruthy();
+  } finally { testDb.raw.close(); }
+});
+
+it('starts cron Retry-After at the response instead of the sweep snapshot',async()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date(NOW.getTime()+10*60_000));
+ const testDb=createTestD1();seed(testDb);
+ try {
+  const queued=(await enqueueOutgoingWebhookDelivery(testDb.db,{lineAccountId:ACCOUNT,webhookId:'wh-1',eventType:'friend_add',body:'{}',idempotencyKey:'response-clock',maxAttempts:4,now:NOW}))!;
+  const fetchImpl=vi.fn<typeof fetch>(async()=>{vi.advanceTimersByTime(100);return new Response('',{status:429,headers:{'Retry-After':'120'}});});
+  await sweepOutgoingWebhookDeliveries(testDb.db,{fetchImpl,lookupHost:publicOnlyLookup});
+  expect(fetchImpl).toHaveBeenCalledOnce();
+  expect(deliveryRow(testDb,queued.id)).toMatchObject({status:'retry_wait',next_retry_at:'2026-11-02T03:12:00.100Z'});
+ }finally{testDb.raw.close();vi.useRealTimers();}
 });

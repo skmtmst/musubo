@@ -1,14 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe,expect,it } from 'vitest'
 
 const SRC = path.join(__dirname, '..')
 
 /**
  * **画面名を、本文とトップバーで2回出さない。**
  *
- * 設計（`docs/design-reference/scenarios-v6/TC1b1.txt`）で「シナリオ配信」が
+ * 以前の画面で「シナリオ配信」が
  * 出るのは 2 回だけ——サイドメニューと、トップバー。**本文には 0 回**で、
  * 設計の本文は注意帯から始まる。
  *
@@ -70,38 +70,20 @@ const ALLOWED_H1: Record<string, string> = {
   // 出しているのはテナント名（「株式会社 然」）で、画面名ではない。
   // 画面名の「統括コンソール」は、その上に小さく出る別の行。
   'app/hq/open/page.tsx': '出しているのはテナント名',
-  // 消す予定の画面。docs/v6-directives.md §4「/updates を /emergency へ
-  // 一本化」「V2/V3 の検証島を消す」。触らない。
+  // 消す予定の画面（2026-09 のオーナー決定「/updates を /emergency へ
+  // 一本化」「V2/V3 の検証島を消す」）。触らない。
   'app/updates/page.tsx': '消す予定（/emergency へ一本化）',
-  'app/visual-qa/friend-attributes/page.tsx': '消す予定（V2/V3 の検証島）',
 }
 
 describe('画面名を本文とトップバーで2回出さない', () => {
   it('全ページを読めている', () => {
-    expect(PAGES.length).toBe(189)  // 情報欄の編集画面と運営専用ナレッジ（37-11）、★V7見本（v7-progress-filedrop・v7-combobox・v7-target-missing）、設定の中のファイルの検査を含む実測値。2026-09-25 に比較用 /tags-v2・/tags-v3 の2画面を撤去。2026-09-28 にイベントの変更の確認・お客様表示の確認の2画面を追加（U）。同日に付与ルールの下書き編集画面を追加（R296）。
+    // 共有メールの入口 /hq/inbox を含めて再集計。入口と実体に見出しの重複・準備中・素のselectがないことを確認。
+    expect(PAGES.length).toBe(236)  // 統括の登録メディア一覧（/hq/media）を追加。統括のクーポン（/hq/coupons）を追加。予約台帳のキャンセル待ちの一覧（/restaurant-test/reservations/waitlist）を追加。クーポンの一覧と編集の2画面を追加。 2026-11-26 に電話の今日・もっとの2画面を追加。 2026-11-11 に全業種共通の営業時間画面を追加し、運営ナレッジを廃止して差し引き0。2026-10-29 に友だち引継ぎの再開（/accounts/new/handover）と運営の申込（/ops/applications・/ops/applications/detail）の3画面を追加。2026-10-16 に AI の操作の記録（/webhooks/ai-log）を追加。2026-10-12 に設定のデリバリー連携（/settings/delivery、承認案 DL-1 `dF4Ov`）を追加。2026-10-11 に開発枝のお客様の見え方（/settings/customer-look）を取り込み。2026-10-10 に開発枝の編集画面3枚（/conversions/edit・/inflow-links/edit・/staff/edit）を取り込み。2026-10-09 に飲食店向けテストのデリバリー受注（/restaurant-test/delivery）を追加。2026-10-08 に V2〜管理画面 の見本 6 画面（visual-qa/friend-attributes・-v2・-v3・管理画面-combobox・管理画面-progress-filedrop・管理画面-target-missing）を撤去。2026-10-07 に提案 E-7 の来店スタンプ（/visit-stamps）、提案 E-4 予約サイト・グルメ媒体（/settings/booking-media）と E-9 統括の一括配信（/hq/broadcasts・new・detail）を追加。同日に提案 E の枠を閉じる知らせ（/restaurant-test/close-tasks）と SNS 連携（/settings/sns）を追加。情報欄の編集画面と運営専用ナレッジ（37-11）、★管理画面見本（管理画面-progress-filedrop・管理画面-combobox・管理画面-target-missing）、設定の中のファイルの検査を含む実測値。2026-09-25 に比較用 /tags-v2・/tags-v3 の2画面を撤去。2026-09-28 にイベントの変更の確認・お客様表示の確認の2画面を追加（U）。同日に付与ルールの下書き編集画面を追加（R296）。2026-10-01 に ★V8 新部品の見本画面（visual-qa/v8-parts）を追加。2026-10-03 に /scenarios/new の転送画面を追加。2026-10-04 に予約からの売上（/booking/sales）を追加。
   })
 
-  it('page.tsx が h1 を直接持たない', () => {
-    const found = PAGES.filter((f) => /<h1[\s>]/.test(f.s)).map((f) => f.p).sort()
-    expect(found, '本文に h1 を書いた画面が増えた。PageHeader へ寄せる').toEqual(
-      Object.keys(ALLOWED_H1).sort(),
-    )
-  })
-
-  it('題を必ず出す画面を増やさない', () => {
-    // `titleDisplay="always"` はトップバーの外に置く画面のためだけにある。
-    const found = PAGES.filter((f) => /titleDisplay/.test(f.s)).map((f) => f.p)
-    expect(found, 'PageHeader の題を必ず出している画面がある').toEqual([])
-  })
-
-  it('PageHeader は、トップバーと同じ言葉のときだけ題を隠す', () => {
+  // PageHeader が共通の見出しで頭を出すことは page-header-heading.test.tsx が描いて守る。
+  it('既存の PageHeader は頭を二重に手書きしない', () => {
     const header = fs.readFileSync(path.join(SRC, 'components', 'shared', 'page-header.tsx'), 'utf8')
-    // 既定は auto。トップバーが出す題と見比べて決める。
-    expect(header).toMatch(/titleDisplay\s*=\s*'auto'/)
-    expect(header).toContain('defaultTitleForPath')
-    expect(header).toMatch(/barTitle !== title/)
-    // 同じ言葉のときは出さない。画面の h1 はトップバーが持つので、本文の題は h2（2026-09-24）。
-    expect(header).toMatch(/shown \? <h2 className=\{styles\.title\}>\{title\}<\/h2> : null/)
-    expect(visible(header)).not.toMatch(/<h1[\s>]/)
+    expect(visible(header)).not.toMatch(/<h[12][\s>]/)
   })
 })

@@ -1,5 +1,6 @@
 'use client'
 
+import { scrollMotion } from '@/components/shared/overlay-utils'
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import Button from '../shared/button'
@@ -44,9 +45,22 @@ export default function ScrollableTabs({
     const el = scrollerRef.current
     if (!el) return
     updateEdges()
+    /*
+     * ResizeObserver は「送る容器そのものの箱」が変わったときだけ動く。
+     * あとから届いた本文フォントで中のタブ名だけが広がった場合は動かず、
+     * 右に続きがあるのに影と送りボタンが出ないまま残る。読み込みが
+     * 終わった時点でもう一度測る。
+     */
     const observer = new ResizeObserver(updateEdges)
     observer.observe(el)
-    return () => observer.disconnect()
+    let done = false
+    void document.fonts?.ready.then(() => {
+      if (!done) updateEdges()
+    })
+    return () => {
+      done = true
+      observer.disconnect()
+    }
   }, [updateEdges])
 
   /*
@@ -57,7 +71,7 @@ export default function ScrollableTabs({
   useEffect(() => {
     const el = scrollerRef.current
     /*
-     * ★V7: 開いているタブの印が2種類ある。リンク移動のタブは
+     * ★管理画面: 開いているタブの印が2種類ある。リンク移動のタブは
      * aria-current="page"、ボタン切り替えのタブは aria-selected="true"。
      */
     const current = el?.querySelector<HTMLElement>('[aria-current="page"], [aria-selected="true"]')
@@ -78,7 +92,7 @@ export default function ScrollableTabs({
   const scrollByEdge = (direction: 1 | -1) => {
     const el = scrollerRef.current
     if (!el) return
-    el.scrollBy({ left: direction * Math.max(160, el.clientWidth * 0.6), behavior: 'smooth' })
+    el.scrollBy({ left: direction * Math.max(160, el.clientWidth * 0.6), behavior: scrollMotion() })
   }
 
   /*
@@ -116,7 +130,7 @@ export default function ScrollableTabs({
             はみ出し、スクロールしても右のタブへ届かない。
             中身が収まるときは min-w-full で従来どおり全幅に敷く。
           */}
-          <Tabs items={items} className="w-max min-w-full" label={label} />
+          <Tabs items={items} className="w-max min-w-full" label={label} line={actions ? 'tabs' : undefined} />
         </div>
         {canLeft ? (
           <span
@@ -141,7 +155,7 @@ export default function ScrollableTabs({
         見た目は shared/tabs の `.actions` と同じ帯に揃える。
       */}
       {actions ? (
-        <span className="flex shrink-0 items-center gap-2 border-b border-hairline pb-1 pl-3 max-sm:order-last max-sm:basis-full max-sm:justify-end max-sm:border-b-0 max-sm:pl-0 max-sm:pt-2">{actions}</span>
+        <span className="flex shrink-0 items-center gap-2 pb-1 pl-3 max-sm:order-last max-sm:basis-full max-sm:justify-end max-sm:border-b-0 max-sm:pl-0 max-sm:pt-2">{actions}</span>
       ) : null}
       {canRight ? (
         <span className="flex shrink-0 items-center border-b border-hairline px-1">

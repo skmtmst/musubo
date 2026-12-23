@@ -1,7 +1,10 @@
+import { isStepUpRequired, describeSaveFailure } from '@/lib/api/transport/errors'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import type { CommonVarChangeImpact, CommonVarDeleteImpact } from '@line-crm/shared'
 import { ApiError } from '@/lib/api'
 import { STATE_TEXT, notConnectedText } from '@/components/shared/not-connected'
 import { placeholderText } from './delete-impact'
+import { formatNumber } from '@/lib/format'
 
 /**
  * 共通情報を**変える前**の影響確認（設計 `uNBlA` 14-1-B）。
@@ -47,10 +50,7 @@ export function impactStateFromError(err: unknown): ChangeImpactState {
  * 500の `Internal server error` は出さず、予約用の定型文に写す。
  */
 export function scheduleErrorText(err: unknown): string {
-  if (err instanceof ApiError && err.status === 400 && err.message
-    && !/^API error: /.test(err.message)) {
-    return err.message
-  }
+  if (err instanceof ApiError && err.status === 400 && japaneseDetailOf(err)) return japaneseDetailOf(err)
   if (err instanceof ApiError && err.status === 403) {
     return `${STATE_TEXT.forbiddenAct}。更新予約を作れるのは管理者だけです。`
   }
@@ -101,14 +101,14 @@ export function changeSummaryText(impact: CommonVarDeleteImpact | CommonVarChang
       + '保存しても、いま変わる場所はありません。'
   }
   return `保存すると、${placeholderText(impact.variable.varKey)} を差し込んでいる `
-    + `${immediate.toLocaleString('ja-JP')}か所がすぐ変わります。`
+    + `${formatNumber(immediate)}か所がすぐ変わります。`
 }
 
 /** 送信済みの分。**「変わりません」を書かないと、遡って直ると誤解される。** */
 export function historicalText(impact: CommonVarDeleteImpact | CommonVarChangeImpact): string | null {
   const { historical } = changeCounts(impact)
   if (historical === 0) return null
-  return `送信済みの${historical.toLocaleString('ja-JP')}か所は変わりません。`
+  return `送信済みの${formatNumber(historical)}か所は変わりません。`
     + 'すでに届いた文は書き換わりません。'
 }
 
@@ -116,7 +116,7 @@ export function historicalText(impact: CommonVarDeleteImpact | CommonVarChangeIm
 export function hiddenText(impact: CommonVarDeleteImpact | CommonVarChangeImpact): string | null {
   if (impact.unavailableReferences.length === 0) return null
   return impact.unavailableReferences
-    .map((ref) => `${ref.kindLabel}${ref.count.toLocaleString('ja-JP')}件（${ref.reason}）`)
+    .map((ref) => `${ref.kindLabel}${formatNumber(ref.count)}件（${ref.reason}）`)
     .join('／')
 }
 
@@ -151,7 +151,7 @@ export function reflectionScopeText(
     (label) => !(REFLECTION_STATUS_ORDER as readonly string[]).includes(label),
   )
   return `内訳: ${[...known, ...unknown]
-    .map((label) => `${label}${counts.get(label)!.toLocaleString('ja-JP')}件`)
+    .map((label) => `${label}${formatNumber(counts.get(label)!)}件`)
     .join('・')}`
 }
 
@@ -160,8 +160,10 @@ export function reflectionScopeText(
  *
  * 処理の実態（common-var-snapshot.ts・applyDueCommonVarSchedules）と
  * そろえる。
- * - 下書き・公開中・配信予約中のものは、送る・実行するときに値を読む。
+ * - 下書き・公開中のものは、送る・実行するときに値を読む。
  *   次に動くときから新しい値が入る。
+ * - 予約した一斉配信は、予約したときの値の写しを持つ。件数は送り始めるまで
+ *   配信予約中に数える。
  * - 送信を始めた配信は、開始時点の値の写しを持つので、あとから値を
  *   直してもその配信は変わらない。
  * - 送信済みの文も、そのときの値のまま変わらない。
@@ -179,15 +181,15 @@ export function reflectionTimingText(
       (item) => item.status === '配信予約中',
     )
     if (hasScheduled) {
-      parts.push('配信予約中のものは、送信を始めるときの新しい値で送られます。')
+      parts.push('配信予約中の一斉配信は、予約したときの値で送られます。')
     }
   }
   const unchanged: string[] = []
   if (fixed > 0) {
-    unchanged.push(`送信を始めた配信${fixed.toLocaleString('ja-JP')}か所`)
+    unchanged.push(`送信を始めた配信${formatNumber(fixed)}か所`)
   }
   if (historical > 0) {
-    unchanged.push(`送信済み${historical.toLocaleString('ja-JP')}か所`)
+    unchanged.push(`送信済み${formatNumber(historical)}か所`)
   }
   if (unchanged.length > 0) {
     parts.push(`${unchanged.join('と')}は、そのときの値のまま変わりません。`)
@@ -208,13 +210,12 @@ export function reflectionTimingText(
  * こちらで言葉を決める。
  */
 export function saveErrorText(err: unknown): string {
+  if (isStepUpRequired(err)) return describeSaveFailure(err)
   if (!(err instanceof ApiError)) {
     return '保存できませんでした。通信が切れている可能性があります。'
       + '接続を確かめて、もう一度お試しください。'
   }
-  if (err.status === 400 && err.message && !/^API error: /.test(err.message)) {
-    return err.message
-  }
+  if (err.status === 400 && japaneseDetailOf(err)) return japaneseDetailOf(err)
   switch (err.status) {
     case 400:
       return '入力の内容が受け付けられませんでした。名前と値を確かめてください。'
@@ -287,9 +288,9 @@ export function reviewWarnings(impact: CommonVarChangeImpact): string[] {
  */
 export function characterCountText(item: CommonVarChangeImpact['items'][number]): string {
   if (item.nextCharacterCount === null) return '—'
-  const next = item.nextCharacterCount.toLocaleString('ja-JP')
+  const next = formatNumber(item.nextCharacterCount)
   if (item.characterLimit === null) return `${next}文字`
-  return `${next} / ${item.characterLimit.toLocaleString('ja-JP')}文字`
+  return `${next} / ${formatNumber(item.characterLimit)}文字`
 }
 
 /**
