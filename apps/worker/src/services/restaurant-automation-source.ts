@@ -10,7 +10,7 @@ export type RestaurantAutomationSource = { restaurant: false; allowed: true } | 
 };
 
 /**
- * 空きの案内は1つの招待で1通（2026-12-22 オーナー決定）。決まった案内・フォローのどちらかが送った（notified_at）
+ * 空きの案内は1つの招待で1通。決まった案内・フォローのどちらかが送った（notified_at）
  * か、決まった案内が送る途中（notification_claim_until）の招待には、フォローから重ねて送らない。binds は now 1つ。
  */
 export const unsentWaitlistSql=`w.notified_at IS NULL AND (w.notification_claim_until IS NULL OR julianday(w.notification_claim_until)<=julianday(?))`;

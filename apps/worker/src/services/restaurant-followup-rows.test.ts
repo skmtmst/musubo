@@ -146,7 +146,7 @@ it('本体のない管理対象も旧予約通知を送らず、待ちの案内�
  t.raw.prepare("INSERT INTO rt_seat_waitlist(id,store_id,starts_at,ends_at,guest_count,customer_name,line_uid,identity_key,status) VALUES('w','s',?,?,2,'友だち','UID','uid','waiting')").run(starts,ends);
  t.raw.prepare("UPDATE rt_seat_waitlist SET status='invited',invited_at=?,hold_expires_at=?,notification_retry_key='wait-retry' WHERE id='w'").run(new Date().toISOString(),new Date(Date.now()+1800000).toISOString());
  const env={DB:t.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings'];
- // 2026-12-22 オーナー決定：来店フォローが送信中でない間は、待ちの案内を決まった文で必ず送る。
+ // 来店フォローが送信中でない間は、待ちの案内を決まった文で必ず送る。
  await dispatchWaitlistInvites(env,'a');expect(legacySend).toHaveBeenCalledTimes(1);
  expect(count('scenario_source_jobs')).toBe(0);expect(count('rt_store_followup_templates')).toBe(0);
  t.raw.exec("INSERT INTO rt_line_flows(id,organization_id,store_id,flow_type,title,body) VALUES('flow','o','s','reservation_24h','旧','旧本文')");

@@ -40,7 +40,7 @@ describe('割り当て設定API', () => {
     const path='/api/restaurant-test/reservations/walk-in?account_id=a';
     const body={storeId:'store',guestCount:2,tableId:'t1'};
     const prepare=f.db.prepare.bind(f.db);
-    // 2026-12-22（REVIEW-MIGRATION-834 3回目）：照合で止まるとサーバーが1回だけ読み直すので、読み直しの時にも設定を変えて2回とも止める。
+    // 照合で止まるとサーバーが1回だけ読み直すので、読み直しの時にも設定を変えて2回とも止める。
     let changes=0;
     const race=vi.spyOn(f.db,'prepare').mockImplementation(sql=>{
       if(sql.includes('RESTAURANT_CAPACITY_CHANGED')){changes++;f.raw.exec("UPDATE account_settings SET value=json_set(value,'$.version',json_extract(value,'$.version')+1,'$.data.enabled',json(CASE WHEN json_extract(value,'$.data.enabled') THEN 'false' ELSE 'true' END)) WHERE key='restaurant.table_auto_assignment:store'");}

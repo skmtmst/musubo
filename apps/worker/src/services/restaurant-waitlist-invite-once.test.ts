@@ -7,7 +7,7 @@ import { readFollowupEngineSnapshot } from './restaurant-followup-engine-approva
 import { isRestaurantFollowupSending } from './restaurant-followup-enabled.js';
 import type { Env } from '../worker-env.js';
 
-// 2026-12-22 オーナー決定：フォローが実際に送信中ならフォローの1通だけ、送信中でない間は決まった案内を必ず1通。
+// フォローが実際に送信中ならフォローの1通だけ、送信中でない間は決まった案内を必ず1通。
 // 1つの招待で2通にも0通にもしない。ここでは今の来店フォロー（行ごとの送り方＝オートメーション）で確かめる。
 const standardSend = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../features/booking/booking-automatic-line.js', () => ({ sendAutomaticBookingLine: standardSend }));
