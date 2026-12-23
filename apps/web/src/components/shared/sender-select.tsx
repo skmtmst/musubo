@@ -42,8 +42,10 @@ export default function SenderSelect({ accountId, value, onChange, disabled, pre
     const sender=preservedSender?.id===value?preservedSender:senders?.find(row=>row.id===value)??null
     latest.current.onResolved?.(sender?{name:sender.name,...(sender.iconUrl?{iconUrl:sender.iconUrl}:{})}:null)
   },[senders,value,preservedSender?.id,preservedSender?.name,preservedSender?.iconUrl])
-  // 送り手が 1 人もいない店には出さない（足すのはアカウントの詳細）。
+  // 送り手を 1 人も登録していない店には、選ぶ欄も表示する名前の行も出さない（足すのはアカウントの詳細）。
+  // 読み込み失敗・保存した送り手の知らせは、送り手が 0 人でも出す。
   if (!senders) return null
+  if (!failed && senders.length === 0 && !preservedSender) return null
   const name = value ? (preservedSender?.id===value?preservedSender.name:senders.find(sender => sender.id === value)?.name) ?? '送り手を選び直してください' : '店の名前'
   return (
     <div className={styles.root} data-layout={layout}>{senders.length > 0 || preservedSender ? <EntitySelect
