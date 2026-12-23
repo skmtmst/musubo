@@ -1,0 +1,313 @@
+/** 期限の過ぎた受付停止の自動再開は、失敗が続くと 1分→5分→15分 と間をあける。実 SQLite で台帳と状態を確かめ、外部通信だけを差し替える。 */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Hono } from 'hono';
+import type { Env } from '../worker-env.js';
+import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { restaurantDelivery } from './restaurant-delivery.js';
+import { autoResumeDelaySeconds } from './restaurant-delivery-intake-auto-resume.js';
+import { deliveryIntegrationFailures } from '../services/operations-health-delivery.js';
+
+const TENANT = '00000000-0000-4000-8000-000000000001';
+const NOW = new Date('2026-10-09T03:00:00.000Z');
+const NOW_SEC = Math.floor(NOW.getTime() / 1000);
+const STOP_CONFIRM = 'delivery-intake-stop';
+/** 30分の停止の期限（停止を NOW にかけた時）。 */
+const EXPIRES = NOW_SEC + 30 * 60;
+type Service = 'demaecan' | 'rocketnow' | 'ubereats';
+
+let testDb: SqliteD1;
+let env: Env['Bindings'];
+let resumeCalls: string[];
+/** 再開の送信への返し方。null は 200。 */
+let respond: (() => Promise<Response>) | null;
+
+const ok = async () => new Response('{}', { status: 200 });
+const busy = async () => new Response('{}', { status: 503 });
+const timeout = async (): Promise<Response> => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  testDb = createTestD1({ loginPolicy: 'off' });
+  testDb.raw.prepare(`UPDATE tenants SET feature_packs = '["restaurant"]' WHERE id = ?`).run(TENANT);
+  testDb.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, is_active, tenant_id)
+    VALUES ('account-2', 'ch-account-2', '渋谷店', 'token', 'secret', 1, ?)`).run(TENANT);
+  testDb.raw.prepare(`INSERT INTO rt_organizations (id, account_id, tenant_id, name) VALUES ('org-1', 'account-2', ?, '飲食店LAB')`).run(TENANT);
+  testDb.raw.prepare(`INSERT INTO rt_stores (id, organization_id, name, code, area, capacity, status, line_account_id)
+    VALUES ('store-shibuya', 'org-1', 'こもれび食堂 渋谷店', 'SHIBUYA', '東京', 20, 'active', 'account-2')`).run();
+  resumeCalls = [];
+  respond = null;
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith('/intake/resume')) {
+      resumeCalls.push(url);
+      return (respond ?? ok)();
+    }
+    return ok();
+  }));
+  env = {
+    DB: testDb.db,
+    DEPLOY_ENV: 'test',
+    RESTAURANT_TEST_ENABLED: 'true',
+    RT_DELIVERY_SEND_ENABLED: 'true',
+    RT_DELIVERY_DEMAECAN_API_BASE_URL: 'https://demaecan.example.test',
+    RT_DELIVERY_DEMAECAN_API_TOKEN: 'demaecan-token',
+    RT_DELIVERY_ROCKETNOW_API_BASE_URL: 'https://rocketnow.example.test',
+    RT_DELIVERY_ROCKETNOW_API_TOKEN: 'rocketnow-token',
+  } as unknown as Env['Bindings'];
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  testDb.raw.close();
+});
+
+function app() {
+  const instance = new Hono<Env>();
+  instance.use('*', async (c, next) => {
+    c.set('staff', { id: 'owner-1', name: '運営', role: 'owner', readOnly: false, tenantId: TENANT });
+    return next();
+  });
+  instance.route('/', restaurantDelivery);
+  return instance;
+}
+function post(path: string, body: unknown, confirm?: string) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (confirm) headers['x-confirm-irreversible'] = confirm;
+  return app().request(`/api/restaurant-test/delivery${path}?account_id=account-2`, { method: 'POST', headers, body: JSON.stringify(body) }, env);
+}
+/** 注文一覧を読む（画面の30秒ごとの読み直しと同じ）。ctx を渡すと、本番と同じく送信を後ろで走らせる。 */
+async function readList(ctx?: ExecutionContext): Promise<Record<string, string>> {
+  const response = await app().request('/api/restaurant-test/delivery/orders?account_id=account-2', {}, env, ctx);
+  expect(response.status).toBe(200);
+  const body = await response.json() as { services: Array<{ service: string; intakeStatus: string }> };
+  return Object.fromEntries(body.services.map((state) => [state.service, state.intakeStatus]));
+}
+function at(seconds: number): void {
+  vi.setSystemTime(new Date(seconds * 1000));
+}
+async function stop(service: Service, preset = '30m') {
+  const response = await post('/intake/stop', { preset, services: [service] }, STOP_CONFIRM);
+  expect(response.status).toBe(200);
+}
+/** Uber は今の送り方では受付の停止を送れないので、停止の行を直接置く（前の記録などで残っている場合）。 */
+function seedStopped(service: Service, stopUntil: number, updatedAt = NOW_SEC): void {
+  testDb.raw.prepare(`INSERT INTO rt_delivery_service_states
+    (account_id, store_id, service, intake_status, stop_until, stop_requested_at, version, created_at, updated_at)
+    VALUES ('account-2', 'store-shibuya', ?, 'stopped', ?, ?, 2, ?, ?)`).run(service, stopUntil, updatedAt, updatedAt, updatedAt);
+}
+function state(service: Service) {
+  return testDb.raw.prepare('SELECT intake_status, stop_until, version, updated_at FROM rt_delivery_service_states WHERE store_id = ? AND service = ?')
+    .get('store-shibuya', service) as { intake_status: string; stop_until: number | null; version: number; updated_at: number } | undefined;
+}
+function resumeRows(service: Service) {
+  return testDb.raw.prepare(`SELECT status, error_code, attempts, created_at FROM rt_delivery_dispatches
+    WHERE action = 'intake_resume' AND target_id = ? ORDER BY created_at, rowid`).all(service) as Array<{ status: string; error_code: string | null; attempts: number; created_at: number }>;
+}
+
+describe('自動の再開の間隔（1分→5分→15分、以後15分）', () => {
+  it('間隔の表', () => {
+    expect([0, 1, 2, 3, 4, 10].map(autoResumeDelaySeconds)).toEqual([0, 60, 300, 900, 900, 900]);
+  });
+
+  for (const service of ['demaecan', 'rocketnow'] as const) {
+    it(`${service}：失敗が続くと、境界の1秒前は送らず、境界ちょうどで1回だけ送る`, async () => {
+      await stop(service);
+      respond = busy;
+      let t = EXPIRES;
+      at(t - 1);
+      await readList();
+      expect(resumeCalls).toHaveLength(0);
+      at(t);
+      expect((await readList())[service]).toBe('stopped');
+      expect(resumeCalls).toHaveLength(1);
+      for (const [n, gap] of [[1, 60], [2, 300], [3, 900], [4, 900]] as const) {
+        at(t + gap - 1);
+        await readList();
+        await readList();
+        expect(resumeCalls, `失敗${n}回の後、${gap}秒より前`).toHaveLength(n);
+        t += gap;
+        at(t);
+        await readList();
+        await readList();
+        expect(resumeCalls, `失敗${n}回の後、${gap}秒ちょうど`).toHaveLength(n + 1);
+      }
+      expect(state(service)).toMatchObject({ intake_status: 'stopped' });
+      // 通ったら受付中へ戻し、それ以上は送らない。
+      respond = ok;
+      at(t + 900);
+      expect((await readList())[service]).toBe('open');
+      at(t + 3600);
+      await readList();
+      expect(resumeCalls).toHaveLength(6);
+      expect(state(service)).toMatchObject({ intake_status: 'open', stop_until: null });
+    });
+  }
+
+  it('ubereats：外へは出さず（今の送り方では受付の操作を送れない）、台帳の記録も同じ間隔でしか増やさない', async () => {
+    seedStopped('ubereats', EXPIRES);
+    at(EXPIRES);
+    await readList();
+    await readList();
+    at(EXPIRES + 59);
+    await readList();
+    expect(resumeRows('ubereats')).toEqual([expect.objectContaining({ status: 'failed', error_code: 'delivery_action_unsupported' })]);
+    at(EXPIRES + 60);
+    await readList();
+    expect(resumeRows('ubereats')).toHaveLength(2);
+    expect(resumeCalls).toHaveLength(0);
+    expect(state('ubereats')).toMatchObject({ intake_status: 'stopped' });
+  });
+
+  it('結果が分からない（時間切れ）時は開いたと決めつけず停止のまま、1分あけて送り直す', async () => {
+    await stop('demaecan');
+    respond = timeout;
+    at(EXPIRES);
+    expect((await readList()).demaecan).toBe('stopped');
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped' });
+    expect(resumeRows('demaecan')[0]).toMatchObject({ error_code: 'delivery_timeout' });
+    respond = ok;
+    at(EXPIRES + 59);
+    expect((await readList()).demaecan).toBe('stopped');
+    at(EXPIRES + 60);
+    expect((await readList()).demaecan).toBe('open');
+    expect(resumeCalls).toHaveLength(2);
+  });
+});
+
+describe('数え直し', () => {
+  /** 失敗を2回重ね、次は5分後まで送らない状態にする。 */
+  async function twoFailures(): Promise<number> {
+    await stop('demaecan');
+    respond = busy;
+    at(EXPIRES);
+    await readList();
+    at(EXPIRES + 60);
+    await readList();
+    expect(resumeCalls).toHaveLength(2);
+    return EXPIRES + 60;
+  }
+
+  it('手動の再開はいつでもすぐ送り、失敗しても次の自動の再開は間をあけずに試す', async () => {
+    const last = await twoFailures();
+    at(last + 10);
+    expect((await post('/intake/resume', { services: ['demaecan'] })).status).not.toBe(200);
+    expect(resumeCalls).toHaveLength(3);
+    at(last + 11);
+    await readList();
+    expect(resumeCalls).toHaveLength(4);
+    // 数え直した後の1回目が失敗したので、次は1分あける。
+    at(last + 11 + 59);
+    await readList();
+    expect(resumeCalls).toHaveLength(4);
+  });
+
+  it('手動で止め直す（期限を変える）と数え直し、新しい期限まで自動では開けない', async () => {
+    const last = await twoFailures();
+    respond = ok;
+    at(last + 30);
+    await stop('demaecan', '60m');
+    const newExpiry = last + 30 + 60 * 60;
+    at(newExpiry - 1);
+    expect((await readList()).demaecan).toBe('stopped');
+    expect(resumeCalls).toHaveLength(2);
+    at(newExpiry);
+    expect((await readList()).demaecan).toBe('open');
+    expect(resumeCalls).toHaveLength(3);
+  });
+
+  it('通った後に止め直したら、次の期限の後は間をあけずに試す', async () => {
+    const last = await twoFailures();
+    respond = ok;
+    at(last + 300);
+    expect((await readList()).demaecan).toBe('open');
+    at(last + 400);
+    await stop('demaecan');
+    respond = busy;
+    at(last + 400 + 30 * 60);
+    await readList();
+    expect(resumeCalls).toHaveLength(4);
+  });
+});
+
+describe('同時に読んだ時・送っている間', () => {
+  it('2つの画面が同時に一覧を読んでも、再開を送るのは1回だけ', async () => {
+    await stop('demaecan');
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    respond = async () => { await gate; return new Response('{}', { status: 200 }); };
+    at(EXPIRES);
+    const first = readList();
+    await vi.waitFor(() => expect(resumeCalls).toHaveLength(1));
+    const second = await readList();
+    expect(second.demaecan).toBe('stopped');
+    release();
+    expect((await first).demaecan).toBe('open');
+    expect(resumeCalls).toHaveLength(1);
+    expect(resumeRows('demaecan')).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+  });
+
+  it('自動の再開を送っている間に手動で止め直したら、送り終わっても受付中へ戻さない', async () => {
+    await stop('demaecan');
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    respond = async () => { await gate; return new Response('{}', { status: 200 }); };
+    at(EXPIRES);
+    const reading = readList();
+    await vi.waitFor(() => expect(resumeCalls).toHaveLength(1));
+    at(EXPIRES + 5);
+    await stop('demaecan', '60m');
+    release();
+    expect((await reading).demaecan).toBe('stopped');
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES + 5 + 60 * 60 });
+  });
+
+  it('本番と同じく後ろで走らせる口がある時は、一覧の応答は送信を待たない', async () => {
+    await stop('demaecan');
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    respond = async () => { await gate; return new Response('{}', { status: 200 }); };
+    const tasks: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
+    at(EXPIRES);
+    const listed = await readList(ctx);
+    expect(listed.demaecan).toBe('stopped');
+    await vi.waitFor(() => expect(resumeCalls).toHaveLength(1));
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped' });
+    release();
+    await Promise.all(tasks);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'open' });
+    expect((await readList(ctx)).demaecan).toBe('open');
+  });
+
+  it('前の要求が落ちて送信中の行が残っても、60秒たてば失敗として数えて送り直す', async () => {
+    await stop('demaecan');
+    at(EXPIRES);
+    testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+      (id, account_id, store_id, service, action, target_kind, target_id, status, attempts, requested_at, created_at, updated_at)
+      VALUES ('crashed', 'account-2', 'store-shibuya', 'demaecan', 'intake_resume', 'service', 'demaecan', 'pending', 0, ?, ?, ?)`)
+      .run(EXPIRES, EXPIRES, EXPIRES);
+    at(EXPIRES + 59);
+    await readList();
+    expect(resumeCalls).toHaveLength(0);
+    at(EXPIRES + 60);
+    expect((await readList()).demaecan).toBe('open');
+    expect(resumeCalls).toHaveLength(1);
+  });
+});
+
+describe('知らせ', () => {
+  it('失敗が続いても、運用状態の外部連携は「1サービスの失敗」のまま（重くならず、知らせは1回）', async () => {
+    await stop('demaecan');
+    respond = busy;
+    let t = EXPIRES;
+    for (const gap of [0, 60, 300, 900, 900]) {
+      t += gap;
+      at(t);
+      await readList();
+    }
+    expect(resumeCalls).toHaveLength(5);
+    const totals = await deliveryIntegrationFailures(testDb.db, 'account-2', new Date(t * 1000).toISOString());
+    expect(totals).toMatchObject({ failingCount: 1, maxFailures: 1 });
+  });
+});

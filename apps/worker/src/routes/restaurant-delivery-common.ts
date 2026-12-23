@@ -145,59 +145,6 @@ export async function serviceStates(
   );
 }
 
-/**
- * 期限の過ぎた受付停止を自動で戻す（D-6 `XCVGd` の「過ぎると自動で再開します」）。
- *
- * 時刻起動（cron）は検証環境で使えないため、注文一覧を読むたびに確かめる形にする。
- * 各サービスへ再開を送り、**通ったサービスだけ** D1 を受付中へ戻す。
- * 送れなかったサービスは停止のまま残し、次に読み直した時にもう一度試す。
- */
-export async function resumeExpiredIntake(
-  c: Context<Env>,
-  store: StoreContext,
-  states: DeliveryServiceStateRow[],
-  now: number,
-): Promise<DeliveryServiceStateRow[]> {
-  const expired = states.filter(
-    (state) =>
-      state.intake_status === 'stopped' && state.stop_until !== null && state.stop_until <= now,
-  );
-  if (expired.length === 0) return states;
-
-  const resumed = new Set<DeliveryService>();
-  for (const state of expired) {
-    const result = await sendWithLedger(c, store, {
-      service: state.service,
-      action: 'intake_resume',
-      targetKind: 'service',
-      targetId: state.service,
-      now,
-    });
-    if (!result.ok) continue;
-    await upsertIntake(c, store, state.service, { intake: 'open', now });
-    resumed.add(state.service);
-  }
-  if (resumed.size === 0) return states;
-
-  auditLog(
-    c,
-    'restaurant.delivery.intake.resume',
-    { id: store.id, kind: 'rt_store' },
-    { result: 'success', lineAccountId: store.lineAccountId },
-  );
-  return states.map((state) =>
-    resumed.has(state.service)
-      ? {
-          ...state,
-          intake_status: 'open' as const,
-          stop_until: null,
-          resumed_at: now,
-          version: state.version + 1,
-        }
-      : state,
-  );
-}
-
 /** 同じ店舗で調理中の件数。急ぎ度の判定に渡す。 */
 export async function cookingCountFor(c: Context<Env>, store: StoreContext): Promise<number> {
   const row = await dbFor(c.env, store.id)

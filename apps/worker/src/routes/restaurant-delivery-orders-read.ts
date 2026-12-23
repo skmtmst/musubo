@@ -12,7 +12,8 @@ import { DELIVERY_SERVICE_LABELS, deliverySendEnabled, deliveryTargetFingerprint
 import type { DeliveryOrderStatus } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
 import { pendingResultsFor } from '../services/restaurant-delivery-unconfirmed.js';
-import { ORDER_STATUS_LABELS, isoOrNull, deliveryStore, serviceStates, resumeExpiredIntake, cookingCountFor, itemsForOrders } from './restaurant-delivery-common.js';
+import { ORDER_STATUS_LABELS, isoOrNull, deliveryStore, serviceStates, cookingCountFor, itemsForOrders } from './restaurant-delivery-common.js';
+import { resumeExpiredIntake } from './restaurant-delivery-intake-auto-resume.js';
 
 export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void {
   // ---------- D-1 `kDQHr` 受注一覧 ----------

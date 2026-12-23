@@ -13,6 +13,7 @@ import { DELIVERY_SERVICES, DELIVERY_SERVICE_LABELS, isDeliveryService, isIntake
 import type { DeliveryAction, DeliveryDispatchResult } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
 import { upsertIntake, INTAKE_STOP_CONFIRM_TOKEN, isoOrNull, deliveryStore, sendWithLedger, serviceStates, menuTargetFingerprint } from './restaurant-delivery-common.js';
+import { restartAutoResumeCount } from './restaurant-delivery-intake-auto-resume.js';
 
 export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
   // ---------- D-5 `h7OeT` 商品と品切れ一括 ----------
@@ -351,6 +352,8 @@ export function registerDeliveryControls(restaurantDelivery: Hono<Env>): void {
           now,
         });
         if (!result.ok) {
+          // 手で押した再開は、自動の再開の間隔を数え直す（次の自動の再開は間をあけずに試す）。
+          await restartAutoResumeCount(c, store, service, now).catch(() => {});
           failed.push({
             service,
             code: result.error.code,
