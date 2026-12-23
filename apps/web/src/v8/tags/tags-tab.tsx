@@ -205,7 +205,7 @@ function TagFolderDialog({
   return (
     <SaveErrorScope errors={saveErrors}><FolderEditorDialog open
       title={group ? 'フォルダを直す' : 'フォルダを追加'}
-      description="タグを分けてしまう箱です。消しても、入っていたタグは未分類として残ります。"
+      description="タグを分けてしまう箱です。削除しても、入っていたタグは未分類として残ります。"
       name={name} onNameChange={(next) => { setName(next); setNameError('') }} nameError={nameError || undefined} color={color} onColorChange={setColor}
       colors={TAG_FOLDER_COLORS}
       placeholder="例：VIP" busy={saving} error={error || undefined}
@@ -773,7 +773,7 @@ export default function TagsTab({
   const folderNote = (
     <>
       {canEdit ? null : <span className={styles.viewerFolderAddSpace} aria-hidden="true" />}
-      <FolderPanelNote>フォルダを消しても、中のタグは未分類に残ります</FolderPanelNote>
+      <FolderPanelNote>フォルダを削除しても、中のタグは未分類に残ります</FolderPanelNote>
       {folderError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}
           <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => load({ userInitiated: true })}>もう一度</Button></Notice>

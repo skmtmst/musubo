@@ -352,7 +352,7 @@ export default function MenuFormV8() {
       if (!target) {
         setEditStatus('error')
         setEditError(menusResult.status === 'fulfilled'
-          ? 'このメニューは見つかりませんでした。消されたか、別のアカウントのものです。'
+          ? 'このメニューは見つかりませんでした。削除されたか、別のアカウントのものです。'
           : bookingErrorText(menusResult.reason, '読み込み'))
       } else if (matricesResult.status === 'rejected' || staffResult.status === 'rejected') {
         setEditStatus('error')
@@ -906,7 +906,7 @@ export default function MenuFormV8() {
       const fresh = await bookingApi.listMenus(selectedAccountId)
       const target = fresh.menus.find((menu) => menu.id === menuId)
       if (!target) {
-        setEditError('このメニューは見つかりませんでした。消されたか、別のアカウントのものです。')
+        setEditError('このメニューは見つかりませんでした。削除されたか、別のアカウントのものです。')
         return
       }
       const bulk = await bookingApi.listStaffMenusBulk(selectedAccountId)

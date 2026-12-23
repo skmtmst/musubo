@@ -328,7 +328,7 @@ describe('friend add rules API', () => {
    * 経路未選択・期限切れは設定の欠陥として拒む。曜日・時間帯・経路の不一致は理由付きで非選択と返す。
    * 公開のために曜日を待たせないよう、時間の不一致だけではテスト失敗にしない。
    */
-  test('R262: 流入リンク未選択・期限切れはテストで止まる', async () => {
+  test('R262: 友だち追加URL未選択・期限切れはテストで止まる', async () => {
     db.getFriendAddRule.mockResolvedValueOnce({
       ...rule,
       definition_snapshot: JSON.stringify({ ...definition, routeIds: [], activeUntil: '2020-01-01T00:00' }),
@@ -341,8 +341,8 @@ describe('friend add rules API', () => {
     expect(body.success).toBe(false);
     expect(body.data.matched).toBe(false);
     expect(body.data.reasons).toEqual(expect.arrayContaining([
-      '対象の流入リンクが選ばれていません。流入条件で1つ以上選んでください。',
-      '有効期間の終了時刻が過ぎています。終了を延ばすか、この設定を消してください。',
+      '対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。',
+      '有効期間の終了時刻が過ぎています。終了を延ばすか、この設定を削除してください。',
     ]));
   });
 
@@ -364,7 +364,7 @@ describe('friend add rules API', () => {
     expect(body.data.matched).toBe(false);
     expect(body.data.reasons).toEqual(expect.arrayContaining([
       'この曜日は配信対象ではありません。',
-      '試した流入リンクはこの設定の対象ではありません。',
+      '試した友だち追加URLはこの設定の対象ではありません。',
     ]));
     // 曜日の不一致は設定の欠陥ではないため、テスト成功（公開の鍵）は残す。
     expect(db.recordFriendAddRuleTest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({

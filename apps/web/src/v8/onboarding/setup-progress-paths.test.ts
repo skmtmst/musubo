@@ -6,7 +6,7 @@ import { API_MUTATION_SUCCEEDED } from '@/lib/api/transport/mutation-events'
 import { affectsSetupProgress } from './setup-progress-paths'
 
 /*
-  実際の API の関数で保存し、保存の合図に載る道で、開店準備の札を読み直すかを確かめる。
+  実際の API の関数で保存し、保存の合図に載る道で、はじめの設定の札を読み直すかを確かめる。
   道を手で書かないので、API の道が変わった時もここで気づく。
 */
 

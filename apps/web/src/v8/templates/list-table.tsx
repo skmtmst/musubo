@@ -286,7 +286,7 @@ export function renderTemplateList({ leadPending, selectionResetKey, accountLoad
             }}
           >
             <Trash2 size={16} aria-hidden="true" />
-            まとめて削除
+            まとめて削除する
           </Button></BulkBar>
       ) : null}
     </>

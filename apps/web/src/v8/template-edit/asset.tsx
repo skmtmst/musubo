@@ -986,8 +986,8 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                       type="button"
                       className={styles.insertChip}
                       disabled={questions.length <= 1}
-                      title={questions.length <= 1 ? '質問は1つ必要です' : `問 ${index + 1} を消す`}
-                      aria-label={`問 ${index + 1} を消す`}
+                      title={questions.length <= 1 ? '質問は1つ必要です' : `問 ${index + 1} を削除する`}
+                      aria-label={`問 ${index + 1} を削除する`}
                       onClick={() => setQuestions((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)))}
                     >
                       <Trash2 size={16} aria-hidden="true" />
@@ -1019,7 +1019,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                             <button
                               type="button"
                               className={styles.choiceRemove}
-                              aria-label={`問 ${index + 1} の選択肢 ${choiceIndex + 1} を消す`}
+                              aria-label={`問 ${index + 1} の選択肢 ${choiceIndex + 1} を削除する`}
                               onClick={() => { setPickedChoice((current) => ({ ...current, [question.key]: -1 })); updateQuestion(index, { choices: question.choices.filter((_, i) => i !== choiceIndex), choiceTapExtras: question.choiceTapExtras?.filter((_, i) => i !== choiceIndex) }) }}
                             >
                               <X size={16} aria-hidden="true" />

@@ -127,7 +127,7 @@ export function ContentTab(props: Props) {
             ]}
             destructiveItem={layout.sections.length > 1 ? {
               id: 'remove',
-              label: 'このページを消す',
+              label: 'このページを削除する',
               onSelect: () => askRemoveSection(page),
             } : undefined}
           />}
@@ -199,9 +199,9 @@ export function ContentTab(props: Props) {
       />
       <Dialog
         open={!props.readOnly && removing}
-        title="このページを消す"
-        description={`「${section?.name ?? ''}」と、その中のブロック${section?.blocks.length ?? 0} 個を消します。${props.canUndoPageRemoval ? '保存する前なら「元に戻す」で戻せます。' : 'この操作は元に戻せません。'}`}
-        confirmLabel="消す"
+        title="このページを削除する"
+        description={`「${section?.name ?? ''}」と、その中のブロック${section?.blocks.length ?? 0} 個を削除します。${props.canUndoPageRemoval ? '保存する前なら「元に戻す」で戻せます。' : 'この操作は元に戻せません。'}`}
+        confirmLabel="削除する"
         onConfirm={() => {
           setRemoving(false)
           props.onRemovePage(page)
@@ -273,7 +273,7 @@ function rowMenu(props: RowProps, opened: boolean) {
       { id: 'up', label: '上へ', disabled: index === 0, onSelect: () => props.onMoveBlock(block.id, index - 1) },
       { id: 'down', label: '下へ', disabled: index === blocks.length - 1, onSelect: () => props.onMoveBlock(block.id, index + 1) },
     ],
-    destructiveItem: { id: 'remove', label: '消す', onSelect: () => props.onRemoveBlock(block.id) },
+    destructiveItem: { id: 'remove', label: '削除する', onSelect: () => props.onRemoveBlock(block.id) },
   }
 }
 
@@ -442,9 +442,9 @@ function ChoiceFields({ block, set }: { block: FormInputBlock; set: (next: Parti
           <button
             type="button"
             className={styles.choiceRemove}
-            aria-label={`選択肢「${choice.label}」を消す`}
+            aria-label={`選択肢「${choice.label}」を削除する`}
             disabled={choices.length <= 1 || (block.fixedField === 'allergy' && choice.isOther)}
-            title={block.fixedField === 'allergy' && choice.isOther ? '自由に書く選択肢は、アレルギーの書き足しに使うため消せません' : choices.length <= 1 ? '選択肢を1つ以上残してください' : undefined}
+            title={block.fixedField === 'allergy' && choice.isOther ? '自由に書く選択肢は、アレルギーの書き足しに使うため削除できません' : choices.length <= 1 ? '選択肢を1つ以上残してください' : undefined}
             onClick={() => set({ choices: choices.filter((_, i) => i !== index) })}
           >
             <X size={16} aria-hidden="true" />

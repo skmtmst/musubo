@@ -50,7 +50,6 @@ export type GuideOverlayProps = {
   /** 帯の「一時停止」・ESC・対象外画面への移動から呼ぶ。 */
   onPause: () => void
   scripted?: boolean
-  guideTitle?: string
   nextLabel?: string
   showProcedure?: boolean
   /**
@@ -77,7 +76,7 @@ function readVisibleRect(element: Element, container: Element): Rect | null {
 
 export function GuideOverlay({
   active, showOverlay = true, stepKey, stepLabel, stepOrder, procedureIndex, onTargetScreen = false,
-  segments, onAdvanceProcedure, onPause, scripted = true, guideTitle = '開店準備ガイド', nextLabel, showProcedure = true, procedureOverride = null,
+  segments, onAdvanceProcedure, onPause, scripted = true, nextLabel, showProcedure = true, procedureOverride = null,
 }: GuideOverlayProps) {
   const total = !scripted ? 0 : procedureOverride ? 1 : guideProcedureTotal(stepKey)
   /*
@@ -306,11 +305,11 @@ export function GuideOverlay({
       : { left: Math.max(16, viewport.width - 340 - 24), top: Math.max(16, viewport.height - balloonHeight - 120 - bottomOffset) }
 
   const order = stepOrder ? ORDER_MARKS[stepOrder - 1] : ''
-  const label = order && stepLabel ? `${order} ${stepLabel}` : stepLabel ?? guideTitle.replace(/ガイド$/, '')
+  const label = order && stepLabel ? `${order} ${stepLabel}` : stepLabel ?? 'はじめの設定'
   const receptionCopy = stepKey === 'scenario' ? receptionGuideCopy(receptionMode, receptionSeats) : null
 
   const overlay = (
-    <div className={styles.root} role="region" aria-label={guideTitle} data-guide-dialog={inDialog || undefined}
+    <div className={styles.root} role="region" aria-label="はじめの設定ガイド" data-guide-dialog={inDialog || undefined}
       data-inline-guide={inlineGuide || undefined} data-guide-table-editor={Boolean(desktopTable) || undefined}
       data-guide-imported-hours={slot?.hasAttribute('data-guide-imported-hours') || undefined}
       data-guide-hours-rail={slot?.hasAttribute('data-guide-hours-rail') || undefined}
@@ -381,7 +380,7 @@ export function GuideOverlay({
             <div className={styles.completeCopy}>
               <strong>{order} 卓と席の登録が完了しました</strong>
               <span className={styles.caption}>
-                開店準備 {segments.filter(Boolean).length}/{segments.length}
+                はじめの設定 {segments.filter(Boolean).length}/{segments.length}
                 {nextLabel ? ` ・ 次は「${nextLabel}」です` : null}
               </span>
             </div>

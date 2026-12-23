@@ -192,7 +192,7 @@ type RemoveCommonVarsContext = {
 export async function removeCommonVars({ batchReason, batchRequestRef, runner, deleteTargets, deleting, load, saveErrors, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setDeleting, setSelected }: RemoveCommonVarsContext) {
     if (deleteTargets.length === 0 || !selectedAccountId || deleting || runner.blocked) return
     if (reasonRequirement.check(batchReason)) {
-      setDeleteBatchError('消した理由を入力してください。')
+      setDeleteBatchError('削除した理由を入力してください。')
       return
     }
     const request = {

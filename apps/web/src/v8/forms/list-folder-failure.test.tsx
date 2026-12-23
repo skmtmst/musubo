@@ -76,7 +76,7 @@ it('削除が読めない理由で失敗したら、追跡番号と次にする�
   net.remove.mockRejectedValueOnce(new ApiError(500, 'Internal Server Error', undefined, undefined, 'inc-61'))
   await act(async () => { root.render(<FormsListV8 />) })
   await flush()
-  await choose('来店', '消す')
+  await choose('来店', '削除する')
   const dialog = await screen.findByRole('alertdialog')
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する' })) })
   await flush()

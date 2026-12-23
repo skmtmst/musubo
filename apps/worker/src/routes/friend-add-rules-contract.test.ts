@@ -162,7 +162,7 @@ describe('friend-add rule data contracts', () => {
 
   afterEach(() => testDb.raw.close());
 
-  it('全経路を保存し、流入リンクあり・なしでテストでき、別店舗のリンクは拒む', async () => {
+  it('全経路を保存し、友だち追加URLあり・なしでテストでき、別店舗のリンクは拒む', async () => {
     seedRuleAndRun(testDb);
     const definition = JSON.parse(String((testDb.raw.prepare(
       "SELECT definition_snapshot FROM friend_add_rule_versions WHERE id='version-1'",
@@ -670,7 +670,7 @@ describe('friend-add rule data contracts', () => {
     // シナリオの欠落と、選んだ経路が無い（どこにも届かない）欠落の両方を挙げる。
     expect(failedBody.data.reasons).toEqual(expect.arrayContaining([
       '実際に配信するシナリオを決めてください。',
-      '対象の流入リンクが選ばれていません。流入条件で1つ以上選んでください。',
+      '対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。',
     ]));
     expect(testDb.raw.prepare(
       "SELECT last_tested_by_staff_id FROM friend_add_rule_versions WHERE id = 'version-3'",
@@ -734,13 +734,13 @@ describe('friend-add rule data contracts', () => {
     expect(sundayBody.data.matched).toBe(false);
     expect(sundayBody.data.reasons).toContain('この曜日は配信対象ではありません。');
 
-    // 対象外の流入リンク → 経路の理由
+    // 対象外の友だち追加URL → 経路の理由
     const wrongRoute = await app(testDb.db).request('/api/friend-add-rules/test', json(
       'POST', { ...inside, routeId: 'route-9' },
     ));
     const wrongRouteBody = await wrongRoute.json() as { data: { matched: boolean; reasons: string[] } };
     expect(wrongRouteBody.data.matched).toBe(false);
-    expect(wrongRouteBody.data.reasons).toContain('試した流入リンクはこの設定の対象ではありません。');
+    expect(wrongRouteBody.data.reasons).toContain('試した友だち追加URLはこの設定の対象ではありません。');
 
     // 他アカウントの友だちは「いない」と返す（存在を教えない）
     insertFriend(testDb.raw, 'friend-x', { line_account_id: 'account-2' });
@@ -761,7 +761,7 @@ describe('friend-add rule data contracts', () => {
   /*
    * 期限切れ・リンク未選択の下書きを選択可能と誤表示しないよう、テストと公開前確認の両方で同じ理由を返す。
    */
-  it('期限切れ・流入リンク未選択はテストと公開前確認の両方で止まる', async () => {
+  it('期限切れ・友だち追加URL未選択はテストと公開前確認の両方で止まる', async () => {
     seedRuleAndRun(testDb);
     const expired = JSON.stringify({
       routeIds: [], scenarioId: 'scenario-1', messageType: 'text',
@@ -787,8 +787,8 @@ describe('friend-add rule data contracts', () => {
     expect(testedBody.success).toBe(false);
     expect(testedBody.data.matched).toBe(false);
     expect(testedBody.data.reasons).toEqual(expect.arrayContaining([
-      '有効期間の終了時刻が過ぎています。終了を延ばすか、この設定を消してください。',
-      '対象の流入リンクが選ばれていません。流入条件で1つ以上選んでください。',
+      '有効期間の終了時刻が過ぎています。終了を延ばすか、この設定を削除してください。',
+      '対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。',
     ]));
 
     const validate = await app(testDb.db).request('/api/friend-add-rules/rule-expired/validate?account_id=account-1', {

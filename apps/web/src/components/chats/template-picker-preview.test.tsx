@@ -92,7 +92,7 @@ describe('テンプレート選択のプレビュー解決(N-026)', () => {
     // 注意は共通の Notice（赤い失敗ではない）で、何が・なぜ・どうすればを名前で言う。
     const notice = await waitFor(() => { expect(warn()).toHaveLength(1); return warn()[0] })
     expect(notice.textContent).toContain('「不明な差し込み」は送るときに置き換えられない形のため入りません。')
-    expect(notice.textContent).toContain('このまま入力欄に入れられますが、送る前にその部分を書き換えるか消してください。')
+    expect(notice.textContent).toContain('このまま入力欄に入れられますが、送る前にその部分を書き換えるか削除してください。')
     expect(notice.textContent).not.toContain('{{')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(rawTitles()).toEqual([])

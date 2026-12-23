@@ -86,7 +86,7 @@
 .colRecent { width: var(--tpl-fa-col-recent); }
 .colMenu { width: var(--tpl-fa-col-menu); }
 
-/* 名前（青の 13/600）と流入リンク（11）。 */
+/* 名前（青の 13/600）と友だち追加URL（11）。 */
 .name {
   display: block;
   overflow: hidden;

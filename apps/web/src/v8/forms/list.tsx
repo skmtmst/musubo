@@ -904,7 +904,7 @@ export default function FormsListV8() {
       : []),
     { id: 'move', label: 'フォルダへ移す', onSelect: () => openMove(form) },
     { id: 'archive', label: 'アーカイブ', dividerBefore: true, onSelect: () => void openDelete(form) },
-    { id: 'delete', label: '削除', tone: 'danger' as const, onSelect: () => void requestDelete(form) },
+    { id: 'delete', label: '削除する', tone: 'danger' as const, onSelect: () => void requestDelete(form) },
   ]
   const rowMenuItems = (form: Form): ActionMenuItem[] => rowMenuItemsRaw(form).map(item => item.onSelect ? { ...item, onSelect: () => detailGuard.protect(() => { void item.onSelect?.() }) } : item)
 
@@ -955,7 +955,7 @@ export default function FormsListV8() {
       addFolderLabel="フォルダを追加"
       rows={folderRows}
     >
-      <FolderPanelNote>フォルダを消しても、中のフォームは未分類に残ります。</FolderPanelNote>
+      <FolderPanelNote>フォルダを削除しても、中のフォームは未分類に残ります。</FolderPanelNote>
       {folderError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
           <Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadForms()}>

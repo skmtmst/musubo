@@ -437,7 +437,7 @@
 - [統括（/hq）の画面の動き（BEHAVIOR.md）](../apps/web/src/v8/hq/BEHAVIOR.md)
 - [受信箱：会話の中を探す（V8.pen M0393 段13・枠 v7GV2・会話 W5pVg）](../apps/web/src/v8/inbox-search/BEHAVIOR.md)
 - [流入と計測の一覧（V8）の動き](../apps/web/src/v8/inflow-links/BEHAVIOR.md)
-- [流入リンクを作る（V8）の動き](../apps/web/src/v8/inflow-links/new/BEHAVIOR.md)
+- [友だち追加URLを作る（V8）の動き](../apps/web/src/v8/inflow-links/new/BEHAVIOR.md)
 - [運用者へのお知らせを作る・なおす（★V8 gjUz3・hiBO8・公開前の確認 sDXNy）](../apps/web/src/v8/line-notifications/BEHAVIOR.md)
 - [運営 ログイン 2段目の動き（BEHAVIOR.md）](../apps/web/src/v8/login/BEHAVIOR.md)
 - [マイル（V8）の動き](../apps/web/src/v8/mileage/BEHAVIOR.md)
@@ -857,7 +857,7 @@
 
 - [開店準備の進み具合の表示](release-log/unreleased/205-kenta-setup-chip.md)
 
-- [開店準備の進み具合が変わる操作](../apps/web/src/v8/onboarding/setup-chip-progress.md) — 更新対象の説明。
+- [はじめの設定の進み具合が変わる操作](../apps/web/src/v8/onboarding/setup-chip-progress.md) — 更新対象の説明。
 
 - [ウォークインの階・エリア切り替え](release-log/unreleased/210-kenta-walkin-floor-tabs.md)
 
@@ -2214,6 +2214,7 @@
 - [友だちの詳細の左の欄・タグとリッチメニューの窓の反映履歴](release-log/unreleased/665-kenta-friend-side.md) — 反映履歴、確認 2026-12-23。
 - [受信箱の見張りの見本を今の作りにそろえた反映履歴](release-log/unreleased/665-kenta-inbox-guard-fixture.md) — 反映履歴、確認 2026-12-23。
 - [送り手のいない店で送り手の行を出さない反映履歴](release-log/unreleased/665-kenta-sender-line.md) — 反映履歴、確認 2026-12-23。
+- [言葉と作るボタンの場所をそろえ、予約台帳から休業日を登録できるようにした反映履歴](release-log/unreleased/0000-kenta-words-buttons.md) — 反映履歴、確認 2026-12-23。
 - [見た目の列車2（使いやすさ9件・差し込む窓・受信箱の会話の上）の変更履歴](release-log/unreleased/673-kenta-train-look2.md) — 反映履歴、確認 2026-12-23。
 - [飲食店の空き・コース判定の反映履歴](release-log/unreleased/654-kenta-seat-availability.md) — 反映履歴、確認 2026-12-22。
 

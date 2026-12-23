@@ -896,7 +896,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         onDeleteFolder={async (folder) => {
           await hqTemplatesApi.folders.remove(folder.id, folder.revision)
           await reloadFolders(); setTemplates(await hqTemplatesApi.list(type)); await reloadKind(); setFolderFilter('all')
-          setMessage('フォルダを消しました。ひな形は未分類に残ります。')
+          setMessage('フォルダを削除しました。ひな形は未分類に残ります。')
         }}
         onCreate={startCreate}
         onEdit={(row) => open(row.id, 'edit')}
@@ -932,7 +932,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
             error={error} onLater={toList} onDistribute={() => checkStores(selected)} /> : null}
           <ConfirmDialog
             open={!!remove}
-            title="ひな形を削除"
+            title="ひな形を削除する"
             deleteName={remove?.name ?? ''}
             description={`「${remove?.name ?? ''}」を削除します。配布済みのアカウントデータは残ります。`}
             destructive
@@ -992,7 +992,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
       />
       <ConfirmDialog
         open={!!remove}
-        title="ひな形を削除"
+        title="ひな形を削除する"
         deleteName={remove?.name ?? ''}
         description={`「${remove?.name ?? ''}」を削除します。配布済みのアカウントデータは残ります。`}
         destructive

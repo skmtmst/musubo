@@ -392,7 +392,7 @@ describe('削除の確認', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'テンプレート「来店お礼」の操作' })[0])
     fireEvent.click((await screen.findAllByRole('menuitem', { name: '削除する' }))[0])
     await settle()
-    expect(document.body.textContent).toContain('3 か所で使われています。消すと、その配信や自動応答が送れなくなるためです。先に別のテンプレートへ差し替えてください。')
+    expect(document.body.textContent).toContain('3 か所で使われています。削除すると、その配信や自動応答が送れなくなるためです。先に別のテンプレートへ差し替えてください。')
     expect(fixture.templatesDelete).not.toHaveBeenCalled()
   })
 })
@@ -449,11 +449,11 @@ describe('フォルダ', () => {
 
   it('フォルダの操作は名前・色・並べ替え・消す。端の行には動けない向きの並べ替えを出さない', async () => {
     await renderList()
-    expect(await folderMenu('予約')).toEqual(['名前を変更する', '色を変更する', '並べ替える（下へ）', '消す'])
+    expect(await folderMenu('予約')).toEqual(['名前を変更する', '色を変更する', '並べ替える（下へ）', '削除する'])
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(await folderMenu('来店')).toEqual(['名前を変更する', '色を変更する', '並べ替える（上へ）', '並べ替える（下へ）', '消す'])
+    expect(await folderMenu('来店')).toEqual(['名前を変更する', '色を変更する', '並べ替える（上へ）', '並べ替える（下へ）', '削除する'])
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(await folderMenu('発送')).toEqual(['名前を変更する', '色を変更する', '並べ替える（上へ）', '消す'])
+    expect(await folderMenu('発送')).toEqual(['名前を変更する', '色を変更する', '並べ替える（上へ）', '削除する'])
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(await folderMenu('すべて')).toContain('フォルダを追加')
   })
@@ -461,7 +461,7 @@ describe('フォルダ', () => {
   it('フォルダを消す前に、中身は未分類に残ることと今入っている数を言う', async () => {
     await renderList()
     await folderMenu('予約')
-    await act(async () => { fireEvent.click(screen.getAllByRole('menuitem', { name: '消す' })[0]) })
+    await act(async () => { fireEvent.click(screen.getAllByRole('menuitem', { name: '削除する' })[0]) })
     await settle()
     const dialog = screen.getByRole('alertdialog')
     expect(dialog.textContent).toContain('削除しても、中のテンプレートは未分類に残ります。')

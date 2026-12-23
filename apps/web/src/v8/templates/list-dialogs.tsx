@@ -203,7 +203,7 @@ export function renderTemplateDialogs({ moveGuard, accountStyle, folderDeleteAcc
       */}
       <Dialog
         open={blockedDelete !== null}
-        title={`「${blockedDelete?.item.name ?? ''}」はまだ消せません`}
+        title={`「${blockedDelete?.item.name ?? ''}」はまだ削除できません`}
         description={blockedDelete ? blockedDeleteDescription(blockedDelete.item.usageCount) : undefined}
         designNode="Z0g3si"
         onCancel={() => {

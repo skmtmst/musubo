@@ -499,7 +499,7 @@ describe('V8 一斉配信一覧（src/v8）の動き', () => {
     const labels = [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim())
     expect(labels).toContain('配信の詳細を見る')
     expect(labels).toContain('複製')
-    expect(labels.some((label) => label?.includes('削除'))).toBe(false)
+    expect(labels.some((label) => label?.includes('削除する'))).toBe(false)
     expect(labels.some((label) => label?.includes('編集'))).toBe(false)
     expect(labels.some((label) => label?.includes('フォルダへ移す'))).toBe(false)
   })
@@ -1109,7 +1109,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     expect(host.textContent).toContain('権限が変わったため、フォルダの並べ替えを中止しました。')
     act(() => { role.current = 'owner'; rememberStaffIdentity(person('owner')); forgetSessionSnapshot() })
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
-    act(() => fireEvent.click(menuItem('消す'))); await flush()
+    act(() => fireEvent.click(menuItem('削除する'))); await flush()
     const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(e => e.textContent?.trim() === '削除する')!
     const retained = heldConfirm.folder
     expect(retained).toBeTypeOf('function')
@@ -1135,7 +1135,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     listFolders.mockResolvedValue({ success: true, data: [{ id: 'a', name: '分類A', kind: 'broadcast', accountId: 'account-b' }], unfiledCount: 2 })
     act(() => root.render(<BroadcastListV8 />)); await flush()
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
-    act(() => fireEvent.click(menuItem('消す'))); await flush()
+    act(() => fireEvent.click(menuItem('削除する'))); await flush()
     await waitFor(() => expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('フォルダの所有店'))
     expect(document.querySelector('[role="alertdialog"]')?.textContent).not.toContain('選択中の店')
   })
@@ -1145,7 +1145,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     listFolders.mockResolvedValue({ success: true, data: [{ id: 'a', name: '分類A', kind: 'broadcast', accountId: null }], unfiledCount: 2 })
     act(() => root.render(<BroadcastListV8 />)); await flush()
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
-    act(() => fireEvent.click(menuItem('消す'))); await flush()
+    act(() => fireEvent.click(menuItem('削除する'))); await flush()
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('共通（全アカウント）')
   })
 
@@ -1154,7 +1154,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     listFolders.mockResolvedValue({ success: true, data: [{ id: 'a', name: '分類A', kind: 'broadcast' }], unfiledCount: 2 })
     act(() => root.render(<BroadcastListV8 />)); await flush()
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
-    act(() => fireEvent.click(menuItem('消す'))); await flush()
+    act(() => fireEvent.click(menuItem('削除する'))); await flush()
     const retained = heldConfirm.folder!
     const dialog = document.querySelector('[role="alertdialog"]')!
     act(() => fireEvent.click([...dialog.querySelectorAll('button')].find(b => b.textContent?.trim() === 'キャンセル')!)); await flush()
@@ -1167,7 +1167,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     listFolders.mockResolvedValue({ success: true, data: [{ id: 'a', name: '分類A', kind: 'broadcast' }], unfiledCount: 2 })
     act(() => root.render(<BroadcastListV8 />)); await flush()
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
-    act(() => fireEvent.click(menuItem('消す'))); await flush()
+    act(() => fireEvent.click(menuItem('削除する'))); await flush()
     const dialog = document.querySelector('[role="alertdialog"]')!
     expect(dialog.textContent).toContain('LINEアカウント')
     expect(dialog.textContent).toContain('環境')
@@ -1188,7 +1188,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     act(() => fireEvent.click(menuItem('並べ替える（下へ）'))); await flush()
     expect(swapFolders).toHaveBeenCalledExactlyOnceWith('a', 'b', 'account-a')
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
-    act(() => fireEvent.click(menuItem('消す'))); await flush()
+    act(() => fireEvent.click(menuItem('削除する'))); await flush()
     const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(e => e.textContent?.trim() === '削除する')!
     act(() => fireEvent.click(confirm)); await flush()
     expect(deleteFolder).toHaveBeenCalledExactlyOnceWith('a', 'account-a')
@@ -1242,7 +1242,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('この操作はオーナーか管理者だけができます。')
     act(() => fireEvent.click(add)); expect(document.querySelector('[role="dialog"]')).toBeNull()
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
-    for (const label of ['名前を変更する', '色を変更する', '並べ替える（下へ）', '消す']) {
+    for (const label of ['名前を変更する', '色を変更する', '並べ替える（下へ）', '削除する']) {
       expect(menuItem(label).getAttribute('aria-disabled')).toBe('true')
       act(() => fireEvent.click(menuItem(label)))
     }

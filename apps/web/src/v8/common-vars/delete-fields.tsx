@@ -34,7 +34,7 @@ export default function CommonVarDeleteFields({ impact, reason, typedKey, onReas
   error: string
 }) {
   return <>
-    <DeleteField label={impact.canDelete ? '消した理由（記録に残ります）' : '消した理由・止める理由（記録に残ります）'}
+    <DeleteField label={impact.canDelete ? '削除した理由（記録に残ります）' : '削除した理由・止める理由（記録に残ります）'}
       value={reason} onChange={onReasonChange} placeholder="店舗情報の変更のため" requirement={reasonRequirement}
       names={['deleteReason', 'changeReason', 'reason', 'delete_reason']} submitted={Boolean(error)} />
     {impact.canDelete ? <DeleteField label="削除する場合は、差し込みキーを入力してください"

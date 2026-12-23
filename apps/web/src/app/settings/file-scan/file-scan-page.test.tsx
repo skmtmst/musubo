@@ -370,7 +370,7 @@ describe('ファイルの安全確認の設定画面', () => {
     // 止める操作は確認を経て、実際に設定を消す。
     fireEvent.click(screen.getByRole('button', { name: '外の検査を止める' }))
     await waitFor(() => {
-      expect(screen.getByText('外の検査サービスへの送信設定を消します。内蔵の簡易検査は続きます。もう一度使うには設定を入れ直します。')).toBeTruthy()
+      expect(screen.getByText('外の検査サービスへの送信設定を削除します。内蔵の簡易検査は続きます。もう一度使うには設定を入れ直します。')).toBeTruthy()
     })
     expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('LINEアカウント')
     expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('環境')
@@ -490,13 +490,13 @@ describe('ファイルの安全確認の設定画面', () => {
 
   test('消せない状態の409は状態の理由を表示する', async () => {
     ready()
-    mocks.remove.mockRejectedValueOnce(new ApiError(409, 'しまった・使えないファイルだけ消せます', 'file_scan_not_disposable'))
+    mocks.remove.mockRejectedValueOnce(new ApiError(409, 'しまった・使えないファイルだけ削除できます', 'file_scan_not_disposable'))
     mocks.list.mockResolvedValue({ success: true, data: { items: [scanOf()], total: 1, limit: 50, offset: 0 } })
     render(<FileScanSettingsPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'invoice.pdfのその他操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     confirmInDialog('削除する')
-    expect(await screen.findByText('しまった・使えないファイルだけ消せます。一覧を読み直してください。')).toBeTruthy()
+    expect(await screen.findByText('しまった・使えないファイルだけ削除できます。一覧を読み直してください。')).toBeTruthy()
   })
 
   test('外の検査を止める失敗（500）は窓の中に理由を出す (D017)', async () => {
@@ -527,7 +527,7 @@ describe('ファイルの安全確認の設定画面', () => {
       expect(screen.getByRole('heading', { name: '外の検査を止める', exact: true })).toBeTruthy()
     })
     confirmInDialog('外の検査を止める')
-    const message = '設定を消せませんでした。通信状態を確認して、もう一度お試しください。'
+    const message = '設定を削除できませんでした。通信状態を確認して、もう一度お試しください。'
     await waitFor(() => {
       expect(screen.getByText(message)).toBeTruthy()
     })

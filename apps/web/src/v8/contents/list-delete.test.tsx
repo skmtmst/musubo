@@ -423,7 +423,7 @@ describe('まとめて削除', () => {
     media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
     deleteStatus.set('m-b', 201)
     await render(); await selectAll()
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     await click(buttonIn(dialog(), '削除する'))
     expect(host.textContent).toContain('失敗1 件（B.png）')
     expect(toast).not.toHaveBeenCalled()
@@ -432,10 +432,10 @@ describe('まとめて削除', () => {
   it('一括削除の窓を再表示した後は古い操作を受け付けない', async () => {
     media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
     await render(); await selectAll()
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     const oldClick = reactClick(buttonIn(dialog(), '削除する'))
     await click(buttonIn(dialog(), 'キャンセル'))
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     await act(async () => { oldClick() }); await settle()
     expect(deleteCalls()).toHaveLength(0)
     await click(buttonIn(dialog(), '削除する'))
@@ -447,7 +447,7 @@ describe('まとめて削除', () => {
     const firstDelete = deferred<number>()
     deleteStatus.set('m-a', () => firstDelete.promise)
     await render(); await selectAll()
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     await click(buttonIn(dialog(), '削除する'))
     account.id = 'account-b'; await render()
     account.id = 'account-a'; await render()
@@ -462,7 +462,7 @@ describe('まとめて削除', () => {
     deleteStatus.set('m-b', 409)
     await render()
     await selectAll()
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     expect(dialog()?.textContent).toContain('2 件のメディアを削除しますか？')
     expect(dialog()?.textContent).toContain('LINEアカウント')
     expect(dialog()?.textContent).toContain('環境')
@@ -482,7 +482,7 @@ describe('まとめて削除', () => {
     media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
     await render()
     await selectAll()
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     await click(buttonIn(dialog(), '削除する'))
     expect(toast).toHaveBeenCalledWith('削除しました（2 件）')
     expect(host.textContent).not.toContain('失敗')
@@ -492,7 +492,7 @@ describe('まとめて削除', () => {
     media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
     await render()
     await selectAll()
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     await click(host.querySelector('input[aria-label="B.pngを選ぶ"]'))
     await click(buttonIn(dialog(), '削除する'))
     await settle()
@@ -506,7 +506,7 @@ describe('まとめて削除', () => {
     deleteStatus.set('m-a', () => firstDelete.promise)
     await render()
     await selectAll()
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     await click(buttonIn(dialog(), '削除する'))
     await click(host.querySelector('input[aria-label="B.pngを選ぶ"]'))
     await act(async () => { firstDelete.resolve(200) })
@@ -521,7 +521,7 @@ describe('まとめて削除', () => {
     deleteStatus.set('m-a', () => firstDelete.promise)
     await render()
     await selectAll()
-    await click(buttonIn(document, '選択したメディアを削除（2）'))
+    await click(buttonIn(document, '選択したメディアを削除する（2）'))
     await click(buttonIn(dialog(), '削除する'))
 
     account.id = 'account-b'

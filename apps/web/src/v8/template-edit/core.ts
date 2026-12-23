@@ -176,7 +176,7 @@ export function templateUsageEntries(usedBy: TemplateUsedBy): Array<{ key: strin
     ...usedBy.trackedLinks.map((usage) => ({
       key: `tracked-link-${usage.id}`,
       href: `/inflow-links/detail?id=${encodeURIComponent(usage.id)}`,
-      label: `流入リンク「${usage.name}」`,
+      label: `友だち追加URL「${usage.name}」`,
     })),
   ]
 }

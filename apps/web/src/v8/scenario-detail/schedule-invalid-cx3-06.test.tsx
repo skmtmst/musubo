@@ -227,7 +227,7 @@ async function openStepForm(index: number) {
 
 async function openDeleteScenario() {
   fireEvent.click(screen.getByRole('button', { name: 'このシナリオのその他操作' }))
-  await chooseMenuItem('このシナリオを削除')
+  await chooseMenuItem('このシナリオを削除する')
   return screen.findByRole('alertdialog')
 }
 

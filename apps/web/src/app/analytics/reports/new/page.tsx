@@ -61,7 +61,7 @@ function strictNumber(metric: { value: number | null; state: string }): number |
 const SECTION_CHOICES: Array<{ id: AnalyticsReportSection; title: string; detail: string; unavailable?: string }> = [
   { id: 'friends', title: '友だちの増減', detail: '増えた・減った・残っている割合' },
   { id: 'reactions', title: '配信の反応', detail: '押された割合・ブロックされた割合' },
-  { id: 'routes', title: '経路と成果', detail: '流入リンクごとの友だち・成果' },
+  { id: 'routes', title: '経路と成果', detail: '友だち追加URLごとの友だち・成果' },
   { id: 'usage', title: '使われ方', detail: '作ったのに使っていないもの' },
   // マイルの期間別集計は未接続で、入れてもレポートは「未取得」になるだけ。
   // 新たに選ばせず、既に入っている既存レポートからは外せるようにする。
@@ -671,7 +671,7 @@ function AnalyticsReportFormPage() {
       return { ok: false, field: 'report-name', error: 'レポートの名前を入力してください' }
     }
     if (hasInvalidEmail) {
-      return { ok: false, field: `report-email-${invalidEmails.findIndex(Boolean)}`, error: 'メールアドレスの形が正しくない宛先があります。該当の行を直すか消してください。' }
+      return { ok: false, field: `report-email-${invalidEmails.findIndex(Boolean)}`, error: 'メールアドレスの形が正しくない宛先があります。該当の行を直すか削除してください。' }
     }
     // R453: 通知方法は選んだとおりに送る。1つも選ばれていない・
     // 受け取れる宛先が無い組み合わせはここで止める（裏側と同じ文）。
@@ -1214,8 +1214,8 @@ function AnalyticsReportFormPage() {
             <div className="report-v8-panel" hidden={!recipientsOpen && !hasInvalidEmail}>
               <ul className="report-v8-recipients divide-y divide-hairline" aria-label="レポートを受け取る人">
                 {emails.map((email, index) => <li className="report-v8-recipient" key={index}>
-                  <div className="report-v8-emailRow"><TextField id={`report-email-${index}`} type="email" value={email} onChange={(event) => setEmails((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder="report@example.com" aria-label={`宛先のメールアドレス ${index + 1}行目`} aria-invalid={invalidEmails[index] ? true : undefined} /><Button size="compact" aria-label={`${index + 1}行目の宛先を消す`} onClick={() => setEmails((current) => current.filter((_, itemIndex) => itemIndex !== index))}>消す</Button></div>
-                  {invalidEmails[index] && <p className="report-v8-fieldError" role="alert">「{invalidEmails[index]}」はメールアドレスの形になっていません。この宛先だけ外れないよう、直すか消してください。</p>}
+                  <div className="report-v8-emailRow"><TextField id={`report-email-${index}`} type="email" value={email} onChange={(event) => setEmails((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder="report@example.com" aria-label={`宛先のメールアドレス ${index + 1}行目`} aria-invalid={invalidEmails[index] ? true : undefined} /><Button size="compact" aria-label={`${index + 1}行目の宛先を削除する`} onClick={() => setEmails((current) => current.filter((_, itemIndex) => itemIndex !== index))}>削除する</Button></div>
+                  {invalidEmails[index] && <p className="report-v8-fieldError" role="alert">「{invalidEmails[index]}」はメールアドレスの形になっていません。この宛先だけ外れないよう、直すか削除してください。</p>}
                 </li>)}
               </ul>
               <Button variant="secondary" onClick={() => setEmails((current) => [...current, ''])}>メールだけの宛先を足す</Button>

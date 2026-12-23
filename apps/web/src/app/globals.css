@@ -1458,7 +1458,7 @@
   --tpl-fa-col-send: 170px; --tpl-fa-col-status: 80px; --tpl-fa-col-recent: 64px; --tpl-fa-col-menu: 28px;
   --tpl-fa-sub-icon-gap: 6px; --tpl-fa-sub-gap: 2px; --tpl-fa-send-lh: 17px; --tpl-fa-send-gap: 2px;
   --tpl-fa-foot-pad: 10px 24px; --tpl-fa-folder-note-lh: 17px; --tpl-fa-state-gap: 8px; --tpl-fa-state-pad: 48px 24px; --tpl-fa-state-icon: 36px; --tpl-fa-tab-overlap: 1px; --tpl-fa-kpi-detail-lh: 18px;
-  /* 友だち追加時の配信を作る（・・・・）。段は 余白20・間14、選ぶカード 高さ98、流入リンクの行 余白10/12。 */
+  /* 友だち追加時の配信を作る（・・・・）。段は 余白20・間14、選ぶカード 高さ98、友だち追加URLの行 余白10/12。 */
   --tpl-fa-ed-head-gap: 2px; --tpl-fa-ed-title-lh: 22px; --tpl-fa-ed-field-gap: var(--polish-space-field); --tpl-fa-ed-folder-w: 220px;
   --tpl-fa-ed-kind-h: 98px; --tpl-fa-ed-search-pad: 0 12px; --tpl-fa-ed-route-pad: 10px 12px;
   --tpl-fa-ed-sub-pad: 16px; --tpl-fa-ed-cond-w: 420px; --tpl-fa-ed-select-pad: 0 10px 0 12px;

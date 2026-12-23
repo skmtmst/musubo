@@ -495,7 +495,7 @@ function CommonVarsListInner() {
     const lockKey = `${selectedAccountId}:${deleteTarget.id}`
     if (inFlightVarWritesRef.current.has(lockKey)) return
     if (reasonRequirement.check(deleteReason)) {
-      setDeleteError('消した理由を入力してください。')
+      setDeleteError('削除した理由を入力してください。')
       return
     }
     const request = {

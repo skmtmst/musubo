@@ -611,7 +611,7 @@ export default function HqStoreList(props: HqStoreListProps) {
             nameError={folderNameError || undefined}
             open={folderDialog !== null}
             title={folderDialog?.editing ? 'フォルダを直す' : 'フォルダを追加'}
-            description={`${words.item}のひな形を分けてしまう箱です。消しても、中のひな形は未分類に残ります。`}
+            description={`${words.item}のひな形を分けてしまう箱です。削除しても、中のひな形は未分類に残ります。`}
             busy={folderBusy}
             error={folderError || undefined}
             confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'}
@@ -621,9 +621,9 @@ export default function HqStoreList(props: HqStoreListProps) {
           />
           <ConfirmDialog
             open={deletingFolder !== null}
-            title={`フォルダ「${deletingFolder?.name ?? ''}」を消しますか？`}
+            title={`フォルダ「${deletingFolder?.name ?? ''}」を削除しますか？`}
             description={deleteFolderDescription(`${words.item}のひな形`, deletingFolder ? countIn(deletingFolder.id) : null)}
-            confirmLabel="フォルダを消す"
+            confirmLabel="フォルダを削除する"
             cancelLabel="キャンセル"
             destructive
             busy={folderBusy}

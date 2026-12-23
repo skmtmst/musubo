@@ -16,7 +16,7 @@ const heldFolder = vi.hoisted(() => ({ confirm: null as null | (() => unknown) }
 vi.mock('@/components/shared/confirm-dialog', async original => {
   const actual = await original<typeof import('@/components/shared/confirm-dialog')>()
   return { ...actual, default: (props: React.ComponentProps<typeof actual.default>) => {
-    if (props.open && props.title === 'フォルダを削除' && props.onConfirm) heldFolder.confirm = props.onConfirm
+    if (props.open && props.title === 'フォルダを削除する' && props.onConfirm) heldFolder.confirm = props.onConfirm
     return <actual.default {...props} />
   } }
 })
@@ -71,7 +71,7 @@ it('フォルダの削除が読めない理由で失敗したら、追跡番号�
   mocks.deleteFolder.mockRejectedValueOnce(new ApiError(500, 'Internal Server Error', undefined, undefined, 'inc-91'))
   render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「基本情報」の操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '消す' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
   const dialog = await screen.findByRole('alertdialog')
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する' })) })
   await waitFor(() => expect(dialog.textContent).toContain('フォルダを削除できませんでした（状態 500）。時間をおいて、もう一度削除してください。続くときは、追跡番号 inc-91 を管理者に伝えてください。'))

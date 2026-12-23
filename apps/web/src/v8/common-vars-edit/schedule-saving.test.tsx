@@ -26,7 +26,7 @@ afterEach(() => { cleanup(); scheduleState.rows = []; scheduleState.account = 'a
 it('予定消去の確認には対象アカウントと環境を示す', async () => {
   scheduleState.rows = [{ id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null }]
   render(<Editor />)
-  fireEvent.click(await screen.findByRole('button', { name: '予定を消す' }))
+  fireEvent.click(await screen.findByRole('button', { name: '予定を削除する' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(within(dialog).getByText('LINEアカウント')).toBeTruthy()
   expect(within(dialog).getByText('環境')).toBeTruthy()
@@ -36,7 +36,7 @@ it('対象を確認して予定を消す時は、窓を開いた時の予定だ�
   scheduleState.rows = [{ id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null }]
   scheduleState.remove.mockResolvedValue({ success: true })
   render(<Editor />)
-  fireEvent.click(await screen.findByRole('button', { name: '予定を消す' }))
+  fireEvent.click(await screen.findByRole('button', { name: '予定を削除する' }))
   const dialog = await screen.findByRole('alertdialog')
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する', exact: true })) })
   expect(scheduleState.remove).toHaveBeenCalledWith('var-1', 's1', 'a')
@@ -46,7 +46,7 @@ it('対象を確認して予定を消す時は、窓を開いた時の予定だ�
 it('アカウントを切り替えて戻しても古い予定消去は送らない', async () => {
   scheduleState.rows = [{ id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null }]
   const view = render(<Editor />)
-  fireEvent.click(await screen.findByRole('button', { name: '予定を消す' }))
+  fireEvent.click(await screen.findByRole('button', { name: '予定を削除する' }))
   const target = within(await screen.findByRole('alertdialog')).getByRole('button', { name: '削除する', exact: true })
   const key = Object.keys(target).find(item => item.startsWith('__reactProps$'))!
   const handler = (target as unknown as Record<string, { onClick: (event: unknown) => unknown }>)[key].onClick
@@ -60,10 +60,10 @@ it('予定の削除が拒否されたら成功扱いにせず窓に理由を残�
   scheduleState.rows = [{ id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null }]
   scheduleState.remove.mockResolvedValue({ success: false, error: 'offline' })
   render(<Editor />)
-  fireEvent.click(await screen.findByRole('button', { name: '予定を消す' }))
+  fireEvent.click(await screen.findByRole('button', { name: '予定を削除する' }))
   const dialog = await screen.findByRole('alertdialog')
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する', exact: true })) })
-  expect(within(dialog).getByText('消せなかった予定があります。通信を確かめて、もう一度お試しください。')).toBeTruthy()
+  expect(within(dialog).getByText('削除できなかった予定があります。通信を確かめて、もう一度お試しください。')).toBeTruthy()
   expect(within(dialog).getByRole('button', { name: '削除する', exact: true }).hasAttribute('disabled')).toBe(true)
   fireEvent.click(within(dialog).getByRole('button', { name: '削除する', exact: true }))
   expect(scheduleState.remove).toHaveBeenCalledTimes(1)
@@ -76,7 +76,7 @@ it('一部の予定が消えてから失敗しても、その窓では重ねて�
   ]
   scheduleState.remove.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false, error: 'offline' })
   render(<Editor />)
-  fireEvent.click(await screen.findByRole('button', { name: '予定をすべて消す' }))
+  fireEvent.click(await screen.findByRole('button', { name: '予定をすべて削除する' }))
   const dialog = await screen.findByRole('alertdialog')
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する', exact: true })) })
   const confirm = within(dialog).getByRole('button', { name: '削除する', exact: true })
@@ -132,7 +132,7 @@ it('行の予定削除ボタンを連続で押しても1回しか削除要求を
   ]
   scheduleState.remove.mockImplementationOnce(() => new Promise((resolve) => { resolveDelete = resolve }))
   render(<Editor />)
-  const [removeButton] = await screen.findAllByRole('button', { name: /からの予定を消す/ })
+  const [removeButton] = await screen.findAllByRole('button', { name: /からの予定を削除する/ })
   fireEvent.click(removeButton)
   fireEvent.click(removeButton)
   expect(scheduleState.remove).toHaveBeenCalledTimes(1)
@@ -159,7 +159,7 @@ it('予約登録APIが422で秘密値を拒否したときも専用の理由を�
   expect(scheduleErrorText(err)).toBe('鍵やトークンのような秘密の値は共通情報に保存できません')
 })
 
-it('予定をすべて消すを続けて2回押しても、それぞれの予定は1回だけ消す', async () => {
+it('予定をすべて削除するを続けて2回押しても、それぞれの予定は1回だけ消す', async () => {
   scheduleState.rows = [
     { id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null },
     { id: 's2', effectiveFrom: '2026-11-11T09:00:00+09:00', value: '12時', appliedAt: null },
@@ -167,7 +167,7 @@ it('予定をすべて消すを続けて2回押しても、それぞれの予定
   let release: (value: unknown) => void = () => {}
   scheduleState.remove.mockImplementationOnce(() => new Promise(resolve => { release = resolve })).mockResolvedValue({ success: true })
   render(<Editor />)
-  fireEvent.click(await screen.findByRole('button', { name: '予定をすべて消す' }))
+  fireEvent.click(await screen.findByRole('button', { name: '予定をすべて削除する' }))
   const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: '削除する', exact: true })
   await act(async () => { confirm.click(); confirm.click() })
   await act(async () => { release({ success: true }) })
@@ -175,7 +175,7 @@ it('予定をすべて消すを続けて2回押しても、それぞれの予定
   expect(scheduleState.remove.mock.calls).toEqual([['var-1', 's1', 'a'], ['var-1', 's2', 'a']])
 })
 
-it('予定をすべて消す途中で店を切り替えたら、残りは消さず、終わった件数と残りを知らせる', async () => {
+it('予定をすべて削除する途中で店を切り替えたら、残りは消さず、終わった件数と残りを知らせる', async () => {
   scheduleState.rows = [
     { id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null },
     { id: 's2', effectiveFrom: '2026-11-11T09:00:00+09:00', value: '12時', appliedAt: null },
@@ -184,7 +184,7 @@ it('予定をすべて消す途中で店を切り替えたら、残りは消さ�
   let release: (value: unknown) => void = () => {}
   scheduleState.remove.mockImplementationOnce(() => new Promise(resolve => { release = resolve })).mockResolvedValue({ success: true })
   const view = render(<Editor />)
-  fireEvent.click(await screen.findByRole('button', { name: '予定をすべて消す' }))
+  fireEvent.click(await screen.findByRole('button', { name: '予定をすべて削除する' }))
   const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: '削除する', exact: true })
   await act(async () => { confirm.click() })
   scheduleState.account = 'b'; view.rerender(<Editor />)

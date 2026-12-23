@@ -141,7 +141,7 @@ describe('動画と公開期間のV8（VWNaA・LPOe7）', () => {
     await act(async () => {
       menu!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    const remove = ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '消す') ?? querySupplementaryPageAction('消す'))
+    const remove = ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '削除する') ?? querySupplementaryPageAction('削除する'))
     await act(async () => {
       remove!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })

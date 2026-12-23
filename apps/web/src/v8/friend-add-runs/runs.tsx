@@ -710,7 +710,7 @@ function FriendAddRunsInner() {
           { label: '二重送信を防ぐ', value: error ? '読み込めませんでした' : ruleStateLoading ? '確認中…' : ruleStateError ? '読み込めませんでした' : !ruleState || ruleState.resendSuppressionHours === null ? emptyValue('unknown') : ruleState.resendSuppressionHours > 0 ? '有効' : '無効' },
           { label: '失敗の知らせ', value: emptyValue('unknown') },
           { label: '最後に送った', value: <span title={summary?.lastDeliveryAt ? formatJstDateTime(summary.lastDeliveryAt) : undefined}>{summary?.lastDeliveryAt ? jstTime(summary.lastDeliveryAt) : emptyValue('unknown')}</span> },
-        ]}><Button variant="text" href="/inflow-links">流入リンクを見る</Button></CreateSummaryCard>
+        ]}><Button variant="text" href="/inflow-links">友だち追加URLを見る</Button></CreateSummaryCard>
       ]}</DashboardColumns>
 
       {message ? <p className={styles.hint} role="status">{message}</p> : null}

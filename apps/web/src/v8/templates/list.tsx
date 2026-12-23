@@ -969,7 +969,7 @@ export default function TemplatesListV8() {
       {/* 補助のデータ（フォルダ）だけ取れないときは、その場所に小さく1行だけ。 */}
       {folderError ? <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}</Notice> : null}
       <FolderPanelNote>
-        フォルダは種類のタブをまたいで使えます。消しても、中のテンプレートは未分類に残ります
+        フォルダは種類のタブをまたいで使えます。削除しても、中のテンプレートは未分類に残ります
       </FolderPanelNote>
     </FolderPanel>
   )

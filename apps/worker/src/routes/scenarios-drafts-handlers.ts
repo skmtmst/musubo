@@ -382,7 +382,7 @@ export const put__api_scenarios_id_7 = async (c: Context<Env, "/api/scenarios/:i
         return inputError(c, {
             success: false,
             error:
-              '通がすでにあるため、配信方式を変えられません。通の予定の持ち方が方式ごとに違うためです。通を消してから変えてください。',
+              '通がすでにあるため、配信方式を変えられません。通の予定の持ち方が方式ごとに違うためです。通を削除してから変えてください。',
           }, 400, ["deliveryMode"]);
       }
     }

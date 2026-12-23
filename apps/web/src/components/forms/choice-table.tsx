@@ -199,7 +199,7 @@ export default function ChoiceTable({
                   >
                     複製
                   </button>
-                  <CloseButton aria-label="削除" onClick={() => removeChoice(choice.id)} />
+                  <CloseButton aria-label="削除する" onClick={() => removeChoice(choice.id)} />
                 </div>
               </div>
 

@@ -130,7 +130,7 @@ describe('ログインユーザーと入った記録の操作契約', () => {
   it('入った記録はapi.audit.eventsを呼び、異変札と設計列・詳細差分を描画する', async () => {
     render(React.createElement(LoginAudit))
     await waitFor(() => expect(mocks.auditEvents).toHaveBeenCalled())
-    for (const word of ['消した操作', '配信した操作', 'いつもと違う場所から', '気になるもの']) {
+    for (const word of ['削除した操作', '配信した操作', 'いつもと違う場所から', '気になるもの']) {
       expect(document.body.textContent).toContain(word)
     }
     const actorCell = await screen.findByText(/監査太郎/)

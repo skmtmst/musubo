@@ -261,7 +261,7 @@ function publishRunMessage(code: string | null): string | null {
     case 'lease_lost':
       return '公開の担当が切り替わり、途中で止めました。前のメニューのままです。';
     case 'publish_failed':
-      return '割り当てに失敗したので、作ったメニューをLINEから消し、前のメニューのままにしました。もう一度公開できます。';
+      return '割り当てに失敗したので、作ったメニューをLINEから削除し、前のメニューのままにしました。もう一度公開できます。';
     default:
       return code ? '公開の途中で失敗したため、前のメニューのままにしました。もう一度公開できます。' : null;
   }

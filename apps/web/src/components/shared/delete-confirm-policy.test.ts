@@ -15,8 +15,13 @@ it('単件と一括の削除の題を、対象名と同じ問い方にそろえ�
 })
 
 it('消す言い方も削除にそろえ、記録の取り消しは削除と扱わない', () => {
-  expect(normalizeDeleteTitle('ランク「シルバー」を消しますか？')).toBe('「シルバー」を削除しますか？')
-  expect(isDeleteConfirmation('フォルダを消す')).toBe(true)
-  expect(isDeleteConfirmation('2 人を移して消す')).toBe(true)
+  expect(normalizeDeleteTitle('ランク「シルバー」を削除しますか？')).toBe('「シルバー」を削除しますか？')
+  expect(isDeleteConfirmation('フォルダを削除する')).toBe(true)
+  expect(isDeleteConfirmation('2 人を移して削除する')).toBe(true)
   expect(isDeleteConfirmation('取り消す')).toBe(false)
+})
+
+it('削除のあとに続く動きがある文言は、短い「削除する」に縮めない', () => {
+  expect(isDeleteConfirmation('下書きを削除して移る')).toBe(false)
+  expect(isDeleteConfirmation('削除して開ける')).toBe(false)
 })

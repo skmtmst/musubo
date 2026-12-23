@@ -117,7 +117,7 @@ export function describeConflictDiff(mine: ConflictSide, incoming: ConflictSide,
     else if (other.name !== section.name) push('change', `ページの名前が違います（最新「${other.name}」／あなた「${section.name}」）`)
   }
   for (const section of incomingSectionList) {
-    if (!mineSections.has(section.id)) push('remove', `「${section.name}」のページを消そうとしています（最新にあります）`)
+    if (!mineSections.has(section.id)) push('remove', `「${section.name}」のページを削除しようとしています（最新にあります）`)
   }
   const sectionNameOf = (id: string): string => {
     if (id === '') return '共通ヘッダ'
@@ -141,7 +141,7 @@ export function describeConflictDiff(mine: ConflictSide, incoming: ConflictSide,
     }
   }
   for (const [blockId, entry] of incomingBlocks) {
-    if (!mineBlocks.has(blockId)) push('remove', `「${sectionNameOf(entry.sectionId)}」の${knownValue(KIND_WORD, entry.block.kind, '項目')}「${blockTitle(entry.block)}」を消そうとしています（最新にあります）`)
+    if (!mineBlocks.has(blockId)) push('remove', `「${sectionNameOf(entry.sectionId)}」の${knownValue(KIND_WORD, entry.block.kind, '項目')}「${blockTitle(entry.block)}」を削除しようとしています（最新にあります）`)
   }
   if (canonicalize(mine.layout?.options) !== canonicalize(incoming.layout?.options)) {
     push('change', '答え終わったあと・受付のきまり・見た目の言葉のどれかが違います')
@@ -161,7 +161,7 @@ export function describePublishChanges(saved: ConflictSide | null, current: Conf
     kind: line.kind,
     text: line.text
       .replace(/を足そうとしています$/, 'を足した')
-      .replace(/を消そうとしています（最新にあります）$/, 'を消した')
+      .replace(/を削除しようとしています（最新にあります）$/, 'を削除した')
       .replace(/の中身を変えようとしています$/, 'を変えた'),
   }))
 }

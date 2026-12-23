@@ -85,12 +85,12 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
   it.each(['template', 'form', 'tag', 'rich_menu'] as const)('フォルダの説明は共通の?へ渡し、%sの固有説明と機能を保つ', async type => {
     await render({ type, kind: type === 'template' ? 'message' : undefined })
     const panel = host.querySelector('aside[aria-label="フォルダ"]')!
-    expect(panel.textContent).not.toContain('フォルダを消しても')
+    expect(panel.textContent).not.toContain('フォルダを削除しても')
     const help = panel.querySelector<HTMLButtonElement>('button[aria-label="フォルダの説明"]')!
     expect(help).toBeTruthy()
     await act(async () => { help.click() })
     const explanation = document.getElementById(help.getAttribute('aria-describedby')!)!
-    expect(explanation.textContent).toContain('フォルダを消しても、中の項目は未分類に残ります。')
+    expect(explanation.textContent).toContain('フォルダを削除しても、中の項目は未分類に残ります。')
     if (type === 'template') expect(explanation.textContent).toContain('種類のタブをまたいで')
     expect(panel.textContent).toContain('フォルダを追加')
     expect(host.querySelector('tbody tr')).toBeTruthy()
@@ -459,7 +459,7 @@ it('統括ひな形のフォルダ名を編集中は移動前に確認する', a
 it('統括ひな形のフォルダ削除窓に対象と環境を出す', async () => {
   await render()
   await act(async () => (host.querySelector('[aria-label="フォルダ「お問い合わせ」の操作"]') as HTMLButtonElement).click())
-  await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '消す') as HTMLElement).click())
+  await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '削除する') as HTMLElement).click())
   const dialog = document.querySelector('[role="alertdialog"]')!
   expect(dialog.textContent).toContain('統括のフォルダ')
   expect(dialog.textContent).toContain('環境')
@@ -468,7 +468,7 @@ it('統括ひな形のフォルダ削除窓に対象と環境を出す', async (
 it('統括ひな形フォルダは閉じた確認から削除しない', async () => {
   const h = await render()
   await act(async () => (host.querySelector('[aria-label="フォルダ「お問い合わせ」の操作"]') as HTMLButtonElement).click())
-  await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '消す') as HTMLElement).click())
+  await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '削除する') as HTMLElement).click())
   const previous = heldFolder.confirm!
   await act(async () => ([...document.querySelectorAll('[role="alertdialog"] button')].find(el => el.textContent === 'キャンセル') as HTMLElement).click())
   await act(async () => { await previous() })
