@@ -9,8 +9,8 @@ import { LineClient } from '@line-crm/line-sdk';
 
 import type { WebhookEvent } from '@line-crm/line-sdk';
 
-import { upsertFriend, getScenarios, enrollFriendInScenario, jstNow, getEntryRouteByRefCode, getMessageTemplateById, getFriendAddScenarioIds, canContinueOlderFollow, recordFriendAddEvent, captureFriendAddEventAttribution, markFriendAddEventRouting, claimFriendAddSendRight, touchFriendAddSendClaim, recordFriendAddDelivery, releaseFriendAddSendRight, toJstString } from '@line-crm/db';
-import type { EntryRoute, Friend } from '@line-crm/db';
+import { upsertFriend, getScenarios, enrollFriendInScenario, jstNow, getEntryRouteByRefCode, getMessageTemplateById, getFriendAddScenarioIds, canContinueOlderFollow, getFollowSendStop, recordFriendAddEvent, captureFriendAddEventAttribution, markFriendAddEventRouting, claimFriendAddSendRight, touchFriendAddSendClaim, recordFriendAddDelivery, releaseFriendAddSendRight, toJstString } from '@line-crm/db';
+import type { EntryRoute, FollowSendStop, Friend } from '@line-crm/db';
 
 
 import { isStoppedEntryRouteRef, getActiveStopSuppressionSafe } from '../services/entry-route-stop.js';
@@ -25,7 +25,7 @@ import { awardActivityMileage } from '../services/activity-mileage.js';
 import { createEccubeCoupon } from '../services/eccube-coupon.js';
 import { issueFriendAddCoupon } from '../features/friends/friend-add-coupon/index.js';
 
-import { isFriendScopeConflict, type FollowSendOutcome, stableRetryKey, classifyFollowSendFailure } from './webhook-definition-is-friend-scope-conflict.js';
+import { claimUnassignedFriend, isFriendScopeConflict, type FollowSendOutcome, stableRetryKey, classifyFollowSendFailure } from './webhook-definition-is-friend-scope-conflict.js';
 
 /** イベント順に1回だけ呼び、follow の台帳・振分・通知を進める。 */
 export async function handleFollowEvent(
@@ -60,14 +60,22 @@ export async function handleFollowEvent(
 
     let friend: Friend;
     try {
-      friend = execution ? await execution.step('friend',async()=>{ return upsertFriend(execution?.mutationDb('friend') ?? db, {
-        lineUserId: userId,
-        lineAccountId,
-        followOccurredAt: toJstString(new Date(event.timestamp)),
-        displayName: profile?.displayName ?? null,
-        pictureUrl: profile?.pictureUrl ?? null,
-        statusMessage: profile?.statusMessage ?? null,
-      }); }) : await upsertFriend(db,{lineUserId:userId,lineAccountId,followOccurredAt:toJstString(new Date(event.timestamp)),displayName:profile?.displayName ?? null,pictureUrl:profile?.pictureUrl ?? null,statusMessage:profile?.statusMessage ?? null});
+      friend = await replay('friend', async () => {
+        const ownDb = execution?.mutationDb('friend') ?? db;
+        const register = () => upsertFriend(ownDb, {
+          lineUserId: userId,
+          lineAccountId,
+          followOccurredAt: toJstString(new Date(event.timestamp)),
+          displayName: profile?.displayName ?? null,
+          pictureUrl: profile?.pictureUrl ?? null,
+          statusMessage: profile?.statusMessage ?? null,
+        });
+        const registered = await register();
+        // 古いフォローは行の所属も変えない。フォロー中の未割当の行だけ引き取り、ほかの店が先なら自店の行を作る。
+        if (!lineAccountId || registered.line_account_id !== null || registered.is_following === 0) return registered;
+        await claimUnassignedFriend(ownDb, registered.id, userId, lineAccountId);
+        return register();
+      });
     } catch (err) {
       if (!isFriendScopeConflict(err)) throw err;
       // 同一 line_user_id が別アカウント所有。friend 行なしではフォロー処理を
@@ -77,10 +85,14 @@ export async function handleFollowEvent(
     }
     if (friend.is_following === 0) return;
     // メッセージや LIFF が先に作った行にも最後のフォロー日時が入る。本当に新しいフォローやブロックが無いかを確かめる。
-    if (friend.last_followed_at && Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(friend.last_followed_at)?friend.last_followed_at:`${friend.last_followed_at}${friend.last_followed_at.length===10?'T00:00:00':''}+09:00`) > event.timestamp
-      && !(lineAccountId && await canContinueOlderFollow(db, {
+    if (friend.last_followed_at && Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(friend.last_followed_at)?friend.last_followed_at:`${friend.last_followed_at}${friend.last_followed_at.length===10?'T00:00:00':''}+09:00`) > event.timestamp) {
+      // 店が決まらない行には、確かめる台帳が無い。
+      if (!lineAccountId || friend.line_account_id !== lineAccountId) return;
+      // 答えは工程に残す。やり直しで答えが変わると、残った工程を終えられない。送ってよいかは送る直前に別に確かめる。
+      if (!await replay('followOrder', () => canContinueOlderFollow(db, {
         lineAccountId, friendId: friend.id, occurredAt: toJstString(new Date(event.timestamp)),
       }))) return;
+    }
     const friendKind = (friend.unfollow_count ?? 0) > 0 ? 'returning' : 'first_time';
 
     // 台帳はWebhookイベント単位。初回流入 friends.ref_code とは分離し、
@@ -242,6 +254,10 @@ export async function handleFollowEvent(
     let claimGeneration = 0;
     let claimError = false;
     let fencedOut = false;
+    /** 送る直前に、送らないと決めた理由。 */
+    let sendStop: FollowSendStop | 'send_claim_unavailable' | null = null;
+    /** やり直しの前に、このフォローで送れていた数。 */
+    let sentBefore = 0;
     /** 再取得した予約に送信開始印が残る場合は、二重送信を防ぐため送らず照合する。 */
     let previousDispatchUnknown = false;
     /*
@@ -317,6 +333,27 @@ export async function handleFollowEvent(
         logWebhookStepFailure('friend_add_send_claim', err, lineAccountId, event);
       }
     }
+    /** お客さまへ送る直前に、今もフォロー中で、まだ送っていないかを確かめる。確かめられなければ送らない。 */
+    const confirmRecipient = async (): Promise<boolean> => {
+      try {
+        const current = await getFollowSendStop(db, {
+          lineAccountId, friendId: friend.id, eventId: friendAddEventId,
+          occurredAt: toJstString(new Date(event.timestamp)),
+        });
+        sendStop = current.stop;
+        sentBefore = current.sentCount;
+      } catch (err) {
+        sendStop = 'send_claim_unavailable';
+        logWebhookStepFailure('friend_add_send_recipient', err, lineAccountId, event);
+      }
+      if (sendStop) sendRight = false;
+      return sendStop === null;
+    };
+    // 登録やタグ付けの前にも確かめ、送らない人のシナリオを始めない。
+    const mayStart = sendRight;
+    await confirmRecipient();
+    // 元から送らない実行では、その理由を残す。このフォローの送信が終わっている時だけ、前の結末を守る。
+    if (!mayStart && sendStop !== 'already_finished') sendStop = null;
     /*
      * **外部効果の直前に必ず通す関門。**
      *
@@ -330,6 +367,7 @@ export async function handleFollowEvent(
      * 回収済み・確認できないときは送らない（fail-closed）。
      */
     const holdSendRight = async (options?: { external?: boolean }): Promise<boolean> => {
+      if (sendRight && options?.external && !(await confirmRecipient())) return false;
       if (!sendRight || friendAddEventId == null || lineAccountId == null) return sendRight;
       try {
         const held = await touchFriendAddSendClaim(db, {
@@ -660,29 +698,35 @@ export async function handleFollowEvent(
      *   送っていない・断られた   … partial_failed / send_failed（再送できる）
      *   条件などで送らなかった   … suppressed（理由つき）
      */
-    const delivered = friendAddDeliveryCount > 0;
+    // 途中で止まる前に送れていて、やり直しで送るのをやめた時は、前に送れた数を残す。
+    const deliveryCount = sendStop && friendAddDeliveryCount === 0 ? sentBefore : friendAddDeliveryCount;
+    const delivered = deliveryCount > 0;
     /*
      * **結末の分からない送信が1つでもあれば送達不明。** 別の通が送れていても
      * 変わらない。ここで「送れた」に丸めると予約を返してしまい、不明だった
      * 通を次のfollowが送り直す。
      */
     const deliveryUnknown = currentSendOutcome() === 'unknown';
+    /** 1通も送らずに終える理由。 */
+    const withheld = sendStop && !delivered && ['none', 'failed'].includes(currentSendOutcome()) ? sendStop : null;
     const actionFailed = (routing?.actionFailureCount ?? 0) > 0;
     const deliveryErrorCode = (stoppedRefDiscarded ? 'entry_route_stopped' : null)
-      ?? routing?.suppressReason
+      ?? withheld
+      ?? (sendStop && delivered ? null : routing?.suppressReason)
       ?? (claimError
         ? 'send_claim_unavailable'
         : (previousDispatchUnknown
           ? 'delivery_unknown'
-          : (!sendRight
+          : (!sendRight && !sendStop
             ? 'duplicate_in_flight'
             : (deliveryUnknown ? 'delivery_unknown' : (delivered ? null : 'send_failed')))));
-    const deliveryStatus = (stoppedRefDiscarded || routing?.suppressed)
+    const deliveryStatus = (stoppedRefDiscarded || withheld || (routing?.suppressed && !(sendStop && delivered)))
       ? 'suppressed' as const
       : (delivered ? 'completed' as const : 'partial_failed' as const);
     const ledgerErrorCode = actionFailed ? 'action_failed' : deliveryErrorCode;
-    let ledgerFinalized = false;
-    if (friendAddEventId && lineAccountId && !fencedOut) {
+    // このフォローの送信がもう終わっているやり直しでは、前の結末を書き換えない。
+    let ledgerFinalized = sendStop === 'already_finished';
+    if (!ledgerFinalized && friendAddEventId && lineAccountId && !fencedOut) {
       try {
         ledgerFinalized = await markFriendAddEventRouting(db, {
           eventId: friendAddEventId,
@@ -695,7 +739,7 @@ export async function handleFollowEvent(
           winningRuleVersionId: routing?.ruleVersionId ?? null,
           errorCode: ledgerErrorCode,
           scenarioEnrollmentId,
-          deliveryCount: friendAddDeliveryCount,
+          deliveryCount,
           // 処理だけ失敗した場合、再試行完了後は送信側の元の結末へ戻す。
           actionBaseStatus: actionFailed ? deliveryStatus : null,
           actionBaseErrorCode: actionFailed ? deliveryErrorCode : null,

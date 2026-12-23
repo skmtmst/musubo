@@ -333,6 +333,45 @@ export async function canContinueOlderFollow(
   return row.allowed === 1;
 }
 
+export type FollowSendStop = 'friend_blocked' | 'newer_follow_sent' | 'already_finished';
+
+/** 送った、または届いたか分からない台帳の行。 */
+const FOLLOW_SENT_SQL = `(e.routing_status = 'completed' OR e.delivery_count > 0
+  OR e.first_delivery_sent_at IS NOT NULL OR e.error_code = 'delivery_unknown')`;
+
+/**
+ * お客さまへ送る直前に、このフォローの案内を今も送ってよいかを確かめる。
+ *
+ * - already_finished: このフォローの送信はもう終わっている（やり直しで来た）
+ * - friend_blocked: 今はフォロー中ではない
+ * - newer_follow_sent: より新しいフォローが、もう案内を送っている
+ *
+ * 行を読めない時は例外にし、呼び出し側は送らない。
+ */
+export async function getFollowSendStop(
+  db: D1Database,
+  input: { lineAccountId: string | null; friendId: string; eventId: string | null; occurredAt: string },
+): Promise<{ stop: FollowSendStop | null; sentCount: number }> {
+  const row = await db.prepare(
+    `SELECT f.is_following,
+        (SELECT e.processed_at IS NOT NULL AND (e.routing_status = 'suppressed' OR ${FOLLOW_SENT_SQL})
+           FROM friend_add_events e WHERE e.id = ? AND e.friend_id = f.id) AS finished,
+        (SELECT MAX(e.delivery_count, e.first_delivery_sent_at IS NOT NULL)
+           FROM friend_add_events e WHERE e.id = ? AND e.friend_id = f.id) AS sent_count,
+        EXISTS (SELECT 1 FROM friend_add_events e
+          WHERE e.line_account_id = f.line_account_id AND e.friend_id = f.id AND e.id IS NOT ?
+            AND COALESCE(${followTimeSql('e.occurred_at')} > julianday(?), 1) AND ${FOLLOW_SENT_SQL}) AS newer
+       FROM friends f WHERE f.id = ? AND (? IS NULL OR f.line_account_id = ?)`,
+  ).bind(input.eventId, input.eventId, input.eventId, input.occurredAt,
+    input.friendId, input.lineAccountId, input.lineAccountId)
+    .first<{ is_following: number; finished: number | null; sent_count: number | null; newer: number }>();
+  if (!row) throw new Error('friend_follow_recipient_unavailable');
+  const stop = row.finished ? 'already_finished'
+    : row.is_following !== 1 ? 'friend_blocked'
+      : row.newer ? 'newer_follow_sent' : null;
+  return { stop, sentCount: row.sent_count ?? 0 };
+}
+
 /** 最新の未使用候補を、対象イベントへ一度だけ結び付ける。 */
 export async function captureFriendAddEventAttribution(
   db: D1Database,

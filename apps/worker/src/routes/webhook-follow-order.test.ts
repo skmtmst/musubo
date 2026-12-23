@@ -1,7 +1,7 @@
 /** フォローと、メッセージ・LIFF の登録・別のフォロー・ブロックの届く順番。本物の受信口と DB で確かめ、LINE だけ差し替える。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { publishScenarioVersion, upsertFriend } from '@line-crm/db';
+import { jstNow, publishScenarioVersion, upsertFriend } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 
 const line = vi.hoisted(() => ({
@@ -16,6 +16,7 @@ vi.mock('../services/event-bus.js', () => ({
   fireEvent: vi.fn().mockResolvedValue(undefined),
   logOutgoingMessage: vi.fn().mockResolvedValue(undefined),
 }));
+import { fireEvent } from '../services/event-bus.js';
 import { webhook } from './webhook.js';
 
 let item: SqliteD1;
@@ -98,6 +99,7 @@ function before(pattern: RegExp, work: () => unknown): D1Database {
 }
 const FRIEND_INSERT = /^\s*INSERT INTO friends\b/;
 const ORDER_CHECK = /AS allowed/;
+const MILEAGE = /INTO (?:mileage|activity_mileage)\w*/;
 const LEDGER_INSERT = /INTO friend_add_events/;
 
 const count = (table: string) => (item.raw.prepare(`SELECT count(*) n FROM ${table}`).get() as { n: number }).n;
@@ -221,5 +223,176 @@ describe('続きへ進まない時', () => {
     await post(follow());
     expect(started()).toEqual(once);
     expect(receipt()).toBe('succeeded');
+  });
+});
+
+const stopped = () => { throw new Error('stopped'); };
+const steps = () => (item.raw.prepare("SELECT step_key k FROM workflow_steps WHERE status NOT IN ('succeeded','canceled') ORDER BY k").all() as Array<{ k: string }>).map((row) => row.k);
+const ledger = (id = 'follow') => item.raw.prepare('SELECT routing_status status,error_code reason,delivery_count sent FROM friend_add_events WHERE webhook_event_id=?').get(id);
+const newerFollow = (sent: boolean) => item.raw.prepare(`INSERT INTO friend_add_events (id,line_account_id,friend_id,webhook_event_id,friend_kind,occurred_at,routing_status,delivery_count)
+  SELECT 'n','a',id,'newer','returning',?,?,? FROM friends WHERE line_account_id='a'`).run(new Date(at + 5000).toISOString(), sent ? 'completed' : 'suppressed', sent ? 1 : 0);
+
+describe('途中で止まった受信をやり直す時', () => {
+  it.each(['LIFF が先に作った行', '普通のフォロー'])('%s：あいさつの後に止まり、ブロックされてからやり直しても、残りを終えて送った記録を残す', async (kind) => {
+    if (kind !== '普通のフォロー') await liff();
+    vi.mocked(fireEvent).mockRejectedValueOnce(new Error('stopped'));
+    await post(follow());
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...once, receipt: 'failed' });
+    const sent = ledger();
+    expect(sent).toMatchObject({ status: 'completed', sent: 1 });
+    await post(event('unfollow', 'block', 90_000));
+    await post(follow());
+    expect(started()).toEqual(once);
+    expect(ledger()).toEqual(sent);
+    expect(vi.mocked(fireEvent).mock.calls.filter(([, type]) => type === 'friend_add')).toHaveLength(2);
+    expect({ receipt: receipt(), left: steps() }).toEqual({ receipt: 'succeeded', left: [] });
+  });
+  it('ブロックが無くても、やり直しで送った記録を「送らなかった」に書き換えない', async () => {
+    vi.mocked(fireEvent).mockRejectedValueOnce(new Error('stopped'));
+    await post(follow());
+    await post(follow());
+    expect(ledger()).toMatchObject({ status: 'completed', sent: 1 });
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...once, receipt: 'succeeded' });
+  });
+  it('再送を抑える時間が0の設定でも、やり直しで2通目を送らない', async () => {
+    item.raw.exec(`UPDATE friend_add_rule_versions SET status='retired' WHERE id='v';
+      INSERT INTO friend_add_rule_versions (id,rule_id,version_number,definition_snapshot,status)
+      SELECT 'v2',rule_id,2,json_set(definition_snapshot,'$.resendSuppressionHours',0),'published' FROM friend_add_rule_versions WHERE id='v';
+      UPDATE friend_add_rules SET current_version_id='v2'`);
+    vi.mocked(fireEvent).mockRejectedValueOnce(new Error('stopped'));
+    await post(follow());
+    await post(follow());
+    expect(started()).toEqual(once);
+  });
+  it('マイルの所で止まり、ブロックされてからやり直すと、残りを終えて「ブロック中」と残し、送らない', async () => {
+    await liff();
+    await post(follow(), before(MILEAGE, stopped));
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...none, ledger: 1, receipt: 'failed' });
+    await post(event('unfollow', 'block', 90_000));
+    await post(follow());
+    expect(started()).toEqual({ ...none, ledger: 1 });
+    expect(ledger()).toEqual({ status: 'suppressed', reason: 'friend_blocked', sent: 0 });
+    expect({ receipt: receipt(), left: steps(), claims: count('friend_add_send_claims') }).toEqual({ receipt: 'succeeded', left: [], claims: 0 });
+    expect(vi.mocked(fireEvent).mock.calls.filter(([, type]) => type === 'friend_add')).toHaveLength(1);
+  });
+  it('送った後、台帳を確定する前に止まり、ブロックされてからやり直しても、送れた数を残す', async () => {
+    await post(follow(), before(/SET routing_status = \?/, stopped));
+    expect(started().greeting).toBe(1);
+    item.raw.exec("UPDATE friends SET is_following=0; DELETE FROM friend_add_send_claims; UPDATE line_webhook_events SET status='failed'; UPDATE workflow_steps SET status='failed' WHERE step_key IN ('__run','fireEvent:4')");
+    await post(follow());
+    expect(started()).toEqual(once);
+    expect(ledger()).toEqual({ status: 'completed', reason: null, sent: 1 });
+  });
+  it('前の送信が届いたか分からない時は、その後にブロックされても「送達不明」と残す', async () => {
+    await liff();
+    await post(follow(), before(MILEAGE, stopped));
+    item.raw.prepare(`INSERT INTO friend_add_send_claims (line_account_id,friend_id,event_id,generation,claimed_at,dispatched_at)
+      SELECT 'a',friend_id,id,1,?,? FROM friend_add_events`).run('2026-01-01T00:00:00.000+09:00', jstNow());
+    item.raw.exec('UPDATE friends SET is_following=0');
+    await post(follow());
+    expect(started().greeting).toBe(0);
+    expect(ledger()).toMatchObject({ reason: 'delivery_unknown' });
+  });
+  it('送信権を返せないまま止まっても、やり直しで送った記録を書き換えない', async () => {
+    vi.mocked(fireEvent).mockRejectedValueOnce(new Error('stopped'));
+    await post(follow(), before(/DELETE FROM friend_add_send_claims/, stopped));
+    expect(count('friend_add_send_claims')).toBe(1);
+    await post(follow());
+    expect(ledger()).toMatchObject({ status: 'completed', sent: 1 });
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...once, receipt: 'succeeded' });
+  });
+  it('「ブロック中」と残した後にフォロー中へ戻っても、やり直しでは送らない', async () => {
+    await liff();
+    await post(follow(), before(MILEAGE, stopped));
+    item.raw.exec('UPDATE friends SET is_following=0');
+    vi.mocked(fireEvent).mockRejectedValueOnce(new Error('stopped'));
+    await post(follow());
+    item.raw.exec('UPDATE friends SET is_following=1');
+    await post(follow());
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...none, ledger: 1, receipt: 'succeeded' });
+    expect(ledger()).toMatchObject({ reason: 'friend_blocked' });
+  });
+  it.each([[true, 0, 'newer_follow_sent'], [false, 1, null]] as const)('間に来た新しいフォローが案内を送ったか＝%s なら、やり直しで送るのは %d 通', async (sent, greeting, reason) => {
+    await liff();
+    await post(follow(), before(MILEAGE, stopped));
+    newerFollow(sent);
+    await post(follow());
+    expect(started()).toMatchObject({ greeting });
+    expect(ledger()).toMatchObject({ reason });
+    expect({ receipt: receipt(), left: steps() }).toEqual({ receipt: 'succeeded', left: [] });
+  });
+  it('シナリオの登録の後、送る直前にブロックされたら送らない', async () => {
+    await post(follow(), before(/INTO friend_scenarios/, () => item.raw.exec('UPDATE friends SET is_following=0')));
+    expect(started().greeting).toBe(0);
+    expect(ledger()).toEqual({ status: 'suppressed', reason: 'friend_blocked', sent: 0 });
+    expect(receipt()).toBe('succeeded');
+  });
+  it('今もフォロー中かを読めない時は、送らずに「確かめられなかった」と残す', async () => {
+    await post(follow(), before(/AS newer/, stopped));
+    expect(started()).toEqual({ ...none, ledger: 1 });
+    expect(ledger()).toMatchObject({ reason: 'send_claim_unavailable', sent: 0 });
+  });
+  it('最初の判定で「続けない」とした受信は、やり直しでも続けない', async () => {
+    await post(event('unfollow', 'block', 2000));
+    await liff();
+    await post(follow(), before(/UPDATE line_webhook_events[\s\S]*succeeded/, stopped));
+    item.raw.exec('UPDATE friends SET last_unfollowed_at=NULL');
+    await post(follow());
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...none, receipt: 'succeeded' });
+  });
+});
+
+describe('店が決まっていない古い行に、遅れてフォローが届いた時', () => {
+  const legacy = (following = 1) => item.raw.prepare(`INSERT INTO friends (id,line_user_id,line_account_id,is_following,last_followed_at,created_at,updated_at)
+    VALUES ('legacy','U1',NULL,?,?,'2026-01-01T00:00:00.000+09:00','2026-01-01T00:00:00.000+09:00')`).run(following, new Date(at + 10_000).toISOString());
+  const rows = () => item.raw.prepare('SELECT id,line_account_id account FROM friends ORDER BY line_account_id').all() as Array<{ id: string; account: string | null }>;
+  const CLAIM = /^UPDATE friends SET line_account_id = \?, updated_at/;
+  it('自分の店の行として引き取り、1回だけ始める', async () => {
+    legacy();
+    const saved = new Date(at + 10_000).toISOString();
+    await post(follow());
+    expect(rows()).toEqual([{ id: 'legacy', account: 'a' }]);
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...once, receipt: 'succeeded' });
+    expect(lastFollowed()).toBe(saved);
+    await post(follow());
+    expect(started()).toEqual(once);
+  });
+  it('ほかの店が先に引き取ったら、その行には触らず自分の店の行を作る', async () => {
+    legacy();
+    let other: unknown;
+    const read = () => item.raw.prepare("SELECT * FROM friends WHERE id='legacy'").get();
+    await post(follow(), before(CLAIM, () => { item.raw.exec("UPDATE friends SET line_account_id='b' WHERE id='legacy'"); other = read(); }));
+    expect(read()).toEqual(other);
+    expect(rows()).toEqual([{ id: expect.not.stringMatching('legacy'), account: 'a' }, { id: 'legacy', account: 'b' }]);
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...once, receipt: 'succeeded' });
+    expect(item.raw.prepare("SELECT count(*) n FROM friend_add_events WHERE friend_id='legacy'").get()).toEqual({ n: 0 });
+  });
+  it.each([['引き取る前', CLAIM], ['引き取った後', ORDER_CHECK]] as const)('%sに止まっても、やり直しで1回だけ始める', async (_name, pattern) => {
+    legacy();
+    await post(follow(), before(pattern, stopped));
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...none, receipt: 'failed' });
+    await post(follow());
+    expect(rows()).toEqual([{ id: 'legacy', account: 'a' }]);
+    expect({ ...started(), receipt: receipt(), left: steps() }).toEqual({ ...once, receipt: 'succeeded', left: [] });
+  });
+  it('どの店の受信か決まらない時は受け付けず、行にも触らない', async () => {
+    legacy();
+    item.raw.exec("UPDATE line_accounts SET channel_secret='other'");
+    await post(follow());
+    expect(rows()).toEqual([{ id: 'legacy', account: null }]);
+    expect({ ...started(), receipts: count('line_webhook_events') }).toEqual({ ...none, receipts: 0 });
+  });
+  it('別の統括の店は引き取らず、自分の店の行を作る', async () => {
+    legacy();
+    item.raw.exec("INSERT INTO tenants (id,name) VALUES ('other','別の統括'); UPDATE line_accounts SET tenant_id='other' WHERE id='a'");
+    await post(follow());
+    expect(rows()).toEqual([{ id: 'legacy', account: null }, { id: expect.not.stringMatching('legacy'), account: 'a' }]);
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...once, receipt: 'succeeded' });
+  });
+  it('ブロック中の行なら、所属も変えず何も始めない', async () => {
+    legacy(0);
+    await post(follow());
+    expect(rows()).toEqual([{ id: 'legacy', account: null }]);
+    expect({ ...started(), receipt: receipt() }).toEqual({ ...none, receipt: 'succeeded' });
   });
 });
