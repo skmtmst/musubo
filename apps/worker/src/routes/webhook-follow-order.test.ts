@@ -322,14 +322,14 @@ describe('途中で止まった受信をやり直す時', () => {
     expect({ receipt: receipt(), left: steps() }).toEqual({ receipt: 'succeeded', left: [] });
   });
   it.each([
-    ['時刻が読めない', 'a', () => '不明', 0, 'newer_follow_sent'],
-    ['ほかの店の', 'b', () => new Date(at + 5000).toISOString(), 1, null],
-    ['2日前の', 'a', () => new Date(at - 172_800_000).toISOString(), 1, null],
-  ] as const)('%s送信済みのフォローがある時、やり直しで送るのは決まった数だけ', async (_name, account, time, greeting, reason) => {
+    ['時刻が読めない', 'a', null, 0, 'newer_follow_sent'],
+    ['ほかの店の', 'b', 5000, 1, null],
+    ['2日前の', 'a', -172_800_000, 1, null],
+  ] as const)('%s送信済みのフォローがある時、やり直しで送るのは決まった数だけ', async (_name, account, after, greeting, reason) => {
     await liff();
     await post(follow(), before(MILEAGE, stopped));
     item.raw.prepare(`INSERT INTO friend_add_events (id,line_account_id,friend_id,webhook_event_id,friend_kind,occurred_at,routing_status,delivery_count)
-      SELECT 'n',?,id,'other','returning',?,'completed',1 FROM friends`).run(account, time());
+      SELECT 'n',?,id,'other','returning',?,'completed',1 FROM friends`).run(account, after === null ? '不明' : new Date(at + after).toISOString());
     await post(follow());
     expect(started().greeting).toBe(greeting);
     expect(ledger()).toMatchObject({ reason });
