@@ -478,7 +478,7 @@ export default function HqHomeV8() {
   /*
    * 並べ替える：隣との入れ替えを1回の要求で保存する（片方だけ保存されない）。保存中の連打は送らない。
    * 失敗したら元の並びへ戻して読み直し、理由に合った案内を出す。保存できても、ほかの人が先に
-   * 並べ替えていれば、読み直した並びを見せて知らせる。
+   * 並べ替えていれば、最新の並びを見せて知らせる。
    */
   const reorderLock = useRef(false)
   const moveFolder = async (index: number, delta: -1 | 1) => {

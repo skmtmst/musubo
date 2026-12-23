@@ -2,7 +2,7 @@
 /*
  * タグのフォルダの並び替え。隣との入れ替えは1回の要求で保存し（片方だけ保存されない）、
  * 失敗したら元の並びへ戻して読み直し、理由に合った案内を出す。連打は1回分だけ送る。
- * 保存できても、ほかの人が先に並べ替えていれば読み直した並びを見せて知らせる。
+ * 保存できても、ほかの人が先に並べ替えていれば最新の並びを見せて知らせる。
  */
 import React, { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -103,7 +103,7 @@ it('保存の失敗で読み直しもできなければ、楽観的な並びの�
   expect(String(net.toast.mock.calls[0]![0])).toContain('並び順を保存できませんでした')
 })
 
-it('保存できても、ほかの人が先に並べ替えていたら読み直した並びを見せて知らせる', async () => {
+it('保存できても、ほかの人が先に並べ替えていたら最新の並びを見せて知らせる', async () => {
   net.swap.mockResolvedValue({ success: true, data: { swapped: ['g-a', 'g-b'] } })
   await act(async () => { render(<TagsList />) })
   await waitFor(() => expect(folderOrder()).toEqual(['来店', '購入', '興味']))

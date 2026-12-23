@@ -904,7 +904,7 @@ describe('統括のアカウントフォルダの並び替え', () => {
     expect(names()).toEqual(['関西', '関東'])
   })
 
-  it('ほかの人と食い違えば読み直した並びを見せ、読み直してから並べ替える案内を出す', async () => {
+  it('ほかの人と食い違えば最新の並びを見せ、読み直してから並べ替える案内を出す', async () => {
     const { ApiError } = await import('@/lib/api')
     accountFolders.mockResolvedValue(two('folder-a', 'folder-b'))
     folderOrder.swap.mockRejectedValue(new ApiError(409, 'フォルダが更新されました', 'VERSION_CONFLICT'))

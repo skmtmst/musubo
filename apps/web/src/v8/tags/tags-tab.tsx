@@ -479,7 +479,7 @@ export default function TagsTab({
   /*
    * フォルダの並び順。押した瞬間に並び替え、隣との入れ替えを1回の要求で保存する（片方だけ保存されない）。
    * 保存中の連打は送らない。失敗したら元の並びへ戻して読み直し、理由に合った案内を出す。
-   * 保存できても、ほかの人が先に並べ替えていれば、読み直した並びを見せて知らせる。
+   * 保存できても、ほかの人が先に並べ替えていれば、最新の並びを見せて知らせる。
    */
   const reorderLock = useRef(false)
   const moveGroupOrder = async (group: TagGroup, direction: -1 | 1) => {
@@ -512,7 +512,7 @@ export default function TagsTab({
         : failure.message
       { if (!fieldFailure) setFolderError(message) }
       await reloadGroups(requestAccount)
-      // 食い違い・消えたフォルダは、読み直した並びを見てから選び直してもらう。
+      // 食い違い・消えたフォルダは、最新の並びを見てから選び直してもらう。
       const retryable = failure.kind === 'network' || failure.kind === 'unknown'
       notifyToast(message, retryable ? {
         tone: 'error',
