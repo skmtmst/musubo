@@ -426,7 +426,7 @@ export function importedRows(after: DatabaseSync, plan: TransferPlan): { expecte
 
 const serialize = (table: Table, row: Row) => table.columns.map(column => literal(row[column.name])).join('|');
 
-/** 取り込みの間に外したトリガーを含め、表の形が元どおりかを確かめる。 */
+/** 取り込みの間に外したトリガーを含め、表の形が同じかを確かめる。 */
 export function schemaChanges(before: DatabaseSync, after: DatabaseSync): string[] {
   const schema = (db: DatabaseSync) => JSON.stringify(db.prepare(`SELECT type,name,tbl_name,sql FROM sqlite_schema
     WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY type,name`).all());
