@@ -404,6 +404,7 @@
 
 .helpLine {
   margin: 0;
+  font-size: inherit;
 }
 
 .footerBar {
