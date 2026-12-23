@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const dbMocks = vi.hoisted(() => ({
+  DUE_WHILE_BLOCKED_CODE: 'friend_not_following',
+  wasDueWhileBlocked: vi.fn(async () => false),
   getFriendById: vi.fn(),
   isOperationCapabilityStopped: vi.fn(async () => false),
   getLineAccountById: vi.fn(),
