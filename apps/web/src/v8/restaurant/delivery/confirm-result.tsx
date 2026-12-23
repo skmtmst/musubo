@@ -146,17 +146,24 @@ export function useConfirmDeliveryResult({ selectedAccountId, openOrderId, canMa
         outcome,
         ...(needsReason && reasonCode ? { reasonCode } : {}),
       })
-      resolvePersistedUnconfirmedOrder(target.accountId, target.orderId)
+      /* 別の操作の結果がまだ分からない時は、まとめて受け付けの「確認できない」の知らせも残す。 */
+      const remaining = result.pendingResult ?? null
+      const remainingUnread = outcome === 'not_applied' && result.pendingResult === undefined
+      if (!remaining && !remainingUnread) resolvePersistedUnconfirmedOrder(target.accountId, target.orderId)
       if (isCurrent()) clear()
       if (!isSameStore()) return
       const number = formatOrderNumber(target.orderNumber)
       live.current.setNotice({
-        tone: 'success',
-        text: outcome === 'not_applied'
-          ? `${number} は「通っていなかった」と記録しました。もう一度操作できます。`
-          : result.orderChanged
-            ? `${number} は「通っていた」と記録し、「${result.order.statusLabel}」に進めました。`
-            : `${number} は「通っていた」と記録しました。注文は先に進んでいたため、状態は変えていません。`,
+        tone: remaining || remainingUnread ? 'warn' : 'success',
+        text: remaining
+          ? `${number} の「${pendingActionWord(target.pending.action)}」の結果を記録しました。「${pendingActionWord(remaining.action)}」の結果もまだ分かっていません。続けて注文の詳細で記録してください。`
+          : remainingUnread
+            ? `${number} は「通っていなかった」と記録しました。ほかに確認待ちの操作が残っているか確かめられませんでした。注文の詳細で今の状態を確かめてください。`
+            : outcome === 'not_applied'
+              ? `${number} は「通っていなかった」と記録しました。もう一度操作できます。`
+              : result.orderChanged
+                ? `${number} は「通っていた」と記録し、「${result.order.statusLabel}」に進めました。`
+                : `${number} は「通っていた」と記録しました。注文は先に進んでいたため、状態は変えていません。`,
       })
       await reload()
     } catch (err) {

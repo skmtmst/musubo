@@ -271,7 +271,7 @@ const detailWith = (pendingResult: DeliveryPendingResult | null) => {
   return { ...base, order: { ...base.order, pendingResult } }
 }
 const confirmResult = fixture.confirmResult
-const done = (status: 'cooking' | 'new', orderChanged: boolean) => ({ success: true as const, orderChanged, order: { id: 'o1', status, statusLabel: status === 'new' ? '新着' : '調理中', updatedAt: null } })
+const done = (status: 'cooking' | 'new', orderChanged: boolean) => ({ success: true as const, orderChanged, pendingResult: null, order: { id: 'o1', status, statusLabel: status === 'new' ? '新着' : '調理中', updatedAt: null } })
 const openDetail = async () => {
   window.history.replaceState(null, '', '/restaurant-test/delivery?tab=new&id=o1')
   const view = render(<DeliveryPage />)
@@ -320,6 +320,28 @@ describe('確認待ちの注文', () => {
     expect(screen.getByRole('button', { name: '注文DM-1002を受け付ける' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '注文DM-1001の結果を確かめる' }))
     expect(await screen.findByRole('dialog', { name: /注文の詳細/ })).toBeTruthy()
+  })
+
+  it('別の操作の結果がまだ分からない時は、操作できると知らせず、続けてその印を記録できる', async () => {
+    const reject: DeliveryPendingResult = { ...PENDING, id: 'p-reject', action: 'reject' }
+    fixture.order.mockResolvedValue(detailWith(reject))
+    confirmResult.mockImplementationOnce(async () => {
+      fixture.order.mockResolvedValue(detailWith(PENDING))
+      return { ...done('new', false), pendingResult: PENDING }
+    }).mockResolvedValueOnce({ ...done('new', false), pendingResult: null })
+    const { record } = await openRecord()
+    pick(record, /^通っていなかった/)
+    save(record)
+    expect(await screen.findByText(/「断る操作」の結果を記録しました。「受け付け」の結果もまだ分かっていません/)).toBeTruthy()
+    expect(screen.queryByText(/もう一度操作できます/)).toBeNull()
+    const detail = await screen.findByRole('dialog', { name: /注文の詳細/ })
+    await waitFor(() => expect(within(detail).getByText(/「受け付け」/)).toBeTruthy())
+    fireEvent.click(within(detail).getByRole('button', { name: '結果を記録する' }))
+    const next = await screen.findByRole('dialog', { name: '配達サービスで確かめた結果を記録' })
+    pick(next, /^通っていなかった/)
+    save(next)
+    expect(await screen.findByText(/もう一度操作できます/)).toBeTruthy()
+    expect(confirmResult.mock.calls.map((call) => call[2].expectedPendingId)).toEqual(['p-reject', 'p1'])
   })
 
   it('「すべて」では印の下に注文の段階を出し、「新着」では繰り返さない', async () => {
@@ -671,8 +693,10 @@ describe('まとめて受け付けと確認待ち', () => {
     expect(screen.queryByText(/確認できない注文 #DM-1001/)).toBeNull()
   })
 
-  it.each([['記録できた', false], ['ほかの端末が先に記録していた', true]] as const)('%s注文は、残っていた案内からも外れる', async (_label, elsewhere) => {
-    if (elsewhere) confirmResult.mockRejectedValue(new ApiError(409, 'x', 'NOTHING_TO_CONFIRM'))
+  it.each([['記録できた', 'recorded', false], ['ほかの端末が先に記録していた', 'elsewhere', false], ['別の操作の結果がまだ分からない', 'remaining', true], ['残りを確かめられなかった', 'unread', true]] as const)('%s注文の、残っていた案内の扱い', async (_label, reply, kept) => {
+    if (reply === 'elsewhere') confirmResult.mockRejectedValue(new ApiError(409, 'x', 'NOTHING_TO_CONFIRM'))
+    if (reply === 'unread') confirmResult.mockResolvedValue({ ...done('new', false), pendingResult: undefined })
+    if (reply === 'remaining') confirmResult.mockResolvedValue({ ...done('new', false), pendingResult: PENDING })
     fixture.orders.mockResolvedValueOnce(makeOrdersData([orderWith('o1', 'DM-1001')]))
     fixture.accept.mockRejectedValue(new ApiError(409, '送信結果を確認できません。', 'delivery_result_unknown', { alreadyPending: false }))
     render(<DeliveryPage />)
@@ -682,10 +706,11 @@ describe('まとめて受け付けと確認待ち', () => {
     fireEvent.click(await screen.findByRole('button', { name: '注文DM-1001の結果を確かめる' }))
     fireEvent.click(await within(await screen.findByRole('dialog', { name: /注文の詳細/ })).findByRole('button', { name: '結果を記録する' }))
     const record = await screen.findByRole('dialog', { name: '配達サービスで確かめた結果を記録' })
-    pick(record, /^通っていた/)
+    pick(record, kept ? /^通っていなかった/ : /^通っていた/)
     save(record)
-    expect(await screen.findByText(elsewhere ? /ほかの人が先に記録したか/ : /「調理中」に進めました/)).toBeTruthy()
-    expect(screen.queryByText(/確認できない注文 #DM-1001/)).toBeNull()
+    expect(await screen.findByText({ recorded: /「調理中」に進めました/, elsewhere: /ほかの人が先に記録したか/, remaining: /結果もまだ分かっていません/, unread: /残っているか確かめられませんでした/ }[reply])).toBeTruthy()
+    expect(screen.queryAllByText(/確認できない注文 #DM-1001/)).toHaveLength(kept ? 1 : 0)
+    if (kept) expect(screen.queryByText(/もう一度操作できます/)).toBeNull()
   })
 })
 

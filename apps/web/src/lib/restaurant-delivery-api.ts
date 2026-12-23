@@ -79,6 +79,12 @@ export interface DeliveryPendingResult {
 }
 
 /** 配達サービスの画面で確かめた結果。applied は通っていた、not_applied は通っていなかった。 */
+export type DeliveryConfirmResultData = DeliveryOrderMutationData & {
+  orderChanged: boolean
+  /** まだ確かめていない別の操作の印。null は残りが無いと確かめた時だけで、読めなかった時は項目が無い。 */
+  pendingResult?: DeliveryPendingResult | null
+}
+
 export type DeliveryConfirmOutcome = 'applied' | 'not_applied'
 
 export interface DeliveryOrderSummary {
@@ -341,8 +347,8 @@ export const restaurantDeliveryApi = {
     accountId: string,
     id: string,
     input: { expectedVersion: number; expectedPendingId: string; outcome: DeliveryConfirmOutcome; reasonCode?: DeliveryCancelReasonCode },
-  ): Promise<DeliveryOrderMutationData & { orderChanged: boolean }> {
-    return fetchApi<DeliveryOrderMutationData & { orderChanged: boolean }>(
+  ): Promise<DeliveryConfirmResultData> {
+    return fetchApi<DeliveryConfirmResultData>(
       withAccount(`${BASE}/orders/${encodeURIComponent(id)}/confirm-result`, accountId),
       {
         method: 'POST',
