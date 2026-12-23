@@ -32,7 +32,7 @@ export interface BroadcastLedgerCounts {
 /**
  * この配信で「もう送ってはいけない相手」の集合。
  *
- * 送達済み（sent）と送達不明（unknown）。**1回のクエリで配信ぶんをまとめて
+ * 送達済み（sent）、送達不明（unknown）、クーポン見送り（明示的な再送まで）。**1回のクエリで配信ぶんをまとめて
  * 引く。**相手の id を並べて `IN (...)` で引くと、D1 の 100 個という
  * バインド上限に当たる（500人ぶん並べた瞬間に落ちる）。
  */
@@ -43,7 +43,7 @@ export async function getBlockedRecipientIds(
   const rows = await db
     .prepare(
       `SELECT friend_id FROM broadcast_send_claims
-        WHERE broadcast_id = ? AND state IN ('sent', 'unknown')`,
+        WHERE broadcast_id = ? AND (state IN ('sent', 'unknown') OR (state='failed' AND error_code='coupon_not_deliverable'))`,
     )
     .bind(broadcastId)
     .all<{ friend_id: string }>();
@@ -57,13 +57,13 @@ export const RETRYABLE_UNSENT_CLAIM_SQL = `(c.state='claimed' AND c.dispatched_a
     AND m.direction='outgoing' AND COALESCE(m.delivery_type,'') != 'test')
   AND EXISTS (SELECT 1 FROM broadcasts b WHERE b.id=c.broadcast_id AND
     (b.status='sent' OR (b.status='sending' AND b.stopped_at IS NOT NULL))))`;
-const RETRYABLE_CLAIM = `((c.state='failed' AND (c.error_code IN ('line_http_429','stopped_before_dispatch') OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL)))
+const RETRYABLE_CLAIM = `((c.state='failed' AND (c.error_code IN ('line_http_429','stopped_before_dispatch','coupon_not_deliverable') OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL)))
   OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
 
 /**
  * 再送の対象（一時的な失敗だけ）。
  *
- * failed のうち、送り直す意味がある理由（混み合い・止める前で未送信）だけ。
+ * failed のうち、送り直す意味がある理由（混み合い・止める前で未送信・クーポンの公開待ち）だけ。
  * ブロック・友だち解除などの恒常的な失敗は送り直しても通らないので入れない。
  * unknown と sent は入らない（at-most-once）。
  */
@@ -371,7 +371,7 @@ export async function reopenFailedClaims(
           SET state = 'claimed', attempt_no = ?, dispatched_at = NULL,
               settled_at = NULL, error_code = NULL, updated_at = ?
         WHERE broadcast_id = ? AND state = 'failed'
-          AND (error_code IN ('line_http_429', 'stopped_before_dispatch')
+          AND (error_code IN ('line_http_429', 'stopped_before_dispatch', 'coupon_not_deliverable')
             OR (error_code='recipient_interpolation_unresolved' AND dispatched_at IS NULL))`,
     )
     .bind(attemptNo, now, broadcastId)
