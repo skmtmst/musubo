@@ -497,16 +497,25 @@ export function useStyleDashboard(style: IndustryStyle) {
     scope: `${accountId}|${canWrite}|${roster?.rowId ?? ''}`,
     allowed: canWrite,
   })
+  const attendAccount = useRef(accountId)
+  attendAccount.current = accountId
   const attend = async (r: StyleRoster, bookingId: string | null, status: 'attended' | 'no_show' = 'attended') => {
     if (busy || attendRunner.blocked) return
     const ids = attendanceTargets(r, bookingId).map((member) => member.bookingId!)
     if (ids.length === 0) return
     setBusy('attend')
+    const startedAccount = accountId
     const out = await attendRunner.each(ids, async (member) => {
       await eventsApi.updateBooking(accountId, member.eventId!, member.bookingId!, { status })
     })
-    setBusy('')
-    if (!out || out.interrupted) return
+    /* 消すのは自分の印だけ。止まった間に始まった別の操作の印には触らない。 */
+    setBusy(value => value === 'attend' ? '' : value)
+    if (!out) return
+    /* 同じ店のまま止まったら（権限・名簿が変わった）、知らせのとおり名簿を読み直す。店が変わったら前の店には触らない。 */
+    if (out.interrupted) {
+      if (attendAccount.current === startedAccount) { setRosterRevision(value => value + 1); void load() }
+      return
+    }
     const failedCount = out.failed.length + out.missing.length
     const word = status === 'attended' ? '出席' : '無断欠席'
     notifyToast(failedCount ? `${formatNumber(failedCount)}人を${word}にできませんでした。` : `${word}にしました。`, failedCount ? { tone: 'error' } : undefined)

@@ -99,7 +99,15 @@ export default function BulkRoutesDialog({
         : await api.entryRoutes.update(route.id, { isActive: action === 'resume', expectedUpdatedAt: route.updatedAt })
       if (!res.success) throw new RouteUpdateRefused(res.error || '更新できませんでした')
     }, { applies })
-    if (!out || out.interrupted || !current()) return
+    if (!out || !current()) return
+    /* 同じ店のまま止まった（権限・選択が変わった）：知らせのとおり一覧を読み直し、窓を閉じる。 */
+    if (out.interrupted) {
+      const done = new Set(out.succeeded.map((route) => route.id))
+      onApplied(now.ids.filter((id) => !done.has(id)))
+      active.current = false
+      onClose()
+      return
+    }
     const failed = out.failed.map(({ row, cause }) => {
       const conflicted = isRouteVersionConflict(cause)
       if (!(cause instanceof RouteUpdateRefused) && !conflicted) saveErrors.capture(cause)
@@ -137,7 +145,7 @@ export default function BulkRoutesDialog({
           <Button type="button" onClick={close} disabled={busy}>
             キャンセル
           </Button>
-          {action && affected.length > 0 ? (<Button type="button" variant="primary" disabled={busy} onClick={() => run()} busy={busy} busyLabel="実行中…">
+          {action && affected.length > 0 ? (<Button type="button" variant="primary" disabled={busy || runner.blocked} disabledReason={!busy && runner.blocked ? runner.blockedReason ?? '今は実行できません。' : undefined} onClick={() => run()} busy={busy} busyLabel="実行中…">
               {`${formatNumber(affected.length)} 件に実行する`}
             </Button>) : null}
         </DialogActions>)}

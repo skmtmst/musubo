@@ -8,8 +8,8 @@ import BulkRoutesDialogView from './bulk-dialog'
 import { useBulkRunner } from '@/components/shared/bulk-runner'
 
 /* 窓は一覧の側の実行の仕組みを受け取る。試験では今見えていて選ばれている経路（live）から作る。 */
-function BulkRoutesDialog({ live, ...props }: Omit<React.ComponentProps<typeof BulkRoutesDialogView>, 'runner'> & { live: EntryRoute[] }) {
-  const runner = useBulkRunner<EntryRoute>({ getId: route => route.id, live, scope: 'all', allowed: true })
+function BulkRoutesDialog({ live, allowed = true, loading = false, ...props }: Omit<React.ComponentProps<typeof BulkRoutesDialogView>, 'runner'> & { live: EntryRoute[]; allowed?: boolean; loading?: boolean }) {
+  const runner = useBulkRunner<EntryRoute>({ getId: route => route.id, live, scope: 'all', allowed, loading })
   return <BulkRoutesDialogView {...props} runner={runner} />
 }
 const calls = vi.hoisted(() => ({ update: vi.fn() }))
@@ -111,4 +111,26 @@ it.each([
   expect(screen.getByRole('dialog').textContent).toContain('ほかの人が先に変えました')
   expect(screen.getByRole('dialog').textContent).toContain('最新の内容を確かめてから')
   expect(onApplied).toHaveBeenCalledExactlyOnceWith(['r2'])
+})
+
+it('同じ店のまま途中で書けなくなったら、残りは送らず、一覧を読み直して窓を閉じる', async () => {
+  let finish!: (value: { success: boolean }) => void
+  calls.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const routes = ['r1', 'r2'].map(id => ({ id, name: id, isActive: true } as EntryRoute))
+  const onApplied = vi.fn(); const onClose = vi.fn()
+  const view = render(<BulkRoutesDialog targets={routes} live={routes} genreOptions={[]} initialAction="pause" onApplied={onApplied} onClose={onClose} />)
+  fireEvent.click(screen.getByRole('button', { name: '2 件に実行する' }))
+  view.rerender(<BulkRoutesDialog targets={routes} live={routes} allowed={false} genreOptions={[]} initialAction="pause" onApplied={onApplied} onClose={onClose} />)
+  await act(async () => { finish({ success: true }) })
+  expect(calls.update).toHaveBeenCalledTimes(1)
+  expect(onApplied).toHaveBeenCalledWith(['r2'])
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('一覧の読み込み中は、実行の印を押せない形で出し、理由を添える', () => {
+  const routes = [{ id: 'r1', name: 'r1', isActive: true } as EntryRoute]
+  render(<BulkRoutesDialog targets={routes} live={routes} loading genreOptions={[]} initialAction="pause" onApplied={vi.fn()} onClose={vi.fn()} />)
+  const button = screen.getByRole('button', { name: '1 件に実行する' }) as HTMLButtonElement
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true)
+  expect(button.getAttribute('aria-description')).toBe('一覧を読み込んでいます。終わってから押してください')
 })
