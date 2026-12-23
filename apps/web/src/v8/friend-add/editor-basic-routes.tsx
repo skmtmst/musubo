@@ -132,7 +132,7 @@ export function BasicStep({ rule, setRule, definition, setDefinition, options, c
   )
 }
 
-/* ===== 作る② 流入リンク（板 ・1152 ） ===== */
+/* ===== 作る② 友だち追加URL（板 ・1152 ） ===== */
 export function RoutesStep({ rule, definition, setDefinition, options, routeUses, toggleRoute, canEdit, routeError }: {
   rule: EditorRule
   definition: FriendAddRuleDefinition
@@ -214,12 +214,12 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
   </>)
   return (
     <>
-      <Card variant="form" gap="normal" className={styles.card} aria-label="どの流入リンクから来た人に送るか" data-friend-add-routes>
-        <CardHeader size="stacked" title={<>どの流入リンクから来た人に送るか</>} meta={<>選んだリンクの URL・QR（どちらも同じ入口）から追加された人に動きます</>} />
+      <Card variant="form" gap="normal" className={styles.card} aria-label="どの友だち追加URLから来た人に送るか" data-friend-add-routes>
+        <CardHeader size="stacked" title={<>どの友だち追加URLから来た人に送るか</>} meta={<>選んだリンクの URL・QR（どちらも同じ入口）から追加された人に動きます</>} />
         <ListToolbar searchSlot={<SearchField
           value={query}
-          placeholder="流入リンクの名前で探す"
-          aria-label="流入リンクの名前で探す"
+          placeholder="友だち追加URLの名前で探す"
+          aria-label="友だち追加URLの名前で探す"
           onChange={setQuery}
           onClear={() => setQuery('')}
         />} />
@@ -253,12 +253,12 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
           )
         })}
         {visibleRoutes.length === 0 ? (
-          <p className={styles.cardDesc}>条件に合う流入リンクはありません。名前を変えて探してください。</p>
+          <p className={styles.cardDesc}>条件に合う友だち追加URLはありません。名前を変えて探してください。</p>
         ) : null}
         <div className={styles.routeFoot}>
           {canEdit ? (
             <Button href="/inflow-links" variant="text">
-              <Plus size={16} aria-hidden="true" />流入リンクを新しく発行する
+              <Plus size={16} aria-hidden="true" />友だち追加URLを新しく発行する
             </Button>
           ) : null}
           {narrow ? <Button type="button" variant="text" onClick={() => setConditionsDialogOpen(true)}>対象をしぼる <OptionalBadge /></Button> : null}

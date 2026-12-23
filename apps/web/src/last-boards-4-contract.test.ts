@@ -47,7 +47,7 @@ describe('最後の細かい板の印', () => {
     expect(REMINDER_EDIT).toContain("narrowBoard ? 'r1l0bT' : 'p5YuP'")
     expect(REMINDER_EDIT).toContain('boardId={boardId}')
     expect(FRIEND_ADD_EDITOR).toContain("boardId={step === 'routes' && narrow ? 'xHpkS' :")
-    expect(FRIEND_ADD_EDITOR).toContain("{ key: 'routes', label: '流入リンク', node: 'h8uNW' }")
+    expect(FRIEND_ADD_EDITOR).toContain("{ key: 'routes', label: '友だち追加URL', node: 'h8uNW' }")
   })
 
   it('予約して送る小窓にMyJP7を付ける', () => {

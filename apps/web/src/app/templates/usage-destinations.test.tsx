@@ -298,7 +298,7 @@ describe('テンプレート編集の利用先表示 (IDEA-11)', () => {
       .toBe('/reminders/edit?id=re-1')
     expect(screen.getByText('リッチメニュー「基本」表').closest('a')?.getAttribute('href'))
       .toBe('/rich-menus/edit?id=rg-1')
-    expect(screen.getByText('流入リンク「広告A」').closest('a')?.getAttribute('href'))
+    expect(screen.getByText('友だち追加URL「広告A」').closest('a')?.getAttribute('href'))
       .toBe('/inflow-links/detail?id=tl-1')
     // 旧形式オートメーションはリンクにしない
     const automation = screen.getByText(/オートメーション「予約後フォロー」/)

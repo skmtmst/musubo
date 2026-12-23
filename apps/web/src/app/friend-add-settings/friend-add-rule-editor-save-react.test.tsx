@@ -40,10 +40,10 @@ function button(label: string) { const node = [...host.querySelectorAll('button'
 async function name(value: string) { const input = host.querySelector('input'); if (!input) throw new Error('name'); await act(async () => { const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set; setter?.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })) }) }
 
 describe('N-105 友だち追加時配信の段移動保存する', () => {
-  it('変更なしなら保存せず次の段と戻る段へ移動する', async () => { await render('rule-1'); await act(async () => { button('流入リンク').click() }); expect(state.requests).toBe(0); expect(historyReplace).toHaveBeenLastCalledWith(null, '', '/friend-add-settings?view=edit&id=rule-1&step=routes'); state.search = 'step=routes'; await render('rule-1'); await act(async () => { button('基本設定').click() }); expect(historyReplace).toHaveBeenLastCalledWith(null, '', '/friend-add-settings?view=edit&id=rule-1&step=basic') })
-  it('変更ありは保存成功後だけ次の段へ進む', async () => { await render(); await name('秋の案内'); await act(async () => { button('流入リンク').click(); await Promise.resolve() }); expect(state.requests).toBe(1); expect(historyReplace).toHaveBeenLastCalledWith(null, '', '/friend-add-settings?view=edit&id=rule-1&step=routes') })
-  it('保存失敗と競合では入力を残して移動しない', async () => { for (const failure of ['通信に失敗しました。通信を確かめて、もう一度お試しください。', '別の画面で更新されました']) { state.failure = failure; await render(); await name('残す入力'); await act(async () => { button('流入リンク').click(); await Promise.resolve() }); expect(host.textContent).toContain(failure); expect((host.querySelector('input') as HTMLInputElement).value).toBe('残す入力'); expect(historyReplace).not.toHaveBeenCalled(); await act(async () => { root.unmount() }); host.innerHTML = ''; root = createRoot(host) } })
-  it('保存開始直後の二重押下は1回だけ保存する', async () => { await render(); await name('連打防止'); let release!: () => void; state.pending = () => { release = () => undefined }; await act(async () => { button('流入リンク').click(); button('流入リンク').click() }); expect(state.requests).toBe(1); await act(async () => { state.pending?.(); await Promise.resolve() }); void release })
+  it('変更なしなら保存せず次の段と戻る段へ移動する', async () => { await render('rule-1'); await act(async () => { button('友だち追加URL').click() }); expect(state.requests).toBe(0); expect(historyReplace).toHaveBeenLastCalledWith(null, '', '/friend-add-settings?view=edit&id=rule-1&step=routes'); state.search = 'step=routes'; await render('rule-1'); await act(async () => { button('基本設定').click() }); expect(historyReplace).toHaveBeenLastCalledWith(null, '', '/friend-add-settings?view=edit&id=rule-1&step=basic') })
+  it('変更ありは保存成功後だけ次の段へ進む', async () => { await render(); await name('秋の案内'); await act(async () => { button('友だち追加URL').click(); await Promise.resolve() }); expect(state.requests).toBe(1); expect(historyReplace).toHaveBeenLastCalledWith(null, '', '/friend-add-settings?view=edit&id=rule-1&step=routes') })
+  it('保存失敗と競合では入力を残して移動しない', async () => { for (const failure of ['通信に失敗しました。通信を確かめて、もう一度お試しください。', '別の画面で更新されました']) { state.failure = failure; await render(); await name('残す入力'); await act(async () => { button('友だち追加URL').click(); await Promise.resolve() }); expect(host.textContent).toContain(failure); expect((host.querySelector('input') as HTMLInputElement).value).toBe('残す入力'); expect(historyReplace).not.toHaveBeenCalled(); await act(async () => { root.unmount() }); host.innerHTML = ''; root = createRoot(host) } })
+  it('保存開始直後の二重押下は1回だけ保存する', async () => { await render(); await name('連打防止'); let release!: () => void; state.pending = () => { release = () => undefined }; await act(async () => { button('友だち追加URL').click(); button('友だち追加URL').click() }); expect(state.requests).toBe(1); await act(async () => { state.pending?.(); await Promise.resolve() }); void release })
 })
 
 describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', () => {
@@ -65,23 +65,23 @@ describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', 
       area.dispatchEvent(new Event('change', { bubbles: true }))
     })
   }
-  it('流入リンクの段では流入リンクの不足を欄の下に出し保存しない', async () => {
+  it('友だち追加URLの段では友だち追加URLの不足を欄の下に出し保存しない', async () => {
     await render()
     await name('秋の案内')
-    await act(async () => { button('流入リンク').click(); await Promise.resolve() })
+    await act(async () => { button('友だち追加URL').click(); await Promise.resolve() })
     expect(state.requests).toBe(1)
     state.search = 'step=routes'
     await render()
     await toggleWeekday()
     await act(async () => { button('初回案内').click(); await Promise.resolve() })
     expect(state.requests).toBe(1)
-    expect(host.querySelector('#fa-routes-error')?.textContent).toContain('対象にする流入リンクを1つ以上選んでください')
+    expect(host.querySelector('#fa-routes-error')?.textContent).toContain('対象にする友だち追加URLを1つ以上選んでください')
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1)
   })
   it('初回案内の段ではシナリオの不足を欄の下に出し保存しない', async () => {
     await render()
     await name('秋の案内')
-    await act(async () => { button('流入リンク').click(); await Promise.resolve() })
+    await act(async () => { button('友だち追加URL').click(); await Promise.resolve() })
     state.search = 'step=routes'
     await render()
     await toggleRoute()
@@ -100,7 +100,7 @@ describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', 
     state.throwError = new ApiError(400, '実際に配信するシナリオを決めてください。')
     await render()
     await name('秋の案内')
-    await act(async () => { button('流入リンク').click(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { button('友だち追加URL').click(); await Promise.resolve(); await Promise.resolve() })
     expect(host.textContent).toContain('実際に配信するシナリオを決めてください')
     expect(host.textContent).not.toContain('接続を確かめて')
     expect(historyReplace).not.toHaveBeenCalled()
@@ -109,7 +109,7 @@ describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', 
     state.throwError = new TypeError('Load failed')
     await render()
     await name('秋の案内')
-    await act(async () => { button('流入リンク').click(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { button('友だち追加URL').click(); await Promise.resolve(); await Promise.resolve() })
     expect(host.textContent).toContain('接続を確かめて')
     expect(historyReplace).not.toHaveBeenCalled()
   })

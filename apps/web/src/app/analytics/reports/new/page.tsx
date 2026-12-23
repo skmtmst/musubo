@@ -61,7 +61,7 @@ function strictNumber(metric: { value: number | null; state: string }): number |
 const SECTION_CHOICES: Array<{ id: AnalyticsReportSection; title: string; detail: string; unavailable?: string }> = [
   { id: 'friends', title: '友だちの増減', detail: '増えた・減った・残っている割合' },
   { id: 'reactions', title: '配信の反応', detail: '押された割合・ブロックされた割合' },
-  { id: 'routes', title: '経路と成果', detail: '流入リンクごとの友だち・成果' },
+  { id: 'routes', title: '経路と成果', detail: '友だち追加URLごとの友だち・成果' },
   { id: 'usage', title: '使われ方', detail: '作ったのに使っていないもの' },
   // マイルの期間別集計は未接続で、入れてもレポートは「未取得」になるだけ。
   // 新たに選ばせず、既に入っている既存レポートからは外せるようにする。

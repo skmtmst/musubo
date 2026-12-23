@@ -163,7 +163,7 @@ export function usageRows(detail: UsageDetail): UsageRow[] {
     })),
     ...(detail.trackedLinks ?? []).map((u) => ({
       key: `tracked-link-${u.id}`,
-      kind: '流入リンク',
+      kind: '友だち追加URL',
       name: u.name,
       href: `/inflow-links/detail?id=${u.id}`,
     })),
