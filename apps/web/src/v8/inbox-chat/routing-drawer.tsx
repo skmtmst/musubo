@@ -429,7 +429,7 @@ export default function RoutingDrawer({ accountId, open, inFlightSaves: external
                   営業時間の中だけ数える（Googleビジネスの営業時間を使用）
                 </Checkbox>
                 <Field label="過ぎたら知らせる先" htmlFor="routing-team">
-                  <EntitySelect id="routing-team" aria-label="過ぎたら知らせる先" noun="通知チーム" candidatesStatus={teamsStatus} candidatesMixed onRetryCandidates={() => setTeamsRetry((n) => n + 1)} size="full" disabled={!draft.enabled} value={draft.escalateTeamId ?? ''}
+                  <EntitySelect id="routing-team" aria-label="過ぎたら知らせる先" noun="通知チーム" candidatesStatus={teamsStatus} candidatesFixed={['']} onRetryCandidates={() => setTeamsRetry((n) => n + 1)} size="full" disabled={!draft.enabled} value={draft.escalateTeamId ?? ''}
                     onChange={(value) => setDraft({ ...draft, escalateTeamId: value || null })}
                     options={[{ value: '', label: '担当者だけに知らせる' }, ...teams.map((team) => ({ value: team.id, label: `通知チーム：${team.name}` }))]} />
                 </Field>

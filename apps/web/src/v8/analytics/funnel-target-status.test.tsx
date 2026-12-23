@@ -59,3 +59,19 @@ it('タグを読めなくても、窓に失敗を出したまま予約などの�
   fireEvent.click(confirm)
   await waitFor(() => expect(screen.getByRole('button', { name: '2段目で何をしたら進むか' }).closest('[data-entity-picker-field]')?.textContent).toContain('予約が確定した'))
 })
+
+it('アカウントを切り替えて読み込み中の間は、前のアカウントのタグを窓に並べない', async () => {
+  net.tags.mockResolvedValueOnce({ success: true, data: [{ id: 'tag-vip', name: 'VIP' }] })
+  net.tags.mockReturnValue(new Promise(() => {}))
+  const view = render(<FunnelFormV8 accountId="account-1" edit={edit} onCancel={() => {}} onCreated={() => {}} />)
+  fireEvent.click(screen.getByRole('button', { name: '2段目で何をしたら進むか' }))
+  const first = screen.getAllByRole('dialog').at(-1)!
+  expect(await within(first).findByRole('radio', { name: 'タグ「VIP」' })).toBeTruthy()
+  fireEvent.click(within(first).getByRole('button', { name: 'キャンセル' }))
+  view.rerender(<FunnelFormV8 accountId="account-2" edit={edit} onCancel={() => {}} onCreated={() => {}} />)
+  await waitFor(() => expect(net.tags).toHaveBeenCalledTimes(2))
+  fireEvent.click(screen.getByRole('button', { name: '2段目で何をしたら進むか' }))
+  const picker = screen.getAllByRole('dialog').at(-1)!
+  expect(within(picker).getByRole('radio', { name: '予約が確定した' })).toBeTruthy()
+  expect(within(picker).queryByRole('radio', { name: 'タグ「VIP」' })).toBeNull()
+})

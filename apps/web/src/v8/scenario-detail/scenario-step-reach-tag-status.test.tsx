@@ -88,11 +88,12 @@ describe('到達したらタグ付与の読み込みの状態', () => {
 const confirmOf = (dialog: HTMLElement) => within(dialog).getAllByRole('button').filter((button) => /^(選択する|選ぶ)$/.test(button.textContent ?? '')).at(-1) as HTMLButtonElement
 
 it('タグを読めない時も、窓に失敗を出したまま「なし」を選べる', async () => {
-  render(<Harness tags={[]} tagsStatus="error" onRetryTags={vi.fn()} />)
+  render(<Harness tags={[{ id: 'tag-old', name: '前のアカウントのタグ' }]} tagsStatus="error" onRetryTags={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: '到達したらタグ付与' }))
   const dialogs = await screen.findAllByRole('dialog')
   const picker = dialogs[dialogs.length - 1]
   expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  expect(within(picker).queryByRole('radio', { name: '前のアカウントのタグ' })).toBeNull()
   fireEvent.click(within(picker).getByRole('radio', { name: '-- なし --' }))
   expect(confirmOf(picker).disabled).toBe(false)
 })
