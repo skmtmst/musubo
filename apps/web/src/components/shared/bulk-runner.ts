@@ -176,15 +176,17 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
           if (!current()) { out.interrupted = true; break }
           const row = listed(id)
           if (!row) { out.missing.push(id); options.onProgress?.(++done); continue }
+          /* 画面が印を別の失敗に包んで投げ直しても、消えたと分かった行は「一覧にありません」に数える。 */
+          let gone = false
           const ensureCurrent = () => {
             if (!current()) throw new BulkRunStopped()
-            if (!listed(id)) throw new BulkItemMissing()
+            if (!listed(id)) { gone = true; throw new BulkItemMissing() }
           }
           try {
             await write(row, { ensureCurrent })
             out.succeeded.push(row)
           } catch (cause) {
-            if (cause instanceof BulkItemMissing) out.missing.push(id)
+            if (cause instanceof BulkItemMissing || gone) out.missing.push(id)
             else if (cause instanceof BulkRunStopped || !current()) { out.interrupted = true; break }
             else {
               out.failed.push({ row, cause })

@@ -115,6 +115,69 @@ describe('まとめての実行の仕組み', () => {
     await act(async () => { release(); await first })
   })
 
+  it('間の確かめで消えたと分かった行は、画面が失敗に包んで投げても「一覧にありません」に数える', async () => {
+    let release: () => void = () => {}
+    const hook = setup({ live: [row('A'), row('B')] })
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => {
+      done = hook.result.current.each(['A'], async (_r, { ensureCurrent }) => {
+        await new Promise<void>(resolve => { release = resolve })
+        try { ensureCurrent() } catch { throw new Error('包んだ失敗') }
+      })
+    })
+    hook.rerender({ live: [row('B')], scope: 's', allowed: true, loading: false })
+    await act(async () => { release(); await done })
+    const out = await done
+    expect(out?.missing).toEqual(['A'])
+    expect(out?.failed).toEqual([])
+  })
+
+  it('開いた時と条件が違えば、1件も送らず止まったとして返す（1件ずつ・まとめて）', async () => {
+    const hook = setup({ live: [row('A')], scope: 'now' })
+    const write = vi.fn(async () => {})
+    let each: BulkOutcome<Row> | null = null
+    let batch: BulkOutcome<Row> | null = null
+    await act(async () => { each = await hook.result.current.each(['A'], write, { since: 'opened' }) })
+    await act(async () => { batch = await hook.result.current.batch(['A'], write, { since: 'opened' }) })
+    expect(write).not.toHaveBeenCalled()
+    expect(each!.interrupted).toBe(true)
+    expect(batch!.interrupted).toBe(true)
+    expect(each!.succeeded).toEqual([])
+    expect(batch!.succeeded).toEqual([])
+  })
+
+  it('まとめて送るときは、今の一覧にある行だけを1回で送り、無い ID は送らずに返す', async () => {
+    const hook = setup({ live: [row('A'), row('B')] })
+    const write = vi.fn(async (_rows: Row[]) => {})
+    let out: BulkOutcome<Row> | null = null
+    await act(async () => { out = await hook.result.current.batch(['A', 'X', 'B'], write) })
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(write.mock.calls[0][0].map(r => r.id)).toEqual(['A', 'B'])
+    expect(out!.succeeded.map(r => r.id)).toEqual(['A', 'B'])
+    expect(out!.missing).toEqual(['X'])
+  })
+
+  it('まとめて送って断られたら、送った行を全部できなかった物にする', async () => {
+    const hook = setup({ live: [row('A'), row('B')] })
+    let out: BulkOutcome<Row> | null = null
+    await act(async () => { out = await hook.result.current.batch(['A', 'B'], async () => { throw new Error('断られた') }) })
+    expect(out!.failed.map(f => f.row.id)).toEqual(['A', 'B'])
+    expect(out!.interrupted).toBe(false)
+  })
+
+  it('まとめて送る返事を待つ間に店が変わったら、止まったとして返す', async () => {
+    let release: () => void = () => {}
+    const hook = setup({ live: [row('A')], scope: 'shop-1' })
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => { done = hook.result.current.batch(['A'], async (_rows, { ensureCurrent }) => { await new Promise<void>(resolve => { release = resolve }); ensureCurrent() }) })
+    hook.rerender({ live: [row('A')], scope: 'shop-2', allowed: true, loading: false })
+    await act(async () => { release(); await done })
+    const out = await done
+    expect(out?.interrupted).toBe(true)
+    expect(out?.succeeded).toEqual([])
+    expect(out?.failed).toEqual([])
+  })
+
   it('お金の操作のために載せ替えを分けてよい所は、決めた3か所だけ', () => {
     expect([...MONEY_DEFERRED_SITES]).toEqual(['delivery-accept', 'conversion-approval', 'affiliator-archive'])
   })

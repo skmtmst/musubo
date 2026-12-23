@@ -281,6 +281,21 @@ describe('独立レビューの再現と、対象・世代の守り', () => {
     expect(onChanged).toHaveBeenCalledWith({ succeededIds: ['a'], failedIds: [] })
   })
 
+  it('影響を確かめる間に消えた行は、画面が失敗に包んで投げても、やり直しに出さず「一覧にありません」と出す', async () => {
+    const gate = deferred()
+    const onChanged = vi.fn()
+    const actions = DELETE(async (_row, context) => { await gate.promise; try { context.ensureCurrent() } catch { throw new Error('削除できませんでした') } })
+    const view = render(<Fixture actions={actions} onChanged={onChanged} />)
+    pick('資料請求'); fireEvent.click(screen.getByRole('button', { name: '削除' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '1件を削除する' })) })
+    view.rerender(<Fixture actions={actions} onChanged={onChanged} items={[ROWS[0], ROWS[2]]} />)
+    await act(async () => { gate.resolve(); await gate.promise })
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(screen.getByText(/一覧にありません/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /をやり直す$/ })).toBeNull()
+    expect(onChanged).toHaveBeenCalledWith({ succeededIds: [], failedIds: [] })
+  })
+
   it('自分の操作で済んだ行が一覧から消えていっても、残りの行は止まらずに送る', async () => {
     const gate = deferred()
     const run = vi.fn(async (row: Row) => { if (row.id === 'a') await gate.promise })
