@@ -25,7 +25,7 @@ function Fixture(){const f=globalThis.fixture,state=eventRowState(f.item);
  return <main style={{padding:24}}><DetailPanel open title={f.item.name} onClose={()=>{}} hasPrev hasNext onPrev={()=>{}} onNext={()=>{}}
   status={<StatusBadge tone={state==='open'?'success':state==='full'?'danger':'neutral'}>{LABEL[state]}</StatusBadge>}
   actions={eventDrawerActions(state,{edit:<Button variant={state==='draft'||state==='paused'?'primary':'secondary'} href='/events/edit?id=ev'>{state==='draft'?'続きを書く':'中身を見る'}</Button>,applicants:<Button variant={state==='paused'?'secondary':'primary'}>申込者を見る</Button>,menuItems:[{id:'preview',label:'プレビュー',onSelect(){}},{id:'delete',label:'削除する',tone:'danger',onSelect(){}}]})}>
-  <EventDrawerBody item={f.item} slots={f.slots}/></DetailPanel></main>}
+  <EventDrawerBody item={f.item} slots={f.slotsFailed?[]:f.slots} slotsFailed={f.slotsFailed} onRetrySlots={()=>{}}/></DetailPanel></main>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', tsconfig: `${webRoot}/tsconfig.json`,
   define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -60,6 +60,7 @@ const CASES = {
   approval: [{ ...base, requires_approval: 1, pending_count: 2, visible_tag_id: 't', visible_tag_name: '常連のお客さま', max_bookings_per_friend: 1 }, '申込者を見る'],
   full: [{ ...base, total_active: 20 }, '申込者を見る'],
   ended: [{ ...base, lifecycle_status: 'ended', next_slot_starts_at: null, latest_past_slot_starts_at: day(-3, '18:00') }, '申込者を見る'],
+  slotsfailed: [{ ...base, requires_approval: 1, pending_count: 2 }, '申込者を見る', true],
   noimage: [{ ...base, image_url: null, venue_name: null, reminder_day_before_enabled: 0, reminder_hours_before: null }, '申込者を見る'],
 }
 
@@ -72,13 +73,13 @@ function facts() {
   return { type, wide, overlap, names: (panel.textContent.match(/2026大忘年会/g) ?? []).length, described: panel.getAttribute('aria-describedby'), buttons, primary: panel.querySelector('footer [data-variant="primary"], footer [class*="primary"]')?.textContent.trim() }
 }
 
-for (const width of [1152, 1440]) for (const [name, [item, primary]] of Object.entries(CASES)) {
+for (const width of [1152, 1440]) for (const [name, [item, primary, slotsFailed = false]] of Object.entries(CASES)) {
   test(`イベントの右の欄：${name}（${width}）`, async () => {
     const browser = await connectGuardBrowser(), page = await browser.newPage({ deviceScaleFactor: 2, reducedMotion: 'reduce' })
     try {
       await page.setViewportSize({ width, height: 900 })
       await page.setContent(`<html data-theme="v8"><style>${css}*,*::before,*::after{transition:none!important;animation:none!important}</style><div id="root"></div></html>`)
-      await page.evaluate(value => { globalThis.fixture = value }, { item, slots })
+      await page.evaluate(value => { globalThis.fixture = value }, { item, slots, slotsFailed })
       await page.addScriptTag({ content: compiled.outputFiles[0].text })
       await page.getByRole('dialog', { name: '2026大忘年会' }).waitFor()
       await page.evaluate(() => document.fonts.ready)
@@ -87,6 +88,11 @@ for (const width of [1152, 1440]) for (const [name, [item, primary]] of Object.e
       assert.deepEqual(m.wide, [], '欄の横はみ出し0')
       assert.deepEqual(m.overlap, [], '内容の行の項目名と中身が重ならない')
       assert.deepEqual(m.type.filter(t => t.label !== '12px' || t.value !== '14px' || !t.stacked), [], '開催の内容は共通の項目（項目名12の下に中身14）')
+      if (slotsFailed) {
+        /* 回が読めないときの知らせは、開いてすぐの画面（高さ900）の中で見え、読み直しを押せる。 */
+        const seen = await page.evaluate(() => { const n = document.querySelector('[data-event-slots-failed]'), b = n && [...n.querySelectorAll('button')].find(x => x.textContent.includes('もう一度読み込む')); const r = b?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom, h: innerHeight } : null })
+        assert.ok(seen && seen.top >= 0 && seen.bottom <= seen.h, `読み直しのボタンが最初の画面に見える ${JSON.stringify(seen)}`)
+      }
       assert.equal(m.names, 1, '名前は頭に1回だけ')
       assert.equal(m.described, null, '頭に日時と場所を詰めない')
       assert.ok(m.buttons.includes(primary), `状態に合うボタン ${m.buttons}`)

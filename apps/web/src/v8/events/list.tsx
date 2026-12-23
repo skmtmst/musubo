@@ -338,7 +338,7 @@ export default function EventsListV8() {
 
   const activeIndex = items.findIndex((e) => e.id === activeId)
   const active = activeIndex >= 0 ? items[activeIndex] : null
-  const { slots: activeSlots, failed: activeSlotsFailed } = useEventDrawerSlots(selectedAccountId ?? null, active?.id ?? null)
+  const { slots: activeSlots, failed: activeSlotsFailed, retrying: activeSlotsRetrying, retry: retryActiveSlots } = useEventDrawerSlots(selectedAccountId ?? null, active?.id ?? null)
   const openDetail = (id: string) => withViewTransition(() => setActiveId(activeId === id ? null : id))
   const closeDetail = () => withViewTransition(() => setActiveId(null))
   const goDetail = (direction: -1 | 1) => {
@@ -628,7 +628,7 @@ export default function EventsListV8() {
           menuItems: [...(active ? [{ id: 'body-1', label: "プレビュー", onSelect: () => detailGuard.protect(() => router.push(`/events/preview?id=${active.id}`)) }] : []), ...(active ? [{ allowed: canEdit, id: 'detail-0', label: "削除する", onSelect: () => detailGuard.protect(() => { closeDetail(); requestDelete(active) }), tone: 'danger' as const }] : [])],
         }) : undefined}
         status={active ? <StatusBadge tone={eventRowState(active) === 'open' ? 'success' : eventRowState(active) === 'full' ? 'danger' : 'neutral'}>{STATE_LABEL[eventRowState(active)]}</StatusBadge> : null}>
-        {active ? <EventDrawerBody item={active} slots={activeSlots} slotsFailed={activeSlotsFailed} notice={!canEdit ? <p className={styles.folderNote}>名前の変更・削除は、オーナーか管理者だけができます。</p> : null} /> : null}
+        {active ? <EventDrawerBody item={active} slots={activeSlots} slotsFailed={activeSlotsFailed} slotsRetrying={activeSlotsRetrying} onRetrySlots={retryActiveSlots} notice={!canEdit ? <p className={styles.folderNote}>名前の変更・削除は、オーナーか管理者だけができます。</p> : null} /> : null}
 </DetailPanel>
       <ConfirmDialog
         open={deleteTarget !== null}
