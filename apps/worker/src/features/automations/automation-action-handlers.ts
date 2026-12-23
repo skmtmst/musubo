@@ -12,6 +12,7 @@ import { customerDestinationBlocked, customerDestinationDigest } from '../../ser
 import { rawWorkflowDb } from '../../services/workflow-db.js';
 import type { EventDispatcher } from '../../services/event-payload.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
+import { BLOCKED_FRIEND_CODE, BLOCKED_FRIEND_NOT_SENT, isBlockedForSend } from '../../services/blocked-friend-send-stop.js';
 import { classifyLinePushError } from './automation-line-errors.js';
 import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-consents.js';
 import { patchFriendMetadata } from '../friends/friend-metadata/index.js';
@@ -32,11 +33,13 @@ import {
   AutomationActionError,
   AutomationActionDeferred,
   type AutomationActionContext,
+  type AutomationActionResult,
   type AutomationActionExecutor,
 } from './automation-engine.js';
 import type { Env } from '../../worker-env.js';
 import {
   completeOutboundSendStatement,
+  failOutboundSend,
   hashOutboundPayload,
   reserveOutboundSend,
 } from '../../services/outbound-idempotency.js';
@@ -167,10 +170,17 @@ function classifyLineError(error: unknown): AutomationActionError {
   );
 }
 
+interface LineOperationReservation {
+  kind: 'send' | 'replay';
+  leaseToken?: string;
+  /** 前の回が結果を残さずに終わっていて、すでに届いた見込みがある。 */
+  mayHaveSent?: boolean;
+}
+
 async function reserveLineOperation(
   context: AutomationActionContext,
   payload: string,
-): Promise<'send' | 'replay'> {
+): Promise<LineOperationReservation> {
   const reservation = await reserveOutboundSend(context.db, {
     key: context.idempotencyKey,
     channel: 'line',
@@ -189,7 +199,33 @@ async function reserveLineOperation(
   if (reservation.kind === 'in_progress') {
     throw new AutomationActionError('outbound_state_unavailable', '送信状態を確認できません', true);
   }
-  return reservation.kind === 'replay' ? 'replay' : 'send';
+  if (reservation.kind === 'replay') return { kind: 'replay' };
+  return {
+    kind: 'send',
+    leaseToken: reservation.leaseToken,
+    // 失敗で閉じた枠の取り直しだけが previousFailureCode を持つ。無い retry は前の回の途中の枠。
+    mayHaveSent: reservation.kind === 'retry' && reservation.previousFailureCode === undefined,
+  };
+}
+
+/** ブロック中で送らない時に、取った送信枠を閉じる。前の回が届いた見込みなら、送らなかったとは言わない。 */
+async function closeBlockedReservation(
+  context: AutomationActionContext,
+  reservation: LineOperationReservation,
+): Promise<AutomationActionResult> {
+  const unknown = reservation.mayHaveSent === true;
+  const closed = await failOutboundSend(context.db, {
+    key: context.idempotencyKey,
+    leaseToken: reservation.leaseToken ?? '',
+    status: unknown ? 'unknown' : 'failed',
+    code: unknown ? 'DELIVERY_UNKNOWN' : BLOCKED_FRIEND_CODE,
+    retryable: !unknown,
+    nextRetryAt: null,
+    now: jstNow(),
+  });
+  if (unknown) throw new AutomationActionError('delivery_unconfirmed', '送信結果は要確認です。自動では送り直しません', false);
+  if (!closed) throw new AutomationActionError('outbound_state_unavailable', '送信状態を確認できません', true);
+  return { output: { replayed: false, sent: false }, notSent: BLOCKED_FRIEND_NOT_SENT };
 }
 
 async function completeLineOperation(
@@ -386,7 +422,7 @@ async function changeScenarioStatus(
 async function sendMessageExecutor(
   context: AutomationActionContext,
   dependencies: AutomationActionExecutorDependencies,
-): Promise<{ output: Record<string, unknown> }> {
+): Promise<AutomationActionResult> {
   const initialGate=await readRestaurantAutomationDeliveryGate(context.db,context.runId,dependencies.now?.()??jstNow(),context);
   if(!initialGate.allowed)throw invalid(initialGate.reason,'予約または承認の内容が変わったため送信できません');
   const friend = await requireFriend(context);
@@ -435,7 +471,8 @@ async function sendMessageExecutor(
   if(altText&&[...altText].length>400)throw invalid('recipient_interpolation_unresolved','通知に出る文章は400文字までです');
   const message = strictMessage(resolved.type, content, altText);
   const payload = JSON.stringify({ to: friend.line_user_id, messages: [message] });
-  if (await reserveLineOperation(context, payload) === 'replay') {
+  const reservation = await reserveLineOperation(context, payload);
+  if (reservation.kind === 'replay') {
     return { output: { replayed: true } };
   }
   const token = await resolveAccessToken(context, dependencies);
@@ -453,6 +490,9 @@ async function sendMessageExecutor(
         AND (${initialGate.guard.sql}) AND (${finalGate.guard.sql})`)
       .bind(context.stepExecutionId,context.runId,context.runId,context.automationVersionId,...initialGate.guard.binds,...finalGate.guard.binds).run();
     if(right.meta.changes!==1)throw invalid('restaurant_source_changed','予約または承認の内容が変わったため送信できません');
+  }
+  if (await isBlockedForSend(context.db, { friendId: friend.id, customerReceivedAt: context.customerReceivedAt })) {
+    return closeBlockedReservation(context, reservation);
   }
   // 空きの案内は1つの招待で1通。送る直前に招待をつかみ、決まった案内（見回り）が後から重ねて送らないようにする。
   const waitlistId=finalGate.source.restaurant?finalGate.source.waitlistId:undefined;
@@ -556,7 +596,7 @@ async function richMenuExecutor(
   const friend = await requireFriend(context);
   const richMenuId = operation === 'link' ? await resolveRichMenuId(context) : null;
   const payload = JSON.stringify({ userId: friend.line_user_id, operation, richMenuId });
-  if (await reserveLineOperation(context, payload) === 'replay') {
+  if ((await reserveLineOperation(context, payload)).kind === 'replay') {
     return { output: { replayed: true } };
   }
   try {

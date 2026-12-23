@@ -1,0 +1,337 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { getAutomationExecutionRun } from '@line-crm/db';
+import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { createAutomationActionExecutors } from '../features/automations/automation-action-executors.js';
+import { processAutomationRun, startAutomationRun } from '../features/automations/automation-engine.js';
+import { processBroadcastAfterActions } from '../features/broadcasts/broadcast-after-actions.js';
+import { processFriendBulkRun, startFriendBulkRun } from '../features/friends/friend-bulk-runs.js';
+import { retryAutoReplyActionRuns } from '../features/auto-replies/auto-reply.js';
+import { runAutoReplyAction } from '../features/auto-replies/auto-reply-operator-action.js';
+import { runActionRows, type ScenarioActionRow } from '../features/scenarios/scenario-actions.js';
+import { runWebinarTriggerActions } from '../features/webinars/webinar-action-runner.js';
+import { isBlockedForSend } from './blocked-friend-send-stop.js';
+import { handleCarouselTap } from './carousel-tap.js';
+import { fireEvent } from './event-bus.js';
+import { executeIncomingWebhookActions } from './incoming-webhook-actions.js';
+
+const line = vi.hoisted(() => ({
+  pushMessage: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ requestId: 'accepted' })),
+  replyMessage: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
+}));
+vi.mock('@line-crm/line-sdk', async (original) => ({
+  ...await original<typeof import('@line-crm/line-sdk')>(),
+  LineClient: class { pushMessage = line.pushMessage; replyMessage = line.replyMessage; },
+}));
+
+const NOW = '2026-12-23T05:00:00.000Z';
+const LATER = '2026-12-23T08:00:00.000Z';
+const NOT_SENT = '送らなかった（ブロック中）';
+const SEND_THEN_TAG = [
+  { id: 'send', type: 'send_message', params: { content: 'こんにちは' }, onFailure: 'stop' },
+  { id: 'tag', type: 'add_tag', params: { tagId: 't' }, onFailure: 'stop' },
+];
+let db: SqliteD1;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  line.pushMessage.mockImplementation(async () => ({ requestId: 'accepted' }));
+  db = createTestD1();
+  db.raw.exec(`INSERT OR IGNORE INTO tenants(id,name) VALUES('default','本部');
+    INSERT INTO line_accounts(id,channel_id,name,tenant_id,channel_access_token,channel_secret,is_active)
+      VALUES('a','channel','店','default','token','secret',1);
+    INSERT INTO friends(id,line_user_id,line_account_id,display_name,is_following) VALUES('f','U-f','a','花子',1);
+    INSERT INTO tags(id,line_account_id,name) VALUES('t','a','案内済み');`);
+});
+afterEach(() => { db.raw.close(); });
+
+const block = (at = '2026-12-23T13:00:00.000+09:00') =>
+  db.raw.prepare('UPDATE friends SET is_following=0,last_unfollowed_at=? WHERE id=?').run(at, 'f');
+const follow = () => db.raw.exec("UPDATE friends SET is_following=1 WHERE id='f'");
+const logs = () => (db.raw.prepare("SELECT COUNT(*) n FROM messages_log WHERE direction='outgoing'").get() as { n: number }).n;
+const tagged = () => db.raw.prepare("SELECT 1 FROM friend_tags WHERE friend_id='f' AND tag_id='t'").get() !== undefined;
+const reservations = () => db.raw.prepare('SELECT status,failure_code FROM outbound_send_requests').all();
+const openReservations = () => (db.raw.prepare("SELECT COUNT(*) n FROM outbound_send_requests WHERE status='in_progress'").get() as { n: number }).n;
+
+async function start(type = 'friend_add', actions: unknown[] = SEND_THEN_TAG, now = NOW) {
+  db.raw.exec("INSERT INTO automation_definitions(id,line_account_id,name,status) VALUES('d','a','案内','active')");
+  db.raw.prepare(`INSERT INTO automation_versions(id,automation_id,version_number,status,trigger_type,action_config,published_at)
+    VALUES('v','d',1,'published',?,?,?)`).run(type, JSON.stringify(actions), now);
+  db.raw.exec("UPDATE automation_definitions SET current_published_version_id='v' WHERE id='d'");
+  const started = await startAutomationRun(db.db, {
+    lineAccountId: 'a', automationId: 'd', friendId: 'f', sourceEventId: 'e', idempotencyKey: 'e',
+    inputEvent: { type }, conditionMatched: true, now,
+  });
+  return started.runId!;
+}
+const run = (runId: string, now = NOW) =>
+  processAutomationRun(db.db, runId, { now, executors: createAutomationActionExecutors({ now: () => now }) });
+const steps = () => db.raw.prepare('SELECT step_key,status,error_code,error_message FROM automation_run_steps ORDER BY rowid').all();
+
+test('ブロック中の人には送らず、理由を残して後ろの処理を続ける', async () => {
+  block();
+  const runId = await start();
+  expect(await run(runId)).toBe('success');
+  expect(line.pushMessage).not.toHaveBeenCalled();
+  expect(logs()).toBe(0);
+  expect(tagged()).toBe(true);
+  expect(steps()).toEqual([
+    { step_key: 'send', status: 'skipped', error_code: 'friend_not_following', error_message: NOT_SENT },
+    { step_key: 'tag', status: 'success', error_code: null, error_message: null },
+  ]);
+  expect(reservations()).toEqual([{ status: 'failed', failure_code: 'friend_not_following' }]);
+  expect(await getAutomationExecutionRun(db.db, { runId, allowedAccountIds: ['a'] }))
+    .toMatchObject({ successful_actions: 'add_tag', skipped_actions: 'send_message', blocked_actions: 'send_message' });
+});
+
+test('フォロー中の人には今までどおり送る', async () => {
+  expect(await run(await start())).toBe('success');
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+  expect(logs()).toBe(1);
+  expect(steps()[0]).toMatchObject({ status: 'success', error_code: null });
+});
+
+test('送信枠を取った後にブロックされても送らず、枠を閉じる', async () => {
+  const runId = await start();
+  const executors = createAutomationActionExecutors({
+    now: () => NOW, resolveLineAccessToken: async () => { block(); return 'token'; },
+  });
+  expect(await processAutomationRun(db.db, runId, { now: NOW, executors })).toBe('success');
+  expect(line.pushMessage).not.toHaveBeenCalled();
+  expect(openReservations()).toBe(0);
+});
+
+test('お客さまの受信が起点なら、フォローの記録が古くても返事を止めない', async () => {
+  block();
+  expect(await run(await start('message_received'))).toBe('success');
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+});
+
+test('ブロックの時刻が分からない人の受信でも返事を止めない', async () => {
+  db.raw.exec("UPDATE friends SET is_following=0,last_unfollowed_at=NULL WHERE id='f'");
+  expect(await run(await start('message_received'))).toBe('success');
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+});
+
+test('受信の後、待っている間にブロックした人には送らない', async () => {
+  const runId = await start('message_received', [
+    { id: 'wait', type: 'wait', params: { durationMinutes: 60 }, onFailure: 'stop' }, ...SEND_THEN_TAG,
+  ]);
+  expect(await run(runId)).toBe('waiting');
+  block('2026-12-23T14:30:00.000+09:00');
+  expect(await run(runId, LATER)).toBe('success');
+  expect(line.pushMessage).not.toHaveBeenCalled();
+  expect(tagged()).toBe(true);
+});
+
+test('前の回が届いた見込みなら、送らなかったと書かずに要確認で残す', async () => {
+  const runId = await start();
+  line.pushMessage.mockRejectedValueOnce(Object.assign(new Error('LINE API error: 500'), { status: 500 }));
+  expect(await run(runId)).toBe('waiting');
+  block();
+  expect(await run(runId, LATER)).toBe('failed');
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+  expect(steps()[0]).toMatchObject({ status: 'failed', error_code: 'delivery_unconfirmed' });
+  expect(reservations()).toEqual([{ status: 'unknown', failure_code: 'DELIVERY_UNKNOWN' }]);
+});
+
+test('すでに送れた処理は、後でブロックされても記録を書き換えない', async () => {
+  const runId = await start();
+  await run(runId);
+  block();
+  db.raw.exec("UPDATE automation_runs SET status='queued',current_step=0; UPDATE automation_run_steps SET status='queued'");
+  expect(await run(runId, LATER)).toBe('success');
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+  expect(logs()).toBe(1);
+  expect(steps()[0]).toMatchObject({ status: 'success', error_code: null });
+  expect(reservations()).toEqual([{ status: 'succeeded', failure_code: null }]);
+});
+
+const context = {
+  runId: 'r', lineAccountId: 'a', automationId: 'm', automationVersionId: 'm', friendId: 'f', sourceEventId: 'e',
+  inputEvent: {}, stepExecutionId: 's', idempotencyKey: 's', attemptNumber: 1, commonActionVersionId: null, isTest: false,
+  action: { id: 'send', type: 'send_message', params: { content: '特典です' }, onFailure: 'stop' as const },
+};
+test('送らなかった後に同じ処理をやり直すと、フォローが戻っていれば1通だけ届く', async () => {
+  const send = createAutomationActionExecutors().send_message!;
+  block();
+  expect(await send({ db: db.db, ...context })).toMatchObject({ notSent: { code: 'friend_not_following' } });
+  follow();
+  expect(await send({ db: db.db, ...context })).not.toHaveProperty('notSent');
+  await send({ db: db.db, ...context });
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+  expect(reservations()).toEqual([{ status: 'succeeded', failure_code: null }]);
+});
+
+const sendRow: ScenarioActionRow = {
+  id: 'send', scenario_id: '', hook: 'choice_selected', step_id: null, choice_index: null, sort_order: 0,
+  action_type: 'send_message', config_json: JSON.stringify({ content: '受付しました' }), condition_json: null, repeat_on_refire: 1,
+};
+test('シナリオの処理は止め、自動応答の返事は止めない', async () => {
+  block();
+  expect(await runActionRows(db.db, [sendRow], 'f', { sourceEventId: 'step' })).toMatchObject({ executed: 0, failed: 0, notSent: 1 });
+  expect(line.pushMessage).not.toHaveBeenCalled();
+  expect(await runAutoReplyAction(db.db, sendRow, 'f', { lineAccountId: 'a', sourceEventId: 'reply', customerReceivedAt: '2026-12-23T13:00:01.000+09:00' }))
+    .toMatchObject({ executed: 1, failed: 0 });
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+});
+
+test('1回だけのシナリオの処理は、送らなかった時は済みにせず、フォローが戻れば1回だけ送る', async () => {
+  block();
+  db.raw.exec(`INSERT INTO scenarios(id,name,trigger_type) VALUES('s','案内','manual');
+    INSERT INTO scenario_actions(id,scenario_id,hook,action_type,config_json,repeat_on_refire,created_at) VALUES('once','s','step_sent','send_message','{}',0,'2026-12-23')`);
+  const once = { ...sendRow, id: 'once', repeat_on_refire: 0 };
+  const fires = () => (db.raw.prepare('SELECT COUNT(*) n FROM scenario_action_fires').get() as { n: number }).n;
+  expect(await runActionRows(db.db, [once], 'f', { sourceEventId: 'one' })).toMatchObject({ executed: 0, notSent: 1 });
+  expect(fires()).toBe(0);
+  follow();
+  expect(await runActionRows(db.db, [once], 'f', { sourceEventId: 'two' })).toMatchObject({ executed: 1 });
+  expect(await runActionRows(db.db, [once], 'f', { sourceEventId: 'three' })).toMatchObject({ executed: 0, skippedByOnce: 1 });
+  expect(fires()).toBe(1);
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['受信の後にブロック', '2026-12-23T12:59:59.000+09:00', true], ['ブロックの後に受信', '2026-12-23T13:00:01.000+09:00', false],
+  ['時差の印が無い受信の後にブロック', '2026-12-23T12:59:59.000', true], ['時差の印が無い、ブロックの後の受信', '2026-12-23T13:00:01.000', false],
+  ['空の時刻', '', true], ['読めない時刻', 'いつか', true],
+])('受信とブロックの前後を時刻で見分ける（%s）', async (_label, customerReceivedAt, blocked) => {
+  block();
+  expect(await isBlockedForSend(db.db, { friendId: 'f', customerReceivedAt })).toBe(blocked);
+});
+
+test('自動応答の失敗した処理をやり直す時、元の受信の後にブロックした人には送らない', async () => {
+  block();
+  db.raw.exec("INSERT INTO auto_replies(id,keyword,match_type,response_type,response_content,line_account_id,is_active) VALUES('ar','予約','exact','text','はい','a',1)");
+  const insert = (id: string, at: string) => {
+    db.raw.prepare(`INSERT INTO auto_reply_evaluations(id,incoming_event_id,line_account_id,friend_id,message_kind,normalized_text_hash,evaluated_at,winning_auto_reply_id,status,reply_status,completed_at,created_at,updated_at)
+      VALUES(?,?,'a','f','text','h',?,'ar','partial_failed','accepted',?,?,?)`).run(id, id, at, at, at, at);
+    db.raw.prepare(`INSERT INTO auto_reply_action_runs(id,evaluation_id,action_stable_id,action_type,action_snapshot,idempotency_key,status,created_at,updated_at)
+      VALUES(?,?,'send','send_message',?,?,'permanent_failed',?,?)`).run(`${id}-run`, id, JSON.stringify(sendRow), id, at, at);
+  };
+  insert('before', '2026-12-23T12:59:00.000+09:00');
+  insert('after', '2026-12-23T13:01:00.000+09:00');
+  const retry = (evaluationId: string) => retryAutoReplyActionRuns(db.db, { evaluationId, allowedAccountIds: ['a'], canSeeUnassigned: false });
+  await retry('before');
+  expect(line.pushMessage).not.toHaveBeenCalled();
+  expect(db.raw.prepare("SELECT status,last_error_code FROM auto_reply_action_runs WHERE id='before-run'").get())
+    .toEqual({ status: 'skipped', last_error_code: 'friend_not_following' });
+  const evaluation = db.raw.prepare("SELECT status,action_summary FROM auto_reply_evaluations WHERE id='before'").get() as { status: string; action_summary: string };
+  expect(evaluation.status).toBe('completed');
+  expect(JSON.parse(evaluation.action_summary)).toMatchObject({ executed: 0, notSent: 1 });
+  await retry('after');
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+});
+
+test('カルーセルを押した人への返事は、フォローの記録が古くても止めない', async () => {
+  block();
+  db.raw.prepare(`INSERT INTO templates(id,name,message_type,message_content,line_account_id,carousel_actions_json)
+    VALUES('tp','案内','carousel','{}','a',?)`).run(JSON.stringify([[[{ actionType: 'send_message', config: { content: '受付しました' } }]]]));
+  const client = { pushMessage: line.pushMessage, replyMessage: line.replyMessage };
+  await handleCarouselTap(db.db, client as never, { id: 'f', line_user_id: 'U-f' },
+    { templateId: 'tp', columnIndex: 0, actionIndex: 0 }, { lineAccountId: 'a', sourceEventId: 'tap' });
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+});
+
+test('遅れて処理したカルーセルの返事は、押した後にブロックした人へ送らない', async () => {
+  block();
+  db.raw.prepare(`INSERT INTO templates(id,name,message_type,message_content,line_account_id,carousel_actions_json)
+    VALUES('tp','案内','carousel','{}','a',?)`).run(JSON.stringify([[[{ actionType: 'send_message', config: { content: '受付しました' } }]]]));
+  expect(await handleCarouselTap(db.db, { pushMessage: line.pushMessage } as never, { id: 'f', line_user_id: 'U-f' },
+    { templateId: 'tp', columnIndex: 0, actionIndex: 0 }, { lineAccountId: 'a', sourceEventId: 'tap', occurredAt: '2026-12-23T12:59:00.000+09:00' }))
+    .toEqual({ kind: 'ran', executed: 0 });
+  expect(line.pushMessage).not.toHaveBeenCalled();
+});
+
+test('ウェビナーの後の処理は、見送りと理由を残す', async () => {
+  block();
+  db.raw.exec(`INSERT INTO webinars(id,account_id,title,slug,created_at,updated_at) VALUES('w','a','相談','consultation','2026-10-09','2026-10-09');
+    INSERT INTO webinar_actions(id,webinar_id,trigger,action_type,config_json,position,version,enabled,created_at,updated_at)
+      VALUES('wa','w','completed','send_message','{"content":"お礼"}',0,1,1,'2026-10-09','2026-10-09');`);
+  await runWebinarTriggerActions(db.db, { webinarId: 'w', friendId: 'f', sessionStartAt: 1, trigger: 'completed' });
+  expect(line.pushMessage).not.toHaveBeenCalled();
+  expect(db.raw.prepare('SELECT status,last_error FROM webinar_action_executions').all())
+    .toEqual([{ status: 'skipped', last_error: NOT_SENT }]);
+});
+
+test('一斉配信の後の処理は、送った数に入れず後ろを続ける', async () => {
+  block();
+  db.raw.exec(`INSERT INTO common_actions(id,line_account_id,name,status) VALUES('ca','a','お礼','published');
+    INSERT INTO broadcasts(id,title,message_type,message_content,target_type,status,line_account_id) VALUES('b','案内','text','本文','tag','sending','a');
+    INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state) VALUES('b','f','a',1,'sent');`);
+  db.raw.prepare(`INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config)
+    VALUES('cav','ca',1,'published',?)`).run(JSON.stringify(SEND_THEN_TAG));
+  db.raw.exec("UPDATE broadcasts SET after_action_version_id='cav' WHERE id='b'");
+  expect(await processBroadcastAfterActions(db.db, { broadcastId: 'b' })).toEqual({ done: 1, failed: 0, skipped: 1 });
+  expect(db.raw.prepare('SELECT action_id,status,error_code FROM broadcast_after_action_runs ORDER BY action_id').all()).toEqual([
+    { action_id: 'send', status: 'done', error_code: 'friend_not_following' }, { action_id: 'tag', status: 'done', error_code: null },
+  ]);
+  expect(line.pushMessage).not.toHaveBeenCalled();
+});
+
+test('一括操作は、対象を決めた後にブロックした人を見送りと理由で残す', async () => {
+  const staff = { id: 'env-owner', name: '管理者', role: 'owner' as const, readOnly: false, tenantId: 'default' };
+  const created = await startFriendBulkRun(db.db, staff, {
+    selection: { kind: 'explicit', friendIds: ['f'] }, operation: { kind: 'send_message', content: 'お知らせ' },
+    idempotencyKey: crypto.randomUUID(), confirmIrreversible: true, now: NOW,
+  });
+  block();
+  await processFriendBulkRun(db.db, created.run.id, { now: NOW });
+  expect(line.pushMessage).not.toHaveBeenCalled();
+  expect(db.raw.prepare('SELECT status,error_code,error_message FROM friend_bulk_run_items').get())
+    .toEqual({ status: 'skipped', error_code: 'friend_not_following', error_message: NOT_SENT });
+});
+
+const WAIT = { id: 'wait', type: 'wait', params: { durationMinutes: 60 }, onFailure: 'stop' };
+const [SEND, TAG] = SEND_THEN_TAG;
+test.each([
+  ['送るだけ', [SEND], 'skipped', 0, 1], ['送る・タグ', [SEND, TAG], 'success', 1, 0],
+  ['送る・待つ', [SEND, WAIT], 'skipped', 0, 1], ['タグ・待つ・送る', [TAG, WAIT, SEND], 'success', 1, 0],
+  ['送る・待つ・タグ', [SEND, WAIT, TAG], 'success', 1, 0], ['送る・待つ・送る', [SEND, WAIT, { ...SEND, id: 'send2' }], 'skipped', 0, 1],
+  ['送る・タグ・待つ・待つ', [SEND, TAG, WAIT, { ...WAIT, id: 'wait2' }], 'success', 1, 0],
+])('一括操作の共通アクションは、1つも実行できなかった人を成功に数えない（%s）', async (_label, plan, status, success, skipped) => {
+  const staff = { id: 'env-owner', name: '管理者', role: 'owner' as const, readOnly: false, tenantId: 'default' };
+  db.raw.exec("INSERT INTO common_actions(id,line_account_id,name,status) VALUES('ca','a','お礼','published')");
+  db.raw.prepare(`INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config,published_at)
+    VALUES('cav','ca',1,'published',?,?)`).run(JSON.stringify(plan), NOW);
+  db.raw.exec("UPDATE common_actions SET current_published_version_id='cav' WHERE id='ca'");
+  const created = await startFriendBulkRun(db.db, staff, {
+    selection: { kind: 'explicit', friendIds: ['f'] }, operation: { kind: 'run_common_action', commonActionId: 'ca' } as never,
+    idempotencyKey: crypto.randomUUID(), confirmIrreversible: true, now: NOW,
+  });
+  block();
+  for (const now of [NOW, LATER, '2026-12-23T11:00:00.000Z']) await processFriendBulkRun(db.db, created.run.id, { now });
+  expect(line.pushMessage).not.toHaveBeenCalled();
+  expect(db.raw.prepare('SELECT status,error_code FROM friend_bulk_run_items').get()).toEqual({ status, error_code: 'friend_not_following' });
+  expect(db.raw.prepare('SELECT success_count,skipped_count FROM friend_bulk_runs').get()).toEqual({ success_count: success, skipped_count: skipped });
+});
+
+test('外からの受信の処理は、失敗にせず送らなかった数を返す', async () => {
+  block();
+  db.raw.exec("INSERT INTO common_actions(id,line_account_id,name,status) VALUES('ca','a','お礼','published')");
+  db.raw.prepare(`INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config)
+    VALUES('cav','ca',1,'published',?)`).run(JSON.stringify(SEND_THEN_TAG));
+  const result = await executeIncomingWebhookActions(db.db, {
+    lineAccountId: 'a', webhookId: 'h', sourceEventId: 'in', payload: { id: 'f' },
+    identityMatching: { methods: [{ kind: 'harness_friend_id', path: '$.id' }], onNotFound: 'do_nothing' },
+    actions: [{ refKind: 'common_action', refId: 'ca', refVersionId: 'cav' }],
+  } as unknown as Parameters<typeof executeIncomingWebhookActions>[1]);
+  expect(result).toMatchObject({ matchStatus: 'matched', executed: 1, failed: 0, notSent: 1 });
+  expect(tagged()).toBe(true);
+  expect(line.pushMessage).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['friend_add', undefined, undefined, 0], ['message_received', undefined, undefined, 1], ['postback_received', undefined, undefined, 1],
+  ['friend_add', 'reply-token', undefined, 1], ['message_received', undefined, '2026-12-23T03:59:00.000Z', 0], ['message_received', undefined, '2026-12-23T04:01:00.000Z', 1],
+])('古い自動化も同じ守りで動く（%s・返信の鍵=%s・受信=%s）', async (eventType, replyToken, occurredAt, sent) => {
+  block();
+  db.raw.prepare(`INSERT INTO automations(id,line_account_id,name,event_type,conditions,actions,is_active) VALUES('old','a','古い案内',?,'{}',?,1)`)
+    .run(eventType, JSON.stringify(SEND_THEN_TAG));
+  await fireEvent(db.db, eventType, { friendId: 'f', replyToken, occurredAt }, 'token', 'a');
+  expect(line.pushMessage.mock.calls.length + line.replyMessage.mock.calls.length).toBe(sent);
+  expect(logs()).toBe(sent);
+  expect(tagged()).toBe(true);
+  const log = db.raw.prepare('SELECT status,actions_result FROM automation_logs').get() as { status: string; actions_result: string };
+  expect(log.status).toBe('success');
+  expect(log.actions_result.includes(NOT_SENT)).toBe(sent === 0);
+});

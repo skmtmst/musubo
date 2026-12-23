@@ -18,6 +18,7 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import type { SegmentCondition } from '@line-crm/shared';
 import { matchesCondition } from '../../services/segment-query.js';
 import { AutomationActionError } from './automation-action-error.js';
+import type { NotSentResult } from '../../services/blocked-friend-send-stop.js';
 import { addMinutes, expireNextDayWait, scheduleAutomationWait } from './automation-wait.js';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 import { isOperationCapabilityStopped, listLineAccountsWithTenantStatus } from '@line-crm/db';
@@ -56,6 +57,8 @@ export interface AutomationActionContext {
   friendId: string | null;
   sourceEventId: string;
   inputEvent: Record<string, unknown>;
+  /** お客さまからの受信が起点の時だけ、その受信の時刻。 */
+  customerReceivedAt?: string | null;
   action: ActionDefinition;
   stepExecutionId: string;
   idempotencyKey: string;
@@ -65,9 +68,15 @@ export interface AutomationActionContext {
   restaurantDeliveryScope?: RestaurantAutomationDeliveryScope;
 }
 
+export interface AutomationActionResult {
+  output?: unknown;
+  /** 失敗ではなく、送らないと決めた時の理由。後ろの処理は続ける。 */
+  notSent?: NotSentResult;
+}
+
 export type AutomationActionExecutor = (
   context: AutomationActionContext,
-) => Promise<{ output?: unknown } | void>;
+) => Promise<AutomationActionResult | void>;
 
 export interface AutomationEngineOptions {
   executors?: Record<string, AutomationActionExecutor>;
@@ -643,6 +652,7 @@ export async function processAutomationRun(
         friendId: run.friend_id,
         sourceEventId: run.source_event_id,
         inputEvent,
+        customerReceivedAt: inputEvent.type === 'message_received' ? run.created_at : null,
         action,
         restaurantDeliveryScope,
         stepExecutionId: step.id,
@@ -653,10 +663,13 @@ export async function processAutomationRun(
       });
       await db.prepare(
         `UPDATE automation_run_steps
-            SET status = 'success', output_json = ?, error_code = NULL, error_message = NULL,
+            SET status = ?, output_json = ?, error_code = ?, error_message = ?,
                 completed_at = ?, retry_at = NULL, lease_expires_at = NULL
           WHERE id = ? AND status = 'running'`,
-      ).bind(JSON.stringify(result?.output ?? null), now, step.id).run();
+      ).bind(
+        result?.notSent ? 'skipped' : 'success', JSON.stringify(result?.output ?? null),
+        result?.notSent?.code ?? null, result?.notSent?.message ?? null, now, step.id,
+      ).run();
       await db.prepare(`UPDATE automation_runs SET current_step = ? WHERE id = ?`)
         .bind(index + 1, run.id).run();
     } catch (error) {

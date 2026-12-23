@@ -53,6 +53,7 @@ import {
 } from './outgoing-webhook-delivery.js';
 import { LineClient } from '@line-crm/line-sdk';
 import type { Message } from '@line-crm/line-sdk';
+import { BLOCKED_FRIEND_NOT_SENT, isBlockedForSend, type NotSentResult } from './blocked-friend-send-stop.js';
 import { sendAdConversions } from './ad-conversion.js';
 import { dispatchAutomationEventWithLogging } from '../features/automations/automation-trigger-handlers/index.js';
 import { applyActionScoreEvent } from './action-score-handlers.js';
@@ -453,7 +454,7 @@ async function processAutomations(
       // 条件チェック（簡易版: 条件が空なら常にマッチ）
       if (!matchConditions(conditions, payload)) continue;
 
-      const results: Array<{ action: string; success: boolean; error?: string }> = [];
+      const results: Array<{ action: string; success: boolean; error?: string; notSent?: string }> = [];
 
       for (const [index, action] of actions.entries()) {
         // 緊急停止 : automation_actions が止まっている統括のアクション
@@ -463,7 +464,7 @@ async function processAutomations(
           db, automation.line_account_id ?? lineAccountId ?? null, 'automation_actions',
         )) break;
         try {
-          const blocked = await replayStep(execution, `event:legacy:${automation.id}:${index}`, async () => {
+          const outcome = await replayStep(execution, `event:legacy:${automation.id}:${index}`, async () => {
             if (payload.recoveryWithoutReply && ['send_message', 'send_webhook', 'switch_rich_menu', 'remove_rich_menu'].includes(action.type)) {
               payload.onRecoveryReview?.(action.type === 'send_message' ? 'reply_input_unavailable' : 'delivery_unknown');
               throw new Error('line_recovery_external_review');
@@ -472,11 +473,17 @@ async function processAutomations(
               ? await stableWebhookStepId(execution.sourceEventId, `legacy:${automation.id}:${index}`) : undefined;
             const actionDb = execution && 'mutationDb' in execution
               ? (execution as import('./workflow-execution.js').WorkflowExecution).mutationDb(`event:legacy:${automation.id}:${index}`) : db;
-            try { await executeAction(actionDb, action, payload, lineAccessToken, lineAccountId, idempotencyKey, automation.id, eventType); }
-            catch (error) { if(error instanceof CouponDeliveryBlockedError)return error.message; throw error; }
-            return null;
+            try {
+              // クーポンの停止は失敗、ブロック中は「送らなかった」。工程のやり直しでも同じ結果を返す。
+              return await executeAction(actionDb, action, payload, lineAccessToken, lineAccountId, idempotencyKey, automation.id, eventType) ?? null;
+            } catch (error) {
+              if (error instanceof CouponDeliveryBlockedError) return error.message;
+              throw error;
+            }
           });
-          results.push(blocked?{action:action.type,success:false,error:blocked}:{ action: action.type, success: true });
+          results.push(typeof outcome === 'string'
+            ? { action: action.type, success: false, error: outcome }
+            : { action: action.type, success: true, ...(outcome?.notSent ? { notSent: outcome.notSent.message } : {}) });
         } catch (err) {
           const errorMsg = err instanceof Error ? err.message : String(err);
           results.push({ action: action.type, success: false, error: errorMsg });
@@ -551,7 +558,7 @@ async function executeAction(
   idempotencyKey?: string,
   automationId?: string,
   eventType?: string,
-): Promise<void> {
+): Promise<{ notSent: NotSentResult } | void> {
   const friendId = payload.friendId;
   if (!friendId && action.type !== 'send_webhook') {
     throw new Error('friendId is required for this action');
@@ -629,6 +636,11 @@ async function executeAction(
         msg = { type: 'text', text: resolvedContent };
         logContent = resolvedContent;
       }
+
+      // 受信が起点の返事は、フォローの記録が古くても止めない。
+      const customerReceivedAt = payload.replyToken || eventType === 'message_received' || eventType === 'postback_received'
+        ? payload.occurredAt ?? jstNow() : null;
+      if (await isBlockedForSend(db, { friendId, customerReceivedAt })) return { notSent: BLOCKED_FRIEND_NOT_SENT };
 
       let deliveryType: 'reply' | 'push';
       if (payload.replyToken) {

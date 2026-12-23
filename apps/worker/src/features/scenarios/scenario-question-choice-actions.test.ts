@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTemplate, publishTemplate, createScenario, createScenarioStep, enrollFriendInScenario, getScenarioPublishedVersion, publishScenarioVersion } from '@line-crm/db'
 import { createTestD1, insertFriend, type SqliteD1 } from '../../test-utils/d1-sqlite.js'
-import { handleQuestionAnswer, resumeQuestionAnswer } from './scenario-question-answer.js'
+import { handleQuestionAnswer, registerLegacyQuestionAnswers, resumeQuestionAnswer } from './scenario-question-answer.js'
 import { parseQuestion, buildQuestionMessages, type ScenarioQuestion } from './scenario-question.js'
 import { prepareQuestionActions, questionRuntimeRow } from '../../services/question-choice-actions.js'
 const dispatch = vi.hoisted(() => vi.fn(async () => ({ accepted: 1, pending: 0, failed: 0, excluded: 0, duplicate: 0 })))
@@ -27,10 +27,11 @@ function actionsQuestion(): ScenarioQuestion {
     { actionType: 'tag', config: { op: 'add', tagIds: ['last'] }, onFailure: 'continue' },
   ] }] }
 }
-async function publish(question: ScenarioQuestion) {
+async function publish(question: ScenarioQuestion, beforePublish?: (scenarioId: string, stepId: string) => void) {
   const seeded = await seed()
   expect(await prepareQuestionActions(store.db, question, 'a')).toBeNull()
   store.raw.prepare('UPDATE scenario_steps SET question_json=? WHERE id=?').run(JSON.stringify(question), seeded.step.id)
+  beforePublish?.(seeded.scenario.id, seeded.step.id)
   await publishScenarioVersion(store.db, seeded.scenario.id, { staffId: null, idempotencyKey: 'question-action-v1' })
   await enrollFriendInScenario(store.db, 'f', seeded.scenario.id)
   const version = (await getScenarioPublishedVersion(store.db, seeded.scenario.id))!
@@ -62,6 +63,46 @@ describe('質問の複数の共通アクション', () => {
     expect(dispatch).toHaveBeenCalledTimes(1)
     expect(tags()).toEqual([{ tag_id: 'last' }])
     expect(JSON.stringify(buildQuestionMessages(q, { kind: 'version', stepId: hit.versionStepId }))).toContain('sq:2:')
+  })
+  it.each(['選択肢の処理', '回答した時の処理'])('回答した人への返事は、フォローの記録が古くても止めない（%s）', async (place) => {
+    const send = { actionType: 'send_message' as const, config: { content: '受付しました' }, onFailure: 'stop' as const }
+    const inChoice = place === '選択肢の処理'
+    const hit = await publish({ text: '選んでください', tapMode: 'single', choices: [inChoice
+      ? { label: 'はい', behavior: 'action', actions: [send] } : { label: 'はい', behavior: 'none' }] }, inChoice ? undefined : (scenarioId, stepId) => {
+      store.raw.prepare(`INSERT INTO scenario_actions(id,scenario_id,hook,step_id,choice_index,sort_order,action_type,config_json,created_at)
+        VALUES('act',?,'choice_selected',?,0,0,'send_message',?,'2026-12-09')`).run(scenarioId, stepId, JSON.stringify(send.config))
+    })
+    store.raw.exec("UPDATE friends SET is_following=0,last_unfollowed_at='2026-12-23T13:00:00.000+09:00' WHERE id='f'")
+    await handleQuestionAnswer(store.db, client as never, friend, { kind: 'version', stepId: hit.versionStepId, choiceIndex: 0, lineAccountId: 'a' }, 'reply')
+    expect(JSON.stringify([...client.pushMessage.mock.calls, ...client.replyMessage.mock.calls])).toContain('受付しました')
+  })
+  it.each([['押した後にブロック', 60_000, false], ['ブロックした後に押した', -60_000, true]] as const)('回答の処理をやり直す時は、押した時刻とブロックの時刻を比べる（%s）', async (_label, offset, sent) => {
+    const hit = await publish({ text: '選んでください', tapMode: 'single', choices: [{ label: 'はい', behavior: 'action', actions: [
+      { actionType: 'tag', config: { op: 'add', tagIds: ['first'] }, onFailure: 'stop' },
+      { actionType: 'send_message', config: { content: '受付しました' }, onFailure: 'stop' },
+    ] }] })
+    store.raw.exec("UPDATE tags SET line_account_id='other' WHERE id='first'")
+    await handleQuestionAnswer(store.db, client as never, friend, { kind: 'version', stepId: hit.versionStepId, choiceIndex: 0, lineAccountId: 'a' }, 'reply')
+    store.raw.exec("UPDATE tags SET line_account_id='a' WHERE id='first'")
+    const root = store.raw.prepare("SELECT scope_id,subject_id,created_at FROM workflow_steps WHERE process_kind='question_answer' AND step_key='__run'").get() as { scope_id: string; subject_id: string; created_at: number }
+    store.raw.prepare("UPDATE workflow_steps SET created_at=created_at-3600000 WHERE step_key='__run'").run()
+    store.raw.prepare("UPDATE friends SET is_following=0,last_unfollowed_at=? WHERE id='f'").run(new Date(root.created_at - 3_600_000 + offset).toISOString())
+    await resumeQuestionAnswer(store.db, { scopeId: root.scope_id, executionId: root.subject_id, actorId: 'owner', reason: '再開', lineClient: client as never })
+    expect(tags()).toEqual([{ tag_id: 'first' }])
+    expect(client.pushMessage).toHaveBeenCalledTimes(sent ? 1 : 0)
+  })
+  it.each([['押した後にブロック', '2026-12-01T10:00:00.000+09:00', 0], ['ブロックした後に押した', '2026-12-01T08:00:00.000+09:00', 1]] as const)('工程の記録が無い昔の回答も、押した時刻とブロックの時刻を比べる（%s）', async (_label, blockedAt, sent) => {
+    const hit = await publish({ text: '選んでください', tapMode: 'single', choices: [{ label: 'はい', behavior: 'action', actions: [
+      { actionType: 'send_message', config: { content: '受付しました' }, onFailure: 'stop' },
+    ] }] })
+    store.raw.prepare(`INSERT INTO messages_log(id,friend_id,direction,message_type,content,scenario_step_id,source,line_account_id,created_at,line_event_at)
+      VALUES('old','f','incoming','text',?,?,'postback','a','2026-12-01T09:00:05.000','2026-12-01T09:00:00.000+09:00')`).run(`sq:2:${hit.versionStepId}:0`, hit.step.id)
+    store.raw.prepare("UPDATE friends SET is_following=0,last_unfollowed_at=? WHERE id='f'").run(blockedAt)
+    await registerLegacyQuestionAnswers(store.db, hit.scenario.id, async () => true)
+    const root = store.raw.prepare("SELECT scope_id,subject_id FROM workflow_steps WHERE process_kind='question_answer' AND step_key='__run'").get() as { scope_id: string; subject_id: string }
+    await resumeQuestionAnswer(store.db, { scopeId: root.scope_id, executionId: root.subject_id, actorId: 'owner', reason: '確認した', lineClient: client as never,
+      confirmedChoiceIndex: 0, confirmedCompletedSteps: [] })
+    expect(client.pushMessage).toHaveBeenCalledTimes(sent)
   })
   it('停止を選んだ処理が失敗したら後を止め、再開で成功済みを繰り返さない', async () => {
     const hit = await publish(actionsQuestion())
