@@ -26,7 +26,7 @@ describe('予約メール原文の環境分離', () => {
     expect(staging).toMatch(/^RESTAURANT_INTAKE_DOMAIN = "rs\.musubo\.jp"$/m);
   });
 
-  it('設定がtrueでも本番は閉じ、検証だけAPIと画面のフラグが有効になる', () => {
+  it('本番も検証も、APIと画面の飲食店の旗がそろって有効になる', () => {
     const repoRoot = join(workerRoot, '../..');
     const production = readFileSync(join(workerRoot, 'wrangler.toml'), 'utf8');
     const staging = readFileSync(join(workerRoot, 'wrangler.staging.toml'), 'utf8');
@@ -35,8 +35,10 @@ describe('予約メール原文の環境分離', () => {
       DEPLOY_ENV: source.match(/^DEPLOY_ENV = "([^"]+)"$/m)?.[1],
       RESTAURANT_TEST_ENABLED: source.match(/^RESTAURANT_TEST_ENABLED = "([^"]+)"$/m)?.[1],
     });
-    expect(restaurantTestEnabled(configured(production))).toBe(false);
+    expect(restaurantTestEnabled(configured(production))).toBe(true);
     expect(restaurantTestEnabled(configured(staging))).toBe(true);
+    const productionWorkflow = readFileSync(join(repoRoot, '.github/workflows/deploy-cloudflare-admin.yml'), 'utf8');
+    expect(productionWorkflow).toMatch(/^\s*NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'$/m);
     expect(stagingWorkflow).toMatch(/^\s*NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'$/m);
   });
 

@@ -48,11 +48,13 @@ describe.each(paths)('%s は同じ本人・店・アカウントの守りを通�
  it('同じ統括の別アカウント・別統括の店を通さない',async()=>{
   for(const store of ['sibling','foreign'])expect((await request(path,{store})).status).toBe(404);
  });
- it('停止したアカウント・無効な機能・本番を通さない',async()=>{
+ it('停止したアカウント・無効な機能・環境不明を通さない。本番は通す',async()=>{
   db.raw.exec("UPDATE line_accounts SET is_active=0 WHERE id='a1'");expect((await request(path)).status).toBe(404);
   db.raw.exec("UPDATE line_accounts SET is_active=1 WHERE id='a1';INSERT INTO account_settings(id,line_account_id,key,value) VALUES('disabled','a1','feature.restaurant_test','false')");expect((await request(path)).status).toBe(404);
   db.raw.exec("DELETE FROM account_settings WHERE id='disabled'");
-  env={...env,DEPLOY_ENV:'production'};expect((await request(path)).status).toBe(404);
+  for(const DEPLOY_ENV of [undefined,'prod']){env={...env,DEPLOY_ENV};expect((await request(path)).status).toBe(404);}
+  env={...env,DEPLOY_ENV:'production',RESTAURANT_TEST_ENABLED:'false'};expect((await request(path)).status).toBe(404);
+  env={...env,DEPLOY_ENV:'production',RESTAURANT_TEST_ENABLED:'true'};expect((await request(path)).status).toBe(200);
  });
 });
 it.each([0,1])('空き照会のIP予算を使い切ったら別の照会口も429（向き%s）',async direction=>{
