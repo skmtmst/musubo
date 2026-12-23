@@ -28,7 +28,7 @@ import type { Dispatch,SetStateAction } from 'react';
 import { useEffect,useMemo,useState } from 'react';
 import { EditorRule,RouteUse,b244Requirements } from './editor-model';
 import styles from './editor.module.css';
-import { ALL_ROUTES_LABEL,ALL_ROUTES_OVERLAP_NOTE,conditionSummary,localInputValue } from './text';
+import { ALL_ROUTES_LABEL,ALL_ROUTES_OVERLAP_NOTE,ALL_ROUTES_SHORT_LABEL,conditionSummary,localInputValue } from './text';
 
 import { ReadOnlyText } from './editor-message';
 /** 名前の共通の頭（「秋フェア チラシ」「秋フェア 店頭ポスター」→「秋フェア」）。 */
@@ -227,7 +227,7 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
               checked={allRoutes}
               onChange={() => chooseAllRoutes(true)}
               icon={<Users size={16} />}
-              title="すべての友だち追加"
+              title={ALL_ROUTES_SHORT_LABEL}
               note="ふつうのQR・検索・どの流入リンクからでも"
               className={styles.kindCard}
             />
@@ -290,7 +290,7 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
           ) : null}
           {narrow ? <Button type="button" variant="text" onClick={() => setConditionsDialogOpen(true)}>対象をしぼる <OptionalBadge /></Button> : null}
           <span className={styles.spacer} aria-hidden="true" />
-          <span className={styles.countNote}>{allRoutes ? 'すべての友だち追加' : selectedCount > 0 ? `${selectedCount}つ選んでいます` : '選んでいません'}</span>
+          <span className={styles.countNote}>{allRoutes ? ALL_ROUTES_SHORT_LABEL : selectedCount > 0 ? `${selectedCount}つ選んでいます` : '選んでいません'}</span>
         </div>
         {routeError ? <p id="fa-routes-error" className={styles.fieldError} role="alert">{routeError}</p> : null}
         {!narrow ? (
