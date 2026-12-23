@@ -150,10 +150,10 @@ export default function AffiliateDrawer({
     if (isCurrent(id, gen)) setLoading(false)
   }, [isCurrent, period])
 
-  const loadPending = useCallback(async (id: string, gen: number) => {
+  const loadPending = useCallback(async (id: string, gen: number, fresh = false) => {
     setPendingError(false)
     try {
-      const all = await listAllConversionApprovals('pending')
+      const all = await listAllConversionApprovals('pending', 0, { fresh })
       if (!isCurrent(id, gen)) return
       setPending(all.items.filter((item) => item.affiliateId === id))
       setPendingTruncated(all.truncated)
@@ -234,17 +234,18 @@ export default function AffiliateDrawer({
   }, [accountId, isCurrent, period, saveErrors]);
 
 
-  const reloadAll = useCallback(() => {
+  /* 操作の後は fresh で読み、操作より先に始まった承認待ちの読み取りを使い回さない。 */
+  const reloadAll = useCallback((fresh = true) => {
     genRef.current += 1
     idRef.current = affiliate.id
     const gen = genRef.current
     void loadDetail(affiliate.id, gen)
-    void loadPending(affiliate.id, gen)
+    void loadPending(affiliate.id, gen, fresh)
     void loadJourneys(affiliate.id, gen)
     void loadSettlement(affiliate.id, gen)
   }, [affiliate.id, loadDetail, loadJourneys, loadPending, loadSettlement])
 
-  useEffect(() => { reloadAll() }, [reloadAll])
+  useEffect(() => { reloadAll(false) }, [reloadAll])
 
   const decide = useCallback(async (item: ConversionApprovalItem, status: 'approved' | 'rejected') => {
     if (decidingLock.current) return
@@ -370,7 +371,7 @@ export default function AffiliateDrawer({
       kind="error"
       title="この期間の集計を読み込めませんでした"
       description="選んだ期間にこの人の成果が1件も無いか、集計が読めませんでした。リンクと成果の記録は消えていません。"
-      onRetry={reloadAll}
+      onRetry={() => reloadAll()}
     />
   ) : (
     <>
