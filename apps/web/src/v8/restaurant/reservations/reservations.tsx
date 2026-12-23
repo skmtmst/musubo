@@ -38,7 +38,7 @@ import { QuietError, RestaurantShell, type RestaurantV8Context } from '@/v8/rest
 import { KIND_LABEL, dayTitle, scopeText } from '@/v8/restaurant/closures/public/format/index'
 import { ReservationCreateDialog, type ReservationCreatePreset } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
 import { CancelReservationDialog,EditReservationDialog,InboundTrialDialog,StopTableDialog,type ReservationPatch } from './dialogs'
-import { dayRange,dayTitle,hm,monthRange,sameDay,toYmd,weekRange,type LedgerView } from './format'
+import { dayRange,hm,monthRange,sameDay,toYmd,weekRange,type LedgerView } from './format'
 import ListView,{ PAGE_SIZE } from './list'
 import ReservationListDetailDrawer from './list-detail-drawer'
 import PhoneReservation from './phone'
@@ -583,7 +583,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         warning
         title="先の日付の予約を来店にしますか？"
         headerIcon={<CalendarClock size={20} />}
-        description={`${withHonorific(visitConfirm.row.customer_name)}の予約は${dayTitle(new Date(`${visitConfirm.row.attendanceWarning.reservationDate}T12:00:00+09:00`))} ${hm(visitConfirm.row.starts_at)}からです。今日（${dayTitle(new Date(`${visitConfirm.row.attendanceWarning.today}T12:00:00+09:00`))}）の来店ではありません。日付を確かめてから来店にしてください。`}
+        description={`${withHonorific(visitConfirm.row.customer_name)}の予約は${dayTitle(visitConfirm.row.attendanceWarning.reservationDate)} ${hm(visitConfirm.row.starts_at)}からです。今日（${dayTitle(visitConfirm.row.attendanceWarning.today)}）の来店ではありません。日付を確かめてから来店にしてください。`}
         confirmLabel="来店にする"
         confirmIcon={<Check size={16} />}
         onConfirm={() => settleVisitConfirm(true)}
