@@ -19,6 +19,8 @@ const ACTION_TARGETS: Partial<Record<DeliveryAction, { to: DeliveryOrderStatus; 
 };
 const CANCEL_REASON_CODES = new Set(['out_of_stock', 'store_busy', 'equipment_trouble', 'customer_request', 'other']);
 
+interface ConfirmBody { expectedVersion?: unknown; expectedPendingId?: unknown; outcome?: unknown; reason_code?: unknown }
+
 /**
  * 送信結果を確認できない注文を、人が相手の画面で確かめた結果で動かす（外へは送らない）。
  * 出前館・ロケットナウ・Uber Eats で同じ。
@@ -30,9 +32,12 @@ const CANCEL_REASON_CODES = new Set(['out_of_stock', 'store_busy', 'equipment_tr
 export async function confirmOrderResult(c: Context<Env>) {
   const store = await deliveryStore(c);
   if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
-  const body = await c.req.json<{ expectedVersion?: unknown; outcome?: unknown; reason_code?: unknown }>()
-    .catch(() => ({} as { expectedVersion?: unknown; outcome?: unknown; reason_code?: unknown }));
+  const body = await c.req.json<ConfirmBody>().catch(() => ({} as ConfirmBody));
   if (!Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 1) return fail(c, 400, '注文の版を確認してください');
+  // 画面が見ていた送信の印（一覧・詳細の pendingResult.id）。別の印に記録が付かないよう必ず受け取る。
+  if (typeof body.expectedPendingId !== 'string' || body.expectedPendingId.length === 0) {
+    return fail(c, 400, '確かめる送信を選び直してください。画面を開き直してください', { code: 'PENDING_ID_REQUIRED' });
+  }
   if (body.outcome !== 'applied' && body.outcome !== 'not_applied') {
     return fail(c, 400, '相手の画面で確かめた結果を選んでください', { code: 'OUTCOME_REQUIRED' });
   }
@@ -64,11 +69,15 @@ async function record(
   store: { id: string },
   order: DeliveryOrderRow,
   target: { id: string; kind: string },
-  body: { outcome?: unknown; reason_code?: unknown },
+  body: ConfirmBody,
   now: number,
 ) {
   const pending = await pendingOrderDispatch(db, store.id, order.id);
   if (!pending) return fail(c, 409, 'この注文に、確かめる送信はありません。画面を開き直してください', { code: 'NOTHING_TO_CONFIRM' });
+  // 画面を開いた後に別の送信が始まっていたら、人が確かめたのはその送信ではない。何も書かずに返す。
+  if (pending.id !== body.expectedPendingId) {
+    return fail(c, 409, '確かめる送信が変わりました。画面を開き直してください', { code: 'STALE_PENDING' });
+  }
   if (order.service !== 'ubereats' && pendingIsInProgress(pending, now)) {
     return dispatchFailure(c, { ok: false, error: safeDeliveryError('delivery_order_in_progress'), nextAttemptAt: null });
   }

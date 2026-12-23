@@ -114,17 +114,27 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       expect(first.status).toBe(409);
       const body = await first.json() as Record<string, unknown>;
       expect(body).toMatchObject({ success: false, code: 'delivery_result_unknown', outcome: 'unknown', retryable: false });
+      // 今回の送信で分からなくなった（前からの印ではない）。確かめる印の id も返す。
+      const firstMark = dispatchRows()[0];
+      expect(body.data).toEqual({
+        outcome: 'unknown', alreadyPending: false,
+        pendingResult: { id: firstMark?.id, action: 'accept', state: 'unknown', since: NOW.toISOString() },
+      });
       expect(String(body.error)).toContain('出前館');
       expect(JSON.stringify(body)).not.toContain(PROVIDER_FREE_TEXT);
       expect(dispatchRows()).toHaveLength(1);
       expect(dispatchRows()[0]).toMatchObject({ status: 'pending', error_code: 'delivery_result_unknown', action: 'accept' });
       expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
-      // 30秒より後に押し直しても、外へは出ない。
+      // 送信中の線（60秒）より後に押し直しても、外へは出ない。
       vi.setSystemTime(new Date(NOW.getTime() + 60_000));
       external(ok);
       const again = await accept();
       expect(again.status).toBe(409);
-      expect(await again.json()).toMatchObject({ code: 'delivery_result_unknown', outcome: 'unknown' });
+      // 前から残っている印で止まった（この要求では外へ送っていない）と分かる。
+      expect(await again.json()).toMatchObject({
+        code: 'delivery_result_unknown', outcome: 'unknown',
+        data: { outcome: 'unknown', alreadyPending: true, pendingResult: { id: firstMark?.id, state: 'unknown' } },
+      });
       expect(deliveryCalls).toHaveLength(1);
       expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
     });
@@ -232,7 +242,10 @@ describe('結果が分からない送信は普通の操作で送り直さない�
     const early = await first;
     const statuses = [early.status, late.status].sort();
     expect(statuses).toEqual([200, 409]);
-    expect(await late.json()).toMatchObject({ code: 'delivery_order_in_progress', outcome: 'in_progress' });
+    expect(await late.json()).toMatchObject({
+      code: 'delivery_order_in_progress', outcome: 'in_progress',
+      data: { outcome: 'in_progress', alreadyPending: true, pendingResult: { action: 'accept', state: 'in_progress' } },
+    });
     expect(deliveryCalls).toHaveLength(1);
     expect(orderRow()).toMatchObject({ status: 'cooking', version: 2 });
   });
@@ -258,7 +271,11 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       const response = await accept();
       expect(fired).toBe(true);
       expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: 'delivery_order_in_progress', outcome: 'in_progress' });
+      // 先読みでは印が無かったが、印を書く文で負けた。この要求は外へ送っていないので alreadyPending。
+      expect(await response.json()).toMatchObject({
+        code: 'delivery_order_in_progress', outcome: 'in_progress',
+        data: { outcome: 'in_progress', alreadyPending: true, pendingResult: { id: 'other-1', state: 'in_progress' } },
+      });
       expect(deliveryCalls).toHaveLength(0);
       expect(dispatchRows()).toHaveLength(1);
       expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
@@ -341,8 +358,13 @@ describe('結果が分からない送信は普通の操作で送り直さない�
 
   describe('相手の画面で確かめた後に進める', () => {
     const CONFIRM_RESULT = 'delivery-order-confirm-result';
+    /** 画面が見ている送信の印（いちばん新しい確かめ待ち）。一覧・詳細の pendingResult.id と同じ。 */
+    const pendingId = (): string | null => (testDb.raw.prepare(`SELECT id FROM rt_delivery_dispatches
+        WHERE target_id = 'order-1' AND status = 'pending' ORDER BY updated_at DESC, id DESC LIMIT 1`).get() as { id: string } | undefined)?.id ?? null;
     const confirm = (body: Record<string, unknown>) =>
-      call('/api/restaurant-test/delivery/orders/order-1/confirm-result', { body, confirm: CONFIRM_RESULT });
+      call('/api/restaurant-test/delivery/orders/order-1/confirm-result', {
+        body: 'expectedPendingId' in body ? body : { ...body, expectedPendingId: pendingId() ?? 'none' }, confirm: CONFIRM_RESULT,
+      });
 
     async function unknownAccept(): Promise<void> {
       seedOrder({ status: 'new', version: 1 });
@@ -366,13 +388,16 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       await unknownAccept();
       const response = await confirm({ expectedVersion: 1, outcome: 'not_applied' });
       expect(response.status).toBe(200);
-      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+      // 状態はそのまま、版だけ1つ進む（Uber と同じく、押し直しは新しい版で受ける）。
+      expect(await response.json()).toMatchObject({ orderChanged: false, order: { status: 'new', version: 2 } });
+      expect(orderRow()).toMatchObject({ status: 'new', version: 2 });
       expect(dispatchRows()[0]).toMatchObject({ status: 'failed', error_code: 'delivery_confirmed_not_applied' });
-      expect((await accept()).status).toBe(200);
+      expect((await accept({ expectedVersion: 1 })).status).toBe(409);
+      expect((await accept({ expectedVersion: 2 })).status).toBe(200);
       expect(deliveryCalls).toHaveLength(2);
     });
 
-    it('送っている途中（30秒以内）は確かめの記録を受け付けない', async () => {
+    it('送っている途中（60秒未満）は確かめの記録を受け付けない', async () => {
       seedOrder({ status: 'new', version: 1 });
       // ほかの端末が10秒前に送り始め、まだ結果を待っている状態。
       testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
@@ -401,7 +426,7 @@ describe('結果が分からない送信は普通の操作で送り直さない�
     it('取り消せない操作の確認なしでは記録しない', async () => {
       await unknownAccept();
       const response = await call('/api/restaurant-test/delivery/orders/order-1/confirm-result', {
-        body: { expectedVersion: 1, outcome: 'applied' },
+        body: { expectedVersion: 1, expectedPendingId: pendingId(), outcome: 'applied' },
       });
       expect(response.status).toBe(428);
       expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
@@ -520,7 +545,7 @@ describe('結果が分からない送信は普通の操作で送り直さない�
     it('オーナーに加えて管理者も記録でき、結果・操作・誰が・いつを監査に残す（お客さまの情報は入れない）', async () => {
       await unknownAccept();
       const response = await call('/api/restaurant-test/delivery/orders/order-1/confirm-result', {
-        body: { expectedVersion: 1, outcome: 'not_applied' }, role: 'admin', confirm: CONFIRM_RESULT,
+        body: { expectedVersion: 1, expectedPendingId: pendingId(), outcome: 'not_applied' }, role: 'admin', confirm: CONFIRM_RESULT,
       });
       expect(response.status).toBe(200);
       await vi.waitFor(() => expect(auditRows()).toHaveLength(1));
@@ -531,10 +556,37 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       expect(String(audit?.after_json)).not.toContain('DM-order-1');
     });
 
+    it('画面が見ていた送信の印を送らない記録は受け付けない', async () => {
+      await unknownAccept();
+      const before = snapshot();
+      const response = await confirm({ expectedVersion: 1, outcome: 'applied', expectedPendingId: undefined });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'PENDING_ID_REQUIRED' });
+      expect(snapshot()).toBe(before);
+    });
+
+    it('画面を開いた後に別の送信の印へ変わっていたら、1行も書かずに STALE_PENDING を返す', async () => {
+      await unknownAccept();
+      const seen = pendingId();
+      // 画面を開いた後に、ほかの端末の送信で新しい印ができた（前の印は閉じた）。
+      testDb.raw.prepare(`UPDATE rt_delivery_dispatches SET status = 'failed' WHERE id = ?`).run(seen);
+      testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+        (id, account_id, store_id, service, action, target_kind, target_id, status, error_code, attempts,
+         requested_at, created_at, updated_at)
+        VALUES ('newer-1', 'account-2', 'store-shibuya', 'demaecan', 'accept', 'order', 'order-1', 'pending',
+         'delivery_result_unknown', 1, ?, ?, ?)`).run(NOW_SEC - 120, NOW_SEC - 120, NOW_SEC - 120);
+      const before = snapshot();
+      const response = await confirm({ expectedVersion: 1, outcome: 'applied', expectedPendingId: seen });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'STALE_PENDING' });
+      expect(snapshot()).toBe(before);
+      expect(orderRow()).toMatchObject({ status: 'new', version: 1 });
+    });
+
     it('担当者（staff）は確かめの記録をできない', async () => {
       await unknownAccept();
       const response = await call('/api/restaurant-test/delivery/orders/order-1/confirm-result', {
-        body: { expectedVersion: 1, outcome: 'applied' }, role: 'staff', confirm: CONFIRM_RESULT,
+        body: { expectedVersion: 1, expectedPendingId: pendingId(), outcome: 'applied' }, role: 'staff', confirm: CONFIRM_RESULT,
       });
       expect(response.status).toBe(403);
       expect(orderRow()).toMatchObject({ status: 'new', version: 1 });

@@ -14,6 +14,7 @@ import type { DeliveryAction, DeliveryOrderStatus } from '../services/restaurant
 import { CANCEL_CONFIRM_TOKEN, CONFIRM_RESULT_TOKEN, ORDER_STATUS_LABELS, isoOrNull, deliveryStore, sendWithLedger, dispatchFailure } from './restaurant-delivery-common.js';
 import { sendOrderActionOnce, usesOrderSendOnce } from './restaurant-delivery-order-send.js';
 import { confirmOrderResult } from './restaurant-delivery-order-confirm.js';
+import { pendingResultsFor } from '../services/restaurant-delivery-unconfirmed.js';
 
 export function registerDeliveryOrderActions(restaurantDelivery: Hono<Env>): void {
   // ---------- D-2/D-3 注文の操作（受注→調理中→準備完了→受け渡し済み／拒否／キャンセル） ----------
@@ -72,6 +73,13 @@ export function registerDeliveryOrderActions(restaurantDelivery: Hono<Env>): voi
     const sendOnce = usesOrderSendOnce(order.service);
     const localUberProgress = order.service === 'ubereats'
       && (input.action === 'ready' || input.action === 'handed_over');
+    const uberSend = order.service === 'ubereats' && !localUberProgress;
+    // Uber は送る前に、確かめ待ちの印が前から残っているかを読んでおく（止まった理由を画面に返すため）。
+    // 出前館・ロケットナウは、送り方そのものが前からの印で止まったかを返す。
+    const pendingBefore = uberSend
+      ? (await pendingResultsFor(dbFor(c.env, store.id), store.id, [order.id], now).catch(() => null))?.get(order.id) ?? null
+      : null;
+    let alreadyPending = pendingBefore !== null;
     const result = localUberProgress ? await advanceUberOrderLocally({
       db: dbFor(c.env, store.id),
       env: c.env,
@@ -100,6 +108,7 @@ export function registerDeliveryOrderActions(restaurantDelivery: Hono<Env>): voi
         body: input.cancel ? { reason_code: input.cancel.reasonCode } : undefined,
         now,
       });
+      if (!sent.ok) alreadyPending = sent.alreadyPending === true;
       return sent.ok ? sent : sent.result;
     })() : await sendWithLedger(c, store, {
       service: order.service,
@@ -116,6 +125,11 @@ export function registerDeliveryOrderActions(restaurantDelivery: Hono<Env>): voi
       if (body.expectedVersion !== undefined && result.error.code === 'delivery_order_conflict') {
         const latest = await orderFor(c, store, order.id);
         return fail(c, 409, '注文が変わりました。画面を開き直してください', { code: 'STALE_ORDER', order: latest ? { id: latest.id, status: latest.status, version: latest.version } : null });
+      }
+      if ((sendOnce || uberSend) && (result.error.code === 'delivery_result_unknown' || result.error.code === 'delivery_order_in_progress')) {
+        // 確かめる印（確かめた結果の記録で expectedPendingId に使う）。今の状態を読み直して返す。
+        const current = await pendingResultsFor(dbFor(c.env, store.id), store.id, [order.id], nowSec()).catch(() => null);
+        return dispatchFailure(c, result, { alreadyPending, pendingResult: current?.get(order.id) ?? null });
       }
       return dispatchFailure(c, result);
     }

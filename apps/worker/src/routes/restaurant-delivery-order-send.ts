@@ -32,7 +32,13 @@ export type OrderSendFailureKind = 'failed' | 'unknown' | 'in_progress' | 'confl
 
 export type OrderSendResult =
   | { ok: true }
-  | { ok: false; kind: OrderSendFailureKind; result: Extract<DeliveryDispatchResult, { ok: false }> };
+  | {
+      ok: false;
+      kind: OrderSendFailureKind;
+      result: Extract<DeliveryDispatchResult, { ok: false }>;
+      /** 前から残っている送信の印で止まり、この要求では外へ送っていない。 */
+      alreadyPending?: true;
+    };
 
 export interface OrderSendInput {
   order: DeliveryOrderRow;
@@ -86,9 +92,9 @@ export function pendingIsInProgress(row: PendingRow, now: number): boolean {
 }
 
 function blockedBy(row: PendingRow, service: DeliveryService, now: number): OrderSendResult {
-  return pendingIsInProgress(row, now)
-    ? failure('in_progress', safeDeliveryError('delivery_order_in_progress'))
-    : failure('unknown', resultUnknownError(service));
+  const inProgress = pendingIsInProgress(row, now);
+  const error = inProgress ? safeDeliveryError('delivery_order_in_progress') : resultUnknownError(service);
+  return { ok: false, kind: inProgress ? 'in_progress' : 'unknown', result: { ok: false, error, nextAttemptAt: null }, alreadyPending: true };
 }
 
 /** 注文の状態を進める文。注文の版・元の状態と、送信の印（id・版・pending）がそろう時だけ書く。 */

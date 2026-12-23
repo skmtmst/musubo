@@ -12,6 +12,7 @@ import type { StoreContext } from './restaurant-google.js';
 import { DELIVERY_SERVICES, dispatchToDeliveryService, deliveryTargetFingerprint } from '../services/restaurant-delivery.js';
 import type { DeliveryAction, DeliveryDispatchResult, DeliveryOrderStatus } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
+import type { PendingResult } from '../services/restaurant-delivery-unconfirmed.js';
 
 /** 署名で守る外部受信の入口。管理画面の認証・統括ゲートは通さない。 */
 export const WEBHOOK_PREFIX = '/api/restaurant-test/delivery/webhooks/';
@@ -355,14 +356,24 @@ export async function sendWithLedger(
 }
 
 /** 送信に失敗した時の返し方。画面には分類済みの短い文だけを出す。 */
-export function dispatchFailure(c: Context<Env>, result: Extract<DeliveryDispatchResult, { ok: false }>) {
+/**
+ * 送信の失敗を返す。画面の API 層は data だけを残すので、分類（outcome）は data にも入れる。
+ * 注文の操作では、止まった理由（前からの印か・今回の送信か）と、確かめる印も data に足す。
+ */
+export function dispatchFailure(
+  c: Context<Env>,
+  result: Extract<DeliveryDispatchResult, { ok: false }>,
+  detail?: { alreadyPending: boolean; pendingResult: PendingResult | null },
+) {
   const status = result.error.code === 'delivery_action_unsupported' ? 422
     : ['delivery_result_unknown', 'delivery_order_conflict', 'delivery_order_in_progress', 'delivery_operation_failed'].includes(result.error.code) ? 409
       : result.error.retryable ? 503 : 502;
+  const outcome = deliveryOutcome(result.error.code);
   return fail(c, status, result.error.message, {
     code: result.error.code,
     retryable: result.error.retryable,
-    outcome: deliveryOutcome(result.error.code),
+    outcome,
+    data: { outcome, ...detail },
   });
 }
 
