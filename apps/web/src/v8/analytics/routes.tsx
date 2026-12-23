@@ -110,18 +110,19 @@ export function RoutesFrame({ accountId, children, failure, exportCsv, exportDis
   useRegisterExport(onExport, disabled, exportReason, unavailable)
 
   if (!state.data || !overview) {
-    if (failure && !state.loading) return <div className={styles.body} data-gap="tab">
+    /* 読み込み中も先頭の子を null で埋め、数の帯が出る段と2番目の要素位置をそろえて道具欄の再生成を防ぐ。 */
+    if (failure && !state.loading) return <>{null}<div className={styles.body} data-gap="tab">
     <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
     {failure(state.retry)}
-  </div>
+  </div></>
 
 
-    return <div className={styles.body} data-gap="tab">
+    return <>{null}<div className={styles.body} data-gap="tab">
       <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
       {/* 成果地点のレポートは経路の集計とは別の口。経路が読めなくても下は出す。 */}
       {children ? children(null) : null}
-    </div>
+    </div></>
   }
   const clicks = metricSum(overview.routes.map((item) => item.clicks))
   const friends = metricSum(overview.routes.map((item) => item.friendAdds))

@@ -134,6 +134,9 @@ const withAccount = (path: string, accountId: string) =>
 const withOptionalAccount = (path: string, accountId: string | null) =>
   accountId ? withAccount(path, accountId) : path
 
+/** 店のランチ／ディナーの境目。dinnerFromMinute が null なら保存なし（既定を使い、通し営業は分けない）。 */
+export type RestaurantServicePeriodBoundaryState = { storeId: string; dinnerFromMinute: number | null; defaultDinnerFromMinute: number; revision: number }
+
 export const restaurantTestApi = {
   storeGroups: (accountId: string) => fetchApi<{ success: true; data: RestaurantStoreGroup[] }>(withAccount('/api/restaurant-test/store-groups', accountId)),
   updateStoreGroupMember: (accountId: string, groupId: string, storeId: string, body: { referralEnabled: boolean; maxDistance: number; expectedVersion?: number }) => fetchApi<{ success: true; data: { updated: true } }>(withAccount(`/api/restaurant-test/store-groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(storeId)}`, accountId), { method: 'PATCH', body: JSON.stringify(body) }),
@@ -156,6 +159,8 @@ export const restaurantTestApi = {
   linkMembershipLogin: (accountId: string, id: string, staffId: string | null) => fetchApi<{ success: true; data: { id: string; staffId: string | null } }>(withAccount(`/api/restaurant-test/memberships/${encodeURIComponent(id)}/login`, accountId), { method: 'PUT', body: JSON.stringify({ staffId }) }),
   openingHours: (accountId: string, storeId: string, date?: string) => fetchApi<{ success: true; data: RestaurantOpeningHours }>(withAccount(`/api/restaurant-test/opening-hours?storeId=${encodeURIComponent(storeId)}${date ? `&date=${encodeURIComponent(date)}` : ''}`, accountId)),
   saveOpeningHours: (accountId: string, body: { storeId: string; hours: NonNullable<RestaurantOpeningHours['hours']>; expectedVersion: number; lateArrivalPolicy?: import('@line-crm/shared').RestaurantLateArrivalPolicy | null }) => fetchApi<{ success: true; data: { version: number } }>(withAccount('/api/restaurant-test/opening-hours', accountId), { method: 'PUT', body: JSON.stringify(body) }),
+  servicePeriodBoundary: (accountId: string, storeId: string) => fetchApi<{ success: true; data: RestaurantServicePeriodBoundaryState }>(withAccount(`/api/restaurant-test/service-period-boundary?storeId=${encodeURIComponent(storeId)}`, accountId)),
+  saveServicePeriodBoundary: (accountId: string, body: { storeId: string; dinnerFromMinute: number | null; expectedRevision: number }) => fetchApi<{ success: true; data: RestaurantServicePeriodBoundaryState }>(withAccount('/api/restaurant-test/service-period-boundary', accountId), { method: 'PUT', body: JSON.stringify(body) }),
   inventoryDay: (accountId: string, storeId: string, date: string) => fetchApi<{ success: true; data: RestaurantInventory[]; closures: RestaurantClosure[]; allocation: RestaurantInventoryAllocationState }>(withAccount(`/api/restaurant-test/inventory/day?storeId=${encodeURIComponent(storeId)}&date=${encodeURIComponent(date)}`, accountId)),
   generateInventory: (accountId: string, body: RestaurantAllocation & { storeId: string; date: string; expectedHoursVersion: number }) => fetchApi<{ success: true; data: { generated: number; slotCount?: number } }>(withAccount('/api/restaurant-test/inventory/generate', accountId), { method: 'POST', body: JSON.stringify(body) }),
   saveInventoryAllocation: (accountId: string, body: RestaurantAllocation & { storeId: string; slots: Array<{ id: string; expectedVersion: number }> }) => fetchApi<{ success: true; data: { updated: number } }>(withAccount('/api/restaurant-test/inventory/allocation', accountId), { method: 'PUT', body: JSON.stringify(body) }),

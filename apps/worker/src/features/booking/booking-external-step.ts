@@ -19,7 +19,7 @@ export interface BookingExternalStep<S, T> {
   authorize(snapshot: Readonly<S>): Promise<boolean>;
   execute(signal: AbortSignal, snapshot: Readonly<S>, identity: Readonly<CallIdentity>): Promise<Outcome<T>>;
   /** 外部の参照IDと業務結果を成功checkpointと同じ取引で保存する。 */
-  statements?(next: Readonly<CallState>, value: T | undefined): D1PreparedStatement[];
+  statements?(next: Readonly<CallState>, value: T | undefined): D1PreparedStatement[] | Promise<D1PreparedStatement[]>;
 }
 
 /** 既存workflow_stepsを使う予約系の記録→単発実行→結果。startedはleaseで取り直さない。 */
@@ -86,7 +86,7 @@ export async function runBookingExternalStep<S, T>(db: D1Database, options: Book
           await db.batch([
             db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM workflow_steps WHERE ${where})
               THEN 'true' ELSE 'booking_external_cas_conflict' END) AS booking_external_fence`).bind(...args),
-            ...(options.statements?.(next, value) ?? []),
+            ...await (options.statements?.(next, value) ?? []),
             db.prepare(`UPDATE workflow_steps SET status=?,result_json=?,attempt_count=?,next_attempt_at=?,
               error_code=?,first_attempt_at=COALESCE(first_attempt_at,?),updated_at=?
               WHERE ${where}`).bind(status, nextJson, next.attempts, next.phase === 'ready' ? next.nextAt : null,
@@ -111,7 +111,7 @@ export async function runBookingExternalStep<S, T>(db: D1Database, options: Book
 /** 不明の操作は読取りの証拠だけで回収する。ここから元の書込みは呼ばない。 */
 export async function reconcileBookingExternalStep<S, T>(db: D1Database, ref: WorkflowStepRef,
   verify: (snapshot: Readonly<S>) => Promise<{ verified: true; value: T } | { verified: false }>,
-  statements: (value: T) => D1PreparedStatement[] = () => [],
+  statements: (value: T) => D1PreparedStatement[] | Promise<D1PreparedStatement[]> = () => [],
 ): Promise<T | null> {
   const { getWorkflowStep } = await import('@line-crm/db');
   const row = await getWorkflowStep(db, ref);
@@ -131,7 +131,7 @@ export async function reconcileBookingExternalStep<S, T>(db: D1Database, ref: Wo
   await db.batch([
     db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM workflow_steps WHERE ${where})
       THEN 'true' ELSE 'booking_external_reconcile_conflict' END)`).bind(...args),
-    ...statements(evidence.value),
+    ...await statements(evidence.value),
     db.prepare(`UPDATE workflow_steps SET status='succeeded',result_json=?,error_code=NULL,updated_at=?
       WHERE ${where}`).bind(workflowJson({ callState: next, value: evidence.value }), Date.now(), ...args),
   ]);

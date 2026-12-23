@@ -1,3 +1,4 @@
+import { restaurantPaymentReservationConflict } from '../features/restaurant-payment/index.js';
 import { completeReservationDuration } from '../services/restaurant-reservation-duration.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
@@ -190,6 +191,7 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
       )]);
     saved = { id, tableId };
     c.set('restaurantInventoryInsert',{storeId,reservationId:id});
+    c.set('restaurantMutationStore',storeId);
   } finally {
     await releaseLock(dbFor(c.env, storeId), lockKey, lockOwner);
   }
@@ -439,6 +441,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     return c.json({ success: true, data: { id: current.id, version: current.customer_version, ...await reservationDiningDetails(dbFor(c.env, current.store_id), current.id) } });
   }
 
+  if(await restaurantPaymentReservationConflict(dbFor(c.env,current.store_id),current,next))return c.json({success:false,code:'restaurant_payment_operation_required',error:'この予約の状態や、終了した予約の卓・人数などは戻せません。新しい予約を作り直してください。'},409);
   const changesSlot=next.table_id!==current.table_id||next.guest_count!==current.guest_count||next.starts_at!==current.starts_at||next.ends_at!==current.ends_at||(!reservationSlotActive(current.status)&&reservationSlotActive(next.status));
   if(changesSlot && next.table_id && reservationSlotActive(next.status)) {
     const availability=await seatTableAvailability(dbFor(c.env,current.store_id),current.store_id,next.starts_at,next.ends_at,next.guest_count,current.id);
@@ -490,6 +493,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
       logger.error("restaurant_booking.promote_seat_waitlist_failed");
     }
   }
+  c.set('restaurantMutationStore',current.store_id);
   return c.json({ success: true, data: { id: current.id, version: current.customer_version+1, ...await reservationDiningDetails(db,current.id) } });
 };
 

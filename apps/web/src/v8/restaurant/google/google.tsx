@@ -250,8 +250,8 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
       description={draftOpen ? HELP_BASE : TAB_HELP[tab]}
     >
       <div className={styles.noticeStack} data-google-notices>
-        {tab !== 'hours' && !accountLoading && !loading && !error && Boolean(data) && known && !(tab === 'profile' ? canManage : canEdit)
-          ? <ReadOnlyNotice need={tab === 'profile' ? 'manager' : 'feature'} /> : null}
+        {tab !== 'hours' && !accountLoading && !loading && !error && Boolean(data) && known && !canEdit
+          ? <ReadOnlyNotice need="feature" /> : null}
         <BoundaryBanner note={boardId === 'j0Wcg' ? REVIEWS_BANNER_NOTE : undefined} noteAlways={boardId === 'j0Wcg'} />
       </div>
       {googleTabs}

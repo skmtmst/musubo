@@ -1,3 +1,4 @@
+import { unusedRestaurantEventReceipts } from './restaurant-event-selection.js';
 export type { RestaurantEvent } from './restaurant-event-types.js';
 import type { RestaurantEvent } from './restaurant-event-types.js';
 import { syncRestaurantReminderTargets } from './restaurant-reminder-targets.js';
@@ -44,21 +45,26 @@ export async function deliverRestaurantEvent(db:D1Database,event:RestaurantEvent
   return false;
  }
 }
-export async function processRestaurantEvents(env:Env['Bindings'],storeId?:string) {
+export async function processRestaurantEvents(env:Env['Bindings'],storeId?:string,skipUnused=false,confirmationReservationId?:string) {
  if(!restaurantTestEnabled(env))return;
  const db=dbFor(env);
- const rows=await db.prepare(`SELECT e.*,r.consumer_key FROM rt_reservation_events e JOIN rt_reservation_event_receipts r ON r.event_id=e.id
+ const selection=db.prepare(`SELECT e.*,r.consumer_key FROM rt_reservation_events e JOIN rt_reservation_event_receipts r ON r.event_id=e.id
  WHERE r.status<>'succeeded' AND r.attempt_count<50
  AND (r.lease_until IS NULL OR julianday(r.lease_until)<=julianday('now'))
  AND NOT EXISTS (SELECT 1 FROM workflow_steps w WHERE w.scope_id=e.store_id
    AND w.process_kind='restaurant_event' AND w.subject_id=e.id||':'||r.consumer_key
    AND w.step_key='__run' AND w.status='exhausted')
- AND (? IS NULL OR e.store_id=?) AND (r.next_attempt_at IS NULL OR julianday(r.next_attempt_at)<=julianday('now')) ORDER BY julianday(COALESCE(r.next_attempt_at,e.occurred_at)),e.reservation_version,e.id,r.consumer_key LIMIT 100`).bind(storeId??null,storeId??null).all<RestaurantEvent&{consumer_key:string}>();
+ AND (? IS NULL OR e.store_id=?)
+ AND (? IS NULL OR (e.reservation_id=? AND e.event_type='restaurant.reservation.created' AND r.consumer_key IN ('followup','event_bus')))
+ AND (r.next_attempt_at IS NULL OR julianday(r.next_attempt_at)<=julianday('now')) ORDER BY julianday(COALESCE(r.next_attempt_at,e.occurred_at)),e.reservation_version,e.id,r.consumer_key LIMIT 100`).bind(storeId??null,storeId??null,confirmationReservationId??null,confirmationReservationId??null);
+ const rows=skipUnused&&storeId
+   ? (await db.batch<RestaurantEvent&{consumer_key:string}>([unusedRestaurantEventReceipts(db,storeId),selection]))[1]
+   : await selection.all<RestaurantEvent&{consumer_key:string}>();
  for(const event of rows.results)await deliverRestaurantEvent(db,event,event.consumer_key,async(owned,e,execution)=>{
   if(event.consumer_key==='followup') { await scheduleRestaurantFollowup(owned,e); return; }
   if(event.consumer_key==='followup_targets') { await syncRestaurantReminderTargets(owned,e); return; }
   if(event.consumer_key==='visit_stamp_queue') {
-   await processVisitStampQueue(env);
+   await processVisitStampQueue(env,skipUnused?{visitId:e.reservation_id??''}:undefined);
    if(await db.prepare("SELECT 1 FROM visit_stamp_visit_queue WHERE kind='restaurant' AND visit_id=?").bind(e.reservation_id).first())throw new Error('stamp_queue_pending');
    return;
   }

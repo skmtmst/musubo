@@ -74,7 +74,7 @@ export function ChangeConfirmScreen({ accountId, ids, go }: { accountId: string;
   const [store, setStore] = useState<{ id: string; name: string; timeZone: string } | null>(null)
   const [writeEnabled, setWriteEnabled] = useState(true)
   const [canSend, setCanSend] = useState(false)
-  const { allowed: canEdit, lockedReason } = useGooglePermission('manager')
+  const { allowed: canEdit, lockedReason } = useGooglePermission()
   const { allowed: canPublish, lockedReason: sendReason } = useGooglePermission('manager', canSend)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')

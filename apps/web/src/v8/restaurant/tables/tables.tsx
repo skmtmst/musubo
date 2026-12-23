@@ -29,7 +29,7 @@ import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
 import { useAccount } from '@/contexts/account-context'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { useStaffRole } from '@/lib/staff-role'
 import { canEditFeature } from '@/lib/staff-capability'
 import { restaurantTestApi, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import { RestaurantShell, QuietError, StatRow, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
@@ -90,9 +90,9 @@ function TablesBoard({ ctx, initialAutomationOpen = false }: { ctx: RestaurantV8
   // 座席図と卓の作成候補で同じ取得結果を使い、追加直後の古い候補を残さない。
   useEffect(()=>{setFloorFilter(current=>current==='all'||floors.some(f=>f.id===current)?current:'all')},[floors])
   const role = useStaffRole()
-  /* 卓の追加・変更・停止・再開・並べ替えは、オーナーと管理者だけ。 */
-  const canEdit = canManageRole(role)
-  /* 自動配席の設定だけは、予約の設定を任された担当者も変えられる。卓の追加・配置は管理者だけ。 */
+  /* 卓の追加・変更・停止・再開・並べ替えは、座席・卓を任された人ができる。 */
+  const canEdit = canEditFeature('/restaurant-test/tables', role)
+  /* 自動配席の設定だけは、予約の設定を任された担当者も変えられる。 */
   const canEditAutomation = canEditFeature('booking.settings', role)
   const canEditRef = useRef(canEdit); canEditRef.current = canEdit
   const rows = useMemo(() => (store ? data.tables.filter((row) => row.store_id === store.id) : data.tables), [data.tables, store])

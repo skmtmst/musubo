@@ -29,13 +29,13 @@ import Toggle from '@/components/shared/toggle'
 import { DialogContentRow } from '@/components/shared/dialog-form-row'
 
 import { useAccount } from '@/contexts/account-context'
-import { useStaffRole } from '@/lib/staff-role'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { emitGuideSignal } from '@/v8/onboarding/public/guide-overlay/index'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { ApiError, fetchApi } from '@/lib/api'
-import { restaurantTestApi, type RestaurantInventory, type RestaurantInventoryAllocation, type RestaurantInventoryAllocationState, type RestaurantInventoryAllocationWrite, type RestaurantTable } from '@/lib/restaurant-test-api'
+import { restaurantTestApi, type RestaurantServicePeriodBoundaryState, type RestaurantInventory, type RestaurantInventoryAllocation, type RestaurantInventoryAllocationState, type RestaurantInventoryAllocationWrite, type RestaurantTable } from '@/lib/restaurant-test-api'
 import { BoundaryBanner, QuietError, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { DialogNote, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import { dayLabel, formatTime, joinTableCodes, sanName, slotTimeLabel, WEEK_ORDER, WEEKDAY_LABEL } from './format'
@@ -44,9 +44,20 @@ import styles from './inventory.module.css'
 import { AllocationDialog, GuideAllocationCard, StandardAllocationCard, validAllocation } from './allocation-controls'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import Select from '@/components/shared/select'
+import { Field } from '@/components/shared/form-controls'
+import { RESTAURANT_DINNER_FROM_CHOICES_MINUTE } from '@line-crm/shared'
 
 
 const emptyAllocation: Alloc = { ota: 0, line: 0, walkin: 0 }
+const hm = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
+/** 「ディナーの始まり」の選択肢。空は保存しない（既定の時刻を使い、通し営業は分けない）。 */
+function dinnerFromOptions(defaultMinute: number) {
+  const { min, max, step } = RESTAURANT_DINNER_FROM_CHOICES_MINUTE
+  const times = Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step)
+  return [{ value: '', label: `決めない（${hm(defaultMinute)}）` }, ...times.map(minute => ({ value: String(minute), label: hm(minute) }))]
+}
+const boundaryValue = (state: RestaurantServicePeriodBoundaryState | null) => state?.dinnerFromMinute == null ? '' : String(state.dinnerFromMinute)
 const allocationOf = (allocation: RestaurantInventoryAllocation | undefined | null): Alloc => allocation
   ? { ota: allocation.otaCapacity, line: allocation.lineCapacity, walkin: allocation.walkInCapacity }
   : emptyAllocation
@@ -84,6 +95,10 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const role = useStaffRole()
   const lockedReason = usePermissionLockReason(allowedByRole)
   const canEdit = allowedByRole && !lockedReason
+  /* 営業時間とディナーの始まりは、予約枠を任された人でもオーナーと管理者だけが変える。 */
+  const hoursAllowed = allowedByRole && canManageRole(role)
+  const hoursLock = usePermissionLockReason(hoursAllowed, 'manager')
+  const canEditHours = hoursAllowed && !hoursLock
   const saveErrors = useSaveFormErrors()
   const { data, store, busy, mutate } = ctx
   const { selectedAccountId } = useAccount()
@@ -109,6 +124,10 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const [hoursError, setHoursError] = useState('')
   const [hoursStatus, setHoursStatus] = useState<RestaurantOpeningHours['hoursStatus'] | null>(null)
   const [googleStatus, setGoogleStatus] = useState<RestaurantOpeningHours['googleStatus']>(null)
+  /* 店のランチ／ディナーの境目（ディナーの始まり）。読めないときは欄を出さない。 */
+  const [boundary, setBoundary] = useState<RestaurantServicePeriodBoundaryState | null>(null)
+  const [boundaryDraft, setBoundaryDraft] = useState('')
+  const [boundaryReload, setBoundaryReload] = useState(0)
   const [channelsError,setChannelsError]=useState(false)
   const [channelsRetry,setChannelsRetry]=useState(0)
   const [channels, setChannels] = useState<RestaurantChannel[]>([])
@@ -298,15 +317,16 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
     } catch { /* この画面では引き続き入力できる。 */ }
   }
   const hoursChanged = hours !== null && hoursDraft !== null && JSON.stringify(hoursDraft) !== JSON.stringify(hours)
+  const boundaryChanged = boundary !== null && boundaryDraft !== boundaryValue(boundary)
   const allocationChanged = editor && (editor.allocation.ota !== editor.initial.ota
     || editor.allocation.line !== editor.initial.line || editor.allocation.walkin !== editor.initial.walkin)
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
-    dirty: canEdit && (guideLine !== null || Boolean(allocationChanged) || hoursChanged),
+    dirty: canEdit && (guideLine !== null || Boolean(allocationChanged) || hoursChanged || boundaryChanged),
     busy,
   })
 
   const closeEditor = () => { setEditor(null); setAllocationError(''); setAllocationConflict(false) }
-  const resetAll = () => { closeEditor(); changeGuideLine(null); setHoursDraft(hours) }
+  const resetAll = () => { closeEditor(); changeGuideLine(null); setHoursDraft(hours); setBoundaryDraft(boundaryValue(boundary)) }
   const changeDate = (next: string) => { setDate(next); setSelectedId(''); closeEditor() }
 
   const openEditor = (scope: AllocationEditor['scope']) => {
@@ -389,7 +409,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   }
 
   const saveHours = (force = false) => {
-    if (!canEdit || busy || !selectedAccountId || !store || !hoursDraft || !hoursChanged) return
+    if (!canEditHours || busy || !selectedAccountId || !store || !hoursDraft || !hoursChanged) return
     const attemptedHours = hoursDraft
     return mutate(async () => {
       try {
@@ -418,11 +438,47 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
         /* 営業する曜日が1つ以上あれば「営業時間を設定する」は済み。はじめにやることを次へ進める（A04）。 */
         if (attemptedHours.some(day => day.periods.length > 0)) emitGuideSignal('hours.manual')
       }
+      return ok
     })
   }
 
+  useEffect(() => {
+    /* 店・アカウントを替えたら、前の店の値と入力を残さない。次の店の値を読むまで欄を出さない。 */
+    setBoundary(null); setBoundaryDraft('')
+    if (!selectedAccountId || !storeId) return
+    let live = true
+    Promise.resolve().then(() => restaurantTestApi.servicePeriodBoundary(selectedAccountId, storeId))
+      .then(res => { if (live) { setBoundary(res.data); setBoundaryDraft(boundaryValue(res.data)) } })
+      .catch(() => { if (live) setBoundary(null) })
+    return () => { live = false }
+  }, [selectedAccountId, storeId, boundaryReload])
+
+  const saveBoundary = () => {
+    if (!canEditHours || busy || !selectedAccountId || !store || !boundary || !boundaryChanged) return
+    const attempted = boundaryDraft === '' ? null : Number(boundaryDraft)
+    return mutate(async () => {
+      try {
+        const result = await restaurantTestApi.saveServicePeriodBoundary(selectedAccountId, { storeId: store.id, dinnerFromMinute: attempted, expectedRevision: boundary.revision })
+        setBoundary(result.data); setBoundaryDraft(boundaryValue(result.data))
+      } catch (error) {
+        saveErrors.capture(error)
+        /* ほかの人が先に変えたときは最新の版を読み、入力は残す（もう一度押すと今の入力で保存する）。 */
+        if (error instanceof ApiError && error.status === 409) {
+          const latest = (await restaurantTestApi.servicePeriodBoundary(selectedAccountId, store.id)).data
+          setBoundary(latest)
+        }
+        throw error
+      }
+    }, 'ディナーの始まりを保存しました。')
+  }
+  /* 営業時間が保存できなかったら、ディナーの始まりは続けて保存しない（失敗の知らせを上書きしない・入力は残す）。 */
+  const saveAll = async () => {
+    if (hoursChanged && !(await saveHours())) return
+    if (boundaryChanged) await saveBoundary()
+  }
+
   const reloadLatest = () => {
-    setConflict(null); setDiffOpen(false); resetAll(); setRefresh(current => current + 1)
+    setConflict(null); setDiffOpen(false); resetAll(); setRefresh(current => current + 1); setBoundaryReload(current => current + 1)
     return Promise.all([loadHours(), ctx.reload()])
   }
 
@@ -436,12 +492,12 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const canCloseNote = Boolean(selected && lowSlot(selected) && !closedSlots.includes(selected.row.id))
 
   const setDay = (weekday: number, next: RestaurantOpeningDay['periods']) => {
-    if (!canEdit) return
+    if (!canEditHours) return
     setHoursDraft((current) => (current ?? emptyWeek()).map((day) => (day.weekday === weekday ? { ...day, periods: next } : day)))
   }
 
   return (
-    <PageFrame kind="restaurant" standalone heightMode="viewport" boardId="Y8SjT2" hasFooter={guidingReception || hoursChanged || Boolean(conflict)}>
+    <PageFrame kind="restaurant" standalone heightMode="viewport" boardId="Y8SjT2" hasFooter={guidingReception || hoursChanged || boundaryChanged || Boolean(conflict)}>
       {heading}
       <SaveErrorScope errors={saveErrors}><>
       <div className={styles.stockBody} data-template-region="body">
@@ -619,8 +675,8 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                     {/* 閲覧時は現在の受付状態と時刻を読み、変更ボタンは理由付きで残す。 */}
                     <SaveErrorField names={["open","day"]}><Toggle
                         checked={open}
-                        disabled={!canEdit}
-                        lockedReason={lockedReason}
+                        disabled={!canEditHours}
+                        lockedReason={hoursLock}
                         label={`${name}曜日に予約を受ける`}
                         onChange={(next) => setDay(weekday, next ? [{ opensAt: '17:00', closesAt: '22:00' }] : [])}
                       /></SaveErrorField>
@@ -630,7 +686,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                     <div className={styles.dayPeriods}>
                       {day.periods.map((period, index) => (
                         <div key={index} className={styles.period}>
-                          {canEdit ? <>
+                          {canEditHours ? <>
                             <span className={styles.timeInput}>
                               <SaveErrorField names={[`periods.${index}.opensAt`,`periods.${index}.opens_at`,"opensAt","period.opensAt","day","opens_at","period.opens_at"]}><TimeField
                                 aria-label={`${name}曜日 ${index + 1}つ目の開始`}
@@ -654,11 +710,11 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                           </> : (
                             <span className="text-body" aria-label={`${name}曜日 ${index + 1}つ目の時間帯`}>{`${period.opensAt}〜${period.closesAt}`}</span>
                           )}
-                          <IconButton lockedReason={lockedReason} disabled={!canEdit} variant="plain" size="row" aria-label={`${name}曜日の${index + 1}つ目の時間帯を外す`} onClick={() => setDay(weekday, day.periods.filter((_, i) => i !== index))}>
+                          <IconButton lockedReason={hoursLock} disabled={!canEditHours} variant="plain" size="row" aria-label={`${name}曜日の${index + 1}つ目の時間帯を外す`} onClick={() => setDay(weekday, day.periods.filter((_, i) => i !== index))}>
                               <X size={16} aria-hidden="true" />
                           </IconButton>
                           {/* 足すボタンは最後の時間帯と同じ行に置く。7曜日が1画面に収まるようにする（A04）。 */}
-                          {index === day.periods.length - 1 ? <Button variant="text" lockedReason={lockedReason} disabled={!canEdit} onClick={() => setDay(weekday, [...day.periods, { opensAt: '17:00', closesAt: '22:00' }])}>＋ 時間帯を足す</Button> : null}
+                          {index === day.periods.length - 1 ? <Button variant="text" lockedReason={hoursLock} disabled={!canEditHours} onClick={() => setDay(weekday, [...day.periods, { opensAt: '17:00', closesAt: '22:00' }])}>＋ 時間帯を足す</Button> : null}
                         </div>
                       ))}
                     </div>
@@ -668,17 +724,25 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                 </div>
               )
             }) : hoursError ? null : <ListState kind="loading" />}</>}
+            {boundary ? <>
+              <Field label="ディナーの始まり" help="この時刻より前に始まる営業の部をランチ、以降をディナーとして、ランチ・ディナー専用のコースを出し分けます。通し営業の店は、時刻を選んだときだけ、この時刻でランチとディナーを分けます。">
+                <SaveErrorField names={['dinnerFromMinute']}><Select aria-label="ディナーの始まり" value={boundaryDraft}
+                  disabled={!canEditHours} lockedReason={hoursLock}
+                  options={dinnerFromOptions(boundary.defaultDinnerFromMinute)}
+                  onChange={(value) => { if (canEditHours) setBoundaryDraft(value) }} /></SaveErrorField>
+              </Field>
+            </> : null}
           </Card>
         </div>
       </DetailColumns>
       </div>
-      {(guidingReception || hoursChanged || conflict) ? <PageFooter
+      {(guidingReception || hoursChanged || boundaryChanged || conflict) ? <PageFooter
         status={guidingReception && allocationError ? '入力内容は残っています。' : undefined}
         actions={<>
           <Button lockedReason={lockedReason} onClick={resetAll} disabled={!canEdit || busy}>キャンセル</Button>
           {conflict ? (
             <Button lockedReason={lockedReason} variant="primary" disabled={!canEdit || busy} onClick={() => setDiffOpen(true)}>比べてから保存</Button>
-          ) : guidingReception && !hoursChanged ? (
+          ) : guidingReception && !hoursChanged && !boundaryChanged ? (
             <Button data-guide-anchor="reception.save" lockedReason={lockedReason} variant="primary" busy={busy} busyLabel="保存しています"
               data-guide-reception-state={busy ? 'saving' : allocationConflict ? 'conflict' : allocationError ? 'retry' : undefined}
               data-guide-reception-count={guideAllocation.line}
@@ -686,8 +750,8 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
               <Check size={16} aria-hidden="true" />配分を保存する
             </Button>
           ) : (
-            <Button lockedReason={lockedReason} variant="primary" busy={busy} disabled={!hoursChanged || !canEdit} onClick={() => saveHours()}>
-              <Check size={16} aria-hidden="true" />営業時間を保存
+            <Button lockedReason={hoursLock} variant="primary" busy={busy} disabled={!(hoursChanged || boundaryChanged) || !canEditHours} onClick={() => void saveAll()}>
+              <Check size={16} aria-hidden="true" />{hoursChanged ? '営業時間を保存' : 'ディナーの始まりを保存'}
             </Button>
           )}
         </>}
@@ -746,7 +810,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
         actions={(
           <>
             <Button busyLabel="読み込んでいます…" widthReserve="idle" onClick={reloadLatest} disabled={busy}>最新を読み込んで続ける</Button>
-            <Button lockedReason={lockedReason} variant="primary" busy={busy} busyLabel="保存しています…" widthReserve="idle" disabled={!canEdit || busy} onClick={() => saveHours(true)}>このまま保存する</Button>
+            <Button lockedReason={hoursLock} variant="primary" busy={busy} busyLabel="保存しています…" widthReserve="idle" disabled={!canEditHours || busy} onClick={() => saveHours(true)}>このまま保存する</Button>
           </>
         )}
       >

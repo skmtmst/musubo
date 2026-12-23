@@ -1,3 +1,4 @@
+import { restaurantPaymentPaths } from './restaurant-payment-paths.js';
 import { bookingStripeTestPaths } from './booking-stripe-test-paths.js';
 import { interpolationPaths } from './interpolation-paths.js';
 import { accountEmailPaths } from './account-email-paths.js';
@@ -90,6 +91,7 @@ import { webinarsPaths } from './webinars-paths.js';
 // 後の定義が先の定義を上書きする場合があるため、展開の優先順と挿入順を保つ。
 export const paths = {
   ...bookingStripeTestPaths,
+  ...restaurantPaymentPaths,
   ...interpolationPaths,
   ...accountEmailPaths,
   ...trackedLinkIdentityPaths,

@@ -19,7 +19,7 @@ const account = vi.hoisted(() => ({ id: 'account-1' }))
 vi.mock('@/components/shared/allergy-field', () => ({ default: () => null }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: account.id, accounts: [] }) }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin', canAdministerRole: (r: string | null) => r === 'owner' || r === 'admin' }))
 vi.mock('@/lib/api', async (load) => ({ ...(await load<typeof import('@/lib/api')>()), fetchApi }))
 const nav = vi.hoisted(() => ({ push: vi.fn(), params: new URLSearchParams() }))
 const chromeTitle = vi.hoisted(() => vi.fn())
@@ -208,6 +208,13 @@ describe('MJoJR メニュー管理', () => {
     expect(nav.push).toHaveBeenCalledWith('/restaurant-test/approvals')
   })
 
+  it('飲食店のメニューを任された staff は、メニューを作る・行の「…」を使える', async () => {
+    role.value = verifiedStaffRole('staff', ['/restaurant-test/menu'])
+    render(<MenuPage />)
+    await screen.findByText('秋の鹿肉コース')
+    expect(screen.getByRole('button', { name: /メニューを作る/ }).getAttribute('aria-disabled')).not.toBe('true')
+    expect(screen.queryByText(/閲覧のみ/)).toBeNull()
+  })
   it('閲覧のみ（staff）にはメニューを作る・行の「…」・再開を灰色で出して押せない', async () => {
     role.value = verifiedStaffRole('staff')
     render(<MenuPage />)
