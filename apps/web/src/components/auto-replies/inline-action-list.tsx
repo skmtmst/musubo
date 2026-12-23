@@ -26,6 +26,7 @@ export function useActionOptions(): ActionOptions {
     marks: [],
     scenarios: [],
     vars: [],
+    targetsLoading: true,
   })
 
   const [attempt, setAttempt] = useState(0)
@@ -36,7 +37,7 @@ export function useActionOptions(): ActionOptions {
       setOptions({ tags: [], fields: [], marks: [], scenarios: [], vars: [] })
       return () => { cancelled = true }
     }
-    setOptions({ tags: [], fields: [], marks: [], scenarios: [], vars: [] })
+    setOptions({ tags: [], fields: [], marks: [], scenarios: [], vars: [], targetsLoading: true })
     void (async () => {
       setOptions({ tags: [], fields: [], marks: [], scenarios: [], vars: [], templates: [], reminders: [], events: [], notificationRules: [], targetsLoading: true })
       const [tags, fields, marks, scenarios, vars, notifications, templates, reminders, events] = await Promise.allSettled([
