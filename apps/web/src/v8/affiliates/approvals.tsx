@@ -39,7 +39,8 @@ import {
   type AffiliateItem,
 } from './display'
 import AttributionSection from './attribution-view'
-import BulkOpWizard, { formatBulkMoneyNote } from './bulk-op'
+import { formatBulkMoneyNote } from './bulk-money-note'
+import BulkOpWizard from './bulk-op'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
 import {
   AffiliateToolbar,
@@ -153,6 +154,7 @@ export default function ApprovalsTab() {
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [holdDays, setHoldDays] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [unknownSingleNotice, setUnknownSingleNotice] = useState<{ message: string; needsReload: boolean } | null>(null)
   const [actioning, setActioning] = useState<string | null>(null)
   const [query, setQuery] = useListUrlValue('q', '')
   const [flaggedOnly, setFlaggedOnly] = useListUrlValue('flaggedOnly', false)
@@ -175,8 +177,8 @@ export default function ApprovalsTab() {
   }, [])
 
   /* 承認・却下の直後は fresh を指定し、操作より先に走っていた読み込み結果を使い回さない。 */
-  const loadItems = useCallback(async (options: { fresh?: boolean; preserveSelection?: boolean; background?: boolean } = {}) => {
-    if (accountScope.current.id !== accountId) return
+  const loadItems = useCallback(async (options: { fresh?: boolean; preserveSelection?: boolean; background?: boolean; keepUnknownNotice?: boolean } = {}): Promise<boolean> => {
+    if (accountScope.current.id !== accountId) return false
     const scope = accountScope.current
     const version = ++loadVersion.current
     const current = () => mounted.current && accountScope.current === scope && loadVersion.current === version
@@ -185,13 +187,16 @@ export default function ApprovalsTab() {
     try {
       const statuses = ['pending', 'approved', 'rejected'] as const
       const results = await Promise.all(statuses.map((value) => listAllConversionApprovals(value, 0, { accountId, fresh: options.fresh })))
-      if (!current()) return
+      if (!current()) return false
       setItems(results.flatMap((result) => result.items))
       setTruncatedStatuses(statuses.filter((_, index) => results[index].truncated))
       if (!options.preserveSelection) setSelected(new Set())
+      if (!options.keepUnknownNotice) setUnknownSingleNotice(null)
       setLoadState('ready')
+      return true
     } catch {
       if (current() && !options.background) setLoadState('error')
+      return false
     }
   }, [accountId])
 
@@ -248,6 +253,7 @@ export default function ApprovalsTab() {
     actioningLock.current = true
     setActioning(eventId)
     setActionError(null)
+    setUnknownSingleNotice(null)
     try {
       const res = action === 'approved'
         ? await api.conversionApprovals.approve(eventId, expectedStatus)
@@ -264,8 +270,19 @@ export default function ApprovalsTab() {
     } catch (e) {
       if (mounted.current && accountScope.current.generation === startGeneration) {
         if (isUnknownBulkOutcome(e)) {
-          setActionError('結果を確認できません。一覧を読み直しましたので、今の状態を確かめてください。')
-          await loadItems({ fresh: true, background: true })
+          const reloaded = await loadItems({ fresh: true, background: true, keepUnknownNotice: true })
+          if (!mounted.current || accountScope.current.generation !== startGeneration) return
+          if (reloaded) {
+            setUnknownSingleNotice({
+              message: '結果を確認できません。一覧を読み直しましたので、今の状態を確かめてください。',
+              needsReload: false,
+            })
+          } else {
+            setUnknownSingleNotice({
+              message: '結果を確認できません。一覧も読み直せませんでした。通信を確かめて、読み直してから今の状態を確かめてください。',
+              needsReload: true,
+            })
+          }
         } else {
           setActionError(describeApiFailure(e, '承認・却下'))
         }
@@ -299,6 +316,7 @@ export default function ApprovalsTab() {
     setBulkConfirm(null)
     setBulkResult(null)
     setActionError(null)
+    setUnknownSingleNotice(null)
     setBulkReviewRequired(false)
     setSelected(new Set())
     setDetailItem(null)
@@ -735,8 +753,9 @@ export default function ApprovalsTab() {
           rewardAmountYen: item.rewardAmount ?? null,
           conversionValueYen: item.value ?? null,
         })),
+        { action: activeConfirm?.action },
       ),
-    [remainingConfirmTargets],
+    [activeConfirm?.action, remainingConfirmTargets],
   )
 
   const exportCsv = () => {
@@ -818,6 +837,28 @@ export default function ApprovalsTab() {
 
   const notices = (
     <ToolbarNotices
+      warn={
+        !activeConfirm && !activeResult && unknownSingleNotice ? (
+          <>
+            {unknownSingleNotice.message}
+            {unknownSingleNotice.needsReload ? (
+              <>
+                {' '}
+                <Button
+                  type="button"
+                  variant="text"
+                  size="inline"
+                  onClick={() => {
+                    void loadItems({ fresh: true })
+                  }}
+                >
+                  一覧を読み直す
+                </Button>
+              </>
+            ) : null}
+          </>
+        ) : undefined
+      }
       error={!activeConfirm && !activeResult ? (actionError ?? undefined) : undefined}
     />
   )

@@ -1,5 +1,4 @@
 'use client'
-import { formatYen } from '@line-crm/shared';
 
 /*
  * 成果をまとめて操作（★V8-B ：手順1/3「操作を選ぶ」・640幅）。
@@ -15,7 +14,10 @@ import Dialog from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { formatNumber } from '@/lib/format'
+import { formatBulkMoneyNote } from './bulk-money-note'
 import styles from './affiliates.module.css'
+
+export { formatBulkMoneyNote } from './bulk-money-note'
 
 export type BulkOpChoice = 'approved' | 'rejected'
 
@@ -26,23 +28,6 @@ export interface BulkOpTarget {
   rewardAmountYen?: number | null
   /** 成果の金額（注文額・成果地点の額。報酬とは区別する）。 */
   conversionValueYen?: number | null
-}
-
-export function formatBulkMoneyNote(
-  targets: ReadonlyArray<{ rewardAmountYen?: number | null; conversionValueYen?: number | null }>,
-): string {
-  if (targets.length === 0) return ''
-  const allRewardsKnown = targets.every((target) => typeof target.rewardAmountYen === 'number')
-  if (allRewardsKnown) {
-    const totalReward = targets.reduce((sum, target) => sum + (target.rewardAmountYen ?? 0), 0)
-    return `報酬 ${formatYen(totalReward)}`
-  }
-  const valued = targets.filter((target) => typeof target.conversionValueYen === 'number')
-  if (valued.length > 0) {
-    const totalValue = valued.reduce((sum, target) => sum + (target.conversionValueYen ?? 0), 0)
-    return `成果の金額 ${formatYen(totalValue)}・報酬は認めた時に決まります`
-  }
-  return '報酬は認めた時に決まります'
 }
 
 export interface BulkOpExcludedTarget {

@@ -653,9 +653,43 @@ it('1件ずつの「認める」で通信失敗または503が起きた時は「
   })
 
   await waitFor(() => expect(document.body.textContent).toContain('結果を確認できません'))
+  expect(document.body.textContent).toContain('一覧を読み直しました')
   expect(document.body.textContent).not.toContain('承認・却下に失敗しました')
   // 一覧が読み直され、承認待ちの一覧からは消えている
   await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'お客様Aの成果を選ぶ' })).toBeNull())
+})
+
+it('1件ずつの「認める」が503で、続く一覧の読み直しも失敗した時は「読み直しました」を出さず再読込ボタンを出す', async () => {
+  state.approveOne.mockRejectedValueOnce(new ApiError(503, 'Service Unavailable'))
+
+  render(<ApprovalsTab />)
+  const approveBtn = await screen.findByRole('button', { name: '認める' })
+
+  // 承認直後のバックグラウンド再読込（3ステータス分）を失敗させる
+  const displayMod = await import('./display')
+  const listSpy = vi
+    .spyOn(displayMod, 'listAllConversionApprovals')
+    .mockRejectedValueOnce(new Error('通信できませんでした'))
+    .mockRejectedValueOnce(new Error('通信できませんでした'))
+    .mockRejectedValueOnce(new Error('通信できませんでした'))
+
+  await act(async () => {
+    fireEvent.click(approveBtn)
+  })
+
+  await waitFor(() => expect(document.body.textContent).toContain('結果を確認できません'))
+  expect(document.body.textContent).toContain('一覧も読み直せませんでした')
+  expect(document.body.textContent).not.toContain('一覧を読み直しました')
+  expect(document.body.textContent).not.toContain('承認・却下に失敗しました')
+
+  // 通信が回復した後に「一覧を読み直す」を押せば最新状態へ更新され、警告も消える
+  listSpy.mockRestore()
+  state.shopAItems = [state.item('a', { eventId: 'ev-a1', approvalStatus: 'approved' })]
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '一覧を読み直す' }))
+  })
+  await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'お客様Aの成果を選ぶ' })).toBeNull())
+  expect(document.body.textContent).not.toContain('一覧も読み直せませんでした')
 })
 
 it('一部だけ失敗した後の確認窓では済んだ分を題と一覧から除き、「もう一度」でも済んだ分を再送しない', async () => {
