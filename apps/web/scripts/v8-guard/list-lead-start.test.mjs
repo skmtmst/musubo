@@ -44,7 +44,7 @@ function Vanish(){const [items,setItems]=React.useState([{id:'a',name:'来店ア
 function Fixture(){const k=globalThis.kind;if(k==='vanish')return <PageFrame kind="list" standalone><Vanish/></PageFrame>;return <PageFrame kind="list" standalone><div style={{padding:24}}>{k.startsWith('columns')?<Columns ordered={k.endsWith('ordered')}/>:<Plain ordered={k.includes('ordered')} readonly={k.includes('viewer')}/>}</div></PageFrame>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
-  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
+  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
   plugins: [{ name: 'fixture', setup(b) {
     b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }))
     b.onResolve({ filter: /^next\/link$/ }, () => ({ path: 'link', namespace: 'fixture' }))
