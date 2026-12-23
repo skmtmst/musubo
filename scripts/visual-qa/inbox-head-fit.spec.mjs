@@ -41,6 +41,24 @@ async function measure(page) {
       grip: grip ? { label: grip.getAttribute('aria-label'), expanded: grip.getAttribute('aria-expanded'), left: grip.getBoundingClientRect().left, top: grip.getBoundingClientRect().top } : null,
       scrollerRight: scroller ? scroller.getBoundingClientRect().right : null,
       scrollerTop: scroller ? scroller.getBoundingClientRect().top : null,
+      composerTools: (() => {
+        // 返信の上の道具の段（テンプレートを選択・送信の設定・差し込む）。
+        const row = document.querySelector('[data-inbox-composer-tools]')
+        const box = row?.parentElement?.querySelector('[data-input-field]') ?? row
+        const tools = row ? [...row.querySelectorAll('button')] : []
+        return {
+          found: tools.length,
+          compact: row?.hasAttribute('data-tools-compact') ?? false,
+          overflow: row ? row.scrollWidth - row.clientWidth : 999,
+          boxRight: box ? box.getBoundingClientRect().right : 0,
+          buttons: tools.map(b => ({
+            right: b.getBoundingClientRect().right,
+            name: (b.getAttribute('aria-label') || b.textContent || '').trim(),
+            tip: (b.getAttribute('title') || b.getAttribute('aria-describedby') || '').trim(),
+            labelShown: [...b.querySelectorAll('span')].some(span => span.textContent?.trim() && span.getBoundingClientRect().width > 2),
+          })),
+        }
+      })(),
     }
   })
 }
@@ -55,6 +73,18 @@ function check(m, state, where) {
     expect(m.valueVisible, `${where}: 担当の名前が隠れているのに印だけの形でない`).toBe(true)
     // 全部見えているか、少なくとも3文字ぶん見えている（1文字だけ残る形は禁止）。
     expect(m.valueShown, `${where}: 担当の名前が1〜2文字につぶれている`).toBeGreaterThanOrEqual(Math.min(m.valueFull, m.fontSize * 3) - 1)
+  }
+  const t = m.composerTools
+  expect(t.found, `${where}: 返信の上の道具が3つ無い`).toBe(3)
+  expect(t.overflow, `${where}: 返信の上の道具の段が横にはみ出す`).toBeLessThanOrEqual(1)
+  for (const b of t.buttons) {
+    expect(b.right, `${where}: ［${b.name}］が入力欄の右端より右へ出る`).toBeLessThanOrEqual(t.boxRight + 0.5)
+    expect(b.name, `${where}: 道具に名前が無い`).not.toBe('')
+    // アイコンだけの時も、吹き出しで名前（または押せない理由）が分かる。
+    if (t.compact) {
+      expect(b.labelShown, `${where}: 畳んだのに［${b.name}］の文字が見えている`).toBe(false)
+      expect(b.tip, `${where}: アイコンだけの［${b.name}］に吹き出しが無い`).not.toBe('')
+    } else expect(b.labelShown, `${where}: 入る幅なのに［${b.name}］の文字が隠れている`).toBe(true)
   }
   expect(m.grip, `${where}: 会話の右端のつまみが無い`).not.toBeNull()
   expect(m.grip.expanded).toBe(state === 'open' ? 'true' : 'false')

@@ -1,4 +1,4 @@
-import React, { forwardRef, type HTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react'
+import React, { forwardRef, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react'
 import { Tabs } from './tabs'
 import Button, { type ButtonProps } from './button'
 import InsertTextField, { type InsertTextFieldHandle, type InsertTextFieldProps } from './insert-text-field'
@@ -6,7 +6,35 @@ import './inbox-composer-tokens.css'
 import styles from './inbox-composer.module.css'
 
 type PartProps = HTMLAttributes<HTMLDivElement>
-export function InboxComposerTools(props: PartProps) { return <div {...props} className={styles.tools} /> }
+/**
+ * 返信の上の道具の段。文字つきのボタンが段の幅に入らない時だけ、アイコンだけに畳む。
+ * 幅の数字で決めず、文字を出した形で測って決める（道具が増えても畳む幅を直さずに済む）。
+ * 畳んでも名前は読み上げ用の文字と吹き出し（title）に残る。
+ */
+export function InboxComposerTools(props: PartProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const tools = ref.current
+    if (!tools) return
+    const measure = () => {
+      const compact = tools.hasAttribute('data-tools-compact')
+      if (compact) tools.removeAttribute('data-tools-compact')
+      const overflow = tools.scrollWidth > tools.clientWidth + 1
+      if (overflow) tools.setAttribute('data-tools-compact', '')
+    }
+    measure()
+    if (!window.ResizeObserver) return
+    let frame = 0
+    const queue = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure) }
+    const resize = new ResizeObserver(queue)
+    resize.observe(tools)
+    const mutations = new MutationObserver(queue)
+    mutations.observe(tools, { childList: true, subtree: true, characterData: true })
+    void document.fonts?.ready.then(measure)
+    return () => { cancelAnimationFrame(frame); resize.disconnect(); mutations.disconnect() }
+  }, [])
+  return <div {...props} ref={ref} data-inbox-composer-tools="" className={styles.tools} />
+}
 export function InboxInputBox({ mode = 'reply', ...props }: PartProps & { mode?: 'reply' | 'memo'; ref?: Ref<HTMLDivElement> }) { return <div {...props} data-input-field data-composer-mode={mode} className={styles.input} /> }
 export function InboxComposerModeSwitch({ memo, disabled, onChange }: { memo: boolean; disabled?: boolean; onChange: (memo: boolean) => void }) {
   return <div className={styles.modeSwitch}><Tabs size="compact" label="入力の用途" items={[
