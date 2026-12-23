@@ -3,6 +3,7 @@ import { formatYen as yen } from '@line-crm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { Check, Landmark, X } from 'lucide-react'
+import { isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -22,6 +23,7 @@ import { Field } from '@/components/shared/form-controls'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
+import { REFERRAL_LOCKED_REASON, useReferralChange } from './referral-change'
 
 /*
  * 紹介を止める・アーカイブの確認（AffiliateArchiveDialog）と、1人分の支払い確定
@@ -34,6 +36,8 @@ function dateLabel(value: string | null): string {
   return polishFormatDate(value, { style: 'day', fallback: '—' })
 }
 
+const STOP_KINDS = ['pause', 'archive'] as const
+
 export function AffiliateArchiveDialog({
   target,
   accountId,
@@ -45,23 +49,16 @@ export function AffiliateArchiveDialog({
   onClose: () => void
   onChanged: () => void
 }) {
-  const scopeRef = useRef<{ targetId: string; accountId: string | null | undefined; stale: boolean } | null>(null)
-  if (!target) {
-    if (scopeRef.current) scopeRef.current.stale = true
-    scopeRef.current = null
-  } else if (!scopeRef.current || scopeRef.current.targetId !== target.id) {
-    if (scopeRef.current) scopeRef.current.stale = true
-    scopeRef.current = { targetId: target.id, accountId, stale: false }
-  } else if (scopeRef.current.accountId !== accountId) scopeRef.current.stale = true
-  const scope = scopeRef.current
+  const change = useReferralChange({ target, accountId, kinds: STOP_KINDS, onClose, onChanged })
+  const { scope, isCurrent, busy, error } = change
   const loadedScopeRef = useRef<typeof scope>(null)
+  const openScope = useRef(scope)
+  openScope.current = scope
   const [phase, setPhase] = useState<LoadPhase>('loading')
   const [impact, setImpact] = useState<AffiliateArchiveImpact | null>(null)
   const [targetAccountId, setTargetAccountId] = useState<string | null>(null)
   const [choice, setChoice] = useState<'pause' | 'pay_first' | 'archive'>('pause')
   const [confirmationName, setConfirmationName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
 
   const load = useCallback(async () => {
     if (!target) return
@@ -69,13 +66,12 @@ export function AffiliateArchiveDialog({
     setPhase('loading')
     setImpact(null)
     setTargetAccountId(null)
-    setError('')
     try {
       const [response, detail] = await Promise.all([
         api.affiliates.archiveImpact(target.id),
         api.affiliates.get(target.id).catch(() => null),
       ])
-      if (scopeRef.current !== scope || scope?.stale) return
+      if (openScope.current !== scope || scope?.stale) return
       if (!response.success) throw new Error(response.error)
       loadedScopeRef.current = scope
       setTargetAccountId(detail?.success ? detail.data.lineAccountId ?? null : null)
@@ -93,26 +89,14 @@ export function AffiliateArchiveDialog({
     void load()
   }, [load, target])
 
-  const apply = async () => {
-    if (!target || !scope || scopeRef.current !== scope || loadedScopeRef.current !== scope || scope.stale || phase !== 'ready' || choice === 'pay_first') return
-    setBusy(true)
-    setError('')
-    try {
-      const response = await api.affiliates.archive(target.id, {
-        mode: choice,
-        confirmationName: choice === 'archive' ? confirmationName : undefined,
-      })
-      if (!response.success) {
-        setError(response.error)
-        return
-      }
-      onChanged()
-      onClose()
-    } catch {
-      setError('紹介を止められませんでした。もう一度お試しください。')
-    } finally {
-      setBusy(false)
-    }
+  const apply = () => {
+    if (!target || !isCurrent() || loadedScopeRef.current !== scope || phase !== 'ready' || choice === 'pay_first') return
+    const archive = choice === 'archive'
+    void change.run({
+      kind: archive ? 'archive' : 'pause',
+      listAccountId: targetAccountId,
+      send: () => api.affiliates.archive(target.id, { mode: choice, confirmationName: archive ? confirmationName : undefined }),
+    })
   }
 
   const archiveDisabled = choice === 'archive' && confirmationName !== target?.name
@@ -126,15 +110,16 @@ export function AffiliateArchiveDialog({
       busy={busy}
       error={error}
       onCancel={onClose}
-      footer={(<DialogActions>
+      footer={(<DialogActions note={change.locked ? REFERRAL_LOCKED_REASON : undefined}>
           <Button type="button" onClick={onClose} disabled={busy}>キャンセル</Button>
           {choice === 'pay_first' ? (<Button type="button" variant="primary" href="/affiliates?tab=payment">
               支払いの画面へ
             </Button>) : (<Button
               type="button"
               variant="primary"
-              disabled={busy || phase !== 'ready' || loadedScopeRef.current !== scope || archiveDisabled || scope?.stale}
-              onClick={() => { void apply() }} busy={busy} busyLabel="処理中…">
+              disabled={busy || change.locked || phase !== 'ready' || loadedScopeRef.current !== scope || archiveDisabled || scope?.stale}
+              aria-description={change.locked ? REFERRAL_LOCKED_REASON : undefined}
+              onClick={apply} busy={busy} busyLabel="処理中…">
               {choice === 'pause' ? '紹介を止める' : 'アーカイブする'}
             </Button>)}
         </DialogActions>)}
@@ -144,14 +129,18 @@ export function AffiliateArchiveDialog({
       {phase === 'loading' ? (
         <ListState kind="loading" title="使われている場所を確認しています" />
       ) : phase === 'error' ? (
-        <ListState
-          kind="error"
-          title="使われている場所を確認できませんでした"
-          description="件数を0とは扱いません。読み直してから選んでください。"
-          onRetry={() => { void load() }}
-        />
+        <div className="grid gap-4">
+          {change.outcomeNotice}
+          <ListState
+            kind="error"
+            title="使われている場所を確認できませんでした"
+            description="件数を0とは扱いません。読み直してから選んでください。"
+            onRetry={() => { void load() }}
+          />
+        </div>
       ) : impact ? (
-        <div className="space-y-4">
+        <div className="grid gap-4">
+          {change.outcomeNotice}
           <Notice tone="warn" role="alert" heading={<> <h3>アーカイブすると、次の3つが変わります</h3> </>}>
 
             {/*

@@ -51,6 +51,7 @@ export interface AffiliateShellContext {
   rolePending: boolean
   narrow: boolean
   accountId: string | null
+  accountName?: string | null
   counts: AffiliateTabCounts
   /** タブ側で再取得した件数をタブ表示へ反映する。null でクリアする。 */
   setCount: (key: AffiliateTabKey, text: string | null) => void

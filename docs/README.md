@@ -1,4 +1,5 @@
 - [成果をまとめて承認・却下するときの確認と結果の知らせの修正履歴](release-log/unreleased/0000-kenta-approvals-bulk-1223.md)
+- [紹介者をまとめて止めるときの対象と結果の知らせの修正履歴](release-log/unreleased/0000-kenta-affiliate-stop-bulk-1223.md)
 - [まとめて操作を途中で止めた時の動きの修正履歴](release-log/unreleased/673-kenta-bulk-aba.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/673-kenta-list-lead.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/673-kenta-unfollow-replay-1223.md)

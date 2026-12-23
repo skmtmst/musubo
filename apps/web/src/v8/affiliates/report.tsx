@@ -23,6 +23,7 @@ import { downloadCsv, pageCountOf, pageOf, formatYen, listAllConversionApprovals
 import AffiliateDrawer from './drawer'
 import { rewardText, type Agg } from './report-values'
 import { AffiliateArchiveDialog } from './dialogs'
+import { beginReferralRead, settleReferralMarks } from './referral-marks'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
 import { AffiliateToolbar, PerPageSelect, RetryButton, RowMenu, SavedSelect, StateCard, ToolbarNotices } from './parts'
 import styles from './affiliates.module.css'
@@ -74,11 +75,13 @@ export default function ReportTab() {
     const seq = ++requestSeq.current
     setState('loading')
     setLoadError('')
+    const readAt = beginReferralRead()
     try {
       const [approved, affiliatesRes] = await Promise.all([listAllConversionApprovals('approved', 0, { accountId }), api.affiliates.list(accountId ?? undefined)])
       if (!affiliatesRes.success) throw new Error('紹介者を読み込めませんでした。集計は出していません。')
       if (approved.truncated) throw new Error('成果が取得の上限を超えています。全件を数えられないため、合計とCSVは出していません。')
       if (seq !== requestSeq.current) return
+      settleReferralMarks(affiliatesRes.data, readAt)
       setItems(approved.items)
       setAffiliates(affiliatesRes.data as unknown as AffiliateItem[])
       setState('ready')
