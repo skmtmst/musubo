@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const slots = vi.hoisted(() => ({ list: vi.fn() }))
@@ -73,4 +73,34 @@ describe('シナリオのアクションの選ぶ欄は、候補の読み込み�
     expect(field(1).textContent).toContain('読み込み中')
     expect(invalid(field(1))).toBe(false)
   })
+})
+
+const others: Record<string, Record<string, unknown>> = {
+  scenario: { scenarios: [{ id: 'sc-9', name: '冬のフォロー' }] },
+  send_template: { templates: [{ id: 'tp-9', name: '冬のお知らせ' }] },
+  reminder: { reminders: [{ id: 'rm-9', name: '当日のお知らせ' }] },
+  event_booking: { events: [{ id: 'ev-9', name: '写真教室' }] },
+  support_mark: { marks: [{ id: 'mk-9', name: '要折り返し' }] },
+  common_var: { vars: [{ varKey: 'cv-9', name: '紹介数' }] },
+  friend_field: { fields: [{ id: 'ff-9', name: '血液型' }] },
+}
+const otherName = (type: string) => Object.values(others[type])[0] as { name: string }[]
+
+describe('ほかの種類の候補だけ読み込めなかった時も、読めた候補は選べる', () => {
+  for (const c of cases) {
+    const blank = Object.fromEntries(Object.entries(c.config).map(([key, value]) => [key, key === 'op' ? value : '']))
+    it(`${c.name}：未選択から開くと、読めた候補が並び選べる`, async () => {
+      show(c.type, blank, 'error', others[c.type])
+      const button = field().querySelector('button')!
+      fireEvent.click(button)
+      const dialog = await screen.findByRole('dialog', { hidden: true })
+      expect(dialog.textContent).toContain(otherName(c.type)[0].name)
+      expect(dialog.textContent).not.toContain('読み込めませんでした')
+    })
+    it(`${c.name}：選んであった物が読めた候補に無い時は、選び直しを求める`, () => {
+      show(c.type, c.config, 'error', others[c.type])
+      expect(field().textContent).toContain(`${c.noun}は今は選べません`)
+      expect(invalid(field())).toBe(true)
+    })
+  }
 })

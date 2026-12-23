@@ -549,6 +549,7 @@ export default function ActionEditor({
     if (!selectedAccountId) {
       setMarks([])
       setTargetsLoading(false)
+      setTargetsFailed(false)
       return
     }
     void (async () => {
@@ -1028,9 +1029,9 @@ export function ActionConfigEditor({
   const [eventSlots, setEventSlots] = useState<Array<{ id: string; starts_at: string }>>([])
   const [eventSlotsLoading, setEventSlotsLoading] = useState(() => Boolean(accountId && eventId))
   const [eventSlotsFailed, setEventSlotsFailed] = useState(false)
-  /* 選んである値が候補に見つかれば、ほかの候補の失敗に関わらずそのまま出す。 */
-  const pickStatus = (ids: string[], value: unknown): CandidatesStatus =>
-    targetsLoading ? 'loading' : targetsFailed && !(typeof value === 'string' && ids.includes(value)) ? 'error' : 'ready'
+  /* 失敗した種類の候補は空で届く。候補が1件でもあれば読めた種類として選ばせ、空で失敗がある時だけ読めなかったと出す。 */
+  const pickStatus = (ids: string[]): CandidatesStatus =>
+    targetsLoading ? 'loading' : targetsFailed && ids.length === 0 ? 'error' : 'ready'
   const slotStatus: CandidatesStatus = eventSlotsLoading ? 'loading' : eventSlotsFailed ? 'error' : 'ready'
 
   useEffect(() => {
@@ -1074,7 +1075,7 @@ export function ActionConfigEditor({
     case 'friend_field':
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <SaveErrorField names={["fieldId","c.fieldId","field_id","c.field_id"]}><EntityPickerField kind="friend_field" label="友だち情報の項目" noun="友だち情報欄" items={fields} candidatesStatus={pickStatus(fields.map((f) => f.id), c.fieldId)} value={String(c.fieldId ?? '')} onChange={fieldId => onChange({ ...c, fieldId })} /></SaveErrorField>
+          <SaveErrorField names={["fieldId","c.fieldId","field_id","c.field_id"]}><EntityPickerField kind="friend_field" label="友だち情報の項目" noun="友だち情報欄" items={fields} candidatesStatus={pickStatus(fields.map((f) => f.id))} value={String(c.fieldId ?? '')} onChange={fieldId => onChange({ ...c, fieldId })} /></SaveErrorField>
           <span className="text-ink-secondary text-sm">に</span>
           {c.op !== 'clear' && (
             <SaveErrorField names={["value","c.value"]}><SharedTextField
@@ -1106,7 +1107,7 @@ export function ActionConfigEditor({
           <SaveErrorField names={["markId","c.markId","mark_id","c.mark_id"]}><EntitySelect
             aria-label="対応マーク"
             value={String(c.markId ?? '')}
-            candidatesStatus={pickStatus(marks.map((m) => m.id), c.markId)}
+            candidatesStatus={pickStatus(marks.map((m) => m.id))}
             onChange={(value) => onChange({ ...c, markId: value || null })}
             options={[
               { value: '', label: 'マークを外す' },
@@ -1132,7 +1133,7 @@ export function ActionConfigEditor({
             /></SaveErrorField>
             {c.op !== 'resume_previous' && (
               <div className="min-w-0 flex-1">
-                <SaveErrorField names={["scenarioId","c.scenarioId"]}><EntityKindField kind="scenario" label="対象のシナリオ" options={scenarios} value={String(c.scenarioId ?? '')} candidatesStatus={pickStatus(scenarios.map((s) => s.id), c.scenarioId)}
+                <SaveErrorField names={["scenarioId","c.scenarioId"]}><EntityKindField kind="scenario" label="対象のシナリオ" options={scenarios} value={String(c.scenarioId ?? '')} candidatesStatus={pickStatus(scenarios.map((s) => s.id))}
                   placeholder={c.op === 'stop' ? '（このシナリオ）' : undefined} clearable={c.op === 'stop'}
                   onChange={(value) => onChange({ ...c, scenarioId: value })} /></SaveErrorField>
               </div>
@@ -1175,7 +1176,7 @@ export function ActionConfigEditor({
           <SaveErrorField names={["varKey","c.varKey","var_key","c.var_key"]}><EntitySelect
             kind="common_var" aria-label="共通情報"
             value={String(c.varKey ?? '')}
-            candidatesStatus={pickStatus(vars.map((v) => v.varKey), c.varKey)}
+            candidatesStatus={pickStatus(vars.map((v) => v.varKey))}
             onChange={(value) => onChange({ ...c, varKey: value })}
             options={[
               { value: '', label: '共通情報を選ぶ' },
@@ -1217,7 +1218,7 @@ export function ActionConfigEditor({
               kindName="テンプレート"
               value={templateId}
               options={templates}
-              status={pickStatus(templates.map((t) => t.id), templateId)}
+              status={pickStatus(templates.map((t) => t.id))}
               onChange={(value) => onChange({ ...c, templateId: value })}
             />
           </div>
@@ -1237,7 +1238,7 @@ export function ActionConfigEditor({
             kindName="リマインダ"
             value={typeof c.reminderId === 'string' ? c.reminderId : ''}
             options={reminders}
-            status={pickStatus(reminders.map((r) => r.id), c.reminderId)}
+            status={pickStatus(reminders.map((r) => r.id))}
             onChange={(value) => onChange({ ...c, reminderId: value })}
           />
         </div>
@@ -1256,7 +1257,7 @@ export function ActionConfigEditor({
             kindName="イベント予約"
             value={typeof c.eventId === 'string' ? c.eventId : ''}
             options={events}
-            status={pickStatus(events.map((e) => e.id), c.eventId)}
+            status={pickStatus(events.map((e) => e.id))}
             onChange={(value) => onChange({ ...c, eventId: value, slotId: null })}
           />
           {eventId && (
