@@ -142,6 +142,8 @@ export type MultiBodyProps = {
 }
 
 export type MultiProps = {
+  /** 候補に無い選択の呼び方（「見つからないタグを外す」の「タグ」）。 */
+  missingNoun?: string
   title: string
   headerIcon?: ReactNode
   description?: string

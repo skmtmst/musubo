@@ -135,6 +135,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
 
   const [tags, setTags] = useState<Array<{ id: string; name: string }>>([])
   const [tagsStatus, setTagsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [tagsRetry, setTagsRetry] = useState(0)
 
   async function duplicateSaved() {
     if (!eventId || !canDuplicate || saving || duplicating || loading) return
@@ -187,7 +188,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
     return () => {
       cancelled = true
     }
-  }, [accountId])
+  }, [accountId, tagsRetry])
 
   useEffect(() => {
     let cancelled = false
@@ -433,7 +434,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
         }} />
       </> : null} /> : null}
     {tab === 'slots' ? <SlotsTab accountId={accountId} eventId={eventId} slots={slots} setSlots={setSlots} operationAccounts={eventOperationAccounts(savedDraft, accountId)} /> : null}
-    {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} tagsStatus={tagsStatus} reservationUrls={reservationUrls} eventExamples={eventExamples} /> : null}
+    {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} tagsStatus={tagsStatus} onRetryTags={() => setTagsRetry((n) => n + 1)} reservationUrls={reservationUrls} eventExamples={eventExamples} /> : null}
     {beforeSave}
     {tab !== 'slots' ? <StickyBar destructive={tab === 'overview' && eventId && canDelete ? <Button variant="text" textTone="danger" onClick={() => { setDeleteError(''); setDeleteOpen(true) }} disabled={saving}>削除する</Button> : undefined} status={tab === 'overview'
       /* 変更のときは左端に［削除する］が入り幅が足りないので、説明の文は出さない（ボタンの名前で分かる）。 */
@@ -1016,6 +1017,7 @@ function PublishTab({
   update,
   tags,
   tagsStatus,
+  onRetryTags,
   reservationUrls,
   eventExamples,
 }: {
@@ -1023,6 +1025,7 @@ function PublishTab({
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
   tags: Array<{ id: string; name: string }>
   tagsStatus: 'loading' | 'ready' | 'error'
+  onRetryTags: () => void
   reservationUrls: React.ReactNode
   eventExamples: ReturnType<typeof eventExamplesForStyle>
 }) {
@@ -1037,7 +1040,7 @@ function PublishTab({
       <ToggleField checked={draft.waitlist_enabled === 1} onChange={(checked) => update('waitlist_enabled', checked ? 1 : 0)}
         description={<>ON: 定員に達したあとも申込を受け、待ちとして記録する<br />OFF: 定員に達したら締め切る<br />待ちの人は予約の件数に入りません。空きが出たら待ちの先頭へ自動で案内が送られ、本人が期限内に承諾すると確定します。申込者の画面から手動で次の方へ案内することもできます。</>}>キャンセル待ちを受ける</ToggleField>
       <Field label="公開対象" htmlFor="ev-visible-tag" note="絞ると、タグを持たない人にはイベントが存在しないものとして扱われます。URL を直接開いても表示されません。">
-        <SaveErrorField names={["visible_tag_id"]}><EntitySelect kind="tag" aria-label="公開対象" id="ev-visible-tag" candidatesStatus={tagsStatus} value={draft.visible_tag_id ?? ''} onChange={(value) => update('visible_tag_id', value === '' ? null : value)}
+        <SaveErrorField names={["visible_tag_id"]}><EntitySelect kind="tag" aria-label="公開対象" id="ev-visible-tag" candidatesStatus={tagsStatus} onRetryCandidates={onRetryTags} value={draft.visible_tag_id ?? ''} onChange={(value) => update('visible_tag_id', value === '' ? null : value)}
           options={[{ value: '', label: '友だち全員' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: `${tag.name} を持つ人だけ` }))]} /></SaveErrorField>
       </Field>
       <Field label="申込の締め切り" htmlFor="ev-entry-cutoff">

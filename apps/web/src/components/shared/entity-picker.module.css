@@ -176,6 +176,7 @@
 .tpFootNote { color: var(--color-ink-secondary); font-size: var(--text-caption); white-space: nowrap; }
 /* S2Vgi：一覧の下の「選んだもの」の帯（薄い緑の地・左に名前・右に件数）。 */
 .pickedBand { display: flex; align-items: center; gap: var(--tpl-picker-gap); width: 100%; min-width: 0; padding: var(--tpl-inbox-tp-band-pad); background: var(--polish-selection-bg); font-size: var(--text-caption); }
+.missingRow { display: flex; align-items: center; padding: var(--tpl-inbox-tp-band-pad); }
 .pickedLabel { flex: none; color: var(--color-ink); font-weight: 600; }
 .pickedNames { flex: 1; min-width: 0; overflow: hidden; color: var(--color-ink); text-overflow: ellipsis; white-space: nowrap; }
 .pickedCount { flex: none; color: var(--color-ink); font-weight: 600; }

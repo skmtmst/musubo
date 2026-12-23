@@ -121,7 +121,7 @@ it('タグを最後まで読めて保存した公開対象が無い時は、外�
   expect(updateEvent).not.toHaveBeenCalled()
 })
 
-it('無くなった公開対象を「友だち全員」と選び直した時だけ、全員に公開する形で保存する', async () => {
+it('無くなった公開対象を「友だち全員」へ選び替えた時だけ、全員に公開する形で保存する', async () => {
   listTags.mockResolvedValue({ success: true, data: [{ id: 'tag-other', name: '新規' }] })
   await openPublishTab()
   await screen.findByText('タグは今は選べません')
@@ -158,4 +158,27 @@ it('別のアカウントへ切り替えて読めた一覧に選んでいたタ�
   pressSave()
   await waitFor(() => expect(updateEvent).toHaveBeenCalledTimes(1))
   expect(updateEvent.mock.calls[0][2]).toMatchObject({ visible_tag_id: 'tag-b' })
+})
+
+it('タグを読んでいる間・読めなかった時は、窓を開いても「友だち全員」だけを選べず、確定もできない', async () => {
+  listTags.mockReturnValueOnce(new Promise(() => {}))
+  await openPublishTab()
+  fireEvent.click(document.getElementById('ev-visible-tag')!)
+  let dialog = screen.getAllByRole('dialog').at(-1)!
+  expect(within(dialog).queryByRole('radio', { name: /友だち全員/ })).toBeNull()
+  expect((within(dialog).getByRole('button', { name: '選択する' }) as HTMLButtonElement).disabled).toBe(true)
+  cleanup()
+
+  listTags.mockReset().mockRejectedValueOnce(new Error('network')).mockResolvedValue({ success: true, data: [{ id: 'tag-vip', name: '常連' }] })
+  await openPublishTab()
+  await screen.findByText('タグを読み込めませんでした')
+  fireEvent.click(document.getElementById('ev-visible-tag')!)
+  dialog = screen.getAllByRole('dialog').at(-1)!
+  expect(within(dialog).queryByRole('radio', { name: /友だち全員/ })).toBeNull()
+  expect((within(dialog).getByRole('button', { name: '選択する' }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(within(dialog).getByRole('button', { name: /もう一度/ }))
+  expect(await within(screen.getAllByRole('dialog').at(-1)!).findByRole('radio', { name: /常連/ })).toBeTruthy()
+  pressSave()
+  await waitFor(() => expect(updateEvent).toHaveBeenCalledTimes(1))
+  expect(updateEvent.mock.calls[0][2]).toMatchObject({ visible_tag_id: 'tag-vip' })
 })

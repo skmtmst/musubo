@@ -229,7 +229,7 @@ export function EntityKindPickerDialog({ kind, title, options, multiple = false,
   useEffect(() => { if (hasFolderInfo) load() }, [hasFolderInfo, load])
   const dialogTitle = title ?? `${def.noun}を選ぶ`
   if (multiple) {
-    return <EntityMultiPickerDialog title={dialogTitle} items={items} folders={hasFolderInfo ? folders : undefined} foldersFailed={hasFolderInfo && failed}
+    return <EntityMultiPickerDialog missingNoun={def.noun} title={dialogTitle} items={items} folders={hasFolderInfo ? folders : undefined} foldersFailed={hasFolderInfo && failed}
       initialIds={initialIds} unit={def.unit} allowEmpty={allowEmpty}
       confirmDisabled={confirmDisabled} confirmLockedReason={confirmLockedReason} canChangeNow={canChangeNow}
       createHref={def.createHref} createLabel={def.createLabel} onConfirm={onConfirm} onCancel={onCancel} />
