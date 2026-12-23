@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { CheckCheck, Sparkles, TriangleAlert } from 'lucide-react'
-import type { NotificationCenterData, NotificationCenterItem } from '@line-crm/shared'
+import type { BulkSnapshotScope, NotificationCenterData, NotificationCenterItem } from '@line-crm/shared'
 import { api } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { usePageTitle } from '@/components/shell/page-chrome'
@@ -27,11 +27,12 @@ import { Tabs } from '@/components/shared/tabs'
 import { STATE_TEXT } from '@/components/shared/not-connected'
 import { forbiddenMessageForRole, loadFailureCopyForRole, loadFailureNoticeForRole } from '@/components/shared/role-forbidden-message'
 import { runOptimistic } from '@/lib/undoable'
+import { notifyToast } from '@/components/shared/toast'
 import { isDashboardNotificationData } from '@/components/dashboard/notification-summary'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { useStaffRole } from '@/lib/staff-role'
 import { notificationDestination, notificationLinkLabel } from './destination'
-import { MarkAllReadDialog, readMarkAllRanges, sendMarkAllRead, type MarkAllCategory, type MarkAllReadRangeState } from './mark-all-read'
+import { MARK_ALL_CHANGED_NOTICE, markAllRangeReason, readMarkAllRanges, sendMarkAllRead, type MarkAllRangeState } from './mark-all-read'
 import {
   NOTIFICATION_TABS,
   isLineTokenNotification,
@@ -72,13 +73,14 @@ export default function NotificationsV8() {
   const lastListFailure = useRef<string | null>(null)
   const requestId = useRef(0)
   const markingIdsRef = useRef(new Set<string>())
-  /* 1件ずつの既読の送信。まとめて既読の範囲は、これが終わってから読む（範囲の印が送信の途中でずれないように）。 */
-  const pendingMarksRef = useRef(new Set<Promise<unknown>>())
   const markingAllRef = useRef(false)
   const [markingAll, setMarkingAll] = useState(false)
-  /* まとめて既読の窓。開いた時の店・分類・世代に結ぶ。 */
-  type MarkAllTarget = { viewKey: string; generation: number; accountId: string; category: MarkAllCategory; range: MarkAllReadRangeState; changed: boolean; failure?: string }
-  const [markAllTarget, setMarkAllTarget] = useState<MarkAllTarget | null>(null)
+  /* まとめて既読で送る範囲。一覧の1ページ目と一緒に受け取り、1件の既読の後は読み直す。 */
+  const [markAllRange, setMarkAllRange] = useState<{ state: MarkAllRangeState; scope?: BulkSnapshotScope }>({ state: 'loading' })
+  const rangeRequest = useRef(0)
+  /* 1件ずつの既読の送信。範囲は、これが終わってから読む（送信の途中で数がずれないように）。 */
+  const pendingMarksRef = useRef(new Set<Promise<unknown>>())
+  const [rangeChanged, setRangeChanged] = useState(false)
   const viewKeyRef = useRef('')
   const viewGeneration = useRef(0)
   const renderViewKey = `${selectedAccountId ?? ''}|${filter}`
@@ -88,7 +90,7 @@ export default function NotificationsV8() {
     markingIdsRef.current.clear()
     markingAllRef.current = false
   }
-  useEffect(() => { setMarkingAll(false); setMarkAllTarget(null) }, [renderViewKey])
+  useEffect(() => { setMarkingAll(false); setRangeChanged(false) }, [renderViewKey])
 
   const selectFilter = (next: NotificationTab) => {
     const query = new URLSearchParams(params.toString())
@@ -114,6 +116,9 @@ export default function NotificationsV8() {
       setError('')
       setLoadError(null)
     }
+    /* 1件の既読を送っている間に読んだ範囲は使わず、送り終えてから読み直す。 */
+    const rangeId = !append && pendingMarksRef.current.size === 0 ? ++rangeRequest.current : null
+    if (!append) setMarkAllRange({ state: 'loading' })
     try {
       const response = await api.notifications.center.list(selectedAccountId, {
         ...notificationQueryForTab(filter),
@@ -129,6 +134,10 @@ export default function NotificationsV8() {
         return [...current, ...response.data.items.filter((row) => !seen.has(row.id))]
       })
       setCounts(response.data.counts)
+      if (rangeId !== null && rangeRequest.current === rangeId && pendingMarksRef.current.size === 0) {
+        const scope = response.data.readScopes?.[markAllCategoryForTab(filter)]
+        setMarkAllRange(scope ? { state: 'ready', scope } : { state: 'error' })
+      } else if (!append) void refreshRangeRef.current()
       setLoadError(null)
       if (!append) setError('')
       else setError((current) => current === lastListFailure.current ? '' : current)
@@ -137,6 +146,7 @@ export default function NotificationsV8() {
       if (!append) {
         setItems([])
         setCounts(null)
+        if (rangeId !== null && rangeRequest.current === rangeId) setMarkAllRange({ state: 'error' })
       }
       const message = loadFailureNoticeForRole(caught, '通知', roleRef.current, 'store')
       lastListFailure.current = message
@@ -157,6 +167,28 @@ export default function NotificationsV8() {
    * 失敗が届くまでに別のアカウントへ移っていたら、前の一覧・数で今の一覧を巻き戻さない。
    */
   const sameView = (key: string, generation: number, request: number) => viewKeyRef.current === key && viewGeneration.current === generation && requestId.current === request
+
+  /* 1件の既読がすべて終わってから、まとめて既読の範囲を読み直す。 */
+  const refreshMarkAllRange = async () => {
+    if (!selectedAccountId) return
+    const accountId = selectedAccountId
+    const viewKey = viewKeyRef.current
+    const generation = viewGeneration.current
+    const category = markAllCategoryForTab(filter)
+    const id = ++rangeRequest.current
+    const isCurrent = () => viewKeyRef.current === viewKey && viewGeneration.current === generation && rangeRequest.current === id
+    setMarkAllRange({ state: 'loading' })
+    while (pendingMarksRef.current.size > 0) await Promise.allSettled([...pendingMarksRef.current])
+    try {
+      const [range] = await readMarkAllRanges([accountId], category)
+      if (isCurrent()) setMarkAllRange({ state: 'ready', scope: range!.scope })
+    } catch {
+      if (isCurrent()) setMarkAllRange({ state: 'error' })
+    }
+  }
+
+  const refreshRangeRef = useRef(refreshMarkAllRange)
+  refreshRangeRef.current = refreshMarkAllRange
 
   /* 既読は押した瞬間に画面へ反映し、裏で保存する。失敗したら未読へ戻してやり直せる知らせ。 */
   const markRead = (item: NotificationCenterItem) => {
@@ -179,6 +211,7 @@ export default function NotificationsV8() {
       )
     }
     apply(true)
+    void refreshMarkAllRange()
     runOptimistic({
       isCurrent,
       request: () => api.notifications.center.markRead(item.id, accountId).finally(() => {
@@ -197,46 +230,50 @@ export default function NotificationsV8() {
     router.push(notificationDestination(item, destinationContext))
   }
 
-  const sameTarget = (target: MarkAllTarget, current: MarkAllTarget | null) => current !== null && current.viewKey === target.viewKey && current.generation === target.generation
-  const readMarkAllRange = async (target: MarkAllTarget, changed: boolean) => {
-    setMarkAllTarget((current) => current && sameTarget(target, current) ? { ...current, range: { state: 'loading' }, changed, failure: undefined } : current)
-    try {
-      await Promise.allSettled([...pendingMarksRef.current])
-      const ranges = await readMarkAllRanges([target.accountId], target.category)
-      setMarkAllTarget((current) => current && sameTarget(target, current) ? { ...current, range: { state: 'ready', ranges } } : current)
-    } catch {
-      setMarkAllTarget((current) => current && sameTarget(target, current) ? { ...current, range: { state: 'error' } } : current)
-    }
-  }
-  const openMarkAll = () => {
-    if (!canMarkRead || !selectedAccountId || !counts || counts.unread === 0 || markingAllRef.current) return
-    const target: MarkAllTarget = { viewKey: viewKeyRef.current, generation: viewGeneration.current, accountId: selectedAccountId, category: markAllCategoryForTab(filter), range: { state: 'loading' }, changed: false }
-    setMarkAllTarget(target)
-    void readMarkAllRange(target, false)
-  }
-  const confirmMarkAll = async () => {
-    const target = markAllTarget
-    if (!target || target.range.state !== 'ready' || markingAllRef.current) return
-    if (viewKeyRef.current !== target.viewKey || viewGeneration.current !== target.generation) return
-    const isCurrent = () => viewKeyRef.current === target.viewKey && viewGeneration.current === target.generation
+  /*
+   * まとめて既読は、読んだ範囲をそのまま送る（範囲より後に届いた通知は未読のまま）。押した瞬間に画面へ反映し、
+   * 通ったら読み直す。数が変わっていたら戻して読み直し、押し直してもらう。ほかの失敗は戻して知らせる。
+   */
+  const markAllRead = async () => {
+    const range = markAllRange.scope
+    if (!canMarkRead || !selectedAccountId || !counts || counts.unread === 0 || markingAllRef.current || markAllRange.state !== 'ready' || !range) return
+    const accountId = selectedAccountId
+    const viewKey = viewKeyRef.current
+    const generation = viewGeneration.current
+    const request = requestId.current
+    const isCurrent = () => sameView(viewKey, generation, request)
+    const beforeItems = items
+    const beforeCounts = counts
+    const category = markAllCategoryForTab(filter)
     markingAllRef.current = true
     setMarkingAll(true)
+    setRangeChanged(false)
+    setItems((current) => current.map((row) => ({ ...row, isRead: true })))
+    setCounts((current) => (current ? { ...current, unread: Math.max(0, current.unread - range.expectedCount) } : current))
     try {
-      const outcome = await sendMarkAllRead(target.range.ranges, target.category)
+      const outcome = (await sendMarkAllRead([{ accountId, scope: range }], category)).get(accountId)
       if (!isCurrent()) return
-      if (outcome.changed && !outcome.failed) { void readMarkAllRange(target, true); return }
-      if (outcome.failed) {
-        setMarkAllTarget((current) => current && sameTarget(target, current) ? { ...current, failure: '通知をまとめて既読にできませんでした。もう一度お試しください。' } : current)
+      if (outcome === 'done') { void load(0, false); return }
+      setItems(beforeItems)
+      setCounts(beforeCounts)
+      if (outcome === 'changed') {
+        setRangeChanged(true)
         void load(0, false)
         return
       }
-      setMarkAllTarget(null)
-      void load(0, false)
+      notifyToast('通知をまとめて既読にできませんでした。', {
+        tone: 'error',
+        actionLabel: 'もう一度',
+        onAction: () => { if (isCurrent()) void markAllReadRef.current() },
+      })
     } finally {
       markingAllRef.current = false
-      if (isCurrent()) setMarkingAll(false)
+      if (viewKeyRef.current === viewKey && viewGeneration.current === generation) setMarkingAll(false)
     }
   }
+  const markAllReadRef = useRef(markAllRead)
+  markAllReadRef.current = markAllRead
+  const markAllReason = counts && counts.unread > 0 ? markAllRangeReason(markAllRange.state) : undefined
 
   const filters = NOTIFICATION_TABS.map((tab) => ({ id: tab.value, label: tab.label, count: counts ? notificationTabCount(counts, tab.value) : null }))
   const total = counts ? notificationTabCount(counts, filter) : 0
@@ -250,7 +287,7 @@ export default function NotificationsV8() {
       title="通知"
       help="musubo からの通知です。運用の異常、メンテナンス、新しい版の知らせが届きます。"
       actions={canMarkRead ? (
-        <Button variant="secondary" busy={markingAll} busyLabel="処理中…" widthReserve="idle" onClick={openMarkAll} disabled={!counts || counts.unread === 0}>
+        <Button variant="secondary" busy={markingAll} busyLabel="処理中…" widthReserve="idle" onClick={() => { void markAllRead() }} disabled={!counts || counts.unread === 0 || markAllRange.state !== 'ready'} disabledReason={markAllReason}>
           <CheckCheck aria-hidden="true" className={styles.buttonIcon} />
           {filter === 'system' ? 'この分類をすべて既読にする' : 'すべて既読にする'}
         </Button>
@@ -267,6 +304,8 @@ export default function NotificationsV8() {
             onClick: () => selectFilter(entry.id),
           }))}
         />
+
+        {rangeChanged ? <Notice tone="warn" role="status" message={MARK_ALL_CHANGED_NOTICE} /> : null}
 
         {error && !listFailed ? (
           <Notice
@@ -331,20 +370,6 @@ export default function NotificationsV8() {
           </p>
           <TextLink href="/line-notifications?tab=operator">通知設定</TextLink>
         </div>
-
-        {markAllTarget && selectedAccountId ? (
-          <MarkAllReadDialog
-            open={markAllTarget.viewKey === renderViewKey && markAllTarget.generation === viewGeneration.current && canMarkRead}
-            category={markAllTarget.category}
-            range={markAllTarget.range}
-            changed={markAllTarget.changed}
-            failure={markAllTarget.failure}
-            busy={markingAll}
-            accounts={[{ id: markAllTarget.accountId }]}
-            onConfirm={confirmMarkAll}
-            onCancel={() => setMarkAllTarget(null)}
-          />
-        ) : null}
 
         {hasMore ? (
           <div className={styles.more}>

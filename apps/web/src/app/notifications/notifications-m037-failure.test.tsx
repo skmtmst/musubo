@@ -52,10 +52,19 @@ import { ApiError } from '@/lib/api'
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 import NotificationsPage from './page'
 
+/* まとめて既読の範囲（店の今の未読の数と印）。 */
+const readScopes = (unread: number) => {
+  const scope = { before: '2026-09-26T10:00:00.000Z', maxRowId: 1, expectedCount: unread, token: `token-${unread}` }
+  return { all: scope, error: { ...scope, expectedCount: 0 }, update: { ...scope, expectedCount: 0 } }
+}
+/* 一覧の読み込みだけを数える（すべて既読の範囲を読み直す1件だけの読み込みは数えない）。 */
+const pageReads = () => fixture.list.mock.calls.filter(([, query]) => query?.limit !== 1).length
+
 const EMPTY_DATA = {
   items: [],
   counts: { all: 0, error: 0, update: 0, unread: 0 },
   unreadCount: 0,
+  readScopes: readScopes(0),
 }
 
 const ONE_UNREAD = {
@@ -67,6 +76,7 @@ const ONE_UNREAD = {
   ],
   counts: { all: 1, error: 0, update: 0, unread: 1 },
   unreadCount: 1,
+  readScopes: readScopes(1),
 }
 
 beforeEach(() => {
@@ -147,7 +157,7 @@ describe('M037 既読付けの失敗は元に戻してやり直せる知らせ�
     expect(within(list).getByRole('link', { name: rowName }).textContent).toContain('（未読）')
     const markAll = screen.getByRole('button', { name: 'すべて既読にする' })
     expect(markAll.disabled).toBe(false)
-    expect(fixture.list).toHaveBeenCalledTimes(1)
+    expect(pageReads()).toBe(1)
 
     // 2. 実row click→同ID/accountへ単件API1回・push(/updates)。pending中は未読印消失・全既読disabled。
     fireEvent.click(within(list).getByRole('link', { name: rowName }))
@@ -165,7 +175,7 @@ describe('M037 既読付けの失敗は元に戻してやり直せる知らせ�
     expect(screen.getByRole('button', { name: 'すべて既読にする' }).disabled).toBe(false)
     await waitFor(() => expect(screen.getByText('通知を既読にできませんでした。')).toBeTruthy())
     expect(screen.getByRole('button', { name: 'もう一度' })).toBeTruthy()
-    expect(fixture.list).toHaveBeenCalledTimes(1)
+    expect(pageReads()).toBe(1)
     expect(fixture.markAllRead).not.toHaveBeenCalled()
 
     // 4. 実Toast retry→2回目は同ID/account、success:falseで再び復元 (二重増加なし)。
@@ -194,7 +204,7 @@ describe('M037 既読付けの失敗は元に戻してやり直せる知らせ�
     ).not.toContain('（未読）'))
     expect(screen.getByRole('button', { name: 'すべて既読にする' }).disabled).toBe(true)
     expect(screen.queryByText('通知を既読にできませんでした。')).toBeNull()
-    expect(fixture.list).toHaveBeenCalledTimes(1)
+    expect(pageReads()).toBe(1)
     expect(fixture.markAllRead).not.toHaveBeenCalled()
     expect(within(list).getByRole('link', { name: rowName }).getAttribute('href')).toBe('/updates')
   })

@@ -28,12 +28,13 @@ const markAllRead = vi.fn(() => Promise.resolve({ success: true }))
 let items: NotificationCenterItem[] = []
 let totalOverride: number | null = null
 let listImpl: ((...args: unknown[]) => Promise<unknown>) | null = null
-const list = vi.hoisted(() => vi.fn())
-const readScopesOf = (rows: NotificationCenterItem[]) => {
-  const scope = (count: number, key: string) => ({ before: '2026-08-26T00:00:00.000Z', maxRowId: 9, expectedCount: count, token: `${key}-${count}` })
+/* まとめて既読の範囲（店の今の未読の数と印）。種類ごとに今の未読を数える。 */
+const scopeOf = (kind: string, expectedCount: number) => ({ before: '2026-10-07T00:00:00.000Z', maxRowId: 9, expectedCount, token: `${kind}-${expectedCount}` })
+function readScopesOf(rows: Array<{ isRead: boolean; category: string }>) {
   const unread = rows.filter((x) => !x.isRead)
-  return { all: scope(unread.length, 'all'), error: scope(unread.filter((x) => x.category === 'error').length, 'error'), update: scope(unread.filter((x) => x.category === 'update').length, 'update') }
+  return { all: scopeOf('all', unread.length), error: scopeOf('error', unread.filter((x) => x.category === 'error').length), update: scopeOf('update', unread.filter((x) => x.category === 'update').length) }
 }
+const list = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', () => ({
   api: {
     notifications: {
@@ -156,10 +157,6 @@ describe('V8 通知', () => {
     await screen.findByText('Webhook の遅れ')
     expect(list).toHaveBeenLastCalledWith('account-a', { ...sent, limit: 50, offset: 0 })
     fireEvent.click(screen.getByRole('button', { name: label }))
-    const dialog = await screen.findByRole('dialog')
-    expect(markAllRead).not.toHaveBeenCalled()
-    await waitFor(() => expect(within(dialog).getByText(/件を既読にします/)).toBeTruthy())
-    fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' }))
     await waitFor(() => expect(markAllRead).toHaveBeenCalledWith('account-a', scope, readScopesOf(items)[scope as 'all' | 'error']))
   })
 
@@ -241,6 +238,7 @@ describe('取得失敗時の役割別案内と再読み込み復旧', () => {
           items,
           counts: { all: items.length, error: 2, update: 2, unread: 2 },
           unreadCount: 2,
+          readScopes: readScopesOf(items),
         },
       }
     }
