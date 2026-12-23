@@ -11,7 +11,7 @@ import { extractApiErrorMessage } from '@/lib/api'
 import EntitySelect from '@/components/shared/entity-select'
 
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseHqMessageCard, type HqMessageCard, type HqMessageReference } from '@line-crm/shared'
 import { hqTemplatesApi } from '@/lib/hq-templates-api'
 import { decodeImageSize } from './image-size'
@@ -138,12 +138,18 @@ export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt 
   const card: HqMessageCard = value.card ?? { format: 'text', title: '', body: value.template.messageContent, buttons: [] }
   const [references, setReferences] = useState<HqMessageReference[]>([]), [referenceError, setReferenceError] = useState('')
   const [referencesStatus, setReferencesStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const load = () => { setReferencesStatus('loading'); return hqTemplatesApi.messageReferences().then(rows => { setReferences(rows); setReferenceError(''); setReferencesStatus('ready') }).catch(() => { setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。'); setReferencesStatus('error') }) }
-  useEffect(() => {
-    let alive = true
-    void hqTemplatesApi.messageReferences().then(rows => { if (alive) { setReferences(rows); setReferencesStatus('ready') } }).catch(() => { if (alive) { setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。'); setReferencesStatus('error') } })
-    return () => { alive = false }
+  const referenceRequest = useRef(0)
+  const load = useCallback(() => {
+    const request = ++referenceRequest.current
+    setReferencesStatus('loading')
+    return hqTemplatesApi.messageReferences()
+      .then(rows => { if (request !== referenceRequest.current) return; setReferences(rows); setReferenceError(''); setReferencesStatus('ready') })
+      .catch(() => { if (request !== referenceRequest.current) return; setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。'); setReferencesStatus('error') })
   }, [])
+  useEffect(() => {
+    void load()
+    return () => { referenceRequest.current += 1 }
+  }, [load])
   const update = (next: HqMessageCard) => onChange(withMessageCard(value, next))
   const updateButton = (id: string, patch: Partial<HqMessageCard['buttons'][number]>) => update({ ...card, buttons: card.buttons.map(button => button.id === id ? { ...button, ...patch } : button) })
   return <div className={styles.stack}>
@@ -154,7 +160,7 @@ export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt 
       <ImageUpload purpose="message" disabled={disabled} onBusyChange={onBusyChange} onReceipt={onReceipt} onUploaded={media => { const next = withUploadedImage(value, media); onChange(withMessageCard(next, { ...card, imageMediaId: media.id })) }} />
       {card.imageMediaId && <button type="button" disabled={disabled} onClick={() => { const { imageMediaId: removed, ...next } = card; update(next) }}>画像を外す</button>}
       <h2>ボタン</h2>
-      {referenceError && <Notice tone="danger" action={<Button type="button" size="compact" disabled={disabled} onClick={() => void load()}>参照先を再読み込み</Button>}>{referenceError}</Notice>}
+      {referenceError && <Notice tone="danger" action={<Button type="button" size="compact" disabled={disabled || referencesStatus === 'loading'} onClick={() => void load()}>参照先を再読み込み</Button>}>{referenceError}</Notice>}
       {card.buttons.map((button, index) => <div key={button.id} className={styles.stack}>
         <label className={styles.field}>ボタン{index + 1}の文字<SharedTextField bordered padding="lg" aria-label={`ボタン${index + 1}の文字`} maxLength={20} disabled={disabled} value={button.label} onChange={event => updateButton(button.id, { label: event.target.value })} /></label>
         <TapActionField name={`ボタン${index + 1}`} kindLabel={`ボタン${index + 1}を押したとき`} scope="hq" hasLiff readOnly={disabled} layout="stack"

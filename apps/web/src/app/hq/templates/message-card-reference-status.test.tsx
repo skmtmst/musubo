@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import TemplateDefinitionEditor, { definitionForName, freshDefinition } from './template-definition-editor'
 import { hqTemplatesApi } from '@/lib/hq-templates-api'
 import type { MessageTemplateDefinition } from '@/lib/hq-templates-api'
@@ -54,4 +54,28 @@ test('読めなかったあと再読み込みで読めたら、保存した先�
   fireEvent.click(screen.getByRole('button', { name: '参照先を再読み込み' }))
   expect(await screen.findByText('回答（本店）')).toBeTruthy()
   expect(screen.queryByText('参照先を読み込めませんでした')).toBeNull()
+})
+
+test('再読み込みの返事を待つ間は、再読み込みをもう一度押せない', async () => {
+  vi.mocked(hqTemplatesApi.messageReferences)
+    .mockRejectedValueOnce(new Error('network'))
+    .mockReturnValueOnce(new Promise(() => {}))
+  renderEditor()
+  expect(await screen.findByText('参照先を読み込めませんでした')).toBeTruthy()
+  const retry = screen.getByRole('button', { name: '参照先を再読み込み' }) as HTMLButtonElement
+  fireEvent.click(retry)
+  expect(retry.disabled).toBe(true)
+  fireEvent.click(retry)
+  expect(hqTemplatesApi.messageReferences).toHaveBeenCalledTimes(2)
+})
+
+test('画面を閉じたあとに届いた返事は捨てる', async () => {
+  let fail: (reason: unknown) => void = () => {}
+  vi.mocked(hqTemplatesApi.messageReferences).mockReturnValue(new Promise((_, reject) => { fail = reject }))
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const view = render(<TemplateDefinitionEditor type="template" value={savedCard()} disabled={false} onChange={() => undefined} />)
+  view.unmount()
+  await act(async () => { fail(new Error('late')) })
+  expect(errors).not.toHaveBeenCalled()
+  errors.mockRestore()
 })
