@@ -8,6 +8,12 @@ import { classifySingleStatement } from './incoming-webhook-fenced-db.js';
 
 const aliasesForDb=new WeakMap<D1Database,Map<string,string>>();
 const rawForDb=new WeakMap<D1Database,D1Database>();
+/** 友だちの照会（packages/db の friend-account-identity.ts）が SQL の末尾に付ける印。 */
+const FRIEND_IDENTITY_READ='/* workflow:friend-identity */';
+const FRIEND_INSERT=/^\s*INSERT\s+(OR\s+IGNORE\s+)?INTO\s+friends\b/i;
+/** 未割当の行の引き当て（ensureFriendFromWebhookUser）と、登録済みの行の更新（upsertFriend）。どちらも最後の ? が行の ID。 */
+const FRIEND_CLAIM=/^\s*UPDATE\s+friends\s+SET\s+line_account_id\s*=\s*\?\s*,\s*updated_at\s*=\s*\?\s+WHERE\s+id\s*=\s*\?(?=\s+AND\s+line_account_id\s+IS\s+NULL\b)/i;
+const FRIEND_REGISTER=/^\s*UPDATE\s+friends\s+SET\s+display_name\s*=\s*\?[\s\S]*?\bline_account_id\s*=\s*COALESCE\(line_account_id,\s*\?\)[\s\S]*?\bWHERE\s+id\s*=\s*\?/i;
 /** 送信直前の最新状態は、再生される SQL 計画とは別に読み取る。 */
 export function rawWorkflowDb(db:D1Database):D1Database { return rawForDb.get(db) ?? db; }
 export function normalizeWorkflowResult<T>(db:D1Database,value:T):T{
@@ -18,6 +24,7 @@ export function normalizeWorkflowResult<T>(db:D1Database,value:T):T{
 export function workflowMutationDb(db:D1Database,root:WorkflowStepRef,owner:string,prefix:string):D1Database {
   let writes=0,reads=0;
   const aliases=new Map<string,string>();
+  const storedFriends=new Set<string>();
   const originals=new WeakMap<D1PreparedStatement,{sql:string;args:unknown[]}>();
   const mapped=(args:unknown[])=>args.map(arg=>typeof arg==='string'?(aliases.get(arg) ?? arg):arg);
   const execute=async(items:Array<{sql:string;args:unknown[]}>)=>{
@@ -31,7 +38,11 @@ export function workflowMutationDb(db:D1Database,root:WorkflowStepRef,owner:stri
     for(let i=0;i<items.length;i++)for(let j=0;j<items[i]!.args.length;j++){
       const current=items[i]!.args[j],original=plan[i]!.args[j];
       if(typeof current==='string' && typeof original==='string' && current!==original
-        && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(current) && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(original))aliases.set(current,original);
+        && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(current) && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(original)){
+        // 保存済みの友だちの ID は一時 UUID ではない。読み替えると、別の店の友だちへ書くことがある。
+        if(storedFriends.has(current))throw new Error('workflow_plan_changed');
+        aliases.set(current,original);
+      }
     }
     if(previous.status==='succeeded')return JSON.parse(previous.result_json!) as D1Result[];
     const claimed=await claimWorkflowStep(db,ref);
@@ -52,8 +63,28 @@ export function workflowMutationDb(db:D1Database,root:WorkflowStepRef,owner:stri
       return plan.map((_item,i)=>results[3+2*i]!);
     }catch(error){await failWorkflowStep(db,ref,claimed.lease_owner!,{delayMs:0});throw error;}
   };
+  /**
+   * 友だちの照会は、行を足す・引き当てると次から答えが変わる。答えは控えず、記録済みの次の書込から当時の答えを戻す。
+   * 次の書込が友だちの追加なら「いなかった」、未割当の引き当てなら「その行が未割当だった」。記録が無ければいまの値を使う。
+   * 書こうとした行がいま自店の物でなければ、中身は返さず、その ID と「未割当」だけを返す。
+   */
+  const readFriendIdentity=async(statement:D1PreparedStatement)=>{
+    const next=await getWorkflowStep(db,{...root,stepKey:`${prefix}:sql:${writes}`});
+    const planned=(JSON.parse(next?.input_json ?? '[]') as Array<{sql:string;args:unknown[]}>)[0];
+    if(planned && FRIEND_INSERT.test(planned.sql))return null;
+    const row=await statement.first<{id:string;line_account_id:string|null}>();
+    const claim=planned?.sql.match(FRIEND_CLAIM)?.[0],target=claim ?? planned?.sql.match(FRIEND_REGISTER)?.[0];
+    if(planned && target){
+      const id=planned.args[target.split('?').length-2];
+      if(row?.id!==id)return {id,line_account_id:null};
+      if(claim)return {...row,line_account_id:null};
+    }
+    if(row)storedFriends.add(row.id);
+    return row;
+  };
   const read=async(sql:string,args:unknown[],method:'first'|'all',column?:string)=>{
     const statement=db.prepare(sql).bind(...mapped(args));
+    if(method==='first' && column===undefined && sql.trimEnd().endsWith(FRIEND_IDENTITY_READ))return readFriendIdentity(statement);
     // 資格情報は常に現在値を使い、アカウントや秘密値を含む問い合わせを写しやキャッシュへ残さない。
     if(/\b(line_accounts|.*credentials.*|.*secrets.*|.*tokens.*|staff_sessions)\b/i.test(sql))return column===undefined?statement[method]():statement.first(column);
     const ref={...root,stepKey:`${prefix}:read:${reads++}`};
