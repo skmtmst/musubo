@@ -21,6 +21,7 @@ import { RowNameLink } from '@/components/shared/table';
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBulkRunner } from '@/components/shared/bulk-runner';
+import { useOptionalAccount } from '@/contexts/account-context';
 import { useSearchParams } from 'next/navigation';
 import { ArrowLeft, MessageSquare, Users, Timer, Download, MessageCircle, Pause, Pencil, RotateCcw } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
@@ -360,10 +361,12 @@ export default function AutoReplyRunsV8() {
    * 「失敗した処理をもう一度」：今のページでやり直せる失敗を、まとめて操作の共通の流れで順に実行する。
    * 途中でページ・期間・権限が変わったら残りは実行しない。
    */
+  /* 店を切り替えたら残りは実行しない。 */
+  const storeScope = useOptionalAccount()?.selectedAccountId ?? ''
   const retryRunner = useBulkRunner<AutoReplyRun>({
     getId: (item) => item.id,
     live: canChange ? items.filter((item) => !isDeliveryUnconfirmed(item) && item.canRetry && matchesFilter(item, 'failed')) : [],
-    scope: `${requestedRuleId}|${page}|${pageSize}|${range.from ?? ''}|${range.to ?? ''}|${canChange}`,
+    scope: `${storeScope}|${requestedRuleId}|${page}|${pageSize}|${range.from ?? ''}|${range.to ?? ''}|${canChange}`,
     allowed: canChange,
     loading,
   })
@@ -387,11 +390,13 @@ export default function AutoReplyRunsV8() {
       }
     })
     if (!out || out.interrupted) return
+    const retried = out.succeeded.length
+    /* 途中で権限が無いと断られても、済んだ分は伝えて一覧を読み直す。 */
     if (denied) {
-      setActionMessage(NO_RETRY_PERMISSION)
+      setActionMessage(`${retried > 0 ? `失敗した処理を${retried} 件もう一度実行しました。` : ''}${NO_RETRY_PERMISSION}`)
+      await load()
       return
     }
-    const retried = out.succeeded.length
     const failed = out.failed.filter(({ cause }) => !(cause instanceof RetryAlreadyHandled)).length
     setActionMessage(
       failed > 0

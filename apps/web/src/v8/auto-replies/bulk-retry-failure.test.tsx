@@ -62,3 +62,21 @@ it('まとめて実行し直す途中でページを移ったら、残りの行�
  expect(f.retry).toHaveBeenCalledTimes(1);
  expect(f.retry).not.toHaveBeenCalledWith('run-synthetic-2');
 });
+
+it('まとめて実行し直す途中で権限が無いと断られたら、済んだ件数も伝えて一覧を読み直す', async()=>{
+ const response = await f.runs();
+ const second = {...response.data.items[0], id:'run-synthetic-2'};
+ response.data.items = [response.data.items[0], second];
+ f.runs.mockResolvedValue(response);
+ const {ApiError} = await import('@/lib/api');
+ f.retry.mockReset();
+ f.retry.mockResolvedValueOnce({success:true}).mockRejectedValueOnce(new ApiError(403, 'forbidden'));
+ await act(async()=>root.render(<Runs/>));
+ const loadsBefore = f.runs.mock.calls.length;
+ const b=[...host.querySelectorAll('button')].find(x=>x.textContent?.includes('失敗した処理をもう一度'));
+ await act(async()=>{b!.click()});
+ await act(async()=>{});
+ expect(f.retry).toHaveBeenCalledTimes(2);
+ expect(host.textContent).toContain('失敗した処理を1 件もう一度実行しました。');
+ expect(f.runs.mock.calls.length).toBeGreaterThan(loadsBefore);
+});
