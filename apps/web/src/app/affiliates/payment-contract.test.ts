@@ -89,6 +89,7 @@ vi.mock('@/lib/api', async (orig) => {
 })
 
 import PaymentTab from '@/v8/affiliates/payment'
+import { ApiError } from '@/lib/api'
 import { AffiliatePaymentConfirmDialog } from '@/v8/affiliates/dialogs'
 
 const sampleSettlement = {
@@ -191,7 +192,7 @@ describe('管理画面 支払いの追記台帳・明細発行・個別確定の
   it('明細一括発行で1人失敗しても全体を止めず、失敗した人の名前と再試行案内を出す', async () => {
     mocks.createStatement
       .mockResolvedValueOnce({ success: true, data: { statementId: 'st-1' }, notificationAttempted: true })
-      .mockRejectedValueOnce(new Error('line error'))
+      .mockRejectedValueOnce(new ApiError(422, 'line error'))
 
     const { container } = render(React.createElement(PaymentTab))
     const closeOpenBtn = await screen.findByRole('button', { name: /期間を締める/ })

@@ -7,9 +7,9 @@ export type StatementResendOutcome = {
   failed: Array<{ name: string; reason: string }>
   /** 返事が無く、送り直せたか分からない人。 */
   uncertain: string[]
-  /** 送り直したが、LINEが届けられなかった人の数。 */
+  /** 送り直しても、LINEが届けられなかった人の数。 */
   undelivered: number
-  /** 送り直したが、届いたかLINEから確かめられない人の数。 */
+  /** 送り直しても、届いたかLINEから確かめられない人の数。 */
   unknown: number
   skipped: number
 }
@@ -32,7 +32,7 @@ export function resendFailureText(outcome: StatementResendOutcome): string {
   return `LINEの知らせの送り直しに失敗しました：${reasons(outcome.failed)}。`
 }
 
-/** 送り直した画面に出す知らせ。2行で切れるので、名前と理由は一覧の上の案内に任せ、種類が混ざる時は人数だけを並べる。 */
+/** 再送した画面に出す知らせ。2行で切れるので、名前と理由は一覧の上の案内に任せ、種類が混ざる時は人数だけを並べる。 */
 export function resendToastText(outcome: StatementResendOutcome): string {
   const count = (value: number) => formatNumber(value)
   const others = outcome.uncertain.length + outcome.undelivered + outcome.unknown + outcome.skipped

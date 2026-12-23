@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushListUrlState } from '@/components/shared/list-url-state'
-import { ApiError } from '@/lib/api'
+import { ApiError, type AffiliateSettlementResume } from '@/lib/api'
 import { AffiliateShell } from './frame'
 
 const mocks = vi.hoisted(() => ({
@@ -30,6 +30,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 })
 
 import PaymentTab from './payment'
+import { acceptLedger, createStatementClock, newStatementMemory } from './statement-memory'
 
 type Notice = { status: 'sent' | 'failed' | 'unknown' | 'skipped'; retryable?: boolean }
 const PEOPLE = [['aff-1', '山田太郎'], ['aff-2', '佐藤花子'], ['aff-3', '鈴木一郎']] as const
@@ -256,5 +257,74 @@ describe('LINEの知らせの再送で返事が無かった人', () => {
     await resend()
     await waitFor(()=>expect(mocks.createStatement).toHaveBeenCalledTimes(1))
     expect(mocks.createStatement.mock.calls[0]![0]).toMatchObject({affiliateId:'aff-2'})
+  })
+
+  it('再送より前に開始した裏の読み取りの遅い返事で新しい未確認の印を消さない', async () => {
+    mocks.settlementCurrent.mockResolvedValue(ledger([FAILED, FAILED, SENT]))
+    render(<Shell />)
+    await screen.findByRole('button', RESEND)
+    let release!: (value: ReturnType<typeof ledger>) => void
+    const delayed = new Promise<ReturnType<typeof ledger>>(resolve => { release = resolve })
+    mocks.settlementCurrent.mockClear()
+    mocks.settlementCurrent.mockImplementationOnce(() => delayed)
+    replies({'aff-1':async()=>{throw new ApiError(409,'締め内容が更新されています','VERSION_CONFLICT')},'aff-2':async()=>sentReply})
+    await resend()
+    await waitFor(()=>expect(mocks.settlementCurrent).toHaveBeenCalledTimes(1))
+    await waitFor(()=>expect(screen.getByRole('button',RESEND)).toHaveProperty('disabled',false))
+    mocks.settlementCurrent.mockRejectedValue(new TypeError('Failed to fetch'))
+    mocks.createStatement.mockClear()
+    replies({'aff-1':async()=>{throw new TypeError('Failed to fetch')}})
+    await resend()
+    await screen.findByRole('button',RELOAD)
+    expect(mocks.createStatement).toHaveBeenCalledTimes(1)
+    expect(mocks.createStatement.mock.calls[0]![0]).toMatchObject({affiliateId:'aff-1'})
+    await act(async()=>{release(ledger([FAILED,SENT,SENT]));await Promise.resolve()})
+    expect(screen.getByRole('button',RELOAD)).toBeTruthy()
+    expect(screen.queryByRole('button',RESEND)).toBeNull()
+  })
+
+  it('送り直しより前に始めた読み取りの遅い返事で、送れた人を未達へ戻さない', async () => {
+    mocks.settlementCurrent.mockResolvedValue(ledger([FAILED, FAILED, SENT]))
+    render(<Shell />)
+    await screen.findByRole('button', RESEND)
+    let release!: (value: ReturnType<typeof ledger>) => void
+    mocks.settlementCurrent.mockClear()
+    mocks.settlementCurrent.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    mocks.settlementCurrent.mockImplementation(() => new Promise(() => {}))
+    replies({ 'aff-1': async () => { throw new ApiError(409, '締め内容が更新されています', 'VERSION_CONFLICT') }, 'aff-2': async () => sentReply })
+    await resend()
+    await waitFor(() => expect(mocks.settlementCurrent).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('button', RESEND)).toHaveProperty('disabled', false))
+    /* 2回目は送れるが、届いたか分からない。裏の読み直しはまだ返らない。 */
+    mocks.settlementPreview.mockImplementation(() => new Promise(() => {}))
+    replies({ 'aff-1': async () => ({ ...sentReply, notificationStatus: 'failed', notificationRetryable: false }) })
+    await resend()
+    await waitFor(() => expect(screen.queryByRole('button', RESEND)).toBeNull())
+    await act(async () => { release(ledger([FAILED, SENT, SENT])); await Promise.resolve() })
+    expect(screen.queryByRole('button', RESEND)).toBeNull()
+  })
+})
+
+describe('台帳を控えへ写す時の順番', () => {
+  it('送った後に始めた読み取りだけが、発行済み・知らせの状態・確認できない印を変える', () => {
+    const memory = newStatementMemory()
+    const clock = createStatementClock()
+    const before = clock.now()
+    memory.issuedIds.add('aff-1')
+    memory.noticeStates = { 'aff-1': { status: 'sent', retryable: false } }
+    memory.uncertainNoticeIds.add('aff-1')
+    clock.stamp(memory, ['aff-1'])
+    const old = ledger([FAILED, FAILED, SENT]).data as unknown as AffiliateSettlementResume
+    old.affiliates[0]!.statementIssued = false
+
+    const kept = acceptLedger(memory, old, before)
+    expect(kept.affiliates[0]).toMatchObject({ statementIssued: true, statementNotificationStatus: 'sent' })
+    expect(kept.affiliates[1]).toMatchObject({ statementIssued: true, statementNotificationStatus: 'failed' })
+    expect([...memory.issuedIds].sort()).toEqual(['aff-1', 'aff-2', 'aff-3'])
+    expect([...memory.uncertainNoticeIds]).toEqual(['aff-1'])
+
+    const fresh = acceptLedger(memory, ledger([FAILED, SENT, SENT]).data as unknown as AffiliateSettlementResume, clock.now())
+    expect(fresh.affiliates[0]).toMatchObject({ statementNotificationStatus: 'failed', statementNotificationRetryable: true })
+    expect(memory.uncertainNoticeIds.size).toBe(0)
   })
 })

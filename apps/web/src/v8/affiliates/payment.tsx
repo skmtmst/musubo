@@ -8,6 +8,7 @@ import { NETWORK_FAILURE_MESSAGE } from '@/lib/api/transport/errors'
 import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, type StatementResendOutcome } from './statement-resend-outcome'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { daysUntilClose } from './payment-dates'
+import { acceptLedger, createStatementClock, newStatementMemory, type ScopedStatementMemory, type FailedStatementRecord, type StatementNoticeState } from './statement-memory'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -67,18 +68,6 @@ type StatementMemberSource = {
   statementIssued?: boolean
 }
 
-type FailedStatementRecord = {
-  affiliateId: string
-  affiliateName: string
-  kind: 'failed' | 'uncertain'
-  reason: string
-}
-
-type StatementNoticeState = {
-  status: 'sent' | 'failed' | 'unknown' | 'skipped'
-  retryable: boolean
-}
-
 type UnnotifiedStatementRecord = {
   affiliateId: string
   affiliateName: string
@@ -88,17 +77,7 @@ type UnnotifiedStatementRecord = {
   uncertain: boolean
 }
 
-type ScopedStatementMemory = {
-  issuedIds: Set<string>
-  problems: FailedStatementRecord[]
-  noticeStates: Record<string, StatementNoticeState>
-  /** 送り直せたか確認できない人。台帳を読んで、その人の状態が分かった時だけ外す。 */
-  uncertainNoticeIds: Set<string>
-}
 
-function newStatementMemory(): ScopedStatementMemory {
-  return { issuedIds: new Set(), problems: [], noticeStates: {}, uncertainNoticeIds: new Set() }
-}
 
 const MAX_REMEMBERED_STATEMENT_KEYS = 2000
 const statementIdempotencyKeys = new Map<string, string>()
@@ -213,6 +192,7 @@ export default function PaymentTab() {
   const issuingScopesRef = useRef(new Set<string>())
   /* アカウント切替で遅れて戻った前アカウントの応答を捨てる。 */
   const loadSeq = useRef(0)
+  const [statementClock] = useState(createStatementClock)
 
   const beginAccountBusy = useCallback((targetAccountId: string) => {
     if (!mountedRef.current) return
@@ -240,38 +220,15 @@ export default function PaymentTab() {
     return created
   }, [])
 
-  const syncScopeMemoryWithServer = useCallback(
-    (scopeKey: string, settlement: AffiliateSettlementResume): Set<string> => {
-      const mem = ensureScopeMemory(scopeKey)
-      const serverIssued = new Set(
-        settlement.affiliates.filter((item) => item.statementIssued).map((item) => item.affiliateId),
-      )
-      mem.issuedIds = new Set(serverIssued)
-      mem.problems = mem.problems.filter((item) => !serverIssued.has(item.affiliateId))
-      const nextNotices: Record<string, StatementNoticeState> = {}
-      for (const item of settlement.affiliates) {
-        if (!item.statementIssued) continue
-        if (item.statementNotificationStatus !== undefined) {
-          nextNotices[item.affiliateId] = {
-            status: item.statementNotificationStatus,
-            retryable:
-              item.statementNotificationStatus === 'failed' && Boolean(item.statementNotificationRetryable),
-          }
-        } else if (mem.noticeStates[item.affiliateId]) {
-          nextNotices[item.affiliateId] = mem.noticeStates[item.affiliateId]!
-        }
-      }
-      mem.noticeStates = nextNotices
-      const known = new Set(settlement.affiliates.filter((item) => item.statementNotificationStatus !== undefined).map((item) => item.affiliateId))
-      mem.uncertainNoticeIds = new Set([...mem.uncertainNoticeIds].filter((id) => !known.has(id)))
-      return serverIssued
-    },
+  const acceptScopeLedger = useCallback(
+    (scopeKey: string, ledger: AffiliateSettlementResume, readAt: number) => acceptLedger(ensureScopeMemory(scopeKey), ledger, readAt),
     [ensureScopeMemory],
   )
 
   const load = useCallback(async (options?: { background?: boolean }) => {
     const background = options?.background === true
     const seq = ++loadSeq.current
+    const readAt = statementClock.now()
     if (!accountId) {
       setLoadState('error')
       return
@@ -298,12 +255,11 @@ export default function PaymentTab() {
       if (!settlement.success || !Array.isArray(settlement.data.affiliates)) throw new Error('payment data malformed')
       setItems(summaries.data)
       setPreview(settlement.data)
-      const found = current?.success && current.data && typeof current.data === 'object' && 'settlementId' in current.data ? current.data : null
+      const ledger = current?.success && current.data && typeof current.data === 'object' && 'settlementId' in current.data ? current.data : null
+      const found = ledger && acceptScopeLedger(`${targetAccountId}:${ledger.settlementId}`, ledger, readAt)
       setResumed(found)
       setPreparedBatch(found?.batch ?? null)
       if (found) {
-        const scopeKey = `${targetAccountId}:${found.settlementId}`
-        syncScopeMemoryWithServer(scopeKey, found)
         setClosed({
           kind: 'created',
           settlementId: found.settlementId,
@@ -326,7 +282,7 @@ export default function PaymentTab() {
       { if (!fieldFailure)
       setLoadState('error') }
     }
-  }, [accountId, period, readonly, saveErrors, syncScopeMemoryWithServer])
+  }, [accountId, period, readonly, saveErrors, acceptScopeLedger, statementClock])
 
   useEffect(() => { void load() }, [load])
 
@@ -465,6 +421,7 @@ export default function PaymentTab() {
     setOperationError('')
     setStatementDialogError('')
     try {
+      const latestReadAt = statementClock.now()
       const latest = await api.affiliates.settlementCurrent(snapshot.accountId, snapshot.period)
       const isSameInitialView = mountedRef.current
         && accountScope.current.generation === snapshot.accountGeneration
@@ -476,9 +433,11 @@ export default function PaymentTab() {
         return
       }
       if (!latest.success) throw new Error('締めの状態を確認できませんでした。')
-      const latestSettlement = latest.data && typeof latest.data === 'object' && 'settlementId' in latest.data
+      const latestLedger = latest.data && typeof latest.data === 'object' && 'settlementId' in latest.data
         ? latest.data
         : null
+      const latestSettlement = latestLedger
+        && acceptScopeLedger(`${snapshot.accountId}:${latestLedger.settlementId}`, latestLedger, latestReadAt)
       if (!latestSettlement) {
         setStatementDialogError('締めの状態を確認できませんでした。窓を閉じて画面を読み直してください。')
         return
@@ -502,7 +461,7 @@ export default function PaymentTab() {
       }
 
       const mem = ensureScopeMemory(scopeKey)
-      const serverIssuedIds = syncScopeMemoryWithServer(scopeKey, latestSettlement)
+      const serverIssuedIds = mem.issuedIds
       if (mountedRef.current && accountScope.current.id === snapshot.accountId) {
         setResumed(latestSettlement)
         setPreparedBatch(latestSettlement.batch ?? null)
@@ -515,6 +474,8 @@ export default function PaymentTab() {
         return
       }
 
+      const sentIds = targetsToSend.map((item) => item.affiliateId)
+      statementClock.stamp(mem, sentIds)
       const settled = await Promise.allSettled(targetsToSend.map((item) => {
         const key = getOrCreateStatementKey(
           snapshot.accountId,
@@ -585,17 +546,18 @@ export default function PaymentTab() {
       // 応答切れ・5xx があったときは、その場で締めた場合も含めて締め台帳を読み直し、発行済みなら発行済みへ移す
       let syncedWithReconciled = false
       if (uncertainFailures.length > 0) {
+        const readAt = statementClock.now()
         const reconciled = await api.affiliates.settlementCurrent(snapshot.accountId, snapshot.period).catch(() => null)
-        const reconciledSettlement = reconciled?.success
+        const reconciledLedger = reconciled?.success
           && reconciled.data
           && typeof reconciled.data === 'object'
           && 'settlementId' in reconciled.data
           && reconciled.data.settlementId === snapshot.settlementId
           ? reconciled.data
           : null
+        const reconciledSettlement = reconciledLedger && acceptScopeLedger(scopeKey, reconciledLedger, readAt)
 
         if (reconciledSettlement) {
-          syncScopeMemoryWithServer(scopeKey, reconciledSettlement)
           syncedWithReconciled = true
           const confirmedByServer = new Map(
             reconciledSettlement.affiliates
@@ -633,6 +595,7 @@ export default function PaymentTab() {
         }
       }
 
+      statementClock.stamp(mem, sentIds)
       if (newlyIssued.length > 0 && !syncedWithReconciled) {
         mem.issuedIds = new Set([...mem.issuedIds, ...newlyIssued])
       }
@@ -793,7 +756,10 @@ export default function PaymentTab() {
     issuingScopesRef.current.add(scopeKey)
     beginAccountBusy(scopeAccountId)
     setOperationError('')
+    const mem = ensureScopeMemory(scopeKey)
+    const sentIds = targets.map((item) => item.affiliateId)
     try {
+      statementClock.stamp(mem, sentIds)
       const settled = await Promise.allSettled(
         targets.map((item) =>
           api.affiliates.createStatement(
@@ -851,17 +817,18 @@ export default function PaymentTab() {
       })
 
       if (requestFailures.some((item) => item.uncertain)) {
+        const readAt = statementClock.now()
         const reconciled = await api.affiliates.settlementCurrent(scopeAccountId, scopePeriod).catch(() => null)
-        const reconciledSettlement = reconciled?.success
+        const reconciledLedger = reconciled?.success
           && reconciled.data
           && typeof reconciled.data === 'object'
           && 'settlementId' in reconciled.data
           && reconciled.data.settlementId === targetSettlementId
           ? reconciled.data
           : null
+        const reconciledSettlement = reconciledLedger && acceptScopeLedger(scopeKey, reconciledLedger, readAt)
 
         if (reconciledSettlement) {
-          syncScopeMemoryWithServer(scopeKey, reconciledSettlement)
           const byId = new Map(reconciledSettlement.affiliates.map((item) => [item.affiliateId, item]))
           const remaining: typeof requestFailures = []
           for (const failure of requestFailures) {
@@ -900,7 +867,7 @@ export default function PaymentTab() {
         unknown: unknownCount,
         skipped: skippedCount,
       }
-      const mem = ensureScopeMemory(scopeKey)
+      statementClock.stamp(mem, sentIds)
       /* 前から確認できない人の印は残し、今回返事が来た人だけを外す。 */
       mem.uncertainNoticeIds = new Set([
         ...[...mem.uncertainNoticeIds].filter((id) => !updates[id]),
@@ -970,6 +937,7 @@ export default function PaymentTab() {
     const scopeAccountId = accountId
     const scopeGeneration = accountScope.current.generation
     const targetSettlementId = closed.settlementId
+    const readAt = statementClock.now()
     beginAccountBusy(scopeAccountId)
     setOperationError('')
     try {
@@ -982,8 +950,7 @@ export default function PaymentTab() {
         setOperationError('明細の状態を読み直せませんでした。通信を確かめて、もう一度お試しください。')
         return
       }
-      syncScopeMemoryWithServer(`${scopeAccountId}:${targetSettlementId}`, latest)
-      setResumed(latest)
+      setResumed(acceptScopeLedger(`${scopeAccountId}:${targetSettlementId}`, latest, readAt))
       setPreparedBatch(latest.batch ?? null)
       bumpScopedMemory((v) => v + 1)
       notifyToast('明細の状態を読み直しました。')
