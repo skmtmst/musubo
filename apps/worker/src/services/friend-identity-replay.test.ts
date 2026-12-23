@@ -49,6 +49,17 @@ const stopRightAfterFriendWrite=async(work:(db:D1Database)=>Promise<unknown>)=>{
   };
  }})))).rejects.toThrow('stopped');
 };
+const LEGACY='11111111-1111-4111-8111-111111111111';
+/** 書込が stopAt 回終わったら止まり、友だちの更新の直前に未割当の行を別の店が引き当てる DB。 */
+const stolen=(db:D1Database,stopAt:number)=>new Proxy(db,{get(target,key){
+ if(key!=='prepare')return Reflect.get(target,key);
+ return(sql:string)=>{
+  const written=item.raw.prepare("SELECT count(*) n FROM workflow_steps WHERE step_key LIKE 'relation:sql:%' AND status='succeeded'").get() as {n:number};
+  if(written.n>=stopAt)throw new Error('stopped');
+  if(/^\s*UPDATE friends/.test(sql))item.raw.prepare("UPDATE friends SET line_account_id='b' WHERE id=? AND line_account_id IS NULL").run(LEGACY);
+  return target.prepare(sql);
+ };
+}});
 
 describe('友だちの行を足した直後に止まった処理のやり直し',()=>{
  it.each([['ブロック',block,{friendId:null,applied:true}],['フォロー',follow,null],['受信',ensure,null]] as const)(
@@ -95,6 +106,44 @@ describe('友だちの照会の守り',()=>{
   await attempt(work);
   expect(friends()).toMatchObject([{id:'legacy',line_account_id:'a'}]);
   expect(item.raw.prepare('SELECT count(*) n FROM messages_log').get()).toEqual({n:1});
+ });
+ it.each([['引き当ての直後',1],['自店の行を足した直後',2],['受信箱へ入れた後',9]] as const)(
+  '未割当の行を別の店に先に取られ、%sに止まっても、自店の行で終える',async(_name,stopAt)=>{
+  item.raw.prepare('INSERT INTO friends(id,line_user_id) VALUES (?,?)').run(LEGACY,'U1');
+  const work=stopped(event('message',{message:{id:'m1',type:'text',text:'こんにちは'}}));
+  await expect(attempt(db=>work(stolen(db,stopAt)),true)).rejects.toThrow('stopped');
+  const taken=item.raw.prepare('SELECT * FROM friends WHERE id=?').get(LEGACY);
+  expect(taken).toMatchObject({line_account_id:'b'});
+  await attempt(work);
+  const own=friends().filter(row=>row.line_account_id==='a');
+  expect(own).toHaveLength(1);
+  expect(item.raw.prepare('SELECT friend_id,line_account_id FROM messages_log').all()).toEqual([{friend_id:own[0]!.id,line_account_id:'a'}]);
+  expect(item.raw.prepare('SELECT * FROM friends WHERE id=?').get(LEGACY)).toEqual(taken);
+  expect(friends()).toHaveLength(2);
+ });
+ it.each([['更新の直後',1],['自店の行を足した直後',2],['最後',9]] as const)(
+  'フォローの更新の直前に未割当の行を別の店に取られ、%sに止まっても、自店の行で終える',async(_name,stopAt)=>{
+  item.raw.prepare('INSERT INTO friends(id,line_user_id) VALUES (?,?)').run(LEGACY,'U1');
+  await expect(attempt(db=>follow(stolen(db,stopAt)),true)).rejects.toThrow('stopped');
+  const taken=item.raw.prepare('SELECT * FROM friends WHERE id=?').get(LEGACY);
+  expect(taken).toMatchObject({line_account_id:'b'});
+  const id=await attempt(async db=>{
+   const id=await follow(db);
+   await db.prepare("INSERT INTO messages_log(id,friend_id,direction,message_type,content,line_account_id) VALUES ('m1',?,'incoming','text','x','a')").bind(id).run();
+   return id;
+  });
+  expect(id).not.toBe(LEGACY);
+  expect(friends().filter(row=>row.line_account_id==='a').map(row=>row.id)).toEqual([id]);
+  expect(item.raw.prepare('SELECT friend_id FROM messages_log').all()).toEqual([{friend_id:id}]);
+  expect(item.raw.prepare('SELECT * FROM friends WHERE id=?').get(LEGACY)).toEqual(taken);
+ });
+ it('ブロックの更新先を別の店に取られ、後から自店の行ができたら、別の店の ID へ読み替えず止める',async()=>{
+  item.raw.prepare('INSERT INTO friends(id,line_user_id) VALUES (?,?)').run(LEGACY,'U1');
+  await expect(attempt(db=>block(stolen(db,9)),true)).rejects.toThrow('stopped');
+  await upsertFriend(item.db,{lineUserId:'U1',lineAccountId:'a'});
+  const saved=friends();
+  await expect(attempt(block)).rejects.toThrow('workflow_plan_changed');
+  expect(friends()).toEqual(saved);
  });
  it('引き当てた後に店の統括が変わっても、その店の行だけで終える',async()=>{
   item.raw.exec("INSERT INTO tenants(id,name) VALUES ('t2','別の統括');INSERT INTO friends(id,line_user_id) VALUES ('legacy','U1')");
