@@ -59,6 +59,8 @@ export interface AutomationActionContext {
   inputEvent: Record<string, unknown>;
   /** お客さまからの受信が起点の時だけ、その受信の時刻。 */
   customerReceivedAt?: string | null;
+  /** やり直しの時だけ、そのやり直しの予定時刻。 */
+  retryAt?: string | null;
   action: ActionDefinition;
   stepExecutionId: string;
   idempotencyKey: string;
@@ -575,6 +577,8 @@ export async function processAutomationRun(
       continue;
     }
 
+    // つかむと消えるので、先に控える。
+    const retryAt = step.retry_at;
     const claimed = await claimStep(db, step, now, leaseMinutes);
     if (!claimed) {
       if (step.status === 'running' && step.attempt_number >= MAX_ATTEMPTS) {
@@ -653,6 +657,7 @@ export async function processAutomationRun(
         sourceEventId: run.source_event_id,
         inputEvent,
         customerReceivedAt: inputEvent.type === 'message_received' ? run.created_at : null,
+        retryAt,
         action,
         restaurantDeliveryScope,
         stepExecutionId: step.id,

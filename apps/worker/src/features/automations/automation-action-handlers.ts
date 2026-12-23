@@ -12,6 +12,7 @@ import { customerDestinationBlocked, customerDestinationDigest } from '../../ser
 import { rawWorkflowDb } from '../../services/workflow-db.js';
 import type { EventDispatcher } from '../../services/event-payload.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
+import { automationSendTiming } from './automation-send-timing.js';
 import { BLOCKED_FRIEND_CODE, BLOCKED_FRIEND_NOT_SENT, isBlockedForSend } from '../../services/blocked-friend-send-stop.js';
 import { classifyLinePushError } from './automation-line-errors.js';
 import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-consents.js';
@@ -491,7 +492,7 @@ async function sendMessageExecutor(
       .bind(context.stepExecutionId,context.runId,context.runId,context.automationVersionId,...initialGate.guard.binds,...finalGate.guard.binds).run();
     if(right.meta.changes!==1)throw invalid('restaurant_source_changed','予約または承認の内容が変わったため送信できません');
   }
-  if (await isBlockedForSend(context.db, { friendId: friend.id, customerReceivedAt: context.customerReceivedAt })) {
+  if (await isBlockedForSend(context.db, { friendId: friend.id, customerReceivedAt: context.customerReceivedAt, ...await automationSendTiming(context) })) {
     return closeBlockedReservation(context, reservation);
   }
   // 空きの案内は1つの招待で1通。送る直前に招待をつかみ、決まった案内（見回り）が後から重ねて送らないようにする。

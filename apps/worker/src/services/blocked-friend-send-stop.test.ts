@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { getAutomationExecutionRun } from '@line-crm/db';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { getAutomationExecutionRun, restoreFollowFromContact, updateFriendFollowStatus } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { createAutomationActionExecutors } from '../features/automations/automation-action-executors.js';
-import { processAutomationRun, startAutomationRun } from '../features/automations/automation-engine.js';
+import { processAutomationRun, retryAutomationRun, startAutomationRun } from '../features/automations/automation-engine.js';
+import { automationSendTiming } from '../features/automations/automation-send-timing.js';
 import { processBroadcastAfterActions } from '../features/broadcasts/broadcast-after-actions.js';
 import { processFriendBulkRun, startFriendBulkRun } from '../features/friends/friend-bulk-runs.js';
 import { retryAutoReplyActionRuns } from '../features/auto-replies/auto-reply.js';
@@ -359,4 +360,92 @@ test('自動化は、クーポンの停止を失敗として残し、送信の�
   expect(steps()[0]).toMatchObject({ status: 'failed', error_code: 'coupon_not_deliverable', error_message: COUPON_DELIVERY_MESSAGE });
   expect(openReservations()).toBe(0);
   expect(logs()).toBe(0);
+});
+
+describe('受信でフォロー中へ戻した後の自動化', () => {
+  const at = (minutes: number) => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+  const WAIT = { id: 'wait', type: 'wait', params: { durationMinutes: 60 }, onFailure: 'stop' };
+  type Return = '受信で復元' | '友だち追加' | '記録なし';
+  /** 開始の10分後にブロックし、restoredAt 分に戻る。 */
+  async function comeBack(how: Return, restoredAt: number): Promise<void> {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(at(restoredAt)) });
+    try {
+      await updateFriendFollowStatus(db.db, 'U-f', false, 'a', at(10));
+      if (how === '受信で復元') {
+        expect(await restoreFollowFromContact(db.db, { lineUserId: 'U-f', lineAccountId: 'a', occurredAt: at(restoredAt), firstDelivery: true })).toBe(true);
+      } else if (how === '友だち追加') await updateFriendFollowStatus(db.db, 'U-f', true, 'a', at(restoredAt));
+      else follow();
+    } finally { vi.useRealTimers(); }
+  }
+  const sent = () => line.pushMessage.mock.calls.length;
+  const last = () => db.raw.prepare("SELECT status,error_message FROM automation_run_steps WHERE step_key='send' ORDER BY rowid DESC").get();
+  const followed = (after: number) => db.raw.prepare(`INSERT INTO friend_add_events(id,line_account_id,friend_id,webhook_event_id,friend_kind,occurred_at)
+    VALUES('fe','a','f','e','first_time',?)`).run(at(after));
+
+  test.each([
+    ['待つの後の予定が復元より前', 'form_submitted', '受信で復元', 90, 0], ['待つの後の予定が復元より後', 'form_submitted', '受信で復元', 30, 1],
+    ['友だち追加で始まり、予定は復元より後', 'friend_add', '受信で復元', 30, 0],
+    ['友だち追加で始まり、本人がもう一度追加した', 'friend_add', '友だち追加', 30, 1], ['もう一度追加し、予定はその前', 'form_submitted', '友だち追加', 90, 1],
+    ['友だち追加で始まり、復元の記録が無い', 'friend_add', '記録なし', 30, 1], ['復元の記録が無く、予定はその前', 'form_submitted', '記録なし', 90, 1],
+  ] as const)('%s', async (_name, type, how, restoredAt, count) => {
+    const runId = await start(type, [WAIT, ...SEND_THEN_TAG]);
+    expect(await run(runId)).toBe('waiting');
+    await comeBack(how, restoredAt);
+    expect(await run(runId, LATER)).toBe('success');
+    expect(sent()).toBe(count);
+    expect(last()).toEqual(count ? { status: 'success', error_message: null } : { status: 'skipped', error_message: NOT_SENT });
+    // 送らない時も、後ろの処理は続け、送信の枠を残さない。
+    expect(tagged()).toBe(true);
+    expect(openReservations()).toBe(0);
+  });
+
+  test('2つ目の「待つ」が復元の後に明ける分は送る', async () => {
+    const runId = await start('form_submitted', [WAIT, { ...WAIT, id: 'wait2' }, ...SEND_THEN_TAG]);
+    await run(runId);
+    await comeBack('受信で復元', 90);
+    expect(await run(runId, at(91))).toBe('waiting');
+    expect(await run(runId, LATER)).toBe('success');
+    expect(sent()).toBe(1);
+  });
+
+  test.each([['form_submitted', 0], ['restaurant.reservation.created', 1], ['restaurant.waitlist.invited', 1]] as const)(
+    '失敗した送信のやり直しの予定が復元より前の時：%s は %d 通', async (type, count) => {
+      const context = { db: db.db, runId: await start('form_submitted'), inputEvent: { type }, retryAt: at(20) };
+      await comeBack('受信で復元', 30);
+      expect(await isBlockedForSend(db.db, { friendId: 'f', ...await automationSendTiming(context) })).toBe(count === 0);
+    });
+
+  test('やり直しの予定を、本物の失敗から引き継いで止める', async () => {
+    line.pushMessage.mockRejectedValueOnce(Object.assign(new Error('LINE API error: 429'), { status: 429 }));
+    const runId = await start('form_submitted');
+    expect(await run(runId)).toBe('waiting');
+    await comeBack('受信で復元', 90);
+    await run(runId, LATER);
+    expect(sent()).toBe(1);
+  });
+
+  test('復元の後に担当者がやり直した分は送る', async () => {
+    const runId = await start('form_submitted', [WAIT, ...SEND_THEN_TAG]);
+    await run(runId);
+    line.pushMessage.mockRejectedValueOnce(Object.assign(new Error('LINE API error: 400'), { status: 400 }));
+    expect(await run(runId, at(61))).toBe('failed');
+    await comeBack('受信で復元', 90);
+    await retryAutomationRun(db.db, { runId, allowedAccountIds: ['a'], now: at(100) });
+    await run(runId, LATER);
+    expect(sent()).toBe(2);
+  });
+
+  test('遅れてやり直した古い友だち追加では、新しい自動化も古い自動化も送らない', async () => {
+    followed(0);
+    await comeBack('受信で復元', 30);
+    // 実行の開始は復元の後でも、もとの友だち追加はブロックより前。
+    const runId = await start('friend_add', SEND_THEN_TAG, at(60));
+    expect(await run(runId, at(60))).toBe('success');
+    db.raw.exec(`INSERT INTO automations(id,line_account_id,name,event_type,conditions,actions,is_active)
+      VALUES('old','a','古い案内','friend_add','{}','[{"type":"send_message","params":{"content":"ようこそ"}}]',1)`);
+    await fireEvent(db.db, 'friend_add', { friendId: 'f', occurredAt: at(0) }, 'token', 'a');
+    expect(sent()).toBe(0);
+    await fireEvent(db.db, 'friend_add', { friendId: 'f', occurredAt: at(60) }, 'token', 'a');
+    expect(sent()).toBe(1);
+  });
 });

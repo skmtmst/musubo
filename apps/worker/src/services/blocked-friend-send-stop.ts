@@ -1,4 +1,4 @@
-import { followTimeSql } from '@line-crm/db';
+import { followTimeSql, wasBeforeRestore } from '@line-crm/db';
 
 export const BLOCKED_FRIEND_CODE = 'friend_not_following';
 export const BLOCKED_FRIEND_MESSAGE = '送らなかった（ブロック中）';
@@ -19,10 +19,13 @@ export const BLOCKED_FRIEND_NOT_SENT: NotSentResult = {
  *
  * お客さまからの受信が最後のブロックより後なら、フォローの記録が古いだけなので
  * 止めない。時刻を読めない受信は、後とみなさない。受信の後にブロックした人（待ち時間を挟んだ実行）は止める。
+ *
+ * 受信でフォロー中へ戻した人には、復元より前の友だち追加（followedAt）から始まった案内と、
+ * 復元より前に予定時刻（dueAt）が来ていた案内も送らない。
  */
 export async function isBlockedForSend(
   db: D1Database,
-  input: { friendId: string; customerReceivedAt?: string | null },
+  input: { friendId: string; customerReceivedAt?: string | null; followedAt?: string | null; dueAt?: string | null },
 ): Promise<boolean> {
   const receivedAt = input.customerReceivedAt ?? null;
   const row = await db.prepare(
@@ -33,5 +36,7 @@ export async function isBlockedForSend(
             > ${followTimeSql('last_unfollowed_at')}, 0)))`,
   ).bind(input.friendId, receivedAt, receivedAt)
     .first<{ blocked: number }>();
-  return row !== null && row !== undefined;
+  if (row !== null && row !== undefined) return true;
+  return await wasBeforeRestore(db, input.friendId, input.followedAt ?? null)
+    || await wasBeforeRestore(db, input.friendId, input.dueAt ?? null);
 }

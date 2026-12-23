@@ -640,7 +640,7 @@ async function executeAction(
       // 受信が起点の返事は、フォローの記録が古くても止めない。
       const customerReceivedAt = payload.replyToken || eventType === 'message_received' || eventType === 'postback_received'
         ? payload.occurredAt ?? jstNow() : null;
-      if (await isBlockedForSend(db, { friendId, customerReceivedAt })) return { notSent: BLOCKED_FRIEND_NOT_SENT };
+      if (await isBlockedForSend(db, { friendId, customerReceivedAt, followedAt: eventType === 'friend_add' ? payload.occurredAt : null })) return { notSent: BLOCKED_FRIEND_NOT_SENT };
 
       let deliveryType: 'reply' | 'push';
       if (payload.replyToken) {
