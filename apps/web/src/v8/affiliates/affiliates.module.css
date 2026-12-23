@@ -7,7 +7,8 @@
 /* 道具の段の先頭に置く帯（案内・失敗・済んだ知らせ）。1行を取る。 */
 .fullRow {
   flex-basis: 100%;
-  margin-bottom: var(--polish-space-row);
+  /* お知らせの下は12（道具の行間8に4を足す）。上は型が帯の下12だけにする。 */
+  margin-bottom: calc(var(--polish-space-field) - var(--polish-space-row));
   order: -1;
 }
 

@@ -161,3 +161,120 @@ export function scanFolderToolbarAlign() {
   const left = first.getBoundingClientRect().top
   return { left: Math.round(left * 10) / 10, right: Math.round(right * 10) / 10, diff: Math.round((left - right) * 10) / 10 }
 }
+
+/**
+ * 縦に続く部品（お知らせ・数の帯・道具の段の部品・表・下の注記）の間を測る。page.evaluate へそのまま渡す。
+ * 返すのは上下に続く2つの部品と、その間の px。空きすぎ・狭すぎの判定は呼ぶ側の決まりで行う。
+ */
+export function scanPartGaps() {
+  const shown = (el) => {
+    const r = el.getBoundingClientRect()
+    if (r.width < 2 || r.height < 2) return false
+    for (let n = el; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false }
+    return true
+  }
+  const overlay = (el) => {
+    if (el.closest('[role="dialog"], [role="alertdialog"], [role="tooltip"], [role="menu"], [role="listbox"], [popover], [data-first-run-popup], [data-side-panel]')) return true
+    for (let n = el; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).position === 'fixed') return true
+    return false
+  }
+  const label = (el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24)
+  const parts = []
+  const add = (kind, el, rect) => { if (rect.width > 2 && rect.height > 2) parts.push({ kind, el, top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, what: `${kind}「${label(el)}」` }) }
+  for (const el of document.querySelectorAll('[data-design-part="notice"]')) if (shown(el) && !overlay(el) && !el.parentElement?.closest('[data-design-part="notice"]') && !el.closest('table, [data-kpi-strip]')) add('notice', el, el.getBoundingClientRect())
+  for (const el of document.querySelectorAll('[data-kpi-strip]')) if (shown(el) && !overlay(el) && !el.parentElement?.closest('[data-kpi-strip]')) add('band', el, el.getBoundingClientRect())
+  for (const el of document.querySelectorAll('table')) {
+    if (!shown(el) || overlay(el) || el.parentElement?.closest('table')) continue
+    // 箱の中の表は、見えている箱を部品として扱う（表の下端ではなく箱の下端が隣と向き合う）。
+    const box = el.closest('[data-design-part="card"]')
+    const target = box ?? el
+    if (!parts.some((p) => p.el === target)) add('table', target, target.getBoundingClientRect())
+  }
+  for (const el of document.querySelectorAll('[role="tablist"]')) if (shown(el) && !overlay(el) && !el.closest('[data-design-part="notice"], table')) add('tabs', el, el.getBoundingClientRect())
+  for (const el of document.querySelectorAll('h1')) if (shown(el) && !overlay(el)) { const r = el.getBoundingClientRect(); add('title', el, { top: r.top, bottom: r.bottom, left: r.left, right: Math.max(r.right, r.left + 400), width: r.width, height: r.height }) }
+  for (const bar of document.querySelectorAll('[data-template-region="toolbar"]')) {
+    if (!shown(bar) || overlay(bar)) continue
+    const controls = [...bar.querySelectorAll('input, button, a, [role="combobox"], select')].filter((c) => shown(c) && !c.closest('[data-design-part="notice"], [data-template-region="notice"]'))
+    if (!controls.length) continue
+    const rs = controls.map((c) => c.getBoundingClientRect())
+    // 道具の段の中にお知らせがある時も、部品の行だけを1つの部品として扱う（部品を全部含むいちばん小さい要素）。
+    let common = controls[0]
+    while (common && common !== bar && !controls.every((c) => common.contains(c))) common = common.parentElement
+    add('tools', common || bar, { top: Math.min(...rs.map((r) => r.top)), bottom: Math.max(...rs.map((r) => r.bottom)), left: Math.min(...rs.map((r) => r.left)), right: Math.max(...rs.map((r) => r.right)), width: 10, height: 10 })
+  }
+  // 型の道具の段の外に画面が置いた検索の行（統括のメンバーなど）。検索欄を含む横並びの行を1つの部品にする。
+  for (const input of document.querySelectorAll('input[type="search"], [role="searchbox"], input[placeholder*="探す"], input[placeholder*="検索"]')) {
+    if (!shown(input) || overlay(input) || input.closest('[data-template-region="toolbar"], table, [data-design-part="notice"]')) continue
+    let row = input.parentElement
+    for (let i = 0; i < 4 && row?.parentElement; i++) { const st = getComputedStyle(row.parentElement); if (!st.display.includes('flex') || st.flexDirection.startsWith('column')) break; row = row.parentElement }
+    const controls = [...row.querySelectorAll('input, button, a, [role="combobox"], select')].filter(shown)
+    const rs = controls.map((c) => c.getBoundingClientRect())
+    if (rs.length && !parts.some((p) => p.el === row)) add('tools', row, { top: Math.min(...rs.map((r) => r.top)), bottom: Math.max(...rs.map((r) => r.bottom)), left: Math.min(...rs.map((r) => r.left)), right: Math.max(...rs.map((r) => r.right)), width: 10, height: 10 })
+  }
+  for (const pager of document.querySelectorAll('[data-template-region="pagination"]')) {
+    if (!shown(pager) || overlay(pager)) continue
+    let top = Infinity, bottom = -Infinity
+    const walker = document.createTreeWalker(pager, NodeFilter.SHOW_TEXT)
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) { if (!t.textContent.trim() || !shown(t.parentElement)) continue; const range = document.createRange(); range.selectNodeContents(t); for (const b of range.getClientRects()) if (b.height > 0) { top = Math.min(top, b.top); bottom = Math.max(bottom, b.bottom) } }
+    for (const c of pager.querySelectorAll('button, a, input')) if (shown(c)) { const b = c.getBoundingClientRect(); top = Math.min(top, b.top); bottom = Math.max(bottom, b.bottom) }
+    if (top < Infinity) add('footer', pager, { top, bottom, left: pager.getBoundingClientRect().left, right: pager.getBoundingClientRect().right, width: 10, height: bottom - top })
+  }
+  const pairs = []
+  for (const a of parts) {
+    let next = null
+    for (const b of parts) {
+      if (a === b || a.el.contains(b.el) || b.el.contains(a.el)) continue
+      if (b.top < a.bottom - 1) continue
+      const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+      if (overlapX < Math.min(a.right - a.left, b.right - b.left) * 0.5) continue
+      if (!next || b.top < next.top) next = b
+    }
+    // 同じ段に背の高い部品が並ぶ時（3枚のカードの短い1枚）は、段の下端から測る。短い1枚は飛ばす。
+    if (next && parts.some((c) => c !== a && c !== next && c.top < a.bottom && c.bottom > a.bottom + 1 && c.bottom <= next.top + 1 && !c.el.contains(a.el) && !a.el.contains(c.el))) next = null
+    if (next) {
+      // 間に別の見える物（見出し・説明の文）が挟まる時は、続く部品ではない。
+      const between = [...document.querySelectorAll('h1, h2, h3, h4, h5, p, label, span, a, button, input, select, img, svg, canvas, li, td, th, [role="tablist"]')].some((el) => {
+        if (!shown(el) || overlay(el) || a.el.contains(el) || next.el.contains(el)) return false
+        if (['SPAN', 'LI', 'TD', 'TH', 'A'].includes(el.tagName) && !el.textContent.trim()) return false
+        const r = el.getBoundingClientRect()
+        return r.top >= a.bottom - 1 && r.bottom <= next.top + 1 && Math.min(r.right, a.right) - Math.max(r.left, a.left) > 0
+      })
+      if (!between) pairs.push({ upper: a.kind, lower: next.kind, gap: Math.round((next.top - a.bottom) * 10) / 10, upperWhat: a.what, lowerWhat: next.what })
+    }
+  }
+  return pairs
+}
+
+/**
+ * 名前（[data-list-name] か統括のカードの名前）のすぐ下の2行目の文字が、名前の文字の左端とそろっているか。
+ * 色の丸が無いのに字下げだけ残っている所・丸があるのに字下げが無い所を拾う。page.evaluate へそのまま渡す。
+ */
+export function scanNameSubAlign() {
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden' }
+  const textLeft = (el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    let left = Infinity
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.textContent.trim() || !shown(t.parentElement) || t.parentElement.closest('.sr-only, [aria-hidden="true"][data-folder-dot]')) continue
+      const range = document.createRange(); range.selectNodeContents(t)
+      for (const b of range.getClientRects()) if (b.width > 0) left = Math.min(left, b.left)
+    }
+    return left
+  }
+  const out = []
+  const names = [...document.querySelectorAll('[data-list-name], [class*="cardName"] > p[class*="name"]')]
+  for (const name of names) {
+    if (!shown(name) || name.closest('[role="dialog"], [role="menu"], [role="listbox"]')) continue
+    const sub = name.nextElementSibling
+    if (!sub || !shown(sub) || !sub.textContent.trim()) continue
+    // 札（地や枠のある分類・タグ）は文字の行ではないので比べない。
+    if (!/rgba\([^)]*,\s*0\)$|transparent/.test(getComputedStyle(sub).backgroundColor) || sub.querySelector('[data-folder-dot], [class*="pill"], [class*="Pill"]')) continue
+    const nameText = name.querySelector('[class*="name"]') ?? name
+    const a = textLeft(nameText), b = textLeft(sub)
+    if (!Number.isFinite(a) || !Number.isFinite(b)) continue
+    const nr = name.getBoundingClientRect(), sr = sub.getBoundingClientRect()
+    if (sr.top < nr.bottom - 2) continue // 横並び（同じ行）は対象外
+    out.push({ name: (nameText.textContent || '').trim().slice(0, 20), sub: sub.textContent.trim().slice(0, 20), diff: Math.round((b - a) * 10) / 10, dot: Boolean(name.querySelector('[data-folder-dot]')) })
+  }
+  return out
+}

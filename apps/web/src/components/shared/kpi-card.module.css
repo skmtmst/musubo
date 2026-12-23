@@ -228,6 +228,8 @@ button.badge:focus-visible { outline: 2px solid var(--color-focus-ring); outline
   font-weight: 600; color: inherit;
   line-height: 32px; letter-spacing: -0.5px;
 }
+/* 数の中にはさまった単位（1月16日の月・日）。帯の単位と同じ大きさ・太さ・色。 */
+:root .inlineUnit { margin-inline: 1px; color: var(--color-ink-secondary); font-family: var(--font-sans); font-size: 12px; font-weight: var(--font-weight-ui); letter-spacing: 0; }
 :root .unit {
   display: inline; margin: 0; font-family: var(--font-sans);
   color: var(--color-ink-secondary); font-size: 12px; font-weight: var(--font-weight-ui);

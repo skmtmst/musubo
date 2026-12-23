@@ -139,8 +139,9 @@
   font-weight: 600;
 }
 
+/* 読み込み中・空・休業日は共通の空の表示（高さ132・余白24）だけで足りる。外側に余白を重ねない。 */
 .stateBox {
-  padding: var(--tpl-rs-state-pad);
+  padding: 0 var(--tpl-rs-panel-body-pad) var(--tpl-rs-panel-body-pad);
 }
 
 /* 表の密度は共通 DataTable、画面は列幅と内容だけを持つ。 */
@@ -149,7 +150,8 @@
 .colTables { width: auto; }
 .colSeats { width: var(--tpl-rs-inv-col-seats); }
 .colFree { width: var(--tpl-rs-inv-col-free); }
-.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; }
+/* 右の欄を畳んだ幅でも、日付の欄は見出しの行の右端に寄せる。 */
+.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; margin-inline-start: auto; }
 
 .allocationCardHead,
 .allocationSummaryActions {
@@ -633,3 +635,8 @@
   .verifyHint { flex-basis: 100%; }
   .verifyMeta { grid-column: 1 / -1; }
 }
+
+/* お知らせの前後は12（段の間16から4を戻す）。題のすぐ下のお知らせは、ほかの画面と同じく題との間24。 */
+.stockBody > :global([data-design-part='notice']):not(:first-child),
+.stockBody > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--tpl-rs-body-gap)); }
+.stockBody:has(> :global([data-design-part='notice']):first-child) { margin-top: var(--polish-space-section); }

@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styles from './kpi-card.module.css'
 
 type Snapshot = { scope: string; text: string | null }
@@ -124,6 +124,19 @@ export function KpiValueMotionProvider({ scope, updates = true, children }: { sc
 }
 
 /** 本当の文字は常にDOMに置き、描画後に読み上げ対象外の本当の桁1つだけを起こす。 */
+/**
+ * 日付の値（「1月16日」「2026年1月」）の年・月・日は、帯の単位と同じ小ささで描く。
+ * 文字の並びはそのまま（読み上げ・コピーは「1月16日」）。時間・件数など日付でない値は分けない。
+ */
+const DATE_VALUE = /^\d{1,4}年(\d{1,2}月(\d{1,2}日)?)?$|^\d{1,2}月\d{1,2}日$/u
+export function inlineUnitParts(text: string): ReactNode {
+  if (!DATE_VALUE.test(text.trim())) return text
+  return text.split(/(年|月|日)/u).filter(Boolean).map((part, index) =>
+    /^(年|月|日)$/u.test(part)
+      ? <span key={index} data-kpi-inline-unit className={styles.inlineUnit}>{part}</span>
+      : <Fragment key={index}>{part}</Fragment>)
+}
+
 export function KpiRollingValue({ text, identity, loading }: { text: string; identity: string; loading: boolean }) {
   const context = useContext(ValueMotion)
   const [roll, setRoll] = useState<{ scope: string; text: string } | null>(null)
@@ -195,7 +208,7 @@ export function KpiRollingValue({ text, identity, loading }: { text: string; ide
     return () => window.clearTimeout(timer)
   }, [active])
   return <span className={`${styles.number} ${styles.rollingValue}`} data-kpi-value data-kpi-rolling={active || undefined}>
-    <span data-kpi-number className={styles.actualValue}>{text}</span>
+    <span data-kpi-number className={styles.actualValue}>{inlineUnitParts(text)}</span>
     {active ? <span aria-hidden="true" data-kpi-roll className={styles.rollingOverlay} onAnimationEnd={() => setRoll(null)}>
       {Array.from(text, (character, index) => /[0-9]/.test(character) ? (
         <span key={index} className={styles.digitWindow}>
