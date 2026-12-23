@@ -744,6 +744,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/integrations/ig-harness/engagement',
     'POST /api/integrations/tiktok-pnl/sync',
     'POST /api/line-account-folders',
+    'POST /api/line-account-folders/:id/swap-order',
     'POST /api/line-account-tags',
     'POST /api/line-accounts',
     'POST /api/line-accounts/:id/activate',
