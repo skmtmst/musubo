@@ -202,6 +202,14 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
     expect(host.textContent).toContain('会員')
   })
 
+  it('ほかの口の返事が来なくても、届いたタグはその場で選べる', async () => {
+    api.genresList.mockImplementation(() => new Promise(() => {}))
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    await addAction('タグを付ける', '会員')
+    expect(host.textContent).toContain('会員')
+  })
+
   it('外すものがなければ知らせは出ない', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle()

@@ -287,3 +287,16 @@ it('タグの候補を読めない時は失敗と出し、窓から読み直す�
   await waitFor(() => expect(calls.tags.mock.calls.length).toBeGreaterThanOrEqual(2))
   await waitFor(() => expect(document.body.textContent).not.toContain('タグを読み込めませんでした'))
 })
+
+it('数の読み込みが返らなくても、届いたタグの候補は選べる', async () => {
+  calls.tags.mockReset()
+  calls.tags.mockResolvedValue(ok([{ id: 'tag-1', name: '初回案内' }]))
+  calls.stats.mockReset()
+  calls.stats.mockReturnValue(new Promise(() => {}))
+  await render()
+  await openStepForm(0)
+  const field = await screen.findByRole('button', { name: '到達したらタグ付与' })
+  await act(async () => { fireEvent.click(field) })
+  const picker = await screen.findByRole('dialog', { name: /タグ/ })
+  expect(await within(picker).findByRole('radio', { name: '初回案内' })).toBeTruthy()
+})

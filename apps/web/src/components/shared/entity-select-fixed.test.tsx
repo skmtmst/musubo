@@ -36,3 +36,11 @@ it('固定の項目を渡さない欄は、読めなかった時に一覧を知�
   expect(within(picker).queryByRole('radio')).toBeNull()
   expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
 })
+
+it('独立: 古い候補のフォルダ名も読み込み失敗時には並べない', () => {
+  render(<EntitySelect aria-label="付けるタグ" noun="タグ" value="" onChange={() => {}} options={[options[0], { ...options[1], folderId: 'old-folder', folderName: '前の店のフォルダ' }]} candidatesStatus="error" candidatesFixed={['']} onRetryCandidates={() => {}} />)
+  fireEvent.click(screen.getByRole('button', { name: /^付けるタグ/ }))
+  const picker = screen.getAllByRole('dialog').at(-1)!
+  expect(within(picker).getByRole('radio', { name: '付けない' })).toBeTruthy()
+  expect(picker.textContent).not.toContain('前の店のフォルダ')
+})
