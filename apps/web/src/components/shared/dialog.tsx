@@ -7,7 +7,7 @@ import { Check, PanelsTopLeft, X } from 'lucide-react'
 import Button from './button'
 import IconButton from './icon-button'
 import { MissingInputHostLine, MissingInputHostProvider, useMissingInputHost } from './missing-input-host'
-import { announceModalOpen, OverlayDepthContext, useOverlayFocus, useOverlayLayer, useV8Leave } from './overlay-utils'
+import { announceModalOpen, OverlayDepthContext, OverlayPanelChainContext, useOverlayFocus, useOverlayLayer, useV8Leave } from './overlay-utils'
 import styles from './dialog.module.css'
 import { useFormInputDirty } from './form-input-dirty'
 import { captureOverlayClose, useOverlayDiscard } from './overlay-discard'
@@ -309,9 +309,12 @@ export default function Dialog({
       : primaryAction === 'cancel' ? () => cancelRef.current : undefined,
   )
   const layer = useOverlayLayer(open && modal)
+  const panelOwners = useContext(OverlayPanelChainContext)
+  const panelOwnersRef = useRef(panelOwners)
+  panelOwnersRef.current = panelOwners
   useLayoutEffect(() => {
     if (!open || !modal) return
-    announceModalOpen()
+    announceModalOpen(panelOwnersRef.current)
   }, [open, modal])
   const fullscreen = designLayout === 'fullscreen'
   const shortConfirmation = confirmation && !children && !steps

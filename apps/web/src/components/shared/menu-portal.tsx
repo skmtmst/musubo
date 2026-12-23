@@ -1,17 +1,17 @@
 'use client'
 
 import { createPortal } from 'react-dom'
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type HTMLAttributes } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type HTMLAttributes } from 'react'
 import { isImeComposing } from './ime'
-import { OVERLAY_MODAL_OPEN_EVENT, type OverlayModalOpenDetail, OVERLAY_DEPTH_STEP, OVERLAY_MENU_BASE, OverlayDepthContext, useV8Leave } from './overlay-utils'
+import { OVERLAY_MODAL_OPEN_EVENT, type OverlayModalOpenDetail, OVERLAY_DEPTH_STEP, OVERLAY_MENU_BASE, OverlayDepthContext, OverlayPanelChainContext, useV8Leave } from './overlay-utils'
 import styles from './menu-portal.module.css'
 
 const openPanels: HTMLDivElement[] = []
 const panelAnchors = new WeakMap<HTMLElement, HTMLElement>()
 
 /** bodyへ移した選択欄も、その押し元をたどって現在の窓の内側か確かめる。 */
-function belongsToModal(anchor: HTMLElement | null, modal: Element): boolean {
-  const seen = new Set<HTMLElement>()
+function belongsToModal(anchor: Element | null, modal: Element): boolean {
+  const seen = new Set<Element>()
   while (anchor && !seen.has(anchor)) {
     if (modal.contains(anchor)) return true
     seen.add(anchor)
@@ -172,6 +172,10 @@ export default function MenuPortal({
   const readyRef = useRef(false)
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
+  /* この面の印。中に描いた窓は、この印を添えて開いたことを知らせる。 */
+  const [panelKey] = useState<object>(() => ({}))
+  const outerPanels = useContext(OverlayPanelChainContext)
+  const panelChain = useMemo(() => [...outerPanels, panelKey], [outerPanels, panelKey])
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const escapeRef = useRef(onEscape)
@@ -183,17 +187,18 @@ export default function MenuPortal({
     if (!open) return
     const modal = topModal()
     if (modal && !belongsToModal(anchorRef.current(), modal)) { closeRef.current(); return }
-    // 面の中（面から開いた別の器も含む）から開いた窓では閉じない。閉じると中の欄ごと窓が消える。
+    // 面の中に描いた部品が開いた窓、面の中（面から開いた別の器も含む）を押して開いた窓では閉じない。閉じると中の欄ごと窓が消える。
     const closeForModal = (event: Event) => {
       if (keepOpenOnModal) return
-      const opener = (event as CustomEvent<OverlayModalOpenDetail>).detail?.opener
+      const detail = (event as CustomEvent<OverlayModalOpenDetail>).detail
+      if (detail?.owners?.includes(panelKey)) return
       const panel = panelRef.current
-      if (panel && opener instanceof HTMLElement && belongsToModal(opener, panel)) return
+      if (panel && detail?.opener && belongsToModal(detail.opener, panel)) return
       closeRef.current()
     }
     document.addEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
     return () => document.removeEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
-  }, [open, keepOpenOnModal])
+  }, [open, keepOpenOnModal, panelKey])
   const positionRef = useRef(getPositionRect)
   positionRef.current = getPositionRect
 
@@ -447,7 +452,7 @@ export default function MenuPortal({
         visibility: geometry ? undefined : 'hidden',
       }}
     >
-      <OverlayDepthContext.Provider value={overlayDepth + 1}>{children}</OverlayDepthContext.Provider>
+      <OverlayDepthContext.Provider value={overlayDepth + 1}><OverlayPanelChainContext.Provider value={panelChain}>{children}</OverlayPanelChainContext.Provider></OverlayDepthContext.Provider>
     </div>,
     anchorRef.current()?.closest('dialog[open]') ?? document.body,
   )

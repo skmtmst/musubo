@@ -4,12 +4,15 @@
  * 中の窓の Escape・中の窓を押すことでは浮き窓を閉じない。中の窓を閉じると焦点は押した欄へ戻る。
  * 浮き窓と関係なく開いた窓では、浮き窓は閉じる。
  */
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { FilterPopover } from './filter-popover'
 import EntitySelect from './entity-select'
 import Dialog from './dialog'
+import Drawer from './drawer'
+import ActionMenu from './action-menu'
+import MenuPortal from './menu-portal'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
 afterEach(() => { cleanup() })
@@ -74,4 +77,166 @@ it('浮き窓と関係なく開いた窓では、浮き窓は閉じる', async (
   rerender(<Example unrelated />)
   await flush()
   expect(popover()).toBeNull()
+})
+
+
+it('独立: 中の窓の背景を押すと窓だけ閉じ、浮き窓と焦点を保つ', async () => {
+  render(<Example />)
+  fireEvent.click(screen.getByRole('button', { name: '絞り込み' }))
+  fireEvent.click(popover()!)
+  await flush()
+  const window = picker()!
+  const backdrop = window.parentElement!
+  expect(backdrop.getAttribute('role')).toBe('presentation')
+  fireEvent.pointerDown(backdrop)
+  fireEvent.mouseDown(backdrop)
+  await flush()
+  expect(picker()).toBeUndefined()
+  expect(popover()).toBeTruthy()
+  expect(document.activeElement).toBe(popover())
+})
+
+function ModalExample({ mode }: { mode: 'async' | 'drawer' | 'svg' }) {
+  const [open,setOpen] = useState(false)
+  const [modal,setModal] = useState(false)
+  return <>
+    <FilterPopover open={open} onClose={()=>setOpen(false)} label="絞り込み" trigger={<button onClick={()=>setOpen(true)}>絞り込み</button>} actions={null}>
+      <button onClick={()=>{
+        if (mode === 'async') void Promise.resolve().then(()=>setModal(true))
+        else setModal(true)
+      }}>中の操作{mode === 'svg' ? <svg aria-hidden="true" width="16" height="16"><path data-testid="icon-target" d="M0 0L16 16" /></svg> : null}</button>
+    </FilterPopover>
+    {mode === 'drawer'
+      ? <Drawer open={modal} title="引き出し" onClose={()=>setModal(false)}><button>内容</button></Drawer>
+      : <Dialog open={modal} title="別の窓" onClose={()=>setModal(false)}><button>内容</button></Dialog>}
+  </>
+}
+
+it('独立: 関係ない窓がマイクロタスクから開いた時は直前の押下を使わず浮き窓を閉じる', async () => {
+  render(<ModalExample mode="async" />)
+  fireEvent.click(screen.getByRole('button',{name:'絞り込み'}))
+  await act(async ()=>{fireEvent.click(screen.getByRole('button',{name:'中の操作'})); await Promise.resolve()})
+  await flush()
+  expect(screen.getByRole('dialog',{name:'別の窓'})).toBeTruthy()
+  expect(screen.queryByRole('button',{name:'中の操作'})).toBeNull()
+})
+
+it('独立: 同じ浮き窓の中のSVGを押して開く窓も残る', async () => {
+  render(<ModalExample mode="svg" />)
+  fireEvent.click(screen.getByRole('button',{name:'絞り込み'}))
+  fireEvent.click(screen.getByTestId('icon-target'))
+  await flush()
+  expect(screen.getByRole('dialog',{name:'別の窓'})).toBeTruthy()
+  expect(screen.getByRole('button',{name:'中の操作'})).toBeTruthy()
+})
+
+it('独立: 内側の引き出しは浮き窓を残し、Escapeは引き出しだけを閉じる', async () => {
+  render(<ModalExample mode="drawer" />)
+  fireEvent.click(screen.getByRole('button',{name:'絞り込み'}))
+  const button=screen.getByRole('button',{name:'中の操作'})
+  button.focus()
+  fireEvent.click(button)
+  await flush()
+  expect(screen.getByRole('dialog',{name:'引き出し'})).toBeTruthy()
+  expect(screen.getByRole('button',{name:'中の操作'})).toBeTruthy()
+  fireEvent.keyDown(document.activeElement ?? document.body,{key:'Escape'})
+  await flush()
+  expect(screen.queryByRole('dialog',{name:'引き出し'})).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'中の操作'}))
+})
+
+it('独立: 行の操作メニューから窓を開くと操作メニューは閉じる', async () => {
+  function Row() {
+    const [open,setOpen]=useState(false)
+    const [modal,setModal]=useState(false)
+    const anchor=useRef<HTMLButtonElement>(null)
+    return <>
+      <button ref={anchor} onClick={()=>setOpen(true)}>行の操作</button>
+      <ActionMenu open={open} anchorRef={anchor} onClose={()=>setOpen(false)} items={[{id:'assign',label:'担当者を変更する',onSelect:()=>setModal(true)}]} />
+      <Dialog open={modal} onClose={()=>setModal(false)} title="担当者の変更"><button>選ぶ</button></Dialog>
+    </>
+  }
+  render(<Row/>)
+  fireEvent.click(screen.getByRole('button',{name:'行の操作'}))
+  fireEvent.click(screen.getByRole('menuitem',{name:'担当者を変更する'}))
+  await flush()
+  expect(screen.getByRole('dialog',{name:'担当者の変更'})).toBeTruthy()
+  expect(screen.queryByRole('menuitem',{name:'担当者を変更する'})).toBeNull()
+})
+
+it('独立: 操作と無関係な引き出しをプログラムで開くと浮き窓は閉じる', async () => {
+  function ExampleDrawer({ unrelated }: { unrelated: boolean }) {
+    const [open,setOpen]=useState(false)
+    return <>
+      <FilterPopover open={open} onClose={()=>setOpen(false)} label="絞り込み" trigger={<button onClick={()=>setOpen(true)}>絞り込み</button>} actions={null}><button>絞り込みの中</button></FilterPopover>
+      <Drawer open={unrelated} title="関係ない引き出し" onClose={()=>{}}><button>内容</button></Drawer>
+    </>
+  }
+  const view=render(<ExampleDrawer unrelated={false}/>)
+  fireEvent.click(screen.getByRole('button',{name:'絞り込み'}))
+  await flush()
+  view.rerender(<ExampleDrawer unrelated />)
+  await flush()
+  expect(screen.getByRole('dialog',{name:'関係ない引き出し'})).toBeTruthy()
+  expect(screen.queryByRole('button',{name:'絞り込みの中'})).toBeNull()
+})
+
+
+it('独立: 浮き窓から開いた別の器の中で窓を開いても、両方の器を保つ', async () => {
+  function Nested() {
+    const [open,setOpen]=useState(false)
+    const [inner,setInner]=useState(false)
+    const [modal,setModal]=useState(false)
+    const anchor=useRef<HTMLButtonElement>(null)
+    return <>
+      <FilterPopover open={open} onClose={()=>setOpen(false)} label="絞り込み" trigger={<button onClick={()=>setOpen(true)}>絞り込み</button>} actions={null}>
+        <button ref={anchor} onClick={()=>setInner(true)}>次の器</button>
+        <MenuPortal open={inner} getAnchor={()=>anchor.current} onClose={()=>setInner(false)}><button onClick={()=>setModal(true)}>窓を開く</button></MenuPortal>
+      </FilterPopover>
+      <Dialog open={modal} onClose={()=>setModal(false)} title="中の窓"><button>内容</button></Dialog>
+    </>
+  }
+  render(<Nested />)
+  fireEvent.click(screen.getByRole('button',{name:'絞り込み'}))
+  fireEvent.click(screen.getByRole('button',{name:'次の器'}))
+  await flush()
+  fireEvent.click(screen.getByRole('button',{name:'窓を開く'}))
+  await flush()
+  expect(screen.getByRole('dialog',{name:'中の窓'})).toBeTruthy()
+  expect(screen.getByRole('button',{name:'次の器'})).toBeTruthy()
+  expect(screen.getByRole('button',{name:'窓を開く'})).toBeTruthy()
+})
+
+it('浮き窓の中に描いた窓は、押した後に Promise から開いても浮き窓を残す', async () => {
+  function Inner() {
+    const [open, setOpen] = useState(false)
+    const [modal, setModal] = useState(false)
+    return <FilterPopover open={open} onClose={() => setOpen(false)} label="絞り込み" trigger={<button onClick={() => setOpen(true)}>絞り込み</button>} actions={null}>
+      <button onClick={() => { void Promise.resolve().then(() => setModal(true)) }}>中の操作</button>
+      <Dialog open={modal} title="中の窓" onClose={() => setModal(false)}><button>内容</button></Dialog>
+    </FilterPopover>
+  }
+  render(<Inner />)
+  fireEvent.click(screen.getByRole('button', { name: '絞り込み' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '中の操作' })); await Promise.resolve() })
+  await flush()
+  expect(screen.getByRole('dialog', { name: '中の窓' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '中の操作' })).toBeTruthy()
+})
+
+it('浮き窓の中に描いた引き出しも、押した後に Promise から開いても浮き窓を残す', async () => {
+  function InnerDrawer() {
+    const [open, setOpen] = useState(false)
+    const [modal, setModal] = useState(false)
+    return <FilterPopover open={open} onClose={() => setOpen(false)} label="絞り込み" trigger={<button onClick={() => setOpen(true)}>絞り込み</button>} actions={null}>
+      <button onClick={() => { void Promise.resolve().then(() => setModal(true)) }}>中の操作</button>
+      <Drawer open={modal} title="中の引き出し" onClose={() => setModal(false)}><button>内容</button></Drawer>
+    </FilterPopover>
+  }
+  render(<InnerDrawer />)
+  fireEvent.click(screen.getByRole('button', { name: '絞り込み' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '中の操作' })); await Promise.resolve() })
+  await flush()
+  expect(screen.getByRole('dialog', { name: '中の引き出し' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '中の操作' })).toBeTruthy()
 })
