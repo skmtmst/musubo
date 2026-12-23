@@ -42,6 +42,8 @@ export type BulkOutcome<T> = {
   missing: string[]
   /** 途中で店・条件・権限が変わって止めた。呼び手は選択や結果の欄に触らず、一覧を読み直すだけにする。 */
   interrupted: boolean
+  /** stopOnFailure で失敗の後に送らなかった ID。 */
+  unsent: string[]
 }
 
 type EachOptions<T> = {
@@ -50,6 +52,10 @@ type EachOptions<T> = {
   onProgress?: (done: number) => void
   /** 途中で止まった時の知らせを呼び手が自分の文で出す（二重に出さない）。 */
   ownStopNotice?: boolean
+  /** 1件失敗したら、その先は送らずに止める（失敗の後を unsent に入れる）。 */
+  stopOnFailure?: boolean
+  /** 確定した時の scope（取り消しの猶予の後に送る操作など）。始める時に変わっていたら1件も書かずに止める。 */
+  since?: string
 }
 
 export type BulkVerify<T> = { same: boolean; ids: string[]; rows: T[] }
@@ -58,6 +64,8 @@ export type BulkRunner<T> = BulkRunnerMark & {
   busy: boolean
   /** 今は始められない（読み込み中・権限なし・実行中）。 */
   blocked: boolean
+  /** 今の scope。確定の時に覚えておき、送る時に each / batch の since へ渡す。 */
+  scopeKey: string
   /** 押せない理由（読み込み中だけ）。 */
   blockedReason: string | undefined
   /** 今の対象（今見えていて選ばれていて書ける行のうち、効く物）。 */
@@ -145,6 +153,7 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
   return {
     busy,
     blocked: busy || loading || !allowed,
+    scopeKey: scope,
     blockedReason: loading ? BULK_LOADING_REASON : undefined,
     targets: effective,
     verify: (fixedIds, options = {}) => {
@@ -157,7 +166,8 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
       const started = start()
       if (!started) return null
       const { current, run } = started
-      const out: BulkOutcome<T> = { succeeded: [], failed: [], missing: [], interrupted: false }
+      const out: BulkOutcome<T> = { succeeded: [], failed: [], missing: [], unsent: [], interrupted: options.since !== undefined && options.since !== run.scope }
+      if (out.interrupted) { finish(run, ids, out, options.ownStopNotice); return out }
       const listed = (id: string) => effective(options.applies).find(row => idOf(row) === id)
       let done = 0
       try {
@@ -176,7 +186,10 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
           } catch (cause) {
             if (cause instanceof BulkItemMissing) out.missing.push(id)
             else if (cause instanceof BulkRunStopped || !current()) { out.interrupted = true; break }
-            else out.failed.push({ row, cause })
+            else {
+              out.failed.push({ row, cause })
+              if (options.stopOnFailure) { out.unsent = ids.slice(ids.indexOf(id) + 1); options.onProgress?.(++done); break }
+            }
           }
           options.onProgress?.(++done)
         }
@@ -190,7 +203,8 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
       const started = start()
       if (!started) return null
       const { current, run } = started
-      const out: BulkOutcome<T> = { succeeded: [], failed: [], missing: [], interrupted: false }
+      const out: BulkOutcome<T> = { succeeded: [], failed: [], missing: [], unsent: [], interrupted: options.since !== undefined && options.since !== run.scope }
+      if (out.interrupted) { finish(run, ids, out, options.ownStopNotice); return out }
       try {
         if (state.current.loading) await settle(current)
         if (!current()) { out.interrupted = true; return out }

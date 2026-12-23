@@ -622,7 +622,7 @@ export default function AutoRepliesListV8() {
           const result = await api.autoReplies.update(row.id, { folderId })
           if (!result.success) throw new Error(result.error)
           confirmed.set(row.id, folderId)
-        }, { ownStopNotice: true })
+        }, { ownStopNotice: true, stopOnFailure: true })
         if (!out) {
           moveFailure = `一覧を読み込んでいるため送っていません。終わってから、もう一度お試しください。`
           throw new Error(moveFailure)
@@ -635,7 +635,7 @@ export default function AutoRepliesListV8() {
         if (out.failed.length > 0) {
           const reason = out.failed[0].cause
           for (const { cause } of out.failed) saveErrors.capture(cause)
-          moveFailure = `${missingNote}全 ${formatNumber(ids.length)} 件中 ${formatNumber(savedCount())} 件の保存を確認しました。保存できなかったのは ${formatNumber(out.failed.length)} 件です。理由：${describeApiFailure(reason, 'フォルダ移動')}`
+          moveFailure = `${missingNote}全 ${formatNumber(ids.length)} 件中 ${formatNumber(savedCount())} 件の保存を確認しました。${formatNumber(ids.indexOf(out.failed[0].row.id) + 1)} 件目で止めました。未送信は ${formatNumber(out.unsent.filter(value => !confirmed.has(value) || confirmed.get(value) !== folderId).length)} 件です。理由：${describeApiFailure(reason, 'フォルダ移動')}`
           throw reason
         }
         if (out.missing.length) notifyToast(`${missingNote}ほかはフォルダへ移しました。`, { tone: 'info' })

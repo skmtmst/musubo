@@ -209,3 +209,48 @@ describe('まとめての操作', () => {
     await waitFor(() => expect(state.listPage.mock.calls.length).toBeGreaterThan(before))
   })
 })
+
+describe('まとめての操作の対象', () => {
+  it('止める窓で確かめた後に選択から外した行は止めず、確かめ直してもらう', async () => {
+    await renderList()
+    await select('新規登録フォロー')
+    await select('休眠の呼び戻し')
+    fireEvent.click(screen.getByRole('button', { name: /^止める$/ }))
+    const dialog = (await screen.findByText('選んだシナリオを停止しますか？')).closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')!
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: '停止する' }) as HTMLButtonElement).disabled).toBe(false))
+    await select('休眠の呼び戻し')
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '停止する' })) })
+    await waitFor(() => expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。'))
+    expect(state.bulkStop).not.toHaveBeenCalled()
+  })
+
+  it('まとめて再開の1件目の返事を待つ間に選択から外した行は再開しない', async () => {
+    state.listPage.mockImplementation(async (input: { limit?: number }) => ({ success: true, data: { items: ROWS.map(row => ({ ...row, isActive: false })), total: ROWS.length, limit: input.limit ?? 20, sort: [] } }))
+    let release!: (value: unknown) => void
+    state.update.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    await renderList()
+    await select('新規登録フォロー')
+    await select('休眠の呼び戻し')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^再開$/ })) })
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1))
+    await select('休眠の呼び戻し')
+    await act(async () => { release({ success: true, data: {} }) })
+    await act(async () => { await Promise.resolve() })
+    expect(state.update).toHaveBeenCalledTimes(1)
+    expect(state.update).toHaveBeenCalledWith('s-1', { isActive: true })
+  })
+
+  it('全件を選ぶの返事が条件を変えた後に届いても、選択を戻さない', async () => {
+    await renderList()
+    await select('新規登録フォロー')
+    let release!: (value: unknown) => void
+    state.listPage.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /すべてを選択する/ })) })
+    await chooseFilter('今月作った')
+    await waitFor(() => expect(lastQuery().createdFrom).toBeDefined())
+    await act(async () => { release({ success: true, data: { items: ROWS, total: ROWS.length, limit: 100, sort: [] } }) })
+    await act(async () => { await Promise.resolve() })
+    expect((screen.getByRole('checkbox', { name: '新規登録フォローを選択' }) as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByRole('checkbox', { name: '休眠の呼び戻しを選択' }) as HTMLInputElement).checked).toBe(false)
+  })
+})
