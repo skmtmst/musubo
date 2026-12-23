@@ -2,6 +2,7 @@
  * 飲食店の席の予約 (★V8 glL3g→km8EG→sAnyy) の計算だけを集めた所。
  * 画面から切り離して試験する。時刻は店の時間帯 (link の timezone) で見せる。
  */
+import { formatYen } from '@line-crm/shared';
 import type {
   RestaurantCustomerBooking,
   RestaurantCustomerSlot,
@@ -10,6 +11,21 @@ import type {
 } from '@line-crm/shared';
 
 const WEEKDAY_JA = '日月火水木金土';
+
+/** コースの料金。お客さまへは税込・1名あたりで見せる。 */
+export function coursePriceText(price: number): string {
+  return `${yenText(price)}（税込・1名）`;
+}
+
+/** コースの合計。料金と人数が分からないときは出さない。 */
+export function courseTotalText(price: number | null | undefined, guestCount: number): string | null {
+  if (typeof price !== 'number' || !Number.isFinite(price) || !Number.isInteger(guestCount) || guestCount < 1) return null;
+  return `${yenText(price * guestCount)}（税込・${guestCount}名）`;
+}
+
+function yenText(price: number): string {
+  return `${formatYen(price).replace(/^¥/, '')}円`;
+}
 
 /** 店の時間帯での日付 (YYYY-MM-DD)・時刻 (HH:MM) に分ける。 */
 export function zonedParts(iso: string, timeZone: string): { date: string; hm: string } {
@@ -339,8 +355,10 @@ export function newRequestId(): string {
 
 /** 失敗の中身から、お客さまに見せる1文を選ぶ。中身そのものは出さない。 */
 export function seatErrorMessage(e: unknown): string {
-  const err = e as { status?: number; body?: { error?: string } };
+  const err = e as { status?: number; body?: { error?: string; reason?: string } };
   const code = err?.body?.error;
+  // 満席と分からない変更（営業時間・受付期間など）で止まった時は、埋まったと断定しない。
+  if (code === 'slot_conflict' && err.body?.reason === 'conditions_changed') return 'お店の受付の内容が変わりました。もう一度お選びください。';
   if (code === 'slot_conflict') return 'この時刻はほかの方の予約で埋まりました。ほかの時刻を選んでください。';
   if (code === 'hold_expired') return 'お取りしていた時間が過ぎました。時刻を選び直してください。';
   if(code==='reservation_form_changed')return '予約フォームが更新されました。項目を確認して、もう一度予約してください';

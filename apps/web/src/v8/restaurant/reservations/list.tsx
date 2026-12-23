@@ -1,10 +1,12 @@
 'use client'
 
+import { useStaffRole } from '@/lib/staff-role'
+import { emptyValue } from '@/components/shared/empty-value'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 
 import { useState, type ReactNode } from 'react'
 import { Inbox } from 'lucide-react'
-import { seatBoardEntry, type AccountStyle, type ReservationAxis } from '@line-crm/shared'
+import { classifyAllergy, seatBoardEntry, type AccountStyle, type ReservationAxis } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -202,6 +204,8 @@ export default function ListView({
   const moveMonth = (offset: number) => onDay(new Date(Date.UTC(year, month - 1 + offset, 1, 3)))
   const pageCount = Math.max(1, Math.ceil(effectiveTotal / pageSize))
   const writeLockReason = usePermissionLockReason(canWrite, 'feature')
+  /* 予約を任されていない担当者には、行の操作を理由つきの押せない形で残す。閲覧のみの人には置かない。 */
+  const showRowActions = useStaffRole() === 'staff' || canWrite
   const writeDisabled = busy || (!canWrite && !writeLockReason)
   /* 前に飲食店だった店として開いた時は、新しい予約を作る・取り込む入口を灰色＋理由にする（既存の予約の変更・取消は止めない）。 */
   const newLock = useNewBookingLockReason()
@@ -317,11 +321,12 @@ export default function ListView({
         <TableHeadRow>
           <Th>日時</Th>
           <Th grow>お客さま</Th>
+          <Th>アレルギー</Th>
           <Th>人数</Th>
           <Th>卓</Th>
           <Th>経路</Th>
           <Th>状態</Th>
-          {canWrite ? <Th columnKind="menu">操作</Th> : null}
+          {showRowActions ? <Th columnKind="menu">操作</Th> : null}
         </TableHeadRow>
       </thead>
       <tbody>
@@ -329,6 +334,7 @@ export default function ListView({
           const tableInfo = reservationTableSummary(row, tableById)
           const statusInfo = ledgerReservationStatus(row, tableInfo.assigned)
           const sourceText = reservationSourceLabel(row)
+          const allergy = classifyAllergy(row.allergy_note)
           return (
             <Tr key={row.id} data-row-id={row.id} selected={selectedId ? row.id === selectedId : undefined} onOpen={() => onOpen(row.id)}>
               <Td>
@@ -342,14 +348,14 @@ export default function ListView({
                 </RowNameButton>
                 <TruncatedText value={row.course_name || '席のみ'} />
               </Td>
+              <Td>{allergy.state === 'present' ? <StatusBadge tone="danger">{allergy.values.join('・')}</StatusBadge> : emptyValue(allergy.state === 'none' ? 'none' : 'unconfigured')}</Td>
               <Td>{`${formatNumber(row.guest_count)}名`}</Td>
               <Td>{tableInfo.assigned ? <TruncatedText value={tableInfo.label} /> : tableInfo.label}</Td>
               <Td>{sourceText === '—' ? sourceText : <TruncatedText value={sourceText} />}</Td>
               <Td>
                 <StatusBadge tone={statusInfo.tone}>{statusInfo.label}</StatusBadge>
               </Td>
-              {canWrite ? (
-                <Td columnKind="menu">
+              {showRowActions ? <Td columnKind="menu">
                   {renderActionsFor({
                     id: row.id,
                     customerName: row.customer_name,
@@ -358,8 +364,7 @@ export default function ListView({
                     departedAt: row.departed_at,
                     holdExpiresAt: row.hold_expires_at,
                   })}
-                </Td>
-              ) : null}
+              </Td> : null}
             </Tr>
           )
         })}

@@ -10,6 +10,7 @@ const SCHEMA_PATH = join(PKG_ROOT, "schema.sql");
 const MIGRATIONS_DIR = join(PKG_ROOT, "migrations");
 const BOOTSTRAP_PATH = join(PKG_ROOT, "bootstrap.sql");
 const BOOTSTRAP_META_PATH = join(PKG_ROOT, "bootstrap-meta.json");
+const ORDERED_SCHEMA_PATH = process.env.DB_BOOTSTRAP_ORDERED_SCHEMA_PATH;
 
 const BENIGN_SQLITE_ERROR = /duplicate column name|already exists/i;
 
@@ -61,7 +62,7 @@ function buildBootstrapSql() {
     const rows = db
       .prepare(
         `
-          SELECT type, name, sql
+          SELECT type, name, sql, rowid AS creation_order
           FROM sqlite_master
           WHERE sql IS NOT NULL
             AND name NOT LIKE 'sqlite_%'
@@ -117,6 +118,16 @@ function buildBootstrapSql() {
     const fixedSeed = fixedRows.map(row =>
       `INSERT OR IGNORE INTO friend_fields (id,name,field_key,type,source,is_personal,display_order) VALUES (${[row.id,row.name,row.field_key,row.type].map(quote).join(',')},'form',1,${row.display_order});\nINSERT OR IGNORE INTO friend_fixed_fields (fixed_key,field_id) VALUES (${quote(row.fixed_key)},${quote(row.id)});`
     ).join('\n');
+    if (ORDERED_SCHEMA_PATH) {
+      // D1 prepares nested triggers in schema order. Test the order resulting
+      // from migration replay as well as the alphabetically sorted bootstrap.
+      const typeOrder = ["table", "index", "trigger", "view"];
+      const orderedBody = [...rows]
+        .sort((a, b) => typeOrder.indexOf(a.type) - typeOrder.indexOf(b.type) || a.creation_order - b.creation_order)
+        .map((row) => `${String(row.sql).trim()};`)
+        .join("\n\n");
+      writeFileSync(ORDERED_SCHEMA_PATH, `${header}${orderedBody}\n\n${seedData}\n\n${fixedSeed}\n`);
+    }
     return {
       sql: `${header}${body}\n\n${seedData}\n\n${fixedSeed}\n`,
       meta: {

@@ -14,11 +14,14 @@ import { styleApi } from '@/lib/api/helpers/styles'
 import { formatDate, formatNumber } from '@/lib/format'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import { useStaffRole } from '@/lib/staff-role'
+import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
 import type { RestaurantClosureKind,RestaurantFloor,StyleCard,StyleSchedule,StyleSnapshot } from '@line-crm/shared'
 import { usePathname,useRouter,useSearchParams } from 'next/navigation'
 import { useCallback,useEffect,useMemo,useRef,useState,type SetStateAction } from 'react'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { canWriteRole } from '@/v8/restaurant/dashboard/public/summarize/index'
 import { useStoreToday } from '@/v8/restaurant/dashboard/public/use-store-today/index'
+import { useFutureVisitConfirm } from '@/v8/restaurant-reservations/public/future-visit-confirm/index'
 import { ANALYTICS_TAB_IDS,analyticsWindow,toAnalytics,toLayout,toToday } from './adapter'
 import { STYLE_CONFIG,rangeFromParam,tabFromParam,viewFromParam,type DashboardView } from './config'
 import { jstToday } from './date-range'
@@ -86,7 +89,9 @@ export function useStyleDashboard(style: IndustryStyle) {
         ? viewFromParam(style, rawViewParam)
         : rememberedView ?? cfg.defaultView
   const role = useStaffRole()
-  const canWrite = canWriteRole(role)
+  const roleWrite = canWriteRole(role)
+  /* 飲食店の予約は、役割だけでなく予約の権限を任された人だけが変えられる。 */
+  const canWrite = roleWrite && (style !== 'restaurant' || canEditRestaurantReservations(role))
   const canWriteRef = useRef(canWrite)
   canWriteRef.current = canWrite
   const [date, setDate] = useState(jstToday)
@@ -328,8 +333,39 @@ export function useStyleDashboard(style: IndustryStyle) {
     setBusy(row.id)
     try { await fn(); notifyToast(ok) } catch (caught) { notifyToast(japaneseDetailOf(caught) || fail, { tone: 'error' }) } finally { await reload(); setBusy('') }
   }
+  /*
+   * 先の日付の予約は来店にする前に、予約台帳と同じ窓で確かめる。今日の表に無い予約（日付を変えて見ている時）は1件を読み、店の暦の判定を受け取る。
+   * 読んだ予約が今の店と違う・行を出した時と版が違う時は送らずに一覧を読み直す。二重押しの守りは送信と読み直しが終わるまで続ける。
+   */
+  const visitScope = `${scope}|${store.store?.id ?? ''}`
+  const currentVisitScope = useRef(visitScope)
+  currentVisitScope.current = visitScope
+  const futureVisit = useFutureVisitConfirm(visitScope)
+  const visitChecking = useRef(false)
+  const markRestaurantVisit = async (row: StyleRow, id: string) => {
+    if (visitChecking.current || !canWriteRef.current) return
+    visitChecking.current = true
+    const startedIn = visitScope
+    const storeId = store.store?.id
+    const still = () => currentVisitScope.current === startedIn && canWriteRef.current
+    const stop = async (message: string) => { notifyToast(message, { tone: 'error' }); await reload() }
+    try {
+      const known = storeId ? store.today?.find((r) => r.id === id && r.store_id === storeId) : undefined
+      const target = known
+        ? { customerName: known.customer_name, startsAt: known.starts_at, warning: known.attendanceWarning, storeId: known.store_id, version: known.customer_version ?? 1 }
+        : await restaurantTestApi.reservationEntry(accountId, id).then(({ data: { reservation: r } }) => ({ customerName: r.customerName, startsAt: r.startsAt, warning: r.attendanceWarning, storeId: r.scopeId, version: r.version }))
+      if (!still()) return
+      if (!storeId || target.storeId !== storeId || (row.booking?.storeId != null && row.booking.storeId !== storeId)) return await stop('この店の予約か確かめられませんでした。一覧を読み直しました。')
+      const shownVersion = row.booking?.version ?? known?.customer_version
+      if (shownVersion == null || shownVersion !== target.version) return await stop('予約の内容が変わりました。一覧を読み直しました。もう一度選んでください。')
+      if (!(await futureVisit.confirm(target)) || !still()) return
+      await run(row, () => restaurantTestApi.postSeatVisitMark(accountId, id, { kind: 'visited', expectedVersion: shownVersion, requestId: crypto.randomUUID() }), '来店にしました。', '来店にできませんでした。')
+    } catch (caught) {
+      notifyToast(japaneseDetailOf(caught) || '来店にできませんでした。', { tone: 'error' })
+    } finally { visitChecking.current = false }
+  }
   const markVisit = (row: StyleRow) => {
-    if (style === 'restaurant' && row.reservationId) return run(row, () => restaurantTestApi.postSeatVisitMark(accountId, row.reservationId!, { kind: 'visited', expectedVersion: version(row), requestId: crypto.randomUUID() }), '来店にしました。', '来店にできませんでした。')
+    if (style === 'restaurant' && row.reservationId) return markRestaurantVisit(row, row.reservationId)
     if (row.booking?.kind === 'meet' && row.booking.updatedAt) return run(row, () => styleApi.saveMeetResult(accountId, row.booking!.id, { expectedUpdatedAt: row.booking!.updatedAt!, attendance: 'visited' }), '実施にしました。', '実施にできませんでした。')
     if (row.booking) return run(row, () => bookingApi.postVisitMark(accountId, bookingId(row), { kind: 'visited' }), '来店にしました。', '来店にできませんでした。')
     openRow(row)
@@ -381,6 +417,9 @@ export function useStyleDashboard(style: IndustryStyle) {
   const [refundRow, setRefundRow] = useState<StyleRow | null>(null)
   const [resultRow, setResultRow] = useState<StyleRow | null>(null)
   const [classRow, setClassRow] = useState<StyleRow | null>(null)
+  const permissionLock = usePermissionLockReason(canWrite)
+  /* 飲食の予約の行は、予約を任されていない担当者にも操作を理由つきで残す。閲覧のみの人には置かない。 */
+  const rowLock = style === 'restaurant' && role === 'staff' ? permissionLock ?? undefined : undefined
   const menuFor = (row: StyleRow) => rowMenuItems(style, row, rowWrite, {
     open: openRow,
     visit: (r) => void markVisit(r),
@@ -396,7 +435,7 @@ export function useStyleDashboard(style: IndustryStyle) {
     cancel: (r) => setCancelRow(r),
     refund: (r) => setRefundRow(r),
     cancelClass: (r) => { setRosterId(r.id); setClassRow(r) },
-  })
+  }, rowLock)
   /** 取り消す（h2lHCH）。理由は口の cancellationReason へ。返金は決済の口（組3）の一部返金・理由つきが要る。 */
   const confirmCancel = async (row: StyleRow, input: CancelReservationInput) => {
     if (!canWriteRef.current || !cancelTarget || cancelTarget !== cancelTargetRef.current || cancelTarget.row !== row || cancelTarget.generation !== cancelScope.current.generation || !accountId) return
@@ -511,7 +550,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
 
-  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, canWrite, rowWrite, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, rowLock, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, futureVisitDialog: futureVisit.dialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'

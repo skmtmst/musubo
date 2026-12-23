@@ -488,6 +488,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/line-account-folders',
   'PATCH /api/line-account-folders/{id}',
   'DELETE /api/line-account-folders/{id}',
+  'POST /api/line-account-folders/{id}/swap-order',
   'PUT /api/line-accounts/{id}/folder',
   'GET /api/hq/templates/kind-counts',
   'GET /api/restaurant-test/opening-hours',

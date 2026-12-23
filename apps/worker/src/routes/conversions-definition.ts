@@ -4,7 +4,7 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { type Context, type MiddlewareHandler } from 'hono';
-import { getConversionPointById, getApprovalNotificationState, markApprovalNotified, releaseApprovalNotification, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, enrollFriendInScenario, createNotification, listUnfinishedFriendTagSideEffectRuns, canAutoRetryFriendTagSideEffect, ConversionDefinitionError, isExclusionSavable } from '@line-crm/db';
+import { getConversionPointById, getApprovalNotificationState, markApprovalNotified, releaseApprovalNotification, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, enrollFriendInScenario, createNotificationOnce, listUnfinishedFriendTagSideEffectRuns, canAutoRetryFriendTagSideEffect, ConversionDefinitionError, isExclusionSavable } from '@line-crm/db';
 import type { ConversionOfferActionPlan, ConversionPoint, ConversionMeasureMethod, ConversionDefinitionRange, ConversionDefinitionSort, ConversionDefinitionStatus, ConversionDefinitionFilter, ConversionDeduplicationMode, ConversionValueMode, ConversionReversalPolicy } from '@line-crm/db';
 import { notifyAffiliateApproval } from '../services/affiliate-notifier.js';
 import { attachTagAndFireSideEffects } from '../features/friends/friend-tag-attach/index.js';
@@ -402,8 +402,17 @@ export /**
 interface OfferActionFailure {
   action: 'tag' | 'scenario';
   refId: string;
+  /** 決まった言葉だけを入れる。例外の文は毎回変わり、顧客の情報が混ざり得るので使わない。 */
   reason: string;
   retryable: boolean;
+}
+
+/** 動作の途中で起きた例外を記録へ残す。例外の文は出さず、件数と分類だけにする。 */
+function logOfferActionError(error: unknown): void {
+  logger.error("conversions.run_approved_conversion_offer_actions_failed", {
+    failedCount: 1,
+    failureKind: error instanceof TypeError ? 'type_error' : 'error',
+  });
 }
 
 export const OFFER_ACTION_FAILED_EVENT = 'affiliate_offer_action_failed';
@@ -411,8 +420,8 @@ export const OFFER_ACTION_FAILED_EVENT = 'affiliate_offer_action_failed';
 export /**
  * 失敗を運用者が見る場所（通知センター）へ1件残す。
  *
- * 再送するたびに増えないよう、同じ成果・同じ動作の失敗は1件だけにする。
- * 通知の書き込み自体が落ちても本題を巻き添えにしない。
+ * 再送するたびに増えないよう、同じ店・成果・動作・参照先・理由・やり直せるかの失敗は1件だけにする。
+ * どれかが違えば別の失敗として残す。通知の書き込み自体が落ちても承認は失敗にしない。
  */
 async function notifyOfferActionFailure(
   db: D1Database,
@@ -420,21 +429,8 @@ async function notifyOfferActionFailure(
   failure: OfferActionFailure,
 ): Promise<void> {
   try {
-    const existing = await db
-      .prepare(
-        `SELECT id FROM notifications
-          WHERE event_type = ? AND metadata LIKE ? AND metadata LIKE ?
-          LIMIT 1`,
-      )
-      .bind(
-        OFFER_ACTION_FAILED_EVENT,
-        `%"conversionEventId":"${plan.eventId}"%`,
-        `%"action":"${failure.action}"%`,
-      )
-      .first<{ id: string }>();
-    if (existing) return;
     const actionLabel = failure.action === 'tag' ? 'タグ付与' : 'シナリオ開始';
-    await createNotification(db, {
+    await createNotificationOnce(db, {
       eventType: OFFER_ACTION_FAILED_EVENT,
       title: '案件の動作を完了できませんでした',
       body:
@@ -446,17 +442,22 @@ async function notifyOfferActionFailure(
       channel: 'dashboard',
       category: 'error',
       lineAccountId: plan.offerAccountId,
-      metadata: JSON.stringify({
+      metadata: {
         conversionEventId: plan.eventId,
         offerId: plan.offerId,
         action: failure.action,
         refId: failure.refId,
         retryable: failure.retryable,
         reason: failure.reason,
-      }),
+      },
+      sameKeys: ['conversionEventId', 'action', 'refId', 'reason', 'retryable'],
     });
   } catch (error) {
-    logger.error("conversions.notify_offer_action_failure_failed");
+    // 承認は確定済みで、失敗の中身は応答でも返す。知らせを残せなかった件数だけ記録へ出す。
+    logger.error("conversions.notify_offer_action_failure_failed", {
+      failedCount: 1,
+      failureKind: error instanceof TypeError ? 'type_error' : 'error',
+    });
   }
 }
 
@@ -500,25 +501,25 @@ async function runApprovedConversionOfferActions(
     } else {
       // 付与済みなら参照の今の有効性は見ない — 付与は済んでいるので、
       // 台帳の未完工程の走り直しだけが残る（既存契約どおり）。
-      let attachError: unknown = null;
+      let attachFailed = false;
       try {
         await attachTagAndFireSideEffects(db, plan.friendId, plan.tagId);
       } catch (error) {
-        logger.error("conversions.run_approved_conversion_offer_actions_failed");
-        attachError = error;
+        logOfferActionError(error);
+        attachFailed = true;
       }
       // 例外を投げない失敗（マイル工程・走り直し経路の失敗）も未完として拾う。
       // 台帳が正本なので、残っている工程があるなら完了とは言わない。
       // 読み取り自体が落ちたときは「未完なし」に見せかけず、そのまま上へ
       // 投げる — 単体は500、一括は failed に分かれる。
       const unfinished = await listUnfinishedFriendTagSideEffectRuns(db, plan.friendId, plan.tagId);
-      if (attachError !== null || unfinished.length > 0) {
+      if (attachFailed || unfinished.length > 0) {
         failures.push({
           action: 'tag',
           refId: plan.tagId,
           reason:
-            attachError instanceof Error
-              ? attachError.message
+            attachFailed
+              ? 'タグ付与の途中でエラーが起きました'
               : `タグ付与後の処理が残っています（${unfinished.map((r) => r.step_key).join(', ')}）`,
           // 未完工程が全部自動で走り直せるものなら再送で修復する。止まった
           // 工程(走り直さないと決めたもの)が混ざるときは人の確認が要る。
@@ -573,11 +574,11 @@ async function runApprovedConversionOfferActions(
             }
           }
         } catch (error) {
-          logger.error("conversions.run_approved_conversion_offer_actions_failed");
+          logOfferActionError(error);
           failures.push({
             action: 'scenario',
             refId: plan.scenarioId,
-            reason: error instanceof Error ? error.message : String(error),
+            reason: 'シナリオ開始の途中でエラーが起きました',
             retryable: true,
           });
         }

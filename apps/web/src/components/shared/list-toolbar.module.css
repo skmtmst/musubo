@@ -236,6 +236,8 @@ html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-widt
   :root .rowBreak { display: block; flex-basis: 100%; height: 0; order: 1; }
   :root .slotTool { display: flex; align-items: center; align-self: flex-start; min-width: 0; order: 2; }
   :root .slotTool[data-toolbar-role='search'] { order: 0; flex: 1 1 var(--tpl-list-search-min); }
+  /* 操作を持たない文字（選択中の件数など）は、隣の操作の高さの真ん中にそろえる。 */
+  :root .slotTool:not(:has(button, input, select, a, [role='combobox'])) { align-self: center; }
   :root .slotTool[data-toolbar-role='sort'] { order: 3; margin-left: auto; align-self: flex-start; }
   :root .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: flex-start; }
   :root .slotsEnd { margin-left: auto; }

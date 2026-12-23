@@ -322,12 +322,12 @@ for(const [reason,code,message] of [
  }finally{send.mockRestore();}
 });
 
-it('来店フォローの閲覧権限だけで状態を読め、操作権限があってもスタッフは送り始められない',async()=>{
+it('来店フォローの閲覧と編集を分け、最終承認は管理者に限る',async()=>{
  newStore();
  const staff={id:'staff',name:'担当',role:'staff' as const,access_level:'full' as const,permission_keys:'[]',view_permission_keys:'[]',assigned_line_account_id:null,can_access_descendant_accounts:1};
  authMocks.getStaffByApiKey.mockResolvedValue(staff);
  expect((await requestAs(path+'/engines'+scope,'staff')).status).toBe(403);
- for(const suffix of ['', '/review-history'])expect((await requestAs(path+suffix+scope,'staff')).status).toBe(200);
+ for(const suffix of ['', '/review-history'])expect((await requestAs(path+suffix+scope,'staff')).status).toBe(403);
  for(const access_level of ['full','read_only'] as const){
   authMocks.getStaffByApiKey.mockResolvedValue({...staff,access_level,view_permission_keys:'["/restaurant-test/line-followup"]'});
   expect((await requestAs(path+'/engines'+scope,'staff')).status).toBe(200);
@@ -336,13 +336,13 @@ it('来店フォローの閲覧権限だけで状態を読め、操作権限が�
    expect((await requestAs(path+'/engines/'+action+scope,'staff',{})).status).toBe(403);
  }
  authMocks.getStaffByApiKey.mockResolvedValue({...staff,permission_keys:'["/restaurant-test/line-followup"]'});
- expect((await requestWithMethod(path+'/rows/reservation_created'+scope,'PUT',{expectedRowVersion:1,enabled:true},'staff')).status).toBe(403);
+ expect((await requestWithMethod(path+'/rows/reservation_created'+scope,'PUT',{expectedRowVersion:1,enabled:true},'staff')).status).toBe(200);
  for(const action of ['initialize','reservation_created/draft','reservation_created/test-send','reservation_created/start'])
-  expect((await requestAs(path+'/engines/'+action+scope,'staff',{})).status).toBe(403);
+  expect((await requestAs(path+'/engines/'+action+scope,'staff',{})).status).toBe((action.endsWith('/start')||action.endsWith('/test-send'))?403:400);
  expect(testDb.raw.prepare('SELECT count(*) n FROM rt_store_followup_targets').get()).toEqual({n:0});
 });
 
-it('予約フォームは読むだけで行を作らず、管理者だけが店ごとの版を保存できる',async()=>{
+it('予約フォームは読むだけで行を作らず、編集権限と版で保存を守る',async()=>{
  newStore();const url=path+'/reservation-form'+scope;
  expect(await (await request(url)).json()).toMatchObject({data:{version:0,definition:{title:'ご予約'}}});
  const definition={...defaultRestaurantReservationForm(),title:'夜のお席のご予約'};
@@ -350,7 +350,7 @@ it('予約フォームは読むだけで行を作らず、管理者だけが店�
  expect((await requestWithMethod(url,'PUT',{expectedVersion:0,definition})).status).toBe(409);
  expect((await requestWithMethod('/api/restaurant-test/followups/foreign/reservation-form'+scope,'PUT',{expectedVersion:0,definition})).status).toBe(404);
  for(const access_level of ['full','read_only'] as const){
-  authMocks.getStaffByApiKey.mockResolvedValue({id:'staff',name:'担当',role:'staff',access_level,permission_keys:'["/restaurant-test/line-followup"]',view_permission_keys:'["/restaurant-test/line-followup"]',assigned_line_account_id:null,can_access_descendant_accounts:1});
+  authMocks.getStaffByApiKey.mockResolvedValue({id:'staff',name:'担当',role:'staff',access_level,permission_keys:'[]',view_permission_keys:'["/restaurant-test/line-followup"]',assigned_line_account_id:null,can_access_descendant_accounts:1});
   expect((await requestAs(url,'staff')).status).toBe(200);
   expect((await requestWithMethod(url,'PUT',{expectedVersion:1,definition},'staff')).status).toBe(403);
  }

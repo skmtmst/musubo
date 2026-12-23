@@ -14,7 +14,7 @@ import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { CredentialEncryptionKeyError, decryptCredential, encryptCredential } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
-import { requireRole } from '../middleware/role-guard.js';
+import { requireRole, requirePermission } from '../middleware/role-guard.js';
 import { auditLog } from '../lib/audit-log.js';
 import { googleBusinessEnabled } from '../lib/environment-features.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
@@ -558,7 +558,7 @@ export const googleAccessGuard: MiddlewareHandler<Env> = async (c, next) => {
   // 長期間使えるAPIキーでは通さない。管理画面に人がログインした状態だけを受ける。
   //
   // Google Business Profile APIのポリシー
-  // （https://developers.google.com/my-business/content/policies、2026-08-28更新）は
+  // （https://developers.google.com/my-business/content/policies）は
   // 「End users of your Business Profile APIs need to manually sign in to use it.」
   // 「They're not allowed automatic access to make manual or programmatic changes to
   // their accounts.」「You cannot provide indirect access to your Business Profile
@@ -574,12 +574,12 @@ export const googleAccessGuard: MiddlewareHandler<Env> = async (c, next) => {
     return fail(c, 403, 'この統括を操作する権限がありません');
   }
   const selectedAccount = accountId(c);
-  if (!selectedAccount) return next();
+  if (!selectedAccount) return c.req.path.endsWith('/oauth/callback') ? next() : requirePermission('/restaurant-test/google')(c, next);
   const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
   if (!scope.ids.includes(selectedAccount)) {
     return fail(c, 403, 'このLINEアカウントを操作する権限がありません');
   }
-  return next();
+  return c.req.path.endsWith('/oauth/callback') ? next() : requirePermission('/restaurant-test/google')(c, next);
 };
 restaurantGoogle.use('/api/restaurant-test/google/*', googleAccessGuard);
 

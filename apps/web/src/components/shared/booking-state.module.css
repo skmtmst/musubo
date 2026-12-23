@@ -103,10 +103,23 @@
 [data-placement='timeline'] .cardMeta [data-booking-count] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-placement='timeline'] .cardMeta > [data-booking-guests] { order: -2; }
 [data-placement='timeline'] .cardMeta > [data-booking-warning] { order: -1; }
+.cardDetails > [data-booking-start] { display: none; flex: none; }
 /* 幅が限られる予約では補助情報を先に畳み、コース名と人数を読めるようにする。 */
 @container booking-card (max-width: 14rem) {
   .cardMeta:has([data-booking-guests]) > [data-booking-source], .cardMeta [data-booking-warning-text] { display: none; }
   :root [data-placement='timeline'] .cardMeta svg[data-booking-warning-mark] { display: block; width: var(--space-16); height: var(--space-16); flex: none; }
+}
+/* お客さまの名前を先に残す。時刻は開始だけを2段目へ移す（終わりは箱の長さ、状態は枠の線と説明で分かる）。90分の帯（最小の表示幅で内側159px）は名前と札がどちらも入るので、畳まない。 */
+@container booking-card (max-width: 9.75rem) {
+  .cardHeading:has(+ .cardDetails > [data-booking-start]) > .time { display: none; }
+  .cardDetails > [data-booking-start] { display: block; }
+  .cardDetails:has(> [data-booking-start]) > .detail { display: none; }
+  .cardDetails > [data-booking-start] ~ .cardMeta { max-width: 100%; }
+  .cardDetails > [data-booking-start] ~ .cardMeta:has([data-booking-guests]) > .label { display: none; }
+}
+/* 注意の印がある細い帯では、開始の時刻より人数と注意を残す。 */
+@container booking-card (max-width: 5.5rem) {
+  .cardDetails:has([data-booking-warning]) > [data-booking-start] { display: none; }
 }
 @container booking-card (max-width: 8rem) {
   .cardHeading > .time { flex: 0 1 auto; min-width: 0; }
@@ -116,8 +129,11 @@
   .cardMeta:has([data-booking-guests]) > .label { display: none; }
   .cardDetails:has([data-booking-guests]) > .detail { display: none; }
 }
-@container booking-card (max-width: 4rem) {
-  .cardHeading:has(+ .cardDetails [data-booking-guests]) { display: none; }
+@container booking-card (max-width: 4.25rem) {
+  .cardDetails > [data-booking-start] { display: none; }
+  .cardMeta:has([data-booking-guests]) { max-width: 100%; }
+}
+@container booking-card (max-width: 3rem) {
   .cardDetails:has([data-booking-guests]) { display: block; }
   .cardDetails:has([data-booking-guests]) > .detail { display: none; }
   .cardMeta:has([data-booking-guests]) { flex-direction: column; align-items: stretch; gap: 0; width: 100%; max-width: 100%; }
@@ -128,6 +144,11 @@
   .cardMeta > [data-booking-guests], .cardMeta > [data-booking-warning] { display: flex; align-items: center; justify-content: center; min-height: var(--tpl-rs-lh-11); }
   :root [data-placement='timeline'] .cardMeta svg:is([data-booking-count-overflow], [data-booking-warning-mark]) { display: block; width: min(var(--space-8), 100%); height: auto; aspect-ratio: 1; flex: none; }
   .cardMeta [data-booking-count-unit] { display: none; }
+}
+
+/* 名前の1文字も読めない幅では、人数と注意だけにする。 */
+@container booking-card (max-width: 2.25rem) {
+  .cardHeading:has(+ .cardDetails [data-booking-guests]) { display: none; }
 }
 
 .visibleLegend:has(> .legend:empty) { width: auto; }
@@ -144,4 +165,15 @@ html:root .surface {
 }
 html:root .surface[data-booking-state='closed'] {
   background-image: repeating-linear-gradient(135deg, transparent, transparent 4px, var(--color-hairline) 4px, var(--color-hairline) 5px);
+}
+
+/*
+ * 印刷：ブラウザの「背景のグラフィック」が切れると地の色が消え、濃い地に白い文字の状態（来店中など）は読めなくなる。
+ * 印刷では地に頼らず、文字は濃く、状態の違いは線の種類で出す（押さえ・承認待ち＝破線、取消・休み・終了＝点線、重なり・無断取消＝二重線）。
+ */
+@media print {
+  .surface[data-booking-state] { --booking-ink: #111; --booking-border: #222; --booking-line: solid; --booking-stroke: 1px; }
+  .surface[data-booking-state='hold'], .surface[data-booking-state='pending'] { --booking-line: dashed; }
+  .surface[data-booking-state='cancelled'], .surface[data-booking-state='closed'], .surface[data-booking-state='completed'] { --booking-ink: #444; --booking-border: #555; --booking-line: dotted; }
+  .surface[data-booking-state='attention'], .surface[data-booking-state='no_show'] { --booking-line: double; --booking-stroke: 3px; }
 }

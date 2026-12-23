@@ -1,5 +1,5 @@
 /** LIFF と管理画面の見本で共有する入力の形。通信・送信は呼ぶ側が持つ。 */
-import { useEffect, useState, useRef, forwardRef, type InputHTMLAttributes, type ReactNode, type LabelHTMLAttributes, type TextareaHTMLAttributes, type SelectHTMLAttributes, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef, forwardRef, type InputHTMLAttributes, type ReactNode, type LabelHTMLAttributes, type TextareaHTMLAttributes, type SelectHTMLAttributes, type Ref } from 'react'
 import { PREFECTURES, type FormInputBlock, type FormFileAnswer } from '@line-crm/shared'
 import Button from '../ui/button/index'
 import Icon from '../ui/icon'
@@ -22,8 +22,8 @@ function examplePlaceholder(value?: string) {
   return value?.replace(/^例\s*[:：]\s*/, '例：')
 }
 
-export function TextInput({ appearance = 'default', className = '', placeholder, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement>; appearance?: 'default' | 'night' | 'hidden' | 'pin' }) {
-  const look = appearance === 'hidden' ? 'sr-only' : appearance === 'pin' ? styles.pin : appearance === 'night' ? styles.nightInput : styles.input
+export function TextInput({ appearance = 'default', className = '', placeholder, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement>; appearance?: 'default' | 'night' | 'overlay' | 'pin' }) {
+  const look = appearance === 'overlay' ? 'absolute inset-0 h-full w-full min-w-0 cursor-pointer opacity-0' : appearance === 'pin' ? styles.pin : appearance === 'night' ? styles.nightInput : styles.input
   return <input {...props} ref={ref} placeholder={examplePlaceholder(placeholder)} className={`${look} ${className}`} />
 }
 
@@ -283,9 +283,15 @@ export function LiffFieldLabel({label,children,required=false,optional=!required
  return <span className={styles.labelRow}><Tag {...props} className={[styles.label,className].filter(Boolean).join(' ')}>{shown}</Tag>{required?<RequiredMark/>:optional?<OptionalMark/>:null}</span>
 }
 
-/** 日付のネイティブ選択は共通の入力部品だけが描く。 */
-export function HiddenDateInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { ref?: Ref<HTMLInputElement> }) {
-  return <TextInput {...props} appearance="hidden" type="date" />
+/**
+ * 日付の枠に重ねる、透明な端末の日付入力。置いた枠（relative）いっぱいに広がり、枠を押すとこの入力が直接押される。
+ * iPhone の LINE は、隠した入力を JavaScript から開く方法では日付の選択が出ないため、必ず直接押させる。
+ */
+export function OverlayDateInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  return <TextInput {...props} appearance="overlay" type="date" onClick={event => {
+    // パソコンは入力を押しただけでは開かないので開く。開けない端末は、押した入力そのものが開く。
+    try { event.currentTarget.showPicker() } catch { /* 端末の動きに任せる */ }
+  }} />
 }
 
 /** 空き時刻の選択。内側4列で全部同じ大きさ（枠が増えても行が増えるだけ）。読み上げと選択状態を共通ボタンへ渡す。 */
@@ -302,13 +308,42 @@ export function RestaurantTimeChoices({ options, value, onChange }: {
 }
 
 /** 7日の帯。曜日と日。選んだ日は主の緑、休み・満席の日は押せない（読み込めなかった日は休みと決めずに押せる）。 */
-export function RestaurantDayChoices({ options, value, onChange, semantics = 'radio' }: {
+export function RestaurantDayChoices({ options, value, onChange, semantics = 'radio', onVisibleStart, reveal }: {
   semantics?: 'radio' | 'button';
   options: { value: string; weekday: string; day: string; accessibleLabel: string; available: boolean; mark?: string }[];
   value: string;
   onChange: (value: string) => void;
+  /** 渡すと横に流せる帯になる。流し終わったとき、左端に見えている日を返す。 */
+  onVisibleStart?: (value: string) => void;
+  /** 変わるたびに、選んだ日が見える所まで帯を送る（同じ日をもう一度選ぶと、値が変わらないため）。 */
+  reveal?: number;
 }) {
-  return <div className="grid grid-cols-7 gap-1.5" role={semantics === 'radio' ? 'radiogroup' : 'group'} aria-label={semantics === 'radio' ? '日にち' : '日付'}>{options.map(option =>
+  const band = useRef<HTMLDivElement>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const scrolls = onVisibleStart !== undefined;
+  const at = options.findIndex(option => option.value === value);
+  // 矢印・カレンダーで選んだ日が帯の外なら、見える所まで帯を送る。指で流している間は動かさない。
+  useLayoutEffect(() => {
+    const box = band.current, cell = box?.children[at] as HTMLElement | undefined;
+    if (!scrolls || !box || !cell) return;
+    const start = (index: number) => { const el = box.children[Math.max(0, index)] as HTMLElement; return el.offsetLeft - (box.children[0] as HTMLElement).offsetLeft; };
+    if (start(at) < box.scrollLeft) box.scrollLeft = start(at);
+    // 右の外なら、日の頭で止まる位置へ送り、選んだ日が切れずに全部見えるようにする（6日ぶんが全部見える幅）。
+    else if (start(at) + cell.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = start(at - 5);
+  }, [scrolls, at, reveal]);
+  // ほかの段から戻って帯が出た時点で、見えている週を伝える（その週の空きを読むため）。
+  useEffect(() => { if (scrolls) scrolled(); return () => clearTimeout(settle.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  function scrolled() {
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      const box = band.current, first = box?.children[0] as HTMLElement | undefined, second = box?.children[1] as HTMLElement | undefined;
+      if (!box || !first || !second) return;
+      const index = Math.round(box.scrollLeft / (second.offsetLeft - first.offsetLeft));
+      const option = options[Math.min(index, options.length - 1)];
+      if (option) onVisibleStart?.(option.value);
+    }, 120);
+  }
+  return <div ref={band} onScroll={scrolls ? scrolled : undefined} className={scrolls ? 'liff-day-band' : 'grid grid-cols-7 gap-1.5'} role={semantics === 'radio' ? 'radiogroup' : 'group'} aria-label={semantics === 'radio' ? '日にち' : '日付'}>{options.map(option =>
     <Button variant="restaurant-day" key={option.value} role={semantics} aria-checked={semantics === 'radio' ? option.value === value : undefined} aria-pressed={semantics === 'button' ? option.value === value : undefined}
       aria-label={option.accessibleLabel} selected={option.value === value} disabled={!option.available}
       onClick={() => onChange(option.value)}>
@@ -317,6 +352,20 @@ export function RestaurantDayChoices({ options, value, onChange, semantics = 'ra
       {option.mark && <span className="whitespace-nowrap text-[11px] leading-[14px]">{option.mark}</span>}
     </Button>
   )}</div>
+}
+
+/** 月ごとのカレンダーの1日。下の字は帯と同じ言葉。空きを読んでいる間は、字の所に薄い棒を出す。 */
+export function RestaurantCalendarDay({ day, label, mark, selected, off = false, full = false, loading = false, onClick }: {
+  day: number; label: string; mark?: string; selected: boolean;
+  /** 休み・受付期間の外など、押せない日。 */
+  off?: boolean; full?: boolean; loading?: boolean; onClick: () => void;
+}) {
+  return <Button variant="calendarDay" type="button" selected={selected} unavailable={off} disabled={off} aria-pressed={selected} aria-label={label} onClick={onClick}>
+    <span className="liff-num text-[15px] leading-5">{day}</span>
+    <span className={`flex h-[14px] items-center text-[11px] leading-[14px] whitespace-nowrap ${full ? 'font-medium text-liff-sub' : ''}`}>
+      {loading ? <span aria-hidden="true" className="liff-shimmer-bone block h-2 w-5 rounded-full bg-liff-chip" /> : mark}
+    </span>
+  </Button>
 }
 
 /** LIFFの欄に結び付く失敗。再試行の操作は呼ぶ側に残す。 */

@@ -8,6 +8,7 @@ import { restaurantTestEnabled } from '../../lib/environment-features.js';
 import { getAvailability, getAccountTimeZone, getStoreCapacitySnapshot, tzDateStr } from '../../services/availability.js';
 import { sendAutomaticBookingLine } from './booking-automatic-line.js';
 import { formatSlotHeadline, waitlistBookUrl, waitlistDeclineUrl } from './booking-waitlist-card.js';
+import { isRestaurantFollowupSending } from '../../services/restaurant-followup-enabled.js';
 
 
 export const DEFAULT_WAITLIST_HOLD_MINUTES = 30;
@@ -61,8 +62,15 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
   for (const [table, rows, featureId] of [['booking_waitlist', people.results, 'booking'], ['rt_seat_waitlist', seats.results, 'restaurant_test']] as const) {
     for (const row of rows) {
       if(table==='rt_seat_waitlist') {
-        const managed=await db.prepare(`SELECT w.store_id FROM rt_seat_waitlist w JOIN rt_reservation_events e ON json_extract(e.payload_json,'$.waitlistId')=w.id JOIN rt_reservation_event_receipts r ON r.event_id=e.id AND r.consumer_key='followup' WHERE w.id=? AND (EXISTS(SELECT 1 FROM rt_store_followup_templates WHERE store_id=w.store_id) OR EXISTS(SELECT 1 FROM rt_store_followup_rows WHERE store_id=w.store_id))`).bind(row.id).first<{store_id:string}>();
-        if(managed){const {processRestaurantEvents}=await import('../../services/restaurant-events.js');const {processScenarioSourceJobs}=await import('../scenarios/scenario-source-jobs/index.js');await processRestaurantEvents(env,managed.store_id);await processScenarioSourceJobs(env);continue;}
+        // 来店フォローが送信中ならフォローだけ。作成待ち・停止中などは下の決まった案内を送る。
+        const managed=await db.prepare(`SELECT w.store_id,e.id event_id FROM rt_seat_waitlist w JOIN rt_reservation_events e ON json_extract(e.payload_json,'$.waitlistId')=w.id AND e.request_id=w.notification_retry_key JOIN rt_reservation_event_receipts r ON r.event_id=e.id AND r.consumer_key='followup' WHERE w.id=?`).bind(row.id).first<{store_id:string;event_id:string}>();
+        if(managed&&await isRestaurantFollowupSending(db,managed.store_id,'waitlist_invited')){
+          const {processRestaurantEvents}=await import('../../services/restaurant-events.js');const {processScenarioSourceJobs}=await import('../scenarios/scenario-source-jobs/index.js');
+          await processRestaurantEvents(env,managed.store_id);await processScenarioSourceJobs(env);
+          // フォローにまだ送る仕事が残っている間だけ任せる。止まっている間に出来事の処理が済んでいた招待などは、
+          // フォローから送られないので、下の決まった案内で1通送る（0通にしない）。フォローが送っていれば下のつかみで止まる。
+          if(await followupStillPending(db,row.id,managed.event_id))continue;
+        }
       }
 
       const claim = await db.prepare(`UPDATE ${table} SET notification_claim_until=? WHERE id=? AND status='invited' AND julianday(hold_expires_at)>julianday('now') AND notified_at IS NULL AND (notification_claim_until IS NULL OR julianday(notification_claim_until)<=julianday(?))`).bind(new Date(Date.now() + 60_000).toISOString(), row.id, now).run();
@@ -87,5 +95,11 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
       } catch { logger.error("waitlist_invite_send_failed"); }
     }
   }
+}
+/** 招待の出来事について、フォロー側の受け取り・旧型の仕事・オートメーションの実行がまだ終わっていないか。 */
+async function followupStillPending(db: D1Database, waitlistId: string, eventId: string): Promise<boolean> {
+  return Boolean(await db.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM rt_reservation_event_receipts WHERE event_id=? AND status<>'succeeded')
+    OR EXISTS(SELECT 1 FROM scenario_source_jobs WHERE source_kind='restaurant_waitlist' AND source_id=? AND source_event_id=? AND status IN('pending','running','failed') AND attempt_count<50)
+    OR EXISTS(SELECT 1 FROM automation_runs WHERE source_event_id=? AND status IN('queued','running','waiting'))`).bind(eventId, waitlistId, eventId, eventId).first());
 }
 interface InviteRow { id: string; account_id: string; line_user_id: string; starts_at: string; hold_expires_at: string; notification_retry_key: string; detail: string; timezone: string | null; guest_count: number; staff_name: string | null; }

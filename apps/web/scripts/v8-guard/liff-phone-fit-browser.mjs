@@ -141,15 +141,19 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
       await body.evaluate(el => { el.scrollTop = 0 })
       // iframeのtransformと外側zoomを合わせた実座標でマウスを押す。
       const iframeBox = await dialog.locator('iframe').boundingBox()
-      const target = await days.getByRole('radio').last().evaluate(el => { const r = el.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2, width:innerWidth } })
+      // 日にちの帯は横に流せるので、いま帯の中に全部見えている日だけを対象にする。
+      const lastVisible = await days.evaluate(group => { const band = group.getBoundingClientRect(); return [...group.children].findLastIndex(day => { const box = day.getBoundingClientRect(); return box.left >= band.left - 1 && box.right <= band.right + 1 }) })
+      assert.ok(lastVisible >= 5, '日にちの帯に6日以上が全部見える')
+      const picked = days.getByRole('radio').nth(lastVisible)
+      const target = await picked.evaluate(el => { const r = el.getBoundingClientRect(); return { x:r.left+r.width/2, y:r.top+r.height/2, width:innerWidth } })
       const factor = iframeBox.width / target.width
       await page.mouse.click(iframeBox.x + target.x * factor, iframeBox.y + target.y * factor)
-      await expect(days.getByRole('radio').last()).toHaveAttribute('aria-checked', 'true')
+      await expect(picked).toHaveAttribute('aria-checked', 'true')
       await waitForPhoneFit(phone)
-      const dateVisible = () => days.evaluate(group => [...group.children].every(day => {
+      const dateVisible = () => days.evaluate(group => { const band = group.getBoundingClientRect(), shown = [...group.children].filter(day => { const box = day.getBoundingClientRect(); return box.left >= band.left - 1 && box.right <= band.right + 1 }); return shown.length >= 6 && shown.every(day => {
         const box = day.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2)
         return box.bottom <= innerHeight && hit && day.contains(hit)
-      }))
+      }) })
       await waitForDateVisibility(dateVisible, true)
       assert.equal(await dateVisible(), true, '日付の下部を次へ帯が覆わない')
       await phone.evaluate(el => { el.style.height = '410px' })

@@ -112,8 +112,17 @@ booking.get('/api/liff/booking/waitlist', async (c) => {
 booking.get('/api/liff/booking/seat-waitlist',async(c)=>{
  const caller=await resolveSelfBookingCaller(c);if(!caller.ok)return liffBookingInputError(c, {error:caller.error}, caller.status, []);
  if(!restaurantTestEnabled(c.env))return liffBookingJson(c, {error:'not_found'},404);
+ const id=c.req.query('id');
+ const active=c.req.query('active');
+ const storeId=c.req.query('store_id');
+ if(active!==undefined&&active!=='1')return liffBookingInputError(c,{error:'invalid_query'},400,['active']);
+ if(storeId!==undefined&&!storeId.trim())return liffBookingInputError(c,{error:'invalid_query'},400,['store_id']);
+ if(storeId!==undefined){
+  const ownedStore=await c.env.DB.prepare('SELECT id FROM rt_stores WHERE id=? AND line_account_id=?').bind(storeId,caller.accountId).first<{id:string}>();
+  if(!ownedStore)return liffBookingJson(c,{error:'not_found'},404);
+ }
  await finishExpiredWaitlists(c.env.DB,caller.accountId);
- const rows=await c.env.DB.prepare(`SELECT w.id,w.store_id,w.starts_at,w.ends_at,w.guest_count,w.status,w.hold_minutes,w.hold_expires_at,w.created_at,s.name store_name FROM rt_seat_waitlist w JOIN rt_stores s ON s.id=w.store_id WHERE s.line_account_id=? AND w.line_uid=? AND (? IS NULL OR w.id=?) ORDER BY w.starts_at DESC,w.created_at LIMIT 100`).bind(caller.accountId,caller.lineUserId,c.req.query('id')??null,c.req.query('id')??null).all();
+ const rows=await c.env.DB.prepare(`SELECT w.id,w.store_id,w.starts_at,w.ends_at,w.guest_count,w.status,w.hold_minutes,w.hold_expires_at,w.created_at,s.name store_name FROM rt_seat_waitlist w JOIN rt_stores s ON s.id=w.store_id WHERE s.line_account_id=? AND w.line_uid=? AND (? IS NULL OR w.id=?) AND (? IS NULL OR w.store_id=?) AND (?=0 OR w.status IN ('waiting','invited')) ORDER BY w.starts_at DESC,w.created_at LIMIT 100`).bind(caller.accountId,caller.lineUserId,id??null,id??null,storeId??null,storeId??null,active==='1'?1:0).all();
  return liffBookingJson(c, {waitlist:rows.results});
 });
 

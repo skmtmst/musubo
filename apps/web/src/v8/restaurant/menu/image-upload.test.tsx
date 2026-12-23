@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const data = vi.hoisted(() => ({ snapshot: vi.fn(), updateMenu: vi.fn(), upload: vi.fn(), push: vi.fn() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', accounts: [] }) }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true, canAdministerRole: () => true }))
 vi.mock('@/components/shared/allergy-field', () => ({ default: () => null }))
 vi.mock('@/components/shared/media-library-upload', () => ({ uploadToMediaLibrary: data.upload }))
 vi.mock('@/components/shared/registered-image-select', () => ({ default: ({ onSelect }: { onSelect: (item: { id: string; filename: string }) => void }) => <button onClick={() => onSelect({ id: 'existing', filename: 'existing.png' })}>登録メディアから選択する</button> }))

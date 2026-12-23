@@ -128,15 +128,20 @@ function measurePick() {
   probe.remove();
   if (!chosen) faults.push('選んだ時刻が無い');
   else if (getComputedStyle(chosen).backgroundColor !== primary) faults.push(`選んだ時刻が主の緑で塗られていない ${getComputedStyle(chosen).backgroundColor}≠${primary}`);
-  // 承認された日付：7日の帯（選んだ日は主の緑で塗る・全部同じ大きさ・押せる範囲が隣と重ならない）。
+  // 承認された日付：横に流せる帯。6日が全部見え、7日目は途中まで見えて続きが分かる（選んだ日は見える所にあり主の緑で塗る・全部同じ大きさ・押せる範囲が隣と重ならない）。
   const strip = step.querySelector('[role="radiogroup"][aria-label="日にち"]');
   const stripDays = strip ? [...strip.querySelectorAll('button')] : [];
-  if (stripDays.length !== 7) faults.push(`日にちの帯が7日でない ${stripDays.length}`);
+  if (stripDays.length < 8) faults.push(`日にちの帯に続きの日が無い ${stripDays.length}`);
   else {
+    const window_ = rect(strip), whole = (d) => rect(d).x >= window_.x - 0.5 && rect(d).r <= window_.r + 0.5;
+    const shown = stripDays.filter(whole).length, cut = stripDays.filter((d) => !whole(d) && rect(d).x < window_.r - 8 && rect(d).r > window_.x + 8).length;
+    if (shown !== 6 || cut !== 1) faults.push(`日にちの帯が「6日と、途中まで見える1日」でない ${shown}+${cut}`);
+    if (strip.scrollWidth <= strip.clientWidth || getComputedStyle(strip).overflowX !== 'auto') faults.push('日にちの帯を横に流せない');
     const daySizes = new Set(stripDays.map((d) => { const r = rect(d); return `${Math.round(r.r - r.x)}x${Math.round(r.b - r.y)}`; }));
     if (daySizes.size !== 1) faults.push(`日にちの帯の大きさがそろわない ${[...daySizes].join(' / ')}`);
     const chosenDay = stripDays.find((d) => d.getAttribute('aria-checked') === 'true');
     if (!chosenDay) faults.push('帯に選んだ日が無い');
+    else if (!whole(chosenDay)) faults.push('選んだ日が帯の見える所に無い');
     else if (getComputedStyle(chosenDay).backgroundColor !== primary) faults.push(`帯の選んだ日が主の緑で塗られていない ${getComputedStyle(chosenDay).backgroundColor}`);
     stripDays.forEach((d, i) => stripDays.slice(i + 1).forEach((other) => { if (overlap(hit(d), hit(other)) > 0.25) faults.push(`帯の日の押せる範囲が重なる ${label(d)} × ${label(other)}`); }));
     const closedDay = stripDays.find((d) => /定休日/.test(d.getAttribute('aria-label') ?? ''));
@@ -200,7 +205,7 @@ function cardFaults(a, b) {
     }
     for (const c of list) {
       if (c.lines > 2) faults.push(`${state}：名前が2行を超える ${c.name.slice(0, 8)}=${c.lines}行`);
-      if (!c.meta || !/^\d+分(・[\d,]+円)?$/.test(c.meta)) faults.push(`${state}：時間と金額の行が「120分・3,500円」の形でない ${c.name.slice(0, 8)}=${c.meta}`);
+      if (!c.meta || !/^\d+分(・[\d,]+円（税込・1名）)?$/.test(c.meta)) faults.push(`${state}：時間と金額の行が「120分・3,500円（税込・1名）」の形でない ${c.name.slice(0, 8)}=${c.meta}`);
       if (!c.indicator) faults.push(`${state}：右の丸が無い ${c.name.slice(0, 8)}`);
       else {
         if (c.indicator.x < c.nameRight) faults.push(`${state}：丸が名前の右にない ${c.name.slice(0, 8)}`);

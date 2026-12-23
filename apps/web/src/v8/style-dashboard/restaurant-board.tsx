@@ -22,6 +22,7 @@ import {
 } from '@/lib/restaurant-test-api'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
+import { useFutureVisitConfirm } from '@/v8/restaurant-reservations/public/future-visit-confirm/index'
 import { INACTIVE_STATUSES, hm, stoppedTablesText } from '@/v8/restaurant/reservations/public/format/index'
 import styles from './style-dashboard.module.css'
 
@@ -173,6 +174,9 @@ export function RestaurantTimeTableBoard({
   const detailId = detailTarget?.baseScope === baseScope ? detailTarget.id : ''
   const detailedReservation = detailId ? dayRows.find((r) => r.id === detailId) ?? null : null
   const operationScope = useMemo(() => ({ baseScope, detailId }), [baseScope, detailId])
+  /* 先の日付の予約を来店にする前の確かめ（予約台帳と同じ窓）。詳細を閉じる・日付を変えると「やめる」で閉じる。 */
+  const futureVisit = useFutureVisitConfirm(operationScope)
+  const attendanceLock = useRef(false)
 
   const handleAttendance = async (
     id: string,
@@ -180,7 +184,24 @@ export function RestaurantTimeTableBoard({
     checkout?: { checkoutAmount?: number; requestId: string },
   ) => {
     const row = dayRows.find((r) => r.id === id)
-    if (!canWrite || busy || working || !row) return undefined
+    if (!canWrite || busy || working || attendanceLock.current || !row) return undefined
+    attendanceLock.current = true
+    try {
+      // 確かめの窓の間は背後を「処理中」にしない。送信を始めてから出す。
+      if (action === 'visited' && row.attendanceWarning) {
+        const confirmed = await futureVisit.confirm({ customerName: row.customer_name, startsAt: row.starts_at, warning: row.attendanceWarning })
+        if (!confirmed || !activeRef.current) return undefined
+      }
+      return await sendAttendance(id, action, row, checkout)
+    } finally { attendanceLock.current = false }
+  }
+
+  const sendAttendance = async (
+    id: string,
+    action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show',
+    row: (typeof dayRows)[number],
+    checkout?: { checkoutAmount?: number; requestId: string },
+  ) => {
     setWorking(true)
     const success =
       action === 'visited'
@@ -331,13 +352,18 @@ export function RestaurantTimeTableBoard({
             setDetailTarget({ baseScope, id })
           }}
           onSlot={writable ? (tableId, startsAt) => onSlot(tableId, hm(startsAt)) : undefined}
+          loadFreeTables={async(entry)=>{if(!accountId)throw new Error('アカウント未取得');const result=await restaurantTestApi.seatAvailability(accountId,{storeId:entry.scopeId,startsAt:entry.startsAt,endsAt:entry.endsAt,guestCount:entry.guestCount,excludeReservationId:entry.id});return result.data.tables}}
           onMove={
             writable
               ? async (id, move) => {
                   if (!accountId) throw new Error('アカウント未取得')
-                  await reservationBoardApi.move(accountId, id, move)
-                  setRetryCount((n) => n + 1)
-                  onReloadDashboard()
+                  try {
+                    await reservationBoardApi.move(accountId, id, move)
+                  } finally {
+                    // 断られたときも、先に変わった予約をすぐ出すために読み直す。
+                    setRetryCount((n) => n + 1)
+                    onReloadDashboard()
+                  }
                 }
               : undefined
           }
@@ -383,6 +409,7 @@ export function RestaurantTimeTableBoard({
           onEditReservation(id)
         }}
       />
+      {futureVisit.dialog}
     </SaveErrorScope>
   )
 }
