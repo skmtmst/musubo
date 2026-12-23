@@ -35,6 +35,8 @@ export type TransferReport = {
   keptSchedules: Record<string, number>;
   /** 移さない行を指していたため、空にした参照の件数。 */
   clearedReferences: Record<string, number>;
+  /** 統括の組織だけに付いていて、どの店の行でもないため移さない行。 */
+  sharedLeft: Record<string, number>;
   mappedStaff: number;
   unmappedStaff: number;
   objectKeys: string[];
@@ -286,7 +288,7 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
     }
   }
 
-  const report: TransferReport = { selected: {}, alreadyThere: {}, excluded: {}, clearedSecrets: {}, stopped: {}, keptSchedules: {}, clearedReferences: {}, mappedStaff: staff.map.size, unmappedStaff: unmapped.size, objectKeys: [] };
+  const report: TransferReport = { selected: {}, alreadyThere: {}, excluded: {}, clearedSecrets: {}, stopped: {}, keptSchedules: {}, clearedReferences: {}, sharedLeft: {}, mappedStaff: staff.map.size, unmappedStaff: unmapped.size, objectKeys: [] };
   for (const label of droppedReferences) report.clearedReferences[label] = (report.clearedReferences[label] ?? 0) + 1;
   const swaps = [...replacements].filter(([from, to]) => from !== to).concat(options.replaceText.map(pair => [...pair] as [string, string]));
   const rewrite = (value: Value) => typeof value === 'string'
@@ -349,6 +351,13 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
   report.objectKeys = [...keys].sort();
 
   describeExcluded(tables, data, options.accountId, report);
+  const sourceOrganizations = new Set((data.get(ORGANIZATIONS) ?? []).filter(row => row.tenant_id === account.tenant_id).map(row => row.id));
+  for (const table of tables.values()) {
+    const column = table.foreignKeys.find(foreign => foreign.table === ORGANIZATIONS)?.from[0];
+    if (!column || exclusionReason(table.name)) continue;
+    const left = (data.get(table.name) ?? []).filter(row => sourceOrganizations.has(row[column]) && !selected.get(table.name)?.has(row) && !notMine.has(row)).length;
+    if (left) report.sharedLeft[table.name] = left;
+  }
   for (const table of unclassifiedTables(tables)) {
     if (data.get(table)?.length) problems.push(`${table}: 扱いが決まっていない表に${data.get(table)!.length}行あります`);
   }

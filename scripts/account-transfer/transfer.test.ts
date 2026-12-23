@@ -141,6 +141,13 @@ describe('アカウントを別の環境へ移す', () => {
     base.close();
   });
 
+  it('統括で共有していて移さない行は、件数を結果に出す', () => {
+    source.exec(`INSERT INTO rt_store_groups(id,organization_id,name) VALUES ('g1','stg-org','見本の束')`);
+    const plan = planTransfer(source, target, options);
+    expect(plan.rows.has('rt_store_groups')).toBe(false);
+    expect(plan.report.sharedLeft).toEqual({ rt_store_groups: 1 });
+  });
+
   it('連番の表は、本番の行を残したまま続きの番号で足す', () => {
     const log = "INSERT INTO rt_inventory_rule_log(id,store_id,slot_id,starts_at,before_line,after_line,before_same_day,after_same_day,cause) VALUES";
     source.exec(`${log}(1,'store','x','${at}',1,2,0,0,'検証')`);
