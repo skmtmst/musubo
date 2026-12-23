@@ -915,6 +915,11 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
         onDistribute={(row) => open(row.id, 'accounts')}
         onDuplicate={duplicateRow}
         onRemove={(row) => { setError(''); setRemove(row) }}
+        onBulkRemoved={(ids) => {
+          setTemplates((current) => current.filter((t) => !ids.includes(t.id)))
+          setKindRows((current) => current ? current.filter((t) => !ids.includes(t.id)) : current)
+          refreshStats()
+        }}
         notices={notices}
         overlays={(
           <>

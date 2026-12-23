@@ -50,7 +50,7 @@ import EmptyList from '@/components/shared/empty-list'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import Notice from '@/components/shared/notice'
-import Checkbox from '@/components/shared/checkbox'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { PAGE_SIZES as STANDARD_PAGE_SIZES } from '@/components/shared/page-size-select';
 import ManagedFolderPanel from '@/components/shared/managed-folder-panel'
@@ -76,7 +76,7 @@ import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 
 import { emptyValue } from '@/components/shared/empty-value';
-import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors';
+import { useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors';
 import { useDuplicateFeedback } from '@/components/shared/use-duplicate-feedback';
 import { notifyToast } from '@/components/shared/toast';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
@@ -401,6 +401,8 @@ export default function ScenariosListV8() {
   useListScrollMemory(scenarioList.loaded)
   const loadScenarios = scenarioList.retry
   const editDisabled = !canEdit || !scenarioList.loaded || accountLoading
+  /* 権限が無いと分かった時だけ鍵と理由。権限の確認中・読み込み中は押せないだけ。 */
+  const selectLockReason = !canEdit && staffRole !== null ? editAccess.reason ?? '閲覧のみのため選べません' : null
 
   /*
    * 選択状態はIDで持ち、一覧が読み直されたときに居なくなった行はそのまま
@@ -516,6 +518,12 @@ export default function ScenariosListV8() {
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
   const [selectionRows, setSelectionRows] = useState<ScenarioRow[]>([])
+  /* 条件・ページ・件数が変わったら、選択と開いた窓の対象を外す（独立レビュー R10）。 */
+  const selectionResetKey = `${listContextKey}|${perPage}`
+  useEffect(() => {
+    setSelectedIds(current => current.size === 0 ? current : new Set())
+    setSelectionRows(rows => rows.length === 0 ? rows : []); setMoveIds(null); setPendingStop(null)
+  }, [selectionResetKey])
   const selectedRows = [...new Map([...scenarios, ...selectionRows].map(row => [row.id, row])).values()].filter(row => selectedIds.has(row.id))
   const selectAllScenarios = async () => {
     const account = selectedAccountId
@@ -986,8 +994,7 @@ export default function ScenariosListV8() {
    */
   const colgroup = (
     <colgroup>
-      <col className={styles.colSelect} />
-      <col className={styles.colGrip} />
+      <ListLeadCol ordered />
       <col className={narrow ? undefined : styles.colName} />
       <col className={styles.colCount} />
       <col className={styles.colState} />
@@ -997,7 +1004,6 @@ export default function ScenariosListV8() {
 
   const tableHeadCells = (
     <>
-      <Th aria-label="並び替え" />
       <Th className={styles.headCell}>シナリオ</Th>
       <Th className={styles.headCell}>配信中・最後まで配信</Th>
       <Th className={styles.headCell}>状態</Th>
@@ -1015,15 +1021,14 @@ export default function ScenariosListV8() {
       {colgroup}
       <thead>
         <TableHeadRow>
-          <Th className={styles.selectCell} aria-label="選択" />
+          <ListLeadTh ordered />
           {tableHeadCells}
         </TableHeadRow>
       </thead>
       <tbody>
         {[0, 1, 2, 3, 4].map((n) => (
           <Tr key={n} className={styles.row}>
-            <Td className={styles.selectCell} />
-            <Td className={styles.gripCell} />
+            <ListLeadCell ordered />
             <Td>
               <Skeleton width={200} height={16} />
               <span className={styles.skeletonGap} aria-hidden="true" />
@@ -1075,16 +1080,15 @@ export default function ScenariosListV8() {
             {colgroup}
             <thead>
               <TableHeadRow>
-                <Th className={styles.selectCell} aria-label="選択">
-                  <SaveErrorField names={["allOnPageSelected","all_on_page_selected"]}><Checkbox
-                    checked={allOnPageSelected}
-                    indeterminate={!allOnPageSelected && selectedCount > 0}
-                    onCheckedChange={() => toggleAllOnPage()}
-                    aria-label="このページのシナリオをすべて選択"
-                    disabled={editDisabled}
-                    lockedReason={editAccess.reason}
-                  /></SaveErrorField>
-                </Th>
+                <ListLeadTh ordered selection={{
+                  label: 'このページのシナリオをすべて選択',
+                  resetKey: selectionResetKey,
+                  checked: allOnPageSelected,
+                  indeterminate: !allOnPageSelected && selectedCount > 0,
+                  onCheckedChange: () => toggleAllOnPage(),
+                  unavailableReason: selectLockReason,
+                  disabled: editDisabled && !selectLockReason,
+                }} />
                 {tableHeadCells}
               </TableHeadRow>
             </thead>
@@ -1118,31 +1122,28 @@ export default function ScenariosListV8() {
                     detailKey="scenario" onOpen={() => setPanelId(panelId === s.id ? null : s.id)}
                      data-row-id={s.id}
                   >
-                    <Td className={styles.selectCell}>
-                      <SaveErrorField names={[`shown.${saveFieldIndex}.id`,"id","s.id"]}><Checkbox
-                        checked={selectedIds.has(s.id)}
-                        onCheckedChange={() => toggleOne(s.id)}
-                        aria-label={`${s.name}を選択`}
-                        disabled={editDisabled}
-                        lockedReason={editAccess.reason}
-                      /></SaveErrorField>
-                    </Td>
-                    <Td
-                      className={styles.gripCell}
-                      onClick={(event) => event.stopPropagation()}
+                    <ListLeadCell
+                      ordered
+                      selection={{ label: `${s.name}を選択`, checked: selectedIds.has(s.id), onCheckedChange: () => toggleOne(s.id), unavailableReason: selectLockReason, disabled: editDisabled && !selectLockReason }}
                       draggable={canReorder}
                       onDragStart={() => { if (canWriteHere() && canReorder) setDragId(s.id) }}
                       onDragEnd={() => setDragId(null)}
                       title={canReorder ? '上下に動かして並び替え' : undefined}
-                    >
-                      <ReorderHandle
-                        label={s.name}
-                        disabledReason={reorderDisabledReason}
-                        disabled={editDisabled}
-                        lockedReason={editAccess.reason}
-                        onMove={(direction) => keyboardMove(s.id, direction)}
-                      />
-                    </Td>
+                      order={{
+                        kind: 'handle',
+                        handle: <ReorderHandle
+                          label={s.name}
+                          disabledReason={reorderDisabledReason}
+                          disabled={editDisabled}
+                          lockedReason={editAccess.reason}
+                          onMove={(direction) => keyboardMove(s.id, direction)}
+                        >
+                          <span aria-hidden>⠿</span>
+                        </ReorderHandle>,
+                        /* 番号は保存した並び順の位置。絞り込み中は全体の位置ではないので出さない。 */
+                        number: serverQuery || activeParam !== undefined || createdThisMonthOnly || folderFilter ? null : formatNumber((scenarioList.page - 1) * perPage + saveFieldIndex + 1),
+                      }}
+                    />
                     <NameCell name={
                         <div className={styles.nameRow}>
                           <>

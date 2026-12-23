@@ -11,6 +11,8 @@ import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { isRouteVersionConflict } from './use-route-conflict'
 import { permissionDeniedMessage } from '@/components/shared/api-error-message'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { BULK_CHANGED_NOTICE, bulkStoppedMessage, sameIds } from '@/components/shared/bulk-scope'
+import { notifyToast } from '@/components/shared/toast'
 
 const CONFLICTED = 'ほかの人が先に変えました'
 
@@ -30,6 +32,7 @@ export type BulkRouteAction = 'pause' | 'resume' | 'move'
  */
 export default function BulkRoutesDialog({
   targets,
+  live,
   genreOptions,
   onApplied,
   onClose,
@@ -38,6 +41,8 @@ export default function BulkRoutesDialog({
 }: {
   /** entry_routes に登録済みの経路だけが対象。 */
   targets: EntryRoute[]
+  /** 今の一覧に見えていて選ばれている経路（描くたびに最新）。実行の直前にこれと照らす。 */
+  live?: EntryRoute[]
   genreOptions: string[]
   /** 実行が1回でも終わったら呼ぶ。残った対象のIDを渡す。 */
   onApplied: (remainingIds: string[]) => void
@@ -53,6 +58,10 @@ export default function BulkRoutesDialog({
   const current = () => active.current && (!scopeRef || scopeRef.current.generation === openedGeneration.current)
   // 失敗した分だけ残して試し直せるよう、対象は窓の中で持ち直す。
   const [remaining, setRemaining] = useState<EntryRoute[]>(targets)
+  const [notice, setNotice] = useState('')
+  const liveRef = useRef(live)
+  liveRef.current = live
+  const running = useRef(false)
   const [action, setAction] = useState<BulkRouteAction | null>(initialAction)
   const [genre, setGenre] = useState('')
   const [busy, setBusy] = useState(false)
@@ -70,12 +79,28 @@ export default function BulkRoutesDialog({
     : []
 
   const run = async () => {
-    if (!current() || !action || busy || affected.length === 0) return
-    setBusy(true)
+    if (!current() || !action || busy || running.current || affected.length === 0) return
+    /* 実行の直前に、今の一覧に見えていて選ばれている経路と照らす。違えば送らずに確かめ直してもらう。 */
+    const now = liveRef.current
+    if (now && !sameIds(remaining.map((route) => route.id), now.map((route) => route.id))) {
+      setRemaining(now); setNotice(BULK_CHANGED_NOTICE)
+      return
+    }
+    /* 送るのは最新の行（状態・ジャンル）で、今も対象になれる物だけ。 */
+    const queue = (now ?? remaining).filter((route) => action === 'pause' ? route.isActive
+      : action === 'resume' ? !route.isActive
+      : (route.genre ?? '') !== genre)
+    if (queue.length !== affected.length) { setRemaining(now ?? remaining); setNotice(BULK_CHANGED_NOTICE); return }
+    running.current = true
+    setBusy(true); setNotice('')
     const succeeded: EntryRoute[] = []
     const failed: Array<{ route: EntryRoute; error: string }> = []
-    for (const route of affected) {
-      if (!current()) return
+    for (const route of queue) {
+      if (!current()) {
+        running.current = false
+        notifyToast(bulkStoppedMessage(succeeded.length, queue.length - succeeded.length), { tone: 'info' })
+        return
+      }
       try {
         const res = action === 'move'
           ? await api.entryRoutes.update(route.id, { genre: genre === '' ? null : genre, expectedUpdatedAt: route.updatedAt })
@@ -93,6 +118,7 @@ export default function BulkRoutesDialog({
         })
       }
     }
+    running.current = false
     if (!current()) return
     setResult({ succeeded, failed })
     setRemaining(failed.map((entry) => entry.route))
@@ -165,6 +191,7 @@ export default function BulkRoutesDialog({
         </p>
       ) : (
         <div className="space-y-4">
+          {notice ? <p className="text-danger text-sm font-semibold" role="alert">{notice}</p> : null}
           <div>
             <p className="text-ink text-sm font-semibold">
               対象 {formatNumber(remaining.length)} 件

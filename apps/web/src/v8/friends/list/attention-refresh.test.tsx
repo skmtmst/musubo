@@ -37,6 +37,13 @@ async function open() {
   await screen.findByRole('checkbox', { name: '山田さんを選ぶ' })
   return view
 }
+function expectSelectionLocked() {
+  const box = screen.getByRole<HTMLInputElement>('checkbox', { name: '山田さんを選ぶ' })
+  expect(box.getAttribute('aria-disabled')).toBe('true')
+  expect(box.checked).toBe(false)
+  expect(screen.queryByText(/[1-9][0-9]*\S*を選択中/)).toBeNull()
+}
+
 it('本人の権限が確定しても進行中の初回読取を増やさず、権限変更では選択を捨てる', async () => {
   let finish!: (value: ReturnType<typeof answer>) => void
   fx.role = null
@@ -48,7 +55,7 @@ it('本人の権限が確定しても進行中の初回読取を増やさず、�
   await act(async () => finish(answer()))
   fireEvent.click(screen.getByRole('checkbox', { name: '山田さんを選ぶ' }))
   fx.role = 'viewer'; view.rerender(<List />)
-  expect(screen.queryByRole('checkbox', { name: '山田さんを選ぶ' })).toBeNull()
+  expectSelectionLocked()
   expect(screen.getByText('山田さん')).toBeTruthy()
   fx.role = 'owner'; view.rerender(<List />)
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '山田さんを選ぶ' }).checked).toBe(false)
@@ -136,7 +143,7 @@ it('権限・条件・アカウントが変わったら以前の選択を戻さ�
   const view = await open()
   fireEvent.click(screen.getByRole('checkbox', { name: '山田さんを選ぶ' }))
   fx.role = 'staff'; view.rerender(<List />)
-  expect(screen.queryByRole('checkbox', { name: '山田さんを選ぶ' })).toBeNull()
+  expectSelectionLocked()
   fx.role = 'owner'; view.rerender(<List />)
   await screen.findByRole('checkbox', { name: '山田さんを選ぶ' })
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '山田さんを選ぶ' }).checked).toBe(false)
@@ -179,7 +186,7 @@ it('同じ役割でも変更権限がなくなれば選択を破棄する', asyn
   const view = await open()
   fireEvent.click(screen.getByRole('checkbox', { name: '山田さんを選ぶ' }))
   fx.granted = false; view.rerender(<List />)
-  expect(screen.queryByRole('checkbox', { name: '山田さんを選ぶ' })).toBeNull()
+  expectSelectionLocked()
   fx.granted = true; view.rerender(<List />)
   await screen.findByRole('checkbox', { name: '山田さんを選ぶ' })
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '山田さんを選ぶ' }).checked).toBe(false)

@@ -321,45 +321,7 @@
   white-space: nowrap;
 }
 
-/* 列幅：1列目（名）は伸び縮み、ほかは内容幅に合わせる。 */
-.colOrder {
-  display: flex;
-  align-items: center;
-  gap: var(--tpl-bm-4);
-  width: var(--tpl-bm-30);
-  flex-shrink: 0;
-}
-
-.grip {
-  width: var(--polish-icon-control);
-  min-width: 0;
-  height: var(--tpl-bm-18);
-  min-height: 0;
-  padding: 0;
-  color: var(--color-ink-faint);
-  cursor: grab;
-}
-
-/* 閲覧のみ：つまみは置かず、同じ大きさの場所だけ空ける。 */
-.gripSlot {
-  display: block;
-  width: var(--polish-icon-control);
-  height: var(--tpl-bm-18);
-  flex-shrink: 0;
-}
-
-.grip:disabled {
-  cursor: not-allowed;
-  opacity: var(--polish-disabled-opacity);
-}
-
-.orderNum {
-  color: var(--color-ink-faint);
-  font-size: var(--tpl-bm-12);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
+/* 列幅：1列目（名）は伸び縮み、ほかは内容幅に合わせる。左はし（四角・順）は共通の ListLead。 */
 .colName {
   align-self: center;
   display: flex;

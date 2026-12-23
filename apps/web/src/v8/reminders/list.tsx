@@ -23,6 +23,7 @@ import { useFeatureAccess } from '@/lib/use-feature-access';
 import { RovingTbody } from '@/components/shared/row-roving';
 import BulkBar, { useEscapeToClearSelection } from '@/components/shared/bulk-bar';
 import { collectListRows } from '@/components/shared/collect-list-rows';
+import { pruneSelection } from '@/components/shared/bulk-scope';
 import { ListPage } from '@/components/templates';
 import SearchField from '@/components/shared/search-field'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from 'react';
@@ -42,7 +43,7 @@ import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
-import Checkbox, { UnavailableSelection } from '@/components/shared/checkbox'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ManagedFolderPanel, { useManagedFolders } from '@/components/shared/managed-folder-panel'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
@@ -567,8 +568,16 @@ export default function RemindersListV8() {
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
   const [selectionRows, setSelectionRows] = useState<ReminderRow[]>([])
-  const selectionScope = JSON.stringify([selectedAccountId, deferredNameQuery, folderFilter, statusFilter, sort, friendId])
-  useEffect(() => { setSelectedIds(new Set()); setSelectionRows([]) }, [selectionScope])
+  const selectionScope = JSON.stringify([selectedAccountId, deferredNameQuery, folderFilter, statusFilter, sort, friendId, perPage, reminderList.page])
+  useEffect(() => { setSelectedIds(current => current.size === 0 ? current : new Set()); setSelectionRows(rows => rows.length === 0 ? rows : []); setBulkPauseIds(null); setMoveIds(null) }, [selectionScope])
+  // 消えた行は選択からも外す。戻ってきても選ばれていない（独立レビュー R2）。全件を選んだ時の行も見える物に数える。
+  const shownKey = [...selectionRows, ...reminders].map(row => row.id).join(',')
+  useEffect(() => {
+    const shown = shownKey ? shownKey.split(',') : []
+    setSelectedIds(current => pruneSelection(current, shown))
+  }, [shownKey])
+  const selectPending = role === null
+  const selectReason = selectPending || canEdit ? null : '閲覧のみのため選べません'
   const selectAllReminders = async () => {
     const key = currentListContext.current
     const all = await collectListRows(reminderList.total, async (offset, limit) => {
@@ -878,11 +887,10 @@ export default function RemindersListV8() {
   /*
    * 見出しの6列は実表と共有する。骨組み用に書き写すと直書きの見出し
    * （`direct-th`）が二重に数えられるため、同じ要素を使い回す。
-   * 選択の列だけは実表が箱（Checkbox）付き・骨組みが共通 `Th` の空見出し。
+   * 左はし（四角＋順）は共通の ListLeadTh が持つ。
    */
   const tableHeadCells = (
     <>
-      <Th aria-label="並び替え" />
       <Th truncate>リマインダ（基準日・いつ送るか）</Th>
       <Th>状態</Th>
       <Th className={styles.mobileOptional}>これから送る</Th>
@@ -951,8 +959,7 @@ export default function RemindersListV8() {
             <colgroup>
               {/* ★V8 列の幅＝絵の中身の幅＋欄の間16（左右8ずつ）。端の列は端の24も足す（apLqS：選ぶ16・並べ替え14・状態80・予定90・次120・操作28） */}
               {/* 閲覧のみでも選ぶ列の幅は残す（箱は出さない）。名前の位置を絵どおりに保つ。 */}
-              <col style={{ width: 16 + 24 + 8 }} />
-              <col style={{ width: 14 + 16 }} />
+              <ListLeadCol ordered />
               <col />
               <col style={{ width: 80 + 16 }} />
               <col className={styles.mobileOptional} style={{ width: 90 + 16 }} />
@@ -961,16 +968,15 @@ export default function RemindersListV8() {
             </colgroup>
             <thead>
               <TableHeadRow>
-                {canEdit ? (
-                  <Th className={styles.selectCell} aria-label="選択">
-                    <SaveErrorField names={["allOnPageSelected","all_on_page_selected"]}><Checkbox
-                      checked={allOnPageSelected}
-                      indeterminate={!allOnPageSelected && selectedCount > 0}
-                      onCheckedChange={toggleAllOnPage}
-                      aria-label="このページのリマインダをすべて選択"
-                    /></SaveErrorField>
-                  </Th>
-                ) : <Th className={styles.selectCell}><UnavailableSelection label="このページのリマインダをすべて選択" /></Th>}
+                <ListLeadTh ordered selection={{
+                  label: 'このページのリマインダをすべて選択',
+                  resetKey: selectionScope,
+                  checked: allOnPageSelected,
+                  indeterminate: !allOnPageSelected && selectedCount > 0,
+                  onCheckedChange: toggleAllOnPage,
+                  unavailableReason: selectReason,
+                  disabled: selectPending,
+                }} />
                 {tableHeadCells}
               </TableHeadRow>
             </thead>
@@ -1001,26 +1007,20 @@ export default function RemindersListV8() {
                       }
                     }}
                   >
-                    {canEdit ? (
-                      <Td className={styles.selectCell} onClick={(event) => event.stopPropagation()}>
-                        <SaveErrorField names={[`shown.${saveFieldIndex}.id`,"id","row.id"]}><Checkbox
-                          checked={selectedIds.has(row.id)}
-                          onCheckedChange={() => toggleOne(row.id)}
-                          aria-label={`${row.name}を選択`}
-                        /></SaveErrorField>
-                      </Td>
-                     ) : <Td className={styles.selectCell}><UnavailableSelection label={`${row.name}を選択`} /></Td>}
-                    <Td
-                      className={styles.gripCell}
-                      onClick={(event) => event.stopPropagation()}
+                    <ListLeadCell
+                      ordered
+                      selection={{ label: `${row.name}を選択`, checked: selectedIds.has(row.id), onCheckedChange: () => toggleOne(row.id), unavailableReason: selectReason, disabled: selectPending }}
                       {...reorder.handleProps(row.id)}
                       title={reorder.blocked ? undefined : '上下に動かして並び替え'}
-                    >
-                      {/* 動かせない時（閲覧のみ・別の並び・絞り込み中）はつまみを出さず、理由は一覧の前で一度だけ読み上げる。 */}
-                      <ReorderHandle label={row.name} {...reorder.handle(row.id)} announceDisabledReason={false}>
-                        <span aria-hidden>⠿</span>
-                      </ReorderHandle>
-                    </Td>
+                      order={{
+                        kind: 'handle',
+                        /* 動かせない時（閲覧のみ・別の並び・絞り込み中）はつまみを出さず、理由は一覧の前で一度だけ読み上げる。 */
+                        handle: <ReorderHandle label={row.name} {...reorder.handle(row.id)} announceDisabledReason={false}>
+                          <span aria-hidden>⠿</span>
+                        </ReorderHandle>,
+                        number: sort === 'order' && !filterActive ? formatNumber((reminderList.page - 1) * perPage + saveFieldIndex + 1) : null,
+                      }}
+                    />
                     <NameCell name={<div className={styles.nameRow}>
                         <>
                           <RowNameLink
