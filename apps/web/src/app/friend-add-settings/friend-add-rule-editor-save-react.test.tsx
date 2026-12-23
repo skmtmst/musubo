@@ -78,7 +78,8 @@ describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', 
     expect(host.querySelector('#fa-routes-error')?.textContent).toContain('対象にする流入リンクを1つ以上選んでください')
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1)
   })
-  it('初回案内の段ではシナリオの不足を欄の下に出し保存しない', async () => {
+  // 本文を書けばシナリオは要らない（a3328d3d93）。本文もシナリオも無い時に止める。
+  it('初回案内の段では本文もシナリオも無い時にシナリオの不足を欄の下に出し保存しない', async () => {
     await render()
     await name('秋の案内')
     await act(async () => { button('流入リンク').click(); await Promise.resolve() })
@@ -89,7 +90,7 @@ describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', 
     expect(state.requests).toBe(2)
     state.search = 'step=message'
     await render()
-    await writeMessage('こんにちは')
+    await writeMessage('')
     await act(async () => { button('あわせて行うこと').click(); await Promise.resolve() })
     expect(state.requests).toBe(2)
     expect(host.textContent).toContain('実際に配信するシナリオを決めてください')

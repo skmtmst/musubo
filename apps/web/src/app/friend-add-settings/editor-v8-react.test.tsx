@@ -33,6 +33,8 @@ vi.mock('@/lib/staff-role', async (importOriginal) => {
 
 let root: Root
 let host: HTMLDivElement
+/** 下書きの「この画面で書く」の本文。本文があればシナリオは要らない（a3328d3d93 の決まり）。 */
+let draftMessageText = 'こんにちは'
 const response = (data: unknown, status = 200) => new Response(
   JSON.stringify(data),
   { status, headers: { 'Content-Type': 'application/json' } },
@@ -60,7 +62,7 @@ function base(url: URL) {
     rule: {
       id: 'test-draft', name: '案内', folderName: null, priority: 1, friendKind: 'first_time',
       isFallback: false, status: 'draft', matchedLast7Days: null, lastTestStatus: null, version: 1,
-      definition: { routeIds: [], scenarioId: null, messageType: 'text', messageText: 'こんにちは',
+      definition: { routeIds: [], scenarioId: null, messageType: 'text', messageText: draftMessageText,
         timing: 'immediate', actions: [], friendCondition: '', activeFrom: '2026-10-01T00:00', activeUntil: '2026-11-30T23:59' },
     },
     options: listData.options,
@@ -83,6 +85,7 @@ async function eventually(check: () => void, timeout = 5000) {
 
 beforeEach(() => {
   navigation.account = 'account-a'
+  draftMessageText = 'こんにちは'
   navigation.query = 'view=new&step=basic'
   vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
   const values = new Map<string, string>()
@@ -162,7 +165,8 @@ test('流入リンクが未選択なら次へ進まず、選択欄と理由を�
   expect(checkbox.getAttribute('aria-invalid')).toBeNull()
 })
 
-test('シナリオが未選択なら選べる赤い欄へ移り、選ぶと誤りを消す', async () => {
+test('本文が無くシナリオも未選択なら選べる赤い欄へ移り、選ぶと誤りを消す', async () => {
+  draftMessageText = ''
   navigation.query = 'view=edit&id=test-draft&step=message'
   document.documentElement.dataset.theme = 'v8'
   await act(async () => root.render(<FriendAddSettingsPage />))
