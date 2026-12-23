@@ -274,7 +274,9 @@ function DeliveryInner() {
         restaurantDeliveryApi.orders(selectedAccountId, { tab }),
         restaurantTestApi.snapshot(selectedAccountId).catch(() => null),
       ])
-      if (requestId !== ordersRequestId.current) return null
+      if (requestId !== ordersRequestId.current) {
+        return latestLoadedRef.current?.accountId === selectedAccountId ? latestLoadedRef.current.data : orders
+      }
       latestLoadedRef.current = { accountId: selectedAccountId, data: orders }
       setData(orders)
       setDataAccountId(selectedAccountId)
@@ -283,7 +285,9 @@ function DeliveryInner() {
       setError('')
       return orders
     } catch (err) {
-      if (requestId !== ordersRequestId.current) return null
+      if (requestId !== ordersRequestId.current) {
+        return latestLoadedRef.current?.accountId === selectedAccountId ? latestLoadedRef.current.data : null
+      }
       if (silent) return null
       latestLoadedRef.current = null
       setData(null)
@@ -482,7 +486,10 @@ function DeliveryInner() {
     fallback: string,
   ) => {
     const id = order.id
-    if (bulkAcceptState.bulkBusyRef.current) return
+    if (bulkAcceptState.isCurrentStoreBusy()) {
+      setNotice({ tone: 'warn', text: 'まとめて受け付けを実行中です。終わってから操作してください。' })
+      return
+    }
     if (currentIntake.current.scope !== intakeScope || !currentIntake.current.canManage) return
     if (!Number.isSafeInteger(order.version)) { setNotice({ tone: 'danger', text: '注文を読み直してから操作してください。' }); return }
     if (
@@ -505,7 +512,7 @@ function DeliveryInner() {
       setBusyOrderId(null)
       setDetailBusy(false)
     }
-  }, [canManage, intakeScope, selectedAccountId, uberOrderActionsEnabled, loadOrders, loadDetail, orderId])
+  }, [canManage, intakeScope, selectedAccountId, uberOrderActionsEnabled, loadOrders, loadDetail, orderId, bulkAcceptState.isCurrentStoreBusy])
 
   const acceptOrder = useCallback((order: DeliveryOrderSummary | DeliveryOrderDetailData['order']) => {
     void runOrderAction(
@@ -838,6 +845,7 @@ function DeliveryInner() {
         selected={bulkAcceptState.selectedIds}
         totalSelectable={bulkAcceptState.totalSelectable}
         bulkBusy={bulkAcceptState.bulkBusy}
+        selectionDisabledReason={bulkAcceptState.selectionDisabledReason}
         onToggleSelect={bulkAcceptState.toggleSelectOne}
         onToggleSelectAll={bulkAcceptState.toggleSelectPage}
         onSelectAllOrders={bulkAcceptState.selectAllAcrossPages}
@@ -928,6 +936,10 @@ function DeliveryInner() {
       {notice ? (
         <Notice ref={noticeRef} tone={notice.tone} density="compact" heading={notice.heading} onClose={() => setNotice(null)}>
           {notice.text}
+        </Notice>
+      ) : bulkAcceptState.selectionDisabledReason && !loading && !accountLoading ? (
+        <Notice tone="warn" density="compact">
+          {`${bulkAcceptState.selectionDisabledReason}。`}
         </Notice>
       ) : null}
 

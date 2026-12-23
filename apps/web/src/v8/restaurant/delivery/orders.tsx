@@ -267,6 +267,7 @@ function OrderRow({
   uberOrderActionsEnabled,
   checked,
   selectable,
+  selectionDisabledReason,
   onToggleSelect,
   onOpen,
   onAccept,
@@ -283,6 +284,8 @@ function OrderRow({
   checked: boolean
   /** 新着だけ選べる（受け付けたあとの注文はまとめて受け付けられない）。 */
   selectable: boolean
+  /** 店舗の照合ずれなどで選択操作を止めている理由。 */
+  selectionDisabledReason?: string
   onToggleSelect: (id: string, checked: boolean) => void
   onOpen: (id: string) => void
   onAccept: (order: DeliveryOrderSummary) => void
@@ -302,7 +305,9 @@ function OrderRow({
           <Checkbox
             aria-label={`注文${order.orderNumber}を選ぶ`}
             checked={checked}
-            disabled={!selectable || busy}
+            disabled={Boolean(selectionDisabledReason) || !selectable || busy}
+            title={selectionDisabledReason}
+            aria-description={selectionDisabledReason}
             onCheckedChange={(next) => onToggleSelect(order.id, next)}
           />
         </Td>
@@ -430,6 +435,8 @@ export interface OrdersBoardProps {
   totalSelectable?: number
   /** まとめて受け付けている間。 */
   bulkBusy: boolean
+  /** 店舗の照合ずれなどで選択を止めている理由。 */
+  selectionDisabledReason?: string
   onToggleSelect: (id: string, checked: boolean) => void
   onToggleSelectAll: (checked: boolean, pageOrders?: DeliveryOrderSummary[]) => void
   /** 一括バーから全ページの選べる新着注文をすべて選ぶ。 */
@@ -529,6 +536,7 @@ export default function OrdersBoard({
   selected,
   totalSelectable,
   bulkBusy,
+  selectionDisabledReason,
   onToggleSelect,
   onToggleSelectAll,
   onSelectAllOrders,
@@ -598,7 +606,9 @@ export default function OrdersBoard({
                 aria-label="新着の注文をすべて選ぶ"
                 checked={allChecked}
                 indeterminate={someChecked}
-                disabled={selectableIds.length === 0 || bulkBusy}
+                disabled={Boolean(selectionDisabledReason) || selectableIds.length === 0 || bulkBusy}
+                title={selectionDisabledReason}
+                aria-description={selectionDisabledReason}
                 onCheckedChange={(checked) => onToggleSelectAll(checked, pageSelectableOrders)}
               />
             </Th>
@@ -630,6 +640,7 @@ export default function OrdersBoard({
               uberOrderActionsEnabled={uberOrderActionsEnabled}
               checked={selectedSet.has(order.id)}
               selectable={canManage && isBulkAcceptOrder(order)}
+              selectionDisabledReason={selectionDisabledReason}
               onToggleSelect={onToggleSelect}
               onOpen={onOpenOrder}
               onAccept={onAccept}
