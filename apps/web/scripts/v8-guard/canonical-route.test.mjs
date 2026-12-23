@@ -19,6 +19,8 @@ const cases = [
   { from: '/affiliate-offers?q=春#rows', to: '/affiliates?q=春&tab=offers#rows' },
   { from: '/settings/features?q=春#list', to: '/settings?q=春#list' },
   { from: '/auto-replies/publish?id=ar-1', to: '/auto-replies/edit?id=ar-1&step=priority' },
+  { from: '/inflow-links/edit?id=er-1', to: '/inflow-links/detail?id=er-1' },
+  { from: '/inflow-links/edit', to: '/inflow-links' },
   { from: '/restaurant-test', to: '/hq', server: true },
   { from: '/restaurant-test/stores', to: '/hq', server: true },
   { from: '/ops', to: '/ops/tenants', server: true },

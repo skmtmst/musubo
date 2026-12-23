@@ -203,7 +203,10 @@
 /* の絞り込み：項目名と値を1行の本文として見せる。 */
 .field[data-value-prefix] .fieldName { max-width: 100%; font-size: var(--polish-text-body); font-weight: var(--font-weight-ui); line-height: var(--tpl-inbox-row-preview-lh); }
 .fieldAction { display: inline-flex; align-items: center; gap: var(--tpl-picker-tiny-gap); flex-shrink: 0; font-size: var(--text-body); font-weight: 600; color: var(--color-ink); }
-.fieldClear { position: relative; border: 0; background: none; color: var(--color-ink-secondary); font-size: var(--text-caption); cursor: pointer; }
+/* 「外す」と重ねない。右の印（余白・印・すき間）と「外す」の2文字ぶんを空ける。 */
+.fieldTrigger[data-before-clear] { inset-inline-end: calc(var(--polish-space-field) + var(--polish-icon-control) + var(--tpl-toolbar-gap) + var(--picker-clear-w)); width: auto; }
+.field { --picker-clear-w: calc(2 * var(--text-caption)); }
+.fieldClear { flex: none; width: var(--picker-clear-w); padding: 0; white-space: nowrap; position: relative; border: 0; background: none; color: var(--color-ink-secondary); font-size: var(--text-caption); cursor: pointer; }
 .fieldClear:focus-visible { outline: var(--polish-focus-width) solid var(--color-focus-ring); outline-offset: var(--polish-focus-offset); }
 .fieldChips { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: var(--tpl-picker-tiny-gap); padding-block: var(--tpl-picker-tiny-gap); pointer-events: none; }
 .fieldChips button { position: relative; pointer-events: auto; }
@@ -254,6 +257,9 @@ html:root .cardRadio:focus-visible { outline: var(--focus-ring); outline-offset:
   width: 100%;
   min-width: 0;
 }
+
+/* 「外す」がある欄は、開く範囲が手前で終わるので、右端の印も押せるようにする。 */
+html:root .field[data-choice-field] .fieldChevronOpen { pointer-events: auto; cursor: pointer; }
 
 /* 絞り込みで「すべて」以外を選んでいる欄は、枠を緑の細い線にする。 */
 :root .field[data-filter-active]:not([data-invalid]) {
