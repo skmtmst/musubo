@@ -501,6 +501,21 @@ it('一括停止の途中でアカウントを行き来したら残りを送ら�
   expect(net.stop).toHaveBeenCalledTimes(1)
 })
 
+it('止める窓を開いた後に選択から外した行は送らず、減った対象で確かめ直してもらう', async () => {
+  net.list.mockResolvedValue({ success: true, data: [ruleA, { ...ruleA, id: 'another-rule', name: '別のルール', priority: 1 }] })
+  renderList(); await flush()
+  fireEvent.click(within(screen.getByText('営業時間外の自動返信').closest('tr')!).getByRole('checkbox'))
+  fireEvent.click(within(screen.getByText('別のルール').closest('tr')!).getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: 'まとめて止める', exact: true }))
+  const dialog = await screen.findByRole('dialog', { name: '2 件の自動応答を止めますか？' })
+  fireEvent.click(within(screen.getByText('別のルール').closest('tr')!).getByRole('checkbox'))
+  fireEvent.click(within(dialog).getByRole('button', { name: '止める', exact: true }))
+  await flush()
+  expect(net.stop).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
+  expect(screen.getByRole('dialog', { name: '1 件の自動応答を止めますか？' })).toBeTruthy()
+})
+
 it('行を押して開いた右の欄に実物のスマホ枠で返信内容を見本の差し込み付きで出す', async () => {
   net.list.mockResolvedValue({
     success: true,

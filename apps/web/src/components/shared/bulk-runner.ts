@@ -48,6 +48,8 @@ type EachOptions<T> = {
   /** その操作が効く行か（止める操作なら受付中だけ、など）。効かなくなった行は送らない。 */
   applies?: (row: T) => boolean
   onProgress?: (done: number) => void
+  /** 途中で止まった時の知らせを呼び手が自分の文で出す（二重に出さない）。 */
+  ownStopNotice?: boolean
 }
 
 export type BulkVerify<T> = { same: boolean; ids: string[]; rows: T[] }
@@ -125,12 +127,12 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
   const settle = async (current: () => boolean) => {
     while (current() && state.current.loading) await new Promise<void>(resolve => { waiters.current.push(resolve) })
   }
-  const finish = <R,>(run: Run, ids: readonly string[], out: BulkOutcome<R>) => {
+  const finish = <R,>(run: Run, ids: readonly string[], out: BulkOutcome<R>, ownStopNotice = false) => {
     if (running.current === run) {
       running.current = null
       if (alive.current) setRunScope(null)
     }
-    if (out.interrupted) {
+    if (out.interrupted && !ownStopNotice) {
       const done = out.succeeded.length
       const remaining = ids.length - done
       const place = run.place
@@ -180,7 +182,7 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
         }
         if (!current()) out.interrupted = true
       } finally {
-        finish(run, ids, out)
+        finish(run, ids, out, options.ownStopNotice)
       }
       return out
     },
@@ -208,7 +210,7 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
         }
         if (!current()) out.interrupted = true
       } finally {
-        finish(run, ids, out)
+        finish(run, ids, out, options.ownStopNotice)
       }
       return out
     },
