@@ -12,6 +12,7 @@
 - [友だち追加と統括のフォルダの色の修正履歴](release-log/unreleased/671-kenta-folder-color.md)
 - [友だち追加URLの末尾変更の反映履歴](release-log/unreleased/673-kenta-route-slug-api.md)
 - [止まった処理のお知らせの理由の修正履歴](release-log/unreleased/673-kenta-tag-side-effect-reason-1223.md)
+- [分析の定期レポートが送れなかった理由の表示](release-log/unreleased/pending-kenta-report-reason-1223.md)
 - [削除中の回数券・月謝の利用停止](release-log/unreleased/621-kenta-c8-tickets-1221.md)
 - [飲食店の修正のまとめの反映履歴](release-log/unreleased/664-kenta-train-restaurant-1223.md)
 - [フォルダの並べ替えと失敗理由の記録](release-log/unreleased/667-kenta-folder-reorder.md)
