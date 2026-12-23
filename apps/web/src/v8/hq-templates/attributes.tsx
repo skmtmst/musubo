@@ -1,5 +1,6 @@
 'use client'
 import { markNameRequirement } from '@/v8/tags/public/mark-requirement/index'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 
 import { describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
 import { useTenantWideAccess, useStaffRole } from '@/lib/staff-role'
@@ -16,7 +17,7 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { ListPage, CreatePage } from '@/components/templates'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
-import { notifySaved } from '@/components/shared/toast'
+import { notifySaved, notifyToast } from '@/components/shared/toast'
 import Notice from '@/components/shared/notice'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -123,12 +124,12 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
     }).catch((cause) => { scopeKey.current = null; if (alive.current) setError(errorText(cause)) })
     return () => { alive.current = false }
   }, [type, load, loadFolders])
-  const perform = async (action: () => Promise<void>) => {
+  const perform = async (action: () => Promise<void>, describe: (cause: unknown) => string = errorText) => {
     if (lock.current || !canEdit) return
     lock.current = true; setBusy(true); setError('')
     try { await action() } catch (cause) {
       const fieldFailure = saveErrors.capture(cause);
- if (alive.current) { if (!fieldFailure) setError(errorText(cause)) } }
+ if (alive.current) { if (!fieldFailure) setError(describe(cause)) } }
     finally { lock.current = false; if (alive.current) setBusy(false) }
   }
   const open = (id: string, distribute = false) => void perform(async () => {
@@ -187,8 +188,11 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
       notifySaved(folderDialog === 'new' ? 'フォルダを作りました。' : 'フォルダを保存しました。')
       setFolderDialog(null); await loadFolders()
     } catch (cause) {
-      const fieldFailure = saveErrors.capture(cause)
- { if (!fieldFailure) setFolderError(errorText(cause)) } }
+      if (saveErrors.capture(cause) || !alive.current) return
+      const failure = describeFolderFailure(cause, 'save', { forbiddenMessage: permissionDeniedMessage('hq') })
+      if (failure.kind === 'missing') { setFolderDialog(null); notifyToast(failure.message, { tone: 'error' }) }
+      else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void loadFolders() }
     finally { lock.current = false; setBusy(false) }
   }
 
@@ -244,7 +248,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
         name={folderName} onNameChange={setFolderName} color={folderColor} onColorChange={setFolderColor}
         busy={busy} error={folderError || undefined} confirmLabel={folderDialog === 'new' ? 'フォルダを追加' : '保存する'}
         onCancel={() => { if (!busy) setFolderDialog(null) }} onConfirm={() => saveFolder()} />
-      <ConfirmDialog open={!!deletingFolder} title="フォルダを削除" deleteName={deletingFolder?.name ?? ''} description="中のひな形は未分類に残ります。" destructive confirmLabel="削除する" busy={busy} error={error || undefined} onCancel={() => { if (!busy && !lock.current) { folderDeleteTicket.current = null; setDeletingFolder(null) } }} onConfirm={() => { if (!deletingFolder || !renderedFolderDeleteTicket || renderedFolderDeleteTicket !== folderDeleteTicket.current) return; return perform(async () => { await api.folders.remove(deletingFolder.id, deletingFolder.revision); if (renderedFolderDeleteTicket !== folderDeleteTicket.current) return; folderDeleteTicket.current = null; setDeletingFolder(null); await loadFolders(); await load() }) }}><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括のフォルダ', name: deletingFolder?.name }} /></ConfirmDialog>
+      <ConfirmDialog open={!!deletingFolder} title="フォルダを削除" deleteName={deletingFolder?.name ?? ''} description="中のひな形は未分類に残ります。" destructive confirmLabel="削除する" busy={busy} error={error || undefined} onCancel={() => { if (!busy && !lock.current) { folderDeleteTicket.current = null; setDeletingFolder(null) } }} onConfirm={() => { if (!deletingFolder || !renderedFolderDeleteTicket || renderedFolderDeleteTicket !== folderDeleteTicket.current) return; return perform(async () => { await api.folders.remove(deletingFolder.id, deletingFolder.revision); if (renderedFolderDeleteTicket !== folderDeleteTicket.current) return; folderDeleteTicket.current = null; setDeletingFolder(null); await loadFolders(); await load() }, (cause) => { const failure = describeFolderFailure(cause, 'delete', { forbiddenMessage: permissionDeniedMessage('hq') }); if (failure.kind === 'missing' || failure.kind === 'conflict') void loadFolders(); return failure.message }) }}><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括のフォルダ', name: deletingFolder?.name }} /></ConfirmDialog>
     </>}>
     {notices}
     {type === 'friend_field' ? <FieldsTab accountId={null} canEdit={canEdit && !busy} host={{ ...hostBase, items: fieldRows }} explanation /> : <MarksTab accountId={null} canEdit={canEdit && !busy} host={{ ...hostBase, items: markRows }} explanation />}

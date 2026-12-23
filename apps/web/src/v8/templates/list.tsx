@@ -1,6 +1,7 @@
 'use client'
 
 import { isRichVideoTemplate } from './list-model'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 
 import { renderTemplateDialogs } from './list-dialogs'
 import { ChipKey,FolderCountSection,PAGE_SIZE_OPTIONS,PendingDelete,SAVED_FILTER_OPTIONS,Section,Template,latestContentOf, hasMultipleMessages,normalizeTemplateSearchText } from './list-model'
@@ -519,10 +520,10 @@ export default function TemplatesListV8() {
       if (!res.success) throw new Error(res.error)
       await loadFolders()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('並び順を変えられませんでした。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'reorder')
+      if (failure.kind === 'conflict' || failure.kind === 'missing') await loadFolders()
+      setFolderError(failure.message)
     } finally {
       setFolderBusy(false)
     }
@@ -547,10 +548,15 @@ export default function TemplatesListV8() {
       await loadFolders()
     } catch (saveFailure) {
       if (renderedFolderDeleteTicket !== folderDeleteTicket.current || renderedScope !== accountScope.current) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'delete', { forbiddenMessage: forbiddenMessageForRole(staffRole, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing' || failure.kind === 'conflict') await loadFolders()
+      if (failure.kind === 'missing') {
+        folderDeleteTicket.current = null
+        setDeletingFolder(null)
+        if (selectedCategory === deletingFolder.id) setSelectedCategory('all')
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
     } finally {
       folderDeleteLock.current = false
       setFolderBusy(false)

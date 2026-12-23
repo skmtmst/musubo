@@ -1,6 +1,7 @@
 'use client'
 
 import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
@@ -394,10 +395,14 @@ function FriendAddList() {
       setFolderDialogOpen(false)
       await load()
     } catch (caught) {
-      const fieldFailure = saveErrors.capture(caught)
-
-      { if (!fieldFailure)
-      setFolderError(describeFriendAddFailure(caught, 'フォルダ', 'create').message) }
+      if (saveErrors.capture(caught)) return
+      const failure = describeFolderFailure(caught, 'save')
+      if (failure.kind === 'missing') {
+        setEditingFolder(null)
+        setFolderDialogOpen(false)
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void load()
     } finally {
       setFolderBusy(false)
     }

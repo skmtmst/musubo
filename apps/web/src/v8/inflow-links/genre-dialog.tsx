@@ -7,8 +7,9 @@
  * 409 は「同じ名前がある」。見た目だけ共通の窓（Dialog）にした。
  */
 import { useContext, useEffect, useId, useRef, useState } from 'react'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 import type { EntryRouteGenre } from '@line-crm/shared'
-import { api, ApiError } from '@/lib/api'
+import { api } from '@/lib/api'
 import Dialog from '@/components/shared/dialog'
 import { notifySaved } from '@/components/shared/toast'
 import { Field } from '@/components/shared/form-controls'
@@ -67,12 +68,12 @@ export default function GenreDialog({
       if (!currentScope.current.mounted || currentScope.current.scope !== scope) return
       const fieldFailure = saveErrors.capture(err)
       setSubmitting(false)
-      if (err instanceof ApiError && err.status === 409) {
-        { if (!fieldFailure)
-        setNameError('同じ名前のフォルダが既にあります。') }
+      if (fieldFailure) return
+      const failure = describeFolderFailure(err, 'save')
+      if (failure.nameError) {
+        setNameError(failure.nameError)
         focusField(inputId)
-      } else { if (!fieldFailure) setError('フォルダを保存できませんでした。時間をおいて、もう一度お試しください。')
-    }
+      } else setError(failure.message)
   }
   }
 
@@ -89,7 +90,7 @@ export default function GenreDialog({
       onCancel={onClose}
       onConfirm={() => save()}
     >
-      <Field label="フォルダ名" htmlFor={inputId} error={nameError}>
+      <Field label="フォルダ名" htmlFor={inputId} error={nameError} required>
       <SaveErrorField names={["name"]}>
       <TextField
         id={inputId}

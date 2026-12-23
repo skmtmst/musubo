@@ -2,6 +2,7 @@
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
 import { useStaffRole } from '@/lib/staff-role'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -251,8 +252,10 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
       const result = await api.folders.swapOrder(target.id, neighbor.id)
       if (!result.success) throw new Error(result.error)
       await loadFolders()
-    } catch {
-      setFolderError('並び順を変えられませんでした。')
+    } catch (reason) {
+      const failure = describeFolderFailure(reason, 'reorder')
+      if (failure.kind === 'conflict' || failure.kind === 'missing') await loadFolders()
+      setFolderError(failure.message)
     } finally {
       setFolderBusy(false)
     }
@@ -271,8 +274,14 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
       await loadFolders()
       /* フォルダを削除した項目は未分類に戻るため一覧も再読み込みする。 */
       await load()
-    } catch {
-      setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。')
+    } catch (reason) {
+      const failure = describeFolderFailure(reason, 'delete', { forbiddenMessage: describeApiFailureForRole(reason, '削除', staffRoleRef.current, host ? 'hq' : 'store') })
+      if (failure.kind === 'missing' || failure.kind === 'conflict') await loadFolders()
+      if (failure.kind === 'missing') {
+        setDeletingFolder(null)
+        if (folderFilter === targetId) setFolderFilter('')
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
     } finally {
       setFolderBusy(false)
     }

@@ -148,6 +148,7 @@ function TagFolderDialog({
   const [color, setColor] = useState<string | null>(group ? (group.color ?? null) : DEFAULT_TAG_FOLDER_COLOR)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [nameError, setNameError] = useState('')
   const dirty = name !== (group?.name ?? '') || color !== (group ? (group.color ?? null) : DEFAULT_TAG_FOLDER_COLOR)
   const guard = useUnsavedGuard({ dirty: dirty || saving, busy: saving, onDiscard: onClose })
   const depth = useContext(OverlayDepthContext)
@@ -161,6 +162,7 @@ function TagFolderDialog({
     if (!trimmed || saving) return
     setSaving(true)
     setError('')
+    setNameError('')
     try {
       const res = group
         ? await api.tagGroups.update(group.id, { name: trimmed, color, accountId: group.accountId })
@@ -173,12 +175,17 @@ function TagFolderDialog({
       onSaved()
       onClose()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-
-
-      setError(group ? 'フォルダを直せませんでした' : 'フォルダを追加できませんでした。時間をおいて、もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'save')
+      if (failure.kind === 'missing') {
+        notifyToast(failure.message, { tone: 'error' })
+        onSaved()
+        onClose()
+        return
+      }
+      if (failure.kind === 'conflict') onSaved()
+      if (failure.nameError) setNameError(failure.nameError)
+      else setError(failure.message)
     } finally {
       setSaving(false)
     }
@@ -188,7 +195,7 @@ function TagFolderDialog({
     <SaveErrorScope errors={saveErrors}><FolderEditorDialog open
       title={group ? 'フォルダを直す' : 'フォルダを追加'}
       description="タグを分けてしまう箱です。消しても、入っていたタグは未分類として残ります。"
-      name={name} onNameChange={setName} color={color} onColorChange={setColor}
+      name={name} onNameChange={(next) => { setName(next); setNameError('') }} nameError={nameError || undefined} color={color} onColorChange={setColor}
       colors={TAG_FOLDER_COLORS}
       placeholder="例：VIP" busy={saving} error={error || undefined}
       onCancel={onClose} onConfirm={() => void save()} confirmLabel={group ? '保存する' : 'フォルダを追加'}
@@ -543,8 +550,18 @@ export default function TagsTab({
       void load()
     } catch (reason) {
       if (renderedDeleteTicket !== deleteTicket.current || accountId !== currentAccount.current) return
-      const fieldFailure = saveErrors.capture(reason)
-      { if (!fieldFailure) setFolderError(describeApiFailureForRole(reason, '削除', staffRoleRef.current, 'store')) }
+      if (saveErrors.capture(reason)) return
+      const failure = describeFolderFailure(reason, 'delete', { forbiddenMessage: describeApiFailureForRole(reason, '削除', staffRoleRef.current, 'store') })
+      if (failure.kind === 'missing') {
+        deleteTicket.current = null
+        if (folder === group.id) setFolder('')
+        setDeletingGroup(null)
+        notifyToast(failure.message, { tone: 'error' })
+        void load()
+        return
+      }
+      if (failure.kind === 'conflict') await load()
+      setFolderError(failure.message)
     } finally {
       deleteLock.current = false
       setFolderBusy(false)

@@ -1,6 +1,8 @@
 'use client'
 
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { describeFolderFailure } from '@/components/shared/folder-failure'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
@@ -372,10 +374,10 @@ export default function BroadcastListV8() {
       if (!result.success) throw new Error(result.error)
       await loadFolders()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('並び順を変えられませんでした。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'reorder')
+      setFolderError(failure.message)
+      if (failure.kind === 'conflict' || failure.kind === 'missing') void loadFolders()
     } finally {
       setFolderBusy(false)
     }
@@ -399,10 +401,15 @@ export default function BroadcastListV8() {
       await loadFolders()
     } catch (saveFailure) {
       if (scope !== accountScope.current || ticket !== folderDeleteTicket.current) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'delete', { forbiddenMessage: forbiddenMessageForRole(staffRole, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing') {
+        folderDeleteTicket.current = null
+        setDeletingFolder(null)
+        if (folderFilter === targetId) setFolderFilter('')
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void loadFolders()
     } finally {
       setFolderBusy(false)
     }

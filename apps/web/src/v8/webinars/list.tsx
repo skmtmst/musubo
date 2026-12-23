@@ -55,6 +55,7 @@ import { publicationStateLabel } from '@/components/webinars/publication-label';
 import { useAccount } from '@/contexts/account-context';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
 import { describeFolderFailure } from '@/components/shared/folder-failure';
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
 import { formatListTimestamp, formatNumber } from '@/lib/format';
 import { api, ApiError, webinarApi, type Webinar, type WebinarFolder, type WebinarListItem, type WebinarListParams, type WebinarOverview } from '@/lib/api';
 import { beforeStart, publicPath, showsCounts, statusLabel, statusTone, webinarListCsv, webinarLoadFailure, type WebinarLoadFailure } from './helpers';
@@ -564,10 +565,14 @@ function WebinarList() {
       await refreshFolders()
       await refreshGrandTotal()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを保存できませんでした。もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'save', { forbiddenMessage: forbiddenMessageForRole(role, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing') {
+        setEditingFolder(null)
+        setFolderFormOpen(false)
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void refreshFolders()
     } finally {
       setFolderBusy(false)
     }
@@ -633,10 +638,14 @@ function WebinarList() {
       setDeletingFolder(null)
       await Promise.all([refresh(), refreshFolders(), refreshGrandTotal()])
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを削除できませんでした。もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'delete', { forbiddenMessage: forbiddenMessageForRole(role, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing') {
+        if (selectedFolder === deletingFolder.id) setSelectedFolder('')
+        setDeletingFolder(null)
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void refreshFolders()
     } finally {
       setFolderBusy(false)
     }
