@@ -324,6 +324,14 @@ describe('登録メディアの削除：確かめられない時と競合', () =
     const lastDb = r2Calls.lastIndexOf('db.batch');
     expect(r2Calls.indexOf('r2.delete')).toBeGreaterThan(lastDb);
   });
+
+  it('DB の行を消せなければ 503 で、R2 の実体に触れない', async () => {
+    onLockClaimed = () => run(`CREATE TRIGGER media_delete_fails BEFORE DELETE ON media BEGIN SELECT RAISE(ABORT, 'D1 unavailable'); END`);
+    const res = await deleteMedia();
+    expect(res.status).toBe(503);
+    expect(r2Calls).not.toContain('r2.delete');
+    expect(mediaRow()).toBeDefined();
+  });
 });
 
 describe('汎用の画像の削除（DELETE /api/images/:key）', () => {
@@ -356,7 +364,7 @@ describe('汎用の画像の削除（DELETE /api/images/:key）', () => {
     await expectBlocked(await deleteImage(), kind);
   });
 
-  it('同じ店のほかのアカウントで使っていても止め、名前は見せない', async () => {
+  it('同じ店のほかのアカウントで使っていても止め、名称を伏せる', async () => {
     run(`INSERT INTO events (id, name, image_url, line_account_id) VALUES ('ev-2','秘密のイベント',?,'acc-2')`, FLAT_URL);
     const res = await deleteImage();
     expect(res.status).toBe(409);

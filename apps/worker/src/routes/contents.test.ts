@@ -1032,12 +1032,6 @@ describe('メディアの削除', () => {
     expect(mocks.deleteMedia).toHaveBeenCalledWith(env.DB, 'md-1', 'account-1', expect.objectContaining({ lockId: 'file-scan-delete:media:md-1', r2Key: MEDIA.r2_key }));
     expect(del.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.deleteMedia.mock.invocationCallOrder[0]);
   });
-  it('DBの行を消せなければ実体に触れない', async () => {
-    mocks.deleteMedia.mockRejectedValueOnce(new Error('D1 unavailable'));
-    const res = await req('/api/media/md-1?accountId=account-1', 'DELETE');
-    expect(res.status).toBe(503);
-    expect(del).not.toHaveBeenCalled();
-  });
   it('検査ファイルの削除と競合した素材は保管庫に触れない', async () => {
     const batch = vi.spyOn(env.DB, 'batch').mockRejectedValueOnce(new Error('malformed JSON'));
     const res = await req('/api/media/md-1?accountId=account-1', 'DELETE'); batch.mockRestore();

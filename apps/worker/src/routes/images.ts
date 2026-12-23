@@ -18,7 +18,7 @@ import { isWebinarSource, privateImageKey, privateImageSignatureValid, publicDel
 import { imageDimensions } from '../features/media/media-metadata/index.js';
 import { fail } from '../lib/fail.js';
 import { jstNow } from '@line-crm/db';
-import { findMediaReferences } from '../features/media/media-reference-guard.js';
+import { findMediaReferences } from '../features/media/index.js';
 const images = new Hono<Env>();
 
 // 汎用画像の管理口は所有者をR2の記録から読む。未記録の古い画像は操作しない。
