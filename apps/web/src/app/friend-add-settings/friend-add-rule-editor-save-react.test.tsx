@@ -78,7 +78,26 @@ describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', 
     expect(host.querySelector('#fa-routes-error')?.textContent).toContain('対象にする友だち追加URLを1つ以上選んでください')
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1)
   })
-  it('初回案内の段ではシナリオの不足を欄の下に出し保存しない', async () => {
+  it('すべての友だち追加を選べば友だち追加URLを選ばずに次の段へ進み、その印を保存する', async () => {
+    const { api } = await import('@/lib/api')
+    await render()
+    await name('ふつうの挨拶')
+    await act(async () => { button('友だち追加URL').click(); await Promise.resolve() })
+    state.search = 'step=routes'
+    await render()
+    const all = host.querySelector<HTMLInputElement>('[data-friend-add-routes] input[type=radio][value="all"]')
+    if (!all) throw new Error(`all: ${host.textContent}`)
+    await act(async () => { all.click() })
+    expect(host.querySelector('[data-friend-add-routes] input[type=checkbox]')).toBeNull()
+    await act(async () => { button('初回案内').click(); await Promise.resolve() })
+    expect(host.querySelector('#fa-routes-error')).toBeNull()
+    expect(state.requests).toBe(2)
+    const sent = JSON.stringify(vi.mocked(api.friendAddRules.createDraft).mock.calls.at(-1))
+    expect(sent).toContain('"allRoutes":true')
+    expect(sent).toContain('"routeIds":[]')
+  })
+  // 本文を書けばシナリオは要らない。本文もシナリオも無い時に止める。
+  it('初回案内の段では本文もシナリオも無い時にシナリオの不足を欄の下に出し保存しない', async () => {
     await render()
     await name('秋の案内')
     await act(async () => { button('友だち追加URL').click(); await Promise.resolve() })
@@ -89,7 +108,7 @@ describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', 
     expect(state.requests).toBe(2)
     state.search = 'step=message'
     await render()
-    await writeMessage('こんにちは')
+    await writeMessage('')
     await act(async () => { button('あわせて行うこと').click(); await Promise.resolve() })
     expect(state.requests).toBe(2)
     expect(host.textContent).toContain('実際に配信するシナリオを決めてください')

@@ -206,6 +206,17 @@ describe('読了率の母数', () => {
     expect(Boolean(screen.queryByText(/まとめて止める・再開・フォルダへ移す/))).toBe(role === 'owner')
     if (role === 'viewer') expect(screen.getByText(/配信結果を確認できます/)).toBeTruthy()
   })
+  test('権限の確認中は選ぶ欄を押せないだけで、鍵も「閲覧のみ」も出さない', async () => {
+    state.role = null
+    forgetStaffIdentity()
+    await mount()
+    const row = screen.getByText('新規登録7日間フォロー').closest('tr')!
+    const box = within(row).getByRole('checkbox') as HTMLInputElement
+    expect(box.disabled).toBe(true)
+    expect(box.closest('[data-permission-locked]')).toBeNull()
+    expect(box.hasAttribute('data-permission-locked')).toBe(false)
+    expect(document.body.textContent).not.toContain('閲覧のみ')
+  })
   test('いま途中と読み終えた人の合計を母数にし、購読中は重複を含むと書く', async () => {
     await mount()
     await waitFor(() => expect(kpi('最後まで配信した人').textContent).toContain('全7件の合計'))
@@ -349,6 +360,19 @@ describe('操作の失敗', () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith('s-unfiled', { isActive: true }))
     expect(await screen.findByText(/全 1 件中 0 件の保存を確認しました。1 件目で止めました。未送信は 0 件です。理由：/)).toBeTruthy()
     expect(document.body.textContent).not.toContain('Internal Server Error')
+  })
+
+  test('まとめて再開の返事を待つ間に書けなくなったら、止まった知らせだけを出し、失敗の知らせは重ねない', async () => {
+    let release!: (value: unknown) => void
+    update.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    await mount()
+    selectRow('会員更新リマインド')
+    fireEvent.click(await screen.findByRole('button', { name: '再開' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('s-unfiled', { isActive: true }))
+    act(() => rememberStaffIdentity({ id: 'scenario-viewer', role: 'viewer', permissionKeys: [] } as unknown as StaffMember))
+    await act(async () => { release({ success: true, data: {} }) })
+    expect(await screen.findByText(/1件は終わりました。残り0件はしていません。/)).toBeTruthy()
+    expect(screen.queryByText(/件を保存しました。残りは本人・権限/)).toBeNull()
   })
 
   test('まとめて停止に失敗したら日本語で知らせる', async () => {

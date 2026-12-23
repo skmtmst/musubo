@@ -1,3 +1,4 @@
+import { inventoryReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { authenticatedTenantId } from './restaurant-test-definition.js';
 import { buildOffsetListResponse } from '../lib/list-paging.js';
 import { parseReservationFilter } from './restaurant-reservation-filter.js';
@@ -186,8 +187,8 @@ export const post__api_restaurant_test_channel_close_tasks_id_opened_7 = async (
  const db=dbFor(c.env),id=c.req.param('id');
  const task=await db.prepare(`SELECT store_id,generation,status,'rt_channel_close_tasks' AS task_table FROM rt_channel_close_tasks WHERE id=?
  UNION ALL SELECT store_id,generation,status,'rt_reservation_close_tasks' FROM rt_reservation_close_tasks WHERE id=?
- UNION ALL SELECT store_id,generation,status,'rt_closure_close_tasks' FROM rt_closure_close_tasks WHERE id=?`).bind(id,id,id)
- .first<{store_id:string;generation:number;status:string;task_table:'rt_channel_close_tasks'|'rt_reservation_close_tasks'|'rt_closure_close_tasks'}>();
+ UNION ALL SELECT store_id,generation,status,'rt_closure_close_tasks' FROM rt_closure_close_tasks WHERE id=? UNION ALL SELECT store_id,generation,status,'rt_inventory_window_tasks' FROM rt_inventory_window_tasks WHERE id=?`).bind(id,id,id,id)
+ .first<{store_id:string;generation:number;status:string;task_table:'rt_channel_close_tasks'|'rt_reservation_close_tasks'|'rt_closure_close_tasks'|'rt_inventory_window_tasks'}>();
  if(!task||!await storeBelongsTo(c,org.id,task.store_id))return c.json({success:false,error:'知らせがありません'},404);
  const generation=Number(body.expectedGeneration);
  const saved=await db.prepare(`INSERT INTO account_settings(id,line_account_id,key,value)
@@ -202,7 +203,7 @@ export const post__api_restaurant_test_channel_close_tasks_id_opened_7 = async (
 export const post__api_restaurant_test_channel_close_tasks_id_done_8 = async (c: Context<Env, "/api/restaurant-test/channel-close-tasks/:id/done">) => {
  if(!hasOrganizationSelector(c))return requiredAccount(c);
  const org=await organizationFor(c);if(!org)return c.json({success:false,error:'組織がありません'},404);
- const db=dbFor(c.env);const task=await db.prepare(`SELECT store_id,status,'rt_channel_close_tasks' AS task_table FROM rt_channel_close_tasks WHERE id=? UNION ALL SELECT store_id,status,'rt_reservation_close_tasks' AS task_table FROM rt_reservation_close_tasks WHERE id=? UNION ALL SELECT store_id,status,'rt_closure_close_tasks' AS task_table FROM rt_closure_close_tasks WHERE id=?`).bind(c.req.param('id'),c.req.param('id'),c.req.param('id')).first<{store_id:string;status:string;task_table:'rt_channel_close_tasks'|'rt_reservation_close_tasks'|'rt_closure_close_tasks'}>();
+ const db=dbFor(c.env);const task=await db.prepare(`SELECT store_id,status,'rt_channel_close_tasks' AS task_table FROM rt_channel_close_tasks WHERE id=? UNION ALL SELECT store_id,status,'rt_reservation_close_tasks' AS task_table FROM rt_reservation_close_tasks WHERE id=? UNION ALL SELECT store_id,status,'rt_closure_close_tasks' AS task_table FROM rt_closure_close_tasks WHERE id=? UNION ALL SELECT store_id,status,'rt_inventory_window_tasks' FROM rt_inventory_window_tasks WHERE id=?`).bind(c.req.param('id'),c.req.param('id'),c.req.param('id'),c.req.param('id')).first<{store_id:string;status:string;task_table:'rt_channel_close_tasks'|'rt_reservation_close_tasks'|'rt_closure_close_tasks'|'rt_inventory_window_tasks'}>();
  if(!task||!await storeBelongsTo(c,org.id,task.store_id))return c.json({success:false,error:'知らせがありません'},404);
  if(task.status==='reopen')return c.json({success:false,error:'席が戻りました。もう開けてよい状態です'},409);
  const changed=await db.prepare(`UPDATE ${task.task_table} SET status='done',updated_at=datetime('now') WHERE id=? AND status='close'`).bind(c.req.param('id')).run();
@@ -310,12 +311,12 @@ export const put__api_restaurant_test_media_links_code_12 = async (c: Context<En
   if(!media||page===undefined||login===undefined||typeof b.closeOnBooking!=='boolean'||(!media.accepts_reservations&&b.closeOnBooking)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)
     return inputError(c, {success:false,error:'HTTPSのURL・閉鎖対象・版を確認してください'}, 400, ["pageUrl","loginUrl","closeOnBooking","expectedVersion"]);
   const db=dbFor(c.env,b.storeId);
-  const saved=await db.prepare(`INSERT INTO rt_store_media_links(store_id,media_id,page_url,login_url,close_on_booking)
+  const save=db.prepare(`INSERT INTO rt_store_media_links(store_id,media_id,page_url,login_url,close_on_booking)
     SELECT ?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM rt_store_media_links WHERE store_id=? AND media_id=?) ON CONFLICT(store_id,media_id) DO UPDATE SET page_url=excluded.page_url,login_url=excluded.login_url,
     close_on_booking=excluded.close_on_booking,version=version+1,updated_at=datetime('now') WHERE version=?`)
-    .bind(b.storeId,media.id,page,login,b.closeOnBooking?1:0,b.expectedVersion,b.storeId,media.id,b.expectedVersion).run();
+    .bind(b.storeId,media.id,page,login,b.closeOnBooking?1:0,b.expectedVersion,b.storeId,media.id,b.expectedVersion);
+  const [saved]=await db.batch([save,inventoryReviewStatement(db,b.storeId,'media_links_saved')]);
   if(!saved.meta.changes)return c.json({success:false,error:'設定が更新されました。読み直してください'},409);
-  await db.prepare(`INSERT INTO rt_inventory_rule_queue(store_id,cause) VALUES(?,'media_links_saved') ON CONFLICT(store_id) DO UPDATE SET generation=generation+1,cause=excluded.cause`).bind(b.storeId).run();
   const row=await db.prepare('SELECT version FROM rt_store_media_links WHERE store_id=? AND media_id=?').bind(b.storeId,media.id).first<{version:number}>();
   return c.json({success:true,data:{code:c.req.param('code'),storeId:b.storeId,pageUrl:page,loginUrl:login,closeOnBooking:b.closeOnBooking,version:row!.version}});
 };

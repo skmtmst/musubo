@@ -62,6 +62,7 @@ vi.mock('@/lib/api', async importOriginal => {
 
 import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 import NewReminderPage from './page'
+import { reminderDayBeforeMessage } from '@/lib/style-examples'
 
 function fieldsOf(accountId: string) {
   return [
@@ -417,7 +418,8 @@ describe('ひな形から作る', () => {
     expect(settings.triggerType).toBe('booking')
     expect(settings.steps[0].offsetDays).toBe(-1)
     expect(settings.steps[0].sendAtTime).toBe('18:00')
-    expect(settings.steps[0].messageContent).toContain('Google Meet')
+    // 本文はお店の業種のひな形（業種が読めない時は標準。Google Meet は面談のお店だけ）。
+    expect(settings.steps[0].messageContent).toContain(reminderDayBeforeMessage(null))
   })
 
   it('すでに起点を選んでいるときは、置き換えるか確認してから適用する', async () => {

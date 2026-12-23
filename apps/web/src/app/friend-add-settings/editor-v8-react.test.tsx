@@ -33,6 +33,8 @@ vi.mock('@/lib/staff-role', async (importOriginal) => {
 
 let root: Root
 let host: HTMLDivElement
+/** 下書きの「この画面で書く」の本文。本文があればシナリオは要らない。 */
+let draftMessageText = 'こんにちは'
 const response = (data: unknown, status = 200) => new Response(
   JSON.stringify(data),
   { status, headers: { 'Content-Type': 'application/json' } },
@@ -60,7 +62,7 @@ function base(url: URL) {
     rule: {
       id: 'test-draft', name: '案内', folderName: null, priority: 1, friendKind: 'first_time',
       isFallback: false, status: 'draft', matchedLast7Days: null, lastTestStatus: null, version: 1,
-      definition: { routeIds: [], scenarioId: null, messageType: 'text', messageText: 'こんにちは',
+      definition: { routeIds: [], scenarioId: null, messageType: 'text', messageText: draftMessageText,
         timing: 'immediate', actions: [], friendCondition: '', activeFrom: '2026-10-01T00:00', activeUntil: '2026-11-30T23:59' },
     },
     options: listData.options,
@@ -83,6 +85,7 @@ async function eventually(check: () => void, timeout = 5000) {
 
 beforeEach(() => {
   navigation.account = 'account-a'
+  draftMessageText = 'こんにちは'
   navigation.query = 'view=new&step=basic'
   vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
   const values = new Map<string, string>()
@@ -162,7 +165,8 @@ test('友だち追加URLが未選択なら次へ進まず、選択欄と理由�
   expect(checkbox.getAttribute('aria-invalid')).toBeNull()
 })
 
-test('シナリオが未選択なら選べる赤い欄へ移り、選ぶと誤りを消す', async () => {
+test('本文が無くシナリオも未選択なら選べる赤い欄へ移り、選ぶと誤りを消す', async () => {
+  draftMessageText = ''
   navigation.query = 'view=edit&id=test-draft&step=message'
   document.documentElement.dataset.theme = 'v8'
   await act(async () => root.render(<FriendAddSettingsPage />))
@@ -267,4 +271,16 @@ test('初回案内の複製は変更と作りかけのフォルダを両方確�
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '初回案内の操作' })) })
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '複製する' })) })
   expect(screen.getByRole('dialog', { name: '保存していない変更があります' }).textContent).toContain('作りかけのフォルダ')
+})
+
+test('手順②ですべての友だち追加を選ぶと、右の設定内容の友だち追加URLもその呼び名になる', async () => {
+  navigation.query = 'view=edit&id=test-draft&step=routes'
+  document.documentElement.dataset.theme = 'v8'
+  await act(async () => root.render(<FriendAddSettingsPage />))
+  await eventually(() => expect(host.querySelector('[data-friend-add-routes] input[type="checkbox"]')).toBeTruthy())
+  const summaryRow = () => [...host.querySelectorAll('[data-part="create-summary"] dt')].find((node) => node.textContent === '友だち追加URL')?.nextElementSibling?.textContent ?? ''
+  expect(summaryRow()).toContain('未選択')
+  await act(async () => fireEvent.click(screen.getByRole('radio', { name: /すべての友だち追加/ })))
+  await eventually(() => expect(summaryRow()).toContain('すべての友だち追加'))
+  expect(summaryRow()).not.toContain('未選択')
 })

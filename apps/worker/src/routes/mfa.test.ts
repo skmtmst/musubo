@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { createRequire } from 'node:module';
+import { localRestaurantD1 } from '../test-utils/restaurant-speed-d1.js';
 import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { authMiddleware, sha256Hex } from '../middleware/auth.js';
@@ -202,7 +204,7 @@ describe('MFA policy and authenticator', () => {
   });
 });
 
- it('re-enrollment preserves the working app until a confirmed replacement, requires self confirmation and revokes sessions after replacing', async () => {
+ it.each([false, true])('re-enrollment preserves the working app until a confirmed replacement and revokes sessions (workerd=%s)', async useWorkerd => {
     await seed(); await enroll(); const token = await session();
     const previous = db.raw.prepare("SELECT totp_secret_enc FROM staff_members WHERE id='owner'").get() as { totp_secret_enc: string };
     expect((await request('/api/staff/owner/two-factor/setup', {}, token)).status).toBe(428);
@@ -212,11 +214,25 @@ describe('MFA policy and authenticator', () => {
     expect(start.status).toBe(200);
     expect(db.raw.prepare("SELECT totp_secret_enc FROM staff_members WHERE id='owner'").get()).toEqual(previous);
     const replacement = new URL((await json(start)).data.provisioningUri).searchParams.get('secret')!;
-    const confirmed = await request('/api/staff/owner/two-factor/confirm', { code: await totpAtStep(replacement, Math.floor(Date.now()/30000)) }, token);
-    expect(confirmed.status).toBe(200); expect((await json(confirmed)).data).not.toHaveProperty('recoveryCodes');
-    expect(db.raw.prepare('SELECT COUNT(*) n FROM admin_sessions').get()).toEqual({ n: 0 });
-    expect(await decryptTotpSecret((db.raw.prepare("SELECT totp_secret_enc FROM staff_members WHERE id='owner'").get() as { totp_secret_enc: string }).totp_secret_enc, key)).toBe(replacement);
-  });
+    db.raw.prepare("INSERT INTO auth_trusted_logins(staff_id,marker_hash,ip_prefix,confirmed_at) VALUES('owner','fixture-marker','192.0.2.0/24',?)").run(new Date().toISOString());
+    if (useWorkerd) {
+      const require = createRequire(import.meta.url);
+      vi.stubEnv('MINIFLARE_WORKERD_PATH', require('workerd').default);
+    }
+    const native = useWorkerd ? await localRestaurantD1(db) : null;
+    const database = native?.db ?? db.db;
+    try {
+      const confirmed = await request('/api/staff/owner/two-factor/confirm', { code: await totpAtStep(replacement, Math.floor(Date.now()/30000)) }, token, 'POST', { DB: database });
+      expect(confirmed.status).toBe(200); expect((await json(confirmed)).data).not.toHaveProperty('recoveryCodes');
+      expect(await database.prepare('SELECT COUNT(*) n FROM admin_sessions').first()).toEqual({ n: 0 });
+      expect(await database.prepare('SELECT COUNT(*) n FROM auth_trusted_logins').first()).toEqual({ n: 0 });
+      const current = await database.prepare("SELECT totp_secret_enc FROM staff_members WHERE id='owner'").first<{ totp_secret_enc: string }>();
+      expect(await decryptTotpSecret(current!.totp_secret_enc, key)).toBe(replacement);
+    } finally {
+      await native?.runtime.dispose();
+      if (useWorkerd) vi.unstubAllEnvs();
+    }
+  }, 120_000);
 
 it.each(['expired', 'different-session'])('re-enrollment %s proof leaves the old authenticator intact', async scenario => {
   await seed(); await enroll(); const token = await session();

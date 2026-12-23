@@ -4,6 +4,7 @@ import {acquireWorkflow} from './workflow-execution.js';
 import {workflowLineClient} from './workflow-line-client.js';
 import {ensureWorkflowStep,getWorkflowStep} from '@line-crm/db';
 import type {LineClient} from '@line-crm/line-sdk';
+import {OUTGOING_WEBHOOK_AUTO_STOP_FAILURES,recordDeliveryOutcome} from './outgoing-webhook-delivery.js';
 import {customerDestinationBlocked,customerDestinationDigest} from './customer-deletion-destination.js';
 import {CUSTOMER_WORKFLOW_WAIT_MS,redactCustomerWorkflows} from './customer-workflow-redaction.js';
 let item:SqliteD1;
@@ -123,6 +124,17 @@ describe('PKG67 shared workflow recovery',()=>{
   const done=vi.fn();await two.step('done',done);await work(two);await two.complete();
   expect(done).not.toHaveBeenCalled();expect(item.raw.prepare('SELECT n FROM effects').get()).toEqual({n:111});
   expect((await getWorkflowStep(item.db,{...ref,stepKey:'__run'}))!.status).toBe('succeeded');
+ });
+ it('送信Webhookを止めた直後に途切れても、再実行で知らせを出す',async()=>{
+  item.raw.prepare(`INSERT INTO outgoing_webhooks(id,name,url,event_types,is_active,consecutive_failures) VALUES('out','out','https://example.com/hook','[]',1,?)`).run(OUTGOING_WEBHOOK_AUTO_STOP_FAILURES-1);
+  item.raw.exec("CREATE TRIGGER interrupted_notice BEFORE INSERT ON notifications BEGIN SELECT RAISE(ABORT,'temporary storage failure');END");
+  const work=async(execution:NonNullable<Awaited<ReturnType<typeof acquireWorkflow>>>)=>execution.step('tap',()=>recordDeliveryOutcome(execution.mutationDb('tap'),'out',false));
+  const one=(await acquireWorkflow(item.db,ref))!;
+  await expect(work(one)).rejects.toThrow('unfinished_step');await one.fail();
+  item.raw.exec('DROP TRIGGER interrupted_notice');
+  const two=(await acquireWorkflow(item.db,ref))!;await work(two);await two.complete();
+  expect(item.raw.prepare("SELECT is_active,consecutive_failures FROM outgoing_webhooks WHERE id='out'").get()).toEqual({is_active:0,consecutive_failures:OUTGOING_WEBHOOK_AUTO_STOP_FAILURES});
+  expect(item.raw.prepare("SELECT count(*) n FROM notifications WHERE event_type='outgoing_webhook_auto_stopped'").get()).toEqual({n:1});
  });
  it('keeps an unacknowledged push unknown and never resends its frozen payload',async()=>{
   const one=(await acquireWorkflow(item.db,ref))!;

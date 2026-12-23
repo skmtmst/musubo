@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { clearAdminVersionCache, loadAdminVersion, loadAdminVersionDetail } from './admin-version-cache'
+import { clearAdminVersionCache, loadAdminVersion, loadAdminVersionDetail, peekAdminVersionDetail } from './admin-version-cache'
 
 const body = {
   version: '2.6.4',
@@ -55,7 +55,19 @@ describe('版番号の共有', () => {
   it('失敗は覚えず、次は取り直す', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response('ng', { status: 500 }))
     await expect(loadAdminVersion()).rejects.toThrow()
+    expect(peekAdminVersionDetail()).toBeNull()
     await loadAdminVersion()
     expect(fetch).toHaveBeenCalledTimes(2)
+    expect(peekAdminVersionDetail()).toEqual(body)
+  })
+
+  it('取得済みなら peekAdminVersionDetail で同期的に読め、期限切れやクリア後は null になる', async () => {
+    let now = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    expect(peekAdminVersionDetail()).toBeNull()
+    await loadAdminVersionDetail()
+    expect(peekAdminVersionDetail()).toEqual(body)
+    now += 6 * 60_000
+    expect(peekAdminVersionDetail()).toBeNull()
   })
 })

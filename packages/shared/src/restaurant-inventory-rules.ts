@@ -11,6 +11,7 @@ export interface RestaurantInventoryRuleState {
  historyTotal: number;
 }
 export interface RestaurantChannelCloseTask {
+ kind?:'window'|'reservation'; windowKey?:string;
  reservationId?:string; closureId?:string; closureVersion?:number; closureKind?:import('./restaurant-closures').RestaurantClosureKind;
  startDate?:string; endDate?:string; allDay?:boolean; startTime?:string|null; endTime?:string|null; tableIds?:string[]; endsAt?:string;
   id: string; storeId: string; slotId: string | null; startsAt: string; channel: string;

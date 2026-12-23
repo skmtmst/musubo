@@ -28,6 +28,7 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
 })
 const removeTemplate = vi.hoisted(() => vi.fn())
 const removeTemplates = vi.hoisted(() => vi.fn())
+const createTemplate = vi.hoisted(() => vi.fn())
 const role = vi.hoisted(() => ({ value: 'owner' as string | null }))
 const account = vi.hoisted(() => ({ id: 'account-1' }))
 const push = vi.hoisted(() => vi.fn())
@@ -65,7 +66,7 @@ vi.mock('@/lib/api', () => ({
     ? Promise.resolve({ success: true, data: { style: 'standard', items: [] } })
     : path.startsWith('/api/dashboard/style?') ? Promise.resolve({ success: true, data: { style: 'standard' } }) : fetchApi(path),
   api: {
-    templates: { list: listTemplates, usages, delete: removeTemplate, bulkDelete: removeTemplates },
+    templates: { list: listTemplates, usages, delete: removeTemplate, bulkDelete: removeTemplates, create: createTemplate },
     friendFields: { list: () => Promise.resolve({ success: true, data: [{ fieldKey: 'pet_name', name: 'ペットの名前' }] }) },
     commonVars: { list: () => Promise.resolve({ success: true, data: [{ varKey: 'business_hours', name: '営業時間' }] }) },
     broadcastMessageAssets: { counts: () => Promise.resolve({ success: true, data: { card_message: 4 } }), list: assetList, delete: assetDelete, folders: { list: () => Promise.resolve({ success: true, data: [] }) } },
@@ -255,12 +256,19 @@ describe('V8 テンプレートの一覧', () => {
   })
 
   // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
-  it('サーバの役割が staff なら閲覧のみの帯が出て、選ぶ枠と作るボタンは出さない', async () => {
+  it('サーバの役割が staff なら閲覧のみの帯が出て、選ぶ枠は灰色・作るボタンは押せない', async () => {
     role.value = verifiedStaffRole('staff')
     await renderList()
     expect(screen.getByText(PERMISSION_LOCK_SUMMARY.feature)).toBeTruthy()
     expect(screen.getByRole('button', { name: '種類を選んで作る' }).getAttribute('aria-disabled')).toBe('true')
-    expect(screen.queryAllByRole('checkbox', { name: /を選択$/ })).toHaveLength(0)
+    const boxes = screen.queryAllByRole('checkbox', { name: /を選択$/ }) as HTMLInputElement[]
+    expect(boxes.length).toBeGreaterThan(0)
+    for (const box of boxes) {
+      expect(box.closest('[data-disabled="true"]')).toBeTruthy()
+      fireEvent.click(box)
+      expect(box.checked).toBe(false)
+    }
+    expect(screen.queryByRole('button', { name: 'まとめて削除する' })).toBeNull()
   })
 
   it('オーナーには閲覧のみの帯を出さない', async () => {
@@ -339,6 +347,22 @@ describe('V8 テンプレートの一覧', () => {
     expect(removeTemplates).not.toHaveBeenCalled()
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '削除する' })) })
     expect(removeTemplates).toHaveBeenCalledExactlyOnceWith([{ id: 't-unused', expectedRevision: 3 }])
+  })
+
+  it('まとめて削除の窓を開いた後に、同じ条件の読み直しで行が消えたら送らず、確かめ直してもらう', async () => {
+    let finishCopy!: (value: unknown) => void
+    createTemplate.mockImplementationOnce(() => new Promise(resolve => { finishCopy = resolve }))
+    await renderList()
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート「予約前日のご案内」の操作' }))
+    fireEvent.click(screen.getByText('複製する'))
+    fireEvent.click(screen.getByRole('checkbox', { name: '「秋の新商品（画像）」を選択' }))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて削除する' }))
+    listTemplates.mockResolvedValue({ success: true, data: [used] })
+    await act(async () => { finishCopy({ success: true, data: { id: 't-copy' } }); await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+    const dialog = screen.queryByRole('alertdialog')
+    if (dialog) await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する' })) })
+    expect(removeTemplates).not.toHaveBeenCalled()
   })
 
   it('決まり2：確認をキャンセルしたら削除しない', async () => {
@@ -607,6 +631,18 @@ it.each([{ accountId: 'account-2' }, {}])('所有先が異なるか不明なフ�
   fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
   expect(folderRemove).not.toHaveBeenCalled()
   expect(dialog.textContent).toContain('フォルダの所有先を確認できません')
+})
+
+it('テンプレートフォルダの削除が読めない理由で失敗したら、追跡番号と次にすることを出す', async () => {
+  folderRemove.mockClear()
+  folderRemove.mockRejectedValueOnce(Object.assign(new Error('Internal Server Error'), { status: 500, trackingId: 'inc-51' }) as never)
+  folderList.value = { success: true, data: [{ id: 'f1', name: '予約', color: null, displayOrder: 0, itemCount: 1, accountId: 'account-1' }], unfiledCount: 0 }
+  await renderList()
+  fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「予約」の操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
+  const dialog = await screen.findByRole('alertdialog')
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する' })) })
+  await waitFor(() => expect(dialog.textContent).toContain('フォルダを削除できませんでした（状態 500）。時間をおいて、もう一度削除してください。続くときは、追跡番号 inc-51 を管理者に伝えてください。'))
 })
 
 it('テンプレートフォルダの閉じた確認は削除しない', async () => {

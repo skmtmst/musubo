@@ -29,7 +29,9 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
 })
 import HqStoreList, { type HqStoreListProps } from './store-list'
 import { ApiError } from '@/lib/api'
-import type { HqTemplate } from '@/lib/hq-templates-api'
+import { hqTemplatesApi, type HqTemplate } from '@/lib/hq-templates-api'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
+import type { StaffMember } from '@line-crm/shared'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -125,10 +127,11 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
   for (const canEdit of [true, false]) {
     it(`タグ一覧はタグ名から始まり、星・注目の操作と絞り込みを出さない（編集=${canEdit}）`, async () => {
       await render({ type: 'tag', kind: undefined, canEdit })
-      const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent?.trim())
+      expect(host.querySelector('thead th')?.hasAttribute('data-list-lead')).toBe(true)
+      const heads = [...host.querySelectorAll('thead th:not([data-list-lead])')].map((th) => th.textContent?.trim())
       // ［配る］は「…」の中なので、編集できる人も見出しの空の列は「…」の1つだけ。
       expect(heads).toEqual(['タグ', '人数', '付け方', '配布先', ''])
-      expect(host.querySelector('tbody tr td')?.textContent).toContain(ROWS[0].name)
+      expect(host.querySelector('tbody tr td:not([data-list-lead])')?.textContent).toContain(ROWS[0].name)
       expect(host.querySelector('svg.lucide-star')).toBeNull()
       expect(host.querySelector('[aria-label*="友だち一覧に表示"]')).toBeNull()
       expect(host.textContent).not.toMatch(/☆|★|注目のみ|★のみ表示/)
@@ -401,7 +404,7 @@ it('フォルダの保存が 409（他者の先行更新）なら理由を出し
   expect(onRenameFolder).toHaveBeenNthCalledWith(1, expect.objectContaining({ revision: 1 }), 'テスト', null)
   expect(onReloadFolders).toHaveBeenCalledTimes(1)
   const alert = document.querySelector('[role="dialog"] [data-folder-dialog-error]') as HTMLElement
-  expect(alert.textContent).toContain('ほかの人が先に直しました。最新の内容を読み込みました。もう一度保存してください。')
+  expect(alert.textContent).toContain('ほかの人が先にこのフォルダを変更しました。最新の内容を確かめてから、もう一度保存してください。入力した内容はそのまま残っています。')
   expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).value).toBe('テスト')
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
   expect(onRenameFolder).toHaveBeenNthCalledWith(2, expect.objectContaining({ revision: 2 }), 'テスト', null)
@@ -425,7 +428,7 @@ it('同じ名前（409 FOLDER_NAME_CONFLICT）は名前の欄に、読めない�
   expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).getAttribute('aria-invalid')).toBe('true')
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('同じ名前のフォルダがあります。')
   await act(async () => ([...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent === 'フォルダを追加') as HTMLButtonElement).click())
-  expect(document.querySelector('[data-folder-dialog-error]')?.textContent).toBe('失敗：フォルダを保存できませんでした。（状態 500・UNAVAILABLE）')
+  expect(document.querySelector('[data-folder-dialog-error]')?.textContent).toBe('失敗：フォルダを保存できませんでした（状態 500・UNAVAILABLE）。時間をおいて、もう一度保存してください。入力した内容はそのまま残っています。続くときは管理者に知らせてください。')
 })
 
 it('空の種類タブに、ほかの種類の未配布数や通数を混ぜない', async () => {
@@ -544,5 +547,31 @@ describe('統括のクーポン（左メニューの「クーポン」）', () =
     const names = [...host.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '')
     expect(names.some((text) => text.includes('来店のお礼'))).toBe(true)
     expect(names.some((text) => text.includes('冬の割引'))).toBe(false)
+  })
+
+  it('フォルダを変えたら選択を外し、見えていないひな形を一括削除に入れない', async () => {
+    rememberStaffIdentity({ role: 'owner' } as StaffMember)
+    const remove = vi.spyOn(hqTemplatesApi, 'remove').mockResolvedValue(undefined)
+    const onBulkRemoved = vi.fn()
+    try {
+      await render({ onBulkRemoved })
+      const box = (name: string) => document.querySelector(`input[aria-label="${name}を選ぶ"]`) as HTMLInputElement
+      await act(async () => { box('秋の新商品').click() })
+      expect(box('秋の新商品').checked).toBe(true)
+      await render({ onBulkRemoved, folderFilter: 'none' })
+      expect(box('秋の新商品')).toBeNull()
+      expect(document.body.textContent).not.toMatch(/[1-9][0-9]*件を選択中/)
+      await render({ onBulkRemoved, folderFilter: 'all' })
+      expect(box('秋の新商品').checked).toBe(false)
+      await render({ onBulkRemoved, folderFilter: 'none' })
+      await act(async () => { (document.querySelector('input[aria-label^="表示中の"]') as HTMLInputElement).click() })
+      await act(async () => { buttons().find(button => button.textContent === '削除')!.click() })
+      expect(document.body.textContent).toContain('選んだ 1件のうち、1件を削除する。')
+      expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).not.toContain('秋の新商品')
+      await act(async () => { buttons().find(button => button.textContent === '1件を削除する')!.click() })
+      await waitFor(() => expect(remove).toHaveBeenCalledTimes(1))
+      expect(remove).toHaveBeenCalledWith('t-2', 1)
+      expect(onBulkRemoved).toHaveBeenCalledWith(['t-2'])
+    } finally { remove.mockRestore(); forgetStaffIdentity() }
   })
 })

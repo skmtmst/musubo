@@ -7,6 +7,9 @@ import type { Dispatch,RefObject,SetStateAction } from 'react'
 import { MAX_BATCH_DELETE_COUNT } from './list-model'
 import { reasonRequirement, validNonNegInt } from './model'
 import { formatNumber } from '@/lib/format'
+import type { BulkRunner } from '@/components/shared/bulk-runner'
+import { notifyToast } from '@/components/shared/toast'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON } from '@/components/shared/bulk-scope'
 
 type OpenCommonVarDeleteContext = {
   deleteRequestRef: RefObject<{ accountId: string | null; itemId: string | null; generation: number; }>
@@ -98,7 +101,7 @@ export async function openCommonVarDelete({ deleteRequestRef, saveErrors, select
 
 type PrepareCommonVarRemovalContext = {
   batchRequestRef: RefObject<{ accountId: string | null; generation: number; }>
-  items: CommonVar[]
+  runner: BulkRunner<CommonVar>
   saveErrors: ReturnType<typeof useSaveFormErrors>
   selected: Set<string>
   selectedAccountId: string | null
@@ -108,8 +111,10 @@ type PrepareCommonVarRemovalContext = {
   setError: Dispatch<SetStateAction<string>>
 }
 
-export async function prepareCommonVarRemoval({ batchRequestRef, items, saveErrors, selected, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setError }: PrepareCommonVarRemovalContext) {
-    if (selected.size === 0 || !selectedAccountId) return
+export async function prepareCommonVarRemoval({ batchRequestRef, runner, saveErrors, selected, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setError }: PrepareCommonVarRemovalContext) {
+    if (selected.size === 0 || !selectedAccountId || runner.blocked) return
+    /* 使用先を確かめている間に一覧が変わったら、確かめた物と違うので窓を出さない。 */
+    const askedIds = runner.targets().map(item => item.id)
     if (selected.size > MAX_BATCH_DELETE_COUNT) {
       setError(`一度に削除できるのは${MAX_BATCH_DELETE_COUNT} 件までです。フォルダや検索で絞り込んで分けて削除してください。`)
       return
@@ -153,7 +158,12 @@ export async function prepareCommonVarRemoval({ batchRequestRef, items, saveErro
 
 
  return
-    const targets = items.filter((item) => selected.has(item.id))
+    const check = runner.verify(askedIds)
+    if (!check.same) {
+      setError(check.ids.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。選び直してください。`)
+      return
+    }
+    const targets = check.rows
     if (targets.length !== selected.size) {
       if (!saveErrors.fail("selected", '選択した共通情報を確認できませんでした。状態を読み直してから、もう一度お試しください。'))
       setError('選択した共通情報を確認できませんでした。状態を読み直してから、もう一度お試しください。')
@@ -166,6 +176,7 @@ export async function prepareCommonVarRemoval({ batchRequestRef, items, saveErro
 type RemoveCommonVarsContext = {
   batchReason: string
   batchRequestRef: RefObject<{ accountId: string | null; generation: number; }>
+  runner: BulkRunner<CommonVar>
   deleteTargets: CommonVar[]
   deleting: boolean
   load: () => Promise<void>
@@ -178,8 +189,8 @@ type RemoveCommonVarsContext = {
   setSelected: Dispatch<SetStateAction<Set<string>>>
 }
 
-export async function removeCommonVars({ batchReason, batchRequestRef, deleteTargets, deleting, load, saveErrors, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setDeleting, setSelected }: RemoveCommonVarsContext) {
-    if (deleteTargets.length === 0 || !selectedAccountId || deleting) return
+export async function removeCommonVars({ batchReason, batchRequestRef, runner, deleteTargets, deleting, load, saveErrors, selectedAccountId, setBatchReason, setDeleteBatchError, setDeleteTargets, setDeleting, setSelected }: RemoveCommonVarsContext) {
+    if (deleteTargets.length === 0 || !selectedAccountId || deleting || runner.blocked) return
     if (reasonRequirement.check(batchReason)) {
       setDeleteBatchError('削除した理由を入力してください。')
       return
@@ -192,41 +203,46 @@ export async function removeCommonVars({ batchReason, batchRequestRef, deleteTar
     const isCurrentRequest = () =>
       batchRequestRef.current.accountId === request.accountId &&
       batchRequestRef.current.generation === request.generation
-    const targets = [...deleteTargets]
+    /* 押す直前に、窓の対象が今見えていて選ばれている行と同じかを ID の組で照らす。違えば送らない。 */
+    const check = runner.verify(deleteTargets.map(item => item.id))
+    if (!check.same) {
+      setDeleteTargets(check.rows)
+      setDeleteBatchError(check.rows.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+      return
+    }
+    const ids = check.ids
     setDeleting(true)
     setDeleteBatchError('')
-    const failed: CommonVar[] = []
-    for (const target of targets) {
-      try {
-        const result = await api.commonVars.delete(target.id, request.accountId, batchReason.trim())
-        if (!result.success) throw new Error(result.error)
-      } catch (saveFailure) {
-        saveErrors.capture(saveFailure)
-        failed.push(target)
-      }
-      if (!isCurrentRequest())
-
-
- return
-    }
-
+    const reason = batchReason.trim()
     try {
-      if (!isCurrentRequest())
-
-
- return
+      const out = await runner.each(ids, async (target) => {
+        const result = await api.commonVars.delete(target.id, request.accountId, reason)
+        if (!result.success) throw new Error(result.error)
+      })
+      if (!out || !isCurrentRequest()) return
+      /* 途中で条件・権限が変わったら、選択と窓には触らず一覧だけ読み直す（知らせは仕組みが出す）。 */
+      if (out.interrupted) { await load(); return }
+      for (const { cause } of out.failed) saveErrors.capture(cause)
+      const failed = out.failed.map(({ row }) => row)
+      const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}。` : ''
       if (failed.length > 0) {
         setDeleteTargets(failed)
         setSelected(new Set(failed.map((item) => item.id)))
         setDeleteBatchError(
-          failed.length === targets.length
+          failed.length === ids.length
             ? '選択した共通情報を削除できませんでした。状態を読み直してから、もう一度お試しください。'
-            : `${formatNumber(failed.length)} 件の共通情報を削除できませんでした。削除できなかったものだけを残しています。`,
+            : `${missingNote}${formatNumber(failed.length)} 件の共通情報を削除できませんでした。削除できなかったものだけを残しています。`,
         )
         await load()
         return
       }
+      if (out.succeeded.length === 0) {
+        setDeleteBatchError(`選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+        await load()
+        return
+      }
 
+      if (out.missing.length) notifyToast(`${formatNumber(out.succeeded.length)} 件を削除しました。${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}でした。`, { tone: 'info' })
       setDeleteTargets([])
       setBatchReason('')
       setSelected(new Set())

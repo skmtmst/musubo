@@ -5,15 +5,17 @@
  * （オーナー指摘：メールと LINE で頭の形がばらばら）。
  *
  *   顔28・名前15/600・その下に補足（LINE・2時間前／メール・件名）
- *   右に 担当：名前 ⌄・☆（LINE だけ）・● 対応状況 ⌄・🔍（LINE だけ）・右の列の出し入れ
+ *   右に 👤 担当の名前 ⌄・☆（LINE だけ）・● 対応状況 ⌄・🔍（LINE だけ）
+ *   右の欄（お客さまの情報）の出し入れは頭に置かず、会話の右端のつまみ（InboxPanelGrip）で行う。
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, MoreHorizontal, PanelRight, Search, Star } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronLeft, MoreHorizontal, Search, Star } from 'lucide-react'
 import type { OperatorOption } from '@/components/chats/inbox-dropdown'
 import Avatar from '@/components/shared/avatar'
 import IconButton from './icon-button'
 import ActionMenu from './action-menu'
 import { HeadOperatorMenu, HeadStatusMenu, type HeadStatus } from './inbox-head-menus'
+import './inbox-conversation-head-tokens.css'
 import styles from './inbox-conversation-head.module.css'
 
 export default function ConversationHead({
@@ -26,7 +28,6 @@ export default function ConversationHead({
   operator,
   status,
   search,
-  panel,
   extra,
 }: {
   name: string
@@ -40,13 +41,18 @@ export default function ConversationHead({
   operator?: { value: string; operators: OperatorOption[]; onChange: (next: string) => void }
   status?: { value: HeadStatus; onChange: (next: HeadStatus) => void }
   search?: { open: boolean; onToggle: () => void }
-  panel?: { open: boolean; onToggle: () => void }
   /** 頭の右端の前に足すもの（あれば） */
   extra?: ReactNode
 }) {
   const [width, setWidth] = useState(1000)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [operatorIconOnly, setOperatorIconOnly] = useState(false)
+  const [whoMin, setWhoMin] = useState<number | null>(null)
+  const whoRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
+  const toolsRef = useRef<HTMLDivElement>(null)
+  const operatorRef = useRef<HTMLSpanElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!headRef.current || typeof ResizeObserver === 'undefined') return
@@ -54,11 +60,35 @@ export default function ConversationHead({
     observer.observe(headRef.current)
     return () => observer.disconnect()
   }, [])
-  const compact = width < 570
+  /*
+   * 担当の欄は、名前の欄がまず「名前の長さ（ただし who-basis まで）」を取った残りに入る。残りが下限（op-min）より
+   * 狭いなら人の印だけにする。下限は「印＋3文字＋…＋矢印」なので、1文字だけ残る形にならない。
+   * 担当の欄の外の道具（対応状況・🔍・…）の幅は形を変えても同じなので、行き来しない。
+   */
+  useLayoutEffect(() => {
+    const head = headRef.current
+    const tools = toolsRef.current
+    const op = operatorRef.current
+    if (!head || !tools || !op) return
+    const style = getComputedStyle(head)
+    const px = (value: string, fallback: number) => { const n = parseFloat(value); return Number.isFinite(n) ? n : fallback }
+    const inner = head.clientWidth - px(style.paddingLeft, 0) - px(style.paddingRight, 0)
+    if (inner <= 0) return
+    const others = tools.getBoundingClientRect().width - op.getBoundingClientRect().width
+    const who = whoRef.current
+    const text = textRef.current
+    const textNeed = text ? Math.max(...Array.from(text.children).map((child) => child.scrollWidth), 0) : 0
+    const whoNeed = who && text ? who.getBoundingClientRect().width - text.getBoundingClientRect().width + textNeed : Infinity
+    const need = Math.ceil(Math.min(px(style.getPropertyValue('--tpl-inbox-chead-who-basis'), 220), whoNeed))
+    // 狭い幅でも頭からはみ出さないよう、名前の下限は「印だけの担当」を置いた残りまで。
+    setWhoMin(Math.max(0, Math.min(need, inner - px(style.columnGap, 8) * 2 - others - px(style.getPropertyValue('--tpl-inbox-chead-ctl'), 36))))
+    const available = inner - px(style.columnGap, 8) - need - others
+    setOperatorIconOnly(available < px(style.getPropertyValue('--tpl-inbox-chead-op-min'), 112))
+  }, [width, name, sub, operator?.value, status?.value])
   const foldAttention = width < 450
   return (
     <div ref={headRef} className={styles.chead} data-inbox-v8="conversation-head">
-      <div className={styles.cheadWho}>
+      <div ref={whoRef} className={styles.cheadWho} style={whoMin === null ? undefined : { minWidth: whoMin }}>
         {onBack ? (
           <button type="button" className={`${styles.cheadBack} lg:hidden`} aria-label="戻る" onClick={onBack}>
             <ChevronLeft aria-hidden="true" />
@@ -66,13 +96,13 @@ export default function ConversationHead({
         ) : null}
         {/* 顔は共通の Avatar（一覧の行と同じ色・頭文字の決まり）。 */}
         <Avatar name={name} src={pictureUrl} size={28} />
-        <div className={styles.cheadText}>
+        <div ref={textRef} className={styles.cheadText}>
           <span className={styles.cheadName} title={name}>{name}</span>
           <p className={styles.cheadSub} title={subTitle ?? sub}>{sub}</p>
         </div>
       </div>
-      <div className={styles.cheadTools}>
-        {operator ? <HeadOperatorMenu compact={compact} value={operator.value} operators={operator.operators} onChange={operator.onChange} /> : null}
+      <div ref={toolsRef} className={styles.cheadTools}>
+        {operator ? <span ref={operatorRef} className={styles.cheadOperator} data-icon-only={operatorIconOnly || undefined}><HeadOperatorMenu iconOnly={operatorIconOnly} value={operator.value} operators={operator.operators} onChange={operator.onChange} /></span> : null}
         {attention && !foldAttention ? (
           <IconButton
             variant="plain"
@@ -89,20 +119,10 @@ export default function ConversationHead({
         ) : null}
         {status ? <HeadStatusMenu value={status.value} onChange={status.onChange} /> : null}
         {extra}
+        {search || (attention && foldAttention) ? <span className={styles.cheadIcons}>
         {search ? <IconButton variant="plain" aria-label="会話の中を探す" title="検索" aria-expanded={search.open} onClick={search.onToggle}><Search aria-hidden="true" /></IconButton> : null}
         {attention && foldAttention ? <><IconButton ref={moreRef} variant="plain" aria-label="その他の操作" aria-expanded={moreOpen} onClick={() => setMoreOpen(now => !now)}><MoreHorizontal aria-hidden="true" /></IconButton><ActionMenu open={moreOpen} anchorRef={moreRef} ariaLabel="その他の操作" onClose={() => setMoreOpen(false)} items={[{ id: 'attention', label: attention.on ? '注目から外す' : '注目にする', disabled: attention.saving || attention.disabled, lockedReason: attention.lockedReason, onSelect: () => { setMoreOpen(false); attention.onToggle() } }]} /></> : null}
-        {panel ? (
-          <button
-            type="button"
-            className={styles.cheadSquare}
-            data-inbox-v6="customer-info-toggle"
-            aria-expanded={panel.open}
-            onClick={panel.onToggle}
-          >
-            <PanelRight aria-hidden="true" />
-            <span className="sr-only">{panel.open ? '顧客情報を閉じる' : '顧客情報を表示'}</span>
-          </button>
-        ) : null}
+        </span> : null}
       </div>
 
     </div>

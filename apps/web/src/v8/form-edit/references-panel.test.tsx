@@ -129,4 +129,17 @@ describe('references-panel', () => {
     await act(async () => { root.unmount() })
     div.remove()
   })
+
+  it('対応付けられる表示ブロックも参照も無いときは「公開用の参照」を出さない', async () => {
+    const emptyLayout = { version: 2 as const, sections: [{ id: 's1', title: 'セクション1', blocks: [] }] }
+    const div = document.createElement('div')
+    document.body.appendChild(div)
+    const r = createRoot(div)
+    await act(async () => {
+      r.render(<ReferencesPanel accountId="acc-1" layout={emptyLayout as never} references={[]} states={null} onChangeReferences={() => {}} />)
+    })
+    expect(div.textContent).not.toContain('公開用の参照')
+    await act(async () => { r.unmount() })
+    div.remove()
+  })
 })

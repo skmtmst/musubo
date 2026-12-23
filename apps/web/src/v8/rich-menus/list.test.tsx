@@ -160,6 +160,16 @@ describe('V8 リッチメニュー一覧', () => {
     expect(view.queryByRole('button', { name: 'LINE上の「外部メニュー」の操作' })).toBeNull()
     expect(fixture.deleteExternal).not.toHaveBeenCalled()
   })
+  test('検索語を変えたら、選んでいたメニューの選択を外す', async () => {
+    const view = render(<RichMenusListV8 />)
+    const box = async () => (await view.findByRole('checkbox', { name: '通常メニューを選ぶ' })) as HTMLInputElement
+    await act(async () => { (await box()).click() })
+    expect(view.getByText('1件を選択中')).toBeTruthy()
+    fireEvent.change(view.getByRole('searchbox', { name: 'メニュー名・ボタン名で探す' }), { target: { value: '通常' } })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
+    expect((await box()).checked).toBe(false)
+    expect(view.queryByText('1件を選択中')).toBeNull()
+  })
   test('行に順番・状態の札・今月の回数が出る（集計の無い行は「—」）', async () => {
     const view = render(<RichMenusListV8 />)
     const first = (await view.findByText('通常メニュー')).closest('tr') as HTMLElement

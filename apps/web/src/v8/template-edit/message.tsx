@@ -694,29 +694,31 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
 
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" title="中身" />
-              <div {...fields.bind('content')}><MessageBody>
-                <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId ?? hqInterpolation?.accountId ?? null} surface={hqInterpolation?.surface ?? 'template'} interpolation={hqInterpolation?.interpolation} controls={host && !editorAccountId && !hqInterpolation ? <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} disabled={busy || !canMutate} onInsert={token => {
-                  if (busy || !canMutateRef.current) return
-                  const field = contentRef.current, start = field?.selectionStart ?? messageContent.length, end = field?.selectionEnd ?? start
-                  updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
-                  requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
-                }} /> : undefined} disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : hqInterpolation && !hqInterpolation.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined}
-                  id="te-content"
-                  ref={contentRef}
-                  aria-invalid={fields.invalid('content') || undefined}
-                  aria-describedby={fields.invalid('content') ? 'te-content-error' : undefined}
-                  aria-label={messageType === 'text' ? '本文' : 'メッセージ内容'}
-                  aria-required="true"
-                  editorSize={messageType === 'flex' ? 'code' : 'message'}
-                  data-kind={messageType}
-                  value={messageContent}
-                  onValueChange={(next) => updateDraft({ messageContent: next })}
-                  tokenNames={tokenNames}
-                  placeholder={messageType === 'flex' ? '{"type":"bubble", …}' : '例：いつもご利用ありがとうございます。今月のおすすめをお知らせします。'}
-                /></SaveErrorField>
-                {hqInterpolation && messageType !== 'flex' ? <HqInterpolationIssues value={messageContent} /> : null}
-              </MessageBody></div>
-              <FieldError id="te-content-error">{fields.error('content')}</FieldError>
+              <Field label={messageType === 'text' ? '本文' : 'メッセージ内容'} htmlFor="te-content" requirement={fields.requirement('content')}>
+                <div {...fields.bind('content')}><MessageBody>
+                  <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId ?? hqInterpolation?.accountId ?? null} surface={hqInterpolation?.surface ?? 'template'} interpolation={hqInterpolation?.interpolation} controls={host && !editorAccountId && !hqInterpolation ? <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} disabled={busy || !canMutate} onInsert={token => {
+                    if (busy || !canMutateRef.current) return
+                    const field = contentRef.current, start = field?.selectionStart ?? messageContent.length, end = field?.selectionEnd ?? start
+                    updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
+                    requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
+                  }} /> : undefined} disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : hqInterpolation && !hqInterpolation.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined}
+                    id="te-content"
+                    ref={contentRef}
+                    aria-invalid={fields.invalid('content') || undefined}
+                    aria-describedby={fields.invalid('content') ? 'te-content-error' : undefined}
+                    aria-label={messageType === 'text' ? '本文' : 'メッセージ内容'}
+                    aria-required="true"
+                    editorSize={messageType === 'flex' ? 'code' : 'message'}
+                    data-kind={messageType}
+                    value={messageContent}
+                    onValueChange={(next) => updateDraft({ messageContent: next })}
+                    tokenNames={tokenNames}
+                    placeholder={messageType === 'flex' ? '{"type":"bubble", …}' : '例：いつもご利用ありがとうございます。今月のおすすめをお知らせします。'}
+                  /></SaveErrorField>
+                  {hqInterpolation && messageType !== 'flex' ? <HqInterpolationIssues value={messageContent} /> : null}
+                </MessageBody></div>
+                <FieldError id="te-content-error">{fields.error('content')}</FieldError>
+              </Field>
               {messageType === 'flex' && flexError && messageContent.trim() && !fields.invalid('content') ? (
                 <Notice tone="danger" >{flexError}このままでは保存できません。</Notice>
               ) : null}
@@ -727,7 +729,6 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
                 {textCount > 4500 ? ' 約4,500文字を超えると複数のメッセージに分かれて届きます。' : ''}
               </p>
               {referenceState === 'failed' ? <Notice tone="danger" >差し込み項目を読み込めませんでした。画面を再読み込みしてください。</Notice> : null}
-              {messageType === 'text' ? <p className={styles.hint}>文字数は差し込み記号を含みます。実際の文字数は受け取る人ごとに変わります。</p> : null}
               {host ? <p className={styles.hint}>統括のテンプレートで差し込めるのは、名前・配信日・その他です（友だち情報・共通情報はアカウントごとに違うため）。</p>
                 : !editorAccountId && !loading ? <p className={styles.hint}>LINE公式アカウントを選ぶと、友だち情報と共通情報を選べます。</p> : null}
               <TemplateAccountNotice binding={binding} templateAccountLabel={accountName(editor.templateAccountId)} selectedAccountLabel={accountName(selectedAccountId)} />

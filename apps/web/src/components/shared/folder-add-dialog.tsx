@@ -64,9 +64,9 @@ export interface FolderAddDialogProps {
   onAdded: (folder?: Folder) => void
   /**
    * ほかの人が先に直した・消した（409・404）ときにフォルダの一覧を読み直す。
-   * 消されていたときは読み直したあと窓を閉じる（onClose）。
+   * 消されていたときは読み直したあと窓を閉じる（onClose）。渡し忘れると消えたフォルダが列に残るので必須にする。
    */
-  onReload?: () => void | Promise<void>
+  onReload: () => void | Promise<void>
   /** 保持した保存操作でも、送信直前の現在の権限を確かめる。未指定は従来どおり。 */
   canSaveNow?: () => boolean
   confirmLockedReason?: string
@@ -119,10 +119,8 @@ export default function FolderAddDialog({
       const res = folder
         ? await api.folders.update(folder.id, folderUpdates, accountId ?? undefined)
         : await api.folders.create({ kind, name: trimmed, color, accountId: targetAccountId })
-      if (!res.success) {
-        setError(res.error)
-        return
-      }
+      // 成功でない応答の文は英語や内部の文のことがあるので、そのまま出さず理由の文にする。
+      if (!res.success) throw new Error(res.error)
       guard.disarm()
       onAdded(res.data)
       onClose()
@@ -131,11 +129,11 @@ export default function FolderAddDialog({
       const failure = describeFolderFailure(caught, 'save')
       if (failure.kind === 'missing') {
         notifyToast(failure.message, { tone: 'error' })
-        await onReload?.()
+        await onReload()
         onClose()
         return
       }
-      if (failure.kind === 'conflict') await onReload?.()
+      if (failure.kind === 'conflict') await onReload()
       if (failure.nameError) setNameError(failure.nameError)
       else setError(failure.message)
     } finally {

@@ -321,7 +321,7 @@ describe('案C：お客さまの飲食店予約の時刻選びと空いたら知
     open('/restaurant/reserve/tok?guestCount=6&date=2026-12-28');
     fireEvent.click(await screen.findByRole('button', { name: '空いたら知らせてもらう' }));
 
-    const dialog = await screen.findByRole('dialog', { name: '空いたら知らせる' });
+    const dialog = (await screen.findByRole('heading', { name: '空いたら知らせる' })).closest<HTMLElement>('[role="dialog"]')!;
     await within(dialog).findByText('ランチ');
     expect(within(dialog).getByText('ディナー')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '11:00' })).toBeTruthy();
@@ -386,7 +386,7 @@ describe('案C：お客さまの飲食店予約の時刻選びと空いたら知
 
     open('/restaurant/reserve/tok?guestCount=2&date=2026-12-28');
     fireEvent.click(await screen.findByRole('button', { name: '空いたら知らせてもらう' }));
-    const dialog = await screen.findByRole('dialog', { name: '空いたら知らせる' });
+    const dialog = (await screen.findByRole('heading', { name: '空いたら知らせる' })).closest<HTMLElement>('[role="dialog"]')!;
     expect(await within(dialog).findByRole('button', { name: '18:00' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '18:30' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '19:00' })).toBeTruthy();
@@ -421,7 +421,7 @@ describe('案C：お客さまの飲食店予約の時刻選びと空いたら知
 
     open('/restaurant/reserve/tok?guestCount=4&date=2026-12-28');
     fireEvent.click(await screen.findByRole('button', { name: '空いたら知らせてもらう' }));
-    const dialog = await screen.findByRole('dialog', { name: '空いたら知らせる' });
+    const dialog = (await screen.findByRole('heading', { name: '空いたら知らせる' })).closest<HTMLElement>('[role="dialog"]')!;
 
     fireEvent.click(await within(dialog).findByRole('button', { name: '18:00' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '18:30' }));

@@ -489,7 +489,10 @@ describe('V8 一斉配信一覧（src/v8）の動き', () => {
     await flush()
     const rowOf = (title: string) => [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes(title))
     expect(rowOf('1月の限定メニュー')?.textContent).toContain('統括から')
-    expect(rowOf('1月の限定メニュー')?.querySelector('input[type="checkbox"]')).toBeNull()
+    const hqBox = rowOf('1月の限定メニュー')?.querySelector('input[type="checkbox"]') as HTMLInputElement
+    expect(hqBox.getAttribute('aria-disabled')).toBe('true')
+    act(() => { hqBox.click() })
+    expect(hqBox.checked).toBe(false)
     expect(rowOf('未購入者フォロー')?.textContent).not.toContain('統括から')
     const trigger = rowOf('1月の限定メニュー')?.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement
     act(() => { trigger.click() })
@@ -1171,7 +1174,8 @@ describe('保持した一斉配信一覧の変更操作', () => {
     const retained = heldConfirm.folder!
     account.id = 'account-b'
     act(() => root.render(<BroadcastListV8 />)); await flush()
-    expect(document.querySelector('[role="alertdialog"]')?.getAttribute('data-closing')).toBe('true')
+    // 閉じる動きの途中でも、閉じ終わった後でもよい。開いたままなら落ちる。
+    expect(document.querySelector('[role="alertdialog"]:not([data-closing="true"])')).toBeNull()
     await act(async () => retained())
     expect(deleteFolder).not.toHaveBeenCalled()
   })
@@ -1182,12 +1186,12 @@ describe('保持した一斉配信一覧の変更操作', () => {
     act(() => root.render(<BroadcastListV8 />)); await flush()
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
     act(() => fireEvent.click(menuItem('並べ替える（下へ）'))); await flush()
-    expect(swapFolders).toHaveBeenCalledExactlyOnceWith('a', 'b')
+    expect(swapFolders).toHaveBeenCalledExactlyOnceWith('a', 'b', 'account-a')
     act(() => fireEvent.click(host.querySelector('[aria-label="フォルダ「分類A」の操作"]')!))
     act(() => fireEvent.click(menuItem('削除する'))); await flush()
     const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(e => e.textContent?.trim() === '削除する')!
     act(() => fireEvent.click(confirm)); await flush()
-    expect(deleteFolder).toHaveBeenCalledExactlyOnceWith('a')
+    expect(deleteFolder).toHaveBeenCalledExactlyOnceWith('a', 'account-a')
   })
 
   it('まとめ移動の1件目の間にread→writeを往復しても、残りを自動で書き込まない', async () => {

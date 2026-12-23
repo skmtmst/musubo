@@ -192,6 +192,7 @@ const NEW_BASELINE = JSON.stringify([
 
 const ROLE_LABEL = { owner: 'オーナー', admin: '管理者', staff: 'スタッフ' } as const
 
+import { analyticsReportDeliveryReason } from '@line-crm/shared'
 import { isEmail } from './report-email'
 import CloseButton from '@/components/shared/close-button'
 
@@ -200,10 +201,11 @@ import CloseButton from '@/components/shared/close-button'
  * 依頼ID（この画面のURL）から失敗理由・宛先別結果へ到達させる。
  * 全部失敗の確定分だけ、ここから送り直せる。
  */
-function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }: {
+function OneTimeResultView({ accountId, schedule, runs, canResend, canManage, onRetryDone }: {
   accountId: string
   schedule: AnalyticsReportSchedule
   runs: AnalyticsReportRun[]
+  canResend: boolean
   canManage: boolean
   onRetryDone: () => void
 }) {
@@ -212,7 +214,8 @@ function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }
   const [retryError, setRetryError] = useState('')
   const latest = runs[0] ?? null
   const sentAny = runs.some((run) => run.deliveryResults.some((item) => item.status === 'sent'))
-  const canRetry = canManage && latest !== null && latest.state !== 'running' && !sentAny
+  // 送り直してよいかはサーバーが決める。届いていないと確かめられた時だけ true。
+  const canRetry = canManage && canResend
 
   const retry = async () => {
     if (!canRetry || retrying) return
@@ -253,15 +256,21 @@ function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }
                 <li key={index} className="border-hairline rounded-control border px-3 py-2 text-xs">
                   <span className="font-semibold">{deliveryChannelLabel(item.channel)}</span> ／ {item.recipient}
                   {' ／ '}{deliveryStatusLabel(item.status)}
-                  {item.reason && <span className="text-ink-secondary">（{item.reason}）</span>}
+                  {item.reason && <span className="text-ink-secondary">（{analyticsReportDeliveryReason(item.reason)}）</span>}
                 </li>
               ))}
               {latest.deliveryResults.length === 0 && (
                 <li className="text-ink-secondary text-xs">宛先別の結果はまだありません。</li>
               )}
             </ul>
-            {sentAny && (
+            {sentAny && schedule.status === 'archived' && (
               <p className="text-ink-secondary text-xs">一部は届いているため、送り直しはできません。</p>
+            )}
+            {schedule.status === 'active' && latest.state !== 'running' && (
+              <p className="text-ink-secondary text-xs">次の送信を待っています。送信が終わるとここに結果が出ます。</p>
+            )}
+            {schedule.status === 'archived' && latest.state !== 'running' && !sentAny && !canResend && (
+              <p className="text-ink-secondary text-xs">届いたか確かめられないため、送り直しはできません。もう一度送る時は、新しく作ってください。</p>
             )}
           </div>
         )}
@@ -412,7 +421,7 @@ function AnalyticsReportFormPage() {
   // 読み直し用の数え直し。入力の状態には触らない(点検#508軽8)。
   const [reloadSeq, setReloadSeq] = useState(0)
   // R454: 1回送信の履歴（しまった依頼も依頼IDで結果へ到達させる）。
-  const [oneTime, setOneTime] = useState<{ schedule: AnalyticsReportSchedule; runs: AnalyticsReportRun[] } | null>(null)
+  const [oneTime, setOneTime] = useState<{ schedule: AnalyticsReportSchedule; runs: AnalyticsReportRun[]; canResend: boolean } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -1102,6 +1111,7 @@ function AnalyticsReportFormPage() {
         accountId={selectedAccountId}
         schedule={oneTime.schedule}
         runs={oneTime.runs}
+        canResend={oneTime.canResend}
         canManage={canManage}
         onRetryDone={() => setReloadSeq((n) => n + 1)}
       />

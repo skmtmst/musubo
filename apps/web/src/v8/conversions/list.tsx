@@ -980,7 +980,8 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
 
   /* 行の「…」。見るだけの操作は誰でも、変える操作は権限のある人だけに出す（押せない物は置かない）。 */
   const folderMove = useFolderMove({
-    accountId: accountId, canEdit: canEdit, items: current, folders,
+    accountId: accountId, canEdit: canEdit, pending: role === null, loading, items: current, folders,
+    resetKey: [query, debouncedQuery, sort, status, folderFilter, pageSize, currentPage].join('|'),
     move: (item, folderId) => moveConversionToFolder(item, folderId),
     onChanged: async () => { await load(); await folderState.reload() },
   })

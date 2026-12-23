@@ -369,7 +369,8 @@ export async function updateFriendFollowStatus(
     const inserted = await db.prepare(`INSERT OR IGNORE INTO friends
       (id,line_user_id,line_account_id,is_following,last_unfollowed_at,created_at,updated_at)
       VALUES (?,?,?,0,?,?,?)`).bind(id,storageUserId,lineAccountId,now,jstNow(),jstNow()).run();
-    if (Number(inserted.meta?.changes ?? 0) === 1) return true;
+    // D1 の変更行数にはトリガーの分も混ざる。1行だけの追加なので、1以上なら自分の行が入っている。
+    if (Number(inserted.meta?.changes ?? 0) >= 1) return true;
     existing = await getFriendByLineUserIdForAccount(db, lineUserId, lineAccountId);
   }
   if (!existing) return false;
@@ -390,7 +391,7 @@ export async function updateFriendFollowStatus(
       )
       .bind(now, occurredAt ?? null, now, now, existing.id, lineAccountId, includeUnassigned, occurredAt ?? null, now)
       .run();
-    return Number(applied.meta?.changes ?? 0) === 1;
+    return Number(applied.meta?.changes ?? 0) >= 1;
   }
   const applied = await db
     .prepare(
@@ -405,7 +406,7 @@ export async function updateFriendFollowStatus(
     )
     .bind(occurredAt ?? null, now, now, existing.id, lineAccountId, includeUnassigned, occurredAt ?? null, now)
     .run();
-  return Number(applied.meta?.changes ?? 0) === 1;
+  return Number(applied.meta?.changes ?? 0) >= 1;
 }
 
 /** Get merged metadata across all friend records sharing the same user_id (UUID). */

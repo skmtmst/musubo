@@ -305,10 +305,10 @@ describe('friend add rules API', () => {
     expect(db.createFriendAddRuleDraft).not.toHaveBeenCalled();
   });
 
-  test('R30: 未完成の下書きはテストで理由付きで失敗する（公開ゲート）', async () => {
+  test('R30: 本文もシナリオもない下書きはテストで理由付きで失敗する（公開ゲート）', async () => {
     db.getFriendAddRule.mockResolvedValueOnce({
       ...rule,
-      definition_snapshot: JSON.stringify({ ...definition, routeIds: [], scenarioId: null }),
+      definition_snapshot: JSON.stringify({ ...definition, messageText: '', scenarioId: null }),
     });
     const response = await app.request('/api/friend-add-rules/test', {
       method: 'POST', headers: { 'content-type': 'application/json' },

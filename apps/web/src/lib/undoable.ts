@@ -28,10 +28,15 @@ type UndoableOptions = {
   undo: () => void
   /** commit が失敗したときの画面の復元。省略すると undo を呼ぶ。 */
   onCommitError?: () => void
-  /** 失敗の知らせの文面。 */
-  failureMessage?: string
+  /** 失敗の知らせの文面。理由で言い分けるときは、失敗を受け取って文面を返す。 */
+  failureMessage?: string | ((error: unknown) => string)
   /** commit が通ったあとに呼ぶ（一覧の読み直しなど）。 */
   onCommitted?: () => void
+}
+
+function failureText(options: UndoableOptions, error: unknown): string {
+  const message = typeof options.failureMessage === 'function' ? options.failureMessage(error) : options.failureMessage
+  return message ?? 'できませんでした。もう一度お試しください。'
 }
 
 export function runUndoable(options: UndoableOptions & { confirmation: true }): ConfirmedUndoHandle
@@ -44,9 +49,9 @@ export function runUndoable(options: UndoableOptions & { confirmation?: boolean 
       void Promise.resolve().then(() => options.onCommitted?.()).catch(() => {
         notifyToast('保存しました。表示を読み直してください。', { tone: 'error' })
       })
-    }).catch(() => {
+    }).catch((error: unknown) => {
       ;(options.onCommitError ?? options.undo)()
-      notifyToast(options.failureMessage ?? 'できませんでした。もう一度お試しください。', { tone: 'error' })
+      notifyToast(failureText(options, error), { tone: 'error' })
     })
     return
   }
@@ -87,12 +92,12 @@ export function runUndoable(options: UndoableOptions & { confirmation?: boolean 
       .catch((error: unknown) => {
         if (!options.confirmation) {
           ;(options.onCommitError ?? options.undo)()
-          notifyToast(options.failureMessage ?? 'できませんでした。もう一度お試しください。', { tone: 'error' })
+          notifyToast(failureText(options, error), { tone: 'error' })
           return
         }
         try { (options.onCommitError ?? options.undo)() }
         catch { /* 保存の失敗を保ち、表示の復元が失敗しても窓の鍵を外す。 */ }
-        finally { finish?.({ status: 'failed', error, message: options.failureMessage }) }
+        finally { finish?.({ status: 'failed', error, message: options.failureMessage === undefined ? undefined : failureText(options, error) }) }
       })
   }
   const arm = (ms: number) => {

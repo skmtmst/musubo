@@ -470,7 +470,6 @@ export const ALLOWLIST = new Set<string>([
   'GET /api/tracked-links',
   'GET /api/tracked-links/{id}',
   'PATCH /api/entry-route-genres/{id}',
-  'PATCH /api/entry-routes/{id}',
   'PATCH /api/tracked-links/{id}',
   'POST /api/entry-route-genres',
   'POST /api/entry-routes',

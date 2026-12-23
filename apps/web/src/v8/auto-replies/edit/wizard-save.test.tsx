@@ -282,7 +282,7 @@ it('優先順位は上から動く順で表示し、数値の直接入力欄を�
 it('返信文の入力上限を示し、本文の後ろの差し込み操作が保存する文に反映される', async () => {
   await mount('response', { responseContent: 'こんにちは' })
   const field = screen.getByRole('textbox', { name: '返す文' }) as HTMLTextAreaElement
-  const insert = screen.getByRole('button', { name: '項目を選ぶ', exact: true })
+  const insert = screen.getByRole('button', { name: '差し込む', exact: true })
   fireEvent.change(field, { target: { value: 'あ'.repeat(5001) } })
   expect(field.value).toBe('あ'.repeat(5000))
   fireEvent.change(field, { target: { value: 'こんにちは' } })

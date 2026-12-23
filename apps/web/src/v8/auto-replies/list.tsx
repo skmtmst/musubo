@@ -1,5 +1,6 @@
 'use client'
 
+import { pruneSelection } from '@/components/shared/bulk-scope'
 import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
 
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -71,6 +72,8 @@ import { AutoReplyTabs } from '@/v8/ai-reply/public/auto-reply-tabs/index'
 import styles from './list.module.css'
 import { compareEvaluationOrder,movePriorityUpdates } from './order'
 import QuickCreateV8 from './quick-create'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON, BulkRunStopped } from '@/components/shared/bulk-scope'
 
 /* 作るボタン（板  の ▾）。窓は1つだけ置き、押したボタンの位置に出す。 */
 function CreateRuleButton({ full, compact, disabled, disabledTitle, lockedReason, menuOpen, onOpenMenu }: {
@@ -469,9 +472,32 @@ export default function AutoRepliesListV8() {
   /* 選んでいる間は Esc で選択を外す（動きの点検 12 番）。 */
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
-  const selectedRules = rules.filter((r) => selectedIds.has(r.id))
+  /* 検索・フォルダ・並び・絞り込み・件数・ページを変えたら選択と移す窓を外す。絞り込みから外れた・消えた行の選択も外す。 */
+  const selectionResetKey = listContextKey
+  useEffect(() => { setSelectedIds(current => current.size === 0 ? current : new Set()) }, [selectionResetKey])
+  /* 店の切り替えでは窓を残して押せなくする（下の moveTargetStale）。条件の変更では窓を閉じる。 */
+  const moveConditionKey = JSON.stringify([query, folderFilter, sortKey, conflictOnly, stoppedOnly, timedOnly, zeroThisMonthOnly, savedFilter, pageSize, page])
+  useEffect(() => { setMoveIds(null) }, [moveConditionKey])
+  const sortedKey = sortedItems.map((r) => r.id).join('\u0000')
+  useEffect(() => { setSelectedIds((current) => pruneSelection(current, sortedKey ? sortedKey.split('\u0000') : [])) }, [sortedKey])
+  const selectedRules = sortedItems.filter((r) => selectedIds.has(r.id))
   const stoppableIds = selectedRules.filter((r) => r.isActive).map((r) => r.id)
   const resumableIds = selectedRules.filter((r) => !r.isActive && r.lifecycleStatus !== 'draft').map((r) => r.id)
+  /*
+    書き込みは共通の実行の仕組みを通す。候補はこの店で読んだ行（押した瞬間の描き換えは含まない）で、
+    1件ごとに「この店のまま・書けるまま・一覧にあって効く」を見る。止める・再開と、フォルダの移動は別々に走れる。
+  */
+  const runnerOptions = {
+    getId: (row: AutoReply) => row.id,
+    live: items,
+    scope: String(renderedScope.generation),
+    allowed: canEdit,
+    loading: loadState === 'loading' || loadedScope.current !== renderedScope,
+  }
+  const toggleRunner = useBulkRunner<AutoReply>(runnerOptions)
+  const moveRunner = useBulkRunner<AutoReply>(runnerOptions)
+  const visibleIdsRef = useRef(new Set<string>()); visibleIdsRef.current = new Set(sortedItems.map(row => row.id))
+  const selectedIdsRef = useRef(selectedIds); selectedIdsRef.current = selectedIds
 
   /* ===== 操作 ===== */
 
@@ -482,7 +508,27 @@ export default function AutoRepliesListV8() {
    * 再開したなら止める。止め直すときは変える前の理由を使う）。
    * 送れなかったら戻して「もう一度」の知らせを出す。
    */
-  const runToggle = (target = pendingToggle) => { if (!canRunList()) return; if (target && target === pendingToggle) { if (target !== pendingToggleRef.current || target.generation !== accountScope.current.generation) return; pendingToggleRef.current = null }; toggleAutoReply({ listContextKey, load, pendingToggle, rules, saveErrors, selectedAccountId, selectedAccountIdRef, isCurrent: () => mounted.current && renderedScope === accountScope.current, setOptimisticRows, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, toggleReason }, target) }
+  const runToggle = (target = pendingToggle) => {
+    if (!canRunList() || toggleRunner.blocked) return
+    if (target && target === pendingToggle) {
+      if (target !== pendingToggleRef.current || target.generation !== accountScope.current.generation) return
+      /* 窓で確かめた対象が、今も見えていて効く行と同じか（版も）を ID の組で照らす。違えば送らずに確かめ直してもらう。 */
+      const fixed = new Set(target.ids)
+      const versions = target.kind === 'stop' ? new Map(Object.entries(target.versions ?? {}).map(([id, version]) => [id, String(version)])) : undefined
+      const check = toggleRunner.verify(target.ids, {
+        applies: row => fixed.has(row.id) && visibleIdsRef.current.has(row.id) && (!target.fromSelection || selectedIdsRef.current.has(row.id)) && (target.kind === 'stop' ? row.isActive : !row.isActive && row.lifecycleStatus !== 'draft'),
+        versions,
+        versionOf: row => String(row.confirmationRevision ?? ''),
+      })
+      if (!check.same) {
+        setToggleError(check.ids.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+        if (check.ids.length) openPendingToggle({ ...target, ids: check.ids })
+        return
+      }
+      pendingToggleRef.current = null
+    }
+    toggleAutoReply({ listContextKey, load, pendingToggle, rules, runner: toggleRunner, saveErrors, selectedAccountId, selectedAccountIdRef, isCurrent: () => mounted.current && renderedScope === accountScope.current, setOptimisticRows, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, toggleReason }, target)
+  }
 
   const runDelete = async () => {
     if (!canRunList() || !pendingDelete || !mounted.current || deleteLock.current || pendingDelete.generation !== accountScope.current.generation || loadedScope.current !== accountScope.current) return
@@ -569,24 +615,30 @@ export default function AutoRepliesListV8() {
       confirmation: true,
       message: folderId ? 'フォルダへ移しました' : 'フォルダから外しました',
       commit: async () => {
-        for (const id of ids) {
-          if (confirmed.has(id) && confirmed.get(id) === folderId) continue
-          if (!(moveConfirmed.current === confirmed && selectedAccountIdRef.current === requestAccountId) || !(canEditAutoReplyListNow())) {
-            const saved = ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
-            moveFailure = `${formatNumber(ids.length)} 件中 ${formatNumber(saved)} 件を保存しました。残りは本人・権限・LINEアカウントが変わったため送っていません。`
-            throw new Error(moveFailure)
-          }
-          try {
-            const result = await api.autoReplies.update(id, { folderId })
-            if (!result.success) throw new Error(result.error)
-            confirmed.set(id, folderId)
-          } catch (reason) {
-            saveErrors.capture(reason)
-            const saved = ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
-            moveFailure = `全 ${formatNumber(ids.length)} 件中 ${formatNumber(saved)} 件の保存を確認しました。${formatNumber(ids.indexOf(id) + 1)} 件目で止めました。未送信は ${formatNumber(ids.slice(ids.indexOf(id) + 1).filter(value => !confirmed.has(value) || confirmed.get(value) !== folderId).length)} 件です。理由：${describeApiFailure(reason, 'フォルダ移動')}`
-            throw reason
-          }
+        const savedCount = () => ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
+        const sendIds = ids.filter(id => !(confirmed.has(id) && confirmed.get(id) === folderId))
+        const out = await moveRunner.each(sendIds, async (row) => {
+          if (!(moveConfirmed.current === confirmed && selectedAccountIdRef.current === requestAccountId) || !(canEditAutoReplyListNow())) throw new BulkRunStopped()
+          const result = await api.autoReplies.update(row.id, { folderId })
+          if (!result.success) throw new Error(result.error)
+          confirmed.set(row.id, folderId)
+        }, { ownStopNotice: true, stopOnFailure: true })
+        if (!out) {
+          moveFailure = `一覧を読み込んでいるため送っていません。終わってから、もう一度お試しください。`
+          throw new Error(moveFailure)
         }
+        if (out.interrupted) {
+          moveFailure = `${formatNumber(ids.length)} 件中 ${formatNumber(savedCount())} 件を保存しました。残りは本人・権限・LINEアカウントが変わったため送っていません。`
+          throw new Error(moveFailure)
+        }
+        const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}。` : ''
+        if (out.failed.length > 0) {
+          const reason = out.failed[0].cause
+          for (const { cause } of out.failed) saveErrors.capture(cause)
+          moveFailure = `${missingNote}全 ${formatNumber(ids.length)} 件中 ${formatNumber(savedCount())} 件の保存を確認しました。${formatNumber(ids.indexOf(out.failed[0].row.id) + 1)} 件目で止めました。未送信は ${formatNumber(out.unsent.filter(value => !confirmed.has(value) || confirmed.get(value) !== folderId).length)} 件です。理由：${describeApiFailure(reason, 'フォルダ移動')}`
+          throw reason
+        }
+        if (out.missing.length) notifyToast(`${missingNote}ほかはフォルダへ移しました。`, { tone: 'info' })
       },
       undo: restore,
       onCommitError: () => { restore(); if (moveConfirmed.current === confirmed && selectedAccountIdRef.current === requestAccountId) { void load(); void loadFolders() } },
@@ -882,7 +934,6 @@ export default function AutoRepliesListV8() {
   // 狭い板は回数の列だけ出さない（絵どおり。選ぶ・つまみ・操作は残す）。フォルダの列は型が畳む。
   const tableHeadCells = (
     <>
-      <Th aria-label="並び替え" />
       <Th className={styles.headCell}>ルール（どんなときに動くか）</Th>
       <Th className={styles.headCell}>返すもの</Th>
       {!narrow && <Th align="right" className={styles.headCell}>今月動いた回数</Th>}
@@ -891,7 +942,7 @@ export default function AutoRepliesListV8() {
     </>
   )
 
-  const listBody = renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
+  const listBody = renderAutoReplyList({ bulkRunner: toggleRunner, selectionResetKey, activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
 
   /* ページ送りは型の pagination 枠へ（余白は型）。 */
   const listPager = ready ? (

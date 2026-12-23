@@ -222,7 +222,7 @@ describe('ご予約の変更・取り消し画面での空いたら知らせる�
 
     // 案内中の「予約する」を押すと既存の案内シートが開き、確定して閉じると予約と待ちが更新される
     fireEvent.click(within(cards[0]!).getByRole('button', { name: '予約する' }));
-    const offerDialog = await screen.findByRole('dialog', { name: '空いたら知らせる' });
+    const offerDialog = (await screen.findByRole('button', { name: 'この枠で予約する' })).closest<HTMLElement>('[role="dialog"]')!;
     fireEvent.click(await within(offerDialog).findByRole('button', { name: 'この枠で予約する' }));
     expect(await within(offerDialog).findByText('予約が確定しました。')).toBeTruthy();
     fireEvent.click(within(offerDialog).getByText('閉じる'));

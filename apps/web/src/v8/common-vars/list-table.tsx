@@ -6,8 +6,9 @@ import { placeholderText } from './model'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { isForbidden } from '@/components/shared/api-error-message'
 import BulkBar from '@/components/shared/bulk-bar'
+import type { BulkRunnerMark } from '@/components/shared/bulk-runner'
 import Button from '@/components/shared/button'
-import Checkbox,{ UnavailableSelection } from '@/components/shared/checkbox'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import EmptyList from '@/components/shared/empty-list'
 import { displayValue,emptyValue } from '@/components/shared/empty-value'
@@ -15,7 +16,6 @@ import { type FolderDotFolder } from '@/components/shared/folder-dot'
 import Link from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
 import { DataTable,NameCell,RowNameLink,StatusCell,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -28,6 +28,7 @@ import { formatListDate,formatVarValue } from './list-model'
 import styles from './list.module.css'
 
 type RenderCommonVarListContext = {
+  bulkRunner: BulkRunnerMark
   accountLoading: boolean
   activeId: string | null
   allOnPageSelected: boolean
@@ -55,11 +56,15 @@ type RenderCommonVarListContext = {
   setContextId: Dispatch<SetStateAction<string | null>>
   setOpenMenuId: Dispatch<SetStateAction<string | null>>
   setSelected: Dispatch<SetStateAction<Set<string>>>
+  /** 権限を確かめている間。鍵や「閲覧のみ」を出さず、押せないだけにする。 */
+  leadPending: boolean
+  /** 条件を1つにした文字。見出しの四角へ渡す（変わったら一覧が選択を外す）。 */
+  selectionResetKey: string
   someOnPageSelected: boolean
   toggle: (id: string) => void
 }
 
-export function renderCommonVarList({ accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
+export function renderCommonVarList({ bulkRunner, leadPending, selectionResetKey, accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
   return (accountLoading || (loading && items.length === 0 && !listFailed) ? (
     <div className={styles.skeletonRows} aria-label="読み込み中">
         {[0, 1, 2, 3].map((n) => (
@@ -100,7 +105,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
         <div className={styles.tableWrap}>
           <DataTable>
             <colgroup>
-              <col className={styles.colSelect} />
+              <ListLeadCol />
               <col />
               <col />
               <col className={styles.colValue} />
@@ -110,23 +115,23 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
             </colgroup>
             <thead>
               <TableHeadRow>
-                <Th className={styles.selectCell} aria-label="選択">
-                  {canWrite ? (<SaveErrorField names={["allOnPageSelected","selected","all_on_page_selected"]}><Checkbox
-                      checked={allOnPageSelected}
-                      indeterminate={!allOnPageSelected && someOnPageSelected}
-                      onCheckedChange={() =>
-                        setSelected((prev) => {
-                          const next = new Set(prev)
-                          for (const item of current) {
-                            if (allOnPageSelected) next.delete(item.id)
-                            else next.add(item.id)
-                          }
-                          return next
-                        })
+                <ListLeadTh selection={{
+                  label: 'このページの共通情報をすべて選ぶ',
+                  resetKey: selectionResetKey,
+                  checked: allOnPageSelected,
+                  indeterminate: !allOnPageSelected && someOnPageSelected,
+                  disabled: leadPending,
+                  onCheckedChange: () => canWrite &&
+                    setSelected((prev) => {
+                      const next = new Set(prev)
+                      for (const item of current) {
+                        if (allOnPageSelected) next.delete(item.id)
+                        else next.add(item.id)
                       }
-                      aria-label="このページの共通情報をすべて選ぶ"
-                    /></SaveErrorField>) : <UnavailableSelection label="このページの共通情報をすべて選ぶ" />}
-                </Th>
+                      return next
+                    }),
+                  unavailableReason: canWrite || leadPending ? null : '閲覧のみのため選べません',
+                }} />
                 <Th className={styles.headCell}>共通情報</Th>
                 <Th className={styles.headCell} help="このコードを本文に入れると、送るときに共通情報の中身へ置き換わります。">差し込みコード</Th>
                 <Th className={styles.headCell}>中身</Th>
@@ -154,13 +159,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                     onContextMenuCapture={() => setContextId(item.id)}
 
                   >
-                    <Td className={styles.selectCell}>
-                      {canWrite ? (<SaveErrorField names={[`current.${saveFieldIndex}.id`,"id","item.id","itemId"]}><Checkbox
-                          checked={selected.has(item.id)}
-                          onCheckedChange={() => toggle(item.id)}
-                          aria-label={`${item.name}を選ぶ`}
-                        /></SaveErrorField>) : <UnavailableSelection label={`${item.name}を選ぶ`} />}
-                    </Td>
+                    <ListLeadCell selection={{ label: `${item.name}を選ぶ`, checked: selected.has(item.id), onCheckedChange: () => { if (canWrite) toggle(item.id) }, unavailableReason: canWrite || leadPending ? null : '閲覧のみのため選べません', disabled: leadPending }} />
                     <NameCell name={
                         <div className={styles.dotLine}>
                           <>
@@ -224,7 +223,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
       </ContextMenu>
 
       {/* まとめての帯（選ぶと表の下に出る）。 */}
-      {canWrite ? <BulkBar filtered={filterActive} count={selected.size} total={filtered.length} onSelectAll={() => setSelected(new Set(filtered.map(item => item.id)))} hint="対象を確認してから操作を選んでください" onClear={() => setSelected(new Set())}>
+      {canWrite ? <BulkBar runner={bulkRunner} filtered={filterActive} count={selected.size} total={filtered.length} onSelectAll={() => setSelected(new Set(filtered.map(item => item.id)))} hint="対象を確認してから操作を選んでください" onClear={() => setSelected(new Set())}>
         <Button type="button" variant="text" textTone="danger" onClick={() => prepareRemoveSelected()} busyLabel="処理中…">選択した共通情報を削除する</Button>
       </BulkBar> : null}
     </>

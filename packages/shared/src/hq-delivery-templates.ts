@@ -16,7 +16,7 @@ export type HqReminderDeliverySettings = Omit<import('./types.js').ReminderDraft
 export interface HqFriendAddDeliverySettings {
   name: string; friendKind: 'first_time' | 'returning'; priority: number;
   definition: {
-    routeIds: string[]; scenarioId: string | null; messageType: 'text' | 'template' | 'form' | 'scenario';
+    allRoutes?: boolean; routeIds: string[]; scenarioId: string | null; messageType: 'text' | 'template' | 'form' | 'scenario';
     messageText: string; timing: 'immediate' | 'scenario'; friendCondition: string;
     actions: Array<{ type: 'add_tag' | 'remove_tag' | 'start_scenario' | 'set_friend_field' | 'add_support_mark' | 'grant_mileage' | 'use_common_var'; label: string; targetId?: string; value?: string; amount?: number; op?: string }>;
     activeFrom: string | null; activeUntil: string | null; internalMemo?: string;

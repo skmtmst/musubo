@@ -353,9 +353,9 @@ export async function archiveHqTemplate(
     `UPDATE hq_templates
      SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revision = revision + 1,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-     WHERE tenant_id = ? AND id = ? AND revision = ? AND archived_at IS NULL`,
-  ).bind(input.tenantId, input.id, input.expectedRevision).run();
-  if ((result.meta.changes ?? 0) !== 1) return { kind: 'conflict_or_missing' };
+     WHERE tenant_id = ? AND id = ? AND revision = ? AND archived_at IS NULL RETURNING id`,
+  ).bind(input.tenantId, input.id, input.expectedRevision).all<{ id: string }>();
+  if (result.results.length !== 1) return { kind: 'conflict_or_missing' };
   return { kind: 'archived', template: (await getHqTemplate(db, input.tenantId, input.id))! };
 }
 
@@ -643,7 +643,7 @@ export async function beginHqTemplateStoreResult(
       AND p.template_id = r.template_id AND p.template_version_id = r.template_version_id
      WHERE r.id = ? AND r.tenant_id = ? AND r.template_id = ? AND r.template_version_id = ?
        AND r.status = 'running' AND p.target_account_id = ?
-       AND p.idempotency_fingerprint = ? AND p.snapshot_token = ? AND p.status = 'ready'`,
+       AND p.idempotency_fingerprint = ? AND p.snapshot_token = ? AND p.status = 'ready' RETURNING run_id`,
   ).bind(
     input.idempotencyFingerprint,
     input.preflightId,
@@ -654,7 +654,7 @@ export async function beginHqTemplateStoreResult(
     input.targetAccountId,
     input.idempotencyFingerprint,
     input.snapshotToken,
-  ).run();
+  ).all<{ run_id: string }>();
 
   const result = await db.prepare(
     `SELECT * FROM hq_template_distribution_results
@@ -672,7 +672,7 @@ export async function beginHqTemplateStoreResult(
     return { kind: 'conflict_or_missing' };
   }
 
-  return { kind: (inserted.meta.changes ?? 0) === 1 ? 'created' : 'reused', result };
+  return { kind: inserted.results.length === 1 ? 'created' : 'reused', result };
 }
 
 export async function transitionHqTemplateStoreResult(

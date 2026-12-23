@@ -44,7 +44,7 @@ describe('リッチメニュー画像の使う範囲', () => {
   it('枠は小さくしすぎず、画像より大きくもしない', () => {
     const source = { w: 3000, h: 2400 }
     const rect = initialCropRect(source, LARGE)
-    expect(resizeCropRect(rect, 'se', -5000, 0, source, LARGE).w).toBe(200)
+    expect(resizeCropRect(rect, 'se', -5000, 0, source, LARGE).w).toBe(800)
     expect(clampCropRect({ x: 0, y: 0, w: 9000, h: 1 }, source, LARGE).w).toBe(3000)
   })
 

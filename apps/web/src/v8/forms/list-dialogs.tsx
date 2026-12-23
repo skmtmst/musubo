@@ -106,7 +106,8 @@ export function renderFormDialogs({ active, activeIndex, canEditForms, closeDele
           folder={editingFolder ?? undefined}
           note="フォームを分けてしまう箱です。削除しても、中のフォームは未分類に残ります。"
           onClose={() => { setFolderDialogOpen(false); setEditingFolder(null) }}
-          onAdded={() => { setEditingFolder(null); void loadForms() }} />
+          onAdded={() => { setEditingFolder(null); void loadForms() }}
+          onReload={loadForms} />
       ) : null}
 
       <ConfirmDialog

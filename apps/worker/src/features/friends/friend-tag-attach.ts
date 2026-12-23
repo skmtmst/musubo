@@ -13,6 +13,7 @@ import {
   listUnfinishedFriendTagSideEffectRuns,
   markFriendTagSideEffectCompleted,
   markFriendTagSideEffectFailed,
+  friendTagSideEffectFailureReason,
   friendTagSideEffectOpenStatements,
   FRIEND_TAG_SIDE_EFFECT_STEPS,
   type FriendTagSideEffectStep,
@@ -133,6 +134,8 @@ async function notifyIfStuck(
   try {
     const run = await getFriendTagSideEffectRun(db, friendId, tagId, step);
     if (!run || !isFriendTagSideEffectStuck(run)) return;
+    // 台帳の last_error には前の版が残した例外の文があり得るので、お知らせへは写さない。
+    const reason = friendTagSideEffectFailureReason(step);
 
     const friend = await db
       .prepare(`SELECT line_account_id FROM friends WHERE id = ?`)
@@ -144,7 +147,7 @@ async function notifyIfStuck(
       title: 'タグ付与後の処理が止まっています',
       body:
         `${STEP_DEFINITIONS[step].label}が止まりました。自動では走り直しません。` +
-        `タグは付いたままなので、確認して進めてください。理由: ${run.last_error ?? '不明'}`,
+        `タグは付いたままなので、確認して進めてください。理由: ${reason}`,
       channel: 'dashboard',
       category: 'error',
       lineAccountId: friend?.line_account_id ?? null,
@@ -154,7 +157,7 @@ async function notifyIfStuck(
         stepKey: step,
         status: run.status,
         attemptCount: run.attempt_count,
-        lastError: run.last_error,
+        lastError: reason,
       }),
     });
   } catch (error) {
@@ -204,9 +207,12 @@ async function claimAndRunStep(
   try {
     await STEP_DEFINITIONS[step].run(db, friendId, tagId, assignedAt, push);
   } catch (error) {
-    logger.error("services_friend_tag_attach_failed");
+    logger.error("services_friend_tag_attach_failed", {
+      failedCount: 1,
+      failureKind: error instanceof TypeError ? 'type_error' : 'error',
+    });
     await recordLedger(step, () =>
-      markFriendTagSideEffectFailed(db, friendId, tagId, step, error, assignedAt),
+      markFriendTagSideEffectFailed(db, friendId, tagId, step, assignedAt),
     );
     await notifyIfStuck(db, friendId, tagId, step);
     return { outcome: 'failed', error };

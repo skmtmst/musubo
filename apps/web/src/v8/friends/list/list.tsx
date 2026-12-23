@@ -35,8 +35,8 @@ import SavedSearchDialog from '@/components/friends/saved-search-dialog';
 import { conditionsToEditorState,savedSearchParams,savedSearchSummary } from '@/components/friends/saved-search-utils';
 import SingleFriendActions,{ type FriendAction } from '@/components/friends/single-friend-actions';
 import BulkBar from '@/components/shared/bulk-bar';
+import { useBulkRunner } from '@/components/shared/bulk-runner';
 import Button from '@/components/shared/button';
-import Checkbox from '@/components/shared/checkbox';
 import Chip from '@/components/shared/chip';
 import Dialog from '@/components/shared/dialog';
 import DisplayItemsDialog from '@/components/shared/display-items-dialog';
@@ -59,6 +59,7 @@ import SearchField from '@/components/shared/search-field';
 import Select from '@/components/shared/select';
 import { DelayedSkeleton,Skeleton } from '@/components/shared/skeleton';
 import { DataTable,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table';
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead';
 import { TableBody } from '@/components/shared/table-body';
 import TagPill from '@/components/shared/tag-pill';
 import { notifyToast } from '@/components/shared/toast';
@@ -252,6 +253,14 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
   const { value: selectedIds, setValue: setSelectedIds } = useListSnapshot<Set<string>>(selectionScope, new Set())
   useEffect(() => { setBulkOpen(false); setSelectionFriends([]); setRowAction(null) }, [selectionScope])
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [setSelectedIds])
+  /* 一括操作の対象は選んだ友だちの ID。店・条件・権限（selectionScope）が変わったら送らない。 */
+  const bulkRunner = useBulkRunner<string>({
+    getId: id => id,
+    live: canRunBulk(staffRole) ? [...selectedIds] : [],
+    scope: selectionScope,
+    allowed: canRunBulk(staffRole),
+    loading: loadStatus === 'loading',
+  })
   const identity = useMemo(() => ({}), [selectionScope])
   // 権限の確定では一覧を取り直さず、選択と保存操作だけを無効にする。
   const readIdentity = useMemo(() => ({}), [listScope])
@@ -841,7 +850,11 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
 
   // 閲覧のみは選んでできる操作が無いので、選ぶチェックの列を出さない。
   const selectable = !readOnly
-  const colCount = (selectable ? 4 : 3) + displayColumns.length
+  /* 権限の確認中は鍵も「閲覧のみ」も出さず、押せないだけ（独立レビュー R12）。 */
+  const selectPending = staffRole === null
+  const selectReason = selectable || selectPending ? null : '閲覧のみのため選べません'
+  /* 左はし（四角）は閲覧のみでも灰色で出すので、列の数はいつも同じ。 */
+  const colCount = 4 + displayColumns.length
   const renderFriendRow = useCallback((friend: FriendListItem) => {
     const status = statusOf(friend.chatStatus)
     const latest = friend.latestIncomingMessage
@@ -849,11 +862,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
     const attention = String(friend.metadata?.__attention ?? '') === '1'
     return (
       <Tr key={friend.id} interactive href={`/friends/detail?id=${friend.id}`} onOpen={() => router.push(`/friends/detail?id=${friend.id}`)} selected={selectedIds.has(friend.id) || undefined} className={styles.row} data-friend-row data-row-id={friend.id}>
-        {selectable ? (
-          <Td columnKind="check">
-            <Checkbox checked={selectedIds.has(friend.id)} onCheckedChange={() => toggleSelect(friend.id)} aria-label={`${friend.displayName}を選ぶ`} />
-          </Td>
-        ) : null}
+        <ListLeadCell selection={{ label: `${friend.displayName}を選ぶ`, checked: selectedIds.has(friend.id), onCheckedChange: () => toggleSelect(friend.id), unavailableReason: selectReason, disabled: selectPending }} />
         <Td columnKind="star">
           {rowCanEdit ? (
             <IconButton
@@ -942,12 +951,12 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
         </Td>
       </Tr>
     )
-  }, [attentionMotion, selectable, router, selectedIds, toggleSelect, rowCanEdit, toggleAttention, narrow, displayColumns, allowedActions])
+  }, [attentionMotion, selectable, selectReason, selectPending, router, selectedIds, toggleSelect, rowCanEdit, toggleAttention, narrow, displayColumns, allowedActions])
   const table = (
     <RefreshCover refreshing={refreshing && loadStatus === 'ready'}><div className={styles.tableWrap} aria-busy={loadStatus === 'loading' || refreshing || undefined}>
       <DataTable cellPresentation="friends" data-design="V8FriendTable">
         <colgroup>
-          {selectable ? <col className={styles.colCheck} /> : null}
+          <ListLeadCol />
           <col className={styles.colStar} />
           {/* 1152（y2n1z）：顔の丸を外して名前の列を詰め、対応・シナリオの列を狭めてタグ名を全部入れる。 */}
           <col className={narrow ? styles.colNameNarrow : styles.colName} />
@@ -956,16 +965,15 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
         </colgroup>
         <thead>
           <TableHeadRow>
-            {selectable ? (
-              <Th columnKind="check">
-                <SaveErrorField names={["allSelected","selectedIds","all_selected","selected_ids"]}><Checkbox
-                  checked={allSelected}
-                  indeterminate={selectedCount > 0 && !allSelected}
-                  onCheckedChange={(checked) => setSelectedIds(checked ? new Set(friends.map((friend) => friend.id)) : new Set())}
-                  aria-label="表示中の友だちをすべて選ぶ"
-                /></SaveErrorField>
-              </Th>
-            ) : null}
+            <ListLeadTh selection={{
+              label: '表示中の友だちをすべて選ぶ',
+              resetKey: selectionScope,
+              checked: allSelected,
+              indeterminate: selectedCount > 0 && !allSelected,
+              onCheckedChange: (checked) => setSelectedIds(checked ? new Set(friends.map((friend) => friend.id)) : new Set()),
+              unavailableReason: selectReason,
+              disabled: selectPending,
+            }} />
             <Th colSpan={2} columnKind="name">
               <span className={styles.thFriendInner}><Star size={16} aria-label="注目" className={styles.thStar} />友だち</span>
             </Th>
@@ -1053,7 +1061,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
       overlays={(
         <>
           <span className={styles.bulkWrap} data-design="V8BulkBar">
-            <BulkBar filtered={emptyFiltered} total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
+            <BulkBar runner={bulkRunner} filtered={emptyFiltered} total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
               {selectedIds.size > 1 && canRunBulk(staffRole) ? (
                 <Button variant="secondary" data-qa-open="IAf7j" onClick={() => setBulkOpen(true)}>操作を選択する</Button>
               ) : null}
@@ -1069,6 +1077,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
             tags={allTags}
             accountId={selectedAccountId}
             supportMarksEnabled={marksEnabled}
+            runner={bulkRunner}
             onClose={() => setBulkOpen(false)}
             onDone={() => { clearSelection(); void loadFriends() }}
           />

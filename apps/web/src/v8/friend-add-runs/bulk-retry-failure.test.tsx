@@ -21,9 +21,12 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(''),
 }))
 
+const acct = vi.hoisted(() => ({ id: 'account-a' }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-a', accounts: [{ id: 'account-a', name: '本店' }], loading: false }),
+  useAccount: () => ({ selectedAccountId: acct.id, accounts: [{ id: 'account-a', name: '本店' }, { id: 'account-b', name: '二号店' }], loading: false }),
 }))
+const toasts = vi.hoisted(() => ({ notify: vi.fn() }))
+vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: toasts.notify }))
 
 vi.mock('@/components/shell/page-chrome', () => ({
   usePageTitle: () => {},
@@ -64,6 +67,7 @@ const failedRun = (id: string, name: string) => run({
 let items: RunItem[] = []
 let retried: string[] = []
 let failRetries = true
+let retryGate: Promise<void> | null = null
 const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
 
 let root: Root
@@ -71,6 +75,9 @@ let host: HTMLDivElement
 
 beforeEach(() => {
   roleState.role = 'owner'
+  acct.id = 'account-a'
+  retryGate = null
+  toasts.notify.mockClear()
   retried = []
   nav.replace.mockClear()
   items = [
@@ -99,6 +106,7 @@ beforeEach(() => {
     const retry = url.pathname.match(/^\/api\/friend-add-runs\/([^/]+)\/retry$/)
     if (retry && init?.method === 'POST') {
       retried.push(decodeURIComponent(retry[1]))
+      if (retryGate) await retryGate
       if (failRetries) return new Response(JSON.stringify({success:false,error:'synthetic ordinary failure'}),{status:500})
       return json({ success: true, data: { status: 'completed', retried: 1 } })
     }
@@ -153,3 +161,21 @@ describe('OPS-C02 synthetic retry failures',()=>{
  expect(host.textContent).toContain('失敗した処理を2 件もう一度実行しました。');
  });
 });
+
+describe('まとめての実行し直しの途中で店が変わったとき', () => {
+  it('残りは実行せず、終わった件数と残りを知らせる', async () => {
+    failRetries = false
+    let open!: () => void
+    retryGate = new Promise<void>((resolve) => { open = resolve })
+    await render()
+    await act(async () => { buttonByText('失敗した処理をもう一度')?.click() })
+    await act(async () => { dialogConfirmButton()?.click() })
+    expect(retried).toEqual(['run-f1'])
+    acct.id = 'account-b'
+    await act(async () => { root.render(<FriendAddRunsV8 />) })
+    await act(async () => { open() })
+    for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(retried).toEqual(['run-f1'])
+    expect(toasts.notify).toHaveBeenCalledWith('1件は終わりました。残り1件はしていません。一覧を読み直します。', { tone: 'info' })
+  })
+})

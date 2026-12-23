@@ -5,7 +5,7 @@ import { FriendAddLink } from './friend-add'
 
 const fixture = vi.hoisted(() => ({
   replace: vi.fn(), account: 'account-a', search: '', renderedRoutes: [] as string[],
-  routes: vi.fn(async () => ({ success: true, data: [{ id: 'route-a', name: '広告の経路', refCode: 'ad-a', isActive: true }] })),
+  routes: vi.fn(async () => ({ success: true, data: [{ id: 'route-a', name: '広告の経路', refCode: 'ad-a', urlSlug: 'ad-a-new', isActive: true }] })),
 }))
 vi.mock('@/lib/api', () => ({ api: { entryRoutes: { list: fixture.routes } } }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.account, selectedAccount: { channelId: fixture.account === 'account-a' ? 'channel-a' : 'channel-b' } }) }))
@@ -34,7 +34,7 @@ it('経路は確定してからURLへ反映し、基本URLへ戻すとQRも基�
   dialog = await screen.findByRole('dialog', { name: '発行中の追加URLを選ぶ' })
   fireEvent.click(within(dialog).getByRole('radio', { name: '広告の経路' }))
   fireEvent.click(within(dialog).getByRole('button', { name: '選択する' }))
-  expect(url.value).toMatch(/\/r\/ad-a$/)
+  expect(url.value).toMatch(/\/r\/ad-a-new$/)
   expect(selectedName()).toBe('広告の経路')
   open()
   dialog = await screen.findByRole('dialog', { name: '発行中の追加URLを選ぶ' })

@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { getLineAccountById, jstNow } from '@line-crm/db';
 
 import { getNenCampaign, nenCampaignFormIssue } from './nen-engagement.js';
@@ -531,11 +532,10 @@ export async function listNenDeliveries(
     : '';
   const statusBinds = statuses;
   const query = (input.q ?? '').trim();
-  const like = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
   const qSql = query
-    ? ` AND (f.display_name LIKE ? ESCAPE '\\' OR s.label LIKE ? ESCAPE '\\')`
+    ? ` AND (${containsText('f.display_name')} OR ${containsText('s.label')})`
     : '';
-  const qBinds = query ? [like, like] : [];
+  const qBinds = query ? [query, query] : [];
   const baseBinds = [input.lineAccountId, input.range.fromSql, input.range.toSql, ...statusBinds];
   const summaryRows = await db.prepare(
     `SELECT j.status, COUNT(*) AS total FROM nen_delivery_jobs j

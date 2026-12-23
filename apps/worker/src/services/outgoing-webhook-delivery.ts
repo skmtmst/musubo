@@ -833,7 +833,8 @@ export async function recordDeliveryOutcome(
     )
     .bind(webhookId, OUTGOING_WEBHOOK_AUTO_STOP_FAILURES)
     .run();
-  if (Number(stopped.meta?.changes ?? 0) !== 1) return;
+  // D1 の変更行数にはトリガーの分も混ざる。1行だけの更新なので、1以上なら止めた事になる。
+  if (Number(stopped.meta?.changes ?? 0) < 1) return;
   const webhook = await db
     .prepare(`SELECT name, line_account_id FROM outgoing_webhooks WHERE id = ?`)
     .bind(webhookId)

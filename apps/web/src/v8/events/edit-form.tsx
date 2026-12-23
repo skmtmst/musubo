@@ -13,6 +13,8 @@ import { api, ApiError, EventSlotsPartialError, eventsApi, type EventDetail, typ
 import ImageUploader from '@/components/shared/image-uploader';
 import OgEditor from '@/components/shared/og-editor';
 import { useAccount } from '@/contexts/account-context';
+import { useAccountStyle } from '@/hooks/use-account-style';
+import { eventExamplesForStyle } from '@/lib/style-examples';
 import { BULK_SLOT_LIMIT, generateBulkSlots, type BulkSlotInput } from '@/components/events/bulk-slot-generator';
 import { splitBand } from '@/components/events/jst';
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -85,6 +87,8 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { selectedAccount, accounts } = useAccount()
+  const { data: accountStyle } = useAccountStyle(selectedAccount?.id)
+  const eventExamples = eventExamplesForStyle(accountStyle?.style)
   const [tab, setTab] = useState<Tab>('overview')
   const [draft, setDraft] = useState<EventDetail>(DEFAULT_DRAFT)
   /* 保存済みの写し。draft との差が「書きかけ」。枠タブの操作は
@@ -130,6 +134,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   const { leaveTarget, confirmLeave, cancelLeave, guarded } = useUnsavedGuard({ dirty, busy: saving || duplicating || makeupEditState.busy })
 
   const [tags, setTags] = useState<Array<{ id: string; name: string }>>([])
+  const [tagsStatus, setTagsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
 
   async function duplicateSaved() {
     if (!eventId || !canDuplicate || saving || duplicating || loading) return
@@ -161,13 +166,23 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   // R23横展開: 候補はこのイベントのアカウントだけ。切替で取り直す。
   useEffect(() => {
     let cancelled = false
+    // 前のアカウントのタグを、次の一覧が届く前や読めなかった時に選べるまま残さない。
+    setTags([])
+    setTagsStatus('loading')
     void api.tags
       .list(accountId ? { accountId } : undefined)
       .then((res) => {
-        if (!cancelled && res.success) setTags(res.data.map((t) => ({ id: t.id, name: t.name })))
+        if (cancelled) return
+        if (res.success) {
+          setTags(res.data.map((t) => ({ id: t.id, name: t.name })))
+          setTagsStatus('ready')
+        } else {
+          setTagsStatus('error')
+        }
       })
       .catch(() => {
-        // タグが取れなくてもフォームは使える。公開対象が「友だち全員」だけになる。
+        // タグが取れなくてもフォームは使える。欄には読み込めなかったことを出す。
+        if (!cancelled) setTagsStatus('error')
       })
     return () => {
       cancelled = true
@@ -399,7 +414,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
       label: item.label, current: tab === item.key, disabled: item.key !== 'overview' && !eventId,
       onClick: () => { if (item.key === 'overview' || eventId) setTab(item.key) },
     }))} />
-    {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} targetAccountError={targetAccountError} onTargetAccountErrorClear={() => setTargetAccountError(null)} accounts={accounts} currentAccountId={accountId}
+    {tab === 'overview' ? <OverviewTab draft={draft} update={update} nameError={nameError} onNameErrorChange={setNameError} targetAccountError={targetAccountError} onTargetAccountErrorClear={() => setTargetAccountError(null)} accounts={accounts} currentAccountId={accountId} eventExamples={eventExamples}
       afterBasics={eventId ? <><MenuPaymentCard state={eventPayment} name="event" price={null} priceField unit="名" />
         <MakeupRuleSection onEditState={setMakeupEditState} accountId={accountId} event={draft} busy={saving || duplicating} onSaved={(rule, revision, previousRevision) => {
           const updateRule = (value: EventDetail) => ({ ...value, makeup_rule_json: JSON.stringify(rule), version: value.version === previousRevision ? revision : value.version })
@@ -409,7 +424,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
         }} />
       </> : null} /> : null}
     {tab === 'slots' ? <SlotsTab accountId={accountId} eventId={eventId} slots={slots} setSlots={setSlots} operationAccounts={eventOperationAccounts(savedDraft, accountId)} /> : null}
-    {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} reservationUrls={reservationUrls} /> : null}
+    {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} tagsStatus={tagsStatus} reservationUrls={reservationUrls} eventExamples={eventExamples} /> : null}
     {beforeSave}
     {tab !== 'slots' ? <StickyBar destructive={tab === 'overview' && eventId && canDelete ? <Button variant="text" textTone="danger" onClick={() => { setDeleteError(''); setDeleteOpen(true) }} disabled={saving}>削除する</Button> : undefined} status={tab === 'overview'
       /* 変更のときは左端に［削除する］が入り幅が足りないので、説明の文は出さない（ボタンの名前で分かる）。 */
@@ -439,6 +454,7 @@ function OverviewTab({
   accounts,
   currentAccountId,
   afterBasics,
+  eventExamples,
 }: {
   draft: EventDetail
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
@@ -450,6 +466,7 @@ function OverviewTab({
   currentAccountId: string
   /** 絵 XFRyO：「基本」のすぐ下に置く段（お支払い）。 */
   afterBasics?: React.ReactNode
+  eventExamples: ReturnType<typeof eventExamplesForStyle>
 }) {
   const descLen = (draft.description ?? '').length
   const targetType = draft.target_type ?? 'single'
@@ -473,7 +490,7 @@ function OverviewTab({
           }}
           onBlur={() => onNameErrorChange(checkEventName(draft.name))}
           maxLength={EVENT_NAME_MAX_LENGTH}
-          placeholder="例: 第1回 AAA 説明会"
+          placeholder={eventExamples.editNamePlaceholder}
         /></SaveErrorField>
       </Field>
         <Field label="開催場所">
@@ -989,23 +1006,27 @@ function PublishTab({
   draft,
   update,
   tags,
+  tagsStatus,
   reservationUrls,
+  eventExamples,
 }: {
   draft: EventDetail
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
   tags: Array<{ id: string; name: string }>
+  tagsStatus: 'loading' | 'ready' | 'error'
   reservationUrls: React.ReactNode
+  eventExamples: ReturnType<typeof eventExamplesForStyle>
 }) {
   // R23横展開(m18hと同じ形): 新しい候補にない公開対象タグは外して知らせる。
   const [tagPruned, setTagPruned] = useState(false)
   useEffect(() => {
-    if (tags.length === 0 || draft.visible_tag_id == null) return
+    if (tagsStatus !== 'ready' || tags.length === 0 || draft.visible_tag_id == null) return
     if (!tags.some((t) => t.id === draft.visible_tag_id)) {
       update('visible_tag_id', null)
       setTagPruned(true)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tags])
+  }, [tags, tagsStatus])
   return <>
     <FormSection id="ev-form-publish" title="公開設定">
       <ToggleField checked={draft.requires_approval === 1} onChange={(checked) => update('requires_approval', checked ? 1 : 0)}
@@ -1018,7 +1039,7 @@ function PublishTab({
         description={<>ON: 定員に達したあとも申込を受け、待ちとして記録する<br />OFF: 定員に達したら締め切る<br />待ちの人は予約の件数に入りません。空きが出たら待ちの先頭へ自動で案内が送られ、本人が期限内に承諾すると確定します。申込者の画面から手動で次の方へ案内することもできます。</>}>キャンセル待ちを受ける</ToggleField>
       {tagPruned ? <Notice tone="warn" message="選んでいたタグは、今のアカウントにないため外しました。選び直してください。" onClose={() => setTagPruned(false)} /> : null}
       <Field label="公開対象" htmlFor="ev-visible-tag" note="絞ると、タグを持たない人にはイベントが存在しないものとして扱われます。URL を直接開いても表示されません。">
-        <SaveErrorField names={["visible_tag_id"]}><EntitySelect kind="tag" aria-label="公開対象" id="ev-visible-tag" value={draft.visible_tag_id ?? ''} onChange={(value) => update('visible_tag_id', value === '' ? null : value)}
+        <SaveErrorField names={["visible_tag_id"]}><EntitySelect kind="tag" aria-label="公開対象" id="ev-visible-tag" candidatesStatus={tagsStatus} value={draft.visible_tag_id ?? ''} onChange={(value) => update('visible_tag_id', value === '' ? null : value)}
           options={[{ value: '', label: '友だち全員' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: `${tag.name} を持つ人だけ` }))]} /></SaveErrorField>
       </Field>
       <Field label="申込の締め切り" htmlFor="ev-entry-cutoff">
@@ -1036,12 +1057,12 @@ function PublishTab({
           options={[{ value: 'off', label: '送信しない' }, { value: '1', label: '1 時間前' }, { value: '2', label: '2 時間前' }, { value: '3', label: '3 時間前' }, { value: '6', label: '6 時間前' }, { value: '24', label: '24 時間前' }]} /></SaveErrorField>
       </Field>
     </FormSection>
-    <FormSection id="ev-form-messages" title="予約者向けカスタムメッセージ" description="予約者だけに届く LINE 通知の末尾に追加されます（Zoom URL など）。空欄ならデフォルト文言のみ。">
+    <FormSection id="ev-form-messages" title="予約者向けカスタムメッセージ" description={eventExamples.confirmExtraDescription}>
       <Field label="予約確定メッセージへの追記" count={{ value: (draft.confirmation_message_extra ?? '').length, max: 2000 }} note="確定通知（即時 / 後追い承認）の末尾に追加">
-        <SaveErrorField names={["confirmation_message_extra"]}><TextArea value={draft.confirmation_message_extra ?? ''} onChange={(event) => update('confirmation_message_extra', event.target.value || null)} rows={3} maxLength={2000} placeholder="例: 当日の Zoom URL: https://us02web.zoom.us/j/…" /></SaveErrorField>
+        <SaveErrorField names={["confirmation_message_extra"]}><TextArea value={draft.confirmation_message_extra ?? ''} onChange={(event) => update('confirmation_message_extra', event.target.value || null)} rows={3} maxLength={2000} placeholder={eventExamples.confirmExtraPlaceholder} /></SaveErrorField>
       </Field>
       <Field label="リマインドメッセージへの追記" count={{ value: (draft.reminder_message_extra ?? '').length, max: 2000 }} note="前日 / N 時間前のリマインド末尾に追加">
-        <SaveErrorField names={["reminder_message_extra"]}><TextArea value={draft.reminder_message_extra ?? ''} onChange={(event) => update('reminder_message_extra', event.target.value || null)} rows={3} maxLength={2000} placeholder="例: 開始 10 分前に同じ URL からご入室ください" /></SaveErrorField>
+        <SaveErrorField names={["reminder_message_extra"]}><TextArea value={draft.reminder_message_extra ?? ''} onChange={(event) => update('reminder_message_extra', event.target.value || null)} rows={3} maxLength={2000} placeholder={eventExamples.reminderExtraPlaceholder} /></SaveErrorField>
       </Field>
     </FormSection>
     <FormSection id="ev-form-publication" title="公開状態">

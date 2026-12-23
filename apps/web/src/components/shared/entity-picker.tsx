@@ -374,8 +374,10 @@ export function EntityPickerSummary({ label, noun, icon: Icon, name, color, meta
   const empty = !name
   const actionLabel = readOnly ? '見る' : empty ? '選択する' : '変更する'
   const isInvalid = invalid || Boolean(field?.invalid)
+  /* 「外す」がある欄は、開く範囲を「外す」の手前で止め、右端の印からも開けるようにする。 */
+  const clearShown = Boolean(onClear) && !empty && !readOnly
   return <div className={`${styles.field} ${choiceStyles.frame}`} data-choice-field data-choice-surface="select" data-choice-active={prefixedValue?.filterState === 'active' || undefined} data-choice-invalid={isInvalid || undefined} data-choice-disabled={disabled || Boolean(lockedReason && !readOnly) || undefined} data-entity-picker-field data-value-prefix={valuePrefix ? '' : undefined} data-filter-active={prefixedValue?.filterState === 'active' || undefined} data-empty={empty || undefined} data-invalid={isInvalid || undefined} data-disabled={disabled || Boolean(lockedReason && !readOnly) || undefined} data-multiple={selection ? '' : undefined}>
-    {readOnly && empty ? null : <button type="button" data-choice-trigger className={styles.fieldTrigger} ref={lockedReason ? setButtonRef : buttonRef} id={id ?? field?.controlId}
+    {readOnly && empty ? null : <button type="button" data-choice-trigger className={styles.fieldTrigger} data-before-clear={clearShown || undefined} ref={lockedReason ? setButtonRef : buttonRef} id={id ?? field?.controlId}
       disabled={disabled} title={disabled && !lockedReason ? disabledReason : undefined} aria-label={ariaLabel ?? `${label}：${actionLabel}`} aria-haspopup="dialog"
       aria-invalid={isInvalid || undefined} aria-describedby={joinDescribedBy(describedBy, ariaDescribedBy, field?.describedBy)} onClick={onOpen} {...lock.handlers} />}
     {Icon ? <Icon className={styles.fieldIcon} size={16} aria-hidden="true" /> : null}
@@ -386,8 +388,9 @@ export function EntityPickerSummary({ label, noun, icon: Icon, name, color, meta
         {meta ? <small className={styles.fieldMeta} title={meta}>{meta}</small> : null}
       </>}
     </span>}
-    {onClear && !empty && !readOnly ? <button type="button" className={styles.fieldClear} disabled={disabled} title={disabled && !lockedReason ? disabledReason : undefined} aria-label={`${label}を外す`} onClick={onClear} ref={clearLock.ref} {...clearLock.handlers}>外す</button> : null}
-    {readOnly && empty ? null : <ChevronDown data-choice-chevron aria-hidden="true" size={16} />}
+    {clearShown ? <button type="button" className={styles.fieldClear} disabled={disabled} title={disabled && !lockedReason ? disabledReason : undefined} aria-label={`${label}を外す`} onClick={onClear} ref={clearLock.ref} {...clearLock.handlers}>外す</button> : null}
+    {readOnly && empty ? null : <ChevronDown data-choice-chevron aria-hidden="true" size={16}
+      {...(clearShown && !disabled && !lockedReason ? { className: styles.fieldChevronOpen, onClick: onOpen } : {})} />}
     {lock.node}{clearLock.node}
   </div>
 }

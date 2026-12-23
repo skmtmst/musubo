@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 export type { EcDispatchSubscriber } from './dispatch-types.js';
 import type { EcDispatchSubscriber } from './dispatch-types.js';
 import { logger } from '@line-crm/shared/server';
@@ -389,14 +390,17 @@ async function processClaimedEcEvent(db:D1Database,input:Parameters<typeof proce
     //  共通台帳の冪等キーはLINEへ渡す固定retry keyと同じ値。
     // イベント再送や再試行で新しい送達行を作らず同じ行を確定する。
     const retryKey = await ecNotificationRetryKey(lineAccountId, event.event_id);
-    if (await getEcDispatchStatus(db, row.id, 'notification') !== 'sent') {
+    const priorNotification=await db.prepare("SELECT status,last_error FROM ec_v6_dispatches WHERE event_id=? AND subscriber='notification'").bind(row.id).first<{status:string;last_error:string|null}>();
+    if (priorNotification?.status === 'failed' && priorNotification.last_error === 'coupon_not_deliverable') {
+      // 拒否済みの配信は、別のイベント工程を回復しても送り直さない。
+    } else if (priorNotification?.status !== 'sent') {
       const notificationKey = ecDispatchIdempotencyKey(lineAccountId, event.event_id, 'notification');
       await markEcDispatch(db, {
         eventId: row.id, subscriber: 'notification', status: 'pending',
         idempotencyKey: notificationKey, now,
       });
       let providerRequestId: string | null = null;
-      let attemptedSend=false;
+      let attemptedSend=false,couponBlocked=false;
       try {
         // LINE の送信開始・送達不明・再試行予算を共通で守り、既存のチェックポイントとキーを保持する。
         const pushed = await workflowLineClient(lineClient,execution,{
@@ -426,8 +430,10 @@ async function processClaimedEcEvent(db:D1Database,input:Parameters<typeof proce
           attemptedSend,
           finish: { kind: 'failed', errorCode: classified.code, errorMessage: classified.message },
         });
-        throw pushError;
+        if (!(pushError instanceof CouponDeliveryBlockedError)) throw pushError;
+        couponBlocked=true;
       }
+      if (!couponBlocked) {
       // 共通台帳を先に確定してから購読台帳を sent にする。台帳の
       // 書込が落ちた場合はイベントごと失敗へ回り、再処理で同じ冪等キーの
       // 行を復旧する(既に受理済みなら送達状態は戻らない)。
@@ -450,6 +456,7 @@ async function processClaimedEcEvent(db:D1Database,input:Parameters<typeof proce
         source: 'ec_transactional',
         lineAccountId: account.id,
       });
+      }
     } else {
       // 送信済みだが共通台帳への書込だけ落ちていた分をここで復旧する。
       // 冪等キーが同じため、既に行があれば状態は変わらない。

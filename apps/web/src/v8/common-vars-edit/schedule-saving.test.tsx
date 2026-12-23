@@ -18,6 +18,8 @@ vi.mock('@/lib/api', async importOriginal => {
     },
   } }
 })
+const toasts = vi.hoisted(() => ({ notify: vi.fn() }))
+vi.mock('@/components/shared/toast', async original => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: toasts.notify }))
 import Editor from './edit'
 afterEach(() => { cleanup(); scheduleState.rows = []; scheduleState.account = 'a'; scheduleState.remove.mockReset() })
 
@@ -155,4 +157,39 @@ it('予約登録APIが422で秘密値を拒否したときも専用の理由を�
   const { scheduleErrorText } = await import('./impact')
   const err = new ApiError(422, '鍵やトークンのような秘密の値は共通情報に保存できません', 'secret_value_not_allowed')
   expect(scheduleErrorText(err)).toBe('鍵やトークンのような秘密の値は共通情報に保存できません')
+})
+
+it('予定をすべて削除するを続けて2回押しても、それぞれの予定は1回だけ消す', async () => {
+  scheduleState.rows = [
+    { id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null },
+    { id: 's2', effectiveFrom: '2026-11-11T09:00:00+09:00', value: '12時', appliedAt: null },
+  ]
+  let release: (value: unknown) => void = () => {}
+  scheduleState.remove.mockImplementationOnce(() => new Promise(resolve => { release = resolve })).mockResolvedValue({ success: true })
+  render(<Editor />)
+  fireEvent.click(await screen.findByRole('button', { name: '予定をすべて削除する' }))
+  const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: '削除する', exact: true })
+  await act(async () => { confirm.click(); confirm.click() })
+  await act(async () => { release({ success: true }) })
+  await act(async () => {})
+  expect(scheduleState.remove.mock.calls).toEqual([['var-1', 's1', 'a'], ['var-1', 's2', 'a']])
+})
+
+it('予定をすべて削除する途中で店を切り替えたら、残りは消さず、終わった件数と残りを知らせる', async () => {
+  scheduleState.rows = [
+    { id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null },
+    { id: 's2', effectiveFrom: '2026-11-11T09:00:00+09:00', value: '12時', appliedAt: null },
+  ]
+  toasts.notify.mockClear()
+  let release: (value: unknown) => void = () => {}
+  scheduleState.remove.mockImplementationOnce(() => new Promise(resolve => { release = resolve })).mockResolvedValue({ success: true })
+  const view = render(<Editor />)
+  fireEvent.click(await screen.findByRole('button', { name: '予定をすべて削除する' }))
+  const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: '削除する', exact: true })
+  await act(async () => { confirm.click() })
+  scheduleState.account = 'b'; view.rerender(<Editor />)
+  await act(async () => { release({ success: true }) })
+  await act(async () => {})
+  expect(scheduleState.remove.mock.calls).toEqual([['var-1', 's1', 'a']])
+  expect(toasts.notify).toHaveBeenCalledWith('1件は終わりました。残り1件はしていません。一覧を読み直します。', { tone: 'info' })
 })

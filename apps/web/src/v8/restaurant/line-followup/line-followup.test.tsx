@@ -327,7 +327,7 @@ it('予約の日時の差し込みは日本語で見せ、保存するキーを�
  await ready();await edit();
  const field=screen.getByRole('textbox',{name:'本文'});
  expect(field.textContent).toContain('予約の日時');expect(field.textContent).not.toContain('reservation_datetime');
- fireEvent.click(screen.getByRole('button',{name:'項目を選ぶ',exact:true}));fireEvent.click(await screen.findByRole('button',{name:'予約の人数を差し込む'}));await accept();await save();
+ fireEvent.click(screen.getByRole('button',{name:'差し込む',exact:true}));fireEvent.click(await screen.findByRole('button',{name:'予約の人数を差し込む'}));await accept();await save();
  expect(f.saveRow.mock.calls[0][3].messageBubbles[0].content.text).toContain('{{var.reservation_datetime}}');
  expect(f.saveRow.mock.calls[0][3].messageBubbles[0].content.text).toContain('{{reservation.guest_count}}');
 });

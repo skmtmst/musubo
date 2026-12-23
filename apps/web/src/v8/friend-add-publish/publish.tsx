@@ -21,7 +21,7 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { api, ApiError, type FriendAddRule } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { useStaffRole, loadStaffIdentity } from '@/lib/staff-role'
-import { resendSuppressionText } from '@/v8/friend-add/public/text/index'
+import { resendSuppressionText, routeTargetText } from '@/v8/friend-add/public/text/index'
 import { actionSummaryText, blockedReason, canPublish, firstSendText, idempotencyKeyFor, PUBLISH_STEPS, editStepHref } from './flow'
 import FriendAddDoneV8 from './done'
 import styles from './publish.module.css'
@@ -321,7 +321,7 @@ function FriendAddPublish() {
   const rows: Array<{ label: string; value: string; href: string }> = [
     { label: '名前・フォルダ', value: `${rule.name || emptyValue('unconfigured')}${rule.folderName ? `・${rule.folderName}` : ''}`, href: editHref('basic') },
     { label: 'だれに', value: rule.friendKind === 'returning' ? '以前からの友だち・ブロック解除した人' : 'はじめて友だち追加した人', href: editHref('basic') },
-    { label: '友だち追加URL', value: routeNames.length > 0 ? routeNames.join('・') : '未選択', href: editHref('routes') },
+    { label: '友だち追加URL', value: rule.isFallback ? routeNames.join('・') : routeTargetText(def, routeNames), href: editHref('routes') },
     { label: '最初に送るもの', value: firstSendText(rule), href: editHref('message') },
     { label: 'あわせて行うこと', value: actionSummaryText(rule), href: editHref('actions') },
     { label: '順番', value: `${rule.priority}番目（「経路が分からなかった人」の前）`, href: '/friend-add-settings' },
@@ -330,7 +330,7 @@ function FriendAddPublish() {
     {
       ok: overlapNotes.length === 0,
       title: '友だち追加URLの重なりがない',
-      desc: overlapNotes.length === 0 ? `選んだ${def.routeIds.length}つは、ほかの設定で使われていません` : overlapNotes[0],
+      desc: overlapNotes.length === 0 ? (def.allRoutes === true ? 'ほかに動いている設定とは重なっていません' : `選んだ${def.routeIds.length}つは、ほかの設定で使われていません`) : overlapNotes[0],
       href: editHref('routes'),
       action: '見直す',
     },

@@ -137,3 +137,63 @@ describe('R39 選択中アカウントでの友だち追加URL作成', () => {
     expect(listedBody.data.map((item) => item.refCode)).not.toContain('r39-foreign');
   });
 });
+
+it('URL末尾を他の項目と一括で保存し、前の末尾と元のrefを保持する', async () => {
+  const fixture = createTestD1({ foreignKeys: true });
+  try {
+    seed(fixture);
+    const client = app(fixture, owner(DEFAULT_TENANT_ID));
+    const read = async () => (await (await client.request('/api/entry-routes/route-1')).json() as { data: { refCode: string; urlSlug: string; name: string; updatedAt: string } }).data;
+    const save = (body: unknown, id = 'route-1') => client.request(`/api/entry-routes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const before = await read();
+    expect(before.urlSlug).toBe('ref-route-1');
+    expect((await save({ urlSlug: 'former', name: 'first', expectedUpdatedAt: before.updatedAt })).status).toBe(200);
+    const first = await read();
+    expect(first).toMatchObject({ refCode: 'ref-route-1', urlSlug: 'former', name: 'first' });
+    expect((await save({ urlSlug: 'current', name: 'second', expectedUpdatedAt: first.updatedAt })).status).toBe(200);
+    const second = await read();
+    expect(second).toMatchObject({ refCode: 'ref-route-1', urlSlug: 'current', name: 'second' });
+    expect((await save({ urlSlug: 'stale', name: 'stale', expectedUpdatedAt: first.updatedAt })).status).toBe(409);
+    const conflict = await save({ urlSlug: 'former', name: 'bad', genre: 'uncommitted' }, 'route-2');
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ code: 'slug_taken' });
+    expect(fixture.raw.prepare("SELECT name FROM entry_routes WHERE id='route-2'").get()).toEqual({ name: 'route-2' });
+    expect(fixture.raw.prepare("SELECT id FROM entry_route_genres WHERE name='uncommitted'").get()).toBeUndefined();
+    expect((await client.request('/api/entry-routes/slug-availability?slug=former&routeId=route-1')).status).toBe(200);
+    expect(await (await client.request('/api/entry-routes/slug-availability?slug=former&routeId=route-2')).json()).toMatchObject({ data: { available: false, reason: 'taken' } });
+    expect(await (await client.request('/api/entry-routes/slug-availability?slug=abc%20def&routeId=route-1')).json()).toMatchObject({ data: { available: false, reason: 'format' } });
+    expect((await app(fixture, owner(TENANT_B)).request('/api/entry-routes/slug-availability?slug=former&routeId=route-1')).status).toBe(404);
+    expect(await (await client.request('/api/entry-routes/slug-availability?slug=main&routeId=route-1')).json()).toMatchObject({ data: { available: false, reason: 'taken' } });
+    expect((await save({ urlSlug: 'former' })).status).toBe(200);
+    expect((await save({ urlSlug: 'ref-route-1' })).status).toBe(200);
+    expect((await read()).urlSlug).toBe('ref-route-1');
+    expect(fixture.raw.prepare('SELECT slug,is_current FROM entry_route_slugs WHERE entry_route_id=? ORDER BY slug').all('route-1')).toEqual([
+      { slug: 'current', is_current: 0 }, { slug: 'former', is_current: 0 }, { slug: 'ref-route-1', is_current: 1 },
+    ]);
+    const created = await client.request('/api/entry-routes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refCode: 'current', name: 'taken', lineAccountId: 'acc-1' }) });
+    expect(created.status).toBe(409);
+    expect(await created.json()).toMatchObject({ code: 'slug_taken' });
+  } finally { fixture.raw.close(); }
+});
+
+
+it('末尾確認は担当店だけに許可し、他の統括の未割当経路も拒む', async () => {
+  const fixture = createTestD1({ foreignKeys: true });
+  try {
+    seed(fixture);
+    fixture.raw.prepare(`INSERT INTO staff_members(id,name,role,api_key,tenant_id,account_scope)
+      VALUES('staff-a','担当者','staff','fixture-key',?,'accounts')`).run(DEFAULT_TENANT_ID);
+    fixture.raw.exec("INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('staff-a','acc-1','now')");
+    fixture.raw.prepare("INSERT INTO entry_routes(id,ref_code,name,tenant_id) VALUES('foreign-free','foreign-ref','別統括',?)").run(TENANT_B);
+    const client = app(fixture, { id: 'staff-a', name: '担当者', role: 'staff', readOnly: false, tenantId: DEFAULT_TENANT_ID, permissionKeys: ['/inflow-links'] });
+    const check = (routeId: string) => client.request(`/api/entry-routes/slug-availability?slug=available&routeId=${routeId}`);
+    const allowed = await check('route-1');
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toMatchObject({ data: { available: true } });
+    for (const id of ['route-2', 'foreign-free']) {
+      const denied = await check(id);
+      expect(denied.status).toBe(404);
+      expect(await denied.json()).toEqual({ success: false, error: 'Not found' });
+    }
+  } finally { fixture.raw.close(); }
+});

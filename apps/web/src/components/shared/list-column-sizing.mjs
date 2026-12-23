@@ -168,6 +168,13 @@ export function fitListColumns(frame, deferCommit = false, onReset = null) {
     // 割合を指定した列は、残りを割合で分け合う列。中身で測らない。
     if (index === nameIndex || weights[index] > 0 || !bodyWidths[index]) return null
     const cells = rows.map(row => row.children[index]).filter(Boolean).filter(c => c.getBoundingClientRect().width)
+    // 一覧の左はし（list-lead）は、四角・順の決まった幅だけを取る。当たり判定や吹き出しの幅で広げない。
+    const lead = cells.find(c => c.hasAttribute('data-list-lead'))
+    if (lead) {
+      const inner = lead.firstElementChild
+      const style = getComputedStyle(lead)
+      return Math.ceil((inner ? inner.getBoundingClientRect().width : 0) + number(style.paddingLeft) + number(style.paddingRight))
+    }
     if (controlsOnly && !cells.some(c => c.querySelector('button, input, [role="button"], [data-design-node="xRvDB"]'))) return null
     const required = Math.max(0, ...cells.map(intrinsic))
     if (controlsOnly) return Math.ceil(Math.max(ceilings[index], required))

@@ -27,6 +27,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Notice, { type NoticeTone } from '@/components/shared/notice'
 import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import EntitySelect from '@/components/shared/entity-select'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { canManageRole, useStaffIdentityLoad, useStaffRole } from '@/lib/staff-role'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { restaurantTestApi, type RestaurantStore } from '@/lib/restaurant-test-api'
@@ -196,7 +197,6 @@ function DeliveryInner() {
   const [selectedItems, setSelectedItems] = useState<string[]>([])
   const [itemsPage, setItemsPage] = useState(1)
   const [itemsPerPage, setItemsPerPage] = useState(DEFAULT_PAGE_SIZE)
-  const [soldOutBusy, setSoldOutBusy] = useState(false)
   const [busyItemId, setBusyItemId] = useState<string | null>(null)
 
   /* ── 受付の一括停止（XCVGd） ─────────────────────────────── */
@@ -656,30 +656,33 @@ function DeliveryInner() {
   }, [intakeScope, loadOrders, claimIntake, releaseIntake])
 
   /* ── 品切れの送信 ───────────────────────────────────────── */
-  const submitSoldOut = useCallback(async (soldOut: boolean) => {
+  const submitSoldOut = async (soldOut: boolean) => {
     if (currentIntake.current.scope !== intakeScope || !currentIntake.current.canManage) return
-    if (!canManage || !selectedAccountId || selectedItems.length === 0 || selectedItems.some((id) => !items?.some((item) => item.id === id && !item.services.some(({ service }) => service === 'ubereats')))) return
-    const selectedRows = selectedItems.map((id) => items?.find((item) => item.id === id))
-    if (itemsStore?.accountId !== selectedAccountId || selectedRows.some((item) => !item || !Number.isSafeInteger(item.version) || typeof item.target !== 'string')) { setNotice({ tone: 'danger', text: '送り先を確認できません。接続設定と商品を確認してください。' }); return }
-    const confirmation = { expectedStoreId: itemsStore.storeId, expectedItems: selectedRows.map((item) => ({ id: item!.id, version: item!.version!, target: item!.target! })) }
-    setSoldOutBusy(true)
+    if (!canManage || !selectedAccountId || soldOutRunner.blocked) return
+    const accountId = selectedAccountId
+    const ids = soldOutRunner.targets().map((item) => item.id)
+    if (ids.length === 0) return
+    let result: { updated: string[]; failed: unknown[] } | null = null
     setNotice(null)
-    try {
-      const result = await restaurantDeliveryApi.bulkSoldOut(selectedAccountId, selectedItems, soldOut, confirmation)
-      if (currentIntake.current.scope !== intakeScope) return
-      setSelectedItems([])
-      await loadItems()
-      const done = result.updated.length
-      const word = soldOut ? '品切れにしました' : '販売を再開しました'
-      setNotice(result.failed.length === 0
-        ? { tone: 'success', text: `${done}品を${word}。` }
-        : { tone: 'warn', text: `${done}品を${word}。${result.failed.length}品は変更できませんでした。もう一度お試しください。` })
-    } catch (err) {
-      if (currentIntake.current.scope === intakeScope) setNotice({ tone: 'danger', text: errorMessage(err, '品切れの設定を変更できませんでした。') })
-    } finally {
-      setSoldOutBusy(false)
-    }
-  }, [canManage, items, itemsStore, selectedAccountId, selectedItems, loadItems, intakeScope])
+    const out = await soldOutRunner.batch(ids, async (rows) => {
+      if (!itemsStore || itemsStore.accountId !== accountId || rows.some((item) => !Number.isSafeInteger(item.version) || typeof item.target !== 'string')) throw new SoldOutTargetUnknown()
+      const confirmation = { expectedStoreId: itemsStore.storeId, expectedItems: rows.map((item) => ({ id: item.id, version: item.version!, target: item.target! })) }
+      result = await restaurantDeliveryApi.bulkSoldOut(accountId, rows.map((item) => item.id), soldOut, confirmation)
+    })
+    if (!out || out.interrupted) return
+    const cause = out.failed[0]?.cause
+    if (cause instanceof SoldOutTargetUnknown) { setNotice({ tone: 'danger', text: '送り先を確認できません。接続設定と商品を確認してください。' }); return }
+    if (cause !== undefined) { setNotice({ tone: 'danger', text: errorMessage(cause, '品切れの設定を変更できませんでした。') }); return }
+    const sent = result as { updated: string[]; failed: unknown[] } | null
+    if (!sent) { setNotice({ tone: 'warn', text: '選んだ商品が一覧にありません。一覧を確かめてから、もう一度押してください。' }); return }
+    setSelectedItems([])
+    await loadItems()
+    const done = sent.updated.length
+    const word = soldOut ? '品切れにしました' : '販売を再開しました'
+    setNotice(sent.failed.length === 0
+      ? { tone: 'success', text: `${done}品を${word}。` }
+      : { tone: 'warn', text: `${done}品を${word}。${sent.failed.length}品は変更できませんでした。もう一度お試しください。` })
+  }
 
   const toggleOneSoldOut = useCallback(async (id: string, soldOut: boolean) => {
     if (currentIntake.current.scope !== intakeScope || !currentIntake.current.canManage) return
@@ -744,6 +747,26 @@ function DeliveryInner() {
   }, [items, query, soldOutOnly])
 
   const soldOutCount = items ? items.filter((item) => item.soldOut).length : undefined
+
+  /*
+   * 品切れのまとめて操作は、今のページに見えていて選んだ商品（Uberを含む商品を除く）だけを送る。
+   * 帯の件数と同じ相手。絞り込みやページで隠れた選択は送らない。
+   */
+  const itemsPageCount = Math.max(1, Math.ceil(filteredItems.length / itemsPerPage))
+  const itemsCurrentPage = Math.min(itemsPageCount, Math.max(1, itemsPage))
+  const soldOutTargets = useMemo(() => {
+    const picked = new Set(selectedItems)
+    return filteredItems
+      .slice((itemsCurrentPage - 1) * itemsPerPage, itemsCurrentPage * itemsPerPage)
+      .filter((item) => picked.has(item.id) && !item.services.some(({ service }) => service === 'ubereats'))
+  }, [filteredItems, selectedItems, itemsCurrentPage, itemsPerPage])
+  const soldOutRunner = useBulkRunner<DeliveryMenuItem>({
+    getId: (item) => item.id,
+    live: canManage && itemsStore?.accountId === selectedAccountId ? soldOutTargets : [],
+    scope: `${selectedAccountId ?? ''}|${canManage}|${itemsStore?.storeId ?? ''}|${query}|${soldOutOnly}|${itemsCurrentPage}|${itemsPerPage}`,
+    allowed: canManage,
+    loading: itemsLoading,
+  })
 
   /* ── 板の頭の右 ───────────────────────────────────────── */
   const currentStoreId = useMemo(() => (
@@ -898,7 +921,8 @@ function DeliveryInner() {
       soldOutCount={soldOutCount}
       onQueryChange={(value) => { setQuery(value); setItemsPage(1) }}
       onSoldOutOnlyChange={(value) => { setSoldOutOnly(value); setItemsPage(1) }}
-      busy={soldOutBusy}
+      busy={soldOutRunner.busy}
+      runner={soldOutRunner}
       busyItemId={busyItemId}
       canManage={canManage}
       onToggle={(id, checked) => setSelectedItems((prev) => (
@@ -1009,6 +1033,9 @@ function DeliveryInner() {
     </RestaurantPage>
   )
 }
+
+/** 送る直前に、店や商品の版・送り先が確かめられなかった。 */
+class SoldOutTargetUnknown extends Error {}
 
 export default function DeliveryPage() {
   return (

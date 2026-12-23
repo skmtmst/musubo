@@ -5,6 +5,7 @@
  */
 import type { EntryRoute, Scenario, Tag } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'
+import { routeSlug } from './route-form'
 
 
 export interface RefRouteStats {
@@ -63,6 +64,8 @@ export type RouteRow = {
   /** entry_routes に登録があれば id。tracked_link / orphan は null。 */
   entryRouteId: string | null
   refCode: string
+  /** いま配るURLの末尾。集計と結び付けは refCode のまま。 */
+  urlSlug: string
   genre: string | null
   name: string
   poolId: string | null
@@ -97,6 +100,7 @@ export function buildRows(
       source: 'entry_route',
       entryRouteId: r.id,
       refCode: r.refCode,
+      urlSlug: routeSlug(r),
       genre: r.genre,
       name: r.name,
       poolId: r.poolId,
@@ -117,6 +121,7 @@ export function buildRows(
       source: 'tracked_link',
       entryRouteId: null,
       refCode: tl.id,
+      urlSlug: tl.id,
       genre: null,
       name: tl.name,
       poolId: null,
@@ -134,6 +139,7 @@ export function buildRows(
       source: 'orphan',
       entryRouteId: null,
       refCode: s.refCode,
+      urlSlug: s.refCode,
       genre: null,
       name: s.name ?? '（未登録）',
       poolId: null,

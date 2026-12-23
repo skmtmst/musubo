@@ -69,14 +69,18 @@ export async function ensureEntryRouteGenre(
   db: D1Database,
   name: string,
 ): Promise<void> {
+  const statement = prepareEntryRouteGenre(db, name);
+  if (statement) await statement.run();
+}
+
+export function prepareEntryRouteGenre(db: D1Database, name: string): D1PreparedStatement | null {
   const normalized = name.trim();
-  if (!normalized) return;
+  if (!normalized) return null;
   const now = jstNow();
-  await db
+  return db
     .prepare(
       `INSERT OR IGNORE INTO entry_route_genres (id, name, created_at, updated_at)
        VALUES (?, ?, ?, ?)`,
     )
-    .bind(crypto.randomUUID(), normalized, now, now)
-    .run();
+    .bind(crypto.randomUUID(), normalized, now, now);
 }

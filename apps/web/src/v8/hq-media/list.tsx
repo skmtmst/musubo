@@ -42,6 +42,8 @@ import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { MEDIA_KINDS, MediaCardV8, MediaPreviewOverlay, formatMediaSize } from '@/v8/contents/public/media-card/index'
 import { AccountDistributionWindow } from '@/v8/hq-banners/public/distribution/index'
 import { useDistributionFolders } from '@/v8/hq-templates/public/distribution-accounts/index'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON } from '@/components/shared/bulk-scope'
 
 type View = 'grid' | 'list'
 const ALL = 'all'
@@ -151,6 +153,18 @@ export default function HqMediaListV8() {
     setSelectedItems((prev) => { const next = new Map(prev); if (next.has(item.id)) next.delete(item.id); else next.set(item.id, item); return next })
   }
   const clearSelection = () => { setSelected(new Set()); setSelectedItems(new Map()) }
+  /* 条件・ページが変わったら選択を外す（見えていない物へ配る・消すことをしない）。 */
+  const selectionResetKey = JSON.stringify([activeFolder, kind, query, archivedOnly, page, pageSize])
+  useEffect(() => {
+    setSelected(value => value.size === 0 ? value : new Set())
+    setSelectedItems(value => value.size === 0 ? value : new Map())
+    setDeleteTargets(null)
+    setDistributionOpen(false)
+  }, [selectionResetKey])
+  /* まとめての削除と配る書き込みは共通の実行の仕組みを通す。候補は今のページで選んでいる物。 */
+  const selectedOnPage = current.filter((item) => selected.has(item.id))
+  const deleteRunner = useBulkRunner<HqMediaItem>({ getId: item => item.id, live: canManage ? selectedOnPage : [], scope: selectionResetKey, allowed: canManage, loading: items === null })
+  const distributionRunner = useBulkRunner<HqMediaItem>({ getId: item => item.id, live: canManage ? selectedOnPage.filter(item => !item.archivedAt) : [], scope: selectionResetKey, allowed: canManage, loading: items === null })
   const selectable = current.filter((item) => !item.archivedAt)
   const allSelected = selectable.length > 0 && selectable.every((item) => selected.has(item.id))
 
@@ -222,6 +236,36 @@ export default function HqMediaListV8() {
   }
 
 
+
+  /* まとめての削除。押す直前に窓の対象が今も選ばれている物と同じかを照らし、1件ずつ消す。 */
+  const runBulkDelete = async () => {
+    if (!deleteTargets || dialogBusy || deleteRunner.blocked) return
+    const check = deleteRunner.verify(deleteTargets.map(item => item.id))
+    if (!check.same) {
+      if (check.rows.length) setDeleteTargets(check.rows)
+      setDialogError(check.rows.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+      return
+    }
+    setDialogBusy(true); setDialogError('')
+    try {
+      const out = await deleteRunner.each(check.ids, async (item) => { await hqMediaApi.remove(item.id) })
+      if (!out || out.interrupted) return
+      const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}でした。` : ''
+      if (out.failed.length > 0) {
+        const failed = out.failed.map(({ row }) => row)
+        setDeleteTargets(failed)
+        setSelected(new Set(failed.map(item => item.id)))
+        setSelectedItems(new Map(failed.map(item => [item.id, item])))
+        setDialogError(`${missingNote}${out.succeeded.length ? `${formatNumber(out.succeeded.length)} 件は削除しました。` : ''}${formatNumber(failed.length)} 件は${failureText(out.failed[0].cause, 'できませんでした。もう一度お試しください。')}`)
+        await reload()
+        return
+      }
+      setDeleteTargets(null)
+      clearSelection()
+      notifyToast(out.succeeded.length ? `削除しました${missingNote ? `。${missingNote}` : ''}` : `選んだ物は${BULK_MISSING_REASON}でした。`)
+      await reload()
+    } finally { setDialogBusy(false) }
+  }
 
   const kindLabel = (value: HqMediaKind) => MEDIA_KINDS.find((k) => k.key === value)?.label ?? 'ファイル'
   const kindBreakdown = summary ? `画像${formatNumber(summary.kindTotals.image)}・音声${formatNumber(summary.kindTotals.audio)}・動画${formatNumber(summary.kindTotals.video)}・PDF${formatNumber(summary.kindTotals.file)}` : '—（未取得）'
@@ -333,7 +377,7 @@ export default function HqMediaListV8() {
             </ListPager>
           ) : null}
           {canManage ? (
-            <BulkBar filtered={hasFilter} onClear={clearSelection} count={selected.size} hint="対象を確認してから操作を選んでください">
+            <BulkBar runner={deleteRunner} filtered={hasFilter} onClear={clearSelection} count={selected.size} hint="対象を確認してから操作を選んでください">
               <Button type="button" variant="primary" disabled={distributionItems.length === 0} disabledReason={distributionItems.length === 0 ? 'アーカイブ済みは配れません' : undefined}
                 onClick={() => setDistributionOpen(true)}>
                 <Send size={16} aria-hidden="true" />アカウントへ配る
@@ -375,10 +419,10 @@ export default function HqMediaListV8() {
             confirmLabel="削除する" cancelLabel="キャンセル" destructive
             busy={dialogBusy} error={dialogError || undefined}
             onCancel={() => { if (!dialogBusy) setDeleteTargets(null) }}
-            onConfirm={() => runDialog(async () => { for (const item of deleteTargets ?? []) await hqMediaApi.remove(item.id) }, () => { setDeleteTargets(null); clearSelection() }, '削除しました')}
+            onConfirm={() => runBulkDelete()}
           />
           {distributionOpen && canManage ? (
-            <AccountDistributionWindow projectName="登録メディア" images={distributionItems} accounts={accounts} accountsFailed={accountsFailed}
+            <AccountDistributionWindow projectName="登録メディア" images={distributionItems} runner={distributionRunner} accounts={accounts} accountsFailed={accountsFailed}
               folders={distributionFolders} filter={distributionFilter} onFilter={setDistributionFilter} wording={WORDING}
               deliverImage={deliver} failureMessage={(caught) => failureText(caught, '配れませんでした')} onClose={closeDistribution} />
           ) : null}

@@ -81,30 +81,10 @@
   min-width: 0;
 }
 .sinkRow { background: var(--color-table-head); }
-.colOrder { width: var(--tpl-fa-col-order); }
 .colSend { width: var(--tpl-fa-col-send); min-width: 0; }
 .colStatus { width: var(--tpl-fa-col-status); }
 .colRecent { width: var(--tpl-fa-col-recent); }
 .colMenu { width: var(--tpl-fa-col-menu); }
-
-/* 順：つまみ＋番号。 */
-.orderBox {
-  display: flex;
-  align-items: center;
-  gap: var(--tpl-sub-gap);
-  color: var(--color-ink-faint);
-}
-.grip {
-  font-size: var(--text-caption);
-}
-.orderNum {
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  line-height: var(--tpl-fa-order-lh);
-  font-variant-numeric: tabular-nums;
-}
-.lock { color: var(--color-ink-faint); }
 
 /* 名前（青の 13/600）と友だち追加URL（11）。 */
 .name {

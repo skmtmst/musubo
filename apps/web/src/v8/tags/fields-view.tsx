@@ -173,6 +173,7 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
           placeholder="例：基本情報"
           onClose={() => setFolderDialog(null)}
           onAdded={() => { setFolderDialog(null); void loadFolders() }}
+          onReload={loadFolders}
         />
       ) : null}
 

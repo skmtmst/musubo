@@ -138,9 +138,9 @@ describe('統括リッチメニューのオーナー指摘の回帰', () => {
     for (const [index, letter] of ['A', 'B', 'C'].entries()) {
       expect((screen.getByLabelText(`タブ${index + 1}の名前（トーク画面のタブに出ます）`) as HTMLInputElement).value).toBe(`タブ ${letter}`)
       fireEvent.change(screen.getByLabelText(`タブ${index + 1}の画像を追加（ファイル）`), { target: { files: [new File(['png'], `${letter}.png`, { type: 'image/png' })] } })
-      // 入れた画像は、使う範囲を選んでから枠に入る。
-      fireEvent.click(await screen.findByRole('button', { name: 'この範囲で使う' }))
-      await waitFor(() => expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull())
+      // 使う範囲は自動で決まり、範囲を選ぶ形を開かずにそのタブの枠へ入る。
+      await waitFor(() => expect(screen.getAllByRole('button', { name: '範囲を調整する' })).toHaveLength(index + 1))
+      expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
     }
     click('次へ：ボタンの動き')
     await screen.findByText('画像の上で面を選ぶ')

@@ -1,3 +1,5 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
+import { pauseScenarioForCoupon } from './coupon-scenario-pause.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { decorateTapExtras } from './tap-extra-links.js';
@@ -381,6 +383,11 @@ export async function pushImmediateFirstStep(
       // 4xx は LINE が断ったので届いていない。それ以外は結末が分からない。
       const outcome = classifySendFailure(err);
       options?.onSendOutcome?.(outcome);
+      if (err instanceof CouponDeliveryBlockedError && claimedEnrollmentId) {
+        await pauseScenarioForCoupon(db, claimedEnrollmentId);
+        claimedEnrollmentId = null;
+        return false;
+      }
       if (outcome === 'unknown' && options?.unknownSendPolicy === 'stop' && advanceTargetId) {
         /*
          * 届いたかもしれないので cron に送り直させない。1通目を送り終えた

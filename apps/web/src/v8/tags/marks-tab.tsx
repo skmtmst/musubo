@@ -7,9 +7,12 @@ import { useListSnapshot } from '@/lib/use-list-snapshot'
 
 import { useListUrlValue, useListUrlState } from '@/components/shared/list-url-state';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Archive, CircleDot, Flag, GripVertical, History, Info, Loader, Send, AlertCircle } from 'lucide-react'
+import { Archive, CircleDot, Flag, History, Info, Loader, Send, AlertCircle } from 'lucide-react'
 
 import { RowNameLink, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
+import { useListBulk } from '@/components/shared/use-list-bulk'
+import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 
 import Link, { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { api, ApiError, type ListStats, type SupportMarkArchiveImpact, type SupportMarkListItem } from '@/lib/api';
@@ -439,6 +442,45 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
   ]
 
   const filterActive = Boolean(query || usage !== 'all' || onlyArchived)
+
+  /* 一覧の左はしの四角と、まとめて操作。店は「保管する」（付いている人が0人のマークだけ）、統括は「削除する」。 */
+  const bulkHostRemove = host?.bulkRemove
+  const bulk = useListBulk<MarkRow>({
+    items: liveOrder.shown,
+    getId: (mark) => mark.id,
+    getName: (mark) => mark.name,
+    noun: '対応マーク',
+    accountId,
+    resetKey: [query, usage, onlyArchived, pageSize, page].join('|'),
+    canEdit,
+    pending: staffRole === null,
+    loading: status === 'loading',
+    selectable: (mark) => mark.isInherited ? '共有マークは編集してこのアカウント専用にしてから操作できます' : null,
+    hint: host ? undefined : '付いている人がいるマークは、「…」から置き換え先を選んで保管します',
+    onChanged: () => { if (host) host.reload(); else void load() },
+    actions: host ? (bulkHostRemove ? [{
+      key: 'delete', button: '削除', label: '削除する', destructive: true,
+      applies: (mark) => !mark.isInherited,
+      skipReason: '共有マークは対象外',
+      run: async (mark) => { try { await bulkHostRemove(mark.id) } catch (cause) { throw new Error(bulkFailureReason(cause, '削除できませんでした')) } },
+    }] : []) : [{
+      key: 'archive', button: '保管する', label: '保管する',
+      applies: (mark) => !mark.archivedAt && !mark.isDefault && !mark.isInherited,
+      skipReason: '保管済み・初期値・共有のマークは対象外',
+      note: '付いている人が0人のマークだけを保管します。',
+      run: async (mark, context) => {
+        if (!accountId) throw new Error('アカウントを選び直してください')
+        try {
+          const impact = await api.supportMarks.archiveImpact(mark.id, accountId)
+          if (!impact.success) throw new Error('保管の影響を確かめられませんでした')
+          if ((impact.data.friendCount ?? 0) > 0) throw new Error('付いている人がいるので、「…」から置き換え先を選んでください')
+          context.ensureCurrent()
+          const res = await api.supportMarks.archive(mark.id, accountId, { replacementMarkId: null, impactRevision: impact.data.impactRevision, expectedVersion: impact.data.expectedVersion }, crypto.randomUUID())
+          if (!res.success) throw new Error('保管できませんでした')
+        } catch (cause) { throw new Error(bulkFailureReason(cause, '保管できませんでした')) }
+      },
+    }],
+  })
   const archivedCount = useMemo(() => items.filter((mark) => Boolean(mark.archivedAt)).length, [items])
 
   const retryFromError = () => Promise.all([
@@ -456,10 +498,20 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     <ListState kind="empty" title="条件に合うものはありません" description="検索や絞り込みを外すと、すべて出ます"  action={<>{filterActive ? <Button type="button" onClick={() => { setQuery(''); setUsage('all'); setView({ archived: '' }) }}>条件を外す</Button> : null}</>} />
   ) : (
     <DelayedSkeleton loading={!listReady} skeleton={<div className={styles.skeleton} aria-busy="true" />}>
-      <DataTable className={styles.table} columnWeights={[0.45, 0.9, 0.8, 0.9, 2.8, 1.1, 0.6]}>
+      <DataTable className={styles.table}>
+        {/* 左はしは共通の幅。ほかの列は前の重み（全体に対する割合）のまま、「自動で変わる」が残りを取る。 */}
+        <colgroup>
+          <ListLeadCol ordered />
+          <col style={{ width: '11.92%' }} />
+          <col style={{ width: '10.6%' }} />
+          <col style={{ width: '11.92%' }} />
+          <col />
+          <col style={{ width: '14.57%' }} />
+          <col style={{ width: '7.95%' }} />
+        </colgroup>
         <thead>
           <TableHeadRow>
-            <Th><span className="sr-only">並び替え</span></Th>
+            <ListLeadTh ordered selection={bulk.pageSelection} />
             <Th>マーク</Th>
             <Th>付いている人</Th>
             <Th>はじめの値</Th>
@@ -469,7 +521,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
           </TableHeadRow>
         </thead>
         <tbody ref={bodyRef}>
-          {liveOrder.shown.map((mark) => {
+          {liveOrder.shown.map((mark, rowIndex) => {
             const editHref = `/tags/marks/edit?id=${encodeURIComponent(mark.id)}`
             const fixed = mark.isInherited || !canEdit || Boolean(mark.archivedAt)
             return (
@@ -484,26 +536,27 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                 tabIndex={0}
                 detailKey="mark" onOpen={() => openMarkDetail(mark.id)}
                  data-row-id={mark.id}
+                selected={bulk.isSelected(mark.id) || undefined}
               >
-                <Td>
-                  {canEdit ? (
-                    <span
-                      className={styles.gripBox}
-                      draggable={!fixed}
-                      title={mark.isInherited ? '共有マークは編集後に並び替えできます' : undefined}
-                      onDragStart={() => setDragId(mark.id)}
-                      onDragEnd={() => setDragId(null)}
+                <ListLeadCell
+                  ordered
+                  selection={bulk.rowSelection(mark)}
+                  draggable={canEdit && !fixed}
+                  onDragStart={() => setDragId(mark.id)}
+                  onDragEnd={() => setDragId(null)}
+                  order={mark.isInherited ? { kind: 'locked', reason: '共有マークは編集後に並び替えできます' } : {
+                    kind: 'handle',
+                    handle: canEdit ? <ReorderHandle
+                      label={mark.name}
+                      disabledReason={mark.archivedAt ? '保管から戻すと並び替えできます' : null}
+                      onMove={(direction) => void keyboardMove(mark.id, direction)}
                     >
-                      <ReorderHandle
-                        label={mark.name}
-                        disabledReason={mark.archivedAt ? '保管から戻すと並び替えできます' : fixed ? '共有マークは編集後に並び替えできます' : null}
-                        onMove={(direction) => void keyboardMove(mark.id, direction)}
-                      >
-                        <GripVertical className={styles.gripIcon} aria-hidden="true" />
-                      </ReorderHandle>
-                    </span>
-                  ) : <span className={styles.gripSpace} aria-hidden="true" />}
-                </Td>
+                      <span aria-hidden>⠿</span>
+                    </ReorderHandle> : null,
+                    /* 番号は保存した並び順の位置。絞り込み中は全体の位置ではないので出さない。 */
+                    number: filterActive ? null : formatNumber((currentPage - 1) * pageSize + rowIndex + 1),
+                  }}
+                />
                 <Td>
                   <ContextMenu label={`対応マーク「${mark.name}」の操作`} items={markContextItems(mark)}>
                     {!canEdit || mark.archivedAt ? <span className={styles.markPill} style={{ '--mark-color': mark.color } as CSSProperties} title={mark.name}>
@@ -544,7 +597,8 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
           })}
         </tbody>
       </DataTable>
-
+      {bulk.bar}
+      {bulk.dialog}
     </DelayedSkeleton>
   )
 

@@ -66,6 +66,8 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
     setEditing,
     editMenus,
     editStaff,
+    editMenusStatus,
+    editStaffStatus,
     editMenuId,
     setEditMenuId,
     editStaffId,
@@ -253,10 +255,10 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                 <h2 className="text-ink mb-3 text-sm font-semibold">予約の内容を変える</h2>
                 <div className="grid gap-3 md:grid-cols-2">
                   <EditField label="予約メニュー">
-                    <EntitySelect kind="booking_menu" disabled={saving} size="full" aria-label="予約メニュー" value={editMenuId} onChange={(value) => { setEditMenuId(value); setEditTime('') }} options={editMenus.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))} />
+                    <EntitySelect kind="booking_menu" disabled={saving} size="full" aria-label="予約メニュー" value={editMenuId} candidatesStatus={editMenusStatus} onChange={(value) => { setEditMenuId(value); setEditTime('') }} options={editMenus.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))} />
                   </EditField>
                   <EditField label="担当">
-                    <EntitySelect disabled={saving} size="full" aria-label="担当" value={editStaffId} onChange={(value) => { setEditStaffId(value); setEditTime('') }} options={editStaff.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.display_name }))} />
+                    <EntitySelect disabled={saving} size="full" aria-label="担当" value={editStaffId} candidatesStatus={editStaffStatus} onChange={(value) => { setEditStaffId(value); setEditTime('') }} options={editStaff.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.display_name }))} />
                   </EditField>
                   <EditField label="日付">
                     <DateField

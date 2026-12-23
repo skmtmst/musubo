@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { jstDate } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -133,10 +134,6 @@ function monthKey(value: unknown): string | null {
 function isValidHttpsUrl(value: string): boolean {
   if (!value) return true;
   try { return new URL(value).protocol === 'https:'; } catch { return false; }
-}
-
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
 function testEvent(eventType: string): EcEvent {
@@ -322,22 +319,21 @@ ecCommerce.get(
       actionBindings.push(...statuses);
     }
     if (search) {
-      const like = `%${escapeLike(search)}%`;
       const matchingEventTypes = EC_EVENT_TYPES.filter((type) => (
         ecEventLabel(type, type).toLocaleLowerCase('ja-JP').includes(search.toLocaleLowerCase('ja-JP'))
       ));
       actionClauses.push(`(
-        e.event_type LIKE ? ESCAPE '\\'
-        OR COALESCE(json_extract(e.payload, '$.order.number'), '') LIKE ? ESCAPE '\\'
-        OR COALESCE(f.display_name, '') LIKE ? ESCAPE '\\'
+        ${containsText('e.event_type')}
+        OR ${containsText("COALESCE(json_extract(e.payload, '$.order.number'), '')")}
+        OR ${containsText("COALESCE(f.display_name, '')")}
         OR EXISTS (
           SELECT 1 FROM ec_order_lines search_line
            WHERE search_line.order_id = o.id
-             AND search_line.product_name LIKE ? ESCAPE '\\'
+             AND ${containsText('search_line.product_name')}
         )
         ${matchingEventTypes.length ? `OR e.event_type IN (${matchingEventTypes.map(() => '?').join(',')})` : ''}
       )`);
-      actionBindings.push(like, like, like, like, ...matchingEventTypes);
+      actionBindings.push(search, search, search, search, ...matchingEventTypes);
     }
     const actionWhere = `WHERE ${actionClauses.join(' AND ')}`;
     const joins = `

@@ -43,7 +43,7 @@ export function FolderNameColorFields({ name, nameError, nameRef, onNameChange, 
   const id = nameId ?? generatedId
   return <div className={styles.row} data-folder-name-color="" data-color-layout={showColor && onColorChange ? colorAppearance : 'none'}>
     <div className={styles.name}>
-      <Field label={nameLabel} htmlFor={id} error={nameError}>
+      <Field label={nameLabel} htmlFor={id} error={nameError} required>
       <SaveErrorField names={["name", "folderName"]}><TextField ref={nameRef} id={id} invalid={Boolean(nameError)} value={name} onChange={(event) => onNameChange(event.target.value)} autoFocus
         placeholder={placeholder} maxLength={maxLength} disabled={disabled}
         onKeyDown={(event) => {
@@ -59,7 +59,12 @@ export function FolderNameColorFields({ name, nameError, nameRef, onNameChange, 
   </div>
 }
 
-type Props = FolderNameColorFieldsProps & Pick<ComponentProps<typeof Dialog>, 'open' | 'title' | 'description' | 'busy' | 'error' | 'onCancel' | 'onConfirm' | 'confirmLabel' | 'cancelLabel' | 'confirmDisabled' | 'designNode' | 'designTop' | 'initialFocusId'> & {
+type Props = Omit<FolderNameColorFieldsProps, 'nameError'> & Pick<ComponentProps<typeof Dialog>, 'open' | 'title' | 'description' | 'busy' | 'error' | 'onCancel' | 'onConfirm' | 'confirmLabel' | 'cancelLabel' | 'confirmDisabled' | 'designNode' | 'designTop' | 'initialFocusId'> & {
+  /**
+   * 同じ名前のときに名前の欄の下に出す文。無ければ undefined を渡す。
+   * 渡し忘れると同じ名前の失敗が下の知らせに出て欄が赤くならないので、必ず渡す形にする。
+   */
+  nameError: string | undefined
   children?: ReactNode
   footer?: ReactNode
   confirmIcon?: ReactNode

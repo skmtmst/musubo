@@ -309,9 +309,6 @@ export default function TriggerEditor({
               )
             })}
           </div>
-          <p className="text-ink-faint mt-2 text-xs leading-relaxed">
-            フォーム回答・予約確定・手動開始・API・Webhook をきっかけにする口は、まだ繋がっていません。繋がると、ここから足せるようになります。
-          </p>
 
           {/* いま設定しているきっかけ（下書き）。 */}
           {loading ? (

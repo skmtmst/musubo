@@ -8,7 +8,7 @@ import { CommonVarResolutionFailedError, expandSendCommonVars } from '../service
 import type { Env } from '../worker-env.js';
 
 import { areFriendAddConditionsOverlapping, doFriendAddTimeWindowsOverlap, doFriendAddWeekdaySetsOverlap } from '../features/friends/friend-add-routing/index.js';
-import { accountIdFrom, KINDS, canUseAccount, parseSnapshot, RuleTestInput, ruleTestResponse, RuleInput, validateInput, normalizeDefinition, validateReferences, loadOptions, toRule } from './friend-add-rules-definition.js';
+import { accountIdFrom, KINDS, canUseAccount, parseSnapshot, friendAddRoutesOverlap, RuleTestInput, ruleTestResponse, RuleInput, validateInput, normalizeDefinition, validateReferences, loadOptions, toRule } from './friend-add-rules-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_friend_add_rules_conflicts_1 = async (c: Context<Env, "/api/friend-add-rules/conflicts">) => {
@@ -54,9 +54,10 @@ export const get__api_friend_add_rules_conflicts_1 = async (c: Context<Env, "/ap
         if (a.priority === b.priority) {
           pushConflict('same_priority', a, b, '同じ優先順位の設定があります。');
         }
-        const aRoutes = new Set(aDefinition.routeIds);
-        if (bDefinition.routeIds.some((id) => aRoutes.has(id))) {
-          pushConflict('same_route', a, b, '同じ友だち追加URLを使う設定があります。優先順位が小さい設定だけが動きます。');
+        if (a.is_unknown_route_fallback !== 1 && b.is_unknown_route_fallback !== 1 && friendAddRoutesOverlap(aDefinition, bDefinition)) {
+          pushConflict('same_route', a, b, aDefinition.allRoutes || bDefinition.allRoutes
+            ? '対象が重なる設定があります。条件に合う設定のうち、優先順位が小さい設定が先に動きます。'
+            : '同じ友だち追加URLを使う設定があります。優先順位が小さい設定だけが動きます。');
         }
         // 重なりの見方は本番の実行時評価と同じ関数。片方だけの絞り・空は競合にしない。
         if (doFriendAddWeekdaySetsOverlap(aDefinition.weekdays, bDefinition.weekdays)) {
@@ -193,6 +194,9 @@ export const put__api_friend_add_rules_id_draft_5 = async (c: Context<Env, "/api
   if (!current) return c.json({ success: false, error: '設定が見つかりません' }, 404);
   if (current.friend_kind !== body.friendKind) return inputError(c, { success: false, error: '判定する人は途中で変更できません' }, 400, ["accountId","friendKind"]);
   const definition = normalizeDefinition(body.definition);
+  if (current.is_unknown_route_fallback === 1 && definition.allRoutes === true) {
+    return inputError(c, { success: false, error: '経路が分からなかった人の設定では、すべての友だち追加を選べません' }, 400, ['definition']);
+  }
   // 下書きは未完成のまま保存できる (R30)。全体の必須はテスト・公開前確認で見る。
   const referenceErrors = await validateReferences(c.env.DB, accountId, definition, body.friendKind!, { allowIncomplete: true });
   if (referenceErrors.length > 0) {

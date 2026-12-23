@@ -361,12 +361,12 @@ describe('V8 メッセージを作る・編集', () => {
 
   it('差し込む「名前」を押すと本文へ {{name}} が入り、数が増える', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
     fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
     await flush()
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('{{name}}')
     expect(screen.getByText('8 / 5,000')).toBeTruthy()
-    expect(screen.getByText('文字数は差し込み記号を含みます。実際の文字数は受け取る人ごとに変わります。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '文字数の数え方' })).toBeTruthy()
   })
 
   it('本文の文字数は絵文字を1文字と数える（Worker と同じ数え方）', async () => {
@@ -646,12 +646,12 @@ describe('V8 クーポン・リサーチを作る', () => {
     expect(assetsCreate.mock.calls[0][0].payload.discount).toEqual({ mode: 'percent', percent: 20 })
     expect(JSON.stringify(assetsCreate.mock.calls[0][0].payload)).not.toMatch(/amountYen|beforeYen|afterYen/)
   })
-  it('クーポン：期間が無ければ保存の口を呼ばない', async () => {
+  it('クーポン：期間が無ければ公開の口を呼ばない', async () => {
     await mount('kind=coupon')
     expect(document.querySelector('[data-design-node="S6FEuB"]')).toBeTruthy()
     type(screen.getByLabelText('クーポン名'), '夏の20%オフ')
     type(screen.getByLabelText('円引きの金額'), '500')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
     await flush()
     expect(assetsCreate).not.toHaveBeenCalled()
     /* ：帯ではなく、開始・終了の欄の真下に理由を出し、開始の欄へ移る。 */
@@ -1238,4 +1238,12 @@ it('新規メッセージでアカウントを替えたら選んだフォルダ�
   await flush()
   expect((screen.getByRole('button', { name: 'フォルダ' }) as HTMLButtonElement).disabled).toBe(false)
   expect(screen.getByRole('button', { name: 'フォルダ' }).textContent).not.toContain('夏')
+})
+
+it('メッセージの本文欄に必須の印が表示される', async () => {
+  await mount()
+  const bodyLabel = host.querySelector('label[for="te-content"]')
+  expect(bodyLabel).not.toBeNull()
+  expect(bodyLabel?.textContent).toContain('本文')
+  expect(bodyLabel?.parentElement?.querySelector('[data-required-badge]')?.textContent).toBe('必須')
 })

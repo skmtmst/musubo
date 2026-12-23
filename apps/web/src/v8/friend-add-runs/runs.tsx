@@ -1,5 +1,6 @@
 'use client'
 
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { ListToolbarEnd } from '@/components/shared/list-toolbar';
 import TruncatedText from '@/components/shared/truncated-text'
@@ -279,6 +280,15 @@ function FriendAddRunsInner() {
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const renderScope = scope.current.generation
   const failedItems = items.filter((item) => item.status === 'failed' || item.status === 'partial_failed')
+  /* 今のページの失敗をまとめて実行し直す流れ。店・ルール・ページ・権限が変わったら残りは実行しない。 */
+  const retryRunner = useBulkRunner<RunItem>({
+    getId: (item) => item.id,
+    live: canManage ? failedItems : [],
+    scope: JSON.stringify([scopeKey, cursorPage, perPage, canManage]),
+    allowed: canManage,
+    loading,
+  })
+  const [retryChanged, setRetryChanged] = useState('')
 
   const loadRuleState = useCallback(async (options?: { force?: boolean }) => {
     if (renderScope !== scope.current.generation) return
@@ -377,6 +387,17 @@ function FriendAddRunsInner() {
     const target = retryTarget
     const current = () => alive.current && canManageRef.current && target !== null && target.generation === scope.current.generation
     if (!target || !current() || retryInFlight.current || retrying !== null || target.items.length === 0) return
+    if (target.kind === 'bulk') {
+      if (retryRunner.blocked) return
+      /* 確定の直前に、窓を開いた時の失敗と今の失敗が同じかを照らす。違えば実行せずに件数を確かめ直してもらう。 */
+      const check = retryRunner.verify(target.items.map((item) => item.id))
+      if (!check.same) {
+        setRetryTarget({ ...target, items: check.rows })
+        setRetryChanged('表示中の失敗が変わりました。件数を確かめてから、もう一度押してください。')
+        return
+      }
+    }
+    setRetryChanged('')
     retryInFlight.current = true
     setRetrying(target.kind === 'bulk' ? 'all' : target.items[0].id)
     setMessage('')
@@ -389,17 +410,17 @@ function FriendAddRunsInner() {
         await load()
         return
       }
-      let retried = 0
-      for (const item of target.items) {
-        if (!current()) return
-        if (await retryOne(target.accountId, item)) retried += 1
-      }
-      if (!current()) return
-      const failed = target.items.length - retried
+      const out = await retryRunner.each(target.items.map((item) => item.id), async (item) => {
+        if (!(await retryOne(target.accountId, item))) throw new Error('retry_failed')
+      })
+      if (!out || out.interrupted || !current()) return
+      const retried = out.succeeded.length
+      const failed = out.failed.length
+      const missingNote = out.missing.length > 0 ? `${formatNumber(out.missing.length)} 件は一覧から無くなったため実行していません。` : ''
       setRetryTarget(null)
       setMessage(failed > 0
-        ? `${retried > 0 ? `失敗した処理を${retried} 件もう一度実行しました。` : ''}${formatNumber(failed)} 件をもう一度実行できませんでした。時間を置いてお試しください。`
-        : `失敗した処理を${retried} 件もう一度実行しました。`)
+        ? `${retried > 0 ? `失敗した処理を${retried} 件もう一度実行しました。` : ''}${formatNumber(failed)} 件をもう一度実行できませんでした。時間を置いてお試しください。${missingNote}`
+        : `失敗した処理を${retried} 件もう一度実行しました。${missingNote}`)
       await load()
     } finally {
       retryInFlight.current = false
@@ -705,7 +726,8 @@ function FriendAddRunsInner() {
         confirmDisabled={!manageReason && !canManage}
         busyLabel="実行しています…"
         busy={retrying !== null}
-        onCancel={() => { if (!retryInFlight.current && retrying === null) setRetryTarget(null) }}
+        error={retryChanged || undefined}
+        onCancel={() => { if (!retryInFlight.current && retrying === null) { setRetryTarget(null); setRetryChanged('') } }}
         onConfirm={confirmRetry}
       />
 

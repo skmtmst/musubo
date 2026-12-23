@@ -37,7 +37,6 @@ import Button from '@/components/shared/button'
 import { Field } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
 import EmptyList from '@/components/shared/empty-list'
-import Checkbox, { UnavailableSelection } from '@/components/shared/checkbox'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
@@ -50,13 +49,18 @@ import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
 import BulkBar from '@/components/shared/bulk-bar'
+import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
+import { pruneSelection } from '@/components/shared/bulk-scope'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import { describeApiFailure, japaneseDetailOf, loadFailureCopy, permissionDeniedMessage } from '@/components/shared/api-error-message';
 import { notifyToast } from '@/components/shared/toast';
-import EditRouteDialog from './edit-route-dialog'
+import RegisterRouteDialog from './register-route-dialog'
 import GenreDialog from './genre-dialog'
 import BulkDialog, { type BulkRouteAction } from './bulk-dialog';
+import { ROUTE_CONFLICT_REASON, isRouteVersionConflict, useRouteConflict } from './use-route-conflict'
+import { CONFLICT_TEXT } from '@/components/shared/save-conflict'
 import StatusBadge from '@/components/shared/status-badge'
 import QrDialog, { referralUrl, type QrRoute } from './qr-dialog';
 import { becameLines, buildRows, isRefSummaryData, isUnconfigured, matchesFilter, routeStatus, shouldShowRow, sortRows, type RefSummaryData, type RouteFilter, type RouteRow, type RouteSort, type TrackedLinkRow } from './rows';
@@ -98,17 +102,15 @@ const INFLOW_LINKS_EDIT_KEY = '/inflow-links'
 
 export default function InflowListV8({
   onRouteCountChange,
-  editId,
 }: {
   /** 入口（page.tsx）へ「この一覧に見えている経路の数」を渡す。読み込み前・失敗は null。 */
-  editId?: string | null
   onRouteCountChange?: (count: number | null) => void
 }) {
   const saveErrors = useSaveFormErrors()
   usePageTitle('友だち追加URL')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, accounts } = useAccount()
   // PERF-03: 編集窓の候補が属する機能のオン・オフ。切られている系統は取らない。
   const visibility = useFeatureVisibility(selectedAccountId)
   const role = useStaffRole()
@@ -144,11 +146,8 @@ export default function InflowListV8({
   const [filter, setFilter] = useListUrlValue<RouteFilter>('filter', 'all')
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [page, setPage] = useListUrlValue('page', 1)
-  // null＝閉じている／'new'＝作る／EntryRoute＝直す／{register}＝未登録 ref を登録する
-  const [editing, setEditing] = useState<EntryRoute | 'new' | { register: string } | null>(null)
-  useEffect(() => {
-    if (editId) setEditing(routes.find((route) => route.id === editId) ?? null)
-  }, [editId, routes])
+  // 登録する窓で扱う、まだ登録していない流入の識別子。null＝閉じている。
+  const [registering, setRegistering] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [copyFailedId, setCopyFailedId] = useState<string | null>(null)
   const [selectedGenre, setSelectedGenre] = useListUrlValue('selectedGenre', '')
@@ -164,7 +163,7 @@ export default function InflowListV8({
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; accountId: string | null; routeAccountId: string | null; generation: number } | null>(null)
   const activeDelete = useRef<typeof deleteTarget>(null)
   const [deleteName, setDeleteName] = useState('')
-  const [stopTarget, setStopTarget] = useState<{ id: string; name: string; routeAccountId: string | null; generation: number } | null>(null)
+  const [stopTarget, setStopTarget] = useState<{ id: string; name: string; updatedAt: string; routeAccountId: string | null; generation: number } | null>(null)
   const activeStop = useRef<typeof stopTarget>(null)
   const toggleLocks = useRef(new Set<string>())
   const [bulkAction, setBulkAction] = useState<BulkRouteAction | null>(null)
@@ -246,7 +245,7 @@ export default function InflowListV8({
     setSummaryAvailable(false)
     setPoolMembers({})
     setPoolMemberNames({})
-    setEditing(null)
+    setRegistering(null)
     setQrRoute(null)
     setSelectedRouteIds(new Set())
     setBulkAction(null)
@@ -365,7 +364,14 @@ export default function InflowListV8({
    * （動きの点検・7）。失敗したら元に戻して知らせる。終わったら取り直す。
    */
   const [stopError, setStopError] = useState('')
-  const toggleRouteActive = async (entryRouteId: string, nextActive: boolean, name: string, confirmed = false) => {
+  const stopConflict = useRouteConflict(stopTarget?.id ?? '', (latest) => {
+    setRoutes((current) => current.map((route) => (route.id === latest.id ? latest : route)))
+    if (!activeStop.current || activeStop.current.id !== latest.id) return
+    const value = { ...activeStop.current, name: latest.name, updatedAt: latest.updatedAt }
+    activeStop.current = value
+    setStopTarget(value)
+  })
+  const toggleRouteActive = async (entryRouteId: string, nextActive: boolean, name: string, expectedUpdatedAt: string, confirmed = false) => {
     if (confirmed) setStopError('')
     if (toggleLocks.current.has(entryRouteId)) return false
     toggleLocks.current.add(entryRouteId)
@@ -375,24 +381,28 @@ export default function InflowListV8({
     const setActive = (active: boolean) => setRoutes((current) => current.map((route) => (route.id === entryRouteId ? { ...route, isActive: active } : route)))
     setActive(nextActive)
     try {
-      const res = await api.entryRoutes.update(entryRouteId, { isActive: nextActive })
+      const res = await api.entryRoutes.update(entryRouteId, { isActive: nextActive, expectedUpdatedAt })
       if (!isCurrent()) return false
       if (!res.success) throw new Error(res.error || '更新できませんでした。時間をおいて、もう一度お試しください。')
       notifyToast(nextActive ? `「${name}」の受付を再開しました` : `「${name}」の受付を停止しました`)
       void load()
       return true
     } catch (cause) {
-      const fieldFailure = saveErrors.capture(cause);
-
-      if (!isCurrent())
-
- return false
+      const conflicted = isRouteVersionConflict(cause)
+      const fieldFailure = !conflicted && saveErrors.capture(cause)
+      if (!isCurrent()) return false
       setActive(!nextActive)
+      if (conflicted) {
+        // 確認の窓では窓の中で、すぐ切り替える再開では知らせから、最新を読み直してもらう。
+        if (confirmed) stopConflict.mark()
+        else notifyToast(CONFLICT_TEXT.retry, { tone: 'error', actionLabel: '最新を読み込む', onAction: () => { void load() } })
+        return undefined
+      }
       if (confirmed) setStopError(cause instanceof ApiError && cause.status === 403 ? permissionDeniedMessage('store') : '受付を切り替えられませんでした。')
       { if (!fieldFailure && !confirmed)
       notifyToast(
         cause instanceof ApiError && cause.status === 403 ? permissionDeniedMessage('store') : '受付を切り替えられませんでした。',
-        { tone: 'error', actionLabel: 'もう一度', onAction: () => { void toggleRouteActive(entryRouteId, nextActive, name) } },
+        { tone: 'error', actionLabel: 'もう一度', onAction: () => { void toggleRouteActive(entryRouteId, nextActive, name, expectedUpdatedAt) } },
       )
       }
       return false
@@ -439,7 +449,8 @@ export default function InflowListV8({
   const searchedRows = normalizedSearch
     ? genreRows.filter((row) =>
         row.name.toLocaleLowerCase('ja').includes(normalizedSearch)
-        || row.refCode.toLocaleLowerCase('ja').includes(normalizedSearch))
+        || row.refCode.toLocaleLowerCase('ja').includes(normalizedSearch)
+        || row.urlSlug.toLocaleLowerCase('ja').includes(normalizedSearch))
     : genreRows
   const sortedRows = sortRows(searchedRows.filter((row) => matchesFilter(row, filter, summaryAvailable)), sort)
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / pageSize))
@@ -447,8 +458,21 @@ export default function InflowListV8({
   const currentRows = sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
   // まとめて操作の対象は、絞り込んだ行のうち登録済み（entry_routes）だけ。
   const selectableIds = sortedRows.flatMap((row) => (row.entryRouteId ? [row.entryRouteId] : []))
-  const allShownSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedRouteIds.has(id))
-  const selectedRoutes = routes.filter((route) => selectedRouteIds.has(route.id))
+  /* 見出しの四角はこのページの登録済みの行だけを選ぶ。絞り込み全体を選ぶのは帯の「すべて選ぶ」（件数を出す）。 */
+  const pageSelectableIds = currentRows.flatMap((row) => (row.entryRouteId ? [row.entryRouteId] : []))
+  const allShownSelected = pageSelectableIds.length > 0 && pageSelectableIds.every((id) => selectedRouteIds.has(id))
+  const selectableKey = selectableIds.join('\u0000')
+  /* 絞り込みから外れた・一覧から消えた経路は選択からも外す。戻ってきても選ばれていない。 */
+  useEffect(() => { setSelectedRouteIds((current) => pruneSelection(current, selectableKey ? selectableKey.split('\u0000') : [])) }, [selectableKey])
+  const selectionResetKey = [normalizedSearch, selectedGenre, filter, sort, pageSize, currentPage].join('|')
+  useEffect(() => { setSelectedRouteIds(current => current.size === 0 ? current : new Set()); setBulkAction(null) }, [selectionResetKey])
+  const selectableSet = new Set(selectableIds)
+  const selectedRoutes = routes.filter((route) => selectableSet.has(route.id) && selectedRouteIds.has(route.id))
+  /* 権限を確かめている間は、鍵や「閲覧のみ」を出さず押せないだけにする。 */
+  const rolePending = role === null
+  /* まとめて操作の書き込みは共通の実行の仕組みを通す（店・条件・権限・一覧にあるかを1件ごとに照らす）。 */
+  const bulkRunner = useBulkRunner<EntryRoute>({ getId: (route) => route.id, live: selectedRoutes, scope: `${accountScope.current.generation}|${selectionResetKey}`, allowed: !readonly && !rolePending, loading })
+  const leadReadonlyReason = readonly && !rolePending ? '閲覧のみのため選べません' : null
   useEffect(() => {
     if (page > pageCount) setPage(pageCount)
   }, [page, pageCount])
@@ -474,19 +498,26 @@ export default function InflowListV8({
   }, [onRouteCountChange, routeCountAvailable, accountRows.length])
 
   /* ===== 行の「…」 ===== */
-  const qrFor = (row: RouteRow): QrRoute => ({
-    refCode: row.refCode,
-    couponEnabled: routes.find((route) => route.id === row.entryRouteId)?.couponEnabled,
-    name: row.name,
-    genre: row.genre,
-    isActive: row.isActive,
-    id: row.entryRouteId ?? undefined,
+  const withShopName = <T extends QrRoute>(route: T, lineAccountId: string | null | undefined): T => ({
+    ...route, shopName: accounts?.find((account) => account.id === (lineAccountId ?? selectedAccountId))?.name,
   })
+  const qrFor = (row: RouteRow): QrRoute => {
+    const entry = routes.find((route) => route.id === row.entryRouteId)
+    return withShopName({
+      refCode: row.refCode,
+      urlSlug: row.urlSlug,
+      couponEnabled: entry?.couponEnabled,
+      name: row.name,
+      genre: row.genre,
+      isActive: row.isActive,
+      id: row.entryRouteId ?? undefined,
+    }, entry?.lineAccountId)
+  }
   const rowMenuItems = (row: RouteRow): ActionMenuItem[] => {
     const items: ActionMenuItem[] = []
     {
       items.push({ id: 'qr', label: 'QRコードを見る', onSelect: () => { setOpenMenuRefCode(null); setQrRoute(qrFor(row)) } })
-      items.push({ id: 'copy', label: 'URLをコピー', content: <CopyTextButton role="menuitem" value={referralUrl(row.refCode)} aria-label={`${row.name}のURLをコピー`} />, onSelect: () => {} })
+      items.push({ id: 'copy', label: 'URLをコピー', content: <CopyTextButton role="menuitem" value={referralUrl(row.urlSlug)} aria-label={`${row.name}のURLをコピー`} />, onSelect: () => {} })
     }
     // 閲覧のみ権限には押せない項目を置かず、参照系（QR・コピー）だけ残す。
     if (row.entryRouteId && !readonly) {
@@ -494,8 +525,8 @@ export default function InflowListV8({
       if (target) {
         items.push({
           id: 'edit',
-          label: 'リンクを編集',
-          onSelect: () => { setOpenMenuRefCode(null); router.push(`/inflow-links/edit?id=${encodeURIComponent(target.id)}`) },
+          label: '編集する',
+          onSelect: () => { setOpenMenuRefCode(null); router.push(`/inflow-links/detail?id=${encodeURIComponent(target.id)}`) },
         })
       }
       if (target && canManageRole(role)) items.push({
@@ -506,13 +537,13 @@ export default function InflowListV8({
         ? {
           id: 'resume',
           label: '受付を再開する',
-          onSelect: () => void toggleRouteActive(row.entryRouteId!, true, row.name),
+          onSelect: () => void toggleRouteActive(row.entryRouteId!, true, row.name, target?.updatedAt ?? ''),
         }
         : {
           id: 'stop',
           label: '受付を止める',
           tone: 'danger' as const,
-          onSelect: () => { const value = { id: row.entryRouteId!, name: row.name, routeAccountId: target?.lineAccountId ?? null, generation: accountScope.current.generation }; activeStop.current = value; setOpenMenuRefCode(null); setStopError(''); setStopTarget(value) },
+          onSelect: () => { const value = { id: row.entryRouteId!, name: row.name, updatedAt: target?.updatedAt ?? '', routeAccountId: target?.lineAccountId ?? null, generation: accountScope.current.generation }; activeStop.current = value; setOpenMenuRefCode(null); setStopError(''); setStopTarget(value) },
         })
     }
     return items
@@ -630,16 +661,15 @@ export default function InflowListV8({
           <DataTable columnSizing="content" columnLayout={{ headHeight: 'var(--polish-table-head)', rowHeight: 'var(--polish-table-row)', gap: 'var(--tpl-il-col-gap)', padding: '0 var(--tpl-list-inset)', bodyTextSize: 'var(--polish-text-body)', numberInset: 'var(--tpl-il-num-pad-end)', collapseScope: 'page' }}>
             <thead>
               <TableHeadRow data-table-layout="columns">
-                <Th className={styles.colCheck}>
-                  {readonly ? <UnavailableSelection label="このページの全経路をまとめて操作の対象にする" /> : <SaveErrorField names={["allShownSelected","selectedRouteIds","all_shown_selected","selected_route_ids"]}><Checkbox
-                    aria-label="表示中の登録済み経路をすべて選ぶ"
-                    checked={allShownSelected}
-                    indeterminate={!allShownSelected && selectableIds.some((id) => selectedRouteIds.has(id))}
-                    disabled={selectableIds.length === 0}
-                    title={selectableIds.length === 0 ? 'まとめて操作できる登録済みの経路がありません' : undefined}
-                    onCheckedChange={(checked) => setSelectedRouteIds(checked ? new Set(selectableIds) : new Set())}
-                  /></SaveErrorField>}
-                </Th>
+                <ListLeadTh selection={{
+                  label: '表示中の登録済み経路をすべて選ぶ',
+                  resetKey: selectionResetKey,
+                  checked: allShownSelected,
+                  indeterminate: !allShownSelected && pageSelectableIds.some((id) => selectedRouteIds.has(id)),
+                  unavailableReason: leadReadonlyReason ?? (!rolePending && pageSelectableIds.length === 0 ? 'まとめて操作できる登録済みの経路がありません' : null),
+                  disabled: rolePending,
+                  onCheckedChange: (checked) => { if (!readonly) setSelectedRouteIds((current) => { const next = new Set(current); for (const id of pageSelectableIds) { if (checked) next.add(id); else next.delete(id) } return next }) },
+                }} />
                 <Th grow>友だち追加URL名</Th>
                 <Th collapseAt="narrow" className={styles.colPool}>追加先</Th>
                 <Th className={styles.colBecame}>友だちになったら</Th>
@@ -670,25 +700,22 @@ export default function InflowListV8({
                 )
                 return (
                   <Tr selected={Boolean(r.entryRouteId && selectedRouteIds.has(r.entryRouteId))} key={r.refCode} href={r.source === 'entry_route' && r.entryRouteId ? `/inflow-links/detail?id=${encodeURIComponent(r.entryRouteId)}` : undefined} data-table-layout="columns" data-row-id={r.entryRouteId ?? r.refCode}>
-                    <Td className={styles.colCheck}>
-                      {r.entryRouteId && !readonly ? (
-                        <SaveErrorField names={[`currentRows.${saveFieldIndex}.entryRouteId`,`currentRows.${saveFieldIndex}.entry_route_id`,"entryRouteId","r.entryRouteId","selectedRouteIds","entry_route_id","r.entry_route_id","selected_route_ids"]}><Checkbox
-                          aria-label={`${r.name}をまとめて操作の対象にする`}
-                          checked={selectedRouteIds.has(r.entryRouteId)}
-                          onCheckedChange={(checked) => {
-                            const id = r.entryRouteId!
-                            setSelectedRouteIds((current) => {
-                              const next = new Set(current)
-                              if (checked) next.add(id)
-                              else next.delete(id)
-                              return next
-                            })
-                          }}
-                        /></SaveErrorField>
-                      ) : (
-                        <UnavailableSelection label={`${r.name}をまとめて操作の対象にする`} reason={readonly ? "閲覧のみのため選べません" : "まとめて操作は登録済みの流入経路だけに使えます"} />
-                      )}
-                    </Td>
+                    <ListLeadCell selection={{
+                      label: `${r.name}をまとめて操作の対象にする`,
+                      checked: Boolean(r.entryRouteId && selectedRouteIds.has(r.entryRouteId)),
+                      unavailableReason: leadReadonlyReason ?? (rolePending || r.entryRouteId ? null : 'まとめて操作は登録済みの流入経路だけに使えます'),
+                      disabled: rolePending,
+                      onCheckedChange: (checked) => {
+                        const id = r.entryRouteId
+                        if (!id || readonly) return
+                        setSelectedRouteIds((current) => {
+                          const next = new Set(current)
+                          if (checked) next.add(id)
+                          else next.delete(id)
+                          return next
+                        })
+                      },
+                    }} />
                     <Td grow data-list-name-cell>
                       <FolderDotName folder={r.genre ? { name: r.genre } : null}>{nameNode}</FolderDotName>
                     </Td>
@@ -751,7 +778,7 @@ export default function InflowListV8({
                           <Button
                             size="compact"
                             data-row-quick-action=""
-                            onClick={() => setEditing({ register: r.refCode })}
+                            onClick={() => setRegistering(r.refCode)}
                             title="未登録 ref を登録します。流入実績はそのまま引き継がれます。"
                           >
                             登録する
@@ -769,7 +796,7 @@ export default function InflowListV8({
           </DataTable>
         </div>
 
-        <BulkBar filtered={Boolean(normalizedSearch || filter !== 'all' || selectedGenre)} count={selectedRouteIds.size} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
+        <BulkBar runner={bulkRunner} filtered={Boolean(normalizedSearch || filter !== 'all' || selectedGenre)} count={selectedRoutes.length} onClear={() => setSelectedRouteIds(new Set())} total={selectableIds.length} onSelectAll={() => setSelectedRouteIds(new Set(selectableIds))} hint="まとめて操作できるのは登録済みの経路だけです">
           <Button onClick={() => setBulkAction('pause')}>まとめて止める</Button>
           <Button onClick={() => setBulkAction('resume')}>まとめて再開する</Button>
           <Button onClick={() => setBulkAction('move')}>フォルダへ移す</Button>
@@ -784,37 +811,31 @@ export default function InflowListV8({
     </ListPagePagination>
   ) : null
 
-  const routeEditor = editing ? (auxiliaryError?<ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={()=>setAuxiliaryRetry(value=>value+1)}/>: <EditRouteDialog surface={editId !== undefined ? 'page' : 'dialog'}
-            route={editing === 'new' || (typeof editing === 'object' && 'register' in editing) ? null : editing}
-            initialRefCode={typeof editing === 'object' && editing !== null && 'register' in editing ? editing.register : undefined}
-            initialGenre={editing === 'new' && selectedGenre !== UNCATEGORIZED ? selectedGenre : undefined}
-            pools={pools}
-            scenarios={scenarios}
-            templates={templates}
-            tags={tags}
-            existingGenres={genreNames}
-            poolMemberNames={poolMemberNames}
-            accountId={selectedAccountId}
-            onClose={() => editId ? router.push('/inflow-links') : setEditing(null)}
-            onSaved={(savedRoute, created) => {
-              if (editId !== undefined) { router.push(`/inflow-links?highlight=${savedRoute.id}`); return }
-              setEditing(null)
-              void load()
-              if (created) setQrRoute({ refCode: savedRoute.refCode, name: savedRoute.name, genre: savedRoute.genre, isActive: savedRoute.isActive, id: savedRoute.id })
-            }}
-          />) : null
-  if (editId !== undefined) {
-    if (loading) return <ListState kind="loading" />
-    if (readonly || !routeEditor) return <ListState kind="error" title="この経路を編集できません" description="権限と経路を確認してください。" />
-    return routeEditor
-  }
+  const registerDialog = registering === null ? null : auxiliaryError
+    ? <ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={() => setAuxiliaryRetry((value) => value + 1)} />
+    : <RegisterRouteDialog surface="dialog"
+        initialRefCode={registering}
+        pools={pools}
+        scenarios={scenarios}
+        templates={templates}
+        tags={tags}
+        existingGenres={genreNames}
+        poolMemberNames={poolMemberNames}
+        accountId={selectedAccountId}
+        onClose={() => setRegistering(null)}
+        onSaved={(savedRoute) => {
+          setRegistering(null)
+          void load()
+          setQrRoute(withShopName(savedRoute, savedRoute.lineAccountId))
+        }}
+      />
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
       skeleton
       help={readonly
             ? '行の「…」から QRコードを表示・URLをコピーできます。'
-            : '行の「…」から QRコードを表示・URLをコピー・リンクを編集・止める。左のチェックで、まとめて操作できます。'}
+            : '行の「…」から QRコードを表示・URLをコピー・編集する・止める。左のチェックで、まとめて操作できます。'}
       boardId="xbHxg"
       headingSize="regular"
       title="友だち追加URL"
@@ -902,12 +923,14 @@ export default function InflowListV8({
           description="この経路からの新しい受付が止まります。再開するまで、お客さまはこのリンクから登録できません。"
           confirmLabel="受付を停止する"
           destructive
+          confirmDisabled={stopConflict.conflicted} confirmDisabledReason={ROUTE_CONFLICT_REASON}
           error={stopError || undefined} onSuccess={() => { activeStop.current = null; setStopTarget(null) }} onCancel={() => { activeStop.current = null; setStopTarget(null); setStopError('') }}
           onConfirm={async () => {
             if (!stopTarget || activeStop.current !== stopTarget || stopTarget.generation !== accountScope.current.generation) return false
-            return toggleRouteActive(stopTarget.id, false, stopTarget.name, true)
+            return toggleRouteActive(stopTarget.id, false, stopTarget.name, stopTarget.updatedAt, true)
           }}
         >
+          {stopConflict.notice}
           <OperationTargetSummary accounts={[{ id: stopTarget?.routeAccountId ?? '', label: '経路の所属LINEアカウント' }]} externalTarget={{ label: '対象件数', name: stopTarget ? '1件' : null }} />
           <p className="text-body">受付先のすべてのアカウントは確認できません。リンクの設定や利用時の指定によって変わります。</p>
         </ConfirmDialog>
@@ -937,7 +960,7 @@ export default function InflowListV8({
             <TextField required value={deleteName} onChange={event => setDeleteName(event.target.value)} autoComplete="off" />
           </Field>
         </ConfirmDialog>
-        {routeEditor}
+        {registerDialog}
         {editingGenre ? (
           <GenreDialog
             genre={editingGenre === 'new' ? null : editingGenre}
@@ -948,17 +971,20 @@ export default function InflowListV8({
                 : [...current, savedGenre])
               if (previousName) {
                 setRoutes((current) => current.map((route) => (route.genre === previousName ? { ...route, genre: savedGenre.name } : route)))
+                // フォルダ名の変更は、中の経路の版も進める。
+                void load()
               }
               setSelectedGenre(savedGenre.name)
               setEditingGenre(null)
             }}
           />
         ) : null}
-        {qrRoute ? <QrDialog route={qrRoute} routes={routes} onClose={() => setQrRoute(null)} /> : null}
+        {qrRoute ? <QrDialog route={qrRoute} routes={routes.map((route) => withShopName(route, route.lineAccountId))} onClose={() => setQrRoute(null)} /> : null}
         {bulkAction ? (
           <BulkDialog
             scopeRef={accountScope}
             targets={selectedRoutes}
+            runner={bulkRunner}
             genreOptions={genreNames}
             initialAction={bulkAction}
             onApplied={(remainingIds) => {

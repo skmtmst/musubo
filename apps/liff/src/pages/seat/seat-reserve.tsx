@@ -41,13 +41,14 @@ import {
   zonedParts,
   zonedToday,
 } from '../../lib/seat-reserve.js';
-import SeatWaitlistSheet from '../../components/seat-waitlist-sheet.js';
-import WaitlistOfferSheet from '../../components/waitlist-offer-sheet.js';
+import DeferredSheet from '../../components/deferred-sheet.js';
 import SeatPick, { type DaySlots } from './seat-pick.js';
 import SeatCourse from './seat-course.js';
 import SeatConfirm from './seat-confirm.js';
 import SeatDone from './seat-done.js';
 import SeatMine from './seat-mine.js';
+const loadSeatWaitlistSheet = () => import('../../components/seat-waitlist-sheet.js');
+const loadWaitlistOffer = () => import('../../components/waitlist-offer-content.js');
 const RestaurantMenu = lazy(() => import('../restaurant-menu/menu.js'));
 import { restaurantInitialOptions, restaurantLinkPath, type RestaurantInitialPrefetch } from '../../lib/restaurant-initial.js';
 import { getLiffId } from '../../lib/liff-auth.js';
@@ -971,7 +972,8 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
               onOpenWaitlist={eligibleWaitlistSlots.length > 0 ? () => setWaitlistOpen(true) : undefined}
             />
             {waitlistEnabled && waitlistOpen && eligibleWaitlistSlots.length > 0 && (
-              <SeatWaitlistSheet
+              <DeferredSheet label="空いたら知らせる" load={loadSeatWaitlistSheet} onClose={() => setWaitlistOpen(false)}>
+                {(SeatWaitlistSheet) => <SeatWaitlistSheet
                 storeId={store.id}
                 storeName={store.name}
                 timeZone={store.timezone}
@@ -983,7 +985,8 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
                   setWaitlistOpen(false);
                   waitlistLoadedStoreRef.current = null;
                 }}
-              />
+              />}
+              </DeferredSheet>
             )}
             {canRefer && (!referralLoaded || referralError || referralRetrying || referrals.length > 0) && <section className="space-y-3" aria-label="系列店の案内">
               {referrals.length>0 && <h2 className="text-[13px] leading-5 font-bold text-ink">近くの系列店なら空いています</h2>}
@@ -1233,7 +1236,8 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
         onCancel={() => setRemovingWaitlist(null)}
       />
       {waitlistOffer ? (
-        <WaitlistOfferSheet
+        <DeferredSheet label="空いたら知らせる" load={loadWaitlistOffer} onClose={() => setWaitlistOffer(null)}>
+          {(WaitlistOfferContent) => <WaitlistOfferContent
           id={waitlistOffer.id}
           seat
           decline={waitlistOffer.decline}
@@ -1242,7 +1246,8 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
             void loadMine(store).catch((err) => logFailure('seat-mine', err));
             void loadWaitlists(store, { silent: true });
           }}
-        />
+        />}
+        </DeferredSheet>
       ) : null}
       <SubmittingOverlay open={submittingKind !== null} title={submittingKind ? SUBMITTING_TITLES[submittingKind] : ''} />
     </LiffLookScope>

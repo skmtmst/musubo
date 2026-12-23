@@ -544,8 +544,11 @@ export async function loadPublishedFriendAddCandidates(
         WHERE r.line_account_id = ? AND r.friend_kind = ?
           AND r.status = 'published' AND r.archived_at IS NULL
           AND (
-            (r.is_unknown_route_fallback = 0 AND ? IS NOT NULL AND EXISTS (
-              SELECT 1 FROM json_each(v.definition_snapshot, '$.routeIds') WHERE value = ?
+            (r.is_unknown_route_fallback = 0 AND (
+              json_type(v.definition_snapshot, '$.allRoutes') = 'true'
+              OR (? IS NOT NULL AND EXISTS (
+                SELECT 1 FROM json_each(v.definition_snapshot, '$.routeIds') WHERE value = ?
+              ))
             ))
             OR r.is_unknown_route_fallback = 1
           )

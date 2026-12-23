@@ -559,6 +559,13 @@ async function rowScopedReminderAccountIds(
  * 表ごとの照合だけをここに集約する。
  */
 async function resourceOwnerAccountId(c: Context<Env>): Promise<string | null> {
+  if (c.req.path === '/api/entry-routes/slug-availability') {
+    const routeId = c.req.query('routeId');
+    if (!routeId) return null;
+    const row = await dbFor(c.env).prepare('SELECT line_account_id AS account_id FROM entry_routes WHERE id=?')
+      .bind(routeId).first<{ account_id: string | null }>();
+    return row?.account_id ?? null;
+  }
   for (const { pattern, sql, fallbackSql } of RESOURCE_ACCOUNT_LOOKUPS) {
     const match = pattern.exec(c.req.path);
     if (!match) continue;

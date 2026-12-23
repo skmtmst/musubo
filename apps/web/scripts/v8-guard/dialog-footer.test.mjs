@@ -74,3 +74,52 @@ for (const width of [1152, 1440]) test(`dialog footer ${width}`, async () => {
     } finally { await browser.close() }
   }
 })
+
+/*
+ * かんたんに送るの足元：［キャンセル］［下書き保存］［確認へ進む］は窓の真ん中に1段で並び、
+ * ［下書き保存］を押して保存している間も幅と段が動かない。
+ */
+for (const width of [1024, 1152, 1440]) test(`quick send footer one row ${width}`, async () => {
+  const browser = await connectGuardBrowser()
+  const dir = join(output, `quick-send-${width}`); mkdirSync(dir, { recursive: true })
+  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'ja-JP' })
+  const page = await context.newPage(), pending = trackPendingApiRequests(page), errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value) }, PARITY_INIT)
+  // 下書きの保存は返さず、保存している間の形を測る。
+  await stubApi(page, (method, path) => method === 'POST' && new URL(path, base).pathname === '/api/broadcasts' ? new Promise(() => {}) : mockFetch(method, path))
+  const measure = () => page.evaluate(() => {
+    const footer = [...document.querySelectorAll('[role="dialog"] [data-dialog-actions]')].pop()
+    return [...footer.querySelectorAll(':scope > span:not([data-dialog-action-leading]) button')].map(button => {
+      const box = button.getBoundingClientRect()
+      return { label: button.getAttribute('aria-label') || button.textContent.trim(), top: Math.round(box.top), width: Math.round(box.width) }
+    })
+  })
+  try {
+    await page.goto(base + '/broadcasts', { waitUntil: 'domcontentloaded' })
+    await waitForNavigationContent(page, pending)
+    await page.getByRole('button', { name: /^配信を作る/ }).click()
+    await page.getByRole('menuitem', { name: /^かんたんに送る/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'かんたんに送る', exact: true })
+    await dialog.waitFor({ state: 'visible' })
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"] [aria-busy="true"]'))
+    // 開く動きと字体の読み込みが終わってから測る（動きの途中は窓が縮んで見える）。
+    await page.evaluate(() => document.fonts.ready)
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'))
+    const before = await measure()
+    await page.screenshot({ animations: 'disabled', path: join(dir, 'before.png') })
+    assert.deepEqual(before.map(item => item.label), ['キャンセル', '下書き保存', '確認へ進む'])
+    assert.equal(new Set(before.map(item => item.top)).size, 1, `1段に並ぶ：${JSON.stringify(before)}`)
+    await page.locator('#quick-send-v8-text').fill('年末年始の営業のお知らせです。')
+    await dialog.getByRole('button', { name: '下書き保存', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('[role="dialog"] [aria-busy="true"]'))
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity))
+    const saving = await measure()
+    await page.screenshot({ animations: 'disabled', path: join(dir, 'saving.png') })
+    assert.equal(new Set(saving.map(item => item.top)).size, 1, `保存している間も1段：${JSON.stringify(saving)}`)
+    assert.deepEqual(saving.map(item => item.width), before.map(item => item.width))
+    assert.deepEqual(errors, [])
+  } finally {
+    try { await context.close() } finally { await browser.close() }
+  }
+})

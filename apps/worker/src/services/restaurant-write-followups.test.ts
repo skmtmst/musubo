@@ -100,23 +100,25 @@ it('待ち人の先頭が入れないときは追い越さず、空いた卓の�
  VALUES('steal','store-ginza','phone','割込み',2,'${from}','${to}','table-ginza','confirmed')`)).toThrow(/table_conflict/);
 });
 
-it('媒体の設定があれば閉鎖タスクと通知を省かず、失敗した通知を同じキーで回収する',async()=>{
+it('満席では時間帯の通知にまとめ、失敗した通知を同じキーで回収する',async()=>{
  f.raw.exec(`INSERT INTO rt_media(id,code,name,parser_key) VALUES('medium','sample','見本媒体','test');
    INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-ginza','medium',1);
    INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,line_uid) VALUES('manager','org-fixture','store-ginza','見本担当','store_manager','recipient');
    INSERT INTO rt_inventory_rules(store_id,threshold,stop_line,stop_same_day,notify) VALUES('store-ginza',2,1,1,1);`);
  reserve();await restaurantWriteFollowups(env(),'store-ginza','booking');
  expect(f.raw.prepare('SELECT status FROM rt_reservation_close_tasks').all()).toEqual([{status:'close'}]);
- const outbox=f.raw.prepare('SELECT id,retry_key,sent_at FROM rt_reservation_close_outbox').all() as Array<{id:string;retry_key:string;sent_at:string|null}>;
+ const outbox=f.raw.prepare('SELECT id,retry_key,sent_at FROM rt_inventory_notification_outbox').all() as Array<{id:string;retry_key:string;sent_at:string|null}>;
+ // 満席の時間帯を通知するとき、予約ごとのoutboxは増送しない。
+ expect(f.raw.prepare('SELECT sent_at FROM rt_reservation_close_outbox').get()).toEqual({sent_at:null});
  expect(outbox).toHaveLength(1);expect(outbox[0]).toMatchObject({sent_at:null});
  const key=vi.mocked(sendAutomaticBookingLine).mock.calls.at(-1)?.[1].retryKey;
  expect(key).toBeTruthy();
- f.raw.exec("UPDATE rt_reservation_close_outbox SET lease_until=NULL;UPDATE rt_reservations SET note='同じ予約の再確認' WHERE id='booking'");
+ f.raw.exec("UPDATE rt_inventory_notification_outbox SET lease_until=NULL;UPDATE rt_reservations SET note='同じ予約の再確認' WHERE id='booking'");
  vi.mocked(sendAutomaticBookingLine).mockResolvedValueOnce(true);
  await restaurantWriteFollowups(env(),'store-ginza');
  expect(vi.mocked(sendAutomaticBookingLine).mock.calls.at(-1)?.[1].retryKey).toBe(key);
- expect(f.raw.prepare('SELECT id,retry_key FROM rt_reservation_close_outbox').all()).toEqual(outbox.map(({id,retry_key})=>({id,retry_key})));
- expect(f.raw.prepare('SELECT sent_at FROM rt_reservation_close_outbox').get()).not.toEqual({sent_at:null});
+ expect(f.raw.prepare('SELECT id,retry_key FROM rt_inventory_notification_outbox').all()).toEqual(outbox.map(({id,retry_key})=>({id,retry_key})));
+ expect(f.raw.prepare('SELECT sent_at FROM rt_inventory_notification_outbox').get()).not.toEqual({sent_at:null});
 });
 
 
