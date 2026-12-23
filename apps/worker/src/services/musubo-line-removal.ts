@@ -156,12 +156,12 @@ async function completeRemoval(env: WorkerBindings, removal: RemovalRow, now: st
       .bind(now, now, removal.tenant_id, removal.line_account_id),
     env.DB.prepare(`UPDATE line_accounts SET is_active=0,is_default=0,
       inactive_reason='manual',inactive_reason_detail='musuboの利用終了',inactivated_at=?,updated_at=?
-      WHERE id=? AND tenant_id=? AND is_active=1 AND changes()=1`)
+      WHERE id=? AND tenant_id=? AND is_active=1 AND changes()=1 RETURNING id`)
       .bind(now, now, removal.line_account_id, removal.tenant_id),
     noticeInsert(env.DB, removal, 'ended', snapshot, now),
   ]);
   if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1
-    || (results[2]?.meta?.changes ?? 0) !== 1) throw new Error('LINE removal state changed');
+    || results[2]?.results.length !== 1) throw new Error('LINE removal state changed');
 }
 
 /** Durable intent first; repeated calls repair an unknown Stripe or D1 result. */

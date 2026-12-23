@@ -95,6 +95,10 @@ function asD1(sqlite: Database.Database): D1Database {
           _statement: Database.Statement;
           _params: unknown[];
         };
+        if (item._statement.reader) {
+          const results = item._statement.all(...item._params);
+          return { success: true, results, meta: { changes: item._statement.readonly ? 0 : results.length } };
+        }
         const result = item._statement.run(...item._params);
         return { success: true, results: [], meta: { changes: result.changes } };
       }))();
