@@ -45,7 +45,7 @@ export async function discardPartialCopy(copyId: string): Promise<boolean> {
   }
 }
 
-/** 作りかけのコピーを取り消したときに出す文。 */
+/** 作りかけのコピーが残っていない場合の文。 */
 export function duplicateDiscardedMessage(stage: string, reason: string): string {
   return `「${stage}」を写せなかったため、複製を取り消しました。${reason}`
 }
