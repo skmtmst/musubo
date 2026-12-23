@@ -88,19 +88,19 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     kind: 'google_post', table: 'rt_google_posts',
     from: 'rt_google_posts t LEFT JOIN rt_stores s ON s.id = t.store_id',
-    // 絞り: 消した投稿は戻す口が無い。
+    // 絞り: 削除済みの投稿は戻す口が無い。
     where: 't.deleted_at IS NULL', name: "COALESCE(NULLIF(t.title, ''), substr(t.summary, 1, 30))", account: 's.line_account_id',
     text: ['media_json'], ids: ['instagram_media_id'], idInText: true,
     href: () => '/restaurant-test/google',
   },
   {
-    // 絞り: 消したスタッフは戻す口が無い。
+    // 絞り: 削除済みのスタッフは戻す口が無い。
     kind: 'booking_staff', table: 'staff', where: 't.deleted_at IS NULL', name: 't.display_name', account: 't.line_account_id',
     text: ['profile_image_url'], coveredIds: ['photo_media_id'],
     href: () => '/booking/staff',
   },
   {
-    // 絞り: 消したメニューは戻す口が無い。
+    // 絞り: 削除済みのメニューは戻す口が無い。
     kind: 'booking_menu', table: 'menus', where: 't.deleted_at IS NULL', name: 't.name', account: 't.line_account_id',
     text: ['image_url'], coveredIds: ['photo_media_id'],
     href: () => '/booking/menus?tab=photos',
@@ -127,7 +127,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     href: ({ refId }) => `/form-submissions/edit?id=${enc(refId)}`,
   },
   {
-    // 絞り: 送った・取り消した・失敗した予約は打ち切りで、もう一度送らない。
+    // 絞り: 送信済み・取消済み・失敗の予約は打ち切りで、もう一度送らない。
     kind: 'scheduled_chat_send', table: 'scheduled_chat_sends', where: "t.status IN ('scheduled', 'sending')",
     name: "'予約した送信（' || t.scheduled_at || '）'", account: 't.line_account_id',
     text: ['content', 'sender_snapshot_json'],
@@ -142,7 +142,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     name: 'MAX(t.asset_name)', account: 't.line_account_id', text: ['payload_snapshot'],
   },
   {
-    // 絞り: 取り消した利用は戻さない。
+    // 絞り: 取消済みの利用は戻さない。
     kind: 'coupon_receipt', table: 'coupon_redemptions', where: 't.revoked_at IS NULL', id: 't.asset_id', groupBy: 't.asset_id, t.line_account_id',
     name: 'NULL', account: 't.line_account_id', text: ['payload_snapshot'],
   },
@@ -217,7 +217,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     account: 'g.account_id', coveredText: ['image_r2_key'],
   },
   {
-    // 絞り: 終わった・取り消した予定と、再試行し尽くした失敗はもう切り替えない。
+    // 絞り: 完了・取消済みの予定と、再試行し尽くした失敗はもう切り替えない。
     kind: 'rich_menu', table: 'rich_menu_schedules', where: "t.status NOT IN ('completed', 'cancelled', 'failed')",
     name: "'リッチメニューの切り替え予定'", account: 't.account_id', text: ['definition_snapshot'],
   },
@@ -317,7 +317,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   },
   {
     kind: 'reminder', table: 'friend_reminders', from: 'friend_reminders t JOIN reminders r ON r.id = t.reminder_id',
-    // 絞り: 終わった・取り消した登録はもう届かない。
+    // 絞り: 完了・取消済みの登録はもう届かない。
     where: "t.status = 'active'", id: 't.reminder_id', groupBy: 't.reminder_id', name: 'MAX(r.name)', account: 'MAX(r.line_account_id)',
     text: ['template_version_snapshot'],
   },
