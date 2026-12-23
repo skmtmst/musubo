@@ -160,6 +160,34 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
     expect(api.createRoute).not.toHaveBeenCalled()
   })
 
+  it('切替先の候補が0件で読み終えた時は、行の題も欄も「今は選べません」と出し、未設定や読み込み中と言わない', async () => {
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    await addAction('タグを付ける', '会員')
+    TAGS['account-3'] = []
+    fixture.accountId = 'account-3'
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await waitFor(() => expect(host.textContent).toContain('今のアカウントにありません'))
+    expect(host.textContent).toContain('タグを付ける今は選べません')
+    expect(host.textContent).not.toContain('タグを付ける未設定')
+    expect(host.textContent).not.toContain('読み込み中…')
+  })
+
+  it('切り替えて戻す途中で戻り先を読んでいる間は、前のアカウントの候補で「今は選べません」と赤くしない', async () => {
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    await addAction('タグを付ける', '会員')
+    fixture.accountId = 'account-2'
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await waitFor(() => expect(host.textContent).toContain('今のアカウントにありません'))
+    api.tagsList.mockImplementation(() => new Promise(() => {}))
+    fixture.accountId = 'account-1'
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle()
+    expect(host.textContent).not.toContain('今は選べません')
+    expect(host.querySelector('[aria-invalid="true"]')).toBeNull()
+  })
+
   it('外すものがなければ知らせは出ない', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle()
