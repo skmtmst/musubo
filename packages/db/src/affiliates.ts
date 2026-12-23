@@ -4,7 +4,6 @@ import { sqlIdSet } from './id-queries.js';
 import { readFolderAssignment } from './folder-assignment.js';
 import { jstNow } from './utils.js';
 import { FRIEND_ADD_WINNER_SUBQUERY } from './affiliate-report.js';
-import { affiliatePendingConversionsSubquery } from './affiliate-settlements.js';
 import { generateRefSlug } from './affiliate-links.js';
 
 /** 認証利用者が読める紹介者の所属範囲。tenant と account の両方を必須にする。 */
@@ -51,7 +50,19 @@ export async function getAffiliates(
   const scoped = scope ? affiliateScopeSql(scope, 'a.') : null;
   const result = await db
     .prepare(
-      `SELECT a.*, ${affiliatePendingConversionsSubquery('a')} AS pending_conversions FROM affiliates a${scoped ? ` WHERE ${scoped.sql}` : ''} ORDER BY a.created_at DESC`,
+      `SELECT a.*, COALESCE(p.n, 0) AS pending_conversions
+         FROM affiliates a
+         LEFT JOIN (
+           SELECT x.id, COUNT(*) AS n
+             FROM conversion_events ce
+             JOIN friends f ON f.id = ce.friend_id
+             JOIN affiliates x
+               ON x.line_account_id = f.line_account_id
+              AND x.id = COALESCE(ce.affiliate_id, (SELECT y.id FROM affiliates y WHERE y.code = ce.affiliate_code))
+            WHERE COALESCE(NULLIF(TRIM(ce.approval_status), ''), 'pending') = 'pending'
+            GROUP BY x.id
+         ) p ON p.id = a.id${scoped ? ` WHERE ${scoped.sql}` : ''}
+        ORDER BY a.created_at DESC`,
     )
     .bind(...(scoped?.binds ?? []))
     .all<Affiliate>();

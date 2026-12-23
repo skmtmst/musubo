@@ -325,6 +325,46 @@ describe('紹介停止と支払い確定の追記台帳', () => {
       .toEqual({ is_active: 0, lifecycle_status: 'paused' });
   });
 
+  test('別店舗の友だちに紐づく承認待ち成果は数えず、複数紹介者の件数を一括集計する', async () => {
+    sqlite.exec(`
+      INSERT INTO line_accounts VALUES ('account-2', 'tenant-1');
+      INSERT INTO friends VALUES ('friend-other-shop', 'account-2');
+      INSERT INTO affiliates
+        (id, tenant_id, line_account_id, name, code, commission_rate, is_active,
+         friend_id, hold_days, payout_cycle, created_at)
+      VALUES
+        ('affiliate-zero', 'tenant-1', 'account-1', '成果ゼロ紹介者', 'zero01', 0, 1,
+         'friend-1', 0, '月末締め', '2026-08-02T00:00:00Z'),
+        ('affiliate-cross', 'tenant-1', 'account-1', '別店友だちのみ紹介者', 'cross01', 0, 1,
+         'friend-1', 0, '月末締め', '2026-08-03T00:00:00Z');
+      INSERT INTO conversion_events VALUES
+        ('cv-cross-id', 'purchase', 'friend-other-shop', 'affiliate-cross', NULL, 'cross01', 'pending', NULL, 10000, '購入', NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+        ('cv-cross-code', 'purchase', 'friend-other-shop', NULL, 'cross01', 'cross01', NULL, NULL, 10000, '購入', NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+        ('cv-north-code', 'purchase', 'friend-1', NULL, 'north', 'north', '', NULL, 8000, '購入', NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    `);
+
+    const scope = { tenantId: 'tenant-1', allowedLineAccountIds: ['account-1'] };
+    const list = await getAffiliates(db, scope);
+    const byId = new Map(list.map((row) => [row.id, row.pending_conversions]));
+    expect(byId.get('affiliate-1')).toBe(2);
+    expect(byId.get('affiliate-zero')).toBe(0);
+    expect(byId.get('affiliate-cross')).toBe(0);
+
+    const crossImpact = await getAffiliateArchiveImpact(db, {
+      tenantId: 'tenant-1',
+      affiliateId: 'affiliate-cross',
+      lineAccountId: 'account-1',
+    });
+    expect(crossImpact?.pendingConversions).toBe(0);
+    expect(await updateAffiliateLifecycle(db, {
+      tenantId: 'tenant-1',
+      affiliateId: 'affiliate-cross',
+      lineAccountId: 'account-1',
+      lifecycle: 'paused',
+      requireNoPendingConversions: true,
+    })).toBe(true);
+  });
+
   test('アーカイブ済みの紹介者へ一時停止を送っても停止状態へ戻さない', async () => {
     expect(await updateAffiliateLifecycle(db, {
       tenantId: 'tenant-1',

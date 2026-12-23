@@ -162,6 +162,7 @@ describe('紹介停止・アーカイブ', () => {
       tenantId: 'tenant-1',
       lineAccountId: 'account-1',
       lifecycle: 'paused',
+      requireNoPendingConversions: false,
     }));
     expect(await stopped.json()).toMatchObject({ success: true, data: { recordsPreserved: true } });
   });
