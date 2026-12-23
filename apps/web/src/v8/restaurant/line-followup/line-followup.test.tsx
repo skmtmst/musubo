@@ -254,7 +254,10 @@ it('作成待ちはスイッチをオフで示し、送られないことと作�
  const pending=within(card('reservation_created'))
  expect(pending.getByRole('switch').getAttribute('aria-checked')).toBe('false')
  expect(pending.getByText('作成待ち・まだ送られません')).toBeTruthy()
- expect(pending.getByText('作るまでは、決まった短い確認を送ります')).toBeTruthy()
+ // 作るまで決まった短い確認を送ることは、札の「？」の中で伝える（カードの高さをそろえるため行には出さない）。
+ expect(pending.queryByText(/作るまでは、決まった短い確認を送ります/)).toBeNull()
+ fireEvent.click(pending.getByRole('button',{name:'作成待ち・まだ送られませんの説明'}))
+ expect(within(pending.getByRole('note')).getByText(/作るまでは、決まった短い確認を送ります/)).toBeTruthy()
  expect(screen.getByText(/オン 0つ・変更 0件・作成待ち 2件/)).toBeTruthy()
  fireEvent.click(pending.getByRole('switch'))
  await screen.findByRole('dialog',{name:'予約したときを変える'})

@@ -122,3 +122,12 @@ it('時間の盤では、卓の数が多くても先に気づけるよう未配�
   expect(row.compareDocumentPosition(screen.getByRole('group', { name: '時間の目盛り' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(row.compareDocumentPosition(firstTable) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
+
+it('印刷の盤でも、卓が決まっていない予約を盤の前に畳まず全件出し、卓を決める操作は出さない', () => {
+  const many = Array.from({ length: 5 }, (_, index) => ({ ...entry, id: `u-${index}`, customerName: `見本 ${index}` }))
+  const { container } = render(<ReservationBoard paper entries={many} resources={tables} dates={['2026-10-31']} axis="resource" onOpen={vi.fn()} />)
+  const region = screen.getByRole('region', { name: '未配席の予約' })
+  for (const e of many) expect(within(region).getByText(new RegExp(e.customerName))).toBeTruthy()
+  expect(within(region).queryByRole('button', { name: /卓を決める|ほか/ })).toBeNull()
+  expect(region.compareDocumentPosition(container.querySelector('[data-board-paper]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})

@@ -30,6 +30,13 @@ import { FollowupMessageSample } from './message-sample'
 import { TestStartDialog } from './test-start-dialog'
 import styles from './board.module.css'
 type Progress={key:string;name:string;state:'pending'|'done'|'failed';description?:string}
+/** カードの行の数（題・いつ送るか・札・見本・見本の案内・下の操作・注意の文）。同じ段のカードは行ごとにそろう。 */
+const CARD_ROWS=7
+/** 札の「？」の中身。送信中でない理由と、予約したときは作るまで決まった短い確認を送ること。 */
+function badgeHelp(row:FollowupCardModel){
+ const notes=[row.enabled&&!row.sending?row.reason:null,row.trigger==='reservation_created'&&!row.sending?'作るまでは、決まった短い確認を送ります':null].filter(Boolean)
+ return notes.length?notes.join('。'):undefined
+}
 export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false}:{accountId:string;storeId:string;storeName:string;role:string|null;repairForm?:boolean}){
  const { guide } = useSharedGuide() ?? {}
  const guiding = guide?.phase === 'active' && guide.stepKey === 'followup'
@@ -169,28 +176,30 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   {snapshot.page.template?.sending_status==='pending'&&<Notice tone="info" action={<Button href="/restaurant-test/approvals">承認の状況を見る →</Button>}>以前の送り方は承認を待っています。新しい送り方を保存した後は、この画面でテスト送信と承認を進めてください。</Notice>}
   {snapshot.page.setup?.notUsing&&<Notice tone="info">この店では、今は使わないと設定しています。送り方をオンにして保存すると、この設定は外れます。</Notice>}
   </NoticeStack>
-  <PhonePreviewSizingContext.Provider value="card"><ListPageCards columns={4} narrowColumns={2} inset="parent">
+  <PhonePreviewSizingContext.Provider value="card"><ListPageCards columns={4} narrowColumns={2} inset="parent" alignRows={CARD_ROWS}>
    <Card as="article" padding="default" gap="tight" layout="vertical" aria-label="予約の回答フォーム" lead={<>
     <div className={styles.head}><h2>予約の回答フォーム</h2></div>
     <div className={styles.timing}><p>リッチメニューの「予約」で開く</p><Button variant="text" size="inline" textTone="accent" disabled={!canManage||busy} lockedReason={lockedReason} onClick={openFormEditor}>変更する</Button></div>
+    <span className={styles.slot} aria-hidden="true"/>
    </>}>
     <div className={styles.sample}>
      <ReservationFormSample deviceLabel="予約の回答フォームの端末見本" definition={form} storeName={storeName} compact/>
     </div>
     <p className={styles.support}>見本の中を上下にスクロールできます</p>
+    <span className={styles.slot} aria-hidden="true"/>
+    <span className={styles.slot} aria-hidden="true"/>
    </Card>
    {rows.map(row=><Card as="article" key={row.trigger} padding="default" gap="tight" layout="vertical" aria-label={FOLLOWUP_NAMES[row.trigger]} lead={<>
     <div className={styles.head}><h2>{FOLLOWUP_NAMES[row.trigger]}</h2><span className={styles.switch} data-guide-anchor={row === guideRow && !row.enabled ? 'followup.start' : undefined}><Toggle label={`${FOLLOWUP_NAMES[row.trigger]}を使う`} checked={row.enabled&&!row.needsCreate} disabled={!canManage||busy||(!row.enabled||row.needsCreate)&&!row.editable} disabledReason={row.needsCreate&&!row.editable?'中身を確認できないため、ここでは作成できません':undefined} lockedReason={lockedReason} onChange={enabled=>{if(!enabled)update({...row,enabled:false});else if(row.editable)openEditor({...row,enabled:true})}}/></span></div>
     <div className={styles.timing}><p title={followupTimingLabel(row.trigger,row.timing)}>{followupTimingLabel(row.trigger,row.timing)}</p><Button data-guide-anchor={row === guideRow && row.enabled ? 'followup.start' : undefined} data-guide-followup-existing={row === guideRow && row.enabled || undefined} variant="text" size="inline" textTone="accent" disabled={!canManage||busy||!row.editable} lockedReason={lockedReason} disabledReason={!row.editable?'詳細画面で変更できます':undefined} onClick={()=>openEditor(row)}>変更する</Button></div>
-    <StatusBadge help={row.enabled&&!row.sending?row.reason??undefined:undefined} tone={row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':row.needsCreate?'作成待ち・まだ送られません':!row.enabled?'止めています':row.sending?'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
+    <StatusBadge help={badgeHelp(row)} tone={row.enabled&&row.sending?'success':'neutral'}>{rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!)?'未保存':row.needsCreate?'作成待ち・まだ送られません':!row.enabled?'止めています':row.sending?'送っています':!row.editable?'中身を確認してください':'準備済み・送信停止中'}</StatusBadge>
    </>}>
-    {row.trigger==='reservation_created'&&<p className={styles.support}>作るまでは、決まった短い確認を送ります</p>}
     <div className={styles.sample} data-muted={!row.enabled||row.needsCreate||undefined}>
      {row.bubbles.length ? <FollowupMessageSample deviceLabel={`${FOLLOWUP_NAMES[row.trigger]}の端末見本`} trigger={row.trigger} bubbles={row.bubbles} storeName={storeName} compact/> : <p className={styles.support}>詳細で中身を確認してから試してください。</p>}
     </div>
     <p className={styles.support}>見本の中を上下にスクロールできます</p>
-    {row.detailPath&&<div className={styles.row}><Button variant="text" size="inline" textTone="accent" href={row.detailPath}>詳しく設定する →</Button><Button variant="text" size="inline" textTone="accent" disabled={!canManage||busy||dirty||!row.enabled||!row.targetId} lockedReason={lockedReason} disabledReason={row.needsCreate?'先に「保存して作る」で送り方を作ってください':dirty?'先に変更を保存してください':!row.enabled||!row.targetId?'送り方をオンにして保存してください':undefined} onClick={()=>setTest(row.trigger)}>試す・送り始める</Button></div>}
-    {row.trigger==='review_request'&&<p className={styles.support} role="status">{snapshot.reviewCount==null?'送信履歴は読めませんでした':`送信履歴 ${snapshot.reviewCount}件`}</p>}
+    {row.detailPath?<div className={styles.row}><Button variant="text" size="inline" textTone="accent" href={row.detailPath}>詳しく設定する →</Button><Button variant="text" size="inline" textTone="accent" disabled={!canManage||busy||dirty||!row.enabled||!row.targetId} lockedReason={lockedReason} disabledReason={row.needsCreate?'先に「保存して作る」で送り方を作ってください':dirty?'先に変更を保存してください':!row.enabled||!row.targetId?'送り方をオンにして保存してください':undefined} onClick={()=>setTest(row.trigger)}>試す・送り始める</Button></div>:<span className={styles.slot} aria-hidden="true"/>}
+    {row.trigger==='review_request'?<p className={styles.support} role="status">{snapshot.reviewCount==null?'送信履歴は読めませんでした':`送信履歴 ${snapshot.reviewCount}件`}</p>:<span className={styles.slot} aria-hidden="true"/>}
    </Card>)}
   </ListPageCards></PhonePreviewSizingContext.Provider>
   <StickyBar status={`オン ${selectedOn}つ・変更 ${changed.length+(formChanged?1:0)}件${needsCreate?`・作成待ち ${pendingCreateCount}件`:""}`} actions={<><Button variant="secondary" disabled={!canManage||busy||dirty||alreadySelected} lockedReason={lockedReason} disabledReason={dirty?'先に変更を保存してください':alreadySelected?'オンの送り方を止めて保存してから選べます':undefined} onClick={()=>setNotUsing(true)}>今は使わない</Button><Button variant="secondary" disabled={!canManage||busy||!dirty} lockedReason={lockedReason} onClick={discardPage}>元に戻す</Button><Button data-guide-anchor="followup.save" variant="primary" disabled={!canManage||busy||!dirty} lockedReason={lockedReason} busy={busy} onClick={()=>void save().then(ok=>{if(ok&&alive.current)emitGuideSignal('followup.save',accountId)})}>保存して作る</Button></>}/>
