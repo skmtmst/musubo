@@ -54,9 +54,9 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import { publicationStateLabel } from '@/components/webinars/publication-label';
 import { useAccount } from '@/contexts/account-context';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
-import { runUndoable } from '@/lib/undoable';
+import { describeFolderFailure } from '@/components/shared/folder-failure';
 import { formatListTimestamp, formatNumber } from '@/lib/format';
-import { ApiError, webinarApi, type Webinar, type WebinarFolder, type WebinarListItem, type WebinarListParams, type WebinarOverview } from '@/lib/api';
+import { api, ApiError, webinarApi, type Webinar, type WebinarFolder, type WebinarListItem, type WebinarListParams, type WebinarOverview } from '@/lib/api';
 import { beforeStart, publicPath, showsCounts, statusLabel, statusTone, webinarListCsv, webinarLoadFailure, type WebinarLoadFailure } from './helpers';
 import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -573,34 +573,54 @@ function WebinarList() {
     }
   }
 
-  /* フォルダの並べ替えは押した瞬間に画面を変え、裏で保存する（5秒は元に戻せる）。 */
-  const moveFolder = (index: number, direction: -1 | 1) => {
-    if (!selectedAccountId || !canEdit || folderBusy) return
+  /*
+   * フォルダの並べ替えは押した瞬間に画面を変え、隣との入れ替えを1回の要求で保存する（片方だけ保存されない）。
+   * 保存中の連打は送らない。失敗したら元の並びへ戻して読み直し、理由に合った案内を出す。
+   */
+  const reorderLock = useRef(false)
+  const reloadFolderOrder = async (accountId: string, generation: number) => {
+    try {
+      const response = await webinarApi.folders(accountId)
+      if (folderGeneration.current !== generation || !response.success || !Array.isArray(response.data)) return null
+      setFolders(response.data)
+      return response.data
+    } catch {
+      return null
+    }
+  }
+  const moveFolder = async (index: number, direction: -1 | 1) => {
+    if (!selectedAccountId || !canEdit || folderBusy || reorderLock.current) return
     const current = folders[index]
     const other = folders[index + direction]
     if (!current || !other) return
+    reorderLock.current = true
+    const accountId = selectedAccountId
+    const generation = folderGeneration.current
     const before = folders
     const swapped = [...folders]
     swapped[index] = other
     swapped[index + direction] = current
     setFolders(swapped)
     setFolderError('')
-    runUndoable({
-      message: `フォルダ「${current.name}」の並び順を変えました`,
-      commit: async () => {
-        const results = await Promise.all([
-          webinarApi.updateFolder(selectedAccountId, current.id, { displayOrder: other.displayOrder }),
-          webinarApi.updateFolder(selectedAccountId, other.id, { displayOrder: current.displayOrder }),
-        ])
-        if (results.some((result) => !result.success)) return { success: false }
-      },
-      undo: () => setFolders(before),
-      onCommitted: () => {
-        void refreshFolders()
-        void refreshGrandTotal()
-      },
-      failureMessage: '並び順を保存できませんでした。もう一度お試しください。',
-    })
+    try {
+      const result = await api.folders.swapOrder(current.id, other.id, accountId)
+      if (!result.success) throw new Error(result.error)
+      const latest = await reloadFolderOrder(accountId, generation)
+      if (latest && latest.map((item) => item.id).join('\n') !== swapped.map((item) => item.id).join('\n')) {
+        notifyToast('ほかの人もフォルダを並べ替えていたため、最新の並びを表示しました。', { tone: 'info' })
+      } else {
+        notifyToast(`フォルダ「${current.name}」の並び順を変えました`)
+      }
+      void refreshGrandTotal()
+    } catch (reason) {
+      if (folderGeneration.current !== generation) return
+      saveErrors.capture(reason)
+      setFolders(before)
+      await reloadFolderOrder(accountId, generation)
+      notifyToast(describeFolderFailure(reason, 'reorder').message, { tone: 'error' })
+    } finally {
+      reorderLock.current = false
+    }
   }
 
   const removeFolder = async () => {

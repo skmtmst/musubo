@@ -32,6 +32,8 @@ vi.mock('@/components/shared/confirm-dialog', async importOriginal => {
 const attention = vi.hoisted(() => vi.fn())
 const accountFolders = vi.hoisted(() => vi.fn())
 const removeAccountFolder = vi.hoisted(() => vi.fn(async () => ({ success: true, data: null })))
+const folderOrder = vi.hoisted(() => ({ swap: vi.fn(), update: vi.fn(), toast: vi.fn() }))
+vi.mock('@/components/shared/toast', async (original) => ({ ...await original<typeof import('@/components/shared/toast')>(), notifyToast: folderOrder.toast }))
 const accounts = vi.hoisted(() => vi.fn())
 const checkConnection = vi.hoisted(() => vi.fn())
 const importState = vi.hoisted(() => vi.fn())
@@ -51,7 +53,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
     api: {
       ...actual.api,
       lineAccounts: { ...actual.api.lineAccounts, list: accounts, accountEntry: importState, restore: restoreApi },
-      lineAccountFolders: { ...actual.api.lineAccountFolders, list: accountFolders, remove: removeAccountFolder },
+      lineAccountFolders: { ...actual.api.lineAccountFolders, list: accountFolders, remove: removeAccountFolder, swapOrder: folderOrder.swap, update: folderOrder.update },
       tenants: { ...actual.api.tenants, me: vi.fn(async () => ({ success: true, data: { name: '然 -NEN-' } })) },
     },
   }
@@ -875,4 +877,40 @@ it('要確認5・未確認1のとき接続に問題6アカウントと内訳を�
   expect(band?.textContent).toContain('要確認 5・未確認 1')
   expect(band?.textContent).toMatch(/6\s*件/)
   expect(band?.querySelector('button[aria-label="接続に問題：要確認 5・未確認 1を開く"]')).toBeTruthy()
+})
+
+describe('統括のアカウントフォルダの並び替え', () => {
+  const two = (first: string, second: string) => ({ success: true, data: { folders: [
+    { id: first, name: first === 'folder-a' ? '関東' : '関西', displayOrder: 0, color: null, itemCount: 0 },
+    { id: second, name: second === 'folder-a' ? '関東' : '関西', displayOrder: 1, color: null, itemCount: 0 },
+  ], total: 0, unclassifiedCount: 0 } })
+  const names = () => [...container.querySelectorAll<HTMLElement>('[aria-label^="フォルダ「"][aria-label$="」の操作"]')]
+    .map(button => button.getAttribute('aria-label')!.replace(/^フォルダ「|」の操作$/g, '')).filter((name, index, all) => all.indexOf(name) === index && name !== 'すべて' && name !== '未分類')
+  async function pressDown() {
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="フォルダ「関東」の操作"]')!.click() })
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === '並べ替える（下へ）')!.click() })
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() })
+  }
+  beforeEach(() => { folderOrder.swap.mockReset(); folderOrder.update.mockReset(); folderOrder.toast.mockReset() })
+
+  it('下へは隣と1回の要求で入れ替え、片方ずつの更新は送らない', async () => {
+    accountFolders.mockResolvedValue(two('folder-a', 'folder-b'))
+    folderOrder.swap.mockResolvedValue({ success: true, data: { swapped: ['folder-a', 'folder-b'] } })
+    await render()
+    accountFolders.mockResolvedValue(two('folder-b', 'folder-a'))
+    await pressDown()
+    expect(folderOrder.swap).toHaveBeenCalledExactlyOnceWith('folder-a', 'folder-b')
+    expect(folderOrder.update).not.toHaveBeenCalled()
+    expect(names()).toEqual(['関西', '関東'])
+  })
+
+  it('ほかの人と食い違えば最新の並びを見せ、読み直してから並べ替える案内を出す', async () => {
+    const { ApiError } = await import('@/lib/api')
+    accountFolders.mockResolvedValue(two('folder-a', 'folder-b'))
+    folderOrder.swap.mockRejectedValue(new ApiError(409, 'フォルダが更新されました', 'VERSION_CONFLICT'))
+    await render()
+    await pressDown()
+    expect(names()).toEqual(['関東', '関西'])
+    expect(folderOrder.toast).toHaveBeenCalledWith('ほかの人が先にフォルダを変更しました。読み直してから並べ替えてください。', expect.objectContaining({ tone: 'error' }))
+  })
 })

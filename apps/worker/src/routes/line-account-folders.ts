@@ -2,7 +2,7 @@ import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context } from 'hono';
 import { createLineAccountTag, deleteLineAccountTag, getLineAccountTag, getLineAccountById,
-  listLineAccountFolders, updateLineAccountTag, replaceLineAccountTags, serializeLineAccountTag } from '@line-crm/db';
+  listLineAccountFolders, updateLineAccountTag, replaceLineAccountTags, serializeLineAccountTag, swapLineAccountTagOrder } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { requireRole, denyReadOnly } from '../middleware/role-guard.js';
@@ -37,6 +37,17 @@ lineAccountFolders.patch('/api/line-account-folders/:id',requireRole('owner','ad
   if(!row) return c.json({success:false,error:'フォルダが見つかりません'},404);
   auditLog(c,'line_account_folder.update',{kind:'line_account_folder',id:row.id});
   return c.json({success:true,data:folder(row)});
+});
+/** 隣のフォルダと並び順を入れ替える。2件を1回で保存し、先にほかの人が並べ替えていたら409。 */
+lineAccountFolders.post('/api/line-account-folders/:id/swap-order',requireRole('owner','admin'),denyReadOnly(),inputJsonBoundary(), async c => {
+  const id=c.req.param('id'),body=await c.req.json<{withId?:unknown}>().catch(()=>null);
+  const withId=typeof body?.withId==='string' ? body.withId.trim() : '';
+  if(!withId || withId===id) return inputError(c, {success:false,error:'入れ替える相手のフォルダを指定してください'}, 400, ['withId']);
+  const result=await swapLineAccountTagOrder(c.env.DB,tenantOf(c),id,withId);
+  if(result==='missing') return c.json({success:false,error:'フォルダが見つかりません'},404);
+  if(result==='conflict') return c.json({success:false,code:'VERSION_CONFLICT',error:'フォルダが更新されました'},409);
+  auditLog(c,'line_account_folder.reorder',{kind:'line_account_folder',id});
+  return c.json({success:true,data:{swapped:[id,withId]}});
 });
 lineAccountFolders.delete('/api/line-account-folders/:id',requireRole('owner','admin'),denyReadOnly(),async c => {
   const id=c.req.param('id');

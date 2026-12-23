@@ -38,6 +38,8 @@ import Select from '@/components/shared/select';
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog';
 import { classifyApiFailure } from '@/components/shared/api-error-message';
 import { describeApiFailureForRole, loadFailureNoticeForRole } from '@/components/shared/role-forbidden-message';
+import { describeFolderFailure } from '@/components/shared/folder-failure';
+import { notifyToast } from '@/components/shared/toast';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import AccountEditModal from '@/components/accounts/account-edit-modal';
 import PlatformNotices from '@/components/hq/platform-notices';
@@ -460,21 +462,55 @@ export default function HqHomeV8() {
     }
   }
 
-  /* 並べ替える：隣と表示順を入れ替える。 */
+  /* フォルダの並びだけを読み直す。読めなければ null（今の並びはそのまま）。 */
+  const readFolderOrder = async (): Promise<string[] | null> => {
+    try {
+      const res = await api.lineAccountFolders.list()
+      if (!res.success || !Array.isArray(res.data?.folders)) return null
+      const sorted = [...res.data.folders].sort((a, b) => a.displayOrder - b.displayOrder)
+      setFolders(sorted)
+      return sorted.map((folder) => folder.id)
+    } catch {
+      return null
+    }
+  }
+
+  /*
+   * 並べ替える：隣との入れ替えを1回の要求で保存する（片方だけ保存されない）。保存中の連打は送らない。
+   * 失敗したら元の並びへ戻して読み直し、理由に合った案内を出す。保存できても、ほかの人が先に
+   * 並べ替えていれば、最新の並びを見せて知らせる。
+   */
+  const reorderLock = useRef(false)
   const moveFolder = async (index: number, delta: -1 | 1) => {
     const a = folders[index]
     const b = folders[index + delta]
-    if (!a || !b || folderSaving) return
+    if (!a || !b || folderSaving || reorderLock.current) return
+    reorderLock.current = true
+    const before = folders
+    const swapped = [...folders]
+    swapped[index] = b
+    swapped[index + delta] = a
+    setFolders(swapped)
     setFolderSaving(true)
     try {
-      await api.lineAccountFolders.update(a.id, { displayOrder: b.displayOrder === a.displayOrder ? index + delta : b.displayOrder })
-      await api.lineAccountFolders.update(b.id, { displayOrder: b.displayOrder === a.displayOrder ? index : a.displayOrder })
+      const res = await api.lineAccountFolders.swapOrder(a.id, b.id)
+      if (!res.success) throw new Error(res.error)
+      const latest = await readFolderOrder()
+      if (latest && latest.join('\n') !== swapped.map((folder) => folder.id).join('\n')) {
+        notifyToast('ほかの人もフォルダを並べ替えていたため、最新の並びを表示しました。', { tone: 'info' })
+      }
     } catch (saveFailure) {
       saveErrors.capture(saveFailure)
-      // 並びが変わらなかったときは読み直した結果を見せる
+      setFolders(before)
+      const failure = describeFolderFailure(saveFailure, 'reorder')
+      const message = failure.kind === 'forbidden'
+        ? describeApiFailureForRole(saveFailure, '保存', role, 'hq', { tenantWide })
+        : failure.message
+      await readFolderOrder()
+      notifyToast(message, { tone: 'error' })
     } finally {
+      reorderLock.current = false
       setFolderSaving(false)
-      await loadFolders()
     }
   }
 

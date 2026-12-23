@@ -166,3 +166,14 @@ html:root .surface {
 html:root .surface[data-booking-state='closed'] {
   background-image: repeating-linear-gradient(135deg, transparent, transparent 4px, var(--color-hairline) 4px, var(--color-hairline) 5px);
 }
+
+/*
+ * 印刷：ブラウザの「背景のグラフィック」が切れると地の色が消え、濃い地に白い文字の状態（来店中など）は読めなくなる。
+ * 印刷では地に頼らず、文字は濃く、状態の違いは線の種類で出す（押さえ・承認待ち＝破線、取消・休み・終了＝点線、重なり・無断取消＝二重線）。
+ */
+@media print {
+  .surface[data-booking-state] { --booking-ink: #111; --booking-border: #222; --booking-line: solid; --booking-stroke: 1px; }
+  .surface[data-booking-state='hold'], .surface[data-booking-state='pending'] { --booking-line: dashed; }
+  .surface[data-booking-state='cancelled'], .surface[data-booking-state='closed'], .surface[data-booking-state='completed'] { --booking-ink: #444; --booking-border: #555; --booking-line: dotted; }
+  .surface[data-booking-state='attention'], .surface[data-booking-state='no_show'] { --booking-line: double; --booking-stroke: 3px; }
+}

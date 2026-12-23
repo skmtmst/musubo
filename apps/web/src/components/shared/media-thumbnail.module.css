@@ -1,6 +1,8 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
 .image { width: 100%; height: 100%; object-fit: cover; }
+.richMenu { display: block; width: 120px; height: 81px; overflow: hidden; border-radius: var(--radius-control); }
+.richMenu .image { object-fit: contain; }
 .placeholder { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; background: var(--tpl-media-file-surface); color: var(--color-ink-secondary); }
 .placeholder[data-kind='video'] { background: var(--color-surface-pearl); color: var(--color-ink-secondary); }
 .failure { color: var(--color-ink-faint); font-size: var(--text-caption); }

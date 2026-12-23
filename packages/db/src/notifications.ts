@@ -180,6 +180,43 @@ export async function createNotification(
   return (await db.prepare(`SELECT * FROM notifications WHERE id = ?`).bind(id).first<NotificationRow>())!;
 }
 
+/**
+ * 同じ知らせがまだ無い時だけ1件作る。作ったら true、既にあれば false。
+ *
+ * 契約先・店（lineAccountId）、分類、種類がすべて同じで、metadata の sameKeys の値も
+ * すべて同じ物だけを「同じ知らせ」とする。確認と書き込みは1文なので、同時の再送でも
+ * 2件にならない。LIKE は使わない（D1 は50バイトを超える模様を断るため）。
+ */
+export async function createNotificationOnce(
+  db: D1Database,
+  input: {
+    eventType: string;
+    title: string;
+    body: string;
+    channel: string;
+    metadata: Record<string, string | number | boolean | null>;
+    sameKeys: readonly string[];
+    lineAccountId: string | null;
+    category: 'error' | 'update' | 'info';
+  },
+): Promise<boolean> {
+  const metadata = JSON.stringify(input.metadata);
+  // 壊れた metadata の行は比べられないので「別の知らせ」とし、新しい知らせを止めない。
+  const same = input.sameKeys.map(() =>
+    `AND CASE WHEN json_valid(n.metadata) THEN json_extract(n.metadata, ?) END IS json_extract(?, ?)`).join(' ');
+  const result = await db.prepare(`INSERT INTO notifications (id, event_type, title, body, channel, metadata, line_account_id, category, created_at)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM notifications n
+       WHERE n.line_account_id IS ? AND n.category = ? AND n.event_type = ? ${same})`)
+    .bind(
+      crypto.randomUUID(), input.eventType, input.title, input.body, input.channel, metadata,
+      input.lineAccountId, input.category, jstNow(),
+      input.lineAccountId, input.category, input.eventType,
+      ...input.sameKeys.flatMap((key) => [`$.${key}`, metadata, `$.${key}`]),
+    ).run();
+  return Number(result.meta.changes ?? 0) === 1;
+}
+
 export async function updateNotificationStatus(db: D1Database, id: string, status: string): Promise<void> {
   await db.prepare(`UPDATE notifications SET status = ? WHERE id = ?`).bind(status, id).run();
 }

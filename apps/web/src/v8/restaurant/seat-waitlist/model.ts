@@ -11,6 +11,11 @@ import type { SeatWaitlistEntry } from '@/lib/restaurant-test-api'
 export type SeatWaitlistStatus = SeatWaitlistEntry['status']
 
 /** 一覧で読む状態（取り消し済みの待ちは読まない）。 */
+/**
+ * ［空きを知らせる］を押せない理由。手で1人に知らせる口はまだ無く（送り方・返事の期限は別のカードで決める）、
+ * 取り消しで空きが出た時の案内は口が自動で先頭の方へ送る。準備中の窓は出さず、押せない形でこの理由を出す。
+ */
+export const SEAT_WAITLIST_NOTIFY_UNAVAILABLE = '空きが出ると、登録の早い順に自動でLINEの案内を送ります。個別の手動送信はできません。自動の案内をお待ちください。'
 export const LISTED_STATUSES: readonly SeatWaitlistStatus[] = ['waiting', 'invited', 'converted', 'finished']
 /** まだ終わっていない待ち。ダッシュボードの「今日の確認」はこれだけを読む。 */
 export const ACTIVE_STATUSES: readonly SeatWaitlistStatus[] = ['waiting', 'invited']

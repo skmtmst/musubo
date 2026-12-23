@@ -1,6 +1,7 @@
 import { restaurantBackground } from '../services/restaurant-background.js';
 import { restaurantWriteFollowups } from '../services/restaurant-write-followups.js';
 import { reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
+import { restaurantAttendanceWarning } from '../services/restaurant-attendance-warning.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { parseReservationFilter } from './restaurant-reservation-filter.js';
@@ -52,7 +53,9 @@ export const onError_route_2 = (error: Error, c: Context<Env>) => {
   if (/followup_approval_version_conflict|edit_restaurant_followup_in_common_scenario/.test(String(error))) return c.json({success:false,error:'version_conflict',message:'共通シナリオの最新の版を読み直してください'},409);
   if (/departure_requires_visit|undo_departure_first/.test(String(error))) return c.json({success:false,error:'来店・退店の記録を確認してください'},409);
   if (String(error).includes('closure_conflict')) return c.json({ success: false, error: 'closure_conflict', code: 'closure_conflict', reason: '臨時休業・貸切の日時と卓に重なるため受付できません' }, 409);
-  if (/RESTAURANT_CAPACITY_CHANGED|(restaurant|customer)_table_conflict/.test(String(error))) return c.json({ success: false, error: '同じ卓に重なる予約または仮押さえがあります' }, 409);
+  // 空きを読んだ後に受付の内容（予約・休業・営業時間など）が変わった。卓の重なりとは限らないので断定しない。
+  if (/RESTAURANT_CAPACITY_CHANGED/.test(String(error))) return c.json({ success: false, code: 'availability_changed', error: 'お店の受付の内容が変わりました。もう一度お選びください' }, 409);
+  if (/(restaurant|customer)_table_conflict/.test(String(error))) return c.json({ success: false, error: '同じ卓に重なる予約または仮押さえがあります' }, 409);
   throw error;
 };
 
@@ -306,7 +309,7 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
     dbFor(c.env).prepare(`SELECT COUNT(*) AS total FROM rt_reservations r
       JOIN rt_stores s ON s.id = r.store_id
       WHERE ${reservationFilter.where}`).bind(...reservationFilter.params).first<{ total: number }>(),
-    dbFor(c.env).prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, t.label AS table_label, m.name AS course_name
+    dbFor(c.env).prepare(`SELECT r.*, (SELECT checkout_amount FROM rt_reservation_departures WHERE reservation_id=r.id AND undone_at IS NULL ORDER BY occurred_at DESC LIMIT 1) AS checkout_amount, (SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at, (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS table_ids_json, s.name AS store_name, s.timezone AS store_timezone, t.label AS table_label, m.name AS course_name
       FROM rt_reservations r
       JOIN rt_stores s ON s.id = r.store_id
       LEFT JOIN rt_tables t ON t.id = r.table_id
@@ -338,9 +341,11 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
   const filteredStores = filterRowsByStoreIds(stores.results, allowedStoreIds, (row) => row.id);
   const filteredTables = filterRowsByStoreIds(tables.results as Array<Record<string, unknown>>, allowedStoreIds, (row) => String(row.store_id ?? ''));
   const storesWithLineStatus = await deriveStoreLineStatuses(c, filteredStores);
-  const sanitizedReservations = (reservations.results as Array<Record<string, unknown>>).map((row) =>
-    sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) }),
-  );
+  const now = new Date();
+  const sanitizedReservations = (reservations.results as Array<Record<string, unknown>>).map((row) => ({
+    ...sanitizeRestaurantReservationRow(c, { ...row, ...reservationAllergyProjection(row) }),
+    attendanceWarning: restaurantAttendanceWarning(row, now),
+  }));
   const sanitizedMemberships = filterRowsByStoreIds(
     memberships.results as Array<Record<string, unknown>>,
     allowedStoreIds,

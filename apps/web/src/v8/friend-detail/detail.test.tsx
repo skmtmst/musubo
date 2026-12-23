@@ -293,11 +293,12 @@ describe('V8 友だち詳細（src/v8）の動き', () => {
     await render()
     expect(host.textContent).toContain('閲覧のみで見ています')
     // 隠さず灰色＋理由の吹き出し（全画面）。出ているものは全部押せない。
-    for (const name of ['編集する', '＋ 追加', '変更する', 'シナリオに登録する']) {
+    for (const name of ['編集する', '変更する', 'シナリオに登録する']) {
       for (const el of links(name)) expect(el.getAttribute('aria-disabled'), name).toBe('true')
     }
     expect(links('編集する').length).toBeGreaterThan(0)
     expect(links('シナリオに登録する')).toHaveLength(1)
+    expect(links('＋ 追加')).toHaveLength(0)
   })
 
   it("'/chats' の鍵を持つ運用担当は対応・タグ・メモを編集でき、帯は出ない", async () => {

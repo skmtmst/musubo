@@ -355,6 +355,10 @@ jobs:
           --filter @line-harness/update-engine
           build
       - run: pnpm --filter @line-crm/db check:bootstrap
+        env:
+          DB_BOOTSTRAP_ORDERED_SCHEMA_PATH: ${{ runner.temp }}/folder-trigger-order.sql
+      - name: Check D1 folder trigger depth
+        run: node apps/worker/scripts/check-folder-trigger-depth.mjs packages/db/bootstrap.sql "$RUNNER_TEMP/folder-trigger-order.sql"
       # 追加のみ方針の静的検査(#742)。release.yml の tag push 時にも同じ
       # 検査が走るため、ここで落として次のリリースを止めない。
       - name: Migration safety check
@@ -579,7 +583,7 @@ jobs:
 
       # 管理画面のビルド・サーバーを使わない故障対照だけを速い必須へ置く。
       - name: Additional fast V8 standalone guards
-        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/coupon-preview.test.mjs apps/web/scripts/v8-guard/date-group.test.mjs apps/web/scripts/v8-guard/floating-surface.test.mjs apps/web/scripts/v8-guard/insert-token-fit.test.mjs apps/web/scripts/v8-guard/list-row-tag-first.test.mjs apps/web/scripts/v8-guard/saved-search-label.test.mjs apps/web/scripts/v8-guard/screen-ready.test.mjs apps/web/scripts/v8-guard/presentation-ready.test.mjs apps/web/scripts/v8-guard/short-text.test.mjs apps/web/scripts/v8-guard/table-control-sizing.test.mjs apps/web/scripts/v8-guard/verification-list.test.mjs
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/coupon-preview.test.mjs apps/web/scripts/v8-guard/date-group.test.mjs apps/web/scripts/v8-guard/floating-surface.test.mjs apps/web/scripts/v8-guard/insert-token-fit.test.mjs apps/web/scripts/v8-guard/list-row-tag-first.test.mjs apps/web/scripts/v8-guard/saved-search-label.test.mjs apps/web/scripts/v8-guard/screen-ready.test.mjs apps/web/scripts/v8-guard/presentation-ready.test.mjs apps/web/scripts/v8-guard/short-text.test.mjs apps/web/scripts/v8-guard/table-control-sizing.test.mjs apps/web/scripts/v8-guard/verification-list.test.mjs apps/web/scripts/v8-guard/board-print.test.mjs apps/web/scripts/v8-guard/followup-card-align.test.mjs apps/web/scripts/v8-guard/event-drawer-layout.test.mjs apps/web/scripts/v8-guard/list-board-bottom.test.mjs
 
   mcp-checks:
     name: MCP contract tests, typecheck and build

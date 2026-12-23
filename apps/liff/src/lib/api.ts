@@ -5,6 +5,7 @@ export type { BookingCancellationPreview, MenuAddon, RoutedTarget, MakeupCredit,
 import type { AcceptBookingWaitlistInput,BookingHistoryResponse,CustomerBookingWaitlist,CustomerSeatWaitlist,EntryRouteCouponReceived,EventWaitlistMine,EventWaitlistOfferDetail,LiffBookingChangeResponse,RegisterSeatWaitlistInput,WebinarAudience } from '@line-crm/shared';
 import { buildFormSubmitHeaders,toFormIdempotencyKey } from '@line-crm/shared';
 import { type AvailabilityResponse,type BookingEntitlement,type BookingPayment,type CreateBookingResponse,type CreateEventBookingResponse,type EventBookingMine,type EventDetail,type EventSlot,type FormSubmitResponse,type LastBookingResponse,type LiffBookingSettings,type MenuItem,type NotificationPreferences,type NotificationPurpose,type PostalCodeSearchResponse,type PublicForm,type StaffItem,type WaitlistMineResponse,type WebinarState } from './api-types.js';
+import { restaurantLinkPath, type RestaurantInitialOptions, type RestaurantLinkResponse } from './restaurant-initial.js';
 import { getIdToken,getLiffId } from './liff-auth.js';
 import type { LiffLookApiSettings } from './liff-look.js';
 export type { BookingHistoryItem,EventWaitlistMine,EventWaitlistOfferDetail,WebinarAudience } from '@line-crm/shared';
@@ -250,7 +251,17 @@ export const api = {
     post<{ id: string }>('/api/liff/booking/waitlist', body),
   bookingWaitlists:(id?:string)=>get<{waitlist:CustomerBookingWaitlist[];waitlistEnabled?:boolean}>(`/api/liff/booking/waitlist${id?'?id='+encodeURIComponent(id):''}`),
   seatAvailability:(query:{storeId:string;startsAt:string;endsAt:string;guestCount:number})=>get<{success:true;data:import('@line-crm/shared').RestaurantSeatAvailability}>(`/api/liff/booking/seat-availability?${new URLSearchParams({store_id:query.storeId,starts_at:query.startsAt,ends_at:query.endsAt,guest_count:String(query.guestCount)})}`),
-  seatWaitlists:(id?:string)=>get<{waitlist:CustomerSeatWaitlist[]}>(`/api/liff/booking/seat-waitlist${id?'?id='+encodeURIComponent(id):''}`),
+  seatWaitlists:(query?:string|{id?:string;active?:boolean;storeId?:string})=>{
+    const params=new URLSearchParams();
+    if(typeof query==='string'){if(query)params.set('id',query);}
+    else if(query){
+      if(query.id)params.set('id',query.id);
+      if(query.active)params.set('active','1');
+      if(query.storeId)params.set('store_id',query.storeId);
+    }
+    const qs=params.toString();
+    return get<{waitlist:CustomerSeatWaitlist[]}>(`/api/liff/booking/seat-waitlist${qs?`?${qs}`:''}`);
+  },
   registerSeatWaitlist:(body:RegisterSeatWaitlistInput)=>post<{id:string}>('/api/liff/booking/seat-waitlist',body),
   acceptWaitlist:(body:AcceptBookingWaitlistInput,key:string)=>post<CreateBookingResponse>('/api/liff/booking/requests',body,{'Idempotency-Key':key}).then(assertBookingPaymentResponse),
   acceptSeatWaitlist:(id:string,key:string)=>post<{reservation_id:string;status:string}>(`/api/liff/booking/seat-waitlist/${encodeURIComponent(id)}/accept`,{}, {'Idempotency-Key':key}),
@@ -492,7 +503,7 @@ export const restaurantBookingApi = {
   referrals: (storeId:string,date:string,guestCount:number,startsAt?:string,courseId?:string|null)=>get<{success:true;data:import('@line-crm/shared').RestaurantReferralCandidate[]}>(`/api/liff/restaurant/referrals?${new URLSearchParams({storeId,date,guestCount:String(guestCount),...(startsAt ? {startsAt}: {}),...(courseId ? {courseId}: {})})}`),
   referral: (body:{storeId:string;targetStoreId:string;date:string;startsAt:string;guestCount:number;courseId?:string|null})=>post<{success:true;data:{bookingUrl:string}}>('/api/liff/restaurant/referrals',body),
   formBooking: (body:{formId:string;blockId:string;submissionKey:string})=>post<{success:true;data:import('@line-crm/shared').RestaurantCustomerBooking}>('/api/liff/restaurant/form-booking',body),
-  link: (token:string,initial?:{date?:string;guestCount:number;mine?:boolean})=>get<{success:true;data:{id:string;name:string;timezone:string;reservationForm?:import('@line-crm/shared').RestaurantReservationFormSettings;initial?:{bookings?:import('@line-crm/shared').RestaurantCustomerBooking[];dates:string[];courses:import('@line-crm/shared').RestaurantCustomerCourse[];availability:Array<import('@line-crm/shared').RestaurantCustomerAvailability|null|{error:'unavailable'}>}}}>(`/api/liff/restaurant/link/${encodeURIComponent(token)}${initial?'?'+new URLSearchParams({initial:'1',guestCount:String(initial.guestCount),...(initial.mine?{mine:'1'}:{}),...(initial.date?{date:initial.date}:{})}):''}`),
+  link: (token: string, initial?: RestaurantInitialOptions) => get<RestaurantLinkResponse>(restaurantLinkPath(token, initial)),
   availability: (storeId:string,date:string,guestCount:number,courseId?:string|null)=>get<{success:true;data:import('@line-crm/shared').RestaurantCustomerAvailability}>(`/api/liff/restaurant/availability?${new URLSearchParams({storeId,date,guestCount:String(guestCount),...(courseId ? {courseId}: {})})}`),
   hold: (body:import('@line-crm/shared').RestaurantCustomerHoldInput)=>post<{success:true;data:import('@line-crm/shared').RestaurantCustomerBooking}>('/api/liff/restaurant/holds',body),
   mine: (storeId:string)=>get<{success:true;data:import('@line-crm/shared').RestaurantCustomerBooking[]}>(`/api/liff/restaurant/reservations?${new URLSearchParams({storeId})}`),

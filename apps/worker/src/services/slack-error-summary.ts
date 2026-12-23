@@ -1,6 +1,8 @@
+import {FOLDER_WRITE_FAILURES} from '../lib/folder-write-failure.js';
 export type HarnessErrorReport = {
   source: 'worker' | 'admin';
   incidentId?: string;
+  folderWrite?: {operation:string;reason:string};
   cleanup?: {reason:string;holds:number;failures:number};
   message: string;
   path?: string;
@@ -22,7 +24,7 @@ export function normalizedHarnessErrorPath(value: string | undefined): string {
   const area = parts[api ? 1 : 0];
   const areas = ['friends', 'friend-add-settings', 'booking', 'forms', 'events', 'webinars',
     'scenarios', 'broadcasts', 'settings', 'dashboard', 'integrations', 'calendar', 'inbox',
-    'chats', 'mileage', 'action-scores', 'restaurant-test', 'staff', 'auth', 'hq', 'ops'];
+    'chats', 'tags', 'tag-groups', 'folders', 'mileage', 'action-scores', 'restaurant-test', 'staff', 'auth', 'hq', 'ops'];
   return areas.includes(area) ? `${api ? '/api' : ''}/${area}` : '/other';
 }
 
@@ -53,4 +55,10 @@ export function safeCleanupDiagnostic(report:HarnessErrorReport):string|undefine
   if(report.source!=='worker' || !report.message.startsWith('hq_media_cleanup_') || !value || !reasons.includes(value.reason))return;
   if(![value.holds,value.failures].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1_000_000))return;
   return `reason=${value.reason}; holds=${value.holds}; failures=${value.failures}`;
+}
+
+export function safeFolderWriteDiagnostic(report:HarnessErrorReport):string|undefined{
+ const value=report.folderWrite;
+ if(report.source!=='worker'||report.message!=='unhandled_worker_error'||!value||!['tag_group_update','folder_swap'].includes(value.operation)||!(FOLDER_WRITE_FAILURES as readonly string[]).includes(value.reason))return;
+ return `folder_write=${value.operation}; sqlite_failure=${value.reason}`;
 }

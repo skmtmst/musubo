@@ -718,7 +718,10 @@
     "830_inbox_response_samples.sql",
     "831_restaurant_media_tenant.sql",
     "832_restaurant_scope_items.sql",
-    "833_restaurant_reservation_staff_memo.sql"
+    "833_restaurant_reservation_staff_memo.sql",
+    "834_restaurant_waitlist_unassigned_capacity.sql",
+    "836_bound_folder_trigger_depth.sql",
+    "839_folder_color_d1_compatibility.sql"
   ],
-  "migrationCount": 719
+  "migrationCount": 722
 }

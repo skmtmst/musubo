@@ -70,7 +70,6 @@ import styles from './edit.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import ImageFrame from '@/components/shared/image-frame'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { InputFieldFrame, TextField as SharedTextField } from '@/components/shared/text-field'
 
@@ -837,7 +836,6 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
     </Card>
   )
 
-  const singleCouponImage = standalone && !lottery
   const couponImageProps = {
     title: '画像を追加',
     lockedReason: permissionReason,
@@ -909,9 +907,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
           <>
             <CouponSettings disabled={!canMutate || busy} draft={couponDraft} onChange={patch => setCouponDraft(current => ({ ...current, ...patch }))}
               showTitle={!standalone} title={couponTitle} onTitleChange={setCouponTitle} titleRequirement={fields.requirement('couponTitle')} fields={fields} lottery={lottery} onRemoveLottery={() => setLottery(false)} image={<div className={styles.couponFields}>
-                  <SaveErrorField names={["imageUrl","image_url"]}>{singleCouponImage
-                    ? <MediaSlot {...couponImageProps} kind="image" fit="contain" controlsBelow />
-                    : <ImageFrame {...couponImageProps} />}</SaveErrorField>
+                  <SaveErrorField names={["imageUrl","image_url"]}><MediaSlot {...couponImageProps} kind="image" fit="contain" controlsBelow /></SaveErrorField>
                   {pickedMedia ? <p className={styles.hint}>選択中：{pickedMedia.filename}</p> : null}
               </div>} />
 

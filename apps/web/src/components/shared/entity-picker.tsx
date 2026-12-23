@@ -269,7 +269,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
 }
 
 /** まとめて選ぶ窓。確定するまでは呼ぶ側の値を変えない。 */
-export function EntityMultiPickerDialog({ title, description, headerIcon, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
+export function EntityMultiPickerDialog({ confirmLabel, title, description, headerIcon, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
   const permissionProvided = canChangeNow !== undefined || confirmDisabled !== undefined || confirmLockedReason !== undefined
   const canConfirmNow = usePickerChangeAccess({ canChangeNow, disabled: confirmDisabled, lockedReason: confirmLockedReason }, permissionProvided)
   const changeDisabled = Boolean(!confirmLockedReason && (confirmDisabled || canChangeNow?.() === false))
@@ -323,7 +323,7 @@ export function EntityMultiPickerDialog({ title, description, headerIcon, items,
       </div>
       <div className={styles.tpFootActions}>
         <Button disabled={busy} onClick={onCancel}>{readOnly ? '閉じる' : 'キャンセル'}</Button>
-      {readOnly ? null : <Button variant="primary" widthReserve="idle" busy={busy} disabled={busy || changeDisabled || Boolean(state) || (maxSelected !== undefined && selected.length > maxSelected) || (!allowEmpty && selected.length === 0)} lockedReason={confirmLockedReason} onClick={() => { if (canConfirmNow()) onConfirm(selected) }}>{`選択する（${countText}）`}</Button>}
+      {readOnly ? null : <Button variant="primary" widthReserve="idle" busy={busy} disabled={busy || changeDisabled || Boolean(state) || (maxSelected !== undefined && selected.length > maxSelected) || (!allowEmpty && selected.length === 0)} lockedReason={confirmLockedReason} onClick={() => { if (canConfirmNow()) onConfirm(selected) }}>{confirmLabel ?? `選択する（${countText}）`}</Button>}
     </div>
     </>}
   >
