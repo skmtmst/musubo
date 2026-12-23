@@ -44,6 +44,11 @@ import { lockReason, lockMenuItems } from '@/components/shared/permission-lock'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 
+/** まとめて操作の1件分の「止める」。入力欄の無い操作なので、失敗は投げて結果の欄に理由を出す。 */
+async function stopMenuForBulk(accountId: string, menuId: string, version: number) {
+  await bookingApi.patchMenu(accountId, menuId, version, { is_active: false })
+}
+
 /* ① メニュー（settings-v8.tsx から分割。見た目・動きは変えない） */
 
 export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit, onReload, onOpenStaff, inFlightReverts: externalReverts, inFlightMenuOps: externalMenuOps }: MenusTabProps) {
@@ -56,7 +61,8 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
   const [query, setQuery] = useListUrlValue('q', '')
   const [folderFilter, setFolderFilter] = useListUrlValue('folder', 'all')
   const folderData = useManagedFolders('booking_menu', accountId)
-  const canManageFolders = canManageRole(useStaffRole())
+  const staffRole = useStaffRole()
+  const canManageFolders = canManageRole(staffRole)
   const folderActionsAllowed = canManageFolders && canEdit
   const folderActionsLockedReason = lockReason(folderActionsAllowed, 'manager')
   const folderControl = useRef<ManagedFolderControl | null>(null)
@@ -212,7 +218,9 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
     getName: (menu) => menu.name,
     noun: '予約メニュー',
     accountId,
+    resetKey: [query, folderFilter, page].join('|'),
     canEdit,
+    pending: staffRole === null,
     onChanged: () => { onReload(); void folderData.reload() },
     actions: [
       {
@@ -223,7 +231,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
         run: async (menu) => {
           const version = menu.version
           if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) throw new Error('版を確かめられません。読み直してください')
-          try { await bookingApi.patchMenu(accountId, menu.id, version, { is_active: false }) } catch (cause) { throw new Error(bulkFailureReason(cause, '止められませんでした')) }
+          try { await stopMenuForBulk(accountId, menu.id, version) } catch (cause) { throw new Error(bulkFailureReason(cause, '止められませんでした')) }
         },
       },
       {

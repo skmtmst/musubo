@@ -98,6 +98,12 @@ type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 
 import { EXTENDED_PAGE_SIZES as PAGE_SIZES } from '@/components/shared/page-size-options'
 
+/** まとめて操作の1件分のフォルダ移動。入力欄の無い操作なので、失敗は投げて結果の欄に理由を出す。 */
+async function moveTagForBulk(tagId: string, groupId: string | null) {
+  const res = await api.tags.setGroup(tagId, groupId)
+  if (!res.success) throw new Error('移せませんでした')
+}
+
 /** 連動の文（絵の「本人+10・1.2倍 他1」）。マイル以外の連動は「他N」。0件は「—」。 */
 /**
  * 窓なしの保管で、5秒たって送る直前に呼ぶ。影響を読み直し、その間に友だちに付いた・
@@ -641,7 +647,9 @@ export default function TagsTab({
     getName: (tag) => tag.name,
     noun: 'タグ',
     accountId,
+    resetKey: [view.q, view.folder, view.usage, view.source, view.quick, view.archived, view.size, view.page].join('|'),
     canEdit,
+    pending: staffRole === null,
     hint: '使われているタグは、まとめて保管できません',
     onChanged: () => { void load() },
     actions: [
@@ -650,8 +658,7 @@ export default function TagsTab({
         folders: [{ value: UNFILED_GROUP, label: '未分類' }, ...groups.map((group) => ({ value: group.id, label: group.name }))],
         run: async (tag, { folderId }) => {
           try {
-            const res = await api.tags.setGroup(tag.id, folderId === UNFILED_GROUP ? null : folderId)
-            if (!res.success) throw new Error('移せませんでした')
+            await moveTagForBulk(tag.id, folderId === UNFILED_GROUP ? null : folderId)
           } catch (cause) { throw new Error(bulkFailureReason(cause, '移せませんでした')) }
         },
       },

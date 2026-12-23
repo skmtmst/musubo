@@ -1,11 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import { displayFormName, type Folder } from '@line-crm/shared'
 import { api, ApiError, fetchApi } from '@/lib/api'
-import BulkBar from '@/components/shared/bulk-bar'
-import Button from '@/components/shared/button'
-import BulkRunDialog, { bulkFailureReason, type BulkRunAction } from '@/components/shared/bulk-run-dialog'
+import { bulkFailureReason, type BulkRunAction } from '@/components/shared/bulk-run-dialog'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
+import { useListBulk } from '@/components/shared/use-list-bulk'
 import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
 import { UNFILED_VALUE, type Form } from './model'
 
@@ -13,47 +12,35 @@ type FormBulkKey = 'move' | 'stop' | 'archive' | 'delete'
 
 const failure = bulkFailureReason
 
+/** まとめて操作の1件分の更新。入力欄の無い操作なので、失敗は投げて結果の欄に理由を出す。 */
+async function updateFormForBulk(formId: string, accountId: string, payload: Parameters<typeof api.forms.update>[2]) {
+  const res = await api.forms.update(formId, accountId, payload)
+  if (!res.success) throw new Error('止められませんでした')
+}
+
 /**
  * 回答フォームの一覧：左はしの四角と、まとめて操作（フォルダへ移す・受付を止める・アーカイブ・削除）。
  * どれも「…」の1件用と同じ口を1件ずつ呼ぶ。版（revision）は1件ごとに影響の口で読み直す。
  */
-export function useFormBulk({ forms, accountId, canEdit, folders, onChanged }: {
+export function useFormBulk({ forms, accountId, resetKey, canEdit, canManage, pending = false, folders, onChanged }: {
   forms: Form[]
   accountId: string | null | undefined
+  /** 絞り込み・検索・ページ・フォルダ。変わると選択を外す。 */
+  resetKey: string
   canEdit: boolean
+  /** 受付を止める・アーカイブ・削除は、サーバと同じくオーナーか管理者だけ。 */
+  canManage: boolean
+  pending?: boolean
   folders: Folder[]
   onChanged: () => void
 }) {
-  const [selected, setSelected] = useState<Set<string>>(() => new Set())
-  const [action, setAction] = useState<FormBulkKey | null>(null)
-  useEffect(() => { setSelected(new Set()); setAction(null) }, [accountId])
-  const shownIds = forms.map(form => form.id)
-  const shownSelected = shownIds.filter(id => selected.has(id))
-  const targets = forms.filter(form => selected.has(form.id))
-  const readonlyReason = canEdit ? null : '閲覧のみのため選べません'
-  const toggle = (id: string, checked: boolean) => setSelected(current => { const next = new Set(current); if (checked) next.add(id); else next.delete(id); return next })
-
-  const leadTh = <ListLeadTh selection={{
-    label: '表示中の回答フォームをすべて選ぶ',
-    checked: shownIds.length > 0 && shownSelected.length === shownIds.length,
-    indeterminate: shownSelected.length > 0 && shownSelected.length < shownIds.length,
-    unavailableReason: readonlyReason ?? (shownIds.length === 0 ? '選べる回答フォームがありません' : null),
-    onCheckedChange: checked => setSelected(current => { const next = new Set(current); for (const id of shownIds) { if (checked) next.add(id); else next.delete(id) } return next }),
-  }} />
-  const leadCell = (form: Form) => <ListLeadCell selection={{
-    label: `${displayFormName(form.name)}を選ぶ`,
-    checked: selected.has(form.id),
-    unavailableReason: readonlyReason,
-    onCheckedChange: checked => toggle(form.id, checked),
-  }} />
-
   const impact = async (form: Form) => {
     if (!accountId) throw new Error('LINE公式アカウントを選んでください')
     const result = await api.forms.deleteImpact(form.id, accountId)
     if (!result.success) throw new Error('今の状態を確かめられませんでした')
     return result.data
   }
-  const actions: Record<FormBulkKey, BulkRunAction<Form>> = {
+  const runs: Record<FormBulkKey, BulkRunAction<Form>> = {
     move: {
       label: 'フォルダへ移す',
       folders: [{ value: UNFILED_VALUE, label: '未分類' }, ...folders.map(folder => ({ value: folder.id, label: folder.name }))],
@@ -75,8 +62,7 @@ export function useFormBulk({ forms, accountId, canEdit, folders, onChanged }: {
       run: async (form) => {
         try {
           const found = await impact(form)
-          const res = await api.forms.update(form.id, accountId!, { isActive: false, expectedContentRevision: found.contentRevision })
-          if (!res.success) throw new Error('止められませんでした')
+          await updateFormForBulk(form.id, accountId!, { isActive: false, expectedContentRevision: found.contentRevision })
         } catch (cause) { throw new Error(failure(cause, '止められませんでした')) }
       },
     },
@@ -109,22 +95,25 @@ export function useFormBulk({ forms, accountId, canEdit, folders, onChanged }: {
     },
   }
 
-  const bar = canEdit && selected.size > 0 ? <BulkBar count={selected.size} total={shownIds.length} onSelectAll={() => setSelected(new Set(shownIds))} onClear={() => setSelected(new Set())}>
-    <Button type="button" onClick={() => setAction('move')}>フォルダへ移す</Button>
-    <Button type="button" onClick={() => setAction('stop')}>受付を止める</Button>
-    <Button type="button" onClick={() => setAction('archive')}>アーカイブ</Button>
-    <Button type="button" variant="text" textTone="danger" onClick={() => setAction('delete')}>削除</Button>
-  </BulkBar> : null
-
-  const dialog = action ? <BulkRunDialog<Form>
-    noun="回答フォーム"
-    targets={targets}
-    getId={form => form.id}
-    getName={form => displayFormName(form.name)}
-    action={actions[action]}
-    onFinish={({ failedIds }) => { setSelected(new Set(failedIds)); onChanged() }}
-    onClose={() => setAction(null)}
-  /> : null
-
-  return { leadTh, leadCell, bar, dialog, isSelected: (id: string) => selected.has(id) }
+  const managerLock = canManage ? null : PERMISSION_LOCK_REASON.manager
+  const bulk = useListBulk<Form>({
+    items: forms,
+    getId: form => form.id,
+    getName: form => displayFormName(form.name),
+    noun: '回答フォーム',
+    accountId,
+    resetKey,
+    canEdit,
+    pending,
+    onChanged,
+    actions: [
+      { key: 'move', button: 'フォルダへ移す', ...runs.move },
+      { key: 'stop', button: '受付を止める', lockedReason: managerLock, ...runs.stop },
+      { key: 'archive', button: 'アーカイブ', lockedReason: managerLock, ...runs.archive },
+      { key: 'delete', button: '削除', lockedReason: managerLock, ...runs.delete },
+    ],
+  })
+  const leadTh = <ListLeadTh selection={bulk.pageSelection} />
+  const leadCell = (form: Form) => <ListLeadCell selection={bulk.rowSelection(form)} />
+  return { leadTh, leadCell, bar: bulk.bar, dialog: bulk.dialog, isSelected: bulk.isSelected }
 }

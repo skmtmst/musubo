@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Steps } from '@/components/templates/steps'
 import { formatNumber } from '@/lib/format'
-import { ApiError } from '@/lib/api'
+import { ApiError, extractApiErrorMessage } from '@/lib/api'
+import { japaneseDetailOf } from './api-error-message'
 import Button from './button'
 import Dialog, { DialogActions } from './dialog'
 import FolderSelect from './folder-select'
@@ -12,16 +13,18 @@ import styles from './bulk-run-dialog.module.css'
 /**
  * 1件ずつの API が失敗したときに、結果の欄へ出す言葉。権限と版の守りは決まった言葉にし、
  * 日本語の説明が返ってきたときだけそのまま出す（「API error: 405」のような機械向けの言葉は出さない）。
+ * 画面が投げた日本語の理由も、共通の読み取り口を通して同じ基準で出す。
  */
 export function bulkFailureReason(cause: unknown, fallback: string): string {
   if (cause instanceof ApiError && cause.status === 403) return 'この操作を行う権限がありません'
   if (cause instanceof ApiError && cause.status === 409) return 'ほかの人が先に変えました。読み直してください'
-  if (cause instanceof Error && /[\u3040-\u30ff\u4e00-\u9fff]/.test(cause.message)) return cause.message
-  return fallback
+  if (cause instanceof ApiError) return japaneseDetailOf(cause) || fallback
+  const detail = extractApiErrorMessage(JSON.stringify({ error: cause instanceof Error ? cause.message : '' }), 400)
+  return /[\u3040-\u30ff\u4e00-\u9fff]/.test(detail) ? detail : fallback
 }
 
 /*
- * まとめて操作の窓（一覧の左はしの四角で選んだ行・2026-12-23 オーナー案OK）。
+ * まとめて操作の窓。一覧の左はしの四角で選んだ行に、1つの操作をまとめて行う。
  *
  * 手順は「操作を選ぶ（一括の帯のボタン）→ 確かめる → 結果」。実行は1件ずつ、
  * 画面の今の1件用の口をそのまま呼ぶ（権限・版・確認の守りは今のまま）。
@@ -80,7 +83,7 @@ export default function BulkRunDialog<T>({ noun, targets, getId, getName, action
         await action.run(target, { folderId })
         succeeded.push(target)
       } catch (cause) {
-        failed.push({ target, reason: cause instanceof Error && cause.message ? cause.message : 'できませんでした' })
+        failed.push({ target, reason: bulkFailureReason(cause, 'できませんでした') })
       }
       if (!alive.current) return
       setProgress(value => value + 1)
