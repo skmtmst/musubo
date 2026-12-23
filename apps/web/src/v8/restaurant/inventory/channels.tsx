@@ -358,13 +358,13 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       <DataTable presentation="channels" mobileMinWidth="46rem">
         <thead>
           <TableHeadRow>
-            <Th>経路</Th>
-            <Th>受け取り方</Th>
-            <Th>状態</Th>
-            <Th>今日</Th>
-            <Th>最後に届いた</Th>
-            <Th>読めなかった</Th>
-            <Th><span className="sr-only">操作</span></Th>
+            <Th className={styles.chName}>経路</Th>
+            <Th className={styles.chMethod}>受け取り方</Th>
+            <Th className={styles.chStatus}>状態</Th>
+            <Th className={styles.chToday}>今日</Th>
+            <Th className={styles.chLast}>最後に届いた</Th>
+            <Th className={styles.chUnread}>読めなかった</Th>
+            <Th className={styles.chOps}><span className="sr-only">操作</span></Th>
           </TableHeadRow>
         </thead>
         <tbody>

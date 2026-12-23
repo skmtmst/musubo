@@ -1,4 +1,4 @@
-- [飲食店の停止中の卓の案内と予約経路一覧の横幅収まりの修正履歴](release-log/unreleased/673-kenta-restaurant-leftover-1223.md)
+- [飲食店の停止中の卓の案内の修正履歴](release-log/unreleased/673-kenta-restaurant-leftover-1223.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/0000-kenta-list-lead.md)
 - [登録前の人のブロックと友だち追加のやり直しの修正履歴](release-log/unreleased/pending-kenta-unfollow-replay-1223.md)
 - [読み込み中の表示の位置と幅の修正履歴](release-log/unreleased/673-kenta-loading-width.md)
