@@ -251,9 +251,32 @@ it('追加読込の件数が変わった時に新しい件数と古い既読範�
   fireEvent.click(screen.getByRole('button', { name: /さらに読み込む/ }))
   await screen.findByText('続きの通知')
   const button = screen.getByRole('button', { name: 'すべて既読にする' }) as HTMLButtonElement
-  if (button.disabled) return
+  expect(button.disabled).toBe(false)
   // 旧範囲に留めるなら表示する件数も同じ範囲の数のままにする。
   expect(screen.getByRole('tab', { name: '未読 51' })).toBeTruthy()
   await act(async () => { button.click() })
   expect(fx.markAllRead).toHaveBeenCalledExactlyOnceWith('account-a', 'all', SCOPE(51))
+})
+
+it('未読が他端末で減って続きが空で返ったら、1ページ目を読み直して数と範囲を新しくし、空の次のページを押させない', async () => {
+  vi.resetAllMocks(); fx.query = 'category=unread'; fx.role = 'owner'
+  fx.markAllRead.mockReturnValue(new Promise(() => {}))
+  const first = Array.from({ length: 50 }, (_, index) => makeItem('n-' + index, 'update', '通知' + index, false, '2026-11-28T02:00:00Z'))
+  fx.list.mockResolvedValueOnce({ success: true, data: { items: first, counts: { all: 51, error: 0, update: 51, unread: 51 }, unreadCount: 51, readScopes: { all: SCOPE(51), error: SCOPE(0), update: SCOPE(51) } } })
+  fx.list.mockImplementation(async (_account: string, query: { offset?: number }) => ({ success: true, data: {
+    items: (query.offset ?? 0) === 0 ? first : [],
+    counts: { all: 50, error: 0, update: 50, unread: 50 }, unreadCount: 50,
+    readScopes: { all: SCOPE(50), error: SCOPE(0), update: SCOPE(50) },
+  } }))
+  render(<NotificationsV8 />)
+  await screen.findByText('通知0')
+  fireEvent.click(screen.getByRole('button', { name: /さらに読み込む/ }))
+  await waitFor(() => expect(fx.list).toHaveBeenCalledTimes(3))
+  expect(fx.list.mock.calls[2]![1]).toMatchObject({ offset: 0 })
+  await waitFor(() => expect(screen.getByRole('tab', { name: '未読 50' })).toBeTruthy())
+  expect(screen.queryByRole('button', { name: /さらに読み込む/ })).toBeNull()
+  const button = screen.getByRole('button', { name: 'すべて既読にする' }) as HTMLButtonElement
+  await waitFor(() => expect(button.disabled).toBe(false))
+  await act(async () => { button.click() })
+  expect(fx.markAllRead).toHaveBeenCalledExactlyOnceWith('account-a', 'all', SCOPE(50))
 })

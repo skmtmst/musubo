@@ -144,6 +144,11 @@ export default function NotificationsV8() {
       if (id !== requestId.current) return
       if (!response.success) throw new Error(response.error)
       if (!isDashboardNotificationData(response.data)) throw new Error('invalid notification center response')
+      /*
+       * 続きが空なら、別の端末で既読などが進んで手元の数が古い。1ページ目から読み直し、数と範囲を同じ読み取りで新しくする
+       * （空のまま止めないと、同じ空のページを何度も読みに行く）。
+       */
+      if (append && response.data.items.length === 0) { void loadRef.current(0, false); return }
       setItems((current) => {
         if (!append) return response.data.items
         const seen = new Set(current.map((row) => row.id))

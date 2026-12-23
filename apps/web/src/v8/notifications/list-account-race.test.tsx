@@ -118,3 +118,30 @@ test('A→B→Aで店舗情報の読み込みが終わるまでは古いAの範�
   await act(async () => { button.click() })
   expect(api.notifications.center.markAllRead).not.toHaveBeenCalled()
 })
+
+
+test('Aへ戻って店の情報を読み終えたら新しい範囲で正しく送れる', async () => {
+  const { api } = await import('@/lib/api')
+  const view = render(<NotificationsV8 />)
+  await screen.findByText('Aのお知らせ')
+  fx.accountLoading = true
+  fx.account = 'account-b'
+  view.rerender(<NotificationsV8 />)
+  fx.account = 'account-a'
+  view.rerender(<NotificationsV8 />)
+  const button = screen.getByRole('button', { name: /すべて既読にする/ }) as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  const scope = { ...fx.scope('account-a'), token: 'fresh-a' }
+  vi.mocked(api.notifications.center.list).mockResolvedValueOnce({ success: true, data: {
+    items: [item('account-a-new', 'Aの新しいお知らせ')],
+    counts: { all: 1, error: 0, update: 1, unread: 1 }, unreadCount: 1,
+    readScopes: { all: scope, error: scope, update: scope },
+  } })
+  fx.accountLoading = false
+  view.rerender(<NotificationsV8 />)
+  await screen.findByText('Aの新しいお知らせ')
+  expect(button.disabled).toBe(false)
+  await act(async () => { button.click() })
+  expect(api.notifications.center.markAllRead).toHaveBeenCalledExactlyOnceWith('account-a', 'all', scope)
+  await act(async () => { fx.rejectAll?.(new Error('down')) })
+})

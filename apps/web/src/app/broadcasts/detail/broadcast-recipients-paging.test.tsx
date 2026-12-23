@@ -241,3 +241,19 @@ it('配信の編集権限と再送の操作鍵の両方がある担当者は、�
     expect(fixture.retryScope).toHaveBeenCalledTimes(1)
   } finally { fixture.role = 'owner'; forgetStaffIdentity() }
 })
+
+
+it('配信の編集鍵だけの担当者も再送範囲を読めない', async () => {
+  fixture.role = 'staff'
+  rememberStaffIdentity({ id: 's1', role: 'staff', permissionKeys: ['/broadcasts'], permissionViewKeys: ['/broadcasts'] } as unknown as Parameters<typeof rememberStaffIdentity>[0])
+  fixture.recipients.mockResolvedValue(page(['一人目'], null))
+  try {
+    render(<BroadcastRecipients broadcastId="b1" total={2} version={1} />)
+    await screen.findByText('一人目')
+    const button = screen.getByRole('button', { name: /件を再送/ })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => { fireEvent.click(button) })
+    expect(screen.queryByRole('dialog', { name: '失敗した人へ再送しますか？' })).toBeNull()
+    expect(fixture.retryScope).not.toHaveBeenCalled()
+  } finally { fixture.role = 'owner'; forgetStaffIdentity() }
+})
