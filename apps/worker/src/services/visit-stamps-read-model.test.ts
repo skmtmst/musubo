@@ -39,3 +39,15 @@ it('同一会員に独立した旧財布が2つある場合は、自動合算せ
  await expect(saveStampCard(f.db,tenant,{name:'新カード',active:true,accountIds:['shop','other-shop'],expectedVersion:c.version,rewardRule:'milestone',settings:s},c.id)).rejects.toMatchObject({status:409,message:'同じお客さまに別々の発行済みカードがあります。管理者が確認してください'});
  expect(snapshots()).toEqual(before);expect(f.raw.prepare('SELECT * FROM visit_stamp_cards').all()).toEqual(cards);
 });
+
+it('最初の同時読込でも両方とも成功し、受け取りボーナスを重複させない',async()=>{
+ const c=await saveStampCard(f.db,tenant,{name:'同時初回',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings:{...s,receiptBonus:4}});
+ const batch=f.db.batch.bind(f.db);let injected=false;
+ f.db.batch=async<T>(statements:D1PreparedStatement[])=>{
+  if(!injected&&statements.length>=5){injected=true;await stampWallet(f.db,c.id,'friend','shop');}
+  return batch<T>(statements);
+ };
+ const w=await stampWallet(f.db,c.id,'friend','shop');
+ expect(injected).toBe(true);expect(w.progress).toBe(4);
+ expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE idempotency_key='@receipt-bonus'").get()).toEqual({n:1});
+});

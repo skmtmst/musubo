@@ -1,7 +1,7 @@
 import {readStampPlan,stampPlanJson} from './visit-stamp-plan-codec.js';
 import {reverseStampAllocations} from './visit-stamp-allocation-reversal.js';
 import {stampCasGuard,stampWriteBatch,type StampMember} from './visit-stamp-members.js';
-import {StampError} from './visit-stamp-rules.js';
+import {StampError,pendingOperationError} from './visit-stamp-rules.js';
 import type {AwardOperation,AwardPlan} from './visit-stamp-operation-types.js';
 /** 取消も小分けで確定する。全配分がそろうまでは既存のpendingの守りで権利を公開しない。 */
 export async function applyStampInversePage(db:D1Database,operation:AwardOperation,plan:AwardPlan){
@@ -32,5 +32,5 @@ export async function completeStampInverseEntry(db:D1Database,entryId:string){
  const operation=await db.prepare("SELECT * FROM visit_stamp_award_operations WHERE source_entry_id=? AND status='pending'").bind(entryId).first<AwardOperation>();
  if(!operation)return;
  const result=await applyStampInversePage(db,operation,readStampPlan(operation.allocation_plan_json!));
- if(result.status==='pending')throw new StampError('取消を処理中です。同じ依頼で確認してください',409);
+ if(result.status==='pending')throw pendingOperationError('取消を処理中です。同じ依頼で確認してください',result.parent_operation_id??result.id);
 }

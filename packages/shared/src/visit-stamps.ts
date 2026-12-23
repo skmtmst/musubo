@@ -46,7 +46,7 @@ export interface VisitStampIssuedCard {
  expiresAt:string|null;issuedAt:string;status:'open'|'full'|'closed'|'expired'|'revoked';revision:number;rewardGroups:VisitStampRewardGroup[];
 }
 export interface VisitStampIssuedCardPage {items:VisitStampIssuedCard[];nextCursor:string|null}
-export interface VisitStampOperationStatus {id:string;status:'pending'|'completed'|'cancelled';total:number;applied:number;unavailable?:Array<{code:'source_card_expired'|'source_card_revoked';quantity:number}>}
+export interface VisitStampOperationStatus {id:string;status:'pending'|'completed'|'cancelled';total:number;applied:number;blockedReason?:'next_card_stopped';unavailable?:Array<{code:'source_card_expired'|'source_card_revoked';quantity:number}>}
 
 export interface VisitStampEntry { id: string; cardId: string; friendId: string; accountId: string; kind: string; delta: number; actorId: string | null; reason: string; createdAt: string; originalId: string | null }
 export interface VisitStampPaperInput { photoUrl: string; stamps: number }
@@ -81,7 +81,7 @@ export interface VisitStampQrStatus {
   qr:VisitStampQr; result:(Extract<VisitStampQrResult,{status:'success'}>&{friendName:string})|null;
 }
 
-export type VisitStampFailureCode='legacy_correction_expired'|'legacy_correction_expiry_unknown';
+export type VisitStampFailureCode='legacy_correction_expired'|'legacy_correction_expiry_unknown'|'operation_pending';
 
 /** 元の押印との対応。実際のマス数と、履歴だけに残った復元量を区別する。 */
 export interface VisitStampAllocation {id:string;issuedCardId:string|null;legacyMemberId:string|null;delta:number;sourceDelta:number;unavailableReason:'source_card_expired'|'source_card_revoked'|null;kind:'award'|'receipt'|'reverse'|'restore'|'legacy_transfer';originalAllocationId:string|null;operationId:string;occurredAt:string}

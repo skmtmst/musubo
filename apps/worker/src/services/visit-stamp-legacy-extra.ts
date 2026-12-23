@@ -1,4 +1,4 @@
-import {StampError,stampId} from './visit-stamp-rules.js';
+import {StampError,pendingOperationError,stampId} from './visit-stamp-rules.js';
 import {stampIssueContext,currentStampIssueContext} from './visit-stamp-issues.js';
 import {acceptStampAward,milestoneStampWallet} from './visit-stamp-awards.js';
 import {stampCasGuard} from './visit-stamp-members.js';
@@ -33,6 +33,6 @@ export async function transferLegacyStampCorrection(db:D1Database,input:LegacySt
  try{operation=await acceptStampAward(db,ctx,{cardId:input.cardId,friendId:input.friendId,accountId:input.accountId,count:input.count,reason:input.reason.trim(),actorId:input.actorId,requestId:'@legacy-extra:'+source.id,kind:'manual'},
  {sql:available,args,acceptedStatements:()=>[
  db.prepare(`INSERT INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,actor_id,reason,idempotency_key,occurred_at) VALUES(?,?,?,?,'redeem',-?,?,? ,?,datetime('now'))`).bind(crypto.randomUUID(),source.card_id,old.member.friend_id,input.accountId,input.count,input.actorId,'訂正分を今のカードへ移行','extra-debit:'+source.id),stampCasGuard(db,'changes()=1')]},false,true,undefined,{refundEntryId:source.id,rootId:root.id,sourceMemberId:old.member.id,legacyCardId:source.card_id});}catch(error){if(error instanceof StampError&&error.status===409&&!await accepted())await unexpired();throw error;}
- if(operation.status==='pending')throw new StampError('訂正分を移しています。同じ依頼で確認してください',409);
+ if(operation.status==='pending')throw pendingOperationError('訂正分を移しています。同じ依頼で確認してください',operation.parent_operation_id??operation.id);
  return milestoneStampWallet(db,input.cardId,input.friendId,input.accountId);
 }

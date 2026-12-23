@@ -4,7 +4,7 @@ import {stampWriteBatch} from './visit-stamp-members.js';
 import type {VisitStampIssuedCard,VisitStampRewardGroup,VisitStampSettings,VisitStampWallet} from '@line-crm/shared';
 import {latestStampCard,rawStampCard,stampSeriesId,type CardRow} from './visit-stamp-definition-read.js';
 import {resolveStampHolder,type StampHolderIdentity,stampCasGuard,stampMemberId,canonicalStampFriend,type StampMember} from './visit-stamp-members.js';
-import {StampError} from './visit-stamp-rules.js';
+import {StampError,pendingOperationError} from './visit-stamp-rules.js';
 import type {StampIssue,StampHolder,StampIssueContext} from './visit-stamp-issue-types.js';
 export type {StampIssue,StampHolder,StampIssueContext} from './visit-stamp-issue-types.js';
 export async function stampIssueContext(db:D1Database,cardId:string,friendId:string,accountId:string,create=true):Promise<StampIssueContext>{
@@ -70,8 +70,12 @@ export function insertStampIssue(db:D1Database,i:StampIssue){return db.prepare(`
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(i.id,i.member_id,i.card_id,i.ordinal,i.slot_count,i.progress,i.status,i.issued_at,i.first_awarded_at,i.last_awarded_at,i.full_at,i.goal_finalized_at,i.closed_at,i.expires_at,i.predecessor_id,i.revision);}
 export function updateStampIssue(db:D1Database,i:StampIssue,revision:number){return db.prepare(`UPDATE visit_stamp_issued_cards SET progress=?,status=?,first_awarded_at=?,last_awarded_at=?,full_at=?,goal_finalized_at=?,closed_at=?,expires_at=?,revision=revision+1 WHERE id=? AND revision=?`)
  .bind(i.progress,i.status,i.first_awarded_at,i.last_awarded_at,i.full_at,i.goal_finalized_at,i.closed_at,i.expires_at,i.id,revision);}
+export async function pendingStampOperationId(db:D1Database,ctx:{member:Pick<StampMember,'tenant_id'|'program_id'|'holder_key'>}):Promise<string|null>{
+ const row=await db.prepare(`SELECT COALESCE(parent_operation_id,id) AS id FROM visit_stamp_award_operations WHERE tenant_id=? AND program_id=? AND holder_key=? AND status='pending' ORDER BY CASE WHEN parent_operation_id IS NULL THEN 0 ELSE 1 END,rowid LIMIT 1`).bind(ctx.member.tenant_id,ctx.member.program_id,ctx.member.holder_key).first<{id:string}>();
+ return row?.id??null;
+}
 export async function assertNoStampOperation(db:D1Database,ctx:StampIssueContext){
- if(await db.prepare("SELECT 1 FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND status='pending'").bind(ctx.member.program_id,ctx.member.holder_key).first())throw new StampError('押印を処理中です。同じ操作をもう一度確認してください',409);
+ const id=await pendingStampOperationId(db,ctx);if(id)throw pendingOperationError('押印を処理中です。同じ操作をもう一度確認してください',id);
 }
 /** 取消の逆仕訳がまだ回収中なら、完了した配分だけを使用可能として公開しない。削除済み来店は監査として保つ。 */
 export function stampValidSourcesSql(ctx:{member:Pick<StampMember,'program_id'|'holder_key'|'tenant_id'|'friend_id'>}){
@@ -84,41 +88,76 @@ export function stampValidSourcesSql(ctx:{member:Pick<StampMember,'program_id'|'
 export async function assertStampSourcesCurrent(db:D1Database,ctx:StampIssueContext){
  const source=stampValidSourcesSql(ctx);if(!await db.prepare(`SELECT 1 WHERE ${source.sql}`).bind(...source.args).first())throw new StampError('来店の取消を反映しています。カードをもう一度確認してください',409);
 }
-export function stampRightsGuard(db:D1Database,ctx:StampIssueContext){
- const source=stampValidSourcesSql(ctx);return memberGuard(db,ctx,`NOT EXISTS(SELECT 1 FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND status='pending') AND ${source.sql}`,[ctx.member.program_id,ctx.member.holder_key,...source.args]);
+export async function unsettledStampIssues(db:D1Database,ctx:StampIssueContext):Promise<{all:boolean;ids:Set<string>}>{
+ const source=stampValidSourcesSql(ctx),current=!!await db.prepare(`SELECT 1 WHERE ${source.sql}`).bind(...source.args).first();
+ if(!current)return {all:true,ids:new Set()};
+ const negative=await db.prepare(`SELECT 1 FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND status='pending' AND (total_delta<0 OR substr(operation_key,1,8)='reverse:' OR substr(operation_key,1,14)='legacy-adjust:')`).bind(ctx.member.program_id,ctx.member.holder_key).first();
+ if(negative)return {all:true,ids:new Set()};
+ const rows=(await db.prepare(`SELECT DISTINCT a.issued_card_id AS id FROM visit_stamp_issue_allocations a JOIN visit_stamp_award_operations o ON o.id=a.operation_id LEFT JOIN visit_stamp_award_operations p ON p.id=o.parent_operation_id WHERE o.program_id=? AND o.holder_key=? AND a.issued_card_id IS NOT NULL AND (o.status='pending' OR p.status='pending')`).bind(ctx.member.program_id,ctx.member.holder_key).all<{id:string}>()).results;
+ return {all:false,ids:new Set(rows.map(r=>r.id))};
 }
-export async function issueView(db:D1Database,i:StampIssue):Promise<VisitStampIssuedCard>{
+function stampRewardPendingCondition(ctx:StampIssueContext,issueId?:string){
+ const args:unknown[]=[ctx.member.program_id,ctx.member.holder_key];
+ const blockedSuccessor=issueId?`AND NOT (
+  o.parent_operation_id IS NULL AND o.total_delta>0
+  AND COALESCE(json_extract(o.payload_json,'$.kind'),'') IN ('manual','visit','paper')
+  AND COALESCE(json_extract(o.payload_json,'$.receipt'),0)=0
+  AND COALESCE(json_extract(o.payload_json,'$.legacyTransfer'),0)=0
+  AND o.legacy_transfer_operation_id IS NULL
+  AND EXISTS(SELECT 1 FROM visit_stamp_cards c WHERE COALESCE(c.series_id,c.id)=json_extract(o.allocation_plan_json,'$.blockedNextSeriesId') AND c.is_current=1 AND c.active=0)
+  AND NOT EXISTS(SELECT 1 FROM visit_stamp_issue_allocations a JOIN visit_stamp_award_operations child ON child.id=a.operation_id
+   WHERE (child.id=o.id OR child.parent_operation_id=o.id) AND a.issued_card_id=?)
+ )`:'';
+ if(issueId)args.push(issueId);
+ return {sql:`NOT EXISTS(SELECT 1 FROM visit_stamp_award_operations o WHERE o.program_id=? AND o.holder_key=? AND o.status='pending' ${blockedSuccessor})`,args};
+}
+export async function assertStampRewardOperation(db:D1Database,ctx:StampIssueContext,issueId:string){
+ const condition=stampRewardPendingCondition(ctx,issueId);
+ if(!await db.prepare(`SELECT 1 WHERE ${condition.sql}`).bind(...condition.args).first())await assertNoStampOperation(db,ctx);
+}
+export function stampRightsGuard(db:D1Database,ctx:StampIssueContext,issueId?:string){
+ const source=stampValidSourcesSql(ctx),condition=stampRewardPendingCondition(ctx,issueId);
+ return memberGuard(db,ctx,`${condition.sql} AND ${source.sql}`,[...condition.args,...source.args]);
+}
+export async function issueView(db:D1Database,i:StampIssue,rightsSettled=true):Promise<VisitStampIssuedCard>{
  const card=await rawStampCard(db,i.card_id),s=JSON.parse(card.settings_json) as VisitStampSettings;
  const redemptions=(await db.prepare("SELECT id,reward_id,stamps,status FROM visit_stamp_redemptions WHERE issued_card_id=? AND status IN('offered','used')").bind(i.id).all<{id:string;reward_id:string;stamps:number;status:'offered'|'used'}>()).results;
  const expired=i.status==='expired'||i.status==='revoked'||!!(i.expires_at&&Date.parse(i.expires_at)<=Date.now());
  const rewardGroups:VisitStampRewardGroup[]=[...new Set(s.rewards.map(r=>r.stamps))].sort((a,b)=>a-b).map(stamps=>{
-  const selected=redemptions.find(r=>r.stamps===stamps),status=selected?.status==='used'?'used':expired?'expired':i.progress<stamps?'unreached':selected?'selected':'available';
-  return {stamps,rewards:s.rewards.filter(r=>r.stamps===stamps),status,selectedRewardId:selected?.reward_id??null,redemptionId:selected?.id??null};
+  const selected=redemptions.find(r=>r.stamps===stamps),used=selected?.status==='used',status=used?'used':expired?'expired':!rightsSettled||i.progress<stamps?'unreached':selected?'selected':'available';
+  return {stamps,rewards:s.rewards.filter(r=>r.stamps===stamps),status,selectedRewardId:rightsSettled||used?(selected?.reward_id??null):null,redemptionId:rightsSettled||used?(selected?.id??null):null};
  });
  return {cardId:stampSeriesId(card),editionId:card.id,issuedCardId:i.id,ordinal:i.ordinal,progress:i.progress,slotCount:i.slot_count,balance:i.progress,expiresAt:i.expires_at,issuedAt:i.issued_at,status:expired&&i.status!=='revoked'?'expired':i.status,revision:i.revision,rewardGroups};
 }
-export async function readIssueWallet(db:D1Database,ctx:StampIssueContext):Promise<VisitStampWallet>{
- await assertNoStampOperation(db,ctx);await assertStampSourcesCurrent(db,ctx);
+export async function readIssueWallet(db:D1Database,ctx:StampIssueContext,allowPending=false):Promise<VisitStampWallet>{
+ if(!allowPending){await assertNoStampOperation(db,ctx);await assertStampSourcesCurrent(db,ctx);}
  const legacyCorrectionBalance=(await stampLegacyFunds(db,ctx)).reduce((n,row)=>n+row.available,0);
  if(ctx.card.reward_rule==='balance'){
   const wallet=await db.prepare('SELECT balance,earned_total,expires_at FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(ctx.card.id,ctx.member.friend_id).first<{balance:number;earned_total:number;expires_at:string|null}>();
   if(!wallet)return {cardId:ctx.member.series_id,friendId:ctx.member.friend_id??ctx.holder.friendId,balance:0,earnedTotal:0,expiresAt:null,rewardRule:'balance',editionId:ctx.card.id,legacyCorrectionBalance};
   return {cardId:ctx.member.series_id,friendId:ctx.member.friend_id!,balance:wallet.balance,earnedTotal:wallet.earned_total,expiresAt:wallet.expires_at,rewardRule:'balance',editionId:ctx.card.id,legacyCorrectionBalance};
  }
- const current=ctx.member.current_issue_id?await db.prepare('SELECT * FROM visit_stamp_issued_cards WHERE id=?').bind(ctx.member.current_issue_id).first<StampIssue>():null;
- if(!current)throw new StampError('カードを読み直してください',409);
- const view=await issueView(db,current);
- const previous=(await db.prepare(`SELECT i.* FROM visit_stamp_issued_cards i JOIN visit_stamp_series_members m ON m.id=i.member_id WHERE m.program_id=? AND m.holder_key=? AND i.id<>? ORDER BY i.rowid DESC LIMIT 21`).bind(ctx.member.program_id,ctx.member.holder_key,current.id).all<StampIssue>()).results;
+ const unsettled=allowPending?await unsettledStampIssues(db,ctx):{all:false,ids:new Set<string>()};
+ const settled=(id:string)=>!unsettled.all&&!unsettled.ids.has(id);
  const earned=await db.prepare(`SELECT COALESCE(SUM(e.delta),0) AS n FROM visit_stamp_entries e JOIN visit_stamp_award_operations o ON o.source_entry_id=e.id
  WHERE o.program_id=? AND o.holder_key=? AND e.kind IN('manual','visit','paper') AND e.delta>0`).bind(ctx.member.program_id,ctx.member.holder_key).first<{n:number}>();
  const legacyEarned=await db.prepare(`SELECT COALESCE(SUM(w.earned_total-COALESCE((SELECT SUM(e.delta) FROM visit_stamp_entries e JOIN visit_stamp_award_operations o ON o.source_entry_id=e.id
  WHERE e.card_id=w.card_id AND o.program_id=m.program_id AND o.holder_key=m.holder_key AND e.kind IN('manual','visit','paper') AND e.delta>0),0)),0) n
  FROM visit_stamp_series_members m JOIN visit_stamp_cards c ON COALESCE(c.series_id,c.id)=m.series_id AND c.reward_rule='balance'
  JOIN visit_stamp_wallets w ON w.card_id=c.id AND w.friend_id=m.friend_id WHERE m.program_id=? AND m.holder_key=?`).bind(ctx.member.program_id,ctx.member.holder_key).first<{n:number}>();
+ const current=ctx.member.current_issue_id?await db.prepare('SELECT * FROM visit_stamp_issued_cards WHERE id=?').bind(ctx.member.current_issue_id).first<StampIssue>():null;
+ if(!current){
+  if(!allowPending)throw new StampError('カードを読み直してください',409);
+  const s=JSON.parse(ctx.card.settings_json) as VisitStampSettings;
+  const rewardGroups:VisitStampRewardGroup[]=[...new Set(s.rewards.map(r=>r.stamps))].sort((a,b)=>a-b).map(stamps=>({stamps,rewards:s.rewards.filter(r=>r.stamps===stamps),status:'unreached',selectedRewardId:null,redemptionId:null}));
+  return {cardId:stampSeriesId(ctx.card),friendId:ctx.member.friend_id??ctx.holder.friendId,balance:0,earnedTotal:(earned?.n??0)+(legacyEarned?.n??0),expiresAt:null,legacyCorrectionBalance,rewardRule:'milestone',editionId:ctx.card.id,progress:0,slotCount:s.slotCount,memberRevision:ctx.member.revision,rewardGroups,previousCards:[],hasMorePreviousCards:false};
+ }
+ const view=await issueView(db,current,settled(current.id));
+ const previous=(await db.prepare(`SELECT i.* FROM visit_stamp_issued_cards i JOIN visit_stamp_series_members m ON m.id=i.member_id WHERE m.program_id=? AND m.holder_key=? AND i.id<>? ORDER BY i.rowid DESC LIMIT 21`).bind(ctx.member.program_id,ctx.member.holder_key,current.id).all<StampIssue>()).results;
  return {cardId:view.cardId,friendId:ctx.member.friend_id??ctx.holder.friendId,balance:view.progress,earnedTotal:(earned?.n??0)+(legacyEarned?.n??0),expiresAt:view.expiresAt,
  legacyCorrectionBalance,rewardRule:'milestone',editionId:view.editionId,issuedCardId:view.issuedCardId,progress:view.progress,slotCount:view.slotCount,ordinal:view.ordinal,
  issuedStatus:view.status,memberRevision:ctx.member.revision,issueRevision:view.revision,rewardGroups:view.rewardGroups,
- previousCards:await Promise.all(previous.slice(0,20).map(i=>issueView(db,i))),hasMorePreviousCards:previous.length>20};
+ previousCards:await Promise.all(previous.slice(0,20).map(i=>issueView(db,i,settled(i.id)))),hasMorePreviousCards:previous.length>20};
 }
 
 /** 版と種類を跨いで同じ本人の来店を探す。表示名や電話番号は本人照合に使わない。 */

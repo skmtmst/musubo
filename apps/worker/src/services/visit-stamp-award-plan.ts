@@ -2,7 +2,8 @@ import {applyStampInversePage} from './visit-stamp-inverse-plan.js';
 import {stampPlanJson,readStampPlan} from './visit-stamp-plan-codec.js';
 import {legacyExtraRestoreDebit} from './visit-stamp-legacy-extra-ledger.js';
 import type {VisitStampSettings} from '@line-crm/shared';
-import {StampError,stampExpiry} from './visit-stamp-rules.js';
+import {logger} from '@line-crm/shared/server';
+import {StampError,pendingOperationError,stampExpiry} from './visit-stamp-rules.js';
 import {latestStampCard,rawStampCard,stampSeriesId,type CardRow} from './visit-stamp-definition-read.js';
 import {stampCasGuard,stampWriteBatch,stampMemberId,type StampMember} from './visit-stamp-members.js';
 import {newStampIssue,insertStampIssue,updateStampIssue,type StampIssue} from './visit-stamp-issues.js';
@@ -25,6 +26,15 @@ function updateDates(s:VisitStampSettings,i:StampIssue,at:string,restore:boolean
 }
 /** 受取ボーナスは独立した獲得操作。元来店の取消で巻き戻さず、全配分の完了までは権利を公開しない。 */
 export async function applyStampAwardPlan(db:D1Database,operation:AwardOperation):Promise<AwardOperation>{
+ try{return await applyStampAwardPage(db,operation);}
+ catch(error){
+  if(operation.status==='pending'&&error instanceof StampError&&error.status===409&&!error.code){
+   throw pendingOperationError(error.message,operation.parent_operation_id??operation.id);
+  }
+  throw error;
+ }
+}
+async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promise<AwardOperation>{
  if(operation.status==='cancelled')throw new StampError('お客さまの情報が削除されたため、この押印は再開できません',409);
  if(operation.parent_operation_id){
   const parent=await operationRead(db,operation.parent_operation_id);if(!parent)throw new StampError('元の押印を確認してください',409);
@@ -32,6 +42,7 @@ export async function applyStampAwardPlan(db:D1Database,operation:AwardOperation
  }
  if(operation.status==='completed')return operation;
  const plan=readStampPlan(operation.allocation_plan_json??'{}');
+ delete plan.blockedNextSeriesId;
  if(plan.reverseSourceOperationId||plan.reverseFamilyRootId)return applyStampInversePage(db,operation,plan);
  if(plan.restoreSourceOperationId&&!(plan.units??[]).slice(plan.cursor??0).some(u=>u.remaining)){
   const rows=(await db.prepare(`SELECT a.id,a.issued_card_id,a.legacy_member_id,e.card_id legacy_card_id,a.legacy_extra_operation_id,a.occurred_at,a.part_no,-COALESCE(a.source_delta,a.delta) quantity FROM visit_stamp_issue_allocations a
@@ -93,11 +104,18 @@ export async function applyStampAwardPlan(db:D1Database,operation:AwardOperation
  }
  async function successor(){
   const previous=issue!,settings=JSON.parse(card.settings_json) as VisitStampSettings;
-  if(previous.progress===previous.slot_count&&!previous.goal_finalized_at){previous.goal_finalized_at=plan.at;member.completed_goals++;}
-  if(previous.status==='full')previous.status='closed';previous.closed_at??=plan.at;
-  const target=settings.completion==='next_card'&&member.completed_goals>=(settings.upgradeAfterGoals??1)?settings.nextCardId!:member.series_id;
+  const goals=member.completed_goals+(previous.progress===previous.slot_count&&!previous.goal_finalized_at?1:0);
+  const target=settings.completion==='next_card'&&goals>=(settings.upgradeAfterGoals??1)?settings.nextCardId!:member.series_id;
   const definition=plan.cards[target];if(!definition)throw new StampError('次のカードの設定を確認してください',409);
-  card=await rawStampCard(db,definition);await live(card);
+  const nextCard=await rawStampCard(db,definition),latest=await latestStampCard(db,nextCard.id);
+  if(!latest.active&&target!==member.series_id){
+   plan.blockedNextSeriesId=target;
+   return false;
+  }
+  await live(nextCard);
+  if(goals!==member.completed_goals){previous.goal_finalized_at=plan.at;member.completed_goals=goals;}
+  if(previous.status==='full')previous.status='closed';previous.closed_at??=plan.at;
+  card=nextCard;
   if(stampSeriesId(card)!==member.series_id){
    const series=stampSeriesId(card),id=stampMemberId(series,member.holder_key),existing=await db.prepare('SELECT * FROM visit_stamp_series_members WHERE series_id=? AND holder_key=?').bind(series,member.holder_key).first<StampMember>();
    if(existing?.current_issue_id||existing?.receipt_initialized)throw new StampError('次の種類の発行済みカードを確認してください',409);
@@ -108,6 +126,7 @@ export async function applyStampAwardPlan(db:D1Database,operation:AwardOperation
   }
   member.current_card_id=card.id;
   if(card.reward_rule==='milestone')await freshIssue(previous);else{issue=null;member.current_issue_id=null;}
+  return true;
  }
  function cost(){return prelude.length+issues.size*2+allocations.length+members.size+children.size*2+4;}
  async function allocate(unit:StampWorkUnit,target:StampIssue,amount:number,projected=amount,unavailable?:'source_card_expired'|'source_card_revoked'){
@@ -149,12 +168,21 @@ export async function applyStampAwardPlan(db:D1Database,operation:AwardOperation
    account(unit,unit.remaining);continue;
   }
   if(issue?.expires_at&&Date.parse(issue.expires_at)<=Date.now()&&['open','full'].includes(issue.status))issue.status='expired';
-  if(issue&&issue.status!=='open'){await successor();continue;}
+  if(issue&&issue.status!=='open'){if(!await successor())break;continue;}
   if(!issue)await freshIssue(null);
   const target=issue!,amount=Math.min(unit.remaining,target.slot_count-target.progress);target.progress+=amount;
   if(unit.kind!=='receipt')updateDates(JSON.parse(card.settings_json) as VisitStampSettings,target,unit.kind==='restore'?(plan.restoreAt??new Date().toISOString()):unit.at??plan.at,unit.kind==='restore');
   if(target.progress===target.slot_count){target.status='full';target.full_at??=plan.at;}
   await allocate(unit,target,amount);account(unit,amount);
+ }
+ if(plan.blockedNextSeriesId){
+  const stored=readStampPlan(operation.allocation_plan_json??'{}'),blocked=await latestStampCard(db,plan.blockedNextSeriesId);
+  const newlyBlocked=stored.blockedNextSeriesId!==plan.blockedNextSeriesId;
+  stored.blockedNextSeriesId=plan.blockedNextSeriesId;
+  await stampWriteBatch(db,[prelude[0],stampCasGuard(db,'EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND is_current=1 AND active=0 AND version=?)',[blocked.id,blocked.version]),
+   db.prepare("UPDATE visit_stamp_award_operations SET allocation_plan_json=? WHERE id=? AND status='pending' AND applied_delta=?").bind(stampPlanJson(stored),operation.id,operation.applied_delta),stampCasGuard(db,'changes()=1')]);
+  if(newlyBlocked)logger.error('visit_stamps.next_card_stopped');
+  return (await operationRead(db,operation.id))!;
  }
  const done=plan.cursor!>=plan.units.length&&(!(plan.restoreSourceOperationId||plan.restoreFamilyRootId)||operation.applied_delta+applied===operation.total_delta);
  for(const change of issues.values())if(!change.created)prelude.push(stampCasGuard(db,'EXISTS(SELECT 1 FROM visit_stamp_issued_cards WHERE id=? AND revision=?)',[change.issue.id,change.revision]));

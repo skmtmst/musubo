@@ -6,12 +6,12 @@ import {getStampVisit} from './visit-stamps.js';
 import {currentStampIssueContext,stampProgramEntryScope,type StampIssueContext} from './visit-stamp-issues.js';
 import {latestStampCard,rawStampCard,readStampCard} from './visit-stamp-definition-read.js';
 import {milestoneStampWallet,acceptStampAward,applyAwardChunk,type AwardOperation,type StampWriteGuard} from './visit-stamp-awards.js';
-import {calculateVisitStamps,StampError} from './visit-stamp-rules.js';
+import {calculateVisitStamps,StampError,pendingOperationError} from './visit-stamp-rules.js';
 export interface IssuedStampQr {id:string;card_id:string;line_account_id:string;kind:'storefront'|'staff';status:'active'|'used'|'revoked';expires_at:string|null;card_version:number;base_count:number;amount:number|null;issued_by:string;consumed_friend_id:string|null;consumed_at:string|null;consumed_entry_id:string|null}
 interface Receipt {id:string;delta:number;occurred_at:string}
 async function success(db:D1Database,row:IssuedStampQr,friendId:string,e:Receipt,already=false):Promise<VisitStampQrResult>{
  const operation=await db.prepare("SELECT * FROM visit_stamp_award_operations WHERE source_entry_id=? AND status='pending'").bind(e.id).first<AwardOperation>();
- if(operation&&(await applyAwardChunk(db,operation)).status==='pending')throw new StampError('押印を処理中です。同じQRでもう一度確認してください',409);
+ if(operation){const result=await applyAwardChunk(db,operation);if(result.status==='pending')throw pendingOperationError('押印を処理中です。同じQRでもう一度確認してください',result.parent_operation_id??result.id);}
  const wallet=await milestoneStampWallet(db,row.card_id,friendId,row.line_account_id),ctx=await currentStampIssueContext(db,row.card_id,friendId,row.line_account_id);
  const card=await readStampCard(db,await rawStampCard(db,wallet.editionId??ctx.card.id),true);
  return {status:'success',...(already?{alreadyCounted:true}:{}),card,wallet,awarded:e.delta,at:e.occurred_at,entryId:e.id,nextReward:[...card.settings.rewards].sort((a,b)=>a.stamps-b.stamps).find(r=>r.stamps>wallet.balance)??null};
@@ -78,7 +78,7 @@ export async function redeemIssuedStampQr(db:D1Database,row:IssuedStampQr,friend
   if(!await db.prepare(`SELECT 1 WHERE ${qrGuard.sql}`).bind(...qrGuard.args).first())throw new StampError('QRまたは来店が更新されました。読み直してください',409);
   if(row.kind==='staff'){
    const operation=await db.prepare("SELECT * FROM visit_stamp_award_operations WHERE source_entry_id=? AND status='pending'").bind(prior.id).first<AwardOperation>();
-   if(operation&&(await applyAwardChunk(db,operation)).status==='pending')throw new StampError('押印を処理中です。同じQRでもう一度確認してください',409);
+   if(operation){const result=await applyAwardChunk(db,operation);if(result.status==='pending')throw pendingOperationError('押印を処理中です。同じQRでもう一度確認してください',result.parent_operation_id??result.id);}
    const fresh=await currentStampIssueContext(db,row.card_id,friendId,accountId);
    await stampWriteBatch(db,[memberGuard(db,fresh,qrGuard.sql,qrGuard.args),consume(prior.id),stampCasGuard(db,'changes()=1')]);
   }
@@ -93,7 +93,7 @@ export async function redeemIssuedStampQr(db:D1Database,row:IssuedStampQr,friend
  const count=calculateVisitStamps(s,amount,at,!(counted||ctx.member.erased_visit_proof),tags,visit?undefined:row.base_count);
  const guard:StampWriteGuard={sql:`(${qrGuard.sql}) AND (${period.sql})`,args:[...qrGuard.args,...period.args],acceptedStatements:entry=>row.kind==='staff'?[consume(entry),stampCasGuard(db,'changes()=1')]:[]};
  const result=await acceptStampAward(db,ctx,{cardId:row.card_id,friendId,accountId,count,reason:row.kind==='storefront'?'店頭のQR':'店員のQR',actorId:row.kind==='staff'?row.issued_by:null,requestId:key,kind:'visit',visitKey,at},guard);
- if(result.status==='pending')throw new StampError('押印を処理中です。同じQRでもう一度確認してください',409);
+ if(result.status==='pending')throw pendingOperationError('押印を処理中です。同じQRでもう一度確認してください',result.parent_operation_id??result.id);
  const e=await db.prepare('SELECT id,delta,occurred_at FROM visit_stamp_entries WHERE id=?').bind(result.source_entry_id).first<Receipt>();
  if(!e)throw new StampError('押印を確認できません。読み直してください',409);return success(db,row,friendId,e);
 }

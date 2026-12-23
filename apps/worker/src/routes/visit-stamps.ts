@@ -25,7 +25,7 @@ visitStamps.use('/api/visit-stamps/*',async(c,next)=>{c.header('Cache-Control','
 visitStamps.use('/api/liff/visit-stamps/*',async(c,next)=>{c.header('Cache-Control','private, no-store');await next();});
 visitStamps.onError((e, c) => {
   if (!(e instanceof StampError)) throw new UnexpectedRouteError(c, { success: false, error: 'スタンプの処理を確認できません' });
-  return inputError(c, { success: false, ...((e.status === 400 || e.status === 422) ? { fields: e.fields } : {}), error: e.message, ...(e.code?{code:e.code}:{}) }, e.status);
+  return inputError(c, { success: false, ...((e.status === 400 || e.status === 422) ? { fields: e.fields } : {}), error: e.message, ...(e.code?{code:e.code}:{}), ...(e.operationId?{operationId:e.operationId}:{}) }, e.status);
 });
 const tenant=(c:Context<Env>)=>{const t=c.get('staff')?.tenantId;if(!t)throw new StampError('ログインが必要です',401);return t;};
 async function account(c:Context<Env>,id:unknown) {
@@ -172,7 +172,7 @@ visitStamps.get('/api/liff/visit-stamps/cards',async c=>{
   const data:Array<{card:VisitStampCard;wallet:VisitStampWallet}>=[];for(const r of rows){const card=await stampCard(x.db,r.card_id,x.tenantId);
     if(card.active&&!await stampCardLocked(x.db,card.id,x.friendId,x.a)&&!await stampTierPassed(x.db,card.id,x.friendId)){
       if(!await stampClientCompatible(x.db,card.id,x.friendId,x.a,c.req.header('X-Visit-Stamp-Contract')))continue;
-      const wallet=await stampWallet(x.db,r.card_id,x.friendId,x.a);
+      const wallet=await stampWallet(x.db,r.card_id,x.friendId,x.a,undefined,true);
       if(data.some(item=>item.wallet.cardId===wallet.cardId))continue;
       data.push({card:await readStampCard(x.db,await rawStampCard(x.db,wallet.editionId??card.id),true),wallet});
     }
@@ -182,7 +182,7 @@ visitStamps.get('/api/liff/visit-stamps/cards',async c=>{
 visitStamps.get('/api/liff/visit-stamps/cards/:id',async c=>{
   const x=await customer(c),card=await stampCard(x.db,c.req.param('id'),x.tenantId);
   await requireStampClient(x.db,card.id,x.friendId,x.a,c.req.header('X-Visit-Stamp-Contract'));
-  const wallet=await stampWallet(x.db,card.id,x.friendId,x.a);
+  const wallet=await stampWallet(x.db,card.id,x.friendId,x.a,undefined,true);
   return c.json({success:true,data:{card:await readStampCard(x.db,await rawStampCard(x.db,wallet.editionId??card.id),true),wallet,entries:await stampEntries(x.db,card.id,x.friendId,x.a,wallet.friendId)}});
 });
 visitStamps.post('/api/liff/visit-stamps/cards/:id/rewards',inputJsonBoundary(), async c=>{
@@ -217,7 +217,7 @@ visitStamps.get('/api/visit-stamps/entries',async c=>{
  return c.json({success:true,data:buildOffsetListResponse({ items,total:total!.n,page,pageSize, paging: { limit: pageSize, offset: (page - 1) * pageSize }, sort: [{ field: 'created_at', direction: 'desc' }, { field: 'id', direction: 'desc' }] })});
 });
 visitStamps.get('/api/liff/visit-stamps/cards/:id/paper-requests',async c=>{
- const x=await customer(c),card=c.req.param('id');await stampCard(x.db,card,x.tenantId);await stampWallet(x.db,card,x.friendId,x.a);
+ const x=await customer(c),card=c.req.param('id');await stampCard(x.db,card,x.tenantId);await stampWallet(x.db,card,x.friendId,x.a,undefined,true);
  // 同じ統合会員でも写真と申請はアップロードした店舗・本人のものだけ公開する。
  const rows=(await x.db.prepare(`SELECT p.id,p.card_id AS cardId,p.photo_url AS photoUrl,p.stamps,p.status,p.reason,p.created_at AS createdAt,p.reviewed_at AS reviewedAt FROM visit_stamp_paper_requests p
  WHERE p.card_id=? AND p.line_account_id=? AND (p.submitted_friend_id=? OR (p.submitted_friend_id IS NULL AND p.friend_id=?)) ORDER BY p.created_at DESC,p.id LIMIT 200`).bind(card,x.a,x.friendId,x.friendId).all()).results;

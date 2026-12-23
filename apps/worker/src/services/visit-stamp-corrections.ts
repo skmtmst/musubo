@@ -3,7 +3,7 @@ import {stampAwardDefinitions} from './visit-stamp-award-definitions.js';
 import {legacyTransferRestoration,transferredLegacyMember} from './visit-stamp-transfer-adjustments.js';
 import {stampWriteBatch} from './visit-stamp-members.js';
 import {applyAwardChunk,type AwardOperation,type AwardPlan} from './visit-stamp-awards.js';
-import {StampError,stampId} from './visit-stamp-rules.js';
+import {StampError,pendingOperationError,stampId} from './visit-stamp-rules.js';
 import {stampCasGuard} from './visit-stamp-members.js';
 import {stampCorrectionContext,currentStampIssueContext,stampEntryCaller,assertNoStampOperation,memberGuard,readIssueWallet} from './visit-stamp-issues.js';
 interface Source {id:string;card_id:string;friend_id:string;line_account_id:string;kind:string;delta:number;idempotency_key:string;visit_key:string|null;occurred_at:string;original_id:string|null}
@@ -18,7 +18,7 @@ export async function reverseMilestoneEntry(db:D1Database,id:string,tenantId:str
  if(op&&JSON.parse(op.payload_json).legacyTransfer)throw new StampError('引継そのものは取り消せません。元の旧押印を選んでください',409);
  const target=await stampCorrectionContext(db,e),ctx=target?.ctx??await currentStampIssueContext(db,e.card_id,await stampEntryCaller(db,e.friend_id,e.line_account_id),e.line_account_id);
  const accepted=await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=?').bind(ctx.member.program_id,ctx.member.holder_key,'reverse:'+id).first<AwardOperation>();
- if(accepted){const data=JSON.parse(accepted.payload_json);if(data.actorId!==actorId||data.reason!==reason.trim())throw new StampError('同じ取消の依頼で内容が変わっています',409);if((await applyAwardChunk(db,accepted)).status==='pending')throw new StampError('取消を処理中です。同じ依頼で確認してください',409);return readIssueWallet(db,await currentStampIssueContext(db,e.card_id,target?.friendId??await stampEntryCaller(db,e.friend_id,e.line_account_id),target?.accountId??e.line_account_id));}
+ if(accepted){const data=JSON.parse(accepted.payload_json);if(data.actorId!==actorId||data.reason!==reason.trim())throw new StampError('同じ取消の依頼で内容が変わっています',409);const next=await applyAwardChunk(db,accepted);if(next.status==='pending')throw pendingOperationError('取消を処理中です。同じ依頼で確認してください',next.parent_operation_id??next.id);return readIssueWallet(db,await currentStampIssueContext(db,e.card_id,target?.friendId??await stampEntryCaller(db,e.friend_id,e.line_account_id),target?.accountId??e.line_account_id));}
  await assertNoStampOperation(db,ctx);
  if(await db.prepare('SELECT 1 FROM visit_stamp_entries WHERE original_id=?').bind(id).first())throw new StampError('すでに取り消しています',409);
  let correctionId:string|undefined;
@@ -35,14 +35,14 @@ export async function reverseMilestoneEntry(db:D1Database,id:string,tenantId:str
  }
  statements.push(db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id,ctx.member.revision));
  await stampWriteBatch(db,statements);
- if(correctionId){const accepted=(await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE id=?').bind(correctionId).first<AwardOperation>())!;if((await applyAwardChunk(db,accepted)).status==='pending')throw new StampError('取消を処理中です。同じ依頼で確認してください',409);}
+ if(correctionId){const accepted=(await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE id=?').bind(correctionId).first<AwardOperation>())!,next=await applyAwardChunk(db,accepted);if(next.status==='pending')throw pendingOperationError('取消を処理中です。同じ依頼で確認してください',next.parent_operation_id??next.id);}
  return readIssueWallet(db,await currentStampIssueContext(db,e.card_id,target?.friendId??await stampEntryCaller(db,e.friend_id,e.line_account_id),target?.accountId??e.line_account_id));
 }
 export async function restoreMilestoneEntry(db:D1Database,id:string,guard?:{sql:string;args:unknown[]}){
  const e=await db.prepare('SELECT * FROM visit_stamp_entries WHERE id=?').bind(id).first<Source>();if(!e||e.kind!=='reverse')throw new StampError('取消記録が見つかりません',404);
  const target=await stampCorrectionContext(db,e),ctx=target?.ctx??await currentStampIssueContext(db,e.card_id,await stampEntryCaller(db,e.friend_id,e.line_account_id),e.line_account_id),key='restore:'+id;
  const existing=await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE program_id=? AND holder_key=? AND operation_key=?').bind(ctx.member.program_id,ctx.member.holder_key,key).first<AwardOperation>();
- if(existing){const result=await applyAwardChunk(db,existing);if(result.status==='pending')throw new StampError('復元を処理中です。同じ来店をもう一度確認してください',409);return result;}
+ if(existing){const result=await applyAwardChunk(db,existing);if(result.status==='pending')throw pendingOperationError('復元を処理中です。同じ来店をもう一度確認してください',result.parent_operation_id??result.id);return result;}
  const original=await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE source_entry_id=?').bind(id).first<AwardOperation>();
  const legacy=await legacyTransferRestoration(db,e,-e.delta);if(!original&&!legacy)return null;
  await assertNoStampOperation(db,ctx);
@@ -61,5 +61,5 @@ export async function restoreMilestoneEntry(db:D1Database,id:string,guard?:{sql:
  if(legacy)statements.push(db.prepare('UPDATE visit_stamp_series_members SET legacy_adjustment_delta=legacy_adjustment_delta+? WHERE id=?').bind(-e.delta,legacy.old.id));
  await stampWriteBatch(db,statements);
  const result=await applyAwardChunk(db,(await db.prepare('SELECT * FROM visit_stamp_award_operations WHERE id=?').bind(operation).first<AwardOperation>())!);
- if(result.status==='pending')throw new StampError('復元を処理中です。同じ来店をもう一度確認してください',409);return result;
+ if(result.status==='pending')throw pendingOperationError('復元を処理中です。同じ来店をもう一度確認してください',result.parent_operation_id??result.id);return result;
 }

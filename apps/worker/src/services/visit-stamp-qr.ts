@@ -91,7 +91,7 @@ export async function stampQrStatus(db:D1Database,id:string,accountId:string,act
   const entry=await db.prepare('SELECT delta FROM visit_stamp_entries WHERE id=?').bind(row.consumed_entry_id).first<{delta:number}>();
   const friend=await db.prepare(`SELECT f.display_name FROM friends f JOIN friends canonical ON canonical.id=?
     WHERE f.line_account_id=? AND (f.id=canonical.id OR (canonical.user_id IS NOT NULL AND f.user_id=canonical.user_id)) LIMIT 1`).bind(row.consumed_friend_id,accountId).first<{display_name:string|null}>();
-  return {qr,result:{...await successResult(db,row,row.consumed_friend_id!,entry!.delta,row.consumed_at!,row.consumed_entry_id!),friendName:friend?.display_name??'お客さま'}};
+  return {qr,result:{...await successResult(db,row,row.consumed_friend_id!,entry!.delta,row.consumed_at!,row.consumed_entry_id!,true),friendName:friend?.display_name??'お客さま'}};
 }
 export async function revokeStampQr(db:D1Database,id:string,accountId:string,actorId:string) {
   const row=await qrRow(db,id,accountId);
@@ -99,8 +99,8 @@ export async function revokeStampQr(db:D1Database,id:string,accountId:string,act
   await db.prepare("UPDATE visit_stamp_qr_codes SET status='revoked' WHERE id=? AND status='active'").bind(id).run();
   return {id};
 }
-async function successResult(db:D1Database,row:QrRow,friendId:string,awarded:number,at:string,entryId:string):Promise<Extract<VisitStampQrResult,{status:'success'}>> {
-  const managed=await usesManagedStamp(db,row.card_id,friendId),wallet=managed?await stampWallet(db,row.card_id,friendId,row.line_account_id):await readStampWallet(db,row.card_id,friendId);
+async function successResult(db:D1Database,row:QrRow,friendId:string,awarded:number,at:string,entryId:string,allowPending=false):Promise<Extract<VisitStampQrResult,{status:'success'}>> {
+  const managed=await usesManagedStamp(db,row.card_id,friendId),wallet=managed?await stampWallet(db,row.card_id,friendId,row.line_account_id,undefined,allowPending):await readStampWallet(db,row.card_id,friendId);
   const card=await readStampCard(db,await rawStampCard(db,wallet.editionId??row.card_id),managed);
   const nextReward=[...card.settings.rewards].sort((a,b)=>a.stamps-b.stamps).find(r=>r.stamps>wallet.balance)??null;
   return {status:'success',card,wallet,awarded,at,entryId,nextReward};

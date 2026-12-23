@@ -3,10 +3,13 @@ import {safeRestaurantHttpsUrl} from './restaurant-media-links.js';
 
 export class StampError extends Error {
   readonly fields: Record<string, string>;
-  constructor(message: string, public status: 400|401|403|404|409|422|429 = 400, keys: readonly string[] = [], public readonly code?:string) {
+  constructor(message: string, public status: 400|401|403|404|409|422|429 = 400, keys: readonly string[] = [], public readonly code?:string, public readonly operationId?:string) {
     super(message);
     this.fields = Object.fromEntries(keys.map(key => [key, message]));
   }
+}
+export function pendingOperationError(message:string,operationId:string):StampError {
+  return new StampError(message,409,[],'operation_pending',operationId);
 }
 export function stampId(value: unknown): string {
   if (typeof value !== 'string' || !/^[\w:-]{1,160}$/.test(value)) throw new StampError('識別番号を確認してください');

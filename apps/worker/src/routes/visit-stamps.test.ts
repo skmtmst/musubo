@@ -153,6 +153,64 @@ it('店の操作応答は、期限切れで使えない復元余りの理由と�
  }finally{vi.useRealTimers();}
 });
 
+it('保留中の操作や来店取消の反映待ちがあっても読む口は成功し、書く口は本人の操作IDだけを添えて止める',async()=>{
+ const otherCard=await saveStampCard(f.db,tenant,{name:'別店新カード',active:true,accountIds:['other'],expectedVersion:0,rewardRule:'milestone',settings:{mode:'visit',amountUnit:1000,maxPerVisit:10000,firstVisitBonus:0,expiryBasis:'none',expiryMonths:null,timezone:'Asia/Tokyo',slotCount:1,multipliers:[],rankMultipliers:[],rewards:[{id:'one',name:'1個',stamps:1}]}});
+ await expect(grantStamps(f.db,{cardId:otherCard.id,friendId:'other-friend',accountId:'other',count:100,reason:'別店大量',kind:'manual',actorId:'staff',requestId:'other-many'})).rejects.toMatchObject({status:409});
+ const otherOp=(f.raw.prepare("SELECT id FROM visit_stamp_award_operations WHERE operation_key='other-many'").get() as {id:string}).id;
+
+ const row=f.raw.prepare('SELECT version FROM visit_stamp_cards WHERE id=?').get(card) as {version:number};
+ await saveStampCard(f.db,tenant,{name:'1マス新カード',active:true,accountIds:['shop'],expectedVersion:row.version,rewardRule:'milestone',settings:{mode:'visit',amountUnit:1000,maxPerVisit:10000,firstVisitBonus:0,expiryBasis:'none',expiryMonths:null,timezone:'Asia/Tokyo',slotCount:1,multipliers:[],rankMultipliers:[],rewards:[{id:'one',name:'1個',stamps:1}]}},card);
+ const firstGrant=await contractCall(`/api/visit-stamps/cards/${card}/grants`,'POST',{accountId:'shop',friendId:'friend',count:100,reason:'大量押印',requestId:'many-100'});
+ expect(firstGrant.status).toBe(409);
+ const firstBody=await firstGrant.json() as {code?:string;operationId?:string;error?:string};
+ const myOp=(f.raw.prepare("SELECT id FROM visit_stamp_award_operations WHERE operation_key='many-100'").get() as {id:string}).id;
+ expect(firstBody).toMatchObject({code:'operation_pending',operationId:myOp});
+ expect(JSON.stringify(firstBody)).not.toContain(otherOp);
+ expect(JSON.stringify(firstBody)).not.toContain('other-friend');
+
+ for(const readRes of [
+  await contractCall(`/api/visit-stamps/cards/${card}/wallet?accountId=shop&friendId=friend`),
+  await contractCall(`/api/visit-stamps/cards/${card}/current?accountId=shop&friendId=friend`),
+  await contractCall(`/api/visit-stamps/cards/${card}/issues?accountId=shop&friendId=friend`),
+  await contractCall('/api/liff/visit-stamps/cards?accountId=shop'),
+  await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`),
+  await contractCall(`/api/liff/visit-stamps/cards/${card}/issues?accountId=shop`),
+  await contractCall(`/api/liff/visit-stamps/cards/${card}/paper-requests?accountId=shop`),
+ ])expect(readRes.status).toBe(200);
+ const reading=(await (await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`)).json() as any).data.wallet;
+ expect(reading.rewardGroups?.[0].status).toBe('unreached');
+
+ const partialIssue=(f.raw.prepare('SELECT id FROM visit_stamp_issued_cards WHERE progress=1 LIMIT 1').get() as {id:string}).id;
+ const sourceEntry=(f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE idempotency_key='many-100'").get() as {id:string}).id;
+ for(const writeRes of [
+  await contractCall(`/api/visit-stamps/cards/${card}/grants`,'POST',{accountId:'shop',friendId:'friend',count:1,reason:'別押印',requestId:'another-grant'}),
+  await contractCall(`/api/liff/visit-stamps/cards/${card}/rewards?accountId=shop`,'POST',{rewardId:'one',requestId:'blocked-offer',issuedCardId:partialIssue}),
+  await contractCall(`/api/visit-stamps/cards/${card}/wallets/friend/revoke`,'POST',{accountId:'shop',requestId:'blocked-revoke',issuedCardId:partialIssue}),
+  await contractCall(`/api/visit-stamps/entries/${sourceEntry}/reverse`,'POST',{reason:'途中取消'}),
+ ]){
+  expect(writeRes.status).toBe(409);
+  const body=await writeRes.json() as {code?:string;operationId?:string};
+  expect(body).toMatchObject({code:'operation_pending',operationId:myOp});
+  expect(JSON.stringify(body)).not.toContain(otherOp);
+ }
+
+ for(let i=0;i<10;i++){
+  const resumed=await contractCall(`/api/visit-stamps/cards/${card}/operations/${myOp}/resume`,'POST',{accountId:'shop',friendId:'friend'});
+  expect(resumed.status).toBe(200);
+  if(((await resumed.json()) as any).data.status==='completed')break;
+ }
+ const settled=(await (await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`)).json() as any).data.wallet;
+ expect(settled.ordinal).toBe(100);expect(settled.rewardGroups?.[0].status).toBe('available');
+
+ f.raw.exec("INSERT INTO rt_organizations(id,account_id,name) VALUES('org-c','shop','試験');INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store-c','org-c','店','STOREC','shop');INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,line_uid) VALUES('visit-c','store-c','walk_in','試験',1,datetime('now'),datetime('now','+1 hour'),'visited','U-mine')");
+ const {reconcileStampVisit}=await import('../services/visit-stamps.js');await reconcileStampVisit(f.db,'restaurant','visit-c');
+ f.raw.exec("UPDATE rt_reservations SET status='confirmed' WHERE id='visit-c'");
+ expect((await contractCall(`/api/visit-stamps/cards/${card}/wallet?accountId=shop&friendId=friend`)).status).toBe(200);
+ expect((await contractCall(`/api/liff/visit-stamps/cards/${card}?accountId=shop`)).status).toBe(200);
+ expect((await contractCall(`/api/visit-stamps/cards/${card}/issues?accountId=shop&friendId=friend`)).status).toBe(200);
+ expect((await contractCall(`/api/liff/visit-stamps/cards/${card}/rewards?accountId=shop`,'POST',{rewardId:'one',requestId:'cancel-gap',issuedCardId:settled.issuedCardId})).status).toBe(409);
+});
+
 it('旧契約の一覧では案Aだけを飛ばし、旧カードを表示する',async()=>{
  const legacy=await saveStampCard(f.db,tenant,{name:'旧カード',accountIds:['shop'],active:true,expectedVersion:0,settings:{mode:'visit',amountUnit:1000,maxPerVisit:1,firstVisitBonus:0,expiryMonths:null,timezone:'Asia/Tokyo',multipliers:[],rankMultipliers:[],rewards:[{id:'r',name:'特典',stamps:1}]}});
  await saveA();

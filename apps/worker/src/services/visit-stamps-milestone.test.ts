@@ -185,3 +185,39 @@ it('受取ボーナスだけで多数枚になる時も同じ受取を再開し�
  let w:VisitStampWallet|undefined;for(let i=0;i<20;i++){try{w=await stampWallet(fixture.db,c.id,'friend','shop');break;}catch(e){if(!(e instanceof Error)||!e.message.includes('処理中'))throw e;}}
  expect(w?.ordinal).toBe(50);expect(w?.progress).toBe(1);expect(fixture.raw.prepare("SELECT COUNT(*) n,SUM(delta) total FROM visit_stamp_entries WHERE card_id=? AND idempotency_key='@receipt-bonus'").get(c.id)).toEqual({n:1,total:50});
 });
+it('次の種類が停止中でも前の満杯カードの未使用特典を使い、再開時に残りを一度だけ押す',async()=>{
+ const silver=await saveStampCard(fixture.db,tenant,{name:'シルバー',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings});
+ const normal=await saveStampCard(fixture.db,tenant,{name:'ノーマル',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings:{...settings,completion:'next_card',nextCardId:silver.id}});
+ const input={cardId:normal.id,friendId:'friend',accountId:'shop',count:20,requestId:'fill-normal',kind:'manual' as const,reason:'来店',actorId:'staff'};
+ const full=await grantStamps(fixture.db,input);
+ const stopped=await saveStampCard(fixture.db,tenant,{name:'シルバー',active:false,accountIds:['shop'],expectedVersion:silver.version,rewardRule:'milestone',settings},silver.id);
+ const blocked={...input,count:1,requestId:'blocked-next'};
+ await expect(grantStamps(fixture.db,blocked)).rejects.toMatchObject({status:409,code:'operation_pending'});
+ const {stampOwnedOperation}=await import('./visit-stamp-history.js');
+ expect(await stampOwnedOperation(fixture.db,normal.id,'friend','shop','blocked-next')).toMatchObject({status:'pending',blockedReason:'next_card_stopped',applied:0});
+ const offered=await offerStampReward(fixture.db,normal.id,'friend','shop','reward-5','old-five',full.issuedCardId);
+ await expect(useStampReward(fixture.db,offered.id,'friend','shop','staff','1234')).resolves.toMatchObject({status:'used'});
+ await expect(offerStampReward(fixture.db,normal.id,'friend','shop','reward-5','old-five-again',full.issuedCardId)).rejects.toMatchObject({status:409});
+ const goal=await offerStampReward(fixture.db,normal.id,'friend','shop','reward-20','old-goal',full.issuedCardId);
+ await expect(useStampReward(fixture.db,goal.id,'friend','shop','staff','1234')).resolves.toMatchObject({status:'used'});
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_issued_cards').get()).toEqual({n:1});
+ await expect(grantStamps(fixture.db,{...blocked,requestId:'another'})).rejects.toMatchObject({code:'operation_pending'});
+ await saveStampCard(fixture.db,tenant,{name:'シルバー',active:true,accountIds:['shop'],expectedVersion:stopped.version,rewardRule:'milestone',settings},silver.id);
+ const next=await grantStamps(fixture.db,blocked);expect(next.cardId).toBe(silver.id);expect(next.progress).toBe(1);
+ expect((await grantStamps(fixture.db,blocked)).progress).toBe(1);
+ expect(await stampOwnedOperation(fixture.db,normal.id,'friend','shop','blocked-next')).not.toHaveProperty('blockedReason');
+ expect(next.previousCards?.find(x=>x.issuedCardId===full.issuedCardId)?.rewardGroups[0].status).toBe('used');
+});
+
+it('停止中の次の種類へまたがる押印で、受理済みでも未配分の特典を使えない',async()=>{
+ const silver=await saveStampCard(fixture.db,tenant,{name:'シルバー',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings});
+ const normal=await saveStampCard(fixture.db,tenant,{name:'ノーマル',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings:{...settings,completion:'next_card',nextCardId:silver.id}});
+ const input={cardId:normal.id,friendId:'friend',accountId:'shop',count:5,requestId:'start-five',kind:'manual' as const,reason:'来店',actorId:'staff'};
+ const first=await grantStamps(fixture.db,input);
+ await saveStampCard(fixture.db,tenant,{name:'シルバー',active:false,accountIds:['shop'],expectedVersion:silver.version,rewardRule:'milestone',settings},silver.id);
+ await expect(grantStamps(fixture.db,{...input,count:16,requestId:'overflow'})).rejects.toMatchObject({code:'operation_pending'});
+ const read=await inspectStampWallet(fixture.db,normal.id,'friend','shop');expect(read.progress).toBe(5);
+ await expect(offerStampReward(fixture.db,normal.id,'friend','shop','reward-10','unearned',first.issuedCardId)).rejects.toMatchObject({status:409});
+ const offered=await offerStampReward(fixture.db,normal.id,'friend','shop','reward-5','earned',first.issuedCardId);
+ await expect(useStampReward(fixture.db,offered.id,'friend','shop','staff','1234')).resolves.toMatchObject({status:'used'});
+});

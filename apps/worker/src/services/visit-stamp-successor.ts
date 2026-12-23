@@ -9,6 +9,10 @@ export async function stampSuccessorStatements(db:D1Database,ctx:StampIssueConte
  const settings=JSON.parse((await rawStampCard(db,issue.card_id)).settings_json) as VisitStampSettings;
  const goals=ctx.member.completed_goals+(issue.goal_finalized_at?0:1),target=settings.completion==='next_card'&&goals>=(settings.upgradeAfterGoals??1)?settings.nextCardId!:ctx.member.series_id;
  const card=await latestStampCard(db,target,ctx.member.tenant_id),series=stampSeriesId(card);
+ if(!card.active&&series!==ctx.member.series_id)return {statements:[
+  stampCasGuard(db,'EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND is_current=1 AND active=0 AND version=?)',[card.id,card.version]),
+  db.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=? AND revision=?').bind(ctx.member.id,ctx.member.revision),stampCasGuard(db,'changes()=1')
+ ],nextCardId:undefined};
  if(!card.active)throw new StampError('次のカードは停止中です',409);
  if(!await db.prepare('SELECT 1 FROM visit_stamp_card_accounts a JOIN friends f ON f.line_account_id=a.line_account_id WHERE a.card_id=? AND f.id=?').bind(card.id,ctx.holder.friendId).first())throw new StampError('次のカードはこの店で使えません',403);
  let member=ctx.member;
