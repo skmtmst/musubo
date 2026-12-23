@@ -258,3 +258,8 @@
 :root input:is([type='radio'], [type='checkbox']):focus-visible { outline: 2px solid var(--color-status-info); outline-offset: 2px; }
 
 [data-liff-theme="line"].restaurant-fusion { --color-liff-primary: var(--color-accent-deep); --color-liff-soft: #e8f5ec; --color-liff-sub: #4a5565; --color-liff-chip: #fafafc; }
+
+/* 横に流せる日にちの帯。6日と半分を見せて、続きがあることが分かるようにする。止まる所は日の頭。 */
+.liff-day-band { position: relative; display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.liff-day-band::-webkit-scrollbar { display: none; }
+.liff-day-band > * { flex: 0 0 calc((100% - 36px) / 6.5); scroll-snap-align: start; }
