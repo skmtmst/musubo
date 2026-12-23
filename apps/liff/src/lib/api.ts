@@ -475,6 +475,25 @@ export const visitStampsApi = {
   requestPaper: (accountId:string,id:string,body:import('@line-crm/shared').VisitStampPaperInput) => post<{success:true;data:{id:string;status:'pending'}}>(`/api/liff/visit-stamps/cards/${encodeURIComponent(id)}/paper-requests?${new URLSearchParams({accountId})}`,body),
 };
 
+/** 案A（紙のカードと同じ決まり）を読める画面だと伝える印。付けない呼び出しでは案Aのカードを従来の残高として扱わない。 */
+export const VISIT_STAMP_CONTRACT = { 'X-Visit-Stamp-Contract': 'milestone-v1' } as const;
+async function milestoneGet<T>(path: string): Promise<T> {
+  const url = new URL(`${BASE}${path}`, window.location.origin);
+  url.searchParams.set('liffId', getLiffId());
+  return readResponse<T>(await fetch(url.toString(), { headers: authHeaders({ ...VISIT_STAMP_CONTRACT }) }), path);
+}
+const stampCardPath = (id: string) => `/api/liff/visit-stamps/cards/${encodeURIComponent(id)}`;
+
+/** 案Aの来店スタンプ。前のカードは20枚ずつ。処理中の操作は読み直すだけ（続きは店の画面）。 */
+export const visitStampMilestoneApi = {
+  cards: (accountId:string) => milestoneGet<{success:true;data:Array<{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet}>}>(`/api/liff/visit-stamps/cards?${new URLSearchParams({accountId})}`),
+  card: (accountId:string,id:string) => milestoneGet<{success:true;data:{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet;entries:import('@line-crm/shared').VisitStampEntry[]}}>(`${stampCardPath(id)}?${new URLSearchParams({accountId})}`),
+  issues: (accountId:string,id:string,cursor?:string|null) => milestoneGet<{success:true;data:import('@line-crm/shared').VisitStampIssuedCardPage}>(`${stampCardPath(id)}/issues?${new URLSearchParams({accountId,...(cursor?{cursor}:{})})}`),
+  operation: (accountId:string,id:string,operationId:string) => milestoneGet<{success:true;data:import('@line-crm/shared').VisitStampOperationStatus}>(`${stampCardPath(id)}/operations/${encodeURIComponent(operationId)}?${new URLSearchParams({accountId})}`),
+  showReward: (accountId:string,id:string,rewardId:string,requestId:string,issuedCardId:string) => post<{success:true;data:import('@line-crm/shared').VisitStampRedemption}>(`${stampCardPath(id)}/rewards?${new URLSearchParams({accountId})}`,{rewardId,requestId,issuedCardId},{ ...VISIT_STAMP_CONTRACT }),
+  useReward: (accountId:string,id:string,pin:string) => post<{success:true;data:import('@line-crm/shared').VisitStampUseResult}>(`/api/liff/visit-stamps/redemptions/${encodeURIComponent(id)}/use?${new URLSearchParams({accountId})}`,{pin},{ ...VISIT_STAMP_CONTRACT }),
+};
+
 /** 飲食店の席予約。既存get/postと同じくliffIdと本人のIDトークンを送る。 */
 export type RestaurantMenuPhoto = { id: string; url: string; x: number; y: number };
 export type RestaurantMenuItem = {

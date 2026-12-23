@@ -3,6 +3,11 @@ import type { VisitStampCard,VisitStampCardInput,VisitStampWallet,VisitStampEntr
 type Response<T>={success:true;data:T};
 const path=(s:string)=>`/api/visit-stamps${s}`;
 const send=<T>(s:string,method:string,body:unknown)=>fetchApi<Response<T>>(path(s),{method,body:JSON.stringify(body)});
+/** 案A（紙のカードと同じ決まり）を読み書きできる画面だと伝える印。付けない呼び出しは案Aの権利を従来の残高として扱わない。 */
+export const VISIT_STAMP_CONTRACT={'X-Visit-Stamp-Contract':'milestone-v1'} as const;
+const milestoneSend=<T>(s:string,method:string,body:unknown)=>fetchApi<Response<T>>(path(s),{method,body:JSON.stringify(body),headers:VISIT_STAMP_CONTRACT});
+const milestoneGet=<T>(s:string)=>fetchApi<Response<T>>(path(s),{headers:VISIT_STAMP_CONTRACT});
+const card=(id:string)=>`/cards/${encodeURIComponent(id)}`;
 export const visitStampsApi={
  storefrontQr:(id:string,accountId:string)=>fetchApi<Response<import('@line-crm/shared').VisitStampQr|null>>(path(`/cards/${encodeURIComponent(id)}/storefront-qr?${new URLSearchParams({accountId})}`)),
  issueStorefrontQr:(id:string,accountId:string,input:import('@line-crm/shared').VisitStampQrInput)=>send<import('@line-crm/shared').VisitStampQr>(`/cards/${encodeURIComponent(id)}/storefront-qr`,'POST',{...input,accountId}),
@@ -25,4 +30,16 @@ export const visitStampsApi={
  paperRequests:(accountId:string)=>fetchApi<Response<Array<{id:string;photo_url:string;stamps:number;status:string}>>>(path(`/paper-requests?${new URLSearchParams({accountId})}`)),
  reviewPaper:(id:string,action:'approve'|'reject',reason:string)=>send<{id:string;status:string}>(`/paper-requests/${encodeURIComponent(id)}/review`,'POST',{action,reason}),
  checkout:(kind:'restaurant'|'booking',id:string,amount:number)=>send<{visitId:string;amount:number;recorded:true}>(`/visits/${kind}/${encodeURIComponent(id)}/checkout`,'POST',{amount}),
+};
+
+/** 案Aの口。前のカードは20枚ずつ、配分は100件ずつ。続きは nextCursor が null になるまで。 */
+export const visitStampMilestoneApi={
+ issues:(id:string,accountId:string,friendId:string,cursor?:string|null)=>milestoneGet<import('@line-crm/shared').VisitStampIssuedCardPage>(`${card(id)}/issues?${new URLSearchParams({accountId,friendId,...(cursor?{cursor}:{})})}`),
+ wallet:(id:string,accountId:string,friendId:string)=>milestoneGet<{wallet:VisitStampWallet;entries:VisitStampEntry[]}>(`${card(id)}/wallet?${new URLSearchParams({accountId,friendId})}`),
+ operation:(id:string,accountId:string,friendId:string,operationId:string)=>milestoneGet<import('@line-crm/shared').VisitStampOperationStatus>(`${card(id)}/operations/${encodeURIComponent(operationId)}?${new URLSearchParams({accountId,friendId})}`),
+ resume:(id:string,accountId:string,friendId:string,operationId:string)=>milestoneSend<import('@line-crm/shared').VisitStampOperationStatus>(`${card(id)}/operations/${encodeURIComponent(operationId)}/resume`,'POST',{accountId,friendId}),
+ allocations:(id:string,accountId:string,friendId:string,entryId:string,cursor?:string|null)=>milestoneGet<import('@line-crm/shared').VisitStampAllocationPage>(`${card(id)}/entries/${encodeURIComponent(entryId)}/allocations?${new URLSearchParams({accountId,friendId,...(cursor?{cursor}:{})})}`),
+ revoke:(id:string,friendId:string,accountId:string,requestId:string,issuedCardId:string)=>milestoneSend<import('@line-crm/shared').VisitStampRevokeResult>(`${card(id)}/wallets/${encodeURIComponent(friendId)}/revoke`,'POST',{accountId,requestId,issuedCardId}),
+ transferLegacy:(id:string,body:{accountId:string;friendId:string;refundEntryId:string;count:number;reason:string})=>milestoneSend<VisitStampWallet>(`${card(id)}/legacy-corrections`,'POST',body),
+ useLegacy:(id:string,body:{accountId:string;friendId:string;rewardId:string;requestId:string;reason:string;pin:string})=>milestoneSend<{id:string;status:'used';staffId:string;staffName:string;wallet:VisitStampWallet}>(`${card(id)}/legacy-corrections/use`,'POST',body),
 };
