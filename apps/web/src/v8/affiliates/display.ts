@@ -28,6 +28,7 @@ export interface AffiliateItem {
   holdDays?: number | null
   payoutCycle?: string | null
   notifyOnConversion?: boolean
+  pendingConversions?: number
 }
 
 /** 一覧の1行（登録＋集計）。 */

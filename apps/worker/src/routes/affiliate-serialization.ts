@@ -17,6 +17,7 @@ export function serializeAffiliate(row: {
   hold_days?: number | null;
   payout_cycle?: string | null;
   notify_on_conversion?: number;
+  pending_conversions?: number;
 }) {
   return {
     id: row.id,
@@ -34,5 +35,6 @@ export function serializeAffiliate(row: {
     holdDays: row.hold_days ?? null,
     payoutCycle: row.payout_cycle ?? null,
     notifyOnConversion: Boolean(row.notify_on_conversion),
+    ...(row.pending_conversions !== undefined ? { pendingConversions: Number(row.pending_conversions) } : {}),
   };
 }
