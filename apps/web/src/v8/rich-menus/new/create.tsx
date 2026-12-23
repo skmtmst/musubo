@@ -424,7 +424,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     })
     const [folderRes, tagRes, templateRes, formRes, linkRes, menuRes] =
       await Promise.allSettled([
-        api.folders.list('rich_menu'),
+        onSettled(api.folders.list('rich_menu'), (res) => { if (live() && res.status === 'fulfilled' && res.value.success) setFolders(res.value.data) }),
         arrive(api.tags.list(accountId ? { accountId } : undefined), 'tags', (value) => { if (value.success) setTags(value.data.map(({ id, name, groupId }) => ({ id, name, groupId: groupId ?? null }))) }),
         arrive(api.templates.list(undefined, accountId ?? undefined), 'templates', (value) => { if (value.success) setTemplates(value.data.map(({ id, name, folderId, messageType, updatedAt }) => ({ id, name, folderId: folderId ?? null, messageType, updatedAt }))) }),
         arrive(accountId ? api.forms.list(accountId) : Promise.resolve({ success: true as const, data: [] }), 'forms', (value) => {
@@ -451,8 +451,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
             : new Error(`${label}の読み込みに失敗しました`)
       }
     }
-    if (folderRes.status === 'fulfilled' && folderRes.value.success) setFolders(folderRes.value.data)
-    else noteFailure('フォルダ', folderRes)
+    if (!(folderRes.status === 'fulfilled' && folderRes.value.success)) noteFailure('フォルダ', folderRes)
     const settled = (res: PromiseSettledResult<{ success: boolean }>) => res.status === 'fulfilled' && res.value.success
     for (const [label, res] of [['タグ', tagRes], ['テンプレート', templateRes], ['フォーム', formRes], ['計測リンク', linkRes], ['メニュー一覧', menuRes]] as const) if (!settled(res)) noteFailure(label, res)
     if (failed.length > 0) {

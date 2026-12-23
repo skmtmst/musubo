@@ -122,4 +122,23 @@ describe('終わったらどうするの戻す先（画面全体）', () => {
     const picker = screen.getAllByRole('dialog').at(-1)!
     expect(await within(picker).findByRole('radio', { name: '通常メニュー' })).toBeTruthy()
   })
+
+  it('タグの一覧の返事が来なくても、届いたフォルダから選べる', async () => {
+    const pages: Page[] = [{ id: 'p-1', orderIndex: 0, name: 'トップ', aliasId: 'a-top', lineRichmenuId: null, imageR2Key: 'img-1', imageContentType: 'image/jpeg', areas: makeAreas(1) }] as unknown as Page[]
+    const groupData = makeGroup('large', pages)
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
+      const pathname = new URL(String(url), 'http://localhost').pathname
+      if (pathname === '/api/tags') return new Promise(() => {})
+      if (pathname === '/api/staff/me') return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 'owner-1', role: 'owner' } }) }
+      if (pathname === '/api/rich-menu-groups/g-1') return { ok: true, status: 200, json: async () => ({ success: true, data: groupData }) }
+      if (pathname === '/api/rich-menu-groups') return { ok: true, status: 200, json: async () => ({ success: true, data: { items: [], total: 0, page: 1, limit: 200 } }) }
+      if (pathname === '/api/folders') return { ok: true, status: 200, json: async () => ({ success: true, data: [{ id: 'f-1', kind: 'rich_menu', name: '春の企画', color: 'green', sortOrder: 0, createdAt: '2026-11-28T00:00:00Z', updatedAt: '2026-11-28T00:00:00Z' }] }) }
+      return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) }
+    }))
+
+    render(<RichMenuCreateV8 editGroupId="g-1" initialStep="shape" />)
+    const field = await screen.findByRole('button', { name: 'フォルダ' })
+    fireEvent.click(field)
+    expect(await screen.findByText('春の企画')).toBeTruthy()
+  })
 })

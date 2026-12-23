@@ -145,7 +145,7 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
       { label: presetConversion?.name ?? '', kind: 'conversion', value: presetConversion?.id ?? '', other: false },
     ],
   )
-  const [targets, setTargets] = useState<Target[]>([])
+  const [targetsByKind, setTargetsByKind] = useState<Record<Target['kind'], Target[]>>({ conversion: [], tag: [], form: [] })
   const [targetsStatus, setTargetsStatus] = useState<TargetsStatus>(LOADING_TARGETS)
   const [targetsRetry, setTargetsRetry] = useState(0)
   const [expectedVersion, setExpectedVersion] = useState(edit?.expectedVersionNumber ?? 0)
@@ -186,37 +186,31 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
     return next
   })
 
-  // 何をしたらの相手（成果地点・タグ・フォーム）。読めなかったものは並べないだけ（IDで決める道は残る）。
+  // 何をしたらの相手（成果地点・タグ・フォーム）。種類ごとに別々に受け取り、届いた種類から並べる。
+  // 読めなかったものは並べないだけ（IDで決める道は残る）。
   useEffect(() => {
     let active = true
     setTargetsStatus(LOADING_TARGETS)
-    void Promise.allSettled([
-      api.conversions.definitions({ from: isoDay(-365), to: isoDay(0), lineAccountId: accountId, sort: 'name_asc', limit: 100 }),
-      api.tags.list({ accountId }),
-      api.forms.list(accountId),
-    ]).then(([conversions, tags, forms]) => {
-      if (!active) return
-      const next: Target[] = []
-      if (conversions.status === 'fulfilled' && conversions.value.success) {
-        const items = (conversions.value.data as { items?: Array<{ id: string; name: string; status?: string }> }).items ?? []
-        for (const item of items) if (item.status !== 'stopped') next.push({ kind: 'conversion', id: item.id, name: item.name })
-      }
-      if (tags.status === 'fulfilled' && tags.value.success) {
-        for (const tag of tags.value.data as Array<{ id: string; name: string }>) next.push({ kind: 'tag', id: tag.id, name: tag.name })
-      }
-      if (forms.status === 'fulfilled' && forms.value.success) {
-        for (const form of forms.value.data) if (form.isActive) next.push({ kind: 'form', id: form.id, name: form.name })
-      }
-      // 成果地点の一覧から来たときは、その地点が一覧に無くても選べるようにする。
-      if (presetConversion?.id && !next.some((t) => t.kind === 'conversion' && t.id === presetConversion.id)) {
-        next.unshift({ kind: 'conversion', id: presetConversion.id, name: presetConversion.name })
-      }
-      setTargets(next)
-      const ok = (result: PromiseSettledResult<{ success: boolean }>) => result.status === 'fulfilled' && result.value.success ? 'ready' as const : 'error' as const
-      setTargetsStatus({ conversion: ok(conversions), tag: ok(tags), form: ok(forms) })
-    })
+    const arrive = <T extends { success: boolean }>(kind: Target['kind'], request: Promise<T>, read: (value: Extract<T, { success: true }>) => Target[]) => {
+      void Promise.allSettled([request]).then(([result]) => {
+        if (!active) return
+        const value = result.status === 'fulfilled' && result.value.success ? result.value as Extract<T, { success: true }> : null
+        setTargetsByKind((now) => ({ ...now, [kind]: value ? read(value) : [] }))
+        setTargetsStatus((now) => ({ ...now, [kind]: value ? 'ready' : 'error' }))
+      })
+    }
+    arrive('conversion', api.conversions.definitions({ from: isoDay(-365), to: isoDay(0), lineAccountId: accountId, sort: 'name_asc', limit: 100 }), (value) =>
+      ((value.data as { items?: Array<{ id: string; name: string; status?: string }> }).items ?? []).filter((item) => item.status !== 'stopped').map((item) => ({ kind: 'conversion' as const, id: item.id, name: item.name })))
+    arrive('tag', api.tags.list({ accountId }), (value) => (value.data as Array<{ id: string; name: string }>).map((tag) => ({ kind: 'tag' as const, id: tag.id, name: tag.name })))
+    arrive('form', api.forms.list(accountId), (value) => value.data.filter((form) => form.isActive).map((form) => ({ kind: 'form' as const, id: form.id, name: form.name })))
     return () => { active = false }
-  }, [accountId, presetConversion?.id, presetConversion?.name, targetsRetry])
+  }, [accountId, targetsRetry])
+  const targets = useMemo(() => {
+    const conversions = targetsByKind.conversion
+    // 成果地点の一覧から来たときは、その地点が一覧に無くても選べるようにする。
+    const preset = presetConversion?.id && !conversions.some((t) => t.id === presetConversion.id) ? [{ kind: 'conversion' as const, id: presetConversion.id, name: presetConversion.name }] : []
+    return [...preset, ...conversions, ...targetsByKind.tag, ...targetsByKind.form]
+  }, [targetsByKind, presetConversion?.id, presetConversion?.name])
 
   const options = useMemo(() => {
     const list: Array<{ value: string; label: string }> = [
