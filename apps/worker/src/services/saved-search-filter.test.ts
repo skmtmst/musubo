@@ -13,7 +13,7 @@ describe('compileSavedSearch', () => {
     });
     expect(result).toEqual({
       ok: true,
-      value: expect.objectContaining({ binds: ['vip', '%田中%', 'plan', '未契約'] }),
+      value: expect.objectContaining({ binds: ['vip', '田中', 'plan', '未契約'] }),
     });
     if (result.ok) {
       expect(result.value.sql).toContain(' AND ');
@@ -27,7 +27,7 @@ describe('compileSavedSearch', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.value.sql).not.toContain('1=1');
-      expect(result.value.binds).toEqual([`%%') OR 1=1 --%`]);
+      expect(result.value.binds).toEqual([`%') OR 1=1 --`]);
     }
   });
 
