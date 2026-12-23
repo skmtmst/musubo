@@ -23,6 +23,14 @@ import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
+import { WholeSentence } from './unconfirmed-bulk'
+
+/** 締めの返事を確認できない時の知らせ。1文ずつ並べ、言葉の途中で割らない。 */
+const UNSURE_CLOSE = {
+  reading: ['今の状態を読み直しています。'],
+  open: ['読み直したところ、まだ締められていません。', 'もう一度［締める］を押せます。', '二重には締めません。'],
+  unreadable: ['今の状態も読み直せませんでした。', '通信を確かめて、読み直してください。'],
+} as const
 
 /*
  * 支払いのタブの窓。
@@ -137,15 +145,12 @@ export function SettlementCloseDialog({
             <Notice
               tone="warn"
               role="alert"
-              message={`期間を締められたか、確認できませんでした。${unsure === 'reading'
-                ? '今の状態を読み直しています。'
-                : unsure === 'open'
-                  ? '読み直したところ、この期間はまだ締められていません。もう一度［締める］を押せます。二重には締めません。'
-                  : '今の状態も読み直せませんでした。通信を確かめて、読み直してください。'}`}
               action={unsure === 'unreadable' ? (
                 <Button type="button" onClick={() => { void readClosed() }} disabled={busy}>今の状態を読み直す</Button>
               ) : undefined}
-            />
+            >
+              {['期間を締められたか、確認できませんでした。', ...UNSURE_CLOSE[unsure]].map((sentence) => <WholeSentence key={sentence}>{sentence}</WholeSentence>)}
+            </Notice>
           ) : null}
           <dl className={styles.closeLines}>
             <div><dt>対象</dt><dd>{`${formatNumber(preview.affiliates.length)} 人・${formatNumber(preview.conversionCount)} 件`}</dd></div>
@@ -162,7 +167,8 @@ export function SettlementCloseDialog({
           {missing.length > 0 ? (
             <Notice tone="warn" role="note" icon={<CircleHelp size={16} aria-hidden="true" />}>
               <span>
-                {`振込先が未登録の人が ${formatNumber(missing.length)} 人います（${missing.slice(0, 3).map((item) => `${item.affiliateName} ${formatYen(item.amount)}`).join('・')}${missing.length > 3 ? ` ほか${formatNumber(missing.length - 3)} 人` : ''}）。締めても、登録されるまで振り込めません。`}
+                {`振込先が未登録の人が ${formatNumber(missing.length)} 人います（${missing.slice(0, 3).map((item) => `${item.affiliateName} ${formatYen(item.amount)}`).join('・')}${missing.length > 3 ? ` ほか${formatNumber(missing.length - 3)} 人` : ''}）。`}
+                <WholeSentence>締めても、登録されるまで振り込めません。</WholeSentence>
               </span>
             </Notice>
           ) : null}

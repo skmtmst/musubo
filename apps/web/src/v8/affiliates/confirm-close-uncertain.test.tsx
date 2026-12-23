@@ -23,6 +23,7 @@ const lost = () => { throw new TypeError('Failed to fetch') }
 type Sent = { key: string | null; amount?: number }
 const server = {
   left: { amount: 1000, conversionCount: 1 },
+  settled: { amount: 5000, conversionCount: 3 } as null | { amount: number; conversionCount: number },
   previewDown: false,
   closed: false,
   currentDown: false,
@@ -44,7 +45,7 @@ const person = { affiliateId: 'aff-1', affiliateName: '山田太郎', code: 'aff
 beforeEach(() => {
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, confirms: [], closes: [], statements: [] })
+  Object.assign(server, { left: { amount: 1000, conversionCount: 1 }, settled: { amount: 5000, conversionCount: 3 }, previewDown: false, closed: false, currentDown: false, holdPreview: false, heldPreviews: [], confirm: lost, close: lost, confirms: [], closes: [], statements: [] })
   setCsrfToken('csrf-test')
   clearApiReadCache()
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -57,6 +58,7 @@ beforeEach(() => {
       if (server.holdPreview) return new Promise<Response>((resolve) => { server.heldPreviews.push(resolve) })
       return json(previewBody())
     }
+    if (pathname === '/api/affiliate-payments') return server.settled ? json({ success: true, data: [{ affiliateId: 'aff-1', settledReward: server.settled.amount, settledConversions: server.settled.conversionCount }] }) : json({ success: false, error: 'x' }, 503)
     if (pathname === '/api/affiliates/aff-1') return json({ success: true, data: { id: 'aff-1', name: '山田太郎', friendId: null, email: null } })
     if (pathname === '/api/affiliate-statements') { server.statements.push(header ?? ''); return json({ success: true, data: { id: 'st-1' }, notificationStatus: 'sent' }) }
     if (pathname === '/api/affiliate-settlements' && init?.method === 'POST') { server.closes.push({ key: header }); return server.close() }
@@ -100,27 +102,29 @@ it.each([
   expect(server.confirms[1]!.key).toBe(server.confirms[0]!.key)
 })
 
-it('確定できる報酬が残っていなければ、送った内容の結果を同じ鍵で確かめ、済んでいれば明細まで進む', async () => {
-  server.confirm = () => { server.left = { amount: 0, conversionCount: 0 }; return lost() }
+const settleAll = () => { server.left = { amount: 0, conversionCount: 0 }; server.settled = { amount: 6000, conversionCount: 4 }; return lost() }
+it.each([
+  ['送った分だけ増えていれば、確定は済んでいる', settleAll, /今の確定済みは ¥6,000（4 件）です。送った ¥1,000（1 件）の分だけ増えているので、確定は済んでいます。この操作では、支払明細とLINEの知らせは出していません/],
+  ['増えていなければ、まだ確定されていない', () => { server.left = { amount: 0, conversionCount: 0 }; return lost() }, /今の確定済みは ¥5,000（3 件）です。窓を開いた時から増えていないので、まだ確定されていません/],
+  ['違う額だけ増えていれば、言い切らない', () => { server.left = { amount: 0, conversionCount: 0 }; server.settled = { amount: 5700, conversionCount: 4 }; return lost() }, /送った ¥1,000 と増えた額が違うので、支払いの一覧で確かめてください/],
+  ['確定済みの金額が読めなければ、読めないと言う', () => { server.left = { amount: 0, conversionCount: 0 }; server.settled = null; return lost() }, /確定済みの金額は読めませんでした/],
+])('確定できる報酬が残っていない時、%sと伝え、送り直す口を出さない', async (_name, answer, text) => {
+  server.confirm = answer
   fireEvent.click(await openConfirm())
-  await screen.findByText(/確定できる報酬は残っていません。/)
+  await screen.findByText(text)
+  expect(screen.queryByRole('button', { name: /で確定する|結果を確かめる/ })).toBeNull()
   expect(server.statements).toHaveLength(0)
-  server.confirm = () => json({ success: true, data: { kind: 'duplicate', settlementId: 'stl-9', amount: 1000, conversionCount: 1, closedAt: 'x' } })
-  fireEvent.click(screen.getByRole('button', { name: '確定の結果を確かめる' }))
-  await waitFor(() => expect(onClose).toHaveBeenCalled())
-  expect(server.confirms[1]).toEqual(server.confirms[0])
-  expect(server.statements).toHaveLength(1)
 })
 
-it('確かめた結果、この操作では確定していなければそう伝え、もう一度は出さない', async () => {
+it('報酬が残っていない時の読み直しは読むだけで、同じ金額の成果が戻っても、本人が金額を見て押すまで確定しない', async () => {
   server.confirm = () => { server.left = { amount: 0, conversionCount: 0 }; return lost() }
   fireEvent.click(await openConfirm())
-  const check = await screen.findByRole('button', { name: '確定の結果を確かめる' })
-  server.confirm = () => json({ success: false, code: 'NOTHING_TO_SETTLE', error: '確定できる報酬はありません' }, 409)
-  fireEvent.click(check)
-  await screen.findByText(/この操作では確定していませんでした/)
-  expect(screen.queryByRole('button', { name: '確定の結果を確かめる' })).toBeNull()
-  expect(server.statements).toHaveLength(0)
+  const reread = await screen.findByRole('button', { name: '今の状態を読み直す' })
+  server.left = { amount: 1000, conversionCount: 1 }
+  fireEvent.click(reread)
+  await screen.findByRole('button', { name: /¥1,000 で確定する/ })
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  expect(server.confirms).toHaveLength(1)
 })
 
 it('残っている報酬の金額が変わっていたら、新しい鍵と今の金額で送る', async () => {
@@ -156,6 +160,42 @@ it('確定の後の読み直しは、送る前に始まった読み取りに相�
   await screen.findByText(/確定できる報酬は残っていません。/)
 })
 
+it('確定の後に親の一覧が読む時も、送る前に始まった読み取りに相乗りしない', async () => {
+  const button = await openConfirm()
+  clearApiReadCache()
+  server.holdPreview = true
+  void api.affiliates.paymentPreview('aff-1', 'acc-1')
+  await waitFor(() => expect(server.heldPreviews).toHaveLength(1))
+  server.holdPreview = false
+  const parentRead = vi.fn()
+  onConfirmed.mockImplementation(() => { void api.affiliates.paymentPreview('aff-1', 'acc-1').then(parentRead) })
+  fireEvent.click(button)
+  await waitFor(() => expect(parentRead).toHaveBeenCalledTimes(1))
+})
+
+it('本人が押した読み直しも、取得中の古い読み取りに相乗りしない', async () => {
+  server.confirm = () => { server.left = { amount: 0, conversionCount: 0 }; return lost() }
+  fireEvent.click(await openConfirm())
+  const reread = await screen.findByRole('button', { name: '今の状態を読み直す' })
+  clearApiReadCache()
+  server.holdPreview = true
+  void api.affiliates.paymentPreview('aff-1', 'acc-1')
+  await waitFor(() => expect(server.heldPreviews).toHaveLength(1))
+  server.holdPreview = false
+  server.left = { amount: 1000, conversionCount: 1 }
+  fireEvent.click(reread)
+  await screen.findByText(/まだ確定していない報酬が ¥1,000 あります/)
+})
+
+it('確認できない後に押し直して断られたら、確認できないの知らせは消える', async () => {
+  fireEvent.click(await openConfirm())
+  await screen.findByText(/まだ確定していない報酬が ¥1,000 あります/)
+  server.confirm = () => json({ success: false, code: 'SETTLEMENT_CHANGED', error: '金額が変わりました' }, 409)
+  fireEvent.click(screen.getByRole('button', { name: /¥1,000 で確定する/ }))
+  await screen.findByText(/支払いを確定できませんでした。内容を読み直してください/)
+  expect(screen.queryByText(unsureNote)).toBeNull()
+})
+
 it('断られた時は、確認できないとは言わない', async () => {
   server.confirm = () => json({ success: false, code: 'SETTLEMENT_CHANGED', error: '金額が変わりました' }, 409)
   fireEvent.click(await openConfirm())
@@ -189,8 +229,8 @@ it('締めの返事が途切れても、台帳で締め済みと分かれば窓�
 it('台帳がまだ締められていなければそう伝え、同じ鍵で送り直せる', async () => {
   const { dialog, submit } = await openClose()
   fireEvent.click(submit)
-  const note = await within(dialog).findByText(/この期間はまだ締められていません/)
-  expect(note.textContent).toMatch(closeNote)
+  await within(dialog).findByText(/読み直したところ、まだ締められていません/)
+  expect(within(dialog).getByText(closeNote)).toBeTruthy()
   expect(dialog.textContent).not.toContain('失敗')
   server.close = () => json({ success: true, data: { kind: 'created', settlementId: 'stl-1', totalAmount: 1000, conversionCount: 1, version: 1, closedAt: '2026-10-31T15:00:00Z' } })
   await waitFor(() => expect(submit).toHaveProperty('disabled', false))
