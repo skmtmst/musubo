@@ -97,7 +97,7 @@ it('独立: 中の窓の背景を押すと窓だけ閉じ、浮き窓と焦点�
 })
 
 /* 窓を描く場所は実画面と同じ。中の欄の窓は浮き窓の中に、関係のない窓は浮き窓の外（兄弟）に描く。 */
-function ModalExample({ mode }: { mode: 'async' | 'drawer' | 'svg' | 'sibling' }) {
+function ModalExample({ mode }: { mode: 'async' | 'stopped-async' | 'drawer' | 'svg' | 'sibling' }) {
   const [open,setOpen] = useState(false)
   const [modal,setModal] = useState(false)
   const inside = mode === 'drawer' || mode === 'svg'
@@ -106,8 +106,9 @@ function ModalExample({ mode }: { mode: 'async' | 'drawer' | 'svg' | 'sibling' }
     : <Dialog open={modal} title="別の窓" onClose={()=>setModal(false)}><button>内容</button></Dialog>
   return <>
     <FilterPopover open={open} onClose={()=>setOpen(false)} label="絞り込み" trigger={<button onClick={()=>setOpen(true)}>絞り込み</button>} actions={null}>
-      <button onClick={()=>{
-        if (mode === 'async') void Promise.resolve().then(()=>setModal(true))
+      <button onClick={(event)=>{
+        if (mode === 'stopped-async') event.stopPropagation()
+        if (mode === 'async' || mode === 'stopped-async') void Promise.resolve().then(()=>setModal(true))
         else setModal(true)
       }}>中の操作{mode === 'svg' ? <svg aria-hidden="true" width="16" height="16"><path data-testid="icon-target" d="M0 0L16 16" /></svg> : null}</button>
       {inside ? window : null}
@@ -272,4 +273,14 @@ it('浮き窓の中で伝わるのを止めた押下のあと、Promise から�
   await flush()
   expect(screen.getByRole('dialog', { name: '別の窓' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: '中の操作' })).toBeNull()
+})
+
+
+it('独立: 伝播を止めたクリックの後のマイクロタスクから関係ない窓を開いても、直前の押下で浮き窓を残さない', async () => {
+  render(<ModalExample mode="stopped-async" />)
+  fireEvent.click(screen.getByRole('button',{name:'絞り込み'}))
+  await act(async ()=>{fireEvent.click(screen.getByRole('button',{name:'中の操作'})); await Promise.resolve()})
+  await flush()
+  expect(screen.getByRole('dialog',{name:'別の窓'})).toBeTruthy()
+  expect(screen.queryByRole('button',{name:'中の操作'})).toBeNull()
 })
