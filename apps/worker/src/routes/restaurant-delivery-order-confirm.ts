@@ -3,7 +3,7 @@ import type { Env } from '../worker-env.js';
 import { auditLog } from '../lib/audit-log.js';
 import { dbFor } from '../services/db-router.js';
 import { canTransitionOrder, nowSec, safeDeliveryError, type DeliveryAction, type DeliveryOrderStatus } from '../services/restaurant-delivery.js';
-import { acquireOrderMutationLease, releaseOrderMutationLease } from '../features/uber-delivery/order-dispatch-retry.js';
+import { acquireOrderMutationLease, releaseOrderMutationLease } from '../features/uber-delivery/index.js';
 import { fail } from './restaurant-google.js';
 import { ORDER_STATUS_LABELS, deliveryStore, dispatchFailure, isoOrNull, orderFor } from './restaurant-delivery-common.js';
 import { advanceOrderStatement, pendingIsInProgress, pendingOrderDispatch, settleMarkStatement, usesOrderSendOnce } from './restaurant-delivery-order-send.js';
