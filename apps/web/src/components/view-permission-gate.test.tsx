@@ -365,3 +365,15 @@ it('権限確認中も子を開始しないまま初期HTMLの画面用CSSだけ
     preload.remove()
   }
 })
+
+it.each([
+  ['/restaurant-test/inventory', true],
+  ['/restaurant-test/reservations', true],
+  ['/restaurant-test/menu', false],
+] as const)('他サイトを閉じる作業の画面は、%s の鍵で開けるか：%s', (key, opens) => {
+  nav.path = '/restaurant-test/close-tasks'
+  signIn({ role: 'staff', accountScope: 'all', permissionKeys: [key], permissionViewKeys: [] })
+  gate()
+  expect(screen.queryByText('一覧の中身') !== null).toBe(opens)
+  expect(screen.queryByText('この画面を見る権限がありません') === null).toBe(opens)
+})

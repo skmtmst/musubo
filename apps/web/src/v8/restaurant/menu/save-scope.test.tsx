@@ -17,7 +17,7 @@ const fetchApi = vi.hoisted(() => vi.fn())
 vi.mock('@/components/shared/allergy-field', () => ({ default: () => null }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.account, accounts: [] }) }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin', canAdministerRole: (r: string | null) => r === 'owner' || r === 'admin' }))
 vi.mock('@/lib/api', async (load) => ({ ...(await load<typeof import('@/lib/api')>()), fetchApi }))
 const nav = vi.hoisted(() => ({ push: vi.fn(), params: new URLSearchParams() }))
 vi.mock('next/navigation', async (load) => ({
@@ -56,7 +56,7 @@ it('編集前のメニューは保存できず、変更すると保存できる'
 it('新規メニューの見出しに親の名前を重ねない', async () => {
  render(<MenuEditPage />)
  await screen.findByLabelText('メニュー名')
- expect(screen.getByRole('heading', { name: 'コースを追加する' })).toBeTruthy()
+ expect(screen.getByRole('heading', { name: 'メニューを作る' })).toBeTruthy()
 })
 
 it('メニューの保存中に店を切り替えても次の店で保存でき、旧応答で次の保存を解放しない', async () => {

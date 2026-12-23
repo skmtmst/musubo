@@ -109,7 +109,7 @@ export function validateProductionHtml(
   const noindexAllowed = file === "404.html";
   if ((!noindexAllowed && /noindex/i.test(html)) || html.includes("確認用サイト") || html.includes("stg.musubo.jp"))
     throw new Error(`staging用の表示が残っています: ${file}`);
-  if (effectiveDate && !html.includes("施行日：2026-10-04"))
+  if (effectiveDate && !html.includes("施行日：2026-12-23"))
     throw new Error(`本番用の新しい法務文面がありません: ${file}`);
   if (retention && !html.includes("28日後に削除"))
     throw new Error(`本番用の新しい削除期限がありません: ${file}`);

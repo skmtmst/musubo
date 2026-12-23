@@ -22,14 +22,16 @@ import { formatNumber } from '@/lib/format'
 
 function addressText(a: GoogleProfileAddress | null | undefined): string {
   if (!a) return '—'
-  return [a.postalCode ? `〒${a.postalCode}` : '', a.administrativeArea ?? '', a.locality ?? '', ...a.addressLines].filter(Boolean).join('') || emptyValue('unknown')
+  const [street, ...rest] = a.addressLines
+  const town = [a.administrativeArea, a.locality, street].filter(Boolean).join('')
+  return [a.postalCode ? `〒${a.postalCode}` : '', town, ...rest].filter(Boolean).join(' ') || emptyValue('unknown')
 }
 
 const COMPARABLE = ['regularHours', 'specialHours', 'storefrontAddress', 'phoneNumbers', 'profile', 'title', 'websiteUri']
 
 export default function ProfileBoard({ accountId, go }: { accountId: string; go: GoogleNav }) {
   const staffRole = useStaffRole()
-  const { allowed: canEdit, lockedReason } = useGooglePermission('manager')
+  const { allowed: canEdit, lockedReason } = useGooglePermission()
   const { allowed: canSync, lockedReason: syncReason } = useGooglePermission()
   const [data, setData] = useState<GoogleProfileData | null>(null)
   const [loading, setLoading] = useState(true)

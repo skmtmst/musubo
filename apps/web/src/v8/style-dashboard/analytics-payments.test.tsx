@@ -41,7 +41,7 @@ describe('支払いの分析', () => {
     fireEvent.click(screen.getByRole('button', { name: '予約', exact: true }))
     expect(screen.getByRole('img', { name: '日ごとの予約（来店日で数える）のグラフ' })).toBeTruthy()
     expect(screen.getByText('夕食コース')).toBeTruthy()
-    expect(within(screen.getByLabelText('予約数')).getByText('17')).toBeTruthy()
+    expect(within(screen.getByLabelText('予約の件数')).getByText('17')).toBeTruthy()
   })
 
   it.each<IndustryStyle>(['restaurant', 'salon', 'consult', 'lesson'])('%sも同じ期間の支払い値だけを表示する', (style) => {
