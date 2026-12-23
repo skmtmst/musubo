@@ -414,6 +414,26 @@ function stampVisitWriteGuard(kind:StampVisitKind,visit:StampVisit):{sql:string;
     AND COALESCE((SELECT generation FROM visit_stamp_visit_queue WHERE kind=? AND visit_id=?),0)=?`,
     args:[visit.id,visit.source_version,visit.source_updated_at,visit.visited,kind,visit.id,visit.queue_generation]};
 }
+/** 来店1件のカードで共通に使う名寄せ、段階制限、既存押印を同じスナップショットから読む。 */
+async function readStampVisitCardState(db:D1Database,cardId:string,friendId:string,accountId:string,key:string) {
+  return db.prepare(`WITH owner AS (SELECT (SELECT user_id FROM friends WHERE id=?1) AS user_id), subject AS (
+    SELECT CASE WHEN COALESCE(owner.user_id,'')='' THEN ?1 ELSE COALESCE(
+      (SELECT w.friend_id FROM visit_stamp_wallets w JOIN friends f ON f.id=w.friend_id
+        WHERE w.card_id=?2 AND f.user_id=owner.user_id ORDER BY w.friend_id LIMIT 1),
+      (SELECT f.id FROM friends f JOIN visit_stamp_card_accounts a ON a.line_account_id=f.line_account_id
+        WHERE a.card_id=?2 AND f.user_id=owner.user_id ORDER BY f.id LIMIT 1),?1) END AS friend_id FROM owner
+  ) SELECT subject.friend_id,
+    NOT EXISTS(SELECT 1 FROM visit_stamp_wallets w WHERE w.card_id=?2 AND w.friend_id=subject.friend_id)
+    AND EXISTS(SELECT 1 FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id
+      WHERE a.line_account_id=?3 AND c.active=1 AND json_extract(c.settings_json,'$.completion')='next_card'
+        AND json_extract(c.settings_json,'$.nextCardId')=?2) AS locked,
+    (SELECT settings_json FROM visit_stamp_cards WHERE id=?2) AS settings_json,
+    e.id AS original_id
+  FROM subject LEFT JOIN visit_stamp_entries e ON e.card_id=?2 AND e.friend_id=subject.friend_id
+    AND e.visit_key=?4 AND e.kind='visit' LIMIT 1`)
+    .bind(friendId,cardId,accountId,key).first<{friend_id:string;locked:number;settings_json:string|null;original_id:string|null}>();
+}
+
 /** 来店と会計から同じキーで押す。再送・同時処理では既存の押印を増やさない。 */
 export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:string,expectedGeneration?:number) {
   const visit=await getStampVisit(db,kind,id);if(!visit?.account_id||!visit.friend_id)return;
@@ -424,9 +444,18 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   const key=kind+':'+id;
   const cards=(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?`).bind(visit.account_id).all<CardRow>()).results;
   for(const card of cards) {
-    if(visit.visited&&(await stampCardLocked(db,card.id,visit.friend_id,visit.account_id)||await stampTierPassed(db,card.id,visit.friend_id)))continue;
-    const subject=await canonicalStampFriend(db,card.id,visit.friend_id);
-    const original=await db.prepare(`SELECT id,delta FROM visit_stamp_entries WHERE card_id=? AND friend_id=? AND visit_key=? AND kind='visit'`).bind(card.id,subject,key).first<{id:string;delta:number}>();
+    const cardState=await readStampVisitCardState(db,card.id,visit.friend_id,visit.account_id,key);
+    if(!cardState)continue;
+    if(visit.visited){
+      if(cardState.locked)continue;
+      const tier=cardState.settings_json?JSON.parse(cardState.settings_json) as VisitStampSettings:null;
+      if(tier?.tier&&tier.completion==='next_card'&&tier.nextCardId){
+        const nextSubject=await canonicalStampFriend(db,tier.nextCardId,visit.friend_id);
+        if(await db.prepare('SELECT 1 FROM visit_stamp_wallets WHERE card_id=? AND friend_id=?').bind(tier.nextCardId,nextSubject).first())continue;
+      }
+    }
+    const subject=cardState.friend_id;
+    const original=cardState.original_id!==null;
     if(!visit.visited) {
       if(original) {
         const positive=await db.prepare(`SELECT e.id,e.delta FROM visit_stamp_entries e WHERE e.card_id=? AND e.friend_id=? AND e.visit_key=? AND e.kind IN ('visit','restore') AND e.delta>0
@@ -445,14 +474,20 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
     }
     if(!card.active||!await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))continue;
     const s=JSON.parse(card.settings_json) as VisitStampSettings;
-    const checkout=await db.prepare('SELECT amount FROM visit_stamp_checkouts WHERE kind=? AND visit_id=?').bind(kind,id).first<{amount:number}>();
+    // 会計・版と世代・タグは互いに依存しない読み取り。財布を更新する前に全て確かめる。
+    const [checkoutResult,guardResult,tagsResult]=await db.batch<Record<string,unknown>>([
+      db.prepare('SELECT amount FROM visit_stamp_checkouts WHERE kind=? AND visit_id=?').bind(kind,id),
+      db.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.args),
+      db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(visit.friend_id),
+    ]);
+    const checkout=checkoutResult.results[0] as {amount:number}|undefined;
     if(kind==='restaurant'&&s.mode==='amount'&&!checkout)continue;
-    if(!await db.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.args).first())continue;
-    await stampWallet(db,card.id,visit.friend_id,visit.account_id,guard);
-    const tags=(await db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(visit.friend_id).all<{name:string}>()).results.map(x=>x.name);
+    if(!guardResult.results.length)continue;
+    const tags=(tagsResult.results as {name:string}[]).map(x=>x.name);
     // SQLで初回かどうかを最後に判定し、別の来店との競合でも初回ボーナスは1度。
     // 通常予約の完了は1予約につき1個。金額換算・初回加算・倍率で自動分を増やさない。
     const regular=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,false,tags),first=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,true,tags);
+    await stampWallet(db,card.id,visit.friend_id,visit.account_id,guard);
     if(!first&&!regular)continue;
     const expiry=stampExpiryExpression(s,visit.occurred_at),interval=stampIntervalCondition(s,visit.occurred_at);
     await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,visit_key,expires_at,occurred_at)
