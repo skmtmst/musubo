@@ -1,3 +1,4 @@
+import { withCouponDeliveryGuard } from './services/coupon-delivery-guard.js';
 import { hqMediaMessageBoundary } from './middleware/hq-media-message-boundary.js';
 import interpolation from './routes/interpolation.js';
 import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
@@ -292,7 +293,7 @@ app.use('*', async (c, next) => {
   }
   const env = c.env;
   c.env = qaSafeBindings(env);
-  return withQaOutboundBoundary(env, next);
+  return withCouponDeliveryGuard(env, () => withQaOutboundBoundary(env, next));
 });
 app.get('/robots.txt', robotsTxtHandler);
 
@@ -1153,7 +1154,7 @@ export default {
   },
   async scheduled(event: ScheduledEvent, env: Env['Bindings'], ctx: ExecutionContext): Promise<void> {
     if (qaOutboundStopped(env)) return;
-    return withInvocation('cron', () => scheduled(event, env, ctx));
+    return withInvocation('cron', () => withCouponDeliveryGuard(env, () => scheduled(event, env, ctx)));
   },
   async queue(
     batch: MessageBatch<CodexMentionQueueMessage>,
@@ -1164,7 +1165,7 @@ export default {
       return;
     }
     for (const message of batch.messages) {
-      await withInvocation('queue', () => resumeInvocation(message.body?.requestId, async () => {
+      await withInvocation('queue', () => withCouponDeliveryGuard(env, () => resumeInvocation(message.body?.requestId, async () => {
         try {
           await processCodexMentionMessage(env, message.body);
           message.ack();
@@ -1188,7 +1189,7 @@ export default {
             message.retry({ delaySeconds: 60 });
           }
         }
-      }));
+      })));
     }
   },
   async email(
@@ -1200,6 +1201,6 @@ export default {
       message.setReject('Staging QA outbound stop is active');
       return;
     }
-    await withInvocation('email', () => routeInboundEmail(message, env));
+    await withInvocation('email', () => withCouponDeliveryGuard(env, () => routeInboundEmail(message, env)));
   },
 };

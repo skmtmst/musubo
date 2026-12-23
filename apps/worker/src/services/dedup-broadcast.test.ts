@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { computeDedupBroadcastPreview } from './dedup-broadcast.js';
+import { CouponDeliveryBlockedError } from './coupon-delivery-guard.js';
 import { createTestD1, insertFriend } from '../test-utils/d1-sqlite.js';
 
 interface CannedData {
@@ -820,6 +821,32 @@ describe('processMultiAccountDedupBroadcast', () => {
       type: 'text', text: 'Bobさん https://liff.line.me/LIFF-1',
     }]);
     expect(client.calls[0].args[2]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('未公開クーポンだけの宛先を失敗に記録して次の宛先に進む', async () => {
+    const { db } = makeSendDb({
+      broadcastId: 'b-coupon-blocked',
+      selectedCounts: [{ line_account_id: 'acc1', cnt: 2 }],
+      rankedRows: [
+        { friend_id: 'f1', line_user_id: 'u1', line_account_id: 'acc1', display_name: 'Alice' },
+        { friend_id: 'f2', line_user_id: 'u2', line_account_id: 'acc1', display_name: 'Bob' },
+      ],
+      accountMeta: [{ id: 'acc1', name: 'A1', country: 'JP' }],
+    });
+    vi.mocked(getLineAccountById).mockResolvedValue({ id: 'acc1', channel_access_token: 'tok1', is_active: 1, liff_id: 'LIFF-1' } as never);
+    const client = new MockLineClient('tok1');
+    const push = client.pushMessage.bind(client);
+    client.pushMessage = async (to, ...args) => {
+      if (to === 'u1') throw new CouponDeliveryBlockedError();
+      return push(to, ...args);
+    };
+    const result = await processMultiAccountDedupBroadcast(db, {
+      id: 'b-coupon-blocked', account_ids: '["acc1"]', dedup_priority: '["acc1"]',
+      message_type: 'text', message_content: '{{name}}さん',
+    }, () => client as unknown as LineClient);
+    expect(result.successCount).toBe(1);
+    expect(result.failedAccountIds).toEqual(['acc1']);
+    expect(client.calls.map(call => call.args[0])).toEqual(['u2']);
   });
 
   // ---- 分割送信 (chunking) ----
