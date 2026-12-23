@@ -303,13 +303,56 @@ describe('LINEの知らせの再送で返事が無かった人', () => {
     await act(async () => { release(ledger([FAILED, SENT, SENT])); await Promise.resolve() })
     expect(screen.queryByRole('button', RESEND)).toBeNull()
   })
+
+  /** 山田さんは確認できない・佐藤さんは再送できて、裏の読み直しの返事だけがまだ来ない所まで進める。 */
+  const waitingBackgroundRead = async () => {
+    mocks.settlementCurrent.mockResolvedValue(ledger([FAILED, FAILED, SENT]))
+    render(<Shell />)
+    await screen.findByRole('button', RESEND)
+    mocks.settlementCurrent.mockRejectedValue(new TypeError('Failed to fetch'))
+    replies({ 'aff-1': async () => { throw new TypeError('Failed to fetch') }, 'aff-2': async () => { throw new ApiError(409, '締め内容が更新されています', 'VERSION_CONFLICT') } })
+    await resend()
+    await screen.findByRole('button', RELOAD)
+    await waitFor(() => expect(screen.getByRole('button', RESEND)).toHaveProperty('disabled', false))
+    let release!: (value: ReturnType<typeof ledger>) => void
+    mocks.settlementCurrent.mockClear()
+    mocks.settlementCurrent.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    replies({ 'aff-2': async () => sentReply })
+    await resend()
+    await waitFor(() => expect(mocks.settlementCurrent).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('button', RELOAD)).toHaveProperty('disabled', false))
+    return async () => { await act(async () => { release(ledger([FAILED, SENT, SENT])); await Promise.resolve() }) }
+  }
+
+  it('明示の読み直しで分かった状態を、先に始めた裏の読み直しの遅い返事で戻さない', async () => {
+    const releaseOld = await waitingBackgroundRead()
+    mocks.settlementCurrent.mockResolvedValueOnce(ledger([{ status: 'unknown' }, SENT, SENT]))
+    fireEvent.click(screen.getByRole('button', RELOAD))
+    await waitFor(() => expect(screen.queryByRole('button', RELOAD)).toBeNull())
+    await releaseOld()
+    expect(screen.queryByRole('button', RESEND)).toBeNull()
+    expect(screen.getByText(/LINEの知らせの送達を確認できていません/)).toBeTruthy()
+  })
+
+  it('明示の読み直しが失敗した後に古い返事が届いても、印を消さず再送も戻さない', async () => {
+    const releaseOld = await waitingBackgroundRead()
+    mocks.settlementCurrent.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    fireEvent.click(screen.getByRole('button', RELOAD))
+    await screen.findByText(/明細の状態を読み直せませんでした/)
+    await releaseOld()
+    expect(screen.queryByRole('button', RESEND)).toBeNull()
+    expect(screen.getByRole('button', RELOAD)).toBeTruthy()
+    mocks.settlementCurrent.mockResolvedValueOnce(ledger([FAILED, SENT, SENT]))
+    fireEvent.click(screen.getByRole('button', RELOAD))
+    expect(await screen.findByRole('button', RESEND)).toBeTruthy()
+  })
 })
 
 describe('台帳を控えへ写す時の順番', () => {
   it('送った後に始めた読み取りだけが、発行済み・知らせの状態・確認できない印を変える', () => {
     const memory = newStatementMemory()
     const clock = createStatementClock()
-    const before = clock.now()
+    const before = clock.beginRead()
     memory.issuedIds.add('aff-1')
     memory.noticeStates = { 'aff-1': { status: 'sent', retryable: false } }
     memory.uncertainNoticeIds.add('aff-1')
@@ -323,8 +366,20 @@ describe('台帳を控えへ写す時の順番', () => {
     expect([...memory.issuedIds].sort()).toEqual(['aff-1', 'aff-2', 'aff-3'])
     expect([...memory.uncertainNoticeIds]).toEqual(['aff-1'])
 
-    const fresh = acceptLedger(memory, ledger([FAILED, SENT, SENT]).data as unknown as AffiliateSettlementResume, clock.now())
+    const fresh = acceptLedger(memory, ledger([FAILED, SENT, SENT]).data as unknown as AffiliateSettlementResume, clock.beginRead())
     expect(fresh.affiliates[0]).toMatchObject({ statementNotificationStatus: 'failed', statementNotificationRetryable: true })
     expect(memory.uncertainNoticeIds.size).toBe(0)
+  })
+
+  it('読み直し同士が追い越した時は、後に始めた方の台帳を残す', () => {
+    const memory = newStatementMemory()
+    const clock = createStatementClock()
+    const data = (notices: Notice[]) => ledger(notices).data as unknown as AffiliateSettlementResume
+    const first = clock.beginRead()
+    const second = clock.beginRead()
+    acceptLedger(memory, data([{ status: 'unknown' }, SENT, SENT]), second)
+    const late = acceptLedger(memory, { ...data([FAILED, FAILED, FAILED]), version: 99 }, first)
+    expect(late.version).toBe(1)
+    expect(late.affiliates.map((item) => item.statementNotificationStatus)).toEqual(['unknown', 'sent', 'sent'])
   })
 })

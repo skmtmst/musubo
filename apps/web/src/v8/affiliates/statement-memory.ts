@@ -20,17 +20,29 @@ export type ScopedStatementMemory = {
   uncertainNoticeIds: Set<string>
   /** その人へ最後に送った時点の番号。これより後に始めた読み取りだけが、その人の状態を変えられる。 */
   sentAt: Map<string, number>
+  /** 最後に受け入れた読み取りの番号と、その台帳。 */
+  acceptedRead: number
+  ledger: AffiliateSettlementResume | null
 }
+
+/** 台帳の読み取り1回。読み始めに取った番号と、返事を写す時点で最も新しい読み取りだったか。 */
+export type LedgerRead = { number: number; isLatest: () => boolean }
 
 export function newStatementMemory(): ScopedStatementMemory {
-  return { issuedIds: new Set(), problems: [], noticeStates: {}, uncertainNoticeIds: new Set(), sentAt: new Map() }
+  return { issuedIds: new Set(), problems: [], noticeStates: {}, uncertainNoticeIds: new Set(), sentAt: new Map(), acceptedRead: 0, ledger: null }
 }
 
-/** 送信の開始と、結果を書き留めた時に番号を進める。読み取りは、始めた時の `now()` を持つ。 */
+/** 送信と読み取りに、1つの通し番号を付ける。送信は、始めた時と結果を書き留めた時に番号を進める。 */
 export function createStatementClock() {
   let current = 0
+  let latestRead = 0
   return {
-    now: () => current,
+    beginRead: (): LedgerRead => {
+      current += 1
+      const number = current
+      latestRead = number
+      return { number, isLatest: () => number === latestRead }
+    },
     stamp: (memory: ScopedStatementMemory, affiliateIds: string[]) => {
       current += 1
       for (const id of affiliateIds) memory.sentAt.set(id, current)
@@ -40,11 +52,18 @@ export function createStatementClock() {
 
 /**
  * 読んだ台帳を控えへ写し、画面に出してよい台帳を返す。
- * 読み取りを始めた後に送った人だけは、古い返事を捨てて控えの状態のまま返す。
+ * - 受け入れ済みより前に始めた読み取りは捨て、控えの台帳を返す。
+ * - その人へ送るより前に始めた読み取りは、その人の状態を変えない。
+ * - もっと新しい読み取りが始まっている時（失敗した時も）は、控えに状態がある人を変えず、確認できない印も外さない。
  */
-export function acceptLedger(memory: ScopedStatementMemory, ledger: AffiliateSettlementResume, readAt: number): AffiliateSettlementResume {
-  const affiliates = ledger.affiliates.map((item) => {
-    if (readAt >= (memory.sentAt.get(item.affiliateId) ?? 0)) return item
+export function acceptLedger(memory: ScopedStatementMemory, ledger: AffiliateSettlementResume, read: LedgerRead): AffiliateSettlementResume {
+  const accepted = read.number > memory.acceptedRead || !memory.ledger
+  const source = accepted ? ledger : memory.ledger!
+  const canChange = (id: string) => accepted
+    && read.number > (memory.sentAt.get(id) ?? 0)
+    && (read.isLatest() || !(memory.noticeStates[id] || memory.uncertainNoticeIds.has(id)))
+  const affiliates = source.affiliates.map((item) => {
+    if (canChange(item.affiliateId)) return item
     const notice = memory.noticeStates[item.affiliateId]
     return {
       ...item,
@@ -53,6 +72,8 @@ export function acceptLedger(memory: ScopedStatementMemory, ledger: AffiliateSet
       statementNotificationRetryable: notice?.retryable,
     }
   })
+  memory.uncertainNoticeIds = new Set([...memory.uncertainNoticeIds].filter((id) =>
+    !canChange(id) || affiliates.find((item) => item.affiliateId === id)?.statementNotificationStatus === undefined))
   const issued = affiliates.filter((item) => item.statementIssued)
   memory.issuedIds = new Set(issued.map((item) => item.affiliateId))
   memory.problems = memory.problems.filter((item) => !memory.issuedIds.has(item.affiliateId))
@@ -63,9 +84,7 @@ export function acceptLedger(memory: ScopedStatementMemory, ledger: AffiliateSet
       : { status, retryable: status === 'failed' && Boolean(item.statementNotificationRetryable) }
     return notice ? [[item.affiliateId, notice]] : []
   }))
-  const known = new Set(ledger.affiliates
-    .filter((item) => item.statementNotificationStatus !== undefined && readAt >= (memory.sentAt.get(item.affiliateId) ?? 0))
-    .map((item) => item.affiliateId))
-  memory.uncertainNoticeIds = new Set([...memory.uncertainNoticeIds].filter((id) => !known.has(id)))
-  return { ...ledger, affiliates }
+  memory.ledger = { ...source, affiliates }
+  if (accepted) memory.acceptedRead = read.number
+  return memory.ledger
 }
