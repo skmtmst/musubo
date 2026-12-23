@@ -21,7 +21,8 @@ const menus=['カット＋カラー','縮毛矯正','ネイル','ジェルネイ
 function Fixture(){const [opened,setOpened]=useState('');const compact=globalThis.fixtureMode==='compact';
 const entries=statuses.map((status,i)=>({id:String(i),kind:'seats',version:1,scopeId:'s',startsAt:'2026-09-03T01:00:00Z',endsAt:compact?'2026-09-03T01:01:00Z':'2026-09-03T05:00:00Z',status,customerName:'予約者'+i,guestCount:i===1?1200:2,resourceIds:['r'+i],resourceLabel:'卓'+i,source:'phone',courseName:'長いコースの正式な名前',note:null,dining:null,currentAllergy:i%2===0?'そば・小麦':null,holdExpiresAt:i===3?'2026-09-03T12:00:00Z':null}));
 const columns=Array.from({length:4},(_,i)=>({id:'c'+i,name:'担当'+i,count:2,next:'空きあり'}));const board={from:'09:00',to:'20:00',columns,free:[],entries:[...menus.map((menu,i)=>({id:String(i),columnId:'c'+i%4,start:i<4?'10:00':'13:00',end:i<4?'12:00':'15:00',name:'予約者'+i,menu,state:i===6?'pending':i%2?'active':'done',stateLabel:i===6?'承認待ち':i%2?'施術中':'来店済み'})),{id:'rest',columnId:'c3',start:'16:00',end:'20:00',name:'休み',menu:'予約は止めています',state:'off',stateLabel:'休み'}]};
-return <main>{globalThis.fixtureMode==='boundaries'?<><section aria-label='cell boundary'><ReservationBoard kind='people' timeDirection='vertical' entries={[{...entries[0],kind:'people'}]} resources={[{id:'r0',label:'担当',active:true,capacity:1}]} dates={['2026-09-03']} onOpen={setOpened}/></section><section aria-label='calendar boundary'><CalendarTimeEntries days={['2026-09-03']} entries={[{id:'calendar',day:'2026-09-03',start:'10:00',end:'11:00',name:'予約者',title:'カット',source:'phone',state:'pending'}]} free={[]} canWrite={false} position={()=>({insetBlockStart:0,blockSize:100,inlineSize:240})} onOpen={setOpened} onSlot={()=>{}}/></section></>:globalThis.fixtureMode==='salon'?<StaffBoard board={board} search='' onSearch={()=>{}} canWrite={false} entryItems={()=>[]} onSlot={()=>{}}/>:<ReservationBoard entries={entries} resources={entries.map(e=>({id:e.resourceIds[0],label:e.resourceLabel,active:true,capacity:2}))} dates={['2026-09-03']} onOpen={setOpened}/>}<output>{opened}</output></main>}
+const middle=[60,75,90,120,150,180,210].flatMap(minutes=>[2,12].flatMap(guestCount=>[null,'えび'].map(currentAllergy=>({minutes,guestCount,currentAllergy})))).map((v,i)=>({id:'m'+i,kind:'seats',version:1,scopeId:'s',startsAt:'2026-09-03T02:00:00Z',endsAt:new Date(Date.parse('2026-09-03T02:00:00Z')+v.minutes*60000).toISOString(),status:'pending',customerName:'予約者'+i,guestCount:v.guestCount,resourceIds:['m'+i],resourceLabel:'卓'+i,source:'phone',courseName:'長いコースの正式な名前',note:null,dining:null,currentAllergy:v.currentAllergy,holdExpiresAt:null}));
+return <main>{globalThis.fixtureMode==='middle'?<ReservationBoard entries={middle} resources={middle.map(e=>({id:e.resourceIds[0],label:e.resourceLabel,active:true,capacity:2}))} dates={['2026-09-03']} onOpen={setOpened}/>:globalThis.fixtureMode==='boundaries'?<><section aria-label='cell boundary'><ReservationBoard kind='people' timeDirection='vertical' entries={[{...entries[0],kind:'people'}]} resources={[{id:'r0',label:'担当',active:true,capacity:1}]} dates={['2026-09-03']} onOpen={setOpened}/></section><section aria-label='calendar boundary'><CalendarTimeEntries days={['2026-09-03']} entries={[{id:'calendar',day:'2026-09-03',start:'10:00',end:'11:00',name:'予約者',title:'カット',source:'phone',state:'pending'}]} free={[]} canWrite={false} position={()=>({insetBlockStart:0,blockSize:100,inlineSize:240})} onOpen={setOpened} onSlot={()=>{}}/></section></>:globalThis.fixtureMode==='salon'?<StaffBoard board={board} search='' onSearch={()=>{}} canWrite={false} entryItems={()=>[]} onSlot={()=>{}}/>:<ReservationBoard entries={entries} resources={entries.map(e=>({id:e.resourceIds[0],label:e.resourceLabel,active:true,capacity:2}))} dates={['2026-09-03']} onOpen={setOpened}/>}<output>{opened}</output></main>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', tsconfig: `${webRoot}/tsconfig.json`,
   define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
@@ -93,6 +94,26 @@ for(const width of [1440,1152,1024])test(`予約の通常幅・最小幅・複�
     const forced = await page.evaluate(facts)
     assert.ok(forced.some(r=>r.bad.length),`人数を箱外へ出す故障を検知する ${JSON.stringify(forced[0])}`)
     await count.evaluate(el=>{el.style.removeProperty('transform'); el.style.removeProperty('display'); el.style.removeProperty('transition')});await paint(page);assert.deepEqual((await page.evaluate(facts)).flatMap(r=>r.bad),[],'復元すると内枠へ戻る')
+  }finally{await page.close();await browser.close()}
+})
+
+for(const width of [1440,1152])test(`横軸が長い日の帯でも名前を残し、人数・注意・状態を切らない ${width}`,async()=>{
+  const browser=await connectGuardBrowser(),page=await browser.newPage({deviceScaleFactor:2,reducedMotion:'reduce'})
+  try{
+    await mount(page,width,'middle')
+    const cards=await page.evaluate(()=>[...document.querySelectorAll('button[data-placement="timeline"]')].map(card=>{
+      const style=getComputedStyle(card),r=card.getBoundingClientRect(),right=r.right-parseFloat(style.borderRightWidth)-parseFloat(style.paddingRight)
+      const content=card.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
+      const shown=el=>!!el&&el.getClientRects().length>0
+      const name=card.querySelector('[class*="cardHeading"]>[class*="name"]'),start=card.querySelector('[data-booking-start]')
+      const kept=[...card.querySelectorAll('[data-booking-count],[data-booking-warning-mark],[data-booking-start],[class*="cardMeta"]>[class*="label"]')].filter(shown)
+      return {content,name:shown(name)?name.clientWidth:0,start:shown(start),cut:kept.filter(el=>{const range=document.createRange();range.selectNodeContents(el);const box=el.tagName.toLowerCase()==='svg'?el.getBoundingClientRect():range.getBoundingClientRect();let edge=right;for(let node=el.tagName.toLowerCase()==='svg'?el.parentElement:el;node&&node!==card;node=node.parentElement)if(getComputedStyle(node).overflowX!=='visible')edge=Math.min(edge,node.getBoundingClientRect().right);return box.right>edge+.5}).map(el=>el.textContent||'注意の印'),text:kept.map(el=>el.textContent).join(' ')}
+    }))
+    await record(page,`middle-${width}`,cards)
+    assert.ok(cards.some(card=>card.content<64)&&cards.some(card=>card.content>96),'細い帯と広い帯の両方を含む')
+    assert.deepEqual(cards.filter(card=>card.content>36&&card.name<30),[],'1文字以上入る帯は名前を出す')
+    assert.deepEqual(cards.filter(card=>card.cut.length),[],'人数・注意・状態・開始を右端で切らない')
+    assert.ok(cards.some(card=>card.start),'時刻が入る帯は開始を出す')
   }finally{await page.close();await browser.close()}
 })
 

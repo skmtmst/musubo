@@ -18,7 +18,7 @@ import styles from './edit.module.css'
 const DISCOUNT_MODES = [
   { value: 'amount', label: '円引き' },
   { value: 'percent', label: '%引き' },
-  { value: 'price', label: '打ち消し線' },
+  { value: 'price', label: '割引前と割引後の値段' },
   { value: 'none', label: '設定なし' },
 ] as const
 const CASHBACK_MODES = [

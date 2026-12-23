@@ -592,8 +592,8 @@ describe('V8 クーポン・リサーチを作る', () => {
     expect(screen.queryByLabelText('円引きの金額')).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: '円引き' }))
     expect((screen.getByLabelText('円引きの金額') as HTMLInputElement).value).toBe('500')
-    fireEvent.click(screen.getByRole('radio', { name: '打ち消し線' }))
-    /* 打ち消し線は割引前・割引後を横に並べる。 */
+    fireEvent.click(screen.getByRole('radio', { name: '割引前と割引後の値段' }))
+    /* 値段の種類は割引前・割引後を横に並べる。 */
     const before = screen.getByLabelText('割引前の金額'), after = screen.getByLabelText('割引後の金額')
     expect(before.closest('[data-form-row="compact"]')).toBe(after.closest('[data-form-row="compact"]'))
     expect(before.closest('[data-form-row="compact"]')).not.toBeNull()
@@ -635,7 +635,7 @@ describe('V8 クーポン・リサーチを作る', () => {
     expect((screen.getByLabelText('割引率') as HTMLInputElement).value).toBe('20')
     fireEvent.click(screen.getByRole('radio', { name: '円引き' }))
     type(screen.getByLabelText('円引きの金額'), '500')
-    fireEvent.click(screen.getByRole('radio', { name: '打ち消し線' }))
+    fireEvent.click(screen.getByRole('radio', { name: '割引前と割引後の値段' }))
     type(screen.getByLabelText('割引前の金額'), '3000')
     type(screen.getByLabelText('割引後の金額'), '2000')
     fireEvent.click(screen.getByRole('radio', { name: '%引き' }))
