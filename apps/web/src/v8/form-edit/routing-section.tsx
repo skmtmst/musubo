@@ -32,13 +32,15 @@ const MODES = [{ value: '', label: '指定しない' }, { value: 'in_person', la
  * 行き先のメニューは店ごとに違い、保存はフォームを使う全部の店で行き先を確かめる。この店だけで使うと確かめられた時だけオンにでき、
  * ほかの店でも使う・確かめられない時は押せない形と理由を出す（確かめている間はスイッチを出さない）。オフにする操作はいつでもできる。
  */
-export default function RoutingSection({ blocks, refs, routing, readOnly, stores = 'single', onChange, onPreview }: {
+export default function RoutingSection({ blocks, refs, routing, readOnly, stores = 'single', bookingMenusStatus, onChange, onPreview }: {
   blocks: FormBlock[]
   refs: FormRefs
   routing: FormRouting | undefined
   readOnly?: boolean
   /** このフォームを使う店。 */
   stores?: RoutingStoreScope
+  /** 予約メニュー（refs.bookingMenus）の読み込みの状態。渡されない時は、一覧があれば読み終えたとみなす。 */
+  bookingMenusStatus?: 'loading' | 'ready' | 'error'
   onChange: (next: FormRouting) => void
   onPreview?: (answers: Record<string, unknown>) => Promise<{ matchedIndex: number; target: RoutingTarget; fellBack: boolean }>
 }) {
@@ -83,7 +85,13 @@ export default function RoutingSection({ blocks, refs, routing, readOnly, stores
   const setRule = (id: string, patch: Partial<RoutingRule>) => set({ rules: value.rules.map((r, i) => (`r${i}` === id ? { ...r, ...patch } : r)) })
   const setTarget = (target: RoutingTarget, patch: Partial<RoutingTarget>): RoutingTarget => ({ ...target, ...patch, ...(patch.menuId !== undefined && patch.menuId !== target.menuId ? { staffId: undefined, staffGroupId: undefined } : {}) })
   /* 読めた候補があれば選ばせ、行き先の候補が読めず手元にも無い時だけ読めなかったと出す。 */
-  const menuStatus = refs.bookingGroupsError && menus.length === 0 ? 'error' as const : refs.routingMenus || refs.bookingMenus || refs.bookingGroupsError ? 'ready' as const : 'loading' as const
+  const menusKnown = refs.routingMenus !== undefined || (bookingMenusStatus ? bookingMenusStatus === 'ready' : refs.bookingMenus !== undefined)
+  const menuStatus: 'loading' | 'ready' | 'error' = menus.length > 0 || menusKnown ? 'ready' : refs.bookingGroupsError || bookingMenusStatus === 'error' ? 'error' : 'loading'
+  /* 担当の欄は、選んである物の種類（組・個人）の一覧が届いたかで分ける。 */
+  const staffStatus = (target: RoutingTarget): 'loading' | 'ready' | 'error' => {
+    const known = target.staffGroupId ? refs.bookingGroups !== undefined : target.staffId ? menuStaff?.[target.menuId] !== undefined : true
+    return known ? 'ready' : refs.bookingGroupsError ? 'error' : 'loading'
+  }
   const menuOptions = [{ value: '', label: 'メニューを選ぶ' }, ...menus.map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: `${m.name} ${m.durationMinutes} 分` }))]
   const unavailableTarget = (target: RoutingTarget) => {
     if (!refs.routingMenus || !target.menuId) return false
@@ -101,7 +109,7 @@ export default function RoutingSection({ blocks, refs, routing, readOnly, stores
 
   const targetCells = (target: RoutingTarget, update: (next: RoutingTarget) => void, label: string, invalid: boolean) => <>
     <Td>{readOnly ? <TruncatedText value={menus.find((m) => m.id === target.menuId)?.name ?? '—'} /> : <EntitySelect kind="booking_menu" size="full" aria-label={`${label}の出すメニュー`} invalid={invalid} value={target.menuId} candidatesStatus={menuStatus} options={menuOptions} onChange={(v) => update(setTarget(target, { menuId: v }))} />}</Td>
-    <Td>{readOnly ? <TruncatedText value={(target.staffGroupId ? (refs.bookingGroups ?? []).find((group) => group.id === target.staffGroupId)?.name ?? '担当の組（登録済み）' : target.staffId ? (menuStaff?.[target.menuId] ?? []).find((s) => s.id === target.staffId)?.name : '全員') ?? ''} /> : <EntitySelect size="full" aria-label={`${label}の担当`} value={target.staffGroupId ? `group:${target.staffGroupId}` : target.staffId ? `staff:${target.staffId}` : ''} options={staffOptions(target)} onChange={(v) => update(setTarget(target, v.startsWith('group:') ? { staffGroupId: v.slice(6), staffId: undefined } : { staffId: v.startsWith('staff:') ? v.slice(6) : undefined, staffGroupId: undefined }))} disabled={!target.menuId} />}</Td>
+    <Td>{readOnly ? <TruncatedText value={(target.staffGroupId ? (refs.bookingGroups ?? []).find((group) => group.id === target.staffGroupId)?.name ?? '担当の組（登録済み）' : target.staffId ? (menuStaff?.[target.menuId] ?? []).find((s) => s.id === target.staffId)?.name : '全員') ?? ''} /> : <EntitySelect size="full" aria-label={`${label}の担当`} value={target.staffGroupId ? `group:${target.staffGroupId}` : target.staffId ? `staff:${target.staffId}` : ''} options={staffOptions(target)} candidatesStatus={staffStatus(target)} onChange={(v) => update(setTarget(target, v.startsWith('group:') ? { staffGroupId: v.slice(6), staffId: undefined } : { staffId: v.startsWith('staff:') ? v.slice(6) : undefined, staffGroupId: undefined }))} disabled={!target.menuId} />}</Td>
     <Td>{readOnly ? <TruncatedText value={MODES.find((m) => m.value === (target.meetingMode ?? ''))?.label ?? ''} /> : <Select size="full" aria-label={`${label}の会い方`} value={target.meetingMode ?? ''} options={MODES} onChange={(v) => update(setTarget(target, { meetingMode: (v || undefined) as RoutingTarget['meetingMode'] }))} />}</Td>
   </>
 
