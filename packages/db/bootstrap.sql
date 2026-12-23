@@ -9876,6 +9876,22 @@ CREATE TABLE users (
 , tenant_id TEXT REFERENCES tenants(id) ON DELETE RESTRICT, status TEXT NOT NULL DEFAULT 'active'
   CHECK (status IN ('active', 'review', 'archived')), primary_display_name TEXT, revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1), created_by TEXT, archived_at TEXT);
 
+CREATE TABLE visit_stamp_award_operations (
+ id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), program_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+ holder_key TEXT NOT NULL, operation_key TEXT NOT NULL, payload_hash TEXT NOT NULL,
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)), source_entry_id TEXT REFERENCES visit_stamp_entries(id),
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','completed','cancelled')),
+ total_delta INTEGER NOT NULL, applied_delta INTEGER NOT NULL DEFAULT 0,
+ allocation_plan_json TEXT CHECK(allocation_plan_json IS NULL OR json_valid(allocation_plan_json)),
+ original_operation_id TEXT REFERENCES visit_stamp_award_operations(id),
+ legacy_transfer_operation_id TEXT REFERENCES visit_stamp_award_operations(id),
+ parent_operation_id TEXT REFERENCES visit_stamp_award_operations(id),
+ legacy_source_member_id TEXT REFERENCES visit_stamp_series_members(id),
+ legacy_refund_entry_id TEXT UNIQUE REFERENCES visit_stamp_entries(id),
+ created_at TEXT NOT NULL DEFAULT(datetime('now')), completed_at TEXT,
+ UNIQUE(program_id,holder_key,operation_key)
+);
+
 CREATE TABLE visit_stamp_card_accounts (
  card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id), line_account_id TEXT NOT NULL REFERENCES line_accounts(id), PRIMARY KEY(card_id,line_account_id)
 );
@@ -9884,7 +9900,7 @@ CREATE TABLE visit_stamp_cards (
  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL,
  settings_json TEXT NOT NULL CHECK(json_valid(settings_json)), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
  write_token TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now'))
-);
+, reward_rule TEXT NOT NULL DEFAULT 'balance' CHECK(reward_rule IN('balance','milestone')), series_id TEXT REFERENCES visit_stamp_cards(id) CHECK(series_id IS NULL OR series_id<>id), is_current INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN(0,1)));
 
 CREATE TABLE visit_stamp_checkouts (
  kind TEXT NOT NULL CHECK(kind IN ('restaurant','booking')), visit_id TEXT NOT NULL, line_account_id TEXT NOT NULL,
@@ -9897,6 +9913,32 @@ CREATE TABLE visit_stamp_entries (
  actor_id TEXT, reason TEXT NOT NULL, idempotency_key TEXT NOT NULL, original_id TEXT UNIQUE REFERENCES visit_stamp_entries(id),
  visit_key TEXT, expires_at TEXT, occurred_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT(datetime('now')),
  UNIQUE(card_id,friend_id,idempotency_key)
+);
+
+CREATE TABLE visit_stamp_holder_aliases (
+ program_id TEXT NOT NULL REFERENCES visit_stamp_cards(id), tenant_id TEXT NOT NULL REFERENCES tenants(id),
+ alias_kind TEXT NOT NULL CHECK(alias_kind IN('friend','user')), alias_id TEXT NOT NULL, holder_key TEXT NOT NULL,
+ PRIMARY KEY(program_id,alias_kind,alias_id)
+);
+
+CREATE TABLE visit_stamp_issue_allocations (
+ id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES visit_stamp_award_operations(id),
+ issued_card_id TEXT REFERENCES visit_stamp_issued_cards(id), legacy_member_id TEXT REFERENCES visit_stamp_series_members(id), entry_id TEXT REFERENCES visit_stamp_entries(id),
+ delta INTEGER NOT NULL, source_delta INTEGER, unavailable_reason TEXT CHECK(unavailable_reason IN('source_card_expired','source_card_revoked')),
+ kind TEXT NOT NULL CHECK(kind IN('award','receipt','reverse','restore','legacy_transfer')),
+ part_no INTEGER NOT NULL CHECK(part_no>=0), original_allocation_id TEXT REFERENCES visit_stamp_issue_allocations(id),
+ legacy_extra_operation_id TEXT REFERENCES visit_stamp_award_operations(id),
+ occurred_at TEXT NOT NULL, CHECK(source_delta IS NULL OR delta BETWEEN 0 AND source_delta OR delta BETWEEN source_delta AND 0), CHECK((issued_card_id IS NOT NULL AND legacy_member_id IS NULL) OR (issued_card_id IS NULL AND legacy_member_id IS NOT NULL)), UNIQUE(operation_id,part_no)
+);
+
+CREATE TABLE visit_stamp_issued_cards (
+ id TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES visit_stamp_series_members(id), card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+ ordinal INTEGER NOT NULL CHECK(ordinal>0), slot_count INTEGER NOT NULL CHECK(slot_count BETWEEN 1 AND 10000),
+ progress INTEGER NOT NULL DEFAULT 0 CHECK(progress>=0 AND progress<=slot_count),
+ status TEXT NOT NULL DEFAULT 'open' CHECK(status IN('open','full','closed','expired','revoked')),
+ issued_at TEXT NOT NULL, first_awarded_at TEXT, last_awarded_at TEXT, full_at TEXT, goal_finalized_at TEXT,
+ closed_at TEXT, expires_at TEXT, predecessor_id TEXT REFERENCES visit_stamp_issued_cards(id),
+ revision INTEGER NOT NULL DEFAULT 0 CHECK(revision>=0), UNIQUE(member_id,ordinal)
 );
 
 CREATE TABLE visit_stamp_paper_photos (
@@ -9946,8 +9988,25 @@ CREATE TABLE visit_stamp_redemptions (
  id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id), friend_id TEXT NOT NULL, line_account_id TEXT NOT NULL,
  reward_id TEXT NOT NULL, reward_name TEXT NOT NULL, stamps INTEGER NOT NULL CHECK(stamps>0),
  status TEXT NOT NULL DEFAULT 'offered' CHECK(status IN ('offered','used','cancelled')), request_id TEXT NOT NULL,
- used_by TEXT, used_at TEXT, cancelled_at TEXT, created_at TEXT NOT NULL DEFAULT(datetime('now')),
+ used_by TEXT, used_at TEXT, cancelled_at TEXT, created_at TEXT NOT NULL DEFAULT(datetime('now')), issued_card_id TEXT REFERENCES visit_stamp_issued_cards(id),
  UNIQUE(card_id,friend_id,request_id)
+);
+
+CREATE TABLE visit_stamp_series_members (
+ id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), series_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+ program_id TEXT NOT NULL REFERENCES visit_stamp_cards(id), holder_key TEXT NOT NULL,
+ stage INTEGER NOT NULL DEFAULT 0 CHECK(stage>=0),
+ friend_id TEXT REFERENCES friends(id) ON DELETE SET NULL, current_card_id TEXT NOT NULL REFERENCES visit_stamp_cards(id),
+ current_issue_id TEXT REFERENCES visit_stamp_issued_cards(id), revision INTEGER NOT NULL DEFAULT 0 CHECK(revision>=0),
+ program_revision INTEGER NOT NULL DEFAULT 0 CHECK(program_revision>=0),
+ receipt_initialized INTEGER NOT NULL DEFAULT 0 CHECK(receipt_initialized IN(0,1)),
+ completed_goals INTEGER NOT NULL DEFAULT 0 CHECK(completed_goals>=0), legacy_closed_at TEXT,
+ legacy_goal_baseline INTEGER, legacy_transfer_balance INTEGER NOT NULL DEFAULT 0,
+ legacy_adjustment_delta INTEGER NOT NULL DEFAULT 0,
+ erased_friend_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(erased_friend_ids_json)),
+ erased_visit_proof INTEGER NOT NULL DEFAULT 0 CHECK(erased_visit_proof IN(0,1)),
+ created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now')),
+ UNIQUE(series_id,holder_key), UNIQUE(series_id,friend_id)
 );
 
 CREATE TABLE visit_stamp_staff_pins (
@@ -12895,14 +12954,58 @@ CREATE UNIQUE INDEX uq_google_calendar_connections_active_staff
   ON google_calendar_connections (staff_id)
   WHERE staff_id IS NOT NULL AND is_active = 1;
 
+CREATE INDEX visit_stamp_allocation_source ON visit_stamp_issue_allocations(original_allocation_id,kind);
+
+CREATE UNIQUE INDEX visit_stamp_current_edition ON visit_stamp_cards(COALESCE(series_id,id)) WHERE is_current=1;
+
+CREATE INDEX visit_stamp_editions ON visit_stamp_cards(series_id,version);
+
+CREATE INDEX visit_stamp_entry_allocations ON visit_stamp_issue_allocations(entry_id);
+
+CREATE INDEX visit_stamp_holder_alias_lookup ON visit_stamp_holder_aliases(program_id,holder_key);
+
+CREATE INDEX visit_stamp_holder_alias_tenant ON visit_stamp_holder_aliases(tenant_id);
+
+CREATE INDEX visit_stamp_issue_allocation_history ON visit_stamp_issue_allocations(issued_card_id,occurred_at);
+
+CREATE INDEX visit_stamp_issue_expiry ON visit_stamp_issued_cards(expires_at,status);
+
+CREATE INDEX visit_stamp_issue_rewards ON visit_stamp_redemptions(issued_card_id,status);
+
+CREATE INDEX visit_stamp_legacy_allocations ON visit_stamp_issue_allocations(legacy_member_id);
+
+CREATE INDEX visit_stamp_member_friend ON visit_stamp_series_members(friend_id);
+
+CREATE UNIQUE INDEX visit_stamp_one_open_issue ON visit_stamp_issued_cards(member_id) WHERE status IN('open','full');
+
+CREATE UNIQUE INDEX visit_stamp_one_operation_correction ON visit_stamp_award_operations(original_operation_id) WHERE original_operation_id IS NOT NULL;
+
+CREATE UNIQUE INDEX visit_stamp_one_operation_source ON visit_stamp_award_operations(source_entry_id) WHERE source_entry_id IS NOT NULL;
+
 CREATE UNIQUE INDEX visit_stamp_one_paper ON visit_stamp_paper_requests(card_id,friend_id) WHERE status IN ('pending','approved');
 
+CREATE UNIQUE INDEX visit_stamp_one_pending_operation ON visit_stamp_award_operations(program_id,holder_key) WHERE status='pending' AND parent_operation_id IS NULL;
+
+CREATE UNIQUE INDEX visit_stamp_one_reward_per_slot ON visit_stamp_redemptions(issued_card_id,stamps) WHERE issued_card_id IS NOT NULL AND status IN('offered','used');
+
+CREATE UNIQUE INDEX visit_stamp_one_successor ON visit_stamp_issued_cards(predecessor_id) WHERE predecessor_id IS NOT NULL;
+
 CREATE UNIQUE INDEX visit_stamp_one_visit ON visit_stamp_entries(card_id,friend_id,visit_key) WHERE kind='visit';
+
+CREATE INDEX visit_stamp_operation_children ON visit_stamp_award_operations(parent_operation_id) WHERE parent_operation_id IS NOT NULL;
+
+CREATE INDEX visit_stamp_operation_tenant ON visit_stamp_award_operations(tenant_id);
+
+CREATE INDEX visit_stamp_program_members ON visit_stamp_series_members(program_id,holder_key,stage DESC);
 
 CREATE INDEX visit_stamp_qr_account ON visit_stamp_qr_codes(line_account_id);
 
 CREATE UNIQUE INDEX visit_stamp_qr_one_active
   ON visit_stamp_qr_codes(card_id,line_account_id,kind,session_id) WHERE status='active';
+
+CREATE INDEX visit_stamp_reverse_allocation ON visit_stamp_issue_allocations(original_allocation_id,delta) WHERE kind='reverse';
+
+CREATE INDEX visit_stamp_transfer_adjustments ON visit_stamp_award_operations(legacy_transfer_operation_id) WHERE legacy_transfer_operation_id IS NOT NULL;
 
 CREATE INDEX workflow_customer_deletion_digest ON operation_audit(target_kind, json_extract(CASE WHEN json_valid(detail_json) THEN detail_json ELSE '{}' END,'$.recipientDigest'));
 

@@ -30,21 +30,36 @@ export interface VisitStampSettings {
   multipliers: VisitStampMultiplier[]; rankMultipliers: Array<{ tagName: string; multiplier: number; name?: string; active?: boolean }>;
   rewards: VisitStampReward[];
 }
-export interface VisitStampCardInput { name: string; accountIds: string[]; settings: VisitStampSettings; expectedVersion: number; active: boolean }
-export interface VisitStampCard extends VisitStampCardInput { id: string; version: number }
-export interface VisitStampWallet { cardId: string; friendId: string; balance: number; earnedTotal: number; expiresAt: string | null }
+export type VisitStampRewardRule = 'balance' | 'milestone';
+export interface VisitStampCardInput { rewardRule?:VisitStampRewardRule; name: string; accountIds: string[]; settings: VisitStampSettings; expectedVersion: number; active: boolean }
+export interface VisitStampCard extends VisitStampCardInput { id: string; version: number;seriesId?:string;editionId?:string }
+export interface VisitStampWallet { cardId: string; friendId: string; balance: number; earnedTotal: number; expiresAt: string | null;
+ rewardRule?:VisitStampRewardRule;editionId?:string;issuedCardId?:string;progress?:number;slotCount?:number;ordinal?:number;
+ issuedStatus?:VisitStampIssuedCard['status'];memberRevision?:number;issueRevision?:number;rewardGroups?:VisitStampRewardGroup[];previousCards?:VisitStampIssuedCard[];
+ hasMorePreviousCards?:boolean;legacyCorrectionBalance?:number;
+}
+export interface VisitStampRewardGroup {
+ stamps:number;rewards:VisitStampReward[];status:'unreached'|'available'|'selected'|'used'|'expired';selectedRewardId:string|null;redemptionId:string|null;
+}
+export interface VisitStampIssuedCard {
+ cardId:string;editionId:string;issuedCardId:string;ordinal:number;progress:number;slotCount:number;balance:number;
+ expiresAt:string|null;issuedAt:string;status:'open'|'full'|'closed'|'expired'|'revoked';revision:number;rewardGroups:VisitStampRewardGroup[];
+}
+export interface VisitStampIssuedCardPage {items:VisitStampIssuedCard[];nextCursor:string|null}
+export interface VisitStampOperationStatus {id:string;status:'pending'|'completed'|'cancelled';total:number;applied:number;unavailable?:Array<{code:'source_card_expired'|'source_card_revoked';quantity:number}>}
+
 export interface VisitStampEntry { id: string; cardId: string; friendId: string; accountId: string; kind: string; delta: number; actorId: string | null; reason: string; createdAt: string; originalId: string | null }
 export interface VisitStampPaperInput { photoUrl: string; stamps: number }
-export interface VisitStampRedemption { id: string; cardId: string; rewardId: string; rewardName: string; stamps: number; status: 'offered'|'used'|'cancelled' }
+export interface VisitStampRedemption { id: string; cardId: string; rewardId: string; rewardName: string; stamps: number; status: 'offered'|'used'|'cancelled';issuedCardId?:string }
 
 export interface VisitStampPaperRequest { id:string; cardId:string; photoUrl:string; stamps:number; status:'pending'|'approved'|'rejected'; reason:string|null; createdAt:string; reviewedAt:string|null }
 export interface VisitStampEntryPage { items:VisitStampEntry[]; total:number; page:number; pageSize:number }
 export interface VisitStampEntryQuery { accountId:string; from?:string; to?:string; friendId?:string; kind?:string; page?:number; pageSize?:number }
-export interface VisitStampUseResult { id:string; status:'used'; staffId:string; staffName:string; nextCardId?:string }
+export interface VisitStampUseResult { id:string; status:'used'; staffId:string; staffName:string; nextCardId?:string;wallet?:VisitStampWallet;operation?:VisitStampOperationStatus }
 export interface VisitStampPinStatus { staffId:string; configured:true; locked:boolean }
 /** 店で手入力の「今のカード」。tier が無いカードは種類を使っていない。 */
 export interface VisitStampCurrentTier { cardId:string; cardName:string; tier:VisitStampTier|null; balance:number; slots:number|null; hasWallet:boolean }
-export interface VisitStampRevokeResult { cardId:string; friendId:string; revoked:number }
+export interface VisitStampRevokeResult { cardId:string; friendId:string; revoked:number;issuedCardId?:string }
 export interface VisitStampPhoto { id:string; photoUrl:string; contentType:string; size:number }
 
 export interface VisitStampQrInput {
@@ -65,3 +80,10 @@ export type VisitStampQrResult =
 export interface VisitStampQrStatus {
   qr:VisitStampQr; result:(Extract<VisitStampQrResult,{status:'success'}>&{friendName:string})|null;
 }
+
+export type VisitStampFailureCode='legacy_correction_expired'|'legacy_correction_expiry_unknown';
+
+/** 元の押印との対応。実際のマス数と、履歴だけに残った復元量を区別する。 */
+export interface VisitStampAllocation {id:string;issuedCardId:string|null;legacyMemberId:string|null;delta:number;sourceDelta:number;unavailableReason:'source_card_expired'|'source_card_revoked'|null;kind:'award'|'receipt'|'reverse'|'restore'|'legacy_transfer';originalAllocationId:string|null;operationId:string;occurredAt:string}
+
+export interface VisitStampAllocationPage {items:VisitStampAllocation[];nextCursor:string|null}
