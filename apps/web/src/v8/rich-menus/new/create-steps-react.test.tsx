@@ -49,6 +49,7 @@ import type { HqRichMenuSeed } from '@/lib/hq-rich-menu-create'
 import { describeMenuSummary } from './create-draft'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { getPageAction } from '@/test-utils/page-action'
+import { loadSourceImage } from './image-crop-encode'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -579,6 +580,9 @@ it('画像の範囲を確定する前に「次へ：ボタンの動き」を押�
   await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
   await settle()
 
+  // 画像の範囲は自動で決まる。直したい人が範囲を開いたまま進もうとした時を確かめる。
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '範囲を調整する' })[0]!) })
+  await settle()
   const cropPanel = screen.getByTestId('rich-menu-image-crop')
   const nextBtn = getPageAction({ name: '次へ：ボタンの動き', exact: true }) as HTMLButtonElement
   expect(nextBtn.disabled).toBe(false)
@@ -597,6 +601,22 @@ it('画像の範囲を確定する前に「次へ：ボタンの動き」を押�
   expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
 })
 
+it('引き伸ばしすぎる画像のまま「次へ」を押すと、別の画像を選ぶよう案内してそのボタンへ移動する', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test-image-stretch'), revokeObjectURL: vi.fn() }))
+  vi.mocked(loadSourceImage).mockResolvedValueOnce({ naturalWidth: 3000, naturalHeight: 200 } as HTMLImageElement)
+  await open('')
+  await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: /^メニュー名/ }), { target: { value: '予約メニュー' } }) })
+  await act(async () => { fireEvent.change(host.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(['fixture'], 'thin.png', { type: 'image/png' })] } }) })
+  await settle()
+
+  const cropPanel = screen.getByTestId('rich-menu-image-crop')
+  await act(async () => { fireEvent.click(getPageAction({ name: '次へ：ボタンの動き', exact: true })) })
+  await settle()
+  expect(writes).toHaveLength(0)
+  expect(within(cropPanel).getByText('この画像はこのまま使えません。「別の画像を選ぶ」から選び直してください。')).toBeTruthy()
+  expect(document.activeElement).toBe(within(cropPanel).getByRole('button', { name: '別の画像を選ぶ' }))
+})
+
 it('統括で画像の範囲を確定するまで下書き保存が押せず、確定後に選んだ画像ごと下書きを保存できる', async () => {
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test-hq-crop-save'), revokeObjectURL: vi.fn() }))
   const hq = makeHqHost()
@@ -607,6 +627,9 @@ it('統括で画像の範囲を確定するまで下書き保存が押せず、�
   await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
   await settle()
 
+  // 画像の範囲は自動で決まる。直したい人が範囲を開いたまま進もうとした時を確かめる。
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '範囲を調整する' })[0]!) })
+  await settle()
   const cropPanel = screen.getByTestId('rich-menu-image-crop')
   const saveBtn = getPageAction({ name: '下書きを保存', exact: true }) as HTMLButtonElement
   const cancelBtn = getPageAction({ name: 'キャンセル', exact: true }) as HTMLButtonElement

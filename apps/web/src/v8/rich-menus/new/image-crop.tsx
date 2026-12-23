@@ -121,7 +121,7 @@ export function ImageCropPanel({ crop, dims, guides, label, disabled, error }: {
         <FieldError id={`rich-menu-crop-error-${source.index}`}>{error}</FieldError>
         <div className={styles.cropButtons}>
           <Button type="button" variant="primary" fullWidth disabled={locked || Boolean(crop.stretchProblem)} data-crop-confirm="true" onClick={() => void crop.use()}>この範囲で使う</Button>
-          <Button type="button" fullWidth disabled={locked} onClick={() => crop.repick(source.index)}>{crop.stretchProblem ? '別の画像を選ぶ' : '選び直す'}</Button>
+          <Button type="button" fullWidth disabled={locked} data-crop-repick="true" onClick={() => crop.repick(source.index)}>{crop.stretchProblem ? '別の画像を選ぶ' : '選び直す'}</Button>
         </div>
       </div>
     </div>

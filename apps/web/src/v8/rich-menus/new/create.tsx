@@ -623,12 +623,15 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   /** 「次へ」。内容を保存してから次の手順へ進む。 */
   async function goNext() {
     if (imageCrop.open) {
-      const reason = '「この範囲で使う」を押して画像の使う範囲を確定してから次へ進んでください。'
+      // 引き伸ばしすぎる画像では「この範囲で使う」を押せない。次にする事を、押せる方で案内する。
+      const reason = imageCrop.stretchProblem
+        ? 'この画像はこのまま使えません。「別の画像を選ぶ」から選び直してください。'
+        : '「この範囲で使う」を押して画像の使う範囲を確定してから次へ進んでください。'
       setCropPendingError(reason)
       setError(reason)
       const cropEl = document.querySelector<HTMLElement>('[data-testid="rich-menu-image-crop"]')
       cropEl?.scrollIntoView?.({ behavior: scrollMotion(), block: 'center' })
-      cropEl?.querySelector<HTMLButtonElement>('button[data-crop-confirm]')?.focus()
+      cropEl?.querySelector<HTMLButtonElement>(imageCrop.stretchProblem ? 'button[data-crop-repick]' : 'button[data-crop-confirm]')?.focus()
       return
     }
     const idx = STEP_KEYS.indexOf(step)
