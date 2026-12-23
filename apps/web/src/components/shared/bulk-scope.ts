@@ -18,14 +18,28 @@ export const BULK_MISSING_REASON = '一覧にありません'
 /** 実行の直前に対象が変わっていたときの案内。 */
 export const BULK_CHANGED_NOTICE = '一覧が変わりました。今の内容を確かめてから、もう一度押してください。'
 
+/** 途中で止めた時の数。done＝終わった、failed＝断られた、missing＝一覧に無く送らなかった、uncertain＝送ったが結果が分からない、notSent＝まだ送っていない。 */
+export type BulkStopCounts = { done: number; failed: number; missing: number; uncertain: number; notSent: number }
+
+/* 数の項目を混ぜずに並べる。0件の項目は出さない（「終わりました」だけは 0 件でも出す）。 */
+function stopParts({ done, failed, missing, uncertain, notSent }: BulkStopCounts): string {
+  return [
+    `${done}件は終わりました。`,
+    failed > 0 ? `${failed}件はできませんでした。` : '',
+    missing > 0 ? `${missing}件は一覧にないため、していません。` : '',
+    uncertain > 0 ? `${uncertain}件は送りましたが、結果を確かめられませんでした。一覧で確かめてください。` : '',
+    notSent > 0 ? `残り${notSent}件はしていません。` : '',
+  ].join('')
+}
+
 /** 途中で止めたときに必ず伝える言葉。 */
-export function bulkStoppedMessage(done: number, remaining: number): string {
-  return `${done}件は終わりました。残り${remaining}件はしていません。一覧を読み直します。`
+export function bulkStoppedMessage(counts: BulkStopCounts): string {
+  return `${stopParts(counts)}一覧を読み直します。`
 }
 
 /** 途中で店が切り替わって止めたとき。切り替えた後の店の画面に出るので、どの店の話かを頭に付ける。前の店は読み直さない。 */
-export function bulkStoppedElsewhereMessage(place: string, done: number, remaining: number): string {
-  return `「${place}」で${done}件は終わりました。残り${remaining}件はしていません。`
+export function bulkStoppedElsewhereMessage(place: string, counts: BulkStopCounts): string {
+  return `「${place}」で${stopParts(counts)}`
 }
 
 export function sameIds(a: readonly string[], b: readonly string[]): boolean {

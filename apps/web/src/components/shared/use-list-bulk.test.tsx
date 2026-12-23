@@ -277,6 +277,8 @@ describe('独立レビューの再現と、対象・世代の守り', () => {
     view.rerender(<Fixture accountId="acc" actions={actions} />)
     await act(async () => { impact.resolve(); await impact.promise })
     expect(update).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByText('1件は終わりました。残り1件はしていません。一覧を読み直します。')).toBeTruthy())
+    expect(screen.queryByText(/2件を停止しました|すべて終わりました/)).toBeNull()
   })
 
   it('同じ条件のまま読み直して、まだ送っていない行が一覧から消えたら、その行へは送らず「一覧にありません」と出す', async () => {

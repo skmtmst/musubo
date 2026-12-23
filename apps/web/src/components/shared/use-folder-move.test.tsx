@@ -92,6 +92,7 @@ it('まとめ移動の途中で店を替えて元の店へ戻っても、残り�
   view.rerender(<Harness accountId="a" />)
   await act(async () => { finish() })
   expect(net.move).toHaveBeenCalledTimes(1)
+  expect(net.toast).toHaveBeenCalledExactlyOnceWith('1件は終わりました。残り1件はしていません。一覧を読み直します。', { tone: 'info' })
 })
 
 it('閲覧のみでは選択の操作を描かず、行からの移動も送らない', () => {

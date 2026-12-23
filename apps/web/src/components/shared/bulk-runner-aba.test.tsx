@@ -109,4 +109,119 @@ describe('まとめての実行の仕組み：A→B→A', () => {
     expect(fresh!.succeeded.map(r => r.id)).toEqual(['1'])
     await act(async () => { release(); await first })
   })
+
+  it('権限が 有→無→有 と戻っても、残りは書かず、確定の時に覚えた scope も通さない（scope に権限を含めない呼び手）', async () => {
+    let release: () => void = () => {}
+    const sent: string[] = []
+    const live = [row('1'), row('2')]
+    const hook = setup(live)
+    const since = hook.result.current.scopeKey
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => {
+      done = hook.result.current.each(['1', '2'], async r => {
+        sent.push(r.id)
+        if (r.id === '1') await new Promise<void>(resolve => { release = resolve })
+      })
+    })
+    hook.rerender({ live, scope: 'shop-A', allowed: false, loading: false })
+    hook.rerender({ live, scope: 'shop-A', allowed: true, loading: false })
+    expect(hook.result.current.busy).toBe(false)
+    await act(async () => { release(); await done })
+    expect(sent).toEqual(['1'])
+    expect((await done)?.interrupted).toBe(true)
+    const write = vi.fn(async () => {})
+    let again: BulkOutcome<Row> | null = null
+    await act(async () => { again = await hook.result.current.each(['1'], write, { since }) })
+    expect(write).not.toHaveBeenCalled()
+    expect(again!.interrupted).toBe(true)
+  })
+
+  it('同じ店・条件のままなら、確定の時に覚えた scope を渡して書ける', async () => {
+    const live = [row('1')]
+    const hook = setup(live)
+    const since = hook.result.current.scopeKey
+    hook.rerender({ live, scope: 'shop-A', allowed: true, loading: false })
+    const write = vi.fn(async () => {})
+    let out: BulkOutcome<Row> | null = null
+    await act(async () => { out = await hook.result.current.each(['1'], write, { since }) })
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(out!.interrupted).toBe(false)
+  })
+
+  it('一覧の読み込みを待つ間に店を替えて戻ったら、読み込みが終わらなくても待つのをやめて止まる', async () => {
+    let release: () => void = () => {}
+    const sent: string[] = []
+    const live = [row('1'), row('2')]
+    const hook = setup(live)
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => {
+      done = hook.result.current.each(['1', '2'], async r => {
+        sent.push(r.id)
+        if (r.id === '1') await new Promise<void>(resolve => { release = resolve })
+      })
+    })
+    hook.rerender({ live, scope: 'shop-A', allowed: true, loading: true })
+    await act(async () => { release() })
+    hook.rerender({ live: [], scope: 'shop-B', allowed: true, loading: true })
+    hook.rerender({ live, scope: 'shop-A', allowed: true, loading: true })
+    await act(async () => { await done })
+    expect(sent).toEqual(['1'])
+    expect((await done)?.interrupted).toBe(true)
+  })
+})
+
+describe('まとめての実行の仕組み：止まった時の知らせの数', () => {
+  it('送った後に店を替えて戻り、その返事が失敗だったら「結果を確かめられません」に数え、「していません」に混ぜない', async () => {
+    let fail: (cause: Error) => void = () => {}
+    const live = [row('1'), row('2'), row('3')]
+    const hook = setup(live)
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => { done = hook.result.current.each(['1', '2', '3'], async () => { await new Promise<void>((_resolve, reject) => { fail = reject }) }) })
+    goAwayAndBack(hook, live)
+    await act(async () => { fail(new Error('通信が切れた')); await done })
+    const out = await done
+    expect(out?.uncertain).toEqual(['1'])
+    expect(out?.failed).toEqual([])
+    expect(net.toast).toHaveBeenCalledExactlyOnceWith('0件は終わりました。1件は送りましたが、結果を確かめられませんでした。一覧で確かめてください。残り2件はしていません。一覧を読み直します。', { tone: 'info' })
+  })
+
+  it('先に断られた行は「できませんでした」に数え、「していません」に混ぜない', async () => {
+    let release: () => void = () => {}
+    const live = [row('1'), row('2'), row('3')]
+    const hook = setup(live)
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => {
+      done = hook.result.current.each(['1', '2', '3'], async r => {
+        if (r.id === '1') throw new Error('断られた')
+        if (r.id === '2') await new Promise<void>(resolve => { release = resolve })
+      })
+    })
+    await act(async () => { await Promise.resolve() })
+    goAwayAndBack(hook, live)
+    await act(async () => { release(); await done })
+    expect(net.toast).toHaveBeenCalledExactlyOnceWith('1件は終わりました。1件はできませんでした。残り1件はしていません。一覧を読み直します。', { tone: 'info' })
+  })
+
+  it('全部済んだ後に止まったと分かった時は、「残り0件はしていません」を出さない', async () => {
+    let release: () => void = () => {}
+    const live = [row('1')]
+    const hook = setup(live)
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => { done = hook.result.current.each(['1'], async () => { await new Promise<void>(resolve => { release = resolve }) }) })
+    goAwayAndBack(hook, live)
+    await act(async () => { release(); await done })
+    expect(net.toast).toHaveBeenCalledExactlyOnceWith('1件は終わりました。一覧を読み直します。', { tone: 'info' })
+  })
+
+  it('まとめて1回で送った返事が、店を替えて戻った後に失敗だったら、送った行を全部「結果を確かめられません」に数える', async () => {
+    let fail: (cause: Error) => void = () => {}
+    const live = [row('1'), row('2')]
+    const hook = setup(live)
+    let done: Promise<BulkOutcome<Row> | null> = Promise.resolve(null)
+    act(() => { done = hook.result.current.batch(['1', '2'], async () => { await new Promise<void>((_resolve, reject) => { fail = reject }) }) })
+    goAwayAndBack(hook, live)
+    await act(async () => { fail(new Error('通信が切れた')); await done })
+    expect((await done)?.uncertain).toEqual(['1', '2'])
+    expect(net.toast).toHaveBeenCalledExactlyOnceWith('0件は終わりました。2件は送りましたが、結果を確かめられませんでした。一覧で確かめてください。一覧を読み直します。', { tone: 'info' })
+  })
 })

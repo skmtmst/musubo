@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { notifyToast } from './toast'
 import * as accountContext from '@/contexts/account-context'
-import { BulkRunStopped, bulkStoppedElsewhereMessage, bulkStoppedMessage, sameIds } from './bulk-scope'
+import { BulkRunStopped, bulkStoppedElsewhereMessage, bulkStoppedMessage, sameIds, type BulkStopCounts } from './bulk-scope'
 
 /*
  * まとめて操作の、ただ1つの実行の仕組み。一覧のまとめて操作は、どの画面もここを通して書く。
@@ -18,6 +18,8 @@ import { BulkRunStopped, bulkStoppedElsewhereMessage, bulkStoppedMessage, sameId
  *   読み込みが入っても止まらず、読み込み後の一覧で残りを照らす。
  * - 途中で店・条件・権限が変わったら残りは書かず、終わった件数と残りを知らせる。店・条件が一度でも
  *   変われば、元の店・条件へ戻っても前の実行は続けない（scope の文字ではなく、変わるたびに進む世代で比べる）。
+ *   権限（allowed）が一度でも無くなった時も同じ。
+ * - 止めた時の知らせは、終わった・断られた・一覧に無い・送ったが結果が分からない・まだ送っていない、を分けて数える。
  *   遅れて来た返事は interrupted として返すだけで、呼び手は選択や結果の欄に触らない。
  * - 二度押しは同期の ref で止める。読み込み中・権限なしの間は始めない（blocked）。
  */
@@ -45,6 +47,8 @@ export type BulkOutcome<T> = {
   interrupted: boolean
   /** stopOnFailure で失敗の後に送らなかった ID。 */
   unsent: string[]
+  /** 送った後に店・条件・権限が変わり、その返事が失敗だった ID（サーバーで済んだかどうか分からない）。 */
+  uncertain: string[]
 }
 
 type EachOptions<T> = {
@@ -102,9 +106,13 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
 }): BulkRunner<T> {
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false; wake() } }, [])
-  /* scope が変わるたびに世代を進める。A→B→A と戻っても世代は戻らないので、前の実行とは別物になる。 */
-  const generation = useRef({ scope, count: 0 })
-  if (generation.current.scope !== scope) generation.current = { scope, count: generation.current.count + 1 }
+  /*
+   * scope か権限の有り無しが変わるたびに世代を進める。A→B→A と戻っても、権限が 有→無→有 と戻っても
+   * 世代は戻らないので、前の実行とは別物になる。
+   */
+  const basis = `${allowed ? 1 : 0}|${scope}`
+  const generation = useRef({ basis, count: 0 })
+  if (generation.current.basis !== basis) generation.current = { basis, count: generation.current.count + 1 }
   const key = `${generation.current.count}|${scope}`
   const state = useRef({ getId, live, scope: key, allowed, loading })
   state.current = { getId, live, scope: key, allowed, loading }
@@ -146,11 +154,16 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
       if (alive.current) setRunScope(null)
     }
     if (out.interrupted && !ownStopNotice) {
-      const done = out.succeeded.length
-      const remaining = ids.length - done
+      const counts: BulkStopCounts = {
+        done: out.succeeded.length,
+        failed: out.failed.length,
+        missing: out.missing.length,
+        uncertain: out.uncertain.length,
+        notSent: Math.max(0, ids.length - out.succeeded.length - out.failed.length - out.missing.length - out.uncertain.length - out.unsent.length),
+      }
       const place = run.place
       const moved = place !== null && accountRef.current !== null && accountRef.current.selectedAccountId !== place.id
-      notifyToast(moved && place.name ? bulkStoppedElsewhereMessage(place.name, done, remaining) : bulkStoppedMessage(done, remaining), { tone: 'info' })
+      notifyToast(moved && place.name ? bulkStoppedElsewhereMessage(place.name, counts) : bulkStoppedMessage(counts), { tone: 'info' })
     }
     return out
   }
@@ -171,7 +184,7 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
       const started = start()
       if (!started) return null
       const { current, run } = started
-      const out: BulkOutcome<T> = { succeeded: [], failed: [], missing: [], unsent: [], interrupted: options.since !== undefined && options.since !== run.scope }
+      const out: BulkOutcome<T> = { succeeded: [], failed: [], missing: [], unsent: [], uncertain: [], interrupted: options.since !== undefined && options.since !== run.scope }
       if (out.interrupted) { finish(run, ids, out, options.ownStopNotice); return out }
       const listed = (id: string) => effective(options.applies).find(row => idOf(row) === id)
       let done = 0
@@ -192,7 +205,9 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
             out.succeeded.push(row)
           } catch (cause) {
             if (cause instanceof BulkItemMissing || gone) out.missing.push(id)
-            else if (cause instanceof BulkRunStopped || !current()) { out.interrupted = true; break }
+            /* 書く前の確かめで止めた行は送っていない。送った後に止まって失敗した行は、結果が分からない。 */
+            else if (cause instanceof BulkRunStopped) { out.interrupted = true; break }
+            else if (!current()) { out.uncertain.push(id); out.interrupted = true; break }
             else {
               out.failed.push({ row, cause })
               if (options.stopOnFailure) { out.unsent = ids.slice(ids.indexOf(id) + 1); options.onProgress?.(++done); break }
@@ -210,7 +225,7 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
       const started = start()
       if (!started) return null
       const { current, run } = started
-      const out: BulkOutcome<T> = { succeeded: [], failed: [], missing: [], unsent: [], interrupted: options.since !== undefined && options.since !== run.scope }
+      const out: BulkOutcome<T> = { succeeded: [], failed: [], missing: [], unsent: [], uncertain: [], interrupted: options.since !== undefined && options.since !== run.scope }
       if (out.interrupted) { finish(run, ids, out, options.ownStopNotice); return out }
       try {
         if (state.current.loading) await settle(current)
@@ -226,7 +241,8 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
           await write(rows, { ensureCurrent })
           out.succeeded.push(...rows)
         } catch (cause) {
-          if (cause instanceof BulkRunStopped || !current()) out.interrupted = true
+          if (cause instanceof BulkRunStopped) out.interrupted = true
+          else if (!current()) { out.uncertain.push(...rows.map(idOf)); out.interrupted = true }
           else out.failed.push(...rows.map(row => ({ row, cause })))
         }
         if (!current()) out.interrupted = true
