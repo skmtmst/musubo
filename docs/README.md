@@ -2214,6 +2214,7 @@
 - [予約でメニューを変えた時の担当の候補の反映履歴](release-log/unreleased/673-kenta-entity-status-stale.md)
 - [選ぶ欄の読み込み状態の対応履歴（公開対象・ひな形の参照先）](release-log/unreleased/673-kenta-entity-status-send2.md)
 - [回答フォームで見る権限のない候補の言い方の反映履歴](release-log/unreleased/673-kenta-entity-status-perm.md)
+- [選んでいた候補を外さずに選び直しを求める反映履歴](release-log/unreleased/673-kenta-entity-keep-value.md)
 - [友だちの詳細の左の欄・タグとリッチメニューの窓の反映履歴](release-log/unreleased/665-kenta-friend-side.md) — 反映履歴、確認 2026-12-23。
 - [受信箱の見張りの見本を今の作りにそろえた反映履歴](release-log/unreleased/665-kenta-inbox-guard-fixture.md) — 反映履歴、確認 2026-12-23。
 - [送り手のいない店で送り手の行を出さない反映履歴](release-log/unreleased/665-kenta-sender-line.md) — 反映履歴、確認 2026-12-23。

@@ -44,7 +44,8 @@ savePublishPlanDraft,
 type PublishPlanInput,
 } from '@/v8/rich-menus/edit/publish-plan-draft'
 import { useScheduleSubmit } from '@/v8/rich-menus/edit/schedule-submit'
-import { isAreaActionConfigured,pruneStaleAreaTags,pruneStaleAreaTemplates } from '@/components/rich-menus/action-drafts'
+import { isAreaActionConfigured } from '@/components/rich-menus/action-drafts'
+import { candidateStatusOf, LOADING_KIND_STATUS, staleCandidateReasonOf, type CandidateKind, type CandidateKindStatus } from './create-candidate-status'
 import { intentLabelOf,intentOf } from '@/components/rich-menus/area-properties'
 import { areaDisplayName } from '@/components/rich-menus/canvas-editor'
 import { type Area } from '../../../components/rich-menus/area-types'
@@ -126,6 +127,7 @@ function stepFromParam(key: string | null): StepKey | null {
  * `editGroupId` を渡すと、その下書き（またはいまのメニュー）を読み込んで同じウィザードで直す
  * （/rich-menus/edit の V8）。読み込むまでは手順の中身を出さず、すべての手順へ戻れる。
  */
+
 export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { editGroupId?: string; host?: RichMenuCreateHost; initialStep?: string } = {}) {
   const router = useListNavigationRouter()
   const saveErrors = useSaveFormErrors()
@@ -211,9 +213,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [candidateScope, setCandidateScope] = useState<{
     accountId: string | null; tags: Set<string> | null; templates: Set<string> | null
   } | null>(null)
+  const [kindStatus, setKindStatus] = useState<Record<CandidateKind, CandidateKindStatus>>(LOADING_KIND_STATUS)
   const candidateLoadGeneration = useRef(0)
   const candidateAccountRef = useRef<string | null>(null)
-  const [candidatePruneNotice, setCandidatePruneNotice] = useState('')
 
   /* 状態 */
   const [saving, setSaving] = useState(false)
@@ -409,6 +411,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       setOtherMenus([])
       return
     }
+    // 前のアカウントの候補を、次の一覧が届く前や読めなかった時に残さない。
+    setTags([]); setTemplates([]); setForms([]); setTrackedLinks([])
+    setKindStatus(LOADING_KIND_STATUS)
     const [folderRes, tagRes, templateRes, formRes, linkRes, menuRes] =
       await Promise.allSettled([
         api.folders.list('rich_menu'),
@@ -424,6 +429,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       tags: tagRes.status === 'fulfilled' && tagRes.value.success ? new Set(tagRes.value.data.map(({ id }) => id)) : null,
       templates: templateRes.status === 'fulfilled' && templateRes.value.success ? new Set(templateRes.value.data.map(({ id }) => id)) : null,
     })
+    setKindStatus({ tags: candidateStatusOf(tagRes), templates: candidateStatusOf(templateRes), forms: candidateStatusOf(formRes), trackedLinks: candidateStatusOf(linkRes) })
     const failed: string[] = []
     let firstError: unknown = null
     const noteFailure = (label: string, res: unknown) => {
@@ -473,16 +479,12 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     void load()
   }, [load])
 
+  // 今のアカウントに無いと分かった選択は外さず、選び直すまで保存・公開しない。
+  const staleCandidateReason = !host && candidateScope && candidateScope.accountId === accountId ? staleCandidateReasonOf(pages, candidateScope) : ''
+  // 選び直しが要らなくなったら、その理由で出していた帯を消す（戻した後に古い帯を残さない）。
   useEffect(() => {
-    if (host || !candidateScope || candidateScope.accountId !== accountId) return
-    const drafts = Object.fromEntries(pages.map((page) => [page.id, page.areas]))
-    const tagsPruned = candidateScope.tags ? pruneStaleAreaTags(drafts, candidateScope.tags) : { next: drafts, removed: 0 }
-    const templatesPruned = candidateScope.templates ? pruneStaleAreaTemplates(tagsPruned.next, candidateScope.templates) : { next: tagsPruned.next, removed: 0 }
-    const removed = tagsPruned.removed + templatesPruned.removed
-    if (!removed) return
-    setPages(pages.map((page) => ({ ...page, areas: templatesPruned.next[page.id] })))
-    setCandidatePruneNotice(`選んでいた候補のうち${removed}件は、今のアカウントにないため外しました。選び直してください。`)
-  }, [accountId, candidateScope, host, pages])
+    if (!staleCandidateReason) setError((current) => current && /今のアカウントにありません。選び直してください。$/.test(current) ? null : current)
+  }, [staleCandidateReason])
 
   /* 統括：直すときは保存してある中身を、画面の中の下書きにする（サーバーの下書きは作らない）。 */
   const hostSeeded = useRef(false)
@@ -618,7 +620,10 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function persistDraft(): Promise<void> { return persistMenuDraft({ accountId, audience, chatBarText, defaultOpen, folderId, group, host, name, pages, targetingCondition, targetingPriority }) }
 
   /** 保存して読み直す。戻り値は成否。 */
-  function saveDraft(): Promise<boolean> { return saveMenuDraft({ createDraft, group, host, persistDraft, reloadGroup, saveErrors, saving, setCompareOpen, setConflict, setConflictLatest, setError, setNotice, setSaving, validateBasics }) }
+  function saveDraft(): Promise<boolean> {
+    if (staleCandidateReason) { setError(staleCandidateReason); return Promise.resolve(false) }
+    return saveMenuDraft({ createDraft, group, host, persistDraft, reloadGroup, saveErrors, saving, setCompareOpen, setConflict, setConflictLatest, setError, setNotice, setSaving, validateBasics })
+  }
 
   /** 「次へ」。内容を保存してから次の手順へ進む。 */
   async function goNext() {
@@ -1051,6 +1056,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     return false
   }
   function handlePublish() {
+    if (staleCandidateReason) { setError(staleCandidateReason); return }
     if(!publishTarget||!group||group.version!==publishTarget.version||group.publishingGeneration!==publishTarget.generation||draftSignature()!==publishTarget.signature||JSON.stringify(pages.map((page,index)=>({orderIndex:index,imageR2Key:page.imageR2Key,imageContentType:page.imageContentType})))!==JSON.stringify(publishTarget.images)){setError('公開内容が変わりました。閉じてもう一度確認してください。');return}
     if (validatePublishLabels()) return publishMenuNow({ audience, group, confirmedImages:publishTarget.images, loadChecks, persistDraft, publishAttempt, publishing, reloadGroup, saveErrors, saving, setDone, setError, setNotice, setPublishing })
   }
@@ -1059,6 +1065,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   /** 「公開する」/「予約する」。時刻を決めた公開は予約口へ。 */
   async function handlePublishSubmit() {
+    if (staleCandidateReason) { setError(staleCandidateReason); return }
     if (!publishSizeKnown) {
       setError('メニューのサイズを確認できないため公開できません。画面を読み直すか新しく作り直してください。')
       return
@@ -1359,7 +1366,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       <RichMenuCreateNotices
         missingDefaultPage={hqDefaultPageMissing} pages={pages} busy={busy} canOperate={hqOperateAllowed} onSelectDefaultPage={selectHqDefaultPage}
         error={error} onRetry={loadFailedKinds.length > 0 && !isForbidden(loadError) ? () => { setError(null); return load() } : undefined}
-        notice={notice} onCloseNotice={() => setNotice('')} pruneNotice={candidatePruneNotice} onClosePruneNotice={() => setCandidatePruneNotice('')}
+        notice={notice} onCloseNotice={() => setNotice('')} pruneNotice={staleCandidateReason}
       />
 
           {step === 'shape' ? renderShape() : null}
@@ -1456,7 +1463,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function renderTabImageSlot(index: number) { return renderTabSlot({ accountId, busy, clearPendingImage, crop: imageCrop, group, host, pages, setImagePickTarget, setMediaPickerOpen, size, slotImage, tabNameAt }, index) }
 
   /* ======== 手順②：ボタンの動き ======== */
-  function renderButtons() { return renderButtonsStep({ activePage, addArea, areaActionSummary, deleteArea, fields, forms, goToStep, group, host, pageImageUrl, pages, publishLabelErrors, selectedArea, selectedAreaId, setActivePageId, setSelectedAreaId, size, tags, templates, trackedLinks, updateArea }) }
+  function renderButtons() { return renderButtonsStep({ candidatesStatus: host ? undefined : kindStatus, onRetryCandidates: () => void load(), activePage, addArea, areaActionSummary, deleteArea, fields, forms, goToStep, group, host, pageImageUrl, pages, publishLabelErrors, selectedArea, selectedAreaId, setActivePageId, setSelectedAreaId, size, tags, templates, trackedLinks, updateArea }) }
 
   /*
    * ======== 統括の手順③：配る先========

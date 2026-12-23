@@ -39,7 +39,7 @@ import Card, { CardHeader } from '@/components/shared/card'
 import Dialog from '@/components/shared/dialog'
 import HelpTip from '@/components/shared/help-tip'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isForbidden } from '@/components/shared/api-error-message'
 import Select from '@/components/shared/select'
 import { EntityKindDialog, EntityKindPickerField } from '@/components/shared/entity-picker-sources'
 import { TextField } from '@/components/shared/text-field'
@@ -112,6 +112,12 @@ function sameRoute(route: EntryRoute, sent: CreateEntryRouteInput, accountId: st
     && (!sent.couponEnabled || (same(route.couponAssetId, sent.couponAssetId) && same(route.couponAudience, sent.couponAudience)))
 }
 
+type CandidateKindStatus = 'loading' | 'ready' | 'error' | 'forbidden'
+/** 候補に無い操作の対象の呼び方。読み終えて無い時だけ「今は選べません」と言う。 */
+function missingTitle(status: CandidateKindStatus): string {
+  return status === 'loading' ? '読み込み中…' : status === 'error' ? '読み込めませんでした' : status === 'forbidden' ? '見る権限がありません' : '今は選べません'
+}
+
 export default function InflowCreateV8() {
   return (
     <Suspense fallback={<ListState kind="loading" />}>
@@ -145,6 +151,7 @@ function InflowCreate() {
   const [genres, setGenres] = useState<EntryRouteGenre[]>([])
   const [candidatesError,setCandidatesError]=useState(false)
   const [candidatesLoading,setCandidatesLoading]=useState(true)
+  const [kindStatus, setKindStatus] = useState<Record<'tag' | 'template' | 'scenario', CandidateKindStatus>>({ tag: 'loading', template: 'loading', scenario: 'loading' })
   const [candidatesRetry,setCandidatesRetry]=useState(0)
   /* 名前から作れない間に使う自動の文字。名前を打つたびには変えない。 */
   const [autoRef, setAutoRef] = useState(randomRef)
@@ -165,7 +172,6 @@ function InflowCreate() {
   const [scenarios, setScenarios] = useState<Scenario[]>([])
   const [pools, setPools] = useState<TrafficPool[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
-  const [pruneNotice, setPruneNotice] = useState<string | null>(null)
   /* 発行が 409（見分けるための文字が使用中）で返り、同じ文字の発行済みリンクが見つかったときだけ立つ。 */
   const [conflict, setConflict] = useState<EntryRoute | null>(null)
   const [showCompare, setShowCompare] = useState(false)
@@ -180,6 +186,9 @@ function InflowCreate() {
     let cancelled = false
     setCandidatesError(false)
     setCandidatesLoading(true)
+    // 前のアカウントの候補を、次の一覧が届く前や読めなかった時に残さない。
+    setTags([]); setScenarios([]); setTemplates([])
+    setKindStatus({ tag: 'loading', template: 'loading', scenario: 'loading' })
     /* プールは補助データ。機能がオフでも発行画面は止めない。有効と分からない限り口を呼ばない。 */
     const poolsRequest: Promise<ApiResponse<TrafficPool[]>> = isPoolsFeatureAvailable().then((ok) =>
       ok ? api.pools.list({ suppressFeatureDisabledEvent: true }) : { success: false as const, error: 'feature_disabled' },
@@ -196,31 +205,29 @@ function InflowCreate() {
     ]).then(([t, s, p, tp, tg, g]) => {
       if (cancelled) return
       setCandidatesLoading(false)
+      const statusOf = (result: PromiseSettledResult<{ success: boolean }>): CandidateKindStatus =>
+        result.status === 'fulfilled' && result.value.success ? 'ready' : result.status === 'rejected' && isForbidden(result.reason) ? 'forbidden' : 'error'
+      setKindStatus({ tag: statusOf(t), template: statusOf(tp), scenario: statusOf(s) })
+      // 「使える」と知らせた種類は、ほかの口が失敗しても候補を入れる（使えるのに空で「今は選べません」と出さない）。
+      if (t.status === 'fulfilled' && t.value.success) setTags(t.value.data)
+      if (s.status === 'fulfilled' && s.value.success) setScenarios(s.value.data)
+      if (tp.status === 'fulfilled' && tp.value.success) setTemplates(tp.value.data as unknown as Template[])
       const required=[t,s,tp,tg,g]
       if(required.some(result=>result.status==='rejected'||!result.value.success)||p.status==='rejected'||(!p.value.success&&p.value.error!=='feature_disabled')){setCandidatesError(true);return}
-      if (t.status === 'fulfilled' && t.value.success) setTags(t.value.data)
       if (tg.status === 'fulfilled' && tg.value.success) setTagGroups(tg.value.data)
-      if (s.status === 'fulfilled' && s.value.success) setScenarios(s.value.data)
       if (p.status === 'fulfilled' && p.value.success) setPools(p.value.data)
-      if (tp.status === 'fulfilled' && tp.value.success) setTemplates(tp.value.data as unknown as Template[])
       if (g.status === 'fulfilled' && g.value.success) setGenres(g.value.data)
     })
     return () => { cancelled = true }
     // 候補はアカウントごとに違う。切替後に古い候補のまま保存しないよう取り直す（入力は残す）。
   }, [selectedAccountId,candidatesRetry])
 
-  /* 新しい候補にない選択は解除し、解除したときだけ帯で知らせる。 */
-  useEffect(() => {
-    const tagIds = new Set(tags.map((tag) => tag.id))
-    const scenarioIds = new Set(scenarios.map((scenario) => scenario.id))
-    const templateIds = new Set(templates.map((template) => template.id))
-    let removed = 0
-    if (tagId && !tagIds.has(tagId)) { setTagId(''); removed += 1 }
-    if (scenarioId && !scenarioIds.has(scenarioId)) { setScenarioId(''); removed += 1 }
-    if (introTemplateId && !templateIds.has(introTemplateId)) { setIntroTemplateId(''); removed += 1 }
-    if (removed > 0) setPruneNotice(`選んでいた候補のうち${removed} 件は、今のアカウントにないため外しました。選び直してください。`)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tags, scenarios, templates])
+  /* 候補を最後まで読めて、今のアカウントに無いと分かった選択だけを数える。値は外さず、選び直すまで発行しない。 */
+  const candidatesKnown = !candidatesLoading && !candidatesError
+  const staleCount = candidatesKnown
+    ? [tagId && !tags.some((tag) => tag.id === tagId), scenarioId && !scenarios.some((scenario) => scenario.id === scenarioId), introTemplateId && !templates.some((template) => template.id === introTemplateId)].filter(Boolean).length
+    : 0
+  const staleReason = staleCount ? `選んでいた候補のうち${staleCount}件は、今のアカウントにありません。選び直してください。` : null
 
   const validRef = REF_PATTERN.test(refCode)
   const workerBase = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/, '')
@@ -296,7 +303,7 @@ function InflowCreate() {
 
   /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
   const publishOnce = async (refOverride?: string, autoRetry = 0): Promise<void> => {
-    if(candidatesError || candidatesLoading)return
+    if(candidatesError || candidatesLoading || staleReason)return
     if (refOverride === undefined && !validateFields()) return
     const ref = (refOverride ?? refCode).trim()
     if (!selectedAccountId) {
@@ -520,7 +527,7 @@ function InflowCreate() {
           {conflict ? (
             <Button variant="primary" onClick={() => setShowCompare(true)} disabled={saving}><ArrowLeftRight size={16} aria-hidden="true" />比べてから保存</Button>
           ) : (
-            <Button variant="primary" onClick={() => doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]), onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
+            <Button variant="primary" onClick={() => doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]) ?? staleReason, onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
               <Link2 size={16} aria-hidden="true" />発行して URL を受け取る
             </Button>
           )}
@@ -528,7 +535,7 @@ function InflowCreate() {
       )} dirty={false}
     >
       {candidatesError?<ListState kind="error" title="候補を読み込めませんでした" onRetry={()=>setCandidatesRetry(value=>value+1)}/>:null}
-      {pruneNotice ? <Notice tone="warn" message={pruneNotice} onClose={() => setPruneNotice(null)} /> : null}
+      {staleReason ? <Notice tone="warn" message={staleReason} /> : null}
       {saveError ? <Notice tone="danger" message={saveError} onClose={() => setSaveError(null)} /> : null}
 
       <Card variant="form" gap="normal" aria-labelledby="ir-new-where">
@@ -620,7 +627,7 @@ function InflowCreate() {
               id: string }>
               value={[
           ...(tagId ? [{ kind: 'tag', id: tagId }] : []), ...(introTemplateId ? [{ kind: 'template', id: introTemplateId }] : []), ...(scenarioId ? [{ kind: 'scenario', id: scenarioId }] : []),
-        ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? 'タグを付ける' : action.kind === 'template' ? 'メッセージを送る' : 'シナリオ配信を始める'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? '未設定'}
+        ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? 'タグを付ける' : action.kind === 'template' ? 'メッセージを送る' : 'シナリオ配信を始める'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? (action.id ? missingTitle(kindStatus[action.kind as 'tag' | 'template' | 'scenario']) : '未設定')}
               onChange={next => { setTagId(next.find(action => action.kind === 'tag')?.id ?? ''); setIntroTemplateId(next.find(action => action.kind === 'template')?.id ?? ''); setScenarioId(next.find(action => action.kind === 'scenario')?.id ?? '') }}
           choices={([
                 { id: 'tag' as const, label: 'タグを付ける', items: tags, selected: tagId },
@@ -629,7 +636,7 @@ function InflowCreate() {
           ]).filter(kind => !kind.selected).map(kind => ({ id: kind.id, label: kind.label, make: () =>({ kind: kind.id, id: '' }),
           picker:{ title: `${kind.label}対象を選ぶ`, kind: kind.id, accountId: selectedAccountId, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
           reorderable={false}
-          renderEditor={(action, update) => <EntityKindPickerField kind={action.kind as 'tag' | 'template' | 'scenario'} label="操作の対象" accountId={selectedAccountId} value={action.id} options={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} onChange={id => update({ ...action, id })}
+          renderEditor={(action, update) => <EntityKindPickerField kind={action.kind as 'tag' | 'template' | 'scenario'} label="操作の対象" accountId={selectedAccountId} value={action.id} options={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} candidatesStatus={kindStatus[action.kind as 'tag' | 'template' | 'scenario']} onRetryCandidates={() => setCandidatesRetry(value => value + 1)} onChange={id => update({ ...action, id })}
             />}
             /></SaveErrorField>
       </Card>

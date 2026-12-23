@@ -124,7 +124,7 @@ export function EntityKindField(props: KindFieldBase & ({ multiple?: false; valu
     const { label, options, disabled, disabledReason, readOnly, invalid, id, buttonRef, describedBy: suppliedDescription } = props
     const describedBy = [suppliedDescription, props['aria-describedby']].filter(Boolean).join(' ') || undefined
     const accountId = props.accountId === undefined ? account?.selectedAccountId ?? null : props.accountId
-    return <TagPickerField usage={props.tagUsage} id={id} buttonRef={buttonRef} describedBy={describedBy} multiple={Boolean(props.multiple)} label={label} options={options.map(row => ({ ...row, name: row.name ?? row.label ?? '' }))} accountId={accountId} value={props.multiple ? props.value : props.value ? [props.value] : []} onChange={ids => props.multiple ? props.onChange(ids) : props.onChange(ids[0] ?? '')} disabled={disabled} disabledReason={disabledReason} readOnly={readOnly} invalid={invalid} lockedReason={props.lockedReason} canChangeNow={props.canChangeNow} createDisabled={props.createDisabled} createLockedReason={props.createLockedReason} canCreateNow={props.canCreateNow} />
+    return <TagPickerField usage={props.tagUsage} id={id} buttonRef={buttonRef} describedBy={describedBy} multiple={Boolean(props.multiple)} label={label} options={options.map(row => ({ ...row, name: row.name ?? row.label ?? '' }))} accountId={accountId} value={props.multiple ? props.value : props.value ? [props.value] : []} onChange={ids => props.multiple ? props.onChange(ids) : props.onChange(ids[0] ?? '')} disabled={disabled} disabledReason={disabledReason} readOnly={readOnly} invalid={invalid} lockedReason={props.lockedReason} canChangeNow={props.canChangeNow} createDisabled={props.createDisabled} createLockedReason={props.createLockedReason} canCreateNow={props.canCreateNow} candidatesStatus={props.candidatesStatus} />
   }
   return <EntityKindPickerField {...props} />
 }
@@ -229,7 +229,7 @@ export function EntityKindPickerDialog({ kind, title, options, multiple = false,
   useEffect(() => { if (hasFolderInfo) load() }, [hasFolderInfo, load])
   const dialogTitle = title ?? `${def.noun}を選ぶ`
   if (multiple) {
-    return <EntityMultiPickerDialog title={dialogTitle} items={items} folders={hasFolderInfo ? folders : undefined} foldersFailed={hasFolderInfo && failed}
+    return <EntityMultiPickerDialog missingNoun={def.noun} title={dialogTitle} items={items} folders={hasFolderInfo ? folders : undefined} foldersFailed={hasFolderInfo && failed}
       initialIds={initialIds} unit={def.unit} allowEmpty={allowEmpty}
       confirmDisabled={confirmDisabled} confirmLockedReason={confirmLockedReason} canChangeNow={canChangeNow}
       createHref={def.createHref} createLabel={def.createLabel} onConfirm={onConfirm} onCancel={onCancel} />

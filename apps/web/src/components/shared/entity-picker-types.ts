@@ -144,6 +144,8 @@ export type MultiBodyProps = {
 }
 
 export type MultiProps = {
+  /** 候補に無い選択の呼び方（「見つからないタグを外す」の「タグ」）。渡した時だけ、窓の中に外す行を出す。 */
+  missingNoun?: string
   title: string
   headerIcon?: ReactNode
   description?: string

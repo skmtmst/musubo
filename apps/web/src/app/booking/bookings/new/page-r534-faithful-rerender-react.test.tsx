@@ -9,7 +9,7 @@
 import React, { act, Profiler, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 const push = vi.hoisted(() => vi.fn())
 const replace = vi.hoisted(() => vi.fn())
@@ -230,7 +230,12 @@ describe('J7 R534 literal same-view rerender (原条件照合・別結果)', () 
     expect(screen.getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '予約メニュー' }))
     expect(screen.queryByRole('option', { name: '監査メニュー' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '予約メニュー' }))
+    // 選ぶ窓でも失敗が分かり、確定は押せない。
+    const pickerDialog = await screen.findByRole('dialog')
+    expect(within(pickerDialog).getByText('予約メニューを読み込めませんでした')).toBeTruthy()
+    expect((within(pickerDialog).getByRole('button', { name: '選択する' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(pickerDialog).getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(transport.listMenus).toHaveBeenCalledTimes(1)
 
     // 復旧はtransport mode変更だけ。

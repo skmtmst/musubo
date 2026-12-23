@@ -77,7 +77,7 @@ describe('コラム作成の読了後に付けるタグの保護', () => {
     await waitFor(() => expect(pickerButton().disabled).toBe(false))
   })
 
-  it('読了後に付けるタグを選んでアカウントを切り替えると、切替先にないタグは外されて保存時に残らない', async () => {
+  it('読了後に付けるタグを選んでアカウントを切り替えると、切替先にないタグを外さずに残し、選び直すまで保存しない', async () => {
     let resolveAccountB!: (value: unknown) => void
     const accountBPromise = new Promise((resolve) => { resolveAccountB = resolve })
     tagsList.mockImplementation((params?: { accountId?: string }) => {
@@ -114,14 +114,78 @@ describe('コラム作成の読了後に付けるタグの保護', () => {
       resolveAccountB({ success: true, data: [{ id: 'tag-b', name: '読了タグB', lineAccountId: 'account-b' }] })
     })
 
-    expect(await screen.findByText('選んでいたタグは、今のアカウントにないため外しました。選び直してください。')).toBeTruthy()
+    // 外さずに残し、選び直しが要ることを出す。選び直すまで保存できない。
+    expect(await screen.findByText('タグは今は選べません')).toBeTruthy()
+    expect(screen.queryByText(/外しました/)).toBeNull()
+    expect(saveButton().disabled).toBe(true)
+    fireEvent.click(saveButton())
+    expect(createColumn).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /^読了後に付けるタグ：/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: '読了タグB' }))
+    fireEvent.click(screen.getByRole('button', { name: /^選択する/ }))
     await waitFor(() => expect(saveButton().disabled).toBe(false))
 
     fireEvent.click(saveButton())
     await waitFor(() => expect(createColumn).toHaveBeenCalledTimes(1))
     expect(createColumn).toHaveBeenCalledWith('account-b', expect.objectContaining({
       title: '秋のコラム',
-      completionTagId: null,
+      completionTagId: 'tag-b',
     }))
+  })
+
+  it('配信対象のタグが切替先に無い時は人数を数えに行かず、窓で外すと友だち全員として保存できる', async () => {
+    tagsList.mockImplementation(async (params?: { accountId?: string }) => params?.accountId === 'account-b'
+      ? { success: true, data: [{ id: 'tag-b', name: '配信タグB', lineAccountId: 'account-b' }] }
+      : { success: true, data: [{ id: 'tag-a', name: '配信タグA', lineAccountId: 'account-a' }] })
+    const { rerender } = render(<ColumnNew />)
+    const targetPicker = () => screen.getByRole('button', { name: /^配信対象：/ }) as HTMLButtonElement
+    await waitFor(() => expect(targetPicker().disabled).toBe(false))
+    fireEvent.change(screen.getByLabelText('題名'), { target: { value: '冬のコラム' } })
+    fireEvent.change(screen.getByLabelText('記事の URL'), { target: { value: 'https://example.test/winter' } })
+    fireEvent.click(targetPicker())
+    fireEvent.click(await screen.findByRole('checkbox', { name: '配信タグA' }))
+    fireEvent.click(screen.getByRole('button', { name: /^選択する/ }))
+    await waitFor(() => expect(columnAudience).toHaveBeenCalledWith('account-a', 'tag', 'tag-a'))
+
+    account.id = 'account-b'
+    rerender(<ColumnNew />)
+    expect(await screen.findByText('タグは今は選べません')).toBeTruthy()
+    await act(async () => { await Promise.resolve() })
+    expect(columnAudience).not.toHaveBeenCalledWith('account-b', 'tag', 'tag-a')
+    expect(screen.queryByText(/届く人数を読み込めませんでした/)).toBeNull()
+
+    fireEvent.click(targetPicker())
+    fireEvent.click(await screen.findByRole('checkbox', { name: '見つからないタグを外す' }))
+    fireEvent.click(screen.getByRole('button', { name: /^選択する/ }))
+    const saveButton = () => screen.getByRole('button', { name: '下書きを保存' }) as HTMLButtonElement
+    await waitFor(() => expect(saveButton().disabled).toBe(false))
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(createColumn).toHaveBeenCalledTimes(1))
+    expect(createColumn).toHaveBeenCalledWith('account-b', expect.objectContaining({ targetMode: 'all', targetTagId: null }))
+  })
+
+  it('切り替えて元のアカウントへ戻すと、残しておいたタグがそのまま使え、保存できる', async () => {
+    tagsList.mockImplementation(async (params?: { accountId?: string }) => params?.accountId === 'account-b'
+      ? { success: true, data: [{ id: 'tag-b', name: '読了タグB', lineAccountId: 'account-b' }] }
+      : { success: true, data: [{ id: 'tag-a', name: '読了タグA', lineAccountId: 'account-a' }] })
+    const { rerender } = render(<ColumnNew />)
+    const completionPicker = () => screen.getByRole('button', { name: /^読了後に付けるタグ：/ }) as HTMLButtonElement
+    await waitFor(() => expect(completionPicker().disabled).toBe(false))
+    fireEvent.change(screen.getByLabelText('題名'), { target: { value: '冬のコラム' } })
+    fireEvent.change(screen.getByLabelText('記事の URL'), { target: { value: 'https://example.test/winter' } })
+    fireEvent.click(completionPicker())
+    fireEvent.click(await screen.findByRole('checkbox', { name: '読了タグA' }))
+    fireEvent.click(screen.getByRole('button', { name: /^選択する/ }))
+    account.id = 'account-b'
+    rerender(<ColumnNew />)
+    expect(await screen.findByText('タグは今は選べません')).toBeTruthy()
+    account.id = 'account-a'
+    rerender(<ColumnNew />)
+    expect(await screen.findByText('読了タグA')).toBeTruthy()
+    const saveButton = () => screen.getByRole('button', { name: '下書きを保存' }) as HTMLButtonElement
+    await waitFor(() => expect(saveButton().disabled).toBe(false))
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(createColumn).toHaveBeenCalledWith('account-a', expect.objectContaining({ completionTagId: 'tag-a' })))
   })
 })
