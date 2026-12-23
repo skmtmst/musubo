@@ -137,10 +137,11 @@ export function ImageUpload({ purpose, disabled, expectedSize, onUploaded, onBus
 export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt }: { value: MessageTemplateDefinition; disabled: boolean; onChange: (next: MessageTemplateDefinition) => void; onBusyChange?: (busy: boolean) => void; onReceipt?: (media: MessageTemplateDefinition['media'][number]) => void }) {
   const card: HqMessageCard = value.card ?? { format: 'text', title: '', body: value.template.messageContent, buttons: [] }
   const [references, setReferences] = useState<HqMessageReference[]>([]), [referenceError, setReferenceError] = useState('')
-  const load = () => hqTemplatesApi.messageReferences().then(rows => { setReferences(rows); setReferenceError('') }).catch(() => setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。'))
+  const [referencesStatus, setReferencesStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const load = () => { setReferencesStatus('loading'); return hqTemplatesApi.messageReferences().then(rows => { setReferences(rows); setReferenceError(''); setReferencesStatus('ready') }).catch(() => { setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。'); setReferencesStatus('error') }) }
   useEffect(() => {
     let alive = true
-    void hqTemplatesApi.messageReferences().then(rows => { if (alive) setReferences(rows) }).catch(() => { if (alive) setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。') })
+    void hqTemplatesApi.messageReferences().then(rows => { if (alive) { setReferences(rows); setReferencesStatus('ready') } }).catch(() => { if (alive) { setReferenceError('ボタンの参照先を読み込めませんでした。入力を残したまま再読み込みできます。'); setReferencesStatus('error') } })
     return () => { alive = false }
   }, [])
   const update = (next: HqMessageCard) => onChange(withMessageCard(value, next))
@@ -161,7 +162,7 @@ export function CardEditor({ value, disabled, onChange, onBusyChange, onReceipt 
           value={messageCardTapValue(button)}
           onChange={patch=>{if(patch.kind) updateButton(button.id,{action:messageCardActionOf(patch.kind),value:''})}}
           renderBody={()=>(button.action === 'form' || button.action === 'scenario'
-          ? <div className={styles.field}><span className="text-label">参照先</span><EntitySelect aria-label={`ボタン${index + 1}の参照先`} disabled={disabled || !!referenceError} value={button.value} onChange={value => updateButton(button.id, { value })} options={[{ value: '', label: '選択してください' }, ...(button.value && !references.some(row => row.kind === button.action && row.id === button.value) ? [{ value: button.value, label: '保存済みの参照先（候補を確認してください）', disabled: true }] : []), ...references.filter(row => row.kind === button.action).map(row => ({ value: row.id, label: `${row.name}（${row.accountName}）` }))]} /></div>
+          ? <div className={styles.field}><span className="text-label">参照先</span><EntitySelect aria-label={`ボタン${index + 1}の参照先`} noun="参照先" candidatesStatus={referencesStatus} disabled={disabled || !!referenceError} value={button.value} onChange={value => updateButton(button.id, { value })} options={[{ value: '', label: '選択してください' }, ...references.filter(row => row.kind === button.action).map(row => ({ value: row.id, label: `${row.name}（${row.accountName}）` }))]} /></div>
           : <label className={styles.field}>{button.action === 'url' ? 'URL' : 'メッセージ'}<SharedTextField bordered padding="lg" aria-label={`ボタン${index + 1}の内容`} maxLength={button.action === 'message' ? 300 : 2000} disabled={disabled} value={button.value} onChange={event => updateButton(button.id, { value: event.target.value })} /></label>)} />
         <button type="button" disabled={disabled} onClick={() => update({ ...card, buttons: card.buttons.filter(row => row.id !== button.id) })}>ボタン{index + 1}を外す</button>
       </div>)}
