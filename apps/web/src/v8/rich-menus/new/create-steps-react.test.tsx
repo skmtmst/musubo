@@ -580,7 +580,7 @@ it('画像の範囲を確定する前に「次へ：ボタンの動き」を押�
   await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
   await settle()
 
-  // 画像の範囲は自動で決まる。直したい人が範囲を開いたまま進もうとした時を確かめる。
+  // 画像の範囲は自動で決まる。変えたい人が範囲を開いたまま進もうとした時を確かめる。
   await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '範囲を調整する' })[0]!) })
   await settle()
   const cropPanel = screen.getByTestId('rich-menu-image-crop')
@@ -627,7 +627,7 @@ it('統括で画像の範囲を確定するまで下書き保存が押せず、�
   await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
   await settle()
 
-  // 画像の範囲は自動で決まる。直したい人が範囲を開いたまま進もうとした時を確かめる。
+  // 画像の範囲は自動で決まる。変えたい人が範囲を開いたまま進もうとした時を確かめる。
   await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '範囲を調整する' })[0]!) })
   await settle()
   const cropPanel = screen.getByTestId('rich-menu-image-crop')
