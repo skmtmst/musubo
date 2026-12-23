@@ -4,6 +4,7 @@ import {gapFixture,seedGapBooking,gapApp,gapCall} from '../../../test-utils/gap1
 import {bookingStripeTest} from '../../../routes/booking-stripe-test.js';
 import {bookingStripeWebhook} from '../../../routes/booking-stripe-webhook.js';
 let f:ReturnType<typeof gapFixture>;
+let eventCreatedAt:number;
 const root='/api/booking/admin/stripe-test';
 const env={DEPLOY_ENV:'staging',BOOKING_STRIPE_TEST_ENABLED:'true',BOOKING_STRIPE_TEST_SECRET_KEY:'sk_test_fixture',BOOKING_STRIPE_TEST_RETURN_ORIGIN:'https://preview.example.test',BOOKING_STRIPE_TEST_CONNECT_WEBHOOK_SECRET:'whsec_fixture'};
 const app=()=>gapApp(f,[bookingStripeTest,bookingStripeWebhook],undefined,false,env);
@@ -11,10 +12,12 @@ const call=(path:string,body={},key='checkout')=>gapCall(app(),root+path+'?accou
 function op(kind:string){return f.raw.prepare('SELECT * FROM booking_stripe_test_operations WHERE kind=?').get(kind) as {id:string;status:string;provider_object_id:string};}
 function session(kind='checkout'){return {id:'cs_test_fixture',object:'checkout.session',livemode:false,mode:kind==='checkout'?'payment':'setup',status:'open',customer:'cus_fixture',amount_total:8400,currency:'jpy',metadata:{operation_id:op(kind).id},url:'https://checkout.stripe.com/c/pay/cs_test_fixture'};}
 async function webhook(type:string,object:Record<string,unknown>,eventId='evt_fixture'){
- const t=Math.floor(Date.now()/1000),raw=JSON.stringify({id:eventId,account:'acct_fixture',api_version:'2024-06-20',created:t,type,livemode:false,data:{object:{livemode:false,...object}}});
+ const t=Math.floor(Date.now()/1000),raw=JSON.stringify({id:eventId,account:'acct_fixture',api_version:'2024-06-20',created:eventCreatedAt,type,livemode:false,data:{object:{livemode:false,...object}}});
  return app().request('/api/booking/stripe-test/webhook',{method:'POST',body:raw,headers:{'stripe-signature':`t=${t},v1=${createHmac('sha256','whsec_fixture').update(t+'.'+raw).digest('hex')}`}});
 }
 beforeEach(()=>{
+ // 通知本文の作成時刻は固定し、署名の時刻だけを送信ごとに作る。
+ eventCreatedAt=Math.floor(Date.now()/1000);
  f=gapFixture();seedGapBooking(f,'bk','requested');
  f.raw.exec(`UPDATE bookings SET policy_snapshot_json='{"enabled":true,"version":1}' WHERE id='bk';
  INSERT INTO booking_payment_connections(line_account_id,provider,provider_account_id,test_mode,connected_at) VALUES('a','stripe','acct_fixture',1,'2026-12-21');
@@ -35,6 +38,7 @@ it('Checkoutは凍結価格から同じURLを返し、署名済みの支払い�
  const completed={...session(),status:'complete',payment_status:'paid',payment_intent:'pi_fixture'};
  expect((await webhook('checkout.session.completed',completed)).status).toBe(200);
  expect((await webhook('checkout.session.completed',completed)).status).toBe(200);
+ expect((await webhook('checkout.session.completed',{...completed,amount_total:8401})).status).toBe(409);
  expect(f.raw.prepare("SELECT status,provider_payment_id FROM booking_payments WHERE id='p'").get()).toEqual({status:'paid',provider_payment_id:'pi_fixture'});
  await webhook('checkout.session.expired',{...session(),status:'expired'},'evt_late');
  expect(f.raw.prepare("SELECT status FROM booking_payments WHERE id='p'").get()).toEqual({status:'paid'});

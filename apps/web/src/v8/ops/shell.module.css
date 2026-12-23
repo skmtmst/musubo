@@ -120,6 +120,8 @@
   gap: var(--tpl-op-head-after);
   padding-inline: var(--space-24);
 }
+/* 頭の最後が数の帯なら、次のタブとの間を頭の段の間と同じ12あける。 */
+.head:has(> [data-kpi-strip]:last-child) { padding-bottom: var(--space-12); }
 
 .headRow {
   display: flex;

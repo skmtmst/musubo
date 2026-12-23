@@ -27,8 +27,9 @@ import { notifyToast } from '@/components/shared/toast'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
 import { useStaffRole } from '@/lib/staff-role'
+import { canEditFeature } from '@/lib/staff-capability'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
-import { type CloseGroup, canWriteRole, groupCloseTasks, openItems, reasonText, slotTitle } from '@/v8/restaurant/dashboard/public/summarize/index'
+import { type CloseGroup, groupCloseTasks, openItems, reasonText, slotTitle } from '@/v8/restaurant/dashboard/public/summarize/index'
 import { type StoreMedium, loadStoreMedia, selectAccountStore } from '@/v8/restaurant/dashboard/public/use-store-today/index'
 import styles from './close-tasks.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -82,7 +83,7 @@ export default function CloseTasksPage() {
   usePageCrumbs([{ label: 'ダッシュボード', href: '/' }])
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
-  const canWrite = canWriteRole(role)
+  const canWrite = canEditFeature('/restaurant-test/inventory', role) || canEditFeature('/restaurant-test/reservations', role)
   const writeLock = usePermissionLockReason(canWrite)
   const [tasks, setTasks] = useState<RestaurantChannelCloseTask[] | null>(null)
   const [media, setMedia] = useState<StoreMedium[]>([])

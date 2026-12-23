@@ -7489,6 +7489,62 @@ CREATE TABLE restaurant_course_payment_settings (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE restaurant_payment_policies (
+ store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+ course_id TEXT NOT NULL DEFAULT '',
+ policy_json TEXT NOT NULL CHECK(json_valid(policy_json)),
+ version INTEGER NOT NULL CHECK(version>0),
+ updated_by TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ PRIMARY KEY(store_id,course_id)
+);
+
+CREATE TABLE restaurant_reservation_payments (
+ id TEXT PRIMARY KEY,
+ line_account_id TEXT NOT NULL,
+ tenant_id TEXT NOT NULL,
+ store_id TEXT NOT NULL,
+ reservation_id TEXT REFERENCES rt_reservations(id) ON DELETE SET NULL,
+ reservation_id_history TEXT NOT NULL,
+ friend_id TEXT NOT NULL,
+ connected_account TEXT NOT NULL,
+ connection_identity TEXT NOT NULL,
+ amount_total INTEGER NOT NULL CHECK(typeof(amount_total)='integer' AND amount_total BETWEEN 50 AND 99999999),
+ deposit_amount INTEGER NOT NULL CHECK(typeof(deposit_amount)='integer' AND deposit_amount BETWEEN 50 AND 99999999),
+ balance_due INTEGER NOT NULL CHECK(typeof(balance_due)='integer' AND balance_due>=0),
+ refunded_amount INTEGER NOT NULL DEFAULT 0 CHECK(typeof(refunded_amount)='integer'),
+ onsite_paid INTEGER NOT NULL DEFAULT 0 CHECK(typeof(onsite_paid)='integer' AND onsite_paid>=0),
+ currency TEXT NOT NULL DEFAULT 'jpy' CHECK(currency='jpy'),
+ policy_snapshot_json TEXT NOT NULL CHECK(json_valid(policy_snapshot_json)),
+ course_snapshot_json TEXT NOT NULL CHECK(json_valid(course_snapshot_json)),
+ reservation_snapshot_json TEXT NOT NULL CHECK(json_valid(reservation_snapshot_json)),
+ policy_version INTEGER NOT NULL,
+ reservation_revision INTEGER NOT NULL,
+ hold_until TEXT NOT NULL CHECK(julianday(hold_until) IS NOT NULL),
+ status TEXT NOT NULL DEFAULT 'unpaid' CHECK(status IN('unpaid','pending','paid','expired','cancelled','refund_required','refunded','retained')),
+ cancel_kind TEXT CHECK(cancel_kind IN('customer','store','no_show','hold_expired','seat_unavailable')),
+ checkout_id TEXT,
+ payment_intent_id TEXT,
+ provider_refund_id TEXT,
+ cancel_request_key TEXT,
+ cancel_request_json TEXT CHECK(cancel_request_json IS NULL OR json_valid(cancel_request_json)),
+ onsite_request_key TEXT,
+ onsite_request_json TEXT CHECK(onsite_request_json IS NULL OR json_valid(onsite_request_json)),
+ request_key TEXT NOT NULL,
+ request_json TEXT NOT NULL CHECK(json_valid(request_json)),
+ version INTEGER NOT NULL DEFAULT 1 CHECK(version>0),
+ test_mode INTEGER NOT NULL DEFAULT 1 CHECK(test_mode=1),
+ customer_redacted_at TEXT,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ CHECK(refunded_amount IN(0,deposit_amount)),
+ CHECK(deposit_amount<=amount_total AND balance_due=amount_total-deposit_amount AND onsite_paid<=balance_due),
+ UNIQUE(store_id,reservation_id_history),
+ UNIQUE(store_id,request_key),
+ UNIQUE(connected_account,payment_intent_id),
+ UNIQUE(connected_account,provider_refund_id)
+);
+
 CREATE TABLE rfm_segment_names(account_id TEXT NOT NULL REFERENCES line_accounts(id),r_bucket INTEGER NOT NULL CHECK(r_bucket BETWEEN 1 AND 5),f_bucket INTEGER NOT NULL CHECK(f_bucket BETWEEN 1 AND 5),name TEXT NOT NULL,PRIMARY KEY(account_id,r_bucket,f_bucket));
 
 CREATE TABLE rich_menu_area_taps (
@@ -10280,6 +10336,10 @@ CREATE INDEX account_email_timeline ON account_email_messages(thread_id,created_
 
 CREATE INDEX ai_answer_logs_account ON ai_answer_logs(account_id,created_at,id);
 
+CREATE INDEX booking_entitlement_deletions ON operation_audit(friend_id)
+WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+  AND id='customer-delete:friend_data:'||friend_id;
+
 CREATE INDEX booking_entitlement_notices_due ON booking_entitlement_notices(status,scheduled_at);
 
 CREATE UNIQUE INDEX booking_monthly_attempt_unresolved ON booking_monthly_attempts(cycle_id)
@@ -12139,6 +12199,10 @@ CREATE INDEX idx_restaurant_booking_ack_operation ON restaurant_booking_acknowle
 
 CREATE INDEX idx_restaurant_booking_ack_operations_account ON restaurant_booking_ack_operations(line_account_id);
 
+CREATE INDEX idx_restaurant_payment_holds ON restaurant_reservation_payments(store_id,status,hold_until);
+
+CREATE INDEX idx_restaurant_payment_person ON restaurant_reservation_payments(line_account_id,friend_id);
+
 CREATE INDEX idx_rich_menu_area_taps_area  ON rich_menu_area_taps(area_id, tapped_at);
 
 CREATE INDEX idx_rich_menu_area_taps_group ON rich_menu_area_taps(group_id, tapped_at);
@@ -12736,6 +12800,8 @@ CREATE INDEX inbox_response_samples_unsettled ON inbox_response_samples(account_
 
 CREATE INDEX makeup_friend_status ON booking_makeup_credits(line_account_id,friend_id,status,expires_at);
 
+CREATE INDEX makeup_used_booking ON booking_makeup_credits(used_event_booking_id) WHERE used_event_booking_id IS NOT NULL;
+
 CREATE INDEX mcp_call_logs_connection ON mcp_call_logs(connection_id,at,id);
 
 CREATE UNIQUE INDEX member_rank_active_sort ON member_rank_tiers(account_id,sort) WHERE sort>=0;
@@ -12977,6 +13043,19 @@ BEGIN  UPDATE booking_entitlements SET remaining=CASE WHEN kind='ticket' THEN re
 
 CREATE TRIGGER booking_entitlement_consume_guard BEFORE UPDATE OF consumed_at ON booking_entitlement_uses WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL BEGIN  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM booking_entitlements e JOIN bookings b ON b.id=NEW.booking_id WHERE e.id=NEW.entitlement_id AND b.line_account_id=e.line_account_id AND b.friend_id=e.friend_id AND (e.menu_id IS NULL OR e.menu_id=b.menu_id) AND e.status='active' AND julianday(b.starts_at)>=julianday(e.valid_from) AND julianday(b.starts_at)<julianday(e.expires_at) AND (e.kind='ticket' AND e.remaining>0 OR e.kind='monthly' AND julianday(b.starts_at)>=julianday(NEW.period_start) AND julianday(b.starts_at)<julianday(NEW.period_end) AND (COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit) IS NULL OR ((SELECT COUNT(*) FROM booking_entitlement_uses u JOIN bookings other ON other.id=u.booking_id WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(other.starts_at)>=julianday(NEW.period_start) AND julianday(other.starts_at)<julianday(NEW.period_end)) + (SELECT COUNT(*) FROM event_booking_entitlement_uses u WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(u.starts_at)>=julianday(NEW.period_start) AND julianday(u.starts_at)<julianday(NEW.period_end)))<COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit)))) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
 
+CREATE TRIGGER booking_entitlement_deletion_guard
+BEFORE UPDATE OF consumed_at ON booking_entitlement_uses
+WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM operation_audit INDEXED BY booking_entitlement_deletions
+    WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+      AND id='customer-delete:friend_data:'||friend_id)
+BEGIN
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM booking_entitlements e JOIN operation_audit d INDEXED BY booking_entitlement_deletions ON d.friend_id=e.friend_id
+    WHERE e.id=NEW.entitlement_id AND d.target_kind='customer_deletion' AND d.action IN ('deleting','retryable')
+      AND d.id='customer-delete:friend_data:'||d.friend_id
+  ) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
+
 CREATE TRIGGER booking_entitlement_immediate AFTER INSERT ON booking_entitlement_uses
 WHEN (SELECT status FROM bookings WHERE id=NEW.booking_id)='confirmed'
 BEGIN  UPDATE booking_entitlement_uses SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE booking_id=NEW.booking_id AND consumed_at IS NULL; END;
@@ -13021,6 +13100,26 @@ BEGIN SELECT RAISE(ABORT,'hq_origin_account_mismatch'); END;
 CREATE TRIGGER booking_hq_origin_update BEFORE UPDATE OF hq_template_id,hq_template_version_id ON menus WHEN NEW.hq_template_id IS NOT NULL
 AND NOT EXISTS(SELECT 1 FROM hq_templates t JOIN hq_template_versions v ON v.template_id=t.id AND v.tenant_id=t.tenant_id JOIN line_accounts a ON a.tenant_id=t.tenant_id WHERE t.id=NEW.hq_template_id AND v.id=NEW.hq_template_version_id AND a.id=NEW.line_account_id)
 BEGIN SELECT RAISE(ABORT,'hq_origin_account_mismatch'); END;
+
+CREATE TRIGGER booking_makeup_entitlement_insert_guard
+BEFORE INSERT ON booking_makeup_credits
+WHEN NEW.source_event_booking_id IS NOT NULL AND (EXISTS(
+ SELECT 1 FROM event_booking_entitlement_uses
+ WHERE (event_booking_id=NEW.source_event_booking_id OR event_booking_id_history=NEW.source_event_booking_id)
+ AND (consumed_at IS NULL OR returned_at IS NOT NULL OR (makeup_credit_id IS NOT NULL AND makeup_credit_id<>NEW.id)))
+ OR EXISTS(SELECT 1 FROM booking_makeup_credits WHERE used_event_booking_id=NEW.source_event_booking_id)
+ OR EXISTS(SELECT 1 FROM event_bookings WHERE id=NEW.source_event_booking_id AND json_extract(event_snapshot_json,'$.makeupCreditId') IS NOT NULL))
+BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
+
+CREATE TRIGGER booking_makeup_entitlement_update_guard
+BEFORE UPDATE OF source_event_booking_id ON booking_makeup_credits
+WHEN NEW.source_event_booking_id IS NOT NULL AND (EXISTS(
+ SELECT 1 FROM event_booking_entitlement_uses
+ WHERE (event_booking_id=NEW.source_event_booking_id OR event_booking_id_history=NEW.source_event_booking_id)
+ AND (consumed_at IS NULL OR returned_at IS NOT NULL OR (makeup_credit_id IS NOT NULL AND makeup_credit_id<>NEW.id)))
+ OR EXISTS(SELECT 1 FROM booking_makeup_credits WHERE used_event_booking_id=NEW.source_event_booking_id)
+ OR EXISTS(SELECT 1 FROM event_bookings WHERE id=NEW.source_event_booking_id AND json_extract(event_snapshot_json,'$.makeupCreditId') IS NOT NULL))
+BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
 
 CREATE TRIGGER booking_menu_photo_guard_insert BEFORE INSERT ON menus BEGIN SELECT CASE WHEN NEW.photo_media_id IS NOT NULL AND NEW.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM media WHERE id = NEW.photo_media_id AND line_account_id = NEW.line_account_id AND kind = 'image' AND (archived_at IS NULL OR NEW.photo_media_id IS NULL)) THEN RAISE(ABORT, 'booking_photo_media_unavailable') END; END;
 
@@ -13258,7 +13357,32 @@ CREATE TRIGGER event_entitlement_consume AFTER UPDATE OF consumed_at ON event_bo
 
 CREATE TRIGGER event_entitlement_consume_guard BEFORE UPDATE OF consumed_at ON event_booking_entitlement_uses WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL BEGIN SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id JOIN events ev ON ev.id=b.event_id AND ev.line_account_id=b.line_account_id  JOIN booking_entitlements e ON e.id=NEW.entitlement_id JOIN booking_pass_plans p ON p.id=e.plan_id  WHERE b.id=NEW.event_booking_id AND b.line_account_id=NEW.line_account_id AND e.line_account_id=b.line_account_id AND p.line_account_id=b.line_account_id  AND e.friend_id=b.friend_id AND e.menu_id IS NULL AND e.status='active' AND (EXISTS(SELECT 1 FROM booking_monthly_rights mr WHERE mr.entitlement_id=e.id) OR (e.billing_status<>'stopped' AND NOT(e.billing_status='grace' AND julianday(e.grace_until)<=julianday('now'))))  AND b.party_size=1 AND b.event_id=NEW.event_id AND b.slot_id=NEW.slot_id AND julianday(s.starts_at)=julianday(NEW.starts_at)  AND julianday(s.starts_at)>=julianday(e.valid_from) AND julianday(s.starts_at)<julianday(e.expires_at)  AND julianday(s.starts_at)>=julianday(NEW.period_start) AND julianday(s.starts_at)<julianday(NEW.period_end)  AND (EXISTS(SELECT 1 FROM booking_monthly_rights mr WHERE mr.entitlement_id=e.id) OR (p.event_target_scope_json IS NOT NULL AND (json_array_length(p.event_target_scope_json)=0 OR EXISTS(SELECT 1 FROM json_each(p.event_target_scope_json) WHERE value=b.event_id)))) AND b.status='confirmed' AND (e.kind='ticket' AND e.remaining>0 OR e.kind='monthly' AND (COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit) IS NULL OR ((SELECT COUNT(*) FROM booking_entitlement_uses u JOIN bookings b ON b.id=u.booking_id WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(b.starts_at)>=julianday(NEW.period_start) AND julianday(b.starts_at)<julianday(NEW.period_end)) + (SELECT COUNT(*) FROM event_booking_entitlement_uses u WHERE u.entitlement_id=e.id AND u.consumed_at IS NOT NULL AND u.returned_at IS NULL AND julianday(u.starts_at)>=julianday(NEW.period_start) AND julianday(u.starts_at)<julianday(NEW.period_end)))<COALESCE((SELECT allowance FROM booking_entitlement_month_limits ml WHERE ml.entitlement_id=e.id AND ml.period_start=NEW.period_start),e.monthly_limit)))) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
 
+CREATE TRIGGER event_entitlement_deletion_guard
+BEFORE UPDATE OF consumed_at ON event_booking_entitlement_uses
+WHEN OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM operation_audit INDEXED BY booking_entitlement_deletions
+    WHERE target_kind='customer_deletion' AND action IN ('deleting','retryable')
+      AND id='customer-delete:friend_data:'||friend_id)
+BEGIN
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM booking_entitlements e JOIN operation_audit d INDEXED BY booking_entitlement_deletions ON d.friend_id=e.friend_id
+    WHERE e.id=NEW.entitlement_id AND d.target_kind='customer_deletion' AND d.action IN ('deleting','retryable')
+      AND d.id='customer-delete:friend_data:'||d.friend_id
+  ) THEN RAISE(ABORT,'entitlement_unavailable') END; END;
+
 CREATE TRIGGER event_entitlement_immediate AFTER INSERT ON event_booking_entitlement_uses WHEN (SELECT status FROM event_bookings WHERE id=NEW.event_booking_id)='confirmed' BEGIN UPDATE event_booking_entitlement_uses SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE event_booking_id=NEW.event_booking_id AND consumed_at IS NULL; END;
+
+CREATE TRIGGER event_entitlement_makeup_insert_guard
+BEFORE INSERT ON event_booking_entitlement_uses
+WHEN NEW.makeup_credit_id IS NOT NULL AND (NEW.consumed_at IS NULL OR NEW.returned_at IS NOT NULL)
+BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
+
+CREATE TRIGGER event_entitlement_makeup_update_guard
+BEFORE UPDATE OF returned_at,makeup_credit_id ON event_booking_entitlement_uses
+WHEN (NEW.makeup_credit_id IS NOT NULL AND (NEW.consumed_at IS NULL OR NEW.returned_at IS NOT NULL))
+ OR (NEW.returned_at IS NOT NULL AND EXISTS(
+  SELECT 1 FROM booking_makeup_credits WHERE source_event_booking_id IN(NEW.event_booking_id,NEW.event_booking_id_history)))
+BEGIN SELECT RAISE(ABORT,'makeup_entitlement_conflict'); END;
 
 CREATE TRIGGER event_entitlement_month_change BEFORE UPDATE OF starts_at ON event_slots WHEN EXISTS(SELECT 1 FROM event_booking_entitlement_uses u JOIN booking_entitlements e ON e.id=u.entitlement_id WHERE u.slot_id=NEW.id AND u.returned_at IS NULL AND (julianday(NEW.starts_at)<julianday(e.valid_from) OR julianday(NEW.starts_at)>=julianday(e.expires_at) OR e.kind='monthly' AND (julianday(NEW.starts_at)<julianday(u.period_start) OR julianday(NEW.starts_at)>=julianday(u.period_end)))) BEGIN SELECT RAISE(ABORT,'entitlement_month_change'); END;
 
@@ -14270,6 +14394,20 @@ CREATE TRIGGER restaurant_course_payment_scope_update BEFORE UPDATE ON restauran
 WHEN NOT EXISTS(SELECT 1 FROM rt_menu_items m JOIN rt_stores s ON s.id=m.store_id
   WHERE m.id=NEW.menu_id AND m.kind='course' AND s.id=NEW.store_id AND s.line_account_id=NEW.line_account_id)
 BEGIN SELECT RAISE(ABORT,'course_payment_scope_mismatch'); END;
+
+CREATE TRIGGER restaurant_payment_booking_guard BEFORE UPDATE ON rt_reservations WHEN EXISTS(SELECT 1 FROM restaurant_reservation_payments p WHERE (p.reservation_id=OLD.id OR (p.reservation_id IS NULL AND p.reservation_id_history=OLD.id AND p.store_id=OLD.store_id)) AND ( (NEW.status='pending' AND (OLD.status<>'pending' OR p.status NOT IN('unpaid','pending'))) OR (p.status IN('expired','cancelled','refunded','retained') AND ((NEW.status IS NOT OLD.status AND NOT ((p.status='expired' AND p.cancel_kind='hold_expired' AND OLD.status='pending' AND NEW.status='cancelled') OR (p.status='retained' AND p.cancel_request_key IS NOT NULL AND OLD.status IN('pending','confirmed','seated','visited') AND ((p.cancel_kind='customer' AND NEW.status='cancelled') OR (p.cancel_kind='no_show' AND NEW.status='no_show'))))) OR NEW.store_id IS NOT OLD.store_id OR NEW.table_id IS NOT OLD.table_id OR NEW.guest_count IS NOT OLD.guest_count OR NEW.starts_at IS NOT OLD.starts_at OR NEW.ends_at IS NOT OLD.ends_at OR NEW.course_id IS NOT OLD.course_id OR (NEW.line_uid IS NOT OLD.line_uid AND NOT (OLD.customer_anonymized=0 AND NEW.customer_anonymized=1 AND NEW.line_uid IS NULL AND NEW.customer_name='削除済みのお客さま' AND NEW.customer_phone IS NULL)))) OR (NEW.status IN('confirmed','seated','visited') AND p.status IN('unpaid','pending','expired','cancelled','refund_required','refunded','retained')) OR (NEW.status IN('cancelled','no_show') AND p.status='paid') OR (p.status NOT IN('expired','cancelled','refunded','retained') AND (NEW.store_id IS NOT OLD.store_id OR (NEW.line_uid IS NOT OLD.line_uid AND NOT(OLD.customer_anonymized=0 AND NEW.customer_anonymized=1 AND NEW.line_uid IS NULL AND NEW.customer_name='削除済みのお客さま' AND NEW.customer_phone IS NULL AND p.status='paid' AND p.onsite_paid=p.balance_due AND (OLD.status='visited' OR OLD.departed_at IS NOT NULL))) OR NEW.guest_count IS NOT OLD.guest_count OR NEW.course_id IS NOT OLD.course_id OR NEW.starts_at IS NOT OLD.starts_at OR NEW.ends_at IS NOT OLD.ends_at OR (NEW.table_id IS NOT OLD.table_id AND NOT(p.status='paid' AND OLD.status IN('confirmed','seated','visited') AND NEW.status IN('confirmed','seated','visited'))))))) BEGIN SELECT RAISE(ABORT,'restaurant_payment_operation_required'); END;
+
+CREATE TRIGGER restaurant_payment_economics_frozen BEFORE UPDATE OF amount_total,deposit_amount,balance_due,store_id,line_account_id,tenant_id,connected_account,connection_identity,reservation_id_history,policy_version,reservation_revision,hold_until ON restaurant_reservation_payments BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
+CREATE TRIGGER restaurant_payment_hold_closed AFTER UPDATE OF status ON rt_reservations WHEN NEW.status='cancelled' AND OLD.status='pending' BEGIN UPDATE restaurant_reservation_payments SET status=CASE WHEN julianday(OLD.hold_expires_at)<=julianday('now') THEN 'expired' ELSE 'cancelled' END, cancel_kind=CASE WHEN julianday(OLD.hold_expires_at)<=julianday('now') THEN 'hold_expired' ELSE 'customer' END,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE reservation_id=NEW.id AND status IN('unpaid','pending'); END;
+
+CREATE TRIGGER restaurant_payment_redacted_frozen BEFORE UPDATE ON restaurant_reservation_payments WHEN OLD.customer_redacted_at IS NOT NULL AND (NEW.customer_redacted_at IS NOT OLD.customer_redacted_at OR NEW.status IS NOT OLD.status OR NEW.refunded_amount IS NOT OLD.refunded_amount OR NEW.onsite_paid IS NOT OLD.onsite_paid) BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
+CREATE TRIGGER restaurant_payment_redaction_guard BEFORE UPDATE OF customer_redacted_at ON restaurant_reservation_payments WHEN NEW.customer_redacted_at IS NOT OLD.customer_redacted_at AND NOT (OLD.customer_redacted_at IS NULL AND julianday(NEW.customer_redacted_at) IS NOT NULL AND NEW.friend_id='deleted:'||OLD.id AND NEW.request_key='deleted:'||OLD.id AND NEW.request_json='{"redacted":true}' AND NEW.policy_snapshot_json='{"redacted":true}' AND NEW.course_snapshot_json='{"redacted":true}' AND NEW.reservation_snapshot_json='{"redacted":true}' AND NOT EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=OLD.reservation_id AND r.customer_anonymized<>1) AND (OLD.status IN('refunded','retained','expired','cancelled') OR (OLD.status='paid' AND OLD.onsite_paid=OLD.balance_due AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=OLD.reservation_id AND (r.status='visited' OR r.departed_at IS NOT NULL)))) AND NEW.status IS OLD.status AND NEW.refunded_amount IS OLD.refunded_amount AND NEW.onsite_paid IS OLD.onsite_paid AND (NEW.cancel_request_json IS NULL OR NEW.cancel_request_json='{"redacted":true}') AND (NEW.onsite_request_json IS NULL OR NEW.onsite_request_json='{"redacted":true}')) BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
+CREATE TRIGGER restaurant_payment_reservation_frozen BEFORE UPDATE OF reservation_id ON restaurant_reservation_payments WHEN NEW.reservation_id IS NOT NULL AND NEW.reservation_id IS NOT OLD.reservation_id BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
+
+CREATE TRIGGER restaurant_payment_snapshot_frozen BEFORE UPDATE OF policy_snapshot_json,course_snapshot_json,reservation_snapshot_json,friend_id,request_key,request_json ON restaurant_reservation_payments WHEN NOT (OLD.customer_redacted_at IS NULL AND julianday(NEW.customer_redacted_at) IS NOT NULL AND NEW.friend_id='deleted:'||OLD.id AND NEW.request_key='deleted:'||OLD.id AND NEW.request_json='{"redacted":true}' AND NEW.policy_snapshot_json='{"redacted":true}' AND NEW.course_snapshot_json='{"redacted":true}' AND NEW.reservation_snapshot_json='{"redacted":true}' AND NOT EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=OLD.reservation_id AND r.customer_anonymized<>1) AND (OLD.status IN('refunded','retained','expired','cancelled') OR (OLD.status='paid' AND OLD.onsite_paid=OLD.balance_due AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=OLD.reservation_id AND (r.status='visited' OR r.departed_at IS NOT NULL))))) BEGIN SELECT RAISE(ABORT,'restaurant_payment_snapshot_frozen'); END;
 
 CREATE TRIGGER rt_closure_reservation_insert BEFORE INSERT ON rt_reservations WHEN NEW.status NOT IN ('cancelled','no_show') AND NEW.departed_at IS NULL AND EXISTS(SELECT 1 FROM rt_closures c, json_each(c.periods_json) p WHERE c.store_id=NEW.store_id AND c.archived_at IS NULL AND julianday(json_extract(p.value,'$.startsAt'))<julianday(NEW.ends_at) AND julianday(json_extract(p.value,'$.endsAt'))>julianday(NEW.starts_at) AND (json_array_length(c.table_ids_json)=0 OR NEW.table_id IS NULL OR EXISTS(SELECT 1 FROM json_each(c.table_ids_json) t WHERE t.value=NEW.table_id))) BEGIN SELECT RAISE(ABORT,'closure_conflict'); END;
 

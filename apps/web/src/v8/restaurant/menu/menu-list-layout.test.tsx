@@ -22,7 +22,7 @@ vi.mock('@/contexts/account-context', () => ({
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
 vi.mock('@/lib/staff-role', () => ({
   useStaffRole: () => role.value,
-  canManageRole: (r: string | null) => r === 'owner' || r === 'admin',
+  canManageRole: (r: string | null) => r === 'owner' || r === 'admin', canAdministerRole: (r: string | null) => r === 'owner' || r === 'admin',
 }))
 vi.mock('@/lib/api', async (load) => ({ ...(await load<typeof import('@/lib/api')>()), fetchApi }))
 vi.mock('@/components/shell/page-chrome', async (load) => ({

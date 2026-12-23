@@ -6,7 +6,11 @@ import type { RestaurantCustomerSlot, RestaurantReferralCandidate } from '@line-
 vi.mock('@line/liff', () => ({ default: { getProfile: vi.fn().mockResolvedValue({ displayName: 'テスト' }), closeWindow: vi.fn() } }));
 vi.mock('../../lib/api.js', () => ({
   api: { customerLook: vi.fn().mockResolvedValue({ success: true, data: { settings: { liff_theme: 'line' } } }), liffConfig: vi.fn().mockResolvedValue({ success: true, data: { accountName: '見本店' } }), bookingSettings: vi.fn().mockResolvedValue({}) },
-  restaurantBookingApi: { link: vi.fn(), courses: vi.fn(), referrals: vi.fn(), referral: vi.fn(), availability: vi.fn(), hold: vi.fn(), confirm: vi.fn(), mine: vi.fn(), cancel: vi.fn(), reschedule: vi.fn() },
+  restaurantBookingApi: { link: vi.fn(), courses: vi.fn(), referrals: vi.fn(), referral: vi.fn(), availabilityWeek: vi.fn(async(storeId:string,dates:string[],guestCount:number,courseId?:string|null)=>{
+      const {restaurantBookingApi}=await import('../../lib/api.js');
+      const data=await Promise.all(dates.map(date=>restaurantBookingApi.availability(storeId,date,guestCount,courseId).then(r=>r.data).catch(error=>{if(error?.status===400)return null;return {error:'unavailable' as const};})));
+      return {success:true as const,data};
+    }), availability: vi.fn(), hold: vi.fn(), confirm: vi.fn(), mine: vi.fn(), cancel: vi.fn(), reschedule: vi.fn() },
 }));
 vi.mock('../../lib/user-message.js', async load => ({ ...await load<typeof import('../../lib/user-message.js')>(), logFailure: vi.fn() }));
 const { restaurantBookingApi: seat } = await import('../../lib/api.js');
@@ -34,9 +38,13 @@ describe('系列店の空き時刻の案内', () => {
     vi.mocked(seat.link).mockResolvedValue({ success: true, data: { id: 'store', name: '本店', timezone: 'America/New_York' } });
     open(); expect(await screen.findByText('05:00 空きあり')).toBeTruthy(); expect(seat.referral).not.toHaveBeenCalled();
   });
-  it('案内候補が無ければ空き時刻や移動操作を作らない', async () => {
-    vi.mocked(seat.referrals).mockResolvedValue({ success: true, data: [] }); open(); await screen.findByText('案内できるお店の空きがありません。ほかの日を選んでください。');
-    expect(within(section()).queryByText(/空きあり/)).toBeNull(); expect(within(section()).queryByRole('button', { name: 'この店で予約する' })).toBeNull();
+  it('案内候補が無ければ系列店の案内文や空き時刻や移動操作を作らない', async () => {
+    vi.mocked(seat.referrals).mockResolvedValue({ success: true, data: [] }); open();
+    await screen.findByText('10月7日（水）は満席です');
+    await waitFor(() => expect(seat.referrals).toHaveBeenCalled());
+    expect(screen.queryByText(/案内できるお店の空きがありません/)).toBeNull();
+    expect(screen.queryByRole('region', { name: '系列店の案内' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'この店で予約する' })).toBeNull();
   });
   it('取得失敗から同じ条件の読み直しで札を表示する', async () => {
     vi.mocked(seat.referrals).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ success: true, data: [candidate] }); open();

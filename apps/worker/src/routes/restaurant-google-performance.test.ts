@@ -131,7 +131,7 @@ function useStaffSession(): void {
   testDb.raw
     .prepare(`INSERT OR REPLACE INTO staff_members (id, name, role, api_key, tenant_id, account_scope, can_access_descendant_accounts, is_active) VALUES ('staff-1', '担当', 'staff', 'staff-key', ?, 'all', 1, 1)`)
     .run(TENANT);
-  authMocks.sessions.set('staff-session', { id: 'staff-1', name: '担当', role: 'staff', access_level: 'full', permission_keys: '[]', assigned_line_account_id: null, can_access_descendant_accounts: 1 });
+  authMocks.sessions.set('staff-session', { id: 'staff-1', name: '担当', role: 'staff', access_level: 'full', permission_keys: '["/restaurant-test/google"]', assigned_line_account_id: null, can_access_descendant_accounts: 1 });
 }
 
 beforeEach(() => {

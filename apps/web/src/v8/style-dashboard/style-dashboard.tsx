@@ -2,6 +2,7 @@
 import dynamic from 'next/dynamic'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup, MoreGuideCard } from '@/v8/dashboard/public/first-steps/index'
+import { canEditFeature } from '@/lib/staff-capability'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/public/setup-card/index'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
@@ -137,6 +138,10 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const hasEmptyBookingAction = tab === 'main' && range === 'today' && today && !search && (emptyBookingState === 'no-bookings' || emptyBookingState === 'no-classes')
   const roleLock = role === null ? undefined : lockUnless(roleWrite)
   const bookingLock = usePermissionLockReason(canWrite)
+  /* 飲食店の休みは「予約枠・在庫」を任された人だけが入れられる。 */
+  const canCloseDays = roleWrite && (style !== 'restaurant' || canEditFeature('/restaurant-test/inventory', role))
+  const closureDenied = usePermissionLockReason(canCloseDays)
+  const closureLock = roleLock ?? closureDenied
   const writeLock = roleLock ?? bookingLock
   const viewErrors = useSaveFormErrors()
   const restaurantStoreReady = Boolean(accountId && !store.loading && !store.error && store.tableDefinition?.accountId === accountId && store.tableDefinition.snapshot === store.snapshot && store.store && store.snapshot?.stores.includes(store.store))
@@ -147,7 +152,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     <>
       {cfg.walkIn ? <Button disabled={role === null} lockedReason={writeLock || storeLock} onClick={() => { if (canWrite && restaurantStoreReady) setWalkInOpen(true) }}><UserPlus size={16} aria-hidden="true" />{restaurantWalkIn}</Button> : null}
       <Button lockedReason={roleLock} {...(roleWrite ? { href: '/broadcasts' } : { disabled: role === null })}><MessageCircle size={16} aria-hidden="true" />LINE を送る</Button>
-      <Button disabled={role === null} lockedReason={roleLock} onClick={() => { if (roleWrite) setClosureOpen(true) }}><CalendarX2 size={16} aria-hidden="true" />休みを入れる</Button>
+      <Button disabled={role === null} lockedReason={closureLock} onClick={() => { if (canCloseDays) setClosureOpen(true) }}><CalendarX2 size={16} aria-hidden="true" />休みを入れる</Button>
       <Button disabled={role === null} lockedReason={roleLock} onClick={() => { if (roleWrite) setViewOpen(true) }}><SlidersHorizontal size={16} aria-hidden="true" />表示を変更する</Button>
       {cfg.walkIn || (today && !hasEmptyBookingAction) ? <Button variant="primary" disabled={role === null} lockedReason={writeLock || reservationLock} onClick={() => { if (canWrite && (!cfg.walkIn || (restaurantStoreReady && today))) addNew() }}><Plus size={16} aria-hidden="true" />{cfg.primary}</Button> : null}
     </>

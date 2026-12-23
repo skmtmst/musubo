@@ -7,7 +7,7 @@ import { createD1Timing, timedD1 } from './d1-timing.js';
 
 const timingsByDb = new WeakMap<D1Database, ServerTiming>();
 const STAGES: TimingStage[] = ['cors', 'rate', 'auth', 'tenant', 'pii', 'audit', 'feature', 'sensitive'];
-const SPANS: TimingSpan[] = ['session', 'staff', 'scope', 'impersonation', 'handler'];
+const SPANS: TimingSpan[] = ['session', 'staff', 'scope', 'impersonation', 'handler', 'restaurant', 'line_id_token', 'friend_db'];
 const numeric = (value: number) => Number.isFinite(value) ? Math.max(0, value).toFixed(2) : '0.00';
 
 function add(timing: ServerTiming | undefined, name: TimingStage | TimingSpan, duration: number): void {

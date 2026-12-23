@@ -1,3 +1,4 @@
+import { restaurantPaymentDeletionBlocked, restaurantPaymentDeletionFence } from './restaurant-payment-redaction.js';
 import { auditEventStatement, RETENTION_R2_KEY_COLUMNS, type FriendIdentityColumn } from '@line-crm/db';
 import relations from './customer-data-relations.json';
 import protectedRelations from './customer-data-protected-relations.json';
@@ -119,10 +120,11 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
   }
   // 未適用・途中の移行では削除意図や R2 を変更する前に止める。SQL 識別子は承認済みの保持参照だけを使う。
   if (target.kind === 'friend_data') {
-    for(const table of ['booking_payments','booking_audit_logs']) {
+    for(const table of ['booking_payments','booking_audit_logs','restaurant_reservation_payments']) {
       const columns=(await db.prepare(`PRAGMA table_info(${q(table)})`).all<{name:string}>()).results;
       if(!columns.some(column=>column.name==='customer_redacted_at')) throw new DeletionFailure(409,'deletion_schema_approval_required');
     }
+    if(await db.prepare(restaurantPaymentDeletionBlocked).bind(target.accountId,target.id).first()) throw new DeletionFailure(409,'deletion_restaurant_payment_pending');
     for (const [table, refs] of Object.entries(protectedGraph)) {
       const columns = (await db.prepare(`PRAGMA table_info(${q(table)})`).all<{ name: string; notnull: number }>()).results;
       const foreignKeys = (await db.prepare(`PRAGMA foreign_key_list(${q(table)})`).all<{ from: string; table: string; on_delete: string }>()).results;
@@ -220,6 +222,7 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
     };
     const statements = [db.prepare('PRAGMA defer_foreign_keys = ON'), guard("action = 'deleting' AND json_extract(detail_json, '$.token') = ?", [token])];
     if (target.kind === 'friend_data') {
+      statements.push(restaurantPaymentDeletionFence(db,target.accountId,target.id));
       const workflowParams = [target.id, target.lineUserId ?? null, target.accountId];
       statements.push(guard(`EXISTS (SELECT 1 FROM friends WHERE id=?1 AND ${identityColumn} IS ?2 AND line_account_id IS ?3)`, workflowParams));
       const workflowIds = JSON.stringify(workflowRows.map(row => row.rowid));
@@ -336,7 +339,9 @@ export async function deleteCustomerData(env: { DB: D1Database; IMAGES?: Pick<R2
   } catch (error) {
     // 記録は固定コードに限り、顧客本文・ファイル名・キー・外部エラーをログへ出さない。
     await db.prepare("UPDATE operation_audit SET action = 'retryable' WHERE id = ? AND action = 'deleting' AND json_extract(detail_json,'$.token') = ?").bind(id, token).run().catch(() => {});
+    if(/restaurant_payment_(operation_required|deletion_pending)/.test(String(error))) throw new DeletionFailure(409,'deletion_restaurant_payment_pending');
     if(error instanceof DeletionFailure && error.status===409) throw error;
+    if(target.kind==='friend_data'&&await db.prepare(restaurantPaymentDeletionBlocked).bind(target.accountId,target.id).first().catch(()=>null))throw new DeletionFailure(409,'deletion_restaurant_payment_pending');
     throw new DeletionFailure(503, 'deletion_retry_required');
   }
 }

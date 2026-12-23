@@ -1,4 +1,21 @@
 {
+  "restaurant_payment_policies": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
+  "restaurant_reservation_payments": {
+    "category": "retain",
+    "financialRetention": "申告期限を遅い側に見積もり、その翌日から10年。保持停止を尊重する。",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "_556_folders_backup_auto_replies": {
     "category": "global"
   },

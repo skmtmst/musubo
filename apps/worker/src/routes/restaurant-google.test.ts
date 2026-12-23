@@ -159,7 +159,7 @@ function useStaffRole(
     )
     .run(`${role}-1`, role, role, `${role}-key`, TENANT, accountScope, canAccessDescendantAccounts ? 1 : 0);
   authMocks.sessions.set(`${role}-session`, {
-    id: `${role}-1`, name: role, role, access_level: 'full', permission_keys: '[]', assigned_line_account_id: null, can_access_descendant_accounts: 1,
+    id: `${role}-1`, name: role, role, access_level: 'full', permission_keys: '["/restaurant-test/google"]', assigned_line_account_id: null, can_access_descendant_accounts: 1,
   });
 }
 
