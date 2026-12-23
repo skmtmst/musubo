@@ -42,7 +42,7 @@ export default function SeatCalendarSheet({ open, date, today, lastDate, dayOf, 
   const label = `${Number(month.slice(0, 4))}年${Number(month.slice(5, 7))}月`;
   return (
     <ConfirmDialog open={open} surface="sheet" title="日にちを選ぶ" onCancel={onClose}>
-      <div className="mt-3 flex h-11 items-center justify-between">
+      <div className="flex h-11 items-center justify-between">
         <Button variant="icon" type="button" aria-label="前の月" disabled={month <= today.slice(0, 7)} onClick={() => setMonth(shiftMonth(month, -1))}><Icon name="chevron-left" className="h-[18px] w-[18px]" /></Button>
         <p aria-live="polite" className="text-[15px] font-bold text-ink">{label}</p>
         <Button variant="icon" type="button" aria-label="次の月" disabled={!!lastDate && month >= lastDate.slice(0, 7)} onClick={() => setMonth(shiftMonth(month, 1))}><Icon name="chevron-right" className="h-[18px] w-[18px]" /></Button>

@@ -126,7 +126,7 @@ export default function ConfirmDialog({
   };
 
   if (!open) return null;
-  const panelAppearance = appearance ? styles.photoPanel : 'p-5';
+  const panelAppearance = appearance ? styles.photoPanel : surface === 'sheet' ? 'px-5 pt-3' : 'p-5';
   const footerSpacing = surface === 'sheet' ? styles.sheetFooter : appearance === 'photo-with-thumbnails' ? styles.galleryFooter
     : appearance === 'photo' ? styles.photoFooter : 'mt-4';
   return (
@@ -147,7 +147,7 @@ export default function ConfirmDialog({
         onKeyDown={trapTab}
         className={`w-full max-w-[480px] rounded-xl border border-hairline bg-canvas ${panelAppearance} ${surface === 'sheet' ? styles.sheetPanel : ''}`}
       >
-        {surface === 'sheet' ? <div aria-hidden="true" className="mx-auto mb-4 h-1 w-10 rounded-full bg-hairline" /> : null}
+        {surface === 'sheet' ? <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 rounded-full bg-hairline" /> : null}
         <div className="flex items-start gap-2">
           {destructive ? (
             <span className="shrink-0 text-danger" aria-hidden="true">
