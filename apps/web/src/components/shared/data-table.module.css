@@ -276,6 +276,23 @@ html:root .row[data-row-open]:not(.rowInteractive):hover:not([aria-selected='tru
 :root .frame[data-table-presentation='channels'] .bodyCell:first-child { padding-left: var(--tpl-rs-cell-side); }
 :root .frame[data-table-presentation='channels'] .table th:last-child,
 :root .frame[data-table-presentation='channels'] .bodyCell:last-child { padding-right: var(--tpl-rs-cell-side); }
+:root .frame[data-table-presentation='channels'] .table th:nth-child(1) { width: var(--tpl-rs-inv-ch-name); }
+:root .frame[data-table-presentation='channels'] .table th:nth-child(2) { width: var(--tpl-rs-inv-ch-method); }
+:root .frame[data-table-presentation='channels'] .table th:nth-child(3) { width: var(--tpl-rs-inv-ch-status); }
+:root .frame[data-table-presentation='channels'] .table th:nth-child(4) { width: var(--tpl-rs-inv-ch-today); }
+:root .frame[data-table-presentation='channels'] .table th:nth-child(5) { width: var(--tpl-rs-inv-ch-last); }
+:root .frame[data-table-presentation='channels'] .table th:nth-child(6) { width: var(--tpl-rs-inv-ch-unread); }
+:root .frame[data-table-presentation='channels'] .table th:nth-child(7) { width: auto; }
+/* 狭いPC幅では経路名を残り幅の伸縮列にし、右端の操作ボタンまで器の中に収める。 */
+@container v8-list-table (max-width: 820px) {
+  :root .frame[data-table-presentation='channels'] .table th:nth-child(1) { width: auto; }
+  :root .frame[data-table-presentation='channels'] .table th:nth-child(2) { width: var(--tpl-rs-inv-ch-narrow-method); }
+  :root .frame[data-table-presentation='channels'] .table th:nth-child(3) { width: var(--tpl-rs-inv-ch-narrow-status); }
+  :root .frame[data-table-presentation='channels'] .table th:nth-child(4) { width: var(--tpl-rs-inv-ch-narrow-today); }
+  :root .frame[data-table-presentation='channels'] .table th:nth-child(5) { width: var(--tpl-rs-inv-ch-narrow-last); }
+  :root .frame[data-table-presentation='channels'] .table th:nth-child(6) { width: var(--tpl-rs-inv-ch-narrow-unread); }
+  :root .frame[data-table-presentation='channels'] .table th:nth-child(7) { width: var(--tpl-rs-inv-ch-narrow-ops); }
+}
 /*  の列の並び。共通の行メニューと同じ高さの行。 */
 :root .frame[data-table-presentation='columns'] th,
 :root .frame[data-table-presentation='columns'] .bodyCell {

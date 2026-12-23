@@ -504,14 +504,6 @@
 
 .todayStat { flex: none; width: var(--tpl-rs-inv-today-w); }
 
-.chName { width: var(--tpl-rs-inv-ch-name); }
-.chMethod { width: var(--tpl-rs-inv-ch-method); }
-.chStatus { width: var(--tpl-rs-inv-ch-status); }
-.chToday { width: var(--tpl-rs-inv-ch-today); }
-.chLast { width: var(--tpl-rs-inv-ch-last); }
-.chUnread { width: var(--tpl-rs-inv-ch-unread); }
-.chOps { width: auto; }
-
 .unreadRow {
   display: flex;
   align-items: center;
