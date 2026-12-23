@@ -1,4 +1,4 @@
-import { broadcastRetryScope, bulkScopeConflict } from '../lib/bulk-operation-scope.js';
+import { broadcastRetryScope, bulkScopeConflict, outOfScopeUnsentClaimConflict } from '../lib/bulk-operation-scope.js';
 import { selectedBroadcastSender,mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { GapError } from '../services/gap-common.js';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
@@ -10,13 +10,13 @@ import { validateAfterActionVersion } from './broadcast-after-action-validation.
 import { parseJsonArray, sameJsonMeaning } from './broadcast-json.js';
 import { inputError, validatedInputBody, readBoundedBytes } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getBroadcastById, updateBroadcast, requestBroadcastStop, resumeBroadcastSending, beginBroadcastRetryAttempt, beginScopedBroadcastRetryAttempt, closeClaimsForStop, reopenFailedClaims, reopenUnsentClaims, getRetryableRecipientIds } from '@line-crm/db';
+import { getBroadcastById, updateBroadcast, requestBroadcastStop, resumeBroadcastSending, beginScopedBroadcastRetryAttempt, beginUnscopedBroadcastRetryAttempt, closeClaimsForStop, getBroadcastRetryScopes } from '@line-crm/db';
 import type { BroadcastMessageType, BroadcastTargetType } from '@line-crm/db';
 import { MAX_BROADCAST_MESSAGES, parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 
-import { BROADCAST_DEFINITION_EDIT_KEY, BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
+import { BROADCAST_DEFINITION_EDIT_KEY, BROADCAST_DEFINITION_PUBLISH_KEY, BROADCAST_JOB_RETRY_KEY, hasStaffAccess } from '@line-crm/shared';
 import { hasStaffPermission } from '../middleware/role-guard.js';
 import { canAccessBroadcast, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, ACCOUNT_ACCESS_ERROR, unsupportedVariablesError, parseStoredSegmentConditions, rejectIfAudienceUnusable, recordLifecycle, serializeBroadcast, broadcastLedgerSummary, parseExpectedVersion, recordBroadcastControlAudit, queueMarkerFor, kickQueueProcessing } from './broadcasts-definition.js';
 import type { Context } from 'hono';
@@ -687,6 +687,48 @@ export const post__api_broadcasts_id_resume_4 = async (c: Context<Env, "/api/bro
   return c.json({ success: true, data: { ...serializeBroadcast(updated ?? existing), ledger } });
 };
 
+export const get__api_broadcasts_id_retry_scope_6 = async (c: Context<Env, "/api/broadcasts/:id/retry-scope">) => {
+  const staff = c.get('staff');
+  if (
+    !hasStaffAccess(staff, BROADCAST_JOB_RETRY_KEY, false)
+    || (staff?.role === 'staff' && staff.hqRole !== 'operator' && !hasStaffAccess(staff, '/broadcasts', false))
+  ) {
+    return c.json({ success: false, error: 'この操作を実行する権限がありません' }, 403);
+  }
+  const id = c.req.param('id');
+  if (await simulationContext(c.env.DB, id)) {
+    return c.json({ success: false, error: 'simulation_transport_only' }, 409);
+  }
+  const existing = await getBroadcastById(c.env.DB, id);
+  if (!existing || !await canAccessBroadcast(c.env.DB, staff, existing)) {
+    return fail(c, 404, 'BROADCAST_NOT_FOUND');
+  }
+  if (existing.hq_run_id) {
+    return c.json({ success: false, error: '統括からの配信は、統括の配信画面で操作してください' }, 403);
+  }
+  if (existing.target_type === 'all' && !existing.segment_conditions) {
+    return c.json({
+      success: false,
+      error: '全員への配信は宛先の一覧を持たないため、失敗した相手だけの再送ができません。',
+      code: 'BROADCAST_NOT_RETRYABLE',
+    }, 409);
+  }
+  if (!await mayUseBroadcastSender(c, existing)) {
+    return c.json({ success: false, error: 'sender_forbidden' }, 403);
+  }
+  const rawExisting = existing as unknown as Record<string, unknown>;
+  const stopped = !!rawExisting.stopped_at;
+  if (!(existing.status === 'sent' || (existing.status === 'sending' && stopped))) {
+    return c.json({
+      success: false,
+      error: '送信済み、または停止中の配信だけ再送できます。',
+      code: 'BROADCAST_NOT_RETRYABLE',
+    }, 409);
+  }
+  const snapshot = await getBroadcastRetryScopes(c.env.DB, id);
+  return c.json({ success: true, data: snapshot });
+};
+
 export const post__api_broadcasts_id_retry_failed_5 = async (c: Context<Env, "/api/broadcasts/:id/retry-failed">) => {
     const id = c.req.param('id');
     const existing = await getBroadcastById(c.env.DB, id);
@@ -719,9 +761,6 @@ export const post__api_broadcasts_id_retry_failed_5 = async (c: Context<Env, "/a
     if (scope!==undefined&&!broadcastRetryScope(scope)) {
       return inputError(c,{success:false,error:'確認範囲が正しくありません',code:'INVALID_BULK_SCOPE'},400,['scope']);
     }
-    if (scope===undefined&&(await getRetryableRecipientIds(c.env.DB,id)).length===0) {
-      return c.json({success:false,error:'再送できる相手がいません。一時的な失敗だけを送り直します（送達不明・届けられなかった相手は送りません）。',code:'NO_RETRY_TARGET'},409);
-    }
     const expectedVersion = parseExpectedVersion((body as Record<string, unknown>).expectedVersion);
     if (expectedVersion === null) {
       return inputError(c, {
@@ -732,11 +771,45 @@ export const post__api_broadcasts_id_retry_failed_5 = async (c: Context<Env, "/a
     }
 
     const retryInput={id,expectedVersion,segmentConditions:queueMarkerFor(existing)};
-    const scopedAttempt=scope===undefined?null:await beginScopedBroadcastRetryAttempt(c.env.DB,retryInput,scope);
-    if(scopedAttempt&&!scopedAttempt.matched) return c.json(bulkScopeConflict(scopedAttempt.currentCount),409);
-    if(scopedAttempt&&scopedAttempt.currentCount===0) return c.json({success:false,error:'再送できる相手がいません。',code:'NO_RETRY_TARGET'},409);
-    const attempt=scopedAttempt??await beginBroadcastRetryAttempt(c.env.DB,retryInput);
-    if (attempt.changes !== 1 || attempt.attemptNo === null) {
+    let attemptNo: number | null = null;
+    let reopened = 0;
+    let skippedInactiveCount = 0;
+    let changes = 0;
+
+    if (scope !== undefined) {
+      const scopedAttempt = await beginScopedBroadcastRetryAttempt(c.env.DB, retryInput, scope);
+      if (!scopedAttempt.matched) {
+        if (scopedAttempt.conflictReason === 'out_of_scope_unsent') {
+          return c.json(outOfScopeUnsentClaimConflict(scopedAttempt.currentCount, scopedAttempt.outOfScopeUnsentCount), 409);
+        }
+        return c.json(bulkScopeConflict(scopedAttempt.currentCount), 409);
+      }
+      if (scopedAttempt.currentCount === 0) {
+        return c.json({ success: false, error: '再送できる相手がいません。', code: 'NO_RETRY_TARGET' }, 409);
+      }
+      changes = scopedAttempt.changes;
+      attemptNo = scopedAttempt.attemptNo;
+      reopened = scopedAttempt.reopened;
+      skippedInactiveCount = scopedAttempt.skippedInactiveCount;
+    } else {
+      const unscopedAttempt = await beginUnscopedBroadcastRetryAttempt(c.env.DB, retryInput);
+      if (unscopedAttempt.noTarget) {
+        return c.json({
+          success: false,
+          error: '再送できる相手がいません。一時的な失敗だけを送り直します（送達不明・届けられなかった相手は送りません）。',
+          code: 'NO_RETRY_TARGET',
+        }, 409);
+      }
+      if (unscopedAttempt.outOfScopeUnsentCount > 0) {
+        return c.json(outOfScopeUnsentClaimConflict(unscopedAttempt.currentCount, unscopedAttempt.outOfScopeUnsentCount), 409);
+      }
+      changes = unscopedAttempt.changes;
+      attemptNo = unscopedAttempt.attemptNo;
+      reopened = unscopedAttempt.reopened;
+      skippedInactiveCount = unscopedAttempt.skippedInactiveCount;
+    }
+
+    if (changes !== 1 || attemptNo === null) {
       return c.json({
         success: false,
         error: '別の操作が先に入りました。画面を読み直してからやり直してください。',
@@ -744,25 +817,25 @@ export const post__api_broadcasts_id_retry_failed_5 = async (c: Context<Env, "/a
       }, 409);
     }
 
-    // 失敗した相手だけを新しい試行番号で開け直す。送達済み・送達不明の行は
-    // 触らない（`state = 'failed'` で絞る）。
-    const reopened = scopedAttempt?.reopened ?? (await reopenFailedClaims(c.env.DB, id, attempt.attemptNo) + await reopenUnsentClaims(c.env.DB, id, attempt.attemptNo));
     const updated = await getBroadcastById(c.env.DB, id);
     const ledger = await broadcastLedgerSummary(c.env.DB, id);
     await recordBroadcastControlAudit(c, 'broadcast.retry_failed', existing, {
-      attemptNo: attempt.attemptNo,
+      attemptNo,
       retryTargets: reopened,
+      skippedInactiveCount,
       skippedUnknown: ledger.unknown,
     });
     await recordLifecycle(c.env.DB, id, c.get('staff')?.id, 'retried', {
-      attemptNo: attempt.attemptNo,
+      attemptNo,
       retryTargets: reopened,
+      skippedInactiveCount,
     });
     kickQueueProcessing(c, 'retry-failed');
     return c.json({
       success: true,
       data: { ...serializeBroadcast(updated ?? existing), ledger },
-      attemptNo: attempt.attemptNo,
+      attemptNo,
       retryTargets: reopened,
+      skippedInactiveCount,
     }, 202);
   };

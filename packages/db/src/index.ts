@@ -79,18 +79,18 @@ export type {
   ResolvedContent, StepLike,
 } from './scenario-resolve';
 export {
-  beginBroadcastRetryAttempt, beginScopedBroadcastRetryAttempt, createBroadcast, createBroadcastInsight, deleteBroadcast, getBroadcastById, getBroadcastListPage,
+  beginBroadcastRetryAttempt, beginScopedBroadcastRetryAttempt, beginUnscopedBroadcastRetryAttempt, createBroadcast, createBroadcastInsight, deleteBroadcast, getBroadcastById, getBroadcastListPage,
   getBroadcasts, getPendingInsights, getQueuedBroadcasts, isBroadcastStopped, markInsightFailed, recoverStalledBroadcasts,
   requestBroadcastStop, resumeBroadcastSending, updateBroadcast, updateBroadcastBatchProgress, updateBroadcastFailedAccountIds, updateBroadcastLineRequestId,
   updateBroadcastStatus, updateInsightResult,
 } from './broadcasts/index';
 export type {
   Broadcast, BroadcastCommonVarPin, BroadcastMessageType, BroadcastRetryAttemptInput, BroadcastStatus, BroadcastStatusCounts, BroadcastStopInput,
-  BroadcastTargetType, CreateBroadcastInput, UpdateBroadcastInput,
+  BroadcastTargetType, CreateBroadcastInput, ScopedBroadcastRetryAttemptResult, UnscopedBroadcastRetryAttemptResult, UpdateBroadcastInput,
 } from './broadcasts/index';
 export {
-  RETRYABLE_UNSENT_CLAIM_SQL, buildBroadcastSettleStatements, closeClaimsForStop, countBroadcastLedger, countRetryableRecipients, getBroadcastRetryScopes, getBlockedRecipientIds, getRetryableRecipientIds, markBroadcastRecipientsDispatched,
-  reopenFailedClaims, reopenUnsentClaims, settleBroadcastRecipients,
+  ACTIVE_CLAIM_ACCOUNT_SQL, RETRYABLE_UNSENT_CLAIM_SQL, buildBroadcastSettleStatements, closeClaimsForStop, countBroadcastLedger, countOutOfScopeUnsentClaims, countRetryableRecipients, getBroadcastRetryScopes, getBlockedRecipientIds, getRetryableRecipientIds, markBroadcastRecipientsDispatched,
+  readUnclaimedDedupRecipients, reopenFailedClaims, reopenUnsentClaims, settleBroadcastRecipients,
 } from './broadcast-send-claims';
 export type {
   BroadcastLedgerCounts, BroadcastSendClaimState, MarkDispatchedInput, SettleInput,

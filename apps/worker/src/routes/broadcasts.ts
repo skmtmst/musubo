@@ -6,14 +6,14 @@ import { Hono } from 'hono';
 
 import type { Env } from '../worker-env.js';
 
-import { requireIrreversibleConfirmation, requireRole, requirePermission, requireReadOperationPermission } from '../middleware/role-guard.js';
+import { denyReadOnly, requireIrreversibleConfirmation, requireRole, requirePermission, requireReadOperationPermission } from '../middleware/role-guard.js';
 import { BROADCAST_DEFINITION_EDIT_KEY, BROADCAST_DEFINITION_PUBLISH_KEY, BROADCAST_JOB_RETRY_KEY, BROADCAST_JOB_STOP_KEY, BROADCAST_TEST_SEND_KEY } from '@line-crm/shared';
 
 import { use__api_broadcasts_id__1, get__api_broadcasts_2, get__api_broadcasts_stats_3, get__api_broadcasts_notification_settings_4, put__api_broadcasts_notification_settings_5, get__api_broadcasts_saved_views_6, post__api_broadcasts_saved_views_7, get__api_broadcasts_id_8, get__api_broadcasts_id_recipients_9, get__api_broadcasts_id_activity_10, get__api_broadcasts_id_send_preview_11, get__api_broadcasts_id_preview_count_12, get__api_broadcasts_id_per_account_stats_13 } from './broadcasts-read.js';
 
 import { post__api_broadcasts_preflight_1, post__api_broadcasts_2 } from './broadcasts-preflight.js';
 
-import { put__api_broadcasts_id_1, post__api_broadcasts_id_cancel_2, post__api_broadcasts_id_stop_3, post__api_broadcasts_id_resume_4, post__api_broadcasts_id_retry_failed_5 } from './broadcasts-lifecycle.js';
+import { put__api_broadcasts_id_1, post__api_broadcasts_id_cancel_2, post__api_broadcasts_id_stop_3, post__api_broadcasts_id_resume_4, post__api_broadcasts_id_retry_failed_5, get__api_broadcasts_id_retry_scope_6 } from './broadcasts-lifecycle.js';
 
 import { delete__api_broadcasts_id_1, post__api_broadcasts_id_send_2, post__api_broadcasts_id_send_segment_3 } from './broadcasts-delivery.js';
 
@@ -94,6 +94,14 @@ broadcasts.post('/api/broadcasts/:id/stop', requirePermission(BROADCAST_JOB_STOP
 
 // POST /api/broadcasts/:id/resume — 止めた配信の続きを送る
 broadcasts.post('/api/broadcasts/:id/resume', requirePermission(BROADCAST_JOB_STOP_KEY), inputJsonBoundary(), post__api_broadcasts_id_resume_4);
+
+// GET /api/broadcasts/:id/retry-scope — 再送確認の窓を開くときに現在の対象範囲を取得する
+broadcasts.get(
+  '/api/broadcasts/:id/retry-scope',
+  denyReadOnly(),
+  requirePermission(BROADCAST_JOB_RETRY_KEY),
+  get__api_broadcasts_id_retry_scope_6,
+);
 
 // POST /api/broadcasts/:id/retry-failed — 失敗した相手だけ送り直す
 //

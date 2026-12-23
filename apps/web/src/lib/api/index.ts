@@ -21,6 +21,7 @@ export type {
   WebhookRetryScope,
   BroadcastRetryScope,
   BroadcastRetryBreakdown,
+  BroadcastRetryScopeSnapshot,
 } from '@line-crm/shared';
 /**
  * セッションがサーバーに届かなかったときに投げる合図。

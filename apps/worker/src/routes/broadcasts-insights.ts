@@ -7,7 +7,7 @@ import { parseJsonArray } from './broadcast-json.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getBroadcastById, countBroadcastLedger, getBroadcastRetryScopes, deriveBroadcastDisplayStatus, BROADCAST_DISPLAY_STATUS_LABELS } from '@line-crm/db';
+import { getBroadcastById, countBroadcastLedger, countRetryableRecipients, deriveBroadcastDisplayStatus, BROADCAST_DISPLAY_STATUS_LABELS } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { addTestLabel, assertMessagePartsResolved, autoTrackMessageParts, buildMessages, combinedMessageContent, parseBroadcastMessageParts, renderMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import type { SegmentCondition } from '@line-crm/shared';
@@ -19,7 +19,7 @@ import { scopeSegmentQuery } from '../services/segment-query-scope.js';
 import { ACCOUNT_KEYS } from '../middleware/feature-body-accounts.js';
 import { ACCOUNT_QUERY_KEYS } from '../middleware/tenant-scope.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
-import { canAccessBroadcast, failedBreakdown, ACCOUNT_ACCESS_ERROR } from './broadcasts-definition.js';
+import { canAccessBroadcast, countRetryableUnsent, failedBreakdown, ACCOUNT_ACCESS_ERROR } from './broadcasts-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_broadcasts_id_insight_1 = async (c: Context<Env, "/api/broadcasts/:id/insight">) => {
@@ -461,12 +461,12 @@ export const get__api_broadcasts_id_progress_4 = async (c: Context<Env, "/api/br
    * `successCount` だけだと「残りは失敗」と読めてしまい、送達不明の相手を
    * 再送してよいものと誤解させる。
    */
-  const [ledger, breakdown, retry] = await Promise.all([
+  const [ledger, breakdown, retryableCount, retryableUnsent] = await Promise.all([
     countBroadcastLedger(c.env.DB, id),
     failedBreakdown(c.env.DB, id),
-    getBroadcastRetryScopes(c.env.DB, id),
+    countRetryableRecipients(c.env.DB, id),
+    countRetryableUnsent(c.env.DB, id),
   ]);
-  const {retryableCount,retryScopes,retryBreakdown}=retry;
   const ledgerRows = ledger.sent + ledger.failed + ledger.unknown + ledger.claimed;
   const displayStatus = deriveBroadcastDisplayStatus({
     status: broadcast.status,
@@ -496,8 +496,8 @@ export const get__api_broadcasts_id_progress_4 = async (c: Context<Env, "/api/br
         failedTemporary: breakdown.temporary,
         failedPermanent: breakdown.permanent,
         unknown: ledger.unknown,
-        inFlight: Math.max(0, ledger.claimed - retryBreakdown.unsent),
-        retryableCount,retryScopes,retryBreakdown,
+        inFlight: Math.max(0, ledger.claimed - retryableUnsent),
+        retryableCount,
       },
       perAccountStats,
     },

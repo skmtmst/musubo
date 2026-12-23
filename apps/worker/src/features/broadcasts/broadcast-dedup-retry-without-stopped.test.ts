@@ -130,12 +130,23 @@ describe('複数アカウント重複除外配信の停止分を含めない再�
     `).run();
 
     const app = createApp(fixture.db);
-    const progressRes = await app.request('/api/broadcasts/b-same-batch/progress');
-    expect(progressRes.status).toBe(200);
-    const progressBody = await progressRes.json() as {
-      data: { ledger: { retryScopes: { withoutStopped: unknown }; retryBreakdown: Record<string, number> } };
+    const detailPollRes = await app.request('/api/broadcasts/b-same-batch');
+    expect(detailPollRes.status).toBe(200);
+    const detailPollBody = await detailPollRes.json() as { data: { ledger: Record<string, unknown> } };
+    expect(detailPollBody.data.ledger.retryScopes).toBeUndefined();
+    expect(detailPollBody.data.ledger.retryBreakdown).toBeUndefined();
+
+    const scopeRes = await app.request('/api/broadcasts/b-same-batch/retry-scope');
+    expect(scopeRes.status).toBe(200);
+    const scopeBody = await scopeRes.json() as {
+      data: {
+        retryScopes: { withoutStopped: unknown };
+        retryBreakdown: Record<string, number>;
+        inactiveAccountCount: number;
+      };
     };
-    expect(progressBody.data.ledger.retryBreakdown).toEqual({
+    expect(scopeBody.data.inactiveAccountCount).toBe(0);
+    expect(scopeBody.data.retryBreakdown).toEqual({
       rateLimited: 1,
       stopped: 1,
       interpolation: 0,
@@ -147,7 +158,7 @@ describe('複数アカウント重複除外配信の停止分を含めない再�
       headers: CONFIRM_HEADERS,
       body: JSON.stringify({
         expectedVersion: 2,
-        scope: progressBody.data.ledger.retryScopes.withoutStopped,
+        scope: scopeBody.data.retryScopes.withoutStopped,
       }),
     });
     expect(retryRes.status).toBe(202);
@@ -187,37 +198,37 @@ describe('複数アカウント重複除外配信の停止分を含めない再�
     `).run();
 
     const app = createApp(fixture.db);
-    const detailRes = await app.request('/api/broadcasts/b-unreached');
-    expect(detailRes.status).toBe(200);
-    const detailBody = await detailRes.json() as {
+    const scopeRes = await app.request('/api/broadcasts/b-unreached/retry-scope');
+    expect(scopeRes.status).toBe(200);
+    const scopeBody = await scopeRes.json() as {
       data: {
-        ledger: {
-          retryableCount: number;
-          retryBreakdown: Record<string, number>;
-          retryScopes: { all: { expectedCount: number }; withoutStopped: { expectedCount: number } };
-        };
+        retryableCount: number;
+        inactiveAccountCount: number;
+        retryBreakdown: Record<string, number>;
+        retryScopes: { all: { expectedCount: number }; withoutStopped: { expectedCount: number } };
       };
     };
-    expect(detailBody.data.ledger.retryBreakdown).toEqual({
+    expect(scopeBody.data.retryBreakdown).toEqual({
       rateLimited: 1,
       stopped: 2,
       interpolation: 0,
       unsent: 0,
     });
-    expect(detailBody.data.ledger.retryableCount).toBe(3);
-    expect(detailBody.data.ledger.retryScopes.all.expectedCount).toBe(3);
-    expect(detailBody.data.ledger.retryScopes.withoutStopped.expectedCount).toBe(1);
+    expect(scopeBody.data.retryableCount).toBe(3);
+    expect(scopeBody.data.inactiveAccountCount).toBe(0);
+    expect(scopeBody.data.retryScopes.all.expectedCount).toBe(3);
+    expect(scopeBody.data.retryScopes.withoutStopped.expectedCount).toBe(1);
 
     const retryWithoutStopped = await app.request('/api/broadcasts/b-unreached/retry-failed', {
       method: 'POST',
       headers: CONFIRM_HEADERS,
       body: JSON.stringify({
         expectedVersion: 2,
-        scope: detailBody.data.ledger.retryScopes.withoutStopped,
+        scope: scopeBody.data.retryScopes.withoutStopped,
       }),
     });
     expect(retryWithoutStopped.status).toBe(202);
-    expect(await retryWithoutStopped.json()).toMatchObject({ retryTargets: 1, attemptNo: 2 });
+    expect(await retryWithoutStopped.json()).toMatchObject({ retryTargets: 1, attemptNo: 2, skippedInactiveCount: 0 });
 
     const firstRun = await runDedupFromDb('b-unreached');
     expect(firstRun.sentUserIds).toEqual(['Uf2']);
@@ -226,17 +237,17 @@ describe('複数アカウント重複除外配信の停止分を含めない再�
 
     // 完了状態へ進んだあと、停止分を含める再送を選べば f4, f5 だけに1通ずつ送られ、既送の f1, f2, f3 には二度送らない。
     fixture.raw.prepare(`UPDATE broadcasts SET status = 'sent' WHERE id = 'b-unreached'`).run();
-    const afterFirstDetail = await (await app.request('/api/broadcasts/b-unreached')).json() as {
-      data: { version: number; ledger: { retryScopes: { all: { expectedCount: number } } } };
+    const afterFirstScope = await (await app.request('/api/broadcasts/b-unreached/retry-scope')).json() as {
+      data: { version: number; retryScopes: { all: { expectedCount: number } } };
     };
-    expect(afterFirstDetail.data.ledger.retryScopes.all.expectedCount).toBe(2);
+    expect(afterFirstScope.data.retryScopes.all.expectedCount).toBe(2);
 
     const retryWithStopped = await app.request('/api/broadcasts/b-unreached/retry-failed', {
       method: 'POST',
       headers: CONFIRM_HEADERS,
       body: JSON.stringify({
-        expectedVersion: afterFirstDetail.data.version,
-        scope: afterFirstDetail.data.ledger.retryScopes.all,
+        expectedVersion: afterFirstScope.data.version,
+        scope: afterFirstScope.data.retryScopes.all,
       }),
     });
     expect(retryWithStopped.status).toBe(202);
@@ -245,5 +256,196 @@ describe('複数アカウント重複除外配信の停止分を含めない再�
     const secondRun = await runDedupFromDb('b-unreached');
     expect(secondRun.sentUserIds.sort()).toEqual(['Uf4', 'Uf5']);
     expect(secondRun.result.complete).toBe(true);
+  });
+
+  async function seedTwoAccountDedup(id: string, status: string, stoppedAt: string | null) {
+    const audience = await computeDedupBroadcastPreview(fixture.db, ['acc-1', 'acc-2'], ['acc-1', 'acc-2']);
+    const identOf = (friendId: string) =>
+      audience.perAccount.flatMap((a) => a.recipients).find((r) => r.friendId === friendId)!.identKey;
+    fixture.raw.prepare(`
+      INSERT INTO broadcasts
+        (id, title, message_type, message_content, target_type, account_ids, dedup_priority,
+         status, batch_offset, track_links, dedup_progress, stopped_at, send_attempt_no, lock_version, created_at)
+      VALUES (?, '合同', 'text', 'お知らせ', 'multi-account-dedup', '["acc-1","acc-2"]', '["acc-1","acc-2"]',
+         ?, 0, 0, ?, ?, 1, 2, '2026-10-01T09:00:00.000+09:00')
+    `).run(id, status, JSON.stringify({ sentIdentKeys: [identOf('f1'), identOf('f3')], audience }), stoppedAt);
+    fixture.raw.prepare(`
+      INSERT INTO broadcast_send_claims
+        (broadcast_id, friend_id, line_account_id, attempt_no, state, dispatched_at, settled_at, error_code, created_at, updated_at)
+      VALUES
+        (?, 'f1', 'acc-1', 1, 'sent', 'x', 'x', NULL, 'x', 'x'),
+        (?, 'f3', 'acc-1', 1, 'sent', 'x', 'x', NULL, 'x', 'x'),
+        (?, 'f2', 'acc-1', 1, 'failed', 'x', 'x', 'line_http_429', 'x', 'x')
+    `).run(id, id, id);
+  }
+
+  it('停止中かつ店舗2が稼働停止中に再送し送信前に店舗2を有効化しても f2 だけに送り、店舗2の有効化後に改めて選べる', async () => {
+    await seedTwoAccountDedup('b-inactive-stopped', 'sending', '2026-10-01T10:00:00.000+09:00');
+    fixture.raw.exec(`UPDATE line_accounts SET is_active = 0 WHERE id = 'acc-2'`);
+
+    const app = createApp(fixture.db);
+    const scopeBody = await (await app.request('/api/broadcasts/b-inactive-stopped/retry-scope')).json() as {
+      data: {
+        version: number;
+        retryableCount: number;
+        inactiveAccountCount: number;
+        retryScopes: {
+          withoutStopped: { expectedCount: number; includeStopped: boolean; before: string; token: string };
+          all: { expectedCount: number; includeStopped: boolean; before: string; token: string };
+        };
+      };
+    };
+    expect(scopeBody.data.retryableCount).toBe(1);
+    expect(scopeBody.data.inactiveAccountCount).toBe(2);
+    expect(scopeBody.data.retryScopes.withoutStopped.expectedCount).toBe(1);
+    expect(scopeBody.data.retryScopes.all.expectedCount).toBe(1);
+
+    const retryRes = await app.request('/api/broadcasts/b-inactive-stopped/retry-failed', {
+      method: 'POST',
+      headers: CONFIRM_HEADERS,
+      body: JSON.stringify({
+        expectedVersion: 2,
+        scope: scopeBody.data.retryScopes.withoutStopped,
+      }),
+    });
+    expect(retryRes.status).toBe(202);
+    expect(await retryRes.json()).toMatchObject({
+      retryTargets: 1,
+      attemptNo: 2,
+      skippedInactiveCount: 2,
+    });
+
+    // 送信処理が走る前に店舗2を有効化しても、今回の試行では f2 だけに送る
+    fixture.raw.exec(`UPDATE line_accounts SET is_active = 1 WHERE id = 'acc-2'`);
+    const firstRun = await runDedupFromDb('b-inactive-stopped');
+    expect(firstRun.sentUserIds).toEqual(['Uf2']);
+    expect(firstRun.result.complete).toBe(true);
+
+    // 完了後に改めて範囲を開けば、有効化された店舗2の f4, f5 を選んで送ることができ、既送分には二重送信しない
+    fixture.raw.prepare(`UPDATE broadcasts SET status = 'sent' WHERE id = 'b-inactive-stopped'`).run();
+    const secondScope = await (await app.request('/api/broadcasts/b-inactive-stopped/retry-scope')).json() as {
+      data: {
+        version: number;
+        inactiveAccountCount: number;
+        retryScopes: { all: { expectedCount: number; includeStopped: boolean; before: string; token: string } };
+      };
+    };
+    expect(secondScope.data.inactiveAccountCount).toBe(0);
+    expect(secondScope.data.retryScopes.all.expectedCount).toBe(2);
+
+    const secondRetry = await app.request('/api/broadcasts/b-inactive-stopped/retry-failed', {
+      method: 'POST',
+      headers: CONFIRM_HEADERS,
+      body: JSON.stringify({
+        expectedVersion: secondScope.data.version,
+        scope: secondScope.data.retryScopes.all,
+      }),
+    });
+    expect(secondRetry.status).toBe(202);
+    expect(await secondRetry.json()).toMatchObject({ retryTargets: 2, attemptNo: 3, skippedInactiveCount: 0 });
+
+    const secondRun = await runDedupFromDb('b-inactive-stopped');
+    expect(secondRun.sentUserIds.sort()).toEqual(['Uf4', 'Uf5']);
+  });
+
+  it('送信完了後に台帳未登録の別店舗宛先が残っている配信でも、停止分を含めない再送では混み合い失敗の f2 だけに送る', async () => {
+    await seedTwoAccountDedup('b-sent-unclaimed', 'sent', null);
+    const app = createApp(fixture.db);
+    const scopeBody = await (await app.request('/api/broadcasts/b-sent-unclaimed/retry-scope')).json() as {
+      data: {
+        version: number;
+        retryBreakdown: Record<string, number>;
+        retryScopes: {
+          withoutStopped: { expectedCount: number; includeStopped: boolean; before: string; token: string };
+          all: { expectedCount: number; includeStopped: boolean; before: string; token: string };
+        };
+      };
+    };
+    expect(scopeBody.data.retryBreakdown).toEqual({
+      rateLimited: 1,
+      stopped: 2,
+      interpolation: 0,
+      unsent: 0,
+    });
+    expect(scopeBody.data.retryScopes.withoutStopped.expectedCount).toBe(1);
+    expect(scopeBody.data.retryScopes.all.expectedCount).toBe(3);
+
+    const retryRes = await app.request('/api/broadcasts/b-sent-unclaimed/retry-failed', {
+      method: 'POST',
+      headers: CONFIRM_HEADERS,
+      body: JSON.stringify({
+        expectedVersion: 2,
+        scope: scopeBody.data.retryScopes.withoutStopped,
+      }),
+    });
+    expect(retryRes.status).toBe(202);
+    const run = await runDedupFromDb('b-sent-unclaimed');
+    expect(run.sentUserIds).toEqual(['Uf2']);
+  });
+
+  it('範囲指定なしの従来要求や台帳行の欠落があっても、2回目以降の試行では押さえた宛先だけに送り停止店舗へは送らない', async () => {
+    await seedTwoAccountDedup('b-legacy-unscoped', 'sent', null);
+    fixture.raw.exec(`UPDATE line_accounts SET is_active = 0 WHERE id = 'acc-2'`);
+
+    const app = createApp(fixture.db);
+    const retryRes = await app.request('/api/broadcasts/b-legacy-unscoped/retry-failed', {
+      method: 'POST',
+      headers: CONFIRM_HEADERS,
+      body: JSON.stringify({ expectedVersion: 2 }),
+    });
+    expect(retryRes.status).toBe(202);
+    expect(await retryRes.json()).toMatchObject({
+      retryTargets: 1,
+      attemptNo: 2,
+      skippedInactiveCount: 2,
+    });
+
+    // 仮に台帳から停止店舗の行が無く送信前に店舗2が有効化されても、2回目以降の送信側は押さえた行だけに送る
+    fixture.raw.exec(`DELETE FROM broadcast_send_claims WHERE broadcast_id = 'b-legacy-unscoped' AND friend_id = 'f5'`);
+    fixture.raw.exec(`UPDATE line_accounts SET is_active = 1 WHERE id = 'acc-2'`);
+
+    const run = await runDedupFromDb('b-legacy-unscoped');
+    expect(run.sentUserIds).toEqual(['Uf2']);
+  });
+
+  it('照合とbatch実行のあいだに未到達宛先が送達不明として記録された場合、最終件数照合でbatch全体を巻き戻して409を返す', async () => {
+    await seedTwoAccountDedup('b-final-count-guard', 'sending', '2026-10-01T10:00:00.000+09:00');
+    const app = createApp(fixture.db);
+    const scopeBody = await (await app.request('/api/broadcasts/b-final-count-guard/retry-scope')).json() as {
+      data: { retryScopes: { all: { expectedCount: number; includeStopped: boolean; before: string; token: string } } };
+    };
+    expect(scopeBody.data.retryScopes.all.expectedCount).toBe(3);
+
+    let injected = false;
+    const raceDb = {
+      ...fixture.db,
+      async batch(statements: D1PreparedStatement[]) {
+        if (!injected && statements.length >= 4) {
+          injected = true;
+          fixture.raw.prepare(`
+            INSERT INTO broadcast_send_claims
+              (broadcast_id, friend_id, line_account_id, attempt_no, state, dispatched_at, settled_at, error_code, created_at, updated_at)
+            VALUES ('b-final-count-guard', 'f4', 'acc-2', 1, 'unknown', 'x', 'x', 'stopped_mid_dispatch', 'x', 'x')
+          `).run();
+        }
+        return fixture.db.batch(statements);
+      },
+    } as D1Database;
+
+    const retryRes = await createApp(raceDb).request('/api/broadcasts/b-final-count-guard/retry-failed', {
+      method: 'POST',
+      headers: CONFIRM_HEADERS,
+      body: JSON.stringify({
+        expectedVersion: 2,
+        scope: scopeBody.data.retryScopes.all,
+      }),
+    });
+    expect(retryRes.status).toBe(409);
+    expect(await retryRes.json()).toMatchObject({
+      code: 'BULK_SCOPE_CHANGED',
+      data: { currentCount: 2 },
+    });
+    const row = fixture.raw.prepare(`SELECT send_attempt_no, lock_version FROM broadcasts WHERE id = 'b-final-count-guard'`).get();
+    expect(row).toEqual({ send_attempt_no: 1, lock_version: 2 });
   });
 });
