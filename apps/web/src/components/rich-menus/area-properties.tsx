@@ -1,5 +1,6 @@
 'use client'
 
+import ListState from '@/components/shared/list-state'
 import { INTENT_OPTIONS } from './area-intent-options'
 import TagPickerField from '@/components/shared/tag-picker-field'
 import { useId, useState } from 'react'
@@ -362,6 +363,15 @@ export function AreaProperties({
     </p>
   )
 
+  // フォームを読み込み中・読めなかった時は「まだありません」と言わない。
+  const formsStateBody = candidatesStatus?.forms === 'loading'
+    ? <ListState kind="loading" />
+    : candidatesStatus?.forms === 'error'
+      ? <ListState kind="error" title="回答フォームを読み込めませんでした" onRetry={onRetryCandidates} />
+      : candidatesStatus?.forms === 'forbidden'
+        ? <ListState kind="forbidden" title="回答フォームを見る権限がありません" />
+        : null
+
   function changeIntent(next: RichMenuAreaIntent) {
     onUpdate({
       intent: next,
@@ -476,7 +486,7 @@ export function AreaProperties({
                     onUpdate({ actionData: { ...data, uri } })
                   }} />
               }
-              return kind === 'uri' ? urlBody : kind === 'form' && forms.length === 0 ? formEmpty : extraIntentOf(kind) ? null : undefined
+              return kind === 'uri' ? urlBody : kind === 'form' && forms.length === 0 ? formsStateBody ?? formEmpty : extraIntentOf(kind) ? null : undefined
             }}
           /></SaveErrorField>
         </div>
