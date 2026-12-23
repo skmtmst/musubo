@@ -343,4 +343,24 @@ it('総数と続きがあるカーソルの一覧は、移動できない番号�
   expect((pager?.querySelector('[aria-label="次のページ"]') as HTMLButtonElement).disabled).toBe(false)
 })
 
+it('1通目の条件外・遅延配信はシナリオ登録済みでも「案内＋開始」にせず理由を出す', () => {
+  const unmatched = run({
+    status: 'suppressed',
+    errorCode: 'first_step_condition_not_met',
+    deliveryCount: 0,
+    scenario: { id: 'scenario-1', name: '7日間フォロー', enrollmentId: 'en-1', started: true },
+  })
+  expect(resultView(unmatched)).toEqual({ label: '配信なし', tone: 'neutral' })
+  expect(actionText(unmatched)).toBe('条件に合わないため送りませんでした')
+
+  const delayed = run({
+    status: 'suppressed',
+    errorCode: 'first_step_scheduled_later',
+    deliveryCount: 0,
+    scenario: { id: 'scenario-1', name: '7日間フォロー', enrollmentId: 'en-1', started: true },
+  })
+  expect(resultView(delayed)).toEqual({ label: '配信予定', tone: 'neutral' })
+  expect(actionText(delayed)).toBe('設定時刻に定期配信から送ります')
+})
+
 afterEach(() => { verifiedStaffRole(null) })

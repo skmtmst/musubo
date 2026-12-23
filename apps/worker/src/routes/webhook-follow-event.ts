@@ -18,7 +18,7 @@ import { applyFriendAddRouting } from '../features/friends/friend-add-routing/in
 import { fireEvent, logOutgoingMessage } from '../services/event-bus.js';
 
 import { buildMessage } from '../services/step-delivery.js';
-import { pushImmediateFirstStep } from '../services/immediate-first-step.js';
+import { pushImmediateFirstStep, type ImmediateSkipReason } from '../services/immediate-first-step.js';
 
 import type { Env } from '../worker-env.js';
 import { awardActivityMileage } from '../services/activity-mileage.js';
@@ -389,6 +389,16 @@ export async function handleFollowEvent(
     }
     let scenarioEnrollmentId = routing?.enrollments[0]?.enrollment.id ?? null;
     let friendAddDeliveryCount = 0;
+    let hasRuleTextError = false;
+    let hasScenarioDispatchError = false;
+    let hasFirstStepConditionUnmatched = false;
+    let hasFirstStepScheduledLater = false;
+    let hasFirstStepEvaluationFailed = false;
+    const noteFirstStepSkipReason = (reason: ImmediateSkipReason): void => {
+      if (reason === 'condition_unmatched') hasFirstStepConditionUnmatched = true;
+      else if (reason === 'scheduled_later') hasFirstStepScheduledLater = true;
+      else if (reason === 'condition_evaluation_failed') hasFirstStepEvaluationFailed = true;
+    };
 
     if (routing?.messageText && !routing.suppressed && sendRight) {
       try {
@@ -408,7 +418,10 @@ export async function handleFollowEvent(
           await logOutgoingMessage(db, { friendId: friend.id, messageType: 'text', content,
             deliveryType: 'push', source: 'friend_add', lineAccountId });
         }
-      } catch (error) { logWebhookStepFailure('friend_add_rule_text', error, lineAccountId, event); }
+      } catch (error) {
+        hasRuleTextError = true;
+        logWebhookStepFailure('friend_add_rule_text', error, lineAccountId, event);
+      }
     }
 
     if (routing?.routed) {
@@ -418,8 +431,14 @@ export async function handleFollowEvent(
           // 「前回読んだところから」で再開したぶんは、ここで1通目を出さない。
           // 出すと続きではなく最初の1通がもう一度届く。次の通は
           // next_delivery_at を見て cron が出す。
-          if (resumed) continue;
-          if (routing.timing !== 'immediate') continue;
+          if (resumed) {
+            hasFirstStepScheduledLater = true;
+            continue;
+          }
+          if (routing.timing !== 'immediate') {
+            hasFirstStepScheduledLater = true;
+            continue;
+          }
           // 回収されていたら古い持ち主として送らない。
           // 送る直前に関門を通す（持ち主の確認・期限の延長・送信の印）。
           if (!(await holdSendRight({ external: true }))) break;
@@ -433,6 +452,7 @@ export async function handleFollowEvent(
               reply: { client: lineClient, replyToken: event.replyToken },
               skipCooldown: true,
               onSendOutcome: noteSendOutcome,
+              onSkipReason: noteFirstStepSkipReason,
               // 送達不明のまま cron に送り直させない（二重に届く）。
               unknownSendPolicy: 'stop' as const,
               retryKey: sendRetryKey(`routed:${scenarioId}`),
@@ -444,6 +464,7 @@ export async function handleFollowEvent(
             logger.log("routes_webhook_log");
           }
         } catch (err) {
+          hasScenarioDispatchError = true;
           logWebhookStepFailure('routed_scenario_delivery', err, lineAccountId, event);
         }
       }
@@ -493,6 +514,7 @@ export async function handleFollowEvent(
               reply: { client: lineClient, replyToken: event.replyToken },
               skipCooldown: true,
               onSendOutcome: noteSendOutcome,
+              onSkipReason: noteFirstStepSkipReason,
               // 送達不明のまま cron に送り直させない（二重に届く）。
               unknownSendPolicy: 'stop' as const,
               retryKey: sendRetryKey(`scenario:${scenario.id}`),
@@ -504,6 +526,7 @@ export async function handleFollowEvent(
             logger.log("routes_webhook_log");
           }
         } catch (err) {
+          hasScenarioDispatchError = true;
           logWebhookStepFailure('scenario_enrollment', err, lineAccountId, event);
         }
       }
@@ -663,6 +686,26 @@ export async function handleFollowEvent(
      */
     const deliveryUnknown = currentSendOutcome() === 'unknown';
     const actionFailed = (routing?.actionFailureCount ?? 0) > 0;
+    const hasDeliveryAttemptError =
+      currentSendOutcome() === 'failed'
+      || hasFirstStepEvaluationFailed
+      || hasRuleTextError
+      || hasScenarioDispatchError;
+    // 送信失敗や判定エラーが無く、1通目の条件外または時刻指定・遅延配信で見送ったときは
+    // 失敗（partial_failed / send_failed）に入れず suppressed＋理由コードで残す。
+    const nonFailureSkipCode =
+      !delivered
+      && !stoppedRefDiscarded
+      && !routing?.suppressed
+      && !claimError
+      && !previousDispatchUnknown
+      && sendRight
+      && !deliveryUnknown
+      && !hasDeliveryAttemptError
+        ? (hasFirstStepScheduledLater
+          ? 'first_step_scheduled_later'
+          : (hasFirstStepConditionUnmatched ? 'first_step_condition_not_met' : null))
+        : null;
     const deliveryErrorCode = (stoppedRefDiscarded ? 'entry_route_stopped' : null)
       ?? routing?.suppressReason
       ?? (claimError
@@ -671,8 +714,13 @@ export async function handleFollowEvent(
           ? 'delivery_unknown'
           : (!sendRight
             ? 'duplicate_in_flight'
-            : (deliveryUnknown ? 'delivery_unknown' : (delivered ? null : 'send_failed')))));
-    const deliveryStatus = (stoppedRefDiscarded || routing?.suppressed)
+            : (deliveryUnknown
+              ? 'delivery_unknown'
+              : (delivered
+                ? null
+                : (nonFailureSkipCode
+                  ?? (hasFirstStepEvaluationFailed ? 'condition_evaluation_failed' : 'send_failed')))))));
+    const deliveryStatus = (stoppedRefDiscarded || routing?.suppressed || nonFailureSkipCode !== null)
       ? 'suppressed' as const
       : (delivered ? 'completed' as const : 'partial_failed' as const);
     const ledgerErrorCode = actionFailed ? 'action_failed' : deliveryErrorCode;

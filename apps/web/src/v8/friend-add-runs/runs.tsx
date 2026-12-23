@@ -47,7 +47,7 @@ import { api, type FriendAddRunList } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
 import { describeFriendAddFailure } from '@/v8/friend-add/public/failure/index'
 import { useCursorStack } from '@/v8/friend-add/public/use-cursor-stack/index'
-import { csvCell, elapsedText, formatJstDateTime, jstTime, routingAction, routingLabel } from './status';
+import { csvCell, elapsedText, FIRST_STEP_CONDITION_NOT_MET_CODE, FIRST_STEP_SCHEDULED_LATER_CODE, formatJstDateTime, jstTime, routingAction, routingLabel } from './status';
 import styles from './runs.module.css'
 import { csvFileName } from '@/lib/csv-file-name';
 import { emptyValue } from '@/components/shared/empty-value';
@@ -94,6 +94,9 @@ function displayNameOf(item: RunItem): string {
 
 /** 結果の札。以前からの友だちで案内を送らなかった記録は「再追加」（絵どおり）。 */
 export function resultView(item: RunItem): { label: string; tone: StatusBadgeTone } {
+  if (item.status === 'suppressed' && (item.errorCode === FIRST_STEP_CONDITION_NOT_MET_CODE || item.errorCode === FIRST_STEP_SCHEDULED_LATER_CODE)) {
+    return routingLabel(item.status, item.errorCode)
+  }
   if (item.friendKind === 'returning' && item.status === 'suppressed') return { label: '再追加', tone: 'neutral' }
   return routingLabel(item.status, item.errorCode)
 }
@@ -104,6 +107,9 @@ export function actionText(item: RunItem): string {
     return item.deliveryCount > 0 && item.scenario && !item.scenario.started
       ? '案内は届いた・シナリオを始められなかった'
       : routingAction(item.status, item.errorCode)
+  }
+  if (item.status === 'suppressed' && (item.errorCode === FIRST_STEP_CONDITION_NOT_MET_CODE || item.errorCode === FIRST_STEP_SCHEDULED_LATER_CODE)) {
+    return routingAction(item.status, item.errorCode)
   }
   if (item.friendKind === 'returning' && item.status === 'suppressed') {
     return item.actions.total > 0 ? '以前からの友だち（再追加）→ 案内なし・処理だけ' : '以前からの友だち（再追加）→ 案内なし'
