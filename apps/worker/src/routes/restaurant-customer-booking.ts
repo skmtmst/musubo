@@ -17,7 +17,8 @@ import { logger } from '@line-crm/shared/server';
 import { identity } from './restaurant-customer-identity.js';
 import { restaurantCoursePhoto } from '../services/restaurant-customer-menu.js';
 import { registerRestaurantCustomerMenuRoutes } from './restaurant-customer-menu.js';
-import { restaurantSeatCapacity } from '../services/restaurant-seat-capacity.js';
+import { restaurantSeatCapacity, type CapacityExtraGuard } from '../services/restaurant-seat-capacity.js';
+import { RESTAURANT_CHANGE_RETRY, retryOnceOnRestaurantChange } from '../services/restaurant-change-retry.js';
 import { referralCandidates } from '../services/restaurant-referrals.js';
 import { collectInputs, parseLayout, normalizeBookingValue } from '@line-crm/shared';
 import { respondToRestaurantConfirmation, type RestaurantConfirmationResponse } from '../services/restaurant-confirmations.js';
@@ -48,10 +49,21 @@ import {
 } from '../services/restaurant-customer-booking.js';
 import { isAccountFeatureEnabled } from '@line-crm/db';
 export const restaurantCustomerBooking = new Hono<Env>();
+const CONDITIONS_CHANGED_MESSAGE = 'お店の受付の内容が変わりました。もう一度お選びください。';
+function conditionsChanged(c: Context<Env>) {
+  return liffBookingJson(c, { success: false, error: 'slot_conflict', reason: 'conditions_changed', message: CONDITIONS_CHANGED_MESSAGE }, 409);
+}
+/** 選んだ時刻が受けられないとき。理由が満席と分かる時だけ「埋まりました」の slot_conflict、ほかは断定しない。 */
+function slotUnavailable(c: Context<Env>, slot: { unavailableReason?: string } | undefined) {
+  return slot?.unavailableReason === 'full' ? liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409) : conditionsChanged(c);
+}
+
 restaurantCustomerBooking.onError((e, c) => {
   if(String(e).includes('RESTAURANT_FORM_CHANGED'))return liffBookingJson(c,{success:false,error:'reservation_form_changed'},409);
   if(e instanceof RestaurantReservationFormError)return liffBookingJson(c,{success:false,error:'reservation_form_unavailable'},503);
-  if (/RESTAURANT_CAPACITY_CHANGED|customer_table_conflict|customer_duplicate_booking|customer_line_capacity|restaurant_table_conflict|closure_conflict|UNIQUE constraint/.test(String(e))) {
+  // 1回読み直しても受付の内容の変更で止まったとき。満席と分からないので断定しない。
+  if (RESTAURANT_CHANGE_RETRY.test(String(e))) return conditionsChanged(c);
+  if (/customer_table_conflict|customer_duplicate_booking|customer_line_capacity|restaurant_table_conflict|closure_conflict|UNIQUE constraint/.test(String(e))) {
     return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
   }
   throw new UnexpectedRouteError(c, { success: false, error: 'booking_failed' });
@@ -170,7 +182,7 @@ restaurantCustomerBooking.get(
         );
   },
 );
-restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary(), async (c) => {
+restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary(), retryOnceOnRestaurantChange(async (c: Context<Env>) => {
   const self = await identity(c);
   if (self instanceof Response) return self;
   const body = await c.req
@@ -227,13 +239,14 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
       undefined,
       body.courseId,
     ),
-    slot = result?.data.slots.find(
-      (s) => s.startsAt === startsAt && s.available,
-    );
+    offered = result?.data.slots.find((s) => s.startsAt === startsAt),
+    slot = offered?.available ? offered : undefined;
   if (!result || !slot)
-    return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
+    return slotUnavailable(c, offered);
   // 店の営業時間の区切りで決めた枠の時間帯に、そのコースを出せるか（区切りの無い店は止めない）。
   if (!restaurantCourseServesIn(course, slot.servicePeriod)) return liffBookingJson(c,{success:false,error:'course_period_unavailable'},409);
+  const rulesGuard = result.bookingRulesGuard(startsAt);
+  if (!rulesGuard) return conditionsChanged(c);
   const capacity = result.capacity;
   const assignedTable = capacity.select({ startsAt, endsAt: slot.endsAt, guestCount: body.guestCount });
   if (!assignedTable) return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
@@ -242,7 +255,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
     Math.min(Date.now() + result.holdMinutes * 60000, Date.parse(startsAt)),
   ).toISOString();
   if(old){
-    const [,,refreshed]=await capacity.commit([result.allocationGuard,db.prepare(`UPDATE rt_reservations SET confirmation_revision=confirmation_revision+1, starts_at=?,ends_at=?,table_id=?,hold_expires_at=?,customer_version=customer_version+1,updated_at=datetime('now') WHERE id=? AND customer_version=? AND status='pending' AND julianday(hold_expires_at)<=julianday('now') AND EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?)) AND EXISTS(SELECT 1 FROM rt_tables WHERE id=? AND store_id=? AND is_active=1)`).bind(startsAt,slot.endsAt,tableId,expires,old.id,old.customer_version,store.id,result.hoursVersion,body.courseId||null,body.courseId||null,store.id,course?.durationMinutes??null,assignedTable.id,store.id)]);
+    const [,,refreshed]=await capacity.commit([result.allocationGuard,db.prepare(`UPDATE rt_reservations SET confirmation_revision=confirmation_revision+1, starts_at=?,ends_at=?,table_id=?,hold_expires_at=?,customer_version=customer_version+1,updated_at=datetime('now') WHERE id=? AND customer_version=? AND status='pending' AND julianday(hold_expires_at)<=julianday('now') AND EXISTS(SELECT 1 FROM rt_opening_hours_settings WHERE store_id=? AND version=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_menu_items WHERE id=? AND store_id=? AND status='active' AND kind='course' AND duration_minutes=?)) AND EXISTS(SELECT 1 FROM rt_tables WHERE id=? AND store_id=? AND is_active=1)`).bind(startsAt,slot.endsAt,tableId,expires,old.id,old.customer_version,store.id,result.hoursVersion,body.courseId||null,body.courseId||null,store.id,course?.durationMinutes??null,assignedTable.id,store.id)],[rulesGuard]);
     if(!refreshed.meta.changes)return liffBookingJson(c, {success:false,error:'version_conflict'},409);
     const row=await db.prepare('SELECT *,NULL seat_type FROM rt_reservations WHERE id=?').bind(old.id).first<CustomerReservationRow>();
     return liffBookingJson(c, {success:true,data:customerBooking(row!)});
@@ -273,14 +286,15 @@ restaurantCustomerBooking.post('/api/liff/restaurant/holds', inputJsonBoundary()
       result.hoursVersion,
       body.courseId || null, body.courseId || null, store.id, course?.durationMinutes ?? null,
       assignedTable.id, store.id,
-    )]);
+    )],[rulesGuard]);
   const saved = await db
     .prepare('SELECT *, (SELECT seat_type FROM rt_tables t WHERE t.id=rt_reservations.table_id AND t.store_id=rt_reservations.store_id) AS seat_type, (SELECT name FROM rt_menu_items m WHERE m.id=rt_reservations.course_id AND m.store_id=rt_reservations.store_id) AS course_name FROM rt_reservations WHERE id=?')
     .bind(id)
     .first<CustomerReservationRow>();
-  if (!saved) return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
+  // 営業時間の版・コース・卓の条件で入らなかった＝読んだ後に変わった。1回だけ読み直す。
+  if (!saved) throw new Error('RESTAURANT_HOURS_CHANGED');
   return liffBookingJson(c, { success: true, data: customerBooking(saved) }, 201);
-});
+}));
 async function customerBookings(db:D1Database,storeId:string,uid:string){
   const rows = (
       await db
@@ -312,7 +326,7 @@ function acceptReferral(db:D1Database,referralId:string,storeId:string,reservati
 for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
   restaurantCustomerBooking.post(
     `/api/liff/restaurant/reservations/:id/${action}`,
-    async (c) => {
+    retryOnceOnRestaurantChange(async (c: Context<Env>) => {
       const self = await identity(c);
       if (self instanceof Response) return self;
       const b = await c.req
@@ -410,6 +424,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         return liffBookingJson(c, { success: false, error: 'self_deadline_passed' }, 403);
       let availabilityCapacity: Awaited<ReturnType<typeof restaurantSeatCapacity>> | null = null;
       let allocationGuard: D1PreparedStatement | null = null;
+      let rulesGuard: CapacityExtraGuard | null = null;
       let starts = row.starts_at,
         ends = row.ends_at,
         table = row.table_id,
@@ -439,13 +454,14 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             row.id,
             courseId,
           ),
-          slot = available?.data.slots.find(
-            (s) => s.startsAt === starts && s.available,
-          );
+          offered = available?.data.slots.find((s) => s.startsAt === starts),
+          slot = offered?.available ? offered : undefined;
         if (!slot || !available)
-          return liffBookingJson(c, { success: false, error: 'slot_conflict' }, 409);
+          return slotUnavailable(c, offered);
         if (!restaurantCourseServesIn(await customerCourse(db, store.id, courseId), slot.servicePeriod))
           return liffBookingJson(c, { success: false, error: 'course_period_unavailable' }, 409);
+        rulesGuard = available.bookingRulesGuard(starts);
+        if (!rulesGuard) return conditionsChanged(c);
         ends = slot.endsAt;
         hoursVersion = available.hoursVersion;
         allocationGuard = available.allocationGuard;
@@ -508,7 +524,8 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         accountId:self.accountId,storeId:store.id,storeName:store.name,timezone:store.timezone,
         reservationId:row.id,version:next.customer_version,startsAt:starts,guestCount:count,to:self.uid,
       },confirmationContext):null;
-      const results = await (capacity?.commit ?? db.batch.bind(db))([
+      const commit = capacity ? (statements: D1PreparedStatement[]) => capacity.commit(statements, rulesGuard ? [rulesGuard] : []) : db.batch.bind(db);
+      const results = await commit([
         ...(formSnapshot?[formSnapshot.guard]:[]),
         ...(allocationGuard?[allocationGuard]:[]),
         db
@@ -591,7 +608,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       const saved=await db.prepare('SELECT *,NULL seat_type,(SELECT name FROM rt_menu_items WHERE id=rt_reservations.course_id) course_name FROM rt_reservations WHERE id=?').bind(next.id).first<CustomerReservationRow>();
       await finish(c,store,{reservationId:next.id,action});
       return liffBookingJson(c, { success: true, data: customerBooking({...saved!,seat_type:seatType}) });
-    },
+    }),
   );
 }
 

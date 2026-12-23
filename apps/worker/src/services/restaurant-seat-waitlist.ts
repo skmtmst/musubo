@@ -24,7 +24,8 @@ export async function promoteSeatWaitlist(db: D1Database, slot: SeatWaitlistSlot
   if(next.guest_count<table.min_capacity)return {promoted:false,reason:'no_fitting_table'};
   if(next.guest_count>table.max_capacity){const capacity=table.join_group?await db.prepare('SELECT SUM(min_capacity) AS min,SUM(max_capacity) AS max FROM rt_tables WHERE store_id=? AND join_group=? AND is_active=1').bind(slot.storeId,table.join_group).first<{min:number;max:number}>():null;if(!capacity||next.guest_count<capacity.min||next.guest_count>capacity.max)return {promoted:false,reason:'no_fitting_table'};}
   const capacity=await restaurantSeatCapacity(db,slot.storeId,next.starts_at,ends);
-  if (!capacity.settings.enabled || (next.line_uid && !await waitlistLineCapacityAvailable(
+  // 卓の自動割り当てがオフでも待ちの案内は止めない（オフは新しい予約を未配席にするだけ）。
+  if ((next.line_uid && !await waitlistLineCapacityAvailable(
     db, slot.storeId, { startsAt: next.starts_at, endsAt: ends, guestCount: next.guest_count }, capacity.state,
   ))) return { promoted: false, reason: 'unavailable' };
   const available=await openSeatTables(db,slot.storeId,next.starts_at,ends,next.guest_count);
@@ -35,7 +36,7 @@ export async function promoteSeatWaitlist(db: D1Database, slot: SeatWaitlistSlot
   const now = new Date(), holdMinutes = waitlistHoldMinutes(next.starts_at, now), start = Date.parse(next.starts_at);
   if (!available.some(t=>t.id===tableId||t.tableIds?.includes(tableId))) return {promoted:false,reason:'unavailable'};
   let result;
-  try { const results = await capacity.commit([db.prepare(`UPDATE rt_seat_waitlist SET confirmation_revision=confirmation_revision+1, status='invited',hold_minutes=?,invited_at=?,hold_expires_at=?,table_id=?,ends_at=?,notification_retry_key=?,updated_at=? WHERE id=? AND status='waiting'`).bind(holdMinutes, now.toISOString(), new Date(Math.min(start, now.getTime() + holdMinutes * 60_000)).toISOString(), tableId, ends, crypto.randomUUID(), now.toISOString(), next.id)]); result=results[1]; } catch(error) { if(/RESTAURANT_CAPACITY_CHANGED|closure_conflict|restaurant_table_conflict|customer_table_conflict/.test(String(error))) return {promoted:false,reason:'unavailable'}; throw error; }
+  try { const results = await capacity.commit([db.prepare(`UPDATE rt_seat_waitlist SET confirmation_revision=confirmation_revision+1, status='invited',hold_minutes=?,invited_at=?,hold_expires_at=?,table_id=?,ends_at=?,notification_retry_key=?,updated_at=? WHERE id=? AND status='waiting' AND guest_count=? AND starts_at=? AND ends_at IS ? AND julianday(starts_at)>julianday('now','+1 hour')`).bind(holdMinutes, now.toISOString(), new Date(Math.min(start, now.getTime() + holdMinutes * 60_000)).toISOString(), tableId, ends, crypto.randomUUID(), now.toISOString(), next.id, next.guest_count, next.starts_at, next.ends_at)]); result=results[1]; } catch(error) { if(/RESTAURANT_CAPACITY_CHANGED|closure_conflict|restaurant_table_conflict|customer_table_conflict/.test(String(error))) return {promoted:false,reason:'unavailable'}; throw error; }
   if (!result.meta.changes) return { promoted: false, reason: 'hold_active' };
   const entry = (await db.prepare('SELECT * FROM rt_seat_waitlist WHERE id=?').bind(next.id).first<SeatWaitlistEntry>())!;
   if (env) await dispatchWaitlistInvites(env, store.line_account_id ?? undefined, liffBaseUrl);

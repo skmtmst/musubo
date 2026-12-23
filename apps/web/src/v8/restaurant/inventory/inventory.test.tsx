@@ -233,11 +233,25 @@ describe('Y8SjT2 予約枠・在庫', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
+  it('予約枠を任された staff は配分を変えられ、営業時間は理由付きで止まる', async () => {
+    role.value = verifiedStaffRole('staff', ['/restaurant-test/inventory'])
+    render(<InventoryPage />)
+    await screen.findByText('19:00 の卓')
+    expect(screen.getByRole('button', { name: '基本配分をまとめて変更' }).getAttribute('aria-disabled')).not.toBe('true')
+    expect(screen.getByRole('button', { name: 'この日の配分を変更' }).getAttribute('aria-disabled')).not.toBe('true')
+    const day = screen.getByRole('switch', { name: '月曜日に予約を受ける' })
+    expect(day.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(day.getAttribute('aria-describedby')!)?.textContent).toBe(PERMISSION_LOCK_REASON.manager)
+  })
+
   it.each(['staff', 'viewer'] as const)('%sには変更ボタンを理由付きで残し、クリック・キーでも保存を始めない', async (value) => {
     role.value = verifiedStaffRole(value)
     render(<InventoryPage />)
     await screen.findByText('19:00 の卓')
     const reason = value === 'viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.feature
+    // 営業時間はオーナーと管理者だけが変える。
+    const hoursReason = value === 'viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.manager
+    const hoursControl = (control: HTMLElement) => /曜日|時間帯を足す/.test(control.getAttribute('aria-label') ?? control.textContent ?? '')
     expect(screen.getByText('予約サイト（グルメサイト）')).not.toBeNull()
     expect(screen.getByText('当日（ウォークイン）')).not.toBeNull()
     const controls = [
@@ -257,7 +271,7 @@ describe('Y8SjT2 予約枠・在庫', () => {
       expect((control as HTMLButtonElement).disabled).toBe(false)
       expect(control.tabIndex).toBe(0)
       const description = control.getAttribute('aria-describedby')
-      expect(description && document.getElementById(description)?.textContent).toBe(reason)
+      expect(description && document.getElementById(description)?.textContent).toBe(hoursControl(control) ? hoursReason : reason)
       expect(fireEvent.keyDown(control, { key: 'Enter' })).toBe(false)
       expect(fireEvent.keyDown(control, { key: ' ' })).toBe(false)
       fireEvent.click(control)

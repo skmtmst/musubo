@@ -14,3 +14,10 @@ it.each([
   expect(screen.getByText('予約の状態を確認してください')).toBeTruthy();
   expect(screen.queryByText('ご予約を受け付けました')).toBeNull();
 });
+
+it('受け付けた予約の内容は共通の Card（枠・影・角丸の標準）の中に出し、画面側で枠を手書きしない', () => {
+  render(<SeatDone booking={booking} storeName="お店" timeZone="Asia/Tokyo" cancelDeadlineMinutesBefore={60} changed={false} />);
+  const list = document.querySelector('dl')!;
+  expect(list.closest('[data-liff-card]')).toBeTruthy();
+  expect(list.className).not.toMatch(/outline|rounded|shadow|border/);
+});

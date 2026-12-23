@@ -9,6 +9,7 @@ const fixture = vi.hoisted(() => ({
   reservationsDay: vi.fn(),
   customerSearch: vi.fn(),
   createReservation: vi.fn(),
+  customerHistory: vi.fn(),
 }))
 
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
@@ -31,6 +32,7 @@ beforeEach(() => {
   })
   fixture.reservationsDay.mockResolvedValue({ data: { date: '2026-10-10', reservations: [] } })
   fixture.customerSearch.mockResolvedValue({ data: [] })
+  fixture.customerHistory.mockResolvedValue({ data: { visitCount: 0, visits: [] } })
   fixture.createReservation.mockResolvedValue({
     success: true,
     data: { id: 'created-1', tableId: 't2', lineNotice: { sent: true, reason: null } },
@@ -44,6 +46,40 @@ afterEach(() => {
 })
 
 describe('飲食店の共通「予約を入れる」ダイアログ', () => {
+  it('同じ電話番号の来店回数を参考に出し、アレルギーの欄には入れない', async () => {
+    fixture.customerHistory.mockResolvedValue({ data: { visitCount: 3, visits: [{ id: 'v1', starts_at: at(-10, 18), guest_count: 2, table_label: null, course_name: null, allergy_note: 'えび' }] } })
+    render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables}
+      preset={{ date: '2026-10-10', time: '18:30', tableId: 't3' }} onClose={vi.fn()} />)
+    const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
+    fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 一郎' } })
+    fireEvent.change(within(dialog).getByLabelText('電話番号'), { target: { value: '090-0000-11' } })
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(fixture.customerHistory).not.toHaveBeenCalled()
+    fireEvent.change(within(dialog).getByLabelText('電話番号'), { target: { value: '090-0000-1111' } })
+    expect(await within(dialog).findByText(/同じ電話番号の来店 3回・前回 .*・前回のアレルギー えび/)).toBeTruthy()
+    const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(fixture.createReservation).toHaveBeenCalledWith('account-1', expect.objectContaining({ note: null })))
+    expect(fixture.createReservation.mock.calls[0][1]).not.toHaveProperty('allergies')
+  })
+
+  it('店内メモはお客さまのご要望と分けて送り、メモだけ書いた時も閉じる前に確かめる', async () => {
+    const onClose = vi.fn()
+    render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables}
+      preset={{ date: '2026-10-10', time: '18:30', tableId: 't3' }} onClose={onClose} />)
+    const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
+    fireEvent.change(within(dialog).getByLabelText('店内メモ'), { target: { value: ' 窓側を希望 ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: /続ける|編集に戻る|戻る/ }))
+    fireEvent.change(within(dialog).getByLabelText('お名前'), { target: { value: '見本 一郎' } })
+    const submit = within(dialog).getByRole('button', { name: '予約を入れる' })
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(fixture.createReservation).toHaveBeenCalledWith('account-1', expect.objectContaining({ note: null, staffMemo: '窓側を希望' })))
+  })
+
   it('保存の途中で親が窓を閉じても、次に開いたときは入力も「閉じる」も使える', async () => {
     let finish: (value: { lineFailed: boolean }) => void = () => undefined
     const onSubmit = vi.fn(() => new Promise<{ lineFailed: boolean }>((resolve) => { finish = resolve }))

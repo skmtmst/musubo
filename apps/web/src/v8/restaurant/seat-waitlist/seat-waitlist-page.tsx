@@ -14,7 +14,6 @@ import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlState } from '@/components/shared/list-url-state'
 import Notice from '@/components/shared/notice'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-options'
-import { lockUnless } from '@/components/shared/permission-lock'
 import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { RowMenu } from '@/components/shared/row-actions'
 
@@ -26,10 +25,12 @@ import { ListPage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
 import { formatNumber } from '@/lib/format'
 import type { SeatWaitlistEntry } from '@/lib/restaurant-test-api'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { useStaffRole } from '@/lib/staff-role'
+import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useSeatWaitlistCancel } from './cancel-dialog'
 import { seatWaitlistMenuItems } from './entry-menu'
-import { LISTED_STATUSES, SEAT_WAITLIST_VIEWS, VIEW_LABEL, countSeatWaitlist, filterSeatWaitlist, isSeatWaitlistView, describeSeatWaitlistStatus, sortSeatWaitlist } from './model'
+import { LISTED_STATUSES, SEAT_WAITLIST_VIEWS, VIEW_LABEL, countSeatWaitlist, filterSeatWaitlist, isSeatWaitlistView, describeSeatWaitlistStatus, sortSeatWaitlist, SEAT_WAITLIST_NOTIFY_UNAVAILABLE } from './model'
 import { SEAT_WAITLIST_SERVER_LIMIT, useSeatWaitlist } from './use-seat-waitlist'
 import { useWaitlistStore } from './use-waitlist-store'
 
@@ -44,18 +45,14 @@ export const SEAT_WAITLIST_HELP = '満席の時間に、席が空くのを待っ
 
 const URL_DEFAULTS = { store: '', status: 'all', q: '', page: '1', size: String(DEFAULT_PAGE_SIZE) }
 
-function canWriteRole(role: string | null | undefined): boolean {
-  return canManageRole(role) || role === 'staff'
-}
-
 export default function SeatWaitlistPage() {
   usePageTitle('キャンセル待ち')
   const { selectedAccountId } = useAccount()
   const accountId = selectedAccountId ?? ''
   const role = useStaffRole()
-  const canWrite = canWriteRole(role)
+  const canWrite = canEditRestaurantReservations(role)
   /* 役割を確かめている間は押せないだけにし、確かめた後に書けない人は理由つきの押せない形にする。 */
-  const writeLock = role === null ? undefined : lockUnless(canWrite)
+  const writeLock = usePermissionLockReason(canWrite)
   const [url, setUrl] = useListUrlState(URL_DEFAULTS)
   const stores = useWaitlistStore(accountId, url.store)
   const {look:customerLook}=useCustomerLook(stores.store?.line_account_id??null)
@@ -76,8 +73,7 @@ export default function SeatWaitlistPage() {
   /* 数の帯の読み込み中は、店が決まってキャンセル待ちを読んでいる間だけ。店を決められない時は「—」。 */
   const countsLoading = (stores.loading || Boolean(storeId)) && !entries && !load.error && !stores.error && !stores.missing && !stores.empty
 
-  /* 空きを知らせる・予約にするは送る口がまだ無い（登録・期限・送り方は別のカードで決める）。押すと共通の準備中の窓。 */
-  const notify = () => { if (canWrite) preparing.open('空きを知らせる') }
+  /* 予約にするは送る口がまだ無い（登録・期限・送り方は別のカードで決める）。押すと共通の準備中の窓。 */
   const menuFor = (entry: SeatWaitlistEntry) => seatWaitlistMenuItems(entry, {
     lockedReason: writeLock,
     onConvert: () => { if (canWrite) preparing.open('予約にする') },
@@ -114,7 +110,7 @@ export default function SeatWaitlistPage() {
               <Td align="right">{`${formatNumber(entry.guest_count)}名`}</Td>
               <StatusCell><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></StatusCell>
               <Td>{entry.status === 'waiting' ? (
-                <Button size="compact" disabled={role === null} lockedReason={writeLock} onClick={notify}>空きを知らせる</Button>
+                <Button size="compact" disabled={role === null} lockedReason={writeLock ?? SEAT_WAITLIST_NOTIFY_UNAVAILABLE}>空きを知らせる</Button>
               ) : null}</Td>
               <ActionCell><RowMenu appearance="plain" label={`${name}の操作`} items={menuFor(entry)} /></ActionCell>
             </Tr>

@@ -1,5 +1,6 @@
 'use client'
 
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useUrlTab } from '@/lib/use-url-tab'
 import { useSearchParams } from 'next/navigation'
 
@@ -19,11 +20,11 @@ import ListState from '@/components/shared/list-state'
 import SegmentedControl from '@/components/shared/segmented'
 import { useAccount } from '@/contexts/account-context'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canEditFeature } from '@/lib/staff-capability'
 import { RestaurantShell, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { ClosuresBoard } from '@/v8/restaurant/closures/public/closures/index'
 import type { ClosureDialogTarget } from '@/v8/restaurant/closures/public/closure-dialog/index'
 import { todayIn } from '@/v8/restaurant/closures/public/format/index'
-import { canWriteRole } from '@/v8/restaurant/dashboard/public/summarize/index'
 import StockBoard from './stock'
 import ChannelsBoard from './channels'
 import RulesBoard from './rules'
@@ -59,7 +60,7 @@ function InventoryTabs({ ctx, tab, onTab, dialog, onDialog, heading, notice }: {
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
   /* 変更の可否を各画面へ渡し、変更操作は共通の理由付きロックで残す。 */
-  const canEdit = canManageRole(role)
+  const canEdit = canEditFeature('/restaurant-test/inventory', role)
   const today = todayIn(ctx.store?.timezone)
   /* 88: 店の行き来（上の段）が下線のタブなので、中の切り替え（下の段）は灰の箱の切り替えにする。 */
 
@@ -78,7 +79,7 @@ function InventoryTabs({ ctx, tab, onTab, dialog, onDialog, heading, notice }: {
   } else if (tab === 'rules') {
     body = <RulesBoard key={`${selectedAccountId}:${ctx.selectedStoreId}`} accountId={selectedAccountId} storeId={ctx.selectedStoreId} today={today} timezone={ctx.store?.timezone} canEdit={canEdit} />
   } else if (tab === 'channels') {
-    body = <ChannelsBoard accountId={selectedAccountId} storeId={ctx.selectedStoreId} storeName={ctx.store?.id === ctx.selectedStoreId ? ctx.store.name : null} date={today} canEdit={canEdit} timezone={ctx.store?.timezone} />
+    body = <ChannelsBoard accountId={selectedAccountId} storeId={ctx.selectedStoreId} storeName={ctx.store?.id === ctx.selectedStoreId ? ctx.store.name : null} date={today} canEdit={canManageRole(role)} timezone={ctx.store?.timezone} />
   } else {
     body = (
       <ClosuresBoard
@@ -86,8 +87,8 @@ function InventoryTabs({ ctx, tab, onTab, dialog, onDialog, heading, notice }: {
         ctx={ctx}
         accountId={selectedAccountId}
         today={today}
-        canWrite={canWriteRole(role)}
-        canGoogle={canManageRole(role)}
+        canWrite={canEdit}
+        canGoogle={canEditFeature('/restaurant-test/google', role)}
         dialog={dialog}
         onDialog={onDialog}
         onOpenManualHours={() => {
@@ -120,6 +121,8 @@ export default function InventoryPage() {
   const [tab, setTab] = useUrlTab(['stock', 'channels', 'rules', 'closures'] as const, 'stock')
   const [dialog, setDialog] = useState<ClosureDialogTarget | null>(null)
   const role = useStaffRole()
+  const canCloseDays = canEditFeature('/restaurant-test/inventory', role)
+  const closureLock = usePermissionLockReason(canCloseDays)
   const changeTab = setTab
   const closures = tab === 'closures'
   return (
@@ -137,8 +140,8 @@ export default function InventoryPage() {
       headAfter={closures ? (ctx, storePicker) => (
         <>
           {ctx && ctx.data.stores.length > 1 ? storePicker : null}
-          {ctx?.store && canWriteRole(role) ? (
-            <Button variant="primary" onClick={() => setDialog({ mode: 'add', day: todayIn(ctx.store?.timezone) })}>
+          {ctx?.store ? (
+            <Button variant="primary" disabled={!canCloseDays} lockedReason={closureLock} onClick={() => { if (canCloseDays) setDialog({ mode: 'add', day: todayIn(ctx.store?.timezone) }) }}>
               <Plus size={16} aria-hidden="true" />臨時休業・貸切を足す
             </Button>
           ) : null}

@@ -1205,7 +1205,7 @@ restaurantGoogleProfile.post('/api/restaurant-test/google/hours/from-closure',re
 });
 
 restaurantGoogleProfile.route('/', restaurantGoogleHoursWorkspace);
-restaurantGoogleProfile.post('/api/restaurant-test/google/hours/review', requireRole('owner', 'admin'), inputJsonBoundary({ expectedVersion: ['number'] }), async c => {
+restaurantGoogleProfile.post('/api/restaurant-test/google/hours/review', requireRole('owner', 'admin', 'staff'), inputJsonBoundary({ expectedVersion: ['number'] }), async c => {
   const ctx = await requireOpenProfile(c);
   if (ctx instanceof Response) return ctx;
   const saved = await readHoursWorkspace(c, ctx.store);

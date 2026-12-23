@@ -17,7 +17,7 @@ vi.mock('next/link', () => ({ default: ({ children, href, ...rest }: { children:
 vi.mock('@/components/shared/toast', async (importOriginal) => ({ ...await importOriginal<typeof import('@/components/shared/toast')>(), notifyToast: fx.toast }))
 
 import type { SeatWaitlistEntry } from '@/lib/restaurant-test-api'
-import { useSeatWaitlistToday } from '@/v8/restaurant/seat-waitlist/public/today/index'
+import { SEAT_WAITLIST_NOTIFY_UNAVAILABLE, useSeatWaitlistToday } from '@/v8/restaurant/seat-waitlist/public/today/index'
 import { toToday } from './adapter'
 import { withSeatWaitlist } from './seat-waitlist-card'
 import { TodayCheck, todayCheckBadgeText } from './today-check'
@@ -85,19 +85,22 @@ describe('今日の確認：席のキャンセル待ち', () => {
     expect(rowOf('見本 42さま').textContent).toContain('4名・19:30〜')
   })
 
-  it('［空きを知らせる］は待っています の行だけ。押すと準備中の窓へ渡し、送る口は呼ばない', async () => {
+  it('［空きを知らせる］は待っています の行だけ。手で送る口はまだ無いので押せない形で理由を出し、準備中の窓へも渡さない', async () => {
     const onPreparing = vi.fn()
     render(<Harness onPreparing={onPreparing} />)
     await within(section()).findByText('見本 41さま')
     expect(within(rowOf('見本 42さま')).queryByRole('button', { name: '空きを知らせる' })).toBeNull()
-    fireEvent.click(within(rowOf('見本 41さま')).getByRole('button', { name: '空きを知らせる' }))
-    expect(onPreparing).toHaveBeenCalledWith('空きを知らせる')
+    const notify = within(rowOf('見本 41さま')).getByRole('button', { name: '空きを知らせる' })
+    expect(notify.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.focus(notify)
+    expect((await screen.findByRole('tooltip')).textContent).toBe(SEAT_WAITLIST_NOTIFY_UNAVAILABLE)
+    fireEvent.click(notify)
+    expect(onPreparing).not.toHaveBeenCalled()
     fireEvent.click(within(rowOf('見本 43さま')).getByRole('button', { name: '見本 43さまの操作' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '予約にする' }))
     expect(onPreparing).toHaveBeenLastCalledWith('予約にする')
     expect(fx.cancelSeatWaitlist).not.toHaveBeenCalled()
   })
-
   it('［すべて見る］は開いた時は行の下にあり、同じ店のキャンセル待ちの一覧へ移る', async () => {
     render(<Harness />)
     await within(section()).findByText('見本 41さま')

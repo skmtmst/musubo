@@ -24,6 +24,7 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fx.role, canManageRole: () => fx.role === 'owner' }))
+vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: (allowed: boolean) => allowed ? undefined : 'この操作には変更の権限が必要です' }))
 vi.mock('@/components/shared/toast', () => ({ notifySaved: vi.fn(), notifyToast: vi.fn(), notifyError: vi.fn() }))
 
 import CloseTasksPage from './close-tasks'
@@ -89,6 +90,20 @@ describe('CloseTasksPage 日本時間リンク・URL安全化・多重実行防�
     expect(screen.getByText('5/10（金）14:00〜14:30')).toBeTruthy()
     expect(short.closest('tr')).not.toBe(screen.getByText('5/10（金）14:00〜14:30').closest('tr'))
     expect(screen.getByRole('button', { name: '5/10（金）14:00〜14:05の操作' })).toBeTruthy()
+  })
+
+  it('権限なしでも終了時刻を表示し、閉じた操作は灰色の理由付きで拒否する', async () => {
+    fx.role = 'viewer'
+    fx.channelCloseTasks.mockResolvedValue({ data: [{ id: 'window:readonly', slotId: null, storeId: 'store-1', kind: 'window', windowKey: 'readonly', startsAt: '2030-05-10T05:00:00.000Z', endsAt: '2030-05-10T05:05:00.000Z', channel: 'tabelog', status: 'close', reason: 'full', remainingSeats: 0 }] })
+    render(<CloseTasksPage />)
+    expect(await screen.findByText('5/10（金）14:00〜14:05')).toBeTruthy()
+    const button = screen.getByRole('button', { name: '食べログの枠を閉じた' })
+    expect(button.hasAttribute('data-permission-locked')).toBe(true)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.focus(button)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('この操作には変更の権限が必要です')
+    fireEvent.click(button)
+    expect(fx.completeChannelCloseTask).not.toHaveBeenCalled()
   })
 
   it('1件を閉じている間は別行の閉じた操作を同時送信できない', async () => {

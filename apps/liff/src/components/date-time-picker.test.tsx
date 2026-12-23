@@ -619,7 +619,7 @@ describe('残りわずか (金の印)', () => {
   it('週でも「わずか」の印が出て選べる', async () => {
     renderPicker();
     expect(await screen.findByText('10月16日（金）の空き')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('ほかの日'), { target: { value: '2026-10-22' } });
+    fireEvent.change(screen.getByLabelText('日にちを選ぶ'), { target: { value: '2026-10-22' } });
     const day = await screen.findByRole('button', { name: '10月22日 残りわずか' });
     expect(day.hasAttribute('disabled')).toBe(false);
     expect(day.textContent).toContain('空き');
@@ -918,13 +918,13 @@ it('7日の帯と1日送り・端末カレンダーで同じ日を選ぶ', async
   const { onSelect } = renderPicker();
   await screen.findByRole('button', { name: '10月16日 空きあり', pressed: true });
   expect(screen.getByRole('group', { name: '日付' }).querySelectorAll('button')).toHaveLength(7);
-  expect(screen.getByRole('button', { name: '日にちを選ぶ' }).textContent).toContain('10月16日');
+  expect(screen.getByLabelText('日にちを選ぶ').parentElement?.textContent).toContain('10月16日');
   fireEvent.click(screen.getByRole('button', { name: '次の日' }));
-  expect(screen.getByRole('button', { name: '日にちを選ぶ' }).textContent).toContain('10月17日');
+  expect(screen.getByLabelText('日にちを選ぶ').parentElement?.textContent).toContain('10月17日');
   expect(onSelect).toHaveBeenLastCalledWith(null);
   fireEvent.click(screen.getByRole('button', { name: '前の日' }));
   expect(await screen.findByRole('button', { name: '10:00' })).toHaveProperty('disabled', false);
-  fireEvent.change(screen.getByLabelText('ほかの日'), { target: { value: '2026-10-30' } });
+  fireEvent.change(screen.getByLabelText('日にちを選ぶ'), { target: { value: '2026-10-30' } });
   expect(await screen.findByRole('button', { name: '10月30日 空きあり', pressed: true })).toBeTruthy();
 });
 
