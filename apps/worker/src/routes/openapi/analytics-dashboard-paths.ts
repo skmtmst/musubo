@@ -192,6 +192,19 @@ export const analyticsDashboardPaths = {
       responses: { '200': { description: 'Failure origins' }, '400': { description: '指定が正しくない' }, '404': { description: 'LINEアカウント範囲外' } },
     },
   },
+  '/api/entry-routes/slug-availability': {
+    get: {
+      tags: ['Dashboard'], summary: '友だち追加URLの末尾が使用可能か確認する',
+      parameters: [
+        { name: 'slug', in: 'query', required: true, schema: { type: 'string' } },
+        { name: 'routeId', in: 'query', required: true, schema: { type: 'string' } },
+      ],
+      responses: {
+        '200': { description: 'Availability', content: { 'application/json': { schema: { type: 'object', properties: { success: { type: 'boolean' }, data: { type: 'object', properties: { available: { type: 'boolean' }, reason: { type: 'string', enum: ['format', 'taken'] } } } } } } } },
+        '400': { description: 'Missing query parameters' }, '403': { description: 'Forbidden' }, '404': { description: 'Entry route not found' },
+      },
+    },
+  },
   '/api/entry-routes/{id}/qr-pdf': {
     post: {
       tags: ['Dashboard'], summary: '印刷用PDFをサーバーで作る（止めた経路は出さない）',

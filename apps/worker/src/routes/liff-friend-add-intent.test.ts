@@ -6,6 +6,7 @@ import type { Env } from '../worker-env.js';
 const db = vi.hoisted(() => ({
   getLineAccountLoginChannels: vi.fn(),
   getFriendByLineUserIdForAccount: vi.fn(),
+  resolveEntryRouteRef: vi.fn(async (_db: unknown, ref: string) => ref),
   getEntryRouteByRefCode: vi.fn(),
   recordFriendAddAttributionCandidate: vi.fn(),
   isLineAccountTenantActive: vi.fn(),

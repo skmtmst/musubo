@@ -12,6 +12,7 @@ const dbMocks = {
   // /api/liff/link + applyRefAttribution helpers
   getFriendByLineUserId: vi.fn(),
   getFriendByLineUserIdForAccount: vi.fn(),
+  resolveEntryRouteRef: vi.fn(async (_db: unknown, ref: string) => ref),
   getEntryRouteByRefCode: vi.fn().mockResolvedValue(null),
   getTrackedLinkById: vi.fn().mockResolvedValue(null),
   getAffiliateLinkByRefCode: vi.fn().mockResolvedValue(null),

@@ -4,7 +4,7 @@ import { serialize } from './entry-route-display.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { availableEntryCoupon } from '../services/entry-route-coupon.js';
 import { createQrImage, QrInputError } from '../lib/qr-response.js';
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import {
   getEntryRoutes,
   getEntryRouteById,
@@ -17,6 +17,7 @@ import {
   getEntryRouteGenres,
   createEntryRouteGenre,
   updateEntryRouteGenre,
+  entryRouteSlugAvailability,
 } from '@line-crm/db';
 import type { EntryRoute, EntryRouteGenre } from '@line-crm/db';
 import { QrCapacityError, encodeQr } from '../lib/qr-matrix.js';
@@ -161,6 +162,23 @@ entryRoutes.get('/api/entry-routes', async (c) => {
   }
 });
 
+entryRoutes.get('/api/entry-routes/slug-availability', requireEntryRouteManagement(), async (c) => {
+  const routeId = c.req.query('routeId');
+  if (!routeId) return inputError(c, { success: false, error: '経路を指定してください' }, 400, ['routeId']);
+  const row = await getEntryRouteById(c.env.DB, routeId);
+  const staff = c.get('staff');
+  if (!row || !canAccessEntryRoute(row, staff.tenantId ?? DEFAULT_TENANT_ID)
+    || !await canAccessEntryRouteAccount(c.env.DB, staff, row)) {
+    return c.json({ success: false, error: 'Not found' }, 404);
+  }
+  const slug = (c.req.query('slug') ?? '').trim();
+  return c.json({ success: true, data: await entryRouteSlugAvailability(c.env.DB, row, slug) });
+});
+
+function slugTakenResponse(c: Context<Env>) {
+  return c.json({ success: false, code: 'slug_taken', error: 'この末尾はほかで使われています' }, 409);
+}
+
 // GET /api/entry-routes/:id — single
 entryRoutes.get('/api/entry-routes/:id', async (c) => {
   try {
@@ -234,6 +252,7 @@ entryRoutes.post('/api/entry-routes', requireEntryRouteManagement(), inputJsonBo
     const row = await createEntryRoute(c.env.DB, { ...body, refCode, name, genre, tenantId, lineAccountId });
     return c.json({ success: true, data: serialize(row) }, 201);
   } catch (err) {
+    if (err instanceof Error && err.message === 'ENTRY_ROUTE_SLUG_TAKEN') return slugTakenResponse(c);
     logger.error("entry_routes.create_failed");
     if (String(err).includes('UNIQUE constraint failed: entry_routes.ref_code')) {
       return c.json({ success: false, error: 'この ref_code は既に使われています' }, 409);
@@ -243,7 +262,7 @@ entryRoutes.post('/api/entry-routes', requireEntryRouteManagement(), inputJsonBo
 });
 
 
-entryRoutes.patch('/api/entry-routes/:id', requireEntryRouteManagement(), inputJsonBoundary({"refCode":["string"],"genre":["null","string"],"name":["string"],"tagId":["null","string"],"scenarioId":["null","string"],"redirectUrl":["null","string"],"poolId":["null","string"],"introTemplateId":["null","string"],"runAccountFriendAddScenarios":["boolean"],"isActive":["boolean"],"stoppedReason":["null","string"]}), async (c) => {
+entryRoutes.patch('/api/entry-routes/:id', requireEntryRouteManagement(), inputJsonBoundary({"refCode":["string"],"urlSlug":["string"],"genre":["null","string"],"name":["string"],"tagId":["null","string"],"scenarioId":["null","string"],"redirectUrl":["null","string"],"poolId":["null","string"],"introTemplateId":["null","string"],"runAccountFriendAddScenarios":["boolean"],"isActive":["boolean"],"stoppedReason":["null","string"]}), async (c) => {
   try {
     const id = c.req.param('id');
     const tenantId = c.get('staff').tenantId ?? DEFAULT_TENANT_ID;
@@ -255,6 +274,7 @@ entryRoutes.patch('/api/entry-routes/:id', requireEntryRouteManagement(), inputJ
     const body = await c.req.json<
       Partial<{
         refCode: string;
+        urlSlug: string;
         genre: string | null;
         name: string;
         tagId: string | null;
@@ -280,6 +300,13 @@ entryRoutes.patch('/api/entry-routes/:id', requireEntryRouteManagement(), inputJ
     if (body.refCode !== undefined && body.refCode.trim() !== existing.ref_code) {
       return inputError(c, { success: false, error: 'ref_code は作成後に変更できません' }, 400, ["refCode"]);
     }
+    if (body.urlSlug !== undefined) {
+      if (typeof body.urlSlug !== 'string') return inputError(c, { success: false, error: '末尾の形式を確認してください' }, 400, ['urlSlug']);
+      body.urlSlug = body.urlSlug.trim();
+      const availability = await entryRouteSlugAvailability(c.env.DB, existing, body.urlSlug);
+      if (availability.reason === 'taken') return slugTakenResponse(c);
+      if (!availability.available) return inputError(c, { success: false, error: '末尾は64文字以内の半角英数字・_・-で入力してください' }, 400, ['urlSlug']);
+    }
     if (body.genre !== undefined && body.genre !== null && (!body.genre.trim() || body.genre.trim().length > 80)) {
       return inputError(c, { success: false, error: 'ジャンルは1〜80文字で入力してください' }, 400, ["genre"]);
     }
@@ -301,6 +328,7 @@ entryRoutes.patch('/api/entry-routes/:id', requireEntryRouteManagement(), inputJ
     if (!row) return c.json({ success: false, error: 'Not found' }, 404);
     return c.json({ success: true, data: serialize(row) });
   } catch (err) {
+    if (err instanceof Error && err.message === 'ENTRY_ROUTE_SLUG_TAKEN') return slugTakenResponse(c);
     if (err instanceof Error && err.message === 'ENTRY_ROUTE_VERSION_CONFLICT') {
       return c.json({success:false,code:'VERSION_CONFLICT',error:'先に保存された変更があります。最新を読み直してください'},409);
     }
@@ -367,11 +395,12 @@ entryRoutes.post('/api/entry-routes/:id/qr-image', requireEntryRouteManagement()
     const size = body.size ?? 'medium';
     if (!['png', 'svg'].includes(format) || !['small', 'medium', 'large'].includes(size)) return c.json({ success: false, error: '形式または大きさが正しくありません' }, 400);
     const pixels = { small: 256, medium: 512, large: 1024 }[size];
-    const url = `${new URL(c.req.url).origin}/r/${route.ref_code}`;
+    const slug = encodeURIComponent(route.url_slug ?? route.ref_code);
+    const url = `${new URL(c.req.url).origin}/r/${slug}`;
     const output = await createQrImage(url, `${pixels}x${pixels}`, format);
     return new Response(output.bytes, { headers: {
       'Content-Type': output.contentType,
-      'Content-Disposition': `attachment; filename="qr-${route.ref_code}-${size}.${format}"`,
+      'Content-Disposition': `attachment; filename="qr-${slug}-${size}.${format}"`,
       'Cache-Control': 'no-store',
     } });
   } catch (error) {
@@ -400,7 +429,8 @@ entryRoutes.post('/api/entry-routes/:id/qr-pdf', requireEntryRouteManagement(), 
     const body = await c.req.json<{ paper?: 'A4' | 'A5' }>().catch(() => ({} as { paper?: 'A4' | 'A5' }));
     const paper = body.paper ?? 'A4';
     if (!['A4', 'A5'].includes(paper)) return c.json({ success: false, error: '用紙はA4またはA5を選んでください' }, 400);
-    const url = `${new URL(c.req.url).origin}/r/${existing.ref_code}`;
+    const slug = encodeURIComponent(existing.url_slug ?? existing.ref_code);
+    const url = `${new URL(c.req.url).origin}/r/${slug}`;
     let symbol;
     try {
       symbol = encodeQr(url);
@@ -432,7 +462,7 @@ entryRoutes.post('/api/entry-routes/:id/qr-pdf', requireEntryRouteManagement(), 
     return new Response(pdf, {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="qr-${existing.ref_code}.pdf"`,
+      'Content-Disposition': `attachment; filename="qr-${slug}.pdf"`,
         'Cache-Control': 'no-store',
       },
     });
