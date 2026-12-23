@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EVENT_DEFAULT_DRAFT } from '@/components/events/event-draft-shared'
 
 const listTags = vi.hoisted(() => vi.fn())
+const updateEvent = vi.hoisted(() => vi.fn())
+const createEvent = vi.hoisted(() => vi.fn())
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
 vi.mock('@/contexts/account-context', () => ({
@@ -32,6 +34,8 @@ vi.mock('@/lib/api', async (original) => {
       ...actual.eventsApi,
       getEvent: vi.fn().mockResolvedValue({ ...EVENT_DEFAULT_DRAFT, id: 'ev-1', name: '体験レッスン', version: 2, visible_tag_id: 'tag-vip' }),
       listSlots: vi.fn().mockResolvedValue({ items: [] }),
+      updateEvent,
+      createEvent,
     },
   }
 })
@@ -40,6 +44,8 @@ import EventForm from './edit-form'
 
 beforeEach(() => {
   listTags.mockReset()
+  updateEvent.mockReset().mockResolvedValue({ ...EVENT_DEFAULT_DRAFT, id: 'ev-1', name: '体験レッスン', version: 3 })
+  createEvent.mockReset().mockResolvedValue({ id: 'ev-new' })
   Element.prototype.scrollIntoView = vi.fn()
 })
 afterEach(cleanup)
@@ -92,4 +98,64 @@ it('別のアカウントへ切り替えてタグを読めなかった時、前�
   fireEvent.click(document.querySelector<HTMLElement>('#ev-visible-tag, button[aria-label^="公開対象："]')!)
   expect(screen.queryByText('前の店のタグ を持つ人だけ')).toBeNull()
   expect(screen.queryByText(/外しました/)).toBeNull()
+})
+
+function pressSave(name = '公開設定を保存する') {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+
+function chooseVisible(name: string) {
+  fireEvent.click(document.querySelector<HTMLElement>('#ev-visible-tag, button[aria-label^="公開対象："]')!)
+  const dialog = screen.getAllByRole('dialog').at(-1)!
+  fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(name) }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '選択する' }))
+}
+
+it('タグを最後まで読めて保存した公開対象が無い時は、外さずに選び直しを求め、選び直すまで保存しない', async () => {
+  listTags.mockResolvedValue({ success: true, data: [{ id: 'tag-other', name: '新規' }] })
+  await openPublishTab()
+  expect(await screen.findByText('タグは今は選べません')).toBeTruthy()
+  expect(screen.queryByText(/外しました/)).toBeNull()
+  pressSave()
+  expect((await screen.findByRole('alert')).textContent).toContain('公開対象のタグが今のアカウントにありません。選び直してください。')
+  expect(updateEvent).not.toHaveBeenCalled()
+})
+
+it('無くなった公開対象を「友だち全員」と選び直した時だけ、全員に公開する形で保存する', async () => {
+  listTags.mockResolvedValue({ success: true, data: [{ id: 'tag-other', name: '新規' }] })
+  await openPublishTab()
+  await screen.findByText('タグは今は選べません')
+  chooseVisible('友だち全員')
+  pressSave()
+  await waitFor(() => expect(updateEvent).toHaveBeenCalledTimes(1))
+  expect(updateEvent.mock.calls[0][2]).toMatchObject({ visible_tag_id: null })
+})
+
+it('タグの一覧を読めなかった時は断定せず保存でき、保存した公開対象はそのまま送る', async () => {
+  listTags.mockRejectedValue(new Error('network'))
+  await openPublishTab()
+  await screen.findByText('タグを読み込めませんでした')
+  pressSave()
+  await waitFor(() => expect(updateEvent).toHaveBeenCalledTimes(1))
+  expect(updateEvent.mock.calls[0][2]).toMatchObject({ visible_tag_id: 'tag-vip' })
+})
+
+it('別のアカウントへ切り替えて読めた一覧に選んでいたタグが無い時は、外さずに選び直すまで保存しない', async () => {
+  listTags.mockImplementation(async (params?: { accountId?: string }) => params?.accountId === 'acc-1'
+    ? { success: true, data: [{ id: 'tag-vip', name: '常連' }] }
+    : { success: true, data: [{ id: 'tag-b', name: '別の店のタグ' }] })
+  const view = render(<EventForm accountId="acc-1" eventId="ev-1" />)
+  await screen.findByLabelText('イベント名')
+  fireEvent.click(screen.getByRole('tab', { name: '3. 公開設定' }))
+  expect(await screen.findByText('常連 を持つ人だけ')).toBeTruthy()
+  view.rerender(<EventForm accountId="acc-2" eventId="ev-1" />)
+  expect(await screen.findByText('タグは今は選べません')).toBeTruthy()
+  expect(screen.queryByText(/外しました/)).toBeNull()
+  pressSave()
+  expect((await screen.findByRole('alert')).textContent).toContain('公開対象のタグが今のアカウントにありません。')
+  expect(updateEvent).not.toHaveBeenCalled()
+  chooseVisible('別の店のタグ')
+  pressSave()
+  await waitFor(() => expect(updateEvent).toHaveBeenCalledTimes(1))
+  expect(updateEvent.mock.calls[0][2]).toMatchObject({ visible_tag_id: 'tag-b' })
 })

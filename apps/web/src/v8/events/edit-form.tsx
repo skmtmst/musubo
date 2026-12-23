@@ -233,7 +233,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
 
   useEffect(() => {
     const targetId = focusPendingId.current
-    if (!targetId || tab !== 'overview') return
+    if (!targetId || tab !== (targetId === 'ev-visible-tag' ? 'publish' : 'overview')) return
     const parent = document.getElementById(targetId)
     const control = parent?.matches('input,textarea,select,button') ? parent : parent?.querySelector<HTMLElement>('button,input,select,[tabindex]') ?? parent
     if (!control) return
@@ -245,12 +245,21 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   const currentTargetType = draft.target_type ?? 'single'
   const hasTargetAccounts = currentTargetType !== 'multi-account-dedup' || Boolean(accountId)
     || Boolean(resolveEventMultiAccountIds(draft, accountId)?.some((id) => id.length > 0))
+  // 候補を最後まで読めて、保存した公開対象のタグが今のアカウントに無いと分かった時だけ選び直しを求める。
+  // そのまま保存すると、そのタグを持つ人がいないため誰にもイベントが見えなくなる。
+  const visibleTagGone = tagsStatus === 'ready' && draft.visible_tag_id != null && !tags.some((tag) => tag.id === draft.visible_tag_id)
   const missingReason = missingInputsReason([
     { label: 'イベント名', value: draft.name },
     { label: '対象アカウント', value: hasTargetAccounts },
-  ])
+  ]) ?? (visibleTagGone ? '公開対象のタグが今のアカウントにありません。選び直してください。' : null)
   const revealMissingInputs = () => {
     setError(null)
+    if (draft.name.trim() && hasTargetAccounts && visibleTagGone) {
+      if (tab !== 'publish') setTab('publish')
+      focusPendingId.current = 'ev-visible-tag'
+      setFocusTick((tick) => tick + 1)
+      return
+    }
     const missingName = !draft.name.trim()
     const missingTarget = !hasTargetAccounts
     setNameError(missingName ? 'イベント名は必須です' : null)
@@ -272,7 +281,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   }
 
   async function save() {
-    if (!draft.name.trim() || !hasTargetAccounts) {
+    if (!draft.name.trim() || !hasTargetAccounts || visibleTagGone) {
       revealMissingInputs()
       return
     }
@@ -1017,16 +1026,6 @@ function PublishTab({
   reservationUrls: React.ReactNode
   eventExamples: ReturnType<typeof eventExamplesForStyle>
 }) {
-  // R23横展開(m18hと同じ形): 新しい候補にない公開対象タグは外して知らせる。
-  const [tagPruned, setTagPruned] = useState(false)
-  useEffect(() => {
-    if (tagsStatus !== 'ready' || tags.length === 0 || draft.visible_tag_id == null) return
-    if (!tags.some((t) => t.id === draft.visible_tag_id)) {
-      update('visible_tag_id', null)
-      setTagPruned(true)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tags, tagsStatus])
   return <>
     <FormSection id="ev-form-publish" title="公開設定">
       <ToggleField checked={draft.requires_approval === 1} onChange={(checked) => update('requires_approval', checked ? 1 : 0)}
@@ -1037,7 +1036,6 @@ function PublishTab({
       </Field>
       <ToggleField checked={draft.waitlist_enabled === 1} onChange={(checked) => update('waitlist_enabled', checked ? 1 : 0)}
         description={<>ON: 定員に達したあとも申込を受け、待ちとして記録する<br />OFF: 定員に達したら締め切る<br />待ちの人は予約の件数に入りません。空きが出たら待ちの先頭へ自動で案内が送られ、本人が期限内に承諾すると確定します。申込者の画面から手動で次の方へ案内することもできます。</>}>キャンセル待ちを受ける</ToggleField>
-      {tagPruned ? <Notice tone="warn" message="選んでいたタグは、今のアカウントにないため外しました。選び直してください。" onClose={() => setTagPruned(false)} /> : null}
       <Field label="公開対象" htmlFor="ev-visible-tag" note="絞ると、タグを持たない人にはイベントが存在しないものとして扱われます。URL を直接開いても表示されません。">
         <SaveErrorField names={["visible_tag_id"]}><EntitySelect kind="tag" aria-label="公開対象" id="ev-visible-tag" candidatesStatus={tagsStatus} value={draft.visible_tag_id ?? ''} onChange={(value) => update('visible_tag_id', value === '' ? null : value)}
           options={[{ value: '', label: '友だち全員' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: `${tag.name} を持つ人だけ` }))]} /></SaveErrorField>
