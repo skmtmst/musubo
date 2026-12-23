@@ -15,7 +15,9 @@ import type { RestaurantCustomerSlot } from '@line-crm/shared';
 vi.mock('@line/liff', () => ({
   default: { getProfile: vi.fn().mockResolvedValue({ displayName: '見本 太郎' }), closeWindow: vi.fn() },
 }));
-vi.mock('../../lib/api.js', () => ({
+vi.mock('../../lib/api.js', () => {
+  const availability = vi.fn<(storeId: string, date: string, guestCount: number, courseId?: string | null) => Promise<{ success: true; data: import('@line-crm/shared').RestaurantCustomerAvailability }>>();
+  return ({
   api: {
     customerLook: vi.fn().mockResolvedValue({ success: true, data: { settings: { liff_theme: 'line' } } }),
     liffConfig: vi.fn().mockResolvedValue({ success: true, data: { accountName: '見本 アカウント' } }),
@@ -31,17 +33,17 @@ vi.mock('../../lib/api.js', () => ({
     referrals: vi.fn().mockResolvedValue({ success: true, data: [] }),
     referral: vi.fn(),
     availabilityWeek: vi.fn(async(storeId:string,dates:string[],guestCount:number,courseId?:string|null)=>{
-      const {restaurantBookingApi}=await import('../../lib/api.js');
-      const data=await Promise.all(dates.map(date=>restaurantBookingApi.availability(storeId,date,guestCount,courseId).then(r=>r.data).catch(error=>{if(error?.status===400)return null;return {error:'unavailable' as const};})));
+      const data=await Promise.all(dates.map(date=>availability(storeId,date,guestCount,courseId).then(r=>r.data).catch(error=>{if(error?.status===400)return null;return {error:'unavailable' as const};})));
       return {success:true as const,data};
-    }), availability: vi.fn(),
+    }), availability,
     hold: vi.fn(),
     mine: vi.fn(),
     confirm: vi.fn(),
     cancel: vi.fn(),
     reschedule: vi.fn(),
   },
-}));
+});
+});
 vi.mock('../../lib/user-message.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/user-message.js')>();
   return { ...actual, logFailure: vi.fn() };
