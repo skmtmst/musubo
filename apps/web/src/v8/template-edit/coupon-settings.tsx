@@ -54,7 +54,7 @@ export default function CouponSettings({ disabled = false, showTitle = true, dra
         </Field>
         {draft.couponType === 'discount' ? <SaveErrorField names={['discount', 'discount.amountYen', 'discount.percent', 'discount.beforeYen', 'discount.afterYen']}><div className={styles.couponBenefitMode}>
           <Field label="割引のしかた" optional={false}>
-            <SegmentedControl selectionMode="radio" aria-label="割引の表示" value={draft.mode} onChange={mode => onChange({ mode })} options={[...DISCOUNT_MODES]} />
+            <SegmentedControl selectionMode="radio" equalWidth={false} aria-label="割引の表示" value={draft.mode} onChange={mode => onChange({ mode })} options={[...DISCOUNT_MODES]} />
           </Field>
           {draft.mode === 'amount' ? <Field label="いくら引く" optional={false} htmlFor="te-coupon-amount">
             <NumberInput short {...bind('benefit')} id="te-coupon-amount" aria-label="円引きの金額" value={draft.amount} onChange={event => onChange({ amount: event.target.value })} unit="円" min={1} max={9999999} />

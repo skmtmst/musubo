@@ -67,7 +67,7 @@ async function openPrint(page, mode, broken = false, extra = {}) {
   // 印刷の写しは window.print の直後に閉じる。試験では印刷を呼ぶ前で止め、写しを開いたままにする。
   await page.evaluate(() => { window.requestAnimationFrame = () => 0 })
   await page.getByRole('button', { name: '印刷' }).first().click()
-  await page.locator(extra.axis && extra.axis !== 'resource' ? '[data-reservation-print]' : '[data-reservation-print] [data-board-paper]').waitFor({ state: 'attached' })
+  await page.locator(extra.axis && extra.axis !== 'resource' ? '[data-reservation-print]' : '[data-reservation-print] [data-board-paper]').first().waitFor({ state: 'attached' })
   await page.emulateMedia({ media: 'print' })
 }
 
@@ -186,5 +186,30 @@ test('月・人の担当の盤・一覧の印刷も、背景が切れても予�
       if (name === 'month') assert.ok(marks.some(m => m.state === 'active'), '来店中（画面では濃い地に白い文字）も見ている')
       await pdf(page, `board-${name}-a4-landscape`)
     }
+  } finally { await browser.close() }
+})
+
+test('未配席の囲みは紙でも線で囲み、盤と離れる。日付の見出しは盤と別のページに分かれない', async () => {
+  const browser = await connectGuardBrowser(), page = await browser.newPage()
+  try {
+    const { entries } = fixture('full')
+    const free = Array.from({ length: 5 }, (_, i) => ({ ...entries[1], id: `free${i}`, customerName: `未配席 ${i + 1}`, resourceIds: [] }))
+    await openPrint(page, 'full', false, { entries: [...entries, ...free], dates: ['2026-12-23', '2026-12-24', '2026-12-25'] })
+    const facts = await page.evaluate(() => {
+      const root = document.querySelector('[data-reservation-print]'), board = root.querySelector('[data-board-paper]')
+      const panel = board.previousElementSibling, style = getComputedStyle(panel)
+      return {
+        text: panel.innerText, border: parseFloat(style.borderTopWidth), style: style.borderTopStyle,
+        gap: board.getBoundingClientRect().top - panel.getBoundingClientRect().bottom,
+        dates: [...root.querySelectorAll('h3')].filter(h => /年.*日/.test(h.textContent)).map(h => getComputedStyle(h).breakAfter),
+        rows: [...panel.querySelectorAll('li')].map(r => getComputedStyle(r).breakInside),
+      }
+    })
+    assert.match(facts.text, /未配席/)
+    assert.ok(facts.border > 0 && facts.style === 'solid', `囲みの線が出る：${JSON.stringify(facts)}`)
+    assert.ok(facts.gap >= 7, `囲みと盤の間を空ける：${facts.gap}`)
+    assert.deepEqual(facts.dates, ['avoid', 'avoid', 'avoid'])
+    assert.ok(facts.rows.length > 0 && facts.rows.every(v => v === 'avoid'), JSON.stringify(facts.rows))
+    await pdf(page, 'board-unassigned-multiday')
   } finally { await browser.close() }
 })

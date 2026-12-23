@@ -91,7 +91,7 @@
  * 格子・行・予約の形はすべて罫線で描く。白黒でも見える濃さにし、30分の線は細く、1時間の線ははっきり。
  */
 .paperDay{break-inside:auto;}
-.paperDate{margin:6pt 0 2pt;font-size:10pt;font-weight:600;}
+.paperDate{break-after:avoid;margin:6pt 0 2pt;font-size:10pt;font-weight:600;}
 .paperBoard{width:100%;border-collapse:collapse;table-layout:fixed;font-size:7.5pt;line-height:1.3;color:#111;border:0.75pt solid #555;}
 .paperBoard thead{display:table-header-group;}
 .paperBoard tr{break-inside:avoid;}
