@@ -2184,7 +2184,7 @@
 - [予約メニューのフォルダ](booking-menu-folders.md)
 
 - [予約メニューのフォルダ対応履歴](release-log/unreleased/0000-kenta-booking-menu-folders.md)
-- [受信箱の会話の上の並びと右の欄のつまみの反映履歴](release-log/unreleased/0000-kenta-inbox-head.md) — 反映履歴、確認 2026-12-23。
+- [見た目の列車2（使いやすさ9件・差し込む窓・受信箱の会話の上）の変更履歴](release-log/unreleased/0000-kenta-train-look2.md) — 反映履歴、確認 2026-12-23。
 - [飲食店の空き・コース判定の反映履歴](release-log/unreleased/654-kenta-seat-availability.md) — 反映履歴、確認 2026-12-22。
 
 - [予約メニューのフォルダ索引の検証](qa/menu-folder-index-1218.md) — 検証記録、確認 2026-12-18。
@@ -2280,5 +2280,3 @@
 - [飲食店の管理操作の待ち時間と貸切の満席通知の修正履歴](release-log/unreleased/657-kenta-admin-slow-ops.md) — 反映履歴、確認 2026-12-22。
 
 - [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。
-- [作成画面の使いやすさ点検で見つかった不具合9件の修正履歴](release-log/unreleased/0000-kenta-usability-bugs.md) — 反映履歴、確認 2026-12-23。
-- [差し込む項目を選ぶ窓の種類別2列・1行整理の反映履歴](release-log/unreleased/0000-kenta-insert-picker.md) — 反映履歴、確認 2026-12-23。
