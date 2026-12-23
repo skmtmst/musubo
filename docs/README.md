@@ -2257,6 +2257,8 @@
 - [個別返信の中継と外部AIの見本リンク拒否の修正履歴](release-log/unreleased/579-kenta-hq-media-proxy-mcp.md) — 反映履歴、確認 2026-12-19。
 
 - [振替と回数の返却の保護](release-log/unreleased/624-kenta-money-makeup-guard-1221.md) — 反映履歴、確認 2026-12-21。
+
+- [振替の手動操作の試験対応](release-log/unreleased/641-kenta-money-c10.md) — 反映履歴、確認 2026-12-22。
 - [処理の途中で自動確認が誤って失敗する問題の修正履歴](release-log/unreleased/597-kenta-flaky-tests.md) — 反映履歴、確認 2026-12-20。
 - [検索欄を置く段の判定間違いの修正履歴](release-log/unreleased/596-kenta-audit-toolbar-exempt.md) — 反映履歴、確認 2026-12-20。
 - [画面の上の帯のマニュアルリンク表示の修正履歴](release-log/unreleased/610-kenta-manual-link-1221.md) — 反映履歴、確認 2026-12-21。

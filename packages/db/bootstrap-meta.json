@@ -714,11 +714,12 @@
     "824_broadcast_approval_retention.sql",
     "825_ec_auto_line_live_send.sql",
     "826_booking_stripe_test_foundation.sql",
+    "828_booking_makeup_manual_operations.sql",
     "829_restaurant_reservation_payments.sql",
     "830_inbox_response_samples.sql",
     "831_restaurant_media_tenant.sql",
     "832_restaurant_scope_items.sql",
     "833_restaurant_reservation_staff_memo.sql"
   ],
-  "migrationCount": 719
+  "migrationCount": 720
 }
