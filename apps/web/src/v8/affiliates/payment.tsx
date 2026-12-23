@@ -946,7 +946,8 @@ export default function PaymentTab() {
       }
     } catch (cause) {
       if (mountedRef.current && accountScope.current.id === scopeAccountId) {
-        setOperationError(describeApiFailure(cause, 'LINEの知らせの再送'))
+        const fieldFailure = saveErrors.capture(cause)
+        if (!fieldFailure) setOperationError(describeApiFailure(cause, 'LINEの知らせの再送'))
       }
     } finally {
       issuingScopesRef.current.delete(scopeKey)
