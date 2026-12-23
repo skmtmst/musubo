@@ -333,7 +333,7 @@ export async function canContinueOlderFollow(
   return row.allowed === 1;
 }
 
-export type FollowSendStop = 'friend_blocked' | 'newer_follow_sent' | 'already_finished';
+export type FollowSendStop = 'friend_blocked' | 'newer_follow_sent';
 
 /** 送った、または届いたか分からない台帳の行。 */
 const FOLLOW_SENT_SQL = `(e.routing_status = 'completed' OR e.delivery_count > 0
@@ -342,19 +342,23 @@ const FOLLOW_SENT_SQL = `(e.routing_status = 'completed' OR e.delivery_count > 0
 /**
  * お客さまへ送る直前に、このフォローの案内を今も送ってよいかを確かめる。
  *
- * - already_finished: このフォローの送信はもう終わっている（やり直しで来た）
+ * stop は送ってはいけない理由。
  * - friend_blocked: 今はフォロー中ではない
  * - newer_follow_sent: より新しいフォローが、もう案内を送っている
+ *
+ * finished はこのフォローの結末が決まっているか、sentCount は送れた記録の数。どちらもこの実行が
+ * 書いた分を含むので、前の実行の結末として使えるのは、送り始める前に読んだ時だけ。
+ * 送ってよいか確かめられずに終えた行は、結末が決まっていない。
  *
  * 行を読めない時は例外にし、呼び出し側は送らない。
  */
 export async function getFollowSendStop(
   db: D1Database,
   input: { lineAccountId: string | null; friendId: string; eventId: string | null; occurredAt: string },
-): Promise<{ stop: FollowSendStop | null; sentCount: number }> {
+): Promise<{ stop: FollowSendStop | null; finished: boolean; sentCount: number }> {
   const row = await db.prepare(
     `SELECT f.is_following,
-        (SELECT e.processed_at IS NOT NULL AND (e.routing_status = 'suppressed' OR ${FOLLOW_SENT_SQL})
+        (SELECT e.processed_at IS NOT NULL AND ((e.routing_status = 'suppressed' AND e.error_code IS NOT 'send_claim_unavailable') OR ${FOLLOW_SENT_SQL})
            FROM friend_add_events e WHERE e.id = ? AND e.friend_id = f.id) AS finished,
         (SELECT MAX(e.delivery_count, e.first_delivery_sent_at IS NOT NULL)
            FROM friend_add_events e WHERE e.id = ? AND e.friend_id = f.id) AS sent_count,
@@ -366,10 +370,8 @@ export async function getFollowSendStop(
     input.friendId, input.lineAccountId, input.lineAccountId)
     .first<{ is_following: number; finished: number | null; sent_count: number | null; newer: number }>();
   if (!row) throw new Error('friend_follow_recipient_unavailable');
-  const stop = row.finished ? 'already_finished'
-    : row.is_following !== 1 ? 'friend_blocked'
-      : row.newer ? 'newer_follow_sent' : null;
-  return { stop, sentCount: row.sent_count ?? 0 };
+  const stop = row.is_following !== 1 ? 'friend_blocked' : row.newer ? 'newer_follow_sent' : null;
+  return { stop, finished: Boolean(row.finished), sentCount: row.sent_count ?? 0 };
 }
 
 /** 最新の未使用候補を、対象イベントへ一度だけ結び付ける。 */
@@ -488,7 +490,8 @@ export interface FriendAddSendClaim {
  * 送信権の予約を**1文の CAS（compare-and-set）**で取る。
  *
  * 空いていれば置く。誰かの予約があっても、古い（TTL超過）ときだけ
- * 自分の event_id へ書き換えて世代を1つ進める。**取れた行そのものを
+ * 自分の event_id へ書き換えて世代を1つ進める。同じ event_id の予約は、途中で
+ * 止まった自分の物なので待たずに取り直す（前の実行は世代で弾かれ、送り始めた印は残る）。**取れた行そのものを
  * RETURNING で受け取る**ので、「置いた」あとに別の実行が奪って、
  * その世代を自分のものと読み違える隙が無い。
  *
@@ -513,12 +516,14 @@ export async function claimFriendAddSendRight(
             -- 期限を過ぎた「送り始めた」印は、奪い直すこの1文で落とす。
             -- 残したままにすると、通信が1回切れただけでその友だちへ
             -- 二度と届かなくなる。まだ新しい印はそのまま残す。
+            -- 自分の印は期限で落とさない。このフォローが送り始めていたことは変わらない。
             dispatched_at = CASE
               WHEN friend_add_send_claims.dispatched_at IS NULL THEN NULL
+              WHEN friend_add_send_claims.event_id = excluded.event_id THEN friend_add_send_claims.dispatched_at
               WHEN friend_add_send_claims.dispatched_at < ? THEN NULL
               ELSE friend_add_send_claims.dispatched_at
             END
-      WHERE friend_add_send_claims.claimed_at < ?
+      WHERE friend_add_send_claims.claimed_at < ? OR friend_add_send_claims.event_id = excluded.event_id
      RETURNING event_id, generation, dispatched_at`,
   ).bind(
     input.lineAccountId, input.friendId, input.eventId, now, dispatchCutoff, cutoff,
@@ -621,8 +626,14 @@ export async function recordFriendAddDelivery(
   ).bind(sentAt, input.eventId, input.lineAccountId).run();
 }
 
+/** 送れた記録がある台帳の行。 */
+const DELIVERED_SQL = '(COALESCE(delivery_count, 0) > 0 OR first_delivery_sent_at IS NOT NULL)';
+
 /**
  * 台帳の確定。
+ *
+ * **送れた記録は減らさない。** 送れた行へ「送らなかった・失敗した」を書こうとしても、
+ * 送れた数と「完了」を保つ（処理だけの失敗は残す）。やり直しのどの道から来ても同じ。
  *
  * `fence` を渡すと、**同じ1文の中で**送信権の予約（event_id と世代）を
  * 突き合わせ、持ち主でなければ1行も書かない。確かめてから書く2文にすると
@@ -653,15 +664,20 @@ export async function markFriendAddEventRouting(
                      WHERE c.line_account_id = ? AND c.friend_id = ?
                        AND c.event_id = ? AND c.generation = ?)`
     : '';
+  // 処理の失敗（actionBaseStatus あり）は、送れたことと両立する。
+  const undelivered = input.status !== 'completed' && input.status !== 'pending' && input.actionBaseStatus == null ? 1 : 0;
   const bindings: unknown[] = [
+    undelivered,
     input.status,
     input.routingRuleId ?? null,
     input.winningRuleVersionId ?? null,
+    undelivered,
     input.errorCode ?? null,
     input.scenarioEnrollmentId ?? null,
     Math.max(0, Math.floor(input.deliveryCount ?? 0)),
     Math.max(0, Math.floor(input.deliveryCount ?? 0)),
     jstNow(),
+    input.actionBaseStatus ?? null,
     input.actionBaseStatus ?? null,
     input.actionBaseErrorCode ?? null,
     jstNow(),
@@ -673,13 +689,16 @@ export async function markFriendAddEventRouting(
   }
   const result = await db.prepare(
     `UPDATE friend_add_events
-        SET routing_status = ?, routing_rule_id = ?, winning_rule_version_id = ?,
-            error_code = ?, scenario_enrollment_id = ?, delivery_count = ?,
+        SET routing_status = CASE WHEN ? = 1 AND ${DELIVERED_SQL} THEN 'completed' ELSE ? END,
+            routing_rule_id = ?, winning_rule_version_id = ?,
+            error_code = CASE WHEN ? = 1 AND ${DELIVERED_SQL} THEN error_code ELSE ? END,
+            scenario_enrollment_id = ?, delivery_count = MAX(COALESCE(delivery_count, 0), ?),
             first_delivery_sent_at = CASE
               WHEN ? > 0 THEN COALESCE(first_delivery_sent_at, ?)
               ELSE first_delivery_sent_at
             END,
-            action_base_status = ?, action_base_error_code = ?,
+            action_base_status = CASE WHEN ? IS NOT NULL AND ${DELIVERED_SQL} THEN 'completed' ELSE ? END,
+            action_base_error_code = ?,
             processed_at = ?
       WHERE id = ? AND line_account_id = ?${fenceSql}`,
   ).bind(...bindings).run();

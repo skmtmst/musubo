@@ -286,7 +286,7 @@ describe('POST /webhook — 古い予約と予約失敗 (#622)', () => {
     const rows = eventRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      routing_status: 'suppressed', delivery_count: 0, error_code: 'send_claim_unavailable',
+      routing_status: 'partial_failed', delivery_count: 0, error_code: 'send_claim_unavailable',
     });
   });
 });
