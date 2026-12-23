@@ -108,7 +108,8 @@ export function normalizeDefinition(raw: Partial<FriendAddRuleDefinition> | unde
    */
   const timeWindows = definition.timeWindows as { start: string; end: string }[] | undefined;
   return {
-    routeIds: Array.isArray(definition.routeIds)
+    allRoutes: definition.allRoutes === true,
+    routeIds: definition.allRoutes !== true && Array.isArray(definition.routeIds)
       ? definition.routeIds.filter((id): id is string => typeof id === 'string' && Boolean(id))
       : [],
     scenarioId: typeof definition.scenarioId === 'string' && definition.scenarioId
@@ -229,6 +230,9 @@ export function validateInput(body: RuleInput): string | null {
   if (!Number.isInteger(body.priority) || Number(body.priority) < 1) return '優先順位は1以上の整数で入力してください';
   // 不正な時間帯（99:99 など）は保存させない。落として保存すると
   // 「制限なし」に読み替わり、送ってはいけない相手に送ってしまう。
+  if (body.definition?.allRoutes !== undefined && typeof body.definition.allRoutes !== 'boolean') {
+    return '流入条件の指定が正しくありません';
+  }
   const timeWindows = body.definition?.timeWindows;
   if (timeWindows != null) {
     if (!Array.isArray(timeWindows)) return '時間帯の指定が正しくありません';
@@ -322,11 +326,10 @@ export async function validateReferences(
   /*
    * テスト・公開前確認では「そもそも動かない設定」をここで止める。
    * 下書き保存（allowIncomplete）は未完成を許すので対象外。
-   * 実行側は routeIds の中身だけで拾う（EXISTS json_each）ため、
-   * 空は「全部に届く」ではなく「どこにも届かない」。
+   * 全経路を明示した設定以外は、流入リンクが空なら対象者がいない。
    */
   if (!options?.allowIncomplete) {
-    if (!options?.isFallback && definition.routeIds.length === 0) {
+    if (!options?.isFallback && !definition.allRoutes && definition.routeIds.length === 0) {
       push(friendKind, '対象の流入リンクが選ばれていません。流入条件で1つ以上選んでください。');
     }
     /*
@@ -457,7 +460,8 @@ export async function validateReferences(
    * それ以外（テスト・公開前確認・公開）は従来どおり必須とし、
    * 公開はテスト成功が鍵のため未完成のまま公開できない。
    */
-  const skipsScenario = friendKind === 'returning' && definition.returningMode === 'none';
+  const hasInlineText = definition.messageType === 'text' && definition.messageText.trim().length > 0;
+  const skipsScenario = (friendKind === 'returning' && definition.returningMode === 'none') || hasInlineText;
   if (!definition.scenarioId && !skipsScenario && !options?.allowIncomplete) {
     push(friendKind, '実際に配信するシナリオを決めてください。');
   }
@@ -492,23 +496,32 @@ function parseExpectedAt(value: string | null | undefined): Date | null | 'inval
   return Number.isNaN(parsed.getTime()) ? 'invalid' : parsed;
 }
 
-export /**
+export function friendAddRoutesOverlap(
+  a: Pick<FriendAddRuleDefinition, 'allRoutes' | 'routeIds'>,
+  b: Pick<FriendAddRuleDefinition, 'allRoutes' | 'routeIds'>,
+): boolean {
+  if ((!a.allRoutes && a.routeIds.length === 0) || (!b.allRoutes && b.routeIds.length === 0)) return false;
+  return a.allRoutes === true || b.allRoutes === true || a.routeIds.some((id) => b.routeIds.includes(id));
+}
+
+/**
  * 優先順位がこの設定より小さい（＝先に動く）同じ対象の設定のうち、
  * 流入リンクが重なるものの名前を返す。テスト結果の注意書き用。
  */
 async function higherPriorityRouteNames(
   db: D1Database,
-  input: { accountId: string; kind: FriendAddRuleKind; selfId: string; selfPriority: number; routeIds: string[] },
+  input: { accountId: string; kind: FriendAddRuleKind; selfId: string; selfPriority: number; routeIds: string[]; allRoutes?: boolean },
 ): Promise<string[]> {
-  if (input.routeIds.length === 0) return [];
+  if (!input.allRoutes && input.routeIds.length === 0) return [];
   const siblings = await listFriendAddRules(db, { lineAccountId: input.accountId, friendKind: input.kind });
-  const mine = new Set(input.routeIds);
+
   return siblings
     .filter((other) =>
       other.id !== input.selfId
       && other.archived_at === null
+      && other.is_unknown_route_fallback !== 1
       && other.priority < input.selfPriority
-      && parseSnapshot(other.definition_snapshot).routeIds.some((id) => mine.has(id)))
+      && friendAddRoutesOverlap(input, parseSnapshot(other.definition_snapshot)))
     .map((other) => other.name);
 }
 
@@ -591,7 +604,7 @@ export async function ruleTestResponse(
     if (input?.routeId != null) {
       if (row.is_unknown_route_fallback === 1) {
         misses.push('この設定は流入経路を確定できなかった人にだけ動きます。');
-      } else if (!definition.routeIds.includes(input.routeId)) {
+      } else if (definition.allRoutes ? !(await loadOptions(c.env.DB, accountId)).routes.some((route) => route.id === input.routeId) : !definition.routeIds.includes(input.routeId)) {
         misses.push('試した流入リンクはこの設定の対象ではありません。');
       }
     }
@@ -599,15 +612,16 @@ export async function ruleTestResponse(
      * 優先順位の小さい設定が同じリンクを使っていても、この設定の条件自体は
      * 通る。選ばれない理由ではなく「先に動き得るもの」として注意書きにする。
      */
-    const ahead = await higherPriorityRouteNames(c.env.DB, {
+    const ahead = row.is_unknown_route_fallback === 1 ? [] : await higherPriorityRouteNames(c.env.DB, {
       accountId,
       kind: row.friend_kind,
       selfId: row.id,
       selfPriority: row.priority,
       routeIds: input?.routeId != null ? [input.routeId] : definition.routeIds,
+      allRoutes: input?.routeId == null && definition.allRoutes,
     });
     if (ahead.length > 0) {
-      caveats.push(`同じ流入リンクを、優先順位の小さい設定（${ahead.join('、')}）も使っています。その設定の条件に合うときは、そちらが先に動きます。`);
+      caveats.push(`対象が重なる優先順位の小さい設定（${ahead.join('、')}）があります。その設定の条件に合うときは、そちらが先に動きます。`);
     }
   }
 

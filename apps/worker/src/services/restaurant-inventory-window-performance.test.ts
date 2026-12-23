@@ -65,7 +65,8 @@ it('100店×未来90日・過去90日の履歴でも予約1件を日別N+1にせ
    expect(writes,result.mode).toBe(mode==='pipeline'?100:0);
    expect(calls,result.mode).toBeLessThanOrEqual(mode==='pipeline'?3000:narrow?1100:1400);
    expect(reads,result.mode).toBeLessThanOrEqual(mode==='pipeline'?100000:narrow?70000:150000);
-   expect(result.elapsedMs,result.mode).toBeLessThan(mode==='config'?60000:30000);
+   // 作りの良し悪しは上の回数と読み取り行数で見る。時間は実行機の速さで2倍ほど揺れるため、止まりかけだけを捕まえる幅にする。
+   expect(result.elapsedMs,result.mode).toBeLessThan(mode==='config'?120000:60000);
   }
   writeFileSync(process.env.FULL_HOUSE_PROFILE??'/tmp/full-house-review-performance.json',JSON.stringify(measures,null,2)+'\n');
  }finally{await runtime?.runtime.dispose();fixture.raw.close();}

@@ -37,12 +37,14 @@ import { BLOCKED_ROWS_SHOWN,KIND_CARDS,PendingDelete,Template,latestContentOf,pu
 import styles from './list.module.css'
 import { DELETE_UNUSED_DESCRIPTION,blockedDeleteDescription,type UsageDetail } from './words'
 import StatusBadge from '@/components/shared/status-badge'
+import { templateFolderPlaceholderForStyle, type StyleOrUnknown } from '@/lib/style-examples'
 
 const PUBLISH_TONE = { live: 'success', changes: 'warning', draft: 'neutral' } as const
 
 type RenderTemplateDialogsContext = {
   moveGuard: ReturnType<typeof useUnsavedGuard>
   detailGuard: ReturnType<typeof useInlineDetailGuard>
+  accountStyle?: StyleOrUnknown
   folderDeleteAccounts: OperationAccountTarget[]
   cancelFolderDelete: () => void
   deleteAccounts: OperationAccountTarget[]
@@ -123,7 +125,7 @@ type RenderTemplateDialogsContext = {
   tokenNames: InsertTokenNames
 }
 
-export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelFolderDelete, deleteAccounts, bulkDeleteAccounts, activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, navigatingDetail, navigatingEdit, navigatingUsage, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete, pendingDelete, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete, setPendingDelete, setPickerOpen, startNavigatingDetail, startNavigatingEdit, startNavigatingUsage, templates, tokenNames, detailGuard }: RenderTemplateDialogsContext) {
+export function renderTemplateDialogs({ moveGuard, accountStyle, folderDeleteAccounts, cancelFolderDelete, deleteAccounts, bulkDeleteAccounts, activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, navigatingDetail, navigatingEdit, navigatingUsage, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete, pendingDelete, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete, setPendingDelete, setPickerOpen, startNavigatingDetail, startNavigatingEdit, startNavigatingUsage, templates, tokenNames, detailGuard }: RenderTemplateDialogsContext) {
   return ((
     <>
       {savedMenu}
@@ -303,7 +305,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
           kind="template"
           accountId={selectedAccountId}
           note="テンプレートを分けてしまう箱です。削除しても、中のテンプレートは未分類に残ります。"
-          placeholder="例：01_定期便"
+          placeholder={templateFolderPlaceholderForStyle(accountStyle)}
           onClose={() => setFolderDialogOpen(false)}
           onAdded={() => { setFolderDialogOpen(false); void loadFolders() }}
           onReload={loadFolders}
@@ -316,7 +318,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
           folder={editingFolder}
           accountId={selectedAccountId}
           note="テンプレートを分けてしまう箱です。削除しても、中のテンプレートは未分類に残ります。"
-          placeholder="例：01_定期便"
+          placeholder={templateFolderPlaceholderForStyle(accountStyle)}
           onClose={() => setEditingFolder(null)}
           onAdded={() => { setEditingFolder(null); void loadFolders() }}
           onReload={loadFolders}

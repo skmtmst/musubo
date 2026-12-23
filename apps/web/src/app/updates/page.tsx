@@ -70,9 +70,10 @@ export default function UpdatesPage() {
   const rows = state.kind === 'ready' ? state.rows : []
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* カード同士の縦の間隔はこの親の gap-4（16px）だけで作る。子ごとの mb/mt は付けない。 */}
+    <div className="flex flex-col gap-6">
+      {/* 題の下はほかの画面と同じ24（gap-6）。カード同士の縦の間隔は下の入れ物の gap-4（16px）だけで作る。子ごとの mb/mt は付けない。 */}
       <PageTitle as="h1" className="text-ink text-xl font-semibold">アップデート履歴</PageTitle>
+      <div className="flex flex-col gap-4">
       {state.kind === 'unconfigured' && (
         <>
           <div><NoteBar>この環境では自動アップデートが構成されていないため、履歴はありません。</NoteBar></div>
@@ -141,6 +142,7 @@ export default function UpdatesPage() {
             </tbody>
         </DataTable>
       )}
+      </div>
     </div>
   )
 }

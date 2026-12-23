@@ -17,9 +17,13 @@ async function unifiedToolbar(page) {
     if (!toolbar || controls.some(el => el.closest('[data-shared-part="list-toolbar"]') !== toolbar)) return false
     const rects = controls.map(el => el.getBoundingClientRect()), [search,...filters] = rects
     const box = toolbar.getBoundingClientRect()
-    return Math.max(...filters.map(r=>r.top)) - Math.min(...filters.map(r=>r.top)) < 5
-      && search.bottom <= Math.min(...filters.map(r=>r.top))
-      && rects.every(r=>r.left>=box.left && r.right<=Math.min(box.right,innerWidth) && r.bottom<=box.bottom)
+    const inside = rects.every(r=>r.left>=box.left && r.right<=Math.min(box.right,innerWidth) && r.bottom<=box.bottom)
+    const oneRow = (list) => Math.max(...list.map(r=>r.top)) - Math.min(...list.map(r=>r.top)) < 5
+    // 白い板が1100px以上なら、検索から右端の件数まで4つを1段に並べる（友だちの4タブ共通の1段）。
+    // 1100px未満の板だけ、検索を上の段に置き、絞り込みと件数を下の1段にまとめる。
+    const board = toolbar.closest('[data-page-template]') ?? toolbar.closest('main')
+    if (board.getBoundingClientRect().width >= 1100) return oneRow(rects) && inside
+    return oneRow(filters) && search.bottom <= Math.min(...filters.map(r=>r.top)) && inside
   })
 }
 for (const width of [1152, 1440]) test(`統合ユーザーの操作帯とメニューのUID条件を実操作で確かめる ${width}`, async () => {
@@ -50,6 +54,14 @@ for (const width of [1152, 1440]) test(`統合ユーザーの操作帯とメニ�
     assert.equal(await unifiedToolbar(page), false, '別の行に戻すと検知する')
     await trigger.evaluate(el => el.style.removeProperty('transform'))
     assert.equal(await unifiedToolbar(page), true, '操作帯の復元')
+    if (width === 1440) {
+      // 広い板で検索だけを上の段に戻す（以前の2段の形）と検知する。
+      const search = page.getByLabel('統合ユーザーを探す')
+      await search.evaluate(el => el.style.transform = 'translateY(-50px)')
+      assert.equal(await unifiedToolbar(page), false, '広い板で検索だけ別の段にすると検知する')
+      await search.evaluate(el => el.style.removeProperty('transform'))
+      assert.equal(await unifiedToolbar(page), true)
+    }
     await trigger.click()
     const menu = page.getByRole('menu', { name: 'よく使う絞り込み', exact: true })
     await menu.waitFor()

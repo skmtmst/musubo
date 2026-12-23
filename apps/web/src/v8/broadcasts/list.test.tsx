@@ -1174,7 +1174,8 @@ describe('保持した一斉配信一覧の変更操作', () => {
     const retained = heldConfirm.folder!
     account.id = 'account-b'
     act(() => root.render(<BroadcastListV8 />)); await flush()
-    expect(document.querySelector('[role="alertdialog"]')?.getAttribute('data-closing')).toBe('true')
+    // 閉じる動きの途中でも、閉じ終わった後でもよい。開いたままなら落ちる。
+    expect(document.querySelector('[role="alertdialog"]:not([data-closing="true"])')).toBeNull()
     await act(async () => retained())
     expect(deleteFolder).not.toHaveBeenCalled()
   })

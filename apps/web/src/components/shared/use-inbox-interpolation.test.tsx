@@ -23,7 +23,7 @@ function Harness({ chat = 'chat-a', friend = 'friend-a', selected = null, accoun
 }
 beforeEach(() => { verifiedStaffRole('owner'); mocks.candidates.mockImplementation(async (request: InterpolationCandidatesRequest) => response(request)) })
 afterEach(() => { cleanup(); verifiedStaffRole(null); vi.resetAllMocks() })
-async function open() { await waitFor(()=>expect(screen.getByRole('button',{name:'項目を選ぶ'}).getAttribute('aria-disabled')).not.toBe('true')); fireEvent.click(screen.getByRole('button',{name:'項目を選ぶ'})); return screen.findByRole('button',{name:'希望の商品を差し込む'}) }
+async function open() { await waitFor(()=>expect(screen.getByRole('button',{name:'差し込む'}).getAttribute('aria-disabled')).not.toBe('true')); fireEvent.click(screen.getByRole('button',{name:'差し込む'})); return screen.findByRole('button',{name:'希望の商品を差し込む'}) }
 it.each(['chat','chat_schedule','mobile_chat'] as const)('%sは全店表示でも許可済み会話の所属店だけを使い、原文を差し込む', async surface => {
   render(<Harness surface={surface}/>); fireEvent.click(await open())
   expect(mocks.candidates.mock.calls[0][0]).toMatchObject({accountId:'shop-a',surface})
@@ -38,12 +38,12 @@ it('受信箱だけを許可したスタッフも友だち情報の取得なし�
 it.each([null, 'other-shop'])('所属店未取得/表示店不一致ではヘッダーから推測しない: %s', async account => {
   render(<Harness selected="shop-a" account={account}/>)
   expect(mocks.candidates).not.toHaveBeenCalled()
-  expect(screen.getByRole('button',{name:'項目を選ぶ'}).getAttribute('aria-disabled')).toBe('true')
+  expect(screen.getByRole('button',{name:'差し込む'}).getAttribute('aria-disabled')).toBe('true')
 })
 it('会話変更で前の窓を閉じ、遅れた候補応答も捨てる', async () => {
   let resolveOld!: (value: unknown) => void
   mocks.candidates.mockImplementationOnce(()=>new Promise(resolve=>{resolveOld=resolve}))
-  const view=render(<Harness/>); fireEvent.click(screen.getByRole('button',{name:'項目を選ぶ'}))
+  const view=render(<Harness/>); fireEvent.click(screen.getByRole('button',{name:'差し込む'}))
   await waitFor(()=>expect(mocks.candidates).toHaveBeenCalledTimes(1))
   view.rerender(<Harness chat="chat-b" friend="friend-b" account="shop-b"/>)
   expect(screen.queryByRole('dialog',{name:'差し込む項目を選ぶ'})).toBeNull()
@@ -58,7 +58,7 @@ it('同じ役割の本人確認更新でも開いている候補を閉じ、権�
   await waitFor(()=>expect(mocks.candidates).toHaveBeenCalledTimes(2))
   expect(screen.queryByRole('button',{name:'希望の商品を差し込む'})).toBeNull()
   view.rerender(<Harness canEdit={false}/>)
-  expect(screen.getByRole('button',{name:'項目を選ぶ'}).getAttribute('aria-disabled')).toBe('true')
+  expect(screen.getByRole('button',{name:'差し込む'}).getAttribute('aria-disabled')).toBe('true')
 })
 it('予約ダイアログ内で予約送信の候補を選び、送るものも同じ札名で読む', async () => {
   render(<Harness surface="chat_schedule" scheduled/>); fireEvent.click(await open())

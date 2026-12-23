@@ -987,3 +987,7 @@ legend.fieldLabel {
 }
 
 .errorBandNoticePlacement { margin: 0; }
+
+/* お知らせの前後は12（並びのすき間との差だけ戻す。お知らせは自分の上下の余白を持たない）。 */
+.board > :global([data-design-part='notice']):not(:first-child),
+.board > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - 16px); }

@@ -74,7 +74,7 @@ it('質問公開には確認時の版を付ける', async () => {
 })
 it('質問の内容を変えて戻しても古い公開確認を使わない', async () => {
  render(<QuestionNewV8 />)
- const field=await screen.findByPlaceholderText('例：継続の意思をうかがう')
+ const field=await screen.findByLabelText('テンプレート名')
  const dialog=within(await open())
  const button=dialog.getByRole('button',{name:'公開する'})
  const key=Object.keys(button).find(item=>item.startsWith('__reactProps$'))!

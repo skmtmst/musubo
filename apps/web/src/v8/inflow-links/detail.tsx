@@ -114,9 +114,11 @@ function InflowDetailContent() {
             folderNames={detail.folderNames} accountName={accountName} canEdit={canEdit} onRouteChange={detail.applyRoute} />
           <RouteShareCard key={`share-${route.id}`} route={route} shopName={accounts.find((account) => account.id === (route.lineAccountId ?? selectedAccountId))?.name ?? ''} />
         </div>
-        <RouteRecords route={route} funnel={detail.funnel.data} funnelState={detail.funnel.state} onRetryFunnel={detail.retryFunnel}
-          friends={detail.friends.data} friendsState={detail.friends.state} onRetryFriends={detail.retryFriends}
-          orders={detail.orders.data} ordersState={detail.orders.state} />
+        <div className={styles.records}>
+          <RouteRecords route={route} funnel={detail.funnel.data} funnelState={detail.funnel.state} onRetryFunnel={detail.retryFunnel}
+            friends={detail.friends.data} friendsState={detail.friends.state} onRetryFriends={detail.retryFriends}
+            orders={detail.orders.data} ordersState={detail.orders.state} />
+        </div>
       </>}
       {route && ending?.routeId === route.id ? (
         <RouteEndDialog route={route} routes={detail.routes} accountName={accountName} initialChoice={ending.choice} canDelete={canDelete}

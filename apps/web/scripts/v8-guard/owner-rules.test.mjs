@@ -78,6 +78,24 @@ test('small UI text drawn at weight 400 fails; 500 and larger reading text pass'
   } finally { await browser.close() }
 })
 
+test('顧客情報の空の値だけは 400 を認め、印・部品・太さのどれかが違えば thintext に戻る', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    await page.setContent('<html data-theme="v8"><body><main><dl><dd><span id="empty" class="customer-info-panel_emptyValue__ab12c" data-empty-value="" style="font-size:12px;font-weight:400">未設定</span></dd></dl></main></body></html>')
+    assert.deepEqual(await page.evaluate(scan), [], '顧客情報の空の値は 400 で通る')
+    const kinds = async () => (await page.evaluate(scan)).map(f => f.kind)
+    await page.locator('#empty').evaluate(el => el.removeAttribute('data-empty-value'))
+    assert.deepEqual(await kinds(), ['thintext'], '空の印が無い値は細くできない')
+    await page.locator('#empty').evaluate(el => { el.setAttribute('data-empty-value', ''); el.className = 'empty-value_empty__ab12c' })
+    assert.deepEqual(await kinds(), ['thintext'], 'ほかの部品の空の値は認めない')
+    await page.locator('#empty').evaluate(el => { el.className = 'customer-info-panel_emptyValue__ab12c'; el.style.fontWeight = '300' })
+    assert.deepEqual(await kinds(), ['thintext'], '決まりの 400 より細くしない')
+    await page.locator('#empty').evaluate(el => { el.style.fontWeight = '400' })
+    assert.deepEqual(await page.evaluate(scan), [])
+  } finally { await browser.close() }
+})
+
 test('操作できる要素の当たり判定がゼロなら落ち、表示を戻すと通る', async () => {
   const browser = await connectGuardBrowser()
   try {

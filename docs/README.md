@@ -1,9 +1,16 @@
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/0000-kenta-list-lead.md)
+- [読み込み中の表示の位置と幅の修正履歴](release-log/unreleased/673-kenta-loading-width.md)
+- [お知らせの上下のすき間の修正履歴](release-log/unreleased/673-kenta-notice-gap.md)
+- [すべての友だち追加への配信（サーバー側）の変更履歴](release-log/unreleased/673-kenta-usability-api.md)
+- [保存済みなのに競合と出る不具合の修正履歴](release-log/unreleased/673-kenta-friend-add-conflict.md)
+- [フォルダの窓の失敗理由と並べ替えの修正履歴](release-log/unreleased/673-kenta-folder-ui-1223.md)
+- [統括のひな形で画像の追加を取り消した時の画像の扱い](release-log/unreleased/673-kenta-hq-image-stop-1223.md)
 - [12月24日にまとめて入れる直しの変更履歴](release-log/unreleased/673-kenta-train-1224.md)
 - [キャンセル待ちの繰り上げと空きの案内の修正履歴](release-log/unreleased/663-kenta-seat-waitlist-promote.md)
 - [見た目の列車（印刷の盤・来店フォロー・イベントの右の欄・クーポンの作成）の変更履歴](release-log/unreleased/659-kenta-train-look.md)
 - [友だち追加と統括のフォルダの色の修正履歴](release-log/unreleased/671-kenta-folder-color.md)
-- [友だち追加URLの末尾変更の反映履歴](release-log/unreleased/0000-kenta-route-slug-api.md)
+- [友だち追加URLの末尾変更の反映履歴](release-log/unreleased/673-kenta-route-slug-api.md)
+- [止まった処理のお知らせの理由の修正履歴](release-log/unreleased/673-kenta-tag-side-effect-reason-1223.md)
 - [削除中の回数券・月謝の利用停止](release-log/unreleased/621-kenta-c8-tickets-1221.md)
 - [飲食店の修正のまとめの反映履歴](release-log/unreleased/664-kenta-train-restaurant-1223.md)
 - [フォルダの並べ替えと失敗理由の記録](release-log/unreleased/667-kenta-folder-reorder.md)
@@ -2195,6 +2202,7 @@
 - [友だちの詳細の左の欄・タグとリッチメニューの窓の反映履歴](release-log/unreleased/665-kenta-friend-side.md) — 反映履歴、確認 2026-12-23。
 - [受信箱の見張りの見本を今の作りにそろえた反映履歴](release-log/unreleased/665-kenta-inbox-guard-fixture.md) — 反映履歴、確認 2026-12-23。
 - [送り手のいない店で送り手の行を出さない反映履歴](release-log/unreleased/665-kenta-sender-line.md) — 反映履歴、確認 2026-12-23。
+- [見た目の列車2（使いやすさ9件・差し込む窓・受信箱の会話の上）の変更履歴](release-log/unreleased/673-kenta-train-look2.md) — 反映履歴、確認 2026-12-23。
 - [飲食店の空き・コース判定の反映履歴](release-log/unreleased/654-kenta-seat-availability.md) — 反映履歴、確認 2026-12-22。
 
 - [予約メニューのフォルダ索引の検証](qa/menu-folder-index-1218.md) — 検証記録、確認 2026-12-18。
@@ -2205,7 +2213,11 @@
 
 - [12/16 の列車bの反映履歴](release-log/unreleased/552-kenta-train-1216b.md) — 反映履歴、確認 2026-12-16。
 
+- [友だち追加時の配信で「すべての友だち追加」を選べるようにした反映履歴](release-log/unreleased/673-kenta-usability-screens.md) — 反映履歴、確認 2026-12-23。
+
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
+
+- [かんたんに送る・友だち追加URL・リッチメニューの画像の使いやすさの反映履歴](release-log/unreleased/673-kenta-usability-b.md) — 反映履歴、確認 2026-12-23。
 
 - [はじめにやることのリンクの読み上げ名を直した反映履歴](release-log/unreleased/545-claude-first-steps-link-name.md) — 反映履歴、確認 2026-12-16。
 
@@ -2248,6 +2260,7 @@
 - [予約の名前・未配席・コースの料金の表示の反映履歴](release-log/unreleased/661-claude-ledger-name-course-price.md)
 - [アカウントを本番へ移す道具の反映履歴](release-log/unreleased/672-claude-account-transfer-tool.md)
 - [LINEの予約のカレンダーと横に流せる日にちの帯の反映履歴](release-log/unreleased/662-claude-liff-calendar-strip.md)
+- [飲食店の機能を本番で使えるようにした反映履歴](release-log/unreleased/669-claude-restaurant-in-production.md)
 - [リッチメニュー作成の回る印の速さをそろえた反映履歴](release-log/unreleased/639-claude-crop-spin-motion.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。
@@ -2298,4 +2311,4 @@
 - [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。
 - [成果の失敗通知の修正履歴](release-log/unreleased/670-kenta-notice-dup-1223.md) — 反映履歴、確認 2026-12-23。
 
-- [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/0000-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
+- [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。

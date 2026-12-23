@@ -829,11 +829,12 @@ export async function recordDeliveryOutcome(
           SET is_active = 0, confirmation_revision = confirmation_revision + 1,
               auto_stopped_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
         WHERE id = ? AND is_active = 1
-          AND consecutive_failures >= ? RETURNING id`,
+          AND consecutive_failures >= ?`,
     )
     .bind(webhookId, OUTGOING_WEBHOOK_AUTO_STOP_FAILURES)
-    .all<{ id: string }>();
-  if (stopped.results.length !== 1) return;
+    .run();
+  // D1 の変更行数にはトリガーの分も混ざる。1行だけの更新なので、1以上なら止めた事になる。
+  if (Number(stopped.meta?.changes ?? 0) < 1) return;
   const webhook = await db
     .prepare(`SELECT name, line_account_id FROM outgoing_webhooks WHERE id = ?`)
     .bind(webhookId)

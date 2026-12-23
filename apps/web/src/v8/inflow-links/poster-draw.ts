@@ -111,7 +111,7 @@ export function drawPoster(canvas: HTMLCanvasElement, poster: Poster, width: num
 export async function loadPosterFonts(poster: Poster, pageFont: string): Promise<void> {
   if (!document.fonts?.load) return
   await Promise.all(posterLines(poster, 100, 140, pageFont).map((line) =>
-    document.fonts.load(`${line.weight} 100px ${line.font}`, line.text).catch(() => [])))
+    document.fonts.load(`${line.weight} 100px ${line.font}`, line.text).catch(() => undefined)))
 }
 
 function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {

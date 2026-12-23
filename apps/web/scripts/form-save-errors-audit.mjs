@@ -15,11 +15,21 @@ function isMenuStatusOnly(call) {
   return !!status && ts.isStringLiteral(status.initializer) && ['active', 'archived'].includes(status.initializer.text)
     && props.some(prop => prop.name.getText() === 'expectedVersion')
 }
+// 友だち追加URLの受付再開と転送の解除には入力欄がない。名前やタグの編集は引き続き対象にする。
+function isRouteSwitchOnly(call) {
+  if (call.expression.getText() !== 'api.entryRoutes.update' || call.arguments.length !== 2) return false
+  const payload = call.arguments[1]
+  if (!ts.isObjectLiteralExpression(payload) || payload.properties.length !== 2) return false
+  const props = payload.properties
+  if (!props.every(ts.isPropertyAssignment) || !props.some(prop => prop.name.getText() === 'expectedUpdatedAt')) return false
+  return props.some(prop => (prop.name.getText() === 'isActive' && prop.initializer.kind === ts.SyntaxKind.TrueKeyword)
+    || (prop.name.getText() === 'redirectUrl' && prop.initializer.kind === ts.SyntaxKind.NullKeyword))
+}
 function hasMutation(node) {
   let found = false
   visit(node, (child) => {
     if (!ts.isCallExpression(child)) return
-    if (isMenuStatusOnly(child)) return
+    if (isMenuStatusOnly(child) || isRouteSwitchOnly(child)) return
     const expression = child.expression
     if (ts.isPropertyAccessExpression(expression) && /^(?:api|[A-Za-z]\w*Api)\./.test(expression.getText()) && mutationMethod.test(expression.name.text) && !/(?:Validation|Preview|Impact)$/.test(expression.name.text)) found = true
     if (/^(?:saveTemplateEdit|save\w*Draft|onSave|host\.save|host\.onSave)$/.test(expression.getText())) found = true

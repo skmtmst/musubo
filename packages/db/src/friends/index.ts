@@ -368,8 +368,9 @@ export async function updateFriendFollowStatus(
       : lineUserId;
     const inserted = await db.prepare(`INSERT OR IGNORE INTO friends
       (id,line_user_id,line_account_id,is_following,last_unfollowed_at,created_at,updated_at)
-      VALUES (?,?,?,0,?,?,?) RETURNING id`).bind(id,storageUserId,lineAccountId,now,jstNow(),jstNow()).all<{ id: string }>();
-    if (inserted.results.length === 1) return true;
+      VALUES (?,?,?,0,?,?,?)`).bind(id,storageUserId,lineAccountId,now,jstNow(),jstNow()).run();
+    // D1 の変更行数にはトリガーの分も混ざる。1行だけの追加なので、1以上なら自分の行が入っている。
+    if (Number(inserted.meta?.changes ?? 0) >= 1) return true;
     existing = await getFriendByLineUserIdForAccount(db, lineUserId, lineAccountId);
   }
   if (!existing) return false;

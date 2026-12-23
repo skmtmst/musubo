@@ -24,6 +24,7 @@ import styles from './create.module.css'
 import { formatNumber } from '@/lib/format'
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import { ToggleField } from '@/components/shared/toggle'
+import { friendFieldNamePlaceholderForStyle, friendFieldOptionExamplesForStyle, type StyleOrUnknown } from '@/lib/style-examples'
 
 const nameRequirement = requiredText('項目名を入力してください')
 const ecPathRequirement = requiredText('EC側の項目名を入力してください')
@@ -73,7 +74,7 @@ const NEEDS_OPTIONS = new Set<FriendFieldType>(['select', 'multi_select'])
 const FILE_TYPES = new Set<FriendFieldType>(['image', 'pdf'])
 /* 選択肢は絵のとおり3つの欄から（足すと増える）。 */
 const MIN_OPTION_ROWS = 3
-const OPTION_EXAMPLES = ['柴', 'トイプードル', 'ミックス']
+const OPTION_EXAMPLES = friendFieldOptionExamplesForStyle('standard')
 
 export interface FieldEditorValues {
   name: string
@@ -393,7 +394,7 @@ export default function FieldEditor({
               value={name}
               disabled={locked || saving}
               aria-required="true"
-              placeholder="例：愛犬のお名前"
+              placeholder={friendFieldNamePlaceholderForStyle('standard')}
               onChange={(event) => setName(event.target.value)}
             /></SaveErrorField>
 {fieldError('name')}

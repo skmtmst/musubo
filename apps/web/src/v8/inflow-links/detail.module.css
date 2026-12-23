@@ -14,7 +14,8 @@
 .shareUrlText { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--color-ink); font-size: var(--text-label); text-overflow: ellipsis; white-space: nowrap; }
 .shareActions { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--tpl-ifd-action-min), 1fr)); gap: var(--polish-space-row); }
 
-/* 来た友だち・月別の内訳・注文 */
+/* 来た友だち・月別の内訳・注文。保存の帯が途中にあり型の下余白が付かないので、最後のカードの影が切れない分を足す。 */
+.records { min-width: 0; padding-bottom: var(--space-8); }
 .recordTabs { padding: var(--space-12) var(--space-24) 0; }
 .recordPanel { padding: var(--polish-space-card) var(--space-24) var(--space-24); }
 .searchBox { width: var(--tpl-ifd-search-w); }

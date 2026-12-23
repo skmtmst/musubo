@@ -59,8 +59,9 @@ async function readSettings(db:D1Database,type:HqDeliveryTemplateType,settings:R
   const definition=settings.definition as FriendAddRuleDefinition;
   if(!own(definition) || !Array.isArray(definition.routeIds) || !Array.isArray(definition.actions) || typeof definition.friendCondition!=='string' || !['text','template','form','scenario'].includes(definition.messageType) || !['immediate','scenario'].includes(definition.timing) || typeof definition.messageText!=='string' || definition.actions.some(a=>!own(a)||!['add_tag','remove_tag','start_scenario','set_friend_field','add_support_mark','grant_mileage','use_common_var'].includes(a.type))) throw new HqTemplateError('INVALID_DEFINITION',422);
   if(validateFriendAddInput(settings as never)) throw new HqTemplateError('INVALID_DEFINITION',422);
-  if(checkReferences && (await validateFriendAddReferences(db,accountId,definition,settings.friendKind as 'first_time'|'returning',{allowIncomplete:true})).length) throw new HqTemplateError('REFERENCE_UNAVAILABLE',409);
-  return settings;
+  const normalizedDefinition = definition.allRoutes === true ? {...definition,routeIds:[]} : definition;
+  if(checkReferences && (await validateFriendAddReferences(db,accountId,normalizedDefinition,settings.friendKind as 'first_time'|'returning',{allowIncomplete:true})).length) throw new HqTemplateError('REFERENCE_UNAVAILABLE',409);
+  return {...settings,definition:normalizedDefinition};
 }
 export async function parseDeliveryDefinition(db:D1Database,type:HqDeliveryTemplateType,value:unknown):Promise<HqDeliveryTemplateDefinition> {
   if(!own(value) || value.schemaVersion!==1 || !own(value.settings) || Object.keys(value).some(k=>!['schemaVersion','settings','references','interpolationMappings'].includes(k))) throw new HqTemplateError('INVALID_DEFINITION',422);
@@ -87,6 +88,9 @@ export async function parseDeliveryDefinition(db:D1Database,type:HqDeliveryTempl
       if(!own(payload) || typeof payload.assetId!=='string' || !payload.assetId.trim())throw new Error();
       couponPayload=payload;
     } catch {throw new HqTemplateError('INVALID_DEFINITION',422);}
+  }
+  if(type==='friend_add_rule' && own(settings.definition) && settings.definition.allRoutes===true) {
+    settings.definition={...settings.definition,routeIds:[]};
   }
   const used=referencesIn(settings);
   if(used.some(r=>!references.some(ref=>ref.sourceId===r.id&&ref.kind===r.kind)) || references.some(r=>!used.some(ref=>ref.id===r.sourceId&&ref.kind===r.kind))) throw new HqTemplateError('REFERENCE_UNAVAILABLE',422);

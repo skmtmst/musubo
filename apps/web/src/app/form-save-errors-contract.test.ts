@@ -23,6 +23,14 @@ describe('全V8画面の保存失敗を欄へ返す見張り', () => {
     expect(auditFormSaveErrors(action.replace('expectedVersion: version', 'expectedVersion: version, name: editedName'))).toHaveLength(1)
     expect(auditFormSaveErrors(action.replace("status: 'archived'", "status: 'draft'"))).toHaveLength(1)
   })
+  it('友だち追加URLの受付再開と転送の解除は除き、送り先や名前の変更は見張る', () => {
+    const action = (payload: string) => `function Screen() { async function run() { try { await api.entryRoutes.update(id, ${payload}) } catch (e) { setError('失敗') } } return <div /> }`
+    expect(auditFormSaveErrors(action('{ isActive: true, expectedUpdatedAt: at }'))).toEqual([])
+    expect(auditFormSaveErrors(action('{ redirectUrl: null, expectedUpdatedAt: at }'))).toEqual([])
+    expect(auditFormSaveErrors(action('{ redirectUrl: nextUrl, expectedUpdatedAt: at }'))).toHaveLength(1)
+    expect(auditFormSaveErrors(action('{ isActive: true, name: nextName, expectedUpdatedAt: at }'))).toHaveLength(1)
+    expect(auditFormSaveErrors(action('{ isActive: true, name: nextName }'))).toHaveLength(1)
+  })
   it('Promiseのcatchや別名の保存も見張り、読むAPIは対象にしない', () => {
     const broken = `function Editor() { const errors = useSaveFormErrors();
       api.tags.bulkCreate(payload).catch(e => setError('失敗'))

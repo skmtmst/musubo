@@ -29,7 +29,13 @@ describe('Googleの定期読み取りも飲食店の試験旗から独立', () =
       await tick(SCHEDULED_CRONS.frequentHeavy);
       await tick(SCHEDULED_CRONS.sixHourlyHeavy);
       for (const name of ['google business resync', 'google business metrics', 'google business token keepalive']) expect(fixture.jobs).toContain(name);
-      for (const name of ['restaurant hold expiry', 'restaurant raw mail retention']) expect(fixture.jobs.includes(name)).toBe(environment === 'staging');
+      for (const name of ['restaurant hold expiry', 'restaurant raw mail retention']) expect(fixture.jobs).toContain(name);
+      fixture.jobs = [];
+      env.RESTAURANT_TEST_ENABLED = 'false';
+      await tick(SCHEDULED_CRONS.frequentHeavy);
+      await tick(SCHEDULED_CRONS.sixHourlyHeavy);
+      expect(fixture.jobs).toContain('google business resync');
+      for (const name of ['restaurant hold expiry', 'restaurant raw mail retention']) expect(fixture.jobs).not.toContain(name);
       fixture.jobs = [];
       env.GOOGLE_BUSINESS_ENABLED = 'false';
       await tick(SCHEDULED_CRONS.frequentHeavy);

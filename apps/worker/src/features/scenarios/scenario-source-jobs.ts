@@ -1,7 +1,7 @@
 import { claimRestaurantConfirmationFollowup, completeRestaurantConfirmationFollowup } from '../../services/restaurant-confirmation-scope.js';
 import { restaurantFollowupSendingGuard } from '../../services/restaurant-followup-enabled.js';
-import { restaurantWaitlistVariables,restaurantConfirmationVariables } from '../../services/restaurant-followup-delivery-variables.js';
 import { unsentWaitlistSql } from '../../services/restaurant-automation-source.js';
+import { restaurantLiffBase, restaurantWaitlistVariables,restaurantConfirmationVariables } from '../../services/restaurant-followup-delivery-variables.js';
 export type { ScenarioSourceJob } from './source-job-types.js';
 import type { ScenarioSourceJob } from './source-job-types.js';
 import { scheduleRestaurantAnniversaries, restaurantAnniversaryState } from '../../services/restaurant-anniversary-followup.js';
@@ -156,7 +156,7 @@ export async function processScenarioSourceJobs(env: Env['Bindings'], send: Sour
             const friend = await getFriendById(db, j.friend_id);
             if (!friend)
                 throw new Error('friend_unavailable');
-            if (state.trigger === 'waitlist_invited' && !/^https:\/\//.test(env.LIFF_URL ?? ''))
+            if (state.trigger === 'waitlist_invited' && !await restaurantLiffBase(db, j.line_account_id, env.LIFF_URL))
                 throw new Error('liff_unavailable');
             const vars: Record<string, string> = state.trigger==='anniversary_before' ? {store_name:state.store_name,anniversary_date:formatStartsAtForStore(reservationInstant(state.starts_at),state.timezone)} : { reservation_end: formatStartsAtForStore(reservationInstant(state.ends_at), state.timezone), guest_count: String(state.guest_count), course_name: state.course_name ?? '席のみ', store_name: state.store_name, reservation_datetime: formatStartsAtForStore(reservationInstant(state.starts_at), state.timezone),
                 ...(j.source_kind==='restaurant_waitlist'?await restaurantWaitlistVariables(db,j.line_account_id,j.source_id,env.LIFF_URL):{}),

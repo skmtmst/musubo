@@ -49,6 +49,8 @@ import { requestUnsavedAction } from '@/lib/unsaved-action'
 import styles from './editor.module.css'
 import { describeFriendAddFailure } from './failure'
 import { MESSAGE_TYPE_LABEL } from './flow'
+import { ALL_ROUTES_LABEL, ALL_ROUTES_SHORT_LABEL } from './text'
+import { canEnableRule, overlapNotesFor } from './overlap'
 import { formatNumber } from '@/lib/format'
 
 export default function FriendAddEditorV8({ ruleId, inFlightTargets: externalTargets }: { ruleId?: string; inFlightTargets?: Set<string> }) {
@@ -224,11 +226,12 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: hasUnsavedChanges, busy: saving || enabling || duplicating, subject: '追加時の動きへの変更' })
 
   const validateStep = (target: Step) => {
-    const skipsScenario = rule.friendKind === 'returning' && definition.returningMode === 'none'
+    const hasInlineText = definition.messageType === 'text' && definition.messageText.trim().length > 0
+    const skipsScenario = (rule.friendKind === 'returning' && definition.returningMode === 'none') || hasInlineText
     const scenarioProblem = !definition.scenarioId && !skipsScenario
       ? '実際に配信するシナリオを決めてください。'
       : ''
-    const routesProblem = !rule.isFallback && definition.routeIds.length === 0
+    const routesProblem = !rule.isFallback && definition.allRoutes !== true && definition.routeIds.length === 0
       ? '対象にする流入リンクを1つ以上選んでください。'
       : ''
     if (target === 'routes' && routesProblem) return { step: 'routes' as const, message: routesProblem }
@@ -380,7 +383,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       const rows = [
         { label: '設定名', mine: rule.name, theirs: latest.name },
         { label: 'フォルダ', mine: rule.folderName ?? '未分類', theirs: latest.folderName ?? '未分類' },
-        { label: '流入リンク', mine: routeText(definition.routeIds), theirs: routeText(latest.definition.routeIds) },
+        { label: '流入リンク', mine: definition.allRoutes === true ? ALL_ROUTES_LABEL : routeText(definition.routeIds), theirs: latest.definition.allRoutes === true ? ALL_ROUTES_LABEL : routeText(latest.definition.routeIds) },
         { label: '最初に送るもの', mine: definition.messageText, theirs: latest.definition.messageText },
         { label: 'あわせて行うこと', mine: JSON.stringify(definition.actions), theirs: JSON.stringify(latest.definition.actions) },
         { label: '順番', mine: String(rule.priority), theirs: String(latest.priority) },
@@ -478,7 +481,7 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
       try {
         const res = await api.friendAddRules.conflicts(selectedAccountId, rule.friendKind)
         if (!alive || !res.success) return
-        setOverlapNotes(res.data.conflicts.map((item) => item.message))
+        setOverlapNotes(overlapNotesFor(res.data, ruleId ?? null))
       } catch (saveFailure) {
         saveErrors.capture(saveFailure)
         /* 読めないときは重なりの行を出さない。 */
@@ -486,16 +489,16 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
     })();
 
     return () => { alive = false }
-  }, [step, selectedAccountId, rule.friendKind, saveErrors])
+  }, [step, selectedAccountId, rule.friendKind, ruleId, saveErrors])
 
-  /* 「有効にする」：検証が通り、テストで判定が通ったときだけ押せる。 */
-  const testOk = testResult
+  /* 「有効にする」：検証が通り、テストで判定が通ったときだけ押せる。重なりは知らせるだけ。 */
+  const testOk = Boolean(testResult
     && testResult.accountId === selectedAccountId
     && testResult.ruleId === (ruleId ?? testResult.ruleId)
     && testResult.snapshot === editorSnapshot(rule, definition)
-    && testResult.matched
-  const overlapOk = (validateChecks === null || !validateChecks.some((check) => check.status !== 'passed')) && overlapNotes.length === 0
-  const canEnable = Boolean(ruleId && canEdit && testOk && overlapOk && !saving && !enabling)
+    && testResult.matched)
+  const overlapOk = validateChecks === null || validateChecks.every((check) => check.status === 'passed')
+  const canEnable = canEnableRule({ ruleId: ruleId ?? null, canEdit, testOk, validateChecks, overlapNotes, busy: saving || enabling })
 
   const enableRule = async () => {
     const activeId = ruleId ?? await save('preview')
@@ -561,6 +564,8 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
   const statusLabel = rule.status === 'published' ? '有効' : rule.status === 'stopped' ? '停止中' : '下書き'
   const routeSummary = step === 'basic'
     ? '手順2で選ぶ'
+    : definition.allRoutes === true && !rule.isFallback
+      ? ALL_ROUTES_SHORT_LABEL
     : routeNames.length === 0
       ? '未選択'
       : routeNames.length === 1

@@ -7,6 +7,8 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import { Globe, User, Users, X } from 'lucide-react'
 import { ApiError, eventsApi, type EventDetail, type EventQuestion } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
+import { useAccountStyle } from '@/hooks/use-account-style'
+import { eventExamplesForStyle } from '@/lib/style-examples'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -96,6 +98,8 @@ function EventsCreateV8Inner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { selectedAccountId } = useAccount()
+  const { data: accountStyle } = useAccountStyle(selectedAccountId)
+  const eventExamples = eventExamplesForStyle(accountStyle?.style)
   const role = useStaffRole()
   const canEdit = canManageRole(role)
 
@@ -355,7 +359,7 @@ function EventsCreateV8Inner() {
             id="ev-new-name"
             value={draft.name}
             maxLength={EVENT_NAME_MAX_LENGTH}
-            placeholder="例：秋のしつけ教室（第1回）"
+            placeholder={eventExamples.namePlaceholder}
             invalid={Boolean(fieldErrors['ev-new-name'])}
             aria-invalid={Boolean(fieldErrors['ev-new-name']) || undefined}
             aria-describedby={fieldErrors['ev-new-name'] ? 'ev-new-name-error' : undefined}
@@ -530,13 +534,13 @@ function EventsCreateV8Inner() {
             ))}
           </ul>
         ) : (
-          <p className={styles.questionEmpty}>まだ聞くことはありません。ペットの名前など、申し込みのたびに聞きたいことを足せます。</p>
+          <p className={styles.questionEmpty}>{eventExamples.questionEmpty}</p>
         )}
         {adding ? (
           <div className={styles.addRow}>
             <SaveErrorField names={["label","adding.label"]}><TextField
               aria-label="聞くこと"
-              placeholder="例：ペットの名前と年齢"
+              placeholder={eventExamples.questionPlaceholder}
               value={adding.label}
               maxLength={200}
               onChange={(event) => setAdding({ ...adding, label: event.target.value })}

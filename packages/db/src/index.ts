@@ -1219,7 +1219,7 @@ export type {
 export {
   FRIEND_TAG_SIDE_EFFECT_MAX_ATTEMPTS, FRIEND_TAG_SIDE_EFFECT_RETRYABLE_FROM, FRIEND_TAG_SIDE_EFFECT_STEPS, canAutoRetryFriendTagSideEffect, claimFriendTagSideEffectRun, countStuckFriendTagSideEffectRuns,
   friendTagSideEffectOpenStatements, getFriendTagSideEffectRun, isFriendTagSideEffectStuck, listPendingFriendTagSideEffectRuns, listStuckFriendTagSideEffectRuns, listUnfinishedFriendTagSideEffectRuns,
-  markFriendTagSideEffectCompleted, markFriendTagSideEffectFailed, openFriendTagSideEffectRuns, reopenFriendTagSideEffectRun,
+  markFriendTagSideEffectCompleted, markFriendTagSideEffectFailed, friendTagSideEffectFailureReason, openFriendTagSideEffectRuns, reopenFriendTagSideEffectRun,
 } from './friend-tag-side-effects';
 export type {
   FriendTagSideEffectClaim, FriendTagSideEffectRun, FriendTagSideEffectStatus, FriendTagSideEffectStep,
