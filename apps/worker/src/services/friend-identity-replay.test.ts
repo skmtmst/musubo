@@ -210,3 +210,98 @@ describe('友だちの照会の守り',()=>{
   expect(await updateFriendFollowStatus(counted,'U1',following,'a','2026-12-21T10:00:00.000+09:00')).toBe(false);
  });
 });
+
+describe('友だちの追加が、同時に来た別の登録と衝突した時',()=>{
+ /** 友だちの追加の直前に1回だけ、別の処理を割り込ませる DB。 */
+ const racing=(work:()=>unknown)=>{
+  let done=false;
+  const real=item.db;
+  item.db=new Proxy(real,{get(target,key){
+   if(key!=='batch')return Reflect.get(target,key).bind(target);
+   return async(statements:D1PreparedStatement[])=>{
+    if(!done && item.raw.prepare("SELECT 1 FROM workflow_steps WHERE status='running' AND step_key='relation:sql:0' AND input_json LIKE '%INSERT INTO friends%'").get()){
+     done=true;await work();
+    }
+    return target.batch(statements);
+   };
+  }});
+  return real;
+ };
+ const step=(key:string)=>item.raw.prepare('SELECT status,result_json,error_code FROM workflow_steps WHERE step_key=?').get(`relation:${key}`) as {status:string;result_json:string|null;error_code:string|null};
+ const register=(accountId:string)=>()=>upsertFriend(item.db,{lineUserId:'U1',lineAccountId:accountId});
+
+ it.each([['フォロー',follow],['受信',ensure]] as const)('%sは、先に登録された自店の行を使ってその場で終える',async(_name,work)=>{
+  racing(register('a'));
+  const id=await attempt(work as (db:D1Database)=>Promise<string>);
+  expect(friends()).toMatchObject([{id,line_account_id:'a',is_following:1}]);
+  expect(step('sql:0')).toEqual({status:'succeeded',error_code:null,
+   result_json:JSON.stringify({conflict:'friends.line_account_id, friends.line_platform_user_id'})});
+ });
+ it('衝突の後の更新まで終えて止まっても、やり直しで同じ行のまま終える',async()=>{
+  racing(register('a'));
+  const work=async(db:D1Database)=>{
+   const id=await follow(db);
+   await db.prepare("INSERT INTO messages_log(id,friend_id,direction,message_type,content,line_account_id) VALUES (?,?,'incoming','text','x','a')").bind(crypto.randomUUID(),id).run();
+   return id;
+  };
+  await expect(attempt(work,true)).rejects.toThrow('stopped');
+  const saved=friends();
+  await expect(attempt(work)).resolves.toBe(saved[0]!.id);
+  expect(friends()).toEqual(saved);
+  expect(item.raw.prepare('SELECT friend_id FROM messages_log').all()).toEqual([{friend_id:saved[0]!.id}]);
+ });
+ it.each([
+  ['行の ID の衝突の後に、友だちの更新が続いても','friends.id, friends.line_account_id',follow],
+  ['会員番号の衝突の後に、友だちの更新が続いても','friends.line_account_id, friends.member_number',follow],
+  ['同じ人の衝突の後に、友だちの登録ではない書込が続いても','friends.line_account_id, friends.line_platform_user_id',block],
+ ] as const)('%s、失敗のまま残す',async(_name,columns,next)=>{
+  await register('a')();
+  item.raw.exec(`CREATE TRIGGER refused BEFORE INSERT ON friends BEGIN SELECT RAISE(ABORT,'UNIQUE constraint failed: ${columns}'); END`);
+  await expect(attempt<unknown>(async db=>{
+   await expect(db.prepare("INSERT INTO friends(id,line_user_id,line_account_id) VALUES ('x','U9','a')").run()).rejects.toThrow('UNIQUE');
+   return next(db);
+  })).rejects.toThrow('unfinished_step');
+  expect(step('sql:0')).toMatchObject({status:'failed',result_json:null});
+  expect(step('sql:1').status).toBe('succeeded');
+ });
+ it('衝突の直後に止まり、その行が消えても、やり直しで新しい行を足せる',async()=>{
+  racing(async()=>{await register('a')()});
+  await expect(attempt(db=>follow(new Proxy(db,{get(target,key){
+   if(key!=='prepare')return Reflect.get(target,key);
+   return(sql:string)=>{if(/^\s*UPDATE friends/.test(sql))throw new Error('stopped');return target.prepare(sql)};
+  }})))).rejects.toThrow('stopped');
+  expect(step('sql:0').status).toBe('failed');
+  item.raw.exec('DELETE FROM friends');
+  const id=await attempt(follow);
+  expect(friends()).toMatchObject([{id,line_account_id:'a'}]);
+ });
+ it('衝突を失敗のまま残した記録も、やり直しで終えられる',async()=>{
+  racing(register('a'));
+  await expect(attempt(follow,true)).rejects.toThrow('stopped');
+  item.raw.exec("UPDATE workflow_steps SET status='failed',result_json=NULL,error_code='processing_failed' WHERE step_key='relation:sql:0'");
+  const saved=friends();
+  await expect(attempt(follow)).resolves.toBe(saved[0]!.id);
+  expect(friends()).toEqual(saved);
+ });
+ it.each([
+  ['別の店の行との衝突',()=>item.raw.exec("INSERT INTO friends(id,line_user_id,line_account_id) VALUES ('other','U1','b');CREATE UNIQUE INDEX whole_user ON friends(line_platform_user_id)")],
+  ['行の ID の衝突',()=>item.raw.exec("CREATE TRIGGER same_id BEFORE INSERT ON friends BEGIN SELECT RAISE(ABORT,'UNIQUE constraint failed: friends.id, friends.line_account_id'); END")],
+  ['ほかの表の衝突',()=>item.raw.exec("CREATE TRIGGER other_table BEFORE INSERT ON friends BEGIN SELECT RAISE(ABORT,'UNIQUE constraint failed: chats.friend_id'); END")],
+ ])('%sは失敗のままにし、別の店の行に触れない',async(_name,prepare)=>{
+  prepare();
+  const before=item.raw.prepare('SELECT * FROM friends').all();
+  await expect(attempt(follow)).rejects.toThrow('UNIQUE constraint failed');
+  expect(step('sql:0')).toMatchObject({status:'failed',result_json:null});
+  expect(item.raw.prepare('SELECT * FROM friends').all()).toEqual(before);
+ });
+ it('D1 の前後に文が付くエラーも、同じ衝突として扱う',async()=>{
+  const real=racing(register('a'));
+  const raced=item.db;
+  item.db=new Proxy(real,{get(target,key){
+   if(key!=='batch')return Reflect.get(target,key).bind(target);
+   return (statements:D1PreparedStatement[])=>raced.batch(statements).catch((error:Error)=>{throw new Error(`D1_ERROR: ${error.message}: SQLITE_CONSTRAINT`)});
+  }});
+  const id=await attempt(follow);
+  expect(friends()).toMatchObject([{id,line_account_id:'a'}]);
+ });
+});
