@@ -61,6 +61,27 @@ describe('画面確認の偽 API：受信箱の会話の詳細', () => {
     expect(withRealName).toBeGreaterThan(0)
   })
 
+  it('会話の詳細のメッセージは、本物の口と同じく取り消しの有無（isUnsent）を真偽で返す', async () => {
+    // 無いと受信箱の吹き出しが「メッセージを確認できません」になり、撮った絵で本文が見えない。
+    let messages = 0
+    for (const row of CHATS as ChatRow[]) {
+      const body = await (await fetch(`${baseUrl}/api/chats/${encodeURIComponent(row.id)}`)).json() as { data: { messages: Array<{ id: string; isUnsent?: unknown }> } }
+      for (const message of body.data.messages) {
+        expect(typeof message.isUnsent, `${row.id}/${message.id}`).toBe('boolean')
+        messages += 1
+      }
+    }
+    expect(messages).toBeGreaterThan(0)
+  })
+
+  it('［差し込む］の窓が読む差し込みの候補の口を、偽 API が返す', async () => {
+    const response = await fetch(`${baseUrl}/api/interpolation/candidates?accountId=visual-qa-account&surface=chat&media=line`)
+    expect(response.status).toBe(200)
+    const body = await response.json() as { data: { accountId: string; candidates: unknown[] } }
+    expect(body.data.accountId).toBe('visual-qa-account')
+    expect(body.data.candidates.length).toBeGreaterThan(0)
+  })
+
   it('会話の詳細は、本物の口と同じく会話のアカウント（lineAccountId）を返す', async () => {
     // 無いと受信箱の［差し込む］が「会話のお店を確認できません」で押せず、撮った絵で窓が開かない。
     for (const row of CHATS as ChatRow[]) {

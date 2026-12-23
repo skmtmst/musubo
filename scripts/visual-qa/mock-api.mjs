@@ -8,6 +8,7 @@ import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
 import { RESTAURANT_LINE_FLOWS, restaurantFollowupRead } from './mock-restaurant-followup.mjs'
+import { interpolationCandidatesRead } from './mock-interpolation.mjs'
 import { musuboFlowRead } from './musubo-flow-fixtures.mjs'
 import { templateFolderList } from './mock-template-folders.mjs'
 import { OPS_SUPPORT_SUMMARY, OPS_SUPPORT_TEMPLATE_CATALOG } from './ops-support-fixture.mjs'
@@ -243,7 +244,6 @@ const TAG_EC_CUSTOMER_AUTOMATION = {
   draftVersion: { ...TAG_DEFINITION_NEN_SUBSCRIPTION.automation.draftVersion, actions: TAG_EC_CUSTOMER_ACTIONS },
   actions: TAG_EC_CUSTOMER_ACTIONS,
 }
-
 
 /* 詳細の絵（UTbi1）の template-1。一覧の行（TEMPLATES）は変えず、詳細と版の口だけこの形を返す。 */
 const TEMPLATE_1_CONTENT = '{{name}}さん、こんにちは。\n明日 {{date}} にご予約をいただいています。\n変更・キャンセルは下のリンクからお願いします。\nhttps://nen.example/booking'
@@ -6541,7 +6541,7 @@ const server = createServer((req, res) => {
     return
   }
   if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
-
+  if (writeInboxMockResponse(res, interpolationCandidatesRead(method, url.pathname, url.searchParams, { friendFields: FRIEND_FIELDS, commonVars: COMMON_VARS }))) return
   if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams))) return
 
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
