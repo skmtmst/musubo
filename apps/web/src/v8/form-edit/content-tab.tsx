@@ -329,7 +329,7 @@ function OpenBlock(props: RowProps) {
       {input ? <InputFields block={input} refs={refs} patch={patch} accountId={props.accountId} portable={props.portable} bookingMenusStatus={props.bookingMenusStatus} onRetryBookingMenus={props.onRetryBookingMenus} bookingStaffErrors={props.bookingStaffErrors} onRetryBookingStaff={props.onRetryBookingStaff} /> : <DecoFields block={block} patch={patch} accountId={props.accountId} />}
       {input ? (
         <InlineSettings open={detailOpen} title={`「${blockTitleLine(block)}」の詳しい設定`} onClose={() => setDetailOpen(false)}>
-          <BlockEditor block={block} index={props.index} sections={props.layout.sections} refs={refs} selected onSelect={() => {}} onChange={patch} />
+          <BlockEditor block={block} index={props.index} sections={props.layout.sections} refs={refs} selected onSelect={() => {}} onChange={patch} bookingMenusStatus={props.portable ? undefined : props.bookingMenusStatus} onRetryBookingMenus={props.onRetryBookingMenus} bookingStaffErrors={props.bookingStaffErrors} onRetryBookingStaff={props.onRetryBookingStaff} />
         </InlineSettings>
       ) : null}
     </div>
