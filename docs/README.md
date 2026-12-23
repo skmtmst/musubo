@@ -2321,3 +2321,6 @@
 - [成果の失敗通知の修正履歴](release-log/unreleased/670-kenta-notice-dup-1223.md) — 反映履歴、確認 2026-12-23。
 
 - [友だち追加URLの詳細とポスター作りの変更履歴](release-log/unreleased/673-kenta-inflow-detail.md) — 反映履歴、確認 2026-12-23。
+- [すべての友だち追加への配信・未公開クーポン配信制御（サーバー側）の反映履歴](release-log/unreleased/0000-kenta-usability-api.md) — 反映履歴、確認 2026-12-23。
+- [来店操作の待ち時間短縮の反映履歴](release-log/unreleased/0000-kenta-visit-speed.md) — 反映履歴、確認 2026-12-23。
+- [来店操作の速度検査（2026-12-23）](restaurant-visit-speed-1223.md) — 検証記録、確認 2026-12-23。

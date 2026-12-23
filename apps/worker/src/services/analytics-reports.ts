@@ -576,10 +576,20 @@ function isConfirmedNotSent(channel: SendChannel, error: unknown): boolean {
 /** 例外の文は宛先や内部の情報を含みうるので、履歴にもログにも残さない。 */
 function failedOutcome(channel: SendChannel, recipient: string, error: unknown): DeliveryOutcome {
   if (channel !== 'dashboard' && isConfirmedNotSent(channel, error)) {
-    logger.error(`analytics_report.${channel}_not_sent`, { failureKind: failureKind(error) });
+    logger.error(
+      channel === 'email' ? 'analytics_report.email_not_sent' : 'analytics_report.line_not_sent',
+      { failureKind: failureKind(error) },
+    );
     return { channel, recipient, status: 'failed', reason: REASONS[`${channel}_not_sent`], retryable: true };
   }
-  logger.error(`analytics_report.${channel}_unknown`, { failureKind: failureKind(error) });
+  logger.error(
+    channel === 'email'
+      ? 'analytics_report.email_unknown'
+      : channel === 'line'
+        ? 'analytics_report.line_unknown'
+        : 'analytics_report.dashboard_unknown',
+    { failureKind: failureKind(error) },
+  );
   return { channel, recipient, status: 'unknown', reason: REASONS[`${channel}_unknown`] };
 }
 
