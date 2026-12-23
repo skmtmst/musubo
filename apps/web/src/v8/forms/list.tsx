@@ -1,6 +1,8 @@
 'use client'
 
 import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { useFormErrors } from '@/lib/use-form-errors'
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
@@ -686,7 +688,7 @@ export default function FormsListV8() {
         try { await loadFormsRef.current() }
         finally { if (scope === accountScope.current) setFolderReordering(false) }
       },
-      failureMessage: '並び順を変えられませんでした。',
+      failureMessage: (error) => describeFolderFailure(error, 'reorder').message,
     })
   }
 
@@ -735,10 +737,15 @@ export default function FormsListV8() {
       await loadForms()
     } catch (saveFailure) {
       if (scope !== accountScope.current) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'delete', { forbiddenMessage: forbiddenMessageForRole(staffRole, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing') {
+        folderDeleteTicket.current = null
+        setDeletingFolder(null)
+        if (activeFolderId === targetId) setActiveFolderId('all')
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
+      if (failure.kind === 'missing' || failure.kind === 'conflict') void loadForms()
     } finally {
       setFolderBusy(false)
     }

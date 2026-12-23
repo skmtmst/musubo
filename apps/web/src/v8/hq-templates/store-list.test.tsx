@@ -401,7 +401,7 @@ it('フォルダの保存が 409（他者の先行更新）なら理由を出し
   expect(onRenameFolder).toHaveBeenNthCalledWith(1, expect.objectContaining({ revision: 1 }), 'テスト', null)
   expect(onReloadFolders).toHaveBeenCalledTimes(1)
   const alert = document.querySelector('[role="dialog"] [data-folder-dialog-error]') as HTMLElement
-  expect(alert.textContent).toContain('ほかの人が先に直しました。最新の内容を読み込みました。もう一度保存してください。')
+  expect(alert.textContent).toContain('ほかの人が先にこのフォルダを変更しました。最新の内容を確かめてから、もう一度保存してください。入力した内容はそのまま残っています。')
   expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).value).toBe('テスト')
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
   expect(onRenameFolder).toHaveBeenNthCalledWith(2, expect.objectContaining({ revision: 2 }), 'テスト', null)
@@ -425,7 +425,7 @@ it('同じ名前（409 FOLDER_NAME_CONFLICT）は名前の欄に、読めない�
   expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).getAttribute('aria-invalid')).toBe('true')
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('同じ名前のフォルダがあります。')
   await act(async () => ([...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent === 'フォルダを追加') as HTMLButtonElement).click())
-  expect(document.querySelector('[data-folder-dialog-error]')?.textContent).toBe('失敗：フォルダを保存できませんでした。（状態 500・UNAVAILABLE）')
+  expect(document.querySelector('[data-folder-dialog-error]')?.textContent).toBe('失敗：フォルダを保存できませんでした（状態 500・UNAVAILABLE）。時間をおいて、もう一度保存してください。入力した内容はそのまま残っています。続くときは管理者に知らせてください。')
 })
 
 it('空の種類タブに、ほかの種類の未配布数や通数を混ぜない', async () => {
