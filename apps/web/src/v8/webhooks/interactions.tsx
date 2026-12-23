@@ -209,6 +209,7 @@ export default function WebhooksInteractionsV8() {
   const [techOpen, setTechOpen] = useState(false)
   const [retrying, setRetrying] = useState<string | null>(null)
   const [bulkRetrying, setBulkRetrying] = useState(false)
+  const [bulkRetryConfirm, setBulkRetryConfirm] = useState(false)
   const [notice, setNotice] = useState('')
   const [confirmingRetry, setConfirmingRetry] = useState<{ item: WebhookInteraction; accountId: string; scope: object } | null>(null)
 
@@ -371,7 +372,7 @@ export default function WebhooksInteractionsV8() {
       {canRetry ? (
         <Button
           variant="primary"
-          onClick={() => void retryFailed()}
+          onClick={() => setBulkRetryConfirm(true)}
           disabled={loading || bulkRetrying || summary.retryable === 0}
           title={summary.retryable === 0 ? '今ここから送り直せる失敗はありません' : undefined}
           busy={bulkRetrying}
@@ -524,6 +525,18 @@ export default function WebhooksInteractionsV8() {
           onCancel={() => { setConfirmingRetry(null); setRetryCheckRequired(false) }}
         >
           {confirmingRetry ? <OperationTargetSummary accounts={[{ id: confirmingRetry.accountId }]} /> : null}
+        </ConfirmDialog>
+        {/* サーバーは選んだ期間に関わらず、送り直せる失敗を全期間から古い順に5件だけ送り直す。窓の言葉はその動きに合わせる。 */}
+        <ConfirmDialog
+          open={bulkRetryConfirm && canRetry}
+          title="失敗したものをまとめて送り直しますか？"
+          description={`選んでいる期間（過去${periodDays}日）に関わらず、送り直せる失敗を全期間から古い順に5件まで送り直します。届いたか分からないものは含みません。残りは、もう一度押すと続きを送り直します。`}
+          confirmLabel="古い順に5件を送り直す"
+          busy={bulkRetrying}
+          onConfirm={() => { setBulkRetryConfirm(false); void retryFailed() }}
+          onCancel={() => setBulkRetryConfirm(false)}
+        >
+          {selectedAccountId ? <OperationTargetSummary accounts={[{ id: selectedAccountId }]} /> : null}
         </ConfirmDialog>
       </>}
     >
