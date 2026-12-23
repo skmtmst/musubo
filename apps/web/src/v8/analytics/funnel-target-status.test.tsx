@@ -8,12 +8,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { choiceOf } from './funnel-form'
 
-const net = vi.hoisted(() => ({ tags: vi.fn() }))
+const net = vi.hoisted(() => ({ tags: vi.fn(), forms: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }) }))
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/api')>()), api: {
   conversions: { definitions: async () => ({ success: true, data: { items: [] } }) },
   tags: { list: (...args: unknown[]) => net.tags(...args) },
-  forms: { list: async () => ({ success: true, data: [] }) },
+  forms: { list: (...args: unknown[]) => net.forms(...args) },
   analytics: { v6Funnels: { create: vi.fn(), createVersion: vi.fn(), get: vi.fn() } },
 } }))
 import FunnelFormV8 from './funnel-form'
@@ -23,7 +23,7 @@ const edit = { funnelId: 'fn1', name: '購入まで', windowDays: '30', steps: [
   { label: 'タグ', kind: 'tag', value: 'tag-vip', match: { tagId: 'tag-vip' } },
 ], segment: null, comparisonGroups: [], expectedVersionNumber: 1 } as unknown as React.ComponentProps<typeof FunnelFormV8>['edit']
 
-beforeEach(() => { document.documentElement.dataset.theme = 'v8'; net.tags.mockReset() })
+beforeEach(() => { document.documentElement.dataset.theme = 'v8'; net.tags.mockReset(); net.forms.mockReset().mockResolvedValue({ success: true, data: [] }) })
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 
 it('一覧を読み終えるまでは、選んだ相手のまま待ち「ほかの条件」にしない', () => {
@@ -85,4 +85,40 @@ it('独立: 固定の条件から選び直す時も取得できなかった種�
   expect(within(picker).getByRole('radio', { name: '予約が確定した' })).toBeTruthy()
   expect(picker.textContent).toContain('タグを読み込めませんでした')
   expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+})
+
+
+it('独立: フォームが無応答でも取得済みのタグを選べる', async () => {
+  net.tags.mockResolvedValue({ success: true, data: [{ id: 'tag-vip', name: 'VIP' }] })
+  net.forms.mockReturnValue(new Promise(() => {}))
+  render(<FunnelFormV8 accountId="account-1" edit={edit} onCancel={() => {}} onCreated={() => {}} />)
+  fireEvent.click(screen.getByRole('button', { name: '1段目で何をしたら進むか' }))
+  const picker = screen.getAllByRole('dialog').at(-1)!
+  expect(await within(picker).findByRole('radio', { name: 'タグ「VIP」' })).toBeTruthy()
+})
+
+it('独立: フォームが無応答でも失敗したタグの知らせと再試行が出る', async () => {
+  net.tags.mockResolvedValue({ success: false, error: 'offline' })
+  net.forms.mockReturnValue(new Promise(() => {}))
+  render(<FunnelFormV8 accountId="account-1" edit={edit} onCancel={() => {}} onCreated={() => {}} />)
+  fireEvent.click(screen.getByRole('button', { name: '1段目で何をしたら進むか' }))
+  const picker = screen.getAllByRole('dialog').at(-1)!
+  await waitFor(() => expect(picker.textContent).toContain('タグを読み込めませんでした'))
+  expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+})
+
+it('アカウントを切り替えた後に前のアカウントのタグが届いても、今のアカウントのタグだけを並べる', async () => {
+  let firstDone: (value: unknown) => void = () => {}
+  net.tags.mockReturnValueOnce(new Promise((resolve) => { firstDone = resolve }))
+  net.tags.mockResolvedValueOnce({ success: true, data: [{ id: 'tag-b', name: '新規' }] })
+  const view = render(<FunnelFormV8 accountId="account-1" edit={edit} onCancel={() => {}} onCreated={() => {}} />)
+  view.rerender(<FunnelFormV8 accountId="account-2" edit={edit} onCancel={() => {}} onCreated={() => {}} />)
+  await waitFor(() => expect(net.tags).toHaveBeenCalledTimes(2))
+  fireEvent.click(screen.getByRole('button', { name: '1段目で何をしたら進むか' }))
+  const picker = screen.getAllByRole('dialog').at(-1)!
+  expect(await within(picker).findByRole('radio', { name: 'タグ「新規」' })).toBeTruthy()
+  firstDone({ success: true, data: [{ id: 'tag-vip', name: 'VIP' }] })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(within(picker).queryByRole('radio', { name: 'タグ「VIP」' })).toBeNull()
+  expect(within(picker).getByRole('radio', { name: 'タグ「新規」' })).toBeTruthy()
 })

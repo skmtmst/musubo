@@ -209,21 +209,25 @@ function InflowCreate() {
     const tagsRequest = arrive(api.tags.list(accountParams), 'tag', (value) => { if (value.success) setTags(value.data) })
     const scenariosRequest = arrive(api.scenarios.list(accountParams), 'scenario', (value) => { if (value.success) setScenarios(value.data) })
     const templatesRequest = arrive(api.templates.list(undefined, selectedAccountId ?? undefined), 'template', (value) => { if (value.success) setTemplates(value.data as unknown as Template[]) })
+    /* 追加先のグループ・タグのまとまり・フォルダも、届いたものから並べる。 */
+    const receive = <T extends { success: boolean }>(request: Promise<T>, apply: (value: T) => void) => {
+      void Promise.allSettled([request]).then(([result]) => {
+        if (!cancelled && result.status === 'fulfilled' && result.value.success) apply(result.value)
+      })
+      return request
+    }
     void Promise.allSettled([
       tagsRequest,
       scenariosRequest,
-      poolsRequest,
+      receive(poolsRequest, (value) => { if (value.success) setPools(value.data) }),
       templatesRequest,
-      api.tagGroups.list(selectedAccountId),
-      api.entryRouteGenres.list(),
+      receive(api.tagGroups.list(selectedAccountId), (value) => { if (value.success) setTagGroups(value.data) }),
+      receive(api.entryRouteGenres.list(), (value) => { if (value.success) setGenres(value.data) }),
     ]).then(([t, s, p, tp, tg, g]) => {
       if (cancelled) return
       setCandidatesLoading(false)
       const required=[t,s,tp,tg,g]
       if(required.some(result=>result.status==='rejected'||!result.value.success)||p.status==='rejected'||(!p.value.success&&p.value.error!=='feature_disabled')){setCandidatesError(true);return}
-      if (tg.status === 'fulfilled' && tg.value.success) setTagGroups(tg.value.data)
-      if (p.status === 'fulfilled' && p.value.success) setPools(p.value.data)
-      if (g.status === 'fulfilled' && g.value.success) setGenres(g.value.data)
     })
     return () => { cancelled = true }
     // 候補はアカウントごとに違う。切替後に古い候補のまま保存しないよう取り直す（入力は残す）。
