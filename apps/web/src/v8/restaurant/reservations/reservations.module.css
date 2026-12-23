@@ -556,8 +556,9 @@
 .formError, .formErrorNoticePlacement { margin: 0; }
 @container (max-width: 1100px) { .todayColumns > .calendarWrap, .todayColumns > .side { flex-basis: 100%; min-width: 0; } }
 /* 「今日の確認」が盤の下に回る幅だけ、そこへ移るボタンを盤の上の右に出す。 */
+/* 幅が狭いと「今日の確認」が盤の下へ回る。日付の行の右に、そこへ移るボタンを並べる（1段増やさない）。 */
 .sideJumpRow { display: none; }
-@container v8-page (max-width: 1100px) { .sideJumpRow { display: flex; flex-basis: 100%; justify-content: flex-end; } }
+@container v8-page (max-width: 1100px) { .sideJumpRow { display: inline-flex; } }
 
 .sourcePicker{margin-left:auto;}
 

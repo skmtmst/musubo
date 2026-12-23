@@ -323,7 +323,6 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
       </KpiBand>
       <div className={styles.todayColumns}>
         {/* 幅が狭いと「今日の確認」が盤の下へ回る。盤の上の右に、そこへ移るボタンを出す。 */}
-        <div className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button></div>
         <div className={styles.calendarWrap} role="region" aria-label={`${dayTitle(day)}の時間×卓`}>
         <ReservationBoard singleRowToolbar renderBody={axis==='floor'&&floorError ? ()=>null : columns.length===0 ? body=><>{shown.length===0 ? <LedgerEmpty noTables={tables.length===0} inactiveTables={tables.length>0&&columns.length===0} filtered={source!=='all'} canWrite={canWrite} busy={busy} onCreate={()=>onAdd({date:day})}/> : null}{columns.length===0&&shown.length===0 ? null : body}{columns.length===0&&shown.length>0 ? <Button presentation="restaurant" onClick={()=>onView('list')}>一覧で予約を見る</Button> : null}</> : undefined} axis={axis} onAxis={v=>{setAxis(v);if(v==='list')onView('list');else if(v==='month')onView('month')}} toolbar={<>
         <IconButton aria-label="前の日" onClick={() => onDay(addDays(day, -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
@@ -331,7 +330,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
         <IconButton aria-label="次の日" onClick={() => onDay(addDays(day, 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
         <Button presentation="restaurant" onClick={() => onDay(new Date())} disabled={isToday} title={isToday ? '今日の予約を表示しています' : undefined}>今日</Button>
 
-      </>} trailingToolbar={<span className={styles.sourcePicker}>
+      </>} trailingToolbar={<><span className={styles.sideJumpRow}><Button presentation="restaurant" onClick={() => sideRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })}>今日の確認を見る</Button></span><span className={styles.sourcePicker}>
           <SaveErrorField names={["source"]}><Select
             aria-label="予約元"
             size="full"
@@ -339,7 +338,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
             onChange={onSource}
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
-            </span>} notice={boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
+            </span></>} notice={boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
           onSlot={newLock ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}

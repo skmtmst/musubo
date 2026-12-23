@@ -98,7 +98,7 @@
 
 .bodyTight {
   gap: var(--tpl-rs-rsv-gap);
-  padding-inline: var(--space-24);
+  /* 帯・盤の左右は題と同じ端にそろえる（枠がすでに内側の余白を持つ）。 */
 }
 
 /* 検証環境の帯：薄い金色の地＋緑の札＋右の注意 */
@@ -191,3 +191,6 @@
 /* お知らせの前後は12（並びのすき間との差だけ戻す。お知らせは自分の上下の余白を持たない）。 */
 .body > :global([data-design-part='notice']):not(:first-child),
 .body > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--tpl-rs-body-gap)); }
+
+/* 題のすぐ下がお知らせの時は、題との間をほかの画面と同じ24にする。 */
+.body:has(> :global([data-design-part='notice']):first-child) { margin-top: var(--polish-space-section); }

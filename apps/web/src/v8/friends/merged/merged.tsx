@@ -34,7 +34,7 @@ import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import Notice from '@/components/shared/notice'
-import ListToolbar from '@/components/shared/list-toolbar'
+import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 
 /*
  * ★V8 統合ユーザー（Pencil ）。/friends?tab=merged。
@@ -183,9 +183,10 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
             }
           />
         ) : null}
-<ListToolbar layout="stacked"
-            search={{ label: '統合ユーザーを探す', value: u.q, onChange: u.setQ, placeholder: '名前・メール・電話で探す', width: 220 }}
-            filters={<>
+{/* 道具が少ないので、友だちの一覧と同じ1段の行に並べる（検索 → 所属アカウント → 右端に件数・よく使う絞り込み）。 */}
+<ListToolbarFrame layout="stacked">
+            <ListToolbarRow>
+              <ListToolbarSearchSlot width={220} search={{ label: '統合ユーザーを探す', value: u.q, onChange: u.setQ, placeholder: '名前・メール・電話で探す' }} />
 
               <SaveErrorField names={["MULTI_ACCOUNTS","account","u.account","_m_u_l_t_i__a_c_c_o_u_n_t_s"]}><EntitySelect
                 kind="line_account" aria-label="所属アカウントで絞り込む"
@@ -207,9 +208,7 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
                   { value: MULTI_ACCOUNTS, label: '所属アカウント：複数アカウントのみ' },
                 ]}
               /></SaveErrorField>
-            </>}
-            trailing={
-              <><SaveErrorField names={["pageSize","u.pageSize","page_size","u.page_size"]}><Select
+              <ListToolbarEnd><SaveErrorField names={["pageSize","u.pageSize","page_size","u.page_size"]}><Select
                 aria-label="表示件数"
                 size="page-size"
                 value={String(u.pageSize)}
@@ -219,9 +218,9 @@ function MergedUsersList({ onOpen }: { onOpen: (personId: string) => void }) {
                   { value: '', label: 'UID連携：すべて' },
                   { value: 'linked', label: 'UID連携：連携済み' },
                   { value: 'unlinked', label: 'UID連携：未連携・要確認' },
-                ], onChange: u.setUid })]} /></SaveErrorField></>
-            }
-          /></>}
+                ], onChange: u.setUid })]} /></SaveErrorField></ListToolbarEnd>
+            </ListToolbarRow>
+          </ListToolbarFrame></>}
       pagination={u.total > 0 && !u.error ? (
               <ListPager>
                 <span className={styles.pagerCount}>

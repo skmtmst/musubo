@@ -14,8 +14,6 @@
 /* 案内の帯（表の上の主列）。帯の下は道具の段の上の余白と同じだけ空ける。 */
 .noticeRow {
   flex-basis: 100%;
-  /* お知らせと下の道具の間は12（道具の枠の行間8に4を足す）。 */
-  margin-bottom: calc(var(--polish-space-field) - var(--polish-space-row));
 }
 
 .chips {

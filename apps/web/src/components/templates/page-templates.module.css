@@ -857,3 +857,5 @@
 :global(:root) .stats:has([data-kpi-strip]) + .split > .main > .toolbar:first-child:has(> :global([data-shared-part='list-toolbar']) > :first-child > [data-design-part='notice']:first-child) { padding-top: 0; }
 /* 題の段の中にタブがある型（予約設定など）でも、タブの直後のお知らせまでは12。 */
 :global(:root) .frame > .heading:has([role='tablist']) + .listBody > .split:first-child > .main > .toolbar.toolbar:first-child:has(> [data-template-region='notice']:first-child) { padding-top: var(--polish-space-field); }
+/* 作る型のタブの下に一覧の本文を入れた画面（予約設定のメニュー・受付枠・担当スタッフ）も、タブ→お知らせは12。 */
+:global(:root) .frame > :is(.tabs, :has([role='tablist'])):not(.heading) + .split > .createContent > .listBody:first-child > .split > .main > .toolbar.toolbar:has(> [data-template-region='notice']:first-child) { padding-top: var(--polish-space-field); }

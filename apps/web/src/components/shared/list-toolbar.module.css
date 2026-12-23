@@ -234,7 +234,8 @@ html:root .slotsEnd :has(> [data-list-page-size]) { width: max-content; min-widt
   :root .slots .leading,
   :root .slotsRow > .leading { display: inline-flex; gap: var(--tpl-toolbar-gap); order: 0; }
   :root .rowBreak { display: block; flex-basis: 100%; height: 0; order: 1; }
-  :root .slotTool { display: flex; align-items: center; align-self: flex-start; min-width: 0; order: 2; }
+  /* 1つの枠に並べた部品（台帳の［‹］［日付］［›］など）も、部品どうしの間を8あけて別々のボタンに見せる。 */
+  :root .slotTool { display: flex; align-items: center; align-self: flex-start; min-width: 0; order: 2; gap: var(--tpl-toolbar-gap); }
   :root .slotTool[data-toolbar-role='search'] { order: 0; flex: 1 1 var(--tpl-list-search-min); }
   :root .slotTool[data-toolbar-role='sort'] { order: 3; margin-left: auto; align-self: flex-start; }
   :root .slotTool[data-toolbar-role='count'] { order: 4; margin-left: auto; align-self: flex-start; }
@@ -436,4 +437,14 @@ html:root .trailing:has([data-period-range]) { min-width: 0; flex: 1 1 100%; wid
 /* 入れ子の検索スロットを包む道具も、見本文字の実測幅を確保する。 */
 html:root .slotTool[data-toolbar-role='search']:not([data-toolbar-single-row] *) {
   min-width: min(var(--list-search-content-min, var(--tpl-list-search-min)), 100%);
+}
+
+/* 道具の枠の中のお知らせと道具の行の間は、幅によらず12（お知らせの前後の決まり）。 */
+:root .slots:has(> [data-design-part='notice'], > div > [data-design-part='notice']) { row-gap: var(--polish-space-field); }
+/*
+ * 狭い板で2段に分けた道具の1段目は、入りきる幅（700以上）なら折り返さない。
+ * 折り返しを許すと、検索の最小幅の計算で空の2行目ができ、行が80pxに伸びて部品が上下に22ずつ浮いた（流入経路の1152）。
+ */
+@container v8-list-toolbar (min-width: 700px) {
+  :root .toolbar .row1 { flex-wrap: nowrap; }
 }

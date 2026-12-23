@@ -628,3 +628,8 @@
   font-size: var(--text-caption);
   white-space: nowrap;
 }
+
+/* お知らせの前後は12（段の間16から4を戻す）。題のすぐ下のお知らせは、ほかの画面と同じく題との間24。 */
+.stockBody > :global([data-design-part='notice']):not(:first-child),
+.stockBody > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--tpl-rs-body-gap)); }
+.stockBody:has(> :global([data-design-part='notice']):first-child) { margin-top: var(--polish-space-section); }
