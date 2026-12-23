@@ -7,8 +7,8 @@ import { EntityPickerDialog, type EntityPickerItem } from '@/components/shared/e
 import { useEntityFolders } from '@/components/shared/entity-picker-sources'
 import Dialog from '@/components/shared/dialog'
 import TextLink from '@/components/shared/text-link'
-import Button from '@/components/shared/button'
-import MediaThumbnail from '@/components/shared/media-thumbnail'
+import ListState from '@/components/shared/list-state'
+import { RichMenuThumbnail } from '@/components/shared/media-thumbnail'
 import styles from './friend-rich-menu-picker.module.css'
 import { notifyToast } from '@/components/shared/toast'
 import { isInternalRichMenuName, richMenuDisplayName } from '@/lib/rich-menu-display-name'
@@ -120,12 +120,12 @@ export default function FriendRichMenuPicker({ friendId, accountId, current, onC
       onConfirm={() => void change()} onCancel={() => { if (!busy) { setPicked(null); setError('') } }}>
       <p className={styles.body}>この友だちの LINE のメニューがすぐに変わります。</p>
       <p className={styles.body}><strong>{pickedName}</strong></p>
-      {pickedThumb ? <span className={styles.thumb}><MediaThumbnail kind="image" src={api.richMenuGroups.imageUrl(pickedThumb)} alt={`${pickedName}の見本`} failedLabel="リッチメニューの画像を表示できません" /></span> : null}
+      {pickedThumb ? <RichMenuThumbnail src={api.richMenuGroups.imageUrl(pickedThumb)} alt={`${pickedName}の見本`} /> : null}
       {hasTargeting ? <p className={styles.body}>このアカウントには条件で自動に切り替える設定があるため、あとで自動で変わることがあります。</p> : null}
     </Dialog>
   }
   const state = loadFailed
-    ? <p role="alert" className={styles.note}>リッチメニューを読み込めませんでした。<Button variant="text" size="inline" onClick={() => setReload((n) => n + 1)}>もう一度読み込む</Button></p>
+    ? <ListState kind="error" density="compact" title="リッチメニューを読み込めませんでした" onRetry={() => setReload((n) => n + 1)} />
     : groups === null ? <p className={styles.note}>リッチメニューを読み込んでいます…</p>
     : published.length === 0 ? <p className={styles.note}>公開中のリッチメニューはありません。</p> : undefined
   return <EntityPickerDialog
