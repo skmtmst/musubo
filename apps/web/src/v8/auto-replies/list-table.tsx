@@ -7,7 +7,7 @@ import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
-import Checkbox from '@/components/shared/checkbox'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import DetailPanel from '@/components/shared/detail-panel'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
@@ -19,7 +19,6 @@ import ListState from '@/components/shared/list-state'
 import ReorderHandle from '@/components/shared/reorder-handle'
 import { RowMenu } from '@/components/shared/row-actions'
 import { RovingTbody } from '@/components/shared/row-roving'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { DelayedSkeleton, ListSkeleton } from '@/components/shared/skeleton'
 import StatusBadge from '@/components/shared/status-badge'
 import { DataTable,NameCell,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
@@ -102,6 +101,8 @@ function validCount(value: unknown): value is number {
 }
 
 export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, goRuns, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, navigatingEdit, navigatingRuns, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState }: RenderAutoReplyListContext) {
+  /* 順の番号：評価順のとき、このページの先頭が全体の何番目か（並べ替え中も動かない）。 */
+  const orderBase = Math.max(0, Math.min(...liveOrder.shown.map((row) => sortedItems.findIndex((item) => item.id === row.id)).filter((n) => n >= 0), sortedItems.length))
   return <DelayedSkeleton loading={visibleLoadState === 'loading'} skeleton={
     <div className={styles.tableWrap} aria-busy="true" aria-label="読み込んでいます">
       <ListSkeleton rows={4} columns={narrow ? 3 : 4} />
@@ -138,8 +139,7 @@ export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSe
         <DataTable>
           <colgroup>
             {/* ★V8 列の幅＝絵の中身の幅＋欄の間16。端の列は端の24も足す（uE9gf：選ぶ16・つまみ14・返すもの200・回数96・状態60・操作28） */}
-            <col style={{ width: 16 + 24 + 8 }} />
-            <col style={{ width: 14 + 16 }} />
+            <ListLeadCol ordered />
             {!narrow ? <col style={{ width: 426 }} /> : <col />}
             <col style={{ width: 200 + 16 }} />
             {!narrow && <col style={{ width: 96 + 16 }} />}
@@ -148,14 +148,13 @@ export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSe
           </colgroup>
           <thead>
             <TableHeadRow>
-                <Th className={styles.selectCell} aria-label="選択">
-                  <SaveErrorField names={["allOnPageSelected","all_on_page_selected"]}><Checkbox
-                    checked={allOnPageSelected}
-                    indeterminate={!allOnPageSelected && selectedCount > 0}
-                    onCheckedChange={() => toggleAllOnPage()}
-                    aria-label="このページのルールをすべて選択"
-                  /></SaveErrorField>
-                </Th>
+                <ListLeadTh ordered selection={{
+                  label: 'このページのルールをすべて選択',
+                  checked: allOnPageSelected,
+                  indeterminate: !allOnPageSelected && selectedCount > 0,
+                  onCheckedChange: () => toggleAllOnPage(),
+                  unavailableReason: canEdit ? null : lockedReason ?? '閲覧のみのため選べません',
+                }} />
               {tableHeadCells}
             </TableHeadRow>
           </thead>
@@ -184,30 +183,26 @@ export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSe
                   detailKey="reply" onOpen={() => setPanelId(panelId === r.id ? null : r.id)}
                    data-row-id={r.id}
                 >
-                    <><Td className={styles.selectCell}>
-                      <SaveErrorField names={[`shown.${saveFieldIndex}.id`,"id","r.id"]}><Checkbox
-                        checked={selectedIds.has(r.id)}
-                        onCheckedChange={() => toggleOne(r.id)}
-                        aria-label={`${name}を選択`}
-                      /></SaveErrorField>
-                    </Td>
-                  <Td
-                    className={styles.gripCell}
-                    onClick={(event) => event.stopPropagation()}
+                  <ListLeadCell
+                    ordered
+                    selection={{ label: `${name}を選択`, checked: selectedIds.has(r.id), onCheckedChange: () => toggleOne(r.id), unavailableReason: canEdit ? null : lockedReason ?? '閲覧のみのため選べません' }}
                     draggable={canEdit && !reorderBusy && sortKey === 'priority'}
                     onDragStart={() => { if (canRunList()) setDragId(r.id) }}
                     onDragEnd={() => setDragId(null)}
-                  >
-                    <ReorderHandle
-                      label={name}
-                      disabled={!canEdit && !lockedReason}
-                      lockedReason={lockedReason}
-                      disabledReason={reorderBusy ? '並び順を保存しています' : sortKey !== 'priority' ? '並びを「評価順」にすると動かせます' : null}
-                      onMove={(direction) => keyboardMove(r.id, direction)}
-                    >
-                      <span aria-hidden>⠿</span>
-                    </ReorderHandle>
-                  </Td></>
+                    order={{
+                      kind: 'handle',
+                      handle: <ReorderHandle
+                        label={name}
+                        disabled={!canEdit && !lockedReason}
+                        lockedReason={lockedReason}
+                        disabledReason={reorderBusy ? '並び順を保存しています' : sortKey !== 'priority' ? '並びを「評価順」にすると動かせます' : null}
+                        onMove={(direction) => keyboardMove(r.id, direction)}
+                      >
+                        <span aria-hidden>⠿</span>
+                      </ReorderHandle>,
+                      number: sortKey === 'priority' ? formatNumber(orderBase + saveFieldIndex + 1) : null,
+                    }}
+                  />
                   <NameCell name={<div className={styles.nameRow}>
                       <>
                         {canEdit ? <RowNameLink

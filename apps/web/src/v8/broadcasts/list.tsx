@@ -12,6 +12,7 @@ import { useInsertTokenNames } from '@/lib/use-insert-token-names';
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort, ListToolbarEnd, ListToolbarOptional } from '@/components/shared/list-toolbar';
 import { RowNameLink } from '@/components/shared/table';
+import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
 
 
 import StatusBadge from '@/components/shared/status-badge'
@@ -1041,7 +1042,8 @@ export default function BroadcastListV8() {
   const tableHead = (
     <thead>
       <TableHeadRow>
-        <Th className={styles.colTitle}>{selection.pageCheckbox}タイトル・内容</Th>
+        <ListLeadTh selection={selection.pageLeadSelection} />
+        <Th className={styles.colTitle}>タイトル・内容</Th>
         <Th className={styles.colStatus}>状態</Th>
         {narrow ? null : <Th className={styles.colAudience}>配信条件</Th>}
         <Th className={styles.colDate}>配信日時</Th>
@@ -1063,6 +1065,7 @@ export default function BroadcastListV8() {
       <tbody>
         {[0, 1, 2, 3, 4].map((n) => (
           <Tr key={n} className={styles.row}>
+            <ListLeadCell />
             <Td><Skeleton width={200} height={16} /><Skeleton width={140} height={12} /></Td>
             <Td><Skeleton width={72} height={22} className="rounded-pill" /></Td>
             {narrow ? null : <Td><Skeleton width={120} height={12} /></Td>}
@@ -1136,8 +1139,9 @@ export default function BroadcastListV8() {
               detailKey="broadcast" onOpen={() => setPanelId(panelId === broadcast.id ? null : broadcast.id)}
                data-row-id={broadcast.id}
             >
+              <ListLeadCell selection={selection.leadSelection(broadcast)} />
               <Td>
-                <FolderDotName folder={folderDotOf(broadcast.folderId)} selection={selection.checkbox(broadcast)}>{titleLink}</FolderDotName>
+                <FolderDotName folder={folderDotOf(broadcast.folderId)}>{titleLink}</FolderDotName>
               </Td>
               <Td><StatusBadge tone={broadcastStatusView(broadcast).tone}>{broadcastStatusView(broadcast).label}</StatusBadge>{isFromHeadquarters(broadcast) ? <HqMark /> : null}</Td>
               {narrow ? null : (

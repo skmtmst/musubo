@@ -43,6 +43,7 @@ import PageSizeSelect from '@/components/shared/page-size-select'
 import ManagedFolderPanel, { managedFolderOptions } from '@/components/shared/managed-folder-panel'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { ActionCell, RowNameLink, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
+import { ListLeadCell, ListLeadTh, type ListLeadSelection } from '@/components/shared/list-lead'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -126,11 +127,12 @@ export function actionSummary(item: Pick<Automation, 'actions'>): { title: strin
   }
 }
 
-function TableHead({ selection }: { selection?: ReactNode } = {}) {
+function TableHead({ selection }: { selection: ListLeadSelection }) {
   return (
     <thead>
       <TableHeadRow data-table-layout="columns">
-        <Th grow>{selection}ルール</Th>
+        <ListLeadTh selection={selection} />
+        <Th grow>ルール</Th>
         <Th className={styles.colTrigger}>きっかけ</Th>
         <Th collapseAt="narrow" className={styles.colWho}>だれに（条件）</Th>
         <Th className={styles.colDo}>すること</Th>
@@ -574,7 +576,7 @@ export default function AutomationListV8() {
         {actionError ? <div className={styles.errorRow}><Notice tone="danger">{actionError}</Notice></div> : null}
         <div className={styles.tableWrap}>
           <DataTable columnLayout={AUTOMATION_TABLE_LAYOUT}>
-            <TableHead selection={folderMove.pageCheckbox} />
+            <TableHead selection={folderMove.pageLeadSelection} />
             <tbody>
               {paged.map((item) => {
                 const action = actionSummary(item)
@@ -584,8 +586,9 @@ export default function AutomationListV8() {
                 const who = conditionSummary(item.conditions)
                 return (
                   <Tr selected={folderMove.isSelected(item.id)} key={item.id} data-table-layout="columns" data-row-id={item.id}>
+                    <ListLeadCell selection={folderMove.leadSelection(item)} />
                     <Td grow>
-                      <FolderDotName folder={folders.find((folder) => folder.id === item.folderId) ?? null}>{folderMove.checkbox(item)}
+                      <FolderDotName folder={folders.find((folder) => folder.id === item.folderId) ?? null}>
                         {canEdit && item.status !== 'archived' ? <RowNameLink href={`/automations/drafts?automationId=${encodeURIComponent(item.id)}`} className={styles.name}><TruncatedText value={String(item.name ?? '')} /></RowNameLink> : <TruncatedText value={String(item.name ?? '')} />}
                       </FolderDotName>
                     </Td>

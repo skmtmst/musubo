@@ -61,6 +61,8 @@ import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { displayFormName,hasStoredDestination,type Folder } from '@line-crm/shared'
 import { Link2 } from 'lucide-react'
 import styles from './list.module.css'
+import { ListLeadCol } from '@/components/shared/list-lead'
+import { useFormBulk } from './list-bulk'
 import { answerSubText,destinationText,FORM_PAGE_SIZES,formQuestionCount,formAnswerCount,formAnswerUrl,listQueryString,SORT_OPTIONS,sortForms,subLineText,UNFILED_VALUE,validFilter,validPage,validPageSize,validSort,type Form,type FormFilter,type FormListResponse,type FormSort } from './model'
 
 /* 行の「…」を右クリックでも開けるように直す。中身は「…」と同じ。 */
@@ -336,6 +338,7 @@ export default function FormsListV8() {
     ? clientFilteredForms.slice(pageStart, pageStart + pageSize)
     : forms
   const visibleForms = pageForms
+  const bulk = useFormBulk({ forms: reviewMode ? [] : visibleForms, accountId: selectedAccountId, canEdit: canEditForms, folders, onChanged: () => { void loadForms(); void loadStats() } })
   /* 行の名前の前の丸は、左のフォルダの列と同じフォルダ（同じ色）を引く。無ければ未分類の輪。 */
   const folderDotOf = (folderId: string | null | undefined) => {
     const folder = folderId ? folders.find((f) => f.id === folderId) : undefined
@@ -1030,6 +1033,7 @@ export default function FormsListV8() {
   const tableHead = (
     <>
       <colgroup>
+        {!reviewMode ? <ListLeadCol /> : null}
         <col />
         {!narrow && <col className={styles.colDest} />}
         <col className={styles.colQuestions} />
@@ -1040,6 +1044,7 @@ export default function FormsListV8() {
       </colgroup>
       <thead>
         <TableHeadRow>
+          {!reviewMode ? bulk.leadTh : null}
           <Th className={styles.headCell}>フォーム</Th>
           {!narrow && <Th className={styles.headCell}>保存先</Th>}
           <Th align="right">質問</Th>
@@ -1063,6 +1068,7 @@ export default function FormsListV8() {
             <tbody aria-hidden="true">
               {[0, 1, 2, 3, 4].map((index) => (
                 <Tr key={index}>
+                  {!reviewMode ? <Td /> : null}
                   <Td><Skeleton className={styles.skeletonName} /></Td>
                   {!narrow && <Td><Skeleton className={styles.skeletonShort} /></Td>}
                   <Td><Skeleton className={styles.skeletonShort} /></Td>
@@ -1152,7 +1158,8 @@ export default function FormsListV8() {
                 </RowNameLink>
               )
               const row = (
-                <Tr highlighted={duplicateFeedback.highlightedId === form.id} key={form.id} data-row-id={form.id} detailKey={reviewMode ? undefined : "form"} onOpen={reviewMode ? undefined : () => openDetail(form.id)}>
+                <Tr highlighted={duplicateFeedback.highlightedId === form.id} selected={reviewMode ? undefined : bulk.isSelected(form.id)} key={form.id} data-row-id={form.id} detailKey={reviewMode ? undefined : "form"} onOpen={reviewMode ? undefined : () => openDetail(form.id)}>
+                  {!reviewMode ? bulk.leadCell(form) : null}
                   <NameCell name={nameNode} folder={folderDotOf(form.folderId)} />
                   {!narrow && (
                     <Td className={styles.destCell} title={destination}>{destination}</Td>
@@ -1258,7 +1265,7 @@ export default function FormsListV8() {
     <div className={styles.viewerBand}><ReadOnlyNotice role="status" data-design-node="JV2oR">{VIEWER_NOTE}</ReadOnlyNotice></div>
   ) : null
 
-  const overlays = <>{renderFormDialogs({ active, activeIndex, canEditForms, closeDelete, closeDetail, closeMove, closeRename, deleteError, deleteImpact, deleteImpactLoading, deleteTarget: deleteScope === accountScope.current ? deleteTarget : null, deleteAccountId: deleteScope?.id ?? null, deleting, deletingFolder: folderDeleteScope === accountScope.current ? deletingFolder : null, deletingFolderCount, editingFolder, folderBusy, folderDialogOpen, folderError, folders, goDetail, loadForms, moveBusy, moveError, moveFolderId, moveForm, moveTarget, openDelete, openDuplicate, openMove, openStop, removeFolder, removeForm, renameFields, renameError, renameForm, renameName, renameTarget: renameScope === accountScope.current ? renameTarget : null, renameAccountId: renameScope?.id ?? null, renaming, saveRename, selectedAccount, selectedAccountId, setDeletingFolder: (value) => { if (value === null) folderDeleteTicket.current = null; setDeletingFolder(value) }, setEditingFolder, setFolderDialogOpen, setFolderError, setMoveFolderId, setRenameName, setStopError, setStopRevision, setStopTarget: (value) => { if (value === null) stopTicket.current = null; setStopTarget(value) }, stopAccepting, stopError, stopImpactLoading, stopping, stopRevision, stopTarget: stopScope === accountScope.current ? stopTarget : null, stopAccountId: stopScope?.id ?? null, visibleForms, detailGuard })}{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={renameGuard.leaveTarget !== null} busy={renaming} onConfirm={renameGuard.confirmLeave} onCancel={renameGuard.cancelLeave} /></OverlayDepthContext.Provider></>
+  const overlays = <>{renderFormDialogs({ active, activeIndex, canEditForms, closeDelete, closeDetail, closeMove, closeRename, deleteError, deleteImpact, deleteImpactLoading, deleteTarget: deleteScope === accountScope.current ? deleteTarget : null, deleteAccountId: deleteScope?.id ?? null, deleting, deletingFolder: folderDeleteScope === accountScope.current ? deletingFolder : null, deletingFolderCount, editingFolder, folderBusy, folderDialogOpen, folderError, folders, goDetail, loadForms, moveBusy, moveError, moveFolderId, moveForm, moveTarget, openDelete, openDuplicate, openMove, openStop, removeFolder, removeForm, renameFields, renameError, renameForm, renameName, renameTarget: renameScope === accountScope.current ? renameTarget : null, renameAccountId: renameScope?.id ?? null, renaming, saveRename, selectedAccount, selectedAccountId, setDeletingFolder: (value) => { if (value === null) folderDeleteTicket.current = null; setDeletingFolder(value) }, setEditingFolder, setFolderDialogOpen, setFolderError, setMoveFolderId, setRenameName, setStopError, setStopRevision, setStopTarget: (value) => { if (value === null) stopTicket.current = null; setStopTarget(value) }, stopAccepting, stopError, stopImpactLoading, stopping, stopRevision, stopTarget: stopScope === accountScope.current ? stopTarget : null, stopAccountId: stopScope?.id ?? null, visibleForms, detailGuard })}{detailGuard.dialog}{bulk.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={renameGuard.leaveTarget !== null} busy={renaming} onConfirm={renameGuard.confirmLeave} onCancel={renameGuard.cancelLeave} /></OverlayDepthContext.Provider></>
 
   return (
     /* 一覧の状態（読込中・失敗・空・表）を外から待てるように出す。箱は作らない（display: contents）。 */
@@ -1314,6 +1321,7 @@ export default function FormsListV8() {
         overlays={overlays}
       >
         {listContent}
+        {bulk.bar}
       </ListPage>
     </div></SaveErrorScope>
   )

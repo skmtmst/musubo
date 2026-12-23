@@ -4,6 +4,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { RowNameLink, ActionCell, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
+import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
 import { moveOutgoingWebhookToFolder } from '@/lib/move-to-folder'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -586,14 +587,16 @@ export default function WebhooksOutgoingV8() {
               {narrow ? (
                 /* 1152 の絵 ：送り先・今月送った・状態・操作の4列。 */
                 <TableHeadRow data-table-layout="columns">
-                  <Th grow inset={folderMove.pageCheckbox ? undefined : 'var(--tpl-folder-dot-indent)'} className={styles.colName}>{folderMove.pageCheckbox}送り先（送るタイミング → URL）</Th>
+                  <ListLeadTh selection={folderMove.pageLeadSelection} />
+                  <Th grow className={styles.colName}>送り先（送るタイミング → URL）</Th>
                   <Th className={styles.colMonth}>今月送った</Th>
                   <Th className={styles.colStateNarrow}>状態</Th>
                   <Th className={styles.colOpsNarrow}>操作</Th>
                 </TableHeadRow>
               ) : (
               <TableHeadRow data-table-layout="columns">
-                <Th grow className={styles.colName}>{folderMove.pageCheckbox}つなぎ先</Th>
+                <ListLeadTh selection={folderMove.pageLeadSelection} />
+                <Th grow className={styles.colName}>つなぎ先</Th>
                 <Th className={styles.colWhen}>いつ送るか</Th>
                 <Th className={styles.colPayload}>送るもの</Th>
                 <Th align="right" className={styles.colCount}>過去30日</Th>
@@ -613,7 +616,7 @@ export default function WebhooksOutgoingV8() {
                 const tone = toggling ? 'neutral' : failing ? 'danger' : item.isActive ? 'active' : 'neutral'
                 const stateWord = toggling ? '切り替え中' : failing ? '失敗あり' : item.isActive ? '有効' : '停止中'
                 const nameNode = (
-                  <FolderDotName folder={folderDotFor(folders, item.folderId)}>{folderMove.checkbox(item)}
+                  <FolderDotName folder={folderDotFor(folders, item.folderId)}>
                     {canManage ? (
                       <RowNameLink href={`/webhooks/edit?id=${item.id}`} className={styles.name} ><TruncatedText value={String(item.name ?? '')} /></RowNameLink>
                     ) : (
@@ -627,7 +630,8 @@ export default function WebhooksOutgoingV8() {
                     ? `失敗 ${formatNumber(item.deliverySummary.failed)}`
                     : completedAt ? `最後 ${shortDateTime(completedAt)}` : null
                   return (
-                    <Tr key={item.id} data-table-layout="columns" data-row-id={item.id}>
+                    <Tr selected={folderMove.isSelected(item.id)} key={item.id} data-table-layout="columns" data-row-id={item.id}>
+                      <ListLeadCell selection={folderMove.leadSelection(item)} />
                       <Td grow className={styles.colName}>{nameNode}</Td>
                       <Td className={styles.colMonth}>
                         <span className={styles.num}>{`${formatNumber(item.deliverySummary.total)} 回`}</span>
@@ -660,9 +664,10 @@ export default function WebhooksOutgoingV8() {
                 }
                 return (
                   <Tr selected={folderMove.isSelected(item.id)} key={item.id} data-table-layout="columns" data-row-id={item.id} href={`/webhooks/edit?id=${item.id}`}>
+                    <ListLeadCell selection={folderMove.leadSelection(item)} />
                     <Td grow className={styles.colName}>
                       {/* 名前の前に左の列と同じフォルダの色の丸（未分類は色の無い輪）。 */}
-                      <FolderDotName folder={folderDotFor(folders, item.folderId)}>{folderMove.checkbox(item)}
+                      <FolderDotName folder={folderDotFor(folders, item.folderId)}>
                         {canManage ? (
                           <RowNameLink href={`/webhooks/edit?id=${item.id}`} className={styles.name} ><TruncatedText value={String(item.name ?? '')} /></RowNameLink>
                         ) : (

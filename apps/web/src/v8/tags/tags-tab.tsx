@@ -17,13 +17,17 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { InlineDetailHoldingContext } from '@/components/shared/use-inline-detail-guard'
 import { useListScrollMemory, useListUrlState, useOnAccountSwitch } from '@/components/shared/list-url-state';
-import { CircleDashed, FolderOpen, GripVertical, Inbox, Plus, Sparkles, Tag as TagIcon, Users } from 'lucide-react';
+import { CircleDashed, FolderOpen, Inbox, Plus, Sparkles, Tag as TagIcon, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
 import { RowNameLink } from '@/components/shared/table';
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
+import { useListBulk } from '@/components/shared/use-list-bulk'
+import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 
 import type { Tag, TagGroup } from '@line-crm/shared';
 import { api, ApiError, type ListStats } from '@/lib/api';
+import { formatNumber } from '@/lib/format';
 import { useRowLeaving } from '@/lib/use-row-leaving';
 import { RovingTbody } from '@/components/shared/row-roving';
 import { ListPageBody } from '@/components/templates';
@@ -628,6 +632,43 @@ export default function TagsTab({
   ]
 
   const filterActive = Boolean(query || folder || usageFilter !== 'all' || sourceFilter !== 'all' || quick.length || onlyArchived)
+
+  /* 一覧の左はしの四角と、まとめて操作（フォルダへ移す・保管する）。どちらも「…」にある1件ずつの操作のくり返し。 */
+  const UNFILED_GROUP = '__unfiled__'
+  const bulk = useListBulk<Tag>({
+    items: liveOrder.shown,
+    getId: (tag) => tag.id,
+    getName: (tag) => tag.name,
+    noun: 'タグ',
+    accountId,
+    canEdit,
+    hint: '使われているタグは、まとめて保管できません',
+    onChanged: () => { void load() },
+    actions: [
+      {
+        key: 'move', button: 'フォルダへ移す', label: '移す',
+        folders: [{ value: UNFILED_GROUP, label: '未分類' }, ...groups.map((group) => ({ value: group.id, label: group.name }))],
+        run: async (tag, { folderId }) => {
+          try {
+            const res = await api.tags.setGroup(tag.id, folderId === UNFILED_GROUP ? null : folderId)
+            if (!res.success) throw new Error('移せませんでした')
+          } catch (cause) { throw new Error(bulkFailureReason(cause, '移せませんでした')) }
+        },
+      },
+      {
+        key: 'archive', button: '保管する', label: '保管する',
+        applies: (tag) => tag.status !== 'archived',
+        skipReason: 'すでに保管済み',
+        note: '使われていないタグだけを保管します。使われているタグは「…」から影響を見て1件ずつ保管してください。',
+        run: async (tag) => {
+          if (!accountId) throw new Error('アカウントを選び直してください')
+          let result: { success: boolean; error?: string }
+          try { result = await archiveIfStillUnused(tag.id, accountId) } catch (cause) { throw new Error(bulkFailureReason(cause, '保管できませんでした')) }
+          if (!result.success) throw new Error(result.error === 'in_use' ? '使われているため保管できません' : '保管できませんでした')
+        },
+      },
+    ],
+  })
   const clearFilters = () => { setView({ q: '', folder: '', usage: 'all', source: 'all', quick: '', archived: '', page: '1' }) }
 
   const createButton = (wide: boolean) => status === 'forbidden' ? null : (
@@ -707,8 +748,19 @@ export default function TagsTab({
   ) : (
     !ready ? <ListState kind="loading" title="タグを読み込んでいます" data-design-node="U0aKD" /> : <>
       <DataTable className={styles.table} data-design="TagTable">
+        <colgroup>
+          <ListLeadCol ordered />
+          <col className={styles.colName} />
+          {hasStatusColumn ? <col /> : null}
+          <col className={styles.colCount} />
+          <col className={styles.colSource} />
+          <col className={styles.colLink} />
+          <col className={styles.colUsage} />
+          <col className={styles.colMenu} />
+        </colgroup>
         <thead>
           <TableHeadRow>
+            <ListLeadTh ordered selection={bulk.pageSelection} />
             <Th className={styles.colName}>タグ</Th>
             {hasStatusColumn ? <Th>状態</Th> : null}
             <Th className={styles.colCount}>人数</Th>
@@ -719,7 +771,7 @@ export default function TagsTab({
           </TableHeadRow>
         </thead>
         <RovingTbody reorderScope={JSON.stringify([accountId, view])} reorderKey={liveOrder.shown.map((tag) => tag.id).join(',')}>
-          {liveOrder.shown.map((tag) => {
+          {liveOrder.shown.map((tag, rowIndex) => {
             const group = groups.find((item) => item.id === tag.groupId)
             const editHref = `/tags/edit?id=${tag.id}`
             return (
@@ -735,26 +787,27 @@ export default function TagsTab({
                 tabIndex={0}
                 detailKey="tag" onOpen={() => openTagDetail(tag.id)}
                 data-row-id={tag.id}
+                selected={bulk.isSelected(tag.id) || undefined}
               >
+                <ListLeadCell
+                  ordered
+                  selection={bulk.rowSelection(tag)}
+                  draggable={canEdit && tag.status !== 'archived'}
+                  onDragStart={() => setDragId(tag.id)}
+                  onDragEnd={() => setDragId(null)}
+                  order={{
+                    kind: 'handle',
+                    /* 閲覧のみ・保管済み：つまみは出さず、場所だけ空けて番号の位置を保つ */
+                    handle: canEdit && tag.status !== 'archived' ? <ReorderHandle label={tag.name} onMove={(direction) => void keyboardMove(tag.id, direction)}>
+                      <span aria-hidden>⠿</span>
+                    </ReorderHandle> : null,
+                    /* 番号は保存した並び順の位置。絞り込み中は全体の位置ではないので出さない。 */
+                    number: filterActive ? null : formatNumber((currentPage - 1) * pageSize + rowIndex + 1),
+                  }}
+                />
                 <Td className={styles.colName} data-list-name-cell>
                   <ContextMenu label={`タグ「${tag.name}」の操作`} items={tagContextItems(tag)}>
                     <div className={styles.nameRow}>
-                      <span
-                        className={styles.gripBox}
-                        draggable={canEdit && tag.status !== 'archived'}
-                        onClick={(event) => event.stopPropagation()}
-                        onDragStart={() => setDragId(tag.id)}
-                        onDragEnd={() => setDragId(null)}
-                      >
-                        {/* 閲覧のみ：つまみは隠し、幅だけ空けて名前の位置を保つ */}
-                        {canEdit && tag.status !== 'archived' ? (
-                          <ReorderHandle label={tag.name} onMove={(direction) => void keyboardMove(tag.id, direction)}>
-                            <GripVertical className={styles.gripIcon} aria-hidden="true" />
-                          </ReorderHandle>
-                        ) : (
-                          <span className={styles.gripSpace} aria-hidden="true" />
-                        )}
-                      </span>
                       <FolderDotName folder={group}>
                         {canEdit ? <RowNameLink prefetch={false} href={editHref} title={tag.name} className={styles.name}>{tag.name}</RowNameLink> : <span title={tag.name}>{tag.name}</span>}
                       </FolderDotName>
@@ -868,7 +921,9 @@ export default function TagsTab({
           <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
         ) : null}
         <RefreshCover refreshing={status === 'loading' && loaded}>{table}</RefreshCover>
+        {bulk.bar}
       </ListPageBody>
+      {bulk.dialog}
 
       {/* 行の詳細パネル。フォルダの入力中はそちらを出す。 */}
       {folderDialog ? null : (

@@ -36,7 +36,6 @@ import { conditionsToEditorState,savedSearchParams,savedSearchSummary } from '@/
 import SingleFriendActions,{ type FriendAction } from '@/components/friends/single-friend-actions';
 import BulkBar from '@/components/shared/bulk-bar';
 import Button from '@/components/shared/button';
-import Checkbox from '@/components/shared/checkbox';
 import Chip from '@/components/shared/chip';
 import Dialog from '@/components/shared/dialog';
 import DisplayItemsDialog from '@/components/shared/display-items-dialog';
@@ -59,6 +58,7 @@ import SearchField from '@/components/shared/search-field';
 import Select from '@/components/shared/select';
 import { DelayedSkeleton,Skeleton } from '@/components/shared/skeleton';
 import { DataTable,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table';
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead';
 import { TableBody } from '@/components/shared/table-body';
 import TagPill from '@/components/shared/tag-pill';
 import { notifyToast } from '@/components/shared/toast';
@@ -844,7 +844,8 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
 
   // 閲覧のみは選んでできる操作が無いので、選ぶチェックの列を出さない。
   const selectable = !readOnly
-  const colCount = (selectable ? 4 : 3) + displayColumns.length
+  /* 左はし（四角）は閲覧のみでも灰色で出すので、列の数はいつも同じ。 */
+  const colCount = 4 + displayColumns.length
   const renderFriendRow = useCallback((friend: FriendListItem) => {
     const status = statusOf(friend.chatStatus)
     const latest = friend.latestIncomingMessage
@@ -852,11 +853,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
     const attention = String(friend.metadata?.__attention ?? '') === '1'
     return (
       <Tr key={friend.id} interactive href={`/friends/detail?id=${friend.id}`} onOpen={() => router.push(`/friends/detail?id=${friend.id}`)} selected={selectedIds.has(friend.id) || undefined} className={styles.row} data-friend-row data-row-id={friend.id}>
-        {selectable ? (
-          <Td columnKind="check">
-            <Checkbox checked={selectedIds.has(friend.id)} onCheckedChange={() => toggleSelect(friend.id)} aria-label={`${friend.displayName}を選ぶ`} />
-          </Td>
-        ) : null}
+        <ListLeadCell selection={{ label: `${friend.displayName}を選ぶ`, checked: selectedIds.has(friend.id), onCheckedChange: () => toggleSelect(friend.id), unavailableReason: selectable ? null : '閲覧のみのため選べません' }} />
         <Td columnKind="star">
           {rowCanEdit ? (
             <IconButton
@@ -950,7 +947,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
     <RefreshCover refreshing={refreshing && loadStatus === 'ready'}><div className={styles.tableWrap} aria-busy={loadStatus === 'loading' || refreshing || undefined}>
       <DataTable cellPresentation="friends" data-design="V8FriendTable">
         <colgroup>
-          {selectable ? <col className={styles.colCheck} /> : null}
+          <ListLeadCol />
           <col className={styles.colStar} />
           {/* 1152（y2n1z）：顔の丸を外して名前の列を詰め、対応・シナリオの列を狭めてタグ名を全部入れる。 */}
           <col className={narrow ? styles.colNameNarrow : styles.colName} />
@@ -959,16 +956,13 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
         </colgroup>
         <thead>
           <TableHeadRow>
-            {selectable ? (
-              <Th columnKind="check">
-                <SaveErrorField names={["allSelected","selectedIds","all_selected","selected_ids"]}><Checkbox
-                  checked={allSelected}
-                  indeterminate={selectedCount > 0 && !allSelected}
-                  onCheckedChange={(checked) => setSelectedIds(checked ? new Set(friends.map((friend) => friend.id)) : new Set())}
-                  aria-label="表示中の友だちをすべて選ぶ"
-                /></SaveErrorField>
-              </Th>
-            ) : null}
+            <ListLeadTh selection={{
+              label: '表示中の友だちをすべて選ぶ',
+              checked: allSelected,
+              indeterminate: selectedCount > 0 && !allSelected,
+              onCheckedChange: (checked) => setSelectedIds(checked ? new Set(friends.map((friend) => friend.id)) : new Set()),
+              unavailableReason: selectable ? null : '閲覧のみのため選べません',
+            }} />
             <Th colSpan={2} columnKind="name">
               <span className={styles.thFriendInner}><Star size={16} aria-label="注目" className={styles.thStar} />友だち</span>
             </Th>

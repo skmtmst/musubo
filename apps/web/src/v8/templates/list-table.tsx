@@ -9,7 +9,7 @@ import AccountRequiredState from '@/components/shared/account-required-state'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
-import Checkbox,{ UnavailableSelection } from '@/components/shared/checkbox'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import EmptyList from '@/components/shared/empty-list'
 import type { InsertTokenNames } from '@/components/shared/insert-tokens'
@@ -21,7 +21,6 @@ import Link from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
 import { RovingTbody } from '@/components/shared/row-roving'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
 import { DataTable,NameCell,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -127,7 +126,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
         <div className={styles.tableWrap}>
           <DataTable presentation="template-list" columnSizing="content">
             <colgroup>
-              <col className={styles.colSelect} />
+              <ListLeadCol />
               <col />
               {narrow && <col className={styles.colKind} />}
               <col className={styles.colPublish} />
@@ -138,15 +137,13 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
             </colgroup>
             <thead>
               <TableHeadRow>
-                <Th className={styles.selectCell} aria-label="選択">
-                  {/* 閲覧のみ：対象外の枠と理由だけを残す（差し戻しH）。 */}
-                  {canMutateTemplates ? (<SaveErrorField names={["allOnPageSelected","all_on_page_selected"]}><Checkbox
-                      checked={allOnPageSelected}
-                      indeterminate={!allOnPageSelected && selectedCount > 0}
-                      onCheckedChange={() => toggleAllOnPage()}
-                      aria-label="このページのテンプレートをすべて選択"
-                    /></SaveErrorField>) : <UnavailableSelection label="このページのテンプレートをすべて選択" />}
-                </Th>
+                <ListLeadTh selection={{
+                  label: 'このページのテンプレートをすべて選択',
+                  checked: allOnPageSelected,
+                  indeterminate: !allOnPageSelected && selectedCount > 0,
+                  onCheckedChange: () => toggleAllOnPage(),
+                  unavailableReason: canMutateTemplates ? null : '閲覧のみのため選べません',
+                }} />
                 <Th className={styles.headCell}>テンプレート</Th>
                 {narrow && <Th className={styles.headCell}>種類</Th>}
                 <Th className={styles.headCell}>公開</Th>
@@ -177,13 +174,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
                     onContextMenuCapture={() => setContextId(t.id)}
 
                   >
-                    <Td className={styles.selectCell}>
-                      {canMutateTemplates ? (<SaveErrorField names={[`shownItems.${saveFieldIndex}.id`,"id","t.id"]}><Checkbox
-                          checked={selectedIds.has(t.id)}
-                          onCheckedChange={() => toggleOne(t.id)}
-                          aria-label={`「${t.name}」を選択`}
-                        /></SaveErrorField>) : <UnavailableSelection label={`「${t.name}」を選択`} />}
-                    </Td>
+                    <ListLeadCell selection={{ label: `「${t.name}」を選択`, checked: selectedIds.has(t.id), onCheckedChange: () => toggleOne(t.id), unavailableReason: canMutateTemplates ? null : '閲覧のみのため選べません' }} />
                     <NameCell
                       name={
                         <div className={styles.dotLine}>

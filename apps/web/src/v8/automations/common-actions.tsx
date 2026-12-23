@@ -29,6 +29,7 @@ import { type FolderPanelRow } from '@/components/shared/folder-panel'
 import ManagedFolderPanel from '@/components/shared/managed-folder-panel'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { ActionCell, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
+import { ListLeadCell, ListLeadTh, type ListLeadSelection } from '@/components/shared/list-lead'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
 import Dialog from '@/components/shared/dialog'
@@ -74,11 +75,12 @@ export function versionsHref(id: string): string {
   return `/common-actions/versions?id=${encodeURIComponent(id)}`
 }
 
-function TableHead({ selection }: { selection?: ReactNode } = {}) {
+function TableHead({ selection }: { selection: ListLeadSelection }) {
   return (
     <thead>
       <TableHeadRow data-table-layout="columns">
-        <Th grow>{selection}アクション名</Th>
+        <ListLeadTh selection={selection} />
+        <Th grow>アクション名</Th>
         <Th className={styles.colState}>状態</Th>
         <Th collapseAt="narrow" className={styles.colSteps}>中の処理</Th>
         <Th className={styles.colUsed} align="right">呼び出し元</Th>
@@ -297,7 +299,7 @@ export default function CommonActionsV8() {
       <>
         <div className={styles.tableWrap}>
           <DataTable columnLayout={AUTOMATION_TABLE_LAYOUT}>
-            <TableHead selection={folderMove.pageCheckbox} />
+            <TableHead selection={folderMove.pageLeadSelection} />
             <tbody>
               {items.map((item) => {
                 const menuLabel = `共通アクション「${item.name}」の操作`
@@ -306,9 +308,10 @@ export default function CommonActionsV8() {
                   : item.status === 'published' && item.draftVersion != null ? '下書きあり' : null
                 return (
                   <Tr selected={folderMove.isSelected(item.id)} key={item.id} data-table-layout="columns" data-row-id={item.id} href={versionsHref(item.id)}>
+                    <ListLeadCell selection={folderMove.leadSelection(item)} />
                     <Td grow>
                       {/* 名前の前に分類先の色の丸。説明は名前の頭にそろえる。 */}
-                      <FolderDotName folder={folders.find((folder) => folder.id === item.folderId) ?? null}>{folderMove.checkbox(item)}
+                      <FolderDotName folder={folders.find((folder) => folder.id === item.folderId) ?? null}>
                         <a className={styles.name} href={versionsHref(item.id)}  onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); router.push(versionsHref(item.id)) } }}><TruncatedText value={String(item.name ?? '')} /></a>
                       </FolderDotName>
 

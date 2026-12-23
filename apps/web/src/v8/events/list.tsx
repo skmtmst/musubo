@@ -7,6 +7,7 @@ import { DetailContent, DetailField, DetailInlineEdit } from '@/components/share
 
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { RowNameLink } from '@/components/shared/table'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { moveEventToFolder } from '@/lib/move-to-folder'
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react'
@@ -442,6 +443,7 @@ export default function EventsListV8() {
   const tableHead = (
     <>
       <colgroup>
+        <ListLeadCol />
         <col />
         <col className={styles.colWhen} />
         <col className={styles.colSeats} />
@@ -451,7 +453,8 @@ export default function EventsListV8() {
       </colgroup>
       <thead>
         <TableHeadRow>
-          <Th className={styles.headName}>{folderMove.pageCheckbox}<span className={styles.headNameText}>イベント名（場所）</span></Th>
+          <ListLeadTh selection={folderMove.pageLeadSelection} />
+          <Th className={styles.headName}>イベント名（場所）</Th>
           <Th>開催日時</Th>
           <Th align="right">予約／定員</Th>
           <Th align="right">承認待ち</Th>
@@ -488,6 +491,7 @@ export default function EventsListV8() {
               <tbody aria-hidden="true">
                 {[0, 1, 2, 3].map((index) => (
                   <Tr key={index}>
+                    <ListLeadCell />
                     <Td><Skeleton className={styles.skeletonName} /></Td>
                     <Td><Skeleton className={styles.skeletonShort} /></Td>
                     <Td><Skeleton className={styles.skeletonShort} /></Td>
@@ -539,7 +543,8 @@ export default function EventsListV8() {
               const when = whenText(slot.startsAt)
               return (
                 <Tr key={e.id} data-row-id={e.id} selected={folderMove.isSelected(e.id) || highlightedId === e.id} detailKey="event" onOpen={() => openDetail(e.id)}>
-                  <NameCell selection={folderMove.checkbox(e)} name={(
+                  <ListLeadCell selection={folderMove.leadSelection(e)} />
+                  <NameCell name={(
                       <ContextMenu label={`「${e.name}」の操作`} items={toContextMenuItems(menuItems)}>
                           <RowNameLink
                             href={`/events/edit?id=${encodeURIComponent(e.id)}`}

@@ -37,7 +37,6 @@ import Button from '@/components/shared/button'
 import { Field } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
 import EmptyList from '@/components/shared/empty-list'
-import Checkbox, { UnavailableSelection } from '@/components/shared/checkbox'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
@@ -50,6 +49,7 @@ import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
 import BulkBar from '@/components/shared/bulk-bar'
+import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import { describeApiFailure, japaneseDetailOf, loadFailureCopy, permissionDeniedMessage } from '@/components/shared/api-error-message';
@@ -630,16 +630,13 @@ export default function InflowListV8({
           <DataTable columnSizing="content" columnLayout={{ headHeight: 'var(--polish-table-head)', rowHeight: 'var(--polish-table-row)', gap: 'var(--tpl-il-col-gap)', padding: '0 var(--tpl-list-inset)', bodyTextSize: 'var(--polish-text-body)', numberInset: 'var(--tpl-il-num-pad-end)', collapseScope: 'page' }}>
             <thead>
               <TableHeadRow data-table-layout="columns">
-                <Th className={styles.colCheck}>
-                  {readonly ? <UnavailableSelection label="このページの全経路をまとめて操作の対象にする" /> : <SaveErrorField names={["allShownSelected","selectedRouteIds","all_shown_selected","selected_route_ids"]}><Checkbox
-                    aria-label="表示中の登録済み経路をすべて選ぶ"
-                    checked={allShownSelected}
-                    indeterminate={!allShownSelected && selectableIds.some((id) => selectedRouteIds.has(id))}
-                    disabled={selectableIds.length === 0}
-                    title={selectableIds.length === 0 ? 'まとめて操作できる登録済みの経路がありません' : undefined}
-                    onCheckedChange={(checked) => setSelectedRouteIds(checked ? new Set(selectableIds) : new Set())}
-                  /></SaveErrorField>}
-                </Th>
+                <ListLeadTh selection={{
+                  label: '表示中の登録済み経路をすべて選ぶ',
+                  checked: allShownSelected,
+                  indeterminate: !allShownSelected && selectableIds.some((id) => selectedRouteIds.has(id)),
+                  unavailableReason: readonly ? '閲覧のみのため選べません' : selectableIds.length === 0 ? 'まとめて操作できる登録済みの経路がありません' : null,
+                  onCheckedChange: (checked) => setSelectedRouteIds(checked ? new Set(selectableIds) : new Set()),
+                }} />
                 <Th grow>友だち追加URL名</Th>
                 <Th collapseAt="narrow" className={styles.colPool}>追加先</Th>
                 <Th className={styles.colBecame}>友だちになったら</Th>
@@ -670,25 +667,21 @@ export default function InflowListV8({
                 )
                 return (
                   <Tr selected={Boolean(r.entryRouteId && selectedRouteIds.has(r.entryRouteId))} key={r.refCode} href={r.source === 'entry_route' && r.entryRouteId ? `/inflow-links/detail?id=${encodeURIComponent(r.entryRouteId)}` : undefined} data-table-layout="columns" data-row-id={r.entryRouteId ?? r.refCode}>
-                    <Td className={styles.colCheck}>
-                      {r.entryRouteId && !readonly ? (
-                        <SaveErrorField names={[`currentRows.${saveFieldIndex}.entryRouteId`,`currentRows.${saveFieldIndex}.entry_route_id`,"entryRouteId","r.entryRouteId","selectedRouteIds","entry_route_id","r.entry_route_id","selected_route_ids"]}><Checkbox
-                          aria-label={`${r.name}をまとめて操作の対象にする`}
-                          checked={selectedRouteIds.has(r.entryRouteId)}
-                          onCheckedChange={(checked) => {
-                            const id = r.entryRouteId!
-                            setSelectedRouteIds((current) => {
-                              const next = new Set(current)
-                              if (checked) next.add(id)
-                              else next.delete(id)
-                              return next
-                            })
-                          }}
-                        /></SaveErrorField>
-                      ) : (
-                        <UnavailableSelection label={`${r.name}をまとめて操作の対象にする`} reason={readonly ? "閲覧のみのため選べません" : "まとめて操作は登録済みの流入経路だけに使えます"} />
-                      )}
-                    </Td>
+                    <ListLeadCell selection={{
+                      label: `${r.name}をまとめて操作の対象にする`,
+                      checked: Boolean(r.entryRouteId && selectedRouteIds.has(r.entryRouteId)),
+                      unavailableReason: readonly ? '閲覧のみのため選べません' : r.entryRouteId ? null : 'まとめて操作は登録済みの流入経路だけに使えます',
+                      onCheckedChange: (checked) => {
+                        const id = r.entryRouteId
+                        if (!id) return
+                        setSelectedRouteIds((current) => {
+                          const next = new Set(current)
+                          if (checked) next.add(id)
+                          else next.delete(id)
+                          return next
+                        })
+                      },
+                    }} />
                     <Td grow data-list-name-cell>
                       <FolderDotName folder={r.genre ? { name: r.genre } : null}>{nameNode}</FolderDotName>
                     </Td>

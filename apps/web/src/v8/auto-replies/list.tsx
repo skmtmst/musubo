@@ -882,7 +882,6 @@ export default function AutoRepliesListV8() {
   // 狭い板は回数の列だけ出さない（絵どおり。選ぶ・つまみ・操作は残す）。フォルダの列は型が畳む。
   const tableHeadCells = (
     <>
-      <Th aria-label="並び替え" />
       <Th className={styles.headCell}>ルール（どんなときに動くか）</Th>
       <Th className={styles.headCell}>返すもの</Th>
       {!narrow && <Th align="right" className={styles.headCell}>今月動いた回数</Th>}

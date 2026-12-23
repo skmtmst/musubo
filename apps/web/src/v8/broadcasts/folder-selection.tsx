@@ -1,6 +1,7 @@
 'use client'
 
 import type { Folder } from '@line-crm/shared'
+import type { ListLeadSelection } from '@/components/shared/list-lead'
 import { FolderMovePermissionError, useFolderMove } from '@/components/shared/use-folder-move'
 import { api, type ApiBroadcast } from '@/lib/api'
 import { canEditBroadcastNow, captureBroadcastWriteAccess, isFromHeadquarters } from './write-access'
@@ -33,6 +34,11 @@ export function useBroadcastFolderSelection({ accountId, canEdit, lockedReason, 
     pageCheckbox: items.length ? selection.pageCheckbox : null,
     checkbox: (broadcast: ApiBroadcast) => broadcast && typeof broadcast === 'object' && items.some(item => item.id === broadcast.id)
       ? selection.checkbox({ ...broadcast, name: broadcast.title }) : null,
+    /* 一覧の左はし。統括から届いた配信は、この一覧ではまとめて操作できないので灰色の四角と理由。 */
+    pageLeadSelection: items.length ? selection.pageLeadSelection : { ...selection.pageLeadSelection, unavailableReason: selection.pageLeadSelection.unavailableReason ?? 'まとめて操作できる配信がありません' },
+    leadSelection: (broadcast: ApiBroadcast): ListLeadSelection => broadcast && typeof broadcast === 'object' && items.some(item => item.id === broadcast.id)
+      ? selection.leadSelection({ ...broadcast, name: broadcast.title })
+      : { label: `${broadcast?.title ?? '配信'}を選ぶ`, checked: false, onCheckedChange: () => {}, unavailableReason: '統括から届いた配信は、この一覧ではまとめて操作できません' },
     overlays: selection.overlays,
   }
 }

@@ -118,7 +118,6 @@
 .tableWrap { min-width: 0; transition: opacity var(--motion-fast) var(--motion-ease-out); }
 .refreshing { opacity: var(--tpl-fr-refresh-opacity); }
 
-.colCheck { width: var(--tpl-fr-col-check); }
 .colStar { width: var(--tpl-fr-col-star); }
 .colStar:first-child { width: calc(var(--tpl-fr-col-star) + var(--tpl-fr-row-side)); }
 /* 名前の列は顔の丸＋名前（「Kyohei Yamamoto」が切れない幅）を最低限とる。 */

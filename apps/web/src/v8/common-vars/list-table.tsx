@@ -7,7 +7,7 @@ import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { isForbidden } from '@/components/shared/api-error-message'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
-import Checkbox,{ UnavailableSelection } from '@/components/shared/checkbox'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import EmptyList from '@/components/shared/empty-list'
 import { displayValue,emptyValue } from '@/components/shared/empty-value'
@@ -15,7 +15,6 @@ import { type FolderDotFolder } from '@/components/shared/folder-dot'
 import Link from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
 import StatusBadge from '@/components/shared/status-badge'
 import { DataTable,NameCell,RowNameLink,StatusCell,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -100,7 +99,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
         <div className={styles.tableWrap}>
           <DataTable>
             <colgroup>
-              <col className={styles.colSelect} />
+              <ListLeadCol />
               <col />
               <col />
               <col className={styles.colValue} />
@@ -110,23 +109,21 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
             </colgroup>
             <thead>
               <TableHeadRow>
-                <Th className={styles.selectCell} aria-label="選択">
-                  {canWrite ? (<SaveErrorField names={["allOnPageSelected","selected","all_on_page_selected"]}><Checkbox
-                      checked={allOnPageSelected}
-                      indeterminate={!allOnPageSelected && someOnPageSelected}
-                      onCheckedChange={() =>
-                        setSelected((prev) => {
-                          const next = new Set(prev)
-                          for (const item of current) {
-                            if (allOnPageSelected) next.delete(item.id)
-                            else next.add(item.id)
-                          }
-                          return next
-                        })
+                <ListLeadTh selection={{
+                  label: 'このページの共通情報をすべて選ぶ',
+                  checked: allOnPageSelected,
+                  indeterminate: !allOnPageSelected && someOnPageSelected,
+                  onCheckedChange: () =>
+                    setSelected((prev) => {
+                      const next = new Set(prev)
+                      for (const item of current) {
+                        if (allOnPageSelected) next.delete(item.id)
+                        else next.add(item.id)
                       }
-                      aria-label="このページの共通情報をすべて選ぶ"
-                    /></SaveErrorField>) : <UnavailableSelection label="このページの共通情報をすべて選ぶ" />}
-                </Th>
+                      return next
+                    }),
+                  unavailableReason: canWrite ? null : '閲覧のみのため選べません',
+                }} />
                 <Th className={styles.headCell}>共通情報</Th>
                 <Th className={styles.headCell} help="このコードを本文に入れると、送るときに共通情報の中身へ置き換わります。">差し込みコード</Th>
                 <Th className={styles.headCell}>中身</Th>
@@ -154,13 +151,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                     onContextMenuCapture={() => setContextId(item.id)}
 
                   >
-                    <Td className={styles.selectCell}>
-                      {canWrite ? (<SaveErrorField names={[`current.${saveFieldIndex}.id`,"id","item.id","itemId"]}><Checkbox
-                          checked={selected.has(item.id)}
-                          onCheckedChange={() => toggle(item.id)}
-                          aria-label={`${item.name}を選ぶ`}
-                        /></SaveErrorField>) : <UnavailableSelection label={`${item.name}を選ぶ`} />}
-                    </Td>
+                    <ListLeadCell selection={{ label: `${item.name}を選ぶ`, checked: selected.has(item.id), onCheckedChange: () => toggle(item.id), unavailableReason: canWrite ? null : '閲覧のみのため選べません' }} />
                     <NameCell name={
                         <div className={styles.dotLine}>
                           <>
