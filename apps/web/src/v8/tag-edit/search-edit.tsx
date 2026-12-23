@@ -37,7 +37,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { savedSearchSummary, type SavedSearchConditionLabels } from '@/components/friends/saved-search-utils'
 import { AttributeKindGuide, DuplicateNameNote, findDuplicateNames } from '@/components/friend-fields/attribute-kind-guide'
 import { formatDateTime, formatNumber as polishFormatNumber } from '@/lib/format'
-import { optionsWithCurrent, usageRowsOf, headUsageText } from './search-model'
+import { usageRowsOf, headUsageText } from './search-model'
 import styles from './search-edit.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -261,13 +261,12 @@ function ConditionControls({
             kind="friend_field" aria-label="友だち情報の項目"
             value={condition.key ?? ''}
             disabled={referenceErrors.fields}
+            candidatesStatus={referenceErrors.fields ? 'error' : 'ready'}
             onChange={(key) => onChange({ ...condition, key })}
-            options={optionsWithCurrent(
-              fields.map((field) => ({ ...entityOptionMetadata(field), value: field.fieldKey, label: field.name })),
-              condition.key ?? '',
-              '選択済みの友だち情報',
-              referenceErrors.fields ? '友だち情報を読み込めませんでした' : fields.length ? '友だち情報を選ぶ' : '友だち情報がありません',
-            )}
+            options={[
+              { value: '', label: referenceErrors.fields ? '友だち情報を読み込めませんでした' : fields.length ? '友だち情報を選ぶ' : '友だち情報がありません' },
+              ...fields.map((field) => ({ ...entityOptionMetadata(field), value: field.fieldKey, label: field.name })),
+            ]}
             className={styles.grow}
           /></SaveErrorField>
           {/*
@@ -304,13 +303,12 @@ function ConditionControls({
           aria-label="対応マーク"
           value={rawValue}
           disabled={referenceErrors.marks}
+          candidatesStatus={referenceErrors.marks ? 'error' : 'ready'}
           onChange={(value) => onChange({ ...condition, value })}
-          options={optionsWithCurrent(
-            marks.map((mark) => ({ ...entityOptionMetadata(mark), value: mark.id, label: mark.name })),
-            rawValue,
-            '選択済みの対応マーク',
-            referenceErrors.marks ? '対応マークを読み込めませんでした' : marks.length ? '対応マークを選ぶ' : '対応マークがありません',
-          )}
+          options={[
+            { value: '', label: referenceErrors.marks ? '対応マークを読み込めませんでした' : marks.length ? '対応マークを選ぶ' : '対応マークがありません' },
+            ...marks.map((mark) => ({ ...entityOptionMetadata(mark), value: mark.id, label: mark.name })),
+          ]}
           className={styles.grow}
         /></SaveErrorField>
       ) : condition.kind === 'scenario' ? (
@@ -320,6 +318,7 @@ function ConditionControls({
             label="シナリオ"
             value={rawValue}
             disabled={referenceErrors.scenarios}
+            candidatesStatus={referenceErrors.scenarios ? 'error' : 'ready'}
             placeholder={referenceErrors.scenarios ? '（シナリオを読み込めませんでした）' : scenarios.length ? undefined : '（シナリオがありません）'}
             onChange={(value) => onChange({ ...condition, value })}
             options={scenarios}
@@ -364,13 +363,12 @@ function ConditionControls({
             aria-label="回答フォーム"
             value={rawValue}
             disabled={referenceErrors.forms}
+            candidatesStatus={referenceErrors.forms ? 'error' : 'ready'}
             onChange={(value) => onChange({ ...condition, value })}
-            options={optionsWithCurrent(
-              forms.map((form) => ({ ...entityOptionMetadata(form), value: form.id, label: form.name })),
-              rawValue,
-              '選択済みの回答フォーム',
-              referenceErrors.forms ? '回答フォームを読み込めませんでした' : 'すべての回答フォーム',
-            )}
+            options={[
+              { value: '', label: referenceErrors.forms ? '回答フォームを読み込めませんでした' : 'すべての回答フォーム' },
+              ...forms.map((form) => ({ ...entityOptionMetadata(form), value: form.id, label: form.name })),
+            ]}
             className={styles.grow}
           /></SaveErrorField>
         </>

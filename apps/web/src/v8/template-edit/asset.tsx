@@ -1080,6 +1080,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
                 aria-label="答えてもらう人"
                 placeholder="友だち全員"
                 value={targetTagId}
+                candidatesStatus={actionOptions.targetsLoading ? 'loading' : actionOptions.targetsError && actionOptions.tags.length === 0 ? 'error' : 'ready'}
                 onChange={setTargetTagId}
                 options={actionOptions.tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))}
               /></SaveErrorField>
