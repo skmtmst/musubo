@@ -5,6 +5,7 @@ import { useId } from 'react'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { EntityPickerField, type EntityPickerFolder } from './entity-picker'
+import ListState from './list-state'
 import { ENTITY_KINDS, useMaybeAccount, type EntityKind } from './entity-picker-data'
 
 const TemplatePreviewPhone = dynamic(() => import('./entity-picker-sources').then((module) => module.TemplatePreviewPhone), { ssr: false })
@@ -68,7 +69,7 @@ type CommonProps = {
   hideSelectedMeta?: boolean
   placeholder?: string
   loading?: boolean
-  candidatesStatus?: 'loading' | 'ready' | 'error'
+  candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden'
   createLabel?: (query: string) => string
   onCreate?: (query: string) => void
   defaultOpen?: boolean
@@ -113,10 +114,10 @@ export default function EntitySelect(props: EntitySelectProps) {
   ].map((folder) => [folder.id, folder])).values()]
   const noun = props.noun ?? (kind ? ENTITY_KINDS[kind].noun : props.label ?? label.replace(/で絞り込む.*$|(?:を変更する|を変える)$|を選ぶ$/, ''))
   const common = {
-    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), icon: props.fieldIcon, kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
+    windowIcon: props.windowIcon ?? (kind ? ENTITY_KINDS[kind].icon : undefined), icon: props.fieldIcon, kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind && props.candidatesStatus !== 'forbidden' ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
     disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
     confirmLabel: props.confirmLabel, placeholder: props.placeholder ?? options.find((option) => option.value === '')?.label ?? `${noun}を選ぶ`,
-    state: loading ? <p role="status">読み込んでいます。</p> : undefined,
+    state: loading ? <p role="status">読み込んでいます。</p> : props.candidatesStatus === 'forbidden' ? <ListState kind="forbidden" title={`${noun}を見る権限がありません`} /> : undefined,
     describedBy: [props['aria-describedby'], error ? errorId : undefined].filter(Boolean).join(' ') || undefined, defaultOpen: props.defaultOpen, valuePrefix: props.valuePrefix, hideSelectedMeta: props.hideSelectedMeta, actionHidden: props.actionHidden,
   }
   const defaultValue = props.values === undefined && (options.some(option => option.value === props.value && isAllOption(option)) || (!props.value && /すべて/.test(props.placeholder ?? '')))
