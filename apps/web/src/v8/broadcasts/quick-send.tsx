@@ -7,7 +7,7 @@ import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { notifyToast } from '@/components/shared/toast'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useRef, useState } from 'react'
-import { ListOrdered, Save, Send, Users } from 'lucide-react'
+import { ListOrdered, Send, Users } from 'lucide-react'
 import type { Tag } from '@line-crm/shared'
 import { api, type BroadcastApprovalCandidate } from '@/lib/api'
 import Button from '@/components/shared/button'
@@ -453,13 +453,13 @@ export default function QuickSendV8({
 
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy || draftSaving}>キャンセル</Button>
           <Button type="button" variant="secondary" onClick={() => void handleSaveDraft()} disabled={busy || draftSaving || pending} lockedReason={editReason} busy={draftSaving} busyLabel="保存しています…">
-            <Save size={16} aria-hidden="true" />下書きを保存
+            下書き保存
           </Button>
           <Button type="button" variant="primary" onClick={handleProceed} disabled={missingInputs.length === 0 && !canSend} lockedReason={operationReason} disabledReason={missingInputs.length === 0 && !operationReason && access.known ? sendDisabledReason : undefined} busy={busy} busyLabel="送っています…">
             <Send size={16} aria-hidden="true" />確認へ進む
           </Button>
 
-          {/* 左の「詳しく作るへ」と釣り合いを取り、キャンセル・送るを窓の真ん中に置く。 */}
+          {/* 左の「詳しく作るへ」と釣り合いを取り、キャンセル・下書き保存・確認へ進むを窓の真ん中に1段で置く。 */}
 
         </DialogActions>)}
     >

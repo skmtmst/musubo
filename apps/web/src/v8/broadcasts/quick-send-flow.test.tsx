@@ -569,7 +569,7 @@ describe('かんたんに送る：確認の画面と下書き', () => {
     render(<QuickSend open accountId="account-a" onClose={onClose} onSent={onSent} />)
     await act(async () => {})
     fireEvent.change(screen.getByLabelText('本文'), { target: { value: 'あとで送る本文' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書き保存' })) })
     expect(mocks.create).toHaveBeenCalledTimes(1)
     const [payload, options] = mocks.create.mock.calls[0]
     expect(payload).toMatchObject({ messageContent: 'あとで送る本文', saveAsDraft: true, draftStep: 'audience', targetType: 'all', draftTargetMode: 'unselected', draftSendChoice: 'unselected', scheduledAt: null, lineAccountId: 'account-a' })
@@ -584,7 +584,7 @@ describe('かんたんに送る：確認の画面と下書き', () => {
     await fill()
     fireEvent.click(screen.getByRole('radio', { name: '日時を決める' }))
     fireEvent.change(screen.getByLabelText('送る日時'), { target: { value: '2099-10-05T10:00' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書き保存' })) })
     const payload = mocks.create.mock.calls[0][0]
     expect(payload).toMatchObject({ targetType: 'all', draftTargetMode: 'all', draftSendChoice: 'scheduled', draftStep: 'confirm', scheduledAt: '2099-10-05T01:00:00.000Z' })
     // サーバーは下書きの本体をそのまま draftPayload に残す。詳しく作るの読み戻しで同じ選び方になる。
@@ -597,7 +597,7 @@ describe('かんたんに送る：確認の画面と下書き', () => {
   it('本文が空のまま下書きを保存しようとすると、保存せず理由と本文の赤枠を出す', async () => {
     render(<QuickSend open accountId="account-a" onClose={onClose} onSent={onSent} />)
     await act(async () => {})
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書き保存' })) })
     expect(mocks.create).not.toHaveBeenCalled()
     expect(screen.getByText(/下書きを保存できません。本文を入れてください。/)).toBeTruthy()
     expect(screen.getByLabelText('本文').getAttribute('aria-invalid')).toBe('true')
