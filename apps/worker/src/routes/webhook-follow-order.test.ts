@@ -594,11 +594,124 @@ describe('ブロックの記録が残った人から1対1の受信があった�
     await post(message());
     expect([row().is_following, row('b').is_following]).toEqual([1, 0]);
   });
-  it.each([[null, 1], ['2026-01-01 00:00:00', 1], ['読めない時刻', 0]] as const)('ブロックの時刻が「%s」の時は %d になる', async (stamp, following) => {
+  const friend = () => (item.raw.prepare("SELECT id FROM friends WHERE line_account_id='a'").get() as { id: string }).id;
+  const setBlockedAt = (stamp: string | null) => item.raw.prepare('UPDATE friends SET last_unfollowed_at=?').run(stamp);
+  it.each([['2026-01-01 00:00:00', 1], ['読めない時刻', 0]] as const)('ブロックの時刻が「%s」の時は %d になる', async (stamp, following) => {
     await blocked();
-    item.raw.prepare('UPDATE friends SET last_unfollowed_at=?').run(stamp);
+    setBlockedAt(stamp);
     await post(message());
     expect(row().is_following).toBe(following);
+  });
+  it.each([
+    ['いま届いた受信', 0, false, 1], ['5分を過ぎた受信', -5 * 60_000, false, 0], ['5分より先の時刻の受信', 7 * 60_000, false, 0], ['LINE の再送', 0, true, 0],
+  ] as const)('ブロックの時刻が空の人：%sなら %4$d になる', async (_name, after, isRedelivery, following) => {
+    await blocked();
+    setBlockedAt(null);
+    await post({ ...message(after), deliveryContext: { isRedelivery } });
+    expect(row().is_following).toBe(following);
+  });
+  it('ブロックの時刻が空の人を、こちらのやり直しでは戻さない', async () => {
+    await blocked();
+    vi.mocked(fireEvent).mockRejectedValueOnce(new Error('stopped'));
+    await post(message());
+    expect(receipt('message')).toBe('failed');
+    item.raw.exec('UPDATE friends SET is_following=0,last_unfollowed_at=NULL');
+    await post(message());
+    expect(row().is_following).toBe(0);
+  });
+  const restores = () => item.raw.prepare("SELECT subject_id,status,updated_at FROM workflow_steps WHERE process_kind='follow_restore'").all() as Array<{ subject_id: string; status: string; updated_at: number }>;
+  it('戻した時刻は1人1行で残り、同じ受信のやり直しでは増えも変わりもしない。次に戻した時は新しい時刻になる', async () => {
+    await blocked();
+    vi.mocked(fireEvent).mockRejectedValueOnce(new Error('stopped'));
+    await post(message());
+    const first = restores();
+    expect(first).toEqual([{ subject_id: friend(), status: 'succeeded', updated_at: expect.any(Number) }]);
+    await post(message());
+    expect(restores()).toEqual(first);
+    item.raw.exec("UPDATE workflow_steps SET updated_at=1 WHERE process_kind='follow_restore'");
+    await post(event('unfollow', 'block-2', 3000));
+    await post(event('message', 'again', 4000, { message: { type: 'text', id: 'm9', text: 'また来ました' } }));
+    expect(restores()).toHaveLength(1);
+    expect(restores()[0]!.updated_at).toBeGreaterThan(1);
+  });
+  it('時刻の行を書けなければ、フォロー中にも戻さない', async () => {
+    await blocked();
+    item.raw.exec("CREATE TRIGGER stop_restore BEFORE INSERT ON workflow_steps WHEN NEW.process_kind='follow_restore' BEGIN SELECT RAISE(ABORT,'stop'); END");
+    await post(message());
+    expect({ following: row().is_following, rows: restores(), receipt: receipt('message') }).toEqual({ following: 0, rows: [], receipt: 'succeeded' });
+  });
+  it('戻さなかった受信では、時刻の行を作らない', async () => {
+    await blocked();
+    await post(message(-1000));
+    expect(restores()).toEqual([]);
+  });
+  it('送る前に止まったフォローを、ブロックして戻した後にやり直しても、何も始めない', async () => {
+    await post(follow(), before(/AS newer/, stopped));
+    expect({ greeting: started().greeting, receipt: receipt() }).toEqual({ greeting: 0, receipt: 'failed' });
+    await post(event('unfollow', 'block', 1000));
+    await post(message(2000));
+    const old = started();
+    await post(follow());
+    expect(started()).toEqual(old);
+    expect(row().is_following).toBe(1);
+  });
+  it('送る直前の待ちの間にブロックと復元が両方起きたら、古いフォローの案内を送らない', async () => {
+    await post(follow(), before(/AS newer/, async () => {
+      await post(event('unfollow', 'block', 1000));
+      await post(message(2000));
+      expect(row().is_following).toBe(1);
+    }));
+    expect(started()).toMatchObject({ greeting: 0, scenario: 0 });
+  });
+  it('ブロックと同じ時刻の古い友だち追加は、戻した後に届いても新しい追加に数えない', async () => {
+    const old = await blocked();
+    await post(message());
+    await post(follow('same-time', 0));
+    expect(started()).toEqual({ ...old.started, greeting: 0 });
+  });
+  it.each([['古い', 1000, 1], ['同じ時刻の', 2000, 0], ['新しい', 3000, 0]] as const)('戻した受信より%sブロックが後から届いたら %3$d になる', async (_name, after, following) => {
+    await blocked();
+    await post(message(2000));
+    await post(event('unfollow', 'late-block', after));
+    expect({ following: row().is_following, receipt: receipt('late-block') }).toEqual({ following, receipt: 'succeeded' });
+  });
+  it('ブロックの時刻も受信の時刻も無ければ戻さない', async () => {
+    await blocked();
+    setBlockedAt(null);
+    await post({ ...message(), timestamp: null });
+    expect(row().is_following).toBe(0);
+  });
+  /** あいさつの後に、次の通を待っているシナリオを1つ作る。 */
+  const waiting = (trigger: string, startedAt: number, linked = false) => {
+    const iso = (after: number) => new Date(at + after).toISOString();
+    item.raw.prepare("INSERT INTO scenarios (id,name,trigger_type,is_active,delivery_mode,allow_concurrent,line_account_id) VALUES ('w','続き',?,1,'relative',1,'a')").run(trigger);
+    item.raw.exec("INSERT INTO scenario_steps (id,scenario_id,step_order,delay_minutes,message_type,message_content) VALUES ('w1','w',0,0,'text','続きの案内')");
+    return publishScenarioVersion(item.db, 'w', { staffId: null, idempotencyKey: 'w' }).then(() => {
+      item.raw.prepare(`INSERT INTO friend_scenarios (id,friend_id,scenario_id,current_step_order,status,started_at,next_delivery_at,published_version_id,updated_at)
+        VALUES ('fw',?,'w',-1,'active',?,?,(SELECT current_published_version_id FROM scenarios WHERE id='w'),?)`).run(friend(), iso(startedAt), iso(50_000), iso(startedAt));
+      if (linked) item.raw.exec("UPDATE friend_add_events SET scenario_enrollment_id='fw'");
+    });
+  };
+  const deliver = async () => {
+    vi.clearAllMocks();
+    await processStepDeliveries(item.db, line as never);
+    return { sent: line.pushMessage.mock.calls.filter((call) => JSON.stringify(call).includes('続きの案内')).length,
+      status: (item.raw.prepare("SELECT status FROM friend_scenarios WHERE id='fw'").get() as { status: string }).status };
+  };
+  it.each([
+    ['友だち追加で始まる', 'friend_add', -10_000, false, 0], ['友だち追加の案内から始めた', 'manual', -10_000, true, 0],
+    ['ほかのきっかけの', 'manual', -10_000, false, 1], ['戻した後に始めた', 'friend_add', 5_000, false, 1],
+  ] as const)('戻した後、%sシナリオの続きは、ブロック前に始まっていれば送らない', async (_name, trigger, startedAt, linked, sent) => {
+    await blocked();
+    await waiting(trigger, startedAt, linked);
+    await post(message());
+    expect(await deliver()).toEqual({ sent, status: 'completed' });
+  });
+  it('友だち追加し直した人のシナリオは、今までどおり続ける', async () => {
+    await blocked();
+    await waiting('friend_add', -10_000);
+    await post(follow('back', 1000));
+    expect((await deliver()).sent).toBe(1);
   });
   it('契約が止まっている店と、通知専用の店でも戻す', async () => {
     await blocked();

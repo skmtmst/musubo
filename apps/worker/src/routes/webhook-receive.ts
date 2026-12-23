@@ -16,11 +16,16 @@ import { logWebhookStepFailure } from './webhook-analytics.js';
  * 友だち追加の知らせを受け取れなかった人の記録を、ここでフォロー中へ戻す。
  * グループとルームはブロックしていても発言できるので使わない。
  */
-async function restoreFollowFromEvent(db: D1Database, event: WebhookEvent, lineAccountId: string): Promise<void> {
+/** 時刻を比べる相手が無い時に、いま届いた受信とみなす幅。 */
+const FIRST_DELIVERY_WINDOW_MS = 5 * 60_000;
+
+async function restoreFollowFromEvent(db: D1Database, event: WebhookEvent, lineAccountId: string, firstAttempt: boolean): Promise<void> {
   if ((event.type !== 'message' && event.type !== 'postback') || event.source.type !== 'user' || !event.source.userId) return;
   try {
     await restoreFollowFromContact(db, {
       lineUserId: event.source.userId, lineAccountId, occurredAt: toJstString(new Date(event.timestamp)),
+      firstDelivery: firstAttempt && event.deliveryContext?.isRedelivery === false
+        && Math.abs(Date.now() - event.timestamp) <= FIRST_DELIVERY_WINDOW_MS,
     });
   } catch (error) {
     // 記録を直せなくても受信は続ける。次の受信でもう一度直す。
@@ -120,7 +125,7 @@ export const post__webhook_1 = async (c: Context<Env>) => {
     lineAccountId: matchedAccountId,
     handle: async (event, execution) => {
       const ownedClient=workflowLineClient(lineClient,execution);
-      await restoreFollowFromEvent(execution.db, event, matchedAccountId);
+      await restoreFollowFromEvent(execution.db, event, matchedAccountId, execution.firstAttempt);
       if (matchedTenantStatus !== 'active') {
         return handleStoppedTenantEvent(
           execution.mutationDb('stopped_tenant'),

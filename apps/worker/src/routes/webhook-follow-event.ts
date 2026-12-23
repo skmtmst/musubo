@@ -92,7 +92,8 @@ export async function handleFollowEvent(
     }
     if (friend.is_following === 0) return;
     // メッセージや LIFF が先に作った行にも最後のフォロー日時が入る。本当に新しいフォローやブロックが無いかを確かめる。
-    if (isAfterEvent(friend.last_followed_at, event.timestamp) || isAfterEvent(friend.last_unfollowed_at, event.timestamp)) {
+    // ブロックと同じ時刻のフォローは行に反映されないので、新しいフォローとして扱わない。
+    if (isAfterEvent(friend.last_followed_at, event.timestamp) || isAfterEvent(friend.last_unfollowed_at, event.timestamp - 1)) {
       // 店が決まらない行には、確かめる台帳が無い。
       if (!lineAccountId || friend.line_account_id !== lineAccountId) return;
       // 答えは工程に残す。やり直しで答えが変わると、残った工程を終えられない。送ってよいかは送る直前に別に確かめる。

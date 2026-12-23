@@ -309,7 +309,7 @@ export async function recordFriendAddEvent(
  * 友だちの最後のフォロー日時が、このフォローより新しい時に、続きへ進んでよいかを確かめる。
  *
  * 最後のフォロー日時は、メッセージや LIFF の登録が友だちの行を先に作った時にも入る。
- * そのため、この店のこの人について、フォロー中で、より新しいブロックも、追加の台帳により新しい
+ * そのため、この店のこの人について、フォロー中で、同時刻か新しいブロックも、追加の台帳により新しい
  * フォローも無い時だけ true を返す。時刻を読めない記録は「新しい」とみなす。
  * 行を読めない時は例外にし、呼び出し側が失敗として残す。
  *
@@ -322,7 +322,7 @@ export async function canContinueOlderFollow(
 ): Promise<boolean> {
   const row = await db.prepare(
     `SELECT (f.is_following = 1
-        AND (f.last_unfollowed_at IS NULL OR COALESCE(${followTimeSql('f.last_unfollowed_at')} <= julianday(?), 0))
+        AND (f.last_unfollowed_at IS NULL OR COALESCE(${followTimeSql('f.last_unfollowed_at')} < julianday(?), 0))
         AND NOT EXISTS (SELECT 1 FROM friend_add_events e
           WHERE e.line_account_id = f.line_account_id AND e.friend_id = f.id
             AND COALESCE(${followTimeSql('e.occurred_at')} > julianday(?), 1))) AS allowed
@@ -331,6 +331,28 @@ export async function canContinueOlderFollow(
     .first<{ allowed: number }>();
   if (!row) throw new Error('friend_follow_order_unavailable');
   return row.allowed === 1;
+}
+
+/**
+ * startedAt と同じか後にブロックがあり、その後に本物の友だち追加が無いか。
+ * 1対1の受信でフォロー中へ戻しただけでは、ブロック前の案内を再開しない。
+ */
+function blockedSinceSql(startedAtSql: string): string {
+  const blockedAt = followTimeSql('f.last_unfollowed_at');
+  return `(COALESCE(${blockedAt} >= ${startedAtSql}, 0) AND NOT COALESCE(${followTimeSql('f.last_followed_at')} > ${blockedAt}, 0))`;
+}
+
+/** 友だち追加で始まったシナリオの登録が、その後のブロックで終わっているか。 */
+export async function isFriendAddScenarioBlocked(db: D1Database, friendScenarioId: string): Promise<boolean> {
+  const row = await db.prepare(
+    `SELECT 1 AS blocked FROM friend_scenarios fs
+       JOIN friends f ON f.id = fs.friend_id
+       JOIN scenarios s ON s.id = fs.scenario_id
+      WHERE fs.id = ? AND ${blockedSinceSql(followTimeSql('fs.started_at'))}
+        AND (s.trigger_type = 'friend_add' OR EXISTS (
+          SELECT 1 FROM friend_add_events e WHERE e.scenario_enrollment_id = fs.id AND e.friend_id = fs.friend_id))`,
+  ).bind(friendScenarioId).first<{ blocked: number }>();
+  return row !== null;
 }
 
 export type FollowSendStop = 'friend_blocked' | 'newer_follow_sent';
@@ -343,7 +365,7 @@ const FOLLOW_SENT_SQL = `(e.routing_status = 'completed' OR e.delivery_count > 0
  * お客さまへ送る直前に、このフォローの案内を今も送ってよいかを確かめる。
  *
  * stop は送ってはいけない理由。
- * - friend_blocked: 今はフォロー中ではない
+ * - friend_blocked: 今はフォロー中ではない、またはこのフォローの後にブロックがあり、友だち追加し直していない
  * - newer_follow_sent: より新しいフォローが、もう案内を送っている
  *
  * finished はこのフォローの結末が決まっているか、sentCount は送れた記録の数。どちらもこの実行が
@@ -357,7 +379,7 @@ export async function getFollowSendStop(
   input: { lineAccountId: string | null; friendId: string; eventId: string | null; occurredAt: string },
 ): Promise<{ stop: FollowSendStop | null; finished: boolean; sentCount: number }> {
   const row = await db.prepare(
-    `SELECT f.is_following,
+    `SELECT f.is_following, ${blockedSinceSql('julianday(?)')} AS blocked_since,
         (SELECT e.processed_at IS NOT NULL AND ((e.routing_status = 'suppressed' AND e.error_code IS NOT 'send_claim_unavailable') OR ${FOLLOW_SENT_SQL})
            FROM friend_add_events e WHERE e.id = ? AND e.friend_id = f.id) AS finished,
         (SELECT MAX(e.delivery_count, e.first_delivery_sent_at IS NOT NULL)
@@ -366,11 +388,11 @@ export async function getFollowSendStop(
           WHERE e.line_account_id = f.line_account_id AND e.friend_id = f.id AND e.id IS NOT ?
             AND COALESCE(${followTimeSql('e.occurred_at')} > julianday(?), 1) AND ${FOLLOW_SENT_SQL}) AS newer
        FROM friends f WHERE f.id = ? AND (? IS NULL OR f.line_account_id = ?)`,
-  ).bind(input.eventId, input.eventId, input.eventId, input.occurredAt,
+  ).bind(input.occurredAt, input.eventId, input.eventId, input.eventId, input.occurredAt,
     input.friendId, input.lineAccountId, input.lineAccountId)
-    .first<{ is_following: number; finished: number | null; sent_count: number | null; newer: number }>();
+    .first<{ is_following: number; blocked_since: number; finished: number | null; sent_count: number | null; newer: number }>();
   if (!row) throw new Error('friend_follow_recipient_unavailable');
-  const stop = row.is_following !== 1 ? 'friend_blocked' : row.newer ? 'newer_follow_sent' : null;
+  const stop = row.is_following !== 1 || row.blocked_since === 1 ? 'friend_blocked' : row.newer ? 'newer_follow_sent' : null;
   return { stop, finished: Boolean(row.finished), sentCount: row.sent_count ?? 0 };
 }
 

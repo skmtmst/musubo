@@ -20,6 +20,7 @@ import {
   getStepsForDelivery,
   advanceFriendScenario,
   completeFriendScenario,
+  isFriendAddScenarioBlocked,
   pauseFriendScenario,
   claimFriendScenarioForDelivery,
   recoverStuckDeliveries,
@@ -271,7 +272,7 @@ async function processSingleDelivery(
     await pauseFriendScenarioDelivery(db, fs.id);
     return false;
   }
-  if (!friend.is_following) {
+  if (!friend.is_following || await isFriendAddScenarioBlocked(db, fs.id)) {
     await completeFriendScenario(db, fs.id);
     return false;
   }
