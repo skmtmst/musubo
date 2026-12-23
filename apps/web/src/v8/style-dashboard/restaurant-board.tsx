@@ -176,6 +176,7 @@ export function RestaurantTimeTableBoard({
   const operationScope = useMemo(() => ({ baseScope, detailId }), [baseScope, detailId])
   /* 先の日付の予約を来店にする前の確かめ（予約台帳と同じ窓）。詳細を閉じる・日付を変えると「やめる」で閉じる。 */
   const futureVisit = useFutureVisitConfirm(operationScope)
+  const attendanceLock = useRef(false)
 
   const handleAttendance = async (
     id: string,
@@ -183,13 +184,25 @@ export function RestaurantTimeTableBoard({
     checkout?: { checkoutAmount?: number; requestId: string },
   ) => {
     const row = dayRows.find((r) => r.id === id)
-    if (!canWrite || busy || working || !row) return undefined
+    if (!canWrite || busy || working || attendanceLock.current || !row) return undefined
+    attendanceLock.current = true
+    try {
+      // 確かめの窓の間は背後を「処理中」にしない。送信を始めてから出す。
+      if (action === 'visited' && row.attendanceWarning) {
+        const confirmed = await futureVisit.confirm({ customerName: row.customer_name, startsAt: row.starts_at, warning: row.attendanceWarning })
+        if (!confirmed || !activeRef.current) return undefined
+      }
+      return await sendAttendance(id, action, row, checkout)
+    } finally { attendanceLock.current = false }
+  }
+
+  const sendAttendance = async (
+    id: string,
+    action: 'visited' | 'depart' | 'undo_departure' | 'undo_visit' | 'no_show',
+    row: (typeof dayRows)[number],
+    checkout?: { checkoutAmount?: number; requestId: string },
+  ) => {
     setWorking(true)
-    if (action === 'visited' && row.attendanceWarning) {
-      let confirmed = false
-      try { confirmed = await futureVisit.confirm({ customerName: row.customer_name, startsAt: row.starts_at, warning: row.attendanceWarning }) } finally { if (activeRef.current && !confirmed) setWorking(false) }
-      if (!confirmed || !activeRef.current) return undefined
-    }
     const success =
       action === 'visited'
         ? '来店にしました。'

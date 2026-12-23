@@ -333,26 +333,36 @@ export function useStyleDashboard(style: IndustryStyle) {
     setBusy(row.id)
     try { await fn(); notifyToast(ok) } catch (caught) { notifyToast(japaneseDetailOf(caught) || fail, { tone: 'error' }) } finally { await reload(); setBusy('') }
   }
-  /* 先の日付の予約は来店にする前に、予約台帳と同じ窓で確かめる。今日の表に無い予約（日付を変えて見ている時）は1件を読み、店の暦の判定と版を受け取る。 */
-  const futureVisit = useFutureVisitConfirm(scope)
+  /*
+   * 先の日付の予約は来店にする前に、予約台帳と同じ窓で確かめる。今日の表に無い予約（日付を変えて見ている時）は1件を読み、店の暦の判定を受け取る。
+   * 読んだ予約が今の店と違う・行を出した時と版が違う時は送らずに一覧を読み直す。二重押しの守りは送信と読み直しが終わるまで続ける。
+   */
+  const visitScope = `${scope}|${store.store?.id ?? ''}`
+  const currentVisitScope = useRef(visitScope)
+  currentVisitScope.current = visitScope
+  const futureVisit = useFutureVisitConfirm(visitScope)
   const visitChecking = useRef(false)
   const markRestaurantVisit = async (row: StyleRow, id: string) => {
-    if (visitChecking.current) return
+    if (visitChecking.current || !canWriteRef.current) return
     visitChecking.current = true
-    const startedIn = scope
-    let expectedVersion: number
+    const startedIn = visitScope
+    const storeId = store.store?.id
+    const still = () => currentVisitScope.current === startedIn && canWriteRef.current
+    const stop = async (message: string) => { notifyToast(message, { tone: 'error' }); await reload() }
     try {
-      const known = store.today?.find((r) => r.id === id)
+      const known = storeId ? store.today?.find((r) => r.id === id && r.store_id === storeId) : undefined
       const target = known
-        ? { customerName: known.customer_name, startsAt: known.starts_at, warning: known.attendanceWarning, version: known.customer_version ?? 1 }
-        : await restaurantTestApi.reservationEntry(accountId, id).then(({ data: { reservation: r } }) => ({ customerName: r.customerName, startsAt: r.startsAt, warning: r.attendanceWarning, version: r.version }))
-      if (currentScope.current !== startedIn || !(await futureVisit.confirm(target))) return
-      expectedVersion = row.booking?.version ?? target.version
+        ? { customerName: known.customer_name, startsAt: known.starts_at, warning: known.attendanceWarning, storeId: known.store_id, version: known.customer_version ?? 1 }
+        : await restaurantTestApi.reservationEntry(accountId, id).then(({ data: { reservation: r } }) => ({ customerName: r.customerName, startsAt: r.startsAt, warning: r.attendanceWarning, storeId: r.scopeId, version: r.version }))
+      if (!still()) return
+      if (!storeId || target.storeId !== storeId || (row.booking?.storeId != null && row.booking.storeId !== storeId)) return await stop('この店の予約か確かめられませんでした。一覧を読み直しました。')
+      const shownVersion = row.booking?.version ?? known?.customer_version
+      if (shownVersion == null || shownVersion !== target.version) return await stop('予約の内容が変わりました。一覧を読み直しました。もう一度選んでください。')
+      if (!(await futureVisit.confirm(target)) || !still()) return
+      await run(row, () => restaurantTestApi.postSeatVisitMark(accountId, id, { kind: 'visited', expectedVersion: shownVersion, requestId: crypto.randomUUID() }), '来店にしました。', '来店にできませんでした。')
     } catch (caught) {
       notifyToast(japaneseDetailOf(caught) || '来店にできませんでした。', { tone: 'error' })
-      return
     } finally { visitChecking.current = false }
-    return run(row, () => restaurantTestApi.postSeatVisitMark(accountId, id, { kind: 'visited', expectedVersion, requestId: crypto.randomUUID() }), '来店にしました。', '来店にできませんでした。')
   }
   const markVisit = (row: StyleRow) => {
     if (style === 'restaurant' && row.reservationId) return markRestaurantVisit(row, row.reservationId)
