@@ -12,6 +12,7 @@ import { Steps } from '@/components/templates/steps'
 import { useState } from 'react'
 import { ArrowRight, Check, ListChecks, X } from 'lucide-react'
 import Dialog from '@/components/shared/dialog'
+import Notice from '@/components/shared/notice'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { formatNumber } from '@/lib/format'
 import styles from './affiliates.module.css'
@@ -24,15 +25,23 @@ export interface BulkOpTarget {
   amountYen: number
 }
 
+export interface BulkOpExcludedTarget {
+  id: string
+  displayName: string
+  reasons: string[]
+}
+
 export default function BulkOpWizard({
   open,
   targets,
+  excludedTargets = [],
   onReselect,
   onClose,
   onChoose,
 }: {
   open: boolean
   targets: BulkOpTarget[]
+  excludedTargets?: BulkOpExcludedTarget[]
   onReselect: () => void
   onClose: () => void
   onChoose: (choice: BulkOpChoice) => void
@@ -66,13 +75,24 @@ export default function BulkOpWizard({
       cancelLabel="閉じる"
       confirmLabel="実行内容を確認"
       confirmIcon={<ArrowRight size={16} />}
-      onConfirm={() => onChoose(choice)}
+      confirmDisabled={targets.length === 0}
+      confirmDisabledReason={targets.length === 0 ? '確認が必要な成果のためまとめて操作できません。行ごとに詳細を確認してください。' : undefined}
+      onConfirm={() => { if (targets.length > 0) onChoose(choice) }}
     >
       <div className={styles.bulkBody}>
+      {excludedTargets.length > 0 ? (
+        <Notice tone="warn">
+          {`要確認になった成果 ${formatNumber(excludedTargets.length)} 件を対象から外しました：${excludedTargets
+            .map((item) => `${item.displayName}（${item.reasons.join('・')}）`)
+            .join('、')}`}
+        </Notice>
+      ) : null}
       <div className={styles.bulkTargets}>
         <ListChecks size={16} aria-hidden="true" />
         <span className={styles.bulkTargetsText}>
-          {`選択した成果 ${formatNumber(targets.length)} 件：${shownNames}${restCount > 0 ? `ほか${formatNumber(restCount)} 件` : ''}（報酬 ${formatYen(totalYen)}）`}
+          {targets.length > 0
+            ? `選択した成果 ${formatNumber(targets.length)} 件：${shownNames}${restCount > 0 ? `ほか${formatNumber(restCount)} 件` : ''}（報酬 ${formatYen(totalYen)}）`
+            : 'まとめて操作できる成果がありません'}
         </span>
         <button type="button" className={styles.linkButton} onClick={onReselect}>選び直す</button>
       </div>

@@ -253,15 +253,24 @@ export const conversionsMethods = {
         `/api/conversions/events/${eventId}/approval`,
         { method: 'PATCH', body: JSON.stringify({ status: 'rejected', expectedStatus }) },
       ),
-    bulkDecide: (items: Array<{ id: string; status: 'approved' | 'rejected'; expectedStatus: 'pending' | 'approved' | 'rejected' }>) =>
+    bulkDecide: (
+      items: Array<{ id: string; status: 'approved' | 'rejected'; expectedStatus: 'pending' | 'approved' | 'rejected' }>,
+      options?: { lineAccountId?: string | null },
+    ) =>
       fetchApi<{ success: boolean; data?: {
         succeeded: string[]
         conflicted: Array<{ id: string; currentStatus: string }>
         denied: string[]
+        reviewRequired?: Array<{ id: string; reasons: string[] }>
         failed: Array<{ id: string; error: string }>
-      }; error?: string }>(
+      }; error?: string; code?: string }>(
         '/api/conversions/approvals/bulk',
-        { method: 'POST', body: JSON.stringify({ items }) },
+        {
+          method: 'POST',
+          body: JSON.stringify(
+            options?.lineAccountId ? { items, lineAccountId: options.lineAccountId } : { items },
+          ),
+        },
       ),
     /** どの紹介に成果を付けたかの記録。無い昔の成果は success:false。#823 */
     attribution: (eventId: string) =>
