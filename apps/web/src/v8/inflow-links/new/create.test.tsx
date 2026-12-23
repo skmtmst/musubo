@@ -282,7 +282,7 @@ describe('発行は1回だけ', () => {
     expect(dialog.textContent).toContain(String(posted[0].refCode))
   })
 
-  it('前に送った文字が使用中で、作れたかも確かめられない時は、作り直して2件目を作らない', async () => {
+  it('応答が分からず作れたかも確かめられない間は、もう一度押しても送らない', async () => {
     listFails = true
     let calls = 0
     createHandler = async () => {
@@ -295,8 +295,8 @@ describe('発行は1回だけ', () => {
     await flush()
     fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
     await flush()
-    expect(posted).toHaveLength(2)
-    expect(new Set(posted.map((body) => body.refCode)).size).toBe(1)
+    expect(posted).toHaveLength(1)
+    expect(host.textContent).toContain('発行できたかを確かめられませんでした')
     expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
   })
 
@@ -354,7 +354,7 @@ describe('発行は1回だけ', () => {
     expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
   })
 
-  it('前に送った文字が使用中と返ったら、作り直さず作れていたかを確かめる', async () => {
+  it('応答の分からなかった末尾は、一覧に無いと確かめてから送り直し、使用中と返っても作り直さない', async () => {
     let calls = 0
     createHandler = async (body) => {
       calls += 1
@@ -370,7 +370,30 @@ describe('発行は1回だけ', () => {
     fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
     await flush()
     expect(posted.map((body) => body.refCode)).toEqual([posted[0].refCode, posted[0].refCode])
-    expect(screen.getByRole('dialog', { name: '冬のキャンペーン の QR コード' }).textContent).toContain(String(posted[0].refCode))
+    expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+  })
+
+  it('応答が分からない間に一覧が読めた時は、作れていたリンクを引き取り、送り直さない', async () => {
+    let calls = 0
+    let listBroken = true
+    createHandler = async (body) => { calls += 1; listedRoutes.push(routeFor(body)); throw new TypeError('Failed to fetch') }
+    const fixtureFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if ((init?.method ?? 'GET') === 'GET' && url.pathname === '/api/entry-routes' && listBroken) return json({ success: false, error: 'unavailable' }, 503)
+      return fixtureFetch(input, init)
+    })
+    await named('冬のキャンペーン')
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(calls).toBe(1)
+    listBroken = false
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(calls).toBe(1)
+    expect(screen.getByRole('dialog', { name: '冬のキャンペーン の QR コード' })).toBeTruthy()
   })
 })
 
@@ -433,5 +456,73 @@ describe('V8 友だち追加URLを作る：末尾の文字の自動と発行の�
     expect(posted).toHaveLength(1)
     expect(screen.getByRole('alert').textContent).toContain('「summer-ig」は')
     expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+  })
+})
+
+/*
+ * 3回押しの組み合わせ：押すたびに「成功・通信の失敗（作れたが応答が届かない）・409（ほかの人が同じ中身で先に作った）・5xx（作れていない）」
+ * と「一覧が読める・読めない」を選ぶ（8×8×8＝512通り）。どの組み合わせでも、自分の作ったリンクは1件まで、
+ * 窓に出すのは自分の作ったリンクだけ。
+ */
+describe('発行の3回押しの組み合わせ', () => {
+  type Outcome = 'success' | 'network' | '409' | '5xx'
+  const outcomes: Outcome[] = ['success', 'network', '409', '5xx']
+  const steps = outcomes.flatMap((outcome) => [[outcome, true], [outcome, false]] as Array<[Outcome, boolean]>)
+  const plans = steps.flatMap((a) => steps.flatMap((b) => steps.map((c) => [a, b, c])))
+  const label = (plan: Array<[Outcome, boolean]>) => plan.map(([outcome, listOk]) => `${outcome}/${listOk ? '一覧可' : '一覧不可'}`).join(' → ')
+
+  it.each(plans.map((plan) => [label(plan), plan] as const))('%s', async (_name, plan) => {
+    const mine = new Set<string>()
+    let serial = 0
+    let firstInPress = true
+    let press = 0
+    const routeOf = (body: Record<string, unknown>, id: string) => ({ ...saved, ...body, id })
+    createHandler = async (body) => {
+      const ref = String(body.refCode)
+      const outcome: Outcome = firstInPress ? plan[press][0] : 'success'
+      firstInPress = false
+      // 5xx は作らずに失敗。通信の失敗は、作れても作れなくても応答が届かない。
+      if (outcome === '5xx') return json({ success: false, error: 'unavailable' }, 503)
+      const taken = listedRoutes.some((route) => route.refCode === ref)
+      if (taken && outcome === 'network') throw new TypeError('Failed to fetch')
+      if (taken) return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
+      if (outcome === '409') {
+        listedRoutes.push(routeOf(body, `er-foreign-${serial++}`))
+        return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
+      }
+      const id = `er-mine-${serial++}`
+      mine.add(id)
+      const route = routeOf(body, id)
+      listedRoutes.push(route)
+      if (outcome === 'network') throw new TypeError('Failed to fetch')
+      return json({ success: true, data: route })
+    }
+    query.value = `name=${encodeURIComponent('冬のキャンペーン')}`
+    await mount()
+    for (press = 0; press < plan.length; press += 1) {
+      firstInPress = true
+      listFails = !plan[press][1]
+      let button = screen.queryByRole('button', { name: /発行して URL を受け取る/ })
+      if (!button) {
+        // 使用中の帯が出ている：末尾を書き換えて戻し、もう一度押せる形にする。
+        const ref = document.getElementById('ir-ref') as HTMLInputElement
+        const value = ref.value
+        fireEvent.change(ref, { target: { value: `${value}x` } })
+        fireEvent.change(ref, { target: { value } })
+        await flush()
+        button = screen.queryByRole('button', { name: /発行して URL を受け取る/ })
+      }
+      if (!button) break
+      fireEvent.click(button)
+      await flush()
+      if (screen.queryByRole('dialog', { name: /QR コード/ })) break
+    }
+    expect(mine.size).toBeLessThanOrEqual(1)
+    const dialog = screen.queryByRole('dialog', { name: /QR コード/ })
+    if (dialog) {
+      const shown = listedRoutes.filter((route) => dialog.textContent?.includes(String(route.refCode)) && route.refCode !== saved.refCode)
+      expect(shown.length).toBe(1)
+      expect(mine.has(String(shown[0].id))).toBe(true)
+    }
   })
 })

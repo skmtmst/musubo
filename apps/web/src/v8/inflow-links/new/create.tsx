@@ -94,6 +94,8 @@ function formatSavedAt(value: string): string {
   return polishFormatDate(value, { style: 'detail', fallback: '' })
 }
 
+const UNVERIFIED_PUBLISH = '発行できたかを確かめられませんでした。一覧で同じ名前のURLが無いかを見てから、もう一度発行してください。'
+
 /** この店に、送った中身どおりに作られたリンクか（名前だけの一致では自分の物と見なさない）。 */
 function sameRoute(route: EntryRoute, sent: CreateEntryRouteInput, accountId: string): boolean {
   const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null)
@@ -257,12 +259,14 @@ function InflowCreate() {
 
   /*
    * 発行は同時に1つだけ（続けて押しても1回）。作り直しの間も鍵は外さず、最後にだけ外す。
-   * 応答が分からなかった（通信の失敗・5xx）文字だけを覚えておく。その文字でもう一度押した時や
-   * 応答が分からなかった時は、作り直す前に、この店にこの画面が送った中身どおりのリンクが作れていたかを確かめる。
-   * 使用中（409）と返った文字は、自分の物ではないので覚えない。
+   * 末尾ごとに、この画面から見た持ち主を覚える（末尾を書き換えたら別の末尾として扱う）。
+   * - 'unknown'：送ったが応答が分からず、作れたかをまだ確かめられていない。確かめられるまで、この末尾では送らない。
+   * - 'foreign'：使用中と返り、ほかの人の物と分かった。応答が分からない時も自分の物として引き取らない。
+   * 一度でも応答の分からなかった末尾は、使用中と返っても自動で作り直さない（自分の物が後から出来ていることがある）。
    */
   const publishingRef = useRef(false)
-  const unknownRefs = useRef(new Set<string>())
+  const refOwners = useRef(new Map<string, 'unknown' | 'foreign'>())
+  const everUnknown = useRef(new Set<string>())
   const doSave = async (): Promise<void> => {
     if (publishingRef.current || published) return
     publishingRef.current = true
@@ -301,7 +305,6 @@ function InflowCreate() {
     }
     const scope = saveScope.current
     const current = () => scope.active && saveScope.current === scope
-    const unknownBefore = unknownRefs.current.has(ref)
     setSaving(true)
     setSaveError(null)
     const genreName = genre === '__new' ? newGenre.trim() : genre
@@ -318,6 +321,14 @@ function InflowCreate() {
       lineAccountId: selectedAccountId,
       ...coupon,
     }
+    if (refOwners.current.get(ref) === 'unknown') {
+      /* 前に送って応答の分からなかった末尾：送る前に作れていたかを確かめる。確かめられない間は送らない。 */
+      const found = await adoptIfCreated(sent, selectedAccountId)
+      if (!current()) return
+      if (found === 'adopted') { refOwners.current.delete(ref); return }
+      if (found === 'unverified') { setSaveError(UNVERIFIED_PUBLISH); return }
+      refOwners.current.delete(ref)
+    }
     try {
       const res = await api.entryRoutes.create(sent)
       if (!current()) return
@@ -332,20 +343,17 @@ function InflowCreate() {
 
       const known = error instanceof ApiError && error.status >= 400 && error.status < 500
       const taken = error instanceof ApiError && error.status === 409
-      if (!known || (taken && unknownBefore)) {
-        /* 応答が分からない・応答の分からなかった文字が使用中：まず作れていたかを確かめる。 */
+      if (!known && refOwners.current.get(ref) !== 'foreign') {
+        /* 応答が分からない：まず作れていたかを確かめる。確かめられなければ、確かめられるまでこの末尾では送らない。 */
+        refOwners.current.set(ref, 'unknown')
+        everUnknown.current.add(ref)
         const found = await adoptIfCreated(sent, selectedAccountId)
-        if (found === 'adopted') { unknownRefs.current.delete(ref); return }
+        if (found === 'adopted') { refOwners.current.delete(ref); return }
         if (!current()) return
-        if (found === 'unverified' && !known) {
-          unknownRefs.current.add(ref)
-          setSaveError('発行できたかを確かめられませんでした。一覧で同じ名前のURLが無いかを見てから、もう一度発行してください。')
-          return
-        }
+        if (found === 'unverified') { setSaveError(UNVERIFIED_PUBLISH); return }
       }
-      if (!known) unknownRefs.current.add(ref)
-      if (taken) unknownRefs.current.delete(ref)
-      if (taken && !unknownBefore && !refTouched && autoRetry < AUTO_REF_RETRIES) {
+      if (taken) refOwners.current.set(ref, 'foreign')
+      if (taken && !everUnknown.current.has(ref) && !refTouched && autoRetry < AUTO_REF_RETRIES) {
         /* 自動で作った文字がほかのリンクと重なった。作り直してそのまま発行し直す（人が決めた文字は勝手に変えない）。 */
         const next = randomRef()
         setAutoRef(next)
