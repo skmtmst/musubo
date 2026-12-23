@@ -8,5 +8,6 @@
 .photoFooter { margin-top: 24px; }
 .galleryFooter { margin-top: 19px; }
 
-/* 下から出す窓。低い画面では窓の中を流せるようにし、下の操作を端末の下の線から離す。 */
-.sheetPanel { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+/* 下から出す窓。LIFF の Tall（画面の約4分の3の高さ）でも全部に届くよう、収まらない分は窓の中を流し、下の操作は常に見せる。 */
+.sheetPanel { max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+.sheetFooter { position: sticky; bottom: 0; margin-top: 12px; padding: 8px 0 calc(16px + env(safe-area-inset-bottom)); background: var(--color-canvas); }

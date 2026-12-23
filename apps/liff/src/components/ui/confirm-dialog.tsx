@@ -127,7 +127,7 @@ export default function ConfirmDialog({
 
   if (!open) return null;
   const panelAppearance = appearance ? styles.photoPanel : 'p-5';
-  const footerSpacing = appearance === 'photo-with-thumbnails' ? styles.galleryFooter
+  const footerSpacing = surface === 'sheet' ? styles.sheetFooter : appearance === 'photo-with-thumbnails' ? styles.galleryFooter
     : appearance === 'photo' ? styles.photoFooter : 'mt-4';
   return (
     <div
