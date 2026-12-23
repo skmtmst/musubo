@@ -157,7 +157,7 @@ describe('登録メディアの削除：使用先の列ごと', () => {
     await expectMediaBlocked('template');
   });
 
-  it('統括から写していない版（履歴）は使用中に数えない', async () => {
+  it('統括から写さず、固定の参照も予約も無い過去の版は使用中に数えない', async () => {
     run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id) VALUES ('t-1','履歴','text','{}','acc-1')`);
     run(`INSERT INTO template_versions (id, template_id, version_number, message_type, message_content, message_bubbles_json)
       VALUES ('tv-1','t-1',1,'text','{}',?)`, JSON.stringify([{ type: 'image', originalContentUrl: PINNED_URL }]));
@@ -271,6 +271,88 @@ describe('登録メディアの削除：送る前の物だけを数える列', (
     await expectMediaBlocked('scheduled_notice');
     run(`UPDATE booking_reminders SET status = 'sent'`);
     expect((await deleteMedia()).status).toBe(200);
+  });
+});
+
+describe('登録メディアの削除：絞りで見落とさない（止めても戻せる・固定して使う・再送する）', () => {
+  const IMAGE = () => JSON.stringify([{ type: 'image', originalContentUrl: PINNED_URL }]);
+  const pastTemplateVersion = () => {
+    run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id) VALUES ('t-fix','固定','text','{}','acc-1')`);
+    run(`INSERT INTO template_versions (id, template_id, version_number, message_type, message_content, message_bubbles_json)
+      VALUES ('tv-fix','t-fix',1,'text','{}',?)`, IMAGE());
+  };
+
+  it('利用先が版を固定して使うテンプレートの版', async () => {
+    pastTemplateVersion();
+    run(`INSERT INTO template_references (id, template_id, template_version_number, consumer_kind, consumer_id, reference_mode)
+      VALUES ('trf-1','t-fix',1,'scenario','sc-any','fixed')`);
+    await expectMediaBlocked('template');
+    // 最新を使う参照に変えれば、過去の版は使っていない。
+    run(`UPDATE template_references SET reference_mode = 'latest'`);
+    expect((await deleteMedia()).status).toBe(200);
+  });
+
+  it('これから効く予約のテンプレートの版', async () => {
+    pastTemplateVersion();
+    run(`UPDATE template_versions SET effective_from = '2099-01-01T00:00:00.000+09:00'`);
+    await expectMediaBlocked('template');
+    run(`UPDATE template_versions SET effective_from = '2000-01-01T00:00:00.000+09:00'`);
+    expect((await deleteMedia()).status).toBe(200);
+  });
+
+  it('消しても戻せる自動応答', async () => {
+    run(`INSERT INTO auto_replies (id, keyword, match_type, response_type, response_content, line_account_id, deleted_at)
+      VALUES ('ar-del','画像','exact','image',?,'acc-1','2026-12-01')`, JSON.stringify({ originalContentUrl: PINNED_URL }));
+    await expectMediaBlocked('auto_reply');
+  });
+
+  it('消しても戻せるリマインド', async () => {
+    run(`INSERT INTO reminders (id, name, line_account_id, deleted_at) VALUES ('rm-del','前日','acc-1','2026-12-01')`);
+    run(`INSERT INTO reminder_steps (id, reminder_id, offset_minutes, message_type, message_content) VALUES ('rs-1','rm-del',0,'image',?)`,
+      JSON.stringify({ originalContentUrl: PINNED_URL }));
+    await expectMediaBlocked('reminder');
+  });
+
+  it('止めても公開し直せる AI 応答の答え', async () => {
+    run(`INSERT INTO qa_entries (id, account_id, questions_json, answer_messages_json, status, created_by, updated_at, idempotency_key)
+      VALUES ('qa-1','acc-1','["営業時間"]',?,'stopped','owner-1','2026-12-01','idem-qa')`, IMAGE());
+    await expectMediaBlocked('ai_answer');
+  });
+
+  it('失敗して再送を待つ予約のリマインドと NEN の配信', async () => {
+    run(`INSERT INTO booking_reminders (id, booking_id, kind, scheduled_at, status, retry_key, messages_json)
+      VALUES ('br-f','bk-1','day_before','2099-01-01T00:00:00','failed','rk-f',?)`, IMAGE());
+    await expectMediaBlocked('scheduled_notice');
+    run(`UPDATE booking_reminders SET status = 'failed_permanent'`);
+    expect((await deleteMedia()).status).toBe(200);
+  });
+
+  it('失敗して再送を待つ NEN の配信', async () => {
+    run(`INSERT INTO nen_delivery_jobs (id, campaign_key, friend_id, source_key, payload, scheduled_at, status, line_account_id, created_at, updated_at)
+      VALUES ('nj-1','birthday','fr-1','sk-1',?,'2099-01-01','failed','acc-1','2026-12-01','2026-12-01')`, JSON.stringify({ messages: JSON.parse(IMAGE()) }));
+    await expectMediaBlocked('scheduled_notice');
+  });
+
+  it('途中の友だちが固定して使う、退いたシナリオの版', async () => {
+    run(`INSERT INTO scenarios (id, name, trigger_type, line_account_id) VALUES ('sc-r','シナリオ','manual','acc-1')`);
+    run(`INSERT INTO scenario_versions (id, scenario_id, version_number, status, steps_snapshot, published_at, created_at, updated_at)
+      VALUES ('sv-old','sc-r',1,'retired',?,'2026-11-01','2026-11-01','2026-11-01')`, JSON.stringify([{ messageContent: JSON.stringify({ originalContentUrl: PINNED_URL }) }]));
+    expect((await deleteMedia()).status).toBe(200);
+    run(`INSERT INTO media (id, line_account_id, kind, filename, mime_type, size_bytes, r2_key, public_url, uploaded_by, created_at)
+      VALUES (?, 'acc-1', 'image', 'a.png', 'image/png', 100, ?, NULL, 'owner-1', '2026-09-01T00:00:00.000')`, MEDIA_ID, KEY);
+    deletedKeys = [];
+    run(`INSERT INTO friends (id, line_user_id, line_account_id) VALUES ('fr-s','U-s','acc-1')`);
+    run(`INSERT INTO friend_scenarios (id, friend_id, scenario_id, status, published_version_id) VALUES ('fs-1','fr-s','sc-r','active','sv-old')`);
+    await expectMediaBlocked('scenario_step');
+  });
+
+  it('アカウントの列が無い定型文は、使っている計測リンクのアカウントで名前を見せる', async () => {
+    run(`INSERT INTO message_templates (id, name, message_type, message_content) VALUES ('mt-1','はじめの案内','text',?)`, JSON.stringify({ url: PINNED_URL }));
+    run(`INSERT INTO tracked_links (id, name, original_url, line_account_id, intro_template_id) VALUES ('tl-mt','リンク','https://example.com','acc-1','mt-1')`);
+    const res = await deleteMedia();
+    expect(res.status).toBe(409);
+    const body = await res.json() as { data: { references: Array<{ kind: string; name: string | null; state: string }> } };
+    expect(body.data.references).toContainEqual(expect.objectContaining({ kind: 'template', name: 'はじめの案内', state: 'available' }));
   });
 });
 

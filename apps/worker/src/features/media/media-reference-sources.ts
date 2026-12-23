@@ -55,10 +55,14 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     href: ({ refId }) => `/templates/edit?id=${enc(refId)}`,
   },
   {
-    // 統括の一斉配信は、店へ写した版の吹き出しを送る。
+    // 絞り: 送るのは本体（templates）か、次の3つの版だけ。それ以外の版は過去の履歴。
+    //   統括の一斉配信が送る店へ写した版／利用先が版を固定して使う版／これから効く予約の版。
     kind: 'template', table: 'template_versions',
     from: 'template_versions t JOIN templates tp ON tp.id = t.template_id',
-    where: 't.hq_template_version_id IS NOT NULL', id: 't.template_id', name: 'tp.name', account: 'tp.line_account_id',
+    where: `t.hq_template_version_id IS NOT NULL
+      OR EXISTS (SELECT 1 FROM template_references tr WHERE tr.template_id = t.template_id
+        AND tr.reference_mode = 'fixed' AND tr.template_version_number = t.version_number)
+      OR t.effective_from > strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')`, id: 't.template_id', name: 'tp.name', account: 'tp.line_account_id',
     text: ['message_content', 'message_bubbles_json', 'sender_snapshot_json', 'carousel_actions_json', 'question_json'],
     href: ({ refId }) => `/templates/edit?id=${enc(refId)}`,
   },
@@ -84,16 +88,19 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     kind: 'google_post', table: 'rt_google_posts',
     from: 'rt_google_posts t LEFT JOIN rt_stores s ON s.id = t.store_id',
+    // 絞り: 消した投稿は戻す口が無い。
     where: 't.deleted_at IS NULL', name: "COALESCE(NULLIF(t.title, ''), substr(t.summary, 1, 30))", account: 's.line_account_id',
     text: ['media_json'], ids: ['instagram_media_id'], idInText: true,
     href: () => '/restaurant-test/google',
   },
   {
+    // 絞り: 消したスタッフは戻す口が無い。
     kind: 'booking_staff', table: 'staff', where: 't.deleted_at IS NULL', name: 't.display_name', account: 't.line_account_id',
     text: ['profile_image_url'], coveredIds: ['photo_media_id'],
     href: () => '/booking/staff',
   },
   {
+    // 絞り: 消したメニューは戻す口が無い。
     kind: 'booking_menu', table: 'menus', where: 't.deleted_at IS NULL', name: 't.name', account: 't.line_account_id',
     text: ['image_url'], coveredIds: ['photo_media_id'],
     href: () => '/booking/menus?tab=photos',
@@ -112,6 +119,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     // 公開中の版。お客さまが開くフォームと送信後の文はこちらを使う。
     kind: 'form', table: 'form_versions',
+    // 絞り: 答える画面に出るのは公開中の版だけ。古い版は受け付けた回答の控え。
     from: 'form_versions t JOIN forms f ON f.id = t.form_id AND f.current_published_version_id = t.id',
     id: 't.form_id', name: 'f.name',
     accountIds: '(SELECT json_group_array(fa.line_account_id) FROM form_accounts fa WHERE fa.form_id = t.form_id)',
@@ -119,6 +127,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     href: ({ refId }) => `/form-submissions/edit?id=${enc(refId)}`,
   },
   {
+    // 絞り: 送った・取り消した・失敗した予約は打ち切りで、もう一度送らない。
     kind: 'scheduled_chat_send', table: 'scheduled_chat_sends', where: "t.status IN ('scheduled', 'sending')",
     name: "'予約した送信（' || t.scheduled_at || '）'", account: 't.line_account_id',
     text: ['content', 'sender_snapshot_json'],
@@ -133,6 +142,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     name: 'MAX(t.asset_name)', account: 't.line_account_id', text: ['payload_snapshot'],
   },
   {
+    // 絞り: 取り消した利用は戻さない。
     kind: 'coupon_receipt', table: 'coupon_redemptions', where: 't.revoked_at IS NULL', id: 't.asset_id', groupBy: 't.asset_id, t.line_account_id',
     name: 'NULL', account: 't.line_account_id', text: ['payload_snapshot'],
   },
@@ -143,7 +153,10 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     kind: 'mileage_reward', table: 'mileage_reward_versions',
     from: 'mileage_reward_versions t JOIN mileage_rewards r ON r.id = t.reward_id',
-    where: 't.id IN (r.current_draft_version_id, r.current_published_version_id)', id: 't.reward_id', name: 'r.name', account: 'r.line_account_id',
+    // 絞り: 今の下書き・公開の版と、まだ届け終えていない交換が指す版だけ。届け終えた版は履歴。
+    where: `t.id IN (r.current_draft_version_id, r.current_published_version_id)
+      OR EXISTS (SELECT 1 FROM mileage_redemptions mrd WHERE mrd.reward_version_id = t.id
+        AND mrd.status IN ('reserved', 'delivering', 'delivery_failed'))`, id: 't.reward_id', name: 'r.name', account: 'r.line_account_id',
     text: ['customer_message'], href: () => '/mileage',
   },
   {
@@ -179,14 +192,14 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     kind: 'reminder', table: 'reminder_steps',
     from: 'reminder_steps t JOIN reminders r ON r.id = t.reminder_id',
-    where: 'r.deleted_at IS NULL', id: 't.reminder_id', name: 'r.name', account: 'r.line_account_id',
+    id: 't.reminder_id', name: 'r.name', account: 'r.line_account_id',
     text: ['message_content'],
   },
   {
     // 登録済みの人は、登録した時の版のステップで届く。
     kind: 'reminder', table: 'reminder_version_steps',
     from: 'reminder_version_steps t JOIN reminder_versions v ON v.id = t.reminder_version_id JOIN reminders r ON r.id = v.reminder_id',
-    where: 'r.deleted_at IS NULL', id: 'v.reminder_id', name: 'r.name', account: 'r.line_account_id',
+    id: 'v.reminder_id', name: 'r.name', account: 'r.line_account_id',
     text: ['message_content', 'action_json'],
   },
   {
@@ -204,10 +217,12 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     account: 'g.account_id', coveredText: ['image_r2_key'],
   },
   {
+    // 絞り: 終わった・取り消した予定と、再試行し尽くした失敗はもう切り替えない。
     kind: 'rich_menu', table: 'rich_menu_schedules', where: "t.status NOT IN ('completed', 'cancelled', 'failed')",
     name: "'リッチメニューの切り替え予定'", account: 't.account_id', text: ['definition_snapshot'],
   },
   {
+    // 絞り: しまったひな形は戻す口が無い。
     kind: 'style_starter_set', table: 'style_starter_sets', where: 't.archived_at IS NULL', name: 't.name',
     account: "'@tenant:' || t.tenant_id", text: ['definition_json'],
   },
@@ -223,14 +238,14 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     kind: 'webinar', table: 'webinars', name: 't.title', account: 't.account_id', text: ['cta_json'], coveredText: ['video_prefix'],
   },
   {
-    kind: 'auto_reply', table: 'auto_replies', where: 't.deleted_at IS NULL',
+    kind: 'auto_reply', table: 'auto_replies',
     name: "COALESCE(NULLIF(t.name, ''), t.keyword)", account: 't.line_account_id', global: true,
     text: ['response_content', 'actions_json'], href: ({ refId }) => `/auto-replies/edit?id=${enc(refId)}`,
   },
   {
     kind: 'auto_reply', table: 'auto_reply_versions',
     from: 'auto_reply_versions t JOIN auto_replies ar ON ar.id = t.auto_reply_id',
-    where: 'ar.deleted_at IS NULL', id: 't.auto_reply_id', name: "COALESCE(NULLIF(ar.name, ''), ar.keyword)",
+    id: 't.auto_reply_id', name: "COALESCE(NULLIF(ar.name, ''), ar.keyword)",
     account: 'ar.line_account_id', text: ['definition_snapshot'],
     href: ({ refId }) => `/auto-replies/edit?id=${enc(refId)}`,
   },
@@ -240,6 +255,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     text: ['settings_json'], href: () => '/visit-stamps',
   },
   {
+    // 絞り: しまった共通情報は戻す口が無い。
     kind: 'common_var', table: 'common_vars', where: 't.archived_at IS NULL', name: 't.name',
     account: 't.line_account_id', text: ['value', 'fallback_value'],
     href: ({ refId }) => `/contents/vars/edit?id=${enc(refId)}`,
@@ -247,6 +263,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     kind: 'common_var', table: 'common_var_schedules',
     from: 'common_var_schedules t JOIN common_vars cv ON cv.id = t.var_id',
+    // 絞り: 当て終えた予定の値は本体へ移っている。しまった共通情報は戻す口が無い。
     where: 't.applied_at IS NULL AND cv.archived_at IS NULL', id: 't.var_id', name: 'cv.name',
     account: 'cv.line_account_id', text: ['value'],
     href: ({ refId }) => `/contents/vars/edit?id=${enc(refId)}`,
@@ -265,15 +282,24 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     // 公開中の版の素材。一斉配信は公開版の中身を送る。
     kind: 'template', table: 'broadcast_asset_versions',
+    // 絞り: 配信が読むのは公開中の版だけ（版を固定して指す表が無い）。
     from: 'broadcast_asset_versions t JOIN broadcast_message_assets a ON a.id = t.asset_id AND a.published_version = t.version_number',
     id: 't.asset_id', name: 'a.name', account: 'a.line_account_id', text: ['payload_json'],
   },
   {
+    // 表にアカウントの列が無い。使っている流入経路・計測リンクのアカウントで見せ、どこにも無ければ伏せる。
     kind: 'template', table: 'message_templates', name: 't.name', text: ['message_content'],
+    account: `COALESCE((SELECT er.line_account_id FROM entry_routes er WHERE er.intro_template_id = t.id ORDER BY er.id LIMIT 1),
+      (SELECT tl.line_account_id FROM tracked_links tl WHERE t.id IN (tl.intro_template_id, tl.reward_template_id) ORDER BY tl.id LIMIT 1))`,
   },
   {
     kind: 'scenario_step', table: 'scenario_versions', from: 'scenario_versions t JOIN scenarios sc ON sc.id = t.scenario_id',
-    where: "t.status = 'published'", id: 't.scenario_id', name: 'sc.name', account: 'sc.line_account_id',
+    // 絞り: 公開中の版と、途中の友だち・送る前の仕事・飲食店の来店フォローが固定して使う版だけ。
+    where: `t.status = 'published'
+      OR EXISTS (SELECT 1 FROM friend_scenarios fs WHERE fs.published_version_id = t.id AND fs.status IN ('active', 'paused', 'delivering'))
+      OR EXISTS (SELECT 1 FROM scenario_source_jobs j WHERE j.scenario_version_id = t.id AND j.status IN ('pending', 'running', 'failed'))
+      OR EXISTS (SELECT 1 FROM rt_store_followup_templates ft WHERE ft.approved_version_id = t.id)`,
+    id: 't.scenario_id', name: 'sc.name', account: 'sc.line_account_id',
     text: ['steps_snapshot', 'actions_snapshot'],
   },
   {
@@ -286,16 +312,19 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   },
   {
     kind: 'rich_menu', table: 'rich_menu_versions', from: 'rich_menu_versions t JOIN rich_menu_groups g ON g.id = t.group_id',
+    // 絞り: しまった版は公開し直せない（新しい版を作る）。
     where: "t.status IN ('draft', 'published')", id: 't.group_id', name: 'g.name', account: 'g.account_id', text: ['definition_snapshot'],
   },
   {
     kind: 'reminder', table: 'friend_reminders', from: 'friend_reminders t JOIN reminders r ON r.id = t.reminder_id',
+    // 絞り: 終わった・取り消した登録はもう届かない。
     where: "t.status = 'active'", id: 't.reminder_id', groupBy: 't.reminder_id', name: 'MAX(r.name)', account: 'MAX(r.line_account_id)',
     text: ['template_version_snapshot'],
   },
   {
     kind: 'mileage_reward', table: 'mileage_earning_rule_published_versions',
     from: 'mileage_earning_rule_published_versions t JOIN mileage_rules mr ON mr.id = t.rule_id',
+    // 絞り: 退いた版は履歴で、条件の判定に使わない。
     where: "t.status = 'published'", id: 't.rule_id', name: "'マイルのたまる条件'", account: 'mr.line_account_id', text: ['content_json'], href: () => '/mileage',
   },
   {
@@ -303,7 +332,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     account: 't.line_account_id', text: ['draft_json'], href: () => '/mileage',
   },
   {
-    kind: 'ai_answer', table: 'qa_entries', where: "t.status <> 'stopped'", name: "'AI応答の答え'", account: 't.account_id',
+    kind: 'ai_answer', table: 'qa_entries', name: "'AI応答の答え'", account: 't.account_id',
     text: ['answer_messages_json'],
   },
   {
@@ -320,6 +349,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   },
   {
     kind: 'customer_notification', table: 'customer_notification_versions',
+    // 絞り: 送る時に読むのは今の版だけ（版を固定して指す表が無い）。
     from: 'customer_notification_versions t JOIN customer_notification_definitions d ON d.current_version_id = t.id',
     id: 't.definition_id', name: 'd.name', account: 'd.line_account_id', text: ['config_json', 'line_template_json'],
   },
@@ -353,35 +383,43 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   },
   {
     // 送る前のお知らせ。送り終わった物は履歴なので数えない。
-    kind: 'scheduled_notice', table: 'booking_reminders', where: "t.status = 'pending'", name: "'予約のリマインド'",
+    // 絞り: 失敗は再送するので数える。送った・恒久の失敗・取り消しはもう送らない。
+    kind: 'scheduled_notice', table: 'booking_reminders', where: "t.status IN ('pending', 'failed')", name: "'予約のリマインド'",
     account: '(SELECT b.line_account_id FROM bookings b WHERE b.id = t.booking_id)', text: ['messages_json'],
   },
   {
+    // 絞り: 予定以外（試し・見送り）は送らない。
     kind: 'scheduled_notice', table: 'booking_entitlement_notices', where: "t.status = 'scheduled'", name: "'回数券・会員のお知らせ'",
     account: 't.line_account_id', text: ['messages_json'],
   },
   {
+    // 絞り: 予定以外（試し・取り消し・見送り）は送らない。
     kind: 'scheduled_notice', table: 'member_rank_notices', where: "t.status = 'scheduled'", name: "'会員ランクのお知らせ'",
     account: 't.account_id', text: ['messages_json', 'base_messages_json'],
   },
   {
-    kind: 'scheduled_notice', table: 'nen_delivery_jobs', where: "t.status IN ('pending', 'processing')", name: "'NENキャンペーンの配信'",
+    // 絞り: 失敗は再送するので数える。送った・見送り・取り消しはもう送らない。
+    kind: 'scheduled_notice', table: 'nen_delivery_jobs', where: "t.status IN ('pending', 'processing', 'failed')", name: "'NENキャンペーンの配信'",
     account: 't.line_account_id', text: ['payload', 'campaign_snapshot'],
   },
   {
     kind: 'scheduled_notice', table: 'rt_customer_notice_outbox', from: 'rt_customer_notice_outbox t LEFT JOIN rt_stores s ON s.id = t.store_id',
+    // 絞り: 送り終えたお知らせは履歴。
     where: 't.sent_at IS NULL', name: "'飲食店のお客さまへのお知らせ'", account: 's.line_account_id', text: ['message'],
   },
   {
+    // 絞り: 送った物と、期限切れで失敗にした物はもう送らない。
     kind: 'ec_auto_line_rule', table: 'ec_auto_line_live_intents', where: "t.state IN ('scheduled', 'sending', 'unknown')",
     id: "t.account_id || ':' || t.kind", groupBy: "t.account_id, t.kind", name: 'MAX(t.kind)', account: 'MAX(t.account_id)',
     text: ['payload_json'],
   },
   {
     kind: 'friend_add_rule', table: 'friend_add_rule_versions', from: 'friend_add_rule_versions t JOIN friend_add_rules r ON r.id = t.rule_id',
+    // 絞り: 退いた版は履歴で、振り分けに使わない。
     where: "t.status <> 'retired'", id: 't.rule_id', name: 'r.name', account: 'r.line_account_id', text: ['definition_snapshot'],
   },
   {
+    // 絞り: 退いた版は履歴で、振り分けに使わない。
     kind: 'friend_add_rule', table: 'friend_add_routing_versions', where: "t.status <> 'retired'", id: 't.line_account_id',
     name: "'友だち追加の振り分け'", account: 't.line_account_id', text: ['definition_snapshot'],
   },
