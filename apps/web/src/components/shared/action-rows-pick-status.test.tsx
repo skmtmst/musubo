@@ -44,3 +44,26 @@ it('候補を読み込めなかった後も［行うことを足す］は押せ�
   fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
   expect(retryTargets).toHaveBeenCalledTimes(1)
 })
+
+const notify: InlineAction = { key: 'k2', actionType: 'notify_staff', config: { notificationRuleId: 'r-1', message: '' }, onFailure: 'continue' }
+const notifyField = () => [...document.querySelectorAll<HTMLElement>('[data-entity-picker-field]')].find((el) => el.textContent?.includes('担当者通知') || el.querySelector('[aria-label*="通知先"]'))
+
+it('通知先：候補を読み込み中は、赤くせず読み込み中と出す', () => {
+  render(<InlineActionRowsV8 actions={[notify]} onChange={() => {}} {...base} targetsLoading notificationRules={[]} />)
+  open()
+  expect(notifyField()?.textContent ?? document.body.textContent).toContain('読み込み中')
+})
+
+it('通知先：候補を読み込めなかった時はそう出し、赤くしない', () => {
+  render(<InlineActionRowsV8 actions={[notify]} onChange={() => {}} {...base} targetsLoading={false} targetsError="選ぶ候補の一部を読み込めませんでした。" notificationRules={[]} />)
+  open()
+  expect(notifyField()?.textContent).toContain('担当者通知を読み込めませんでした')
+  expect(notifyField()?.querySelector('[aria-invalid="true"]')).toBeNull()
+})
+
+it('通知先：読み込んだ候補に無い時は、選び直しを求める', () => {
+  render(<InlineActionRowsV8 actions={[notify]} onChange={() => {}} {...base} targetsLoading={false} notificationRules={[{ id: 'r-2', name: '店長へ', version: 1 }]} />)
+  open()
+  expect(notifyField()?.textContent).toContain('担当者通知は今は選べません')
+  expect(notifyField()?.querySelector('[aria-invalid="true"]')).not.toBeNull()
+})
