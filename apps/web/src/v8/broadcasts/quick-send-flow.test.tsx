@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const heldSend = vi.hoisted(() => ({ current: null as null | (() => void) }))
 vi.mock('@/components/shared/button', async importOriginal => {
   const actual = await importOriginal<typeof import('@/components/shared/button')>()
@@ -26,6 +26,7 @@ vi.mock('next/link', () => ({ default: ({ href, children, ...props }: React.Anch
 vi.mock('@/components/shared/select', () => ({ default: ({ value, onChange, options, ...props }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; 'aria-label': string }) => <select aria-label={props['aria-label']} value={value} onChange={e => onChange(e.target.value)}>{options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select> }))
 vi.mock('@/components/shared/date-time-field', () => ({ default: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => <input aria-label="送る日時" value={value} onChange={e => onChange(e.target.value)} /> }))
 import QuickSend from './quick-send'
+import { readBroadcastSchedule } from '@/components/broadcasts/broadcast-schedule'
 import { ApiError } from '@/lib/api'
 import type { StaffMember } from '@line-crm/shared'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
@@ -53,6 +54,25 @@ async function fill() {
   await estimate()
 }
 async function estimate() { await act(async () => { vi.advanceTimersByTime(501); await Promise.resolve() }) }
+/** 送る・予約・承認のボタン。かんたんに送るは［確認へ進む］で確認の窓を開き、その窓の主ボタンで送る。開けない時は［確認へ進む］を返す。 */
+function sendButton(name: string) {
+  const confirmOpen = () => screen.queryByRole('dialog', { name: /前の確かめ/ })
+  if (!confirmOpen()) fireEvent.click(screen.getByRole('button', { name: '確認へ進む' }))
+  return confirmOpen() ? within(confirmOpen()!).getByRole<HTMLButtonElement>('button', { name, exact: true }) : screen.getByRole<HTMLButtonElement>('button', { name: '確認へ進む' })
+}
+/** ［確認へ進む］を押し、足りない物の知らせを返す。確認の窓は開かない。 */
+function proceedWithMissing() {
+  const proceed = screen.getByRole<HTMLButtonElement>('button', { name: '確認へ進む' })
+  expect(proceed.disabled).toBe(false)
+  fireEvent.click(proceed)
+  expect(screen.queryByRole('dialog', { name: /前の確かめ/ })).toBeNull()
+  return screen.getByText(/確認へ進めません。足りないもの：/).textContent?.replace(/^失敗：/, '')
+}
+/** 確認の窓を開いてから、その窓の主ボタンを押す（開くのと押すのを同じ待ちに入れない）。 */
+async function press(name: string, how: 'event' | 'native' = 'event') {
+  const button = sendButton(name)
+  await act(async () => { if (how === 'native') button.click(); else fireEvent.click(button) })
+}
 beforeEach(() => {
   heldSend.current = null
   forgetStaffIdentity(); forgetSessionSnapshot(); rememberStaffIdentity(identity())
@@ -81,8 +101,8 @@ it('新規は相手も時間も未選択で、本文だけでは人数確認も�
   fireEvent.change(screen.getByLabelText('本文'), { target: { value: 'お知らせ' } })
   await estimate()
   expect(screen.getAllByRole('radio').filter(radio => radio.getAttribute('aria-checked') === 'true')).toHaveLength(0)
-  expect(screen.getByText('送る相手を選んでください。')).toBeTruthy()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: '送る', exact: true }).disabled).toBe(true)
+  expect(proceedWithMissing()).toBe('確認へ進めません。足りないもの：送る相手・いつ送るか')
+  for (const group of screen.getAllByRole('radiogroup')) expect(group.hasAttribute('data-invalid')).toBe(true)
   expect(heldSend.current).toBeTypeOf('function')
   await act(async () => heldSend.current!())
   posts()
@@ -91,7 +111,7 @@ it('日本時間10月5日10時を同じ時刻のISOで予約する', async () =>
   await fill()
   fireEvent.click(screen.getByRole('radio', { name: '日時を決める' }))
   fireEvent.change(screen.getByLabelText('送る日時'), { target: { value: '2026-10-05T10:00' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '予約する' })) })
+  await press('予約する')
   expect(mocks.notify).toHaveBeenCalledWith('配信を予約しました')
   expect(mocks.create.mock.calls[0][0].scheduledAt).toBe('2026-10-05T01:00:00.000Z')
   expect(new Date(mocks.create.mock.calls[0][0].scheduledAt).getTime()).toBe(new Date('2026-10-05T10:00:00+09:00').getTime())
@@ -99,8 +119,8 @@ it('日本時間10月5日10時を同じ時刻のISOで予約する', async () =>
 it('送信失敗後は同じ配信から再試行し、下書きを増やさない', async () => {
   mocks.send.mockResolvedValueOnce({ success: false, error: '通信失敗' })
   await fill()
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await press('送る')
+  await press('送る')
   expect(mocks.create).toHaveBeenCalledTimes(1)
   expect(mocks.send.mock.calls).toEqual([['created-1', undefined], ['created-1', undefined]])
   expect(onSent).toHaveBeenCalledTimes(1)
@@ -110,8 +130,8 @@ it('承認依頼の失敗後も同じ配信へ依頼する', async () => {
   mocks.request.mockResolvedValueOnce({ success: false, error: '通信失敗' })
   await fill(); await estimate()
   fireEvent.change(screen.getByLabelText('承認する人'), { target: { value: 'owner' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '承認を頼む' })) })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '承認を頼む' })) })
+  await press('承認を頼む')
+  await press('承認を頼む')
   expect(mocks.create).toHaveBeenCalledTimes(1)
   expect(mocks.notify).toHaveBeenCalledTimes(1)
   expect(mocks.notify).toHaveBeenCalledWith('配信の承認を頼みました')
@@ -120,9 +140,9 @@ it('承認依頼の失敗後も同じ配信へ依頼する', async () => {
 it('送信応答を失っても送信済みを確認して二重に送らない', async () => {
   mocks.send.mockRejectedValueOnce(new Error('応答なし'))
   await fill()
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await press('送る')
   mocks.get.mockResolvedValue({ success: true, data: { status: 'sent' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await press('送る')
   expect(mocks.create).toHaveBeenCalledTimes(1)
   expect(mocks.send).toHaveBeenCalledTimes(1)
   expect(mocks.notify).toHaveBeenCalledWith('配信を送りました')
@@ -130,7 +150,7 @@ it('送信応答を失っても送信済みを確認して二重に送らない'
 })
 it('同じ描画中の連打で二つ作らない', async () => {
   await fill()
-  const button = screen.getByRole('button', { name: '送る', exact: true })
+  const button = sendButton('送る')
   await act(async () => { button.click(); button.click() })
   expect(mocks.create).toHaveBeenCalledTimes(1)
   expect(mocks.send).toHaveBeenCalledTimes(1)
@@ -167,9 +187,9 @@ it('WEB112: 設定の閾値と1人運用に従い人数を再入力して送信�
   mocks.preflight.mockResolvedValue({ success: true, data: { audienceCount: 60, hiddenExcluded: 0 } })
   await fill(); await estimate()
   expect(screen.queryByLabelText('承認する人')).toBeNull()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: '送る', exact: true }).disabled).toBe(true)
+  expect(proceedWithMissing()).toBe('確認へ進めません。足りないもの：確認した人数')
   fireEvent.change(screen.getByLabelText('人数を入れる'), { target: { value: '60' } })
-  await act(async () => screen.getByRole('button', { name: '送る', exact: true }).click())
+  await press('送る', 'native')
   expect(mocks.send).toHaveBeenCalledWith('created-1', { confirmedRecipientCount: 60 })
   expect(mocks.request).not.toHaveBeenCalled()
 })
@@ -180,12 +200,12 @@ it('WEB112: 確定前に人数が変わったら作成せず新しい人数を�
   await fill()
   fireEvent.change(screen.getByLabelText('人数を入れる'), { target: { value: '60' } })
   mocks.preflight.mockResolvedValue({ success: true, data: { audienceCount: 61, hiddenExcluded: 0 } })
-  await act(async () => screen.getByRole('button', { name: '送る', exact: true }).click())
+  await press('送る', 'native')
   expect(mocks.create).not.toHaveBeenCalled()
   expect(mocks.send).not.toHaveBeenCalled()
   expect(screen.getByLabelText<HTMLInputElement>('人数を入れる').value).toBe('')
   fireEvent.change(screen.getByLabelText('人数を入れる'), { target: { value: '61' } })
-  await act(async () => screen.getByRole('button', { name: '送る', exact: true }).click())
+  await press('送る', 'native')
   expect(mocks.send).toHaveBeenCalledWith('created-1', { confirmedRecipientCount: 61 })
 })
 
@@ -195,7 +215,7 @@ vi.mock('@/components/shared/entity-select', () => import('@/test-utils/entity-s
 it('送信の受付は完了や見込み人数で知らせない', async () => {
   mocks.send.mockResolvedValue({ success: true, data: { status: 'sending', sentCount: 0 } })
   await fill()
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await press('送る')
   expect(mocks.notify).toHaveBeenCalledWith('配信の送信を受け付けました')
   expect(mocks.notify).toHaveBeenCalledTimes(1)
 })
@@ -206,7 +226,7 @@ it.each(['unknown', 'viewer', 'staff', 'read', 'readOnly', 'view_only'])('%sで�
   act(() => revoke(denied)); await estimate()
   expect(mocks.preflight).toHaveBeenCalledTimes(previousPreflights)
   mocks.preflight.mockClear()
-  const send = screen.getByRole<HTMLButtonElement>('button', { name: '送る', exact: true })
+  const send = sendButton('送る')
   expect(screen.getByRole('dialog')).toBeTruthy()
   expect(screen.getByLabelText('本文').getAttribute('contenteditable')).toBe('false')
   expect(send.disabled).toBe(denied === 'unknown')
@@ -224,38 +244,38 @@ it.each(['unknown', 'viewer', 'staff', 'read', 'readOnly', 'view_only'])('%sで�
 it.each(['admin', 'staff'])('%sのedit＋publishは直接送信を1回通す', async role => {
   rememberStaffIdentity(identity(role, ['/broadcasts', 'broadcast.definition.edit', 'broadcast.definition.publish']))
   await fill()
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await press('送る')
   expect(mocks.create).toHaveBeenCalledTimes(1); expect(mocks.send).toHaveBeenCalledTimes(1)
 })
 it.each([['broadcast.definition.edit'], ['broadcast.definition.publish']])('片方だけの専用鍵%sでは新規の直接送信を通さない', async key => {
   rememberStaffIdentity(identity('staff', ['/broadcasts', key]))
   await fill()
-  fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })); await estimate()
+  fireEvent.click(sendButton('送る')); await estimate()
   expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
 })
 it('write代理では直接送信の理由だけが出て、予約は1回通る', async () => {
   proxy('write'); await fill()
-  const send = screen.getByRole<HTMLButtonElement>('button', { name: '送る', exact: true })
+  const send = sendButton('送る')
   expect(send.getAttribute('aria-disabled')).toBe('true'); fireEvent.focus(send)
   expect(screen.getByRole('tooltip').textContent).toBe(PERMISSION_LOCK_REASON.impersonationSend)
   fireEvent.click(send); expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
   fireEvent.blur(send); fireEvent.click(screen.getByRole('radio', { name: '日時を決める' }))
   fireEvent.change(screen.getByLabelText('送る日時'), { target: { value: '2026-10-05T10:00' } })
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '予約する' })))
+  await press('予約する')
   expect(mocks.create).toHaveBeenCalledTimes(1); expect(mocks.send).not.toHaveBeenCalled()
   expect(mocks.notify).toHaveBeenCalledWith('配信を予約しました')
 })
 it('write代理でも承認依頼は1回通り、直接送信を呼ばない', async () => {
   proxy('write'); mocks.preflight.mockResolvedValue({ success: true, data: { audienceCount: 1100, hiddenExcluded: 0 } })
   await fill(); fireEvent.change(screen.getByLabelText('承認する人'), { target: { value: 'owner' } })
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '承認を頼む' })))
+  await press('承認を頼む')
   expect(mocks.create).toHaveBeenCalledTimes(1); expect(mocks.request).toHaveBeenCalledExactlyOnceWith('created-1', { approverStaffId: 'owner' }); expect(mocks.send).not.toHaveBeenCalled()
 })
 it.each(['read', 'write', 'viewer', 'unknown'])('作成の応答待ちで%sへ替わるとIDを保って後続送信0、元へ戻った明示操作だけ同じIDで再開する', async denied => {
   let resolve!: (value: unknown) => void
   mocks.create.mockImplementationOnce(() => new Promise(r => { resolve = r }))
   await fill()
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await press('送る')
   expect(resolve).toBeTypeOf('function')
   act(() => revoke(denied))
   await act(async () => resolve({ success: true, data: { id: 'kept-id' } }))
@@ -263,14 +283,14 @@ it.each(['read', 'write', 'viewer', 'unknown'])('作成の応答待ちで%sへ�
   expect(screen.getByText('権限が変わったため、続きの処理を中止しました。配信の状態は一覧で確認してください。')).toBeTruthy()
   act(() => { forgetSessionSnapshot(); rememberStaffIdentity(identity()) }); await estimate()
   expect(mocks.send).not.toHaveBeenCalled()
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await press('送る')
   expect(mocks.create).toHaveBeenCalledTimes(1); expect(mocks.get).toHaveBeenCalledWith('kept-id')
   expect(mocks.send).toHaveBeenCalledExactlyOnceWith('kept-id', undefined)
 })
 it('同じownerの参照を戻しても世代を越えた古い送信は再開しない', async () => {
   const person = identity(); rememberStaffIdentity(person)
   mocks.create.mockImplementationOnce(async () => { forgetStaffIdentity(); rememberStaffIdentity(person); return { success: true, data: { id: 'kept-id' } } })
-  await fill(); await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await fill(); await press('送る')
   expect(mocks.create).toHaveBeenCalledTimes(1); expect(mocks.send).not.toHaveBeenCalled()
 })
 it('人数の再確認待ちでread代理へ替わると、作成前に止まる', async () => {
@@ -279,7 +299,7 @@ it('人数の再確認待ちでread代理へ替わると、作成前に止まる
   await fill(); fireEvent.change(screen.getByLabelText('人数を入れる'), { target: { value: '60' } })
   let resolve!: (value: unknown) => void
   mocks.preflight.mockImplementationOnce(() => new Promise(r => { resolve = r }))
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await press('送る')
   act(() => proxy('read'))
   await act(async () => resolve({ success: true, data: { audienceCount: 60, hiddenExcluded: 0 } }))
   expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
@@ -288,7 +308,7 @@ it('承認用の作成待ちでread代理へ替わると承認依頼を呼ばな
   mocks.preflight.mockResolvedValue({ success: true, data: { audienceCount: 1100, hiddenExcluded: 0 } })
   mocks.create.mockImplementationOnce(async () => { proxy('read'); return { success: true, data: { id: 'approval-id' } } })
   await fill(); fireEvent.change(screen.getByLabelText('承認する人'), { target: { value: 'owner' } })
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '承認を頼む' })))
+  await press('承認を頼む')
   expect(mocks.create).toHaveBeenCalledTimes(1); expect(mocks.request).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
 })
 it('役割が替わった後に届いた古い見込みを表示しない', async () => {
@@ -307,7 +327,7 @@ it.each(['account', 'account-roundtrip', 'reopen'])('%sで別の窓になった�
   fireEvent.click(screen.getByRole('radio', { name: '友だち全員' }))
   fireEvent.click(screen.getByRole('radio', { name: '今すぐ', exact: true }))
   fireEvent.change(screen.getByLabelText('本文'), { target: { value: '前の窓' } }); await estimate()
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await press('送る')
   if (change === 'account' || change === 'account-roundtrip') { view.rerender(<QuickSend {...props} accountId="account-b" />); if (change === 'account-roundtrip') view.rerender(<QuickSend {...props} />) }
   else { view.rerender(<QuickSend {...props} open={false} />); view.rerender(<QuickSend {...props} />) }
   await act(async () => resolve({ success: true, data: { id: 'old-id' } }))
@@ -323,6 +343,7 @@ it('門の鍵はcreateとpreflightで分かれ、ページ鍵なしとreadOnly�
 
 it.each(['unknown', 'viewer', 'read', 'write'])('保持した送信callbackも%sへの切替を実行直前に読み、作成から0回', async denied => {
   await fill()
+  fireEvent.click(screen.getByRole('button', { name: '確認へ進む' }))
   const submit = heldSend.current
   expect(submit).toBeTypeOf('function')
   act(() => revoke(denied)); mocks.preflight.mockClear()
@@ -333,10 +354,10 @@ it.each(['unknown', 'viewer', 'read', 'write'])('保持した送信callbackも%s
 
 it('保持した配信のGET待ちでread代理へ替わっても、状態読取の後に再送しない', async () => {
   mocks.send.mockRejectedValueOnce(new Error('応答なし'))
-  await fill(); await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await fill(); await press('送る')
   let resolve!: (value: unknown) => void
   mocks.get.mockImplementationOnce(() => new Promise(r => { resolve = r }))
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await press('送る')
   act(() => proxy('read'))
   await act(async () => resolve({ success: true, data: { status: 'draft' } }))
   expect(mocks.get).toHaveBeenCalledWith('created-1'); expect(mocks.send).toHaveBeenCalledTimes(1)
@@ -351,30 +372,32 @@ it('前の窓のfinallyが新しい送信中の連打防止を解除しない', 
   fireEvent.click(screen.getByRole('radio', { name: '友だち全員' }))
   fireEvent.click(screen.getByRole('radio', { name: '今すぐ', exact: true }))
   fireEvent.change(screen.getByLabelText('本文'), { target: { value: '前の窓' } }); await estimate()
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await press('送る')
   view.rerender(<QuickSend {...props} open={false} />); view.rerender(<QuickSend {...props} />); await act(async () => {})
   fireEvent.click(screen.getByRole('radio', { name: '友だち全員' }))
   fireEvent.click(screen.getByRole('radio', { name: '今すぐ', exact: true }))
   fireEvent.change(screen.getByLabelText('本文'), { target: { value: '次の窓' } }); await estimate()
+  fireEvent.click(screen.getByRole('button', { name: '確認へ進む' }))
   const retained = heldSend.current
   expect(retained).toBeTypeOf('function')
-  await act(async () => retained!())
+  // 確認の窓の押し口は送り終わるまで待つ形なので、ここでは待たずに押すだけにする。
+  await act(async () => { void retained!() })
   expect(mocks.create).toHaveBeenCalledTimes(2)
   await act(async () => oldResolve({ success: true, data: { id: 'old-id' } }))
-  await act(async () => retained!())
+  await act(async () => { void retained!() })
   expect(mocks.create).toHaveBeenCalledTimes(2); expect(mocks.send).not.toHaveBeenCalled()
   await act(async () => newResolve({ success: true, data: { id: 'new-id' } }))
   expect(mocks.send).toHaveBeenCalledExactlyOnceWith('new-id', undefined)
 })
 it('別の正規編集者へ替わっても、元の本人の待機中操作を継続しない', async () => {
   mocks.create.mockImplementationOnce(async () => { rememberStaffIdentity({ ...identity('admin'), id: 'another-person' }); return { success: true, data: { id: 'kept-id' } } })
-  await fill(); await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await fill(); await press('送る')
   expect(mocks.create).toHaveBeenCalledTimes(1); expect(mocks.send).not.toHaveBeenCalled()
 })
 it('readを経て通常モードへ戻っていても、以前のsessionで始めた操作を継続しない', async () => {
   rememberSessionSnapshot({ stepUpMethod: 'totp', unfamiliarAt: null, impersonation: null })
   mocks.create.mockImplementationOnce(async () => { proxy('read'); rememberSessionSnapshot({ stepUpMethod: 'totp', unfamiliarAt: null, impersonation: null }); return { success: true, data: { id: 'kept-id' } } })
-  await fill(); await act(async () => fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })))
+  await fill(); await press('送る')
   expect(mocks.create).toHaveBeenCalledTimes(1); expect(mocks.send).not.toHaveBeenCalled()
 })
 
@@ -396,10 +419,10 @@ it.each(['account', 'reopen'])('%sの後に保持した前の窓の送信を呼�
 it('write代理で日時を選んだ時点から直接送信の理由を外し、入力不足の1行だけを出す', async () => {
   proxy('write'); await fill()
   fireEvent.click(screen.getByRole('radio', { name: '日時を決める' }))
-  const schedule = screen.getByRole<HTMLButtonElement>('button', { name: '予約する' })
-  expect(schedule.disabled).toBe(true); expect(schedule.getAttribute('aria-disabled')).toBeNull()
-  expect(schedule.hasAttribute('data-permission-locked')).toBe(false)
-  expect(screen.getByText('送る日時を選んでください。').getAttribute('role')).toBe('status')
+  const proceed = screen.getByRole<HTMLButtonElement>('button', { name: '確認へ進む' })
+  expect(proceed.getAttribute('aria-disabled')).toBeNull()
+  expect(proceed.hasAttribute('data-permission-locked')).toBe(false)
+  expect(proceedWithMissing()).toBe('確認へ進めません。足りないもの：送る日時')
   expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
 })
 
@@ -443,8 +466,7 @@ it.each(['友だち全員', '今すぐ'])('%sだけ選んでも送信しない',
   fireEvent.change(screen.getByLabelText('本文'), { target: { value: 'お知らせ' } })
   fireEvent.click(screen.getByRole('radio', { name: choice, exact: true }))
   await estimate()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: '送る', exact: true }).disabled).toBe(true)
-  expect(screen.getByText(choice === '今すぐ' ? '送る相手を選んでください。' : '送る時間を選んでください。')).toBeTruthy()
+  expect(proceedWithMissing()).toBe(`確認へ進めません。足りないもの：${choice === '今すぐ' ? '送る相手' : 'いつ送るか'}`)
   expect(heldSend.current).toBeTypeOf('function')
   await act(async () => heldSend.current!())
   expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.request).not.toHaveBeenCalled()
@@ -471,7 +493,7 @@ it.each(['response', 'network'])('人数取得の%s失敗は入力を保って�
   else mocks.preflight.mockRejectedValueOnce(new Error('network'))
   await fill()
   expect(screen.getByText(/送る相手の人数を読み込めませんでした/)).toBeTruthy()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: '送る', exact: true }).disabled).toBe(true)
+  expect(sendButton('送る').disabled).toBe(true)
   expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('お知らせ')
   fireEvent.click(screen.getByRole('button', { name: '人数を読み直す' }))
   await estimate()
@@ -487,7 +509,7 @@ async function verifyIdentity() {
 it('本人確認の窓を出し、同じ下書きの送信だけをgrantで1回再開する', async () => {
   mocks.send.mockRejectedValueOnce(challenge())
   await fill()
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await press('送る')
   expect(screen.getByRole('dialog', { name: '認証アプリで本人確認' })).toBeTruthy()
   expect(screen.queryByText(/ログインの状態が切れ/)).toBeNull()
   await verifyIdentity()
@@ -499,18 +521,18 @@ it('本人確認の窓を出し、同じ下書きの送信だけをgrantで1回�
 it('本人確認をキャンセルしたあとも同じ下書きを使い、確認前には送らない', async () => {
   mocks.send.mockRejectedValueOnce(challenge())
   await fill()
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await press('送る')
   await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: '認証アプリで本人確認' })).getByRole('button', { name: '閉じる' })) })
   expect(mocks.send).toHaveBeenCalledTimes(1)
   expect(onSent).not.toHaveBeenCalled()
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await press('送る')
   expect(mocks.create).toHaveBeenCalledTimes(1)
   expect(mocks.send).toHaveBeenCalledTimes(2)
 })
 it('本当の401は本人確認の窓を開かずログイン切れを案内する', async () => {
   mocks.send.mockRejectedValueOnce(new ApiError(401, 'API error: 401'))
   await fill()
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '送る', exact: true })) })
+  await press('送る')
   expect(screen.queryByRole('dialog', { name: '認証アプリで本人確認' })).toBeNull()
   expect(screen.getByText(/ログインの状態が切れ/)).toBeTruthy()
   expect(mocks.send).toHaveBeenCalledTimes(1)
@@ -520,11 +542,64 @@ it('予約作成を本人確認で再開し、確認前の拒否で下書きを�
   await fill()
   fireEvent.click(screen.getByRole('radio', { name: '日時を決める' }))
   fireEvent.change(screen.getByLabelText('送る日時'), { target: { value: '2099-10-05T10:00' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '予約する' })) })
+  await press('予約する')
   await verifyIdentity()
   expect(mocks.create).toHaveBeenCalledTimes(2)
   expect(mocks.create.mock.calls[1][0]).toEqual(mocks.create.mock.calls[0][0])
   expect(mocks.create.mock.calls[1][1]).toEqual({ stepUpToken: 'grant-send', idempotencyKey: mocks.create.mock.calls[0][1].idempotencyKey })
   expect(mocks.send).not.toHaveBeenCalled()
   expect(onSent).toHaveBeenCalledTimes(1)
+})
+
+describe('かんたんに送る：確認の画面と下書き', () => {
+  it('［確認へ進む］は確認の画面を開くだけで、確認の画面の［送る］まで送らない。［戻る］で閉じても送らない', async () => {
+    await fill()
+    expect(screen.getByText('次に確認の画面が開きます（まだ送りません）')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '確認へ進む' }))
+    const confirm = screen.getByRole('dialog', { name: /送る前の確かめ/ })
+    expect(within(confirm).getByText('10 人')).toBeTruthy()
+    expect(mocks.create).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(within(confirm).getByRole('button', { name: '戻る' })) })
+    expect(screen.queryByRole('dialog', { name: /送る前の確かめ/ })).toBeNull()
+    expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
+  })
+
+  it('本文だけで下書きを保存すると、相手もいつも未選択の印のまま保存し、送らない', async () => {
+    mocks.create.mockResolvedValue({ success: true, data: { id: 'draft-1' } })
+    render(<QuickSend open accountId="account-a" onClose={onClose} onSent={onSent} />)
+    await act(async () => {})
+    fireEvent.change(screen.getByLabelText('本文'), { target: { value: 'あとで送る本文' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+    const [payload, options] = mocks.create.mock.calls[0]
+    expect(payload).toMatchObject({ messageContent: 'あとで送る本文', saveAsDraft: true, draftStep: 'audience', targetType: 'all', draftTargetMode: 'unselected', draftSendChoice: 'unselected', scheduledAt: null, lineAccountId: 'account-a' })
+    expect(options.idempotencyKey).toMatch(/[0-9a-f-]{36}/)
+    expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.request).not.toHaveBeenCalled()
+    expect(mocks.notify).toHaveBeenCalledWith('下書きを保存しました。一覧の下書きから続けられます')
+    expect(onSent).toHaveBeenCalledTimes(1); expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存した下書きを開き直すと、同じ相手・同じ日時の選び方から続けられる', async () => {
+    mocks.create.mockResolvedValue({ success: true, data: { id: 'draft-2' } })
+    await fill()
+    fireEvent.click(screen.getByRole('radio', { name: '日時を決める' }))
+    fireEvent.change(screen.getByLabelText('送る日時'), { target: { value: '2099-10-05T10:00' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    const payload = mocks.create.mock.calls[0][0]
+    expect(payload).toMatchObject({ targetType: 'all', draftTargetMode: 'all', draftSendChoice: 'scheduled', draftStep: 'confirm', scheduledAt: '2099-10-05T01:00:00.000Z' })
+    // サーバーは下書きの本体をそのまま draftPayload に残す。詳しく作るの読み戻しで同じ選び方になる。
+    const reopened = readBroadcastSchedule({ ...payload, id: 'draft-2', status: 'draft', draftPayload: payload } as unknown as Parameters<typeof readBroadcastSchedule>[0])
+    expect(reopened.sendChoice).toBe('scheduled')
+    const unscheduled = readBroadcastSchedule({ scheduledAt: null, status: 'draft', draftPayload: { draftSendChoice: 'unselected' } } as unknown as Parameters<typeof readBroadcastSchedule>[0])
+    expect(unscheduled.sendChoice).toBe('unselected')
+  })
+
+  it('本文が空のまま下書きを保存しようとすると、保存せず理由と本文の赤枠を出す', async () => {
+    render(<QuickSend open accountId="account-a" onClose={onClose} onSent={onSent} />)
+    await act(async () => {})
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(screen.getByText(/下書きを保存できません。本文を入れてください。/)).toBeTruthy()
+    expect(screen.getByLabelText('本文').getAttribute('aria-invalid')).toBe('true')
+  })
 })

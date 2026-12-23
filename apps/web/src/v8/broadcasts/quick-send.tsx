@@ -7,12 +7,13 @@ import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { notifyToast } from '@/components/shared/toast'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useRef, useState } from 'react'
-import { ListOrdered, Send, Users } from 'lucide-react'
+import { ListOrdered, Save, Send, Users } from 'lucide-react'
 import type { Tag } from '@line-crm/shared'
 import { api, type BroadcastApprovalCandidate } from '@/lib/api'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
+import SendConfirmDialog, { shortWhen } from '@/components/shared/send-confirm-dialog'
 import { SingleOperatorFields } from '@/components/broadcasts/broadcast-approval'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import DateTimeField from '@/components/shared/date-time-field'
@@ -110,6 +111,15 @@ export default function QuickSendV8({
   const pendingRef = useRef<{ id: string; scheduledAt: string | null; needsApproval: boolean } | null>(null)
   const sendingRef = useRef<object | null>(null)
   const [pending, setPending] = useState(false)
+  /** 確認へ進もうとした（足りない所を赤くする）。 */
+  const [attempted, setAttempted] = useState(false)
+  /** 下書きを保存しようとした（本文が無ければ赤くする）。 */
+  const [draftAttempted, setDraftAttempted] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  /** 窓を開き直すたびに確認の窓も作り直す。前の窓の送信待ちが新しい窓の連打防止に残らない。 */
+  const [confirmGeneration, setConfirmGeneration] = useState(0)
+  const [draftSaving, setDraftSaving] = useState(false)
+  const draftKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const guard = useUnsavedGuard({ dirty: open && (text !== '' || scheduledValue !== ''), busy, onDiscard: onClose })
   const textRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement | null>(null)
 
@@ -126,6 +136,12 @@ export default function QuickSendV8({
     pendingRef.current = null
     sendingRef.current = null
     setPending(false)
+    setAttempted(false)
+    setDraftAttempted(false)
+    setConfirmOpen(false)
+    setConfirmGeneration((n) => n + 1)
+    setDraftSaving(false)
+    draftKeyRef.current = null
     setText('')
     setTarget('unselected')
     setTagId('')
@@ -235,6 +251,23 @@ export default function QuickSendV8({
     && estimate !== null
     && (!needsCountConfirmation || countMatched)
     && !busy
+  /*
+   * 入力が足りないときは［確認へ進む］を押せるままにし、押したら足りない物を知らせて欄を赤くする。
+   * 人数の確認中・承認の設定の読み込み中など、入力では直せない理由のときだけ押せなくする。
+   */
+  const missingInputs = [
+    !text.trim() ? '本文' : null,
+    target === 'unselected' ? '送る相手' : null,
+    target === 'tag' && !tagId ? '送る相手のタグ' : null,
+    when === 'unselected' ? 'いつ送るか' : null,
+    when === 'scheduled' && !scheduledAt ? '送る日時' : null,
+    needsApproval && !approverId ? '承認する人' : null,
+    needsCountConfirmation && !countMatched ? '確認した人数' : null,
+  ].filter((item): item is string => item !== null)
+  const showMissing = attempted && missingInputs.length > 0
+  const textInvalid = (attempted || draftAttempted) && !text.trim()
+  const missingNotice = showMissing ? `確認へ進めません。足りないもの：${missingInputs.join('・')}`
+    : draftAttempted && !text.trim() ? '下書きを保存できません。本文を入れてください。' : null
   const sendDisabledReason = !text.trim() ? '送る本文を入力してください。'
     : text.length > TEXT_LIMIT ? `本文は${TEXT_LIMIT}文字以内で入力してください。`
       : target === 'unselected' ? '送る相手を選んでください。'
@@ -350,6 +383,54 @@ export default function QuickSendV8({
     }
   }
 
+  async function handleSaveDraft() {
+    if (!accountId || busy || draftSaving || !canUseQuickSendNow('create')) return
+    if (!text.trim()) { setDraftAttempted(true); return }
+    const current = renderedContext
+    const isCurrent = () => current === context.current && current.active && current.open
+    const [scheduledDate = '', scheduledTime = ''] = scheduledValue.split('T')
+    // 詳しく作るの下書きと同じ印を付ける。開き直すと、未選択は未選択のまま同じ中身から続けられる。
+    const draft = {
+      title: text.trim().slice(0, 20) || 'かんたん送信',
+      messageType: 'text' as const,
+      messageContent: text,
+      targetType: target === 'tag' ? 'tag' as const : 'all' as const,
+      targetTagId: target === 'tag' ? tagId || null : null,
+      draftTargetMode: target,
+      scheduledAt,
+      draftSendChoice: when,
+      draftScheduledDate: when === 'scheduled' ? scheduledDate : '',
+      draftScheduledTime: when === 'scheduled' ? scheduledTime : '',
+      lineAccountId: accountId,
+      saveAsDraft: true,
+      draftStep: target === 'unselected' || (target === 'tag' && !tagId) ? 'audience' as const
+        : when === 'unselected' || (when === 'scheduled' && !scheduledAt) ? 'schedule' as const : 'confirm' as const,
+    }
+    const fingerprint = JSON.stringify(draft)
+    if (draftKeyRef.current?.fingerprint !== fingerprint) draftKeyRef.current = { fingerprint, key: crypto.randomUUID() }
+    setDraftSaving(true)
+    setError(null)
+    try {
+      const saved = await api.broadcasts.create(draft, { idempotencyKey: draftKeyRef.current.key })
+      if (!isCurrent()) return
+      if (!saved.success) throw new Error(saved.error ?? '下書きを保存できませんでした。時間をおいて、もう一度お試しください。')
+      notifyToast('下書きを保存しました。一覧の下書きから続けられます')
+      guard.disarm()
+      onSent()
+      onClose()
+    } catch (e) {
+      if (isCurrent() && !saveErrors.capture(e)) setError(describeApiFailure(e, '保存'))
+    } finally {
+      if (isCurrent()) setDraftSaving(false)
+    }
+  }
+
+  function handleProceed() {
+    if (missingInputs.length > 0) { setAttempted(true); return }
+    if (!canSend) return
+    setConfirmOpen(true)
+  }
+
   const sendLabel = operation === 'approval' ? '承認を頼む' : operation === 'schedule' ? '予約する' : '送る'
 
   return (
@@ -360,8 +441,8 @@ export default function QuickSendV8({
       designNode="P6vbxn"
       designWidth={720}
       title="かんたんに送る"
-      error={error ?? undefined}
-      busy={busy}
+      error={(confirmOpen ? null : error) ?? missingNotice ?? undefined}
+      busy={busy || draftSaving}
       onCancel={() => { if (!busy) onClose() }}
       footer={(<DialogActions align="center" leadingAction={access.create ? <Button variant="text" size="field" href="/broadcasts/new">
             <ListOrdered size={16} aria-hidden="true" />詳しく作るへ
@@ -370,9 +451,12 @@ export default function QuickSendV8({
           </Button>}>
 
 
-          <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>キャンセル</Button>
-          <Button type="button" variant="primary" onClick={() => void handleSend()} disabled={!canSend} lockedReason={operationReason} disabledReason={!operationReason && access.known ? sendDisabledReason : undefined} busy={busy} busyLabel="送っています…">
-            <Send size={16} aria-hidden="true" />{sendLabel}
+          <Button type="button" variant="secondary" onClick={onClose} disabled={busy || draftSaving}>キャンセル</Button>
+          <Button type="button" variant="secondary" onClick={() => void handleSaveDraft()} disabled={busy || draftSaving || pending} lockedReason={editReason} busy={draftSaving} busyLabel="保存しています…">
+            <Save size={16} aria-hidden="true" />下書きを保存
+          </Button>
+          <Button type="button" variant="primary" onClick={handleProceed} disabled={missingInputs.length === 0 && !canSend} lockedReason={operationReason} disabledReason={missingInputs.length === 0 && !operationReason && access.known ? sendDisabledReason : undefined} busy={busy} busyLabel="送っています…">
+            <Send size={16} aria-hidden="true" />確認へ進む
           </Button>
 
           {/* 左の「詳しく作るへ」と釣り合いを取り、キャンセル・送るを窓の真ん中に置く。 */}
@@ -387,11 +471,12 @@ export default function QuickSendV8({
           maxLength={TEXT_LIMIT}
           disabled={busy || pending || !access.create}
           onValueChange={changeInput(setText)}
+          aria-invalid={textInvalid || undefined}
         />
         </MessageBody></SaveErrorField></Field>
 
 <p className={styles.label} id="quick-send-v8-target">送る相手</p>
-<div className={styles.chips} role="radiogroup" aria-labelledby="quick-send-v8-target">
+<div className={styles.chips} role="radiogroup" aria-labelledby="quick-send-v8-target" data-invalid={showMissing && target === 'unselected' ? '' : undefined}>
           {([['all', '友だち全員'], ['tag', 'タグで絞る']] as const).map(([value, label]) => (
             <QuickSendChoice key={value} lockedReason={editReason} type="button" role="radio" disabled={busy || pending || !access.create} aria-checked={target === value} className={styles.chip} onClick={() => { if (canUseQuickSendNow('create')) setTarget(value) }}>
               {label}
@@ -404,7 +489,7 @@ export default function QuickSendV8({
           ) : null}
         </div>
 <p className={styles.label} id="quick-send-v8-when">いつ</p>
-<div className={styles.chips} role="radiogroup" aria-labelledby="quick-send-v8-when">
+<div className={styles.chips} role="radiogroup" aria-labelledby="quick-send-v8-when" data-invalid={showMissing && when === 'unselected' ? '' : undefined}>
           {([['now', '今すぐ'], ['scheduled', '日時を決める']] as const).map(([value, label]) => (
             <QuickSendChoice key={value} lockedReason={editReason} type="button" role="radio" disabled={busy || pending || !access.create} aria-checked={when === value} className={styles.chip} onClick={() => { if (canUseQuickSendNow('create')) setWhen(value) }}>
               {label}
@@ -440,8 +525,28 @@ export default function QuickSendV8({
               <p className={styles.approvalNote}>1人で運用しているときは、人数を確かめるチェックだけで送れます。</p>
             </div>
           ) : null}
-        </div></div>
+        </div>
+        <p className={styles.nextNote}>次に確認の画面が開きます（まだ送りません）</p></div>
     </Dialog>
+    <SendConfirmDialog
+      key={confirmGeneration}
+      open={open && confirmOpen}
+      subtitle={`かんたんに送る ・ ${target === 'tag' ? 'タグで絞る' : '友だち全員'}`}
+      scheduled={when === 'scheduled' || needsApproval}
+      state={estimate ? 'ready' : estimating ? 'loading' : 'error'}
+      onRetry={() => setEstimateRetry((n) => n + 1)}
+      recipients={estimate?.count ?? null}
+      recipientsNote={estimate ? `ブロック中 ${formatNumber(estimate.blocked)} 人を除く` : undefined}
+      purpose="marketing"
+      whenLabel={when === 'scheduled' && scheduledAt ? `${shortWhen(scheduledAt)} に送る（予約）` : '今すぐ送る'}
+      bodyHead={text.trim().slice(0, 60)}
+      allRecipients={target === 'all'}
+      approval={needsApproval ? { note: '承認する人が認めると送ります' } : null}
+      primaryLabel={sendLabel}
+      onConfirm={() => handleSend()}
+      onBack={() => { if (!busy) setConfirmOpen(false) }}
+      error={error ?? undefined}
+    />
     {stepUp.prompt}
     <UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
     </></SaveErrorScope>
