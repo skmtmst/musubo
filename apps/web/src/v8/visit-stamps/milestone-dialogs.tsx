@@ -51,7 +51,7 @@ export function MilestoneRevokeDialog({ open, friendName, currentIssuedCardId, c
   return (
     <Dialog open={open} contentLayout="form" tone="destructive" title="カードを失効させますか？" description={`${withHonorific(friendName)}のカードを1枚選んでください。${MILESTONE_REVOKE_CONFIRM}。元に戻せません。`}
       confirmLabel="失効させる" busy={busy} busyLabel="処理中…" error={error} onCancel={() => { if (!busy) onCancel() }}
-      confirmMissingInput={{ reason: requiredInputReason([{ label: '失効させるカード', value: picked, select: true }]), onPress: () => { fields.submit() } }}
+      confirmMissingInput={{ prefix: '失効できません。', reason: requiredInputReason([{ label: '失効させるカード', value: picked, select: true }]), onPress: () => { fields.submit() } }}
       onConfirm={() => { if (fields.submit().length === 0) onRevoke(picked) }}>
       <div className={styles.dialogBody}>
         <CheckedField id="vs-revoke-card" label="失効させるカード" fields={fields} name="card">
@@ -107,7 +107,7 @@ export function LegacyCorrectionDialog({ open, friendName, count, rewards, busy,
   return (
     <Dialog open={open} contentLayout="form" title="旧ルールの返却分" description={`${withHonorific(friendName)}の旧カードで、使用の取り消しで返った${count}個の扱いを選びます。どちらも1回だけです。`}
       confirmLabel="決める" busy={busy} busyLabel="処理中…" onCancel={() => { if (!busy) onCancel() }}
-      confirmMissingInput={{ reason: requiredInputReason([
+      confirmMissingInput={{ prefix: '決められません。', reason: requiredInputReason([
         { label: '返った分の使い方', value: choice, select: true },
         ...(choice === 'use' ? [{ label: '使う旧特典', value: rewardId, select: true }, { label: '店員の暗証番号', value: /^\d{4}$/.test(pin) ? pin : '' }] : []),
         { label: '理由', value: reason.trim() },

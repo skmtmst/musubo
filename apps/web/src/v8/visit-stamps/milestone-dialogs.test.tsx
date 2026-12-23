@@ -38,7 +38,7 @@ describe('失効させるカード', () => {
     await frame()
     expect(onRevoke).not.toHaveBeenCalled()
     expect(document.getElementById('vs-revoke-card-error')?.textContent).toBe('失効させるカードを選んでください。')
-    expect(screen.getByText('保存できません。失効させるカードを選んでください。')).toBeTruthy()
+    expect(screen.getByText('失効できません。失効させるカードを選んでください。')).toBeTruthy()
     expect(radios.every((r) => r.getAttribute('aria-invalid') === 'true')).toBe(true)
     fireEvent.click(radios[1]!)
     fireEvent.click(screen.getByRole('button', { name: '失効させる' }))
@@ -62,6 +62,15 @@ describe('旧ルールの返却分', () => {
     expect(radios.every((r) => !r.checked)).toBe(true)
     expect(screen.getByText(legacyChoiceNotes(5).transfer)).toBeTruthy()
     expect(screen.getByText(legacyChoiceNotes(5).use)).toBeTruthy()
+  })
+
+  it('使い方を選ばずに［決める］を押すと、「決められません。」の1行を出して何も渡さない', () => {
+    const onTransfer = vi.fn(), onUse = vi.fn()
+    render(<LegacyCorrectionDialog open friendName="山田" count={5} rewards={rewards} busy={false} onCancel={() => {}} onTransfer={onTransfer} onUse={onUse} />)
+    fireEvent.click(screen.getByRole('button', { name: '決める' }))
+    expect(screen.getByText('決められません。返った分の使い方を選んでください。')).toBeTruthy()
+    expect(onTransfer).not.toHaveBeenCalled()
+    expect(onUse).not.toHaveBeenCalled()
   })
 
   it('今のカードへ移すときは個数と理由だけを渡す', async () => {
