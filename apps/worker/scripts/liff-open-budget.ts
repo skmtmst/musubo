@@ -10,18 +10,18 @@ export function assertRestaurantOpenBudget(bundle: Rollup.OutputBundle) {
   const restaurant = chunks.find(chunk => chunk.facadeModuleId?.endsWith('/client/restaurant/main.tsx'));
   if (!entry || !restaurant) throw new Error('LIFF open budget: deployed entry or restaurant chunk is missing');
   const files = new Set<string>();
-  const visit = (name: string) => {
+  const visit = (name: string, from: string[] = []) => {
     if (files.has(name)) return;
     const item = bundle[name];
     if (!item) throw new Error(`LIFF open budget: missing ${name}`);
     files.add(name);
     if (item.type !== 'chunk') return;
     if (Object.keys(item.modules).some(id => /\/node_modules\/(?:@line\/liff|@liff\/[^/]+)\//.test(id))) {
-      throw new Error('LIFF open budget: restaurant contains a second LIFF SDK');
+      throw new Error(`LIFF open budget: restaurant contains a second LIFF SDK (${[...from, name].join(' -> ')})`);
     }
-    for (const imported of item.imports) visit(imported);
+    for (const imported of item.imports) visit(imported, [...from, name]);
     const css = (item as typeof item & { viteMetadata?: { importedCss: Set<string> } }).viteMetadata?.importedCss;
-    for (const stylesheet of css ?? []) visit(stylesheet);
+    for (const stylesheet of css ?? []) visit(stylesheet, [...from, name]);
   };
   visit(entry.fileName);
   visit(restaurant.fileName);
