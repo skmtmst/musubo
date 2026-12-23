@@ -6,8 +6,22 @@ import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-const fixture = vi.hoisted(() => ({ recipients: vi.fn(), retryFailed: vi.fn() }))
-vi.mock('@/lib/api', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/api')>()), api: { broadcasts: { recipients: fixture.recipients, retryFailed: fixture.retryFailed } } } ))
+const fixture = vi.hoisted(() => {
+  const scope = (includeStopped: boolean) => ({ before: '2026-01-01T00:00:00.000Z', includeStopped, expectedCount: 1, token: 't' })
+  const snapshot = {
+    version: 1, retryableCount: 1, inactiveAccountCount: 0, outOfScopeUnsentCount: 0,
+    retryBreakdown: { rateLimited: 1, stopped: 0, interpolation: 0, unsent: 0 },
+    retryScopes: { all: scope(true), withoutStopped: scope(false) },
+  }
+  return { recipients: vi.fn(), retryFailed: vi.fn(), retryScope: vi.fn(async () => ({ success: true, data: snapshot })) }
+})
+vi.mock('@/lib/api', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/api')>()), api: { broadcasts: { recipients: fixture.recipients, retryFailed: fixture.retryFailed, retryScope: fixture.retryScope } } } ))
+
+/** 再送の窓を開き、送り直す人数を読み終えるまで待つ。 */
+async function openRetry() {
+  await act(async () => { screen.getByRole('button', { name: /件を再送/ }).click() })
+  await screen.findByText(/送り直せる 1人へ/)
+}
 
 import BroadcastRecipients, { RECIPIENT_CSV_MAX_PAGES } from './broadcast-recipients'
 
@@ -63,7 +77,7 @@ describe('絞り込みの世代と再送の知らせ（ROOT30/31）', () => {
     fixture.retryFailed.mockResolvedValue({ success: true, retryTargets: 1 })
     render(<BroadcastRecipients broadcastId="b1" total={2} version={1} />)
     await waitFor(() => expect(screen.getByText('一人目')).toBeTruthy())
-    await act(async () => { screen.getByRole('button', { name: /件を再送/ }).click() })
+    await openRetry()
     await act(async () => { screen.getByRole('button', { name: '再送する', exact: true }).click() })
     await waitFor(() => expect(screen.getByText('1人に送り直しを始めました。')).toBeTruthy())
   })
@@ -146,7 +160,7 @@ describe('続きの通信中に絞り込みを変える（ROOT29〜31 の追加�
     await act(async () => { moreButton().click() })
     expect(moreButton().disabled).toBe(true)
 
-    await act(async () => { screen.getByRole('button', { name: /件を再送/ }).click() })
+    await openRetry()
     await act(async () => { screen.getByRole('button', { name: '再送する', exact: true }).click() })
     await waitFor(() => expect(screen.getByText('読み直し後の人')).toBeTruthy())
     expect(screen.getByText('1人に送り直しを始めました。')).toBeTruthy()
@@ -175,7 +189,7 @@ it('再送が失敗した理由は確認窓の中に出る',async()=>{
  fixture.retryFailed.mockResolvedValue({success:false,error:'版が変わりました'})
  render(<BroadcastRecipients broadcastId="b1" total={2} version={1}/>)
  await screen.findByText('一人目')
- await act(async()=>{screen.getByRole('button',{name:/件を再送/}).click()})
+ await openRetry()
  await act(async()=>{screen.getByRole('button',{name:'再送する',exact:true}).click()})
  expect(screen.getByRole('dialog').textContent).toContain('版が変わりました')
 })
