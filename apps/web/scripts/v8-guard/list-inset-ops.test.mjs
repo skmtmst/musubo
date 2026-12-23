@@ -9,7 +9,8 @@ import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboar
 import scanEdgeInset from './edge-inset-browser.mjs'
 import scanLayoutDefects from './layout-defects-browser.mjs'
 import { scanLayoutOverflow } from './layout-overflow.mjs'
-import scanKpiBandGaps, { scanFolderToolbarAlign } from './kpi-band-gap-browser.mjs'
+import scanKpiBandGaps, { scanFolderToolbarAlign, scanPartGaps, scanNameSubAlign } from './kpi-band-gap-browser.mjs'
+import { partGapProblems } from './part-gap-rules.mjs'
 
 const routes = ['/tags', '/scenarios', '/broadcasts', '/reminders', '/auto-replies', '/form-submissions', '/contents', '/contents/vars', '/templates', '/rich-menus', '/webhooks', '/restaurant-test/reservations/waitlist']
 const baseUrl = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310'
@@ -149,6 +150,62 @@ for (const width of [1152, 1440]) for (const route of bandRoutes) test(`数の�
       assert.ok((await page.evaluate(scanKpiBandGaps, 12)).some(b => b.covered), '帯の影を隠す以前の構造を検出する')
       await fault.evaluate(el => el.remove())
       assert.deepEqual((await page.evaluate(scanKpiBandGaps, 12)).filter(b => b.problems.length), [])
+    }
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})
+
+/*
+ * お知らせの前後は12（空きすぎも狭すぎも見る）。型・置き場ごとの代表（一覧の段・設定の中身・飲食店の枠・
+ * 統括のトップ・友だちの板・数の帯の直後の道具の段）。名前の下の2行目は名前の文字の左端とそろえる。
+ * 全画面の巡回は kpi-band-gap.mjs（同じ判定）。
+ */
+const noticeRoutes = ['/hq/store-comparison', '/line-notifications?tab=failures', '/restaurant-test/menu', '/hq', '/duplicates', '/contents/vars', '/tags?tab=marks', '/hq/members', '/inflow-links', '/booking/menus']
+for (const width of [1152, 1440]) for (const route of noticeRoutes) test(`お知らせの前後を12にそろえる ${width} ${route}`, async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: route.startsWith('/restaurant-test') ? 'restaurant' : 'standard' })
+    page = await openPage(browser, { baseUrl, route, width, stable: true, requireSuccess: true, apiFetch: mockFetch })
+    const pairs = await page.evaluate(scanPartGaps)
+    await save(page, `notice-gap-${route.replace(/[^a-z0-9]+/gi, '-')}-${width}`, { route, width, pairs })
+    assert.ok(pairs.some(p => p.upper === 'notice' || p.lower === 'notice'), `${route} にお知らせと隣の部品がある`)
+    assert.deepEqual(partGapProblems(pairs), [])
+    assert.deepEqual((await page.evaluate(scanNameSubAlign)).filter(n => Math.abs(n.diff) > 1), [])
+    if (['/hq/store-comparison', '/restaurant-test/menu', '/inflow-links', '/booking/menus'].includes(route)) {
+      // お知らせが自分で上下12を持つ以前の部品に戻すと、並びのすき間と二重になって空きすぎる。
+      const fault = await page.addStyleTag({ content: '[data-design-part="notice"]{margin-block:12px!important}' })
+      assert.ok(partGapProblems(await page.evaluate(scanPartGaps)).some(p => p.startsWith('空きすぎ')), '二重のすき間を検出する')
+      await fault.evaluate(el => el.remove())
+      assert.deepEqual(partGapProblems(await page.evaluate(scanPartGaps)), [])
+    }
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})
+
+/*
+ * 題のすぐ下のお知らせは24（下限12・上限24の決まりの中で、全画面を24にそろえた）。型・置き場ごとの代表
+ * （飲食店の枠・詳細の板・一覧の数の帯の段・型を使わない古い画面・見出しの閲覧帯）。
+ */
+const titleNoticeRoutes = ['/restaurant-test/inventory', '/friends/identity-candidates', '/auto-replies', '/updates', '/visual-qa/heading-band']
+for (const width of [1152, 1440]) for (const route of titleNoticeRoutes) test(`題とすぐ下のお知らせの間を24にそろえる ${width} ${route}`, async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: route.startsWith('/restaurant-test') ? 'restaurant' : 'standard' })
+    page = await openPage(browser, { baseUrl, route, width, stable: true, requireSuccess: true, apiFetch: mockFetch })
+    const titled = async () => (await page.evaluate(scanPartGaps)).filter(p => p.upper === 'title' && p.lower === 'notice')
+    const pairs = await titled()
+    await save(page, `title-notice-${route.replace(/[^a-z0-9]+/gi, '-')}-${width}`, { route, width, pairs })
+    assert.ok(pairs.length > 0, `${route} に題のすぐ下のお知らせがある`)
+    for (const p of pairs) assert.ok(Math.abs(p.gap - 24) <= 1, `題→お知らせが24ではない: ${p.gap}px（${p.lowerWhat}）`)
+    assert.deepEqual(partGapProblems(pairs), [])
+    if (route === '/restaurant-test/inventory' || route === '/visual-qa/heading-band') {
+      // 24 を崩すと、広げても（36）詰めても（8）決まりが拒否する。
+      for (const [shift, word] of [['12px', '空きすぎ'], ['-16px', '狭すぎ']]) {
+        const fault = await page.addStyleTag({ content: `[data-design-part="notice"]{margin-top:${shift}!important}` })
+        assert.ok(partGapProblems(await titled()).some(p => p.startsWith(word)), `題→お知らせの${word}を検出する`)
+        await fault.evaluate(el => el.remove())
+      }
+      assert.deepEqual(partGapProblems(await titled()), [])
     }
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })

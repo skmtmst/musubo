@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { openPage } from './browser-env.mjs'
 import { mockFetch } from './mock-local.mjs'
-import scanKpiBandGaps, { scanFolderToolbarAlign } from './kpi-band-gap-browser.mjs'
+import scanKpiBandGaps, { scanFolderToolbarAlign, scanPartGaps, scanNameSubAlign } from './kpi-band-gap-browser.mjs'
+import { partGapProblems } from './part-gap-rules.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../../..')
@@ -46,13 +47,17 @@ async function worker() {
     let page
     try {
       page = await openPage(browser, { baseUrl, route, width, settleMs: 2000, stable: true, apiFetch: mockFetch })
+      if (flag('--inject')) { await page.addStyleTag({ content: readFileSync(flag('--inject'), 'utf8') }); await page.waitForTimeout(200) }
       const bands = await page.evaluate(scanKpiBandGaps, 12)
       const align = await page.evaluate(scanFolderToolbarAlign)
       if (align && Math.abs(align.diff) > 1 && bands[0]) bands[0].problems.push(`左のフォルダの列と右の道具の段の上端が ${align.diff}px ずれ`)
       if (align && bands[0]) bands[0].align = align
-      if (bands.length) {
-        results.push({ route, width, bands })
-        if (shots && bands.some((b) => b.problems.length)) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${route.replace(/[^a-z0-9]+/gi, '_')}-${width}.png`) }) }
+      const gaps = await page.evaluate(scanPartGaps)
+      const gapProblems = partGapProblems(gaps)
+      for (const n of await page.evaluate(scanNameSubAlign)) if (Math.abs(n.diff) > 1) gapProblems.push(`2行目の左端が名前と ${n.diff}px ずれ（「${n.name}」の下「${n.sub}」・丸${n.dot ? 'あり' : 'なし'}）`)
+      if (bands.length || gaps.length) {
+        results.push({ route, width, bands, gaps, gapProblems })
+        if (shots && (bands.some((b) => b.problems.length) || gapProblems.length)) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${route.replace(/[^a-z0-9]+/gi, '_')}-${width}.png`) }) }
       }
     } catch (error) {
       results.push({ route, width, error: String(error).slice(0, 200) })
@@ -63,7 +68,8 @@ await Promise.all(Array.from({ length: Number(flag('--jobs') ?? 4) }, worker))
 await browser.close()
 results.sort((a, b) => a.route.localeCompare(b.route) || a.width - b.width)
 writeFileSync(outFile, JSON.stringify({ routes: routes.length, widths, results }, null, 1))
-const bad = results.filter((r) => r.bands?.some((b) => b.problems.length))
-console.log(`画面 ${routes.length}・帯のある画面×幅 ${results.filter((r) => r.bands).length}・問題 ${bad.length}・開けない ${results.filter((r) => r.error).length}`)
+const bad = results.filter((r) => r.bands?.some((b) => b.problems.length) || r.gapProblems?.length)
+console.log(`画面 ${routes.length}・帯のある画面×幅 ${results.filter((r) => r.bands?.length).length}・問題 ${bad.length}・開けない ${results.filter((r) => r.error).length}`)
+for (const r of bad) for (const g of r.gapProblems ?? []) console.log(`${r.width} ${r.route}: ${g}`)
 for (const r of bad) for (const b of r.bands) if (b.problems.length) console.log(`${r.width} ${r.route}: ${b.problems.join('・')}（下=${b.below ?? '—'} 上=${b.above ?? '—'}${b.clipped ? ` 切る親=${b.clipped.by}` : ''}）`)
 process.exit(bad.length ? 1 : 0)
