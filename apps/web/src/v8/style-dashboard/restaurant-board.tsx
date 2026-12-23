@@ -27,7 +27,7 @@ import {
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
 import { INACTIVE_STATUSES, hm, stoppedTablesText } from '@/v8/restaurant/reservations/public/format/index'
-import { overnightEntries } from '@/v8/restaurant-reservations/public/overnight-entries/index'
+import { overnightEntries, useOvernightRows } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { shiftDate } from './date-range'
 import styles from './style-dashboard.module.css'
 
@@ -101,7 +101,6 @@ export function RestaurantTimeTableBoard({
   const baseScope = JSON.stringify([accountId, storeId, date])
   const fetchScope = JSON.stringify([accountId, storeId, date, revision, retryCount])
   const [dayState, setDayState] = useState<{ baseScope: string; rows: RestaurantReservation[] } | null>(null)
-  const [nextRows, setNextRows] = useState<{ baseScope: string; rows: RestaurantReservation[] } | null>(null)
   const [dayError, setDayError] = useState<{ baseScope: string; error: unknown } | null>(null)
   const [detailTarget, setDetailTarget] = useState<{ baseScope: string; id: string } | null>(null)
   const [working, setWorking] = useState(false)
@@ -124,12 +123,6 @@ export function RestaurantTimeTableBoard({
           if (!Array.isArray(res.data?.reservations)) throw new Error('予約を読み込めませんでした')
           setDayError(null)
           setDayState({ baseScope, rows: res.data.reservations })
-          // 0時をまたぐ予約がある日だけ、翌日の明け方までを続けて出す。
-          const midnight = Date.parse(`${date}T00:00:00+09:00`) + 86_400_000
-          if (!res.data.reservations.some((row) => Date.parse(row.ends_at) > midnight)) return
-          return restaurantTestApi.reservationsDay(accountId, storeId, shiftDate(date, 'today', 1)).then((next) => {
-            if (current && Array.isArray(next.data?.reservations)) setNextRows({ baseScope, rows: next.data.reservations })
-          })
         })
         .catch((error) => {
           if (current) setDayError({ baseScope, error })
@@ -148,7 +141,7 @@ export function RestaurantTimeTableBoard({
   const dayRows = useMemo(() => (hasFreshRows && dayState ? dayState.rows : previousRows ?? []), [hasFreshRows, dayState, previousRows])
 
   /* 0時をまたぐ日だけ読む、翌日の明け方までの予約。押した時の詳細・来店の操作も当日と同じに扱う。 */
-  const nightRows = useMemo(() => (nextRows?.baseScope === baseScope ? nextRows.rows : []), [nextRows, baseScope])
+  const nightRows = useOvernightRows({ accountId, storeId, date, rows: dayRows, refreshKey: dayState })
   const findRow = (id: string) => dayRows.find((r) => r.id === id) ?? nightRows.find((r) => r.id === id)
 
   const liveRows = useMemo(
@@ -190,11 +183,11 @@ export function RestaurantTimeTableBoard({
   )
 
   const nextDayEntries = useMemo(
-    () => overnightEntries([...dayRows, ...nightRows], date).filter((entry) => {
+    () => overnightEntries(nightRows, date).filter((entry) => {
       if (matchedTableIds && !entry.resourceIds.some((id) => matchedTableIds.has(id))) return false
       return !queryText || [entry.customerName, entry.courseName, entry.currentAllergy, entry.note].some((field) => (field ?? '').includes(queryText))
     }),
-    [dayRows, nightRows, date, matchedTableIds, queryText],
+    [nightRows, date, matchedTableIds, queryText],
   )
 
   const allColumns = useMemo(() => {

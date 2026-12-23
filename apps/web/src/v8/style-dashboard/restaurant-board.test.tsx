@@ -391,7 +391,8 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
     })
-    expect(restaurantCalls.reservationsDay).toHaveBeenCalledWith(state.account, store.id, todayDate)
+    // 盤の道具は読み込み中から出るので、読み始めるのを待って確かめる。
+    await waitFor(() => expect(restaurantCalls.reservationsDay).toHaveBeenCalledWith(state.account, store.id, todayDate))
     expect(screen.queryByRole('group', { name: '予約の軸' })).toBeNull()
     expect(await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })).toBeTruthy()
     expect(localStorage.getItem(dashboardViewStorageKey(state.account, 'restaurant'))).toBe('board')
@@ -704,7 +705,11 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     render(<StyleDashboard style="restaurant" />)
 
     const errorHeading = await screen.findByText('予約を読み込めませんでした')
-    expect(document.querySelector('[data-reservation-board]')).toBeNull()
+    // 日にちの道具は残すが、卓の行も「0組」も出さず、空の盤に見せかけない
+    expect(document.querySelector('[data-resource-id]')).toBeNull()
+    expect(screen.queryByRole('group', { name: '時間の目盛り' })).toBeNull()
+    expect(screen.getByText('—', { selector: 'strong' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '次の日' })).toBeTruthy()
 
     const errorRegion = errorHeading.closest('[role="alert"], [data-list-state], section, div')?.parentElement ?? document.body
     const retryButton = within(errorRegion as HTMLElement).getByRole('button', { name: /再読み込み|もう一度|再試行/ })
@@ -788,5 +793,50 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     render(<StyleDashboard style="restaurant" />)
     await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })
     expect(document.querySelector('[data-booking-now]')).toBeNull()
+  })
+
+  describe('盤だけの日にちと、夜通しの続き', () => {
+    const fixedToday = '2026-10-10'
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-10-10T19:15:00+09:00'))
+      styleCalls.summary.mockResolvedValue({ data: buildStyleSnapshot(fixedToday) })
+      styleCalls.schedule.mockResolvedValue({ success: true, data: buildStyleSchedule(fixedToday) })
+      restaurantCalls.reservationsDay.mockImplementation(async (_account: string, _store: string, date: string) => ({
+        data: { reservations: date === fixedToday ? [sampleReservation(fixedToday)] : [sampleReservation(date, { id: 'dawn', customer_name: '佐藤 花子', guest_count: 3, table_id: 't2',
+          starts_at: `${date}T00:30:00+09:00`, ends_at: `${date}T02:00:00+09:00` })] },
+      }))
+    })
+
+    it('［次の日］は盤だけを動かし、組数もその日に替わる。上の数は今日のまま読み直さない', async () => {
+      render(<StyleDashboard style="restaurant" />)
+      await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })
+      expect(screen.getByText('1組・2名').parentElement?.textContent).toContain('今日')
+      expect((screen.getByRole('button', { name: '今日へ' }) as HTMLButtonElement).disabled).toBe(true)
+      const before = styleCalls.summary.mock.calls.length
+      fireEvent.click(screen.getByRole('button', { name: '次の日' }))
+      expect(await screen.findByText('1組・3名')).toBeTruthy()
+      expect(screen.getByText('1組・3名').parentElement?.textContent).toContain('この日')
+      expect(restaurantCalls.reservationsDay).toHaveBeenCalledWith(state.account, store.id, '2026-10-11')
+      expect(styleCalls.summary.mock.calls.length).toBe(before)
+      fireEvent.click(screen.getByRole('button', { name: '今日へ' }))
+      expect(await screen.findByText('1組・2名')).toBeTruthy()
+    })
+
+    it('閉店が0時までの店では、翌日の予約を読まない', async () => {
+      render(<StyleDashboard style="restaurant" />)
+      await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })
+      await waitFor(() => expect(restaurantCalls.openingHours).toHaveBeenCalled())
+      expect(restaurantCalls.reservationsDay).not.toHaveBeenCalledWith(state.account, store.id, '2026-10-11')
+    })
+
+    it('夜通し営業の日は翌日の明け方を続け、組数には足さず、押すと詳細が開く', async () => {
+      restaurantCalls.openingHours.mockResolvedValue({ data: { hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [{ opensAt: '17:00', closesAt: '05:00' }] })) } })
+      render(<StyleDashboard style="restaurant" />)
+      const dawn = await screen.findByRole('button', { name: /佐藤 花子 3名 翌0:30/ })
+      expect(screen.getByText('1組・2名')).toBeTruthy()
+      fireEvent.click(dawn)
+      expect((await screen.findByRole('dialog')).textContent).toContain('佐藤 花子')
+    })
   })
 })

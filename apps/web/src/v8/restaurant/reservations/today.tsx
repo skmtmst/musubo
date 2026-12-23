@@ -117,7 +117,9 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
   return visibleBottom > 0 && rect.bottom > visibleBottom
 }
 
-export default function TodayView({ rows, later, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
+const NO_NIGHT: RestaurantReservation[] = []
+
+export default function TodayView({ rows, later, night = NO_NIGHT, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
   initialAxis?: 'resource' | 'floor'
   onView:(view:import('./format').LedgerView)=>void
   /** その日の予約（取消・無断も含む。表と数では除く）。 */
@@ -127,6 +129,8 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
   rows: RestaurantReservation[]
   /** 次の予約を探すための、その月の予約（その日の残りが無いとき、次の日以降から出す）。 */
   later: RestaurantReservation[]
+  /** 営業が0時をまたぐ日だけ渡す、翌日の予約。 */
+  night?: RestaurantReservation[]
   tables: RestaurantTable[]
   day: Date
   isToday: boolean
@@ -190,7 +194,7 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
   const entries = useMemo(() => shown.map(row => seatBoardEntry(row as unknown as Record<string,unknown>)), [shown])
 
   /* 日をまたいで営業する日だけ、翌日の明け方までの予約を盤の24時より後ろに続ける。 */
-  const nextDayEntries = useMemo(() => overnightEntries([...rows, ...later].filter((item) => source === 'all' || reservationSourceKey(item) === source), toYmd(day)), [rows, later, source, day])
+  const nextDayEntries = useMemo(() => overnightEntries(night.filter((item) => source === 'all' || reservationSourceKey(item) === source), toYmd(day)), [night, source, day])
 
   /* 結合予約の全卓を残し、時間の盤では卓番で並べる。 */
   const columns = useMemo(() => {
