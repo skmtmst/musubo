@@ -1,4 +1,4 @@
-import { listLineAccountsWithTenantStatus, recordAuditEvent } from '@line-crm/db';
+import { listLineAccountsWithTenantStatus, auditEventStatement } from '@line-crm/db';
 import { withLineMessageGuard } from '@line-crm/line-sdk';
 import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 export { COUPON_DELIVERY_MESSAGE, CouponDeliveryBlockedError } from './coupon-delivery-error.js';
@@ -69,7 +69,7 @@ type DeliveryScope = { accountId: string | null; tenantId: string | null };
 /** 公開済みの版を持つクーポンは、公開停止・編集中も従来の配信処理に委ねる。 */
 export async function filterCouponDelivery(
   db: D1Database,
-  input: { messages: unknown[]; accountId?: string | null; resolveAccount?: () => Promise<DeliveryScope>; path: string },
+  input: { messages: unknown[]; accountId?: string | null; resolveAccount?: () => Promise<DeliveryScope>; path: string; deliveryId?: string | null },
 ): Promise<unknown[]> {
   const ids = referencedCoupons(input.messages);
   if (!ids.size) return input.messages;
@@ -100,14 +100,17 @@ export async function filterCouponDelivery(
       const account = await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=?').bind(scope.accountId).first<{ tenant_id: string | null }>();
       scope.tenantId = account?.tenant_id ?? null;
     }
-    for (const [id, reason] of blocked) {
-      await recordAuditEvent(db, {
-        category: 'business', action: 'coupon.delivery_skipped', targetKind: 'coupon',
-        targetId: reason === 'unpublished' ? id : null, lineAccountId: scope.accountId,
-        tenantId: scope.tenantId, actorPrincipalId: 'system:coupon-delivery', result: 'denied',
-        reason: REASONS[reason], after: { endpoint: input.path },
-      });
-    }
+    const deliveryId = /^[0-9a-f-]{36}$/i.test(input.deliveryId ?? '') ? input.deliveryId! : null;
+    const ownIds = [...blocked].filter(([,reason]) => reason === 'unpublished').map(([id]) => id);
+    const reason = [...new Set(blocked.values())].map(value => REASONS[value]).join(' ');
+    const sourceId = deliveryId ? `${deliveryId}:${scope.accountId ?? ''}`.slice(0,160) : null;
+    await auditEventStatement(db, {
+      category: 'business', action: 'coupon.delivery_skipped', targetKind: 'coupon',
+      targetId: ownIds.length === 1 ? ownIds[0] : null, lineAccountId: scope.accountId,
+      tenantId: scope.tenantId, actorPrincipalId: 'system:coupon-delivery', result: 'denied',
+      sourceKind: sourceId ? 'coupon_delivery' : null, sourceId,
+      reason, after: { endpoint: input.path, ...(ownIds.length > 1 ? { couponIds: ownIds } : {}) },
+    }, sourceId ? {sql:'NOT EXISTS(SELECT 1 FROM audit_events WHERE source_kind=? AND source_id=?)',params:['coupon_delivery',sourceId]} : undefined).run();
   } catch {
     logger.warn('coupon.delivery_audit_failed', { count: blocked.size });
   }
@@ -123,9 +126,9 @@ export function withCouponDeliveryGuard<T>(
   if (!env?.DB) return work();
   // 店舗とチャネルトークンの対応は実行中に再利用する。クーポンの公開版は各送信時に読み直す。
   let accounts: ReturnType<typeof listLineAccountsWithTenantStatus> | undefined;
-  return withLineMessageGuard(async ({ channelAccessToken, path, messages }) => {
+  return withLineMessageGuard(async ({ channelAccessToken, path, messages, retryKey }) => {
     const filtered = await filterCouponDelivery(env.DB, {
-      path, messages,
+      path, messages, deliveryId: retryKey,
       resolveAccount: async () => {
         accounts ??= listLineAccountsWithTenantStatus(env.DB, env.LINE_CREDENTIAL_ENCRYPTION_KEY).catch(error => {
           accounts = undefined;

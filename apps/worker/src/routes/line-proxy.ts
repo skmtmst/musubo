@@ -608,7 +608,7 @@ function proxyHandler(prefix: string, upstreamBase: string, logSends: boolean) {
       let payload: { messages?: unknown } | null = null;
       try { payload = JSON.parse(rawBody); } catch { /* 不正な本文の扱いは従来どおり。 */ }
       if (Array.isArray(payload?.messages)) {
-        const messages = await filterCouponDelivery(c.env.DB, { accountId: caller.lineAccountId, path, messages: payload.messages });
+        const messages = await filterCouponDelivery(c.env.DB, { accountId: caller.lineAccountId, path, messages: payload.messages, deliveryId: retryKey });
         if (payload.messages.length && !messages.length) return c.json({ code: 'COUPON_NOT_DELIVERABLE', message: COUPON_DELIVERY_MESSAGE }, 422);
         if (messages !== payload.messages) rawBody = JSON.stringify({ ...payload, messages });
       }

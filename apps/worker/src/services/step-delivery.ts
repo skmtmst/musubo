@@ -1,3 +1,5 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
+import { pauseScenarioForCoupon } from './coupon-scenario-pause.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 export { messageToLogPayload } from './message-log-payload.js';
 import { messageToLogPayload } from './message-log-payload.js';
@@ -54,6 +56,7 @@ const MAX_SENDS_PER_CRON = 40; // Cloudflare 無料枠の50問い合わせに対
 const MAX_ATTEMPTS_PER_CRON = 40; // 条件による省略や失敗も CPU と D1 を使うため、処理予算に含める。
 
 export function getLineApiErrorStatus(err: unknown): number | null {
+  if (err instanceof CouponDeliveryBlockedError) return err.status;
   if (!(err instanceof Error)) return null;
   const match = err.message.match(/^LINE API error:\s+(\d{3})\b/);
   return match ? Number(match[1]) : null;
@@ -511,7 +514,13 @@ async function processSingleDelivery(
   }
   if (reservation.kind === 'in_progress') return false;
   if (reservation.kind !== 'replay') {
-    await deliveryClient.pushMessage(friend.line_user_id, messages, sendKey);
+    try {
+      await deliveryClient.pushMessage(friend.line_user_id, messages, sendKey);
+    } catch (error) {
+      if (!(error instanceof CouponDeliveryBlockedError)) throw error;
+      await pauseScenarioForCoupon(db, fs.id, { key: sendKey, leaseToken: reservation.leaseToken });
+      return false;
+    }
     // 台帳のresponse_idは内部の受理記録ID。LINE要求IDを捏造しない。
     // 履歴と受理記録を同じbatchで残し、回復時は外へ送り直さず進行だけ続ける。
     await db.batch([

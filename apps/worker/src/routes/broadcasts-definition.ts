@@ -510,7 +510,7 @@ export // GET /api/broadcasts/:id/recipients — 宛先台帳
 // 失敗の理由は人の言葉に直して返す（classifyBroadcastRecipient）。
 // 台帳の行が無い相手（まだ送っていない）は名前が無いので、件数だけ返す。
 // 完了済みの旧配信は台帳を捏造せず、集約だけ返す。
-const RECIPIENT_TEMPORARY_CODES = "('line_http_429', 'stopped_before_dispatch')";
+const RECIPIENT_TEMPORARY_CODES = "('line_http_429', 'stopped_before_dispatch', 'coupon_not_deliverable')";
 const RECIPIENT_TEMPORARY_SQL = `(c.error_code IN ${RECIPIENT_TEMPORARY_CODES} OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL))`;
 
 export function recipientResultFilter(result: string): string {

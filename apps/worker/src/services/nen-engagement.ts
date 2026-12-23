@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import { stableWebhookStepId } from './incoming-webhook-receipts.js';
 import { formatYen, jstCalendar as japanCalendar } from '@line-crm/shared';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
@@ -1346,6 +1347,12 @@ export async function processNenDeliveries(
         perAccountSent.set(job.line_account_id, (perAccountSent.get(job.line_account_id) ?? 0) + 1);
       }
     } catch (error) {
+      if(error instanceof CouponDeliveryBlockedError){
+        await db.prepare("UPDATE nen_delivery_jobs SET status = 'skipped', last_error=?,next_attempt_at=NULL,updated_at=? WHERE id=? AND claim_token=?")
+          .bind(error.code,now.toISOString(),job.id,claimToken).run();
+        skipped++;
+        continue;
+      }
       const message = error instanceof Error ? error.message.slice(0, 500) : 'Unknown error';
       await db.prepare(
         `UPDATE nen_delivery_jobs SET status = 'failed', last_error = ?, next_attempt_at = ?, updated_at = ? WHERE id = ? AND claim_token = ?`,

@@ -429,6 +429,7 @@ export const post__api_scenario_subscriptions_subscriptionId_resume_13 = async (
             body: { success: false, error: '終わった購読は再開できません' },
           };
         }
+        if (subscription.pause_reason === 'coupon_not_deliverable') return { status: 409, body: { success: false, error: 'クーポンを公開してから失敗した配信を再送してください', code: 'COUPON_NOT_DELIVERABLE' } };
         const resumed = await resumeFriendScenarioById(c.env.DB, subscription.id);
         if (!resumed) {
           return {
@@ -452,7 +453,7 @@ export const post__api_scenario_subscriptions_subscriptionId_retry_14 = async (c
             body: { success: true, data: serializeFriendScenario(subscription) },
           };
         }
-        if (subscription.pause_reason !== 'delivery_failed') {
+        if (subscription.pause_reason !== 'delivery_failed' && subscription.pause_reason !== 'coupon_not_deliverable') {
           return {
             status: 409,
             body: { success: false, error: '配信失敗で止まっている購読だけを再送できます' },

@@ -22,6 +22,7 @@ export type LineMessageGuard = (input: {
   channelAccessToken: string;
   path: string;
   messages: unknown[];
+  retryKey?: string | null;
 }) => Promise<unknown[]>;
 
 const messageGuard = new AsyncLocalStorage<LineMessageGuard>();
@@ -105,7 +106,7 @@ export class LineClient {
     if (guard && method.toUpperCase() === 'POST'
       && /^\/v2\/bot\/message\/(push|reply|multicast|broadcast|narrowcast)$/.test(path)
       && body && typeof body === 'object' && 'messages' in body && Array.isArray(body.messages)) {
-      body = { ...body, messages: await guard({ channelAccessToken: this.channelAccessToken, path, messages: body.messages }) };
+      body = { ...body, messages: await guard({ channelAccessToken: this.channelAccessToken, path, messages: body.messages, retryKey: new Headers(requestHeaders).get('X-Line-Retry-Key') }) };
     }
 
     if (method !== 'GET' && method !== 'DELETE' && body !== undefined) {

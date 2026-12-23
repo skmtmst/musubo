@@ -800,6 +800,11 @@ export async function processScheduledBroadcasts(
     } catch (err) {
       // 分析の一時対象者が期限切れ・消滅している予約は毎tick再試行しても
       // 届かない。下書きへ戻して予約を消す（内容は残るので作り直せる）。
+      if (err instanceof CouponDeliveryBlockedError) {
+        await db.prepare(`UPDATE broadcasts SET status='draft',scheduled_at=NULL,batch_lock_at=NULL
+          WHERE id=? AND status IN ('draft','sending') AND stopped_at IS NULL AND lock_version=?`).bind(broadcast.id,broadcast.lock_version ?? 1).run();
+        continue;
+      }
       if (err instanceof LimitedBroadcastError) {
         await holdLimitedBroadcast(db, broadcast, err.message);
         continue;
@@ -901,7 +906,10 @@ export async function processQueuedBroadcasts(
     try {
       await processQueuedBroadcastBatches(db, client, broadcast, workerUrl);
     } catch (err) {
-      logger.error("services_broadcast_failed");
+      if (err instanceof CouponDeliveryBlockedError) {
+        await db.prepare(`UPDATE broadcasts SET status='draft',scheduled_at=NULL,batch_offset=0,batch_lock_at=NULL
+          WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?`).bind(broadcast.id,broadcast.lock_version ?? 1).run();
+      } else logger.error("services_broadcast_failed");
     }
   }
 }

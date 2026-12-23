@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-consents.js';
 import { claimDelayedReply, beginDelayedReplyDispatch, finishDelayedReply, recoverDelayedReplies } from './auto-reply-delivery-lease.js';
 import { pushViaHarnessProxy } from '../../services/line-proxy-send.js';
@@ -172,20 +173,21 @@ export async function processAutoReplyDeliveries(
         matchedKeyword: settings.keyword,
       });
       count++;
-    } catch {
+    } catch (error) {
       // 結果不明も自動再送しない。accepted の記録は戻さない。
       const state = await db
         .prepare('SELECT status FROM auto_reply_deliveries WHERE id = ?')
         .bind(row.id)
         .first<{ status: string }>();
       if (state?.status === 'accepted') continue;
-      await finish('failed', dispatchStarted ? 'delayed_delivery_unknown' : 'delayed_reply_failed');
+      const code = error instanceof CouponDeliveryBlockedError ? 'coupon_not_deliverable' : dispatchStarted ? 'delayed_delivery_unknown' : 'delayed_reply_failed';
+      await finish('failed', code);
       await markAutoReplyEvaluationFinished(db, {
         evaluationId: row.evaluation_id,
         actionSummary: JSON.parse(row.action_summary),
         status: dispatchStarted ? 'failed' : 'reply_failed',
         replyStatus: 'failed',
-        errorCode: dispatchStarted ? 'delayed_delivery_unknown' : 'delayed_reply_failed',
+        errorCode: code,
       });
     }
   }

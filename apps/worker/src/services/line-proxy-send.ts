@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE } from './coupon-delivery-error.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import type { Message } from '@line-crm/line-sdk';
 import type { OperationCapability } from '@line-crm/db';
@@ -51,6 +52,11 @@ export async function pushViaHarnessProxy(
   }
 
   const body = await response.text().catch(() => '');
+  if (response.status === 422) {
+    let code: unknown;
+    try { code = JSON.parse(body)?.code; } catch { /* 通常のプロキシエラー */ }
+    if (code === COUPON_DELIVERY_CODE) throw new CouponDeliveryBlockedError();
+  }
   const error = new Error(
     `LINE Harness proxy error: ${response.status} ${response.statusText} — ${body.slice(0, 500)}`,
   );

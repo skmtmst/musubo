@@ -129,3 +129,16 @@ describe('完成済みの未公開クーポンを送信直前で止める', () =
     expect(JSON.parse(String(transport.mock.calls[1][1].body)).messages).toEqual([card('other-coupon')]);
   });
 });
+
+it('同じ送信キーで未公開クーポンが複数あっても見送りの監査は一件', async () => {
+  seedCoupon('draft-a',0);
+  seedCoupon('draft-b',0);
+  const transport=vi.fn(async()=>Response.json({}));
+  const client=new LineClient(token,{transport});
+  const key=crypto.randomUUID();
+  const send=()=>withCouponDeliveryGuard({DB:fixture.db},()=>client.pushMessage('mock',[card('draft-a'),card('draft-b')],key));
+  await expect(send()).rejects.toMatchObject({status:422});
+  await expect(send()).rejects.toMatchObject({status:422});
+  expect(transport).not.toHaveBeenCalled();
+  expect(fixture.raw.prepare("SELECT source_kind,source_id FROM audit_events WHERE action='coupon.delivery_skipped'").all()).toEqual([{source_kind:'coupon_delivery',source_id:`${key}:${accountId}`}]);
+});

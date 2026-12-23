@@ -106,3 +106,14 @@ it('差し込みの未解決は障害番号付き500へ変換せず理由付き4
   expect(res.status).toBe(422);
   expect(await res.json()).toMatchObject({code:'RECIPIENT_INTERPOLATION_UNRESOLVED',data:{failures:[{reason:'missing_answer'}]}});
 });
+
+it('未公開クーポンの拒否は422で理由を返し障害通知しない', async () => {
+  const { CouponDeliveryBlockedError, COUPON_DELIVERY_MESSAGE } = await import('../services/coupon-delivery-error.js');
+  const app = new Hono<Env>();
+  app.post('/send', () => { throw new CouponDeliveryBlockedError(); });
+  app.onError(unhandledWorkerError);
+  const response = await app.request('/send', { method: 'POST' }, {} as Env['Bindings']);
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({ success: false, code: 'COUPON_NOT_DELIVERABLE', error: COUPON_DELIVERY_MESSAGE });
+  expect(report).not.toHaveBeenCalled();
+});

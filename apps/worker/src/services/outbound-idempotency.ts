@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const LEASE_MS = 60_000;
 
@@ -18,7 +19,7 @@ export type OutboundFailureClassification = {
   code: string;
   retryable: boolean;
   nextRetryAt: string | null;
-  httpStatus: 400 | 429 | 502 | 503;
+  httpStatus: 400 | 422 | 429 | 502 | 503;
 };
 
 type OutboundRow = {
@@ -253,6 +254,7 @@ function retryAtFromHeader(value: unknown, now: string): string {
 
 /** 例外本文は保存せず、HTTP状態だけから安全な失敗codeへ落とす。 */
 export function classifyLineOutboundFailure(error: unknown, now: string): OutboundFailureClassification {
+  if (error instanceof CouponDeliveryBlockedError) return { status: 'failed', code: error.code, retryable: false, nextRetryAt: null, httpStatus: 422 };
   const shaped = error as { status?: unknown; retryAfter?: unknown } | null;
   const status = typeof shaped?.status === 'number' ? shaped.status : null;
   if (status == null) {
