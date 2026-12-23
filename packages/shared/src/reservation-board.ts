@@ -11,6 +11,7 @@ export interface ReservationBoardEntry {
  guestCount: number; resourceIds: string[]; resourceLabel: string | null;
  allergyState?:'unset'|'none'|'present'; allergenOverlap?:string[]; contactLabel?:string|null; currentAllergy?:string|null; allergies?: RestaurantReservationAllergy[] | null; source: string; entryPoint?: string | null; courseName: string | null; note: string | null; dining: DiningSnapshot | null;
  holdExpiresAt: string | null; arrivedAt?: string | null; departedAt?: string | null;
+ attendanceWarning?: {code:'future_reservation';requiresConfirmation:true;reservationDate:string;today:string;timezone:string;startsAt:string} | null;
 }
 export interface ReservationBoardResource { id: string; label: string; active: boolean; capacity: number; groupLabel?: string; }
 export interface ReservationBoardPage { entries: ReservationBoardEntry[]; total: number; limit: number; offset: number; }

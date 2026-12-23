@@ -3,7 +3,7 @@ import { completeReservationDuration } from '../services/restaurant-reservation-
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import { restaurantReservationAllergyLabels } from '@line-crm/shared';
 import { validateReservationAllergies, reservationAllergyProjection, reservationDiningDetails } from '../services/restaurant-reservation-allergies.js';
-import { phoneIntakeFailure } from '../services/restaurant-phone-intake.js';
+import { phoneIntakeFailure, PHONE_INTAKE_MESSAGES } from '../services/restaurant-phone-intake.js';
 import { maskPhone, normalizePhone, phoneProblem } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { RESERVATION_FILTER_STATUSES } from './restaurant-reservation-filter.js';
@@ -139,7 +139,7 @@ export const post__api_restaurant_test_reservations_manual_3 = async (c: Context
   if (!checked.ok) return inputError(c, { success: false, error: checked.error, field: checked.field }, 400, []);
   if (body.source === 'phone') {
     const failure = await phoneIntakeFailure(dbFor(c.env, storeId), storeId, checked.value.startsAt, checked.value.endsAt);
-    if (failure) return c.json({ success: false, code: failure, error: failure }, 409);
+    if (failure) return c.json({ success: false, code: failure, error: PHONE_INTAKE_MESSAGES[failure] }, 409);
   }
   await expireRestaurantHolds(dbFor(c.env, storeId), undefined, storeId);
   const lockKey = `reservation:${storeId}`;
