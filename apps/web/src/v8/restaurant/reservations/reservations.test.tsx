@@ -445,7 +445,14 @@ describe('予約台帳の初期状態', () => {
     const action=screen.getByRole('button',{name:'座席・卓を設定する'})
     expect(action.getAttribute('aria-disabled')).toBe('true')
     fireEvent.focus(action)
-    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent',value==='viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.manager)
+    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent',value==='viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.feature)
+  })
+  it('座席・卓を任された staff は、卓の設定へ進める', async () => {
+    emptyStore()
+    role.value=verifiedStaffRole('staff',['/restaurant-test/tables'])
+    render(<ReservationsPage />)
+    await screen.findByText('卓がまだ設定されていません')
+    expect(screen.getByRole('link',{name:'座席・卓を設定する'}).getAttribute('href')).toBe('/restaurant-test/tables')
   })
   it('卓があれば予約0件でも空きマスから選んだ卓と時刻で予約ダイアログが開く', async () => {
     emptyStore(false)

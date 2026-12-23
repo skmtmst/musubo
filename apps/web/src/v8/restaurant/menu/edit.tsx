@@ -48,7 +48,8 @@ import { api, ApiError, fetchApi } from '@/lib/api'
 import { formatDateTime as polishFormatDateTime, formatYen } from '@/lib/format'
 import { formatDurationMinutes } from '@/lib/format-duration'
 import { datetimeLocalJstToUtcIso } from '@/lib/jst-datetime'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
+import { canEditFeature } from '@/lib/staff-capability'
 import { restaurantTestApi, type RestaurantMenuItem } from '@/lib/restaurant-test-api'
 import { MenuPaymentFields, PaymentConflictError, PaymentSideCard, PaymentUnconnectedSideCard, useMenuPayment } from '@/v8/booking-payments/public/menu-payment/index'
 import { emitGuideSignal, guideProcedureTotal } from '@/v8/onboarding/public/guide-overlay/index'
@@ -116,8 +117,11 @@ function MenuEditBody() {
   const currentContext = useRef(contextKey)
   currentContext.current = contextKey
   const loadSequence = useRef(0)
-  const canEdit = canManageRole(useStaffRole())
-  const editLock = usePermissionLockReason(canEdit, 'manager')
+  const role = useStaffRole()
+  const canEdit = canEditFeature('/restaurant-test/menu', role)
+  const editLock = usePermissionLockReason(canEdit)
+  /* お支払いの方法は、メニューを変えられる人の中でもオーナーと管理者だけが決める。 */
+  const canSetPayment = canAdministerRole(role)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [item, setItem] = useState<RestaurantMenuItem | null>(null)
   const [storeId, setStoreId] = useState<string | null>(null)
@@ -535,7 +539,7 @@ function MenuEditBody() {
         {course && editing ? (
           <Card variant="form" gap="normal">
             <CardHeader size="stacked" title="お支払い" help={<HelpTip label="お支払いの説明">先払いのときは、予約の最後に Stripe の支払いページへ進みます。</HelpTip>} />
-            <MenuPaymentFields state={payment} name="course" price={draft.price === '' ? editing.price : Number(draft.price)} people={1} readOnly={!canEdit} />
+            <MenuPaymentFields state={payment} name="course" price={draft.price === '' ? editing.price : Number(draft.price)} people={1} readOnly={!canSetPayment} />
           </Card>
         ) : course && canEdit ? <p className={styles.note}>お支払いの方法は、コースを追加したあとにこのページで決められます。</p> : null}
       </CreatePage>

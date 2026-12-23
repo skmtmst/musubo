@@ -31,7 +31,7 @@ const COMPARABLE = ['regularHours', 'specialHours', 'storefrontAddress', 'phoneN
 
 export default function ProfileBoard({ accountId, go }: { accountId: string; go: GoogleNav }) {
   const staffRole = useStaffRole()
-  const { allowed: canEdit, lockedReason } = useGooglePermission('manager')
+  const { allowed: canEdit, lockedReason } = useGooglePermission()
   const { allowed: canSync, lockedReason: syncReason } = useGooglePermission()
   const [data, setData] = useState<GoogleProfileData | null>(null)
   const [loading, setLoading] = useState(true)
