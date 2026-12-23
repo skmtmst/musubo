@@ -150,3 +150,54 @@ test('受信箱の会話一覧の題は16pxを守り、縮小や他の型への�
     assert.ok((await page.evaluate(scan)).some(f => f.text === 'card'))
   } finally { await browser.close() }
 })
+
+// 板（x=100、幅1000）の中に、板と同じ地の枠を置く。枠は地が同じなので目には見えない。
+const nested = ({ frame, part, ground = '#fafafb', surface = 'box-shadow:0 0 0 1px #0001', title = 24 }) => `<style>body{margin:0;background:#f2f3f5}</style>
+  <main style="position:relative;width:1000px;margin-left:100px;background:#fafafb;font:16px/20px sans-serif;${surface}"><div id="frame" data-page-template="restaurant" style="background:${ground};${frame}">
+  <header data-template-region="heading" style="padding:16px 0"><h1 data-page-title style="position:absolute;left:${title}px;margin:0">予約台帳</h1><div style="height:20px"></div></header>${part}</div></main>`
+
+test('余白は目に見える板の端から測り、内側へ寄せた枠の分も数える', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 600 } })
+    const measures = async html => { await page.setContent(html); return (await page.evaluate(scan)).map(f => [f.text, f.measure.left, f.measure.right]) }
+    for (const [name, part] of [['band', band], ['card', card], ['notice', notice]]) {
+      assert.deepEqual(await measures(nested({ frame: 'margin:0 24px', part: part('margin:0') })), [], `${name}：枠が24寄り中身が0`)
+      assert.deepEqual(await measures(nested({ frame: 'margin:0', part: part('margin:0') })), [[name, 0, 0]], `${name}：枠も中身も0`)
+      assert.deepEqual(await measures(nested({ frame: 'margin:0', part: part('margin:0 24px') })), [], `${name}：枠が0で中身が24`)
+      assert.deepEqual(await measures(nested({ frame: 'margin:0 24px 0 0', part: part('margin:0') })), [[name, 0, 24]], `${name}：左だけ0`)
+      assert.deepEqual(await measures(nested({ frame: 'margin:0 0 0 24px', part: part('margin:0') })), [[name, 24, 0]], `${name}：右だけ0`)
+      assert.deepEqual(await measures(nested({ frame: 'margin:0 24px', part: part('margin:0 -24px') })), [[name, 0, 0]], `${name}：枠は24寄り中身が板の端まで広がる`)
+      assert.deepEqual(await measures(nested({ frame: 'margin:0 12px', part: part('margin:0') })), [[name, 12, 12]], `${name}：枠の寄りが足りない`)
+    }
+  } finally { await browser.close() }
+})
+
+test('枠が板からはみ出すと、中身の余白が足りていても落ちる', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 600 } })
+    const texts = async (frame, part) => { await page.setContent(nested({ frame, part: band(part) })); return (await page.evaluate(scan)).map(f => [f.text, f.measure.left, f.measure.right]) }
+    assert.deepEqual(await texts('margin:0 -24px', 'margin:0 24px'), [['frame', -24, -24], ['band', 0, 0]])
+    assert.deepEqual(await texts('margin:0 -24px', 'margin:0 48px'), [['frame', -24, -24]])
+    assert.deepEqual(await texts('margin:0 -24px 0 0', 'margin:0 48px 0 24px'), [['frame', 0, -24]])
+    assert.deepEqual(await texts('margin:0 0 0 -24px', 'margin:0 24px 0 48px'), [['frame', -24, 0]])
+  } finally { await browser.close() }
+})
+
+test('枠が自分の地・線・影で見えている時は、寄せた分を足さず枠の端から測る', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 600 } })
+    const seen = async options => { await page.setContent(nested({ part: band('margin:0'), title: 48, ...options })); return (await page.evaluate(scan)).map(f => [f.text, f.measure.left, f.measure.right]) }
+    assert.deepEqual(await seen({ frame: 'margin:0 24px', ground: '#fff' }), [['band', 0, 0]], '地の色が違う')
+    assert.deepEqual(await seen({ frame: 'margin:0 24px;border:1px solid #ccc' }), [['band', 1, 1]], '左右に線がある')
+    assert.deepEqual(await seen({ frame: 'margin:0 24px;box-shadow:0 1px 2px #0003' }), [['band', 0, 0]], '影がある')
+    // 外側へ見えない印（内側だけの影・透けた地）は、枠を板にしない。
+    assert.deepEqual(await seen({ frame: 'margin:0 24px;box-shadow:inset 0 1px 0 #0001' }), [], '内側だけの影')
+    assert.deepEqual(await seen({ frame: 'margin:0 24px', ground: 'transparent' }), [], '透けた地')
+    // 見える面がどこにも無ければ、枠の端から測る。
+    await page.setContent(nested({ part: band('margin:0'), title: 48, frame: 'margin:0 24px', ground: 'transparent', surface: 'background:none' }))
+    assert.deepEqual((await page.evaluate(scan)).map(f => [f.text, f.measure.left, f.measure.right]), [['band', 0, 0]])
+  } finally { await browser.close() }
+})

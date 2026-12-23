@@ -3,6 +3,8 @@
  * 板の端にくっついていないかを測る。内側の余白は題の左端と、型の標準の
  * 内側の余白（--tpl-list-inset）。題が印や左の設定メニューの分だけ右にある画面でも、
  * 標準の余白を守っている塊は通す。
+ * 端は、目に見える板（外側と違う地・左右の線・影を持つ面）で測る。型の枠が板と同じ地のまま
+ * 内側に寄っていれば、寄っている分も余白に数える。枠が板からはみ出せば、枠そのものを指摘する。
  * 表は行の線を板の端まで引き、中身を内側に置く作りなので数えない（中身の切れは別の見張り）。
  * page.evaluate で単独に動く。見本の座標や許可表は持たない。
  */
@@ -18,7 +20,18 @@ export default function scanEdgeInset() {
   let frame = title.closest('[data-page-template]')
   if (!frame) for (let p = title.parentElement; p && p !== main.parentElement; p = p.parentElement) if (css(p).backgroundColor === 'rgb(255, 255, 255)') frame = p
   if (!frame) return findings
-  const board = frame.getBoundingClientRect()
+  const side = (c, s) => c[`border${s}Style`] !== 'none' && parseFloat(c[`border${s}Width`]) > 0
+  const painted = c => c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.backgroundColor !== 'transparent'
+  const outerShadow = c => c.boxShadow.split(/,(?![^()]*\))/).some(shadow => shadow.trim() !== 'none' && !/\binset\b/.test(shadow))
+  const groundBehind = el => { for (let p = el.parentElement; p; p = p.parentElement) if (painted(css(p))) return css(p).backgroundColor; return null }
+  const isBoard = el => { const c = css(el); return (side(c, 'Left') && side(c, 'Right')) || outerShadow(c) || (painted(c) && c.backgroundColor !== groundBehind(el)) }
+  let surface = frame
+  while (surface !== main && !isBoard(surface)) surface = surface.parentElement
+  // どこにも見える面が無ければ、枠そのものを板とみなす。
+  if (!isBoard(surface)) surface = frame
+  const board = surface.getBoundingClientRect()
+  const frameBox = frame.getBoundingClientRect()
+  if (frameBox.left < board.left - 1 || frameBox.right > board.right + 1) findings.push({ kind: 'edge-hug', target: '[data-page-template]', text: 'frame', measure: { left: Math.round(frameBox.left - board.left), right: Math.round(board.right - frameBox.right), inset: 0 } })
   const inset = title.getBoundingClientRect().left - board.left
   // 型の標準24pxを基準にする。検査される側のCSS変数が壊れても基準を一緒に縮めない。
   const need = 24
@@ -41,8 +54,6 @@ export default function scanEdgeInset() {
     }
     return parts.slice(-4).join(' > ')
   }
-  const side = (c, s) => c[`border${s}Style`] !== 'none' && parseFloat(c[`border${s}Width`]) > 0
-  const painted = c => c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.backgroundColor !== 'transparent'
   const kind = el => {
     if (el.matches('[data-template-region="toolbar"]')) return 'toolbar'
     if (el.matches('[data-kpi-strip]')) return el.parentElement?.closest('[data-kpi-strip]') ? null : 'band'
