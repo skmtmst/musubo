@@ -137,7 +137,6 @@ export function AffiliateArchiveDialog({
     >
       <OperationTargetSummary accounts={[{ id: loadedScopeRef.current === scope ? targetAccountId ?? '' : '', name: loadedScopeRef.current === scope && targetAccountId ? undefined : '不明' }]} externalTarget={{ label: '対象件数', name: target ? '1件' : null }} />
       {scope?.stale ? <Notice tone="warn" message="対象が変わりました。閉じて確認し直してください。" /> : null}
-      {change.reloadButton}
       {phase === 'loading' ? (
         <ListState kind="loading" title="使われている場所を確認しています" />
       ) : phase === 'error' ? (
@@ -149,6 +148,7 @@ export function AffiliateArchiveDialog({
         />
       ) : impact ? (
         <div className="space-y-4">
+          {change.outcomeNotice}
           <Notice tone="warn" role="alert" heading={<> <h3>アーカイブすると、次の3つが変わります</h3> </>}>
 
             {/*

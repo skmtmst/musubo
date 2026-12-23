@@ -192,6 +192,7 @@ describe('紹介の再開で返事が無かった時', () => {
     press()
     await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('再開できたか確認できません。一覧も読み直せませんでした'))
     expect(screen.getByRole('dialog').textContent).not.toContain('再開できませんでした')
+    expect(screen.getByRole('dialog').textContent).not.toContain('失敗')
   })
 
   it('再開の結果も一覧も読めない時は同じ窓で再送できない', async () => {

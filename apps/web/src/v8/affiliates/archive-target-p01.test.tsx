@@ -106,6 +106,7 @@ it('返事が無い後は、一覧を読んでいる間も読めなかった後�
  expect(opened.button().disabled).toBe(true)
  fail(new TypeError('Failed to fetch'))
  const reload = await opened.reload()
+ expect(screen.getByRole('dialog').textContent).not.toContain('失敗')
  expect(opened.button().disabled).toBe(true)
  expect(opened.onClose).not.toHaveBeenCalled()
  calls.list.mockResolvedValueOnce(person(true))

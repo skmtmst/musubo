@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { isApiErrorInstance } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
+import Notice from '@/components/shared/notice'
 import { notifyToast } from '@/components/shared/toast'
 import { api } from '@/lib/api'
 
@@ -30,8 +31,8 @@ export type ReferralChange = {
 }
 
 type Scope = { targetId: string; accountId: string | null | undefined; stale: boolean }
-type View = { scope: Scope | null; busy: boolean; error: string; unknown: 'checking' | 'unreadable' | null }
-const IDLE: View = { scope: null, busy: false, error: '', unknown: null }
+type View = { scope: Scope | null; busy: boolean; error: string; notice: string; unknown: 'checking' | 'unreadable' | null }
+const IDLE: View = { scope: null, busy: false, error: '', notice: '', unknown: null }
 
 /** 通信の途切れ・時間切れ・サーバーの不調は、変わったかどうかを言い切れない。 */
 export function isUnknownReferralOutcome(cause: unknown): boolean {
@@ -49,6 +50,13 @@ function useOpenedScope(target: ReferralTarget | null, accountId: string | null 
     ref.current = { targetId: target.id, accountId, stale: false }
   } else if (ref.current.accountId !== accountId) ref.current.stale = true
   return ref
+}
+
+/** 窓の中身が長くて下まで送っていても、出た時に見える所へ寄せる。 */
+function OutcomeNotice({ message, action }: { message: string; action?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest' }) }, [])
+  return <div ref={ref}><Notice tone="warn" role="alert" message={message} action={action} /></div>
 }
 
 export function useReferralChange({ target, accountId, onClose, onChanged }: {
@@ -75,7 +83,7 @@ export function useReferralChange({ target, accountId, onClose, onChanged }: {
   const show = (next: Partial<View>) => setState({ ...IDLE, ...next, scope })
 
   const confirmByList = async (change: ReferralChange, name: string) => {
-    show({ unknown: 'checking', error: `${change.asked}確認できません。一覧を読み直しています。` })
+    show({ unknown: 'checking', notice: `${change.asked}確認できません。一覧を読み直しています。` })
     let result: 'done' | 'not-done' | 'missing' | 'unreadable' = 'unreadable'
     try {
       const list = change.accountId ? await api.affiliates.list(change.accountId) : null
@@ -90,10 +98,10 @@ export function useReferralChange({ target, accountId, onClose, onChanged }: {
       onChanged()
       onClose()
       notifyToast(change.foundDoneText)
-    } else if (result === 'not-done') show({ error: change.notDoneText })
+    } else if (result === 'not-done') show({ notice: change.notDoneText })
     else show({
       unknown: 'unreadable',
-      error: result === 'missing'
+      notice: result === 'missing'
         ? `${change.asked}確認できません。一覧にこの人が見つかりませんでした。`
         : `${change.asked}確認できません。一覧も読み直せませんでした。通信を確かめて、一覧を読み直してください。`,
     })
@@ -145,10 +153,16 @@ export function useReferralChange({ target, accountId, onClose, onChanged }: {
     error: view.error,
     locked: view.unknown !== null,
     run,
-    reloadButton: view.unknown ? (
-      <Button type="button" onClick={recheck} disabled={view.unknown === 'checking'} busy={view.unknown === 'checking'} busyLabel="読み直しています">
-        <RotateCcw size={16} aria-hidden="true" /> 一覧を読み直す
-      </Button>
+    /** 結果が分からない時の知らせ。失敗の欄には出さない。 */
+    outcomeNotice: view.notice ? (
+      <OutcomeNotice
+        message={view.notice}
+        action={view.unknown ? (
+          <Button type="button" onClick={recheck} disabled={view.unknown === 'checking'} busy={view.unknown === 'checking'} busyLabel="読み直しています">
+            <RotateCcw size={16} aria-hidden="true" /> 一覧を読み直す
+          </Button>
+        ) : undefined}
+      />
     ) : null,
   }
 }
@@ -189,7 +203,7 @@ export function AffiliateResumeDialog({ target, accountId, onClose, onChanged }:
       onConfirm={resume}
       onCancel={onClose}
     >
-      {change.reloadButton}
+      {change.outcomeNotice}
     </ConfirmDialog>
   )
 }
