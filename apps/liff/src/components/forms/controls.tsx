@@ -324,9 +324,10 @@ export function RestaurantDayChoices({ options, value, onChange, semantics = 'ra
   useLayoutEffect(() => {
     const box = band.current, cell = box?.children[at] as HTMLElement | undefined;
     if (!scrolls || !box || !cell) return;
-    const left = cell.offsetLeft - box.offsetLeft, right = left + cell.offsetWidth;
-    if (left < box.scrollLeft) box.scrollLeft = left;
-    else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
+    const start = (index: number) => { const el = box.children[Math.max(0, index)] as HTMLElement; return el.offsetLeft - (box.children[0] as HTMLElement).offsetLeft; };
+    if (start(at) < box.scrollLeft) box.scrollLeft = start(at);
+    // 右の外なら、日の頭で止まる位置へ送り、選んだ日が切れずに全部見えるようにする（6日ぶんが全部見える幅）。
+    else if (start(at) + cell.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = start(at - 5);
   }, [scrolls, at]);
   useEffect(() => () => clearTimeout(settle.current), []);
   function scrolled() {
