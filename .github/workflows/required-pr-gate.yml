@@ -19,7 +19,11 @@ jobs:
   changes:
     name: Classify and validate the change
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      comparison_base: ${{ steps.comparison_base.outputs.sha }}
       full_suite: ${{ steps.scope.outputs.full_suite }}
       db_tests: ${{ steps.scope.outputs.db_tests }}
       docs_tests: ${{ steps.scope.outputs.docs_tests }}
@@ -35,9 +39,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Protect command-center owned documents
+      # 検査を走らせる範囲は、下の scope と heavy_scope が今までどおりPRの相手から決める。
+      - name: Choose the comparison base for old-version checks
+        id: comparison_base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/resolve-comparison-base.py
+
+      - name: Protect command-center owned documents
+        env:
+          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.head_ref }}
         run: |
@@ -154,7 +169,7 @@ jobs:
       # 変更した直後に書くのが一番正確なので、PRの時点で見る。
       - name: Require a release-log entry
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ steps.comparison_base.outputs.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -309,7 +324,9 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-guard-execution-counts.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-shards.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-ci-split.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-resolve-comparison-base.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-registry.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-release-readiness.py
 
   repository-checks:
     name: Repository and shared checks
@@ -330,7 +347,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Guard shared pattern ownership
         env:
-          PATTERN_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PATTERN_BASE_SHA: ${{ needs.changes.outputs.comparison_base }}
         run: |
           if [ -n "$PATTERN_BASE_SHA" ]; then
             node scripts/visual-qa/v8-pattern-audit.mjs \
@@ -341,7 +358,7 @@ jobs:
           fi
       - name: Guard newly added source visual contracts
         env:
-          SOURCE_CONTRACT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SOURCE_CONTRACT_BASE_SHA: ${{ needs.changes.outputs.comparison_base }}
         run: |
           node --test scripts/verify-no-source-visual-contracts.test.mjs scripts/source-provenance.test.mjs
           base="${SOURCE_CONTRACT_BASE_SHA:-$(git rev-parse HEAD^)}"
@@ -583,7 +600,7 @@ jobs:
 
       # 管理画面のビルド・サーバーを使わない故障対照だけを速い必須へ置く。
       - name: Additional fast V8 standalone guards
-        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/coupon-preview.test.mjs apps/web/scripts/v8-guard/date-group.test.mjs apps/web/scripts/v8-guard/floating-surface.test.mjs apps/web/scripts/v8-guard/insert-token-fit.test.mjs apps/web/scripts/v8-guard/list-row-tag-first.test.mjs apps/web/scripts/v8-guard/saved-search-label.test.mjs apps/web/scripts/v8-guard/screen-ready.test.mjs apps/web/scripts/v8-guard/presentation-ready.test.mjs apps/web/scripts/v8-guard/short-text.test.mjs apps/web/scripts/v8-guard/table-control-sizing.test.mjs apps/web/scripts/v8-guard/verification-list.test.mjs apps/web/scripts/v8-guard/board-print.test.mjs apps/web/scripts/v8-guard/followup-card-align.test.mjs apps/web/scripts/v8-guard/event-drawer-layout.test.mjs apps/web/scripts/v8-guard/list-board-bottom.test.mjs
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/coupon-preview.test.mjs apps/web/scripts/v8-guard/date-group.test.mjs apps/web/scripts/v8-guard/floating-surface.test.mjs apps/web/scripts/v8-guard/insert-token-fit.test.mjs apps/web/scripts/v8-guard/list-row-tag-first.test.mjs apps/web/scripts/v8-guard/list-lead-start.test.mjs apps/web/scripts/v8-guard/saved-search-label.test.mjs apps/web/scripts/v8-guard/screen-ready.test.mjs apps/web/scripts/v8-guard/presentation-ready.test.mjs apps/web/scripts/v8-guard/short-text.test.mjs apps/web/scripts/v8-guard/table-control-sizing.test.mjs apps/web/scripts/v8-guard/verification-list.test.mjs apps/web/scripts/v8-guard/board-print.test.mjs apps/web/scripts/v8-guard/followup-card-align.test.mjs apps/web/scripts/v8-guard/event-drawer-layout.test.mjs apps/web/scripts/v8-guard/list-board-bottom.test.mjs
 
   mcp-checks:
     name: MCP contract tests, typecheck and build
@@ -798,7 +815,7 @@ jobs:
     - name: Build the base admin against the same mock API
       if: steps.scope.outputs.run == 'true' && steps.scope.outputs.compare == 'true'
       env:
-        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        BASE_SHA: ${{ needs.changes.outputs.comparison_base }}
       run: |
         git worktree add /tmp/base "$BASE_SHA"
         cd /tmp/base

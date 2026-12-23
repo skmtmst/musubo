@@ -17,7 +17,9 @@ export function referenceScope(table:string):string{
  if(['media','media_versions','media_usages'].includes(table))return `${table}.${table==='media'?'id':'media_id'} IN(SELECT media_id FROM hq_media WHERE tenant_id=?)`;
  if(table==='hq_media_deliveries')return 'hq_media_deliveries.hq_media_id IN(SELECT id FROM hq_media WHERE tenant_id=?)';
  if(table==='banner_image_deliveries')return 'banner_image_deliveries.banner_image_id IN(SELECT id FROM banner_images WHERE tenant_id=?)';
- if(table==='forms' || table==='form_versions')return `${table}.${table==='forms'?'id':'form_id'} IN(SELECT fa.form_id FROM form_accounts fa JOIN line_accounts a ON a.id=fa.line_account_id WHERE a.tenant_id=?)`;
+ // どのアカウントにも紐付いていないフォームは持ち主を確かめられないので、見る側に入れる。
+ if(table==='forms' || table==='form_versions'){const id=`${table}.${table==='forms'?'id':'form_id'}`;
+  return `(${id} IN(SELECT fa.form_id FROM form_accounts fa JOIN line_accounts a ON a.id=fa.line_account_id WHERE a.tenant_id=?) OR NOT EXISTS(SELECT 1 FROM form_accounts fa WHERE fa.form_id=${id}))`;}
  if(table==='workflow_steps')return "workflow_steps.scope_id='tenant:'||? AND workflow_steps.process_kind IN('banner_generation','banner_quota')";
  return `${table}.tenant_id=?`;
 }

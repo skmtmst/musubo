@@ -80,7 +80,7 @@ describe('previewFriendAddRoutingDefinition', () => {
 
 describe('の流入経路別ルール', () => {
   async function setupRule(routeIds: string[], options: {
-    fallback?: boolean; scenarioId?: string | null; priority?: number; actions?: unknown[];
+    allRoutes?: boolean; fallback?: boolean; scenarioId?: string | null; priority?: number; actions?: unknown[];
   } = {}) {
     const { db, raw } = createTestD1()
     raw.prepare(`INSERT INTO line_accounts (id, name, channel_id, channel_secret, channel_access_token)
@@ -88,7 +88,7 @@ describe('の流入経路別ルール', () => {
     insertFriend(raw, 'friend-v6', { line_account_id: 'acc-v6', unfollow_count: 0 })
     raw.prepare(`INSERT INTO scenarios (id, name, trigger_type, is_active, line_account_id)
                  VALUES ('scenario-v6', 'ようこそ', 'friend_add', 1, 'acc-v6')`).run()
-    // 実行時は設定が指す流入リンクの持ち物も確かめるので、実データを置く。
+    // 実行時は設定が指す友だち追加URLの持ち物も確かめるので、実データを置く。
     for (const [index, routeId] of routeIds.entries()) {
       raw.prepare(`INSERT OR IGNORE INTO entry_routes (id, name, ref_code, is_active, line_account_id)
                    VALUES (?, ?, ?, 1, 'acc-v6')`).run(routeId, routeId, `REF-${index}-${routeId}`)
@@ -106,6 +106,7 @@ describe('の流入経路別ルール', () => {
       (id, rule_id, version_number, definition_snapshot, status)
       VALUES (?, ?, 1, ?, 'published')`).run(versionId, ruleId, JSON.stringify({
       routeIds,
+      allRoutes: options.allRoutes,
       scenarioId: options.scenarioId === undefined ? 'scenario-v6' : options.scenarioId,
       messageType: 'scenario', messageText: '', timing: 'scenario', actions: options.actions ?? [],
       friendCondition: '', activeFrom: null, activeUntil: null,
@@ -113,13 +114,52 @@ describe('の流入経路別ルール', () => {
     return { db, raw, ruleId, versionId }
   }
 
-  test('確定した流入リンクに合う公開版を1件だけ選ぶ', async () => {
+  test('確定した友だち追加URLに合う公開版を1件だけ選ぶ', async () => {
     const { db, ruleId, versionId } = await setupRule(['route-known'])
     const result = await applyFriendAddRouting(
       db, 'acc-v6', { id: 'friend-v6', unfollow_count: 0 }, undefined, { entryRouteId: 'route-known' },
     )
     expect(result).toMatchObject({ routed: true, ruleId, ruleVersionId: versionId, suppressed: false })
     expect(result.enrollments).toHaveLength(1)
+  })
+
+  test.each([null, 'route-known'])('全経路の公開版は経路 %s で1件だけ選ばれる', async (entryRouteId) => {
+    const { db, raw, ruleId } = await setupRule([], { allRoutes: true })
+    const result = await applyFriendAddRouting(
+      db, 'acc-v6', { id: 'friend-v6', unfollow_count: 0 }, undefined, { entryRouteId },
+    )
+    expect(result).toMatchObject({ routed: true, ruleId, suppressed: false })
+    expect(result.enrollments).toHaveLength(1)
+    expect(raw.prepare('SELECT COUNT(*) AS count FROM friend_scenarios').get()).toEqual({ count: 1 })
+  })
+
+  test('全経路と個別の経路が重なっても優先順位で1件を選び、条件不一致では受け皿へ落ちない', async () => {
+    const { db, raw, versionId } = await setupRule(['route-known'], { priority: 2 })
+    raw.prepare(`INSERT INTO friend_add_rules
+      (id, line_account_id, friend_kind, name, priority, status, current_version_id)
+      VALUES ('rule-all', 'acc-v6', 'first_time', '全経路', 3, 'published', 'version-all')`).run()
+    const source = (raw.prepare('SELECT definition_snapshot FROM friend_add_rule_versions WHERE id=?').get(versionId) as { definition_snapshot: string }).definition_snapshot
+    const all = { ...JSON.parse(source), allRoutes: true, routeIds: [], messageType: 'text', messageText: '全経路' }
+    raw.prepare(`INSERT INTO friend_add_rule_versions
+      (id, rule_id, version_number, definition_snapshot, status)
+      VALUES ('version-all', 'rule-all', 1, ?, 'published')`).run(JSON.stringify(all))
+    const friend = { id: 'friend-v6', unfollow_count: 0 }
+    const first = await applyFriendAddRouting(db, 'acc-v6', friend, undefined, { entryRouteId: 'route-known' })
+    expect(first.ruleId).toBe('rule-route')
+    const ordinary = await applyFriendAddRouting(db, 'acc-v6', friend, undefined, { entryRouteId: null })
+    expect(ordinary).toMatchObject({ ruleId: 'rule-all', messageText: '全経路', suppressed: false })
+    raw.prepare("UPDATE friend_add_rules SET priority=1 WHERE id='rule-all'").run()
+    const second = await applyFriendAddRouting(db, 'acc-v6', friend, undefined, { entryRouteId: 'route-known' })
+    expect(second).toMatchObject({ ruleId: 'rule-all', enrollments: [] })
+    raw.prepare("UPDATE friend_add_rule_versions SET status='retired' WHERE id='version-all'").run()
+    raw.prepare(`INSERT INTO friend_add_rule_versions
+      (id, rule_id, version_number, definition_snapshot, status)
+      VALUES ('version-all-2', 'rule-all', 2, ?, 'published')`).run(
+      JSON.stringify({ ...all, friendCondition: '古い読めない条件' }),
+    )
+    raw.prepare("UPDATE friend_add_rules SET current_version_id='version-all-2' WHERE id='rule-all'").run()
+    const stopped = await applyFriendAddRouting(db, 'acc-v6', friend, undefined, { entryRouteId: null })
+    expect(stopped).toMatchObject({ ruleId: 'rule-all', suppressed: true, enrollments: [] })
   })
 
   test('経路を確定できないときは削除できない受け皿を選び、未設定なら安全に抑止する', async () => {

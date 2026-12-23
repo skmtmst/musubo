@@ -250,7 +250,7 @@ export default function TriggerEditor({
   const hasFriendAdd = draft.some((t) => t.kind === 'friend_add')
   const hasTagTrigger = draft.some((t) => t.kind === 'tag_added')
   const usedTagIds = new Set(draft.filter((t) => t.kind === 'tag_added').map((t) => t.tagId))
-  const tagName = (id: string | null) => tags.find((t) => t.id === id)?.name ?? '（消されたタグ）'
+  const tagName = (id: string | null) => tags.find((t) => t.id === id)?.name ?? '（削除されたタグ）'
 
   return (
     <SaveErrorScope errors={saveErrors}><Dialog
@@ -309,9 +309,6 @@ export default function TriggerEditor({
               )
             })}
           </div>
-          <p className="text-ink-faint mt-2 text-xs leading-relaxed">
-            フォーム回答・予約確定・手動開始・API・Webhook をきっかけにする口は、まだ繋がっていません。繋がると、ここから足せるようになります。
-          </p>
 
           {/* いま設定しているきっかけ（下書き）。 */}
           {loading ? (

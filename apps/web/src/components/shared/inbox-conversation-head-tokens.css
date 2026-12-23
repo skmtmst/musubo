@@ -1,0 +1,6 @@
+:root {
+  --tpl-inbox-chead-who-basis: 220px;     /* 名前の欄をまず取る幅。担当の欄が先に縮む */
+  --tpl-inbox-chead-op-min: 112px;        /* 担当の欄の下限（印＋3文字＋…＋矢印）。これより狭いなら印だけ */
+  --tpl-inbox-chead-op-max: 200px;        /* 担当の欄の上限 */
+  --tpl-inbox-chead-icon-gap: 4px;        /* 🔍 と … の間 */
+}

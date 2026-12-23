@@ -1040,7 +1040,7 @@ templates.delete('/api/templates/:id', requireDeliveryAccess('templates'), async
       return inputError(c, { success: false, error: '下書きの版が正しくありません' }, 400, ['expectedDraftRevision']);
     }
     if (expectedDraftRevision !== undefined && (Number(existing.published_version ?? 0) !== 0 || Number(existing.draft_revision ?? 0) !== Number(expectedDraftRevision))) {
-      return c.json({ success: false, error: '下書きの状態が変わったため消せません。読み直して確認してください。', code: 'DRAFT_CHANGED' }, 409);
+      return c.json({ success: false, error: '下書きの状態が変わったため削除できません。読み直して確認してください。', code: 'DRAFT_CHANGED' }, 409);
     }
     // ON DELETE SET NULL や本文の控えがあっても、参照中の設定を運用者に知らせず
     // 切ることはしない。すべての利用先を先に差し替えてもらう。
@@ -1081,7 +1081,7 @@ templates.delete('/api/templates/:id', requireDeliveryAccess('templates'), async
       }, 409);
     }
     if (expectedDraftRevision !== undefined) {
-      if (!await deleteCreatedTemplateDraft(c.env.DB, id, Number(expectedDraftRevision))) return c.json({ success: false, error: '下書きの状態が変わったため消せません。読み直して確認してください。', code: 'DRAFT_CHANGED' }, 409);
+      if (!await deleteCreatedTemplateDraft(c.env.DB, id, Number(expectedDraftRevision))) return c.json({ success: false, error: '下書きの状態が変わったため削除できません。読み直して確認してください。', code: 'DRAFT_CHANGED' }, 409);
     } else await deleteTemplate(c.env.DB, id);
     return c.json({ success: true, data: null });
   } catch (err) {

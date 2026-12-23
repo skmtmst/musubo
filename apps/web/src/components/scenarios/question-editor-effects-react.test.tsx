@@ -84,5 +84,5 @@ it('ID69: 実行されない設定の消す操作は押せる形（text）', asy
   value.choices = [{ key: 'a', label: 'サイトを開く', behavior: 'url', url: 'https://example.com/x', removeTagIds: ['tag-vip'] }] as ScenarioQuestion['choices']
   await renderEditor({ value })
   /* 直す前の素のbuttonだと data-variant が無く落ちる。 */
-  expect(screen.getByRole('button', { name: '実行されない設定を消す' }).getAttribute('data-variant')).toBe('text')
+  expect(screen.getByRole('button', { name: '実行されない設定を削除する' }).getAttribute('data-variant')).toBe('text')
 })

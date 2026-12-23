@@ -30,9 +30,9 @@ export function currentRichMenuLine(current: FriendRichMenuState | null): string
 
 /** 失敗の知らせ。欄の表示は、変更が成功するまで今のまま。 */
 function changeErrorText(caught: unknown): string {
-  if (caught instanceof ApiError && caught.status === 404) return 'このリッチメニューが見つかりません。消された可能性があります。一覧を読み直して選び直してください。'
+  if (caught instanceof ApiError && caught.status === 404) return 'このリッチメニューが見つかりません。削除された可能性があります。一覧を読み直して選び直してください。'
   if (caught instanceof ApiError && caught.status === 403) return 'この操作をする権限がありません。オーナーか管理者に頼んでください。'
-  return 'LINE がメニューの変更を受け付けませんでした。友だちがブロックしているか、メニューが消された可能性があります。表示は前のままです。'
+  return 'LINE がメニューの変更を受け付けませんでした。友だちがブロックしているか、メニューが削除された可能性があります。表示は前のままです。'
 }
 
 /**

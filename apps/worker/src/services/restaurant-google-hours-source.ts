@@ -1,3 +1,4 @@
+import { inventoryReviewStatement } from './restaurant-inventory-review-queue.js';
 import { v1LocationName, type GoogleProfile } from './google-business-profile.js';
 import { PROFILE_FOR_CONNECTION_SQL, primaryGoogleConnection } from './google-connection-primary.js';
 import { validateRestaurantOpeningHours, type OpeningDay } from './restaurant-inventory.js';
@@ -84,10 +85,10 @@ export async function syncGoogleOpeningWeek(
   const saved = await db.prepare('SELECT hours_json,updated_by FROM rt_opening_hours_settings WHERE store_id=?')
     .bind(storeId).first<{ hours_json: string; updated_by: string }>();
   if (saved?.hours_json === json && saved.updated_by === 'google_business') return true;
-  await db.prepare(`INSERT INTO rt_opening_hours_settings(store_id,hours_json,updated_by)
+  await db.batch([db.prepare(`INSERT INTO rt_opening_hours_settings(store_id,hours_json,updated_by)
     VALUES(?,?,'google_business') ON CONFLICT(store_id) DO UPDATE SET
       hours_json=excluded.hours_json,version=rt_opening_hours_settings.version+1,
       updated_by='google_business',updated_at=datetime('now')`)
-    .bind(storeId, json).run();
+    .bind(storeId, json),inventoryReviewStatement(db,storeId,'google_hours_saved')]);
   return true;
 }

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { limitD1Patterns } from '../test-utils/d1-pattern-limit.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import type { Env } from '../worker-env.js';
 import { hqTemplates } from './hq-templates.js';
@@ -280,12 +281,27 @@ describe('HQ authoring Web payload to HTTP/SQLite/R2 distribution',()=>{
     expect((await uploadRawWidth('large.png','2500','')).status).toBe(422);
     expect(bucket.put).not.toHaveBeenCalled();
   });
-  test('R568: cancelled upload is reclaimed after the ownership check',async()=>{
-    const uploaded=await upload();expect(uploaded.status).toBe(201);const r2Key=uploaded.body.data.r2Key as string;
-    const removed=await removeMedia(r2Key);
-    expect(removed.status,JSON.stringify(removed.body)).toBe(200);expect(removed.body.data).toEqual({deleted:true});expect(objects.size).toBe(0);
-    const repeated=await removeMedia(r2Key);
-    expect(repeated.status).toBe(200);expect(repeated.body.data).toEqual({deleted:false});
+  const addVersion=(tenant:string,definition:unknown)=>{
+    sql.raw.prepare("INSERT INTO hq_templates(id,tenant_id,template_type,name) VALUES('kept',?,'template','ひな形')").run(tenant);
+    sql.raw.prepare("INSERT INTO hq_template_versions(id,tenant_id,template_id,version,definition_json,content_hash) VALUES('kept-v',?,'kept',1,?,'h')").run(tenant,JSON.stringify(definition));
+  };
+  test.each<[string,(r2Key:string)=>void]>([
+    ['版も実行も無い',()=>{}],
+    ['文字の行が無い版だけがある',()=>addVersion('tenant',{count:1})],
+    ['別の統括の版だけがある',()=>addVersion('other',{text:'別の統括'})],
+    ['この統括の版で使用中',r2Key=>addVersion('tenant',{media:[{r2Key}]})],
+    ['この統括の版が別の内容で、未使用',()=>addVersion('tenant',{text:'無関係な本文'})],
+    ['統括の一斉配信で使用中',r2Key=>{sql.raw.prepare("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES('run','tenant','request','owner',?)").run(JSON.stringify({messageContent:`https://worker.test/images/${r2Key}`}));}],
+  ])('取り消しは成功を返し、画像は消さない: %s',async(_label,arrange)=>{
+    limitD1Patterns(sql.raw);
+    const r2Key=(await upload()).body.data.r2Key as string;
+    arrange(r2Key);
+    for(let count=0;count<2;count++)expect(await removeMedia(r2Key)).toEqual({status:200,body:{success:true,data:{deleted:false}}});
+    expect(bucket.delete).not.toHaveBeenCalled();expect([...objects.keys()]).toEqual([r2Key]);
+  });
+  test('もう無い画像の取り消しも、これまでどおり成功を返す',async()=>{
+    const r2Key=(await upload()).body.data.r2Key as string;objects.clear();
+    expect(await removeMedia(r2Key)).toEqual({status:200,body:{success:true,data:{deleted:false}}});
   });
   test('R568: delete refuses another tenant key and malformed keys without touching R2',async()=>{
     const uploaded=await upload();expect(uploaded.status).toBe(201);

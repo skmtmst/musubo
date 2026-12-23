@@ -153,7 +153,7 @@ function stampTablesSnapshot(){
  const tables=f.raw.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'visit_stamp_*' ORDER BY name").all() as {name:string}[];
  return JSON.stringify(tables.map(({name})=>[name,f.raw.prepare('SELECT rowid,* FROM '+name+' ORDER BY rowid').all()]));
 }
-it('重複で消した旧財布の押印・使用取消は断り、付け替えた旧財布の訂正は従来どおり行う',async()=>{
+it('重複で削除された旧財布の押印・使用取消を断り、付け替えた旧財布の訂正を残る人に反映する',async()=>{
  await setStampPin(f.db,'a','staff','1234');
  const {reverseStampEntry}=await import('./visit-stamps.js');
  const makeCard=async()=>{
@@ -182,7 +182,7 @@ it('重複で消した旧財布の押印・使用取消は断り、付け替え�
  expect(f.raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
-it('重複で消した旧財布からは復元も追加引継もできず、付け替えたカードの訂正は再開できる',async()=>{
+it('重複で削除された旧財布の復元・追加引継を断り、付け替えたカードには訂正分を反映する',async()=>{
  await setStampPin(f.db,'a','staff','1234');
  const {reverseStampEntry}=await import('./visit-stamps.js');
  const {restoreMilestoneEntry}=await import('./visit-stamp-corrections.js');

@@ -117,7 +117,7 @@ describe.each(cases)('$title の一覧', (testCase) => {
     for (const label of rowMenu.filter((label) => !label.includes('移す'))) expect(contextLabels).toContain(label)
   })
 
-  it(`「${testCase.removeLabel}」は確認の窓を通し、選んだだけでは消さない`, async () => {
+  it(`「${testCase.removeLabel}」は確認の窓を通し、選んだだけでは削除しない`, async () => {
     render(testCase.view())
     await screen.findAllByText(testCase.names[1])
     fireEvent.click(screen.getByRole('button', { name: `${testCase.menu}「${testCase.names[0]}」の操作` }))

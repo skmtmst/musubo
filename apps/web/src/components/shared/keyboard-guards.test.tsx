@@ -102,7 +102,7 @@ describe('いくつも選ぶ箱（MultiSelect）', () => {
 
 describe('フォルダを足す窓', () => {
   it('変換の確定の Enter で書きかけの名前のフォルダを作らない', async () => {
-    render(<FolderAddDialog kind="tag" onClose={() => {}} onAdded={() => {}} />)
+    render(<FolderAddDialog onReload={() => {}} kind="tag" onClose={() => {}} onAdded={() => {}} />)
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: 'あき' } })
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true })

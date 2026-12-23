@@ -483,13 +483,13 @@ describe('受信箱の保存検索URL復元(N-021)', () => {
     await flush()
     await openSavedViews()
     // 名前の隣に削除ボタンを常設しない。
-    expect([...document.body.querySelectorAll('button')].some((button) => button.textContent?.trim() === '保存した検索を削除')).toBe(false)
+    expect([...document.body.querySelectorAll('button')].some((button) => button.textContent?.trim() === '保存した検索を削除する')).toBe(false)
 
     const menu = [...document.body.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === '未対応・期限超過の操作')
     expect(menu).toBeTruthy()
     await act(async () => { menu!.click() })
     await flush()
-    const remove = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], button')].find((item) => item.textContent?.trim() === '保存した検索を削除')
+    const remove = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], button')].find((item) => item.textContent?.trim() === '保存した検索を削除する')
     expect(remove).toBeTruthy()
     const before = net.calls.filter((call) => call.startsWith('GET /api/inbox/saved-views')).length
     await act(async () => { remove!.click() })

@@ -1389,6 +1389,15 @@
   "entry_route_genres": {
     "category": "global"
   },
+  "entry_route_slugs": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "entry_route_id",
+      "parent": "entry_routes",
+      "parentColumn": "id"
+    }
+  },
   "entry_route_stop_suppressions": {
     "category": "purge",
     "scope": {
@@ -5552,5 +5561,23 @@
   },
   "visit_stamp_issue_allocations": {
     "category": "retain"
+  },
+  "rt_inventory_window_tasks": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
+  "rt_inventory_window_outbox": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "task_id",
+      "parent": "rt_inventory_window_tasks",
+      "parentColumn": "id"
+    }
   }
 }

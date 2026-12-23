@@ -47,9 +47,9 @@ describe('削除の結果', () => {
   it('保存に失敗したら行を戻して知らせる', async () => {
     const commit = vi.fn().mockResolvedValue({ success: false, error: 'x' })
     render(<><ToastHost /><Rows ids={['a', 'b']} /></>)
-    await act(async () => { api.schedule({ ids: ['a'], message: '消しました', commit, failureMessage: '消せませんでした。' }); await vi.advanceTimersByTimeAsync(0) })
+    await act(async () => { api.schedule({ ids: ['a'], message: '削除しました', commit, failureMessage: '削除できませんでした。' }); await vi.advanceTimersByTimeAsync(0) })
     expect(commit).toHaveBeenCalledTimes(1)
     expect(rows()).toEqual(['a', 'b'])
-    expect(screen.getByText('消せませんでした。')).toBeTruthy()
+    expect(screen.getByText('削除できませんでした。')).toBeTruthy()
   })
 })

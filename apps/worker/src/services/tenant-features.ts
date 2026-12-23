@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
-import { restaurantTestEnabled } from '../lib/environment-features.js';
+import { restaurantChoiceRequired, restaurantTestEnabled } from '../lib/environment-features.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { dbFor } from './db-router.js';
 
@@ -47,7 +47,7 @@ export function restaurantAccessMode(
   const key = `${tenantId}\u0000${accountId ?? ''}`;
   const cached = reads.get(key);
   if (cached) return cached;
-  const read = readRestaurantAccessMode(dbFor(c.env), tenantId, accountId);
+  const read = readRestaurantAccessMode(dbFor(c.env), tenantId, accountId, restaurantChoiceRequired(c.env));
   reads.set(key, read);
   read.catch(() => reads!.delete(key));
   return read;
@@ -57,7 +57,10 @@ async function readRestaurantAccessMode(
   db: D1Database,
   tenantId: string,
   accountId: string | null,
+  choiceRequired: boolean,
 ): Promise<'legacy' | 'account' | null> {
+  // 本番では選択だけで決める。古い統括の許可が残っていても、範囲は選んだアカウントの店に限る。
+  if (choiceRequired) return accountId && await hasConfiguredRestaurantStyle(db, accountId, tenantId) ? 'account' : null;
   // 統括のパックとアカウントの業種は互いに依存しないので、同時に読む（パックがあればそちらを優先）。
   const [hasPack, configured] = await Promise.all([
     tenantHasFeaturePack(db, tenantId, 'restaurant'),
@@ -75,6 +78,21 @@ async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, t
       AND p.style = 'restaurant' AND p.selection_mode = 'configured' AND p.selected_at IS NOT NULL`)
     .bind(accountId, DEFAULT_TENANT_ID, tenantId).first();
   return configured !== null;
+}
+
+/** デリバリーと外部予約の対応表を使えるか。検証では統括の許可、本番では飲食店を選んだことで決まる。 */
+export async function restaurantDeliveryAllowed(c: Context<Env>, accountId: string | null): Promise<boolean> {
+  const mode = await restaurantAccessMode(c, accountId);
+  return mode === 'legacy' || (mode === 'account' && restaurantChoiceRequired(c.env));
+}
+
+/** お客さまの画面で、新しい予約とキャンセル待ちを受けてよい店か。登録済みの予約の確認・取消には使わない。 */
+export async function restaurantOpenForCustomers(env: Env['Bindings'], accountId: string): Promise<boolean> {
+  if (!restaurantTestEnabled(env)) return false;
+  if (!restaurantChoiceRequired(env)) return true;
+  return await dbFor(env).prepare(`SELECT 1 FROM account_styles
+    WHERE line_account_id = ? AND style = 'restaurant' AND selection_mode = 'configured' AND selected_at IS NOT NULL`)
+    .bind(accountId).first() !== null;
 }
 
 export async function restaurantEffectivelyEnabledForAccount(c: Context<Env>, accountId: string): Promise<boolean> {

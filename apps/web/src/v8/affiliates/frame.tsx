@@ -47,6 +47,8 @@ export type AffiliateTabCounts = Partial<Record<AffiliateTabKey, string>>
 export interface AffiliateShellContext {
   tab: AffiliateTabKey
   readonly: boolean
+  /** 権限を確かめている間。鍵や閲覧のみを出さず、押せないだけにする。 */
+  rolePending: boolean
   narrow: boolean
   accountId: string | null
   counts: AffiliateTabCounts
@@ -59,6 +61,7 @@ export interface AffiliateShellContext {
 export const AffiliateShell = createContext<AffiliateShellContext>({
   tab: 'affiliates',
   readonly: false,
+  rolePending: false,
   narrow: false,
   accountId: null,
   counts: {},

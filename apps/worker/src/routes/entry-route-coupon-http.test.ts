@@ -74,6 +74,21 @@ describe('クーポンQRのHTTP境界', () => {
     expect(test.raw.prepare('SELECT COUNT(*) AS n FROM entry_route_coupon_receipts').get()).toEqual({ n: 1 });
   });
 
+  it('元・前・今の末尾で同じクーポン受け取りを返す', async () => {
+    const firstSave = await request('/api/entry-routes/r', { urlSlug: 'qr-former' }, 'PATCH');
+    expect(firstSave.status).toBe(200);
+    expect((await request('/api/entry-routes/r', { urlSlug: 'qr-current' }, 'PATCH')).status).toBe(200);
+    let id = '';
+    for (const ref of ['qr','qr-former','qr-current']) {
+      const response = await request('/api/liff/entry-route-coupon', { ref }, 'POST', 'Bearer valid');
+      expect(response.status).toBe(200);
+      const body = await response.json() as { data: { receiptId: string } };
+      if (id) expect(body.data.receiptId).toBe(id);
+      id = body.data.receiptId;
+    }
+    expect(test.raw.prepare('SELECT COUNT(*) AS n FROM entry_route_coupon_receipts').get()).toEqual({ n: 1 });
+  });
+
   it('LIFFの使用は本人の受け取りだけ。再試行は同じ結果、別操作は回数の上限で拒む', async () => {
     const received = await request('/api/liff/entry-route-coupon', { ref: 'qr' }, 'POST', 'Bearer valid');
     const { data } = await received.json() as { data: { receiptId: string } };

@@ -9,11 +9,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useRef, useState, type ComponentProps } from 'react'
 import type { InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { api } from '@/lib/api'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const fixture = vi.hoisted(() => ({ picker: {} as { onPick?: (content: string) => void } }))
+const fixture = vi.hoisted(() => ({ picker: {} as { onPick?: (content: string) => void }, reason: undefined as string | undefined }))
 vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: async () => ({ success: true, data: [{ id: 'acc-1', name: '本店' }] }) }))
 vi.mock('@/components/chats/template-picker', () => ({ default: (props: typeof fixture.picker) => { fixture.picker = props; return null } }))
-vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: () => undefined }))
+vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: () => fixture.reason }))
 vi.mock('@/components/shared/sender-select', () => ({ default: () => null }))
 vi.mock('./schedule-dialog', () => ({ default: () => null }))
 const { default: InboxReplyComposer } = await import('./inbox-reply-composer')
@@ -23,14 +24,15 @@ const TEMPLATE = '{{name}}様\n日時：{{var.reservation_datetime}}\n人数：{
 const sent: string[] = []
 const composing: boolean[] = []
 
-function Harness({ initial = '', names = { vars: {}, varsComplete: true } }: { initial?: string; names?: Props['tokenNames'] }) {
+function Harness({ initial = '', names = { vars: {}, varsComplete: true }, role = 'owner', memo = false, sending = false, chatDetail = null }: { initial?: string; names?: Props['tokenNames']; role?: string | null; memo?: boolean; sending?: boolean; chatDetail?: Props['chatDetail'] }) {
   const [messageContent, setMessageContent] = useState(initial)
   const textareaRef = useRef<InsertTextFieldHandle>(null)
   const isComposingRef = useRef(false)
   const props = {
-    staffRole: 'owner', scheduledSends: [], pendingPack: null, messageContent, messageLength: messageContent.length,
-    pendingImage: null, pendingAttachment: null, quotedMessage: null, chatDetail: null, textareaRef, tokenNames: names,
+    staffRole: role, scheduledSends: [], pendingPack: null, messageContent, messageLength: messageContent.length,
+    pendingImage: null, pendingAttachment: null, quotedMessage: null, chatDetail, textareaRef, tokenNames: names,
     imageInputRef: { current: null }, isComposingRef, memoPopoverRef: { current: null }, showTemplatePicker: false,
+    showMemoEditor: memo, setShowMemoEditor: () => {}, sending,
     setShowTemplatePicker: () => {}, setMessageContent, selectedChatId: 'chat-1', selectedAccountId: 'acc-1', sendMode: 'enter',
     handleSendMessage: () => { sent.push(messageContent) },
     handleKeyDown: (event: { key: string; shiftKey: boolean; preventDefault: () => void; nativeEvent: { isComposing: boolean } }) => {
@@ -52,7 +54,7 @@ function caretAt(node: Node, offset: number) {
   window.getSelection()!.addRange(range)
 }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); sent.length = 0; composing.length = 0 })
+afterEach(() => { cleanup(); fixture.reason = undefined; verifiedStaffRole(null); vi.restoreAllMocks(); sent.length = 0; composing.length = 0 })
 
 it('テンプレートを入れると返信欄でも札の名前で読み、保存・送信の値は {{…}} のまま', async () => {
   vi.spyOn(api.chats, 'renderPreview').mockResolvedValue({ success: true, data: { content: '山田様\n日時：12月1日 18:00\n人数：2名\n{{var.closure_datetime}}', unresolved: ['var.closure_datetime'] } } as never)
@@ -141,7 +143,7 @@ it('入らない差し込みの注意は口の結果の全部を名前で出し�
   expect(notice.textContent).toContain('「予約の日時」はこの方の予約情報から値を取得できないため')
   expect(notice.textContent).toContain('「休業の日時」は共通情報に登録が無いため')
   expect(notice.textContent).toContain('「不明な差し込み」は送るときに置き換えられない形のため')
-  expect(notice.textContent).toContain('送る前にその部分を書き換えるか消してください')
+  expect(notice.textContent).toContain('送る前にその部分を書き換えるか削除してください')
   expect(notice.getAttribute('role')).toBe('note')
   expect(notice.textContent).not.toContain('{{')
   expect(screen.queryByRole('alert')).toBeNull()
@@ -163,4 +165,66 @@ it('見え方を確かめられなかった時は「問題なし」にせず、�
   await waitFor(() => expect(document.body.textContent).toContain('送ったときの見え方を確かめられませんでした。'))
   expect(document.querySelector('[data-send-preview]')).toBeNull()
   expect(raw()).toBe('{{var.guest_count}}名')
+})
+
+it('［差し込む］ボタンを上の道具の段の右に並べ、本文枠の中の行を消してカーソル位置へ挿入する', async () => {
+  verifiedStaffRole('owner')
+  vi.spyOn(api.chats, 'renderPreview').mockResolvedValue({ success: true, data: { content: '前山田さん後', unresolved: [] } } as never)
+  vi.spyOn(api.interpolation, 'candidates').mockResolvedValue({
+    success: true,
+    data: {
+      accountId: 'acc-1',
+      surface: 'chat',
+      media: 'line',
+      targetAccountIds: ['acc-1'],
+      capabilities: { dateOffset: false, daysUntil: false },
+      candidates: [{ id: 'name', token: '{{name}}', label: '名前', category: 'name', type: 'text', source: { kind: 'builtin', accountId: 'acc-1' }, disabledReason: null, example: '山田さん', perRecipient: true }],
+    },
+  } as never)
+
+  render(<Harness initial="前後" chatDetail={{ id: 'chat-1', friendId: 'fr-1', lineAccountId: 'acc-1' } as Props['chatDetail']} />)
+
+  const tplBtn = screen.getByRole('button', { name: 'テンプレートを選択' })
+  const optBtn = screen.getByRole('button', { name: '送信の設定' })
+  const insBtn = screen.getByRole('button', { name: '差し込む' })
+  expect(tplBtn.parentElement).toBe(optBtn.parentElement)
+  expect(optBtn.parentElement).toBe(insBtn.parentElement)
+  expect(optBtn.compareDocumentPosition(insBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+  // 本文の枠（InboxInputBox）の中に「差し込む … 項目を選ぶ」の行は置かず、文字数の表示は枠の中に残す
+  const inputBox = document.querySelector('[data-input-field]')!
+  expect(inputBox.querySelector('[data-message-insert-row]')).toBeNull()
+  expect(screen.queryByRole('button', { name: '項目を選ぶ' })).toBeNull()
+  expect(inputBox.textContent).toContain('2 / 5,000')
+
+  // カーソル位置（1文字目の後ろ）に挿入する
+  act(() => { editor().focus(); caretAt(editor().firstChild!, 1) })
+  fireEvent.click(insBtn)
+  const dialog = await screen.findByRole('dialog', { name: '差し込む項目を選ぶ' })
+  fireEvent.click(await within(dialog).findByRole('button', { name: '名前を差し込む' }))
+  expect(raw()).toBe('前{{name}}後')
+})
+
+it('社内メモ・閲覧のみ・送信中では［差し込む］を［テンプレートを選択］と同じ出し方・押せない理由にする', () => {
+  // 1. 社内メモのときは両方とも出さない
+  const view = render(<Harness memo chatDetail={{ id: 'chat-1', friendId: 'fr-1', lineAccountId: 'acc-1' } as Props['chatDetail']} />)
+  expect(screen.queryByRole('button', { name: 'テンプレートを選択' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '差し込む' })).toBeNull()
+
+  // 2. 閲覧のみでは両方とも同じ権限ロックの形で出し、押しても窓を開かない
+  fixture.reason = '閲覧のみのため変更できません'
+  view.rerender(<Harness role="viewer" chatDetail={{ id: 'chat-1', friendId: 'fr-1', lineAccountId: 'acc-1' } as Props['chatDetail']} />)
+  const tplLocked = screen.getByRole('button', { name: 'テンプレートを選択' })
+  const insLocked = screen.getByRole('button', { name: '差し込む' })
+  expect(tplLocked.getAttribute('aria-disabled')).toBe('true')
+  expect(insLocked.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(insLocked)
+  expect(screen.queryByRole('dialog', { name: '差し込む項目を選ぶ' })).toBeNull()
+
+  // 3. 送信中（送れない状態）では両方とも押せない
+  fixture.reason = undefined
+  verifiedStaffRole('owner')
+  view.rerender(<Harness sending chatDetail={{ id: 'chat-1', friendId: 'fr-1', lineAccountId: 'acc-1' } as Props['chatDetail']} />)
+  expect((screen.getByRole('button', { name: 'テンプレートを選択' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: '差し込む' }) as HTMLButtonElement).disabled).toBe(true)
 })

@@ -452,10 +452,15 @@ export default function HqHomeV8() {
       void reloadAfterSave()
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409 && caught.message === '同じ名前のフォルダがあります') {
-        setFolderNameError('同じ名前のフォルダがあります')
-      } else {
-        const fieldFailure = saveErrors.capture(caught)
-        if (!fieldFailure) setFolderError(describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }))
+        setFolderNameError(describeFolderFailure(caught, 'save').nameError ?? '')
+      } else if (!saveErrors.capture(caught)) {
+        const failure = describeFolderFailure(caught, 'save', { forbiddenMessage: describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }) })
+        if (failure.kind === 'missing') {
+          setFolderDialog(null)
+          notifyToast(failure.message, { tone: 'error' })
+        } else if (failure.nameError) setFolderNameError(failure.nameError)
+        else setFolderError(failure.message)
+        if (failure.kind === 'missing' || failure.kind === 'conflict') void loadFolders()
       }
     } finally {
       setFolderSaving(false)
@@ -530,11 +535,15 @@ export default function HqHomeV8() {
       await loadFolders()
       void reloadAfterSave()
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409 && caught.message === '同じ名前のフォルダがあります') {
-        setFolderNameError('同じ名前のフォルダがあります')
-      } else {
-        const fieldFailure = saveErrors.capture(caught)
-        if (!fieldFailure) setFolderError(describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }))
+      if (!saveErrors.capture(caught)) {
+        const failure = describeFolderFailure(caught, 'delete', { forbiddenMessage: describeApiFailureForRole(caught, '削除', role, 'hq', { tenantWide }) })
+        if (failure.kind === 'missing') {
+          folderDeleteTicket.current = null
+          setDeleteFolder(null)
+          if (folder === target.id) setFolder(ALL)
+          notifyToast(failure.message, { tone: 'error' })
+        } else setFolderError(failure.message)
+        if (failure.kind === 'missing' || failure.kind === 'conflict') void loadFolders()
       }
     } finally {
       folderDeleteLock.current = false
@@ -912,9 +921,9 @@ export default function HqHomeV8() {
       {deleteFolder ? (
         <ConfirmDialog
           open
-          title={`フォルダ「${deleteFolder.name}」を消しますか？`}
-          description={`中のアカウント${typeof deleteFolder.itemCount === 'number' ? ` ${formatNumber(deleteFolder.itemCount)} 件` : ''}は消えずに「未分類」へ移ります。消したフォルダは元に戻せません。`}
-          confirmLabel="フォルダを消す"
+          title={`フォルダ「${deleteFolder.name}」を削除しますか？`}
+          description={`中のアカウント${typeof deleteFolder.itemCount === 'number' ? ` ${formatNumber(deleteFolder.itemCount)} 件` : ''}は消えずに「未分類」へ移ります。削除したフォルダは元に戻せません。`}
+          confirmLabel="フォルダを削除する"
           cancelLabel="キャンセル"
           destructive
           busy={folderSaving}

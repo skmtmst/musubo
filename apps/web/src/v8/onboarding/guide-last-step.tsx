@@ -21,7 +21,7 @@ export function GuideSetupComplete({ exposure, onAcknowledge, onNavigate }: {
   onAcknowledge: () => Promise<boolean>
   onNavigate: (href: string) => void
 }) {
-  const title = '開店準備が完了しました'
+  const title = 'はじめの設定が完了しました'
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ href?: string } | null>(null)
   const pending = useRef(false)

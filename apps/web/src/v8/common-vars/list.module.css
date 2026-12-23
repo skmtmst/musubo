@@ -108,7 +108,6 @@
   min-width: 0;
 }
 
-.colSelect { width: var(--tpl-cv-col-select); }
 .colValue { width: var(--tpl-cv-col-value); }
 /* 状態の補足に年つきの期限と変更予定を出すため、中身と同じ列幅を確保する。 */
 .colState { width: var(--tpl-cv-col-value); }
@@ -124,10 +123,6 @@
   height: var(--tpl-cv-head-h);
   padding-block: 0;
   vertical-align: middle;
-}
-
-.selectCell {
-  text-align: left;
 }
 
 .rowClick {

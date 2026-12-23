@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import Database from 'better-sqlite3';
+import { asD1 } from './d1-test-helper.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,26 +42,6 @@ function setup(): Database.Database {
             ('account-2', 'channel-2', 'Account 2', 'token', 'secret')`,
   ).run();
   return sqlite;
-}
-
-function asD1(sqlite: Database.Database): D1Database {
-  const prepare = (query: string) => {
-    const make = (params: unknown[]) => ({
-      async run() {
-        const info = sqlite.prepare(query).run(...params);
-        return { results: [], success: true, meta: { changes: info.changes } };
-      },
-      async first<T>() { return (sqlite.prepare(query).get(...params) as T) ?? null; },
-      async all<T>() { return { results: sqlite.prepare(query).all(...params) as T[], success: true, meta: {} }; },
-    });
-    return { bind: (...params: unknown[]) => make(params), ...make([]) };
-  };
-  return {
-    prepare,
-    async batch(statements: D1PreparedStatement[]) {
-      return sqlite.transaction(() => statements.map((statement) => (statement as unknown as { run(): Promise<unknown> }).run()))();
-    },
-  } as unknown as D1Database;
 }
 
 const definition: FriendAddRuleDefinition = {
@@ -322,10 +303,10 @@ describe('friend add rules', () => {
   });
 
   /*
-   * 「設定名・流入リンクで探す」。設定名に当たらなくても、一覧が参照する
-   * 版に選ばれた流入リンクの名前で当たること。
+   * 「設定名・友だち追加URLで探す」。設定名に当たらなくても、一覧が参照する
+   * 版に選ばれた友だち追加URLの名前で当たること。
    */
-  test('検索は流入リンクの名前にも当たる', async () => {
+  test('検索は友だち追加URLの名前にも当たる', async () => {
     sqlite.prepare(
       `INSERT INTO entry_routes (id, ref_code, name) VALUES ('route-1', 'ref-shop', '店頭QRコード')`,
     ).run();

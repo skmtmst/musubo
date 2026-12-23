@@ -64,3 +64,17 @@ test('任意の候補を外す操作を残す。外しても選ぶ窓は開か�
   expect((within(screen.getByRole('dialog')).getByRole('radio', { name: '来店済み' }) as HTMLInputElement).checked).toBe(false)
   expect(within(screen.getByRole('dialog')).getByRole('link', { name: /タグを作る/ }).getAttribute('href')).toBe('/tags/new')
 })
+
+test('外すがある欄は右端の印からも窓を開ける。使えない欄と理由つきの欄では印から開かない', () => {
+  const options = [{ value: 'tag-a', label: '来店済み' }]
+  const view = render(<EntitySelect clearable kind="tag" aria-label="付けるタグ" value="tag-a" onChange={vi.fn()} options={options} disabled />)
+  const mark = () => view.container.querySelector('[data-choice-chevron]')!
+  fireEvent.click(mark())
+  expect(screen.queryByRole('dialog')).toBeNull()
+  view.rerender(<EntitySelect clearable kind="tag" aria-label="付けるタグ" value="tag-a" onChange={vi.fn()} options={options} lockedReason="閲覧のみです" />)
+  fireEvent.click(mark())
+  expect(screen.queryByRole('dialog')).toBeNull()
+  view.rerender(<EntitySelect clearable kind="tag" aria-label="付けるタグ" value="tag-a" onChange={vi.fn()} options={options} />)
+  fireEvent.click(mark())
+  expect(screen.getByRole('dialog')).toBeTruthy()
+})

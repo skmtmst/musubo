@@ -13,9 +13,9 @@ beforeEach(async()=>{
 });
 afterEach(()=>{f.raw.close();vi.useRealTimers();});
 const grant=(key:string,count:number)=>grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count,kind:'manual',reason:'旧カードへの押印',actorId:'staff',requestId:key});
-async function migrate(){
+async function migrate(settings:VisitStampSettings=s){
  const row=f.raw.prepare('SELECT version FROM visit_stamp_cards WHERE id=?').get(card) as {version:number};
- await saveStampCard(f.db,tenant,{name:'新カード',active:true,accountIds:['shop'],expectedVersion:row.version,settings:s,rewardRule:'milestone'},card);
+ await saveStampCard(f.db,tenant,{name:'新カード',active:true,accountIds:['shop'],expectedVersion:row.version,settings,rewardRule:'milestone'},card);
  const offer=await offerStampReward(f.db,card,'friend','shop','goal','last-old-reward');await useStampReward(f.db,offer.id,'friend','shop','staff','1234');
  return stampWallet(f.db,card,'friend','shop');
 }
@@ -147,4 +147,27 @@ it('長く開かなかった人の余りも、実際に新カードへ移した�
  expect(f.raw.prepare('SELECT legacy_closed_at FROM visit_stamp_series_members WHERE series_id=?').get(card)).toEqual({legacy_closed_at:'2027-01-01T00:00:00.000Z'});
  const after=await grantStamps(f.db,{cardId:card,friendId:'friend',accountId:'shop',count:2,kind:'manual',reason:'引継後の来店',actorId:'staff',requestId:'after-transfer'});
  expect(after.ordinal).toBe(1);expect(after.progress).toBe(5);expect(after.rewardGroups?.find(g=>g.stamps===5)?.status).toBe('available');
+});
+
+it.each([false,true])('旧財布の引継では初回来店ボーナスを加えず、実際の来店履歴で初回を判定する（旧来店あり=%s）',async(oldVisit)=>{
+ const {reconcileStampVisit}=await import('./visit-stamps.js');
+ f.raw.exec(`INSERT INTO rt_organizations(id,account_id,name) VALUES('org','shop','試験');INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','試験','FIXTURE','shop');`);
+ const addVisit=(id:string)=>f.raw.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,line_uid)
+ VALUES(?,'store','walk_in','試験',1,datetime('now'),datetime('now','+1 hour'),'visited','U-friend')`).run(id);
+ if(oldVisit){
+  await saveStampCard(f.db,tenant,{name:'旧カード',active:true,accountIds:['shop'],expectedVersion:1,settings:{...s,firstVisitBonus:22}},card);
+  addVisit('old-visit');await reconcileStampVisit(f.db,'restaurant','old-visit');
+ }else await grant('manual-23',23);
+ expect((await stampWallet(f.db,card,'friend','shop')).balance).toBe(23);
+ const moved=await migrate({...s,firstVisitBonus:5});expect(moved.progress).toBe(3);
+ const transfer=f.raw.prepare(`SELECT e.kind,e.delta,e.visit_key,o.total_delta,o.applied_delta FROM visit_stamp_award_operations o
+ JOIN visit_stamp_entries e ON e.id=o.source_entry_id WHERE o.operation_key=?`).get('@legacy-transfer:'+card);
+ expect(transfer).toEqual({kind:'manual',delta:0,visit_key:null,total_delta:3,applied_delta:3});
+ expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE kind='visit'").get()).toEqual({n:oldVisit?1:0});
+ addVisit('new-first');await reconcileStampVisit(f.db,'restaurant','new-first');
+ const visitDelta=(id:string)=>f.raw.prepare("SELECT delta FROM visit_stamp_entries WHERE kind='visit' AND visit_key=?").get('restaurant:'+id);
+ expect(visitDelta('new-first')).toEqual({delta:oldVisit?1:6});
+ addVisit('new-second');await reconcileStampVisit(f.db,'restaurant','new-second');expect(visitDelta('new-second')).toEqual({delta:1});
+ expect((await stampWallet(f.db,card,'friend','shop')).progress).toBe(oldVisit?5:10);
+ expect(f.raw.prepare("SELECT COUNT(*) n FROM visit_stamp_entries WHERE kind='visit'").get()).toEqual({n:oldVisit?3:2});
 });

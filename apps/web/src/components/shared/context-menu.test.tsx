@@ -12,7 +12,7 @@ afterEach(() => {
 const items = (onSelect: (id: string) => void) => [
   { id: 'open', label: '開く', onSelect },
   { id: 'copy', label: '複製する', onSelect },
-  { id: 'delete', label: '消す', danger: true, onSelect },
+  { id: 'delete', label: '削除する', danger: true, onSelect },
 ]
 
 describe('ContextMenu（右クリックメニュー・C③）', () => {

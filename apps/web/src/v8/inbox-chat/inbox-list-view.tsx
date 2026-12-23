@@ -229,7 +229,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
                         items={[
                           {
                             id: `${view.id}-delete`,
-                            label: '保存した検索を削除',
+                            label: '保存した検索を削除する',
                             tone: 'danger',
                             onSelect: () => {
                               void (async () => {

@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { logger } from '@line-crm/shared/server';
 import type { KeywordRule } from './auto-reply-keyword-types.js';
 export type { KeywordRule } from './auto-reply-keyword-types.js';
@@ -352,6 +353,7 @@ function actionCounts(result: RunActionsResult): Record<string, number> {
 }
 
 function safeErrorCode(error: unknown): string {
+  if (error instanceof CouponDeliveryBlockedError) return 'coupon_not_deliverable';
   if (error instanceof Error && error.name) return error.name.slice(0, 80);
   return 'unknown_error';
 }

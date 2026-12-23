@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { logger } from '@line-crm/shared/server';
 import type { FormGateInput, FormAnswers } from './form-gate-types.js';
 export type { FormAnswers, FormGateInput } from './form-gate-types.js';
@@ -330,9 +331,9 @@ export async function applyFormLayoutEffects(input: FormEffectInput): Promise<Fo
   const afterActions = layout.options?.afterActions ?? [];
   for (let index = 0; index < afterActions.length; index += 1) {
     const action = afterActions[index];
-    await runEffectStep(input, failedEffects, destinationWrites, `afterAction:${index}`, () =>
+    const blocked = await runEffectStep(input, failedEffects, destinationWrites, `afterAction:${index}`, () =>
       runFormAction(input, action, destinationWrites, index, `afterAction:${index}`));
-    if (action.kind === 'research_action' && action.onFailure === 'stop' && failedEffects.includes(`afterAction:${index}`)) break;
+    if (action.kind === 'research_action' && action.onFailure === 'stop' && (blocked || failedEffects.includes(`afterAction:${index}`))) break;
   }
 
   return { destinationWrites, failedEffects };
@@ -372,7 +373,7 @@ async function runEffectStep(
   stats: FormDestinationWriteStats,
   effectId: string,
   run: () => Promise<unknown>,
-): Promise<void> {
+): Promise<boolean | undefined> {
   if (input.skipEffect?.(effectId)) return;
   const beforeFailed = stats.failed;
   const beforeInnerFailed = failed.length;
@@ -380,6 +381,10 @@ async function runEffectStep(
   try {
     await run();
   } catch (err) {
+    if (err instanceof CouponDeliveryBlockedError) {
+      await input.onEffectComplete?.(effectId,{attempted:stats.attempted-before.attempted,succeeded:stats.succeeded-before.succeeded,failed:stats.failed-before.failed});
+      return true;
+    }
     failed.push(effectId);
     logger.error("services_form_layout_effects_failed");
     return;
@@ -401,6 +406,7 @@ async function runTracked(failed: string[], label: string, run: () => Promise<un
   try {
     await run();
   } catch (err) {
+    if (err instanceof CouponDeliveryBlockedError) return;
     failed.push(label);
     logger.error("services_form_layout_effects_failed");
   }

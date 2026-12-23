@@ -97,6 +97,8 @@ export default function ReferencesPanel({ readOnly, accountId, layout, reference
   const [imageFlow, setImageFlow] = useState<{ blockId: string; alt: string } | null>(null)
   const [storeFlow, setStoreFlow] = useState<{ blockId: string; fields: Record<string, string> } | null>(null)
 
+  if (rows.length === 0 && !invalid && references.length === 0) return null
+
   return (
     <Card layout="vertical" contentPadding="var(--tpl-fe-card-pad)" gap="var(--tpl-fe-card-gap)" aria-labelledby="fe-references-title">
       <div className={styles.head}>

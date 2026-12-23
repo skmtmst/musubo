@@ -142,4 +142,15 @@ describe('registered delivery access boundary', () => {
   it('rejects an account outside the current visible scope', async () => {
     expect((await read('account_id=other-account')).status).toBe(403);
   });
+
+  it('本番では統括の許可によらず、飲食店を選んだアカウントだけに開く', async () => {
+    env.DEPLOY_ENV = 'production';
+    expect((await read()).status).toBe(404);
+    database.raw.prepare(`UPDATE tenants SET feature_packs = '[]' WHERE id = ?`).run(tenant);
+    database.raw.exec(`INSERT INTO account_styles(line_account_id,style,selection_mode,selected_at,updated_at)
+      VALUES ('delivery-account','restaurant','configured','2026-10-23T00:00:00Z','2026-10-23T00:00:00Z')`);
+    expect((await read()).status).toBe(200);
+    env.DEPLOY_ENV = 'test';
+    expect((await read()).status).toBe(404);
+  });
 });

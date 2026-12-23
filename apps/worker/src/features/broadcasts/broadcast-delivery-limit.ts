@@ -13,6 +13,10 @@ type DeliveryDefinition = Pick<Broadcast, 'id' | 'line_account_id' | 'target_typ
 type Confirmation = { broadcastId: string; recipientCount: number; version: number };
 type Query = { sql: string; bindings: unknown[] };
 export class LimitedBroadcastError extends Error {}
+/** 担当者へ見せる理由。用意した言葉だけを通し、予期しない例外の文は出さない。 */
+export function limitedBroadcastReason(error: unknown, fallback: string): string {
+  return error instanceof LimitedBroadcastError ? error.message : fallback;
+}
 
 /** 内部の確認印はクライアント入力として受け付けない。 */
 export function deliveryLimitFromOptions(options: unknown): BroadcastDeliveryLimit | null {

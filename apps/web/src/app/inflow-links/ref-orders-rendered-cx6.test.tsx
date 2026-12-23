@@ -51,7 +51,7 @@ it('取得失敗は0件と区別し、再読み込みが0件なら空を示す',
 it('帰属する注文と計測できない範囲、二重に数えないことを説明する', async () => {
   draw()
   await screen.findByText('注文-123')
-  const description = screen.getByText(/この経路にはじめて来た友だちの注文だけを数えます/)
+  const description = screen.getByText(/最初にこの経路から来た友だちの注文だけを数えます/)
   expect(description.textContent).toContain('計測できない')
   expect(description.textContent).toContain('二重には数えません')
 })

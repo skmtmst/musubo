@@ -1,6 +1,10 @@
 'use client'
 
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON, pruneSelection } from '@/components/shared/bulk-scope'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { isRichVideoTemplate } from './list-model'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
+import { useFolderReorderGuard } from '@/components/shared/folder-reorder-guard'
 
 import { renderTemplateDialogs } from './list-dialogs'
 import { ChipKey,FolderCountSection,PAGE_SIZE_OPTIONS,PendingDelete,SAVED_FILTER_OPTIONS,Section,Template,latestContentOf, hasMultipleMessages,normalizeTemplateSearchText } from './list-model'
@@ -42,6 +46,7 @@ import { withViewTransition } from '@/components/shared/view-transition'
 import { usePageCrumbs,usePageTitle } from '@/components/shell/page-chrome'
 import { ListPage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
+import { useAccountStyle } from '@/hooks/use-account-style'
 import { ApiError,api,type BroadcastAssetKind } from '@/lib/api'
 import { clampSearchQuery } from '@/lib/search-query'
 import { useStaffRole } from '@/lib/staff-role'
@@ -57,12 +62,16 @@ import { useTemplatePanelDetail } from './panel-detail'
 import { createBlockedReason,failureOf,failureOfResponse,listView,usageRows,type TemplatesFailure,type UsageDetail } from './words'
 import { formatNumber } from '@/lib/format'
 
+/** まとめての削除の口が断った（版が変わった・消せない物が混じった）。 */
+class BulkDeleteRefused extends Error {}
+
 export default function TemplatesListV8() {
   const saveErrors = useSaveFormErrors()
   usePageTitle('テンプレート')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
   const { selectedAccountId, accounts, loading: accountLoading } = useAccount()
+  const { data: accountStyle } = useAccountStyle(selectedAccountId)
   const accountScope = useRef({ id: selectedAccountId, generation: 0 })
   if (accountScope.current.id !== selectedAccountId) accountScope.current = { id: selectedAccountId, generation: accountScope.current.generation + 1 }
   const renderedScope = accountScope.current
@@ -160,6 +169,7 @@ export default function TemplatesListV8() {
   const renderedFolderDeleteTicket = folderDeleteTicket.current
   const folderDeleteLock = useRef(false)
   const [folderBusy, setFolderBusy] = useState(false)
+  const runFolderReorder = useFolderReorderGuard(selectedAccountId)
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
@@ -492,9 +502,30 @@ export default function TemplatesListV8() {
   // 選んでいる間は Esc で選択を外す（旧い一覧と同じ）。
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
-  const selectedTemplates = templates.filter((t) => selectedIds.has(t.id))
+  /* 絞り込み・検索・タブ・フォルダ・ページを変えたら選択と開いている窓を外す。消えた行の選択も外す。 */
+  const selectionResetKey = [urlView.q, urlView.folder, urlView.chips, urlView.view, urlView.size, urlView.page, urlView.tab, activeSection, templateQuery].join('|')
+  useEffect(() => { setSelectedIds(current => current.size === 0 ? current : new Set()); setPendingBulkDelete(null); setMoveIds(null) }, [selectionResetKey])
+  const filteredKey = filteredTemplates.map((t) => t.id).join('\u0000')
+  useEffect(() => { setSelectedIds((current) => pruneSelection(current, filteredKey ? filteredKey.split('\u0000') : [])) }, [filteredKey])
+  const selectedTemplates = filteredTemplates.filter((t) => selectedIds.has(t.id))
   /** まとめて削除は「使っていない」ものだけ。 */
   const removableSelected = selectedTemplates.filter((t) => t.usageCount === 0)
+  /*
+    まとめての書き込みは共通の実行の仕組みを通す。候補はこの店で読み込んだ全部の行で、
+    操作ごとに「今見えていて選ばれていて消せる」「移す対象に入っている」で絞る。
+    フォルダの移動は押した瞬間に移した形を見せるので、表示の条件ではなく「まだこの店の一覧にあるか」で照らす。
+  */
+  const visibleRemovableIds = useRef(new Set<string>()); visibleRemovableIds.current = new Set(removableSelected.map(t => t.id))
+  const visibleIdsRef = useRef(new Set<string>()); visibleIdsRef.current = new Set(filteredTemplates.map(t => t.id))
+  const bulkRunner = useBulkRunner<Template>({
+    getId: t => t.id,
+    live: templates,
+    scope: String(renderedScope.generation),
+    allowed: canMutateTemplates,
+    loading: loading || loadedScope.current !== renderedScope,
+  })
+  const removableNow = (t: Template) => visibleRemovableIds.current.has(t.id)
+  const revisionOf = (t: Template) => String(t.confirmationRevision ?? '')
   const usedSelectedCount = selectedTemplates.length - removableSelected.length
 
   /* ===== 操作 ===== */
@@ -508,25 +539,26 @@ export default function TemplatesListV8() {
   const detailHref = (t: Template) => `/templates/detail?id=${encodeURIComponent(t.id)}`
 
   /** フォルダの並び順を入れ替える（隣と番号を交換）。 */
-  const moveFolder = async (index: number, direction: -1 | 1) => {
+  const moveFolder = (index: number, direction: -1 | 1) => runFolderReorder(async (stillCurrent) => {
     const target = folders[index]
     const neighbor = folders[index + direction]
-    if (!target || !neighbor) return
+    if (!target || !neighbor || folderBusy) return
     setFolderBusy(true)
     setFolderError('')
     try {
-      const res = await api.folders.swapOrder(target.id, neighbor.id, selectedAccountId ?? undefined)
+      const res = await api.folders.swapOrder(target.id, neighbor.id, selectedAccountId ?? null)
       if (!res.success) throw new Error(res.error)
+      if (!stillCurrent()) return
       await loadFolders()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('並び順を変えられませんでした。') }
+      if (!stillCurrent() || saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'reorder')
+      if (failure.kind === 'conflict' || failure.kind === 'missing') await loadFolders()
+      if (stillCurrent()) setFolderError(failure.message)
     } finally {
       setFolderBusy(false)
     }
-  }
+  })
 
   const removeFolder = async () => {
     if (!deletingFolder || folderBusy || folderDeleteLock.current || !renderedFolderDeleteTicket || renderedFolderDeleteTicket !== folderDeleteTicket.current || renderedScope !== accountScope.current) return
@@ -547,10 +579,15 @@ export default function TemplatesListV8() {
       await loadFolders()
     } catch (saveFailure) {
       if (renderedFolderDeleteTicket !== folderDeleteTicket.current || renderedScope !== accountScope.current) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'delete', { forbiddenMessage: forbiddenMessageForRole(staffRole, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing' || failure.kind === 'conflict') await loadFolders()
+      if (failure.kind === 'missing') {
+        folderDeleteTicket.current = null
+        setDeletingFolder(null)
+        if (selectedCategory === deletingFolder.id) setSelectedCategory('all')
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
     } finally {
       folderDeleteLock.current = false
       setFolderBusy(false)
@@ -619,7 +656,15 @@ export default function TemplatesListV8() {
    * 1件でも失敗したら元に戻して知らせる（「もう一度」で同じ移動をやり直せる）。
    */
   const runMove = async () => {
-    if (!moveIds || moveLock.current) return
+    if (!moveIds || moveLock.current || bulkRunner.blocked) return
+    /* 押す直前に、移す対象が今も見えている行と同じかを ID の組で照らす。違えば送らずに確かめ直してもらう。 */
+    const fixed = new Set(moveIds)
+    const check = bulkRunner.verify(moveIds, { applies: t => fixed.has(t.id) && visibleIdsRef.current.has(t.id) })
+    if (!check.same) {
+      if (check.ids.length) setMoveIds(check.ids)
+      setMoveError(check.ids.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+      return
+    }
     moveLock.current = true
     setMoving(true)
     const requestAccountId = selectedAccountId
@@ -632,14 +677,16 @@ export default function TemplatesListV8() {
     setPanelMove(false)
     setSelectedIds(new Set())
     setMoveError('')
+    let missing = 0
     const send = async () => {
       try {
-        let failed = 0
-        for (const id of ids) {
-          const result = await api.templates.update(id, { folderId })
-          if (!result.success) failed += 1
-        }
-        return failed > 0 ? { success: false as const, error: `${formatNumber(failed)} 件` } : { success: true as const }
+        const out = await bulkRunner.each(ids, async (t) => {
+          const result = await api.templates.update(t.id, { folderId })
+          if (!result.success) throw new Error(result.error)
+        }, { applies: t => idSet.has(t.id) })
+        if (!out || out.interrupted || out.failed.length > 0) return { success: false as const, error: `${formatNumber(out?.failed.length ?? ids.length)} 件` }
+        missing = out.missing.length
+        return { success: true as const }
       } finally {
         moveLock.current = false
         setMoving(false)
@@ -654,8 +701,8 @@ export default function TemplatesListV8() {
       },
       failureMessage: 'フォルダへ移せませんでした。状態を読み直したので、もう一度お試しください。',
       onSuccess: () => {
-        notifyToast('フォルダへ移しました', { tone: 'success' })
-        void loadFolders()
+        notifyToast(missing > 0 ? `フォルダへ移しました。${formatNumber(missing)} 件は${BULK_MISSING_REASON}でした。` : 'フォルダへ移しました', { tone: 'success' })
+        void (missing > 0 ? Promise.all([load(), loadFolders()]) : loadFolders())
       },
     })
   }
@@ -706,21 +753,40 @@ export default function TemplatesListV8() {
   const runBulkDelete = async () => {
     if (!pendingBulkDelete || !bulkScope || bulkScope.scope !== accountScope.current || bulkScope.ticket !== bulkTicket.current || loadedScope.current !== bulkScope.scope || !mounted.current || !canMutateRef.current || bulkLock.current) return
     const current = () => mounted.current && canMutateRef.current && bulkScope.scope === accountScope.current && bulkScope.ticket === bulkTicket.current
+    /*
+      実行の直前に、今見えていて選ばれていて消せる物（版も同じ）と照らす。違えば送らずに、
+      減った後の内容で確かめ直してもらう（窓を開いた時の行をそのまま送らない）。
+    */
+    if (bulkRunner.blocked) return
+    const versions = new Map(pendingBulkDelete.map(t => [t.id, revisionOf(t)]))
+    const check = bulkRunner.verify(pendingBulkDelete.map(t => t.id), { applies: removableNow, versions, versionOf: revisionOf })
+    if (check.rows.length === 0 || !check.same) {
+      setPendingBulkDelete(check.rows)
+      setBulkDeleteError(check.rows.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`)
+      return
+    }
     const lock = {}; bulkLock.current = lock; setBulkDeleting(true)
     setBulkDeleteError('')
     try {
-      if (pendingBulkDelete.some(t => !Number.isSafeInteger(t.confirmationRevision) || !t.confirmationRevision || t.confirmationRevision < 1)) throw new Error('確認した版を読み直してください')
-      const result = await api.templates.bulkDelete(pendingBulkDelete.map(t => ({ id: t.id, expectedRevision: t.confirmationRevision! })))
-      if (!current()) return
-      if (!result.success) {
-        setBulkDeleteError(`${formatNumber(pendingBulkDelete.length)} 件を削除できませんでした。状態を読み直してからお試しください。`)
+      const out = await bulkRunner.batch(check.ids, async (rows) => {
+        if (rows.some(t => !Number.isSafeInteger(t.confirmationRevision) || !t.confirmationRevision || t.confirmationRevision < 1)) throw new Error('確認した版を読み直してください')
+        const result = await api.templates.bulkDelete(rows.map(t => ({ id: t.id, expectedRevision: t.confirmationRevision! })))
+        if (!result.success) throw new BulkDeleteRefused()
+      }, { applies: removableNow })
+      if (!out || out.interrupted || !current()) return
+      if (out.failed.length > 0) {
+        const cause = out.failed[0].cause
+        if (!(cause instanceof BulkDeleteRefused)) throw cause
+        setBulkDeleteError(`${formatNumber(out.failed.length)} 件を削除できませんでした。状態を読み直してからお試しください。`)
         await Promise.all([load(), loadFolders()])
         return
       }
       bulkTicket.current = null
       setPendingBulkDelete(null)
       setSelectedIds(new Set())
-      notifyToast(`${formatNumber(pendingBulkDelete.length)} 件のテンプレートを削除しました`, { tone: 'success' })
+      const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}でした。` : ''
+      if (out.succeeded.length) notifyToast(`${formatNumber(out.succeeded.length)} 件のテンプレートを削除しました${missingNote ? `。${missingNote}` : ''}`, { tone: 'success' })
+      else notifyToast(`選んだ物は${BULK_MISSING_REASON}でした。`, { tone: 'info' })
       await Promise.all([load(), loadFolders()])
     } catch (reason) {
       if (!current()) return
@@ -903,7 +969,7 @@ export default function TemplatesListV8() {
       {/* 補助のデータ（フォルダ）だけ取れないときは、その場所に小さく1行だけ。 */}
       {folderError ? <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}</Notice> : null}
       <FolderPanelNote>
-        フォルダは種類のタブをまたいで使えます。消しても、中のテンプレートは未分類に残ります
+        フォルダは種類のタブをまたいで使えます。削除しても、中のテンプレートは未分類に残ります
       </FolderPanelNote>
     </FolderPanel>
   )
@@ -1040,7 +1106,7 @@ export default function TemplatesListV8() {
 
   /* ===== 一覧の中身（：読込中・読み込めない・空・0件を分ける） ===== */
   const sectionWord = activeSection === 'rich_video' ? 'リッチビデオのテンプレート' : activeSection === 'question' ? '質問のテンプレート' : 'メッセージのテンプレート'
-  const listBody = renderTemplateList({ accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref: createKind.href, createLabel: createKind.title, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove: ids => requestUnsavedAction(() => detailGuard.protect(() => openMove(ids))), removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId: changeActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete: changeBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view })
+  const listBody = renderTemplateList({ leadPending: staffRole === null, selectionResetKey, accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref: createKind.href, createLabel: createKind.title, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove: ids => requestUnsavedAction(() => detailGuard.protect(() => openMove(ids))), removableSelected, bulkRunner, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId: changeActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete: changeBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view })
 
   /* ページ送りは型の pagination 枠へ。件数は部品の summary に入れる（絵：左に「26件中 1〜20件」、右に頁。帯の内側は部品の 10・20）。 */
   const showPager = view === 'ready' && filteredTemplates.length > 0
@@ -1089,7 +1155,7 @@ export default function TemplatesListV8() {
   const [navigatingDetail, startNavigatingDetail] = useTransition()
   const [navigatingEdit, startNavigatingEdit] = useTransition()
   const [navigatingUsage, startNavigatingUsage] = useTransition()
-  const overlays = <Fragment key={renderedScope.generation}><InlineDetailHoldingContext.Provider value={setFolderHolding}>{renderTemplateDialogs({ moveGuard, folderDeleteAccounts: deletingFolder?.accountId === null ? [] : [{ id: deletingFolder?.accountId ?? '', name: accounts.find(account => account.id === deletingFolder?.accountId)?.name }], cancelFolderDelete, deleteAccounts: targetAccounts(pendingDelete ? [pendingDelete.item] : []), bulkDeleteAccounts: targetAccounts(pendingBulkDelete ?? []), activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, navigatingDetail, navigatingEdit, navigatingUsage, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete: bulkScope?.scope === accountScope.current ? pendingBulkDelete : null, pendingDelete: deleteScope?.scope === accountScope.current ? pendingDelete : null, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId: changeActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete: changeBulkDelete, setPendingDelete: changePendingDelete, setPickerOpen, startNavigatingDetail, startNavigatingEdit, startNavigatingUsage, templates, tokenNames, detailGuard })}</InlineDetailHoldingContext.Provider>{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={moveGuard.leaveTarget !== null} busy={moving && moveIds !== null} onConfirm={moveGuard.confirmLeave} onCancel={moveGuard.cancelLeave} /></OverlayDepthContext.Provider></Fragment>
+  const overlays = <Fragment key={renderedScope.generation}><InlineDetailHoldingContext.Provider value={setFolderHolding}>{renderTemplateDialogs({ moveGuard, accountStyle: accountStyle?.style, folderDeleteAccounts: deletingFolder?.accountId === null ? [] : [{ id: deletingFolder?.accountId ?? '', name: accounts.find(account => account.id === deletingFolder?.accountId)?.name }], cancelFolderDelete, deleteAccounts: targetAccounts(pendingDelete ? [pendingDelete.item] : []), bulkDeleteAccounts: targetAccounts(pendingBulkDelete ?? []), activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, navigatingDetail, navigatingEdit, navigatingUsage, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete: bulkScope?.scope === accountScope.current ? pendingBulkDelete : null, pendingDelete: deleteScope?.scope === accountScope.current ? pendingDelete : null, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId: changeActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete: changeBulkDelete, setPendingDelete: changePendingDelete, setPickerOpen, startNavigatingDetail, startNavigatingEdit, startNavigatingUsage, templates, tokenNames, detailGuard })}</InlineDetailHoldingContext.Provider>{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={moveGuard.leaveTarget !== null} busy={moving && moveIds !== null} onConfirm={moveGuard.confirmLeave} onCancel={moveGuard.cancelLeave} /></OverlayDepthContext.Provider></Fragment>
 
   const heading = {
     title: 'テンプレート',

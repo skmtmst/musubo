@@ -477,7 +477,7 @@ export function collectConditionReferences(
 }
 
 /**
- * 設定が指しているIDを全部集める。配信するシナリオ・流入リンク・
+ * 設定が指しているIDを全部集める。配信するシナリオ・友だち追加URL・
  * アクションの対象・友だち条件の中のタグ／シナリオ／友だち情報欄まで。
  */
 export function collectFriendAddReferences(

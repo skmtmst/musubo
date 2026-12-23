@@ -71,6 +71,7 @@ import styles from './affiliates.module.css'
 import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
+import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 
 
 /*
@@ -109,7 +110,7 @@ const GROUPS: Array<{ key: GroupKey; label: string; match: (row: AffiliateListRo
 export default function AffiliatorsTab() {
   const saveErrors = useSaveFormErrors()
   const samePageUrl = useSamePageUrl()
-  const { readonly, narrow, accountId, setCount, focusAffiliateId } = useAffiliateShell()
+  const { readonly, rolePending, narrow, accountId, setCount, focusAffiliateId } = useAffiliateShell()
   const settlementPeriod = useMemo(() => currentSettlementPeriod(), [])
 
   /* ===== 一覧 ===== */
@@ -459,7 +460,8 @@ export default function AffiliatorsTab() {
       countOf={folder => ready ? rows.filter(row => row.folderId === folder.id).length : null}
       onDeleted={id => { if (folderId === id) chooseFolder('all'); void loadList() }} />
   )
-  const folderMove = useFolderMove({ accountId, canEdit: !readonly, items: pagedRows, folders,
+  const folderMove = useFolderMove({ accountId, canEdit: !readonly, pending: rolePending, loading: loadState === 'loading', items: pagedRows, folders,
+    resetKey: [folderId, query, filters.join(','), group, sort, pageSize, currentPage].join('|'),
     move: async (row, targetId) => { const result = await api.affiliates.update(row.id, { folderId: targetId }); if (!result.success) throw new Error(result.error) },
     onChanged: async () => { await loadList(); await reloadFolders() },
   })
@@ -623,7 +625,7 @@ export default function AffiliatorsTab() {
   ) : (
     <>
       {table}
-      <BulkBar filtered={Boolean(query.trim() || filters.length || group !== 'all' || folderId !== 'all')} onClear={() => setSelected(new Set())} count={readonly ? 0 : selected.size} total={shownRows.length} onSelectAll={() => setSelected(new Set(shownRows.map(item => item.id)))} unit="人" hint="対象を確認してから操作を選んでください">
+      <BulkBar runner={moneyDeferredRunner('affiliator-archive')} filtered={Boolean(query.trim() || filters.length || group !== 'all' || folderId !== 'all')} onClear={() => setSelected(new Set())} count={readonly ? 0 : selected.size} total={shownRows.length} onSelectAll={() => setSelected(new Set(shownRows.map(item => item.id)))} unit="人" hint="対象を確認してから操作を選んでください">
         <Button type="button" onClick={() => { bulkArchiveAccount.current = accountId; bulkArchiveTargets.current = bulkTargets; setBulkError(''); setBulkConfirm(true) }} disabled={bulkTargets.length === 0}>まとめて紹介を止める</Button>
       </BulkBar>
     </>

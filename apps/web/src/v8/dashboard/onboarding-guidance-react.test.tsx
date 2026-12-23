@@ -161,7 +161,6 @@ it('標準の初回ポップアップははじめの設定として表示し、�
   window.localStorage.removeItem(firstRunPopupDismissedKey('A'))
   render(<DashboardV8 />)
   const popup = await screen.findByRole('dialog', { name: 'はじめの設定を始めましょう' })
-  expect(popup.textContent).not.toContain('開店準備')
   expect(popup.textContent).not.toContain('LINEで予約を受け付けられるようになります')
   expect(popup.textContent).not.toContain('営業時間を決める')
   expect(popup.textContent).toContain('LINEで配信やお問い合わせ対応を始められるようになります')
@@ -169,13 +168,13 @@ it('標準の初回ポップアップははじめの設定として表示し、�
   expect((await within(popup).findByRole('link', { name: 'スタイルを変更する' })).getAttribute('href')).toBe('/?setup=0&setupReturn=dashboard')
 })
 
-it('ECの初回ポップアップは開店準備の言葉と6項目を保つ', async () => {
+it('ECの初回ポップアップは予約の案内と6項目を保つ', async () => {
   window.localStorage.removeItem(firstRunPopupDismissedKey('A'))
   net.style.mockResolvedValue(ok({ ...style().data, style: 'ec' }))
   render(<DashboardV8 usageStyle="ec" />)
-  const popup = await screen.findByRole('dialog', { name: '開店準備を始めましょう' })
+  const popup = await screen.findByRole('dialog', { name: 'はじめの設定を始めましょう' })
   expect(popup.textContent).toContain('営業時間を決める')
-  expect(popup.textContent).toContain('右上の「開店準備 1/6」からいつでも再開できます')
+  expect(popup.textContent).toContain('右上の「はじめの設定 1/6」からいつでも再開できます')
 })
 
 it('基本GETだけ失敗しても独立した再試行を残す', async () => {
@@ -383,7 +382,7 @@ it('EC の店の「最初の1通を受け取る」は今までどおり案内の
   expect(String(net.linkNavigate.mock.calls[0][0])).toContain('/getting-started')
 })
 
-it('閲覧のみの人が全画面の入れ物の中でダッシュボードを開いても、開店準備の進み具合を1回も読まず、権限がないことを出す', async () => {
+it('閲覧のみの人が全画面の入れ物の中でダッシュボードを開いても、はじめの設定の進み具合を1回も読まず、権限がないことを出す', async () => {
   net.role = 'viewer'
   const releaseEntry = markLineAccountEntryReady('A')
   onTestFinished(releaseEntry)
@@ -393,14 +392,14 @@ it('閲覧のみの人が全画面の入れ物の中でダッシュボードを�
   expect(net.progress).not.toHaveBeenCalled()
   expect(net.progressEnabled.mock.calls.filter(([enabled]) => enabled === true)).toHaveLength(0)
   expect(guide().textContent).toContain('この操作の権限がありません')
-  expect(screen.queryByText(/開店準備 \d+\/\d+/)).toBeNull()
+  expect(screen.queryByText(/はじめの設定 \d+\/\d+/)).toBeNull()
   /* 閲覧のみの人のカードには、押せる物（行の入口・畳む・説明の「？」）を置かない。 */
   expect(within(guide()).queryAllByRole('button')).toHaveLength(0)
   expect(within(guide()).queryAllByRole('link')).toHaveLength(0)
   expect(within(guide()).queryByRole('list')).toBeNull()
 })
 
-it('管理できる人は全画面の入れ物の中でダッシュボードを開くと、開店準備の進み具合を1回だけ読む', async () => {
+it('管理できる人は全画面の入れ物の中でダッシュボードを開くと、はじめの設定の進み具合を1回だけ読む', async () => {
   const releaseEntry = markLineAccountEntryReady('A')
   onTestFinished(releaseEntry)
   render(<GuideHost><DashboardV8 /></GuideHost>)

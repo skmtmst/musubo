@@ -263,13 +263,13 @@ export type {
   IncomingLineMessageRecord,
 } from './line-message-unsends';
 export {
-  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, captureFriendAddEventAttribution, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
+  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, canContinueOlderFollow, captureFriendAddEventAttribution, getFollowSendStop, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
   claimInitialFriendAddActionRun, finishFriendAddActionRun, finishFriendAddEventActionRetry, listFriendAddEvents, markFriendAddEventRouting, recordFriendAddAttributionCandidate,
   recordFriendAddDelivery, recordFriendAddEvent, releaseFriendAddSendRight, touchFriendAddSendClaim,
 } from './friend-add-events';
 export type {
   FriendAddActionRunRow, FriendAddActionRunStatus, FriendAddAttributionCandidate, FriendAddAttributionStatus, FriendAddCandidateSource, FriendAddCandidateStatus,
-  FriendAddEventListItem, FriendAddEventListResult, FriendAddEventSummary, FriendAddKind, FriendAddRoutingStatus, FriendAddSendClaim,
+  FriendAddEventListItem, FriendAddEventListResult, FriendAddEventSummary, FriendAddKind, FriendAddRoutingStatus, FollowSendStop, FriendAddSendClaim,
 } from './friend-add-events';
 export {
   getFriendAddRoutingDraftVersion, publishFriendAddRoutingDraftVersion, recordFriendAddRoutingDraftTest, saveFriendAddRoutingDraftVersion,
@@ -426,8 +426,9 @@ export type {
 export {
   createEntryRoute, deleteEntryRoute, getEntryRouteById, getEntryRouteByRefCode, getEntryRouteByRefCodeAny, getEntryRouteFunnel,
   getEntryRouteSources, getEntryRoutes, getRefTrackingByFriend, getRefTrackingStats, getRefTrackingWithClickIds, recordRefTracking,
-  selectAdClickForPlatform, updateEntryRoute,
+  selectAdClickForPlatform, updateEntryRoute, resolveEntryRouteRef,
 } from './entry-routes';
+export { EntryRouteSlugTaken, entryRouteSlugAvailability, isEntryRouteSlugFormat } from './entry-route-slugs';
 export type {
   AdClickIdType, AdClickSelection, CreateEntryRouteInput, DeleteEntryRouteResult, EntryRoute, EntryRouteFunnel,
   EntryRouteSource, RefTracking,
@@ -965,9 +966,9 @@ export type {
   SavedAnalyticsKind, SavedAnalyticsSnapshot, SavedAnalyticsState, SavedAnalyticsSummary,
 } from './analytics-saved';
 export {
-  ANALYTICS_REPORT_SECTIONS, advanceAnalyticsReportSchedule, archiveAnalyticsReportSchedule, beginAnalyticsReportRun, claimDueAnalyticsReportSchedules, createAnalyticsReportSchedule,
+  ANALYTICS_REPORT_SECTIONS, advanceAnalyticsReportSchedule, archiveAnalyticsReportSchedule, beginAnalyticsReportRun, canResendOneTimeAnalyticsReport, claimDueAnalyticsReportSchedules, createAnalyticsReportSchedule,
   finishAnalyticsReportRun, getAnalyticsReportRun, getAnalyticsReportRuns, getAnalyticsReportSchedule, getAnalyticsReportScheduleIncludingArchived, getAnalyticsReportSchedules,
-  getRecentOneTimeAnalyticsReportRuns, purgeExpiredAnalyticsReportRuns, reclaimStaleAnalyticsReportRuns, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule,
+  getRecentOneTimeAnalyticsReportRuns, purgeExpiredAnalyticsReportRuns, reclaimStaleAnalyticsReportRuns, recordAnalyticsReportDeliveries, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule,
 } from './analytics-reports';
 export type {
   AnalyticsReportAlertRule, AnalyticsReportCadence, AnalyticsReportChannel, AnalyticsReportRecipient, AnalyticsReportRun, AnalyticsReportRunState,
@@ -1218,7 +1219,7 @@ export type {
 export {
   FRIEND_TAG_SIDE_EFFECT_MAX_ATTEMPTS, FRIEND_TAG_SIDE_EFFECT_RETRYABLE_FROM, FRIEND_TAG_SIDE_EFFECT_STEPS, canAutoRetryFriendTagSideEffect, claimFriendTagSideEffectRun, countStuckFriendTagSideEffectRuns,
   friendTagSideEffectOpenStatements, getFriendTagSideEffectRun, isFriendTagSideEffectStuck, listPendingFriendTagSideEffectRuns, listStuckFriendTagSideEffectRuns, listUnfinishedFriendTagSideEffectRuns,
-  markFriendTagSideEffectCompleted, markFriendTagSideEffectFailed, openFriendTagSideEffectRuns, reopenFriendTagSideEffectRun,
+  markFriendTagSideEffectCompleted, markFriendTagSideEffectFailed, friendTagSideEffectFailureReason, openFriendTagSideEffectRuns, reopenFriendTagSideEffectRun,
 } from './friend-tag-side-effects';
 export type {
   FriendTagSideEffectClaim, FriendTagSideEffectRun, FriendTagSideEffectStatus, FriendTagSideEffectStep,
@@ -1298,7 +1299,7 @@ export {
   getBookingSyncRules, listBookingSyncNotices, saveBookingSyncRules, validateBookingSyncRules,
 } from './booking/sync-rules.js';
 export {
-  getRestaurantInventoryRules, getRestaurantInventoryRuleState, listRestaurantCloseTasks, saveRestaurantInventoryRules, validateRestaurantInventoryRules,
+  hasRestaurantInventoryWindowTables, selectRestaurantInventoryWindowCompatible, getRestaurantInventoryRules, getRestaurantInventoryRuleState, listRestaurantCloseTasks, saveRestaurantInventoryRules, validateRestaurantInventoryRules,
 } from './restaurant-inventory-rules.js';
 export {
   getFriendSummary,

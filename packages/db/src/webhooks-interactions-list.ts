@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import { logger } from '@line-crm/shared/server';
 import { toJstString } from './utils.js';
 import { type WebhookInteractionDirection, type WebhookInteractionListRow, type WebhookInteractionSummary } from './webhooks-types.js';
@@ -50,9 +51,9 @@ export async function listWebhookInteractions(
     binds.push(input.status);
   }
   if (input.search?.trim()) {
-    clauses.push('(l.webhook_name LIKE ? OR l.trigger_summary LIKE ? OR l.event_type LIKE ?)');
-    const like = `%${input.search.trim().slice(0, 100)}%`;
-    binds.push(like, like, like);
+    clauses.push(`(${containsText('l.webhook_name')} OR ${containsText('l.trigger_summary')} OR ${containsText('l.event_type')})`);
+    const search = input.search.trim().slice(0, 100);
+    binds.push(search, search, search);
   }
   const where = clauses.join(' AND ');
   // 送り先の現状と、同じ通知の自動配送の現状を添える。

@@ -74,7 +74,7 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
             addFolderLabel="フォルダを追加"
             rows={folderRows}
           >
-            <FolderPanelNote>フォルダを消しても、中の項目は未分類に残ります</FolderPanelNote>
+            <FolderPanelNote>フォルダを削除しても、中の項目は未分類に残ります</FolderPanelNote>
             {folderError ? (
               <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}
                 <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => loadFolders({ userInitiated: true })}>もう一度</Button></Notice>
@@ -169,10 +169,11 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
           kind="friend_field"
           folder={folderDialog === 'new' ? undefined : folderDialog}
           accountId={accountId}
-          note="項目を分けてしまう箱です。消しても、入っていた項目は未分類として残ります。"
+          note="項目を分けてしまう箱です。削除しても、入っていた項目は未分類として残ります。"
           placeholder="例：基本情報"
           onClose={() => setFolderDialog(null)}
           onAdded={() => { setFolderDialog(null); void loadFolders() }}
+          onReload={loadFolders}
         />
       ) : null}
 

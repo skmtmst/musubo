@@ -477,7 +477,7 @@ describe('本番の振り分け: 曜日・時間帯・条件・再送制限', ()
       `INSERT INTO scenarios (id, name, trigger_type, is_active, line_account_id)
        VALUES (?, '案内', 'friend_add', 1, ?)`,
     ).run(scenarioId, accountId);
-    // 実行時は設定が指す流入リンクの持ち物も確かめるので、実データを置く。
+    // 実行時は設定が指す友だち追加URLの持ち物も確かめるので、実データを置く。
     // 同じテナントの共有リンク（所有アカウント未設定）として置き、
     // どちらのアカウントの設定からも使える形にする。
     raw.prepare(

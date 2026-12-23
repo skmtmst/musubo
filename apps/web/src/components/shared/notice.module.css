@@ -84,8 +84,11 @@
 
 :root .notice .detailAction > [data-shared-button] { align-self: flex-start; }
 
-/* 配置先の帯用クラスや余白の指定に頼らず、前後の部品から最低12px離す。 */
-:root .notice { margin-block: var(--polish-space-field); }
+/*
+ * お知らせは自分の上下の余白を持たない。前後12は並べる側（型の段・画面の縦の並び）が持つ。
+ * 自分で12を持つと、並びのすき間（12〜16）と二重になって空きすぎる（比較・分析・メンバー・請求など）。
+ */
+:root .notice { margin-block: 0; }
 
 /* PCの狭幅では、長い説明を読める幅を残して操作を次の行へ送る。 */
 @media (max-width: 1279px) {
@@ -108,3 +111,6 @@
 .subtleIcon { display: flex; flex: none; width: var(--space-16); height: var(--space-16); align-items: center; color: var(--color-ink-secondary); }
 .notice[data-appearance='subtle'] .content { align-items: center; gap: var(--space-8); min-height: 0; }
 }
+
+/* 箱（カード）の中のお知らせは、箱の影と重ねない。影を外し、薄い地だけで区切る。 */
+:root [data-design-part='card'] .notice:not([data-appearance]) { box-shadow: none; background: var(--color-notice-subtle-background); }

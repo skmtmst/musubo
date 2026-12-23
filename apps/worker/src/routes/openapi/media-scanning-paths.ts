@@ -188,7 +188,7 @@ export const mediaScanningPaths = {
   '/api/file-scans/{id}': {
     delete: {
       tags: ['Contents'],
-      summary: 'しまった・使えないファイルを消す（owner/admin）',
+      summary: 'しまった・使えないファイルを削除する（owner/admin）',
       parameters: [
         { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         { name: 'accountId', in: 'query', required: true, schema: { type: 'string' } },

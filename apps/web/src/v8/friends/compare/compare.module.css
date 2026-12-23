@@ -13,7 +13,7 @@
 .title { margin: 0; color: var(--color-ink); font-size: var(--text-metric); font-weight: 700; line-height: var(--tpl-fr-title-lh); }
 .description { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-fr-desc-lh); }
 
-.body { display: flex; flex-direction: column; gap: var(--tpl-fr-area-gap); padding: var(--tpl-fr-area-pad); min-width: 0; }
+.body { display: flex; flex-direction: column; gap: var(--tpl-fr-area-gap); padding: var(--tpl-fr-area-pad); padding-top: calc(var(--polish-space-section) - var(--tpl-head-pad-bottom)); min-width: 0; } /* 題の下は頭の下の余白と合わせて24 */
 
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tpl-fr-stack-gap); align-items: stretch; }
 

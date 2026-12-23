@@ -31,7 +31,7 @@ export interface AdminVersionDetail {
   released_at: string
 }
 
-let entry: { at: number; promise: Promise<AdminVersionDetail> } | null = null
+let entry: { at: number; promise: Promise<AdminVersionDetail>; resolved: AdminVersionDetail | null } | null = null
 
 const EMPTY_DETAIL: AdminVersionDetail = {
   version: '',
@@ -73,7 +73,7 @@ function load(): Promise<AdminVersionDetail> {
   const now = Date.now()
   if (entry && now - entry.at < SHARE_MS) return entry.promise
   const promise = fetchVersion(apiUrl)
-  entry = { at: now, promise }
+  entry = { at: now, promise, resolved: null }
   // 失敗は覚えない。取れなかった版を使い回すと、復旧後も版が出ないまま残る。
   const forget = () => {
     if (entry?.promise === promise) entry = null
@@ -81,6 +81,7 @@ function load(): Promise<AdminVersionDetail> {
   promise.then(
     (res) => {
       if (!res.version) forget()
+      else if (entry?.promise === promise) entry.resolved = res
     },
     forget,
   )
@@ -95,6 +96,13 @@ export function loadAdminVersion(): Promise<AdminVersion> {
 /** 版の照合まで要る側（更新案内の帯）。 */
 export function loadAdminVersionDetail(): Promise<AdminVersionDetail> {
   return load()
+}
+
+/** すでに取得済みの版があれば同期で返す。未取得・期限切れは null。 */
+export function peekAdminVersionDetail(): AdminVersionDetail | null {
+  if (!entry?.resolved) return null
+  if (Date.now() - entry.at >= SHARE_MS) return null
+  return entry.resolved
 }
 
 /** 試験でやり直すときに捨てる。 */

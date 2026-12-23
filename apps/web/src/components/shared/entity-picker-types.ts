@@ -15,6 +15,8 @@ export interface EntityPickerItem {
   isDefault?: boolean
   /** 候補自身の印の色。指定しない候補は既存の札の色を使う。 */
   color?: string | null
+  /** 閉じた欄の値と候補の一覧を状態の札で描く（対応マークなど）。 */
+  pill?: ReactNode
   /** 置き場のフォルダ。null は未分類。undefined はフォルダを持たない種類。 */
   folderId?: string | null
   /** 複数のフォルダに属する候補（統括の一括配信など）。空配列は未分類。 */
@@ -142,6 +144,8 @@ export type MultiBodyProps = {
 }
 
 export type MultiProps = {
+  /** 候補に無い選択の呼び方（「見つからないタグを外す」の「タグ」）。渡した時だけ、窓の中に外す行を出す。 */
+  missingNoun?: string
   title: string
   headerIcon?: ReactNode
   description?: string
@@ -199,7 +203,7 @@ export type FieldBase = {
   onOpen?: () => void
   onClose?: () => void
   /** 候補の取得状態。省略時は従来の表示を保つ。 */
-  candidatesStatus?: 'loading' | 'ready' | 'error'
+  candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden'
   /** 候補を読み込んでいる・失敗したときの窓の中身。 */
   listFooter?: ReactNode
   state?: ReactNode

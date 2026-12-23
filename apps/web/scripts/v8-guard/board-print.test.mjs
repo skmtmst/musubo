@@ -21,7 +21,7 @@ function Fixture(){const f=globalThis.fixture;
  return <main><ReservationBoard kind={f.kind??'seats'} axis={f.axis??'resource'} entries={f.entries} resources={f.resources} resourceNames={f.names} dates={f.dates??['2026-12-23']} onOpen={()=>{}} title='12月23日（水）の予約' printContext='見本の店 ／ 有効な予約・押さえ'/></main>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', tsconfig: `${webRoot}/tsconfig.json`,
-  define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
+  define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
   plugins: [{ name: 'fixture', setup(b) {
     b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }))
     b.onResolve({ filter: /^next\/link$/ }, () => ({ path: 'link', namespace: 'fixture' }))

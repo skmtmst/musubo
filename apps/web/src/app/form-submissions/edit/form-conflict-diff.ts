@@ -75,7 +75,7 @@ export function describeConflictDiff(
   }
   for (const section of incoming.layout.sections) {
     if (!mineSections.has(section.id)) {
-      push('remove', `「${section.name}」のページを消そうとしています（最新にあります）`)
+      push('remove', `「${section.name}」のページを削除しようとしています（最新にあります）`)
     }
   }
 
@@ -118,7 +118,7 @@ export function describeConflictDiff(
   }
   for (const [blockId, entry] of incomingBlocks) {
     if (!mineBlocks.has(blockId)) {
-      push('remove', `「${sectionNameOf(entry.sectionId)}」の${summarizeBlockChange(entry.block.kind)}「${blockTitle(entry.block)}」を消そうとしています（最新にあります）`)
+      push('remove', `「${sectionNameOf(entry.sectionId)}」の${summarizeBlockChange(entry.block.kind)}「${blockTitle(entry.block)}」を削除しようとしています（最新にあります）`)
     }
   }
 

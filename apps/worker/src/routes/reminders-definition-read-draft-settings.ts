@@ -3,9 +3,10 @@ import { validateTemplateMessage } from '../services/template-message-validation
 import { type Context } from 'hono';
 import { getReminderById, getReminderSteps, listReminderRegistrants, moveReminderRegistrantTargetDate, getReminderRegistrantById, getReminderVersionSteps, type ResumeExpectedRun, parseReminderVersionSettings, type ReminderDraftSettings, type ReminderVersionRow } from '@line-crm/db';
 
-import { LEAP_YEAR_POLICIES, REMINDER_NAME_MAX_LENGTH, REMINDER_NAME_TOO_LONG_MESSAGE, resolveReminderSendAt } from '@line-crm/shared';
+import { LEAP_YEAR_POLICIES, REMINDER_NAME_MAX_LENGTH, REMINDER_NAME_TOO_LONG_MESSAGE, resolveReminderSendAt, type SegmentCondition } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { buildPublicSegmentQuery, isEmptySegmentCondition } from '../services/segment-query.js';
+import { findEmptyMemberTierIssue, validateConditionReferences, type ValidateConditionOptions } from '../services/segment-condition-owner.js';
 import { TRIGGER_TYPES, type TriggerType, DELIVERY_MODES, REMINDER_MESSAGE_TYPES, readTargetCondition } from './reminders-definition-is-reminder-row-scoped-path.js';
 
 export function readDraftSettings(
@@ -167,6 +168,7 @@ export function readDraftSettings(
 export async function validateReminderDraftReferences(
   db: D1Database,
   settings: ReminderDraftSettings,
+  options?: ValidateConditionOptions,
 ): Promise<string | null> {
   if (settings.targetTagId) {
     const tag = await db.prepare(
@@ -177,11 +179,21 @@ export async function validateReminderDraftReferences(
   // 保存時に形は見ているが、公開・検証・送信の口でも組み立て直す。
   // 壊れた条件のまま数えると「誰もいない」と見え、公開へ進めてしまう。
   if (!isEmptySegmentCondition(settings.targetCondition as never)) {
+    const emptyTier = findEmptyMemberTierIssue(settings.targetCondition as SegmentCondition);
+    if (emptyTier) return emptyTier.error;
     try {
       buildPublicSegmentQuery(settings.targetCondition as never);
     } catch {
       return '対象の条件を読めません';
     }
+    const condRef = await validateConditionReferences(
+      db,
+      settings.lineAccountId,
+      settings.targetCondition as SegmentCondition,
+      undefined,
+      options,
+    );
+    if (!condRef.ok) return condRef.error;
   }
   if (settings.triggerFieldId) {
     const field = await db.prepare(

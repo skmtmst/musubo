@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
 import {
   pausedPhotoImageResponse,
@@ -63,10 +64,9 @@ export const get__api_nen_members_photos_2 = async (c: Context<Env, "/api/nen-me
   /*
    * 名前・ペット名・コメントの部分一致で絞る。
    * 200 枚ずつの区切りでしか見られない一覧だと、目的の1枚を探すのに
-   * 全部を読み進めるしかなかった。%・_・\ は LIKE の記号なので逃がす。
+   * 全部を読み進めるしかなかった。
    */
   const q = (c.req.query('q') ?? '').trim().slice(0, 100);
-  const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
   const staleCutoff = toJstString(new Date(Date.now() - PHOTO_REWARD_STALE_MS));
   const rows = await c.env.DB.prepare(
     `SELECT ps.id, ps.friend_id, ps.pet_id, ps.review_image_url AS image_url,
@@ -93,9 +93,9 @@ export const get__api_nen_members_photos_2 = async (c: Context<Env, "/api/nen-me
        JOIN friends f ON f.id = ps.friend_id
       WHERE ps.line_account_id = ? AND f.line_account_id = ?
         AND ${photoSafetySql('ps')}
-        ${q ? `AND (ps.caption LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\' OR f.display_name LIKE ? ESCAPE '\\')` : ''}
+        ${q ? `AND (${containsText('ps.caption')} OR ${containsText('p.name')} OR ${containsText('f.display_name')})` : ''}
       ORDER BY ps.created_at DESC, ps.id DESC LIMIT ? OFFSET ?`,
-  ).bind(staleCutoff, ...(q ? [accountId, accountId, like, like, like] : [accountId, accountId]), limit, offset).all<Record<string, unknown>>();
+  ).bind(staleCutoff, ...(q ? [accountId, accountId, q, q, q] : [accountId, accountId]), limit, offset).all<Record<string, unknown>>();
   const photoEnabled = photoPublicPipelineEnabled(c.env);
   const responseItems = rows.results.map((row) => ({
       ...row,

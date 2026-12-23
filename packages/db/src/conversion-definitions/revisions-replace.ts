@@ -85,7 +85,7 @@ export async function reviseConversionDefinition(
        * CAS が active だけを通すと、下書きの正常編集が必ず0件更新→409に
        * 倒れる(CONVERSION-07)。許可した状態と照合条件は常に一致させる。
        */
-      WHERE id = ? AND version = ? AND status IN ('active', 'draft')`)
+      WHERE id = ? AND version = ? AND status IN ('active', 'draft') RETURNING id`)
       .bind(
         after.name, after.sourceType, after.fixedValue, after.measureMethod, after.targetUrl,
         after.deduplicationMode === 'every' ? 1 : 0, after.attributionDays,
@@ -118,7 +118,7 @@ export async function reviseConversionDefinition(
                      WHERE conversion_point_id = ? AND to_version = ?)`)
       .bind(toVersion, now, input.id, input.expectedVersion, input.id, toVersion),
   ]);
-  if ((results[0]?.meta.changes ?? 0) !== 1 || (results[1]?.meta.changes ?? 0) !== 1) {
+  if (results[0]?.results.length !== 1 || (results[1]?.meta.changes ?? 0) !== 1) {
     throw new ConversionDefinitionError('version_conflict', '成果地点が更新されています。読み直してください', 409);
   }
   return {

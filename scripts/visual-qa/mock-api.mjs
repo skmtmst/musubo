@@ -8,6 +8,7 @@ import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
 import { RESTAURANT_LINE_FLOWS, restaurantFollowupRead } from './mock-restaurant-followup.mjs'
+import { interpolationCandidatesRead } from './mock-interpolation.mjs'
 import { musuboFlowRead } from './musubo-flow-fixtures.mjs'
 import { templateFolderList } from './mock-template-folders.mjs'
 import { OPS_SUPPORT_SUMMARY, OPS_SUPPORT_TEMPLATE_CATALOG } from './ops-support-fixture.mjs'
@@ -177,7 +178,7 @@ const RICH_MENU_PUBLISH_PROGRESS = {
       { key: 'assign', label: '友だちに割り当てる', status: 'failed' },
       { key: 'cleanup', label: '前のメニューを片付ける', status: 'pending' },
     ],
-    message: '割り当てに失敗したので、作ったメニューをLINEから消し、前のメニューのままにしました。もう一度公開できます。',
+    message: '割り当てに失敗したので、作ったメニューをLINEから削除し、前のメニューのままにしました。もう一度公開できます。',
   },
 }
 /* 公開済みの詳細（hKr8f）：4つの段がすべて済み。 */
@@ -243,7 +244,6 @@ const TAG_EC_CUSTOMER_AUTOMATION = {
   draftVersion: { ...TAG_DEFINITION_NEN_SUBSCRIPTION.automation.draftVersion, actions: TAG_EC_CUSTOMER_ACTIONS },
   actions: TAG_EC_CUSTOMER_ACTIONS,
 }
-
 
 /* 詳細の絵（UTbi1）の template-1。一覧の行（TEMPLATES）は変えず、詳細と版の口だけこの形を返す。 */
 const TEMPLATE_1_CONTENT = '{{name}}さん、こんにちは。\n明日 {{date}} にご予約をいただいています。\n変更・キャンセルは下のリンクからお願いします。\nhttps://nen.example/booking'
@@ -3863,7 +3863,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     const folder = query.get('folder') ?? ''
     const status = query.get('status') ?? ''
     const items = FRIEND_ADD_RULES.items
-      // 本物は設定名と流入リンク名の両方を検索する（V8 一覧の検索欄と同じ）。
+      // 本物は設定名と友だち追加URLの名前の両方を検索する（V8 一覧の検索欄と同じ）。
       .filter((item) => !q
         || item.name.toLocaleLowerCase('ja-JP').includes(q)
         || (item.routeNames ?? []).some((name) => name.toLocaleLowerCase('ja-JP').includes(q)))
@@ -3989,14 +3989,14 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
   const chat = pathname.match(/^\/api\/chats\/([^/]+)$/)
   if (chat) {
     // 一覧と同じ行を返す。`{items,total}` のままだと、開いた会話の名前が
-    // `undefined` になり `friendName.charAt(0)` で落ちる。
+    // `undefined` になり `friendName.charAt(0)` で落ちる。会話のアカウントも本物の口と同じく返す（無いと［差し込む］が押せない）。
     const row = CHATS.find((c) => c.id === chat[1] || c.friendId === chat[1]) // 本物の口と同じく友だちの ID でも開け、その ID を返す
     if (row) {
       const friend = FRIEND_DETAILS[row.friendId]
       return {
         success: true,
         data: {
-          ...row, ...(row.friendId === chat[1] ? { id: chat[1] } : {}),
+          ...row, ...(row.friendId === chat[1] ? { id: chat[1] } : {}), lineAccountId: row.lineAccountId ?? 'visual-qa-account',
           friendRealName: friend?.realName ?? null,
           isAttention: friend?.metadata?.__attention === '1',
           messages: FRIEND_MESSAGES[row.friendId] ?? [],
@@ -6541,7 +6541,7 @@ const server = createServer((req, res) => {
     return
   }
   if (writeInboxMockResponse(res, accountEmailInboxMock(method, url.pathname, url.searchParams))) return
-
+  if (writeInboxMockResponse(res, interpolationCandidatesRead(method, url.pathname, url.searchParams, { friendFields: FRIEND_FIELDS, commonVars: COMMON_VARS }))) return
   if (writeInboxMockResponse(res, instagramInboxMock(method, url.pathname, url.searchParams))) return
 
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
@@ -7667,7 +7667,7 @@ const server = createServer((req, res) => {
           { key: 'assign', label: '友だちに割り当てる', status: 'failed' },
           { key: 'cleanup', label: '前のメニューを片付ける', status: 'pending' },
         ],
-        message: '割り当てに失敗したので、作ったメニューをLINEから消し、前のメニューのままにしました。もう一度公開できます。',
+        message: '割り当てに失敗したので、作ったメニューをLINEから削除し、前のメニューのままにしました。もう一度公開できます。',
       } }))
       return
     }

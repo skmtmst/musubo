@@ -166,7 +166,7 @@ export function MessageStep({ definition, setDefinition, friendKind, scenarios, 
                   onChange={(next) => setDefinition((current) => ({ ...current, timeWindows: updateTimeWindow(current.timeWindows, index, { end: next }) }))}
                 /></SaveErrorField>
                 {canEdit ? (
-                  <Button type="button" variant="text" aria-label={`時間帯${index + 1}を削除`} onClick={() => setDefinition((current) => ({ ...current, timeWindows: removeTimeWindow(current.timeWindows, index) }))}>削除</Button>
+                  <Button type="button" variant="text" aria-label={`時間帯${index + 1}を削除する`} onClick={() => setDefinition((current) => ({ ...current, timeWindows: removeTimeWindow(current.timeWindows, index) }))}>削除する</Button>
                 ) : null}
               </div>
             ))}

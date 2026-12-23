@@ -15,9 +15,11 @@ const { ROUTE_PENDING_LAYOUTS } = await import('data:text/javascript;base64,' + 
 const paths = process.env.ROUTE_PENDING_PATHS?.split(',')
 const handoverPath = '/accounts/new/handover'
 const handoverAccountId = 'visual-qa-account-new'
+// 移すだけの入口は、着いた先の道を名指しする（id 無しの古い編集の入口は一覧へ移る）。
+const destinations = { '/inflow-links/edit': '/inflow-links' }
 const recipes = Object.entries(ROUTE_PENDING_LAYOUTS)
   .filter(([path]) => path !== '/booking/staff/shifts' && (!paths || paths.includes(path)))
-  .map(([path, value]) => ({ path: path === handoverPath ? `${path}?accountId=${handoverAccountId}` : path, ...value }))
+  .map(([path, value]) => ({ path: path === handoverPath ? `${path}?accountId=${handoverAccountId}` : path, ...value, ...(destinations[path] ? { destination: destinations[path] } : {}) }))
 if (!paths) recipes.push(
   { path: '/password/reset?token=guard', title: '新しいパスワードを設定', publicAuth: true },
   { path: '/register/complete?token=guard', title: '本登録', finalTitle: '利用開始の設定', publicAuth: true },

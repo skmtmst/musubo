@@ -1,7 +1,7 @@
 export { starter } from './style-starter-set.js';
 import { materializeInitialMenuAssets } from './style-initial-assets.js';
 import { starter } from './style-starter-set.js';
-import { AVAILABLE_ACCOUNT_STYLES, restaurantDefaultFeatures, restaurantGuideMenu, type AccountStyle, type SetupAnswer } from '@line-crm/shared';
+import { AVAILABLE_ACCOUNT_STYLES, DEFAULT_TENANT_ID, restaurantDefaultFeatures, restaurantGuideMenu, type AccountStyle, type SetupAnswer } from '@line-crm/shared';
 import { storeFeatureInitialization } from '@line-crm/db/src/store-feature-initialization.js';
 
 export * from './style-setup-core.js';
@@ -33,6 +33,8 @@ export async function saveProfile(
     images?: R2Bucket;
     catalogRuntime?: StarterCatalogRuntime;
     provisionRestaurantWorkspace?: boolean;
+    /** デリバリーの受信と再送は統括の許可を見るため、本番では飲食店を選んだときに許可も付ける。 */
+    grantRestaurantPack?: boolean;
   } = {},
 ) {
   const current = await profile(db, account);
@@ -164,6 +166,15 @@ export async function saveProfile(
         version: 1,
         data: { features: restaurantDefaultFeatures(), sidebarOrder: null, sidebarItemOrder: null },
       }), now, now));
+    // 飲食店の間は機能設定でもオフにできない。別の業種のときに保存されたオフを残すと、お客さまの画面と通知が止まる。
+    statements.push(db.prepare(`UPDATE account_settings SET value=json_set(value,'$.data.features.restaurant_test',json('true')),updated_at=?
+      WHERE line_account_id=? AND key='feature.settings_bundle_v1' AND json_valid(value)
+        AND json_extract(value,'$.data.features.restaurant_test')=0`).bind(now, account));
+    if (options.grantRestaurantPack) {
+      statements.push(db.prepare(`UPDATE tenants SET feature_packs=json_insert(CASE WHEN json_valid(feature_packs) THEN feature_packs ELSE '[]' END,'$[#]','restaurant')
+        WHERE id=? AND NOT EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(feature_packs) THEN feature_packs ELSE '[]' END) WHERE value='restaurant')`)
+        .bind(tenant ?? DEFAULT_TENANT_ID));
+    }
     if (explicitSelection && options.provisionRestaurantWorkspace) {
       statements.push(...restaurantWorkspaceStatements(db, account, tenant));
     }

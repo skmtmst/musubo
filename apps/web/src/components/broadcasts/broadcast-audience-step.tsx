@@ -108,6 +108,7 @@ export function BroadcastAudienceStep({ audienceDisplayCount, audienceNotice, co
               onChange={setScenarioId}
               options={scenarios.map((scenario) => ({ ...entityOptionMetadata(scenario), value: scenario.id, label: scenario.name }))}
               loading={scenariosStatus === 'loading'}
+              candidatesStatus={scenariosStatus === 'idle' ? 'loading' : scenariosStatus}
               className="mt-1 w-full sm:max-w-sm"
             /></SaveErrorField>
             {scenariosStatus === 'loading' && <p className="mt-1 text-xs text-ink-faint">シナリオを読み込んでいます…</p>}
@@ -126,6 +127,7 @@ export function BroadcastAudienceStep({ audienceDisplayCount, audienceNotice, co
               onChange={setTagId}
               options={tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))}
               loading={tagsStatus === 'loading'}
+              candidatesStatus={tagsStatus}
               /*
                * R581: 候補が取れていない間は開かせない。空のまま開くと
                * 「候補はありません」と出て、通信失敗が「タグが無い」と
@@ -176,7 +178,7 @@ export function BroadcastAudienceStep({ audienceDisplayCount, audienceNotice, co
           {/* ブロック中の人は countRules の is_following=true で外れている。
               外していることを書かないと、人数が合わないように見える。 */}
           <BroadcastBlockedExclusion />
-          <label className={styles.excludeTag}><span className={styles.labelRow}>除くタグ <span className="text-xs text-ink-faint">任意</span></span><SaveErrorField names={["excludeTagId","exclude_tag_id"]}><EntitySelect kind="tag" aria-label="除くタグ" value={excludeTagId} onChange={setExcludeTagId} disabled={tagsStatus !== 'ready'} options={[{ value: '', label: '除外なし' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]} size="full" /></SaveErrorField></label>
+          <label className={styles.excludeTag}><span className={styles.labelRow}>除くタグ <span className="text-xs text-ink-faint">任意</span></span><SaveErrorField names={["excludeTagId","exclude_tag_id"]}><EntitySelect kind="tag" aria-label="除くタグ" value={excludeTagId} onChange={setExcludeTagId} disabled={tagsStatus !== 'ready'} candidatesStatus={tagsStatus} options={[{ value: '', label: '除外なし' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]} size="full" /></SaveErrorField></label>
           <div className={styles.exclusion}>
             <Checkbox checked={false} onCheckedChange={() => {}} disabled aria-describedby={recentExclusionNoteId}>この1週間に送った人を除く</Checkbox>
             <small id={recentExclusionNoteId}>現在、最近送った人を除外できません</small>

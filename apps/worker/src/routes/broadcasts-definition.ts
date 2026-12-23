@@ -9,6 +9,8 @@ import { LineClient } from '@line-crm/line-sdk';
 import { processQueuedBroadcasts } from '../features/broadcasts/broadcast/index.js';
 import { parseBroadcastDeliveryLimit, type SegmentCondition } from '@line-crm/shared';
 import { assertAnalyticsAudiencesUsable, BroadcastAudienceError } from '../services/segment-audience-guard.js';
+import { findEmptyMemberTierIssue, validateConditionReferences, type ValidateConditionOptions } from '../services/segment-condition-owner.js';
+import { inputError } from '../lib/input-errors.js';
 import type { Env } from '../worker-env.js';
 import { hasStaffPermission } from '../middleware/role-guard.js';
 import { getUnsupportedBroadcastVariables } from '../services/render-message.js';
@@ -162,6 +164,51 @@ export function validateMessageOptions(value: unknown): string | null {
     }
   }
   return null;
+}
+
+export function rejectIfEmptyMemberTier(
+  c: Context<Env>,
+  conditions: SegmentCondition | null,
+  fields: string[] = ['segmentConditions'],
+): Response | null {
+  const issue = findEmptyMemberTierIssue(conditions);
+  if (!issue) return null;
+  return inputError(
+    c,
+    {
+      success: false,
+      code: 'CONDITION_REFERENCE_INVALID',
+      error: issue.error,
+      reason: issue.reason,
+      kind: issue.kind,
+    },
+    422,
+    fields,
+  );
+}
+
+export async function rejectIfConditionInvalid(
+  c: Context<Env>,
+  conditions: SegmentCondition | null,
+  accountId: string | null,
+  fields: string[] = ['segmentConditions'],
+  options?: ValidateConditionOptions,
+): Promise<Response | null> {
+  if (!conditions) return null;
+  const checked = await validateConditionReferences(c.env.DB, accountId, conditions, undefined, options);
+  if (checked.ok) return null;
+  return inputError(
+    c,
+    {
+      success: false,
+      code: 'CONDITION_REFERENCE_INVALID',
+      error: checked.error,
+      reason: checked.reason,
+      kind: checked.kind,
+    },
+    422,
+    fields,
+  );
 }
 
 export /*
@@ -510,7 +557,7 @@ export // GET /api/broadcasts/:id/recipients — 宛先台帳
 // 失敗の理由は人の言葉に直して返す（classifyBroadcastRecipient）。
 // 台帳の行が無い相手（まだ送っていない）は名前が無いので、件数だけ返す。
 // 完了済みの旧配信は台帳を捏造せず、集約だけ返す。
-const RECIPIENT_TEMPORARY_CODES = "('line_http_429', 'stopped_before_dispatch')";
+const RECIPIENT_TEMPORARY_CODES = "('line_http_429', 'stopped_before_dispatch', 'coupon_not_deliverable')";
 const RECIPIENT_TEMPORARY_SQL = `(c.error_code IN ${RECIPIENT_TEMPORARY_CODES} OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL))`;
 
 export function recipientResultFilter(result: string): string {

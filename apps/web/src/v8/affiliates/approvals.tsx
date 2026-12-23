@@ -54,6 +54,7 @@ import styles from './affiliates.module.css'
 import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 
 /*
  * 成果とアフィリエイト「成果承認」タブ。
@@ -586,7 +587,7 @@ export default function ApprovalsTab() {
           </div>
         </div>
       ) : null}
-      <BulkBar filtered={Boolean(query.trim() || flaggedOnly || affiliateFilter)} count={canSelect ? selected.size : 0} onClear={clearSelections} total={shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).length} onSelectAll={() => setSelected(new Set(shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).map(item => item.eventId)))} hint="対象を確認してから操作を選んでください">
+      <BulkBar runner={moneyDeferredRunner('conversion-approval')} filtered={Boolean(query.trim() || flaggedOnly || affiliateFilter)} count={canSelect ? selected.size : 0} onClear={clearSelections} total={shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).length} onSelectAll={() => setSelected(new Set(shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).map(item => item.eventId)))} hint="対象を確認してから操作を選んでください">
         <Button type="button" onClick={openBulkWizard}><ListChecks size={16} aria-hidden="true" /> 操作を選択する</Button>
       </BulkBar>
     </>

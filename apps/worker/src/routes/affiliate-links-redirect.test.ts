@@ -8,6 +8,7 @@ const dbMocks = {
   recoverStalledBroadcasts: vi.fn(),
   recoverStuckDeliveries: vi.fn(),
   // /r/:ref resolution helpers
+  resolveEntryRouteRef: vi.fn(async (_db: unknown, ref: string) => ref),
   getEntryRouteByRefCode: vi.fn(),
   // 既定では停止経路を返さず、通常の命中と未検出を試す。
   getEntryRouteByRefCodeAny: vi.fn().mockResolvedValue(null),

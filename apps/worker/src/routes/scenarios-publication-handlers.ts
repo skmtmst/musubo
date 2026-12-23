@@ -2,6 +2,9 @@ import { prepareQuestionActionsDetail } from '../services/question-choice-action
 import { checkAutomatedEventBookingConfig } from '../services/event-questions.js';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
+import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import { parseCondition } from '../services/segment-query.js';
+import type { SegmentCondition } from '@line-crm/shared';
 import type { ActionBody } from './scenario-action-input-types.js';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
@@ -23,12 +26,90 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
       .bind(requestKey).first();
     // 成功済みの同じ操作は、DBの公開処理が保持する応答を使う。
     if (!replay) {
+      const scenarioId = c.req.param('id');
+      const scenario = await getScenarioById(c.env.DB, scenarioId);
+      if (scenario) {
+        const scenarioAccountId = scenario.line_account_id ?? null;
+        if (scenario.audience_condition_json) {
+          const audience = parseCondition(scenario.audience_condition_json);
+          if (!audience) {
+            return inputError(c, { success: false, error: 'シナリオの配信対象の条件を読めません。見直してから公開してください。' }, 422, ["audienceCondition"]);
+          }
+          const audienceRef = await validateConditionReferences(
+            c.env.DB,
+            scenarioAccountId,
+            audience,
+            undefined,
+            { existingConditions: [audience] },
+          );
+          if (!audienceRef.ok) {
+            return inputError(
+              c,
+              { success: false, code: 'CONDITION_REFERENCE_INVALID', error: audienceRef.error, reason: audienceRef.reason, kind: audienceRef.kind },
+              422,
+              ["audienceCondition"],
+            );
+          }
+        }
+        const stepsToCheck = await c.env.DB
+          .prepare('SELECT condition_type, condition_value, target_condition_json FROM scenario_steps WHERE scenario_id=? AND COALESCE(is_draft, 0) = 0')
+          .bind(scenarioId)
+          .all<{ condition_type: string | null; condition_value: string | null; target_condition_json: string | null }>();
+        for (const step of stepsToCheck.results) {
+          const target = step.target_condition_json ? parseCondition(step.target_condition_json) : null;
+          if (step.target_condition_json && !target) {
+            return inputError(c, { success: false, error: '通の配信対象の条件を読めません。見直してから公開してください。' }, 422, ["targetCondition"]);
+          }
+          const stepRef = await validateConditionReferences(
+            c.env.DB,
+            scenarioAccountId,
+            target,
+            {
+              stepConditionType: step.condition_type,
+              stepConditionValue: step.condition_value,
+            },
+            { existingConditions: [target] },
+          );
+          if (!stepRef.ok) {
+            return inputError(
+              c,
+              { success: false, code: 'CONDITION_REFERENCE_INVALID', error: stepRef.error, reason: stepRef.reason, kind: stepRef.kind },
+              422,
+              ["targetCondition", "conditionType", "conditionValue"],
+            );
+          }
+        }
+        const actionConditions = await c.env.DB
+          .prepare('SELECT condition_json FROM scenario_actions WHERE scenario_id=? AND condition_json IS NOT NULL')
+          .bind(scenarioId)
+          .all<{ condition_json: string }>();
+        for (const act of actionConditions.results) {
+          const actCond = parseCondition(act.condition_json);
+          if (!actCond) {
+            return inputError(c, { success: false, error: 'アクションの実行条件を読めません。見直してから公開してください。' }, 422, ["condition"]);
+          }
+          const actRef = await validateConditionReferences(
+            c.env.DB,
+            scenarioAccountId,
+            actCond,
+            undefined,
+            { existingConditions: [actCond] },
+          );
+          if (!actRef.ok) {
+            return inputError(
+              c,
+              { success: false, code: 'CONDITION_REFERENCE_INVALID', error: actRef.error, reason: actRef.reason, kind: actRef.kind },
+              422,
+              ["condition"],
+            );
+          }
+        }
+      }
       const questionSteps = await c.env.DB.prepare('SELECT question_json FROM scenario_steps WHERE scenario_id=? AND question_json IS NOT NULL')
-        .bind(c.req.param('id')).all<{ question_json: string }>();
+        .bind(scenarioId).all<{ question_json: string }>();
       for (const step of questionSteps.results) {
         const question = parseQuestion(step.question_json);
         if (!question?.choices.some(choice => choice.behavior === 'action')) continue;
-        const scenario = await getScenarioById(c.env.DB, c.req.param('id'));
         const issue = await prepareQuestionActionsDetail(c.env.DB, question, scenario?.line_account_id ?? null, false);
         if (issue) {
           return issue.fields
@@ -125,16 +206,38 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
     const configCheck = validateActionConfig(actionType, body.config);
     if (!configCheck.ok) return inputError(c, { success: false, error: configCheck.error }, 400, ["actionType","config"]);
     const conditionCheck = validateConditionForStorage(body.condition, 'アクションの実行');
-    if (!conditionCheck.ok) return inputError(c, { success: false, error: conditionCheck.error }, 400, ["condition"]);
+    if (!conditionCheck.ok) {
+      return inputError(
+        c,
+        { success: false, ...(conditionCheck.code ? { code: conditionCheck.code, reason: conditionCheck.reason, kind: conditionCheck.kind } : {}), error: conditionCheck.error },
+        conditionCheck.status ?? 400,
+        ["condition"],
+      );
+    }
 
     // 参照先の存在と所属を保存前に確かめる。幽霊・他アカウントは
-    // 1行も書かず 400 で返す。実行時の読み飛ばしに頼らない。
+    // 1行も書かず返す。実行時の読み飛ばしに頼らない。
     const scenarioRow = await c.env.DB.prepare(
       `SELECT line_account_id FROM scenarios WHERE id = ?`,
     )
       .bind(scenarioId)
       .first<{ line_account_id: string | null }>();
     if (!scenarioRow) return c.json({ success: false, error: 'シナリオが見つかりません。' }, 404);
+    if (conditionCheck.json) {
+      const condRef = await validateConditionReferences(
+        c.env.DB,
+        scenarioRow.line_account_id,
+        JSON.parse(conditionCheck.json) as SegmentCondition,
+      );
+      if (!condRef.ok) {
+        return inputError(
+          c,
+          { success: false, code: 'CONDITION_REFERENCE_INVALID', error: condRef.error, reason: condRef.reason, kind: condRef.kind },
+          422,
+          ["condition"],
+        );
+      }
+    }
     const refCheck = await validateScenarioActionReferences(
       c.env.DB, scenarioRow.line_account_id, actionType, body.config,
     );
@@ -204,10 +307,10 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
     const body = await c.req.json<ActionBody>();
 
     const existing = await c.env.DB.prepare(
-      `SELECT action_type FROM scenario_actions WHERE id = ? AND scenario_id = ?`,
+      `SELECT action_type, condition_json FROM scenario_actions WHERE id = ? AND scenario_id = ?`,
     )
       .bind(actionId, scenarioId)
-      .first<{ action_type: string }>();
+      .first<{ action_type: string; condition_json: string | null }>();
     if (!existing) return c.json({ success: false, error: 'アクションが見つかりません。' }, 404);
 
     const fields: string[] = [];
@@ -244,7 +347,37 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
     }
     if (body.condition !== undefined) {
       const check = validateConditionForStorage(body.condition, 'アクションの実行');
-      if (!check.ok) return inputError(c, { success: false, error: check.error }, 400, ["condition"]);
+      if (!check.ok) {
+        return inputError(
+          c,
+          { success: false, ...(check.code ? { code: check.code, reason: check.reason, kind: check.kind } : {}), error: check.error },
+          check.status ?? 400,
+          ["condition"],
+        );
+      }
+      if (check.json) {
+        const scenarioRow = await c.env.DB.prepare(
+          `SELECT line_account_id FROM scenarios WHERE id = ?`,
+        )
+          .bind(scenarioId)
+          .first<{ line_account_id: string | null }>();
+        if (!scenarioRow) return c.json({ success: false, error: 'シナリオが見つかりません。' }, 404);
+        const condRef = await validateConditionReferences(
+          c.env.DB,
+          scenarioRow.line_account_id,
+          JSON.parse(check.json) as SegmentCondition,
+          undefined,
+          { existingConditions: [parseCondition(existing.condition_json)] },
+        );
+        if (!condRef.ok) {
+          return inputError(
+            c,
+            { success: false, code: 'CONDITION_REFERENCE_INVALID', error: condRef.error, reason: condRef.reason, kind: condRef.kind },
+            422,
+            ["condition"],
+          );
+        }
+      }
       fields.push('condition_json = ?');
       values.push(check.json);
     }
@@ -429,6 +562,7 @@ export const post__api_scenario_subscriptions_subscriptionId_resume_13 = async (
             body: { success: false, error: '終わった購読は再開できません' },
           };
         }
+        if (subscription.pause_reason === 'coupon_not_deliverable') return { status: 409, body: { success: false, error: 'クーポンを公開してから失敗した配信を再送してください', code: 'COUPON_NOT_DELIVERABLE' } };
         const resumed = await resumeFriendScenarioById(c.env.DB, subscription.id);
         if (!resumed) {
           return {
@@ -452,7 +586,7 @@ export const post__api_scenario_subscriptions_subscriptionId_retry_14 = async (c
             body: { success: true, data: serializeFriendScenario(subscription) },
           };
         }
-        if (subscription.pause_reason !== 'delivery_failed') {
+        if (subscription.pause_reason !== 'delivery_failed' && subscription.pause_reason !== 'coupon_not_deliverable') {
           return {
             status: 409,
             body: { success: false, error: '配信失敗で止まっている購読だけを再送できます' },

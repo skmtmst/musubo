@@ -117,6 +117,9 @@ export type CloseGroup = {
   /** まとめる鍵。在庫の枠があれば枠、無ければ予約（媒体リンクの知らせ）・臨時休業ごと。 */
   slotId: string
   startsAt: string
+  /** 時間帯別の知らせの終わり。予約ごと・休業ごと・終わりの無い古い応答は持たない。 */
+  endsAt?: string
+  allDay?: boolean
   reason: RestaurantChannelCloseTask['reason']
   /** 残りの席。予約・臨時休業から出た知らせは席数を持たない（null）。 */
   remainingSeats: number | null
@@ -124,11 +127,22 @@ export type CloseGroup = {
   items: Array<{ id: string; channel: string; name: string; status: RestaurantChannelCloseTask['status'] }>
 }
 
-/** 知らせをまとめる鍵。枠が無い知らせ（予約・臨時休業から出たもの）は予約・休業と時刻でまとめる。 */
-export function closeGroupKey(task: Pick<RestaurantChannelCloseTask, 'slotId' | 'reservationId' | 'closureId' | 'startsAt'>): string {
+/** 時間帯別の知らせの終わり（読める時刻だけ）。予約ごとの知らせ・終わりの無い古い応答は undefined。 */
+function windowEnd(task: Pick<RestaurantChannelCloseTask, 'kind' | 'endsAt'>): string | undefined {
+  return task.kind === 'window' && task.endsAt && Number.isFinite(Date.parse(task.endsAt)) ? task.endsAt : undefined
+}
+
+/**
+ * 知らせをまとめる鍵。枠が無い知らせ（予約・臨時休業から出たもの）は予約・休業と時刻でまとめる。
+ * 時間帯別の知らせは時間帯の鍵（無ければ始まりと終わり）でまとめ、始まりが同じで終わりが違う時間帯を混ぜない。
+ */
+export function closeGroupKey(task: Pick<RestaurantChannelCloseTask, 'slotId' | 'reservationId' | 'closureId' | 'startsAt' | 'kind' | 'windowKey' | 'endsAt'>): string {
   if (task.slotId) return task.slotId
   if (task.reservationId) return `reservation:${task.reservationId}:${task.startsAt}`
   if (task.closureId) return `closure:${task.closureId}:${task.startsAt}`
+  const end = windowEnd(task)
+  if (task.kind === 'window' && task.windowKey) return `window:${task.windowKey}:${task.startsAt}:${end ?? ''}`
+  if (end) return `at:${task.startsAt}:${end}`
   return `at:${task.startsAt}`
 }
 
@@ -144,7 +158,7 @@ export function groupCloseTasks(tasks: RestaurantChannelCloseTask[], media: Stor
   for (const task of [...tasks].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || orderOf(a.channel) - orderOf(b.channel) || a.channel.localeCompare(b.channel))) {
     const key = closeGroupKey(task)
     const group: CloseGroup = groups.get(key) ?? {
-      slotId: key, startsAt: task.startsAt, reason: task.reason, remainingSeats: task.remainingSeats, state: 'open', items: [],
+      slotId: key, startsAt: task.startsAt, ...(task.allDay ? {allDay:true,endsAt:task.endsAt}:{}), ...(windowEnd(task) ? { endsAt: windowEnd(task) } : {}), reason: task.reason, remainingSeats: task.remainingSeats, state: 'open', items: [],
     }
     group.items.push({ id: task.id, channel: task.channel, name: nameOf(task.channel), status: task.status })
     groups.set(key, group)
@@ -162,6 +176,22 @@ export function groupCloseTasks(tasks: RestaurantChannelCloseTask[], media: Stor
 /** まだ閉じていない媒体（［閉じた］を押す相手）。 */
 export function openItems(group: CloseGroup): CloseGroup['items'] {
   return group.items.filter((item) => item.status === 'close')
+}
+
+/**
+ * 一覧の行の日時。時間帯別の知らせは「5/10（金）14:00〜14:05」と始まりと終わりを1行で出す。
+ * 次の日に終わる時は「23:55〜翌00:05」、それより先なら終わりにも日付を付ける。終わりの無い知らせは今どおり始まりだけ。
+ */
+export function closeGroupTitle(group: Pick<CloseGroup, 'startsAt' | 'endsAt' | 'allDay'>): string {
+  const start = slotTitle(group.startsAt)
+  if(group.allDay&&group.endsAt&&Number.isFinite(Date.parse(group.startsAt))&&Number.isFinite(Date.parse(group.endsAt))){const first=start.split('）')[0]+'）';const last=slotTitle(new Date(Date.parse(group.endsAt)-1).toISOString()).split('）')[0]+'）';return `${first}${last===first?'':`〜${last}`}終日`}
+  if (!group.endsAt || !Number.isFinite(Date.parse(group.startsAt))) return start
+  const end = slotTitle(group.endsAt)
+  const day = (title: string) => title.slice(0, title.indexOf('）') + 1)
+  const time = (title: string) => title.slice(title.indexOf('）') + 1)
+  if (day(start) === day(end)) return `${start}〜${time(end)}`
+  const nextDay = slotTitle(new Date(Date.parse(group.startsAt) + 86_400_000).toISOString())
+  return `${start}〜${day(end) === day(nextDay) ? `翌${time(end)}` : end}`
 }
 
 /** 枠の日時「1/13（火）19:00」。読めない日時は未確定として出す。 */

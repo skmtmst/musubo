@@ -1,0 +1,35 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* 左はし：内側の幅は四角（＋順）だけ。名前の始まる位置は表の種類によらずここで決める。 */
+.lead { box-sizing: content-box; width: var(--tpl-list-lead-check-w); white-space: nowrap; }
+.lead[data-list-lead-ordered] { width: calc(var(--tpl-list-lead-check-w) + var(--tpl-list-lead-gap) + var(--tpl-list-lead-order-w)); }
+.inner { display: inline-flex; vertical-align: middle; align-items: center; gap: var(--tpl-list-lead-gap); min-width: 0; }
+.check { display: inline-flex; align-items: center; flex: 0 0 var(--tpl-list-lead-check-w); width: var(--tpl-list-lead-check-w); }
+.order { display: inline-flex; align-items: center; gap: var(--tpl-list-lead-order-inner-gap); flex: 0 0 var(--tpl-list-lead-order-w); width: var(--tpl-list-lead-order-w); color: var(--color-ink-secondary); }
+.handle { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: var(--tpl-list-lead-handle-w); }
+.number { color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.lock { display: inline-flex; align-items: center; justify-content: center; color: var(--color-ink-faint); border-radius: var(--polish-radius-small); }
+.lock:focus-visible { outline: var(--focus-ring-width, 2px) solid var(--color-focus, var(--color-action)); outline-offset: 2px; }
+}
+/* 表の種類ごとの余白より強く、左はしの外側と次の列の始まりをそろえる。 */
+html:root [data-shared-part='list-table'] table > :is(thead, tbody) > tr > .lead.lead.lead {
+  padding-inline-start: var(--tpl-list-inset);
+  padding-inline-end: 0;
+}
+html:root [data-shared-part='list-table'] table > :is(thead, tbody) > tr > .lead.lead.lead + :is(th, td) {
+  padding-inline-start: var(--tpl-list-lead-gap);
+}
+/* 横に並べる行（columns）：行の左の余白と列の間は表が持つので、左はしの後ろの間だけ共通の値にそろえる。 */
+html:root [data-shared-part='list-table'] table > :is(thead, tbody) > tr[data-table-layout='columns'] > .lead.lead.lead {
+  flex: 0 0 auto;
+  padding-inline: 0;
+  margin-inline-end: calc(var(--tpl-list-lead-gap) - var(--table-column-gap, var(--tpl-list-lead-gap)));
+}
+html:root [data-shared-part='list-table'] table > :is(thead, tbody) > tr[data-table-layout='columns'] > .lead.lead.lead + :is(th, td) { padding-inline-start: 0; }
+/* 左はしの列の幅（表の外側の余白＋四角（＋間＋順））。ほかの列の決まった幅に押されて狭くならないよう、列にも同じ幅を置く。 */
+html:root [data-shared-part='list-table'] table > colgroup > col.col.col { width: calc(var(--tpl-list-inset) + var(--tpl-list-lead-check-w)); }
+html:root [data-shared-part='list-table'] table > colgroup > col.col.col[data-list-lead-ordered] { width: calc(var(--tpl-list-inset) + var(--tpl-list-lead-check-w) + var(--tpl-list-lead-gap) + var(--tpl-list-lead-order-w)); }
+/* 行の下の線は表の左端から右端まで（共通の表の決まり）。普通の行は各ますが線を描くので、左はしのますも同じ線を描く。columns の行は行そのものが描く。 */
+html:root [data-shared-part='list-table'] table > tbody > tr:not([data-table-layout='columns']) > td.lead.lead.lead {
+  box-shadow: var(--shadow-row-line);
+}

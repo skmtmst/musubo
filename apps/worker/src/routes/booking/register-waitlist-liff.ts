@@ -1,3 +1,4 @@
+import { restaurantOpenForCustomers } from '../../services/tenant-features.js';
 import { restaurantRequestD1 } from '../../services/restaurant-request-d1.js';
 import {accountCustomerLook} from '../../services/customer-look.js';
 import { liffBookingInputError, liffBookingJson } from '../liff-booking-response.js';
@@ -128,7 +129,7 @@ booking.get('/api/liff/booking/seat-waitlist',async(c)=>{
 
 booking.post('/api/liff/booking/seat-waitlist',inputJsonBoundary({"store_id":["string"],"starts_at":["string"],"guest_count":["number"]}), async(c)=>{
  const caller=await resolveSelfBookingCaller(c);if(!caller.ok)return liffBookingInputError(c, {error:caller.error}, caller.status, []);
- if(!restaurantTestEnabled(c.env))return liffBookingJson(c, {error:'not_found'},404);
+ if(!await restaurantOpenForCustomers(c.env,caller.accountId))return liffBookingJson(c, {error:'not_found'},404);
  const body=await c.req.json<{store_id?:string;starts_at?:string;guest_count?:number}>().catch(()=>null);
  const [{look},store]=await Promise.all([
   accountCustomerLook(c.env.DB,caller.accountId),
@@ -164,7 +165,7 @@ booking.delete('/api/liff/booking/seat-waitlist/:id',async(c)=>{
 
 booking.post('/api/liff/booking/seat-waitlist/:id/accept',inputJsonBoundary(), async(c)=>{
  const caller=await resolveSelfBookingCaller(c);if(!caller.ok)return liffBookingInputError(c, {error:caller.error}, caller.status, []);
- if(!restaurantTestEnabled(c.env))return liffBookingJson(c, {error:'not_found'},404);
+ if(!await restaurantOpenForCustomers(c.env,caller.accountId))return liffBookingJson(c, {error:'not_found'},404);
  const key=c.req.header('Idempotency-Key');if(!key)return liffBookingInputError(c, {error:'missing_idempotency_key'},400, []);
  const id=c.req.param('id');
  const entry=await c.env.DB.prepare(`SELECT w.* FROM rt_seat_waitlist w JOIN rt_stores s ON s.id=w.store_id WHERE w.id=? AND w.line_uid=? AND s.line_account_id=? AND s.status='active'`).bind(id,caller.lineUserId,caller.accountId).first<{store_id:string;table_id:string;starts_at:string;ends_at:string;guest_count:number;customer_name:string;status:string;hold_expires_at:string}>();

@@ -4,6 +4,7 @@ export function serialize(row: EntryRoute) {
   return {
     id: row.id,
     refCode: row.ref_code,
+    urlSlug: row.url_slug ?? row.ref_code,
     genre: row.genre,
     name: row.name,
     tagId: row.tag_id,

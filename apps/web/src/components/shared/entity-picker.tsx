@@ -9,7 +9,7 @@ import { usePermissionLockTip } from './permission-lock-tip'
 import { type EntityPickerItem, type EntityPickerFolder, type EntityPickerCategory, type SingleProps, type EntityPickerWindowProps, type MultiBodyProps, type MultiProps, type FieldBase, type SingleField, type MultiField } from './entity-picker-types'
 export { type EntityPickerItem, type EntityPickerFolder, type EntityPickerCategory, type EntityPickerWindowProps } from './entity-picker-types'
 
-import { ChevronDown, ArrowUpRight, Plus, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ArrowUpRight, Plus, X, type LucideIcon } from 'lucide-react'
 import { folderDisplayColor, FolderDot } from './folder-dot'
 import { useFieldContext, joinDescribedBy } from './field-context'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
@@ -28,6 +28,7 @@ import TagPill from './tag-pill'
 import { TextField } from './text-field'
 import useNarrow from './use-picker-narrow'
 import { formatNumber } from '@/lib/format'
+import ListState from './list-state'
 
 /** フォルダの列の「すべて」「未分類」の値。 */
 export const PICKER_ALL = ''
@@ -182,7 +183,7 @@ function SingleEntityPickerDialog({
             {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
             <span className={styles.tpCardText}>
               <span className={styles.tpCardName} title={item.name}>
-                {item.name}</span>
+                {item.pill ?? item.name}</span>
               {item.content || item.meta ? <span className={styles.tpCardBody} title={item.content ?? item.meta}>{item.content ?? item.meta}</span> : null}
             </span>{item.categoryLabel ? <StatusBadge tone={item.tone} dot={false} size="compact">{item.categoryLabel}</StatusBadge> : null}</label>) : <p className={styles.tpNote}>当てはまる候補がありません。</p>)}
         </div>
@@ -247,7 +248,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
             <label className={styles.multiStack} htmlFor={inputId}>
               <span className={styles.multiName} title={item.name}>
                 {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
-                <span className={styles.multiNameText}>{item.name}</span>
+                {item.pill ?? <span className={styles.multiNameText}>{item.name}</span>}
               </span>
               {item.meta || rowExtra ? <small className={styles.multiSub}>{item.meta ? <span className={styles.multiSubText} title={item.meta}>{item.meta}</span> : null}{rowExtra ? rowExtra(item) : null}</small> : null}
             </label>
@@ -256,7 +257,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
             <Checkbox id={inputId} aria-label={item.name} checked={checked} disabled={readOnly || busy || changeDisabled || item.locked || (item.disabled && !checked)} lockedReason={lockedReason} onCheckedChange={(on) => toggleMany([item.id], on)} />
             <label className={styles.multiName} htmlFor={inputId} title={item.name}>
               {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
-              <span className={styles.multiNameText}>{item.name}</span>
+              {item.pill ?? <span className={styles.multiNameText}>{item.name}</span>}
             </label>
             {rowExtra ? <span className={styles.multiExtra}>{rowExtra(item)}</span> : null}
             {item.meta ? <small className={styles.multiMeta} title={item.meta}>{item.meta}</small> : null}
@@ -269,7 +270,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
 }
 
 /** まとめて選ぶ窓。確定するまでは呼ぶ側の値を変えない。 */
-export function EntityMultiPickerDialog({ confirmLabel, title, description, headerIcon, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
+export function EntityMultiPickerDialog({ missingNoun, confirmLabel, title, description, headerIcon, items, folders, foldersFailed, initialIds, unit = '件', state, listFooter, error, busy = false, readOnly = false, createHref, createLabel, createAction, note, searchPlaceholder = '名前で探す', allowEmpty = true, rowExtra, initialFolder, stacked, query: controlledQuery, onQueryChange, maxSelected, onConfirm, onCancel, confirmDisabled, confirmLockedReason, canChangeNow }: MultiProps) {
   const permissionProvided = canChangeNow !== undefined || confirmDisabled !== undefined || confirmLockedReason !== undefined
   const canConfirmNow = usePickerChangeAccess({ canChangeNow, disabled: confirmDisabled, lockedReason: confirmLockedReason }, permissionProvided)
   const changeDisabled = Boolean(!confirmLockedReason && (confirmDisabled || canChangeNow?.() === false))
@@ -302,6 +303,10 @@ export function EntityMultiPickerDialog({ confirmLabel, title, description, head
     finally { creatingRef.current = false; if (!permissionProvided || mounted.current) setCreateBusy(false) }
   }
   const countText = `${formatNumber(selected.length)}件`
+  // 候補に無い選択は、窓の中で外せるように行を出す（選び直しの案内から開いても外せる）。
+  // 出すのは呼び出し側が種類の名前を渡した時だけ。候補をわざと絞る窓（手で付けられないタグを除く等）や、
+  // 読み込み中・失敗の時には出さない。
+  const missingIds = missingNoun && !state && !error ? selected.filter((value) => !allItems.some((item) => item.id === value)) : []
   const pickedNames = selected.map((value) => allItems.find((item) => item.id === value)?.name ?? '見つからないもの').join('・')
   const footNote = note ?? (maxSelected !== undefined ? `${maxSelected}${unit === '件' ? '件' : ` ${unit}`}まで選べます` : 'いくつでも選べます')
   // S2Vgi（正の形）：頭に「＋〇〇を作る」、一覧の下に「選んだもの」の帯、下の段は案内と［キャンセル］［選ぶ（N件）］。
@@ -327,7 +332,7 @@ export function EntityMultiPickerDialog({ confirmLabel, title, description, head
     </div>
     </>}
   >
-    <EntityMultiSelect items={maxSelected && selected.length >= maxSelected ? allItems.map((item) => ({ ...item, disabled: item.disabled || !selected.includes(item.id) })) :allItems} folders={folders} foldersFailed={foldersFailed} selected={selected} onChange={setSelected} query={query} onlySelected={onlySelected} readOnly={readOnly} busy={busy || createBusy} state={state} listFooter={listFooter} rowExtra={rowExtra} initialFolder={initialFolder} stacked={stacked} disabled={changeDisabled} lockedReason={confirmLockedReason} canChangeNow={canChangeNow ? canConfirmNow : undefined}
+    <EntityMultiSelect items={maxSelected && selected.length >= maxSelected ? allItems.map((item) => ({ ...item, disabled: item.disabled || !selected.includes(item.id) })) :allItems} folders={folders} foldersFailed={foldersFailed} selected={selected} onChange={setSelected} query={query} onlySelected={onlySelected} readOnly={readOnly} busy={busy || createBusy} state={state} listFooter={missingIds.length ? <>{missingIds.map((key) => <div key={key} className={styles.missingRow}><Checkbox checked disabled={readOnly || busy || changeDisabled} lockedReason={confirmLockedReason} aria-label={`見つからない${missingNoun}を外す`} onCheckedChange={() => { if (canConfirmNow()) setSelected((now) => now.filter((id) => id !== key)) }}>{`見つからない${missingNoun}（選び直してください）`}</Checkbox></div>)}{listFooter}</> : listFooter} rowExtra={rowExtra} initialFolder={initialFolder} stacked={stacked} disabled={changeDisabled} lockedReason={confirmLockedReason} canChangeNow={canChangeNow ? canConfirmNow : undefined}
       searchSlot={<>
         <SearchField ref={searchRef} aria-label={`${title}：${searchPlaceholder}`} placeholder={searchPlaceholder} value={query} onChange={setQuery} onClear={() => setQuery('')} />
         {creating && createAction ? <div className={styles.createRow}>
@@ -342,9 +347,9 @@ export function EntityMultiPickerDialog({ confirmLabel, title, description, head
 }
 
 /** 欄の1行だけ（窓は呼ぶ側が開く）。一括配信の送るアカウントのように窓を自前で持つ画面が使う。 */
-export function EntityPickerSummary({ label, noun, icon: Icon, name, color, meta, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, id, buttonRef, describedBy, 'aria-describedby': ariaDescribedBy, onOpen, onClear, selection, ariaLabel, valuePrefix, prefixedValue, compact = false, actionHidden = false }: {
+export function EntityPickerSummary({ label, noun, icon: Icon, name, pill, color, meta, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, id, buttonRef, describedBy, 'aria-describedby': ariaDescribedBy, onOpen, onClear, selection, ariaLabel, valuePrefix, prefixedValue, compact = false, actionHidden = false }: {
   label: string; noun: string; icon?: LucideIcon
-  name?: string; meta?: string; placeholder?: string
+  name?: string; pill?: ReactNode; meta?: string; placeholder?: string
   color?: string | null
   disabled?: boolean; readOnly?: boolean; invalid?: boolean; id?: string
   disabledReason?: string
@@ -374,26 +379,33 @@ export function EntityPickerSummary({ label, noun, icon: Icon, name, color, meta
   const empty = !name
   const actionLabel = readOnly ? '見る' : empty ? '選択する' : '変更する'
   const isInvalid = invalid || Boolean(field?.invalid)
+  /* 「外す」がある欄は、開く範囲を「外す」の手前で止め、右端の印からも開けるようにする。 */
+  const clearShown = Boolean(onClear) && !empty && !readOnly
   return <div className={`${styles.field} ${choiceStyles.frame}`} data-choice-field data-choice-surface="select" data-choice-active={prefixedValue?.filterState === 'active' || undefined} data-choice-invalid={isInvalid || undefined} data-choice-disabled={disabled || Boolean(lockedReason && !readOnly) || undefined} data-entity-picker-field data-value-prefix={valuePrefix ? '' : undefined} data-filter-active={prefixedValue?.filterState === 'active' || undefined} data-empty={empty || undefined} data-invalid={isInvalid || undefined} data-disabled={disabled || Boolean(lockedReason && !readOnly) || undefined} data-multiple={selection ? '' : undefined}>
-    {readOnly && empty ? null : <button type="button" data-choice-trigger className={styles.fieldTrigger} ref={lockedReason ? setButtonRef : buttonRef} id={id ?? field?.controlId}
+    {readOnly && empty ? null : <button type="button" data-choice-trigger className={styles.fieldTrigger} data-before-clear={clearShown || undefined} ref={lockedReason ? setButtonRef : buttonRef} id={id ?? field?.controlId}
       disabled={disabled} title={disabled && !lockedReason ? disabledReason : undefined} aria-label={ariaLabel ?? `${label}：${actionLabel}`} aria-haspopup="dialog"
       aria-invalid={isInvalid || undefined} aria-describedby={joinDescribedBy(describedBy, ariaDescribedBy, field?.describedBy)} onClick={onOpen} {...lock.handlers} />}
     {Icon ? <Icon className={styles.fieldIcon} size={16} aria-hidden="true" /> : null}
     {selection ? <span data-choice-selection className={styles.fieldChips}>{selection}</span> :
     <span className={styles.fieldValue}>
       {empty ? <span className={styles.fieldPlaceholder} title={placeholder ?? `${noun}を選ぶ`}>{placeholder ?? `${noun}を選ぶ`}</span> : <>
-        <>{valuePrefix ? <span data-choice-value className={styles.fieldName} title={name}>{prefixedValue ? <SelectValueText {...prefixedValue} /> : name}</span> : <span data-choice-value className={styles.fieldName} title={name} aria-label={`選択中の${noun}：${name}`}>{name}</span>}</>
+        {pill ? (
+          valuePrefix
+            ? <span data-choice-value className={styles.fieldNamePill} title={name}>{prefixedValue ? <span className={styles.fieldPrefix}>{filterHead(prefixedValue.head)}</span> : null}{pill}</span>
+            : <span data-choice-value className={styles.fieldNamePill} title={name} aria-label={`選択中の${noun}：${name}`}>{pill}</span>
+        ) : <>{valuePrefix ? <span data-choice-value className={styles.fieldName} title={name}>{prefixedValue ? <SelectValueText {...prefixedValue} /> : name}</span> : <span data-choice-value className={styles.fieldName} title={name} aria-label={`選択中の${noun}：${name}`}>{name}</span>}</>}
         {meta ? <small className={styles.fieldMeta} title={meta}>{meta}</small> : null}
       </>}
     </span>}
-    {onClear && !empty && !readOnly ? <button type="button" className={styles.fieldClear} disabled={disabled} title={disabled && !lockedReason ? disabledReason : undefined} aria-label={`${label}を外す`} onClick={onClear} ref={clearLock.ref} {...clearLock.handlers}>外す</button> : null}
-    {readOnly && empty ? null : <ChevronDown data-choice-chevron aria-hidden="true" size={16} />}
+    {clearShown ? <button type="button" className={styles.fieldClear} disabled={disabled} title={disabled && !lockedReason ? disabledReason : undefined} aria-label={`${label}を外す`} onClick={onClear} ref={clearLock.ref} {...clearLock.handlers}>外す</button> : null}
+    {readOnly && empty ? null : <ChevronDown data-choice-chevron aria-hidden="true" size={16}
+      {...(clearShown && !disabled && !lockedReason ? { className: styles.fieldChevronOpen, onClick: onOpen } : {})} />}
     {lock.node}{clearLock.node}
   </div>
 }
 
 /** 選んでいるものの名前と補足（欄の1行に出す文）。 */
-export function describePicked(items: EntityPickerItem[], folders: EntityPickerFolder[], value: string | string[] | null | undefined, unit = '件', summarize?: (items: EntityPickerItem[]) => string, noun?: string, candidatesStatus?: 'loading' | 'ready' | 'error') {
+export function describePicked(items: EntityPickerItem[], folders: EntityPickerFolder[], value: string | string[] | null | undefined, unit = '件', summarize?: (items: EntityPickerItem[]) => string, noun?: string, candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden') {
   if (Array.isArray(value)) {
     if (!value.length) return { name: '', meta: '', missing: false }
     const chosen = items.filter((item) => value.includes(item.id))
@@ -402,6 +414,7 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
   if (!value) return { name: '', meta: '', missing: false }
   if (candidatesStatus === 'loading') return { name: '読み込み中…', meta: '', missing: false }
   if (candidatesStatus === 'error') return { name: `${noun ?? '候補'}を読み込めませんでした`, meta: '', missing: false }
+  if (candidatesStatus === 'forbidden') return { name: `この${noun ?? '候補'}を見る権限がありません`, meta: '設定はそのまま残ります。', missing: false }
   const item = items.find((candidate) => candidate.id === value)
   if (!item) {
     if (candidatesStatus === 'ready') return { name: noun ? `${noun}は今は選べません` : '選べなくなっています', meta: '選び直してください。', missing: true }
@@ -411,10 +424,43 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
   return { name: item.name, meta: item.folderId === null ? 'フォルダ：未分類' : folder ? `フォルダ：${folder.name}` : item.meta ?? '', missing: false }
 }
 
+function PillChip({ noun, name, pill, lockedReason, onRemove }: {
+  noun: string
+  name: string
+  pill: ReactNode
+  lockedReason?: string
+  onRemove?: () => void
+}) {
+  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason)
+  return (
+    <span className={styles.pillChip} title={name} role="group" aria-label={`${noun}「${name}」`}>
+      {pill}
+      {onRemove ? (
+        <button
+          type="button"
+          className={styles.pillRemove}
+          data-hit-area=""
+          aria-label={`${name}を外す`}
+          onClick={(event) => { event.stopPropagation(); onRemove() }}
+          ref={lock.ref}
+          {...lock.handlers}
+        >
+          <X size={12} aria-hidden="true" />
+        </button>
+      ) : null}
+      {onRemove ? lock.node : null}
+    </span>
+  )
+}
+
 /** 画面の欄。「選んだもの（印・名前・補足）＋［選ぶ］／［変える］」の1行。押すと窓が開く。 */
 export function EntityPickerField(props: SingleField | MultiField) {
   const WindowIcon = props.windowIcon ?? props.icon
-  const { label, noun, icon, onOpen, state, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref, createLabel, description, id, buttonRef, describedBy } = props
+  const { label, noun, icon, onOpen, state: givenState, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref: givenCreateHref, createLabel, description, id, buttonRef, describedBy } = props
+  // 見る権限がない時は、窓の中も0件ではなく権限なしと出し、作る導線も出さない。
+  const forbidden = props.candidatesStatus === 'forbidden'
+  const state = givenState ?? (forbidden ? <ListState kind="forbidden" title={`${noun}を見る権限がありません`} /> : undefined)
+  const createHref = forbidden ? undefined : givenCreateHref
   const [open, setOpen] = useState(props.defaultOpen ??false)
   const accountFolders = useHqAccountFolders(open && props.kind === 'line_account')
   const items = props.kind === 'line_account' ? props.items.map(item => {
@@ -432,7 +478,9 @@ export function EntityPickerField(props: SingleField | MultiField) {
   useEffect(() => { if (open && props.kind && !hasSuppliedFolders && hasFolderInfo) folderData.load() }, [open, props.kind, hasSuppliedFolders, hasFolderInfo, folderData.load])
   const title = props.title ?? `${noun}を選ぶ`
   const picked = describePicked(items, folders, props.value, props.multiple ? props.unit : undefined, props.multiple ? props.summarize : undefined, props.multiple ? undefined : noun, props.candidatesStatus)
-  const pickedColor = props.multiple ? undefined : items.find(item => item.id === props.value)?.color
+  const pickedItem = !props.multiple && !picked.missing && props.candidatesStatus !== 'loading' && props.candidatesStatus !== 'error' ? items.find(item => item.id === props.value) : undefined
+  const pickedColor = pickedItem?.color
+  const pickedPill = pickedItem && !pickedItem.isDefault && !isAllOption({ value: pickedItem.id, label: pickedItem.name }) ? pickedItem.pill : undefined
   const allItem = props.valuePrefix && !props.multiple ? items.find((item) => isAllOption({ value: item.id, label: item.name })) : undefined
   const prefixedValue = props.valuePrefix && !props.multiple && picked.name
     ? { head: props.valuePrefix, value: picked.name, filterState: allItem ? (props.value === allItem.id ? 'default' as const : 'active' as const) : undefined }
@@ -446,20 +494,25 @@ export function EntityPickerField(props: SingleField | MultiField) {
         const folder = item ? folderOf(item, folders) : null
         const missingName = props.candidatesStatus === 'loading' ? '読み込み中…'
           : props.candidatesStatus === 'error' ? `${noun}を読み込めませんでした`
+          : props.candidatesStatus === 'forbidden' ? `この${noun}を見る権限がありません`
           : props.candidatesStatus === 'ready' ? `${noun}は今は選べません` : '現在は選べません'
         const name = item?.name ?? missingName
+        const onRemove = readOnly || (!props.canChangeNow && disabled && !lockedReason) || item?.locked ? undefined : () => { if (!currentLock.current && canChangeNow()) props.onChange(props.value.filter((id) => id !== value)) }
+        if (item?.pill) {
+          return <PillChip key={value} noun={noun} name={name} pill={item.pill} lockedReason={lockedReason} onRemove={onRemove} />
+        }
         return <TagPill key={value} name={name} color={folder ? folderDisplayColor(folder) : null} lockedReason={lockedReason}
-          onRemove={readOnly || (!props.canChangeNow && disabled && !lockedReason) || item?.locked ? undefined : () => { if (!currentLock.current && canChangeNow()) props.onChange(props.value.filter((id) => id !== value)) }} />
+          onRemove={onRemove} />
       }) : undefined
   const selection = props.canChangeNow && changeDisabled && pills ? <fieldset disabled className="contents">{pills}</fieldset> : pills
   return <>
-    <EntityPickerSummary label={label} noun={noun} icon={icon} name={picked.name ? (props.valuePrefix ? `${filterHead(props.valuePrefix)}${picked.name}` : picked.name) : picked.name} color={pickedColor} meta={props.hideSelectedMeta && !picked.missing ? undefined : picked.meta} placeholder={placeholder} disabled={changeDisabled} disabledReason={disabledReason} lockedReason={lockedReason} readOnly={readOnly}
+    <EntityPickerSummary label={label} noun={noun} icon={icon} name={picked.name ? (props.valuePrefix ? `${filterHead(props.valuePrefix)}${picked.name}` : picked.name) : picked.name} pill={pickedPill} color={pickedColor} meta={props.hideSelectedMeta && !picked.missing ? undefined : picked.meta} placeholder={placeholder} disabled={changeDisabled} disabledReason={disabledReason} lockedReason={lockedReason} readOnly={readOnly}
       ariaLabel={props.ariaLabel} valuePrefix={props.valuePrefix} prefixedValue={prefixedValue} compact={props.compact} actionHidden={props.actionHidden}
       selection={selection}
       invalid={invalid || picked.missing} id={id} buttonRef={buttonRef} describedBy={joinDescribedBy(describedBy, props['aria-describedby'])} onOpen={() => { if (!readOnly && (currentLock.current || !canChangeNow())) return; onOpen?.(); setOpen(true) }}
       onClear={!props.multiple && props.clearable ? () => { if (!currentLock.current && canChangeNow()) props.onChange('') } : undefined} />
     {open ? props.multiple
-      ? <EntityMultiPickerDialog title={title} description={description} headerIcon={WindowIcon ? <WindowIcon aria-hidden="true" /> : undefined} items={items} folders={folders} foldersFailed={foldersFailed} initialIds={props.value} unit={props.unit} state={state} listFooter={props.listFooter} readOnly={readOnly}
+      ? <EntityMultiPickerDialog missingNoun={noun} title={title} description={description} headerIcon={WindowIcon ? <WindowIcon aria-hidden="true" /> : undefined} items={items} folders={folders} foldersFailed={foldersFailed} initialIds={props.value} unit={props.unit} state={state} listFooter={props.listFooter} readOnly={readOnly}
         query={props.query} onQueryChange={props.onQueryChange} maxSelected={props.maxSelected}
         createHref={createHref} createLabel={createLabel} createAction={props.headerCreate ? { ...props.headerCreate, onCreate: (name) => {
           if (currentLock.current || !canChangeNow()) return Promise.reject(new Error(currentLock.current || '権限が変わったため中止しました。'))

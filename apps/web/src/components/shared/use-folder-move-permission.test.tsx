@@ -135,7 +135,7 @@ it('通信失敗を権限拒否と呼ばず、成功した行を再送しない'
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one', 'two', 'three', 'one'])
 })
-it('アカウント切替は旧選択を捨て、旧処理の次の送信・GET・通知を止める', async () => {
+it('アカウント切替は旧選択を捨て、旧処理の次の送信・GET を止め、終わった件数だけ知らせる', async () => {
   let finish!: () => void
   net.move.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
   const view = render(<Harness />)
@@ -145,7 +145,8 @@ it('アカウント切替は旧選択を捨て、旧処理の次の送信・GET�
   expect(latest.isSelected('one')).toBe(false)
   await act(async () => finish())
   expect(net.move).toHaveBeenCalledTimes(1)
-  expect(net.reload).not.toHaveBeenCalled(); expect(net.toast).not.toHaveBeenCalled()
+  expect(net.reload).not.toHaveBeenCalled()
+  expect(net.toast).toHaveBeenCalledExactlyOnceWith('1件は終わりました。残り2件はしていません。一覧を読み直します。', { tone: 'info' })
 })
 it('同じ内容の配列と任意口を作り直しても選択と窓を捨てない', () => {
   const view = render(<Harness fresh />)
