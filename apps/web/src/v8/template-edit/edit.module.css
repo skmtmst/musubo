@@ -145,7 +145,7 @@
 /* クーポンの画像は画像を入れる所（MediaSlot・Z7vd2）の小さい形。幅は 160。 */
 .couponImage { display: flex; flex-direction: column; gap: var(--tpl-slot-gap); flex-shrink: 0; width: var(--tpl-te-coupon-img-w); }
 .couponFields { display: flex; flex-direction: column; gap: var(--tpl-te-url-gap); flex: 1 1 0; min-width: 0; }
-/* 画像と特典（オーナー承認 2026-12-23）：左に画像（270）・右に特典。白い板が狭いときだけ特典を画像の下へ回す（1152 は横並び）。 */
+/* 画像と特典：左に画像（270）・右に特典。白い板が狭いときだけ特典を画像の下へ回す（1152 は横並び）。 */
 .couponMediaBenefit { display: grid; grid-template-columns: var(--tpl-te-coupon-media-w) minmax(0, 1fr); align-items: start; gap: var(--polish-space-field) var(--space-24); min-width: 0; }
 .couponMediaBenefit > * { min-width: 0; }
 .couponBenefit, .couponBenefitMode { display: flex; flex-direction: column; gap: var(--polish-space-field); min-width: 0; }

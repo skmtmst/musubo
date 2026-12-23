@@ -28,7 +28,7 @@ const CASHBACK_MODES = [
 ] as const
 
 /**
- * 画像と特典（オーナー承認 2026-12-23 coupon-compact）。左に画像、右に クーポンタイプ → しかた（横並びの切り替え）→ 選んだ物の欄だけ。
+ * 画像と特典。左に画像、右に クーポンタイプ → しかた（横並びの切り替え）→ 選んだ物の欄だけ。
  * 選んでいない欄の数は下書きに残し、保存では選んだ物だけを送る（couponDraftPayload）。
  */
 export default function CouponSettings({ disabled = false, showTitle = true, draft, onChange, title, onTitleChange, titleRequirement, fields, image, lottery, onRemoveLottery }: {
