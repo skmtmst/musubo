@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ArrowRight, Play } from 'lucide-react'
 import { useAccount } from '@/contexts/account-context'
@@ -26,6 +26,7 @@ import RouteEndDialog, { type RouteEndChoice } from './detail-route-dialog'
 import RouteShareCard from './detail-share'
 import RouteStats from './detail-stats'
 import { givesCoupon } from './redirect-target'
+import { isRouteVersionConflict, useRouteConflict } from './use-route-conflict'
 import { useRouteCandidates, useRouteDetail } from './use-route-detail'
 import styles from './detail.module.css'
 
@@ -45,8 +46,12 @@ function InflowDetailContent() {
   // 「流入」を任されたスタッフも、設定と受付の状態は変えられる（保存先と同じ条件）。
   const canEdit = canDelete || canEditFeature('/inflow-links', role)
   const lock = usePermissionLockReason(canEdit)
-  const [ending, setEnding] = useState<RouteEndChoice | null>(null)
+  // どの経路の操作かも持ち、開いたまま別の経路へ移っても窓を持ち越さない。
+  const [ending, setEnding] = useState<{ routeId: string; choice: RouteEndChoice } | null>(null)
   const [reopening, setReopening] = useState(false)
+  const reopenConflict = useRouteConflict(route?.id ?? '', detail.applyRoute)
+  const shownId = useRef(detail.selectedId)
+  shownId.current = detail.selectedId
 
   usePageTitle(route?.name ?? '友だち追加URL')
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: LIST_HREF }])
@@ -63,13 +68,17 @@ function InflowDetailContent() {
   const reopen = async () => {
     if (!route || reopening) return
     setReopening(true)
+    // 待つ間に画面や経路を移っていたら、そこへは知らせを出さない。
+    const current = () => reopenConflict.active.current && shownId.current === route.id
     try {
-      const response = await api.entryRoutes.update(route.id, { isActive: true })
+      const response = await api.entryRoutes.update(route.id, { isActive: true, expectedUpdatedAt: route.updatedAt })
       if (!response.success) throw new Error(response.error)
       detail.applyRoute(response.data ?? { ...route, isActive: true })
-      notifyToast('受付を再開しました', { tone: 'success' })
+      if (current()) notifyToast('受付を再開しました', { tone: 'success' })
     } catch (error) {
-      notifyToast(describeApiFailure(error, '受付の再開'), { tone: 'error' })
+      if (!current()) return
+      if (isRouteVersionConflict(error)) reopenConflict.mark()
+      else notifyToast(describeApiFailure(error, '受付の再開'), { tone: 'error' })
     } finally {
       setReopening(false)
     }
@@ -77,11 +86,11 @@ function InflowDetailContent() {
 
   const menuItems: ActionMenuItem[] = !route ? [] : [
     route.isActive
-      ? { id: 'stop', label: '受付を止める', onSelect: () => setEnding('stop') }
+      ? { id: 'stop', label: '受付を止める', onSelect: () => setEnding({ routeId: route.id, choice: 'stop' }) }
       : { id: 'resume', label: '受付を再開する', icon: <Play size={16} aria-hidden="true" />, disabled: reopening, onSelect: () => void reopen() },
     { id: 'redirect', label: route.redirectUrl ? '送り先を変える' : '別リンクへ送る', icon: <ArrowRight size={16} aria-hidden="true" />,
-      disabled: givesCoupon(route), disabledReason: givesCoupon(route) ? 'クーポンを渡すURLは送れません' : undefined, onSelect: () => setEnding('redirect') },
-    ...(canDelete ? [{ id: 'delete', label: '削除する', tone: 'danger' as const, onSelect: () => setEnding('delete') }] : []),
+      disabled: givesCoupon(route), disabledReason: givesCoupon(route) ? 'クーポンを渡すURLは送れません' : undefined, onSelect: () => setEnding({ routeId: route.id, choice: 'redirect' }) },
+    ...(canDelete ? [{ id: 'delete', label: '削除する', tone: 'danger' as const, onSelect: () => setEnding({ routeId: route.id, choice: 'delete' }) }] : []),
   ]
   const accountName = accounts.find((account) => account.id === route?.lineAccountId)?.name ?? route?.lineAccountId ?? emptyValue('unknown')
 
@@ -94,7 +103,9 @@ function InflowDetailContent() {
       actions={route ? <RowMenu label="この経路の操作" items={menuItems} lockedReason={lock} triggerProps={{ disabled: !canEdit && !lock }} /> : undefined}
     >
       {!route ? <DetailLoading /> : <>
+        {reopenConflict.notice}
         {detail.listed ? <RouteRedirectNotice key={`redirect-${route.id}`} route={route} routes={detail.routes} canEdit={canEdit} lock={lock}
+          onLatest={detail.applyRoute}
           onReleased={(next) => { detail.applyRoute(next); notifyToast('別リンクへ送るのをやめました', { tone: 'success' }) }} /> : null}
         <RouteStats route={route} funnel={detail.funnel.data} funnelState={detail.funnel.state} onRetryFunnel={detail.retryFunnel}
           orders={detail.orders.data} ordersState={detail.orders.state} onRetryOrders={detail.retryOrders} />
@@ -107,14 +118,15 @@ function InflowDetailContent() {
           friends={detail.friends.data} friendsState={detail.friends.state} onRetryFriends={detail.retryFriends}
           orders={detail.orders.data} ordersState={detail.orders.state} />
       </>}
-      {route && ending ? (
-        <RouteEndDialog route={route} routes={detail.routes} accountName={accountName} initialChoice={ending} canDelete={canDelete}
+      {route && ending?.routeId === route.id ? (
+        <RouteEndDialog route={route} routes={detail.routes} accountName={accountName} initialChoice={ending.choice} canDelete={canDelete}
           friendAddCount={detail.funnel.data?.friend_add_count ?? null}
           onUpdated={(next, choice) => {
             setEnding(null)
             detail.applyRoute(next)
             notifyToast(choice === 'stop' ? '受付を止めました' : '別のリンクへ送るようにしました', { tone: 'success' })
           }}
+          onLatest={detail.applyRoute}
           onDeleted={() => router.replace(LIST_HREF)}
           onClose={() => setEnding(null)} />
       ) : null}

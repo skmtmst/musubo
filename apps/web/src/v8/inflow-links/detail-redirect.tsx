@@ -8,19 +8,23 @@ import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Notice from '@/components/shared/notice'
 import { givesCoupon, redirectTarget } from './redirect-target'
+import { ROUTE_CONFLICT_REASON, isRouteVersionConflict, useRouteConflict } from './use-route-conflict'
 
 /** 別リンクへ送っている経路の知らせと、送るのをやめる確認。送り先が無い経路では何も出さない。 */
-export default function RouteRedirectNotice({ route, routes, canEdit, lock, onReleased }: {
+export default function RouteRedirectNotice({ route, routes, canEdit, lock, onReleased, onLatest }: {
   route: EntryRoute
   /** 送り先の名前を引く一覧。 */
   routes: EntryRoute[]
   canEdit: boolean
   lock?: string
   onReleased: (route: EntryRoute) => void
+  /** ほかの人の変更とぶつかり、読み直した最新の経路。 */
+  onLatest: (route: EntryRoute) => void
 }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { active, conflicted, mark, notice } = useRouteConflict(route.id, onLatest)
   const target = redirectTarget(route.redirectUrl, routes)
   if (!target) return null
 
@@ -42,18 +46,21 @@ export default function RouteRedirectNotice({ route, routes, canEdit, lock, onRe
       : `このURLやQRコードを開いたお客さまは、${before}ではなく「${route.name}」の友だち追加へ進みます。`
 
   const release = async () => {
-    if (busy) return
+    if (busy || conflicted) return
     setBusy(true)
     setError('')
     try {
-      const response = await api.entryRoutes.update(route.id, { redirectUrl: null })
+      const response = await api.entryRoutes.update(route.id, { redirectUrl: null, expectedUpdatedAt: route.updatedAt })
+      if (!active.current) return
       if (!response.success) throw new Error(response.error)
       setAsking(false)
       onReleased(response.data ?? { ...route, redirectUrl: null })
     } catch (cause) {
-      setError(describeApiFailure(cause, '送るのをやめる操作'))
+      if (!active.current) return
+      if (isRouteVersionConflict(cause)) mark()
+      else setError(describeApiFailure(cause, '送るのをやめる操作'))
     } finally {
-      setBusy(false)
+      if (active.current) setBusy(false)
     }
   }
 
@@ -62,7 +69,8 @@ export default function RouteRedirectNotice({ route, routes, canEdit, lock, onRe
       <Notice tone={targetStopped && !waiting ? 'warn' : 'info'} role="note" aria-label="別リンクへの転送" heading={heading} message={message}
         action={<Button lockedReason={lock} disabled={!canEdit && !lock} onClick={() => { setError(''); setAsking(true) }}>送るのをやめる</Button>} />
       <ConfirmDialog open={asking} title={`「${route.name}」から${place}へ送るのをやめますか？`} description={consequence}
-        confirmLabel="送るのをやめる" busy={busy} error={error || undefined} onConfirm={() => void release()} onCancel={() => { if (!busy) setAsking(false) }} />
+        confirmLabel="送るのをやめる" busy={busy} error={error || undefined} confirmDisabled={conflicted} confirmDisabledReason={ROUTE_CONFLICT_REASON}
+        onConfirm={() => release()} onCancel={() => { if (!busy) setAsking(false) }}>{notice}</ConfirmDialog>
     </>
   )
 }

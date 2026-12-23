@@ -15,7 +15,7 @@
 - 補助（行を待たせない）：`api.pools.list`（multi_store_hierarchy が有効のときだけ）・`api.pools.listAccounts`・`api.scenarios.list`・`api.messageTemplates.list`・`api.tags.list`（切られている機能は呼ばない）
 - 数の帯の4枚目：`api.adPlatforms.list(accountId)`（有効なものの数と名前）
 - 役割：`本人情報の共通読取（useStaffRole / loadStaffIdentity）`（`useStaffRole`）。owner／admin 以外は閲覧のみ。ただし「流入」（`/inflow-links`）を任された staff は、経路の作る・編集・止める／再開ができる（口の `requireEntryRouteManagement` と同じ。監査 WEB034）。フォルダの追加・名前の変更・完全削除は owner／admin だけ
-- 受付の停止・再開（行の「…」）・まとめて操作：`api.entryRoutes.update(id, { isActive })`／`{ genre }`
+- 受付の停止・再開（行の「…」）・まとめて操作：`api.entryRoutes.update(id, { isActive })`／`{ genre }`。どれも読んだ時の版（`expectedUpdatedAt`）を添える。ほかの人が先に変えていたら、止める確認は窓の中の帯、再開は知らせの［最新を読み込む］、まとめて操作は結果の行で伝え、上書きしない
 - 未登録 ref の登録：`register-route-dialog.tsx`（`api.entryRoutes.create`）。登録ずみの経路を変える「編集する」は詳細（`/inflow-links/detail?id=`）へ移る。編集の窓は無い
 - URL の表示・コピー・QR は末尾（`urlSlug`。無ければ `refCode`）で作る。検索は名前・識別子・末尾を見る
 - フォルダの追加・名前の変更：`api.entryRouteGenres.create(name)`／`update(id, name)`
@@ -77,6 +77,8 @@
 - QR を作れない時は保存を止めて「もう一度」を出す。保存に失敗した時は選んだ内容を残して知らせる
 
 ## 受付の操作（「…」・`detail-route-dialog.tsx`）
+- 止める・再開・送る・送るのをやめるは、読んだ時の版（`expectedUpdatedAt`）を添える。ほかの人が先に変えていたら（`VERSION_CONFLICT`）「ほかの人が先に…保存しました」と［最新を読み込んで続ける］を出し、読み込むまで進めない（`use-route-conflict.tsx`）。削除は版を受けないので、名前の入力で確かめる
+- 応答を待つ間に別の画面・経路へ移ったら、知らせも窓も持ち越さない
 - 止める：`{ isActive: false }`／別リンクへ送る：`{ redirectUrl }`（転送先は必ず選ばせる。末尾が変わっても切れないよう `refCode` の URL を送る）／削除：`DELETE /api/entry-routes/:id`（名前の入力が一致したときだけ）／再開：`{ isActive: true }`
 - 別リンクへ送る時は、受付を止めている経路と、たどると送り元（または一度通った経路）へ戻る経路を選べない（`redirect-target.ts`）。ほかの人の変更で輪になるなどしてサーバーが断った時は、その理由を窓に出す
 - クーポンを渡す経路はサーバーが転送しないので、「別リンクへ送る」を選べない

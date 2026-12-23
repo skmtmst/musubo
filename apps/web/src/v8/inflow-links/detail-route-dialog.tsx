@@ -16,6 +16,7 @@ import { TextField } from '@/components/shared/text-field'
 import { referralUrl } from './qr-dialog'
 import { givesCoupon, redirectsInCircle } from './redirect-target'
 import { routeSlug } from './route-form'
+import { ROUTE_CONFLICT_REASON, isRouteVersionConflict, useRouteConflict } from './use-route-conflict'
 import styles from './detail.module.css'
 
 export type RouteEndChoice = 'stop' | 'redirect' | 'delete'
@@ -37,7 +38,7 @@ const CONSEQUENCES: Record<RouteEndChoice, { question: string; description: stri
 }
 
 /** 受付を止める・別リンクへ送る・削除するを確かめる窓。 */
-export default function RouteEndDialog({ route, routes, accountName, initialChoice, friendAddCount, canDelete, onUpdated, onDeleted, onClose }: {
+export default function RouteEndDialog({ route, routes, accountName, initialChoice, friendAddCount, canDelete, onUpdated, onLatest, onDeleted, onClose }: {
   route: EntryRoute
   routes: EntryRoute[]
   accountName: string
@@ -45,6 +46,8 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
   friendAddCount: number | null
   canDelete: boolean
   onUpdated: (route: EntryRoute, choice: 'stop' | 'redirect') => void
+  /** ほかの人の変更とぶつかり、読み直した最新の経路。 */
+  onLatest: (route: EntryRoute) => void
   onDeleted: () => void
   onClose: () => void
 }) {
@@ -55,9 +58,10 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
   const [confirmation, setConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { active, conflicted, mark, notice } = useRouteConflict(route.id, onLatest)
 
   const apply = async () => {
-    if (busy || (choice === 'delete' && confirmation !== route.name)) return
+    if (busy || conflicted || (choice === 'delete' && confirmation !== route.name)) return
     if (choice === 'delete' && !canDelete) {
       setChoice('stop')
       setError('完全削除には管理者権限が必要です。受付停止を選んでください。')
@@ -73,16 +77,20 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
           method: 'DELETE',
           body: JSON.stringify({ confirmationName: confirmation }),
         })
+        if (!active.current) return
         if (!result.success) throw new Error(result.error)
         onDeleted()
         return
       }
       // 送り先は、末尾を変えても使え続ける元の識別子で持つ。
       const change = choice === 'redirect' ? { redirectUrl: referralUrl(target!.refCode) } : { isActive: false }
-      const result = await api.entryRoutes.update(route.id, change)
+      const result = await api.entryRoutes.update(route.id, { ...change, expectedUpdatedAt: route.updatedAt })
+      if (!active.current) return
       if (!result.success) throw new Error(result.error)
       onUpdated(result.data ?? { ...route, ...change }, choice)
     } catch (cause) {
+      if (!active.current) return
+      if (isRouteVersionConflict(cause)) { mark(); return }
       if (saveErrors.capture(cause)) return
       setError(cause instanceof ApiError && (cause.code === 'ENTRY_ROUTE_IN_USE' || cause.code === 'ENTRY_ROUTE_NAME_CONFIRMATION_MISMATCH')
         ? japaneseDetailOf(cause) || describeApiFailure(cause, '削除')
@@ -90,7 +98,7 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
           ? japaneseDetailOf(cause)
         : '選んだ処理を完了できませんでした。状態を読み直してから、もう一度お試しください。')
     } finally {
-      setBusy(false)
+      if (active.current) setBusy(false)
     }
   }
 
@@ -114,13 +122,15 @@ export default function RouteEndDialog({ route, routes, accountName, initialChoi
         designNode="UIaM7"
         designWidth={840}
         busy={busy}
-        confirmDisabled={choice === 'delete' && confirmation !== route.name}
+        confirmDisabled={conflicted || (choice === 'delete' && confirmation !== route.name)}
+        confirmDisabledReason={conflicted ? ROUTE_CONFLICT_REASON : undefined}
         error={error || undefined}
         confirmLabel={CHOICES.find((item) => item.value === choice)!.confirm}
         onConfirm={apply}
         onCancel={() => { if (!busy) onClose() }}
       >
         <div className={styles.endBody}>
+          {notice}
           <OperationTargetSummary accounts={[{ id: route.lineAccountId ?? '', name: accountName, label: '受付先アカウント' }]} />
           {route.poolId || !route.lineAccountId ? <p className="text-body">受付先の全アカウントは確認できません。</p> : null}
           <NoticeStack><Notice tone="warn" role="alert" heading={consequence.lead}>

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import ToastHost from '@/components/shared/toast'
 import { within } from '@testing-library/react'
 import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 import { querySupplementaryPageAction } from '@/test-utils/page-action'
@@ -253,6 +254,86 @@ describe('V8 友だち追加URLの一覧', () => {
     expect(updates).toHaveLength(2)
     expect(updates[1].active).toBe(true)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  describe('一覧を開いたあとに、ほかの人が先に変えた時', () => {
+    const bodies: Array<Record<string, unknown>> = []
+    let current: Array<ReturnType<typeof route>> = []
+    const click = async (element: Element | null | undefined) => { expect(element).toBeTruthy(); await act(async () => { (element as HTMLElement).click() }); for (let i = 0; i < 4; i += 1) await act(async () => {}) }
+    const byText = (selector: string, text: string) => [...document.querySelectorAll(selector)].find(el => el.textContent?.includes(text))
+    /** サーバーと同じ約束：版が違えば409、合えば版を進めて返す。 */
+    beforeEach(() => {
+      bodies.length = 0
+      current = [route({ id: 'er-1', name: '夏のInstagram投稿' }), route({ id: 'er-6', refCode: 'flyer-26s', name: 'チラシ計測リンク', isActive: false })]
+      const originalFetch = globalThis.fetch
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(String(input))
+        if (pathname === '/api/entry-routes') return json({ success: true, data: current })
+        const at = current.findIndex(item => pathname === `/api/entry-routes/${item.id}`)
+        if (at < 0) return originalFetch(input, init)
+        if (init?.method !== 'PATCH') return json({ success: true, data: current[at] })
+        const { expectedUpdatedAt, ...change } = JSON.parse(String(init.body)) as Record<string, unknown>
+        bodies.push({ ...change, expectedUpdatedAt })
+        if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== current[at].updatedAt) return new Response(JSON.stringify({ success: false, code: 'VERSION_CONFLICT', error: '先に保存された変更があります' }), { status: 409, headers: { 'Content-Type': 'application/json' } })
+        current = current.map((item, index) => index === at ? { ...item, ...change, updatedAt: `saved-${bodies.length}` } : item)
+        return json({ success: true, data: current[at] })
+      })
+    })
+    const othersSave = (id: string, name: string) => { current = current.map(item => item.id === id ? { ...item, name, updatedAt: 'others' } : item) }
+    const renderWithToast = async () => {
+      await act(async () => { root.render(<><ToastHost /><InflowListV8 /></>) })
+      for (let i = 0; i < 4; i += 1) await act(async () => {})
+    }
+
+    it('止める確認は同じ案内で読み直させ、読み直した版で止める', async () => {
+      await renderWithToast()
+      await click(buttonByLabel('「夏のInstagram投稿」の操作'))
+      await click(byText('[role="menuitem"]', '受付を止める'))
+      othersSave('er-1', '秋のInstagram投稿')
+      await click(byText('[role="alertdialog"] button', '受付を停止する'))
+      const dialog = () => document.querySelector('[role="alertdialog"]')
+      expect(dialog()?.textContent).toContain('ほかの人が先にこの友だち追加URLを保存しました')
+      expect(dialog()?.textContent).not.toContain('実行できませんでした')
+      await click(byText('[role="alertdialog"] button', '最新を読み込んで続ける'))
+      expect(dialog()?.textContent).toContain('「秋のInstagram投稿」の受付を停止しますか？')
+      await click(byText('[role="alertdialog"] button', '受付を停止する'))
+      expect(bodies).toEqual([{ isActive: false, expectedUpdatedAt: '2026-08-01T00:00:00.000Z' }, { isActive: false, expectedUpdatedAt: 'others' }])
+      expect(dialog()).toBeNull()
+    })
+
+    it('フォルダ名を変えたら経路の版も読み直し、続けて止めても自分の変更とぶつけない', async () => {
+      const loaded = globalThis.fetch
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (new URL(String(input)).pathname !== '/api/entry-route-genres/g-1') return loaded(input, init)
+        current = current.map(item => ({ ...item, updatedAt: 'renamed' }))
+        return json({ success: true, data: { id: 'g-1', name: '媒体', createdAt: '', updatedAt: '' } })
+      })
+      await renderWithToast()
+      await click([...document.querySelectorAll('button')].find(el => /SNS/.test(el.getAttribute('aria-label') ?? '') && /操作|編集|変更/.test(el.getAttribute('aria-label') ?? '')))
+      const edit = byText('[role="menuitem"]', '名前')
+      if (edit) await click(edit)
+      await act(async () => { fireEvent.change(document.querySelector('[role="dialog"] input')!, { target: { value: '媒体' } }) })
+      await click(byText('[role="dialog"] button', '保存する'))
+      await click(byText('button', 'すべて'))
+      await click(buttonByLabel('「夏のInstagram投稿」の操作'))
+      await click(byText('[role="menuitem"]', '受付を止める'))
+      await click(byText('[role="alertdialog"] button', '受付を停止する'))
+      expect(bodies).toEqual([{ isActive: false, expectedUpdatedAt: 'renamed' }])
+    })
+
+    it('再開は元の表示に戻して知らせ、そこから最新を読み込める', async () => {
+      await renderWithToast()
+      await click(buttonByLabel('「チラシ計測リンク」の操作'))
+      othersSave('er-6', '新しいチラシ')
+      await click(byText('[role="menuitem"]', '受付を再開する'))
+      expect(document.body.textContent).toContain('ほかの人が先に変えました')
+      expect(host.textContent).not.toContain('新しいチラシ')
+      await click(byText('button', '最新を読み込む'))
+      expect(host.textContent).toContain('新しいチラシ')
+      await click(buttonByLabel('「新しいチラシ」の操作'))
+      await click(byText('[role="menuitem"]', '受付を再開する'))
+      expect(bodies.at(-1)).toEqual({ isActive: true, expectedUpdatedAt: 'others' })
+    })
   })
 
   it('経路を止める確認に経路の所属アカウントと環境を示す', async () => {

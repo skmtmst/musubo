@@ -57,6 +57,8 @@ import { notifyToast } from '@/components/shared/toast';
 import RegisterRouteDialog from './register-route-dialog'
 import GenreDialog from './genre-dialog'
 import BulkDialog, { type BulkRouteAction } from './bulk-dialog';
+import { ROUTE_CONFLICT_REASON, isRouteVersionConflict, useRouteConflict } from './use-route-conflict'
+import { CONFLICT_TEXT } from '@/components/shared/save-conflict'
 import StatusBadge from '@/components/shared/status-badge'
 import QrDialog, { referralUrl, type QrRoute } from './qr-dialog';
 import { becameLines, buildRows, isRefSummaryData, isUnconfigured, matchesFilter, routeStatus, shouldShowRow, sortRows, type RefSummaryData, type RouteFilter, type RouteRow, type RouteSort, type TrackedLinkRow } from './rows';
@@ -159,7 +161,7 @@ export default function InflowListV8({
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; accountId: string | null; routeAccountId: string | null; generation: number } | null>(null)
   const activeDelete = useRef<typeof deleteTarget>(null)
   const [deleteName, setDeleteName] = useState('')
-  const [stopTarget, setStopTarget] = useState<{ id: string; name: string; routeAccountId: string | null; generation: number } | null>(null)
+  const [stopTarget, setStopTarget] = useState<{ id: string; name: string; updatedAt: string; routeAccountId: string | null; generation: number } | null>(null)
   const activeStop = useRef<typeof stopTarget>(null)
   const toggleLocks = useRef(new Set<string>())
   const [bulkAction, setBulkAction] = useState<BulkRouteAction | null>(null)
@@ -360,7 +362,14 @@ export default function InflowListV8({
    * （動きの点検・7）。失敗したら元に戻して知らせる。終わったら取り直す。
    */
   const [stopError, setStopError] = useState('')
-  const toggleRouteActive = async (entryRouteId: string, nextActive: boolean, name: string, confirmed = false) => {
+  const stopConflict = useRouteConflict(stopTarget?.id ?? '', (latest) => {
+    setRoutes((current) => current.map((route) => (route.id === latest.id ? latest : route)))
+    if (!activeStop.current || activeStop.current.id !== latest.id) return
+    const value = { ...activeStop.current, name: latest.name, updatedAt: latest.updatedAt }
+    activeStop.current = value
+    setStopTarget(value)
+  })
+  const toggleRouteActive = async (entryRouteId: string, nextActive: boolean, name: string, expectedUpdatedAt: string, confirmed = false) => {
     if (confirmed) setStopError('')
     if (toggleLocks.current.has(entryRouteId)) return false
     toggleLocks.current.add(entryRouteId)
@@ -370,24 +379,28 @@ export default function InflowListV8({
     const setActive = (active: boolean) => setRoutes((current) => current.map((route) => (route.id === entryRouteId ? { ...route, isActive: active } : route)))
     setActive(nextActive)
     try {
-      const res = await api.entryRoutes.update(entryRouteId, { isActive: nextActive })
+      const res = await api.entryRoutes.update(entryRouteId, { isActive: nextActive, expectedUpdatedAt })
       if (!isCurrent()) return false
       if (!res.success) throw new Error(res.error || '更新できませんでした。時間をおいて、もう一度お試しください。')
       notifyToast(nextActive ? `「${name}」の受付を再開しました` : `「${name}」の受付を停止しました`)
       void load()
       return true
     } catch (cause) {
-      const fieldFailure = saveErrors.capture(cause);
-
-      if (!isCurrent())
-
- return false
+      const conflicted = isRouteVersionConflict(cause)
+      const fieldFailure = !conflicted && saveErrors.capture(cause)
+      if (!isCurrent()) return false
       setActive(!nextActive)
+      if (conflicted) {
+        // 確認の窓では窓の中で、すぐ切り替える再開では知らせから、最新を読み直してもらう。
+        if (confirmed) stopConflict.mark()
+        else notifyToast(CONFLICT_TEXT.retry, { tone: 'error', actionLabel: '最新を読み込む', onAction: () => { void load() } })
+        return undefined
+      }
       if (confirmed) setStopError(cause instanceof ApiError && cause.status === 403 ? permissionDeniedMessage('store') : '受付を切り替えられませんでした。')
       { if (!fieldFailure && !confirmed)
       notifyToast(
         cause instanceof ApiError && cause.status === 403 ? permissionDeniedMessage('store') : '受付を切り替えられませんでした。',
-        { tone: 'error', actionLabel: 'もう一度', onAction: () => { void toggleRouteActive(entryRouteId, nextActive, name) } },
+        { tone: 'error', actionLabel: 'もう一度', onAction: () => { void toggleRouteActive(entryRouteId, nextActive, name, expectedUpdatedAt) } },
       )
       }
       return false
@@ -509,13 +522,13 @@ export default function InflowListV8({
         ? {
           id: 'resume',
           label: '受付を再開する',
-          onSelect: () => void toggleRouteActive(row.entryRouteId!, true, row.name),
+          onSelect: () => void toggleRouteActive(row.entryRouteId!, true, row.name, target?.updatedAt ?? ''),
         }
         : {
           id: 'stop',
           label: '受付を止める',
           tone: 'danger' as const,
-          onSelect: () => { const value = { id: row.entryRouteId!, name: row.name, routeAccountId: target?.lineAccountId ?? null, generation: accountScope.current.generation }; activeStop.current = value; setOpenMenuRefCode(null); setStopError(''); setStopTarget(value) },
+          onSelect: () => { const value = { id: row.entryRouteId!, name: row.name, updatedAt: target?.updatedAt ?? '', routeAccountId: target?.lineAccountId ?? null, generation: accountScope.current.generation }; activeStop.current = value; setOpenMenuRefCode(null); setStopError(''); setStopTarget(value) },
         })
     }
     return items
@@ -899,12 +912,14 @@ export default function InflowListV8({
           description="この経路からの新しい受付が止まります。再開するまで、お客さまはこのリンクから登録できません。"
           confirmLabel="受付を停止する"
           destructive
+          confirmDisabled={stopConflict.conflicted} confirmDisabledReason={ROUTE_CONFLICT_REASON}
           error={stopError || undefined} onSuccess={() => { activeStop.current = null; setStopTarget(null) }} onCancel={() => { activeStop.current = null; setStopTarget(null); setStopError('') }}
           onConfirm={async () => {
             if (!stopTarget || activeStop.current !== stopTarget || stopTarget.generation !== accountScope.current.generation) return false
-            return toggleRouteActive(stopTarget.id, false, stopTarget.name, true)
+            return toggleRouteActive(stopTarget.id, false, stopTarget.name, stopTarget.updatedAt, true)
           }}
         >
+          {stopConflict.notice}
           <OperationTargetSummary accounts={[{ id: stopTarget?.routeAccountId ?? '', label: '経路の所属LINEアカウント' }]} externalTarget={{ label: '対象件数', name: stopTarget ? '1件' : null }} />
           <p className="text-body">受付先のすべてのアカウントは確認できません。リンクの設定や利用時の指定によって変わります。</p>
         </ConfirmDialog>
@@ -945,6 +960,8 @@ export default function InflowListV8({
                 : [...current, savedGenre])
               if (previousName) {
                 setRoutes((current) => current.map((route) => (route.genre === previousName ? { ...route, genre: savedGenre.name } : route)))
+                // フォルダ名の変更は、中の経路の版も進める。
+                void load()
               }
               setSelectedGenre(savedGenre.name)
               setEditingGenre(null)

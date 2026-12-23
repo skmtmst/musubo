@@ -98,7 +98,7 @@ describe('経路の状態と「…」の項目', () => {
     await resume(await openMenu(false, 'owner'))
     await screen.findByText('受付中', { exact: true })
     await openMenu(true, 'owner')
-    expect(fixture.update).toHaveBeenCalledExactlyOnceWith('menu-route', { isActive: true })
+    expect(fixture.update).toHaveBeenCalledExactlyOnceWith('menu-route', { isActive: true, expectedUpdatedAt: '2026-10-31T03:00:00.000Z' })
   })
 
   it('再開が失敗すると停止中のまま、もう一度試せる', async () => {
@@ -108,7 +108,7 @@ describe('経路の状態と「…」の項目', () => {
     await resume(await openMenu(false, 'owner'))
     expect(screen.getByText('停止中', { exact: true })).toBeTruthy()
     await openMenu(false, 'owner')
-    expect(fixture.update).toHaveBeenCalledExactlyOnceWith('menu-route', { isActive: true })
+    expect(fixture.update).toHaveBeenCalledExactlyOnceWith('menu-route', { isActive: true, expectedUpdatedAt: '2026-10-31T03:00:00.000Z' })
   })
 })
 

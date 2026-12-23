@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /* 別リンクへ送っている経路の見え方・解除・送り先の選び方。詳細の画面を丸ごと動かして確かめる。 */
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import { forgetStaffIdentity } from '@/lib/staff-identity-state'
@@ -15,8 +15,11 @@ vi.mock('@/lib/api', async original => {
   return { ...actual, api: { ...actual.api, entryRoutes: { ...actual.api.entryRoutes, update: fx.update } } }
 })
 import Detail from './detail'
+import ToastHost from '@/components/shared/toast'
 import { referralUrl } from './qr-dialog'
 
+const OPENED = '2026-09-01T09:00:00.000+09:00'
+const LATER = '2026-09-02T09:00:00.000+09:00'
 const route = (id: string, name: string, more: Record<string, unknown> = {}) => ({ id, refCode: id, urlSlug: `${id}-new`, genre: null, name, tagId: null, scenarioId: null,
   redirectUrl: null, poolId: null, introTemplateId: null, runAccountFriendAddScenarios: true, isActive: true, couponEnabled: false, lineAccountId: 'shibuya',
   createdAt: '2026-09-01T09:00:00.000+09:00', updatedAt: '2026-09-01T09:00:00.000+09:00', ...more })
@@ -113,7 +116,7 @@ describe('解除', () => {
     expect(fx.update).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: '送るのをやめる' }))
     await waitFor(() => expect(screen.queryByRole('note', { name: '別リンクへの転送' })).toBeNull())
-    expect(fx.update).toHaveBeenCalledExactlyOnceWith('front', { redirectUrl: null })
+    expect(fx.update).toHaveBeenCalledExactlyOnceWith('front', { redirectUrl: null, expectedUpdatedAt: OPENED })
   })
 
   it('失敗したら窓に理由を残し、送っている表示のままもう一度試せる', async () => {
@@ -166,7 +169,7 @@ describe('送り先の選び方', () => {
     fireEvent.click(within(picker).getByRole('button', { name: '選択する' }))
     await waitFor(() => expect(dialog.textContent).toContain('このURLやQRコードを開いたお客さまは、「ホームページ」の友だち追加へ進みます。'))
     fireEvent.click(within(dialog).getByRole('button', { name: '別のリンクへ送る' }))
-    await waitFor(() => expect(fx.update).toHaveBeenCalledExactlyOnceWith('front', { redirectUrl: referralUrl('web') }))
+    await waitFor(() => expect(fx.update).toHaveBeenCalledExactlyOnceWith('front', { redirectUrl: referralUrl('web'), expectedUpdatedAt: OPENED }))
     expect((await band()).textContent).toContain('別リンクへ送っています（ホームページ）')
   })
 
@@ -203,4 +206,163 @@ it('今の末尾を付けた ref でも、同じ経路の詳細が開く', async
   fx.routes = [route('front', '店頭'), route('insta', 'Instagram')]
   render(<Detail />)
   expect(await screen.findByRole('heading', { level: 1, name: 'Instagram' })).toBeTruthy()
+})
+
+describe('開いたあとに、ほかの人が先に変えた時', () => {
+  const conflict = () => new ApiError(409, '先に保存された変更があります。最新を読み直してください', 'VERSION_CONFLICT')
+  /** ほかの人が保存した後の内容へ、サーバー側だけを進める。 */
+  const othersSave = (more: Record<string, unknown>) => {
+    fx.routes = fx.routes.map(item => item.id === 'front' ? { ...item, ...more, updatedAt: LATER } : item)
+    fx.update.mockRejectedValueOnce(conflict())
+  }
+  const reload = async (within_: HTMLElement) => {
+    expect(within_.textContent).toContain('ほかの人が先にこの友だち追加URLを保存しました')
+    await act(async () => { fireEvent.click(within(within_).getByRole('button', { name: '最新を読み込んで続ける' })) })
+  }
+
+  it('送るのをやめる操作は、読み直すまで進めず、読み直した版で送る', async () => {
+    fx.routes = [route('front', '店頭', { redirectUrl: referralUrl('insta') }), route('insta', 'Instagram'), route('web', 'ホームページ')]
+    render(<Detail />)
+    fireEvent.click(within(await band()).getByRole('button', { name: '送るのをやめる' }))
+    const dialog = await screen.findByRole('dialog')
+    othersSave({ redirectUrl: referralUrl('web') })
+    const confirm = () => within(dialog).getByRole('button', { name: '送るのをやめる' }) as HTMLButtonElement
+    fireEvent.click(confirm())
+    await within(dialog).findByRole('button', { name: '最新を読み込んで続ける' })
+    expect(confirm().disabled).toBe(true)
+    expect((await band()).textContent).toContain('Instagram')
+    await reload(dialog)
+    await waitFor(() => expect(dialog.textContent).toContain('「ホームページ」ではなく「店頭」の友だち追加へ進みます'))
+    fireEvent.click(confirm())
+    await waitFor(() => expect(fx.update).toHaveBeenLastCalledWith('front', { redirectUrl: null, expectedUpdatedAt: LATER }))
+  })
+
+  it('受付を止める操作も、ほかの人の変更を上書きしない', async () => {
+    const action = '受けるのをやめる', change = { isActive: false }
+    fx.routes = [route('front', '店頭')]
+    render(<Detail />)
+    const dialog = await openRedirect('受付を止める')
+    othersSave({ name: '店頭（新）' })
+    fireEvent.click(within(dialog).getByRole('button', { name: action }))
+    await within(dialog).findByRole('button', { name: '最新を読み込んで続ける' })
+    expect(fx.update).toHaveBeenLastCalledWith('front', { ...change, expectedUpdatedAt: OPENED })
+    await reload(dialog)
+    await waitFor(() => expect(dialog.textContent).toContain('「店頭（新）」の受付を止めますか'))
+    fireEvent.click(within(dialog).getByRole('button', { name: action }))
+    await waitFor(() => expect(fx.update).toHaveBeenLastCalledWith('front', { ...change, expectedUpdatedAt: LATER }))
+  })
+
+  it('別のリンクへ送る操作は、選んだ送り先を残したまま読み直せる', async () => {
+    fx.routes = [route('front', '店頭'), route('web', 'ホームページ')]
+    render(<Detail />)
+    const dialog = await openRedirect()
+    const picker = await openPicker(dialog)
+    fireEvent.click(within(picker).getByRole('radio', { name: 'ホームページ（web-new）' }))
+    fireEvent.click(within(picker).getByRole('button', { name: '選択する' }))
+    othersSave({ name: '店頭（新）' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '別のリンクへ送る' }))
+    await within(dialog).findByRole('button', { name: '最新を読み込んで続ける' })
+    await reload(dialog)
+    await waitFor(() => expect(dialog.textContent).toContain('「店頭（新）」を別のリンクへ送りますか'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '別のリンクへ送る' }))
+    await waitFor(() => expect(fx.update).toHaveBeenLastCalledWith('front', { redirectUrl: referralUrl('web'), expectedUpdatedAt: LATER }))
+  })
+
+  it('再開の時は画面の上に同じ案内を出し、読み直してから再開できる', async () => {
+    fx.routes = [route('front', '店頭', { isActive: false })]
+    render(<Detail />)
+    const resume = async () => {
+      const opener = await screen.findByRole('button', { name: 'この経路の操作' })
+      await waitFor(() => expect(opener.getAttribute('aria-disabled')).not.toBe('true'))
+      fireEvent.click(opener)
+      await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: '受付を再開する' })) })
+    }
+    await screen.findByRole('button', { name: 'この経路の操作' })
+    othersSave({ name: '店頭（新）' })
+    await resume()
+    await reload(await screen.findByRole('alert'))
+    expect(await screen.findByRole('heading', { level: 1, name: '店頭（新）' })).toBeTruthy()
+    expect(screen.queryByText('ほかの人が先にこの友だち追加URLを保存しました')).toBeNull()
+    await resume()
+    expect(fx.update).toHaveBeenLastCalledWith('front', { isActive: true, expectedUpdatedAt: LATER })
+  })
+
+  it('最新を読み込めなければ、案内を残して知らせる', async () => {
+    fx.routes = [route('front', '店頭', { redirectUrl: referralUrl('insta') }), route('insta', 'Instagram')]
+    render(<Detail />)
+    fireEvent.click(within(await band()).getByRole('button', { name: '送るのをやめる' }))
+    const dialog = await screen.findByRole('dialog')
+    othersSave({})
+    fireEvent.click(within(dialog).getByRole('button', { name: '送るのをやめる' }))
+    await within(dialog).findByRole('button', { name: '最新を読み込んで続ける' })
+    const online = globalThis.fetch
+    vi.stubGlobal('fetch', async () => { throw new TypeError('offline') })
+    await reload(dialog)
+    expect(await within(dialog).findByText(/最新の内容を読み込めませんでした/)).toBeTruthy()
+    vi.stubGlobal('fetch', online)
+    await reload(dialog)
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: '最新を読み込んで続ける' })).toBeNull())
+  })
+})
+
+describe('連打と、画面を離れた後', () => {
+  const waiting = () => {
+    let finish!: (value: unknown) => void
+    fx.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    return (value: unknown) => act(async () => { finish(value) })
+  }
+  beforeEach(() => { fx.routes = [route('front', '店頭', { redirectUrl: referralUrl('insta') }), route('insta', 'Instagram'), route('web', 'ホームページ', { isActive: false })] })
+  const said = (text: string) => document.body.textContent!.split(text).length - 1
+  const askRelease = async () => {
+    fireEvent.click(within(await band()).getByRole('button', { name: '送るのをやめる' }))
+    return within(await screen.findByRole('dialog')).getByRole('button', { name: '送るのをやめる' })
+  }
+
+  it('同じ瞬間に2回押しても、解除は1回だけ送る', async () => {
+    const finish = waiting()
+    render(<Detail />)
+    const confirm = await askRelease()
+    act(() => { confirm.click(); confirm.click() })
+    expect(fx.update).toHaveBeenCalledTimes(1)
+    await finish({ success: true, data: { ...fx.routes[0], redirectUrl: null } })
+  })
+
+  it('解除の途中で画面を離れたら、別の画面に知らせを出さない', async () => {
+    const finish = waiting()
+    const page = (detail: boolean) => <><ToastHost />{detail ? <Detail /> : <p>別の画面</p>}</>
+    const view = render(page(true))
+    fireEvent.click(await askRelease())
+    view.rerender(page(false))
+    const before = said('別リンクへ送るのをやめました')
+    await finish({ success: true, data: { ...fx.routes[0], redirectUrl: null } })
+    expect(said('別リンクへ送るのをやめました')).toBe(before)
+  })
+
+  it('受付を止める途中で別の経路へ移ったら、知らせも確認の窓も持ち越さない', async () => {
+    const finish = waiting()
+    const view = render(<><ToastHost /><Detail /></>)
+    const dialog = await openRedirect('受付を止める')
+    fireEvent.click(within(dialog).getByRole('button', { name: '受けるのをやめる' }))
+    fx.search = 'id=insta'
+    view.rerender(<><ToastHost /><Detail /></>)
+    await screen.findByRole('heading', { level: 1, name: 'Instagram' })
+    const before = said('受付を止めました')
+    await finish({ success: true, data: { ...fx.routes[0], isActive: false } })
+    expect(said('受付を止めました')).toBe(before)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('再開の途中で画面を離れたら、別の画面に知らせを出さない', async () => {
+    fx.search = 'id=web'
+    const finish = waiting()
+    const view = render(<><ToastHost /><Detail /></>)
+    const opener = await screen.findByRole('button', { name: 'この経路の操作' })
+    await waitFor(() => expect(opener.getAttribute('aria-disabled')).not.toBe('true'))
+    fireEvent.click(opener)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '受付を再開する' }))
+    view.rerender(<><ToastHost /><p>別の画面</p></>)
+    const before = said('受付を再開しました')
+    await finish({ success: true, data: { ...fx.routes[2], isActive: true } })
+    expect(said('受付を再開しました')).toBe(before)
+  })
 })
