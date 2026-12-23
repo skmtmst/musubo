@@ -281,10 +281,10 @@
   },
   {
     "filename": "src/v8/notifications/list.tsx",
-    "fingerprint": "5d2aeacc9ebc3478",
+    "fingerprint": "bd46fe0c70fc71f8",
     "disposition": "error-visible",
     "count": 1,
-    "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
+    "reason": "通知の一覧が読めないときは一覧を空にして失敗の知らせを出し、「すべて既読」の範囲も読めなかった状態にして押せなくする。"
   },
   {
     "filename": "src/v8/reminders/detail.tsx",
