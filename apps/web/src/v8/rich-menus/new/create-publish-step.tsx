@@ -427,7 +427,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               <Field label="終わったらどうする" labelHidden optional={false}><SaveErrorField names={["restoreGroupId","publishPlan.restoreGroupId","restore_group_id","publish_plan.restore_group_id","publish_plan"]}><EntitySelect kind="rich_menu"
                 aria-label="終わったらどうする"
                 noun="リッチメニュー"
-                candidatesStatus={restoreMenusStatus}
+                candidatesStatus={restoreMenusStatus} candidatesMixed
                 onRetryCandidates={onRetryRestoreMenus}
                 aria-describedby={!endEnabled ? 'rich-menu-end-note' : undefined}
                 value={publishPlan.restoreGroupId}

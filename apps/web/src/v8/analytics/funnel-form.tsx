@@ -423,6 +423,7 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
                       noun={step.kind === 'conversion' ? '成果地点' : step.kind === 'tag' ? 'タグ' : step.kind === 'form' ? 'フォーム' : undefined}
                       candidatesStatus={step.kind in targetsStatus ? targetsStatus[step.kind as Target['kind']] : undefined}
                       onRetryCandidates={() => setTargetsRetry((n) => n + 1)}
+                      candidatesMixed
                       onChange={(value) => choose(i, value)}
                       options={optionsFor(step)}
                     /></SaveErrorField>

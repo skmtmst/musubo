@@ -148,15 +148,15 @@ export default function OffersTab() {
 
   const loadOptions = useCallback(async () => {
     setAccountsStatus('loading')
-    try {
-      const [accountsRes, tagsRes, scenariosRes] = await Promise.all([api.lineAccounts.list(), api.tags.list(), api.scenarios.list()])
-      if (!mounted.current) return
-      if (accountsRes.success && Array.isArray(accountsRes.data)) { setAccounts(accountsRes.data as unknown as LineAccount[]); setAccountsStatus('ready') } else setAccountsStatus('error')
-      if (tagsRes.success && Array.isArray(tagsRes.data)) setTags(tagsRes.data as unknown as Tag[])
-      if (scenariosRes.success && Array.isArray(scenariosRes.data)) setScenarios(scenariosRes.data as unknown as (Scenario & { stepCount?: number })[])
-    } catch (saveFailure) {
-      if (mounted.current) setAccountsStatus('error')
-      saveErrors.capture(saveFailure) /* 名前が引けなくても一覧は出せる */ }
+    /* アカウント・タグ・シナリオは別々に受け取り、1つが落ちても取れた候補は選べるままにする。 */
+    const [accountsResult, tagsResult, scenariosResult] = await Promise.allSettled([api.lineAccounts.list(), api.tags.list(), api.scenarios.list()])
+    if (!mounted.current) return
+    const accountsRes = accountsResult.status === 'fulfilled' ? accountsResult.value : null
+    if (accountsRes?.success && Array.isArray(accountsRes.data)) { setAccounts(accountsRes.data as unknown as LineAccount[]); setAccountsStatus('ready') } else setAccountsStatus('error')
+    if (tagsResult.status === 'fulfilled' && tagsResult.value.success && Array.isArray(tagsResult.value.data)) setTags(tagsResult.value.data as unknown as Tag[])
+    if (scenariosResult.status === 'fulfilled' && scenariosResult.value.success && Array.isArray(scenariosResult.value.data)) setScenarios(scenariosResult.value.data as unknown as (Scenario & { stepCount?: number })[])
+    /* 名前が引けなくても一覧は出せる */
+    for (const result of [accountsResult, tagsResult, scenariosResult]) if (result.status === 'rejected') saveErrors.capture(result.reason)
   }, [saveErrors]);
 
 

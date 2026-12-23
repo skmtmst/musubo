@@ -319,7 +319,7 @@ export function AreaProperties({
         onChange={(value) => onUpdate({ trackedLinkId: value || null })}
         aria-label="計測リンクを使う"
         noun="計測リンク"
-        candidatesStatus={candidatesStatus?.trackedLinks}
+        candidatesStatus={candidatesStatus?.trackedLinks} candidatesMixed
         onRetryCandidates={onRetryCandidates}
         disabled={readOnly}
         options={[

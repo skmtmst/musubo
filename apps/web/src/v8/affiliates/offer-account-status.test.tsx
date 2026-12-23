@@ -7,7 +7,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
-const net = vi.hoisted(() => ({ accounts: vi.fn(), capStatus: vi.fn(), create: vi.fn(), update: vi.fn(), folders: vi.fn(async (_kind?: string, _accountId?: string) => ({ success: true, data: [
+const net = vi.hoisted(() => ({ accounts: vi.fn(), tags: vi.fn(async () => ({ success: true, data: [] as unknown[] })), capStatus: vi.fn(), create: vi.fn(), update: vi.fn(), folders: vi.fn(async (_kind?: string, _accountId?: string) => ({ success: true, data: [
   { id: 'folder-a', kind: 'affiliate_offer', name: '紹介', color: '#16a34a', parentId: null, displayOrder: 0 },
   { id: 'folder-b', kind: 'affiliate_offer', name: '資料', color: '#2563eb', parentId: null, displayOrder: 1 },
 ], unfiledCount: 0 })), approvalsFull: false }))
@@ -36,7 +36,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
         }),
       },
       lineAccounts: { ...actual.api.lineAccounts, list: (...args: unknown[]) => net.accounts(...args) },
-      tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) },
+      tags: { ...actual.api.tags, list: () => net.tags() },
       scenarios: { ...actual.api.scenarios, list: async () => ({ success: true, data: [] }) },
     },
   }
@@ -66,6 +66,17 @@ test('一覧を読めない時は、選ぶ窓で失敗と出して確定させ�
   expect((within(picker).getByRole('button', { name: '選択する' }) as HTMLButtonElement).disabled).toBe(true)
   fireEvent.click(within(picker).getByRole('button', { name: 'もう一度読み込む' }))
   await waitFor(() => expect(within(picker).getByRole('radio', { name: '本店' })).toBeTruthy())
+})
+
+test('タグの一覧だけ通信で落ちても、取れたアカウントは選べる', async () => {
+  net.tags.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  net.accounts.mockResolvedValue({ success: true, data: [{ id: 'acc-1', name: '本店' }] })
+  render(<OffersTab />)
+  fireEvent.click((await screen.findAllByRole('button', { name: /案件を作る/ }))[0])
+  fireEvent.click(await screen.findByRole('button', { name: /誘導 LINE アカウント/ }))
+  const picker = await screen.findByRole('dialog', { name: /LINE アカウント/ })
+  await waitFor(() => expect(within(picker).getByRole('radio', { name: '本店' })).toBeTruthy())
+  expect(picker.textContent).not.toContain('LINE アカウントを読み込めませんでした')
 })
 
 test('保存したアカウントは、読み込み中・失敗の時に「今は選べません」と言わない', () => {

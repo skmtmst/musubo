@@ -45,3 +45,17 @@ it('タグを読めない時は失敗と出し、窓の「もう一度読み込�
   await waitFor(() => expect(net.tags).toHaveBeenCalledTimes(2))
   await waitFor(() => expect(document.body.textContent).not.toContain('タグを読み込めませんでした'))
 })
+
+it('タグを読めなくても、窓に失敗を出したまま予約などの条件へ変えられる', async () => {
+  net.tags.mockResolvedValue({ success: false, error: 'offline' })
+  render(<FunnelFormV8 accountId="account-1" edit={edit} onCancel={() => {}} onCreated={() => {}} />)
+  await waitFor(() => expect(document.body.textContent).toContain('タグを読み込めませんでした'))
+  fireEvent.click(screen.getByRole('button', { name: '2段目で何をしたら進むか' }))
+  const picker = screen.getAllByRole('dialog').at(-1)!
+  expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  fireEvent.click(await within(picker).findByRole('radio', { name: '予約が確定した' }))
+  const confirm = within(picker).getAllByRole('button').filter(button => /^(選択する|選ぶ)$/.test(button.textContent ?? '')).at(-1) as HTMLButtonElement
+  expect(confirm.disabled).toBe(false)
+  fireEvent.click(confirm)
+  await waitFor(() => expect(screen.getByRole('button', { name: '2段目で何をしたら進むか' }).closest('[data-entity-picker-field]')?.textContent).toContain('予約が確定した'))
+})

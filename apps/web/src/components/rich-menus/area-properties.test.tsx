@@ -203,3 +203,16 @@ describe('回答フォームを開くボタンのフォームの読み込みの�
     expect(document.body.textContent).toContain('回答フォームがまだありません')
   })
 })
+
+const confirmOf = (dialog: HTMLElement) => within(dialog).getAllByRole('button').filter((button) => /^(選択する|選ぶ)$/.test(button.textContent ?? '')).at(-1) as HTMLButtonElement
+
+it('計測リンクを読めない時も、窓に失敗を出したまま「使わない」を選べる', async () => {
+  const urlArea = { id: 'area-u', boundsX: 0, boundsY: 0, boundsWidth: 100, boundsHeight: 100, actionType: 'uri', actionData: { uri: 'https://example.com' }, intent: 'uri', label: 'リンク', trackedLinkId: 'tl-1' } as unknown as Area
+  render(<AreaProperties area={urlArea} pages={[]} tags={[]} templates={[]} forms={[]} trackedLinks={[]} taps={null} onUpdate={vi.fn()} showManagementDetails={false} liffId="liff-1"
+    candidatesStatus={{ trackedLinks: 'error' }} onRetryCandidates={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: '計測リンクを使う' }))
+  const picker = (await screen.findAllByRole('dialog')).at(-1)!
+  expect(within(picker).getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
+  fireEvent.click(within(picker).getByRole('radio', { name: '計測リンクを使わない（下のURLをそのまま開く）' }))
+  expect(confirmOf(picker).disabled).toBe(false)
+})
