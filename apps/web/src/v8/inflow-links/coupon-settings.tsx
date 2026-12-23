@@ -11,10 +11,15 @@ import Radio from '@/components/shared/radio'
 import { Ticket } from 'lucide-react'
 import HelpTip from '@/components/shared/help-tip'
 import StatusBadge from '@/components/shared/status-badge'
-import ListState from '@/components/shared/list-state'
 import styles from './new/create.module.css'
-import { EntityPickerDialog, EntityPickerSummary } from '@/components/shared/entity-picker'
-import { useEntityFolders } from '@/components/shared/entity-picker-data'
+import Button from '@/components/shared/button'
+import { DeliverableAssetSelect } from '@/components/broadcasts/deliverable-asset-select'
+
+/** 候補の行の補足（説明と期限）。 */
+const couponMeta = (item: BroadcastMessageAsset) => {
+  const payload = item.publishedPayload ?? item.payload
+  return `${String(payload.description ?? '')}・期限 ${String(payload.endsAt ?? '')}`
+}
 
 export type CouponSettingsValue = { couponEnabled: boolean; couponAssetId: string | null; couponAudience: 'new_friends' | 'all_friends' }
 
@@ -22,15 +27,13 @@ export type CouponSettingsValue = { couponEnabled: boolean; couponAssetId: strin
 export default function CouponSettings({ accountId, value, onChange, onOptionsLoaded, disabled = false, lockedReason, error }: {
   accountId?: string | null; value: CouponSettingsValue; onChange: (next: CouponSettingsValue) => void; onOptionsLoaded?: (items: BroadcastMessageAsset[]) => void; disabled?: boolean; /** 権限で変えられない理由。今の設定は見えるまま残す。 */ lockedReason?: string; error?: string
 }) {
-  const [open, setOpen] = useState(false)
-  const { folders, failed: foldersFailed, load: loadFolders } = useEntityFolders('broadcast_asset', accountId)
-  useEffect(() => { if (open) loadFolders() }, [open, loadFolders])
   const [items, setItems] = useState<BroadcastMessageAsset[]>([])
+  const [allItems, setAllItems] = useState<BroadcastMessageAsset[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let current = true
-    setOpen(false); setItems([]); setState('loading')
+    setItems([]); setAllItems([]); setState('loading')
     if (!value.couponEnabled || !accountId) return
     void api.broadcastMessageAssets.list({ accountId, kind: 'coupon' }).then((response) => {
       if (!current) return
@@ -42,13 +45,13 @@ export default function CouponSettings({ accountId, value, onChange, onOptionsLo
           && !couponPayloadError(payload) && now >= couponDate(payload.startsAt as string) && now < couponDate(payload.endsAt as string)
       })
       setItems(eligible)
+      setAllItems(response.data)
       onOptionsLoaded?.(eligible)
       setState('ready')
     }).catch(() => { if (current) setState('error') })
     return () => { current = false }
   }, [accountId, value.couponEnabled, attempt, onOptionsLoaded])
   const selected = items.find((item) => item.id === value.couponAssetId)
-  const payload = selected?.publishedPayload ?? selected?.payload
   return <>
     <CardHeader size="stacked" title="読み取った人にクーポンを渡す" meta="LINE公式の「クーポンQRコード」と同じ。友だち追加のあと、トークにクーポンが届きます" help={<HelpTip label="クーポンを渡す条件の説明">1人1回だけ渡します。同じ人が何度読み取っても、2枚目は渡しません。すでに友だちの人にも渡す設定では、読み取るとクーポンの画面が開きます。</HelpTip>} />
     {/* 絵 QUF2R：スイッチは左、名前を横に。オンのときだけ右に「クーポン付き QR」。 */}
@@ -60,10 +63,11 @@ export default function CouponSettings({ accountId, value, onChange, onOptionsLo
     </div>
     {value.couponEnabled ? <>
       <Field label="渡すクーポン" required error={error} note={selected ? undefined : '公開中で、利用期間内のクーポンを選んでください。'}>
-        <EntityPickerSummary id="route-coupon" invalid={Boolean(error)} label="渡すクーポン" noun="クーポン" icon={Ticket} valuePrefix="クーポン"
-          name={selected?.name} meta={selected ? `${String(payload?.description ?? '')}・期限 ${String(payload?.endsAt ?? '')}` : undefined}
-          ariaLabel={selected ? 'クーポンを変更する' : 'クーポンを選択する'} disabled={disabled || !accountId} lockedReason={lockedReason} onOpen={() => setOpen(true)} />
+        <DeliverableAssetSelect id="route-coupon" entityKind="broadcast_asset" accountId={accountId ?? null} assetKind="coupon" aria-label="渡すクーポン" placeholder="クーポンを選ぶ"
+          candidates={items} allAssets={allItems} candidatesStatus={state} value={value.couponAssetId ?? ''} describe={couponMeta}
+          disabled={disabled || !accountId} lockedReason={lockedReason} onChange={(asset) => onChange({ ...value, couponAssetId: asset?.id ?? null })} />
       </Field>
+      {state === 'error' ? <Button variant="text" onClick={() => setAttempt((n) => n + 1)}>クーポンをもう一度読み込む</Button> : null}
       <Field label="渡す相手">
         <RadioCardGroup className={styles.couponAudience} legend="渡す相手">
           {([['new_friends', '新しく友だちになった人だけ'], ['all_friends', 'すでに友だちの人にも']] as const).map(([key, text]) => (
@@ -72,11 +76,6 @@ export default function CouponSettings({ accountId, value, onChange, onOptionsLo
           ))}
         </RadioCardGroup>
       </Field>
-      {/* 決まり2: 渡す条件の説明は帯にせず、題の横の「？」へ入れる。 */}
-      {open ? <EntityPickerDialog title="クーポンを選ぶ" initialId={value.couponAssetId ?? undefined} folders={folders} foldersFailed={foldersFailed}
-        items={items.map((item) => ({ id: item.id, name: item.name, folderId: item.folderId ?? null, meta: `${String((item.publishedPayload ?? item.payload).description ?? '')}・期限 ${String((item.publishedPayload ?? item.payload).endsAt ?? '')}` }))}
-        state={state === 'loading' ? <ListState kind="loading" /> : state === 'error' ? <ListState kind="error" title="クーポンを読み込めませんでした" onRetry={() => setAttempt((n) => n + 1)} /> : undefined}
-        onConfirm={(couponAssetId) => { onChange({ ...value, couponAssetId }); setOpen(false) }} onCancel={() => setOpen(false)} /> : null}
     </> : null}
   </>
 }
