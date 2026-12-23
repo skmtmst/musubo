@@ -354,9 +354,10 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
     setWaitlistEnabled(false);
     const attempt = ++loadAttempt.current;
     // 待ち受付の設定が読めるまではボタンを出さず、予約本体の描画は先に進める。
-    void api.bookingSettings().then(settings=>{
-      if (attempt===loadAttempt.current) setWaitlistEnabled(settings.liff_show_full_slots!==false&&settings.liff_waitlist_enabled!==false);
-    }).catch(cause=>logFailure('seat-booking-settings',cause));
+    const settingsPromise = api.bookingSettings().catch(cause=>{logFailure('seat-booking-settings',cause);return null;});
+    void settingsPromise.then(settings=>{
+      if (settings && attempt===loadAttempt.current) setWaitlistEnabled(settings.liff_show_full_slots!==false&&settings.liff_waitlist_enabled!==false);
+    });
     try {
       const options = restaurantInitialOptions(params);
       const request = initialRequest.current;
@@ -370,7 +371,9 @@ export default function SeatReserve({ initialPrefetch, accountName }: { initialP
       const coursesPromise=s.initial?Promise.resolve(setCourses(s.initial.courses)):restaurantBookingApi.courses(s.id).then(cset=>setCourses(cset.data));
       setStore(s);
       setToday(t);
-      setLastDate(Number.isInteger(settings?.booking_window_days) ? addDays(t, settings!.booking_window_days) : undefined);
+      void settingsPromise.then(settings=>{
+        if (attempt===loadAttempt.current) setLastDate(Number.isInteger(settings?.booking_window_days) ? addDays(t, settings!.booking_window_days) : undefined);
+      });
       const requested=params.get('date');
       const hasRequestedDate = Boolean(requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested >= t);
       if (hasRequestedDate) dateTouched.current = true;
