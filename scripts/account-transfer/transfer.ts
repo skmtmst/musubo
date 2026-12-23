@@ -3,7 +3,8 @@ import { exclusionReason, FORCED_VALUES, IRREPLACEABLE_SECRETS, SECRET_COLUMN, S
 
 export type Value = string | number | bigint | null | Uint8Array;
 export type Row = Record<string, Value>;
-type ForeignKey = { from: string; table: string; to: string };
+/** 複数の列で1つの親を指す参照は、from と to に同じ順で並ぶ。order は親の主キーの何番目か。 */
+type ForeignKey = { from: string[]; table: string; to: string[]; order: number[] };
 type Column = { name: string; type: string; notnull: number; pk: number };
 export type Table = { name: string; columns: Column[]; key: string[]; foreignKeys: ForeignKey[] };
 
@@ -57,16 +58,27 @@ export function readTables(db: DatabaseSync): Map<string, Table> {
   for (const { name } of names) {
     const columns = (db.prepare(`PRAGMA table_xinfo(${quote(name)})`).all() as Array<Column & { hidden: number }>).filter(column => column.hidden === 0);
     const key = columns.filter(column => column.pk > 0).sort((a, b) => a.pk - b.pk).map(column => column.name);
-    const foreignKeys = (db.prepare(`PRAGMA foreign_key_list(${quote(name)})`).all() as Array<{ id: number; from: string; table: string; to: string | null }>);
-    // 統括と組にした参照は、統括ではないほうの列で親をたどる。
-    const single = foreignKeys.filter(foreign => foreign.from !== 'tenant_id' || foreignKeys.filter(other => other.id === foreign.id).length === 1);
+    const links = db.prepare(`PRAGMA foreign_key_list(${quote(name)})`).all() as Array<{ id: number; seq: number; from: string; table: string; to: string | null }>;
+    // 複数の列で1つの親を指す参照は、組のまま扱う。1列ずつ見ると、ほかの店の行を親や子と取り違える。
+    const foreignKeys = [...new Set(links.map(link => link.id))].map(id => {
+      const columnsOf = links.filter(link => link.id === id).sort((a, b) => a.seq - b.seq);
+      // 移すのは1つの統括の中だけなので、組の中の統括の列は見分けに使わない。
+      const used = columnsOf.length > 1 ? columnsOf.filter(link => link.from !== 'tenant_id') : columnsOf;
+      return { table: columnsOf[0].table, from: used.map(link => link.from), to: used.map(link => link.to ?? ''), order: used.map(link => link.seq) };
+    });
     // 主キーの無い表は、全部の列の組で同じ行かを見分ける。
-    tables.set(name, { name, columns, key: key.length ? key : columns.map(column => column.name), foreignKeys: single.map(foreign => ({ from: foreign.from, table: foreign.table, to: foreign.to ?? '' })) });
+    tables.set(name, { name, columns, key: key.length ? key : columns.map(column => column.name), foreignKeys });
   }
   for (const table of tables.values()) {
-    for (const foreign of table.foreignKeys) if (!foreign.to) foreign.to = tables.get(foreign.table)?.key[0] ?? 'id';
+    for (const foreign of table.foreignKeys) foreign.to = foreign.to.map((column, index) => column || (tables.get(foreign.table)?.key[foreign.order[index]] ?? 'id'));
   }
   return tables;
+}
+
+/** 組にした列の値を1つの鍵にする。1つでも空なら、データベースと同じく参照していないとみなす。 */
+function linkKey(row: Row, columns: readonly string[]): string | null {
+  const values = columns.map(column => row[column]);
+  return values.some(value => value === null) ? null : JSON.stringify(values.map(value => [typeof value, String(value)]));
 }
 
 function readRows(db: DatabaseSync, table: Table): Row[] {
@@ -96,18 +108,20 @@ function selectOwned(tables: Map<string, Table>, data: Map<string, Row[]>, accou
   let changed = true;
   while (changed) {
     changed = false;
-    const values = new Map<string, Set<Value>>();
-    const selectedValues = (table: string, column: string) => {
-      const key = `${table}.${column}`;
+    const values = new Map<string, Set<string | null>>();
+    const pointsToSelected = (row: Row, from: readonly string[], table: string, to: readonly string[]) => {
+      const link = linkKey(row, from);
+      if (link === null) return false;
+      const key = `${table}.${to.join()}`;
       let found = values.get(key);
-      if (!found) { found = new Set([...(selected.get(table) ?? [])].map(row => row[column])); found.delete(null); values.set(key, found); }
-      return found;
+      if (!found) { found = new Set([...(selected.get(table) ?? [])].map(parent => linkKey(parent, to))); values.set(key, found); }
+      return found.has(link);
     };
     for (const table of tables.values()) {
       if (table.name === 'line_accounts' || table.name === ORGANIZATIONS || SHARED_PARENTS.has(table.name) || exclusionReason(table.name)) continue;
       const owners = ownerColumns(table);
       const parents = table.foreignKeys.filter(foreign => !SHARED_PARENTS.has(foreign.table) && foreign.table !== table.name);
-      const linked = new Set(table.foreignKeys.map(foreign => foreign.from));
+      const linked = new Set(table.foreignKeys.flatMap(foreign => foreign.from));
       const soft = Object.entries(SOFT_REFERENCES).filter(([column]) => !linked.has(column) && table.columns.some(item => item.name === column))
         .flatMap(([column, targets]) => targets.map(target => [column, ...target.split('.')] as [string, string, string]))
         .filter(([, target]) => target !== table.name && tables.has(target));
@@ -115,8 +129,8 @@ function selectOwned(tables: Map<string, Table>, data: Map<string, Row[]>, accou
         if (selected.get(table.name)?.has(row) || notMine.has(row)) continue;
         if (owners.some(column => row[column] !== accountId && accounts.has(row[column]))) continue;
         const mine = owners.some(column => row[column] === accountId) || row.line_message_account_key === `account:${accountId}`
-          || parents.some(foreign => row[foreign.from] !== null && selectedValues(foreign.table, foreign.to).has(row[foreign.from]))
-          || soft.some(([column, target, key]) => row[column] !== null && selectedValues(target, key).has(row[column]));
+          || parents.some(foreign => pointsToSelected(row, foreign.from, foreign.table, foreign.to))
+          || soft.some(([column, target, key]) => pointsToSelected(row, [column], target, [key]));
         if (mine && add(table.name, row)) changed = true;
       }
     }
@@ -191,19 +205,19 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
   if (organizations.length > 1) problems.push(`rt_organizations: 移し先の同じ統括に組織が${organizations.length}件あり、1つに決められません`);
 
   // 選んだ行が指す親（統括で共有するタグ・フォルダ・組織など）は、移し先に無ければ一緒に運ぶ。
-  const byKey = new Map<string, Map<Value, Row>>();
-  const find = (table: string, column: string, value: Value) => {
-    const key = `${table}.${column}`;
+  const byKey = new Map<string, Map<string | null, Row>>();
+  const find = (table: string, columns: readonly string[], link: string) => {
+    const key = `${table}.${columns.join()}`;
     let rows = byKey.get(key);
-    if (!rows) { rows = new Map((data.get(table) ?? []).map(row => [row[column], row])); byKey.set(key, rows); }
-    return rows.get(value);
+    if (!rows) { rows = new Map((data.get(table) ?? []).map(row => [linkKey(row, columns), row])); byKey.set(key, rows); }
+    return rows.get(link);
   };
-  const targetValues = new Map<string, Set<Value>>();
-  const inTarget = (table: string, column: string, value: Value) => {
-    const key = `${table}.${column}`;
+  const targetValues = new Map<string, Set<string | null>>();
+  const inTarget = (table: string, columns: readonly string[], link: string) => {
+    const key = `${table}.${columns.join()}`;
     let found = targetValues.get(key);
-    if (!found) { found = new Set(targetTables.has(table) ? readRows(target, targetTables.get(table)!).map(row => row[column]) : []); targetValues.set(key, found); }
-    return found.has(value);
+    if (!found) { found = new Set(targetTables.has(table) ? readRows(target, targetTables.get(table)!).map(row => linkKey(row, columns)) : []); targetValues.set(key, found); }
+    return found.has(link);
   };
   const accountIds = new Set((data.get('line_accounts') ?? []).map(row => row.id));
   const cleared = new Map<Row, Set<string>>();
@@ -227,21 +241,25 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
     visited.add(row);
     const table = tables.get(name)!;
     for (const foreign of table.foreignKeys) {
-      const value = row[foreign.from];
-      if (value === null || (name === 'line_accounts' && foreign.table === 'line_accounts')) {
-        if (value !== null) cleared.set(row, (cleared.get(row) ?? new Set()).add(foreign.from));
+      const link = linkKey(row, foreign.from), value = row[foreign.from[0]], label = `${name}.${foreign.from.join('+')}`;
+      const clear = (column: string) => cleared.set(row, (cleared.get(row) ?? new Set()).add(column));
+      if (link === null) continue;
+      if (name === 'line_accounts' && foreign.table === 'line_accounts') {
+        for (const column of foreign.from) clear(column);
         continue;
       }
       if (foreign.table === 'tenants') {
-        if (value !== account.tenant_id) problems.push(`${name}.${foreign.from}: 別の統括を指しています`);
+        if (value !== account.tenant_id) problems.push(`${label}: 別の統括を指しています`);
         continue;
       }
       const drop = () => {
-        const column = table.columns.find(item => item.name === foreign.from)!;
-        if (column.notnull || column.pk) problems.push(`${name}.${foreign.from}: 必須の参照先（${foreign.table}）を移せません`);
+        // 組のうち1列を空にすれば参照は外れる。持ち主の列は空にしない。
+        const optional = foreign.from.filter(column => table.columns.some(item => item.name === column && !item.notnull && !item.pk))
+          .find(column => !ownerColumns(table).includes(column) || foreign.from.length === 1);
+        if (!optional) problems.push(`${label}: 必須の参照先（${foreign.table}）を移せません`);
         else {
-          cleared.set(row, (cleared.get(row) ?? new Set()).add(foreign.from));
-          droppedReferences.push(`${name}.${foreign.from}`);
+          clear(optional);
+          droppedReferences.push(`${name}.${optional}`);
         }
       };
       if (SHARED_PARENTS.has(foreign.table)) {
@@ -250,12 +268,12 @@ export function planTransfer(source: DatabaseSync, target: DatabaseSync, options
         drop();
         continue;
       }
-      const parent = find(foreign.table, foreign.to, value);
-      if (!parent) { problems.push(`${name}.${foreign.from}: 参照先（${foreign.table}）が移し元にありません`); continue; }
+      const parent = find(foreign.table, foreign.to, link);
+      if (!parent) { problems.push(`${label}: 参照先（${foreign.table}）が移し元にありません`); continue; }
       if (selected.get(foreign.table)?.has(parent)) continue;
       if (exclusionReason(foreign.table)) {
         // 統括の共通の設定は、移し先に同じ番号の行があればそのまま指す。
-        if (!inTarget(foreign.table, foreign.to, value)) drop();
+        if (!inTarget(foreign.table, foreign.to, link)) drop();
         continue;
       }
       if (foreign.table === ORGANIZATIONS && organizations.length === 1) {

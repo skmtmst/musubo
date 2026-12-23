@@ -128,6 +128,19 @@ describe('アカウントを別の環境へ移す', () => {
     expect(all('SELECT id FROM form_submissions ORDER BY id')).toEqual([{ id: 's-guest' }, { id: 's1' }]);
   });
 
+  it('店舗ときっかけの2列でつながる来店フォローを、別の店の同じきっかけと取り違えずに移す', () => {
+    // 店舗を足すと、来店フォローの行はトリガーで両方の店にできる。
+    source.exec(`INSERT INTO rt_store_followup_targets(store_id,trigger,version) VALUES
+      ('store','post_visit',3),('store','review_request',4),('store-2','post_visit',5),('store-2','reservation_24h',6)`);
+    const plan = planTransfer(source, target, options);
+    expect(plan.rows.get('rt_store_followup_targets')!.map(row => [row.store_id, row.trigger, row.version]).sort())
+      .toEqual([['store', 'post_visit', 3n], ['store', 'review_request', 4n]]);
+    expect(plan.rows.get('rt_store_followup_rows')!.every(row => row.store_id === 'store')).toBe(true);
+    const base = copy(target);
+    rehearse(() => copy(base), plan);
+    base.close();
+  });
+
   it('連番の表は、本番の行を残したまま続きの番号で足す', () => {
     const log = "INSERT INTO rt_inventory_rule_log(id,store_id,slot_id,starts_at,before_line,after_line,before_same_day,after_same_day,cause) VALUES";
     source.exec(`${log}(1,'store','x','${at}',1,2,0,0,'検証')`);
