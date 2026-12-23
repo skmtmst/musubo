@@ -332,6 +332,13 @@ export async function beginAnalyticsReportRun(db: D1Database, input: {
   return Number(result.meta.changes ?? 0) ? id : null;
 }
 
+/** 送信の途中経過。Worker が止まっても、送れた宛先が履歴に残る。 */
+export async function recordAnalyticsReportDeliveries(db: D1Database, id: string, deliveryResults: unknown[]) {
+  await db.prepare(
+    `UPDATE analytics_report_runs SET delivery_results_json = ? WHERE id = ? AND state = 'running'`,
+  ).bind(JSON.stringify(deliveryResults), id).run();
+}
+
 export async function finishAnalyticsReportRun(db: D1Database, input: {
   id: string; state: 'available' | 'partial' | 'unavailable' | 'failed'; result: unknown;
   deliveryResults: unknown[]; errorCode?: string | null; completedAt: string;

@@ -38,7 +38,7 @@ const mocks = {
   getSavedAnalytics: vi.fn(),
   getSavedAnalyticsSnapshots: vi.fn(),
   getAnalyticsReportSchedules: vi.fn(),
-  getRecentOneTimeAnalyticsReportRuns: vi.fn(async () => []),
+  getRecentOneTimeAnalyticsReportRuns: vi.fn(async (): Promise<unknown[]> => []),
   getAnalyticsReportSchedule: vi.fn(),
   getAnalyticsReportScheduleIncludingArchived: vi.fn(),
   getAnalyticsReportRuns: vi.fn(),
@@ -1275,6 +1275,48 @@ describe('R454 1回送信の履歴と送り直し', () => {
     const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
     expect(res.status).toBe(422);
     expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
+  });
+
+  it('途中で止まった1回送信は、届いたか分からないため送り直さない', async () => {
+    mocks.getAnalyticsReportScheduleIncludingArchived.mockResolvedValue(archivedOneTime);
+    mocks.getAnalyticsReportRuns.mockResolvedValue([{ ...failedRun, deliveryResults: [], errorCode: 'worker_interrupted' }]);
+    const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: '届いたか分からない宛先があるため送り直せません' });
+    expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
+  });
+
+  it('保存済みの内部のエラー文は、履歴でも一覧でも決まった言葉に置き換えて返す', async () => {
+    const secret = 'D1_ERROR: private@example.com token=secret-value';
+    const oldRun = {
+      ...failedRun, errorCode: secret,
+      deliveryResults: [
+        { channel: 'email', recipient: 'a@example.com', status: 'failed', reason: secret },
+        { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'line_token_missing' },
+        { channel: 'line', recipient: 'u-2', status: 'skipped', reason: '担当者が利用停止中のため送りませんでした' },
+        { channel: 'dashboard', recipient: 'notification-center', status: 'sent' },
+      ],
+    };
+    const shown = {
+      errorCode: 'analytics_report_failed',
+      deliveryResults: [
+        { channel: 'email', recipient: 'a@example.com', status: 'failed', reason: '送れませんでした（理由を確かめられません）' },
+        { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEの接続の設定が無いため送れませんでした' },
+        { channel: 'line', recipient: 'u-2', status: 'skipped', reason: '担当者が利用停止中のため送りませんでした' },
+        { channel: 'dashboard', recipient: 'notification-center', status: 'sent' },
+      ],
+    };
+    mocks.getAnalyticsReportScheduleIncludingArchived.mockResolvedValue(archivedOneTime);
+    mocks.getAnalyticsReportRuns.mockResolvedValue([oldRun]);
+    const history = await (await req(`/api/analytics/report-schedules/once-1/runs?${ACCOUNT}`)).text();
+    expect(history).not.toContain('secret-value');
+    expect(JSON.parse(history)).toMatchObject({ data: { runs: [shown] } });
+    mocks.getRecentOneTimeAnalyticsReportRuns.mockResolvedValueOnce([
+      { schedule: archivedOneTime, lastRun: oldRun }, { schedule: archivedOneTime, lastRun: null },
+    ]);
+    const list = await (await req(`/api/analytics/report-schedules?${ACCOUNT}`)).text();
+    expect(list).not.toContain('secret-value');
+    expect(JSON.parse(list)).toMatchObject({ data: { recentOneTime: [{ lastRun: shown }, { lastRun: null }] } });
   });
 
   it('定期レポートや実行中は送り直さない', async () => {

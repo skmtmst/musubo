@@ -967,7 +967,7 @@ export type {
 export {
   ANALYTICS_REPORT_SECTIONS, advanceAnalyticsReportSchedule, archiveAnalyticsReportSchedule, beginAnalyticsReportRun, claimDueAnalyticsReportSchedules, createAnalyticsReportSchedule,
   finishAnalyticsReportRun, getAnalyticsReportRun, getAnalyticsReportRuns, getAnalyticsReportSchedule, getAnalyticsReportScheduleIncludingArchived, getAnalyticsReportSchedules,
-  getRecentOneTimeAnalyticsReportRuns, purgeExpiredAnalyticsReportRuns, reclaimStaleAnalyticsReportRuns, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule,
+  getRecentOneTimeAnalyticsReportRuns, purgeExpiredAnalyticsReportRuns, reclaimStaleAnalyticsReportRuns, recordAnalyticsReportDeliveries, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule,
 } from './analytics-reports';
 export type {
   AnalyticsReportAlertRule, AnalyticsReportCadence, AnalyticsReportChannel, AnalyticsReportRecipient, AnalyticsReportRun, AnalyticsReportRunState,

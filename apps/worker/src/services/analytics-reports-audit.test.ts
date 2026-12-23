@@ -437,3 +437,75 @@ describe('送付履歴に内部のエラー文を残さない', () => {
     expect(schedule.nextRunAt > '2026-09-28T00:00:01.000Z').toBe(true);
   });
 });
+
+describe('途中で止まっても、送れた宛先を残し二重に送らない', () => {
+  const FIRST = new Date('2026-09-28T00:00:01.000Z');
+  const NEXT_DAY = new Date('2026-09-29T00:00:01.000Z');
+  const NEXT_WEEKS = new Date('2026-10-13T00:00:01.000Z');
+  const runs = () => sqlite.raw.prepare(
+    'SELECT state, error_code, delivery_results_json FROM analytics_report_runs ORDER BY scheduled_for',
+  ).all() as Array<{ state: string; error_code: string | null; delivery_results_json: string }>;
+  const mailedTo = () => sendXServerMail.mock.calls.map((call) => (call as unknown as [unknown, { to: string }])[1].to);
+  const twoMails = {
+    recipients: [
+      { kind: 'email' as const, email: 'a@example.com', label: 'a' },
+      { kind: 'email' as const, email: 'b@example.com', label: 'b' },
+    ],
+    channels: ['email' as const],
+  };
+  /** 2通目の途中で Worker が落ちた時と同じく、応答が返らないまま置き去りにする。 */
+  const stopAtSecondMail = async () => {
+    let reached = () => {};
+    const second = new Promise<void>((resolve) => { reached = resolve; });
+    sendXServerMail.mockResolvedValueOnce(undefined);
+    sendXServerMail.mockImplementationOnce(() => { reached(); return new Promise<undefined>(() => {}); });
+    void processDueAnalyticsReports(envOf(), FIRST);
+    await second;
+  };
+
+  it('2通目の途中で止まっても1通目の結果が残り、定期レポートは同じ回を送り直さない', async () => {
+    await seedSchedule(twoMails);
+    await stopAtSecondMail();
+    expect(JSON.parse(runs()[0].delivery_results_json)).toEqual([{ channel: 'email', recipient: 'a@example.com', status: 'sent' }]);
+    await processDueAnalyticsReports(envOf(), NEXT_DAY);
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ state: 'failed', error_code: 'worker_interrupted' });
+    expect(JSON.parse(runs()[0].delivery_results_json)).toEqual([{ channel: 'email', recipient: 'a@example.com', status: 'sent' }]);
+    expect(mailedTo()).toEqual(['a@example.com', 'b@example.com']);
+  });
+
+  it('1回送信は途中で止まったらしまい、翌週以降も送り直さない', async () => {
+    const schedule = await seedSchedule({ ...twoMails, isOneTime: true });
+    await stopAtSecondMail();
+    await processDueAnalyticsReports(envOf(), NEXT_DAY);
+    await processDueAnalyticsReports(envOf(), NEXT_WEEKS);
+    expect(mailedTo()).toEqual(['a@example.com', 'b@example.com']);
+    expect(runs()).toHaveLength(1);
+    expect(sqlite.raw.prepare('SELECT status FROM analytics_report_schedules WHERE id = ?').get(schedule.id))
+      .toEqual({ status: 'archived' });
+  });
+
+  it('LINEの接続の設定を読めない時も、送れたメールの結果を残し、LINEの宛先ごとに理由を残す', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    sqlite.raw.prepare("UPDATE line_accounts SET channel_access_token = '', channel_access_token_encrypted = 'broken-secret-value' WHERE id = 'acc-1'").run();
+    await seedSchedule({ channels: ['email', 'line'] });
+    await processDueAnalyticsReports({ ...envOf(), LINE_CHANNEL_ACCESS_TOKEN: '' }, FIRST);
+    expect(runs()[0].state).not.toBe('failed');
+    expect(JSON.parse(runs()[0].delivery_results_json)).toEqual([
+      { channel: 'email', recipient: 'u-1@example.com', status: 'sent' },
+      { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEの接続の設定を読めないため送れませんでした' },
+    ]);
+    expect(pushMessage).not.toHaveBeenCalled();
+    await processDueAnalyticsReports(envOf(), NEXT_DAY);
+    expect(mailedTo()).toEqual(['u-1@example.com']);
+  });
+
+  it('途中の記録に失敗しても残りの宛先へ送り、最後の結果に全員分を残す', async () => {
+    await seedSchedule(twoMails);
+    sqlite.raw.exec(`CREATE TRIGGER reject_progress BEFORE UPDATE OF delivery_results_json ON analytics_report_runs
+      WHEN NEW.state = 'running' BEGIN SELECT RAISE(ABORT, 'progress'); END`);
+    await processDueAnalyticsReports(envOf(), FIRST);
+    expect(mailedTo()).toEqual(['a@example.com', 'b@example.com']);
+    expect((JSON.parse(runs()[0].delivery_results_json) as Array<{ status: string }>).map((item) => item.status)).toEqual(['sent', 'sent']);
+  });
+});

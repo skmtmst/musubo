@@ -192,6 +192,7 @@ const NEW_BASELINE = JSON.stringify([
 
 const ROLE_LABEL = { owner: 'オーナー', admin: '管理者', staff: 'スタッフ' } as const
 
+import { analyticsReportDeliveryReason } from '@line-crm/shared'
 import { isEmail } from './report-email'
 import CloseButton from '@/components/shared/close-button'
 
@@ -212,7 +213,9 @@ function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }
   const [retryError, setRetryError] = useState('')
   const latest = runs[0] ?? null
   const sentAny = runs.some((run) => run.deliveryResults.some((item) => item.status === 'sent'))
-  const canRetry = canManage && latest !== null && latest.state !== 'running' && !sentAny
+  // 途中で止まった回は、届いたか分からない宛先がある。送り直すと二重に届きうる。
+  const interrupted = latest?.errorCode === 'worker_interrupted'
+  const canRetry = canManage && latest !== null && latest.state !== 'running' && !sentAny && !interrupted
 
   const retry = async () => {
     if (!canRetry || retrying) return
@@ -253,7 +256,7 @@ function OneTimeResultView({ accountId, schedule, runs, canManage, onRetryDone }
                 <li key={index} className="border-hairline rounded-control border px-3 py-2 text-xs">
                   <span className="font-semibold">{deliveryChannelLabel(item.channel)}</span> ／ {item.recipient}
                   {' ／ '}{deliveryStatusLabel(item.status)}
-                  {item.reason && <span className="text-ink-secondary">（{item.reason}）</span>}
+                  {item.reason && <span className="text-ink-secondary">（{analyticsReportDeliveryReason(item.reason)}）</span>}
                 </li>
               ))}
               {latest.deliveryResults.length === 0 && (

@@ -267,6 +267,32 @@ describe('R454 しまった1回送信の結果へ到達し送り直せる', () =
     expect(host.textContent).not.toContain('定期レポートが見つかりませんでした')
   })
 
+  it('保存済みの内部のエラー文は出さず、決まった理由は出す', async () => {
+    fixture.editId = 'once-1'
+    const base = listHandler([])
+    const run = { ...FAILED_ONE_TIME.runs[0], deliveryResults: [
+      { channel: 'email', recipient: 'direct@example.com', status: 'failed', reason: 'D1_ERROR: token=secret-value' },
+      { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEで送る途中でエラーが起きました' },
+    ] }
+    net.handler = (path, init) => path.includes('/once-1/runs')
+      ? Promise.resolve({ success: true, data: { ...FAILED_ONE_TIME, runs: [run] } }) : base(path, init)
+    await render()
+    expect(host.textContent).not.toContain('secret-value')
+    expect(host.textContent).toContain('送れませんでした（理由を確かめられません）')
+    expect(host.textContent).toContain('LINEで送る途中でエラーが起きました')
+  })
+
+  it('途中で止まった回は、届いたか分からないので送り直すボタンを出さない', async () => {
+    fixture.editId = 'once-1'
+    const base = listHandler([])
+    const run = { ...FAILED_ONE_TIME.runs[0], deliveryResults: [], errorCode: 'worker_interrupted' }
+    net.handler = (path, init) => path.includes('/once-1/runs')
+      ? Promise.resolve({ success: true, data: { ...FAILED_ONE_TIME, runs: [run] } }) : base(path, init)
+    await render()
+    expect(host.textContent).toContain('送達不明')
+    expect(host.textContent).not.toContain('届いていない分を送り直す')
+  })
+
   it('全部失敗の確定分は送り直せる', async () => {
     fixture.editId = 'once-1'
     net.handler = listHandler([])
