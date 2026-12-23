@@ -148,6 +148,7 @@ export default function ScenarioFirstStepV8() {
   const [question, setQuestion] = useState<ScenarioQuestion>(() => emptyQuestion())
   const [kindState, setKindState] = useState<MessageKindState>(() => emptyMessageKindState())
   const [templates, setTemplates] = useState<Template[]>([])
+  const [templatesStatus, setTemplatesStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [templateId, setTemplateId] = useState('')
   const [image, setImage] = useState<ImageUploaderValue | null>(null)
   /** この画面で読めない保存値（Flexや壊れたJSON）。触らずに保存すると、そのまま送り返す（SCENARIO-02）。 */
@@ -213,6 +214,11 @@ export default function ScenarioFirstStepV8() {
     setError('')
     setLoadMissing(false)
     resetForm()
+    // 前のシナリオのアカウントの候補を、次の読み込みが失敗した時に選べるまま残さない。
+    setTags([])
+    setTagsStatus('loading')
+    setTemplates([])
+    setTemplatesStatus('loading')
     void (async () => {
       try {
         const res = await scenarioReferenceData.scenario(id)
@@ -236,8 +242,8 @@ export default function ScenarioFirstStepV8() {
         }, () => { if (seq === loadSeq.current) setTagsStatus('error') })
         void scenarioReferenceData.templates(candidateAccountId).then((tplRes) => {
           if (seq !== loadSeq.current) return
-          if (tplRes.success) setTemplates(tplRes.data as unknown as Template[])
-        })
+          if (tplRes.success) { setTemplates(tplRes.data as unknown as Template[]); setTemplatesStatus('ready') } else setTemplatesStatus('error')
+        }, () => { if (seq === loadSeq.current) setTemplatesStatus('error') })
         const first = [...res.data.steps].sort((a, b) => a.stepOrder - b.stepOrder)[0]
         if (first) {
           // 作成フローを途中で閉じて戻ったら、既存の1通目を出す。空へ戻すと保存で1通目が増える。
@@ -849,6 +855,7 @@ export default function ScenarioFirstStepV8() {
                 kind="template"
                 label="配信するテンプレート"
                 options={templates}
+                candidatesStatus={templatesStatus}
                 accountId={scenario?.lineAccountId ?? undefined}
                 value={templateId}
                 onChange={(value) => editTemplateId(value)}
