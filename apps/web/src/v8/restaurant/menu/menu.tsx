@@ -18,6 +18,7 @@ import { DataTable, TableHeadRow, Td, Th, Tr, ActionCell, NameCell, RowNameButto
 import { useAccount } from '@/contexts/account-context'
 import { formatCount, formatNumber, formatYen } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canEditFeature } from '@/lib/staff-capability'
 import { ApiError, fetchApi } from '@/lib/api'
 import { restaurantTestApi, type RestaurantMenuItem } from '@/lib/restaurant-test-api'
 import { RestaurantShell, QuietError, StatRow, Status, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
@@ -58,7 +59,9 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const dataIsCurrent = loadedAccount.current.id === selectedAccountId
   const role = useStaffRole()
   /* 閲覧のみ権限には、追加・変更・停止・再開のボタンを置かない。 */
-  const canEdit = canManageRole(role)
+  const canEdit = canEditFeature('/restaurant-test/menu', role)
+  /* 以前の申請の確認は、オーナーと管理者だけができる。 */
+  const canReview = canManageRole(role)
   const lockReason = usePermissionLockReason(canEdit)
   const rows = store ? data.menuItems.filter((row) => row.store_id === store.id) : data.menuItems
   const legacyPending = rows.some((item) => item.priceChangeStatus === 'pending')
@@ -177,9 +180,9 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
       {legacyPending ? (
         <Notice
           tone="warn"
-          action={canEdit ? <Button busy={approvalsNavigating} busyLabel="移動中…" widthReserve="idle" onClick={() => startApprovalsTransition(() => router.push('/restaurant-test/approvals'))}>以前の申請を確認する</Button> : undefined}
+          action={canReview ? <Button busy={approvalsNavigating} busyLabel="移動中…" widthReserve="idle" onClick={() => startApprovalsTransition(() => router.push('/restaurant-test/approvals'))}>以前の申請を確認する</Button> : undefined}
         >
-          {canEdit ? '以前の価格変更申請が残っています。' : '以前の価格変更申請が残っています。管理者に確認を依頼してください。'}
+          {canReview ? '以前の価格変更申請が残っています。' : '以前の価格変更申請が残っています。管理者に確認を依頼してください。'}
         </Notice>
       ) : null}
       <ListToolbarFrame singleRow>

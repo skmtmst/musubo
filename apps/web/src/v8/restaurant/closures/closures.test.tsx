@@ -26,6 +26,7 @@ vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => role.value, canManageRo
 import { ApiError } from '@/lib/api'
 import InventoryPage from '../inventory/inventory'
 import { snapshotOf } from '../booking-kit/test-data'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { dayTitle, inputError, monthWeeks, overlapMessage, overlapping, statusLine, tasksFor, todayIn } from './format'
 
 const today = todayIn('Asia/Tokyo')
@@ -272,19 +273,26 @@ describe('UVnvR 休業日・貸切', () => {
     expect(fixture.deleteClosure).not.toHaveBeenCalled()
   })
 
-  it('閲覧のみ（viewer）には足す・日を押す・変える・消す・［閉じた］・Google の案を置かない', async () => {
-    role.value = 'viewer'
+  it('閲覧のみ（viewer）には足す・変える・消す・［閉じた］を理由つきの押せない形で残し、日を押す口と Google の案は置かない', async () => {
+    role.value = verifiedStaffRole('viewer')
     render(<InventoryPage />)
     await waitFor(() => expect(document.querySelector('[data-closure-card="cl-1"]')).not.toBeNull())
-    expect(screen.queryByRole('button', { name: /臨時休業・貸切を足す/ })).toBeNull()
+    const add = screen.getByRole('button', { name: /臨時休業・貸切を足す/ })
+    expect(add.hasAttribute('data-permission-locked')).toBe(true)
+    fireEvent.click(add)
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByRole('button', { name: /を閉じる$/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /枠を閉じた$/ })).toBeNull()
+    for (const done of screen.queryAllByRole('button', { name: /枠を閉じた$/ })) expect(done.hasAttribute('data-permission-locked')).toBe(true)
     expect(screen.queryByRole('button', { name: /案を作る$/ })).toBeNull()
     const card = document.querySelector('[data-closure-card="cl-1"]') as HTMLElement
     fireEvent.click(within(card).getByRole('button', { name: /の操作$/ }))
     expect(await screen.findByRole('menuitem', { name: '予約台帳でこの日を見る' })).not.toBeNull()
-    expect(screen.queryByRole('menuitem', { name: '変更する' })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: '消して開ける' })).toBeNull()
+    for (const name of ['変更する', '消して開ける']) {
+      const item = screen.getByRole('menuitem', { name })
+      expect(item.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(item)
+    }
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 
