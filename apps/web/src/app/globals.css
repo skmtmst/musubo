@@ -1280,7 +1280,7 @@
   --tpl-te-head-gap: 2px; --tpl-te-card-title-lh: 22px; --tpl-te-hint-lh: 18px; --tpl-te-folder-w: 220px;
   --tpl-te-insert-gap: 14px; --tpl-te-body-h: 88px; --tpl-te-flex-h: 264px; --tpl-te-body-spacer: 16px; --tpl-te-url-gap: 10px; --tpl-te-url-pad: 10px 12px;
   --tpl-te-phone-shift: 0px; --tpl-te-narrow-side-pad: var(--polish-space-card); --tpl-te-side-w: 380px;
-  --tpl-te-tilde-pad: 0px; --tpl-te-tilde-lh: 19px; --tpl-te-coupon-img-w: 160px; --tpl-te-coupon-img-h: 106px; --tpl-te-coupon-bg: #f2d6c4; --tpl-te-format-w: 200px; --tpl-te-choice-min-w: 12px; --tpl-te-choice-lh: 18px;
+  --tpl-te-tilde-pad: 0px; --tpl-te-tilde-lh: 19px; --tpl-te-coupon-img-w: 160px; --tpl-te-coupon-media-w: 270px; --tpl-te-coupon-code-w: 280px; --tpl-te-coupon-img-h: 106px; --tpl-te-coupon-bg: #f2d6c4; --tpl-te-format-w: 200px; --tpl-te-choice-min-w: 12px; --tpl-te-choice-lh: 18px;
   --tpl-te-avatar: 34px; --tpl-te-asset-w: 200px; --tpl-te-asset-radius: var(--polish-radius-card); --tpl-te-asset-img-h: 110px; --tpl-te-asset-pad: 8px 10px; --tpl-te-asset-sub-lh: 15px; --tpl-te-asset-action-pad: 8px 0; --tpl-te-q-remove-shift: 21px; --tpl-te-focus: 2px; --tpl-te-line-top: inset 0 1px 0 var(--color-divider);
   --tpl-toolbar-pad-block: 14px; --tpl-toolbar-pad-side: 24px; --tpl-toolbar-gap: 8px;
   /* オートメーション（・・・・・・・）。 */
@@ -1816,7 +1816,7 @@
   --tpl-ar-ed-none: 0; --tpl-ar-ed-narrow-pad: 16px; --tpl-ar-ed-narrow-side-w: 248px; --tpl-ar-ed-holiday-w: 136px; --tpl-ar-ed-chip-x-pull: -7px; --tpl-ar-ed-kw-row-gap: 4px; --tpl-ar-ed-band-mt: 16px; --tpl-ar-ed-band-mb: -8px; --tpl-ar-ed-band-pad: 12px 16px; --tpl-ar-ed-band-note-lh: 19px;
   --tpl-ar-done-body-pad: 48px 0; --tpl-ar-done-w: 560px; --tpl-ar-done-pad: 32px; --tpl-ar-done-icon: 48px; --tpl-ar-done-title-size: var(--polish-text-section); --tpl-ar-done-title-lh: 26px; --tpl-ar-done-note-lh: 22px; --tpl-ar-done-row-h: 16.5px;
   --tpl-ar-run-fail-title-lh: 19px; --tpl-ar-run-tools-pad: 12px 20px; --tpl-ar-run-search-w: 220px; --tpl-ar-run-chip-lh: 18px; --tpl-ar-run-period-w: 69px; --tpl-ar-run-size-w: 96px; --tpl-ar-run-kv-row-h: var(--polish-table-row);
-  --tpl-ar-run-head-h: 35px; --tpl-ar-run-head-pad: 10px 20px; --tpl-ar-run-row-h: var(--polish-table-row); --tpl-ar-run-row-pad: 10px 20px; --tpl-ar-run-col-when: 72px; --tpl-ar-run-col-friend: 150px; --tpl-ar-run-col-input: 170px; --tpl-ar-run-col-result: 96px; --tpl-ar-run-col-time: 56px; --tpl-ar-run-col-menu: 28px; --tpl-ar-run-face: 26px;
+  /* 友だち追加URLの詳細 */ --tpl-ifd-ring: inset 0 0 0 1px var(--color-hairline); --tpl-poster-edge: 0 0 0 1px var(--color-hairline); --tpl-ifd-side-w: 336px; --tpl-ifd-side-narrow-w: 276px; --tpl-ifd-pick-min: 210px; --tpl-ifd-action-min: 130px; --tpl-ifd-qr-w: 250px; --tpl-ifd-search-w: 180px; --tpl-ifd-search-narrow-w: 150px; --tpl-poster-side-w: 340px; --tpl-poster-h: 460px; --tpl-ar-run-head-h: 35px; --tpl-ar-run-head-pad: 10px 20px; --tpl-ar-run-row-h: var(--polish-table-row); --tpl-ar-run-row-pad: 10px 20px; --tpl-ar-run-col-when: 72px; --tpl-ar-run-col-friend: 150px; --tpl-ar-run-col-input: 170px; --tpl-ar-run-col-result: 96px; --tpl-ar-run-col-time: 56px; --tpl-ar-run-col-menu: 28px; --tpl-ar-run-face: 26px;
   --tpl-ar-run-pager-pad: 10px 20px; --tpl-ar-run-bottom-gap: 16px; --tpl-ar-run-box-h: 200px; --tpl-ar-run-box-title-lh: 22px; --tpl-ar-run-foot-pad: 6px; --tpl-ar-run-actions-lift: -12px; --tpl-ar-run-kpi-pad-block: 10px; --tpl-ar-run-kpi-pad-side: 16px; --tpl-ar-run-head-lines: inset 0 1px 0 var(--color-hairline), inset 0 -1px 0 var(--color-hairline); --tpl-ar-run-table-radius: 0;
   --tpl-ar-cv-title-lh: 22px; --tpl-ar-cv-folder-w: 200px; --tpl-ar-cv-type-desc-size: var(--polish-text-body); --tpl-ar-cv-type-desc-lh: 15px; --tpl-ar-cv-expiry-w: 220px; --tpl-ar-cv-period-row-gap: 10px; --tpl-ar-cv-impact-pad: 10px; --tpl-ar-cv-impact-radius: var(--polish-radius-control); --tpl-ar-cv-valid-pad: 10px 12px; --tpl-ar-cv-list-indent: 18px; --tpl-ar-cv-sched-title-lh: 19px; --tpl-ar-cv-history-date-w: 100px; --tpl-ar-cv-phone-nudge: 4px; --tpl-ar-cv-secret-lh: 19px;
   --tpl-ar-cv-talk-icon: 34px; --tpl-ar-cv-talk-gap: 2px; --tpl-ar-cv-talk-name-size: var(--polish-text-body); --tpl-ar-cv-talk-bubble-w: 200px; --tpl-ar-cv-talk-bubble-pad: 8px 10px; --tpl-ar-cv-talk-text-size: var(--polish-text-body); --tpl-ar-cv-talk-text-lh: 18px; --tpl-ar-cv-talk-time-size: 9px;
@@ -1905,7 +1905,7 @@
   --tpl-fr-mu-thead-h: var(--polish-table-head); --tpl-fr-mu-row-h: var(--polish-table-row);
   --tpl-fr-dup-card-pad: var(--polish-space-card); --tpl-fr-dup-num-lh: 27px; --tpl-fr-dup-thead-h: var(--polish-table-head); --tpl-fr-dup-thead-pad: 10px 12px 0 0;
   --tpl-fr-dup-col-confidence: 92px; --tpl-fr-dup-col-evidence: 212px; --tpl-fr-dup-col-account: 162px; --tpl-fr-dup-col-status: 102px;
-  --tpl-fr-dup-col-action: 118px; --tpl-fr-dup-col-num: 102px; --tpl-fr-dup-col-num-last: 98px; --tpl-fr-dup-row-compact-h: 51px; --tpl-fr-chip-pad: 10px;
+  --tpl-fr-dup-col-action: 144px; --tpl-fr-dup-col-num: 102px; --tpl-fr-dup-col-num-last: 98px; --tpl-fr-dup-row-compact-h: 51px; --tpl-fr-chip-pad: 10px;
   --tpl-fr-search-xs: 200px; --tpl-fr-dup-n-col-account: 152px; --tpl-fr-dup-n-col-evidence: 176px; --tpl-fr-dup-pager-h: 42px;
   --tpl-fr-cmp-subject-pad: 16px; --tpl-fr-cmp-name-gap: 6px; --tpl-fr-cmp-name-size: var(--polish-text-body); --tpl-fr-cmp-name-lh: 25px; --tpl-fr-cmp-sub-gap: 6px;
   --tpl-fr-cmp-attrs-gap: 2px; --tpl-fr-cmp-attr-h: 34px; --tpl-fr-cmp-attr-label: 86px; --tpl-fr-cmp-card-gap: var(--polish-space-row); --tpl-fr-cmp-line-h: 47px;
@@ -3048,11 +3048,11 @@ html:root [role='table'] [role='row']:not(:has([role='columnheader'])):hover { b
 /* 画像の枠：中に印・題・説明2行・上限が入る大きさ（絵の の 180×160）。 */
 :root { --tpl-image-frame-w: 180px; --tpl-image-frame-h: 160px; --tpl-image-frame-ratio: 9 / 8; --tpl-slot-links-gap-below: 2px; --tpl-slot-links-pad-below: 8px; }
 :root { --tpl-floor-map-inset: 32px; --tpl-floor-aside-w: 400px; --tpl-floor-detail-row-h: 59px; --tpl-board-tabs-top: 18px; --tpl-board-body-top: 10px; --tpl-board-section-gap: 12px; --tpl-board-detail-w: 330px; --tpl-board-side-w: 304px; --tpl-board-resource-w: 86px; --tpl-board-row-h: 52px; --tpl-board-block-top: 4px; }
-/* 印刷の内容は body 直下へ置き、画面のスクロール枠・高さ制限から外す。 */
+/* 印刷の内容は body 直下へ置き、画面のスクロール枠・高さ制限から外す。予約の盤は横向きのA4・小さめの余白で1枚に収まりやすくする。 */ @page reservation-board { size: A4 landscape; margin: 8mm; }
 @media print {
   body:has(> [data-reservation-print]) { background: var(--color-canvas); }
   body:has(> [data-reservation-print]) > :not([data-reservation-print]) { display: none !important; }
-  body > [data-reservation-print] { position: static; width: 100%; height: auto; overflow: visible; }
+  body > [data-reservation-print] { position: static; width: 100%; height: auto; overflow: visible; page: reservation-board; }
 }
 
 :root { --tpl-floor-outline-w: 3px; --tpl-floor-stopped-opacity: .5; }

@@ -135,11 +135,11 @@ test('顧客情報パネルは幅に関わらず全段の値の左端と文字�
         })
         const empties = [...panel.querySelectorAll('[data-empty-value]')].map((el) => {
           const st = getComputedStyle(el)
-          return { text: el.textContent?.trim(), fontSize: st.fontSize, color: st.color, fontStyle: st.fontStyle }
+          return { text: el.textContent?.trim(), fontSize: st.fontSize, fontWeight: st.fontWeight, color: st.color, fontStyle: st.fontStyle }
         })
         const filled = [...panel.querySelectorAll('[data-kind="filled"]')].map((el) => {
           const st = getComputedStyle(el)
-          return { text: el.textContent?.trim(), fontSize: st.fontSize, color: st.color, fontStyle: st.fontStyle }
+          return { text: el.textContent?.trim(), fontSize: st.fontSize, fontWeight: st.fontWeight, color: st.color, fontStyle: st.fontStyle }
         })
         return { pairs, empties, filled }
       })
@@ -155,13 +155,15 @@ test('顧客情報パネルは幅に関わらず全段の値の左端と文字�
 
       assert.equal(measured.empties.length, 10)
       for (const empty of measured.empties) {
-        assert.equal(empty.fontSize, '14px', `空値「${empty.text}」の文字サイズ`)
+        assert.equal(empty.fontSize, '12px', `空値「${empty.text}」は項目名と同じ大きさ`)
+        assert.equal(empty.fontWeight, '400', `空値「${empty.text}」は太字にしない`)
         assert.equal(empty.color, 'rgb(74, 85, 101)', `空値「${empty.text}」の文字色`)
         assert.equal(empty.fontStyle, 'normal', `空値「${empty.text}」は斜体にしない`)
       }
 
       for (const item of measured.filled) {
-        assert.equal(item.fontSize, '14px', `値「${item.text}」の文字サイズ`)
+        assert.equal(item.fontSize, '12px', `値「${item.text}」は項目名と同じ大きさ`)
+        assert.equal(item.fontWeight, '600', `値「${item.text}」は太字`)
         assert.equal(item.color, 'rgb(29, 29, 31)', `値「${item.text}」の文字色`)
         assert.equal(item.fontStyle, 'normal', `値「${item.text}」の書体`)
       }

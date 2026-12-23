@@ -2,7 +2,7 @@ import { parseRetryAfter } from '../lib/external-call/policy.js';
 import { logger } from '@line-crm/shared/server';
 import { processRestaurantConfirmationDeliveries } from './restaurant-confirmation-delivery.js';
 import { reservationAllergyProjection } from './restaurant-reservation-allergies.js';
-import { restaurantSeatCapacity } from './restaurant-seat-capacity.js';
+import { restaurantSeatCapacity, type CapacityExtraGuard } from './restaurant-seat-capacity.js';
 import { getBookingAdminSettings } from '@line-crm/db';
 import { normalizePhone, phoneProblem, restaurantServicePeriodOfPart } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
@@ -50,13 +50,25 @@ export function customerBooking(r: CustomerReservationRow): RestaurantCustomerBo
     status:r.status, version:r.customer_version, holdExpiresAt:r.hold_expires_at,
     note:r.note, customerPhone:r.customer_phone ? normalizePhone(r.customer_phone) : null, customerName:r.customer_name,allergyNote:r.allergy_note,allergyState:reservationAllergyProjection(r).allergyState,allergenOverlap:reservationAllergyProjection(r).allergenOverlap,...(typeof r.allergies_json === 'string' ? { allergies: reservationAllergyProjection(r).allergies } : {}),seatType:r.seat_type, courseId:r.course_id ?? null, courseName:r.course_name ?? null };
 }
-/** 任意欄はUnicodeの文字数で検査。空欄・nullは保存済みの値を消す。 */
-export function validCustomerDetails(b: {note?: unknown; customerPhone?: unknown;customerName?:unknown;customerBirthday?:unknown;allergyNote?:unknown}): boolean {
-  return (b.note == null || (typeof b.note === 'string' && Array.from(b.note).length <= 200))
-    && (b.customerName == null || (typeof b.customerName === 'string' && Array.from(b.customerName).length <= 100 && !!b.customerName.trim()))
-    && (b.customerBirthday == null || (typeof b.customerBirthday === 'string' && Array.from(b.customerBirthday).length <= 50))
-    && (b.allergyNote == null || (typeof b.allergyNote === 'string' && Array.from(b.allergyNote).length <= 200))
-    && (b.customerPhone == null || (typeof b.customerPhone === 'string' && !phoneProblem(b.customerPhone)));
+type CustomerDetails = {note?: unknown; customerPhone?: unknown;customerName?:unknown;customerBirthday?:unknown;allergyNote?:unknown};
+/** 任意欄はUnicodeの文字数で検査。空欄・nullは保存済みの値を消す。最初に見つけた欄と、お客さまが直せる言葉を返す。 */
+export function customerDetailsProblem(b: CustomerDetails): {field: keyof CustomerDetails; message: string} | null {
+  if (!(b.customerName == null || (typeof b.customerName === 'string' && Array.from(b.customerName).length <= 100 && !!b.customerName.trim())))
+    return { field: 'customerName', message: 'お名前は1〜100文字で入れてください。' };
+  if (!(b.customerPhone == null || typeof b.customerPhone === 'string'))
+    return { field: 'customerPhone', message: '電話番号を確認してください。' };
+  const phone = typeof b.customerPhone === 'string' ? phoneProblem(b.customerPhone) : '';
+  if (phone) return { field: 'customerPhone', message: phone };
+  if (!(b.customerBirthday == null || (typeof b.customerBirthday === 'string' && Array.from(b.customerBirthday).length <= 50)))
+    return { field: 'customerBirthday', message: '生年月日を確認してください。' };
+  if (!(b.allergyNote == null || (typeof b.allergyNote === 'string' && Array.from(b.allergyNote).length <= 200)))
+    return { field: 'allergyNote', message: 'アレルギーは200文字以内で入れてください。' };
+  if (!(b.note == null || (typeof b.note === 'string' && Array.from(b.note).length <= 200)))
+    return { field: 'note', message: 'ご要望は200文字以内で入れてください。' };
+  return null;
+}
+export function validCustomerDetails(b: CustomerDetails): boolean {
+  return customerDetailsProblem(b) === null;
 }
 export const customerDetailValue = (v: string | null | undefined) => v?.trim() || null;
 export type CustomerStore = {
@@ -78,6 +90,8 @@ export async function customerAvailability(
   hoursVersion: number;
   holdMinutes: number;
   allocationGuard: D1PreparedStatement;
+  /** 受付期間・受付締切・時間刻みを、書く時に同じ取引で確かめる（読んだ後に縮めた設定で遠い日を通さない）。 */
+  bookingRulesGuard: (startsAt: string) => CapacityExtraGuard | null;
   capacity: Awaited<ReturnType<typeof restaurantSeatCapacity>>;
 } | null> {
   if (
@@ -114,6 +128,7 @@ export async function customerAvailability(
   if (googleConnection && !googleProfile) return null;
   const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
   const slots: RestaurantCustomerAvailability['slots'] = [];
+  const slotOffsets = new Map<string, number>();
   let hasOperatingSlot = false;
   let cutOff = false;
   const allocation = parseAllocationDocument(capacity.state.inventoryAllocation ?? null);
@@ -150,6 +165,7 @@ export async function customerAvailability(
       ) {
         const startsAt = restaurantCivilTime(civilDate, m, store.timezone),
           endsAt = new Date(Date.parse(startsAt) + duration * 60000).toISOString();
+        slotOffsets.set(startsAt, m - start);
         if (tzDateStr(store.timezone,new Date(startsAt)) !== date) continue;
         hasOperatingSlot = true;
         if (!seatsParty) continue;
@@ -176,6 +192,8 @@ export async function customerAvailability(
         unavailableReason: day !== 'full' ? day : hasOperatingSlot ? 'party_too_large' : 'regular_closed',
         cancelDeadlineMinutesBefore: settings.cancelDeadlineMinutesBefore, cutoffMinutesBefore: settings.cutoffMinutesBefore },
       hoursVersion: hours.version, holdMinutes: settings.holdMinutes, allocationGuard, capacity,
+      // 選べる枠が無いので、照合する受付の決まりも無い。
+      bookingRulesGuard: () => null,
     };
   }
   return {
@@ -193,6 +211,21 @@ export async function customerAvailability(
     hoursVersion: hours.version,
     holdMinutes: settings.holdMinutes,
     allocationGuard,
+    bookingRulesGuard: (startsAt: string) => {
+      const offset = slotOffsets.get(startsAt);
+      if (offset === undefined) return null;
+      const days = Math.round((Date.parse(date) - Date.parse(today)) / 86400000);
+      // 行が無い時の値は getBookingAdminSettings の既定（受付期間60日・締切1440分・刻み15分）と同じにする。
+      const sql = `SELECT CASE WHEN COALESCE(b.booking_window_days,60)>=? AND julianday(?)>julianday('now','+'||COALESCE(b.cutoff_minutes_before,1440)||' minutes')
+        AND ? % COALESCE(b.slot_granularity_minutes,15)=0 THEN '{}' ELSE 'RESTAURANT_BOOKING_RULES_CHANGED' END AS verdict
+        FROM (SELECT ? account_id) x LEFT JOIN booking_settings b ON b.line_account_id=x.account_id`;
+      const binds = [days, startsAt, offset, store.line_account_id];
+      return {
+        statement: db.prepare(`SELECT json(verdict) FROM (${sql})`).bind(...binds),
+        isCurrent: async () => (await db.prepare(sql).bind(...binds).first<{ verdict: string }>())?.verdict === '{}',
+        code: 'RESTAURANT_BOOKING_RULES_CHANGED',
+      };
+    },
     capacity,
   };
 }

@@ -137,9 +137,9 @@ test('同名フォルダを拒否したら名前欄に理由を出し、直す�
   fireEvent.change(input, { target: { value: '関西' } })
   fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'フォルダを追加' }))
   await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'))
-  expect(screen.getByText('同じ名前のフォルダがあります')).toBeTruthy()
+  expect(screen.getByText('同じ名前のフォルダがあります。別の名前にしてください。')).toBeTruthy()
   fireEvent.change(input, { target: { value: '九州' } })
-  expect(screen.queryByText('同じ名前のフォルダがあります')).toBeNull()
+  expect(screen.queryByText('同じ名前のフォルダがあります。別の名前にしてください。')).toBeNull()
 })
 
 test('フォルダは名前と色が未変更なら理由を出して保存せず、名前を変えると保存できる', async () => {

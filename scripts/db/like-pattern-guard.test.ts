@@ -31,15 +31,6 @@ const BOUNDED: Record<string, { lines: string[]; reason: string }> = {
       ".map((needle) => `lower(${expr}) LIKE '%${needle}%'`)",
     ],
   },
-  // 安全だから残すのではない。文字の行が無い統括では LIKE が評価されず、確かめないまま削除まで進む。
-  // 取り消しで画像を消さなくなれば LIKE ごと無くなり、この行が余って赤になる。その時に除く。
-  'apps/worker/src/routes/hq-templates.ts': {
-    reason: '画像の URL。別の枝で直す',
-    lines: [
-      "SELECT 1 FROM hq_template_versions v,json_tree(v.definition_json) j WHERE v.tenant_id=? AND j.type='text' AND (j.value=? OR j.value LIKE ?))",
-      "OR EXISTS(SELECT 1 FROM hq_broadcast_runs r,json_tree(r.input_json) j WHERE r.tenant_id=? AND j.type='text' AND (j.value=? OR j.value LIKE ?))`)",
-    ],
-  },
   'apps/worker/src/services/getting-started-first-message.ts': {
     reason: '設定キーの固定の接頭辞',
     lines: [

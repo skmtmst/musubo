@@ -52,12 +52,6 @@
   white-space: nowrap;
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--tpl-e1-gap-s);
-}
-
 .actions {
   display: flex;
   align-items: center;

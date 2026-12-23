@@ -36,3 +36,9 @@
 .penFixtureLegend{position:absolute;left:var(--polish-space-field);bottom:var(--polish-space-field);margin:0;padding:var(--space-4) var(--polish-space-row);border:1px solid var(--color-hairline);border-radius:var(--radius-control);background:var(--color-canvas);color:var(--color-ink-secondary);font-size:var(--text-caption);line-height:var(--text-caption--line-height);max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;}
 
 }
+
+/* 印刷：卓の輪郭と名前を白黒でも見える濃さにする（画面の薄い枠は紙では消えやすい）。 */
+@media print {
+  .table rect, .table ellipse, .table circle, .stopped rect, .stopped ellipse, .stopped circle { stroke: #555; }
+  .tableLabel { color: #111; }
+}

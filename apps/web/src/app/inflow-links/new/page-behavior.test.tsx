@@ -139,6 +139,9 @@ describe('友だち追加URLの新規作成(実React)', () => {
       refCode: 'r39-summer',
       lineAccountId: 'account-1',
     }))
+    expect(routerPush).not.toHaveBeenCalled()
+    const qr = document.querySelector('[role="dialog"][aria-label="夏の投稿 の QR コード"]') as HTMLElement
+    await click(qr.querySelector('button[aria-label="閉じる"]') as HTMLElement)
     expect(routerPush).toHaveBeenCalledWith('/inflow-links?highlight=route-1')
   })
 

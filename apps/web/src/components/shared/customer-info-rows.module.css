@@ -27,6 +27,7 @@
   margin: 0;
   min-width: 0;
   justify-content: flex-start;
+  font-weight: var(--customer-info-value-weight, inherit);
 }
 .rows > dd > * { max-width: 100%; min-width: 0; }
 }

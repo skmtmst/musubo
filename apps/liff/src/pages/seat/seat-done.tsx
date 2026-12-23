@@ -1,6 +1,7 @@
 import type { RestaurantCustomerBooking } from '@line-crm/shared';
 import StatusView from '../../components/ui/status-view.js';
 import CompletionPanel from '../../components/ui/completion-panel.js';
+import Card from '../../components/ui/card.js';
 import { STATUS_LABEL, changeRule, courseTotalText, longDate, zonedParts } from '../../lib/seat-reserve.js';
 
 /**
@@ -49,7 +50,8 @@ export default function SeatDone({
         title={changed ? 'ご予約を変更しました' : 'ご予約を受け付けました'}
         body={`${!changed&&completionMessage?completionMessage:'ご予約の内容をご確認ください。'}\n${changeRule(booking.startsAt, cancelDeadlineMinutesBefore, timeZone)}。`}
       />
-      <dl className="rounded-(--liff-radius-lg) bg-canvas px-3.5 py-1 outline outline-1 -outline-offset-1 outline-liff-line">
+      <Card className="px-3.5 py-1">
+      <dl>
         {rows.map(([k, v]) => (
           <div key={k} className="flex items-start gap-2 py-2.5">
             <dt className="w-18 shrink-0 text-xs leading-[17px] text-liff-sub">{k}</dt>
@@ -59,6 +61,7 @@ export default function SeatDone({
           </div>
         ))}
       </dl>
+      </Card>
     </CompletionPanel>
   );
 }

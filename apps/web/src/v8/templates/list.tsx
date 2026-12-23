@@ -1,6 +1,8 @@
 'use client'
 
 import { isRichVideoTemplate } from './list-model'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
+import { useFolderReorderGuard } from '@/components/shared/folder-reorder-guard'
 
 import { renderTemplateDialogs } from './list-dialogs'
 import { ChipKey,FolderCountSection,PAGE_SIZE_OPTIONS,PendingDelete,SAVED_FILTER_OPTIONS,Section,Template,latestContentOf, hasMultipleMessages,normalizeTemplateSearchText } from './list-model'
@@ -160,6 +162,7 @@ export default function TemplatesListV8() {
   const renderedFolderDeleteTicket = folderDeleteTicket.current
   const folderDeleteLock = useRef(false)
   const [folderBusy, setFolderBusy] = useState(false)
+  const runFolderReorder = useFolderReorderGuard(selectedAccountId)
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
@@ -508,25 +511,26 @@ export default function TemplatesListV8() {
   const detailHref = (t: Template) => `/templates/detail?id=${encodeURIComponent(t.id)}`
 
   /** フォルダの並び順を入れ替える（隣と番号を交換）。 */
-  const moveFolder = async (index: number, direction: -1 | 1) => {
+  const moveFolder = (index: number, direction: -1 | 1) => runFolderReorder(async (stillCurrent) => {
     const target = folders[index]
     const neighbor = folders[index + direction]
-    if (!target || !neighbor) return
+    if (!target || !neighbor || folderBusy) return
     setFolderBusy(true)
     setFolderError('')
     try {
-      const res = await api.folders.swapOrder(target.id, neighbor.id, selectedAccountId ?? undefined)
+      const res = await api.folders.swapOrder(target.id, neighbor.id, selectedAccountId ?? null)
       if (!res.success) throw new Error(res.error)
+      if (!stillCurrent()) return
       await loadFolders()
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('並び順を変えられませんでした。') }
+      if (!stillCurrent() || saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'reorder')
+      if (failure.kind === 'conflict' || failure.kind === 'missing') await loadFolders()
+      if (stillCurrent()) setFolderError(failure.message)
     } finally {
       setFolderBusy(false)
     }
-  }
+  })
 
   const removeFolder = async () => {
     if (!deletingFolder || folderBusy || folderDeleteLock.current || !renderedFolderDeleteTicket || renderedFolderDeleteTicket !== folderDeleteTicket.current || renderedScope !== accountScope.current) return
@@ -547,10 +551,15 @@ export default function TemplatesListV8() {
       await loadFolders()
     } catch (saveFailure) {
       if (renderedFolderDeleteTicket !== folderDeleteTicket.current || renderedScope !== accountScope.current) return
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。') }
+      if (saveErrors.capture(saveFailure)) return
+      const failure = describeFolderFailure(saveFailure, 'delete', { forbiddenMessage: forbiddenMessageForRole(staffRole, 'store', { error: saveFailure }) })
+      if (failure.kind === 'missing' || failure.kind === 'conflict') await loadFolders()
+      if (failure.kind === 'missing') {
+        folderDeleteTicket.current = null
+        setDeletingFolder(null)
+        if (selectedCategory === deletingFolder.id) setSelectedCategory('all')
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
     } finally {
       folderDeleteLock.current = false
       setFolderBusy(false)

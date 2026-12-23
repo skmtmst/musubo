@@ -14,6 +14,7 @@ import { memberRanksApi } from '@/lib/api/helpers/gap3'
 import SectionHeader from '@/components/shared/section-header'
 import EmptyTab from './empty-tab'
 import styles from './delivery-consent.module.css'
+import detailStyles from './detail.module.css'
 
 type RankHistory = { id: string; from_tier_id: string | null; to_tier_id: string; reason: string; at: string }
 
@@ -40,7 +41,7 @@ export default function MilesTab({ friendId, balanceSource }: { friendId: string
   const history = visible?.status === 'ready' ? visible.history : []
   const names = visible?.status === 'ready' ? visible.names : {}
   return (
-    <>
+    <div className={detailStyles.pane}>
       <EmptyTab
         icon={<Star size={16} />}
         title="この友だちのマイルはマイル画面で見られます"
@@ -65,6 +66,6 @@ export default function MilesTab({ friendId, balanceSource }: { friendId: string
           </DataTable>
         </section>
       ) : null}
-    </>
+    </div>
   )
 }

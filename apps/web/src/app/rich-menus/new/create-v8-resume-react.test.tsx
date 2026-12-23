@@ -167,10 +167,9 @@ describe('作りかけの下書きを ?id= で開き直す', () => {
         fireEvent.change(screen.getByLabelText(`タブ${index}の画像を追加（ファイル）`), { target: { files: [new File(['png'], `t${index}.png`, { type: 'image/png' })] } })
       })
       await settle()
-      // 入れた画像は、使う範囲を選んでから枠に入る。
-      expect(screen.getByText(`タブ${index}「${index === 1 ? '予約' : '会員'}」：使う範囲を選ぶ`)).toBeTruthy()
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'この範囲で使う' })) })
-      await settle()
+      // 入れた画像は、真ん中の範囲で自動で決まって枠に入る。範囲を選ぶ形は開かない。
+      expect(screen.queryByText(`タブ${index}「${index === 1 ? '予約' : '会員'}」：使う範囲を選ぶ`)).toBeNull()
+      expect(document.querySelector('[data-testid="rich-menu-image-crop"]')).toBeNull()
     }
     expect(screen.getByRole('group', { name: 'タブ2の画像を追加' }).querySelector('img')).not.toBeNull()
     await act(async () => { fireEvent.change(screen.getByLabelText('メニュー名（友だちには見えません）'), { target: { value: 'タブのメニュー' } }) })

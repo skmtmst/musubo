@@ -609,6 +609,18 @@ it.each([{ accountId: 'account-2' }, {}])('所有先が異なるか不明なフ�
   expect(dialog.textContent).toContain('フォルダの所有先を確認できません')
 })
 
+it('テンプレートフォルダの削除が読めない理由で失敗したら、追跡番号と次にすることを出す', async () => {
+  folderRemove.mockClear()
+  folderRemove.mockRejectedValueOnce(Object.assign(new Error('Internal Server Error'), { status: 500, trackingId: 'inc-51' }) as never)
+  folderList.value = { success: true, data: [{ id: 'f1', name: '予約', color: null, displayOrder: 0, itemCount: 1, accountId: 'account-1' }], unfiledCount: 0 }
+  await renderList()
+  fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「予約」の操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '消す' }))
+  const dialog = await screen.findByRole('alertdialog')
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '削除する' })) })
+  await waitFor(() => expect(dialog.textContent).toContain('フォルダを削除できませんでした（状態 500）。時間をおいて、もう一度削除してください。続くときは、追跡番号 inc-51 を管理者に伝えてください。'))
+})
+
 it('テンプレートフォルダの閉じた確認は削除しない', async () => {
   folderRemove.mockClear()
   folderList.value = { success: true, data: [{ id: 'f1', name: '予約', color: null, displayOrder: 0, itemCount: 1, accountId: 'account-1' }], unfiledCount: 0 }

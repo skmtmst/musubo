@@ -38,6 +38,8 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
 })
 
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+const rowToast = vi.hoisted(() => vi.fn())
+vi.mock('./toast', async (original) => ({ ...await original<typeof import('./toast')>(), notifyToast: rowToast }))
 
 import FolderPanel from './folder-panel'
 import { useFolderRowActions } from './folder-row-actions'
@@ -317,4 +319,17 @@ it('色の変更に失敗しても窓と入力を残し、再試行で名前・�
   await click(dialog.getByRole('button', { name: '保存する' }))
   expect(onChanged).toHaveBeenCalledOnce()
   expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+it('並べ替えが保存できなければ黙らず、理由に合った案内を出して今の並びを読み直す', async () => {
+  const { ApiError } = await import('@/lib/api')
+  swap.mockRejectedValueOnce(new ApiError(409, 'フォルダが更新されました', 'VERSION_CONFLICT'))
+  rowToast.mockClear()
+  const onChanged = vi.fn()
+  await act(async () => { root.render(<Screen enabled onChanged={onChanged} onDeleted={() => {}} />) })
+  await click(menuButton('キャンペーン'))
+  await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === '並べ替える（下へ）'))
+  expect(swap).toHaveBeenCalledTimes(1)
+  expect(onChanged).toHaveBeenCalled()
+  expect(rowToast).toHaveBeenCalledWith('ほかの人が先にフォルダを変更しました。読み直してから並べ替えてください。', expect.objectContaining({ tone: 'error' }))
 })

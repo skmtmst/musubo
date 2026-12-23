@@ -9,7 +9,7 @@ import { formatNumber } from '@/lib/format'
 import type { SeatWaitlistEntry } from '@/lib/restaurant-test-api'
 import { useSeatWaitlistCancel } from './cancel-dialog'
 import { seatWaitlistMenuItems } from './entry-menu'
-import { ACTIVE_STATUSES, desiredTimeText, isActiveEntry, describeSeatWaitlistStatus, seatWaitlistHref, sortSeatWaitlist } from './model'
+import { ACTIVE_STATUSES, desiredTimeText, isActiveEntry, describeSeatWaitlistStatus, seatWaitlistHref, sortSeatWaitlist, SEAT_WAITLIST_NOTIFY_UNAVAILABLE } from './model'
 import { useSeatWaitlist } from './use-seat-waitlist'
 import styles from './seat-waitlist.module.css'
 
@@ -35,7 +35,8 @@ export type SeatWaitlistToday = {
  * ダッシュボードの右の列「今日の確認」の席のキャンセル待ち。
  * 待っている人（待っています・知らせた）を希望の早い順に3人まで、名前・人数・希望の時間・状態の札で並べる。
  * 待っています の行には［空きを知らせる］、どの行にも「…」（予約台帳でこの日を見る・予約にする・取り消す）。
- * 空きを知らせる・予約にするは送る口がまだ無いので、押すと共通の準備中の窓（onPreparing）を開く。
+ * 空きを知らせるは手で送る口がまだ無い（空きが出れば口が自動で案内する）ので、押せない形で理由を出す。
+ * 予約にするは送る口がまだ無いので、押すと共通の準備中の窓（onPreparing）を開く。
  */
 export function useSeatWaitlistToday({ accountId, storeId, storeName, enabled, onPreparing }: {
   accountId: string
@@ -84,7 +85,7 @@ export function useSeatWaitlistToday({ accountId, storeId, storeName, enabled, o
                   </div>
                   <div className={styles.todayRowFoot}>
                     <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-                    {entry.status === 'waiting' ? <span className={styles.todayAction}><Button size="compact" onClick={() => onPreparing('空きを知らせる')}>空きを知らせる</Button></span> : null}
+                    {entry.status === 'waiting' ? <span className={styles.todayAction}><Button size="compact" lockedReason={SEAT_WAITLIST_NOTIFY_UNAVAILABLE}>空きを知らせる</Button></span> : null}
                   </div>
                 </li>
               )

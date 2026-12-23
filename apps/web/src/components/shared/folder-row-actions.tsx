@@ -98,9 +98,11 @@ export function useFolderRowActions({
     if (!target || !neighbor || latest.current.busy) return
     changeBusy(true)
     try {
-      await api.folders.swapOrder(target.id, neighbor.id, accountId ?? undefined)
-    } catch {
-      // 並びが変わらなかったときも、読み直した今の並びを見せる
+      const result = await api.folders.swapOrder(target.id, neighbor.id, accountId ?? undefined)
+      if (result && result.success === false) throw new Error(result.error)
+    } catch (failure) {
+      // 黙らずに理由を知らせ、並びが変わらなかったときも読み込んだ最新の並びを見せる
+      if (sameScope()) notifyToast(describeFolderFailure(failure, 'reorder').message, { tone: 'error' })
     } finally {
       if (sameScope()) {
         changeBusy(false)

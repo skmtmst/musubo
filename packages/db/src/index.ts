@@ -426,8 +426,9 @@ export type {
 export {
   createEntryRoute, deleteEntryRoute, getEntryRouteById, getEntryRouteByRefCode, getEntryRouteByRefCodeAny, getEntryRouteFunnel,
   getEntryRouteSources, getEntryRoutes, getRefTrackingByFriend, getRefTrackingStats, getRefTrackingWithClickIds, recordRefTracking,
-  selectAdClickForPlatform, updateEntryRoute,
+  selectAdClickForPlatform, updateEntryRoute, resolveEntryRouteRef,
 } from './entry-routes';
+export { EntryRouteSlugTaken, entryRouteSlugAvailability, isEntryRouteSlugFormat } from './entry-route-slugs';
 export type {
   AdClickIdType, AdClickSelection, CreateEntryRouteInput, DeleteEntryRouteResult, EntryRoute, EntryRouteFunnel,
   EntryRouteSource, RefTracking,
@@ -1218,7 +1219,7 @@ export type {
 export {
   FRIEND_TAG_SIDE_EFFECT_MAX_ATTEMPTS, FRIEND_TAG_SIDE_EFFECT_RETRYABLE_FROM, FRIEND_TAG_SIDE_EFFECT_STEPS, canAutoRetryFriendTagSideEffect, claimFriendTagSideEffectRun, countStuckFriendTagSideEffectRuns,
   friendTagSideEffectOpenStatements, getFriendTagSideEffectRun, isFriendTagSideEffectStuck, listPendingFriendTagSideEffectRuns, listStuckFriendTagSideEffectRuns, listUnfinishedFriendTagSideEffectRuns,
-  markFriendTagSideEffectCompleted, markFriendTagSideEffectFailed, openFriendTagSideEffectRuns, reopenFriendTagSideEffectRun,
+  markFriendTagSideEffectCompleted, markFriendTagSideEffectFailed, friendTagSideEffectFailureReason, openFriendTagSideEffectRuns, reopenFriendTagSideEffectRun,
 } from './friend-tag-side-effects';
 export type {
   FriendTagSideEffectClaim, FriendTagSideEffectRun, FriendTagSideEffectStatus, FriendTagSideEffectStep,
@@ -1272,7 +1273,7 @@ export type {
 
 export {
   attachLineAccountRegistrationTags, createLineAccountTag, deleteLineAccountTag, getLineAccountFoldersByAccountIds, getLineAccountTag, getLineAccountTagsByAccountIds,
-  listLineAccountFolders, listLineAccountTags, replaceLineAccountTags, serializeLineAccountTag, updateLineAccountTag,
+  listLineAccountFolders, listLineAccountTags, replaceLineAccountTags, serializeLineAccountTag, swapLineAccountTagOrder, updateLineAccountTag,
 } from './line-account-tags';
 export type {
   LineAccountTag,
@@ -1298,7 +1299,7 @@ export {
   getBookingSyncRules, listBookingSyncNotices, saveBookingSyncRules, validateBookingSyncRules,
 } from './booking/sync-rules.js';
 export {
-  getRestaurantInventoryRules, getRestaurantInventoryRuleState, listRestaurantCloseTasks, saveRestaurantInventoryRules, validateRestaurantInventoryRules,
+  hasRestaurantInventoryWindowTables, selectRestaurantInventoryWindowCompatible, getRestaurantInventoryRules, getRestaurantInventoryRuleState, listRestaurantCloseTasks, saveRestaurantInventoryRules, validateRestaurantInventoryRules,
 } from './restaurant-inventory-rules.js';
 export {
   getFriendSummary,

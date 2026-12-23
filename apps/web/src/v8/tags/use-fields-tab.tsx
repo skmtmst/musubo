@@ -2,6 +2,8 @@
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
+import { describeFolderFailure } from '@/components/shared/folder-failure'
+import { useFolderReorderGuard } from '@/components/shared/folder-reorder-guard'
 import { useStaffRole } from '@/lib/staff-role'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -56,6 +58,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
   const [folderDialog, setFolderDialog] = useState<'new' | Folder | null>(null)
   const [deletingFolder, setDeletingFolder] = useState<Folder | null>(null)
   const [folderBusy, setFolderBusy] = useState(false)
+  const runFolderReorder = useFolderReorderGuard(accountId)
   const [folderError, setFolderError] = useState('')
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   /* 行の詳細パネル。URL に ?field=<id> を残す。 */
@@ -241,22 +244,26 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     }
   }
 
-  const moveFolderOrder = async (index: number, direction: -1 | 1) => {
+  const moveFolderOrder = (index: number, direction: -1 | 1) => runFolderReorder(async (stillCurrent) => {
     const target = folders[index]
     const neighbor = folders[index + direction]
     if (!target || !neighbor || folderBusy) return
     setFolderBusy(true)
     setFolderError('')
     try {
-      const result = await api.folders.swapOrder(target.id, neighbor.id)
+      const result = await api.folders.swapOrder(target.id, neighbor.id, accountId ?? null)
       if (!result.success) throw new Error(result.error)
+      if (!stillCurrent()) return
       await loadFolders()
-    } catch {
-      setFolderError('並び順を変えられませんでした。')
+    } catch (reason) {
+      if (!stillCurrent()) return
+      const failure = describeFolderFailure(reason, 'reorder')
+      if (failure.kind === 'conflict' || failure.kind === 'missing') await loadFolders()
+      if (stillCurrent()) setFolderError(failure.message)
     } finally {
       setFolderBusy(false)
     }
-  }
+  })
 
   const removeFolder = async () => {
     if (!deletingFolder || folderBusy) return
@@ -264,15 +271,21 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     setFolderBusy(true)
     setFolderError('')
     try {
-      const res = await api.folders.delete(targetId)
+      const res = await api.folders.delete(targetId, accountId ?? undefined)
       if (!res.success) throw new Error(res.error)
       setDeletingFolder(null)
       if (folderFilter === targetId) setFolderFilter('')
       await loadFolders()
       /* フォルダを削除した項目は未分類に戻るため一覧も再読み込みする。 */
       await load()
-    } catch {
-      setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。')
+    } catch (reason) {
+      const failure = describeFolderFailure(reason, 'delete', { forbiddenMessage: describeApiFailureForRole(reason, '削除', staffRoleRef.current, host ? 'hq' : 'store') })
+      if (failure.kind === 'missing' || failure.kind === 'conflict') await loadFolders()
+      if (failure.kind === 'missing') {
+        setDeletingFolder(null)
+        if (folderFilter === targetId) setFolderFilter('')
+        notifyToast(failure.message, { tone: 'error' })
+      } else setFolderError(failure.message)
     } finally {
       setFolderBusy(false)
     }

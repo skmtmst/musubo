@@ -3,6 +3,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { EntryRoute } from '@line-crm/shared'
+import { ApiError } from '@/lib/api'
 import BulkRoutesDialog from './bulk-dialog'
 const calls = vi.hoisted(() => ({ update: vi.fn() }))
 vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, entryRoutes: { ...actual.api.entryRoutes, update: calls.update } } } })
@@ -41,4 +42,20 @@ it('アカウント切替後の古い一括確認は実行しない', () => {
   view.unmount()
   old()
   expect(calls.update).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['pause', true, { isActive: false }],
+  ['resume', false, { isActive: true }],
+  ['move', true, { genre: null }],
+] as const)('%s は選んだ時の版を添え、ほかの人が先に変えた経路だけを残す', async (action, isActive, change) => {
+  calls.update.mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new ApiError(409, 'conflict', 'VERSION_CONFLICT'))
+  const onApplied = vi.fn()
+  render(<BulkRoutesDialog targets={['r1', 'r2'].map(id => ({ id, name: id, genre: 'SNS', isActive, updatedAt: `${id}-version` } as EntryRoute))} genreOptions={['SNS']} initialAction={action} onApplied={onApplied} onClose={vi.fn()} />)
+  const button = screen.getByRole('button', { name: '2 件に実行する' })
+  await act(async () => { button.click(); button.click() })
+  expect(calls.update.mock.calls).toEqual([['r1', { ...change, expectedUpdatedAt: 'r1-version' }], ['r2', { ...change, expectedUpdatedAt: 'r2-version' }]])
+  expect(screen.getByRole('dialog').textContent).toContain('ほかの人が先に変えました')
+  expect(screen.getByRole('dialog').textContent).toContain('最新の内容を確かめてから')
+  expect(onApplied).toHaveBeenCalledExactlyOnceWith(['r2'])
 })

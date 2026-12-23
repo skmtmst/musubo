@@ -175,7 +175,7 @@ export async function insertFormSubmissionRecord(
         WHERE (SELECT COUNT(*) FROM form_submission_files f JOIN media_file_scans s ON s.id = f.scan_id
           WHERE f.id IN (${placeholders}) AND f.friend_id = ? AND f.form_id = ? AND f.submission_id IS NULL
             AND f.deleted_at IS NULL AND (f.expires_at IS NULL OR julianday(f.expires_at) > julianday(?)) AND s.status = 'clean') = ?
-          AND ${validRestaurantCoursesSql}`)
+          AND ${validRestaurantCoursesSql} RETURNING id`)
         .bind(id, input.formId, input.friendId ?? null, input.formVersionId ?? null, input.isTest ? 1 : 0, input.data, now,
           ...sqlIdSet(fileIds).binds, input.friendId ?? null, input.formId, now, fileIds.length, input.data, null),
       db.prepare(`UPDATE form_submission_files SET submission_id = ? WHERE id IN (${placeholders}) AND submission_id IS NULL
@@ -187,7 +187,7 @@ export async function insertFormSubmissionRecord(
         AND NOT EXISTS (SELECT 1 FROM form_submissions WHERE id = ?)`)
         .bind(input.formId, id, id),
     ]);
-    if (results[0].meta.changes !== 1) {
+    if (results[0].results.length !== 1) {
       const valid = await db.prepare(`SELECT ${validRestaurantCoursesSql} AS valid`).bind(input.data,null).first<{valid:number}>();
       if (!valid?.valid) throw new Error('restaurant_course_unavailable');
       throw new Error('document_attachment_conflict');

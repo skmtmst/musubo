@@ -5,7 +5,7 @@ import { storedRedirectTarget } from '../lib/safe-redirect.js';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
-import { getFriendByLineUserIdForAccount, getLineAccountById, getLineAccounts, getTrackedLinkById, getMessageTemplateById } from '@line-crm/db';
+import { resolveEntryRouteRef, getFriendByLineUserIdForAccount, getLineAccountById, getLineAccounts, getTrackedLinkById, getMessageTemplateById } from '@line-crm/db';
 import { isStoppedEntryRouteRef } from '../services/entry-route-stop.js';
 import { buildIntroMessage } from '../services/intro-message.js';
 import { introMessagePayload } from '../lib/intro-message-payload.js';
@@ -132,7 +132,7 @@ export const post__api_links_wrap_2 = async (c: Context<Env, "/api/links/wrap">)
     const proof = await navigationProof(c.env.LINE_CHANNEL_SECRET, `redirect:${liffId}`, destination);
     const params = new URLSearchParams({ redirect: destination, redirectProof: proof });
     if (body.ref) {
-      params.set('ref', body.ref);
+      params.set('ref', await resolveEntryRouteRef(c.env.DB, body.ref));
     }
 
     const wrappedUrl = `${liffUrl}?${params.toString()}`;
@@ -144,7 +144,7 @@ export const post__api_links_wrap_2 = async (c: Context<Env, "/api/links/wrap">)
 
 export const post__api_liff_send_form_link_3 = async (c: Context<Env, "/api/liff/send-form-link">) => {
   try {
-    const { lineUserId, formId, idToken, ref, gate, xh, ig, iga, igan } = await c.req.json<{
+    const { lineUserId, formId, idToken, ref: inputRef, gate, xh, ig, iga, igan } = await c.req.json<{
       lineUserId: string;
       formId: string;
       idToken?: string;
@@ -215,6 +215,7 @@ export const post__api_liff_send_form_link_3 = async (c: Context<Env, "/api/liff
     if (igLinkOk) await saveIgAccountMeta(db, friend.id, iga || '', igan || '');
 
     // 友だちの所属 LIFF を使い、再利用されるフォーム自身の URL でなく gate/xh の条件を引き継ぐ。秘密の xh: トークンと停止 ref は第三者の LIFF URL に載せず、下流で停止した帰属が復活しないようにする。
+    const ref = inputRef ? await resolveEntryRouteRef(db, inputRef) : inputRef;
     const stoppedFormRef = await isStoppedEntryRouteRef(db, ref);
     const refLink = ref && !stoppedFormRef ? await getTrackedLinkById(db, ref) : null;
     const trackedLink = refLink && await trackedLinkReferralMatchesAccount(db, refLink, friendAccountId)

@@ -366,10 +366,11 @@ export async function updateFriendFollowStatus(
     const storageUserId = identity.column === 'line_platform_user_id'
       ? encodeScopedFriendLineUserId(id, lineUserId, lineAccountId)
       : lineUserId;
-    const inserted = await db.prepare(`INSERT OR IGNORE INTO friends
+    await db.prepare(`INSERT OR IGNORE INTO friends
       (id,line_user_id,line_account_id,is_following,last_unfollowed_at,created_at,updated_at)
       VALUES (?,?,?,0,?,?,?)`).bind(id,storageUserId,lineAccountId,now,jstNow(),jstNow()).run();
-    if (Number(inserted.meta?.changes ?? 0) === 1) return true;
+    // 工程を守る DB は書き込みの RETURNING を受けず、変更行数にはトリガーの分も混ざる。自分の行が入ったかは読み直して判断する。
+    if (await db.prepare('SELECT id FROM friends WHERE id = ?').bind(id).first<{ id: string }>()) return true;
     existing = await getFriendByLineUserIdForAccount(db, lineUserId, lineAccountId);
   }
   if (!existing) return false;

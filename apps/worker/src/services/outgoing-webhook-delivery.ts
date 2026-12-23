@@ -823,17 +823,17 @@ export async function recordDeliveryOutcome(
     )
     .bind(webhookId)
     .run();
-  const stopped = await db
+  // 受信の実行権を守る DB は単独の RETURNING を受けないため、一括の口で書いて入った行を読む。
+  const [stopped] = await db.batch<{ id: string }>([db
     .prepare(
       `UPDATE outgoing_webhooks
           SET is_active = 0, confirmation_revision = confirmation_revision + 1,
               auto_stopped_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
         WHERE id = ? AND is_active = 1
-          AND consecutive_failures >= ?`,
+          AND consecutive_failures >= ? RETURNING id`,
     )
-    .bind(webhookId, OUTGOING_WEBHOOK_AUTO_STOP_FAILURES)
-    .run();
-  if (Number(stopped.meta?.changes ?? 0) !== 1) return;
+    .bind(webhookId, OUTGOING_WEBHOOK_AUTO_STOP_FAILURES)]);
+  if (stopped?.results.length !== 1) return;
   const webhook = await db
     .prepare(`SELECT name, line_account_id FROM outgoing_webhooks WHERE id = ?`)
     .bind(webhookId)

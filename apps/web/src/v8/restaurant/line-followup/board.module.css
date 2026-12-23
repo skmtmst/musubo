@@ -14,3 +14,5 @@
 .list { display: flex; flex-direction: column; gap: var(--polish-space-field); margin: 0; padding: 0; list-style: none; }
 .preview { display: flex; justify-content: center; min-width: 0; }
 .support { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: var(--polish-weight-body); }
+/* そろえる行のうち、そのカードに無い行の空の枠。 */
+.slot { display: block; min-height: 0; }

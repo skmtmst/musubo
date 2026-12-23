@@ -327,6 +327,7 @@ export function createRichMenuHqTemplateAdapter(options: RichMenuAdapterOptions)
           let trackedId: string | null = null;
           if (a.useTrackedLink) {
             trackedId = ownerToken.slice(0,16)+resolve(a.id).slice(0,16);
+            add("SELECT json(CASE WHEN NOT EXISTS (SELECT 1 FROM entry_route_slugs WHERE slug=?) THEN '{}' ELSE 'ENTRY_ROUTE_SLUG_TAKEN' END)", trackedId);
             add('INSERT INTO tracked_links(id,name,original_url,tag_id,line_account_id,short_code) VALUES (?,?,?,?,?,?)',trackedId,a.label ?? g.name,String(data.uri),(a.tagIds?.[0] ? ref('tag',a.tagIds[0]) : null),c.targetAccountId,trackedId);
           }
           add('INSERT INTO rich_menu_areas (id,page_id,bounds_x,bounds_y,bounds_width,bounds_height,action_type,action_data,intent,label,tag_ids,form_id,template_id,tracked_link_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', resolve(a.id), resolve(p.id), a.bounds.x, a.bounds.y, a.bounds.width, a.bounds.height, a.actionType, JSON.stringify(data), a.intent ?? null, a.label ?? null, JSON.stringify((a.tagIds ?? []).map(id => ref('tag', id))), ref('form', a.formId), ref('template', a.templateId),trackedId);

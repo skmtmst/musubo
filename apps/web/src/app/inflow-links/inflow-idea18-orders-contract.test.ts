@@ -94,13 +94,14 @@ afterEach(() => {
 })
 
 describe('経路別の購入・返金集計と未取得表示', () => {
-  it('詳細の注文明細を開くと取得した購入・返金件数が明細見出しとカードにも反映される', async () => {
+  it('帯の購入・返金とタブの件数、明細の件数が同じ集計から出る', async () => {
     render(React.createElement(InflowLinkDetailPage))
-    expect(await screen.findByText('夏のInstagram投稿')).toBeTruthy()
-    expect(document.body.textContent).toContain('注文の明細 —件')
-    fireEvent.click(screen.getByRole('button', { name: '注文を見る' }))
+    const tab = await screen.findByRole('tab', { name: /注文\s*7/ })
+    const band = document.querySelector('[data-kpi-strip]')!
+    expect(band.textContent).toMatch(/購入\s*7\s*件/)
+    expect(band.textContent).toContain('¥32,000・返金 2件')
+    fireEvent.click(tab)
     await waitFor(() => expect(document.body.textContent).toContain('ORD-777'))
-    expect(document.body.textContent).toContain('注文の明細 7件')
     expect(document.body.textContent).toContain('全7 件')
     expect(document.body.textContent).toContain('返金済み')
   })
@@ -108,11 +109,12 @@ describe('経路別の購入・返金集計と未取得表示', () => {
   it('注文集計を取得できないときは0件と見せず取得不能を示す', async () => {
     ordersMode = 'fail'
     render(React.createElement(InflowLinkDetailPage))
-    expect(await screen.findByText('夏のInstagram投稿')).toBeTruthy()
-    expect(document.body.textContent).toContain('注文の明細 —件')
-    fireEvent.click(screen.getByRole('button', { name: '注文を見る' }))
+    await screen.findByRole('heading', { level: 1, name: '夏のInstagram投稿' })
+    const band = document.querySelector('[data-kpi-strip]')!
+    await waitFor(() => expect(band.textContent).toMatch(/購入\s*—.*読み込めませんでした/))
+    const tab = screen.getByRole('tab', { name: '注文' })
+    fireEvent.click(tab)
     await waitFor(() => expect(document.body.textContent).toContain('注文を読み込めませんでした'))
-    expect(document.body.textContent).toContain('注文の明細 —件')
-    expect(document.body.textContent).toContain('集計を取得できていません')
+    expect(document.body.textContent).not.toContain('全0 件')
   })
 })

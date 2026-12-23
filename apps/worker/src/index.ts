@@ -65,7 +65,7 @@ import { Hono, type Context } from 'hono';
 import { noindexHeaderMiddleware, robotsTxtHandler } from './lib/robots.js';
 import { cors } from 'hono/cors';
 
-import { getTrafficPoolBySlug, getTrafficPoolById, getRandomPoolAccount, getPoolAccounts, getEntryRouteByRefCode, getEntryRouteByRefCodeAny, getLineAccountById, getAffiliateLinkByRefCode, incrementAffiliateLinkClick, getStaffById } from '@line-crm/db';
+import { getTrafficPoolBySlug, getTrafficPoolById, getRandomPoolAccount, getPoolAccounts, resolveEntryRouteRef, getEntryRouteByRefCode, getEntryRouteByRefCodeAny, getLineAccountById, getAffiliateLinkByRefCode, incrementAffiliateLinkClick, getStaffById } from '@line-crm/db';
 
 import { authMiddleware } from './middleware/auth.js';
 import { tenantScopeMiddleware } from './middleware/tenant-scope.js';
@@ -609,7 +609,7 @@ const ENTRY_ROUTE_STOPPED_HTML =
 
 // 短縮 URL は端末共通の LIFF リンクへ案内する。PC では QR を出し、起動できない場合だけ /help で外部ブラウザへの手順を案内する。form は友だち追加後の案内へ引き継ぐ。
 app.get('/r/:ref', async (c) => {
-  const ref = c.req.param('ref');
+  const ref = await resolveEntryRouteRef(c.env.DB, c.req.param('ref'));
   const formId = c.req.query('form') || '';
 
   // 送信先は経路の pool_id、クエリの pool、main の順で選ぶ。
@@ -828,7 +828,7 @@ body{font-family:'Hiragino Sans','Helvetica Neue',system-ui,sans-serif;backgroun
 
 // LINE が開かないときだけ、iOS の長押しまたは URL コピーと外部ブラウザを案内する。システムのメニューはアプリ内ブラウザのリンク制限を受けにくい。
 app.get('/r/:ref/help', async (c) => {
-  const ref = c.req.param('ref');
+  const ref = await resolveEntryRouteRef(c.env.DB, c.req.param('ref'));
   // 停止した経路の回復ページも同じ終了応答で止める。直接開かれても
   // 受付へ戻さない。属さない ref は従来どおり回復ページを出す。
   const helpRoute = await getEntryRouteByRefCode(c.env.DB, ref);

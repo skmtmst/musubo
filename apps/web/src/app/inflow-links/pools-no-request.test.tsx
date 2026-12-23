@@ -41,6 +41,9 @@ function stubFetch() {
     if (href.includes('/api/settings/features/visibility')) {
       return { ok: true, status: 200, json: async () => ({ success: true, data: { features } }) }
     }
+    if (href.includes('/api/entry-routes/er-1')) {
+      return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 'er-1', refCode: 'shop', name: '店頭', isActive: true, lineAccountId: 'acc-1', runAccountFriendAddScenarios: true, createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z' } }) }
+    }
     if (href.includes('/api/line-accounts')) {
       return { ok: true, status: 200, json: async () => ({ success: true, data: [{ id: 'acc-1', name: '本店' }] }) }
     }
@@ -125,19 +128,23 @@ describe('友だち追加URLのプール取得ゲート（#703）', () => {
 
   it('詳細：off ならプール口を呼ばない', async () => {
     features = { multi_store_hierarchy: false }
+    currentParams = 'id=er-1'
     stubFetch()
     await mount(<InflowLinkDetailPage />)
     await settle(300)
 
+    expect(host.textContent).toContain('友だちになったら')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(false)
   })
 
   it('詳細：on ならプール口を呼ぶ', async () => {
     features = { multi_store_hierarchy: true }
+    currentParams = 'id=er-1'
     stubFetch()
     await mount(<InflowLinkDetailPage />)
     await settle(300)
 
+    expect(host.textContent).toContain('友だちになったら')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(true)
   })
 })

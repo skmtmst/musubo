@@ -161,7 +161,7 @@ trafficPools.post('/api/traffic-pools', requireRole('owner'), inputJsonBoundary(
     });
     return c.json({ success: true, data: serialize(pool) }, 201);
   } catch (err) {
-    if (String(err).includes('UNIQUE constraint failed: traffic_pools.slug')) {
+    if (/(?:UNIQUE|NOT NULL) constraint failed: traffic_pools\.slug/.test(String(err))) {
       return c.json({ success: false, error: 'このURL名はすでに使われています' }, 409);
     }
     throw err;

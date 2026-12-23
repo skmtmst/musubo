@@ -12,7 +12,7 @@ export async function reorderBookingMenus(db: D1Database, accountId: string, cha
       WHERE m.line_account_id = ?2 AND m.deleted_at IS NULL AND m.version = r.revision
     ) UPDATE menus SET sort_order = (SELECT position FROM requested WHERE id = menus.id),
       version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
-      WHERE id IN (SELECT id FROM valid) AND (SELECT COUNT(*) FROM valid) = json_array_length(?1)`)
+      WHERE id IN (SELECT id FROM valid) AND (SELECT COUNT(*) FROM valid) = json_array_length(?1) RETURNING id`)
       .bind(payload, accountId),
     db.prepare(`INSERT INTO menu_versions
       (id, menu_id, version_number, name, category_label, description, duration_minutes,
@@ -26,5 +26,5 @@ export async function reorderBookingMenus(db: D1Database, accountId: string, cha
       WHERE m.line_account_id = ?2 AND changes() = json_array_length(?1)`)
       .bind(payload, accountId, staffId),
   ]);
-  return Number(result[0].meta.changes) === changes.length;
+  return result[0].results.length === changes.length;
 }

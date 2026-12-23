@@ -101,6 +101,8 @@ export async function saveVersionedAccountSetting<T>(
     key: string;
     expectedVersion: number;
     data: T;
+    /** 同じbatchで続けるSQL。先行保存のchanges()で成功を照合すること。 */
+    afterSave?: D1PreparedStatement[];
   },
 ): Promise<SaveVersionedAccountSettingResult<T>> {
   const current = await getVersionedAccountSetting<T>(db, input.accountId, input.key);
@@ -118,14 +120,15 @@ export async function saveVersionedAccountSetting<T>(
     .replace('Z', '+09:00');
 
   if (current) {
-    const updated = await db.prepare(
+    const update = db.prepare(
       `UPDATE account_settings
           SET value = ?, updated_at = ?,
               confirmation_revision = confirmation_revision + CASE WHEN key = 'test_recipients' THEN 1 ELSE 0 END
         WHERE line_account_id = ? AND key = ?
           AND json_valid(value)
           AND CAST(json_extract(value, '$.version') AS INTEGER) = ?`,
-    ).bind(value, now, input.accountId, input.key, input.expectedVersion).run();
+    ).bind(value, now, input.accountId, input.key, input.expectedVersion);
+    const updated=input.afterSave?.length?(await db.batch([update,...input.afterSave]))[0]:await update.run();
     if ((updated.meta?.changes ?? 0) !== 1) {
       return {
         status: 'conflict',
@@ -133,11 +136,12 @@ export async function saveVersionedAccountSetting<T>(
       };
     }
   } else {
-    const inserted = await db.prepare(
+    const insert = db.prepare(
       `INSERT OR IGNORE INTO account_settings
         (id, line_account_id, key, value, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).bind(crypto.randomUUID(), input.accountId, input.key, value, now, now).run();
+    ).bind(crypto.randomUUID(), input.accountId, input.key, value, now, now);
+    const inserted=input.afterSave?.length?(await db.batch([insert,...input.afterSave]))[0]:await insert.run();
     if ((inserted.meta?.changes ?? 0) !== 1) {
       return {
         status: 'conflict',

@@ -31,11 +31,11 @@ export async function swapHqFolderOrder(db: D1Database, table: OrderedTable, ten
     ...rows.map((f,i)=>db.prepare(`UPDATE ${table} SET display_order=?,revision=revision+1,updated_at=? WHERE id=? AND ${condition}`).bind(i,now,f.id,...bindings))]);
   return {swapped:[id,input.withId] as [string,string]};
 }
-interface BannerFolderRow { id:string; kind:HqBannerFolderKind; name:string; color:string|null; display_order:number; revision:number; item_count:number; created_at:string; updated_at:string }
+interface BannerFolderRow { id:string; kind:HqBannerFolderKind; name:string; folder_color:string|null; display_order:number; revision:number; item_count:number; created_at:string; updated_at:string }
 export async function listHqBannerFolders(db:D1Database,tenantId:string,kind:HqBannerFolderKind):Promise<HqBannerFolder[]> {
   const table=kind==='project'?'banner_projects':'banner_images',live=kind==='project'?'archived_at':'deleted_at';
   const rows=(await db.prepare(`SELECT f.*, (SELECT COUNT(*) FROM ${table} b WHERE b.folder_id=f.id AND b.tenant_id=f.tenant_id AND b.${live} IS NULL) AS item_count FROM hq_banner_folders f WHERE tenant_id=? AND kind=? AND archived_at IS NULL ORDER BY display_order,name,id`).bind(tenantId,kind).all<BannerFolderRow>()).results;
-  return rows.map(f=>({id:f.id,kind:f.kind,name:f.name,color:f.color,displayOrder:f.display_order,revision:f.revision,itemCount:f.item_count,createdAt:f.created_at,updatedAt:f.updated_at}));
+  return rows.map(f=>({id:f.id,kind:f.kind,name:f.name,color:f.folder_color,displayOrder:f.display_order,revision:f.revision,itemCount:f.item_count,createdAt:f.created_at,updatedAt:f.updated_at}));
 }
 export async function saveHqBannerFolder(db:D1Database,tenantId:string,kind:HqBannerFolderKind,input:{name?:string;color?:string|null;expectedRevision?:number},id?:string) {
   const current=id?(await listHqBannerFolders(db,tenantId,kind)).find(f=>f.id===id):undefined;
@@ -45,9 +45,9 @@ export async function saveHqBannerFolder(db:D1Database,tenantId:string,kind:HqBa
   const now=jstNow(),folderId=id??crypto.randomUUID();
   if (id) {
     if (input.expectedRevision!==current!.revision) throw new HqFolderError('VERSION_CONFLICT',409);
-    await atomic(db,[db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM hq_banner_folders WHERE id=? AND tenant_id=? AND kind=? AND archived_at IS NULL AND revision=?) THEN '{}' ELSE 'FOLDER_CONFLICT' END)").bind(id,tenantId,kind,input.expectedRevision),db.prepare('UPDATE hq_banner_folders SET name=?,color=?,revision=revision+1,updated_at=? WHERE id=? AND tenant_id=? AND kind=?').bind(name,input.color===undefined?current!.color:input.color,now,id,tenantId,kind)]);
+    await atomic(db,[db.prepare("SELECT json(CASE WHEN EXISTS(SELECT 1 FROM hq_banner_folders WHERE id=? AND tenant_id=? AND kind=? AND archived_at IS NULL AND revision=?) THEN '{}' ELSE 'FOLDER_CONFLICT' END)").bind(id,tenantId,kind,input.expectedRevision),db.prepare('UPDATE hq_banner_folders SET name=?,folder_color=?,revision=revision+1,updated_at=? WHERE id=? AND tenant_id=? AND kind=?').bind(name,input.color===undefined?current!.color:input.color,now,id,tenantId,kind)]);
   } else {
-    await atomic(db,[db.prepare('INSERT INTO hq_banner_folders(id,tenant_id,kind,name,color,display_order,created_at,updated_at) SELECT ?,?,?,?,?,COALESCE(MAX(display_order),-1)+1,?,? FROM hq_banner_folders WHERE tenant_id=? AND kind=? AND archived_at IS NULL').bind(folderId,tenantId,kind,name,input.color??null,now,now,tenantId,kind)]);
+    await atomic(db,[db.prepare('INSERT INTO hq_banner_folders(id,tenant_id,kind,name,folder_color,display_order,created_at,updated_at) SELECT ?,?,?,?,?,COALESCE(MAX(display_order),-1)+1,?,? FROM hq_banner_folders WHERE tenant_id=? AND kind=? AND archived_at IS NULL').bind(folderId,tenantId,kind,name,input.color??null,now,now,tenantId,kind)]);
   }
   return (await listHqBannerFolders(db,tenantId,kind)).find(f=>f.id===folderId)!;
 }

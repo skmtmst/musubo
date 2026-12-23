@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyScoring, publishScenarioVersion } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { incomingWebhookFencedDb } from './incoming-webhook-fenced-db.js';
+import { OUTGOING_WEBHOOK_AUTO_STOP_FAILURES, recordDeliveryOutcome } from './outgoing-webhook-delivery.js';
 import { createAutomationActionExecutors } from '../features/automations/automation-action-executors.js';
 import type { ActionDefinition, AutomationActionContext } from '../features/automations/automation-engine.js';
 
@@ -48,6 +49,14 @@ describe('受信所有権と副作用を同じSQL transactionで検査する', (
     ])).rejects.toThrow();
     expect(testDb.raw.prepare('SELECT score FROM friends').get()).toEqual({ score: 0 });
     expect(testDb.raw.prepare('SELECT * FROM friend_tags').all()).toEqual([]);
+  });
+
+  it('受信の処理の中でも、続けて失敗した送信Webhookを自動で止める', async () => {
+    testDb.raw.prepare(`INSERT INTO outgoing_webhooks (id,name,url,event_types,line_account_id,is_active,consecutive_failures)
+      VALUES ('out','out','https://example.com/hook','[]','a',1,?)`).run(OUTGOING_WEBHOOK_AUTO_STOP_FAILURES - 1);
+    await recordDeliveryOutcome(db, 'out', false);
+    expect(testDb.raw.prepare("SELECT is_active FROM outgoing_webhooks WHERE id='out'").get()).toEqual({ is_active: 0 });
+    expect(testDb.raw.prepare("SELECT count(*) n FROM notifications WHERE event_type='outgoing_webhook_auto_stopped'").get()).toEqual({ n: 1 });
   });
 
   it('副作用側のSQL失敗も同一batchの先行更新ごとrollbackする', async () => {

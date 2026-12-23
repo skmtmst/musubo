@@ -553,13 +553,16 @@ it('統括の画像ファイルも再読込後に残す', async () => {
   const input = host.querySelector('input[type="file"]') as HTMLInputElement
   await act(async () => { fireEvent.change(input, { target:{ files:[file] } }) })
   await settle()
-  // 入れた後は使う範囲を選ぶ形になり、［次へ］は範囲が決まるまで押せない。
+  // 入れた画像は真ん中の範囲で自動で決まり、範囲を選ぶ形は開かない。範囲を変えたい人だけ［範囲を調整する］から開く。
+  expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name:'範囲を調整する' })[0]!) })
+  await settle()
   expect(screen.getByTestId('rich-menu-image-crop')).toBeTruthy()
   expect(screen.getByText(/3000×2400 → 2500×1686/)).toBeTruthy()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name:'この範囲で使う' })) })
   await settle()
   expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
-  expect(screen.getByRole('button', { name:'範囲を直す' })).toBeTruthy()
+  expect(screen.getAllByRole('button', { name:'範囲を調整する' }).length).toBeGreaterThan(0)
   const saved = hqDraftMemory.get('test-hq-image') as {pendingImages:Array<{file:File}>}
   expect(saved.pendingImages[0]?.file.name).toBe('架空.png')
   await act(async () => { root.unmount(); root = createRoot(host) })

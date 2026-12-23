@@ -1,6 +1,6 @@
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 
-import { safeCleanupDiagnostic, safeWorkerIncidentId, normalizedHarnessErrorPath, harnessErrorCode, harnessErrorIncidentKey, type HarnessErrorReport } from './slack-error-summary.js';
+import { safeFolderWriteDiagnostic, safeCleanupDiagnostic, safeWorkerIncidentId, normalizedHarnessErrorPath, harnessErrorCode, harnessErrorIncidentKey, type HarnessErrorReport } from './slack-error-summary.js';
 export type CodexSlackCategory = 'error' | 'idea' | 'fix' | 'decision';
 export type SlackTaskStatus = 'working' | 'review' | 'done';
 
@@ -1216,6 +1216,7 @@ export async function reportHarnessErrorToSlack(
     `エラーID：ERR-${fingerprint}`,
     safeWorkerIncidentId(report) ? `追跡番号：${safeWorkerIncidentId(report)}` : '',
     safeCleanupDiagnostic(report),
+    safeFolderWriteDiagnostic(report),
     `TASK-ID：${taskId}`,
   ].filter(Boolean).join('\n');
   await relayCodexSlackEvent(config, {

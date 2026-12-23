@@ -373,6 +373,50 @@ it('友だち追加時のフォルダ名を編集中は移動前に確認する'
 })
 
 
+it('フォルダを足すのが読めない理由で失敗したら、追跡番号と次にすることを出し、入力は残す', async () => {
+  const base = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => (init?.method ?? 'GET') !== 'GET' && new URL(String(input)).pathname.includes('folders')
+    ? new Response(JSON.stringify({ success: false, error: 'Internal Server Error', incidentId: 'inc-95' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+    : base(input, init))
+  await render()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' })) })
+  const dialog = screen.getByRole('dialog')
+  const input = within(dialog).getByLabelText('フォルダ名') as HTMLInputElement
+  await act(async () => { fireEvent.change(input, { target: { value: '駅前' } }) })
+  await act(async () => { fireEvent.click(within(dialog).getAllByRole('button').find((button) => button.textContent?.trim() === 'フォルダを追加')!) })
+  await waitFor(() => expect(dialog.textContent).toContain('フォルダを保存できませんでした（状態 500）。時間をおいて、もう一度保存してください。入力した内容はそのまま残っています。続くときは、追跡番号 inc-95 を管理者に伝えてください。'))
+  expect(input.value).toBe('駅前')
+})
+
+async function addFolderAnswering(body: unknown, status: number) {
+  const base = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => (init?.method ?? 'GET') !== 'GET' && new URL(String(input)).pathname.includes('folders')
+    ? new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+    : base(input, init))
+  await render()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' })) })
+  const dialog = screen.getByRole('dialog')
+  const input = within(dialog).getByLabelText('フォルダ名') as HTMLInputElement
+  await act(async () => { fireEvent.change(input, { target: { value: '駅前' } }) })
+  await act(async () => { fireEvent.click(within(dialog).getAllByRole('button').find((button) => button.textContent?.trim() === 'フォルダを追加')!) })
+  return { dialog, input }
+}
+
+it('同じ名前のフォルダ（Worker の符号 DUPLICATE_FOLDER_NAME）は名前の欄に出し、内部の符号を見せない', async () => {
+  const { dialog, input } = await addFolderAnswering({ success: false, code: 'DUPLICATE_FOLDER_NAME', error: '同じ名前のフォルダがあります', fields: { name: '同じ名前のフォルダがあります' } }, 409)
+  await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'))
+  expect(dialog.textContent).toContain('同じ名前のフォルダがあります。別の名前にしてください。')
+  expect(dialog.textContent).not.toContain('DUPLICATE_FOLDER_NAME')
+  expect(input.value).toBe('駅前')
+})
+
+it('成功でない応答の生の文は出さず、理由と次にすることの文にする', async () => {
+  const { dialog, input } = await addFolderAnswering({ success: false, error: 'D1_ERROR: internal boom' }, 200)
+  await waitFor(() => expect(dialog.textContent).toContain('フォルダを保存できませんでした。時間をおいて、もう一度保存してください。入力した内容はそのまま残っています。'))
+  expect(dialog.textContent).not.toContain('internal boom')
+  expect(input.value).toBe('駅前')
+})
+
 it('狭い板でも検索対象の設定名と友だち追加URLを案内する', async () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1152 })
   await render()

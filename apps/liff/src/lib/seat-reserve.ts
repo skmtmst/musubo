@@ -355,8 +355,10 @@ export function newRequestId(): string {
 
 /** 失敗の中身から、お客さまに見せる1文を選ぶ。中身そのものは出さない。 */
 export function seatErrorMessage(e: unknown): string {
-  const err = e as { status?: number; body?: { error?: string } };
+  const err = e as { status?: number; body?: { error?: string; reason?: string } };
   const code = err?.body?.error;
+  // 満席と分からない変更（営業時間・受付期間など）で止まった時は、埋まったと断定しない。
+  if (code === 'slot_conflict' && err.body?.reason === 'conditions_changed') return 'お店の受付の内容が変わりました。もう一度お選びください。';
   if (code === 'slot_conflict') return 'この時刻はほかの方の予約で埋まりました。ほかの時刻を選んでください。';
   if (code === 'hold_expired') return 'お取りしていた時間が過ぎました。時刻を選び直してください。';
   if(code==='reservation_form_changed')return '予約フォームが更新されました。項目を確認して、もう一度予約してください';

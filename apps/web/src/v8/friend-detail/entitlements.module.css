@@ -166,9 +166,3 @@
 .footNote svg {
   flex: none;
 }
-
-.bookingsStack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-bm-16);
-}

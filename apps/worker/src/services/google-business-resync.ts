@@ -1,3 +1,4 @@
+import { googleHoursReviewStatement } from './restaurant-inventory-review-queue.js';
 import { jstDate as japanDate } from '@line-crm/shared';
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 
@@ -197,10 +198,10 @@ export async function processGoogleBusinessHourlyResync(
         try { extras = JSON.parse(previous?.profile_json ?? '{}').extras ?? extras; } catch { /* 本体を優先 */ }
         // 接続ごとに1行。移行で接続が付いていない行は店舗ごとに1行として残っているので、
         // 一意鍵は COALESCE(connection_id, 'store:' || store_id)（772の式一意索引）に合わせる。
-        await db.prepare(`INSERT INTO rt_google_profiles(store_id,connection_id,location_name,profile_json,fingerprint,fetched_at,updated_at)
+        await db.batch([googleHoursReviewStatement(db,connection.store_id,connection.id,connection.location_name!,JSON.stringify({profile})),db.prepare(`INSERT INTO rt_google_profiles(store_id,connection_id,location_name,profile_json,fingerprint,fetched_at,updated_at)
           VALUES(?,?,?,?,?,?,?) ON CONFLICT(COALESCE(connection_id, 'store:' || store_id)) DO UPDATE SET connection_id=excluded.connection_id,location_name=excluded.location_name,
           profile_json=excluded.profile_json,fingerprint=excluded.fingerprint,fetched_at=excluded.fetched_at,updated_at=excluded.updated_at`)
-          .bind(connection.store_id, connection.id, connection.location_name, JSON.stringify({ profile, extras }), profile.fingerprint, input.now, input.now).run();
+          .bind(connection.store_id, connection.id, connection.location_name, JSON.stringify({ profile, extras }), profile.fingerprint, input.now, input.now)]);
         // 今取り込んだ接続を渡す。予約の週設定は店舗に1行なので、主連携でない接続の
         // 営業時間で上書きしない（syncGoogleOpeningWeek 側で主連携と照合する）。
         await syncGoogleOpeningWeek(db, connection.store_id, connection.location_name!, profile, connection.id);
