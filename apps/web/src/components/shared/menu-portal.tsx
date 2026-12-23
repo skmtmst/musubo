@@ -3,7 +3,7 @@
 import { createPortal } from 'react-dom'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type HTMLAttributes } from 'react'
 import { isImeComposing } from './ime'
-import { OVERLAY_MODAL_OPEN_EVENT, OVERLAY_DEPTH_STEP, OVERLAY_MENU_BASE, OverlayDepthContext, useV8Leave } from './overlay-utils'
+import { OVERLAY_MODAL_OPEN_EVENT, type OverlayModalOpenDetail, OVERLAY_DEPTH_STEP, OVERLAY_MENU_BASE, OverlayDepthContext, useV8Leave } from './overlay-utils'
 import styles from './menu-portal.module.css'
 
 const openPanels: HTMLDivElement[] = []
@@ -19,6 +19,11 @@ function belongsToModal(anchor: HTMLElement | null, modal: Element): boolean {
     anchor = portal ? panelAnchors.get(portal) ?? null : null
   }
   return false
+}
+/** 開いた窓が、この面より上に重なっているか（面の押し元がその窓の中に無い）。 */
+function modalAbove(anchor: HTMLElement | null): boolean {
+  const modal = topModal()
+  return Boolean(modal && !belongsToModal(anchor, modal))
 }
 function topModal(): Element | undefined {
   const layer = (el: Element) => {
@@ -178,7 +183,14 @@ export default function MenuPortal({
     if (!open) return
     const modal = topModal()
     if (modal && !belongsToModal(anchorRef.current(), modal)) { closeRef.current(); return }
-    const closeForModal = () => { if (!keepOpenOnModal) closeRef.current() }
+    // 面の中（面から開いた別の器も含む）から開いた窓では閉じない。閉じると中の欄ごと窓が消える。
+    const closeForModal = (event: Event) => {
+      if (keepOpenOnModal) return
+      const opener = (event as CustomEvent<OverlayModalOpenDetail>).detail?.opener
+      const panel = panelRef.current
+      if (panel && opener instanceof HTMLElement && belongsToModal(opener, panel)) return
+      closeRef.current()
+    }
     document.addEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
     return () => document.removeEventListener(OVERLAY_MODAL_OPEN_EVENT, closeForModal)
   }, [open, keepOpenOnModal])
@@ -187,7 +199,7 @@ export default function MenuPortal({
 
   const dismissOnEscape = (event: globalThis.KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)
-      || openPanels.at(-1) !== panelRef.current) return
+      || openPanels.at(-1) !== panelRef.current || modalAbove(anchorRef.current())) return
     event.preventDefault()
     if (escapeRef.current) escapeRef.current()
     else {
@@ -373,6 +385,8 @@ export default function MenuPortal({
        */
       const element = target as Partial<HTMLElement>
       if (typeof element.closest === 'function' && element.closest('[data-menu-portal]')) return
+      // 面より上に窓が重なっている間の押下は、その窓のもの（面の外側を押したことにしない）。
+      if (modalAbove(anchorRef.current())) return
       closeRef.current()
     }
     const onKeyDown = dismissOnEscape
@@ -401,6 +415,8 @@ export default function MenuPortal({
       data-origin={geometry?.origin}
       onKeyDown={event => {
         if (event.key !== 'Escape') return
+        // 面の中から開いた窓（別の場所へ出した窓）の Escape は、その窓に任せる（止めると窓が閉じられない）。
+        if (!panelRef.current?.contains(event.target as Node) || modalAbove(anchorRef.current())) return
         // PortalのReactイベントは元の道具の段へも届く。外のdetails等を一緒に閉じない。
         event.stopPropagation()
         dismissOnEscape(event.nativeEvent)

@@ -13,6 +13,26 @@ export const OVERLAY_DEPTH_STEP = 32
 export const OVERLAY_MENU_BASE = 120
 /** A newly opened modal closes existing non-modal portal panels such as the notification popover. */
 export const OVERLAY_MODAL_OPEN_EVENT = 'overlay:modal-open'
+/** 窓を開いた合図に付ける、開くきっかけになった要素（押した・キーを打った所）。 */
+export type OverlayModalOpenDetail = { opener: Element | null }
+
+/*
+ * 窓を開くきっかけの要素を覚える。押す・キーを打つと覚え、その出来事の処理が終わったら忘れる
+ * （あとで非同期に開いた窓を、前に押した所から開いたことにしない）。
+ */
+let interactionTarget: Element | null = null
+if (typeof document !== 'undefined') {
+  const remember = (event: Event) => {
+    interactionTarget = event.target instanceof Element ? event.target : null
+    setTimeout(() => { if (interactionTarget === event.target) interactionTarget = null }, 0)
+  }
+  for (const type of ['pointerdown', 'keydown', 'click']) document.addEventListener(type, remember, true)
+}
+
+/** 窓・引き出しが開いたことを知らせる。開くきっかけの要素を添え、その要素を中に持つ面は閉じずに残せる。 */
+export function announceModalOpen() {
+  document.dispatchEvent(new CustomEvent<OverlayModalOpenDetail>(OVERLAY_MODAL_OPEN_EVENT, { detail: { opener: interactionTarget } }))
+}
 /**
  * 後から開いた窓・引き出しを前に出す。窓の上に引き出しを、引き出しの上に窓を開いても、
  * 新しい方が手前になる（画面ごとの z-index は書かない）。開いている間だけ番号を持つ。
