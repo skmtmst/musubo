@@ -5,7 +5,7 @@ import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileCode, History, Inbox, LayoutList, RefreshCw, RotateCw, TriangleAlert } from 'lucide-react'
-import type { WebhookInteraction, WebhookInteractionList } from '@line-crm/shared'
+import type { WebhookInteraction, WebhookInteractionList, WebhookRetryScope } from '@line-crm/shared'
 import { api, ApiError } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -209,8 +209,14 @@ export default function WebhooksInteractionsV8() {
   const [techOpen, setTechOpen] = useState(false)
   const [retrying, setRetrying] = useState<string | null>(null)
   const [bulkRetrying, setBulkRetrying] = useState(false)
-  /* まとめてやり直すの確認は、開いた時の店と世代に結び付ける。店が変われば閉じ、前の窓からは送らない。 */
-  const [bulkRetryConfirm, setBulkRetryConfirm] = useState<{ accountId: string; scope: object } | null>(null)
+  /*
+    まとめてやり直すの確認は、開いた時の店と世代に結び付ける。店が変われば閉じ、前の窓からは送らない。
+    窓を開くたびに、サーバーが出す範囲（この期間の送り直せる失敗）を読み直し、読めた範囲だけを添えて送る。
+  */
+  type BulkRetryTarget = { accountId: string; scope: object; periodDays: number; range: { state: 'loading' } | { state: 'error' } | { state: 'ready'; value: WebhookRetryScope }; changed: boolean }
+  const [bulkRetryConfirm, setBulkRetryConfirm] = useState<BulkRetryTarget | null>(null)
+  const bulkRetryRef = useRef<BulkRetryTarget | null>(null)
+  bulkRetryRef.current = bulkRetryConfirm
   const bulkRetryLock = useRef(false)
   const [notice, setNotice] = useState('')
   const [confirmingRetry, setConfirmingRetry] = useState<{ item: WebhookInteraction; accountId: string; scope: object } | null>(null)
@@ -297,17 +303,49 @@ export default function WebhooksInteractionsV8() {
     }
   }
 
-  const retryFailed = async (target: { accountId: string; scope: object }) => {
+  /* 窓の範囲を読む。読み終わった時に同じ窓のままなら入れる（店や世代が変わった窓には入れない）。 */
+  const readBulkRetryRange = async (target: BulkRetryTarget, changed: boolean) => {
+    const same = (current: BulkRetryTarget | null) => current !== null && current.accountId === target.accountId && current.scope === target.scope && current.periodDays === target.periodDays
+    setBulkRetryConfirm(current => same(current) ? { ...current!, range: { state: 'loading' }, changed } : current)
+    try {
+      const response = await api.webhooks.interactions.list(target.accountId, { periodDays: target.periodDays, page: 1, limit: 1 })
+      if (!response.success || !response.data.retryScope) throw new Error('range unavailable')
+      const value = response.data.retryScope
+      setBulkRetryConfirm(current => same(current) ? { ...current!, range: { state: 'ready', value } } : current)
+    } catch {
+      setBulkRetryConfirm(current => same(current) ? { ...current!, range: { state: 'error' } } : current)
+    }
+  }
+  const openBulkRetry = () => {
+    if (!selectedAccountId || loadedAccountId !== selectedAccountId) return
+    const target: BulkRetryTarget = { accountId: selectedAccountId, scope: accountScopeRef.current, periodDays, range: { state: 'loading' }, changed: false }
+    bulkRetryRef.current = target
+    setBulkRetryConfirm(target)
+    void readBulkRetryRange(target, false)
+  }
+
+  const retryFailed = async (target: BulkRetryTarget) => {
     const accountId = target.accountId
-    if (bulkRetryLock.current || accountRef.current !== accountId || accountScopeRef.current !== target.scope || loadedAccountId !== accountId) return
+    if (bulkRetryLock.current || target.range.state !== 'ready' || accountRef.current !== accountId || accountScopeRef.current !== target.scope || loadedAccountId !== accountId) return
+    const range = target.range.value
     bulkRetryLock.current = true
-    setBulkRetryConfirm(null)
     setBulkRetrying(true)
     setNotice('')
     try {
-      const response = await api.webhooks.interactions.retryFailed(accountId)
+      let response: Awaited<ReturnType<typeof api.webhooks.interactions.retryFailed>>
+      try {
+        response = await api.webhooks.interactions.retryFailed(accountId, range)
+      } catch (err) {
+        /* 押した時に数が変わっていた：送らずに新しい数を見せ、確かめてからもう一度押してもらう（自動で押し直さない）。 */
+        if (err instanceof ApiError && (err.code === 'BULK_SCOPE_CHANGED' || err.code === 'INVALID_BULK_SCOPE')) {
+          if (accountRef.current === accountId && accountScopeRef.current === target.scope) void readBulkRetryRange(target, true)
+          return
+        }
+        throw err
+      }
       if (accountRef.current !== accountId) return
       if (!response.success) throw new Error(response.error)
+      setBulkRetryConfirm(null)
       const d = response.data
       const remainingNote = d.remaining > 0 ? `まだ失敗のまま残っているものが${formatNumber(d.remaining)} 件あります。もう一度押すと続きをやり直します。` : ''
       const reviewNote = d.needsReview > 0 ? `届いたか分からないものが${d.needsReview} 件あります。相手先の記録で同じ処理がないか確かめてから、一覧で1件ずつやり直してください。` : ''
@@ -318,11 +356,20 @@ export default function WebhooksInteractionsV8() {
       await load()
     } catch {
       if (accountRef.current !== accountId) return
+      setBulkRetryConfirm(null)
       setNotice('まとめて送り直せませんでした。状態を読み直してからお試しください。')
     } finally {
       bulkRetryLock.current = false
       if (accountRef.current === accountId) setBulkRetrying(false)
     }
+  }
+
+  const bulkRetryDescription = (target: BulkRetryTarget | null) => {
+    const days = target?.periodDays ?? periodDays
+    const tail = '届いたか分からないものと、一覧の絞り込み（向き・状態）は関係しません。残りは、もう一度押すと続きを送り直します。'
+    if (!target || target.range.state === 'loading') return `この期間（過去${days}日）の送り直せる失敗を確かめています。${tail}`
+    if (target.range.state === 'error') return `この期間（過去${days}日）の送り直せる失敗の数を確かめられませんでした。`
+    return `この期間（過去${days}日）の送り直せる失敗 ${formatNumber(target.range.value.expectedCount)}件から、古い順に5件まで送り直します。${tail}`
   }
 
   const openDetail = (item: WebhookInteraction) => withViewTransition(() => { setSelected(item); setTechOpen(false) })
@@ -378,7 +425,7 @@ export default function WebhooksInteractionsV8() {
       {canRetry ? (
         <Button
           variant="primary"
-          onClick={() => { if (selectedAccountId && loadedAccountId === selectedAccountId) setBulkRetryConfirm({ accountId: selectedAccountId, scope: accountScopeRef.current }) }}
+          onClick={openBulkRetry}
           disabled={loading || bulkRetrying || summary.retryable === 0}
           title={summary.retryable === 0 ? '今ここから送り直せる失敗はありません' : undefined}
           busy={bulkRetrying}
@@ -532,12 +579,15 @@ export default function WebhooksInteractionsV8() {
         >
           {confirmingRetry ? <OperationTargetSummary accounts={[{ id: confirmingRetry.accountId }]} /> : null}
         </ConfirmDialog>
-        {/* サーバーは選んだ期間に関わらず、送り直せる失敗を全期間から古い順に5件だけ送り直す。窓の言葉はその動きに合わせる。 */}
+        {/* サーバーは窓で読んだ範囲（この期間の送り直せる失敗）から、古い順に5件まで送り直す。絞り込み（向き・状態）は範囲に入らない。 */}
         <ConfirmDialog
           open={bulkRetryConfirm !== null && bulkRetryConfirm.accountId === selectedAccountId && bulkRetryConfirm.scope === accountScopeRef.current && canRetry}
           title="失敗したものをまとめて送り直しますか？"
-          description={`選んでいる期間（過去${periodDays}日）に関わらず、送り直せる失敗を全期間から古い順に5件まで送り直します。届いたか分からないものは含みません。残りは、もう一度押すと続きを送り直します。`}
+          description={bulkRetryDescription(bulkRetryConfirm)}
           confirmLabel="古い順に5件を送り直す"
+          confirmDisabled={bulkRetryConfirm?.range.state !== 'ready'}
+          confirmDisabledReason={bulkRetryConfirm?.range.state === 'error' ? '失敗の数を確かめられませんでした。閉じて、もう一度開いてください。' : '失敗の数を確かめています。'}
+          error={bulkRetryConfirm?.changed && bulkRetryConfirm.range.state === 'ready' ? '送り直せる失敗の数が変わりました。新しい数を確かめてから、もう一度押してください。' : undefined}
           busy={bulkRetrying}
           onConfirm={() => (bulkRetryConfirm ? retryFailed(bulkRetryConfirm) : undefined)}
           onCancel={() => setBulkRetryConfirm(null)}

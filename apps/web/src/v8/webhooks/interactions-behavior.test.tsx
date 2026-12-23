@@ -58,6 +58,8 @@ let calls: Call[] = []
 let route: Route = () => undefined
 let items: WebhookInteraction[] = []
 let summary: typeof SUMMARY = SUMMARY
+const scopeOf = (count: number) => ({ since: '2026-09-01T00:00:00.000Z', before: '2026-10-01T00:00:00.000Z', maxRowId: 10, expectedCount: count, token: `token-${count}` })
+let scopeCount: number | null = 1
 
 beforeEach(() => {
   accountId = 'account-a'
@@ -66,6 +68,7 @@ beforeEach(() => {
   route = () => undefined
   items = [interaction()]
   summary = SUMMARY
+  scopeCount = 1
   document.documentElement.dataset.theme = 'v8'
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -78,7 +81,7 @@ beforeEach(() => {
     if (routed) return routed
     if (url.includes('/staff/me')) return json({ success: true, data: { role } })
     if (url.includes('/api/webhooks/outgoing') || url.includes('/api/webhooks/incoming')) return json({ success: true, data: [] })
-    if (url.includes('/api/webhooks/interactions?')) return json({ success: true, data: { total: items.length, page: 1, limit: 20, summary, items } })
+    if (url.includes('/api/webhooks/interactions?')) return json({ success: true, data: { total: items.length, page: 1, limit: 20, summary, items, ...(scopeCount === null ? {} : { retryScope: scopeOf(scopeCount) }) } })
     return json({ success: false, error: 'not found' }, 404)
   })
 })
@@ -193,7 +196,7 @@ describe('結果が分からない失敗を無条件に送り直さない', () =
     expect(buttonByText('確かめたので送り直す')).toBeTruthy()
   })
 
-  it('まとめてやり直すは、選んだ期間ではなく全期間の古い順に5件が対象だと窓で確かめてから送る', async () => {
+  it('まとめてやり直すは、選んでいる期間の失敗の数を窓で見せ、古い順に5件まで、確かめた範囲を添えて送る', async () => {
     route = (url, method) => method === 'POST' && url.includes('/retry-failed')
       ? json({ success: true, data: { requested: 2, succeeded: 2, failed: 0, skipped: 0, remaining: 0, needsReview: 0, excluded: 0 } })
       : undefined
@@ -201,13 +204,58 @@ describe('結果が分からない失敗を無条件に送り直さない', () =
     await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
     expect(retries()).toEqual([])
     const box = document.querySelector('[role="dialog"], [role="alertdialog"]') as HTMLElement | null
-    expect(box?.textContent).toContain('全期間')
+    expect(box?.textContent).toContain('この期間（過去30日）の送り直せる失敗 1件')
     expect(box?.textContent).toContain('古い順に5件')
+    expect(box?.textContent).not.toContain('全期間')
     await act(async () => { buttonByText('キャンセル')!.click() })
     expect(retries()).toEqual([])
     await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
     await act(async () => { buttonByText('古い順に5件を送り直す')!.click() })
     expect(retries().map((call) => call.url)).toEqual([`${process.env.NEXT_PUBLIC_API_URL}/api/webhooks/interactions/retry-failed?lineAccountId=account-a`])
+    expect(retries()[0].body).toEqual({ scope: scopeOf(1) })
+  })
+
+  it('窓を開くたびに範囲を読み直し、読んでいる間と読めなかった時は送れない', async () => {
+    let answer: (value: Response) => void = () => {}
+    await render()
+    route = (url, method) => method === 'GET' && url.includes('/api/webhooks/interactions?')
+      ? new Promise<Response>(resolve => { answer = resolve }) as unknown as Response
+      : undefined
+    const readsBefore = calls.filter(call => call.method === 'GET' && call.url.includes('/api/webhooks/interactions?')).length
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    expect(calls.filter(call => call.method === 'GET' && call.url.includes('/api/webhooks/interactions?')).length).toBe(readsBefore + 1)
+    const confirm = buttonByText('古い順に5件を送り直す')!
+    expect(confirm.disabled || confirm.getAttribute('aria-disabled') === 'true').toBe(true)
+    await act(async () => { confirm.click() })
+    expect(retries().filter(call => call.url.includes('/retry-failed'))).toEqual([])
+    await act(async () => { answer(json({ success: false, error: 'down' }, 500)) })
+    const after = buttonByText('古い順に5件を送り直す')!
+    expect(after.disabled || after.getAttribute('aria-disabled') === 'true').toBe(true)
+    expect(confirmBox()?.textContent ?? document.body.textContent).toContain('失敗の数を確かめられませんでした')
+    await act(async () => { after.click() })
+    expect(retries().filter(call => call.url.includes('/retry-failed'))).toEqual([])
+  })
+
+  it('押した時に失敗の数が変わっていたら、新しい数を見せ、もう一度押すまで送らない', async () => {
+    let posts = 0
+    route = (url, method) => {
+      if (method !== 'POST' || !url.includes('/retry-failed')) return undefined
+      posts += 1
+      if (posts === 1) { scopeCount = 3; return json({ success: false, error: '対象が変わりました', code: 'BULK_SCOPE_CHANGED', data: { currentCount: 3 } }, 409) }
+      return json({ success: true, data: { requested: 3, succeeded: 3, failed: 0, skipped: 0, remaining: 0, needsReview: 0, excluded: 0 } })
+    }
+    await render()
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => { buttonByText('古い順に5件を送り直す')!.click() })
+    await act(async () => {})
+    expect(retries().filter(call => call.url.includes('/retry-failed'))).toHaveLength(1)
+    const box = document.querySelector('[role="dialog"], [role="alertdialog"]') as HTMLElement | null
+    expect(box?.textContent).toContain('送り直せる失敗の数が変わりました')
+    expect(box?.textContent).toContain('この期間（過去30日）の送り直せる失敗 3件')
+    await act(async () => { buttonByText('古い順に5件を送り直す')!.click() })
+    const sent = retries().filter(call => call.url.includes('/retry-failed'))
+    expect(sent).toHaveLength(2)
+    expect(sent[1].body).toEqual({ scope: scopeOf(3) })
   })
 
   it('まとめてやり直すの確認を続けて2回押しても、送り直しを頼むのは1回だけ', async () => {
