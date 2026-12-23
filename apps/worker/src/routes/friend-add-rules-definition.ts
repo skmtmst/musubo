@@ -499,6 +499,7 @@ export function friendAddRoutesOverlap(
   a: Pick<FriendAddRuleDefinition, 'allRoutes' | 'routeIds'>,
   b: Pick<FriendAddRuleDefinition, 'allRoutes' | 'routeIds'>,
 ): boolean {
+  if ((!a.allRoutes && a.routeIds.length === 0) || (!b.allRoutes && b.routeIds.length === 0)) return false;
   return a.allRoutes === true || b.allRoutes === true || a.routeIds.some((id) => b.routeIds.includes(id));
 }
 
@@ -517,6 +518,7 @@ async function higherPriorityRouteNames(
     .filter((other) =>
       other.id !== input.selfId
       && other.archived_at === null
+      && other.is_unknown_route_fallback !== 1
       && other.priority < input.selfPriority
       && friendAddRoutesOverlap(input, parseSnapshot(other.definition_snapshot)))
     .map((other) => other.name);
@@ -609,7 +611,7 @@ export async function ruleTestResponse(
      * 優先順位の小さい設定が同じリンクを使っていても、この設定の条件自体は
      * 通る。選ばれない理由ではなく「先に動き得るもの」として注意書きにする。
      */
-    const ahead = await higherPriorityRouteNames(c.env.DB, {
+    const ahead = row.is_unknown_route_fallback === 1 ? [] : await higherPriorityRouteNames(c.env.DB, {
       accountId,
       kind: row.friend_kind,
       selfId: row.id,
@@ -618,7 +620,7 @@ export async function ruleTestResponse(
       allRoutes: input?.routeId == null && definition.allRoutes,
     });
     if (ahead.length > 0) {
-      caveats.push(`同じ流入リンクを、優先順位の小さい設定（${ahead.join('、')}）も使っています。その設定の条件に合うときは、そちらが先に動きます。`);
+      caveats.push(`対象が重なる優先順位の小さい設定（${ahead.join('、')}）があります。その設定の条件に合うときは、そちらが先に動きます。`);
     }
   }
 
