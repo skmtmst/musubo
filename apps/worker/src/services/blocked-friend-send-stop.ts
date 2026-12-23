@@ -18,18 +18,20 @@ export const BLOCKED_FRIEND_NOT_SENT: NotSentResult = {
  * 送る直前に、いまブロック中かを読む。
  *
  * お客さまからの受信が最後のブロックより後なら、フォローの記録が古いだけなので
- * 止めない。受信の後にブロックした人（待ち時間を挟んだ実行）は止める。
+ * 止めない。時刻を読めない受信は、後とみなさない。受信の後にブロックした人（待ち時間を挟んだ実行）は止める。
  */
 export async function isBlockedForSend(
   db: D1Database,
   input: { friendId: string; customerReceivedAt?: string | null },
 ): Promise<boolean> {
+  const receivedAt = input.customerReceivedAt || null;
   const row = await db.prepare(
     `SELECT 1 AS blocked FROM friends
       WHERE id = ? AND is_following = 0
         AND NOT (? IS NOT NULL AND (last_unfollowed_at IS NULL
-          OR julianday(?) > ${followTimeSql('last_unfollowed_at')}))`,
-  ).bind(input.friendId, input.customerReceivedAt ?? null, input.customerReceivedAt ?? null)
+          OR COALESCE((SELECT ${followTimeSql('received.at')} FROM (SELECT ? AS at) received)
+            > ${followTimeSql('last_unfollowed_at')}, 0)))`,
+  ).bind(input.friendId, receivedAt, receivedAt)
     .first<{ blocked: number }>();
   return row !== null && row !== undefined;
 }

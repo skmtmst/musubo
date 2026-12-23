@@ -184,7 +184,7 @@ export async function recomputeAutoReplyEvaluationFromActions(
   if (!evaluation) return null;
   const runs = await listAutoReplyActionRuns(db, evaluationId);
 
-  const summary: Record<(typeof ACTION_SUMMARY_KEYS)[number], number> = {
+  const summary: Record<(typeof ACTION_SUMMARY_KEYS)[number], number> & { notSent?: number } = {
     executed: 0,
     skippedByCondition: 0,
     skippedByOnce: 0,
@@ -202,6 +202,8 @@ export async function recomputeAutoReplyEvaluationFromActions(
           const value = result[key];
           if (typeof value === 'number' && Number.isFinite(value)) summary[key] += value;
         }
+        // ブロック中で送らなかった数。実行した数には入れない。
+        if (typeof result.notSent === 'number' && result.notSent > 0) summary.notSent = (summary.notSent ?? 0) + result.notSent;
         counted = true;
       } catch {
         counted = false;

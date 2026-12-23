@@ -187,6 +187,8 @@ export interface RunActionsResult {
   eventBookingFailure?: { code: string; reason: string }
   /** 中身が埋まっていないため飛ばした数。 */
   skippedIncomplete: number
+  /** ブロック中のため送らなかった数。実行した数にも、1回だけの記録にも入れない。 */
+  notSent?: number
   /**
    * このアクションでシナリオの購読状態を触ったか。
    * 呼び出し側（step-delivery）が、そのあとの進行判断に使う。
@@ -398,6 +400,10 @@ export async function runActionRows(
       }
 
       const touched = await executeAction(db, action, input.friendId, options)
+      if (touched === 'not_sent') {
+        result.notSent = (result.notSent ?? 0) + 1
+        continue
+      }
       if (touched) result.scenarioTouched = true
       result.executed++
 
@@ -426,13 +432,13 @@ export async function runActionRows(
   return result
 }
 
-/** @returns シナリオの購読状態を触ったか。 */
+/** @returns シナリオの購読状態を触ったか。ブロック中で送らなかった時は `not_sent`。 */
 async function executeAction(
   db: D1Database,
   action: ScenarioActionRow,
   friendId: string,
   options: RunActionRowsOptions = {},
-): Promise<boolean> {
+): Promise<boolean | 'not_sent'> {
   const config = JSON.parse(action.config_json) as unknown
   const accountId = options.accountId ?? null
   const numericEffectKey = action.repeat_on_refire === 0
@@ -492,10 +498,10 @@ async function executeAction(
       const type = action.action_type === 'reminder'
         ? (c.op === 'stop' || c.op === 'cancel' ? 'stop_reminder' : 'start_reminder')
         : action.action_type === 'event_booking' ? 'event_booking' : 'send_message'
-      await executeConfiguredAction(db, { friendId, accountId, source: 'scenario-action',
+      const outcome = await executeConfiguredAction(db, { friendId, accountId, source: 'scenario-action',
         sourceEventId: options.sourceEventId ?? (action.repeat_on_refire === 0 ? `once:${action.fires_key ?? action.id}` : crypto.randomUUID()),
         actionId: action.id, type, params: c, customerReceivedAt: options.customerReceivedAt, dependencies: options.executorDependencies })
-      return false
+      return outcome?.notSent ? 'not_sent' : false
     }
     default: {
       const exhaustive: never = action.action_type

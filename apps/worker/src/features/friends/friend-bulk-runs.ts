@@ -768,19 +768,24 @@ async function executeOperation(
     }
     case 'run_common_action': {
       const plan = executionPlan ?? [];
-      const state = item.after_json ? JSON.parse(item.after_json) as { cursor?: number; notSent?: NotSentResult } : {};
+      const state = item.after_json ? JSON.parse(item.after_json) as { cursor?: number; done?: boolean; notSent?: NotSentResult } : {};
       let notSent = state.notSent ?? null;
       let cursor = Number(state.cursor ?? 0);
+      // 見送りが無いまま待った行は、待つ前の処理がすべて済んでいる。
+      let done = notSent ? state.done === true : plan.slice(0, cursor).some((action) => action.type !== 'wait');
       for (; cursor < plan.length; cursor += 1) {
         const action = plan[cursor];
         if (action.type === 'wait') {
           const minutes = Number(action.params.durationMinutes ?? action.params.minutes ?? 0);
           if (!Number.isFinite(minutes) || minutes < 0) throw new ItemExecutionError('wait_invalid', '待ち時間が正しくありません', false);
-          return { status: 'waiting', after: { cursor: cursor + 1, ...(notSent ? { notSent } : {}) }, retryAt: addMinutes(now, minutes) };
+          return { status: 'waiting', after: { cursor: cursor + 1, ...(notSent ? { notSent, done } : {}) }, retryAt: addMinutes(now, minutes) };
         }
-        notSent = await runExecutor(db, executors[action.type], run, { ...item, line_account_id: friend.line_account_id }, action, attempt) ?? notSent;
+        const stopped = await runExecutor(db, executors[action.type], run, { ...item, line_account_id: friend.line_account_id }, action, attempt);
+        if (stopped) notSent = stopped;
+        else done = true;
       }
-      return { status: 'success', after: { cursor, commonActionVersionId: operation.commonActionVersionId }, notSent };
+      // 送る処理だけの共通アクションを1つも実行できなかった人は、成功に数えない。
+      return { status: notSent && !done ? 'skipped' : 'success', after: { cursor, commonActionVersionId: operation.commonActionVersionId }, notSent };
     }
     case 'set_friend_fields': {
       const ids = Object.keys(operation.values);
