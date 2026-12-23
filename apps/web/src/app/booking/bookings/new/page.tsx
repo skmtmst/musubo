@@ -482,6 +482,7 @@ export default function NewProxyBookingPage() {
   // R534: メニュー取得専用の失敗保持。403は権限案内で再試行なし、
   // 429は混雑の待ち案内で再試行あり、それ以外は同じ条件で取り直せる。
   const [menusLoadError, setMenusLoadError] = useState<unknown>(null)
+  const [menusStatus, setMenusStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const menuGeneration = useRef(0)
   const menuAccount = useRef(selectedAccountId)
   menuAccount.current = selectedAccountId
@@ -491,16 +492,20 @@ export default function NewProxyBookingPage() {
     setMenus([])
     if (!selectedAccountId) {
       setMenus([])
+      setMenusStatus('ready')
       return
     }
     setMenusLoadError(null)
+    setMenusStatus('loading')
     try {
       const response = await bookingApi.listMenus(selectedAccountId)
       if (!current()) return
       setMenus(response.menus.filter((item) => item.is_active === 1))
+      setMenusStatus('ready')
     } catch (caught) {
       if (!current()) return
       setMenusLoadError(caught)
+      setMenusStatus('error')
       setError(isForbiddenOrRateLimited(caught) ? loadFailureNotice(caught, '予約メニュー') : '予約メニューを読み込めませんでした')
     }
   }, [selectedAccountId])
@@ -906,6 +911,7 @@ export default function NewProxyBookingPage() {
                     aria-label="予約メニュー"
                     value={menuId}
                     onChange={setMenuId}
+                    candidatesStatus={menusStatus}
                     options={[{ value: '', label: '選択してください' }, ...menus.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))]}
                     size="full"
                   />
