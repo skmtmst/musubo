@@ -1,3 +1,4 @@
+- [まとめて操作の前に今の範囲を確かめる画面の変更履歴](release-log/unreleased/0000-kenta-bulk-scope-ui.md)
 - [一覧の左はしをそろえ、まとめて操作を足した履歴](release-log/unreleased/0000-kenta-list-lead.md)
 - [読み込み中の表示の位置と幅の修正履歴](release-log/unreleased/673-kenta-loading-width.md)
 - [お知らせの上下のすき間の修正履歴](release-log/unreleased/673-kenta-notice-gap.md)
