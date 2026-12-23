@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const calls = vi.hoisted(() => ({ archive: vi.fn(), list: vi.fn(), toast: vi.fn(), lifecycle: 'active', get: vi.fn(async () => ({ success: true, data: { lineAccountId: null as string | null } })) }))
 vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: async () => ({ success: true, data: [{ id: 'other', name: '店B' }] }) }))
@@ -180,4 +180,43 @@ it.each(['pause', 'archive'] as const)('結果が分からないまま閉じて�
  expect(calls.archive).toHaveBeenCalledTimes(1)
  answer(person(true))
  await waitFor(() => expect(stop().disabled).toBe(false))
+})
+
+
+it('独立: 選択店Aから所属店Bの人へ送信中、Bに切り替えても再送しない', async () => {
+ calls.get.mockResolvedValue({success:true,data:{lineAccountId:'other'}})
+ let release!: (value: unknown)=>void
+ calls.archive.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve}))
+ calls.archive.mockResolvedValue({success:true})
+ const props={target:{id:'p1',name:'紹介者'},onClose:vi.fn(),onChanged:vi.fn()}
+ const view=render(<AffiliateArchiveDialog {...props} accountId="a" />)
+ const first=await screen.findByRole('button',{name:'紹介を止める'})
+ await waitFor(()=>expect(first).toHaveProperty('disabled',false))
+ fireEvent.click(first)
+ expect(calls.archive).toHaveBeenCalledTimes(1)
+ view.rerender(<AffiliateArchiveDialog {...props} accountId="other" target={null}/>)
+ view.rerender(<AffiliateArchiveDialog {...props} accountId="other" />)
+ const second=await screen.findByRole('button',{name:'紹介を止める'})
+ await screen.findByText('店B')
+ await act(async()=>{await Promise.resolve()})
+ fireEvent.click(second)
+ expect(calls.archive).toHaveBeenCalledTimes(1)
+ await act(async()=>{release({success:true})})
+})
+
+it('独立: 確認中の窓を開き直し、前の読み取りが失敗しても再確認を押せる', async () => {
+ calls.archive.mockRejectedValue(new TypeError('Failed to fetch'))
+ let reject!: (error: unknown)=>void
+ calls.list.mockImplementationOnce(()=>new Promise((_resolve,r)=>{reject=r}))
+ const props={target:{id:'p1',name:'紹介者'},onClose:vi.fn(),onChanged:vi.fn(),accountId:'a'}
+ const view=render(<AffiliateArchiveDialog {...props}/>)
+ const first=await screen.findByRole('button',{name:'紹介を止める'})
+ await waitFor(()=>expect(first).toHaveProperty('disabled',false))
+ fireEvent.click(first)
+ await waitFor(()=>expect(calls.list).toHaveBeenCalledTimes(1))
+ view.rerender(<AffiliateArchiveDialog {...props} target={null}/>)
+ view.rerender(<AffiliateArchiveDialog {...props}/>)
+ await act(async()=>{reject(new TypeError('Failed to fetch'));await Promise.resolve()})
+ const retry=await screen.findByRole('button',{name:'一覧を読み直す'})
+ expect(retry).toHaveProperty('disabled',false)
 })

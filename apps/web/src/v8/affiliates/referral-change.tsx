@@ -8,7 +8,8 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Notice from '@/components/shared/notice'
 import { notifyToast } from '@/components/shared/toast'
 import { api } from '@/lib/api'
-import { clearReferralMark, getReferralMark, markReferralUnknown, startReferralSend, useReferralMarks, type ReferralKind, type ReferralMark } from './referral-marks'
+import { withRequestTimeout } from '@/lib/request-timeout'
+import { clearReferralMark, getReferralMark, markReferralUnknown, setReferralCheck, startReferralSend, useReferralMarks, watchReferralMark, type ReferralKind, type ReferralMark } from './referral-marks'
 
 /*
  * 1人の紹介を止める・アーカイブする・再開する窓に共通の決まり。
@@ -19,33 +20,33 @@ export type ReferralTarget = { id: string; name: string }
 
 type ReferralChange = {
   kind: ReferralKind
-  /** 確かめる一覧の店。渡さなければ、窓を開いた店。 */
+  /** その人が所属する店。分からなければ、確かめる窓の店の一覧を読む。 */
   listAccountId?: string | null
   send: () => Promise<{ success: boolean; error?: string }>
 }
 
 type Scope = { targetId: string; accountId: string | null | undefined; stale: boolean }
-type View = { scope: Scope | null; busy: boolean; error: string; notice: string; unknown: 'checking' | 'unreadable' | null }
-const IDLE: View = { scope: null, busy: false, error: '', notice: '', unknown: null }
+type View = { scope: Scope | null; busy: boolean; error: string }
+const IDLE: View = { scope: null, busy: false, error: '' }
 
 const WORDS: Record<ReferralKind, { asked: string; refused: string; done?: string; foundDone: (name: string) => string; notDone: string }> = {
   pause: {
     asked: '紹介を止められたか',
     refused: '紹介を止められませんでした。もう一度お試しください。',
-    foundDone: (name) => `一覧を読み直しました。「${name}」の紹介は止まっています。`,
+    foundDone: (name) => `「${name}」の紹介は止まっています。`,
     notDone: '紹介を止められたか確認できなかったため、一覧を読み直しました。今は計測中です。もう一度押すと止めます。',
   },
   archive: {
     asked: 'アーカイブできたか',
     refused: 'アーカイブできませんでした。もう一度お試しください。',
-    foundDone: (name) => `一覧を読み直しました。「${name}」はアーカイブされています。`,
+    foundDone: (name) => `「${name}」はアーカイブされています。`,
     notDone: 'アーカイブできたか確認できなかったため、今の状態を読み直しました。まだアーカイブされていません。もう一度押すとアーカイブします。',
   },
   resume: {
     asked: '再開できたか',
     refused: '紹介を再開できませんでした。状態を読み直してお試しください。',
     done: '紹介を再開しました',
-    foundDone: (name) => `一覧を読み直しました。「${name}」の紹介は再開しています。`,
+    foundDone: (name) => `「${name}」の紹介は再開しています。`,
     notDone: '再開できたか確認できなかったため、一覧を読み直しました。今は停止中です。もう一度押すと再開します。',
   },
 }
@@ -62,6 +63,52 @@ async function isReferralDone(kind: ReferralKind, current: { id: string; isActiv
 /** 通信の途切れ・時間切れ・サーバーの不調は、変わったかどうかを言い切れない。 */
 export function isUnknownReferralOutcome(cause: unknown): boolean {
   return !isApiErrorInstance(cause) || cause.status >= 500 || cause.status === 408 || cause.status <= 0
+}
+
+const unknownElsewhere = (kind: ReferralKind, name: string) =>
+  `「${name}」：${WORDS[kind].asked}確認できません。元のアカウントの一覧で確かめてください。`
+
+/**
+ * 一覧を読み、今の状態が分かった時だけ印を消す。経過も結果も印に書き、窓はそれを見て出す。
+ * 同じ印を同時に2回読まない。見ている窓が無ければ、画面の知らせに出す。
+ */
+async function checkReferral(mark: ReferralMark, name: string, accountId: string | null | undefined) {
+  if (mark.unknownAt === null || mark.check === 'checking' || getReferralMark(mark.id) !== mark) return
+  setReferralCheck(mark, 'checking')
+  let failed: 'unreadable' | 'missing' = 'unreadable'
+  try {
+    const listAccountId = mark.listAccountId ?? accountId
+    const list = listAccountId ? await withRequestTimeout(api.affiliates.list(listAccountId)) : null
+    if (list?.success) {
+      const row = list.data.find((item) => item.id === mark.id)
+      if (row) {
+        const done = await withRequestTimeout(isReferralDone(mark.kind, row))
+        const unseen = mark.watchers === 0
+        clearReferralMark(mark, { done, isActive: row.isActive, reread: true })
+        if (unseen) {
+          notifyToast(`一覧を読み直しました。${done ? WORDS[mark.kind].foundDone(name) : `「${name}」は${row.isActive ? '計測中' : '停止中'}です。`}`)
+        }
+        return
+      }
+      failed = 'missing'
+    }
+  } catch { /* 読めない時は、確認できないままにする。 */ }
+  setReferralCheck(mark, failed)
+  if (mark.watchers === 0) notifyToast(unknownElsewhere(mark.kind, name), { tone: 'error' })
+}
+
+/** 印の今の様子を、窓に出す言葉にする。 */
+function markNotice(mark: ReferralMark, live: boolean, kinds: readonly ReferralKind[]): string {
+  const { asked, notDone } = WORDS[mark.kind]
+  if (!live) {
+    if (!mark.result?.reread) return ''
+    if (!kinds.includes(mark.kind)) return `前の操作の結果を確かめるため、一覧を読み直しました。今は${mark.result.isActive ? '計測中' : '停止中'}です。`
+    return mark.result.done ? '' : notDone
+  }
+  if (mark.unknownAt === null) return '前の操作の返事を待っています。返事が来るまで、もう一度は押せません。'
+  if (mark.check === 'missing') return `${asked}確認できません。一覧にこの人が見つかりませんでした。`
+  if (mark.check === 'unreadable') return `${asked}確認できません。一覧も読み直せませんでした。通信を確かめて、一覧を読み直してください。`
+  return `${asked}確認できません。一覧を読み直しています。`
 }
 
 /** 窓を開いた時の人と店。店が替わったら、元の店へ戻っても古いままにする。 */
@@ -97,82 +144,54 @@ export function useReferralChange({ target, accountId, kinds, readonly = false, 
   const scope = scopeRef.current
   const [state, setState] = useState<View>(IDLE)
   const view = state.scope === scope ? state : IDLE
-  const checking = useRef<ReferralMark | null>(null)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-
-  useReferralMarks()
-  const mark = target ? getReferralMark(accountId, target.id) : undefined
-
   const stale = Boolean(scope?.stale)
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
-  useEffect(() => { if (stale) closeRef.current() }, [stale])
-  useEffect(() => {
-    if (!mark) return
-    mark.held = true
-    return () => { mark.held = false }
-  }, [mark, scope])
-
   const isCurrent = () => mounted.current && scope !== null && scopeRef.current === scope && !scope.stale
   const show = (next: Partial<View>) => setState({ ...IDLE, ...next, scope })
 
-  /** 一覧を読み、今の状態が分かった時だけ印を消す。 */
-  const confirmByList = async (unknown: ReferralMark, { id, name }: ReferralTarget) => {
-    if (checking.current === unknown) return
-    checking.current = unknown
-    const words = WORDS[unknown.kind]
-    show({ unknown: 'checking', notice: `${words.asked}確認できません。一覧を読み直しています。` })
-    let row: { id: string; isActive: boolean } | undefined
-    let done: boolean | null = null
-    let missing = false
-    try {
-      const listAccountId = unknown.listAccountId ?? accountId
-      const list = listAccountId ? await api.affiliates.list(listAccountId) : null
-      if (list?.success) {
-        row = list.data.find((item) => item.id === id)
-        missing = !row
-        if (row) done = await isReferralDone(unknown.kind, row)
-      }
-    } catch { /* 読めない時は、確認できないままにする。 */ }
-    checking.current = null
-    if (done !== null) clearReferralMark(unknown)
-    if (!isCurrent()) {
-      if (done) notifyToast(words.foundDone(name))
-      else notifyToast(`「${name}」：${words.asked}確認できません。元のアカウントの一覧で確かめてください。`, { tone: 'error' })
-      return
-    }
-    if (done === null) {
-      show({
-        unknown: 'unreadable',
-        notice: missing
-          ? `${words.asked}確認できません。一覧にこの人が見つかりませんでした。`
-          : `${words.asked}確認できません。一覧も読み直せませんでした。通信を確かめて、一覧を読み直してください。`,
-      })
-    } else if (!kinds.includes(unknown.kind)) {
-      onChanged()
-      show({ notice: `前の操作の結果を確かめるため、一覧を読み直しました。今は${row?.isActive ? '計測中' : '停止中'}です。` })
-    } else if (done) {
-      onChanged()
-      onClose()
-      notifyToast(words.foundDone(name))
-    } else show({ notice: words.notDone })
-  }
-  const confirmRef = useRef(confirmByList)
-  confirmRef.current = confirmByList
+  useReferralMarks()
+  const mark = target ? getReferralMark(target.id) : undefined
+  /* 印が消えた後も、この窓が見ていた印の結果は出す。 */
+  const seenRef = useRef<{ scope: Scope | null; mark: ReferralMark } | null>(null)
+  if (mark) seenRef.current = { scope, mark }
+  const seen = seenRef.current?.scope === scope ? seenRef.current?.mark : undefined
+  const sentHere = useRef<{ scope: Scope; mark: ReferralMark } | null>(null)
+
+  const latest = useRef({ target, accountId, onClose, onChanged })
+  latest.current = { target, accountId, onClose, onChanged }
+  useEffect(() => { if (stale) latest.current.onClose() }, [stale])
+  useEffect(() => (mark && !stale ? watchReferralMark(mark) : undefined), [mark, scope, stale])
 
   /* 返事が無かった直後も、閉じた窓をもう一度開く時も、ここで確かめ始める。 */
   const unknownMark = mark && mark.unknownAt !== null && !stale ? mark : undefined
-  const shouldCheck = Boolean(unknownMark) && view.unknown === null
-  useEffect(() => {
-    if (shouldCheck && unknownMark && target) void confirmRef.current(unknownMark, target)
-  }, [shouldCheck, unknownMark, target])
+  const check = () => { if (unknownMark && latest.current.target) void checkReferral(unknownMark, latest.current.target.name, latest.current.accountId) }
+  const checkRef = useRef(check)
+  checkRef.current = check
+  useEffect(() => { if (unknownMark) checkRef.current() }, [unknownMark, scope])
+
+  /* 見ていた印の結果が分かった時。この窓が送って返事を受けた分は run が片付ける。 */
+  const result = seen && !mark && !stale ? seen.result : null
+  const settle = () => {
+    if (!seen || !result || !target) return
+    if (!result.reread && sentHere.current?.mark === seen && sentHere.current.scope === scope) return
+    const own = kinds.includes(seen.kind)
+    if (own && !result.done) return
+    onChanged()
+    if (!own) return
+    onClose()
+    notifyToast(`${result.reread ? '一覧を読み直しました。' : ''}${WORDS[seen.kind].foundDone(target.name)}`)
+  }
+  const settleRef = useRef(settle)
+  settleRef.current = settle
+  useEffect(() => { if (result) settleRef.current() }, [result])
 
   const run = async (change: ReferralChange) => {
-    if (!target || !scope || readonly || !isCurrent() || view.busy || getReferralMark(accountId, target.id)) return
+    if (!target || !scope || readonly || !isCurrent() || view.busy || getReferralMark(target.id)) return
     const { id, name } = target
     const words = WORDS[change.kind]
-    const sent = startReferralSend(accountId, id, change.kind, change.listAccountId)
+    const sent = startReferralSend(id, change.kind, change.listAccountId)
+    sentHere.current = { scope, mark: sent }
     show({ busy: true })
     let refusal: string | null = null
     try {
@@ -184,26 +203,28 @@ export function useReferralChange({ target, accountId, kinds, readonly = false, 
         if (isCurrent()) {
           show({})
           onChanged()
-        } else notifyToast(`「${name}」：${words.asked}確認できません。元のアカウントの一覧で確かめてください。`, { tone: 'error' })
+        } else if (sent.watchers === 0) notifyToast(unknownElsewhere(change.kind, name), { tone: 'error' })
         return
       }
       refusal = words.refused
     }
-    clearReferralMark(sent)
     if (refusal !== null) {
+      clearReferralMark(sent)
       if (isCurrent()) show({ error: refusal })
       else notifyToast(`「${name}」：${refusal}`, { tone: 'error' })
       return
     }
+    const seenElsewhere = !isCurrent() && sent.watchers > 0
+    clearReferralMark(sent, { done: true, isActive: change.kind === 'resume', reread: false })
     if (isCurrent()) {
       onChanged()
       onClose()
     }
-    if (words.done) notifyToast(words.done)
+    if (words.done && !seenElsewhere) notifyToast(words.done)
   }
 
-  const waiting = Boolean(mark) && !view.busy && view.unknown === null
-  const notice = waiting && !view.notice ? '前の操作の返事を待っています。返事が来るまで、もう一度は押せません。' : view.notice
+  const notice = seen && !view.busy && !view.error ? markNotice(seen, Boolean(mark), kinds) : ''
+  const reading = unknownMark?.check !== 'unreadable' && unknownMark?.check !== 'missing'
 
   return {
     scope,
@@ -216,8 +237,8 @@ export function useReferralChange({ target, accountId, kinds, readonly = false, 
     outcomeNotice: notice ? (
       <OutcomeNotice
         message={notice}
-        action={view.unknown ? (
-          <Button type="button" onClick={() => { if (unknownMark && target) void confirmByList(unknownMark, target) }} disabled={view.unknown === 'checking'} busy={view.unknown === 'checking'} busyLabel="読み直しています">
+        action={unknownMark ? (
+          <Button type="button" onClick={check} disabled={reading} busy={reading} busyLabel="読み直しています">
             <RotateCcw size={16} aria-hidden="true" /> 一覧を読み直す
           </Button>
         ) : undefined}

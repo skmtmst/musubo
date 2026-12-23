@@ -339,7 +339,7 @@ export default function AffiliatorsTab() {
       const affiliates = affiliatesRes.data as unknown as AffiliateItem[]
       const report = new Map((reportRes.data as unknown as AffiliateReportRow[]).map((r) => [r.affiliateId, r]))
       if (!isLatest()) return
-      settleReferralMarks(startAccountId, affiliates, readAt)
+      settleReferralMarks(affiliates, readAt)
       const mappedRows: AffiliateListRow[] = affiliates.map((a) => {
         const rep = report.get(a.id)
         return {
@@ -536,10 +536,10 @@ export default function AffiliatorsTab() {
   )
   const markVersion = useReferralMarks()
   const stopUnavailableReason = useCallback(
-    (row: AffiliateListRow) => bulkStopUnavailableReason(row, approvalState, approvalTruncated, pendingAffiliateIds, Boolean(getReferralMark(accountId, row.id))),
+    (row: AffiliateListRow) => bulkStopUnavailableReason(row, approvalState, approvalTruncated, pendingAffiliateIds, Boolean(getReferralMark(row.id))),
     // 印は部品の外にあるため、番号が進んだ時に選べる人を数え直す。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accountId, approvalState, approvalTruncated, pendingAffiliateIds, markVersion],
+    [approvalState, approvalTruncated, pendingAffiliateIds, markVersion],
   )
   const stoppablePagedRows = useMemo(
     () => pagedRows.filter((row) => stopUnavailableReason(row) === null),
@@ -806,12 +806,12 @@ export default function AffiliatorsTab() {
           continue
         }
 
-        if (getReferralMark(startAccountId, target.id)) {
+        if (getReferralMark(target.id)) {
           failures.push({ id: target.id, name: liveRow.name, reason: UNCONFIRMED_STOP_REASON, retryable: false })
           continue
         }
 
-        const sent = startReferralSend(startAccountId, target.id, 'pause')
+        const sent = startReferralSend(target.id, 'pause', startAccountId)
         try {
           const res = await archiveWithSessionControl(sessionId, target.id)
           clearReferralMark(sent)
