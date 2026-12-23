@@ -61,12 +61,12 @@ describe('local workerd D1 binding', () => {
     const owner=await upsertFriend(db(),{lineAccountId:'account',lineUserId:uid});
     await native.prepare("INSERT OR IGNORE INTO rt_organizations(id,account_id,name) VALUES ('native-org','account','Synthetic')").run();
     await native.prepare("INSERT OR IGNORE INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES ('native-store','native-org','Synthetic','native','account')").run();
-    await native.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,customer_phone,line_uid,guest_count,starts_at,ends_at)
-      VALUES (?,'native-store','line','Synthetic','09000000000',?,2,'2030-01-01','2030-01-02')`).bind(owner.id,uid).run();
+    await native.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,customer_phone,line_uid,guest_count,staff_memo,starts_at,ends_at)
+      VALUES (?,'native-store','line','Synthetic','09000000000',?,2,'店内メモの文','2030-01-01','2030-01-02')`).bind(owner.id,uid).run();
     await deleteCustomerData(env(),{kind:'friend_data',id:owner.id,friendId:owner.id,accountId:'account',lineUserId:owner.line_user_id},'owner');
     expect(await native.prepare('SELECT id FROM friends WHERE id=?').bind(owner.id).first()).toBeNull();
-    expect(await native.prepare('SELECT customer_anonymized,line_uid,customer_phone FROM rt_reservations WHERE id=?').bind(owner.id).first())
-      .toEqual({customer_anonymized:1,line_uid:null,customer_phone:null});
+    expect(await native.prepare('SELECT customer_anonymized,line_uid,customer_phone,staff_memo FROM rt_reservations WHERE id=?').bind(owner.id).first())
+      .toEqual({customer_anonymized:1,line_uid:null,customer_phone:null,staff_memo:null});
   },30_000);
   it('executes the full friend relation graph with D1 numbered bindings', async () => {
     await native.batch([

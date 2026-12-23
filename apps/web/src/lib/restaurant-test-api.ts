@@ -40,6 +40,8 @@ export type RestaurantReservation = {
   customer_name: string; customer_phone: string | null; line_uid: string | null; guest_count: number;
   starts_at: string; ends_at: string; table_id: string | null; table_label: string | null;
   course_id: string | null; course_name: string | null; status: string; allergy_note: string | null; allergies?: RestaurantReservationAllergy[] | null; note: string | null;
+  /** 店だけが見るメモ。お客さまの画面には出ない。 */
+  staff_memo?: string | null;
   hold_expires_at?: string | null; customer_version?: number; confirmation_revision?: number; dining_snapshot_json?: string | null; table_ids_json?: string;
   sync_direction: 'inbound_only'
 }

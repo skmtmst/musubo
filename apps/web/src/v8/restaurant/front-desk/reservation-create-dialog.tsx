@@ -16,7 +16,7 @@ import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import SegmentedControl from '@/components/shared/segmented'
 import EntitySelect, { type EntitySelectOption } from '@/components/shared/entity-select'
-import { TextField } from '@/components/shared/text-field'
+import { TextArea, TextField } from '@/components/shared/text-field'
 import Toggle from '@/components/shared/toggle'
 import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
 import { getApiErrorCode } from '@/lib/api'
@@ -58,6 +58,7 @@ export type ReservationCreateSubmitInput = {
   endsAt: string
   tableId: string | null
   note: string | null
+  staffMemo?: string
   notifyLine: boolean
   allergies?: RestaurantReservationAllergy[]
   courseId?: string | null
@@ -182,6 +183,7 @@ export default function ReservationCreateDialog({
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [friends, setFriends] = useState<MatchedFriend[]>([])
+  const [memo, setMemo] = useState('')
   const pastVisit = usePhoneVisitHint(open, accountId, storeId, phone)
   const [friend, setFriend] = useState<MatchedFriend | null>(null)
   const [notifyTarget, setNotifyTarget] = useState<string | null>(null)
@@ -253,6 +255,7 @@ export default function ReservationCreateDialog({
     setAllergies([])
     setName('')
     setPhone('')
+    setMemo('')
     setFriends([])
     setFriend(null)
     setNotifyTarget(null)
@@ -460,6 +463,7 @@ export default function ReservationCreateDialog({
     || tableId !== initialRef.current.tableId
     || courseId !== ''
     || name !== ''
+    || memo.trim() !== ''
     || phone !== ''
     || notify || allergies.length > 0
 
@@ -498,6 +502,7 @@ export default function ReservationCreateDialog({
       note: route === 'walk_in' ? WALK_IN_NOTE : null,
       notifyLine: canOfferLineNotice && notify,
       ...(allergies.length ? { allergies } : {}),
+      ...(memo.trim() ? { staffMemo: memo.trim() } : {}),
     }
 
     const session = submitSessionRef.current
@@ -861,6 +866,12 @@ export default function ReservationCreateDialog({
               </span>
             </div>
           ) : null}
+
+          <Field label="店内メモ" htmlFor="rc-memo" optional>
+            <SaveErrorField names={['staffMemo']}>
+              <TextArea id="rc-memo" aria-label="店内メモ" size="short" maxLength={500} value={memo} onChange={(event) => setMemo(event.target.value)} />
+            </SaveErrorField>
+          </Field>
         </form>
       </Dialog>
     </SaveErrorScope>

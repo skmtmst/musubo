@@ -47,6 +47,16 @@ it.each([{ busy: true, canWrite: true }, { busy: false, canWrite: false }])('古
   await act(async () => { await old() })
   expect(save).not.toHaveBeenCalled()
 })
+it('店内メモは変えた時だけ送り、空にすると消す', async () => {
+  const save = vi.fn(async (_patch: Record<string, unknown>) => ({ saved: true }))
+  render(<EditReservationDialog {...props(save)} reservation={{ ...row, note: 'ご要望の文', staff_memo: '窓側' }} />)
+  await act(async () => { await callbacks.submit!() })
+  expect(save.mock.calls[0][0]).not.toHaveProperty('staffMemo')
+  expect(save.mock.calls[0][0]).not.toHaveProperty('note')
+  fireEvent.change(screen.getByLabelText('店内メモ'), { target: { value: ' ' } })
+  await act(async () => { await callbacks.submit!() })
+  expect(save.mock.calls[1][0]).toMatchObject({ staffMemo: null, expectedStaffMemo: '窓側' })
+})
 it('次の保存を始めると前の局所理由を消す', async () => {
   let release!: (value: ReservationEditSaveResult) => void
   const save = vi.fn<ReturnType<typeof props>['onSave']>()

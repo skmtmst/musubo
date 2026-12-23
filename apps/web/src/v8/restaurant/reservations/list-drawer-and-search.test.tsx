@@ -131,6 +131,17 @@ afterEach(() => {
 })
 
 describe('予約台帳「一覧」の平らな表・検索・件数切替・詳細ドロワー', () => {
+  it('詳細の引き出しで、お客さまのご要望と店内メモを別の項目に分け、改行を残す', async () => {
+    const [first] = sampleRows()
+    fixture.snapshot.mockResolvedValue({ success: true, data: snapshotOf({ tables, reservations: [{ ...first, source: 'line', note: '窓側を希望', staff_memo: '長居ぎみ\n早めに会計' }], reservationTotal: 1 }) })
+    render(<ReservationsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: '山田 太郎' }))
+    const drawer = await screen.findByRole('dialog', { name: '予約の詳細' })
+    const value = (label: string) => within(drawer).getByText(label).parentElement!.querySelector('dd')!.textContent
+    expect(value('ご要望')).toBe('窓側を希望')
+    expect(value('店内メモ')).toBe('長居ぎみ\n早めに会計')
+  })
+
   it('平らな表（日時・お客さま・アレルギー・人数・卓・経路・状態）を描き、未配席は卓「—」と未配席バッジ、1ページでも件数切替を出す', async () => {
     render(<ReservationsPage />)
     const table = await screen.findByRole('table', { name: '予約の一覧' })
