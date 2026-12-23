@@ -235,10 +235,10 @@ describe('prelaunch CSV safety and retry checks', () => {
     expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
     expect(bucket.put).not.toHaveBeenCalled();
   });
-  it('allows an identical retry without consuming another one-time grant', async () => {
+  it.each([null, { id: 'older-batch', state: 'exported' }])('allows an identical retry without consuming another one-time grant (%j)', async otherExportedBatch => {
     const { sha256Hex } = await import('../middleware/auth.js');
     const original = await dbMocks.getAffiliatePayoutBatchExport();
-    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...original, batch: { ...original.batch, state: 'exported', version: 2, exported_at: new Date().toISOString(), export_object_key: 'payout.csv', file_checksum: 'checksum', export_idempotency_key: headers['Idempotency-Key'], export_request_fingerprint: await sha256Hex(JSON.stringify(body)) } });
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...original, otherExportedBatch, batch: { ...original.batch, state: 'exported', version: 2, exported_at: new Date().toISOString(), export_object_key: 'payout.csv', file_checksum: 'checksum', export_idempotency_key: headers['Idempotency-Key'], export_request_fingerprint: await sha256Hex(JSON.stringify(body)) } });
     dbMocks.consumeStepUpGrant.mockResolvedValue(false);
     expect((await request(path, { method: 'POST', body, headers })).status).toBe(200);
     expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
@@ -314,3 +314,49 @@ it('他社の準備を出力しようとしても404で銀行情報を読まな�
  expect(dbMocks.getAffiliatePayoutBatchExport).toHaveBeenCalledWith(env.DB,{tenantId:'tenant-1',lineAccountId:'account-1',batchId:'other-tenant-batch'})
  expect(dbMocks.decryptCredential).not.toHaveBeenCalled()
 })
+
+describe('同じ締めの振込データを二重に作成・出力しない契約', () => {
+  const createBody = { lineAccountId: 'account-1', settlementId: 'settlement-1', expectedVersion: 1, bankFormat: 'zengin_csv' };
+  const exportBody = { lineAccountId: 'account-1', expectedVersion: 1 };
+  const existing = { id: 'batch-existing', version: 1, state: 'created', lineCount: 1, totalAmount: 5000 };
+  const exported = { ...existing, version: 2, state: 'exported' };
+  const headers = { 'Idempotency-Key': 'another-key', 'X-Step-Up-Token': 'fresh-token' };
+
+  it('別鍵の作成は既存の公開バッチと理由を409で返す', async () => {
+    dbMocks.createAffiliatePayoutBatch.mockResolvedValueOnce({ kind: 'already_exists', batch: existing });
+    const response = await request('/api/affiliate-payout-batches', { method: 'POST', body: createBody, headers });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      success: false, error: 'この締めの振込データはすでにあります', code: 'PAYOUT_BATCH_ALREADY_EXISTS',
+      data: { batch: existing },
+    });
+  });
+
+  it('同じ鍵の再送は従来どおり200で返す', async () => {
+    dbMocks.createAffiliatePayoutBatch.mockResolvedValueOnce({ kind: 'duplicate', batch: existing });
+    const response = await request('/api/affiliate-payout-batches', {
+      method: 'POST', body: createBody, headers: { 'Idempotency-Key': 'same-key' },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: existing });
+  });
+
+  it.each(['before', 'during'])('別バッチの書き出し済みを409で返しダウンロードURLは発行しない（%s）', async when => {
+    if (when === 'before') {
+      const data = await dbMocks.getAffiliatePayoutBatchExport();
+      dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...data, otherExportedBatch: exported });
+    } else {
+      dbMocks.markAffiliatePayoutExported.mockResolvedValueOnce({ kind: 'settlement_already_exported', batch: exported });
+    }
+    const response = await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body: exportBody, headers });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      success: false, error: 'この締めの別の振込データはすでに書き出されています', code: 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED',
+      data: { batch: exported },
+    });
+    if (when === 'before') {
+      expect(bucket.put).not.toHaveBeenCalled();
+      expect(dbMocks.decryptCredential).not.toHaveBeenCalled();
+    }
+  });
+});

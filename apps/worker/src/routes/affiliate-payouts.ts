@@ -5,6 +5,7 @@ import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
 import {
   closeAffiliateAccountSettlement,
+  type AffiliatePayoutBatch,
   consumeStepUpGrant,
   createAffiliatePayoutBatch,
   createAffiliateStatement,
@@ -173,6 +174,13 @@ affiliatePayouts.post(
   },
 );
 
+function payoutAlreadyExported(batch: AffiliatePayoutBatch) {
+  return {
+    success: false, error: 'この締めの別の振込データはすでに書き出されています',
+    code: 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED', data: { batch },
+  };
+}
+
 affiliatePayouts.post(
   '/api/affiliate-payout-batches',
   requireRole('owner', 'admin', 'staff'),
@@ -202,6 +210,10 @@ affiliatePayouts.post(
       });
       if (result.kind === 'not_found') return c.json({ success: false, error: '支払対象が見つかりません' }, 404);
       if (result.kind === 'bank_missing') return c.json({ success: false, error: '振込先が未登録の紹介者がいます', missingAffiliateIds: result.missingAffiliateIds }, 409);
+      if (result.kind === 'already_exists') return c.json({
+        success: false, error: 'この締めの振込データはすでにあります',
+        code: 'PAYOUT_BATCH_ALREADY_EXISTS', data: { batch: result.batch },
+      }, 409);
       if (result.kind === 'changed' || result.kind === 'idempotency_conflict') {
         return c.json({ success: false, error: '支払対象または再実行キーが競合しました', code: 'VERSION_CONFLICT' }, 409);
       }
@@ -239,6 +251,7 @@ affiliatePayouts.post(
       const replay = exportData.batch.state === 'exported'
         && exportData.batch.export_idempotency_key === key
         && exportData.batch.export_request_fingerprint === requestFingerprint;
+      if (!replay && exportData.otherExportedBatch) return c.json(payoutAlreadyExported(exportData.otherExportedBatch), 409);
       if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
       }
@@ -291,6 +304,7 @@ affiliatePayouts.post(
         expectedVersion: version, idempotencyKey: key, requestFingerprint, objectKey,
         checksum, expiresAt, downloadTokenHash: await sha256Hex(token),
       });
+      if (result.kind === 'settlement_already_exported') return c.json(payoutAlreadyExported(result.batch), 409);
       if (result.kind === 'changed' || result.kind === 'idempotency_conflict') {
         return c.json({ success: false, error: '支払バッチまたは再実行キーが競合しました', code: 'VERSION_CONFLICT' }, 409);
       }

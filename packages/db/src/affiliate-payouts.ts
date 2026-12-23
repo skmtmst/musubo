@@ -663,6 +663,7 @@ function payoutBatch(row: PayoutBatchRow): AffiliatePayoutBatch {
 export type CreateAffiliatePayoutBatchResult =
   | { kind: 'created'; batch: AffiliatePayoutBatch }
   | { kind: 'duplicate'; batch: AffiliatePayoutBatch }
+  | { kind: 'already_exists'; batch: AffiliatePayoutBatch }
   | { kind: 'not_found' }
   | { kind: 'changed' }
   | { kind: 'bank_missing'; missingAffiliateIds: string[] }
@@ -676,15 +677,24 @@ export async function createAffiliatePayoutBatch(
     requestFingerprint: string; now?: string;
   },
 ): Promise<CreateAffiliatePayoutBatchResult> {
-  const replay = await db.prepare(
+  const readReplay = () => db.prepare(
     `SELECT * FROM affiliate_payout_batches
       WHERE organization_id = ? AND line_account_id = ? AND idempotency_key = ?`,
   ).bind(input.tenantId, input.lineAccountId, input.idempotencyKey).first<PayoutBatchRow>();
-  if (replay) {
-    return replay.request_fingerprint === input.requestFingerprint
-      ? { kind: 'duplicate', batch: payoutBatch(replay) }
+  const replayResult = (row: PayoutBatchRow): CreateAffiliatePayoutBatchResult =>
+    row.request_fingerprint === input.requestFingerprint
+      ? { kind: 'duplicate', batch: payoutBatch(row) }
       : { kind: 'idempotency_conflict' };
-  }
+  const readExisting = () => db.prepare(
+    `SELECT * FROM affiliate_payout_batches
+      WHERE organization_id = ? AND line_account_id = ? AND settlement_id = ?
+      ORDER BY CASE WHEN state IN ('exported','imported') OR exported_at IS NOT NULL THEN 0 ELSE 1 END,
+               created_at, id LIMIT 1`,
+  ).bind(input.tenantId, input.lineAccountId, input.settlementId).first<PayoutBatchRow>();
+  const replay = await readReplay();
+  if (replay) return replayResult(replay);
+  const existing = await readExisting();
+  if (existing) return { kind: 'already_exists', batch: payoutBatch(existing) };
   const settlement = await db.prepare(
     `SELECT id, version, state, total_amount_minor FROM affiliate_settlements
       WHERE id = ? AND organization_id = ? AND line_account_id = ?`,
@@ -722,11 +732,23 @@ export async function createAffiliatePayoutBatch(
        (id, organization_id, line_account_id, settlement_id, total_amount_minor,
         currency, line_count, state, bank_format, created_by, created_at,
         version, idempotency_key, request_fingerprint)
-     VALUES (?, ?, ?, ?, ?, 'JPY', ?, 'created', ?, ?, ?, 1, ?, ?)`,
+     SELECT ?, s.organization_id, s.line_account_id, s.id, s.total_amount_minor,
+            'JPY', ?, 'created', ?, ?, ?, 1, ?, ?
+       FROM affiliate_settlements s
+      WHERE s.id = ? AND s.organization_id = ? AND s.line_account_id = ?
+        AND s.version = ? AND s.state = 'closed'
+        AND NOT EXISTS (
+          SELECT 1 FROM affiliate_payout_batches existing
+           WHERE existing.organization_id = s.organization_id AND existing.line_account_id = s.line_account_id
+             AND existing.settlement_id = s.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM affiliate_payout_batches replay
+           WHERE replay.organization_id = s.organization_id AND replay.line_account_id = s.line_account_id
+             AND replay.idempotency_key = ?)`,
   ).bind(
-    id, input.tenantId, input.lineAccountId, input.settlementId,
-    Number(settlement.total_amount_minor), lines.results.length, input.bankFormat,
-    input.actorId, now, input.idempotencyKey, input.requestFingerprint,
+    id, lines.results.length, input.bankFormat, input.actorId, now,
+    input.idempotencyKey, input.requestFingerprint, input.settlementId,
+    input.tenantId, input.lineAccountId, input.expectedVersion, input.idempotencyKey,
   )];
   for (const line of lines.results) {
     statements.push(db.prepare(
@@ -734,24 +756,44 @@ export async function createAffiliatePayoutBatch(
          (id, batch_id, settlement_line_id, affiliate_id, amount_minor, bank_code,
           bank_name, branch_code, branch_name, account_type, account_number_encrypted,
           account_last4, account_holder_name, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM affiliate_payout_batches WHERE id = ?)`,
     ).bind(
       crypto.randomUUID(), id, line.settlement_line_id, line.affiliate_id,
       Number(line.amount_minor), line.bank_code!, line.bank_name!, line.branch_code!,
       line.branch_name!, line.account_type!, line.account_number_encrypted!,
-      line.account_last4!, line.account_holder_name!, now,
+      line.account_last4!, line.account_holder_name!, now, id,
     ));
   }
-  await db.batch(statements);
+  const [inserted] = await db.batch(statements);
+  if (Number(inserted.meta.changes ?? 0) !== 1) {
+    const winnerByKey = await readReplay();
+    if (winnerByKey) return replayResult(winnerByKey);
+    const winner = await readExisting();
+    return winner ? { kind: 'already_exists', batch: payoutBatch(winner) } : { kind: 'changed' };
+  }
   const row = await db.prepare('SELECT * FROM affiliate_payout_batches WHERE id = ?').bind(id).first<PayoutBatchRow>();
   if (!row) throw new Error('affiliate payout batch was not created');
   return { kind: 'created', batch: payoutBatch(row) };
 }
 
+// 支払結果の取込済みも、既に銀行用データを書き出した締めとして扱う。
+const exportedPayoutCondition = "(other.state IN ('exported','imported') OR other.exported_at IS NOT NULL)";
+
+async function otherExportedPayoutBatch(db: D1Database, batch: PayoutBatchRow): Promise<AffiliatePayoutBatch | null> {
+  const other = await db.prepare(
+    `SELECT other.* FROM affiliate_payout_batches other
+      WHERE other.organization_id = ? AND other.line_account_id = ? AND other.settlement_id = ?
+        AND other.id <> ? AND ${exportedPayoutCondition}
+      ORDER BY other.exported_at, other.id LIMIT 1`,
+  ).bind(batch.organization_id, batch.line_account_id, batch.settlement_id, batch.id).first<PayoutBatchRow>();
+  return other ? payoutBatch(other) : null;
+}
+
 export async function getAffiliatePayoutBatchExport(
   db: D1Database,
   input: { tenantId: string; lineAccountId: string; batchId: string },
-): Promise<{ batch: PayoutBatchRow; lines: Array<{
+): Promise<{ batch: PayoutBatchRow; otherExportedBatch: AffiliatePayoutBatch | null; lines: Array<{
   affiliateId: string; amount: number; bankCode: string; bankName: string;
   branchCode: string; branchName: string; accountType: AffiliateBankAccountType;
   encryptedAccountNumber: string; accountLast4: string; accountHolderName: string;
@@ -775,7 +817,7 @@ export async function getAffiliatePayoutBatchExport(
     account_number_encrypted: string; account_last4: string; account_holder_name: string;
   }>();
   return {
-    batch,
+    batch, otherExportedBatch: await otherExportedPayoutBatch(db, batch),
     lines: result.results.map((row) => ({
       affiliateId: row.affiliate_id, amount: Number(row.amount_minor), bankCode: row.bank_code,
       bankName: row.bank_name, branchCode: row.branch_code, branchName: row.branch_name,
@@ -788,6 +830,7 @@ export async function getAffiliatePayoutBatchExport(
 export type MarkAffiliatePayoutExportedResult =
   | { kind: 'exported'; batch: AffiliatePayoutBatch; objectKey: string }
   | { kind: 'duplicate'; batch: AffiliatePayoutBatch; objectKey: string }
+  | { kind: 'settlement_already_exported'; batch: AffiliatePayoutBatch }
   | { kind: 'changed' }
   | { kind: 'idempotency_conflict' };
 
@@ -825,18 +868,26 @@ export async function markAffiliatePayoutExported(
   }
   const now = input.now ?? new Date().toISOString();
   const result = await db.prepare(
-    `UPDATE affiliate_payout_batches
+    `UPDATE affiliate_payout_batches AS target
         SET state = 'exported', file_checksum = ?, export_object_key = ?,
             export_expires_at = ?, download_token_hash = ?, exported_at = ?,
             export_idempotency_key = ?, export_request_fingerprint = ?, version = version + 1
       WHERE id = ? AND organization_id = ? AND line_account_id = ?
-        AND version = ? AND state = 'created'`,
+        AND version = ? AND state = 'created'
+        AND NOT EXISTS (
+          SELECT 1 FROM affiliate_payout_batches other
+           WHERE other.organization_id = target.organization_id AND other.line_account_id = target.line_account_id
+             AND other.settlement_id = target.settlement_id AND other.id <> target.id
+             AND ${exportedPayoutCondition})`,
   ).bind(
     input.checksum, input.objectKey, input.expiresAt, input.downloadTokenHash, now,
     input.idempotencyKey, input.requestFingerprint, input.batchId, input.tenantId,
     input.lineAccountId, input.expectedVersion,
   ).run();
-  if (Number(result.meta.changes ?? 0) !== 1) return { kind: 'changed' };
+  if (Number(result.meta.changes ?? 0) !== 1) {
+    const winner = await otherExportedPayoutBatch(db, current);
+    return winner ? { kind: 'settlement_already_exported', batch: winner } : { kind: 'changed' };
+  }
   const updated = await db.prepare('SELECT * FROM affiliate_payout_batches WHERE id = ?').bind(input.batchId).first<PayoutBatchRow>();
   if (!updated) throw new Error('affiliate payout batch disappeared');
   return { kind: 'exported', batch: payoutBatch(updated), objectKey: input.objectKey };
