@@ -31,6 +31,7 @@ import { isDashboardNotificationData } from '@/components/dashboard/notification
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { useStaffRole } from '@/lib/staff-role'
 import { notificationDestination, notificationLinkLabel } from './destination'
+import { MarkAllReadDialog, readMarkAllRanges, sendMarkAllRead, type MarkAllCategory, type MarkAllReadRangeState } from './mark-all-read'
 import {
   NOTIFICATION_TABS,
   isLineTokenNotification,
@@ -71,8 +72,13 @@ export default function NotificationsV8() {
   const lastListFailure = useRef<string | null>(null)
   const requestId = useRef(0)
   const markingIdsRef = useRef(new Set<string>())
+  /* 1件ずつの既読の送信。まとめて既読の範囲は、これが終わってから読む（範囲の印が送信の途中でずれないように）。 */
+  const pendingMarksRef = useRef(new Set<Promise<unknown>>())
   const markingAllRef = useRef(false)
   const [markingAll, setMarkingAll] = useState(false)
+  /* まとめて既読の窓。開いた時の店・分類・世代に結ぶ。 */
+  type MarkAllTarget = { viewKey: string; generation: number; accountId: string; category: MarkAllCategory; range: MarkAllReadRangeState; changed: boolean; failure?: string }
+  const [markAllTarget, setMarkAllTarget] = useState<MarkAllTarget | null>(null)
   const viewKeyRef = useRef('')
   const viewGeneration = useRef(0)
   const renderViewKey = `${selectedAccountId ?? ''}|${filter}`
@@ -82,7 +88,7 @@ export default function NotificationsV8() {
     markingIdsRef.current.clear()
     markingAllRef.current = false
   }
-  useEffect(() => { setMarkingAll(false) }, [renderViewKey])
+  useEffect(() => { setMarkingAll(false); setMarkAllTarget(null) }, [renderViewKey])
 
   const selectFilter = (next: NotificationTab) => {
     const query = new URLSearchParams(params.toString())
@@ -161,6 +167,10 @@ export default function NotificationsV8() {
     const request = requestId.current
     const isCurrent = () => sameView(viewKey, generation, request)
     markingIdsRef.current.add(item.id)
+    /* 送信は一呼吸おいて始まるので、終わりの印はここで作る。 */
+    let settle: () => void = () => {}
+    const settled = new Promise<void>((resolve) => { settle = resolve })
+    pendingMarksRef.current.add(settled)
     const apply = (isRead: boolean) => {
       if (!isCurrent()) return
       setItems((current) => current.map((row) => (row.id === item.id ? { ...row, isRead } : row)))
@@ -171,7 +181,11 @@ export default function NotificationsV8() {
     apply(true)
     runOptimistic({
       isCurrent,
-      request: () => api.notifications.center.markRead(item.id, accountId).finally(() => { markingIdsRef.current.delete(item.id) }),
+      request: () => api.notifications.center.markRead(item.id, accountId).finally(() => {
+        markingIdsRef.current.delete(item.id)
+        pendingMarksRef.current.delete(settled)
+        settle()
+      }),
       revert: () => apply(false),
       failureMessage: '通知を既読にできませんでした。',
       retry: () => markRead(item),
@@ -183,40 +197,45 @@ export default function NotificationsV8() {
     router.push(notificationDestination(item, destinationContext))
   }
 
-  const markAllRead = () => {
+  const sameTarget = (target: MarkAllTarget, current: MarkAllTarget | null) => current !== null && current.viewKey === target.viewKey && current.generation === target.generation
+  const readMarkAllRange = async (target: MarkAllTarget, changed: boolean) => {
+    setMarkAllTarget((current) => current && sameTarget(target, current) ? { ...current, range: { state: 'loading' }, changed, failure: undefined } : current)
+    try {
+      await Promise.allSettled([...pendingMarksRef.current])
+      const ranges = await readMarkAllRanges([target.accountId], target.category)
+      setMarkAllTarget((current) => current && sameTarget(target, current) ? { ...current, range: { state: 'ready', ranges } } : current)
+    } catch {
+      setMarkAllTarget((current) => current && sameTarget(target, current) ? { ...current, range: { state: 'error' } } : current)
+    }
+  }
+  const openMarkAll = () => {
     if (!canMarkRead || !selectedAccountId || !counts || counts.unread === 0 || markingAllRef.current) return
-    const accountId = selectedAccountId
-    const viewKey = viewKeyRef.current
-    const generation = viewGeneration.current
-    const request = requestId.current
-    const isCurrent = () => sameView(viewKey, generation, request)
-    const beforeItems = items
-    const beforeCounts = counts
-    const scope = markAllCategoryForTab(filter)
-    const unreadInView = items.filter((row) => !row.isRead).length
+    const target: MarkAllTarget = { viewKey: viewKeyRef.current, generation: viewGeneration.current, accountId: selectedAccountId, category: markAllCategoryForTab(filter), range: { state: 'loading' }, changed: false }
+    setMarkAllTarget(target)
+    void readMarkAllRange(target, false)
+  }
+  const confirmMarkAll = async () => {
+    const target = markAllTarget
+    if (!target || target.range.state !== 'ready' || markingAllRef.current) return
+    if (viewKeyRef.current !== target.viewKey || viewGeneration.current !== target.generation) return
+    const isCurrent = () => viewKeyRef.current === target.viewKey && viewGeneration.current === target.generation
     markingAllRef.current = true
     setMarkingAll(true)
-    setItems((current) => current.map((row) => ({ ...row, isRead: true })))
-    setCounts((current) => (
-      current
-        ? { ...current, unread: scope === 'all' ? 0 : Math.max(0, current.unread - unreadInView) }
-        : current
-    ))
-    runOptimistic({
-      isCurrent,
-      request: () => api.notifications.center.markAllRead(accountId, scope).finally(() => {
-        markingAllRef.current = false
-        if (viewKeyRef.current === viewKey && viewGeneration.current === generation) setMarkingAll(false)
-      }),
-      revert: () => {
-        if (!isCurrent()) return
-        setItems(beforeItems)
-        setCounts(beforeCounts)
-      },
-      failureMessage: '通知をまとめて既読にできませんでした。',
-      retry: markAllRead,
-      onSuccess: () => { if (isCurrent()) void load(0, false) },
-    })
+    try {
+      const outcome = await sendMarkAllRead(target.range.ranges, target.category)
+      if (!isCurrent()) return
+      if (outcome.changed && !outcome.failed) { void readMarkAllRange(target, true); return }
+      if (outcome.failed) {
+        setMarkAllTarget((current) => current && sameTarget(target, current) ? { ...current, failure: '通知をまとめて既読にできませんでした。もう一度お試しください。' } : current)
+        void load(0, false)
+        return
+      }
+      setMarkAllTarget(null)
+      void load(0, false)
+    } finally {
+      markingAllRef.current = false
+      if (isCurrent()) setMarkingAll(false)
+    }
   }
 
   const filters = NOTIFICATION_TABS.map((tab) => ({ id: tab.value, label: tab.label, count: counts ? notificationTabCount(counts, tab.value) : null }))
@@ -231,7 +250,7 @@ export default function NotificationsV8() {
       title="通知"
       help="musubo からの通知です。運用の異常、メンテナンス、新しい版の知らせが届きます。"
       actions={canMarkRead ? (
-        <Button variant="secondary" busy={markingAll} busyLabel="処理中…" widthReserve="idle" onClick={() => { void markAllRead() }} disabled={!counts || counts.unread === 0}>
+        <Button variant="secondary" busy={markingAll} busyLabel="処理中…" widthReserve="idle" onClick={openMarkAll} disabled={!counts || counts.unread === 0}>
           <CheckCheck aria-hidden="true" className={styles.buttonIcon} />
           {filter === 'system' ? 'この分類をすべて既読にする' : 'すべて既読にする'}
         </Button>
@@ -312,6 +331,20 @@ export default function NotificationsV8() {
           </p>
           <TextLink href="/line-notifications?tab=operator">通知設定</TextLink>
         </div>
+
+        {markAllTarget && selectedAccountId ? (
+          <MarkAllReadDialog
+            open={markAllTarget.viewKey === renderViewKey && markAllTarget.generation === viewGeneration.current && canMarkRead}
+            category={markAllTarget.category}
+            range={markAllTarget.range}
+            changed={markAllTarget.changed}
+            failure={markAllTarget.failure}
+            busy={markingAll}
+            accounts={[{ id: markAllTarget.accountId }]}
+            onConfirm={confirmMarkAll}
+            onCancel={() => setMarkAllTarget(null)}
+          />
+        ) : null}
 
         {hasMore ? (
           <div className={styles.more}>
