@@ -201,3 +201,59 @@ test('枠が自分の地・線・影で見えている時は、寄せた分を�
     assert.deepEqual((await page.evaluate(scan)).map(f => [f.text, f.measure.left, f.measure.right]), [['band', 0, 0]])
   } finally { await browser.close() }
 })
+
+// 枠は見えないまま左右24内側に寄り、帯は枠の端に付く。見える境界の有無だけを変えて端の取り方を確かめる。
+const readEdges = async (page, html) => { await page.setContent(html); return (await page.evaluate(scan)).map(f => [f.text, f.measure.left, f.measure.right]) }
+const plainMain = (surface, { page = '', frame = '', wrap = '' } = {}) => `<style>body{margin:0;${page}}</style>
+  <main style="position:relative;width:1000px;margin-left:100px;font:16px/20px sans-serif;${surface}"><div style="${wrap}"><div data-page-template="list" style="margin:0 24px;${frame}">
+  <header data-template-region="heading"><h1 data-page-title style="margin:0;position:relative;left:24px">タグ</h1></header>${band('margin:0')}</div></div></main>`
+
+test('外側の面が目に見えない時は板と数えず、枠の端から測る', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 600 } })
+    for (const surface of [
+      'background:rgba(255,255,255,0)', 'border:1px solid transparent', 'border:0 solid #000', 'outline:1px solid transparent',
+      'box-shadow:0 0 #0000', 'box-shadow:0 0 0 0 #000', 'box-shadow:0 0 0 1px transparent', 'box-shadow:0 1px 0 #0002', 'box-shadow:0 4px 2px -4px #000',
+      'box-shadow:inset 0 1px 0 #0002', 'box-shadow:inset 0 0 0 1px #0000', 'background:#fff', 'background:rgba(255,255,255,.5)',
+    ]) assert.deepEqual(await readEdges(page, plainMain(surface)), [['band', 0, 0]], surface)
+    // body が透けていても、後ろは白として比べる。
+    assert.deepEqual(await readEdges(page, plainMain('background:#fff', { page: 'background:transparent' })), [['band', 0, 0]])
+    // 同じ外側が本当に見えていれば、寄せた24を余白に数える。
+    for (const surface of ['background:#fafafb', 'background:oklch(0.9 0.05 200)', 'border:1px solid #ccc', 'outline:1px solid #ccc', 'box-shadow:0 0 0 1px #0002', 'box-shadow:0 1px 2px #0003', 'box-shadow:inset 0 0 0 1px #0002', 'box-shadow:0 0 #0000, 0 0 0 1px #0002'])
+      assert.deepEqual(await readEdges(page, plainMain(surface)), [], surface)
+  } finally { await browser.close() }
+})
+
+test('枠の線が外枠・全周の内側の線・片側だけの線でも、その端で止まる', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 600 } })
+    const seen = frame => readEdges(page, plainMain('background:#fafafb', { page: 'background:#f2f3f5', frame }))
+    assert.deepEqual(await seen('outline:1px solid #ccc'), [['band', 0, 0]])
+    assert.deepEqual(await seen('box-shadow:inset 0 0 0 1px #0002'), [['band', 0, 0]])
+    assert.deepEqual(await seen('background-image:linear-gradient(#eee,#ddd)'), [['band', 0, 0]])
+    // 片側だけの線・影は、その側だけの端になる。反対側は外の板まで測る。
+    assert.deepEqual(await seen('border-left:1px solid #ccc'), [['band', 1, 24]])
+    assert.deepEqual(await seen('border-right:1px solid #ccc'), [['band', 24, 1]])
+    assert.deepEqual(await seen('box-shadow:-1px 0 0 #0002'), [['band', 0, 24]])
+    assert.deepEqual(await seen('box-shadow:1px 0 0 #0002'), [['band', 24, 0]])
+    assert.deepEqual(await seen('box-shadow:inset 1px 0 0 #0002'), [['band', 0, 24]])
+    assert.deepEqual(await seen('box-shadow:inset -1px 0 0 #0002'), [['band', 24, 0]])
+    // 枠と main の間にある面でも止まる。左の線は間の面、右は外の板。
+    assert.deepEqual(await readEdges(page, plainMain('background:#fafafb', { page: 'background:#f2f3f5', wrap: 'margin-left:24px;border-left:1px solid #ccc', frame: 'margin:0 24px 0 0' })), [['band', 1, 24]])
+  } finally { await browser.close() }
+})
+
+test('型の枠が main を包む時も止まり、見える main か枠の端から測る', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 600 } })
+    const outside = (body, frame, main, part) => `<style>body{margin:0;${body}}</style><div data-page-template="list" style="width:1000px;margin-left:100px;${frame}"><main style="${main}"><h1 data-page-title style="margin:0 0 0 24px">タグ</h1>${band(part)}</main></div>`
+    for (const body of ['', 'background:#f2f3f5']) {
+      assert.deepEqual(await readEdges(page, outside(body, '', '', 'margin:0')), [['band', 0, 0]])
+      assert.deepEqual(await readEdges(page, outside(body, '', '', 'margin:0 24px')), [])
+      assert.deepEqual(await readEdges(page, outside(body, 'padding:0 24px;box-sizing:border-box', 'border:1px solid #ccc', 'margin:0')), [['band', 1, 1]])
+    }
+  } finally { await browser.close() }
+})
