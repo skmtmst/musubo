@@ -1,6 +1,6 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CircleHelp, Download, FileText, Lock } from 'lucide-react'
 import {
   api,
@@ -9,6 +9,8 @@ import {
   type AffiliatePayoutBatch,
 } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { isUncertainFailure } from './uncertain-failure'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -35,30 +37,61 @@ export function SettlementCloseDialog({
   accountId,
   onClose,
   onClosed,
+  onFoundClosed,
 }: {
   preview: AffiliateAccountSettlementPreview | null
   accountId: string
   onClose: () => void
   onClosed: (result: AffiliateAccountSettlementResult) => void
+  /** 返事が途切れた後の読み直しで、締め済みだと分かった時。 */
+  onFoundClosed: () => void
 }) {
   const saveErrors = useSaveFormErrors()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState('')
+  const [unsure, setUnsure] = useState<'reading' | 'open' | 'unreadable' | null>(null)
+  const shown = useRef(preview)
+  shown.current = preview
 
   useEffect(() => {
     if (!preview) return
     setError('')
+    setUnsure(null)
     setIdempotencyKey(crypto.randomUUID())
   }, [preview])
 
   const excludedZero = preview?.excludedZeroAmount ?? null
   const missing = preview?.affiliates.filter((item) => !item.bankProfileRegistered) ?? []
 
+  /* 締められたか確認できない時は、台帳を読んで今の状態を示す。取得中の読み取りは送る前の台帳かもしれないので使わない。 */
+  const readClosed = async () => {
+    if (!preview) return
+    setBusy(true)
+    setUnsure('reading')
+    try {
+      invalidateApiReads('/api/affiliate-settlements')
+      const current = await api.affiliates.settlementCurrent(accountId, { periodFrom: preview.periodFrom, periodTo: preview.periodTo })
+      if (shown.current !== preview) return
+      if (!current.success) throw new Error(current.error)
+      if (current.data) {
+        onFoundClosed()
+        onClose()
+      } else {
+        setUnsure('open')
+      }
+    } catch {
+      if (shown.current === preview) setUnsure('unreadable')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const closeSettlement = async () => {
     if (!preview || busy) return
     setBusy(true)
     setError('')
+    setUnsure(null)
     try {
       const response = await api.affiliates.closeSettlement({
         lineAccountId: accountId,
@@ -70,6 +103,10 @@ export function SettlementCloseDialog({
       onClosed(response.data)
       onClose()
     } catch (cause) {
+      if (isUncertainFailure(cause)) {
+        await readClosed()
+        return
+      }
       const fieldFailure = saveErrors.capture(cause);
 
       if (!fieldFailure) {
@@ -96,6 +133,20 @@ export function SettlementCloseDialog({
         <div className={styles.closeBody}>
           {/* 絵 usDpO：説明・対象・合計・注意・ボタンを間 12 で縦に並べる。ボタンは窓の帯ではなく本文の続き（真ん中）。 */}
           <p className={styles.closeDesc}>締めると、この期間に認めた成果の金額が固定されます。締めたあとに成果を取り消すと、次の支払いで差し引きます。</p>
+          {unsure ? (
+            <Notice
+              tone="warn"
+              role="alert"
+              message={`期間を締められたか、確認できませんでした。${unsure === 'reading'
+                ? '今の状態を読み直しています。'
+                : unsure === 'open'
+                  ? '読み直したところ、この期間はまだ締められていません。もう一度［締める］を押せます。二重には締めません。'
+                  : '今の状態も読み直せませんでした。通信を確かめて、読み直してください。'}`}
+              action={unsure === 'unreadable' ? (
+                <Button type="button" onClick={() => { void readClosed() }} disabled={busy}>今の状態を読み直す</Button>
+              ) : undefined}
+            />
+          ) : null}
           <dl className={styles.closeLines}>
             <div><dt>対象</dt><dd>{`${formatNumber(preview.affiliates.length)} 人・${formatNumber(preview.conversionCount)} 件`}</dd></div>
             <div>
@@ -132,7 +183,8 @@ export function SettlementCloseDialog({
               type="button"
               variant="primary"
               onClick={() => { if (preview.conversionCount) void closeSettlement() }}
-              disabled={busy || !preview.conversionCount}
+              disabled={busy || !preview.conversionCount || unsure === 'unreadable'}
+              title={unsure === 'unreadable' ? '今の状態を読み直すと押せます' : undefined}
               busy={busy}
               busyLabel="締めています"
             >

@@ -4,7 +4,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 
 
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
-import { NETWORK_FAILURE_MESSAGE } from '@/lib/api/transport/errors'
+import { isUncertainFailure } from './uncertain-failure'
 import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, type StatementResendOutcome } from './statement-resend-outcome'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { daysUntilClose } from './payment-dates'
@@ -101,27 +101,8 @@ function getOrCreateStatementKey(
 }
 
 function isUncertainStatementFailure(err: unknown): boolean {
-  if (isApiErrorInstance(err)) {
-    return (err.status >= 500 || err.status === 408 || err.status <= 0) && err.code !== 'STATEMENT_STORAGE_FAILED'
-  }
-  if (err instanceof TypeError || err instanceof SyntaxError) return true
-  if (
-    err
-    && typeof err === 'object'
-    && 'name' in err
-    && (err.name === 'AbortError' || err.name === 'TimeoutError')
-  ) {
-    return true
-  }
-  if (err instanceof Error) {
-    if (err.message === NETWORK_FAILURE_MESSAGE) return true
-    if (/failed to fetch|network\s*error|load failed|timeout|timed out|socket hang up|econnreset|通信できませんでした|時間内に応答がありませんでした/i.test(err.message)) {
-      return true
-    }
-    /* 運用者向けの理由が付いた失敗だけを、送れなかったと言い切る。 */
-    return !/[ぁ-んァ-ヶ一-龠]/u.test(err.message)
-  }
-  return true
+  if (isApiErrorInstance(err) && err.code === 'STATEMENT_STORAGE_FAILED') return false
+  return isUncertainFailure(err)
 }
 
 function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
@@ -1372,6 +1353,10 @@ export default function PaymentTab() {
               setPayoutKey(crypto.randomUUID())
               bumpScopedMemory((v) => v + 1)
               notifyToast('締めの記録を追記しました。')
+            }}
+            onFoundClosed={() => {
+              void load()
+              notifyToast('返事は途切れましたが、この期間は締め済みです。')
             }}
           />
           <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
