@@ -181,4 +181,57 @@ describe('通知一覧とベルのまとめて既読の範囲と件数照合', (
       code: 'INVALID_BULK_SCOPE',
     });
   });
+
+  test('件数とmaxRowIdが一致していても対象の中身やtokenが異なれば 409 BULK_SCOPE_CHANGED で断る', async () => {
+    insertNotification('n1', '2026-10-01T10:00:00.000+09:00', 'error');
+    insertNotification('n2', '2026-10-01T10:01:00.000+09:00', 'error');
+    insertNotification('n3', '2026-10-01T10:02:00.000+09:00', 'error');
+    insertRead('staff-a', 'n1', '2026-10-01T10:03:00.000+09:00');
+
+    const listRes = await createApp().request('/api/notifications/center?lineAccountId=account-a&category=error', {}, { DB: db.db } as Env['Bindings']);
+    const listBody = await listRes.json() as { data: { readScopes: { error: BulkSnapshotScope } } };
+    const scope = listBody.data.readScopes.error;
+    expect(scope.expectedCount).toBe(2);
+
+    // token だけが違う場合
+    const wrongTokenRes = await createApp().request('/api/notifications/center/read-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lineAccountId: 'account-a',
+        category: 'error',
+        scope: { ...scope, token: '0'.repeat(64) },
+      }),
+    }, { DB: db.db } as Env['Bindings']);
+    expect(wrongTokenRes.status).toBe(409);
+    expect(await wrongTokenRes.json()).toMatchObject({
+      success: false,
+      code: 'BULK_SCOPE_CHANGED',
+      data: { currentCount: 2 },
+    });
+    expect(readRow('staff-a', 'n2')).toBeUndefined();
+    expect(readRow('staff-a', 'n3')).toBeUndefined();
+
+    // maxRowId と未読件数(2件)は同じまま、未読の対象が [n2, n3] から [n1, n3] へ入れ替わった場合
+    db.raw.prepare(`DELETE FROM staff_notification_reads WHERE staff_id = 'staff-a' AND notification_id = 'n1'`).run();
+    insertRead('staff-a', 'n2', '2026-10-01T10:04:00.000+09:00');
+
+    const swappedRes = await createApp().request('/api/notifications/center/read-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lineAccountId: 'account-a',
+        category: 'error',
+        scope,
+      }),
+    }, { DB: db.db } as Env['Bindings']);
+    expect(swappedRes.status).toBe(409);
+    expect(await swappedRes.json()).toMatchObject({
+      success: false,
+      code: 'BULK_SCOPE_CHANGED',
+      data: { currentCount: 2 },
+    });
+    expect(readRow('staff-a', 'n1')).toBeUndefined();
+    expect(readRow('staff-a', 'n3')).toBeUndefined();
+  });
 });

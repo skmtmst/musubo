@@ -23,3 +23,15 @@ export interface BroadcastRetryBreakdown {
   interpolation: number;
   unsent: number;
 }
+
+export interface BroadcastRetryScopeSnapshot {
+  version: number;
+  retryableCount: number;
+  inactiveAccountCount: number;
+  outOfScopeUnsentCount: number;
+  retryBreakdown: BroadcastRetryBreakdown;
+  retryScopes: {
+    all: BroadcastRetryScope;
+    withoutStopped: BroadcastRetryScope;
+  };
+}

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestD1, insertFriend } from '../../test-utils/d1-sqlite.js';
 import { processQueuedBroadcasts, processBroadcastSend } from './broadcast.js';
-import { closeClaimsForStop, countBroadcastLedger, deriveBroadcastDisplayStatus, reopenFailedClaims, reopenUnsentClaims, updateBroadcastStatus, beginBroadcastRetryAttempt, requestBroadcastStop, resumeBroadcastSending } from '@line-crm/db';
+import { beginUnscopedBroadcastRetryAttempt, closeClaimsForStop, countBroadcastLedger, deriveBroadcastDisplayStatus, reopenFailedClaims, reopenUnsentClaims, updateBroadcastStatus, beginBroadcastRetryAttempt, requestBroadcastStop, resumeBroadcastSending } from '@line-crm/db';
 import { prepareHqBroadcast, dispatchHqBroadcast } from '../../services/hq-broadcasts.js';
 
 const sends = vi.hoisted(() => [] as string[]);
@@ -243,13 +243,14 @@ it('重複除外の中断後は送信途中の相手を送達不明にし、残�
 it('前の再送で未送信のまま残った宛先も、次の再送では送れる', async () => {
   const f = createTestD1(); opened.push(f);
   f.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('a','店A','ca','fake','fake'),('b','店B','cb','fake','fake');
-    INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids,dedup_priority,status,batch_offset,track_links,send_attempt_no)
-    VALUES('bcast','試験','text','案内','multi-account-dedup','["a","b"]','["a","b"]','sending',0,0,3)`);
+    INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids,dedup_priority,status,stopped_at,batch_offset,track_links,send_attempt_no,lock_version)
+    VALUES('bcast','試験','text','案内','multi-account-dedup','["a","b"]','["a","b"]','sending','2026-11-21T10:00:00.000+09:00',0,0,2,1)`);
   insertFriend(f.raw,'first',{line_account_id:'a'}); insertFriend(f.raw,'second',{line_account_id:'a'}); insertFriend(f.raw,'third',{line_account_id:'b'});
   const {computeDedupBroadcastPreview} = await import('../../services/dedup-broadcast.js');
   const audience = await computeDedupBroadcastPreview(f.db,['a','b'],['a','b']);
   f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(JSON.stringify({sentIdentKeys:[],audience}));
   f.raw.exec("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state) VALUES('bcast','first','a',2,'claimed')");
+  expect(await beginUnscopedBroadcastRetryAttempt(f.db,{id:'bcast',expectedVersion:1})).toMatchObject({changes:1,attemptNo:3,reopened:3});
   await processQueuedBroadcasts(f.db,client);
   expect(new Set(sends)).toEqual(new Set(['Ufirst','Usecond','Uthird']));
   expect(f.raw.prepare("SELECT attempt_no,state FROM broadcast_send_claims WHERE broadcast_id='bcast' AND friend_id='first'").get()).toEqual({attempt_no:3,state:'sent'});

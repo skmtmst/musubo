@@ -28,3 +28,12 @@ export function bulkScopeConflict(currentCount: number) {
     error: '対象が変わりました。画面を読み直してからやり直してください。',
     data: { currentCount } };
 }
+
+export function outOfScopeUnsentClaimConflict(currentCount: number, outOfScopeUnsentCount: number) {
+  return {
+    success: false as const,
+    code: 'OUT_OF_SCOPE_UNSENT_CLAIM',
+    error: '送信記録と未決着の押さえが食い違う宛先があるため、再送を開始できません。宛先の状態を確認してください。',
+    data: { currentCount, outOfScopeUnsentCount },
+  };
+}
