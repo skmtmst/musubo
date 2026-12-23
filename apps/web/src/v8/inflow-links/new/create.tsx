@@ -208,13 +208,14 @@ function InflowCreate() {
       const statusOf = (result: PromiseSettledResult<{ success: boolean }>): CandidateKindStatus =>
         result.status === 'fulfilled' && result.value.success ? 'ready' : result.status === 'rejected' && isForbidden(result.reason) ? 'forbidden' : 'error'
       setKindStatus({ tag: statusOf(t), template: statusOf(tp), scenario: statusOf(s) })
+      // 「使える」と知らせた種類は、ほかの口が失敗しても候補を入れる（使えるのに空で「今は選べません」と出さない）。
+      if (t.status === 'fulfilled' && t.value.success) setTags(t.value.data)
+      if (s.status === 'fulfilled' && s.value.success) setScenarios(s.value.data)
+      if (tp.status === 'fulfilled' && tp.value.success) setTemplates(tp.value.data as unknown as Template[])
       const required=[t,s,tp,tg,g]
       if(required.some(result=>result.status==='rejected'||!result.value.success)||p.status==='rejected'||(!p.value.success&&p.value.error!=='feature_disabled')){setCandidatesError(true);return}
-      if (t.status === 'fulfilled' && t.value.success) setTags(t.value.data)
       if (tg.status === 'fulfilled' && tg.value.success) setTagGroups(tg.value.data)
-      if (s.status === 'fulfilled' && s.value.success) setScenarios(s.value.data)
       if (p.status === 'fulfilled' && p.value.success) setPools(p.value.data)
-      if (tp.status === 'fulfilled' && tp.value.success) setTemplates(tp.value.data as unknown as Template[])
       if (g.status === 'fulfilled' && g.value.success) setGenres(g.value.data)
     })
     return () => { cancelled = true }
