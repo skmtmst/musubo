@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { ArrowLeftToLine, ArrowRightToLine } from 'lucide-react'
+import './inbox-panel-grip-tokens.css'
 import styles from './inbox-panel-grip.module.css'
 
 /**

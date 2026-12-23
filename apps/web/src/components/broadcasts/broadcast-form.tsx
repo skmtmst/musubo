@@ -826,10 +826,7 @@ export default function BroadcastForm({
   })
   /** 検査で落ちたとき。メッセージの段の不備は欄で知らせて移り、ほかの段は帯（［〇〇へ移動］つき）。 */
   const rejectValidation = (validationError: string) => {
-    if (validationStep() === 'message' && fields.submit().length > 0) {
-      setValidationError('保存できません。赤い枠の欄を確認してください。', validationError)
-      return
-    }
+    if (validationStep() === 'message' && fields.submit().length > 0) { setValidationError('保存できません。赤い枠の欄を確認してください。', validationError); return }
     if (validationError === validate()) setValidationError(validationError)
     else setError(validationError)
   }

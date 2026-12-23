@@ -15,6 +15,7 @@ import Avatar from '@/components/shared/avatar'
 import IconButton from './icon-button'
 import ActionMenu from './action-menu'
 import { HeadOperatorMenu, HeadStatusMenu, type HeadStatus } from './inbox-head-menus'
+import './inbox-conversation-head-tokens.css'
 import styles from './inbox-conversation-head.module.css'
 
 export default function ConversationHead({
