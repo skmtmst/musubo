@@ -1,3 +1,4 @@
+import {FolderWriteFailure} from '../lib/folder-write-failure.js';
 import {tagDefinitionError} from './tag-definition-error.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context } from 'hono';
@@ -624,7 +625,7 @@ tags.patch('/api/tag-groups/:id', requireRole('owner', 'admin'), inputJsonBounda
     if (!group) return c.json({ success: false, error: 'Not found' }, 404);
     return c.json({ success: true, data: serializeTagGroup(group) });
   } catch (err) {
-    throw err;
+    throw new FolderWriteFailure(err,'tag_group_update');
   }
 });
 
