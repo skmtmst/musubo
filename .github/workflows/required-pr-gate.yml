@@ -1137,6 +1137,11 @@ jobs:
       - name: Store comparison delta labels stay inside their values
         if: steps.scope.outputs.run == 'true' && matrix.shard == 'general'
         run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/store-compare-layout.test.mjs
+      # 顧客情報の欄の値の文字は、CSS の文字ではなく実ブラウザの計算後の
+      # 大きさ・太さで見る（項目名と同じ大きさ・中身がある値だけ 600・空は 400）。
+      - name: Customer info values match the label size and weight rule
+        if: steps.scope.outputs.run == 'true' && matrix.shard == 'general'
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/customer-info-value-size.test.mjs
       - name: Inventory edge insets, folder dots and page actions on all admin screens
         if: steps.scope.outputs.run == 'true' && matrix.shard == 'inventory'
         run: node apps/web/scripts/v8-guard/presentation-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/presentation --compare-url '${{ steps.scope.outputs.compare == 'true' && 'http://127.0.0.1:4311' || '' }}'
