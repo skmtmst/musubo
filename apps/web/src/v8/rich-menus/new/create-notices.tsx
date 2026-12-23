@@ -19,7 +19,7 @@ export function RichMenuCreateNotices({
   notice: string
   onCloseNotice: () => void
   pruneNotice: string
-  onClosePruneNotice: () => void
+  onClosePruneNotice?: () => void
 }) {
   const lockReason = usePermissionLockReason(canOperate, 'manager')
   return (
