@@ -105,13 +105,20 @@ type Target = { kind: 'conversion' | 'tag' | 'form'; id: string; name: string }
 type Step = { label: string; kind: string; value: string; matchBase?: Record<string, string>; other: boolean }
 
 /** 選ぶ欄の値。種類だけの段は kind、相手のある段は kind:id、それ以外は「ほかの条件」。 */
-export function choiceOf(step: Pick<Step, 'kind' | 'value' | 'other'>, targets: Target[]): string {
+export function choiceOf(step: Pick<Step, 'kind' | 'value' | 'other'>, targets: Target[], status: TargetsStatus = READY_TARGETS): string {
   if (step.other) return OTHER
   if (!kindNeedsValue(step.kind)) return step.kind
   if (targets.some((t) => t.kind === step.kind && t.id === step.value)) return `${step.kind}:${step.value}`
   if (!step.value) return `${step.kind}:`
+  // 相手の一覧を読み終えるまでは「ほかの条件」と決めつけず、選んだ相手のまま待つ。
+  if (step.kind in status && status[step.kind as Target['kind']] !== 'ready') return `${step.kind}:${step.value}`
   return OTHER
 }
+
+/** 相手の種類ごとの読み込みの状態。 */
+export type TargetsStatus = Record<Target['kind'], 'loading' | 'ready' | 'error'>
+const READY_TARGETS: TargetsStatus = { conversion: 'ready', tag: 'ready', form: 'ready' }
+const LOADING_TARGETS: TargetsStatus = { conversion: 'loading', tag: 'loading', form: 'loading' }
 
 const EMPTY_LABEL: Record<Target['kind'], string> = Object.assign(Object.create(null), { conversion: '成果（成果地点を選ぶ）', tag: 'タグ（タグを選ぶ）', form: 'フォーム（フォームを選ぶ）' })
 
@@ -137,6 +144,8 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
     ],
   )
   const [targets, setTargets] = useState<Target[]>([])
+  const [targetsStatus, setTargetsStatus] = useState<TargetsStatus>(LOADING_TARGETS)
+  const [targetsRetry, setTargetsRetry] = useState(0)
   const [expectedVersion, setExpectedVersion] = useState(edit?.expectedVersionNumber ?? 0)
   const [versionContext, setVersionContext] = useState({ segment: edit?.segment, comparisonGroups: edit?.comparisonGroups })
   const [saving, setSaving] = useState(false)
@@ -178,6 +187,7 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
   // 何をしたらの相手（成果地点・タグ・フォーム）。読めなかったものは並べないだけ（IDで決める道は残る）。
   useEffect(() => {
     let active = true
+    setTargetsStatus(LOADING_TARGETS)
     void Promise.allSettled([
       api.conversions.definitions({ from: isoDay(-365), to: isoDay(0), lineAccountId: accountId, sort: 'name_asc', limit: 100 }),
       api.tags.list({ accountId }),
@@ -200,9 +210,11 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
         next.unshift({ kind: 'conversion', id: presetConversion.id, name: presetConversion.name })
       }
       setTargets(next)
+      const ok = (result: PromiseSettledResult<{ success: boolean }>) => result.status === 'fulfilled' && result.value.success ? 'ready' as const : 'error' as const
+      setTargetsStatus({ conversion: ok(conversions), tag: ok(tags), form: ok(forms) })
     })
     return () => { active = false }
-  }, [accountId, presetConversion?.id, presetConversion?.name])
+  }, [accountId, presetConversion?.id, presetConversion?.name, targetsRetry])
 
   const options = useMemo(() => {
     const list: Array<{ value: string; label: string }> = [
@@ -407,7 +419,10 @@ export default function FunnelFormV8({ accountId, onCancel, onCreated, edit, pre
                       error={fieldErrors[`fn-v8-choice-${i}`]}
                       aria-label={`${i + 1}段目で何をしたら進むか`}
                       size="full"
-                      value={choiceOf(step, targets)}
+                      value={choiceOf(step, targets, targetsStatus)}
+                      noun={step.kind === 'conversion' ? '成果地点' : step.kind === 'tag' ? 'タグ' : step.kind === 'form' ? 'フォーム' : undefined}
+                      candidatesStatus={step.kind in targetsStatus ? targetsStatus[step.kind as Target['kind']] : undefined}
+                      onRetryCandidates={() => setTargetsRetry((n) => n + 1)}
                       onChange={(value) => choose(i, value)}
                       options={optionsFor(step)}
                     /></SaveErrorField>
