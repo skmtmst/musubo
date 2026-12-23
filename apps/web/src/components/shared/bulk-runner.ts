@@ -16,7 +16,8 @@ import { BulkRunStopped, bulkStoppedElsewhereMessage, bulkStoppedMessage, sameId
  *   2回通信する操作は、間で ensureCurrent() を呼ぶ（消えていたらその行は送らず「一覧にありません」）。
  * - 一覧の読み込み中は、次の行を書かずに読み込みが終わるのを待つ。自分の書き込みで一覧が
  *   読み込みが入っても止まらず、読み込み後の一覧で残りを照らす。
- * - 途中で店・条件・権限が変わったら残りは書かず、終わった件数と残りを知らせる。
+ * - 途中で店・条件・権限が変わったら残りは書かず、終わった件数と残りを知らせる。店・条件が一度でも
+ *   変われば、元の店・条件へ戻っても前の実行は続けない（scope の文字ではなく、変わるたびに進む世代で比べる）。
  *   遅れて来た返事は interrupted として返すだけで、呼び手は選択や結果の欄に触らない。
  * - 二度押しは同期の ref で止める。読み込み中・権限なしの間は始めない（blocked）。
  */
@@ -101,13 +102,17 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
 }): BulkRunner<T> {
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false; wake() } }, [])
-  const state = useRef({ getId, live, scope, allowed, loading })
-  state.current = { getId, live, scope, allowed, loading }
+  /* scope が変わるたびに世代を進める。A→B→A と戻っても世代は戻らないので、前の実行とは別物になる。 */
+  const generation = useRef({ scope, count: 0 })
+  if (generation.current.scope !== scope) generation.current = { scope, count: generation.current.count + 1 }
+  const key = `${generation.current.count}|${scope}`
+  const state = useRef({ getId, live, scope: key, allowed, loading })
+  state.current = { getId, live, scope: key, allowed, loading }
   const waiters = useRef<Array<() => void>>([])
   const wake = () => { const list = waiters.current; waiters.current = []; list.forEach(resolve => resolve()) }
   /* 読み込みが終わった・条件が変わった時に、待っている実行を起こす。 */
   useEffect(() => { if (!loading) wake() }, [loading])
-  useEffect(() => { wake() }, [scope, allowed])
+  useEffect(() => { wake() }, [key, allowed])
   const account = readAccount()
   const accountRef = useRef(account); accountRef.current = account
   /*
@@ -117,7 +122,7 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
   type Run = { scope: string; place: { id: string | null; name: string | undefined } | null }
   const running = useRef<Run | null>(null)
   const [runScope, setRunScope] = useState<string | null>(null)
-  const busy = runScope !== null && runScope === scope
+  const busy = runScope !== null && runScope === key
 
   const idOf = (row: T) => state.current.getId(row)
   const effective = (applies?: (row: T) => boolean) => state.current.live.filter(row => applies?.(row) ?? true)
@@ -153,7 +158,7 @@ export function useBulkRunner<T>({ getId, live, scope, allowed, loading = false 
   return {
     busy,
     blocked: busy || loading || !allowed,
-    scopeKey: scope,
+    scopeKey: key,
     blockedReason: loading ? BULK_LOADING_REASON : undefined,
     targets: effective,
     verify: (fixedIds, options = {}) => {
