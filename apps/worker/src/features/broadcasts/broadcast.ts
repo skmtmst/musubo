@@ -9,7 +9,7 @@ import { finishDedupBroadcast, recoverDispatchedDedupClaims } from './broadcast-
 import { countPreLedgerDedupSent } from '../../services/dedup-broadcast-progress.js';
 import { parseStoredConditions, stealthChunkSize } from './broadcast-queue-planning.js';
 export { stealthChunkSize } from './broadcast-queue-planning.js';
-import { assertLimitedAudienceNames, storedDeliveryLimit, limitedDeliveryPlan, freezeLimitedAudience, holdLimitedBroadcast, renewLimitedReservation, LimitedBroadcastError } from './broadcast-delivery-limit.js';
+import { assertLimitedAudienceNames, storedDeliveryLimit, limitedDeliveryPlan, freezeLimitedAudience, holdLimitedBroadcast, renewLimitedReservation, LimitedBroadcastError, limitedBroadcastReason } from './broadcast-delivery-limit.js';
 import { scopeStoredBroadcastSegmentQuery, restrictSegmentInput, scopedFriendIds, storedBroadcastFriendScope } from '../../services/segment-query-scope.js';
 import { BROADCAST_DEFINITION_GUARD_SQL, broadcastDefinitionGuardArgs } from './broadcast-definition-guard.js';
 import { logger } from '@line-crm/shared/server';
@@ -594,7 +594,7 @@ export async function guardScheduledBroadcastQuota(
       }
       return { blocked: false, recipientLimitCount: count };
     } catch (error) {
-      return { blocked: true, message: error instanceof Error ? error.message : '送る人数と送信枠を確かめ直してください。' };
+      return { blocked: true, message: limitedBroadcastReason(error, '送る人数と送信枠を確かめ直してください。') };
     }
   }
   if (!accountId) return { blocked: false };
@@ -1182,7 +1182,7 @@ async function processQueuedBroadcastBatches(
       return;
     }
     try { await renewLimitedReservation(db,broadcast,friends.length-currentOffset); } catch (error) {
-      await holdLimitedBroadcast(db,broadcast,error instanceof Error?error.message:'送信枠を確認できません。');
+      await holdLimitedBroadcast(db,broadcast,limitedBroadcastReason(error,'送信枠を確認できません。'));
       return;
     }
     const batch = friends.slice(currentOffset, currentOffset + deliveryBatchSize);
