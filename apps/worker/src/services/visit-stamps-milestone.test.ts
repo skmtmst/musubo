@@ -209,6 +209,26 @@ it('次の種類が停止中でも前の満杯カードの未使用特典を使�
  expect(next.previousCards?.find(x=>x.issuedCardId===full.issuedCardId)?.rewardGroups[0].status).toBe('used');
 });
 
+it('次の種類の会員が同時に更新されたら、ゴール使用と後継発行をまとめて取り消す',async()=>{
+ const silver=await saveStampCard(fixture.db,tenant,{name:'シルバー',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings});
+ const normal=await saveStampCard(fixture.db,tenant,{name:'ノーマル',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings:{...settings,completion:'next_card',nextCardId:silver.id}});
+ const full=await grantStamps(fixture.db,{cardId:normal.id,friendId:'friend',accountId:'shop',count:20,requestId:'fill',kind:'manual',reason:'来店',actorId:'staff'});
+ const goal=await offerStampReward(fixture.db,normal.id,'friend','shop','reward-20','offer-goal',full.issuedCardId);
+ const root=fixture.raw.prepare('SELECT holder_key,program_id FROM visit_stamp_series_members WHERE series_id=?').get(normal.id) as {holder_key:string;program_id:string};
+ const upperId='member:'+silver.id+':'+root.holder_key;
+ fixture.raw.prepare('INSERT INTO visit_stamp_series_members(id,tenant_id,series_id,program_id,holder_key,friend_id,current_card_id,stage) VALUES(?,?,?,?,?,?,?,1)').run(upperId,tenant,silver.id,root.program_id,root.holder_key,'friend',silver.id);
+ const batch=fixture.db.batch.bind(fixture.db);let injected=false;
+ fixture.db.batch=async<T>(statements:D1PreparedStatement[])=>{
+  if(!injected&&statements.length>=8){injected=true;fixture.raw.prepare('UPDATE visit_stamp_series_members SET revision=revision+1 WHERE id=?').run(upperId);}
+  return batch<T>(statements);
+ };
+ await expect(useStampReward(fixture.db,goal.id,'friend','shop','staff','1234')).rejects.toMatchObject({status:409});
+ expect(injected).toBe(true);
+ expect(fixture.raw.prepare('SELECT status FROM visit_stamp_redemptions WHERE id=?').get(goal.id)).toEqual({status:'offered'});
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM visit_stamp_issued_cards').get()).toEqual({n:1});
+ expect(fixture.raw.prepare('SELECT current_issue_id,revision FROM visit_stamp_series_members WHERE id=?').get(upperId)).toEqual({current_issue_id:null,revision:1});
+});
+
 it('停止中の次の種類へまたがる押印で、受理済みでも未配分の特典を使えない',async()=>{
  const silver=await saveStampCard(fixture.db,tenant,{name:'シルバー',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings});
  const normal=await saveStampCard(fixture.db,tenant,{name:'ノーマル',active:true,accountIds:['shop'],expectedVersion:0,rewardRule:'milestone',settings:{...settings,completion:'next_card',nextCardId:silver.id}});

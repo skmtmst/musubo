@@ -128,7 +128,7 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
   if(card.reward_rule==='milestone')await freshIssue(previous);else{issue=null;member.current_issue_id=null;}
   return true;
  }
- function cost(){return prelude.length+issues.size*2+allocations.length+members.size+children.size*2+4;}
+ function cost(){return prelude.length+issues.size*2+allocations.length+members.size*2+children.size*2+4;}
  async function allocate(unit:StampWorkUnit,target:StampIssue,amount:number,projected=amount,unavailable?:'source_card_expired'|'source_card_revoked'){
   const source=unit.entryId??operation.source_entry_id,id=crypto.randomUUID(),op=unit.operationId??operation.id;
   if(unit.originalId)allocations.push(stampAllocationGuard(db,unit.originalId,amount,'restore'));
@@ -189,7 +189,7 @@ async function applyStampAwardPage(db:D1Database,operation:AwardOperation):Promi
  for(const change of issues.values())if(!change.created)prelude.push(updateStampIssue(db,change.issue,change.revision));
  for(const change of issues.values())if(change.created)prelude.push(insertStampIssue(db,change.issue));
  prelude.push(...allocations);
- for(const change of members.values())prelude.push(db.prepare(`UPDATE visit_stamp_series_members SET current_card_id=?,current_issue_id=?,receipt_initialized=?,completed_goals=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`).bind(change.member.current_card_id,change.member.current_issue_id,change.member.receipt_initialized,change.member.completed_goals,plan.at,change.member.id,change.revision));
+ for(const change of members.values())prelude.push(db.prepare(`UPDATE visit_stamp_series_members SET current_card_id=?,current_issue_id=?,receipt_initialized=?,completed_goals=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`).bind(change.member.current_card_id,change.member.current_issue_id,change.member.receipt_initialized,change.member.completed_goals,plan.at,change.member.id,change.revision),stampCasGuard(db,'changes()=1'));
  for(const [id,amount] of children)prelude.push(db.prepare(`UPDATE visit_stamp_award_operations SET applied_delta=applied_delta+?,status=CASE WHEN applied_delta+?=total_delta THEN 'completed' ELSE 'pending' END,completed_at=CASE WHEN applied_delta+?=total_delta THEN datetime('now') ELSE NULL END WHERE id=? AND applied_delta+?<=total_delta`).bind(amount,amount,amount,id,amount),stampCasGuard(db,'changes()=1'));
  plan.memberId=member.id;
  prelude.push(db.prepare(`UPDATE visit_stamp_award_operations SET total_delta=?,applied_delta=applied_delta+?,allocation_plan_json=?,status=?,completed_at=CASE WHEN ?=1 THEN datetime('now') ELSE NULL END WHERE id=? AND applied_delta=?`).bind(operation.total_delta,applied,stampPlanJson(plan),done?'completed':'pending',done?1:0,operation.id,operation.applied_delta));
