@@ -23,7 +23,7 @@ import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, Link2, RefreshCw, TriangleAlert } from 'lucide-react'
-import type { ApiResponse, EntryRoute, EntryRouteGenre, Scenario, Tag, TagGroup, TrafficPool, Template } from '@line-crm/shared'
+import type { ApiResponse, CreateEntryRouteInput, EntryRoute, EntryRouteGenre, Scenario, Tag, TagGroup, TrafficPool, Template } from '@line-crm/shared'
 import { ApiError, api, type BroadcastMessageAsset } from '@/lib/api'
 import { isPoolsFeatureAvailable } from '@/lib/pools-availability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -92,6 +92,22 @@ const AUTO_REF_RETRIES = 3
 /** 保存日時（実データ）を「M月d日 H:mm」にする。壊れていたら出さない。 */
 function formatSavedAt(value: string): string {
   return polishFormatDate(value, { style: 'detail', fallback: '' })
+}
+
+/** この店に、送った中身どおりに作られたリンクか（名前だけの一致では自分の物と見なさない）。 */
+function sameRoute(route: EntryRoute, sent: CreateEntryRouteInput, accountId: string): boolean {
+  const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null)
+  return route.lineAccountId === accountId
+    && route.name === sent.name
+    && same(route.genre, sent.genre)
+    && same(route.tagId, sent.tagId)
+    && same(route.scenarioId, sent.scenarioId)
+    && same(route.introTemplateId, sent.introTemplateId)
+    && same(route.poolId, sent.poolId)
+    && same(route.redirectUrl, sent.redirectUrl)
+    && route.isActive === (sent.isActive ?? true)
+    && Boolean(route.couponEnabled) === Boolean(sent.couponEnabled)
+    && (!sent.couponEnabled || (same(route.couponAssetId, sent.couponAssetId) && same(route.couponAudience, sent.couponAudience)))
 }
 
 export default function InflowCreateV8() {
@@ -241,25 +257,37 @@ function InflowCreate() {
 
   /*
    * 発行は同時に1つだけ（続けて押しても1回）。作り直しの間も鍵は外さず、最後にだけ外す。
-   * この画面から一度送った文字は覚えておき、応答が分からなかった・使用中と返った時は、
-   * 作り直す前にその文字のリンクが作れていたかを確かめる（作れていればそれを出し、2件目を作らない）。
+   * 応答が分からなかった（通信の失敗・5xx）文字だけを覚えておく。その文字でもう一度押した時や
+   * 応答が分からなかった時は、作り直す前に、この店にこの画面が送った中身どおりのリンクが作れていたかを確かめる。
+   * 使用中（409）と返った文字は、自分の物ではないので覚えない。
    */
   const publishingRef = useRef(false)
-  const sentRefs = useRef(new Set<string>())
+  const unknownRefs = useRef(new Set<string>())
   const doSave = async (): Promise<void> => {
     if (publishingRef.current || published) return
     publishingRef.current = true
     try { await publishOnce() } finally { publishingRef.current = false; if (saveScope.current.active) setSaving(false) }
   }
 
-  /* この画面から送った文字のリンクが、同じ名前で作れていれば発行済みとして出す。 */
-  const adoptIfCreated = async (ref: string, accountId: string): Promise<boolean> => {
-    const existing = await findRouteByRef(ref, accountId)
-    if (!existing || existing.name !== name.trim()) return false
+  /*
+   * 送った中身と同じリンクがこの店にあれば、発行済みとして出す。
+   * 'adopted'＝出した、'absent'＝無かった、'unverified'＝一覧を読めず確かめられなかった。
+   */
+  const adoptIfCreated = async (sent: CreateEntryRouteInput, accountId: string): Promise<'adopted' | 'absent' | 'unverified'> => {
+    let routes: EntryRoute[]
+    try {
+      const listed = await api.entryRoutes.list(accountId)
+      if (!listed.success) return 'unverified'
+      routes = listed.data
+    } catch {
+      return 'unverified'
+    }
+    const existing = routes.find((route) => route.refCode === sent.refCode && sameRoute(route, sent, accountId))
+    if (!existing) return 'absent'
     notifySaved('友だち追加URLを発行しました。')
     disarm()
-    setPublished({ id: existing.id, refCode: existing.refCode, name: existing.name, genre: existing.genre ?? null, isActive: existing.isActive, couponEnabled: existing.couponEnabled ?? coupon.couponEnabled })
-    return true
+    setPublished({ id: existing.id, refCode: existing.refCode, name: existing.name, genre: existing.genre ?? null, isActive: existing.isActive, couponEnabled: existing.couponEnabled ?? sent.couponEnabled })
+    return 'adopted'
   }
 
   /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
@@ -273,25 +301,25 @@ function InflowCreate() {
     }
     const scope = saveScope.current
     const current = () => scope.active && saveScope.current === scope
-    const sentBefore = sentRefs.current.has(ref)
-    sentRefs.current.add(ref)
+    const unknownBefore = unknownRefs.current.has(ref)
     setSaving(true)
     setSaveError(null)
+    const genreName = genre === '__new' ? newGenre.trim() : genre
+    const sent: CreateEntryRouteInput = {
+      name: name.trim(),
+      genre: genreName || null,
+      refCode: ref,
+      tagId: tagId || null,
+      scenarioId: scenarioId || null,
+      introTemplateId: introTemplateId || null,
+      poolId: poolId || null,
+      redirectUrl: redirectUrl.trim() || null,
+      isActive,
+      lineAccountId: selectedAccountId,
+      ...coupon,
+    }
     try {
-      const genreName = genre === '__new' ? newGenre.trim() : genre
-      const res = await api.entryRoutes.create({
-        name: name.trim(),
-        genre: genreName || null,
-        refCode: ref,
-        tagId: tagId || null,
-        scenarioId: scenarioId || null,
-        introTemplateId: introTemplateId || null,
-        poolId: poolId || null,
-        redirectUrl: redirectUrl.trim() || null,
-        isActive,
-        lineAccountId: selectedAccountId,
-        ...coupon,
-      })
+      const res = await api.entryRoutes.create(sent)
       if (!current()) return
       if (!res.success) throw new Error(res.error)
       notifySaved('友だち追加URLを発行しました。')
@@ -303,12 +331,21 @@ function InflowCreate() {
       const fieldFailure = saveErrors.capture(error);
 
       const known = error instanceof ApiError && error.status >= 400 && error.status < 500
-      if (!known || (error instanceof ApiError && error.status === 409 && sentBefore)) {
-        /* 応答が分からない・前に送った文字が使用中：まず作れていたかを確かめる。 */
-        if (await adoptIfCreated(ref, selectedAccountId)) return
+      const taken = error instanceof ApiError && error.status === 409
+      if (!known || (taken && unknownBefore)) {
+        /* 応答が分からない・応答の分からなかった文字が使用中：まず作れていたかを確かめる。 */
+        const found = await adoptIfCreated(sent, selectedAccountId)
+        if (found === 'adopted') { unknownRefs.current.delete(ref); return }
         if (!current()) return
+        if (found === 'unverified' && !known) {
+          unknownRefs.current.add(ref)
+          setSaveError('発行できたかを確かめられませんでした。一覧で同じ名前のURLが無いかを見てから、もう一度発行してください。')
+          return
+        }
       }
-      if (error instanceof ApiError && error.status === 409 && !sentBefore && !refTouched && autoRetry < AUTO_REF_RETRIES) {
+      if (!known) unknownRefs.current.add(ref)
+      if (taken) unknownRefs.current.delete(ref)
+      if (taken && !unknownBefore && !refTouched && autoRetry < AUTO_REF_RETRIES) {
         /* 自動で作った文字がほかのリンクと重なった。作り直してそのまま発行し直す（人が決めた文字は勝手に変えない）。 */
         const next = randomRef()
         setAutoRef(next)

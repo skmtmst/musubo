@@ -252,7 +252,7 @@ describe('V8 友だち追加URLを作る', () => {
 })
 
 describe('発行は1回だけ', () => {
-  const routeFor = (body: Record<string, unknown>) => ({ ...saved, id: 'er-made', name: body.name, refCode: body.refCode })
+  const routeFor = (body: Record<string, unknown>) => ({ ...saved, ...body, id: 'er-made' })
   async function named(value: string) {
     query.value = `name=${encodeURIComponent(value)}`
     await mount()
@@ -297,6 +297,60 @@ describe('発行は1回だけ', () => {
     await flush()
     expect(posted).toHaveLength(2)
     expect(new Set(posted.map((body) => body.refCode)).size).toBe(1)
+    expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+  })
+
+  it('応答が分からなくても、ほかの店の同じ名前・同じ文字のリンクは自分の物にしない', async () => {
+    createHandler = async (body) => { listedRoutes.push({ ...routeFor(body), id: 'er-other', lineAccountId: 'account-other' }); throw new TypeError('Failed to fetch') }
+    await named('冬のキャンペーン')
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+    expect(host.textContent).not.toContain('友だち追加URLを発行しました')
+  })
+
+  it('同じ店でも、送った中身と違う同じ名前のリンクは自分の物にしない', async () => {
+    let calls = 0
+    createHandler = async (body) => {
+      calls += 1
+      if (calls === 1) throw new TypeError('Failed to fetch')
+      listedRoutes.push({ ...routeFor(body), id: 'er-someone', tagId: 'tag-vip' })
+      return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
+    }
+    await named('冬のキャンペーン')
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+  })
+
+  it('使用中と返った文字は、あとで同じ中身のリンクが一覧にあっても自分の物にしない', async () => {
+    query.value = `name=${encodeURIComponent('冬のキャンペーン')}&ref=winter-shop`
+    await mount()
+    createHandler = async (body) => {
+      if (!listedRoutes.length) listedRoutes.push({ ...routeFor(body), id: 'er-someone' })
+      return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
+    }
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    const ref = document.getElementById('ir-ref') as HTMLInputElement
+    fireEvent.change(ref, { target: { value: 'winter-shop2' } })
+    fireEvent.change(ref, { target: { value: 'winter-shop' } })
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(posted.map((body) => body.refCode)).toEqual(['winter-shop', 'winter-shop'])
+    expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+  })
+
+  it('応答が分からず一覧も読めない時は、発行できたかを確かめられなかったと伝える', async () => {
+    listFails = true
+    createHandler = async () => { throw new TypeError('Failed to fetch') }
+    await named('冬のキャンペーン')
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(host.textContent).toContain('発行できたかを確かめられませんでした')
     expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
   })
 
