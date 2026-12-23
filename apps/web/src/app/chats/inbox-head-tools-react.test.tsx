@@ -122,6 +122,23 @@ describe('頭の3つの印と保存した検索', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false')
   })
 
+  it('「今の条件を保存する」を押すと保存した検索の浮き窓は閉じて保存の窓だけが残り、Escape で閉じるのは保存の窓だけ', async () => {
+    await act(async () => root.render(<ChatsPage />))
+    const button = host.querySelector('button[aria-label="保存した検索"]') as HTMLButtonElement
+    await act(async () => button.click())
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const save = [...document.body.querySelectorAll('button')].find((item) => item.textContent === '今の条件を保存する') as HTMLButtonElement
+    await act(async () => { save.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); save.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.body.querySelector('[data-saved-views-panel]')).toBeNull()
+    expect(document.body.querySelectorAll('[role="dialog"][aria-modal="true"]').length).toBe(1)
+    await act(async () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(document.body.querySelectorAll('[role="dialog"][aria-modal="true"]').length).toBe(0)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('保存した検索内の操作メニューは親を閉じずに操作できる', async () => {
     await act(async () => root.render(<ChatsPage />))
     const button = host.querySelector('button[aria-label="保存した検索"]') as HTMLButtonElement

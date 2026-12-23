@@ -259,6 +259,7 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
               */}
               <div className="border-hairline mt-3 border-t pt-3">
                 <Button variant="primary" type="button" onClick={() => {
+                  setSavedViewsOpen(false)
                   setSavedViewSuccess(false)
                   setSaveDialogOpen(true)
                 }}>
