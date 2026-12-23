@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { seatBoardEntry } from '@line-crm/shared'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import Button from '@/components/shared/button'
+import DateField from '@/components/shared/date-field'
+import EntitySelect from '@/components/shared/entity-select'
+import IconButton from '@/components/shared/icon-button'
 import ListState from '@/components/shared/list-state'
 import { ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
@@ -11,7 +15,7 @@ import ReservationBoard from '@/components/shared/reservation-board'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
 import { allBoardPages, reservationBoardApi } from '@/lib/api/helpers/reservation-board'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatNumber } from '@/lib/format'
 import { jstDayStartIso } from '@/lib/jst-datetime'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import {
@@ -23,6 +27,8 @@ import {
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
 import { INACTIVE_STATUSES, hm, stoppedTablesText } from '@/v8/restaurant/reservations/public/format/index'
+import { overnightEntries } from '@/v8/restaurant-reservations/public/overnight-entries/index'
+import { shiftDate } from './date-range'
 import styles from './style-dashboard.module.css'
 
 /*
@@ -53,7 +59,16 @@ export function RestaurantTimeTableBoard({
   onEditReservation,
   onReloadDashboard,
   previousRows = null,
+  onDate,
+  today,
+  staffOptions,
+  onStaff,
 }: {
+  /** 盤だけの日にち。上の数の帯は動かさない。 */
+  onDate: (date: string) => void
+  today: string
+  staffOptions: { value: string; label: string }[]
+  onStaff: (staff: string) => void
   accountId: string
   storeId: string
   storeName?: string
@@ -81,6 +96,7 @@ export function RestaurantTimeTableBoard({
   const baseScope = JSON.stringify([accountId, storeId, date])
   const fetchScope = JSON.stringify([accountId, storeId, date, revision, retryCount])
   const [dayState, setDayState] = useState<{ baseScope: string; rows: RestaurantReservation[] } | null>(null)
+  const [nextRows, setNextRows] = useState<{ baseScope: string; rows: RestaurantReservation[] } | null>(null)
   const [dayError, setDayError] = useState<{ baseScope: string; error: unknown } | null>(null)
   const [detailTarget, setDetailTarget] = useState<{ baseScope: string; id: string } | null>(null)
   const [working, setWorking] = useState(false)
@@ -103,6 +119,12 @@ export function RestaurantTimeTableBoard({
           if (!Array.isArray(res.data?.reservations)) throw new Error('予約を読み込めませんでした')
           setDayError(null)
           setDayState({ baseScope, rows: res.data.reservations })
+          // 0時をまたぐ予約がある日だけ、翌日の明け方までを続けて出す。
+          const midnight = Date.parse(`${date}T00:00:00+09:00`) + 86_400_000
+          if (!res.data.reservations.some((row) => Date.parse(row.ends_at) > midnight)) return
+          return restaurantTestApi.reservationsDay(accountId, storeId, shiftDate(date, 'today', 1)).then((next) => {
+            if (current && Array.isArray(next.data?.reservations)) setNextRows({ baseScope, rows: next.data.reservations })
+          })
         })
         .catch((error) => {
           if (current) setDayError({ baseScope, error })
@@ -124,6 +146,9 @@ export function RestaurantTimeTableBoard({
     () => dayRows.filter((item) => !INACTIVE_STATUSES.includes(item.status)),
     [dayRows],
   )
+
+  /* 押さえは組数に数えない（予約台帳の数の帯と同じ）。 */
+  const counted = liveRows.filter((row) => !row.hold_expires_at)
 
   const queryText = search.trim()
   const searchedRows = useMemo(() => {
@@ -153,6 +178,11 @@ export function RestaurantTimeTableBoard({
   const entries = useMemo(
     () => (matchedTableIds ? allEntries.filter((entry) => entry.resourceIds.some((id) => matchedTableIds.has(id))) : allEntries),
     [allEntries, matchedTableIds],
+  )
+
+  const nextDayEntries = useMemo(
+    () => overnightEntries([...dayRows, ...(nextRows?.baseScope === baseScope ? nextRows.rows : [])], date),
+    [dayRows, nextRows, baseScope, date],
   )
 
   const allColumns = useMemo(() => {
@@ -264,13 +294,14 @@ export function RestaurantTimeTableBoard({
 
   return (
     <SaveErrorScope errors={saveErrors}>
-      <div role="region" aria-label={`${dayLabel}の時間×卓`}>
+      <div role="region" className={styles.boardWrap} aria-label={`${dayLabel}の時間×卓`}>
         <ReservationBoard
           singleRowToolbar
           hideAxisSwitch
           axis="resource"
           dates={[date]}
           entries={entries}
+          nextDayEntries={nextDayEntries}
           resourceNames={Object.fromEntries(
             columns.map((t) => [t.id, t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]),
           )}
@@ -282,11 +313,19 @@ export function RestaurantTimeTableBoard({
             active: Boolean(t.is_active),
           }))}
           toolbar={
-            <div className={styles.search}>
+            <div className={styles.boardDate}>
+              <IconButton aria-label="前の日" onClick={() => onDate(shiftDate(date, 'today', -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
+              <div className={styles.dateBox}><DateField aria-label="盤の日にち" value={date} onChange={(value) => { if (value) onDate(value) }} displayFormat="day" clearable={false} /></div>
+              <IconButton aria-label="次の日" onClick={() => onDate(shiftDate(date, 'today', 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
+              <Button presentation="restaurant" onClick={() => onDate(today)} disabled={date === today}>今日へ</Button>
+              <EntitySelect compact width={132} aria-label="卓" valuePrefix="卓：" value={staffFilter} onChange={onStaff} options={staffOptions} />
+              <span className={styles.boardCount}>{date === today ? '今日' : 'この日'} <strong>{formatNumber(counted.length)}組・{formatNumber(counted.reduce((sum, row) => sum + row.guest_count, 0))}名</strong></span>
+              <div className={styles.boardSearch}>
               <ListToolbarSearchSlot
-                width={220}
+                
                 search={{ value: search, onChange: onSearch, placeholder: searchPlaceholder }}
               />
+            </div>
             </div>
           }
           notice={

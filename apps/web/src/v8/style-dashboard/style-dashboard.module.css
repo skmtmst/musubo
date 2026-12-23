@@ -200,3 +200,15 @@
   /* 列の間を詰めて、名前の列に幅を回す（数の列は中身の幅のまま）。 */
   .chartCard { --sd-analytics-table-gap: 6px; }
 }
+
+/* 盤のすぐ上の、日にち・卓・その日の組数。 */
+.boardDate { display: contents; }
+.boardSearch { flex: 1 1 132px; max-inline-size: var(--tpl-sd-search-w); min-inline-size: 0; margin-inline-start: auto; }
+.boardCount { padding-inline-start: var(--space-6); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
+.boardCount strong { color: var(--color-ink); font-variant-numeric: var(--font-numeric); }
+.boardWrap { container-type: inline-size; min-inline-size: 0; }
+/* スマホ幅では、日にち・今日と卓・検索と印刷の3段にそろえる。 */
+@container (max-width: 480px) {
+  .boardWrap .dateBox { flex: 1 1 170px; inline-size: auto; min-inline-size: 0; }
+  .boardWrap .boardSearch { max-inline-size: none; }
+}

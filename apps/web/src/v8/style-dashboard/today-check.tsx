@@ -6,6 +6,7 @@ import Button from '@/components/shared/button'
 import HelpTip from '@/components/shared/help-tip'
 import TextLink from '@/components/shared/text-link'
 import { DisclosureItem, DisclosureToggle } from '@/components/shared/disclosure'
+import TodayCheckRail from '@/components/shared/today-check-rail'
 import StatusBadge from '@/components/shared/status-badge'
 import { ReservationSource } from '@/components/shared/booking-presentation'
 import { formatCount } from '@/lib/format'
@@ -61,7 +62,8 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
       </Button>
     )
   }
-  return (
+  return (<>
+    {folded ? <TodayCheckRail count={cards.reduce((sum, card) => sum + todayCheckBadgeCount(card), 0)} onOpen={toggle} /> : null}
     <Card layout="vertical" className={styles.sideCard} contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby={titleId} data-today-check>
       <div className={styles.todayHeader}>
         <h3 id={titleId} className={styles.todayTitle}>今日の確認</h3>
@@ -84,7 +86,13 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
         ))}
       </div>
     </Card>
-  )
+  </>)
+}
+
+/** 細い帯に出す「確認が要る件数」。札に出せる件数だけを足す。 */
+function todayCheckBadgeCount(card: StyleSideCard): number {
+  const text = todayCheckBadgeText(card)
+  return text ? Number(text.replace(/[^\d]/g, '')) || 0 : 0
 }
 
 /** 要約が明確な件数を持つ時だけ表示し、未取得・金額・曖昧な複数の数は数えない。 */

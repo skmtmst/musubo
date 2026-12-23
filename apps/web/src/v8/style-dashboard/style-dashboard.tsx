@@ -161,13 +161,18 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const staffOptions = [{ value: 'all', label: 'すべて' }, ...(today?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]
   const salonPeriodAnalytics = style === 'salon' && tab === 'analytics' && subTab !== 'payments'
   const analyticsTab = tab === 'analytics'
+  /* 盤の日にちは盤だけの物。上の数の帯は今日のまま動かさない（2026-12-23 決定）。 */
+  const boardFilters = style === 'restaurant' && tab === 'main' && view === 'board'
+  const [boardDate, setBoardDate] = useState(date)
+  useEffect(() => { if (boardFilters && date !== jstToday()) { setBoardDate(date); setDate(jstToday()) } }, [boardFilters, date, setDate])
+
   const filters = (
     <ListToolbarFrame singleRow data-control-row>
       {analyticsTab
         ? <SegmentedControl aria-label="期間" value={days} onChange={(v) => setParam({ days: v })} options={ANALYTICS_DAYS} />
         : <SegmentedControl aria-label="期間" value={range} onChange={(v) => setParam({ range: v === 'today' ? null : v })} options={RANGES} />}
-      <div className={styles.dateBox} data-short={analyticsTab || undefined}><DateField value={date} onChange={setDate} displayFormat={analyticsTab ? 'short' : 'day'} clearable={false} /></div>
-      <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} />
+      {boardFilters ? null : <><div className={styles.dateBox} data-short={analyticsTab || undefined}><DateField value={date} onChange={setDate} displayFormat={analyticsTab ? 'short' : 'day'} clearable={false} /></div>
+      <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} /></>}
       <ListToolbarEnd>
         <Select size="content" label="比べる" aria-label="比べる" value={compare} onChange={setCompare} options={COMPARE} />
         {previousAt
@@ -259,7 +264,11 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             accountId={store.accountId}
             storeId={store.store.id}
             storeName={store.store.name}
-            date={date}
+            date={boardDate}
+            today={jstToday()}
+            onDate={setBoardDate}
+            staffOptions={staffOptions}
+            onStaff={setStaff}
             staffFilter={staff}
             staffFilterName={today.staff.find((s) => s.id === staff)?.name}
             search={search}
@@ -268,13 +277,13 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
             tables={tables}
             courses={courses}
             canWrite={rowWrite}
-            previousRows={store.showingPrevious && date === jstToday() ? store.today : null}
+            previousRows={store.showingPrevious && boardDate === jstToday() ? store.today : null}
             role={role}
             storeReady={restaurantStoreReady}
             busy={Boolean(busy)}
             revision={boardRevision}
             onSlot={(tableId, time) => {
-              if (canWrite && restaurantStoreReady) addNew({ date, time, tableId })
+              if (canWrite && restaurantStoreReady) addNew({ date: boardDate, time, tableId })
             }}
             onCancelReservation={(r) =>
               setCancelRow({
@@ -292,7 +301,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
               })
             }
             onEditReservation={(id) =>
-              router.push(`/restaurant-test/reservations?date=${encodeURIComponent(date)}&id=${encodeURIComponent(id)}`)
+              router.push(`/restaurant-test/reservations?date=${encodeURIComponent(boardDate)}&id=${encodeURIComponent(id)}`)
             }
             onReloadDashboard={() => void reload()}
           />

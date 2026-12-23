@@ -4,7 +4,6 @@
 .board:has(>[class] [data-detail-columns])>.toolbar{padding:0 0 12px;}.toolbar{display:flex;align-items:center;gap:var(--space-6);padding:12px 16px;flex-wrap:wrap;}
 .timeHead{display:flex;padding-left:var(--tpl-board-resource-w);border-block:1px solid var(--color-hairline);font-size:var(--text-micro);}
 .timeHead>span{flex:1;padding:4px;}
-.board[data-kind='seats'] .timeHead,.board[data-kind='seats'] .resource{max-width:820px;}
 .resource{display:flex;min-height:max(var(--tpl-board-row-h),calc(3 * var(--tpl-rs-lh-11) + 2 * var(--polish-space-row) + 2 * var(--tpl-board-block-top) + 1px));border-bottom:1px solid var(--color-hairline);}
 .resource>strong{width:var(--tpl-board-resource-w);flex-shrink:0;padding:20px 10px 12px;font-size:var(--text-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .track{flex:1;position:relative;min-width:0;background-image:linear-gradient(to right,var(--color-hairline) 1px,transparent 1px);}
@@ -43,7 +42,7 @@
 .stateLegend{align-items:center;gap:var(--polish-space-field);flex-wrap:wrap;}
 .sourceLegend{flex:0 0 auto;min-width:0;}
 .timeline{position:relative;isolation:isolate;margin-block-start:var(--polish-space-section);}
-.nowTrack{position:absolute;z-index:1;inset-block:var(--tpl-board-block-top) 0;inset-inline:var(--tpl-board-resource-w) 0;pointer-events:none;max-width:calc(820px - var(--tpl-board-resource-w));}
+.nowTrack{position:absolute;z-index:1;inset-block:var(--tpl-board-block-top) 0;inset-inline:var(--tpl-board-resource-w) 0;pointer-events:none;}
 .contentCols :is(th,td):not(:last-child){padding-inline-end:12px;}
 .contentCols :is(th,td):first-child{white-space:nowrap;}
 
@@ -85,3 +84,21 @@
 .month .monthDay:hover { background: var(--color-canvas-sunken); }
 
 .month[data-counts] { grid-auto-rows: var(--tpl-sd-month-cell); }
+
+/* 夜通しの店やスマホ幅で1時間が狭くなる時だけ、盤の中を横に動かす。卓の名前の列は左に留める。 */
+.scroller { min-inline-size: 0; }
+.scroller[data-wide] { overflow-x: auto; overscroll-behavior-x: contain; padding-block-start: var(--space-24); scrollbar-width: thin; }
+.scroller[data-wide]:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: calc(var(--polish-focus-width) * -1); }
+.scroller[data-wide] .timeline { margin-block-start: 0; }
+.scroller[data-wide] .resource > strong { position: sticky; inset-inline-start: 0; z-index: 4; background: var(--color-canvas); border-inline-end: 1px solid var(--color-hairline); white-space: normal; }
+.scroller[data-wide] .timeHead::before { content: ''; position: sticky; inset-inline-start: 0; z-index: 4; flex: 0 0 var(--tpl-board-resource-w); margin-inline-start: calc(var(--tpl-board-resource-w) * -1); background: var(--color-canvas); }
+.timeNav { display: flex; align-items: center; gap: var(--space-6); margin-inline-start: auto; }
+@container (min-width: 600px) {
+  .stateLegend:has(> .timeNav) { flex-wrap: nowrap; }
+  .stateLegend:has(> .timeNav) > :first-child:not(.timeNav) { flex: 1 1 0; inline-size: auto; }
+}
+.timeNav { flex: none; }
+@container (max-width: 480px) { .timeNavWord { display: none; } }
+.board[data-kind='seats'] .timeHead > span { white-space: nowrap; }
+/* 盤のすぐ上の道具。入りきらない幅では、検索と印刷を次の段へ送る。 */
+.boardTools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-6); padding-block: var(--space-12); min-inline-size: 0; }
