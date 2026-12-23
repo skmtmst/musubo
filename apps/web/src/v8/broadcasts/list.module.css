@@ -123,6 +123,8 @@
 .colTitle { width: auto; }
 .colStatus { width: var(--tpl-bc-col-status); }
 .colAudience { width: var(--tpl-bc-col-audience); }
+/* 統括の一覧は題名が切れやすいので、条件の余りを題名へ回す。 */
+.colAudienceHq { width: var(--tpl-bc-col-audience-hq); }
 .colDate { width: var(--tpl-bc-col-date); }
 .colResult { width: var(--tpl-bc-col-result); }
 /* 統括の一括配信の一覧（広い板）の結果の列。 */
