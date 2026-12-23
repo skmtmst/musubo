@@ -458,10 +458,11 @@ export const api = {
 /** 来店スタンプ。PINを使う口には本人のIDトークンを常に送る。 */
 export const visitStampsApi = {
   redeemQr:(accountId:string,token:string,requestId:string,visitId?:string)=>post<{success:true;data:import('@line-crm/shared').VisitStampQrResult}>(`/api/liff/visit-stamps/qr/redeem?${new URLSearchParams({accountId})}`,{token,requestId,visitId}),
-  cards: (accountId:string) => get<{success:true;data:Array<{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet}>}>(`/api/liff/visit-stamps/cards?${new URLSearchParams({accountId})}`),
-  card: (accountId:string,id:string) => get<{success:true;data:{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet;entries:import('@line-crm/shared').VisitStampEntry[]}}>(`/api/liff/visit-stamps/cards/${encodeURIComponent(id)}?${new URLSearchParams({accountId})}`),
-  showReward: (accountId:string,id:string,rewardId:string,requestId:string) => post<{success:true;data:import('@line-crm/shared').VisitStampRedemption}>(`/api/liff/visit-stamps/cards/${encodeURIComponent(id)}/rewards?${new URLSearchParams({accountId})}`,{rewardId,requestId}),
-  useReward: (accountId:string,id:string,pin:string) => post<{success:true;data:import('@line-crm/shared').VisitStampUseResult}>(`/api/liff/visit-stamps/redemptions/${encodeURIComponent(id)}/use?${new URLSearchParams({accountId})}`,{pin}),
+  /* 案A（紙のカードと同じ決まり）を読める版として契約の印を送る。旧方式のカードは同じ形で返る。 */
+  cards: (accountId:string) => visitStampMilestoneApi.cards(accountId),
+  card: (accountId:string,id:string) => visitStampMilestoneApi.card(accountId,id),
+  showReward: (accountId:string,id:string,rewardId:string,requestId:string,issuedCardId?:string) => visitStampMilestoneApi.showReward(accountId,id,rewardId,requestId,issuedCardId),
+  useReward: (accountId:string,id:string,pin:string) => visitStampMilestoneApi.useReward(accountId,id,pin),
   paperRequests:(accountId:string,id:string)=>get<{success:true;data:import('@line-crm/shared').VisitStampPaperRequest[]}>(`/api/liff/visit-stamps/cards/${encodeURIComponent(id)}/paper-requests?${new URLSearchParams({accountId})}`),
   uploadPaperPhoto:async(accountId:string,id:string,file:File)=>{
     const body=new FormData();body.append('file',file);
@@ -475,7 +476,7 @@ export const visitStampsApi = {
   requestPaper: (accountId:string,id:string,body:import('@line-crm/shared').VisitStampPaperInput) => post<{success:true;data:{id:string;status:'pending'}}>(`/api/liff/visit-stamps/cards/${encodeURIComponent(id)}/paper-requests?${new URLSearchParams({accountId})}`,body),
 };
 
-/** 案A（紙のカードと同じ決まり）を読める画面だと伝える印。付けない呼び出しでは案Aのカードを従来の残高として扱わない。 */
+/** 案A（紙のカードと同じ決まり）を読める画面だと伝える印。付けない呼び出しでは案Aのカードを残高の決まりとして扱わない。 */
 export const VISIT_STAMP_CONTRACT = { 'X-Visit-Stamp-Contract': 'milestone-v1' } as const;
 async function milestoneGet<T>(path: string): Promise<T> {
   const url = new URL(`${BASE}${path}`, window.location.origin);
@@ -490,7 +491,7 @@ export const visitStampMilestoneApi = {
   card: (accountId:string,id:string) => milestoneGet<{success:true;data:{card:import('@line-crm/shared').VisitStampCard;wallet:import('@line-crm/shared').VisitStampWallet;entries:import('@line-crm/shared').VisitStampEntry[]}}>(`${stampCardPath(id)}?${new URLSearchParams({accountId})}`),
   issues: (accountId:string,id:string,cursor?:string|null) => milestoneGet<{success:true;data:import('@line-crm/shared').VisitStampIssuedCardPage}>(`${stampCardPath(id)}/issues?${new URLSearchParams({accountId,...(cursor?{cursor}:{})})}`),
   operation: (accountId:string,id:string,operationId:string) => milestoneGet<{success:true;data:import('@line-crm/shared').VisitStampOperationStatus}>(`${stampCardPath(id)}/operations/${encodeURIComponent(operationId)}?${new URLSearchParams({accountId})}`),
-  showReward: (accountId:string,id:string,rewardId:string,requestId:string,issuedCardId:string) => post<{success:true;data:import('@line-crm/shared').VisitStampRedemption}>(`${stampCardPath(id)}/rewards?${new URLSearchParams({accountId})}`,{rewardId,requestId,issuedCardId},{ ...VISIT_STAMP_CONTRACT }),
+  showReward: (accountId:string,id:string,rewardId:string,requestId:string,issuedCardId?:string) => post<{success:true;data:import('@line-crm/shared').VisitStampRedemption}>(`${stampCardPath(id)}/rewards?${new URLSearchParams({accountId})}`,{rewardId,requestId,...(issuedCardId?{issuedCardId}:{})},{ ...VISIT_STAMP_CONTRACT }),
   useReward: (accountId:string,id:string,pin:string) => post<{success:true;data:import('@line-crm/shared').VisitStampUseResult}>(`/api/liff/visit-stamps/redemptions/${encodeURIComponent(id)}/use?${new URLSearchParams({accountId})}`,{pin},{ ...VISIT_STAMP_CONTRACT }),
 };
 

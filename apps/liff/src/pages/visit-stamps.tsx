@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VISIT_STAMP_TIER_LABELS, visitStampDarkInk } from '@line-crm/shared';
 import stampStyles from './visit-stamps.module.css';
 import StampConditions from '../components/stamp-conditions.js';
-import type { VisitStampCard, VisitStampRedemption, VisitStampReward, VisitStampWallet } from '@line-crm/shared';
-import { api, visitStampsApi } from '../lib/api.js';
+import type { VisitStampCard, VisitStampIssuedCard, VisitStampRedemption, VisitStampReward, VisitStampRewardRule, VisitStampWallet } from '@line-crm/shared';
+import { api, visitStampMilestoneApi, visitStampsApi } from '../lib/api.js';
 import { SUBMIT_FAILED_MESSAGE, logFailure } from '../lib/user-message.js';
 import LiffHeader from '../components/ui/liff-header.js';
 import LiffLookScope from '../components/liff-look-scope.js';
@@ -18,6 +18,8 @@ import Button from '../components/ui/button/index.js';
 import Badge from '../components/ui/badge.js';
 import Icon from '../components/ui/icon.js';
 import { useUrlStep } from '../lib/use-url-step.js';
+import { MilestoneCard, MilestoneLegacyNotice, MilestonePending, MilestonePreviousCards, MilestoneShowAction } from '../components/visit-stamp-milestone-card.js';
+import { MILESTONE_PENDING_LONG_MS, MILESTONE_USED_TITLE, initialPick, isMilestoneWallet, loadAllPreviousCards, progressText, type MilestonePick } from './visit-stamp-milestone.js';
 
 /**
  * 来店スタンプ（お客さまの LIFF）。マイルとは別のスタンプカード。
@@ -66,6 +68,17 @@ export function cardState(card: VisitStampCard, balance: number) {
   const usable = rewards.filter((r) => r.stamps <= balance);
   const next = rewards.find((r) => r.stamps > balance) ?? null;
   return { rewards, usable, best: usable[usable.length - 1] ?? null, next };
+}
+
+/** 種類の今の決まり。サーバーが返したときだけ使い、無ければ旧ルールの案内を出さない。 */
+function latestRuleOf(card: VisitStampCard): VisitStampRewardRule | undefined {
+  const rule = (card as VisitStampCard & { latestRule?: unknown }).latestRule;
+  return rule === 'balance' || rule === 'milestone' ? rule : undefined;
+}
+
+/** 別の操作がまだ進んでいる（サーバーの code='operation_pending'）。 */
+function isOperationPending(err: unknown): boolean {
+  return (err as { body?: { code?: unknown } })?.body?.code === 'operation_pending';
 }
 
 /** 店のエラー文（サーバの日本語の理由）があればそれ、無ければ汎用の文。英語・コードは出さない。 */
@@ -136,6 +149,17 @@ export default function VisitStamps() {
   const [used, setUsed] = useState<{ at: Date; balance: number; staffName: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /* 紙のカードと同じ決まり（案A）のカードだけで使う。選んだ特典・前のカード・処理中の始まり。 */
+  const [pick, setPick] = useState<MilestonePick | null>(null);
+  const [previous, setPrevious] = useState<VisitStampIssuedCard[] | undefined>(undefined);
+  const [pendingSince, setPendingSince] = useState<number | null>(null);
+  const [pendingLong, setPendingLong] = useState(false);
+
+  useEffect(() => {
+    if (pendingSince === null) { setPendingLong(false); return; }
+    const timer = window.setTimeout(() => setPendingLong(true), Math.max(0, pendingSince + MILESTONE_PENDING_LONG_MS - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [pendingSince]);
 
   const load = useCallback(async () => {
     setState('loading');
@@ -152,10 +176,20 @@ export default function VisitStamps() {
       }
       const wanted = new URLSearchParams(window.location.search).get('card');
       const found = currentStampCard(list.data, wanted);
+      if (found && isMilestoneWallet(found.wallet)) {
+        const { wallet } = found;
+        const cards = wallet.hasMorePreviousCards
+          ? await loadAllPreviousCards(async (cursor) => (await visitStampMilestoneApi.issues(account, found.card.id, cursor)).data, wallet.issuedCardId)
+          : (wallet.previousCards ?? []).filter((card) => card.issuedCardId !== wallet.issuedCardId);
+        setPrevious(cards);
+        setPick(initialPick(wallet.issuedCardId, wallet.rewardGroups ?? []));
+      } else { setPrevious(undefined); setPick(null); }
+      setPendingSince(null);
       setEntry(found);
       setState(found ? 'ready' : 'empty');
     } catch (e) {
       logFailure('visit-stamps', e);
+      if (isOperationPending(e)) { setPendingSince((since) => since ?? Date.now()); setState('ready'); return; }
       setState('error');
     }
   }, []);
@@ -165,21 +199,39 @@ export default function VisitStamps() {
   const chosen = info?.usable.find((r) => r.id === picked) ?? info?.best ?? null;
   const offerRequest = useRef(requestId());
 
+  const milestone = entry ? isMilestoneWallet(entry.wallet) : false;
   async function show() {
-    if (!entry || !chosen) return;
+    if (!entry) return;
+    const target = milestone ? (pick ? { rewardId: pick.rewardId, issuedCardId: pick.issuedCardId } : null) : (chosen ? { rewardId: chosen.id, issuedCardId: undefined } : null);
+    if (!target) return;
     setBusy(true); setError('');
     try {
-      const res = await visitStampsApi.showReward(accountId, entry.card.id, chosen.id, offerRequest.current);
+      const res = target.issuedCardId
+        ? await visitStampsApi.showReward(accountId, entry.card.id, target.rewardId, offerRequest.current, target.issuedCardId)
+        : await visitStampsApi.showReward(accountId, entry.card.id, target.rewardId, offerRequest.current);
       setRedemption({ ...res.data, shownAt: new Date() });
       setView('show');
     } catch (e) {
       logFailure('visit-stamps-show', e);
-      setError(reasonOf(e));
+      if (isOperationPending(e)) setPendingSince((since) => since ?? Date.now());
+      else setError(reasonOf(e));
     } finally { setBusy(false); }
   }
 
   if (state === 'loading') return <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas"><LiffHeader title="来店スタンプ" /><LoadingView /></LiffLookScope>;
   if (state === 'error') return <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas"><LiffHeader title="来店スタンプ" /><LoadErrorView note="スタンプはなくなっていません。" onRetry={() => void load()} /></LiffLookScope>;
+  /* 別の操作が進んでいる間は、もう一度開くだけの画面（案Aのカードで返る）。 */
+  if (pendingSince !== null) {
+    return (
+      <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas">
+        <LiffHeader title="来店スタンプ" />
+        <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-5">
+          <MilestonePending long={pendingLong} busy={false} onReload={() => void load()} />
+        </div>
+      </LiffLookScope>
+    );
+  }
+
   /*  追記：お店がまだカード（決まり）を入れていないときは、リッチメニューから押されても準備中の画面（K9HMJp）。 */
   if (state === 'empty' || !entry || !info) {
     return (
@@ -202,8 +254,10 @@ export default function VisitStamps() {
           const result = await visitStampsApi.useReward(accountId, redemption.id, pin);
           offerRequest.current = requestId();
           const fresh = await visitStampsApi.card(accountId, result.data.nextCardId ?? card.id).catch(() => null);
-          const balance = fresh?.data.wallet.balance ?? Math.max(0, wallet.balance - redemption.stamps);
+          /* 案Aは使ってもスタンプが減らない。残りは画面で引かず、サーバーから受け取った値だけを出す。 */
+          const balance = fresh?.data.wallet.balance ?? (milestone ? wallet.progress ?? wallet.balance : Math.max(0, wallet.balance - redemption.stamps));
           if (fresh) setEntry({ card: fresh.data.card, wallet: fresh.data.wallet });
+          if (milestone) void load();
           setUsed({ at: new Date(), balance, staffName: result.data.staffName });
           setView('used');
         }}
@@ -214,19 +268,19 @@ export default function VisitStamps() {
   if (view === 'used' && redemption && used) {
     const next = cardState(card, used.balance).next;
     return (
-      <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode="xe8ga">
+      <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode={milestone ? undefined : 'xe8ga'}>
         <LiffHeader title="特典を使う" />
         <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-5 pb-40">
           <div className="flex flex-col items-center gap-2.5 px-4 pt-12 pb-6 text-center">
             <span className="flex h-18 w-18 items-center justify-center rounded-full bg-liff-ok-bg text-liff-primary" aria-hidden="true"><Icon name="check" className="h-9 w-9" /></span>
-            <h1 className="text-2xl leading-9 font-bold text-ink">使用済み</h1>
+            <h1 className="text-2xl leading-9 font-bold text-ink">{milestone ? MILESTONE_USED_TITLE : '使用済み'}</h1>
             <p className="text-base leading-6 font-semibold text-ink">{redemption.rewardName}</p>
           </div>
           <InfoRows rows={[
             ['日時', jpDateTime(used.at)],
             ['店舗', shopName || '—'],
             ['担当', used.staffName || '店員'],
-            ['カード', `残り ${used.balance}個${next ? `（次は${next.name}）` : ''}`],
+            ['カード', milestone ? progressText(entry.wallet.progress ?? used.balance, entry.wallet.slotCount ?? count) : `残り ${used.balance}個${next ? `（次は${next.name}）` : ''}`],
           ]} />
         </div>
         <BottomBar appearance="stamp">
@@ -236,11 +290,14 @@ export default function VisitStamps() {
     );
   }
 
-
   return (
-    <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode="jQRsr">
+    <LiffLookScope appearance="stamp" className="min-h-screen bg-canvas" designNode={milestone ? undefined : 'jQRsr'}>
       <LiffHeader title="来店スタンプ" />
       <div className="mx-auto flex w-full max-w-md flex-col gap-4 p-5 pb-44">
+        {milestone ? (
+          <MilestoneCard card={card} wallet={wallet} pick={pick} onPick={setPick} previous={<MilestonePreviousCards cards={previous ?? []} pick={pick} onPick={setPick} />} />
+        ) : <>
+        <MilestoneLegacyNotice card={card} wallet={wallet} latestRule={latestRuleOf(card)} />
         <section className={stampStyles.card} aria-label={card.name} style={card.settings.backgroundColor ? { backgroundColor: card.settings.backgroundColor, color: visitStampDarkInk(card.settings.backgroundColor) ? 'var(--color-ink)' : 'var(--color-canvas)' } : undefined}>
           {card.settings.backgroundImageUrl ? <img className={stampStyles.background} src={card.settings.backgroundImageUrl} alt="" /> : null}
           <div className={stampStyles.content}>
@@ -289,11 +346,13 @@ export default function VisitStamps() {
             );
           })}
         </ul>
+        </>}
         <StampConditions settings={card.settings} />
         {error ? <p role="alert" className="text-[13px] leading-5 text-danger">{error}</p> : null}
       </div>
       <BottomBar appearance="stamp">
-        {info.best ? (
+        {milestone ? <MilestoneShowAction pick={pick} wallet={wallet} previous={previous} busy={busy} onShow={() => void show()} />
+          : info.best ? (
           <Button variant="stamp-primary" disabled={busy} onClick={() => void show()}><Icon name="gift" className="h-4 w-4" />店員に見せる</Button>
         ) : null}
       </BottomBar>
