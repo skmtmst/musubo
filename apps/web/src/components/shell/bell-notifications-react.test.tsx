@@ -6,7 +6,7 @@
  *   - タブは「すべて・未読・システム」。未読は口の unread=1、システムは category=error で読む
  *   - Esc で閉じ、焦点はベルへ戻る。小窓の外を押しても閉じる。小窓の中を押しても閉じない
  *   - 一覧は最大5件・未読が先。行を押すと既読にして行き先へ移る
- *   - すべて既読は押した瞬間に反映し、失敗したら戻す
+ *   - すべて既読は窓を開いて店ごとの未読の数を確かめ、その範囲を添えて送る。数が変わったら新しい数を見せて押し直してもらう
  *   - 店を選んでいないときは読まずに案内だけ
  *   - 小窓を渡さない帯（管理画面 など）は、今までどおり通知の一覧へのリンク
  */
@@ -15,6 +15,7 @@ import { act, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NotificationCenterItem } from '@line-crm/shared'
 import { formatDateTime } from '@/lib/format'
+import { ApiError } from '@/lib/api/transport/errors'
 
 const fixture = vi.hoisted(() => ({
   role: 'owner' as string | null,
@@ -73,8 +74,31 @@ function centerData(items: NotificationCenterItem[]) {
       items,
       counts: { all: items.length, error: items.filter((row) => row.category === 'error').length, update: items.filter((row) => row.category === 'update').length, unread },
       unreadCount: unread,
+      readScopes: {
+        all: scopeOf(unread),
+        error: scopeOf(items.filter((row) => !row.isRead && row.category === 'error').length),
+        update: scopeOf(items.filter((row) => !row.isRead && row.category === 'update').length),
+      },
     },
   }
+}
+
+function scopeOf(expectedCount: number) {
+  return { before: '2026-10-07T00:00:00.000Z', maxRowId: 10, expectedCount, token: `token-${expectedCount}` }
+}
+
+const markAllDialog = () => screen.findByRole('dialog', { name: '通知をすべて既読にしますか？' })
+
+/* 小窓の［すべて既読にする］から窓を開き、数が読めるまで待つ。 */
+async function openMarkAll(panel: HTMLElement, count: number) {
+  await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'すべて既読にする' })) })
+  const dialog = await markAllDialog()
+  await within(dialog).findByText(`未読の通知 ${count}件を既読にします。この後に届いた通知は未読のまま残ります。`)
+  return dialog
+}
+
+async function confirmMarkAll(dialog: HTMLElement) {
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
 }
 
 function Harness({ accountId = 'account-1', accounts = [], withPopover = true, hqOrigin = false }: { accountId?: string | null; accounts?: Array<{ id: string; label: string }>; withPopover?: boolean; hqOrigin?: boolean }) {
@@ -390,35 +414,97 @@ describe('★V8 ベルの小窓', () => {
     expect(bell().getAttribute('aria-label')).toBe('通知（未読 2 件）')
   })
 
-  it('すべて既読は押した瞬間に反映し、失敗したら戻す', async () => {
-    let fail: (value: unknown) => void = () => {}
-    fixture.markAllRead.mockReturnValue(new Promise((resolve) => { fail = resolve }))
+  it('すべて既読は窓で未読の数を確かめ、その範囲を添えて送る。送れたら小窓とベルの数を読み直す', async () => {
     render(<Harness />)
-    const dialog = await openPopover()
-    await within(dialog).findByText('未読 3')
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
-    expect(within(dialog).getByText('未読 0')).toBeTruthy()
-    expect(fixture.markAllRead).toHaveBeenCalledWith('account-1', 'all')
-    expect(bell().getAttribute('aria-label')).toBe('通知')
-    await act(async () => { fail({ success: false, error: 'boom' }) })
-    await within(dialog).findByText('未読 3')
-    expect(fixture.toast).toHaveBeenCalled()
+    const panel = await openPopover()
+    await within(panel).findByText('未読 3')
+    const dialog = await openMarkAll(panel, 3)
+    expect(screen.queryByRole('dialog', { name: '通知' })).toBeNull()
+    expect(fixture.markAllRead).not.toHaveBeenCalled()
+    fixture.list.mockResolvedValue(centerData([item('r1', { isRead: true })]))
+    await confirmMarkAll(dialog)
+    expect(fixture.markAllRead).toHaveBeenCalledExactlyOnceWith('account-1', 'all', scopeOf(3))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '通知をすべて既読にしますか？' })).toBeNull())
+    await waitFor(() => expect(bell().getAttribute('aria-label')).toBe('通知'))
   })
 
-  it('統括で一部の既読処理が失敗したら読み直し、成功した店を未読に戻さない', async () => {
+  it('すべて既読の数を読んでいる間・読めなかった時は確定できない', async () => {
+    let finishRange!: (value: unknown) => void
+    render(<Harness />)
+    const panel = await openPopover()
+    await within(panel).findByText('未読 3')
+    fixture.list.mockImplementation((_id: string, query: { limit?: number }) => query.limit === 1
+      ? new Promise((resolve) => { finishRange = resolve })
+      : Promise.resolve(centerData([item('u1')])))
+    await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'すべて既読にする' })) })
+    const dialog = await markAllDialog()
+    expect(within(dialog).getByText('未読の通知の数を確かめています。')).toBeTruthy()
+    expect((within(dialog).getByRole('button', { name: 'すべて既読にする' }) as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => { finishRange({ success: false, error: '読めません' }) })
+    await within(dialog).findByText('未読の通知の数を確かめられませんでした。')
+    expect((within(dialog).getByRole('button', { name: 'すべて既読にする' }) as HTMLButtonElement).disabled).toBe(true)
+    await confirmMarkAll(dialog)
+    expect(fixture.markAllRead).not.toHaveBeenCalled()
+  })
+
+  it('押した時に未読の数が変わっていたら、新しい数を見せて押し直すまで送らない', async () => {
+    fixture.markAllRead.mockRejectedValueOnce(new ApiError(409, 'changed', 'BULK_SCOPE_CHANGED', { currentCount: 4 }))
+    render(<Harness />)
+    const panel = await openPopover()
+    await within(panel).findByText('未読 3')
+    const dialog = await openMarkAll(panel, 3)
+    fixture.list.mockResolvedValue(centerData([item('u1'), item('u2'), item('u3'), item('u4')]))
+    await confirmMarkAll(dialog)
+    await within(dialog).findByText('未読の通知 4件を既読にします。この後に届いた通知は未読のまま残ります。')
+    expect(within(dialog).getByText('未読の数が変わりました。新しい数を確かめてから、もう一度押してください。')).toBeTruthy()
+    expect(fixture.markAllRead).toHaveBeenCalledTimes(1)
+    await confirmMarkAll(dialog)
+    expect(fixture.markAllRead).toHaveBeenCalledTimes(2)
+    expect(fixture.markAllRead).toHaveBeenLastCalledWith('account-1', 'all', scopeOf(4))
+  })
+
+  it('1件の既読を送っている間は、すべて既読の数をその後に読む', async () => {
+    let finishMark!: (value: unknown) => void
+    fixture.markRead.mockReturnValue(new Promise((resolve) => { finishMark = resolve }))
+    render(<Harness />)
+    let panel = await openPopover()
+    await within(panel).findByText('未読 3')
+    await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: /EC連携が止まった/ })) })
+    panel = await openPopover()
+    await within(panel).findByText('未読 3')
+    fixture.list.mockClear()
+    await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'すべて既読にする' })) })
+    await markAllDialog()
+    expect(fixture.list).not.toHaveBeenCalledWith('account-1', { limit: 1 })
+    await act(async () => { finishMark({ success: true, data: null }) })
+    await waitFor(() => expect(fixture.list).toHaveBeenCalledWith('account-1', { limit: 1 }))
+  })
+
+  it('店が変わったら、すべて既読の窓を閉じる', async () => {
+    const view = render(<Harness />)
+    const panel = await openPopover()
+    await within(panel).findByText('未読 3')
+    await openMarkAll(panel, 3)
+    view.rerender(<Harness accountId="account-2" />)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '通知をすべて既読にしますか？' })).toBeNull())
+    expect(fixture.markAllRead).not.toHaveBeenCalled()
+  })
+
+  it('統括では店ごとの範囲を読んで送り、一部の店が失敗したら窓に知らせて読み直す。成功した店を未読に戻さない', async () => {
     let saved = false
     fixture.list.mockImplementation(async (accountId: string) => centerData([item('same', { isRead: saved && accountId === 'account-1' })]))
     fixture.markAllRead.mockImplementation(async (accountId: string) => accountId === 'account-2'
       ? { success: false, error: '保存できませんでした' }
       : (saved = true, { success: true, data: { updated: 1 } }))
     render(<Harness accountId={null} accounts={[{ id: 'account-1', label: '本店' }, { id: 'account-2', label: '渋谷店' }]} />)
-    const dialog = await openPopover()
-    await within(dialog).findByText('未読 2')
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
-    await within(dialog).findByText('未読 1')
-    expect(fixture.list).toHaveBeenCalledTimes(4)
-    expect(fixture.markAllRead.mock.calls.map(([id]) => id)).toEqual(['account-1', 'account-2'])
-    expect(fixture.toast).toHaveBeenCalledWith('通知をまとめて既読にできませんでした。', expect.objectContaining({ tone: 'error' }))
+    const panel = await openPopover()
+    await within(panel).findByText('未読 2')
+    const dialog = await openMarkAll(panel, 2)
+    expect(within(dialog).getByText(/渋谷店/)).toBeTruthy()
+    await confirmMarkAll(dialog)
+    await within(dialog).findByText('通知をまとめて既読にできませんでした。もう一度お試しください。')
+    expect(fixture.markAllRead.mock.calls).toEqual([['account-1', 'all', scopeOf(1)], ['account-2', 'all', scopeOf(1)]])
+    await waitFor(() => expect(bell().getAttribute('aria-label')).toBe('通知（未読 1 件）'))
   })
 
   it('通知を押して閉じた後の既読失敗も知らせ、札をサーバーの未読へ戻す', async () => {
@@ -463,19 +549,19 @@ describe('★V8 ベルの小窓', () => {
   it('既読失敗後の再読込も失敗したとき、未取得の数を0件にしない', async () => {
     fixture.markAllRead.mockResolvedValue({ success: false, error: 'failed' })
     render(<Harness />)
-    const dialog = await openPopover()
-    await within(dialog).findByText('未読 3')
+    const panel = await openPopover()
+    await within(panel).findByText('未読 3')
+    const dialog = await openMarkAll(panel, 3)
     fixture.list.mockResolvedValue({ success: false, error: '読めません' })
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
+    await confirmMarkAll(dialog)
     await waitFor(() => expect(bell().getAttribute('aria-label')).toBe('通知（未読数を確認できません）'))
-    expect(within(dialog).queryByText('未読 0')).toBeNull()
+    expect(screen.queryByText('未読 0')).toBeNull()
   })
 
-  it.each(['single', 'all'])('%s既読の保留中にタブを替えたら、失敗後も現在のタブで再取得し旧応答を捨てる', async (mode) => {
+  it('1件の既読の保留中にタブを替えたら、失敗後も現在のタブで再取得し旧応答を捨てる', async () => {
     let finishMutation!: (value: { success: boolean; error: string }) => void
     const pendingMutation = new Promise((resolve) => { finishMutation = resolve })
-    if (mode === 'single') fixture.markRead.mockReturnValue(pendingMutation)
-    else fixture.markAllRead.mockReturnValue(pendingMutation)
+    fixture.markRead.mockReturnValue(pendingMutation)
     let finishOld!: (value: ReturnType<typeof centerData>) => void
     const oldResponse = new Promise(resolve => { finishOld = resolve })
     let holdOld = false
@@ -485,10 +571,9 @@ describe('★V8 ベルの小窓', () => {
     render(<Harness />)
     let dialog = await openPopover()
     await within(dialog).findByText('最初のすべて行')
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: mode === 'single' ? /最初のすべて行/ : 'すべて既読にする' })) })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /最初のすべて行/ })) })
     holdOld = true
-    if (mode === 'single') dialog = await openPopover()
-    else await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '未読' })) })
+    dialog = await openPopover()
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'システム' })) })
     await within(dialog).findByText('現在のシステム行')
     const beforeRecovery = fixture.list.mock.calls.length

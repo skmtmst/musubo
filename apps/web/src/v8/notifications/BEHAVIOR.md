@@ -14,7 +14,10 @@
 ## 呼ぶ口（今の画面と同じ）
 - 一覧：`api.notifications.center.list(accountId, { ...タブの指定, limit: 50, offset })`。未読は `unread=1`（担当者ごとの既読で口が絞る）、システムは `category=error`。返事は `isDashboardNotificationData` で形を確かめる。古い返事は番号で捨てる。
 - 既読：`api.notifications.center.markRead(id, accountId)`。押した瞬間に画面へ反映し、失敗したら未読へ戻して「やり直す」の知らせ（`runOptimistic`）。
-- まとめて既読：`api.notifications.center.markAllRead(accountId, 範囲)`。同じく先に反映し、通ったら読み直す。未読が 0 のときは押せない。システムのタブでは「この分類をすべて既読にする」（範囲 `error`）、すべて・未読では全部。
+- まとめて既読：確かめる窓を開き、店ごとにサーバーが出す範囲（`list` の返事の `readScopes`。今の未読の数と印）を読んでから、`api.notifications.center.markAllRead(accountId, 種類, 範囲)` で送る（[mark-all-read.tsx](mark-all-read.tsx)）。窓には「未読の通知 N件を既読にします。この後に届いた通知は未読のまま残ります。」と出す。未読が 0 のときは押せない。システムのタブでは種類 `error`、すべて・未読では全部。
+  - 範囲を読んでいる間・読めなかった時は確定できない。1件の既読を送っている間は、それが終わってから範囲を読む。
+  - 押した時に数が変わっていた（409 `BULK_SCOPE_CHANGED`・400 `INVALID_BULK_SCOPE`）ら送らず、範囲を読み直して新しい数と「未読の数が変わりました。…もう一度押してください。」を出す。自動では押し直さない。
+  - ほかの理由で送れなかった店があれば窓に知らせて一覧を読み直す。送れたら窓を閉じて読み直す。店・タブが変わったら窓を閉じる。
 - 閲覧のみ・権限が分からない間は、既読の操作（ボタン・押したときの既読）を出さない。行を押して移るのはできる。
 - さらに読み込む：50件ずつ。残りの件数をボタンに出す。
 
@@ -41,7 +44,7 @@
 
 ## ベルの小窓
 - 本体は [bell-panel.tsx](bell-panel.tsx)（見た目は共通の小窓 `components/shared/bell-popover` と同じ器・CSS。タブだけ差し替えるためここで包む）、取得・既読は `components/shell/bell-notifications.tsx`。
-- 名前は「通知」。タブ・口の指定・行き先は一覧の画面と同じ（[tabs.ts](tabs.ts)・[destination.ts](destination.ts)）。5 件まで・未読が先・相対時刻に正確な日時の title・［すべて見る］・まとめて既読（全部）は今のまま。
+- 名前は「通知」。タブ・口の指定・行き先は一覧の画面と同じ（[tabs.ts](tabs.ts)・[destination.ts](destination.ts)）。5 件まで・未読が先・相対時刻に正確な日時の title・［すべて見る］は一覧と同じ。まとめて既読（全部）は小窓を閉じてから一覧と同じ確かめる窓を開く。統括では読めた店ごとに範囲を読み、窓に店の名前を出す。
 
 ## 絵に無いが残したもの
 - 「通知設定」（`/line-notifications?tab=operator`）：今の画面の右上のボタン。絵に無いので下の注記の右に小さな道として置いた。

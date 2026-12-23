@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { NotificationCenterItem } from '@line-crm/shared'
-import { BellPanel, isSystemNotification, notificationQueryForTab, type BellPanelItem, type BellPanelState, type NotificationTab } from '@/v8/notifications/public/bell/index'
+import { BellPanel, MarkAllReadDialog, isSystemNotification, notificationQueryForTab, readMarkAllRanges, sendMarkAllRead, type BellPanelItem, type BellPanelState, type MarkAllReadRangeState, type NotificationTab } from '@/v8/notifications/public/bell/index'
 import type { TopBarNotificationsPopover } from '@/components/shared/top-bar'
 import { notificationDestination, notificationLinkLabel } from '@/v8/notifications/public/destination/index'
 import { loadFailureCopy, loadFailureNotice } from '@/components/shared/api-error-message'
@@ -34,7 +34,8 @@ const NO_ACCOUNTS: NotificationAccount[] = []
  *   一覧 `api.notifications.center.list`・既読 `markRead`・まとめて既読 `markAllRead`
  *   タブ「すべて・未読・システム」（未読は口の unread=1、システムは category=error）
  *   行き先 `notificationDestination`（ダッシュボードの通知パネルと同じ判定＋EC連携）。
- * 既読は押した瞬間に反映し、失敗したら知らせて実際の既読状態を読み直す。
+ * 1件の既読は押した瞬間に反映し、失敗したら知らせて実際の既読状態を読み直す。
+ * すべて既読は窓を開いて店ごとの範囲（今の未読の数）を読み、読めた範囲だけを添えて送る。
  * 未読の数が変わったら onUnreadChange でベルの赤い札へ返す。
  */
 export default function BellNotifications({
@@ -85,6 +86,13 @@ export default function BellNotifications({
       ? '未読件数を確認できないため、すべて既読にできません。'
       : undefined
   const requestId = useRef(0)
+  /* 1件の既読の送信。すべて既読の範囲は、これが終わってから読む。 */
+  const pendingMarks = useRef(new Set<Promise<unknown>>())
+  /* すべて既読の窓。開いた時の対象（店の組）に結ぶ。対象が変われば閉じる。 */
+  type MarkAllTarget = { scope: object; accounts: Array<{ id: string; name?: string }>; range: MarkAllReadRangeState; changed: boolean; failure?: string }
+  const [markAllTarget, setMarkAllTarget] = useState<MarkAllTarget | null>(null)
+  const [markingAll, setMarkingAll] = useState(false)
+  const markingAllLock = useRef(false)
   const unreadRef = useRef(onUnreadChange)
   unreadRef.current = onUnreadChange
 
@@ -128,7 +136,7 @@ export default function BellNotifications({
       counts: { ...data.counts, unread: Math.max(0, data.counts.unread - 1) },
       unreadCount: data.unreadCount === null ? null : Math.max(0, data.unreadCount - 1),
     })
-    void (async () => {
+    const sending = (async () => {
       try {
         const response = await (await import('@/lib/api')).api.notifications.center.markRead(item.id, item.sourceAccountId)
         if (!response.success) throw new Error(response.error)
@@ -138,29 +146,51 @@ export default function BellNotifications({
         void loadRef.current()
       }
     })()
+    pendingMarks.current.add(sending)
+    void sending.finally(() => { pendingMarks.current.delete(sending) })
   }, [apply, canMarkRead, data, load, scope])
 
-  const markAllRead = useCallback(() => {
+  const readMarkAllRange = async (target: MarkAllTarget, changed: boolean) => {
+    const same = (current: MarkAllTarget | null) => current !== null && current.scope === target.scope
+    setMarkAllTarget((current) => same(current) ? { ...current!, range: { state: 'loading' }, changed, failure: undefined } : current)
+    try {
+      await Promise.allSettled([...pendingMarks.current])
+      const ranges = await readMarkAllRanges(target.accounts.map(({ id }) => id), 'all')
+      setMarkAllTarget((current) => same(current) ? { ...current!, range: { state: 'ready', ranges } } : current)
+    } catch {
+      setMarkAllTarget((current) => same(current) ? { ...current!, range: { state: 'error' } } : current)
+    }
+  }
+  const openMarkAll = () => {
     if (!canMarkRead || !data || data.unreadCount === null || data.unreadCount === 0 || data.loadedAccountIds.length === 0) return
-    apply({
-      ...data,
-      items: data.items.map((row) => ({ ...row, isRead: true })),
-      counts: { ...data.counts, unread: 0 },
-      unreadCount: 0,
-    })
-    void (async () => {
-      try {
-        const { api } = await import('@/lib/api')
-        const results = await Promise.allSettled(data.loadedAccountIds
-          .map((id) => api.notifications.center.markAllRead(id, 'all')))
-        if (results.some((result) => result.status === 'rejected' || !result.value.success)) throw new Error('notification read failed')
-      } catch {
-        if (!mounted.current || scope !== mutationScope.current) return
-        notifyToast('通知をまとめて既読にできませんでした。', { tone: 'error' })
+    const labels = new Map(notificationAccounts.map(({ id, label }) => [id, label]))
+    const target: MarkAllTarget = { scope, accounts: data.loadedAccountIds.map((id) => ({ id, name: labels.get(id) || undefined })), range: { state: 'loading' }, changed: false }
+    onClose()
+    setMarkAllTarget(target)
+    void readMarkAllRange(target, false)
+  }
+  const confirmMarkAll = async () => {
+    const target = markAllTarget
+    if (!target || target.range.state !== 'ready' || markingAllLock.current || target.scope !== mutationScope.current) return
+    markingAllLock.current = true
+    setMarkingAll(true)
+    const current = () => mounted.current && target.scope === mutationScope.current
+    try {
+      const outcome = await sendMarkAllRead(target.range.ranges, 'all')
+      if (!current()) return
+      if (outcome.changed && !outcome.failed) { void readMarkAllRange(target, true); return }
+      if (outcome.failed) {
+        setMarkAllTarget((now) => now && now.scope === target.scope ? { ...now, failure: '通知をまとめて既読にできませんでした。もう一度お試しください。' } : now)
         void loadRef.current()
+        return
       }
-    })()
-  }, [apply, canMarkRead, data, load, scope])
+      setMarkAllTarget(null)
+      void loadRef.current()
+    } finally {
+      markingAllLock.current = false
+      if (mounted.current) setMarkingAll(false)
+    }
+  }
 
   const shown = useMemo(() => (data ? bellOrder(data.items).slice(0, BELL_POPOVER_LIMIT) : []), [data])
   const today = formatYmd(new Date())
@@ -197,7 +227,7 @@ export default function BellNotifications({
     } else router.push(destination)
   }
 
-  return (
+  return (<>
     <BellPanel
       open={open}
       onClose={onClose}
@@ -212,11 +242,24 @@ export default function BellNotifications({
       errorMessage={error?.message}
       onRetry={error?.retryable ? () => { void load() } : undefined}
       onSelect={select}
-      onMarkAllRead={loadTarget.kind === 'none' ? undefined : markAllRead}
+      onMarkAllRead={loadTarget.kind === 'none' ? undefined : openMarkAll}
       markAllReadDisabled={role === null || Boolean(markAllReadLockedReason) || !data || data.unreadCount === null || data.unreadCount === 0}
       markAllReadDisabledReason={markAllReadDisabledReason}
       markAllReadLockedReason={markAllReadLockedReason}
       onViewAll={() => { onClose(); router.push(hqOrigin ? '/notifications?from=hq' : '/notifications') }}
     />
-  )
+    {markAllTarget ? (
+      <MarkAllReadDialog
+        open={markAllTarget.scope === scope && canMarkRead}
+        category="all"
+        range={markAllTarget.range}
+        changed={markAllTarget.changed}
+        failure={markAllTarget.failure}
+        busy={markingAll}
+        accounts={markAllTarget.accounts}
+        onConfirm={confirmMarkAll}
+        onCancel={() => setMarkAllTarget(null)}
+      />
+    ) : null}
+  </>)
 }
