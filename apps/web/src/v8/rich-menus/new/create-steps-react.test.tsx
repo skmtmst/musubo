@@ -594,7 +594,7 @@ it('画像の範囲を確定する前に「次へ：ボタンの動き」を押�
   expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
 })
 
-it('統括で画像の範囲を確定する前は下書き保存が押せず、確定後に選んだ画像ごと下書きを保存できる', async () => {
+it('統括で画像の範囲を確定するまで下書き保存が押せず、確定後に選んだ画像ごと下書きを保存できる', async () => {
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test-hq-crop-save'), revokeObjectURL: vi.fn() }))
   const hq = makeHqHost()
   await open('', { host: hq })

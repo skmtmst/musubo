@@ -9,7 +9,7 @@ type PartProps = HTMLAttributes<HTMLDivElement>
 /**
  * 返信の上の道具の段。文字つきのボタンが段の幅に入らない時だけ、アイコンだけに畳む。
  * 幅の数字で決めず、文字を出した形で測って決める（道具が増えても畳む幅を直さずに済む）。
- * 畳んでも名前は読み上げ用の文字と吹き出し（title）に残る。
+ * 畳んでも、道具の名前を読み上げ用の文字と吹き出し（title）に残す。
  */
 export function InboxComposerTools(props: PartProps) {
   const ref = useRef<HTMLDivElement>(null)

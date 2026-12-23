@@ -84,7 +84,7 @@ it('ID が一致しないときは別の選択中アカウントの名前で穴�
   expect(region.getByText('名前を確認できません')).toBeTruthy()
 })
 
-it('選択中の名前と一覧の名前が違うときは一覧の名前を出し、選択中の名前は一覧に無いときだけ使う', async () => {
+it('選択中と一覧でアカウントの名前が違うときは一覧の名前を出し、選択中の名前を使うのは一覧に無いときだけ', async () => {
   await loadAdminVersionDetail()
   state.accountCtx = {
     selectedAccountId: 'account-a',

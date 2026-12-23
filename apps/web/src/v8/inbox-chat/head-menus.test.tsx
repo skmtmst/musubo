@@ -106,7 +106,7 @@ test('長い名前と担当は省略しても全文を確認できる', () => {
   expect(screen.getByRole('button', { name: '担当者を変更する' }).parentElement?.querySelector('[data-choice-value]')?.getAttribute('title')).toContain(longOperator)
 })
 
- test('狭い会話の担当は人の印だけになり、名前は「担当：名前」で伝え、同じ候補を選べる', () => {
+ test('狭い会話の担当は人の印だけになり、担当の名前を「担当：名前」で伝え、同じ候補を選べる', () => {
   const onChange = vi.fn()
   render(<HeadOperatorMenu iconOnly value="op-k" operators={operators} onChange={onChange} />)
   expect(document.querySelector('[data-head-operator]')?.hasAttribute('data-operator-icon-only')).toBe(true)

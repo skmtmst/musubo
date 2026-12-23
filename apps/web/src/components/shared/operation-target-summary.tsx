@@ -41,7 +41,7 @@ export default function OperationTargetSummary({ accounts, allAccounts = false, 
         if (account?.id && account.name?.trim()) map[account.id] = account.name.trim()
       }
     }
-    // 選択中の名前は、アカウントの一覧に名前が無い時だけ使う（一覧の名前が正）。
+    // 選択中のアカウントの名前を使うのは、アカウントの一覧に名前が無い時だけ（一覧の名前が正）。
     if (accountCtx?.selectedAccount?.id && accountCtx.selectedAccount.name?.trim() && !map[accountCtx.selectedAccount.id]) {
       map[accountCtx.selectedAccount.id] = accountCtx.selectedAccount.name.trim()
     }

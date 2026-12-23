@@ -33,7 +33,7 @@ vi.mock('@/lib/staff-role', async (importOriginal) => {
 
 let root: Root
 let host: HTMLDivElement
-/** 下書きの「この画面で書く」の本文。本文があればシナリオは要らない（a3328d3d93 の決まり）。 */
+/** 下書きの「この画面で書く」の本文。本文があればシナリオは要らない。 */
 let draftMessageText = 'こんにちは'
 const response = (data: unknown, status = 200) => new Response(
   JSON.stringify(data),

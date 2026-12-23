@@ -78,7 +78,7 @@ describe('R30 段移動ではその段の欄だけ確かめ欄の下に出す', 
     expect(host.querySelector('#fa-routes-error')?.textContent).toContain('対象にする流入リンクを1つ以上選んでください')
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1)
   })
-  // 本文を書けばシナリオは要らない（a3328d3d93）。本文もシナリオも無い時に止める。
+  // 本文を書けばシナリオは要らない。本文もシナリオも無い時に止める。
   it('初回案内の段では本文もシナリオも無い時にシナリオの不足を欄の下に出し保存しない', async () => {
     await render()
     await name('秋の案内')
