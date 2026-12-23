@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../../services/coupon-delivery-error.js';
 import { claimRestaurantConfirmationFollowup, completeRestaurantConfirmationFollowup } from '../../services/restaurant-confirmation-scope.js';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
 import { restaurantWaitlistVariables } from '../../services/restaurant-followup-delivery-variables.js';
@@ -181,6 +182,7 @@ async function reserveLineOperation(
   if (reservation.kind === 'conflict') {
     throw invalid('idempotency_key_conflict', '同じ処理IDに異なる送信内容が指定されました');
   }
+  if (reservation.kind === 'failed' && reservation.code === COUPON_DELIVERY_CODE) throw invalid('coupon_not_deliverable',COUPON_DELIVERY_MESSAGE);
   if (reservation.kind === 'unknown' || reservation.kind === 'failed') {
     throw new AutomationActionError('delivery_unconfirmed', '送信結果は要確認です。自動では送り直しません', false);
   }
@@ -475,10 +477,15 @@ async function sendMessageExecutor(
   try {
     response = await client.pushMessage(friend.line_user_id, [message], context.idempotencyKey);
   } catch (error) {
+    if (error instanceof CouponDeliveryBlockedError) {
+      const now=new Date().toISOString();
+      await context.db.prepare(`UPDATE outbound_send_requests SET status='failed',failure_code=?,retryable=0,next_retry_at=NULL,
+        last_failed_at=?,updated_at=?,lease_token=NULL,lease_expires_at=NULL WHERE idempotency_key=? AND status='in_progress'`).bind(error.code,now,now,context.idempotencyKey).run();
+    }
     const classified=classifyLinePushError(error);
     // 届いていないと分かる失敗だけ招待のつかみを戻し、決まった案内が送れるようにする（0通にしない）。
     // 応答が分からない失敗は届いた見込みがあるので戻さない（2通にしない）。
-    if(claimedHere&&(classified.code==='line_request_rejected'||classified.code==='line_temporary_failure'))
+    if(claimedHere&&(classified.code==='line_request_rejected'||classified.code==='line_temporary_failure'||classified.code==='coupon_not_deliverable'))
       await context.db.prepare('UPDATE rt_seat_waitlist SET notified_at=NULL WHERE id=? AND notified_at=?').bind(waitlistId,claimedAt).run();
     throw classified;
   }

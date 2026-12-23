@@ -1,3 +1,4 @@
+import { COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { enqueueConfirmedNenColumn, NenColumnConfirmationConflict, nenColumnConfirmation } from '../services/nen-column-confirmation.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
@@ -545,7 +546,7 @@ nenCampaigns.get('/api/nen-campaigns/jobs', async (c) => {
   return c.json({ success: true, data: rows.results.map((row) => ({
     id: row.id, campaignKey: row.campaign_key, label: row.label, friendName: row.display_name,
     scheduledAt: row.scheduled_at, status: row.status, attempts: row.attempts,
-    lastError: row.last_error, sentAt: row.sent_at,
+    lastError: row.last_error === COUPON_DELIVERY_CODE ? COUPON_DELIVERY_MESSAGE : row.last_error, sentAt: row.sent_at,
   })) });
 });
 

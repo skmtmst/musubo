@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js';
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { readRestaurantFollowupResourceManagement } from '../services/restaurant-followup-resource-management.js';
 import { logger } from '@line-crm/shared/server';
@@ -530,6 +531,7 @@ export const post__api_reminders_id_test_send_12 = async (c: Context<Env, "/api/
       succeeded: false,
       staffId: c.get('staff').id,
     });
+    if (err instanceof CouponDeliveryBlockedError) return c.json({success:false,code:err.code,error:err.message},422);
     const code = err instanceof Error ? err.message : '';
     if (code === 'REMINDER_TEST_RECIPIENT_NOT_CONFIGURED') {
       // 未設定と「設定済みだが届けられない」を分けて返す（画面の導線が違う）。

@@ -1,3 +1,5 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
+import { pauseScenarioForCoupon } from './coupon-scenario-pause.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 export { messageToLogPayload } from './message-log-payload.js';
 import { messageToLogPayload } from './message-log-payload.js';
@@ -8,7 +10,7 @@ import { resolveMetadata } from './step-metadata.js';
 export { resolveMetadata } from './step-metadata.js';
 import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-consents.js';
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
-import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement } from './outbound-idempotency.js';
+import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement, isUnsentScenarioCouponFailure } from './outbound-idempotency.js';
 import { decorateTapExtras } from './tap-extra-links.js';
 import { extractFlexAltText } from '../utils/flex-alt-text.js';
 // メッセージの組み立ては一斉配信と共有する。ここからも取れるようにしておく（呼び出し側が多い）。
@@ -54,6 +56,7 @@ const MAX_SENDS_PER_CRON = 40; // Cloudflare 無料枠の50問い合わせに対
 const MAX_ATTEMPTS_PER_CRON = 40; // 条件による省略や失敗も CPU と D1 を使うため、処理予算に含める。
 
 export function getLineApiErrorStatus(err: unknown): number | null {
+  if (err instanceof CouponDeliveryBlockedError) return err.status;
   if (!(err instanceof Error)) return null;
   const match = err.message.match(/^LINE API error:\s+(\d{3})\b/);
   return match ? Number(match[1]) : null;
@@ -487,9 +490,10 @@ async function processSingleDelivery(
   // 実行・友だち・固定版の通・開始時刻から同じUUIDを作る。
   // 再開で変わる予定時刻や文面をキーへ混ぜない。
   const sendKey = await createBroadcastRetryKey('scenario-step', fs.id, friend.id, currentStep.id, fs.started_at);
-  const previous = await db.prepare(`SELECT status,created_at FROM outbound_send_requests WHERE idempotency_key=?`)
-    .bind(sendKey).first<{status:string;created_at:string}>();
+  const previous = await db.prepare(`SELECT status,created_at,failure_code,response_id,completed_at FROM outbound_send_requests WHERE idempotency_key=?`)
+    .bind(sendKey).first<{status:'in_progress'|'failed'|'unknown'|'succeeded';created_at:string;failure_code:string|null;response_id:string|null;completed_at:string|null}>();
   if (previous && previous.status !== 'succeeded'
+      && !isUnsentScenarioCouponFailure(previous)
       && (!Number.isFinite(Date.parse(previous.created_at)) || Date.now()-Date.parse(previous.created_at) >= 24*60*60_000)) {
     const at = new Date().toISOString();
     await db.batch([
@@ -503,7 +507,7 @@ async function processSingleDelivery(
   const reservation = await reserveOutboundSend(db, {
     key:sendKey,channel:'line',resourceId:`scenario-step:${fs.id}:${currentStep.id}`,
     lineAccountId:deliveryAccountId,payloadHash:await hashOutboundPayload(JSON.stringify(messages)),
-    retryInProgress:true,now:new Date().toISOString(),
+    retryInProgress:true,renewInProgressLease:true,now:new Date().toISOString(),
   });
   if (reservation.kind === 'conflict' || reservation.kind === 'unknown' || reservation.kind === 'failed') {
     await db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='paused',pause_reason='delivery_unconfirmed',updated_at=? WHERE id=? AND status='delivering'`).bind(jstNow(),fs.id).run();
@@ -511,7 +515,14 @@ async function processSingleDelivery(
   }
   if (reservation.kind === 'in_progress') return false;
   if (reservation.kind !== 'replay') {
-    await deliveryClient.pushMessage(friend.line_user_id, messages, sendKey);
+    try {
+      await deliveryClient.pushMessage(friend.line_user_id, messages, sendKey);
+    } catch (error) {
+      if (!(error instanceof CouponDeliveryBlockedError)) throw error;
+      const neverSent = reservation.kind === 'acquired' || reservation.restartedUnsentCouponWindow === true;
+      await pauseScenarioForCoupon(db, fs.id, { key: sendKey, leaseToken: reservation.leaseToken, neverSent });
+      return false;
+    }
     // 台帳のresponse_idは内部の受理記録ID。LINE要求IDを捏造しない。
     // 履歴と受理記録を同じbatchで残し、回復時は外へ送り直さず進行だけ続ける。
     await db.batch([
