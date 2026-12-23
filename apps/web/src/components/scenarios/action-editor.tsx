@@ -214,6 +214,8 @@ export interface ActionLookups {
   templates: ActionTargetOption[]
   reminders: ActionTargetOption[]
   events: ActionTargetOption[]
+  /** 候補の読み込みの状態。読み込み中・失敗の間は、見つからない対象を「未選択」「名称不明」と言わない。 */
+  status?: 'loading' | 'ready' | 'error'
 }
 
 /** 長い本文を見出し用に切る。途中で切ったことが分かるよう「…」を付ける。 */
@@ -228,17 +230,22 @@ function truncateSummary(text: string, length = 24): string {
  */
 export function describeAction(action: ScenarioAction, lookups: ActionLookups): string {
   const c = (action.config ?? {}) as Record<string, unknown>
-  const tagNames = (ids: unknown) =>
-    (Array.isArray(ids) ? ids : [])
-      .filter((id): id is string => typeof id === 'string' && id.length > 0)
-      .map((id) => lookups.tags.find((t) => t.id === id)?.name ?? '名称不明のタグ')
+  /* 選んだ対象が候補に無い時、読み込み中・失敗ならそのとおりに言う（読み終えて無い時だけ未選択・名称不明）。 */
+  const unread = (noun: string) =>
+    lookups.status === 'loading' ? `${noun}の名前を読み込んでいます` : lookups.status === 'error' ? `${noun}の名前を読み込めませんでした` : null
+  const chosen = (id: unknown): id is string => typeof id === 'string' && id.length > 0
   switch (action.actionType) {
     case 'tag': {
-      const names = tagNames(c.tagIds)
-      return `${c.op === 'remove' ? 'タグをはずす' : 'タグを追加'}${names.length > 0 ? `「${names.join('・')}」` : '（タグ未選択）'}`
+      const verb = c.op === 'remove' ? 'タグをはずす' : 'タグを追加'
+      const ids = (Array.isArray(c.tagIds) ? c.tagIds : []).filter(chosen)
+      const names = ids.map((id) => lookups.tags.find((t) => t.id === id)?.name)
+      const pending = unread('タグ')
+      if (pending && names.some((name) => name === undefined)) return `${verb}（${pending}）`
+      return `${verb}${names.length > 0 ? `「${names.map((name) => name ?? '名称不明のタグ').join('・')}」` : '（タグ未選択）'}`
     }
     case 'friend_field': {
       const field = typeof c.fieldId === 'string' ? lookups.fields.find((f) => f.id === c.fieldId)?.name : undefined
+      if (!field && chosen(c.fieldId) && unread('項目')) return `友だち情報を変える（${unread('項目')}）`
       if (!field) return '項目未選択'
       const value = String(c.value ?? '')
       if (c.op === 'clear') return `「${field}」を消去`
@@ -250,6 +257,7 @@ export function describeAction(action: ScenarioAction, lookups: ActionLookups): 
       const mark = typeof c.markId === 'string' && c.markId
         ? lookups.marks.find((m) => m.id === c.markId)?.name
         : undefined
+      if (!mark && chosen(c.markId) && unread('対応マーク')) return `対応マークを変える（${unread('対応マーク')}）`
       return mark ? `対応マークを「${mark}」に変更` : 'マークを外す'
     }
     case 'scenario': {
@@ -257,11 +265,13 @@ export function describeAction(action: ScenarioAction, lookups: ActionLookups): 
       const name = typeof c.scenarioId === 'string' && c.scenarioId
         ? lookups.scenarios.find((s) => s.id === c.scenarioId)?.name
         : undefined
+      if (!name && chosen(c.scenarioId) && unread('シナリオ')) return `${c.op === 'stop' ? 'シナリオの購読を止める' : 'シナリオの購読を始める'}（${unread('シナリオ')}）`
       if (c.op === 'stop') return name ? `「${name}」の購読を止める` : 'このシナリオの購読を止める'
       return name ? `「${name}」の購読を始める` : '（シナリオ未選択）'
     }
     case 'common_var': {
       const target = typeof c.varKey === 'string' ? lookups.vars.find((v) => v.varKey === c.varKey)?.name : undefined
+      if (!target && chosen(c.varKey) && unread('共通情報')) return `共通情報を変える（${unread('共通情報')}）`
       if (!target) return '共通情報未選択'
       return `「${target}」に「${String(c.value ?? '')}」を${c.op === 'sub' ? '引く' : '足す'}`
     }
@@ -273,18 +283,21 @@ export function describeAction(action: ScenarioAction, lookups: ActionLookups): 
       const target = typeof c.templateId === 'string' && c.templateId
         ? lookups.templates.find((t) => t.id === c.templateId)?.name
         : undefined
+      if (!target && chosen(c.templateId) && unread('テンプレート')) return `テンプレートを送信（${unread('テンプレート')}）`
       return target ? `テンプレート「${target}」を送信` : 'テンプレート未選択'
     }
     case 'reminder': {
       const target = typeof c.reminderId === 'string' && c.reminderId
         ? lookups.reminders.find((t) => t.id === c.reminderId)?.name
         : undefined
+      if (!target && chosen(c.reminderId) && unread('リマインダ')) return `リマインダ（${unread('リマインダ')}）`
       return target ? `リマインダ「${target}」` : 'リマインダ未選択'
     }
     case 'event_booking': {
       const target = typeof c.eventId === 'string' && c.eventId
         ? lookups.events.find((t) => t.id === c.eventId)?.name
         : undefined
+      if (!target && chosen(c.eventId) && unread('イベント')) return `${c.op === 'cancel' ? '申し込みを取り消す' : 'イベントに申し込む'}（${unread('イベント')}）`
       if (! target) return 'イベント予約未選択'
       const operation = c.op === 'cancel' ? '申し込みを取り消す' : 'イベントに申し込む'
       const slot = typeof c.slotId === 'string' && c.slotId ? '（選んだ回）' : ''
@@ -403,6 +416,7 @@ export default function ActionEditor({
     templates,
     reminders,
     events,
+    status: targetsLoading ? 'loading' : targetsFailed ? 'error' : 'ready',
   }
 
   /* 一覧の取得。表示の作り直しは呼び出し側が決める。 */

@@ -110,3 +110,21 @@ it('読み終えて選んだタグが無い時だけ、選び直しを求める'
   await renderEditor()
   expect(tagField()).toContain('タグは今は選べません')
 })
+
+it('畳んだ見出しは、読み込み中・読めなかった時に選んだタグを「名称不明のタグ」と言わない', async () => {
+  net.tags = () => new Promise(() => {})
+  await renderEditor()
+  expect(document.body.textContent).toContain('タグを追加（タグの名前を読み込んでいます）')
+  expect(document.body.textContent).not.toContain('名称不明のタグ')
+  cleanup()
+  net.tags = async () => ({ success: false as const, error: 'offline' })
+  await renderEditor()
+  expect(document.body.textContent).toContain('タグを追加（タグの名前を読み込めませんでした）')
+  expect(document.body.textContent).not.toContain('名称不明のタグ')
+})
+
+it('畳んだ見出しは、読み終えて選んだタグが無い時だけ「名称不明のタグ」と言う', async () => {
+  net.tags = async () => ({ success: true as const, data: [{ id: 't-other', name: '別のタグ' }] })
+  await renderEditor()
+  expect(document.body.textContent).toContain('タグを追加「名称不明のタグ」')
+})
