@@ -6,7 +6,7 @@ import { auditLog } from '../lib/audit-log.js';
 import { restaurantTestEnabled } from '../lib/environment-features.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { dbFor } from '../services/db-router.js';
-import { tenantHasFeaturePack } from '../services/tenant-features.js';
+import { restaurantDeliveryAllowed } from '../services/tenant-features.js';
 import { accountId, fail, staffTenantId, storeFor } from './restaurant-google.js';
 import type { StoreContext } from './restaurant-google.js';
 import { DELIVERY_SERVICES, dispatchToDeliveryService, deliveryTargetFingerprint } from '../services/restaurant-delivery.js';
@@ -72,7 +72,7 @@ export const deliveryAccessGuard: MiddlewareHandler<Env> = async (c, next) => {
   // 署名検証で守る外部受信は管理画面の認証を通さない。
   if (c.req.path.startsWith(WEBHOOK_PREFIX)) return next();
   // 統括ゲート。パック無しは環境無効と同じ404。
-  if (!(await tenantHasFeaturePack(dbFor(c.env), staffTenantId(c), 'restaurant'))) {
+  if (!await restaurantDeliveryAllowed(c, accountId(c))) {
     return fail(c, 404, 'Not found');
   }
   const requestedTenant = c.req.query('tenant_id');

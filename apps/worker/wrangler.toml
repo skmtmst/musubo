@@ -56,8 +56,8 @@ DEPLOY_ENV = "production"
 # 書き込みは確認画面＋owner/adminの権限が前提。確認していない内容の自動送信はしない
 # （時間をおいて送るのは、確認して予約した投稿だけ）。
 GOOGLE_BUSINESS_ENABLED = "true"
-# 飲食店の試験機能は本番では公開しない。
-RESTAURANT_TEST_ENABLED = "false"
+# 飲食店の機能。本番でも使う。「使い方」で飲食店を選んだアカウントだけに開く。
+RESTAURANT_TEST_ENABLED = "true"
 # 返信・店舗情報・写真・投稿のGoogleへの送信を許可する。
 # クライアントIDとシークレットは [vars] に書かず、本番Workerのシークレットとして登録する
 # （GOOGLE_BUSINESS_OAUTH_CLIENT_ID / GOOGLE_BUSINESS_OAUTH_CLIENT_SECRET）。

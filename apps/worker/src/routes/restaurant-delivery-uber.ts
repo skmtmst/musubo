@@ -367,7 +367,7 @@ export function registerDeliveryUber(restaurantDelivery: Hono<Env>): void {
    *   接続先と設定の有無だけを返す。トークンの口の回数も冷却時間も使わない。
    */
   restaurantDelivery.post('/internal/ubereats/sandbox-token-probe', async (c) => {
-    if (!restaurantTestEnabled(c.env)) return fail(c, 404, 'Not found');
+    if (!restaurantTestEnabled(c.env) || c.env.DEPLOY_ENV?.trim().toLowerCase() === 'production') return fail(c, 404, 'Not found');
     const gate = uberProbeSecret(c.env);
     // 合言葉が無いあいだは口を閉じたまま。誰でも叩ける状態にはしない。
     // 返すのは「届いていない」か「短すぎる」かの理由だけ。長さも値も返さない。

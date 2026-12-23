@@ -15,16 +15,17 @@ vi.mock('@/hooks/use-account-style', () => ({
 }))
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.clearAllMocks() })
 
-function configure(environment: 'production' | 'staging') {
+function configure(environment: 'production' | 'staging', restaurant = true) {
   const source = readFileSync(new URL(environment === 'production' ? '../../../../worker/wrangler.toml' : '../../../../worker/wrangler.staging.toml', import.meta.url), 'utf8')
   for (const name of ['GOOGLE_BUSINESS_ENABLED', 'RESTAURANT_TEST_ENABLED']) {
     vi.stubEnv(`NEXT_PUBLIC_${name}`, source.match(new RegExp(`^${name} = "([^"]+)"`, 'm'))![1])
   }
+  if (!restaurant) vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'false')
 }
 
 describe("本番・検証の実際の設定で画面を出す", () => {
-  it.each(['production', 'staging'] as const)('%s でGoogleは開き、飲食店と設定は公開状態に従う', environment => {
-    configure(environment)
+  it.each([['production', true], ['staging', true], ['production', false]] as const)('%s でGoogleは開き、飲食店と設定は旗（%s）に従う', (environment, restaurant) => {
+    configure(environment, restaurant)
     for (const path of ['/restaurant-test/google', '/restaurant-test/delivery', '/restaurant-test/stores/new', '/settings/delivery', '/settings/booking-media']) {
       fixture.path = path
       const content = vi.fn(() => <p>機能の中身</p>)
@@ -32,7 +33,7 @@ describe("本番・検証の実際の設定で画面を出す", () => {
       render(path.startsWith('/restaurant-test')
         ? <RestaurantTestLayout><Content /></RestaurantTestLayout>
         : <EnvironmentFeatureGate feature="対象機能"><Content /></EnvironmentFeatureGate>)
-      const opened = environment === 'staging' || path === '/restaurant-test/google'
+      const opened = restaurant || path === '/restaurant-test/google'
       expect(Boolean(screen.queryByText('機能の中身'))).toBe(opened)
       expect(content.mock.calls.length > 0).toBe(opened)
       expect(Boolean(screen.queryByRole('dialog', { name: PREPARING_TITLE }))).toBe(!opened)

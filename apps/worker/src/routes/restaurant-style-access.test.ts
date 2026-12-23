@@ -470,5 +470,61 @@ it('同じ統括でも別のLINEや店舗、セッションに残った別店舗
   expect(await context.json()).toMatchObject({ data: { selectedStore: null } });
   expect((await request('/api/restaurant-test/stores/sibling-store/select?account_id=restaurant', { method: 'POST' })).status).toBe(403);
   expect((await request('/api/restaurant-test/seat-waitlist?account_id=restaurant&storeId=sibling-store')).status).toBe(400);
-  expect((await request(`${snapshot}?account_id=restaurant`, { environment: 'production' })).status).toBe(404);
+  expect((await request(`${snapshot}?account_id=restaurant`, { environment: 'prod' })).status).toBe(404);
+});
+
+it('本番でも「使い方」で飲食店を選んだアカウントだけが使え、選んでいないアカウントと別の統括は使えない', async () => {
+  const environment = 'production';
+  expect((await request(`${snapshot}?account_id=restaurant`, { environment })).status).toBe(404);
+  const chosen = await request('/api/dashboard/style?account_id=restaurant', {
+    environment, method: 'PUT', body: { expectedVersion: 0, style: 'restaurant', answers: { image: { mode: 'later' } } },
+  });
+  expect(chosen.status).toBe(200);
+  expect((await request(`${snapshot}?account_id=restaurant`, { environment })).status).toBe(200);
+  expect((await request(`${snapshot}?account_id=sibling`, { environment })).status).toBe(404);
+  expect((await request(`${snapshot}?account_id=outside`, { environment })).status).not.toBe(200);
+  expect((await request(`${snapshot}?account_id=restaurant`, { environment, featureEnabled: false })).status).toBe(404);
+});
+
+it('本番では、統括の許可があっても飲食店を選んでいないアカウントには開かない', async () => {
+  const environment = 'production';
+  db.raw.exec("UPDATE tenants SET feature_packs='[\"restaurant\"]'");
+  expect((await request(`${snapshot}?account_id=restaurant`)).status).toBe(200);
+  for (const path of [`${snapshot}?account_id=restaurant`, `${snapshot}?account_id=sibling`, '/api/restaurant-test/stores?tenant_id=tenant']) {
+    expect((await request(path, { environment })).status, path).toBe(404);
+  }
+  const chosen = await request('/api/dashboard/style?account_id=restaurant', {
+    environment, method: 'PUT', body: { expectedVersion: 0, style: 'restaurant', answers: { image: { mode: 'later' } } },
+  });
+  expect(chosen.status).toBe(200);
+  expect((await request(`${snapshot}?account_id=restaurant`, { environment })).status).toBe(200);
+  expect((await request(`${snapshot}?account_id=sibling`, { environment })).status).toBe(404);
+});
+
+it.each([['統括の許可なし', '[]'], ['統括の許可あり', '["restaurant"]']])('本番で、機能設定を保存した後に飲食店を選んでも使える（%s）', async (_, packs) => {
+  const environment = 'production';
+  db.raw.prepare('UPDATE tenants SET feature_packs=?').run(packs);
+  db.raw.prepare(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES('bundle','restaurant','feature.settings_bundle_v1',?)`)
+    .run(JSON.stringify({ version: 1, data: { features: { restaurant_test: false, broadcasts: false }, sidebarOrder: null, sidebarItemOrder: null } }));
+  const chosen = await request('/api/dashboard/style?account_id=restaurant', {
+    environment, method: 'PUT', body: { expectedVersion: 0, style: 'restaurant', answers: { image: { mode: 'later' } } },
+  });
+  expect(chosen.status).toBe(200);
+  expect((await request(`${snapshot}?account_id=restaurant`, { environment })).status).toBe(200);
+  const saved = db.raw.prepare("SELECT value FROM account_settings WHERE key='feature.settings_bundle_v1' AND line_account_id='restaurant'").get() as { value: string };
+  expect(JSON.parse(saved.value).data.features).toMatchObject({ restaurant_test: true, broadcasts: false });
+  expect(db.raw.prepare("SELECT feature_packs FROM tenants WHERE id='tenant'").get()).toEqual({ feature_packs: '["restaurant"]' });
+});
+
+it('本番では、選んだアカウントを使って同じ統括の選んでいない店へ書き込めない', async () => {
+  const environment = 'production';
+  db.raw.exec("UPDATE tenants SET feature_packs='[\"restaurant\"]'");
+  expect((await request('/api/dashboard/style?account_id=restaurant', {
+    environment, method: 'PUT', body: { expectedVersion: 0, style: 'restaurant', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+  const response = await request('/api/restaurant-test/tables?account_id=restaurant', {
+    environment, method: 'POST', body: { storeId: 'sibling-store', code: 'X1', label: '卓', seatType: 'table', minCapacity: 1, maxCapacity: 2 },
+  });
+  expect(response.status).toBeGreaterThanOrEqual(400);
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM rt_tables WHERE store_id='sibling-store'").get()).toEqual({ n: 0 });
 });
