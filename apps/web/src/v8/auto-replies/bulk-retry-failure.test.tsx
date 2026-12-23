@@ -43,3 +43,22 @@ it('送達不明は要確認と確認方法を表示し、canRetryが残って�
  expect(host.textContent).not.toContain('もう一度実行');
  expect(f.retry).not.toHaveBeenCalled();
 });
+
+it('まとめて実行し直す途中でページを移ったら、残りの行は実行しない', async()=>{
+ const response = await f.runs();
+ const second = {...response.data.items[0], id:'run-synthetic-2'};
+ response.data.items = [response.data.items[0], second];
+ response.data.pagination = {total:40};
+ f.runs.mockResolvedValue(response);
+ let release:(value:unknown)=>void = ()=>{};
+ f.retry.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve}));
+ await act(async()=>root.render(<Runs/>));
+ const b=[...host.querySelectorAll('button')].find(x=>x.textContent?.includes('失敗した処理をもう一度'));
+ await act(async()=>{b!.click()});
+ expect(f.retry).toHaveBeenCalledTimes(1);
+ await act(async()=>{window.history.replaceState(null,'','/?page=2');window.dispatchEvent(new PopStateEvent('popstate'))});
+ await act(async()=>{release({success:true})});
+ await act(async()=>{});
+ expect(f.retry).toHaveBeenCalledTimes(1);
+ expect(f.retry).not.toHaveBeenCalledWith('run-synthetic-2');
+});
