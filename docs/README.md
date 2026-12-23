@@ -2234,6 +2234,7 @@
 - [予約の名前・未配席・コースの料金の表示の反映履歴](release-log/unreleased/661-claude-ledger-name-course-price.md)
 - [アカウントを本番へ移す道具の反映履歴](release-log/unreleased/672-claude-account-transfer-tool.md)
 - [LINEの予約のカレンダーと横に流せる日にちの帯の反映履歴](release-log/unreleased/662-claude-liff-calendar-strip.md)
+- [飲食店の機能を本番で使えるようにした反映履歴](release-log/unreleased/669-claude-restaurant-in-production.md)
 - [リッチメニュー作成の回る印の速さをそろえた反映履歴](release-log/unreleased/639-claude-crop-spin-motion.md)
 
 - [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/564-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-17。

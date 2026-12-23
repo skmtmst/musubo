@@ -1,3 +1,4 @@
+import { restaurantOpenForCustomers } from '../services/tenant-features.js';
 import { isAccountFeatureEnabled } from '@line-crm/db';
 import type { Context, Hono } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -21,6 +22,7 @@ export function registerRestaurantCustomerMenuRoutes(routes: Hono<Env>) {
   routes.get('/api/liff/restaurant/menu', async c => {
     const self = await identity(c);
     if (self instanceof Response) return self;
+    if (!(await restaurantOpenForCustomers(c.env, self.accountId))) return notFound(c);
     const token = c.req.query('token')?.trim();
     const storeId = c.req.query('storeId')?.trim();
     if (Boolean(token) === Boolean(storeId)) return notFound(c);

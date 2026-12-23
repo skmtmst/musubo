@@ -26,11 +26,11 @@ NEXT_PUBLIC_* と VITE_* は配信JavaScriptに入る公開情報。認証token�
 | 名前 | 意味 | 未設定時・有効条件 | 読取箇所 |
 |---|---|---|---|
 | NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED | Googleビジネスの管理画面入口 | 未設定=false。trim/小文字化後trueのみ | [apps/web/src/lib/environment-features.ts:6](../apps/web/src/lib/environment-features.ts) |
-| NEXT_PUBLIC_RESTAURANT_TEST_ENABLED | 飲食店試験の管理画面入口 | 未設定=false。trim/小文字化後trueのみ | [apps/web/src/lib/environment-features.ts:12](../apps/web/src/lib/environment-features.ts) |
+| NEXT_PUBLIC_RESTAURANT_TEST_ENABLED | 飲食店の管理画面入口 | 未設定=false。trim/小文字化後trueのみ | [apps/web/src/lib/environment-features.ts:12](../apps/web/src/lib/environment-features.ts) |
 | NEXT_PUBLIC_CONVERSATION_AI_ENABLED | 会話AIの入口 | 未設定=false。trim/小文字化後trueのみ。今回オフの決定を保つ | [apps/web/src/lib/environment-features.ts:23](../apps/web/src/lib/environment-features.ts) |
 | NEXT_PUBLIC_UPDATE_BANNER_ENABLED | 更新のお知らせ | 未設定=true。文字列falseでだけ無効 | [apps/web/src/components/update/use-update-status.ts:15](../apps/web/src/components/update/use-update-status.ts) |
 | GOOGLE_BUSINESS_ENABLED | GoogleビジネスAPIの有効化 | 未設定=false。trim/小文字化後trueのみ | [apps/worker/src/lib/environment-features.ts:3](../apps/worker/src/lib/environment-features.ts) |
-| RESTAURANT_TEST_ENABLED | 飲食店試験API | 未設定=false。DEPLOY_ENVがstaging/development/testかつtrim/小文字化後trueのみ。本番・不明は常に拒否 | [apps/worker/src/lib/environment-features.ts:17](../apps/worker/src/lib/environment-features.ts) |
+| RESTAURANT_TEST_ENABLED | 飲食店API | 未設定=false。DEPLOY_ENVがproduction/staging/development/testかつtrim/小文字化後trueのみ。環境が不明なら常に拒否。使えるのは「使い方」で飲食店を選んだアカウント | [apps/worker/src/lib/environment-features.ts:17](../apps/worker/src/lib/environment-features.ts) |
 | GOOGLE_BUSINESS_WRITE_ENABLED | Google口コミ返信の公開 | 未設定=false。文字列trueのみ | [apps/worker/src/routes/restaurant-google.ts:184](../apps/worker/src/routes/restaurant-google.ts) |
 | RT_DELIVERY_SEND_ENABLED | デリバリー連携の実送信 | 未設定=false。trim/小文字化後trueのみ。オフは台帳だけ | [apps/worker/src/services/restaurant-delivery.ts:312](../apps/worker/src/services/restaurant-delivery.ts) |
 | G2_OPENAI_ENABLED | 会話AIの外部接続 | 未設定=false。文字列trueかつlocal/test/development/stagingのみ。本番は拒否 | [apps/worker/src/services/account-ai-features.ts:8](../apps/worker/src/services/account-ai-features.ts) |
@@ -171,7 +171,7 @@ NEXT_PUBLIC_* と VITE_* は配信JavaScriptに入る公開情報。認証token�
 | RAW_MAIL_RETENTION_DAYS | 通常設定/公開識別子 | 原文メール保存日数。未設定/不正は90。許容範囲の既存検査を維持 | .dev.vars/vars、またはコードの既定 | 設定ファイルで指定（値は非掲載） | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/restaurant-email-intake.ts:403](../apps/worker/src/services/restaurant-email-intake.ts) |
 | RESTAURANT_INTAKE_DOMAIN | 通常設定/公開識別子 | 飲食店メールを受け取るドメイン | .dev.vars/vars、またはコードの既定 | 設定ファイルで指定（値は非掲載） | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/restaurant-email-intake.ts:75](../apps/worker/src/services/restaurant-email-intake.ts) |
 | RESTAURANT_REQUEST_HOLD_END_HOUR | 通常設定/公開識別子 | 確認待ち仮押さえの終了時刻（日本時間）。未設定/不正は23時。0〜23の整数のみ | .dev.vars/vars、またはコードの既定 | ファイルに指定なし。読取元の既定/機能別未設定処理 | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/restaurant-reservation-email.ts:82](../apps/worker/src/services/restaurant-reservation-email.ts) |
-| RESTAURANT_TEST_ENABLED | 通常設定/公開識別子 | 飲食店試験API。未設定=false。DEPLOY_ENVがstaging/development/testかつtrim/小文字化後trueのみ。本番・不明は常に拒否 | .dev.vars/vars、またはコードの既定 | 明示 true | 明示 false | [apps/worker/src/lib/environment-features.ts:17](../apps/worker/src/lib/environment-features.ts) |
+| RESTAURANT_TEST_ENABLED | 通常設定/公開識別子 | 飲食店API。未設定=false。DEPLOY_ENVがproduction/staging/development/testかつtrim/小文字化後trueのみ。環境が不明なら常に拒否。使えるのは「使い方」で飲食店を選んだアカウント | .dev.vars/vars、またはコードの既定 | 明示 true | 明示 true | [apps/worker/src/lib/environment-features.ts:17](../apps/worker/src/lib/environment-features.ts) |
 | RT_DELIVERY_DEMAECAN_API_BASE_URL | 通常設定/公開識別子 | DEMAECANの受注APIの基底URL | .dev.vars/vars、またはコードの既定 | ファイルに指定なし。読取元の既定/機能別未設定処理 | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/restaurant-delivery.ts:323](../apps/worker/src/services/restaurant-delivery.ts) |
 | RT_DELIVERY_DEMAECAN_API_TOKEN | 秘密 | DEMAECANの受注API認証token | .dev.vars（必要な機能だけ） | 秘密設定が必要な機能だけ（稼働値未照合） | 秘密設定が必要な機能だけ（稼働値未照合） | [apps/worker/src/services/restaurant-delivery.ts:330](../apps/worker/src/services/restaurant-delivery.ts) |
 | RT_DELIVERY_DEMAECAN_WEBHOOK_IP_ALLOWLIST | 通常設定/公開識別子 | 受信Webhookの許可IP一覧。媒体ごと指定が優先、共通一覧へfallback。空なら既存の拒否条件を適用。許可IPを増やさない | .dev.vars/vars、またはコードの既定 | ファイルに指定なし。読取元の既定/機能別未設定処理 | ファイルに指定なし。読取元の既定/機能別未設定処理 | [apps/worker/src/services/delivery-webhook-ip.ts:54](../apps/worker/src/services/delivery-webhook-ip.ts) |
