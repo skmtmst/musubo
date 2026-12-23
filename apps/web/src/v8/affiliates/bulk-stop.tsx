@@ -142,7 +142,7 @@ export function bulkStopFailureReason(cause: unknown): string {
       return bulkFailureReason(cause, '入力や状態が合わないため受け付けられませんでした')
     }
   }
-  return bulkFailureReason(cause, '理由を取得できませんでした（一覧を読み直して状態を確かめてください）')
+  return bulkFailureReason(cause, '止められなかった理由が分かりません（一覧を読み直して状態を確かめてください）')
 }
 
 export function isRetryableBulkStopFailure(cause: unknown): boolean {

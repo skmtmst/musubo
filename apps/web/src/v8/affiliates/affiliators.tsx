@@ -808,9 +808,9 @@ export default function AffiliatorsTab() {
             const detail = res.error
               ? bulkFailureReason(
                   new Error(res.error),
-                  '理由を取得できませんでした（一覧を読み直して状態を確かめてください）',
+                  '止められなかった理由が分かりません（一覧を読み直して状態を確かめてください）',
                 )
-              : '理由を取得できませんでした（一覧を読み直して状態を確かめてください）'
+              : '止められなかった理由が分かりません（一覧を読み直して状態を確かめてください）'
             failures.push({
               id: target.id,
               name: liveRow.name,
