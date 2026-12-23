@@ -343,6 +343,8 @@ html:root .radio:checked { outline-color: transparent; border-color: var(--color
 html:root .radio:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 html:root .card:not(.row):has(.radio:focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 html:root .invalid, html:root .invalid .radio { border-color: var(--color-danger); outline-color: var(--color-danger); }
+/* 箱の枠は .card:not(.row) の outline で描くので、赤もそれより強い指定で上書きする。 */
+html:root .card:not(.row).invalid { outline-color: var(--color-danger); }
 
 html:root .card:is(.compact, .form) > .radio { width: var(--choice-size); height: var(--choice-size); opacity: 1; pointer-events: auto; top: var(--space-16); right: var(--space-16); }
 html:root .card:is(.compact, .form) > .radio:checked { background: radial-gradient(circle, var(--color-selection-border) calc(var(--choice-dot) / 2), var(--color-canvas) calc(var(--choice-dot) / 2)); }
