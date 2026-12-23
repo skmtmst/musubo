@@ -96,7 +96,7 @@ describe('タグ編集の権限と保存後の対象', () => {
     await waitFor(() => expect(within(dialog).queryByRole('checkbox', { name: '追加タグ' })).toBeNull())
     expect(within(dialog).getByRole('checkbox', { name: 'VIP' })).toBeTruthy()
   })
-  it('保存は今付いているタグとの差だけを送る（増えた分を付け、外した分だけ外す）', async () => {
+  it('保存は今付いているタグとの差だけを送る（増えた分を付け、減った分だけ外す）', async () => {
     render(rail('A', vi.fn(async () => {})))
     const dialog = await openEditor()
     fireEvent.click(within(dialog).getByRole('checkbox', { name: '追加タグ' }))
@@ -105,7 +105,7 @@ describe('タグ編集の権限と保存後の対象', () => {
     expect(fixture.add).toHaveBeenCalledWith('A', 'new')
     expect(fixture.remove).not.toHaveBeenCalled()
   })
-  it('付いているタグを全部外して保存できる（外した分だけ外す）', async () => {
+  it('付いているタグを全部外して保存できる（付いていた分だけ外す）', async () => {
     render(rail('A', vi.fn(async () => {})))
     const dialog = await openEditor()
     fireEvent.click(within(dialog).getByRole('checkbox', { name: '既存タグ' }))

@@ -79,7 +79,7 @@ describe('友だちのリッチメニューを選ぶ窓', () => {
     expect(onChanged).toHaveBeenCalledWith({ id: 'everyone', name: '通常メニュー', isDefault: true })
     expect(fx.link).not.toHaveBeenCalled()
   })
-  it('LINE が断ったら知らせを出し、欄の名前は前のまま（onChanged を呼ばない）', async () => {
+  it('LINE が断ったら知らせを出し、欄の表示は変えない（onChanged を呼ばない）', async () => {
     fx.link.mockRejectedValue(new ApiError(500, 'LINE error'))
     open()
     const confirm = await pick('VIP 向け')
