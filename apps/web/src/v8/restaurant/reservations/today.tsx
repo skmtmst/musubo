@@ -113,7 +113,7 @@ function isCardHiddenBelowScreen(el: HTMLElement): boolean {
   return visibleBottom > 0 && rect.bottom > visibleBottom
 }
 
-export default function TodayView({ rows, later, tables, day, isToday, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
+export default function TodayView({ rows, later, tables, day, isToday, closed = false, busy, canWrite, canManage = canWrite, snapshotReady = true, source, onSource, onDay, onAdd, onOpen, onDetail, onStopTable, onReload, storeId,storeName,onView,initialAxis='resource' }: {
   initialAxis?: 'resource' | 'floor'
   onView:(view:import('./format').LedgerView)=>void
   /** その日の予約（取消・無断も含む。表と数では除く）。 */
@@ -127,6 +127,8 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
   day: Date
   isToday: boolean
   busy: boolean
+  /** 定休日。空きマスから予約を入れさせない。 */
+  closed?: boolean
   canWrite: boolean
   canManage?: boolean
   snapshotReady?: boolean
@@ -322,7 +324,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
         <KpiCard title="仮押さえ" value={holds.length} unit="枠" detail={holds[0]?.note || holds[0]?.allergy_note || '期限付きの仮押さえ'} icon={<Inbox size={16} aria-hidden />} presentation="band" />
       </KpiBand>
       <div className={styles.todayColumns}>
-        {/* 幅が狭いと「今日の確認」が盤の下へ回る。盤の上の右に、そこへ移るボタンを出す。 */}
+        {/* 幅が狭いと「今日の確認」が盤の下へ回る。そこへ移るボタンは盤の日付の行の右（trailingToolbar）に出す。 */}
         <div className={styles.calendarWrap} role="region" aria-label={`${dayTitle(day)}の時間×卓`}>
         <ReservationBoard singleRowToolbar renderBody={axis==='floor'&&floorError ? ()=>null : columns.length===0 ? body=><>{shown.length===0 ? <LedgerEmpty noTables={tables.length===0} inactiveTables={tables.length>0&&columns.length===0} filtered={source!=='all'} canWrite={canWrite} busy={busy} onCreate={()=>onAdd({date:day})}/> : null}{columns.length===0&&shown.length===0 ? null : body}{columns.length===0&&shown.length>0 ? <Button presentation="restaurant" onClick={()=>onView('list')}>一覧で予約を見る</Button> : null}</> : undefined} axis={axis} onAxis={v=>{setAxis(v);if(v==='list')onView('list');else if(v==='month')onView('month')}} toolbar={<>
         <IconButton aria-label="前の日" onClick={() => onDay(addDays(day, -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
@@ -339,7 +341,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
             options={[{ value: 'all', label: '予約元：すべて' }, ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label: `予約元：${label}` }))]}
           /></SaveErrorField>
             </span></>} notice={boardNotice} floor={visibleFloor} floors={visibleFloors} onFloorChange={setSelectedFloorId} selectedFloorTableId={selectedTableId} onSelectFloorTable={handleSelectFloorTable} fitFloorScreen={axis === 'floor' && columns.length > 0 && dayHasNoReservations} dates={[toYmd(day)]}
-          onSlot={newLock ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
+          onSlot={newLock || closed ? undefined : (tableId,startsAt)=>onAdd({date:day,time:hm(startsAt),tableId})} entries={entries}
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}
           canWrite={canWrite} busy={busy} onOpen={onDetail}
@@ -357,7 +359,9 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
                 ? newLock
                 : !selectedTable.is_active
                   ? '停止中の卓には予約を入れられません。'
-                  : undefined
+                  : closed
+                    ? 'お休みの日です。新しい予約は入れられません。'
+                    : undefined
             const addDisabled = busy || (!canWrite && !writeLockReason)
             const stopLockedReason = !canManage
               ? manageLockReason
@@ -417,7 +421,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
                     disabled={addDisabled}
                     lockedReason={addLockedReason}
                     onClick={() => {
-                      if (!canWrite || busy || newLock || !selectedTable.is_active) return
+                      if (!canWrite || busy || newLock || closed || !selectedTable.is_active) return
                       onAdd({ date: day, tableId: selectedTable.id })
                     }}
                   >

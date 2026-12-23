@@ -4,7 +4,7 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 const fixture=vi.hoisted(()=>({snapshot:vi.fn(),decideApproval:vi.fn()}))
 vi.mock('@/contexts/account-context',()=>({useAccount:()=>({selectedAccountId:'a',accounts:[]})}))
-vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'admin',canManageRole:()=>true}))
+vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'admin',canManageRole:()=>true, canAdministerRole: ()=>true}))
 vi.mock('@/lib/restaurant-test-api',()=>({restaurantTestApi:fixture}))
 import ApprovalsV8 from '@/v8/restaurant/approvals/approvals'
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'

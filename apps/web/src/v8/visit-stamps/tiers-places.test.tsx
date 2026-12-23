@@ -134,7 +134,7 @@ describe('来店スタンプの設定（種類・店で押すとき）', () => {
   })
 
   it('店員は今のカードを見られるが、失効のボタンは出さない', async () => {
-    fx.role = verifiedStaffRole('staff')
+    fx.role = verifiedStaffRole('staff', ['/visit-stamps'])
     window.history.replaceState(null, '', '/visit-stamps?tab=history&friend=f1')
     render(<VisitStampsV8 />)
     expect(await screen.findByText('今のカード：シルバー・3 / 10 個')).toBeTruthy()

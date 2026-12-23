@@ -1,5 +1,6 @@
 'use client'
 
+import { reservationRemark } from './reservation-note'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TriangleAlert, UserRoundX } from 'lucide-react'
 import { seatBoardEntry, withHonorific, type AccountStyle } from '@line-crm/shared'
@@ -23,6 +24,7 @@ import {
 } from '@/lib/restaurant-test-api'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { useStaffRole } from '@/lib/staff-role'
+import styles from './reservations.module.css'
 import { styleTerm } from '@/lib/terms'
 import {
   INACTIVE_STATUSES,
@@ -37,6 +39,7 @@ import {
 type VisitHistoryState =
   | { state: 'loading' }
   | { state: 'none' }
+  | { state: 'unavailable' }
   | { state: 'error' }
   | { state: 'ready'; count: number; last: string | null }
 
@@ -45,20 +48,11 @@ const LINE_LINKED_LABEL = 'LINEと連携済み'
 function formatHistoryValue(history: VisitHistoryState): string {
   if (history.state === 'loading') return '読み込み中…'
   if (history.state === 'none') return emptyValue('unknown')
+  if (history.state === 'unavailable') return '回数を確認できません'
   if (history.state === 'error') return '読み込めませんでした'
   if (history.count === 0) return '0回（はじめて）'
   const last = formatDate(history.last, { style: 'list-day', fallback: '' })
   return `${formatNumber(history.count)}回${last ? `（前回 ${last}）` : ''}`
-}
-
-function cleanReservationNote(note: string | null): string {
-  const trimmed = (note ?? '').trim()
-  if (!trimmed) return ''
-  if (trimmed === 'ウォークイン') return ''
-  if (trimmed.startsWith('ウォークイン：') || trimmed.startsWith('ウォークイン:')) {
-    return trimmed.slice('ウォークイン：'.length).trim()
-  }
-  return trimmed
 }
 
 export default function ReservationListDetailDrawer({
@@ -175,10 +169,14 @@ export default function ReservationListDetailDrawer({
     }
     let current = true
     setHistory({ state: 'loading' })
-    restaurantTestApi.customerHistory(accountId, storeId, { phone: phone || undefined, lineUid: lineUid || undefined })
+    restaurantTestApi.customerHistory(accountId, storeId, { reservationId: id })
       .then((res) => {
         if (!current) return
         const data = res?.data
+        if (data && data.visitCount === null) {
+          setHistory({ state: 'unavailable' })
+          return
+        }
         if (!data || typeof data.visitCount !== 'number') {
           setHistory({ state: 'error' })
           return
@@ -206,7 +204,7 @@ export default function ReservationListDetailDrawer({
     : '席のみ'
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const entry = seatBoardEntry(reservation as unknown as Record<string, unknown>)
-  const noteText = cleanReservationNote(reservation.note)
+  const remark = reservationRemark(reservation.source, reservation.note)
 
   const conflict = failure?.scope === scope && isSaveConflict(failure.error)
   const failureNotice = failure?.scope === scope ? (
@@ -278,7 +276,7 @@ export default function ReservationListDetailDrawer({
         heightMode="viewport"
         description={`${mdWeek(new Date(reservation.starts_at))}${hm(reservation.starts_at)}〜${hm(reservation.ends_at)}・${tableInfo.label}`}
         onClose={onClose}
-        actions={canWrite ? {
+        actions={{
           primary: quickAttendance[0] ? buttonFor(quickAttendance[0]) : null,
           secondary: quickAttendance[1] ? buttonFor(quickAttendance[1]) : null,
           menuItems: [
@@ -312,7 +310,7 @@ export default function ReservationListDetailDrawer({
               },
             },
           ],
-        } : undefined}
+        }}
       >
         <DetailContent>
           <DetailField label="状態">
@@ -339,9 +337,15 @@ export default function ReservationListDetailDrawer({
                 <dt>これまでの来店</dt>
                 <dd>{formatHistoryValue(history)}</dd>
               </div>
+              {remark ? (
+                <div>
+                  <dt>{remark.label}</dt>
+                  <dd className={styles.memoText}>{remark.text}</dd>
+                </div>
+              ) : null}
               <div>
-                <dt>予約メモ</dt>
-                <dd>{noteText || emptyValue('unknown')}</dd>
+                <dt>店内メモ</dt>
+                <dd className={styles.memoText}>{reservation.staff_memo?.trim() || emptyValue('unknown')}</dd>
               </div>
             </DetailFields>
           </DetailSection>

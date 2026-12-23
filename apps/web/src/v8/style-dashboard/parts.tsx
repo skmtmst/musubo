@@ -72,9 +72,9 @@ export const PAY_NOTE = 'お支払い（Stripe）をつなぐと使えます。�
  * 行の「…」（・）。業種ごとに絵の並び。
  * 決済の口（支払いのリンク・返金）は Stripe をつなぐまで押せない形で置く（理由つき）。
  */
-export function rowMenuItems(style: IndustryStyle, row: StyleRow, canWrite: boolean, h: MenuHandlers): ActionMenuItem[] {
+export function rowMenuItems(style: IndustryStyle, row: StyleRow, canWrite: boolean, h: MenuHandlers, lockedReason?: string): ActionMenuItem[] {
   const detail: ActionMenuItem = { id: 'detail', label: '詳細を開く', icon: <PanelLeftOpen size={16} />, onSelect: () => h.open(row) }
-  if (!canWrite) return [detail]
+  if (!canWrite) return lockedReason ? rowMenuItems(style, row, true, h).map((item) => item.id === 'detail' ? item : { ...item, disabled: true, lockedReason, onSelect: () => undefined }) : [detail]
   const payLink: ActionMenuItem = { id: 'pay-link', label: '支払いのリンクを送る', icon: <CreditCard size={16} />, dividerBefore: true, onSelect: () => h.pay(row) }
   const refund: ActionMenuItem = { id: 'refund', label: '返金する', icon: <Undo2 size={16} />, onSelect: () => h.refund(row) }
   const line: ActionMenuItem = { id: 'line', label: 'LINE を送る', icon: <MessageCircle size={16} />, dividerBefore: true, onSelect: () => h.line(row) }
