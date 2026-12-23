@@ -5,6 +5,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 
 import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { NETWORK_FAILURE_MESSAGE } from '@/lib/api/transport/errors'
+import { resendAwayParts, resendFailureText, resendHasProblem, resendToastText, unnotifiedHeading, type StatementResendOutcome } from './statement-resend-outcome'
 import { useOptionalAccount } from '@/contexts/account-context'
 import { daysUntilClose } from './payment-dates'
 import { FolderDotName } from '@/components/shared/folder-dot'
@@ -83,12 +84,16 @@ type UnnotifiedStatementRecord = {
   affiliateName: string
   status: 'failed' | 'unknown' | 'skipped'
   retryable: boolean
+  /** 送り直しの返事が無く、状態を読み直すまで送り直せない。 */
+  uncertain: boolean
 }
 
 type ScopedStatementMemory = {
   issuedIds: Set<string>
   problems: FailedStatementRecord[]
   noticeStates: Record<string, StatementNoticeState>
+  /** 送り直せたか確認できない人。明細の状態を読み直すと空になる。 */
+  uncertainNoticeIds: Set<string>
 }
 
 const MAX_REMEMBERED_STATEMENT_KEYS = 2000
@@ -114,7 +119,7 @@ function getOrCreateStatementKey(
 
 function isUncertainStatementFailure(err: unknown): boolean {
   if (isApiErrorInstance(err)) {
-    return err.status >= 500 && err.code !== 'STATEMENT_STORAGE_FAILED'
+    return (err.status >= 500 || err.status === 408 || err.status <= 0) && err.code !== 'STATEMENT_STORAGE_FAILED'
   }
   if (err instanceof TypeError || err instanceof SyntaxError) return true
   if (
@@ -130,8 +135,10 @@ function isUncertainStatementFailure(err: unknown): boolean {
     if (/failed to fetch|network\s*error|load failed|timeout|timed out|socket hang up|econnreset|通信できませんでした|時間内に応答がありませんでした/i.test(err.message)) {
       return true
     }
+    /* 運用者向けの理由が付いた失敗だけを、送れなかったと言い切る。 */
+    return !/[ぁ-んァ-ヶ一-龠]/u.test(err.message)
   }
-  return false
+  return true
 }
 
 function matchesPaymentFilter(item: StatementMemberSource, query: string, filter: PaymentFilter): boolean {
@@ -151,6 +158,8 @@ const SAVED_VIEWS = [
 
 export default function PaymentTab() {
   const saveErrors = useSaveFormErrors()
+  /* 再送には入力欄が無い。一覧の件数欄などへ理由が付いて帯が消えないよう、欄とつながない口で受ける。 */
+  const resendErrors = useSaveFormErrors()
   const { readonly, narrow, accountId, accountName: shellAccountName } = useAffiliateShell()
   const optionalAccount = useOptionalAccount()
   const resolvedAccountName = useMemo(() => {
@@ -226,6 +235,7 @@ export default function PaymentTab() {
       issuedIds: new Set(),
       problems: [],
       noticeStates: {},
+      uncertainNoticeIds: new Set(),
     }
     scopedMemoryRef.current.set(scopeKey, created)
     return created
@@ -253,6 +263,7 @@ export default function PaymentTab() {
         }
       }
       mem.noticeStates = nextNotices
+      mem.uncertainNoticeIds = new Set()
       return serverIssued
     },
     [ensureScopeMemory],
@@ -333,6 +344,7 @@ export default function PaymentTab() {
   const issuedAffiliateIds = activeScopeMemory?.issuedIds
   const failedStatements = activeScopeMemory?.problems ?? []
   const statementNoticeStates = activeScopeMemory?.noticeStates
+  const uncertainNoticeIds = activeScopeMemory?.uncertainNoticeIds
 
   /* 締め済み台帳から再開したときは、明細の対象を台帳の内訳から取る。 */
   const settlementMembers = useMemo<StatementMemberSource[]>(
@@ -365,20 +377,23 @@ export default function PaymentTab() {
             ? local.retryable
             : false
       if (status === 'failed' || status === 'unknown' || status === 'skipped') {
+        const uncertain = status === 'failed' && Boolean(uncertainNoticeIds?.has(member.affiliateId))
         records.push({
           affiliateId: member.affiliateId,
           affiliateName: member.affiliateName,
           status,
-          retryable: status === 'failed' && retryable,
+          retryable: status === 'failed' && retryable && !uncertain,
+          uncertain,
         })
       }
     }
     return records
-  }, [effectiveIssuedIds, resumed, settlementMembers, statementNoticeStates])
+  }, [effectiveIssuedIds, resumed, settlementMembers, statementNoticeStates, uncertainNoticeIds])
   const retryableNoticeTargets = useMemo(
     () => unnotifiedStatements.filter((item) => item.status === 'failed' && item.retryable),
     [unnotifiedStatements],
   )
+  const hasUncertainNotice = unnotifiedStatements.some((item) => item.uncertain)
   const allStatementsIssued = Boolean(closed)
     && settlementMembers.length > 0
     && effectiveIssuedCount >= settlementMembers.length
@@ -829,7 +844,7 @@ export default function PaymentTab() {
             target,
             uncertain,
             reason: uncertain
-              ? '通信が切れたため送り直せたか確認できませんでした'
+              ? '返事が無く、送り直せたか確認できませんでした'
               : describeApiFailure(cause, 'LINEの知らせの再送'),
           })
         }
@@ -857,6 +872,12 @@ export default function PaymentTab() {
             } else if (serverMember?.statementIssued && serverMember.statementNotificationStatus === 'unknown') {
               unknownCount += 1
               updates[failure.target.affiliateId] = { status: 'unknown', retryable: false }
+            } else if (failure.uncertain && serverMember?.statementNotificationStatus === 'skipped') {
+              skippedCount += 1
+              updates[failure.target.affiliateId] = { status: 'skipped', retryable: false }
+            } else if (failure.uncertain && serverMember?.statementNotificationStatus === 'failed' && !serverMember.statementNotificationRetryable) {
+              stillFailedCount += 1
+              updates[failure.target.affiliateId] = { status: 'failed', retryable: false }
             } else {
               remaining.push(failure)
             }
@@ -869,7 +890,18 @@ export default function PaymentTab() {
         }
       }
 
+      /* 返事が無い人は失敗に数えない。明細の状態を読み直すまで、送り直しの対象からも外す。 */
+      const uncertainTargets = requestFailures.filter((item) => item.uncertain).map((item) => item.target)
+      const outcome: StatementResendOutcome = {
+        resent: resentCount,
+        failed: requestFailures.filter((item) => !item.uncertain).map((item) => ({ name: item.target.affiliateName, reason: item.reason })),
+        uncertain: uncertainTargets.map((item) => item.affiliateName),
+        undelivered: stillFailedCount,
+        unknown: unknownCount,
+        skipped: skippedCount,
+      }
       const mem = ensureScopeMemory(scopeKey)
+      mem.uncertainNoticeIds = new Set(uncertainTargets.map((item) => item.affiliateId))
       if (Object.keys(updates).length > 0) {
         mem.noticeStates = { ...mem.noticeStates, ...updates }
         if (mountedRef.current && accountScope.current.id === scopeAccountId) {
@@ -901,56 +933,57 @@ export default function PaymentTab() {
         && accountScope.current.id === scopeAccountId
 
       if (!isSameActiveView) {
-        const parts: string[] = []
-        if (resentCount > 0) parts.push(`${formatNumber(resentCount)} 人分を送り直しました`)
-        if (requestFailures.length > 0) {
-          parts.push(
-            `${formatNumber(requestFailures.length)} 人分は失敗（${requestFailures.map((f) => f.target.affiliateName).join('・')}）`,
-          )
-        }
-        if (stillFailedCount > 0) parts.push(`${formatNumber(stillFailedCount)} 人分は未達のまま`)
-        if (unknownCount > 0) parts.push(`${formatNumber(unknownCount)} 人分は送達未確認`)
-        if (skippedCount > 0) parts.push(`LINEにつながっていない ${formatNumber(skippedCount)} 人には知らせていません`)
+        const parts = resendAwayParts(outcome)
         if (parts.length > 0) {
-          const hasProblem = requestFailures.length > 0 || stillFailedCount > 0 || unknownCount > 0
           notifyToast(`${scopeAccountName}のLINEの知らせ再送：${parts.join('／')}。`, {
-            tone: hasProblem ? 'error' : 'success',
+            tone: resendHasProblem(outcome) ? 'error' : 'success',
             duration: 0,
           })
         }
         return
       }
 
-      if (requestFailures.length > 0) {
-        const detail = requestFailures.map((f) => `${f.target.affiliateName}（${f.reason}）`).join('・')
-        const message = resentCount > 0
-          ? `${formatNumber(resentCount)} 人分のLINEの知らせを送り直しましたが、${formatNumber(requestFailures.length)} 人分は失敗しました：${detail}。`
-          : `LINEの知らせの送り直しに失敗しました：${detail}。`
-        setOperationError(message)
-        notifyToast(message, { tone: 'error' })
-      } else if (resentCount > 0 && (stillFailedCount + unknownCount) > 0) {
-        notifyToast(
-          `${formatNumber(resentCount)} 人分のLINEの知らせを送り直しました（${formatNumber(stillFailedCount + unknownCount)} 人分は引き続き確認が必要です）。`,
-          { tone: 'error' },
-        )
-      } else if (resentCount > 0) {
-        notifyToast(`${formatNumber(resentCount)} 人分のLINEの知らせを送り直しました。`)
-      } else if (stillFailedCount > 0 || unknownCount > 0) {
-        notifyToast(
-          `LINEの知らせを送り直せませんでした（${formatNumber(stillFailedCount + unknownCount)} 人分は引き続き確認が必要です）。`,
-          { tone: 'error' },
-        )
-      }
-      if (resentCount > 0 || unknownCount > 0 || skippedCount > 0) {
+      setOperationError(resendFailureText(outcome))
+      const toastText = resendToastText(outcome)
+      if (toastText) notifyToast(toastText, resendHasProblem(outcome) ? { tone: 'error' } : undefined)
+      if (uncertainTargets.length === 0 && (resentCount > 0 || unknownCount > 0 || skippedCount > 0)) {
         void load({ background: true })
       }
     } catch (cause) {
       if (mountedRef.current && accountScope.current.id === scopeAccountId) {
-        const fieldFailure = saveErrors.capture(cause)
+        const fieldFailure = resendErrors.capture(cause)
         if (!fieldFailure) setOperationError(describeApiFailure(cause, 'LINEの知らせの再送'))
       }
     } finally {
       issuingScopesRef.current.delete(scopeKey)
+      endAccountBusy(scopeAccountId)
+    }
+  }
+
+  /** 送り直せたか確認できない人の、いまの状態を台帳から読み直す。何も送らない。 */
+  const reloadStatementNotices = async () => {
+    if (!closed || !accountId || operationBusy) return
+    const scopeAccountId = accountId
+    const scopeGeneration = accountScope.current.generation
+    const targetSettlementId = closed.settlementId
+    beginAccountBusy(scopeAccountId)
+    setOperationError('')
+    try {
+      const current = await api.affiliates
+        .settlementCurrent(scopeAccountId, { periodFrom: period.periodFrom, periodTo: period.periodTo })
+        .catch(() => null)
+      if (!mountedRef.current || accountScope.current.generation !== scopeGeneration || accountScope.current.id !== scopeAccountId) return
+      const latest = current?.success && current.data && typeof current.data === 'object' && 'settlementId' in current.data ? current.data : null
+      if (!latest || latest.settlementId !== targetSettlementId) {
+        setOperationError('明細の状態を読み直せませんでした。通信を確かめて、もう一度お試しください。')
+        return
+      }
+      syncScopeMemoryWithServer(`${scopeAccountId}:${targetSettlementId}`, latest)
+      setResumed(latest)
+      setPreparedBatch(latest.batch ?? null)
+      bumpScopedMemory((v) => v + 1)
+      notifyToast('明細の状態を読み直しました。')
+    } finally {
       endAccountBusy(scopeAccountId)
     }
   }
@@ -1107,31 +1140,36 @@ export default function PaymentTab() {
             <Notice
               tone="warn"
               actionLayout="stack-on-narrow"
-              heading={
-                unnotifiedStatements.every((item) => item.status === 'skipped')
-                  ? `${formatNumber(unnotifiedStatements.length)} 人分の支払明細は発行済みですが、LINEにつながっていないため知らせていません。`
-                  : retryableNoticeTargets.length > 0
-                    ? `${formatNumber(unnotifiedStatements.length)} 人分の支払明細は発行済みですが、LINEの知らせが届いていません。`
-                    : `${formatNumber(unnotifiedStatements.length)} 人分の支払明細は発行済みですが、LINEの知らせの送達を確認できていません。`
-              }
+              heading={unnotifiedHeading(unnotifiedStatements)}
               action={
-                !readonly && closed && retryableNoticeTargets.length > 0 ? (
-                  <Button
-                    type="button"
-                    onClick={() => { void resendStatementNotifications() }}
-                    disabled={operationBusy}
-                    busy={operationBusy}
-                    busyLabel="送信中…"
-                  >
-                    LINEの知らせだけ送り直す
-                  </Button>
+                !readonly && closed && (hasUncertainNotice || retryableNoticeTargets.length > 0) ? (
+                  <>
+                    {hasUncertainNotice ? (
+                      <Button type="button" onClick={() => { void reloadStatementNotices() }} disabled={operationBusy}>
+                        明細の状態を読み直す
+                      </Button>
+                    ) : null}
+                    {retryableNoticeTargets.length > 0 ? (
+                      <Button
+                        type="button"
+                        onClick={() => { void resendStatementNotifications() }}
+                        disabled={operationBusy}
+                        busy={operationBusy}
+                        busyLabel="送信中…"
+                      >
+                        LINEの知らせだけ送り直す
+                      </Button>
+                    ) : null}
+                  </>
                 ) : undefined
               }
             >
               <ul className={styles.resultList}>
                 {unnotifiedStatements.map((item) => (
                   <li key={item.affiliateId}>
-                    {item.status === 'skipped'
+                    {item.uncertain
+                      ? `${item.affiliateName}：返事が無く、送り直せたか確認できませんでした（状態を読み直すまで送り直しません）`
+                      : item.status === 'skipped'
                       ? `${item.affiliateName}：LINEにつながっていないため知らせていません（明細は作成済みです）`
                       : item.status === 'unknown'
                         ? `${item.affiliateName}：通信が切れたため届いたか確認できませんでした（二重送信を防ぐため自動では送り直しません）`

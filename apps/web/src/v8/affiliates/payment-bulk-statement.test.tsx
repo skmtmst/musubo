@@ -915,7 +915,7 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     expect(await screen.findByText(/鈴木一郎：LINEにつながっていないため知らせていません/)).toBeTruthy()
   })
 
-  it('LINEの知らせの送り直しが通信切れになったときは無言で終わらず、失敗の知らせと理由を画面に出す', async () => {
+  it('LINEの知らせの送り直しが通信切れになったときは無言で終わらず、失敗とは言わずに確認できないことを画面に出す', async () => {
     mocks.createStatement.mockImplementation(async (input: { affiliateId: string }) => ({
       success: true,
       data: { id: `st-${input.affiliateId}` },
@@ -940,12 +940,13 @@ describe('支払明細のまとめて発行の対象固定と確認窓', () => {
     await waitFor(() => expect(mocks.createStatement).toHaveBeenCalledTimes(6))
     await waitFor(() => {
       expect(mocks.notifyToast).toHaveBeenCalledWith(
-        expect.stringContaining('LINEの知らせの送り直しに失敗しました'),
+        expect.stringContaining('3 人分はLINEの知らせを送り直せたか確認できませんでした'),
         expect.objectContaining({ tone: 'error' }),
       )
     })
-    expect(document.body.textContent).toContain('LINEの知らせの送り直しに失敗しました')
-    expect(document.body.textContent).toContain('山田太郎')
+    expect(document.body.textContent).toContain('山田太郎：返事が無く、送り直せたか確認できませんでした')
+    expect(document.body.textContent).not.toContain('失敗しました')
+    expect(screen.queryByRole('button', { name: 'LINEの知らせだけ送り直す' })).toBeNull()
   })
 
   it('別の担当者がLINEの知らせを再送したあと締めを再読込したら、画面の古い未達記憶よりサーバーの最新値（sent）を優先し、未発行に戻った明細は対象に戻す', async () => {
