@@ -823,19 +823,18 @@ export async function recordDeliveryOutcome(
     )
     .bind(webhookId)
     .run();
-  // 受信の実行権を守る DB は単独の RETURNING を受けないため、一括の口で書いて入った行を読む。
-  const [stopped] = await db.batch<{ id: string }>([db
+  const stopped = await db
     .prepare(
       `UPDATE outgoing_webhooks
           SET is_active = 0, confirmation_revision = confirmation_revision + 1,
               auto_stopped_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
         WHERE id = ? AND is_active = 1
-          AND consecutive_failures >= ? RETURNING id`,
+          AND consecutive_failures >= ?`,
     )
-    .bind(webhookId, OUTGOING_WEBHOOK_AUTO_STOP_FAILURES)]);
-  // 工程の再実行では前回の結果が変更行数だけで返る（トリガーの分は含まない）。その時も通知の続きへ進む。
-  const stoppedNow = stopped?.results ? stopped.results.length === 1 : stopped?.meta?.changes === 1;
-  if (!stoppedNow) return;
+    .bind(webhookId, OUTGOING_WEBHOOK_AUTO_STOP_FAILURES)
+    .run();
+  // D1 の変更行数にはトリガーの分も混ざる。1行だけの更新なので、1以上なら止めた事になる。
+  if (Number(stopped.meta?.changes ?? 0) < 1) return;
   const webhook = await db
     .prepare(`SELECT name, line_account_id FROM outgoing_webhooks WHERE id = ?`)
     .bind(webhookId)
