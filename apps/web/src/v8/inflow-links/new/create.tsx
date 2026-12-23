@@ -239,8 +239,31 @@ function InflowCreate() {
     return true
   }
 
+  /*
+   * 発行は同時に1つだけ（続けて押しても1回）。作り直しの間も鍵は外さず、最後にだけ外す。
+   * この画面から一度送った文字は覚えておき、応答が分からなかった・使用中と返った時は、
+   * 作り直す前にその文字のリンクが作れていたかを確かめる（作れていればそれを出し、2件目を作らない）。
+   */
+  const publishingRef = useRef(false)
+  const sentRefs = useRef(new Set<string>())
+  const doSave = async (): Promise<void> => {
+    if (publishingRef.current || published) return
+    publishingRef.current = true
+    try { await publishOnce() } finally { publishingRef.current = false; if (saveScope.current.active) setSaving(false) }
+  }
+
+  /* この画面から送った文字のリンクが、同じ名前で作れていれば発行済みとして出す。 */
+  const adoptIfCreated = async (ref: string, accountId: string): Promise<boolean> => {
+    const existing = await findRouteByRef(ref, accountId)
+    if (!existing || existing.name !== name.trim()) return false
+    notifySaved('友だち追加URLを発行しました。')
+    disarm()
+    setPublished({ id: existing.id, refCode: existing.refCode, name: existing.name, genre: existing.genre ?? null, isActive: existing.isActive, couponEnabled: existing.couponEnabled ?? coupon.couponEnabled })
+    return true
+  }
+
   /* 発行の失敗は原文のまま出さない（403 は権限、409 は重複の立て直し、ほかは再試行の案内）。 */
-  const doSave = async (refOverride?: string, autoRetry = 0): Promise<void> => {
+  const publishOnce = async (refOverride?: string, autoRetry = 0): Promise<void> => {
     if(candidatesError || candidatesLoading)return
     if (refOverride === undefined && !validateFields()) return
     const ref = (refOverride ?? refCode).trim()
@@ -250,6 +273,8 @@ function InflowCreate() {
     }
     const scope = saveScope.current
     const current = () => scope.active && saveScope.current === scope
+    const sentBefore = sentRefs.current.has(ref)
+    sentRefs.current.add(ref)
     setSaving(true)
     setSaveError(null)
     try {
@@ -277,13 +302,18 @@ function InflowCreate() {
       if (!current()) return
       const fieldFailure = saveErrors.capture(error);
 
-      if (error instanceof ApiError && error.status === 409 && !refTouched && autoRetry < AUTO_REF_RETRIES) {
-        /* 自動で作った文字が使用中。作り直してそのまま発行し直す（人が決めた文字は勝手に変えない）。 */
+      const known = error instanceof ApiError && error.status >= 400 && error.status < 500
+      if (!known || (error instanceof ApiError && error.status === 409 && sentBefore)) {
+        /* 応答が分からない・前に送った文字が使用中：まず作れていたかを確かめる。 */
+        if (await adoptIfCreated(ref, selectedAccountId)) return
+        if (!current()) return
+      }
+      if (error instanceof ApiError && error.status === 409 && !sentBefore && !refTouched && autoRetry < AUTO_REF_RETRIES) {
+        /* 自動で作った文字がほかのリンクと重なった。作り直してそのまま発行し直す（人が決めた文字は勝手に変えない）。 */
         const next = randomRef()
         setAutoRef(next)
         setRefCode(next)
-        setSaving(false)
-        await doSave(next, autoRetry + 1)
+        await publishOnce(next, autoRetry + 1)
         return
       }
       if (error instanceof ApiError && error.status === 409) {
@@ -302,8 +332,6 @@ function InflowCreate() {
       setSaveError(describeApiFailure(error, '発行', {
         scope: 'store',
       })) }
-    } finally {
-      if (current()) setSaving(false)
     }
   }
 
@@ -447,7 +475,7 @@ function InflowCreate() {
           {conflict ? (
             <Button variant="primary" onClick={() => setShowCompare(true)} disabled={saving}><ArrowLeftRight size={16} aria-hidden="true" />比べてから保存</Button>
           ) : (
-            <Button variant="primary" onClick={() => void doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]), onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
+            <Button variant="primary" onClick={() => doSave()} disabled={saving || candidatesError || candidatesLoading} missingInput={{ reason: missingInputsReason([{ label: 'リンク名', value: name }, { label: 'URLに出る識別子', value: refCode }, { label: '渡すクーポン', value: !coupon.couponEnabled || Boolean(coupon.couponAssetId) }]), onPress: () => { validateFields() } }} busy={saving} busyLabel="発行しています…">
               <Link2 size={16} aria-hidden="true" />発行して URL を受け取る
             </Button>
           )}

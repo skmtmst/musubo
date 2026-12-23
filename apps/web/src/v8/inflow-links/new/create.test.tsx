@@ -48,6 +48,12 @@ const posted: Array<Record<string, unknown>> = []
 let createStatus = 200
 /** 先頭から順に使う発行の応答の状態。空なら createStatus。 */
 const createStatuses: number[] = []
+/** 発行の応答を差し替える（保留・通信の失敗など）。null なら状態の並びどおり。 */
+let createHandler: ((body: Record<string, unknown>) => Promise<Response>) | null = null
+/** 一覧の口が返す、この試験で作られたことにするリンク。 */
+const listedRoutes: Array<Record<string, unknown>> = []
+/** 一覧の口を失敗させる（作れたかを確かめられない時）。 */
+let listFails = false
 
 const saved = {
   id: 'er-1', refCode: 'summer-ig', genre: 'SNS', name: '夏のInstagram投稿', tagId: 'tag-vip', scenarioId: null, redirectUrl: null, poolId: null,
@@ -79,17 +85,21 @@ beforeEach(() => {
   posted.length = 0
   createStatus = 200
   createStatuses.length = 0
+  createHandler = null
+  listedRoutes.length = 0
+  listFails = false
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
     const method = init?.method ?? 'GET'
     if (method === 'POST' && url.pathname === '/api/entry-routes') {
       posted.push(JSON.parse(String(init?.body ?? '{}')))
+      if (createHandler) return createHandler(posted.at(-1)!)
       const status = createStatuses.shift() ?? createStatus
       if (status === 409) return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
       const body = posted.at(-1)!
       return json({ success: true, data: { ...saved, id: 'er-new', name: body.name, refCode: body.refCode } })
     }
-    if (url.pathname === '/api/entry-routes') return json({ success: true, data: [saved] })
+    if (url.pathname === '/api/entry-routes') return listFails ? json({ success: false, error: 'unavailable' }, 503) : json({ success: true, data: [saved, ...listedRoutes] })
     if (url.pathname === '/api/broadcast-message-assets') return json({ success: true, data: [
       { id: 'coupon-1', kind: 'coupon', lineAccountId: 'account-a', name: '店頭10%オフ', publishedVersion: 1, payload: { description: '10%オフ', startsAt: '2026-01-01', endsAt: '2099-01-01' } },
       { id: 'coupon-draft', kind: 'coupon', lineAccountId: 'account-a', name: '未公開のクーポン', publishedVersion: 0, payload: { startsAt: '2026-01-01', endsAt: '2099-01-01' } },
@@ -226,12 +236,11 @@ describe('V8 友だち追加URLを作る', () => {
     await flush()
     fireEvent.click(screen.getByRole('radio', { name: 'すでに友だちの人にも' }))
     await flush()
-    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
-    await flush()
-    expect(posted[0]).toMatchObject({ couponEnabled: true, couponAssetId: 'coupon-1', couponAudience: 'all_friends' })
+    // 人が決めた文字がほかのリンクで使われている。クーポンの選び方も比べる表に出る。
     createStatus = 409
     fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
     await flush()
+    expect(posted[0]).toMatchObject({ couponEnabled: true, couponAssetId: 'coupon-1', couponAudience: 'all_friends' })
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: /違いを比べる/ }))
     await flush()
     const comparison = screen.getByRole('dialog', { name: '違いを比べる' })
@@ -240,6 +249,75 @@ describe('V8 友だち追加URLを作る', () => {
     expect(comparison.textContent).not.toContain('all_friends')
   })
 
+})
+
+describe('発行は1回だけ', () => {
+  const routeFor = (body: Record<string, unknown>) => ({ ...saved, id: 'er-made', name: body.name, refCode: body.refCode })
+  async function named(value: string) {
+    query.value = `name=${encodeURIComponent(value)}`
+    await mount()
+  }
+
+  it('続けて2回押しても、発行の口は1回だけ呼ぶ', async () => {
+    let release!: () => void
+    createHandler = (body) => new Promise((resolve) => { release = () => resolve(json({ success: true, data: routeFor(body) })) })
+    await named('冬のキャンペーン')
+    const publish = screen.getByRole('button', { name: /発行して URL を受け取る/ })
+    act(() => { fireEvent.click(publish); fireEvent.click(publish) })
+    await flush()
+    expect(posted).toHaveLength(1)
+    await act(async () => { release() })
+    await flush()
+    expect(posted).toHaveLength(1)
+    expect(screen.getByRole('dialog', { name: '冬のキャンペーン の QR コード' })).toBeTruthy()
+  })
+
+  it('応答が分からなくても作れていたら、そのリンクを出して2件目を作らない', async () => {
+    createHandler = async (body) => { listedRoutes.push(routeFor(body)); throw new TypeError('Failed to fetch') }
+    await named('冬のキャンペーン')
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(posted).toHaveLength(1)
+    const dialog = screen.getByRole('dialog', { name: '冬のキャンペーン の QR コード' })
+    expect(dialog.textContent).toContain(String(posted[0].refCode))
+  })
+
+  it('前に送った文字が使用中で、作れたかも確かめられない時は、作り直して2件目を作らない', async () => {
+    listFails = true
+    let calls = 0
+    createHandler = async () => {
+      calls += 1
+      if (calls === 1) throw new TypeError('Failed to fetch')
+      return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
+    }
+    await named('冬のキャンペーン')
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(posted).toHaveLength(2)
+    expect(new Set(posted.map((body) => body.refCode)).size).toBe(1)
+    expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+  })
+
+  it('前に送った文字が使用中と返ったら、作り直さず作れていたかを確かめる', async () => {
+    let calls = 0
+    createHandler = async (body) => {
+      calls += 1
+      // 1回目は作れたのに応答が届かず、一覧にもまだ出ない。2回目は同じ文字なので使用中。
+      if (calls === 1) throw new TypeError('Failed to fetch')
+      listedRoutes.push(routeFor(body))
+      return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
+    }
+    await named('冬のキャンペーン')
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(screen.queryByRole('dialog', { name: /QR コード/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    expect(posted.map((body) => body.refCode)).toEqual([posted[0].refCode, posted[0].refCode])
+    expect(screen.getByRole('dialog', { name: '冬のキャンペーン の QR コード' }).textContent).toContain(String(posted[0].refCode))
+  })
 })
 
 it('分類候補の取得失敗を隠さず、入力を残して再取得する',async()=>{
