@@ -889,7 +889,7 @@ analytics.post('/api/analytics/report-schedules/:id/retry', requireRole('owner',
       return inputError(c, { success: false, error: '一部は届いているため送り直せません' }, 422, []);
     }
     if (!await canResendOneTimeAnalyticsReport(c.env.DB, { id: schedule.id, lineAccountId: account.accountId })) {
-      return inputError(c, { success: false, error: '届いた、または届いたか分からない宛先があるため送り直せません' }, 422, []);
+      return inputError(c, { success: false, error: '届いたか確かめられないため送り直せません。新しく作ってください' }, 422, []);
     }
     const outcome = await requeueOneTimeAnalyticsReportSchedule(c.env.DB, {
       id: schedule.id, lineAccountId: account.accountId,

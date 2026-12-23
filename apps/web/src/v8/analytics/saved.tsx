@@ -49,6 +49,7 @@ function runErrorLabel(errorCode: string | null, state: AnalyticsReportRun['stat
   if (state !== 'failed') return null
   if (errorCode === 'worker_interrupted') return '送信の途中で止まりました（送達不明）。届いたか分からない宛先へは送り直さず、確認してから判断してください。'
   if (errorCode === 'schedule_changed_before_send') return '送る直前に内容が変わったため、旧設定では送りませんでした。'
+  if (errorCode === 'report_build_failed') return 'レポートを作れなかったため、まだどこにも送っていません。'
   return '送れませんでした。宛先別の結果を確かめてください。'
 }
 const cadenceLabel = (schedule: AnalyticsReportSchedule) => schedule.cadence === 'weekly'

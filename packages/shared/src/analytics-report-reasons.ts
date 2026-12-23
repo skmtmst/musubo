@@ -29,7 +29,7 @@ export function analyticsReportDeliveryReason(reason: unknown): string | undefin
   return REASONS_BY_CODE.get(reason) ?? ANALYTICS_REPORT_UNKNOWN_REASON;
 }
 
-const ERROR_CODES = new Set(['analytics_report_failed', 'schedule_changed_before_send', 'worker_interrupted']);
+const ERROR_CODES = new Set(['analytics_report_failed', 'report_build_failed', 'schedule_changed_before_send', 'worker_interrupted']);
 
 export function analyticsReportErrorCode(code: string | null): string | null {
   return code === null || ERROR_CODES.has(code) ? code : 'analytics_report_failed';

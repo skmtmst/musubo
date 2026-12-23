@@ -270,7 +270,7 @@ function OneTimeResultView({ accountId, schedule, runs, canResend, canManage, on
               <p className="text-ink-secondary text-xs">次の送信を待っています。送信が終わるとここに結果が出ます。</p>
             )}
             {schedule.status === 'archived' && latest.state !== 'running' && !sentAny && !canResend && (
-              <p className="text-ink-secondary text-xs">届いたか確かめられない宛先があるため、送り直しはできません。もう一度送る時は、新しく作ってください。</p>
+              <p className="text-ink-secondary text-xs">届いたか確かめられないため、送り直しはできません。もう一度送る時は、新しく作ってください。</p>
             )}
           </div>
         )}

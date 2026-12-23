@@ -347,13 +347,23 @@ describe('定期レポート', () => {
     };
 
     it('全部の回で届いていないと確かめられていれば戻す', async () => {
-      insertRun('older', '2026-09-07T00:00:00.000Z', 'failed', 'analytics_report_failed', 'failed');
+      insertRun('older', '2026-09-07T00:00:00.000Z', 'failed', 'report_build_failed', 'failed');
       insertRun('oldest', '2026-09-06T00:00:00.000Z', 'available', null, 'skipped');
       expect(await canResend()).toBe(true);
       expect(await canResendOneTimeAnalyticsReport(db, { id: 'once', lineAccountId: 'account-b' })).toBe(false);
       expect(await requeue()).toBe('requeued');
       // 戻した後は、次の送信を待っている間なので、もう一度は戻せない。
       expect(await canResend()).toBe(false);
+    });
+    it.each(['report_build_failed', 'schedule_changed_before_send', null])('送り始める前の失敗（%s）は、宛先の記録が空でも戻す', async (code) => {
+      sqlite.prepare("UPDATE analytics_report_runs SET delivery_results_json = '[]', error_code = ?").run(code);
+      expect(await canResend()).toBe(true);
+      expect(await requeue()).toBe('requeued');
+    });
+    it.each(['[]', '[{"status":"failed","retryable":true}]'])('送信中の失敗の符号がある回は、宛先の記録が %s でも戻さない', async (results) => {
+      insertRun('older', '2026-09-07T00:00:00.000Z', 'failed', 'analytics_report_failed', 'failed');
+      sqlite.prepare("UPDATE analytics_report_runs SET delivery_results_json = ? WHERE id = 'older'").run(results);
+      await refused();
     });
     it('回が1つも無ければ戻さない', async () => {
       sqlite.prepare("DELETE FROM analytics_report_runs").run();

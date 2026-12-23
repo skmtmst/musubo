@@ -1318,7 +1318,7 @@ describe('R454 1回送信の履歴と送り直し', () => {
     mocks.canResendOneTimeAnalyticsReport.mockResolvedValue(false);
     const res = await req(`/api/analytics/report-schedules/once-1/retry?${ACCOUNT}`, 'POST', {});
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ error: '届いた、または届いたか分からない宛先があるため送り直せません' });
+    expect(await res.json()).toMatchObject({ error: '届いたか確かめられないため送り直せません。新しく作ってください' });
     expect(mocks.requeueOneTimeAnalyticsReportSchedule).not.toHaveBeenCalled();
   });
 

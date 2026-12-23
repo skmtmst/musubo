@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  canResendOneTimeAnalyticsReport,
   createAnalyticsReportSchedule,
   getAnalyticsReportRuns,
   getAnalyticsReportScheduleIncludingArchived,
@@ -529,6 +530,34 @@ describe('途中で止まっても、送れた宛先を残し二重に送らな�
       { channel: 'email', recipient: 'a@example.com', status: 'failed', reason: '送る前の確認ができなかったため送りませんでした', retryable: true },
       { channel: 'email', recipient: 'b@example.com', status: 'sent' },
     ]);
+  });
+
+  const canResend = (id: string) => canResendOneTimeAnalyticsReport(sqlite.db, { id, lineAccountId: 'acc-1' });
+
+  it('送った直後に想定外の例外が抜けても、「届いたか分からない」を消さず送り直しを断る', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    const schedule = await seedSchedule({ channels: ['email', 'line'], isOneTime: true });
+    pushMessage.mockRejectedValueOnce(Object.defineProperty(new Error('x'), 'status', { get() { throw new Error('unreadable'); } }));
+    await processDueAnalyticsReports(envOf(), FIRST);
+    expect(pushMessage).toHaveBeenCalledTimes(1);
+    expect(runs()[0]).toMatchObject({ state: 'failed', error_code: 'analytics_report_failed' });
+    expect(deliveries()).toMatchObject([{ channel: 'email', status: 'sent' }, { channel: 'line', recipient: 'u-1', status: 'unknown' }]);
+    expect(await canResend(schedule.id)).toBe(false);
+  });
+
+  it('送り始める前の失敗は専用の符号を付け、1回送信を送り直せる', async () => {
+    const schedule = await seedSchedule({ ...twoMails, isOneTime: true });
+    const broken = new Proxy(sqlite.db, { get(target, key) {
+      if (key !== 'prepare') { const own = Reflect.get(target, key); return typeof own === 'function' ? own.bind(target) : own; }
+      return (sql: string) => {
+        if (/SELECT[^]*FROM analytics_report_schedules/.test(sql) && runs()[0]?.state === 'running') throw new Error('settings unreadable');
+        return target.prepare(sql);
+      };
+    } });
+    await processDueAnalyticsReports({ ...envOf(), DB: broken }, FIRST);
+    expect(sendXServerMail).not.toHaveBeenCalled();
+    expect(runs()[0]).toMatchObject({ state: 'failed', error_code: 'report_build_failed', delivery_results_json: '[]' });
+    expect(await canResend(schedule.id)).toBe(true);
   });
 
   it('断られたと確定した失敗だけに送り直せる印を付け、確かめられない失敗は「届いたか分からない」と残す', async () => {

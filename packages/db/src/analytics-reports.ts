@@ -129,13 +129,15 @@ export async function getAnalyticsReportScheduleIncludingArchived(
  * どの回も、どの宛先も「届いていない」と確かめられた時だけ成り立つ。
  * 届いた・届いたか分からない・確定の印（retryable）の無い前からの失敗、
  * 送信中・中断の回、読めない形の結果が1つでもあれば成り立たない。
+ * 失敗の符号で許すのは、送り始める前にだけ付く2つ。analytics_report_failed の回は、
+ * 宛先の記録が空でも送っていた可能性があるので許さない。
  */
 const RESENDABLE_SQL = `analytics_report_schedules.status = 'archived' AND analytics_report_schedules.is_one_time = 1
   AND EXISTS (SELECT 1 FROM analytics_report_runs r WHERE r.schedule_id = analytics_report_schedules.id)
   AND NOT EXISTS (
     SELECT 1 FROM analytics_report_runs r WHERE r.schedule_id = analytics_report_schedules.id
       AND (r.state = 'running'
-        OR (r.error_code IS NOT NULL AND r.error_code NOT IN ('analytics_report_failed', 'schedule_changed_before_send'))
+        OR (r.error_code IS NOT NULL AND r.error_code NOT IN ('report_build_failed', 'schedule_changed_before_send'))
         OR json_type(r.delivery_results_json) != 'array'
         OR EXISTS (
           SELECT 1 FROM json_each(r.delivery_results_json) d WHERE CASE

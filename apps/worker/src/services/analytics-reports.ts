@@ -584,8 +584,8 @@ function failedOutcome(channel: SendChannel, recipient: string, error: unknown):
 }
 
 type DeliveryLog = {
-  /** sent は実際に send を呼んだ後だけ true。その結果は、回収された後の行にも残す。 */
-  record(outcome: DeliveryOutcome, sent?: boolean): Promise<void>;
+  /** 送らないと決めた宛先の結果。回収された後の行には書かない。 */
+  record(outcome: DeliveryOutcome): Promise<void>;
   /** 待つ準備が全部終わってから呼ぶ。持ち主かを確かめた直後に send を始める。 */
   attempt(channel: SendChannel, recipient: string, send: () => Promise<unknown>): Promise<void>;
 };
@@ -723,6 +723,7 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
     // 履歴保存が失敗しても、確認済みの送信結果を空にしない。
     // catch 側でもここまでの deliveryResults を引き継ぐ。
     const deliveryResults: DeliveryOutcome[] = [];
+    let deliveryStarted = false;
     const saveProgress = async (outcomes: DeliveryOutcome[], settled: boolean) => {
       if (!await recordAnalyticsReportDeliveries(env.DB, runId, outcomes, settled)) throw new ReportRunLost();
     };
@@ -731,19 +732,25 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
       logger.error('analytics_report.progress_failed', { failureKind: failureKind(error) });
     };
     const log: DeliveryLog = {
-      async record(outcome, sent = false) {
+      async record(outcome) {
         deliveryResults.push(outcome);
         // 結果の記録に失敗しても続ける。次の宛先へ送る前に持ち主かを確かめ、全員分は最後にもう一度書く。
-        await saveProgress(deliveryResults, sent).catch(progressFailed);
+        await saveProgress(deliveryResults, false).catch(progressFailed);
       },
       async attempt(channel, recipient, send) {
+        // 送る前に、手元の一覧と DB の両方へ「届いたか分からない」と書く。
+        // 結果が決まる前に止まっても例外が抜けても、この宛先を送っていないとは言わない。
+        const at = deliveryResults.push({ channel, recipient, status: 'unknown', reason: REASONS.interrupted }) - 1;
+        const settle = async (outcome: DeliveryOutcome, sent: boolean) => {
+          deliveryResults[at] = outcome;
+          await saveProgress(deliveryResults, sent).catch(progressFailed);
+        };
         try {
-          // 送る前に「届いたか分からない」と書く。ここで止まっても、この宛先を送っていないとは言わない。
-          await saveProgress([...deliveryResults, { channel, recipient, status: 'unknown', reason: REASONS.interrupted }], false);
+          await saveProgress(deliveryResults, false);
         } catch (error) {
           // まだこの回の持ち主か確かめられない宛先へは送らない。
           progressFailed(error);
-          await log.record({ channel, recipient, status: 'failed', reason: REASONS.not_attempted, retryable: true });
+          await settle({ channel, recipient, status: 'failed', reason: REASONS.not_attempted, retryable: true }, false);
           return;
         }
         let outcome: DeliveryOutcome;
@@ -753,7 +760,7 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
         } catch (error) {
           outcome = failedOutcome(channel, recipient, error);
         }
-        await log.record(outcome, true);
+        await settle(outcome, true);
       },
     };
     try {
@@ -769,7 +776,9 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
         // 変更後の予定は編集側が管理するので、ここでは進めない。
         continue;
       }
-      await deliver(env, schedule, reportText(schedule, report, env.ADMIN_ORIGIN ?? null), log);
+      const text = reportText(schedule, report, env.ADMIN_ORIGIN ?? null);
+      deliveryStarted = true;
+      await deliver(env, schedule, text, log);
       const hasFailedDelivery = deliveryResults.some((item) => item.status === 'failed' || item.status === 'unknown');
       const backlog = futureRunAt(schedule, nowISO);
       await finishAnalyticsReportRun(env.DB, {
@@ -793,7 +802,8 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
       logger.error('analytics_report.run_failed', { failureKind: failureKind(error) });
       await finishAnalyticsReportRun(env.DB, {
         id: runId, state: 'failed', result: {}, deliveryResults,
-        errorCode: 'analytics_report_failed',
+        // 送り直せるのは、送り始める前に失敗したと分かる回だけ。
+        errorCode: deliveryStarted ? 'analytics_report_failed' : 'report_build_failed',
         completedAt: new Date().toISOString(),
       });
       failed += 1;
