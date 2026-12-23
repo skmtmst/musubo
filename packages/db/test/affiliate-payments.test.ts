@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { getAffiliatePaymentSummaries } from '../src/affiliate-payments.js';
+import { getAffiliates } from '../src/affiliates.js';
 import {
   confirmAffiliateSettlement,
   ensureConversionRewardSnapshot,
@@ -262,7 +263,85 @@ describe('紹介停止と支払い確定の追記台帳', () => {
     })).toBe(true);
     expect(sqlite.prepare('SELECT is_active, lifecycle_status FROM affiliates WHERE id = ?').get('affiliate-1'))
       .toEqual({ is_active: 0, lifecycle_status: 'paused' });
+    // 既存の列と同じ並びで affiliates を満たすよう、テスト表も初期化する
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM conversion_events').get()).toEqual({ count: 3 });
+  });
+
+  test('承認待ち無しの指定がある時は3種類の承認待ちすべてで停止を拒否し、一覧・影響確認と同じ件数を返す', async () => {
+    const scope = { tenantId: 'tenant-1', allowedLineAccountIds: ['account-1'] };
+    // 1) 通常の承認待ち（affiliate_id あり・approval_status = pending）
+    expect((await getAffiliates(db, scope))[0]?.pending_conversions).toBe(1);
+    expect(await updateAffiliateLifecycle(db, {
+      tenantId: 'tenant-1',
+      affiliateId: 'affiliate-1',
+      lineAccountId: 'account-1',
+      lifecycle: 'paused',
+      requireNoPendingConversions: true,
+    })).toEqual({ ok: false, reason: 'pending_conversions', pendingConversions: 1 });
+    expect(sqlite.prepare('SELECT is_active, lifecycle_status FROM affiliates WHERE id = ?').get('affiliate-1'))
+      .toEqual({ is_active: 1, lifecycle_status: 'active' });
+
+    // 2) affiliate_id あり・approval_status が NULL / 空文字
+    sqlite.exec(`UPDATE conversion_events SET approval_status = NULL WHERE id = 'cv-pending'`);
+    expect((await getAffiliates(db, scope))[0]?.pending_conversions).toBe(1);
+    expect((await getAffiliateArchiveImpact(db, { tenantId: 'tenant-1', affiliateId: 'affiliate-1', lineAccountId: 'account-1' }))?.pendingConversions).toBe(1);
+    expect(await updateAffiliateLifecycle(db, {
+      tenantId: 'tenant-1',
+      affiliateId: 'affiliate-1',
+      lineAccountId: 'account-1',
+      lifecycle: 'paused',
+      requireNoPendingConversions: true,
+    })).toEqual({ ok: false, reason: 'pending_conversions', pendingConversions: 1 });
+
+    sqlite.exec(`UPDATE conversion_events SET approval_status = '' WHERE id = 'cv-pending'`);
+    expect((await getAffiliates(db, scope))[0]?.pending_conversions).toBe(1);
+    expect((await getAffiliateArchiveImpact(db, { tenantId: 'tenant-1', affiliateId: 'affiliate-1', lineAccountId: 'account-1' }))?.pendingConversions).toBe(1);
+
+    // 3) affiliate_id が NULL で affiliate_code だけある承認待ち（approval_status が NULL）
+    sqlite.exec(`UPDATE conversion_events SET affiliate_id = NULL, affiliate_code = 'north', approval_status = NULL WHERE id = 'cv-pending'`);
+    expect((await getAffiliates(db, scope))[0]?.pending_conversions).toBe(1);
+    expect((await getAffiliateArchiveImpact(db, { tenantId: 'tenant-1', affiliateId: 'affiliate-1', lineAccountId: 'account-1' }))?.pendingConversions).toBe(1);
+    expect(await updateAffiliateLifecycle(db, {
+      tenantId: 'tenant-1',
+      affiliateId: 'affiliate-1',
+      lineAccountId: 'account-1',
+      lifecycle: 'paused',
+      requireNoPendingConversions: true,
+    })).toEqual({ ok: false, reason: 'pending_conversions', pendingConversions: 1 });
+    expect(sqlite.prepare('SELECT is_active, lifecycle_status FROM affiliates WHERE id = ?').get('affiliate-1'))
+      .toEqual({ is_active: 1, lifecycle_status: 'active' });
+
+    // 承認待ちが解消されれば requireNoPendingConversions 指定ありでも停止できる
+    sqlite.exec(`UPDATE conversion_events SET approval_status = 'approved' WHERE id = 'cv-pending'`);
+    expect((await getAffiliates(db, scope))[0]?.pending_conversions).toBe(0);
+    expect(await updateAffiliateLifecycle(db, {
+      tenantId: 'tenant-1',
+      affiliateId: 'affiliate-1',
+      lineAccountId: 'account-1',
+      lifecycle: 'paused',
+      requireNoPendingConversions: true,
+    })).toBe(true);
+    expect(sqlite.prepare('SELECT is_active, lifecycle_status FROM affiliates WHERE id = ?').get('affiliate-1'))
+      .toEqual({ is_active: 0, lifecycle_status: 'paused' });
+  });
+
+  test('アーカイブ済みの紹介者へ一時停止を送っても停止状態へ戻さない', async () => {
+    expect(await updateAffiliateLifecycle(db, {
+      tenantId: 'tenant-1',
+      affiliateId: 'affiliate-1',
+      lineAccountId: 'account-1',
+      lifecycle: 'archived',
+      now: '2026-09-06T00:00:00Z',
+    })).toBe(true);
+    expect(await updateAffiliateLifecycle(db, {
+      tenantId: 'tenant-1',
+      affiliateId: 'affiliate-1',
+      lineAccountId: 'account-1',
+      lifecycle: 'paused',
+      now: '2026-09-07T00:00:00Z',
+    })).toEqual({ ok: false, reason: 'archived' });
+    expect(sqlite.prepare('SELECT is_active, lifecycle_status FROM affiliates WHERE id = ?').get('affiliate-1'))
+      .toEqual({ is_active: 0, lifecycle_status: 'archived' });
   });
 
   test('プレビューの金額を追記で固定し、同じ再試行を二重計上しない', async () => {

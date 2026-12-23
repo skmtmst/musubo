@@ -220,9 +220,13 @@ affiliates.post('/api/affiliates/:id/archive', requireRole('owner', 'admin'), in
     const body = await c.req.json<{
       mode?: unknown;
       confirmationName?: unknown;
+      requireNoPendingConversions?: unknown;
     }>();
     if (body.mode !== 'pause' && body.mode !== 'archive') {
       return inputError(c, { success: false, error: '停止方法を選んでください' }, 400, ["mode"]);
+    }
+    if (body.requireNoPendingConversions !== undefined && typeof body.requireNoPendingConversions !== 'boolean') {
+      return inputError(c, { success: false, error: '承認待ち確認の指定が不正です' }, 400, ["requireNoPendingConversions"]);
     }
     if (body.mode === 'archive' && body.confirmationName !== affiliate.name) {
       return inputError(c, { success: false, error: '確認用の名前が一致しません' }, 400, ["mode","confirmationName"]);
@@ -232,8 +236,24 @@ affiliates.post('/api/affiliates/:id/archive', requireRole('owner', 'admin'), in
       affiliateId: affiliate.id,
       lineAccountId: affiliate.line_account_id,
       lifecycle: body.mode === 'pause' ? 'paused' : 'archived',
+      requireNoPendingConversions: body.mode === 'pause' && body.requireNoPendingConversions === true,
     });
-    if (!updated) return c.json({ success: false, error: '紹介者が見つかりません' }, 404);
+    if (updated === false) return c.json({ success: false, error: '紹介者が見つかりません' }, 404);
+    if (typeof updated === 'object' && !updated.ok) {
+      if (updated.reason === 'archived') {
+        return c.json({
+          success: false,
+          code: 'AFFILIATE_ALREADY_ARCHIVED',
+          error: 'この紹介者はすでにアーカイブされています',
+        }, 409);
+      }
+      return c.json({
+        success: false,
+        code: 'PENDING_CONVERSIONS_EXIST',
+        error: `承認待ちの成果が ${updated.pendingConversions} 件あるため止めていません`,
+        data: { pendingConversions: updated.pendingConversions },
+      }, 409);
+    }
     return c.json({
       success: true,
       data: {

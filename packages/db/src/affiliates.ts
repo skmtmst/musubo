@@ -4,6 +4,7 @@ import { sqlIdSet } from './id-queries.js';
 import { readFolderAssignment } from './folder-assignment.js';
 import { jstNow } from './utils.js';
 import { FRIEND_ADD_WINNER_SUBQUERY } from './affiliate-report.js';
+import { affiliatePendingConversionsSubquery } from './affiliate-settlements.js';
 import { generateRefSlug } from './affiliate-links.js';
 
 /** 認証利用者が読める紹介者の所属範囲。tenant と account の両方を必須にする。 */
@@ -47,10 +48,10 @@ export async function getAffiliates(
   db: D1Database,
   scope?: AffiliateScope,
 ): Promise<Affiliate[]> {
-  const scoped = scope ? affiliateScopeSql(scope) : null;
+  const scoped = scope ? affiliateScopeSql(scope, 'a.') : null;
   const result = await db
     .prepare(
-      `SELECT * FROM affiliates${scoped ? ` WHERE ${scoped.sql}` : ''} ORDER BY created_at DESC`,
+      `SELECT a.*, ${affiliatePendingConversionsSubquery('a')} AS pending_conversions FROM affiliates a${scoped ? ` WHERE ${scoped.sql}` : ''} ORDER BY a.created_at DESC`,
     )
     .bind(...(scoped?.binds ?? []))
     .all<Affiliate>();

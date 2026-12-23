@@ -681,12 +681,12 @@ export type {
   AffiliatePaymentSummary,
 } from './affiliate-payments';
 export {
-  confirmAffiliateSettlement, ensureConversionRewardSnapshot, getAffiliateArchiveImpact, getOfferVersionAtTime, previewAffiliateSettlement, resolveApprovalRewardBasis,
+  affiliatePendingConversionsSubquery, confirmAffiliateSettlement, ensureConversionRewardSnapshot, getAffiliateArchiveImpact, getOfferVersionAtTime, previewAffiliateSettlement, resolveApprovalRewardBasis,
   restoreSettledRewardOnReapproval, reverseSettledRewardOnRejection, settlementSurvived, settlementWriteStatements, updateAffiliateLifecycle,
 } from './affiliate-settlements';
 export type {
   AffiliateArchiveImpact, AffiliateLifecycle, AffiliateRewardCalculation, AffiliateRewardFormula, AffiliateRewardReversal, AffiliateSettlementBreakdown,
-  AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, SettlementWriteTarget,
+  AffiliateSettlementPreview, ApprovalRewardBasis, ApprovalRewardVersionBasis, ConfirmAffiliateSettlementResult, SettlementWriteTarget, UpdateAffiliateLifecycleResult,
 } from './affiliate-settlements';
 export {
   EXCLUDED_ZERO_AMOUNT_PREVIEW_ROWS, accountPreviewVersion, closeAffiliateAccountSettlement, createAffiliatePayoutBatch, createAffiliateStatement, getAffiliateBankProfile,
