@@ -1304,6 +1304,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = 
                   onRichMenuNameChange={setName}
                   richMenuReferences={{ tags: referenceOptions('tag'), templates: referenceOptions('template'), forms: referenceOptions('form') }}
                   formReferences={{ tags: referenceOptions('tag'), friendFields: friendFieldOptions, scenarios: [], reminders: [], templates: [] }}
+                  formTagsStatus={catalog ? 'ready' : catalogFailed ? 'error' : 'loading'}
                 />
               ) : <Notice tone="danger" >この種類のひな形は、ここでは編集できません。</Notice>}
               {!canonicalEditorOwnsSave ? uncertainNotice : null}
