@@ -49,7 +49,7 @@ import { requestUnsavedAction } from '@/lib/unsaved-action'
 import styles from './editor.module.css'
 import { describeFriendAddFailure } from './failure'
 import { MESSAGE_TYPE_LABEL } from './flow'
-import { ALL_ROUTES_LABEL } from './text'
+import { ALL_ROUTES_LABEL, ALL_ROUTES_SHORT_LABEL } from './text'
 import { formatNumber } from '@/lib/format'
 
 export default function FriendAddEditorV8({ ruleId, inFlightTargets: externalTargets }: { ruleId?: string; inFlightTargets?: Set<string> }) {
@@ -562,6 +562,8 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
   const statusLabel = rule.status === 'published' ? '有効' : rule.status === 'stopped' ? '停止中' : '下書き'
   const routeSummary = step === 'basic'
     ? '手順2で選ぶ'
+    : definition.allRoutes === true && !rule.isFallback
+      ? ALL_ROUTES_SHORT_LABEL
     : routeNames.length === 0
       ? '未選択'
       : routeNames.length === 1

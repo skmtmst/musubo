@@ -268,3 +268,15 @@ test('初回案内の複製は変更と作りかけのフォルダを両方確�
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '複製する' })) })
   expect(screen.getByRole('dialog', { name: '保存していない変更があります' }).textContent).toContain('作りかけのフォルダ')
 })
+
+test('手順②ですべての友だち追加を選ぶと、右の設定内容の流入リンクもその呼び名になる', async () => {
+  navigation.query = 'view=edit&id=test-draft&step=routes'
+  document.documentElement.dataset.theme = 'v8'
+  await act(async () => root.render(<FriendAddSettingsPage />))
+  await eventually(() => expect(host.querySelector('[data-friend-add-routes] input[type="checkbox"]')).toBeTruthy())
+  const summaryRow = () => [...host.querySelectorAll('[data-part="create-summary"] dt')].find((node) => node.textContent === '流入リンク')?.nextElementSibling?.textContent ?? ''
+  expect(summaryRow()).toContain('未選択')
+  await act(async () => fireEvent.click(screen.getByRole('radio', { name: /すべての友だち追加/ })))
+  await eventually(() => expect(summaryRow()).toContain('すべての友だち追加'))
+  expect(summaryRow()).not.toContain('未選択')
+})

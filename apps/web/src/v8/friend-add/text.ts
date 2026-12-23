@@ -19,6 +19,9 @@ export function resendSuppressionText(hours: number | null | undefined): string 
 /** 流入リンクを選ばず、どの入口から友だちになった人にも動く設定の呼び名。 */
 export const ALL_ROUTES_LABEL = 'すべての友だち追加（ふつうのQR・検索も）'
 
+/** 狭い欄（右の設定内容・数の札）に出す短い呼び名。 */
+export const ALL_ROUTES_SHORT_LABEL = 'すべての友だち追加'
+
 /** 重なったときの決まり。どの画面でも同じ言葉で出す。 */
 export const ALL_ROUTES_OVERLAP_NOTE = 'ほかの設定と重なったら、順番が小さい方の1つだけが送られます（二重には送りません）。'
 
