@@ -2193,6 +2193,7 @@
 - [友だちの詳細の左の欄・タグとリッチメニューの窓の反映履歴](release-log/unreleased/665-kenta-friend-side.md) — 反映履歴、確認 2026-12-23。
 - [受信箱の見張りの見本を今の作りにそろえた反映履歴](release-log/unreleased/665-kenta-inbox-guard-fixture.md) — 反映履歴、確認 2026-12-23。
 - [送り手のいない店で送り手の行を出さない反映履歴](release-log/unreleased/665-kenta-sender-line.md) — 反映履歴、確認 2026-12-23。
+- [言葉と作るボタンの場所をそろえ、予約台帳から休業日を登録できるようにした反映履歴](release-log/unreleased/0000-kenta-words-buttons.md) — 反映履歴、確認 2026-12-23。
 - [飲食店の空き・コース判定の反映履歴](release-log/unreleased/654-kenta-seat-availability.md) — 反映履歴、確認 2026-12-22。
 
 - [予約メニューのフォルダ索引の検証](qa/menu-folder-index-1218.md) — 検証記録、確認 2026-12-18。
