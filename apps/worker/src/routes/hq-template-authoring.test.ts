@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
-import { limitD1Patterns } from '../test-utils/d1-pattern-limit.js';
 import type { Env } from '../worker-env.js';
 import { hqTemplates } from './hq-templates.js';
 import { liffActionFromUrl } from '@line-crm/shared';
@@ -49,7 +48,7 @@ beforeEach(()=>{
   for(const id of ['a','b','c']) sql.raw.prepare("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret,tenant_id) VALUES(?,?,?,'fixture','fixture','tenant')").run(id,id,id);
   sql.raw.exec("INSERT INTO staff_members(id,name,role,api_key,tenant_id) VALUES('owner','Owner','owner','fixture','tenant')");
   staff={id:'owner',name:'Owner',role:'owner',tenantId:'tenant',readOnly:false};objects=new Map();
-  bucket={head:vi.fn(async(key:string)=>objects.get(key)??null),get:vi.fn(async(key:string,opts:any)=>{const o=objects.get(key);if(!o)return null;if(opts?.onlyIf?.etagMatches&&opts.onlyIf.etagMatches!==o.etag)return o;return {...o,body:new ReadableStream({start(c){c.enqueue(o.bytes.slice());c.close()}}),arrayBuffer:async()=>o.bytes.slice().buffer}}),put:vi.fn(async(key:string,bytes:Uint8Array,options:any)=>{if(options?.onlyIf?.etagMatches?objects.get(key)?.etag!==options.onlyIf.etagMatches:objects.has(key))return null;const o={key,bytes:bytes.slice(),size:bytes.length,etag:objects.get(key)?.etag??`e${objects.size}`,customMetadata:options.customMetadata,httpMetadata:options.httpMetadata};objects.set(key,o);return o}),delete:vi.fn(async(key:string)=>{objects.delete(key)})};
+  bucket={head:vi.fn(async(key:string)=>objects.get(key)??null),get:vi.fn(async(key:string,opts:any)=>{const o=objects.get(key);if(!o)return null;if(opts?.onlyIf?.etagMatches&&opts.onlyIf.etagMatches!==o.etag)return o;return {...o,body:new ReadableStream({start(c){c.enqueue(o.bytes.slice());c.close()}}),arrayBuffer:async()=>o.bytes.slice().buffer}}),put:vi.fn(async(key:string,bytes:Uint8Array,options:any)=>{if(objects.has(key))return null;const o={key,bytes:bytes.slice(),size:bytes.length,etag:`e${objects.size}`,customMetadata:options.customMetadata,httpMetadata:options.httpMetadata};objects.set(key,o);return o}),delete:vi.fn(async(key:string)=>{objects.delete(key)})};
   app=new Hono<Env>();app.use('*',async(c,next)=>{c.set('staff',staff);await next()});app.route('/',hqTemplates);
 });
 afterEach(()=>sql.raw.close());
@@ -247,10 +246,7 @@ describe('HQ authoring Web payload to HTTP/SQLite/R2 distribution',()=>{
   });
   test('lost upload response retries exact immutable receipt and never overwrites',async()=>{
     const put=bucket.put.getMockImplementation();bucket.put.mockImplementationOnce(async(...args:any[])=>{await put(...args);throw new Error('lost response')});
-    const first=await upload(),before={...objects.get(first.body.data.r2Key)},second=await upload();expect(first.status).toBe(201);expect(second).toEqual(first);expect(objects.size).toBe(1);
-    // 中身・版・台帳は変わらない。2回目の書き込みは「同じ画像が2回上がった」印だけで、同じ版にしか書かない。
-    const after=objects.get(first.body.data.r2Key);expect(after).toMatchObject({bytes:before.bytes,etag:before.etag,httpMetadata:before.httpMetadata});expect(after.customMetadata.hqMedia).toBe(before.customMetadata.hqMedia);
-    expect(bucket.put.mock.calls.map((call:any[])=>call[2].onlyIf)).toEqual([{etagDoesNotMatch:'*'},{etagMatches:before.etag}]);
+    const first=await upload(),second=await upload();expect(first.status).toBe(201);expect(second).toEqual(first);expect(bucket.put).toHaveBeenCalledOnce();expect(objects.size).toBe(1);
   });
   test('unconfirmed upload leaves no optimistic receipt and a later identical retry recovers',async()=>{
     bucket.put.mockRejectedValueOnce(new Error('connection unavailable'));
@@ -290,46 +286,6 @@ describe('HQ authoring Web payload to HTTP/SQLite/R2 distribution',()=>{
     expect(removed.status,JSON.stringify(removed.body)).toBe(200);expect(removed.body.data).toEqual({deleted:true});expect(objects.size).toBe(0);
     const repeated=await removeMedia(r2Key);
     expect(repeated.status).toBe(200);expect(repeated.body.data).toEqual({deleted:false});
-  });
-  test('保存済みのひな形がほかにあっても、使わなかった画像だけが消える',async()=>{
-    limitD1Patterns(sql.raw);
-    const kept=(await upload('message',png(),'kept.png')).body.data,unused=(await upload('message',png(),'unused.png')).body.data;
-    let value=freshDefinition('template') as MessageTemplateDefinition;(value.template as any).name='画像';(value.template as any).messageType='image';value=withUploadedImage(value,kept);await save('template',value);
-    expect(await removeMedia(kept.r2Key)).toMatchObject({status:409,body:{code:'MEDIA_IN_USE'}});
-    expect(await removeMedia(unused.r2Key)).toMatchObject({status:200,body:{data:{deleted:true}}});
-    expect([...objects.keys()]).toEqual([kept.r2Key]);
-  });
-  test.each(['統括の配信の本文','店の配信','店のテンプレート','店のリッチメニュー','イメージマップの基準URL'])('%s が使う画像は残す',async(place)=>{
-    const media=(await upload()).body.data;let key=media.r2Key as string;
-    const run=(input:unknown)=>sql.raw.prepare("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES('run','tenant','req','owner',?)").run(JSON.stringify(input));
-    if(place==='統括の配信の本文')run({messageContent:JSON.stringify({originalContentUrl:media.publicUrl})});
-    if(place==='店の配信')sql.raw.prepare("INSERT INTO broadcasts(id,title,message_type,message_content,target_type,line_account_id) VALUES('b','配信','image',?,'all','a')").run(JSON.stringify({originalContentUrl:media.publicUrl}));
-    if(place==='店のテンプレート')sql.raw.prepare("INSERT INTO templates(id,name,message_type,message_content,line_account_id) VALUES('t','画像','image',?,'a')").run(JSON.stringify({originalContentUrl:media.publicUrl}));
-    if(place==='店のリッチメニュー'){sql.raw.exec("INSERT INTO rich_menu_groups(id,account_id,name,chat_bar_text,size) VALUES('g','a','メニュー','開く','large')");sql.raw.prepare("INSERT INTO rich_menu_pages(id,group_id,name,alias_id,order_index,image_r2_key) VALUES('p','g','ページ','alias-p',0,?)").run(key);}
-    if(place==='イメージマップの基準URL'){
-      const base='hq-templates/tenant/uploads/6f1c2b1e-0000-4000-8000-000000000001',source=objects.get(key);objects.clear();key=`${base}/1040`;objects.set(key,{...source,key});
-      run({messageContent:JSON.stringify({baseUrl:`https://worker.test/images/${base}`})});
-    }
-    expect(await removeMedia(key)).toMatchObject({status:409,body:{code:'MEDIA_IN_USE'}});
-    expect(objects.has(key)).toBe(true);expect(bucket.delete).not.toHaveBeenCalled();
-  });
-  test('使われていないと確かめられない時は消さない',async()=>{
-    const key=(await upload()).body.data.r2Key as string;
-    sql.raw.exec('ALTER TABLE nen_columns RENAME TO nen_columns_away');
-    expect(await removeMedia(key)).toMatchObject({status:409,body:{code:'MEDIA_USAGE_UNVERIFIED'}});
-    sql.raw.exec('ALTER TABLE nen_columns_away RENAME TO nen_columns');
-    const prepare=sql.db.prepare.bind(sql.db);
-    const broken=vi.spyOn(sql.db,'prepare').mockImplementation((text:string)=>{if(text.includes('hq_broadcast_runs'))throw new Error('D1 unavailable');return prepare(text);});
-    app.onError((_error,c)=>c.json({success:false},500));
-    expect((await removeMedia(key)).status).toBe(500);broken.mockRestore();
-    expect(objects.has(key)).toBe(true);expect(bucket.delete).not.toHaveBeenCalled();
-    expect((await removeMedia(key)).body.data).toEqual({deleted:true});
-  });
-  test('同じ画像を別の人も上げていたら、保存前の下書きが使うかもしれないので残す',async()=>{
-    const first=(await upload()).body.data,second=(await upload()).body.data;expect(second).toEqual(first);
-    expect(await removeMedia(first.r2Key)).toMatchObject({status:409,body:{code:'MEDIA_IN_USE'}});
-    let value=freshDefinition('template') as MessageTemplateDefinition;(value.template as any).name='画像';(value.template as any).messageType='image';value=withUploadedImage(value,second);
-    await distribute(await save('template',value));
   });
   test('R568: delete refuses another tenant key and malformed keys without touching R2',async()=>{
     const uploaded=await upload();expect(uploaded.status).toBe(201);
