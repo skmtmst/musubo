@@ -190,6 +190,7 @@ export type AuditAction =
   | 'restaurant.delivery.order.ready'
   | 'restaurant.delivery.order.handed_over'
   | 'restaurant.delivery.order.cancel'
+  | 'restaurant.delivery.order.confirm_result'
   | 'restaurant.delivery.menu.sold_out'
   | 'restaurant.delivery.menu.resume'
   | 'restaurant.delivery.intake.stop'

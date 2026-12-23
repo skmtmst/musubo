@@ -802,6 +802,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/restaurant-test/delivery/menu-items/bulk-sold-out',
     'POST /api/restaurant-test/delivery/orders/:id/accept',
     'POST /api/restaurant-test/delivery/orders/:id/cancel',
+    'POST /api/restaurant-test/delivery/orders/:id/confirm-result',
     'POST /api/restaurant-test/delivery/orders/:id/handed-over',
     'POST /api/restaurant-test/delivery/orders/:id/ready',
     'POST /api/restaurant-test/delivery/orders/:id/reject',

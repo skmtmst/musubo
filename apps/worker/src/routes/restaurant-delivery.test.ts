@@ -342,7 +342,7 @@ describe('送信台帳（受入条件2）', () => {
     const original = testDb.db.prepare.bind(testDb.db);
     let changed = false;
     const spy = vi.spyOn(testDb.db, 'prepare').mockImplementation((sql: string) => {
-      if (!changed && sql.startsWith('SELECT version FROM rt_delivery_orders')) {
+      if (!changed && sql.startsWith('INSERT INTO rt_delivery_dispatches')) { // 印を書く直前に注文が進んだ状態
         changed = true;
         testDb.raw.prepare("UPDATE rt_delivery_orders SET version = 2 WHERE id = 'order-1'").run();
       }
@@ -401,27 +401,27 @@ describe('送信台帳（受入条件2）', () => {
     expect(order?.accepted_at).toBe(NOW_SEC);
     expect(order?.version).toBe(2);
   });
-  it('送信が一時的に失敗したら状態は進めず、台帳には分類済み符号だけを残す', async () => {
+  it('相手が5xxを返したら状態は進めず、「確認できない」として台帳には分類済み符号だけを残す', async () => {
     seedOrder({ status: 'new' });
     sendFailStatus = 500;
     const response = await call('/api/restaurant-test/delivery/orders/order-1/accept', { body: {} });
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(409); // 5xx は受け付けたか分からないので、再送の予定を立てない
     await expect(response.json()).resolves.toMatchObject({
       success: false,
-      code: 'delivery_temporary_failure',
-      retryable: true,
+      code: 'delivery_result_unknown',
+      outcome: 'unknown',
+      retryable: false,
     });
     const rows = dispatchRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: 'retryable_failed', error_code: 'delivery_temporary_failure' });
+    expect(rows[0]).toMatchObject({ status: 'pending', error_code: 'delivery_result_unknown' });
     // サービスから返った自由文は台帳のどこにも入れない。
     expect(JSON.stringify(rows[0])).not.toContain(PROVIDER_FREE_TEXT);
-    // D1の状態は動かさない。再送は台帳の next_attempt_at から行う。
     const order = orderRow();
     expect(order?.status).toBe('new');
     expect(order?.accepted_at).toBeNull();
     expect(order?.version).toBe(1);
-    expect(rows[0]?.next_attempt_at).not.toBeNull();
+    expect(rows[0]?.next_attempt_at).toBeNull();
   });
   it('認証が通らない失敗は再試行しない符号で残し、502を返す', async () => {
     seedOrder({ status: 'cooking' });
