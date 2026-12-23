@@ -45,7 +45,7 @@ export function isRuleComplete(rule: SegmentRule): boolean {
     case 'private_memo':
     case 'status_message':
     case 'ref_code':
-      return typeof rule.value === 'string' && rule.value !== ''
+      return typeof rule.value === 'string' && rule.value.trim() !== ''
     case 'visit_count':
     case 'purchase_amount': {
       const has = (x: unknown) => x !== null && x !== undefined && x !== ''

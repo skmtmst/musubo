@@ -10,6 +10,7 @@ import { archiveSupportMarkAutomationRule, createSupportMarkAutomationRuleIdempo
 import { supportMarkAccess, SUPPORT_MARK_NAME_MAX, COLOR_PATTERN, supportMarkRuleInput, markReferenceCount, serializeMarkImpact, sameMarkImpact } from './friend-attributes-definition.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
 import { parseCondition } from '../services/segment-query.js';
+import { sameJsonMeaning } from './broadcast-json.js';
 import type { Context } from 'hono';
 
 export const get__api_support_marks_1 = async (c: Context<Env, "/api/support-marks">) => {
@@ -319,33 +320,37 @@ export const patch__api_support_mark_rules_ruleId_8 = async (c: Context<Env, "/a
         return inputError(c, { success: false, error: '最新の版を指定してください' }, 400, ["event","priority","manualProtectionMinutes","name","condition","isActive","expectedVersion"]);
       }
       if (input.condition) {
-        const refCheck = await validateConditionReferences(
-          c.env.DB,
-          scope.lineAccountId,
-          input.condition,
-          undefined,
-          {
-            existingConditions: async () => {
-              const row = await c.env.DB
+        const existingRuleRow =
+          typeof c.env.DB?.prepare === 'function'
+            ? await c.env.DB
                 .prepare(
-                  `SELECT v.condition_config
+                  `SELECT d.status, v.condition_config
                      FROM automation_definitions d
                      JOIN automation_versions v ON v.id = d.current_published_version_id
                     WHERE d.id = ? AND d.line_account_id = ?`,
                 )
                 .bind(c.req.param('ruleId'), scope.lineAccountId)
-                .first<{ condition_config: string }>();
-              return row ? [parseCondition(row.condition_config)] : [];
-            },
-          },
-        );
-        if (!refCheck.ok) {
-          return inputError(
-            c,
-            { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
-            422,
-            ["condition"],
+                .first<{ status: string; condition_config: string }>()
+            : null;
+        const existingCondition = existingRuleRow ? parseCondition(existingRuleRow.condition_config) : null;
+        const conditionChanged = !existingRuleRow || !sameJsonMeaning(existingCondition, input.condition);
+        const activatingStoppedRule = Boolean(existingRuleRow && existingRuleRow.status !== 'active' && input.isActive);
+        if (conditionChanged || activatingStoppedRule) {
+          const refCheck = await validateConditionReferences(
+            c.env.DB,
+            scope.lineAccountId,
+            input.condition,
+            undefined,
+            { existingConditions: existingCondition ? [existingCondition] : [] },
           );
+          if (!refCheck.ok) {
+            return inputError(
+              c,
+              { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+              422,
+              ["condition"],
+            );
+          }
         }
       }
       const result = await updateSupportMarkAutomationRule(

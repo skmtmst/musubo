@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
-import { authMiddleware } from '../middleware/auth.js';
+import { authMiddleware, sha256Hex } from '../middleware/auth.js';
 import { tenantScopeMiddleware } from '../middleware/tenant-scope.js';
 import { businessAuditMiddleware } from '../middleware/business-audit.js';
 import { featureEnforcementMiddleware } from '../middleware/feature-enforcement.js';
@@ -1168,5 +1168,123 @@ describe('条件木と分岐条件の参照所有者・空ID検査（保存・�
       expectedUpdatedAt: distVersion.updated_at,
     });
     expect(editOnStore2.status).toBe(200);
+  });
+
+  it('対応マーク自動変更ルールで参照タグが削除された後、同じ条件のまま無効化（停止）や名前変更は 200 で通り、停止後の再有効化や条件変更は 422 で断る', async () => {
+    run(
+      `INSERT INTO tags (id, name, color, line_account_id, normalized_name)
+       VALUES ('tag-rule-temp', '一時タグ', '#00aa00', 'acc-1', '一時タグ')`,
+    );
+    const cond = { operator: 'AND', rules: [{ type: 'tag_exists', value: 'tag-rule-temp' }] };
+    const createRes = await api(
+      '/api/support-marks/mark-1/automation-rules?lineAccountId=acc-1',
+      'POST',
+      {
+        name: '一時タグルール',
+        event: 'message_received',
+        priority: 1,
+        manualProtectionMinutes: 0,
+        condition: cond,
+        isActive: true,
+      },
+      { 'Idempotency-Key': 'rule-stop-test-1' },
+    );
+    expect(createRes.status).toBe(201);
+    const createdRule = ((await createRes.json()) as { data: { id: string; version: number; isActive: boolean } }).data;
+    expect(createdRule.isActive).toBe(true);
+
+    // 参照していたタグが削除される
+    run(`DELETE FROM tags WHERE id = 'tag-rule-temp'`);
+
+    // 有効のまま条件を変えず名前・優先度だけ直す保存は通る
+    const renameRes = await api(`/api/support-mark-rules/${createdRule.id}?lineAccountId=acc-1`, 'PATCH', {
+      name: '一時タグルール（名称変更）',
+      event: 'message_received',
+      priority: 2,
+      manualProtectionMinutes: 0,
+      condition: cond,
+      isActive: true,
+      expectedVersion: createdRule.version,
+    });
+    expect(renameRes.status).toBe(200);
+
+    // 画面の「有効」を外して止める保存（元の condition をそのまま送る）は 200 で通り、確実に止まる
+    const stopRes = await api(`/api/support-mark-rules/${createdRule.id}?lineAccountId=acc-1`, 'PATCH', {
+      name: '一時タグルール（名称変更）',
+      event: 'message_received',
+      priority: 2,
+      manualProtectionMinutes: 0,
+      condition: cond,
+      isActive: false,
+      expectedVersion: createdRule.version + 1,
+    });
+    expect(stopRes.status).toBe(200);
+    const stoppedBody = (await stopRes.json()) as { data: { isActive: boolean; version: number } };
+    expect(stoppedBody.data.isActive).toBe(false);
+
+    // 止まったルールを削除済みタグのまま再び有効（isActive: true）に戻そうとすると 422 で断る
+    const reactivateRes = await api(`/api/support-mark-rules/${createdRule.id}?lineAccountId=acc-1`, 'PATCH', {
+      name: '一時タグルール（名称変更）',
+      event: 'message_received',
+      priority: 2,
+      manualProtectionMinutes: 0,
+      condition: cond,
+      isActive: true,
+      expectedVersion: stoppedBody.data.version,
+    });
+    expect(reactivateRes.status).toBe(422);
+  });
+
+  it('予約中（scheduled）の配信で参照タグが消えた後、本人確認を通した題だけの修正は 200 で通り、予約日時の変更や条件変更は 422 で断る', async () => {
+    const rawSessionToken = 'stepup-session-token-1';
+    const tokenHash = await sha256Hex(rawSessionToken);
+    const nowIso = new Date().toISOString();
+    run(
+      `INSERT INTO admin_sessions (token_hash, staff_id, expires_at, step_up_at)
+       VALUES (?, 'owner-1', '2029-01-01T00:00:00.000Z', ?)`,
+      tokenHash,
+      nowIso,
+    );
+
+    run(
+      `INSERT INTO broadcasts (id, title, message_type, message_content, target_type, segment_conditions, status, scheduled_at, line_account_id, lock_version)
+       VALUES ('bc-sched-stale', '予約中の元題名', 'text', '予約本文', 'segment', ?, 'scheduled', '2027-05-01T10:00:00.000Z', 'acc-1', 1)`,
+      JSON.stringify({ operator: 'AND', rules: [{ type: 'tag_exists', value: 'tag-deleted-999' }] }),
+    );
+
+    const sessionHeaders = {
+      Authorization: `Bearer lh_session:${rawSessionToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // 本人確認を通過した上で、題だけを直す保存は 200 で通る
+    const titleOnlyRes = await app().request(
+      '/api/broadcasts/bc-sched-stale?account_id=acc-1',
+      {
+        method: 'PUT',
+        headers: sessionHeaders,
+        body: JSON.stringify({ expectedVersion: 1, title: '予約中の新しい題名' }),
+      },
+      env(),
+    );
+    expect(titleOnlyRes.status).toBe(200);
+    const updatedRow = testDb.raw.prepare(`SELECT title, status, lock_version FROM broadcasts WHERE id = 'bc-sched-stale'`).get() as {
+      title: string;
+      status: string;
+      lock_version: number;
+    };
+    expect(updatedRow).toEqual({ title: '予約中の新しい題名', status: 'scheduled', lock_version: 2 });
+
+    // 同じ予約配信で予約日時を変更しようとすると 422 で断る
+    const rescheduleRes = await app().request(
+      '/api/broadcasts/bc-sched-stale?account_id=acc-1',
+      {
+        method: 'PUT',
+        headers: sessionHeaders,
+        body: JSON.stringify({ expectedVersion: 2, scheduledAt: '2027-06-01T10:00:00.000Z' }),
+      },
+      env(),
+    );
+    expect(rescheduleRes.status).toBe(422);
   });
 });

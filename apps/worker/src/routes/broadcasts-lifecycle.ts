@@ -201,10 +201,16 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   const resultingSegmentConditions = segmentConditions !== undefined
     ? parseStoredSegmentConditions(segmentConditions)
     : parseStoredSegmentConditions(existingRaw.segment_conditions);
+  const makesNewReservation = resultingStatus === 'scheduled' && existing.status !== 'scheduled';
+  const changesScheduledTimingOrOptions =
+    resultingStatus === 'scheduled'
+    && ((body.scheduledAt !== undefined && body.scheduledAt !== existing.scheduled_at)
+      || (body.messageOptions !== undefined && !sameJsonMeaning(existing.message_options_json, body.messageOptions)));
   const checksConditionOwners =
     segmentConditions !== undefined
     || (body.lineAccountId !== undefined && body.lineAccountId !== existing.line_account_id)
-    || resultingStatus === 'scheduled';
+    || makesNewReservation
+    || changesScheduledTimingOrOptions;
   if (resultingTargetType === 'segment' && resultingSegmentConditions) {
     if (checksConditionOwners) {
       const previousStoredCondition =
@@ -261,7 +267,6 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
    * 2人以上なら承認フロー（approval-request）へ進めるので、ここでは止めない。
    */
   let approvalConfirmedCount: number | undefined;
-  const makesNewReservation = statusUpdate === 'scheduled' && existing.status !== 'scheduled';
   if (makesNewReservation) {
     try {
       const approval = await import('../features/broadcasts/broadcast-approval/index.js');
