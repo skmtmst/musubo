@@ -205,6 +205,28 @@ export const analyticsDashboardPaths = {
       },
     },
   },
+  '/api/entry-routes/{id}': {
+    patch: {
+      tags: ['Dashboard'], summary: '友だち追加URLと経路の設定を更新する',
+      description: 'URLの末尾は名前などと一括で保存する。変更前のURLも受け付け、集計用のrefCodeは作成時の値を保つ。',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: {
+        urlSlug: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$', description: '現在配布するURLの末尾' },
+        expectedUpdatedAt: { type: 'string', description: '読み込んだ更新日時' },
+        refCode: { type: 'string', description: '変更不可。指定する場合は作成時の値' },
+        name: { type: 'string' }, genre: { type: ['string', 'null'] }, tagId: { type: ['string', 'null'] },
+        scenarioId: { type: ['string', 'null'] }, redirectUrl: { type: ['string', 'null'] }, poolId: { type: ['string', 'null'] },
+        introTemplateId: { type: ['string', 'null'] }, runAccountFriendAddScenarios: { type: 'boolean' },
+        isActive: { type: 'boolean' }, stoppedReason: { type: ['string', 'null'] },
+        couponEnabled: { type: 'boolean' }, couponAssetId: { type: ['string', 'null'] }, couponAudience: { type: 'string', enum: ['new_friends', 'all_friends'] },
+      } } } } },
+      responses: {
+        '200': { description: '更新した経路' }, '400': { description: '末尾の形式または設定が正しくない' },
+        '403': { description: '操作権限がない' }, '404': { description: '経路が見つからない、または閲覧範囲外' },
+        '409': { description: '末尾が使用中（slug_taken）、または更新日時が競合（VERSION_CONFLICT）', content: { 'application/json': { schema: { type: 'object', properties: { success: { type: 'boolean' }, code: { type: 'string', enum: ['slug_taken', 'VERSION_CONFLICT'] }, error: { type: 'string' } } } } } },
+      },
+    },
+  },
   '/api/entry-routes/{id}/qr-pdf': {
     post: {
       tags: ['Dashboard'], summary: '印刷用PDFをサーバーで作る（止めた経路は出さない）',
