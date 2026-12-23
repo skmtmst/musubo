@@ -13,8 +13,9 @@ const fixture = vi.hoisted(() => {
     retryBreakdown: { rateLimited: 1, stopped: 0, interpolation: 0, unsent: 0 },
     retryScopes: { all: scope(true), withoutStopped: scope(false) },
   }
-  return { recipients: vi.fn(), retryFailed: vi.fn(), retryScope: vi.fn(async () => ({ success: true, data: snapshot })) }
+  return { role: 'owner' as string | null, recipients: vi.fn(), retryFailed: vi.fn(), retryScope: vi.fn(async () => ({ success: true, data: snapshot })) }
 })
+vi.mock('@/lib/staff-role', async original => ({ ...(await original<object>()), useStaffRole: () => fixture.role }))
 vi.mock('@/lib/api', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/api')>()), api: { broadcasts: { recipients: fixture.recipients, retryFailed: fixture.retryFailed, retryScope: fixture.retryScope } } } ))
 
 /** 再送の窓を開き、送り直す人数を読み終えるまで待つ。 */
@@ -24,6 +25,7 @@ async function openRetry() {
 }
 
 import BroadcastRecipients, { RECIPIENT_CSV_MAX_PAGES } from './broadcast-recipients'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 
 afterEach(() => {
   cleanup()
@@ -192,4 +194,21 @@ it('再送が失敗した理由は確認窓の中に出る',async()=>{
  await openRetry()
  await act(async()=>{screen.getByRole('button',{name:'再送する',exact:true}).click()})
  expect(screen.getByRole('dialog').textContent).toContain('版が変わりました')
+})
+
+it('再送の権限が無い人には、再送のボタンを灰色にして理由を出し、押しても窓を開かず範囲も読まない', async () => {
+  fixture.role='viewer'
+  rememberStaffIdentity({ id: 's1', role: 'viewer' } as unknown as Parameters<typeof rememberStaffIdentity>[0])
+  fixture.recipients.mockResolvedValue(page(['一人目'],null))
+  try {
+    render(<BroadcastRecipients broadcastId="b1" total={2} version={1} />)
+    await screen.findByText('一人目')
+    const button = screen.getByRole('button',{name:/件を再送/})
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => { fireEvent.focus(button) })
+    expect(document.body.textContent).toContain('閲覧のみのため変更できません')
+    await act(async () => { fireEvent.click(button) })
+    expect(screen.queryByRole('dialog',{name:'失敗した人へ再送しますか？'})).toBeNull()
+    expect(fixture.retryScope).not.toHaveBeenCalled()
+  } finally {fixture.role='owner'; forgetStaffIdentity()}
 })

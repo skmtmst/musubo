@@ -147,3 +147,14 @@ describe('押した時に範囲が変わっていた時', () => {
     await screen.findByText('送り直せる人がいなくなりました。閉じて読み直してください。')
   })
 })
+
+it('別の配信の遅い範囲の返事は、今の窓へ入れない', async () => {
+  let old!: (result:unknown)=>void
+  fixture.retryScope.mockImplementationOnce(()=>new Promise(resolve=>{old=resolve})).mockResolvedValueOnce(ok(snapshot({version:5,withoutStopped:7})))
+  const view=render(<BroadcastRetryDialog open broadcastId="b1" onDone={()=>{}} onCancel={()=>{}} />)
+  view.rerender(<BroadcastRetryDialog open broadcastId="b2" onDone={()=>{}} onCancel={()=>{}} />)
+  await screen.findByText(/送り直せる 7人へ/)
+  await act(async()=>{old(ok(snapshot({version:4,withoutStopped:3})))})
+  expect(screen.getByText(/送り直せる 7人へ/)).toBeTruthy()
+  expect(fixture.retryFailed).not.toHaveBeenCalled()
+})

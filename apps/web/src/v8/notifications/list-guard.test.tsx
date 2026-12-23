@@ -10,7 +10,9 @@ const fx = vi.hoisted(() => ({
   list: vi.fn(),
   markRead: vi.fn(),
   markAllRead: vi.fn(),
+  toast: vi.fn(),
 }))
+vi.mock('@/components/shared/toast', async (original) => ({ ...(await original<object>()), notifyToast: fx.toast }))
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -123,7 +125,7 @@ describe('NotificationsV8 分類既読の未読数保持・連打防止・追加
     expect(fx.markAllRead).toHaveBeenLastCalledWith('account-a', 'all', SCOPE(3))
   })
 
-  it('1件の既読を送っている間はすべて既読を押せず、送り終えてから範囲を読み直す', async () => {
+  it('1件の既読を送っている間はすべて既読を押せず、送り終えてから一覧・数・範囲を1回の読み取りで読み直す', async () => {
     const pendingMark = deferred<{ success: true }>()
     fx.markRead.mockReturnValue(pendingMark.promise)
     fx.list.mockResolvedValue({
@@ -139,13 +141,25 @@ describe('NotificationsV8 分類既読の未読数保持・連打防止・追加
     fireEvent.click((await screen.findByText('一件目')).closest('a')!)
     const button = screen.getByRole('button', { name: 'すべて既読にする' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
-    expect(fx.list).not.toHaveBeenCalledWith('account-a', { limit: 1 })
-    fx.list.mockResolvedValue({ success: true, data: { items: [], counts: { all: 2, error: 0, update: 2, unread: 1 }, unreadCount: 1, readScopes: { all: SCOPE(1), error: SCOPE(0), update: SCOPE(1) } } })
+    expect(fx.list).toHaveBeenCalledTimes(1)
+    /* 既読を送っている間に新しい通知が1件届いた。読み直しでは、その通知も一覧と数と範囲の全部に入る。 */
+    fx.list.mockResolvedValue({
+      success: true,
+      data: {
+        items: [makeItem('c', 'update', '届いたばかり', false, '2026-11-28T03:00:00Z'), makeItem('a', 'update', '一件目', true, '2026-11-28T02:00:00Z'), makeItem('b', 'update', '二件目', false, '2026-11-28T01:00:00Z')],
+        counts: { all: 3, error: 0, update: 3, unread: 2 },
+        unreadCount: 2,
+        readScopes: { all: SCOPE(2), error: SCOPE(0), update: SCOPE(2) },
+      },
+    })
     await act(async () => { pendingMark.resolve({ success: true }) })
-    await waitFor(() => expect(fx.list).toHaveBeenCalledWith('account-a', { limit: 1 }))
     await waitFor(() => expect((screen.getByRole('button', { name: 'すべて既読にする' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(fx.list).toHaveBeenCalledTimes(2)
+    expect(fx.list.mock.calls[1]![1]).not.toEqual({ limit: 1 })
+    expect(screen.getByText('届いたばかり')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /^すべて 3/ })).toBeTruthy()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'すべて既読にする' })) })
-    expect(fx.markAllRead).toHaveBeenCalledWith('account-a', 'all', SCOPE(1))
+    expect(fx.markAllRead).toHaveBeenCalledWith('account-a', 'all', SCOPE(2))
   })
 
   it('さらに読み込むで重複IDが返っても同じ通知行を二重表示しない', async () => {
@@ -201,5 +215,25 @@ describe('NotificationsV8 分類既読の未読数保持・連打防止・追加
     expect(screen.getByRole('tab', { name: '未読 1' })).toBeTruthy()
 
     await act(async () => { pendingRead.resolve({ success: true }) })
+  })
+})
+
+describe('1件の既読が通ったものと失敗したものが混ざった時', () => {
+  afterEach(cleanup)
+  it('失敗した既読は未読へ戻して知らせてから、一覧・数・範囲を読み直す', async () => {
+    vi.resetAllMocks(); fx.query = ''; fx.role = 'owner'
+    const first = deferred<{ success: boolean; error?: string }>()
+    const second = deferred<{ success: boolean; error?: string }>()
+    fx.markRead.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const rows = [makeItem('a', 'update', '一件目', false, '2026-11-28T02:00:00Z'), makeItem('b', 'update', '二件目', false, '2026-11-28T01:00:00Z')]
+    fx.list.mockResolvedValue({ success: true, data: { items: rows, counts: { all: 2, error: 0, update: 2, unread: 2 }, unreadCount: 2, readScopes: { all: SCOPE(2), error: SCOPE(0), update: SCOPE(2) } } })
+    render(<NotificationsV8 />)
+    fireEvent.click((await screen.findByText('一件目')).closest('a')!)
+    fireEvent.click(screen.getByText('二件目').closest('a')!)
+    await waitFor(() => expect(fx.markRead).toHaveBeenCalledTimes(2))
+    await act(async () => { first.resolve({ success: true }) })
+    await act(async () => { second.resolve({ success: false, error: 'down' }) })
+    await waitFor(() => expect(fx.list).toHaveBeenCalledTimes(2))
+    expect(fx.toast).toHaveBeenCalledWith('通知を既読にできませんでした。', expect.objectContaining({ tone: 'error' }))
   })
 })

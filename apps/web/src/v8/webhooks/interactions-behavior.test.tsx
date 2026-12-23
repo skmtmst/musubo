@@ -106,6 +106,7 @@ const designDialog = () => document.querySelector('[data-design-node="DA0Ag"]') 
 const confirmBox = () => document.querySelector('[role="dialog"]:not([data-design-part="dialog"] [data-design-node="DA0Ag"])') as HTMLElement | null
 const titles = () => [...host.querySelectorAll('[title]')].map((node) => node.getAttribute('title') ?? '')
 const retries = () => calls.filter((call) => call.method === 'POST')
+const retryBox = () => document.querySelector('[role="dialog"], [role="alertdialog"]') as HTMLElement | null
 const notice = () => [...host.querySelectorAll('[data-design-part="notice"]')].map((node) => node.textContent ?? '').join('\n')
 
 async function openContents(name = '予約台帳') {
@@ -256,6 +257,43 @@ describe('結果が分からない失敗を無条件に送り直さない', () =
     const sent = retries().filter(call => call.url.includes('/retry-failed'))
     expect(sent).toHaveLength(2)
     expect(sent[1].body).toEqual({ scope: scopeOf(3) })
+  })
+
+  it('窓を閉じて同じ期間でもう一度開いたら、前に開いた窓の遅い読み取りの返事で数を上書きしない', async () => {
+    const answers: Array<(value: Response) => void> = []
+    await render()
+    route = (url, method) => method === 'GET' && url.includes('/api/webhooks/interactions?')
+      ? new Promise<Response>(resolve => { answers.push(resolve) }) as unknown as Response
+      : undefined
+    const page = (count: number) => json({ success: true, data: { total: items.length, page: 1, limit: 20, summary, items, retryScope: scopeOf(count) } })
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => { buttonByText('キャンセル', retryBox() ?? document)!.click() })
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    expect(answers).toHaveLength(2)
+    await act(async () => { answers[1]!(page(1)) })
+    expect(retryBox()?.textContent).toContain('送り直せる失敗 1件')
+    await act(async () => { answers[0]!(page(3)) })
+    expect(retryBox()?.textContent).toContain('送り直せる失敗 1件')
+    expect(retryBox()?.textContent).not.toContain('送り直せる失敗 3件')
+    route = () => undefined
+    await act(async () => { buttonByText('古い順に5件を送り直す')!.click() })
+    expect(retries().filter(call => call.url.includes('/retry-failed'))[0]?.body).toEqual({ scope: scopeOf(1) })
+  })
+
+  it('店を A→B→A と戻した後に前の送り直しの返事が届いても、新しく開いた窓を閉じず、結果も出さない', async () => {
+    let respond: (value: Response) => void = () => {}
+    route = (url, method) => method === 'POST' && url.includes('/retry-failed') ? new Promise<Response>(resolve => { respond = resolve }) as unknown as Response : undefined
+    await render()
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => { buttonByText('古い順に5件を送り直す')!.click() })
+    accountId = 'account-b'; await render()
+    accountId = 'account-a'; await render()
+    await act(async () => { buttonByText('失敗したものをまとめてやり直す')!.click() })
+    await act(async () => {})
+    expect(retryBox()?.textContent).toContain('送り直せる失敗 1件')
+    await act(async () => { respond(json({ success: true, data: { requested: 1, succeeded: 1, failed: 0, skipped: 0, remaining: 0, needsReview: 0, excluded: 0 } })) })
+    expect(retryBox()?.textContent).toContain('送り直せる失敗 1件')
+    expect(document.body.textContent).not.toContain('1 件を確認し')
   })
 
   it('まとめてやり直すの確認を続けて2回押しても、送り直しを頼むのは1回だけ', async () => {

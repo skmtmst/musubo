@@ -192,10 +192,11 @@ describe('M037 既読付けの失敗は元に戻してやり直せる知らせ�
     expect(screen.getByRole('button', { name: 'すべて既読にする' }).disabled).toBe(false)
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'もう一度' }).length).toBeGreaterThan(0))
 
-    // 5. retry→3回目 success:trueで既読・ボタンdisabledへ。失敗Toast解除・再取得なし。
+    // 5. retry→3回目 success:trueで既読・ボタンdisabledへ。失敗Toast解除。通った後は一覧・数・範囲を1回読み直す。
     fireEvent.click(screen.getAllByRole('button', { name: 'もう一度' })[0])
     await waitFor(() => expect(fixture.markRead).toHaveBeenCalledTimes(3))
     expect(fixture.markRead).toHaveBeenLastCalledWith('n1', 'account-a')
+    fixture.list.mockResolvedValueOnce({ success: true, data: { ...ONE_UNREAD, items: [{ ...ONE_UNREAD.items[0]!, isRead: true }], counts: { ...ONE_UNREAD.counts, unread: 0 }, unreadCount: 0 } })
     gates[2].resolve({ success: true })
     // 実Promise microtaskをflushしてから成功完了をassert (pending同値のまま主張しない)。
     await act(async () => { await Promise.resolve() })
@@ -204,8 +205,8 @@ describe('M037 既読付けの失敗は元に戻してやり直せる知らせ�
     ).not.toContain('（未読）'))
     expect(screen.getByRole('button', { name: 'すべて既読にする' }).disabled).toBe(true)
     expect(screen.queryByText('通知を既読にできませんでした。')).toBeNull()
-    expect(pageReads()).toBe(1)
+    await waitFor(() => expect(pageReads()).toBe(2))
     expect(fixture.markAllRead).not.toHaveBeenCalled()
-    expect(within(list).getByRole('link', { name: rowName }).getAttribute('href')).toBe('/updates')
+    expect(within(screen.getByRole('list')).getByRole('link', { name: rowName }).textContent).not.toContain('（未読）')
   })
 })

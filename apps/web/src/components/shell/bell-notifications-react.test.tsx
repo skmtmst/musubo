@@ -393,6 +393,8 @@ describe('★V8 ベルの小窓', () => {
     render(<Harness />)
     const dialog = await openPopover()
     await within(dialog).findByText('未読 3')
+    /* 既読を送り終えた後の読み直しでは、サーバーの未読は2件。 */
+    fixture.list.mockResolvedValue(centerData([item('u1'), item('u2')]))
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /EC連携が止まった/ })) })
     expect(fixture.markRead).toHaveBeenCalledWith('u3', 'account-1')
     expect(fixture.push).toHaveBeenCalledWith('/ec-commerce')
@@ -441,7 +443,7 @@ describe('★V8 ベルの小窓', () => {
     expect(fixture.markAllRead).not.toHaveBeenCalled()
   })
 
-  it('1件の既読を送っている間は押せず、送り終えてから範囲を読み直す', async () => {
+  it('1件の既読を送っている間は押せず、送り終えてから一覧・数・範囲を読み直す', async () => {
     let finishMark!: (value: unknown) => void
     fixture.markRead.mockReturnValue(new Promise((resolve) => { finishMark = resolve }))
     render(<Harness />)
@@ -458,9 +460,44 @@ describe('★V8 ベルの小窓', () => {
     expect(fixture.list).not.toHaveBeenCalledWith('account-1', { limit: 1 })
     fixture.list.mockResolvedValue(centerData([item('u1'), item('u2')]))
     await act(async () => { finishMark({ success: true, data: null }) })
-    await waitFor(() => expect(fixture.list).toHaveBeenCalledWith('account-1', { limit: 1 }))
+    await within(dialog).findByText('未読 2')
+    expect(fixture.list).not.toHaveBeenCalledWith('account-1', { limit: 1 })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'すべて既読にする' })) })
     expect(fixture.markAllRead).toHaveBeenCalledExactlyOnceWith('account-1', 'all', scopeOf(2))
+  })
+
+  it('店を切り替えて読み込んでいる間は、前の店をまとめて既読にしない', async () => {
+    const view=render(<Harness accountId="account-1" />)
+    let dialog=await openPopover()
+    await within(dialog).findByText('未読 3')
+    let finish!: (value:unknown)=>void
+    fixture.list.mockImplementation(()=>new Promise(resolve=>{finish=resolve}))
+    view.rerender(<Harness accountId="account-2" />)
+    dialog=screen.getByRole('dialog',{name:'通知'})
+    try {
+      await waitFor(()=>expect(fixture.list).toHaveBeenCalledWith('account-2',expect.anything()))
+      await act(async()=>{fireEvent.click(within(dialog).getByRole('button',{name:'すべて既読にする'}))})
+      expect(fixture.markAllRead).not.toHaveBeenCalled()
+    } finally { await act(async()=>{finish(centerData([item('new')]))}) }
+  })
+
+  it('1件の既読の後は一覧・数・範囲を1回の読み取りでそろえ、見えていない新着を含む範囲を古い数のまま送らない', async () => {
+    let finishMark!: (value: unknown) => void
+    fixture.markRead.mockReturnValue(new Promise(resolve=>{finishMark=resolve}))
+    render(<Harness />)
+    let dialog=await openPopover()
+    await within(dialog).findByText('未読 3')
+    await act(async()=>{fireEvent.click(within(dialog).getByRole('button',{name:/EC連携が止まった/}))})
+    dialog=await openPopover()
+    await within(dialog).findByText('未読 3')
+    const newer={...scopeOf(4),before:'2026-10-08T00:00:00Z',maxRowId:12,token:'new-ids'}
+    const response=centerData([item('new1'),item('new2'),item('u1'),item('u2')])
+    fixture.list.mockResolvedValue({...response,data:{...response.data,readScopes:{...response.data.readScopes,all:newer}}})
+    await act(async()=>{finishMark({success:true,data:null})})
+    await within(dialog).findByText('未読 4')
+    expect(fixture.list).not.toHaveBeenCalledWith('account-1',{limit:1})
+    await act(async()=>{fireEvent.click(within(dialog).getByRole('button',{name:'すべて既読にする'}))})
+    expect(fixture.markAllRead).toHaveBeenCalledExactlyOnceWith('account-1','all',newer)
   })
 
   it('押した時に数が変わっていたら、自動で押し直さず戻して読み直し、小窓に知らせる', async () => {
@@ -566,7 +603,6 @@ describe('★V8 ベルの小窓', () => {
     else await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '未読' })) })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'システム' })) })
     await within(dialog).findByText('現在のシステム行')
-    /* すべて既読の範囲の読み直し（limit 1）は数えず、一覧の読み直しだけを見る。 */
     const listReads = () => fixture.list.mock.calls.filter(([, query]) => query?.limit !== 1)
     const beforeRecovery = listReads().length
     await act(async () => { finishMutation({ success: false, error: 'failed' }) })

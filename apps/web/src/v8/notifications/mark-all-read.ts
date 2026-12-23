@@ -1,6 +1,6 @@
 /*
  * 通知のまとめて既読（通知の一覧・ベルの両方）。
- * 一覧を読む時に、店ごとにサーバーが出す範囲（今の未読の数と印）も受け取り、押したらその範囲をそのまま送る。
+ * 一覧を読む時に、店ごとにサーバーが出す範囲（今の未読の数と印）も同じ読み取りで受け取り、押したらその範囲をそのまま送る。
  * 範囲より後に届いた通知は既読にならない。押した時に数が変わっていたら送らず、読み直して押し直してもらう
  * （自動で押し直さない）。
  */
@@ -20,16 +20,6 @@ export function markAllRangeReason(state: MarkAllRangeState): string | undefined
   if (state === 'loading') return '未読の数を確かめています。少し待ってから押してください。'
   if (state === 'error') return '未読の数を確かめられませんでした。読み直してから押してください。'
   return undefined
-}
-
-/** 店ごとに、まとめて既読の範囲を読み直す。1店でも読めなければ失敗にする（その店の数が分からないまま送らない）。 */
-export async function readMarkAllRanges(accountIds: readonly string[], category: MarkAllCategory): Promise<MarkAllReadRange[]> {
-  return Promise.all(accountIds.map(async (accountId) => {
-    const response = await api.notifications.center.list(accountId, { limit: 1 })
-    const scope = response.success ? response.data.readScopes?.[category] : undefined
-    if (!scope) throw new Error('read range unavailable')
-    return { accountId, scope }
-  }))
 }
 
 /** 押した時に範囲が変わっていた（数・中身が変わった、または範囲が古い）。 */

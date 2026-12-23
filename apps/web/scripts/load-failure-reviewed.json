@@ -281,7 +281,7 @@
   },
   {
     "filename": "src/v8/notifications/list.tsx",
-    "fingerprint": "bd46fe0c70fc71f8",
+    "fingerprint": "c4aca54502fd6d25",
     "disposition": "error-visible",
     "count": 1,
     "reason": "通知の一覧が読めないときは一覧を空にして失敗の知らせを出し、「すべて既読」の範囲も読めなかった状態にして押せなくする。"

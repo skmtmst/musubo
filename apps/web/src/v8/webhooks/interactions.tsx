@@ -212,12 +212,15 @@ export default function WebhooksInteractionsV8() {
   /*
     まとめてやり直すの確認は、開いた時の店と世代に結び付ける。店が変われば閉じ、前の窓からは送らない。
     窓を開くたびに、サーバーが出す範囲（この期間の送り直せる失敗）を読み直し、読めた範囲だけを添えて送る。
+    開くごとに固有の番号を振り、読み取りの返事はその番号の窓の最後の読み取りにだけ入れる（閉じて同じ期間で開き直しても前の返事を入れない）。
   */
-  type BulkRetryTarget = { accountId: string; scope: object; periodDays: number; range: { state: 'loading' } | { state: 'error' } | { state: 'ready'; value: WebhookRetryScope }; changed: boolean }
+  type BulkRetryTarget = { openId: number; accountId: string; scope: object; periodDays: number; range: { state: 'loading' } | { state: 'error' } | { state: 'ready'; value: WebhookRetryScope }; changed: boolean }
   const [bulkRetryConfirm, setBulkRetryConfirm] = useState<BulkRetryTarget | null>(null)
   const bulkRetryRef = useRef<BulkRetryTarget | null>(null)
   bulkRetryRef.current = bulkRetryConfirm
   const bulkRetryLock = useRef(false)
+  const bulkRetryOpenSeq = useRef(0)
+  const bulkRetryReadSeq = useRef(0)
   const [notice, setNotice] = useState('')
   const [confirmingRetry, setConfirmingRetry] = useState<{ item: WebhookInteraction; accountId: string; scope: object } | null>(null)
 
@@ -305,7 +308,8 @@ export default function WebhooksInteractionsV8() {
 
   /* 窓の範囲を読む。読み終わった時に同じ窓のままなら入れる（店や世代が変わった窓には入れない）。 */
   const readBulkRetryRange = async (target: BulkRetryTarget, changed: boolean) => {
-    const same = (current: BulkRetryTarget | null) => current !== null && current.accountId === target.accountId && current.scope === target.scope && current.periodDays === target.periodDays
+    const read = ++bulkRetryReadSeq.current
+    const same = (current: BulkRetryTarget | null) => current !== null && current.openId === target.openId && read === bulkRetryReadSeq.current
     setBulkRetryConfirm(current => same(current) ? { ...current!, range: { state: 'loading' }, changed } : current)
     try {
       const response = await api.webhooks.interactions.list(target.accountId, { periodDays: target.periodDays, page: 1, limit: 1 })
@@ -318,7 +322,7 @@ export default function WebhooksInteractionsV8() {
   }
   const openBulkRetry = () => {
     if (!selectedAccountId || loadedAccountId !== selectedAccountId) return
-    const target: BulkRetryTarget = { accountId: selectedAccountId, scope: accountScopeRef.current, periodDays, range: { state: 'loading' }, changed: false }
+    const target: BulkRetryTarget = { openId: ++bulkRetryOpenSeq.current, accountId: selectedAccountId, scope: accountScopeRef.current, periodDays, range: { state: 'loading' }, changed: false }
     bulkRetryRef.current = target
     setBulkRetryConfirm(target)
     void readBulkRetryRange(target, false)
@@ -328,6 +332,8 @@ export default function WebhooksInteractionsV8() {
     const accountId = target.accountId
     if (bulkRetryLock.current || target.range.state !== 'ready' || accountRef.current !== accountId || accountScopeRef.current !== target.scope || loadedAccountId !== accountId) return
     const range = target.range.value
+    /* 返事が来た時に、押した窓がまだ開いている（店が A→B→A と戻っても別の窓として扱う）時だけ結果を入れる。 */
+    const sameWindow = () => accountRef.current === accountId && accountScopeRef.current === target.scope && bulkRetryRef.current?.openId === target.openId
     bulkRetryLock.current = true
     setBulkRetrying(true)
     setNotice('')
@@ -338,12 +344,12 @@ export default function WebhooksInteractionsV8() {
       } catch (err) {
         /* 押した時に数が変わっていた：送らずに新しい数を見せ、確かめてからもう一度押してもらう（自動で押し直さない）。 */
         if (err instanceof ApiError && (err.code === 'BULK_SCOPE_CHANGED' || err.code === 'INVALID_BULK_SCOPE')) {
-          if (accountRef.current === accountId && accountScopeRef.current === target.scope) void readBulkRetryRange(target, true)
+          if (sameWindow()) void readBulkRetryRange(target, true)
           return
         }
         throw err
       }
-      if (accountRef.current !== accountId) return
+      if (!sameWindow()) return
       if (!response.success) throw new Error(response.error)
       setBulkRetryConfirm(null)
       const d = response.data
@@ -355,7 +361,7 @@ export default function WebhooksInteractionsV8() {
       else notifyToast(message)
       await load()
     } catch {
-      if (accountRef.current !== accountId) return
+      if (!sameWindow()) return
       setBulkRetryConfirm(null)
       setNotice('まとめて送り直せませんでした。状態を読み直してからお試しください。')
     } finally {

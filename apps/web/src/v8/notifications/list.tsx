@@ -32,7 +32,7 @@ import { isDashboardNotificationData } from '@/components/dashboard/notification
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { useStaffRole } from '@/lib/staff-role'
 import { notificationDestination, notificationLinkLabel } from './destination'
-import { MARK_ALL_CHANGED_NOTICE, markAllRangeReason, readMarkAllRanges, sendMarkAllRead, type MarkAllRangeState } from './mark-all-read'
+import { MARK_ALL_CHANGED_NOTICE, markAllRangeReason, sendMarkAllRead, type MarkAllRangeState } from './mark-all-read'
 import {
   NOTIFICATION_TABS,
   isLineTokenNotification,
@@ -75,11 +75,16 @@ export default function NotificationsV8() {
   const markingIdsRef = useRef(new Set<string>())
   const markingAllRef = useRef(false)
   const [markingAll, setMarkingAll] = useState(false)
-  /* まとめて既読で送る範囲。一覧の1ページ目と一緒に受け取り、1件の既読の後は読み直す。 */
-  const [markAllRange, setMarkAllRange] = useState<{ state: MarkAllRangeState; scope?: BulkSnapshotScope }>({ state: 'loading' })
+  /*
+   * まとめて既読で送る範囲。一覧の1ページ目・数と同じ読み取りで受け取り、読んだ店・タブの印を付ける。
+   * 印が今の店・タブと違う間（切り替えた直後）は読み中として扱い、前の店の範囲を送らない。
+   */
+  const [rangeEntry, setMarkAllRange] = useState<{ state: MarkAllRangeState; scope?: BulkSnapshotScope; viewKey?: string }>({ state: 'loading' })
   const rangeRequest = useRef(0)
   /* 1件ずつの既読の送信。範囲は、これが終わってから読む（送信の途中で数がずれないように）。 */
   const pendingMarksRef = useRef(new Set<Promise<unknown>>())
+  /* 範囲を読んだ後に通った1件の既読があるか。1件も通らなければサーバーは変わっていないので、前の範囲のままでよい。 */
+  const markSucceededRef = useRef(false)
   const [rangeChanged, setRangeChanged] = useState(false)
   const viewKeyRef = useRef('')
   const viewGeneration = useRef(0)
@@ -91,6 +96,10 @@ export default function NotificationsV8() {
     markingAllRef.current = false
   }
   useEffect(() => { setMarkingAll(false); setRangeChanged(false) }, [renderViewKey])
+  const markAllRange: { state: MarkAllRangeState; scope?: BulkSnapshotScope } = rangeEntry.viewKey === renderViewKey ? rangeEntry : { state: 'loading' }
+  /* 読み直しを始める前の、読めていた範囲（1件の既読が全部失敗した時に戻す）。 */
+  const rangeEntryRef = useRef(rangeEntry)
+  if (rangeEntry.state === 'ready') rangeEntryRef.current = rangeEntry
 
   const selectFilter = (next: NotificationTab) => {
     const query = new URLSearchParams(params.toString())
@@ -118,6 +127,8 @@ export default function NotificationsV8() {
     }
     /* 1件の既読を送っている間に読んだ範囲は使わず、送り終えてから読み直す。 */
     const rangeId = !append && pendingMarksRef.current.size === 0 ? ++rangeRequest.current : null
+    const viewKey = `${selectedAccountId}|${filter}`
+    if (rangeId !== null) markSucceededRef.current = false
     if (!append) setMarkAllRange({ state: 'loading' })
     try {
       const response = await api.notifications.center.list(selectedAccountId, {
@@ -136,7 +147,7 @@ export default function NotificationsV8() {
       setCounts(response.data.counts)
       if (rangeId !== null && rangeRequest.current === rangeId && pendingMarksRef.current.size === 0) {
         const scope = response.data.readScopes?.[markAllCategoryForTab(filter)]
-        setMarkAllRange(scope ? { state: 'ready', scope } : { state: 'error' })
+        setMarkAllRange(scope ? { state: 'ready', scope, viewKey } : { state: 'error', viewKey })
       } else if (!append) void refreshRangeRef.current()
       setLoadError(null)
       if (!append) setError('')
@@ -146,7 +157,7 @@ export default function NotificationsV8() {
       if (!append) {
         setItems([])
         setCounts(null)
-        if (rangeId !== null && rangeRequest.current === rangeId) setMarkAllRange({ state: 'error' })
+        if (rangeId !== null && rangeRequest.current === rangeId) setMarkAllRange({ state: 'error', viewKey })
       }
       const message = loadFailureNoticeForRole(caught, '通知', roleRef.current, 'store')
       lastListFailure.current = message
@@ -161,6 +172,8 @@ export default function NotificationsV8() {
     void load(0, false)
     return () => { requestId.current += 1 }
   }, [load])
+  const loadRef = useRef(load)
+  loadRef.current = load
 
   /*
    * WEB071：既読の楽観更新の「戻す」「読み直す」は、押したときのアカウント・分類に結ぶ。
@@ -168,23 +181,22 @@ export default function NotificationsV8() {
    */
   const sameView = (key: string, generation: number, request: number) => viewKeyRef.current === key && viewGeneration.current === generation && requestId.current === request
 
-  /* 1件の既読がすべて終わってから、まとめて既読の範囲を読み直す。 */
+  /*
+   * 1件の既読がすべて終わってから、一覧・数・範囲を1回の読み取りで読み直す。
+   * 範囲だけを読み直すと、その間に届いた通知が範囲には入るのに画面の数と一覧には出ず、見えない通知まで既読にしてしまう。
+   */
   const refreshMarkAllRange = async () => {
     if (!selectedAccountId) return
-    const accountId = selectedAccountId
     const viewKey = viewKeyRef.current
     const generation = viewGeneration.current
-    const category = markAllCategoryForTab(filter)
     const id = ++rangeRequest.current
     const isCurrent = () => viewKeyRef.current === viewKey && viewGeneration.current === generation && rangeRequest.current === id
+    const before = rangeEntryRef.current
     setMarkAllRange({ state: 'loading' })
     while (pendingMarksRef.current.size > 0) await Promise.allSettled([...pendingMarksRef.current])
-    try {
-      const [range] = await readMarkAllRanges([accountId], category)
-      if (isCurrent()) setMarkAllRange({ state: 'ready', scope: range!.scope })
-    } catch {
-      if (isCurrent()) setMarkAllRange({ state: 'error' })
-    }
+    if (!isCurrent()) return
+    if (markSucceededRef.current || before.state !== 'ready' || before.viewKey !== viewKey) void loadRef.current(0, false)
+    else setMarkAllRange(before)
   }
 
   const refreshRangeRef = useRef(refreshMarkAllRange)
@@ -214,11 +226,14 @@ export default function NotificationsV8() {
     void refreshMarkAllRange()
     runOptimistic({
       isCurrent,
-      request: () => api.notifications.center.markRead(item.id, accountId).finally(() => {
-        markingIdsRef.current.delete(item.id)
+      request: () => api.notifications.center.markRead(item.id, accountId)
+        .then((response) => { if (response?.success !== false) markSucceededRef.current = true; return response })
+        .finally(() => { markingIdsRef.current.delete(item.id) }),
+      /* 失敗で戻す・知らせるが済んでから終わりの印を出す（その後に一覧を読み直す）。 */
+      onSettled: () => {
         pendingMarksRef.current.delete(settled)
         settle()
-      }),
+      },
       revert: () => apply(false),
       failureMessage: '通知を既読にできませんでした。',
       retry: () => markRead(item),

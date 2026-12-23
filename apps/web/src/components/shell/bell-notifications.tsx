@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { NotificationCenterItem } from '@line-crm/shared'
-import { BellPanel, MARK_ALL_CHANGED_NOTICE, isSystemNotification, markAllRangeReason, notificationQueryForTab, readMarkAllRanges, sendMarkAllRead, type BellPanelItem, type BellPanelState, type MarkAllRangeState, type NotificationTab } from '@/v8/notifications/public/bell/index'
+import { BellPanel, MARK_ALL_CHANGED_NOTICE, isSystemNotification, markAllRangeReason, notificationQueryForTab, sendMarkAllRead, type BellPanelItem, type BellPanelState, type MarkAllRangeState, type NotificationTab } from '@/v8/notifications/public/bell/index'
 import type { TopBarNotificationsPopover } from '@/components/shared/top-bar'
 import { notificationDestination, notificationLinkLabel } from '@/v8/notifications/public/destination/index'
 import { loadFailureCopy, loadFailureNotice } from '@/components/shared/api-error-message'
@@ -78,6 +78,8 @@ export default function BellNotifications({
   }, [])
   const [tab, setTab] = useState<NotificationTab>('all')
   const [data, setData] = useState<ScopedCenterData | null>(null)
+  /* data を読んだ時の店の印。店を切り替えた直後は前の店の data が残るので、印が違う間は押させない。 */
+  const [dataKey, setDataKey] = useState('')
   const [state, setState] = useState<BellPanelState>('loading')
   const [error, setError] = useState<{ message: string; retryable: boolean } | null>(null)
   /* すべて既読の範囲。1件の既読を送っている間と、その後に読み直している間は loading。 */
@@ -86,7 +88,7 @@ export default function BellNotifications({
   const pendingMarks = useRef(new Set<Promise<unknown>>())
   const markingAll = useRef(false)
   const [rangeChanged, setRangeChanged] = useState(false)
-  const rangeStatus: MarkAllRangeState = rangeState === 'loading' ? 'loading'
+  const rangeStatus: MarkAllRangeState = rangeState === 'loading' || state !== 'ready' || dataKey !== scopeKey ? 'loading'
     : rangeState === 'error' || !data || !data.loadedAccountIds.every((id) => data.markAllScopes[id]) ? 'error'
     : 'ready'
   const markAllReadDisabledReason = role === null || markAllReadLockedReason || data?.unreadCount === 0
@@ -103,6 +105,7 @@ export default function BellNotifications({
   /* quiet は、まとめて既読の後の読み直し（中身を出したまま入れ替える）。 */
   const load = useCallback(async (quiet = false) => {
     const id = ++requestId.current
+    const key = mutationScope.current.key
     /* 1件の既読を送っている間に読んだ範囲は使わず、送り終えてから読み直す。 */
     const rangeId = pendingMarks.current.size === 0 ? ++rangeRequest.current : null
     if (!quiet) setState('loading')
@@ -111,6 +114,7 @@ export default function BellNotifications({
       const result = await loadNotificationCenter(loadTarget, notificationAccounts, { ...notificationQueryForTab(tab), limit: FETCH_LIMIT })
       if (id !== requestId.current) return
       setData(result)
+      setDataKey(key)
       if (rangeId !== null && rangeId === rangeRequest.current && pendingMarks.current.size === 0) setRangeState('idle')
       else void refreshRangesRef.current()
       setState(result ? 'ready' : 'no-account')
@@ -126,21 +130,17 @@ export default function BellNotifications({
   const loadRef = useRef(load)
   loadRef.current = load
 
-  /* 1件の既読がすべて終わってから、読めた店ごとの範囲を読み直す。 */
+  /*
+   * 1件の既読がすべて終わってから、一覧・数・範囲を1回の読み取りで読み直す。
+   * 範囲だけを読み直すと、その間に届いた通知が範囲には入るのに小窓の数と一覧には出ず、見えない通知まで既読にしてしまう。
+   */
   const refreshRanges = async () => {
     const id = ++rangeRequest.current
     const at = scope
     const isCurrent = () => mounted.current && at === mutationScope.current && id === rangeRequest.current
     setRangeState('loading')
     while (pendingMarks.current.size > 0) await Promise.allSettled([...pendingMarks.current])
-    try {
-      const ranges = await readMarkAllRanges(dataRef.current?.loadedAccountIds ?? [], 'all')
-      if (!isCurrent()) return
-      setData((current) => current ? { ...current, markAllScopes: Object.fromEntries(ranges.map(({ accountId, scope: range }) => [accountId, range])) } : current)
-      setRangeState('idle')
-    } catch {
-      if (isCurrent()) setRangeState('error')
-    }
+    if (isCurrent()) void loadRef.current(true)
   }
   const refreshRangesRef = useRef(refreshRanges)
   refreshRangesRef.current = refreshRanges
@@ -173,9 +173,9 @@ export default function BellNotifications({
         const response = await (await import('@/lib/api')).api.notifications.center.markRead(item.id, item.sourceAccountId)
         if (!response.success) throw new Error(response.error)
       } catch {
+        /* 実際の既読の状態は、送り終えた後の読み直し（refreshRanges）で一覧・数・範囲ごと入れ直す。 */
         if (!mounted.current || scope !== mutationScope.current) return
         notifyToast('通知を既読にできませんでした。', { tone: 'error' })
-        void loadRef.current()
       }
     })()
     pendingMarks.current.add(sending)

@@ -10,6 +10,9 @@ import { useResponseGate } from '@/lib/use-response-gate'
 import { api, type BroadcastRecipientRow, type BroadcastRecipientsSummary } from '@/lib/api'
 import BroadcastRetryDialog from './broadcast-retry-dialog'
 import Button from '@/components/shared/button'
+import { BROADCAST_JOB_RETRY_KEY } from '@line-crm/shared'
+import { usePermissionAccess } from '@/lib/use-feature-access'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import HelpTip from '@/components/shared/help-tip'
 import ListState from '@/components/shared/list-state'
@@ -79,6 +82,8 @@ export default function BroadcastRecipients({
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   /* 再送の窓。開いた時の配信と版に結ぶ（版が変われば閉じる）。人数は窓が開く時に読む。 */
   const [retryTarget, setRetryTarget] = useState<{id:string;version:number}|null>(null)
+  const canRetry = usePermissionAccess(BROADCAST_JOB_RETRY_KEY)
+  const retryLockedReason = usePermissionLockReason(canRetry)
   const [retryMessage, setRetryMessage] = useState<string | null>(null)
   const [csvBusy, setCsvBusy] = useState(false)
   /* ROOT29：最初の50件のあとの続き。null なら続きは無い。 */
@@ -212,7 +217,7 @@ export default function BroadcastRecipients({
   return (
     <section aria-label="宛先" className="bg-canvas rounded-card content-card space-y-4 border p-5">
       <BroadcastRetryDialog
-        open={Boolean(retryTarget && retryTarget.id === broadcastId && retryTarget.version === version)}
+        open={canRetry && Boolean(retryTarget && retryTarget.id === broadcastId && retryTarget.version === version)}
         broadcastId={broadcastId}
         onDone={retryDone}
         onCancel={() => setRetryTarget(null)}
@@ -245,7 +250,8 @@ export default function BroadcastRecipients({
               </span>
             </label>
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => { setRetryMessage(null); setRetryTarget({ id: broadcastId, version }) }} disabled={summary.retryableCount === 0}>
+              {/* 再送の権限が無い人には灰色＋理由の吹き出し。役割を確かめている間は理由を出さず押せない形。 */}
+              <Button variant="secondary" onClick={() => { if (!canRetry) return; setRetryMessage(null); setRetryTarget({ id: broadcastId, version }) }} disabled={summary.retryableCount === 0 || (!canRetry && !retryLockedReason)} lockedReason={retryLockedReason}>
                 再送できる {formatNumber(summary.retryableCount)}件を再送
               </Button>
               <Button variant="secondary" onClick={handleCsv} disabled={csvBusy}>
