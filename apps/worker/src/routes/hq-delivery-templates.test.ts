@@ -22,6 +22,13 @@ async function req(path:string,method='GET',body?:unknown){const r=await app.req
 async function create(type:keyof typeof definitions,definition:unknown=definitions[type]){const r=await req('','POST',{type,name:'配る案内',definition,requestId:crypto.randomUUID()});expect(r.status,JSON.stringify(r.body)).toBe(201);return r.body.data.template.id as string;}
 async function preflight(id:string){const r=await req(`/${id}/preflight`,'POST',{accountIds:['a1']});expect(r.status,JSON.stringify(r.body)).toBe(200);return r.body.data;}
 async function distribute(id:string,p:any,mode='create'){return req(`/${id}/distribute`,'POST',{preflightId:p.preflightId,resolutions:p.stores.flatMap((s:any)=>s.items.map((i:any)=>({accountId:s.accountId,sourceId:i.sourceId,mode:i.operation==='reuse'?'overwrite':mode})))});}
+test('友だち追加の全経路指定は配布先の下書きにも残る',async()=>{
+ const id=await create('friend_add_rule',{...add,settings:{...add.settings,definition:{...add.settings.definition,allRoutes:true}}});
+ const result=await distribute(id,await preflight(id));
+ expect(result.status).toBe(200);
+ const row=fixture.raw.prepare("SELECT definition_snapshot FROM friend_add_rule_versions WHERE status='draft'").get() as {definition_snapshot:string};
+ expect(JSON.parse(row.definition_snapshot)).toMatchObject({allRoutes:true,routeIds:[]});
+});
 test.each(['auto_reply','friend_add_rule','reminder'] as const)('%s: 保存・配布・一覧・配った版・再送・下書きの上書きと別名',async type=>{
  const id=await create(type),p=await preflight(id);
  expect(p.stores[0].items[0]).toMatchObject({sourceId:type,allowedModes:['create']});

@@ -8,7 +8,7 @@ import { CommonVarResolutionFailedError, expandSendCommonVars } from '../service
 import type { Env } from '../worker-env.js';
 
 import { areFriendAddConditionsOverlapping, doFriendAddTimeWindowsOverlap, doFriendAddWeekdaySetsOverlap } from '../features/friends/friend-add-routing/index.js';
-import { accountIdFrom, KINDS, canUseAccount, parseSnapshot, RuleTestInput, ruleTestResponse, RuleInput, validateInput, normalizeDefinition, validateReferences, loadOptions, toRule } from './friend-add-rules-definition.js';
+import { accountIdFrom, KINDS, canUseAccount, parseSnapshot, friendAddRoutesOverlap, RuleTestInput, ruleTestResponse, RuleInput, validateInput, normalizeDefinition, validateReferences, loadOptions, toRule } from './friend-add-rules-definition.js';
 import type { Context } from 'hono';
 
 export const get__api_friend_add_rules_conflicts_1 = async (c: Context<Env, "/api/friend-add-rules/conflicts">) => {
@@ -54,8 +54,7 @@ export const get__api_friend_add_rules_conflicts_1 = async (c: Context<Env, "/ap
         if (a.priority === b.priority) {
           pushConflict('same_priority', a, b, '同じ優先順位の設定があります。');
         }
-        const aRoutes = new Set(aDefinition.routeIds);
-        if (bDefinition.routeIds.some((id) => aRoutes.has(id))) {
+        if (friendAddRoutesOverlap(aDefinition, bDefinition)) {
           pushConflict('same_route', a, b, '同じ流入リンクを使う設定があります。優先順位が小さい設定だけが動きます。');
         }
         // 重なりの見方は本番の実行時評価と同じ関数。片方だけの絞り・空は競合にしない。

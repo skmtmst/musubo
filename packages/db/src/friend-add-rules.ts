@@ -55,6 +55,7 @@ export interface FriendAddRuleAction {
 }
 
 export interface FriendAddRuleDefinition {
+  allRoutes?: boolean;
   routeIds: string[];
   scenarioId: string | null;
   messageType: 'text' | 'template' | 'form' | 'scenario';
@@ -109,6 +110,7 @@ export interface FriendAddRuleRow {
 }
 
 export const EMPTY_FRIEND_ADD_RULE_DEFINITION: FriendAddRuleDefinition = {
+  allRoutes: false,
   routeIds: [],
   scenarioId: null,
   messageType: 'text',
