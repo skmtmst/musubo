@@ -1,7 +1,7 @@
 'use client'
 
 import type { FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance } from '@/components/shared/api-error-message'
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 
@@ -21,6 +21,7 @@ import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import ListPagination from '@/components/shared/list-pagination'
+import { notifyToast } from '@/components/shared/toast'
 import TruncatedText from '@/components/shared/truncated-text'
 import { RowNameButton, DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { ListPagePagination } from '@/components/templates'
@@ -38,6 +39,7 @@ import {
   type AffiliateItem,
 } from './display'
 import AttributionSection from './attribution-view'
+import { formatBulkMoneyNote } from './bulk-money-note'
 import BulkOpWizard from './bulk-op'
 import { AFFILIATE_TABLE_LAYOUT, AffiliateFrame, useAffiliateShell } from './frame'
 import {
@@ -64,13 +66,62 @@ import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 
 type ApprovalStatus = 'pending' | 'approved' | 'rejected'
 type BulkOutcome = 'approved' | 'rejected'
-type BulkConfirmation = { action: BulkOutcome; items: ConversionApprovalItem[]; generation: number }
+type BulkConfirmMode = 'bulk' | 'single'
+type BulkWizardSession = {
+  items: ConversionApprovalItem[]
+  accountId: string | null
+  generation: number
+}
+type BulkConfirmation = {
+  action: BulkOutcome
+  mode: BulkConfirmMode
+  items: ConversionApprovalItem[]
+  initialStatusById: Record<string, ApprovalStatus>
+  accountId: string | null
+  generation: number
+}
 type BulkResult = {
   action: BulkOutcome
+  accountId: string | null
+  generation: number
+  labels: Record<string, string>
   succeeded: string[]
   conflicted: Array<{ id: string; currentStatus: string }>
   denied: string[]
+  reviewRequired: Array<{ id: string; reasons: string[] }>
   failed: Array<{ id: string; error: string }>
+  unknown: string[]
+  notSent: string[]
+}
+
+const BULK_APPROVAL_BATCH_SIZE = 100
+const RESULT_LIST_PREVIEW_LIMIT = 10
+
+/* 通信失敗・時間切れ・5xx は成否を断定できないため「結果を確認できない」に分類する。 */
+function isUnknownBulkOutcome(cause: unknown): boolean {
+  if (isApiErrorInstance(cause)) {
+    return cause.status >= 500 || cause.status === 408 || cause.status <= 0
+  }
+  if (cause instanceof TypeError) return true
+  if (cause instanceof Error) {
+    if (cause.name === 'AbortError' || cause.name === 'TimeoutError') return true
+    if (/通信できません|時間切れ|タイムアウト|timeout|network|fetch|aborted|ECONN/i.test(cause.message)) return true
+    if (/[ぁ-んァ-ヶ一-龠]/u.test(cause.message)) return false
+  }
+  return true
+}
+
+function itemDisplayLabel(item: ConversionApprovalItem): string {
+  const rawName = typeof item.friendName === 'string' ? item.friendName.trim() : ''
+  const baseName = personName(item.friendName)
+  if (item.orderNumber) return `${baseName}（${item.orderNumber}）`
+  if (!rawName) return `${baseName}（${item.eventId}）`
+  return baseName
+}
+
+function summarizeTargetLabels(ids: readonly string[], labelOf: (id: string) => string, limit = 5): string {
+  const shown = ids.slice(0, limit).map(labelOf).join('、')
+  return ids.length > limit ? `${shown} ほか${formatNumber(ids.length - limit)}件` : shown
 }
 
 const STATUS_WORD: Record<ApprovalStatus, string> = { pending: '承認待ち', approved: '認めた', rejected: '認めなかった' }
@@ -104,6 +155,7 @@ export default function ApprovalsTab() {
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [holdDays, setHoldDays] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [unknownSingleNotice, setUnknownSingleNotice] = useState<{ message: string; needsReload: boolean } | null>(null)
   const [actioning, setActioning] = useState<string | null>(null)
   const [query, setQuery] = useListUrlValue('q', '')
   const [flaggedOnly, setFlaggedOnly] = useListUrlValue('flaggedOnly', false)
@@ -117,7 +169,7 @@ export default function ApprovalsTab() {
   const [bulkConfirm, setBulkConfirm] = useState<BulkConfirmation | null>(null)
   const activeBulkConfirm = useRef<BulkConfirmation | null>(null)
   const [bulkResult, setBulkResult] = useState<BulkResult | null>(null)
-  const [bulkWizard, setBulkWizard] = useState<ConversionApprovalItem[] | null>(null)
+  const [bulkWizard, setBulkWizard] = useState<BulkWizardSession | null>(null)
 
   const mounted = useRef(true)
   useEffect(() => {
@@ -126,23 +178,26 @@ export default function ApprovalsTab() {
   }, [])
 
   /* 承認・却下の直後は fresh を指定し、操作より先に走っていた読み込み結果を使い回さない。 */
-  const loadItems = useCallback(async (options: { fresh?: boolean; preserveSelection?: boolean } = {}) => {
-    if (accountScope.current.id !== accountId) return
+  const loadItems = useCallback(async (options: { fresh?: boolean; preserveSelection?: boolean; background?: boolean; keepUnknownNotice?: boolean } = {}): Promise<boolean> => {
+    if (accountScope.current.id !== accountId) return false
     const scope = accountScope.current
     const version = ++loadVersion.current
     const current = () => mounted.current && accountScope.current === scope && loadVersion.current === version
     setLoadingMore(false)
-    setLoadState('loading')
+    if (!options.background) setLoadState('loading')
     try {
       const statuses = ['pending', 'approved', 'rejected'] as const
       const results = await Promise.all(statuses.map((value) => listAllConversionApprovals(value, 0, { accountId, fresh: options.fresh })))
-      if (!current()) return
+      if (!current()) return false
       setItems(results.flatMap((result) => result.items))
       setTruncatedStatuses(statuses.filter((_, index) => results[index].truncated))
       if (!options.preserveSelection) setSelected(new Set())
+      if (!options.keepUnknownNotice) setUnknownSingleNotice(null)
       setLoadState('ready')
+      return true
     } catch {
-      if (current()) setLoadState('error')
+      if (current() && !options.background) setLoadState('error')
+      return false
     }
   }, [accountId])
 
@@ -178,8 +233,11 @@ export default function ApprovalsTab() {
       }))
       if (!current()) return
       setItems((current) => {
+        const incoming = results.flatMap((result) => result.items)
+        const incomingById = new Map(incoming.map((item) => [item.eventId, item]))
+        const merged = current.map((item) => incomingById.get(item.eventId) ?? item)
         const seen = new Set(current.map((item) => item.eventId))
-        return [...current, ...results.flatMap((result) => result.items).filter((item) => !seen.has(item.eventId))]
+        return [...merged, ...incoming.filter((item) => !seen.has(item.eventId))]
       })
       setTruncatedStatuses(results.filter((result) => result.truncated).map((result) => result.status))
     } catch {
@@ -192,13 +250,16 @@ export default function ApprovalsTab() {
   const actioningLock = useRef(false)
   const decideOne = useCallback(async (eventId: string, expectedStatus: ApprovalStatus, action: BulkOutcome) => {
     if (actioningLock.current || actioning) return
+    const startGeneration = accountScope.current.generation
     actioningLock.current = true
     setActioning(eventId)
     setActionError(null)
+    setUnknownSingleNotice(null)
     try {
       const res = action === 'approved'
         ? await api.conversionApprovals.approve(eventId, expectedStatus)
         : await api.conversionApprovals.reject(eventId, expectedStatus)
+      if (!mounted.current || accountScope.current.generation !== startGeneration) return
       if (res.success) {
         await loadItems({ fresh: true })
       } else if (res.code === 'approval_conflict') {
@@ -208,51 +269,298 @@ export default function ApprovalsTab() {
         setActionError(res.error ?? `${action === 'approved' ? '承認' : '却下'}できませんでした。通信を確かめて、もう一度お試しください。`)
       }
     } catch (e) {
-      setActionError(describeApiFailure(e, '承認・却下'))
+      if (mounted.current && accountScope.current.generation === startGeneration) {
+        if (isUnknownBulkOutcome(e)) {
+          const reloaded = await loadItems({ fresh: true, background: true, keepUnknownNotice: true })
+          if (!mounted.current || accountScope.current.generation !== startGeneration) return
+          if (reloaded) {
+            setUnknownSingleNotice({
+              message: '結果を確認できません。一覧を読み直しましたので、今の状態を確かめてください。',
+              needsReload: false,
+            })
+          } else {
+            setUnknownSingleNotice({
+              message: '結果を確認できません。一覧も読み直せませんでした。通信を確かめて、読み直してから今の状態を確かめてください。',
+              needsReload: true,
+            })
+          }
+        } else {
+          setActionError(describeApiFailure(e, '承認・却下'))
+        }
+      }
     } finally {
-      actioningLock.current = false
-      setActioning(null)
+      if (accountScope.current.generation === startGeneration) {
+        actioningLock.current = false
+        setActioning(null)
+      }
     }
   }, [actioning, loadItems])
 
-  const nameOf = useCallback((eventId: string) => {
+  const resultLabelOf = useCallback((eventId: string, labels?: Record<string, string>) => {
+    if (labels && labels[eventId]) return labels[eventId]
     const item = items.find((entry) => entry.eventId === eventId)
-    return item ? personName(item.friendName) : eventId
+    return item ? itemDisplayLabel(item) : eventId
   }, [items])
 
-  const bulkAcknowledged = useRef<{ targets: ConversionApprovalItem[] | null; action: BulkOutcome | null; ids: Set<string> }>({ targets: null, action: null, ids: new Set() })
+  const bulkAcknowledged = useRef<{ confirmation: BulkConfirmation | null; ids: Set<string> }>({ confirmation: null, ids: new Set() })
+  const [bulkAckIds, setBulkAckIds] = useState<Set<string>>(() => new Set())
   const [bulkReviewRequired, setBulkReviewRequired] = useState(false)
   useEffect(() => { if (bulkConfirm) setActionError(null); setBulkReviewRequired(false) }, [bulkConfirm])
-  const runBulkDecide = useCallback(async (action: BulkOutcome, targets: ConversionApprovalItem[]) => {
-    if (bulkAcknowledged.current.targets !== targets || bulkAcknowledged.current.action !== action) bulkAcknowledged.current = { targets, action, ids: new Set() }
+
+  /* 店舗が切り替わったら、まとめて操作の窓・確認窓・結果・選択・エラーをすべて初期化する。 */
+  const previousAccountId = useRef(accountId)
+  useEffect(() => {
+    if (previousAccountId.current === accountId) return
+    previousAccountId.current = accountId
+    setBulkWizard(null)
+    activeBulkConfirm.current = null
+    setBulkConfirm(null)
+    setBulkResult(null)
+    setActionError(null)
+    setUnknownSingleNotice(null)
+    setBulkReviewRequired(false)
+    setSelected(new Set())
+    setDetailItem(null)
+    bulkAcknowledged.current = { confirmation: null, ids: new Set() }
+    setBulkAckIds(new Set())
+    actioningLock.current = false
+    setActioning(null)
+  }, [accountId])
+
+  const runBulkDecide = useCallback(async (confirmation: BulkConfirmation, targets: ConversionApprovalItem[]) => {
+    if (
+      activeBulkConfirm.current !== confirmation ||
+      confirmation.generation !== accountScope.current.generation ||
+      confirmation.accountId !== accountId
+    ) {
+      return false
+    }
+    const { action, mode } = confirmation
+    const startGeneration = confirmation.generation
+    const startAccountId = confirmation.accountId
+    const safeTargets = targets.filter((item) => {
+      if (startAccountId && item.lineAccountId !== startAccountId) return false
+      if (mode === 'bulk') {
+        if (item.approvalStatus !== 'pending') return false
+        if (approvalReviewReasons(item).length > 0) return false
+      } else {
+        const expected = confirmation.initialStatusById[item.eventId]
+        if (expected && item.approvalStatus !== expected) return false
+      }
+      return true
+    })
+    if (safeTargets.length === 0) return false
+
+    if (bulkAcknowledged.current.confirmation !== confirmation) {
+      bulkAcknowledged.current = { confirmation, ids: new Set() }
+    }
     const acknowledged = bulkAcknowledged.current.ids
-    setActioning(action === 'approved' ? 'bulk' : 'bulk-reject'); setActionError(null)
+    const pending = safeTargets.filter((item) => !acknowledged.has(item.eventId))
+    if (pending.length === 0) return false
+
+    setActioning(action === 'approved' ? 'bulk' : 'bulk-reject')
+    setActionError(null)
+    const labels: Record<string, string> = {}
+    for (const item of targets) labels[item.eventId] = itemDisplayLabel(item)
+    const chunks: ConversionApprovalItem[][] = []
+    for (let offset = 0; offset < pending.length; offset += BULK_APPROVAL_BATCH_SIZE) {
+      chunks.push(pending.slice(offset, offset + BULK_APPROVAL_BATCH_SIZE))
+    }
+    const conflicted: Array<{ id: string; currentStatus: string }> = []
+    const denied: string[] = []
+    const reviewRequired: Array<{ id: string; reasons: string[] }> = []
+    const failed: Array<{ id: string; error: string }> = []
+    const unknown: string[] = []
+    const notSent: string[] = []
+    const isSwitched = () =>
+      activeBulkConfirm.current !== confirmation ||
+      accountScope.current.generation !== startGeneration ||
+      accountScope.current.id !== startAccountId
+    const definiteFailedCount = () =>
+      conflicted.length + denied.length + reviewRequired.length + failed.length
+    const notifySwitchedAccount = () => {
+      const done = acknowledged.size
+      const definiteFailed = definiteFailedCount()
+      const sameAccountNow = accountScope.current.id === startAccountId
+      if (sameAccountNow) {
+        void loadItems({ fresh: true })
+      }
+      if (definiteFailed === 0 && unknown.length === 0 && notSent.length === 0) {
+        notifyToast(
+          sameAccountNow
+            ? `途中で店舗が切り替わりましたが、${formatNumber(done)} 件の成果を${action === 'approved' ? '認めました' : '却下しました'}。一覧を読み直します。`
+            : `切り替え前のアカウントで ${formatNumber(done)} 件の成果を${action === 'approved' ? '認めました' : '却下しました'}。`,
+          { tone: 'info' },
+        )
+        return
+      }
+      const tail = sameAccountNow
+        ? '一覧を読み直します。'
+        : '元のアカウントに戻って一覧を読み直し、今の状態を確かめてください。'
+      notifyToast(
+        `切り替え前のアカウントでのまとめて処理は、済み ${formatNumber(done)} 件・失敗 ${formatNumber(definiteFailed)} 件・結果を確認できない ${formatNumber(unknown.length)} 件・していない ${formatNumber(notSent.length)} 件で止まりました。${tail}`,
+        { tone: 'error' },
+      )
+    }
+    const notifyUnmountedStop = () => {
+      const done = acknowledged.size
+      const definiteFailed = definiteFailedCount()
+      if (definiteFailed === 0 && unknown.length === 0 && notSent.length === 0) return
+      notifyToast(
+        `画面を離れたためまとめて処理を途中で止めました（済み ${formatNumber(done)} 件・失敗 ${formatNumber(definiteFailed)} 件・結果を確認できない ${formatNumber(unknown.length)} 件・していない ${formatNumber(notSent.length)} 件）。元の画面に戻って一覧を読み直し、今の状態を確かめてください。`,
+        { tone: 'error' },
+      )
+    }
+
     try {
-      const pending = targets.filter(item => !acknowledged.has(item.eventId))
-      const res = await api.conversionApprovals.bulkDecide(pending.map(item => ({ id: item.eventId, status: action, expectedStatus: item.approvalStatus })))
-      if (!mounted.current) return
-      if (!res.success || !res.data) throw new Error(res.success ? 'まとめて処理できませんでした。' : res.error)
-      const data = res.data
-      data.succeeded.forEach(id => acknowledged.add(id))
-      setSelected(current => new Set([...current].filter(id => !acknowledged.has(id))))
-      setBulkResult({ action, ...data, succeeded: [...acknowledged] })
-      const leftovers = data.conflicted.length + data.denied.length + data.failed.length
-      if (leftovers) {
-        setBulkReviewRequired(data.conflicted.length > 0 || data.denied.length > 0)
-        setActionError(`${acknowledged.size} 件を保存しました。${leftovers} 件は保存できませんでした。${data.conflicted.length || data.denied.length ? '閉じて最新の判断と権限を確認してください。' : 'もう一度押すと未完了だけやり直します。'}`)
+      for (let index = 0; index < chunks.length; index += 1) {
+        if (!mounted.current) {
+          for (const rest of chunks.slice(index)) {
+            for (const item of rest) notSent.push(item.eventId)
+          }
+          notifyUnmountedStop()
+          return undefined
+        }
+        if (isSwitched()) {
+          for (const rest of chunks.slice(index)) {
+            for (const item of rest) notSent.push(item.eventId)
+          }
+          notifySwitchedAccount()
+          return undefined
+        }
+        const chunk = chunks[index]!
+        const payload = chunk.map((item) => ({
+          id: item.eventId,
+          status: action,
+          expectedStatus: confirmation.initialStatusById[item.eventId] ?? item.approvalStatus,
+        }))
+        try {
+          const res = startAccountId
+            ? await api.conversionApprovals.bulkDecide(payload, { lineAccountId: startAccountId })
+            : await api.conversionApprovals.bulkDecide(payload)
+          if (res.success && res.data) {
+            res.data.succeeded.forEach((id) => acknowledged.add(id))
+            conflicted.push(...res.data.conflicted)
+            denied.push(...res.data.denied)
+            reviewRequired.push(...(res.data.reviewRequired ?? []))
+            failed.push(...res.data.failed)
+            if (!mounted.current) {
+              for (const rest of chunks.slice(index + 1)) {
+                for (const item of rest) notSent.push(item.eventId)
+              }
+              notifyUnmountedStop()
+              return undefined
+            }
+            if (isSwitched()) {
+              for (const rest of chunks.slice(index + 1)) {
+                for (const item of rest) notSent.push(item.eventId)
+              }
+              notifySwitchedAccount()
+              return undefined
+            }
+          } else {
+            const reason = !res.success && res.error ? res.error : 'まとめて処理が拒否されました'
+            for (const item of chunk) failed.push({ id: item.eventId, error: reason })
+            for (const rest of chunks.slice(index + 1)) {
+              for (const item of rest) notSent.push(item.eventId)
+            }
+            if (!mounted.current) {
+              notifyUnmountedStop()
+              return undefined
+            }
+            if (isSwitched()) {
+              notifySwitchedAccount()
+              return undefined
+            }
+            break
+          }
+        } catch (cause) {
+          if (isUnknownBulkOutcome(cause)) {
+            for (const item of chunk) unknown.push(item.eventId)
+          } else {
+            const reason = describeApiFailure(cause, action === 'approved' ? '承認' : '却下')
+            for (const item of chunk) failed.push({ id: item.eventId, error: reason })
+          }
+          for (const rest of chunks.slice(index + 1)) {
+            for (const item of rest) notSent.push(item.eventId)
+          }
+          if (!mounted.current) {
+            notifyUnmountedStop()
+            return undefined
+          }
+          if (isSwitched()) {
+            notifySwitchedAccount()
+            return undefined
+          }
+          break
+        }
+      }
+
+      setBulkAckIds(new Set(acknowledged))
+
+      const excludedIds = new Set([...acknowledged, ...reviewRequired.map((entry) => entry.id), ...unknown])
+      setSelected((current) => new Set([...current].filter((id) => !excludedIds.has(id))))
+      setBulkResult({
+        action,
+        accountId: startAccountId,
+        generation: startGeneration,
+        labels,
+        succeeded: [...acknowledged],
+        conflicted,
+        denied,
+        reviewRequired,
+        failed,
+        unknown,
+        notSent,
+      })
+
+      const definiteFailed = definiteFailedCount()
+      const totalLeftovers = definiteFailed + unknown.length + notSent.length
+      if (totalLeftovers > 0) {
+        const labelOf = (id: string) => resultLabelOf(id, labels)
+        if (unknown.length > 0) {
+          setBulkReviewRequired(true)
+          const unknownSummary = summarizeTargetLabels(unknown, labelOf)
+          const notSentPart = notSent.length > 0 ? `。していない対象：${summarizeTargetLabels(notSent, labelOf)}` : ''
+          setActionError(
+            `途中で処理を止めました（済み ${formatNumber(acknowledged.size)} 件／失敗 ${formatNumber(definiteFailed)} 件／結果を確認できない ${formatNumber(unknown.length)} 件／していない ${formatNumber(notSent.length)} 件）。結果を確認できない対象：${unknownSummary}${notSentPart}。閉じて一覧を読み直し、今の状態を確かめてください。`,
+          )
+          return false
+        }
+        if (notSent.length > 0) {
+          setBulkReviewRequired(true)
+          setActionError(
+            `途中で処理を止めました（済み ${formatNumber(acknowledged.size)} 件／失敗 ${formatNumber(definiteFailed)} 件／結果を確認できない 0 件／していない ${formatNumber(notSent.length)} 件）。していない対象：${summarizeTargetLabels(notSent, labelOf)}。閉じて一覧を読み直し、今の状態を確かめてください。`,
+          )
+          return false
+        }
+        const stopRetry =
+          conflicted.length > 0 ||
+          denied.length > 0 ||
+          (reviewRequired.length > 0 && failed.length === 0)
+        setBulkReviewRequired(stopRetry)
+        if (reviewRequired.length > 0 && conflicted.length === 0 && denied.length === 0 && failed.length === 0) {
+          const detail = reviewRequired
+            .map((entry) => `${labelOf(entry.id)}（${entry.reasons.join('・')}）`)
+            .join('、')
+          setActionError(`${acknowledged.size} 件を保存しました。${reviewRequired.length} 件は確認が必要な成果のため対象から外しました：${detail}。閉じて行ごとに詳細を確認してください。`)
+        } else if (reviewRequired.length > 0) {
+          setActionError(`${acknowledged.size} 件を保存しました。${definiteFailed} 件は保存できませんでした（要確認のため対象外 ${reviewRequired.length} 件）。${stopRetry ? '閉じて最新の判断と詳細を確認してください。' : 'もう一度押すと未完了だけやり直します。'}`)
+        } else {
+          setActionError(`${acknowledged.size} 件を保存しました。${definiteFailed} 件は保存できませんでした。${conflicted.length || denied.length ? '閉じて最新の判断と権限を確認してください。' : 'もう一度押すと未完了だけやり直します。'}`)
+        }
         return false
       }
-      setSelected(new Set()); activeBulkConfirm.current = null; setBulkConfirm(null)
+      setSelected(new Set())
+      setBulkAckIds(new Set())
+      activeBulkConfirm.current = null
+      setBulkConfirm(null)
       void loadItems({ fresh: true })
       return true
-    } catch (error) {
-      if (!mounted.current) return
-      // Do not repeat an unknown bulk outcome until its authoritative status has been checked.
-      setBulkReviewRequired(true)
-      setActionError(describeApiFailure(error, '保存'))
-      return false
-    } finally { if (mounted.current) setActioning(null) }
-  }, [loadItems])
+    } finally {
+      if (mounted.current && accountScope.current.generation === startGeneration) setActioning(null)
+    }
+  }, [accountId, loadItems, resultLabelOf])
 
   const scoped = useMemo(() => items
     .filter((item) => !accountId || item.lineAccountId === accountId)
@@ -260,19 +568,35 @@ export default function ApprovalsTab() {
   const affiliateFilterName = affiliateFilter ? (items.find((item) => item.affiliateId === affiliateFilter)?.affiliateName ?? null) : null
 
   const retryBulkLeftovers = useCallback(() => {
-    if (!bulkResult) return
-    const ids = new Set([...bulkResult.conflicted.map((entry) => entry.id), ...bulkResult.denied, ...bulkResult.failed.map((entry) => entry.id)])
-    const retryable = scoped.filter((item) => ids.has(item.eventId) && item.approvalStatus === 'pending')
+    if (!bulkResult || bulkResult.generation !== accountScope.current.generation || bulkResult.accountId !== accountId) return
+    if (bulkResult.unknown.length > 0) return
+    const ids = new Set([
+      ...bulkResult.conflicted.map((entry) => entry.id),
+      ...bulkResult.denied,
+      ...bulkResult.failed.map((entry) => entry.id),
+      ...bulkResult.notSent,
+    ])
+    const retryable = scoped.filter((item) => ids.has(item.eventId) && item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0)
     setBulkResult(null)
     if (retryable.length === 0) {
       setSelected(new Set())
       return
     }
     setSelected(new Set(retryable.map((item) => item.eventId)))
-    const confirmation = { action: bulkResult.action, items: retryable, generation: accountScope.current.generation }
+    const initialStatusById: Record<string, ApprovalStatus> = {}
+    for (const item of retryable) initialStatusById[item.eventId] = item.approvalStatus
+    setBulkAckIds(new Set())
+    const confirmation: BulkConfirmation = {
+      action: bulkResult.action,
+      mode: 'bulk',
+      items: retryable,
+      initialStatusById,
+      accountId,
+      generation: accountScope.current.generation,
+    }
     activeBulkConfirm.current = confirmation
     setBulkConfirm(confirmation)
-  }, [bulkResult, scoped])
+  }, [accountId, bulkResult, scoped])
 
   const counts: Record<ApprovalStatus, number> = {
     pending: scoped.filter((item) => item.approvalStatus === 'pending').length,
@@ -321,23 +645,119 @@ export default function ApprovalsTab() {
     setFlaggedOnly(flagged)
   })
 
-  const openBulkConfirm = useCallback((action: BulkOutcome, from?: ConversionApprovalItem[]) => {
+  useEffect(() => {
+    if (loadState !== 'ready') return
+    const selectableIds = new Set(
+      scoped
+        .filter((item) => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0)
+        .map((item) => item.eventId),
+    )
+    setSelected((current) => {
+      if (current.size === 0) return current
+      const next = new Set([...current].filter((id) => selectableIds.has(id)))
+      return next.size === current.size ? current : next
+    })
+  }, [loadState, scoped])
+
+  const openBulkConfirm = useCallback((
+    action: BulkOutcome,
+    from?: ConversionApprovalItem[],
+    options: { mode?: BulkConfirmMode; accountId?: string | null; generation?: number } = {},
+  ) => {
     if (actioning) return
-    const targets = from ?? scoped.filter((item) => selected.has(item.eventId) && item.approvalStatus === 'pending')
-    if (targets.length === 0) return
+    const expectedGeneration = options.generation ?? accountScope.current.generation
+    const expectedAccountId = options.accountId !== undefined ? options.accountId : accountId
+    if (expectedGeneration !== accountScope.current.generation || expectedAccountId !== accountId) return
+    const mode = options.mode ?? 'bulk'
+    const candidates = from ?? scoped.filter((item) => selected.has(item.eventId) && item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0)
+    const validCandidates = candidates.filter((item) => !accountId || item.lineAccountId === accountId)
+    if (validCandidates.length === 0) return
+    const initialStatusById: Record<string, ApprovalStatus> = {}
+    for (const item of validCandidates) initialStatusById[item.eventId] = item.approvalStatus
     setBulkResult(null)
-    const confirmation = { action, items: targets, generation: accountScope.current.generation }
+    setBulkAckIds(new Set())
+    const confirmation: BulkConfirmation = {
+      action,
+      mode,
+      items: validCandidates,
+      initialStatusById,
+      accountId,
+      generation: accountScope.current.generation,
+    }
     activeBulkConfirm.current = confirmation
     setBulkConfirm(confirmation)
-  }, [actioning, scoped, selected])
+  }, [accountId, actioning, scoped, selected])
 
   const openBulkWizard = () => {
     if (actioning) return
-    const targets = scoped.filter((item) => selected.has(item.eventId) && item.approvalStatus === 'pending')
+    const targets = scoped.filter((item) => selected.has(item.eventId) && item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0)
     if (targets.length === 0) return
     setBulkResult(null)
-    setBulkWizard(targets)
+    setBulkWizard({ items: targets, accountId, generation: accountScope.current.generation })
   }
+
+  const scopedById = useMemo(() => new Map(scoped.map((item) => [item.eventId, item])), [scoped])
+  const resolveSessionTargets = useCallback((
+    sessionItems: ConversionApprovalItem[],
+    mode: BulkConfirmMode,
+    initialStatusById?: Record<string, ApprovalStatus>,
+  ) => {
+    const targets: ConversionApprovalItem[] = []
+    const excluded: Array<{ item: ConversionApprovalItem; reasons: string[] }> = []
+    let singleStatusChanged = false
+    for (const original of sessionItems) {
+      const latest = scopedById.get(original.eventId) ?? (loadState === 'ready' ? null : original)
+      if (!latest) {
+        if (mode === 'single' && loadState === 'ready') singleStatusChanged = true
+        continue
+      }
+      if (accountId && latest.lineAccountId !== accountId) continue
+      if (mode === 'single') {
+        const expected = initialStatusById?.[original.eventId] ?? original.approvalStatus
+        if (latest.approvalStatus !== expected) {
+          singleStatusChanged = true
+          continue
+        }
+      }
+      if (mode === 'bulk' && latest.approvalStatus !== 'pending') continue
+      const reasons = approvalReviewReasons(latest)
+      if (mode === 'bulk' && reasons.length > 0) {
+        excluded.push({ item: latest, reasons })
+        continue
+      }
+      targets.push(latest)
+    }
+    return { targets, excluded, singleStatusChanged }
+  }, [accountId, loadState, scopedById])
+
+  const currentGeneration = accountScope.current.generation
+  const activeWizard = bulkWizard && bulkWizard.generation === currentGeneration && bulkWizard.accountId === accountId ? bulkWizard : null
+  const activeConfirm = bulkConfirm && bulkConfirm.generation === currentGeneration && bulkConfirm.accountId === accountId ? bulkConfirm : null
+  const activeResult = bulkResult && bulkResult.generation === currentGeneration && bulkResult.accountId === accountId ? bulkResult : null
+
+  const wizardResolved = useMemo(
+    () => (activeWizard ? resolveSessionTargets(activeWizard.items, 'bulk') : { targets: [], excluded: [], singleStatusChanged: false }),
+    [activeWizard, resolveSessionTargets],
+  )
+  const confirmResolved = useMemo(
+    () => (activeConfirm ? resolveSessionTargets(activeConfirm.items, activeConfirm.mode, activeConfirm.initialStatusById) : { targets: [], excluded: [], singleStatusChanged: false }),
+    [activeConfirm, resolveSessionTargets],
+  )
+  const remainingConfirmTargets = useMemo(
+    () => confirmResolved.targets.filter((item) => !bulkAckIds.has(item.eventId)),
+    [bulkAckIds, confirmResolved.targets],
+  )
+  const confirmMoneyNote = useMemo(
+    () =>
+      formatBulkMoneyNote(
+        remainingConfirmTargets.map((item) => ({
+          rewardAmountYen: item.rewardAmount ?? null,
+          conversionValueYen: item.value ?? null,
+        })),
+        { action: activeConfirm?.action },
+      ),
+    [activeConfirm?.action, remainingConfirmTargets],
+  )
 
   const exportCsv = () => {
     downloadCsv(csvFileName("成果の承認"), [
@@ -418,7 +838,29 @@ export default function ApprovalsTab() {
 
   const notices = (
     <ToolbarNotices
-      error={actionError ?? undefined}
+      warn={
+        !activeConfirm && !activeResult && unknownSingleNotice ? (
+          <>
+            {unknownSingleNotice.message}
+            {unknownSingleNotice.needsReload ? (
+              <>
+                {' '}
+                <Button
+                  type="button"
+                  variant="text"
+                  size="inline"
+                  onClick={() => {
+                    void loadItems({ fresh: true })
+                  }}
+                >
+                  一覧を読み直す
+                </Button>
+              </>
+            ) : null}
+          </>
+        ) : undefined
+      }
+      error={!activeConfirm && !activeResult ? (actionError ?? undefined) : undefined}
     />
   )
 
@@ -520,7 +962,7 @@ export default function ApprovalsTab() {
                       items={[
                         ...(!readonly && pending ? [
                           { id: 'approve', label: '認める', disabled: actioning !== null, disabledReason: 'ほかの判断を反映しています', onSelect: () => { void decideOne(item.eventId, item.approvalStatus, 'approved') } },
-                          { id: 'reject', label: '認めない（却下）', disabled: actioning !== null, disabledReason: 'ほかの判断を反映しています', onSelect: () => openBulkConfirm('rejected', [item]) },
+                          { id: 'reject', label: '認めない（却下）', disabled: actioning !== null, disabledReason: 'ほかの判断を反映しています', onSelect: () => openBulkConfirm('rejected', [item], { mode: 'single' }) },
                         ] : []),
                         ...(!readonly && item.offerActionsIncomplete ? [
                           { id: 'redo', label: '付帯動作をやり直す', disabled: actioning !== null, disabledReason: 'ほかの判断を反映しています', onSelect: () => { void decideOne(item.eventId, 'approved', 'approved') } },
@@ -567,20 +1009,39 @@ export default function ApprovalsTab() {
           <div><Button type="button" onClick={() => { void loadMoreItems() }} disabled={loadingMore} busy={loadingMore} busyLabel="読み込んでいます">さらに読み込む</Button></div>
         </div>
       ) : null}
-      {bulkResult && !bulkConfirm ? (
+      {activeResult && !activeConfirm ? (
         <div className={styles.subSection} role="status" aria-label="まとめて処理の結果">
-          <Notice tone={bulkResult.conflicted.length + bulkResult.denied.length + bulkResult.failed.length > 0 ? 'warn' : 'success'}>
-            {`まとめて処理の結果：成功 ${formatNumber(bulkResult.succeeded.length)} 件／ほかの人が先に判断 ${formatNumber(bulkResult.conflicted.length)} 件／権限なし ${formatNumber(bulkResult.denied.length)} 件／失敗 ${formatNumber(bulkResult.failed.length)} 件`}
+          <Notice tone={activeResult.conflicted.length + activeResult.denied.length + activeResult.reviewRequired.length + activeResult.failed.length + activeResult.unknown.length + activeResult.notSent.length > 0 ? 'warn' : 'success'}>
+            {activeResult.unknown.length > 0 || activeResult.notSent.length > 0
+              ? `まとめて処理の結果：済み ${formatNumber(activeResult.succeeded.length)} 件／失敗 ${formatNumber(activeResult.conflicted.length + activeResult.denied.length + activeResult.reviewRequired.length + activeResult.failed.length)} 件／結果を確認できない ${formatNumber(activeResult.unknown.length)} 件／していない ${formatNumber(activeResult.notSent.length)} 件`
+              : `まとめて処理の結果：成功 ${formatNumber(activeResult.succeeded.length)} 件${activeResult.reviewRequired.length > 0 ? `／要確認のため対象外 ${formatNumber(activeResult.reviewRequired.length)} 件` : ''}／ほかの人が先に判断 ${formatNumber(activeResult.conflicted.length)} 件／権限なし ${formatNumber(activeResult.denied.length)} 件／失敗 ${formatNumber(activeResult.failed.length)} 件`}
           </Notice>
           <ul className={styles.resultList}>
-            {bulkResult.conflicted.map((entry) => (
-              <li key={entry.id}>{`先に判断されました：${nameOf(entry.id)}（いま${entry.currentStatus === 'approved' ? '承認済み' : entry.currentStatus === 'rejected' ? '却下済み' : '未判断'}）`}</li>
+            {activeResult.unknown.slice(0, RESULT_LIST_PREVIEW_LIMIT).map((eventId) => (
+              <li key={`unknown-${eventId}`}>{`結果を確認できない：${resultLabelOf(eventId, activeResult.labels)}（一覧を読み直して今の状態を確かめてください）`}</li>
             ))}
-            {bulkResult.denied.map((eventId) => <li key={eventId}>{`権限がありません：${nameOf(eventId)}`}</li>)}
-            {bulkResult.failed.map((entry) => <li key={entry.id}>{`失敗しました：${nameOf(entry.id)}（${entry.error}）`}</li>)}
+            {activeResult.unknown.length > RESULT_LIST_PREVIEW_LIMIT ? (
+              <li key="unknown-more">{`結果を確認できない対象 ほか ${formatNumber(activeResult.unknown.length - RESULT_LIST_PREVIEW_LIMIT)} 件（一覧を読み直して今の状態を確かめてください）`}</li>
+            ) : null}
+            {activeResult.reviewRequired.map((entry) => (
+              <li key={`review-${entry.id}`}>{`要確認のため対象から外しました：${resultLabelOf(entry.id, activeResult.labels)}（${entry.reasons.join('・')}）`}</li>
+            ))}
+            {activeResult.conflicted.map((entry) => (
+              <li key={`conflict-${entry.id}`}>{`先に判断されました：${resultLabelOf(entry.id, activeResult.labels)}（いま${entry.currentStatus === 'approved' ? '承認済み' : entry.currentStatus === 'rejected' ? '却下済み' : '未判断'}）`}</li>
+            ))}
+            {activeResult.denied.map((eventId) => <li key={`denied-${eventId}`}>{`権限がありません：${resultLabelOf(eventId, activeResult.labels)}`}</li>)}
+            {activeResult.failed.map((entry) => <li key={`failed-${entry.id}`}>{`失敗しました：${resultLabelOf(entry.id, activeResult.labels)}（${entry.error}）`}</li>)}
+            {activeResult.notSent.slice(0, RESULT_LIST_PREVIEW_LIMIT).map((eventId) => (
+              <li key={`not-sent-${eventId}`}>{`していない（途中で止めたため未送信）：${resultLabelOf(eventId, activeResult.labels)}`}</li>
+            ))}
+            {activeResult.notSent.length > RESULT_LIST_PREVIEW_LIMIT ? (
+              <li key="not-sent-more">{`していない対象 ほか ${formatNumber(activeResult.notSent.length - RESULT_LIST_PREVIEW_LIMIT)} 件`}</li>
+            ) : null}
           </ul>
           <div className={styles.headActions}>
-            {bulkResult.conflicted.length + bulkResult.denied.length + bulkResult.failed.length > 0 ? (
+            {activeResult.unknown.length > 0 ? (
+              <Button type="button" onClick={() => { setBulkResult(null); void loadItems({ fresh: true }) }}>一覧を読み直す</Button>
+            ) : activeResult.conflicted.length + activeResult.denied.length + activeResult.failed.length + activeResult.notSent.length > 0 ? (
               <Button type="button" onClick={retryBulkLeftovers}>残りを選び直して再試行</Button>
             ) : null}
             <Button type="button" onClick={() => setBulkResult(null)}>閉じる</Button>
@@ -629,31 +1090,92 @@ export default function ApprovalsTab() {
             <AttributionSection eventId={detailItem.eventId} />
           </Dialog>
         ) : null}
-        {bulkWizard ? (
+        {activeWizard ? (
           <BulkOpWizard
             open
-            targets={bulkWizard.map((item) => ({ id: item.eventId, displayName: item.affiliateName ?? personName(item.friendName), amountYen: item.rewardAmount ?? item.value ?? 0 }))}
+            targets={wizardResolved.targets.map((item) => ({
+              id: item.eventId,
+              displayName: item.affiliateName ?? personName(item.friendName),
+              rewardAmountYen: item.rewardAmount ?? null,
+              conversionValueYen: item.value ?? null,
+            }))}
+            excludedTargets={wizardResolved.excluded.map(({ item, reasons }) => ({ id: item.eventId, displayName: personName(item.friendName), reasons }))}
             onReselect={() => setBulkWizard(null)}
             onClose={() => setBulkWizard(null)}
-            onChoose={(action) => { const targets = bulkWizard; setBulkWizard(null); openBulkConfirm(action, targets) }}
+            onChoose={(action) => {
+              const session = activeWizard
+              setBulkWizard(null)
+              openBulkConfirm(action, session.items, { mode: 'bulk', accountId: session.accountId, generation: session.generation })
+            }}
           />
         ) : null}
-        {bulkConfirm ? (
+        {activeConfirm ? (
           <ConfirmDialog
             open
-            title={bulkConfirm.action === 'approved'
-              ? `選んだ${formatNumber(bulkConfirm.items.length)} 件を認めますか`
-              : `選んだ${formatNumber(bulkConfirm.items.length)} 件を認めない（却下）にしますか`}
+            title={activeConfirm.action === 'approved'
+              ? `選んだ${formatNumber(remainingConfirmTargets.length)} 件を認めますか`
+              : `選んだ${formatNumber(remainingConfirmTargets.length)} 件を認めない（却下）にしますか`}
             description="1件ずつ同じ判断の決まりで処理します。ほかの人が先に判断した成果は上書きせず残します。"
-            confirmLabel={bulkConfirm.action === 'approved' ? '認める' : '認めない（却下）'}
-            destructive={bulkConfirm.action === 'rejected'}
+            confirmLabel={activeConfirm.action === 'approved' ? '認める' : '認めない（却下）'}
+            destructive={activeConfirm.action === 'rejected'}
             busy={actioning !== null}
-            error={actionError || undefined} confirmDisabled={bulkReviewRequired || bulkConfirm.generation !== accountScope.current.generation} confirmDisabledReason="閉じて最新の判断と権限を確認してください。" onSuccess={() => { activeBulkConfirm.current = null; setBulkConfirm(null) }} onConfirm={() => activeBulkConfirm.current === bulkConfirm && bulkConfirm.generation === accountScope.current.generation ? runBulkDecide(bulkConfirm.action, bulkConfirm.items) : false}
-            onCancel={() => { activeBulkConfirm.current = null; setBulkConfirm(null); void loadItems({ fresh: true, preserveSelection: true }) }}
+            error={actionError || undefined}
+            confirmDisabled={
+              bulkReviewRequired ||
+              confirmResolved.singleStatusChanged ||
+              activeConfirm.generation !== accountScope.current.generation ||
+              activeConfirm.accountId !== accountId ||
+              remainingConfirmTargets.length === 0
+            }
+            confirmDisabledReason={
+              confirmResolved.singleStatusChanged
+                ? 'ほかの判断が入りました。閉じて確かめてください。'
+                : remainingConfirmTargets.length === 0
+                  ? '確認が必要な成果のためまとめて処理できません。閉じて行ごとに詳細を確認してください。'
+                  : activeResult && activeResult.unknown.length > 0
+                    ? '結果を確認できない成果があるため、閉じて一覧を読み直し、今の状態を確かめてください。'
+                    : activeResult && activeResult.notSent.length > 0
+                      ? '途中で処理を止めたため、閉じて一覧を読み直し、今の状態を確かめてください。'
+                      : activeResult && activeResult.reviewRequired.length > 0 && activeResult.conflicted.length === 0 && activeResult.denied.length === 0
+                        ? '閉じて行ごとに詳細を確認してください。'
+                        : '閉じて最新の判断と権限を確認してください。'
+            }
+            onSuccess={() => { activeBulkConfirm.current = null; setBulkConfirm(null); setBulkAckIds(new Set()) }}
+            onConfirm={() =>
+              activeBulkConfirm.current === activeConfirm &&
+              !confirmResolved.singleStatusChanged &&
+              activeConfirm.generation === accountScope.current.generation &&
+              activeConfirm.accountId === accountId &&
+              remainingConfirmTargets.length > 0
+                ? runBulkDecide(activeConfirm, remainingConfirmTargets)
+                : false
+            }
+            onCancel={() => { activeBulkConfirm.current = null; setBulkConfirm(null); setBulkAckIds(new Set()); setActionError(null); void loadItems({ fresh: true, preserveSelection: true }) }}
           >
-            <OperationTargetSummary accounts={Array.from(new Map(bulkConfirm.items.map(item => [item.lineAccountId ?? '', { id: item.lineAccountId ?? '', name: item.lineAccountId ? item.lineAccountName : '不明' }])).values())} showAccountCount />
+            <OperationTargetSummary
+              accounts={Array.from(new Map((remainingConfirmTargets.length > 0 ? remainingConfirmTargets : activeConfirm.items).map(item => [item.lineAccountId ?? '', { id: item.lineAccountId ?? '', name: item.lineAccountId ? item.lineAccountName : '不明' }])).values())}
+              showAccountCount
+              externalTarget={
+                remainingConfirmTargets.length > 0
+                  ? {
+                      label: `対象の成果（${formatNumber(remainingConfirmTargets.length)} 件）`,
+                      name: confirmMoneyNote,
+                    }
+                  : undefined
+              }
+            />
+            {confirmResolved.singleStatusChanged ? (
+              <Notice tone="warn">ほかの判断が入りました。閉じて確かめてください。</Notice>
+            ) : null}
+            {confirmResolved.excluded.length > 0 ? (
+              <Notice tone="warn">
+                {`要確認になった成果 ${formatNumber(confirmResolved.excluded.length)} 件を対象から外しました：${confirmResolved.excluded
+                  .map(({ item, reasons }) => `${personName(item.friendName)}（${reasons.join('・')}）`)
+                  .join('、')}`}
+              </Notice>
+            ) : null}
             <ul className={styles.resultList}>
-              {bulkConfirm.items.map((item) => (
+              {remainingConfirmTargets.map((item) => (
                 <li key={item.eventId}>{`${personName(item.friendName)}／${item.affiliateName ?? '紹介者名を読み込めませんでした'}／${item.offerName ?? '案件は未設定'}`}</li>
               ))}
             </ul>

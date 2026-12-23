@@ -12,6 +12,7 @@ import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { fail } from '../lib/fail.js';
+import { IDENTITY_KEY_SQL } from '../lib/identity-key.js';
 
 /** 受信鍵で認証した地点の範囲から友だちを検索し、複数一致も検出する。 */
 export async function findConversionIngestFriends(
@@ -616,7 +617,131 @@ export interface BulkApprovalItemResult {
   succeeded: string[];
   conflicted: Array<{ id: string; currentStatus: ApprovalRevision }>;
   denied: string[];
+  reviewRequired: Array<{ id: string; reasons: string[] }>;
   failed: Array<{ id: string; error: string }>;
+}
+
+/**
+ * 一括承認で「人が個別に確認すべき成果」を一覧（getConversionApprovalQueue）および
+ * 画面（approvalReviewReasons）と同じ基準で判定する。
+ * 単体承認口（PATCH /events/:id/approval）では呼ばず、個別の判断導線は維持する。
+ */
+export async function bulkApprovalReviewCheck(
+  db: D1Database,
+  eventId: string,
+): Promise<{ approvalStatus: 'pending' | 'approved' | 'rejected'; reasons: string[] } | null> {
+  const row = await db
+    .prepare(
+      `WITH target AS (
+         SELECT ce.id AS event_id,
+                ce.friend_id AS friend_id,
+                ce.affiliate_id AS affiliate_id,
+                ce.conversion_point_id AS point_id,
+                COALESCE(ce.approval_status, 'pending') AS approval_status,
+                friends.line_account_id AS friend_account_id,
+                (${IDENTITY_KEY_SQL}) AS identity_key,
+                CASE WHEN json_valid(ce.metadata)
+                     THEN CAST(json_extract(ce.metadata, '$.orderNumber') AS TEXT)
+                     ELSE NULL END AS order_number
+           FROM conversion_events ce
+           JOIN friends ON friends.id = ce.friend_id
+          WHERE ce.id = ? AND ce.affiliate_id IS NOT NULL
+       )
+       SELECT
+         target.approval_status AS approval_status,
+         CASE WHEN target.identity_key IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM conversion_events ce2
+             JOIN friends ON friends.id = ce2.friend_id
+            WHERE ce2.affiliate_id = target.affiliate_id
+              AND ce2.friend_id != target.friend_id
+              AND (${IDENTITY_KEY_SQL}) = target.identity_key
+         ) THEN 1 ELSE 0 END AS duplicate_flag,
+         CASE WHEN target.order_number IS NOT NULL AND EXISTS (
+           SELECT 1
+             FROM conversion_events ce2
+             JOIN friends f2 ON f2.id = ce2.friend_id
+            WHERE ce2.id != target.event_id
+              AND ce2.affiliate_id IS NOT NULL
+              AND ce2.conversion_point_id = target.point_id
+              AND f2.line_account_id IS target.friend_account_id
+              AND json_valid(ce2.metadata)
+              AND CAST(json_extract(ce2.metadata, '$.orderNumber') AS TEXT) = target.order_number
+         ) THEN 1 ELSE 0 END AS same_order_flag,
+         CASE WHEN target.order_number IS NOT NULL THEN (
+           SELECT eo.normalized_status
+             FROM ec_orders eo
+            WHERE eo.line_account_id = target.friend_account_id
+              AND eo.order_number = target.order_number
+            ORDER BY eo.updated_at DESC, eo.id DESC LIMIT 1
+         ) ELSE NULL END AS order_status
+       FROM target`,
+    )
+    .bind(eventId)
+    .first<{
+      approval_status?: string | null;
+      duplicate_flag?: number;
+      same_order_flag?: number;
+      order_status?: string | null;
+    }>();
+  if (!row) return null;
+  const approvalStatus: 'pending' | 'approved' | 'rejected' =
+    row.approval_status === 'approved' || row.approval_status === 'rejected'
+      ? row.approval_status
+      : 'pending';
+  const reasons: string[] = [];
+  if (row.duplicate_flag === 1) reasons.push('同じ友だちの重複');
+  if (row.same_order_flag === 1) reasons.push('同じ注文の重複');
+  if (row.order_status === 'refunded') reasons.push('注文は返金済み');
+  else if (row.order_status === 'cancelled') reasons.push('注文は取り消し済み');
+  return { approvalStatus, reasons };
+}
+
+/**
+ * 本文に lineAccountId が指定された一括要求では、実行前に対象の成果がすべて
+ * そのアカウントに属することを確かめる。未指定（旧画面からの要求）は従来どおり通す。
+ */
+export async function verifyBulkApprovalAccountScope(
+  c: Context<Env>,
+  rawLineAccountId: unknown,
+  rawItems: readonly unknown[],
+): Promise<Response | null> {
+  if (rawLineAccountId === undefined) return null;
+  if (typeof rawLineAccountId !== 'string' || !rawLineAccountId.trim()) {
+    return inputError(c, { success: false, error: 'lineAccountId must be a non-empty string' }, 400, ['lineAccountId']);
+  }
+  const expectedAccountId = rawLineAccountId.trim();
+  if (!(await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [expectedAccountId]))) {
+    return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
+  }
+  const eventIds = Array.from(
+    new Set(
+      rawItems
+        .map((item) => (typeof (item as { id?: unknown } | null)?.id === 'string' ? (item as { id: string }).id.trim() : ''))
+        .filter(Boolean),
+    ),
+  );
+  if (eventIds.length === 0) return null;
+  const idSet = sqlIdSet(eventIds);
+  const rows = await c.env.DB.prepare(
+    `SELECT ce.id AS event_id, cp.line_account_id AS line_account_id
+       FROM conversion_events ce
+       JOIN conversion_points cp ON cp.id = ce.conversion_point_id
+      WHERE ce.id IN (${idSet.sql})`,
+  )
+    .bind(...idSet.binds)
+    .all<{ event_id: string; line_account_id: string | null }>();
+  if (rows.results.some((row) => row.line_account_id !== expectedAccountId)) {
+    return c.json(
+      {
+        success: false,
+        code: 'LINE_ACCOUNT_MISMATCH',
+        error: '指定されたLINEアカウントと対象データの所属が一致しません',
+      },
+      403,
+    );
+  }
+  return null;
 }
 
 export async function isEventVisibleToStaff(db: D1Database, staff: AuthenticatedStaff | undefined, eventId: string): Promise<boolean> {
