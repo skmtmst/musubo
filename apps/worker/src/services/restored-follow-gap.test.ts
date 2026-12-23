@@ -257,6 +257,12 @@ describe('ブロック中に予定時刻が来たかの判定', () => {
     d.raw.exec("UPDATE friends SET last_unfollowed_at=NULL WHERE id='f'");
     expect([await due(BLOCKED - 1000), await due(RESTORED + 1000)]).toEqual([true, false]);
   });
+  it('復元の後に本物の友だち追加が届いた人は、ブロック中の予定も今までどおりに扱う', async () => {
+    await comeBack();
+    expect(await due(IN_GAP)).toBe(true);
+    await updateFriendFollowStatus(d.db, 'Uf', true, 'a', iso(RESTORED + 1000));
+    expect(await due(IN_GAP)).toBe(false);
+  });
   it('復元の後にもう一度友だち追加した人と、別の人には当てはめない', async () => {
     await comeBack();
     expect(await wasDueWhileBlocked(d.db, 'f2', iso(IN_GAP))).toBe(false);
