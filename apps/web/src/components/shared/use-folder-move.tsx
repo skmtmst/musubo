@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api'
 import BulkBar from './bulk-bar'
 import Button from './button'
 import Checkbox from './checkbox'
+import type { ListLeadSelection } from './list-lead'
 import { EntityPickerDialog } from './entity-picker'
 import { notifyToast } from './toast'
 import { formatNumber } from '@/lib/format'
@@ -93,7 +94,13 @@ export function useFolderMove<T extends Item>({ accountId, canEdit, items, folde
       if (account.current === startedAccount) setError('移動後の一覧を読み直せませんでした。再読み込みしてください。')
     } finally { lock.current = false; setBusy(false) }
   }
+  /* 一覧の左はし（ListLeadTh・ListLeadCell）に渡す形。閲覧のみの人は四角を灰色にして理由を出す。 */
+  const leadReason = !showControls ? '閲覧のみのため選べません' : permission && !canWriteNow() ? permission.lockedReason ?? null : null
+  const toggleOne = (item: T, next: boolean) => { if (!busy && (!permission || canWriteNow())) setSelected((old) => { const value = new Set(old); if (next) value.add(item.id); else value.delete(item.id); return value }) }
+  const togglePage = (next: boolean) => { if (!busy && (!permission || canWriteNow())) setSelected(next ? new Set(items.map((item) => item.id)) : new Set()) }
   return {
+    leadSelection: (item: T): ListLeadSelection => ({ label: `${item.name}を選ぶ`, checked: selected.has(item.id), onCheckedChange: (next) => toggleOne(item, next), unavailableReason: leadReason, disabled: busy }),
+    pageLeadSelection: { label: 'このページを全部選ぶ', checked: items.length > 0 && items.every((item) => selected.has(item.id)), indeterminate: selected.size > 0 && selected.size < items.length, onCheckedChange: togglePage, unavailableReason: leadReason, disabled: busy || items.length === 0 } satisfies ListLeadSelection,
     isSelected: (id: string) => showControls && selected.has(id),
     open: (item: T) => open([item]),
     checkbox: (item: T) => showControls ? <Checkbox aria-label={`${item.name}を選ぶ`} checked={selected.has(item.id)} lockedReason={permission?.lockedReason} disabled={busy || Boolean(permission && !canWriteNow())} onClick={(event) => event.stopPropagation()} onCheckedChange={(next) => { if (!busy && (!permission || canWriteNow())) setSelected((old) => { const value = new Set(old); if (next) value.add(item.id); else value.delete(item.id); return value }) }} /> : null,
