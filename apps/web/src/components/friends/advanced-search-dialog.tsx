@@ -122,12 +122,21 @@ export default function AdvancedSearchDialog({
   const [blocks, setBlocks] = useState<Block[]>(() => defaultBlocks(fieldsFeatureEnabled))
   /* ★V8 ：会員ランクの段の候補。ランクを動かしていない店では空。 */
   const [rankTiers, setRankTiers] = useState<Array<{ id: string; name: string }>>([])
+  const [rankTiersStatus, setRankTiersStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [rankTiersRetry, setRankTiersRetry] = useState(0)
   useEffect(() => {
     if (!open || !accountId) return
     let alive = true
-    memberRanksApi.program(accountId).then((r) => { if (alive && r.success) setRankTiers(r.data.tiers.map((t) => ({ id: t.id, name: t.name }))) }).catch(() => undefined)
+    setRankTiers([])
+    setRankTiersStatus('loading')
+    memberRanksApi.program(accountId).then((r) => {
+      if (!alive) return
+      if (!r.success) { setRankTiersStatus('error'); return }
+      setRankTiers(r.data.tiers.map((t) => ({ id: t.id, name: t.name })))
+      setRankTiersStatus('ready')
+    }).catch(() => { if (alive) setRankTiersStatus('error') })
     return () => { alive = false }
-  }, [open, accountId])
+  }, [open, accountId, rankTiersRetry])
   /* 共通の重なり番号：この窓の上に開く窓（準備中など）が後ろに回らない。 */
   const layer = useOverlayLayer(open)
   const [visibility, setVisibility] = useState<FriendVisibilityChoice>('visible')
@@ -623,7 +632,7 @@ export default function AdvancedSearchDialog({
                   </div>
                 )}
                 {b.kind === 'member_tier' && (
-                  <EntitySelect aria-label="会員ランク" value={b.tierId} onChange={(value) => patch(i, { ...b, tierId: value })} options={[{ value: '', label: 'ランクを選ぶ' }, ...rankTiers.map((t) => ({ value: t.id, label: `${t.name}の人` }))]} />
+                  <EntitySelect aria-label="会員ランク" noun="会員ランク" candidatesStatus={rankTiersStatus} onRetryCandidates={() => setRankTiersRetry((n) => n + 1)} value={b.tierId} onChange={(value) => patch(i, { ...b, tierId: value })} options={[{ value: '', label: 'ランクを選ぶ' }, ...rankTiers.map((t) => ({ value: t.id, label: `${t.name}の人` }))]} />
                 )}
                 {b.kind === 'chat_status' && (
                   <>
