@@ -725,5 +725,5 @@
     "838_entry_route_slugs.sql",
     "839_folder_color_d1_compatibility.sql"
   ],
-  "migrationCount": 723
+  "migrationCount": 724
 }
