@@ -161,7 +161,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const staffOptions = [{ value: 'all', label: 'すべて' }, ...(today?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]
   const salonPeriodAnalytics = style === 'salon' && tab === 'analytics' && subTab !== 'payments'
   const analyticsTab = tab === 'analytics'
-  /* 盤の日にちは盤だけの物。上の数の帯は今日のまま動かさない（2026-12-23 決定）。 */
+  /* 盤の日にちは盤だけの物。上の数の帯は今日のまま動かさない。 */
   const boardFilters = style === 'restaurant' && tab === 'main' && view === 'board'
   const [boardDate, setBoardDate] = useState(date)
   const [boardStaff, setBoardStaff] = useState('all')

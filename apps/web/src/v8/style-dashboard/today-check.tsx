@@ -1,8 +1,11 @@
 'use client'
-import { useId, type ReactNode } from 'react'
-import { Check, CheckCheck, MessageCircle, RotateCcw, Send } from 'lucide-react'
+import { useId, useRef, type ReactNode } from 'react'
+import { Check, CheckCheck, ChevronLeft, MessageCircle, RotateCcw, Send } from 'lucide-react'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
+import ErrorCountBadge from '@/components/shared/error-count-badge'
+import IconButton from '@/components/shared/icon-button'
+import { useSideRail } from '@/components/shared/use-side-rail'
 import HelpTip from '@/components/shared/help-tip'
 import TextLink from '@/components/shared/text-link'
 import { DisclosureItem, DisclosureToggle } from '@/components/shared/disclosure'
@@ -63,18 +66,21 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
     )
   }
   /* 細い帯は飲食の盤だけ。ほかの業種の畳み方は変えない。 */
-  const narrow = folded && style === 'restaurant'
+  const headRef = useRef<HTMLDivElement>(null)
+  const narrow = useSideRail(headRef) && folded && style === 'restaurant'
   const waiting = cards.reduce((sum, card) => sum + todayCheckBadgeCount(card), 0)
   return (
     <Card layout="vertical" className={narrow ? `${styles.sideCard} ${rail.rail}` : styles.sideCard} data-today-rail={narrow || undefined} contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby={titleId} data-today-check>
-      <div className={narrow ? `${styles.todayHeader} ${rail.head}` : styles.todayHeader}>
+      <div ref={headRef} className={narrow ? `${styles.todayHeader} ${rail.head}` : styles.todayHeader}>
         <h3 id={titleId} className={styles.todayTitle}>今日の確認</h3>
-        {folded ? cards.map(card => {
+        {folded && !narrow ? cards.map(card => {
           const badge = todayCheckBadgeText(card)
-          return badge ? <span key={card.id} data-rail-badge><StatusBadge tone="danger" size="micro" dot={false}>{badge}</StatusBadge></span> : null
+          return badge ? <StatusBadge key={card.id} tone="danger" size="micro" dot={false}>{badge}</StatusBadge> : null
         }) : null}
-        {narrow && waiting > 0 ? <span className={rail.count} aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span> : null}
-        <DisclosureToggle open={!folded} controls={contentId} onToggle={toggle} subject="今日の確認" />
+        {narrow ? <>
+          <IconButton aria-label="今日の確認を開く" aria-expanded={false} aria-controls={contentId} onClick={toggle}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
+          {waiting > 0 ? <span className={rail.count}><ErrorCountBadge count={waiting} name={`確認が要るもの ${waiting}件`} /></span> : null}
+        </> : <DisclosureToggle open={!folded} controls={contentId} onToggle={toggle} subject="今日の確認" />}
       </div>
       <div id={contentId} hidden={folded}>
         {cards.map((card) => (

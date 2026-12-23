@@ -1,14 +1,6 @@
-/*
- * 「今日の確認」を畳んだ時の細い帯。カードも開くボタンも今までと同じ1つで、盤の横に並ぶ幅だけ形を変える。
- * 盤の下に回る幅では、今までの横長のカードのまま。
- */
-.count { display: none; }
-@container v8-page (min-width: 1101px) {
-  .rail { inline-size: 56px; min-block-size: 240px; padding: var(--space-8) 0 var(--space-16); }
-  .rail .head { flex-direction: column; flex-wrap: nowrap; align-items: center; gap: var(--space-8); }
-  .rail .head > h3 { order: 3; writing-mode: vertical-rl; white-space: nowrap; font-size: var(--text-body); }
-  .rail .head > [data-rail-badge] { display: none; }
-  .rail .head > button { order: 1; display: grid; place-items: center; inline-size: var(--control-h); block-size: var(--control-h); margin: 0; padding: 0; font-size: 0; }
-  .rail .head > button svg { inline-size: 16px; block-size: 16px; rotate: 90deg; }
-  .rail .count { order: 2; display: grid; place-items: center; min-inline-size: 22px; block-size: 22px; padding-inline: var(--space-6); border-radius: var(--radius-pill); background: var(--color-danger); color: var(--color-canvas); font-size: var(--text-caption); font-weight: 700; font-variant-numeric: var(--font-numeric); }
-}
+/* 「今日の確認」を畳んだ時の細い帯。開くボタン・件数・縦書きの題だけを残し、盤へ幅を渡す。 */
+.rail { inline-size: var(--tpl-sd-rail-w); min-block-size: var(--tpl-sd-rail-min-h); padding: var(--polish-space-row) 0 var(--polish-space-card); }
+.rail .head { flex-direction: column; flex-wrap: nowrap; align-items: center; gap: var(--polish-space-row); }
+.rail .head > button { order: 1; margin: 0; }
+.rail .count { order: 2; padding-inline-end: var(--tpl-error-badge-gap); }
+.rail .head > h3 { order: 3; writing-mode: vertical-rl; white-space: nowrap; }

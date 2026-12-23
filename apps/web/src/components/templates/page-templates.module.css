@@ -654,7 +654,7 @@
 }
 /* 「今日の確認」を畳んだら細い帯だけを残し、盤を右まで広げる。 */
 @container v8-page (min-width: 1101px) {
-  .detailColumns[data-detail-columns='style-dashboard'] .detailColumnAside:has([data-today-rail]) { flex-basis: 56px; inline-size: 56px; }
+  .detailColumns[data-detail-columns='style-dashboard'] .detailColumnAside:has([data-today-rail]) { flex-basis: var(--tpl-sd-rail-w); inline-size: var(--tpl-sd-rail-w); }
 }
 .detailColumns[data-detail-columns='style-roster'] .detailColumnAside { flex-basis: var(--tpl-sd-roster-w); inline-size: var(--tpl-sd-roster-w); }
 @container v8-page (max-width: 1099px) {

@@ -37,6 +37,11 @@ import styles from './style-dashboard.module.css'
  * 予約帯のクリックで予約の詳細（ReservationDetailDialog）、空きマスのクリックで共通「予約を入れる」窓を開く。
  */
 
+/** 盤の道具の右端に置く検索。日にちと卓を先頭に置くため、一覧の先頭の検索とは分ける。 */
+function BoardSearch(search: { value: string; onChange: (next: string) => void; placeholder: string }) {
+  return <div className={styles.boardSearch}><ListToolbarSearchSlot search={search} /></div>
+}
+
 export function RestaurantTimeTableBoard({
   accountId,
   storeId,
@@ -310,20 +315,17 @@ export function RestaurantTimeTableBoard({
             active: Boolean(t.is_active),
           }))}
           toolbar={
-            <div className={styles.boardDate}>
+            <>
               <IconButton aria-label="前の日" onClick={() => onDate(shiftDate(date, 'today', -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
               <div className={styles.dateBox}><DateField value={date} onChange={(value) => { if (value) onDate(value) }} displayFormat="day" clearable={false} /></div>
               <IconButton aria-label="次の日" onClick={() => onDate(shiftDate(date, 'today', 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
               <Button presentation="restaurant" onClick={() => onDate(today)} disabled={date === today}>今日へ</Button>
               <EntitySelect compact width={132} aria-label="卓" valuePrefix="卓：" value={staffFilter} onChange={onStaff} options={staffOptions} />
               <span className={styles.boardCount}>{date === today ? '今日' : 'この日'} <strong>{pendingBody ? '—' : `${formatNumber(counted.length)}組・${formatNumber(counted.reduce((sum, row) => sum + row.guest_count, 0))}名`}</strong></span>
-              <div className={styles.boardSearch}>
-              <ListToolbarSearchSlot
-                
-                search={{ value: search, onChange: onSearch, placeholder: searchPlaceholder }}
-              />
-            </div>
-            </div>
+            </>
+          }
+          trailingToolbar={
+            <BoardSearch value={search} onChange={onSearch} placeholder={searchPlaceholder} />
           }
           notice={
             pendingBody ? null : currentError !== null ? (

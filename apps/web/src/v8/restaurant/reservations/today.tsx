@@ -1,4 +1,6 @@
 'use client'
+import ErrorCountBadge from '@/components/shared/error-count-badge'
+import { useSideRail } from '@/components/shared/use-side-rail'
 import rail from '@/components/shared/today-check-rail.module.css'
 import { overnightEntries } from '@/v8/restaurant-reservations/public/overnight-entries/index'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
@@ -287,6 +289,7 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
   const pendingSources = [...new Set(pending.map((item) => sourceName(item.source, item.entry_point)))].join('・')
   const sideId = useId()
   const { folded: sideFolded, toggle: toggleSide } = useTodayCheckFolded(selectedAccountId, 'restaurant', `reservations:${storeId}`)
+  const sideRail = useSideRail(sideRef) && sideFolded
   const { isOpen: sideOpen, setOpen: setSideOpen } = useTodayCheckOpen(selectedAccountId, 'restaurant', [], `reservations:${storeId}`, ['next', 'care', 'breakdown', 'links'])
   const nextSummary = next ? `${withHonorific(next.customer_name)}・${next.guest_count}名・${hm(next.starts_at)}` : 'この日の残りの予約はありません。'
   const careCount = pending.length + allergies.length
@@ -452,13 +455,15 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
               </Card>
             )
           })() : (
-          <Card className={sideFolded ? rail.rail : undefined} data-today-rail={sideFolded || undefined} layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby="rs-next-title">
-            <div className={sideFolded ? `${styles.sideHeader} ${rail.head}` : styles.sideHeader}><h3 id="rs-next-title">今日の確認</h3>
-              {sideFolded && next ? <span data-rail-badge><StatusBadge tone="danger" size="micro" dot={false}>次の予約 1</StatusBadge></span> : null}
-              {sideFolded && careCount > 0 ? <span data-rail-badge><StatusBadge tone="danger" size="micro" dot={false}>{`注意 ${careCount}`}</StatusBadge></span> : null}
-              {sideFolded && countedBookings.length > 0 ? <span data-rail-badge><StatusBadge tone="danger" size="micro" dot={false}>{`予約 ${countedBookings.length}`}</StatusBadge></span> : null}
-              {sideFolded && careCount > 0 ? <span className={rail.count} aria-hidden="true">{careCount > 99 ? '99+' : careCount}</span> : null}
-              <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" />
+          <Card className={sideRail ? rail.rail : undefined} data-today-rail={sideRail || undefined} layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby="rs-next-title">
+            <div className={sideRail ? `${styles.sideHeader} ${rail.head}` : styles.sideHeader}><h3 id="rs-next-title">今日の確認</h3>
+              {sideFolded && !sideRail && next ? <StatusBadge tone="danger" size="micro" dot={false}>次の予約 1</StatusBadge> : null}
+              {sideFolded && !sideRail && careCount > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`注意 ${careCount}`}</StatusBadge> : null}
+              {sideFolded && !sideRail && countedBookings.length > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`予約 ${countedBookings.length}`}</StatusBadge> : null}
+              {sideRail ? <>
+                <IconButton aria-label="今日の確認を開く" aria-expanded={false} aria-controls={sideId} onClick={toggleSide}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
+                {careCount > 0 ? <span className={rail.count}><ErrorCountBadge count={careCount} name={`確認が要るもの ${careCount}件`} /></span> : null}
+              </> : <DisclosureToggle open={!sideFolded} controls={sideId} onToggle={toggleSide} subject="今日の確認" />}
             </div>
             <div id={sideId} hidden={sideFolded}>
               <DisclosureItem title="次の予約" summary={nextSummary} empty={!next} open={sideOpen('next')} onOpenChange={value => setSideOpen('next', value)}>

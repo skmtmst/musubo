@@ -201,15 +201,8 @@
   .chartCard { --sd-analytics-table-gap: 6px; }
 }
 
-/* 盤のすぐ上の、日にち・卓・その日の組数。 */
-.boardDate { display: contents; }
-.boardSearch { flex: 1 1 132px; max-inline-size: var(--tpl-sd-search-w); min-inline-size: 0; margin-inline-start: auto; }
-.boardCount { padding-inline-start: var(--space-6); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
+/* 盤のすぐ上の、その日の組数と検索。段そのものは共通の ListToolbar が持つ。 */
+.boardCount { display: inline-flex; align-items: center; gap: var(--space-4); min-block-size: var(--control-h); color: var(--color-ink-secondary); font-size: var(--text-label); white-space: nowrap; }
 .boardCount strong { color: var(--color-ink); font-variant-numeric: var(--font-numeric); }
+.boardSearch { inline-size: clamp(var(--tpl-sd-board-search-min), calc(100cqi - var(--tpl-sd-board-tools-w)), var(--tpl-sd-search-w)); flex: none; }
 .boardWrap { container-type: inline-size; min-inline-size: 0; }
-/* スマホ幅では、日にち・今日と卓・検索と印刷の3段にそろえる。 */
-@container (max-width: 480px) {
-  .boardWrap .dateBox { flex: 1 1 170px; inline-size: auto; min-inline-size: 0; }
-  .boardWrap .dateBox ~ button:nth-of-type(n) { flex: none; }
-  .boardWrap .boardSearch { max-inline-size: none; flex-basis: 180px; }
-}
