@@ -86,13 +86,13 @@ export default function RouteRecords({ route, funnel, funnelState, onRetryFunnel
   }
 
   const tools = tab !== 'friends' ? undefined : (
-    <div className={styles.tools}>
+    <>
       <div className={styles.searchBox}><SearchField aria-label="友だちの名前で探す" placeholder="名前で探す" value={search}
         onChange={(value) => { setSearch(value); setPage(1) }} onClear={() => { setSearch(''); setPage(1) }} /></div>
       <Select aria-label="友だちの状態" size="content" value={state} options={states} onChange={filterState} />
       <Select aria-label="期間" size="content" value={period} options={PERIODS} onChange={filterPeriod} />
       <PageSizeSelect label={null} value={pageSize} onChange={(value) => { setPageSize(value); setPage(1) }} />
-    </div>
+    </>
   )
   const item = (id: RecordTab, label: string, count?: number) => ({
     id: `route-records-${id}`, controls: 'route-records-panel', label, count, current: tab === id, onClick: () => setTab(id),
