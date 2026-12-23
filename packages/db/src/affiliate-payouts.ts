@@ -669,6 +669,10 @@ export type CreateAffiliatePayoutBatchResult =
   | { kind: 'bank_missing'; missingAffiliateIds: string[] }
   | { kind: 'idempotency_conflict' };
 
+// 同じ締めに古い準備が2つある時に選ぶ1つ。未書き出しの方を出すと、書き出しで断られて先へ進めない。
+const payoutBatchPriority = `ORDER BY CASE WHEN state IN ('exported','imported') OR exported_at IS NOT NULL THEN 0 ELSE 1 END,
+               created_at, id`;
+
 export async function createAffiliatePayoutBatch(
   db: D1Database,
   input: {
@@ -688,8 +692,7 @@ export async function createAffiliatePayoutBatch(
   const readExisting = () => db.prepare(
     `SELECT * FROM affiliate_payout_batches
       WHERE organization_id = ? AND line_account_id = ? AND settlement_id = ?
-      ORDER BY CASE WHEN state IN ('exported','imported') OR exported_at IS NOT NULL THEN 0 ELSE 1 END,
-               created_at, id LIMIT 1`,
+      ${payoutBatchPriority} LIMIT 1`,
   ).bind(input.tenantId, input.lineAccountId, input.settlementId).first<PayoutBatchRow>();
   const replay = await readReplay();
   if (replay) return replayResult(replay);
@@ -1115,7 +1118,7 @@ export async function getClosedAccountSettlement(
   const batch = await db.prepare(
     `SELECT id, state, line_count, version, total_amount_minor FROM affiliate_payout_batches
       WHERE organization_id = ? AND line_account_id = ? AND settlement_id = ?
-      ORDER BY created_at DESC, id DESC LIMIT 1`,
+      ${payoutBatchPriority} LIMIT 1`,
   ).bind(input.tenantId, input.lineAccountId, settlement.id).first<{
     id: string; state: string; line_count: number; version: number; total_amount_minor: number;
   }>();

@@ -10,6 +10,7 @@ import {
   getAffiliatePayoutBatchExport,
   getAffiliatePayoutDownload,
   getAffiliateStatementDownload,
+  getClosedAccountSettlement,
   listAffiliateStatementsForSelf,
   markAffiliatePayoutExported,
   prepareAffiliateStatement,
@@ -471,6 +472,25 @@ describe('同じ締めの振込準備と書き出しを一度に限る', () => {
         tokenHash: 'replay-token', now: '2026-09-01T00:00:00.000Z',
       })).toMatchObject({ objectKey: batch.id + '.csv' });
     }
+  });
+
+  it.each([
+    ['古い方', 'exported'], ['新しい方', 'exported'], ['古い方', 'imported'], ['新しい方', 'imported'],
+  ])('古い2つのバッチで%sが%sなら、締めの読み出しも作り直しの断りもそちらを返す', async (which, state) => {
+    const input = await payoutInput();
+    const batch = await createPayoutFixture(input);
+    const duplicateId = duplicateLegacyBatch(batch.id);
+    sqlite.prepare("UPDATE affiliate_payout_batches SET created_at='2026-08-31T00:00:00.000Z' WHERE id=?").run(batch.id);
+    sqlite.prepare("UPDATE affiliate_payout_batches SET created_at='2026-09-01T00:00:00.000Z' WHERE id=?").run(duplicateId);
+    const exportedId = which === '古い方' ? batch.id : duplicateId;
+    sqlite.prepare('UPDATE affiliate_payout_batches SET state=? WHERE id=?').run(state, exportedId);
+    const period = sqlite.prepare('SELECT period_from AS periodFrom, period_to AS periodTo FROM affiliate_settlements WHERE id=?')
+      .get(input.settlementId) as { periodFrom: string; periodTo: string };
+    expect(await getClosedAccountSettlement(db, { tenantId: TENANT_ID, lineAccountId: 'account-1', ...period }))
+      .toMatchObject({ settlementId: input.settlementId, batch: { id: exportedId, state } });
+    expect(await createAffiliatePayoutBatch(db, { ...input, idempotencyKey: 'new-key' }))
+      .toMatchObject({ kind: 'already_exists', batch: { id: exportedId, state } });
+    expectPayoutCounts(2, 2);
   });
 
   it('古い未書き出し2件に同時に書き出しが来ても先に確定した一件だけ通る', async () => {
