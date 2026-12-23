@@ -389,6 +389,7 @@ describe('kDQHr デリバリー受注', () => {
     expect(screen.getByText('1件を選択中')).toBeTruthy()
 
     fireEvent.click(screen.getByText('まとめて受け付ける'))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '1件を受け付ける' }))
     await waitFor(() => expect(fixture.accept).toHaveBeenCalledTimes(1))
     expect(fixture.accept).toHaveBeenCalledWith('account-1', 'other-new', 1)
     expect(fixture.accept).not.toHaveBeenCalledWith('account-1', 'o1', 1)

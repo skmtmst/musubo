@@ -48,6 +48,7 @@ import {
 } from './format'
 import styles from './delivery.module.css'
 import { intakeActionReason } from './intake-access'
+import { isBulkAcceptOrder } from './bulk-accept'
 
 const CONNECTION_LABELS: Record<DeliveryConnectionStatus, string> = {
   connected: '接続済み',
@@ -425,10 +426,16 @@ export interface OrdersBoardProps {
   nowMs: number
   /** まとめて受け付ける相手として選んでいる注文の id。 */
   selected: string[]
+  /** 全ページの選べる新着注文の総数（一括バーの「n件すべてを選択する」用）。 */
+  totalSelectable?: number
   /** まとめて受け付けている間。 */
   bulkBusy: boolean
   onToggleSelect: (id: string, checked: boolean) => void
-  onToggleSelectAll: (checked: boolean) => void
+  onToggleSelectAll: (checked: boolean, pageOrders?: DeliveryOrderSummary[]) => void
+  /** 一括バーから全ページの選べる新着注文をすべて選ぶ。 */
+  onSelectAllOrders?: () => void
+  /** 一括バーから全ページの選択を外す。 */
+  onClearSelection?: () => void
   /** 選んだ新着注文をまとめて受け付ける。 */
   onBulkAccept: () => void
   onTab: (tab: DeliveryOrderTab) => void
@@ -520,9 +527,12 @@ export default function OrdersBoard({
   intakeDisabledReason,
   nowMs,
   selected,
+  totalSelectable,
   bulkBusy,
   onToggleSelect,
   onToggleSelectAll,
+  onSelectAllOrders,
+  onClearSelection,
   onBulkAccept,
   onTab,
   onOpenHistory,
@@ -548,10 +558,13 @@ export default function OrdersBoard({
    * まとめ送りの口はWorkerに無いので、親が1件ずつ順に送る（絵の操作は変えない）。
    */
   const selectedSet = new Set(selected)
-  const selectableIds = visible.filter((order) => order.status === 'new' && order.service !== 'ubereats').map((order) => order.id)
+  const allSelectableIdSet = new Set(data.orders.filter(isBulkAcceptOrder).map((order) => order.id))
+  const totalSelectedCount = selected.filter((id) => allSelectableIdSet.has(id)).length
+  const pageSelectableOrders = visible.filter(isBulkAcceptOrder)
+  const selectableIds = pageSelectableOrders.map((order) => order.id)
   const checkedCount = selectableIds.filter((id) => selectedSet.has(id)).length
   const allChecked = selectableIds.length > 0 && checkedCount === selectableIds.length
-  const someChecked = checkedCount > 0 && !allChecked
+  const someChecked = (checkedCount > 0 && !allChecked) || (checkedCount === 0 && totalSelectedCount > 0)
   const tabs: TabItem[] = TAB_ORDER.map((tab) => ({
     id: `delivery-tab-${tab}`,
     label: TAB_LABELS[tab],
@@ -586,7 +599,7 @@ export default function OrdersBoard({
                 checked={allChecked}
                 indeterminate={someChecked}
                 disabled={selectableIds.length === 0 || bulkBusy}
-                onCheckedChange={onToggleSelectAll}
+                onCheckedChange={(checked) => onToggleSelectAll(checked, pageSelectableOrders)}
               />
             </Th>
           ) : null}
@@ -616,7 +629,7 @@ export default function OrdersBoard({
               canManage={canManage}
               uberOrderActionsEnabled={uberOrderActionsEnabled}
               checked={selectedSet.has(order.id)}
-              selectable={canManage && order.status === 'new' && order.service !== 'ubereats'}
+              selectable={canManage && isBulkAcceptOrder(order)}
               onToggleSelect={onToggleSelect}
               onOpen={onOpenOrder}
               onAccept={onAccept}
@@ -630,8 +643,18 @@ export default function OrdersBoard({
 
       {/* 閲覧のみの人は選べないので、まとめての帯は出さない。選んだ数の帯は共通の一括バー。 */}
       {canManage ? (
-        <BulkBar count={checkedCount} unit="件" onClear={() => onToggleSelectAll(false)}>
-          <Button variant="primary" busy={bulkBusy} busyLabel="受付中…" disabled={bulkBusy} onClick={onBulkAccept}>
+        <BulkBar
+          count={totalSelectedCount}
+          total={totalSelectable ?? allSelectableIdSet.size}
+          onSelectAll={bulkBusy ? undefined : onSelectAllOrders}
+          unit="件"
+          onClear={() => {
+            if (bulkBusy) return
+            if (onClearSelection) onClearSelection()
+            else onToggleSelectAll(false, pageSelectableOrders)
+          }}
+        >
+          <Button variant="primary" busy={bulkBusy} busyLabel="受付中…" disabled={bulkBusy || busyOrderId !== null} onClick={onBulkAccept}>
             まとめて受け付ける
           </Button>
         </BulkBar>
