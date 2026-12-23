@@ -496,6 +496,22 @@ describe('送れた記録と、確かめられなかった記録', () => {
     await post(follow());
     expect({ receipt: receipt(), ledger: ledger() }).toEqual({ receipt: 'succeeded', ledger: { status: 'completed', reason: null, sent: 1 } });
   });
+  it('送れた記録があれば、送信の予約も再送を抑える時間も無くても送り直さない', async () => {
+    changeRule(textRule);
+    await post(follow(), before(/SET routing_status = CASE/, stopped));
+    expect(ledger()).toMatchObject({ status: 'pending', sent: 1 });
+    item.raw.exec('DELETE FROM friend_add_send_claims');
+    await post(follow());
+    expect(started().greeting).toBe(1);
+    expect(ledger()).toEqual({ status: 'completed', reason: null, sent: 1 });
+  });
+  it('前の版が「確かめられなかった」を「配信なし」と残した行も、やり直しで1通だけ送る', async () => {
+    await post(follow(), before(/AS newer/, stopped));
+    item.raw.exec("UPDATE friend_add_events SET routing_status='suppressed'");
+    await post(follow());
+    expect(started()).toEqual(once);
+    expect(ledger()).toEqual({ status: 'completed', reason: null, sent: 1 });
+  });
   it('届いたか分からないまま止まった受信は、印の期限が切れても送り直さない', async () => {
     changeRule(textRule);
     await post(follow(), before(MILEAGE, stopped));
