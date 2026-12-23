@@ -131,17 +131,17 @@ export async function applyStampAwardPlan(db:D1Database,operation:AwardOperation
    if(unit.extraOperationId&&unit.kind==='restore')allocations.push(...legacyExtraRestoreDebit(db,unit.extraOperationId,unit.remaining,unit.operationId??operation.id,plan.part));
    account(unit,unit.remaining);continue;
   }
+  if(unit.kind==='restore'&&unit.preferredIssueId){
+   const origin=await loadIssue(unit.preferredIssueId),when=Date.parse(plan.restoreAt??new Date().toISOString());
+   const reason=origin.status==='revoked'?'source_card_revoked':origin.status==='expired'||origin.expires_at!==null&&Date.parse(origin.expires_at)<=when?'source_card_expired':null;
+   if(reason){unit.preferredDone=true;const amount=unit.remaining;await allocate(unit,origin,amount,0,reason);account(unit,amount);continue;}
+  }
   if(unit.preferredIssueId&&!unit.preferredDone){
    const target=await loadIssue(unit.preferredIssueId),amount=Math.min(unit.remaining,target.slot_count-target.progress);unit.preferredDone=true;
    if(amount){
     target.progress+=amount;if(target.status==='open'&&target.progress===target.slot_count){target.status='full';target.full_at??=plan.at;}
     await allocate(unit,target,amount);account(unit,amount);continue;
    }
-  }
-  if(unit.kind==='restore'&&unit.preferredIssueId){
-   const origin=await loadIssue(unit.preferredIssueId),when=Date.parse(plan.restoreAt??new Date().toISOString());
-   const reason=origin.status==='revoked'?'source_card_revoked':origin.status==='expired'||origin.expires_at!==null&&Date.parse(origin.expires_at)<=when?'source_card_expired':null;
-   if(reason){const amount=unit.remaining;await allocate(unit,origin,amount,0,reason);account(unit,amount);continue;}
   }
   if(card.reward_rule==='balance'){
    wallet(card,member);allocations.push(...await legacyStampAllocation(db,{member,card,operationId:unit.operationId??operation.id,sourceEntryId:unitEntry,amount:unit.remaining,part:plan.part++,accountId:plan.accountId,at:unit.at??plan.at,originalId:unit.originalId,walletPrepared:true,allocationKind:unit.kind,source:sources.get(unitEntry??''),extraOperationId:unit.extraOperationId}));

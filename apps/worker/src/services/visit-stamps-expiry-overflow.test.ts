@@ -48,3 +48,19 @@ for(const scenario of [
 });
 
 function beforeIssue(f:SqliteD1){return (f.raw.prepare('SELECT current_issue_id id FROM visit_stamp_series_members WHERE current_issue_id IS NOT NULL').get() as {id:string}).id;}
+
+it.each(['expired','revoked'] as const)('空きが残る%sの元カードへ戻す分も、使えなかった余りとして分類し保有分を増やさない',async kind=>{
+ const {revokeStampWallet}=await import('./visit-stamps.js'),{restoreMilestoneEntry}=await import('./visit-stamp-corrections.js'),{stampOperationView}=await import('./visit-stamp-awards.js');
+ const c=await saveStampCard(f.db,tenant,{name:'空きの復元',active:true,accountIds:['shop'],expectedVersion:0,settings:{...s,expiryBasis:'first_visit',expiryMonths:1},rewardRule:'milestone'});
+ await grantStamps(f.db,{cardId:c.id,friendId:'friend',accountId:'shop',count:15,reason:'来店',kind:'manual',actorId:'staff',requestId:'initial15'});
+ const issueId=beforeIssue(f),original=f.raw.prepare("SELECT id FROM visit_stamp_entries WHERE idempotency_key='initial15'").get() as {id:string};
+ await reverseStampEntry(f.db,original.id,tenant,'staff','取消');
+ if(kind==='revoked')await revokeStampWallet(f.db,{cardId:c.id,friendId:'friend',accountId:'shop',actorId:'staff',requestId:'revoke-empty',issuedCardId:issueId});
+ else vi.setSystemTime(new Date('2027-02-10T00:00:00Z'));
+ const inverse=f.raw.prepare('SELECT id FROM visit_stamp_entries WHERE original_id=?').get(original.id) as {id:string};
+ const result=await restoreMilestoneEntry(f.db,inverse.id);
+ const expected=kind==='revoked'?'source_card_revoked':'source_card_expired';
+ expect(stampOperationView(result!).unavailable).toEqual([{code:expected,quantity:15}]);
+ expect(f.raw.prepare('SELECT delta,source_delta,unavailable_reason FROM visit_stamp_issue_allocations WHERE operation_id=?').all(result!.id)).toEqual([{delta:0,source_delta:15,unavailable_reason:expected}]);
+ expect(f.raw.prepare('SELECT progress FROM visit_stamp_issued_cards WHERE id=?').get(issueId)).toEqual({progress:0});
+});
