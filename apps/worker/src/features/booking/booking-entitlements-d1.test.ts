@@ -1,3 +1,6 @@
+import {Hono} from 'hono';
+import type {Env} from '../../worker-env.js';
+import {restaurantBackground} from '../../services/restaurant-background.js';
 import {eventEntitlementUse,returnEventEntitlement} from '../../services/event-entitlements.js';
 import {absence} from './booking-makeup.js';
 import {cancelByTrigger} from '../../services/reminder-trigger.js';
@@ -171,4 +174,28 @@ it('実D1で承認待ちは振替なし、確定済みの同時欠席は1枚、�
   expect(await db.prepare('SELECT COUNT(*) n FROM booking_makeup_credits WHERE source_event_booking_id=?').bind(id).first()).toEqual({n:status==='confirmed'?1:0});
   expect(await db.prepare('SELECT remaining FROM booking_entitlements WHERE id=?').bind(e.data.id).first()).toEqual({remaining:status==='confirmed'?0:1});
  }
+},30000);
+
+it.each(['deleting','retryable'])('応答後の処理でも削除%sの券消化を実D1で拒否する',async(action)=>{
+ const id=`background-${action}`;
+ const e=await grantEntitlement(db,'a','operator',id,{friendId:'f',kind:'ticket',name:'券',remaining:1,validFrom:'2026-01-01T00:00:00Z',expiresAt:'2031-01-01T00:00:00Z',reason:'現金'});
+ await db.batch([
+  db.prepare(`INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at) VALUES(?,'a','f','s','m','2030-01-13T01:00:00Z','2030-01-13T01:30:00Z','2030-01-13T01:30:00Z','requested',0,'2026')`).bind(id),
+  entitlementUseStatement(db,id,e.data.id,'2030-01-13T01:00:00Z','Asia/Tokyo'),
+  db.prepare("INSERT INTO operation_audit(id,target_kind,target_id,action,friend_id) VALUES('customer-delete:friend_data:f','customer_deletion','f',?,'f')").bind(action),
+ ]);
+ let release!:()=>void;
+ const gate=new Promise<void>(resolve=>{release=resolve});
+ const tasks:Promise<unknown>[]=[];let failure:unknown;
+ const route=new Hono<Env>();
+ route.post('/',async c=>{await restaurantBackground(c,async()=>{await gate;try{await db.batch([db.prepare("UPDATE bookings SET status='confirmed' WHERE id=?").bind(id)]);}catch(error){failure=error;throw error;}});return c.json({accepted:true},202);});
+ try{
+  const response=await route.request('/',{method:'POST'},{DB:db} as Env['Bindings'],{waitUntil:(task:Promise<unknown>)=>{tasks.push(task);},passThroughOnException(){},props:{}} as ExecutionContext);
+  expect(response.status).toBe(202);expect(tasks).toHaveLength(1);expect(failure).toBeUndefined();
+  release();await Promise.all(tasks);
+  expect(String(failure)).toContain('entitlement_unavailable');
+  expect(await db.prepare('SELECT remaining FROM booking_entitlements WHERE id=?').bind(e.data.id).first()).toEqual({remaining:1});
+  expect(await db.prepare('SELECT status FROM bookings WHERE id=?').bind(id).first()).toEqual({status:'requested'});
+  expect(await db.prepare("SELECT COUNT(*) n FROM booking_entitlement_events WHERE entitlement_id=? AND action='consume'").bind(e.data.id).first()).toEqual({n:0});
+ }finally{release();await Promise.all(tasks);await db.prepare("DELETE FROM operation_audit WHERE id='customer-delete:friend_data:f'").run();}
 },30000);

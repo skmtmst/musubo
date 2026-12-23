@@ -7,6 +7,7 @@
 - [飲食店の試験モードの予約金管理（作業中）](release-log/unreleased/644-kenta-money-c5.md)
 - [お客さまのLINE予約の待ち時間を減らす修正履歴](release-log/unreleased/657-kenta-seat-speed.md)
 - [検証環境で更新前の人数・行数を確認する機能の追加履歴](release-log/unreleased/651-kenta-d1-preview.md)
+- [プライバシーポリシーにInstagramの送り主の情報を書き足した反映履歴](release-log/unreleased/656-claude-privacy-instagram-sender.md)
 - [予約操作の待ち時間を減らす修正履歴](release-log/unreleased/649-kenta-restaurant-booking-d1-calls.md)
 - [列車 12/21 の反映履歴](release-log/unreleased/615-kenta-train-1221.md)
 - [リッチメニューなどで見本URLを使えないようにする修正履歴](release-log/unreleased/605-kenta-richmenu-preview-url-1221.md)
@@ -21,6 +22,7 @@
 - [予約経路の取り込み理由と必須日時の修正](release-log/unreleased/632-kenta-restaurant-channels.md)
 - [予約台帳の操作速度の改善](release-log/unreleased/634-kenta-restaurant-booking-speed.md)
 - [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
+- [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [検証環境の決済・全額返金の土台](release-log/unreleased/636-kenta-money-c4.md)
 - [契約終了後の統括画像の回収修正](release-log/unreleased/603-kenta-tenant-purge-hq-media.md)
@@ -2273,3 +2275,5 @@
 - [お客さまのLINE飲食店予約の待ち表示と反応速度の修正履歴](release-log/unreleased/655-kenta-liff-seat-waiting.md)
 
 - [飲食店の管理操作の待ち時間と貸切の満席通知の修正履歴](release-log/unreleased/657-kenta-admin-slow-ops.md) — 反映履歴、確認 2026-12-22。
+
+- [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。

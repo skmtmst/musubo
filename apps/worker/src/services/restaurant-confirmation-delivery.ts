@@ -1,4 +1,6 @@
 import { BookingLineDeliveryIncomplete, BookingLineNotSent, bookingLinePlan, deliverBookingLine } from '../features/booking/booking-line-delivery/index.js';
+import { LineApiError } from '@line-crm/line-sdk';
+import { parseRetryAfter } from '../lib/external-call/policy.js';
 import { logger } from '@line-crm/shared/server';
 import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line/index.js';
 import { restaurantFollowupSendingGuard } from './restaurant-followup-enabled.js';
@@ -69,16 +71,44 @@ export async function prepareRestaurantConfirmation(db: D1Database, input: {
       ...sending.binds, ...sending.binds, now, now, input.storeId);
 }
 
-export async function processRestaurantConfirmationDeliveries(env: Env['Bindings'], storeId?: string): Promise<number> {
+export async function processRestaurantConfirmationDeliveries(env: Env['Bindings'], storeId?: string, reservationId?: string, recoverInterrupted = false): Promise<number> {
   const db = dbFor(env);
+  const now = Date.now();
+  // LINEの同一retry keyは24時間以内の再要求で二重受理されない。
+  // HTTPのwaitUntilが開始記録直後に消えても、予算と不変の入力を残したまま再開する。
+  // 旧実行が後から帰ってもresult_jsonのCASが負け、結果を上書きできない。
+  if (recoverInterrupted) await db.prepare(`UPDATE workflow_steps
+    SET status='pending',error_code=NULL,next_attempt_at=?,updated_at=?,
+      result_json=json_remove(json_set(result_json,'$.callState.phase','ready','$.callState.nextAt',?,
+        '$.callState.revision',json_extract(result_json,'$.callState.revision')+1),
+        '$.callState.reason','$.callState.status')
+    WHERE process_kind='booking_line_delivery' AND step_key='send' AND status='unknown'
+      AND json_extract(input_json,'$.snapshot.kind')='restaurant_confirmation'
+      AND json_extract(input_json,'$.snapshot.route')='standard'
+      AND (? IS NULL OR json_extract(input_json,'$.snapshot.storeId')=?)
+      AND customer_redaction_requested_at IS NULL
+      AND updated_at<=? AND created_at>? AND attempt_count<max_attempts
+      AND (next_attempt_at IS NULL OR next_attempt_at<=?)
+      AND EXISTS(SELECT 1 FROM rt_reservations r WHERE r.id=json_extract(input_json,'$.snapshot.reservationId')
+        AND r.status='confirmed' AND r.customer_version>=json_extract(input_json,'$.snapshot.version')
+        AND julianday(r.starts_at)=julianday(json_extract(input_json,'$.snapshot.startsAt'))
+        AND r.guest_count=json_extract(input_json,'$.snapshot.guestCount')
+        AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=r.id
+          AND newer.customer_version>json_extract(workflow_steps.input_json,'$.snapshot.version') AND newer.valid=1))
+      AND json_extract(input_json,'$.policy.deadlineAt')>?
+      AND (json_extract(result_json,'$.callState.phase')='started'
+        OR (json_extract(result_json,'$.callState.phase')='unknown'
+          AND json_extract(result_json,'$.callState.reason') IN ('network','timeout','storage')))`)
+    .bind(now,now,now,storeId??null,storeId??null,now-30_000,now-86_400_000,now,now).run();
   // フォローがまだ一度もLINEを呼んでいない予約だけを、停止時に標準文へ戻す。
   // 送信直前のフォロー側も同じ行をつかむため、切替と送信の並走で2通にしない。
   const waiting=await db.prepare(`SELECT DISTINCT json_extract(input_json,'$.snapshot.storeId') store_id FROM workflow_steps
     WHERE process_kind='booking_line_delivery' AND step_key='send' AND status='canceled' AND attempt_count=0
       AND json_extract(input_json,'$.snapshot.kind')='restaurant_confirmation'
       AND json_extract(input_json,'$.snapshot.route')='followup'
-      AND (? IS NULL OR json_extract(input_json,'$.snapshot.storeId')=?)`)
-    .bind(storeId??null,storeId??null).all<{store_id:string}>();
+      AND (? IS NULL OR json_extract(input_json,'$.snapshot.storeId')=?)
+      AND (? IS NULL OR json_extract(input_json,'$.snapshot.reservationId')=?)`)
+    .bind(storeId??null,storeId??null,reservationId??null,reservationId??null).all<{store_id:string}>();
   // 送信中の先頭50件で、停止した店の回収が永久に隠れないよう店舗ごとに切り替える。
   for(const row of waiting.results){
     const guard=await restaurantFollowupSendingGuard(db,row.store_id,'reservation_created');
@@ -87,33 +117,57 @@ export async function processRestaurantConfirmationDeliveries(env: Env['Bindings
       AND step_key='send' AND status='canceled' AND attempt_count=0
       AND json_extract(input_json,'$.snapshot.kind')='restaurant_confirmation'
       AND json_extract(input_json,'$.snapshot.route')='followup'
-      AND json_extract(input_json,'$.snapshot.storeId')=? AND (NOT (${guard.sql}) OR ${followupFinishedWithoutWorkSql})`)
-      .bind(Date.now(),row.store_id,...guard.binds).run();
+      AND json_extract(input_json,'$.snapshot.storeId')=?
+      AND (? IS NULL OR json_extract(input_json,'$.snapshot.reservationId')=?) AND (NOT (${guard.sql}) OR ${followupFinishedWithoutWorkSql})`)
+      .bind(Date.now(),row.store_id,reservationId??null,reservationId??null,...guard.binds).run();
   }
-  const rows = await db.prepare(`SELECT w.subject_id,w.input_json FROM workflow_steps w
-    WHERE w.process_kind='booking_line_delivery' AND w.step_key='send' AND w.status='pending'
+  const rows = await db.prepare(`SELECT w.scope_id,w.subject_id,w.input_json FROM workflow_steps w
+    JOIN rt_reservations r ON r.id=json_extract(w.input_json,'$.snapshot.reservationId')
+    WHERE r.status='confirmed' AND r.store_id=json_extract(w.input_json,'$.snapshot.storeId')
+      AND r.customer_version>=json_extract(w.input_json,'$.snapshot.version')
+      AND julianday(r.starts_at)=julianday(json_extract(w.input_json,'$.snapshot.startsAt'))
+      AND r.guest_count=json_extract(w.input_json,'$.snapshot.guestCount')
+      AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=r.id
+        AND newer.customer_version>json_extract(w.input_json,'$.snapshot.version') AND newer.valid=1)
+      AND w.process_kind='booking_line_delivery' AND w.step_key='send' AND w.status='pending' AND w.customer_redaction_requested_at IS NULL
       AND json_extract(w.input_json,'$.snapshot.kind')='restaurant_confirmation'
       AND json_extract(w.input_json,'$.snapshot.route')='standard'
       AND (? IS NULL OR json_extract(w.input_json,'$.snapshot.storeId')=?)
+      AND (? IS NULL OR json_extract(w.input_json,'$.snapshot.reservationId')=?)
       AND (w.next_attempt_at IS NULL OR w.next_attempt_at<=?) ORDER BY w.created_at LIMIT 50`)
-    .bind(storeId ?? null, storeId ?? null, Date.now()).all<{ subject_id: string; input_json: string }>();
+    .bind(storeId ?? null, storeId ?? null, reservationId??null,reservationId??null, Date.now()).all<{ scope_id:string;subject_id: string; input_json: string }>();
   let sent = 0;
   for (const row of rows.results) {
+    let retryAfterAt: number | undefined;
     try {
       const saved = JSON.parse(row.input_json) as { identity: { scope: { accountId: string }; idempotencyKey: string }; policy: { deadlineAt: number; maxAttempts: number }; snapshot: ConfirmationSnapshot };
       const accountId = saved.identity.scope.accountId;
-      await deliverBookingLine(db, { accountId, operationId: row.subject_id, snapshot: saved.snapshot,
-        retryKey: saved.identity.idempotencyKey, deadlineAt: saved.policy.deadlineAt, maxAttempts: saved.policy.maxAttempts,
-        authorize: async snapshot => Boolean(await db.prepare(`SELECT 1 FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
+      const isCurrent = async (snapshot: Readonly<ConfirmationSnapshot>) => Boolean(await db.prepare(`SELECT 1 FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
           JOIN line_accounts la ON la.id=s.line_account_id JOIN friends f ON f.line_account_id=la.id AND f.line_platform_user_id=r.line_uid
           WHERE r.id=? AND r.store_id=? AND r.customer_version>=? AND r.status='confirmed' AND r.line_uid=?
             AND julianday(r.starts_at)=julianday(?) AND r.guest_count=?
+            AND NOT EXISTS(SELECT 1 FROM rt_customer_notice_outbox newer WHERE newer.reservation_id=r.id AND newer.customer_version>? AND newer.valid=1)
             AND s.status='active' AND la.id=? AND f.is_following=1 AND f.is_hidden=0 AND ${activeTenantLineAccountSql('la.id')}`)
-          .bind(snapshot.reservationId, snapshot.storeId, snapshot.version, snapshot.to, snapshot.startsAt, snapshot.guestCount, accountId).first())
+          .bind(snapshot.reservationId, snapshot.storeId, snapshot.version, snapshot.to, snapshot.startsAt, snapshot.guestCount, snapshot.version, accountId).first());
+      await deliverBookingLine(db, { accountId, operationId: row.subject_id, snapshot: saved.snapshot,
+        retryKey: saved.identity.idempotencyKey, deadlineAt: saved.policy.deadlineAt, maxAttempts: saved.policy.maxAttempts,
+        authorize: async snapshot => await isCurrent(snapshot)
           && !await isOperationCapabilityStopped(db, accountId, 'broadcast_dispatch')
           && await featureJobCanRun(db, { accountId, featureId: 'restaurant_test', job: '予約確定の確認' }),
         send: async (_signal, snapshot, key) => {
-          if (!await sendAutomaticBookingLine(env, { accountId, to: snapshot.to, text: snapshot.text, retryKey: key, featureId: 'restaurant_test' })) throw new BookingLineNotSent();
+          try {
+            if (!await sendAutomaticBookingLine(env, { accountId, to: snapshot.to, text: snapshot.text, retryKey: key, featureId: 'restaurant_test' }, () => isCurrent(snapshot))) throw new BookingLineNotSent();
+          } catch (error) {
+            // HarnessのHTTP拒否をネットワーク不明と混同しない。本文は引き継がない。
+            const rejected = error as {status?: unknown;retryAfter?: unknown} | null;
+            const status = rejected?.status;
+            if (typeof status === 'number') {
+              logger.error('restaurant_confirmation.line_rejected', {status});
+              if (status === 400 || status === 404) throw new LineApiError(status, null);
+              if (typeof rejected?.retryAfter === 'string') retryAfterAt = parseRetryAfter(rejected.retryAfter, Date.now());
+            }
+            throw error;
+          }
         },
       });
       sent++;
@@ -125,6 +179,11 @@ export async function processRestaurantConfirmationDeliveries(env: Env['Bindings
             : error instanceof BookingLineDeliveryIncomplete && error.kind === 'busy' ? 'restaurant_confirmation.delivery_failed.busy'
               : 'restaurant_confirmation.delivery_failed.error';
       logger.error(code, { failedCount: 1 });
+      if (retryAfterAt !== undefined) {
+        await db.prepare(`UPDATE workflow_steps SET next_attempt_at=MAX(COALESCE(next_attempt_at,0),?)
+          WHERE scope_id=? AND process_kind='booking_line_delivery' AND subject_id=? AND step_key='send' AND status='unknown'`)
+          .bind(retryAfterAt, row.scope_id, row.subject_id).run();
+      }
     }
   }
   return sent;
