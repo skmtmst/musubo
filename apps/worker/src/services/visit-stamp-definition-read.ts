@@ -16,13 +16,19 @@ export async function stampCard(db:D1Database,id:string,tenantId?:string):Promis
  const card=await rawStampCard(db,id,tenantId),live=card.is_current?card:await latestStampCard(db,id,tenantId);
  return {...card,active:live.active};
 }
-export async function readStampCard(db:D1Database,row:CardRow,fixedEdition=false):Promise<VisitStampCard>{
+export async function readStampCardState(db:D1Database,row:CardRow,fixedEdition=false):Promise<{card:VisitStampCard;latestRule:VisitStampRewardRule}>{
  const r=fixedEdition||row.is_current?row:await latestStampCard(db,row.id,row.tenant_id),seriesId=stampSeriesId(r);
  const operational=r.is_current?r:await latestStampCard(db,r.id,r.tenant_id);
  const accounts=await db.prepare('SELECT line_account_id FROM visit_stamp_card_accounts WHERE card_id=? ORDER BY line_account_id').bind(operational.id).all<{line_account_id:string}>();
  const settings=JSON.parse(r.settings_json) as VisitStampSettings;
- return {id:seriesId,name:r.name,settings:{slotCount:Math.max(...settings.rewards.map(r=>r.stamps)),stackingOrder:'bonus_then_multipliers',...settings},active:!!operational.active,version:r.version,expectedVersion:r.version,accountIds:accounts.results.map(x=>x.line_account_id),
- ...(r.reward_rule==='milestone'||r.series_id||!row.is_current?{rewardRule:r.reward_rule,seriesId,editionId:r.id}:{})};
+ return {
+  card:{id:seriesId,name:r.name,settings:{slotCount:Math.max(...settings.rewards.map(r=>r.stamps)),stackingOrder:'bonus_then_multipliers',...settings},active:!!operational.active,version:r.version,expectedVersion:r.version,accountIds:accounts.results.map(x=>x.line_account_id),
+   ...(r.reward_rule==='milestone'||r.series_id||!row.is_current?{rewardRule:r.reward_rule,seriesId,editionId:r.id}:{})},
+  latestRule:operational.reward_rule,
+ };
+}
+export async function readStampCard(db:D1Database,row:CardRow,fixedEdition=false):Promise<VisitStampCard>{
+ return (await readStampCardState(db,row,fixedEdition)).card;
 }
 export async function stampProgramCards(db:D1Database,id:string):Promise<CardRow[]>{
  let current=await latestStampCard(db,id);const seen=new Set<string>();
