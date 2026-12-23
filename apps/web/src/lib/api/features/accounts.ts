@@ -10,6 +10,8 @@ export const accountsMethods = {
     create: (input: import('@line-crm/shared').LineAccountFolderInput) => fetchApi<ApiResponse<import('@line-crm/shared').Folder>>('/api/line-account-folders', {method:'POST',body:JSON.stringify(input)}),
     update: (id:string,input:Partial<import('@line-crm/shared').LineAccountFolderInput>) => fetchApi<ApiResponse<import('@line-crm/shared').Folder>>(`/api/line-account-folders/${encodeURIComponent(id)}`, {method:'PATCH',body:JSON.stringify(input)}),
     remove: (id:string) => fetchApi<ApiResponse<{id:string}>>(`/api/line-account-folders/${encodeURIComponent(id)}`, {method:'DELETE'}),
+    /** 隣のフォルダと並び順を1回で入れ替える（片方だけ保存されない）。 */
+    swapOrder: (id:string,withId:string) => fetchApi<ApiResponse<{swapped:[string,string]}>>(`/api/line-account-folders/${encodeURIComponent(id)}/swap-order`, {method:'POST',body:JSON.stringify({withId})}),
     move: (id:string,folderId:string|null) => fetchApi<ApiResponse<{id:string;folderId:string|null;folder:import('@line-crm/shared').Folder|null}>>(`/api/line-accounts/${encodeURIComponent(id)}/folder`, {method:'PUT',body:JSON.stringify({folderId})}),
   },
 /** 移行期間用の旧タグAPI。複数タグは先頭1件をフォルダにする。 */
