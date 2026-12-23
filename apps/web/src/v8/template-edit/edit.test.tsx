@@ -361,7 +361,7 @@ describe('V8 メッセージを作る・編集', () => {
 
   it('差し込む「名前」を押すと本文へ {{name}} が入り、数が増える', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
     fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
     await flush()
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('{{name}}')

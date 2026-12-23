@@ -1,4 +1,4 @@
-import { forwardRef, type HTMLAttributes, type Ref, type TextareaHTMLAttributes } from 'react'
+import React, { forwardRef, type HTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react'
 import { Tabs } from './tabs'
 import Button, { type ButtonProps } from './button'
 import InsertTextField, { type InsertTextFieldHandle, type InsertTextFieldProps } from './insert-text-field'
@@ -27,4 +27,33 @@ export const InboxDraftEditor = forwardRef<InsertTextFieldHandle, Omit<InsertTex
 export function InboxDraftCount(props: HTMLAttributes<HTMLParagraphElement>) { return <p {...props} className={styles.count} /> }
 export function InboxComposerBottom(props: PartProps) { return <div {...props} className={styles.bottom} /> }
 export function InboxComposerActions(props: HTMLAttributes<HTMLSpanElement>) { return <span {...props} className={styles.actions} /> }
-export function InboxToolButton(props: ButtonProps) { return <Button {...props} variant="secondary" size="inbox-tool" className={styles.tool} /> }
+
+function extractPlainLabel(children: ReactNode): string {
+  const parts: string[] = []
+  React.Children.forEach(children, (child) => {
+    if (typeof child === 'string' || typeof child === 'number') parts.push(String(child))
+  })
+  return parts.join('').trim()
+}
+
+function wrapToolChildren(children: ReactNode): ReactNode {
+  return React.Children.map(children, (child) => {
+    if (typeof child === 'string' && child.trim().length > 0) {
+      return <span className={styles.toolLabel}>{child}</span>
+    }
+    if (typeof child === 'number') {
+      return <span className={styles.toolLabel}>{child}</span>
+    }
+    return child
+  })
+}
+
+export function InboxToolButton(props: ButtonProps) {
+  const labelText = extractPlainLabel(props.children)
+  const fallbackTitle = !props.lockedReason && labelText ? labelText : undefined
+  return (
+    <Button {...props} title={props.title ?? fallbackTitle} variant="secondary" size="inbox-tool" className={styles.tool}>
+      {wrapToolChildren(props.children)}
+    </Button>
+  )
+}

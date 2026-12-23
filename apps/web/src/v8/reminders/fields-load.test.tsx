@@ -21,7 +21,7 @@ it('差し込み候補の失敗を知らせ、本文を残したまま読み直�
   expect((screen.getByLabelText('1 通目の本文') as HTMLTextAreaElement).value).toBe('変更した本文')
   await screen.findByLabelText('1 通目の本文')
   await vi.waitFor(() => expect(screen.queryByText('友だち情報の差し込み候補を読み込めませんでした。本文はそのまま編集できます。')).toBeNull())
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   expect(await screen.findByRole('button', { name: 'ペット名を差し込む' })).toBeTruthy()
   expect(mocks.list).toHaveBeenCalledTimes(2)
 })

@@ -2280,3 +2280,4 @@
 
 - [飲食店のLINE予約通知が届かない問題の修正履歴](release-log/unreleased/658-kenta-notice-not-delivered.md) — 反映履歴、確認 2026-12-23。
 - [作成画面の使いやすさ点検で見つかった不具合9件の修正履歴](release-log/unreleased/0000-kenta-usability-bugs.md) — 反映履歴、確認 2026-12-23。
+- [差し込む項目を選ぶ窓の種類別2列・1行整理の反映履歴](release-log/unreleased/0000-kenta-insert-picker.md) — 反映履歴、確認 2026-12-23。

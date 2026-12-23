@@ -29,7 +29,7 @@ it('配布先を選んでから候補を取り、本文の保存用IDを保つ',
     return <HqInterpolationProvider targetAccountIds={ids} surface="hq_template"><HqInterpolationTargets accounts={[{ id: 'a', name: '見本A' }]} value={ids} onChange={setIds} /><HqMessageBody value={value} onChange={change} /><output data-testid="value">{value}</output></HqInterpolationProvider>
   }
   render(<Host />)
-  expect(screen.getByRole('button', { name: '項目を選ぶ' }).getAttribute('aria-disabled')).toBe('true')
+  expect(screen.getByRole('button', { name: '差し込む' }).getAttribute('aria-disabled')).toBe('true')
   expect(mocks.candidates).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '差し込みを使う配布先' }))
   const dialog = await screen.findByRole('dialog', { name: '配る先のお店を選ぶ' })
@@ -37,7 +37,7 @@ it('配布先を選んでから候補を取り、本文の保存用IDを保つ',
   fireEvent.click(within(dialog).getByRole('button', { name: /^選択する（/ }))
   await waitFor(() => expect(mocks.candidates).toHaveBeenCalledTimes(1))
   expect(mocks.candidates.mock.calls[0][0]).toMatchObject({ accountId: 'a', targetAccountIds: ['a'], surface: 'hq_template' })
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
   fireEvent.click(await screen.findByRole('button', { name: '希望の商品を差し込む' }))
   expect(screen.getByTestId('value').textContent).toBe('{{answer:form1:block1}}')
 })
@@ -49,7 +49,8 @@ it('配布先を変えても定義元を自動対応させず、未対応店の�
   await screen.findByText('希望の商品：見本Bではこの項目を使えません。')
   expect(mocks.candidates.mock.calls[1][0]).toMatchObject({ accountId: 'a', targetAccountIds: ['b'] })
   expect((screen.getByRole('textbox', { name: '本文' }) as HTMLTextAreaElement).value).toBe('{{answer:form1:block1}}')
-  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
+  fireEvent.click(await screen.findByRole('button', { name: /見る/ }))
   fireEvent.click(await screen.findByRole('button', { name: '希望の商品を差し込む' }))
   expect(change).not.toHaveBeenCalled()
 })
@@ -84,7 +85,7 @@ it('統括の質問で配布先を選んでも単店のタグやシナリオを�
   return <HqInterpolationProvider targetAccountIds={['a']} surface="hq_template"><QuestionEditor accountId={null} value={value} onChange={change}/><output data-testid="saved-question">{JSON.stringify(value)}</output></HqInterpolationProvider>
  }
  render(<Host/>)
- fireEvent.click(screen.getAllByRole('button',{name:'項目を選ぶ'})[0])
+ fireEvent.click(screen.getAllByRole('button',{name:'差し込む'})[0])
  fireEvent.click(await screen.findByRole('button',{name:'希望の商品を差し込む'}))
  expect(mocks.references).not.toHaveBeenCalled()
  expect(mocks.candidates.mock.calls[0][0]).toMatchObject({accountId:'a',surface:'hq_template',targetAccountIds:['a']})
@@ -94,7 +95,7 @@ it('統括の質問で配布先を選んでも単店のタグやシナリオを�
 it('編集可能のまま本人確認が更新されても、開いていた候補を破棄して取り直す', async () => {
  verifiedStaffRole('owner')
  render(<HqInterpolationProvider targetAccountIds={['a']} surface="hq_template"><HqMessageBody value="" onChange={()=>{}}/></HqInterpolationProvider>)
- fireEvent.click(screen.getByRole('button',{name:'項目を選ぶ'}))
+ fireEvent.click(screen.getByRole('button',{name:'差し込む'}))
  await screen.findByRole('button',{name:'希望の商品を差し込む'})
  verifiedStaffRole('owner')
  await waitFor(()=>expect(mocks.candidates).toHaveBeenCalledTimes(2))
