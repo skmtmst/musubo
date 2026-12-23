@@ -12,6 +12,7 @@ import {
   type SafeDeliveryError,
 } from '../services/restaurant-delivery.js';
 import type { DeliveryOrderRow } from './restaurant-delivery-types.js';
+import { RESULT_UNKNOWN, SEND_STARTED, UNKNOWN_AFTER_SECONDS } from '../services/restaurant-delivery-unconfirmed.js';
 import type { StoreContext } from './restaurant-google.js';
 import { closeDispatch } from './restaurant-delivery-common.js';
 
@@ -27,11 +28,6 @@ import { closeDispatch } from './restaurant-delivery-common.js';
  * 「確認できない」の注文は、人が相手の画面で確かめた結果（confirmOrderResult）でだけ動かせる。
  */
 
-/** 送信を始めた印。外への送信が返るまでの間だけ使う。 */
-export const SEND_STARTED = 'delivery_send_started';
-export const RESULT_UNKNOWN = 'delivery_result_unknown';
-/** 送信を始めた印が、まだ送っている途中とみなす長さ（送信の時間切れ10秒＋余裕）。 */
-export const IN_PROGRESS_SECONDS = 30;
 
 export type OrderSendFailureKind = 'failed' | 'unknown' | 'in_progress' | 'conflict';
 
@@ -83,7 +79,7 @@ export async function pendingOrderDispatch(db: D1Database, storeId: string, orde
 
 /** 送っている途中か（印を書いてから時間切れまでの間）。 */
 export function pendingIsInProgress(row: PendingRow, now: number): boolean {
-  return row.error_code === SEND_STARTED && now - Number(row.updated_at) < IN_PROGRESS_SECONDS;
+  return row.error_code === SEND_STARTED && now - Number(row.updated_at) < UNKNOWN_AFTER_SECONDS;
 }
 
 function blockedBy(row: PendingRow, service: DeliveryService, now: number): OrderSendResult {

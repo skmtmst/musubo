@@ -11,6 +11,7 @@ import { fail } from './restaurant-google.js';
 import { DELIVERY_SERVICE_LABELS, deliverySendEnabled, deliveryTargetFingerprint, isDeliveryService, judgeUrgency, nowSec, summarizeOrderItems, tokyoDateText, tokyoDayRange, uberOAuthClient } from '../services/restaurant-delivery.js';
 import type { DeliveryOrderStatus } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
+import { unconfirmedSendsFor } from '../services/restaurant-delivery-unconfirmed.js';
 import { ORDER_STATUS_LABELS, isoOrNull, deliveryStore, serviceStates, resumeExpiredIntake, cookingCountFor, itemsForOrders } from './restaurant-delivery-common.js';
 
 export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void {
@@ -234,11 +235,11 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
         .bind(...bindings)
         .all<DeliveryOrderRow>();
       const orders = orderRows.results ?? [];
-      const items = await itemsForOrders(
-        c,
-        store,
-        orders.map((row) => row.id),
-      );
+      const orderIds = orders.map((row) => row.id);
+      const [items, unconfirmed] = await Promise.all([
+        itemsForOrders(c, store, orderIds),
+        unconfirmedSendsFor(db, store.id, orderIds, now),
+      ]);
 
       return c.json({
         success: true,
@@ -306,6 +307,8 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
             urgencyReason: urgency.reason,
             receivedAt: isoOrNull(row.received_at),
             wantedAt: isoOrNull(row.wanted_at),
+            // 送信の結果が分からない（unknown）・ほかの端末が送っている（in_progress）注文の印。ふだんは null。
+            unconfirmedSend: unconfirmed.get(row.id) ?? null,
           };
         }),
       });
@@ -323,9 +326,10 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
       const order = await orderFor(c, store, c.req.param('id'));
       if (!order) return fail(c, 404, 'この注文は見つかりません');
       const now = nowSec();
-      const [items, cookingCount] = await Promise.all([
+      const [items, cookingCount, unconfirmed] = await Promise.all([
         itemsForOrders(c, store, [order.id]),
         cookingCountFor(c, store),
+        unconfirmedSendsFor(dbFor(c.env, store.id), store.id, [order.id], now),
       ]);
       // 急ぎ度は読み出しのたびに判定し直す。画面には結果と理由の文だけを出す。
       const urgency = judgeUrgency({
@@ -362,6 +366,7 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           readyAt: isoOrNull(order.ready_at),
           handedOverAt: isoOrNull(order.handed_over_at),
           canceledAt: isoOrNull(order.canceled_at),
+          unconfirmedSend: unconfirmed.get(order.id) ?? null,
         },
         items: (items.get(order.id) ?? []).map((item) => ({
           name: item.name,
