@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import type { BroadcastMessageAsset } from '@/lib/api'
 
@@ -1148,4 +1148,97 @@ it('未検出の再確認中やフォルダ再読み込み中に権限があり�
   // ロック解除後に今の世代で再取得され、失敗帯が消える
   expect(state.assetFoldersList).toHaveBeenCalledTimes(folderCallsBefore + 2)
   expect(screen.queryByText(/フォルダを読み込めませんでした/)).toBeNull()
+})
+
+describe('下書きは名前だけで保存し、公開するときに足りない欄を示す', () => {
+  const invalidTexts = () => [...document.querySelectorAll('[aria-invalid="true"]')].map((node) => node.getAttribute('aria-label') ?? node.id)
+  const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((node) => node.textContent?.trim())
+
+  it('名前だけ入れて下書きを保存すると、空の期間・特典のまま保存し、足りない欄を赤くしない', async () => {
+    state.search = ''
+    render(<><CouponEditPage /><ToastHost /></>)
+    await flush()
+    fireEvent.change(screen.getByLabelText('クーポン名'), { target: { value: '春の来店お礼' } })
+    await act(async () => { fireEvent.click(draftButton()) })
+    await flush()
+    expect(state.assetsCreate).toHaveBeenCalledTimes(1)
+    expect(state.assetsCreate).toHaveBeenCalledWith(expect.objectContaining({
+      name: '春の来店お礼',
+      payload: expect.objectContaining({ title: '春の来店お礼', startsAt: '', endsAt: '' }),
+    }))
+    expect(alerts()).not.toContain('開始を入力してください')
+    expect(alerts()).not.toContain('終了を入力してください')
+  })
+
+  it('名前も空なら下書きでも保存せず、クーポン名の欄だけを示す', async () => {
+    state.search = ''
+    render(<><CouponEditPage /><ToastHost /></>)
+    await flush()
+    await act(async () => { fireEvent.click(draftButton()) })
+    await flush()
+    expect(state.assetsCreate).not.toHaveBeenCalled()
+    expect(alerts()).toContain('クーポン名を入力してください')
+    expect(alerts()).not.toContain('開始を入力してください')
+  })
+
+  it('名前だけの下書きのあと保存して公開を押すと、送らずに期間・特典の欄を1つずつ示す', async () => {
+    state.search = ''
+    render(<><CouponEditPage /><ToastHost /></>)
+    await flush()
+    fireEvent.change(screen.getByLabelText('クーポン名'), { target: { value: '春の来店お礼' } })
+    await act(async () => { fireEvent.click(draftButton()) })
+    await flush()
+    state.assetsCreate.mockClear()
+    await act(async () => { fireEvent.click(primaryFooterButton()) })
+    await flush()
+    expect(state.assetsCreate).not.toHaveBeenCalled()
+    expect(state.assetsUpdate).not.toHaveBeenCalled()
+    expect(state.assetsPublish).not.toHaveBeenCalled()
+    expect(alerts()).toEqual(expect.arrayContaining(['開始を入力してください', '終了を入力してください']))
+    expect(invalidTexts().length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('ほかが埋まっていて使うときの説明だけ空なら、下書きは保存でき、公開は送らずにその欄を示す', async () => {
+    // 見本の入力（名前・割引・期間が埋まった形）から、利用ガイドだけを空にする。
+    render(<><CouponEditPage /><ToastHost /></>)
+    await flush()
+    fireEvent.change(screen.getByLabelText(/使うときの説明/), { target: { value: '' } })
+    await act(async () => { fireEvent.click(draftButton()) })
+    await flush()
+    expect(state.assetsCreate).toHaveBeenCalledTimes(1)
+    state.assetsCreate.mockClear()
+    await act(async () => { fireEvent.click(primaryFooterButton()) })
+    await flush()
+    expect(state.assetsCreate).not.toHaveBeenCalled()
+    expect(state.assetsPublish).not.toHaveBeenCalled()
+    expect(alerts()).toContain('利用ガイドを入力してください')
+  })
+
+  it('表示するコードだけ空のまま下書きを保存したあと保存して公開を押すと、送らずにコードの欄を示す', async () => {
+    render(<><CouponEditPage /><ToastHost /></>)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: '表示する' }))
+    await act(async () => { fireEvent.click(draftButton()) })
+    await flush()
+    expect(state.assetsCreate).toHaveBeenCalledTimes(1)
+    state.assetsCreate.mockClear()
+    await act(async () => { fireEvent.click(primaryFooterButton()) })
+    await flush()
+    expect(state.assetsCreate).not.toHaveBeenCalled()
+    expect(state.assetsPublish).not.toHaveBeenCalled()
+    expect(alerts()).toContain('クーポンコードは改行なしの100文字以内で入力してください')
+  })
+
+  it('打った値の形が違うときは、下書きでも保存しない', async () => {
+    state.search = ''
+    render(<><CouponEditPage /><ToastHost /></>)
+    await flush()
+    fireEvent.change(screen.getByLabelText('クーポン名'), { target: { value: '春の来店お礼' } })
+    fireEvent.click(screen.getByRole('radio', { name: '円引き' }))
+    fireEvent.change(screen.getByLabelText('円引きの金額'), { target: { value: '0' } })
+    await act(async () => { fireEvent.click(draftButton()) })
+    await flush()
+    expect(state.assetsCreate).not.toHaveBeenCalled()
+    expect(alerts()).toContain('円引きは1〜9,999,999円の整数で入力してください')
+  })
 })

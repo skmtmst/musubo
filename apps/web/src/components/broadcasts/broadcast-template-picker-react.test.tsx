@@ -67,7 +67,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       scenarios: { list: emptyList },
       commonVars: { list: emptyList },
       friendFields: { list: emptyList },
-      broadcastMessageAssets: { list: emptyList, upload: emptyList },
+      broadcastMessageAssets: { list: vi.fn(emptyList), upload: emptyList },
       templates: {
         list: async () => ({ success: true, data: TEMPLATES }),
         // PERF-12: 選択画面は区画取得を使う。同じ中身を区画の形で返す。
@@ -210,6 +210,13 @@ describe('一斉配信のテンプレート選択（IDEA-11）', () => {
       '再入荷のお知らせ',
       'キャンペーン終了間際',
     ])
+  })
+
+  it('下書き・未公開のクーポンは候補に出さず、公開した版だけを読む', async () => {
+    const { api } = await import('@/lib/api')
+    vi.mocked(api.broadcastMessageAssets.list).mockClear()
+    await renderPicker()
+    expect(api.broadcastMessageAssets.list).toHaveBeenCalledWith(expect.objectContaining({ deliverable: true }))
   })
 
   it('フォルダの選択肢はテンプレートの置き場から読む', async () => {

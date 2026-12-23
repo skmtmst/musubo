@@ -56,3 +56,19 @@ export function couponDraftProblems(draft: CouponDraft, original?: Record<string
       : couponPresentationError({ couponType: hasCouponPresentation(payload) ? 'none' : undefined, instructions: payload.instructions }),
   }
 }
+
+/**
+ * まだ打っていない欄。下書きの保存では足りないままでよく、公開のときだけ「入力してください」にする。
+ * 打った値の形（範囲・文字数）は下書きでも確かめる。
+ */
+export function couponDraftBlanks(draft: CouponDraft) {
+  const blank = (value: string) => !value.trim()
+  const benefit = draft.couponType === 'discount'
+    ? draft.mode === 'amount' ? blank(draft.amount)
+      : draft.mode === 'percent' ? blank(draft.percent)
+      : draft.mode === 'price' ? blank(draft.before) || blank(draft.after) : false
+    : draft.couponType === 'cashback'
+      ? draft.cashbackMode === 'amount' ? blank(draft.cashbackAmount) : draft.cashbackMode === 'percent' ? blank(draft.cashbackPercent) : false
+      : false
+  return { benefit, code: draft.showCode && blank(draft.code), instructions: blank(draft.instructions) }
+}

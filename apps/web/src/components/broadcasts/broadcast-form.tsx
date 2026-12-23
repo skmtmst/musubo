@@ -615,7 +615,7 @@ export default function BroadcastForm({
       templateLoadGenerationRef.current.isCurrent(requestGeneration)
       && (selectedAccountIdRef.current ?? undefined) === requestAccountId
     Promise.all([
-      api.broadcastMessageAssets.list({ accountId: requestAccountId }),
+      api.broadcastMessageAssets.list({ accountId: requestAccountId, deliverable: true }),
       // #645 差し戻し: 選んでいるアカウントを必ず渡す。口の主文は公開版だけが返り、
       // 未公開・他アカウントは候補にしない。初回引用の検索も同じ候補から行う。
       api.templates.list(undefined, requestAccountId),

@@ -345,7 +345,7 @@ export default function HqBroadcastCreate() {
   useEffect(() => {
     if (!needsAssets || assets || assetsError) return
     let current = true
-    void api.broadcastMessageAssets.list()
+    void api.broadcastMessageAssets.list({ deliverable: true })
       .then((res) => { if(!res.success)throw new Error(res.error);if (current) setAssets(res.data.filter((a) => a.lineAccountId === null && (a.kind === 'coupon' || a.kind === 'rich_message'))) })
       .catch(() => { if (current) setAssetsError(true) })
     return () => { current = false }
