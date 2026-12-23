@@ -1,6 +1,6 @@
 import { validateTemplateMessage } from './template-message-validation.js'
 import { checkAutomatedEventBookingConfig } from './event-questions.js'
-import { getTemplateById, validateScenarioActionReferences } from '@line-crm/db'
+import { getTemplateById, validateScenarioActionReferences, type InheritedAction } from '@line-crm/db'
 import { questionActionsError, type QuestionChoiceAction } from '@line-crm/shared'
 import { isScenarioActionComplete } from '../features/scenarios/scenario-actions/index.js'
 import { validateAutoReplyOperatorAction, type AutoReplyExecutionAction } from '../features/auto-replies/auto-reply-operator-action/index.js'
@@ -26,6 +26,7 @@ export async function prepareQuestionActionsDetail(
   accountId: string | null,
   pin = true,
   fieldPrefix = 'question',
+  inheritedActions?: () => Promise<InheritedAction[]>,
 ): Promise<QuestionActionsIssue | null> {
   const fail422 = (message: string): QuestionActionsIssue => ({ message, status: 422 })
   for (const [choiceIndex, choice] of (question?.choices ?? []).entries()) {
@@ -55,7 +56,7 @@ export async function prepareQuestionActionsDetail(
         const shape = validateActionConfig(action.actionType, action.config)
         if (!shape.ok) return fail422(shape.error)
         if (!isScenarioActionComplete(action.actionType, action.config)) return fail422('押したあとに行うことの設定を最後まで入力してください')
-        const ref = await validateScenarioActionReferences(db, accountId, action.actionType, action.config)
+        const ref = await validateScenarioActionReferences(db, accountId, action.actionType, action.config, inheritedActions)
         if (!ref.ok) return fail422(ref.issue.message)
         if (action.actionType === 'event_booking') {
           const eventAnswers = await checkAutomatedEventBookingConfig(

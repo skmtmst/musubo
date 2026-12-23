@@ -14,6 +14,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { api } from '@/lib/api'
 import type { DeliveryMode, ScenarioStep } from '@line-crm/shared'
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
+import { discardPartialCopy, duplicateDiscardedMessage } from '@/components/scenarios/duplicate-scenario'
 import { DuplicateAborted, ScenarioWithSteps, stepScheduleForClone } from './detail-model'
 
 export function useScenarioCopy({
@@ -250,6 +251,14 @@ export function useScenarioCopy({
       /*  ③：複製はその場にとどまり、下書きで作ったことをトーストで知らせる。コピーは一覧に下書きで並ぶ。 */
       notifyToast(copyName === `${scenario.name} のコピー` ? `「${scenario.name}」のコピーを下書きで作りました` : `「${copyName}」を下書きで作りました`)
     } catch (e) {
+      if (!sameScope()) return
+      if (e instanceof DuplicateAborted && await discardPartialCopy(e.copyId)) {
+        if (!sameScope()) return
+        setDuplicateRemainder(null)
+        setDuplicateOpen(false)
+        setError(duplicateDiscardedMessage(e.stage, e.message))
+        return
+      }
       if (!sameScope()) return
       const fieldFailure = saveErrors.capture(e);
 

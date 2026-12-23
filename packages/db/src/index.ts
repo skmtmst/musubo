@@ -50,7 +50,7 @@ export {
 } from './scenarios/index';
 export type {
   AccountScopedResource, CreateScenarioInput, CreateScenarioStepInput, DeliveryMode, FriendScenario, FriendScenarioStatus,
-  MessageType, MoveReferrer, PinnedScenarioAction, PinnedScenarioStep, Scenario, ScenarioActionReferenceIssue,
+  MessageType, InheritedAction, MoveReferrer, PinnedScenarioAction, PinnedScenarioStep, Scenario, ScenarioActionReferenceIssue,
   ScenarioDeliverySource, ScenarioPublishKey, ScenarioReferenceMismatch, ScenarioStep, ScenarioTriggerType, ScenarioVersion,
   ScenarioWithStepCount, ScenarioWithSteps, UpdateScenarioInput, UpdateScenarioStepInput,
 } from './scenarios/index';

@@ -3,7 +3,7 @@ import { checkAutomatedEventBookingConfig } from '../services/event-questions.js
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
-import { scenarioCopySourceConditions } from '../services/copy-source-conditions.js';
+import { scenarioCopyActions } from '../services/copy-source-conditions.js';
 import { parseCondition } from '../services/segment-query.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import type { ActionBody } from './scenario-action-input-types.js';
@@ -230,7 +230,7 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
         scenarioRow.line_account_id,
         JSON.parse(conditionCheck.json) as SegmentCondition,
         undefined,
-        { existingConditions: () => scenarioCopySourceConditions(c.env.DB, scenarioId, body.copiedFromScenarioId, 'action') },
+        { existingConditions: async () => (await scenarioCopyActions(c.env.DB, scenarioId, body)).conditions },
       );
       if (!condRef.ok) {
         return inputError(
@@ -243,6 +243,7 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
     }
     const refCheck = await validateScenarioActionReferences(
       c.env.DB, scenarioRow.line_account_id, actionType, body.config,
+      async () => (await scenarioCopyActions(c.env.DB, scenarioId, body)).actions,
     );
     if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["actionType","config"]);
     if (actionType === 'event_booking') {
@@ -310,10 +311,10 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
     const body = await c.req.json<ActionBody>();
 
     const existing = await c.env.DB.prepare(
-      `SELECT action_type, condition_json FROM scenario_actions WHERE id = ? AND scenario_id = ?`,
+      `SELECT action_type, config_json, condition_json FROM scenario_actions WHERE id = ? AND scenario_id = ?`,
     )
       .bind(actionId, scenarioId)
-      .first<{ action_type: string; condition_json: string | null }>();
+      .first<{ action_type: string; config_json: string; condition_json: string | null }>();
     if (!existing) return c.json({ success: false, error: 'アクションが見つかりません。' }, 404);
 
     const fields: string[] = [];
@@ -332,6 +333,7 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
       if (!scenarioRow) return c.json({ success: false, error: 'シナリオが見つかりません。' }, 404);
       const refCheck = await validateScenarioActionReferences(
         c.env.DB, scenarioRow.line_account_id, existing.action_type, body.config,
+        async () => [{ actionType: existing.action_type, config: parseJson(existing.config_json) }],
       );
       if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["config"]);
       if (existing.action_type === 'event_booking') {

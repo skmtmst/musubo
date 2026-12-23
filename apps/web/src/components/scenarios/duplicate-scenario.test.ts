@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DuplicateAborted, duplicateScenario } from './duplicate-scenario'
 
 const mocks = vi.hoisted(() => ({
-  get: vi.fn(), create: vi.fn(), update: vi.fn(), addStep: vi.fn(),
+  get: vi.fn(), create: vi.fn(), update: vi.fn(), addStep: vi.fn(), del: vi.fn(),
   listTriggers: vi.fn(), addTrigger: vi.fn(), listActions: vi.fn(), createAction: vi.fn(),
 }))
 vi.mock('@/lib/api', async (original) => ({
   ...await original<typeof import('@/lib/api')>(),
   api: { scenarios: {
-    get: mocks.get, create: mocks.create, update: mocks.update, addStep: mocks.addStep,
+    get: mocks.get, create: mocks.create, update: mocks.update, addStep: mocks.addStep, delete: mocks.del,
     triggers: { list: mocks.listTriggers, add: mocks.addTrigger },
     actions: { list: mocks.listActions, create: mocks.createAction },
   } },
@@ -49,6 +49,7 @@ beforeEach(() => {
   mocks.addTrigger.mockResolvedValue({ success: true, data: {} })
   mocks.listActions.mockImplementation(async id => ({ success: true, data: id === 'source-a' ? actions : [] }))
   mocks.createAction.mockResolvedValue({ success: true, data: {} })
+  mocks.del.mockResolvedValue({ success: true, data: null })
 })
 
 describe('シナリオ複製の任意の実行前確認', () => {
@@ -125,8 +126,10 @@ describe('シナリオ複製の任意の実行前確認', () => {
     wait.resolve({ success: true, data })
     const error = await pending.catch(error => error)
     expect(error).toBeInstanceOf(DuplicateAborted)
-    expect(error).toMatchObject({ copyId: 'copy-a', stage: expect.stringContaining(stage) })
+    expect(error).toMatchObject({ copyId: 'copy-a', stage: expect.stringContaining(stage), discarded: false })
     expect(error.message).toContain('権限が変わったため')
+    // 権限が無くなったあとは、消す操作も送らない。
+    expect(mocks.del).not.toHaveBeenCalled()
     expect(writeCount()).toBe(count)
     // 許可復帰だけでは勝手に残りを送らない。
     allowed = true
@@ -172,10 +175,27 @@ describe('シナリオ複製の任意の実行前確認', () => {
   it.each([
     ['update', 'シナリオ全体の設定'], ['addStep', '1通目のコピー'],
     ['addTrigger', '開始のきっかけ'], ['createAction', 'アクション'],
-  ] as const)('%sの既存API失敗でも部分コピーIDを残す', async (key, stage) => {
+  ] as const)('%sの失敗では作りかけのコピーだけを取り消し、段階と理由を返す', async (key, stage) => {
     mocks[key].mockRejectedValue(new Error('通信に失敗しました。'))
     const error = await duplicateScenario('source-a', 'コピー').catch(error => error)
-    expect(error).toMatchObject({ copyId: 'copy-a', stage: expect.stringContaining(stage) })
+    expect(error).toMatchObject({ copyId: 'copy-a', stage: expect.stringContaining(stage), discarded: true })
     expect(error.message).toContain('通信に失敗しました。')
+    expect(mocks.del).toHaveBeenCalledExactlyOnceWith('copy-a')
+  })
+
+  it.each([
+    ['断られた', () => mocks.del.mockResolvedValue({ success: false, error: '削除できません' })],
+    ['通信に失敗した', () => mocks.del.mockRejectedValue(new Error('offline'))],
+  ])('取り消しも%sときは、コピーが残っていることを隠さない', async (_label, fail) => {
+    fail()
+    mocks.createAction.mockResolvedValue({ success: false, error: '対応マークが見つかりません。' })
+    const error = await duplicateScenario('source-a', 'コピー').catch(error => error)
+    expect(error).toMatchObject({ copyId: 'copy-a', stage: 'アクション', discarded: false })
+    expect(error.message).toContain('対応マークが見つかりません。')
+  })
+
+  it('最後まで写せたコピーは消さない', async () => {
+    await duplicateScenario('source-a', 'コピー')
+    expect(mocks.del).not.toHaveBeenCalled()
   })
 })

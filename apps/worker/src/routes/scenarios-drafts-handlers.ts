@@ -2,7 +2,7 @@ import { parseQuestion } from '../features/scenarios/scenario-question/index.js'
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
-import { scenarioCopySourceConditions } from '../services/copy-source-conditions.js';
+import { scenarioCopyAudience, scenarioCopySteps } from '../services/copy-source-conditions.js';
 import { parseCondition } from '../services/segment-query.js';
 import { hasDeliveryAccess, type SegmentCondition } from '@line-crm/shared';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -415,7 +415,7 @@ export const put__api_scenarios_id_7 = async (c: Context<Env, "/api/scenarios/:i
           {
             existingConditions: async () => [
               parseCondition(ownerRow.audience_condition_json),
-              ...await scenarioCopySourceConditions(c.env.DB, id, body.copiedFromScenarioId, 'audience'),
+              ...await scenarioCopyAudience(c.env.DB, id, body),
             ],
           },
         );
@@ -554,6 +554,8 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
       targetCondition?: unknown;
       /** 複製のときの複製元。元の条件に入っていた保管済みの項目を引き継ぐ。 */
       copiedFromScenarioId?: string | null;
+      /** 「この通を複製」のときの、同じシナリオの元の通。 */
+      copiedFromStepId?: string | null;
       /** 質問メッセージ。 */
       question?: unknown;
       isDraft?: boolean;
@@ -641,7 +643,7 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
         ownerRow?.line_account_id ?? null,
         stepTarget.json ? (JSON.parse(stepTarget.json) as SegmentCondition) : null,
         { stepConditionType: body.conditionType ?? null, stepConditionValue: body.conditionValue ?? null },
-        { existingConditions: () => scenarioCopySourceConditions(c.env.DB, scenarioId, body.copiedFromScenarioId, 'step') },
+        { existingConditions: async () => (await scenarioCopySteps(c.env.DB, scenarioId, body)).conditions },
       );
       if (!stepRefCheck.ok) {
         return inputError(
@@ -656,7 +658,8 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
     if (!stepQuestion.ok) return inputError(c, { success: false, error: stepQuestion.error }, 400, ["question"]);
     const questionObject = parseQuestion(stepQuestion.json);
     if (questionObject?.choices.some(choice => choice.behavior === 'action')) {
-      const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, (await getScenarioById(c.env.DB, scenarioId))?.line_account_id ?? null);
+      const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, (await getScenarioById(c.env.DB, scenarioId))?.line_account_id ?? null,
+        true, 'question', async () => (await scenarioCopySteps(c.env.DB, scenarioId, body)).actions);
       if (issue) {
         return issue.fields
           ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)

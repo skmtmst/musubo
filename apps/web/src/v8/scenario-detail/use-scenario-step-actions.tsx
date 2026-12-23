@@ -6,6 +6,7 @@ import { emptyMessageKindState, parseMessageKind, type MessageKind, type Message
 import { emptyQuestion, planChoiceActionRemap, withChoiceKeys, type ScenarioQuestion } from '@/components/scenarios/question-editor'
 import { buildSchedulePayload, uiFromOffsetMinutes } from '@/components/scenarios/schedule-input'
 import { type SegmentCondition } from '@/components/shared/condition-builder'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { api, ApiError } from '@/lib/api'
 import { useFormErrors } from '@/lib/use-form-errors'
@@ -375,6 +376,8 @@ export function useScenarioStepActions({
     if (duplicatingStepId || !checkWrite()) return
     setDuplicatingStepId(step.id)
     setStepError('')
+    // 足せなかったときに、空けた番号を元へ戻す。残すと通の番号が飛ぶ。
+    let restoreOrder: (() => Promise<void>) | null = null
     try {
       /*
        * あいだに差し込むので、後ろの通を先に1つずつ送る。
@@ -395,6 +398,9 @@ export function useScenarioStepActions({
           setStepError('あいだに入れるための並べ替えに失敗しました。通信を確かめて、もう一度お試しください。')
           return
         }
+        restoreOrder = async () => {
+          await api.scenarios.reorderSteps(id, moving.map((st) => ({ stepId: st.id, stepOrder: st.stepOrder }))).catch(() => null)
+        }
       }
       if (!checkWrite()) return
       const res = await api.scenarios.addStep(id, {
@@ -407,11 +413,14 @@ export function useScenarioStepActions({
         onReachTagId: step.onReachTagId ?? null,
         afterSend: step.afterSend,
         targetCondition: (step.targetCondition as SegmentCondition | null) ?? null,
+        copiedFromStepId: step.id,
         question: (step.question as ScenarioQuestion | null) ?? null,
         isDraft: step.isDraft === true,
       })
       if (!checkWrite()) return
       if (!res.success) {
+        await restoreOrder?.()
+        if (!checkWrite()) return
         setStepError(res.error)
         return
       }
@@ -419,10 +428,12 @@ export function useScenarioStepActions({
       reloadStats()
     } catch (saveFailure) {
       if (!checkWrite()) return
+      await restoreOrder?.()
+      if (!checkWrite()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
-      setStepError('この通を複製できませんでした。時間をおいて、もう一度お試しください。') }
+      setStepError(japaneseDetailOf(saveFailure) || 'この通を複製できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
       if (currentScope()) setDuplicatingStepId(null)
     }

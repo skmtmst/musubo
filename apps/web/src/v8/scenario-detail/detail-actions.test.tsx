@@ -405,7 +405,8 @@ describe('通の複製は後ろをずらしてから足す', () => {
       { stepId: 'step-2', stepOrder: 3 },
     ])
     expect(calls.reorderSteps.mock.invocationCallOrder[0]).toBeLessThan(calls.addStep.mock.invocationCallOrder[0])
-    expect(calls.addStep.mock.calls[0][1]).toMatchObject({ stepOrder: 2, messageContent: 'ご登録ありがとうございます。' })
+    expect(calls.addStep.mock.calls[0][1]).toMatchObject({ stepOrder: 2, messageContent: 'ご登録ありがとうございます。', copiedFromStepId: 'step-1' })
+    expect(calls.reorderSteps).toHaveBeenCalledOnce()
   })
 
   it('時刻は方式に合う欄だけ、絞り込み・質問・下書きの別・送信後の止め方まで写す', async () => {
@@ -437,6 +438,22 @@ describe('通の複製は後ろをずらしてから足す', () => {
     await chooseMenuItem('この通を複製')
     await screen.findByText('あいだに入れるための並べ替えに失敗しました。通信を確かめて、もう一度お試しください。')
     expect(calls.addStep).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['success:false', () => calls.addStep.mockResolvedValueOnce({ success: false, error: '条件に含まれる対応マークが見つかりません。' })],
+    ['422', () => calls.addStep.mockRejectedValueOnce(Object.assign(new Error('条件に含まれる対応マークが見つかりません。'), { name: 'ApiError', status: 422 }))],
+  ])('足せなかったら（%s）空けた番号を元へ戻し、理由を出す', async (_label, refuse) => {
+    refuse()
+    await render()
+    await openStepForm(0)
+    await openRowMenu(1)
+    await chooseMenuItem('この通を複製')
+    await screen.findByText('条件に含まれる対応マークが見つかりません。')
+    expect(calls.reorderSteps.mock.calls.map(([, orders]) => orders)).toEqual([
+      [{ stepId: 'step-3', stepOrder: 4 }, { stepId: 'step-2', stepOrder: 3 }],
+      [{ stepId: 'step-3', stepOrder: 3 }, { stepId: 'step-2', stepOrder: 2 }],
+    ])
   })
 
   it('足す口が success:false を返したら、その理由を通のエラーに出す', async () => {
@@ -498,6 +515,7 @@ describe('シナリオの複製は通の中身を落とさない', () => {
     calls.addStep.mockImplementation(async (_id: string, body: { stepOrder: number }) => body.stepOrder === 2
       ? { success: false, error: '通をコピーできませんでした' }
       : ok({ id: `copied-${body.stepOrder}` }))
+    calls.remove.mockResolvedValue({ success: false, error: '削除できません' })
     await render()
     await runDuplicate()
     await screen.findByText('前回の複製が途中で止まり、作りかけのコピーが残っています')
@@ -508,10 +526,22 @@ describe('シナリオの複製は通の中身を落とさない', () => {
     expect(screen.getByRole('link', { name: 'コピーを確認する' }).getAttribute('href')).toBe('/scenarios/detail?id=copy-1')
   })
 
+  it('途中で断られたら作りかけのコピーを取り消し、止まった段階と理由を出す', async () => {
+    calls.actionCreate.mockResolvedValue({ success: false, error: '対応マークが見つかりません。選び直してください。' })
+    calls.remove.mockResolvedValue(ok(null))
+    await render()
+    await runDuplicate()
+    await waitFor(() => expect(host.textContent).toContain('「アクション」を写せなかったため、複製を取り消しました。対応マークが見つかりません。選び直してください。'))
+    expect(calls.remove).toHaveBeenCalledExactlyOnceWith('copy-1')
+    expect(screen.queryByText('前回の複製が途中で止まり、作りかけのコピーが残っています')).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'このシナリオを複製する' })).toBeNull()
+  })
+
   it('SCENARIO-09: 続きからやり直すと新しいコピーを作らず、コピーに既にある通は足さない', async () => {
     calls.addStep.mockImplementation(async (_id: string, body: { stepOrder: number }) => body.stepOrder === 2
       ? { success: false, error: '通をコピーできませんでした' }
       : ok({ id: `copied-${body.stepOrder}` }))
+    calls.remove.mockResolvedValue({ success: false, error: '削除できません' })
     await render()
     await runDuplicate()
     await screen.findByText('前回の複製が途中で止まり、作りかけのコピーが残っています')

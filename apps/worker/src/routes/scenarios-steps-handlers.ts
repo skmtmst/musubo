@@ -1,4 +1,5 @@
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
+import { questionInheritedActions } from '../services/copy-source-conditions.js';
 import { jstCalendar as japanCalendar, type SegmentCondition } from '@line-crm/shared';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
@@ -251,7 +252,11 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
       const questionObject = parseQuestion(checked.json);
       if (questionObject?.choices.some(choice => choice.behavior === 'action')) {
         const scenario = await getScenarioById(c.env.DB, scenarioId);
-        const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, scenario?.line_account_id ?? null);
+        const issue = await prepareQuestionActionsDetail(c.env.DB, questionObject, scenario?.line_account_id ?? null, true, 'question', async () => {
+          const saved = await c.env.DB.prepare('SELECT question_json FROM scenario_steps WHERE id = ? AND scenario_id = ?')
+            .bind(stepId, scenarioId).first<{ question_json: string | null }>();
+          return questionInheritedActions(saved?.question_json);
+        });
         if (issue) {
           return issue.fields
             ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)

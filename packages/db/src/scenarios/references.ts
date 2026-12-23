@@ -1,4 +1,4 @@
-import { type AccountScopedResource, type ActionReferenceCheck, type ScenarioReferenceMismatch } from './types.js';
+import { type AccountScopedResource, type ActionReferenceCheck, type InheritedAction, type ScenarioReferenceMismatch } from './types.js';
 
 
 export const ACCOUNT_SCOPED_TABLES: Record<AccountScopedResource, string> = {
@@ -49,12 +49,16 @@ export async function resourceExists(db: D1Database, table: string, id: string):
  * 資源側の共通（NULL）は tag/template/scenario の3種だけ通し、それ以外へは
  * 推測で広げない。通すのは「ある」だけでなく「そのシナリオで使える」行だけ。
  * 書き込みはしない。呼び側が保存の前に呼ぶ。
+ *
+ * inheritedActions を渡すと、同じ種類のアクションが同じ項目を指していたときに限り、
+ * 保管済みの対応マーク・友だち情報欄を通す。削除済み・別アカウントは通さない。
  */
 export async function validateScenarioActionReferences(
   db: D1Database,
   scenarioAccountId: string | null,
   actionType: string,
   config: unknown,
+  inheritedActions?: () => Promise<InheritedAction[]>,
 ): Promise<ActionReferenceCheck> {
   if (!scenarioAccountId) return { ok: true };
   const c = (typeof config === 'object' && config !== null && !Array.isArray(config))
@@ -103,21 +107,23 @@ export async function validateScenarioActionReferences(
     field: string,
     id: string,
   ): Promise<ActionReferenceCheck> => {
-    const statusGuard = statusColumn === 'archived_at'
-      ? 'AND t.archived_at IS NULL'
-      : `AND t.status != 'archived'`;
+    const archived = statusColumn === 'archived_at' ? 't.archived_at IS NOT NULL' : `t.status = 'archived'`;
     const usable = await db
       .prepare(
-        `SELECT t.id AS id
+        `SELECT t.id AS id, CASE WHEN ${archived} THEN 1 ELSE 0 END AS archived
            FROM ${table} t
            LEFT JOIN ${scopeTable} s ON s.${scopeColumn} = t.id
-          WHERE t.id = ? ${statusGuard}
+          WHERE t.id = ?
             AND COALESCE(s.tenant_id, '${SCENARIO_LEGACY_TENANT_ID}') = ?
             AND (s.line_account_id = ? OR s.line_account_id IS NULL)`,
       )
       .bind(id, scenarioTenantId, scenarioAccountId)
-      .first<{ id: string }>();
-    if (usable) return { ok: true };
+      .first<{ id: string; archived: number }>();
+    if (usable && Number(usable.archived) !== 1) return { ok: true };
+    if (usable && (await inheritedActions?.() ?? []).some((item) =>
+      item.actionType === actionType && (item.config as Record<string, unknown> | null)?.[field] === id)) {
+      return { ok: true };
+    }
     const row = await db
       .prepare(
         statusColumn === 'archived_at'

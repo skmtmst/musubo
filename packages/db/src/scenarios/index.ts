@@ -13,6 +13,7 @@ export {
   type ScenarioWithStepCount,
   type CreateScenarioInput,
   type UpdateScenarioInput,
+  type InheritedAction,
   type MoveReferrer,
   type CreateScenarioStepInput,
   type UpdateScenarioStepInput,

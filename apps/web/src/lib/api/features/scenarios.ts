@@ -183,6 +183,8 @@ export const scenariosMethods = {
         targetCondition?: unknown
         /** 複製のときの複製元。元に入っていた保管済みの項目を引き継ぐ。 */
         copiedFromScenarioId?: string
+        /** 「この通を複製」のときの、同じシナリオの元の通。 */
+        copiedFromStepId?: string
         /** 質問メッセージ（分岐）。 */
         question?: unknown
         isDraft?: boolean

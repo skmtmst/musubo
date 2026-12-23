@@ -690,6 +690,17 @@ describe('保持した書込操作の実行直前の判定', () => {
     await undo.queue[1].commit()
     expect(reorder).toHaveBeenCalledTimes(1)
   })
+  test.each([
+    [true, '「アクション」を写せなかったため、複製を取り消しました。対応マークが見つかりません。'],
+    [false, '複製が「アクション」で止まりました。作成済みのコピーを一覧で確認してください。'],
+  ])('複製が途中で止まったら、コピーを取り消せたか（%s）で知らせを分ける', async (discarded, message) => {
+    const { DuplicateAborted } = await import('@/components/scenarios/duplicate-scenario')
+    duplicate.mockRejectedValueOnce(new DuplicateAborted('copy-1', 'アクション', new Error('対応マークが見つかりません。'), discarded))
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'シナリオ「新規登録7日間フォロー」の操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '複製する', exact: true }))
+    expect(await screen.findByText(message)).toBeTruthy()
+  })
   test('複製の共通手順へ最新判定を渡し、切替後にコピーを勝手に再開しない', async () => {
     const response = pending<string>(); duplicate.mockReturnValueOnce(response.promise)
     await mount()

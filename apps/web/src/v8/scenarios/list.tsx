@@ -71,7 +71,7 @@ import ReorderHandle from '@/components/shared/reorder-handle'
 import ScenarioDeleteDialog from './delete-dialog'
 import ScenarioMoveDialog from './move-dialog'
 import { scenarioAccountTargets } from './list-account-targets';
-import { duplicateScenario, DuplicateAborted } from '@/components/scenarios/duplicate-scenario';
+import { duplicateScenario, duplicateDiscardedMessage, DuplicateAborted } from '@/components/scenarios/duplicate-scenario';
 import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 
@@ -805,7 +805,9 @@ export default function ScenariosListV8() {
     } catch (e) {
       if (!currentScope() || duplicateRun.current !== ticket) return
       if (e instanceof DuplicateAborted) {
-        setDuplicateError(`複製が「${e.stage}」で止まりました。作成済みのコピーを一覧で確認してください。`)
+        setDuplicateError(e.discarded
+          ? duplicateDiscardedMessage(e.stage, e.message)
+          : `複製が「${e.stage}」で止まりました。作成済みのコピーを一覧で確認してください。`)
       } else {
         setDuplicateError(describeApiFailure(e, '複製'))
       }

@@ -160,6 +160,110 @@ describe('シナリオの複製で保管済みの項目を引き継ぐ', () => {
   });
 });
 
+const markAction = (markId: string) => ({ actionType: 'support_mark', config: { markId } });
+const fieldAction = (fieldId: string) => ({ actionType: 'friend_field', config: { fieldId, op: 'set', value: '済' } });
+const question = (...actions: Array<ReturnType<typeof markAction> | ReturnType<typeof fieldAction>>) =>
+  ({ text: '選んでください', tapMode: 'single', choices: [{ label: 'はい', behavior: 'action', actions: actions.map((a) => ({ ...a, onFailure: 'continue' })) }] });
+const setSourceActions = (...actions: Array<ReturnType<typeof markAction> | ReturnType<typeof fieldAction>>) => {
+  run(`DELETE FROM scenario_actions WHERE scenario_id = 'source'`);
+  actions.forEach((a, i) => run(`INSERT INTO scenario_actions (id, scenario_id, hook, sort_order, action_type, config_json)
+    VALUES (?, 'source', 'scenario_completed', ?, ?, ?)`, `source-config-${i}`, i, a.actionType, JSON.stringify(a.config)));
+};
+const saveConfig = (id: string, action: ReturnType<typeof markAction> | ReturnType<typeof fieldAction>, from?: unknown) =>
+  api(`/api/scenarios/${id}/actions`, 'POST', { hook: 'scenario_completed', ...action, copiedFromScenarioId: from });
+const saveQuestion = (id: string, value: unknown, from: Record<string, unknown> = {}, stepOrder = 1) =>
+  api(`/api/scenarios/${id}/steps`, 'POST', { stepOrder, delayMinutes: 0, messageType: 'text', messageContent: '質問', question: value, ...from });
+
+describe('アクションの中身が指す保管済みの項目を引き継ぐ', () => {
+  it.each([['対応マーク', markAction, 'mark-old', 'mark-other'], ['友だち情報欄', fieldAction, 'field-old', 'field-other']] as const)(
+    '%s：元に入っていた保管済みだけを引き継ぎ、編集と公開ができる', async (label, action, old, other) => {
+      run(`INSERT INTO friend_fields (id, name, field_key, type, status) VALUES ('field-other', '別の旧項目', 'other_field', 'text', 'archived')`);
+      run(`INSERT INTO friend_field_scopes (field_id, tenant_id, line_account_id, created_at) VALUES ('field-other', ?, 'acc-1', '2026-09-01')`, DEFAULT_TENANT_ID);
+      insertScenario('source', 'acc-1', 1);
+      setSourceActions(action(old));
+      const id = await newScenario();
+      for (const from of [undefined, 'no-such-scenario']) {
+        const refused = await saveConfig(id, action(old), from);
+        expect(refused.status).toBe(400);
+        expect(refused.body.error).toContain(label);
+      }
+      expect((await saveConfig(id, action(other), 'source')).status).toBe(400);
+      expect((await saveConfig(id, action(old), 'source')).status).toBe(200);
+
+      const actionId = get<{ id: string }>(`SELECT id FROM scenario_actions WHERE scenario_id = ?`, id).id;
+      expect((await api(`/api/scenarios/${id}/actions/${actionId}`, 'PUT', { config: action(old).config })).status).toBe(200);
+      expect((await api(`/api/scenarios/${id}/actions/${actionId}`, 'PUT', { config: action(other).config })).status).toBe(400);
+      expect((await addStep(id, null)).status).toBe(201);
+      expect((await api(`/api/scenarios/${id}/publish`, 'POST', {}, { 'Idempotency-Key': 'copy-publish-0002' })).status).toBe(200);
+    });
+
+  it('元に入っていても削除済み・別の店・別の種類で使っていた項目は断る', async () => {
+    insertScenario('source', 'acc-1', 1);
+    const id = await newScenario();
+    for (const [markId, reason] of [['mark-deleted', '見つかりません'], ['mark-shop2', '対応マーク']]) {
+      setSourceActions(markAction(markId));
+      const refused = await saveConfig(id, markAction(markId), 'source');
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toContain(reason);
+    }
+    setSourceActions({ actionType: 'friend_field', config: { fieldId: 'mark-old', op: 'set', value: '', markId: 'mark-old' } } as ReturnType<typeof fieldAction>);
+    expect((await saveConfig(id, markAction('mark-old'), 'source')).status).toBe(400);
+  });
+
+  it('別の店の複製元・動いている複製先では引き継がない', async () => {
+    insertScenario('source', 'acc-2', 1);
+    setSourceActions(markAction('mark-old'));
+    expect((await saveConfig(await newScenario(), markAction('mark-old'), 'source')).status).toBe(400);
+    run(`UPDATE scenarios SET line_account_id = 'acc-1' WHERE id = 'source'`);
+    run(`INSERT INTO scenarios (id, name, trigger_type, line_account_id, is_active) VALUES ('live', '配信中', 'manual', 'acc-1', 1)`);
+    expect((await saveConfig('live', markAction('mark-old'), 'source')).status).toBe(400);
+  });
+
+  it('質問の選択肢の中のアクションも、元に入っていた保管済みだけを引き継いで編集できる', async () => {
+    insertScenario('source', 'acc-1', 1);
+    const value = question(markAction('mark-old'), fieldAction('field-old'));
+    run(`UPDATE scenario_steps SET question_json = ? WHERE scenario_id = 'source'`, JSON.stringify(value));
+    const id = await newScenario();
+    expect((await saveQuestion(id, value)).status).toBe(422);
+    expect((await saveQuestion(id, question(markAction('mark-other')), { copiedFromScenarioId: 'source' })).status).toBe(422);
+    const copied = await saveQuestion(id, value, { copiedFromScenarioId: 'source' });
+    expect(copied.status).toBe(201);
+    const path = `/api/scenarios/${id}/steps/${copied.body.data.id}`;
+    expect((await api(path, 'PUT', { question: { ...value, text: '選び直してください' } })).status).toBe(200);
+    expect((await api(path, 'PUT', { question: question(markAction('mark-other')) })).status).toBe(422);
+  });
+});
+
+describe('この通を複製で保管済みの項目を引き継ぐ', () => {
+  const copyStep = (id: string, condition: unknown, copiedFromStepId?: unknown, value: unknown = null) =>
+    api(`/api/scenarios/${id}/steps`, 'POST', { stepOrder: 2, delayMinutes: 0, messageType: 'text', messageContent: '1通目', targetCondition: condition, question: value, copiedFromStepId });
+
+  it('配信中のシナリオでも、元の通の条件と質問に入っていた保管済みを引き継ぐ', async () => {
+    insertScenario('source', 'acc-1', 1);
+    const value = question(markAction('mark-old'));
+    run(`UPDATE scenario_steps SET question_json = ? WHERE id = 'source-step'`, JSON.stringify(value));
+    expect((await copyStep('source', stepTarget, 'source-step', value)).status).toBe(201);
+  });
+
+  it('元の通が無い・別のシナリオの通・元の通に入っていない保管済みは断る', async () => {
+    insertScenario('source', 'acc-1', 1);
+    insertScenario('neighbor', 'acc-1', 1);
+    for (const from of [undefined, 'no-such-step', 'neighbor-step']) {
+      expect((await copyStep('source', stepTarget, from)).body.reason).toBe('archived');
+    }
+    // 配信対象にある保管済みでも、元の通に無ければ引き継がない。
+    expect((await copyStep('source', all(mark('mark-old')), 'source-step')).body.reason).toBe('archived');
+    expect((await copyStep('source', null, 'source-step', question(markAction('mark-old')))).status).toBe(422);
+  });
+
+  it.each([['mark-deleted', 'missing'], ['mark-shop2', 'cross_account']])('元の通に入っていても %s は理由を返して断る', async (markId, reason) => {
+    insertScenario('source', 'acc-1', 1);
+    const condition = all(mark(markId));
+    run(`UPDATE scenario_steps SET target_condition_json = ? WHERE id = 'source-step'`, JSON.stringify(condition));
+    expect((await copyStep('source', condition, 'source-step')).body.reason).toBe(reason);
+  });
+});
+
 const settings = (condition: unknown, account = 'acc-1') => ({
   name: 'リマインダのコピー', lineAccountId: account, triggerType: 'manual', deliveryMode: 'time', targetCondition: condition,
   stopConditions: {},
@@ -178,7 +282,7 @@ const copyReminder = (condition: unknown, from?: unknown) =>
   api('/api/reminders/drafts', 'POST', { ...settings(condition), copiedFromReminderId: from });
 
 describe('リマインダの複製で保管済みの項目を引き継ぐ', () => {
-  it('保管済みを引き継いだ下書きを作り、編集と公開前の確かめができる', async () => {
+  it('保管済みを引き継いだ下書きを作り、編集と公開ができる', async () => {
     const copied = await copyReminder(audience, await sourceReminder());
     expect(copied.status).toBe(201);
     const id = copied.body.data.reminderId as string;
@@ -189,8 +293,11 @@ describe('リマインダの複製で保管済みの項目を引き継ぐ', () =
     const added = await api(`/api/reminders/${id}/draft`, 'PUT', settings(all(mark('mark-old'), mark('mark-other'))));
     expect(added.status).toBe(422);
     expect(added.body.error).toContain('保管済みの対応マーク');
-    const checked = await api(`/api/reminders/${id}/validate`, 'POST');
-    expect(checked.status).toBe(200);
+    // テスト送信だけは済んだことにして、公開の口をそのまま通す。
+    run(`UPDATE reminder_versions SET last_test_status = 'succeeded' WHERE reminder_id = ?`, id);
+    const published = await api(`/api/reminders/${id}/publish`, 'POST');
+    expect(published.body).toMatchObject({ success: true, data: { status: 'published' } });
+    expect(get(`SELECT current_published_version_id IS NOT NULL AS published FROM reminders WHERE id = ?`, id)).toEqual({ published: 1 });
   });
 
   it('複製元が無い・元に入っていない保管済みは断る', async () => {

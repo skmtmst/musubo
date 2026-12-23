@@ -4,8 +4,9 @@
  * 一覧からの複製は ★V8 の複製ダイアログ（）が入口。
  * 詳細画面（scenario-detail-client.tsx）には同じ手順がまだ内蔵されており、
  * 途中止まりの続きから再開する（duplicateRemainder）まで担っている。
- * 一覧は新しい入口なので「作りかけを続きから」は持たず、止まったら
- * どこで止まったかを DuplicateAborted で伝える。
+ * どちらも、途中で止まったら作りかけのコピーを取り消す（discardPartialCopy）。
+ * 一覧は「作りかけを続きから」を持たず、どこで止まったかと
+ * 取り消せたかどうかを DuplicateAborted で伝える。
  *
  * 手順は詳細画面と同じ：
  *   1. 止めた状態のコピーを作る（isActive: false）
@@ -28,9 +29,25 @@ export class DuplicateAborted extends Error {
     /** どの段階で止まったか（運用者の言葉）。 */
     readonly stage: string,
     cause?: unknown,
+    /** 作りかけのコピーを取り消せたか。false なら一覧に残っている。 */
+    readonly discarded = false,
   ) {
     super(describeApiFailure(cause, '複製'))
   }
+}
+
+/** 作りかけのコピーを取り消す。取り消せたときだけ true。元のシナリオには触らない。 */
+export async function discardPartialCopy(copyId: string): Promise<boolean> {
+  try {
+    return (await api.scenarios.delete(copyId)).success
+  } catch {
+    return false
+  }
+}
+
+/** 作りかけのコピーを取り消したときに出す文。 */
+export function duplicateDiscardedMessage(stage: string, reason: string): string {
+  return `「${stage}」を写せなかったため、複製を取り消しました。${reason}`
 }
 
 /*
@@ -57,6 +74,7 @@ function stepScheduleForClone(
 
 /**
  * シナリオを丸ごと複製し、作ったコピーのIDを返す。
+ * 途中で止まったら作りかけのコピーを取り消し、DuplicateAborted を投げる。
  *
  * @param sourceId 写す元のシナリオID
  * @param copyName コピーの名前（呼び出し側のダイアログが決める）
@@ -67,6 +85,16 @@ export async function duplicateScenario(
   copyName: string,
   canWriteNow?: () => boolean,
 ): Promise<string> {
+  try {
+    return await copyScenario(sourceId, copyName, canWriteNow)
+  } catch (cause) {
+    // 権限が変わったあとは消す操作も送らず、コピーが残っていることを伝える。
+    if (!(cause instanceof DuplicateAborted) || (canWriteNow && !canWriteNow())) throw cause
+    throw new DuplicateAborted(cause.copyId, cause.stage, cause, await discardPartialCopy(cause.copyId))
+  }
+}
+
+async function copyScenario(sourceId: string, copyName: string, canWriteNow?: () => boolean): Promise<string> {
   const requireWrite = () => {
     if (canWriteNow && !canWriteNow()) throw new Error('権限が変わったため、複製を中止しました。')
   }

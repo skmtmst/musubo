@@ -1,7 +1,7 @@
 'use client'
 
 import { contentExcerpt } from '@/lib/broadcast-summary'
-import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { describeApiFailure, isApiErrorInstance, japaneseDetailOf } from '@/components/shared/api-error-message'
 
 import { type ScenarioQuestion } from '@/components/scenarios/question-editor';
 import { type OnCompleteMode } from '@/components/scenarios/scenario-dialogs';
@@ -174,7 +174,7 @@ export class DuplicateAborted extends Error {
     readonly stage: string,
     cause?: unknown,
   ) {
-    super(japaneseDetailOf(cause) || '複製できませんでした')
+    super(isApiErrorInstance(cause) ? japaneseDetailOf(cause) || '複製できませんでした' : describeApiFailure(cause, '複製'))
   }
 }
 
