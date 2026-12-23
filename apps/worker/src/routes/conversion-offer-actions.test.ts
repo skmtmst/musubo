@@ -312,6 +312,57 @@ describe('N-212 承認確定時の案件動作', () => {
     expect(notices()).toHaveLength(3);
   });
 
+  /** 指定した SQL だけを、呼ぶたびに文の違う例外で落とす。上流の相関 ID や入力値が混ざった例外の代わり。 */
+  function dbFailingWith(match: (sql: string) => boolean): D1Database {
+    let n = 0;
+    return new Proxy(sqlite.db, {
+      get(target, key) {
+        if (key === 'prepare') return (sql: string) => {
+          if (match(sql)) throw new Error(`D1_ERROR 相関ID=corr-${++n} 顧客=山田花子 token=fixture-secret`);
+          return target.prepare(sql);
+        };
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+
+  test.each([
+    ['シナリオ開始', (sql: string) => /INSERT[\s\S]*INTO friend_scenarios/i.test(sql)],
+    ['タグ付与', (sql: string) => /INSERT[\s\S]*INTO friend_tags\b/i.test(sql)],
+  ])('%s の同じ障害は、例外の文が毎回違っても通知1件で、例外の文はどこにも出ない', async (label, match) => {
+    seedTag('tag-a', 'acc-1');
+    seedScenario('scn-a', 'acc-1');
+    seedOffer('off-1', 'acc-1', label === 'タグ付与' ? { tagId: 'tag-a' } : { scenarioId: 'scn-a' });
+    seedLink('REF-OK', 'off-1');
+    seedEvent('ev-1', 'REF-OK');
+    const db = dbFailingWith(match);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const answers: string[] = [];
+      for (const expectedStatus of ['pending', 'approved', 'approved']) {
+        const res = await patch('ev-1', { status: 'approved', expectedStatus }, owner, db);
+        expect(res.status).toBe(422);
+        answers.push(await res.text());
+      }
+      expect(notices()).toHaveLength(1);
+      const saved = JSON.stringify(sqlite.raw.prepare('SELECT title, body, metadata FROM notifications').all());
+      const logs = log.mock.calls.map((call) => String(call[0]));
+      for (const text of [saved, ...answers, ...logs]) expect(text).not.toMatch(/corr-|山田花子|fixture-secret|D1_ERROR/);
+      expect(logs.map((line) => JSON.parse(line)).filter((entry) => entry.code === 'conversions.run_approved_conversion_offer_actions_failed'))
+        .toEqual(Array.from({ length: 3 }, () => expect.objectContaining({ failedCount: 1, failureKind: 'error' })));
+    } finally { log.mockRestore(); }
+  });
+
+  test('やり直せる失敗がやり直せない失敗に変わったら、別の案内として残る', async () => {
+    const id = seedBrokenTag(1);
+    await patch(id, { status: 'approved', expectedStatus: 'pending' });
+    sqlite.raw.prepare(`UPDATE notifications SET metadata=json_set(metadata,'$.retryable',json('true'))`).run();
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    await patch(id, { status: 'approved', expectedStatus: 'approved' });
+    expect(notices()).toHaveLength(2);
+  });
+
   test('よその契約先・ほかの店の同じ形の通知や、壊れた通知には止められない', async () => {
     const id = seedBrokenTag(1);
     await patch(id, { status: 'approved', expectedStatus: 'pending' });

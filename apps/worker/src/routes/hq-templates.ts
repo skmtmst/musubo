@@ -16,7 +16,6 @@ import { TEMPLATE_KINDS, type TemplateKindCounts, type TemplateKind } from '@lin
 
 import { listTemplateFolders, saveTemplateFolder, deleteTemplateFolder, duplicateTemplate } from '../services/hq-templates/folders.js';
 import { listMessageReferences } from '../services/hq-templates/message-card-references.js';
-import { assertHqImageUnused } from '../services/hq-templates/authoring-media-usage.js';
 import { deleteHqImage, uploadHqImage, uploadHqImagemap } from '../services/hq-templates/authoring-media.js';
 import { TemplateHqTemplateError } from '../services/hq-templates/template.js';
 import { createHqMediaSession, completeHqMediaSession, cancelHqMediaSession, listHqRegisteredMedia } from '../services/hq-media.js';
@@ -53,7 +52,6 @@ const reasons: Record<string, string> = {
   UPLOAD_UNCONFIRMED: 'アップロードの完了を確認できません。もう一度確認してください',
   MEDIA_SCAN_PENDING: 'ファイルの安全性を確かめています。少し待って再確認してください',
   MEDIA_IN_USE: '保存済みのファイルは削除できません',
-  MEDIA_USAGE_UNVERIFIED: '使われていないことを確認できないため、ファイルを残しました',
   SOURCE_MEDIA_UNAVAILABLE: 'ファイルを確認できません。選び直してください',
   DISPLAY_TAG_UNAVAILABLE: '配り先に同じ名前の有効なタグが1件あるか確認してください',
   LIFF_UNAVAILABLE: '配り先のLINEアカウントにLIFFが設定されていません。LIFFを設定してから配り直してください',
@@ -124,13 +122,17 @@ hqTemplates.delete('/api/hq/templates/media', async c => {
   try {
     const key = c.req.query('r2Key');
     if (key?.startsWith(`hq-templates/${auth.tenantId}/uploads/`)) {
-      // 使われていないと確かめられた時だけ消す。確認の途中で失敗した時は例外のまま抜け、ファイルを残す。
-      await assertHqImageUnused(dbFor(c.env), auth.tenantId, key);
+      // 履歴を含む保存済みの版・実行が参照するファイルは保持する。
+      const adopted = await dbFor(c.env).prepare(`SELECT 1 AS used WHERE EXISTS(
+        SELECT 1 FROM hq_template_versions v,json_tree(v.definition_json) j WHERE v.tenant_id=? AND j.type='text' AND (j.value=? OR j.value LIKE ?))
+        OR EXISTS(SELECT 1 FROM hq_broadcast_runs r,json_tree(r.input_json) j WHERE r.tenant_id=? AND j.type='text' AND (j.value=? OR j.value LIKE ?))`)
+        .bind(auth.tenantId,key,`%/images/${key}`,auth.tenantId,key,`%/images/${key}`).first();
+      if (adopted) throw new HqTemplateError('MEDIA_IN_USE', 409);
     }
     const data = await deleteHqImage(c.env.IMAGES, auth, c.req.query('r2Key'));
     return c.json({ success: true, data });
   } catch (error) {
-    if (error instanceof TemplateHqTemplateError) throw new HqTemplateError(error.code, error.code === 'NOT_FOUND' ? 404 : error.code === 'MEDIA_IN_USE' ? 409 : 422);
+    if (error instanceof TemplateHqTemplateError) throw new HqTemplateError(error.code, error.code === 'NOT_FOUND' ? 404 : 422);
     throw error;
   }
 });
