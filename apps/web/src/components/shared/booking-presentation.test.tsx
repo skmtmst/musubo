@@ -283,3 +283,12 @@ it('現在時刻の線と時刻の札は赤の変数（--color-danger）を使�
     await window.happyDOM.close()
   }
 })
+
+it('細い帯に出す開始の時刻は読み上げに重ねず、渡さない盤では出さない', () => {
+  const { container, rerender } = render(<BookingCardContent name="見本" time="19:00〜21:00" compactStart="19:00" menu="" />)
+  const start = container.querySelector('[data-booking-start]')!
+  expect(start.textContent).toBe('19:00')
+  expect(start.getAttribute('aria-hidden')).toBe('true')
+  rerender(<BookingCardContent name="見本" time="19:00〜21:00" menu="" />)
+  expect(container.querySelector('[data-booking-start]')).toBeNull()
+})
