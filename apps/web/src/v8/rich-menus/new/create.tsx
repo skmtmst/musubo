@@ -44,7 +44,8 @@ savePublishPlanDraft,
 type PublishPlanInput,
 } from '@/v8/rich-menus/edit/publish-plan-draft'
 import { useScheduleSubmit } from '@/v8/rich-menus/edit/schedule-submit'
-import { isAreaActionConfigured,pruneStaleAreaTags,pruneStaleAreaTemplates } from '@/components/rich-menus/action-drafts'
+import { isAreaActionConfigured } from '@/components/rich-menus/action-drafts'
+import { candidateStatusOf, LOADING_KIND_STATUS, staleCandidateReasonOf, type CandidateKind, type CandidateKindStatus } from './create-candidate-status'
 import { intentLabelOf,intentOf } from '@/components/rich-menus/area-properties'
 import { areaDisplayName } from '@/components/rich-menus/canvas-editor'
 import { type Area } from '../../../components/rich-menus/area-types'
@@ -126,8 +127,6 @@ function stepFromParam(key: string | null): StepKey | null {
  * `editGroupId` を渡すと、その下書き（またはいまのメニュー）を読み込んで同じウィザードで直す
  * （/rich-menus/edit の V8）。読み込むまでは手順の中身を出さず、すべての手順へ戻れる。
  */
-type CandidateKindStatus = 'loading' | 'ready' | 'error' | 'forbidden'
-const LOADING_KIND_STATUS: Record<'tags' | 'templates' | 'forms' | 'trackedLinks', CandidateKindStatus> = { tags: 'loading', templates: 'loading', forms: 'loading', trackedLinks: 'loading' }
 
 export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { editGroupId?: string; host?: RichMenuCreateHost; initialStep?: string } = {}) {
   const router = useListNavigationRouter()
@@ -214,7 +213,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [candidateScope, setCandidateScope] = useState<{
     accountId: string | null; tags: Set<string> | null; templates: Set<string> | null
   } | null>(null)
-  const [kindStatus, setKindStatus] = useState<Record<'tags' | 'templates' | 'forms' | 'trackedLinks', CandidateKindStatus>>(LOADING_KIND_STATUS)
+  const [kindStatus, setKindStatus] = useState<Record<CandidateKind, CandidateKindStatus>>(LOADING_KIND_STATUS)
   const candidateLoadGeneration = useRef(0)
   const candidateAccountRef = useRef<string | null>(null)
 
@@ -430,9 +429,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       tags: tagRes.status === 'fulfilled' && tagRes.value.success ? new Set(tagRes.value.data.map(({ id }) => id)) : null,
       templates: templateRes.status === 'fulfilled' && templateRes.value.success ? new Set(templateRes.value.data.map(({ id }) => id)) : null,
     })
-    const statusOf = (res: PromiseSettledResult<{ success: boolean }>): CandidateKindStatus =>
-      res.status === 'fulfilled' && res.value.success ? 'ready' : res.status === 'rejected' && isForbidden(res.reason) ? 'forbidden' : 'error'
-    setKindStatus({ tags: statusOf(tagRes), templates: statusOf(templateRes), forms: statusOf(formRes), trackedLinks: statusOf(linkRes) })
+    setKindStatus({ tags: candidateStatusOf(tagRes), templates: candidateStatusOf(templateRes), forms: candidateStatusOf(formRes), trackedLinks: candidateStatusOf(linkRes) })
     const failed: string[] = []
     let firstError: unknown = null
     const noteFailure = (label: string, res: unknown) => {
@@ -482,14 +479,8 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     void load()
   }, [load])
 
-  // 候補を最後まで読めて、今のアカウントに無いと分かった選択だけを数える。値は外さず、選び直すまで保存・公開しない。
-  let staleCandidateCount = 0
-  if (!host && candidateScope && candidateScope.accountId === accountId) {
-    const drafts = Object.fromEntries(pages.map((page) => [page.id, page.areas]))
-    if (candidateScope.tags) staleCandidateCount += pruneStaleAreaTags(drafts, candidateScope.tags).removed
-    if (candidateScope.templates) staleCandidateCount += pruneStaleAreaTemplates(drafts, candidateScope.templates).removed
-  }
-  const staleCandidateReason = staleCandidateCount ? `選んでいた候補のうち${staleCandidateCount}件は、今のアカウントにありません。選び直してください。` : ''
+  // 今のアカウントに無いと分かった選択は外さず、選び直すまで保存・公開しない。
+  const staleCandidateReason = !host && candidateScope && candidateScope.accountId === accountId ? staleCandidateReasonOf(pages, candidateScope) : ''
   // 選び直しが要らなくなったら、その理由で出していた帯を消す（戻した後に古い帯を残さない）。
   useEffect(() => {
     if (!staleCandidateReason) setError((current) => current && /今のアカウントにありません。選び直してください。$/.test(current) ? null : current)
