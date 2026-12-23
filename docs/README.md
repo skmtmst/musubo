@@ -2,6 +2,7 @@
 - [数の帯と一覧の間隔をそろえる修正履歴](release-log/unreleased/657-kenta-kpi-band-gap.md)
 - [飲食店の予約確認と待ち時間の修正をまとめた履歴](release-log/unreleased/657-kenta-train-restaurant-confirm.md)
 - [LINE予約確定の最低限の確認通知](release-log/unreleased/657-kenta-restaurant-confirmation-fallback.md)
+- [予約の盤の夜通し・右まで広がる帯・日にちの操作](release-log/unreleased/679-claude-restaurant-board-timeline.md)
 - [在庫の時間帯と入店可能時刻の案内](release-log/unreleased/657-kenta-restaurant-inventory-time-guide.md)
 - [LINE来店フォローの作成待ち表示](release-log/unreleased/657-kenta-restaurant-followup-pending.md)
 - [飲食店の試験モードの予約金管理（作業中）](release-log/unreleased/644-kenta-money-c5.md)

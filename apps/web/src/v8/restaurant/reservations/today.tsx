@@ -463,7 +463,7 @@ export default function TodayView({ rows, later, night = NO_NIGHT, onNightRetry,
             )
           })() : (
           <Card className={sideRail ? rail.rail : undefined} data-today-rail={sideRail || undefined} layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby="rs-next-title">
-            <div className={sideRail ? `${styles.sideHeader} ${rail.head}` : styles.sideHeader}><h3 id="rs-next-title">今日の確認</h3>
+            <div className={sideRail ? rail.head : styles.sideHeader}><h3 id="rs-next-title">今日の確認</h3>
               {sideFolded && !sideRail && next ? <StatusBadge tone="danger" size="micro" dot={false}>次の予約 1</StatusBadge> : null}
               {sideFolded && !sideRail && careCount > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`注意 ${careCount}`}</StatusBadge> : null}
               {sideFolded && !sideRail && countedBookings.length > 0 ? <StatusBadge tone="danger" size="micro" dot={false}>{`予約 ${countedBookings.length}`}</StatusBadge> : null}
