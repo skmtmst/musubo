@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/* ポスターに載せる店の名前は、QR の窓で選んでいる経路の店だけ。 */
+/* ポスターには、QR の窓で選んでいる経路の店の名前だけを載せる。 */
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
