@@ -28,6 +28,7 @@ import TagPill from './tag-pill'
 import { TextField } from './text-field'
 import useNarrow from './use-picker-narrow'
 import { formatNumber } from '@/lib/format'
+import ListState from './list-state'
 
 /** フォルダの列の「すべて」「未分類」の値。 */
 export const PICKER_ALL = ''
@@ -418,7 +419,11 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
 /** 画面の欄。「選んだもの（印・名前・補足）＋［選ぶ］／［変える］」の1行。押すと窓が開く。 */
 export function EntityPickerField(props: SingleField | MultiField) {
   const WindowIcon = props.windowIcon ?? props.icon
-  const { label, noun, icon, onOpen, state, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref, createLabel, description, id, buttonRef, describedBy } = props
+  const { label, noun, icon, onOpen, state: givenState, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref: givenCreateHref, createLabel, description, id, buttonRef, describedBy } = props
+  // 見る権限がない時は、窓の中も0件ではなく権限なしと出し、作る導線も出さない。
+  const forbidden = props.candidatesStatus === 'forbidden'
+  const state = givenState ?? (forbidden ? <ListState kind="forbidden" title={`${noun}を見る権限がありません`} /> : undefined)
+  const createHref = forbidden ? undefined : givenCreateHref
   const [open, setOpen] = useState(props.defaultOpen ??false)
   const accountFolders = useHqAccountFolders(open && props.kind === 'line_account')
   const items = props.kind === 'line_account' ? props.items.map(item => {

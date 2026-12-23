@@ -30,3 +30,11 @@ it('種類つきの欄の窓は、権限が無い時に「見る権限があり�
   expect(screen.getByText('友だち情報欄を見る権限がありません')).toBeTruthy()
   expect(screen.queryByRole('link', { name: /作る/ })).toBeNull()
 })
+
+it('種類の名前で呼ぶ欄を直接置いた時も、権限が無いと窓の中を「見る権限がありません」にし、作る道を出さない', () => {
+  render(<EntityPickerField kind="friend_field" label="友だち情報に書く" noun="友だち情報欄" items={[]} value="field-saved" candidatesStatus="forbidden" createHref="/friend-fields/new" createLabel="友だち情報欄を作る" onChange={() => {}} />)
+  expect(screen.getByText('この友だち情報欄を見る権限がありません')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /友だち情報に書く/ }))
+  expect(screen.getByText('友だち情報欄を見る権限がありません')).toBeTruthy()
+  expect(screen.queryByRole('link', { name: /作る/ })).toBeNull()
+})
