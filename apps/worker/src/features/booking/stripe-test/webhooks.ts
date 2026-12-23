@@ -45,7 +45,8 @@ export async function applyStripeTestEvent(db:D1Database,event:BookingStripeEven
   const o=await readOperation(db,found.line_account_id,found.id),s=JSON.parse(o.request_json) as RequestSnapshot;
   if(binding.targetId!==o.id||binding.accountId!==o.line_account_id||binding.friendId!==o.friend_id||binding.tenantId!==o.tenant_id)throw new GapError('stripe_test_event_scope_mismatch',409);
   if(o.active_slot===0)return [];
-  if(['succeeded','expired','canceled'].includes(o.status)||(o.status==='failed'&&!(o.kind==='charge'&&e.type==='payment_intent.succeeded')))return [];
+  if(s.targetType==='restaurant_payment'&&o.kind==='checkout'&&e.object.kind==='payment_intent')return [];
+  if(['succeeded','canceled'].includes(o.status)||(o.status==='expired'&&s.targetType!=='restaurant_payment')||(o.status==='failed'&&!(o.kind==='charge'&&e.type==='payment_intent.succeeded')))return [];
   return resultStatements(db,o,s,eventResult(o,s,e));
  });
 }

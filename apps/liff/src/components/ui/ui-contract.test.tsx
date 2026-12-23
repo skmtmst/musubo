@@ -45,6 +45,8 @@ const RESERVATION_UI_SOURCES = [
   ui('Stepper.tsx'),
   ui('status-view.tsx'),
   ui('confirm-dialog.tsx'),
+  ui('spinner.tsx'),
+  ui('submitting-overlay.tsx'),
   src('components', 'loading-view.tsx'),
   src('components', 'load-error-view.tsx'),
   src('components', 'menu-list.tsx'),

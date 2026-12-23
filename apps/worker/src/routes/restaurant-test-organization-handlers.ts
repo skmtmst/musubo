@@ -1,3 +1,5 @@
+import { restaurantBackground } from '../services/restaurant-background.js';
+import { restaurantWriteFollowups } from '../services/restaurant-write-followups.js';
 import { reservationAllergyProjection } from '../services/restaurant-reservation-allergies.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
@@ -33,15 +35,20 @@ import type { Context, Next } from 'hono';
 export const use__api_restaurant_test__1 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
  await next();
  if(!['POST','PUT','PATCH','DELETE'].includes(c.req.method)||!c.res.ok||c.req.path.endsWith('/closures/preview'))return;
+ const mutationStore=c.get('restaurantMutationStore');
+ if(mutationStore){await restaurantWriteFollowups(c.env,mutationStore,c.get('restaurantInventoryInsert')?.reservationId,!c.get('restaurantPastAccess'),work=>restaurantBackground(c,work));return;}
+ await restaurantBackground(c,async()=>{
  await processVisitStampQueue(c.env);
  try{await processRestaurantEvents(c.env);await processScenarioSourceJobs(c.env);}catch{logger.error("restaurant_test_organization.dispatch_events_failed");}
  const organization=await organizationFor(c);if(!organization)return;
  const dirty=await dbFor(c.env).prepare(`SELECT q.store_id FROM rt_inventory_rule_queue q JOIN rt_stores s ON s.id=q.store_id
  WHERE s.organization_id=? AND (? IS NULL OR s.id=?) LIMIT 100`).bind(organization.id,organization.scopedStoreId,organization.scopedStoreId).all<{store_id:string}>();
  for(const row of dirty.results)try {await reconcileRestaurantInventory(c.env,row.store_id,c.get('restaurantInventoryInsert')?.storeId===row.store_id?c.get('restaurantInventoryInsert')?.reservationId:undefined);}catch {logger.error("restaurant_test_organization.reconcile_inventory_failed");}
+ });
 };
 
 export const onError_route_2 = (error: Error, c: Context<Env>) => {
+  if(String(error).includes('restaurant_payment_operation_required')) return c.json({success:false,error:'予約金のお支払いから取消・無断の処理をしてください',code:'restaurant_payment_operation_required'},409);
   if (/followup_approval_version_conflict|edit_restaurant_followup_in_common_scenario/.test(String(error))) return c.json({success:false,error:'version_conflict',message:'共通シナリオの最新の版を読み直してください'},409);
   if (/departure_requires_visit|undo_departure_first/.test(String(error))) return c.json({success:false,error:'来店・退店の記録を確認してください'},409);
   if (String(error).includes('closure_conflict')) return c.json({ success: false, error: 'closure_conflict', code: 'closure_conflict', reason: '臨時休業・貸切の日時と卓に重なるため受付できません' }, 409);
@@ -49,7 +56,7 @@ export const onError_route_2 = (error: Error, c: Context<Env>) => {
   throw error;
 };
 
-export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.get('restaurantPastAccess')&&!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
+export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.get('restaurantMutationStore')&&!c.get('restaurantPastAccess')&&!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
 
 export const use__api_restaurant_test__4 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
   // Google の各ルートは専用の旗・ログイン・統括・アカウントの guard で守る。

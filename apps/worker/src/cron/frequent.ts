@@ -15,7 +15,7 @@ import { purgeExpiredFormDocuments } from '../features/forms/form-documents/inde
 
 import { purgeInstagramTransientData } from '../services/instagram.js';
 
-import { processRestaurantCustomerNotices } from '../services/restaurant-customer-booking.js';
+import { recoverRestaurantCustomerNotices } from '../services/restaurant-customer-booking.js';
 
 import { purgeExpiredScenarioDrafts } from '../routes/scenario-drafts.js';
 
@@ -64,6 +64,7 @@ export async function runFrequentHeavyJobs(
     ...(env.DEPLOY_ENV==='staging'&&env.BOOKING_STRIPE_TEST_ENABLED==='true'?[{name:'booking stripe test schedule',run:async()=>{
       const {scheduleStripeTestCharges}=await import('../features/booking/stripe-test/index.js');await scheduleStripeTestCharges(env.DB,new Date(event.scheduledTime));
       const {drainStripeTestReceipts}=await import('../features/booking/stripe-test/index.js');await drainStripeTestReceipts(env.DB);
+      if(env.RESTAURANT_TEST_ENABLED==='true'){const {recoverRestaurantPayments}=await import('../features/restaurant-payment/index.js');await recoverRestaurantPayments(env.DB,env);}
     }}]:[]),
     {name:'inbox assignment jobs',run:async()=>{const pending=await env.DB.prepare("SELECT 1 FROM inbox_assignment_jobs WHERE status='pending' OR (status='running' AND lease_until<=?) LIMIT 1").bind(Date.now()).first();if(pending&&Math.floor(event.scheduledTime/60000)%2===0){const {processInboxAssignmentJobs}=await import('../services/inbox-assignment-jobs.js');await processInboxAssignmentJobs(env.DB);}else{const {processInboxOpeningAssignments}=await import('../services/inbox-assignment-opening.js');await processInboxOpeningAssignments(env.DB,new Date(event.scheduledTime));}}},
     {name:'customer workflow redaction',run:async()=>{const {redactCustomerWorkflows}=await import('../services/customer-workflow-redaction.js');await redactCustomerWorkflows(env.DB,event.scheduledTime);}},
@@ -386,10 +387,13 @@ export async function runFrequentHeavyJobs(
       name: 'restaurant hold expiry',
       run: async () => {
         const { expireRestaurantHolds, applyDueRestaurantMenuPrices } = await import('../services/restaurant-booking.js');
-        await expireRestaurantHolds(dbFor(env), new Date(event.scheduledTime).toISOString());
-        const { processRestaurantInventoryRuleQueue } = await import('../services/restaurant-inventory-rules.js');
-        await processRestaurantInventoryRuleQueue(env);
-        await processRestaurantCustomerNotices(env);
+        try {
+          await expireRestaurantHolds(dbFor(env), new Date(event.scheduledTime).toISOString());
+          const { processRestaurantInventoryRuleQueue } = await import('../services/restaurant-inventory-rules.js');
+          await processRestaurantInventoryRuleQueue(env);
+        } finally {
+          await recoverRestaurantCustomerNotices(env);
+        }
         await applyDueRestaurantMenuPrices(dbFor(env));
       },
     });

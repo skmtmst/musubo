@@ -282,3 +282,7 @@ html:root .card:focus-visible { outline: 2px solid var(--color-focus-ring); outl
 /* 変更案と、その前提を確認する内側の面。指定したカードにのみ適用する。 */
 html:root .card[data-card-surface='proposal'] { background:var(--hours-proposal-background); box-shadow:none; border-radius:10px; }
 html:root .card[data-card-surface='preview'] { font-size:var(--polish-text-body); background:var(--hours-preview-background); box-shadow:none; border-radius:10px; }
+
+/* 設定の箱（間が12より狭い）に数の帯を入れたときは、帯の前後を12あける（帯の影と見出し・注記をくっつけない）。
+   ほかの箱の間は12以上なので変えない。 */
+html:root .card[data-spacing='settings']:has(> [data-kpi-strip]) { row-gap: max(var(--space-12), var(--tpl-rest3-ec-card-gap)); }
