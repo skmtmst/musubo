@@ -6,7 +6,7 @@ import { sqlIdSet } from '../id-queries.js';
 import { WORKFLOW_WHERE, workflowBindings, workflowJson, type WorkflowStepRef } from '../workflow-steps.js';
 import { boundedListLimit, followTimeSql, jstNow, nonNegativeListOffset } from '../utils.js';
 
-export { DUE_WHILE_BLOCKED_CODE, dueWhileBlockedSql, wasDueWhileBlocked } from './restored-follow-gap.js';
+export { BEFORE_RESTORE_CODE, beforeRestoreSql, wasBeforeRestore } from './restored-follow-gap.js';
 
 export interface GetFriendsOptions {
   limit?: number;

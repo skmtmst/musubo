@@ -21,7 +21,7 @@ import {
   advanceFriendScenario,
   completeFriendScenario,
   isFriendAddScenarioBlocked,
-  wasDueWhileBlocked,
+  wasBeforeRestore,
   pauseFriendScenario,
   claimFriendScenarioForDelivery,
   recoverStuckDeliveries,
@@ -274,7 +274,7 @@ async function processSingleDelivery(
     return false;
   }
   if (!friend.is_following || await isFriendAddScenarioBlocked(db, fs.id)
-    || await wasDueWhileBlocked(db, friend.id, fs.next_delivery_at)) {
+    || await wasBeforeRestore(db, friend.id, fs.next_delivery_at)) {
     await completeFriendScenario(db, fs.id);
     return false;
   }

@@ -1,6 +1,6 @@
 /** 受信でフォロー中へ戻した後、ブロック中に予定時刻が来ていた送信がまとめて届かないこと。実DBで、種類ごとに確かめる。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { restoreFollowFromContact, updateFriendFollowStatus, wasDueWhileBlocked } from '@line-crm/db';
+import { restoreFollowFromContact, updateFriendFollowStatus, wasBeforeRestore } from '@line-crm/db';
 import { gapFixture, seedGapBooking } from '../test-utils/gap1.js';
 import { processDueReminders } from '../features/booking/booking-reminders.js';
 import { processWebinarFollowups } from '../features/webinars/webinar-followups.js';
@@ -35,14 +35,27 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); d.raw.close(); });
 
-type Return = '受信で復元' | 'もう一度友だち追加';
+type Return = '受信で復元' | 'もう一度友だち追加' | '2回目の復元' | '時刻の無い復元' | '記録の無い人';
 async function comeBack(how: Return = '受信で復元'): Promise<void> {
   vi.setSystemTime(BLOCKED);
   await updateFriendFollowStatus(d.db, 'Uf', false, 'a', iso(BLOCKED));
   vi.setSystemTime(RESTORED);
-  if (how === '受信で復元') {
-    expect(await restoreFollowFromContact(d.db, { lineUserId: 'Uf', lineAccountId: 'a', occurredAt: iso(RESTORED), firstDelivery: true })).toBe(true);
-  } else await updateFriendFollowStatus(d.db, 'Uf', true, 'a', iso(RESTORED));
+  const restore = async (at: number) => expect(await restoreFollowFromContact(d.db, {
+    lineUserId: 'Uf', lineAccountId: 'a', occurredAt: iso(at), firstDelivery: true,
+  })).toBe(true);
+  if (how === '受信で復元') await restore(RESTORED);
+  else if (how === '2回目の復元') {
+    // 予定（IN_GAP）を処理しないまま復元し、もう一度ブロックしてから復元する。
+    vi.setSystemTime(IN_GAP + MINUTE);
+    await restore(IN_GAP + MINUTE);
+    await updateFriendFollowStatus(d.db, 'Uf', false, 'a', iso(IN_GAP + 2 * MINUTE));
+    vi.setSystemTime(RESTORED);
+    await restore(RESTORED);
+  } else if (how === '時刻の無い復元') {
+    d.raw.exec("UPDATE friends SET last_unfollowed_at=NULL WHERE id='f'");
+    await restore(RESTORED);
+  } else if (how === '記録の無い人') d.raw.exec("UPDATE friends SET is_following=1 WHERE id='f'");
+  else await updateFriendFollowStatus(d.db, 'Uf', true, 'a', iso(RESTORED));
   expect(d.raw.prepare("SELECT is_following f FROM friends WHERE id='f'").get()).toEqual({ f: 1 });
   vi.setSystemTime(NOW);
 }
@@ -78,7 +91,7 @@ const kinds: Record<string, { seed(due: number): void; run(send: ReturnType<type
       d.raw.prepare(`INSERT INTO nen_delivery_jobs(id,campaign_key,friend_id,line_account_id,source_key,payload,campaign_snapshot,scheduled_at,created_at,updated_at)
         VALUES('job','column','f','a','column:1','{}',?,?,'2026-01-01','2026-01-01')`).run(JSON.stringify({
         campaign_key: 'column', label: 'コラム', category: 'column', delay_days: 0, delivery_time: '10:00', is_enabled: 1, title: '題名', body_text: '本文',
-      }), iso(due));
+      }), iso(due).slice(0, 19).replace('T', ' '));
     },
     run: (send) => processNenDeliveries(d.db, proxy(send)),
     state: () => all('SELECT status,last_error FROM nen_delivery_jobs'), stopped: { status: 'skipped', last_error: 'friend_unavailable' },
@@ -142,9 +155,9 @@ for (const [name, seed] of Object.entries(followups)) kinds[`ウェビナーの�
 };
 
 describe.each(Object.entries(kinds))('受信で復元した後の送信：%s', (_name, kind) => {
-  it('ブロック中に予定時刻が来た分は送らずに終わり、次の回でも送らない', async () => {
+  it.each(['受信で復元', '2回目の復元', '時刻の無い復元'] as const)('%sより前に予定時刻が来た分は送らずに終わり、次の回でも送らない', async (how) => {
     kind.seed(IN_GAP);
-    await comeBack();
+    await comeBack(how);
     const send = accepted();
     await kind.run(send);
     expect(kind.state()).toEqual([kind.stopped]);
@@ -158,9 +171,9 @@ describe.each(Object.entries(kinds))('受信で復元した後の送信：%s', (
     await kind.run(send);
     expect(send).toHaveBeenCalledOnce();
   });
-  it('本人がもう一度友だち追加した時の動きは変えない', async () => {
+  it.each(['もう一度友だち追加', '記録の無い人'] as const)('%sの動きは変えない', async (how) => {
     kind.seed(IN_GAP);
-    await comeBack('もう一度友だち追加');
+    await comeBack(how);
     const send = accepted();
     await kind.run(send);
     expect(send).toHaveBeenCalledOnce();
@@ -219,8 +232,8 @@ describe.each(Object.entries(reminders))('受信で復元した後の開始前�
     await kind.run(send);
     return { sent: send.mock.calls.length, rows: kind.state() };
   }
-  it('2通とも過ぎていたら、開始にいちばん近い1通だけを送る', async () => {
-    const result = await run([['day', IN_GAP], ['hour', IN_GAP + 30 * MINUTE]]);
+  it.each(['受信で復元', '2回目の復元', '時刻の無い復元'] as const)('%s：2通とも過ぎていたら、開始にいちばん近い1通だけを送る', async (how) => {
+    const result = await run([['day', IN_GAP - 30 * MINUTE], ['hour', IN_GAP]], how);
     expect(result).toEqual({ sent: 1, rows: [dropped, { id: 'hour', status: 'sent', last_error: null }] });
   });
   it('2通が同じ時刻でも、開始前の1通だけを送る', async () => {
@@ -240,22 +253,44 @@ describe.each(Object.entries(reminders))('受信で復元した後の開始前�
       const result = await run([['day', IN_GAP], ...more]);
       expect(result).toMatchObject({ sent: 1, rows: [{ id: 'day', status: 'sent' }, ...more.map(() => ({ id: 'hour', status: 'cancelled' }))] });
     });
-  it('本人がもう一度友だち追加した時は、今までどおり2通送る', async () => {
-    expect((await run([['day', IN_GAP], ['hour', IN_GAP + 30 * MINUTE]], 'もう一度友だち追加')).sent).toBe(2);
+  it.each(['もう一度友だち追加', '記録の無い人'] as const)('%sには、今までどおり2通送る', async (how) => {
+    expect((await run([['day', IN_GAP], ['hour', IN_GAP + 30 * MINUTE]], how)).sent).toBe(2);
   });
 });
 
-describe('ブロック中に予定時刻が来たかの判定', () => {
-  const due = (at: number | null) => wasDueWhileBlocked(d.db, 'f', at === null ? null : iso(at));
-  it('ブロックと復元のちょうどの時刻を含み、その外と予定なしは含めない', async () => {
+it('復元の後に作った予定は、時刻がもう過ぎていても今までどおり送る', async () => {
+  const created = iso(RESTORED + MINUTE);
+  for (const [name, table] of [['NENの案内', 'nen_delivery_jobs'], ['ウェビナーの通知', 'webinar_notification_jobs']] as const) {
+    kinds[name]!.seed(IN_GAP);
+    d.raw.prepare(`UPDATE ${table} SET created_at=?`).run(created);
+  }
+  d.raw.prepare(`INSERT INTO webinar_registrations(id,webinar_id,friend_id,session_start_at,created_at) VALUES('late','w','f',?,?)`).run(seconds(IN_GAP) + 300, created);
+  await comeBack();
+  for (const name of ['NENの案内', 'ウェビナーの通知']) {
+    const send = accepted();
+    await kinds[name]!.run(send);
+    expect(send, name).toHaveBeenCalledOnce();
+  }
+  // 通知の設定が無いウェビナーだけが、開始前の案内の対象になる。
+  d.raw.exec("DELETE FROM webinar_notification_jobs; DELETE FROM webinar_notification_settings");
+  const send = accepted();
+  await kinds['ウェビナー開始前の案内']!.run(send);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+describe('最新の復元より前かの判定', () => {
+  const due = (at: number | null, created?: number) => wasBeforeRestore(d.db, 'f', at === null ? null : iso(at), created === undefined ? null : iso(created));
+  it('ちょうどの時刻までを前とし、後と予定なしは含めない。ブロックより前の予定も前に入れる', async () => {
     await comeBack();
-    expect([await due(BLOCKED - 1000), await due(BLOCKED), await due(RESTORED), await due(RESTORED + 1000), await due(null)])
-      .toEqual([false, true, true, false, false]);
+    expect([await due(BLOCKED - 1000), await due(RESTORED), await due(RESTORED + 1000), await due(null)]).toEqual([true, true, false, false]);
   });
-  it('ブロックの時刻が残っていない人は、復元までに来た予定をすべて送らない側にする', async () => {
+  it('作った時刻を渡すと、復元の後に作った予定だけを外す', async () => {
     await comeBack();
-    d.raw.exec("UPDATE friends SET last_unfollowed_at=NULL WHERE id='f'");
-    expect([await due(BLOCKED - 1000), await due(RESTORED + 1000)]).toEqual([true, false]);
+    expect([await due(IN_GAP, BLOCKED), await due(IN_GAP, RESTORED + 1000)]).toEqual([true, false]);
+  });
+  it('復元の記録が無い人は、ブロックの記録があっても当てはめない', async () => {
+    await comeBack('記録の無い人');
+    expect(await due(IN_GAP)).toBe(false);
   });
   it('復元の後に本物の友だち追加が届いた人は、ブロック中の予定も今までどおりに扱う', async () => {
     await comeBack();
@@ -265,7 +300,7 @@ describe('ブロック中に予定時刻が来たかの判定', () => {
   });
   it('復元の後にもう一度友だち追加した人と、別の人には当てはめない', async () => {
     await comeBack();
-    expect(await wasDueWhileBlocked(d.db, 'f2', iso(IN_GAP))).toBe(false);
+    expect(await wasBeforeRestore(d.db, 'f2', iso(IN_GAP))).toBe(false);
     await updateFriendFollowStatus(d.db, 'Uf', false, 'a', iso(AFTER));
     await updateFriendFollowStatus(d.db, 'Uf', true, 'a', iso(AFTER + 1000));
     expect(await due(IN_GAP)).toBe(false);

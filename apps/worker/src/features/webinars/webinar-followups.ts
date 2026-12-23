@@ -12,8 +12,8 @@ import {
   isOperationCapabilityStopped,
   jstNow,
   listLineAccountsWithTenantStatus,
-  DUE_WHILE_BLOCKED_CODE,
-  wasDueWhileBlocked,
+  BEFORE_RESTORE_CODE,
+  wasBeforeRestore,
 } from '@line-crm/db';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 import { isStoppedTenantStatus } from '../../services/tenant-runtime-status.js';
@@ -162,7 +162,7 @@ async function candidates(
        AND NOT EXISTS (
          SELECT 1 FROM webinar_followups wf
          WHERE wf.webinar_id = w.id AND wf.friend_id = c.friend_id
-           AND wf.kind = ? AND (wf.status = 'sent' OR wf.last_error = '${DUE_WHILE_BLOCKED_CODE}' OR EXISTS (SELECT 1 FROM workflow_steps ws
+           AND wf.kind = ? AND (wf.status = 'sent' OR wf.last_error = '${BEFORE_RESTORE_CODE}' OR EXISTS (SELECT 1 FROM workflow_steps ws
              WHERE ws.process_kind='webinar_followup' AND ws.subject_id=wf.id AND ws.step_key='send'
                AND (ws.status IN ('exhausted','unknown') OR ws.next_attempt_at>${Date.now()}
                  OR (ws.status='running' AND ws.lease_expires_at>${Date.now()}))))
@@ -452,9 +452,9 @@ export async function processWebinarFollowups(
       return;
     }
     // ブロック中に予定時刻が来ていた分は、ここで終わらせる。候補の検索もこの理由の行を外す。
-    if (await wasDueWhileBlocked(db,candidate.friend_id,candidate.due_at)) {
+    if (await wasBeforeRestore(db,candidate.friend_id,candidate.due_at)) {
       await db.prepare(`UPDATE ${table} SET status=?,last_error=?,updated_at=? WHERE id=? AND status!='sent'`)
-        .bind(journey?'skipped':'failed',DUE_WHILE_BLOCKED_CODE,jstNow(),followup.id).run();
+        .bind(journey?'skipped':'failed',BEFORE_RESTORE_CODE,jstNow(),followup.id).run();
       return;
     }
     const ref={scopeId:`line:${candidate.account_id ?? 'default'}`,processKind:'webinar_followup',subjectId:followup.id,stepKey:'send'};

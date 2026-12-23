@@ -20,7 +20,7 @@ import {
   activeTenantLineAccountSql,
   isOperationCapabilityStopped,
   resolveLineCredential,
-  DUE_WHILE_BLOCKED_CODE,
+  BEFORE_RESTORE_CODE,
 } from '@line-crm/db';
 import { supersededReminderSql } from './blocked-reminder-cleanup.js';
 import { stoppedTenantLineAccountSql } from './tenant-runtime-status.js';
@@ -89,7 +89,7 @@ export async function processDueEventReminders(
            AND ws.process_kind='event_reminder' AND ws.subject_id=r.id AND ws.step_key='send'
            AND ws.status IN ('running','unknown','succeeded'))
          AND ${supersededReminderSql('b.friend_id', 'b.lock_version=r.booking_version')})`,
-  ).bind(DUE_WHILE_BLOCKED_CODE, params.now.toISOString()).run();
+  ).bind(BEFORE_RESTORE_CODE, params.now.toISOString()).run();
   // pending と再試行可能な failed だけを拾い、成功・恒久失敗・取消を除く。処理時点でも予約が確定済みで開始前であることを求める。
   const due = await db
     .prepare(

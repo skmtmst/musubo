@@ -704,12 +704,30 @@ describe('ブロックの記録が残った人から1対1の受信があった�
   };
   it.each([
     ['友だち追加で始まる', 'friend_add', -10_000, false, 0], ['友だち追加の案内から始めた', 'manual', -10_000, true, 0],
-    ['ほかのきっかけの', 'manual', -10_000, false, 1], ['戻した後に始めた', 'friend_add', 5_000, false, 1],
+    ['ほかのきっかけの', 'manual', -10_000, false, 1], ['戻した後に始めた', 'friend_add', 70_000, false, 1],
   ] as const)('戻した後、%sシナリオの続きは、ブロック前に始まっていれば送らない', async (_name, trigger, startedAt, linked, sent) => {
     await blocked();
     await waiting(trigger, startedAt, linked);
     await post(message());
     expect(await deliver()).toEqual({ sent, status: 'completed' });
+  });
+  it('ブロックの時刻が空の人も、戻す前に始まった友だち追加のシナリオと、古いフォローの再試行を始めない', async () => {
+    await post(follow(), before(/AS newer/, stopped));
+    await post(event('unfollow', 'block', 1000));
+    setBlockedAt(null);
+    await waiting('friend_add', -10_000);
+    await post(message());
+    expect({ following: row().is_following, blockedAt: row().last_unfollowed_at }).toEqual({ following: 1, blockedAt: null });
+    const old = started();
+    await post(follow());
+    expect(started()).toEqual(old);
+    expect(await deliver()).toEqual({ sent: 0, status: 'completed' });
+  });
+  it('復元の記録が無い人のシナリオは、ブロックの記録があっても今までどおり続ける', async () => {
+    await blocked();
+    await waiting('friend_add', -10_000);
+    item.raw.exec('UPDATE friends SET is_following=1');
+    expect((await deliver()).sent).toBe(1);
   });
   it('もう一度友だち追加した人のシナリオは、今までどおり続ける', async () => {
     await blocked();

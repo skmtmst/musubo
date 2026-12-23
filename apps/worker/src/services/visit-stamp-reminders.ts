@@ -1,4 +1,4 @@
-import { DUE_WHILE_BLOCKED_CODE, activeTenantLineAccountSql, isOperationCapabilityStopped, resolveLineCredential, wasDueWhileBlocked } from '@line-crm/db';
+import { BEFORE_RESTORE_CODE, activeTenantLineAccountSql, isOperationCapabilityStopped, resolveLineCredential, wasBeforeRestore } from '@line-crm/db';
 import type { VisitStampSettings } from '@line-crm/shared';
 import { featureJobCanRun } from './feature-enforcement.js';
 import { pushViaHarnessProxy, type HarnessProxyDispatch } from './line-proxy-send.js';
@@ -52,9 +52,9 @@ export async function processVisitStampReminders(db:D1Database,options:{now:Date
         SELECT ?,?,id,'customer','friend',?,'line',?,?,? FROM notification_instances WHERE line_account_id=? AND dedupe_key=?`)
         .bind(crypto.randomUUID(),row.line_account_id,row.friend_id,key,now,now,row.line_account_id,key),
     ]);
-    if(await wasDueWhileBlocked(db,row.friend_id,due)){
+    if(await wasBeforeRestore(db,row.friend_id,due)){
       await db.prepare(`UPDATE notification_deliveries SET status='excluded',retryable=0,error_code=?,updated_at=?
-        WHERE line_account_id=? AND idempotency_key=? AND status IN ('pending','retry_wait')`).bind(DUE_WHILE_BLOCKED_CODE,now,row.line_account_id,key).run();
+        WHERE line_account_id=? AND idempotency_key=? AND status IN ('pending','retry_wait')`).bind(BEFORE_RESTORE_CODE,now,row.line_account_id,key).run();
       continue;
     }
     // 送信リースを一文で取る。応答不明は同じLINE再試行キーで再送するが、24時間を超えると二重送信を避けて止める。

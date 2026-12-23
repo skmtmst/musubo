@@ -13,7 +13,7 @@ export {
   getCompanySettings, isCompanyLogo, saveCompanySettings,
 } from './company-settings';
 export {
-  DUE_WHILE_BLOCKED_CODE, dueWhileBlockedSql, wasDueWhileBlocked,
+  BEFORE_RESTORE_CODE, beforeRestoreSql, wasBeforeRestore,
   getFollowingLineUserIdsByTag, getFriendAddBreakdown, getFriendById, getFriendByLineUserId, getFriendByLineUserIdForAccount, getFriendWithFirstTrackedLinkName,
   getFriends, getMergedMetadataByUserId, isFriendLineUserIdConflict, restoreFollowFromContact, setFriendFirstTrackedLinkIfNull, updateFriendFollowStatus, upsertFriend,
 } from './friends/index';

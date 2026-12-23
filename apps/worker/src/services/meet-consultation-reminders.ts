@@ -11,7 +11,7 @@ import {
   isOperationCapabilityStopped,
   resolveLineCredential,
   type V6WriteGuard,
-  DUE_WHILE_BLOCKED_CODE,
+  BEFORE_RESTORE_CODE,
 } from '@line-crm/db';
 import { supersededReminderSql } from './blocked-reminder-cleanup.js';
 
@@ -710,7 +710,7 @@ export async function processDueMeetConsultationReminders(
           ON near.consultation_id=r.consultation_id AND near.schedule_revision=r.schedule_revision
        WHERE r.status IN ('pending','failed') AND r.scheduled_at <= ? AND COALESCE(r.call_state,'') NOT IN ('started','unknown','succeeded')
          AND ${supersededReminderSql('r.friend_id', 'near.friend_id=r.friend_id')})`,
-  ).bind(DUE_WHILE_BLOCKED_CODE, nowIso, nowIso).run();
+  ).bind(BEFORE_RESTORE_CODE, nowIso, nowIso).run();
   const due = await db
     .prepare(
       `SELECT r.id, r.consultation_id, r.kind, r.retry_count, r.last_error,

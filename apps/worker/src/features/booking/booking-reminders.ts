@@ -13,7 +13,7 @@ import {
   activeTenantLineAccountSql,
   isOperationCapabilityStopped,
   resolveLineCredential,
-  DUE_WHILE_BLOCKED_CODE,
+  BEFORE_RESTORE_CODE,
 } from '@line-crm/db';
 import { supersededReminderSql } from '../../services/blocked-reminder-cleanup.js';
 import { stoppedTenantLineAccountSql } from '../../services/tenant-runtime-status.js';
@@ -99,7 +99,7 @@ export async function processDueReminders(
          AND ${supersededReminderSql('b.friend_id', `CASE near.kind
            WHEN 'day_before' THEN json_extract(b.notification_policy_snapshot,'$.day_before')
            ELSE json_extract(b.notification_policy_snapshot,'$.hours_before') END IS NOT 0`)})`,
-  ).bind(DUE_WHILE_BLOCKED_CODE, params.now.toISOString(), claimCutoffIso(params.now)).run();
+  ).bind(BEFORE_RESTORE_CODE, params.now.toISOString(), claimCutoffIso(params.now)).run();
   // status は 'pending' に加え 'failed'（一時エラーで失敗、retry 残あり）も拾う。
   // 'failed_permanent' / 'sent' / 'cancelled' は再送対象外。
   const due = await db

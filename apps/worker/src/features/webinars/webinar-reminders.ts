@@ -16,7 +16,7 @@ import {
   isLineAccountTenantActive,
   listLineAccountsWithTenantStatus,
   type Webinar,
-  wasDueWhileBlocked,
+  wasBeforeRestore,
 } from '@line-crm/db';
 
 import { addJitter, sleep } from '../../services/stealth.js';
@@ -112,7 +112,7 @@ export async function processWebinarReminders(
       if (i > 0) await sleep(addJitter(50, 200));
       const friend = await getFriendById(db, reg.friend_id);
       if (!friend || !friend.is_following
-        || await wasDueWhileBlocked(db, friend.id, new Date((reg.session_start_at - LEAD_SECONDS) * 1000).toISOString())) {
+        || await wasBeforeRestore(db, friend.id, new Date((reg.session_start_at - LEAD_SECONDS) * 1000).toISOString(), reg.created_at)) {
         // ブロック済み等は送らず消化 (毎 tick 積み直さない)
         await markWebinarRegistrationNotified(db, reg.id);
         continue;

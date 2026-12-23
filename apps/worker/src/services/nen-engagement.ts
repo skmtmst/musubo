@@ -12,7 +12,7 @@ import {
   isOperationCapabilityStopped,
   jstNow,
   nextVersionToken,
-  wasDueWhileBlocked,
+  wasBeforeRestore,
 } from '@line-crm/db';
 import { stoppedTenantLineAccountSql } from './tenant-runtime-status.js';
 import { NEN_CAMPAIGN_BODY_MAX_LENGTH, effectiveAnniversaryMonthDay, type LeapYearPolicy } from '@line-crm/shared';
@@ -181,6 +181,7 @@ type DeliveryJob = {
   payload: string;
   campaign_snapshot: string | null;
   scheduled_at: string;
+  created_at: string;
   retry_generation?: number;
 };
 
@@ -198,6 +199,11 @@ export type NenDeliveryOptions = {
 
 function sqliteDate(date: Date): string {
   return date.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** sqliteDate で書いた時差の印の無い時刻は UTC。印のある値はそのまま使う。 */
+function utcInstant(value: string): string {
+  return /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value.replace(' ', 'T')}Z`;
 }
 
 function scheduledAfter(occurredAt: string, days: number, deliveryTime: string): string {
@@ -1174,7 +1180,7 @@ export async function processNenDeliveries(
   // 上限ぶん先頭を占めたまま、後ろに並ぶ動作中アカウントの配信が進まない。
   const jobs = await db.prepare(
     `SELECT id, campaign_key, friend_id, line_account_id, source_key, payload, campaign_snapshot,
-            scheduled_at, retry_generation, attempts
+            scheduled_at, created_at, retry_generation, attempts
        FROM nen_delivery_jobs
       WHERE ${dueWhere}
         AND NOT ${campaignsOff}
@@ -1243,12 +1249,12 @@ export async function processNenDeliveries(
       const accountMismatch = Boolean(
         friend && job.line_account_id && friend.line_account_id !== job.line_account_id,
       );
-      const dueWhileBlocked = friend ? await wasDueWhileBlocked(db, friend.id, job.scheduled_at) : false;
+      const beforeRestore = friend ? await wasBeforeRestore(db, friend.id, utcInstant(job.scheduled_at), job.created_at) : false;
       if (
-        !friend || !friend.is_following || dueWhileBlocked || !job.line_account_id || !account?.channel_access_token || accountMismatch
+        !friend || !friend.is_following || beforeRestore || !job.line_account_id || !account?.channel_access_token || accountMismatch
         || !currentCampaign || currentCampaign.is_enabled !== 1 || !campaign
       ) {
-        const reason = !friend || !friend.is_following || dueWhileBlocked
+        const reason = !friend || !friend.is_following || beforeRestore
           ? 'friend_unavailable'
           : !job.line_account_id || !account?.channel_access_token
             ? 'line_account_unavailable'

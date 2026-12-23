@@ -10,7 +10,7 @@ import {
   type ScheduledChatSendRow,
   activeTenantLineAccountSql,
   recordSkippedDelivery,
-  wasDueWhileBlocked,
+  wasBeforeRestore,
 } from '@line-crm/db';
 
 import { stoppedTenantLineAccountSql } from './tenant-runtime-status.js';
@@ -79,7 +79,7 @@ async function dispatchOne(
     return;
   }
 
-  if (target.friend.is_following !== 1 || await wasDueWhileBlocked(env.DB, target.friend.id, row.scheduled_at)) {
+  if (target.friend.is_following !== 1 || await wasBeforeRestore(env.DB, target.friend.id, row.scheduled_at)) {
     await markScheduledChatSendFailed(env.DB, {
       id: row.id, leaseToken: row.lease_token!, errorCode: 'friend_not_following',
       error: 'ブロックまたは友だち解除された相手のため送信しませんでした', retryable: false, now: nowIso,

@@ -44,7 +44,7 @@ import {
   saveReminderDeliveryRunSentPayload,
   skipReminderDeliveryRun,
   verifyClaimedRunBeforeSend,
-  wasDueWhileBlocked,
+  wasBeforeRestore,
   listLineAccountsWithTenantStatus,
 } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
@@ -563,7 +563,7 @@ export async function processReminderDeliveries(
         result.skipped++;
         continue;
       }
-      if (!friend.is_following || await wasDueWhileBlocked(db, friend.id, sendAt.toISOString())) {
+      if (!friend.is_following || await wasBeforeRestore(db, friend.id, sendAt.toISOString(), enrollment.created_at)) {
         await skipReminderDeliveryRun(db, {
           id: run.id,
           code: 'friend_not_following',

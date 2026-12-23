@@ -1,4 +1,4 @@
-import { dueWhileBlockedSql } from '@line-crm/db';
+import { beforeRestoreSql } from '@line-crm/db';
 import { jstDate as japanDate } from '@line-crm/shared';
 import {assertChanged,clearAssertions} from '../features/booking/booking-series/index.js';
 import {GapError} from './gap-common.js';
@@ -61,7 +61,7 @@ export async function processRankNotices(db:D1Database,now=new Date(),account?:s
  const result=await db.prepare(`UPDATE member_rank_notices AS n SET
  status=CASE WHEN NOT EXISTS(SELECT 1 FROM member_rank_programs p WHERE p.account_id=n.account_id AND p.status='active' AND CASE WHEN n.kind='upgrade' THEN p.notify_upgrade ELSE p.notify_downgrade END=1) THEN 'skipped_disabled'
  WHEN julianday(?)>julianday(scheduled_at,'+3 hours') THEN 'skipped_late'
- WHEN NOT EXISTS(SELECT 1 FROM friends f WHERE f.id=n.friend_id AND f.line_account_id=n.account_id AND f.is_following=1) OR ${dueWhileBlockedSql('n.friend_id','julianday(n.scheduled_at)')} THEN 'skipped_blocked'
+ WHEN NOT EXISTS(SELECT 1 FROM friends f WHERE f.id=n.friend_id AND f.line_account_id=n.account_id AND f.is_following=1) OR ${beforeRestoreSql('n.friend_id','julianday(n.scheduled_at)')} THEN 'skipped_blocked'
  WHEN EXISTS(SELECT 1 FROM friend_delivery_consents c WHERE c.friend_id=n.friend_id AND c.line_account_id=n.account_id AND c.purpose IN('notice','notification') AND c.state='revoked') THEN 'skipped_opted_out'
  WHEN n.kind='downgrade_warning' AND NOT EXISTS(SELECT 1 FROM member_ranks r WHERE r.account_id=n.account_id AND r.friend_id=n.friend_id AND r.downgrade_due_at=n.change_key) THEN 'cancelled'
  ELSE 'simulated' END,
