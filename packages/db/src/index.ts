@@ -1298,7 +1298,7 @@ export {
   getBookingSyncRules, listBookingSyncNotices, saveBookingSyncRules, validateBookingSyncRules,
 } from './booking/sync-rules.js';
 export {
-  getRestaurantInventoryRules, getRestaurantInventoryRuleState, listRestaurantCloseTasks, saveRestaurantInventoryRules, validateRestaurantInventoryRules,
+  hasRestaurantInventoryWindowTables, getRestaurantInventoryRules, getRestaurantInventoryRuleState, listRestaurantCloseTasks, saveRestaurantInventoryRules, validateRestaurantInventoryRules,
 } from './restaurant-inventory-rules.js';
 export {
   getFriendSummary,

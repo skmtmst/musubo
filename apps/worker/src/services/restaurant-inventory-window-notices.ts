@@ -1,3 +1,4 @@
+import { hasRestaurantInventoryWindowTables } from '@line-crm/db';
 import { utcCalendarDate } from '@line-crm/shared';
 import { validateRestaurantOpeningHours } from './restaurant-inventory.js';
 import { primaryGoogleConnection } from './google-connection-primary.js';
@@ -114,17 +115,42 @@ export async function reconcileInventoryWindowNotices(db:D1Database,storeId:stri
 }
 
 export async function dispatchInventoryWindowNotices(env:Env['Bindings'],db:D1Database,members:Members,storeId?:string){
+ if(!await hasRestaurantInventoryWindowTables(db))return;
+ // 未連携は記録を保持したまま候補から除く。連携後は同じキーで期限内だけ回収する。
+ await db.batch([db.prepare(`UPDATE rt_inventory_window_outbox SET failure_reason='line_unlinked'
+  WHERE sent_at IS NULL AND expired_at IS NULL AND COALESCE(failure_reason,'')<>'line_unlinked'
+  AND membership_id IN(SELECT id FROM rt_memberships WHERE line_uid IS NULL OR line_uid='')`),
+ db.prepare(`UPDATE rt_inventory_window_outbox SET expired_at=datetime('now'),failure_reason='window_expired'
+  WHERE sent_at IS NULL AND expired_at IS NULL AND task_id IN(SELECT id FROM rt_inventory_window_tasks WHERE julianday(ends_at)<=julianday('now'))`)]);
  const rows=(await db.prepare(`SELECT o.id,o.retry_key,o.membership_id,t.id task_id,t.generation,t.status,t.channel,t.starts_at,t.ends_at,t.store_id,s.name,s.timezone,s.line_account_id,m.line_uid
  FROM rt_inventory_window_outbox o JOIN rt_inventory_window_tasks t ON t.id=o.task_id JOIN rt_stores s ON s.id=t.store_id JOIN rt_memberships m ON m.id=o.membership_id
- JOIN rt_inventory_rules r ON r.store_id=t.store_id WHERE o.generation=t.generation AND o.sent_at IS NULL AND t.status IN('close','reopen') AND r.notify=1 AND m.status='active' AND s.status='active' AND s.line_account_id IS NOT NULL AND EXISTS(SELECT 1 FROM rt_store_media_links l JOIN rt_media med ON med.id=l.media_id WHERE l.store_id=t.store_id AND med.code=t.channel AND l.close_on_booking=1 AND med.accepts_reservations=1)
+ JOIN rt_inventory_rules r ON r.store_id=t.store_id WHERE o.generation=t.generation AND o.sent_at IS NULL AND o.expired_at IS NULL AND m.line_uid IS NOT NULL AND m.line_uid<>'' AND t.status IN('close','reopen') AND r.notify=1 AND m.status='active' AND s.status='active' AND s.line_account_id IS NOT NULL AND EXISTS(SELECT 1 FROM rt_store_media_links l JOIN rt_media med ON med.id=l.media_id WHERE l.store_id=t.store_id AND med.code=t.channel AND l.close_on_booking=1 AND med.accepts_reservations=1)
  AND NOT EXISTS(SELECT 1 FROM rt_inventory_rule_queue q WHERE q.store_id=t.store_id) AND julianday(t.ends_at)>julianday('now') AND (o.lease_until IS NULL OR julianday(o.lease_until)<=julianday('now')) AND (? IS NULL OR t.store_id=?)
  AND (t.status<>'reopen' OR COALESCE((SELECT notify_reopen FROM rt_close_notification_settings WHERE store_id=t.store_id),1)=1)
- AND NOT EXISTS(SELECT 1 FROM account_settings a WHERE a.line_account_id=s.line_account_id AND a.key='restaurant_close_opened:'||t.id AND a.value=CAST(t.generation AS TEXT) AND t.status='reopen') LIMIT 100`).bind(storeId??null,storeId??null).all<{id:string;retry_key:string;membership_id:string;task_id:string;generation:number;status:string;channel:string;starts_at:string;ends_at:string;store_id:string;name:string;timezone:string;line_account_id:string;line_uid:string|null}>()).results;
- for(const r of rows){if(!r.line_uid||!(await members(db,r.store_id,tzDateStr(r.timezone,new Date(r.starts_at)))).some(m=>m.id===r.membership_id))continue;
-  const token=crypto.randomUUID();const claimed=await db.prepare(`UPDATE rt_inventory_window_outbox SET lease_token=?,lease_until=datetime('now','+5 minutes') WHERE id=? AND sent_at IS NULL AND (lease_until IS NULL OR julianday(lease_until)<=julianday('now')) AND EXISTS(SELECT 1 FROM rt_inventory_window_tasks t JOIN rt_inventory_rules r ON r.store_id=t.store_id JOIN rt_stores s ON s.id=t.store_id JOIN rt_memberships m ON m.id=rt_inventory_window_outbox.membership_id
+ AND NOT EXISTS(SELECT 1 FROM account_settings a WHERE a.line_account_id=s.line_account_id AND a.key='restaurant_close_opened:'||t.id AND a.value=CAST(t.generation AS TEXT) AND t.status='reopen') ORDER BY ROW_NUMBER() OVER(PARTITION BY t.store_id ORDER BY COALESCE(o.last_attempt_at,o.created_at),o.id),COALESCE(o.last_attempt_at,o.created_at),t.store_id,o.id LIMIT 100`).bind(storeId??null,storeId??null).all<{id:string;retry_key:string;membership_id:string;task_id:string;generation:number;status:string;channel:string;starts_at:string;ends_at:string;store_id:string;name:string;timezone:string;line_account_id:string;line_uid:string|null}>()).results;
+ for(const r of rows){if(!r.line_uid)continue;
+  if(!(await members(db,r.store_id,tzDateStr(r.timezone,new Date(r.starts_at)))).some(m=>m.id===r.membership_id)){
+   await db.prepare("UPDATE rt_inventory_window_outbox SET expired_at=datetime('now'),failure_reason='recipient_changed' WHERE id=? AND sent_at IS NULL AND expired_at IS NULL").bind(r.id).run();continue;
+  }
+  const token=crypto.randomUUID();const claimed=await db.prepare(`UPDATE rt_inventory_window_outbox SET lease_token=?,lease_until=datetime('now','+5 minutes'),last_attempt_at=datetime('now'),attempts=attempts+1,failure_reason=NULL WHERE id=? AND sent_at IS NULL AND expired_at IS NULL AND (lease_until IS NULL OR julianday(lease_until)<=julianday('now')) AND EXISTS(SELECT 1 FROM rt_inventory_window_tasks t JOIN rt_inventory_rules r ON r.store_id=t.store_id JOIN rt_stores s ON s.id=t.store_id JOIN rt_memberships m ON m.id=rt_inventory_window_outbox.membership_id
  WHERE t.id=? AND t.generation=? AND t.status=? AND r.notify=1 AND s.status='active' AND s.line_account_id=? AND m.status='active' AND m.line_uid=? AND julianday(t.ends_at)>julianday('now')
  AND NOT EXISTS(SELECT 1 FROM rt_inventory_rule_queue q WHERE q.store_id=t.store_id)
  AND EXISTS(SELECT 1 FROM rt_store_media_links l JOIN rt_media m ON m.id=l.media_id WHERE l.store_id=t.store_id AND m.code=t.channel AND l.close_on_booking=1 AND m.accepts_reservations=1))`).bind(token,r.id,r.task_id,r.generation,r.status,r.line_account_id,r.line_uid).run();if(!claimed.meta.changes)continue;
-  try{const sent=await sendAutomaticBookingLine(env,{accountId:r.line_account_id,to:r.line_uid,text:`${r.name} ${new Intl.DateTimeFormat('ja-JP',{timeZone:r.timezone,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(r.starts_at))}〜${new Intl.DateTimeFormat('ja-JP',{timeZone:r.timezone,hour:'2-digit',minute:'2-digit'}).format(new Date(r.ends_at))}：${r.channel}の受付を${r.status==='reopen'?'もう開けてよい状態です。':'閉じてください。'}`,retryKey:r.retry_key,featureId:'restaurant_test'});if(sent)await db.prepare("UPDATE rt_inventory_window_outbox SET sent_at=datetime('now') WHERE id=? AND lease_token=?").bind(r.id,token).run();}catch{logger.error('restaurant_inventory_window.send_failed'); /* 同じキーで回収する。顧客本文や宛先はログへ出さない。 */}
+  try{const sent=await sendAutomaticBookingLine(env,{accountId:r.line_account_id,to:r.line_uid,text:`${r.name} ${new Intl.DateTimeFormat('ja-JP',{timeZone:r.timezone,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(r.starts_at))}〜${new Intl.DateTimeFormat('ja-JP',{timeZone:r.timezone,hour:'2-digit',minute:'2-digit'}).format(new Date(r.ends_at))}：${r.channel}の受付を${r.status==='reopen'?'もう開けてよい状態です。':'閉じてください。'}`,retryKey:r.retry_key,featureId:'restaurant_test'});if(sent)await db.prepare("UPDATE rt_inventory_window_outbox SET sent_at=datetime('now'),failure_reason=NULL WHERE id=? AND lease_token=?").bind(r.id,token).run();else await db.prepare("UPDATE rt_inventory_window_outbox SET failure_reason='delivery_unavailable' WHERE id=? AND lease_token=?").bind(r.id,token).run();}catch{await db.prepare("UPDATE rt_inventory_window_outbox SET failure_reason='delivery_error' WHERE id=? AND lease_token=?").bind(r.id,token).run();logger.error('restaurant_inventory_window.send_failed'); /* 同じキーで回収する。顧客本文や宛先はログへ出さない。 */}
  }
+}
+
+/** 終了から90日たった作業を有限件だけ片付け、子の送信記録も同じ取引で消す。 */
+export async function purgeExpiredInventoryWindowNotices(db:D1Database,now=new Date()):Promise<number>{
+ if(!await hasRestaurantInventoryWindowTables(db))return 0;
+ if(!Number.isFinite(now.getTime()))throw new Error('invalid_retention_clock');
+ const cutoff=new Date(now.getTime()-90*86400000).toISOString();
+ const expired=`SELECT t.id FROM rt_inventory_window_tasks t WHERE t.ends_at<?
+  AND NOT EXISTS(SELECT 1 FROM rt_inventory_window_outbox o WHERE o.task_id=t.id AND julianday(o.lease_until)>julianday(?))
+  ORDER BY t.ends_at,t.id LIMIT 100`;
+ const results=await db.batch([
+  db.prepare(`DELETE FROM rt_inventory_window_outbox WHERE task_id IN(${expired})`).bind(cutoff,now.toISOString()),
+  db.prepare(`DELETE FROM rt_inventory_window_tasks WHERE id IN(${expired})`).bind(cutoff,now.toISOString()),
+ ]);
+ return results[1].meta.changes;
 }
