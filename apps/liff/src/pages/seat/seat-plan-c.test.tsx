@@ -461,7 +461,7 @@ it.each([1,5,6])('空いている時刻が%s個の帯は少数だけ残り数を
  for(const includesFull of [false,true]){
   const slots=Array.from({length:count},(_,i)=>makeSlot(date,`${12+Math.floor(i/2)}:${i%2?'30':'00'}`,true));
   if(includesFull)slots.push(makeSlot(date,'19:00',false));
-  const view=render(<SeatPick timeZone="Asia/Tokyo" today="2026-12-22" strip={[date]} days={{[date]:slots}} guestCount={2} date={date} startsAt={null} error={null} onGuest={()=>{}} onDate={()=>{}} onTime={()=>{}} onRetry={()=>{}}/>);
+  const view=render(<SeatPick timeZone="Asia/Tokyo" today="2026-12-22" strip={[date]} band={[date]} reveal={0} onVisibleStart={() => {}} onNeedDays={() => {}} days={{[date]:slots}} guestCount={2} date={date} startsAt={null} error={null} onGuest={()=>{}} onDate={()=>{}} onTime={()=>{}} onRetry={()=>{}}/>);
   const day=within(screen.getByRole('radiogroup',{name:'日にち'})).getByRole('radio');
   expect(day.textContent).toContain(count<=5?`残り${count}`:'空き');
   if(count>=6)expect(day.textContent).not.toContain('残り');
