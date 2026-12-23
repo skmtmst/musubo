@@ -11,6 +11,7 @@ import scanLayoutDefects from './layout-defects-browser.mjs'
 import { scanLayoutOverflow } from './layout-overflow.mjs'
 import scanKpiBandGaps, { scanFolderToolbarAlign, scanPartGaps, scanNameSubAlign } from './kpi-band-gap-browser.mjs'
 import { partGapProblems } from './part-gap-rules.mjs'
+import scanLoadingWidth from './loading-width-browser.mjs'
 
 const routes = ['/tags', '/scenarios', '/broadcasts', '/reminders', '/auto-replies', '/form-submissions', '/contents', '/contents/vars', '/templates', '/rich-menus', '/webhooks', '/restaurant-test/reservations/waitlist']
 const baseUrl = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310'
@@ -208,4 +209,67 @@ for (const width of [1152, 1440]) for (const route of titleNoticeRoutes) test(`�
       assert.deepEqual(partGapProblems(await titled()), [])
     }
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})
+
+/*
+ * 読み込み中・失敗の表示は、読み込み後の本文と同じ入れ物に幅いっぱいで出す（来店スタンプは以前、本文の余白の外に96pxで出ていた）。
+ * カードの一覧の取得を止めて読み込み中を測り、止めを外して出来上がりと左右の端が同じかを見る。全画面の巡回は loading-width.mjs。
+ */
+function stampBoxes() {
+  const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== 'hidden' ? { left: r.left, right: r.right, width: r.width } : null }
+  // 読み込み中は骨組みを包むカード（無ければ骨組みそのもの）、読み込み後は「① カードの設定」のカード。
+  const state = document.querySelector('[data-template-region="body"] [data-list-state="loading"], [data-template-region="body"] [data-list-state="error"]')
+  const main = state ? state.parentElement.closest('[data-template-region="body"] [class*="visit-stamps_card"]') ?? state : document.querySelector('section[aria-label="① カードの設定"]')
+  return { main: box(main), preview: box(document.querySelector('[data-template-region="body"] [data-template-region="preview"]')) }
+}
+for (const width of [1152, 1440]) for (const tab of ['settings', 'history']) test(`来店スタンプの読み込み中を本文と同じ入れ物に幅いっぱいで出す ${width} ${tab}`, async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  try {
+    const apiFetch = async (method, path) => { if (path.startsWith('/api/visit-stamps/cards') && method === 'GET') await gate; return mockFetch(method, path) }
+    page = await openPage(browser, { baseUrl, route: tab === 'settings' ? '/visit-stamps' : '/visit-stamps?tab=history', width, settleMs: 1200, apiFetch })
+    // 骨組みは0.3秒待ってから出る。出たあとの形を測る（細く縮むと骨組みが見えないので、見えるかでは待たない）。
+    await page.waitForSelector('[data-template-region="body"] [data-list-state="loading"]', { state: 'attached' })
+    await page.waitForTimeout(800)
+    const scan = await page.evaluate(scanLoadingWidth)
+    assert.ok(scan.measured && scan.items.length > 0, `読み込み中を測れる: ${JSON.stringify(scan)}`)
+    assert.deepEqual(scan.items.filter((i) => i.problems.length), [])
+    const waiting = await page.evaluate(stampBoxes)
+    await save(page, `loading-visit-stamps-${tab}-${width}`, { scan, waiting })
+    release()
+    await page.waitForSelector('[data-template-region="body"] [data-list-state="loading"]', { state: 'detached' })
+    if (tab === 'settings') {
+      await page.waitForSelector('section[aria-label="① カードの設定"]')
+      const loaded = await page.evaluate(stampBoxes)
+      await save(page, `loading-visit-stamps-${tab}-${width}-loaded`, { loaded })
+      // 出来上がりのカードと同じ左右の端・右の見本も同じ位置（入れ替わっても動かない）。
+      assert.ok(Math.abs(waiting.main.left - loaded.main.left) <= 1 && Math.abs(waiting.main.right - loaded.main.right) <= 1, `本文の端がずれる: ${JSON.stringify({ waiting, loaded })}`)
+      assert.equal(Boolean(waiting.preview), Boolean(loaded.preview), `右の見本の出し入れが読み込みの前後で違う: ${JSON.stringify({ waiting, loaded })}`)
+      if (loaded.preview) assert.ok(Math.abs(waiting.preview.left - loaded.preview.left) <= 1 && Math.abs(waiting.preview.right - loaded.preview.right) <= 1, `右の見本がずれる: ${JSON.stringify({ waiting, loaded })}`)
+    }
+  } finally { release?.(); await page?.close(); await browser.close() }
+})
+
+for (const width of [1152, 1440]) test(`来店スタンプの読み込みの失敗も本文の入れ物に幅いっぱいで出す ${width}`, async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    const apiFetch = async (method, path) => path.startsWith('/api/visit-stamps/cards') && method === 'GET'
+      ? { status: 500, body: JSON.stringify({ success: false, error: 'internal error' }) }
+      : mockFetch(method, path)
+    page = await openPage(browser, { baseUrl, route: '/visit-stamps', width, settleMs: 1200, apiFetch })
+    await page.waitForSelector('[data-template-region="body"] [data-list-state="error"]')
+    const failed = await page.evaluate(() => {
+      const h1 = [...document.querySelectorAll('h1')].find((h) => h.getBoundingClientRect().width > 0)
+      const frame = h1.closest('[data-page-template], [data-page-frame], main').getBoundingClientRect()
+      const inset = h1.getBoundingClientRect().left - frame.left
+      const r = document.querySelector('[data-template-region="body"] [data-list-state="error"]').getBoundingClientRect()
+      return { left: r.left, right: r.right, width: r.width, contentLeft: frame.left + inset, contentRight: frame.right - inset }
+    })
+    await save(page, `loading-visit-stamps-error-${width}`, { failed })
+    assert.ok(failed.left >= failed.contentLeft - 1 && failed.right <= failed.contentRight + 1, `失敗の表示が本文の余白の外に出る: ${JSON.stringify(failed)}`)
+    assert.ok(failed.width >= (failed.contentRight - failed.contentLeft) * 0.5, `失敗の表示が縮む: ${JSON.stringify(failed)}`)
+  } finally { await page?.close(); await browser.close() }
 })
