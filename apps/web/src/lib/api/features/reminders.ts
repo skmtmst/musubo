@@ -27,10 +27,10 @@ export const remindersMethods = {
       試験送信は `Idempotency-Key` を付ける——二度押しで2通届くと、
       受け取った人には本番と見分けが付かない。
     */
-    createDraft: (settings: ReminderDraftSettings) =>
+    createDraft: (settings: ReminderDraftSettings, copiedFromReminderId?: string) =>
       fetchApi<ApiResponse<ReminderDraftVersion>>('/api/reminders/drafts', {
         method: 'POST',
-        body: JSON.stringify(settings),
+        body: JSON.stringify(copiedFromReminderId ? { ...settings, copiedFromReminderId } : settings),
       }),
     getDraft: (id: string) =>
       fetchApi<ApiResponse<ReminderDraftVersion>>(`/api/reminders/${id}/draft`),

@@ -467,6 +467,7 @@ describe('シナリオの複製は通の中身を落とさない', () => {
     expect(calls.create).toHaveBeenCalledWith(expect.objectContaining({ name: '新規登録フォロー のコピー', isActive: false, lineAccountId: 'account-a', deliveryMode: 'absolute_time' }))
     expect(calls.update).toHaveBeenCalledWith('copy-1', {
       audienceCondition: base.audienceCondition,
+      copiedFromScenarioId: 'sc-1',
       onCompleteMode: 'move',
       onCompleteScenarioId: 'sc-next',
     })
@@ -474,6 +475,7 @@ describe('シナリオの複製は通の中身を落とさない', () => {
     expect(bodies.map((b) => b.copyId)).toEqual(['copy-1', 'copy-1', 'copy-1'])
     expect(bodies[1]).toMatchObject({ stepOrder: 2, offsetDays: 1, deliveryTime: '20:00', targetCondition: base.steps[1].targetCondition, isDraft: true, afterSend: 'pause', question: null })
     for (const body of bodies) {
+      expect(body.copiedFromScenarioId).toBe('sc-1')
       // 時刻で指定する方式に、経過時間の欄を混ぜない（混ぜるとAPIが 400 で止め、作りかけが残る）。
       expect(body).not.toHaveProperty('delayMinutes')
     }
@@ -488,6 +490,7 @@ describe('シナリオの複製は通の中身を落とさない', () => {
     expect(calls.actionList).toHaveBeenCalledWith('sc-1')
     expect(calls.actionCreate).toHaveBeenCalledWith('copy-1', expect.objectContaining({ hook: 'step_sent', stepId: 'copied-2', actionType: 'add_tag' }))
     expect(calls.actionCreate).toHaveBeenCalledWith('copy-1', expect.objectContaining({ hook: 'completed', stepId: null, repeatOnRefire: true }))
+    for (const [, body] of calls.actionCreate.mock.calls) expect(body.copiedFromScenarioId).toBe('sc-1')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'このシナリオを複製する' })).toBeNull())
   })
 

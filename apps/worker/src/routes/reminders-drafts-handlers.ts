@@ -21,6 +21,7 @@ import { countReminderAudience, previewReminderDraft, resolveReminderTestRecipie
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { REMINDER_LIST_SORTS, loadReminderListSummaries, readDraftSettings, validateReminderFolder, validateReminderDraftReferences, versionResponse, readTargetCondition } from './reminders-definition.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import { reminderCopySourceConditions } from '../services/copy-source-conditions.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import type { Context } from 'hono';
 
@@ -243,14 +244,17 @@ export const get__api_reminders_2 = async (c: Context<Env, "/api/reminders">) =>
 
 export const post__api_reminders_drafts_3 = async (c: Context<Env, "/api/reminders/drafts">) => {
   try {
-    const parsed = readDraftSettings(await c.req.json<unknown>());
+    const body = await c.req.json<{ copiedFromReminderId?: unknown } | null>();
+    const parsed = readDraftSettings(body);
     if (!parsed.ok) return inputError(c, { success: false, error: parsed.error }, parsed.status === 422 ? 422 : 400, ["name","triggerType","triggerConfig"]);
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [parsed.value.lineAccountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
     }
     const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId, parsed.value.lineAccountId, async () => (await getVisibleLineAccountScope(c.env.DB, c.get('staff'))).canSeeUnassigned);
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
-    const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value, {
+      existingConditions: () => reminderCopySourceConditions(c.env.DB, parsed.value.lineAccountId, body?.copiedFromReminderId),
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     // 新規作成で省略された方針は要件の既定 'feb28'。
     parsed.value.leapYearPolicy ??= 'feb28';

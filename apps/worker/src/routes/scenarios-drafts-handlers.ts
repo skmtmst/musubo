@@ -2,6 +2,7 @@ import { parseQuestion } from '../features/scenarios/scenario-question/index.js'
 import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import { scenarioCopySourceConditions } from '../services/copy-source-conditions.js';
 import { parseCondition } from '../services/segment-query.js';
 import { hasDeliveryAccess, type SegmentCondition } from '@line-crm/shared';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -326,6 +327,8 @@ export const put__api_scenarios_id_7 = async (c: Context<Env, "/api/scenarios/:i
       folderId?: string | null;
       /** シナリオ全体の配信対象。null を渡すと条件なしに戻す。 */
       audienceCondition?: unknown;
+      /** 複製のときの複製元。元の条件に入っていた保管済みの項目を引き継ぐ。 */
+      copiedFromScenarioId?: string | null;
       /** 最終コンテンツ配信後の処理。 */
       onCompleteMode?: 'pause' | 'resume_previous' | 'move';
       onCompleteScenarioId?: string | null;
@@ -409,7 +412,12 @@ export const put__api_scenarios_id_7 = async (c: Context<Env, "/api/scenarios/:i
           ownerRow.line_account_id,
           JSON.parse(checked.json) as SegmentCondition,
           undefined,
-          { existingConditions: [parseCondition(ownerRow.audience_condition_json)] },
+          {
+            existingConditions: async () => [
+              parseCondition(ownerRow.audience_condition_json),
+              ...await scenarioCopySourceConditions(c.env.DB, id, body.copiedFromScenarioId, 'audience'),
+            ],
+          },
         );
         if (!refCheck.ok) {
           return inputError(
@@ -544,6 +552,8 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
       afterSend?: 'continue' | 'pause';
       /** 1通ごとの配信対象。null は「購読中の全員に配信する」。 */
       targetCondition?: unknown;
+      /** 複製のときの複製元。元の条件に入っていた保管済みの項目を引き継ぐ。 */
+      copiedFromScenarioId?: string | null;
       /** 質問メッセージ。 */
       question?: unknown;
       isDraft?: boolean;
@@ -631,6 +641,7 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
         ownerRow?.line_account_id ?? null,
         stepTarget.json ? (JSON.parse(stepTarget.json) as SegmentCondition) : null,
         { stepConditionType: body.conditionType ?? null, stepConditionValue: body.conditionValue ?? null },
+        { existingConditions: () => scenarioCopySourceConditions(c.env.DB, scenarioId, body.copiedFromScenarioId, 'step') },
       );
       if (!stepRefCheck.ok) {
         return inputError(

@@ -3,6 +3,7 @@ import { checkAutomatedEventBookingConfig } from '../services/event-questions.js
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import { scenarioCopySourceConditions } from '../services/copy-source-conditions.js';
 import { parseCondition } from '../services/segment-query.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import type { ActionBody } from './scenario-action-input-types.js';
@@ -228,6 +229,8 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
         c.env.DB,
         scenarioRow.line_account_id,
         JSON.parse(conditionCheck.json) as SegmentCondition,
+        undefined,
+        { existingConditions: () => scenarioCopySourceConditions(c.env.DB, scenarioId, body.copiedFromScenarioId, 'action') },
       );
       if (!condRef.ok) {
         return inputError(

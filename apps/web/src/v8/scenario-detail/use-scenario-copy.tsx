@@ -109,6 +109,7 @@ export function useScenarioCopy({
       try {
         const updated = await api.scenarios.update(copy, {
           audienceCondition: scenario.audienceCondition ?? null,
+          copiedFromScenarioId: targetId,
           onCompleteMode: scenario.onCompleteMode ?? 'pause',
           onCompleteScenarioId: scenario.onCompleteScenarioId ?? null,
         })
@@ -155,6 +156,7 @@ export function useScenarioCopy({
           // 複製先でも同じところで止まる。止まる位置が変わると流れが別物になる。
           afterSend: step.afterSend ?? 'continue',
           targetCondition: (step.targetCondition as SegmentCondition | null) ?? null,
+          copiedFromScenarioId: targetId,
           question: (step.question as ScenarioQuestion | null) ?? null,
           isDraft: step.isDraft === true,
         }).catch((cause) => ({ success: false as const, error: japaneseDetailOf(cause) || '通をコピーできませんでした' }))
@@ -228,6 +230,7 @@ export function useScenarioCopy({
             actionType: action.actionType,
             config: action.config,
             condition: action.condition,
+            copiedFromScenarioId: targetId,
             repeatOnRefire: action.repeatOnRefire,
             sortOrder: action.sortOrder,
           })

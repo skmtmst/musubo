@@ -143,7 +143,7 @@ export const scenariosMethods = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
-    update: (id: string, data: ScenarioUpdateInput) =>
+    update: (id: string, data: ScenarioUpdateInput & { copiedFromScenarioId?: string }) =>
       fetchApi<ApiResponse<Scenario>>(`/api/scenarios/${id}`, {
         method: 'PUT',
         body: JSON.stringify(data),
@@ -181,6 +181,8 @@ export const scenariosMethods = {
         afterSend?: 'continue' | 'pause'
         /** 1通ごとの配信対象。null は「購読中の全員に配信する」。 */
         targetCondition?: unknown
+        /** 複製のときの複製元。元に入っていた保管済みの項目を引き継ぐ。 */
+        copiedFromScenarioId?: string
         /** 質問メッセージ（分岐）。 */
         question?: unknown
         isDraft?: boolean
@@ -367,6 +369,7 @@ export const scenariosMethods = {
           actionType: ScenarioActionType
           config: unknown
           condition?: unknown
+          copiedFromScenarioId?: string
           repeatOnRefire?: boolean
           sortOrder?: number
         },

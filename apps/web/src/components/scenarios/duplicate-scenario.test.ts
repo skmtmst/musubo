@@ -59,15 +59,15 @@ describe('シナリオ複製の任意の実行前確認', () => {
       lineAccountId: 'account-a', isActive: false, deliveryMode: 'relative', allowConcurrent: true, folderId: 'folder-a',
     })
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith('copy-a', {
-      audienceCondition: { type: 'all' }, onCompleteMode: 'pause', onCompleteScenarioId: null,
+      audienceCondition: { type: 'all' }, copiedFromScenarioId: 'source-a', onCompleteMode: 'pause', onCompleteScenarioId: null,
     })
     expect(mocks.addStep.mock.calls.map(call => call[1])).toEqual([1, 2].map(n => ({
       stepOrder: n, delayMinutes: n * 10, messageType: 'text', messageContent: { text: `本文${n}` },
       templateId: null, onReachTagId: null, afterSend: n === 1 ? 'pause' : 'continue',
-      targetCondition: null, question: null, isDraft: n === 2,
+      targetCondition: null, copiedFromScenarioId: 'source-a', question: null, isDraft: n === 2,
     })))
     expect(mocks.addTrigger.mock.calls).toEqual(triggers.map(t => ['copy-a', t.kind, t.tagId]))
-    expect(mocks.createAction.mock.calls).toEqual(actions.map(a => ['copy-a', { ...a, stepId: `copy-${a.stepId}` }]))
+    expect(mocks.createAction.mock.calls).toEqual(actions.map(a => ['copy-a', { ...a, copiedFromScenarioId: 'source-a', stepId: `copy-${a.stepId}` }]))
     expect(writeCount()).toBe(8)
   })
 
@@ -160,7 +160,7 @@ describe('シナリオ複製の任意の実行前確認', () => {
       : [{ ...actions[0], stepId: 'copy-step-1' }] }))
     await duplicateScenario('source-a', 'コピー')
     expect(mocks.addTrigger).not.toHaveBeenCalled()
-    expect(mocks.createAction).toHaveBeenCalledExactlyOnceWith('copy-a', { ...actions[1], stepId: 'copy-step-2' })
+    expect(mocks.createAction).toHaveBeenCalledExactlyOnceWith('copy-a', { ...actions[1], copiedFromScenarioId: 'source-a', stepId: 'copy-step-2' })
   })
 
   it.each(['get', 'create'] as const)('%sの既存API失敗はコピーIDを作らず返す', async key => {

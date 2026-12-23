@@ -57,7 +57,7 @@ import { DelayedSkeleton } from '@/components/shared/skeleton';
 import { DataTable, TableHeadRow, Tr, Td, Th, NameCell } from '@/components/shared/table';
 import { type FolderDotFolder } from '@/components/shared/folder-dot';
 import { describeSaveFailure } from '@/lib/api'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import type { ConfirmedUndoHandle } from '@/lib/undoable'
 import { runUndoable, runOptimistic } from '@/lib/undoable';
@@ -481,7 +481,7 @@ export default function RemindersListV8() {
       const res = await api.reminders.createDraft({
         ...settings,
         name: `${duplicateTarget.name} のコピー`,
-      })
+      }, duplicateTarget.id)
       if (!res.success) throw new Error(res.error)
       const newId = String(res.data.reminderId)
 
@@ -492,7 +492,7 @@ export default function RemindersListV8() {
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)
-      setDuplicateError('複製できませんでした。通信を確かめて、もう一度お試しください。') }
+      setDuplicateError(japaneseDetailOf(saveFailure) || '複製できませんでした。通信を確かめて、もう一度お試しください。') }
       reminderList.retry()
     } finally {
       duplicateLock.current = false

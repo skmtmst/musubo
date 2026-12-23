@@ -94,6 +94,8 @@ vi.mock('@/lib/api', () => {
           state.updates.push(body)
           return { success: true, data: null }
         }),
+        getDraft: vi.fn(),
+        createDraft: vi.fn(),
         delete: vi.fn(async (id: string) => { state.deletes.push(id); return { success: true, data: null } }),
         retryRun: state.retry,
         registrants: {
@@ -111,7 +113,7 @@ vi.mock('@/lib/api', () => {
 })
 
 import ReminderDetailV8Page from './detail'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -415,6 +417,19 @@ describe('V8 リマインダの詳細', () => {
       expect(document.querySelector('[data-design-node="RwVo5"]')).toBeNull()
       expect(state.updates).toEqual([])
     } finally { runs.mockImplementation(originalRuns); get.mockImplementation(originalGet) }
+  })
+
+  it('複製は複製元のIDを添えて下書きを作り、断られた理由をそのまま出す', async () => {
+    const error = '条件に含まれる対応マークが見つかりません（削除された可能性があります）。'
+    vi.mocked(api.reminders.getDraft).mockResolvedValueOnce({ success: true, data: { settings: { name: '予約前日のご案内', steps: [] } } } as never)
+    vi.mocked(api.reminders.createDraft).mockRejectedValueOnce(Object.assign(new ApiError(422, error), { name: 'ApiError' }))
+    await render()
+    const more = [...document.querySelectorAll('button')].find((el) => el.getAttribute('aria-label')?.includes('その他の操作')) as HTMLButtonElement
+    await act(async () => { more.click() })
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === '複製する')!
+    await act(async () => { item.click() })
+    await waitFor(() => expect(host.textContent).toContain(error))
+    expect(api.reminders.createDraft).toHaveBeenCalledExactlyOnceWith({ name: '予約前日のご案内 のコピー', steps: [] }, 'reminder-1')
   })
 
   it('閲覧のみ：一時停止・編集・複製・削除を置かず、書き出しだけ残す', async () => {

@@ -98,6 +98,7 @@ export async function duplicateScenario(
     requireWrite()
     const updated = await api.scenarios.update(copyId, {
       audienceCondition: scenario.audienceCondition ?? null,
+      copiedFromScenarioId: sourceId,
       onCompleteMode: scenario.onCompleteMode ?? 'pause',
       onCompleteScenarioId: scenario.onCompleteScenarioId ?? null,
     })
@@ -127,6 +128,7 @@ export async function duplicateScenario(
         // 複製先でも同じところで止まる。止まる位置が変わると流れが別物になる。
         afterSend: step.afterSend ?? 'continue',
         targetCondition: (step.targetCondition as SegmentCondition | null) ?? null,
+        copiedFromScenarioId: sourceId,
         question: (step.question as ScenarioQuestion | null) ?? null,
         isDraft: step.isDraft === true,
       })
@@ -199,6 +201,7 @@ export async function duplicateScenario(
         actionType: action.actionType,
         config: action.config,
         condition: action.condition,
+        copiedFromScenarioId: sourceId,
         repeatOnRefire: action.repeatOnRefire,
         sortOrder: action.sortOrder,
       })
