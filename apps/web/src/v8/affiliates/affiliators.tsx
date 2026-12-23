@@ -71,6 +71,7 @@ import styles from './affiliates.module.css'
 import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
+import { moneyDeferredRunner } from '@/components/shared/bulk-runner'
 
 
 /*
@@ -624,7 +625,7 @@ export default function AffiliatorsTab() {
   ) : (
     <>
       {table}
-      <BulkBar filtered={Boolean(query.trim() || filters.length || group !== 'all' || folderId !== 'all')} onClear={() => setSelected(new Set())} count={readonly ? 0 : selected.size} total={shownRows.length} onSelectAll={() => setSelected(new Set(shownRows.map(item => item.id)))} unit="人" hint="対象を確認してから操作を選んでください">
+      <BulkBar runner={moneyDeferredRunner('affiliator-archive')} filtered={Boolean(query.trim() || filters.length || group !== 'all' || folderId !== 'all')} onClear={() => setSelected(new Set())} count={readonly ? 0 : selected.size} total={shownRows.length} onSelectAll={() => setSelected(new Set(shownRows.map(item => item.id)))} unit="人" hint="対象を確認してから操作を選んでください">
         <Button type="button" onClick={() => { bulkArchiveAccount.current = accountId; bulkArchiveTargets.current = bulkTargets; setBulkError(''); setBulkConfirm(true) }} disabled={bulkTargets.length === 0}>まとめて紹介を止める</Button>
       </BulkBar>
     </>

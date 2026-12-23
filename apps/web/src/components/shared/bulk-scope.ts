@@ -23,6 +23,11 @@ export function bulkStoppedMessage(done: number, remaining: number): string {
   return `${done}件は終わりました。残り${remaining}件はしていません。一覧を読み直します。`
 }
 
+/** 途中で店が切り替わって止めたとき。切り替えた後の店の画面に出るので、どの店の話かを頭に付ける。前の店は読み直さない。 */
+export function bulkStoppedElsewhereMessage(place: string, done: number, remaining: number): string {
+  return `「${place}」で${done}件は終わりました。残り${remaining}件はしていません。`
+}
+
 export function sameIds(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false
   const set = new Set(a)

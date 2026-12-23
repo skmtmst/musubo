@@ -56,7 +56,7 @@ it('まとめ移動は失敗した行だけを再送し、二重確定を止め�
   expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one', 'two', 'two'])
 })
 
-it('アカウント切り替え後は古い処理で次の行を動かさず、一覧も更新しない', async () => {
+it('アカウント切り替え後は古い処理で次の行を動かさず、前の店の一覧も読み直さない。終わった件数だけは知らせる', async () => {
   let finish!: () => void
   net.move.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
   const view = render(<Harness />)
@@ -67,7 +67,7 @@ it('アカウント切り替え後は古い処理で次の行を動かさず、�
   await act(async () => { finish() })
   expect(net.move).toHaveBeenCalledTimes(1)
   expect(net.reload).not.toHaveBeenCalled()
-  expect(net.toast).not.toHaveBeenCalled()
+  expect(net.toast).toHaveBeenCalledExactlyOnceWith('1件は終わりました。残り1件はしていません。一覧を読み直します。', { tone: 'info' })
 })
 
 it('閲覧のみでは選択の操作を描かず、行からの移動も送らない', () => {
@@ -107,6 +107,33 @@ it('窓を開いた後に一覧から消えた行には送らず、減った内�
   expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one'])
 })
 
+it('同じ条件のまま読み直して、まだ移していない行が一覧から消えたら送らず、「一覧にありません」と伝える', async () => {
+  let release!: () => void
+  net.move.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve }))
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByLabelText('このページを全部選ぶ'))
+  fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す' }))
+  fireEvent.click(screen.getByText('分類へ確定'))
+  view.rerender(<Harness rows={[items[0]]} />)
+  await act(async () => { release() })
+  await waitFor(() => expect(net.reload).toHaveBeenCalled())
+  expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one'])
+  expect(net.toast).toHaveBeenCalledWith('1件は一覧にありません（送っていません）。', { tone: 'info' })
+})
+
+it('自分で移した行が一覧から消えていっても、残りの行は止まらずに移す', async () => {
+  let release!: () => void
+  net.move.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve }))
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByLabelText('このページを全部選ぶ'))
+  fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す' }))
+  fireEvent.click(screen.getByText('分類へ確定'))
+  view.rerender(<Harness rows={[items[1]]} />)
+  await act(async () => { release() })
+  await waitFor(() => expect(net.reload).toHaveBeenCalled())
+  expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one', 'two'])
+})
+
 it('絞り込み・検索・ページが変わったら、選択と開いている窓を外す', () => {
   const view = render(<Harness />)
   fireEvent.click(screen.getByLabelText('このページを全部選ぶ'))
@@ -122,4 +149,27 @@ it('権限の確認中は「閲覧のみ」の理由を出さず、押せない�
   const lead = document.querySelector('[data-lead="one"]')!
   expect(lead.getAttribute('data-reason')).toBe('')
   expect(lead.getAttribute('data-disabled')).toBe('true')
+})
+
+it('読み直しで消えた二件目は移動しない', async () => {
+  let finish!: () => void
+  net.move.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByLabelText('このページを全部選ぶ'))
+  fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す' }))
+  fireEvent.click(screen.getByText('分類へ確定'))
+  view.rerender(<Harness rows={[items[0]]} />)
+  await act(async () => { finish() })
+  expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one'])
+})
+it('permission未指定でも実行中の権限喪失後は次の行を送らない', async () => {
+  let finish!: () => void
+  net.move.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByLabelText('このページを全部選ぶ'))
+  fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す' }))
+  fireEvent.click(screen.getByText('分類へ確定'))
+  view.rerender(<Harness canEdit={false} />)
+  await act(async () => { finish() })
+  expect(net.move.mock.calls.map(([item]) => item.id)).toEqual(['one'])
 })

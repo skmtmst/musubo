@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import BulkBar from './bulk-bar'
 import BulkRunDialog, { type BulkRunAction } from './bulk-run-dialog'
 import { pruneSelection } from './bulk-scope'
+import { useBulkRunner } from './bulk-runner'
 import Button from './button'
 import type { ListLeadHeadSelection, ListLeadSelection } from './list-lead'
 
@@ -85,14 +86,19 @@ export function useListBulk<T>({ items, getId, getName, noun, accountId, resetKe
   })
 
   /* 対象は常に、今見えていて選べる行のうち選ばれている物だけ。 */
-  const targets = allowed && !loading ? pickable.filter(item => selected.has(getId(item))) : []
+  const chosen = allowed ? pickable.filter(item => selected.has(getId(item))) : []
+  const targets = loading ? [] : chosen
   const action = actions.find(item => item.key === openKey)
   const actionLocked = Boolean(action?.lockedReason)
   useEffect(() => { if (actionLocked) setOpenKey(null) }, [actionLocked])
   /* 操作の世代。店・条件・権限が変わると窓の中の実行は次の更新を始めない。 */
   const scope = [accountId ?? '', resetKey, allowed, openKey ?? '', actionLocked].join('|')
+  /* 窓の中の照らし合わせは、読み込み中でも今見えている行で行う（読み込み中は始めず、実行中なら終わるのを待つ）。 */
+  const runner = useBulkRunner<T>({ getId, live: chosen, scope, allowed, loading })
+  const pickableRef = useRef(pickableIds)
+  pickableRef.current = pickableIds
   const openAction = (item: ListBulkAction<T>) => { if (!item.lockedReason && !busy) setOpenKey(item.key) }
-  const bar = targets.length > 0 ? <BulkBar count={targets.length} onClear={() => setSelected(new Set())} hint={hint}>
+  const bar = targets.length > 0 ? <BulkBar runner={runner} count={targets.length} onClear={() => setSelected(new Set())} hint={hint}>
     {actions.map(item => item.destructive
       ? <Button key={item.key} type="button" variant="text" textTone="danger" lockedReason={item.lockedReason ?? undefined} disabled={busy} onClick={() => openAction(item)}>{item.button}</Button>
       : <Button key={item.key} type="button" variant="secondary" lockedReason={item.lockedReason ?? undefined} disabled={busy} onClick={() => openAction(item)}>{item.button}</Button>)}
@@ -100,13 +106,13 @@ export function useListBulk<T>({ items, getId, getName, noun, accountId, resetKe
 
   const dialog = allowed && action && !actionLocked ? <BulkRunDialog<T>
     noun={noun}
-    live={targets}
+    runner={runner}
     getId={getId}
     getName={getName}
     action={action}
-    scope={scope}
     blocked={busy}
-    onFinish={(result) => { setSelected(new Set(result.failedIds)); onChanged(result) }}
+    /* やり直せる物だけを選び直す。今の一覧に無い ID は入れない。 */
+    onFinish={(result) => { const shown = new Set(pickableRef.current); setSelected(new Set(result.failedIds.filter(id => shown.has(id)))); onChanged(result) }}
     onInterrupted={onChanged}
     onClose={() => setOpenKey(null)}
   /> : null
