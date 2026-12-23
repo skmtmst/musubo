@@ -93,7 +93,7 @@ describe('友だちのリッチメニューを選ぶ窓', () => {
     open()
     const confirm = await pick('VIP 向け')
     fireEvent.click(within(confirm).getByRole('button', { name: '変更する' }))
-    await within(confirm).findByText(/見つかりません。消された可能性があります/)
+    await within(confirm).findByText(/見つかりません。削除された可能性があります/)
     expect(onChanged).not.toHaveBeenCalled()
   })
   it('条件で自動に切り替える設定がある店では、あとで自動で変わることがあると一言出す', async () => {

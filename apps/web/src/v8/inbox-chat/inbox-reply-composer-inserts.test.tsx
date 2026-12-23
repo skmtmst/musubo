@@ -143,7 +143,7 @@ it('入らない差し込みの注意は口の結果の全部を名前で出し�
   expect(notice.textContent).toContain('「予約の日時」はこの方の予約情報から値を取得できないため')
   expect(notice.textContent).toContain('「休業の日時」は共通情報に登録が無いため')
   expect(notice.textContent).toContain('「不明な差し込み」は送るときに置き換えられない形のため')
-  expect(notice.textContent).toContain('送る前にその部分を書き換えるか消してください')
+  expect(notice.textContent).toContain('送る前にその部分を書き換えるか削除してください')
   expect(notice.getAttribute('role')).toBe('note')
   expect(notice.textContent).not.toContain('{{')
   expect(screen.queryByRole('alert')).toBeNull()

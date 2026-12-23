@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { inventoryReviewStatement,googleConnectionReviewStatement } from '../services/restaurant-inventory-review-queue.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { fail } from '../lib/fail.js';
@@ -1233,8 +1234,8 @@ restaurantGoogle.get('/api/restaurant-test/google/reviews', async (c) => {
     binds.push(rating);
   }
   if (q) {
-    where.push('(comment LIKE ? OR reviewer_display_name LIKE ?)');
-    binds.push(`%${q}%`, `%${q}%`);
+    where.push(`(${containsText('comment')} OR ${containsText('reviewer_display_name')})`);
+    binds.push(q, q);
   }
   // 口コミが編集されるとGoogleは update_time だけを新しくする。画面の「受信」も新しい方を出すので、
   // 並び替えも COALESCE(update_time, create_time) を基準にして表示順と一致させる。

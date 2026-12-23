@@ -45,7 +45,7 @@ async function deleteFolderWithCurrentRevision() {
   await waitFor(() => expect(net.folders).toHaveBeenCalledTimes(2))
   const rail = document.querySelector<HTMLElement>('[data-template-region="folders"]')!
   fireEvent.click(within(rail).getByRole('button', { name: 'フォルダ「定番」の操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '消す' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
   const dialog = await screen.findByRole('alertdialog', { name: '「定番」を削除しますか？' })
   fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
   await waitFor(() => expect(net.deleteFolder).toHaveBeenCalledWith('regular', 'a', 2))

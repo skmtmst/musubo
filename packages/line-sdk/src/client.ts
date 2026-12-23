@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type {
   BroadcastRequest,
   FlexContainer,
@@ -15,6 +16,21 @@ const LINE_API_BASE = 'https://api.line.me';
 /** Single-attempt seam. The Worker owns timeout, durable budget and retry scheduling. */
 export type LineTransport = (url: string, init: RequestInit) => Promise<Response>;
 export interface LineClientOptions { transport?: LineTransport }
+
+/** Worker の実行単位の検査。メッセージ以外の API 呼び出しには適用しない。 */
+export type LineMessageGuard = (input: {
+  channelAccessToken: string;
+  path: string;
+  messages: unknown[];
+  retryKey?: string | null;
+}) => Promise<unknown[]>;
+
+const messageGuard = new AsyncLocalStorage<LineMessageGuard>();
+
+export function withLineMessageGuard<T>(guard: LineMessageGuard, work: () => T): T {
+  return messageGuard.run(guard, work);
+}
+
 
 /** Safe to record: excludes upstream body, status text, URL and credentials. */
 export class LineApiError extends Error {
@@ -85,6 +101,13 @@ export class LineClient {
         ...requestHeaders,
       },
     };
+
+    const guard = messageGuard.getStore();
+    if (guard && method.toUpperCase() === 'POST'
+      && /^\/v2\/bot\/message\/(push|reply|multicast|broadcast|narrowcast)$/.test(path)
+      && body && typeof body === 'object' && 'messages' in body && Array.isArray(body.messages)) {
+      body = { ...body, messages: await guard({ channelAccessToken: this.channelAccessToken, path, messages: body.messages, retryKey: new Headers(requestHeaders).get('X-Line-Retry-Key') }) };
+    }
 
     if (method !== 'GET' && method !== 'DELETE' && body !== undefined) {
       options.body = JSON.stringify(body);

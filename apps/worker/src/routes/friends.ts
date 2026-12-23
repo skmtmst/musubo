@@ -12,14 +12,12 @@ import { denyReadOnly, requireIrreversibleConfirmation, requireRole } from '../m
 import { delete__api_friends_id_data_1, get__api_friends_saved_views_2, post__api_friends_saved_views_3 } from './friends-saved-views-handlers.js';
 import { requireVisibleFriend } from './friends-definition.js';
 import { get__api_friends_1, get__api_friends_add_breakdown_2, get__api_friends_count_3, get__api_friends_ref_stats_4 } from './friends-list-handlers.js';
-import { escapeLikePattern } from './friends-definition.js';
 import { get__api_friends_id_mileage_1, get__api_friends_id_upcoming_2, get__api_friends_stats_3, get__api_friends_id_summary_4, get__api_friends_id_5, get__api_friends_id_form_submissions_6, post__api_friends_id_tags_7, delete__api_friends_id_tags_tagId_8, put__api_friends_id_metadata_9, get__api_friends_id_messages_10 } from './friends-summaries-handlers.js';
 
 import { get__api_friends_id_timeline_1, post__api_friends_id_messages_2 } from './friends-timeline-handlers.js';
 import { requireIdempotencyKey } from './friends-definition.js';
 
 const friends = new Hono<Env>();
-export { escapeLikePattern } from './friends-definition.js';
 export { requireVisibleFriend } from './friends-definition.js';
 
 // 顧客が依頼した消去だけを扱い、ブロック解除・友だち解除では呼ばない。

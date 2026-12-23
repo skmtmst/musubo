@@ -258,7 +258,7 @@ describe('数の帯と札', () => {
     expect(box('メニュー表.pdf').closest('[title]')?.getAttribute('title')).toBe('使用先を確認できないため選べません')
     expect(box('使い方ガイド.mp4').disabled).toBe(false)
     await click(box('使い方ガイド.mp4'))
-    expect(button('選択したメディアを削除（1）')).toBeDefined()
+    expect(button('選択したメディアを削除する（1）')).toBeDefined()
     expect(host.textContent).toContain('1件を選択中')
   })
 
@@ -399,7 +399,7 @@ describe('フォルダの列（R37）', () => {
     const panel = host.querySelector('[data-template-region="folders"]')!
     await click(panel.querySelector('button[aria-label="フォルダ「01_商品写真」の操作"]'))
     expect(menuItems()).toContain('名前を変更する')
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((row) => row.textContent?.trim() === '消す'))
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((row) => row.textContent?.trim() === '削除する'))
     expect(document.body.textContent).toContain('中のメディア 1 件は消えずに「未分類」へ移ります')
     const listReads = calls.filter((call) => call.path === '/api/media').length
     await click(button('削除する'))

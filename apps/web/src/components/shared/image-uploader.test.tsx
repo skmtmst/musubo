@@ -52,6 +52,6 @@ it('取り込み中にほかで値が変わったら、返事が来ても画像�
 it('入った画像を「消す」と null', () => {
   const onChange = vi.fn()
   render(<ImageUploader mode="url" value={{ mode: 'url', url: 'https://cdn.test/old.png' }} onChange={onChange} />)
-  fireEvent.click(screen.getByRole('button', { name: '消す' }))
+  fireEvent.click(screen.getByRole('button', { name: '削除する' }))
   expect(onChange).toHaveBeenLastCalledWith(null)
 })

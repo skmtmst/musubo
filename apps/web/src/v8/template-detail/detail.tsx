@@ -590,8 +590,8 @@ export default function TemplateDetailV8() {
         designNode="Z0g3si"
         designWidth={640}
         designTop={226}
-        title={`「${template.name}」はまだ消せません`}
-        description={`${usageCount} か所で使われています。消すと、その配信や自動応答が送れなくなるためです。先に別のテンプレートへ差し替えてください。`}
+        title={`「${template.name}」はまだ削除できません`}
+        description={`${usageCount} か所で使われています。削除すると、その配信や自動応答が送れなくなるためです。先に別のテンプレートへ差し替えてください。`}
         onCancel={() => setBlockedOpen(false)}
         footer={(<DialogActions>
             <Button variant="secondary" onClick={() => setBlockedOpen(false)}>閉じる</Button>

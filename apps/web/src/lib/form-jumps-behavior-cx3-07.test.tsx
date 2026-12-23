@@ -21,7 +21,7 @@ it('ページを消す確認で、全ページから向かう選択肢だけを�
   const onRemovePage = vi.fn()
   render(<ContentTab layout={layout} page={0} blocks={[first]} refs={EMPTY_REFS} selectedBlockId={null} inputCount={1} accountId="acc" onSelectPage={vi.fn()} onAddPage={vi.fn()} onRenamePage={() => true} onDuplicatePage={vi.fn()} onRemovePage={onRemovePage} onSelectBlock={vi.fn()} onAddBlock={vi.fn()} onPatchBlock={vi.fn()} onMoveBlock={vi.fn()} onDuplicateBlock={vi.fn()} onRemoveBlock={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: /ページ「前半」のその他操作/ }))
-  fireEvent.click(screen.getByRole('menuitem', { name: 'このページを消す' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'このページを削除する' }))
   const dialog = screen.getByRole('dialog')
   expect(within(dialog).getByText('このページへの分岐3件は「次へ進む」に戻します。')).toBeTruthy()
   expect(onRemovePage).not.toHaveBeenCalled()

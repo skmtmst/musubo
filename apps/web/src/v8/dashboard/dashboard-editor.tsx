@@ -440,7 +440,7 @@ export default function DashboardEditorV8({ open, preferences, usageStyle, savin
         open={confirmingReset}
         title="初期状態に戻す"
         description="現在の配置を削除して初期状態へ戻します。この操作はすぐに保存され、あとからキャンセルしても元には戻りません。"
-        confirmLabel="削除して初期状態へ戻す"
+        confirmLabel="削除する"
         destructive
         titleIcon={false}
         confirmIcon={false}

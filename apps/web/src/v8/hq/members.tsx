@@ -256,7 +256,7 @@ function MembersInner() {
   const ready = status === 'ready' && !restricted
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage boardId="r4ARpV" title="メンバー" help="統括に入るメンバーの招待や権限を管理します。" contentSurface="board" folders={<HqSettingsNavV8 active="members" />} folderWidth={200} folderNav={settingsNav}>
+    <SaveErrorScope errors={saveErrors}><ListPage boardId="r4ARpV" title="メンバー" help="統括に入るメンバーの招待や権限を管理します。" actions={ready ? <Button variant="primary" disabled={!canManage} onClick={openInvite}><UserPlus aria-hidden="true" className={styles.buttonIcon} />招待する</Button> : undefined} contentSurface="board" folders={<HqSettingsNavV8 active="members" />} folderWidth={200} folderNav={settingsNav}>
       <div className={styles.layout}>
         <div className={styles.main}>
         {ready && !canManage ? <div className={styles.viewerBand}><ReadOnlyNotice role="status">{VIEWER_NOTE}</ReadOnlyNotice></div> : null}
@@ -276,7 +276,6 @@ function MembersInner() {
             <ListToolbarFrame singleRow><ListToolbarRow>
               <SearchField aria-label="名前・メールで探す" placeholder="名前・メールで探す" value={query} onChange={value => { setQuery(value); setPage(1) }} onClear={() => { setQuery(''); setPage(1) }} />
 
-              <Button variant="primary" disabled={!canManage} onClick={openInvite}><UserPlus aria-hidden="true" className={styles.buttonIcon} />招待する</Button>
               <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "members-state", label: "利用状態で絞り込む", defaultValue: "all", value: filter, options: [{ value: 'active', label: '有効', count: activeCount }, { value: 'suspended', label: '止めた', count: suspendedCount }, { value: 'all', label: 'すべて' }], onChange: value => { setFilter(value); setPage(1) } })]} /><PageSizeSelect label={null} value={pageSize} onChange={value => { setPageSize(value); setPage(1) }} /></ListToolbarEnd>
             </ListToolbarRow></ListToolbarFrame>
             {missingMfa > 0 ? <Notice tone="warn" message={`二段階認証が未設定の人が ${missingMfa}人 います。高い権限の人から設定してください。`} /> : null}

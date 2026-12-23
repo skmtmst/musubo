@@ -13,6 +13,8 @@ export interface SelectOption {
   description?: string
   /** 対応状況の札の地・文字・点に使う色。treatment='pill' のときだけ適用する。 */
   tone?: StatusBadgeTone
+  /** 閉じた欄の値と開いた候補の両方を同じ状態の札で描く。絞り込みの「すべて」には適用しない。 */
+  pill?: ReactNode
 }
 
 /** 「＋ 〇〇」を押した後の板に渡すもの。 */

@@ -23,6 +23,9 @@ beforeEach(() => {
   for (const [id, account] of [['own-a', 'own-a'], ['own-b1', 'own-b'], ['own-b2', 'own-b'], ['unassigned', null], ['foreign1', 'foreign'], ['foreign2', 'foreign'], ['foreign3', 'foreign']]) {
     fixture.raw.prepare('INSERT INTO friends(id,line_user_id,display_name,line_account_id,is_following) VALUES (?,?,?,?,1)').run(id, id, id, account);
   }
+  for (const [id, account] of [['own-a-tag', 'own-a'], ['foreign-tag', 'foreign']]) {
+    fixture.raw.prepare('INSERT INTO tags(id,name,line_account_id) VALUES (?,?,?)').run(id, id, account);
+  }
   statements = [];
   const prepare = fixture.db.prepare.bind(fixture.db);
   vi.spyOn(fixture.db, 'prepare').mockImplementation(sql => { statements.push(sql); return prepare(sql); });
@@ -134,11 +137,17 @@ it('条件SQLの形が変わって範囲の適用ができない時は、集計�
 });
 
 it.each([
-  { conditions: { operator: 'AND', rules: [{ type: 'tag_not_exists', value: 'missing-tag' }] } },
+  { conditions: { operator: 'AND', rules: [{ type: 'tag_not_exists', value: 'own-a-tag' }] } },
   { conditions: { operator: 'OR', rules: [], groups: [{ operator: 'OR', rules: ['own-a', 'foreign'].map(text => ({ type: 'name', value: { text, targets: ['display'] } })) }] } },
 ])('副問い合わせ・NOT・入れ子ORでも他統括を数えない: %j', async value => {
   const response = await count({ ...value, accountId: 'own-a' });
   expect(response.status, await response.clone().text()).toBe(200); expect(await response.json()).toMatchObject({ count: 1 });
+});
+
+it.each(['missing-tag', 'foreign-tag'])('無いタグ・ほかの店のタグを「持っていない」条件にしても全員とは数えず断る: %s', async tag => {
+  const response = await count({ conditions: { operator: 'AND', rules: [{ type: 'tag_not_exists', value: tag }] }, accountId: 'own-a' });
+  expect(response.status).toBe(422); expect(await response.json()).toMatchObject({ code: 'CONDITION_REFERENCE_INVALID', kind: 'tag' });
+  expectNoCount();
 });
 
 it('大文字違いの未知のキーは範囲を広げず自然な省略と同じ', async () => {

@@ -20,7 +20,7 @@ const root=createRoot(document.getElementById('root'));
 window.renderFixture=(mode,empty=false)=>{const actions=empty?{}:{primary:<Button variant="primary">開く</Button>,secondary:<Button variant="secondary">配信結果</Button>,menuItems:[{id:'delete',label:'削除する',tone:'danger',onSelect(){}}]};const body=<DetailContent><DetailSection title="配信状況"><DetailField label="人数">12 人</DetailField><DetailFields><div><dt>補足の項目</dt><dd>中身の記録</dd></div></DetailFields></DetailSection></DetailContent>;
 root.render(mode==='panel'?<DetailPanel open title="長い名前でも全文を確認できる題" onClose={()=>{}} actions={actions}>{body}</DetailPanel>:mode==='drawer'?<Drawer open title="長い名前でも全文を確認できる題" onClose={()=>{}} actions={actions}>{body}</Drawer>:<DetailPreview title="長い名前でも全文を確認できる題" actions={actions}>{body.props.children}</DetailPreview>)};
 `},
- bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',tsconfig: webRoot+'/tsconfig.json',define:{'process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_API_URL':'"http://127.0.0.1:8788"'},
+ bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',tsconfig: webRoot+'/tsconfig.json',define:{'process.env':'{}','process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_API_URL':'"http://127.0.0.1:8788"'},
   plugins: [{ name: 'fixture', setup(b) {
     b.onResolve({filter:/^@\/lib\/staff-role$/},()=>({path:'staff-role',namespace:'fixture'}))
     b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }))

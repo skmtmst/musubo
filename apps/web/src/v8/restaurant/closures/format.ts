@@ -4,6 +4,7 @@ import { knownValue } from '@/lib/known-value'
  *
  * 日付は店舗の暦日（YYYY-MM-DD）のまま扱う。時刻の重なりだけ、店舗のタイムゾーンで UTC に直して比べる。
  */
+import { ApiError } from '@/lib/api'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosureKind, RestaurantHoursStatus } from '@line-crm/shared'
 import type { RestaurantChannelCloseTask } from '@line-crm/shared'
@@ -280,4 +281,10 @@ export function conflictsOf(data: unknown): RestaurantClosure[] {
   if (!data || typeof data !== 'object') return []
   const list = (data as { conflicts?: unknown }).conflicts
   return Array.isArray(list) ? list.filter((c): c is RestaurantClosure => !!c && typeof c === 'object' && typeof (c as RestaurantClosure).startDate === 'string') : []
+}
+
+/** Google ビジネスとまだつないでいない（失敗ではない）。 */
+export function isGoogleUnconnected(error: unknown): boolean {
+  return error instanceof ApiError
+    && (error.code === 'not_connected' || error.code === 'connection_not_found' || error.status === 404)
 }

@@ -183,3 +183,7 @@ export type { HqMediaStorageQuota, HqMediaLibraryItem } from './hq-media-library
 
 export { classifyAllergy, normalizeAllergen, allergenOverlap, canonicalAllergyOptions } from './allergy-state.js';
 export type { AllergyState } from './allergy-state.js';
+
+export {
+  ANALYTICS_REPORT_DELIVERY_REASONS, ANALYTICS_REPORT_UNKNOWN_REASON, analyticsReportDeliveryReason, analyticsReportErrorCode,
+} from './analytics-report-reasons.js';

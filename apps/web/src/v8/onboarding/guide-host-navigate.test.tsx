@@ -180,7 +180,7 @@ describe('案内の入れ物が段の画面へ移る', () => {
     await act(async () => {})
     vi.useFakeTimers()
     try {
-      expect(screen.getByText('開店準備 1/8', { selector: '[data-setup-chip]' })).toBeTruthy()
+      expect(screen.getByText('はじめの設定 1/8', { selector: '[data-setup-chip]' })).toBeTruthy()
       expect(screen.getByTestId('guide-overlay').textContent).toBe('LINEアカウント')
 
       act(() => {
@@ -189,7 +189,7 @@ describe('案内の入れ物が段の画面へ移る', () => {
       expect(state.invalidate).not.toHaveBeenCalled()
       expect(state.reload).not.toHaveBeenCalled()
       expect(state.markStale).toHaveBeenCalledTimes(1)
-      expect(screen.getByText('開店準備 1/8', { selector: '[data-setup-chip]' })).toBeTruthy()
+      expect(screen.getByText('はじめの設定 1/8', { selector: '[data-setup-chip]' })).toBeTruthy()
       expect(screen.getByTestId('guide-overlay').textContent).toBe('LINEアカウント')
 
       act(() => { vi.advanceTimersByTime(500) })
@@ -224,7 +224,7 @@ describe('案内の入れ物が段の画面へ移る', () => {
     render(<GuideHost><SetupChip /></GuideHost>)
     await waitFor(() => expect(nav.resolveEntry).toHaveBeenCalledWith(nav.accountId))
     await waitFor(() => expect(state.options).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true })))
-    expect(screen.getByText('開店準備 1/8', { selector: '[data-setup-chip]' })).toBeTruthy()
+    expect(screen.getByText('はじめの設定 1/8', { selector: '[data-setup-chip]' })).toBeTruthy()
     expect(screen.queryByTestId('guide-overlay')).toBeNull()
     expect(nav.push).not.toHaveBeenCalled()
   })
@@ -290,19 +290,19 @@ describe('案内の入れ物が段の画面へ移る', () => {
     state.guide = { ...state.guide, phase: 'paused', stepKey: 'attributes' }
     writeGuideEngineState(nav.accountId, { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
     const view = render(<GuideHost><SetupChip /></GuideHost>)
-    expect(screen.getByRole('link', { name: '開店準備 1/8。開店準備を開く' }).getAttribute('href')).toBe('/getting-started')
+    expect(screen.getByRole('link', { name: 'はじめの設定 1/8。はじめの設定を開く' }).getAttribute('href')).toBe('/getting-started')
 
     // 店に結びつかない設定画面へ移っても札が残り、［再開］を押すと案内先へ移って案内が出る
     nav.path = '/settings'
     nav.entryReady = false
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
-    const settingsChip = screen.getByRole('link', { name: '開店準備 1/8。開店準備を開く' })
+    const settingsChip = screen.getByRole('link', { name: 'はじめの設定 1/8。はじめの設定を開く' })
     expect(settingsChip.getAttribute('href')).toBe('/getting-started')
     expect(state.guide.resume).not.toHaveBeenCalled()
     expect(nav.resolveEntry).not.toHaveBeenCalled()
     nav.path = '/getting-started'
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
-    fireEvent.click(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' }))
+    fireEvent.click(screen.getByRole('button', { name: 'はじめの設定 1/8。ガイドを再開する' }))
     expect(state.guide.resume).toHaveBeenCalledTimes(1)
     state.guide = { ...state.guide, phase: 'active', stepKey: 'attributes' }
     writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
@@ -322,10 +322,10 @@ describe('案内の入れ物が段の画面へ移る', () => {
     nav.path = '/accounts'
     nav.entryReady = false
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
-    expect(screen.getByRole('link', { name: '開店準備 1/8。開店準備を開く' }).getAttribute('href')).toBe('/getting-started')
+    expect(screen.getByRole('link', { name: 'はじめの設定 1/8。はじめの設定を開く' }).getAttribute('href')).toBe('/getting-started')
     nav.path = '/getting-started'
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
-    fireEvent.click(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' }))
+    fireEvent.click(screen.getByRole('button', { name: 'はじめの設定 1/8。ガイドを再開する' }))
     expect(state.guide.resume).toHaveBeenCalledTimes(2)
     state.guide = { ...state.guide, phase: 'active', stepKey: 'hours' }
     writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'hours', procedureIndex: 1 }, nav.staffId)
@@ -338,7 +338,7 @@ describe('案内の入れ物が段の画面へ移る', () => {
     nav.path = '/accounts'
     nav.entryReady = false
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
-    expect(screen.queryByRole('button', { name: /開店準備/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /はじめの設定/ })).toBeNull()
     expect(screen.queryByTestId('guide-overlay')).toBeNull()
     expect(nav.push).not.toHaveBeenCalled()
 
@@ -348,7 +348,7 @@ describe('案内の入れ物が段の画面へ移る', () => {
     nav.path = '/restaurant-test/tables'
     nav.entryReady = true
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
-    expect(screen.queryByRole('button', { name: /開店準備/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /はじめの設定/ })).toBeNull()
     expect(screen.queryByTestId('guide-overlay')).toBeNull()
     expect(nav.push).not.toHaveBeenCalled()
   })
@@ -360,13 +360,13 @@ describe('案内の入れ物が段の画面へ移る', () => {
     writeGuideEngineState(nav.accountId, { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
     const view = render(<GuideHost><SetupChip /></GuideHost>)
     await waitFor(() => expect(nav.resolveEntry).toHaveBeenCalledWith(nav.accountId))
-    const chip = await screen.findByRole('link', { name: '開店準備 1/8。開店準備を開く' })
+    const chip = await screen.findByRole('link', { name: 'はじめの設定 1/8。はじめの設定を開く' })
     expect(chip.getAttribute('href')).toBe('/getting-started')
     expect(nav.push).not.toHaveBeenCalled()
 
     nav.path = '/getting-started'
     view.rerender(<GuideHost><SetupChip /></GuideHost>)
-    fireEvent.click(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' }))
+    fireEvent.click(screen.getByRole('button', { name: 'はじめの設定 1/8。ガイドを再開する' }))
     expect(state.guide.resume).toHaveBeenCalledOnce()
     state.guide = { ...state.guide, phase: 'active', stepKey: 'attributes' }
     writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)

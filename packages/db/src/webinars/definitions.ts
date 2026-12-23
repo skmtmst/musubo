@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import { sqlIdSet } from '../id-queries.js';
 import { jstNow } from '../utils.js';
 import { type WebinarParticipantClassification, type Webinar, type WebinarListScope, type WebinarListFilters, type WebinarListPaging, type WebinarListRow, type WebinarOverview, type WebinarOverviewMetric, type WebinarCreateInput } from './types.js';
@@ -65,9 +66,8 @@ export function webinarListFilterWhere(
   const bindings: string[] = [];
   const q = filters.q?.trim();
   if (q) {
-    const like = `%${q.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-    conditions.push(`(LOWER(${alias}.title) LIKE ? ESCAPE '\\' OR LOWER(${alias}.slug) LIKE ? ESCAPE '\\')`);
-    bindings.push(like, like);
+    conditions.push(`(${containsText(`${alias}.title`)} OR ${containsText(`${alias}.slug`)})`);
+    bindings.push(q.toLowerCase(), q.toLowerCase());
   }
   if (filters.folderId !== undefined) {
     if (filters.folderId === null) {

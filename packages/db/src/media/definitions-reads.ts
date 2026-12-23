@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import { jstNow } from '../utils.js';
 import { getMediaStorageQuota } from './uploads.js';
 import { type MediaRefKind, type MediaUsageMutationResult, type MediaKind, type Media } from './primitives.js';
@@ -166,8 +167,8 @@ export async function getMedia(
     values.push(opts.excludeId);
   }
   if (opts.query) {
-    conditions.push("LOWER(m.filename) LIKE ? ESCAPE '\\'");
-    values.push(`%${opts.query.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`);
+    conditions.push(containsText('m.filename'));
+    values.push(opts.query.toLowerCase());
   }
   if (opts.unusedOnly) {
     conditions.push('(SELECT COUNT(*) FROM media_usages u WHERE u.media_id = m.id) = 0 AND COALESCE(menu_uses.usage_count, 0) = 0');
@@ -215,8 +216,8 @@ export async function countMedia(
   else if (opts.folderId) { conditions.push('m.folder_id = ?'); values.push(opts.folderId); }
   if (opts.excludeId) { conditions.push('m.id != ?'); values.push(opts.excludeId); }
   if (opts.query) {
-    conditions.push("LOWER(m.filename) LIKE ? ESCAPE '\\'");
-    values.push(`%${opts.query.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`);
+    conditions.push(containsText('m.filename'));
+    values.push(opts.query.toLowerCase());
   }
   if (opts.unusedOnly) conditions.push('(SELECT COUNT(*) FROM media_usages u WHERE u.media_id = m.id) = 0 AND COALESCE(menu_uses.usage_count, 0) = 0');
   if (opts.archived === 'only') conditions.push('m.archived_at IS NOT NULL');

@@ -96,7 +96,7 @@ describe('hours-controls の無効ガードと曜日添字の境界防御', () =
 
     fireEvent.click(screen.getByRole('button', { name: '開店 1' }))
     fireEvent.click(screen.getByRole('button', { name: '閉店 1' }))
-    fireEvent.click(screen.getByRole('button', { name: '時間帯1を削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '時間帯1を削除する' }))
     fireEvent.click(screen.getByRole('button', { name: '時間帯を追加' }))
 
     expect(onChange).not.toHaveBeenCalled()
@@ -119,7 +119,7 @@ describe('hours-controls の無効ガードと曜日添字の境界防御', () =
       { open: '17:00', close: '00:00' },
     ])
 
-    fireEvent.click(screen.getByRole('button', { name: '時間帯1を削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '時間帯1を削除する' }))
     expect(onChange).toHaveBeenLastCalledWith([{ open: '17:00', close: '22:00' }])
 
     fireEvent.click(screen.getByRole('button', { name: '時間帯を追加' }))

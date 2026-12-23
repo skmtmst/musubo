@@ -55,7 +55,7 @@
   min-height: var(--tpl-fa-ed-kind-h);
 }
 
-/* 流入リンク：探す欄・選ぶ行・足す行。 */
+/* 友だち追加URL：探す欄・選ぶ行・足す行。 */
 .routeSearch {
   display: flex;
   align-items: center;
@@ -356,7 +356,7 @@
   font-size: var(--text-micro);
 }
 
-/* 閲覧のみ：選んでいる流入リンクを、チェックの札ではなく名前の行で見せる。 */
+/* 閲覧のみ：選んでいる友だち追加URLを、チェックの札ではなく名前の行で見せる。 */
 .readOnlyRoute { display: flex; align-items: baseline; gap: var(--tpl-rule-row-gap); margin: 0; min-width: 0; font-size: var(--text-label); }
 .readOnlyRouteName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-ink); }
 

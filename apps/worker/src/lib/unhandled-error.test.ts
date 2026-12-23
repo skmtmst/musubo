@@ -126,3 +126,15 @@ it('フォルダ500の原因分類だけを依頼番号に結び、SQLやIDを�
   expect(report).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ incidentId: body.incidentId, folderWrite: { operation: 'tag_group_update', reason: 'schema_column' } }));
   expect(JSON.stringify([body, log.mock.calls, report.mock.calls])).not.toMatch(/private-|token=|UPDATE folders/);
 });
+
+it('未公開クーポンの拒否は422で理由を返し障害通知しない', async () => {
+  const { CouponDeliveryBlockedError, COUPON_DELIVERY_MESSAGE } = await import('../services/coupon-delivery-error.js');
+  report.mockClear();
+  const app = new Hono<Env>();
+  app.post('/send', () => { throw new CouponDeliveryBlockedError(); });
+  app.onError(unhandledWorkerError);
+  const response = await app.request('/send', { method: 'POST' }, {} as Env['Bindings']);
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({ success: false, code: 'COUPON_NOT_DELIVERABLE', error: COUPON_DELIVERY_MESSAGE });
+  expect(report).not.toHaveBeenCalled();
+});

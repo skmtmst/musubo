@@ -165,7 +165,7 @@ describe('通知ステップの複数通編集', () => {
     expect(fixture.saveDraft).not.toHaveBeenCalled()
     expect(fixture.routerPush).not.toHaveBeenCalled()
 
-    fireEvent.click(within(screen.getByLabelText('3 通目の本文').closest('[data-reorder-id]') as HTMLElement).getByRole('button', { name: '消す' }))
+    fireEvent.click(within(screen.getByLabelText('3 通目の本文').closest('[data-reorder-id]') as HTMLElement).getByRole('button', { name: '削除する' }))
     await waitFor(() => expect(screen.queryByLabelText('3 通目の本文')).toBeNull())
   })
 
@@ -175,7 +175,7 @@ describe('通知ステップの複数通編集', () => {
     }))
     render(<ReminderEditV8 stage="messages" reminderId="r-1" />)
     await screen.findByLabelText('1 通目の本文')
-    expect((screen.getByRole('button', { name: '消す' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '削除する' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('前へ移動で順番を入れ替えられる', async () => {

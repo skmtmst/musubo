@@ -5,8 +5,15 @@ import type { ReactNode } from 'react'
 import { motionMs } from './overlay-utils'
 import Button from './button'
 import styles from './bulk-bar.module.css'
+import type { BulkRunnerMark } from './bulk-runner'
 
 export type BulkBarProps = {
+  /**
+   * まとめて操作の実行の仕組み（useBulkRunner）。**必須。** 帯から始まる書き込みは、どれもこれを通す
+   * （対象の固定・1件ごとの店・条件・権限・一覧にあるかの照らし合わせ・遅れた返事・二度押し）。
+   * 通さない帯は型で止まる。
+   */
+  runner: BulkRunnerMark
   /** 選んでいる数。0 のときは何も出さない（下がって消える）。 */
   count: number
   /** 検索・絞り込み中だけ「条件に合う」を付ける。並び順は含めない。 */

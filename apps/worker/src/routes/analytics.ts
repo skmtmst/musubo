@@ -4,10 +4,10 @@ import { logger } from '@line-crm/shared/server';
 import { serializeFunnel, funnelErrorStatus } from './analytics-funnel-display.js';
 import { bookingAudience } from './styles.js';
 
-import { isCalendarDate as isExistingCalendarDate } from '@line-crm/shared';
+import { analyticsReportDeliveryReason, analyticsReportErrorCode, isCalendarDate as isExistingCalendarDate } from '@line-crm/shared';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context } from 'hono';
-import { getDailyMessageCounts, getLinkClickSummary, getTrackedLinkStats, getBroadcastSummary, buildFunnelResult, getFunnelsWithCurrentVersions, getLegacyFunnels, getFunnelById, getFunnelSteps, createFunnel, deleteFunnel, countFunnelStep, createVersionedFunnel, createFunnelVersion, getFunnelWithCurrentVersion, setFunnelStatus, runChronologicalFunnel, getLatestFunnelRun, createFunnelResultAudience, createAnalyticsCrossRun, getAnalyticsCrossRun, addConversionDefinitionUsage, createAnalyticsCrossAudience, getCurrentFunnelVersion, getAnalyticsFriendsOverview, getAnalyticsReactionsOverview, getAnalyticsRoutesOverview, getAnalyticsUrlClicksOverview, getAnalyticsUsageOverview, createSavedAnalyticsFromResult, getSavedAnalytics, getSavedAnalyticsSnapshots, ANALYTICS_REPORT_SECTIONS, createAnalyticsReportSchedule, getAnalyticsReportRuns, getAnalyticsReportSchedule, getRecentOneTimeAnalyticsReportRuns, getAnalyticsReportScheduleIncludingArchived, getAnalyticsReportSchedules, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule, getStaffMembers, getStaffAccountScopeIds, getLineAccountById, DEFAULT_TENANT_ID, FUNNEL_STEP_KINDS, type FunnelStepKind, type AnalyticsOverviewContext, type AnalyticsReportAlertRule, type AnalyticsReportChannel, type AnalyticsReportRecipient, type AnalyticsReportSection } from '@line-crm/db';
+import { getDailyMessageCounts, getLinkClickSummary, getTrackedLinkStats, getBroadcastSummary, buildFunnelResult, getFunnelsWithCurrentVersions, getLegacyFunnels, getFunnelById, getFunnelSteps, createFunnel, deleteFunnel, countFunnelStep, createVersionedFunnel, createFunnelVersion, getFunnelWithCurrentVersion, setFunnelStatus, runChronologicalFunnel, getLatestFunnelRun, createFunnelResultAudience, createAnalyticsCrossRun, getAnalyticsCrossRun, addConversionDefinitionUsage, createAnalyticsCrossAudience, getCurrentFunnelVersion, getAnalyticsFriendsOverview, getAnalyticsReactionsOverview, getAnalyticsRoutesOverview, getAnalyticsUrlClicksOverview, getAnalyticsUsageOverview, createSavedAnalyticsFromResult, getSavedAnalytics, getSavedAnalyticsSnapshots, ANALYTICS_REPORT_SECTIONS, canResendOneTimeAnalyticsReport, createAnalyticsReportSchedule, getAnalyticsReportRuns, getAnalyticsReportSchedule, getRecentOneTimeAnalyticsReportRuns, getAnalyticsReportScheduleIncludingArchived, getAnalyticsReportSchedules, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule, getStaffMembers, getStaffAccountScopeIds, getLineAccountById, DEFAULT_TENANT_ID, FUNNEL_STEP_KINDS, type FunnelStepKind, type AnalyticsOverviewContext, type AnalyticsReportAlertRule, type AnalyticsReportChannel, type AnalyticsReportRecipient, type AnalyticsReportRun, type AnalyticsReportSection } from '@line-crm/db';
 
 
 
@@ -554,6 +554,16 @@ async function reportRecipientOptions(c: Context<Env>, accountId: string) {
   return visible;
 }
 
+/** 保存済みの行は書き換えず、内部のエラー文を決まった言葉に置き換えて返す。 */
+function publicReportRun(run: AnalyticsReportRun): AnalyticsReportRun {
+  return {
+    ...run,
+    errorCode: analyticsReportErrorCode(run.errorCode),
+    deliveryResults: run.deliveryResults.map((item) => item && typeof item === 'object' && 'reason' in item
+      ? { ...item, reason: analyticsReportDeliveryReason(item.reason) } : item),
+  };
+}
+
 analytics.get('/api/analytics/report-schedules', async (c) => {
   try {
     const account = await resolveAccount(c);
@@ -572,7 +582,7 @@ analytics.get('/api/analytics/report-schedules', async (c) => {
       success: true,
       data: {
         items,
-        recentOneTime,
+        recentOneTime: recentOneTime.map((item) => ({ ...item, lastRun: item.lastRun && publicReportRun(item.lastRun) })),
         options: {
           timeZone: selected.timezone || 'Asia/Tokyo',
           savedAnalyses: savedAnalyses.map((item) => ({ id: item.id, name: item.name, kind: item.kind })),
@@ -844,14 +854,15 @@ analytics.get('/api/analytics/report-schedules/:id/runs', async (c) => {
     const runs = await getAnalyticsReportRuns(c.env.DB, {
       scheduleId: schedule.id, lineAccountId: account.accountId,
     });
-    return c.json({ success: true, data: { schedule, runs } });
+    const canResend = await canResendOneTimeAnalyticsReport(c.env.DB, { id: schedule.id, lineAccountId: account.accountId });
+    return c.json({ success: true, data: { schedule, runs: runs.map(publicReportRun), canResend } });
   } catch (error) {
     throw error;
   }
 });
 
 // 確定失敗の1回送信だけ送り直せる入口。一部でも届いたものは
-// 送り直さない（重複を防ぐ）。届いていないことの確認は最新履歴の
+// 送り直さない（重複を防ぐ）。届いていないことの確認はこれまでの全部の回の
 // 宛先別結果で行い、送り直しは新しい実行記録として残す。
 analytics.post('/api/analytics/report-schedules/:id/retry', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
   try {
@@ -864,23 +875,28 @@ analytics.post('/api/analytics/report-schedules/:id/retry', requireRole('owner',
       return c.json({ success: false, error: 'Not found' }, 404);
     }
     const runs = await getAnalyticsReportRuns(c.env.DB, {
-      scheduleId: schedule.id, lineAccountId: account.accountId, limit: 1,
+      scheduleId: schedule.id, lineAccountId: account.accountId,
     });
     const latest = runs[0] ?? null;
     if (!latest || latest.state === 'running') {
       return inputError(c, { success: false, error: '送信結果がまだ確定していません' }, 422, []);
     }
-    const sent = latest.deliveryResults.some(
+    const sent = runs.some((run) => run.deliveryResults.some(
       (item) => Boolean(item) && typeof item === 'object'
         && (item as { status?: unknown }).status === 'sent',
-    );
+    ));
     if (sent) {
       return inputError(c, { success: false, error: '一部は届いているため送り直せません' }, 422, []);
     }
+    if (!await canResendOneTimeAnalyticsReport(c.env.DB, { id: schedule.id, lineAccountId: account.accountId })) {
+      return inputError(c, { success: false, error: '届いたか確かめられないため送り直せません。新しく作ってください' }, 422, []);
+    }
     const outcome = await requeueOneTimeAnalyticsReportSchedule(c.env.DB, {
-      id: schedule.id, lineAccountId: account.accountId, now: new Date().toISOString(),
+      id: schedule.id, lineAccountId: account.accountId,
+      expectedUpdatedAt: schedule.updatedAt, latestRunId: latest.id, now: new Date().toISOString(),
     });
-    if (outcome === 'missing') return c.json({ success: false, error: 'Not found' }, 404);
+    // 上で確かめた後に、ほかの操作が送り直しへ戻したか、送り終えた。
+    if (outcome === 'missing') return c.json({ success: false, error: '状態が変わったため送り直せません。もう一度確認してください' }, 409);
     const item = await getAnalyticsReportSchedule(c.env.DB, schedule.id, account.accountId);
     return c.json({ success: true, data: item });
   } catch (error) {

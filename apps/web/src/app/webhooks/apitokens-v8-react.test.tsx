@@ -112,7 +112,8 @@ test('v8 では ralAc の鍵の表（札・行の右端の「…」）が出る'
   // 行の右端は「…」1つ。入れ替えるはその中。
   expect(board?.querySelector('button[aria-label="「予約システム連携」の操作"]')).not.toBeNull()
   // 板  の作るボタンの文言（本人確認の用途名ではなく表のボタンの文言で見る）。
-  expect(board?.textContent).toContain('鍵を発行する')
+  const create = within(host).getByRole('button', { name: /鍵を発行する/ })
+  expect(host.querySelector('[data-template-region="heading"]')?.contains(create)).toBe(true)
   expect(board?.textContent).toContain('外の仕組みに書き写してから閉じてください')
 })
 

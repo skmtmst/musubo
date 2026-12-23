@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
@@ -467,9 +468,8 @@ adPlatforms.get('/api/ad-platforms/logs', requireRole('owner', 'admin', 'staff')
       }
     }
     if (query) {
-      clauses.push("(event_name LIKE ? ESCAPE '\\' OR COALESCE(click_id_type, '') LIKE ? ESCAPE '\\')");
-      const escaped = query.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
-      bindings.push(`%${escaped}%`, `%${escaped}%`);
+      clauses.push(`(${containsText('event_name')} OR ${containsText("COALESCE(click_id_type, '')")})`);
+      bindings.push(query, query);
     }
 
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';

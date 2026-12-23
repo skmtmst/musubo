@@ -280,7 +280,7 @@ export default function MergedPersonDetailViewV8({
       <Dialog
         open={Boolean(m.unlinkTarget)}
         title="統合を解除"
-        description="元の友だちと過去の履歴は消さず、この統合ユーザーとの結び付けだけを解除します。"
+        description="元の友だちと過去の履歴は削除せず、この統合ユーザーとの結び付けだけを解除します。"
         tone="destructive"
         busy={m.unlinking}
         error={m.saveError || undefined}

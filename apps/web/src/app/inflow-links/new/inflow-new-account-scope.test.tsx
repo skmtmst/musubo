@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   templatesList: vi.fn(),
   tagGroupsList: vi.fn(),
   genresList: vi.fn(),
+  createRoute: vi.fn(),
 }))
 
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
@@ -32,6 +33,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       templates: { ...actual.api.templates, list: api.templatesList },
       tagGroups: { ...actual.api.tagGroups, list: api.tagGroupsList },
       entryRouteGenres: { ...actual.api.entryRouteGenres, list: api.genresList },
+      entryRoutes: { ...actual.api.entryRoutes, create: api.createRoute },
     },
   }
 })
@@ -140,7 +142,7 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
     expect(api.tagGroupsList).toHaveBeenCalledWith('account-1')
   })
 
-  it('切り替えたら前の候補にしかない選択を外して知らせる', async () => {
+  it('切り替えたら前の候補にしかない選択を外さずに残し、選び直すまで発行しない', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle(100)
     // account-1 の候補を選ぶ（決める印で候補を開いてから選ぶ）
@@ -148,21 +150,61 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
     await addAction('シナリオ配信を始める', '案内A')
     await addAction('メッセージを送る', '挨拶A')
     expect(host.textContent).toContain('会員')
-    // account-2 へ切り替えると候補が変わり、前の選択は外れる
+    fireEvent.change(document.getElementById('ir-name')!, { target: { value: '春の案内' } })
     fixture.accountId = 'account-2'
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
-    // 候補の取得・選択解除が描画へ反映されたことを待つ。固定時間に依存しない。
-    await waitFor(() => {
-      expect(host.textContent).not.toContain('会員')
-      expect(host.textContent).not.toContain('案内A')
-      expect(host.textContent).not.toContain('挨拶A')
-      expect(host.textContent).toContain('今のアカウントにないため外しました')
-    })
+    await waitFor(() => expect(host.textContent).toContain('選んでいた候補のうち3件は、今のアカウントにありません。選び直してください。'))
+    expect(host.textContent).not.toContain('外しました')
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await settle()
+    expect(api.createRoute).not.toHaveBeenCalled()
+  })
+
+  it('切替先の候補が0件で読み終えた時は、行の題も欄も「今は選べません」と出し、未設定や読み込み中と言わない', async () => {
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    await addAction('タグを付ける', '会員')
+    TAGS['account-3'] = []
+    fixture.accountId = 'account-3'
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await waitFor(() => expect(host.textContent).toContain('今のアカウントにありません'))
+    expect(host.textContent).toContain('タグを付ける今は選べません')
+    expect(host.textContent).not.toContain('タグを付ける未設定')
+    expect(host.textContent).not.toContain('読み込み中…')
+  })
+
+  it('切り替えて戻す途中で戻り先を読んでいる間は、前のアカウントの候補で「今は選べません」と赤くしない', async () => {
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    await addAction('タグを付ける', '会員')
+    fixture.accountId = 'account-2'
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await waitFor(() => expect(host.textContent).toContain('今のアカウントにありません'))
+    api.tagsList.mockImplementation(() => new Promise(() => {}))
+    fixture.accountId = 'account-1'
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle()
+    expect(host.textContent).not.toContain('今は選べません')
+    expect(host.querySelector('[aria-invalid="true"]')).toBeNull()
+  })
+
+  it('切り替えた先でほかの口だけが失敗しても、読めたタグは名前で出し「今は選べません」と言わない', async () => {
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    await addAction('タグを付ける', '会員')
+    TAGS['account-4'] = [{ id: 'tag-a1', name: '会員' }]
+    api.genresList.mockResolvedValue({ success: false as const, error: 'offline' })
+    fixture.accountId = 'account-4'
+    await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
+    await settle(100)
+    expect(api.tagsList).toHaveBeenLastCalledWith({ accountId: 'account-4' })
+    expect(host.textContent).not.toContain('今は選べません')
+    expect(host.textContent).toContain('会員')
   })
 
   it('外すものがなければ知らせは出ない', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle()
-    expect(host.textContent).not.toContain('今のアカウントにないため外しました')
+    expect(host.textContent).not.toContain('今のアカウントにありません')
   })
 })

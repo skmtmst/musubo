@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../../services/coupon-delivery-error.js';
 import { mapHqInterpolationReferences } from '../interpolation/index.js';
 import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
 import type { HqMediaRuntime } from '../../services/hq-media.js';
@@ -87,9 +88,9 @@ export async function testHqBroadcast(db:D1Database,run:Run,actorId:string,accou
     SELECT ?,?,?,?,'test_send' WHERE NOT EXISTS(SELECT 1 FROM hq_broadcast_audit WHERE run_id=? AND line_account_id=? AND actor_id=? AND action='test_send' AND datetime(created_at)>=datetime('now','-10 seconds'))`)
     .bind(crypto.randomUUID(),run.id,accountId,actorId,run.id,accountId,actorId).run();
   if(!claim.meta.changes)throw new StampError('10秒待ってからテストしてください',429);
-  const client=new LineClient(account.channel_access_token);let sent=0,failed=0;
+  const client=new LineClient(account.channel_access_token);let sent=0,failed=0,couponBlocked=0;
   for(const item of rendered){try{await client.pushMessage(item.friend.line_user_id,buildMessages(item.parts));sent++;
     await db.batch(item.parts.map(p=>db.prepare(`INSERT INTO messages_log(id,friend_id,direction,message_type,content,delivery_type,source,line_account_id) VALUES (?,?,'outgoing',?,?,'test','broadcast',?)`)
-      .bind(crypto.randomUUID(),item.friend.id,p.messageType,p.messageContent,accountId)));}catch{failed++;}}
-  return {sent,failed};
+      .bind(crypto.randomUUID(),item.friend.id,p.messageType,p.messageContent,accountId)));}catch(error){if(error instanceof CouponDeliveryBlockedError)couponBlocked++;failed++;}}
+  return couponBlocked?{sent,failed,code:COUPON_DELIVERY_CODE,error:COUPON_DELIVERY_MESSAGE}:{sent,failed};
 }

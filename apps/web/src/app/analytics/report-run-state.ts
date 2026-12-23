@@ -48,11 +48,15 @@ export function runErrorLabel(errorCode: string | null, state: AnalyticsReportRu
       return '送信の途中で止まりました（送達不明）。届いたか分からない宛先へは送り直さず、確認してから判断してください。'
     case 'schedule_changed_before_send':
       return '送る直前に内容が変わったため、旧設定では送りませんでした。'
+    case 'report_build_failed':
+      return 'レポートを作れなかったため、まだどこにも送っていません。'
+    case 'analytics_report_failed':
+      return '送信の途中で失敗しました。届いたか確かめられない宛先があるかもしれません。'
     case null:
     case undefined:
       return '送信に失敗しました。理由が届いていないので、送信の記録を確認してから送り直してください。'
     default:
-      return `送信に失敗しました（${errorCode}）。送信の記録を確認してから送り直してください。`
+      return '送信に失敗しました。送信の記録を確認してから送り直してください。'
   }
 }
 
@@ -61,5 +65,6 @@ export function deliveryStatusLabel(status: AnalyticsReportDelivery['status']): 
     case 'sent': return '送信済み'
     case 'failed': return '失敗'
     case 'skipped': return '送らず'
+    case 'unknown': return '届いたか分からない'
   }
 }

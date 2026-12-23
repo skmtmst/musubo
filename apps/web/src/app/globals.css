@@ -944,7 +944,7 @@
   --tpl-bc-note-lh: 17px; --tpl-bc-tools-gap: 10px; --tpl-bc-search-w: 280px; --tpl-bc-narrow-search-w: 180px; --tpl-bc-status-select-w: 152px; --tpl-bc-page-size-w: 96px;
   --tpl-bc-control-gap: 6px; --tpl-bc-date-pad: 0 10px; --tpl-bc-ghost-pad: 0 14px; --tpl-bc-sort-h: 30px; --tpl-bc-popover-w: 260px; --tpl-bc-save-input-w: 240px;
   --tpl-bc-cell-pad-block: 8px; --tpl-bc-head-pad-block: 12px; --tpl-bc-col-gap: 16px; --tpl-bc-edge-pad: 20px; --tpl-bc-cell-lh: 18px; --tpl-bc-result-lh: 19px;
-  --tpl-bc-col-status: 126px; --tpl-bc-col-audience: 186px; --tpl-bc-col-date: 176px; --tpl-bc-col-result: 246px; --tpl-bc-col-delivered: 88px; --tpl-bc-col-rate: 72px; --tpl-bc-col-menu: 56px; --tpl-bc-col-select: 48px;
+  --tpl-bc-col-status: 126px; --tpl-bc-col-audience: 186px; --tpl-bc-col-audience-hq: 170px; --tpl-bc-col-date: 136px; --tpl-bc-col-result: 246px; --tpl-bc-col-delivered: 88px; --tpl-bc-col-rate: 72px; --tpl-bc-col-menu: 56px; --tpl-bc-col-select: 48px;
   --tpl-bc-badge-gap: 4px; --tpl-bc-badge-pad: 2px 8px; --tpl-bc-menu-size: 28px; --tpl-bc-pager-lh: 21px; --tpl-bc-state-pad: 24px 24px; --tpl-bc-state-icon: 32px;
   --tpl-title-size: var(--polish-text-page-title); --tpl-title-weight: 600; --tpl-title-lh: 40px; --tpl-title-tracking: -0.01em;
   /* ウェビナーの編集・参加者・分析・コメント演出（・・・・・・・・・）。 */
@@ -1374,7 +1374,7 @@
   /* テンプレートの一覧（・・・・）。 */
   --tpl-tl-note-lh: 17px; --tpl-tl-band-gap: 10px; --tpl-tl-band-after: 8px; --tpl-tl-band-pad: 10px 14px; --tpl-tl-band-lh: 20px;
   --tpl-tl-search-w: 220px; --tpl-tl-folder-w: 150px; --tpl-tl-narrow-search-w: 200px; --tpl-tl-narrow-row-gap: 8px;
-  --tpl-tl-col-select: 48px; --tpl-tl-col-kind: 160px; --tpl-tl-col-publish: 128px; --tpl-tl-col-usage: 112px; --tpl-tl-col-monthly: 104px; --tpl-tl-col-updated: 88px; --tpl-tl-col-menu: 60px; /* 統括のひな形（店と同じ一覧＋配る口・）。 */ --tpl-tl-col-hq-dest: 184px; --tpl-tl-hq-row-pad-x: 24px; --tpl-tl-hq-actions-gap: 4px;
+  --tpl-tl-col-kind: 160px; --tpl-tl-col-publish: 128px; --tpl-tl-col-usage: 112px; --tpl-tl-col-monthly: 104px; --tpl-tl-col-updated: 88px; --tpl-tl-col-menu: 60px; /* 統括のひな形（店と同じ一覧＋配る口・）。 */ --tpl-tl-col-hq-dest: 184px; --tpl-tl-hq-row-pad-x: 24px; --tpl-tl-hq-actions-gap: 4px;
   --tpl-tl-row-h: var(--tpl-list-row-h); --tpl-tl-row-pad-block: 10px; --tpl-tl-tab-lh: 16px; --tpl-tl-tab-pad-bottom: 12px; --tpl-tl-badge-pad: 2px 8px; --tpl-tl-badge-lh: 18px; --tpl-tl-kind-radius: var(--polish-radius-small); --tpl-tl-pill-gap: 4px; --tpl-tl-cell-lh: 17px;
   --tpl-tl-bulk-pad: 10px 24px; --tpl-tl-pager-lh: 21px; --tpl-tl-pager-pad: 10px 20px; --tpl-tl-skeleton-gap: 16px; --tpl-tl-skeleton-pad: 14px 24px; --tpl-tl-skeleton-dot: 32px; --tpl-tl-skeleton-bar: 10px;
   --tpl-tl-state-pad: 24px 24px; --tpl-tl-state-icon: 32px; --tpl-tl-usage-gap: 12px; --tpl-tl-usage-pad: 8px 0; --tpl-tl-usage-kind-w: 96px; --tpl-tl-control-h: 36px; --tpl-tl-ghost-pad: 0 14px; --tpl-tl-usage-more-pad: 6px; --tpl-tl-kind-card-pad: var(--polish-space-card); --tpl-tl-dialog-actions-pad: 14px 24px;
@@ -1384,7 +1384,7 @@
   --tpl-nm-dlg-gap: 14px; --tpl-nm-dlg-head-pad: 24px 24px 0; --tpl-nm-dlg-title-lh: 26px; --tpl-nm-dlg-title-gap: 4px; --tpl-nm-dlg-body-pad: 14px 24px 0; --tpl-nm-dlg-foot-margin: 14px 24px 0; --tpl-nm-dlg-foot-pad: 14px 0 24px; --tpl-nm-dlg-photo-pad: 10px 12px; --tpl-nm-dlg-photo-gap: 2px; --tpl-nm-dlg-thumb: 44px; --tpl-nm-field-gap: var(--polish-space-field); --tpl-nm-radio: 18px; --tpl-nm-radio-off: inset 0 0 0 1.5px var(--color-choice-border); --tpl-nm-radio-on: inset 0 0 0 5px var(--color-accent-deep); --tpl-nm-pill-lh: 20px; --tpl-nm-textarea-h: 56px; --tpl-nm-textarea-pad: 10px 12px; --tpl-nm-textarea-lh: 19px; --tpl-nm-bubble-pad: 8px 10px; --tpl-nm-bubble-radius: var(--polish-radius-card); --tpl-nm-bubble-lh: 18px;
   --tpl-nm-hist-pad: 8px 14px; --tpl-nm-hist-cell-pad: 8px 6px; --tpl-nm-hist-edge: 14px; --tpl-nm-hist-head-h: 34px; --tpl-nm-hist-col-v: 56px; --tpl-nm-hist-col-date: 102px; --tpl-nm-hist-col-by: 92px; --tpl-nm-hist-col-ops: 150px; --tpl-nm-pub-rail-w: 190px; --tpl-nm-pub-col-photo: 68px; --tpl-nm-pub-col-ops: 160px; --tpl-nm-pub-thumb: 56px;
   /* シナリオ配信の一覧（・・・）。 */
-  --tpl-scn-col-select: 40px; --tpl-scn-col-grip: 30px; --tpl-scn-col-name: 608px; --tpl-scn-col-count: 146px; --tpl-scn-col-state: 96px; --tpl-scn-col-menu: 60px;
+  --tpl-scn-col-name: 608px; --tpl-scn-col-count: 146px; --tpl-scn-col-state: 96px; --tpl-scn-col-menu: 60px;
   --tpl-scn-row-h: var(--polish-table-row); --tpl-scn-saved-w: 160px; --tpl-scn-saved-icon-w: 48px; --tpl-scn-folder-w: 150px; --tpl-scn-skeleton-gap: 4px; --tpl-scn-sub-gap: 2px; --tpl-scn-count-gap: 1px; --tpl-scn-narrow-head-h: 34px;
   --tpl-scn-dup-gap: 14px; --tpl-scn-dup-field-gap: var(--polish-space-field); --tpl-scn-dup-box-pad: 12px; --tpl-scn-dup-box-gap: 4px; --tpl-scn-dup-note-pad: 10px 14px; --tpl-scn-dup-note-gap: 10px;
   --tpl-row-pad-block: 12px; --tpl-sub-gap: 4px;
@@ -1392,7 +1392,7 @@
   --tpl-cv-gap-s: 8px; --tpl-cv-export-w: 320px; --tpl-cv-band-gap: 10px; --tpl-cv-band-after: 8px; --tpl-cv-band-pad: 10px 14px; --tpl-cv-band-lh: 20px; --tpl-cv-fix-gap: 4px; --tpl-cv-note-lh: 17px;
   --tpl-cv-alert-after: 6px; --tpl-cv-alert-gap: 10px; --tpl-cv-alert-pad: 10px 14px; --tpl-cv-alert-lh: 17px;
   --tpl-cv-search-w: 200px; --tpl-cv-folder-w: 150px; --tpl-cv-narrow-row-gap: 8px;
-  --tpl-cv-col-select: 48px; --tpl-cv-col-value: 186px; --tpl-cv-col-state: 96px; --tpl-cv-col-usage: 106px; --tpl-cv-col-menu: 60px;
+  --tpl-cv-col-value: 186px; --tpl-cv-col-state: 96px; --tpl-cv-col-usage: 106px; --tpl-cv-col-menu: 60px;
   --tpl-cv-head-h: var(--polish-table-head); --tpl-cv-row-h: var(--polish-table-row); --tpl-cv-row-pad-block: 12px; --tpl-cv-name-lh: 19px; --tpl-cv-key-gap: 6px; --tpl-cv-key-lh: 15px; --tpl-cv-cell-lh: 17px;
   --tpl-cv-pill-gap: 4px; --tpl-cv-pill-pad: 2px 8px; --tpl-cv-pill-lh: 18px; --tpl-cv-dot: 6px; --tpl-cv-row-menu: 28px;
   --tpl-cv-bulk-pad: 10px 24px; --tpl-cv-pager-pad: 10px 20px; --tpl-cv-pager-lh: 20px;
@@ -1412,12 +1412,12 @@
   --tpl-mb-life-col-threshold: 130px; --tpl-mb-life-col-title: 120px; --tpl-mb-life-col-reached: 90px; --tpl-mb-life-col-notify: 140px;
   --tpl-mb-tabs-h: 28.5px; --tpl-mb-text-action-pull: -7.5px; --tpl-mb-dialog-tail: -10px; --tpl-mb-dialog-pull: -14px; --tpl-mb-chip-h: 22px; --tpl-mb-chip-pad: 0 8px; --tpl-mb-search-w: 260px; --tpl-mb-avatar: 36px;
   /* リッチメニューの一覧（・・・）。 */
-  --tpl-rml-col-order: 60px; --tpl-rml-col-thumb: 80px; --tpl-rml-col-audience: 146px; --tpl-rml-col-state: 96px; --tpl-rml-col-count: 106px; --tpl-rml-col-menu: 60px; --tpl-rml-row-h: var(--polish-table-row); --tpl-rml-alone-shift: 11px;
-  --tpl-rml-thumb-w: 64px; --tpl-rml-thumb-h: 43px; --tpl-rml-thumb-radius: var(--polish-radius-small); --tpl-rml-order-gap: 4px; --tpl-rml-main-lh: 17px;
+  --tpl-rml-col-thumb: 80px; --tpl-rml-col-audience: 146px; --tpl-rml-col-state: 96px; --tpl-rml-col-count: 106px; --tpl-rml-col-menu: 60px; --tpl-rml-row-h: var(--polish-table-row); --tpl-rml-alone-shift: 11px;
+  --tpl-rml-thumb-w: 64px; --tpl-rml-thumb-h: 43px; --tpl-rml-thumb-radius: var(--polish-radius-small); --tpl-rml-main-lh: 17px;
   --tpl-rml-pill-pad: 2px 8px; --tpl-rml-pill-gap: 4px; --tpl-rml-pill-dot: 6px; --tpl-rml-pill-lh: 18px;
   --tpl-rml-search-w: 200px; --tpl-rml-folder-w: 150px; --tpl-rml-sort-w: 40px; --tpl-rml-narrow-row2-pad: 12px; --tpl-rml-pager-pad: 10px 20px;
   --tpl-rml-ro-pad: 10px 14px; --tpl-rml-ro-gap: 10px; --tpl-rml-ro-radius: var(--polish-radius-control); --tpl-rml-ro-lh: 20px; --tpl-rml-ro-after: 8px;
-  --tpl-rml-blocker-pad: 8px 0; --tpl-rml-blocker-gap: 8px; --tpl-rml-blocker-lh: 17px; --tpl-rml-dlg-w: 600px; --tpl-rml-dlg-pad: 24px; --tpl-rml-dlg-gap: 14px; --tpl-rml-dlg-top: 240px; --tpl-rml-dlg-title-size: var(--polish-text-section); --tpl-rml-dlg-title-lh: 25px; --tpl-rml-dlg-desc-lh: 22px; --tpl-rml-icon-btn: 28px; --tpl-rml-notice-after: var(--polish-space-row); --tpl-rml-grip-w: 14px; --tpl-rml-row-line: inset 0 -1px 0 var(--color-divider);
+  --tpl-rml-blocker-pad: 8px 0; --tpl-rml-blocker-gap: 8px; --tpl-rml-blocker-lh: 17px; --tpl-rml-dlg-w: 600px; --tpl-rml-dlg-pad: 24px; --tpl-rml-dlg-gap: 14px; --tpl-rml-dlg-top: 240px; --tpl-rml-dlg-title-size: var(--polish-text-section); --tpl-rml-dlg-title-lh: 25px; --tpl-rml-dlg-desc-lh: 22px; --tpl-rml-icon-btn: 28px; --tpl-rml-notice-after: var(--polish-space-row); --tpl-rml-row-line: inset 0 -1px 0 var(--color-divider);
   --tpl-rml-ext-max-w: 1584px; --tpl-rml-ext-side-w: 430px; --tpl-rml-ext-thumb-w: 48px; --tpl-rml-ext-col-a: 100px; --tpl-rml-ext-col-b: 110px; --tpl-rml-ext-col-c: 120px; --tpl-rml-ext-area-w: 24px; --tpl-rml-ext-ratio-large: 2500 / 1686; --tpl-rml-ext-ratio-compact: 2500 / 843;
   --tpl-band-gap: 0;
   --tpl-band-line: rgb(29 29 31 / 0.04);
@@ -1455,10 +1455,10 @@
   --tpl-fa-create-gap: 6px; --tpl-fa-notice-after: 6px; --tpl-fa-search-w: 220px; --tpl-fa-folder-w: 150px;
   --tpl-fa-viewer-create-h: 49px; /* 閲覧のみで隠した作るボタン（＋下の間）の高さ */
   --tpl-fa-col-gap: 16px; --tpl-fa-head-h: var(--polish-table-head); --tpl-fa-head-pad: 12px 24px; --tpl-fa-row-h: var(--polish-table-row); --tpl-fa-row-pad: 12px 24px;
-  --tpl-fa-col-order: 28px; --tpl-fa-col-send: 170px; --tpl-fa-col-status: 80px; --tpl-fa-col-recent: 64px; --tpl-fa-col-menu: 28px;
-  --tpl-fa-order-lh: 15px; --tpl-fa-sub-icon-gap: 6px; --tpl-fa-sub-gap: 2px; --tpl-fa-send-lh: 17px; --tpl-fa-send-gap: 2px;
+  --tpl-fa-col-send: 170px; --tpl-fa-col-status: 80px; --tpl-fa-col-recent: 64px; --tpl-fa-col-menu: 28px;
+  --tpl-fa-sub-icon-gap: 6px; --tpl-fa-sub-gap: 2px; --tpl-fa-send-lh: 17px; --tpl-fa-send-gap: 2px;
   --tpl-fa-foot-pad: 10px 24px; --tpl-fa-folder-note-lh: 17px; --tpl-fa-state-gap: 8px; --tpl-fa-state-pad: 48px 24px; --tpl-fa-state-icon: 36px; --tpl-fa-tab-overlap: 1px; --tpl-fa-kpi-detail-lh: 18px;
-  /* 友だち追加時の配信を作る（・・・・）。段は 余白20・間14、選ぶカード 高さ98、流入リンクの行 余白10/12。 */
+  /* 友だち追加時の配信を作る（・・・・）。段は 余白20・間14、選ぶカード 高さ98、友だち追加URLの行 余白10/12。 */
   --tpl-fa-ed-head-gap: 2px; --tpl-fa-ed-title-lh: 22px; --tpl-fa-ed-field-gap: var(--polish-space-field); --tpl-fa-ed-folder-w: 220px;
   --tpl-fa-ed-kind-h: 98px; --tpl-fa-ed-search-pad: 0 12px; --tpl-fa-ed-route-pad: 10px 12px;
   --tpl-fa-ed-sub-pad: 16px; --tpl-fa-ed-cond-w: 420px; --tpl-fa-ed-select-pad: 0 10px 0 12px;
@@ -1892,7 +1892,7 @@
   --tpl-fr-delta-pad: 2px 6px; --tpl-fr-delta-lh: 18px; --tpl-fr-tools-gap: 10px; --tpl-fr-search-w: 280px;
   --tpl-fr-columns-menu-w: 208px; --tpl-fr-menu-pad: 8px; --tpl-fr-menu-item-pad: 8px; --tpl-fr-applied-pad: 8px 12px;
   --tpl-fr-refresh-opacity: var(--polish-disabled-opacity); --tpl-fr-thead-h: var(--polish-table-head); --tpl-fr-row-block: 9px; --tpl-fr-row-side: 20px; --tpl-fr-cell-gap: 16px;
-  --tpl-fr-col-check: 52px; --tpl-fr-col-star: 36px; --tpl-fr-col-support: 146px; --tpl-fr-col-scenario: 88px; --tpl-fr-col-latest: 206px;
+  --tpl-fr-col-star: 36px; --tpl-fr-col-support: 146px; --tpl-fr-col-scenario: 88px; --tpl-fr-col-latest: 206px;
   --tpl-fr-col-tags: 176px; --tpl-fr-col-source: 88px; --tpl-fr-col-last: 96px; --tpl-fr-col-menu: 48px;
   --tpl-fr-avatar: 32px; --tpl-fr-avatar-gap: 10px; --tpl-fr-sub-lh: 16px; --tpl-fr-support-gap: 2px;
   --tpl-fr-dot: 6px; --tpl-fr-dot-gap: 4px; --tpl-fr-dot-box: 16px; --tpl-fr-status-pad: 2px 8px; --tpl-fr-tag-gap: 4px; --tpl-fr-tag-max: 102px; --tpl-fr-tag-pad: 2px 6px;
@@ -3120,6 +3120,8 @@ html:root [role='table'] [role='row']:not(:has([role='columnheader'])):hover { b
   --copy-feedback-min-w: calc(7 * var(--text-caption) + var(--polish-icon-control) + var(--space-8) + var(--tpl-slot-gap));
   --space-16: 16px;
   --tpl-list-inset: 24px;
+  /* 一覧の左はし（list-lead）：選ぶ四角・順・名前までの間。 */
+  --tpl-list-lead-check-w: 18px; --tpl-list-lead-order-w: 40px; --tpl-list-lead-order-inner-gap: 6px; --tpl-list-lead-handle-w: 15px; --tpl-list-lead-gap: 16px;
   --tpl-list-name-min: 12em;
   --tpl-customer-label: 72px;
   --tpl-customer-face: 32px;

@@ -172,6 +172,7 @@ import { calculateStaggerDelay, sleep } from './stealth.js';
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { processBroadcastAfterActions } from '../features/broadcasts/broadcast-after-actions/index.js';
 import { classifyDeliveryFailure, deliveryErrorCode } from '../features/broadcasts/broadcast-delivery-outcome/index.js';
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import {
   assertMessagePartsResolved,
   buildMessages,
@@ -506,6 +507,17 @@ export async function processMultiAccountDedupBroadcast(
                 delivered.push({ recipient, messageType: part.messageType, content: part.messageContent });
               }
             } catch (err) {
+              if (err instanceof CouponDeliveryBlockedError) {
+                await settleBroadcastRecipients(db, {
+                  broadcastId: broadcast.id,
+                  friendIds: [recipient.friendId],
+                  state: 'failed',
+                  errorCode: deliveryErrorCode(err),
+                });
+                blocked.add(recipient.friendId);
+                if (!failedAccountIds.includes(account.id)) failedAccountIds.push(account.id);
+                continue;
+              }
               batchDeliveryError = err;
               failedRecipientIds = [recipient.friendId];
               break;
@@ -545,6 +557,12 @@ export async function processMultiAccountDedupBroadcast(
                 errorCode: deliveryErrorCode(err),
               });
               if (outcome === 'unknown') for (const id of dispatchedIds) blocked.add(id);
+              if (err instanceof CouponDeliveryBlockedError) {
+                for (const id of dispatchedIds) blocked.add(id);
+                if (!failedAccountIds.includes(account.id)) failedAccountIds.push(account.id);
+                sentAnyBatch = true;
+                continue;
+              }
             } catch {
               needsRecovery = true;
             }
@@ -674,7 +692,7 @@ export async function processMultiAccountDedupBroadcast(
       }
     } catch (err) {
       logger.error("dedup_broadcast.send_account_batch_failed");
-      failedAccountIds.push(account.id);
+      if (!failedAccountIds.includes(account.id)) failedAccountIds.push(account.id);
     }
   }
 

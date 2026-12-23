@@ -296,7 +296,7 @@ export function HolidaysTabV8({ accountId, settings, status, error, exceptions, 
                 </Button>
                 <span className={styles.exceptionReason} title={item.reason || item.note || '臨時休業'}>{item.reason || item.note || '臨時休業'}</span>
                 <Button type="button" variant="text" textTone={canEdit ? 'danger' : undefined} size="inline" disabled={!canEdit} lockedReason={lockedReason}
-                  onClick={() => { if (!canEditRef.current || !alive.current || renderedScope !== scope.current || item.lineAccountId !== accountId) return; setEditError(null); setDeleteError(null); setDeleteScope(renderedScope); setDeleteTarget(item) }}>削除</Button>
+                  onClick={() => { if (!canEditRef.current || !alive.current || renderedScope !== scope.current || item.lineAccountId !== accountId) return; setEditError(null); setDeleteError(null); setDeleteScope(renderedScope); setDeleteTarget(item) }}>削除する</Button>
               </div>
             )
           })}
@@ -331,7 +331,7 @@ export function HolidaysTabV8({ accountId, settings, status, error, exceptions, 
 
       <ConfirmDialog
         open={deleteTarget !== null && deleteScope?.generation === scope.current.generation}
-        title="この休業日を消しますか？"
+        title="この休業日を削除しますか？"
         deleteName={deleteTarget?.reason?.trim() || `${deleteTarget?.dateFrom ?? ''}〜${deleteTarget?.dateTo ?? ''}の休業日`}
         description="削除すると、その期間は曜日の決めごとどおりの受付に戻ります。すでに入っている予約はそのまま残ります。"
         confirmLabel="休業日を削除する"
@@ -350,6 +350,6 @@ function exceptionFailureMessage(error: unknown, action: '保存' | '削除'): s
     return 'ほかの担当者が先にこの休業日を変更しました。読み直してからもう一度お試しください。'
   }
   return action === '削除'
-    ? '休業日を消せませんでした。もう一度お試しください。'
+    ? '休業日を削除できませんでした。もう一度お試しください。'
     : '休業日を保存できませんでした。入力内容を確かめて、もう一度お試しください。'
 }

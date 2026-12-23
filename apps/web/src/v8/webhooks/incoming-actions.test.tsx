@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import type { IncomingWebhookDetail } from '@/lib/api'
-const mocks = vi.hoisted(() => ({ resources: vi.fn(), save: vi.fn() }))
+const mocks = vi.hoisted(() => ({ resources: vi.fn(), save: vi.fn(), marks: vi.fn() }))
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, commonActions: { ...actual.api.commonActions, resources: mocks.resources }, webhooks: { ...actual.api.webhooks, incoming: { ...actual.api.webhooks.incoming, saveConfig: mocks.save } } } }
+  return { ...actual, api: { ...actual.api, commonActions: { ...actual.api.commonActions, resources: mocks.resources }, supportMarks: { ...actual.api.supportMarks, list: mocks.marks }, webhooks: { ...actual.api.webhooks, incoming: { ...actual.api.webhooks.incoming, saveConfig: mocks.save } } } }
 })
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
 import IncomingActions from './incoming-actions'
@@ -70,4 +70,37 @@ it('既存のオートメーション参照を日本語で示し、別の行を�
   fireEvent.click(screen.getByRole('button', { name: '行うことを保存する' }))
   await waitFor(() => expect(saved).toHaveBeenCalledTimes(1))
   expect(mocks.save.mock.calls[0][2].actions[0]).toEqual({ refKind: 'automation', refId: 'automation-existing', refVersionId: null })
+})
+
+it('対応マークの色が未取得の間は灰色の札で出し、色一覧が届いたら店が設定した色の札へ更新する', async () => {
+  let resolveMarks!: (res: unknown) => void
+  mocks.resources.mockResolvedValue({
+    success: true,
+    data: { ...resources, supportMarks: [{ id: 'mark-1', name: '未対応' }] },
+  })
+  mocks.marks.mockImplementation(() => new Promise((resolve) => { resolveMarks = resolve }))
+  const withMark = {
+    ...detail,
+    actions: [{ refKind: 'support_mark', refId: 'mark-1', refVersionId: null, displayName: '未対応' }],
+  } as IncomingWebhookDetail
+  const { container } = render(<IncomingActions detail={withMark} accountId="owner-account" readOnly={false} onSaved={saved} onGuardReady={() => {}} />)
+  fireEvent.click(screen.getByRole('button', { name: '未対応' }))
+
+  await waitFor(() => {
+    const badge = container.querySelector<HTMLElement>('[data-design-node="xRvDB"]')
+    expect(badge?.textContent).toBe('未対応')
+    expect(badge?.dataset.tone).toBe('neutral')
+  })
+
+  await act(async () => {
+    resolveMarks({
+      success: true,
+      data: [{ id: 'mark-1', name: '未対応', color: '#6B56CF', friendCount: 0, isDefault: false, isInherited: false, automationRules: [] }],
+    })
+  })
+
+  await waitFor(() => {
+    const badge = container.querySelector<HTMLElement>('[data-design-node="xRvDB"]')
+    expect(badge?.style.getPropertyValue('--status-dot').toLowerCase()).toBe('#6b56cf')
+  })
 })

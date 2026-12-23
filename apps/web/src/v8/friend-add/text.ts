@@ -16,7 +16,7 @@ export function resendSuppressionText(hours: number | null | undefined): string 
   return `${value}時間に1回`
 }
 
-/** 流入リンクを選ばず、どの入口から友だちになった人にも動く設定の呼び名。 */
+/** 友だち追加URLを選ばず、どの入口から友だちになった人にも動く設定の呼び名。 */
 export const ALL_ROUTES_LABEL = 'すべての友だち追加（ふつうのQR・検索も）'
 
 /** 狭い欄（右の設定内容・数の札）に出す短い呼び名。 */
@@ -25,7 +25,7 @@ export const ALL_ROUTES_SHORT_LABEL = 'すべての友だち追加'
 /** 重なったときの決まり。どの画面でも同じ言葉で出す。 */
 export const ALL_ROUTES_OVERLAP_NOTE = 'ほかの設定と重なったら、順番が小さい方の1つだけが送られます（二重には送りません）。'
 
-/** 確認・公開の「流入リンク」の行。すべての友だち追加なら名前の代わりにその呼び名を出す。 */
+/** 確認・公開の「友だち追加URL」の行。すべての友だち追加なら名前の代わりにその呼び名を出す。 */
 export function routeTargetText(definition: { allRoutes?: boolean }, routeNames: string[]): string {
   if (definition.allRoutes === true) return ALL_ROUTES_LABEL
   return routeNames.length > 0 ? routeNames.join('・') : '未選択'

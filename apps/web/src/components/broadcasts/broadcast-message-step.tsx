@@ -1,9 +1,9 @@
 'use client'
 
-import EntitySelect,{ entityOptionMetadata } from '@/components/shared/entity-select'
 import MessageComposer, { COMPOSER_TYPES } from '@/components/shared/message-composer'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
-import { type BroadcastBubble,type BroadcastMessageAsset } from '@/lib/api'
+import { type BroadcastAssetKind,type BroadcastBubble,type BroadcastMessageAsset } from '@/lib/api'
+import { DeliverableAssetSelect,type CandidatesStatus } from './deliverable-asset-select'
 import { type TargetMode } from '@/lib/broadcast-audience'
 import { isContentTemplateType } from '@/lib/broadcast-template'
 import { useFormErrors } from '@/lib/use-form-errors'
@@ -17,6 +17,8 @@ type BroadcastMessageStepContext = {
   correction?:boolean;
   ab: ReturnType<typeof useBroadcastAb>
   assets: BroadcastMessageAsset[]
+  /** 素材の候補の読み込みの状態。 */
+  assetsStatus: CandidatesStatus
   bubbles: BroadcastBubble[]
   composerBusy: boolean
   fields: ReturnType<typeof useFormErrors>
@@ -38,7 +40,7 @@ type BroadcastMessageStepContext = {
   updateBubble: (target: number | string, bubble: BroadcastBubble, restoreKind?: boolean) => void
 }
 
-export function BroadcastMessageStep({ correction,ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }: BroadcastMessageStepContext) {
+export function BroadcastMessageStep({ correction,ab, assets, assetsStatus, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }: BroadcastMessageStepContext) {
   return (<section id="broadcast-step-message" className={ styles.section}>
           {!correction&&(targetMode !== 'all' || ab.hasB) ? <BroadcastAbTabs ab={ab} aBubbles={bubbles} canEdit /> : null}
           {ab.tab === 'B' && ab.b ? (
@@ -60,7 +62,7 @@ export function BroadcastMessageStep({ correction,ab, assets, bubbles, composerB
             onPickTemplate={(index, kind) => { setComposerTemplateKind(kind); setComposerTemplateIndex(index); setShowTemplatePicker(true) }}
             onSaveTemplate={(index) => { setTemplateSaveCreatedId(null); setTemplateSaveIndex(index); setTemplateSaveName(String(bubbles[index].content.templateName ?? bubbles[index].content.assetName ?? title)); setTemplateSaveError('') }}
             onCompose={(index, kind) => { setTemplateSaveError(''); setInlineComposer({ index, kind }) }}
-            extraFields={(index, bubble) => bubble.type === 'text' ? null : isContentTemplateType(bubble.type) ? <SaveErrorField names={["assetId","bubble.content.assetId","content.assetId","asset_id","bubble.content.asset_id","content.asset_id"]}><EntitySelect kind="broadcast_asset" accountId={selectedAccountId} clearable size="full" aria-label="コンテンツで作成したテンプレートから選択" placeholder="テンプレートを選択してください" value={String(bubble.content.assetId ?? '')} onChange={(id) => { const asset = assets.find((item) => item.id === id); updateBubble(index, { ...bubble, content: asset ? { assetId: asset.id, assetName: asset.name, ...asset.payload } : {} }) }} options={assets.filter((item) => item.kind === bubble.type).map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))} /></SaveErrorField> : null}
+            extraFields={(index, bubble) => bubble.type === 'text' ? null : isContentTemplateType(bubble.type) ? <SaveErrorField names={["assetId","bubble.content.assetId","content.assetId","asset_id","bubble.content.asset_id","content.asset_id"]}><DeliverableAssetSelect entityKind="broadcast_asset" accountId={selectedAccountId} assetKind={bubble.type as BroadcastAssetKind} clearable aria-label="コンテンツで作成したテンプレートから選択" placeholder="テンプレートを選択してください" candidates={assets} candidatesStatus={assetsStatus} value={String(bubble.content.assetId ?? '')} fallbackName={typeof bubble.content.assetName === 'string' ? bubble.content.assetName : undefined} onChange={(asset) => updateBubble(index, { ...bubble, content: asset ? { assetId: asset.id, assetName: asset.name, ...asset.payload } : {} })} /></SaveErrorField> : null}
           />
           </div>
         </section>)

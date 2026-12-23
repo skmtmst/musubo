@@ -143,13 +143,13 @@ describe('回答フォーム編集のページ削除', () => {
   it('ページ削除を確認し、確認は窓で行う', () => {
     const ask = fnBody(code(src), 'const askRemoveSection')
     expect(ask, '窓を開いていない').toContain('setRemoving(true)')
-    expect(ask, '最後のページまで消せる').toContain('layout.sections.length <= 1')
+    expect(ask, '最後のページまで削除できる').toContain('layout.sections.length <= 1')
     expect(ask).not.toContain('props.onRemovePage(')
     expect(code(src), 'window.confirm へ戻っている').not.toContain('window.confirm(')
   })
 
   it('「元に戻す」で戻せるので destructive を付けない', () => {
-    const dialog = src.slice(src.indexOf('title="このページを消す"'), src.indexOf('</Dialog>', src.indexOf('title="このページを消す"')))
+    const dialog = src.slice(src.indexOf('title="このページを削除する"'), src.indexOf('</Dialog>', src.indexOf('title="このページを削除する"')))
     expect(dialog).toContain('onCancel')
     expect(dialog, '戻せることを書いていない').toContain('元に戻す')
     expect(dialog).toContain('props.canUndoPageRemoval')
@@ -178,7 +178,7 @@ describe('共通情報編集の削除', () => {
     expect(body, '二度押し・切替後を止めていない').toContain(
       'if (!deleteTarget || deleting || deleteAccountSwitched || latestAccountRef.current !== deleteTarget.accountId || deleteWindow.current !== deleteTarget.window) return',
     )
-    expect(body, '使用先を読めていないのに消せる').toContain(
+    expect(body, '使用先を読めていないのに削除できる').toContain(
       "if (deletePhase !== 'ready' || !deleteImpact?.canDelete) return",
     )
     expect(body, '返事を確かめていない').toContain('if (!res.success) throw new Error(res.error)')

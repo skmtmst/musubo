@@ -119,7 +119,7 @@ export interface TopBarProps {
   /**
    * 右側のいちばん左（LINEアカウント切り替えの前）に差す小さな口。
    * ★承認済み Pen /Users/masatosakamoto/Documents/musubo-course-media-upload-20261110.pen
-   * 枠 02 (C5i3rw) の並び（隙間 → 開店準備の札 `IJocF` → 切り替え `AG4UL` → 鈴 `cnsio`）に合わせる。
+   * 枠 02 (C5i3rw) の並び（隙間 → はじめの設定の札 `IJocF` → 切り替え `AG4UL` → 鈴 `cnsio`）に合わせる。
    * 渡さなければ今までどおり何も増えない。
    */
   leadingAction?: ReactNode

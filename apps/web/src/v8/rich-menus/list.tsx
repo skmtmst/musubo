@@ -54,6 +54,8 @@ import Pagination from '@/components/shared/pagination'
 import { DelayedSkeleton } from '@/components/shared/skeleton';
 import { NameCell, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';
 import ReorderHandle from '@/components/shared/reorder-handle'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
+import { useRichMenuBulk } from './list-bulk'
 import { useFlipRows, useLiveReorder } from '@/lib/use-live-reorder';
 import { ApplyToTagModal } from '@/components/rich-menus/apply-to-tag-modal';
 import { audienceReason, audienceText, blockerLabel, canDelete as canDeleteImpact, impactFromError, impactMatchesRequest, nextDisplayText, referenceKindText, sameDeleteImpactRequest, type DeleteImpactRequest } from './delete-impact';
@@ -548,6 +550,7 @@ export default function RichMenusListV8() {
 
   /* 動かしている間、置き場所を入れ替えて見せ、ほかの行は滑らかに場所を空ける（自動応答と同じ動き）。 */
   const liveOrder = useLiveReorder(groups, (g) => g.id, dragId)
+  const bulk = useRichMenuBulk({ groups: liveOrder.shown, accountId: selectedAccount?.id, resetKey: [query, folderFilter, savedFilter, sortKey, pageSize, page, showExternal].join('|'), canEdit, pending: role === null, loading, onChanged: () => { void reload() } })
   const bodyRef = useRef<HTMLTableSectionElement>(null)
   useFlipRows(bodyRef, duplicateFeedback.order( liveOrder.shown).map((g) => g.id).join(','))
 
@@ -998,7 +1001,7 @@ export default function RichMenusListV8() {
 
   const tableCols = (
     <colgroup>
-      <col className={styles.colOrder} />
+      <ListLeadCol ordered />
       <col className={styles.colThumb} />
       <col />
       <col className={styles.colAudience} />
@@ -1010,7 +1013,7 @@ export default function RichMenusListV8() {
   const tableHead = (
     <thead>
       <TableHeadRow>
-        <Th>順</Th>
+        <ListLeadTh ordered selection={bulk.headSelection} />
         <Th aria-label="見本" />
         <Th>{groups.length > 0 && groups.every(group => group.defaultPageAreaCount != null && group.defaultPageAreaCount > 0) ? 'メニュー（大きさ・ボタン）' : 'メニュー'}</Th>
         <Th>誰に出すか</Th>
@@ -1089,6 +1092,7 @@ export default function RichMenusListV8() {
               return (
                 <Tr
                   interactive
+                  selected={bulk.isSelected(g.id)}
                   key={g.id}
                   data-reorder-id={g.id}
                   onDragEnter={() => liveOrder.enter(g.id)}
@@ -1100,29 +1104,28 @@ export default function RichMenusListV8() {
                   detailKey="menu" onOpen={() => setDetailId(detailId === g.id ? null : g.id)}
  data-row-id={g.id}
                 >
-                  <Td
-                    className={styles.orderCell}
-                    onClick={(event) => event.stopPropagation()}
-                    draggable={reorderDisabledReason === null}
+                  <ListLeadCell
+                    ordered
+                    selection={bulk.rowSelection(g)}
+                    draggable={canEdit && reorderDisabledReason === null}
                     onDragStart={() => setDragId(g.id)}
                     onDragEnd={() => setDragId(null)}
-                  >
-                    <span className={styles.orderInner}>
-                      {/* 閲覧のみ：つまみは隠し、幅だけ空けて順番の数字の位置を保つ */}
-                      {!canEdit && <span className={styles.gripSpace} aria-hidden="true" />}
-                      {canEdit && <ReorderHandle
+                    order={{
+                      kind: 'handle',
+                      /* 閲覧のみ：つまみは出さない（場所は部品が空けて番号の位置を保つ）。 */
+                      handle: canEdit ? <ReorderHandle
                         label={g.name}
                         disabledReason={reorderDisabledReason}
                         onMove={(direction) => void keyboardMove(g.id, direction)}
                       >
                         <span aria-hidden>⠿</span>
-                      </ReorderHandle>}
-                      {/* 出す順番の並び・絞り込みなしのときだけ、ページを通した位置を出す（古い行は優先度が 0 のままなので保存値では出せない）。それ以外は位置が順番ではないので出さない。 */}
-                      {sortKey === 'priority' && !filterActive
+                      </ReorderHandle> : null,
+                      /* 出す順番の並び・絞り込みなしのときだけ、ページを通した位置を出す（古い行は優先度が 0 のままなので保存値では出せない）。それ以外は位置が順番ではないので出さない。 */
+                      number: sortKey === 'priority' && !filterActive
                         ? <span className={styles.orderNumber} data-order-number={(currentPage - 1) * pageSize + position + 1}>{(currentPage - 1) * pageSize + position + 1}</span>
-                        : <span className={styles.orderNumber}><EmptyCell /></span>}
-                    </span>
-                  </Td>
+                        : <span className={styles.orderNumber}><EmptyCell /></span>,
+                    }}
+                  />
                   <Td>
                     <span className={styles.thumb} data-rows={cells.rows} aria-hidden="true">
                       {g.thumbnailR2Key ? (
@@ -1226,7 +1229,7 @@ export default function RichMenusListV8() {
 
   const blockedDialog = !clearDefaultOnly && blockedDelete && managedDelete && impact && impactRequestRef.current?.accountId === selectedAccount?.id ? (
     <BlockedDeleteDialog
-      title={`「${managedDelete.name}」はまだ消せません`}
+      title={`「${managedDelete.name}」はまだ削除できません`}
       description={impact.group.status !== 'published' && impact.blockers.includes('default_for_all')
         ? impact.canClearDraftDefault === true
           ? 'LINEに登録されていない下書きです。既定の印を外すと、公開しても全員の既定にはなりません。その後、削除できます。'
@@ -1260,7 +1263,7 @@ export default function RichMenusListV8() {
             : '管理画面に保存したこのリッチメニューを削除します。元には戻せません。'
           : 'この管理画面外で作成されたリッチメニューを、LINE公式アカウントから削除します。'
       }
-      confirmLabel={deleteTarget?.kind === 'external' ? 'LINEから削除' : deleteTarget?.kind === 'managed' && deleteTarget.group.status === 'published' ? 'LINEから取り下げる' : '削除する'}
+      confirmLabel={deleteTarget?.kind === 'external' ? 'LINEから削除する' : deleteTarget?.kind === 'managed' && deleteTarget.group.status === 'published' ? 'LINEから取り下げる' : '削除する'}
       destructive={deleteTarget?.kind === 'external' || (deleteTarget?.kind === 'managed' && deleteTarget.group.status === 'draft')}
       busy={deleteBusy}
       error={deleteError ?? undefined}
@@ -1284,9 +1287,9 @@ export default function RichMenusListV8() {
             ? <p className={styles.impactDanger}>元に戻せません。</p>
             : <p>取り下げは、もう一度公開すれば戻せます。取り下げたあと、管理画面から削除できます。</p>}
           {impactPhase === 'loading' ? (
-            <p className={styles.impactFaint}>消したときの影響を確認しています…</p>
+            <p className={styles.impactFaint}>削除したときの影響を確認しています…</p>
           ) : impactPhase === 'error' ? (
-            <Notice tone="danger" >消したときの影響を確認できませんでした。読み直してから、もう一度お試しください。</Notice>
+            <Notice tone="danger" >削除したときの影響を確認できませんでした。読み直してから、もう一度お試しください。</Notice>
           ) : impact ? (
             <div className={styles.impactDetail}>
               <p>
@@ -1401,6 +1404,7 @@ export default function RichMenusListV8() {
       toolbar={wideToolbar}
       pagination={listPager}
       overlays={<>
+        {bulk.dialog}
 
         {/* 「LINE上にあるメニュー」の作業画面。 */}
         <Dialog open={showExternal && Boolean(selectedAccount)} title="LINE上にあるメニュー" size="wide" fitViewport onCancel={closeExternal} busy={importBusy || deleteBusy}>
@@ -1483,6 +1487,7 @@ menuItems: []}}>
         <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); void reload() }}>状態を確認する</Button></Notice>
       ) : null}
       {listBody}
+      {bulk.bar}
     </ListPage></SaveErrorScope>
   )
 }

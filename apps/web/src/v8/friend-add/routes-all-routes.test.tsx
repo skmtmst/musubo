@@ -28,7 +28,7 @@ it('すべての友だち追加を選ぶと、リンクの一覧を畳み、選�
   expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
   expect(screen.queryByRole('searchbox')).toBeNull()
   expect(screen.getByText('ほかの設定と重なったら、順番が小さい方の1つだけが送られます（二重には送りません）。')).toBeTruthy()
-  fireEvent.click(screen.getByRole('radio', { name: /選んだ流入リンクから来た人/ }))
+  fireEvent.click(screen.getByRole('radio', { name: /選んだ友だち追加URLから来た人/ }))
   expect(latest.allRoutes).toBe(false)
   expect(screen.getAllByRole('checkbox')).toHaveLength(2)
 })
@@ -39,7 +39,7 @@ it('すべての友だち追加を選んだ時は、選んだ数の欄に呼び�
   fireEvent.click(screen.getByRole('radio', { name: /すべての友だち追加/ }))
   const named = Array.from(container.querySelectorAll('span,p')).filter((node) => node.textContent?.trim() === 'すべての友だち追加' && !node.closest('label'))
   expect(named).toHaveLength(0)
-  fireEvent.click(screen.getByRole('radio', { name: /選んだ流入リンクから来た人/ }))
+  fireEvent.click(screen.getByRole('radio', { name: /選んだ友だち追加URLから来た人/ }))
   expect(screen.getByText('選んでいません')).toBeTruthy()
 })
 

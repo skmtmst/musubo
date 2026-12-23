@@ -42,7 +42,7 @@ test('最初の1通を送信し、再読込しても受取確認を待って完�
   expect(sendCount).toBe(1)
   await page.screenshot({ path: testInfo.outputPath('guide-receive-waiting.png') })
   status = 'received'
-  const complete = page.getByRole('dialog', { name: '開店準備が完了しました' })
+  const complete = page.getByRole('dialog', { name: 'はじめの設定が完了しました' })
   await expect(complete).toBeVisible()
   await expect(complete.getByRole('link')).toHaveCount(3)
   expect((await complete.boundingBox()).width).toBeCloseTo(560, 0)

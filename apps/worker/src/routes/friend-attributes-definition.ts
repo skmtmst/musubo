@@ -11,6 +11,7 @@ import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { getSavedSearchMatchPreview, type SavedSearchMatchInsight, type SavedSearchMatchPreview } from '../services/saved-search-insights.js';
 import { SUPPORT_MARK_RULE_EVENTS, type SaveSupportMarkAutomationRule, type SupportMarkRuleEvent } from '../services/support-mark-automation.js';
 import { buildSegmentWhere } from '../services/segment-query.js';
+import { findEmptyMemberTierIssue } from '../services/segment-condition-owner.js';
 import { type SegmentCondition } from '@line-crm/shared';
 
 export function serializeMarkImpact(row: SupportMarkWithUsage) {
@@ -224,6 +225,8 @@ function validateConditionsForFormat(
   if (format === 'search_v1') return validateSearchConditions(raw);
   const parsed = validateSavedSegmentConditions(raw);
   if (!parsed.ok) return parsed;
+  const emptyTier = findEmptyMemberTierIssue(parsed.value.condition as SegmentCondition);
+  if (emptyTier) return { ok: false, error: emptyTier.error };
   try {
     buildSegmentWhere(parsed.value.condition as SegmentCondition);
   } catch {

@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { logger } from '@line-crm/shared/server';
 import { accountScopeWhere, accountScopeBindings, adminAccountScope, visibleAccountNames } from '../services/profile-refresh-scope.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -305,7 +306,7 @@ profileRefresh.post('/api/admin/content-leak-check', requireRole('owner'), input
       SELECT DISTINCT f.id AS friend_id, ${idCol} AS ident_key
       FROM friends f
       INNER JOIN messages_log ml ON ml.friend_id = f.id
-      WHERE ml.direction = 'outgoing' AND ml.content LIKE ? ${friendScope} ${messageScope}
+      WHERE ml.direction = 'outgoing' AND ${containsText('ml.content')} ${friendScope} ${messageScope}
     )
     SELECT
       (SELECT COUNT(DISTINCT ident_key) FROM tag_friends) AS unique_in_tag,
@@ -316,7 +317,7 @@ profileRefresh.post('/api/admin/content-leak-check', requireRole('owner'), input
   `;
   const row = await db
     .prepare(sql)
-    .bind(body.tagName, ...bindings, '%' + body.contentSubstring + '%', ...bindings, ...bindings)
+    .bind(body.tagName, ...bindings, body.contentSubstring, ...bindings, ...bindings)
     .first<{
       unique_in_tag: number;
       same_friend_overlap: number;
@@ -358,14 +359,14 @@ profileRefresh.post('/api/admin/broadcast-coverage', requireRole('owner'), input
     LEFT JOIN messages_log ml
       ON ml.friend_id = f.id
       AND ml.direction = 'outgoing'
-      AND ml.content LIKE ? ${messageScope}
+      AND ${containsText('ml.content')} ${messageScope}
     WHERE la.is_active = 1 ${accountScopeWhere(scope, 'la.id')}
     GROUP BY la.id, la.name
     ORDER BY friends_total DESC
   `;
   const perAccount = await db
     .prepare(perAccountSql)
-    .bind('%' + body.contentSubstring + '%', ...bindings, ...bindings)
+    .bind(body.contentSubstring, ...bindings, ...bindings)
     .all<{ account_id: string; account_name: string; friends_total: number; friends_received: number }>();
 
   // 2. 人物単位 (ident_key) の集計
@@ -380,7 +381,7 @@ profileRefresh.post('/api/admin/broadcast-coverage', requireRole('owner'), input
       SELECT DISTINCT f.id AS friend_id, ${idCol} AS ident_key
       FROM friends f
       INNER JOIN messages_log ml ON ml.friend_id = f.id
-      WHERE ml.direction = 'outgoing' AND ml.content LIKE ? ${friendScope} ${messageScope}
+      WHERE ml.direction = 'outgoing' AND ${containsText('ml.content')} ${friendScope} ${messageScope}
     )
     SELECT
       (SELECT COUNT(DISTINCT ident_key) FROM all_following) AS unique_total,
@@ -390,7 +391,7 @@ profileRefresh.post('/api/admin/broadcast-coverage', requireRole('owner'), input
   `;
   const person = await db
     .prepare(personSql)
-    .bind(...bindings, '%' + body.contentSubstring + '%', ...bindings, ...bindings)
+    .bind(...bindings, body.contentSubstring, ...bindings, ...bindings)
     .first<{ unique_total: number; unique_received: number; unique_not_received: number }>();
 
   // 3. tag 内の重複漏れ詳細 — 「rest 配信したらどのアカで何人 leak するか」
@@ -408,7 +409,7 @@ profileRefresh.post('/api/admin/broadcast-coverage', requireRole('owner'), input
       SELECT DISTINCT f.id AS friend_id, ${idCol} AS ident_key
       FROM friends f
       INNER JOIN messages_log ml ON ml.friend_id = f.id
-      WHERE ml.direction = 'outgoing' AND ml.content LIKE ? ${friendScope} ${messageScope}
+      WHERE ml.direction = 'outgoing' AND ${containsText('ml.content')} ${friendScope} ${messageScope}
     )
     SELECT
       tf.line_account_id AS account_id,
@@ -423,7 +424,7 @@ profileRefresh.post('/api/admin/broadcast-coverage', requireRole('owner'), input
   `;
   const tagLeakBreakdown = await db
     .prepare(tagLeakSql)
-    .bind(body.tagName, ...bindings, '%' + body.contentSubstring + '%', ...bindings, ...bindings)
+    .bind(body.tagName, ...bindings, body.contentSubstring, ...bindings, ...bindings)
     .all<{ account_id: string; account_name: string; rest_unique: number; same_friend_dup: number; person_dup: number }>();
 
   return c.json({
@@ -468,7 +469,7 @@ profileRefresh.post('/api/admin/tag-remove-content-dups', requireRole('owner'), 
           SELECT DISTINCT ${idCol} AS ident_key
           FROM friends f
           INNER JOIN messages_log ml ON ml.friend_id = f.id
-          WHERE ml.direction = 'outgoing' AND ml.content LIKE ? ${friendScope} ${messageScope}
+          WHERE ml.direction = 'outgoing' AND ${containsText('ml.content')} ${friendScope} ${messageScope}
         )
         SELECT f.id FROM friends f
         WHERE ${idCol} IN (SELECT ident_key FROM received_idents) ${friendScope}
@@ -476,7 +477,7 @@ profileRefresh.post('/api/admin/tag-remove-content-dups', requireRole('owner'), 
   `;
   const result = await db
     .prepare(deleteSql)
-    .bind(body.tagName, ...bindings, '%' + body.contentSubstring + '%', ...bindings, ...bindings, ...bindings)
+    .bind(body.tagName, ...bindings, body.contentSubstring, ...bindings, ...bindings, ...bindings)
     .run();
 
   return c.json({

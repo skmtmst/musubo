@@ -148,8 +148,5 @@ describe('Google投稿一覧の共通表と状態札', () => {
     fireEvent.click(within(bodyRows[0] as HTMLElement).getByRole('button', { name: '投稿「秋の鹿肉コース」の操作' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Instagram へ再送' }))
     await waitFor(() => expect(fixture.retryInstagram).toHaveBeenCalledWith('acc-1', 'p-pub'))
-
-    fireEvent.click(screen.getByRole('button', { name: '投稿を作る' }))
-    expect(go).toHaveBeenCalledWith({ tab: 'posts', view: 'new', kind: 'standard' })
   })
 })

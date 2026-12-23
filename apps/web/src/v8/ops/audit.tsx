@@ -168,7 +168,7 @@ export default function OpsAuditV8() {
             <SaveErrorField names={["to"]}><DateField value={to} onChange={(value) => { setTo(value); setPage(1) }} min={from || undefined} aria-label="終了日" placeholder="指定なし" displayFormat="short" /></SaveErrorField>
           </span></div>
         </>} />}
-      listHelp="記録は運営メンバーでも消せません。理由は4文字以上が必須です。"
+      listHelp="記録は運営メンバーでも削除できません。理由は4文字以上が必須です。"
       pagination={rows.length > 0 ? <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first: (page - 1) * PAGE + 1, last: Math.min(page * PAGE, total) }} /> : undefined}
       overlays={<LogEntryDetails canCopy={!readOnly} lockedReason={readOnly ? PERMISSION_LOCK_REASON.ops : undefined} entry={entry} onClose={() => setEntry(null)} />}
     >

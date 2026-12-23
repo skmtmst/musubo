@@ -39,6 +39,8 @@ type RenderButtonsStepContext = {
   tags: { id: string; name: string; groupId?: string | null }[]
   templates: { id: string; name: string; folderId?: string | null; messageType?: string | null; updatedAt?: string | null }[]
   trackedLinks: { id: string; name: string; }[]
+  candidatesStatus?: Partial<Record<'tags' | 'templates' | 'forms' | 'trackedLinks', 'loading' | 'ready' | 'error' | 'forbidden'>>
+  onRetryCandidates?: () => void
   updateArea: (pageId: string, areaId: string, patch: Partial<Area>) => void
 }
 
@@ -47,7 +49,7 @@ function areaLabelCode(index: number): string {
   return index < 26 ? String.fromCharCode(65 + index) : String(index + 1)
 }
 
-export function renderButtonsStep({ activePage, addArea, areaActionSummary, deleteArea, fields, forms, goToStep, group, host, pageImageUrl, pages, publishLabelErrors, selectedArea, selectedAreaId, setActivePageId, setSelectedAreaId, size, tags, templates, trackedLinks, updateArea }: RenderButtonsStepContext) {
+export function renderButtonsStep({ activePage, addArea, areaActionSummary, deleteArea, fields, forms, goToStep, group, host, pageImageUrl, pages, publishLabelErrors, selectedArea, selectedAreaId, setActivePageId, setSelectedAreaId, size, tags, templates, trackedLinks, candidatesStatus, onRetryCandidates, updateArea }: RenderButtonsStepContext) {
     if (!activePage) return <div className={styles.stateCard}>ページがありません</div>
     const activeIndex = activePage.areas.findIndex((a) => a.id === selectedAreaId)
     const matchedArea = activeIndex >= 0 ? activePage.areas[activeIndex]! : null
@@ -138,6 +140,8 @@ export function renderButtonsStep({ activePage, addArea, areaActionSummary, dele
                 templates={templates}
                 forms={forms}
                 trackedLinks={trackedLinks}
+                candidatesStatus={candidatesStatus}
+                onRetryCandidates={onRetryCandidates}
                 taps={null}
                 onUpdate={(patch) => updateExistingArea(activeArea.id, patch)}
                 onDelete={() => deleteExistingArea(activeArea.id)}

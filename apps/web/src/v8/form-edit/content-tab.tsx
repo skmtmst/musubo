@@ -127,7 +127,7 @@ export function ContentTab(props: Props) {
             ]}
             destructiveItem={layout.sections.length > 1 ? {
               id: 'remove',
-              label: 'このページを消す',
+              label: 'このページを削除する',
               onSelect: () => askRemoveSection(page),
             } : undefined}
           />}
@@ -152,7 +152,7 @@ export function ContentTab(props: Props) {
         </div>
       </Card>
 
-      {props.onChangeRouting ? <RoutingSection blocks={routingBlocks} refs={{...props.refs, ...props.routingRefs}} routing={props.routing} readOnly={props.readOnly || Boolean(permissionSession?.impersonation)} stores={props.routingStores} onChange={props.onChangeRouting} onPreview={props.accountId && props.formId ? async (answers) => (await formRoutingApi.preview(props.accountId!, props.formId!, answers, undefined, layout)).data : undefined} /> : null}
+      {props.onChangeRouting ? <RoutingSection blocks={routingBlocks} refs={{...props.refs, ...props.routingRefs}} bookingMenusStatus={props.bookingMenusStatus} routing={props.routing} readOnly={props.readOnly || Boolean(permissionSession?.impersonation)} stores={props.routingStores} onChange={props.onChangeRouting} onPreview={props.accountId && props.formId ? async (answers) => (await formRoutingApi.preview(props.accountId!, props.formId!, answers, undefined, layout)).data : undefined} /> : null}
 
       <Card layout="vertical" contentPadding="var(--tpl-fe-card-pad)" gap="var(--tpl-fe-card-gap)" aria-labelledby="fe-blocks-title">
         <div className={styles.cardHeadText}>
@@ -199,9 +199,9 @@ export function ContentTab(props: Props) {
       />
       <Dialog
         open={!props.readOnly && removing}
-        title="このページを消す"
-        description={`「${section?.name ?? ''}」と、その中のブロック${section?.blocks.length ?? 0} 個を消します。${props.canUndoPageRemoval ? '保存する前なら「元に戻す」で戻せます。' : 'この操作は元に戻せません。'}`}
-        confirmLabel="消す"
+        title="このページを削除する"
+        description={`「${section?.name ?? ''}」と、その中のブロック${section?.blocks.length ?? 0} 個を削除します。${props.canUndoPageRemoval ? '保存する前なら「元に戻す」で戻せます。' : 'この操作は元に戻せません。'}`}
+        confirmLabel="削除する"
         onConfirm={() => {
           setRemoving(false)
           props.onRemovePage(page)
@@ -273,7 +273,7 @@ function rowMenu(props: RowProps, opened: boolean) {
       { id: 'up', label: '上へ', disabled: index === 0, onSelect: () => props.onMoveBlock(block.id, index - 1) },
       { id: 'down', label: '下へ', disabled: index === blocks.length - 1, onSelect: () => props.onMoveBlock(block.id, index + 1) },
     ],
-    destructiveItem: { id: 'remove', label: '消す', onSelect: () => props.onRemoveBlock(block.id) },
+    destructiveItem: { id: 'remove', label: '削除する', onSelect: () => props.onRemoveBlock(block.id) },
   }
 }
 
@@ -442,9 +442,9 @@ function ChoiceFields({ block, set }: { block: FormInputBlock; set: (next: Parti
           <button
             type="button"
             className={styles.choiceRemove}
-            aria-label={`選択肢「${choice.label}」を消す`}
+            aria-label={`選択肢「${choice.label}」を削除する`}
             disabled={choices.length <= 1 || (block.fixedField === 'allergy' && choice.isOther)}
-            title={block.fixedField === 'allergy' && choice.isOther ? '自由に書く選択肢は、アレルギーの書き足しに使うため消せません' : choices.length <= 1 ? '選択肢を1つ以上残してください' : undefined}
+            title={block.fixedField === 'allergy' && choice.isOther ? '自由に書く選択肢は、アレルギーの書き足しに使うため削除できません' : choices.length <= 1 ? '選択肢を1つ以上残してください' : undefined}
             onClick={() => set({ choices: choices.filter((_, i) => i !== index) })}
           >
             <X size={16} aria-hidden="true" />
@@ -479,7 +479,8 @@ function SaveTo({ block, refs, set }: { block: FormInputBlock; refs: FormRefs; s
     { value: '', label: '保存しない' },
     ...refs.friendFields.map((f) => ({ ...entityOptionMetadata(f), value: f.id, label: `友だち情報「${f.name}」`, disabled: f.ecIsMaster })),
   ]
-  if (current && !refs.friendFields.some((f) => f.id === current)) options.push({ value: current, label: '友だち情報「（消えた項目）」', disabled: false })
+  const fieldsRestricted = Boolean(refs.restricted?.friendFields)
+  if (current && !fieldsRestricted && !refs.friendFields.some((f) => f.id === current)) options.push({ value: current, label: '友だち情報「（消えた項目）」', disabled: false })
   return (
     <div className={styles.saveTo}>
       <span className={styles.fieldLabel}><HelpTipLabel label="答えを保存する先" help={<>選んだ答えを友だち情報のどの項目に残すかを選びます。残すと絞り込みや差し込みに使えます。本名・表示名・メモへの保存は「詳しい設定」で設定します。</>} /></span>
@@ -487,6 +488,7 @@ function SaveTo({ block, refs, set }: { block: FormInputBlock; refs: FormRefs; s
         <SaveErrorField names={["current"]}><EntitySelect
           kind="friend_field" aria-label="答えを保存する先"
           size="full"
+          candidatesStatus={fieldsRestricted ? 'forbidden' : undefined}
           value={current}
           onChange={(value) => {
             const rest = (block.destinations?.friendFieldIds ?? []).slice(1)

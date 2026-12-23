@@ -216,7 +216,7 @@ it('使用先の応答が不正なら確認失敗として削除を止める', a
   await render()
   await openRowDelete('臨時のお知らせ')
   expect(document.body.textContent).toContain('使用先を確認できませんでした')
-  expect(findButton('このまま削除')).toBeUndefined()
+  expect(findButton('このまま削除する')).toBeUndefined()
 })
 
 it('差し替え候補が不正なら失敗を知らせる', async () => {

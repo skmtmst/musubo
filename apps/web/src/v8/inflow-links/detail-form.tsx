@@ -204,7 +204,7 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
             </Field>
             {showPool ? (
               <Field label="追加先のアカウントグループ">
-                <SaveErrorField names={['poolId', 'pool_id']}><EntitySelect id="route-pool" aria-label="追加先のアカウントグループ" size="full" {...text}
+                <SaveErrorField names={['poolId', 'pool_id']}><EntitySelect id="route-pool" aria-label="追加先のアカウントグループ" size="full" {...text} candidatesStatus={candidatesStatus}
                   value={form.poolId ?? mainPool?.id ?? ''} onChange={(value) => change({ poolId: value || null })} options={poolOptions} /></SaveErrorField>
               </Field>
             ) : null}

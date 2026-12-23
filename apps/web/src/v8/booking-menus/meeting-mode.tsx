@@ -96,7 +96,7 @@ export function MeetingModeCard({ state, readOnly }: { state: MenuMeetingState; 
             <TextField aria-label="メニューの固定の URL" value={state.url?.value ?? ''} placeholder="https://zoom.us/j/…" disabled={state.url === null}
               onChange={(event) => state.url && state.setUrl({ ...state.url, value: event.target.value })} />
           </Field>
-          <p className={styles.minor}>作れなかったときも予約は受けます。固定の URL も無いときは、予約の詳細に「未発行」と出て、お客さまには「前日までにお送りします」と伝えます。日時を変えたら作り直し、取り消したら消します。</p>
+          <p className={styles.minor}>作れなかったときも予約は受けます。固定の URL も無いときは、予約の詳細に「未発行」と出て、お客さまには「前日までにお送りします」と伝えます。日時を変えたら作り直し、取り消したら削除します。</p>
           <p className={styles.sample}>リマインドの見本： 明日 13:00 からです。参加はこちら → <span className={styles.token}>会議の URL</span></p>
         </>
       ) : null}

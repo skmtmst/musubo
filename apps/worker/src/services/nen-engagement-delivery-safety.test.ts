@@ -85,6 +85,16 @@ describe('processNenDeliveries account and snapshot safety', () => {
     pushViaHarnessProxy.mockResolvedValue(undefined);
   });
 
+  it('未公開クーポンのキャンペーンは再試行待ちに戻さない', async () => {
+    const { CouponDeliveryBlockedError } = await import('./coupon-delivery-error.js');
+    const { db, updates } = createDb('account-a');
+    dbMocks.getFriendById.mockResolvedValue({id:'friend-1',line_user_id:'U1',line_account_id:'account-a',is_following:1});
+    dbMocks.getLineAccountById.mockResolvedValue({id:'account-a',channel_access_token:'token'});
+    pushViaHarnessProxy.mockRejectedValueOnce(new CouponDeliveryBlockedError());
+    expect(await processNenDeliveries(db,{proxyBaseUrl:'https://proxy.example.com',defaultAccessToken:'unused',now:new Date('2026-09-25T12:00:00+09:00')})).toMatchObject({skipped:1,failed:0});
+    expect(updates.some(row=>row.sql.includes("status = 'skipped'")&&row.values.includes('COUPON_NOT_DELIVERABLE'))).toBe(true);
+  });
+
   it('stops a job when the friend belongs to another LINE account', async () => {
     const { db, updates } = createDb('account-a');
     dbMocks.getFriendById.mockResolvedValue({

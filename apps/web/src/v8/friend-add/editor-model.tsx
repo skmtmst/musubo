@@ -9,7 +9,7 @@ export const b244Requirements = {
 }
 
 /*
- * ★V8 友だち追加時の配信を作る・直す（Pencil：作る①基本設定  → ②流入リンク
+ * ★V8 友だち追加時の配信を作る・直す（Pencil：作る①基本設定  → ②友だち追加URL
  * （1152 ）→ ③初回案内  → ④あわせて行うこと  → ⑤確認 、
  * 編集の競合 ）。
  *
@@ -34,7 +34,7 @@ export type EditorRule = {
   version: number
 }
 
-/** 流入リンクを使っているほかの設定（「いま〇〇（順番N）が動いています」）。 */
+/** 友だち追加URLを使っているほかの設定（「いま〇〇（順番N）が動いています」）。 */
 export type RouteUse = { ruleId: string; name: string; priority: number }
 
 export const MESSAGE_LIMIT = 5000
@@ -42,7 +42,7 @@ export const MESSAGE_LIMIT = 5000
 /* 手順の輪の文言は板どおり。 */
 export const STEPS: Array<{ key: Step; label: string; node: string }> = [
   { key: 'basic', label: '基本設定', node: 'wDzkc' },
-  { key: 'routes', label: '流入リンク', node: 'h8uNW' },
+  { key: 'routes', label: '友だち追加URL', node: 'h8uNW' },
   { key: 'message', label: '初回案内', node: 'al47K' },
   { key: 'actions', label: 'あわせて行うこと', node: 'i1nThZ' },
   { key: 'preview', label: '確認', node: 'U8Xm3X' },

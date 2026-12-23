@@ -100,8 +100,9 @@ describe('対応マークの一覧', () => {
     render(<MarksTab accountId="acc" canEdit />)
     await screen.findByRole('table')
     expect(net.list).toHaveBeenCalledWith('acc', { includeArchived: true })
-    const heads = [...table().querySelectorAll('thead th')].map((th) => th.textContent?.trim())
-    expect(heads).toEqual(['並び替え', 'マーク', '付いている人', 'はじめの値', '自動で変わる', '出す場所', '操作'])
+    expect(table().querySelector('thead th')?.hasAttribute('data-list-lead-ordered')).toBe(true)
+    const heads = [...table().querySelectorAll('thead th:not([data-list-lead])')].map((th) => th.textContent?.trim())
+    expect(heads).toEqual(['マーク', '付いている人', 'はじめの値', '自動で変わる', '出す場所', '操作'])
   })
 
   it('帯の「マーク」は一覧そのものから数え、人数の3つは受信箱の集計から出す', async () => {

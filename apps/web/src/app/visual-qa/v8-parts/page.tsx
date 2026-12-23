@@ -61,7 +61,7 @@ export default function V8PartsPage() {
           {deleted ? (
             <span className="text-xs text-ink-secondary">削除しました（見本）</span>
           ) : (
-            <DeleteButton onConfirm={() => setDeleted(true)} label="この項目を削除" />
+            <DeleteButton onConfirm={() => setDeleted(true)} label="この項目を削除する" />
           )}
         </div>
       </section>

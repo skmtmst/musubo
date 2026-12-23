@@ -246,7 +246,7 @@ function ChangeReview({ eventId }: { eventId: string }) {
       </CreateSummaryCard></div>
       <CreateSummaryCard title="日時・会場を変えるときの約束" rows={[]}>
         <p className={styles.promise}>
-          ・変えた内容は記録に残ります（消すことはできません）<br />
+          ・変えた内容は記録に残ります（削除できません）<br />
           ・定員を、すでに申し込まれている人数より下げることはできません<br />
           ・日時・会場が動いた回の確定した申込へは、LINE で新旧をお知らせします
         </p>

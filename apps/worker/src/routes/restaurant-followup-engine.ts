@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js';
 import { CommonVarResolutionFailedError } from '../services/interpolation-context.js';
 import { commonVarTestError } from '../services/common-var-test-error.js';
 import { readRestaurantReservationFormHealth } from '../services/restaurant-reservation-form.js';
@@ -29,6 +30,7 @@ function draftInput(value:unknown):value is FollowupDraftInput{
   &&!!body.timing&&typeof body.timing==='object'&&Array.isArray(body.messageBubbles);
 }
 async function failure(c:Context<Env>,error:unknown){
+ if(error instanceof CouponDeliveryBlockedError)return c.json({success:false,code:error.code,error:error.message},422);
  if(error instanceof CommonVarResolutionFailedError){
   return inputError(c,await commonVarTestError(dbFor(c.env,c.req.param('storeId')??''),error.lineAccountId??null,error),422,[]);
  }

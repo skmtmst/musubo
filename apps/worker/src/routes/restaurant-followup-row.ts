@@ -31,7 +31,9 @@ export const get__api_restaurant_test_followups_storeId_15 = async (c: Context<E
  const template=await db.prepare('SELECT * FROM rt_store_followup_templates WHERE store_id=?').bind(storeId).first();
  const rows=await readRestaurantFollowupRows(db,storeId);
  const bindings=(await db.prepare('SELECT * FROM rt_store_followup_step_bindings WHERE store_id=? ORDER BY trigger,step_id').bind(storeId).all()).results;
- const jobs=(await db.prepare(`SELECT j.* FROM scenario_source_jobs j LEFT JOIN rt_reservation_events e ON e.id=j.source_event_id WHERE e.store_id=? OR (j.source_kind='restaurant_anniversary' AND j.source_id=?) ORDER BY j.scheduled_at DESC LIMIT 100`).bind(storeId,storeId).all()).results;
+ const jobs=(await db.prepare(`SELECT j.*,(SELECT a.reason FROM audit_events a WHERE a.line_account_id=j.line_account_id AND a.action='coupon.delivery_skipped'
+   AND a.source_kind='coupon_delivery' AND a.source_id=substr(j.idempotency_key||':'||j.line_account_id,1,160) AND j.status='cancelled' ORDER BY a.created_at DESC LIMIT 1) AS failure_reason
+   FROM scenario_source_jobs j LEFT JOIN rt_reservation_events e ON e.id=j.source_event_id WHERE e.store_id=? OR (j.source_kind='restaurant_anniversary' AND j.source_id=?) ORDER BY j.scheduled_at DESC LIMIT 100`).bind(storeId,storeId).all()).results;
  const setup=await readRestaurantFollowupSetup(db,storeId);
  return c.json({success:true,data:{setup,template,bindings,rows,jobs,editor:'common_scenario'}});
 };

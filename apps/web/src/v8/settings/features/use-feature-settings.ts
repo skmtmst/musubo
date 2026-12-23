@@ -93,7 +93,7 @@ export function shortUsageDate(value: string): string {
 
 export function groupSummary(group: FeatureGroup, features: Record<string, boolean>) {
   const total = groupFeatureCount(group)
-  if (total === 0) return '消せません（並びだけ変えられる）'
+  if (total === 0) return '削除できません（並びだけ変えられる）'
   const enabled = groupEnabledCount(group, features)
   return `${total} 件中 ${enabled} 件オン`
 }

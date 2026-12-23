@@ -79,7 +79,7 @@ describe('消せない理由', () => {
   it('何をすればよいかを言う', () => {
     expect(recommendedActionText('unpublish')).toContain('取り下げ')
     expect(recommendedActionText('review_references')).toContain('外して')
-    expect(recommendedActionText('delete')).toBe('消せます。')
+    expect(recommendedActionText('delete')).toBe('削除できます。')
   })
 
   it('知らない種が増えても文言を空白にしない', () => {

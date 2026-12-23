@@ -77,8 +77,8 @@ function AffiliatesInner({ pendingWrites }: { pendingWrites: Set<string> }) {
   }, [selectedAccountId, setCount])
 
   const shell = useMemo(
-    () => ({ tab, readonly, narrow, accountId: selectedAccountId, counts, setCount, focusAffiliateId }),
-    [tab, readonly, narrow, selectedAccountId, counts, setCount, focusAffiliateId],
+    () => ({ tab, readonly, rolePending: role === null, narrow, accountId: selectedAccountId, counts, setCount, focusAffiliateId }),
+    [tab, readonly, role, narrow, selectedAccountId, counts, setCount, focusAffiliateId],
   )
 
   if (!selectedAccountId) return <ListState kind="empty" title="LINE公式アカウントを選んでください" description="画面上部で選ぶと、このアカウントの成果を確認できます。" />

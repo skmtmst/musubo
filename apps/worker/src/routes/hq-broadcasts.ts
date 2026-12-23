@@ -1,3 +1,4 @@
+import { COUPON_DELIVERY_CODE, CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js';
 import { hqAudienceSnapshot, HqAudienceConflict, type HqConfirmedAudience } from '../features/hq-broadcasts/hq-audience-confirmation/index.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { buildOffsetListResponse, listQueryNumber } from '../lib/list-paging.js';
@@ -26,6 +27,7 @@ export const hqBroadcasts=new Hono<Env>();
 const mediaRuntime = (c: import('hono').Context<Env>) => ({bucket:c.env.IMAGES,publicBaseUrl:c.env.WORKER_URL || new URL(c.req.url).origin});
 hqBroadcasts.onError((e, c) => {
   if (e instanceof HqAudienceConflict) return c.json({success:false,code:'HQ_AUDIENCE_CHANGED',error:e.message,data:e.current},409);
+  if (e instanceof CouponDeliveryBlockedError) return c.json({success:false,code:e.code,error:e.message},422);
   if (e instanceof HqTestRecipientConflict) return c.json({success:false,code:'HQ_TEST_RECIPIENT_CHANGED',error:e.message,data:e.current},409);
   if (e instanceof HqRetryConflict) return c.json({success:false,error:e.message,currentCount:e.currentCount,data:{currentCount:e.currentCount}},409);
   if (e instanceof BroadcastCommonVarResolutionError) return c.json(reservationPinErrorBody(e), 409);
@@ -185,7 +187,9 @@ for(const [suffix,action] of [['approval-request','request'],['approve','approve
 hqBroadcasts.post('/api/hq/broadcasts/:id/test-send',inputJsonBoundary({"accountId":["string"],"expectedRecipientToken":["string"]}), async c=>{
  const db=dbFor(c.env),a=await hqBroadcastAuthority(db,c.get('staff')),b=await c.req.json<{accountId:string;expectedRecipientToken?:string}>();
  if(b.expectedRecipientToken!==undefined&&!/^[a-f0-9]{64}$/.test(b.expectedRecipientToken))throw new StampError('テスト宛先の確認が正しくありません',400);
- return c.json({success:true,data:await testHqBroadcast(db,await getHqBroadcastRun(db,a.tenantId,c.req.param('id')),a.actorId,b.accountId,mediaRuntime(c),b.expectedRecipientToken)});
+ const result=await testHqBroadcast(db,await getHqBroadcastRun(db,a.tenantId,c.req.param('id')),a.actorId,b.accountId,mediaRuntime(c),b.expectedRecipientToken);
+ if(result.code===COUPON_DELIVERY_CODE)return c.json({success:false,code:result.code,error:result.error,data:{sent:result.sent,failed:result.failed}},422);
+ return c.json({success:true,data:result});
 });
 hqBroadcasts.get('/api/hq/broadcasts/:id/targets/:accountId/recipients',async c=>{
  const db=dbFor(c.env),a=await hqBroadcastAuthority(db,c.get('staff'),true),p=pagination(c);

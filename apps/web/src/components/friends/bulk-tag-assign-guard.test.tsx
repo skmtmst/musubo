@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import BulkRunDialog from './bulk-run-dialog'
+import BulkRunDialog from '@/test-utils/friends-bulk-run-dialog'
 
 // 一括付与は「今の店・使用中・手で付けられる（ランク不可）」タグだけを候補にする。単体の付与と同じ判定。
 const calls = vi.hoisted(() => ({ preview: vi.fn(), create: vi.fn(), get: vi.fn() }))

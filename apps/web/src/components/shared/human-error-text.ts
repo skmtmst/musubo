@@ -16,7 +16,7 @@ const TIMEOUT = /^(?:The operation was aborted\.?|AbortError|signal is aborted w
 export function describeStatus(status: number): string {
   if (status === 401) return 'ログインの期限が切れました。もう一度ログインしてから、やり直してください。'
   if (status === 403) return 'この操作をする権限がありません。必要なときは統括に頼んでください。'
-  if (status === 404) return '対象が見つかりませんでした。消されたかもしれません。一覧から開き直してください。'
+  if (status === 404) return '対象が見つかりませんでした。削除されたかもしれません。一覧から開き直してください。'
   if (status === 409 || status === 412 || status === 428) return 'ほかの人が先に変更しました。最新を読み込んでから、もう一度お試しください。'
   if (status === 413) return 'ファイルや内容が大きすぎて受け付けられませんでした。小さくしてから、もう一度お試しください。'
   if (status === 400 || status === 422) return '入力の中に受け付けられない所がありました。内容を確かめて、直してからもう一度お試しください。'

@@ -369,6 +369,7 @@ export function ReminderBasicsFormV8({
                 value={value.triggerFieldId}
                 onChange={(next) => patch({ triggerFieldId: next })}
                 disabled={fieldsLoadState !== 'ready'}
+                candidatesStatus={fieldsLoadState === 'idle' ? 'loading' : fieldsLoadState}
                 kind="friend_field" aria-label="基準日に使う情報欄"
                 size="full"
                 options={[

@@ -55,7 +55,7 @@ describe('SCENARIO-22: URIだけの挙動に届かない設定を残したまま
       { label: '詳しく見る', behavior: 'url', url: 'https://example.com', reply: 'ありがとう' },
     ] }) })
     expect(problem?.field).toBe('question')
-    expect(problem?.message).toBe('選択肢2はURLなどを開くだけの挙動のため、設定されている選択時の返信は実行されません。設定を消すか、挙動を「何もしない」に変えてください。')
+    expect(problem?.message).toBe('選択肢2はURLなどを開くだけの挙動のため、設定されている選択時の返信は実行されません。設定を削除するか、挙動を「何もしない」に変えてください。')
   })
 
   it('届く挙動（何もしない）なら同じ返信が残っていても止めない', () => {

@@ -31,8 +31,8 @@ function deferred<T>() {
   return { promise, resolve }
 }
 const tags = [{ id: 'old', name: '既存タグ', color: '#008000' }, { id: 'new', name: '追加タグ', color: '#008000' }]
-function rail(friendId: string, loadFriend: () => Promise<void>, canEdit = true, richMenu: { id: string | null; name: string | null; isDefault: boolean } | null = null) {
-  const friend = { id: friendId, displayName: friendId, tags: [tags[0]], formSubmissions: [] } as unknown as FriendDetail
+function rail(friendId: string, loadFriend: () => Promise<void>, canEdit = true, richMenu: { id: string | null; name: string | null; isDefault: boolean } | null = null, friendTags: Array<{ id: string; name: string; color: string }> = [tags[0]]) {
+  const friend = { id: friendId, displayName: friendId, tags: friendTags, formSubmissions: [] } as unknown as FriendDetail
   const data = { loadFriend, loadFields: vi.fn(), fieldsStatus: 'ready', hiddenPersonalCount: 0, historyStatus: 'ready', historyItems: [], mileageStatus: 'ready', richMenuStatus: 'ready', richMenu } as unknown as FriendDetailState
   const perms: FriendDetailPermissions = { manage: canEdit, editSupport: canEdit, saveFields: canEdit, canEditField: () => canEdit, viewOnly: !canEdit }
   return <FriendSummaryRail friend={friend} friendId={friendId} data={data} perms={perms} fields={[]} values={{}} realName={friendId} onEditSupport={vi.fn()} />
@@ -129,6 +129,27 @@ describe('タグ編集の権限と保存後の対象', () => {
     expect(fixture.tags).toHaveBeenCalledWith({ accountId: 'account-a' })
     expect(within(dialog).queryByRole('checkbox', { name: '自動専用' })).toBeNull()
     expect(within(dialog).queryByRole('checkbox', { name: '保管済み' })).toBeNull()
+  })
+
+  it('手で付けられないタグ（会員ランクなど）は候補に出さないが、「見つからない」と言わず、保存で外さない', async () => {
+    const rankTag = { id: 'rank-gold', name: 'ゴールド会員', color: '#008000', manualAssignmentAllowed: false }
+    fixture.tags.mockResolvedValue({ success: true, data: [...tags, rankTag] })
+    render(rail('A', vi.fn(async () => {}), true, null, [tags[0], rankTag]))
+    const dialog = await openEditor()
+    expect(within(dialog).queryByRole('checkbox', { name: /見つからない/ })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '追加タグ' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fixture.add).toHaveBeenCalledWith('A', 'new'))
+    expect(fixture.remove).not.toHaveBeenCalled()
+  })
+
+  it('タグを読めない時は、付いているタグを外す行を出さない', async () => {
+    fixture.tags.mockResolvedValue({ success: false, error: 'offline' })
+    render(rail('A', vi.fn(async () => {})))
+    fireEvent.click(within(screen.getByRole('region', { name: 'タグ' })).getByRole('button', { name: '編集する' }))
+    const dialog = await screen.findByRole('dialog', { name: 'タグを編集' })
+    await waitFor(() => expect(dialog.textContent).toContain('タグを読み込めませんでした'))
+    expect(within(dialog).queryByRole('checkbox', { name: /見つからない/ })).toBeNull()
   })
 
   it('友だちを切り替えたら前のランクを消し、取得失敗後に読み直せる', async () => {

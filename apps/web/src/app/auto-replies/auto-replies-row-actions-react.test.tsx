@@ -120,7 +120,7 @@ describe('自動応答一覧の行操作', () => {
     const menu = document.querySelector('[role="menu"]')
     expect(menu, 'メニューが開きません').toBeTruthy()
     expect(menu!.textContent).toContain('止める')
-    expect(menu!.textContent).toContain('削除')
+    expect(menu!.textContent).toContain('削除する')
   })
 
   it('下書き行の「その他」には閲覧・複製・移動・削除は使え、停止・再開は出ない', async () => {
@@ -136,7 +136,7 @@ describe('自動応答一覧の行操作', () => {
     // メニューは最上層（MenuPortal→document.body）に出る。器の中にはいない。
     const menu = document.querySelector('[role="menu"]')
     expect(menu, 'メニューが開きません').toBeTruthy()
-    expect(menu!.textContent).toContain('削除')
+    expect(menu!.textContent).toContain('削除する')
     expect([...menu!.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).not.toContain('止める')
     expect(menu!.textContent).not.toContain('再開する')
   })

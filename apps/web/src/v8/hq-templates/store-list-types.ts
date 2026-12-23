@@ -39,6 +39,8 @@ export interface HqStoreListProps {
   onDistribute: (row: HqTemplate) => void
   onDuplicate: (row: HqTemplate) => void
   onRemove: (row: HqTemplate) => void
+  /** まとめて削除（1件ずつの削除をくり返す）で消えた行。渡したときだけ、左はしの四角からまとめて削除できる。 */
+  onBulkRemoved?: (ids: string[]) => void
   notices?: ReactNode
   overlays?: ReactNode
 }

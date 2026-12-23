@@ -166,6 +166,12 @@ function useInstagramSendingRefresh(active: boolean, refresh: () => Promise<void
   }, [active])
 }
 
+/** 投稿の一覧の見出しに置く、作るボタン。 */
+export function PostCreateButton({ go }: { go: GoogleNav }) {
+  const { allowed, lockedReason } = useGooglePermission()
+  return <Button variant="primary" disabled={!allowed} lockedReason={lockedReason} onClick={() => { if (allowed) go({ tab: 'posts', view: 'new', kind: 'standard' }) }}><Plus aria-hidden className={styles.icon16} />投稿を作る</Button>
+}
+
 /** サーバーに残った最後の取り込みと、この画面で押した取り込みのうち、新しいほう。 */
 function laterTime(a: string | null | undefined, b: string | null | undefined): string | null {
   if (!a) return b ?? null
@@ -330,7 +336,7 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
     if (post.status === 'draft') items.push({ id: 'cancel', label: '取り消す', disabled: busyId === post.id, onSelect: () => void cancelDraft(post) })
     if (post.status === 'scheduled') items.push({ id: 'unschedule', label: '予約を取り消す', lockedReason: publishReason, disabled: !canPublish || busyId === post.id, onSelect: () => void unschedule(post) })
     if (post.instagram?.status === 'failed') items.push({ id: 'ig-retry', label: 'Instagram へ再送', lockedReason: publishReason, disabled: !canPublish || busyId === post.id, onSelect: () => void retryInstagram(post) })
-    if (post.status === 'published') items.push({ id: 'remove', label: 'Google から削除', tone: 'danger', dividerBefore: true, lockedReason: publishReason, disabled: !canPublish || busyId === post.id, onSelect: () => { if (canPublishRef.current && loadedScope.current === scope.current.generation) { removeTicket.current = {}; setActionError(''); setRemoveScope({ id: accountId, generation: scope.current.generation, store, googleLocation, connectionId: connection?.id, connectionRevision: connection?.confirmationRevision }); setConfirmRemove(post) } } })
+    if (post.status === 'published') items.push({ id: 'remove', label: 'Google から削除する', tone: 'danger', dividerBefore: true, lockedReason: publishReason, disabled: !canPublish || busyId === post.id, onSelect: () => { if (canPublishRef.current && loadedScope.current === scope.current.generation) { removeTicket.current = {}; setActionError(''); setRemoveScope({ id: accountId, generation: scope.current.generation, store, googleLocation, connectionId: connection?.id, connectionRevision: connection?.confirmationRevision }); setConfirmRemove(post) } } })
 
     if (!canView) return items.map(item => ({ ...item, disabled: true, lockedReason: undefined }))
     return lockMenuItems(canSync, items, 'feature', item => item.id === 'open' || item.id === 'google')
@@ -349,7 +355,6 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
           <Select label="種類" aria-label="種類で絞り込み" value={kind} onChange={(value) => { setKind(value as typeof kind); setPage(1) }} options={[{ value: 'all', label: 'すべて' }, ...(['standard', 'event', 'offer'] as GooglePostKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] }))]} />
           <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "posts-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: FILTER_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'scheduled' && (data?.counts.scheduled ?? 0) === 0 })), onChange: (value) => { setFilter(value as GooglePostFilter); setPage(1) } })]} />
             <Button key={accountId} widthReserve="idle" onClick={() => sync()} disabled={!canSync || syncing} lockedReason={lockedReason} busy={syncing} busyLabel="取り込み中…"><RefreshCw aria-hidden className={styles.icon16} />今すぐ取り込む</Button>
-            <Button variant="primary" disabled={!canSync} lockedReason={lockedReason} onClick={() => { if (canSync) go({ tab: 'posts', view: 'new', kind: 'standard' }) }}><Plus aria-hidden className={styles.icon16} />投稿を作る</Button>
             <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
           </ListToolbarEnd>
         </ListToolbarRow>

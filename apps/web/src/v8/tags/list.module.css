@@ -450,30 +450,6 @@
   visibility: hidden;
 }
 
-/* マークの札（地は印の色を薄く、点と字は印の色）。 */
-.markPill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tpl-tg2-pill-gap);
-  max-width: 100%;
-  padding: var(--tpl-tg2-pill-pad);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--mark-color, var(--color-ink-secondary)) 10%, var(--color-canvas));
-  color: var(--mark-color, var(--color-ink-secondary));
-  font-size: var(--tpl-tag-cell-size);
-  font-weight: 600;
-  line-height: var(--tpl-tg2-pill-lh);
-  white-space: nowrap;
-}
-
-.markPillDot {
-  width: var(--tpl-tg2-pill-dot);
-  height: var(--tpl-tg2-pill-dot);
-  flex-shrink: 0;
-  border-radius: var(--radius-pill);
-  background: currentColor;
-}
-
 /* 表の下の安全確認の段（左右24・上下16・間6）。 */
 .safetyNote {
   display: flex;

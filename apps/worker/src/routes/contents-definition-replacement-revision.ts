@@ -1,4 +1,4 @@
-import { findDirectMediaUsages } from '../features/media/index.js';
+import { findDirectMediaUsages, publicReferences, withoutLedgerDuplicates } from '../features/media/index.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
@@ -56,8 +56,8 @@ export async function replacementImpact(
   if (!plan) return null;
   const menuRows = await c.env.DB.prepare("SELECT id FROM rt_menu_items WHERE image_media_id = ? OR EXISTS (SELECT 1 FROM json_each(photo_gallery_json) photo WHERE json_extract(photo.value, '$.mediaId') = ?) ORDER BY id")
     .bind(sourceId, sourceId).all<{id:string}>();
-  const direct = await findDirectMediaUsages(c.env.DB, source, accountId);
-  const directRefs = direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: 'available' as const,
+  const direct = withoutLedgerDuplicates(await findDirectMediaUsages(c.env.DB, source, accountId), plan.usages);
+  const directRefs = direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state,
     scannedAt: checkedAt, replaceable: false, blocker: 'unsupported_reference' as const,
     reason: 'この使用先は編集画面から画像を変更してください。' }));
   const blockedByKind = { ...plan.impact.blockedByKind };
@@ -68,7 +68,7 @@ export async function replacementImpact(
     plan,
     impact: { ...plan.impact, usageCount: plan.impact.usageCount + direct.length,
       blockedCount: plan.impact.blockedCount + direct.length, blockedByKind,
-      references: [...plan.impact.references, ...directRefs],
+      references: publicReferences([...plan.impact.references, ...directRefs], checkedAt),
       blockers: direct.length ? [...new Set([...plan.impact.blockers, 'unsupported_reference' as const])] : plan.impact.blockers,
       canReplace: direct.length ? false : plan.impact.canReplace,
       canPartiallyReplace: plan.impact.canPartiallyReplace,

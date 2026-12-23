@@ -45,7 +45,7 @@ describe('一覧の型：板が狭いときに畳む左の列（folderNav）', (
     const folders = [rows[0], { ...rows[1], onDelete }]
     render(<ListPage title="一覧" folders={<nav>列</nav>} folderNav={{ rows: folders, activeId: 'f1', onSelect: () => {} }}>本文</ListPage>)
     fireEvent.click(screen.getByRole('button', { name: 'フォルダ「春の案内」の操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '消す' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     expect(onDelete).toHaveBeenCalledOnce()
   })
 

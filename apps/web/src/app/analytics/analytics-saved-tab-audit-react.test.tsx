@@ -283,6 +283,7 @@ describe('R454 しまった1回送信の直近結果から進める', () => {
     await render()
     expect(host.textContent).toContain('1回だけ送った結果')
     expect(host.textContent).toContain('失敗')
+    expect(host.textContent).not.toContain('synthetic_mail_failed')
     const link = host.querySelector('a[href="/analytics/reports/new?id=once-1"]')
     expect(link).toBeTruthy()
     expect(link?.textContent).toContain('結果を見る')

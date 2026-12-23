@@ -70,7 +70,7 @@ function subscriptionState(sub: Subscription): { label: string; tone: StatusBadg
   if (sub.status === 'completed') return { label: '読み終えた', tone: 'info' }
   if (sub.status === 'delivering') return { label: '送信中', tone: 'success' }
   if (sub.status === 'paused') {
-    return sub.pauseReason === 'delivery_failed'
+    return sub.pauseReason === 'delivery_failed' || sub.pauseReason === 'coupon_not_deliverable'
       ? { label: '送れずに止まった', tone: 'warning' }
       : { label: '止まっている', tone: 'neutral' }
   }
@@ -575,7 +575,7 @@ export default function ScenarioResultsV8() {
                   </GridHeadRow>
                   {runs.subscriptions.map((sub) => {
                     const state = subscriptionState(sub)
-                    const pausedByFailure = sub.status === 'paused' && sub.pauseReason === 'delivery_failed'
+                    const pausedByFailure = sub.status === 'paused' && (sub.pauseReason === 'delivery_failed' || sub.pauseReason === 'coupon_not_deliverable')
                     const items: ActionMenuItem[] = []
                     if (sub.status === 'active') {
                       items.push({
@@ -586,7 +586,7 @@ export default function ScenarioResultsV8() {
                       })
                     }
                     if (sub.status === 'paused') {
-                      items.push({
+                      if (sub.pauseReason !== 'coupon_not_deliverable') items.push({
                         id: 'resume',
                         label: '再開する',
                         disabled: opBusy !== null,
@@ -611,7 +611,7 @@ export default function ScenarioResultsV8() {
                     return (
                       <GridRow key={sub.id} data-subscription-status={sub.status}>
                         <GridNameCell folder={false} name={<TruncatedText value={sub.friendName} />} />
-                        <GridCell title={sub.pauseReason === 'delivery_unconfirmed' ? DELIVERY_UNCONFIRMED_REASON : undefined}>
+                        <GridCell title={sub.pauseReason === 'delivery_unconfirmed' ? DELIVERY_UNCONFIRMED_REASON : sub.failureReason}>
                           {sub.pauseReason === 'delivery_unconfirmed' ? <DeliveryUnconfirmedBadge /> : <StatusBadge tone={state.tone} size="compact">{state.label}</StatusBadge>}
                         </GridCell>
                         <GridCell>{sub.currentDisplayOrder !== undefined ? (sub.currentDisplayOrder === null ? '—' : `${sub.currentDisplayOrder} 通目まで`) : sortedSteps.some((step) => step.stepOrder === sub.currentStepOrder) ? `${sortedSteps.findIndex((step) => step.stepOrder === sub.currentStepOrder) + 1} 通目まで` : '—'}</GridCell>

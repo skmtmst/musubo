@@ -124,18 +124,53 @@ export async function getAnalyticsReportScheduleIncludingArchived(
 }
 
 /**
+ * 1回送信を送り直してよい条件。画面へ返す可否と、戻す時の更新の両方がこの1つを使う。
+ *
+ * どの回も、どの宛先も「届いていない」と確かめられた時だけ成り立つ。
+ * 届いた・届いたか分からない・確定の印（retryable）の無い前からの失敗、
+ * 送信中・中断の回、読めない形の結果が1つでもあれば成り立たない。
+ * 失敗の符号で許すのは、送り始める前にだけ付く2つ。analytics_report_failed の回は、
+ * 宛先の記録が空でも送っていた可能性があるので許さない。
+ */
+const RESENDABLE_SQL = `analytics_report_schedules.status = 'archived' AND analytics_report_schedules.is_one_time = 1
+  AND EXISTS (SELECT 1 FROM analytics_report_runs r WHERE r.schedule_id = analytics_report_schedules.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM analytics_report_runs r WHERE r.schedule_id = analytics_report_schedules.id
+      AND (r.state = 'running'
+        OR (r.error_code IS NOT NULL AND r.error_code NOT IN ('report_build_failed', 'schedule_changed_before_send'))
+        OR json_type(r.delivery_results_json) != 'array'
+        OR EXISTS (
+          SELECT 1 FROM json_each(r.delivery_results_json) d WHERE CASE
+            WHEN d.type != 'object' THEN 1
+            WHEN json_extract(d.value, '$.status') = 'skipped' THEN 0
+            WHEN json_extract(d.value, '$.status') = 'failed' AND json_type(d.value, '$.retryable') = 'true' THEN 0
+            ELSE 1 END)))`;
+
+export async function canResendOneTimeAnalyticsReport(db: D1Database, input: {
+  id: string; lineAccountId: string;
+}): Promise<boolean> {
+  const row = await db.prepare(
+    `SELECT 1 AS ok FROM analytics_report_schedules WHERE id = ? AND line_account_id = ? AND ${RESENDABLE_SQL}`,
+  ).bind(input.id, input.lineAccountId).first<{ ok: number }>();
+  return row !== null;
+}
+
+/**
  * 失敗した1回送信をもう一度送れる状態へ戻す。
  *
- * 一部でも届いたものは送り直さない（重複を防ぐ）。呼び出し側で
- * 最新履歴の宛先別結果を確かめてから使う。
+ * 確認の後に別の操作が送り終えることがあるので、確認と更新を1つの文で行う。
+ * 呼び出し側が見た最新の回と予約の版も条件に入れ、見た後に変わっていたら戻さない。
  */
 export async function requeueOneTimeAnalyticsReportSchedule(db: D1Database, input: {
-  id: string; lineAccountId: string; now: string;
+  id: string; lineAccountId: string; expectedUpdatedAt: string; latestRunId: string; now: string;
 }): Promise<'requeued' | 'missing'> {
   const result = await db.prepare(
     `UPDATE analytics_report_schedules SET status = 'active', next_run_at = ?, updated_at = ?
-      WHERE id = ? AND line_account_id = ? AND status = 'archived' AND is_one_time = 1`,
-  ).bind(input.now, input.now, input.id, input.lineAccountId).run();
+      WHERE id = ? AND line_account_id = ? AND updated_at = ?
+        AND (SELECT l.id FROM analytics_report_runs l WHERE l.schedule_id = analytics_report_schedules.id
+          ORDER BY l.scheduled_for DESC, l.started_at DESC LIMIT 1) = ?
+        AND ${RESENDABLE_SQL}`,
+  ).bind(input.now, input.now, input.id, input.lineAccountId, input.expectedUpdatedAt, input.latestRunId).run();
   return Number(result.meta.changes ?? 0) ? 'requeued' : 'missing';
 }
 
@@ -257,11 +292,12 @@ type RunRow = {
 };
 
 function serializeRun(row: RunRow): AnalyticsReportRun {
+  const deliveryResults = parseJson<unknown>(row.delivery_results_json);
   return {
     id: row.id, scheduleId: row.schedule_id, lineAccountId: row.line_account_id,
     scheduledFor: row.scheduled_for, periodFrom: row.period_from, periodTo: row.period_to,
     timeZone: row.time_zone, dataCutoffAt: row.data_cutoff_at, state: row.state,
-    result: parseJson(row.result_json), deliveryResults: parseJson(row.delivery_results_json),
+    result: parseJson(row.result_json), deliveryResults: Array.isArray(deliveryResults) ? deliveryResults : [],
     errorCode: row.error_code, startedAt: row.started_at, completedAt: row.completed_at,
   };
 }
@@ -332,6 +368,23 @@ export async function beginAnalyticsReportRun(db: D1Database, input: {
   return Number(result.meta.changes ?? 0) ? id : null;
 }
 
+/**
+ * 送信の途中経過。Worker が止まっても、送れた宛先が履歴に残る。
+ *
+ * 戻り値が false の時はもうこの回の持ち主ではないので、呼び出し側は続きを
+ * 送らない。settled は送り終えて分かった結果で、中断として回収された後でも残す。
+ * 送る前の書き込み（settled でない）は、回収された行を書き換えない。
+ */
+export async function recordAnalyticsReportDeliveries(
+  db: D1Database, id: string, deliveryResults: unknown[], settled: boolean,
+): Promise<boolean> {
+  const row = await db.prepare(
+    `UPDATE analytics_report_runs SET delivery_results_json = ?
+      WHERE id = ? AND (state = 'running' OR (? = 1 AND error_code = 'worker_interrupted')) RETURNING state`,
+  ).bind(JSON.stringify(deliveryResults), id, settled ? 1 : 0).first<{ state: string }>();
+  return row?.state === 'running';
+}
+
 export async function finishAnalyticsReportRun(db: D1Database, input: {
   id: string; state: 'available' | 'partial' | 'unavailable' | 'failed'; result: unknown;
   deliveryResults: unknown[]; errorCode?: string | null; completedAt: string;
@@ -352,11 +405,14 @@ export async function advanceAnalyticsReportSchedule(
   ).bind(nextRunAt, now, id, previousNextRunAt).run();
 }
 
-export async function archiveAnalyticsReportSchedule(db: D1Database, id: string, now: string) {
+/** previousNextRunAt は読んだ時の予定。その後に送り直しへ戻されていたら、しまわない。 */
+export async function archiveAnalyticsReportSchedule(
+  db: D1Database, id: string, previousNextRunAt: string, now: string,
+) {
   await db.prepare(
     `UPDATE analytics_report_schedules SET status = 'archived', updated_at = ?
-      WHERE id = ? AND is_one_time = 1`,
-  ).bind(now, id).run();
+      WHERE id = ? AND is_one_time = 1 AND next_run_at = ?`,
+  ).bind(now, id, previousNextRunAt).run();
 }
 
 export async function purgeExpiredAnalyticsReportRuns(db: D1Database, cutoff: string) {

@@ -471,6 +471,24 @@ describe('V8メニュー編集: 予約申込時に自動付与するタグ', () 
     )
   })
 
+  test('タグを読み込めなかった時、設定してあるタグは消えずに残ると伝え、保存しても同じタグが載る', async () => {
+    fixture.tagsList = async () => { throw new Error('network down') }
+    await openEditor({ auto_tag_id: 'tag-active' })
+    await screen.findByText('タグを読み込めませんでした。設定してあるタグはそのまま残ります。')
+    expect(screen.queryByText('タグを読み込めませんでした。タグなしで保存できます。')).toBeNull()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '変更を保存する' }))
+    })
+    await waitFor(() => { expect(fixture.updateMenu).toHaveBeenCalled() })
+    expect(fixture.updateMenu).toHaveBeenCalledWith('account-a', 'menu-1', 1, expect.objectContaining({ auto_tag_id: 'tag-active' }))
+  })
+
+  test('タグを読み込めなかった時、設定してあるタグが無ければタグなしで保存できると伝える', async () => {
+    fixture.tagsList = async () => { throw new Error('network down') }
+    await openEditor({ auto_tag_id: null })
+    expect(await screen.findByText('タグを読み込めませんでした。タグなしで保存できます。')).toBeTruthy()
+  })
+
   test('使えるタグが1つも無いアカウントでは、タグなしで保存できることを出す', async () => {
     fixture.tagsList = async () => ({ success: true, data: [TAGS[3]] })
     await openEditor({ auto_tag_id: null })

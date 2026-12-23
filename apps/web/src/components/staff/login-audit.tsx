@@ -241,11 +241,11 @@ export default function LoginAudit({ userId }: { userId?: string }) {
   return <div id="staff-audit">
     <KpiBand data-design="KPIs" className="mb-4" aria-busy={loading}>
       <AuditKpi label={summaryTitle} value={summaryValue(summary.total)} note={summaryNote} />
-      <AuditKpi label="消した操作" value={summaryValue(summary.deleted)} note="削除として記録された操作" />
+      <AuditKpi label="削除した操作" value={summaryValue(summary.deleted)} note="削除として記録された操作" />
       <AuditKpi label="配信した操作" value={summaryValue(summary.sent)} note="送信・公開として記録された操作" />
       <AuditKpi label="いつもと違う場所から" value={summaryValue(summary.suspiciousLogins)} note="見なれない場所からのログイン" attention={summary.suspiciousLogins > 0} />
     </KpiBand>
-    <Notice tone="info" className="mb-4">だれが、いつ、何をしたかの記録です。いつもと違う場所からのログインは赤く出します。消した・配信した・設定を変えたで絞れます。</Notice>
+    <Notice tone="info" className="mb-4">だれが、いつ、何をしたかの記録です。いつもと違う場所からのログインは赤く出します。削除した・配信した・設定を変えたで絞れます。</Notice>
     <div className="mb-3 flex flex-wrap items-center gap-3">
       <SearchField aria-label="人の名前・操作の内容で検索" value={query} onChange={setQuery} placeholder="人の名前・操作の内容で検索" className="min-w-64 flex-1" />
       <SaveErrorField names={["periodFilter","period_filter"]}><Select aria-label="期間で絞り込む" label="期間" value={periodFilter} onChange={setPeriodFilter} options={PERIOD_OPTIONS} /></SaveErrorField>
@@ -254,7 +254,7 @@ export default function LoginAudit({ userId }: { userId?: string }) {
     <div className="mb-3 flex flex-wrap items-center gap-3">
       <Tabs items={[
         { label: 'すべて', count: counts.all, current: actionFilter === 'all', onClick: () => setActionFilter('all') },
-        { label: '消した', count: counts.deleted, current: actionFilter === 'deleted', onClick: () => setActionFilter('deleted') },
+        { label: '削除した', count: counts.deleted, current: actionFilter === 'deleted', onClick: () => setActionFilter('deleted') },
         { label: '配信した', count: counts.sent, current: actionFilter === 'sent', onClick: () => setActionFilter('sent') },
         { label: '設定を変えた', count: counts.settings, current: actionFilter === 'settings', onClick: () => setActionFilter('settings') },
         { label: 'ログイン', count: counts.login, current: actionFilter === 'login', onClick: () => setActionFilter('login') },

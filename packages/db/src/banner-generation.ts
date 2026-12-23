@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import {getBannerUsageToday,getBannerUsageThisMonth,countRecentFailedBannerGenerations,recordBannerUsage} from './banner-generation-usage.js';
 export {getBannerUsageToday,countRecentFailedBannerGenerations,getBannerUsageThisMonth,recordBannerUsage,bannerLineAccountCountSql,countBannerLineAccounts} from './banner-generation-usage.js';
 import { sqlIdSet } from './id-queries.js';
@@ -190,9 +191,8 @@ export async function listBannerProjects(
   const values: unknown[] = [opts.tenantId];
   if (opts.folderId !== undefined) { conditions.push(opts.folderId === null ? 'p.folder_id IS NULL' : 'p.folder_id = ?'); if (opts.folderId !== null) values.push(opts.folderId); }
   if (opts.query) {
-    conditions.push('(p.name LIKE ? OR p.description LIKE ?)');
-    const like = `%${opts.query}%`;
-    values.push(like, like);
+    conditions.push(`(${containsText('p.name')} OR ${containsText('p.description')})`);
+    values.push(opts.query, opts.query);
   }
   const result = await db
     .prepare(
@@ -529,9 +529,9 @@ function bannerImageConditions(filter: BannerImageListFilter) {
   )`);
   if (filter.presetKey) { conditions.push('g.preset_key = ?'); values.push(filter.presetKey); }
   if (filter.query) {
-    conditions.push('(g.text_lines LIKE ? OR g.final_prompt LIKE ? OR g.custom_prompt LIKE ? OR g.free_prompt LIKE ? OR m.filename LIKE ? OR p.name LIKE ?)');
-    const like = `%${filter.query}%`;
-    values.push(like, like, like, like, like, like);
+    const columns = ['g.text_lines', 'g.final_prompt', 'g.custom_prompt', 'g.free_prompt', 'm.filename', 'p.name'];
+    conditions.push(`(${columns.map(containsText).join(' OR ')})`);
+    values.push(...columns.map(() => filter.query));
   }
   if (filter.shape === 'rich_menu') conditions.push("g.preset_key LIKE 'line_rich_menu%'");
   else if (filter.shape) {

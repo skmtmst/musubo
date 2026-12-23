@@ -16,18 +16,18 @@ import {
   type FormInputBlock,
   type FormLayout,
 } from '@line-crm/shared'
-import type { FormRefs } from './form-refs'
+import { missingRefName, type FormRefs } from './form-refs'
 import { formatNumber } from '@/lib/format'
 
 /** 情報欄の名前を引く。消えた項目・EC管理（書き込まない）は区別して返す。 */
 function friendFieldLabel(refs: FormRefs, fieldId: string): { name: string; blocked: boolean } {
   const field = refs.friendFields.find((f) => f.id === fieldId)
-  if (!field) return { name: '（消えた項目）', blocked: false }
+  if (!field) return { name: `（${missingRefName(refs, 'friendFields', '消えた項目')}）`, blocked: false }
   return { name: field.name, blocked: field.ecIsMaster }
 }
 
 function tagName(refs: FormRefs, tagId: string): string {
-  return refs.tags.find((t) => t.id === tagId)?.name ?? '（消えたタグ）'
+  return refs.tags.find((t) => t.id === tagId)?.name ?? `（${missingRefName(refs, 'tags', '消えたタグ')}）`
 }
 
 /**
@@ -94,7 +94,7 @@ export function describeInputUpdates(
   }
 
   if (block.type === 'date' && block.reminder?.reminderId) {
-    const name = refs.reminders.find((r) => r.id === block.reminder?.reminderId)?.name ?? '（消えたリマインダ）'
+    const name = refs.reminders.find((r) => r.id === block.reminder?.reminderId)?.name ?? `（${missingRefName(refs, 'reminders', '消えたリマインダ')}）`
     lines.push(`入力した日付を起点にリマインダ「${name}」を動かす`)
   }
 
@@ -117,7 +117,7 @@ export function describeAction(action: FormAction, refs: FormRefs): string {
         : 'テキストを送る（本文が未設定）'
     case 'send_template':
       return action.templateId
-        ? `テンプレート「${refs.templates.find((t) => t.id === action.templateId)?.name ?? '（消えたテンプレート）'}」を送る`
+        ? `テンプレート「${refs.templates.find((t) => t.id === action.templateId)?.name ?? `（${missingRefName(refs, 'templates', '消えたテンプレート')}）`}」を送る`
         : 'テンプレートを送る（テンプレート未選択）'
     case 'tag': {
       if (action.tagIds.length === 0) return 'タグを付ける・外す（タグ未選択）'
@@ -133,12 +133,12 @@ export function describeAction(action: FormAction, refs: FormRefs): string {
     }
     case 'scenario': {
       if (!action.scenarioId) return 'シナリオを開始・停止（シナリオ未選択）'
-      const name = refs.scenarios.find((s) => s.id === action.scenarioId)?.name ?? '（消えたシナリオ）'
+      const name = refs.scenarios.find((s) => s.id === action.scenarioId)?.name ?? `（${missingRefName(refs, 'scenarios', '消えたシナリオ')}）`
       return action.op === 'stop' ? `シナリオ「${name}」を止める` : `シナリオ「${name}」を始める`
     }
     case 'reminder':
       return action.reminderId
-        ? `リマインダ「${refs.reminders.find((r) => r.id === action.reminderId)?.name ?? '（消えたリマインダ）'}」に登録`
+        ? `リマインダ「${refs.reminders.find((r) => r.id === action.reminderId)?.name ?? `（${missingRefName(refs, 'reminders', '消えたリマインダ')}）`}」に登録`
         : 'リマインダに登録（リマインダ未選択）'
   }
 }

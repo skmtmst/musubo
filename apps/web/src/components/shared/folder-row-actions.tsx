@@ -45,7 +45,7 @@ export interface FolderRowActionsOptions {
 
 export function deleteFolderDescription(itemLabel: string, count: number | null | undefined) {
   const inside = typeof count === 'number' ? `中の${itemLabel} ${formatNumber(count)} 件` : `中の${itemLabel}`
-  return `${inside}は消えずに「未分類」へ移ります。消したフォルダは元に戻せません。`
+  return `${inside}は消えずに「未分類」へ移ります。削除したフォルダは元に戻せません。`
 }
 
 export function useFolderRowActions({
@@ -187,7 +187,7 @@ export function useFolderRowActions({
           kind={kind}
           folder={editing}
           accountId={accountId}
-          note={`${itemLabel}を分けてしまう箱です。消しても、中の${itemLabel}は未分類に残ります。`}
+          note={`${itemLabel}を分けてしまう箱です。削除しても、中の${itemLabel}は未分類に残ります。`}
           placeholder={placeholder}
           onClose={() => {
             if (!sameDialog()) return
@@ -207,9 +207,9 @@ export function useFolderRowActions({
       ) : null}
       <ConfirmDialog
         open={deleting !== null}
-        title={`フォルダ「${deleting?.name ?? ''}」を消しますか？`}
+        title={`フォルダ「${deleting?.name ?? ''}」を削除しますか？`}
         description={deleteFolderDescription(itemLabel, deletingCount)}
-        confirmLabel="フォルダを消す"
+        confirmLabel="フォルダを削除する"
         cancelLabel="キャンセル"
         destructive
         busy={busy}

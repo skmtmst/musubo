@@ -200,7 +200,7 @@ export function toRule(row: FriendAddRuleRow, routeNames: Map<string, string>, s
     matchedLast7Days: row.matched_last_7_days,
     version: row.lock_version,
     definition,
-    routeNames: definition.routeIds.map((id) => routeNames.get(id) ?? '削除済みの流入リンク'),
+    routeNames: definition.routeIds.map((id) => routeNames.get(id) ?? '削除済みの友だち追加URL'),
     scenarioName: definition.scenarioId ? scenarioNames.get(definition.scenarioId) ?? '削除済みのシナリオ' : null,
   };
 }
@@ -326,11 +326,11 @@ export async function validateReferences(
   /*
    * テスト・公開前確認では「そもそも動かない設定」をここで止める。
    * 下書き保存（allowIncomplete）は未完成を許すので対象外。
-   * 全経路を明示した設定以外は、流入リンクが空なら対象者がいない。
+   * 全経路を明示した設定以外は、友だち追加URLが空なら対象者がいない。
    */
   if (!options?.allowIncomplete) {
     if (!options?.isFallback && !definition.allRoutes && definition.routeIds.length === 0) {
-      push(friendKind, '対象の流入リンクが選ばれていません。流入条件で1つ以上選んでください。');
+      push(friendKind, '対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。');
     }
     /*
      * 期限切れの設定は公開しても1件も動かない。有効期間はJSTの壁時計
@@ -339,7 +339,7 @@ export async function validateReferences(
     const nowJst = `${toJstParts(new Date()).date}T${friendAddJstHhmm(new Date())}`;
     // 実行側は `activeUntil >= now` で拾う（終了時刻ちょうどはまだ対象）。
     if (definition.activeUntil && definition.activeUntil < nowJst) {
-      push(friendKind, '有効期間の終了時刻が過ぎています。終了を延ばすか、この設定を消してください。');
+      push(friendKind, '有効期間の終了時刻が過ぎています。終了を延ばすか、この設定を削除してください。');
     }
     if (hasInvalidFriendAddTimeWindows(definition.timeWindows)) {
       push(friendKind, '配信する時間帯に読めない値があります。時間帯を入れ直してください。');
@@ -367,7 +367,7 @@ export async function validateReferences(
         )`,
     ).bind(...(definition.routeIds.length ? sqlIdSet(definition.routeIds).binds : []), accountId, accountId).all<{ id: string }>();
     if ((rows.results ?? []).length !== new Set(definition.routeIds).size) {
-      push(friendKind, 'このLINEアカウントで使えない流入リンクが含まれています。');
+      push(friendKind, 'このLINEアカウントで使えない友だち追加URLが含まれています。');
     }
   }
   if (definition.scenarioId) {
@@ -506,7 +506,7 @@ export function friendAddRoutesOverlap(
 
 /**
  * 優先順位がこの設定より小さい（＝先に動く）同じ対象の設定のうち、
- * 流入リンクが重なるものの名前を返す。テスト結果の注意書き用。
+ * 友だち追加URLが重なるものの名前を返す。テスト結果の注意書き用。
  */
 async function higherPriorityRouteNames(
   db: D1Database,
@@ -562,7 +562,7 @@ export async function ruleTestResponse(
 
   /*
    * 整合の確認（参照先・必須の欠落）と、条件の確かめ（曜日・時間帯・
-   * 有効期間・試した流入リンク）は分ける。前者だけで「選ばれる」と
+   * 有効期間・試した友だち追加URL）は分ける。前者だけで「選ばれる」と
    * 断定すると、期限切れ・対象外の曜日でも成功に見えてしまう。
    */
   const misses: string[] = [];
@@ -605,7 +605,7 @@ export async function ruleTestResponse(
       if (row.is_unknown_route_fallback === 1) {
         misses.push('この設定は流入経路を確定できなかった人にだけ動きます。');
       } else if (definition.allRoutes ? !(await loadOptions(c.env.DB, accountId)).routes.some((route) => route.id === input.routeId) : !definition.routeIds.includes(input.routeId)) {
-        misses.push('試した流入リンクはこの設定の対象ではありません。');
+        misses.push('試した友だち追加URLはこの設定の対象ではありません。');
       }
     }
     /*

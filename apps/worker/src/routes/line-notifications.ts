@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -729,10 +730,10 @@ lineNotifications.post(
         const finished = await finishNotificationDeliveryRetry(c.env.DB, {
           delivery,
           outcome: transient ? 'retry_wait' : 'failed',
-          errorCode: responseUnknown
+          errorCode: error instanceof CouponDeliveryBlockedError ? 'coupon_not_deliverable' : responseUnknown
             ? 'provider_response_unknown'
             : transient ? 'provider_temporary_error' : 'provider_permanent_error',
-          errorMessageSafe: responseUnknown
+          errorMessageSafe: error instanceof CouponDeliveryBlockedError ? error.message : responseUnknown
             ? 'LINEの応答を確認できません。同じ通知として再試行を待っています'
             : transient
               ? 'LINEへの再試行を待っています'
@@ -742,8 +743,8 @@ lineNotifications.post(
         if (!finished) throw new Error('notification retry result was not recorded');
         return inputError(c, {
           success: false,
-          code: transient ? 'retry_scheduled' : 'retry_failed',
-          error: transient ? '一時的な失敗のため、再試行待ちに戻しました' : '再試行できませんでした',
+          code: error instanceof CouponDeliveryBlockedError ? error.code : transient ? 'retry_scheduled' : 'retry_failed',
+          error: error instanceof CouponDeliveryBlockedError ? error.message : transient ? '一時的な失敗のため、再試行待ちに戻しました' : '再試行できませんでした',
         }, transient ? 503 : 422, []);
       }
       const finished = await finishNotificationDeliveryRetry(c.env.DB, {
@@ -933,10 +934,10 @@ lineNotifications.post(
           lineAccountId,
           idempotencyKey: created.idempotencyKey,
           outcome: transient ? 'retry_wait' : 'failed',
-          errorCode: responseUnknown
+          errorCode: error instanceof CouponDeliveryBlockedError ? 'coupon_not_deliverable' : responseUnknown
             ? 'provider_response_unknown'
             : transient ? 'provider_temporary_error' : 'provider_permanent_error',
-          errorMessageSafe: responseUnknown
+          errorMessageSafe: error instanceof CouponDeliveryBlockedError ? error.message : responseUnknown
             ? 'LINEの応答を確認できません。同じ通知として再試行を待っています'
             : transient
               ? 'LINEへの再試行を待っています'
@@ -946,8 +947,8 @@ lineNotifications.post(
         if (!finished) throw new Error('notification resend result was not recorded');
         return inputError(c, {
           success: false,
-          code: transient ? 'resend_scheduled' : 'resend_failed',
-          error: transient ? '一時的な失敗のため、新しい送信を再試行待ちにしました' : '再送できませんでした',
+          code: error instanceof CouponDeliveryBlockedError ? error.code : transient ? 'resend_scheduled' : 'resend_failed',
+          error: error instanceof CouponDeliveryBlockedError ? error.message : transient ? '一時的な失敗のため、新しい送信を再試行待ちにしました' : '再送できませんでした',
           data: { id: created.id },
         }, transient ? 503 : 422, []);
       }
@@ -1098,8 +1099,8 @@ lineNotifications.post(
             recipientId: friendId,
             idempotencyKey,
             outcome: 'failed',
-            errorCode: 'provider_error',
-            errorMessageSafe: '試し送りできませんでした。設定と送信内容を確認してください',
+            errorCode: error instanceof CouponDeliveryBlockedError ? 'coupon_not_deliverable' : 'provider_error',
+            errorMessageSafe: error instanceof CouponDeliveryBlockedError ? error.message : '試し送りできませんでした。設定と送信内容を確認してください',
           });
           results.push({ friendId, deliveryId: recorded.id, sent: false, error: message });
         }
@@ -1112,6 +1113,7 @@ lineNotifications.post(
         recipientIds: friendIds,
       });
       auditLog(c, 'line_notification.definition.test', { kind: 'customer_notification', id: found.definition.id });
+      if (results.some(result => !result.sent && result.error === COUPON_DELIVERY_MESSAGE)) return c.json({success:false,code:COUPON_DELIVERY_CODE,error:COUPON_DELIVERY_MESSAGE,data:{definitionId:found.definition.id,sourceEventId,results}},422);
       return c.json({ success: true, data: { definitionId: found.definition.id, sourceEventId, results } });
     } finally {
       for (const reservationId of reservedIds) {

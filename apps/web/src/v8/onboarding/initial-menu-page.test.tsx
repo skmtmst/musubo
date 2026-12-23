@@ -52,7 +52,7 @@ it('使い方の取得に失敗しても題を保ち、読み直せる', async (
   await waitFor(() => expect(calls.style).toHaveBeenCalledTimes(2))
 })
 
-it('飲食店は旧画面を描く前に開店準備のリッチメニューへ進む', async () => {
+it('飲食店は旧画面を描く前にはじめの設定のリッチメニューへ進む', async () => {
   calls.style.mockResolvedValue({ success: true, data: { style: 'restaurant', styleSelected: true, version: 1 } })
   render(<InitialMenuPage />)
 

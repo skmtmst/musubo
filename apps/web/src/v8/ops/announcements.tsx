@@ -109,7 +109,7 @@ export default function OpsAnnouncementsV8() {
     setBusy(true)
     try {
       const res = await opsCall(api.ops.announcements.remove(deleting.id))
-      if (!res.success) { setActionError(res.error || '消せませんでした'); return }
+      if (!res.success) { setActionError(res.error || '削除できませんでした'); return }
       setDeleting(null)
       setActionError('')
       await load()
@@ -125,14 +125,14 @@ export default function OpsAnnouncementsV8() {
       help="契約先へ、画面のお知らせ・メール・契約者専用LINE でお知らせを送ります。"
       actions={access === 'unknown' ? <Button variant="primary" disabled>お知らせを作る</Button> : <Button variant="primary" href="/ops/announcements/new" lockedReason={access === 'readonly' ? OPS_READONLY_LOCK_REASON : undefined}>お知らせを作る</Button>}
       listHelp={<>
-        下書き・予約は消せます。配信済みのものは消せません。
+        下書き・予約は削除できます。配信済みのものは削除できません。
         {linked ? (isValidCount(linked.linked) && isValidCount(linked.total) ? `契約者専用LINEの登録 ${formatNumber(linked.linked)} 人 / ${formatNumber(linked.total)} 人` : '契約者専用LINEの登録状況を確認できません') : '登録状況を読み込んでいます'}
       </>}
       overlays={(
       <ConfirmDialog
         open={deleting !== null}
         title={deleting ? `「${deleting.subject}」を削除しますか？` : ''}
-        description="下書き・予約を消します。配信済みのものは消せません。"
+        description="下書き・予約を削除します。配信済みのものは削除できません。"
         confirmLabel="削除する"
         destructive
         busy={busy}

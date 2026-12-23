@@ -32,9 +32,9 @@ describe('一括バーは長い一覧でも画面の下に付いてくる', () =
   it('共通BulkBarは選択件数と解除操作をバー領域として描画する', () => {
     const onClear = vi.fn()
     const { container } = render(
-      React.createElement(BulkBar, { count: 3, onClear }, React.createElement('button', { type: 'button' }, '削除')),
+      React.createElement(BulkBar, { count: 3, onClear }, React.createElement('button', { type: 'button' }, '削除する')),
     )
     expect(container.textContent).toContain('3件を選択中')
-    expect(container.textContent).toContain('削除')
+    expect(container.textContent).toContain('削除する')
   })
 })

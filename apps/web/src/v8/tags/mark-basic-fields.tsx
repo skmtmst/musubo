@@ -1,6 +1,7 @@
 'use client'
 import Card, { CardHeader } from '@/components/shared/card'
 import FolderColorButton from '@/components/shared/folder-color-button'
+import { SupportMarkBadge, resolveSupportMarkAppearance } from '@/components/shared/status-pill'
 import { markNameRequirement } from './mark-requirement'
 import type { Ref } from 'react'
 import { TextField } from '@/components/shared/text-field'
@@ -27,6 +28,8 @@ export default function MarkBasicFields({ name, color, onName, onColor, nameDupl
     if (disabled || !next) return
     onColor(next)
   }
+  const previewName = name.trim() || '要確認'
+  const appearance = resolveSupportMarkAppearance({ name: previewName, color })
   return (
             <Card variant="form" gap="normal" aria-labelledby="mark-basic">
               <CardHeader size="stacked" titleId="mark-basic" title="基本" />
@@ -34,7 +37,11 @@ export default function MarkBasicFields({ name, color, onName, onColor, nameDupl
 <DuplicateNameNote duplicates={nameDuplicates} kindLabel="対応マーク" /></Field>
               <div className={styles.colorField} role="group" aria-labelledby="mark-color">
                 <span className={styles.labelStrong} id="mark-color">色</span>
-                <FolderColorButton appearance="palette" label="マークの色" colors={COLORS} value={color} disabled={disabled} onChange={handleColor} />
+                <FolderColorButton appearance="palette" label="マークの色" colors={COLORS} value={color} currentDisplayColor={appearance.dotColor} disabled={disabled} onChange={handleColor} />
+                <div className={styles.colorPreviewRow}>
+                  <span className={styles.keyNote}>見本：</span>
+                  <SupportMarkBadge mark={{ name: previewName, color }} />
+                </div>
                 <p className={styles.keyNote}>赤・オレンジ・緑・青・紫・グレー（色と名前の両方で見分ける）</p>
               </div>
             </Card>

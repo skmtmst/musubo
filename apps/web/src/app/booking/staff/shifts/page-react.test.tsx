@@ -702,7 +702,7 @@ describe('登録済みの休業日の修正・削除 (#953 E-09)', () => {
 
   test('削除は確認を1枚挟み、expectedVersion付きで送って一覧から消す', async () => {
     await renderWithException()
-    fireEvent.click(screen.getByRole('button', { name: '削除', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: '削除する', exact: true }))
 
     // 確認するまでAPIは呼ばない。
     expect(await screen.findByText('「年末休業」を削除しますか？')).toBeTruthy()
@@ -716,7 +716,7 @@ describe('登録済みの休業日の修正・削除 (#953 E-09)', () => {
   test('削除の版競合は上書きせず、読み直しを案内する', async () => {
     fixture.deleteException.mockRejectedValueOnce(new ApiError(409, 'version_conflict', 'version_conflict'))
     await renderWithException()
-    fireEvent.click(screen.getByRole('button', { name: '削除', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: '削除する', exact: true }))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '削除する', exact: true }))
 
     expect((await screen.findByRole('alert')).textContent).toContain('ほかの担当者が先にこの休業日を変更しました')
@@ -724,7 +724,7 @@ describe('登録済みの休業日の修正・削除 (#953 E-09)', () => {
     expect(screen.getByText('年末休業')).toBeTruthy()
   })
 
-  test('閲覧のみの人には修正・削除の入口を出さない', async () => {
+  test('閲覧のみの人には修正・削除を押せない形で見せ、押しても進まない', async () => {
     window.localStorage.setItem('lh_staff_role', 'staff')
     forgetStaffIdentity(); rememberStaffIdentity({ role: 'staff', permissionKeys: [], permissionViewKeys: ['/booking/bookings'] } as unknown as StaffMember)
     window.localStorage.setItem('lh_staff_view_permissions', '["/booking/bookings"]')
@@ -735,8 +735,10 @@ describe('登録済みの休業日の修正・削除 (#953 E-09)', () => {
     fixture.tab = 'holidays'
     await renderEditor(true)
     await screen.findByText('年末休業')
-    expect(screen.queryByRole('button', { name: '修正する' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '削除する' })).toBeNull()
+    const remove = screen.getByRole('button', { name: '削除する' })
+    expect(remove.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(remove)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
   test('R161: 休業日の修正欄を開いたまま別画面へ移ると確認を出す', async () => {

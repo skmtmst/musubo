@@ -27,7 +27,8 @@ const sendOperationEmail = vi.hoisted(() => vi.fn());
 const processOperationNotificationOutbox = vi.hoisted(() => vi.fn());
 const processOperationAlertNotificationOutbox = vi.hoisted(() => vi.fn());
 
-vi.mock('@line-crm/line-sdk', () => ({
+vi.mock('@line-crm/line-sdk', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@line-crm/line-sdk')>(),
   LineClient: class {
     pushMessageWithRequestId = pushMessageWithRequestId;
   },

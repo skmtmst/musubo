@@ -175,7 +175,7 @@ describe('共通情報: 更新スケジュールの操作で入力中の内容�
     await setValue(byId('cv-value'), '入力中の値')
     await setValue(memoInput(), '入力中のメモ')
 
-    await click(byExactText('button', '予定を消す'))
+    await click(byExactText('button', '予定を削除する'))
     expect(api.deleteSchedule).not.toHaveBeenCalled()
     await click(byExactText('button', '削除する', document.querySelector('[role="alertdialog"]')!))
     await settle()
@@ -213,7 +213,7 @@ describe('共通情報: 更新スケジュールの操作で入力中の内容�
     await mount(React.createElement(EditCommonVarPage))
     await settle()
 
-    await click(byExactText('button', '予定を消す'))
+    await click(byExactText('button', '予定を削除する'))
     // 確認窓が開き、まだ消していない。
     expect(document.body.textContent).toContain('「更新の予定」を削除しますか')
     expect(api.deleteSchedule).not.toHaveBeenCalled()
@@ -222,7 +222,7 @@ describe('共通情報: 更新スケジュールの操作で入力中の内容�
     await click(byExactText('button', 'キャンセル'))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
     await setValue(byId('cv-name'), '入力中の名前')
-    await click(byExactText('button', '予定を消す'))
+    await click(byExactText('button', '予定を削除する'))
     await click(byExactText('button', '削除する', document.querySelector('[role="alertdialog"]')!))
     await settle()
     expect(api.deleteSchedule).toHaveBeenCalledWith('var-1', 's-1', 'account-1')

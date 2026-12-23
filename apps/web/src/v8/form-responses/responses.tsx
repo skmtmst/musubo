@@ -75,7 +75,7 @@ const DEFAULT_LOAD_ERROR = '通信が切れたか、サーバが応えません�
 const SHIFTING_PAGE_ERROR = '回答の件数が変わったため、表示するページを確定できませんでした。もう一度読み込んでください。'
 
 function valueText(value: unknown, block?: InputBlock): string {
-  if (Array.isArray(value) && value.some(v => v && typeof v === 'object' && 'fileId' in v)) return value.map(v => v && typeof v === 'object' && 'fileId' in v ? v.state === 'expired' ? '期限で消しました' : v.state === 'restricted' ? '見る権限がありません' : v.filename || '書類' : formAnswerText(v)).join('、')
+  if (Array.isArray(value) && value.some(v => v && typeof v === 'object' && 'fileId' in v)) return value.map(v => v && typeof v === 'object' && 'fileId' in v ? v.state === 'expired' ? '期限で削除しました' : v.state === 'restricted' ? '見る権限がありません' : v.filename || '書類' : formAnswerText(v)).join('、')
   return formAnswerText(value, block) || '—'
 }
 function normalizedSubmission(item: Submission): Submission {

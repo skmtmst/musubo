@@ -101,7 +101,7 @@ function folderMenuItems(
    * ★V8（V8.pen 共通部品4 の H・nH0fZ、 2026-10-08）：言葉は 名前を変える・色を変える・並べ替える・消す。
    * 印を左に付ける。並べ替えは隣と入れ替える口なので、上へ・下へを括弧で添える。互換経路は今までの言葉のまま。
    */
-  const label = { rename: '名前を変更する', color: '色を変更する', up: '並べ替える（上へ）', down: '並べ替える（下へ）', remove: '消す' }
+  const label = { rename: '名前を変更する', color: '色を変更する', up: '並べ替える（上へ）', down: '並べ替える（下へ）', remove: '削除する' }
   const icon = (node: ReactNode) => (node)
   const items: ActionMenuItem[] = []
   if (row.onEdit) {
@@ -133,7 +133,7 @@ function folderMenuItems(
     ...items.map((item, index) => ({ ...item, lockedReason: row.lockedReason, disabled: item.disabled || row.actionsDisabled, ...(index === 0 && leading.length ? { dividerBefore: true } : {}) }))]
 }
 
-const FOLDER_DELETE_HELP = 'フォルダを消しても、中の項目は未分類に残ります。'
+const FOLDER_DELETE_HELP = 'フォルダを削除しても、中の項目は未分類に残ります。'
 
 /** Legacy notes belong to the common explanation; operational notices stay in the footer. */
 function takeFolderNotes(nodes: ReactNode): { content: ReactNode[]; help: ReactNode[] } {
@@ -362,7 +362,7 @@ export default function FolderPanel({
 
 /** フォルダを消した後の案内。文字の形も列の持ち主へ寄せる。 */
 export function FolderPanelNote({ itemLabel, children }: { itemLabel?: string; children?: ReactNode }) {
-  return <p className={noteStyles.note}>{children ?? `フォルダを消しても、中の${itemLabel}は未分類に残ります`}</p>
+  return <p className={noteStyles.note}>{children ?? `フォルダを削除しても、中の${itemLabel}は未分類に残ります`}</p>
 }
 
 /** フォルダ列を畳んだときも、追加操作を同じメニューへ残す。 */

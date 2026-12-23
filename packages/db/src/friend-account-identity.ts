@@ -54,6 +54,7 @@ export async function findFriendAccountIdentity(
 ): Promise<{ friend: Friend | null; column: FriendIdentityColumn }> {
   return withFriendIdentityColumn(async column => {
     // 同じLINEユーザーの未割当行が残っていても、指定アカウントの行を優先する。
+    // 末尾の印は workflow-db.ts が、友だちを足した後のやり直しで足す前の答えを返すために読む。
     const row = lineAccountId ? await db
       .prepare(
         `SELECT * FROM friends
@@ -63,7 +64,7 @@ export async function findFriendAccountIdentity(
                 AND COALESCE(legacy_owner.tenant_id, '${DEFAULT_TENANT_ID}') = '${DEFAULT_TENANT_ID}'
             )))
           ORDER BY (line_account_id = ?) DESC
-          LIMIT 1`,
+          LIMIT 1 /* workflow:friend-identity */`,
       )
       .bind(lineUserId, lineAccountId, lineAccountId, lineAccountId)
       .first<StoredFriend>()

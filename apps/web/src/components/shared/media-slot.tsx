@@ -483,7 +483,7 @@ export default function MediaSlot({
       ))}
       {removable ? (
         <MediaSlotButton lockedReason={lockedReason} canPressNow={canChange} type="button" className={styles.pill} disabled={disabled || permissionBlocked} onClick={(event) => { stop(event); clear() }}>
-          消す
+          削除する
         </MediaSlotButton>
       ) : null}
     </span>

@@ -1,3 +1,4 @@
+import { COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { inputError } from '../lib/input-errors.js';
@@ -261,10 +262,10 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
     if (reservation.kind === 'failed') {
       return c.json({
         success: false,
-        error: reservation.retryable ? '再送できる時刻までお待ちください' : 'この送信は自動再送できません',
+        error: reservation.code === COUPON_DELIVERY_CODE ? COUPON_DELIVERY_MESSAGE : reservation.retryable ? '再送できる時刻までお待ちください' : 'この送信は自動再送できません',
         code: reservation.code,
         data: { retryable: reservation.retryable, nextRetryAt: reservation.nextRetryAt },
-      }, 409);
+      }, reservation.code === COUPON_DELIVERY_CODE ? 422 : 409);
     }
     if (reservation.kind === 'unknown') {
       return c.json({
@@ -355,7 +356,7 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
       });
       return inputError(c, {
         success: false,
-        error: failure.status === 'unknown'
+        error: failure.code === COUPON_DELIVERY_CODE ? COUPON_DELIVERY_MESSAGE : failure.status === 'unknown'
           ? 'LINEへの送達結果を確認できないため、自動再送を停止しました'
           : 'LINEへ送信できませんでした',
         code: failure.code,

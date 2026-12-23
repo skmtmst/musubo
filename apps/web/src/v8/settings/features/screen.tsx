@@ -133,7 +133,7 @@ function FeatureRow({ item, features, usage, featureUsage, usageRetry, sharedSwi
       {item.required ? (
         <span className={styles.required} title={`${item.label}は必須機能のため、オフにできません`}>
           <Lock className={styles.requiredIcon} aria-hidden="true" />
-          消せない
+          削除できない
         </span>
       ) : item.preparing ? (
         /* 準備中：オフのまま押せない。理由は焦点・マウスで出す。 */
@@ -199,7 +199,7 @@ function FeatureGroupCard({ group, features, usageByItemId, usageByFeatureId, us
           <Chevron className={styles.chevron} aria-hidden="true" />
         </button>
         <h2 className={styles.groupTitle}>{group.label}</h2>
-        {total === 0 && <span className={styles.groupMeta}>{canManage ? groupSummary(group, features) : '消せません'}</span>}
+        {total === 0 && <span className={styles.groupMeta}>{canManage ? groupSummary(group, features) : '削除できません'}</span>}
         <span className={styles.spacer} />
         {total > 0 && (
           <ToggleGroupActions total={total} enabled={enabled} label={group.label} disabled={busy || !canManage} lockedReason={lockedReason}

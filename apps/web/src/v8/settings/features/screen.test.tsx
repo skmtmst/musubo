@@ -419,7 +419,7 @@ it.each(['owner', 'viewer'])('変更できない機能の並替案内は %s の�
   await act(async () => { root.render(<FeatureSettingsScreen />) })
   await flush()
   const main = within(host).getByRole('region', { name: 'メイン' })
-  expect(main.textContent).toContain('消せません')
+  expect(main.textContent).toContain('削除できません')
   expect(main.textContent?.includes('並びだけ変えられる')).toBe(role === 'owner')
 })
 

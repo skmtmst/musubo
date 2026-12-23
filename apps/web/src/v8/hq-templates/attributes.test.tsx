@@ -18,7 +18,7 @@ const heldFolder = vi.hoisted(() => ({ confirm: null as null | (() => unknown) }
 vi.mock('@/components/shared/confirm-dialog', async original => {
   const actual = await original<typeof import('@/components/shared/confirm-dialog')>()
   return { ...actual, default: (props: React.ComponentProps<typeof actual.default>) => {
-    if (props.open && props.title === 'フォルダを削除' && props.onConfirm) heldFolder.confirm = props.onConfirm
+    if (props.open && props.title === 'フォルダを削除する' && props.onConfirm) heldFolder.confirm = props.onConfirm
     return <actual.default {...props} />
   } }
 })
@@ -208,7 +208,7 @@ it('統括の情報欄フォルダ削除窓に対象と環境を出す', async (
   mocks.folders.mockResolvedValue([{ id: 'f1', name: '基本情報', revision: 2, color: '#8b5cf6' }])
   render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「基本情報」の操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '消す' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(dialog.textContent).toContain('統括のフォルダ')
   expect(dialog.textContent).toContain('環境')
@@ -219,7 +219,7 @@ it('統括情報欄フォルダは閉じた確認から削除しない', async (
   mocks.folders.mockResolvedValue([{ id: 'f1', name: '基本情報', revision: 2, color: '#8b5cf6' }])
   render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「基本情報」の操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '消す' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
   const previous = heldFolder.confirm!
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'キャンセル' }))
   await act(async () => { await previous() })

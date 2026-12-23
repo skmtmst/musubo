@@ -80,6 +80,87 @@ describe('F4 素材の公開・下書き・版', () => {
     expect(store.raw.prepare('SELECT count(*) AS n FROM broadcast_message_assets').get()).toEqual({ n: 0 });
   });
 
+  it('名前だけのクーポンは下書き保存・複製・編集でき、配信候補と公開からは外れる', async () => {
+    const created = await createAsset({
+      lineAccountId: 'account-1', kind: 'coupon', name: '名前だけ', payload: {},
+    });
+    expect(created.status).toBe(201);
+    const { data } = await created.json() as { data: { id: string; payload: Record<string, unknown> } };
+    const id = data.id;
+    expect(data).toMatchObject({ status: 'draft', publishedVersion: 0, payload: { assetId: id } });
+    const copy = await createAsset({ lineAccountId: 'account-1', kind: 'coupon', name: '複製', payload: data.payload });
+    expect(copy.status).toBe(201);
+    const { data: copied } = await copy.json() as { data: { id: string; payload: Record<string, unknown> } };
+    expect(copied.id).not.toBe(id);
+    expect(copied.payload.assetId).toBe(copied.id);
+
+    const put = (name: string, payload: Record<string, unknown>) => app().request(`/api/broadcast-message-assets/${id}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, payload }),
+    }, bindings);
+    const publish = (expectedVersion: number, expectedDraftRevision: number, key: string = crypto.randomUUID()) => app().request(`/api/broadcast-message-assets/${id}/publish`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'Idempotency-Key': key },
+      body: JSON.stringify({ expectedVersion, expectedDraftRevision }),
+    }, bindings);
+    const list = async (query: string) => {
+      const response = await app().request(`/api/broadcast-message-assets?${query}`, {}, bindings);
+      expect(response.status).toBe(200);
+      return (await response.json() as { data: Array<{ id: string; payload: Record<string, unknown> }> }).data;
+    };
+    const partial = { description: '', startsAt: '', endsAt: '', couponType: 'discount', discount: { mode: 'amount', amountYen: null } };
+    const saved = await put('編集中', partial);
+    expect(saved.status).toBe(200);
+    const management = await list('kind=coupon');
+    expect(management.find(row => row.id === id)).toMatchObject({ name: '編集中', payload: partial });
+    expect(await list('kind=coupon&deliverable=1')).toEqual([]);
+    const rejected = await publish(0, 2);
+    expect(rejected.status).toBe(422);
+    expect((await getBroadcastMessageAsset(store.db, id))?.published_version).toBe(0);
+    expect(convertBroadcastAsset('coupon', '名前だけ', { assetId: id, ...partial }).ok).toBe(false);
+
+    expect((await createAsset({ lineAccountId: 'account-1', kind: 'rich_message', name: '画像の下書き', payload: { imageUrl: 'https://example.com/image.jpg' } })).status).toBe(201);
+    expect(await list('deliverable=1')).toEqual([expect.objectContaining({ kind: 'rich_message', status: 'draft' })]);
+    expect((await put('完成', COUPON)).status).toBe(200);
+    const firstPublishKey = crypto.randomUUID();
+    expect((await publish(0, 3, firstPublishKey)).status).toBe(200);
+    expect(await list('kind=coupon&deliverable=1')).toEqual([expect.objectContaining({ id, payload: { ...COUPON, assetId: id }, status: 'published' })]);
+
+    expect((await put('編集中', partial)).status).toBe(200);
+    const invalidRepublish = await publish(1, 1);
+    expect(invalidRepublish.status).toBe(422);
+    const replay = await publish(0, 3, firstPublishKey);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ data: { replayed: true, publishedVersion: 1, payload: COUPON } });
+    expect((await getBroadcastMessageAsset(store.db, id))?.published_version).toBe(1);
+    expect((await list('kind=coupon')).find(row => row.id === id)).toMatchObject({ payload: partial });
+    expect(await list('kind=coupon&deliverable=1')).toEqual([expect.objectContaining({
+      id, status: 'published_with_draft', payload: { ...COUPON, assetId: id }, publishedPayload: COUPON,
+    })]);
+    const allCandidates = await list('deliverable=1');
+    expect(allCandidates.map(row => row.id)).toContain(id);
+    expect(allCandidates.map(row => row.id)).not.toContain(copied.id);
+    expect(convertBroadcastAsset('coupon', '完成', allCandidates.find(row => row.id === id)!.payload).ok).toBe(true);
+  });
+
+  it.each([
+    { description: [] }, { startsAt: 123 }, { startsAt: 'invalid' },
+    { maxUsesPerFriend: 1.5 }, { maxUsesPerFriend: 0 }, { imageUrl: 'http://example.com/image.jpg' },
+    { lottery: true }, { lottery: 'false' }, { couponType: 'unknown' },
+    { discount: { mode: 'amount', amountYen: '500' } }, { code: [] },
+  ])('クーポン下書きでも壊れた値は保存しない %j', async (payload) => {
+    const response = await createAsset({ lineAccountId: 'account-1', kind: 'coupon', name: '未完成', payload });
+    expect(response.status).toBe(400);
+    expect(store.raw.prepare('SELECT count(*) AS n FROM broadcast_message_assets').get()).toEqual({ n: 0 });
+  });
+
+  it('中身が揃った未公開素材も候補から外し、管理一覧には残す', async () => {
+    const created = await createAsset({ lineAccountId: 'account-1', kind: 'coupon', name: 'まだ公開していない', payload: COUPON });
+    expect(created.status).toBe(201);
+    const candidate = await app().request('/api/broadcast-message-assets?deliverable=1', {}, bindings);
+    expect(await candidate.json()).toMatchObject({ data: [] });
+    const management = await app().request('/api/broadcast-message-assets', {}, bindings);
+    expect(await management.json()).toMatchObject({ data: [{ name: 'まだ公開していない', status: 'draft' }] });
+  });
+
   it('新規は未公開の下書きで始まる', async () => {
     const res = await createAsset({
       lineAccountId: 'account-1', kind: 'coupon', name: '新しい素材', payload: COUPON, folderId: 'folder-1',

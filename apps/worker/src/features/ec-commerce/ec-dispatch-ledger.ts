@@ -10,6 +10,15 @@ export async function getEcDispatchStatus(
   return row?.status ?? null;
 }
 
+/** 状態に加えて、最後に失敗した理由も読む。 */
+export async function getEcDispatchResult(
+  db: D1Database, eventId: string, subscriber: EcDispatchSubscriber,
+): Promise<{ status: string; last_error: string | null } | null> {
+  return db.prepare(
+    `SELECT status, last_error FROM ec_v6_dispatches WHERE event_id = ? AND subscriber = ?`,
+  ).bind(eventId, subscriber).first<{ status: string; last_error: string | null }>();
+}
+
 
 export async function markEcDispatch(
   db: D1Database,

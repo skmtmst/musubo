@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, SCENARIO_COUPON_UNSENT_CODE } from './coupon-delivery-error.js';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const LEASE_MS = 60_000;
 
@@ -6,7 +7,7 @@ export type OutboundFailureStatus = 'failed' | 'unknown';
 
 export type OutboundReservation =
   | { kind: 'acquired'; leaseToken: string }
-  | { kind: 'retry'; leaseToken: string; previousFailureCode?: string | null }
+  | { kind: 'retry'; leaseToken: string; previousFailureCode?: string | null; restartedUnsentCouponWindow?: boolean }
   | { kind: 'replay'; responseId: string }
   | { kind: 'in_progress' }
   | { kind: 'failed'; code: string; retryable: boolean; nextRetryAt: string | null }
@@ -18,7 +19,7 @@ export type OutboundFailureClassification = {
   code: string;
   retryable: boolean;
   nextRetryAt: string | null;
-  httpStatus: 400 | 429 | 502 | 503;
+  httpStatus: 400 | 422 | 429 | 502 | 503;
 };
 
 type OutboundRow = {
@@ -29,6 +30,7 @@ type OutboundRow = {
   line_account_id: string | null;
   status: 'in_progress' | 'succeeded' | 'failed' | 'unknown';
   response_id: string | null;
+  completed_at: string | null;
   failure_code: string | null;
   retryable: number;
   next_retry_at: string | null;
@@ -64,12 +66,17 @@ function leaseExpiry(now: string): string {
 async function readOutboundRow(db: D1Database, key: string): Promise<OutboundRow | null> {
   return db
     .prepare(
-      `SELECT channel, resource_id, payload_hash, line_account_id, status, response_id,
+      `SELECT channel, resource_id, payload_hash, line_account_id, status, response_id, completed_at,
               failure_code, retryable, next_retry_at, lease_token, created_at
          FROM outbound_send_requests WHERE idempotency_key = ?`,
     )
     .bind(key)
     .first<OutboundRow>();
+}
+
+export function isUnsentScenarioCouponFailure(row: Pick<OutboundRow, 'status' | 'failure_code' | 'response_id' | 'completed_at'>): boolean {
+  return row.status === 'failed' && row.failure_code === SCENARIO_COUPON_UNSENT_CODE
+    && row.response_id === null && row.completed_at === null;
 }
 
 function matchingReservation(
@@ -98,6 +105,7 @@ export async function reserveOutboundSend(
     payloadHash: string;
     lineAccountId?: string | null;
     retryInProgress: boolean;
+    renewInProgressLease?: boolean;
     now: string;
   },
 ): Promise<OutboundReservation> {
@@ -144,29 +152,37 @@ export async function reserveOutboundSend(
       };
     }
 
+    // 未送信が確定しているシナリオだけ、実際のLINE送信を始める時刻から期限を数える。
+    const restartWindow = args.channel === 'line' && args.resourceId.startsWith('scenario-step:')
+      && isUnsentScenarioCouponFailure(row);
     const retryLeaseToken = crypto.randomUUID();
     const claimed = await db.prepare(
       `UPDATE outbound_send_requests
           SET status = 'in_progress', failure_code = NULL, retryable = 0,
               next_retry_at = NULL, lease_token = ?, lease_expires_at = ?,
-              attempt_count = attempt_count + 1, updated_at = ?
+              attempt_count = attempt_count + 1, updated_at = ?,
+              created_at = CASE WHEN ? = 1 AND response_id IS NULL AND completed_at IS NULL THEN ? ELSE created_at END
         WHERE idempotency_key = ?
           AND status = 'failed' AND retryable = 1
           AND failure_code IS ?
+          AND (? = 0 OR (response_id IS NULL AND completed_at IS NULL))
           AND (next_retry_at IS NULL OR next_retry_at <= ?)
           AND (? IS NULL OR line_account_id = ?)`,
     ).bind(
       retryLeaseToken,
       leaseExpiry(args.now),
       args.now,
+      restartWindow ? 1 : 0,
+      args.now,
       args.key,
       row.failure_code,
+      restartWindow ? 1 : 0,
       args.now,
       args.lineAccountId ?? null,
       args.lineAccountId ?? null,
     ).run();
     if ((claimed.meta?.changes ?? 0) === 1) {
-      return { kind: 'retry', leaseToken: retryLeaseToken, previousFailureCode: row.failure_code };
+      return { kind: 'retry', leaseToken: retryLeaseToken, previousFailureCode: row.failure_code, ...(restartWindow ? {restartedUnsentCouponWindow:true} : {}) };
     }
     return { kind: 'in_progress' };
   }
@@ -179,6 +195,14 @@ export async function reserveOutboundSend(
     return {kind:'unknown',code:'LINE_RETRY_KEY_EXPIRED'};
   }
   if (args.retryInProgress && row.lease_token) {
+    // シナリオの回復では旧処理が後から未送信の証明を書き込めないよう、leaseを引き継ぎ直す。
+    if (args.renewInProgressLease) {
+      const claimed = await db.prepare(`UPDATE outbound_send_requests
+        SET lease_token=?,lease_expires_at=?,attempt_count=attempt_count+1,updated_at=?
+        WHERE idempotency_key=? AND status='in_progress' AND lease_token=?`)
+        .bind(leaseToken,leaseExpiry(args.now),args.now,args.key,row.lease_token).run();
+      return (claimed.meta?.changes ?? 0) === 1 ? {kind:'retry',leaseToken} : {kind:'in_progress'};
+    }
     return { kind: 'retry', leaseToken: row.lease_token };
   }
   return { kind: 'in_progress' };
@@ -253,6 +277,7 @@ function retryAtFromHeader(value: unknown, now: string): string {
 
 /** 例外本文は保存せず、HTTP状態だけから安全な失敗codeへ落とす。 */
 export function classifyLineOutboundFailure(error: unknown, now: string): OutboundFailureClassification {
+  if (error instanceof CouponDeliveryBlockedError) return { status: 'failed', code: error.code, retryable: false, nextRetryAt: null, httpStatus: 422 };
   const shaped = error as { status?: unknown; retryAfter?: unknown } | null;
   const status = typeof shaped?.status === 'number' ? shaped.status : null;
   if (status == null) {
@@ -317,7 +342,7 @@ export async function listOutboundSendFailures(
     idempotencyKey: row.idempotency_key,
     resourceId: row.resource_id,
     status: row.status,
-    failureCode: row.failure_code,
+    failureCode: row.failure_code === SCENARIO_COUPON_UNSENT_CODE ? COUPON_DELIVERY_CODE : row.failure_code,
     attemptCount: row.attempt_count,
     retryable: row.retryable === 1,
     nextRetryAt: row.next_retry_at,

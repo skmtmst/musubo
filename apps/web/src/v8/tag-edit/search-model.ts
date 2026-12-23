@@ -6,17 +6,6 @@ import type { SavedSearch } from '@line-crm/shared'
 
 export type ReferenceOption = { value: string; label: string }
 
-/**
- * 保存済みの参照先が一覧から取れなくても、現在値を勝手に消さない。
- * ID そのものは画面へ出さず、「選択済み」とだけ伝えて選び直せるようにする。
- * （今の画面 app/tags/searches/edit/reference-options.ts の写し。src/v8 からは @/app を読めないため）
- */
-export function optionsWithCurrent(options: ReferenceOption[], currentValue: string, currentLabel: string, emptyLabel: string): ReferenceOption[] {
-  const rows: ReferenceOption[] = [{ value: '', label: emptyLabel }, ...options]
-  if (currentValue && !options.some((option) => option.value === currentValue)) rows.splice(1, 0, { value: currentValue, label: currentLabel })
-  return rows
-}
-
 type Usage = NonNullable<SavedSearch['usedIn']>[number]
 
 const KIND_LABELS: Record<Usage['kind'], string> = {

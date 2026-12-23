@@ -88,7 +88,7 @@ describe('の流入経路別ルール', () => {
     insertFriend(raw, 'friend-v6', { line_account_id: 'acc-v6', unfollow_count: 0 })
     raw.prepare(`INSERT INTO scenarios (id, name, trigger_type, is_active, line_account_id)
                  VALUES ('scenario-v6', 'ようこそ', 'friend_add', 1, 'acc-v6')`).run()
-    // 実行時は設定が指す流入リンクの持ち物も確かめるので、実データを置く。
+    // 実行時は設定が指す友だち追加URLの持ち物も確かめるので、実データを置く。
     for (const [index, routeId] of routeIds.entries()) {
       raw.prepare(`INSERT OR IGNORE INTO entry_routes (id, name, ref_code, is_active, line_account_id)
                    VALUES (?, ?, ?, 1, 'acc-v6')`).run(routeId, routeId, `REF-${index}-${routeId}`)
@@ -114,7 +114,7 @@ describe('の流入経路別ルール', () => {
     return { db, raw, ruleId, versionId }
   }
 
-  test('確定した流入リンクに合う公開版を1件だけ選ぶ', async () => {
+  test('確定した友だち追加URLに合う公開版を1件だけ選ぶ', async () => {
     const { db, ruleId, versionId } = await setupRule(['route-known'])
     const result = await applyFriendAddRouting(
       db, 'acc-v6', { id: 'friend-v6', unfollow_count: 0 }, undefined, { entryRouteId: 'route-known' },

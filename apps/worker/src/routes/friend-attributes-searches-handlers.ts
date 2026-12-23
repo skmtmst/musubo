@@ -10,6 +10,8 @@ import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { getTemplateSectionFolderCounts, isTemplateSection } from '../services/template-section.js';
 import { getSavedSearchMatchInsights, getSavedSearchMatchPreview, type SavedSearchMatchInsight } from '../services/saved-search-insights.js';
 import { supportMarkAccess, requestedConditionFormat, positiveInteger, nonNegativeInteger, savedSearchAccess, savedSearchReferenceMap, serializeSearch, canReadSavedSearch, savedSearchMatchForRow, savedSearchDetail, validateConditionsForFormat, maskIp, serializeFolder } from './friend-attributes-definition.js';
+import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import type { SegmentCondition } from '@line-crm/shared';
 import type { Context } from 'hono';
 
 export const post__api_friends_support_mark_bulk_1 = async (c: Context<Env, "/api/friends/support-mark/bulk">) => {
@@ -259,6 +261,18 @@ export const post__api_saved_searches_5 = async (c: Context<Env, "/api/saved-sea
 
     const conditions = validateConditionsForFormat(format, body.conditions);
     if (!conditions.ok) return inputError(c, { success: false, error: conditions.error }, 422, ["conditions"]);
+    if (format === 'segment_v1') {
+      const segCond = (conditions.value as { condition?: SegmentCondition }).condition ?? null;
+      const refCheck = await validateConditionReferences(c.env.DB, access.lineAccountId, segCond);
+      if (!refCheck.ok) {
+        return inputError(
+          c,
+          { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+          422,
+          ["conditions"],
+        );
+      }
+    }
 
     if (body.scope !== undefined && body.scope !== 'friends') {
       return inputError(c, { success: false, error: '保存した条件の種類が一致しません' }, 400, ["scope"]);
@@ -341,6 +355,30 @@ export const patch__api_saved_searches_id_7 = async (c: Context<Env, "/api/saved
       if (body.conditions !== undefined) {
         const conditions = validateConditionsForFormat(format, body.conditions);
         if (!conditions.ok) return inputError(c, { success: false, error: conditions.error }, 422, ["conditions"]);
+        if (format === 'segment_v1') {
+          const segCond = (conditions.value as { condition?: SegmentCondition }).condition ?? null;
+          let existingSegCond: SegmentCondition | null = null;
+          try {
+            existingSegCond = (JSON.parse(existing.conditions_json) as { condition?: SegmentCondition }).condition ?? null;
+          } catch {
+            existingSegCond = null;
+          }
+          const refCheck = await validateConditionReferences(
+            c.env.DB,
+            access.lineAccountId,
+            segCond,
+            undefined,
+            { existingConditions: [existingSegCond] },
+          );
+          if (!refCheck.ok) {
+            return inputError(
+              c,
+              { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+              422,
+              ["conditions"],
+            );
+          }
+        }
         patch.conditions = conditions.value;
       }
       if (body.isShared !== undefined) {

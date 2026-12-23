@@ -609,7 +609,7 @@ export default function AccountHandoverV8() {
           <h3 className={styles.cardTitle}>戻せること</h3>
           <p className={styles.list}>{[
             '・7日以内は、今回作った対応付けだけを戻せます',
-            '・引継ぎ後に増えた履歴や配信拒否は消しません',
+            '・引継ぎ後に増えた履歴や配信拒否は削除しません',
             '・送信済みのメッセージは取り消せません',
           ].join('\n')}</p>
         </Card>
@@ -662,7 +662,7 @@ export default function AccountHandoverV8() {
       <ConfirmDialog
         open={confirmOpen && confirmationState.current.execute !== null}
         title="本実行しますか？"
-        description={`要確認はすべて決めました。本実行すると、決めた内容で友だちが「${destinationName}」へ移ります。元のアカウントの友だち・履歴・配信は消しません。約 ${formatNumber(handover.decisions.filter(decision => decision.decision === 'link' || decision.decision === 'new').length)} 人を移します。`}
+        description={`要確認はすべて決めました。本実行すると、決めた内容で友だちが「${destinationName}」へ移ります。元のアカウントの友だち・履歴・配信は削除しません。約 ${formatNumber(handover.decisions.filter(decision => decision.decision === 'link' || decision.decision === 'new').length)} 人を移します。`}
         confirmLabel="本実行する" busyLabel="実行中…"
         busy={executing}
         error={executeError}

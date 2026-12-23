@@ -73,8 +73,8 @@ export function audienceReason(audience: RichMenuDeleteImpact['currentAudience']
 export function nextDisplayText(next: RichMenuDeleteImpact['nextDisplay'], audience?: RichMenuDeleteImpact['currentAudience']): string {
   if (next.candidates.length === 0) {
     if (audience?.value === 0 && audience.state === 'available') return 'このメニューを表示中の友だちはいません。'
-    if (audience?.value != null && audience.value > 0) return 'このメニューを消すと、リッチメニューが出なくなる友だちがいます。'
-    return 'このメニューを消すと、リッチメニューが出なくなる友だちがいる場合があります。'
+    if (audience?.value != null && audience.value > 0) return 'このメニューを削除すると、リッチメニューが出なくなる友だちがいます。'
+    return 'このメニューを削除すると、リッチメニューが出なくなる友だちがいる場合があります。'
   }
   const names = next.candidates.map((c) => c.name).join('・')
   return `友だちごとの条件で決まります。候補は ${names} です。`
@@ -113,7 +113,7 @@ export function blockerTexts(blockers: RichMenuDeleteImpact['blockers']): string
 }
 
 const ACTION_TEXT = {
-  delete: '消せます。',
+  delete: '削除できます。',
   unpublish: '先にLINEから取り下げてください。',
   review_references: '使われている場所を先に外してください。',
 } as const

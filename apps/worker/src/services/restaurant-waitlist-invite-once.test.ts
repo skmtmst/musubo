@@ -5,6 +5,7 @@ import { createAutomationActionExecutors } from '../features/automations/automat
 import { dispatchWaitlistInvites } from '../features/booking/booking-waitlist.js';
 import { readFollowupEngineSnapshot } from './restaurant-followup-engine-approval.js';
 import { isRestaurantFollowupSending } from './restaurant-followup-enabled.js';
+import { COUPON_DELIVERY_CODE, CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import type { Env } from '../worker-env.js';
 
 // フォローが実際に送信中ならフォローの1通だけ、送信中でない間は決まった案内を必ず1通。
@@ -86,6 +87,20 @@ it('フォローの送信が LINE に断られて届かなかった招待は、�
   t.raw.exec("UPDATE rt_store_followup_targets SET enabled=0");
   await dispatchWaitlistInvites(env(), 'a');
   expect(standardSend).toHaveBeenCalledTimes(1);
+});
+
+it('フォローの送信が未公開クーポンで断られた招待は、送信台帳を失敗で止めつつ招待のつかみを戻し、決まった案内を1通送る（0通にしない）', async () => {
+  await followup(true);invite();
+  const push = await runFollowup(vi.fn(async () => { throw new CouponDeliveryBlockedError(); }));
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(notified()).toBe(0);
+  expect(t.raw.prepare('SELECT status, failure_code, retryable FROM outbound_send_requests').all()).toEqual([
+    { status: 'failed', failure_code: COUPON_DELIVERY_CODE, retryable: 0 },
+  ]);
+  t.raw.exec("UPDATE rt_store_followup_targets SET enabled=0");
+  await dispatchWaitlistInvites(env(), 'a');
+  expect(standardSend).toHaveBeenCalledTimes(1);
+  expect(notified()).toBe(1);
 });
 
 it('フォローの送信の応答が分からない（届いた見込みがある）招待には、決まった案内を重ねない（2通にしない）', async () => {

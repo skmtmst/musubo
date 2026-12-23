@@ -5,6 +5,7 @@ import { api, type CommonActionResources } from '@/lib/api'
 import ActionList, { ActionAddButton, type ActionChoice } from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
 import { toPickerItems, type EntityKind } from '@/components/shared/entity-picker-data'
+import { supportMarkPill } from '@/components/shared/status-pill'
 import Notice from '@/components/shared/notice'
 import Button from '@/components/shared/button'
 import { TextArea, TextField } from '@/components/shared/text-field'
@@ -20,14 +21,23 @@ export default function LinkedActionList({ value, onChange, accountId, allowedTy
   value: LinkedAction[]; onChange: (next: LinkedAction[]) => void; accountId?: string | null; allowedTypes?: readonly TagEditorActionLabel[]; readOnly?: boolean
 }) {
   const [resources, setResources] = useState<CommonActionResources | null>(null)
+  const [markColors, setMarkColors] = useState<Record<string, string>>({})
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    setResources(null); setError(false)
+    setResources(null); setMarkColors({}); setError(false)
     if (!accountId || readOnly) return
     let active = true
     Promise.resolve().then(() => api.commonActions.resources(accountId, undefined, 'tag.added'))
-      .then(res => { if (!res.success) throw new Error('resources'); if (active) setResources(res.data) })
+      .then(res => {
+        if (!res.success) throw new Error('resources')
+        if (active) setResources(res.data)
+        if (active && res.data.supportMarks?.length) {
+          void Promise.resolve().then(() => api.supportMarks?.list?.(accountId, { suppressFeatureDisabledEvent: true }))
+            .then(marks => { if (active && marks?.success) setMarkColors(Object.fromEntries(marks.data.map(mark => [mark.id, mark.color]))) })
+            .catch(() => {})
+        }
+      })
       .catch(() => { if (active) setError(true) })
     return () => { active = false }
   }, [accountId, readOnly, attempt])
@@ -43,7 +53,8 @@ export default function LinkedActionList({ value, onChange, accountId, allowedTy
   }
   const choices: ActionChoice<LinkedAction>[] = ACTION_TYPES.filter(([label]) => label !== '友だち情報更新' && (!allowedTypes || allowedTypes.includes(label)) && (!resources?.actionTypes || resources.actionTypes.some(type => type.actionType === ACTION_DEFINITIONS[label].actionType && type.state === 'available'))).map(([label, category]) => {
     const def = ACTION_DEFINITIONS[label]
-    const items = def.resource ? (resources?.[def.resource] as Array<{ id: string; name: string }> | undefined) ?? [] : []
+    const rawItems = def.resource ? (resources?.[def.resource] as Array<{ id: string; name: string }> | undefined) ?? [] : []
+    const items = def.resource === 'supportMarks' ? rawItems.map(item => ({ ...item, color: markColors[item.id], pill: supportMarkPill({ ...item, color: markColors[item.id] }) })) : rawItems
     return { id: label, label: ACTION_DISPLAY[label], make: () => { const id = newStepId(); return { id, type: category, label: ACTION_DISPLAY[label], timing: 'すぐに', definition: { id, type: def.actionType, params: { delayMinutes: 0, cancelIfTagRemoved: true }, onFailure: 'stop' } } },
       picker: def.resource ? { kind: RESOURCE_KINDS[def.resource], accountId, title: `${ACTION_DISPLAY[label]}：対象を選ぶ`, items,
         apply: (action, ids) => describe(action, { ...action.definition!.params, [def.paramKey!]: ids[0] }, label) } : undefined }
@@ -58,7 +69,7 @@ export default function LinkedActionList({ value, onChange, accountId, allowedTy
         const def = label ? ACTION_DEFINITIONS[label] : undefined
         const patch = (next: Record<string, unknown>) => update(describe(action, { ...params, ...next }, label))
         return <>
-          {def?.resource && def.paramKey ? <EntityPickerField kind={RESOURCE_KINDS[def.resource]} folderAccountId={accountId} label="連動の対象" noun="対象" items={toPickerItems(RESOURCE_KINDS[def.resource] ?? 'staff', (resources?.[def.resource] as Array<{ id: string; name: string }> | undefined) ?? [])} value={String(params[def.paramKey] ?? '')} onChange={id => patch({ [def.paramKey!]: id })} /> : null}
+          {def?.resource && def.paramKey ? <EntityPickerField kind={RESOURCE_KINDS[def.resource]} folderAccountId={accountId} label="連動の対象" noun="対象" items={def.resource === 'supportMarks' ? ((resources?.[def.resource] as Array<{ id: string; name: string }> | undefined) ?? []).map(item => ({ ...item, color: markColors[item.id], pill: supportMarkPill({ ...item, color: markColors[item.id] }) })) : toPickerItems(RESOURCE_KINDS[def.resource] ?? 'staff', (resources?.[def.resource] as Array<{ id: string; name: string }> | undefined) ?? [])} value={String(params[def.paramKey] ?? '')} onChange={id => patch({ [def.paramKey!]: id })} /> : null}
           {action.definition.type === 'send_message' && !params.templateId || action.definition.type === 'notify_staff' ? <TextArea aria-label="送る本文" value={String(params.content ?? params.message ?? '')} onChange={event => patch({ [action.definition!.type === 'notify_staff' ? 'message' : 'content']: event.target.value })} /> : null}
           {action.definition.type === 'grant_mileage' ? <TextField type="number" min={1} aria-label="付けるマイル" value={String(params.amount ?? '')} onChange={event => patch({ amount: Number(event.target.value) })} /> : null}
           <TextField type="number" min={0} aria-label="実行までの分数" value={String(params.delayMinutes ?? 0)} onChange={event => patch({ delayMinutes: Number(event.target.value) })} />

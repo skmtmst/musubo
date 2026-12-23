@@ -1,3 +1,4 @@
+import { containsText, excludesText } from '@line-crm/db/src/text-search.js';
 import { assigneeFilter } from './chat-assignees.js';
 import {buildSegmentWhere} from '@line-crm/db/src/segment-conditions.js';
 import type { SavedSearchCondition, SavedSearchConditions } from '@line-crm/shared';
@@ -74,7 +75,7 @@ function compileCondition(condition: SavedSearchCondition): CompiledCondition | 
     case 'name':
       if (!value) return '名前の条件に値がありません';
       if (condition.op === 'eq') return { sql: 'f.display_name = ?', binds: [value] };
-      if (condition.op === 'contains') return { sql: 'f.display_name LIKE ?', binds: [`%${value}%`] };
+      if (condition.op === 'contains') return { sql: containsText('f.display_name'), binds: [value] };
       return '名前で使えない比較方法が指定されています';
 
     case 'tag':
@@ -118,10 +119,10 @@ function compileCondition(condition: SavedSearchCondition): CompiledCondition | 
         };
       }
       if (condition.op === 'contains') {
-        return { sql: `${expr} LIKE ?`, binds: [key, `%${value}%`] };
+        return { sql: containsText(expr), binds: [key, value] };
       }
       if (condition.op === 'not_contains') {
-        return { sql: `(${expr} IS NULL OR ${expr} NOT LIKE ?)`, binds: [key, key, `%${value}%`] };
+        return { sql: `(${expr} IS NULL OR ${excludesText(expr)})`, binds: [key, key, value] };
       }
       /*
         数値・日付・日時の大小比較。値が数値として読めるときは
@@ -143,7 +144,7 @@ function compileCondition(condition: SavedSearchCondition): CompiledCondition | 
     case 'status_message':
       if (!value) return 'ステータスメッセージの条件に値がありません';
       if (condition.op === 'eq') return { sql: 'f.status_message = ?', binds: [value] };
-      if (condition.op === 'contains') return { sql: 'f.status_message LIKE ?', binds: [`%${value}%`] };
+      if (condition.op === 'contains') return { sql: containsText('f.status_message'), binds: [value] };
       return 'ステータスメッセージで使えない比較方法が指定されています';
 
     case 'mark':
@@ -229,7 +230,7 @@ function compileCondition(condition: SavedSearchCondition): CompiledCondition | 
       if (condition.op === 'not_exists') return { sql: "COALESCE(TRIM((SELECT memo_chat.notes FROM chats memo_chat WHERE memo_chat.friend_id = f.id)), '') = ''", binds: [] };
       if (!value) return 'メモの条件に値がありません';
       if (condition.op === 'eq') return { sql: '(SELECT memo_chat.notes FROM chats memo_chat WHERE memo_chat.friend_id = f.id) = ?', binds: [value] };
-      if (condition.op === 'contains') return { sql: '(SELECT memo_chat.notes FROM chats memo_chat WHERE memo_chat.friend_id = f.id) LIKE ?', binds: [`%${value}%`] };
+      if (condition.op === 'contains') return { sql: containsText('(SELECT memo_chat.notes FROM chats memo_chat WHERE memo_chat.friend_id = f.id)'), binds: [value] };
       return 'メモで使えない比較方法が指定されています';
 
     case 'created_at': {

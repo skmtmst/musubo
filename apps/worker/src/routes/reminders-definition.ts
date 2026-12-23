@@ -10,7 +10,6 @@ export { canonicalTargetDate } from './reminders-definition-is-reminder-row-scop
 export { isNonNegativeInteger } from './reminders-definition-is-reminder-row-scoped-path.js';
 export type { ReminderVersionStepSummaryRow } from './reminders-definition-is-reminder-row-scoped-path.js';
 export { loadReminderListSummaries } from './reminders-definition-is-reminder-row-scoped-path.js';
-export { escapedLike } from './reminders-definition-is-reminder-row-scoped-path.js';
 export { REMINDER_LIST_SORTS } from './reminders-definition-is-reminder-row-scoped-path.js';
 export { runDurationMs } from './reminders-definition-is-reminder-row-scoped-path.js';
 export type { TriggerType } from './reminders-definition-is-reminder-row-scoped-path.js';

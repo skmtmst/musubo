@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTestD1, insertFriend } from '../../test-utils/d1-sqlite.js';
 import { processQueuedBroadcasts } from './broadcast.js';
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-guard.js';
 
 /** 送った相手を数えるだけの LineClient。 */
 function makeLineClient() {
@@ -78,6 +79,25 @@ describe('1人ずつ送る配信の進み方', () => {
     const all = [...first.pushed, ...second.pushed, ...third.pushed];
     expect(all).toHaveLength(400);
     expect(new Set(all).size).toBe(400);
+  });
+
+  it('未公開クーポンだけの宛先を見送り、次の宛先への差し込み配信を続ける', async () => {
+    const { db, raw } = createTestD1();
+    queuePersonalizedBroadcast(raw, 'coupon-blocked', 2);
+    const { client, pushed } = makeLineClient();
+    const original = client.pushMessageWithRequestId.bind(client);
+    let first = true;
+    client.pushMessageWithRequestId = async (...args) => {
+      if (first) { first = false; throw new CouponDeliveryBlockedError(); }
+      return original(...args);
+    };
+    await processQueuedBroadcasts(db, client);
+    expect(pushed).toHaveLength(1);
+    expect(raw.prepare("SELECT status,success_count FROM broadcasts WHERE id='coupon-blocked'").get()).toEqual({ status: 'sent', success_count: 1 });
+    expect(raw.prepare("SELECT state,error_code FROM broadcast_send_claims WHERE broadcast_id='coupon-blocked' ORDER BY friend_id").all()).toEqual([
+      { state: 'failed', error_code: 'coupon_not_deliverable' }, { state: 'sent', error_code: null },
+    ]);
+    raw.close();
   });
 
   it('人数が上限より少なければ、その回で送り終える', async () => {

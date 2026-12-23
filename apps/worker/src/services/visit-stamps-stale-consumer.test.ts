@@ -44,7 +44,7 @@ function status(kind:'restaurant'|'booking',visited:boolean) {
 for(const kind of ['restaurant','booking'] as const) {
   test(`D-06 ${kind}: 取消の最新queueを別consumerが消した後、古いconsumerは押印しない`,async()=>{
     setupVisit(kind);
-    const paused=stopAfterRead(/SELECT id,delta FROM visit_stamp_entries/);
+    const paused=stopAfterRead(/WITH owner AS/);
     const old=processVisitStampQueue({DB:paused.db} as Env['Bindings']);
     await paused.ready;status(kind,false);
     await processVisitStampQueue({DB:f.db} as Env['Bindings']);

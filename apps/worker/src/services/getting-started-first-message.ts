@@ -36,7 +36,6 @@ interface Account {
   channel_id: string;
   line_basic_id: string | null;
   send_credentials: number;
-  style: string | null;
 }
 interface Context {
   account: Account | null;
@@ -74,9 +73,9 @@ function stateOf(row: StateRow | null): State {
 
 async function context(db: D1Database, scope: Scope, state: State): Promise<Context> {
   const [account, staff] = await Promise.all([
-    db.prepare(`SELECT a.name, a.channel_id, a.line_basic_id, s.style,
+    db.prepare(`SELECT a.name, a.channel_id, a.line_basic_id,
         length(coalesce(nullif(a.channel_access_token_encrypted,''), a.channel_access_token))>0 AS send_credentials
-      FROM line_accounts a LEFT JOIN account_styles s ON s.line_account_id=a.id
+      FROM line_accounts a
       WHERE a.id=? AND a.is_active=1 AND a.archived_at IS NULL
       AND a.role IS NOT 'platform_notice' AND ${activeTenantLineAccountSql('a.id')}`).bind(scope.accountId).first<Account>(),
     db.prepare('SELECT line_user_id FROM staff_members WHERE id=? AND is_active=1')
@@ -208,10 +207,9 @@ export async function sendFirstMessageTest(db: D1Database, scope: Scope, depende
   const client = dependencies.createClient?.(account.channel_access_token) ?? new LineClient(account.channel_access_token, {
     transport: (url, init) => tracedFetch(url, { ...init, signal: AbortSignal.timeout(12_000) }),
   });
-  const setupName = current.account.style === 'standard' ? 'はじめの設定' : '開店準備';
   const message = buttonsTemplate({
-    altText: `${setupName}のテストメッセージです`,
-    text: `${setupName}のテストメッセージです。届いたら下のボタンを押してください。`,
+    altText: 'はじめの設定のテストメッセージです',
+    text: 'はじめの設定のテストメッセージです。届いたら下のボタンを押してください。',
     actions: [{ type: 'postback', label: '受け取りました', data: CONFIRM_PREFIX + attempt.id }],
   });
   let result: Pick<Attempt, 'status' | 'retryAt'>;

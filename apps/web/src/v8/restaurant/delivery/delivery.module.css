@@ -427,3 +427,6 @@
 
 /* 店舗の数が分かるまで操作欄の位置だけを保つ。 */
 .pendingStore { visibility: hidden; }
+
+/* 結果を記録する窓：質問の文と選択肢の間を空ける。 */
+.outcomeChoices { margin-top: var(--tpl-rt-dlv-act-gap); }

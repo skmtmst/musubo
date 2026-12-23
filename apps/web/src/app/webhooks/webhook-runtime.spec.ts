@@ -159,7 +159,7 @@ test('同じ行を続けて操作しても更新は1回だけ送る', async ({ p
 })
 
 for (const order of ['failure-first', 'success-first'] as const) {
-  test(`別行の失敗案内を別行の成功で消さない（${order}）`, async ({ page }) => {
+  test(`別行の失敗案内を別行の成功で削除しない（${order}）`, async ({ page }) => {
     const pending = await holdOutgoingUpdates(page)
     await openWebhooks(page)
     await toggleRow(page, 'Slack ／ #注文チャンネル')

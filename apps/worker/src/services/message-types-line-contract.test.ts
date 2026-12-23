@@ -13,6 +13,12 @@ describe('LINEに渡すメッセージの公式契約',()=> {
     {x:0,y:0,width:50,height:100,actionType:'uri',uri:'https://example.com/left'},
     {x:50,y:0,width:50,height:100,actionType:'message',text:'予約'},
   ]};
+  it('名前だけのクーポンはテンプレートの保存とシナリオ等の送信で拒む',()=> {
+    const partial=JSON.stringify({assetId:'coupon-1',assetName:'下書き'});
+    expect(validateTemplateMessage('coupon',partial)).toMatchObject({ok:false,error:'クーポンの内容を入力してください'});
+    expect(()=>buildMessage('coupon',partial)).toThrow('クーポンの内容');
+    expect(()=>scenarioBuild('coupon',partial)).toThrow('クーポンの内容');
+  });
   it('リッチはuri/messageの範囲を保持し、一斉配信とシナリオが同じJSONを送る',()=> {
     const result=convertBroadcastAsset('rich_message','予約案内',rich);
     expect(result.ok).toBe(true); if(!result.ok)return;

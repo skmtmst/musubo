@@ -375,7 +375,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
   const onboardingSummary = start.summary ?? (start.status === 'ready' && canManage && setupRest && start.steps.length > 0 ? summarizeFirstSteps(start.steps) : null)
   const keepOnboarding = shouldKeepFirstStepsVisible(start, setup)
   const showOnboarding = role !== null && Boolean(onboardingSummary || setupRest || start.error || setup.error || !canManage) && (keepOnboarding || !isFirstStepsComplete(onboardingSummary))
-  /* 初回ポップアップ（枠 02 / 02b）と、上の帯の「開店準備 N/9」の札。 */
+  /* 初回ポップアップ（枠 02 / 02b）と、上の帯の「はじめの設定 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
     accountId: d.selectedAccountId, canManage, summary: onboardingSummary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
   })
@@ -460,7 +460,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       {/* 設定 › アカウントから操作した場合だけ開く。 */}
       {/* 最初の1通が、この画面で見ている間に届いた時だけ（SPEC-11 ③）。 */}
       {start.arrived && setup.data && d.selectedAccountId && canManage ? <FirstRunDoneDialog accountId={d.selectedAccountId} style={setup.data.state.style} minutes={start.firstRun?.minutes ?? null} steps={start.steps} progress={start.progress} onClose={start.dismissArrived} /> : null}
-      {/* 「開店準備を始めましょう」（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）。 */}
+      {/* 「はじめの設定を始めましょう」（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）。 */}
       {firstRunPopup.open && onboardingSummary ? (
         <FirstRunPopup
           summary={onboardingSummary}

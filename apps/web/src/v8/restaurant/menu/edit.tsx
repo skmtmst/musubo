@@ -443,7 +443,7 @@ function MenuEditBody() {
         destructive={editing ? <Button variant="text" textTone="danger" lockedReason={editLock} onClick={() => { if (!canEdit) return; setConfirmationScope(currentConfirmationScope); setConfirmedRevision(editing.confirmation_revision); setError(null); setDeleting(true) }} disabled={!canEdit || busy || menuConflict}>削除する</Button> : undefined}
         footerActions={<>
           <Button onClick={() => { writeGuideDraft(guideCourseKey, null); router.push(LIST_HREF) }} disabled={busy}>キャンセル</Button>
-          {/* 開店準備ガイド⑥の手順3/3（枠14 hYTr8）の光らせる先。 */}
+          {/* はじめの設定ガイド⑥の手順3/3（枠14 hYTr8）の光らせる先。 */}
           <Button data-guide-anchor="menu.save" variant="primary" busy={busy} lockedReason={editLock} disabled={!canEdit || imageUploading || menuConflict || Boolean(saveBlockedReason)} disabledReason={imageUploading ? '画像を取り込んでいます。' : saveBlockedReason} missingInput={{ reason: missingReason, onPress: () => { if (!canEdit) return; setError(null); fields.submit() } }} onClick={() => {
             if (!canEdit) return
             const version = editing?.confirmation_revision ?? null

@@ -375,10 +375,11 @@ export const broadcastsMethods = {
         { method: 'POST', body: JSON.stringify({ lineAccountId, name }) },
       ),
     },
-    list: (params?: { accountId?: string; kind?: BroadcastAssetKind }) => {
+    list: (params?: { accountId?: string; kind?: BroadcastAssetKind; deliverable?: boolean }) => {
       const query = new URLSearchParams()
       if (params?.accountId) query.set('lineAccountId', params.accountId)
       if (params?.kind) query.set('kind', params.kind)
+      if (params?.deliverable) query.set('deliverable', '1')
       const suffix = query.size ? `?${query.toString()}` : ''
       return fetchApi<ApiResponse<BroadcastMessageAsset[]>>(`/api/broadcast-message-assets${suffix}`)
     },

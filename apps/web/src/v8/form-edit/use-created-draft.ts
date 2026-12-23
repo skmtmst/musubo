@@ -54,7 +54,7 @@ export function useCreatedDraft({ accountId, id, revision, loaded, published, ca
       const impact = await api.forms.deleteImpact(id, accountId)
       if (!isCurrent() || !writable.current) return
       if (!impact.success || !impact.data.canDelete || impact.data.contentRevision !== ownRevision) {
-        setError('下書きの状態が変わったため消せません。入力は残っています。編集を続けて最新の状態を確認してください。')
+        setError('下書きの状態が変わったため削除できません。入力は残っています。編集を続けて最新の状態を確認してください。')
         return
       }
       try {
@@ -74,7 +74,7 @@ export function useCreatedDraft({ accountId, id, revision, loaded, published, ca
       forgetCreatedFormDraft(accountId, id); setExpected(null); leave()
     } catch (cause) {
       if (isCurrent()) setError(cause instanceof ApiError && cause.status === 409
-        ? 'ほかの人が更新したため消せません。入力は残っています。編集を続けて最新の状態を確認してください。'
+        ? 'ほかの人が更新したため削除できません。入力は残っています。編集を続けて最新の状態を確認してください。'
         : describeApiFailure(cause, '下書きの削除'))
     } finally { deleting.current = false; if (isCurrent()) setBusy(false) }
   }

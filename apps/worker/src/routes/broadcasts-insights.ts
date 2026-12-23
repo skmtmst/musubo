@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { commonVarTestError } from '../services/common-var-test-error.js';
 import { effectiveBroadcastSender, withBroadcastSender, mayUseBroadcastSender } from '../services/broadcast-sender.js';
 import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
@@ -381,6 +382,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
 
   let sent = 0;
   let failed = 0;
+  let couponBlocked = 0;
   const now = japanCalendar().toISOString().replace('Z', '+09:00');
 
   for (const friend of friends.results) {
@@ -397,11 +399,13 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
            VALUES (?, ?, 'outgoing', ?, ?, NULL, 'test', 'broadcast', ?, ?, ?, ?)`
       ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, now,accountId,sender?broadcast.sender_id:null,sender?JSON.stringify(sender):null)));
     } catch (err) {
-      logger.error("broadcasts.broadcasts_id_test_send_post_failed");
+      if (err instanceof CouponDeliveryBlockedError) couponBlocked++;
+      else logger.error("broadcasts.broadcasts_id_test_send_post_failed");
       failed++;
     }
   }
 
+  if (couponBlocked) return c.json({ success: false, sent, failed, code: COUPON_DELIVERY_CODE, error: COUPON_DELIVERY_MESSAGE }, 422);
   return c.json({ success: true, sent, failed });
 };
 
@@ -520,7 +524,43 @@ export const post__api_segments_count_5 = async (c: Context<Env, "/api/segments/
       return c.json({ success: false, error: ACCOUNT_ACCESS_ERROR }, 403);
     }
     const { buildPublicSegmentQuery } = await import('../services/segment-query.js');
-    const { sql, bindings } = buildPublicSegmentQuery(body.conditions as SegmentCondition);
+    const { findEmptyMemberTierIssue, validateConditionReferences } = await import('../services/segment-condition-owner.js');
+    const emptyTier = findEmptyMemberTierIssue(body.conditions as SegmentCondition);
+    if (emptyTier) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: emptyTier.error, reason: emptyTier.reason, kind: emptyTier.kind },
+        422,
+        ["conditions"],
+      );
+    }
+    let sql: string;
+    let bindings: unknown[];
+    try {
+      ({ sql, bindings } = buildPublicSegmentQuery(body.conditions as SegmentCondition));
+    } catch (segmentError) {
+      return inputError(
+        c,
+        { success: false, error: segmentError instanceof Error ? segmentError.message : 'Invalid segment conditions' },
+        400,
+        ["conditions"],
+      );
+    }
+    const refCheck = await validateConditionReferences(
+      c.env.DB,
+      accountId ?? null,
+      body.conditions as SegmentCondition,
+      undefined,
+      { allowArchived: true },
+    );
+    if (!refCheck.ok) {
+      return inputError(
+        c,
+        { success: false, code: 'CONDITION_REFERENCE_INVALID', error: refCheck.error, reason: refCheck.reason, kind: refCheck.kind },
+        422,
+        ["conditions"],
+      );
+    }
 
     const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
     const scoped = scopeSegmentQuery({ sql, bindings }, accountId

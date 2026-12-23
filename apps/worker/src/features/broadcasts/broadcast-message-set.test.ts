@@ -25,6 +25,17 @@ describe('一斉配信の複数吹き出し契約', () => {
     ]);
   });
 
+  it('名前だけのクーポンは従来の1通と複数吹き出しの両方で拒み、完成済みの1通は送れる', () => {
+    const partial = { assetId: 'coupon-1', assetName: '下書き' };
+    expect(() => parseBroadcastMessageParts({ messageType: 'coupon', messageContent: JSON.stringify(partial) })).toThrow('クーポンの内容');
+    expect(() => parseBroadcastMessageParts({
+      messageType: 'text', messageContent: '', messageBubbles: [{ type: 'coupon', content: partial }],
+    })).toThrow('クーポンの内容');
+    const complete = { ...partial, description: '特典', startsAt: '2026-01-01', endsAt: '2027-01-01' };
+    const parts = parseBroadcastMessageParts({ messageType: 'coupon', messageContent: JSON.stringify(complete) });
+    expect(buildMessages(parts)).toEqual([expect.objectContaining({ type: 'flex' })]);
+  });
+
   it('1〜5通を画面の保存形式からLINEの形式へ変換する', () => {
     const parts = parseBroadcastMessageParts({ messageType: 'text', messageContent: 'legacy', messageBubbles: bubbles });
     expect(parts).toHaveLength(5);

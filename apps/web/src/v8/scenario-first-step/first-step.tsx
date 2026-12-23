@@ -127,6 +127,7 @@ export default function ScenarioFirstStepV8() {
   /** 復元元の1通目。テンプレ一覧が読めていないときの内容保持に使う。 */
   const [restoredStep, setRestoredStep] = useState<ScenarioStep | null>(null)
   const [tags, setTags] = useState<Tag[]>([])
+  const [tagsStatus, setTagsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [body, setBody] = useState('')
   /** 差し込みをカーソルの位置に入れるために、入力欄そのものを持つ。 */
   const bodyRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement>(null)
@@ -147,6 +148,7 @@ export default function ScenarioFirstStepV8() {
   const [question, setQuestion] = useState<ScenarioQuestion>(() => emptyQuestion())
   const [kindState, setKindState] = useState<MessageKindState>(() => emptyMessageKindState())
   const [templates, setTemplates] = useState<Template[]>([])
+  const [templatesStatus, setTemplatesStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [templateId, setTemplateId] = useState('')
   const [image, setImage] = useState<ImageUploaderValue | null>(null)
   /** この画面で読めない保存値（Flexや壊れたJSON）。触らずに保存すると、そのまま送り返す（SCENARIO-02）。 */
@@ -212,6 +214,11 @@ export default function ScenarioFirstStepV8() {
     setError('')
     setLoadMissing(false)
     resetForm()
+    // 前のシナリオのアカウントの候補を、次の読み込みが失敗した時に選べるまま残さない。
+    setTags([])
+    setTagsStatus('loading')
+    setTemplates([])
+    setTemplatesStatus('loading')
     void (async () => {
       try {
         const res = await scenarioReferenceData.scenario(id)
@@ -228,14 +235,15 @@ export default function ScenarioFirstStepV8() {
         setScenario(res.data)
         // 対象タグ・テンプレートの候補はこのシナリオのアカウントだけ（R23横展開）。
         const candidateAccountId = res.data.lineAccountId ?? undefined
+        setTagsStatus('loading')
         void scenarioReferenceData.tags(candidateAccountId).then((tagRes) => {
           if (seq !== loadSeq.current) return
-          if (tagRes.success) setTags(tagRes.data)
-        })
+          if (tagRes.success) { setTags(tagRes.data); setTagsStatus('ready') } else setTagsStatus('error')
+        }, () => { if (seq === loadSeq.current) setTagsStatus('error') })
         void scenarioReferenceData.templates(candidateAccountId).then((tplRes) => {
           if (seq !== loadSeq.current) return
-          if (tplRes.success) setTemplates(tplRes.data as unknown as Template[])
-        })
+          if (tplRes.success) { setTemplates(tplRes.data as unknown as Template[]); setTemplatesStatus('ready') } else setTemplatesStatus('error')
+        }, () => { if (seq === loadSeq.current) setTemplatesStatus('error') })
         const first = [...res.data.steps].sort((a, b) => a.stepOrder - b.stepOrder)[0]
         if (first) {
           // 作成フローを途中で閉じて戻ったら、既存の1通目を出す。空へ戻すと保存で1通目が増える。
@@ -705,6 +713,7 @@ export default function ScenarioFirstStepV8() {
               onChange={(value) => { setTargetTagId(value); setTargetError('') }}
               error={targetError || undefined}
               aria-label="絞り込みに使うタグ"
+              candidatesStatus={tagsStatus}
               options={[{ value: '', label: '選んでください' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]}
             /></SaveErrorField>
           </div>
@@ -846,6 +855,7 @@ export default function ScenarioFirstStepV8() {
                 kind="template"
                 label="配信するテンプレート"
                 options={templates}
+                candidatesStatus={templatesStatus}
                 accountId={scenario?.lineAccountId ?? undefined}
                 value={templateId}
                 onChange={(value) => editTemplateId(value)}

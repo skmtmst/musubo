@@ -84,7 +84,7 @@ type KindFieldBase = {
   tagUsage?: TagPickerUsage
   label: string
   options: ReadonlyArray<EntityLike>
-  candidatesStatus?: 'loading' | 'ready' | 'error'
+  candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden'
   onRetryCandidates?: () => void
   /** 右の補足を差し替える（既定は更新日・停止中）。 */
   meta?: (row: EntityLike) => string | undefined
@@ -124,7 +124,7 @@ export function EntityKindField(props: KindFieldBase & ({ multiple?: false; valu
     const { label, options, disabled, disabledReason, readOnly, invalid, id, buttonRef, describedBy: suppliedDescription } = props
     const describedBy = [suppliedDescription, props['aria-describedby']].filter(Boolean).join(' ') || undefined
     const accountId = props.accountId === undefined ? account?.selectedAccountId ?? null : props.accountId
-    return <TagPickerField usage={props.tagUsage} id={id} buttonRef={buttonRef} describedBy={describedBy} multiple={Boolean(props.multiple)} label={label} options={options.map(row => ({ ...row, name: row.name ?? row.label ?? '' }))} accountId={accountId} value={props.multiple ? props.value : props.value ? [props.value] : []} onChange={ids => props.multiple ? props.onChange(ids) : props.onChange(ids[0] ?? '')} disabled={disabled} disabledReason={disabledReason} readOnly={readOnly} invalid={invalid} lockedReason={props.lockedReason} canChangeNow={props.canChangeNow} createDisabled={props.createDisabled} createLockedReason={props.createLockedReason} canCreateNow={props.canCreateNow} />
+    return <TagPickerField usage={props.tagUsage} id={id} buttonRef={buttonRef} describedBy={describedBy} multiple={Boolean(props.multiple)} label={label} options={options.map(row => ({ ...row, name: row.name ?? row.label ?? '' }))} accountId={accountId} value={props.multiple ? props.value : props.value ? [props.value] : []} onChange={ids => props.multiple ? props.onChange(ids) : props.onChange(ids[0] ?? '')} disabled={disabled} disabledReason={disabledReason} readOnly={readOnly} invalid={invalid} lockedReason={props.lockedReason} canChangeNow={props.canChangeNow} createDisabled={props.createDisabled} createLockedReason={props.createLockedReason} canCreateNow={props.canCreateNow} candidatesStatus={props.candidatesStatus} />
   }
   return <EntityKindPickerField {...props} />
 }
@@ -143,11 +143,11 @@ export function EntityKindPickerField(props: KindFieldBase & ({ multiple?: false
   const items = useMemo(() => toPickerItems(kind, options, meta), [kind, options, meta])
   const hasFolderInfo = items.some((item) => item.folderId !== undefined || item.folderIds !== undefined)
   const { folders, failed, load } = useEntityFolders(kind, accountId)
-  const candidatesPending = props.candidatesStatus === 'loading' || props.candidatesStatus === 'error'
+  const candidatesPending = props.candidatesStatus === 'loading' || props.candidatesStatus === 'error' || props.candidatesStatus === 'forbidden'
   const common = {
     label, noun: def.noun, icon: def.icon, items, candidatesStatus: props.candidatesStatus, folders: hasFolderInfo ? folders : undefined, foldersFailed: hasFolderInfo && failed,
     onOpen: hasFolderInfo ? load : undefined, placeholder, disabled, disabledReason, readOnly, invalid, description, id, buttonRef, describedBy,
-    state: props.candidatesStatus === 'loading' ? <ListState kind="loading" /> : props.candidatesStatus === 'error' ? <ListState kind="error" title={`${def.noun}を読み込めませんでした`} onRetry={props.onRetryCandidates} /> : undefined,
+    state: props.candidatesStatus === 'loading' ? <ListState kind="loading" /> : props.candidatesStatus === 'error' ? <ListState kind="error" title={`${def.noun}を読み込めませんでした`} onRetry={props.onRetryCandidates} /> : props.candidatesStatus === 'forbidden' ? <ListState kind="forbidden" title={`${def.noun}を見る権限がありません`} /> : undefined,
     createHref: candidatesPending ? undefined : def.createHref, createLabel: def.createLabel, actionHidden: props.actionHidden, lockedReason: props.lockedReason, canChangeNow: props.canChangeNow,
   }
   if (props.multiple) {
@@ -229,7 +229,7 @@ export function EntityKindPickerDialog({ kind, title, options, multiple = false,
   useEffect(() => { if (hasFolderInfo) load() }, [hasFolderInfo, load])
   const dialogTitle = title ?? `${def.noun}を選ぶ`
   if (multiple) {
-    return <EntityMultiPickerDialog title={dialogTitle} items={items} folders={hasFolderInfo ? folders : undefined} foldersFailed={hasFolderInfo && failed}
+    return <EntityMultiPickerDialog missingNoun={def.noun} title={dialogTitle} items={items} folders={hasFolderInfo ? folders : undefined} foldersFailed={hasFolderInfo && failed}
       initialIds={initialIds} unit={def.unit} allowEmpty={allowEmpty}
       confirmDisabled={confirmDisabled} confirmLockedReason={confirmLockedReason} canChangeNow={canChangeNow}
       createHref={def.createHref} createLabel={def.createLabel} onConfirm={onConfirm} onCancel={onCancel} />

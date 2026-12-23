@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import BulkRunDialog from './bulk-run-dialog'
+import BulkRunDialog from '@/test-utils/friends-bulk-run-dialog'
 
 // 自動専用・保管済みのタグを外すと、Worker は取り消せない操作（reversible=false）として返す。
 // 画面はその値を正にして、取り消せる案内を出さず、追加の確認を通してから実行し、取り消しの口を出さない。

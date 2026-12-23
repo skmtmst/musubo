@@ -94,7 +94,7 @@ export default function RankSettingsV8({
   const removeTicket = removeContext.current?.ticket ?? null
 
   const fields = useFieldValidation(drafts.flatMap((row, index) => [
-    ...(!row.name.trim() ? [{ id: `rank-name-${index}`, message: 'ランク名を入れるか、行を消してください。' }] : []),
+    ...(!row.name.trim() ? [{ id: `rank-name-${index}`, message: 'ランク名を入れるか、行を削除してください。' }] : []),
     ...(!Number.isFinite(parseYen(row.threshold)) || parseYen(row.threshold) < 0
       ? [{ id: `rank-threshold-${index}`, message: 'しきい値は0以上の金額で入れてください。' }] : []),
     ...(!Number.isFinite(parsePercent(row.rate)) || parsePercent(row.rate) < 0
@@ -415,7 +415,7 @@ export default function RankSettingsV8({
           <Card layout="vertical" padding="spacious" surface="standard" spacing="normal" aria-labelledby="nen-rank-list">
             <div className={styles.cardHead}>
               <h2 id="nen-rank-list" className={styles.cardTitle}>ランク</h2>
-              <p className={styles.cardDesc}>上から高い順。行の「…」から消すと、そのランクの会員を移し先のランクへ反映します</p>
+              <p className={styles.cardDesc}>上から高い順。行の「…」から削除すると、そのランクの会員を移し先のランクへ反映します</p>
             </div>
             <div className={styles.rankHeadRow} aria-hidden="true">
               <span className={styles.rankColName}>ランク名</span>
@@ -454,7 +454,7 @@ export default function RankSettingsV8({
                         label: 'ランクを削除する',
                         lockedReason: readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined,
                         disabled: isBase || busy,
-                        disabledReason: isBase ? 'いちばん下のランクは消せません' : undefined,
+                        disabledReason: isBase ? 'いちばん下のランクは削除できません' : undefined,
                         onSelect: () => askRemove(index),
                       }}
                     />
@@ -489,9 +489,9 @@ export default function RankSettingsV8({
         designHeaderPadding="var(--tpl-fm2-rank-dialog-head-pad)"
         confirmation
         tone="destructive"
-        title={`ランク「${removeName}」を消しますか？`}
+        title={`ランク「${removeName}」を削除しますか？`}
         busy={busy}
-        actionWidthReserve="idle" confirmLabel={moving > 0 ? `${formatNumber(moving)} 人を移して消す` : '消す'}
+        actionWidthReserve="idle" confirmLabel={moving > 0 ? `${formatNumber(moving)} 人を移して削除する` : '削除する'}
         cancelLabel="キャンセル"
         onConfirm={!removePreview || removePreview.version !== settings.rules?.version || moving > 0 && !replacement ? undefined : () => removeRank(removeTicket)}
         onCancel={() => { removeContext.current = null; removeGeneration.current += 1; setRemovePreview(null); setRemoveTarget(null) }}
@@ -501,8 +501,8 @@ export default function RankSettingsV8({
           {/* 説明は題の行（×と並ぶ）ではなく、窓の幅いっぱいに置く（dEv6G）。 */}
           <p className={styles.removeDesc}>
             {!removePreview ? removePreviewError ? '会員を確認できません。閉じてもう一度お試しください。' : '対象の会員を確認しています。' : removePreview.version!==settings.rules?.version ? 'ランク設定が変わりました。閉じて最新の状態を確認してください。' : moving > 0
-              ? `このランクには会員が ${formatNumber(moving)} 人います。消す前に、移す先のランクを決めてください。`
-              : 'このランクに会員はいません。消すと、ランクの一覧から外れます。'}
+              ? `このランクには会員が ${formatNumber(moving)} 人います。削除する前に、移す先のランクを決めてください。`
+              : 'このランクに会員はいません。削除すると、ランクの一覧から外れます。'}
           </p>
           {moving > 0 ? (<>
             <Field label="移す先のランク" requirement={{ required: true }}>

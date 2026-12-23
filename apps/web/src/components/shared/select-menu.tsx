@@ -191,6 +191,8 @@ export interface SelectMenuOptionProps {
   disabled?: boolean
   /** 行の先頭の印（状態の色の点など）。 */
   leading?: ReactNode
+  /** 行の名前を状態の札で描く。 */
+  pill?: ReactNode
   /** 名前の下の1行の説明（「押したら」の一覧 YPzmo）。渡すと行が2段になる。多い候補を間引く一覧では使わない。 */
   description?: string
   onSelect: () => void
@@ -206,6 +208,7 @@ export function SelectMenuOption({
   active = false,
   disabled = false,
   leading,
+  pill,
   description,
   onSelect,
   onHover,
@@ -214,7 +217,7 @@ export function SelectMenuOption({
 }: SelectMenuOptionProps) {
   return (
     // 説明つきの行も、選択肢の名前は名前だけ（説明は見た目と title で出す）。
-    <li role="option" aria-selected={selected} aria-setsize={setSize} aria-posinset={posInSet} aria-label={description ? label : undefined} className={styles.row}>
+    <li role="option" aria-selected={selected} aria-setsize={setSize} aria-posinset={posInSet} aria-label={description || pill ? label : undefined} className={styles.row}>
       <button
         type="button"
         className={styles.item}
@@ -222,18 +225,19 @@ export function SelectMenuOption({
         data-selected={selected || undefined}
         data-active={active || undefined}
         data-described={description ? '' : undefined}
+        data-has-pill={pill && !description ? '' : undefined}
         onMouseEnter={onHover}
         onClick={onSelect}
         title={description ? `${label}：${description}` : trailing ? `${label}：${trailing}` : label}
       >
-        {leading ? <span className={styles.leading} aria-hidden="true">{leading}</span> : null}
+        {leading && !pill ? <span className={styles.leading} aria-hidden="true">{leading}</span> : null}
         {description ? (
           <span className={styles.texts}>
             <span className={styles.label}>{label}</span>
             <span className={styles.description}>{description}</span>
           </span>
         ) : (
-          <span className={styles.label}>{label}</span>
+          <span className={styles.label}>{pill ?? label}</span>
         )}
         {trailing ? <span className={styles.trailing}>{trailing}</span> : null}
         {selected ? <Check className={styles.check} aria-hidden="true" /> : null}

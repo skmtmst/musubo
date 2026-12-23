@@ -17,6 +17,6 @@ it('画像を読めない時は壊れた画像を代替へ変え、差し替え�
   view.rerender(<MediaSlot title="画像を追加" previewAlt="入力用の画像" value="/next.png" onFile={onFile} onRemove={onRemove} />)
   expect(screen.getByRole('img', { name: '入力用の画像' }).tagName).toBe('IMG')
   expect(screen.queryByRole('img', { name: '画像を表示できません' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '消す' }))
+  fireEvent.click(screen.getByRole('button', { name: '削除する' }))
   expect(onRemove).toHaveBeenCalledOnce()
 })

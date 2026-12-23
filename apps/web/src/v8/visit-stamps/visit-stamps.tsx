@@ -647,7 +647,7 @@ function VisitStampsScreen() {
                       </span>
                       {ro ? null : (
                         <RowActions menuButtonProps={{ disabled: saving }} subjectName={reward.name} menuItems={[{ id: 'edit', label: '特典を変更する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setRewardEdit(reward) } }]}
-                          destructiveItem={settings.rewards.length > 1 ? { id: 'delete', label: '特典を消す', onSelect: () => set({ rewards: settings.rewards.filter((r) => r.id !== reward.id) }) } : undefined} />
+                          destructiveItem={settings.rewards.length > 1 ? { id: 'delete', label: '特典を削除する', onSelect: () => set({ rewards: settings.rewards.filter((r) => r.id !== reward.id) }) } : undefined} />
                       )}
                     </div>
                   ))}
@@ -701,7 +701,7 @@ function VisitStampsScreen() {
                       <span className={styles.sub} title={multiplierDetail(m)}>{m.active === false ? `止めています・${multiplierDetail(m)}` : multiplierDetail(m)}</span>
                     </span>
                     {ro ? null : <RowActions menuButtonProps={{ disabled: saving }} subjectName={multiplierName(m)} menuItems={[{ id: 'edit', label: '倍率を変更する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setMultEdit(i) } }]}
-                      destructiveItem={{ id: 'delete', label: '倍率を消す', onSelect: () => set({ multipliers: settings.multipliers.filter((_, k) => k !== i) }) }} />}
+                      destructiveItem={{ id: 'delete', label: '倍率を削除する', onSelect: () => set({ multipliers: settings.multipliers.filter((_, k) => k !== i) }) }} />}
                   </div>
                 ))}
                 <div className={styles.switchRow}>
@@ -891,7 +891,12 @@ function VisitStampsScreen() {
       {canManage && tab === 'settings' ? (
         <div className={tpl.footer} data-template-region="footer">
           <StickyBar
-            status={hasUnsavedChanges ? '保存していない変更があります' : cards !== null && draftReady && !card ? 'まだ公開していません' : undefined}
+            status={(
+              <>
+                {hasUnsavedChanges ? <><span data-status-line>保存していない変更があります</span>{' ・ '}</> : cards !== null && draftReady && !card ? <><span data-status-line>まだ公開していません</span>{' ・ '}</> : null}
+                <span data-status-line>保存するとお客さまのカードにすぐ反映されます</span>
+              </>
+            )}
             actions={(
               <>
                 <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; resetDraft(card) }}>キャンセル</Button>

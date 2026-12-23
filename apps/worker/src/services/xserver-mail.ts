@@ -1,6 +1,7 @@
 import { connect } from 'cloudflare:sockets';
 import { assertQaOutboundAllowed } from './staging-qa-safety.js';
 import PostalMime, { type Address } from 'postal-mime';
+import { markMailNotSent } from './mail-not-sent.js';
 import { NEN_FROM_NAME } from './mail-from-name.js';
 import { storeSupportEmail } from './support-email-store.js';
 
@@ -281,6 +282,11 @@ function safeHeader(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
+/** 相手が返した番号付きの断り。SMTP の 4xx・5xx はどちらも「受け取らない」という確定の返事。 */
+class SmtpReplyError extends Error {
+  constructor(message: string, readonly refused: boolean) { super(message); }
+}
+
 async function smtpResponse(transport: MailSocket, expected: number): Promise<void> {
   const lines: string[] = [];
   let code = '';
@@ -290,7 +296,9 @@ async function smtpResponse(transport: MailSocket, expected: number): Promise<vo
     if (!code) code = line.slice(0, 3);
     if (line.startsWith(`${code} `)) break;
   }
-  if (Number(code) !== expected) throw new Error(`SMTP_${expected}_FAILED:${lines.join(' | ').slice(0, 300)}`);
+  if (Number(code) !== expected) {
+    throw new SmtpReplyError(`SMTP_${expected}_FAILED:${lines.join(' | ').slice(0, 300)}`, /^[45]\d\d$/.test(code));
+  }
 }
 
 async function smtpCommand(transport: MailSocket, command: string, expected: number): Promise<void> {
@@ -298,7 +306,20 @@ async function smtpCommand(transport: MailSocket, command: string, expected: num
   await smtpResponse(transport, expected);
 }
 
+/** 本文を渡す前の失敗と、相手が断った失敗には markMailNotSent の印を付けて投げる。 */
 export async function sendXServerMail(env: XServerMailEnv, input: SendMailInput): Promise<string> {
+  const progress = { bodyStarted: false };
+  try {
+    return await transmitMail(env, input, progress);
+  } catch (error) {
+    if (!progress.bodyStarted || (error instanceof SmtpReplyError && error.refused)) markMailNotSent(error);
+    throw error;
+  }
+}
+
+async function transmitMail(
+  env: XServerMailEnv, input: SendMailInput, progress: { bodyStarted: boolean },
+): Promise<string> {
   assertQaOutboundAllowed();
   const config = requireConfig(env);
   const plain = new MailSocket(connect(
@@ -339,6 +360,7 @@ export async function sendXServerMail(env: XServerMailEnv, input: SendMailInput)
         `--${boundary}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', foldBase64(encodeBase64(input.html)),
         `--${boundary}--`, ''].join('\r\n')
       : `${foldBase64(encodeBase64(input.body))}\r\n`;
+    progress.bodyStarted = true;
     await transport.write(`${headers.join('\r\n')}\r\n\r\n${content}.\r\n`);
     await smtpResponse(transport, 250);
     await smtpCommand(transport, 'QUIT', 221).catch(() => undefined);

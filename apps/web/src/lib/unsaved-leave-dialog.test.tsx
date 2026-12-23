@@ -171,7 +171,7 @@ for (const withSave of [false, true]) it(`任意の口を省略したDOMは追�
 
 it('保存成功は専用の移動だけを実行し、下書きを消す処理を通らない', async () => {
   const onSave = vi.fn(async () => true), onConfirm = vi.fn(), onSavedLeave = vi.fn(), onCancel = vi.fn()
-  render(<UnsavedLeaveDialog open saveLabel="下書きを残して移る" discardLabel="下書きを消して移る" onSave={onSave} onSavedLeave={onSavedLeave} onConfirm={onConfirm} onCancel={onCancel} />)
+  render(<UnsavedLeaveDialog open saveLabel="下書きを残して移る" discardLabel="下書きを削除して移る" onSave={onSave} onSavedLeave={onSavedLeave} onConfirm={onConfirm} onCancel={onCancel} />)
   fireEvent.click(screen.getByRole('button', { name: '下書きを残して移る' }))
   await waitFor(() => expect(onSavedLeave).toHaveBeenCalledTimes(1))
   expect(onSave).toHaveBeenCalledTimes(1)
@@ -190,15 +190,15 @@ it('保存失敗時は専用の移動も破棄もせず、従来どおり編集�
 
 for (const withSave of [false, true]) it(`破棄は元の処理へ届き、失敗は窓内に残り、理由を消せる（保存あり=${withSave}）`, () => {
   const onConfirm = vi.fn(), onSave = vi.fn(async () => true), onSavedLeave = vi.fn(), onCancel = vi.fn()
-  const props = { open: true, discardLabel: '下書きを消して移る', onConfirm, onSave: withSave ? onSave : undefined, onSavedLeave, onCancel }
+  const props = { open: true, discardLabel: '下書きを削除して移る', onConfirm, onSave: withSave ? onSave : undefined, onSavedLeave, onCancel }
   const view = render(<UnsavedLeaveDialog {...props} />)
-  fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' }))
+  fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' }))
   expect(onConfirm).toHaveBeenCalledTimes(1)
   expect(onSave).not.toHaveBeenCalled()
   expect(onSavedLeave).not.toHaveBeenCalled()
-  view.rerender(<UnsavedLeaveDialog {...props} error="下書きを消せませんでした。もう一度お試しください。" />)
+  view.rerender(<UnsavedLeaveDialog {...props} error="下書きを削除できませんでした。もう一度お試しください。" />)
   const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]') as HTMLElement
-  expect(within(dialog).getByRole('alert').textContent).toContain('下書きを消せませんでした')
+  expect(within(dialog).getByRole('alert').textContent).toContain('下書きを削除できませんでした')
   expect(onCancel).not.toHaveBeenCalled()
   view.rerender(<UnsavedLeaveDialog {...props} error={undefined} />)
   expect(within(dialog).queryByRole('alert')).toBeNull()
@@ -206,10 +206,10 @@ for (const withSave of [false, true]) it(`破棄は元の処理へ届き、失�
 
 it('削除を待つ間は保存・破棄・×を使えず、終われば閉じられる', () => {
   const onConfirm = vi.fn(), onCancel = vi.fn(), onSave = vi.fn(async () => true)
-  const props = { open: true, onConfirm, onCancel, onSave, saveLabel: '下書きを残して移る', discardLabel: '下書きを消して移る' }
+  const props = { open: true, onConfirm, onCancel, onSave, saveLabel: '下書きを残して移る', discardLabel: '下書きを削除して移る' }
   const view = render(<UnsavedLeaveDialog {...props} busy />)
   fireEvent.click(screen.getByRole('button', { name: '下書きを残して移る' }))
-  fireEvent.click(screen.getByRole('button', { name: '下書きを消して移る' }))
+  fireEvent.click(screen.getByRole('button', { name: '下書きを削除して移る' }))
   const close = screen.getByRole('button', { name: '閉じる' }) as HTMLButtonElement
   expect(close.disabled).toBe(true)
   fireEvent.click(close)

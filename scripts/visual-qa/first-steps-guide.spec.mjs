@@ -10,14 +10,14 @@ async function chooseCourseDuration(page, label) {
   await page.getByRole('option', { name: label, exact: true }).getByRole('button').click()
 }
 
-test('店舗に初めて入ったときは開店準備から始まる', async ({ page }) => {
+test('店舗に初めて入ったときははじめの設定から始まる', async ({ page }) => {
   await openFixture(page)
   await page.route('**/api/getting-started/guide?**', async route => {
     if (route.request().method() !== 'GET') return route.fallback()
     await route.fulfill({ json: { success: true, data: { phase: 'idle', stepKey: null, procedureIndex: 1, updatedAt: null } } })
   })
   await page.goto(base)
-  const popup = page.getByRole('dialog', { name: '開店準備を始めましょう' })
+  const popup = page.getByRole('dialog', { name: 'はじめの設定を始めましょう' })
   await expect(popup).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'ようこそ' })).toHaveCount(0)
   await page.reload()
@@ -65,7 +65,7 @@ test('Webhookが一致した時だけ0/8から次へ進める', async ({ page })
     }] } } })
   })
   await page.goto(base)
-  await expect(page.getByText(/開店準備 0\/8.*再開できます/)).toBeVisible()
+  await expect(page.getByText(/はじめの設定 0\/8.*再開できます/)).toBeVisible()
   await page.getByRole('button', { name: 'ガイドで進める', exact: true }).click()
   await expect(page).toHaveURL(/\/accounts$/)
   const rowMenu = page.locator(`[data-row-id="${accountId}"]`).locator('[data-row-menu]')
@@ -160,7 +160,7 @@ test('Penの5つの型を表示し、欄のエラーを確認してから保存�
 test('狭いPCでもスワイプを案内せず、設定の操作はカードに収まる', async ({ page }, testInfo) => {
   await openFixture(page, { width: 454 })
   await page.goto(base)
-  const popup = page.getByRole('dialog', { name: '開店準備を始めましょう' })
+  const popup = page.getByRole('dialog', { name: 'はじめの設定を始めましょう' })
   await expect(popup.getByRole('button', { name: 'あとで', exact: true })).toBeVisible()
   await expect(popup.getByText('閉じたあとは右上', { exact: false })).toBeVisible()
   await popup.getByRole('button', { name: 'あとで', exact: true }).click()
@@ -242,7 +242,7 @@ test('一時停止中に受付を止めても最初の未完了項目から始�
   await save.click()
   await expect(page.getByText('配分を保存しました。', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'ダッシュボード', exact: true }).click()
-  await expect(page.getByRole('banner').getByRole('link', { name: /開店準備 6\/8。はじめの設定を開く/ })).toBeVisible()
+  await expect(page.getByRole('banner').getByRole('link', { name: /はじめの設定 6\/8。はじめの設定を開く/ })).toBeVisible()
   await page.getByRole('button', { name: '最初から始める', exact: true }).click()
   await page.getByRole('dialog', { name: /リッチメニューを選ぶ/ }).getByRole('button', { name: 'これにする', exact: true }).first().click()
   await expect(page).toHaveURL(/\/restaurant-test\/inventory$/, { timeout: 15000 })
@@ -789,16 +789,16 @@ test('リッチメニューがすでに公開中なら公開案内を飛ばす',
   await page.screenshot({ path: info.outputPath('after-already-published.png') })
 })
 
-test('スマホの上部の開店準備からはじめの設定へ移る', async ({ browser }, info) => {
+test('スマホの上部のはじめの設定からはじめの設定へ移る', async ({ browser }, info) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 900 }, hasTouch: true, isMobile: true })
   const page = await context.newPage()
   try {
     await openFixture(page, { width: 390, height: 900 })
     await page.goto(base)
-    const popup = page.getByRole('dialog', { name: '開店準備を始めましょう' })
+    const popup = page.getByRole('dialog', { name: 'はじめの設定を始めましょう' })
     await popup.getByRole('button', { name: /あとで/ }).tap()
     await expect(popup).toHaveCount(0)
-    const chip = page.getByRole('link', { name: /開店準備.*はじめの設定を開く/ })
+    const chip = page.getByRole('link', { name: /はじめの設定.*はじめの設定を開く/ })
     await expect(chip).toBeInViewport()
     await expect(chip).toHaveAttribute('href', '/getting-started')
     await page.screenshot({ path: info.outputPath('mobile-guide-link.png') })

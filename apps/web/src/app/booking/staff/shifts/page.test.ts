@@ -103,12 +103,12 @@ describe('受付枠・営業時間・休業日の実動作と見本データ', (
     render(React.createElement(BookingSettingsV8, { accountId: 'acc-1' }))
     await screen.findByText('冬季休業')
 
-    fireEvent.click(screen.getByRole('button', { name: '削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '削除する' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog.textContent).toContain('を削除しますか？')
     expect(fx.deleteException).not.toHaveBeenCalled()
 
-    const confirmBtn = Array.from(dialog.querySelectorAll('button')).find((b) => /消す|削除/.test(b.textContent ?? '')) as HTMLButtonElement
+    const confirmBtn = Array.from(dialog.querySelectorAll('button')).find((b) => /削除する|削除/.test(b.textContent ?? '')) as HTMLButtonElement
     fireEvent.click(confirmBtn)
     await waitFor(() => {
       expect(fx.deleteException).toHaveBeenCalledWith('acc-1', 'ex-1', 2)
@@ -120,7 +120,7 @@ describe('受付枠・営業時間・休業日の実動作と見本データ', (
     fx.editable = false
     render(React.createElement(BookingSettingsV8, { accountId: 'acc-1' }))
     await screen.findByText('冬季休業')
-    const delBtn = screen.getByRole('button', { name: '削除' }) as HTMLButtonElement
+    const delBtn = screen.getByRole('button', { name: '削除する' }) as HTMLButtonElement
     expect(delBtn.getAttribute('aria-disabled') === 'true' || delBtn.disabled).toBe(true)
     fireEvent.click(delBtn)
     expect(fx.deleteException).not.toHaveBeenCalled()

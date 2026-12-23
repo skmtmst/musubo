@@ -1,6 +1,7 @@
 'use client'
 
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
+import { supportMarkPill } from '@/components/shared/status-pill'
 import type { EntityKind } from '@/components/shared/entity-picker-sources'
 import { useEffect, useMemo, useState } from 'react'
 import type { FriendBulkOperation } from '@line-crm/shared'
@@ -11,7 +12,7 @@ import { Field, TextArea } from '@/components/shared/form-controls'
 import ListState from '@/components/shared/list-state'
 import type { BulkOperationInput } from './bulk-operation-input'
 
-type Choice = { id: string; name: string; versionId?: string; folderId?: string | null; groupId?: string | null }
+type Choice = { id: string; name: string; color?: string | null; versionId?: string; folderId?: string | null; groupId?: string | null }
 export type BulkTagChoice = Choice & { lineAccountId?: string | null; manualAssignmentAllowed?: boolean; status?: 'active' | 'archived' }
 /** 一括付与の候補は単体の付与（TagPickerField の manual-assignment）と同じ判定。ランクも manualAssignmentAllowed=false で返る。 */
 function canAssignTag(tag: BulkTagChoice, accountId: string | null) {
@@ -107,7 +108,7 @@ export default function BulkOperationEditor({ kind, accountId, tags, input, onCh
     <>
       <Field label={label} required>
         <EntitySelect kind={ENTITY_KIND_BY_OP[kind]} clearable size="full" aria-label={label} placeholder="選んでください" value={input.resourceId} disabled={disabled}
-          options={items.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))}
+          options={items.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name, pill: kind === 'set_support' && item.id !== '__none' ? supportMarkPill(item) : undefined }))}
           onChange={(value) => {
             const choice = items.find((item) => item.id === value)
             onChange({ ...input, resourceId: choice?.id ?? '', resourceName: choice?.name ?? '', versionId: choice?.versionId ?? '' })

@@ -88,16 +88,16 @@ export function useFirstMessageArrived(accountId: string | null, steps: Readonly
 }
 
 /**
- * 閲覧のみの人は開店準備の進み具合を読めない（サーバーが権限なしで断る）。
+ * 閲覧のみの人ははじめの設定の進み具合を読めない（サーバーが権限なしで断る）。
  * 読みに行かず、断られた時と同じ「権限がありません」の形で返す。
  */
-const READ_ONLY_SETUP_ERROR = Object.freeze({ status: 403, message: '閲覧のみの権限では開店準備の進み具合を読めません' })
+const READ_ONLY_SETUP_ERROR = Object.freeze({ status: 403, message: '閲覧のみの権限でははじめの設定の進み具合を読めません' })
 
 /**
  * はじめにやることの状態と案内。
  * - `storedMaxAgeMs`：同じタブで新しく読んだ結果をこの長さまで使い回し、開いた時の読み込みを省く（札だけを出す画面向け）。
  * - `defaultFolded`：保存した開閉がない入口で、最初に畳むか（既定は開く）。
- * - `progressOnlyWhenShown`：開店準備を閉じている人には、業種の設定（札の数のための実測）を読まない。
+ * - `progressOnlyWhenShown`：はじめの設定を閉じている人には、業種の設定（札の数のための実測）を読まない。
  */
 export function useFirstSteps(accountId: string | null, role: string | null, options: { qrOpen?: boolean; style?: AccountStyle | null; storeId?: string | null; enabled?: boolean; watchFirstMessage?: boolean; watchWaiting?: boolean; cacheScope?: string; storedMaxAgeMs?: number; progressOnlyWhenShown?: boolean; defaultFolded?: boolean } = {}) {
   const readOnly = role === 'viewer'

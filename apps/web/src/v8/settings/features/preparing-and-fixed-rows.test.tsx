@@ -111,12 +111,12 @@ describe('機能設定（飲食店）：準備中の行と消せない行', () =
     const names = [...card.querySelectorAll('li')].map((item) => item.querySelector('span')?.textContent)
     expect(names.indexOf('友だち追加URL')).toBe(names.indexOf('友だち追加時') + 1)
     const row = [...card.querySelectorAll('li')].find((item) => item.textContent?.includes('友だち追加URL'))!
-    expect(row.textContent).toContain('消せない')
+    expect(row.textContent).toContain('削除できない')
     expect(within(row).queryByRole('switch')).toBeNull()
     // 「すべてオフ」にしても、この行は消せないまま残る。
     await act(async () => { fireEvent.click(within(card).getByRole('button', { name: /すべてオフ/ })) })
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'この区分をすべてオフにしますか？' })).getByRole('button', { name: '下書きをオフにする' })) })
-    expect(row.textContent).toContain('消せない')
+    expect(row.textContent).toContain('削除できない')
     // 成果と分析には出さない（2か所に出さない）。
     const results = await openGroup('成果と分析')
     expect(results.textContent).not.toContain('友だち追加URL')

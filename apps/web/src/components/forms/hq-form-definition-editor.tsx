@@ -45,6 +45,7 @@ const HEADER_TAB = -1
 export default function HqFormDefinitionEditor({
   definition,
   refs = EMPTY_REFS,
+  tagsStatus,
   saving = false,
   error = '',
   notice = '',
@@ -53,6 +54,8 @@ export default function HqFormDefinitionEditor({
 }: {
   definition: FormDefinition
   refs?: FormRefs
+  /** 付けるタグの候補（refs.tags）の読み込みの状態。渡さない時は候補を読み終えた物として扱う。 */
+  tagsStatus?: 'loading' | 'ready' | 'error'
   saving?: boolean
   error?: string
   notice?: string
@@ -223,7 +226,7 @@ export default function HqFormDefinitionEditor({
     <div className="mb-4 grid gap-4 rounded-card border content-card bg-canvas p-4 sm:grid-cols-2 xl:grid-cols-4">
       <Field label="フォーム名" htmlFor="hq-form-name" required><TextInput id="hq-form-name" value={value.name} onChange={event => setValue(current => ({ ...current, name: event.target.value }))} /></Field>
       <Field label="公開状態"><p className="rounded-control border border-hairline bg-canvas-sunken px-3 py-2 text-sm">配布先へ非公開の下書きとして保存</p></Field>
-      <Field label="回答したときに付けるタグ" htmlFor="hq-form-tag"><EntitySelect kind="tag" aria-label="回答したときに付けるタグ" id="hq-form-tag" value={value.onSubmitTagId} onChange={tagId => setValue(current => ({ ...current, onSubmitTagId: tagId }))} options={[{ value: '', label: '— 付けない —' }, ...portableRefs.tags.map(tag => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]} /></Field>
+      <Field label="回答したときに付けるタグ" htmlFor="hq-form-tag"><EntitySelect kind="tag" aria-label="回答したときに付けるタグ" id="hq-form-tag" candidatesStatus={tagsStatus} value={value.onSubmitTagId} onChange={tagId => setValue(current => ({ ...current, onSubmitTagId: tagId }))} options={[{ value: '', label: '— 付けない —' }, ...portableRefs.tags.map(tag => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))]} /></Field>
       <Field label="回答用URL"><p className="rounded-control border border-hairline bg-canvas-sunken px-3 py-2 text-sm text-ink-faint">配布先で発行</p></Field>
     </div>
     <div className="grid gap-4 xl:grid-cols-3">
@@ -251,6 +254,6 @@ export default function HqFormDefinitionEditor({
     <ConfirmDialog open={renameSectionIndex !== null} title="ページの名前を変更" description="ページ名を入力してください。" confirmLabel="保存する" onCancel={() => { setRenameSectionIndex(null); setRenameSectionName('') }} onConfirm={applySectionName}>
       <Field label="ページの名前" htmlFor="hq-form-section-name"><TextInput id="hq-form-section-name" value={renameSectionName} onChange={event => setRenameSectionName(event.target.value)} /></Field>
     </ConfirmDialog>
-    <ConfirmDialog open={removeSectionIndex !== null} title="ページを削除" description={removeSectionIndex === null ? '' : (() => { const target = layout.sections[removeSectionIndex]; if (!target) return ''; const branchCount = formJumpsInto(layout, target.id); return `ページ「${target.name}」のブロック${formatNumber(target.blocks.length)}個を外します。${branchCount ? ` 分岐${formatNumber(branchCount)}件は「次へ進む」に戻ります。` : ''} 元に戻すで復元できます。集まった回答は消えません。` })()} confirmLabel="削除する" onCancel={() => setRemoveSectionIndex(null)} onConfirm={() => { if (removeSectionIndex !== null) removeSectionNow(removeSectionIndex) }} />
+    <ConfirmDialog open={removeSectionIndex !== null} title="ページを削除する" description={removeSectionIndex === null ? '' : (() => { const target = layout.sections[removeSectionIndex]; if (!target) return ''; const branchCount = formJumpsInto(layout, target.id); return `ページ「${target.name}」のブロック${formatNumber(target.blocks.length)}個を外します。${branchCount ? ` 分岐${formatNumber(branchCount)}件は「次へ進む」に戻ります。` : ''} 元に戻すで復元できます。集まった回答は消えません。` })()} confirmLabel="削除する" onCancel={() => setRemoveSectionIndex(null)} onConfirm={() => { if (removeSectionIndex !== null) removeSectionNow(removeSectionIndex) }} />
   </div>
 }

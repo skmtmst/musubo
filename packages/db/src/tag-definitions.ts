@@ -672,7 +672,7 @@ const REFERENCE_META: Record<keyof TagDeleteImpactReferences, { kind: string; na
   templates: { kind: 'template', name: 'テンプレート', href: '/templates' },
   webinars: { kind: 'webinar', name: 'ウェビナー', href: '/webinars' },
   reminders: { kind: 'reminder', name: 'リマインダ', href: '/reminders' },
-  entryRoutes: { kind: 'entry_route', name: '流入リンク', href: '/entry-routes' },
+  entryRoutes: { kind: 'entry_route', name: '友だち追加URL', href: '/entry-routes' },
   trackedLinks: { kind: 'tracked_link', name: '計測リンク', href: '/tracked-links' },
   bookingMenus: { kind: 'booking', name: '予約', href: '/booking-settings' },
   affiliateOffers: { kind: 'affiliate', name: 'アフィリエイト', href: '/affiliates' },

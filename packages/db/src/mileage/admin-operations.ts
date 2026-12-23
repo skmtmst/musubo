@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 export { getMileageHistoryPeriodSummary } from './history-summary.js';
 import { getActionScoreBands } from '../action-score-rules';
 import { publishedRuleContentFromDraft } from './rules.js';
@@ -457,7 +458,7 @@ export async function getMileageFriendsV6(
               ORDER BY julianday(ml.occurred_at) DESC,julianday(ml.created_at) DESC,ml.id DESC LIMIT 1) AS last_action_json
        FROM selected s LEFT JOIN ledger l ON l.beneficiary_key = s.beneficiary_key
        LEFT JOIN expiring e ON e.beneficiary_key = s.beneficiary_key
-      WHERE (? = '' OR s.display_name LIKE '%' || ? || '%')
+      WHERE (? = '' OR ${containsText('s.display_name')})
         AND (? = '' OR s.friend_id = ?)
       ORDER BY available DESC, s.display_name, s.friend_id LIMIT ? OFFSET ?`,
   ).bind(...binds, JSON.stringify(input.visibleAccountIds), JSON.stringify(input.visibleAccountIds), input.search, input.search, input.friendId ?? '', input.friendId ?? '', input.limit, input.offset).all<Record<string, unknown>>();
@@ -470,7 +471,7 @@ export async function getMileageFriendsV6(
     `${ctes}
      SELECT (SELECT COUNT(*) FROM selected) AS total_members,
             (SELECT COUNT(*) FROM selected s
-              WHERE (? = '' OR s.display_name LIKE '%' || ? || '%')
+              WHERE (? = '' OR ${containsText('s.display_name')})
                 AND (? = '' OR s.friend_id = ?)) AS filtered_members,
             (SELECT COUNT(*) FROM ledger WHERE available > 0 OR pending > 0) AS with_balance_count,
             (SELECT COALESCE(SUM(available), 0) FROM ledger) AS available,

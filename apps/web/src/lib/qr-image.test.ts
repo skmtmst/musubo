@@ -19,7 +19,7 @@ const QR_PAGES = [
 ]
 
 describe('QRライブラリの表示時読み込み(PERF-09)', () => {
-  it('流入リンクのQRの窓はWorkerの画像を使う', () => {
+  it('友だち追加URLのQRの窓はWorkerの画像を使う', () => {
     const dialog = fs.readFileSync(path.join(SRC, 'v8/inflow-links/qr-dialog.tsx'), 'utf8')
     expect(dialog).toContain('<DashboardQrDialog')
     expect(dialog).toContain('stopped: route.isActive === false')

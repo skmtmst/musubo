@@ -1,3 +1,5 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE } from './coupon-delivery-error.js';
+import { failOutboundSend } from './outbound-idempotency.js';
 import {
   getFriendById,
   getFriendByLineUserIdForAccount,
@@ -492,6 +494,7 @@ export async function testReminderDraft(
     };
   }
 
+  if (reservation.kind === 'failed' && reservation.code === COUPON_DELIVERY_CODE) throw new CouponDeliveryBlockedError();
   if (reservation.kind !== 'acquired' && reservation.kind !== 'retry') {
     throw new Error('REMINDER_TEST_DELIVERY_UNCONFIRMED');
   }
@@ -499,7 +502,10 @@ export async function testReminderDraft(
   if (!account) throw new Error('REMINDER_LINE_ACCOUNT_NOT_FOUND');
   const built = await buildReminderStepMessage(db, step, friend, new Date(), 'test_send');
   const response = await new LineClient(account.channel_access_token)
-    .pushMessageWithRequestId(friend.line_user_id, built.messages??[built.message], requestKey);
+    .pushMessageWithRequestId(friend.line_user_id, built.messages??[built.message], requestKey).catch(async error => {
+      if (error instanceof CouponDeliveryBlockedError) await failOutboundSend(db,{key:requestKey,leaseToken:reservation.leaseToken,status:'failed',code:error.code,retryable:false,nextRetryAt:null,now});
+      throw error;
+    });
   const logId = crypto.randomUUID();
   await db.batch([
     ...(built.messageParts??[built]).map((part,index)=>db.prepare(

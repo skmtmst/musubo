@@ -111,7 +111,7 @@ describe('R37 共通情報のフォルダの名前変更・削除', () => {
     await render()
     await click(sidePanel()?.querySelector('button[aria-label="フォルダ「店舗案内」の操作"]'))
     expect(menuItem('名前を変更する')).toBeDefined()
-    await click(menuItem('消す'))
+    await click(menuItem('削除する'))
     expect(document.body.textContent).toContain('中の共通情報 1 件は消えずに「未分類」へ移ります')
     expect(removeFolder).not.toHaveBeenCalled()
     const readsBefore = listVars.mock.calls.length

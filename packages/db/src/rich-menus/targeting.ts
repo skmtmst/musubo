@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import { type RichMenuTargetingCandidate } from './types.js';
 
 
@@ -74,11 +75,6 @@ export function normalizeRichMenuSearchText(value: string): string {
   return value.toLowerCase().replace(/[\s　]+/g, '');
 }
 
-/** LIKE のワイルドカードを持ち込まないよう、検索語をリテラル扱いにする。 */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
-
 /**
  * ボタン名（area.label）が正規化クエリに部分一致する group の id 一覧。
  * account の境目はここで絞る。別アカウントのボタン名が検索に混ざらない。
@@ -97,10 +93,9 @@ export async function listRichMenuGroupIdsByAreaLabel(
          JOIN rich_menu_groups g ON g.id = p.group_id
         WHERE g.account_id = ?
           AND a.label IS NOT NULL
-          AND REPLACE(REPLACE(LOWER(a.label), ' ', ''), '　', '')
-              LIKE '%' || ? || '%' ESCAPE '\\'`,
+          AND ${containsText("REPLACE(REPLACE(a.label, ' ', ''), '　', '')")}`,
     )
-    .bind(accountId, escapeLikePattern(normalizedQuery))
+    .bind(accountId, normalizedQuery)
     .all<{ group_id: string }>();
   return new Set((rows.results ?? []).map((row) => row.group_id));
 }

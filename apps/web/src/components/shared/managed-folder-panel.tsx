@@ -183,7 +183,7 @@ export function folderDotFor(folders: Folder[], folderId: string | null | undefi
 }
 
 export function managedFolderNote(itemLabel: string) {
-  return `フォルダを消しても、中の${itemLabel}は未分類に残ります`
+  return `フォルダを削除しても、中の${itemLabel}は未分類に残ります`
 }
 
 export default function ManagedFolderPanel({
@@ -304,7 +304,7 @@ export default function ManagedFolderPanel({
         <FolderAddDialog
           kind={kind}
           accountId={accountId}
-          note={`${itemLabel}を分けてしまう箱です。消しても、中の${itemLabel}は未分類に残ります。`}
+          note={`${itemLabel}を分けてしまう箱です。削除しても、中の${itemLabel}は未分類に残ります。`}
           placeholder={placeholder}
           onClose={() => {
             if (livePermission && !sameAddDialog()) return

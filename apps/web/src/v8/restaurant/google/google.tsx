@@ -24,7 +24,7 @@ import { restaurantGoogleApi, type GoogleConnectionData, type GooglePostKind } f
 import { BoundaryBanner, RestaurantPage } from '@/v8/restaurant/common-a/public/frame/index'
 import { errorMessage } from './format'
 import { ReviewDraft, ReviewsBoard } from './reviews'
-import { PostEditor, PostConfirm, PostsBoard, type MediaUploadHelpers } from './posts'
+import { PostCreateButton, PostEditor, PostConfirm, PostsBoard, type MediaUploadHelpers } from './posts'
 import PerformanceBoard from './performance'
 import ProfileBoard from './profile'
 import { ChangeConfirmScreen } from './profile-confirm'
@@ -242,12 +242,15 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
     )
   })()
 
+  /* 投稿の一覧を出している時だけ。読み込み中・未接続・下書きの画面では出さない。 */
+  const postsListOpen = postsView === 'list' && !draftOpen && connected && !accountLoading && !loading && !error && Boolean(selectedAccountId)
 
   return (
     <SaveErrorScope errors={saveErrors}><div data-google-tab={tab}><RestaurantPage
       boardId={boardId}
       title="Googleビジネス"
       description={draftOpen ? HELP_BASE : TAB_HELP[tab]}
+      actions={postsListOpen ? <PostCreateButton go={go} /> : undefined}
     >
       <div className={styles.noticeStack} data-google-notices>
         {tab !== 'hours' && !accountLoading && !loading && !error && Boolean(data) && known && !canEdit

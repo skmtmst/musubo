@@ -151,7 +151,7 @@ describe('opening guide first-message test', () => {
     expect(outcome.status).toBe('received');
   });
 
-  it('標準スタイルでは「はじめの設定」、飲食店とECでは「開店準備」のテストメッセージを送る', async () => {
+  it('標準・飲食店・ECのどのスタイルでも「はじめの設定」のテストメッセージを送る', async () => {
     test.raw.exec("INSERT INTO account_styles(line_account_id,style,updated_at) VALUES('account-a','standard',datetime('now'))");
     const standardPush = vi.fn<Push>(async () => ({ requestId: 'req-std', data: {} }));
     await sendFirstMessageTest(db, first, { createClient: () => ({ pushMessageWithRequestId: standardPush }) });
@@ -166,8 +166,8 @@ describe('opening guide first-message test', () => {
     await sendFirstMessageTest(db, { accountId: 'account-b', staffId: 'staff-b' }, { createClient: () => ({ pushMessageWithRequestId: restaurantPush }) });
     expect(restaurantPush.mock.calls[0]?.[1]).toMatchObject([{
       type: 'template',
-      altText: '開店準備のテストメッセージです',
-      template: { text: '開店準備のテストメッセージです。届いたら下のボタンを押してください。' },
+      altText: 'はじめの設定のテストメッセージです',
+      template: { text: 'はじめの設定のテストメッセージです。届いたら下のボタンを押してください。' },
     }]);
 
     test.raw.exec(`
@@ -184,8 +184,8 @@ describe('opening guide first-message test', () => {
     await sendFirstMessageTest(db, { accountId: 'account-ec', staffId: 'staff-ec' }, { createClient: () => ({ pushMessageWithRequestId: ecPush }) });
     expect(ecPush.mock.calls[0]?.[1]).toMatchObject([{
       type: 'template',
-      altText: '開店準備のテストメッセージです',
-      template: { text: '開店準備のテストメッセージです。届いたら下のボタンを押してください。' },
+      altText: 'はじめの設定のテストメッセージです',
+      template: { text: 'はじめの設定のテストメッセージです。届いたら下のボタンを押してください。' },
     }]);
   });
 });

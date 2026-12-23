@@ -908,7 +908,7 @@ function Bookings({ eventId }: { eventId: string }) {
             ? '先頭の方へ期限つきの案内を送ります。理由は変更の記録に残ります。'
             : waitlistDialog?.kind === 'reorder'
               ? `${waitlistDialog.description}理由は変更の記録に残ります。`
-              : '行は消さず、次回の案内では後回しになります。理由は変更の記録に残ります。'
+              : '行は削除せず、次回の案内では後回しになります。理由は変更の記録に残ります。'
         }
         confirmLabel={waitlistDialog?.kind === 'reorder' ? '入れ替える' : '実行する'}
         busy={waitlistBusy}

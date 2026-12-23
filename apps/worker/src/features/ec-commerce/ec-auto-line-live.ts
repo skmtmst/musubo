@@ -80,7 +80,7 @@ export async function processLiveAutoLine(db:D1Database,now:Date,transmit:Transm
   if(state==='sent')await db.prepare("UPDATE ec_auto_line_cap_reservations SET state='accepted' WHERE id=? AND state='started'").bind(reservation).run();
   else if(state==='unknown')await db.prepare("UPDATE ec_auto_line_cap_reservations SET state='unknown' WHERE id=? AND state IN('reserved','started')").bind(reservation).run();
   else if(state==='failed')await db.prepare(`UPDATE ec_auto_line_cap_reservations SET state='released',release_actor='system',release_reason='delivery_failed_before_acceptance',released_at=?
-   WHERE id=? AND state IN('reserved','started') AND EXISTS(SELECT 1 FROM outbound_send_requests WHERE resource_id=? AND status='failed' AND failure_code IN ('NOTIFICATION_PRECONDITION_CHANGED','LINE_RATE_LIMITED','LINE_REQUEST_REJECTED'))`)
+   WHERE id=? AND state IN('reserved','started') AND EXISTS(SELECT 1 FROM outbound_send_requests WHERE resource_id=? AND status='failed' AND failure_code IN ('NOTIFICATION_PRECONDITION_CHANGED','LINE_RATE_LIMITED','LINE_REQUEST_REJECTED','COUPON_NOT_DELIVERABLE'))`)
    .bind(now.toISOString(),reservation,`ec-live:${row.id}`).run();
   if(state!=='unclaimed')processed++;
  }

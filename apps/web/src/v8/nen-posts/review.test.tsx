@@ -525,3 +525,23 @@ it.each([
   expect(host.textContent).not.toContain(view === 'publications' ? '公式サイト掲載中の写真を読み込んでいます' : '写真を読み込んでいます')
   expect(host.textContent).toMatch(status === 403 ? /権限/ : /写真を読み込めませんでした/)
 })
+
+it('一括採用の窓を開いた後に選択を解いた写真があれば送らず、確かめ直してもらう', async () => {
+  const original = globalThis.fetch
+  const writes: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST' && String(input).includes('/decisions/bulk')) { writes.push(String(input)); return json({ success: true, data: { updatedCount: 1, notificationFailures: [] } }) }
+    return original(input, init)
+  })
+  await render()
+  const photoChecks = () => [...host.querySelectorAll('input[type="checkbox"]')].filter(box => (box.getAttribute('aria-label') ?? '').endsWith('の写真を選ぶ'))
+  await click(photoChecks()[0])
+  await click(photoChecks()[1])
+  await click(buttons('まとめて採用')[0])
+  const dialog = document.querySelector('[role="dialog"]')!
+  expect(dialog.textContent).toContain('2枚をまとめて採用')
+  await click(photoChecks()[1])
+  await click([...dialog.querySelectorAll('button')].find(el => el.textContent?.trim() === 'まとめて採用'))
+  expect(writes).toEqual([])
+  expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
+})

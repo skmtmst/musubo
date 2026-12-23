@@ -109,7 +109,7 @@ it.each(['add', 'edit', 'delete'] as const)('開いた%s窓は閲覧者への切
   if (mode === 'add') {
     await act(async () => control.current!.startAdd())
     fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '新しいフォルダ' } })
-  } else await menu(mode === 'edit' ? '名前を変更する' : '消す')
+  } else await menu(mode === 'edit' ? '名前を変更する' : '削除する')
   expect(screen.getByRole(dialogRole)).toBeTruthy()
   if (mode !== 'delete') expect(captures.editor!.canSaveNow).toBeTypeOf('function')
   const held = mode === 'delete' ? captures.confirm!.onConfirm! : captures.editor!.canSaveNow!
@@ -159,7 +159,7 @@ it('開いた追加窓は本人未確定でも残り、拒否理由なしの普�
 
 it.each([false, true])('保持した削除は描画ごとに異なる最新callback=%sを読む', async allowed => {
   const { rerender } = render(<Rows canWriteNow={() => true} />)
-  await menu('消す')
+  await menu('削除する')
   rerender(<Rows canWriteNow={() => !allowed} />)
   const held = captures.confirm!.onConfirm!
   rerender(<Rows canWriteNow={() => allowed} />)
@@ -178,7 +178,7 @@ it.each([false, true])('保持した並べ替えは最新callback=%sを読む', 
 
 it('callbackが許可でも、保持した操作は最新enabled=falseで拒否する', async () => {
   const { rerender } = render(<Rows canWriteNow={() => true} />)
-  await menu('消す')
+  await menu('削除する')
   const held = captures.confirm!.onConfirm!
   rerender(<Rows canWriteNow={() => true} enabled={false} lockedReason={null} />)
   await act(async () => held())
@@ -228,7 +228,7 @@ it.each(['auto_reply', 'common_action', 'mileage_reward'])('%sの行メニュー
 
 it('権限復帰だけでは書かず、明示的な再確認で削除は1回', async () => {
   const { rerender } = render(<Rows canWriteNow={() => true} />)
-  await menu('消す')
+  await menu('削除する')
   rerender(<Rows canWriteNow={() => false} />)
   rerender(<Rows canWriteNow={() => true} />)
   expect(api.folders.delete).not.toHaveBeenCalled()
@@ -256,7 +256,7 @@ it('read代理は許可callbackでも書込を拒み、フォルダの読取と�
 it('account A→B→Aで保持した削除/並べ替えは復活しない', async () => {
   const { rerender } = render(<Rows canWriteNow={() => true} />)
   const heldMove = captures.row!.onMoveDown!
-  await menu('消す')
+  await menu('削除する')
   const heldRemove = captures.confirm!.onConfirm!
   rerender(<Rows canWriteNow={() => true} accountId="account-b" />)
   rerender(<Rows canWriteNow={() => true} />)
@@ -267,10 +267,10 @@ it('account A→B→Aで保持した削除/並べ替えは復活しない', asyn
 
 it('同じフォルダの窓を開き直しても古い確定は新しい窓を使わない', async () => {
   render(<Rows canWriteNow={() => true} />)
-  await menu('消す')
+  await menu('削除する')
   const held = captures.confirm!.onConfirm!
   await click(screen.getByRole('button', { name: 'キャンセル' }))
-  await menu('消す')
+  await menu('削除する')
   await act(async () => held())
   expect(api.folders.delete).not.toHaveBeenCalled()
   expect(screen.getByRole('alertdialog')).toBeTruthy()
@@ -282,9 +282,9 @@ it('古い削除の応答とfinallyは別アカウントの新しい削除窓を
   const old = deferred<{ success: true; data: null }>(), next = deferred<{ success: true; data: null }>()
   vi.mocked(api.folders.delete).mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise)
   const { rerender } = render(<Rows canWriteNow={() => true} />)
-  await menu('消す'); await click(screen.getByRole('button', { name: '削除する' }))
+  await menu('削除する'); await click(screen.getByRole('button', { name: '削除する' }))
   rerender(<Rows canWriteNow={() => true} accountId="account-b" />)
-  await menu('消す'); await click(screen.getByRole('button', { name: '削除する' }))
+  await menu('削除する'); await click(screen.getByRole('button', { name: '削除する' }))
   await act(async () => old.resolve({ success: true, data: null }))
   expect(screen.getByRole('alertdialog')).toBeTruthy()
   expect(screen.getByRole('button', { name: '処理中…' }).getAttribute('aria-busy')).toBe('true')
@@ -319,7 +319,7 @@ it('追加窓の保持した保存も、callback=trueでも現在canManage=false
 
 it('開いた削除窓も本人未知なら理由なしdisabledで、窓とキャンセルは残す', async () => {
   const { rerender } = render(<Rows canWriteNow={() => true} />)
-  await menu('消す')
+  await menu('削除する')
   verifiedStaffRole(null)
   rerender(<Rows canWriteNow={() => false} enabled={false} lockedReason={null} />)
   const save = screen.getByRole('button', { name: '削除する' }) as HTMLButtonElement
@@ -351,7 +351,7 @@ it.each(['add', 'delete'] as const)('アカウント切替のlayout時点で古�
 it('kindを替えて元へ戻しても旧入口/並べ替え/確定は復活しない', async () => {
   const { rerender } = render(<Rows canWriteNow={() => true} />)
   const heldRow = captures.row!
-  await menu('消す')
+  await menu('削除する')
   const heldConfirm = captures.confirm!.onConfirm!
   rerender(<Rows canWriteNow={() => true} kind="reminder" />)
   rerender(<Rows canWriteNow={() => true} />)

@@ -108,7 +108,7 @@ function AuthenticatedAppShell({ children, pathname }: { children: React.ReactNo
         <PageChromeProvider>
           {(
             /*
-              開店準備ガイドの重ね表示。全画面で1つ。画面側は置かない。
+              はじめの設定ガイドの重ね表示。全画面で1つ。画面側は置かない。
               案内中・一時停止中でなければ何も読まず、何も出さない。
             */
             <GuideHost>

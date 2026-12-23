@@ -19,6 +19,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import { useEffect, useState } from 'react'
 import { Ban, Pause, RotateCcw } from 'lucide-react'
 import BulkBar from '@/components/shared/bulk-bar'
+import type { BulkRunnerMark } from '@/components/shared/bulk-runner'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import Checkbox from '@/components/shared/checkbox'
@@ -93,6 +94,8 @@ export interface SoldOutBoardProps {
   onSoldOutOnlyChange: (value: boolean) => void
   /** まとめて送っている間。 */
   busy: boolean
+  /** まとめて操作の共通の流れ（帯に渡す）。 */
+  runner: BulkRunnerMark
   /** 1品だけ切り替えている間の id。 */
   busyItemId: string | null
   canManage: boolean
@@ -122,6 +125,7 @@ export default function SoldOutBoard({
   onQueryChange,
   onSoldOutOnlyChange,
   busy,
+  runner,
   busyItemId,
   canManage,
   onToggle,
@@ -251,7 +255,7 @@ export default function SoldOutBoard({
           </tbody></DataTable></Card>
 
           {canManage ? (
-            <BulkBar count={checkedCount} unit="品" onClear={() => { if (busy) return; onToggleAll(false) }}>
+            <BulkBar runner={runner} count={checkedCount} unit="品" onClear={() => { if (busy) return; onToggleAll(false) }}>
               <Button variant="danger-outline" disabled={!canSubmit} busy={busy && bulkAction !== 'resume'} busyLabel="送信中…" widthReserve="idle" onClick={() => (canSubmit ? runBulk(true) : undefined)}>
                 <Ban size={16} aria-hidden="true" />選んだ商品を品切れにする
               </Button>

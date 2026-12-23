@@ -6,7 +6,7 @@ import type { Env } from './worker-env.js';
 /*
  * /api/qr を呼ぶ側が頼む絵の大きさを、実際に返す画面で確かめる。
  *
- * 受け取ったクエリをそのまま QR に載せる画面（流入リンク・LIFF の入口・LINE ログインの入口）は、
+ * 受け取ったクエリをそのまま QR に載せる画面（友だち追加URL・LIFF の入口・LINE ログインの入口）は、
  * data を /api/qr の 2KiB 上限まで伸ばせる。絵の大きさと形式が固定であることが
  * 1 要求あたりの重さの歯止めになるので、PC で開いたときに返す HTML の QR だけを見る。
  * 呼び出し元の数え上げと、選べる側の上限は qr-endpoint.test.ts が持つ。
@@ -45,7 +45,7 @@ async function qrUrlsOf(response: Response): Promise<URL[]> {
 
 describe('受け取ったクエリをそのまま載せる画面は、240x240 の PNG しか頼まない', () => {
   it.each([
-    ['流入リンク /r/:ref', '/r/spring-campaign-2026?utm_source=x'],
+    ['友だち追加URL /r/:ref', '/r/spring-campaign-2026?utm_source=x'],
     ['LIFF の入口 /o', '/o?liffId=1234-abcdef&page=event&id=event-1'],
     ['LINE ログインの入口 /auth/line', '/auth/line?ref=spring-campaign-2026'],
   ])('%s', async (_label, path) => {

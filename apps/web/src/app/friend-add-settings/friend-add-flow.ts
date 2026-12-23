@@ -55,7 +55,7 @@ export function friendAddFlowSteps(input: {
   } else {
     routeTitle = input.routeNames.length > 0
       ? input.routeNames.join('、')
-      : '対象の流入リンクは未選択です'
+      : '対象の友だち追加URLは未選択です'
     const notes = ['選んだ経路のURL・QR（どちらも同じ入口）から追加された人に動きます。']
     if (input.missingRouteCount > 0) {
       notes.push(`停止・削除済みの経路が${formatNumber(input.missingRouteCount)}件含まれています。`)

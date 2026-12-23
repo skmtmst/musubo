@@ -303,3 +303,27 @@ describe('離れる時と権限', () => {
     expect(document.body.textContent).not.toContain('アカウント未所属')
   })
 })
+
+describe('追加先のアカウントグループの欄は候補の読み込みの状態を分けて出す', () => {
+  const pooled = { ...route, poolId: 'pool-gone' } as EntryRoute
+  const main = { id: 'pool-main', name: '既定', slug: 'main' } as TrafficPool
+  const field = () => document.getElementById('route-pool')!.closest('[data-entity-picker-field]') as HTMLElement
+  const show = (status: 'loading' | 'ready' | 'error', pools: TrafficPool[]) => render(<RouteSettingsForm route={pooled} candidates={{ ...none, pools }} candidatesStatus={status} onRetryCandidates={() => {}}
+    folderNames={['SNS']} accountName="本店" canEdit onRouteChange={() => {}} />)
+  it('読み込み中は選んでいるグループを赤くせず読み込み中と出す', () => {
+    show('loading', [])
+    expect(field().textContent).toContain('読み込み中')
+    expect(document.getElementById('route-pool')!.getAttribute('aria-invalid')).toBeNull()
+  })
+  it('読み込めなかった時は読み込めなかったと出し、選べない扱いにしない', () => {
+    show('error', [])
+    expect(field().textContent).toContain('読み込めませんでした')
+    expect(document.getElementById('route-pool')!.getAttribute('aria-invalid')).toBeNull()
+  })
+  it('選んでいたグループが無くなった時は、今は選べないと赤く出し、値を消さない', () => {
+    show('ready', [main])
+    expect(field().textContent).toContain('今は選べません')
+    expect(document.getElementById('route-pool')!.getAttribute('aria-invalid')).toBe('true')
+    expect(net.changed).not.toHaveBeenCalled()
+  })
+})

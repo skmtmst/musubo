@@ -139,7 +139,7 @@ describe('リマインダ一覧の行操作', () => {
     expect(menu, 'メニューが開きません').toBeTruthy()
     expect(menu!.textContent).toContain('詳細を見る')
     expect(menu!.textContent).toContain('登録者を管理')
-    expect(menu!.textContent).toContain('削除')
+    expect(menu!.textContent).toContain('削除する')
   })
 
   it('メニューの「削除する」は確認の窓を出し、詳細へは移動しない', async () => {

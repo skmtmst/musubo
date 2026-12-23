@@ -157,10 +157,25 @@ describe('閲覧のみには隠さず押せない形＋理由で出す', () => {
     expect(calls.filter(call => call.method !== 'GET')).toHaveLength(0)
   })
 
+  it('メンバー管理：お知らせのタブには「招待する」を出さない', async () => {
+    const before = window.location.href
+    window.history.replaceState(null, '', '/ops/members?tab=info')
+    try {
+      await act(async () => { root.render(<OpsMembersV8 />) })
+      await settle()
+      expect(document.querySelector('[data-template-region="heading"]')?.textContent).toContain('メンバー管理')
+      expect(document.querySelector('[role="table"]')).toBeNull()
+      expect(buttons('招待する')).toHaveLength(0)
+    } finally {
+      window.history.replaceState(null, '', before)
+    }
+  })
+
   it('メンバー管理：書ける人には招待と停止、閲覧のみは押せない形＋理由で押しても口を呼ばない', async () => {
     await act(async () => { root.render(<OpsMembersV8 />) })
     await settle()
     expect(buttons('招待する')).toHaveLength(1)
+    expect(document.querySelector('[data-template-region="heading"]')?.contains(buttons('招待する')[0])).toBe(true)
     const menu = document.querySelector<HTMLButtonElement>('button[aria-label="見本 次郎のその他操作"]')!
     expect(menu).not.toBeNull()
     act(() => menu.click())

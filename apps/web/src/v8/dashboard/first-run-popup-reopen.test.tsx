@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { firstRunPopupDismissedKey, useFirstRunPopup } from './first-run-popup'
 import { markSetupChipReopenPending, requestSetupChipReopen } from '@/v8/onboarding/public/setup-chip/index'
 
-/* 開店準備のポップアップは、閉じたあとも上の帯の札から開き直せる。 */
+/* はじめの設定のポップアップは、閉じたあとも上の帯の札から開き直せる。 */
 const summary = { steps: [], done: 2, total: 6 }
 const optionsFor = (accountId: string | null, guidePhase = 'idle') => ({ accountId, canManage: true, summary, guidePhase }) as never
 const PENDING = 'lh:v8:setup-chip-reopen-pending'

@@ -322,7 +322,7 @@ export default function VideoPane({ ctx, chrome, inFlightLocks, onDirtyChange, r
         items={[
           ...extra,
           { id: 'duplicate', label: '複製する', onSelect: () => duplicateRule(index) },
-          { id: 'remove', label: '消す', tone: 'danger' as const, onSelect: () => removeRule(index) },
+          { id: 'remove', label: '削除する', tone: 'danger' as const, onSelect: () => removeRule(index) },
         ]}
       />
     </div>

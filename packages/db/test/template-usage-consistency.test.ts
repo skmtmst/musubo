@@ -129,7 +129,7 @@ describe('テンプレートの使用先数と詳細の一致 (#891)', () => {
     const list = await getTemplatesWithUsageCount(db);
     const usage = await getTemplateUsage(db, 'tpl-multi', 'account-1');
 
-    // 自動応答・オートメーション・シナリオ・リマインダ・リッチメニュー・流入リンクの6件
+    // 自動応答・オートメーション・シナリオ・リマインダ・リッチメニュー・友だち追加URLの6件
     expect(list.items.find((t) => t.id === 'tpl-multi')?.usage_count).toBe(6);
     expect(usageTotal(usage)).toBe(6);
     expect(usage.automations).toHaveLength(1);

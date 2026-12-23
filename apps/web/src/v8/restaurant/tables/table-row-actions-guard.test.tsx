@@ -83,7 +83,7 @@ describe('TableRowActions のコールバック側ガード', () => {
       />,
     )
 
-    for (const name of ['変更', '複製', '停止', '削除']) {
+    for (const name of ['変更', '複製', '停止', '削除する']) {
       const btn = screen.getByRole('button', { name })
       expect(btn.getAttribute('data-locked-reason')).toBe(PERMISSION_LOCK_REASON.viewer)
       fireEvent.click(btn)
@@ -117,7 +117,7 @@ describe('TableRowActions のコールバック側ガード', () => {
       />,
     )
 
-    for (const name of ['変更', '複製', '停止', '削除']) {
+    for (const name of ['変更', '複製', '停止', '削除する']) {
       fireEvent.click(screen.getByRole('button', { name }))
     }
 
@@ -135,7 +135,7 @@ describe('TableRowActions のコールバック側ガード', () => {
       />,
     )
 
-    for (const name of ['変更', '複製', '再開', '削除']) {
+    for (const name of ['変更', '複製', '再開', '削除する']) {
       fireEvent.click(screen.getByRole('button', { name }))
     }
 
@@ -171,7 +171,7 @@ describe('TableRowActions のコールバック側ガード', () => {
     fireEvent.click(screen.getByRole('button', { name: '変更' }))
     fireEvent.click(screen.getByRole('button', { name: '複製' }))
     fireEvent.click(screen.getByRole('button', { name: '停止' }))
-    fireEvent.click(screen.getByRole('button', { name: '削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '削除する' }))
 
     rerender(
       <TableRowActions

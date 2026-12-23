@@ -48,7 +48,7 @@ export default function FriendAddDoneV8({ ruleId, ruleName, routeNames, priority
           </dl>
           <div className={styles.doneActions}>
             <Button href="/friend-add-settings"><List size={16} aria-hidden="true" />一覧へ戻る</Button>
-            <Button href="/inflow-links"><Link2 size={16} aria-hidden="true" />流入リンクを見る</Button>
+            <Button href="/inflow-links"><Link2 size={16} aria-hidden="true" />友だち追加URLを見る</Button>
             <Button href="/friend-add-settings/runs" variant="primary"><Activity size={16} aria-hidden="true" />実行結果を見る</Button>
           </div>
         </section>

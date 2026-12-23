@@ -14,7 +14,9 @@ export async function createReferenceScan(db:D1Database,context:ReferenceContext
  ]);
  const ids=context.identity?[context.mediaId,...aliases.slice(0,2).flatMap(r=>r.results.map(row=>row.id))]:[];
  const raw=[...context.keys,...ids,...(context.identity?aliases[0].results.map(row=>`/api/hq/media/${row.id}/content`):[])];
- const tokens=[...new Set(raw.flatMap(value=>[value,encodeURIComponent(value)]))];
+ // 同じ参照の書き方の違い（%2F と %2f、JSON ではない文字の中の \/）も同じ文字で見張る。削除中の書き込みの見張りも同じ文字を使う。
+ const tokens=[...new Set(raw.flatMap(value=>{const encoded=encodeURIComponent(value);
+  return [value,encoded,encoded.replace(/%[0-9A-F]{2}/g,code=>code.toLowerCase()),value.replaceAll('/','\\/')];}))];
  return {stage:'tables',tableIndex:0,tokens,steps:0,accounts:aliases[2].results.map(row=>row.id),hqIds:aliases[0].results.map(row=>row.id),bannerIds:aliases[1].results.map(row=>row.id),keys:[...context.keys].sort()};
 }
 /** コピーのID・所属・不変キー・readonlyが確認できる受領票だけを除外する。 */

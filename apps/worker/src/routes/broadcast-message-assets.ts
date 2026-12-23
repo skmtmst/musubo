@@ -122,15 +122,15 @@ const requireVisibleAsset: MiddlewareHandler<Env> = async (c, next) => {
   await next();
 };
 
-function serialize(row: BroadcastMessageAsset) {
+function serialize(row: BroadcastMessageAsset, deliverable = false) {
   return {
     id: row.id,
     lineAccountId: row.line_account_id,
     kind: row.kind,
     name: row.name,
-    // 旧caller互換：編集中の下書きがあれば下書きを返す。公開版だけが要るときは
-    // publishedPayload を読む。保存直後に公開版が書き換わることはない。
-    payload: { ...(JSON.parse(draftPayloadOf(row)) as Record<string,unknown>), assetId: row.id },
+    // 管理一覧では編集中の下書きを返す。配信候補のクーポンは公開版を返す。
+    // 保存直後に公開版が書き換わることはない。
+    payload: { ...(JSON.parse(deliverable && row.kind === 'coupon' ? row.payload_json : draftPayloadOf(row)) as Record<string,unknown>), assetId: row.id },
     publishedPayload: JSON.parse(row.payload_json) as unknown,
     folderId: row.folder_id ?? null,
     status: assetStatusOf(row),
@@ -171,6 +171,8 @@ function validPublishKey(value: string | null | undefined): value is string {
   return Boolean(value && value.length >= 8 && value.length <= 200 && /^[A-Za-z0-9._:-]+$/.test(value));
 }
 
+class CouponPublishValidationError extends Error {}
+
 /**
  * 素材の保存時の形の検査。
  *
@@ -178,9 +180,9 @@ function validPublishKey(value: string | null | undefined): value is string {
  * 2か所に散ると、画面では10枚まで作れるのに API が9枚で止める、
  * という作り終えてから保存できない形になる。
  */
-function validatePayload(kind: BroadcastMessageAssetKind, payload: unknown): string | null {
+function validatePayload(kind: BroadcastMessageAssetKind, payload: unknown, couponDraft = false): string | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'payload must be an object';
-  return validateAssetPayload(kind, payload as Record<string, unknown>,{template:true});
+  return validateAssetPayload(kind, payload as Record<string, unknown>,{template:true, couponDraft});
 }
 
 broadcastMessageAssets.get('/api/broadcast-message-assets', async (c) => {
@@ -190,6 +192,7 @@ broadcastMessageAssets.get('/api/broadcast-message-assets', async (c) => {
   if (lineAccountId && !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [lineAccountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
+  const deliverable = c.req.query('deliverable') === '1';
   const folderParam = c.req.query('folderId');
   const statusParam = c.req.query('status') as BroadcastMessageAssetStatus | undefined;
   if (statusParam && statusParam !== 'draft' && statusParam !== 'published' && statusParam !== 'published_with_draft') {
@@ -204,15 +207,15 @@ broadcastMessageAssets.get('/api/broadcast-message-assets', async (c) => {
     c.env.DB,
     lineAccountId || undefined,
     kind,
-    folderParam !== undefined || statusParam !== undefined
-      ? { folderId: folderFilter, status: statusParam }
+    folderParam !== undefined || statusParam !== undefined || deliverable
+      ? { folderId: folderFilter, status: statusParam, deliverable }
       : undefined,
   );
   const { scope } = await adminAccountScope(c);
   rows = rows.filter((row) => row.line_account_id === null
     ? scope.canSeeUnassigned
     : scope.allowedAccountIds.includes(row.line_account_id));
-  return c.json({ success: true, data: rows.map(serialize) });
+  return c.json({ success: true, data: rows.map((row) => serialize(row, deliverable)) });
 });
 
 /*
@@ -304,7 +307,7 @@ broadcastMessageAssets.post('/api/broadcast-message-assets', requireRole('owner'
   }
   const extrasError = await validateTapExtraReferences(c.env.DB, body.payload, body.lineAccountId ?? null);
   if (extrasError) return c.json({ success: false, error: extrasError, code: 'TAP_EXTRA_INVALID', field: 'tapExtras' }, 422);
-  const payloadError = validatePayload(body.kind, body.payload);
+  const payloadError = validatePayload(body.kind, body.payload, true);
   if (payloadError) return inputError(c, { success: false, error: payloadError }, 400, ["kind","payload"]);
   const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
   const folder = await readAssetFolderId(c.env.DB, body as unknown as Record<string, unknown>, body.lineAccountId ?? null, scope.canSeeUnassigned);
@@ -330,7 +333,7 @@ broadcastMessageAssets.put('/api/broadcast-message-assets/:id', requireRole('own
   if (!body.name?.trim()) return inputError(c, { success: false, error: 'name is required' }, 400, ["name"]);
   const extrasError = await validateTapExtraReferences(c.env.DB, body.payload, existing.line_account_id);
   if (extrasError) return c.json({ success: false, error: extrasError, code: 'TAP_EXTRA_INVALID', field: 'tapExtras' }, 422);
-  const payloadError = validatePayload(existing.kind, body.payload);
+  const payloadError = validatePayload(existing.kind, body.payload, true);
   if (payloadError) return inputError(c, { success: false, error: payloadError }, 400, ["payload"]);
   // 呼び出し側の期待版。指定があれば古い期待を409で拒否する。
   // 指定がなければ読直し時点の版でCASする（テンプレートPUTと同契約）。
@@ -399,15 +402,21 @@ broadcastMessageAssets.post('/api/broadcast-message-assets/:id/publish', require
     if (expectedDraftRevision === undefined || !Number.isInteger(expectedDraftRevision)) {
       return inputError(c, { success: false, error: '下書きの版を確認してください' }, 400, ["expectedDraftRevision"]);
     }
-    const draftPayload = existing.draft_payload_json ?? existing.payload_json;
-    const payloadError = validatePayload(existing.kind, JSON.parse(draftPayload) as unknown);
-    if (payloadError) return inputError(c, { success: false, error: payloadError }, 422, ["payload"]);
+    if (existing.kind !== 'coupon') {
+      const draftPayload = existing.draft_payload_json ?? existing.payload_json;
+      const payloadError = validatePayload(existing.kind, JSON.parse(draftPayload) as unknown);
+      if (payloadError) return inputError(c, { success: false, error: payloadError }, 422, ["payload"]);
+    }
     const staff = c.get('staff') as unknown as { id?: string };
     const result = await publishBroadcastMessageAsset(c.env.DB, id, {
       expectedVersion,
       expectedDraftRevision,
       idempotencyKey: requestKey,
       createdByStaffId: staff?.id ?? null,
+      validateDraft: existing.kind === 'coupon' ? (payloadJson) => {
+        const error = validatePayload('coupon', JSON.parse(payloadJson) as unknown);
+        if (error) throw new CouponPublishValidationError(error);
+      } : undefined,
     });
     const row = result.row;
     // 同キー再送は当時の記録を返す。後の版が進んでも旧版・旧本文。
@@ -437,6 +446,9 @@ broadcastMessageAssets.post('/api/broadcast-message-assets/:id/publish', require
       },
     });
   } catch (err) {
+    if (err instanceof CouponPublishValidationError) {
+      return inputError(c, { success: false, error: err.message }, 422, ["payload"]);
+    }
     const code = err instanceof Error ? err.message : '';
     if (code === 'ASSET_VERSION_CONFLICT') {
       return c.json({ success: false, error: 'ほかの人が先に公開しました。開き直して確認してください' }, 409);

@@ -130,7 +130,7 @@ describe('画像に入れるテキストの「強調」（承認 g64HOD・2026-1
   it('行を消しても強調が同じ行に付いてくる', () => {
     const seen = openLines(['A', 'B', 'C'], [false, true, false])
     expect(pressed()).toEqual(['false', 'true', 'false'])
-    fireEvent.click(screen.getByRole('button', { name: '1行目を消す' }))
+    fireEvent.click(screen.getByRole('button', { name: '1行目を削除する' }))
     expect(seen.at(-1)?.textLines).toEqual(['B', 'C'])
     expect(seen.at(-1)?.emphasisLines).toEqual([true, false])
     expect(pressed()).toEqual(['true', 'false'])

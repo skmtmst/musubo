@@ -603,6 +603,7 @@ export function OnCompleteDialog({
                 }}
                 error={targetError || undefined}
                 disabled={candidatesState === 'loading'}
+                candidatesStatus={candidatesState}
                 options={[
                   {
                     value: '',

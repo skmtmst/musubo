@@ -76,7 +76,7 @@ describe('テンプレートの削除', () => {
     ['シナリオ', { scenarioSteps: [{ stepId: 'ss-1' }] }],
     ['リマインダ', { reminderSteps: [{ stepId: 'rs-1' }] }],
     ['リッチメニュー', { richMenuAreas: [{ areaId: 'rm-1' }] }],
-    ['流入リンク', { trackedLinks: [{ id: 'tl-1' }] }],
+    ['友だち追加URL', { trackedLinks: [{ id: 'tl-1' }] }],
   ])('%sで使用中なら409で止める', async (_label, partial) => {
     mocks.getTemplateUsage.mockResolvedValue({ ...EMPTY_USAGE, ...partial });
 

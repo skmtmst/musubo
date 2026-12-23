@@ -81,7 +81,11 @@ function setupApp({
   role = 'owner',
 }: { changes?: number; role?: 'owner' | 'admin' | 'staff' } = {}) {
   d1Prepare.mockImplementation(() => ({
-    bind: vi.fn(() => ({ first:vi.fn(async()=>null),run: vi.fn(async () => ({ success: true, meta: { changes } })) })),
+    bind: vi.fn(() => ({
+      first: vi.fn(async () => null),
+      all: vi.fn(async () => ({ results: [{ kind: 'tag', id: 'tag-1', usable: 1 }] })),
+      run: vi.fn(async () => ({ success: true, meta: { changes } })),
+    })),
   }));
   const app = new Hono<Env>();
   app.use('*', async (c, next) => {

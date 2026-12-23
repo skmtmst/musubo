@@ -178,7 +178,7 @@ const RICH_MENU_PUBLISH_PROGRESS = {
       { key: 'assign', label: '友だちに割り当てる', status: 'failed' },
       { key: 'cleanup', label: '前のメニューを片付ける', status: 'pending' },
     ],
-    message: '割り当てに失敗したので、作ったメニューをLINEから消し、前のメニューのままにしました。もう一度公開できます。',
+    message: '割り当てに失敗したので、作ったメニューをLINEから削除し、前のメニューのままにしました。もう一度公開できます。',
   },
 }
 /* 公開済みの詳細（hKr8f）：4つの段がすべて済み。 */
@@ -3863,7 +3863,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     const folder = query.get('folder') ?? ''
     const status = query.get('status') ?? ''
     const items = FRIEND_ADD_RULES.items
-      // 本物は設定名と流入リンク名の両方を検索する（V8 一覧の検索欄と同じ）。
+      // 本物は設定名と友だち追加URLの名前の両方を検索する（V8 一覧の検索欄と同じ）。
       .filter((item) => !q
         || item.name.toLocaleLowerCase('ja-JP').includes(q)
         || (item.routeNames ?? []).some((name) => name.toLocaleLowerCase('ja-JP').includes(q)))
@@ -7667,7 +7667,7 @@ const server = createServer((req, res) => {
           { key: 'assign', label: '友だちに割り当てる', status: 'failed' },
           { key: 'cleanup', label: '前のメニューを片付ける', status: 'pending' },
         ],
-        message: '割り当てに失敗したので、作ったメニューをLINEから消し、前のメニューのままにしました。もう一度公開できます。',
+        message: '割り当てに失敗したので、作ったメニューをLINEから削除し、前のメニューのままにしました。もう一度公開できます。',
       } }))
       return
     }

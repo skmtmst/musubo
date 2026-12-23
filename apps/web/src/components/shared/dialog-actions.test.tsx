@@ -24,8 +24,8 @@ it('脇の操作は左枠、取消と保存は中央の組に分け、同じ処�
 })
 
 it('実行の確かめの窓は取消と赤い実行を同じ組に残す', () => {
-  const { container } = render(<DialogActions><Button>キャンセル</Button><Button variant="danger">このまま削除</Button></DialogActions>)
-  expect(screen.getByRole('button', { name: 'このまま削除' }).parentElement).toBe(container.querySelector('[data-dialog-actions]'))
+  const { container } = render(<DialogActions><Button>キャンセル</Button><Button variant="danger">このまま削除する</Button></DialogActions>)
+  expect(screen.getByRole('button', { name: 'このまま削除する' }).parentElement).toBe(container.querySelector('[data-dialog-actions]'))
   expect(container.querySelector('input')).toBeNull()
 })
 

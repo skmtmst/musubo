@@ -113,9 +113,10 @@ describe('保存した検索の条件編集', () => {
     const markPicker = screen.getByLabelText('対応マーク')
     expect(markPicker.tagName).toBe('BUTTON')
     expect(markPicker.textContent).not.toContain('mark-legacy')
+    // 候補に無いIDは消さずに持ち、欄では選び直しを求める（値が空なら この文は出ない）。
+    expect(markPicker.closest('[data-entity-picker-field]')?.textContent).toContain('対応マークは今は選べません')
     fireEvent.click(markPicker)
     expect(await screen.findByText('要連絡')).toBeTruthy()
-    expect(screen.getAllByText(/選択済み/).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByText('要連絡'))
 
     await pickEntity('シナリオ', '再来店')

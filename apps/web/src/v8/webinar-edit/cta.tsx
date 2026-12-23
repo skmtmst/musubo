@@ -385,7 +385,7 @@ export default function CtaPane({ ctx, chrome, inFlightOps, onDirtyChange, regis
                 <div className={form.menuBox}>
                   <RowMenu label={`カード${index + 1}の操作`} triggerProps={{ disabled: busy }} open={menuOpen === index} onOpenChange={(next) => setMenuOpen(next ? index : null)} items={[
                     { id: 'copy', label: '複製する', onSelect: () => { setMenuOpen(null); setCtas((prev) => (prev ? [...prev.slice(0, index + 1), { ...prev[index] }, ...prev.slice(index + 1)] : prev)); setTimes((prev) => [...prev.slice(0, index + 1), prev[index], ...prev.slice(index + 1)]) } },
-                    { id: 'delete', label: '消す', tone: 'danger', onSelect: () => { setMenuOpen(null); setCtas((prev) => (prev ? prev.filter((_, j) => j !== index) : prev)); setTimes((prev) => prev.filter((_, j) => j !== index)); setSelected(0) } },
+                    { id: 'delete', label: '削除する', tone: 'danger', onSelect: () => { setMenuOpen(null); setCtas((prev) => (prev ? prev.filter((_, j) => j !== index) : prev)); setTimes((prev) => prev.filter((_, j) => j !== index)); setSelected(0) } },
                   ]} />
                 </div>
               )}

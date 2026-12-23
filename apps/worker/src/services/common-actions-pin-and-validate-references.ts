@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { COMMON_ACTION_MAX_BRANCH_DEPTH, COMMON_ACTION_MAX_DEPTH, COMMON_ACTION_MAX_STEPS, type ActionDefinition } from '../features/automations/automation-engine/index.js';
 import { parseAutomationWait } from '@line-crm/shared';
 import { requireResource, requiredString, isRecord, CommonActionValidationError, resolveLatestPublishedReference, assertNoCycle, parseStoredActions, type CommonActionSummary, type CommonActionResources } from './common-actions-is-record.js';
@@ -322,12 +323,12 @@ export async function listCommonActions(
      * 名前と説明だけでなく各版の処理内容（action_config）も検索対象にする。
      * 版は増えても数件程度なので EXISTS で済ませ、一覧の件数と同じ条件を使う。
      */
-    where.push(`(ca.name LIKE ? ESCAPE '\\' OR COALESCE(ca.description, '') LIKE ? ESCAPE '\\'
+    where.push(`(${containsText('ca.name')} OR ${containsText("COALESCE(ca.description, '')")}
       OR EXISTS (SELECT 1 FROM common_action_versions cv
                   WHERE cv.common_action_id = ca.id
-                    AND cv.action_config LIKE ? ESCAPE '\\'))`);
-    const escaped = input.query.trim().replace(/[\\%_]/g, '\\$&');
-    binds.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+                    AND ${containsText('cv.action_config')}))`);
+    const query = input.query.trim();
+    binds.push(query, query, query);
   }
   const total = await db.prepare(
     `SELECT COUNT(*) AS count FROM common_actions ca WHERE ${where.join(' AND ')}`,

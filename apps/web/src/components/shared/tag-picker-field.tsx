@@ -32,7 +32,7 @@ function canAssignTag(tag: TagPickerOption, accountId: string | null) {
   return Boolean(accountId) && (tag.lineAccountId === accountId || tag.lineAccountId === null) && (tag.status ?? 'active') === 'active' && tag.manualAssignmentAllowed !== false
 }
 /** 案A：欄全体が押せる。窓を開いても、選ぶまで保存値は変えない。 */
-export default function TagPickerField({ label = 'タグを付ける', usage = 'selection', value, onChange, options, accountId, readOnly = false, disabled = false, disabledReason, invalid = false, multiple = true, id: fieldId, buttonRef, describedBy, lockedReason, canChangeNow: suppliedCanChange, createDisabled, createLockedReason, canCreateNow }: {
+export default function TagPickerField({ label = 'タグを付ける', usage = 'selection', value, onChange, options, accountId, readOnly = false, disabled = false, disabledReason, invalid = false, multiple = true, id: fieldId, buttonRef, describedBy, lockedReason, canChangeNow: suppliedCanChange, createDisabled, createLockedReason, canCreateNow, candidatesStatus }: {
   /** 手動の友だち付与だけ候補を制限する。検索・条件・自動設定はselectionのまま。 */
   usage?: TagPickerUsage
   label?: string; value: string[]; onChange: (ids: string[]) => void; options?: readonly TagPickerOption[]
@@ -45,6 +45,8 @@ export default function TagPickerField({ label = 'タグを付ける', usage = '
   createDisabled?: boolean
   createLockedReason?: string
   canCreateNow?: () => boolean
+  /** 候補を画面が読む時の状態。読み終えて無いと分かった時だけ「選び直し」を出し、読み込み中・失敗・権限なしでは断定しない。 */
+  candidatesStatus?: 'loading' | 'ready' | 'error' | 'forbidden'
 }) {
   const permissionProvided = lockedReason !== undefined || suppliedCanChange !== undefined || createDisabled !== undefined || createLockedReason !== undefined || canCreateNow !== undefined
   const canChangeNow = useTagChangeAccess({ disabled, lockedReason, canChangeNow: suppliedCanChange }, permissionProvided)
@@ -81,14 +83,18 @@ export default function TagPickerField({ label = 'タグを付ける', usage = '
     ])
   }, [id])
   useEffect(() => { if (hasSelection && !hasProvidedOptions) void load() }, [id, hasSelection, hasProvidedOptions, load])
-  const names = value.map(key => items.find(item => item.id === key)?.name ?? '選択済みのタグ')
+  // 自分で読む時は自分の状態、画面から候補を受け取る時は画面が渡す状態で、無いタグの言い方を決める。
+  const knownStatus = hasProvidedOptions ? candidatesStatus : status
+  const missingName = knownStatus === 'loading' ? '読み込み中…' : knownStatus === 'error' ? 'タグを読み込めませんでした' : knownStatus === 'forbidden' ? 'このタグを見る権限がありません' : knownStatus === 'ready' ? 'タグは今は選べません' : '選択済みのタグ'
+  const missingPicked = knownStatus === 'ready' && value.some(key => !items.some(item => item.id === key))
+  const names = value.map(key => items.find(item => item.id === key)?.name ?? missingName)
   const selection = <span className={styles.selection}>{value.length ? value.map((key, index) => {
     const item = items.find(tag => tag.id === key)
     const folder = folders.find(group => group.id === item?.groupId)
     return <TagPill size="xs" key={key} name={names[index]} color={folder ? folderDisplayColor(folder) : null} />
   }) : <span className={styles.placeholder}>タグを選ぶ</span>}</span>
   return <>
-    {readOnly ? <div className={styles.field}>{selection}</div> : <button data-input-field id={fieldId} ref={lockedReason ? node => { lock.ref.current = node; if (typeof buttonRef === 'function') buttonRef(node); else if (buttonRef) buttonRef.current = node } : buttonRef} aria-describedby={describedBy} type="button" className={styles.field} aria-label={`${label}：${value.length ? '変更する' : '選択する'}`} aria-haspopup="dialog" aria-invalid={invalid || undefined} disabled={changeDisabled} title={changeDisabled ? disabledReason : undefined} onClick={() => { if (!canChangeNow()) return; setOpen(true); void load() }} {...lock.handlers}>
+    {readOnly ? <div className={styles.field}>{selection}</div> : <button data-input-field id={fieldId} ref={lockedReason ? node => { lock.ref.current = node; if (typeof buttonRef === 'function') buttonRef(node); else if (buttonRef) buttonRef.current = node } : buttonRef} aria-describedby={describedBy} type="button" className={styles.field} aria-label={`${label}：${value.length ? '変更する' : '選択する'}`} aria-haspopup="dialog" aria-invalid={invalid || missingPicked || undefined} data-invalid={invalid || missingPicked || undefined} disabled={changeDisabled} title={changeDisabled ? disabledReason : undefined} onClick={() => { if (!canChangeNow()) return; setOpen(true); void load() }} {...lock.handlers}>
       <TagIcon size={16} aria-hidden="true" />{selection}<span className={styles.change}>{value.length ? '変更する' : '選択する'}</span><ChevronRight size={16} aria-hidden="true" />
     </button>}
     {lock.node}

@@ -245,7 +245,7 @@ export default function CommentsPane({ ctx, chrome, inFlightOps, onDirtyChange, 
                   <div className={styles.cellName}><SaveErrorField names={[`comments.${index}.authorName`,`comments.${index}.author_name`,"authorName","comment.authorName","author_name","comment.author_name"]}><SharedTextField padding="none" radius="mini" textSize="caption" lineHeight="hq" value={comment.authorName} disabled={locked2} aria-label={`${index + 1} 行目の名前`} onChange={(event) => update(index, { authorName: event.target.value })} /></SaveErrorField></div>
                   <div className={styles.cellBody}><SaveErrorField names={[`comments.${index}.body`,"body","comment.body"]}><SharedTextField padding="none" radius="mini" textSize="caption" lineHeight="hq" value={comment.body} disabled={locked2} aria-label={`${index + 1} 行目の本文`} onChange={(event) => update(index, { body: event.target.value })} /></SaveErrorField></div>
                   {readOnly ? null : (
-                    <IconButton className={styles.remove} aria-label={`${comment.authorName || '名前未入力'}のコメントを消す`} title="このコメントを消す" disabled={saving} onClick={() => setComments((prev) => prev.filter((_, j) => j !== index))}>
+                    <IconButton className={styles.remove} aria-label={`${comment.authorName || '名前未入力'}のコメントを削除する`} title="このコメントを削除する" disabled={saving} onClick={() => setComments((prev) => prev.filter((_, j) => j !== index))}>
                       <Trash2 size={16} aria-hidden="true" />
                     </IconButton>
                   )}

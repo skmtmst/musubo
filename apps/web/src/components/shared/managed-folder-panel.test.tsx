@@ -119,7 +119,7 @@ describe('一覧の左のフォルダの列（共通）', () => {
     expect(text.indexOf('シナリオを作る')).toBeLessThan(text.indexOf('すべて'))
     expect(text).toContain('フォルダを追加')
     // ：削除の影響は操作直前の確認窓へ。下の削除試験で説明とAPIを守る。
-    expect(text).not.toContain('フォルダを消しても、中のシナリオは未分類に残ります')
+    expect(text).not.toContain('フォルダを削除しても、中のシナリオは未分類に残ります')
     // 未分類の数はサーバーの同じ母集団の数
     expect(host.querySelector('button[title="未分類"]')?.textContent).toContain('4')
   })
@@ -135,8 +135,8 @@ describe('一覧の左のフォルダの列（共通）', () => {
     const onSelect = vi.fn()
     await act(async () => { root.render(<Screen kind="scenario" canManage onSelectSpy={onSelect} />) })
     await click(menuButton('キャンペーン'))
-    expect(menuItems()).toEqual(['名前を変更する', '色を変更する', '並べ替える（下へ）', '消す'])
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.includes('消す')))
+    expect(menuItems()).toEqual(['名前を変更する', '色を変更する', '並べ替える（下へ）', '削除する'])
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.includes('削除する')))
     expect(document.body.textContent).toContain('中のシナリオ 2 件は消えずに「未分類」へ移ります')
     list.mockClear()
     await click(buttonByText('削除する'))

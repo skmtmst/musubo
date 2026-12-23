@@ -31,4 +31,6 @@ it.each([
  fireEvent.click(screen.getByRole('button',{name:'選択する'}))
  await waitFor(()=>expect(onPick).toHaveBeenCalledWith([expect.objectContaining({type,content:expect.objectContaining(expected)})]))
  expect(calls.messages).toHaveBeenCalledWith(expect.objectContaining({accountId:'account-a'}))
+ // 下書き・未公開のクーポンは候補に出さない（公開した版だけを読む）。
+ expect(calls.assets).toHaveBeenCalledWith(expect.objectContaining({accountId:'account-a',deliverable:true}))
 })

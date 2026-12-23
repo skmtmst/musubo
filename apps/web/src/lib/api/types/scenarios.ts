@@ -97,7 +97,8 @@ export type FriendScenarioSubscription = {
   startedAt: string
   nextDeliveryAt: string | null
   publishedVersionId: string | null
-  pauseReason: 'manual' | 'after_send' | 'delivery_failed' | string | null
+  pauseReason: 'manual' | 'after_send' | 'delivery_failed' | 'coupon_not_deliverable' | string | null
+  failureReason?: string
   updatedAt: string
 }
 
@@ -116,6 +117,7 @@ export type ScenarioRuns = {
     nextDeliveryAt: string | null
     /** なぜ止まっているか（432）。止まっていない行・古い行は null。 */
     pauseReason?: string | null
+    failureReason?: string
     updatedAt: string
   }>
   pagination: { total: number; limit: number; cursor: string; nextCursor: string | null }
@@ -178,6 +180,7 @@ export type ScenarioFriendPlan = {
     startedAt: string
     nextDeliveryAt: string | null
     pauseReason: string | null
+    failureReason?: string
   } | null
   /** pinned=購読に固定された公開版 / published=現在の公開版 / draft=下書きの参考予定 */
   basis: 'pinned' | 'published' | 'draft'

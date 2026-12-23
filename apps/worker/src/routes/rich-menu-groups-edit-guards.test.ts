@@ -28,6 +28,10 @@ function setupSqlite() {
     `INSERT INTO staff_members (id, name, role, api_key, is_active)
      VALUES ('st-owner', 'オーナー', 'owner', ?, 1)`,
   ).run(OWNER_KEY);
+  raw.prepare(
+    `INSERT INTO tags (id, name, line_account_id)
+     VALUES ('tag-1', 'タグ1', 'acc-1')`,
+  ).run();
   return { db, raw };
 }
 
@@ -278,7 +282,7 @@ describe('M951: 保存の版照合', () => {
 // ---------------------------------------------------------------------------
 
 describe('M952: 出し分け条件なしの保存拒否', () => {
-  const CONDITION = JSON.stringify({ op: 'and', rules: [] });
+  const CONDITION = JSON.stringify({ operator: 'AND', rules: [{ type: 'tag_exists', value: 'tag-1' }] });
 
   test('enabled と条件なしの同時指定は 400', async () => {
     insertGroup('g1', 'draft');

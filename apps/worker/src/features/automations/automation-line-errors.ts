@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import { AutomationActionError } from './automation-engine.js';
 
 /**
@@ -13,6 +14,7 @@ import { AutomationActionError } from './automation-engine.js';
  * マイル特典の配送はコードで照合待ちにし、返却も再送もしない。
  */
 export function classifyLinePushError(error: unknown): AutomationActionError {
+  if (error instanceof CouponDeliveryBlockedError) return new AutomationActionError('coupon_not_deliverable', error.message, false);
   if (error instanceof AutomationActionError) return error;
   const message = error instanceof Error ? error.message : String(error);
   const status = (error as { status?: unknown } | null)?.status;

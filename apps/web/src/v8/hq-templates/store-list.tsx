@@ -24,7 +24,9 @@ import { type HqStoreListProps } from './store-list-types'
 
 import ActionMenu,{ type ActionMenuItem } from '@/components/shared/action-menu'
 import Button from '@/components/shared/button'
-import Checkbox from '@/components/shared/checkbox'
+import { bulkFailureReason, type BulkRunAction } from '@/components/shared/bulk-run-dialog'
+import { useListBulk } from '@/components/shared/use-list-bulk'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import EmptyList from '@/components/shared/empty-list'
@@ -57,7 +59,7 @@ import TagPill from '@/components/shared/tag-pill'
 import { notifyToast } from '@/components/shared/toast'
 import { ListPage } from '@/components/templates'
 import { formatNumber } from '@/lib/format'
-import type { HqTemplate } from '@/lib/hq-templates-api'
+import { hqTemplatesApi, type HqTemplate } from '@/lib/hq-templates-api'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import type { HqTemplateFolder,TemplateKind } from '@line-crm/shared'
 import { Archive, Bookmark, Check, CircleDashed, Copy, FileText, Inbox, Link, Pencil, Plus, Send, Sparkles, Trash2, Users } from 'lucide-react';
@@ -77,7 +79,7 @@ export default function HqStoreList(props: HqStoreListProps) {
   const staffRole = useStaffRole()
   const {
     type, rows, ready, busy, loadError, onRetry, canEdit, accountTotal, stats, kind, kindCounts, onKindChange, folders, folderLoadFailed, folderFilter, onFolderFilter,
-    onAddFolder, onRenameFolder, onDeleteFolder, onReloadFolders, onCreate, onEdit, onOpen, itemHref, onDistribute, onDistributeFolder, folderContents, onDuplicate, onRemove, notices, overlays, couponOnly = false,
+    onAddFolder, onRenameFolder, onDeleteFolder, onReloadFolders, onCreate, onEdit, onOpen, itemHref, onDistribute, onDistributeFolder, folderContents, onDuplicate, onRemove, onBulkRemoved, notices, overlays, couponOnly = false,
   } = props
   const [previewId, setPreviewId] = useDetailPanelUrl('row')
   const words = couponOnly ? COUPON_WORDS : WORDS[type]
@@ -95,7 +97,6 @@ export default function HqStoreList(props: HqStoreListProps) {
   /* テンプレート：1通のみ・複数通・差し込みありの札（保存版の通数・差し込みの有無。API 組5）と、行のまとめて選ぶ印。 */
   const [tplCount, setTplCount] = useState<'single' | 'multiple' | null>(null)
   const [tplVars, setTplVars] = useState(false)
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const narrow = useNarrowViewport()
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [page, setPage] = useListUrlValue('page', 1)
@@ -394,6 +395,34 @@ export default function HqStoreList(props: HqStoreListProps) {
     ? [...rows].sort((a, b) => (a.display_order ?? Number.MAX_SAFE_INTEGER) - (b.display_order ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name, 'ja')).map((row, index) => [row.id, index + 1] as const)
     : [])
   const ordered = type === 'rich_menu' ? [...shown].sort((a, b) => (rankOf.get(a.id) ?? 0) - (rankOf.get(b.id) ?? 0)) : shown
+
+  /* 一覧の左はし（四角）と、まとめて削除。「…」のうち、まとめてやって安全なのは削除だけ（配るは1件ずつ）。 */
+  const removeAction: BulkRunAction<HqTemplate> = {
+    label: '削除する',
+    destructive: true,
+    note: '配布済みのアカウントデータは残ります。',
+    run: async (row) => {
+      try { await hqTemplatesApi.remove(row.id, row.revision) } catch (cause) { throw new Error(bulkFailureReason(cause, '削除できませんでした')) }
+    },
+  }
+  const bulk = useListBulk<HqTemplate>({
+    items: shown,
+    getId: (row) => row.id,
+    getName: (row) => row.name,
+    noun: words.item,
+    accountId: type,
+    resetKey: [kind, folderFilter, query, undistributedOnly, couponState, tagUsage, tagMethod, tagQuick.join(','), tplCount, tplVars, pageSize, current].join('|'),
+    canEdit: canEdit && Boolean(onBulkRemoved),
+    pending: staffRole === null,
+    loading: !ready,
+    busy,
+    actions: [{ key: 'delete', button: '削除', ...removeAction }],
+    onChanged: ({ succeededIds }) => { if (succeededIds.length) onBulkRemoved?.(succeededIds) },
+  })
+  const pageLeadSelection = bulk.pageSelection
+  const rowLeadSelection = bulk.rowSelection
+  const bulkBar = bulk.bar
+  const bulkDialog = bulk.dialog
   const destCell = (row: HqTemplate) => {
     const destLine = couponOnly ? '' : distributedAccountsLine(row)
     return row.distributed_account_count === undefined ? (
@@ -483,15 +512,14 @@ export default function HqStoreList(props: HqStoreListProps) {
     <div className={`${storeStyles.tableWrap} ${storeStyles.hqTable}`}>
       <DataTable columnSizing="content">
         <colgroup>
-          {type === 'rich_menu' || (type === 'template' && !couponOnly) ? <col className={storeStyles.colSelect} /> : null}
+          <ListLeadCol ordered={type === 'rich_menu'} />
           <col />
           {columns.map((column) => column.col)}
           <col className={storeStyles.colMenu} />
         </colgroup>
         <thead>
           <TableHeadRow>
-            {type === 'rich_menu' ? <Th className={storeStyles.headCell}>順</Th> : null}
-            {type === 'template' && !couponOnly ? <Th className={storeStyles.headCell}><Checkbox aria-label="表示中のテンプレートをすべて選ぶ" checked={shown.length > 0 && shown.every((row) => selectedIds.includes(row.id))} onCheckedChange={(checked) => setSelectedIds((current) => checked ? [...new Set([...current, ...shown.map((row) => row.id)])] : current.filter((id) => !shown.some((row) => row.id === id)))} /></Th> : null}
+            <ListLeadTh ordered={type === 'rich_menu'} selection={pageLeadSelection} />
             <Th className={storeStyles.headCell}>{ordered.length > 0 && ordered.every(row => row.content_summary) ? words.column : words.column.replace(/（[^）]+）/, '')}</Th>
             {columns.map((column) => <Th key={column.key} className={storeStyles.headCell}>{column.head}</Th>)}
             <Th aria-label="操作" />
@@ -502,9 +530,9 @@ export default function HqStoreList(props: HqStoreListProps) {
             const folder = folderOf(row.folder_id)
             const sub = couponOnly ? undefined : templateSubLine(row, knownValue(KIND_LABEL, (row.kind ?? 'message') as TemplateKind, words.item))
             return (
-              <Tr selected={selectedIds.includes(row.id)} key={row.id} data-row-id={row.id} density="template" onOpen={() => type === 'template' && !couponOnly ? setPreviewId(previewId === row.id ? null : row.id) : (onOpen ?? onEdit)(row)}>
-                {type === 'rich_menu' ? <Td presentation="template-plain">{rankOf.get(row.id) ?? emptyValue('unknown')}</Td> : null}
-                {type === 'template' && !couponOnly ? <Td presentation="template-plain"><Checkbox aria-label={`「${row.name}」を選ぶ`} checked={selectedIds.includes(row.id)} onCheckedChange={(checked) => setSelectedIds((current) => checked ? [...current, row.id] : current.filter((id) => id !== row.id))} /></Td> : null}
+              <Tr selected={bulk.isSelected(row.id)} key={row.id} data-row-id={row.id} density="template" onOpen={() => type === 'template' && !couponOnly ? setPreviewId(previewId === row.id ? null : row.id) : (onOpen ?? onEdit)(row)}>
+                {/* 統括のリッチメニューは番号だけ（並べ替えは配布先の評価順で、ここでは動かさない）。 */}
+                <ListLeadCell ordered={type === 'rich_menu'} selection={rowLeadSelection(row)} order={type === 'rich_menu' ? { kind: 'handle', number: rankOf.get(row.id) ?? emptyValue('unknown') } : null} />
                 {type === 'tag' ? (
                   /* タグは名前をタグの札で出す。フォルダの色は札の中の丸（名前の前の丸を二重に置かない）。 */
                   <NameCell name={(
@@ -569,6 +597,7 @@ export default function HqStoreList(props: HqStoreListProps) {
       overlays={(
         <>
           {overlays}
+          {bulkDialog}
           {type === 'template' && shown.some(row => row.id === previewId) ? (() => {
             const index = shown.findIndex(row => row.id === previewId)
             const row = shown[index]
@@ -582,7 +611,7 @@ export default function HqStoreList(props: HqStoreListProps) {
             nameError={folderNameError || undefined}
             open={folderDialog !== null}
             title={folderDialog?.editing ? 'フォルダを直す' : 'フォルダを追加'}
-            description={`${words.item}のひな形を分けてしまう箱です。消しても、中のひな形は未分類に残ります。`}
+            description={`${words.item}のひな形を分けてしまう箱です。削除しても、中のひな形は未分類に残ります。`}
             busy={folderBusy}
             error={folderError || undefined}
             confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'}
@@ -592,9 +621,9 @@ export default function HqStoreList(props: HqStoreListProps) {
           />
           <ConfirmDialog
             open={deletingFolder !== null}
-            title={`フォルダ「${deletingFolder?.name ?? ''}」を消しますか？`}
+            title={`フォルダ「${deletingFolder?.name ?? ''}」を削除しますか？`}
             description={deleteFolderDescription(`${words.item}のひな形`, deletingFolder ? countIn(deletingFolder.id) : null)}
-            confirmLabel="フォルダを消す"
+            confirmLabel="フォルダを削除する"
             cancelLabel="キャンセル"
             destructive
             busy={folderBusy}
@@ -607,6 +636,7 @@ export default function HqStoreList(props: HqStoreListProps) {
     >
       {notices}
       {body}
+      {bulkBar}
     </ListPage></SaveErrorScope>
   )
 }

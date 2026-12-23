@@ -1,5 +1,5 @@
 /*
-  開店準備ガイドの進み具合（撮影用）。
+  はじめの設定ガイドの進み具合（撮影用）。
 
   本物は staff×LINEアカウントでD1に1件持ち、GET/PUT /api/getting-started/guide で
   { phase, stepKey, procedureIndex, updatedAt } の器を返す（apps/worker の

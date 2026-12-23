@@ -45,7 +45,7 @@ vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => 
   }
 })
 
-import BulkRunDialog from './bulk-run-dialog'
+import BulkRunDialog from '@/test-utils/friends-bulk-run-dialog'
 
 const DIALOG_SRC = readFileSync(join(__dirname, 'bulk-run-dialog.tsx'), 'utf8')
 const PAGE_SRC = readFileSync(join(__dirname, '..', '..', 'app', 'friends', 'page.tsx'), 'utf8')

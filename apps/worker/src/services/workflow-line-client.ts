@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import type { LineClient, Message } from '@line-crm/line-sdk';
 
 import { claimWorkflowStep, ensureWorkflowStep, failWorkflowStep, finishWorkflowStep, getWorkflowStep, workflowBindings, WORKFLOW_WHERE, type WorkflowStepRef, type WorkflowStepRow } from '@line-crm/db';
@@ -46,6 +47,7 @@ export function workflowLineClient(client: LineClient, execution: WorkflowExecut
         maxAttempts: EXTERNAL_DELIVERY_MAX_ATTEMPTS, retryKey: reply ? undefined : retryKey,
       });
       if (previous.status === 'succeeded') return JSON.parse(previous.result_json ?? 'null');
+      if(previous.status==='canceled'&&previous.error_code==='coupon_not_deliverable')throw new CouponDeliveryBlockedError();
       // 貸出期限切れだけでは外部の未受理を証明できないため、開始印のない過去の running も結果不明として扱う。
       if(await holdUncertainLineStep(execution.db,ref,previous,reply?'reply_unknown':'delivery_unknown')
         || reply && previous.first_attempt_at!==null)throw new WorkflowDeferred(reply?'reply_unknown':'delivery_unknown');
@@ -82,6 +84,11 @@ export function workflowLineClient(client: LineClient, execution: WorkflowExecut
         await finishWorkflowStep(execution.db, ref, row.lease_owner!, { result });
         return result;
       } catch (error) {
+        if (!accepted && error instanceof CouponDeliveryBlockedError) {
+          await execution.db.prepare(`UPDATE workflow_steps SET status='canceled',error_code='coupon_not_deliverable',lease_owner=NULL,lease_expires_at=NULL,next_attempt_at=NULL,updated_at=?
+            WHERE ${WORKFLOW_WHERE} AND status='running' AND lease_owner=? AND lease_expires_at>?`).bind(Date.now(),...workflowBindings(ref),row.lease_owner,Date.now()).run();
+          throw error;
+        }
         const status = Number((error as { status?: unknown } | null)?.status ?? 0);
         const rejected = !accepted && status >= 400 && status < 500 && status !== 408;
         const unknown = started && !rejected;

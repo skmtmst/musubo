@@ -72,6 +72,7 @@ const runs = {
 }
 
 const create = vi.fn()
+const retrySubscription = vi.fn(async (_id: string, _key: string) => ({ success: true, data: {} }))
 /* シナリオの下書きの口の見本（キーごとに1行・版は保存ごとに変わる）。 */
 const drafts = new Map<string, { value: unknown; version: string; updatedAt: string }>()
 const draftCalls: string[] = []
@@ -121,6 +122,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       scenarios: {
         ...api.scenarios,
         create: (...args: unknown[]) => create(...args),
+        subscriptionOps: { ...actual.api.scenarios.subscriptionOps, retry: (id: string, key: string) => retrySubscription(id, key) },
         runs: () => Promise.resolve({ success: true, data: runs }),
         friendPlan: () => Promise.resolve({ success: true, data: {
           scenarioId: 'sc-1', lineAccountId: 'account-a', friendId: 'f-unknown', friendName: '確認対象',
@@ -141,6 +143,7 @@ beforeEach(() => {
   search = ''
   push.mockReset()
   create.mockReset()
+  retrySubscription.mockClear()
   document.documentElement.dataset.theme = 'v8'
 })
 afterEach(() => { cleanup(); forgetStaffIdentity(); forgetSessionSnapshot() })
@@ -409,6 +412,22 @@ describe('配信結果（X4STXS）', () => {
     expect(await screen.findByRole('menuitem', { name: '失敗を再送' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '見本 143のその他の操作' }))
     await waitFor(() => expect(screen.queryByRole('menuitem', { name: '失敗を再送' })).toBeNull())
+  })
+
+  test('未公開クーポンで止まった購読は失敗を再送でき、再開は出さない', async () => {
+    const coupon = sub('coupon', 'クーポン対象', 'paused', 1, 'coupon_not_deliverable')
+    runs.subscriptions.push(coupon)
+    try {
+      search = 'id=sc-1'
+      render(<ScenarioResultsV8 />)
+      const name = await screen.findByText('クーポン対象')
+      expect(within(name.closest('[role="row"]')!).getByText('送れずに止まった')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'クーポン対象のその他の操作' }))
+      expect(await screen.findByRole('menuitem', { name: '失敗を再送' })).toBeTruthy()
+      expect(screen.queryByRole('menuitem', { name: '再開する' })).toBeNull()
+      fireEvent.click(screen.getByRole('menuitem', { name: '失敗を再送' }))
+      await waitFor(() => expect(retrySubscription).toHaveBeenCalledWith('coupon', expect.any(String)))
+    } finally { runs.subscriptions.pop() }
   })
 
   test('閲覧のみには行の「…」を置かない（予定を見るは出す）', async () => {

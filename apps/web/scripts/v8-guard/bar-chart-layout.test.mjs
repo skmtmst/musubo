@@ -85,7 +85,7 @@ function valueBarFixture() {
       bundle: true, write: false, outdir: resolve(webRoot, '.value-bar-fixture-output'),
       platform: 'browser', format: 'iife', jsx: 'automatic',
       tsconfig: resolve(webRoot, 'tsconfig.json'),
-      define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
+      define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
       plugins: [{ name: 'value-bar-navigation-only', setup(builder) {
         builder.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }))
         builder.onResolve({ filter: /^next\/link$|^@\/components\/shared\/list-navigation$|\/list-navigation$|^\.\/list-navigation$/ }, () => ({ path: 'link', namespace: 'fixture' }))

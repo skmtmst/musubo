@@ -435,7 +435,7 @@ describe('V8 友だち追加URLの一覧', () => {
   })
 
   // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
-  it('閲覧のみ（staff）は選ぶ枠と作る・編集・一括操作を出さない', async () => {
+  it('閲覧のみ（staff）は選ぶ枠を灰色にし、作る・編集・一括操作を出さない', async () => {
     role.value = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionKeys: [] } as StaffMember)
     await render()
@@ -447,7 +447,10 @@ describe('V8 友だち追加URLの一覧', () => {
     expect(host.querySelector('a[href="/inflow-links/new"]')).toBeNull()
     expect(buttonByLabel('夏のInstagram投稿のリンクを編集')).toBeFalsy()
     const selection = host.querySelector('[aria-label="夏のInstagram投稿をまとめて操作の対象にする"]') as HTMLInputElement
-    expect(selection).toBeNull()
+    expect(selection).toBeTruthy()
+    expect(selection.closest('[data-disabled="true"]')).toBeTruthy()
+    await act(async () => { selection.click() })
+    expect(selection.checked).toBe(false)
     expect(host.querySelector('[data-bulk-bar]')).toBeNull()
   })
 

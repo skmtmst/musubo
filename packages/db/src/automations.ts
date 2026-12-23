@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import { sqlIdSet } from './id-queries.js';
 import { boundedListLimit, jstNow } from './utils.js';
 // アクション自動化 (IF-THEN ルール) クエリヘルパー
@@ -109,10 +110,10 @@ function automationRunWhere(input: AutomationExecutionRunsQuery, includeFilters:
     binds.push(...input.status);
   }
   if (includeFilters && input.search?.trim()) {
-    const needle = `%${input.search.trim().replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
+    const needle = input.search.trim();
     clauses.push(`(
-      COALESCE(f.display_name, '') LIKE ? ESCAPE '\\' OR d.name LIKE ? ESCAPE '\\' OR
-      v.trigger_type LIKE ? ESCAPE '\\' OR r.source_event_id LIKE ? ESCAPE '\\'
+      ${containsText("COALESCE(f.display_name, '')")} OR ${containsText('d.name')} OR
+      ${containsText('v.trigger_type')} OR ${containsText('r.source_event_id')}
     )`);
     binds.push(needle, needle, needle, needle);
   }

@@ -88,7 +88,7 @@ describe('Google営業時間の3方式を現在の共通部品で使う', () => 
   })
   it('営業日の空の枠と同じ開始/終了は送らず、15分刻みの24:00を保存できる', async () => {
     await open('calendar')
-    fireEvent.click(screen.getByRole('button', { name: '枠1を削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '枠1を削除する' }))
     fireEvent.click(screen.getByRole('button', { name: '変更案を確認する' }))
     await screen.findByText('営業する日は枠を1つ以上入れてください')
     expect(mocks.proposeHours).not.toHaveBeenCalled()

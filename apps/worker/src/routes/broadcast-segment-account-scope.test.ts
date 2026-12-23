@@ -60,6 +60,7 @@ it.each([
   { kind: 'send' as const, account: null }, { kind: 'send-segment' as const, account: null },
 ])('他統括の名前なしを混ぜず、自己範囲の配信は通す: %j', async ({ kind, account }) => {
   fixture.raw.prepare("UPDATE friends SET display_name=NULL WHERE id='other-friend'").run();
+  fixture.raw.prepare("INSERT OR IGNORE INTO tags(id,name,line_account_id) VALUES('none','none','own')").run();
   const mixed = { operator: 'OR', rules: [{ type: 'name', value: { text: 'allowed', targets: ['display'] } }, { type: 'tag_not_exists', value: 'none' }] };
   fixture.raw.prepare("UPDATE broadcasts SET line_account_id=?,segment_conditions=? WHERE id='scope-check'").run(account, JSON.stringify(mixed));
   const response = await request(kind, {}, mixed as typeof condition);

@@ -292,7 +292,7 @@ function McpCreateDialog({ open, defaultAccountId, accountOptions, onClose, onCr
               <RadioCard key={value} name="mcp-level" value={value} checked={level === value} onChange={(next: string) => setLevel(next as McpLevel)} title={LEVEL_LABEL[value]} note={LEVEL_NOTE[value]} variant="form" />
             ))}
           </RadioCardGroup>
-          <p className={styles.note}>どの段でも、消す・設定・権限・鍵・お金・個人情報の書き出しはできません。作った後に段は変えられません。</p>
+          <p className={styles.note}>どの段でも、削除・設定・権限・鍵・お金・個人情報の書き出しはできません。作った後に段は変えられません。</p>
           <div className={styles.selects}>
             <EntityPickerField kind="line_account" label="使えるアカウント" noun="アカウント" title="使えるアカウントを選ぶ" value={accountId} items={accountOptions.map((option) => ({ id: option.value, name: String(option.label) }))} onChange={(id) => setAccountId(id ?? '')} />
             <Select size="full" aria-label="期限" value={days} options={EXPIRY_OPTIONS} onChange={setDays} />

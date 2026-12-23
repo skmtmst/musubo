@@ -311,6 +311,6 @@ describe('統合プロフィール詳細の実描画と状態遷移', () => {
     view.unlinkTarget = { friendId: 'friend-a', displayName: '見本 171' }
     const readyView = render(<MergedPersonDetailV8 personId="user-a" onBack={() => {}} />)
     expect(readyView.container.querySelector('[data-design-node="Hn9eE"]')).not.toBeNull()
-    expect(document.body.textContent).toContain('元の友だちと過去の履歴は消さず')
+    expect(document.body.textContent).toContain('元の友だちと過去の履歴は削除せず')
   })
 })

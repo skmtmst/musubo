@@ -391,7 +391,7 @@ describe('定期レポートの宛先(R228)', () => {
     await typeInto('宛先のメールアドレス 1行目', 'broken')
     expect(button('つくって動かす').disabled).toBe(true)
 
-    const remove = host.querySelector('button[aria-label="1行目の宛先を消す"]') as HTMLButtonElement
+    const remove = host.querySelector('button[aria-label="1行目の宛先を削除する"]') as HTMLButtonElement
     expect(remove).not.toBeNull()
     await act(async () => { remove.click(); await Promise.resolve() })
     expect(button('つくって動かす').disabled).toBe(false)

@@ -73,6 +73,7 @@ memberRanks.get('/api/liff/member-card',async c=>{
 memberRanks.get('/api/member-ranks/notices',async c=>{const a=await gapAccount(c);const items=(await c.env.DB.prepare(`SELECT n.id,n.kind,n.purpose,n.scheduled_at scheduledAt,
  CASE WHEN o.status='succeeded' THEN 'sent' WHEN o.status='unknown' THEN 'delivery_unknown'
  WHEN o.status='failed' AND o.failure_code='NOTIFICATION_PRECONDITION_CHANGED' THEN 'delivery_blocked' WHEN o.status='failed' THEN 'delivery_failed' WHEN o.status='in_progress' AND o.lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN 'delivery_unknown' WHEN o.status='in_progress' THEN 'sending' ELSE n.status END status,
+ CASE WHEN o.failure_code='COUPON_NOT_DELIVERABLE' THEN 'クーポンの公開状態を確認してください' ELSE NULL END failureReason,
  COALESCE(o.completed_at,n.processed_at) processedAt,CASE WHEN o.idempotency_key IS NULL THEN n.test_mode ELSE 0 END testMode
  FROM member_rank_notices n LEFT JOIN outbound_send_requests o ON o.resource_id='rank-notice:'||n.id AND o.line_account_id=n.account_id AND o.channel='line'
  WHERE n.account_id=? ORDER BY n.scheduled_at DESC,n.id LIMIT 100`).bind(a).all()).results;return c.json({success:true,data:{items}});});

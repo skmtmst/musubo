@@ -1,4 +1,5 @@
 import { buildSegmentWhere } from '../services/segment-query.js';
+import { findEmptyMemberTierIssue, type ConditionReferenceIssueReason, type ConditionReferenceKind } from '../services/segment-condition-owner.js';
 import { type SegmentCondition } from '@line-crm/shared';
 
 /**
@@ -13,7 +14,16 @@ import { type SegmentCondition } from '@line-crm/shared';
 export function validateConditionForStorage(
   value: unknown,
   label: string,
-): { ok: true; json: string | null } | { ok: false; error: string } {
+):
+  | { ok: true; json: string | null }
+  | {
+      ok: false;
+      error: string;
+      status?: 400 | 422;
+      code?: string;
+      reason?: ConditionReferenceIssueReason;
+      kind?: ConditionReferenceKind;
+    } {
   if (value === null || value === undefined) return { ok: true, json: null };
   if (typeof value !== 'object' || Array.isArray(value)) {
     return { ok: false, error: `${label}の条件の形が不正です。` };
@@ -29,6 +39,17 @@ export function validateConditionForStorage(
   // 画面上は絞り込んでいるように見えて全員に届く。
   const empty = condition.rules.length === 0 && (condition.groups?.length ?? 0) === 0;
   if (empty) return { ok: true, json: null };
+  const emptyTier = findEmptyMemberTierIssue(condition);
+  if (emptyTier) {
+    return {
+      ok: false,
+      error: emptyTier.error,
+      status: 422,
+      code: 'CONDITION_REFERENCE_INVALID',
+      reason: emptyTier.reason,
+      kind: emptyTier.kind,
+    };
+  }
   try {
     buildSegmentWhere(condition);
   } catch (err) {

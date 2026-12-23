@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import { API_RETRY_WAIT, parseRetryAfter } from '../lib/external-call/policy.js';
 // 共通基盤 §6-2: 外部APIは初回後に1分・5分・30分の最大3回だけ再試行する。
 export const EXTERNAL_DELIVERY_MAX_ATTEMPTS = 4;
@@ -30,6 +31,7 @@ export function classifyExternalDeliveryError(
   error: unknown,
   missingAccountCode = 'REMINDER_LINE_ACCOUNT_NOT_FOUND',
 ): SafeExternalDeliveryError {
+  if (error instanceof CouponDeliveryBlockedError) return { code: 'coupon_not_deliverable', message: error.message, retryable: false };
   const raw = error instanceof Error ? error.message : String(error);
   if (raw === missingAccountCode) {
     return {

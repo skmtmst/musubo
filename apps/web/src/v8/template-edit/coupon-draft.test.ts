@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { couponDraftPayload, couponDraftProblems, initialCouponDraft } from './coupon-draft'
+import { couponDraftPayload, couponDraftProblems, couponDraftSaveProblems, initialCouponDraft, type CouponDraft } from './coupon-draft'
 import { defaultCouponInstructions } from '@line-crm/shared'
 
 describe('クーポン編集の保存値', () => {
@@ -61,5 +61,43 @@ describe('クーポン編集の保存値', () => {
     const old = { couponType: 'discount', discount: { mode: 'amount', amountYen: 500 }, instructions: '案内', code: { text: 'SALE' }, legacyNote: '保持' }
     const draft = { ...initialCouponDraft(old), showCode: false }
     expect({ ...old, ...couponDraftPayload(draft, old) }).toMatchObject({ legacyNote: '保持', discount: { mode: 'amount', amountYen: 500 }, code: null, instructions: '案内' })
+  })
+})
+
+describe('下書きの保存では、空の欄は許し、入っている値は1つずつ確かめる', () => {
+  const draft = (patch: Partial<CouponDraft>): CouponDraft => ({ ...initialCouponDraft(undefined), ...patch })
+  it.each([
+    ['割引前だけ0', { mode: 'price' as const, before: '0', after: '' }],
+    ['割引前だけ負', { mode: 'price' as const, before: '-100', after: '' }],
+    ['割引前だけ範囲外', { mode: 'price' as const, before: '10000000', after: '' }],
+    ['割引後だけ負', { mode: 'price' as const, before: '', after: '-1' }],
+    ['割引後だけ範囲外', { mode: 'price' as const, before: '', after: '10000000' }],
+    ['割引前が割引後以下', { mode: 'price' as const, before: '500', after: '800' }],
+    ['円引き0', { mode: 'amount' as const, amount: '0' }],
+    ['円引き負', { mode: 'amount' as const, amount: '-5' }],
+    ['割引率100', { mode: 'percent' as const, percent: '100' }],
+    ['割引率0', { mode: 'percent' as const, percent: '0' }],
+  ])('%s は下書きでも止める', (_, patch) => {
+    expect(couponDraftSaveProblems(draft(patch)).benefit).toBeTruthy()
+  })
+  it.each([
+    ['キャッシュバック0円', { cashbackMode: 'amount' as const, cashbackAmount: '0' }],
+    ['キャッシュバック率101', { cashbackMode: 'percent' as const, cashbackPercent: '101' }],
+  ])('%s は下書きでも止める', (_, patch) => {
+    expect(couponDraftSaveProblems(draft({ couponType: 'cashback', ...patch })).benefit).toBeTruthy()
+  })
+  it.each([
+    ['割引前と割引後が空', { mode: 'price' as const, before: '', after: '' }],
+    ['割引前だけ正しい', { mode: 'price' as const, before: '1000', after: '' }],
+    ['割引後だけ0', { mode: 'price' as const, before: '', after: '0' }],
+    ['円引きが空', { mode: 'amount' as const, amount: '' }],
+    ['割引率が空', { mode: 'percent' as const, percent: '' }],
+  ])('%s は下書きなら止めない', (_, patch) => {
+    expect(couponDraftSaveProblems(draft(patch)).benefit).toBeNull()
+  })
+  it('空の利用ガイドと、表示するのに空のコードは下書きなら止めない', () => {
+    const problems = couponDraftSaveProblems(draft({ instructions: '', showCode: true, code: '' }))
+    expect(problems.instructions).toBeNull()
+    expect(problems.code).toBeNull()
   })
 })

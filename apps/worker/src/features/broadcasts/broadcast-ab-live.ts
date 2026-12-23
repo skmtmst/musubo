@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
 import type {Message} from '@line-crm/line-sdk';
 import {GapError} from '../../services/gap-common.js';
 import {assertChanged,clearAssertions} from '../booking/booking-series/index.js';
@@ -56,7 +57,8 @@ export async function startAbLive(db:D1Database,id:string,expectedVersion:number
    const chunk=sendable.slice(i,i+500),friendIds=chunk.map(x=>x.friendId);
    try{
     await opts.transmit({broadcastId:id,variantKey,to:chunk.map(x=>x.lineUserId),messages,retryKey:`${key}:${variantKey}:${i/500}`});
-   }catch{
+   }catch(error){
+    if(error instanceof CouponDeliveryBlockedError){await markLive(db,id,variantKey,friendIds,'failed',at);continue;}
     // LINE が受け付けた直後に応答だけ失った可能性があるため、失敗と断定しない。
     await markLive(db,id,variantKey,friendIds,'unknown',at);
     break;

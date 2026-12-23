@@ -279,3 +279,15 @@ it('組5: 予約した記念日が変わった場合は送信直前に再確認�
  expect(await restaurantAnniversaryState(t.db,job)).toBeNull();expect(await processScenarioSourceJobs(env,sender)).toBe(0);
  expect(t.raw.prepare('SELECT status FROM scenario_source_jobs WHERE id=?').get(job.id)).toEqual({status:'cancelled'});
 });
+
+it('未公開クーポンの来店フォローは一度で停止する', async () => {
+  const { CouponDeliveryBlockedError } = await import('./coupon-delivery-error.js');
+  await activate();
+  await scheduleRestaurantFollowup(t.db, reservation());
+  const send = vi.fn<SourceJobSend>(async () => { throw new CouponDeliveryBlockedError(); });
+  await processScenarioSourceJobs(env, send);
+  vi.setSystemTime(new Date(Date.now()+2*60000));
+  await processScenarioSourceJobs(env, send);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(t.raw.prepare("SELECT status,attempt_count FROM scenario_source_jobs WHERE scheduled_at<=?").get(new Date().toISOString())).toEqual({status:'cancelled',attempt_count:1});
+});

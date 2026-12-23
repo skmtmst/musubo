@@ -23,6 +23,15 @@ function isFriendScopeConflict(error: unknown): boolean {
   return /unique constraint failed: friends\.line_user_id/i.test(message);
 }
 
+/** 未割当の行がまだ未割当で、この店に同じ人の行が無い時だけ、この店の行にする。 */
+export async function claimUnassignedFriend(db: D1Database, friendId: string, userId: string, lineAccountId: string): Promise<void> {
+  await db.prepare(`UPDATE friends SET line_account_id = ?, updated_at = ?
+      WHERE id = ? AND line_account_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM friends WHERE line_account_id = ? AND line_platform_user_id = ?)`)
+    .bind(lineAccountId, jstNow(), friendId, lineAccountId, userId)
+    .run();
+}
+
 export async function ensureFriendFromWebhookUser(
   db: D1Database,
   lineClient: LineClient,
@@ -36,11 +45,7 @@ export async function ensureFriendFromWebhookUser(
   if (friend) {
     // 読み取った未割当行がまだ未割当で、対象アカウントに行がないときだけ引き当てる。
     if (!lineAccountId || friend.line_account_id !== null) return null;
-    await db.prepare(`UPDATE friends SET line_account_id = ?, updated_at = ?
-      WHERE id = ? AND line_account_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM friends WHERE line_account_id = ? AND line_platform_user_id = ?)`)
-      .bind(lineAccountId, jstNow(), friend.id, lineAccountId, userId)
-      .run();
+    await claimUnassignedFriend(db, friend.id, userId, lineAccountId);
     const scopedFriend = await getFriendByLineUserIdForAccount(db, userId, lineAccountId);
     if (scopedFriend?.line_account_id === lineAccountId) return scopedFriend;
     // 別アカウントが先に引き当てた場合は、受信アカウント用の行を作る。

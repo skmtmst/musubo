@@ -216,3 +216,14 @@ it.each(['constructor', 'toString', '__proto__', 'future'])('未知の案内種�
   expect(host.textContent).toContain('案内（案内）を送った')
   expect(host.textContent).not.toContain('function Object')
 })
+
+it.each([
+  ['first_step_condition_not_met', '条件に合わないため送りませんでした'],
+  ['first_step_scheduled_later', '設定時刻に定期配信から送ります'],
+])('1通目の非失敗見送り %s は詳細画面で失敗の帯を出さず、理由の1行を出す', async (errorCode, expected) => {
+  detail = { ...detail, status: 'suppressed', errorCode, actionRuns: [] }
+  await render()
+  expect(host.textContent).toContain(expected)
+  expect(host.textContent).not.toContain('案内を送れませんでした')
+  expect(host.textContent).not.toContain('失敗した処理をもう一度')
+})

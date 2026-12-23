@@ -44,6 +44,7 @@ import { readSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-sna
 import NotificationSwitch from '@/components/ui/notification-switch'
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { PageFrame, PageHeading } from '@/components/templates/page-frame';
+import tpl from '@/components/templates/page-templates.module.css';
 import SettingsNavigation, { SettingsBody, SettingsColumns } from '@/components/templates/settings-navigation'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import { type ActionMenuItem } from '@/components/shared/action-menu';
@@ -1121,7 +1122,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
       items.push(member.isActive
         ? { id: 'suspend', label: '止める', dividerBefore: true, disabled: Boolean(policy.statusBlockedReason), disabledReason: policy.statusBlockedReason ?? undefined, onSelect: () => { close(); setSuspendError(''); setSuspendTarget(member) } }
         : { id: 'resume', label: '再開する', dividerBefore: true, disabled: suspending, onSelect: () => { close(); void runSetActive(member, true) } })
-      items.push({ id: 'remove', label: '削除', tone: 'danger', onSelect: () => { close(); setRemoveError(''); setRemovingTarget(member) } })
+      items.push({ id: 'remove', label: '削除する', tone: 'danger', onSelect: () => { close(); setRemoveError(''); setRemovingTarget(member) } })
     }
     return items
   }
@@ -1176,13 +1177,20 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
     if (!member || !canEdit(member)) return <PageLoadFrame title="ユーザーを編集">{<ListState kind="error" title="このユーザーを編集できません" description="権限とユーザーを確認してください。" />}</PageLoadFrame>
     return <EditModal surface="page" selectedAccountId={selectedAccountId} member={member} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => router.push('/staff')} onSaved={load} />
   }
+  /* フォルダの列が無い一覧なので、作るボタンは見出しの右。閲覧のみでも隠さず、灰色＋理由の吹き出し。 */
+  const inviteAction = tab === 'audit' || !selectedAccountId ? undefined : administrator
+    ? <Button href="/staff/new" variant="primary"><UserPlus size={16} aria-hidden="true" />招待する</Button>
+    : <Button variant="primary" lockedReason={inviteLockReason} disabled={!inviteLockReason}><UserPlus size={16} aria-hidden="true" />招待する</Button>
   return (
     <SaveErrorScope errors={saveErrors}><PageFrame kind="settings" boardId={administrator ? 'nku0f' : 'A35Gh'}>
       <PageHeading
         title="ユーザー管理"
+        actions={inviteAction}
         help="管理画面に入る人と、その人ができることを決めます（管理者の設定はここ）"
-        tabs={<Tabs size="compact" label="ユーザー管理の切り替え" items={STAFF_TAB_KEYS.map((item) => ({ label: item.label, href: `/staff?tab=${item.key}`, current: tab === item.key }))} />}
       />
+      <div className={tpl.tabs} data-template-region="tabs">
+        <Tabs size="compact" label="ユーザー管理の切り替え" items={STAFF_TAB_KEYS.map((item) => ({ label: item.label, href: `/staff?tab=${item.key}`, current: tab === item.key }))} />
+      </div>
       {viewer ? (
         <div className={styles.viewerBandRow}>
           <ReadOnlyNotice ></ReadOnlyNotice>
@@ -1205,9 +1213,6 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
                     { value: 'suspended', label: '止めた', count: summaryReady ? suspendedCount : undefined },
                     { value: 'all', label: 'すべて' },
                   ], onChange: setStatusFilter })]} /></ListToolbarEnd> : null}
-                {administrator ? <Button href="/staff/new" variant="primary"><UserPlus size={16} aria-hidden="true" />招待する</Button>
-                  /* 閲覧のみでも隠さず、灰色＋理由の吹き出し。 */
-                  : <Button variant="primary" lockedReason={inviteLockReason} disabled={!inviteLockReason}><UserPlus size={16} aria-hidden="true" />招待する</Button>}
               </ListToolbarRow></ListToolbarFrame> : null}
               {resendError ? <Notice tone="danger" message={resendError} /> : null}
               {tab === 'members' && summaryReady && missing > 0 ? <Notice tone="warn" message={`二段階認証が未設定の人が ${missing}人 います。高い権限の人から設定してください。`} /> : null}

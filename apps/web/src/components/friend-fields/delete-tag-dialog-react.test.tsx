@@ -147,7 +147,7 @@ describe('タグの保管の窓', () => {
     ] }) })
     render(<DeleteTagDialog tag={tag} accountId="acc" onCancel={() => {}} onArchived={() => {}} />)
     await waitFor(() => expect(rowValue('使用中の版')).toBe('公開 第3版・下書き 第4版'))
-    expect(screen.getByText('公開している版があるので消せません')).toBeTruthy()
+    expect(screen.getByText('公開している版があるので削除できません')).toBeTruthy()
     cleanup()
     net.dependencies.mockResolvedValue({ success: true, data: impact() })
     render(<DeleteTagDialog tag={tag} accountId="acc" onCancel={() => {}} onArchived={() => {}} />)

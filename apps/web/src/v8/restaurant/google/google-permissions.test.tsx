@@ -9,7 +9,7 @@ import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { rememberStaffIdentity, readStaffIdentity } from '@/lib/staff-identity-state'
 import { useGooglePermission } from './use-google-permission'
 import type { GoogleConnectionData, GoogleProfileData } from '@/lib/restaurant-google-api'
-import { PostsBoard, PostEditor, PostConfirm } from './posts'
+import { PostCreateButton, PostsBoard, PostEditor, PostConfirm } from './posts'
 import { ReviewsBoard } from './reviews'
 import ProfileBoard from './profile'
 import SettingsBoard from './settings'
@@ -78,7 +78,7 @@ afterEach(() => { cleanup(); forgetSessionSnapshot() })
 describe.each(['viewer', null])('Googleの閲覧状態 %s', current => {
   it('投稿の作成は止め、行メニューの読む操作は残す', async () => {
     role(current); const go = vi.fn()
-    render(<PostsBoard accountId="a" go={go} />)
+    render(<><PostCreateButton go={go} /><PostsBoard accountId="a" go={go} /></>)
     await screen.findByText('合成の投稿')
     locked('投稿を作る', current)
     locked('今すぐ取り込む', current)
@@ -149,7 +149,7 @@ describe.each(['viewer', null])('Googleの閲覧状態 %s', current => {
   })
 })
 it('オーナーは作成と行操作、設定の確認を開けるが、確認前には解除しない', async () => {
-  const go = vi.fn(); const view = render(<PostsBoard accountId="a" go={go} />)
+  const go = vi.fn(); const view = render(<><PostCreateButton go={go} /><PostsBoard accountId="a" go={go} /></>)
   fireEvent.click(await screen.findByRole('button', { name: '投稿を作る' }))
   expect(go).toHaveBeenCalledWith({ tab: 'posts', view: 'new', kind: 'standard' })
   fireEvent.click(await screen.findByRole('button', { name: '投稿「合成の投稿」の操作' }))
@@ -284,7 +284,7 @@ it('閲覧のみでも送信済み投稿の中身とGoogleの表示先を読め�
   expect(google.querySelector('.lucide-eye')).toBeTruthy()
   expect(google.querySelector('.lucide-arrow-up-right')).toBeTruthy()
   expect(google.querySelector('.lucide-pencil')).toBeNull()
-  const remove = screen.getByRole('menuitem', { name: 'Google から削除' })
+  const remove = screen.getByRole('menuitem', { name: 'Google から削除する' })
   expect(remove.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(remove)
   expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -297,7 +297,7 @@ it('Google投稿の削除確認に対象アカウントと環境を表示する'
  fixture.posts.mockResolvedValue({ posts: [{ ...post, status: 'published', confirmationRevision: 3 }], total: 1, page: 1, perPage: 20, counts: {}, permissions: { canPublish: true } })
  render(<PostsBoard accountId="a" go={vi.fn()} store={{ id: 's', name: '合成店' }} googleLocation="Google 合成店" connection={{ id: 'connection-1', confirmationRevision: 5 }} />)
  fireEvent.click(await screen.findByRole('button', { name: '投稿「合成の投稿」の操作' }))
- fireEvent.click(await screen.findByRole('menuitem', { name: 'Google から削除' }))
+ fireEvent.click(await screen.findByRole('menuitem', { name: 'Google から削除する' }))
  const dialog = screen.getByRole('alertdialog')
  expect(within(dialog).getByText('LINEアカウント')).toBeTruthy()
  expect(within(dialog).getByText('合成店')).toBeTruthy()
@@ -313,7 +313,7 @@ it('Google投稿の409後は投稿と接続の版を読み直す', async () => {
  const onConnectionReloaded = vi.fn()
  render(<PostsBoard accountId="a" go={vi.fn()} store={{ id: 's', name: '合成店' }} googleLocation="Google 合成店" connection={{ id: 'connection-1', confirmationRevision: 5 }} onConnectionReloaded={onConnectionReloaded} />)
  fireEvent.click(await screen.findByRole('button', { name: '投稿「合成の投稿」の操作' }))
- fireEvent.click(await screen.findByRole('menuitem', { name: 'Google から削除' }))
+ fireEvent.click(await screen.findByRole('menuitem', { name: 'Google から削除する' }))
  const dialog = screen.getByRole('alertdialog')
  fixture.posts.mockResolvedValue({ posts: [{ ...post, status: 'published', confirmationRevision: 4 }], total: 1, page: 1, perPage: 20, counts: {}, permissions: { canPublish: true } })
  fixture.removePost.mockRejectedValueOnce(new ApiError(409, 'changed'))
@@ -327,7 +327,7 @@ it('Google投稿の古い削除確定はアカウントを切り替えて戻し�
  fixture.posts.mockResolvedValue({ posts: [{ ...post, status: 'published' }], total: 1, page: 1, perPage: 20, counts: {}, permissions: { canPublish: true } })
  const view = render(<PostsBoard accountId="a" go={vi.fn()} />)
  fireEvent.click(await screen.findByRole('button', { name: '投稿「合成の投稿」の操作' }))
- fireEvent.click(await screen.findByRole('menuitem', { name: 'Google から削除' }))
+ fireEvent.click(await screen.findByRole('menuitem', { name: 'Google から削除する' }))
  const b = within(screen.getByRole('alertdialog')).getByRole('button', { name: '削除する' })
  const key = Object.keys(b).find(item => item.startsWith('__reactProps$'))!
  const oldConfirm = (b as unknown as Record<string,{onClick:(e:unknown)=>unknown}>)[key].onClick
@@ -341,7 +341,7 @@ it('Google投稿の削除窓を閉じた後の古い確定では送らない', a
  fixture.posts.mockResolvedValue({ posts: [{ ...post, status: 'published' }], total: 1, page: 1, perPage: 20, counts: {}, permissions: { canPublish: true } })
  render(<PostsBoard accountId="a" go={vi.fn()} />)
  fireEvent.click(await screen.findByRole('button', { name: '投稿「合成の投稿」の操作' }))
- fireEvent.click(await screen.findByRole('menuitem', { name: 'Google から削除' }))
+ fireEvent.click(await screen.findByRole('menuitem', { name: 'Google から削除する' }))
  const dialog = within(screen.getByRole('alertdialog'))
  const b = dialog.getByRole('button', { name: '削除する' })
  const key = Object.keys(b).find(item => item.startsWith('__reactProps$'))!

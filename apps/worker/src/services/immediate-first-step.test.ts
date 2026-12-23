@@ -368,7 +368,7 @@ describe("mode 'every-click' — click-campaign re-delivery", () => {
   });
 
   it('enrolls, claims the fresh row (fencing the cron), pushes to targetLineUserId, and advances it', async () => {
-    const { db, calls } = makeDb();
+    const { db, calls } = makeDb({ enrollmentLookup: null });
     const sent = await pushImmediateFirstStep(db, 'friend-1', 'scn-1', ctx, everyClick);
     expect(sent).toBe(true);
     expect(dbMocks.enrollFriendInScenario).toHaveBeenCalledWith(db, 'friend-1', 'scn-1');

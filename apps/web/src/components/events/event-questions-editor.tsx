@@ -125,7 +125,7 @@ export default function EventQuestionsEditor({
                     placeholder={`選択肢${oi + 1}`}
                     textSize="body"
                   /></SaveErrorField></div>
-                  <CloseButton aria-label={`選択肢${oi + 1}を削除`} onClick={() =>
+                  <CloseButton aria-label={`選択肢${oi + 1}を削除する`} onClick={() =>
                       setAt(index, { options: (q.options ?? []).filter((_, i) => i !== oi) })
                     } />
                 </div>

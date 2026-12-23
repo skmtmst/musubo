@@ -1,3 +1,5 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
+import { pauseScenarioForCoupon } from './coupon-scenario-pause.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 export { messageToLogPayload } from './message-log-payload.js';
 import { messageToLogPayload } from './message-log-payload.js';
@@ -8,7 +10,7 @@ import { resolveMetadata } from './step-metadata.js';
 export { resolveMetadata } from './step-metadata.js';
 import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-consents.js';
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
-import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement } from './outbound-idempotency.js';
+import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement, isUnsentScenarioCouponFailure } from './outbound-idempotency.js';
 import { decorateTapExtras } from './tap-extra-links.js';
 import { extractFlexAltText } from '../utils/flex-alt-text.js';
 // メッセージの組み立ては一斉配信と共有する。ここからも取れるようにしておく（呼び出し側が多い）。
@@ -43,7 +45,15 @@ import { isStoppedTenantStatus } from './tenant-runtime-status.js';
 import type { Message } from '@line-crm/line-sdk';
 import { jitterDeliveryTime, addJitter, sleep } from './stealth.js';
 import { getSendPermissionForAccount, type SendPermissionCache } from './send-entitlements.js';
-import { matchesCondition, parseCondition } from './segment-query.js';
+import {
+  SUPPORTED_CONDITION_TYPES,
+  type ConditionType,
+  isSupportedConditionType,
+  evaluateAudienceCondition,
+  evaluateStepConditions,
+  evaluateCondition,
+} from './step-condition.js';
+export { SUPPORTED_CONDITION_TYPES, type ConditionType, isSupportedConditionType, evaluateCondition };
 import { runScenarioActions, resumePreviousScenario, runScenarioOp, type RunActionRowsOptions } from '../features/scenarios/scenario-actions/index.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 
@@ -54,6 +64,7 @@ const MAX_SENDS_PER_CRON = 40; // Cloudflare 無料枠の50問い合わせに対
 const MAX_ATTEMPTS_PER_CRON = 40; // 条件による省略や失敗も CPU と D1 を使うため、処理予算に含める。
 
 export function getLineApiErrorStatus(err: unknown): number | null {
+  if (err instanceof CouponDeliveryBlockedError) return err.status;
   if (!(err instanceof Error)) return null;
   const match = err.message.match(/^LINE API error:\s+(\d{3})\b/);
   return match ? Number(match[1]) : null;
@@ -288,13 +299,8 @@ async function processSingleDelivery(
    * 変わった等）。外れた人には**送らずに止める**。完了にしないのは、
    * 条件に戻ったときに人が再開できるようにするため。
    */
-  const audience = parseCondition(source.audienceConditionJson);
-  if (source.audienceConditionJson && !audience) {
-    logger.error("step_delivery.parse_audience_failed");
-    await pauseFriendScenarioDelivery(db, fs.id);
-    return false;
-  }
-  if (audience && !(await matchesCondition(db, fs.friend_id, audience))) {
+  const audienceResult = await evaluateAudienceCondition(db, fs.friend_id, source.audienceConditionJson);
+  if (!audienceResult.matched) {
     await pauseFriendScenarioDelivery(db, fs.id);
     return false;
   }
@@ -326,9 +332,17 @@ async function processSingleDelivery(
   }
 
 
-  if (currentStep.condition_type) {
-    const conditionMet = await evaluateCondition(db, fs.friend_id, currentStep);
-    if (!conditionMet) {
+  /*
+   * 1通ごとの分岐条件と配信対象の絞り込み（即時配信と同じ共通関数で判定する）。
+   *
+   * 分岐条件に合わなければ指定ステップまたは次通へ進める。
+   * 配信対象から外れている人には、この通だけ送らずに次へ進める。止めないのは、
+   * 「今回はこの人向けではない」だけであって、シナリオそのものを降りた
+   * わけではないため。Lステップの「配信対象の絞り込み」と同じ扱い。
+   */
+  const stepCondition = await evaluateStepConditions(db, fs.friend_id, currentStep);
+  if (!stepCondition.matched) {
+    if (stepCondition.reason === 'branch_unmatched') {
       if (currentStep.next_step_on_false !== null && currentStep.next_step_on_false !== undefined) {
         const jumpStep = steps.find((s) => s.step_order === currentStep.next_step_on_false);
         if (jumpStep) {
@@ -348,25 +362,6 @@ async function processSingleDelivery(
       }
       return false;
     }
-  }
-
-  /*
-   * 1通ごとの配信対象。
-   *
-   * 対象から外れている人には、この通だけ送らずに次へ進める。止めないのは、
-   * 「今回はこの人向けではない」だけであって、シナリオそのものを降りた
-   * わけではないため。Lステップの「配信対象の絞り込み」と同じ扱い。
-   */
-  const stepTarget = parseCondition(currentStep.target_condition_json);
-  if (currentStep.target_condition_json && !stepTarget) {
-    logger.error("step_delivery.parse_step_target_failed");
-  }
-  const stepTargeted = currentStep.target_condition_json
-    ? stepTarget
-      ? await matchesCondition(db, fs.friend_id, stepTarget)
-      : false
-    : true;
-  if (!stepTargeted) {
     const skipIndex = steps.indexOf(currentStep) + 1;
     if (skipIndex < steps.length) {
       const jitteredDate = jitterDeliveryTime(nextDeliveryFor(steps[skipIndex]));
@@ -487,9 +482,10 @@ async function processSingleDelivery(
   // 実行・友だち・固定版の通・開始時刻から同じUUIDを作る。
   // 再開で変わる予定時刻や文面をキーへ混ぜない。
   const sendKey = await createBroadcastRetryKey('scenario-step', fs.id, friend.id, currentStep.id, fs.started_at);
-  const previous = await db.prepare(`SELECT status,created_at FROM outbound_send_requests WHERE idempotency_key=?`)
-    .bind(sendKey).first<{status:string;created_at:string}>();
+  const previous = await db.prepare(`SELECT status,created_at,failure_code,response_id,completed_at FROM outbound_send_requests WHERE idempotency_key=?`)
+    .bind(sendKey).first<{status:'in_progress'|'failed'|'unknown'|'succeeded';created_at:string;failure_code:string|null;response_id:string|null;completed_at:string|null}>();
   if (previous && previous.status !== 'succeeded'
+      && !isUnsentScenarioCouponFailure(previous)
       && (!Number.isFinite(Date.parse(previous.created_at)) || Date.now()-Date.parse(previous.created_at) >= 24*60*60_000)) {
     const at = new Date().toISOString();
     await db.batch([
@@ -503,7 +499,7 @@ async function processSingleDelivery(
   const reservation = await reserveOutboundSend(db, {
     key:sendKey,channel:'line',resourceId:`scenario-step:${fs.id}:${currentStep.id}`,
     lineAccountId:deliveryAccountId,payloadHash:await hashOutboundPayload(JSON.stringify(messages)),
-    retryInProgress:true,now:new Date().toISOString(),
+    retryInProgress:true,renewInProgressLease:true,now:new Date().toISOString(),
   });
   if (reservation.kind === 'conflict' || reservation.kind === 'unknown' || reservation.kind === 'failed') {
     await db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='paused',pause_reason='delivery_unconfirmed',updated_at=? WHERE id=? AND status='delivering'`).bind(jstNow(),fs.id).run();
@@ -511,7 +507,14 @@ async function processSingleDelivery(
   }
   if (reservation.kind === 'in_progress') return false;
   if (reservation.kind !== 'replay') {
-    await deliveryClient.pushMessage(friend.line_user_id, messages, sendKey);
+    try {
+      await deliveryClient.pushMessage(friend.line_user_id, messages, sendKey);
+    } catch (error) {
+      if (!(error instanceof CouponDeliveryBlockedError)) throw error;
+      const neverSent = reservation.kind === 'acquired' || reservation.restartedUnsentCouponWindow === true;
+      await pauseScenarioForCoupon(db, fs.id, { key: sendKey, leaseToken: reservation.leaseToken, neverSent });
+      return false;
+    }
     // 台帳のresponse_idは内部の受理記録ID。LINE要求IDを捏造しない。
     // 履歴と受理記録を同じbatchで残し、回復時は外へ送り直さず進行だけ続ける。
     await db.batch([
@@ -625,113 +628,4 @@ export async function finishScenario(
     ...runtime,
     sourceEventId: `scenario-complete:${enrollmentId}`,
   });
-}
-
-/** 配信時に評価できる、シナリオの条件種別。 */
-export const SUPPORTED_CONDITION_TYPES = [
-  'tag_exists',
-  'tag_not_exists',
-  'metadata_equals',
-  'metadata_not_equals',
-] as const;
-export type ConditionType = (typeof SUPPORTED_CONDITION_TYPES)[number];
-
-export function isSupportedConditionType(value: unknown): value is ConditionType {
-  return typeof value === 'string' && (SUPPORTED_CONDITION_TYPES as readonly string[]).includes(value);
-}
-
-/** 条件なしは通常配信、条件ありで値なし・未知の種類・不正 JSON は省略して記録する。空の条件値を全員一致と解釈して過剰配信しないよう、有効な組だけを評価する。 */
-export async function evaluateCondition(
-  db: D1Database,
-  friendId: string,
-  step: { condition_type: string | null; condition_value: string | null },
-): Promise<boolean> {
-  // 条件自体が設定されていなければ通常どおり配信する。
-  if (!step.condition_type) return true;
-
-  if (!isSupportedConditionType(step.condition_type)) {
-    logger.error("step_delivery.validate_condition_type_failed");
-    return false;
-  }
-
-  if (!step.condition_value) {
-    logger.error("step_delivery.validate_condition_value_failed");
-    return false;
-  }
-
-  switch (step.condition_type) {
-    case 'tag_exists': {
-      const tag = await db
-        .prepare(
-          `SELECT 1 FROM friend_tags ft
-           INNER JOIN friends tagged_friend ON tagged_friend.id = ft.friend_id
-           WHERE ft.tag_id = ?
-             AND (
-               tagged_friend.id = ?
-               OR tagged_friend.user_id = (
-                 SELECT user_id FROM friends WHERE id = ? AND user_id IS NOT NULL
-               )
-             )
-           LIMIT 1`,
-        )
-        .bind(step.condition_value, friendId, friendId)
-        .first();
-      return !!tag;
-    }
-    case 'tag_not_exists': {
-      const tag = await db
-        .prepare(
-          `SELECT 1 FROM friend_tags ft
-           INNER JOIN friends tagged_friend ON tagged_friend.id = ft.friend_id
-           WHERE ft.tag_id = ?
-             AND (
-               tagged_friend.id = ?
-               OR tagged_friend.user_id = (
-                 SELECT user_id FROM friends WHERE id = ? AND user_id IS NOT NULL
-               )
-             )
-           LIMIT 1`,
-        )
-        .bind(step.condition_value, friendId, friendId)
-        .first();
-      return !tag;
-    }
-    case 'metadata_equals':
-    case 'metadata_not_equals': {
-      let raw: unknown;
-      try {
-        raw = JSON.parse(step.condition_value);
-      } catch {
-        logger.error("step_delivery.parse_metadata_condition_failed");
-        return false;
-      }
-      if (
-        !raw ||
-        typeof raw !== 'object' ||
-        Array.isArray(raw) ||
-        typeof (raw as { key?: unknown }).key !== 'string' ||
-        !('value' in (raw as Record<string, unknown>))
-      ) {
-        // 既存行や直接 INSERT された行で {"key":"x"} のように value が欠落しているケースは
-        // friend.metadata[x] === undefined と比較されて「key 不在の全友だち」に一致する
-        // (= 同じ OSS issue  の over-delivery を再現する) ので明示的にスキップする。
-        logger.error("step_delivery.validate_metadata_condition_failed");
-        return false;
-      }
-      const parsed = raw as { key: string; value: unknown };
-      const friend = await db
-        .prepare('SELECT user_id, metadata, line_account_id FROM friends WHERE id = ?')
-        .bind(friendId)
-        .first<{ user_id: string | null; metadata: string | null; line_account_id: string | null }>();
-      const metadata = await resolveMetadata(db, {
-        user_id: friend?.user_id ?? null,
-        metadata: friend?.metadata ?? null,
-        line_account_id: friend?.line_account_id ?? null,
-      });
-      const actual = metadata[parsed.key];
-      return step.condition_type === 'metadata_equals'
-        ? actual === parsed.value
-        : actual !== parsed.value;
-    }
-  }
 }

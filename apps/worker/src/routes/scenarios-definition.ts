@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
 import type { Context, MiddlewareHandler } from 'hono';
@@ -306,6 +307,7 @@ function serializeFriendScenario(row: DbFriendScenario) {
     // なぜ止まっているか（432）。画面はこれで「再開」と「失敗を再送」を
     // 出し分ける。止まっていない行・古い行は null。
     pauseReason: row.pause_reason ?? null,
+    ...(row.pause_reason==='coupon_not_deliverable'?{failureReason:'クーポンを公開してから失敗した配信を再送してください'}:{}),
     updatedAt: row.updated_at,
   };
 }
@@ -487,10 +489,12 @@ async function runTestSend(
       { dedupeKey: `${scenarioId}:${stepId ?? 'all'}` },
     );
     if (!result.ok) {
+      if(result.code==='COUPON_NOT_DELIVERABLE')return c.json({success:false,code:result.code,error:result.error,data:{sent:result.sent}},422);
       return inputError(c, { success: false, error: result.error }, result.deduped ? 409 : 400, []);
     }
     return c.json({ success: true, data: { sent: result.sent } });
   } catch (err) {
+    if (err instanceof CouponDeliveryBlockedError) return c.json({ success: false, error: err.message, code: err.code }, 422);
     logger.error("scenarios.run_test_send_failed");
     return c.json(
       { success: false, error: `テスト送信に失敗しました: ${(err as Error).message}` },

@@ -410,9 +410,9 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     } catch (cause) {
       setDiscardUnknown(!(cause instanceof ApiError && (cause.code === 'IN_USE' || cause.status === 409)))
       setDiscardError(cause instanceof ApiError && cause.code === 'IN_USE'
-        ? '使われているため消せません。利用先を確認してください。'
+        ? '使われているため削除できません。利用先を確認してください。'
         : cause instanceof ApiError && cause.status === 409
-        ? '下書きの状態が変わったため消せません。編集を続けて最新の状態を確かめてください。'
+        ? '下書きの状態が変わったため削除できません。編集を続けて最新の状態を確かめてください。'
         : '下書きの削除結果を確認できません。一覧で下書きが残っているか確認してください。移動すると未保存の変更は失われます。')
     } finally {
       discardLock.current = false
@@ -729,7 +729,6 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
                 {textCount > 4500 ? ' 約4,500文字を超えると複数のメッセージに分かれて届きます。' : ''}
               </p>
               {referenceState === 'failed' ? <Notice tone="danger" >差し込み項目を読み込めませんでした。画面を再読み込みしてください。</Notice> : null}
-              {messageType === 'text' ? <p className={styles.hint}>文字数は差し込み記号を含みます。実際の文字数は受け取る人ごとに変わります。</p> : null}
               {host ? <p className={styles.hint}>統括のテンプレートで差し込めるのは、名前・配信日・その他です（友だち情報・共通情報はアカウントごとに違うため）。</p>
                 : !editorAccountId && !loading ? <p className={styles.hint}>LINE公式アカウントを選ぶと、友だち情報と共通情報を選べます。</p> : null}
               <TemplateAccountNotice binding={binding} templateAccountLabel={accountName(editor.templateAccountId)} selectedAccountLabel={accountName(selectedAccountId)} />
@@ -809,9 +808,9 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="テンプレートの変更"
         busy={saving || discarding}
         title={discardUnknown ? '下書きの確認' : autoCreated ? '下書きをどうしますか？' : undefined}
-        description={discardUnknown ? discardError : autoCreated ? '自動で作られた下書きがあります。残すか、消して移るか選んでください。' : undefined}
+        description={discardUnknown ? discardError : autoCreated ? '自動で作られた下書きがあります。残すか、削除して移るか選んでください。' : undefined}
         saveLabel={discardUnknown ? '一覧で確認する' : autoCreated ? '下書きを残して移る' : undefined}
-        discardLabel={autoCreated ? '下書きを消して移る' : undefined}
+        discardLabel={autoCreated ? '下書きを削除して移る' : undefined}
         discardDisabled={discardUnknown}
         error={discardUnknown ? undefined : discardError}
         onSave={discardUnknown ? async () => true : autoCreated ? async () => { while (inFlightRef.current) await inFlightRef.current.catch(() => undefined); return !dirty || (await saveNow()) !== null } : undefined}

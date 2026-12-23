@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../../services/coupon-delivery-error.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { stripTapExtras } from '@line-crm/shared';
 /*
@@ -21,6 +22,7 @@ import { parseQuestion, buildQuestionMessages, questionInterpolationContent } fr
 export interface TestSendResult {
   ok: boolean
   error?: string
+  code?: string
   /** 実際に送った通の数。 */
   sent: number
   /** 送信先単位の間隔制限で控えたとき true。 */
@@ -172,10 +174,11 @@ export async function testSendSteps(
   if (!account) return { ok: false, error: 'LINEアカウントの設定が見つかりません。', sent: 0 }
   const client = new LineClient(account.channel_access_token)
 
-  let sent = 0
+  let sent = 0, couponBlocked = false
   for (const step of steps) {
     const messages = await buildStepMessages(db, step, friendId, accountId, workerUrl)
-    await client.pushMessage(friend.line_user_id, messages)
+    try { await client.pushMessage(friend.line_user_id, messages) }
+    catch (error) { if(error instanceof CouponDeliveryBlockedError){couponBlocked=true;continue;} throw error }
     sent += messages.length
 
     // テスト送信も記録に残す。残さないと「送ったはずだが届いていない」の
@@ -201,5 +204,5 @@ export async function testSendSteps(
     }
   }
 
-  return { ok: true, sent }
+  return couponBlocked ? { ok: false, sent, code: COUPON_DELIVERY_CODE, error: COUPON_DELIVERY_MESSAGE } : { ok: true, sent }
 }

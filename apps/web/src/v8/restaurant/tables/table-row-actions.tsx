@@ -34,5 +34,5 @@ export default function TableRowActions({ table, canEdit, busy, pendingAccount, 
       lockedReason: locked,
       disabledReason,
       onSelect: run(table.is_active ? onStop : onResume),
-    }, { id: 'delete', label: '削除', tone: 'danger', disabled: off, lockedReason: locked, disabledReason, onSelect: run(onDelete) }]} />
+    }, { id: 'delete', label: '削除する', tone: 'danger', disabled: off, lockedReason: locked, disabledReason, onSelect: run(onDelete) }]} />
 }

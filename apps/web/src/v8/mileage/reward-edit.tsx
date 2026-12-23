@@ -176,6 +176,7 @@ function RewardEditorInner() {
   const [failure, setFailure] = useState('')
   const [commonActions, setCommonActions] = useState<CommonActionOption[]>([])
   const [commonActionsFailed, setCommonActionsFailed] = useState(false)
+  const [commonActionsLoaded, setCommonActionsLoaded] = useState(false)
   const [touched, setTouched] = useState(false)
   const [audience, setAudience] = useState<'all' | 'conditioned'>('all')
   const [baseline, setBaseline] = useState(() => JSON.stringify(EMPTY))
@@ -217,12 +218,15 @@ function RewardEditorInner() {
     }
     let cancelled = false
     setCommonActionsFailed(false)
+    setCommonActionsLoaded(false)
     void api.commonActions.resources(selectedAccountId).then((response) => {
       if (!response.success) throw new Error(response.error)
-      if (!cancelled) setCommonActions(response.data.commonActions.map((item) => ({
+      if (cancelled) return
+      setCommonActions(response.data.commonActions.map((item) => ({
         id: item.currentPublishedVersionId,
         label: `${item.name}（公開中の第${item.version}版）`, folderId: item.folderId,
       })))
+      setCommonActionsLoaded(true)
     }).catch(() => {
       if (!cancelled) setCommonActionsFailed(true)
     })
@@ -488,6 +492,7 @@ function RewardEditorInner() {
                 ...commonActions.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.label })),
               ]}
               disabled={commonActionsFailed}
+              candidatesStatus={commonActionsFailed ? 'error' : commonActionsLoaded ? 'ready' : 'loading'}
             /></SaveErrorField>
           </SelectField>
           <SelectField label="渡すものの種類" htmlFor="reward-kind" help={kindNote}>

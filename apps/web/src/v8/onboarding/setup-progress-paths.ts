@@ -1,5 +1,5 @@
 /*
-  開店準備の進み具合（札の数・はじめにやること）が見ている保存の道。
+  はじめの設定の進み具合（札の数・はじめにやること）が見ている保存の道。
   ここに当たる保存が成功した時だけ、札を「確認中…」にして読み直す。
   受信箱の返信・配信・予約の受付など、進み具合が見ていない保存では札を変えない。
   道を足す時は setup-chip-progress.md の一覧も合わせる。
@@ -41,7 +41,7 @@ const SETUP_PROGRESS_PATH_PREFIXES: readonly string[] = [
   '/api/entry-routes',
   /* シナリオ（テスト送信による最初の1通を含む） */
   '/api/scenarios',
-  /* 最初の1通・開店準備の非表示 */
+  /* 最初の1通・はじめの設定の非表示 */
   '/api/getting-started/first-message',
   '/api/getting-started/dismiss',
   /* リッチメニュー */
@@ -70,7 +70,7 @@ const SETUP_PROGRESS_PATH_PREFIXES: readonly string[] = [
   '/api/ec-commerce/connector',
 ]
 
-/** この保存が開店準備の進み具合に関わるか。道が分からない合図は、取りこぼさないよう関わるものとして扱う。 */
+/** この保存がはじめの設定の進み具合に関わるか。道が分からない合図は、取りこぼさないよう関わるものとして扱う。 */
 export function affectsSetupProgress(path: string | null | undefined): boolean {
   if (!path) return true
   /* 一覧で個別に並べた道の頭（並び順・フォルダなど）は、頭の一致では拾わない。 */

@@ -31,13 +31,14 @@ import IconButton from '@/components/shared/icon-button'
 import HelpTip from '@/components/shared/help-tip'
 import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
+import { supportMarkPill, supportStatusSelectOptions } from '@/components/shared/status-pill'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { savedSearchSummary, type SavedSearchConditionLabels } from '@/components/friends/saved-search-utils'
 import { AttributeKindGuide, DuplicateNameNote, findDuplicateNames } from '@/components/friend-fields/attribute-kind-guide'
 import { formatDateTime, formatNumber as polishFormatNumber } from '@/lib/format'
-import { optionsWithCurrent, usageRowsOf, headUsageText } from './search-model'
+import { usageRowsOf, headUsageText } from './search-model'
 import styles from './search-edit.module.css'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -261,13 +262,12 @@ function ConditionControls({
             kind="friend_field" aria-label="友だち情報の項目"
             value={condition.key ?? ''}
             disabled={referenceErrors.fields}
+            candidatesStatus={referenceErrors.fields ? 'error' : 'ready'}
             onChange={(key) => onChange({ ...condition, key })}
-            options={optionsWithCurrent(
-              fields.map((field) => ({ ...entityOptionMetadata(field), value: field.fieldKey, label: field.name })),
-              condition.key ?? '',
-              '選択済みの友だち情報',
-              referenceErrors.fields ? '友だち情報を読み込めませんでした' : fields.length ? '友だち情報を選ぶ' : '友だち情報がありません',
-            )}
+            options={[
+              { value: '', label: referenceErrors.fields ? '友だち情報を読み込めませんでした' : fields.length ? '友だち情報を選ぶ' : '友だち情報がありません' },
+              ...fields.map((field) => ({ ...entityOptionMetadata(field), value: field.fieldKey, label: field.name })),
+            ]}
             className={styles.grow}
           /></SaveErrorField>
           {/*
@@ -304,13 +304,12 @@ function ConditionControls({
           aria-label="対応マーク"
           value={rawValue}
           disabled={referenceErrors.marks}
+          candidatesStatus={referenceErrors.marks ? 'error' : 'ready'}
           onChange={(value) => onChange({ ...condition, value })}
-          options={optionsWithCurrent(
-            marks.map((mark) => ({ ...entityOptionMetadata(mark), value: mark.id, label: mark.name })),
-            rawValue,
-            '選択済みの対応マーク',
-            referenceErrors.marks ? '対応マークを読み込めませんでした' : marks.length ? '対応マークを選ぶ' : '対応マークがありません',
-          )}
+          options={[
+            { value: '', label: referenceErrors.marks ? '対応マークを読み込めませんでした' : marks.length ? '対応マークを選ぶ' : '対応マークがありません' },
+            ...marks.map((mark) => ({ ...entityOptionMetadata(mark), value: mark.id, label: mark.name, pill: supportMarkPill(mark) })),
+          ]}
           className={styles.grow}
         /></SaveErrorField>
       ) : condition.kind === 'scenario' ? (
@@ -320,6 +319,7 @@ function ConditionControls({
             label="シナリオ"
             value={rawValue}
             disabled={referenceErrors.scenarios}
+            candidatesStatus={referenceErrors.scenarios ? 'error' : 'ready'}
             placeholder={referenceErrors.scenarios ? '（シナリオを読み込めませんでした）' : scenarios.length ? undefined : '（シナリオがありません）'}
             onChange={(value) => onChange({ ...condition, value })}
             options={scenarios}
@@ -328,7 +328,7 @@ function ConditionControls({
       ) : condition.kind === 'following' ? (
         <Select aria-label="友だち状態" value={condition.value === false ? 'false' : 'true'} onChange={(value) => onChange({ ...condition, value: value === 'true' })} options={[{ value: 'true', label: '友だち中' }, { value: 'false', label: 'ブロック済み' }]} className={styles.grow} />
       ) : condition.kind === 'chat_status' ? (
-        <SaveErrorField names={["rawValue","raw_value"]}><Select aria-label="対応状況" value={rawValue} onChange={(value) => onChange({ ...condition, value })} options={[{ value: '', label: '対応状況を選ぶ' }, { value: 'unread', label: '未対応' }, { value: 'in_progress', label: '対応中' }, { value: 'on_hold', label: '保留' }, { value: 'resolved', label: '対応済み' }]} className={styles.grow} /></SaveErrorField>
+        <SaveErrorField names={["rawValue","raw_value"]}><Select aria-label="対応状況" value={rawValue} onChange={(value) => onChange({ ...condition, value })} options={supportStatusSelectOptions({ placeholder: '対応状況を選ぶ' })} className={styles.grow} /></SaveErrorField>
       ) : condition.kind === 'assignee' ? (
         <>
           <Select
@@ -364,13 +364,12 @@ function ConditionControls({
             aria-label="回答フォーム"
             value={rawValue}
             disabled={referenceErrors.forms}
+            candidatesStatus={referenceErrors.forms ? 'error' : 'ready'}
             onChange={(value) => onChange({ ...condition, value })}
-            options={optionsWithCurrent(
-              forms.map((form) => ({ ...entityOptionMetadata(form), value: form.id, label: form.name })),
-              rawValue,
-              '選択済みの回答フォーム',
-              referenceErrors.forms ? '回答フォームを読み込めませんでした' : 'すべての回答フォーム',
-            )}
+            options={[
+              { value: '', label: referenceErrors.forms ? '回答フォームを読み込めませんでした' : 'すべての回答フォーム' },
+              ...forms.map((form) => ({ ...entityOptionMetadata(form), value: form.id, label: form.name })),
+            ]}
             className={styles.grow}
           /></SaveErrorField>
         </>
@@ -863,7 +862,7 @@ export default function SavedSearchEditV8() {
     : preview?.calculatedAt
       ? `${formatDateTime(preview.calculatedAt)} に数えた数（LINE ${preview.byChannel.line ?? emptyValue('unknown')}人・MAIL ${preview.byChannel.mail ?? emptyValue('unknown')}人）。数え直している間は古い数を出しません`
       : '保存した条件でまだ数えていません。数え直すと出ます'
-  const deleteReason = original.canDelete === true ? 'この条件を削除' : original.usedIn === undefined ? '使っている所を確かめられないため削除できません' : original.usedIn.length > 0 ? `使っている所があるため削除できません（${polishFormatNumber(original.usedIn.length)} 件）` : '削除できるか確かめられません'
+  const deleteReason = original.canDelete === true ? 'この条件を削除する' : original.usedIn === undefined ? '使っている所を確かめられないため削除できません' : original.usedIn.length > 0 ? `使っている所があるため削除できません（${polishFormatNumber(original.usedIn.length)} 件）` : '削除できるか確かめられません'
 
   const side = (
     <div className={styles.side}>

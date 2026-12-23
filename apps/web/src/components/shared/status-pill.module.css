@@ -70,3 +70,19 @@ html:root .pill + [title^='対応マーク：'] { flex-shrink: 0; }
 
 /* 文字の上下の真ん中：英数字が Inter になり和文の字面が約 0.5px 上に寄るので、名前の文字だけを共通の値で下げる（札の大きさは変えない）。 */
 :root .pill .name { translate: 0 var(--text-optical-shift); }
+
+html:root .withSuffix {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
+}
+html:root .withSuffix > [data-design-node='xRvDB'] {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+html:root .suffix {
+  flex: none;
+  white-space: nowrap;
+}

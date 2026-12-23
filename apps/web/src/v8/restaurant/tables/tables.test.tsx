@@ -164,7 +164,7 @@ describe('BERxg 座席・卓管理', () => {
     }else{
       const row=screen.getByText('T2 · 奥の卓').closest('li')!
       fireEvent.click(within(row).getByRole('button',{name:'T2・奥の卓のその他操作'}))
-      fireEvent.click(screen.getByRole('menuitem',{name:'削除'}))
+      fireEvent.click(screen.getByRole('menuitem',{name:'削除する'}))
       fireEvent.click(screen.getByRole('button',{name:'削除する'}))
       await waitFor(()=>expect(screen.queryByText('T2 · 奥の卓')).toBeNull())
       expect(screen.queryByRole('button',{name:new RegExp(`^${second.label}`)})).toBeNull()
@@ -354,7 +354,7 @@ describe('BERxg 座席・卓管理', () => {
     render(<TablesPage />)
     const row = (await screen.findByText('T3 · 窓側4人卓')).closest('li')!
     fireEvent.click(within(row).getByRole('button', { name: 'T3・窓側4人卓のその他操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     expect(screen.getByText('T3・窓側4人卓')).toBeTruthy()
     expect(screen.getByText(/元に戻せません/)).toBeTruthy()
     expect(fixture.deleteTable).not.toHaveBeenCalled()
@@ -366,7 +366,7 @@ describe('BERxg 座席・卓管理', () => {
     render(<TablesPage />)
     const row = (await screen.findByText('T3 · 窓側4人卓')).closest('li')!
     fireEvent.click(within(row).getByRole('button', { name: 'T3・窓側4人卓のその他操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     let dialog = screen.getByRole('dialog')
     expect(dialog.textContent).toContain('本店LINE')
     expect(dialog.textContent).toContain('渋谷店')
@@ -381,13 +381,13 @@ describe('BERxg 座席・卓管理', () => {
     expect(dialog.textContent).toContain('環境')
   })
 
-  it.each(['削除', '停止'])('アカウントを切り替えて戻した後は卓の%sを確定できない', async (mode) => {
+  it.each(['削除する', '停止'])('アカウントを切り替えて戻した後は卓の「%s」を確定できない', async (mode) => {
     const view = render(<TablesPage />)
     const row = (await screen.findByText('T3 · 窓側4人卓')).closest('li')!
     fireEvent.click(within(row).getByRole('button', { name: 'T3・窓側4人卓のその他操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: mode }))
     const dialog = screen.getByRole('dialog')
-    const button = within(dialog).getByRole('button', { name: mode === '削除' ? '削除する' : '予約を移して止める' })
+    const button = within(dialog).getByRole('button', { name: mode === '削除する' ? '削除する' : '予約を移して止める' })
     const key = Object.keys(button).find(name => name.startsWith('__reactProps$'))!
     const oldClick = (button as unknown as Record<string, { onClick: () => void }>)[key].onClick
     account.selectedAccountId = 'account-2'
@@ -408,7 +408,7 @@ describe('BERxg 座席・卓管理', () => {
     await act(async () => { view.rerender(<TablesPage />) })
     const menu = within(row).getByRole('button', { name: 'T3・窓側4人卓のその他操作' }) as HTMLButtonElement
     fireEvent.click(menu)
-    const remove = screen.getByRole('menuitem', { name: '削除' })
+    const remove = screen.getByRole('menuitem', { name: '削除する' })
     expect(remove.getAttribute('aria-disabled')).toBe('true')
     expect(document.getElementById(remove.getAttribute('aria-describedby')!)?.textContent).toContain('選んだアカウント')
     fireEvent.click(remove)
@@ -416,13 +416,13 @@ describe('BERxg 座席・卓管理', () => {
     expect(fixture.deleteTable).not.toHaveBeenCalled()
   })
 
-  it.each(['削除', '停止'])('卓の%sの窓の再表示では別の確定口を受け付けない', async (mode) => {
+  it.each(['削除する', '停止'])('卓の「%s」の窓の再表示では別の確定口を受け付けない', async (mode) => {
     render(<TablesPage />)
     const row = (await screen.findByText('T3 · 窓側4人卓')).closest('li')!
     const open = () => { fireEvent.click(within(row).getByRole('button', { name: 'T3・窓側4人卓のその他操作' })); fireEvent.click(screen.getByRole('menuitem', { name: mode })) }
     open()
     const dialog = screen.getByRole('dialog')
-    const button = within(dialog).getByRole('button', { name: mode === '削除' ? '削除する' : '予約を移して止める' })
+    const button = within(dialog).getByRole('button', { name: mode === '削除する' ? '削除する' : '予約を移して止める' })
     const key = Object.keys(button).find(name => name.startsWith('__reactProps$'))!
     const oldClick = (button as unknown as Record<string, { onClick: () => void }>)[key].onClick
     fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
@@ -433,12 +433,12 @@ describe('BERxg 座席・卓管理', () => {
     expect(fixture.updateReservation).not.toHaveBeenCalled()
   })
 
-  it.each(['削除', '停止'])('画面終了後は卓の%sを確定できない', async (mode) => {
+  it.each(['削除する', '停止'])('画面終了後は卓の「%s」を確定できない', async (mode) => {
     const view = render(<TablesPage />)
     const row = (await screen.findByText('T3 · 窓側4人卓')).closest('li')!
     fireEvent.click(within(row).getByRole('button', { name: 'T3・窓側4人卓のその他操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: mode }))
-    const button = within(screen.getByRole('dialog')).getByRole('button', { name: mode === '削除' ? '削除する' : '予約を移して止める' })
+    const button = within(screen.getByRole('dialog')).getByRole('button', { name: mode === '削除する' ? '削除する' : '予約を移して止める' })
     const key = Object.keys(button).find(name => name.startsWith('__reactProps$'))!
     const oldClick = (button as unknown as Record<string, { onClick: () => void }>)[key].onClick
     view.unmount()
@@ -453,7 +453,7 @@ describe('BERxg 座席・卓管理', () => {
     render(<TablesPage />)
     const row = (await screen.findByText('T3 · 窓側4人卓')).closest('li')!
     fireEvent.click(within(row).getByRole('button', { name: 'T3・窓側4人卓のその他操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     fireEvent.click(screen.getByRole('button', { name: '削除する' }))
     expect(await screen.findByText(/予約で使われている卓は削除できません/)).toBeTruthy()
     expect(screen.getByText('T3・窓側4人卓')).toBeTruthy()

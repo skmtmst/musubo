@@ -263,13 +263,13 @@ export type {
   IncomingLineMessageRecord,
 } from './line-message-unsends';
 export {
-  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, captureFriendAddEventAttribution, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
+  FRIEND_ADD_DISPATCH_MARK_TTL_MINUTES, FRIEND_ADD_SEND_CLAIM_TTL_MINUTES, canContinueOlderFollow, captureFriendAddEventAttribution, getFollowSendStop, claimFailedFriendAddActionRuns, claimFriendAddEventForActionRetry, claimFriendAddSendRight,
   claimInitialFriendAddActionRun, finishFriendAddActionRun, finishFriendAddEventActionRetry, listFriendAddEvents, markFriendAddEventRouting, recordFriendAddAttributionCandidate,
   recordFriendAddDelivery, recordFriendAddEvent, releaseFriendAddSendRight, touchFriendAddSendClaim,
 } from './friend-add-events';
 export type {
   FriendAddActionRunRow, FriendAddActionRunStatus, FriendAddAttributionCandidate, FriendAddAttributionStatus, FriendAddCandidateSource, FriendAddCandidateStatus,
-  FriendAddEventListItem, FriendAddEventListResult, FriendAddEventSummary, FriendAddKind, FriendAddRoutingStatus, FriendAddSendClaim,
+  FriendAddEventListItem, FriendAddEventListResult, FriendAddEventSummary, FriendAddKind, FriendAddRoutingStatus, FollowSendStop, FriendAddSendClaim,
 } from './friend-add-events';
 export {
   getFriendAddRoutingDraftVersion, publishFriendAddRoutingDraftVersion, recordFriendAddRoutingDraftTest, saveFriendAddRoutingDraftVersion,
@@ -966,9 +966,9 @@ export type {
   SavedAnalyticsKind, SavedAnalyticsSnapshot, SavedAnalyticsState, SavedAnalyticsSummary,
 } from './analytics-saved';
 export {
-  ANALYTICS_REPORT_SECTIONS, advanceAnalyticsReportSchedule, archiveAnalyticsReportSchedule, beginAnalyticsReportRun, claimDueAnalyticsReportSchedules, createAnalyticsReportSchedule,
+  ANALYTICS_REPORT_SECTIONS, advanceAnalyticsReportSchedule, archiveAnalyticsReportSchedule, beginAnalyticsReportRun, canResendOneTimeAnalyticsReport, claimDueAnalyticsReportSchedules, createAnalyticsReportSchedule,
   finishAnalyticsReportRun, getAnalyticsReportRun, getAnalyticsReportRuns, getAnalyticsReportSchedule, getAnalyticsReportScheduleIncludingArchived, getAnalyticsReportSchedules,
-  getRecentOneTimeAnalyticsReportRuns, purgeExpiredAnalyticsReportRuns, reclaimStaleAnalyticsReportRuns, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule,
+  getRecentOneTimeAnalyticsReportRuns, purgeExpiredAnalyticsReportRuns, reclaimStaleAnalyticsReportRuns, recordAnalyticsReportDeliveries, requeueOneTimeAnalyticsReportSchedule, setAnalyticsReportScheduleStatus, updateAnalyticsReportSchedule,
 } from './analytics-reports';
 export type {
   AnalyticsReportAlertRule, AnalyticsReportCadence, AnalyticsReportChannel, AnalyticsReportRecipient, AnalyticsReportRun, AnalyticsReportRunState,

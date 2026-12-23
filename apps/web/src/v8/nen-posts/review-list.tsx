@@ -29,6 +29,7 @@ import { mileStatusLabel,text } from './text'
 import { formatPhotoReceivedAt } from './time'
 import { withHonorific } from '@line-crm/shared'
 import { ToggleField } from '@/components/shared/toggle'
+import type { BulkRunnerMark } from '@/components/shared/bulk-runner'
 
 export type PhotoReviewBusy = {
   id: string
@@ -54,6 +55,7 @@ export type ReviewListV8Props = {
   reasonCounts: Array<[string, number]>
   selectedPhotoIds: string[]
   selectedPendingCount: number
+  bulkRunner: BulkRunnerMark
   totalPendingCount?: number
   allPhotosLoading: boolean
   allPhotosError: string
@@ -188,7 +190,7 @@ export function ReviewListV8(props: ReviewListV8Props) {
       ) : leftColumn}
 
       {status === 'pending' && canEdit ? (
-        <BulkBar filtered={Boolean(props.searchQuery.trim())} count={props.selectedPendingCount} total={props.totalPendingCount} onSelectAll={props.onSelectAllPending} onClear={props.onClearSelection} unit="枚" hint={props.allPhotosLoading ? '全ページの写真を確認しています…' : props.allPhotosError ? <><span role="alert">{props.allPhotosError}</span><Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => props.onRetryAllPhotos()}>もう一度読み込む</Button></> : '審査待ちの写真だけをまとめて処理します'}>
+        <BulkBar runner={props.bulkRunner} filtered={Boolean(props.searchQuery.trim())} count={props.selectedPendingCount} total={props.totalPendingCount} onSelectAll={props.onSelectAllPending} onClear={props.onClearSelection} unit="枚" hint={props.allPhotosLoading ? '全ページの写真を確認しています…' : props.allPhotosError ? <><span role="alert">{props.allPhotosError}</span><Button size="compact" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => props.onRetryAllPhotos()}>もう一度読み込む</Button></> : '審査待ちの写真だけをまとめて処理します'}>
             <Button variant="secondary" disabled={props.bulkReviewing} onClick={props.onBulkReturn}>
               まとめて見送り
             </Button>

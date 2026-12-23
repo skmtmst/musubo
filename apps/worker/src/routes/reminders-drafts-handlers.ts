@@ -1,3 +1,5 @@
+import { CouponDeliveryBlockedError } from '../services/coupon-delivery-error.js';
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { readRestaurantFollowupResourceManagement } from '../services/restaurant-followup-resource-management.js';
 import { logger } from '@line-crm/shared/server';
@@ -17,7 +19,9 @@ import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../service
 import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { countReminderAudience, previewReminderDraft, resolveReminderTestRecipient, sampleReminderAudience, testReminderDraft, validateReminderDraft } from '../services/reminder-draft.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
-import { escapedLike, REMINDER_LIST_SORTS, loadReminderListSummaries, readDraftSettings, validateReminderFolder, validateReminderDraftReferences, versionResponse, readTargetCondition } from './reminders-definition.js';
+import { REMINDER_LIST_SORTS, loadReminderListSummaries, readDraftSettings, validateReminderFolder, validateReminderDraftReferences, versionResponse, readTargetCondition } from './reminders-definition.js';
+import { validateConditionReferences } from '../services/segment-condition-owner.js';
+import type { SegmentCondition } from '@line-crm/shared';
 import type { Context } from 'hono';
 
 export const patch__api_reminders_reorder_1 = async (c: Context<Env, "/api/reminders/reorder">) => {
@@ -97,16 +101,15 @@ export const get__api_reminders_2 = async (c: Context<Env, "/api/reminders">) =>
         // JOIN だと通の数だけ行が増えて total がずれるので EXISTS で検査する。
         // 本文は公開済みが reminder_steps、まだ公開していない下書きが
         // current_draft_version_id のぶら下がる reminder_version_steps にある。
-        clauses.push(`(LOWER(r.name) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(r.description, '')) LIKE ? ESCAPE '\\'
+        clauses.push(`(${containsText("r.name")} OR ${containsText("COALESCE(r.description, '')")}
           OR EXISTS (SELECT 1 FROM reminder_steps search_steps
             WHERE search_steps.reminder_id = r.id
-              AND LOWER(search_steps.message_content) LIKE ? ESCAPE '\\')
+              AND ${containsText("search_steps.message_content")})
           OR EXISTS (SELECT 1 FROM reminder_versions draft_version
             JOIN reminder_version_steps draft_steps ON draft_steps.reminder_version_id = draft_version.id
             WHERE draft_version.id = r.current_draft_version_id
-              AND LOWER(draft_steps.message_content) LIKE ? ESCAPE '\\'))`);
-        const searchPattern = `%${escapedLike(q)}%`;
-        bindings.push(searchPattern, searchPattern, searchPattern, searchPattern);
+              AND ${containsText("draft_steps.message_content")}))`);
+        bindings.push(q, q, q, q);
       }
       if (folderId === '__unfiled__') clauses.push('r.folder_id IS NULL');
       else if (folderId) {
@@ -341,7 +344,16 @@ export const put__api_reminders_id_draft_6 = async (c: Context<Env, "/api/remind
     }
     const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId, parsed.value.lineAccountId, async () => (await getVisibleLineAccountScope(c.env.DB, c.get('staff'))).canSeeUnassigned);
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
-    const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value, {
+      existingConditions: async () => {
+        const current = await getReminderDraftVersion(c.env.DB, c.req.param('id'));
+        if (!current) return [];
+        const currentSettings = parseReminderVersionSettings(current);
+        return currentSettings.lineAccountId === parsed.value.lineAccountId
+          ? [currentSettings.targetCondition as SegmentCondition]
+          : [];
+      },
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     // 画面を開いたときの下書き版を送ってもらい、先に別の保存・公開が
     // 走っていたら 409 で止める。古い画面からの上書き保存を防ぐ。
@@ -386,7 +398,9 @@ export const post__api_reminders_id_validate_7 = async (c: Context<Env, "/api/re
     const draft = await getReminderDraftVersion(c.env.DB, c.req.param('id'));
     if (!draft) return c.json({ success: false, error: '下書きが見つかりません' }, 404);
     const settings = parseReminderVersionSettings(draft);
-    const referenceError = await validateReminderDraftReferences(c.env.DB, settings);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
+      existingConditions: [settings.targetCondition as SegmentCondition],
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     return c.json({ success: true, data: await validateReminderDraft(c.env.DB, settings, draft) });
   } catch (err) {
@@ -415,6 +429,23 @@ export const post__api_reminders_id_audience_8 = async (c: Context<Env, "/api/re
     }
     const checked = readTargetCondition(body.condition);
     if (!checked.ok) return inputError(c, { success: false, error: checked.error }, 422, ["condition"]);
+    if (checked.value) {
+      const condRef = await validateConditionReferences(
+        c.env.DB,
+        settings.lineAccountId,
+        checked.value as SegmentCondition,
+        undefined,
+        { existingConditions: [settings.targetCondition as SegmentCondition] },
+      );
+      if (!condRef.ok) {
+        return inputError(
+          c,
+          { success: false, code: 'CONDITION_REFERENCE_INVALID', error: condRef.error, reason: condRef.reason, kind: condRef.kind },
+          422,
+          ["condition"],
+        );
+      }
+    }
     const effective: ReminderDraftSettings = { ...settings, targetCondition: checked.value };
     const audience = await countReminderAudience(c.env.DB, effective);
     const sample = await sampleReminderAudience(c.env.DB, effective);
@@ -515,7 +546,9 @@ export const post__api_reminders_id_test_send_12 = async (c: Context<Env, "/api/
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [settings.lineAccountId])) {
       return fail(c, 404, 'REMINDER_NOT_FOUND');
     }
-    const referenceError = await validateReminderDraftReferences(c.env.DB, settings);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
+      existingConditions: [settings.targetCondition as SegmentCondition],
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     const result = await testReminderDraft(c.env.DB, draft, settings, requestKey, {
       staffId: c.get('staff')?.id,
@@ -530,6 +563,7 @@ export const post__api_reminders_id_test_send_12 = async (c: Context<Env, "/api/
       succeeded: false,
       staffId: c.get('staff').id,
     });
+    if (err instanceof CouponDeliveryBlockedError) return c.json({success:false,code:err.code,error:err.message},422);
     const code = err instanceof Error ? err.message : '';
     if (code === 'REMINDER_TEST_RECIPIENT_NOT_CONFIGURED') {
       // 未設定と「設定済みだが届けられない」を分けて返す（画面の導線が違う）。
@@ -563,7 +597,9 @@ export const post__api_reminders_id_publish_13 = async (c: Context<Env, "/api/re
     const draft = await getReminderDraftVersion(c.env.DB, reminderId);
     if (!draft) return c.json({ success: false, error: '下書きが見つかりません' }, 404);
     const settings = parseReminderVersionSettings(draft);
-    const referenceError = await validateReminderDraftReferences(c.env.DB, settings);
+    const referenceError = await validateReminderDraftReferences(c.env.DB, settings, {
+      existingConditions: [settings.targetCondition as SegmentCondition],
+    });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
     const validation = await validateReminderDraft(c.env.DB, settings, draft);
     if (!validation.valid) {

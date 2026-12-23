@@ -18,7 +18,7 @@ import styles from './guide-booking-trial.module.css'
 const TITLE = '予約の流れを試す'
 const POLL_MS = 2500
 const LEDGER_HREF = '/restaurant-test/reservations'
-const CANCEL_REASON = '開店準備のテスト予約'
+const CANCEL_REASON = 'はじめの設定のテスト予約'
 
 type StepKey = keyof BookingTrialState['steps']
 const STEPS: ReadonlyArray<{ key: StepKey; title: string; detail: string }> = [

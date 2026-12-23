@@ -50,7 +50,7 @@ import EmptyList from '@/components/shared/empty-list'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import Notice from '@/components/shared/notice'
-import Checkbox from '@/components/shared/checkbox'
+import { ListLeadCell, ListLeadCol, ListLeadTh } from '@/components/shared/list-lead'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { PAGE_SIZES as STANDARD_PAGE_SIZES } from '@/components/shared/page-size-select';
 import ManagedFolderPanel from '@/components/shared/managed-folder-panel'
@@ -76,11 +76,13 @@ import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 
 import { emptyValue } from '@/components/shared/empty-value';
-import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors';
+import { useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors';
 import { useDuplicateFeedback } from '@/components/shared/use-duplicate-feedback';
 import { notifyToast } from '@/components/shared/toast';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import ListState from '@/components/shared/list-state'
+import { useBulkRunner } from '@/components/shared/bulk-runner'
+import { BULK_CHANGED_NOTICE, BULK_MISSING_REASON, BulkRunStopped } from '@/components/shared/bulk-scope'
 
 /*
  * ★V8 シナリオ配信の一覧（Pencil「★V8 画面の地図」のシナリオ配信の行：
@@ -401,6 +403,8 @@ export default function ScenariosListV8() {
   useListScrollMemory(scenarioList.loaded)
   const loadScenarios = scenarioList.retry
   const editDisabled = !canEdit || !scenarioList.loaded || accountLoading
+  /* 権限が無いと分かった時だけ鍵と理由。権限の確認中・読み込み中は押せないだけ。 */
+  const selectLockReason = !canEdit && staffRole !== null ? editAccess.reason ?? '閲覧のみのため選べません' : null
 
   /*
    * 選択状態はIDで持ち、一覧が読み直されたときに居なくなった行はそのまま
@@ -516,13 +520,32 @@ export default function ScenariosListV8() {
   const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
   useEscapeToClearSelection(selectedCount > 0, clearSelection)
   const [selectionRows, setSelectionRows] = useState<ScenarioRow[]>([])
+  /* 条件・ページ・件数が変わったら、選択と開いた窓の対象を外す（独立レビュー R10）。 */
+  const selectionResetKey = `${listContextKey}|${perPage}`
+  useEffect(() => {
+    setSelectedIds(current => current.size === 0 ? current : new Set())
+    setSelectionRows(rows => rows.length === 0 ? rows : []); setMoveIds(null); setPendingStop(null)
+  }, [selectionResetKey])
   const selectedRows = [...new Map([...scenarios, ...selectionRows].map(row => [row.id, row])).values()].filter(row => selectedIds.has(row.id))
+  /* 全件を選ぶの返事は、頼んだ時と同じ店・同じ条件の時だけ採る（遅れて来た返事で選択を戻さない）。 */
+  const selectionKeyRef = useRef(selectionResetKey); selectionKeyRef.current = selectionResetKey
   const selectAllScenarios = async () => {
     const account = selectedAccountId
+    const askedKey = selectionResetKey
     const rows = await collectListRows(scenarioList.total, (offset, limit) => loadScenarioPage({ page: Math.floor(offset / limit) + 1, limit }, new AbortController().signal))
-    if (activeAccountRef.current !== account) return
+    if (activeAccountRef.current !== account || selectionKeyRef.current !== askedKey || !mounted.current) return
     setSelectionRows(rows); setSelectedIds(new Set(rows.map(row => row.id)))
   }
+  /* まとめての書き込みは共通の実行の仕組みを通す。候補はサーバーから読んだ行（押した瞬間の描き換えは含まない）。店・条件・ページが変わったら、取り消しの猶予の後でも送らない。 */
+  const knownRows = [...new Map([...scenarioList.items, ...selectionRows].map(row => [row.id, row])).values()]
+  const bulkRunner = useBulkRunner<ScenarioRow>({
+    getId: row => row.id,
+    live: knownRows,
+    scope: `${selectedAccountId ?? ''}|${accountLoading}|${selectionResetKey}`,
+    allowed: publishAccess.allowed,
+    loading: accountLoading || !scenarioList.loaded,
+  })
+  const selectedIdsRef = useRef(selectedIds); selectedIdsRef.current = selectedIds
   const stoppableIds = selectedRows.filter((s) => s.isActive).map((s) => s.id)
   const resumableIds = selectedRows.filter((s) => !s.isActive).map((s) => s.id)
 
@@ -548,7 +571,8 @@ export default function ScenariosListV8() {
   /* まとめて「止める／再開」も先に描き換え、裏で保存する。 */
   const runBulkToggle = (next: boolean, ids: string[]) => {
     if (!requireWrite('publish')) return
-    if (ids.length === 0 || toggleBusyRef.current) return
+    if (ids.length === 0 || toggleBusyRef.current || bulkRunner.blocked) return
+    const since = bulkRunner.scopeKey
     toggleBusyRef.current = true
     const ticket = {}; toggleRun.current = ticket
     let toggleFailure = next ? '配信を始められませんでした。' : '停止できませんでした。'
@@ -560,20 +584,22 @@ export default function ScenariosListV8() {
     runOptimistic({
       isCurrent: () => currentScope() && toggleRun.current === ticket,
       request: async () => {
-        let saved = 0
-        for (const id of ids) {
-          if (!currentScope()) return
-          if (!canWriteHere('publish')) { toggleFailure = stoppedMessage(saved, ids.length); throw new Error(toggleFailure) }
-          try {
-            const res = await api.scenarios.update(id, { isActive: next })
-            if (!res.success) throw new Error(res.error)
-            saved++
-          } catch (failure) {
-            saveErrors.capture(failure)
-            toggleFailure = `全 ${formatNumber(ids.length)} 件中 ${formatNumber(saved)} 件の保存を確認しました。${formatNumber(saved + 1)} 件目で止めました。未送信は ${formatNumber(ids.length - saved - 1)} 件です。理由：${describeApiFailure(failure, next ? '開始' : '停止')}`
-            throw failure
-          }
+        /* 始める・止めるが効く行（今も止まっている／動いている）だけに送る。選択から外れた行・消えた行は送らない。 */
+        const out = await bulkRunner.each(ids, async (row) => {
+          if (!canWriteHere('publish')) throw new BulkRunStopped()
+          const res = await api.scenarios.update(row.id, { isActive: next })
+          if (!res.success) throw new Error(res.error)
+        }, { since, stopOnFailure: true, applies: row => row.isActive !== next && selectedIdsRef.current.has(row.id) })
+        if (!out) { toggleFailure = stoppedMessage(0, ids.length); throw new Error(toggleFailure) }
+        /* 途中で止まったら、止まった知らせは仕組みが出す（店が変わっても届く）。失敗の知らせは重ねず、一覧を読み直す。 */
+        if (out.interrupted) return
+        const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}。` : ''
+        if (out.failed.length > 0) {
+          for (const { cause } of out.failed) saveErrors.capture(cause)
+          toggleFailure = `${missingNote}全 ${formatNumber(ids.length)} 件中 ${formatNumber(out.succeeded.length)} 件の保存を確認しました。${formatNumber(ids.indexOf(out.failed[0].row.id) + 1)} 件目で止めました。未送信は ${formatNumber(out.unsent.length)} 件です。理由：${describeApiFailure(out.failed[0].cause, next ? '開始' : '停止')}`
+          throw out.failed[0].cause
         }
+        if (out.missing.length) notifyToast(`${missingNote}ほかは${next ? '配信を始めました' : '停止しました'}。`, { tone: 'info' })
       },
       revert: () => { toggleBusyRef.current = false; setOptimisticRows(null); void loadScenarios() },
       get failureMessage() { return toggleFailure },
@@ -595,6 +621,7 @@ export default function ScenariosListV8() {
   const [stopBusy, setStopBusy] = useState(false)
   const [stopError, setStopError] = useState('')
   useEffect(() => { setStopError('') }, [pendingStop])
+  const stoppableNow = (row: ScenarioRow) => row.isActive && selectedIdsRef.current.has(row.id)
   const openConfirmedStop = async (ids: string[], rows: ScenarioRow[]) => {
     if (stopLoading) return
     const ticket = {}; stopWindow.current = ticket; stopWindowScope.current = renderedScope
@@ -609,6 +636,8 @@ export default function ScenariosListV8() {
         return { id, revision: contentRevision, activeCount, rowIdSum, rowIdSquareSum }
       }))
       if (stopWindow.current !== ticket || stopWindowScope.current !== renderedScope || !currentScope()) return
+      /* 確かめている間に選択・一覧が変わったら、確かめた物と違うので押せる形にしない。 */
+      if (!bulkRunner.verify(ids, { applies: stoppableNow }).same) { setStopError(BULK_CHANGED_NOTICE); return }
       confirmedStops.current = snapshots; setStopPeople(snapshots.reduce((sum, item) => sum + item.activeCount, 0))
     } catch {
       if (stopWindow.current === ticket && currentScope()) setStopError('停止する対象を確認できません。閉じてもう一度お試しください。')
@@ -619,20 +648,26 @@ export default function ScenariosListV8() {
     if (!ids?.length || stopWindow.current !== renderedStopWindow || stopWindowScope.current !== renderedScope || !requireWrite('publish') || toggleBusyRef.current) return
     const attempt = confirmedStops.current
     if (!attempt || attempt.length !== ids.length) { setStopError('停止できませんでした。'); return false }
+    /* 押す直前に、確かめた対象が今も選ばれていて動いている行と同じかを ID の組で照らす。 */
+    const check = bulkRunner.verify(ids, { applies: stoppableNow })
+    if (!check.same) { setStopError(check.ids.length ? BULK_CHANGED_NOTICE : `選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`); return false }
     const current = () => currentScope() && stopWindow.current === renderedStopWindow && confirmedStops.current === attempt
     toggleBusyRef.current = true; setStopBusy(true); setStopError('')
     try {
       if (!canWriteHere('publish')) { setStopError(stoppedMessage(0, ids.length)); return false }
-      try {
-        const response = await api.scenarios.bulkStop(attempt)
+      const out = await bulkRunner.batch(ids, async (rows) => {
+        const keep = new Set(rows.map(row => row.id))
+        const response = await api.scenarios.bulkStop(attempt.filter(item => keep.has(item.id)))
         if (!response.success) throw new Error(response.error)
-      } catch (failure) {
-        if (!current()) return false
-        saveErrors.capture(failure)
-        setStopError(describeApiFailure(failure, '停止'))
+      }, { applies: stoppableNow })
+      if (!out || out.interrupted || !current()) return false
+      if (out.failed.length > 0) {
+        saveErrors.capture(out.failed[0].cause)
+        setStopError(describeApiFailure(out.failed[0].cause, '停止'))
         return false
       }
-      if (!current()) return
+      if (out.succeeded.length === 0) { setStopError(`選んだ物は${BULK_MISSING_REASON}。閉じて選び直してください。`); return false }
+      if (out.missing.length) notifyToast(`${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}でした。ほかは停止しました。`, { tone: 'info' })
       setSelectedIds(new Set()); setOptimisticRows(null)
       void loadScenarios(); void loadStats()
       return true
@@ -654,7 +689,8 @@ export default function ScenariosListV8() {
    * （★V8 サクサク感 B）。5秒のあいだ知らせの「元に戻す」で送らずに戻せる。
    */
   const runMove = async () => {
-    if (moveWindow.current !== renderedMoveWindow || moveWindowScope.current !== renderedScope || !requireWrite() || !moveIds?.length) return
+    if (moveWindow.current !== renderedMoveWindow || moveWindowScope.current !== renderedScope || !requireWrite() || !moveIds?.length || bulkRunner.blocked) return
+    const since = bulkRunner.scopeKey
     const confirmed = moveConfirmed.current
     const ids = moveIds
     const folderId = moveDraft || null
@@ -674,24 +710,24 @@ export default function ScenariosListV8() {
       confirmation: true,
       message: folderId ? 'フォルダへ移しました' : 'フォルダから外しました',
       commit: async () => {
-        for (const id of ids) {
-          if (confirmed.has(id) && confirmed.get(id) === folderId) continue
-          if (!(moveConfirmed.current === confirmed && currentScope()) || !(canWriteHere())) {
-            const saved = ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
-            moveFailure = stoppedMessage(saved, ids.length)
-            throw new Error(moveFailure)
-          }
-          try {
-            const result = await api.scenarios.update(id, { folderId })
-            if (!result.success) throw new Error(result.error)
-            confirmed.set(id, folderId)
-          } catch (reason) {
-            saveErrors.capture(reason)
-            const saved = ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
-            moveFailure = `全 ${formatNumber(ids.length)} 件中 ${formatNumber(saved)} 件の保存を確認しました。${formatNumber(ids.indexOf(id) + 1)} 件目で止めました。未送信は ${formatNumber(ids.slice(ids.indexOf(id) + 1).filter(value => !confirmed.has(value) || confirmed.get(value) !== folderId).length)} 件です。理由：${describeApiFailure(reason, 'フォルダ移動')}`
-            throw reason
-          }
+        const savedCount = () => ids.filter(value => confirmed.has(value) && confirmed.get(value) === folderId).length
+        const out = await bulkRunner.each(ids.filter(id => !(confirmed.has(id) && confirmed.get(id) === folderId)), async (row) => {
+          if (!(moveConfirmed.current === confirmed && currentScope()) || !(canWriteHere())) throw new BulkRunStopped()
+          const result = await api.scenarios.update(row.id, { folderId })
+          if (!result.success) throw new Error(result.error)
+          confirmed.set(row.id, folderId)
+        }, { since, ownStopNotice: true, stopOnFailure: true })
+        if (!out || out.interrupted) {
+          moveFailure = stoppedMessage(savedCount(), ids.length)
+          throw new Error(moveFailure)
         }
+        const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}。` : ''
+        if (out.failed.length > 0) {
+          for (const { cause } of out.failed) saveErrors.capture(cause)
+          moveFailure = `${missingNote}全 ${formatNumber(ids.length)} 件中 ${formatNumber(savedCount())} 件の保存を確認しました。${formatNumber(ids.indexOf(out.failed[0].row.id) + 1)} 件目で止めました。未送信は ${formatNumber(out.unsent.filter(value => !confirmed.has(value) || confirmed.get(value) !== folderId).length)} 件です。理由：${describeApiFailure(out.failed[0].cause, 'フォルダ移動')}`
+          throw out.failed[0].cause
+        }
+        if (out.missing.length) notifyToast(`${missingNote}ほかはフォルダへ移しました。`, { tone: 'info' })
       },
       undo: restore,
       onCommitError: restore,
@@ -986,8 +1022,7 @@ export default function ScenariosListV8() {
    */
   const colgroup = (
     <colgroup>
-      <col className={styles.colSelect} />
-      <col className={styles.colGrip} />
+      <ListLeadCol ordered />
       <col className={narrow ? undefined : styles.colName} />
       <col className={styles.colCount} />
       <col className={styles.colState} />
@@ -997,7 +1032,6 @@ export default function ScenariosListV8() {
 
   const tableHeadCells = (
     <>
-      <Th aria-label="並び替え" />
       <Th className={styles.headCell}>シナリオ</Th>
       <Th className={styles.headCell}>配信中・最後まで配信</Th>
       <Th className={styles.headCell}>状態</Th>
@@ -1015,15 +1049,14 @@ export default function ScenariosListV8() {
       {colgroup}
       <thead>
         <TableHeadRow>
-          <Th className={styles.selectCell} aria-label="選択" />
+          <ListLeadTh ordered />
           {tableHeadCells}
         </TableHeadRow>
       </thead>
       <tbody>
         {[0, 1, 2, 3, 4].map((n) => (
           <Tr key={n} className={styles.row}>
-            <Td className={styles.selectCell} />
-            <Td className={styles.gripCell} />
+            <ListLeadCell ordered />
             <Td>
               <Skeleton width={200} height={16} />
               <span className={styles.skeletonGap} aria-hidden="true" />
@@ -1075,16 +1108,8 @@ export default function ScenariosListV8() {
             {colgroup}
             <thead>
               <TableHeadRow>
-                <Th className={styles.selectCell} aria-label="選択">
-                  <SaveErrorField names={["allOnPageSelected","all_on_page_selected"]}><Checkbox
-                    checked={allOnPageSelected}
-                    indeterminate={!allOnPageSelected && selectedCount > 0}
-                    onCheckedChange={() => toggleAllOnPage()}
-                    aria-label="このページのシナリオをすべて選択"
-                    disabled={editDisabled}
-                    lockedReason={editAccess.reason}
-                  /></SaveErrorField>
-                </Th>
+                <ListLeadTh ordered selection={{ label: 'このページのシナリオをすべて選択', resetKey: selectionResetKey, checked: allOnPageSelected, indeterminate: !allOnPageSelected && selectedCount > 0,
+                  onCheckedChange: () => toggleAllOnPage(), unavailableReason: selectLockReason, disabled: editDisabled && !selectLockReason }} />
                 {tableHeadCells}
               </TableHeadRow>
             </thead>
@@ -1118,31 +1143,28 @@ export default function ScenariosListV8() {
                     detailKey="scenario" onOpen={() => setPanelId(panelId === s.id ? null : s.id)}
                      data-row-id={s.id}
                   >
-                    <Td className={styles.selectCell}>
-                      <SaveErrorField names={[`shown.${saveFieldIndex}.id`,"id","s.id"]}><Checkbox
-                        checked={selectedIds.has(s.id)}
-                        onCheckedChange={() => toggleOne(s.id)}
-                        aria-label={`${s.name}を選択`}
-                        disabled={editDisabled}
-                        lockedReason={editAccess.reason}
-                      /></SaveErrorField>
-                    </Td>
-                    <Td
-                      className={styles.gripCell}
-                      onClick={(event) => event.stopPropagation()}
+                    <ListLeadCell
+                      ordered
+                      selection={{ label: `${s.name}を選択`, checked: selectedIds.has(s.id), onCheckedChange: () => toggleOne(s.id), unavailableReason: selectLockReason, disabled: editDisabled && !selectLockReason }}
                       draggable={canReorder}
                       onDragStart={() => { if (canWriteHere() && canReorder) setDragId(s.id) }}
                       onDragEnd={() => setDragId(null)}
                       title={canReorder ? '上下に動かして並び替え' : undefined}
-                    >
-                      <ReorderHandle
-                        label={s.name}
-                        disabledReason={reorderDisabledReason}
-                        disabled={editDisabled}
-                        lockedReason={editAccess.reason}
-                        onMove={(direction) => keyboardMove(s.id, direction)}
-                      />
-                    </Td>
+                      order={{
+                        kind: 'handle',
+                        handle: <ReorderHandle
+                          label={s.name}
+                          disabledReason={reorderDisabledReason}
+                          disabled={editDisabled}
+                          lockedReason={editAccess.reason}
+                          onMove={(direction) => keyboardMove(s.id, direction)}
+                        >
+                          <span aria-hidden>⠿</span>
+                        </ReorderHandle>,
+                        /* 番号は保存した並び順の位置。絞り込み中は全体の位置ではないので出さない。 */
+                        number: serverQuery || activeParam !== undefined || createdThisMonthOnly || folderFilter ? null : formatNumber((scenarioList.page - 1) * perPage + saveFieldIndex + 1),
+                      }}
+                    />
                     <NameCell name={
                         <div className={styles.nameRow}>
                           <>
@@ -1210,7 +1232,7 @@ export default function ScenariosListV8() {
 
         {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
         {selectedCount > 0 ? (
-          <BulkBar filtered={scenarioFilterActive} count={selectedCount} total={scenarioList.total} onSelectAll={selectAllScenarios} onClear={clearSelection}><Button
+          <BulkBar runner={bulkRunner} filtered={scenarioFilterActive} count={selectedCount} total={scenarioList.total} onSelectAll={selectAllScenarios} onClear={clearSelection}><Button
               type="button"
               variant="secondary"
               disabled={!publishAccess.allowed || !scenarioList.loaded || stoppableIds.length === 0}

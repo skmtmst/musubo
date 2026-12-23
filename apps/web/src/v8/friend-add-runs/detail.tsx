@@ -26,7 +26,7 @@ import { api, type FriendAddRunDetail } from '@/lib/api'
 import { useStaffRole } from '@/lib/staff-role'
 import { describeFriendAddFailure } from '@/v8/friend-add/public/failure/index'
 import { MESSAGE_TYPE_LABEL } from '@/v8/friend-add/public/flow/index'
-import { DELIVERY_UNKNOWN_CODE, jstClock, jstShortDateTime, jstTitleDate, routingAction } from './status'
+import { DELIVERY_UNKNOWN_CODE, FIRST_STEP_CONDITION_NOT_MET_CODE, FIRST_STEP_SCHEDULED_LATER_CODE, jstClock, jstShortDateTime, jstTitleDate, routingAction, suppressedNote } from './status'
 import styles from './detail.module.css'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
 import { LogRecordJson } from '@/v8/log-record'
@@ -331,7 +331,7 @@ function FriendAddRunDetailInner() {
           ) : null}{retryReviewRequired ? <Button variant="text" size="inline" busyLabel="確認中…" widthReserve="idle" onClick={() => load()}>最新の実行状態を確認する</Button> : null} </>} >{bandNote}</Notice>
       ) : null}
 
-      <LogEntryCopy targetLabel="記録の概要（時刻・相手・結果・理由）" canCopy={canManage} entry={{ occurredAt: detail.processedAt ?? detail.receivedAt, target: displayName, status: routingAction(detail.status, detail.errorCode), reason: deliveryUnknown ? '届いたか分からないため、自動では送り直しません。' : runFailed ? safeErrorMessage(detail.errorCode) ?? '処理を完了できませんでした。' : '処理の記録を確認してください。' }} />
+      <LogEntryCopy targetLabel="記録の概要（時刻・相手・結果・理由）" canCopy={canManage} entry={{ occurredAt: detail.processedAt ?? detail.receivedAt, target: displayName, status: routingAction(detail.status, detail.errorCode), reason: deliveryUnknown ? '届いたか分からないため、自動では送り直しません。' : runFailed ? safeErrorMessage(detail.errorCode) ?? '処理を完了できませんでした。' : detail.status === 'suppressed' && (detail.errorCode === FIRST_STEP_CONDITION_NOT_MET_CODE || detail.errorCode === FIRST_STEP_SCHEDULED_LATER_CODE) ? `${suppressedNote(detail.errorCode)}。` : '処理の記録を確認してください。' }} />
       <Card variant="form" contentPadding="var(--polish-space-section)" gap="var(--tpl-rule-row-gap)" aria-labelledby="friend-add-run-steps">
         <div className={styles.cardHead}>
           <h3 id="friend-add-run-steps" className={styles.cardTitle}>行ったこと</h3>
@@ -368,7 +368,7 @@ function FriendAddRunDetailInner() {
             )
           })}
         </ol>
-        {detail.status === 'suppressed' && !deliveryUnknown ? <p className={styles.cardSub}>配信なし</p> : null}
+        {detail.status === 'suppressed' && !deliveryUnknown ? <p className={styles.cardSub}>{suppressedNote(detail.errorCode)}</p> : null}
         {actionRuns.length === 0 ? <p className={styles.cardSub}>追加の処理はありません。</p> : null}
       </Card>
       <LogRecordJson value={runRecord(detail, actionRuns)} label="この実行" canCopy={canManage} />

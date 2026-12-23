@@ -37,7 +37,7 @@ export function validateScenarioStep(stepForm: StepFormState, kindState: Message
       )
       if (deadIndex >= 0) {
         const dead = deadAnswerSettings(stepForm.question.choices[deadIndex])
-        return { field: 'question', message: `選択肢${deadIndex + 1}はURLなどを開くだけの挙動のため、設定されている${dead.join('・')}は実行されません。設定を消すか、挙動を「何もしない」に変えてください。` }
+        return { field: 'question', message: `選択肢${deadIndex + 1}はURLなどを開くだけの挙動のため、設定されている${dead.join('・')}は実行されません。設定を削除するか、挙動を「何もしない」に変えてください。` }
       }
       /*
        * 行き先（URL・電話・メール）の形を見る。not-a-url のような

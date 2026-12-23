@@ -507,11 +507,11 @@ export function CanvasEditor({
                   </button>
                   <button
                     type="button"
-                    aria-label={`${name}を消す`}
+                    aria-label={`${name}を削除する`}
                     onClick={() => onDeleteArea(area.id)}
                     className="text-status-danger mr-2 px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-status-info"
                   >
-                    消す
+                    削除する
                   </button>
                 </li>
               )

@@ -23,7 +23,7 @@ function Attachment({ file }: { file: FormFileAnswer }) {
     }).catch(() => { if (active) setError('書類を開けませんでした') })
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [file.fileId, file.state])
-  if (file.state === 'expired') return <span>期限で消しました</span>
+  if (file.state === 'expired') return <span>期限で削除しました</span>
   if (file.state === 'restricted') return <span><Lock size={16} aria-hidden />見る権限がありません</span>
   if (file.state === 'quarantined') return <span>危ないファイルのため開けません</span>
   if (file.state === 'rejected') return <span>安全を確認できませんでした。別のファイルを選んでください</span>

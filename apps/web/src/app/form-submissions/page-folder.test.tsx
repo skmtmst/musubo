@@ -200,7 +200,7 @@ describe('フォームのフォルダ削除確認', () => {
     await clickFolder('A箱')
     const action = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'フォルダ「A箱」の操作')!
     await act(async () => { action.click() })
-    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('消す')) as HTMLElement
+    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('削除する')) as HTMLElement
     await act(async () => { remove.click() })
     const dialog = document.querySelector('[role="alertdialog"]')!
     if ('accountId' in owner && owner.accountId === null) expect(dialog.textContent).toContain('共通（全アカウント）')
@@ -215,7 +215,7 @@ describe('フォームのフォルダ削除確認', () => {
     const action = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'フォルダ「A箱」の操作')!
     await act(async () => { action.click() })
     heldInlineAction.hold = true
-    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('消す')) as HTMLElement
+    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('削除する')) as HTMLElement
     await act(async () => { remove.click() })
     expect(heldInlineAction.run).toBeTypeOf('function')
     account.id = 'account-b'; await act(async () => { root.render(<FormSubmissionsPage />) })
@@ -237,7 +237,7 @@ describe('フォームのフォルダ削除確認', () => {
     await clickFolder('A箱')
     const action = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'フォルダ「A箱」の操作')!
     await act(async () => { action.click() })
-    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('消す')) as HTMLElement
+    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('削除する')) as HTMLElement
     await act(async () => { remove.click() })
     await act(async () => { await Promise.resolve() })
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('フォルダの所有店')
@@ -249,7 +249,7 @@ describe('フォームのフォルダ削除確認', () => {
     await clickFolder('A箱')
     const action = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'フォルダ「A箱」の操作')!
     await act(async () => { action.click() })
-    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('消す')) as HTMLElement
+    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('削除する')) as HTMLElement
     await act(async () => { remove.click() })
     const retained = heldFolderConfirm.current!
     const dialog = document.querySelector('[role="alertdialog"]')!
@@ -264,7 +264,7 @@ describe('フォームのフォルダ削除確認', () => {
     const action = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'フォルダ「A箱」の操作')
     expect(action).toBeTruthy()
     await act(async () => { action!.click() })
-    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('消す')) as HTMLElement | undefined
+    const remove = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('削除する')) as HTMLElement | undefined
     expect(remove).toBeTruthy()
     await act(async () => { remove!.click() })
     const dialog = document.querySelector('[role="alertdialog"]')!
@@ -413,7 +413,7 @@ describe('行の編集は質問の編集へ行く（R27・実マウント）', (
     expect(items).toContain('編集する')
     expect(items).toContain('名前を変更')
     expect(items).toContain('フォルダへ移す')
-    expect(items).toContain('削除')
+    expect(items).toContain('削除する')
   })
 })
 it('フォーム名の変更中は画面移動前に確認する', async () => {

@@ -165,7 +165,7 @@ export function resolveDefaultToken(token: string, names: InsertTokenNames = {})
 /** 置き換えられない {{…}}（中身が空の {{}} は差し込みではないので除く）。 */
 function unknownToken(token: string): InsertTokenSpec | null {
   if (!/^\{\{[^{}\n]*[^{}\s][^{}\n]*\}\}$/.test(token)) return null
-  return { token, label: UNKNOWN_TOKEN_LABEL, hint: '送るときに置き換えられない差し込みです。消すか書き換えてください', icon: 'help', unknown: true }
+  return { token, label: UNKNOWN_TOKEN_LABEL, hint: '送るときに置き換えられない差し込みです。削除するか書き換えてください', icon: 'help', unknown: true }
 }
 
 export type InsertPiece =

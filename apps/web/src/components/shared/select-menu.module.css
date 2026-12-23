@@ -215,6 +215,8 @@
 :root .surface { border-color: var(--surface-edge); }
 
 :root .item { padding-block: 8px 6px; }
+:root .item[data-has-pill] { min-height: var(--select-menu-field-h); padding-block: var(--space-4); }
+:root .item[data-has-pill] .label { display: inline-flex; align-items: center; }
 
 /* 閉じた欄の「見出し：値」。絞り込みの既定（すべて）は値を灰、選んだときは黒の太字。 */
 .valueHead { color: var(--color-ink); }

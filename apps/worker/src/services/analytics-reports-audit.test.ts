@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  canResendOneTimeAnalyticsReport,
   createAnalyticsReportSchedule,
   getAnalyticsReportRuns,
+  getAnalyticsReportScheduleIncludingArchived,
   getAnalyticsReportSchedules,
   type AnalyticsReportSchedule,
 } from '@line-crm/db';
@@ -25,6 +27,8 @@ vi.mock('./xserver-mail.js', () => ({ sendXServerMail }));
 vi.mock('./feature-enforcement.js', () => ({ featureJobCanRun: async () => true }));
 
 const { isClaimStale, processDueAnalyticsReports, reportText } = await import('./analytics-reports.js');
+const { markMailNotSent } = await import('./mail-not-sent.js');
+const notAccepted = () => { const error = new Error('fixture failure before acceptance'); markMailNotSent(error); return error; };
 const { zonedWallTime } = await import('./zoned-time.js');
 
 let sqlite: SqliteD1;
@@ -371,4 +375,373 @@ describe('R460 古い保存結果の期間を通知で示す', () => {
     expect(text).toContain('2026-01-01〜2026-01-07');
     expect(text).toContain('保存した時点のもの');
   });
+});
+
+describe('送付履歴に内部のエラー文を残さない', () => {
+  const SECRET = 'D1_ERROR: private@example.com token=secret-value';
+  const runOf = async () => {
+    const [schedule] = await getAnalyticsReportSchedules(sqlite.db, 'acc-1');
+    const runs = await getAnalyticsReportRuns(sqlite.db, { scheduleId: schedule.id, lineAccountId: 'acc-1' });
+    expect(runs).toHaveLength(1);
+    return runs[0];
+  };
+
+  it('メール・LINEの送信エラーは経路ごとの決まった理由だけを残す', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    await seedSchedule();
+    sendXServerMail.mockRejectedValueOnce(new Error(SECRET));
+    pushMessage.mockRejectedValueOnce(new Error(SECRET));
+    await processDueAnalyticsReports(envOf(), new Date('2026-09-28T00:00:01.000Z'));
+    const run = await runOf();
+    expect(run.deliveryResults).toEqual([
+      { channel: 'dashboard', recipient: 'notification-center', status: 'sent' },
+      { channel: 'email', recipient: 'u-1@example.com', status: 'unknown', reason: 'メールが届いたか確かめられませんでした' },
+      { channel: 'line', recipient: 'u-1', status: 'unknown', reason: 'LINEが届いたか確かめられませんでした' },
+    ]);
+    expect(JSON.stringify(run)).not.toContain('secret-value');
+  });
+
+  it('管理画面のお知らせを作れない時も決まった理由だけを残し、ほかの経路は送る', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    await seedSchedule();
+    sqlite.raw.exec(`CREATE TRIGGER reject_report_notice BEFORE INSERT ON notifications
+      BEGIN SELECT RAISE(ABORT, '${SECRET}'); END`);
+    await processDueAnalyticsReports(envOf(), new Date('2026-09-28T00:00:01.000Z'));
+    const run = await runOf();
+    expect(run.deliveryResults[0]).toEqual({
+      channel: 'dashboard', recipient: 'notification-center', status: 'unknown',
+      reason: '管理画面のお知らせを作れたか確かめられませんでした',
+    });
+    expect(run.deliveryResults.slice(1).map((item) => (item as { status: string }).status)).toEqual(['sent', 'sent']);
+    expect(JSON.stringify(run)).not.toContain('secret-value');
+  });
+
+  it('LINEの接続の鍵が無い時は、送信エラーと分けて理由を残す', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    sqlite.raw.prepare("UPDATE line_accounts SET channel_access_token = '' WHERE id = 'acc-1'").run();
+    await seedSchedule({ channels: ['line'] });
+    await processDueAnalyticsReports({ ...envOf(), LINE_CHANNEL_ACCESS_TOKEN: '' }, new Date('2026-09-28T00:00:01.000Z'));
+    expect(pushMessage).not.toHaveBeenCalled();
+    expect((await runOf()).deliveryResults).toEqual([
+      { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEの接続の設定が無いため送れませんでした', retryable: true },
+    ]);
+  });
+
+  it('レポート全体の失敗は決まった符号だけを残し、次回の予定は進める', async () => {
+    seedStaff({ id: 'u-1' });
+    await seedSchedule({ channels: ['dashboard'] });
+    sqlite.raw.exec(`CREATE TRIGGER reject_report_finish BEFORE UPDATE OF state ON analytics_report_runs
+      WHEN NEW.state <> 'failed' BEGIN SELECT RAISE(ABORT, '${SECRET}'); END`);
+    const result = await processDueAnalyticsReports(envOf(), new Date('2026-09-28T00:00:01.000Z'));
+    expect(result.failed).toBe(1);
+    const run = await runOf();
+    expect(run).toMatchObject({ state: 'failed', errorCode: 'analytics_report_failed' });
+    expect(JSON.stringify(run)).not.toContain('secret-value');
+    const [schedule] = await getAnalyticsReportSchedules(sqlite.db, 'acc-1');
+    expect(schedule.nextRunAt > '2026-09-28T00:00:01.000Z').toBe(true);
+  });
+});
+
+describe('途中で止まっても、送れた宛先を残し二重に送らない', () => {
+  const FIRST = new Date('2026-09-28T00:00:01.000Z');
+  const NEXT_DAY = new Date('2026-09-29T00:00:01.000Z');
+  const NEXT_WEEKS = new Date('2026-10-13T00:00:01.000Z');
+  const runs = () => sqlite.raw.prepare(
+    'SELECT state, error_code, delivery_results_json FROM analytics_report_runs ORDER BY scheduled_for',
+  ).all() as Array<{ state: string; error_code: string | null; delivery_results_json: string }>;
+  const mailedTo = () => sendXServerMail.mock.calls.map((call) => (call as unknown as [unknown, { to: string }])[1].to);
+  const twoMails = {
+    recipients: [
+      { kind: 'email' as const, email: 'a@example.com', label: 'a' },
+      { kind: 'email' as const, email: 'b@example.com', label: 'b' },
+    ],
+    channels: ['email' as const],
+  };
+  const STOPPED = [
+    { channel: 'email', recipient: 'a@example.com', status: 'sent' },
+    { channel: 'email', recipient: 'b@example.com', status: 'unknown', reason: '送っている途中で止まったため、届いたか分かりません' },
+  ];
+  /** 2通目の途中で Worker が落ちた時と同じく、応答が返らないまま置き去りにする。 */
+  const stopAtSecondMail = async () => {
+    let reached = () => {};
+    const second = new Promise<void>((resolve) => { reached = resolve; });
+    sendXServerMail.mockResolvedValueOnce(undefined);
+    sendXServerMail.mockImplementationOnce(() => { reached(); return new Promise<undefined>(() => {}); });
+    void processDueAnalyticsReports(envOf(), FIRST);
+    await second;
+  };
+
+  it('2通目の途中で止まっても1通目の結果が残り、定期レポートは同じ回を送り直さない', async () => {
+    await seedSchedule(twoMails);
+    await stopAtSecondMail();
+    expect(JSON.parse(runs()[0].delivery_results_json)).toEqual(STOPPED);
+    await processDueAnalyticsReports(envOf(), NEXT_DAY);
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ state: 'failed', error_code: 'worker_interrupted' });
+    expect(JSON.parse(runs()[0].delivery_results_json)).toEqual(STOPPED);
+    expect(mailedTo()).toEqual(['a@example.com', 'b@example.com']);
+  });
+
+  it('1回送信は途中で止まったらしまい、翌週以降も送り直さない', async () => {
+    const schedule = await seedSchedule({ ...twoMails, isOneTime: true });
+    await stopAtSecondMail();
+    await processDueAnalyticsReports(envOf(), NEXT_DAY);
+    await processDueAnalyticsReports(envOf(), NEXT_WEEKS);
+    expect(mailedTo()).toEqual(['a@example.com', 'b@example.com']);
+    expect(runs()).toHaveLength(1);
+    expect(sqlite.raw.prepare('SELECT status FROM analytics_report_schedules WHERE id = ?').get(schedule.id))
+      .toEqual({ status: 'archived' });
+  });
+
+  it('LINEの接続の設定を読めない時も、送れたメールの結果を残し、LINEの宛先ごとに理由を残す', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    sqlite.raw.prepare("UPDATE line_accounts SET channel_access_token = '', channel_access_token_encrypted = 'broken-secret-value' WHERE id = 'acc-1'").run();
+    await seedSchedule({ channels: ['email', 'line'] });
+    await processDueAnalyticsReports({ ...envOf(), LINE_CHANNEL_ACCESS_TOKEN: '' }, FIRST);
+    expect(runs()[0].state).not.toBe('failed');
+    expect(JSON.parse(runs()[0].delivery_results_json)).toEqual([
+      { channel: 'email', recipient: 'u-1@example.com', status: 'sent' },
+      { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEの接続の設定を読めないため送れませんでした', retryable: true },
+    ]);
+    expect(pushMessage).not.toHaveBeenCalled();
+    await processDueAnalyticsReports(envOf(), NEXT_DAY);
+    expect(mailedTo()).toEqual(['u-1@example.com']);
+  });
+
+  /** when に合う途中の書き込みだけを失敗させる。 */
+  const rejectProgress = (when: string) => sqlite.raw.exec(`CREATE TRIGGER reject_progress BEFORE UPDATE OF delivery_results_json ON analytics_report_runs
+    WHEN NEW.state = 'running' AND ${when} BEGIN SELECT RAISE(ABORT, 'progress'); END`);
+  const deliveries = () => JSON.parse(runs()[0].delivery_results_json);
+
+  it('送った後の記録に失敗しても残りの宛先へ送り、最後の結果に全員分を残す', async () => {
+    await seedSchedule(twoMails);
+    rejectProgress(`NEW.delivery_results_json NOT LIKE '%"unknown"%'`);
+    await processDueAnalyticsReports(envOf(), FIRST);
+    expect(mailedTo()).toEqual(['a@example.com', 'b@example.com']);
+    expect(deliveries()).toMatchObject([{ status: 'sent' }, { status: 'sent' }]);
+  });
+
+  it('送る前の確認に失敗した宛先へは送らず、確かめられた次の宛先へは送る', async () => {
+    await seedSchedule(twoMails);
+    rejectProgress(`NEW.delivery_results_json LIKE '%a@example.com","status":"unknown"%'`);
+    await processDueAnalyticsReports(envOf(), FIRST);
+    expect(mailedTo()).toEqual(['b@example.com']);
+    expect(deliveries()).toEqual([
+      { channel: 'email', recipient: 'a@example.com', status: 'failed', reason: '送る前の確認ができなかったため送りませんでした', retryable: true },
+      { channel: 'email', recipient: 'b@example.com', status: 'sent' },
+    ]);
+  });
+
+  const canResend = (id: string) => canResendOneTimeAnalyticsReport(sqlite.db, { id, lineAccountId: 'acc-1' });
+
+  it('送った直後に想定外の例外が抜けても、「届いたか分からない」を消さず送り直しを断る', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    const schedule = await seedSchedule({ channels: ['email', 'line'], isOneTime: true });
+    pushMessage.mockRejectedValueOnce(Object.defineProperty(new Error('x'), 'status', { get() { throw new Error('unreadable'); } }));
+    await processDueAnalyticsReports(envOf(), FIRST);
+    expect(pushMessage).toHaveBeenCalledTimes(1);
+    expect(runs()[0]).toMatchObject({ state: 'failed', error_code: 'analytics_report_failed' });
+    expect(deliveries()).toMatchObject([{ channel: 'email', status: 'sent' }, { channel: 'line', recipient: 'u-1', status: 'unknown' }]);
+    expect(await canResend(schedule.id)).toBe(false);
+  });
+
+  it('送り始める前の失敗は専用の符号を付け、1回送信を送り直せる', async () => {
+    const schedule = await seedSchedule({ ...twoMails, isOneTime: true });
+    const broken = new Proxy(sqlite.db, { get(target, key) {
+      if (key !== 'prepare') { const own = Reflect.get(target, key); return typeof own === 'function' ? own.bind(target) : own; }
+      return (sql: string) => {
+        if (/SELECT[^]*FROM analytics_report_schedules/.test(sql) && runs()[0]?.state === 'running') throw new Error('settings unreadable');
+        return target.prepare(sql);
+      };
+    } });
+    await processDueAnalyticsReports({ ...envOf(), DB: broken }, FIRST);
+    expect(sendXServerMail).not.toHaveBeenCalled();
+    expect(runs()[0]).toMatchObject({ state: 'failed', error_code: 'report_build_failed', delivery_results_json: '[]' });
+    expect(await canResend(schedule.id)).toBe(true);
+  });
+
+  it('断られたと確定した失敗だけに送り直せる印を付け、確かめられない失敗は「届いたか分からない」と残す', async () => {
+    for (const n of [1, 2, 3]) seedStaff({ id: `u-${n}`, lineUserId: `U${n}` });
+    await seedSchedule({
+      channels: ['email', 'line'], recipients: [1, 2, 3].map((n) => ({ kind: 'staff' as const, staffId: `u-${n}`, label: `${n}` })),
+    });
+    const refused = new Error('SMTP_250_FAILED');
+    markMailNotSent(refused);
+    sendXServerMail.mockRejectedValueOnce(refused).mockRejectedValueOnce(new Error('MAIL_READ_TIMEOUT'));
+    pushMessage.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 400 }))
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { status: 500 })).mockRejectedValueOnce(new Error('network'));
+    await processDueAnalyticsReports(envOf(), FIRST);
+    expect(deliveries()).toEqual([
+      { channel: 'email', recipient: 'u-1@example.com', status: 'failed', reason: 'メールを送れませんでした（届いていません）', retryable: true },
+      { channel: 'email', recipient: 'u-2@example.com', status: 'unknown', reason: 'メールが届いたか確かめられませんでした' },
+      { channel: 'email', recipient: 'u-3@example.com', status: 'sent' },
+      { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEを送れませんでした（届いていません）', retryable: true },
+      { channel: 'line', recipient: 'u-2', status: 'unknown', reason: 'LINEが届いたか確かめられませんでした' },
+      { channel: 'line', recipient: 'u-3', status: 'unknown', reason: 'LINEが届いたか確かめられませんでした' },
+    ]);
+  });
+});
+
+describe('1回送信の再試行と回収の競合', () => {
+  const t0 = new Date('2026-09-28T00:00:01.000Z');
+  const t1 = new Date('2026-09-28T00:15:01.000Z');
+  const t2 = new Date('2026-09-28T00:30:01.000Z');
+  const next = new Date('2026-09-29T00:00:01.000Z');
+  const onlyMail: Partial<AnalyticsReportSchedule> = { isOneTime: true, channels: ['email'], recipients: [{ kind: 'email', email: 'review@example.com', label: 'review' }] };
+  it('旧失敗の照合後に他方の送り直しが成功していたら、遅い再試行は再送を作らない', async () => {
+    const { requeueOneTimeAnalyticsReportSchedule } = await import('@line-crm/db');
+    const schedule = await seedSchedule(onlyMail);
+    sendXServerMail.mockRejectedValueOnce(notAccepted());
+    await processDueAnalyticsReports(envOf(), t0);
+    // HTTP A, B は両方とも同じ archived の失敗履歴を読み、APIの条件を通った。
+    const input = { id: schedule.id, lineAccountId: 'acc-1' };
+    const prior = (await getAnalyticsReportRuns(sqlite.db, { scheduleId: schedule.id, lineAccountId: 'acc-1', limit: 1 }))[0];
+    const seen = { latestRunId: prior.id, expectedUpdatedAt: (await getAnalyticsReportScheduleIncludingArchived(sqlite.db, schedule.id, 'acc-1'))!.updatedAt };
+    expect(prior.deliveryResults).toMatchObject([{ status:'failed' }]);
+    expect(await requeueOneTimeAnalyticsReportSchedule(sqlite.db, { ...input, ...seen, now: t1.toISOString() })).toBe('requeued');
+    await processDueAnalyticsReports(envOf(), t1);
+    expect((await getAnalyticsReportRuns(sqlite.db, { scheduleId:schedule.id,lineAccountId:'acc-1',limit:1 }))[0].deliveryResults).toMatchObject([{status:'sent'}]);
+    // Bが成功しarchivedに戻った後、AのUPDATEだけが遅れて到着する。
+    const late = await requeueOneTimeAnalyticsReportSchedule(sqlite.db, { ...input, ...seen, now: t2.toISOString() });
+    await processDueAnalyticsReports(envOf(), t2);
+    expect({ late, sendCalls: sendXServerMail.mock.calls.length }).toEqual({ late: 'missing', sendCalls: 2 });
+  });
+  it('旧失敗を照合した再試行は、新しいworker_interruptedの回収後にも拒まれる', async()=>{
+    const { requeueOneTimeAnalyticsReportSchedule, beginAnalyticsReportRun }=await import('@line-crm/db');
+    const schedule=await seedSchedule(onlyMail); const input={id:schedule.id,lineAccountId:'acc-1'};
+    sendXServerMail.mockRejectedValueOnce(notAccepted());
+    await processDueAnalyticsReports(envOf(),t0);
+    const prior=(await getAnalyticsReportRuns(sqlite.db,{scheduleId:schedule.id,lineAccountId:'acc-1',limit:1}))[0];
+    const seen = { latestRunId: prior.id, expectedUpdatedAt: (await getAnalyticsReportScheduleIncludingArchived(sqlite.db, schedule.id, 'acc-1'))!.updatedAt };
+    expect(prior.errorCode).not.toBe('worker_interrupted'); expect(prior.deliveryResults).toMatchObject([{status:'failed'}]);
+    expect(await requeueOneTimeAnalyticsReportSchedule(sqlite.db,{...input,...seen,now:t1.toISOString()})).toBe('requeued');
+    await beginAnalyticsReportRun(sqlite.db,{scheduleId:schedule.id,lineAccountId:'acc-1',scheduledFor:t1.toISOString(),periodFrom:'2026-09-21',periodTo:'2026-09-27',timeZone:'Asia/Tokyo',dataCutoffAt:t1.toISOString()});
+    await processDueAnalyticsReports(envOf(),next);
+    const latest=(await getAnalyticsReportRuns(sqlite.db,{scheduleId:schedule.id,lineAccountId:'acc-1',limit:1}))[0];
+    expect(latest.errorCode).toBe('worker_interrupted');
+    expect(await requeueOneTimeAnalyticsReportSchedule(sqlite.db,{...input,...seen,now:new Date(next.getTime()+1000).toISOString()})).toBe('missing');
+  });
+  it('回収してしまったWorkerの送信が再開しても、後続宛先へ送らない', async()=>{
+    const schedule=await seedSchedule({...onlyMail,recipients:[{kind:'email',email:'a@example.com',label:'a'},{kind:'email',email:'b@example.com',label:'b'}]});
+    let accept!:()=>void; let started!:()=>void;
+    const waiting=new Promise<undefined>(resolve=>{accept=()=>resolve(undefined)});
+    const reached=new Promise<void>(resolve=>{started=resolve});
+    sendXServerMail.mockImplementationOnce(()=>{started();return waiting});
+    const old=processDueAnalyticsReports(envOf(),t0); await reached;
+    await processDueAnalyticsReports(envOf(),next);
+    expect((await getAnalyticsReportRuns(sqlite.db,{scheduleId:schedule.id,lineAccountId:'acc-1',limit:1}))[0].errorCode).toBe('worker_interrupted');
+    accept();await old;
+    expect(sendXServerMail).toHaveBeenCalledTimes(1);
+    const [run]=await getAnalyticsReportRuns(sqlite.db,{scheduleId:schedule.id,lineAccountId:'acc-1'});
+    expect(run).toMatchObject({state:'failed',errorCode:'worker_interrupted',deliveryResults:[{recipient:'a@example.com',status:'sent'}]});
+  });
+});
+
+describe('待つ準備の間に回収されたら送らない', () => {
+  const first = new Date('2026-09-28T00:00:01.000Z');
+  const later = new Date('2026-09-29T00:00:01.000Z');
+  function delayRead(pattern: RegExp) {
+    let reached!: () => void;
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { reached = resolve; });
+    const paused = new Promise<void>(resolve => { release = resolve; });
+    const original = sqlite.db;
+    const db = new Proxy(original, {
+      get(target, key) {
+        if (key !== 'prepare') return Reflect.get(target, key);
+        return (sql: string) => {
+          const stmt = target.prepare(sql);
+          if (!pattern.test(sql)) return stmt;
+          return new Proxy(stmt, {
+            get(inner, method) {
+              if (method !== 'bind') return Reflect.get(inner, method);
+              return (...args: unknown[]) => {
+                const bound = inner.bind(...args);
+                return new Proxy(bound, {
+                  get(b, prop) {
+                    if (prop !== 'first') return Reflect.get(b, prop);
+                    return async () => { reached(); await paused; return b.first(); };
+                  },
+                });
+              };
+            },
+          });
+        };
+      },
+    });
+    return { db, waiting, release };
+  }
+  it.each([
+    ['担当者を送らないと決めた', { active: false }, /WHERE sm\.id = \?/, 'tok-1'],
+    ['LINEの接続の設定が無いと分かった', {}, /SELECT \* FROM line_accounts WHERE id = \?/, ''],
+  ])('回収された後に%s結果は、送っていないので書き足さない', async (_name, staff, pattern, token) => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1', ...staff });
+    sqlite.raw.prepare("UPDATE line_accounts SET channel_access_token = ? WHERE id = 'acc-1'").run(token);
+    const schedule = await seedSchedule({ isOneTime: true, channels: ['line'] });
+    const { db, waiting, release } = delayRead(pattern);
+    const old = processDueAnalyticsReports({ ...envOf(), DB: db, LINE_CHANNEL_ACCESS_TOKEN: '' }, first);
+    await waiting;
+    await processDueAnalyticsReports(envOf(), later);
+    release();
+    await old;
+    expect(pushMessage).not.toHaveBeenCalled();
+    const [run] = await getAnalyticsReportRuns(sqlite.db, { scheduleId: schedule.id, lineAccountId: 'acc-1' });
+    expect(run).toMatchObject({ errorCode: 'worker_interrupted', deliveryResults: [] });
+  });
+
+  for (const { label, pattern, channels, expectedMail } of [
+    { label: '担当者の確認中に回収したら最初の送信もしない', pattern: /WHERE sm\.id = \?/, channels: ['email'] as const, expectedMail: 0 },
+    { label: 'LINE接続情報の取得中に回収したら後続LINEへ送らない', pattern: /SELECT \* FROM line_accounts WHERE id = \?/, channels: ['email', 'line'] as const, expectedMail: 1 },
+  ]) {
+    it(label, async () => {
+      seedStaff({ id: 'u-1', lineUserId: 'U1' });
+      const schedule = await seedSchedule({ isOneTime: true, channels: [...channels] });
+      const { db, waiting, release } = delayRead(pattern);
+      const old = processDueAnalyticsReports({ ...envOf(), DB: db }, first);
+      try {
+        await waiting;
+        expect(sendXServerMail).toHaveBeenCalledTimes(expectedMail);
+        const recovery = await processDueAnalyticsReports(envOf(), later);
+        expect(recovery.reclaimed).toBe(1);
+        expect((await getAnalyticsReportScheduleIncludingArchived(sqlite.db, schedule.id, 'acc-1'))!.status).toBe('archived');
+      } finally {
+        release();
+        await old;
+      }
+      expect(sendXServerMail).toHaveBeenCalledTimes(expectedMail);
+      expect(pushMessage).not.toHaveBeenCalled();
+      // 送っていない宛先を「届いたか分からない」と書き足さない。
+      const [run] = await getAnalyticsReportRuns(sqlite.db, { scheduleId: schedule.id, lineAccountId: 'acc-1' });
+      expect(run.deliveryResults).toEqual(expectedMail ? [{ channel: 'email', recipient: 'u-1@example.com', status: 'sent' }] : []);
+    });
+  }
+});
+
+it('遅れて起動したcronは回収後の記録失敗を所有中と扱わない', async () => {
+  const first = new Date('2026-09-28T00:00:01.000Z');
+  const wall = first.getTime() + 3 * 3_600_000;
+  const recoverAt = new Date(wall + 60_000);
+  const schedule = await seedSchedule({ isOneTime: true, channels: ['email'], recipients: [
+    {kind:'email',email:'a@example.com',label:'a'}, {kind:'email',email:'b@example.com',label:'b'},
+  ] });
+  sqlite.raw.exec(`CREATE TRIGGER reject_interrupted_progress BEFORE UPDATE OF delivery_results_json ON analytics_report_runs
+    WHEN OLD.error_code = 'worker_interrupted' BEGIN SELECT RAISE(ABORT, 'progress'); END`);
+  let reached!: () => void;
+  let release!: () => void;
+  const sending = new Promise<void>(resolve => { reached = resolve; });
+  const delayed = new Promise<undefined>(resolve => { release = () => resolve(undefined); });
+  sendXServerMail.mockImplementationOnce(() => { reached(); return delayed; });
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(wall);
+  const old = processDueAnalyticsReports(envOf(), first);
+  try {
+    await sending;
+    clock.mockReturnValue(recoverAt.getTime());
+    expect((await processDueAnalyticsReports(envOf(), recoverAt)).reclaimed).toBe(1);
+    expect((await getAnalyticsReportScheduleIncludingArchived(sqlite.db,schedule.id,'acc-1'))!.status).toBe('archived');
+  } finally {
+    release();
+    await old;
+    clock.mockRestore();
+  }
+  expect(sendXServerMail).toHaveBeenCalledTimes(1);
 });

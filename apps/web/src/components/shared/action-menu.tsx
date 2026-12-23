@@ -13,7 +13,7 @@ import { formatNumber } from '@/lib/format'
 export type ActionMenuGroup = 'view' | 'manage' | 'destructive'
 
 export type ActionMenuItem = {
-  /** ：見る／変える・整理する／止める・消す。権限と動きは項目側で保つ。 */
+  /** ：見る／変える・整理する／止める・削除する。権限と動きは項目側で保つ。 */
   group?: ActionMenuGroup
   id: string
   label: string
@@ -64,20 +64,20 @@ export type ActionMenuItem = {
 
 /** ：旧い呼び口も同じ順で表示する。渡された配列と操作は変更しない。 */
 export function actionMenuGroup(item: ActionMenuItem): ActionMenuGroup {
-  if (item.tone === 'danger' || (!/再開|復元/.test(item.label) && /停止|止める|削除|消す|取り消|取消|取り下げ|保管する/.test(item.label))) return 'destructive'
+  if (item.tone === 'danger' || (!/再開|復元/.test(item.label) && /停止|止める|削除|取り消|取消|取り下げ|保管する/.test(item.label))) return 'destructive'
   if (item.group) return item.group
   return /見る|確認|開く|戻る|履歴|結果|プレビュー|ダウンロード|コピー/.test(item.label) && !/編集|変更|再|更新|複製/.test(item.label) ? 'view' : 'manage'
 }
 
 export function orderActionMenuItems(items: ActionMenuItem[]): ActionMenuItem[] {
   const groups: ActionMenuGroup[] = ['view', 'manage', 'destructive']
-  const titles = { view: '見る', manage: '変える・整理する', destructive: '止める・消す' }
+  const titles = { view: '見る', manage: '変える・整理する', destructive: '止める・削除する' }
   let previous: ActionMenuGroup | undefined
   return groups.flatMap(group => items.filter(item => actionMenuGroup(item) === group).map(item => {
     const first = previous !== group
     const dividerBefore = first && previous !== undefined
     previous = group
-    const Icon = group === 'view' ? Eye : group === 'manage' ? Pencil : /削除|消す/.test(item.label) ? Trash2 : Pause
+    const Icon = group === 'view' ? Eye : group === 'manage' ? Pencil : /削除/.test(item.label) ? Trash2 : Pause
     return { ...item, group, tone: group === 'destructive' ? 'danger' as const : item.tone,
       icon: item.icon === undefined ? <Icon size={16} aria-hidden="true" /> : item.icon,
       dividerBefore, sectionBefore: first && items.length >= 5 ? titles[group] : undefined }

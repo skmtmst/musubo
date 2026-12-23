@@ -74,7 +74,7 @@ export default function FeedingV8({ accountId, canEdit }: { accountId: string; c
   const [loadError, setLoadError] = useState<unknown>(null)
   const [dataAccountId, setDataAccountId] = useState(accountId)
   const fields = useFieldValidation(drafts.flatMap((row) => [
-    ...(!row.name.trim() ? [{ id: `feeding-name-${row.key}`, message: '商品名を入れるか、行を消してください。' }] : []),
+    ...(!row.name.trim() ? [{ id: `feeding-name-${row.key}`, message: '商品名を入れるか、行を削除してください。' }] : []),
     ...(!Number.isFinite(Number(row.kcal.replace(/[,，]/g, ''))) || Number(row.kcal.replace(/[,，]/g, '')) <= 0
       ? [{ id: `feeding-kcal-${row.key}`, message: '100gあたりのカロリーを0より大きい数で入れてください。' }] : []),
   ]))

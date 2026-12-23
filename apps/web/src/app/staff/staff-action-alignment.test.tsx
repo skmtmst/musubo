@@ -253,7 +253,7 @@ describe('ログインユーザー操作の表示と実処理 (#834)', () => {
     /* 外すは行の「…」の中。開いてから項目を押す（確認フロー自体は変えない）。
        項目は最上層（MenuPortal→document.body）に出るので画面全体で探す。 */
     fireEvent.click(within(rowFor('対象者')).getByRole('button', { name: '対象者の操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     expect(fixture.deleteStaff).not.toHaveBeenCalled()
 
     const confirm = screen.getByRole('button', { name: '外す' })
@@ -273,7 +273,7 @@ describe('ログインユーザー操作の表示と実処理 (#834)', () => {
     await mount()
 
     fireEvent.click(within(rowFor('対象者')).getByRole('button', { name: '対象者の操作' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     fireEvent.click(screen.getByRole('button', { name: '外す' }))
 
     await waitFor(() => expect(screen.getByText('最後の管理者は外せません')).toBeTruthy())

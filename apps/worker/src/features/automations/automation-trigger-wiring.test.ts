@@ -13,7 +13,7 @@ function routeSource(feature: 'booking' | 'events'): string {
   const visit=(file:string):string=>{
     if(seen.has(file))return '';seen.add(file);
     const text=readFileSync(file,'utf8');
-    return text+'\n'+[...text.matchAll(/from ['"]([^'"]+\.js)['"]/g)].map(match=>{
+    return text+'\n'+[...text.matchAll(/from ['"](\.[^'"]+\.js)['"]/g)].map(match=>{
       const target=resolve(dirname(file),match[1].replace(/\.js$/,'.ts'));
       return target.startsWith(directory)?visit(target):'';
     }).join('\n');

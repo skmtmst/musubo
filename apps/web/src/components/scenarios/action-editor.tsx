@@ -36,6 +36,7 @@ import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { scenarioReferenceData } from './scenario-reference-data'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
+import { supportMarkPill } from '@/components/shared/status-pill'
 import InlineSettings from '@/components/shared/inline-settings'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 import { ToggleField } from '@/components/shared/toggle'
@@ -194,6 +195,7 @@ function toDraftActions(actions: ScenarioAction[]): ScenarioDraftActionV6[] {
 interface Option {
   id: string
   name: string
+  color?: string | null
   folderId?: string | null
   groupId?: string | null
 }
@@ -391,7 +393,8 @@ export default function ActionEditor({
   const [templates, setTemplates] = useState<ActionTargetOption[]>([])
   const [reminders, setReminders] = useState<ActionTargetOption[]>([])
   const [events, setEvents] = useState<ActionTargetOption[]>([])
-  const [targetsLoading, setTargetsLoading] = useState(false)
+  const [targetsLoading, setTargetsLoading] = useState(true)
+  const [targetsFailed, setTargetsFailed] = useState(false)
 
   const lookups: ActionLookups = {
     tags,
@@ -547,10 +550,13 @@ export default function ActionEditor({
     setTags([]); setFields([]); setMarks([]); setScenarioOpts([]); setVars([]); setTemplates([]); setReminders([]); setEvents([])
     if (!selectedAccountId) {
       setMarks([])
+      setTargetsLoading(false)
+      setTargetsFailed(false)
       return
     }
     void (async () => {
       setTargetsLoading(true)
+      setTargetsFailed(false)
       try {
       const toOption = (row: unknown): Option => {
         const record = (row ?? {}) as Record<string, unknown>
@@ -575,7 +581,7 @@ export default function ActionEditor({
       if ([tagRes, fieldRes, markRes, scenarioRes, varRes, templateRes, reminderRes, eventRes].some(response => !response.success)) throw new Error('Reference data failed')
       if (tagRes.success) setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId })))
       if (fieldRes.success) setFields(fieldRes.data.map((f) => ({ id: f.id, name: f.name, folderId: f.folderId })))
-      if (markRes.success) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name })))
+      if (markRes.success) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name, color: m.color })))
       if (scenarioRes.success)
         setScenarioOpts(
           scenarioRes.data.filter((s) => s.id !== scenarioId).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId })),
@@ -604,7 +610,7 @@ export default function ActionEditor({
           }),
         )
       }
-      } catch { if (!cancelled) setError('候補を読み込めませんでした。もう一度お試しください。') }
+      } catch { if (!cancelled) { setTargetsFailed(true); setError('候補を読み込めませんでした。もう一度お試しください。') } }
       finally { if (!cancelled) setTargetsLoading(false) }
     })()
     return () => { cancelled = true }
@@ -779,7 +785,7 @@ export default function ActionEditor({
     .filter(kind => kind.type !== 'common_var' && (!kind.feature || actionFeatureVisibility.enabled(kind.feature)))
     .map(kind => {
       const target = kind.type === 'tag' ? { items: tags, key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true }
-        : kind.type === 'support_mark' ? { items: marks, key: 'markId', title: '対応マーク', kind: undefined }
+        : kind.type === 'support_mark' ? { items: marks.map((m) => ({ ...m, pill: supportMarkPill(m) })), key: 'markId', title: '対応マーク', kind: undefined }
         : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: 'friend_field' as EntityKind }
         : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind }
         : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind }
@@ -916,7 +922,7 @@ export default function ActionEditor({
                         {action.complete === false ? <span className="text-warning text-xs">未完成</span> : null}
                         <Button onClick={() => openCondition(action)}>{action.condition ? '条件ON' : '条件OFF'}</Button>
                       </>}>
-                      <ActionConfigEditor action={action} accountId={selectedAccountId} tags={tags} fields={fields} marks={marks} scenarios={scenarioOpts} vars={vars} templates={templates} reminders={reminders} events={events} targetsLoading={targetsLoading} onChange={config => save(action, { config })} />
+                      <ActionConfigEditor action={action} accountId={selectedAccountId} tags={tags} fields={fields} marks={marks} scenarios={scenarioOpts} vars={vars} templates={templates} reminders={reminders} events={events} targetsLoading={targetsLoading} targetsFailed={targetsFailed} onChange={config => save(action, { config })} />
                       <SaveErrorField names={[`actions.${index}.repeatOnRefire`,`actions.${index}.repeat_on_refire`,"repeatOnRefire","action.repeatOnRefire","repeat_on_refire","action.repeat_on_refire"]}><ToggleField checked={action.repeatOnRefire} onChange={checked => save(action, { repeatOnRefire: checked })}>発動2回目以降も実行する</ToggleField></SaveErrorField>
                     </ActionRow>)}
                     {actions.length === 0 && (
@@ -952,6 +958,8 @@ const inputClass = 'border-hairline rounded-control text-ink h-9 border px-3 tex
  * R245: テンプレート・リマインダ・イベント予約の対象は、アカウントで絞った
  * 候補から名前で選ぶ。IDの直入力では運用者が選べず、内容も確かめられない。
  */
+type CandidatesStatus = 'loading' | 'ready' | 'error'
+
 /** 作ってあるものを選ぶ欄（共通の選ぶ窓・dJZ7Q）。保存する値は今と同じ ID。 */
 function TargetSelector({
   label,
@@ -959,7 +967,7 @@ function TargetSelector({
   kindName,
   value,
   options,
-  loading,
+  status,
   onChange,
 }: {
   /** 欄の名前（読み上げ用）。 */
@@ -969,14 +977,14 @@ function TargetSelector({
   kindName: string
   value: string
   options: ActionTargetOption[]
-  loading: boolean
+  status: CandidatesStatus
   onChange: (value: string) => void
 }) {
-  const missing = !loading && value !== '' && !options.some((o) => o.id === value)
+  const missing = status === 'ready' && value !== '' && !options.some((o) => o.id === value)
   return (
     <div className="min-w-0 flex-1">
-      <SaveErrorField names={["value"]}><EntityKindField kind={kind} label={label} options={options} meta={(row) => (row as ActionTargetOption).hint ?? undefined} value={value} onChange={onChange} /></SaveErrorField>
-      {!loading && options.length === 0 && !missing && (
+      <SaveErrorField names={["value"]}><EntityKindField kind={kind} label={label} options={options} meta={(row) => (row as ActionTargetOption).hint ?? undefined} value={value} onChange={onChange} candidatesStatus={status} /></SaveErrorField>
+      {status === 'ready' && options.length === 0 && !missing && (
         <p className="text-ink-secondary mt-1.5 text-xs">選べる{kindName}がありません。</p>
       )}
       {missing && (
@@ -1000,6 +1008,7 @@ export function ActionConfigEditor({
   reminders = [],
   events = [],
   targetsLoading = false,
+  targetsFailed,
   onChange,
 }: {
   action: ScenarioAction
@@ -1013,13 +1022,19 @@ export function ActionConfigEditor({
   reminders?: ActionTargetOption[]
   events?: ActionTargetOption[]
   targetsLoading?: boolean
+  /** 候補の読み込みに失敗したか。一部だけ失敗した時も true。 */
+  targetsFailed: boolean
   onChange: (config: unknown) => void
 }) {
   const c = (action.config ?? {}) as Record<string, unknown>
-  const [eventSlots, setEventSlots] = useState<Array<{ id: string; starts_at: string }>>([])
-  const [eventSlotsLoading, setEventSlotsLoading] = useState(false)
-  const [eventSlotsFailed, setEventSlotsFailed] = useState(false)
   const eventId = typeof c.eventId === 'string' ? c.eventId : ''
+  const [eventSlots, setEventSlots] = useState<Array<{ id: string; starts_at: string }>>([])
+  const [eventSlotsLoading, setEventSlotsLoading] = useState(() => Boolean(accountId && eventId))
+  const [eventSlotsFailed, setEventSlotsFailed] = useState(false)
+  /* 失敗した種類の候補は空で届く。候補が1件でもあれば読めた種類として選ばせ、空で失敗がある時だけ読めなかったと出す。 */
+  const pickStatus = (ids: string[]): CandidatesStatus =>
+    targetsLoading ? 'loading' : targetsFailed && ids.length === 0 ? 'error' : 'ready'
+  const slotStatus: CandidatesStatus = eventSlotsLoading ? 'loading' : eventSlotsFailed ? 'error' : 'ready'
 
   useEffect(() => {
     let cancelled = false
@@ -1062,7 +1077,7 @@ export function ActionConfigEditor({
     case 'friend_field':
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <SaveErrorField names={["fieldId","c.fieldId","field_id","c.field_id"]}><EntityPickerField kind="friend_field" label="友だち情報の項目" noun="友だち情報欄" items={fields} value={String(c.fieldId ?? '')} onChange={fieldId => onChange({ ...c, fieldId })} /></SaveErrorField>
+          <SaveErrorField names={["fieldId","c.fieldId","field_id","c.field_id"]}><EntityPickerField kind="friend_field" label="友だち情報の項目" noun="友だち情報欄" items={fields} candidatesStatus={pickStatus(fields.map((f) => f.id))} value={String(c.fieldId ?? '')} onChange={fieldId => onChange({ ...c, fieldId })} /></SaveErrorField>
           <span className="text-ink-secondary text-sm">に</span>
           {c.op !== 'clear' && (
             <SaveErrorField names={["value","c.value"]}><SharedTextField
@@ -1094,10 +1109,11 @@ export function ActionConfigEditor({
           <SaveErrorField names={["markId","c.markId","mark_id","c.mark_id"]}><EntitySelect
             aria-label="対応マーク"
             value={String(c.markId ?? '')}
+            candidatesStatus={pickStatus(marks.map((m) => m.id))}
             onChange={(value) => onChange({ ...c, markId: value || null })}
             options={[
               { value: '', label: 'マークを外す' },
-              ...marks.map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: m.name })),
+              ...marks.map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: m.name, pill: supportMarkPill(m) })),
             ]}
           /></SaveErrorField>
         </div>
@@ -1119,7 +1135,7 @@ export function ActionConfigEditor({
             /></SaveErrorField>
             {c.op !== 'resume_previous' && (
               <div className="min-w-0 flex-1">
-                <SaveErrorField names={["scenarioId","c.scenarioId"]}><EntityKindField kind="scenario" label="対象のシナリオ" options={scenarios} value={String(c.scenarioId ?? '')}
+                <SaveErrorField names={["scenarioId","c.scenarioId"]}><EntityKindField kind="scenario" label="対象のシナリオ" options={scenarios} value={String(c.scenarioId ?? '')} candidatesStatus={pickStatus(scenarios.map((s) => s.id))}
                   placeholder={c.op === 'stop' ? '（このシナリオ）' : undefined} clearable={c.op === 'stop'}
                   onChange={(value) => onChange({ ...c, scenarioId: value })} /></SaveErrorField>
               </div>
@@ -1162,6 +1178,7 @@ export function ActionConfigEditor({
           <SaveErrorField names={["varKey","c.varKey","var_key","c.var_key"]}><EntitySelect
             kind="common_var" aria-label="共通情報"
             value={String(c.varKey ?? '')}
+            candidatesStatus={pickStatus(vars.map((v) => v.varKey))}
             onChange={(value) => onChange({ ...c, varKey: value })}
             options={[
               { value: '', label: '共通情報を選ぶ' },
@@ -1203,7 +1220,7 @@ export function ActionConfigEditor({
               kindName="テンプレート"
               value={templateId}
               options={templates}
-              loading={targetsLoading}
+              status={pickStatus(templates.map((t) => t.id))}
               onChange={(value) => onChange({ ...c, templateId: value })}
             />
           </div>
@@ -1223,7 +1240,7 @@ export function ActionConfigEditor({
             kindName="リマインダ"
             value={typeof c.reminderId === 'string' ? c.reminderId : ''}
             options={reminders}
-            loading={targetsLoading}
+            status={pickStatus(reminders.map((r) => r.id))}
             onChange={(value) => onChange({ ...c, reminderId: value })}
           />
         </div>
@@ -1242,13 +1259,14 @@ export function ActionConfigEditor({
             kindName="イベント予約"
             value={typeof c.eventId === 'string' ? c.eventId : ''}
             options={events}
-            loading={targetsLoading}
+            status={pickStatus(events.map((e) => e.id))}
             onChange={(value) => onChange({ ...c, eventId: value, slotId: null })}
           />
           {eventId && (
             <EntitySelect
               aria-label="開催回"
               value={typeof c.slotId === 'string' ? c.slotId : ''}
+              candidatesStatus={slotStatus}
               options={[
                 { value: '', label: c.op === 'cancel' ? 'イベント全体の申込を取り消す' : '次に空いている回' },
                 ...eventSlots.map((slot) => ({

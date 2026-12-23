@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 import { sqlIdSet } from './id-queries.js';
 import { jstNow } from './utils.js';
 import type { HqSupportKind, HqSupportRequest, HqSupportStatus } from './hq-support-types.js';
@@ -106,9 +107,8 @@ export async function listSupportTickets(
     const numeric = q.replace(/^#?MB-?/i, '');
     if (/^\d+$/.test(numeric)) { where.push('r.ticket_no = ?'); binds.push(Number(numeric)); }
     else {
-      where.push('(r.subject LIKE ? OR t.name LIKE ? OR r.staff_name LIKE ?)');
-      const like = `%${q}%`;
-      binds.push(like, like, like);
+      where.push(`(${containsText('r.subject')} OR ${containsText('t.name')} OR ${containsText('r.staff_name')})`);
+      binds.push(q, q, q);
     }
   }
   const clause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';

@@ -12,7 +12,7 @@ describe('回答の書類', () => {
   it('閲覧不可・期限で消した書類はファイルを取得しない', () => {
     render(<FormFileAttachments value={[{ fileId: 'secret', state: 'restricted', kind: 'identity' }, { fileId: 'expired', state: 'expired' }]} />)
     expect(screen.getByText('見る権限がありません')).toBeTruthy()
-    expect(screen.getByText('期限で消しました')).toBeTruthy()
+    expect(screen.getByText('期限で削除しました')).toBeTruthy()
     expect(fetchApiBlob).not.toHaveBeenCalled()
     expect(screen.queryByRole('button')).toBeNull()
   })

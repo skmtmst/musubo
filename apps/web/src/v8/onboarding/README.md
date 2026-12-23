@@ -20,7 +20,7 @@
 - [style-experience-player/index.ts](style-experience-player/index.ts)：`StyleExperiencePlayer`・`StyleExperiencePlayerProps`・`STYLE_EXPERIENCE_SCRIPT`・`StyleExperienceCan`・`StyleExperienceScript`・`StyleExperienceStyle`
 - [public/model/index.ts](public/model/index.ts)：`StyleWarning`・`FEATURES`・`STYLE_CHOICES`・`featureHref`・`featureName`・`sampleMenuFor`・`styleLabel`
 - [public/sample-menu/index.ts](public/sample-menu/index.ts)：`SampleMenuTiles`
-- [public/guide-engine/index.ts](public/guide-engine/index.ts)：`useGuideEngine`・`GuideAnchor`・`GuideEnginePhase`・`GuideSummary`（開店準備ガイドの進み具合。正本はサーバー、localStorageは控え）
+- [public/guide-engine/index.ts](public/guide-engine/index.ts)：`useGuideEngine`・`GuideAnchor`・`GuideEnginePhase`・`GuideSummary`（はじめの設定ガイドの進み具合。正本はサーバー、localStorageは控え）
 - [public/guide-overlay/index.ts](public/guide-overlay/index.ts)：`GuideHost`・`GuideOverlay`・`GuideSharedProvider`・`useSharedGuide`・`SharedGuide`・`guideProcedure`・`guideProcedureTotal`・`guideAnchorAttribute`・`emitGuideSignal`・`useGuideSignal`（手順別の案内。`GuideHost` は全画面で1つだけ `AuthenticatedAppShell` に置く）
 - [public/setup-card/index.ts](public/setup-card/index.ts)：`SetupCard`・`SetupWarningBands`・`setupSummary`
 - [public/style-setup-progress/index.ts](public/style-setup-progress/index.ts)：`useStyleSetupProgress`・`loadStyleSetupProgress`（業種の設定を実物のGETで確認）

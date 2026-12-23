@@ -10,6 +10,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import Notice from '@/components/shared/notice'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
+import { supportMarkPill } from '@/components/shared/status-pill'
 import { formatNumber } from '@/lib/format'
 
 type MarkRow = SupportMarkListItem
@@ -117,7 +118,7 @@ export function ArchiveMarkDialog({ mark, accountId, impact, replacementMarkId, 
               aria-label="置き換え先"
               value={replacementMarkId}
               onChange={onReplacement}
-              options={[{ value: '', label: '選んでください' }, ...impact.replacementOptions.map((option) => ({ ...entityOptionMetadata(option), value: option.id, label: `${option.name}${option.isDefault ? '（初期値）' : ''}` }))]}
+              options={[{ value: '', label: '選んでください' }, ...impact.replacementOptions.map((option) => ({ ...entityOptionMetadata(option), value: option.id, label: `${option.name}${option.isDefault ? '（初期値）' : ''}`, pill: supportMarkPill(option, option.isDefault ? '（初期値）' : undefined) }))]}
               size="full"
             /></SaveErrorField>
           ) : null}

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /*
-  開店準備の札と途中からの再開はどの画面でも出し、ガイドの中身を出す画面だけで毎回読み直す。
+  はじめの設定の札と途中からの再開はどの画面でも出し、ガイドの中身を出す画面だけで毎回読み直す。
   札だけの画面をもう一度開いた時は、同じタブで少し前に読んだ値を使い、開いた時の読み込みを省く。
 */
 
@@ -139,7 +139,7 @@ describe('札だけの画面では同じタブの前の読み込みを使う', (
   it('ガイドの中身を出す画面では開くたびに読み直す', async () => {
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     render(<Shell />)
-    await screen.findByRole('link', { name: '開店準備 1/6。開店準備を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 1/6。はじめの設定を開く' })
     accounts['acc-1'] = 3
 
     for (const [index, path] of ['/', '/getting-started', '/accounts'].entries()) {
@@ -243,22 +243,21 @@ describe('途中からの再開', () => {
     expect(nav.push).toHaveBeenCalledWith('/attributes')
   })
 
-  it('ガイド実行中の案内を標準では「はじめの設定ガイド」、ECでは「開店準備ガイド」と読み上げる（黒い帯は出さない）', async () => {
+  it('ガイド実行中の案内を、標準でもECでも「はじめの設定ガイド」と読み上げる（黒い帯は出さない）', async () => {
     nav.path = '/attributes'
     writeGuideEngineState('acc-1', { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, 'staff-1')
     net.guideGet.mockResolvedValue({ success: true, data: { phase: 'active', stepKey: 'attributes', procedureIndex: 1 } })
     render(<Shell />)
     expect(await screen.findByRole('region', { name: 'はじめの設定ガイド' })).toBeTruthy()
-    expect(screen.queryByRole('region', { name: '開店準備ガイド' })).toBeNull()
     expect(document.querySelector('[data-guide-bar]')).toBeNull()
 
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     reopen('/ec-commerce')
-    expect(await screen.findByRole('region', { name: '開店準備ガイド' })).toBeTruthy()
+    expect(await screen.findByRole('region', { name: 'はじめの設定ガイド' })).toBeTruthy()
   })
 })
 
-describe('開店準備を閉じている人', () => {
+describe('はじめの設定を閉じている人', () => {
   it('札だけの画面では業種の設定を読まず、ダッシュボードでは読む', async () => {
     net.gettingStarted.mockImplementation(async (accountId: string) => stepsPayload(accounts[accountId] ?? 2, true))
     let releaseStyle!: () => void
@@ -300,7 +299,7 @@ describe('読まない人・画面', () => {
     return <p>{shared?.setup ? '進み具合を貸す' : '進み具合を貸さない'}</p>
   }
 
-  it('閲覧のみの人には開店準備も業種の設定も読まず、画面側へ進み具合を貸さない', async () => {
+  it('閲覧のみの人にははじめの設定も業種の設定も読まず、画面側へ進み具合を貸さない', async () => {
     nav.role = 'viewer'
     render(<GuideHost><SetupChip /><SharedSetupProbe /></GuideHost>)
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
@@ -399,15 +398,15 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
   it('保存の後の読み直しで業種の設定（Google）の取得だけが失敗したら、未確認を含む数ではなく失敗の札にする', async () => {
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     render(<Shell />)
-    await screen.findByRole('link', { name: '開店準備 1/6。開店準備を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 1/6。はじめの設定を開く' })
     net.googleConnection.mockRejectedValueOnce(new Error('通信エラー'))
     save()
-    const ecFailedRetry = () => screen.queryByRole('button', { name: '開店準備の進み具合を読み込めませんでした。もう一度読み込む' })
+    const ecFailedRetry = () => screen.queryByRole('button', { name: 'はじめの設定の進み具合を読み込めませんでした。もう一度読み込む' })
     await waitFor(() => expect(ecFailedRetry()).toBeTruthy())
-    expect(screen.queryByText(/開店準備 \d+\/\d+/)).toBeNull()
+    expect(screen.queryByText(/はじめの設定 \d+\/\d+/)).toBeNull()
 
     fireEvent.click(ecFailedRetry()!)
-    expect(await screen.findByRole('link', { name: '開店準備 1/6。開店準備を開く' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 1/6。はじめの設定を開く' })).toBeTruthy()
     expect(ecFailedRetry()).toBeNull()
   })
 
@@ -415,8 +414,8 @@ describe('保存した後の札（業種の設定・一時停止・店の切り�
     net.styleGet.mockResolvedValue({ success: true, data: { style: 'ec', styleSelected: true, version: 1 } })
     net.googleConnection.mockRejectedValueOnce(new Error('通信エラー'))
     render(<Shell />)
-    expect(await screen.findByRole('link', { name: '開店準備 1/6。開店準備を開く' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '開店準備の進み具合を読み込めませんでした。もう一度読み込む' })).toBeNull()
+    expect(await screen.findByRole('link', { name: 'はじめの設定 1/6。はじめの設定を開く' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'はじめの設定の進み具合を読み込めませんでした。もう一度読み込む' })).toBeNull()
   })
 
   it('一時停止中に保存しても、確認中の間に札から再開できる', async () => {

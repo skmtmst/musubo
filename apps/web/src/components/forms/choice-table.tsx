@@ -19,7 +19,7 @@ import { newBlockId, type FormChoice, type FormInputBlock, type FormSection } fr
 import ActionEditor from './action-editor'
 import Checkbox from '@/components/shared/checkbox'
 
-import { cellInput, miniButton, type FormRefs } from './form-refs'
+import { cellInput, miniButton, refCandidatesStatus, type FormRefs } from './form-refs'
 import Button from '@/components/shared/button'
 import { formatNumber } from '@/lib/format'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
@@ -103,6 +103,7 @@ export default function ChoiceTable({
         {mode === 'friendField' && (
           <EntitySelect
             value={block.choiceFriendFieldId ?? ''}
+            candidatesStatus={refCandidatesStatus(refs, 'friendFields')}
             onChange={(value) => onChange({ choiceFriendFieldId: value || null })}
             kind="friend_field" aria-label="登録する友だち情報欄"
             options={[
@@ -141,6 +142,7 @@ export default function ChoiceTable({
                 {mode === 'tag' && (
                   <EntitySelect kind="tag"
                     value={choice.tagId ?? ''}
+                    candidatesStatus={refCandidatesStatus(refs, 'tags')}
                     onChange={(value) => patchChoice(choice.id, { tagId: value || null })}
                     aria-label="付けるタグ"
                     options={[
@@ -197,7 +199,7 @@ export default function ChoiceTable({
                   >
                     複製
                   </button>
-                  <CloseButton aria-label="削除" onClick={() => removeChoice(choice.id)} />
+                  <CloseButton aria-label="削除する" onClick={() => removeChoice(choice.id)} />
                 </div>
               </div>
 

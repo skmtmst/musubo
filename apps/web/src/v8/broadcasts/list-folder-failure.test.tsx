@@ -94,7 +94,7 @@ async function choose(label: string) {
 
 it('削除が読めない理由で失敗したら、追跡番号と次にすることを確かめる窓に出す', async () => {
   net.remove.mockRejectedValueOnce(new ApiError(500, 'Internal Server Error', undefined, undefined, 'inc-41'))
-  await choose('消す')
+  await choose('削除する')
   const dialog = document.querySelector('[role="alertdialog"]')!
   const confirm = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(e => e.textContent?.trim() === '削除する')!
   act(() => fireEvent.click(confirm)); await flush()

@@ -236,7 +236,7 @@ function HoursPeriods({ periods, label, disabled, readOnly = false, removeLastOn
       {(['open', 'close'] as const).map((kind) => <Field key={kind} label={`${label}枠${index + 1}の${kind === 'open' ? '開始' : '終了'}`}>
         <Select size="full" aria-label={`${label}枠${index + 1}の${kind === 'open' ? '開始' : '終了'}`} value={period[kind]} disabled={disabled || readOnly || !allowed} options={TIME_OPTIONS.map((time) => ({ value: time, label: kind === 'close' && time === '00:00' ? '24:00' : time }))} onChange={(value) => onChange(periods.map((item, at) => at === index ? { ...item, [kind]: value } : item))} />
       </Field>)}
-      {(!removeLastOnly || (periods.length > 1 && index === periods.length - 1)) ? <Button lockedReason={lockedReason} disabled={disabled || readOnly || !allowed} onClick={() => { if (!disabled && !readOnly && allowed) onChange(periods.filter((_, at) => at !== index)) }} aria-label={`${label}枠${index + 1}を削除`}>枠を削除する</Button> : null}
+      {(!removeLastOnly || (periods.length > 1 && index === periods.length - 1)) ? <Button lockedReason={lockedReason} disabled={disabled || readOnly || !allowed} onClick={() => { if (!disabled && !readOnly && allowed) onChange(periods.filter((_, at) => at !== index)) }} aria-label={`${label}枠${index + 1}を削除する`}>枠を削除する</Button> : null}
     </Card>)}
     {problem ? <Notice tone="warn">{problem}</Notice> : null}
     <Button lockedReason={lockedReason} disabled={disabled || readOnly || !allowed || periods.length >= 3} onClick={() => { if (!disabled && !readOnly && allowed) onChange([...periods, { open: periods[periods.length - 1]?.close ?? '11:00', close: '22:00' }]) }}>枠を追加（1日3枠まで）</Button>

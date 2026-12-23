@@ -208,7 +208,7 @@ export function useFileScan() {
 
   async function remove() {
     if (!canEditRef.current || !selectedAccountId || !deleteTarget || !deleteScope || deleteScope.scope !== scope.current || deleteScope.ticket !== deleteTicket.current || loadedScope.current !== deleteScope.scope || !mounted.current || deleteLock.current) return
-    if (!deleteTarget.confirmationRevision) { setDeleteError('消せませんでした。通信状態を確認して、もう一度お試しください。'); return }
+    if (!deleteTarget.confirmationRevision) { setDeleteError('削除できませんでした。通信状態を確認して、もう一度お試しください。'); return }
     const current = () => mounted.current && canEditRef.current && deleteScope.scope === scope.current && deleteScope.ticket === deleteTicket.current
     deleteLock.current = true; setDeleteBusy(true)
     setDeleteError('')
@@ -216,13 +216,13 @@ export function useFileScan() {
       const res = await api.fileScan.remove(deleteTarget.id, selectedAccountId, deleteTarget.confirmationRevision)
       if (!current()) return
       if (!res.success) {
-        setDeleteError('消せませんでした。通信状態を確認して、もう一度お試しください。')
+        setDeleteError('削除できませんでした。通信状態を確認して、もう一度お試しください。')
         return
       }
       setDeleteTarget(null)
       deleteTicket.current = null
       setDeleteError('')
-      setActionDone(`${deleteTarget.filename} を消しました。`)
+      setActionDone(`${deleteTarget.filename} を削除しました。`)
       await load()
     } catch (caught) {
       if (!current()) return
@@ -232,8 +232,8 @@ export function useFileScan() {
         setDeleteTarget(latest?.find(item => item.id === deleteTarget.id) ?? null)
       }
       setDeleteError(caught instanceof ApiError && caught.status === 409
-        ? caught.code === 'file_scan_not_disposable' ? 'しまった・使えないファイルだけ消せます。一覧を読み直してください。' : '確認した内容が変わりました。一覧を読み直してください。'
-        : '消せませんでした。通信状態を確認して、もう一度お試しください。')
+        ? caught.code === 'file_scan_not_disposable' ? 'しまった・使えないファイルだけ削除できます。一覧を読み直してください。' : '確認した内容が変わりました。一覧を読み直してください。'
+        : '削除できませんでした。通信状態を確認して、もう一度お試しください。')
     } finally {
       deleteLock.current = false
       if (mounted.current && deleteScope.scope === scope.current) setDeleteBusy(false)
@@ -280,7 +280,7 @@ export function useFileScan() {
    */
   async function stopExternalConfig() {
     if (!canEditRef.current || !selectedAccountId || !stopScope || stopScope.scope !== scope.current || stopScope.ticket !== stopTicket.current || loadedScope.current !== stopScope.scope || !mounted.current || stopLock.current || configLock.current) return
-    if (!stopScope.revision) { setStopError('設定を消せませんでした。'); return }
+    if (!stopScope.revision) { setStopError('設定を削除できませんでした。'); return }
     const current = () => mounted.current && canEditRef.current && stopScope.scope === scope.current && stopScope.ticket === stopTicket.current
     const lock = {}; stopLock.current = lock; configLock.current = lock; setConfigBusy(true)
     setStopError('')
@@ -293,7 +293,7 @@ export function useFileScan() {
       })
       if (!current()) return
       if (!res.success) {
-        setStopError('設定を消せませんでした。')
+        setStopError('設定を削除できませんでした。')
         return
       }
       setStopExternal(false)
@@ -304,7 +304,7 @@ export function useFileScan() {
       await load()
     } catch {
       if (!current()) return
-      setStopError('設定を消せませんでした。通信状態を確認して、もう一度お試しください。')
+      setStopError('設定を削除できませんでした。通信状態を確認して、もう一度お試しください。')
     } finally {
       if (stopLock.current === lock) stopLock.current = null
       if (configLock.current === lock) { configLock.current = null; if (mounted.current && stopScope.scope === scope.current) setConfigBusy(false) }

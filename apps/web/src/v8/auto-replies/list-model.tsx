@@ -89,6 +89,8 @@ export interface PendingToggle {
   allAccounts?: boolean
   targetAccountIds?: string[]
   versions?: Record<string, number>
+  /** まとめての帯から選んだ分（確定の直前に、今も選ばれているかも照らす）。 */
+  fromSelection?: boolean
 }
 
 /**

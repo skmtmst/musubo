@@ -1,3 +1,4 @@
+import { COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { countInterpolationTemplateCharacters } from '@line-crm/shared';
 import { validateTemplateMessage } from '../services/template-message-validation.js';
 import { logger } from '@line-crm/shared/server';
@@ -194,10 +195,10 @@ export const post__api_chats_id_send_combined_1 = async (c: Context<Env, "/api/c
       leasedConversationId = null;
       return c.json({
         success: false,
-        error: reservation.retryable ? '再送できる時刻までお待ちください' : 'この送信は自動再送できません',
+        error: reservation.code === COUPON_DELIVERY_CODE ? COUPON_DELIVERY_MESSAGE : reservation.retryable ? '再送できる時刻までお待ちください' : 'この送信は自動再送できません',
         code: reservation.code,
         data: { retryable: reservation.retryable, nextRetryAt: reservation.nextRetryAt },
-      }, 409);
+      }, reservation.code === COUPON_DELIVERY_CODE ? 422 : 409);
     }
     if (reservation.kind === 'unknown') {
       await releaseInboxReplyLease(c.env.DB, { channel: 'line', conversationId: friend.id, staffId: c.get('staff').id });
@@ -248,7 +249,7 @@ export const post__api_chats_id_send_combined_1 = async (c: Context<Env, "/api/c
       leasedConversationId = null;
       return inputError(c, {
         success: false,
-        error: failure.status === 'unknown'
+        error: failure.code === COUPON_DELIVERY_CODE ? COUPON_DELIVERY_MESSAGE : failure.status === 'unknown'
           ? 'LINEへの送達結果を確認できないため、自動再送を停止しました'
           : 'LINEへ送信できませんでした',
         code: failure.code,

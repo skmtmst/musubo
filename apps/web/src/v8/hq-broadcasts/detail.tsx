@@ -1,5 +1,6 @@
 'use client'
 
+import { useBulkRunner } from '@/components/shared/bulk-runner'
 import { PreviewFirst } from '@/components/templates/preview-first'
 import { canManageRole, useTenantWideAccess, useStaffRole } from '@/lib/staff-role'
 
@@ -489,6 +490,13 @@ function HqBroadcastDetailBody() {
   }, [run, load])
 
   const retryAcknowledged = useRef<{ ask: typeof ask; targets: Set<string> }>({ ask: null, targets: new Set() })
+  /* 失敗した店へまとめてやり直す流れ。1店ごとに、同じ配信・権限・今もやり直せる店かを見てから送る。 */
+  const retryRunner = useBulkRunner<ResultTarget>({
+    getId: (target) => target.accountId,
+    live: canManage && run ? run.targets.filter((target) => canRetry(run, target)) : [],
+    scope: `${run?.id ?? ''}|${canManage}`,
+    allowed: canManage,
+  })
   const [actConflict, setActConflict] = useState(false)
   const retryState = useRef({ ask, run, canManage, busy, actConflict, loadError, sendPreview, confirmCount, gate, active: true })
   retryState.current = { ask, run, canManage, busy, actConflict, loadError, sendPreview, confirmCount, gate, active: retryState.current.active }
@@ -573,12 +581,24 @@ function HqBroadcastDetailBody() {
         const targets = ask.targets.filter((t) => !acknowledged.has(t.accountId))
         const failures: string[] = [], started = ask.targets.filter(t=>acknowledged.has(t.accountId)).map(t=>t.accountName)
         let conflicted = false
-        for (const t of targets) {
-          try { if (t.confirmedCount === null || !t.confirmedToken) throw new Error('送る相手を確認できません'); await hqBroadcastsApi.retry(run.id, t.accountId, t.version,{count:t.confirmedCount,token:t.confirmedToken}); acknowledged.add(t.accountId); started.push(t.accountName) } catch (cause) {
-            if (cause instanceof ApiError && cause.status === 409) conflicted = true
-            const current = cause instanceof ApiError && cause.data && typeof cause.data === 'object' ? (cause.data as {currentCount?:unknown}).currentCount : undefined
-            failures.push(`${t.accountName}${typeof current === 'number' && Number.isSafeInteger(current) && current >= 0 ? `（今は ${n(current)} 人）` : ''}`)
-          }
+        const out = await retryRunner.each(targets.map((t) => t.accountId), async (row) => {
+          const t = targets.find((target) => target.accountId === row.accountId)!
+          if (t.confirmedCount === null || !t.confirmedToken) throw new Error('送る相手を確認できません')
+          await hqBroadcastsApi.retry(run.id, t.accountId, t.version,{count:t.confirmedCount,token:t.confirmedToken})
+          acknowledged.add(t.accountId); started.push(t.accountName)
+        }, { ownStopNotice: true })
+        if (!out) return false
+        if (out.interrupted) {
+          throw new ApiError(409, `${started.length ? `${started.join('・')}は送り始めました。` : '送り始めた店はありません。'}途中で権限か配信が変わったため、残りの店へは送っていません。`)
+        }
+        for (const { row, cause } of out.failed) {
+          if (cause instanceof ApiError && cause.status === 409) conflicted = true
+          const current = cause instanceof ApiError && cause.data && typeof cause.data === 'object' ? (cause.data as {currentCount?:unknown}).currentCount : undefined
+          failures.push(`${row.accountName}${typeof current === 'number' && Number.isSafeInteger(current) && current >= 0 ? `（今は ${n(current)} 人）` : ''}`)
+        }
+        for (const id of out.missing) {
+          conflicted = true
+          failures.push(`${targets.find((target) => target.accountId === id)?.accountName ?? ''}（今はやり直せません）`)
         }
         if (failures.length) {
           const message = `${started.length ? `${started.join('・')}は送り始めました。` : '送り始めた店はありません。'}やり直せなかった店：${failures.join('・')}。`

@@ -59,7 +59,7 @@ function Fixture(){const[value,setValue]=useState('graph');const[window,setWindo
 function PaginationFixture(){const[page,setPage]=useState(1);return <main style={{flexDirection:"column",alignItems:"stretch"}}><Pagination page={page} pageCount={3} range={{total:25,first:(page-1)*10+1,last:Math.min(page*10,25)}} onPageChange={setPage}/><Pagination page={1} pageCount={1} ariaLabel="1ページの送り" range={{total:1,first:1,last:1}} onPageChange={()=>{}}/><Pagination page={1} pageCount={3} ariaLabel="停止中の送り" disabled onPageChange={()=>setPage(99)}/><output>{page}</output></main>}
 createRoot(document.getElementById('root')).render(globalThis.paginationFixture?<PaginationFixture/>:<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
-  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
+  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
   plugins: [{ name: 'fixture', setup(b) {
     b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }))
     b.onResolve({ filter: /^next\/link$/ }, () => ({ path: 'link', namespace: 'fixture' }))

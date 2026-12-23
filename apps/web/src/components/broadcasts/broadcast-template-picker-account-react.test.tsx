@@ -135,7 +135,7 @@ describe('一斉配信のテンプレート候補とアカウント', () => {
     await renderPicker()
 
     expect(templatesList).toHaveBeenCalledWith(undefined, 'acc-1')
-    expect(assetsList).toHaveBeenCalledWith({ accountId: 'acc-1' })
+    expect(assetsList).toHaveBeenCalledWith({ accountId: 'acc-1', deliverable: true })
     expect(rowNames()).toEqual(['秋のカルーセル', '来店のお礼'])
   })
 

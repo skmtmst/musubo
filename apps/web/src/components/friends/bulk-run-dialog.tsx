@@ -28,6 +28,8 @@ import BulkOperationEditor, { type BulkTagChoice } from './bulk-operation-editor
 import { buildBulkOperation, EMPTY_BULK_INPUT, type BulkOperationInput } from './bulk-operation-input'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
+import { notifyToast } from '@/components/shared/toast'
+import type { BulkRunner } from '@/components/shared/bulk-runner'
 
 type Phase = 'operation' | 'confirm' | 'result'
 type ResultState = 'idle' | 'loading' | 'ready' | 'error'
@@ -47,6 +49,16 @@ function wait(ms: number): Promise<void> {
  * **選んだ人数がそのまま対象になるとは限らない。** 除外はサーバーが決めるので、
  * 実行前に必ず数え直した結果を見せる。
  */
+/*
+  受け付けた後に店や対象が変わると、この窓は閉じて結果を描けない。受け付けたことだけは必ず伝える
+  （独立レビュー R6。黙って消すと、送ったか分からない）。
+*/
+const ACCEPTED_ELSEWHERE: Record<ResultAction, string> = {
+  execute: '一括操作は受け付けました。切り替える前の店で進みます。一覧を読み直します。',
+  retry: 'やり直しは受け付けました。切り替える前の店で進みます。一覧を読み直します。',
+  undo: '取り消しは受け付けました。切り替える前の店で進みます。一覧を読み直します。',
+}
+
 export default function BulkRunDialog({
   open,
   friendIds,
@@ -54,6 +66,7 @@ export default function BulkRunDialog({
   tags,
   accountId,
   supportMarksEnabled = true,
+  runner,
   onClose,
   onDone,
 }: {
@@ -63,6 +76,8 @@ export default function BulkRunDialog({
   tags: BulkTagChoice[]
   accountId: string | null
   supportMarksEnabled?: boolean
+  /** 一覧のまとめて操作の流れ。対象は選んだ友だちの ID。 */
+  runner: BulkRunner<string>
   onClose: () => void
   onDone: () => void
 }) {
@@ -211,25 +226,46 @@ export default function BulkRunDialog({
     const stillHere = () => contextRef.current.open
       && contextRef.current.accountId === started.accountId
       && contextRef.current.targetKey === started.targetKey
-    const signature = JSON.stringify({ selection, operation: op })
+    /* 確定の直前に、確認した対象と今の選択が同じかを照らす。違えば送らずに確かめ直してもらう。 */
+    if (runner.blocked) return
+    if (!runner.verify(friendIds).same) {
+      setFailure({ kind: 'failure', message: '選んだ友だちが変わりました。対象を確かめてから、もう一度実行してください。', canReload: false })
+      return
+    }
     setBusy(true)
     setFailure(null)
     try {
-      /*
-        Workerが受け付けるのはUUID。返事を受け取れなかった再試行では同じ鍵を使い、
-        同じ操作を二重に作らない。受付成功が分かってからだけ鍵を捨てる。
-      */
-      const key = createKeysRef.current.get(signature)
-      const res = await api.friends.bulkCreate(selection, op, {
-        idempotencyKey: key,
-        ...(reversible ? {} : { confirmIrreversible: true }),
-      })
-      if (!res.success) throw new Error('failed')
-      createKeysRef.current.clear(signature)
-      if (!stillHere()) {
-        onDone()
+      let accepted: { id: string } | null = null
+      const out = await runner.batch(friendIds, async (ids) => {
+        const sent: FriendBulkSelection = { kind: 'explicit', friendIds: [...ids] }
+        const signature = JSON.stringify({ selection: sent, operation: op })
+        /*
+          Workerが受け付けるのはUUID。返事を受け取れなかった再試行では同じ鍵を使い、
+          同じ操作を二重に作らない。受付成功が分かってからだけ鍵を捨てる。
+        */
+        const key = createKeysRef.current.get(signature)
+        const res = await api.friends.bulkCreate(sent, op, {
+          idempotencyKey: key,
+          ...(reversible ? {} : { confirmIrreversible: true }),
+        })
+        if (!res.success) throw new Error('failed')
+        createKeysRef.current.clear(signature)
+        accepted = res.data
+      }, { ownStopNotice: true })
+      if (!out) return
+      if (out.failed[0]) throw out.failed[0].cause
+      const run = accepted as { id: string } | null
+      if (run && (out.interrupted || !stillHere())) {
+        notifyToast(ACCEPTED_ELSEWHERE.execute, { tone: 'info' })
+        /* 店が変わった後は前の店の選択・一覧に触らない。新しい店の一覧は店の切替で読み直される。 */
+        if (contextRef.current.accountId === started.accountId) onDone()
         return
       }
+      if (!run) {
+        if (stillHere()) setFailure({ kind: 'failure', message: '選んだ友だちが一覧にありません。対象を確かめてから、もう一度実行してください。', canReload: false })
+        return
+      }
+      const res = { data: run }
       didChangeRef.current = true
       setPhase('result')
       setDetail(null)
@@ -272,7 +308,9 @@ export default function BulkRunDialog({
       const res = await api.friends.bulkRetry(detail.id)
       if (!res.success) throw new Error('failed')
       if (!stillHere()) {
-        onDone()
+        notifyToast(ACCEPTED_ELSEWHERE.retry, { tone: 'info' })
+        /* 店が変わった後は前の店の選択・一覧に触らない。新しい店の一覧は店の切替で読み直される。 */
+        if (contextRef.current.accountId === started.accountId) onDone()
         return
       }
       setDetail(null)
@@ -299,7 +337,9 @@ export default function BulkRunDialog({
       if (!res.success) throw new Error('failed')
       undoKeysRef.current.clear(signature)
       if (!stillHere()) {
-        onDone()
+        notifyToast(ACCEPTED_ELSEWHERE.undo, { tone: 'info' })
+        /* 店が変わった後は前の店の選択・一覧に触らない。新しい店の一覧は店の切替で読み直される。 */
+        if (contextRef.current.accountId === started.accountId) onDone()
         return
       }
       didChangeRef.current = true

@@ -43,7 +43,7 @@ export function PeriodFields({ value, onChange, disabled, takeout = false }: { v
   {value.map((p,i)=><div key={i} className={styles.timeRow}>
    <Field optional={false} label={takeout?'受取開始':'開店'}><TimeField appearance="business-hours" pickerTrigger="field" aria-label={`${takeout?'受取開始':'開店'} ${i+1}`} value={p.open} minuteStep={15} disabled={disabled} onChange={v=>updateOpen(i,v)} /></Field><span className={styles.timeDash}>–</span>
    <Field optional={false} label={takeout?'受取終了':'閉店'}><TimeField appearance="business-hours" pickerTrigger="field" aria-label={`${takeout?'受取終了':'閉店'} ${i+1}`} value={p.close==='00:00'?'24:00':p.close} allowEndOfDay minuteStep={15} disabled={disabled} onChange={v=>updateClose(i,v)} /></Field>
-   {value.length>1?<IconButton variant="plain" size="row" aria-label={`時間帯${i+1}を削除`} disabled={disabled} onClick={()=>removePeriod(i)}><X size={16}/></IconButton>:null}
+   {value.length>1?<IconButton variant="plain" size="row" aria-label={`時間帯${i+1}を削除する`} disabled={disabled} onClick={()=>removePeriod(i)}><X size={16}/></IconButton>:null}
   </div>)}
   {value.length<3?<div><Button presentation="hours" variant="text" size="compact" icon={<Plus size={15}/>} disabled={disabled} onClick={addPeriod}>時間帯を追加</Button></div>:null}
   {problem?<Notice tone="danger">{problem}</Notice>:null}

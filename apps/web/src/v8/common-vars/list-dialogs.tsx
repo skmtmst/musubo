@@ -183,8 +183,8 @@ function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus,
         designHeaderPadding="24px 24px 0"
         /* 絵 ：まだ消せないときは赤い題にしない（差し替え・止めるへ導く窓）。消せるときだけ赤。 */
         tone={deleteImpact && !deleteImpact.canDelete ? 'default' : 'destructive'}
-        title={deleteTarget ? deleteImpact && !deleteImpact.canDelete ? '「' + deleteTarget.name + '」はまだ消せません' : deleteConfirmationTitle(deleteTarget.name) : ''}
-        titleContent={deleteTarget ? <TruncatedText value={deleteImpact && !deleteImpact.canDelete ? '「' + deleteTarget.name + '」はまだ消せません' : deleteConfirmationTitle(deleteTarget.name)} /> : undefined}
+        title={deleteTarget ? deleteImpact && !deleteImpact.canDelete ? '「' + deleteTarget.name + '」はまだ削除できません' : deleteConfirmationTitle(deleteTarget.name) : ''}
+        titleContent={deleteTarget ? <TruncatedText value={deleteImpact && !deleteImpact.canDelete ? '「' + deleteTarget.name + '」はまだ削除できません' : deleteConfirmationTitle(deleteTarget.name)} /> : undefined}
         busy={deleteBusy}
         error={deleteError || undefined}
         onCancel={closeDelete}
@@ -197,20 +197,20 @@ function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus,
                 variant="danger"
                 onClick={() => void confirmReplacement()}
                 disabled={deleteBusy || replacementPhase !== 'ready' || !replacementImpact?.canReplace || !deleteReason.trim()}
-                disabledReason={replacementPhase !== 'ready' ? '差し替え後の影響を確認してください。' : !replacementImpact?.canReplace ? '差し替えられない箇所を確認してください。' : !deleteReason.trim() ? '消した理由・止める理由を入力してください。' : undefined}
-                title={deleteBusy ? '差し替えています' : replacementPhase !== 'ready' ? '差し替え後の影響を確認してください' : !replacementImpact?.canReplace ? '差し替えられない箇所を確認してください' : !deleteReason.trim() ? '消した理由・止める理由を入力してください' : undefined}
+                disabledReason={replacementPhase !== 'ready' ? '差し替え後の影響を確認してください。' : !replacementImpact?.canReplace ? '差し替えられない箇所を確認してください。' : !deleteReason.trim() ? '削除した理由・止める理由を入力してください。' : undefined}
+                title={deleteBusy ? '差し替えています' : replacementPhase !== 'ready' ? '差し替え後の影響を確認してください' : !replacementImpact?.canReplace ? '差し替えられない箇所を確認してください' : !deleteReason.trim() ? '削除した理由・止める理由を入力してください' : undefined}
                 busy={deleteBusy}
                 busyLabel="差し替え中…"
               >
-                差し替えて消す
+                差し替えて削除する
               </Button>) : null}
             {deletePhase === 'ready' && deleteImpact && !deleteImpact.canDelete && deleteChoice === 'stop' ? (<Button
                 type="button"
                 variant="primary"
                 onClick={() => void confirmStopInstead()}
                 disabled={deleteBusy || !deleteReason.trim()}
-                disabledReason={!deleteReason.trim() ? '消した理由・止める理由を入力してください。' : undefined}
-                title={deleteBusy ? '止めています' : !deleteReason.trim() ? '消した理由・止める理由を入力してください' : undefined}
+                disabledReason={!deleteReason.trim() ? '削除した理由・止める理由を入力してください。' : undefined}
+                title={deleteBusy ? '止めています' : !deleteReason.trim() ? '削除した理由・止める理由を入力してください' : undefined}
                 busy={deleteBusy}
                 busyLabel="止めています…"
               >
@@ -225,7 +225,7 @@ function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus,
                   busy={deleteBusy}
                   busyLabel="処理中…"
                 >
-                  このまま削除
+                  このまま削除する
                 </Button>) : null}
           </DialogActions>) : undefined}
       >
@@ -236,7 +236,7 @@ function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus,
             {/* 絵 xxKtW：説明は窓の横いっぱい（×の列の下まで）。共通の窓の説明は×の左までなので本文側に置く。 */}
             <p className={styles.deleteLead}>
               {deleteImpact && !deleteImpact.canDelete
-                ? `${formatNumber(deleteImpact.total)}か所に差し込まれています。消すと、そこが空欄のまま送られます。先に差し込みを外してください。`
+                ? `${formatNumber(deleteImpact.total)}か所に差し込まれています。削除すると、そこが空欄のまま送られます。先に差し込みを外してください。`
                 : 'この共通情報と、登録値・次回予約を削除します。テンプレート・配信・フォルダ・友だちは削除しません。'}
             </p>
             {deletePhase === 'loading' ? (
@@ -314,7 +314,7 @@ function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus,
                       }}
                     >
                       <span className={styles.choiceMark} aria-hidden="true" />
-                      <span className={styles.choiceTitle}>別の共通情報に差し替えて消す（おすすめ）</span>
+                      <span className={styles.choiceTitle}>別の共通情報に差し替えて削除する（おすすめ）</span>
                     </div>
                     {deleteChoice === 'replace' ? (
                       <>
@@ -359,7 +359,7 @@ function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus,
                       }}
                     >
                       <span className={styles.choiceMark} aria-hidden="true" />
-                      <span className={styles.choiceTitle}>消さずに止める</span>
+                      <span className={styles.choiceTitle}>削除せずに止める</span>
                     </div>
                     {deleteChoice === 'stop' ? (
                       <p className={styles.choiceNote}>止めているあいだ、差し込んだ配信は送られません。あとで再開できます。</p>
@@ -406,7 +406,7 @@ function CommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus,
         }}
       >
         <OperationTargetSummary accounts={[...new Set(deleteTargets.map(item => item.lineAccountId ?? ''))].map(id => ({ id }))} />
-        <Field label="消した理由" requirement={reasonRequirement}><SaveErrorField names={["batchReason","batch_reason"]}><SharedTextField
+        <Field label="削除した理由" requirement={reasonRequirement}><SaveErrorField names={["batchReason","batch_reason"]}><SharedTextField
             value={batchReason}
             onChange={(e) => setBatchReason(e.target.value)}
             placeholder="店舗情報の変更のため"

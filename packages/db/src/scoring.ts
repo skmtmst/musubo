@@ -1,3 +1,4 @@
+import { containsText } from './text-search.js';
 export type { FriendScoreRow } from './scoring-types.js';
 import type { FriendScoreRow } from './scoring-types.js';
 import { jstNow, toJstString } from './utils.js';
@@ -125,8 +126,8 @@ export async function getActionScoreOverview(
   ];
   const conditionBindings: unknown[] = [input.accountId];
   if (search) {
-    conditions.push('f.display_name LIKE ?');
-    conditionBindings.push(`%${search}%`);
+    conditions.push(containsText('f.display_name'));
+    conditionBindings.push(search);
   }
   if (filter === 'high') {
     conditions.push('f.score >= ?');

@@ -20,7 +20,7 @@ import PageSizeSelect from'./src/components/shared/page-size-select';
 function Fixture(){const[state,setState]=React.useState('all');return <PageFrame kind="list" standalone><div style={{padding:24,width:globalThis.kind==='inbox'?360:'100%'}}><ListToolbar singleRow={globalThis.kind==='single'} layout={globalThis.kind==='inbox'?'stacked':'band'} search={{label:'記録を探す',placeholder:'記録を探す',value:'',onChange:()=>{},width:globalThis.kind==='inbox'?240:280}} favoriteFilters={{groups:[favoriteFilterChoices({id:'state',label:'結果',value:state,defaultValue:'all',onChange:setState,options:[{value:'all',label:'すべて',count:9666},{value:'failed',label:'失敗',count:0}]})]}} trailing={<PageSizeSelect value={20} onChange={()=>{}} label={null}/>}/></div></PageFrame>}
 createRoot(document.getElementById('root')).render(<Fixture/>);` },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
-  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
+  tsconfig: `${webRoot}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_API_URL': '"http://127.0.0.1:8788"' },
   plugins: [{ name: 'fixture', setup(b) {
     b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }))
     b.onResolve({ filter: /^next\/link$/ }, () => ({ path: 'link', namespace: 'fixture' }))

@@ -50,7 +50,7 @@ export function renderScheduleCard({ canWrite, item, loadSchedules, removeSchedu
                   <dt>{`${scheduleStamp(schedule.effectiveFrom)} から`}</dt>
                   <dd title={schedule.value || '（空）'}>{schedule.value || '（空）'}</dd>
                   {canWrite && schedules.length > 1 ? (
-                    <button type="button" className={styles.kvRemove} disabled={removingScheduleIds.includes(schedule.id)} onClick={() => void removeSchedule(schedule.id)} aria-label={`${scheduleStamp(schedule.effectiveFrom)} からの予定を消す`}>
+                    <button type="button" className={styles.kvRemove} disabled={removingScheduleIds.includes(schedule.id)} onClick={() => void removeSchedule(schedule.id)} aria-label={`${scheduleStamp(schedule.effectiveFrom)} からの予定を削除する`}>
                       <X size={16} aria-hidden="true" />
                     </button>
                   ) : null}
@@ -83,7 +83,7 @@ export function renderScheduleCard({ canWrite, item, loadSchedules, removeSchedu
                     setClearSchedulesOpen(true)
                   }}
                 >
-                  {schedules.length > 1 ? '予定をすべて消す' : '予定を消す'}
+                  {schedules.length > 1 ? '予定をすべて削除する' : '予定を削除する'}
                 </Button>
               ) : null}
             </div>

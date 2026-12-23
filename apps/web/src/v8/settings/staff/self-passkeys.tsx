@@ -106,7 +106,7 @@ export default function SelfPasskeys({ enabled }: { enabled: boolean | null }) {
       <p className={styles.securityState}>パスキー　{loaded ? keys.length ? `登録済み ${keys.length}件` : '未登録' : loadState === 'error' ? '確認できませんでした' : '確認中'}</p>
       {loaded && keys.length ? <div className={styles.passkeyList}>{keys.map((key, index) => <div key={key.id} className={styles.passkeyItem}>
         <div><strong>パスキー {index + 1}</strong><span>{registeredDate.format(new Date(key.createdAt))} 登録</span></div>
-        <Button variant="text" textTone="danger" size="compact" disabled={busy} onClick={() => { deleteTicket.current = {}; setKeyToRemove({ ...key, displayIndex: index + 1 }) }}>削除</Button>
+        <Button variant="text" textTone="danger" size="compact" disabled={busy} onClick={() => { deleteTicket.current = {}; setKeyToRemove({ ...key, displayIndex: index + 1 }) }}>削除する</Button>
       </div>)}</div> : null}
       <div><Button variant="primary" widthReserve="idle" disabled={busy || !enabled || !loaded || keys.length >= 10} onClick={() => register()} busy={busy} busyLabel="確認しています…">パスキーを追加</Button></div>
       {enabled === false ? <p className={styles.securityHint}>追加するには認証アプリの登録が必要です。</p> : null}

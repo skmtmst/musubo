@@ -13,7 +13,7 @@ it('画像取り込みへ理由を渡し、値と消す口を残して起動0に
   const onChange = vi.fn()
   const view = render(<ImageUploader mode="url" value={{ mode: 'url', url: 'https://cdn.test/a.png' }} onChange={onChange} lockedReason={reason} />)
   expect(screen.getByRole('img').getAttribute('src')).toBe('https://cdn.test/a.png')
-  const remove = screen.getByRole('button', { name: '消す' }) as HTMLButtonElement
+  const remove = screen.getByRole('button', { name: '削除する' }) as HTMLButtonElement
   expect(remove.disabled).toBe(false)
   expect(remove.getAttribute('aria-disabled')).toBe('true')
   fireEvent.focus(remove)

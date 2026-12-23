@@ -224,7 +224,7 @@ describe('V8 友だち追加URLを作る', () => {
     await flush()
     expect(posted).toHaveLength(0)
     expect(screen.getByText('渡すクーポンを選んでください')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'クーポンを選択する' }))
+    fireEvent.click(screen.getByRole('button', { name: '渡すクーポン' }))
     await flush()
     const dialog = screen.getByRole('dialog', { name: 'クーポンを選ぶ' })
     expect(dialog.textContent).not.toContain('未公開のクーポン')

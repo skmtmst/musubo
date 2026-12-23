@@ -61,7 +61,9 @@ export async function setRestaurantAttendance(db:D1Database,id:string,storeId:st
   sql.push(db.prepare(`INSERT INTO visit_stamp_visit_queue(kind,visit_id) SELECT 'restaurant',? WHERE EXISTS(SELECT 1 FROM rt_reservation_departures WHERE id=?)
    ON CONFLICT(kind,visit_id) DO UPDATE SET generation=generation+1`).bind(id,op));
  }
+ // トリガー実行後の保存済みの版も同じbatchで読み返す。
+ sql.push(db.prepare(`SELECT r.status,r.customer_version,r.departed_at,(SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at FROM rt_reservations r WHERE r.id=?`).bind(id));
  const results=await db.batch(sql);
  if(!results[1].meta.changes)throw new StampError('version_conflict',409);
- return db.prepare(`SELECT r.status,r.customer_version,r.departed_at,(SELECT marked_at FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL ORDER BY marked_at DESC LIMIT 1) AS arrived_at FROM rt_reservations r WHERE r.id=?`).bind(id).first();
+ return results[results.length-1].results[0]??null;
 }

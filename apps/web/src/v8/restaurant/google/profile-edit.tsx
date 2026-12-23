@@ -170,7 +170,7 @@ export function ProfileEditScreen({ accountId, go }: { accountId: string; go: Go
         <div className={styles.pickerGrid}>
           {visiblePhotos.map((p, index) => <div key={p.name} className={styles.imageSlot} role="group" aria-label={`既存の写真${index + 1}`}>
             <ImageFrame title="店舗写真" value={p.thumbnailUrl ?? p.googleUrl ?? null} previewAlt={`既存の写真${index + 1}`} readOnly />
-            <Button lockedReason={lockedReason} variant="text" onClick={() => { if (editable) setDeletes((values) => [...values, p.name]) }} disabled={!editable} aria-label={`写真${index + 1}を削除`}>削除する</Button>
+            <Button lockedReason={lockedReason} variant="text" onClick={() => { if (editable) setDeletes((values) => [...values, p.name]) }} disabled={!editable} aria-label={`写真${index + 1}を削除する`}>削除する</Button>
           </div>)}
           {adds.map((m) => <div key={m.id} className={styles.imageSlot}>
             <ImageFrame title="追加する写真" value={m.url} previewAlt={m.filename} readOnly />

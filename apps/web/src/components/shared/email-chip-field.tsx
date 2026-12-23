@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ComponentPropsWithRef, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type ComponentPropsWithRef, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { X } from 'lucide-react'
 import Chip from './chip'
 import { TextField } from './text-field'
@@ -19,6 +19,36 @@ export function EmailChipField({ value, onValueChange, onBlur, onFocus, onKeyDow
   const problem = emailProblem(email)
   const showChip = committed === value.trim() && Boolean(committed) && !problem
   const commit = () => { setTouched(true); if (value.trim() && !problem) setCommitted(value.trim()) }
+  const commitRef = useRef(commit)
+  commitRef.current = commit
+  const pressing = useRef(false)
+  const waiting = useRef(false)
+  /*
+   * まとめた宛先や誤りの文が出ると、下のボタンの位置が動く。
+   * ボタンを押している間に動くと押した場所から外れるので、指を離して押下が届いた後にまとめる。
+   */
+  useEffect(() => {
+    let timer: number | undefined
+    const press = () => { pressing.current = true }
+    const release = () => {
+      pressing.current = false
+      if (!waiting.current) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (!waiting.current) return
+        waiting.current = false
+        commitRef.current()
+      }, 0)
+    }
+    const releases = ['mouseup', 'dragend', 'blur'] as const
+    window.addEventListener('mousedown', press, true)
+    releases.forEach(type => window.addEventListener(type, release, type !== 'blur'))
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('mousedown', press, true)
+      releases.forEach(type => window.removeEventListener(type, release, type !== 'blur'))
+    }
+  }, [])
   const showError = touched && problem && !invalid
   const errorId = id ? `${id}-email-format` : undefined
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -50,8 +80,8 @@ export function EmailChipField({ value, onValueChange, onBlur, onFocus, onKeyDow
       value={showChip ? '' : value} readOnly={showChip || props.readOnly} placeholder={showChip ? '招待は1件ずつです。選ぶとメールを直せます' : props.placeholder} invalid={invalid || Boolean(touched && problem)}
       aria-describedby={[props['aria-describedby'], showError ? errorId : undefined].filter(Boolean).join(' ') || undefined}
       onChange={event => { setCommitted(null); onValueChange(event.target.value) }}
-      onFocus={event => { setCommitted(null); onFocus?.(event) }}
-      onBlur={event => { commit(); onBlur?.(event) }}
+      onFocus={event => { waiting.current = false; setCommitted(null); onFocus?.(event) }}
+      onBlur={event => { if (pressing.current) waiting.current = true; else commit(); onBlur?.(event) }}
       onKeyDown={handleKeyDown}
       onPaste={handlePaste} />
     {showError ? <p id={errorId} className={styles.error} role="alert">{problem}</p> : null}

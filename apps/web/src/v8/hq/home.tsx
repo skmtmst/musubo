@@ -921,9 +921,9 @@ export default function HqHomeV8() {
       {deleteFolder ? (
         <ConfirmDialog
           open
-          title={`フォルダ「${deleteFolder.name}」を消しますか？`}
-          description={`中のアカウント${typeof deleteFolder.itemCount === 'number' ? ` ${formatNumber(deleteFolder.itemCount)} 件` : ''}は消えずに「未分類」へ移ります。消したフォルダは元に戻せません。`}
-          confirmLabel="フォルダを消す"
+          title={`フォルダ「${deleteFolder.name}」を削除しますか？`}
+          description={`中のアカウント${typeof deleteFolder.itemCount === 'number' ? ` ${formatNumber(deleteFolder.itemCount)} 件` : ''}は消えずに「未分類」へ移ります。削除したフォルダは元に戻せません。`}
+          confirmLabel="フォルダを削除する"
           cancelLabel="キャンセル"
           destructive
           busy={folderSaving}

@@ -140,12 +140,12 @@ describe('MJoJR メニュー管理', () => {
     account.id = 'account-2'; view.rerender(<MenuPage />)
     await waitFor(() => expect(fixture.snapshot.mock.calls.some(([id]) => id === 'account-2')).toBe(true))
     openMenu('春の下書きコース')
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     expect(screen.queryByRole('dialog', { name: 'このメニューを削除しますか？' })).toBeNull()
     expect(fetchApi).not.toHaveBeenCalledWith(expect.stringContaining('/api/restaurant-test/menus/m4'), expect.anything())
     await act(async () => { finish({ data: snapshotOf() }) })
     openMenu('春の下書きコース')
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     expect(screen.getByRole('dialog', { name: 'このメニューを削除しますか？' })).toBeTruthy()
   })
 
@@ -153,10 +153,10 @@ describe('MJoJR メニュー管理', () => {
     render(<MenuPage />)
     await screen.findByText('メニュー一覧')
     openMenu('秋の鹿肉コース')
-    expect(screen.getByRole('menuitem', { name: '削除' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '削除する' })).toBeTruthy()
     fireEvent.keyDown(document, { key: 'Escape' })
     openMenu('春の下書きコース')
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     expect(screen.getByRole('dialog', { name: 'このメニューを削除しますか？' }).textContent).toContain('環境')
     fireEvent.click(screen.getByRole('button', { name: '削除する' }))
     await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/restaurant-test/menus/m4?account_id=account-1', { method: 'DELETE', body: JSON.stringify({ expectedVersion: 1 }) }))
@@ -170,7 +170,7 @@ describe('MJoJR メニュー管理', () => {
     render(<MenuPage />)
     await screen.findByText('メニュー一覧')
     openMenu('春の下書きコース')
-    fireEvent.click(screen.getByRole('menuitem', {name:'削除'}))
+    fireEvent.click(screen.getByRole('menuitem', {name:'削除する'}))
     fireEvent.click(screen.getByRole('button', {name:'削除する'}))
     expect(await screen.findByText('内容が変わりました。最新の内容を確認してください。')).toBeTruthy()
     const dialog = screen.getByRole('dialog', {name:'このメニューを削除しますか？'})
@@ -184,7 +184,7 @@ describe('MJoJR メニュー管理', () => {
     render(<MenuPage />)
     await screen.findByText('メニュー一覧')
     openMenu('秋の鹿肉コース')
-    fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
     expect(screen.getAllByText('秋の鹿肉コース').length).toBeGreaterThan(0)
     expect(screen.getByText(/元に戻せません/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '削除する' }))
@@ -582,7 +582,7 @@ it('所要時間を編集して保存できる', async () => {
   await waitFor(() => expect(fixture.updateMenu).toHaveBeenCalledWith('account-1', 'm1', expect.objectContaining({ durationMinutes: 90 })))
 })
 
-it('開店準備で通常の入力欄を使い、必須3項目で下書きを保存する', async () => {
+it('はじめの設定で通常の入力欄を使い、必須3項目で下書きを保存する', async () => {
   const data = snapshotOf()
   const firstStore = data.stores[0]
   data.stores = [firstStore, { ...firstStore, id: 'store-2', line_account_id: 'account-1' }]
@@ -612,7 +612,7 @@ it('開店準備で通常の入力欄を使い、必須3項目で下書きを保
   expect(nav.push).not.toHaveBeenCalled()
 })
 
-it('開店準備の手順待ちは必須が空でも保存を許可しない', async () => {
+it('はじめの設定の手順待ちは必須が空でも保存を許可しない', async () => {
   render(<GuideSharedProvider value={{ summary: null, guide: {
     phase: 'active', stepKey: 'friendAdd', procedureIndex: 0, anchor: null, pausedAnchor: null,
     start: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(),

@@ -6,7 +6,7 @@ import type { useFieldsTab } from './use-fields-tab'
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner' }))
 afterEach(cleanup)
 function model(filtered = false) {
- return { canEdit: true, items: [], visible: [], loaded: true, status: 'ready', filterActive: filtered,
+ return { canEdit: true, items: [], visible: [], liveOrder: { shown: [] }, loaded: true, status: 'ready', filterActive: filtered,
   setQuery: vi.fn(), setType: vi.fn(), setFolderFilter: vi.fn(), createButton: () => <button>情報欄を作る</button>,
  } as unknown as ReturnType<typeof useFieldsTab>
 }

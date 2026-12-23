@@ -149,7 +149,7 @@ describe('m19d 一覧の状態ますに申込条件を畳む', () => {
     expect(rows[0].closest('[data-template-region="content"]')?.closest('[data-page-template="list"]')).toBeTruthy()
     expect(rows[0].textContent).toContain('体験レッスン')
     // 状態のますは後ろから2番目（最後は操作）。
-    const stateOf = (row: Element) => row.querySelectorAll('td')[4]
+    const stateOf = (row: Element) => row.querySelectorAll('td:not([data-list-lead])')[4]
     expect(stateOf(rows[0]).textContent).toContain('公開中')
     expect(stateOf(rows[0]).querySelector('[role="group"]')).toBeNull()
     expect(stateOf(rows[1]).textContent).toContain('終了')
@@ -159,7 +159,7 @@ describe('m19d 一覧の状態ますに申込条件を畳む', () => {
   it('タグ名は共通の1行省略と全文の読み上げで確認できる', async () => {
     await renderPage()
     const rows = [...document.querySelectorAll('tbody tr')]
-    const stateOf = (row: Element) => row.querySelectorAll('td')[4]
+    const stateOf = (row: Element) => row.querySelectorAll('td:not([data-list-lead])')[4]
     const tag = stateOf(rows[1]).querySelector('[role="group"] [data-truncated-text]')
     expect(tag?.classList.contains(truncatedStyles.text)).toBe(true)
     expect(tag?.textContent).toBe('定期便の契約がある人だけの長いタグ名')

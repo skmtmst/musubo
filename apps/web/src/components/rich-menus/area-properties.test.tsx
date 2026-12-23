@@ -176,3 +176,30 @@ describe('送るテンプレートを選ぶ窓', () => {
     expect(onUpdate).toHaveBeenCalledWith({ templateId: 'tpl-1' })
   })
 })
+
+describe('回答フォームを開くボタンのフォームの読み込みの状態', () => {
+  const formArea = { id: 'area-f', boundsX: 0, boundsY: 0, boundsWidth: 100, boundsHeight: 100, actionType: 'uri', actionData: {}, intent: 'form', label: 'フォーム' } as Area
+  function mount(status: 'loading' | 'ready' | 'error', onRetryCandidates = vi.fn()) {
+    render(<AreaProperties area={formArea} pages={[]} tags={[]} templates={[]} forms={[]} trackedLinks={[]} taps={null} onUpdate={vi.fn()} showManagementDetails={false} liffId="liff-1"
+      candidatesStatus={{ forms: status }} onRetryCandidates={onRetryCandidates} />)
+    return onRetryCandidates
+  }
+
+  it('読み込み中は「まだありません」と言わない', () => {
+    mount('loading')
+    expect(document.body.textContent).not.toContain('回答フォームがまだありません')
+  })
+
+  it('読めなかった時は失敗と出し、もう一度読み込める', () => {
+    const retry = mount('error')
+    expect(document.body.textContent).not.toContain('回答フォームがまだありません')
+    expect(document.body.textContent).toContain('回答フォームを読み込めませんでした')
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('読み終えて1つも無い時だけ「まだありません」と出す', () => {
+    mount('ready')
+    expect(document.body.textContent).toContain('回答フォームがまだありません')
+  })
+})

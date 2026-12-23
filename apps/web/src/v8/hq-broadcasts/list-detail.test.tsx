@@ -218,7 +218,7 @@ it('閉じた統括配信フォルダの古い確定は削除しない', async (
   hq.list.mockResolvedValue({ data: [] }); hq.deleteFolder.mockClear()
   render(<HqBroadcastList />)
   fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「キャンペーン」の操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '消す' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
   const held = heldFolderConfirm.current!
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'キャンセル' }))
   await held()
@@ -230,7 +230,7 @@ it('統括配信のフォルダ削除前に環境を示す', async () => {
   hq.list.mockResolvedValue({ data: [] })
   render(<HqBroadcastList />)
   fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「キャンペーン」の操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '消す' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
   expect(screen.getByRole('alertdialog').textContent).toContain('環境')
 })
 

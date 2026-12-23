@@ -582,7 +582,7 @@ export default function QuestionEditor({
                           size="inline"
                           onClick={() => setChoice(index, clearDeadAnswerSettings(choice))}
                         >
-                          実行されない設定を消す
+                          実行されない設定を削除する
                         </Button>
                       </>
                     ) : null}

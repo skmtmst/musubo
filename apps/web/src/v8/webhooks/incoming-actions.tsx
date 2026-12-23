@@ -8,6 +8,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import ActionList from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
 import { EntityKindPickerField, type EntityKind } from '@/components/shared/entity-picker-sources'
+import { supportMarkPill } from '@/components/shared/status-pill'
 import { useWebhookWriteAccess, canManageWebhooksNow } from './write-access'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
@@ -36,6 +37,7 @@ export default function IncomingActions({ detail, accountId, readOnly, onSaved, 
   const canChangeNow = () => !readOnlyRef.current && canManageWebhooksNow()
   const [draft, setDraft] = useState(detail.actions)
   const [resources, setResources] = useState<CommonActionResources | null>(null)
+  const [markColors, setMarkColors] = useState<Record<string, string>>({})
   const [loadError, setLoadError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -44,16 +46,25 @@ export default function IncomingActions({ detail, accountId, readOnly, onSaved, 
   const active = useRef(true)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
   useEffect(() => {
-    setResources(null); setLoadError(false)
+    setResources(null); setMarkColors({}); setLoadError(false)
     if (readOnly) return
     let current = true
-    Promise.resolve().then(() => api.commonActions.resources(accountId)).then(res => { if (!res.success) throw new Error('resources'); if (current) setResources(res.data) })
+    Promise.resolve().then(() => api.commonActions.resources(accountId)).then(res => {
+      if (!res.success) throw new Error('resources')
+      if (current) setResources(res.data)
+      if (current && res.data.supportMarks?.length) {
+        void Promise.resolve().then(() => api.supportMarks?.list?.(accountId, { suppressFeatureDisabledEvent: true }))
+          .then(marks => { if (current && marks?.success) setMarkColors(Object.fromEntries(marks.data.map(mark => [mark.id, mark.color]))) })
+          .catch(() => {})
+      }
+    })
       .catch(() => { if (current) setLoadError(true) })
     return () => { current = false }
   }, [accountId, readOnly, attempt])
   const items = (kind: string) => {
     const key = KINDS.find(item => item.id === kind)?.resource
-    return key ? resources?.[key] ?? [] : []
+    const rows = key ? resources?.[key] ?? [] : []
+    return kind === 'support_mark' ? rows.map(item => ({ ...item, color: markColors[item.id], pill: supportMarkPill({ ...item, color: markColors[item.id] }) })) : rows
   }
   const target = (action: Ref, id: string): Ref => ({ ...action, refId: id, displayName: items(action.refKind).find(item => item.id === id)?.name ?? '未設定',
     refVersionId: action.refKind === 'common_action' ? resources?.commonActions.find(item => item.id === id)?.currentPublishedVersionId ?? null : null })

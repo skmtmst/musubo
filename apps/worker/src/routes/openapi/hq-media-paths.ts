@@ -34,7 +34,7 @@ export const hqMediaPaths = {
   },
   '/api/hq/media/folders/{id}': {
     patch: { tags: ['HQ Media'], summary: '統括の登録メディアのフォルダ名・色を変える', parameters: [idParam], responses: ok('Updated folder') },
-    delete: { tags: ['HQ Media'], summary: '統括の登録メディアのフォルダを消す（中身は未分類へ）', parameters: [idParam], responses: ok('Deleted folder') },
+    delete: { tags: ['HQ Media'], summary: '統括の登録メディアのフォルダを削除する（中身は未分類へ）', parameters: [idParam], responses: ok('Deleted folder') },
   },
   '/api/hq/media/{id}': {
     get: { tags: ['HQ Media'], summary: '統括の登録メディアを1件取得', parameters: [idParam], responses: ok('HQ media item') },

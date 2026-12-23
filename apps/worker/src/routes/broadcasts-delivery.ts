@@ -40,7 +40,7 @@ import { BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
 import { listInterpolations } from '@line-crm/shared';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
 import { dispatchOperatorEvent } from '../services/operator-notification-dispatch.js';
-import { canAccessBroadcast, broadcastDeleteConflictMessage, broadcastWriteBoundary, broadcastAccountIds, rejectIfAudienceUnusable, serializeBroadcast, checkSendableAfterActionVersion, recordLifecycle, kickQueueProcessing } from './broadcasts-definition.js';
+import { canAccessBroadcast, broadcastDeleteConflictMessage, broadcastWriteBoundary, broadcastAccountIds, parseStoredSegmentConditions, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, serializeBroadcast, checkSendableAfterActionVersion, recordLifecycle, kickQueueProcessing } from './broadcasts-definition.js';
 import type { Context } from 'hono';
 
 function deliveryParts(broadcast:{message_type:string;message_content:string;message_bubbles_json?:string|null;message_options_json?:string|null;alt_text?:string|null}) {
@@ -103,6 +103,27 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // 宛先をまだ選んでいない下書きを、承認・送信開始へ進めない。
   if (existing.target_type === 'tag' && !existing.target_tag_id) {
     return inputError(c, { success: false, error: '送る相手を選んでください' }, 400, ["targetTagId"]);
+  }
+  // 絞り込み配信は承認・人数確認より前に条件の参照所有者を確認し、消えたタグや他店IDで全員へ広がるのを止める。
+  if (existing.target_type === 'segment') {
+    const rawConditions = (existing as unknown as Record<string, unknown>).segment_conditions as string | null;
+    let parsedConditions: SegmentCondition | null = null;
+    try {
+      parsedConditions = rawConditions ? (JSON.parse(rawConditions) as SegmentCondition) : null;
+    } catch {
+      parsedConditions = null;
+    }
+    if (!parsedConditions || !Array.isArray(parsedConditions.rules)) {
+      return inputError(c, { success: false, error: 'この配信には絞り込み条件が入っていません' }, 400, []);
+    }
+    const conditionError = await rejectIfConditionInvalid(
+      c,
+      parsedConditions,
+      (existing as unknown as Record<string, unknown>).line_account_id as string | null,
+      ["segmentConditions"],
+      { existingConditions: [parsedConditions] },
+    );
+    if (conditionError) return conditionError;
   }
   const limitedDelivery = storedDeliveryLimit(existing);
   let approvedCorrectionCount: number | undefined;
@@ -617,6 +638,27 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
   if (!body.conditions || !body.conditions.operator || !Array.isArray(body.conditions.rules)) {
     return inputError(c, { success: false, error: 'conditions with operator and rules array is required' }, 400, ["conditions"]);
   }
+  const emptyTierError = rejectIfEmptyMemberTier(c, body.conditions, ["conditions"]);
+  if (emptyTierError) return emptyTierError;
+  try {
+    const { buildPublicSegmentQuery } = await import('../services/segment-query.js');
+    buildPublicSegmentQuery(body.conditions);
+  } catch (segmentError) {
+    return inputError(
+      c,
+      { success: false, error: segmentError instanceof Error ? segmentError.message : 'invalid conditions' },
+      400,
+      ["conditions"],
+    );
+  }
+  const segmentConditionError = await rejectIfConditionInvalid(
+    c,
+    body.conditions,
+    (existing as unknown as Record<string, unknown>).line_account_id as string | null,
+    ["conditions"],
+    { existingConditions: [parseStoredSegmentConditions((existing as unknown as Record<string, unknown>).segment_conditions)] },
+  );
+  if (segmentConditionError) return segmentConditionError;
 
   const segmentAudienceChanged = existing.target_type !== 'segment' || !sameJsonMeaning(existing.segment_conditions, body.conditions);
   /*

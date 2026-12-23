@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import { sqlIdSet } from '../id-queries.js';
 import { type MileageAdminOverview } from './types.js';
 import { ensureDefaultMileageProgram } from './program.js';
@@ -144,7 +145,7 @@ export async function getMileageAdminOverview(
          FROM profiles p
          LEFT JOIN wallet w ON w.identity_key = p.identity_key
          LEFT JOIN activity a ON a.identity_key = p.identity_key
-        WHERE (? = '' OR p.display_name LIKE '%' || ? || '%')
+        WHERE (? = '' OR ${containsText('p.display_name')})
         ORDER BY available DESC, action_count DESC, p.display_name ASC, p.identity_key ASC
         LIMIT ? OFFSET ?`,
     )
@@ -177,7 +178,7 @@ export async function getMileageAdminOverview(
     .prepare(
       `${ctes}
        SELECT COUNT(*) AS total_members,
-              COUNT(CASE WHEN (? = '' OR p.display_name LIKE '%' || ? || '%') THEN 1 END) AS filtered_members,
+              COUNT(CASE WHEN (? = '' OR ${containsText('p.display_name')}) THEN 1 END) AS filtered_members,
               COALESCE(SUM(COALESCE(w.available, 0)), 0) AS total_available,
               SUM(CASE WHEN datetime(a.last_activity_at) >= datetime('now', '-30 days') THEN 1 ELSE 0 END) AS active_members_30d,
               COALESCE(SUM(COALESCE(a.action_count, 0)), 0) AS total_actions

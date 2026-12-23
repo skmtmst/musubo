@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -182,7 +183,7 @@ describe('リマインダ一覧の共通 offset 契約', () => {
 
     expect(body.data.total).toBe(2);
     expect(body.data.items.map((item) => item.name)).toEqual(['予約の当日連絡']);
-    expect(seen.find((sql) => sql.includes('SELECT COUNT(*) AS total'))).toContain('LOWER(r.name) LIKE ?')
+    expect(seen.find((sql) => sql.includes('SELECT COUNT(*) AS total'))).toContain(containsText('r.name'))
   });
 
   it('適用した固定の並び順を応答に返す', async () => {

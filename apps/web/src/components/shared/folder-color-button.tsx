@@ -7,10 +7,10 @@ import MenuPortal from './menu-portal'
 import { isImeComposing } from './ime'
 import styles from './folder-color-button.module.css'
 
-export type FolderColorOption = { value: string; name: string }
+export type FolderColorOption = { value: string; name: string; displayColor?: string }
 
 /** ・iBuZH 共通：今の色の丸＋矢印。色なしは薄い灰の丸。 */
-export default function FolderColorButton({ value, onChange, colors = FOLDER_SELECT_COLORS, disabled = false, compact = false, allowClear = false, appearance = 'button', label = 'フォルダの色', dropUp = false }: {
+export default function FolderColorButton({ value, onChange, colors = FOLDER_SELECT_COLORS, disabled = false, compact = false, allowClear = false, appearance = 'button', label = 'フォルダの色', dropUp = false, currentDisplayColor }: {
   value: string | null
   onChange: (color: string | null) => void
   colors?: ReadonlyArray<FolderColorOption>
@@ -21,6 +21,8 @@ export default function FolderColorButton({ value, onChange, colors = FOLDER_SEL
   label?: string
   /** 上へ開く（E21：フォルダの窓の下帯に被せない）。既定は今までどおり自動。 */
   dropUp?: boolean
+  /** 保存値そのものは変えずに、未変更の初期マークなどの表示上の見本色だけを合わせる。 */
+  currentDisplayColor?: string
 }) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -28,8 +30,8 @@ export default function FolderColorButton({ value, onChange, colors = FOLDER_SEL
   const rootRef = useRef<HTMLSpanElement>(null)
   const paletteId = useId()
   // 保存済みの色が既定の候補に無い場合も、今の選択を見失わない。
-  const paletteColors = appearance === 'palette' && value && !colors.some(item => item.value.toLowerCase() === value.toLowerCase())
-    ? [...colors, { value, name: `現在の色（${value}）` }]
+  const paletteColors: ReadonlyArray<FolderColorOption> = appearance === 'palette' && value && !colors.some(item => item.value.toLowerCase() === value.toLowerCase())
+    ? [...colors, { value, name: `現在の色（${value}）`, displayColor: currentDisplayColor }]
     : colors
   const choices = allowClear ? [{ value: '', name: '色なし' }, ...paletteColors] : paletteColors
   const current = value ?? ''
@@ -68,7 +70,7 @@ export default function FolderColorButton({ value, onChange, colors = FOLDER_SEL
           aria-label={item.name} title={item.name} aria-checked={selected(item)}
           tabIndex={selected(item) || (!choices.some(selected) && index === 0) ? 0 : -1}
           disabled={disabled} className={styles.swatch} data-selected={selected(item) || undefined}
-          style={item.value ? { backgroundColor: item.value } : undefined}
+          style={(item.displayColor ?? item.value) ? { backgroundColor: item.displayColor ?? item.value } : undefined}
           onClick={() => { onChange(item.value || null); close() }}
           onKeyDown={(event) => {
             if (isImeComposing(event)) return
@@ -90,7 +92,7 @@ export default function FolderColorButton({ value, onChange, colors = FOLDER_SEL
         aria-label={`${label}：${colorName}`} aria-expanded={open}
         aria-controls={open ? paletteId : undefined} aria-haspopup="true" disabled={disabled}
         onClick={() => setOpen((currentOpen) => !currentOpen)}>
-        <span className={styles.dot} style={value ? { backgroundColor: value } : undefined} aria-hidden="true" />
+        <span className={styles.dot} style={(currentDisplayColor ?? value) ? { backgroundColor: (currentDisplayColor ?? value) || undefined } : undefined} aria-hidden="true" />
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {compact ? (open ? <span className={styles.inlinePalette}>{palette}</span> : null) : (

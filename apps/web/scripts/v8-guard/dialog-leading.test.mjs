@@ -160,7 +160,9 @@ for (const width of [1152, 1440]) for (const recipe of [...recipes, ...bodyRecip
     if (recipe.fault === 'overlap') assert.equal(normal[0].stacked, width === 1152, '実幅が足りない1152だけ段組にする')
     if (recipe.fault) {
       const css = recipe.fault === 'overlap' ? 'width: 500px !important; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) !important; align-items: center !important;' : 'align-items: center !important;'
-      const injected = await page.addStyleTag({ content: `html:root [data-dialog-actions][data-dialog-action-pair]:has(> [data-dialog-action-leading]) { ${css} } html:root [data-dialog-action-leading] { align-self: auto !important; }` })
+      // 主操作が1段で収まる窓は中央寄せでもずれない。折り返す幅まで狭め、段が増えた時の古いずれを再現する。
+      const wrapped = recipe.fault === 'alignment' ? 'html:root [data-dialog-action-leading] + * { width: 260px !important; flex-wrap: wrap !important; }' : ''
+      const injected = await page.addStyleTag({ content: `html:root [data-dialog-actions][data-dialog-action-pair]:has(> [data-dialog-action-leading]) { ${css} } html:root [data-dialog-action-leading] { align-self: auto !important; } ${wrapped}` })
       broken = await capture('fault')
       assert.ok(broken.some(row => row.errors.includes(recipe.fault === 'overlap' ? '操作が重なる' : '最初のボタン行の中心がそろわない')), '旧配置の故障を赤にする')
       await injected.evaluate(node => node.remove())

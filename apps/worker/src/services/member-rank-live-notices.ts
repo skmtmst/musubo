@@ -1,3 +1,4 @@
+import { CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import { isStagingTestRecipient } from './staging-test-recipient.js';
 import type { Message } from '@line-crm/line-sdk';
 import { NotificationDeliveryBlocked, NotificationDeliveryIncomplete, sendRecordedNotification } from './recorded-notification-send.js';
@@ -52,7 +53,11 @@ export async function processLiveRankNotices(db:D1Database,now:Date,options:{tra
    // 既存の通知行は test_mode=1 という制約があるため、送信の真実は共通台帳で保持する。
    // API は共通台帳を優先して sent / delivery_unknown を表示する。
    await db.prepare("UPDATE member_rank_notices SET status='simulated',processed_at=?,purpose=CASE WHEN ?=base_messages_json THEN 'notice' ELSE purpose END,messages_json=? WHERE id=? AND status='scheduled'").bind(now.toISOString(),item.messages,item.messages,item.id).run();processed++;
-  }catch(error){if(!(error instanceof NotificationDeliveryIncomplete))throw error;}
+  }catch(error){
+   if(error instanceof CouponDeliveryBlockedError){
+    await db.prepare("UPDATE member_rank_notices SET status='cancelled',processed_at=? WHERE id=? AND status='scheduled'").bind(now.toISOString(),item.id).run();processed++;
+   }else if(!(error instanceof NotificationDeliveryIncomplete))throw error;
+  }
  }
  return {processed};
 }

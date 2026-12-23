@@ -57,6 +57,7 @@
 :global(:root) .heading[data-heading-size='compact'] .description { font-size: var(--tpl-desc-size); line-height: var(--tpl-compact-desc-lh); }
 :global(:root) .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--polish-space-row); flex-shrink: 0; }
 :global(:root) .tabs { padding: 0 var(--polish-space-section); flex-shrink: 0; }
+:global(:root) [data-page-template='settings'] .tabs { padding-bottom: var(--space-8); }
 /* 境目は帯が持つ。包みは同じ線を重ねない。 */
 :global(:root) .stats { border: 0; flex-shrink: 0; }
 :global(:root) .notice { padding: 0 var(--polish-space-section) var(--polish-space-card); }

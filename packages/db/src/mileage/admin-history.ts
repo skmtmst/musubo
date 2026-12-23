@@ -1,3 +1,4 @@
+import { containsText } from '../text-search.js';
 import { sqlIdSet } from '../id-queries.js';
 import type { MileageHistoryTypeFilter, MileageHistoryKind } from '@line-crm/shared';
 import { type MileageEntryType, type MileageEntryStatus, type MileageAdminHistory } from './types.js';
@@ -84,7 +85,7 @@ export async function getMileageAdminHistory(
   )`;
   const scopeBinds = [accountId, ...sqlIdSet(visibleAccountIds).binds, ...sqlIdSet(visibleAccountIds).binds];
   const searchColumn = options.friendId ? "lr.reason" : "sp.display_name";
-  const where = [`(? = '' OR ${searchColumn} LIKE '%' || ? || '%')`];
+  const where = [`(? = '' OR ${containsText(searchColumn)})`];
   const filters: unknown[] = [search, search];
   if (options.friendId) {
     where.push(`sp.identity_key = (

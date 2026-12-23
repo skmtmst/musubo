@@ -80,7 +80,7 @@ function failedProgress() {
         { key: 'assign', label: '友だちに割り当てる', status: 'failed' },
         { key: 'cleanup', label: '前のメニューを片付ける', status: 'pending' },
       ],
-      message: '割り当てに失敗したので、作ったメニューをLINEから消し、前のメニューのままにしました。もう一度公開できます。',
+      message: '割り当てに失敗したので、作ったメニューをLINEから削除し、前のメニューのままにしました。もう一度公開できます。',
     },
   }
 }

@@ -285,7 +285,8 @@ export async function getTagRetroactiveMileagePreview(
       `SELECT t.friend_id, EXISTS (
          SELECT 1 FROM mileage_ledger ml
          WHERE ml.entry_type = 'grant' AND ml.status != 'void' AND ml.source = 'tag_referral'
-           AND ml.idempotency_key LIKE 'tag-referral:referrer:%:referred:'
+           AND instr(ml.idempotency_key, 'tag-referral:referrer:') = 1
+           AND substr(ml.idempotency_key, instr(ml.idempotency_key, ':referred:')) = ':referred:'
              || CASE WHEN t.actor_user_id IS NOT NULL THEN 'user:' || t.actor_user_id ELSE 'friend:' || t.friend_id END
              || ':tag:' || ?
        ) AS already_granted

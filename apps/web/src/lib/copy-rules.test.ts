@@ -15,9 +15,15 @@ describe('画面の言葉の書き方の見張り', () => {
     expect(rules('const view = <p>読み込み中...</p>')).toEqual(['ascii-ellipsis'])
     expect(rules("const more = '...'")).toEqual(['ascii-ellipsis'])
     expect(rules('const title = `${name}を保存しています...`')).toEqual(['ascii-ellipsis'])
-    expect(rules("if (confirm('消しますか')) remove()")).toEqual(['browser-confirm'])
+    expect(rules("if (confirm('削除しますか')) remove()")).toEqual(['browser-confirm'])
     expect(rules("window.alert('保存しました')")).toEqual(['browser-alert'])
-    expect(rules("globalThis.confirm('消しますか')")).toEqual(['browser-confirm'])
+    expect(rules("globalThis.confirm('削除しますか')")).toEqual(['browser-confirm'])
+  })
+
+  it('決めた名前の前の呼び方を止める', () => {
+    expect(rules("const label = '流入リンクを作る'")).toEqual(['renamed-term'])
+    expect(rules('const view = <h2>開店準備</h2>')).toEqual(['renamed-term'])
+    expect(rules("const label = '友だち追加URLを作る'; const next = 'はじめの設定'")).toEqual([])
   })
 
   it('決まりどおりの書き方と、画面に出ない文字は通す', () => {

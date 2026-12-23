@@ -15,6 +15,9 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import { Plus } from 'lucide-react'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { RowNameButton, DataTable, TableHeadRow, Tr, Th, Td } from '@/components/shared/table'
+import { ListLeadCell, ListLeadTh } from '@/components/shared/list-lead'
+import { useListBulk } from '@/components/shared/use-list-bulk'
+import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
@@ -28,6 +31,7 @@ import ReorderHandle, { useReorder } from '@/components/shared/reorder-handle'
 import SearchField from '@/components/shared/search-field'
 import ListRange from '@/components/ui/list-range'
 import { bookingApi, type BookingMenu } from '@/lib/api'
+import { formatNumber } from '@/lib/format'
 import { menuPriceLabel } from '../lib/menu-price'
 import { bookingErrorMessage } from '../lib/menu-validation'
 import MenuVersionHistory from '../menu-version-history'
@@ -39,6 +43,11 @@ import Notice from '@/components/shared/notice'
 import { lockReason, lockMenuItems } from '@/components/shared/permission-lock'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
+
+/** まとめて操作の1件分の「止める」。入力欄の無い操作なので、失敗は投げて結果の欄に理由を出す。 */
+async function stopMenuForBulk(accountId: string, menuId: string, version: number) {
+  await bookingApi.patchMenu(accountId, menuId, version, { is_active: false })
+}
 
 /* ① メニュー（settings-v8.tsx から分割。見た目・動きは変えない） */
 
@@ -52,7 +61,8 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
   const [query, setQuery] = useListUrlValue('q', '')
   const [folderFilter, setFolderFilter] = useListUrlValue('folder', 'all')
   const folderData = useManagedFolders('booking_menu', accountId)
-  const canManageFolders = canManageRole(useStaffRole())
+  const staffRole = useStaffRole()
+  const canManageFolders = canManageRole(staffRole)
   const folderActionsAllowed = canManageFolders && canEdit
   const folderActionsLockedReason = lockReason(folderActionsAllowed, 'manager')
   const folderControl = useRef<ManagedFolderControl | null>(null)
@@ -201,6 +211,42 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
   const visibleBase = reorder.blocked ? shown : reorder.shown
   const visible = visibleBase.slice((safePage - 1) * MENU_PAGE_SIZE, safePage * MENU_PAGE_SIZE)
 
+  /* 一覧の左はしの四角と、まとめて操作（止める・削除する）。お客さまの画面へ「出す」は1件ずつ。 */
+  const bulk = useListBulk<BookingMenu>({
+    items: visible,
+    getId: (menu) => menu.id,
+    getName: (menu) => menu.name,
+    noun: '予約メニュー',
+    accountId,
+    resetKey: [query, folderFilter, page].join('|'),
+    canEdit,
+    pending: staffRole === null,
+    loading: status === 'loading',
+    onChanged: () => { onReload(); void folderData.reload() },
+    actions: [
+      {
+        key: 'stop', button: '止める', label: '止める',
+        applies: (menu) => Boolean(menu.is_active),
+        skipReason: 'すでに止めているメニュー',
+        note: '新しい予約を受け付けなくなります。入っている予約はそのまま残ります。',
+        run: async (menu) => {
+          const version = menu.version
+          if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) throw new Error('版を確かめられません。読み直してください')
+          try { await stopMenuForBulk(accountId, menu.id, version) } catch (cause) { throw new Error(bulkFailureReason(cause, '止められませんでした')) }
+        },
+      },
+      {
+        key: 'delete', button: '削除', label: '削除する', destructive: true,
+        note: '予約が付いているメニューは削除できません（止めるを使ってください）。',
+        run: async (menu) => {
+          try { await bookingApi.deleteMenu(accountId, menu.id) } catch (cause) {
+            throw new Error(cause instanceof Error && 'status' in cause && cause.status === 409 ? '予約が付いているため削除できません' : bulkFailureReason(cause, '削除できませんでした'))
+          }
+        },
+      },
+    ],
+  })
+
   /* 公開・止める。先に札を変えて裏で保存する。 */
   async function toggleVisibility(menu: BookingMenu, force?: boolean) {
     if (!canEditRef.current) return
@@ -319,7 +365,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
             headPadding: 'var(--tpl-bm-8)', bodyTextSize: 'var(--text-label)',
           }}>
           <thead><TableHeadRow className={styles.tableHead} data-table-layout="columns">
-            <Th className={styles.colOrder} />
+            <ListLeadTh ordered selection={bulk.pageSelection} />
             <Th className={styles.colName} grow>メニュー</Th>
             <Th className={styles.colTime}>時間</Th>
             <Th className={styles.colPrice}>金額</Th>
@@ -347,19 +393,23 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
               ]),
             ]
             return (
-              <Tr key={menu.id} className={styles.menuRow} {...reorder.rowProps(menu.id)} data-table-layout="columns">
-                <Td className={styles.colOrder}>
-                  {/* 動かせない時（閲覧のみ・検索中・保存中）はつまみを出さず、理由を title と読み上げで言う。 */}
-                  <ReorderHandle
-                    look="icon"
-                    label={menu.name}
-                    ariaLabel={`「${menu.name}」を並び替える（ドラッグ・↑↓キー）`}
-                    className={styles.grip}
-                    {...reorder.handle(menu.id)}
-                    {...reorder.handleProps(menu.id)}
-                  />
-                  <span className={styles.orderNum}>{orderIndex + 1}</span>
-                </Td>
+              <Tr key={menu.id} className={styles.menuRow} {...reorder.rowProps(menu.id)} data-table-layout="columns" selected={bulk.isSelected(menu.id) || undefined}>
+                <ListLeadCell
+                  ordered
+                  selection={bulk.rowSelection(menu)}
+                  order={{
+                    kind: 'handle',
+                    /* 動かせない時（閲覧のみ・検索中・保存中）はつまみを出さず、理由を title と読み上げで言う。 */
+                    handle: <ReorderHandle
+                      look="icon"
+                      label={menu.name}
+                      ariaLabel={`「${menu.name}」を並び替える（ドラッグ・↑↓キー）`}
+                      {...reorder.handle(menu.id)}
+                      {...reorder.handleProps(menu.id)}
+                    />,
+                    number: formatNumber(orderIndex + 1),
+                  }}
+                />
                 <Td className={styles.colName} grow>
                   <span className={styles.nameLine}>
                     <FolderDotName folder={folderDotFor(folderData.folders, menu.folder_id)}><RowNameButton lockedReason={lockReason(canEdit)} title={menu.name} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton></FolderDotName>
@@ -413,6 +463,8 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
           })}
           </tbody>
           </DataTable>
+          {bulk.bar}
+          {bulk.dialog}
           <div className="mt-3 flex items-center justify-between gap-3">
             <ListRange
               label="メニュー"

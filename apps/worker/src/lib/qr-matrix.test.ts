@@ -286,7 +286,7 @@ describe('升目（別実装の出力を正解として固定）', () => {
     ]);
   });
 
-  it('型番3・M・マスク2（流入リンクの実例）', () => {
+  it('型番3・M・マスク2（友だち追加URLの実例）', () => {
     expect(art(encodeQr('https://example.com/r/abc123', { ecc: 'M', mask: 2 }))).toEqual([
   '#######....#.###..###.#######',
   '#.....#..#.######.#.#.#.....#',
@@ -404,7 +404,7 @@ describe('round-trip（升目→文字列、独立復号器）', () => {
   // 文字列を実際に取り戻せることを固定する。復号器が本物であることは
   // 上の「復号器が本物であることの確認」で示した。
 
-  it('流入リンクの実例（型番3・M・マスク2）', () => {
+  it('友だち追加URLの実例（型番3・M・マスク2）', () => {
     const text = 'https://example.com/r/abc123';
     const symbol = encodeQr(text, { ecc: 'M', mask: 2 });
     expect(symbol.version).toBe(3);

@@ -117,7 +117,7 @@ describe('押せない理由', () => {
 
   it('理由が未入力なら、そのことを言う', () => {
     expect(blockedReason({ impact: impact({ canDelete: true }), typedKey: '{{var.shop_hours}}', reason: '' }))
-      .toContain('消した理由を入力してください')
+      .toContain('削除した理由を入力してください')
   })
 
   it('キーが未入力なら、そのことを言う', () => {

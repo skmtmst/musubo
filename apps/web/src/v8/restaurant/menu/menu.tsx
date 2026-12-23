@@ -192,7 +192,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
             helpLabel="メニュー一覧の説明"
             help={canEdit ? '予約台帳・Google投稿・LINEカードで同じマスターを参照します。価格変更は保存時に確定し、指定した開始日時から新価格になります。「…」から変更・停止・再開・削除ができます。参照中のメニューは削除できません。' : 'メニューの内容と価格を確認できます。'}
           />
-          {/* 開店準備ガイド⑥の手順1/3（枠14 sIFft）の光らせる先。 */}
+          {/* はじめの設定ガイド⑥の手順1/3（枠14 sIFft）の光らせる先。 */}
           <ListToolbarEnd>
             <PermissionGatedButton data-guide-anchor="menu.create" allowed={canEdit} variant="primary" onClick={openNew}>
               <Plus size={16} aria-hidden="true" />メニューを作る
@@ -255,7 +255,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
                           ...(archived
                             ? [{ id: 'resume', label: '再開', onSelect: () => resume(item) }]
                             : draftItem ? [] : [{ id: 'stop', label: '停止', onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setStopId(item.id) } } }]),
-                          { id: 'delete', label: '削除', tone: 'danger' as const, dividerBefore: true, onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setDeleteError(''); setDeleteId(item.id) } } },
+                          { id: 'delete', label: '削除する', tone: 'danger' as const, dividerBefore: true, onSelect: () => { if (dataIsCurrent) { setConfirmationScope(currentScope); setConfirmedRevision(item.confirmation_revision); setConfirmationError(''); setDeleteError(''); setDeleteId(item.id) } } },
                         ]}
                       />
                     </span>

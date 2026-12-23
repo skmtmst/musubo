@@ -1,3 +1,4 @@
+import { containsText } from '@line-crm/db/src/text-search.js';
 import { trashHqMedia, restoreHqMediaStatements } from './hq-media-lifecycle.js';
 import { HqMediaError } from './hq-media-errors.js';
 export { HqMediaError } from './hq-media-errors.js';
@@ -101,7 +102,7 @@ function listWhere(tenantId: string, query: Omit<HqMediaListQuery, 'limit' | 'of
     where.push('m.kind = ?'); binds.push(query.kind);
   }
   const q = query.q?.trim();
-  if (q) { where.push("m.filename LIKE ? ESCAPE '\\'"); binds.push(`%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`); }
+  if (q) { where.push(containsText('m.filename')); binds.push(q); }
   return { sql: where.join(' AND '), binds };
 }
 

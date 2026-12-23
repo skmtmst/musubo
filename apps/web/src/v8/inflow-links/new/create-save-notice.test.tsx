@@ -83,7 +83,7 @@ vi.mock('@/lib/required-input-reason', async original => {
 })
 beforeEach(() => { missingReasonOverride.value = null })
 
-it('理由と検査がずれてもAPIを呼ばない（流入リンクを作る）', async () => {
+it('理由と検査がずれてもAPIを呼ばない（友だち追加URLを作る）', async () => {
   render(<InflowCreate />)
   const save = await screen.findByRole('button', { name: /発行して URL を受け取る/ }) as HTMLButtonElement
   await waitFor(() => expect(save.disabled).toBe(false))

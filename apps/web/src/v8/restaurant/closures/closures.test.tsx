@@ -246,18 +246,18 @@ describe('UVnvR 休業日・貸切', () => {
     await waitFor(() => expect(fixture.updateClosure).toHaveBeenCalledWith('account-1', 'cl-1', expect.objectContaining({ notifyMedia: false, expectedVersion: 3, expectedSnapshot: 'preview-token' })))
   })
 
-  it('「…」の「消して開ける」は確かめてから版つきで消す', async () => {
+  it('「…」の「削除して開ける」は確かめてから版つきで削除する', async () => {
     render(<InventoryPage />)
     await waitFor(() => expect(document.querySelector('[data-closure-card="cl-1"]')).not.toBeNull())
     const card = document.querySelector('[data-closure-card="cl-1"]') as HTMLElement
     fireEvent.click(within(card).getByRole('button', { name: /の操作$/ }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '消して開ける' }))
-    const confirm = (await screen.findByText(/の臨時休業を消しますか/)).closest('[role="alertdialog"]') as HTMLElement
+    fireEvent.click(await screen.findByRole('menuitem', { name: '削除して開ける' }))
+    const confirm = (await screen.findByText(/の臨時休業を削除しますか/)).closest('[role="alertdialog"]') as HTMLElement
     expect(confirm.textContent).toContain('「もう開けてよい」の知らせを出します')
     expect(confirm.textContent).toContain('LINEアカウント')
     expect(confirm.textContent).toContain('渋谷店')
     expect(confirm.textContent).toContain('環境')
-    fireEvent.click(within(confirm).getByRole('button', { name: '消して開ける' }))
+    fireEvent.click(within(confirm).getByRole('button', { name: '削除して開ける' }))
     await waitFor(() => expect(fixture.deleteClosure).toHaveBeenCalledWith('account-1', 'cl-1', 3))
   })
 
@@ -265,11 +265,11 @@ describe('UVnvR 休業日・貸切', () => {
     const view = render(<InventoryPage />)
     await waitFor(() => expect(document.querySelector('[data-closure-card="cl-1"]')).not.toBeNull())
     fireEvent.click(within(document.querySelector('[data-closure-card="cl-1"]') as HTMLElement).getByRole('button', { name: /の操作$/ }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '消して開ける' }))
-    const confirm = (await screen.findByText(/の臨時休業を消しますか/)).closest('[role="alertdialog"]') as HTMLElement
+    fireEvent.click(await screen.findByRole('menuitem', { name: '削除して開ける' }))
+    const confirm = (await screen.findByText(/の臨時休業を削除しますか/)).closest('[role="alertdialog"]') as HTMLElement
     role.account = 'account-2'
     view.rerender(<InventoryPage />)
-    fireEvent.click(within(confirm).getByRole('button', { name: '消して開ける' }))
+    fireEvent.click(within(confirm).getByRole('button', { name: '削除して開ける' }))
     expect(fixture.deleteClosure).not.toHaveBeenCalled()
   })
 
@@ -287,7 +287,7 @@ describe('UVnvR 休業日・貸切', () => {
     const card = document.querySelector('[data-closure-card="cl-1"]') as HTMLElement
     fireEvent.click(within(card).getByRole('button', { name: /の操作$/ }))
     expect(await screen.findByRole('menuitem', { name: '予約台帳でこの日を見る' })).not.toBeNull()
-    for (const name of ['変更する', '消して開ける']) {
+    for (const name of ['変更する', '削除して開ける']) {
       const item = screen.getByRole('menuitem', { name })
       expect(item.getAttribute('aria-disabled')).toBe('true')
       fireEvent.click(item)

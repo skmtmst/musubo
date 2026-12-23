@@ -45,7 +45,7 @@ export default function BroadcastAbSettings({ ab, total, targetAll, start, appro
         <span className={styles.spacer} />
         {canEdit && blocked === null ? <Toggle label="A/B で試す" checked={ab.enabled} onChange={ab.setEnabled} /> : null}
       </div>
-      {on ? <Notice tone="warn" appearance="soft">A/Bは送信未対応です。③でB案を消すとA案を配信できます。</Notice> : null}
+      {on ? <Notice tone="warn" appearance="soft">A/Bは送信未対応です。③でB案を削除するとA案を配信できます。</Notice> : null}
       {blocked === 'all' ? (
         <Notice tone="warn" appearance="soft" action={canEdit ? <Button onClick={onNarrow}>絞り込みにする</Button> : undefined}>全員への配信では使えません。A/Bは現在、送信に対応していません。</Notice>
       ) : blocked === 'few' ? (

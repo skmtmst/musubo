@@ -125,14 +125,14 @@ for (const width of PC_WIDTHS) {
     await openDashboard(page, width, 1080)
     const popup = page.locator('[data-first-run-popup="open"]')
     await expect(popup, '初回ポップアップが出ない').toBeVisible({ timeout: 15000 })
-    await expect(page.getByText('開店準備を始めましょう')).toBeVisible()
+    await expect(page.getByText('はじめの設定を始めましょう')).toBeVisible()
     await page.screenshot({ path: `${OUT}/${width}-02-popup.png`, fullPage: false })
 
-    /* 「あとで」で閉じたら、上の帯の「開店準備 N/8」の札からはじめの設定へ移る。 */
+    /* 「あとで」で閉じたら、上の帯の「はじめの設定 N/8」の札からはじめの設定へ移る。 */
     await popup.getByRole('button', { name: 'あとで', exact: true }).click()
     await expect(popup).toHaveCount(0)
     const chip = page.getByRole('banner').locator('[data-setup-chip="open"]')
-    await expect(chip, '帯の開店準備の札が無い').toBeVisible()
+    await expect(chip, '帯のはじめの設定の札が無い').toBeVisible()
     await page.screenshot({ path: `${OUT}/${width}-02-closed-chip.png`, fullPage: false })
 
     await chip.click()
