@@ -10,7 +10,7 @@ import { useResponseGate } from '@/lib/use-response-gate'
 import { api, type BroadcastRecipientRow, type BroadcastRecipientsSummary } from '@/lib/api'
 import BroadcastRetryDialog from './broadcast-retry-dialog'
 import Button from '@/components/shared/button'
-import { BROADCAST_JOB_RETRY_KEY } from '@line-crm/shared'
+import { BROADCAST_JOB_RETRY_KEY, DELIVERY_FEATURE_POLICIES } from '@line-crm/shared'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
@@ -82,7 +82,13 @@ export default function BroadcastRecipients({
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   /* 再送の窓。開いた時の配信と版に結ぶ（版が変われば閉じる）。人数は窓が開く時に読む。 */
   const [retryTarget, setRetryTarget] = useState<{id:string;version:number}|null>(null)
-  const canRetry = usePermissionAccess(BROADCAST_JOB_RETRY_KEY)
+  /*
+   * 再送はサーバーが配信の編集権限と再送の操作鍵の両方を求める（範囲の読み取りも同じ）。
+   * 片方だけの人には灰色＋理由で見せ、範囲の API も呼ばない。
+   */
+  const canEditBroadcasts = usePermissionAccess(DELIVERY_FEATURE_POLICIES.broadcasts.key)
+  const canRetryJob = usePermissionAccess(BROADCAST_JOB_RETRY_KEY)
+  const canRetry = canEditBroadcasts && canRetryJob
   const retryLockedReason = usePermissionLockReason(canRetry)
   const [retryMessage, setRetryMessage] = useState<string | null>(null)
   const [csvBusy, setCsvBusy] = useState(false)

@@ -103,3 +103,18 @@ test('A→B→Aへ戻っても前のAの失敗で新しい取得結果を巻き�
   expect(screen.queryByText('Aのお知らせ')).toBeNull()
   expect(screen.getByText('Aの新しいお知らせ')).toBeTruthy()
 })
+
+test('A→B→Aで店舗情報の読み込みが終わるまでは古いAの範囲を復活させない', async () => {
+  const { api } = await import('@/lib/api')
+  const view = render(<NotificationsV8 />)
+  await screen.findByText('Aのお知らせ')
+  fx.accountLoading = true
+  fx.account = 'account-b'
+  view.rerender(<NotificationsV8 />)
+  fx.account = 'account-a'
+  view.rerender(<NotificationsV8 />)
+  const button = screen.getByRole('button', { name: /すべて既読にする/ }) as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  await act(async () => { button.click() })
+  expect(api.notifications.center.markAllRead).not.toHaveBeenCalled()
+})

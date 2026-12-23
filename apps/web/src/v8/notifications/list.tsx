@@ -96,7 +96,12 @@ export default function NotificationsV8() {
     markingAllRef.current = false
   }
   useEffect(() => { setMarkingAll(false); setRangeChanged(false) }, [renderViewKey])
-  const markAllRange: { state: MarkAllRangeState; scope?: BulkSnapshotScope } = rangeEntry.viewKey === renderViewKey ? rangeEntry : { state: 'loading' }
+  /*
+   * 範囲の印は店・タブに切り替えの番号を足したもの。店の ID だけだと、店の情報を読み込み中に A→B→A と戻った時、
+   * 前の A の範囲を今の A のものと取り違える。
+   */
+  const rangeKeyNow = () => `${viewKeyRef.current}#${viewGeneration.current}`
+  const markAllRange: { state: MarkAllRangeState; scope?: BulkSnapshotScope } = rangeEntry.viewKey === rangeKeyNow() ? rangeEntry : { state: 'loading' }
   /* 読み直しを始める前の、読めていた範囲（1件の既読が全部失敗した時に戻す）。 */
   const rangeEntryRef = useRef(rangeEntry)
   if (rangeEntry.state === 'ready') rangeEntryRef.current = rangeEntry
@@ -127,7 +132,7 @@ export default function NotificationsV8() {
     }
     /* 1件の既読を送っている間に読んだ範囲は使わず、送り終えてから読み直す。 */
     const rangeId = !append && pendingMarksRef.current.size === 0 ? ++rangeRequest.current : null
-    const viewKey = `${selectedAccountId}|${filter}`
+    const viewKey = `${viewKeyRef.current}#${viewGeneration.current}`
     if (rangeId !== null) markSucceededRef.current = false
     if (!append) setMarkAllRange({ state: 'loading' })
     try {
@@ -144,7 +149,10 @@ export default function NotificationsV8() {
         const seen = new Set(current.map((row) => row.id))
         return [...current, ...response.data.items.filter((row) => !seen.has(row.id))]
       })
-      setCounts(response.data.counts)
+      /*
+       * 数は範囲と同じ1ページ目の読み取りでだけ入れる。追加の読み込みで数だけ変えると、画面の数と押した時に送る範囲がずれる。
+       */
+      if (!append) setCounts(response.data.counts)
       if (rangeId !== null && rangeRequest.current === rangeId && pendingMarksRef.current.size === 0) {
         const scope = response.data.readScopes?.[markAllCategoryForTab(filter)]
         setMarkAllRange(scope ? { state: 'ready', scope, viewKey } : { state: 'error', viewKey })
@@ -189,13 +197,14 @@ export default function NotificationsV8() {
     if (!selectedAccountId) return
     const viewKey = viewKeyRef.current
     const generation = viewGeneration.current
+    const rangeKey = rangeKeyNow()
     const id = ++rangeRequest.current
     const isCurrent = () => viewKeyRef.current === viewKey && viewGeneration.current === generation && rangeRequest.current === id
     const before = rangeEntryRef.current
     setMarkAllRange({ state: 'loading' })
     while (pendingMarksRef.current.size > 0) await Promise.allSettled([...pendingMarksRef.current])
     if (!isCurrent()) return
-    if (markSucceededRef.current || before.state !== 'ready' || before.viewKey !== viewKey) void loadRef.current(0, false)
+    if (markSucceededRef.current || before.state !== 'ready' || before.viewKey !== rangeKey) void loadRef.current(0, false)
     else setMarkAllRange(before)
   }
 

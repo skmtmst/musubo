@@ -212,3 +212,32 @@ it('再送の権限が無い人には、再送のボタンを灰色にして理�
     expect(fixture.retryScope).not.toHaveBeenCalled()
   } finally {fixture.role='owner'; forgetStaffIdentity()}
 })
+
+it('配信は閲覧のみで再送の操作鍵だけが残る担当者は再送範囲を読めない', async () => {
+  fixture.role = 'staff'
+  rememberStaffIdentity({ id: 's1', role: 'staff', permissionKeys: ['broadcast.job.retry'], permissionViewKeys: ['/broadcasts'] } as unknown as Parameters<typeof rememberStaffIdentity>[0])
+  fixture.recipients.mockResolvedValue(page(['一人目'], null))
+  try {
+    render(<BroadcastRecipients broadcastId="b1" total={2} version={1} />)
+    await screen.findByText('一人目')
+    const button = screen.getByRole('button', { name: /件を再送/ })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => { fireEvent.click(button) })
+    expect(screen.queryByRole('dialog', { name: '失敗した人へ再送しますか？' })).toBeNull()
+    expect(fixture.retryScope).not.toHaveBeenCalled()
+  } finally { fixture.role = 'owner'; forgetStaffIdentity() }
+})
+
+it('配信の編集権限と再送の操作鍵の両方がある担当者は、再送の窓を開いて範囲を読む', async () => {
+  fixture.role = 'staff'
+  rememberStaffIdentity({ id: 's1', role: 'staff', permissionKeys: ['/broadcasts', 'broadcast.job.retry'], permissionViewKeys: ['/broadcasts'] } as unknown as Parameters<typeof rememberStaffIdentity>[0])
+  fixture.recipients.mockResolvedValue(page(['一人目'], null))
+  try {
+    render(<BroadcastRecipients broadcastId="b1" total={2} version={1} />)
+    await screen.findByText('一人目')
+    const button = screen.getByRole('button', { name: /件を再送/ })
+    expect(button.getAttribute('aria-disabled')).not.toBe('true')
+    await act(async () => { fireEvent.click(button) })
+    expect(fixture.retryScope).toHaveBeenCalledTimes(1)
+  } finally { fixture.role = 'owner'; forgetStaffIdentity() }
+})
