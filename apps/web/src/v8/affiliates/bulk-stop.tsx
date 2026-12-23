@@ -94,7 +94,7 @@ export function AffiliateBulkStopDialog({
   const disabledReason = scopeChanged
     ? '一覧の条件やアカウントが変わりました。閉じて選び直してください。'
     : '止められる対象がありません。閉じて一覧を確かめてください。'
-  const titleCount = session.started ? session.targets.length : shownTargets.length
+  const titleCount = shownTargets.length
 
   return (
     <ConfirmDialog

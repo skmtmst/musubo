@@ -375,6 +375,30 @@ describe('紹介者のまとめて紹介を止める', () => {
     expect(document.body.textContent).toContain('通信が切れました')
   })
 
+  it('一部だけ失敗した後の確認窓では、題の人数も残りの対象人数と一致する', async () => {
+    mocks.archiveAffiliate.mockImplementation(async (id: string) => {
+      if (id === 'af-1') return { success: true }
+      if (id === 'af-2') throw new ApiError(403, JSON.stringify({ error: 'この紹介者を止める権限がありません' }))
+      return { success: false, error: '一時的に処理できませんでした' }
+    })
+
+    render(<AffiliatesV8 />)
+    await flush()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'このページの全員を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
+    const dialog = await screen.findByRole('alertdialog', { name: '3 人の紹介をまとめて止めますか？' })
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'まとめて止める' }))
+    })
+
+    expect(screen.queryByRole('alertdialog', { name: '3 人の紹介をまとめて止めますか？' })).toBeNull()
+    const updatedDialog = screen.getByRole('alertdialog', { name: '2 人の紹介をまとめて止めますか？' })
+    expect(updatedDialog.textContent).toContain('止める対象（2 人）')
+    expect(updatedDialog.textContent).toContain('佐藤紹介、鈴木紹介')
+  })
+
   it('実行の途中で店が切り替わったら、残りの紹介者には送らない', async () => {
     let releaseFirst!: () => void
     mocks.archiveAffiliate.mockImplementation(async (id: string) => {
