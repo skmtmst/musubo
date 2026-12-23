@@ -8,6 +8,7 @@ import { fail } from './restaurant-google.js';
 import { ORDER_STATUS_LABELS, deliveryStore, dispatchFailure, isoOrNull, orderFor } from './restaurant-delivery-common.js';
 import { advanceOrderStatement, pendingIsInProgress, pendingOrderDispatch, settleMarkStatement, usesOrderSendOnce } from './restaurant-delivery-order-send.js';
 import type { DeliveryOrderRow } from './restaurant-delivery-types.js';
+import { pendingResultsFor } from '../services/restaurant-delivery-unconfirmed.js';
 
 /** 操作ごとの行き先。送信の印に残した操作から、確かめた後の注文の状態を決める。 */
 const ACTION_TARGETS: Partial<Record<DeliveryAction, { to: DeliveryOrderStatus; timeColumn: 'accepted_at' | 'ready_at' | 'handed_over_at' | 'canceled_at' }>> = {
@@ -113,13 +114,24 @@ async function record(
         WHERE id = ? AND status = 'pending' AND version = ?
           AND EXISTS (SELECT 1 FROM rt_delivery_orders WHERE id = ? AND store_id = ? AND version = ?)`)
         .bind(settleStatus, errorCode, now, now, mark.id, mark.version, order.id, store.id, order.version)];
-  // 同じ注文に前から残っている印（この仕組みより前の残骸など）も、人の確かめた結果で一緒に閉じる。
-  const rest = db.prepare(`UPDATE rt_delivery_dispatches
-      SET status = ?, error_code = ?, next_attempt_at = NULL,
-          completed_at = ?, version = version + 1, updated_at = ?
-    WHERE store_id = ? AND target_kind = 'order' AND target_id = ? AND status = 'pending' AND id <> ?
-      AND changes() >= 1`)
-    .bind(settleStatus, errorCode, now, now, store.id, order.id, mark.id);
+  // 同じ注文に前から残っている印（この仕組みより前の残骸など）の扱い。
+  // - 通っていた：注文の状態はこの結果で決まる。同じ操作の印は同じ結果、別の操作の印は「後の結果で決まった」として閉じる
+  //   （別の操作が通っていなかったとは書かない）。
+  // - 通っていなかった：同じ操作の印だけを閉じる。別の操作の印は結果不明のまま残し、次にその操作を確かめてもらう
+  //   （残っている間は押し直しも止まる）。
+  const rest = applied
+    ? db.prepare(`UPDATE rt_delivery_dispatches
+          SET status = 'succeeded', error_code = CASE WHEN action = ? THEN ? ELSE 'delivery_confirmed_superseded' END,
+              next_attempt_at = NULL, completed_at = ?, version = version + 1, updated_at = ?
+        WHERE store_id = ? AND target_kind = 'order' AND target_id = ? AND status = 'pending' AND id <> ?
+          AND changes() >= 1`)
+      .bind(pending.action, errorCode, now, now, store.id, order.id, mark.id)
+    : db.prepare(`UPDATE rt_delivery_dispatches
+          SET status = 'failed', error_code = ?, next_attempt_at = NULL,
+              completed_at = ?, version = version + 1, updated_at = ?
+        WHERE store_id = ? AND target_kind = 'order' AND target_id = ? AND status = 'pending' AND id <> ?
+          AND action = ? AND changes() >= 1`)
+      .bind(errorCode, now, now, store.id, order.id, mark.id, pending.action);
   // 受け付けられていなかった時は、注文の版を1つ進めて押し直せるようにする（状態はそのまま）。
   const bump = applied ? [] : [db.prepare(`UPDATE rt_delivery_orders SET version = version + 1, updated_at = ?
       WHERE id = ? AND store_id = ? AND version = ? AND changes() = 1`)
@@ -131,6 +143,9 @@ async function record(
 
   const status = advance && next ? next.to : order.status;
   const changed = advance || !applied;
+  // まだ確かめていない印（別の操作の結果不明）が残っていれば返す。画面は続けてそれを確かめてもらう。
+  const remaining = applied ? null
+    : (await pendingResultsFor(db, store.id, [order.id], now).catch(() => null))?.get(order.id) ?? null;
   // 誰が・いつは監査の記録そのものに残る。ここでは確かめた結果と操作だけを足す（お客さまの情報は入れない）。
   auditLog(c, 'restaurant.delivery.order.confirm_result', target, {
     result: 'success',
@@ -147,6 +162,7 @@ async function record(
       version: changed ? order.version + 1 : order.version,
       updatedAt: changed ? isoOrNull(now) : null,
     },
+    pendingResult: remaining,
   });
 }
 

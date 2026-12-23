@@ -521,6 +521,51 @@ describe('結果が分からない送信は普通の操作で送り直さない�
       expect(deliveryCalls).toHaveLength(1);
     });
 
+    /** 古い「受け付け」と新しい「断る」が、どちらも結果不明のまま残っている注文（この仕組みより前の記録など）。 */
+    function seedAcceptThenReject(): void {
+      seedOrder({ status: 'new', version: 1 });
+      for (const [id, action, at] of [['old-accept', 'accept', NOW_SEC - 900], ['new-reject', 'reject', NOW_SEC - 600]] as const) {
+        testDb.raw.prepare(`INSERT INTO rt_delivery_dispatches
+          (id, account_id, store_id, service, action, target_kind, target_id, status, error_code, attempts,
+           requested_at, created_at, updated_at)
+          VALUES (?, 'account-2', 'store-shibuya', 'demaecan', ?, 'order', 'order-1', 'pending',
+           'delivery_result_unknown', 1, ?, ?, ?)`).run(id, action, at, at, at);
+      }
+    }
+
+    it('「通っていなかった」は同じ操作の印だけを閉じ、別の操作の印は結果不明のまま残して次に確かめてもらう', async () => {
+      seedAcceptThenReject();
+      const response = await confirm({ expectedVersion: 1, expectedPendingId: 'new-reject', outcome: 'not_applied' });
+      expect(response.status).toBe(200);
+      // 返事に残っている印を載せる。画面は「もう一度操作できます」ではなく、続けてこの印を確かめてもらう。
+      expect(await response.json()).toMatchObject({
+        orderChanged: false,
+        order: { status: 'new', version: 2 },
+        pendingResult: { id: 'old-accept', action: 'accept', state: 'unknown' },
+      });
+      expect(dispatchRows().map((row) => [row.id, row.status, row.error_code])).toEqual([
+        ['old-accept', 'pending', 'delivery_result_unknown'],
+        ['new-reject', 'failed', 'delivery_confirmed_not_applied'],
+      ]);
+      // 残りの印がある間は、押し直しても外へ出さない。
+      external(ok);
+      const again = await accept({ expectedVersion: 2 });
+      expect(again.status).toBe(409);
+      expect(await again.json()).toMatchObject({ data: { outcome: 'unknown', alreadyPending: true, pendingResult: { id: 'old-accept' } } });
+      expect(deliveryCalls).toHaveLength(0);
+    });
+
+    it('「通っていた」はほかの操作の印も閉じるが、「通っていなかった」とは書かず、後の結果で決まったと残す', async () => {
+      seedAcceptThenReject();
+      const response = await confirm({ expectedVersion: 1, expectedPendingId: 'new-reject', outcome: 'applied' });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ orderChanged: true, order: { status: 'rejected' }, pendingResult: null });
+      expect(dispatchRows().map((row) => [row.id, row.status, row.error_code])).toEqual([
+        ['old-accept', 'succeeded', 'delivery_confirmed_superseded'],
+        ['new-reject', 'succeeded', 'delivery_confirmed_applied'],
+      ]);
+    });
+
     it('読んだ後に印の版が変わったら、注文も印も1行も書かずに 409 を返す', async () => {
       await unknownAccept();
       const original = testDb.db.prepare.bind(testDb.db);
