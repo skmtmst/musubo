@@ -6,7 +6,7 @@ export type { ResearchQuestion } from './asset-initial'
 export { assetInitial } from './asset-initial'
 
 import CouponSettings, { CouponGuide } from './coupon-settings'
-import { couponDraftBlanks, couponDraftPayload, couponDraftProblems, initialCouponDraft } from './coupon-draft'
+import { couponDraftPayload, couponDraftProblems, couponDraftSaveProblems, initialCouponDraft } from './coupon-draft'
 import StoredAssetEditor, { createCouponLiveGeneration, useCouponWriteLock, type CouponLiveGeneration } from './stored-asset-editor'
 import { AssetPublishError, useCouponPersistence } from './use-coupon-persistence'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
@@ -446,14 +446,14 @@ function TemplateAssetForm({ kind, visual = false, host, existing, pendingWrites
    */
   const publishCheck = useRef(true)
   const draftLeniency = () => standalone && !publishCheck.current
-  const couponBlanks = couponDraftBlanks(couponDraft)
   fields.define('name', 'テンプレート名', () => (name.trim() ? null : `${meta.title}名を入力してください`), { required: true })
   const couponExtras = couponDraftPayload(couponDraft, initialPayload)
   const couponProblems = couponDraftProblems(couponDraft, initialPayload)
+  const couponSaveProblems = couponDraftSaveProblems(couponDraft, initialPayload)
   if (kind === 'coupon') {
     fields.define('couponTitle', 'クーポン名', () => !couponTitle.trim() && (standalone || !initialPayload || Boolean(initialPayload.title)) ? 'クーポン名を入力してください' : couponTitle.length > 60 && (couponTitle !== init?.couponTitle || 'couponType' in couponExtras) ? 'クーポン名は60文字以内で入力してください' : null, { required: standalone || !initialPayload || Boolean(initialPayload.title) })
     for (const [key, label] of [['benefit', '割引の内容'], ['conditions', '利用条件'], ['code', 'クーポンコード'], ['instructions', '利用ガイド']] as const) {
-      fields.define(key, label, () => draftLeniency() && key !== 'conditions' && couponBlanks[key] ? null : couponProblems[key])
+      fields.define(key, label, () => draftLeniency() ? couponSaveProblems[key] : couponProblems[key])
     }
     fields.define('tapExtras', 'ボタンの追加処理', () => tapExtrasError(tapExtras))
     fields.define('start', '使える期間の開始', () => (couponStartsAt || draftLeniency() ? null : '開始を入力してください'), { required: true })

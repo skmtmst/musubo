@@ -66,9 +66,26 @@ export function couponDraftBlanks(draft: CouponDraft) {
   const benefit = draft.couponType === 'discount'
     ? draft.mode === 'amount' ? blank(draft.amount)
       : draft.mode === 'percent' ? blank(draft.percent)
-      : draft.mode === 'price' ? blank(draft.before) || blank(draft.after) : false
+      : draft.mode === 'price' ? blank(draft.before) && blank(draft.after) : false
     : draft.couponType === 'cashback'
       ? draft.cashbackMode === 'amount' ? blank(draft.cashbackAmount) : draft.cashbackMode === 'percent' ? blank(draft.cashbackPercent) : false
       : false
   return { benefit, code: draft.showCode && blank(draft.code), instructions: blank(draft.instructions) }
+}
+
+/** 下書きの保存で止める物。空の欄は許し、入っている値は公開と同じ決まりで1つずつ確かめる。 */
+export function couponDraftSaveProblems(draft: CouponDraft, original?: Record<string, unknown>) {
+  const filled = (value: string) => Boolean(value.trim())
+  // 割引前・割引後の片方だけが入っている時は、空の側を入っている値と食い違わない数で埋めて確かめる。
+  const checked = draft.mode === 'price' && filled(draft.before) !== filled(draft.after)
+    ? filled(draft.before) ? { ...draft, after: '0' } : { ...draft, before: String(Number(draft.after) + 1) }
+    : draft
+  const problems = couponDraftProblems(checked, original)
+  const blanks = couponDraftBlanks(draft)
+  return {
+    benefit: blanks.benefit ? null : problems.benefit,
+    conditions: problems.conditions,
+    code: blanks.code ? null : problems.code,
+    instructions: blanks.instructions ? null : problems.instructions,
+  }
 }

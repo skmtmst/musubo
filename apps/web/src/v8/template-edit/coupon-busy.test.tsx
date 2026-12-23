@@ -1170,6 +1170,19 @@ describe('下書きは名前だけで保存し、公開するときに足りな�
     expect(alerts()).not.toContain('終了を入力してください')
   })
 
+  it('割引前だけに0を入れ割引後が空のまま下書きを保存すると、送らずに割引の欄を示す', async () => {
+    state.search = ''
+    render(<><CouponEditPage /><ToastHost /></>)
+    await flush()
+    fireEvent.change(screen.getByLabelText('クーポン名'), { target: { value: '春の来店お礼' } })
+    fireEvent.click(screen.getByRole('radio', { name: '割引前と割引後の値段' }))
+    fireEvent.change(screen.getByLabelText('割引前の金額'), { target: { value: '0' } })
+    await act(async () => { fireEvent.click(draftButton()) })
+    await flush()
+    expect(state.assetsCreate).not.toHaveBeenCalled()
+    expect(alerts().some((text) => text?.includes('割引前より低い割引後の金額'))).toBe(true)
+  })
+
   it('名前も空なら下書きでも保存せず、クーポン名の欄だけを示す', async () => {
     state.search = ''
     render(<><CouponEditPage /><ToastHost /></>)
