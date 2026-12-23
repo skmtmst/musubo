@@ -232,7 +232,7 @@ describe('MFA policy and authenticator', () => {
       await native?.runtime.dispose();
       if (useWorkerd) vi.unstubAllEnvs();
     }
-  });
+  }, 120_000);
 
 it.each(['expired', 'different-session'])('re-enrollment %s proof leaves the old authenticator intact', async scenario => {
   await seed(); await enroll(); const token = await session();

@@ -252,7 +252,7 @@ export async function updateForm(
            updated_at = ?,
            revision = revision + 1,
            content_revision = content_revision + 1
-       WHERE id = ? AND content_revision = ? AND ${validRestaurantCoursesSql}`,
+       WHERE id = ? AND content_revision = ? AND ${validRestaurantCoursesSql} RETURNING id`,
     )
     .bind(
       'folderId' in input ? 1 : 0,
@@ -300,7 +300,7 @@ export async function updateForm(
     SELECT ?,'form_draft_save',?,COALESCE(s.tenant_id,'${DEFAULT_TENANT_ID}'),'business',s.id,s.role,'form.draft_saved','form',?,'success',json_object('contentRevision',?,'staffName',s.name),? FROM staff_members s WHERE s.id=? AND s.is_active=1 AND changes()=1`)
     .bind(crypto.randomUUID(),JSON.stringify([id,expectedContentRevision+1]),id,expectedContentRevision+1,now,actorId), ...formMediaUsageStatements(db, id)]))[0]:(await db.batch([update, ...formMediaUsageStatements(db, id)]))[0];
 
-  if ((result.meta?.changes ?? 0) !== 1) {
+  if (result.results.length !== 1) {
     const valid = await db.prepare(`SELECT ${validRestaurantCoursesSql} AS valid`)
       .bind(input.fields ?? existing.fields, 'layout' in input ? (input.layout ?? null) : existing.layout).first<{valid:number}>();
     if (!valid?.valid) return {kind:'restaurant_course_unavailable'};

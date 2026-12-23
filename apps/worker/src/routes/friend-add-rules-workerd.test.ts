@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { Hono } from 'hono';
-import { archiveFormAtRevision, assignTagToGroup, setFormFolder, unarchiveFormAtRevision } from '@line-crm/db';
+import { archiveFormAtRevision, assignTagToGroup, setFormFolder, unarchiveFormAtRevision, updateForm } from '@line-crm/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Miniflare } from 'miniflare';
 import type { Env } from '../worker-env.js';
@@ -148,6 +148,20 @@ describe('他の定義でもトリガーによる更新を成功件数に数え�
     const archived = await archiveFormAtRevision(db, 'form', before!.revision);
     expect(archived).toMatchObject({ status: 'archived', revision: before!.revision + 1 });
     expect(await unarchiveFormAtRevision(db, 'form', archived!.revision)).toMatchObject({ status: 'active', revision: archived!.revision + 1 });
+  });
+
+  it('フォームの内容とフォルダを同時に保存し、古い版を拒否する', async () => {
+    await db.batch([
+      db.prepare("INSERT INTO folders(id,kind,account_id,name) VALUES('form-edit-folder','form',?,'編集')").bind(accountId),
+      db.prepare("INSERT INTO forms(id,name,is_active) VALUES('form-edit','元の名前',0)"),
+      db.prepare("INSERT INTO form_accounts(form_id,line_account_id) VALUES('form-edit',?)").bind(accountId),
+      db.prepare("INSERT INTO staff_members(id,name,role,api_key) VALUES('form-editor','編集者','owner','fixture-form-editor')"),
+    ]);
+    const saved = await updateForm(db, 'form-edit', { name: '保存した名前', folderId: 'form-edit-folder' }, 1, 'form-editor');
+    expect(saved).toMatchObject({ kind: 'updated', form: { name: '保存した名前', folder_id: 'form-edit-folder', content_revision: 2 } });
+    expect(await updateForm(db, 'form-edit', { name: '古い編集' }, 1, 'form-editor')).toMatchObject({ kind: 'conflict' });
+    expect(await db.prepare("SELECT COUNT(*) AS count FROM audit_events WHERE action='form.draft_saved' AND target_id='form-edit'").first()).toEqual({ count: 1 });
+    expect(await updateForm(db, 'form-edit', { name: '次の編集', folderId: null }, 2)).toMatchObject({ kind: 'updated', form: { name: '次の編集', folder_id: null, content_revision: 3 } });
   });
 
   it('タグの移動・解除が成功し、存在しないフォルダへは移動できない', async () => {
