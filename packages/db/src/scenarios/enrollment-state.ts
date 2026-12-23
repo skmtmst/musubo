@@ -171,7 +171,7 @@ export async function retryFailedFriendScenario(
   const now = jstNow();
   const [, result] = await db.batch([
     db.prepare(`UPDATE outbound_send_requests SET retryable=1,next_retry_at=NULL
-      WHERE status='failed' AND failure_code='COUPON_NOT_DELIVERABLE'
+      WHERE status='failed' AND failure_code IN ('COUPON_NOT_DELIVERABLE','COUPON_NOT_DELIVERABLE_UNSENT')
         AND substr(resource_id,1,length(?))=?
         AND EXISTS(SELECT 1 FROM friend_scenarios WHERE id=? AND status='paused' AND pause_reason='coupon_not_deliverable')`
     ).bind(`scenario-step:${id}:`, `scenario-step:${id}:`, id),

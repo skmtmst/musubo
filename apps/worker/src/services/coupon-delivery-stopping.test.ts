@@ -33,7 +33,7 @@ it('定期配信は未公開クーポンを1回で停止し、後続tickで再�
   await processStepDeliveries(t.db, { pushMessage } as never);
   expect(pushMessage).toHaveBeenCalledTimes(1);
   expect(t.raw.prepare('SELECT status,pause_reason FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({ status: 'paused', pause_reason: 'coupon_not_deliverable' });
-  expect(t.raw.prepare('SELECT status,failure_code,retryable FROM outbound_send_requests').get()).toEqual({ status: 'failed', failure_code: 'COUPON_NOT_DELIVERABLE', retryable: 0 });
+  expect(t.raw.prepare('SELECT status,failure_code,retryable FROM outbound_send_requests').get()).toEqual({ status: 'failed', failure_code: 'COUPON_NOT_DELIVERABLE_UNSENT', retryable: 0 });
 });
 
 it('即時1通目の未公開クーポンでcronへ戻さない', async () => {
@@ -57,7 +57,7 @@ it('管理画面・予約送信・リマインド・自動化の失敗分類は�
   expect(classifyLinePushError(error)).toMatchObject({ code: 'coupon_not_deliverable', message: COUPON_DELIVERY_MESSAGE, retryable: false });
 });
 
-it('実際の公開状態検査で監査は一件、公開後も自動送信せず手動再送で一度だけ届く', async () => {
+it('実際の公開状態検査で監査は一件、48時間後の公開後も自動送信せず手動再送で一度だけ届く', async () => {
   const { withCouponDeliveryGuard } = await import('./coupon-delivery-guard.js');
   const { retryFailedFriendScenario } = await import('@line-crm/db');
   const { LineClient } = await import('@line-crm/line-sdk');
@@ -79,15 +79,81 @@ it('実際の公開状態検査で監査は一件、公開後も自動送信せ�
     await tick();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(t.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='coupon.delivery_skipped'").get()).toEqual({n:1});
+    vi.setSystemTime(new Date('2026-12-03T00:00:00Z'));
+    expect(await retryFailedFriendScenario(t.db,enrollment.id)).toMatchObject({status:'active'});
+    await tick();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(t.raw.prepare('SELECT status,pause_reason FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({status:'paused',pause_reason:'coupon_not_deliverable'});
+    vi.setSystemTime(new Date('2026-12-05T00:00:00Z'));
     t.raw.prepare("UPDATE broadcast_message_assets SET published_version=1 WHERE id='coupon'").run();
     await tick();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await retryFailedFriendScenario(t.db,enrollment.id)).toMatchObject({status:'active'});
     await tick();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(t.raw.prepare('SELECT created_at FROM outbound_send_requests').get()).toEqual({created_at:'2026-12-05T00:00:00.000Z'});
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(t.raw.prepare('SELECT status FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({status:'completed'});
     expect(t.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='coupon.delivery_skipped'").get()).toEqual({n:1});
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('送達不明の回復中にクーポンが拒否されても、未送信の証明にしない', async () => {
+  const { enrollment } = await seed();
+  const { retryFailedFriendScenario } = await import('@line-crm/db');
+  const pushMessage = vi.fn()
+    .mockRejectedValueOnce(new Error('network timeout'))
+    .mockRejectedValueOnce(new CouponDeliveryBlockedError());
+  await processStepDeliveries(t.db, { pushMessage } as never);
+  vi.setSystemTime(new Date('2026-12-01T00:06:00Z'));
+  await processStepDeliveries(t.db, { pushMessage } as never);
+  expect(pushMessage).toHaveBeenCalledTimes(2);
+  expect(t.raw.prepare('SELECT status,pause_reason FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({status:'paused',pause_reason:'delivery_unconfirmed'});
+  expect(t.raw.prepare('SELECT status,retryable FROM outbound_send_requests').get()).toEqual({status:'unknown',retryable:0});
+  vi.setSystemTime(new Date('2026-12-03T00:00:00Z'));
+  expect(await retryFailedFriendScenario(t.db,enrollment.id)).toBeNull();
+  await processStepDeliveries(t.db, { pushMessage } as never);
+  expect(pushMessage).toHaveBeenCalledTimes(2);
+});
+
+it('回復でleaseを引き継いだ後、古い処理は未送信の証明を上書きできない', async () => {
+  const { enrollment } = await seed();
+  const { reserveOutboundSend, hashOutboundPayload } = await import('./outbound-idempotency.js');
+  const { pauseScenarioForCoupon } = await import('./coupon-scenario-pause.js');
+  const args = { key: crypto.randomUUID(), channel:'line' as const, resourceId:`scenario-step:${enrollment.id}:step`,
+    payloadHash:await hashOutboundPayload('message'), retryInProgress:true, renewInProgressLease:true,
+    now:new Date().toISOString() };
+  const first = await reserveOutboundSend(t.db,args);
+  expect(first.kind).toBe('acquired');
+  if(first.kind !== 'acquired') throw new Error('first reservation failed');
+  t.raw.prepare("UPDATE friend_scenarios SET status='delivering' WHERE id=?").run(enrollment.id);
+  vi.setSystemTime(new Date('2026-12-01T00:06:00Z'));
+  const recovered = await reserveOutboundSend(t.db,{...args,now:new Date().toISOString()});
+  expect(recovered.kind).toBe('retry');
+  if(recovered.kind !== 'retry') throw new Error('recovery reservation failed');
+  await pauseScenarioForCoupon(t.db,enrollment.id,{key:args.key,leaseToken:first.leaseToken,neverSent:true});
+  expect(t.raw.prepare('SELECT status,lease_token FROM outbound_send_requests').get()).toEqual({status:'in_progress',lease_token:recovered.leaseToken});
+  expect(t.raw.prepare('SELECT status FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({status:'delivering'});
+  expect(recovered.leaseToken).not.toBe(first.leaseToken);
+});
+
+it.each([
+  ["旧記録", "failure_code='COUPON_NOT_DELIVERABLE'"],
+  ["受理記録のある行", "response_id='accepted'"],
+  ["完了時刻のある行", "completed_at='2026-12-01T00:00:00Z'"],
+])('%sのクーポン拒否は過去のLINE送信を否定できないため24時間の制限を保つ', async (_name, update) => {
+  const { enrollment } = await seed();
+  const { retryFailedFriendScenario } = await import('@line-crm/db');
+  const pushMessage = vi.fn().mockRejectedValueOnce(new CouponDeliveryBlockedError());
+  await processStepDeliveries(t.db, { pushMessage } as never);
+  t.raw.prepare(`UPDATE outbound_send_requests SET ${update}`).run();
+  vi.setSystemTime(new Date('2026-12-03T00:00:00Z'));
+  expect(await retryFailedFriendScenario(t.db,enrollment.id)).toMatchObject({status:'active'});
+  await processStepDeliveries(t.db, { pushMessage } as never);
+  expect(pushMessage).toHaveBeenCalledTimes(1);
+  expect(t.raw.prepare('SELECT status,pause_reason FROM friend_scenarios WHERE id=?').get(enrollment.id)).toEqual({status:'paused',pause_reason:'delivery_unconfirmed'});
+  expect(t.raw.prepare('SELECT status,failure_code FROM outbound_send_requests').get()).toEqual({status:'unknown',failure_code:'LINE_RETRY_KEY_EXPIRED'});
 });
 
 it('Webhookの子送信を拒否で確定し、親が回復しても同じ送信を繰り返さない', async () => {
