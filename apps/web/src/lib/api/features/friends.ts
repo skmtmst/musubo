@@ -181,5 +181,11 @@ export const friendsMethods = {
       fetchApi<ApiResponse<{ id: string | null; name: string | null; isDefault: boolean }>>(
         `/api/friends/${id}/rich-menu`,
       ),
+    /** この友だちだけに出すリッチメニュー（LINE 側の番号）を付ける。お客さまの LINE の表示がすぐ変わる。 */
+    linkRichMenu: (id: string, richMenuId: string) =>
+      fetchApi<ApiResponse<null>>(`/api/friends/${id}/rich-menu`, { method: 'POST', body: JSON.stringify({ richMenuId }) }),
+    /** この友だちだけの指定を外し、みんなと同じメニューに戻す。 */
+    unlinkRichMenu: (id: string) =>
+      fetchApi<ApiResponse<null>>(`/api/friends/${id}/rich-menu`, { method: 'DELETE' }),
   },
 }
