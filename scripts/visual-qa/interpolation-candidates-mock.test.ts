@@ -4,7 +4,7 @@
  * 無いと［差し込む］の窓の中が「候補を読み込めませんでした」になり、撮った絵で候補が見えない。
  */
 import { describe, expect, it } from 'vitest'
-import type { InterpolationCandidate, InterpolationCandidatesResponse } from '@line-crm/shared'
+import type { InterpolationCandidate, InterpolationCandidatesResponse } from '../../packages/shared/src/interpolation-catalog'
 // @ts-expect-error 画面確認用のスクリプトは素のJS。型定義は持たない。
 import { interpolationCandidatesRead } from './mock-interpolation.mjs'
 // @ts-expect-error 画面確認用のスクリプトは素のJS。型定義は持たない。
