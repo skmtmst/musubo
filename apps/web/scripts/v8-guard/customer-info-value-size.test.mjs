@@ -5,7 +5,7 @@ import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 
 /*
-  顧客情報の欄（友だちの詳細の左の欄）の値の文字（オーナー指摘「ここのフォントがでかい」）。
+  顧客情報の欄（友だちの詳細の左の欄）の値の文字。
   CSS の文字を読むのではなく、書き出した画面を実ブラウザで開き、計算後の大きさと太さを測る。
   - 値は左の項目名と同じ大きさ
   - 中身がある値は太字（V8 の太字は 600）、中身が無い値（未設定・なし）は 400
@@ -25,19 +25,34 @@ function measure(breakIt = false) {
     for (const empty of document.querySelectorAll('[data-customer-info-panel] [data-empty-value]')) empty.style.fontWeight = '600'
   }
   const out = []
+  const VALUE = '[class*="customer-info-panel_value__"], [data-empty-value]'
   for (const panel of document.querySelectorAll('[data-customer-info-panel]')) {
+    const firstLabel = panel.querySelector('dt')
+    const panelLabelSize = firstLabel ? getComputedStyle(firstLabel).fontSize : null
+    const seen = new Set()
+    // 項目名と値の行（dt と dd）。
     for (const dt of panel.querySelectorAll('dt')) {
       const dd = dt.nextElementSibling
       if (!dd || dd.tagName !== 'DD' || !dd.textContent.trim()) continue
       const box = dd.querySelector(':scope > span') ?? dd
       if (box.closest('button, a, [role="button"]')) continue
-      const label = getComputedStyle(dt)
+      seen.add(box)
       const value = getComputedStyle(box)
-      out.push({ label: dt.textContent.trim(), labelSize: label.fontSize, size: value.fontSize, weight: Number(value.fontWeight), empty: box.hasAttribute('data-empty-value') })
+      out.push({ label: dt.textContent.trim(), labelSize: getComputedStyle(dt).fontSize, size: value.fontSize, weight: Number(value.fontWeight), empty: box.hasAttribute('data-empty-value'), text: box.textContent.trim() })
+    }
+    // 組の本文に置いた値（リッチメニュー・メモの空など）。大きさは欄の項目名にそろえる。
+    for (const box of panel.querySelectorAll(VALUE)) {
+      if (seen.has(box) || !box.textContent.trim() || box.closest('button, a, [role="button"], dd')) continue
+      const group = box.closest('section')?.getAttribute('aria-label') ?? '組の本文'
+      const value = getComputedStyle(box)
+      out.push({ label: group, labelSize: panelLabelSize, size: value.fontSize, weight: Number(value.fontWeight), empty: box.hasAttribute('data-empty-value'), text: box.textContent.trim() })
     }
   }
   return out
 }
+
+/** 中身が無いことを言う文言。これを中身がある値の形（太字）で出してはいけない。 */
+const EMPTY_WORDS = /^(設定なし|未設定|なし|未割り当て|—|-)$|ありません$/
 
 function problems(rows) {
   return rows.flatMap((row) => {
@@ -45,6 +60,7 @@ function problems(rows) {
     if (row.size !== row.labelSize) found.push(`${row.label}: 値 ${row.size} ≠ 項目名 ${row.labelSize}`)
     if (row.empty && row.weight !== 400) found.push(`${row.label}: 空の値が ${row.weight}`)
     if (!row.empty && row.weight !== 600) found.push(`${row.label}: 中身がある値が ${row.weight}`)
+    if (!row.empty && EMPTY_WORDS.test(row.text)) found.push(`${row.label}: 空の文言「${row.text}」が中身の形`)
     return found
   })
 }
@@ -64,7 +80,15 @@ test('顧客情報の欄の値は項目名と同じ大きさで、中身があ�
         if (await page.locator('[data-customer-rail][data-collapsed]').count()) await page.getByRole('button', { name: '顧客情報', exact: true }).click()
         await page.locator('[data-customer-info-panel] dt').first().waitFor()
         await page.waitForFunction(() => document.querySelectorAll('[data-customer-info-panel] [data-empty-value]').length > 0)
+        // 「顧客情報をすべて表示」で開く下の段も同じ決まりで測る。
+        const more = page.getByRole('button', { name: '顧客情報をすべて表示' })
+        assert.equal(await more.count(), 1, '顧客情報をすべて表示のボタンが無い')
+        const beforeMore = (await page.evaluate(measure, false)).length
+        await more.click()
+        await page.getByRole('button', { name: '顧客情報を閉じる' }).waitFor()
         const rows = await page.evaluate(measure, false)
+        assert.ok(rows.length > beforeMore, `下の段を開いても測る数が増えない: ${beforeMore} → ${rows.length}`)
+        assert.ok(rows.some((row) => row.label === 'リッチメニュー'), `リッチメニューの値が測れていない: ${JSON.stringify(rows)}`)
         assert.ok(rows.filter((row) => !row.empty).length >= 2, `中身がある値が測れていない: ${JSON.stringify(rows)}`)
         assert.ok(rows.some((row) => row.empty), `空の値が測れていない: ${JSON.stringify(rows)}`)
         assert.deepEqual(problems(rows), [], JSON.stringify(rows))
@@ -79,6 +103,8 @@ test('顧客情報の欄の値は項目名と同じ大きさで、中身があ�
         }
         assert.ok(broken.some((line) => line.includes('≠ 項目名')), `大きさの崩れを見逃した: ${JSON.stringify(broken)}`)
         assert.ok(broken.some((line) => line.includes('空の値が 600')), `空の値の太さの崩れを見逃した: ${JSON.stringify(broken)}`)
+        // 空の文言を中身の形で出す崩れ（「設定なし」を太字の値で出す）も見つかること。
+        assert.deepEqual(problems([{ label: 'リッチメニュー', labelSize: '12px', size: '12px', weight: 600, empty: false, text: '設定なし' }]), ['リッチメニュー: 空の文言「設定なし」が中身の形'])
         console.log(JSON.stringify({ width, measured: rows.length, filled: rows.filter((row) => !row.empty).length, empty: rows.filter((row) => row.empty).length, labelSize: rows[0]?.labelSize, brokenFound: broken.length }))
       } finally { await page.close() }
     }

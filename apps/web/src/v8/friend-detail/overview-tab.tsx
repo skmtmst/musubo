@@ -257,8 +257,10 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
           <button type="button" className={styles.retry} onClick={() => void data.loadRichMenu()}>もう一度読み込む</button>
         </p>
       ) : (
-        richMenuStatus === 'ready'
+        richMenuStatus === 'ready' && richMenu?.id
           ? <span className={customerPanelStyles.value} title={richMenuDisplayName(richMenu)}>{richMenuDisplayName(richMenu)}</span>
+          : richMenuStatus === 'ready'
+          ? <CustomerInfoEmpty>{richMenuDisplayName(richMenu)}</CustomerInfoEmpty>
           : <CustomerInfoEmpty>{emptyValue('unknown')}</CustomerInfoEmpty>
       )}</> },
         { key: 'memo', label: 'メモ', action: <PermissionGatedButton allowed={perms.editSupport} variant="text" size="inline" actionWording onClick={onEditSupport}>編集</PermissionGatedButton>, content: support?.notes ? <p className={styles.memo}>{support.notes}</p> : <CustomerInfoEmpty>メモはありません</CustomerInfoEmpty> }]}
@@ -290,7 +292,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
       </div>}
     />
   </aside></CustomerInfoRail><DeliveryConsentDrawer open={consentOpen} friendId={friendId} friendName={realName || friend.displayName} friendAccountId={friend.lineAccountId ?? null} selectedAccountId={selectedAccountId} rows={consents.rows} canEdit={perms.manage} status={consents.status} onRetry={() => consents.reload()} onClose={() => setConsentOpen(false)} onSaved={consents.reload} />
-    {/* 共通の選ぶ窓（左にフォルダ・上に検索・右に候補・選んだものの帯）。保存は今付いているタグとの差（増えた分・外した分）だけを送る。 */}
+    {/* 共通の選ぶ窓（左にフォルダ・上に検索・右に候補・選んだものの帯）。保存は今付いているタグとの差（増えた分を付け、減った分を外す）だけを送る。 */}
     {richMenuPickerOpen && perms.manage ? <FriendRichMenuPicker friendId={friendId} accountId={friend.lineAccountId ?? selectedAccountId ?? null} current={richMenu} onChanged={data.replaceRichMenu} onClose={() => setRichMenuPickerOpen(false)} /> : null}
     {tagDialogOpen && perms.editSupport ? <SaveErrorScope errors={saveErrors}><EntityMultiPickerDialog
       title="タグを編集"
