@@ -21,6 +21,7 @@ import { useCallback,useEffect,useMemo,useRef,useState,type SetStateAction } fro
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { canWriteRole } from '@/v8/restaurant/dashboard/public/summarize/index'
 import { useStoreToday } from '@/v8/restaurant/dashboard/public/use-store-today/index'
+import { useFutureVisitConfirm } from '@/v8/restaurant-reservations/public/future-visit-confirm/index'
 import { ANALYTICS_TAB_IDS,analyticsWindow,toAnalytics,toLayout,toToday } from './adapter'
 import { STYLE_CONFIG,rangeFromParam,tabFromParam,viewFromParam,type DashboardView } from './config'
 import { jstToday } from './date-range'
@@ -332,8 +333,29 @@ export function useStyleDashboard(style: IndustryStyle) {
     setBusy(row.id)
     try { await fn(); notifyToast(ok) } catch (caught) { notifyToast(japaneseDetailOf(caught) || fail, { tone: 'error' }) } finally { await reload(); setBusy('') }
   }
+  /* 先の日付の予約は来店にする前に、予約台帳と同じ窓で確かめる。今日の表に無い予約（日付を変えて見ている時）は1件を読み、店の暦の判定と版を受け取る。 */
+  const futureVisit = useFutureVisitConfirm(scope)
+  const visitChecking = useRef(false)
+  const markRestaurantVisit = async (row: StyleRow, id: string) => {
+    if (visitChecking.current) return
+    visitChecking.current = true
+    const startedIn = scope
+    let expectedVersion: number
+    try {
+      const known = store.today?.find((r) => r.id === id)
+      const target = known
+        ? { customerName: known.customer_name, startsAt: known.starts_at, warning: known.attendanceWarning, version: known.customer_version ?? 1 }
+        : await restaurantTestApi.reservationEntry(accountId, id).then(({ data: { reservation: r } }) => ({ customerName: r.customerName, startsAt: r.startsAt, warning: r.attendanceWarning, version: r.version }))
+      if (currentScope.current !== startedIn || !(await futureVisit.confirm(target))) return
+      expectedVersion = row.booking?.version ?? target.version
+    } catch (caught) {
+      notifyToast(japaneseDetailOf(caught) || '来店にできませんでした。', { tone: 'error' })
+      return
+    } finally { visitChecking.current = false }
+    return run(row, () => restaurantTestApi.postSeatVisitMark(accountId, id, { kind: 'visited', expectedVersion, requestId: crypto.randomUUID() }), '来店にしました。', '来店にできませんでした。')
+  }
   const markVisit = (row: StyleRow) => {
-    if (style === 'restaurant' && row.reservationId) return run(row, () => restaurantTestApi.postSeatVisitMark(accountId, row.reservationId!, { kind: 'visited', expectedVersion: version(row), requestId: crypto.randomUUID() }), '来店にしました。', '来店にできませんでした。')
+    if (style === 'restaurant' && row.reservationId) return markRestaurantVisit(row, row.reservationId)
     if (row.booking?.kind === 'meet' && row.booking.updatedAt) return run(row, () => styleApi.saveMeetResult(accountId, row.booking!.id, { expectedUpdatedAt: row.booking!.updatedAt!, attendance: 'visited' }), '実施にしました。', '実施にできませんでした。')
     if (row.booking) return run(row, () => bookingApi.postVisitMark(accountId, bookingId(row), { kind: 'visited' }), '来店にしました。', '来店にできませんでした。')
     openRow(row)
@@ -518,7 +540,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
 
-  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, rowLock, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, rowLock, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, futureVisitDialog: futureVisit.dialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'

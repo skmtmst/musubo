@@ -22,6 +22,7 @@ import {
 } from '@/lib/restaurant-test-api'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
+import { useFutureVisitConfirm } from '@/v8/restaurant-reservations/public/future-visit-confirm/index'
 import { INACTIVE_STATUSES, hm, stoppedTablesText } from '@/v8/restaurant/reservations/public/format/index'
 import styles from './style-dashboard.module.css'
 
@@ -173,6 +174,8 @@ export function RestaurantTimeTableBoard({
   const detailId = detailTarget?.baseScope === baseScope ? detailTarget.id : ''
   const detailedReservation = detailId ? dayRows.find((r) => r.id === detailId) ?? null : null
   const operationScope = useMemo(() => ({ baseScope, detailId }), [baseScope, detailId])
+  /* 先の日付の予約を来店にする前の確かめ（予約台帳と同じ窓）。詳細を閉じる・日付を変えると「やめる」で閉じる。 */
+  const futureVisit = useFutureVisitConfirm(operationScope)
 
   const handleAttendance = async (
     id: string,
@@ -182,6 +185,11 @@ export function RestaurantTimeTableBoard({
     const row = dayRows.find((r) => r.id === id)
     if (!canWrite || busy || working || !row) return undefined
     setWorking(true)
+    if (action === 'visited' && row.attendanceWarning) {
+      let confirmed = false
+      try { confirmed = await futureVisit.confirm({ customerName: row.customer_name, startsAt: row.starts_at, warning: row.attendanceWarning }) } finally { if (activeRef.current && !confirmed) setWorking(false) }
+      if (!confirmed || !activeRef.current) return undefined
+    }
     const success =
       action === 'visited'
         ? '来店にしました。'
@@ -388,6 +396,7 @@ export function RestaurantTimeTableBoard({
           onEditReservation(id)
         }}
       />
+      {futureVisit.dialog}
     </SaveErrorScope>
   )
 }

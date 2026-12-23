@@ -788,7 +788,7 @@ it('来店の答えで先に表と詳細を直し、読み直しが終わる前�
   expect(fixture.attendance.mock.calls[0][2]).toMatchObject({ action: 'visited', expectedVersion: 1 })
 })
 
-/* 先の日付の予約を「来店にする」ときは、API の attendanceWarning を見て共通の確かめる窓を通す（12/23 司令塔）。 */
+/* 先の日付の予約を「来店にする」ときは、API の attendanceWarning を見て共通の確かめる窓を通す。 */
 describe('先の日付の予約を来店にする前の確かめ', () => {
   const warning = { code: 'future_reservation', requiresConfirmation: true, reservationDate: '2026-10-17', today: '2026-10-10', timezone: 'Asia/Tokyo', startsAt: at(7, 18) }
   const useFutureRow = () => {
