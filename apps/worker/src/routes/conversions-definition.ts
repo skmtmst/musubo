@@ -4,7 +4,7 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { type Context, type MiddlewareHandler } from 'hono';
-import { getConversionPointById, getApprovalNotificationState, markApprovalNotified, releaseApprovalNotification, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, enrollFriendInScenario, createNotification, listUnfinishedFriendTagSideEffectRuns, canAutoRetryFriendTagSideEffect, ConversionDefinitionError, isExclusionSavable } from '@line-crm/db';
+import { getConversionPointById, getApprovalNotificationState, markApprovalNotified, releaseApprovalNotification, getConversionApprovalNotifyInfo, getConversionOfferActionPlan, enrollFriendInScenario, createNotificationOnce, listUnfinishedFriendTagSideEffectRuns, canAutoRetryFriendTagSideEffect, ConversionDefinitionError, isExclusionSavable } from '@line-crm/db';
 import type { ConversionOfferActionPlan, ConversionPoint, ConversionMeasureMethod, ConversionDefinitionRange, ConversionDefinitionSort, ConversionDefinitionStatus, ConversionDefinitionFilter, ConversionDeduplicationMode, ConversionValueMode, ConversionReversalPolicy } from '@line-crm/db';
 import { notifyAffiliateApproval } from '../services/affiliate-notifier.js';
 import { attachTagAndFireSideEffects } from '../features/friends/friend-tag-attach/index.js';
@@ -411,8 +411,8 @@ export const OFFER_ACTION_FAILED_EVENT = 'affiliate_offer_action_failed';
 export /**
  * 失敗を運用者が見る場所（通知センター）へ1件残す。
  *
- * 再送するたびに増えないよう、同じ成果・同じ動作の失敗は1件だけにする。
- * 通知の書き込み自体が落ちても本題を巻き添えにしない。
+ * 再送するたびに増えないよう、同じ店・成果・動作・参照先・理由の失敗は1件だけにする。
+ * どれかが違えば別の失敗として残す。通知の書き込み自体が落ちても承認は失敗にしない。
  */
 async function notifyOfferActionFailure(
   db: D1Database,
@@ -420,21 +420,8 @@ async function notifyOfferActionFailure(
   failure: OfferActionFailure,
 ): Promise<void> {
   try {
-    const existing = await db
-      .prepare(
-        `SELECT id FROM notifications
-          WHERE event_type = ? AND metadata LIKE ? AND metadata LIKE ?
-          LIMIT 1`,
-      )
-      .bind(
-        OFFER_ACTION_FAILED_EVENT,
-        `%"conversionEventId":"${plan.eventId}"%`,
-        `%"action":"${failure.action}"%`,
-      )
-      .first<{ id: string }>();
-    if (existing) return;
     const actionLabel = failure.action === 'tag' ? 'タグ付与' : 'シナリオ開始';
-    await createNotification(db, {
+    await createNotificationOnce(db, {
       eventType: OFFER_ACTION_FAILED_EVENT,
       title: '案件の動作を完了できませんでした',
       body:
@@ -446,17 +433,22 @@ async function notifyOfferActionFailure(
       channel: 'dashboard',
       category: 'error',
       lineAccountId: plan.offerAccountId,
-      metadata: JSON.stringify({
+      metadata: {
         conversionEventId: plan.eventId,
         offerId: plan.offerId,
         action: failure.action,
         refId: failure.refId,
         retryable: failure.retryable,
         reason: failure.reason,
-      }),
+      },
+      sameKeys: ['conversionEventId', 'action', 'refId', 'reason'],
     });
   } catch (error) {
-    logger.error("conversions.notify_offer_action_failure_failed");
+    // 承認は確定済みで、失敗の中身は応答でも返す。知らせを残せなかった件数だけ記録へ出す。
+    logger.error("conversions.notify_offer_action_failure_failed", {
+      failedCount: 1,
+      failureKind: error instanceof TypeError ? 'type_error' : 'error',
+    });
   }
 }
 
