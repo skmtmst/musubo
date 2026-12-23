@@ -1,3 +1,4 @@
+import { hasStaffAccess } from '@line-crm/shared';
 import { auditLog } from '../lib/audit-log.js';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -32,10 +33,11 @@ export async function putRestaurantReservationForm(c:Context<Env>){
  const access=await scope(c);if(access.response)return access.response;
  const staff=c.get('staff');
  if(!staff?.id)return c.json({success:false,error:'ログインし直してください'},401);
- if(staff.role!=='owner'&&staff.role!=='admin'||staff.readOnly)return c.json({success:false,error:'オーナーか管理者が決めます'},403);
+ if(!hasStaffAccess(staff,'/restaurant-test/line-followup'))return c.json({success:false,error:'この機能を操作する権限がありません'},403);
  const body=await c.req.json<{expectedVersion?:unknown;definition?:unknown;repairToken?:unknown}>().catch(()=>null);
  if(!body||!Number.isSafeInteger(body.expectedVersion)||Number(body.expectedVersion)<-1)return inputError(c,{success:false,error:'予約フォームを読み直してください'},400,['expectedVersion']);
  if(body.expectedVersion===-1){
+  if(staff.role!=='owner'&&staff.role!=='admin')return c.json({success:false,error:'修復はオーナーか管理者が決めます'},403);
   if(typeof body.repairToken!=='string')return inputError(c,{success:false,error:'修復する予約フォームを読み直してください'},400,['repairToken']);
   try{
    const repaired=await repairRestaurantReservationForm(access.db!,{storeId:access.storeId!,accountId:access.accountId!,staffId:staff.id,repairToken:body.repairToken,definition:body.definition});

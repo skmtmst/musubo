@@ -28,6 +28,7 @@ export function normalizedHarnessErrorPath(value: string | undefined): string {
 
 export function harnessErrorCode(report: HarnessErrorReport): string {
   if(report.source==='worker' && ['hq_media_cleanup_manual_review','hq_media_cleanup_after_delete_failed','hq_media_cleanup_held'].includes(report.message))return report.message;
+  if (report.source === 'worker' && report.message === 'restaurant_booking.customer_notice_overdue') return report.message;
   if (report.source === 'worker' && report.message === 'unhandled_worker_error') return 'unhandled_worker_error';
   const status = report.message.match(/\b(?:api|http)(?:\s+error)?\s*:?\s*([45]\d{2})\b/i)?.[1];
   return status ? `HTTP ${status}` : 'runtime_error';
