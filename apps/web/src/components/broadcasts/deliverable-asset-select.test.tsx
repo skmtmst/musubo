@@ -70,3 +70,17 @@ it('候補にあるクーポンを選んでいる時は、名前だけを出し�
   expect(field().getAttribute('aria-invalid')).toBeNull()
   expect(list).not.toHaveBeenCalled()
 })
+
+it('読んである一覧を渡した時は読み直さず、期間が終わった物は「使える期間が終わっています」と出す', async () => {
+  const ended = coupon('c-1', '冬のクーポン', { payload: { endsAt: '2026-01-31' }, publishedPayload: { endsAt: '2026-01-31' } })
+  render(<DeliverableAssetSelect {...base} candidates={[]} allAssets={[ended]} candidatesStatus="ready" value="c-1" />)
+  await waitFor(() => expect(document.body.textContent).toContain('使える期間が終わっています'))
+  expect(pickedName()).toBe('冬のクーポン')
+  expect(list).not.toHaveBeenCalled()
+})
+
+it('使える期間の前の物は「まだ使える期間の前です」と出す', async () => {
+  const early = coupon('c-1', '夏のクーポン', { payload: { startsAt: '2099-07-01', endsAt: '2099-08-31' }, publishedPayload: { startsAt: '2099-07-01', endsAt: '2099-08-31' } })
+  render(<DeliverableAssetSelect {...base} candidates={[]} allAssets={[early]} candidatesStatus="ready" value="c-1" />)
+  await waitFor(() => expect(document.body.textContent).toContain('まだ使える期間の前です'))
+})
