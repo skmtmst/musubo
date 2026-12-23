@@ -807,12 +807,15 @@ describe('受信で復元した直後：ブロック中に予定時刻が来て�
     const row = item.raw.prepare('SELECT last_error_code code FROM scheduled_chat_sends').get();
     expect(row).toEqual({ code: sent ? null : 'friend_not_following' });
   });
-  it.each(cases)('リマインダの1通：予定が%sなら、送るのは決まりどおり', async (_when, after, sent) => {
+  it.each([
+    ...cases.map(([when, after, sent]) => [`予定が${when}`, after, -20_000, sent] as const),
+    ['復元の後に登録し、予定がもう過ぎている時', IN_GAP, AFTER_RESTORE, 1],
+  ] as const)('リマインダの1通：%s、送るのは決まりどおり', async (_when, after, createdAfter, sent) => {
     const friend = await liff();
     item.raw.exec(`INSERT INTO reminders(id,name,line_account_id,is_active,trigger_type,delivery_mode) VALUES('rm','通知','a',1,'manual','countdown');
       INSERT INTO reminder_steps(id,reminder_id,offset_minutes,message_type,message_content) VALUES('rm1','rm',0,'text','お知らせ');`);
     item.raw.prepare("INSERT INTO friend_reminders(id,friend_id,reminder_id,target_date,status,created_at,updated_at) VALUES('en',?,'rm',?,'active',?,?)")
-      .run(friend.id, new Date(at + after).toISOString(), old(), old());
+      .run(friend.id, new Date(at + after).toISOString(), new Date(at + createdAfter).toISOString(), old());
     await restore();
     const send = vi.fn(async () => ({ data: {}, requestId: 'fixture' }));
     const client = { pushMessageWithRequestId: send } as never;
