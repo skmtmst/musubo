@@ -309,8 +309,8 @@ export const get__api_broadcasts_id_recipients_9 = async (c: Context<Env, "/api/
     failedTemporary: breakdown.temporary,
     failedPermanent: breakdown.permanent,
     unknown: counts.unknown,
-    inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
-    pending: totalCount == null ? null : Math.max(0, Number(totalCount) - ledgerRows) + Math.max(0, retryableCount - breakdown.temporary),
+    inFlight: Math.max(0, counts.claimed - retryBreakdown.unsent),
+    pending: totalCount == null ? null : Math.max(0, Number(totalCount) - ledgerRows) + retryBreakdown.unsent,
     total: totalCount == null ? ledgerRows : Number(totalCount),
     retryableCount,retryScopes,retryBreakdown,
   };

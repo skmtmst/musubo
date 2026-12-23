@@ -496,7 +496,7 @@ export const get__api_broadcasts_id_progress_4 = async (c: Context<Env, "/api/br
         failedTemporary: breakdown.temporary,
         failedPermanent: breakdown.permanent,
         unknown: ledger.unknown,
-        inFlight: Math.max(0, ledger.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+        inFlight: Math.max(0, ledger.claimed - retryBreakdown.unsent),
         retryableCount,retryScopes,retryBreakdown,
       },
       perAccountStats,

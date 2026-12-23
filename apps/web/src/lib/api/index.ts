@@ -15,6 +15,13 @@ export type {
 } from '@line-crm/shared'
 export type { BroadcastMessageButton, BroadcastMessageOptions } from '@line-crm/shared';
 export type { BroadcastBubbleType, BroadcastBubble } from '@line-crm/shared';
+export type {
+  BulkOperationScope,
+  BulkSnapshotScope,
+  WebhookRetryScope,
+  BroadcastRetryScope,
+  BroadcastRetryBreakdown,
+} from '@line-crm/shared';
 /**
  * セッションがサーバーに届かなかったときに投げる合図。
  *

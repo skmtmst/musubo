@@ -43,7 +43,14 @@ test('対象数が減ったら409を返し外へ送らない',async()=>{
   const scope=(await (await read()).json() as any).data.retryScope;
   expect(scope).toMatchObject({expectedCount:2});
   fixture.raw.exec("UPDATE webhook_interaction_logs SET status='retried' WHERE id='a'");
+  seed('c');
   const result=await send(scope);expect(result.status).toBe(409);
-  expect(await result.json()).toMatchObject({code:'BULK_SCOPE_CHANGED',data:{currentCount:1}});
+  expect(await result.json()).toMatchObject({code:'BULK_SCOPE_CHANGED',data:{currentCount:2}});
+  expect(retry).not.toHaveBeenCalled();
+});
+test('不正なscopeは400 INVALID_BULK_SCOPEで断り外へ送らない',async()=>{
+  const result=await send({since:'invalid',before:'invalid',maxRowId:0,expectedCount:0,token:'0'.repeat(64)});
+  expect(result.status).toBe(400);
+  expect(await result.json()).toMatchObject({code:'INVALID_BULK_SCOPE'});
   expect(retry).not.toHaveBeenCalled();
 });

@@ -324,11 +324,22 @@ export async function getNotificationCenterSnapshot(db: D1Database,input: Notifi
   };
 }
 
+async function countCurrentUnreadNotifications(
+  db: D1Database,
+  input: Pick<NotificationCenterInput,'lineAccountId'|'staffId'|'category'>,
+): Promise<number> {
+  const allQuery = unreadNotificationQuery(input);
+  const row = await db.prepare(`SELECT COUNT(*) AS n FROM (${allQuery.sql})`).bind(...allQuery.values).first<{n:number}>();
+  return Number(row?.n ?? 0);
+}
+
 export async function markScopedNotificationsRead(db: D1Database, input: Pick<NotificationCenterInput,'lineAccountId'|'staffId'|'category'>, scope: BulkSnapshotScope) {
   const query=unreadNotificationQuery(input,scope.maxRowId);
   const candidates=(await db.prepare(query.sql).bind(...query.values).all<UnreadNotification>()).results;
   const ids=candidates.map(row=>row.id);
-  if (!await bulkScopeMatches(scope,ids)) return {matched:false,updated:0,currentCount:ids.length};
+  if (!await bulkScopeMatches(scope,ids)) {
+    return {matched:false,updated:0,currentCount:await countCurrentUnreadNotifications(db,input)};
+  }
   const [count,inserted]=await db.batch([
     db.prepare(`SELECT COUNT(*) AS n FROM (${query.sql})`).bind(...query.values),
     db.prepare(`WITH candidates AS MATERIALIZED (${query.sql})
@@ -338,9 +349,13 @@ export async function markScopedNotificationsRead(db: D1Database, input: Pick<No
         AND NOT EXISTS(SELECT 1 FROM candidates WHERE id NOT IN(SELECT value FROM json_each(?)))
       RETURNING notification_id`).bind(...query.values,input.staffId,jstNow(),scope.expectedCount,JSON.stringify(ids)),
   ]);
-  const currentCount=Number((count.results[0] as {n:number})?.n??0);
+  const cappedCount=Number((count.results[0] as {n:number})?.n??0);
   const updated=inserted.results.length;
-  return {matched:currentCount===scope.expectedCount&&updated===scope.expectedCount,updated,currentCount};
+  const matched=cappedCount===scope.expectedCount&&updated===scope.expectedCount;
+  if (!matched) {
+    return {matched:false,updated,currentCount:await countCurrentUnreadNotifications(db,input)};
+  }
+  return {matched:true,updated,currentCount:cappedCount};
 }
 
 export async function markNotificationRead(
@@ -348,12 +363,17 @@ export async function markNotificationRead(
   input: { notificationId: string; lineAccountId: string; staffId: string },
 ): Promise<boolean> {
   const now = jstNow();
-  const result = await db.prepare(`
-    INSERT OR REPLACE INTO staff_notification_reads (notification_id, staff_id, read_at)
-    SELECT n.id, ?, ? FROM notifications n
-    WHERE n.id = ? AND n.line_account_id = ? AND n.channel IN ('dashboard', 'center') AND ${assignmentNoticeVisible('n')}
-  `).bind(input.staffId, now, input.notificationId, input.lineAccountId, input.staffId).run();
-  return Number(result.meta.changes ?? 0) > 0;
+  const visibleWhere = `n.id = ? AND n.line_account_id = ? AND n.channel IN ('dashboard', 'center') AND ${assignmentNoticeVisible('n')}`;
+  const [exists, inserted] = await db.batch([
+    db.prepare(`SELECT 1 AS ok FROM notifications n WHERE ${visibleWhere}`)
+      .bind(input.notificationId, input.lineAccountId, input.staffId),
+    db.prepare(`
+      INSERT OR IGNORE INTO staff_notification_reads (notification_id, staff_id, read_at)
+      SELECT n.id, ?, ? FROM notifications n
+      WHERE ${visibleWhere}
+    `).bind(input.staffId, now, input.notificationId, input.lineAccountId, input.staffId),
+  ]);
+  return Number(inserted.meta.changes ?? 0) > 0 || exists.results.length > 0;
 }
 
 export async function markAllNotificationsRead(

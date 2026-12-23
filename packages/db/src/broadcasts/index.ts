@@ -1,6 +1,6 @@
 import type { BroadcastRetryScope } from '@line-crm/shared';
 import { bulkScopeMatches } from '../bulk-operation-scope.js';
-import { broadcastRetryCandidateQuery, readBroadcastRetryCandidates, RETRYABLE_CLAIM_CORE_SQL } from '../broadcast-send-claims.js';
+import { broadcastRetryCandidateQuery, readBroadcastDbRetryCandidates, readBroadcastRetryCandidates, readUnclaimedStoppedDedupRecipients, RETRYABLE_CLAIM_CORE_SQL } from '../broadcast-send-claims.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import {markInsightFailed} from '../broadcast-insight-retry.js';
 export {markInsightFailed} from '../broadcast-insight-retry.js';
@@ -991,39 +991,104 @@ export async function beginBroadcastRetryAttempt(db:D1Database,input:BroadcastRe
 
 /** 版と確認した宛先の両方を照合してから、配信の世代と台帳を同じbatchで更新する。 */
 export async function beginScopedBroadcastRetryAttempt(db:D1Database,input:BroadcastRetryAttemptInput,scope:BroadcastRetryScope) {
-  const rows=await readBroadcastRetryCandidates(db,input.id,scope.includeStopped);
-  const keys=rows.map(row=>row.candidate_key);
-  if (!await bulkScopeMatches(scope,keys)) return {matched:false,changes:0,attemptNo:null,reopened:0,currentCount:rows.length};
-  if (!rows.length) return {matched:true,changes:0,attemptNo:null,reopened:0,currentCount:0};
+  const currentBroadcast=await db.prepare('SELECT dedup_progress, COALESCE(send_attempt_no,1) AS send_attempt_no FROM broadcasts WHERE id=?')
+    .bind(input.id).first<{dedup_progress:string|null;send_attempt_no:number}>();
+  const [dbRows,unclaimedStopped]=await Promise.all([
+    readBroadcastDbRetryCandidates(db,input.id,scope.includeStopped),
+    readUnclaimedStoppedDedupRecipients(db,input.id),
+  ]);
+  const candidates=scope.includeStopped?[...dbRows,...unclaimedStopped]:dbRows;
+  const keys=candidates.map(row=>row.candidate_key);
+  if (!await bulkScopeMatches(scope,keys)) return {matched:false,changes:0,attemptNo:null,reopened:0,currentCount:candidates.length};
+  if (!currentBroadcast || !candidates.length) return {matched:true,changes:0,attemptNo:null,reopened:0,currentCount:0};
+  const prevAttemptNo=Number(currentBroadcast.send_attempt_no??1)||1;
+  const nextAttemptNo=prevAttemptNo+1;
+  const nextLockVersion=input.expectedVersion+1;
+  const dedupProgress=currentBroadcast.dedup_progress??null;
   const query=broadcastRetryCandidateQuery(input.id,scope.includeStopped);
-  const ids=JSON.stringify(rows.map(row=>row.friend_id)), keyJson=JSON.stringify(keys);
+  const dbIdsJson=JSON.stringify(dbRows.map(row=>row.friend_id));
+  const dbKeysJson=JSON.stringify(dbRows.map(row=>row.candidate_key));
+  const unclaimedIdsJson=JSON.stringify(unclaimedStopped.map(row=>row.friend_id));
+  const unclaimedEntriesJson=JSON.stringify(unclaimedStopped.map(row=>({id:row.friend_id,a:row.line_account_id})));
   // キューは未送信の押さえも読むので、確認範囲外の押さえが残る場合は開始しない。
   const unsafeSql=`EXISTS(SELECT 1 FROM broadcast_send_claims
     WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NULL
       AND friend_id NOT IN(SELECT value FROM json_each(?)))`;
-  const guard=`AND (SELECT COUNT(*) FROM (${query.sql}))=?
+  const unclaimedFreeSql=unclaimedStopped.length>0
+    ? `AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? AND friend_id IN(SELECT value FROM json_each(?)))`
+    : '';
+  const guard=`AND COALESCE(send_attempt_no,1)=? AND dedup_progress IS ?
+    AND (SELECT COUNT(*) FROM (${query.sql}))=?
     AND NOT EXISTS(SELECT 1 FROM (${query.sql}) WHERE candidate_key NOT IN(SELECT value FROM json_each(?)))
-    AND NOT ${unsafeSql}`;
-  const values=[...query.values,scope.expectedCount,...query.values,keyJson,input.id,ids];
-  const update=broadcastRetryAttemptQuery(input,guard,values);
-  try {
-    const [check,attempt,reopened]=await db.batch([
-      db.prepare(`SELECT (SELECT COUNT(*) FROM (${query.sql})) AS n,
-        (SELECT COUNT(*) FROM (${query.sql}) WHERE candidate_key IN(SELECT value FROM json_each(?))) AS matching,
-        ${unsafeSql} AS unsafe`).bind(...query.values,...query.values,keyJson,input.id,ids),
-      db.prepare(update.sql+' RETURNING send_attempt_no').bind(...update.values),
+    AND NOT ${unsafeSql} ${unclaimedFreeSql}`;
+  const guardValues:unknown[]=[
+    prevAttemptNo,dedupProgress,
+    ...query.values,dbRows.length,
+    ...query.values,dbKeysJson,
+    input.id,dbIdsJson,
+    ...(unclaimedStopped.length>0?[input.id,unclaimedIdsJson]:[]),
+  ];
+  const update=broadcastRetryAttemptQuery(input,guard,guardValues);
+  const now=jstNow();
+  const activeAttemptSql=`EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND send_attempt_no=? AND status='sending' AND stopped_at IS NULL)`;
+  const statements:D1PreparedStatement[]=[
+    db.prepare(`SELECT (SELECT COUNT(*) FROM (${query.sql})) AS n,
+      (SELECT COUNT(*) FROM (${query.sql}) WHERE candidate_key IN(SELECT value FROM json_each(?))) AS matching,
+      ${unsafeSql} AS unsafe,
+      EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND dedup_progress IS ?) AS same_progress,
+      ${unclaimedStopped.length>0?'EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? AND friend_id IN(SELECT value FROM json_each(?)))':'0'} AS unclaimed_taken`)
+      .bind(...query.values,...query.values,dbKeysJson,input.id,dbIdsJson,input.id,dedupProgress,...(unclaimedStopped.length>0?[input.id,unclaimedIdsJson]:[])),
+    db.prepare(update.sql+' RETURNING send_attempt_no').bind(...update.values),
+  ];
+  if (unclaimedStopped.length>0) {
+    statements.push(
+      scope.includeStopped
+        ? db.prepare(`INSERT INTO broadcast_send_claims
+            (broadcast_id,friend_id,line_account_id,attempt_no,state,dispatched_at,settled_at,error_code,created_at,updated_at)
+            SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.a'),?,'claimed',NULL,NULL,NULL,?,?
+              FROM json_each(?)
+             WHERE ${activeAttemptSql}
+             ON CONFLICT (broadcast_id,friend_id) DO NOTHING`)
+            .bind(input.id,nextAttemptNo,now,now,unclaimedEntriesJson,input.id,nextLockVersion,nextAttemptNo)
+        : db.prepare(`INSERT INTO broadcast_send_claims
+            (broadcast_id,friend_id,line_account_id,attempt_no,state,dispatched_at,settled_at,error_code,created_at,updated_at)
+            SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.a'),?,'failed',NULL,?,'stopped_before_dispatch',?,?
+              FROM json_each(?)
+             WHERE ${activeAttemptSql}
+             ON CONFLICT (broadcast_id,friend_id) DO NOTHING`)
+            .bind(input.id,prevAttemptNo,now,now,now,unclaimedEntriesJson,input.id,nextLockVersion,nextAttemptNo),
+    );
+  }
+  if (dbRows.length>0) {
+    statements.push(
       db.prepare(`UPDATE broadcast_send_claims AS c SET state='claimed',
-        attempt_no=(SELECT send_attempt_no FROM broadcasts WHERE id=?),dispatched_at=NULL,settled_at=NULL,error_code=NULL,updated_at=?
+        attempt_no=?,dispatched_at=NULL,settled_at=NULL,error_code=NULL,updated_at=?
         WHERE broadcast_id=? AND friend_id IN(SELECT value FROM json_each(?)) AND ${RETRYABLE_CLAIM_CORE_SQL}
-          AND changes()=1 RETURNING friend_id`).bind(input.id,jstNow(),input.id,ids),
-      db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND status='sending' AND stopped_at IS NULL)
-        AND changes()<>? THEN json('BULK_RETRY_COUNT_CHANGED') ELSE 1 END`).bind(input.id,input.expectedVersion+1,scope.expectedCount),
-    ]);
-    const checked=check.results[0] as {n:number;matching:number;unsafe:number};
-    const currentCount=Number(checked.n);
-    const matched=currentCount===scope.expectedCount&&Number(checked.matching)===scope.expectedCount&&!checked.unsafe;
-    const attemptNo=Number((attempt.results[0] as {send_attempt_no:number}|undefined)?.send_attempt_no??0)||null;
-    return {matched,changes:attemptNo===null?0:1,attemptNo,reopened:reopened.results.length,currentCount};
+          AND ${activeAttemptSql} RETURNING friend_id`)
+        .bind(nextAttemptNo,now,input.id,dbIdsJson,input.id,nextLockVersion,nextAttemptNo),
+    );
+  }
+  statements.push(
+    db.prepare(`SELECT CASE WHEN ${activeAttemptSql}
+      AND (SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NULL AND attempt_no=?)<>?
+      THEN json('BULK_RETRY_COUNT_CHANGED') ELSE 1 END`)
+      .bind(input.id,nextLockVersion,nextAttemptNo,input.id,nextAttemptNo,scope.expectedCount),
+  );
+  try {
+    const results=await db.batch(statements);
+    const checked=results[0].results[0] as {n:number;matching:number;unsafe:number;same_progress:number;unclaimed_taken:number};
+    const attemptResult=results[1];
+    const matched=Number(checked.n)===dbRows.length
+      && Number(checked.matching)===dbRows.length
+      && !checked.unsafe
+      && Boolean(checked.same_progress)
+      && !checked.unclaimed_taken;
+    const attemptNo=Number((attemptResult.results[0] as {send_attempt_no:number}|undefined)?.send_attempt_no??0)||null;
+    if (!matched) {
+      const current=await readBroadcastRetryCandidates(db,input.id,scope.includeStopped);
+      return {matched:false,changes:0,attemptNo:null,reopened:0,currentCount:current.length};
+    }
+    return {matched:true,changes:attemptNo===null?0:1,attemptNo,reopened:attemptNo===null?0:scope.expectedCount,currentCount:scope.expectedCount};
   } catch(error) {
     if (!(error instanceof Error)||!/malformed json/i.test(error.message)) throw error;
     const current=await readBroadcastRetryCandidates(db,input.id,scope.includeStopped);

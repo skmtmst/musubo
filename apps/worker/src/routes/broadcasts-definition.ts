@@ -2,12 +2,12 @@ import { confirmedHqAudience } from '../features/broadcasts/broadcast-audience-s
 import { logger } from '@line-crm/shared/server';
 import { parseJsonArray, parseJsonObject } from './broadcast-json.js';
 import type { Context } from 'hono';
-import { RETRYABLE_UNSENT_CLAIM_SQL, countBroadcastLedger, countRetryableRecipients, isTemporaryLedgerErrorCode, deriveBroadcastDisplayStatus, recordBroadcastLifecycleEvent, BROADCAST_DISPLAY_STATUS_LABELS, recordAuditEvent, maskAuditIp, auditDeviceFamily } from '@line-crm/db';
+import { RETRYABLE_UNSENT_CLAIM_SQL, countBroadcastLedger, getBroadcastRetryScopes, isTemporaryLedgerErrorCode, deriveBroadcastDisplayStatus, recordBroadcastLifecycleEvent, BROADCAST_DISPLAY_STATUS_LABELS, recordAuditEvent, maskAuditIp, auditDeviceFamily } from '@line-crm/db';
 import type { BroadcastDisplayStatus } from '@line-crm/db';
 import type { Broadcast as DbBroadcast, BroadcastMessageType, BroadcastTargetType } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { processQueuedBroadcasts } from '../features/broadcasts/broadcast/index.js';
-import { parseBroadcastDeliveryLimit, type SegmentCondition } from '@line-crm/shared';
+import { parseBroadcastDeliveryLimit, type BroadcastRetryBreakdown, type BroadcastRetryScope, type SegmentCondition } from '@line-crm/shared';
 import { assertAnalyticsAudiencesUsable, BroadcastAudienceError } from '../services/segment-audience-guard.js';
 import type { Env } from '../worker-env.js';
 import { hasStaffPermission } from '../middleware/role-guard.js';
@@ -380,6 +380,8 @@ export interface BroadcastStatusView {
     unknown: number;
     inFlight: number;
     retryableCount: number;
+    retryScopes: { all: BroadcastRetryScope; withoutStopped: BroadcastRetryScope };
+    retryBreakdown: BroadcastRetryBreakdown;
   };
 }
 
@@ -405,11 +407,12 @@ export async function broadcastStatusView(
   row: Record<string, unknown>,
 ): Promise<BroadcastStatusView> {
   const id = String(row.id);
-  const [counts, breakdown, retryableCount] = await Promise.all([
+  const [counts, breakdown, retry] = await Promise.all([
     countBroadcastLedger(db, id),
     failedBreakdown(db, id),
-    countRetryableRecipients(db, id),
+    getBroadcastRetryScopes(db, id),
   ]);
+  const { retryableCount, retryScopes, retryBreakdown } = retry;
   const ledgerRows = counts.sent + counts.failed + counts.unknown + counts.claimed;
   const displayStatus = deriveBroadcastDisplayStatus({
     status: String(row.status ?? 'draft'),
@@ -430,8 +433,10 @@ export async function broadcastStatusView(
       failedTemporary: breakdown.temporary,
       failedPermanent: breakdown.permanent,
       unknown: counts.unknown,
-      inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+      inFlight: Math.max(0, counts.claimed - retryBreakdown.unsent),
       retryableCount,
+      retryScopes,
+      retryBreakdown,
     },
   };
 }
@@ -622,20 +627,23 @@ async function recordBroadcastControlAudit(
 
 export /** 台帳の数え上げと再送対象数。画面と応答で同じ数を使う。 */
 async function broadcastLedgerSummary(db: D1Database, id: string) {
-  const [counts, breakdown, retryableCount] = await Promise.all([
+  const [counts, breakdown, retry] = await Promise.all([
     countBroadcastLedger(db, id),
     failedBreakdown(db, id),
-    countRetryableRecipients(db, id),
+    getBroadcastRetryScopes(db, id),
   ]);
+  const { retryableCount, retryScopes, retryBreakdown } = retry;
   return {
     sent: counts.sent,
     failed: counts.failed,
     failedTemporary: breakdown.temporary,
     failedPermanent: breakdown.permanent,
     unknown: counts.unknown,
-    inFlight: Math.max(0, counts.claimed - Math.max(0, retryableCount - breakdown.temporary)),
+    inFlight: Math.max(0, counts.claimed - retryBreakdown.unsent),
     // 再送できる未送信の宛先も含む。
     retryableCount,
+    retryScopes,
+    retryBreakdown,
   };
 }
 
