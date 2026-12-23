@@ -1,4 +1,4 @@
-import { findDirectMediaUsages, withoutLedgerDuplicates } from '../features/media/index.js';
+import { findDirectMediaUsages, publicReferences, withoutLedgerDuplicates } from '../features/media/index.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
@@ -68,7 +68,7 @@ export async function replacementImpact(
     plan,
     impact: { ...plan.impact, usageCount: plan.impact.usageCount + direct.length,
       blockedCount: plan.impact.blockedCount + direct.length, blockedByKind,
-      references: [...plan.impact.references, ...directRefs],
+      references: publicReferences([...plan.impact.references, ...directRefs], checkedAt),
       blockers: direct.length ? [...new Set([...plan.impact.blockers, 'unsupported_reference' as const])] : plan.impact.blockers,
       canReplace: direct.length ? false : plan.impact.canReplace,
       canPartiallyReplace: plan.impact.canPartiallyReplace,

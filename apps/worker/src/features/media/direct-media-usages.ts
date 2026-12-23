@@ -21,7 +21,7 @@ export function withoutLedgerDuplicates(direct: DirectMediaUsage[], usages: Arra
  * 台帳の種別を増やさず、現在の使用先を直接確かめる。
  *
  * 画像を持つ列（`media-reference-sources.ts`）をアカウントを問わず探し、
- * ほかのアカウントの物は名前を伏せて「確かめられない使用先」として返す。
+ * ほかのアカウントの物は state を unavailable にして返す（名前などは返す口の publicReference が伏せる）。
  * 読めない表があれば `MediaUsageUnverifiedError`、ほかの失敗はそのまま投げる。
  */
 export async function findDirectMediaUsages(db: D1Database, media: { id: string; r2_key: string }, accountId: string): Promise<DirectMediaUsage[]> {

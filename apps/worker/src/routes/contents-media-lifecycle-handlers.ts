@@ -1,4 +1,4 @@
-import { findDirectMediaUsages, MediaUsageUnverifiedError, withoutLedgerDuplicates, type DirectMediaUsage } from '../features/media/index.js';
+import { findDirectMediaUsages, MediaUsageUnverifiedError, publicReferences, withoutLedgerDuplicates, type DirectMediaUsage } from '../features/media/index.js';
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { logger } from '@line-crm/shared/server';
@@ -275,7 +275,7 @@ export const get__api_media_id_delete_impact_5 = async (c: Context<Env, "/api/me
     const found = await directUsagesOrUnverified(c.env.DB, existing, accountId);
     const direct = withoutLedgerDuplicates(found.direct, usages);
     const directVerified = found.verified;
-    const directReferences = direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt, refKind: row.refKind, refId: row.state === 'available' ? row.refId : null, reference: null }));
+    const directReferences = direct.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt, refKind: row.refKind, refId: row.refId, reference: null }));
     /*
       R34: 版の表が無い環境では版の一覧が読めない。全体を503にせず、
       版なしで続けて「未確認」として返す。
@@ -320,12 +320,12 @@ export const get__api_media_id_delete_impact_5 = async (c: Context<Env, "/api/me
         canDelete: verifiedImpact.canDelete && direct.length === 0,
         recommendedAction: direct.length ? 'review_references' : verifiedImpact.recommendedAction,
         verified,
-        references: [...verifiedImpact.references.map((reference, index) => ({
+        references: publicReferences([...verifiedImpact.references.map((reference, index) => ({
           ...reference,
           refKind: usages[index]?.ref_kind ?? reference.kind,
           refId: usages[index]?.ref_id ?? null,
           reference: states[index] ?? null,
-        })), ...directReferences],
+        })), ...directReferences], checkedAt),
         versions: versions.map((version) => ({
           versionNo: Number(version.version_no),
           mimeType: version.mime_type,
@@ -511,6 +511,7 @@ async function mediaDeleteDecision(db: D1Database, media: { id: string; r2_key: 
   const inUse = !snapshot.impact.canDelete || direct.length > 0;
   return {
     verified,
+    checkedAt,
     impact: {
       ...snapshot.impact,
       usageCount: snapshot.impact.usageCount + direct.length,
@@ -529,13 +530,13 @@ function mediaDeleteBlocked(c: Context<Env>, decision: NonNullable<Awaited<Retur
         success: false,
         error: `このファイルは ${impact.usageCount} か所で使われています。先に使用先から外してください。`,
         code: 'media_delete_blocked',
-        data: { ...impact, verified },
+        data: { ...impact, references: publicReferences(impact.references, decision.checkedAt), verified },
       }
       : {
         success: false,
         error: '使用先を確かめられなかったため削除できません。使用先を読み直してから、もう一度お試しください。',
         code: 'media_delete_unverified',
-        data: { ...impact, verified },
+        data: { ...impact, references: publicReferences(impact.references, decision.checkedAt), verified },
       },
     409,
   );

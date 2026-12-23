@@ -3,3 +3,4 @@ export { IMAGE_METADATA_PREFIX_BYTES, imageDimensions, stripImageMetadata } from
 export { scanSingleMediaUsage } from './media-usage-scan.js';
 export { findDirectMediaUsages, MediaUsageUnverifiedError, withoutLedgerDuplicates, type DirectMediaUsage } from './direct-media-usages.js';
 export { findMediaReferences } from './media-reference-guard.js';
+export { publicReference, publicReferences } from './media-reference-public.js';

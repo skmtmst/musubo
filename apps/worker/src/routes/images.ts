@@ -18,7 +18,7 @@ import { isWebinarSource, privateImageKey, privateImageSignatureValid, publicDel
 import { imageDimensions } from '../features/media/media-metadata/index.js';
 import { fail } from '../lib/fail.js';
 import { jstNow } from '@line-crm/db';
-import { findMediaReferences } from '../features/media/index.js';
+import { findMediaReferences, publicReferences } from '../features/media/index.js';
 const images = new Hono<Env>();
 
 // 汎用画像の管理口は所有者をR2の記録から読む。未記録の古い画像は操作しない。
@@ -305,7 +305,7 @@ images.delete('/api/images/:key', requireRole('owner', 'admin', 'staff'), async 
       const checkedAt = jstNow();
       const data = {
         usageCount: found.usages.length,
-        references: found.usages.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt })),
+        references: publicReferences(found.usages.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt })), checkedAt),
         checkedAt,
         verified,
         canDelete: false,

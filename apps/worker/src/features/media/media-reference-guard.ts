@@ -20,7 +20,7 @@ export function normalizeReferenceText(value: string): string {
 export type MediaReferenceUsage = {
   refKind: MediaDeleteImpactReferenceKind;
   refId: string;
-  /** 同じアカウント（または全体の設定）の時だけ入る。ほかのアカウントの名称を見せない。 */
+  /** 使用先の名称。state が unavailable の時は、返す口の publicReference が伏せる。 */
   name: string | null;
   href: string | null;
   state: 'available' | 'unavailable';
@@ -56,7 +56,8 @@ function sourceSql(source: MediaReferenceSource, index: number, includeCovered: 
     ...ids.map(column => `${qualify(column)} = (SELECT v FROM mid)`),
   ];
   if (conditions.length === 0) return null;
-  const where = [source.where, `(${conditions.join(' OR ')})`].filter(Boolean).join(' AND ');
+  // 登録元の絞りに OR があっても、画像の住所の条件と必ず AND でつなぐ。
+  const where = [source.where ? `(${source.where})` : null, `(${conditions.join(' OR ')})`].filter(Boolean).join(' AND ');
   return `SELECT * FROM (SELECT '${source.kind}' AS kind, ${index} AS source_index, ${source.id ?? 't.id'} AS ref_id,
       ${source.name} AS name, ${source.account ?? 'NULL'} AS account_id, ${source.accountIds ?? 'NULL'} AS account_ids
     FROM ${source.from ?? `${source.table} t`} WHERE ${where}${source.groupBy ? ` GROUP BY ${source.groupBy}` : ''} LIMIT ${ROWS_PER_SOURCE})`;
@@ -132,21 +133,32 @@ export async function findMediaReferences(
   const found = new Map<string, MediaReferenceUsage>();
   for (const row of rows) {
     const source = MEDIA_REFERENCE_SOURCES[Number(row.source_index)];
-    const refId = String(row.ref_id ?? '');
-    const key = `${row.kind}:${refId}`;
-    if (!source || found.get(key)?.state === 'available') continue;
-    const sharedIds = accountIdsOf(row.account_ids);
-    const visible = (input.accountId !== null && (row.account_id === input.accountId || sharedIds.includes(input.accountId)))
-      || (tenantId !== null && row.account_id === `@tenant:${tenantId}`)
-      || (source.global === true && row.account_id === null && sharedIds.length === 0);
-    if (found.has(key) && !visible) continue;
-    found.set(key, {
-      refKind: source.kind,
-      refId,
-      name: visible ? row.name : null,
-      href: visible ? source.href?.({ refId, accountId: row.account_id }) ?? null : null,
-      state: visible ? 'available' : 'unavailable',
-    });
+    if (!source) continue;
+    const usage = usageFromRow(source, row, { accountId: input.accountId, tenantId });
+    const key = `${usage.refKind}:${usage.refId}`;
+    const kept = found.get(key);
+    if (kept?.state === 'available' || (kept && usage.state !== 'available')) continue;
+    found.set(key, usage);
   }
   return { usages: [...found.values()], skippedTables };
+}
+
+/** 問い合わせの1行を使用先にする。見せてよいか（state）はアカウントの一致だけで決め、伏せるのは返す口に任せる。 */
+export function usageFromRow(
+  source: MediaReferenceSource,
+  row: Pick<Row, 'ref_id' | 'name' | 'account_id' | 'account_ids'>,
+  viewer: { accountId: string | null; tenantId: string | null },
+): MediaReferenceUsage {
+  const refId = String(row.ref_id ?? '');
+  const sharedIds = accountIdsOf(row.account_ids);
+  const visible = (viewer.accountId !== null && (row.account_id === viewer.accountId || sharedIds.includes(viewer.accountId)))
+    || (viewer.tenantId !== null && row.account_id === `@tenant:${viewer.tenantId}`)
+    || (source.global === true && row.account_id === null && sharedIds.length === 0);
+  return {
+    refKind: source.kind,
+    refId,
+    name: row.name,
+    href: source.href?.({ refId, accountId: row.account_id }) ?? null,
+    state: visible ? 'available' : 'unavailable',
+  };
 }
