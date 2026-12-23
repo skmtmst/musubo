@@ -25,13 +25,15 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const exists = (state: string) => json({ success: false, error: 'この締めの振込データはすでにあります', code: 'PAYOUT_BATCH_ALREADY_EXISTS', data: { batch: batch('b-old', state) } }, 409)
 const exportedElsewhere = () => json({ success: false, error: 'この締めの別の振込データはすでに書き出されています', code: 'PAYOUT_SETTLEMENT_ALREADY_EXPORTED', data: { batch: batch('b-first', 'exported') } }, 409)
 
+const closedNotice = () => screen.getByText(/に締めた記録を読み出しました/).textContent
+
 type Sent = { path: string; key: string | null; body: { expectedVersion?: number } }
-const server = { create: null as null | (() => Promise<Response> | Response), exportCsv: null as null | (() => Promise<Response> | Response), resume: null as null | ReturnType<typeof batch>, creates: [] as Sent[], exports: [] as Sent[] }
+const server = { create: null as null | (() => Promise<Response> | Response), exportCsv: null as null | (() => Promise<Response> | Response), resume: null as null | ReturnType<typeof batch>, closed: true, creates: [] as Sent[], exports: [] as Sent[] }
 
 beforeEach(() => {
   flushListUrlState()
   window.history.replaceState(null, '', '/affiliates?tab=payment')
-  Object.assign(server, { create: null, exportCsv: null, resume: null, creates: [], exports: [] })
+  Object.assign(server, { create: null, exportCsv: null, resume: null, closed: true, creates: [], exports: [] })
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const { pathname } = new URL(String(input))
@@ -40,6 +42,8 @@ beforeEach(() => {
     if (pathname.endsWith('/export')) { server.exports.push(sent()); return server.exportCsv!() }
     if (pathname === '/api/auth/step-up') return json({ success: true, data: { token: 'token', purpose: 'affiliate.payout.export', expiresAt: 'x' } })
     if (pathname === '/api/affiliate-settlements/preview') return json({ success: true, data: { lineAccountId: 'acc-1', ...PERIOD, currency: 'JPY', totalAmount: 1000, conversionCount: 1, affiliates: [person], previewVersion: 'a'.repeat(64) } })
+    if (pathname === '/api/affiliate-settlements') return json({ success: true, data: { kind: 'created', settlementId: 'stl-1', totalAmount: 1000, conversionCount: 1, version: 1, closedAt: '2026-10-31T15:00:00Z' } })
+    if (pathname === '/api/affiliate-settlements/current' && !server.closed) return json({ success: true, data: null })
     if (pathname === '/api/affiliate-settlements/current') return json({ success: true, data: {
       settlementId: 'stl-1', state: 'closed', version: 1, closedAt: '2026-10-31T15:00:00Z', totalAmount: 1000, conversionCount: 1, ...PERIOD, batch: server.resume, affiliates: [{ ...person, statementIssued: true, statementNotificationStatus: 'sent' }],
     } })
@@ -74,12 +78,14 @@ it('もう作ってある時は新しく作っていないと伝え、すでに�
   render(view('acc-1'))
   await pressCsv()
   const notice = await screen.findByText(/この締めの振込データはすでにあります（38 件・¥70,400）/)
+  expect(closedNotice()).toContain('明細と銀行用CSVの準備を続けられます。')
   expect(notice.textContent).not.toContain('失敗')
   fireEvent.click(screen.getByRole('button', { name: 'すでにある振込データを開く' }))
   await confirmExport()
   expect(server.exports).toEqual([expect.objectContaining({ path: '/api/affiliate-payout-batches/b-old/export', body: expect.objectContaining({ expectedVersion: 3 }) })])
   await waitFor(() => expect(screen.getByRole('button', { name: '銀行用 CSV は出力済み' })).toHaveProperty('disabled', true))
   expect(server.creates).toHaveLength(1)
+  expect(closedNotice()).toMatch(/1 人分が発行済みです。銀行用CSVは書き出し済みです。$/)
 })
 
 it('すでにある物が書き出し済みなら、開くボタンを出さず理由を伝える', async () => {
@@ -88,6 +94,7 @@ it('すでにある物が書き出し済みなら、開くボタンを出さず�
   await pressCsv()
   await screen.findByText(/すでにあり、書き出し済みです.*二重の振込を防ぐため/)
   expect(screen.queryByRole('button', { name: 'すでにある振込データを開く' })).toBeNull()
+  expect(closedNotice()).toMatch(/1 人分が発行済みです。銀行用CSVは書き出し済みです。$/)
   expect(screen.getByRole('button', { name: '銀行用 CSV は出力済み' })).toHaveProperty('disabled', true)
 })
 
@@ -105,14 +112,35 @@ it('別の振込データが先に書き出されていたら理由を出し、�
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(screen.getByRole('button', { name: '銀行用 CSV は出力済み' })).toHaveProperty('disabled', true)
   expect(screen.getByText(/すでにあり、書き出し済みです/)).toBeTruthy()
+  expect(closedNotice()).not.toContain('準備')
   expect(server.exports).toHaveLength(1)
+})
+
+it('最初から書き出し済みなら、締めの知らせもそう伝える', async () => {
+  server.resume = batch('b-1', 'exported')
+  render(view('acc-1'))
+  await screen.findByRole('button', { name: '銀行用 CSV は出力済み' })
+  expect(closedNotice()).toMatch(/1 人分が発行済みです。銀行用CSVは書き出し済みです。$/)
+})
+
+it('締めた直後に別の人が書き出していたと分かったら、締めの知らせも書き出し済みに変える', async () => {
+  server.closed = false
+  server.create = () => exists('exported')
+  render(view('acc-1'))
+  const close = await screen.findByRole('button', { name: /期間を締める/ })
+  await waitFor(() => expect(close).toHaveProperty('disabled', false))
+  fireEvent.click(close)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '締める' }))
+  await screen.findByText(/件を締めました。明細と銀行用CSVを準備できます。$/)
+  await pressCsv()
+  await screen.findByText(/件を締めました。明細を準備できます。銀行用CSVは書き出し済みです。$/)
 })
 
 it('書き出す前に、口座がいつの内容かを伝える', async () => {
   server.resume = batch('b-1')
   render(view('acc-1'))
   await pressCsv()
-  expect(within(await screen.findByRole('dialog')).getByText('口座は、振込データを作った時の内容です。')).toBeTruthy()
+  expect(within(await screen.findByRole('dialog')).getByText('口座は、振込データを作った時の内容です。あとから口座を直した人がいても、反映されません。')).toBeTruthy()
 })
 
 it('書き出しの返事が途切れて押し直す時は、同じ鍵で同じ物を受け取る', async () => {

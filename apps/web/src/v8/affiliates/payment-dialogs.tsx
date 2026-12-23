@@ -238,7 +238,7 @@ export function PayoutStepUpDialog({
                 ? '銀行用 CSV には口座情報が入ります。パスワードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'
                 : '銀行用 CSV には口座情報が入ります。認証アプリの 6 桁コードで本人確認したときだけ書き出せます。ファイルは 15 分で期限切れになります。'}
             </p>
-            <p className={styles.closeDesc}>口座は、振込データを作った時の内容です。</p>
+            <p className={styles.closeDesc}>口座は、振込データを作った時の内容です。あとから口座を直した人がいても、反映されません。</p>
           </>
         )}
         {blocked ? null : usePassword ? (

@@ -240,6 +240,7 @@ export default function PaymentTab() {
   const paged = pageOf(shown, currentPage, pageSize)
   const closeInDays = daysUntilClose(preview?.periodTo)
   const issuedCount = resumed?.affiliates.filter((item) => item.statementIssued).length ?? 0
+  const csvExported = Boolean(preparedBatch && preparedBatch.state !== 'created')
   const unsettledYen = items.reduce((sum, item) => sum + (item.unsettledReward ?? 0), 0)
 
   const loadingWord = '読み込んでいます'
@@ -349,8 +350,8 @@ export default function PaymentTab() {
           <div className={styles.fullRow}>
             <Notice tone="success">
               {resumed
-                ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${issuedCount > 0 ? `明細は ${formatNumber(resumed.affiliates.length)} 人中 ${formatNumber(issuedCount)} 人分が発行済みです。` : ''}${resumed.batch ? '振込用CSVの準備も作成済みです。' : '明細と銀行用CSVの準備を続けられます。'}`
-                : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。明細と銀行用CSVを準備できます。`}
+                ? `${formatDate(closed.closedAt)} に締めた記録を読み出しました。${issuedCount > 0 ? `明細は ${formatNumber(resumed.affiliates.length)} 人中 ${formatNumber(issuedCount)} 人分が発行済みです。` : ''}${csvExported ? '銀行用CSVは書き出し済みです。' : resumed.batch ? '振込用CSVの準備も作成済みです。' : '明細と銀行用CSVの準備を続けられます。'}`
+                : `${formatDate(closed.closedAt)} に ${formatYen(closed.totalAmount)}・${formatNumber(closed.conversionCount)} 件を締めました。${csvExported ? '明細を準備できます。銀行用CSVは書き出し済みです。' : '明細と銀行用CSVを準備できます。'}`}
             </Notice>
           </div>
         ) : null}
@@ -481,10 +482,10 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
+        disabled={!closed || operationBusy || csvExported}
         title={!closed ? '期間を締めると書き出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> {preparedBatch && preparedBatch.state !== 'created' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
+        <Landmark size={16} aria-hidden="true" /> {csvExported ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>
       <Button
         type="button"
