@@ -277,3 +277,4 @@ html:root :is([data-toolbar-row], [data-control-row]) .trigger:not([data-choice-
 
 html:root .value[data-text-size='body'] { font-size:14px; font-weight:500; }
 html:root .trigger[data-text-size='body'] { font-size:14px; font-weight:500; }
+html:root .value[data-has-pill] > [data-design-node='xRvDB'] { flex: 0 1 auto; min-width: 0; }

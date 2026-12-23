@@ -418,6 +418,35 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
   return { name: item.name, meta: item.folderId === null ? 'フォルダ：未分類' : folder ? `フォルダ：${folder.name}` : item.meta ?? '', missing: false }
 }
 
+function PillChip({ noun, name, pill, lockedReason, onRemove }: {
+  noun: string
+  name: string
+  pill: ReactNode
+  lockedReason?: string
+  onRemove?: () => void
+}) {
+  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason)
+  return (
+    <span className={styles.pillChip} role="group" aria-label={`${noun}「${name}」`}>
+      {pill}
+      {onRemove ? (
+        <button
+          type="button"
+          className={styles.pillRemove}
+          data-hit-area=""
+          aria-label={`${name}を外す`}
+          onClick={(event) => { event.stopPropagation(); onRemove() }}
+          ref={lock.ref}
+          {...lock.handlers}
+        >
+          <X size={12} aria-hidden="true" />
+        </button>
+      ) : null}
+      {onRemove ? lock.node : null}
+    </span>
+  )
+}
+
 /** 画面の欄。「選んだもの（印・名前・補足）＋［選ぶ］／［変える］」の1行。押すと窓が開く。 */
 export function EntityPickerField(props: SingleField | MultiField) {
   const WindowIcon = props.windowIcon ?? props.icon
@@ -459,10 +488,7 @@ export function EntityPickerField(props: SingleField | MultiField) {
         const name = item?.name ?? missingName
         const onRemove = readOnly || (!props.canChangeNow && disabled && !lockedReason) || item?.locked ? undefined : () => { if (!currentLock.current && canChangeNow()) props.onChange(props.value.filter((id) => id !== value)) }
         if (item?.pill) {
-          return <span key={value} className={styles.pillChip} role="group" aria-label={`${noun}「${name}」`}>
-            {item.pill}
-            {onRemove ? <button type="button" className={styles.pillRemove} data-hit-area="" aria-label={`${name}を外す`} disabled={Boolean(lockedReason)} title={lockedReason} onClick={(event) => { event.stopPropagation(); onRemove() }}><X size={12} aria-hidden="true" /></button> : null}
-          </span>
+          return <PillChip key={value} noun={noun} name={name} pill={item.pill} lockedReason={lockedReason} onRemove={onRemove} />
         }
         return <TagPill key={value} name={name} color={folder ? folderDisplayColor(folder) : null} lockedReason={lockedReason}
           onRemove={onRemove} />

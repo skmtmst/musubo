@@ -124,17 +124,17 @@ export function resolveSupportMarkAppearance(mark: SupportMarkLike): SupportMark
   const rgb = parseHexRgb(mark.color)
   const hex = rgb ? rgbToHex(rgb).toUpperCase() : null
 
-  if (name === '未対応' && (hex === null || hex === '#F59E0B' || hex === '#EF4444')) {
+  if (!rgb || !hex) {
+    return { kind: 'tone', tone: 'neutral', dotColor: CHAT_SUPPORT_STATUS.on_hold.color }
+  }
+  if (name === '未対応' && (hex === '#F59E0B' || hex === '#EF4444')) {
     return { kind: 'tone', tone: 'danger', dotColor: CHAT_SUPPORT_STATUS.unread.color }
   }
-  if (name === '対応中' && (hex === null || hex === '#3B82F6' || hex === '#F97316')) {
+  if (name === '対応中' && (hex === '#3B82F6' || hex === '#F97316')) {
     return { kind: 'tone', tone: 'warning', dotColor: CHAT_SUPPORT_STATUS.in_progress.color }
   }
-  if ((name === '解決済' || name === '対応済み') && (hex === null || hex === '#10B981' || hex === '#16A34A')) {
+  if ((name === '解決済' || name === '対応済み') && (hex === '#10B981' || hex === '#16A34A')) {
     return { kind: 'tone', tone: 'success', dotColor: CHAT_SUPPORT_STATUS.resolved.color }
-  }
-  if (!rgb) {
-    return { kind: 'tone', tone: 'neutral', dotColor: CHAT_SUPPORT_STATUS.on_hold.color }
   }
 
   const bg: Rgb = [
@@ -197,9 +197,9 @@ export function SupportMarkBadge({
 export function supportMarkPill(mark: SupportMarkLike, suffix?: string): ReactNode {
   if (!suffix) return <SupportMarkBadge mark={mark} />
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
+    <span className={styles.withSuffix} data-support-mark-with-suffix="">
       <SupportMarkBadge mark={mark} />
-      <span>{suffix}</span>
+      <span className={styles.suffix} data-support-mark-suffix="">{suffix}</span>
     </span>
   )
 }

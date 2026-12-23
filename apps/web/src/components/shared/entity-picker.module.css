@@ -213,7 +213,7 @@
 .fieldNamePill { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; flex-shrink: 1; }
 .fieldPrefix { color: var(--color-ink); font-size: var(--polish-text-body); font-weight: var(--font-weight-ui); white-space: nowrap; }
 .pillChip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; }
-.pillRemove { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-ink-secondary); cursor: pointer; }
+.pillRemove { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-ink-secondary); cursor: pointer; }
 .pillRemove:hover:not(:disabled) { background: var(--color-hover); color: var(--color-ink); }
 .pillRemove:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 }
@@ -300,5 +300,23 @@ html:root .field[data-choice-field][data-multiple] > .fieldTrigger {
 :root .field [data-permission-locked] { cursor: not-allowed; }
 /* 欄全体が薄いので、中の外す印は二重に薄くしない。 */
 :root .field[data-disabled] :global([data-permission-locked]) { opacity: var(--polish-enabled-opacity); }
+
+/* 長い名前の札でも隣や外枠へはみ出さず、×や頭文字を残して札の名前側だけを縮める。 */
+html:root .fieldNamePill > [data-design-node='xRvDB'],
+html:root .multiName > [data-design-node='xRvDB'],
+html:root .pillChip > :not(.pillRemove) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+html:root .fieldPrefix,
+html:root .pillRemove {
+  flex: none;
+}
+.pillRemove[data-permission-locked],
+.pillRemove[data-permission-locked]:hover {
+  opacity: var(--polish-disabled-opacity);
+  background: transparent;
+  cursor: not-allowed;
+}
 
 .navigation { padding-inline: var(--space-20); }
