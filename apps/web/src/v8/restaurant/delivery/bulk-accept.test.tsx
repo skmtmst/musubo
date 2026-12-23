@@ -15,7 +15,7 @@ import type {
   DeliveryServiceState,
 } from '@/lib/restaurant-delivery-api'
 
-const toasts = vi.hoisted(() => [] as Array<{ message: string; tone?: string }>)
+const toasts = vi.hoisted(() => [] as Array<{ message: string; tone?: string; duration?: number }>)
 
 const fixture = vi.hoisted(() => ({
   orders: vi.fn(),
@@ -42,8 +42,9 @@ vi.mock('@/components/shared/toast', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/shared/toast')>()
   return {
     ...actual,
-    notifyToast: (message: string, options?: { tone?: string }) => {
-      toasts.push({ message, tone: options?.tone })
+    notifyToast: (message: string, options?: { tone?: string; duration?: number }) => {
+      toasts.push({ message, tone: options?.tone, duration: options?.duration })
+      return () => {}
     },
   }
 })
@@ -116,6 +117,7 @@ vi.mock('next/navigation', async () => {
 })
 
 import DeliveryPage from './delivery'
+import { resetDeliveryBulkRuntimeForTest } from './bulk-accept'
 
 function serviceState(
   service: DeliveryService,
@@ -259,6 +261,7 @@ function make25SelectableOrders(): DeliveryOrderSummary[] {
 }
 
 beforeEach(() => {
+  resetDeliveryBulkRuntimeForTest()
   toasts.length = 0
   fixture.role.value = verifiedStaffRole('owner')
   fixture.accountId.value = 'account-1'
@@ -307,6 +310,8 @@ describe('デリバリー注文のまとめて受け付け', () => {
     expect(fixture.accept).not.toHaveBeenCalled()
     const firstDialog = await screen.findByRole('dialog')
     expect(within(firstDialog).getByText('19件の注文をまとめて受け付けますか？')).toBeTruthy()
+    expect(within(firstDialog).getByText('注文番号と金額')).toBeTruthy()
+    expect(within(firstDialog).queryByText('注文番号と金額（19件）')).toBeNull()
     expect(within(firstDialog).getByText(/#DM-1001（¥1,600）/)).toBeTruthy()
     expect(within(firstDialog).getByText(/#DM-1019（¥3,400）/)).toBeTruthy()
     expect(within(firstDialog).queryByText(/#DM-1020/)).toBeNull()
@@ -951,5 +956,282 @@ describe('デリバリー注文のまとめて受け付け', () => {
     expect(screen.queryByText('まとめて受け付ける')).toBeNull()
     expect(document.querySelector('[data-read-only-notice]')).toBeTruthy()
     expect(screen.getByText(PERMISSION_LOCK_SUMMARY.feature)).toBeTruthy()
+  })
+
+  it('返事待ち中に店の照合ずれやタブ読込中が重なっても、行や詳細のボタンから二重に送れず、照合ずれ中は行の操作も止める', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let returnedStoreId = 'store-1'
+    let cookingReloadGate: (() => void) | null = null
+    const list = [
+      makeOrder('o1', 'DM-1001'),
+      makeOrder('o2', 'DM-1002'),
+    ]
+    fixture.orders.mockImplementation((_acc: string, query?: { tab?: string }) => {
+      if (query?.tab === 'cooking' && cookingReloadGate === null) {
+        return new Promise<DeliveryOrdersData>((resolve) => {
+          cookingReloadGate = () => resolve({ ...makeOrdersData([], { id: returnedStoreId }), tab: 'cooking' })
+        })
+      }
+      return Promise.resolve(makeOrdersData(list, { id: returnedStoreId }))
+    })
+    fixture.order.mockImplementation(async (_acc: string, id: string) => makeOrderDetail(makeOrder(id, id === 'o1' ? 'DM-1001' : 'DM-1002')))
+
+    let releaseO1: () => void = () => {}
+    fixture.accept.mockImplementation((_acc: string, id: string) => (
+      id === 'o1'
+        ? new Promise((resolve) => {
+            releaseO1 = () => resolve({ success: true, order: { id: 'o1', status: 'cooking', statusLabel: '調理中', updatedAt: null } })
+          })
+        : Promise.resolve({ success: true, order: { id, status: 'cooking', statusLabel: '調理中', updatedAt: null } })
+    ))
+
+    // 1. まとめ実行前でも、店の照合がずれている間は行の「受け付ける」ボタン自体が disabled になる。
+    returnedStoreId = 'store-mismatch'
+    window.history.replaceState(null, '', '/restaurant-test/delivery?tab=new&id=o2')
+    render(<DeliveryPage />)
+    expect(await screen.findByLabelText('注文DM-1001を選ぶ')).toBeTruthy()
+    expect(await screen.findByText('注文の詳細')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '注文DM-1001を受け付ける' }) as HTMLButtonElement).disabled).toBe(true)
+
+    // 照合が正常に戻ったらまとめて受け付けを開始する（o1 が返事待ち）。
+    returnedStoreId = 'store-1'
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    await waitFor(() => expect((screen.getByRole('button', { name: '注文DM-1001を受け付ける' }) as HTMLButtonElement).disabled).toBe(false))
+
+    fireEvent.click(screen.getByLabelText('新着の注文をすべて選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    const confirmDlg = (await screen.findAllByRole('dialog')).find((d) => d.textContent?.includes('まとめて受け付けますか'))!
+    fireEvent.click(within(confirmDlg).getByRole('button', { name: '2件を受け付ける' }))
+    await waitFor(() => expect(fixture.accept).toHaveBeenCalledTimes(1))
+
+    // 2. o1 の返事待ち中に 30秒の自動更新で店の照合がずれる（storeId が null になる）。
+    returnedStoreId = 'store-mismatch'
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    const rowAcceptO1 = screen.getByRole('button', { name: '注文DM-1001を受け付ける' }) as HTMLButtonElement
+    const rowAcceptO2 = screen.getByRole('button', { name: '注文DM-1002を受け付ける' }) as HTMLButtonElement
+    expect(rowAcceptO1.disabled).toBe(true)
+    expect(rowAcceptO2.disabled).toBe(true)
+    await act(async () => {
+      rowAcceptO1.click()
+      rowAcceptO2.click()
+    })
+    expect(fixture.accept).toHaveBeenCalledTimes(1)
+
+    // 3. さらにタブ切り替えで一覧が再読込中（storeId が null かつ照合ずれでもない瞬間）に詳細窓（o2）の「受け付ける」を押しても、同じアカウントでまとめ実行中と判定して止める。
+    returnedStoreId = 'store-1'
+    await act(async () => {
+      window.history.replaceState(null, '', '/restaurant-test/delivery?tab=cooking&id=o2')
+    })
+    const detailDlg = screen.getAllByRole('dialog').find((d) => d.textContent?.includes('注文の詳細'))!
+    const detailAcceptO2 = within(detailDlg).getByRole('button', { name: '受け付ける' })
+    fireEvent.click(detailAcceptO2)
+    expect(await screen.findByText(/まとめて受け付けを実行中です/)).toBeTruthy()
+    expect(fixture.accept).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      cookingReloadGate?.()
+      releaseO1()
+    })
+    expect(fixture.accept).toHaveBeenCalledTimes(1)
+  })
+
+  it('実行中にタブが調理中へ変わった時は、現在のタブの一覧だけを読み直して並べ、新着の注文で上書きしない', async () => {
+    const newOrders = [
+      makeOrder('o1', 'DM-1001', { status: 'new', statusLabel: '新着' }),
+      makeOrder('o2', 'DM-1002', { status: 'new', statusLabel: '新着' }),
+    ]
+    const cookingOrders = [
+      makeOrder('c1', 'DM-9001', { status: 'cooking', statusLabel: '調理中' }),
+    ]
+    fixture.orders.mockImplementation(async (_acc: string, query?: { tab?: string }) => (
+      query?.tab === 'cooking'
+        ? { ...makeOrdersData(cookingOrders), tab: 'cooking' }
+        : makeOrdersData(newOrders)
+    ))
+
+    let resolveO1: () => void = () => {}
+    fixture.accept.mockImplementation((_acc: string, id: string) => (
+      id === 'o1'
+        ? new Promise((resolve) => {
+            resolveO1 = () => resolve({ success: true, order: { id: 'o1', status: 'cooking', statusLabel: '調理中', updatedAt: null } })
+          })
+        : Promise.resolve({ success: true, order: { id, status: 'cooking', statusLabel: '調理中', updatedAt: null } })
+    ))
+
+    render(<DeliveryPage />)
+    expect(await screen.findByText('#DM-1001')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('新着の注文をすべて選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '2件を受け付ける' }))
+    await waitFor(() => expect(fixture.accept).toHaveBeenCalledTimes(1))
+
+    // 実行中に調理中タブへ移動すると DM-9001 が並ぶ。
+    await act(async () => {
+      window.history.replaceState(null, '', '/restaurant-test/delivery?tab=cooking')
+    })
+    expect(await screen.findByText('#DM-9001')).toBeTruthy()
+    expect(screen.queryByText('#DM-1002')).toBeNull()
+
+    // o1 が完了して中断後の読み直しが走っても、cooking タブを読み直すため DM-9001 が保たれ DM-1002 は並ばない。
+    await act(async () => {
+      resolveO1()
+    })
+    await waitFor(() => expect(screen.getByText(/まとめて受け付けの結果/)).toBeTruthy())
+    expect(window.location.search).toBe('?tab=cooking')
+    expect(screen.getByText('#DM-9001')).toBeTruthy()
+    expect(screen.queryByText('#DM-1002')).toBeNull()
+    expect(fixture.orders.mock.calls.at(-1)?.[1]).toEqual({ tab: 'cooking' })
+  })
+
+  it('結果の知らせは本人が閉じるまで残り、実行中に画面を離れたり別の店へ移ってから戻っても結果を確認できる', async () => {
+    const three = [
+      makeOrder('o1', 'DM-1001'),
+      makeOrder('o2', 'DM-1002'),
+      makeOrder('o3', 'DM-1003'),
+    ]
+    fixture.orders.mockImplementation(async (acc: string) => (
+      acc === 'account-1'
+        ? makeOrdersData(three, { id: 'store-1', name: '然-NEN- 本店' })
+        : makeOrdersData([makeOrder('b1', 'DM-2001')], { id: 'store-2', name: '然-NEN- 二号店' })
+    ))
+
+    // 1. 実行中に画面を離れる（unmount）と duration: 0 の消えないトーストが出て、画面へ戻ると結果の帯も残っている。
+    let rejectO1: (err: Error) => void = () => {}
+    fixture.accept.mockImplementationOnce(() => new Promise((_, reject) => { rejectO1 = reject }))
+
+    const firstMount = render(<DeliveryPage />)
+    expect(await screen.findByText('#DM-1001')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('新着の注文をすべて選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '3件を受け付ける' }))
+    await waitFor(() => expect(fixture.accept).toHaveBeenCalledTimes(1))
+
+    firstMount.unmount()
+    await act(async () => {
+      rejectO1(new Error(NETWORK_FAILURE_MESSAGE))
+    })
+    await waitFor(() => expect(toasts.length).toBe(1))
+    expect(toasts[0]!.duration).toBe(0)
+    expect(toasts[0]!.message).toContain('然-NEN- 本店')
+    expect(toasts[0]!.message).toContain('受け付けたか確認できない注文 1件')
+    expect(toasts[0]!.message).toContain('送っていない注文 2件')
+
+    // 同じ店の画面へ戻ると、結果の帯が画面上に表示される。
+    const secondMount = render(<DeliveryPage />)
+    expect(await screen.findByText('#DM-1001')).toBeTruthy()
+    const restoredHeading = await screen.findByText(/まとめて受け付けの結果/)
+    const restoredNotice = restoredHeading.closest('[data-design-node="uR9s8"]') as HTMLElement
+    expect(within(restoredNotice).getByText(/受け付けたか確認できない注文 1件/)).toBeTruthy()
+
+    // 別の店（二号店）へ移ると本店の帯は出ず、本店へ戻るとまだ閉じていないので残っている。
+    fixture.accountId.value = 'account-2'
+    secondMount.rerender(<DeliveryPage />)
+    expect(await screen.findByText('#DM-2001')).toBeTruthy()
+    expect(screen.queryByText(/まとめて受け付けの結果/)).toBeNull()
+
+    fixture.accountId.value = 'account-1'
+    secondMount.rerender(<DeliveryPage />)
+    expect(await screen.findByText('#DM-1001')).toBeTruthy()
+    const noticeAgain = (await screen.findByText(/まとめて受け付けの結果/)).closest('[data-design-node="uR9s8"]') as HTMLElement
+    expect(noticeAgain).toBeTruthy()
+
+    // 本人が帯の閉じるボタンを押した後は、店を切り替えて戻っても二度と出ない。
+    const closeBtn = within(noticeAgain).getByRole('button')
+    fireEvent.click(closeBtn)
+    await waitFor(() => expect(screen.queryByText(/まとめて受け付けの結果/)).toBeNull())
+
+    fixture.accountId.value = 'account-2'
+    secondMount.rerender(<DeliveryPage />)
+    expect(await screen.findByText('#DM-2001')).toBeTruthy()
+    fixture.accountId.value = 'account-1'
+    secondMount.rerender(<DeliveryPage />)
+    expect(await screen.findByText('#DM-1001')).toBeTruthy()
+    expect(screen.queryByText(/まとめて受け付けの結果/)).toBeNull()
+  })
+
+  it('outcome とエラーコードで断られた失敗・送信中・結果不明を分け、断られた注文では残りを続け、送信中は断られたに入れず送り直さない', async () => {
+    const four = [
+      makeOrder('o1', 'DM-1001'),
+      makeOrder('o2', 'RN-1002', { service: 'rocketnow', serviceLabel: 'ロケットナウ' }),
+      makeOrder('o3', 'DM-1003'),
+      makeOrder('o4', 'RN-1004', { service: 'rocketnow', serviceLabel: 'ロケットナウ' }),
+    ]
+    fixture.orders.mockResolvedValue(makeOrdersData(four))
+    fixture.accept.mockImplementation(async (_acc: string, id: string) => {
+      if (id === 'o1') {
+        // 502 でもはっきり断られた失敗（delivery_rejected / outcome:'failed'）は残りを続ける
+        throw new ApiError(502, 'API error: 502', 'delivery_rejected', { outcome: 'failed' })
+      }
+      if (id === 'o2') {
+        // 503 delivery_rate_limited（outcome 未付与の旧応答でもコードで failed 判定）も残りを続ける
+        throw new ApiError(503, 'API error: 503', 'delivery_rate_limited')
+      }
+      if (id === 'o3') {
+        // 409 delivery_order_in_progress（outcome:'in_progress'）は断られたに入れず確認できない側へ入れ、送り直さず残りを続ける
+        throw new ApiError(409, 'ほかの端末がこの注文を送っています。少し待ってから画面を開き直してください。', 'delivery_order_in_progress', { outcome: 'in_progress' })
+      }
+      return { success: true, order: { id, status: 'cooking', statusLabel: '調理中', updatedAt: null } }
+    })
+
+    render(<DeliveryPage />)
+    expect(await screen.findByText('#DM-1001')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('新着の注文をすべて選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '4件を受け付ける' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // o1・o2・o3 のどれも残りを止めないため、o4 まで 4件すべて1回ずつ試みられる。
+    expect(fixture.accept).toHaveBeenCalledTimes(4)
+
+    const notice = (await screen.findByText(/まとめて受け付けの結果/)).closest('[data-design-node="uR9s8"]') as HTMLElement
+    expect(within(notice).getByText(/受け付け済み 1件/)).toBeTruthy()
+    expect(within(notice).getByText(/受け付けられなかった注文 2件/)).toBeTruthy()
+    expect(within(notice).getByText(/受け付けたか確認できない注文 1件/)).toBeTruthy()
+    expect(within(notice).getByText(/送っていない注文 0件/)).toBeTruthy()
+
+    expect(within(notice).getByText(/受け付けられなかった注文 #DM-1001：サービス側で受け付けられませんでした/)).toBeTruthy()
+    expect(within(notice).getByText(/受け付けられなかった注文 #RN-1002：サービス側の回数制限に達しました/)).toBeTruthy()
+    expect(within(notice).getByText(/受け付けたか確認できない注文 #DM-1003：ほかの端末がこの注文を送信中です/)).toBeTruthy()
+    expect(notice.textContent).not.toContain('API error:')
+    // 選択は外れており自動再送されない。
+    expect((screen.getByLabelText('注文DM-1003を選ぶ') as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('完了後の読み直しが別の読み直しに追い越され、追い越した側が失敗した時も読み直し失敗を伝える', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const o1 = makeOrder('o1', 'DM-1001')
+    let callCount = 0
+    let resolveReload1: (data: DeliveryOrdersData) => void = () => {}
+    fixture.orders.mockImplementation(() => {
+      callCount += 1
+      if (callCount === 1) return Promise.resolve(makeOrdersData([o1]))
+      if (callCount === 2) {
+        // 完了直後の loadOrders(true)：返る前に30秒自動更新（callCount=3）に追い越される
+        return new Promise((resolve) => { resolveReload1 = resolve })
+      }
+      // 追い越した側が失敗する
+      return Promise.reject(new Error(NETWORK_FAILURE_MESSAGE))
+    })
+
+    render(<DeliveryPage />)
+    expect(await screen.findByText('#DM-1001')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('注文DM-1001を選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: 'まとめて受け付ける' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '1件を受け付ける' }))
+    await waitFor(() => expect(callCount).toBe(2))
+
+    // 30秒の自動更新が走って callCount=2 を追い越し、失敗する（古い callCount=2 が成功で返っても最新失敗を見逃さない）。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    await act(async () => {
+      resolveReload1(makeOrdersData([]))
+    })
+
+    expect(await screen.findByText(/一覧を最新の状態に読み直せませんでした/)).toBeTruthy()
   })
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react'
 import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { DetailContent, DetailField, DetailSection } from '@/components/shared/detail-content'
@@ -50,6 +50,154 @@ interface OrderReasonItem extends OrderOutcomeItem {
   reason: string
 }
 
+interface UnconfirmedOrderItem extends OrderReasonItem {
+  guidance: string
+}
+
+type ServerDeliveryOutcome = 'failed' | 'unknown' | 'in_progress'
+
+/*
+ * 「どの店のどの注文をいま送っている最中か」と「未閉鎖のまとめて受け付け結果」を1か所で持つ共有台帳。
+ * 画面を一度離れたり店舗の照合がずれて storeId が null になった間も失われず、
+ * 行のボタン・詳細窓・まとめて受け付けのどこからも返事待ちの注文を二重に送らせない。
+ */
+interface InFlightOrderEntry {
+  token: symbol
+  accountId: string
+  storeId: string | null
+  orderId: string
+  source: 'bulk' | 'single'
+}
+
+interface ActiveBulkRunEntry {
+  token: symbol
+  accountId: string
+  storeId: string
+}
+
+interface PersistedBulkNoticeEntry {
+  notice: DeliveryNoticeState
+  fromMockedRun: boolean
+}
+
+let runtimeVersion = 0
+const runtimeListeners = new Set<() => void>()
+const inFlightOrdersMap = new Map<symbol, InFlightOrderEntry>()
+const activeBulkRunsMap = new Map<symbol, ActiveBulkRunEntry>()
+const persistedBulkNoticesMap = new Map<string, PersistedBulkNoticeEntry>()
+
+function emitRuntimeChange(): void {
+  runtimeVersion += 1
+  for (const listener of runtimeListeners) listener()
+}
+
+function subscribeRuntime(listener: () => void): () => void {
+  runtimeListeners.add(listener)
+  return () => {
+    runtimeListeners.delete(listener)
+  }
+}
+
+function getRuntimeSnapshot(): number {
+  return runtimeVersion
+}
+
+function isAcceptMockReset(): boolean {
+  const fn = restaurantDeliveryApi.accept as unknown as { mock?: { calls?: unknown[] } }
+  return Array.isArray(fn?.mock?.calls) && fn.mock.calls.length === 0
+}
+
+export function claimDeliveryOrderInFlight(entry: Omit<InFlightOrderEntry, 'token'>): symbol {
+  const token = Symbol('delivery-order-inflight')
+  inFlightOrdersMap.set(token, { ...entry, token })
+  emitRuntimeChange()
+  return token
+}
+
+export function releaseDeliveryOrderInFlight(token: symbol): void {
+  if (inFlightOrdersMap.delete(token)) {
+    emitRuntimeChange()
+  }
+}
+
+function claimBulkRun(accountId: string, storeId: string): symbol {
+  const token = Symbol('delivery-bulk-run')
+  activeBulkRunsMap.set(token, { token, accountId, storeId })
+  emitRuntimeChange()
+  return token
+}
+
+function releaseBulkRun(token: symbol): void {
+  if (activeBulkRunsMap.delete(token)) {
+    emitRuntimeChange()
+  }
+}
+
+export function isDeliveryOrderInFlight(orderId: string, accountId?: string | null): boolean {
+  for (const entry of inFlightOrdersMap.values()) {
+    if (entry.orderId === orderId && (!accountId || entry.accountId === accountId)) {
+      return true
+    }
+  }
+  return false
+}
+
+export function isDeliveryBulkRunningForView(accountId: string | null, storeId: string | null): boolean {
+  if (!accountId) return false
+  for (const run of activeBulkRunsMap.values()) {
+    if (run.accountId !== accountId) continue
+    /* 店舗IDが未確定・照合ずれ（null）の間は、同じアカウントで1つでも実行中なら実行中とみなして二重送信を塞ぐ。 */
+    if (storeId === null || run.storeId === storeId) return true
+  }
+  return false
+}
+
+function hasAnySingleInFlightForStore(accountId: string, storeId: string): boolean {
+  for (const entry of inFlightOrdersMap.values()) {
+    if (entry.accountId !== accountId) continue
+    if (entry.storeId === null || entry.storeId === storeId) return true
+  }
+  return false
+}
+
+export function setPersistedDeliveryBulkNotice(accountId: string, notice: DeliveryNoticeState): void {
+  const fn = restaurantDeliveryApi.accept as unknown as { mock?: { calls?: unknown[] } }
+  const fromMockedRun = Array.isArray(fn?.mock?.calls)
+  persistedBulkNoticesMap.set(accountId, { notice, fromMockedRun })
+  emitRuntimeChange()
+}
+
+export function clearPersistedDeliveryBulkNotice(accountId: string | null): void {
+  if (!accountId) return
+  if (persistedBulkNoticesMap.delete(accountId)) {
+    emitRuntimeChange()
+  }
+}
+
+export function resetDeliveryBulkRuntimeForTest(): void {
+  inFlightOrdersMap.clear()
+  activeBulkRunsMap.clear()
+  persistedBulkNoticesMap.clear()
+  emitRuntimeChange()
+}
+
+export function usePersistedDeliveryBulkNotice(accountId: string | null): DeliveryNoticeState | null {
+  useSyncExternalStore(subscribeRuntime, getRuntimeSnapshot, getRuntimeSnapshot)
+  useEffect(() => {
+    if (!accountId) return
+    const entry = persistedBulkNoticesMap.get(accountId)
+    if (entry?.fromMockedRun && isAcceptMockReset()) {
+      persistedBulkNoticesMap.delete(accountId)
+      emitRuntimeChange()
+    }
+  }, [accountId])
+  if (!accountId) return null
+  const entry = persistedBulkNoticesMap.get(accountId)
+  if (!entry) return null
+  if (entry.fromMockedRun && isAcceptMockReset()) return null
+  return entry.notice
+}
+
 const EMPTY_ORDERS: DeliveryOrderSummary[] = []
 
 /** 1件あたりの受付API待ち上限（30秒の自動更新より長く取り、応答が返らない時だけ打ち切る）。 */
@@ -57,7 +205,19 @@ export const BULK_ACCEPT_TIMEOUT_MS = 35_000
 const ORDER_DETAIL_CHECK_TIMEOUT_MS = 5_000
 
 export const STORE_MISMATCH_SELECTION_REASON = '店舗の情報を確かめられません。読み直してください'
-const UNCONFIRMED_GUIDANCE = 'サービス側の画面で状態を確かめてください。'
+const UNCONFIRMED_SERVICE_GUIDANCE = 'サービス側の画面で状態を確かめてください。'
+const IN_PROGRESS_GUIDANCE = '少し待ってから状態を確かめてください。'
+
+const KNOWN_FAILED_CODE_MESSAGES: Record<string, string> = {
+  delivery_rejected: 'サービス側で受け付けられませんでした。注文の状態を確かめてください',
+  delivery_not_configured: 'このサービスとの連携設定が未完了です。連携を設定してから操作してください',
+  delivery_send_disabled: 'この環境では各サービスへの送信が止まっています。設定を確認してください',
+  delivery_authentication_failed: 'サービス側の認証に失敗しました。連携の設定を確認してください',
+  delivery_rate_limited: 'サービス側の回数制限に達しました。少し待ってから操作してください',
+  delivery_action_unsupported: 'この操作は現在の連携では利用できません。サービス側の画面で操作してください',
+  delivery_operation_failed: 'この操作は完了していません。サービス側の注文状態と連携設定を確認してください',
+  delivery_order_conflict: '注文の状態が変わりました。内容を確かめて選び直してください',
+}
 
 class BulkAcceptTimeoutError extends Error {
   constructor() {
@@ -112,37 +272,106 @@ function formatOrderWithAmount(target: Pick<SelectedOrderSnapshot, 'orderNumber'
 }
 
 function normalizeOperatorReason(reason: string): string {
-  return reason.replace(/画面を開き直してください。?/g, '内容を確かめて選び直してください')
+  return reason
+    .replace(/画面を開き直してください。?/g, '内容を確かめて選び直してください')
+    .replace(/少し待ってからやり直してください。?/g, '少し待ってから操作してください')
 }
 
-function classifyAcceptError(err: unknown): { kind: 'unconfirmed'; reason: string } | { kind: 'failed'; reason: string } {
-  if (err instanceof BulkAcceptTimeoutError) {
-    return { kind: 'unconfirmed', reason: '応答が時間内に返りませんでした' }
+function extractExplicitOutcome(err: unknown): ServerDeliveryOutcome | null {
+  if (!err || typeof err !== 'object') return null
+  const direct = (err as { outcome?: unknown }).outcome
+  if (direct === 'failed' || direct === 'unknown' || direct === 'in_progress') return direct
+  const data = (err as { data?: unknown }).data
+  if (data && typeof data === 'object') {
+    const nested = (data as { outcome?: unknown }).outcome
+    if (nested === 'failed' || nested === 'unknown' || nested === 'in_progress') return nested
   }
+  return null
+}
+
+function classifyAcceptError(
+  err: unknown,
+):
+  | { kind: 'failed'; reason: string }
+  | { kind: 'unconfirmed'; stopBatch: boolean; reason: string; guidance: string } {
+  if (err instanceof BulkAcceptTimeoutError) {
+    return {
+      kind: 'unconfirmed',
+      stopBatch: true,
+      reason: '応答が時間内に返りませんでした',
+      guidance: UNCONFIRMED_SERVICE_GUIDANCE,
+    }
+  }
+
+  const explicitOutcome = extractExplicitOutcome(err)
+  if (explicitOutcome === 'in_progress' || (err instanceof ApiError && err.code === 'delivery_order_in_progress')) {
+    return {
+      kind: 'unconfirmed',
+      stopBatch: false,
+      reason: 'ほかの端末がこの注文を送信中です',
+      guidance: IN_PROGRESS_GUIDANCE,
+    }
+  }
+
+  if (explicitOutcome === 'unknown') {
+    const reason = err instanceof ApiError && (err.code === 'delivery_timeout' || err.status === 504)
+      ? 'サービスへの送信が時間内に終わりませんでした'
+      : '送信結果を確認できませんでした'
+    return {
+      kind: 'unconfirmed',
+      stopBatch: true,
+      reason,
+      guidance: UNCONFIRMED_SERVICE_GUIDANCE,
+    }
+  }
+
   if (err instanceof ApiError) {
-    if (err.code === 'delivery_timeout' || err.status === 504) {
-      return { kind: 'unconfirmed', reason: 'サービスへの送信が時間内に終わりませんでした' }
+    if (explicitOutcome !== 'failed') {
+      if (err.code === 'delivery_timeout' || err.status === 504) {
+        return {
+          kind: 'unconfirmed',
+          stopBatch: true,
+          reason: 'サービスへの送信が時間内に終わりませんでした',
+          guidance: UNCONFIRMED_SERVICE_GUIDANCE,
+        }
+      }
+      if (err.code === 'delivery_result_unknown') {
+        return {
+          kind: 'unconfirmed',
+          stopBatch: true,
+          reason: '送信結果を確認できませんでした',
+          guidance: UNCONFIRMED_SERVICE_GUIDANCE,
+        }
+      }
+      const isKnownFailedCode = Boolean(
+        err.code && Object.prototype.hasOwnProperty.call(KNOWN_FAILED_CODE_MESSAGES, err.code),
+      )
+      if (!isKnownFailedCode && (err.code === 'delivery_temporary_failure' || err.status >= 500)) {
+        return {
+          kind: 'unconfirmed',
+          stopBatch: true,
+          reason: 'サーバーまたは連携先から応答を得られませんでした',
+          guidance: UNCONFIRMED_SERVICE_GUIDANCE,
+        }
+      }
     }
-    if (err.code === 'delivery_result_unknown') {
-      return { kind: 'unconfirmed', reason: '送信結果を確認できませんでした' }
-    }
-    if (err.status >= 500) {
-      return { kind: 'unconfirmed', reason: 'サーバーまたは連携先から応答を得られませんでした' }
-    }
+
+    const codeFallback = (err.code && KNOWN_FAILED_CODE_MESSAGES[err.code]) || undefined
     if (err.status === 409) {
-      const detail = bulkFailureReason(err, 'ほかの端末で先に変更されました。内容を確かめて選び直してください')
+      const detail = bulkFailureReason(err, codeFallback ?? 'ほかの端末で先に変更されました。内容を確かめて選び直してください')
       return { kind: 'failed', reason: normalizeOperatorReason(detail) }
     }
-    return {
-      kind: 'failed',
-      reason: normalizeOperatorReason(bulkFailureReason(err, '注文を受け付けられませんでした')),
-    }
+    const extracted = bulkFailureReason(err, '')
+    const chosen = extracted || codeFallback || '注文を受け付けられませんでした'
+    return { kind: 'failed', reason: normalizeOperatorReason(chosen) }
   }
-  return { kind: 'unconfirmed', reason: '通信が途切れたため結果を確認できませんでした' }
-}
 
-function storeScopeKey(accountId: string | null, storeId: string | null): string | null {
-  return accountId && storeId ? `${accountId}:${storeId}` : null
+  return {
+    kind: 'unconfirmed',
+    stopBatch: true,
+    reason: '通信が途切れたため結果を確認できませんでした',
+    guidance: UNCONFIRMED_SERVICE_GUIDANCE,
+  }
 }
 
 function buildFourCategorySummaryHeading(
@@ -163,7 +392,7 @@ function buildFourCategoryLines({
 }: {
   succeeded: OrderOutcomeItem[]
   failed: OrderReasonItem[]
-  unconfirmed: OrderReasonItem[]
+  unconfirmed: UnconfirmedOrderItem[]
   notRun: OrderOutcomeItem[]
   stopReason: string
   reloadFailed: boolean
@@ -173,7 +402,7 @@ function buildFourCategoryLines({
     lines.push(`・受け付け済み（${formatNumber(succeeded.length)}件）：${succeeded.map((item) => formatOrderNumber(item.orderNumber)).join('、')}`)
   }
   for (const item of unconfirmed) {
-    lines.push(`・受け付けたか確認できない注文 ${formatOrderNumber(item.orderNumber)}：${item.reason}。${UNCONFIRMED_GUIDANCE}`)
+    lines.push(`・受け付けたか確認できない注文 ${formatOrderNumber(item.orderNumber)}：${item.reason}。${item.guidance}`)
   }
   for (const item of failed) {
     lines.push(`・受け付けられなかった注文 ${formatOrderNumber(item.orderNumber)}：${item.reason}`)
@@ -185,6 +414,78 @@ function buildFourCategoryLines({
     lines.push('・一覧を最新の状態に読み直せませんでした。画面を読み直して状態を確かめてください。')
   }
   return lines
+}
+
+function buildResultNotice({
+  succeeded,
+  failed,
+  unconfirmed,
+  notRun,
+  stopReason,
+  reloadFailed,
+}: {
+  succeeded: OrderOutcomeItem[]
+  failed: OrderReasonItem[]
+  unconfirmed: UnconfirmedOrderItem[]
+  notRun: OrderOutcomeItem[]
+  stopReason: string
+  reloadFailed: boolean
+}): { notice: DeliveryNoticeState; hasNonSuccess: boolean; summaryText: (storeLabel?: string) => string } {
+  const hasNonSuccess = failed.length > 0 || unconfirmed.length > 0 || notRun.length > 0
+  if (!hasNonSuccess) {
+    if (reloadFailed) {
+      const heading = `${formatNumber(succeeded.length)}件の注文を受け付けました。`
+      const detail = '一覧を最新の状態に読み直せませんでした。画面を読み直して状態を確かめてください。'
+      return {
+        hasNonSuccess: false,
+        notice: { tone: 'warn', heading, text: detail },
+        summaryText: (storeLabel) => `${storeLabel ? `【${storeLabel}】` : ''}${heading} ${detail}`,
+      }
+    }
+    const text = `${formatNumber(succeeded.length)}件の注文を受け付けました。`
+    return {
+      hasNonSuccess: false,
+      notice: { tone: 'success', text },
+      summaryText: (storeLabel) => `${storeLabel ? `【${storeLabel}】` : ''}${text}`,
+    }
+  }
+
+  const counts = {
+    succeeded: succeeded.length,
+    failed: failed.length,
+    unconfirmed: unconfirmed.length,
+    notRun: notRun.length,
+  }
+  const heading = buildFourCategorySummaryHeading(counts)
+  const lines = buildFourCategoryLines({
+    succeeded,
+    failed,
+    unconfirmed,
+    notRun,
+    stopReason,
+    reloadFailed,
+  })
+  const noticeTone: NoticeTone = succeeded.length > 0
+    ? 'warn'
+    : (failed.length > 0 || unconfirmed.length > 0 ? 'danger' : 'info')
+  return {
+    hasNonSuccess: true,
+    notice: {
+      tone: noticeTone,
+      heading,
+      text: (
+        <>
+          {lines.map((line, idx) => (
+            <Fragment key={`${idx}-${line}`}>
+              {idx > 0 ? <br /> : null}
+              <span>{line}</span>
+            </Fragment>
+          ))}
+        </>
+      ),
+    },
+    summaryText: (storeLabel) => [buildFourCategorySummaryHeading(counts, storeLabel), ...lines].join(' '),
+  }
 }
 
 export function useDeliveryBulkAccept({
@@ -217,6 +518,8 @@ export function useDeliveryBulkAccept({
   loadOrders: (silent?: boolean) => Promise<DeliveryOrdersData | null>
   setNotice: (notice: DeliveryNoticeState | null) => void
 }) {
+  useSyncExternalStore(subscribeRuntime, getRuntimeSnapshot, getRuntimeSnapshot)
+
   const currentData = dataAccountId === selectedAccountId && resolvedStore && data?.store.id === resolvedStore.id
     ? data
     : null
@@ -238,11 +541,7 @@ export function useDeliveryBulkAccept({
   )
 
   const [selectedOrders, setSelectedOrders] = useState<SelectedOrderSnapshot[]>([])
-  /* 実行中の印は店舗（アカウント×店舗ID）ごとに持ち、通信待ちの間に別の店へ切り替えても新しい店を塞がない。 */
-  const busyScopesRef = useRef(new Set<string>())
-  const [busyScopes, setBusyScopes] = useState<ReadonlySet<string>>(() => new Set())
-  const currentKey = storeScopeKey(selectedAccountId, storeId)
-  const bulkBusy = Boolean(currentKey && busyScopes.has(currentKey))
+  const bulkBusy = isDeliveryBulkRunningForView(selectedAccountId, storeId)
 
   const [confirmState, setConfirmState] = useState<BulkAcceptConfirmState | null>(null)
   const confirmTicketRef = useRef<object | null>(null)
@@ -271,11 +570,27 @@ export function useDeliveryBulkAccept({
     storeId,
     storeMismatch,
     canManage,
+    view,
+    tab,
     currentData,
     busyOrderId,
+    loadOrders,
+    setNotice,
   })
+  liveRef.current = {
+    selectedAccountId,
+    storeId,
+    storeMismatch,
+    canManage,
+    view,
+    tab,
+    currentData,
+    busyOrderId,
+    loadOrders,
+    setNotice,
+  }
 
-  /* レンダー時点で世代を即座に進め、非同期の継続処理が古い世代を誤って通さないようにする。 */
+  /* レンダー時点で通し番号を即座に進め、非同期の継続処理が古い条件を誤って通さないようにする。 */
   const prevSnap = prevScopeSnapshotRef.current
   const accountChangedNow = !Object.is(prevSnap.selectedAccountId, selectedAccountId)
   const distinctStoreIdNow = prevSnap.lastKnownStoreId !== null && storeId !== null && prevSnap.lastKnownStoreId !== storeId
@@ -308,37 +623,20 @@ export function useDeliveryBulkAccept({
 
   useLayoutEffect(() => {
     mountedRef.current = true
-    liveRef.current = {
-      selectedAccountId,
-      storeId,
-      storeMismatch,
-      canManage,
-      currentData,
-      busyOrderId,
-    }
     return () => {
       mountedRef.current = false
     }
-  })
-
-  const isStoreBusy = useCallback((accId: string | null, stId: string | null): boolean => {
-    const key = storeScopeKey(accId, stId)
-    return Boolean(key && busyScopesRef.current.has(key))
   }, [])
 
   const isCurrentStoreBusy = useCallback((): boolean => (
-    isStoreBusy(liveRef.current.selectedAccountId, liveRef.current.storeId)
-  ), [isStoreBusy])
+    isDeliveryBulkRunningForView(liveRef.current.selectedAccountId, liveRef.current.storeId)
+  ), [])
 
-  const setStoreBusy = useCallback((key: string, active: boolean) => {
-    if (active) busyScopesRef.current.add(key)
-    else busyScopesRef.current.delete(key)
-    if (mountedRef.current) {
-      setBusyScopes(new Set(busyScopesRef.current))
-    }
-  }, [])
+  const isOrderBusy = useCallback((orderId: string): boolean => (
+    isDeliveryOrderInFlight(orderId, liveRef.current.selectedAccountId)
+  ), [])
 
-  /* 条件・ページ・タブ・権限・店舗の世代が変わったら確認窓の札と選択を消す。 */
+  /* 条件・ページ・タブ・権限・店舗の通し番号が変わったら確認窓の札と選択を消す。 */
   const lastClearedScopeGenRef = useRef(currentScopeGen)
   useEffect(() => {
     if (lastClearedScopeGenRef.current === currentScopeGen) return
@@ -348,37 +646,19 @@ export function useDeliveryBulkAccept({
     setSelectedOrders([])
   }, [currentScopeGen])
 
-  /* 別のアカウントまたは別の店舗IDへ切り替わったら、前の店の通知帯も消す。 */
-  const prevActualStoreRef = useRef<{ accountId: string | null; storeId: string | null }>({
-    accountId: selectedAccountId,
-    storeId,
-  })
-  useEffect(() => {
-    const prev = prevActualStoreRef.current
-    const switchedAccount = prev.accountId !== selectedAccountId
-    const switchedStore = prev.storeId !== null && storeId !== null && prev.storeId !== storeId
-    prevActualStoreRef.current = {
-      accountId: selectedAccountId,
-      storeId: storeId ?? prev.storeId,
-    }
-    if (switchedAccount || switchedStore) {
-      setNotice(null)
-    }
-  }, [selectedAccountId, storeId, setNotice])
-
   /*
    * 読み直しで一覧から消えた注文や新着でなくなった注文は、窓を開いていない間は選択から外し、帯の数と送る数をそろえる。
    * まだ新着のまま残っている注文は、選んだ時点の番号と版（version）を上書きせずそのまま保つ。
    */
   useEffect(() => {
-    if (!currentData || confirmState || isStoreBusy(selectedAccountId, storeId)) return
+    if (!currentData || confirmState || isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
     const currentSelectableIds = new Set(currentData.orders.filter(isBulkAcceptOrder).map((item) => item.id))
     setSelectedOrders((prev) => {
       if (prev.length === 0) return prev
       const next = prev.filter((item) => currentSelectableIds.has(item.id))
       return next.length === prev.length ? prev : next
     })
-  }, [currentData, confirmState, isStoreBusy, selectedAccountId, storeId])
+  }, [currentData, confirmState, selectedAccountId, storeId])
 
   const effectiveSelected = useMemo(
     () => (canManage && currentData ? selectedOrders.filter((item) => selectableIdSet.has(item.id)) : []),
@@ -390,7 +670,7 @@ export function useDeliveryBulkAccept({
   )
 
   const toggleSelectOne = useCallback((id: string, checked: boolean) => {
-    if (!canManage || !currentData || isStoreBusy(selectedAccountId, storeId)) return
+    if (!canManage || !currentData || isDeliveryBulkRunningForView(selectedAccountId, storeId) || isDeliveryOrderInFlight(id, selectedAccountId)) return
     setSelectedOrders((prev) => {
       if (!checked) {
         const next = prev.filter((item) => item.id !== id)
@@ -401,18 +681,18 @@ export function useDeliveryBulkAccept({
       if (!found) return prev
       return [...prev, captureOrderSnapshot(found)]
     })
-  }, [canManage, currentData, isStoreBusy, selectedAccountId, storeId])
+  }, [canManage, currentData, selectedAccountId, storeId])
 
   /* 見出しのチェックは今のページの新着だけを選ぶ（既存の選択済み注文の版は上書きしない）。 */
   const toggleSelectPage = useCallback((checked: boolean, pageOrders?: readonly DeliveryOrderSummary[]) => {
-    if (!canManage || !currentData || isStoreBusy(selectedAccountId, storeId)) return
+    if (!canManage || !currentData || isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
     const safePerPage = Number.isFinite(perPage) && perPage >= 1 ? Math.trunc(perPage) : 20
     const pageCount = Math.max(1, Math.ceil(currentData.orders.length / safePerPage))
     const safePage = Number.isFinite(page) ? Math.trunc(page) : 1
     const currentPage = Math.max(1, Math.min(safePage, pageCount))
     const firstIndex = (currentPage - 1) * safePerPage
     const slice = pageOrders ?? currentData.orders.slice(firstIndex, firstIndex + safePerPage)
-    const selectableOnPage = slice.filter(isBulkAcceptOrder)
+    const selectableOnPage = slice.filter((item) => isBulkAcceptOrder(item) && !isDeliveryOrderInFlight(item.id, selectedAccountId))
     const pageIdSet = new Set(selectableOnPage.map((item) => item.id))
     setSelectedOrders((prev) => {
       if (!checked) {
@@ -425,26 +705,27 @@ export function useDeliveryBulkAccept({
         .map(captureOrderSnapshot)
       return additions.length === 0 ? prev : [...prev, ...additions]
     })
-  }, [canManage, currentData, isStoreBusy, selectedAccountId, storeId, page, perPage])
+  }, [canManage, currentData, selectedAccountId, storeId, page, perPage])
 
   /* 全ページの新着注文を一括バーから選ぶ（既に選んでいた注文の版はそのまま保つ）。 */
   const selectAllAcrossPages = useCallback(() => {
-    if (!canManage || !currentData || isStoreBusy(selectedAccountId, storeId)) return
-    const selectableAll = currentData.orders.filter(isBulkAcceptOrder)
+    if (!canManage || !currentData || isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
+    const selectableAll = currentData.orders.filter((item) => isBulkAcceptOrder(item) && !isDeliveryOrderInFlight(item.id, selectedAccountId))
     setSelectedOrders((prev) => {
       const existingById = new Map(prev.map((item) => [item.id, item]))
       return selectableAll.map((order) => existingById.get(order.id) ?? captureOrderSnapshot(order))
     })
-  }, [canManage, currentData, isStoreBusy, selectedAccountId, storeId])
+  }, [canManage, currentData, selectedAccountId, storeId])
 
   const clearSelection = useCallback(() => {
-    if (isStoreBusy(selectedAccountId, storeId)) return
+    if (isDeliveryBulkRunningForView(selectedAccountId, storeId)) return
     setSelectedOrders([])
-  }, [isStoreBusy, selectedAccountId, storeId])
+  }, [selectedAccountId, storeId])
 
   const openBulkAcceptConfirm = useCallback(() => {
-    if (busyOrderId !== null || isStoreBusy(selectedAccountId, storeId)) return
-    if (!canManage || !selectedAccountId || !currentData || !storeId) return
+    if (busyOrderId !== null || !selectedAccountId || !storeId) return
+    if (isDeliveryBulkRunningForView(selectedAccountId, storeId) || hasAnySingleInFlightForStore(selectedAccountId, storeId)) return
+    if (!canManage || !currentData) return
     if (effectiveSelected.length === 0) return
     const ticket = {}
     confirmTicketRef.current = ticket
@@ -458,13 +739,13 @@ export function useDeliveryBulkAccept({
       initialTargets: effectiveSelected,
       executingTargets: null,
     })
-  }, [busyOrderId, canManage, selectedAccountId, currentData, storeId, storeName, effectiveSelected, isStoreBusy])
+  }, [busyOrderId, canManage, selectedAccountId, currentData, storeId, storeName, effectiveSelected])
 
   const closeBulkAcceptConfirm = useCallback(() => {
-    if (confirmState && isStoreBusy(confirmState.accountId, confirmState.storeId)) return
+    if (confirmState && isDeliveryBulkRunningForView(confirmState.accountId, confirmState.storeId)) return
     confirmTicketRef.current = null
     setConfirmState(null)
-  }, [confirmState, isStoreBusy])
+  }, [confirmState])
 
   /*
    * 確認の窓を開いている間に内容や状態が変わった注文を検知し、
@@ -507,8 +788,7 @@ export function useDeliveryBulkAccept({
   }, [confirmState, currentOrders])
 
   const executeBulkAccept = useCallback(async (state: BulkAcceptConfirmState, targetsToRun: SelectedOrderSnapshot[]) => {
-    const scopeKey = `${state.accountId}:${state.storeId}`
-    if (busyScopesRef.current.has(scopeKey)) return
+    if (isDeliveryBulkRunningForView(state.accountId, state.storeId) || hasAnySingleInFlightForStore(state.accountId, state.storeId)) return
     const isSameScope = () => (
       mountedRef.current
       && scopeGenRef.current === state.scopeGen
@@ -526,17 +806,19 @@ export function useDeliveryBulkAccept({
       return
     }
 
-    setStoreBusy(scopeKey, true)
+    const bulkRunToken = claimBulkRun(state.accountId, state.storeId)
+    clearPersistedDeliveryBulkNotice(state.accountId)
     if (mountedRef.current) {
       setConfirmState((prev) => (prev && prev.ticket === state.ticket ? { ...prev, executingTargets: targetsToRun } : prev))
+      liveRef.current.setNotice(null)
     }
-    setNotice(null)
 
     const succeeded: OrderOutcomeItem[] = []
     const failed: OrderReasonItem[] = []
-    const unconfirmed: OrderReasonItem[] = []
+    const unconfirmed: UnconfirmedOrderItem[] = []
     const notRun: OrderOutcomeItem[] = []
     let stoppedByScopeChange = false
+    let stoppedByUnknownOutcome = false
 
     const findLatestOrder = (orderId: string): DeliveryOrderSummary | undefined => {
       const refSnapshot = latestLoadedRef.current
@@ -557,6 +839,16 @@ export function useDeliveryBulkAccept({
             notRun.push({ id: rem.id, orderNumber: rem.orderNumber })
           }
           break
+        }
+
+        if (isDeliveryOrderInFlight(target.id, state.accountId)) {
+          unconfirmed.push({
+            id: target.id,
+            orderNumber: target.orderNumber,
+            reason: '同じ注文の送信が進行中です',
+            guidance: IN_PROGRESS_GUIDANCE,
+          })
+          continue
         }
 
         const liveOrder = findLatestOrder(target.id)
@@ -593,6 +885,12 @@ export function useDeliveryBulkAccept({
           continue
         }
 
+        const orderToken = claimDeliveryOrderInFlight({
+          accountId: state.accountId,
+          storeId: state.storeId,
+          orderId: target.id,
+          source: 'bulk',
+        })
         try {
           await withTimeout(
             restaurantDeliveryApi.accept(state.accountId, target.id, target.version),
@@ -606,19 +904,26 @@ export function useDeliveryBulkAccept({
               id: target.id,
               orderNumber: target.orderNumber,
               reason: classified.reason,
+              guidance: classified.guidance,
             })
-            /* 確認できない注文が1件でも出たら、二重送信やさらなる滞留を防ぐため残りの送信を直ちに止める。 */
-            for (let rest = index + 1; rest < targetsToRun.length; rest += 1) {
-              const rem = targetsToRun[rest]!
-              notRun.push({ id: rem.id, orderNumber: rem.orderNumber })
+            if (classified.stopBatch) {
+              /* 結果不明（unknown）が1件でも出たら、二重送信や滞留を防ぐため残りの送信を直ちに止める。 */
+              stoppedByUnknownOutcome = true
+              for (let rest = index + 1; rest < targetsToRun.length; rest += 1) {
+                const rem = targetsToRun[rest]!
+                notRun.push({ id: rem.id, orderNumber: rem.orderNumber })
+              }
+              break
             }
-            break
+          } else {
+            failed.push({
+              id: target.id,
+              orderNumber: target.orderNumber,
+              reason: classified.reason,
+            })
           }
-          failed.push({
-            id: target.id,
-            orderNumber: target.orderNumber,
-            reason: classified.reason,
-          })
+        } finally {
+          releaseDeliveryOrderInFlight(orderToken)
         }
 
         if (!isSameScope() && index + 1 < targetsToRun.length) {
@@ -636,7 +941,7 @@ export function useDeliveryBulkAccept({
        * tab=new の一覧から消えただけではキャンセルとの区別がつかないため、1件詳細を読んで調理中以降と確認できた時だけ受け付け済みに直す。
        */
       if (unconfirmed.length > 0) {
-        const remainingUnconfirmed: OrderReasonItem[] = []
+        const remainingUnconfirmed: UnconfirmedOrderItem[] = []
         for (const item of unconfirmed) {
           const detail = await withTimeout(
             restaurantDeliveryApi.order(state.accountId, item.id),
@@ -671,13 +976,17 @@ export function useDeliveryBulkAccept({
         setSelectedOrders([])
       }
 
+      /*
+       * 最新の loadOrders（現在のタブを反映した関数）を ref 経由で呼ぶことで、
+       * 実行途中に調理中タブなどへ移っていた場合に古いタブ（新着）の一覧で上書きしない。
+       */
       let reloadFailed = false
       if (currentlyViewingTargetStore) {
-        const reloaded = await loadOrders(true)
+        const reloaded = await liveRef.current.loadOrders(true)
         reloadFailed = reloaded === null
         if (reloaded && reloaded.store.id === state.storeId && unconfirmed.length > 0) {
           const byId = new Map(reloaded.orders.map((order) => [order.id, order]))
-          const stillUnconfirmed: OrderReasonItem[] = []
+          const stillUnconfirmed: UnconfirmedOrderItem[] = []
           for (const item of unconfirmed) {
             if (isAcceptedOrderStatus(byId.get(item.id)?.status)) {
               succeeded.push({ id: item.id, orderNumber: item.orderNumber })
@@ -690,59 +999,11 @@ export function useDeliveryBulkAccept({
         }
       }
 
-      const hasNonSuccess = failed.length > 0 || unconfirmed.length > 0 || notRun.length > 0
-      const stopReason = unconfirmed.length > 0 && !stoppedByScopeChange
+      const stopReason = stoppedByUnknownOutcome && !stoppedByScopeChange
         ? '確認できない注文が出たため残りの送信を止めました'
         : '途中で画面や権限が変わったため送っていません'
-      const counts = {
-        succeeded: succeeded.length,
-        failed: failed.length,
-        unconfirmed: unconfirmed.length,
-        notRun: notRun.length,
-      }
 
-      /* 途中で一度でも店舗が切り替わっていた場合は、店舗名を添えてトーストで必ず4分類を知らせる。 */
-      if (storeWasChanged) {
-        if (!hasNonSuccess) {
-          notifyToast(`【${state.storeName}】${formatNumber(succeeded.length)}件の注文を受け付けました。`, { tone: 'success' })
-        } else {
-          const heading = buildFourCategorySummaryHeading(counts, state.storeName)
-          const lines = buildFourCategoryLines({
-            succeeded,
-            failed,
-            unconfirmed,
-            notRun,
-            stopReason,
-            reloadFailed,
-          })
-          const toastTone = unconfirmed.length > 0 || failed.length > 0 ? 'error' : 'info'
-          notifyToast([heading, ...lines].join(' '), { tone: toastTone })
-        }
-        return
-      }
-
-      if (!mountedRef.current || liveRef.current.selectedAccountId !== state.accountId) {
-        return
-      }
-
-      if (!hasNonSuccess) {
-        if (reloadFailed) {
-          setNotice({
-            tone: 'warn',
-            heading: `${formatNumber(succeeded.length)}件の注文を受け付けました。`,
-            text: '一覧を最新の状態に読み直せませんでした。画面を読み直して状態を確かめてください。',
-          })
-        } else {
-          setNotice({ tone: 'success', text: `${formatNumber(succeeded.length)}件の注文を受け付けました。` })
-        }
-        return
-      }
-
-      const noticeTone: NoticeTone = succeeded.length > 0
-        ? 'warn'
-        : (failed.length > 0 || unconfirmed.length > 0 ? 'danger' : 'info')
-      const heading = buildFourCategorySummaryHeading(counts)
-      const lines = buildFourCategoryLines({
+      const built = buildResultNotice({
         succeeded,
         failed,
         unconfirmed,
@@ -750,26 +1011,41 @@ export function useDeliveryBulkAccept({
         stopReason,
         reloadFailed,
       })
-      setNotice({
-        tone: noticeTone,
-        heading,
-        text: (
-          <>
-            {lines.map((line, idx) => (
-              <Fragment key={`${idx}-${line}`}>
-                {idx > 0 ? <br /> : null}
-                <span>{line}</span>
-              </Fragment>
-            ))}
-          </>
-        ),
-      })
-    } finally {
-      setStoreBusy(scopeKey, false)
-    }
-  }, [latestLoadedRef, loadOrders, setNotice, setStoreBusy])
 
-  const confirmBusy = Boolean(confirmState && isStoreBusy(confirmState.accountId, confirmState.storeId))
+      const directlyShowingOrdersBoard = (
+        currentlyViewingTargetStore
+        && !storeWasChanged
+        && liveRef.current.view === 'orders'
+      )
+
+      /*
+       * 4分類の結果（または読み直し失敗・画面離脱中の完了）は、本人が閉じるまで店舗ごとの共有台帳に残す。
+       * 別の店舗や別の画面へ移ってから戻ってきた時も、画面上の帯で必ず結果を確認できる。
+       */
+      if (built.hasNonSuccess || reloadFailed || !directlyShowingOrdersBoard) {
+        setPersistedDeliveryBulkNotice(state.accountId, built.notice)
+      }
+
+      if (!directlyShowingOrdersBoard) {
+        const toastTone = unconfirmed.length > 0 || failed.length > 0
+          ? 'error'
+          : (built.hasNonSuccess || reloadFailed ? 'info' : 'success')
+        notifyToast(built.summaryText(state.storeName), {
+          tone: toastTone,
+          ...(built.hasNonSuccess || reloadFailed ? { duration: 0 } : {}),
+        })
+        return
+      }
+
+      if (!built.hasNonSuccess && !reloadFailed) {
+        liveRef.current.setNotice(built.notice)
+      }
+    } finally {
+      releaseBulkRun(bulkRunToken)
+    }
+  }, [latestLoadedRef])
+
+  const confirmBusy = Boolean(confirmState && isDeliveryBulkRunningForView(confirmState.accountId, confirmState.storeId))
   const confirmOpen = Boolean(
     confirmState
     && confirmTicketRef.current === confirmState.ticket
@@ -814,7 +1090,7 @@ export function useDeliveryBulkAccept({
       ) : null}
       <DetailContent>
         <DetailSection label="受け付ける注文">
-          <DetailField label={`注文番号と金額（${formatNumber(confirmCount)}件）`} multiline>
+          <DetailField label="注文番号と金額" multiline>
             {confirmCount === 0 ? (
               <span>対象になる新着注文がありません</span>
             ) : (
@@ -848,6 +1124,7 @@ export function useDeliveryBulkAccept({
     totalSelectable: allSelectableOrders.length,
     bulkBusy,
     isCurrentStoreBusy,
+    isOrderBusy,
     selectionDisabledReason,
     toggleSelectOne,
     toggleSelectPage,

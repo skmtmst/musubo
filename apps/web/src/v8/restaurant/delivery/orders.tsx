@@ -263,6 +263,7 @@ function OrderRow({
   order,
   nowMs,
   busy,
+  bulkBusy,
   canManage,
   uberOrderActionsEnabled,
   checked,
@@ -278,6 +279,7 @@ function OrderRow({
   order: DeliveryOrderSummary
   nowMs: number
   busy: boolean
+  bulkBusy: boolean
   canManage: boolean
   uberOrderActionsEnabled: boolean
   /** まとめて受け付ける相手として選んでいるか。 */
@@ -305,7 +307,7 @@ function OrderRow({
           <Checkbox
             aria-label={`注文${order.orderNumber}を選ぶ`}
             checked={checked}
-            disabled={Boolean(selectionDisabledReason) || !selectable || busy}
+            disabled={Boolean(selectionDisabledReason) || !selectable || busy || bulkBusy}
             title={selectionDisabledReason}
             aria-description={selectionDisabledReason}
             onCheckedChange={(next) => onToggleSelect(order.id, next)}
@@ -358,8 +360,8 @@ function OrderRow({
                 variant="primary"
                 size="compact"
                 busy={busy}
-                disabled={preparing}
-                title={preparing ? PREPARING_WORD : undefined}
+                disabled={preparing || bulkBusy || Boolean(selectionDisabledReason)}
+                title={preparing ? PREPARING_WORD : (selectionDisabledReason ?? (bulkBusy ? 'まとめて受け付けを実行中です' : undefined))}
                 busyLabel="受付中"
                 doneLabel="受付済"
                 aria-label={`注文${order.orderNumber}を受け付ける`}
@@ -372,7 +374,7 @@ function OrderRow({
                 label={`注文${order.orderNumber}のその他の操作`}
                 open={menuOpen}
                 onOpenChange={setMenuOpen}
-                items={[openItem, { id: 'reject', label: '断る', disabled: busy || preparing, onSelect: () => onReject(order) }]}
+                items={[openItem, { id: 'reject', label: '断る', disabled: busy || bulkBusy || preparing || Boolean(selectionDisabledReason), onSelect: () => onReject(order) }]}
               />
             </>
           ) : (order.status === 'cooking' || order.status === 'ready') && canManage ? (
@@ -381,8 +383,8 @@ function OrderRow({
                 size="compact"
                 textTone="accent"
                 busy={busy}
-                disabled={preparing}
-                title={preparing ? PREPARING_WORD : undefined}
+                disabled={preparing || bulkBusy || Boolean(selectionDisabledReason)}
+                title={preparing ? PREPARING_WORD : (selectionDisabledReason ?? (bulkBusy ? 'まとめて受け付けを実行中です' : undefined))}
                 busyLabel="変更中"
                 doneLabel={order.status === 'cooking' ? '準備済' : '受渡済'}
                 aria-label={order.status === 'cooking'
@@ -435,6 +437,8 @@ export interface OrdersBoardProps {
   totalSelectable?: number
   /** まとめて受け付けている間。 */
   bulkBusy: boolean
+  /** 注文単位で送信中かどうか（照合ずれやタブ移動をまたいでも同じ注文の二重押しを塞ぐ）。 */
+  isOrderBusy?: (orderId: string) => boolean
   /** 店舗の照合ずれなどで選択を止めている理由。 */
   selectionDisabledReason?: string
   onToggleSelect: (id: string, checked: boolean) => void
@@ -536,6 +540,7 @@ export default function OrdersBoard({
   selected,
   totalSelectable,
   bulkBusy,
+  isOrderBusy,
   selectionDisabledReason,
   onToggleSelect,
   onToggleSelectAll,
@@ -635,7 +640,8 @@ export default function OrdersBoard({
               key={order.id}
               order={order}
               nowMs={nowMs}
-              busy={busyOrderId === order.id || bulkBusy}
+              busy={busyOrderId === order.id || Boolean(isOrderBusy?.(order.id))}
+              bulkBusy={bulkBusy}
               canManage={canManage}
               uberOrderActionsEnabled={uberOrderActionsEnabled}
               checked={selectedSet.has(order.id)}

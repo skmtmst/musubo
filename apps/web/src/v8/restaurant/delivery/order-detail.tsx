@@ -107,6 +107,7 @@ export interface OrderDetailDialogProps {
   error: string | null
   detail: DeliveryOrderDetailData | null
   busy: boolean
+  actionDisabledReason?: string
   canManage: boolean
   uberOrderActionsEnabled: boolean
   onClose: () => void
@@ -125,6 +126,7 @@ export function OrderDetailDialog({
   error,
   detail,
   busy,
+  actionDisabledReason,
   canManage,
   uberOrderActionsEnabled,
   onClose,
@@ -169,18 +171,20 @@ export function OrderDetailDialog({
     if (!order || !canManage) {
       return <Button onClick={onClose}>閉じる</Button>
     }
+    const blocked = preparing || Boolean(actionDisabledReason)
+    const blockedTitle = preparing ? PREPARING_WORD : actionDisabledReason
     if (order.status === 'new') {
       return (
         <>
-          <Button variant={preparing ? 'secondary' : 'danger-outline'} disabled={busy || preparing} title={preparing ? PREPARING_WORD : undefined} onClick={onCancelOrder}>
+          <Button variant={preparing ? 'secondary' : 'danger-outline'} disabled={busy || blocked} title={blockedTitle} onClick={onCancelOrder}>
             <Ban size={16} aria-hidden="true" />注文をキャンセルする
           </Button>
           <span className={styles.spacer} />
-          <Button disabled={busy || preparing} title={preparing ? PREPARING_WORD : undefined} onClick={onReject}>
+          <Button disabled={busy || blocked} title={blockedTitle} onClick={onReject}>
             <X size={16} aria-hidden="true" />断る
           </Button>
           {/* 絵（hjdqV）の足は幅114。結果の文字の分は控えないよう共通の任意引数で頼む。 */}
-          <Button variant={preparing ? 'secondary' : 'primary'} busy={busy} busyLabel="受付中…" widthReserve="idle" disabled={preparing} title={preparing ? PREPARING_WORD : undefined} onClick={onAccept}>
+          <Button variant={preparing ? 'secondary' : 'primary'} busy={busy} busyLabel="受付中…" widthReserve="idle" disabled={blocked} title={blockedTitle} onClick={onAccept}>
             <Check size={16} aria-hidden="true" />受け付ける
           </Button>
         </>
@@ -189,12 +193,12 @@ export function OrderDetailDialog({
     if (order.status === 'cooking') {
       return (
         <>
-          <Button variant={preparing ? 'secondary' : 'danger-outline'} disabled={busy || preparing} title={preparing ? PREPARING_WORD : undefined} onClick={onCancelOrder}>
+          <Button variant={preparing ? 'secondary' : 'danger-outline'} disabled={busy || blocked} title={blockedTitle} onClick={onCancelOrder}>
             <Ban size={16} aria-hidden="true" />注文をキャンセルする
           </Button>
           <span className={styles.spacer} />
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
-          <Button variant={preparing ? 'secondary' : 'primary'} busy={busy} busyLabel="変更中…" widthReserve="idle" disabled={preparing} title={preparing ? PREPARING_WORD : undefined} onClick={onReady}>
+          <Button variant={preparing ? 'secondary' : 'primary'} busy={busy} busyLabel="変更中…" widthReserve="idle" disabled={blocked} title={blockedTitle} onClick={onReady}>
             準備完了にする
           </Button>
         </>
@@ -203,12 +207,12 @@ export function OrderDetailDialog({
     if (order.status === 'ready') {
       return (
         <>
-          <Button variant={preparing ? 'secondary' : 'danger-outline'} disabled={busy || preparing} title={preparing ? PREPARING_WORD : undefined} onClick={onCancelOrder}>
+          <Button variant={preparing ? 'secondary' : 'danger-outline'} disabled={busy || blocked} title={blockedTitle} onClick={onCancelOrder}>
             <Ban size={16} aria-hidden="true" />注文をキャンセルする
           </Button>
           <span className={styles.spacer} />
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
-          <Button variant={preparing ? 'secondary' : 'primary'} busy={busy} busyLabel="変更中…" widthReserve="idle" disabled={preparing} title={preparing ? PREPARING_WORD : undefined} onClick={onHandOver}>
+          <Button variant={preparing ? 'secondary' : 'primary'} busy={busy} busyLabel="変更中…" widthReserve="idle" disabled={blocked} title={blockedTitle} onClick={onHandOver}>
             受け渡し済みにする
           </Button>
         </>
