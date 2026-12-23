@@ -60,4 +60,13 @@ describe('画面確認の偽 API：受信箱の会話の詳細', () => {
     // 本名ありの会話が1件も無いと、上の確かめは何も見ていない。
     expect(withRealName).toBeGreaterThan(0)
   })
+
+  it('会話の詳細は、本物の口と同じく会話のアカウント（lineAccountId）を返す', async () => {
+    // 無いと受信箱の［差し込む］が「会話のお店を確認できません」で押せず、撮った絵で窓が開かない。
+    for (const row of CHATS as ChatRow[]) {
+      const body = await (await fetch(`${baseUrl}/api/chats/${encodeURIComponent(row.id)}`)).json() as { data: { lineAccountId?: unknown } }
+      expect(typeof body.data.lineAccountId, row.id).toBe('string')
+      expect(String(body.data.lineAccountId).length, row.id).toBeGreaterThan(0)
+    }
+  })
 })

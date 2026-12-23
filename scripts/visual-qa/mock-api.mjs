@@ -3997,6 +3997,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
         success: true,
         data: {
           ...row, ...(row.friendId === chat[1] ? { id: chat[1] } : {}),
+          // 本物の口は会話のアカウントを返す（無いと［差し込む］が「会話のお店を確認できません」で止まる）。
+          lineAccountId: row.lineAccountId ?? 'visual-qa-account',
           friendRealName: friend?.realName ?? null,
           isAttention: friend?.metadata?.__attention === '1',
           messages: FRIEND_MESSAGES[row.friendId] ?? [],
