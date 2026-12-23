@@ -107,13 +107,13 @@ describe('ディナーの始まり', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ディナーの始まりの説明' }))
     expect(await screen.findByText(/この時刻より前に始まる営業の部をランチ、以降をディナーとして、ランチ・ディナー専用のコースを出し分けます/)).toBeTruthy()
   })
-  it.each(['staff', 'viewer'] as const)('%sは押せない灰色で理由の吹き出しを出し、保存を始めない', async (value) => {
-    role.value = verifiedStaffRole(value)
+  it.each([['staff', []], ['staff', ['/restaurant-test/inventory']], ['viewer', []]] as const)('%s（鍵 %j）は押せない灰色で理由の吹き出しを出し、保存を始めない', async (value, keys) => {
+    role.value = verifiedStaffRole(value, [...keys])
     render(<InventoryPage />)
     const field = await screen.findByRole('button', { name: /^ディナーの始まり(?!の説明|を保存)/ })
     expect(field.getAttribute('aria-disabled') === 'true' || (field as HTMLButtonElement).disabled).toBe(true)
     const description = field.getAttribute('aria-describedby')
-    const reason = value === 'viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.feature
+    const reason = value === 'viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.manager
     expect(description && description.split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ')).toContain(reason)
     fireEvent.click(field)
     expect(screen.queryByRole('option', { name: '17:30' })).toBeNull()

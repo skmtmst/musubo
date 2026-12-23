@@ -10,7 +10,7 @@ import OrganizationV8 from '@/v8/restaurant/organization/organization'
 import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 vi.mock('next/navigation',async()=> (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/components/shell/page-chrome',async()=> (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
-vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'owner',canManageRole:()=>true}))
+vi.mock('@/lib/staff-role',()=>({useStaffRole:()=> 'owner',canManageRole:()=>true, canAdministerRole: ()=>true}))
 const member={id:'member',organization_id:'org',store_id:'store',staff_name:'試験担当',email:null,role:'staff',status:'active',staff_id:'login',loginName:'試験ログイン',loginRole:'staff',loginPolicyVersion:3,loginAccountScope:'accounts',line_uid:null,google_email:null}
 const data={organization:{id:'org',name:'試験組織'},stores:[{id:'store',name:'試験店',code:'S',status:'active',line_account_id:'account-1'}],memberships:[member],tables:[],menuItems:[],reservations:[],inventory:[],approvals:[],connectors:[],reviews:[],posts:[],lineFlows:[]}
 beforeEach(()=>{fixture.storeGroups.mockResolvedValue({data:[]});fixture.snapshot.mockResolvedValue({data});fixture.listIntakeAddresses.mockResolvedValue({data:[]});fixture.loginMembers.mockResolvedValue({data:[{id:'login',name:'試験ログイン'},{id:'next',name:'別のログイン'}]});fixture.updateMembership.mockResolvedValue({success:true});fixture.linkMembershipLogin.mockResolvedValue({success:true})})

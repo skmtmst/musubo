@@ -3,7 +3,8 @@ import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useNewBookingLockReason } from '@/components/shared/style-gate'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { useStaffRole } from '@/lib/staff-role'
+import { canEditFeature } from '@/lib/staff-capability'
 
 /** 卓の準備と予約の未登録を区別して、次にできる操作を知らせる。 */
 export default function LedgerEmpty({ noTables, inactiveTables = false, filtered = false, canWrite, busy, onCreate, onViewList }: {
@@ -16,7 +17,7 @@ export default function LedgerEmpty({ noTables, inactiveTables = false, filtered
   onViewList?: () => void
 }) {
   const role = useStaffRole()
-  const tableLockReason = usePermissionLockReason(canManageRole(role), 'manager')
+  const tableLockReason = usePermissionLockReason(canEditFeature('/restaurant-test/tables', role))
   const permissionLockReason = usePermissionLockReason(canWrite)
   /* 前に飲食店だった店として開いた時は、新しい予約を入れる口を灰色＋理由にする。 */
   const bookingLockReason = useNewBookingLockReason() ?? permissionLockReason

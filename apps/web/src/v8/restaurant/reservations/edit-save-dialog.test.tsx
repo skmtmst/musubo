@@ -47,6 +47,16 @@ it.each([{ busy: true, canWrite: true }, { busy: false, canWrite: false }])('古
   await act(async () => { await old() })
   expect(save).not.toHaveBeenCalled()
 })
+it('店内メモは変えた時だけ送り、空にすると消す', async () => {
+  const save = vi.fn(async (_patch: Record<string, unknown>) => ({ saved: true }))
+  render(<EditReservationDialog {...props(save)} reservation={{ ...row, note: 'ご要望の文', staff_memo: '窓側' }} />)
+  await act(async () => { await callbacks.submit!() })
+  expect(save.mock.calls[0][0]).not.toHaveProperty('staffMemo')
+  expect(save.mock.calls[0][0]).not.toHaveProperty('note')
+  fireEvent.change(screen.getByLabelText('店内メモ'), { target: { value: ' ' } })
+  await act(async () => { await callbacks.submit!() })
+  expect(save.mock.calls[1][0]).toMatchObject({ staffMemo: null, expectedStaffMemo: '窓側' })
+})
 it('次の保存を始めると前の局所理由を消す', async () => {
   let release!: (value: ReservationEditSaveResult) => void
   const save = vi.fn<ReturnType<typeof props>['onSave']>()
@@ -129,10 +139,10 @@ it('保存待ちに名前を直しても、席の条件が同じなら重なり�
   render(<EditReservationDialog {...props(save)} />)
   let pending: unknown
   await act(async () => { pending = callbacks.submit!() })
-  fireEvent.change(screen.getByLabelText('お客様名'), { target: { value: '変更後の名前' } })
+  fireEvent.change(screen.getByLabelText('お名前'), { target: { value: '変更後の名前' } })
   await act(async () => { reject(new ApiError(409, '重複', 'table_conflict')); await pending })
   expect(screen.getByText('この時間に空いている卓はありません')).toBeTruthy()
-  expect((screen.getByLabelText('お客様名') as HTMLInputElement).value).toBe('変更後の名前')
+  expect((screen.getByLabelText('お名前') as HTMLInputElement).value).toBe('変更後の名前')
 })
 it.each(['account', 'version', 'permission', 'unmount'] as const)('空き照会中に対象が変わったら候補を捨てる（%s）', async change => {
   let release!: (value: Awaited<ReturnType<typeof restaurantTestApi.seatAvailability>>) => void
