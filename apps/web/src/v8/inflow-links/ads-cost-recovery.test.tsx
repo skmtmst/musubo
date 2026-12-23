@@ -158,4 +158,20 @@ describe('V8 広告連携の費用取得失敗分離とその場再読み込み'
     expect(host.textContent).toContain('¥45,000')
     expect(host.textContent).not.toContain('広告との接続状況を読み込めませんでした')
   })
+
+  it.each([
+    ['今の末尾', { urlSlug: 'lp-spring' }, '/r/lp-spring'],
+    ['末尾の欄が無い応答では元の末尾', {}, '/r/lp-01'],
+  ])('計測リンクは%sで出す', async (_label, more, expected) => {
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const { pathname } = new URL(String(input))
+      return Promise.resolve(json(pathname === '/api/ad-platforms' ? { success: true, data: samplePlatforms }
+        : pathname === '/api/ad-costs' ? sampleCosts
+          : pathname === '/api/entry-routes' ? { success: true, data: [{ ...sampleRoutes[0], ...more }] } : { success: true, data: null }))
+    })
+    act(() => { root.render(<AdsV8 />) })
+    await flush()
+    const row = [...host.querySelectorAll('tbody tr')].find((item) => item.textContent?.includes('公式LP'))
+    expect(row?.textContent).toContain(expected)
+  })
 })

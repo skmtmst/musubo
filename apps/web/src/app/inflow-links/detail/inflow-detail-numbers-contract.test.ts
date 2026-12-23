@@ -9,7 +9,7 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
-const fx = vi.hoisted(() => ({
+const fx = vi.hoisted(() => ({ coupon: false,
   calls: [] as string[],
   router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
   params: new URLSearchParams('id=er-special'),
@@ -45,7 +45,7 @@ beforeEach(() => {
     const route = {
       id: 'er-special', refCode: 'a+b/c', genre: '店頭', name: '店頭チラシ',
       poolId: null, tagId: null, scenarioId: null, introTemplateId: null, redirectUrl: null,
-      isActive: true, lineAccountId: 'account-a', createdAt: '2026-09-12T10:00:00+09:00',
+      isActive: true, couponEnabled: fx.coupon, couponAssetId: fx.coupon ? 'coupon-1' : null, lineAccountId: 'account-a', createdAt: '2026-09-12T10:00:00+09:00',
     }
     if (url.pathname === '/api/entry-routes') return json({ success: true, data: [route] })
     if (url.pathname === '/api/entry-routes/er-special') return json({ success: true, data: route })
@@ -56,6 +56,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  fx.coupon = false
   cleanup()
   vi.unstubAllGlobals()
 })
@@ -77,5 +78,13 @@ describe('友だち追加URL詳細の未取得表示とURLエンコード', () =
     await waitFor(() => expect(dialog.querySelector('a[href*="/api/qr"]')).toBeTruthy())
     expect(decodeURIComponent((dialog.querySelector('a[href*="/api/qr"]') as HTMLAnchorElement).href)).toContain('/r/a%2Bb%2Fc')
     expect(fx.calls.some((u) => u.includes('/api/analytics/ref/a%2Bb%2Fc'))).toBe(true)
+  })
+
+  it('クーポン付きの経路でも、読めない数を0と出さない', async () => {
+    fx.coupon = true
+    const { container } = render(React.createElement(InflowLinkDetailPage))
+    await screen.findByText('読み取り')
+    await waitFor(() => expect(container.querySelector('[data-kpi-strip]')?.textContent).toMatch(/読み取り\s*—.*読み込めませんでした/))
+    expect(container.querySelector('[data-kpi-strip]')?.textContent).not.toMatch(/(^|[^0-9])0\s*(回|人)/)
   })
 })

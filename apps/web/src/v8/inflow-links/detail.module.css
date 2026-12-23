@@ -33,7 +33,7 @@
 
 /* 止める・送る・削除するの窓 */
 .endBody { display: flex; width: 100%; flex-direction: column; gap: var(--polish-space-field); }
-.endEffects { margin: 0; padding-left: var(--tpl-rsa-list-indent); font-size: var(--text-caption); line-height: var(--tpl-rsa-after-note-lh); }
+.endEffects { margin: 0; list-style: disc; padding-left: var(--tpl-rsa-list-indent); font-size: var(--text-caption); line-height: var(--tpl-rsa-after-note-lh); }
 .endChoices { display: flex; flex-direction: column; gap: var(--polish-space-row); }
 
 /* 白い板が狭い時は、右の欄を細くして左の入力欄の幅を守る。 */

@@ -20,10 +20,12 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { DetailPage } from '@/components/templates'
 import { DetailLoading } from '@/components/templates/detail-page'
 import RouteSettingsForm from './detail-form'
+import RouteRedirectNotice from './detail-redirect'
 import RouteRecords from './detail-records'
 import RouteEndDialog, { type RouteEndChoice } from './detail-route-dialog'
 import RouteShareCard from './detail-share'
 import RouteStats from './detail-stats'
+import { givesCoupon } from './redirect-target'
 import { useRouteCandidates, useRouteDetail } from './use-route-detail'
 import styles from './detail.module.css'
 
@@ -77,7 +79,8 @@ function InflowDetailContent() {
     route.isActive
       ? { id: 'stop', label: '受付を止める', onSelect: () => setEnding('stop') }
       : { id: 'resume', label: '受付を再開する', icon: <Play size={16} aria-hidden="true" />, disabled: reopening, onSelect: () => void reopen() },
-    { id: 'redirect', label: '別リンクへ送る', icon: <ArrowRight size={16} aria-hidden="true" />, onSelect: () => setEnding('redirect') },
+    { id: 'redirect', label: route.redirectUrl ? '送り先を変える' : '別リンクへ送る', icon: <ArrowRight size={16} aria-hidden="true" />,
+      disabled: givesCoupon(route), disabledReason: givesCoupon(route) ? 'クーポンを渡すURLは送れません' : undefined, onSelect: () => setEnding('redirect') },
     ...(canDelete ? [{ id: 'delete', label: '削除する', tone: 'danger' as const, onSelect: () => setEnding('delete') }] : []),
   ]
   const accountName = accounts.find((account) => account.id === route?.lineAccountId)?.name ?? route?.lineAccountId ?? emptyValue('unknown')
@@ -91,6 +94,8 @@ function InflowDetailContent() {
       actions={route ? <RowMenu label="この経路の操作" items={menuItems} lockedReason={lock} triggerProps={{ disabled: !canEdit && !lock }} /> : undefined}
     >
       {!route ? <DetailLoading /> : <>
+        {detail.listed ? <RouteRedirectNotice key={`redirect-${route.id}`} route={route} routes={detail.routes} canEdit={canEdit} lock={lock}
+          onReleased={(next) => { detail.applyRoute(next); notifyToast('別リンクへ送るのをやめました', { tone: 'success' }) }} /> : null}
         <RouteStats route={route} funnel={detail.funnel.data} funnelState={detail.funnel.state} onRetryFunnel={detail.retryFunnel}
           orders={detail.orders.data} ordersState={detail.orders.state} onRetryOrders={detail.retryOrders} />
         <div className={styles.columns}>

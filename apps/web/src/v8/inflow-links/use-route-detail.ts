@@ -6,6 +6,7 @@ import { ApiError, api, fetchApi } from '@/lib/api'
 import { isPoolsFeatureAvailable } from '@/lib/pools-availability'
 import type { AttributedFriend } from './detail-friends-table'
 import type { LoadState, OrdersState } from './detail-stats'
+import { routeByRef } from './redirect-target'
 import type { MessageTemplate, RouteCandidates } from './route-form'
 
 type Loaded<T, S extends string = LoadState> = { key: string; state: S; data: T }
@@ -36,7 +37,7 @@ export function useRouteDetail(id: string, requestedRefCode: string) {
     return () => { cancelled = true }
   }, [])
 
-  const selectedId = id || routes.find((item) => item.refCode === requestedRefCode)?.id || ''
+  const selectedId = id || routeByRef(requestedRefCode, routes)?.id || ''
 
   useEffect(() => {
     setRoute(null)

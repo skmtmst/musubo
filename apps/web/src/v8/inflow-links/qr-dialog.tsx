@@ -26,7 +26,7 @@ export interface QrRoute {
   /** entry_routes の ID。あるときだけ印刷用 PDF を出せる。 */
   id?: string
   couponEnabled?: boolean
-  /** ポスターに載せる店の名前。分からない時は載せない。 */
+  /** ポスターに載せる、この経路の店の名前。分からない時は載せない（ほかの経路の名前で埋めない）。 */
   shopName?: string
 }
 
@@ -44,7 +44,7 @@ export default function QrDialog({ route: initialRoute, routes, onClose }: { rou
     {activeRoutes.length ? <QrRoutePicker value={route.refCode} options={options} onChange={selectActive} /> : null}
     <ListState kind="error" title="経路の状態を確認できません" description="一覧を再読み込みしてから、もう一度お試しください。" />
   </Dialog>
-  if (posterOpen) return <PosterDialog url={referralUrl(routeSlug(route))} routeName={route.name} shopName={route.shopName ?? initialRoute.shopName ?? ''} coupon={Boolean(route.couponEnabled)} onClose={() => setPosterOpen(false)} />
+  if (posterOpen) return <PosterDialog url={referralUrl(routeSlug(route))} routeName={route.name} shopName={route.shopName ?? ''} coupon={Boolean(route.couponEnabled)} onClose={() => setPosterOpen(false)} />
   return <DashboardQrDialog key={route.refCode} open onClose={onClose} accountName={route.name}
     disabledReason={route.isActive === false ? 'この経路は停止中です。再開するまでQRコードは使えません。' : undefined}
     baseLink={referralUrl(routeSlug(route))} routes={[]}

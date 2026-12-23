@@ -134,6 +134,21 @@ describe('保存できない時は入力を残し、理由を欄の近くに出�
     expect(net.update).not.toHaveBeenCalled()
   })
 
+  it('使用中だった末尾が空いたら、戻した時にエラーを消して保存できる', async () => {
+    let taken = true
+    net.available.mockImplementation(async (slug: string) => ({ success: true, data: slug === 'shop' && taken ? { available: false, reason: 'taken' } : { available: true } }))
+    render(<Host />)
+    type('route-slug', 'shop')
+    await screen.findByText('この末尾はほかで使われています')
+    taken = false
+    type('route-slug', 'other')
+    type('route-slug', 'shop')
+    await waitFor(() => expect(net.available).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByText('この末尾はほかで使われています')).toBeNull())
+    await save()
+    expect(net.update).toHaveBeenCalledExactlyOnceWith('route-1', expect.objectContaining({ urlSlug: 'shop' }))
+  })
+
   it('末尾が使用中なら、書いている間にも欄へ出して保存しない', async () => {
     net.available.mockResolvedValue({ success: true, data: { available: false, reason: 'taken' } })
     render(<Host />)
