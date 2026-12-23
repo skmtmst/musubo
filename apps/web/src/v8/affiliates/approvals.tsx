@@ -334,21 +334,32 @@ export default function ApprovalsTab() {
     const unknown: string[] = []
     const notSent: string[] = []
     const isSwitched = () =>
-      accountScope.current.generation !== startGeneration || accountScope.current.id !== startAccountId
+      activeBulkConfirm.current !== confirmation ||
+      accountScope.current.generation !== startGeneration ||
+      accountScope.current.id !== startAccountId
     const definiteFailedCount = () =>
       conflicted.length + denied.length + reviewRequired.length + failed.length
     const notifySwitchedAccount = () => {
       const done = acknowledged.size
       const definiteFailed = definiteFailedCount()
+      const sameAccountNow = accountScope.current.id === startAccountId
+      if (sameAccountNow) {
+        void loadItems({ fresh: true })
+      }
       if (definiteFailed === 0 && unknown.length === 0 && notSent.length === 0) {
         notifyToast(
-          `切り替え前のアカウントで ${formatNumber(done)} 件の成果を${action === 'approved' ? '認めました' : '却下しました'}。`,
+          sameAccountNow
+            ? `途中で店舗が切り替わりましたが、${formatNumber(done)} 件の成果を${action === 'approved' ? '認めました' : '却下しました'}。一覧を読み直します。`
+            : `切り替え前のアカウントで ${formatNumber(done)} 件の成果を${action === 'approved' ? '認めました' : '却下しました'}。`,
           { tone: 'info' },
         )
         return
       }
+      const tail = sameAccountNow
+        ? '一覧を読み直します。'
+        : '元のアカウントに戻って一覧を読み直し、今の状態を確かめてください。'
       notifyToast(
-        `切り替え前のアカウントでのまとめて処理は、済み ${formatNumber(done)} 件・失敗 ${formatNumber(definiteFailed)} 件・結果を確認できない ${formatNumber(unknown.length)} 件・していない ${formatNumber(notSent.length)} 件で止まりました。元のアカウントに戻って一覧を読み直し、今の状態を確かめてください。`,
+        `切り替え前のアカウントでのまとめて処理は、済み ${formatNumber(done)} 件・失敗 ${formatNumber(definiteFailed)} 件・結果を確認できない ${formatNumber(unknown.length)} 件・していない ${formatNumber(notSent.length)} 件で止まりました。${tail}`,
         { tone: 'error' },
       )
     }

@@ -506,3 +506,61 @@ it('分割送信の途中で店を切り替えたら次の束を送らずに止�
   expect(toastText).toContain('結果を確認できない 0 件')
   expect(toastText).toContain('していない 2 件')
 })
+
+it('分割送信の途中で店Aから店Bへ切り替えて店Aへ戻しても、閉じた窓の残りの束は送らない', async () => {
+  state.shopAItems = Array.from({ length: 102 }, (_, index) =>
+    state.item('a', {
+      eventId: `ev-a${index + 1}`,
+      friendName: `お客様A${index + 1}`,
+    }),
+  )
+  let resolveFirstBatch!: (value: unknown) => void
+  state.send.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveFirstBatch = resolve
+      }),
+  )
+
+  const view = render(<ApprovalsTab />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'お客様A1の成果を選ぶ' }))
+  const bar = await screen.findByRole('region', { name: '選択中のまとめ操作' })
+  fireEvent.click(within(bar).getByRole('button', { name: /すべてを選択する/ }))
+  await waitFor(() => expect(bar.textContent).toContain('102件を選択中'))
+  fireEvent.click(within(bar).getByRole('button', { name: /操作を選択する/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /実行内容を確認/ }))
+  await waitFor(() => expect(confirmDialogOrNull()).not.toBeNull())
+
+  fireEvent.click(within(confirmDialogOrNull()!).getByRole('button', { name: '認める' }))
+  await waitFor(() => expect(state.send).toHaveBeenCalledTimes(1))
+
+  // 店A → 店B → 店A と往復させる
+  state.account = 'shop-b'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByRole('button', { name: 'お客様Bの成果の操作' })
+  state.account = 'shop-a'
+  view.rerender(<ApprovalsTab />)
+  await screen.findByRole('button', { name: 'お客様A1の成果の操作' })
+  expect(confirmDialogOrNull()).toBeNull()
+
+  await act(async () => {
+    resolveFirstBatch({
+      success: true,
+      data: {
+        succeeded: Array.from({ length: 100 }, (_, index) => `ev-a${index + 1}`),
+        conflicted: [],
+        denied: [],
+        reviewRequired: [],
+        failed: [],
+      },
+    })
+  })
+
+  // 世代番号が進んでいるため、元の店Aに戻っていても2束目（残り2件）は送らない
+  expect(state.send).toHaveBeenCalledTimes(1)
+  expect(toastSpy).toHaveBeenCalledTimes(1)
+  const toastText = String(toastSpy.mock.calls[0]?.[0] ?? '')
+  expect(toastText).toContain('済み 100 件')
+  expect(toastText).toContain('していない 2 件')
+  expect(toastText).toContain('一覧を読み直します')
+})
