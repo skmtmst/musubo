@@ -510,7 +510,7 @@ describe('まとめて削除の確認', () => {
     expect(document.body.textContent).not.toContain('を削除しますか？')
   })
 
-  it('使用先を確かめている間に選択から外した物は、確認の窓に入れず確かめ直してもらう', async () => {
+  it('使用先を確かめている間に選択を解いた物は、確認の窓に入れず確かめ直してもらう', async () => {
     const contactImpact = deferred<unknown>()
     const noticeImpact = deferred<unknown>()
     deleteImpact.mockImplementation((id: string) => (id === 'v-contact' ? contactImpact.promise : noticeImpact.promise))
@@ -527,7 +527,7 @@ describe('まとめて削除の確認', () => {
     expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
   })
 
-  it('1件目の返事を待つ間に選択から外した2件目は消さず、「一覧にありません」と伝える', async () => {
+  it('1件目の返事を待つ間に選択を解いた2件目は消さず、「一覧にありません」と伝える', async () => {
     const first = deferred<unknown>()
     deleteVar.mockImplementationOnce(() => first.promise)
     await render()

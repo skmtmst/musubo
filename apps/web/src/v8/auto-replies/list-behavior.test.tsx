@@ -501,7 +501,7 @@ it('一括停止の途中でアカウントを行き来したら残りを送ら�
   expect(net.stop).toHaveBeenCalledTimes(1)
 })
 
-it('止める窓を開いた後に選択から外した行は送らず、減った対象で確かめ直してもらう', async () => {
+it('止める窓を開いた後に選択を解いた行は送らず、減った対象で確かめ直してもらう', async () => {
   net.list.mockResolvedValue({ success: true, data: [ruleA, { ...ruleA, id: 'another-rule', name: '別のルール', priority: 1 }] })
   renderList(); await flush()
   fireEvent.click(within(screen.getByText('営業時間外の自動返信').closest('tr')!).getByRole('checkbox'))

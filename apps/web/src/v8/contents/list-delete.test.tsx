@@ -488,7 +488,7 @@ describe('まとめて削除', () => {
     expect(host.textContent).not.toContain('失敗')
   })
 
-  it('窓を開いた後に選択から外した札は消さず、確かめ直してもらう', async () => {
+  it('窓を開いた後に選択を解いた札は消さず、確かめ直してもらう', async () => {
     media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
     await render()
     await selectAll()
@@ -500,7 +500,7 @@ describe('まとめて削除', () => {
     expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
   })
 
-  it('1件目の返事を待つ間に選択から外した札は消さず、「一覧にありません」と伝える', async () => {
+  it('1件目の返事を待つ間に選択を解いた札は消さず、「一覧にありません」と伝える', async () => {
     media = [{ id: 'm-a', filename: 'A.png', usageCount: 0 }, { id: 'm-b', filename: 'B.png', usageCount: 0 }]
     const firstDelete = deferred<number>()
     deleteStatus.set('m-a', () => firstDelete.promise)

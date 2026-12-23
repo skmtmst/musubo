@@ -536,10 +536,7 @@ export default function ScenariosListV8() {
     if (activeAccountRef.current !== account || selectionKeyRef.current !== askedKey || !mounted.current) return
     setSelectionRows(rows); setSelectedIds(new Set(rows.map(row => row.id)))
   }
-  /*
-    まとめての書き込みは共通の実行の仕組みを通す。候補はサーバーから読んだ行（今のページと、全件を選んだ時に読んだ行）で、
-    押した瞬間の描き換えは含まない。店・条件・ページが変わったら、取り消しの猶予の後でも送らない。
-  */
+  /* まとめての書き込みは共通の実行の仕組みを通す。候補はサーバーから読んだ行（押した瞬間の描き換えは含まない）。店・条件・ページが変わったら、取り消しの猶予の後でも送らない。 */
   const knownRows = [...new Map([...scenarioList.items, ...selectionRows].map(row => [row.id, row])).values()]
   const bulkRunner = useBulkRunner<ScenarioRow>({
     getId: row => row.id,
@@ -1109,15 +1106,8 @@ export default function ScenariosListV8() {
             {colgroup}
             <thead>
               <TableHeadRow>
-                <ListLeadTh ordered selection={{
-                  label: 'このページのシナリオをすべて選択',
-                  resetKey: selectionResetKey,
-                  checked: allOnPageSelected,
-                  indeterminate: !allOnPageSelected && selectedCount > 0,
-                  onCheckedChange: () => toggleAllOnPage(),
-                  unavailableReason: selectLockReason,
-                  disabled: editDisabled && !selectLockReason,
-                }} />
+                <ListLeadTh ordered selection={{ label: 'このページのシナリオをすべて選択', resetKey: selectionResetKey, checked: allOnPageSelected, indeterminate: !allOnPageSelected && selectedCount > 0,
+                  onCheckedChange: () => toggleAllOnPage(), unavailableReason: selectLockReason, disabled: editDisabled && !selectLockReason }} />
                 {tableHeadCells}
               </TableHeadRow>
             </thead>

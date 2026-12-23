@@ -526,7 +526,7 @@ it.each([
   expect(host.textContent).toMatch(status === 403 ? /権限/ : /写真を読み込めませんでした/)
 })
 
-it('一括採用の窓を開いた後に選択から外した写真があれば送らず、確かめ直してもらう', async () => {
+it('一括採用の窓を開いた後に選択を解いた写真があれば送らず、確かめ直してもらう', async () => {
   const original = globalThis.fetch
   const writes: string[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {

@@ -226,7 +226,7 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     expect((host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).checked).toBe(false)
   })
 
-  it('1枚目を配っている間に選択から外した画像は配らず、「一覧にありません」と伝える', async () => {
+  it('1枚目を配っている間に選択を解いた画像は配らず、「一覧にありません」と伝える', async () => {
     await undeliveredProject()
     listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '銀座店', folderId: null }] })
     let release!: (value: unknown) => void

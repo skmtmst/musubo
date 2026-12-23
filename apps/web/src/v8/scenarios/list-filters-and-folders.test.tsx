@@ -211,7 +211,7 @@ describe('まとめての操作', () => {
 })
 
 describe('まとめての操作の対象', () => {
-  it('止める窓で確かめた後に選択から外した行は止めず、確かめ直してもらう', async () => {
+  it('止める窓で確かめた後に選択を解いた行は止めず、確かめ直してもらう', async () => {
     await renderList()
     await select('新規登録フォロー')
     await select('休眠の呼び戻し')
@@ -224,7 +224,7 @@ describe('まとめての操作の対象', () => {
     expect(state.bulkStop).not.toHaveBeenCalled()
   })
 
-  it('まとめて再開の1件目の返事を待つ間に選択から外した行は再開しない', async () => {
+  it('まとめて再開の1件目の返事を待つ間に選択を解いた行は再開しない', async () => {
     state.listPage.mockImplementation(async (input: { limit?: number }) => ({ success: true, data: { items: ROWS.map(row => ({ ...row, isActive: false })), total: ROWS.length, limit: input.limit ?? 20, sort: [] } }))
     let release!: (value: unknown) => void
     state.update.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))

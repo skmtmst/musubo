@@ -43,7 +43,7 @@ async function selectBoth() {
 const deleteButton = () => screen.getByRole('button', { name: /選択したメディアを削除/ })
 const confirmDialog = () => screen.getByRole('alertdialog', { name: '「2 件のメディア」を削除しますか？' }) as HTMLElement
 
-it('窓を開いた後に選択から外した物は消さず、確かめ直してもらう', async () => {
+it('窓を開いた後に選択を解いた物は消さず、確かめ直してもらう', async () => {
   render(<HqMediaListV8 />)
   await selectBoth()
   fireEvent.click(deleteButton())
@@ -54,7 +54,7 @@ it('窓を開いた後に選択から外した物は消さず、確かめ直し�
   expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
 })
 
-it('1件目の返事を待つ間に選択から外した物は消さず、「一覧にありません」と伝える', async () => {
+it('1件目の返事を待つ間に選択を解いた物は消さず、「一覧にありません」と伝える', async () => {
   let release!: (value: unknown) => void
   net.remove.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
   render(<HqMediaListV8 />)

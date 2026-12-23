@@ -262,7 +262,7 @@ it('閲覧のみでは折り畳んだリマインダの作成入口を止める'
 
 const rowCheck = (name: string) => within(screen.getByText(name).closest('tr')!).getByRole('checkbox')
 
-it('まとめて止める窓を開いた後に選択から外した行は止めず、確かめ直してもらう', async () => {
+it('まとめて止める窓を開いた後に選択を解いた行は止めず、確かめ直してもらう', async () => {
   render(<RemindersList />)
   await screen.findByText('お知らせ1')
   fireEvent.click(rowCheck('お知らせ1'))
@@ -275,7 +275,7 @@ it('まとめて止める窓を開いた後に選択から外した行は止め�
   expect(document.body.textContent).toContain('一覧が変わりました。今の内容を確かめてから、もう一度押してください。')
 })
 
-it('まとめて再開の1件目の返事を待つ間に選択から外した行は再開しない', async () => {
+it('まとめて再開の1件目の返事を待つ間に選択を解いた行は再開しない', async () => {
   net.read.mockResolvedValue({ success: true, data: { items: rows.map(row => ({ ...row, isActive: false, lifecycleStatus: 'stopped' })), total: 2, limit: 20, sort: [] } })
   let release!: (value: unknown) => void
   net.update.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
