@@ -310,6 +310,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-shards.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-ci-split.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-registry.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-release-readiness.py
 
   repository-checks:
     name: Repository and shared checks
