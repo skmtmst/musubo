@@ -28,6 +28,7 @@ import BulkOperationEditor, { type BulkTagChoice } from './bulk-operation-editor
 import { buildBulkOperation, EMPTY_BULK_INPUT, type BulkOperationInput } from './bulk-operation-input'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
+import { notifyToast } from '@/components/shared/toast'
 
 type Phase = 'operation' | 'confirm' | 'result'
 type ResultState = 'idle' | 'loading' | 'ready' | 'error'
@@ -47,6 +48,16 @@ function wait(ms: number): Promise<void> {
  * **選んだ人数がそのまま対象になるとは限らない。** 除外はサーバーが決めるので、
  * 実行前に必ず数え直した結果を見せる。
  */
+/*
+  受け付けた後に店や対象が変わると、この窓は閉じて結果を描けない。受け付けたことだけは必ず伝える
+  （独立レビュー R6。黙って消すと、送ったか分からない）。
+*/
+const ACCEPTED_ELSEWHERE: Record<ResultAction, string> = {
+  execute: '一括操作は受け付けました。切り替える前の店で進みます。一覧を読み直します。',
+  retry: 'やり直しは受け付けました。切り替える前の店で進みます。一覧を読み直します。',
+  undo: '取り消しは受け付けました。切り替える前の店で進みます。一覧を読み直します。',
+}
+
 export default function BulkRunDialog({
   open,
   friendIds,
@@ -227,6 +238,7 @@ export default function BulkRunDialog({
       if (!res.success) throw new Error('failed')
       createKeysRef.current.clear(signature)
       if (!stillHere()) {
+        notifyToast(ACCEPTED_ELSEWHERE.execute, { tone: 'info' })
         onDone()
         return
       }
@@ -272,6 +284,7 @@ export default function BulkRunDialog({
       const res = await api.friends.bulkRetry(detail.id)
       if (!res.success) throw new Error('failed')
       if (!stillHere()) {
+        notifyToast(ACCEPTED_ELSEWHERE.retry, { tone: 'info' })
         onDone()
         return
       }
@@ -299,6 +312,7 @@ export default function BulkRunDialog({
       if (!res.success) throw new Error('failed')
       undoKeysRef.current.clear(signature)
       if (!stillHere()) {
+        notifyToast(ACCEPTED_ELSEWHERE.undo, { tone: 'info' })
         onDone()
         return
       }
