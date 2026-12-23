@@ -16,7 +16,8 @@ import { MEDIA_USAGE_SCAN_COLUMNS } from './media-usage-scan.js';
  * どちらにも無い列は、画像を消す前の確認から黙って漏れる。
  */
 
-type Ledger = { reasons: Record<string, string>; notes?: Record<string, string>; excluded: Record<string, Record<string, string[]>> };
+type VersionRow = { current: string; pinned: string; reserved: string; pending: string; outside: string };
+type Ledger = { reasons: Record<string, string>; notes?: Record<string, string>; versions: Record<string, VersionRow>; excluded: Record<string, Record<string, string[]>> };
 const ledger = JSON.parse(readFileSync(join(import.meta.dirname, 'media-reference-ledger.json'), 'utf8')) as Ledger;
 
 /** 画像の住所・メディアID・本文を持ち得る列の名前。 */
@@ -45,6 +46,16 @@ function excludedColumns(): Map<string, string> {
   return result;
 }
 
+/** 版を持つ表のうち、画像を持ち得る列があるもの（画像そのもの・統括の原本・画像の入らない列だけの表は除く）。 */
+const VERSION_TABLE = /_versions$|_version_steps$/;
+const NOT_VERSION_MATRIX = new Set(['notMedia', 'mediaSelf', 'hqPrivate']);
+function versionTablesWithMedia(raw: Database.Database): string[] {
+  const excluded = excludedColumns();
+  return [...new Set(candidateColumns(raw)
+    .filter(column => VERSION_TABLE.test(column.split('.')[0]!) && !NOT_VERSION_MATRIX.has(excluded.get(column) ?? ''))
+    .map(column => column.split('.')[0]!))].sort();
+}
+
 function unlisted(raw: Database.Database): string[] {
   const checked = checkedColumns();
   const excluded = excludedColumns();
@@ -64,6 +75,24 @@ describe('画像を持ち得る列の台帳', () => {
     const scratch = createTestD1();
     scratch.raw.exec('ALTER TABLE events ADD COLUMN banner_image_url TEXT; CREATE TABLE future_cards (id TEXT PRIMARY KEY, body_json TEXT, sort INTEGER)');
     expect(unlisted(scratch.raw)).toEqual(['events.banner_image_url', 'future_cards.body_json']);
+    scratch.raw.close();
+  });
+
+  it('版を持つ表は、今・固定・予約・送信待ちの4つと外す版の理由を全部埋めている', () => {
+    const tables = versionTablesWithMedia(testDb.raw);
+    expect(Object.keys(ledger.versions).sort()).toEqual(tables);
+    for (const [table, row] of Object.entries(ledger.versions)) {
+      for (const key of ['current', 'pinned', 'reserved', 'pending', 'outside'] as const) {
+        expect(row[key]?.trim().length, `${table}.${key}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('版を持つ表を足すと、4つを埋めるまで赤くなる（見張りが効いている）', () => {
+    const scratch = createTestD1();
+    scratch.raw.exec('CREATE TABLE coupon_card_versions (id TEXT PRIMARY KEY, card_json TEXT)');
+    expect(versionTablesWithMedia(scratch.raw)).toContain('coupon_card_versions');
+    expect(Object.keys(ledger.versions)).not.toContain('coupon_card_versions');
     scratch.raw.close();
   });
 

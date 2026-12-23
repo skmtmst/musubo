@@ -200,7 +200,9 @@ describe('予約写真：実HTTP・実SQLite・使用台帳', () => {
     expect(env.IMAGES.delete).not.toHaveBeenCalled();
     const replacement = await app.request('/api/media/p/replacement-impact?accountId=a&replacementId=p-more', {}, env);
     const plan = await replacement.json() as { data:{ canReplace:boolean; canPartiallyReplace:boolean; usageCount:number } };
-    expect(plan.data).toMatchObject({ canReplace:false, canPartiallyReplace:false, usageCount:3 });
+    // 別店の応答・カードも使用中に数える（名前は返さない）。
+    expect(plan.data).toMatchObject({ canReplace:false, canPartiallyReplace:false, usageCount:5 });
+    expect(JSON.stringify(plan)).not.toContain('別店');
   });
   it.each(['本文', '過去の版'])('全店共通の自動応答の%sが画像を使えば、店の画像を消せない', async source => {
     raw.exec(`INSERT INTO auto_replies(id,keyword,response_type,response_content,line_account_id,name) VALUES
@@ -213,22 +215,25 @@ describe('予約写真：実HTTP・実SQLite・使用台帳', () => {
     const impact = await app.request('/api/media/p/delete-impact?accountId=a', {}, env);
     expect(impact.status).toBe(200);
     const body = await impact.json() as {data:{usageCount:number;canDelete:boolean;references:Array<{name:string}>}};
-    expect(body.data).toMatchObject({ usageCount:1, canDelete:false });
+    // 別店だけの応答も使用中に数える（名前は返さない）。
+    expect(body.data).toMatchObject({ usageCount:2, canDelete:false });
     expect(body.data.references.map(reference => reference.name)).toContain('全店共通の応答');
     expect(JSON.stringify(body)).not.toContain('別店だけの応答');
     expect((await app.request('/api/media/p?accountId=a', {method:'DELETE'}, env)).status).toBe(409);
     expect(remove).not.toHaveBeenCalled();
   });
-  it('別店だけの参照を対象店の使用先に混ぜない', async () => {
+  it('別店だけの参照も使用中に数え、名前・ID は返さない', async () => {
     raw.exec(`INSERT INTO auto_replies(id,keyword,response_type,response_content,line_account_id,name)
       VALUES ('reply-b','b','image','https://worker.test/images/photos/p','b','別店だけ');`);
     const response = await app.request('/api/media/p/delete-impact?accountId=a', {}, { DB: db } as Env['Bindings']);
-    const body = await response.json() as {data:{usageCount:number;canDelete:boolean}};
-    expect(body.data).toMatchObject({ usageCount:0, canDelete:true });
+    const body = await response.json() as {data:{usageCount:number;canDelete:boolean;references:Array<Record<string, unknown>>}};
+    expect(body.data).toMatchObject({ usageCount:1, canDelete:false });
+    expect(body.data.references).toEqual([expect.objectContaining({ kind:'auto_reply', state:'unavailable', name:null, href:null, refId:null })]);
     expect(JSON.stringify(body)).not.toContain('別店だけ');
+    expect(JSON.stringify(body)).not.toContain('reply-b');
   });
   it('追加の使用先を読み取れない時は表示も削除も安全側で止める', async () => {
-    const failingDb = { ...db, prepare(sql: string) { if (sql.includes('FROM auto_replies ar')) throw new Error('offline'); return db.prepare(sql); } } as D1Database;
+    const failingDb = { ...db, prepare(sql: string) { if (sql.includes('FROM auto_replies t')) throw new Error('offline'); return db.prepare(sql); } } as D1Database;
     const remove = vi.fn();
     const env = { DB:failingDb, IMAGES:{delete:remove} } as unknown as Env['Bindings'];
     expect((await app.request('/api/media/p/delete-impact?accountId=a', {}, env)).status).toBe(503);

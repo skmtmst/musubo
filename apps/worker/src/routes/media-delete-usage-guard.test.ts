@@ -134,6 +134,27 @@ describe('登録メディアの削除：使っていなければ消せる（対�
   });
 });
 
+describe('登録メディアの削除：絞りに当たっても、画像を使っていない行では止めない（対照）', () => {
+  it('今の版・公開中の版・友だちに付いた版などがあっても、画像を使っていなければ消せる', async () => {
+    run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id) VALUES ('t-plain','文字だけ','text','{}','acc-1')`);
+    run(`INSERT INTO template_versions (id, template_id, version_number, message_type, message_content, effective_from, hq_template_version_id)
+      VALUES ('tv-plain','t-plain',1,'text','{}','2099-01-01T00:00:00.000+09:00','hqv-x')`);
+    run(`INSERT INTO template_references (id, template_id, template_version_number, consumer_kind, consumer_id, reference_mode) VALUES ('trf-p','t-plain',1,'scenario','sc-p','fixed')`);
+    run(`INSERT INTO scenarios (id, name, trigger_type, line_account_id) VALUES ('sc-p','シナリオ','manual','acc-1')`);
+    run(`INSERT INTO scenario_versions (id, scenario_id, version_number, status, steps_snapshot, published_at, created_at, updated_at)
+      VALUES ('sv-p','sc-p',1,'published','[]','2026-11-01','2026-11-01','2026-11-01')`);
+    run(`INSERT INTO rich_menu_groups (id, account_id, name, chat_bar_text, size) VALUES ('rg-p','acc-1','メニュー','開く','large')`);
+    run(`INSERT INTO rich_menu_versions (id, group_id, version_number, status, definition_snapshot, definition_fingerprint) VALUES ('rv-p','rg-p',1,'published','{}','fp-p')`);
+    run(`INSERT INTO customer_notification_definitions (id, line_account_id, key, name, category, source_event_type, current_version_id, created_by, updated_by, created_at, updated_at)
+      VALUES ('cnd-p','acc-1','k','通知','booking','booking.created','cnv-p','owner-1','owner-1','2026-12-01','2026-12-01')`);
+    run(`INSERT INTO customer_notification_versions (id, definition_id, version_number, config_json, line_template_json, published_by, published_at) VALUES ('cnv-p','cnd-p',1,'{}','{}','owner-1','2026-12-01')`);
+    run(`INSERT INTO booking_reminders (id, booking_id, kind, scheduled_at, status, retry_key, messages_json) VALUES ('br-p','bk-1','day_before','2099-01-01T00:00:00','failed','rk-p','[]')`);
+    const res = await deleteMedia();
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(deletedKeys).toEqual([KEY]);
+  });
+});
+
 describe('登録メディアの削除：使用先の列ごと', () => {
   it('テンプレートの吹き出し（公開）は登録時の記録を消さずに止める', async () => {
     const image = JSON.stringify({ type: 'image', originalContentUrl: PINNED_URL, previewImageUrl: PINNED_URL });
@@ -158,7 +179,7 @@ describe('登録メディアの削除：使用先の列ごと', () => {
   });
 
   it('統括から写さず、固定の参照も予約も無い過去の版は使用中に数えない', async () => {
-    run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id) VALUES ('t-1','履歴','text','{}','acc-1')`);
+    run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id, published_version) VALUES ('t-1','履歴','text','{}','acc-1',2)`);
     run(`INSERT INTO template_versions (id, template_id, version_number, message_type, message_content, message_bubbles_json)
       VALUES ('tv-1','t-1',1,'text','{}',?)`, JSON.stringify([{ type: 'image', originalContentUrl: PINNED_URL }]));
     expect((await deleteMedia()).status).toBe(200);
@@ -277,7 +298,7 @@ describe('登録メディアの削除：送る前の物だけを数える列', (
 describe('登録メディアの削除：絞りで見落とさない（止めても戻せる・固定して使う・再送する）', () => {
   const IMAGE = () => JSON.stringify([{ type: 'image', originalContentUrl: PINNED_URL }]);
   const pastTemplateVersion = () => {
-    run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id) VALUES ('t-fix','固定','text','{}','acc-1')`);
+    run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id, published_version) VALUES ('t-fix','固定','text','{}','acc-1',2)`);
     run(`INSERT INTO template_versions (id, template_id, version_number, message_type, message_content, message_bubbles_json)
       VALUES ('tv-fix','t-fix',1,'text','{}',?)`, IMAGE());
   };
@@ -298,6 +319,35 @@ describe('登録メディアの削除：絞りで見落とさない（止めて�
     await expectMediaBlocked('template');
     run(`UPDATE template_versions SET effective_from = '2000-01-01T00:00:00.000+09:00'`);
     expect((await deleteMedia()).status).toBe(200);
+  });
+
+  it('再送を待つお客さま通知が指す古い版は止め、送り終えれば止めない', async () => {
+    run(`INSERT INTO customer_notification_definitions (id, line_account_id, key, name, category, source_event_type, current_version_id, created_by, updated_by, created_at, updated_at)
+      VALUES ('cnd-1','acc-1','k','予約の確認','booking','booking.created','cnv-2','owner-1','owner-1','2026-12-01','2026-12-01')`);
+    run(`INSERT INTO customer_notification_versions (id, definition_id, version_number, config_json, line_template_json, published_by, published_at) VALUES
+      ('cnv-1','cnd-1',1,'{}',?,'owner-1','2026-11-01'), ('cnv-2','cnd-1',2,'{}','{}','owner-1','2026-12-01')`, JSON.stringify({ image: PINNED_URL }));
+    run(`INSERT INTO notification_instances (id, line_account_id, audience_type, definition_id, definition_version_id, source_event_type, source_event_id, dedupe_key, created_at, updated_at)
+      VALUES ('ni-1','acc-1','customer','cnd-1','cnv-1','booking.created','ev-1','dk-1','2026-11-01','2026-11-01')`);
+    run(`INSERT INTO notification_deliveries (id, line_account_id, instance_id, audience_type, recipient_type, recipient_id, channel, idempotency_key, status, retryable, queued_at, updated_at)
+      VALUES ('nd-1','acc-1','ni-1','customer','friend','fr-1','line','idem-nd','retry_wait',1,'2026-11-01','2026-11-01')`);
+    await expectMediaBlocked('customer_notification');
+    run(`UPDATE notification_deliveries SET status = 'provider_accepted', retryable = 0`);
+    const done = await deleteMedia();
+    expect(done.status, await done.clone().text()).toBe(200);
+  });
+
+  it('友だちに付いているリッチメニューのしまった版は止める', async () => {
+    run(`INSERT INTO rich_menu_groups (id, account_id, name, chat_bar_text, size) VALUES ('rg-1','acc-1','メニュー','開く','large')`);
+    run(`INSERT INTO rich_menu_versions (id, group_id, version_number, status, definition_snapshot, definition_fingerprint)
+      VALUES ('rv-old','rg-1',1,'archived',?,'fp-1')`, JSON.stringify({ pages: [{ imageUrl: PINNED_URL }] }));
+    expect((await deleteMedia()).status).toBe(200);
+    run(`INSERT INTO media (id, line_account_id, kind, filename, mime_type, size_bytes, r2_key, public_url, uploaded_by, created_at)
+      VALUES (?, 'acc-1', 'image', 'a.png', 'image/png', 100, ?, NULL, 'owner-1', '2026-09-01T00:00:00.000')`, MEDIA_ID, KEY);
+    deletedKeys = [];
+    run(`INSERT INTO friends (id, line_user_id, line_account_id) VALUES ('fr-rm','U-rm','acc-1')`);
+    run(`INSERT INTO rich_menu_assignments (id, friend_id, line_account_id, group_id, version_id, line_richmenu_id, reason_kind, assigned_at, updated_at)
+      VALUES ('ra-1','fr-rm','acc-1','rg-1','rv-old','richmenu-1','manual','2026-12-01','2026-12-01')`);
+    await expectMediaBlocked('rich_menu');
   });
 
   it('消しても戻せる自動応答', async () => {
@@ -438,12 +488,29 @@ const SHARED_CASES: SharedCase[] = [
     VALUES ('rc-1','はじめの型','集客','テンプレート1件',?,'2026-12-01','2026-12-01')`, JSON.stringify([{ config: { messageContent: JSON.stringify({ originalContentUrl: url }) } }])), 'recipe', 'available'],
   ['止めている送り手のアイコン', url => run(`INSERT INTO line_senders (id, account_id, name, icon_url, visibility, status, version, created_by, updated_at, idempotency_key, request_json)
     VALUES ('snd-off','acc-1','休み中',?,'all','inactive',1,'owner-1','2026-12-01','idem-off','{}')`, url), 'line_sender', 'available'],
-  ['自分とほかのアカウントの両方で配ったクーポン', url => {
+  ['自分とほかのアカウントの両方で配ったクーポン（ほかのアカウントが後）', url => {
     for (const account of ['acc-1', 'acc-2']) {
       run(`INSERT INTO coupon_receipts (id, line_account_id, asset_id, friend_id, source, asset_name, payload_snapshot, created_at, received_at)
         VALUES (?,?,'as-both',?,'broadcast','クーポン',?,'2026-12-01','2026-12-01')`, `cr-${account}`, account, `fr-${account}`, JSON.stringify({ imageUrl: url }));
     }
   }, 'coupon_receipt', 'available'],
+  ['自分とほかのアカウントの両方で配ったクーポン（ほかのアカウントが先）', url => {
+    run(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret, tenant_id) VALUES ('acc-0','ch-0','店0','t','s',?)`, DEFAULT_TENANT_ID);
+    for (const account of ['acc-0', 'acc-1']) {
+      run(`INSERT INTO coupon_receipts (id, line_account_id, asset_id, friend_id, source, asset_name, payload_snapshot, created_at, received_at)
+        VALUES (?,?,'as-both',?,'broadcast','クーポン',?,'2026-12-01','2026-12-01')`, `cr-${account}`, account, `fr-${account}`, JSON.stringify({ imageUrl: url }));
+    }
+  }, 'coupon_receipt', 'available'],
+  ['自分とほかのアカウントの流入経路・計測リンクで使う定型文（ほかのアカウントが先）', url => {
+    run(`INSERT INTO message_templates (id, name, message_type, message_content) VALUES ('mt-s','共有の案内','text',?)`, JSON.stringify({ url }));
+    run(`INSERT INTO tracked_links (id, name, original_url, line_account_id, intro_template_id) VALUES ('tl-a','リンクA','https://example.com','acc-2','mt-s')`);
+    run(`INSERT INTO tracked_links (id, name, original_url, line_account_id, intro_template_id) VALUES ('tl-b','リンクB','https://example.com','acc-1','mt-s')`);
+  }, 'template', 'available'],
+  ['全アカウント共通の自動応答の版', url => {
+    run(`INSERT INTO auto_replies (id, keyword, match_type, response_type, response_content, line_account_id) VALUES ('ar-gv','画像','exact','text','{}',NULL)`);
+    run(`INSERT INTO auto_reply_versions (id, auto_reply_id, version_number, line_account_id, definition_snapshot, status, created_at)
+      VALUES ('arv-g','ar-gv',1,NULL,?,'published','2026-12-01')`, JSON.stringify({ image: url }));
+  }, 'auto_reply', 'available'],
   ['公開中のマイルのたまる条件', url => {
     run(`INSERT INTO mileage_programs (id, code, name, created_at, updated_at) VALUES ('pg-r','r','プログラム','2026-12-01','2026-12-01')`);
     run(`INSERT INTO mileage_rules (id, program_id, name, event_type, amount, line_account_id, created_at, updated_at)
@@ -472,6 +539,21 @@ describe.each([
     expect(text).not.toContain('acc-2');
     expect(text).not.toContain('店2');
     expect(deletedKeys).toEqual([]);
+  });
+});
+
+describe('削除の影響の一覧（GET /api/media/:id/delete-impact）：台帳の使用先', () => {
+  it('台帳に載ったほかのアカウントのテンプレートも ID を伏せる', async () => {
+    run(`INSERT INTO templates (id, name, message_type, message_content, line_account_id) VALUES ('t-other-secret','別店の型','image',?,'acc-2')`,
+      JSON.stringify({ originalContentUrl: PINNED_URL }));
+    const res = await request(`/api/media/${MEDIA_ID}/delete-impact?accountId=acc-1`);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const body = JSON.parse(text) as { data: { canDelete: boolean; references: Array<Record<string, unknown>> } };
+    expect(body.data.canDelete).toBe(false);
+    expect(body.data.references).toContainEqual(expect.objectContaining({ kind: 'template', state: 'unavailable', name: null, href: null, refId: null }));
+    expect(text).not.toContain('t-other-secret');
+    expect(text).not.toContain('別店の型');
   });
 });
 

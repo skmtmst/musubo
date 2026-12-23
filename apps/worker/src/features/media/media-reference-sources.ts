@@ -55,11 +55,11 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     href: ({ refId }) => `/templates/edit?id=${enc(refId)}`,
   },
   {
-    // 絞り: 送るのは本体（templates）か、次の3つの版だけ。それ以外の版は過去の履歴。
-    //   統括の一斉配信が送る店へ写した版／利用先が版を固定して使う版／これから効く予約の版。
+    // 版の4つ（今・固定・予約・送信待ち）は media-reference-ledger.json の versions を参照。
     kind: 'template', table: 'template_versions',
     from: 'template_versions t JOIN templates tp ON tp.id = t.template_id',
-    where: `t.hq_template_version_id IS NOT NULL
+    where: `t.version_number = tp.published_version
+      OR t.hq_template_version_id IS NOT NULL
       OR EXISTS (SELECT 1 FROM template_references tr WHERE tr.template_id = t.template_id
         AND tr.reference_mode = 'fixed' AND tr.template_version_number = t.version_number)
       OR t.effective_from > strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')`, id: 't.template_id', name: 'tp.name', account: 'tp.line_account_id',
@@ -246,7 +246,7 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
     kind: 'auto_reply', table: 'auto_reply_versions',
     from: 'auto_reply_versions t JOIN auto_replies ar ON ar.id = t.auto_reply_id',
     id: 't.auto_reply_id', name: "COALESCE(NULLIF(ar.name, ''), ar.keyword)",
-    account: 'ar.line_account_id', text: ['definition_snapshot'],
+    account: 'ar.line_account_id', global: true, text: ['definition_snapshot'],
     href: ({ refId }) => `/auto-replies/edit?id=${enc(refId)}`,
   },
   {
@@ -289,8 +289,9 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   {
     // 表にアカウントの列が無い。使っている流入経路・計測リンクのアカウントで見せ、どこにも無ければ伏せる。
     kind: 'template', table: 'message_templates', name: 't.name', text: ['message_content'],
-    account: `COALESCE((SELECT er.line_account_id FROM entry_routes er WHERE er.intro_template_id = t.id ORDER BY er.id LIMIT 1),
-      (SELECT tl.line_account_id FROM tracked_links tl WHERE t.id IN (tl.intro_template_id, tl.reward_template_id) ORDER BY tl.id LIMIT 1))`,
+    accountIds: `(SELECT json_group_array(a.line_account_id) FROM (
+      SELECT er.line_account_id FROM entry_routes er WHERE er.intro_template_id = t.id AND er.line_account_id IS NOT NULL
+      UNION SELECT tl.line_account_id FROM tracked_links tl WHERE t.id IN (tl.intro_template_id, tl.reward_template_id) AND tl.line_account_id IS NOT NULL) a)`,
   },
   {
     kind: 'scenario_step', table: 'scenario_versions', from: 'scenario_versions t JOIN scenarios sc ON sc.id = t.scenario_id',
@@ -312,8 +313,10 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   },
   {
     kind: 'rich_menu', table: 'rich_menu_versions', from: 'rich_menu_versions t JOIN rich_menu_groups g ON g.id = t.group_id',
-    // 絞り: しまった版は公開し直せない（新しい版を作る）。
-    where: "t.status IN ('draft', 'published')", id: 't.group_id', name: 'g.name', account: 'g.account_id', text: ['definition_snapshot'],
+    // 版の4つは media-reference-ledger.json の versions を参照。
+    where: `t.status IN ('draft', 'published')
+      OR EXISTS (SELECT 1 FROM rich_menu_assignments ra WHERE ra.version_id = t.id)
+      OR EXISTS (SELECT 1 FROM rich_menu_publish_runs pr WHERE pr.version_id = t.id AND pr.status = 'running')`, id: 't.group_id', name: 'g.name', account: 'g.account_id', text: ['definition_snapshot'],
   },
   {
     kind: 'reminder', table: 'friend_reminders', from: 'friend_reminders t JOIN reminders r ON r.id = t.reminder_id',
@@ -349,8 +352,12 @@ export const MEDIA_REFERENCE_SOURCES: MediaReferenceSource[] = [
   },
   {
     kind: 'customer_notification', table: 'customer_notification_versions',
-    // 絞り: 送る時に読むのは今の版だけ（版を固定して指す表が無い）。
-    from: 'customer_notification_versions t JOIN customer_notification_definitions d ON d.current_version_id = t.id',
+    // 版の4つは media-reference-ledger.json の versions を参照。
+    from: 'customer_notification_versions t JOIN customer_notification_definitions d ON d.id = t.definition_id',
+    where: `d.current_version_id = t.id
+      OR EXISTS (SELECT 1 FROM notification_instances ni JOIN notification_deliveries nd ON nd.instance_id = ni.id
+        WHERE ni.definition_version_id = t.id
+          AND (nd.status IN ('pending', 'retry_wait') OR (nd.status = 'failed' AND nd.retryable = 1)))`,
     id: 't.definition_id', name: 'd.name', account: 'd.line_account_id', text: ['config_json', 'line_template_json'],
   },
   {

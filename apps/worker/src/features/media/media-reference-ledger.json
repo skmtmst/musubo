@@ -16,6 +16,120 @@
   "nen_knowledge_articles.body": "AI 相談が読む知識の本文。マイグレーションで入れる文章で、画面から画像を入れる口が無い",
   "platform_settings.value": "二段階認証・API キーの状態・処理の位置などの内部の値。画像の設定は置かない"
  },
+ "versions": {
+  "auto_reply_versions": {
+   "current": "全部の版を確かめる",
+   "pinned": "全部の版を確かめる（作成の依頼・送った記録が版を指す）",
+   "reserved": "全部の版を確かめる",
+   "pending": "全部の版を確かめる",
+   "outside": "外す版は無い"
+  },
+  "broadcast_asset_versions": {
+   "current": "broadcast_message_assets.published_version の版",
+   "pinned": "版を指す表が無い（配信は送る時に本文を写す）",
+   "reserved": "予約の公開は無い",
+   "pending": "送信待ちの配信は本文を写して持つ（broadcasts を確かめる）",
+   "outside": "今の版でない古い版。反応の集計が文字とタグだけ読む"
+  },
+  "common_var_versions": {
+   "current": "今の値は common_vars を確かめる",
+   "pinned": "送信待ちの配信は値を common_var_snapshot に写して持つ（broadcasts を確かめる）",
+   "reserved": "予定の値は common_var_schedules を確かめる",
+   "pending": "同上",
+   "outside": "全部の版。書くだけで、送る口も画面も読まない"
+  },
+  "customer_notification_versions": {
+   "current": "customer_notification_definitions.current_version_id の版",
+   "pinned": "notification_instances.definition_version_id が指す版のうち、送信待ち・再送待ちの配信があるもの",
+   "reserved": "予約の公開は無い",
+   "pending": "notification_deliveries が pending・retry_wait・再送できる failed の版",
+   "outside": "今の版でなく、送り終えた・再送しない配信だけが指す古い版"
+  },
+  "event_versions": {
+   "current": "今の内容は events を確かめる",
+   "pinned": "event_bookings・event_waitlist が指すが、版の控えを読む口が無い",
+   "reserved": "予約の公開は無い",
+   "pending": "お知らせは送る時に events から読む",
+   "outside": "全部の版。書くだけで読まない"
+  },
+  "form_versions": {
+   "current": "forms.current_published_version_id の版（本体 forms も確かめる）",
+   "pinned": "予約（bookings）・回答（form_submissions）が指すのは受け付けた時の控えで、送らない",
+   "reserved": "予約の公開は無い",
+   "pending": "送信後の文は送る時に今の版から読む",
+   "outside": "今の版でない古い版。受け付けた回答の控え"
+  },
+  "friend_add_routing_versions": {
+   "current": "下書き・公開の版",
+   "pinned": "版を指す表が無い",
+   "reserved": "予約の公開は無い",
+   "pending": "振り分けは今の版だけを読む",
+   "outside": "退いた版"
+  },
+  "friend_add_rule_versions": {
+   "current": "下書き・公開の版",
+   "pinned": "friend_add_events は勝った版の記録で、送らない",
+   "reserved": "予約の公開は無い",
+   "pending": "振り分けは今の版だけを読む",
+   "outside": "退いた版"
+  },
+  "mileage_earning_rule_published_versions": {
+   "current": "published の版",
+   "pinned": "版を指す表が無い",
+   "reserved": "予約の公開は無い",
+   "pending": "条件の判定は今の版だけを読む",
+   "outside": "退いた版。判定に使わない"
+  },
+  "mileage_reward_versions": {
+   "current": "今の下書き・公開の版",
+   "pinned": "mileage_reward_codes は版ごとの引換コードで、画像を持たない",
+   "reserved": "予約の公開は無い",
+   "pending": "mileage_redemptions が reserved・delivering・delivery_failed の版",
+   "outside": "今の版でなく、届け終えた交換だけが指す版"
+  },
+  "reminder_version_steps": {
+   "current": "全部の版のステップを確かめる",
+   "pinned": "全部（friend_reminders が登録した時の版で届く）",
+   "reserved": "全部の版を確かめる",
+   "pending": "全部の版を確かめる",
+   "outside": "外す版は無い"
+  },
+  "reminder_versions": {
+   "current": "ステップは reminder_version_steps で全部の版を確かめる",
+   "pinned": "friend_reminders が登録した時の版を指す（ステップは全部確かめる）",
+   "reserved": "予約の公開は無い",
+   "pending": "送る時はステップ（reminder_version_steps）を読む",
+   "outside": "この表の settings_snapshot は送る時刻などの設定の控えで、画像を送らない"
+  },
+  "rich_menu_versions": {
+   "current": "下書き・公開の版",
+   "pinned": "rich_menu_assignments が友だちに付けている版",
+   "reserved": "切り替え予定は rich_menu_schedules を確かめる",
+   "pending": "rich_menu_publish_runs が running の版",
+   "outside": "しまった版で、友だちに付いておらず公開の途中でもないもの"
+  },
+  "scenario_versions": {
+   "current": "公開中の版",
+   "pinned": "friend_scenarios（途中の友だち）・rt_store_followup_templates（来店フォロー）が指す版",
+   "reserved": "予約の公開は無い",
+   "pending": "scenario_source_jobs が pending・running・failed の版",
+   "outside": "退いた版で、途中の友だちも送る前の仕事も指さないもの"
+  },
+  "template_versions": {
+   "current": "templates.published_version と同じ番号の版（本体 templates も確かめる）",
+   "pinned": "template_references の fixed が指す番号の版／統括の一斉配信が送る店へ写した版（hq_template_version_id）",
+   "reserved": "effective_from が未来の版",
+   "pending": "一斉配信・予約の送信は送る時に本文を写すので、版を指さない",
+   "outside": "どれにも当たらない過去の版。送る口が読まない"
+  },
+  "webinar_versions": {
+   "current": "今の設定は webinar_editor_settings を確かめる",
+   "pinned": "版を指す表が無い",
+   "reserved": "予約の公開は無い",
+   "pending": "送る時に今の設定を読む",
+   "outside": "全部の版。書くだけで読まない"
+  }
+ },
  "excluded": {
   "_617_backup_mileage_rewards": {
    "backup": [
