@@ -58,14 +58,14 @@ import {
   type AffiliateReportRow,
 } from './display'
 import { AffiliateArchiveDialog } from './dialogs'
-import { AffiliateResumeDialog, isUnknownReferralOutcome } from './referral-change'
-import { beginReferralRead, clearReferralMark, getReferralMark, markReferralUnknown, settleReferralMarks, startReferralSend, useReferralMarks } from './referral-marks'
+import { AffiliateResumeDialog, followReferralSend, isUnknownReferralOutcome } from './referral-change'
+import { beginReferralRead, getReferralMark, settleReferralMarks, startReferralSend, useReferralMarks } from './referral-marks'
 import {
   AffiliateBulkStopDialog,
   BULK_STOP_REQUEST_TIMEOUT_MS,
   bulkStopFailureReason,
   bulkStopUnavailableReason,
-  UNCONFIRMED_STOP_REASON,
+  unconfirmedStopReason,
   formatBulkFailureSummary,
   formatBulkInterruptedToast,
   formatBulkStoppedSummary,
@@ -536,7 +536,7 @@ export default function AffiliatorsTab() {
   )
   const markVersion = useReferralMarks()
   const stopUnavailableReason = useCallback(
-    (row: AffiliateListRow) => bulkStopUnavailableReason(row, approvalState, approvalTruncated, pendingAffiliateIds, Boolean(getReferralMark(row.id))),
+    (row: AffiliateListRow) => bulkStopUnavailableReason(row, approvalState, approvalTruncated, pendingAffiliateIds, unconfirmedStopReason(getReferralMark(row.id))),
     // 印は部品の外にあるため、番号が進んだ時に選べる人を数え直す。
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [approvalState, approvalTruncated, pendingAffiliateIds, markVersion],
@@ -623,7 +623,7 @@ export default function AffiliatorsTab() {
   }, [])
 
   const archiveWithSessionControl = useCallback(
-    (sessionId: number, targetId: string) =>
+    (sessionId: number, request: ReturnType<typeof api.affiliates.archive>) =>
       new Promise<Awaited<ReturnType<typeof api.affiliates.archive>>>((resolve, reject) => {
         let settled = false
         const finish = (fn: () => void) => {
@@ -639,12 +639,10 @@ export default function AffiliatorsTab() {
         manualStopCallbacksRef.current.set(sessionId, () => {
           finish(() => reject(new BulkStopUncertainError('manual-stop')))
         })
-        api.affiliates
-          .archive(targetId, { mode: 'pause', requireNoPendingConversions: true })
-          .then(
-            (res) => finish(() => resolve(res)),
-            (err) => finish(() => reject(err)),
-          )
+        request.then(
+          (res) => finish(() => resolve(res)),
+          (err) => finish(() => reject(err)),
+        )
       }),
     [],
   )
@@ -806,15 +804,17 @@ export default function AffiliatorsTab() {
           continue
         }
 
-        if (getReferralMark(target.id)) {
-          failures.push({ id: target.id, name: liveRow.name, reason: UNCONFIRMED_STOP_REASON, retryable: false })
+        const unconfirmed = unconfirmedStopReason(getReferralMark(target.id))
+        if (unconfirmed) {
+          failures.push({ id: target.id, name: liveRow.name, reason: unconfirmed, retryable: false })
           continue
         }
 
         const sent = startReferralSend(target.id, 'pause', startAccountId)
+        const request = api.affiliates.archive(target.id, { mode: 'pause', requireNoPendingConversions: true })
+        followReferralSend(sent, request)
         try {
-          const res = await archiveWithSessionControl(sessionId, target.id)
-          clearReferralMark(sent)
+          const res = await archiveWithSessionControl(sessionId, request)
           if (!res.success) {
             const detail = res.error
               ? bulkFailureReason(
@@ -851,13 +851,18 @@ export default function AffiliatorsTab() {
           })
         } catch (cause) {
           if (isUnknownBulkStopOutcome(cause)) {
-            markReferralUnknown(sent)
+            if (cause instanceof BulkStopUncertainError) {
+              /* 待つのをやめた後に返事が来たら、今の状態を読み直す。 */
+              const reread = () => {
+                if (mounted.current && liveBulkState.current.accountId === startAccountId) void loadList({ background: true })
+              }
+              void request.then(reread, reread)
+            }
             unknownItems.push({ id: target.id, name: liveRow.name, code: liveRow.code })
             notSentItems.push(...queue.slice(index + 1))
             if (!isCurrent()) interrupted = true
             break
           }
-          clearReferralMark(sent)
           const retryable = isRetryableBulkStopFailure(cause)
           failures.push({
             id: target.id,

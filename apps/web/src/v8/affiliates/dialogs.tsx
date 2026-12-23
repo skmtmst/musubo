@@ -129,12 +129,15 @@ export function AffiliateArchiveDialog({
       {phase === 'loading' ? (
         <ListState kind="loading" title="使われている場所を確認しています" />
       ) : phase === 'error' ? (
-        <ListState
-          kind="error"
-          title="使われている場所を確認できませんでした"
-          description="件数を0とは扱いません。読み直してから選んでください。"
-          onRetry={() => { void load() }}
-        />
+        <div className="grid gap-4">
+          {change.outcomeNotice}
+          <ListState
+            kind="error"
+            title="使われている場所を確認できませんでした"
+            description="件数を0とは扱いません。読み直してから選んでください。"
+            onRetry={() => { void load() }}
+          />
+        </div>
       ) : impact ? (
         <div className="grid gap-4">
           {change.outcomeNotice}

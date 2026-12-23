@@ -541,6 +541,61 @@ describe('紹介者のまとめて紹介を止める', () => {
     expect(mocks.archiveAffiliate).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['時間切れ', '残りを止める'] as const)('%s で待つのをやめても、元の送信の返事が来るまでは一覧で計測中と分かっても送り直せない', async (how) => {
+    let answer!: (value: unknown) => void
+    let fail!: (cause: Error) => void
+    mocks.archiveAffiliate.mockImplementation(() => new Promise((resolve, reject) => { answer = resolve; fail = reject }))
+    render(<AffiliatesV8 />)
+    await flush()
+    const tanaka = () => screen.getByRole('checkbox', { name: '田中紹介を選ぶ' }) as HTMLInputElement
+    const sendAndGiveUp = async () => {
+      fireEvent.click(tanaka())
+      fireEvent.click(screen.getByRole('button', { name: 'まとめて紹介を止める' }))
+      const dialog = await screen.findByRole('alertdialog')
+      if (how === '時間切れ') vi.useFakeTimers()
+      await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'まとめて止める' })) })
+      if (how === '時間切れ') {
+        await act(async () => { await vi.advanceTimersByTimeAsync(BULK_STOP_REQUEST_TIMEOUT_MS + 50) })
+        vi.useRealTimers()
+      } else await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '残りを止める' })) })
+      await flush()
+      expect(within(dialog).getByRole('alert').textContent).toContain('止まったか確認できない 1 人')
+      fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }))
+      await flush()
+    }
+    const readsBefore = mocks.affiliatesList.mock.calls.length
+    await sendAndGiveUp()
+    expect(mocks.affiliatesList.mock.calls.length).toBeGreaterThan(readsBefore)
+    expect(tanaka().disabled).toBe(true)
+
+    /* 1人ずつの窓も同じ印を見る。 */
+    fireEvent.click(screen.getByRole('button', { name: /田中紹介.*操作/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '紹介を止める' }))
+    const single = await screen.findByRole('dialog')
+    await within(single).findByText(/返事を待っています/)
+    expect((within(single).getByRole('button', { name: '紹介を止める' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(single).getByRole('button', { name: 'キャンセル' }))
+    await flush()
+    expect(mocks.archiveAffiliate).toHaveBeenCalledTimes(1)
+
+    /* 遅れて「届いたか分からない」と返ったら、その後の一覧で確かめてから選べる。 */
+    await act(async () => { fail(new TypeError('Failed to fetch')) })
+    await flush()
+    expect(tanaka().disabled).toBe(false)
+
+    /* 遅れて「止めた」と返ったら、一覧を読み直して停止中と出す。 */
+    await sendAndGiveUp()
+    expect(tanaka().disabled).toBe(true)
+    state.affiliates = state.affiliates.map((item) => item.id === 'af-1' ? { ...item, isActive: false } : item)
+    await act(async () => { answer({ success: true }) })
+    await flush()
+    expect(mocks.archiveAffiliate).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: /田中紹介.*操作/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '紹介を再開する' }))
+    const resume = within(await screen.findByRole('dialog')).getByRole('button', { name: '紹介を再開する' }) as HTMLButtonElement
+    expect(resume.disabled).toBe(false)
+  })
+
   it('一部だけ失敗した後の確認窓では、題の人数も残りの対象人数と一致する', async () => {
     mocks.archiveAffiliate.mockImplementation(async (id: string) => {
       if (id === 'af-1') return { success: true }

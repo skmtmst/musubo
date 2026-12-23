@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReferralMark } from './referral-marks'
 import { Pause } from 'lucide-react'
 import { describeRateLimited, isApiErrorInstance, retryAfterSecondsOf } from '@/components/shared/api-error-message'
 import { bulkFailureReason } from '@/components/shared/bulk-run-dialog'
@@ -163,17 +164,24 @@ export function hasAffiliatePendingConversions(
   return (typeof row.pendingConversions === 'number' && row.pendingConversions > 0) || pendingAffiliateIds.has(row.id)
 }
 
+export const WAITING_STOP_REASON = '前の送信の返事を待っています。返事が来るまで選べません'
 export const UNCONFIRMED_STOP_REASON = '前の操作の結果を確認できていないため、行の「…」から今の状態を確かめてください'
+
+/** 印がある人を選べない理由。まだ返事が来ていないのか、来ないと分かったのかを分ける。 */
+export function unconfirmedStopReason(mark: Pick<ReferralMark, 'unknownAt'> | undefined): string | null {
+  if (!mark) return null
+  return mark.unknownAt === null ? WAITING_STOP_REASON : UNCONFIRMED_STOP_REASON
+}
 
 export function bulkStopUnavailableReason(
   row: AffiliateListRow,
   approvalState: 'loading' | 'ready' | 'error',
   approvalTruncated: boolean,
   pendingAffiliateIds: ReadonlySet<string>,
-  unconfirmed = false,
+  unconfirmedReason: string | null = null,
 ): string | null {
   if (!row.isActive) return 'すでに停止中です'
-  if (unconfirmed) return UNCONFIRMED_STOP_REASON
+  if (unconfirmedReason) return unconfirmedReason
   if (hasAffiliatePendingConversions(row, pendingAffiliateIds)) {
     return '承認待ちの成果があるため、行の「…」から個別に確認して止めてください'
   }

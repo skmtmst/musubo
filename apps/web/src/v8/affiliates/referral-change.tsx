@@ -65,6 +65,17 @@ export function isUnknownReferralOutcome(cause: unknown): boolean {
   return !isApiErrorInstance(cause) || cause.status >= 500 || cause.status === 408 || cause.status <= 0
 }
 
+/**
+ * 送った操作の返事で、印を片付ける。画面が先に待つのをやめても、返事が来るまでは「返事待ち」のまま残る。
+ * 先に送った分が後から届くと、間に入ったほかの人の操作を上書きするため、その前に送り直させない。
+ */
+export function followReferralSend(mark: ReferralMark, send: Promise<{ success: boolean }>) {
+  void send.then(
+    (response) => clearReferralMark(mark, response.success ? { done: true, isActive: mark.kind === 'resume', reread: false } : null),
+    (cause: unknown) => { if (isUnknownReferralOutcome(cause)) markReferralUnknown(mark); else clearReferralMark(mark) },
+  )
+}
+
 const unknownElsewhere = (kind: ReferralKind, name: string) =>
   `「${name}」：${WORDS[kind].asked}確認できません。元のアカウントの一覧で確かめてください。`
 
