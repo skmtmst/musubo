@@ -1,4 +1,5 @@
 import { LineClient } from '@line-crm/line-sdk';
+import { logger } from '@line-crm/shared/server';
 import {
   advanceAnalyticsReportSchedule,
   archiveAnalyticsReportSchedule,
@@ -556,6 +557,21 @@ async function validStaffFor(
   return { ok: true, member };
 }
 
+/** 送付履歴の画面に出す理由。例外の文は宛先や内部の情報を含みうるので、履歴にもログにも残さない。 */
+const DELIVERY_FAILURE_REASONS = {
+  dashboard: '管理画面のお知らせを作る途中でエラーが起きました',
+  email: 'メールを送る途中でエラーが起きました',
+  line: 'LINEで送る途中でエラーが起きました',
+} as const;
+const LINE_TOKEN_MISSING_REASON = 'LINEの接続の設定が無いため送れませんでした';
+
+const failureKind = (error: unknown) => error instanceof TypeError ? 'type_error' : 'error';
+
+function deliveryFailed(channel: keyof typeof DELIVERY_FAILURE_REASONS, recipient: string, error: unknown): DeliveryOutcome {
+  logger.error(`analytics_report.${channel}_failed`, { failureKind: failureKind(error) });
+  return { channel, recipient, status: 'failed', reason: DELIVERY_FAILURE_REASONS[channel] };
+}
+
 async function deliver(env: AnalyticsReportEnv, schedule: AnalyticsReportSchedule, text: string) {
   const results: DeliveryOutcome[] = [];
   const staff = new Map<string, NonNullable<Awaited<ReturnType<typeof getStaffById>>>>();
@@ -581,7 +597,7 @@ async function deliver(env: AnalyticsReportEnv, schedule: AnalyticsReportSchedul
       });
       results.push({ channel: 'dashboard', recipient: 'notification-center', status: 'sent' });
     } catch (error) {
-      results.push({ channel: 'dashboard', recipient: 'notification-center', status: 'failed', reason: error instanceof Error ? error.message : 'dashboard_failed' });
+      results.push(deliveryFailed('dashboard', 'notification-center', error));
     }
   }
   if (schedule.channels.includes('email')) {
@@ -592,7 +608,7 @@ async function deliver(env: AnalyticsReportEnv, schedule: AnalyticsReportSchedul
         await sendXServerMail(env, { to: email, from: env.CONTACT_EMAIL || env.XSERVER_MAIL_USER || '', subject: schedule.name, body: text });
         results.push({ channel: 'email', recipient: email, status: 'sent' });
       } catch (error) {
-        results.push({ channel: 'email', recipient: email, status: 'failed', reason: error instanceof Error ? error.message : 'email_failed' });
+        results.push(deliveryFailed('email', email, error));
       }
     }
   }
@@ -604,12 +620,15 @@ async function deliver(env: AnalyticsReportEnv, schedule: AnalyticsReportSchedul
     ) : '';
     for (const [staffId, member] of staff) {
       if (!member?.line_user_id) continue;
+      if (!token) {
+        results.push({ channel: 'line', recipient: staffId, status: 'failed', reason: LINE_TOKEN_MISSING_REASON });
+        continue;
+      }
       try {
-        if (!token) throw new Error('line_token_missing');
         await new LineClient(token).pushMessage(member.line_user_id, [{ type: 'text', text }]);
         results.push({ channel: 'line', recipient: staffId, status: 'sent' });
       } catch (error) {
-        results.push({ channel: 'line', recipient: staffId, status: 'failed', reason: error instanceof Error ? error.message : 'line_failed' });
+        results.push(deliveryFailed('line', staffId, error));
       }
     }
   }
@@ -695,10 +714,10 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
       }
       deliveryResults = await deliver(
         env, schedule, reportText(schedule, report, env.ADMIN_ORIGIN ?? null));
-      const deliveryFailed = deliveryResults.some((item) => item.status === 'failed');
+      const hasFailedDelivery = deliveryResults.some((item) => item.status === 'failed');
       const backlog = futureRunAt(schedule, nowISO);
       await finishAnalyticsReportRun(env.DB, {
-        id: runId, state: deliveryFailed && report.state === 'available' ? 'partial' : report.state,
+        id: runId, state: hasFailedDelivery && report.state === 'available' ? 'partial' : report.state,
         // 滞留分をまとめて1回送ったときは、省略した回数を履歴に残す。
         result: backlog.skipped > 0
           ? { ...report.result, backlog: { scheduledFor: schedule.nextRunAt, sentPeriods: 1, skippedPeriods: backlog.skipped } }
@@ -709,9 +728,10 @@ export async function processDueAnalyticsReports(env: AnalyticsReportEnv, now = 
       else await advanceAnalyticsReportSchedule(env.DB, schedule.id, schedule.nextRunAt, backlog.nextRunAt, nowISO);
       processed += 1;
     } catch (error) {
+      logger.error('analytics_report.run_failed', { failureKind: failureKind(error) });
       await finishAnalyticsReportRun(env.DB, {
         id: runId, state: 'failed', result: {}, deliveryResults,
-        errorCode: error instanceof Error ? error.message.slice(0, 120) : 'analytics_report_failed',
+        errorCode: 'analytics_report_failed',
         completedAt: new Date().toISOString(),
       });
       failed += 1;

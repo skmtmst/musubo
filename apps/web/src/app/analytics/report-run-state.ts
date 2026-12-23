@@ -52,7 +52,7 @@ export function runErrorLabel(errorCode: string | null, state: AnalyticsReportRu
     case undefined:
       return '送信に失敗しました。理由が届いていないので、送信の記録を確認してから送り直してください。'
     default:
-      return `送信に失敗しました（${errorCode}）。送信の記録を確認してから送り直してください。`
+      return '送信に失敗しました。送信の記録を確認してから送り直してください。'
   }
 }
 

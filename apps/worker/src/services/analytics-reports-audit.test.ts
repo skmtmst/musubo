@@ -372,3 +372,68 @@ describe('R460 古い保存結果の期間を通知で示す', () => {
     expect(text).toContain('保存した時点のもの');
   });
 });
+
+describe('送付履歴に内部のエラー文を残さない', () => {
+  const SECRET = 'D1_ERROR: private@example.com token=secret-value';
+  const runOf = async () => {
+    const [schedule] = await getAnalyticsReportSchedules(sqlite.db, 'acc-1');
+    const runs = await getAnalyticsReportRuns(sqlite.db, { scheduleId: schedule.id, lineAccountId: 'acc-1' });
+    expect(runs).toHaveLength(1);
+    return runs[0];
+  };
+
+  it('メール・LINEの送信エラーは経路ごとの決まった理由だけを残す', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    await seedSchedule();
+    sendXServerMail.mockRejectedValueOnce(new Error(SECRET));
+    pushMessage.mockRejectedValueOnce(new Error(SECRET));
+    await processDueAnalyticsReports(envOf(), new Date('2026-09-28T00:00:01.000Z'));
+    const run = await runOf();
+    expect(run.deliveryResults).toEqual([
+      { channel: 'dashboard', recipient: 'notification-center', status: 'sent' },
+      { channel: 'email', recipient: 'u-1@example.com', status: 'failed', reason: 'メールを送る途中でエラーが起きました' },
+      { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEで送る途中でエラーが起きました' },
+    ]);
+    expect(JSON.stringify(run)).not.toContain('secret-value');
+  });
+
+  it('管理画面のお知らせを作れない時も決まった理由だけを残し、ほかの経路は送る', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    await seedSchedule();
+    sqlite.raw.exec(`CREATE TRIGGER reject_report_notice BEFORE INSERT ON notifications
+      BEGIN SELECT RAISE(ABORT, '${SECRET}'); END`);
+    await processDueAnalyticsReports(envOf(), new Date('2026-09-28T00:00:01.000Z'));
+    const run = await runOf();
+    expect(run.deliveryResults[0]).toEqual({
+      channel: 'dashboard', recipient: 'notification-center', status: 'failed',
+      reason: '管理画面のお知らせを作る途中でエラーが起きました',
+    });
+    expect(run.deliveryResults.slice(1).map((item) => (item as { status: string }).status)).toEqual(['sent', 'sent']);
+    expect(JSON.stringify(run)).not.toContain('secret-value');
+  });
+
+  it('LINEの接続の鍵が無い時は、送信エラーと分けて理由を残す', async () => {
+    seedStaff({ id: 'u-1', lineUserId: 'U1' });
+    sqlite.raw.prepare("UPDATE line_accounts SET channel_access_token = '' WHERE id = 'acc-1'").run();
+    await seedSchedule({ channels: ['line'] });
+    await processDueAnalyticsReports({ ...envOf(), LINE_CHANNEL_ACCESS_TOKEN: '' }, new Date('2026-09-28T00:00:01.000Z'));
+    expect(pushMessage).not.toHaveBeenCalled();
+    expect((await runOf()).deliveryResults).toEqual([
+      { channel: 'line', recipient: 'u-1', status: 'failed', reason: 'LINEの接続の設定が無いため送れませんでした' },
+    ]);
+  });
+
+  it('レポート全体の失敗は決まった符号だけを残し、次回の予定は進める', async () => {
+    seedStaff({ id: 'u-1' });
+    await seedSchedule({ channels: ['dashboard'] });
+    sqlite.raw.exec(`CREATE TRIGGER reject_report_finish BEFORE UPDATE OF state ON analytics_report_runs
+      WHEN NEW.state <> 'failed' BEGIN SELECT RAISE(ABORT, '${SECRET}'); END`);
+    const result = await processDueAnalyticsReports(envOf(), new Date('2026-09-28T00:00:01.000Z'));
+    expect(result.failed).toBe(1);
+    const run = await runOf();
+    expect(run).toMatchObject({ state: 'failed', errorCode: 'analytics_report_failed' });
+    expect(JSON.stringify(run)).not.toContain('secret-value');
+    const [schedule] = await getAnalyticsReportSchedules(sqlite.db, 'acc-1');
+    expect(schedule.nextRunAt > '2026-09-28T00:00:01.000Z').toBe(true);
+  });
+});
