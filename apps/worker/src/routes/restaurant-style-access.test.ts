@@ -475,13 +475,13 @@ it('同じ統括でも別のLINEや店舗、セッションに残った別店舗
 
 it('本番でも「使い方」で飲食店を選んだアカウントだけが使え、選んでいないアカウントと別の統括は使えない', async () => {
   const environment = 'production';
-  expect((await request(`${snapshot}?account_id=restaurant`, { environment })).status).toBe(403);
+  expect((await request(`${snapshot}?account_id=restaurant`, { environment })).status).toBe(404);
   const chosen = await request('/api/dashboard/style?account_id=restaurant', {
     environment, method: 'PUT', body: { expectedVersion: 0, style: 'restaurant', answers: { image: { mode: 'later' } } },
   });
   expect(chosen.status).toBe(200);
   expect((await request(`${snapshot}?account_id=restaurant`, { environment })).status).toBe(200);
-  expect((await request(`${snapshot}?account_id=sibling`, { environment })).status).toBe(403);
+  expect((await request(`${snapshot}?account_id=sibling`, { environment })).status).toBe(404);
   expect((await request(`${snapshot}?account_id=outside`, { environment })).status).not.toBe(200);
   expect((await request(`${snapshot}?account_id=restaurant`, { environment, featureEnabled: false })).status).toBe(404);
 });

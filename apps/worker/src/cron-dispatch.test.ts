@@ -325,7 +325,7 @@ test('統括の削除失敗を6時間ごとのジョブ失敗として知らせ�
   } finally { fixture.raw.close(); }
 });
 
-test.each([['test', true], ['production', false]])('保留メールの期限掃除は検証用の環境門を守る: %s', async (environment, expected) => {
+test.each([['test', true], ['production', true], ['prod', false]])('保留メールの期限掃除は飲食店の旗と環境名を守る: %s', async (environment, expected) => {
   const { runFrequentHeavyJobs } = await import('./cron/frequent.js');
   const fixture = createTestD1();
   try {
