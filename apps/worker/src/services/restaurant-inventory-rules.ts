@@ -1,4 +1,4 @@
-import { noticeQueueJoinSql, noteNoticeQueueScopes } from './notice-queue-cursor.js';
+import { noticeQueueJoinSql, noteNoticeQueueScopes, noticeQueueCursorSql } from './notice-queue-cursor.js';
 import { restaurantNoticeReadySql, restaurantNoticeOrderSql, deferRestaurantNotices } from './restaurant-notice-queue.js';
 import { clearUnusedInventoryRuleQueue } from './restaurant-inventory-empty.js';
 import { saveInventoryCloseTasks, type InventoryCloseTaskInput, type InventoryTaskSource } from './restaurant-inventory-task-batch.js';
@@ -76,9 +76,10 @@ async function reconcileDirectBookingTasks(db:D1Database,storeId:string,timezone
 }
 async function dispatchDirectBookingNotices(env:Env['Bindings'],storeId:string) {
  const db=dbFor(env,storeId),rows=(await db.prepare(`SELECT o.id,o.retry_key,t.channel,t.starts_at,t.status,o.membership_id,s.line_account_id,s.name,s.timezone,m.line_uid
-   FROM rt_reservation_close_outbox o JOIN rt_reservation_close_tasks t ON t.id=o.task_id JOIN rt_stores s ON s.id=t.store_id
+   FROM rt_reservations reservation CROSS JOIN rt_reservation_close_tasks t ON t.reservation_id=reservation.id AND t.store_id=reservation.store_id
+   CROSS JOIN rt_reservation_close_outbox o ON o.task_id=t.id JOIN rt_stores s ON s.id=t.store_id
    JOIN rt_memberships m ON m.id=o.membership_id LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id
-   WHERE t.store_id=? AND ${restaurantNoticeReadySql('r')} ${restaurantNoticeOrderSql(true)} LIMIT 100`).bind(storeId)
+   WHERE reservation.store_id=? AND ${restaurantNoticeReadySql('r')} ${restaurantNoticeOrderSql(true)} LIMIT 100`).bind(storeId)
    .all<{id:string;retry_key:string;channel:string;starts_at:string;status:'close'|'reopen';membership_id:string;line_account_id:string|null;name:string;timezone:string;line_uid:string|null}>()).results;
  const deferred:string[]=[];
  for(const r of rows){if(!r.line_account_id||!r.line_uid||!(await restaurantResponsibleMembers(db,storeId,tzDateStr(r.timezone,new Date(r.starts_at)))).some(m=>m.id===r.membership_id&&m.line_uid===r.line_uid)){deferred.push(r.id);continue;}const token=crypto.randomUUID();
@@ -229,7 +230,7 @@ export async function processRestaurantInventoryRuleQueue(env:Env['Bindings']) {
  const pending=(await db.prepare(`SELECT t.store_id,s.line_account_id account_id FROM rt_reservation_close_outbox o JOIN rt_reservation_close_tasks t ON t.id=o.task_id
  JOIN rt_stores s ON s.id=t.store_id JOIN rt_memberships m ON m.id=o.membership_id LEFT JOIN rt_inventory_rules r ON r.store_id=t.store_id
  ${noticeQueueJoinSql('direct','s.line_account_id','t.store_id')} WHERE ${restaurantNoticeReadySql('r')}
- GROUP BY t.store_id ORDER BY COALESCE(CAST(queue_cursor.value AS INTEGER),0),MIN(o.lease_until),t.store_id LIMIT 100`).all<{store_id:string;account_id:string}>()).results;
+ GROUP BY t.store_id ORDER BY ${noticeQueueCursorSql()},MIN(o.lease_until),t.store_id LIMIT 100`).all<{store_id:string;account_id:string}>()).results;
  await noteNoticeQueueScopes(db,'direct',pending.map(r=>({accountId:r.account_id,scopeId:r.store_id})));
  for(const s of pending)await dispatchDirectBookingNotices(env,s.store_id);
  const closures=await db.prepare("SELECT DISTINCT store_id FROM rt_closure_close_tasks WHERE status IN ('close','reopen')").all<{store_id:string}>();
