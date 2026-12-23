@@ -6,7 +6,7 @@ export const REQUIRED_SECURITY_SECRETS = ['API_KEY','LINE_CREDENTIAL_ENCRYPTION_
 const productionOrigins = new Set(['https://admin.musubo.jp','https://api.musubo.jp']);
 const stagingOrigins = new Set(['https://stg-admin.musubo.jp','https://nen-line-stg-admin.pages.dev','https://stg-api.musubo.jp']);
 const secretName = /(?:SECRET|PASSWORD|PRIVATE_KEY|ENCRYPTION_KEY|(?:^|_)API_KEY$|ACCESS_TOKEN$|API_TOKEN$)/;
-/** 名前に TEST を含むが、本番でも使うと決めた飲食店の旗（2026-12-23 オーナー決定）。ほかの試験用の旗は本番で拒否する。 */
+/** 名前に TEST を含むが、本番でも使う飲食店の旗。ほかの試験用の旗は本番で拒否する。 */
 const productionFeatureFlags = new Set(['RESTAURANT_TEST_ENABLED','NEXT_PUBLIC_RESTAURANT_TEST_ENABLED']);
 /** Return names/codes only, never the offending values or provider errors. */
 export function evaluateDeploymentSafety(config: SafetyConfig, snapshot: SafetySnapshot, environment: 'production'|'staging'): string[] {

@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
-import { restaurantTestEnabled } from '../lib/environment-features.js';
+import { restaurantChoiceRequired, restaurantTestEnabled } from '../lib/environment-features.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { dbFor } from './db-router.js';
 
@@ -47,7 +47,7 @@ export function restaurantAccessMode(
   const key = `${tenantId}\u0000${accountId ?? ''}`;
   const cached = reads.get(key);
   if (cached) return cached;
-  const read = readRestaurantAccessMode(dbFor(c.env), tenantId, accountId);
+  const read = readRestaurantAccessMode(dbFor(c.env), tenantId, accountId, restaurantChoiceRequired(c.env));
   reads.set(key, read);
   read.catch(() => reads!.delete(key));
   return read;
@@ -57,24 +57,37 @@ async function readRestaurantAccessMode(
   db: D1Database,
   tenantId: string,
   accountId: string | null,
+  choiceRequired: boolean,
 ): Promise<'legacy' | 'account' | null> {
   // 統括のパックとアカウントの業種は互いに依存しないので、同時に読む（パックがあればそちらを優先）。
   const [hasPack, configured] = await Promise.all([
     tenantHasFeaturePack(db, tenantId, 'restaurant'),
-    accountId ? hasConfiguredRestaurantStyle(db, accountId, tenantId) : Promise.resolve(false),
+    accountId || choiceRequired ? hasConfiguredRestaurantStyle(db, accountId, tenantId) : Promise.resolve(false),
   ]);
+  // 統括の許可は多くの統括に付いているため、本番では許可だけで開かない。
+  if (choiceRequired && !configured) return null;
   if (hasPack) return 'legacy';
-  return configured ? 'account' : null;
+  return configured && accountId ? 'account' : null;
 }
 
-async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, tenantId: string): Promise<boolean> {
+/** アカウントを指定しないときは、統括の中に飲食店を選んだアカウントが1つでもあるかを見る。 */
+async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string | null, tenantId: string): Promise<boolean> {
   const configured = await db.prepare(`SELECT 1 FROM line_accounts a
     JOIN account_styles p ON p.line_account_id = a.id
-    WHERE a.id = ? AND COALESCE(a.tenant_id, ?) = ?
+    WHERE (? IS NULL OR a.id = ?) AND COALESCE(a.tenant_id, ?) = ?
       AND a.is_active = 1 AND a.archived_at IS NULL
       AND p.style = 'restaurant' AND p.selection_mode = 'configured' AND p.selected_at IS NOT NULL`)
-    .bind(accountId, DEFAULT_TENANT_ID, tenantId).first();
+    .bind(accountId, accountId, DEFAULT_TENANT_ID, tenantId).first();
   return configured !== null;
+}
+
+/** お客さまの画面で、新しい予約とキャンセル待ちを受けてよい店か。登録済みの予約の確認・取消には使わない。 */
+export async function restaurantOpenForCustomers(env: Env['Bindings'], accountId: string): Promise<boolean> {
+  if (!restaurantTestEnabled(env)) return false;
+  if (!restaurantChoiceRequired(env)) return true;
+  return await dbFor(env).prepare(`SELECT 1 FROM account_styles
+    WHERE line_account_id = ? AND style = 'restaurant' AND selection_mode = 'configured' AND selected_at IS NOT NULL`)
+    .bind(accountId).first() !== null;
 }
 
 export async function restaurantEffectivelyEnabledForAccount(c: Context<Env>, accountId: string): Promise<boolean> {

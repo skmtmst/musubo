@@ -485,3 +485,18 @@ it('本番でも「使い方」で飲食店を選んだアカウントだけが�
   expect((await request(`${snapshot}?account_id=outside`, { environment })).status).not.toBe(200);
   expect((await request(`${snapshot}?account_id=restaurant`, { environment, featureEnabled: false })).status).toBe(404);
 });
+
+it('本番では、統括の許可があっても飲食店を選んでいないアカウントには開かない', async () => {
+  const environment = 'production';
+  db.raw.exec("UPDATE tenants SET feature_packs='[\"restaurant\"]'");
+  expect((await request(`${snapshot}?account_id=restaurant`)).status).toBe(200);
+  for (const path of [`${snapshot}?account_id=restaurant`, `${snapshot}?account_id=sibling`, '/api/restaurant-test/stores?tenant_id=tenant']) {
+    expect((await request(path, { environment })).status, path).toBe(404);
+  }
+  const chosen = await request('/api/dashboard/style?account_id=restaurant', {
+    environment, method: 'PUT', body: { expectedVersion: 0, style: 'restaurant', answers: { image: { mode: 'later' } } },
+  });
+  expect(chosen.status).toBe(200);
+  expect((await request(`${snapshot}?account_id=restaurant`, { environment })).status).toBe(200);
+  expect((await request(`${snapshot}?account_id=sibling`, { environment })).status).toBe(404);
+});

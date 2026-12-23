@@ -54,7 +54,9 @@ describe.each(paths)('%s は同じ本人・店・アカウントの守りを通�
   db.raw.exec("DELETE FROM account_settings WHERE id='disabled'");
   for(const DEPLOY_ENV of [undefined,'prod']){env={...env,DEPLOY_ENV};expect((await request(path)).status).toBe(404);}
   env={...env,DEPLOY_ENV:'production',RESTAURANT_TEST_ENABLED:'false'};expect((await request(path)).status).toBe(404);
-  env={...env,DEPLOY_ENV:'production',RESTAURANT_TEST_ENABLED:'true'};expect((await request(path)).status).toBe(200);
+  env={...env,DEPLOY_ENV:'production',RESTAURANT_TEST_ENABLED:'true'};
+  db.raw.exec("DELETE FROM account_styles WHERE line_account_id='a1'");expect((await request(path)).status).toBe(404);
+  db.raw.exec("INSERT INTO account_styles(line_account_id,style,selection_mode,selected_at) VALUES('a1','restaurant','configured','2026-12-23T00:00:00Z')");expect((await request(path)).status).toBe(200);
  });
 });
 it.each([0,1])('空き照会のIP予算を使い切ったら別の照会口も429（向き%s）',async direction=>{

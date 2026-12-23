@@ -47,6 +47,7 @@ import {
   type CustomerReservationRow,
 } from '../services/restaurant-customer-booking.js';
 import { isAccountFeatureEnabled } from '@line-crm/db';
+import { restaurantOpenForCustomers } from '../services/tenant-features.js';
 export const restaurantCustomerBooking = new Hono<Env>();
 restaurantCustomerBooking.onError((e, c) => {
   if(String(e).includes('RESTAURANT_FORM_CHANGED'))return liffBookingJson(c,{success:false,error:'reservation_form_changed'},409);
@@ -69,8 +70,10 @@ async function storeFor(
   c: Context<Env>,
   accountId: string,
   storeId: unknown,
+  registeredOnly = false,
 ): Promise<CustomerStore | null> {
   if (typeof storeId !== 'string') return null;
+  if (!registeredOnly && !(await restaurantOpenForCustomers(c.env, accountId))) return null;
   return dbFor(c.env, storeId)
     .prepare(
       `SELECT s.id,s.name,s.timezone,s.line_account_id,COALESCE(a.tenant_id,?) tenant_id FROM rt_stores s JOIN line_accounts a ON a.id=s.line_account_id WHERE s.id=? AND s.line_account_id=? AND s.status='active'`,
@@ -297,7 +300,7 @@ restaurantCustomerBooking.get(
   async (c) => {
     const self = await identity(c);
     if (self instanceof Response) return self;
-    const store = await storeFor(c, self.accountId, c.req.query('storeId'));
+    const store = await storeFor(c, self.accountId, c.req.query('storeId'), true);
     if (!store) return liffBookingJson(c, { success: false, error: 'not_found' }, 404);
     const rows=await customerBookings(dbFor(c.env,store.id),store.id,self.uid);
     return liffBookingJson(c, { success: true, data: rows });
@@ -604,7 +607,7 @@ restaurantCustomerBooking.post('/api/liff/restaurant/confirmations/:requestId/re
  const result=await respondToRestaurantConfirmation(db,{requestId:c.req.param('requestId'),friendId:f.id,accountId:self.accountId,expectedVersion:b.expectedVersion!,response:b.response!});
  if(!result.ok)return liffBookingJson(c, {success:false,error:result.error},result.status);
  const target=await db.prepare('SELECT r.store_id FROM rt_reservation_confirmations c JOIN rt_reservations r ON r.id=c.reservation_id WHERE c.request_id=?').bind(c.req.param('requestId')).first<{store_id:string}>();
- if(target){const store=await storeFor(c,self.accountId,target.store_id);if(store)await finish(c,store);}
+ if(target){const store=await storeFor(c,self.accountId,target.store_id,true);if(store)await finish(c,store);}
  return liffBookingJson(c, {success:true,data:result});
 });
 
