@@ -11,6 +11,7 @@ import EmailThread from '@/components/support/email-thread';
 import { InboxConversationPane, InboxMessages } from '@/components/templates/inbox-page';
 import { formatListRecent } from '@/lib/format';
 import { InboxAiDraft, InboxAiHeadMenu, InboxAiSummary } from '@/v8/ai-reply/public/inbox-ai/index'
+import InboxPanelGrip from '@/components/shared/inbox-panel-grip'
 import ConversationHead from '@/v8/inbox-chat/conversation-head';
 import { ChatSearchBar } from '@/v8/inbox-search/public/chat-search-bar/index'
 import { CORRECTION_TEMPLATE, Chat, formatByteSize, formatInboxDatetime } from './inbox-model';
@@ -98,7 +99,6 @@ export default function InboxConversation({ operators, selectedChatId, selectedT
             }}
             status={{ value: chatDetail.status as ChatStatus, onChange: (next) => void handleStatusUpdate(next as Chat['status']) }}
             search={{ open: chatSearch.open, onToggle: () => (chatSearch.open ? chatSearch.close() : openChatSearch()) }}
-            panel={{ open: showFriendInfo, onToggle: () => setShowFriendInfo((current) => !current) }}
             extra={<InboxAiHeadMenu inboxAi={inboxAi} accountId={selectedAccountId} />}
           />
         )}
@@ -159,6 +159,8 @@ export default function InboxConversation({ operators, selectedChatId, selectedT
               />
             )}
           </InboxMessages>
+          {/* お客さまの情報（右の欄）の出し入れは、会話の右端の縦のつまみ。頭の並びには置かない。 */}
+          <InboxPanelGrip open={showFriendInfo} onToggle={() => setShowFriendInfo((current) => !current)} />
           {/*
                 INBOX-27: 読み返している途中に下へ届いた新着は、位置を
                 動かさず件数の目印だけ出す。押すと新しい方へ移る。

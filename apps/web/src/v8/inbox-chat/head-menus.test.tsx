@@ -106,11 +106,13 @@ test('長い名前と担当は省略しても全文を確認できる', () => {
   expect(screen.getByRole('button', { name: '担当者を変更する' }).parentElement?.querySelector('[data-choice-value]')?.getAttribute('title')).toContain(longOperator)
 })
 
- test('狭い会話の担当は頭文字でも同じ候補を選べる', () => {
+ test('狭い会話の担当は人の印だけになり、名前は「担当：名前」で伝え、同じ候補を選べる', () => {
   const onChange = vi.fn()
-  render(<HeadOperatorMenu compact value="op-k" operators={operators} onChange={onChange} />)
-  expect(screen.getAllByTitle('担当：Kenta').find(el => el.hasAttribute('data-compact-operator'))?.getAttribute('data-initial')).toBe('K')
-  fireEvent.click(screen.getByRole('button', {name:'担当者を変更する'}))
+  render(<HeadOperatorMenu iconOnly value="op-k" operators={operators} onChange={onChange} />)
+  expect(document.querySelector('[data-head-operator]')?.hasAttribute('data-operator-icon-only')).toBe(true)
+  // 頭文字（「K」「未」）だけを出す形は使わない。
+  expect(document.querySelector('[data-initial]')).toBeNull()
+  fireEvent.click(screen.getByRole('button', {name:'担当：Kenta'}))
   fireEvent.click(screen.getByRole('radio', {name:'Masato'}))
   fireEvent.click(screen.getByRole('button', {name:'選択する'}))
   expect(onChange).toHaveBeenCalledWith('op-m')

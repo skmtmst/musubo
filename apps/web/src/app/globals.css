@@ -1995,6 +1995,13 @@
   --tpl-inbox-chead-search-right: 24px;   /* 🔍 を浮かせる右端（やりとりの左右の余白にそろえる） */
   --tpl-inbox-chead-face: 28px;           /* 会話の頭の顔 */
   --tpl-inbox-chead-who-min: 120px;       /* 名前の欄の下限。これより狭いと操作を次の行へ */
+  --tpl-inbox-chead-who-basis: 220px;     /* 名前の欄をまず取る幅。担当の欄が先に縮む */
+  --tpl-inbox-chead-op-min: 112px;        /* 担当の欄の下限（印＋3文字＋…＋矢印）。これより狭いなら印だけ */
+  --tpl-inbox-chead-op-max: 200px;        /* 担当の欄の上限 */
+  --tpl-inbox-chead-icon-gap: 4px;        /* 🔍 と … の間 */
+  --tpl-inbox-grip-w: 32px;               /* 会話の右端のつまみの幅（押せる広さ） */
+  --tpl-inbox-grip-h: 64px;
+  --tpl-inbox-grip-top: 16px;
   --tpl-inbox-chead-name: 15px;           /* 会話の頭の名前 */
   --tpl-inbox-chead-name-lh: 23px;
   --tpl-inbox-chead-sub-lh: 18px;
