@@ -39,7 +39,8 @@ describe('画面→メニュー所属の正本（#984 LAY-15）', () => {
 
   it('メニューと別の URL の画面も、属する項目が選ばれ組が開く（Eo56k・YMVFD）', () => {
     expect(menuOwnerForScreen('/affiliates', '?tab=report')).toEqual(['affiliates'])
-    expect(menuOwnerForScreen('/restaurant-test/close-tasks', '')).toEqual(['restaurant-inventory'])
+    // 予約枠・在庫が先。その項目が開けない人（予約台帳だけの人）には、予約台帳を選ぶ。
+    expect(menuOwnerForScreen('/restaurant-test/close-tasks', '')).toEqual(['restaurant-inventory', 'restaurant-reservations'])
     expect(MENU_SECTIONS.flatMap((section) => section.items).some((item) => ['restaurant-dashboard', 'restaurant-organization', 'restaurant-approvals'].includes(item.id))).toBe(false)
     expect(menuOwnerForScreen('/booking/staff', '')).toEqual(['booking-menus'])
   })

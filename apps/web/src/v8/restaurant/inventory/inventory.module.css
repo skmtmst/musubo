@@ -626,3 +626,10 @@
   font-size: var(--text-caption);
   white-space: nowrap;
 }
+/* 狭い幅は名前と状態を1段目、操作と残り時間を次の段に置く。 */
+@media (max-width: 768px) {
+  .verifyRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .verifyAction { grid-column: 1 / -1; flex-wrap: wrap; }
+  .verifyHint { flex-basis: 100%; }
+  .verifyMeta { grid-column: 1 / -1; }
+}

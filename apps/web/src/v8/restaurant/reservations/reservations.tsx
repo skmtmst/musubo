@@ -1,5 +1,6 @@
 'use client'
 
+import { useRegularClosedDay } from './use-regular-closed-day'
 import { withHonorific } from '@line-crm/shared'
 import { knownValue } from '@/lib/known-value'
 import { useAccountStyle } from '@/hooks/use-account-style'
@@ -27,6 +28,8 @@ import TextLink from '@/components/shared/text-link'
 import { useAccount } from '@/contexts/account-context'
 import { restaurantTestApi,type ReservationQuery,type RestaurantClosure,type RestaurantReservation } from '@/lib/restaurant-test-api'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canEditRestaurantReservations } from '@/lib/restaurant-reservation-access'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { Lock, Plus } from 'lucide-react'
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
@@ -43,10 +46,8 @@ import TodayView,{ type PhonePreset } from './today'
 import { seatWaitlistHref } from '@/v8/restaurant/seat-waitlist/public/links/index'
 import { isReservationInputError } from './edit-save-result'
 
-/** 予約を変えられる役割か（口は owner・admin・staff。閲覧のみは 403）。読めるまでは出す（最後の守りは口の 403）。 */
-function canWriteRole(role: string | null | undefined): boolean {
-  return canManageRole(role) || role === 'staff'
-}
+/** 一覧の見出しに出す期間の名前。 */
+const PERIOD_LABEL: Record<string, string> = { today: '今日の予約', past: '過去の予約', upcoming: '今後の予約' }
 
 /* 頭の右：見方の切り替え（数はその月を取り直して今日・今週・今月で数える。遅い応答は捨てる）と主ボタン。 */
 export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCreate, onHold }: {
@@ -54,7 +55,7 @@ export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCrea
   day: Date
   storeId: string
   busy: boolean
-  /** 閲覧のみは false。押せないボタンは置かない。 */
+  /** 予約を変える権限が無い人は false。変える操作は理由つきの押せない形で残す。 */
   canWrite: boolean
   onCreate: (preset: ReservationCreatePreset) => void
   onHold: (preset: PhonePreset) => void
@@ -86,13 +87,14 @@ export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCrea
   }
   /* 前に飲食店だった店として開いた時は、新しい予約の入口を灰色＋理由にする（スタイルの門が渡す）。 */
   const newLock = useNewBookingLockReason()
+  const permissionLock = usePermissionLockReason(canWrite)
+  const createLock = permissionLock ?? newLock ?? undefined
   return (
     <div className={styles.headControls}>
       {storePicker}
 
       {/* 頭の右は「…」と主ボタン「＋ 予約を入れる」に統一する。枠を押さえる操作は「…」へまとめる。 */}
-      {canWrite ? (
-        <span className={styles.headButtons}>
+      <span className={styles.headButtons}>
           <RowActions
             subjectName="予約台帳"
             menuItems={[
@@ -107,9 +109,9 @@ export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCrea
                 id: 'hold',
                 label: '枠を押さえる',
                 icon: <Lock size={16} aria-hidden="true" />,
-                disabled: busy || !storeId,
-                lockedReason: newLock ?? undefined,
-                onSelect: () => { if (!newLock) onHold({ date: day, hold: true }) },
+                disabled: busy || !storeId || !canWrite,
+                lockedReason: createLock,
+                onSelect: () => { if (canWrite && !createLock) onHold({ date: day, hold: true }) },
               },
               {
                 id: 'waitlist',
@@ -119,9 +121,8 @@ export function HeadControls({ storePicker, day, storeId, busy, canWrite, onCrea
               },
             ]}
           />
-          <Button presentation="restaurant" variant="primary" disabled={busy} lockedReason={newLock} onClick={() => { if (!newLock) onCreate({ date: toYmd(day) }) }}><Plus size={16} aria-hidden="true" />予約を入れる</Button>
+          <Button presentation="restaurant" variant="primary" disabled={busy || !canWrite} lockedReason={createLock} onClick={() => { if (canWrite && !createLock) onCreate({ date: toYmd(day) }) }}><Plus size={16} aria-hidden="true" />予約を入れる</Button>
         </span>
-      ) : null}
     </div>
   )
 }
@@ -166,7 +167,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
   const { selectedAccountId, accounts = [] } = useAccount()
   const role = useStaffRole()
   /* 予約の口は owner・admin・staff に開いている（閲覧のみは 403）。受信データの試し（媒体の受信口）は owner・admin だけ。 */
-  const canWrite = canWriteRole(role)
+  const canWrite = canEditRestaurantReservations(role)
   const canImport = canManageRole(role)
   /* 前に飲食店だった店として開いた時は、新しい予約を作る・取り込む送信を処理の側でも止める（入口は灰色＋理由）。 */
   const newLock = useNewBookingLockReason()
@@ -243,6 +244,8 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     const timer = setInterval(() => { void load() }, 30_000)
     return () => { current = false; clearInterval(timer) }
   }, [view, storeId, accountId, day, data.reservations, dayRetry])
+
+  const regularClosed = useRegularClosedDay(accountId, storeId, day, view === 'today')
 
   /* 今週・今月・一覧では、今日が休業・貸切かを見る（帯だけ。表はそのまま）。 */
   useEffect(() => {
@@ -477,6 +480,11 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           </p>
         </Notice>
       ) : null}
+      {view === 'today' && regularClosed ? (
+        <Notice tone="warn" role="status" data-regular-closed={toYmd(day)} action={<TextLink href="/restaurant-test/inventory#rs-hours-title">営業時間へ</TextLink>}>
+          <p className={styles.closureText}>{`${dayTitle(toYmd(day))}は${regularClosed}です。新しい予約は入れられません。`}</p>
+        </Notice>
+      ) : null}
       {view === 'today' ? dayError !== null ? <ListState kind="error" title="予約を読み込めませんでした" error={dayError} onRetry={()=>setDayRetry(n=>n+1)}/> : todayRows === null ? <ListState kind="loading"/> : (
         <TodayView initialAxis={todayAxis}
           onView={onView} onReload={()=>reload()} storeId={storeId} storeName={store?.name}
@@ -484,6 +492,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
           later={store ? data.reservations.filter((r) => r.store_id === store.id) : data.reservations}
           tables={tables}
           day={day}
+          closed={regularClosed !== null}
           isToday={sameDay(day, new Date())}
           busy={busy}
           canWrite={canWrite}
@@ -739,7 +748,7 @@ export default function ReservationsPage({ embedded = false, storeId: dashboardS
   }, [view, day, period, status, search, page, pageSize])
 
   const changeView = (next: LedgerView, initialAxis?: 'floor') => { setTodayAxis(initialAxis ?? 'resource'); setView(next); setPage(1) }
-  const canWrite = canWriteRole(useStaffRole())
+  const canWrite = canEditRestaurantReservations(useStaffRole())
 
   if (requestedStoreId === null) return <ListState kind="loading" />
 
@@ -765,7 +774,7 @@ export default function ReservationsPage({ embedded = false, storeId: dashboardS
       templateHeading boundary={false}
       boardId={view === 'today' ? 'l9NlC0' : 'Z3FoM'}
       title="予約台帳"
-      description={ctx=>`${ctx?.store?.name??''}・${view==='today'?dayTitle(toYmd(day)):'今後の予約'}`}
+      description={ctx=>`${ctx?.store?.name??''}・${view==='today'?dayTitle(toYmd(day)):view==='month'?`${Number(toYmd(day).slice(0,4))}年${Number(toYmd(day).slice(5,7))}月の予約`:PERIOD_LABEL[period]??'すべての予約'}`}
       query={query}
       layout={view === 'today' ? 'ledgerTight' : 'ledger'}
       headAfter={(ctx, storePicker) => (

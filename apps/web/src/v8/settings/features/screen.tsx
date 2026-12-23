@@ -23,7 +23,7 @@ import Notice from '@/components/shared/notice'
 import { Field } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { PREPARING_FEATURE_REASON, groupEnabledCount, groupFeatureCount, itemIsEnabled, type FeatureGroup, type FeatureItem } from '@/lib/feature-settings'
 import { SbSettingsScreen } from '../sb-frame/settings-screen'
@@ -299,8 +299,8 @@ export default function FeatureSettingsScreen() {
 
   /* 本人未確認は通常disabled。確認後の権限拒否は共通の灰色と理由で示す。 */
   const staffRole = useStaffRole()
-  const permissionReason = usePermissionLockReason(canManageRole(staffRole), 'manager')
-  const canManage = canManageRole(staffRole) && !permissionReason
+  const permissionReason = usePermissionLockReason(canAdministerRole(staffRole), 'manager')
+  const canManage = canAdministerRole(staffRole) && !permissionReason
 
   const groupScope = useRef({ account: accountScope.current, canManage })
   if (groupScope.current.account !== accountScope.current || groupScope.current.canManage !== canManage) {
