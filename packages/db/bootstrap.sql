@@ -4377,7 +4377,7 @@ CREATE TABLE hq_banner_folders (
  kind TEXT NOT NULL CHECK(kind IN ('project','image')), name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 100),
  color TEXT CHECK(color IS NULL OR (typeof(color)='text' AND length(color)=7 AND color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]')), display_order INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
  archived_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
+, folder_color TEXT CHECK (folder_color IS NULL OR (length(folder_color)=7 AND substr(folder_color,1,1)='#' AND substr(folder_color,2) NOT GLOB '*[^0-9A-Fa-f]*')));
 
 CREATE TABLE hq_broadcast_audit (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES hq_broadcast_runs(id), line_account_id TEXT NOT NULL,
@@ -4389,7 +4389,7 @@ CREATE TABLE hq_broadcast_folders (
  revision INTEGER NOT NULL DEFAULT 1, archived_at TEXT,
  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 , color TEXT
-  CHECK (color IS NULL OR (typeof(color) = 'text' AND length(color) = 7 AND color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]')), display_order INTEGER NOT NULL DEFAULT 0);
+  CHECK (color IS NULL OR (typeof(color) = 'text' AND length(color) = 7 AND color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]')), display_order INTEGER NOT NULL DEFAULT 0, folder_color TEXT CHECK (folder_color IS NULL OR (length(folder_color)=7 AND substr(folder_color,1,1)='#' AND substr(folder_color,2) NOT GLOB '*[^0-9A-Fa-f]*')));
 
 CREATE TABLE hq_broadcast_runs (
  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), request_id TEXT NOT NULL, actor_id TEXT NOT NULL,
@@ -4600,7 +4600,7 @@ CREATE TABLE hq_template_folders (
   archived_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), color TEXT
-  CHECK (color IS NULL OR (typeof(color) = 'text' AND length(color) = 7 AND color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]')), display_order INTEGER NOT NULL DEFAULT 0,
+  CHECK (color IS NULL OR (typeof(color) = 'text' AND length(color) = 7 AND color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]')), display_order INTEGER NOT NULL DEFAULT 0, folder_color TEXT CHECK (folder_color IS NULL OR (length(folder_color)=7 AND substr(folder_color,1,1)='#' AND substr(folder_color,2) NOT GLOB '*[^0-9A-Fa-f]*')),
   UNIQUE(id, tenant_id)
 );
 
@@ -13588,8 +13588,8 @@ BEGIN
 CREATE TRIGGER folders_legacy_insert
 AFTER INSERT ON folders
 BEGIN
-  INSERT OR IGNORE INTO friend_add_rule_folders(id,line_account_id,name,color,created_at,updated_at,create_idempotency_key,created_by_staff_id)
-  SELECT NEW.id,NEW.account_id,NEW.name,NEW.color,NEW.created_at,NEW.updated_at,'common-'||NEW.id,'folder-api'
+  INSERT OR IGNORE INTO friend_add_rule_folders(id,line_account_id,name,created_at,updated_at,create_idempotency_key,created_by_staff_id)
+  SELECT NEW.id,NEW.account_id,NEW.name,NEW.created_at,NEW.updated_at,'common-'||NEW.id,'folder-api'
    WHERE NEW.kind='friend_add_rule'
   ; INSERT OR IGNORE INTO mileage_reward_folders(id,line_account_id,name,display_order,created_at,updated_at)
   SELECT NEW.id,NEW.account_id,NEW.name,NEW.display_order,NEW.created_at,NEW.updated_at
@@ -13605,9 +13605,9 @@ CREATE TRIGGER folders_legacy_update
 AFTER UPDATE OF id, kind, account_id, name, color, display_order, updated_at ON folders
 BEGIN
   UPDATE friend_add_rule_folders
-     SET name=NEW.name, color=NEW.color, updated_at=NEW.updated_at
+     SET name=NEW.name, updated_at=NEW.updated_at
    WHERE NEW.kind='friend_add_rule' AND id=NEW.id AND line_account_id=NEW.account_id
-     AND (name IS NOT NEW.name OR color IS NOT NEW.color)
+     AND (name IS NOT NEW.name OR NEW.color IS NOT OLD.color)
   ; UPDATE mileage_reward_folders
      SET name=NEW.name, display_order=NEW.display_order, updated_at=NEW.updated_at
    WHERE NEW.kind='mileage_reward' AND id=NEW.id AND line_account_id=NEW.account_id
@@ -13621,7 +13621,7 @@ CREATE TRIGGER friend_add_rule_folders_common_delete AFTER DELETE ON friend_add_
 
 CREATE TRIGGER friend_add_rule_folders_common_insert AFTER INSERT ON friend_add_rule_folders WHEN NOT EXISTS(SELECT 1 FROM folders WHERE id=NEW.id) BEGIN INSERT INTO folders(id,kind,account_id,name,color,created_at,updated_at) VALUES(NEW.id,'friend_add_rule',NEW.line_account_id,NEW.name,NEW.color,NEW.created_at,NEW.updated_at); END;
 
-CREATE TRIGGER friend_add_rule_folders_common_update AFTER UPDATE ON friend_add_rule_folders WHEN EXISTS(SELECT 1 FROM folders WHERE id=NEW.id AND (name IS NOT NEW.name OR color IS NOT NEW.color)) BEGIN UPDATE folders SET name=NEW.name,color=NEW.color,revision=revision+1,updated_at=NEW.updated_at WHERE id=NEW.id AND kind='friend_add_rule' AND account_id=NEW.line_account_id; END;
+CREATE TRIGGER friend_add_rule_folders_common_update AFTER UPDATE ON friend_add_rule_folders WHEN EXISTS(SELECT 1 FROM folders WHERE id=NEW.id AND name IS NOT NEW.name) BEGIN UPDATE folders SET name=NEW.name,revision=revision+1,updated_at=NEW.updated_at WHERE id=NEW.id AND kind='friend_add_rule' AND account_id=NEW.line_account_id; END;
 
 CREATE TRIGGER friend_add_rules_folder_id_insert AFTER INSERT ON friend_add_rules WHEN NEW.folder_id IS NOT NULL BEGIN UPDATE friend_add_rules SET folder_name=(SELECT name FROM folders WHERE id=NEW.folder_id) WHERE id=NEW.id AND folder_name IS NOT (SELECT name FROM folders WHERE id=NEW.folder_id); END;
 

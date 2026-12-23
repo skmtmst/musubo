@@ -112,14 +112,12 @@ async function checkOperations(db) {
   for (const kind of ['tag', 'friend_add_rule', 'mileage_reward']) assert.ok(kinds.includes(kind));
 
   for (const kind of kinds) {
-    // 友だち追加の旧表は、色の CHECK の GLOB が D1 の上限（50バイト）を超えていて色を保存できない。
-    // 深さとは別の既知の不具合なので、ここでは色を入れない。色の同期は packages/db の836の試験で見る。
-    const color = kind === 'friend_add_rule' ? null : '#3b82f6';
+    const color = '#3b82f6';
     const parent = `${kind}-parent`;
     const child = `${kind}-child`;
     const createPair = async () => {
       await run('INSERT INTO folders(id,kind,account_id,name) VALUES(?,?,?,?)', parent, kind, 'a', parent);
-      await run('INSERT INTO folders(id,kind,account_id,name,parent_id) VALUES(?,?,?,?,?)', child, kind, 'a', child, parent);
+      await run('INSERT INTO folders(id,kind,account_id,name,parent_id,color) VALUES(?,?,?,?,?,?)', child, kind, 'a', child, parent, '#16a34a');
     };
     await createPair();
     await same([2], 'SELECT revision FROM folders WHERE id=?', parent);
@@ -128,7 +126,7 @@ async function checkOperations(db) {
     await run("UPDATE folders SET display_order=9,updated_at='ordered',revision=revision+1 WHERE id=?", child);
     await run("UPDATE folders SET name=?,color=?,updated_at='saved',revision=revision+1 WHERE id=?", `${child}-saved`, color, child);
     await same([`${child}-saved`, color, 9, 5, 'saved'], 'SELECT name,color,display_order,revision,updated_at FROM folders WHERE id=?', child);
-    if (kind === 'friend_add_rule') await same([`${child}-saved`, color], 'SELECT name,color FROM friend_add_rule_folders WHERE id=?', child);
+    if (kind === 'friend_add_rule') await same([`${child}-saved`, null], 'SELECT name,color FROM friend_add_rule_folders WHERE id=?', child);
     if (kind === 'mileage_reward') await same([`${child}-saved`, 9], 'SELECT name,display_order FROM mileage_reward_folders WHERE id=?', child);
     await run('DELETE FROM folders WHERE id=?', child);
     await same([3], 'SELECT revision FROM folders WHERE id=?', parent);
@@ -160,6 +158,14 @@ async function checkOperations(db) {
   await ruleIs('friend', 'New', 2);
   await run("UPDATE folders SET name='Common',updated_at='common',revision=revision+1 WHERE id='friend'");
   await same(['Common', 'common', 'key-a', 'staff'], "SELECT name,updated_at,create_idempotency_key,created_by_staff_id FROM friend_add_rule_folders WHERE id='friend'");
+  await ruleIs('friend', 'Common', 3);
+  await run("UPDATE folders SET color='#3b82f6',updated_at='colored',revision=revision+1 WHERE id='friend'");
+  await same([null, 'colored'], "SELECT color,updated_at FROM friend_add_rule_folders WHERE id='friend'");
+  await ruleIs('friend', 'Common', 3);
+  await run("UPDATE friend_add_rule_folders SET color=NULL,updated_at='old-worker' WHERE id='friend'");
+  await same(['#3b82f6'], "SELECT color FROM folders WHERE id='friend'");
+  await run("UPDATE folders SET color=NULL,updated_at='cleared',revision=revision+1 WHERE id='friend'");
+  await same([null, 'cleared'], "SELECT color,updated_at FROM friend_add_rule_folders WHERE id='friend'");
   await ruleIs('friend', 'Common', 3);
   await run("UPDATE folders SET display_order=4,revision=revision+1 WHERE id='friend'");
   await ruleIs('friend', 'Common', 3);
@@ -210,6 +216,24 @@ async function checkOperations(db) {
   await same(null, "SELECT id FROM friend_add_rule_folders WHERE line_account_id='pending'");
   await same(null, "SELECT id FROM mileage_reward_folders WHERE line_account_id='pending'");
   await same([2], "SELECT COUNT(*) FROM line_accounts WHERE id IN ('a','b')");
+  const tenant = '00000000-0000-4000-8000-000000000001';
+  const hqFolders = ['hq_template_folders', 'hq_broadcast_folders', 'hq_banner_folders'];
+  for (const table of hqFolders) {
+    const kindColumn = table === 'hq_banner_folders' ? ',kind' : '';
+    const kindValue = kindColumn ? ",'project'" : '';
+    await run(`INSERT INTO ${table}(id,tenant_id,name,folder_color${kindColumn}) VALUES(?,?,?,?${kindValue})`, table, tenant, '新規', '#16a34a');
+    await same(['#16a34a', null], `SELECT folder_color,color FROM ${table} WHERE id=?`, table);
+    await run(`UPDATE ${table} SET folder_color='#3b82f6',revision=revision+1 WHERE id=?`, table);
+    await same(['#3b82f6', null, 2], `SELECT folder_color,color,revision FROM ${table} WHERE id=?`, table);
+    await assert.rejects(run(`UPDATE ${table} SET folder_color='#16a34z' WHERE id=?`, table), /CHECK constraint failed/);
+    // Older Workers write the old column, so renaming with NULL must retain the new color.
+    await run(`UPDATE ${table} SET name='旧Worker',color=NULL,display_order=2,revision=revision+1 WHERE id=?`, table);
+    await same(['旧Worker', '#3b82f6', 2, 3], `SELECT name,folder_color,display_order,revision FROM ${table} WHERE id=?`, table);
+    await run(`UPDATE ${table} SET folder_color=NULL WHERE id=?`, table);
+    await same([null], `SELECT folder_color FROM ${table} WHERE id=?`, table);
+    await run(`DELETE FROM ${table} WHERE id=?`, table);
+    await same(null, `SELECT id FROM ${table} WHERE id=?`, table);
+  }
   assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, []);
   return kinds.length;
 }
