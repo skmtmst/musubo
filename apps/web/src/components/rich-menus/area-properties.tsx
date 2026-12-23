@@ -27,6 +27,8 @@ import RestaurantMenuAction, { RESTAURANT_MENU_DRAFT_URL } from './restaurant-me
 
 type Option = { id: string; name: string; folderId?: string | null; groupId?: string | null; messageType?: string | null; updatedAt?: string | null }
 
+type CandidateStatus = 'loading' | 'ready' | 'error' | 'forbidden'
+
 type Props = {
   area: Area
   /** 同じメニュー内の他ページ。「メニューを切り替える」の行き先。 */
@@ -35,6 +37,9 @@ type Props = {
   templates: Option[]
   forms: Option[]
   trackedLinks: Option[]
+  /** 候補の種類ごとの読み込みの状態。渡した種類だけ、読み込み中・失敗・権限なしを欄に出す。 */
+  candidatesStatus?: Partial<Record<'tags' | 'templates' | 'forms' | 'trackedLinks', CandidateStatus>>
+  onRetryCandidates?: () => void
   /** このボタンが今月押された回数。数えられない種類なら null。 */
   taps: { count: number; viaTrackedLink: number } | null
   onUpdate: (patch: Partial<Area>) => void
@@ -218,6 +223,8 @@ export function AreaProperties({
   templates,
   forms,
   trackedLinks,
+  candidatesStatus,
+  onRetryCandidates,
   taps,
   onUpdate,
   onDelete,
@@ -310,6 +317,9 @@ export function AreaProperties({
         value={area.trackedLinkId ?? ''}
         onChange={(value) => onUpdate({ trackedLinkId: value || null })}
         aria-label="計測リンクを使う"
+        noun="計測リンク"
+        candidatesStatus={candidatesStatus?.trackedLinks}
+        onRetryCandidates={onRetryCandidates}
         disabled={readOnly}
         options={[
           { value: '', label: '計測リンクを使わない（下のURLをそのまま開く）' },
@@ -497,12 +507,14 @@ export function AreaProperties({
               noPreview
               accountId={accountId}
               options={templates}
+              candidatesStatus={candidatesStatus?.templates}
+              onRetryCandidates={onRetryCandidates}
               value={area.templateId ?? ''}
               onChange={(value) => onUpdate({ templateId: value || null })}
               clearable
             /></SaveErrorField>
           </div>
-          {templates.length === 0 && (
+          {templates.length === 0 && (candidatesStatus?.templates ?? 'ready') === 'ready' && (
             <p className="mt-1 text-micro text-status-warn-deep">
               テンプレートがまだありません。先に「テンプレート」で作ってください。
             </p>
@@ -621,7 +633,7 @@ export function AreaProperties({
           </p>
         ) : (
           <>
-            <TapSideEffects tags={tags} tagIds={selectedTagIds} score={area.scoreChange}
+            <TapSideEffects tags={tags} tagsStatus={candidatesStatus?.tags} onRetryTags={onRetryCandidates} tagIds={selectedTagIds} score={area.scoreChange}
                 onChange={
                   onUpdate}
               />

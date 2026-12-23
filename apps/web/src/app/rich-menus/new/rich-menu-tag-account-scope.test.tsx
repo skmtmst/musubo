@@ -159,6 +159,30 @@ describe('R23 作成画面のタグ候補は選択accountで絞る', () => {
     expect(writes).toHaveLength(0)
   })
 
+  it('切り替えて保存を止められたあと元のアカウントへ戻すと、選び直しの赤い帯は消える', async () => {
+    await act(async () => {
+      root.render(<NewRichMenuPage />)
+    })
+    await settle(100)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '行うことを足す' })))
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: /タグを付ける/ })))
+    const dialog = screen.getByRole('dialog', { name: 'タグを選ぶ' })
+    await act(async () => fireEvent.click(within(dialog).getByRole('checkbox', { name: '会員' })))
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: '選択する（1件）' })))
+    await settle(50)
+    accountState.id = 'acc-2'
+    await act(async () => { root.render(<NewRichMenuPage />) })
+    await settle(150)
+    const save = () => ([...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '下書きを保存') ?? querySupplementaryPageAction('下書きを保存'))!
+    await act(async () => fireEvent.click(save()))
+    await settle(50)
+    expect(host.querySelector('[role="alert"]')?.textContent ?? '').toContain('今のアカウントにありません')
+    accountState.id = 'acc-1'
+    await act(async () => { root.render(<NewRichMenuPage />) })
+    await settle(150)
+    expect(host.textContent).not.toContain('今のアカウントにありません')
+  })
+
   it('作る前の登録画像は店切替で外し、別店の画像として持ち込まない', async () => {
     window.history.replaceState({}, '', '/rich-menus/new')
     await act(async () => root.render(<NewRichMenuPage />))

@@ -40,6 +40,7 @@ let host: HTMLDivElement
 let root: Root
 const fetchUrls: string[] = []
 const writes: string[] = []
+const draftArea = { templateId: null as string | null }
 
 const TEMPLATES_BY_ACCOUNT: Record<string, Array<{ id: string; name: string }>> = {
   'acc-1': [{ id: 'tpl-a1', name: 'お知らせ' }],
@@ -64,7 +65,7 @@ function stubFetch() {
     }
     if (parsed.pathname === '/api/rich-menu-groups') return { ok: true, status: 200, json: async () => ({ success: true, data: { items: [], total: 0, page: 1, limit: 200 } }) }
     if (parsed.pathname === '/api/staff/me') return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 'owner-1', role: 'owner' } }) }
-    if (parsed.pathname === '/api/rich-menu-groups/scope-draft') return { ok: true, status: 200, json: async () => ({ success: true, data: {"id":"scope-draft","accountId":"acc-1","name":"scope-test","chatBarText":"メニュー","size":"large","isDefaultForAll":true,"status":"draft","targetingPriority":0,"targetingEnabled":false,"targetingCondition":null,"folderId":null,"defaultOpen":true,"version":1,"defaultPageId":"p-1","pages":[{"id":"p-1","orderIndex":0,"name":"トップ","aliasId":"","lineRichmenuId":null,"imageR2Key":null,"imageContentType":null,"areas":[{"id":"area-1","boundsX":0,"boundsY":0,"boundsWidth":2500,"boundsHeight":1686,"actionType":"message","actionData":{"text":"hello"},"intent":"text","label":"ボタン","tagIds":[],"scoreChange":null,"templateId":null,"formId":null,"trackedLinkId":null}]}]} }) }
+    if (parsed.pathname === '/api/rich-menu-groups/scope-draft') return { ok: true, status: 200, json: async () => ({ success: true, data: JSON.parse(`{"id":"scope-draft","accountId":"acc-1","name":"scope-test","chatBarText":"メニュー","size":"large","isDefaultForAll":true,"status":"draft","targetingPriority":0,"targetingEnabled":false,"targetingCondition":null,"folderId":null,"defaultOpen":true,"version":1,"defaultPageId":"p-1","pages":[{"id":"p-1","orderIndex":0,"name":"トップ","aliasId":"","lineRichmenuId":null,"imageR2Key":null,"imageContentType":null,"areas":[{"id":"area-1","boundsX":0,"boundsY":0,"boundsWidth":2500,"boundsHeight":1686,"actionType":"message","actionData":{"text":"hello"},"intent":"text","label":"ボタン","tagIds":[],"scoreChange":null,"templateId":${JSON.stringify(draftArea.templateId)},"formId":null,"trackedLinkId":null}]}]}`) }) }
     if (parsed.pathname === '/api/templates') {
       const accountId = parsed.searchParams.get('account_id')
       return { ok: true, status: 200, json: async () => ({ success: true, data: accountId ? (TEMPLATES_BY_ACCOUNT[accountId] ?? []) : [] }) }
@@ -97,6 +98,7 @@ describe('m18r 作成画面のテンプレート候補は選択accountで絞る'
     holdTemplatesFor = null
     releaseHeld = null
     accountState.id = 'acc-1'
+    draftArea.templateId = null
     document.documentElement.dataset.theme = 'v8'
     window.history.replaceState({}, '', '/rich-menus/new?id=scope-draft&step=buttons')
     stubFetch()
@@ -207,5 +209,18 @@ describe('m18r 作成画面のテンプレート候補は選択accountで絞る'
     await settle(50)
     expect(writes).toHaveLength(0)
     expect(host.textContent).toContain('1件は、今のアカウントにありません。選び直してください。')
+  })
+
+  it('同じアカウントで開いた下書きのテンプレートがもう無い時は、外さずに残し、選び直すまで保存しない', async () => {
+    draftArea.templateId = 'tpl-gone'
+    await act(async () => {
+      root.render(<NewRichMenuPage />)
+    })
+    await settle(150)
+    expect(host.textContent).toContain('1件は、今のアカウントにありません。選び直してください。')
+    const save = ([...host.querySelectorAll('button')].find((button) => button.textContent?.trim() === '下書きを保存') ?? querySupplementaryPageAction('下書きを保存'))!
+    await act(async () => fireEvent.click(save))
+    await settle(50)
+    expect(writes).toHaveLength(0)
   })
 })
