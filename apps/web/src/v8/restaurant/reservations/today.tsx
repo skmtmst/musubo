@@ -33,7 +33,7 @@ import Select from '@/components/shared/select'
 import { RowNameButton } from '@/components/shared/table'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 
-import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
+import { restaurantTestApi, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
 import KpiBand from '@/components/shared/kpi-band'
 import { INACTIVE_STATUSES, SOURCE_LABEL, dayShort, dayTitle, hm, isHold, mdWeek, minutesOf, addDays, reservationSourceKey, sameDay, shortCourse, slotLabel, sourceName, dayRange, stoppedTablesText, toYmd } from './format'
 import styles from './reservations.module.css'
@@ -346,7 +346,8 @@ export default function TodayView({ rows, later, tables, day, isToday, closed = 
           resourceNames={Object.fromEntries(columns.map(t=>[t.id,t.label?.trim() && t.label.trim() !== t.code ? `${t.code} ${t.label.trim()}` : t.code]))}
           resources={columns.map(t=>({id:t.id,label:t.code,groupLabel:t.join_group ? `結合 ${t.join_group}` : undefined,capacity:t.max_capacity,active:!!t.is_active}))}
           canWrite={canWrite} busy={busy} onOpen={onDetail}
-          onMove={async(id,move)=>{if(!selectedAccountId)throw new Error('アカウント未取得');await reservationBoardApi.move(selectedAccountId,id,move);onReload()}}
+          loadFreeTables={async(entry)=>{if(!selectedAccountId)throw new Error('アカウント未取得');const result=await restaurantTestApi.seatAvailability(selectedAccountId,{storeId:entry.scopeId,startsAt:entry.startsAt,endsAt:entry.endsAt,guestCount:entry.guestCount,excludeReservationId:entry.id});return result.data.tables}}
+          onMove={async(id,move)=>{if(!selectedAccountId)throw new Error('アカウント未取得');try{await reservationBoardApi.move(selectedAccountId,id,move)}finally{onReload()}}}
           printContext={`${storeName??storeId} ／ ${source==='all'?'予約元：すべて':SOURCE_LABEL[source]??source} ／ 有効な予約・押さえ`} title={`${dayTitle(day)}の予約`}
           loadPrintEntries={selectedAccountId?()=>allBoardPages('seats',selectedAccountId,dayRange(day).from,dayRange(day).to,storeId).then(es=>es.filter(e=>!INACTIVE_STATUSES.includes(e.status)&&(source==='all'||reservationSourceKey(e)===source))):undefined}
         />

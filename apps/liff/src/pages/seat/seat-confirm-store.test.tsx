@@ -23,6 +23,18 @@ function definition(required: boolean) {
   return form;
 }
 
+describe('最終確認の合計', () => {
+  it('コースの料金が分かれば、人数を掛けた税込の合計を出す', () => {
+    render(<SeatConfirm {...props({ courseName: '季節のコース', coursePrice: 4800, guestCount: 3 })} />);
+    expect(screen.getByText('合計：14,400円（税込・3名）')).toBeTruthy();
+  });
+
+  it.each([null, undefined, Number.NaN])('席のみや料金が分からないとき（%s）は合計を出さない', coursePrice => {
+    render(<SeatConfirm {...props({ coursePrice })} />);
+    expect(screen.queryByText(/合計/)).toBeNull();
+  });
+});
+
 describe('最終確認の対象店', () => {
   it.each([
     { reschedule: false, required: false, open: true },
