@@ -226,6 +226,32 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     expect((host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).checked).toBe(false)
   })
 
+  it('1枚目を配っている間に選択から外した画像は配らず、「一覧にありません」と伝える', async () => {
+    await undeliveredProject()
+    listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '銀座店', folderId: null }] })
+    let release!: (value: unknown) => void
+    deliverImage.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    act(() => { root.render(<HqBannerProjectV8 />) })
+    await flush()
+    act(() => { (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click() })
+    await flush()
+    act(() => { buttonNamed('2 枚をアカウントへ配る')!.click() })
+    await flush()
+    act(() => { (document.querySelector('[role="dialog"] [aria-label="銀座店"]') as HTMLInputElement).click() })
+    await flush()
+    act(() => { buttonNamed('選んだ 1 アカウントを確かめる')!.click() })
+    await flush()
+    act(() => { buttonNamed('1 アカウントへ配る')!.click() })
+    await flush()
+    expect(deliverImage).toHaveBeenCalledTimes(1)
+    act(() => { (host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).click() })
+    await flush()
+    await act(async () => { release({ success: true, data: { image: image(1, { deliveredAccountIds: ['a1'] }), deliveries: [] } }) })
+    await flush()
+    expect(deliverImage.mock.calls).toEqual([['img-1', ['a1']]])
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚は一覧にありません')
+  })
+
   it('失敗した画像は、閉じたあとも選んだままにする', async () => {
     await undeliveredProject()
     listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '銀座店', folderId: null }] })

@@ -11,12 +11,14 @@ import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import FolderSelect, { folderById } from '@/components/shared/folder-select'
 import { formatNumber } from '@/lib/format'
+import type { BulkRunner } from '@/components/shared/bulk-runner'
+import { BULK_MISSING_REASON } from '@/components/shared/bulk-scope'
 import type { BannerImage } from '@/lib/hq-banners'
 import { DistributionFolderPanel, accountsInFolder, distributionFolderRows, type useDistributionFolders } from '@/v8/hq-templates/public/distribution-accounts/index'
 import { ChooseStep, DistributionWindow, PlanStep, ResultStep, RetryIcon, RunStep, type DistributionWindowStep, type OutcomeRow, type WindowAccount } from '@/v8/hq-templates/public/distribution-window/index'
 
 type Target = { id: string; name: string }
-type AccountResult = { accountId: string; sent: number; failed: number; reason: string }
+type AccountResult = { accountId: string; sent: number; failed: number; reason: string; missing: number }
 type Stage = 'pick' | 'confirm' | 'result'
 
 /** このアカウントへまだ配っていない画像。配り済みの画像は送らない。 */
@@ -41,10 +43,15 @@ const BANNER_WORDING: DistributionWording = { subject: '画像', unit: '枚', de
 
 type DistributableItem = Pick<BannerImage, 'id' | 'deliveredAccountIds'>
 
-export function BannerDistributionV8<T extends DistributableItem = BannerImage>({ projectName, images, accounts, accountsFailed, folders, filter, onFilter, deliverImage, failureMessage, onClose, wording = BANNER_WORDING }: {
+export function BannerDistributionV8<T extends DistributableItem = BannerImage>({ projectName, images, runner, accounts, accountsFailed, folders, filter, onFilter, deliverImage, failureMessage, onClose, wording = BANNER_WORDING }: {
   projectName: string
   /** 配る画像（選んだ画像）。配るたびに親が最新の配布先へ置き換える。 */
   images: T[]
+  /**
+   * 書き込みは共通の実行の仕組みを通す。候補は親が今選んでいて配れる画像（images と同じ物）。
+   * 1枚ごとに「今も選ばれているか・条件と権限が同じか」を見て、外れた画像は送らない。
+   */
+  runner: BulkRunner<T>
   wording?: DistributionWording
   accounts: Target[]
   accountsFailed: boolean
@@ -95,20 +102,25 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
     try {
       for (const accountId of accountIds) {
         setRunning({ ids: accountIds, done: new Map(done), current: accountId })
-        const row: AccountResult = { accountId, sent: 0, failed: 0, reason: '' }
-        for (const image of imagesToDeliver(images, accountId)) {
-          try {
-            await deliverImage(image, [accountId])
-            row.sent += 1
-            delivered.current.add(image.id)
-            failedImages.current.get(image.id)?.delete(accountId)
-          } catch (caught) {
-            row.failed += 1
-            row.reason = failureMessage(caught)
-            const failed = failedImages.current.get(image.id) ?? new Set<string>()
-            failed.add(accountId)
-            failedImages.current.set(image.id, failed)
-          }
+        const row: AccountResult = { accountId, sent: 0, failed: 0, reason: '', missing: 0 }
+        const out = await runner.each(imagesToDeliver(images, accountId).map(image => image.id), async (image) => {
+          await deliverImage(image, [accountId])
+          delivered.current.add(image.id)
+          failedImages.current.get(image.id)?.delete(accountId)
+        }, { applies: image => !image.deliveredAccountIds.includes(accountId) })
+        /* 始められない・途中で条件や権限が変わった：残りのアカウントへは配らない（止めた知らせは仕組みが出す）。 */
+        if (!out || out.interrupted) {
+          if (out) { row.sent = out.succeeded.length; done.set(accountId, row) }
+          break
+        }
+        row.sent = out.succeeded.length
+        row.missing = out.missing.length
+        for (const { row: image, cause } of out.failed) {
+          row.failed += 1
+          row.reason = failureMessage(cause)
+          const failed = failedImages.current.get(image.id) ?? new Set<string>()
+          failed.add(accountId)
+          failedImages.current.set(image.id, failed)
         }
         done.set(accountId, row)
       }
@@ -122,9 +134,10 @@ export function BannerDistributionV8<T extends DistributableItem = BannerImage>(
     }
   }
 
+  const missingNote = (row: AccountResult) => row.missing > 0 ? `${formatNumber(row.missing)}${unit}は${BULK_MISSING_REASON}。` : ''
   const outcome = (row: AccountResult): Pick<OutcomeRow, 'state' | 'detail'> => row.failed > 0
-    ? { state: 'failed', detail: `${row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました。` : ''}${formatNumber(row.failed)}${unit}を配れませんでした：${row.reason}` }
-    : { state: 'succeeded', detail: row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました` : '配り済みでした' }
+    ? { state: 'failed', detail: `${row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました。` : ''}${missingNote(row)}${formatNumber(row.failed)}${unit}を配れませんでした：${row.reason}` }
+    : { state: 'succeeded', detail: `${row.sent > 0 ? `${formatNumber(row.sent)}${unit}を配りました` : row.missing > 0 ? '' : '配り済みでした'}${row.missing > 0 ? `${row.sent > 0 ? '。' : ''}${missingNote(row)}` : ''}` }
 
   const step: DistributionWindowStep = running ? 'run' : stage === 'pick' ? 'choose' : stage === 'confirm' ? 'confirm' : 'result'
 
