@@ -24,7 +24,7 @@ export async function isBlockedForSend(
   db: D1Database,
   input: { friendId: string; customerReceivedAt?: string | null },
 ): Promise<boolean> {
-  const receivedAt = input.customerReceivedAt || null;
+  const receivedAt = input.customerReceivedAt ?? null;
   const row = await db.prepare(
     `SELECT 1 AS blocked FROM friends
       WHERE id = ? AND is_following = 0
