@@ -142,6 +142,30 @@ afterEach(() => {
   db.raw.close();
   vi.unstubAllGlobals();
 });
+it('確認専用の初期口は本人の予約と締切を返し、週の空きは後で取得する',async()=>{
+ db.raw.exec("INSERT INTO rt_reservation_links(store_id,token) VALUES('store','mine-link'),('other','foreign-link'); UPDATE booking_settings SET cancel_deadline_minutes_before=120 WHERE line_account_id='a1'");
+ const booking=(await read(await hold('mine_only_booking'))).data;
+ expect((await request(`/api/liff/restaurant/reservations/${booking.id}/confirm`,{expectedVersion:booking.version})).status).toBe(200);
+ const second=await hold('mine_only_other','two');expect(second.status).toBe(201);
+ const statements=vi.spyOn(db.db,'prepare');
+ const full=await request('/api/liff/restaurant/link/mine-link?initial=1&mine=1&guestCount=2');
+ expect(full.status).toBe(200);
+ const fullStatements=statements.mock.calls.length;statements.mockClear();
+ const link=await request('/api/liff/restaurant/link/mine-link?initial=1&mine=1&mineOnly=1&guestCount=2');
+ const mineStatements=statements.mock.calls.length;
+ expect(mineStatements).toBeLessThan(fullStatements/2);
+ expect(mineStatements).toBeLessThanOrEqual(20);
+ console.log('restaurant initial SQL preparation count',{full:fullStatements,mineOnly:mineStatements});
+ expect(link.status).toBe(200);
+ expect(link.headers.get('Cache-Control')).toBe('private, no-store');
+ const {data}=await link.json() as {data:{initial:{mineOnly:boolean;dates:string[];availability:unknown[];cancelDeadlineMinutesBefore:number;bookings:Array<{id:string}>}}};
+ expect(data.initial).toMatchObject({mineOnly:true,dates:[],availability:[],cancelDeadlineMinutesBefore:120});
+ expect(data.initial.bookings.map(b=>b.id)).toEqual([booking.id]);
+ expect((await request('/api/liff/restaurant/link/foreign-link?initial=1&mine=1&mineOnly=1')).status).toBe(404);
+ db.raw.exec("UPDATE friends SET is_following=0 WHERE id='f1'");
+ expect((await request('/api/liff/restaurant/link/mine-link?initial=1&mine=1&mineOnly=1')).status).toBe(403);
+});
+
 describe('飲食店の本人予約', () => {
   it('本人の席予約で複数選択を保存し、確定時の追加も保持する', async () => {
     const allergies=[{kind:'option',value:'卵'},{kind:'other',value:'キウイ'}];

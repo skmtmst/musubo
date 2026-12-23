@@ -115,6 +115,7 @@ async function finish(c:Context<Env>,store:CustomerStore,target?: CustomerNotice
   ctx.waitUntil(afterResponse.then(()=>runFollowups(followupEnv,store)));
 }
 restaurantCustomerBooking.get('/api/liff/restaurant/link/:token', async (c) => {
+  c.header('Cache-Control','private, no-store');
   const self = await identity(c);
   if (self instanceof Response) return self;
   const store = await dbFor(c.env)
@@ -127,6 +128,12 @@ restaurantCustomerBooking.get('/api/liff/restaurant/link/:token', async (c) => {
   const db=dbFor(c.env,store.id);
   const formReady=readRestaurantCustomerReservationForm(db,store.id,self.accountId);
   if(c.req.query('initial')==='1'){
+    // 予約一覧は空きの計算を待たない。予約変更・新規予約に進んだ時に週の空きを読む。
+    if(c.req.query('mine')==='1' && c.req.query('mineOnly')==='1') {
+      const [{form:reservationForm},courses,bookings,settings]=await Promise.all([formReady,customerCourses(c,store),customerBookings(db,store.id,self.uid),getBookingAdminSettings(db,store.line_account_id)]);
+      if(!settings)return liffBookingJson(c,{success:false,error:'not_found'},404);
+      return liffBookingJson(c,{success:true,data:{id:store.id,name:store.name,timezone:store.timezone,reservationForm,initial:{dates:[],courses,availability:[],bookings,mineOnly:true,cancelDeadlineMinutesBefore:settings.cancelDeadlineMinutesBefore}}});
+    }
     const today=tzDateStr(store.timezone,new Date()),requested=c.req.query('date');
     const selected=requested&&/^\d{4}-\d{2}-\d{2}$/.test(requested)&&requested>=today&&Number.isFinite(Date.parse(requested))?requested:today;
     const start=selected>jstDateOffset(6,new Date(today+'T03:00:00Z'))?jstDateOffset(-6,new Date(selected+'T03:00:00Z')):today;
