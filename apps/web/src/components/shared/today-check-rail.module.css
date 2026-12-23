@@ -1,0 +1,6 @@
+/* 「今日の確認」を畳んだ時の細い帯。開くボタン・件数・縦書きの題だけを残し、盤へ幅を渡す。 */
+.rail { inline-size: var(--tpl-sd-rail-w); min-block-size: var(--tpl-sd-rail-min-h); padding: var(--polish-space-row) 0 var(--polish-space-card); }
+.rail .head { flex-direction: column; flex-wrap: nowrap; align-items: center; gap: var(--polish-space-row); }
+.rail .head > button { order: 1; margin: 0; }
+.rail .count { order: 2; padding-inline-end: var(--tpl-error-badge-gap); }
+.rail .head > h3 { order: 3; writing-mode: vertical-rl; white-space: nowrap; }
