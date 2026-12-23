@@ -7,12 +7,17 @@ import { authMiddleware } from '../middleware/auth.js';
 import { tenantScopeMiddleware } from '../middleware/tenant-scope.js';
 import { scenarios } from '../routes/scenarios.js';
 import { reminders } from '../routes/reminders.js';
+import { boundStatement } from './duplicate-operation.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 
 const KEY = 'copy-owner-key';
 let testDb: SqliteD1;
 /** batch の直前に割り込む編集や、途中の文の失敗を差し込む。 */
 let beforeBatch: ((statements: D1PreparedStatement[]) => D1PreparedStatement[] | void) | null = null;
+/** 決めた問い合わせの直前に1回だけ割り込む編集。skip は、割り込まずに見送る回数。 */
+let beforeQuery: { sql: RegExp; skip?: number; edit: () => void } | null = null;
+/** 操作の控えを探す時。店の権限を確かめた後で、元を読み直す前に当たる。 */
+const RECEIPT_LOOKUP = /SELECT request_hash/;
 
 const run = (sql: string, ...args: unknown[]) => testDb.raw.prepare(sql).run(...args);
 const get = <T>(sql: string, ...args: unknown[]) => testDb.raw.prepare(sql).get(...args) as T;
@@ -20,6 +25,16 @@ const get = <T>(sql: string, ...args: unknown[]) => testDb.raw.prepare(sql).get(
 function database(): D1Database {
   return new Proxy(testDb.db, {
     get(target, key) {
+      if (key === 'prepare') {
+        return (sql: string) => {
+          const hook = beforeQuery;
+          if (hook?.sql.test(sql)) {
+            if (hook.skip) hook.skip -= 1;
+            else { beforeQuery = null; hook.edit(); }
+          }
+          return target.prepare(sql);
+        };
+      }
       if (key !== 'batch') return Reflect.get(target, key);
       return (statements: D1PreparedStatement[]) => target.batch(beforeBatch?.(statements) ?? statements);
     },
@@ -52,6 +67,7 @@ const actionCondition = all(field('field-old'));
 
 const resetDatabase = () => {
   beforeBatch = null;
+  beforeQuery = null;
   testDb = createTestD1({ loginPolicy: 'off' });
   run(`INSERT OR IGNORE INTO tenants (id, name) VALUES (?, '本社')`, DEFAULT_TENANT_ID);
   for (const n of [1, 2]) {
@@ -751,6 +767,86 @@ describe('フォルダと全店共通のシナリオ', () => {
       const before = snapshot();
       expect([(await duplicate('source')).status, snapshot() === before]).toEqual([422, true]);
     }
+  });
+});
+
+describe('権限を確かめた店', () => {
+  it.each(['シナリオ', 'この通', 'リマインダ'])('%s：読み直す前に別の店へ移ったら、移った先の店で検査せずに 409 を返す', async (kind) => {
+    insertScenario('source', 'acc-1', 1);
+    const reminder = await sourceReminder();
+    let edited = '';
+    beforeQuery = { sql: RECEIPT_LOOKUP, edit: () => {
+      run(`UPDATE scenarios SET line_account_id = 'acc-2' WHERE id = 'source'`);
+      run(`UPDATE reminders SET line_account_id = 'acc-2' WHERE id = ?`, reminder);
+      run(`UPDATE reminder_versions SET settings_snapshot = json_set(settings_snapshot, '$.lineAccountId', 'acc-2') WHERE reminder_id = ?`, reminder);
+      edited = snapshot();
+    } };
+    const result = kind === 'シナリオ' ? await duplicate('source') : kind === 'この通' ? await duplicateStep('source', 'source-step') : await duplicateReminder(reminder);
+    expect(edited).not.toBe('');
+    expect([result.status, result.body.code, snapshot() === edited]).toEqual([409, 'duplicate_source_changed', true]);
+  });
+
+  it.each([
+    // シナリオの見える範囲の確認は、元の読み取りと同じ問い合わせを先に1回使う。
+    ['シナリオ', /^SELECT \* FROM scenarios WHERE id/, 1], ['この通', /^SELECT \* FROM scenarios WHERE id/, 1],
+    ['リマインダ', /^SELECT line_account_id FROM reminders WHERE id/, 0],
+  ])('%s：見える範囲を確かめた後に全店共通へ移ったら、別の統括の人には見つからないと返す', async (kind, sql, skip) => {
+    run(`INSERT INTO tenants (id, name) VALUES ('tenant-2', '別の統括')`);
+    insertScenario('source', 'acc-1', 1);
+    const reminder = await sourceReminder(all());
+    run(`UPDATE scenarios SET audience_condition_json = NULL WHERE id = 'source'`);
+    run(`UPDATE scenario_steps SET target_condition_json = NULL WHERE scenario_id = 'source'`);
+    run(`DELETE FROM scenario_actions WHERE scenario_id = 'source'`);
+    run(`UPDATE line_accounts SET tenant_id = 'tenant-2' WHERE id = 'acc-1'`);
+    run(`UPDATE staff_members SET tenant_id = 'tenant-2' WHERE id = 'owner-1'`);
+    let edited = '';
+    beforeQuery = { sql, skip, edit: () => {
+      run(`UPDATE scenarios SET line_account_id = NULL WHERE id = 'source'`);
+      run(`UPDATE reminders SET line_account_id = NULL WHERE id = ?`, reminder);
+      run(`UPDATE reminder_versions SET settings_snapshot = json_set(settings_snapshot, '$.lineAccountId', NULL) WHERE reminder_id = ?`, reminder);
+      edited = snapshot();
+    } };
+    const result = kind === 'シナリオ' ? await duplicate('source') : kind === 'この通' ? await duplicateStep('source', 'source-step') : await duplicateReminder(reminder);
+    expect(edited).not.toBe('');
+    expect([result.status, result.body.code, snapshot() === edited]).toEqual([404, 'duplicate_source_not_found', true]);
+  });
+
+  it.each(['シナリオ', 'この通', 'リマインダ'])('%s：書き込みの直前に店が別の統括へ移ったら 409', async (kind) => {
+    run(`INSERT INTO tenants (id, name) VALUES ('tenant-2', '別の統括')`);
+    insertScenario('source', 'acc-1', 1);
+    const reminder = await sourceReminder();
+    const before = snapshot();
+    let moved = false;
+    interruptWrite(() => {
+      moved = true;
+      run(`UPDATE line_accounts SET tenant_id = 'tenant-2' WHERE id = 'acc-1'`);
+    });
+    const result = kind === 'シナリオ' ? await duplicate('source') : kind === 'この通' ? await duplicateStep('source', 'source-step') : await duplicateReminder(reminder);
+    expect([moved, result.status, snapshot() === before]).toEqual([true, 409, true]);
+  });
+});
+
+describe('D1 の上限', () => {
+  it('束縛100・1文100KB・1行2MBちょうどは通し、1つでも超えたら書く前に断る', () => {
+    const refused = expect.objectContaining({ status: 422, code: 'duplicate_too_large' });
+    const attempt = (sql: string, binds: unknown[]) => { try { boundStatement(testDb.db, sql, binds); return 'ok'; } catch (error) { return error; } };
+    const many = (count: number) => attempt(`SELECT ${Array(count).fill('?').join(',')}`, Array(count).fill(1));
+    expect([many(100), many(101)]).toEqual(['ok', refused]);
+    // 文字数ではなく UTF-8 の大きさで数える。
+    const long = (bytes: number) => attempt(`SELECT 1 --${'あ'.repeat(30_000)}${'a'.repeat(bytes - 90_011)}`, []);
+    expect([long(100_000), long(100_001)]).toEqual(['ok', refused]);
+    const row = (bytes: number) => attempt('SELECT ?', ['a'.repeat(bytes)]);
+    expect([row(2_000_000), row(2_000_001)]).toEqual(['ok', refused]);
+  });
+
+  it('名前が長くなって設定が2MBを超えるリマインダは、理由を返して何も残さない', async () => {
+    const source = await sourceReminder();
+    run(`UPDATE reminder_versions SET settings_snapshot = json_set(settings_snapshot, '$.steps[0].action', json_object('note', ?)) WHERE reminder_id = ?`, 'a'.repeat(1_999_000), source);
+    const size = get<{ n: number }>('SELECT length(CAST(settings_snapshot AS BLOB)) AS n FROM reminder_versions WHERE reminder_id = ?', source).n;
+    run(`UPDATE reminder_versions SET settings_snapshot = json_set(settings_snapshot, '$.steps[0].action', json_object('note', ?)) WHERE reminder_id = ?`, 'a'.repeat(1_999_000 + 1_999_990 - size), source);
+    const before = snapshot();
+    const refused = await duplicateReminder(source, newKey(), 'あ'.repeat(50));
+    expect([refused.status, refused.body.code, snapshot() === before]).toEqual([422, 'duplicate_too_large', true]);
   });
 });
 
