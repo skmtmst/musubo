@@ -235,9 +235,16 @@ describe('NEXT-17: クーポンの設定が保存値へ入る', () => {
     expect(host.textContent).toContain('抽選には対応していません。条件なしへ変更してください')
     expect(payload).toMatchObject({ lottery: true, lotteryRate: 35, winnerLimit: 120 })
   })
-  it('期間が未入力だと保存せず理由を出す', async () => {
+  it('期間が未入力でも下書きは残せる', async () => {
     await renderEditor('coupon')
     await nameAndSave()
+    expect(fixture.createCalls).toHaveLength(1)
+    expect(host.textContent).not.toContain('開始を入力してください')
+    expect(host.textContent).not.toContain('終了を入力してください')
+  })
+  it('期間が未入力だと公開せず理由を出す', async () => {
+    await renderEditor('coupon')
+    await act(async () => { buttonByText('保存して公開').click(); await settle() })
     expect(fixture.createCalls).toHaveLength(0)
     expect(host.textContent).toContain('開始を入力してください')
     expect(host.textContent).toContain('終了を入力してください')
