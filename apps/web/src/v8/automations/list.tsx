@@ -340,7 +340,7 @@ export default function AutomationListV8() {
   useEffect(() => { setPage(1) }, [search, folderFilter, onlyActive, onlyStopped, onlyArchived, saved, sort, pageSize, selectedAccountId])
 
   const folderMove = useFolderMove({
-    accountId: selectedAccountId, canEdit: canEdit, pending: canManage === null, items: paged, folders,
+    accountId: selectedAccountId, canEdit: canEdit, pending: canManage === null, loading: loadStatus === 'loading', items: paged, folders,
     resetKey: [folderFilter, search, onlyActive, onlyStopped, saved, sort, pageSize, page].join('|'),
     move: (item, folderId) => moveAutomationToFolder(item.id, selectedAccountId!, folderId),
     onChanged: async () => { await load(); await loadFolders() },

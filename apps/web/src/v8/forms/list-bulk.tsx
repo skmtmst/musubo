@@ -28,7 +28,7 @@ async function updateFormForBulk(formId: string, accountId: string, payload: Par
  * 回答フォームの一覧：左はしの四角と、まとめて操作（フォルダへ移す・受付を止める・アーカイブ・削除）。
  * どれも「…」の1件用と同じ口を1件ずつ呼ぶ。版（revision）は1件ごとに影響の口で読み直す。
  */
-export function useFormBulk({ forms, accountId, resetKey, canEdit, canManage, pending = false, folders, onChanged }: {
+export function useFormBulk({ forms, accountId, resetKey, canEdit, canManage, pending = false, loading = false, folders, onChanged }: {
   forms: Form[]
   accountId: string | null | undefined
   /** 絞り込み・検索・ページ・フォルダ。変わると選択を外す。 */
@@ -37,6 +37,8 @@ export function useFormBulk({ forms, accountId, resetKey, canEdit, canManage, pe
   /** 受付を止める・アーカイブ・削除は、サーバと同じくオーナーか管理者だけ。 */
   canManage: boolean
   pending?: boolean
+  /** 一覧を読み込んでいる間。始めず、実行中なら読み終わるのを待つ。 */
+  loading?: boolean
   folders: Folder[]
   onChanged: () => void
 }) {
@@ -114,6 +116,7 @@ export function useFormBulk({ forms, accountId, resetKey, canEdit, canManage, pe
     resetKey,
     canEdit,
     pending,
+    loading,
     onChanged,
     actions: [
       { key: 'move', button: 'フォルダへ移す', ...runs.move },

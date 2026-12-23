@@ -697,6 +697,7 @@ export default function TagsTab({
     resetKey: [view.q, view.folder, view.usage, view.source, view.quick, view.archived, view.size, view.page].join('|'),
     canEdit,
     pending: staffRole === null,
+    loading: status === 'loading',
     hint: '使われているタグは、まとめて保管できません',
     onChanged: () => { void load() },
     actions: [

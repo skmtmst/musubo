@@ -414,6 +414,7 @@ export default function HqStoreList(props: HqStoreListProps) {
     resetKey: [kind, folderFilter, query, undistributedOnly, couponState, tagUsage, tagMethod, tagQuick.join(','), tplCount, tplVars, pageSize, current].join('|'),
     canEdit: canEdit && Boolean(onBulkRemoved),
     pending: staffRole === null,
+    loading: !ready,
     busy,
     actions: [{ key: 'delete', button: '削除', ...removeAction }],
     onChanged: ({ succeededIds }) => { if (succeededIds.length) onBulkRemoved?.(succeededIds) },

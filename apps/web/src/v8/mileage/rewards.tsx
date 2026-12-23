@@ -603,7 +603,7 @@ export default function RewardsTab() {
       countOf={(item) => status === 'ready' ? rewards.filter((reward) => reward.folderId === item.id).length : null}
       onDeleted={(id) => { if (folderId === id) chooseFolder('all'); void load() }} />
   )
-  const folderMove = useFolderMove({ accountId, canEdit: !readonly, pending: leadRole === null, items: visible, folders,
+  const folderMove = useFolderMove({ accountId, canEdit: !readonly, pending: leadRole === null, loading: status === 'loading', items: visible, folders,
     resetKey: [search, folder, folderId, publishedOnly, draftOnly, preset, pageSize, page].join('|'),
     move: async (reward, targetId) => {
       if (!accountId) throw new Error('アカウントを選んでください')

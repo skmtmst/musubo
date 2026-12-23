@@ -178,7 +178,7 @@ export default function CommonActionsV8() {
   useEffect(() => { setPage(1) }, [filter, folderFilter, deferredQuery, pageSize, selectedAccountId])
 
   const folderMove = useFolderMove({
-    accountId: selectedAccountId, canEdit: canEdit, pending: canManage === null, items: items, folders,
+    accountId: selectedAccountId, canEdit: canEdit, pending: canManage === null, loading, items: items, folders,
     resetKey: [filter, query, folderFilter, pageSize, page].join('|'),
     move: (item, folderId) => moveCommonActionToFolder(item.id, selectedAccountId!, folderId),
     onChanged: async () => { await load(); await loadFolders() },

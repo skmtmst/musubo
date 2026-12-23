@@ -9,13 +9,15 @@ import { useListBulk } from '@/components/shared/use-list-bulk'
  * 「…」のうち、まとめてやって安全なのは下書きの削除だけ。公開中の取り下げ・表示先の変更・
  * 既定の印の付いた下書きは1件ずつ確かめる（ここでは対象外として数える）。
  */
-export function useRichMenuBulk({ groups, accountId, resetKey, canEdit, pending = false, onChanged }: {
+export function useRichMenuBulk({ groups, accountId, resetKey, canEdit, pending = false, loading = false, onChanged }: {
   groups: readonly RichMenuGroupListItem[]
   accountId: string | null | undefined
   /** 検索・フォルダ・絞り込み・並び・件数・ページ。変わると選択を外す。 */
   resetKey: string
   canEdit: boolean
   pending?: boolean
+  /** 一覧を読み込んでいる間。始めず、実行中なら読み終わるのを待つ。 */
+  loading?: boolean
   onChanged: () => void
 }) {
   const remove: BulkRunAction<RichMenuGroupListItem> = {
@@ -44,6 +46,7 @@ export function useRichMenuBulk({ groups, accountId, resetKey, canEdit, pending 
     resetKey,
     canEdit,
     pending,
+    loading,
     onChanged,
     hint: 'まとめて削除できるのは下書きだけです',
     actions: [{ key: 'delete', button: '削除', ...remove }],

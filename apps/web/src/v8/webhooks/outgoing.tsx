@@ -403,7 +403,7 @@ export default function WebhooksOutgoingV8() {
   }
 
   const folderMove = useFolderMove({
-    accountId: selectedAccountId, canEdit: canManage, items: visible, folders,
+    accountId: selectedAccountId, canEdit: canManage, loading: outgoingStatus === 'loading', items: visible, folders,
     resetKey: [query, folderFilter, chip, sortKey, pageSize, currentPage].join('|'),
     permission: { canWriteNow: canManageWebhooksNow, lockedReason: management.reason },
     move: (item, folderId) => moveOutgoingWebhookToFolder(item.id, selectedAccountId!, folderId),

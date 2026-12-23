@@ -319,7 +319,7 @@ export default function EventsListV8() {
   }
 
   const folderMove = useFolderMove({
-    accountId: selectedAccountId, canEdit: canEdit, pending: role === null, items: items, folders,
+    accountId: selectedAccountId, canEdit: canEdit, pending: role === null, loading: loadStatus === 'loading', items: items, folders,
     resetKey: [query, filter, sort, folderFilter, perPage, page].join('|'),
     move: (item, folderId) => moveEventToFolder(item.id, selectedAccountId!, item.version, folderId),
     onChanged: async () => { await refresh(); await loadFolders() },

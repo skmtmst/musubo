@@ -1048,7 +1048,7 @@ export default function BroadcastListV8() {
     return folder ? { name: folder.name, color: folder.color } : null
   }
 
-  const selection = useBroadcastFolderSelection({ accountId: selectedAccountId || null, canEdit, lockedReason: editAccess.reason, broadcasts: visibleBroadcasts.filter(item => !isFromHeadquarters(item)), folders, resetKey: [statusFilter, savedViewId, dateFrom, dateTo, folderFilter, titleQuery, sortKey, pageSize, page].join('|'), onChanged: async () => { await loadList((page - 1) * pageSize); await loadFolders() } })
+  const selection = useBroadcastFolderSelection({ accountId: selectedAccountId || null, canEdit, lockedReason: editAccess.reason, loading, broadcasts: visibleBroadcasts.filter(item => !isFromHeadquarters(item)), folders, resetKey: [statusFilter, savedViewId, dateFrom, dateTo, folderFilter, titleQuery, sortKey, pageSize, page].join('|'), onChanged: async () => { await loadList((page - 1) * pageSize); await loadFolders() } })
   const tableHead = (
     <thead>
       <TableHeadRow>

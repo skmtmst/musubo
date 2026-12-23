@@ -29,10 +29,12 @@ type PermissionControls = {
 }
 
 /** 行とまとめ操作は同じ選ぶ窓。失敗した行だけ残し、成功した行は再送しない。 */
-export function useFolderMove<T extends Item>({ accountId, canEdit, pending = false, items, folders, resetKey, move, onChanged, permission }: {
+export function useFolderMove<T extends Item>({ accountId, canEdit, pending = false, loading = false, items, folders, resetKey, move, onChanged, permission }: {
   accountId: string | null; canEdit: boolean; items: T[]; folders: Folder[]
   /** 権限をまだ確かめている間。鍵や「閲覧のみ」を出さず、押せないだけにする。 */
   pending?: boolean
+  /** 一覧を読み込んでいる間。窓を開いても送らず、実行中なら読み終わるのを待つ。 */
+  loading?: boolean
   /** 絞り込み・検索・ページ・フォルダなど、見えている行の範囲を決める値をつないだ文字。変わると選択と窓を外す。 */
   resetKey: string
   move: (item: T, folderId: string | null) => Promise<void>
@@ -74,6 +76,7 @@ export function useFolderMove<T extends Item>({ accountId, canEdit, pending = fa
     live: items,
     scope: `${accountId ?? ''}|${resetKey}`,
     allowed: !pending && (permission ? true : canEdit),
+    loading,
   })
   const open = (rows: T[], viaSelection: boolean) => {
     if (runner.busy || !rows.length || pending) return

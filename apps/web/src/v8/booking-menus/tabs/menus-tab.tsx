@@ -221,6 +221,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
     resetKey: [query, folderFilter, page].join('|'),
     canEdit,
     pending: staffRole === null,
+    loading: status === 'loading',
     onChanged: () => { onReload(); void folderData.reload() },
     actions: [
       {

@@ -460,7 +460,7 @@ export default function AffiliatorsTab() {
       countOf={folder => ready ? rows.filter(row => row.folderId === folder.id).length : null}
       onDeleted={id => { if (folderId === id) chooseFolder('all'); void loadList() }} />
   )
-  const folderMove = useFolderMove({ accountId, canEdit: !readonly, pending: rolePending, items: pagedRows, folders,
+  const folderMove = useFolderMove({ accountId, canEdit: !readonly, pending: rolePending, loading: loadState === 'loading', items: pagedRows, folders,
     resetKey: [folderId, query, filters.join(','), group, sort, pageSize, currentPage].join('|'),
     move: async (row, targetId) => { const result = await api.affiliates.update(row.id, { folderId: targetId }); if (!result.success) throw new Error(result.error) },
     onChanged: async () => { await loadList(); await reloadFolders() },

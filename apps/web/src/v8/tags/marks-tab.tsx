@@ -454,6 +454,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     resetKey: [query, usage, onlyArchived, pageSize, page].join('|'),
     canEdit,
     pending: staffRole === null,
+    loading: status === 'loading',
     selectable: (mark) => mark.isInherited ? '共有マークは編集してこのアカウント専用にしてから操作できます' : null,
     hint: host ? undefined : '付いている人がいるマークは、「…」から置き換え先を選んで保管します',
     onChanged: () => { if (host) host.reload(); else void load() },

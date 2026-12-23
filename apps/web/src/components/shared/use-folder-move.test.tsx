@@ -14,10 +14,10 @@ import { useFolderMove } from './use-folder-move'
 
 const items = [{ id: 'one', name: '一件目' }, { id: 'two', name: '二件目' }]
 let renders = 0
-function Harness({ accountId = 'a', canEdit = true, pending = false, freshItems = false, rows = items, resetKey = 'all' }: { accountId?: string; canEdit?: boolean; pending?: boolean; freshItems?: boolean; rows?: typeof items; resetKey?: string }) {
+function Harness({ accountId = 'a', canEdit = true, pending = false, loading = false, freshItems = false, rows = items, resetKey = 'all' }: { accountId?: string; canEdit?: boolean; pending?: boolean; loading?: boolean; freshItems?: boolean; rows?: typeof items; resetKey?: string }) {
   renders += 1
   if (renders > 30) throw new Error('同じ選択内容で再描画を繰り返しています')
-  const move = useFolderMove({ accountId, canEdit, pending, items: freshItems ? [...rows] : rows, folders: [] as Folder[], resetKey, move: net.move, onChanged: net.reload })
+  const move = useFolderMove({ accountId, canEdit, pending, loading, items: freshItems ? [...rows] : rows, folders: [] as Folder[], resetKey, move: net.move, onChanged: net.reload })
   return <>{move.pageCheckbox}{rows.map((item) => <div key={item.id}>{move.checkbox(item)}<span data-lead={item.id} data-reason={move.leadSelection(item).unavailableReason ?? ''} data-disabled={String(Boolean(move.leadSelection(item).disabled))} /><button onClick={() => move.open(item)}>移す:{item.id}</button></div>)}{move.overlays}</>
 }
 beforeEach(() => { renders = 0; net.move.mockReset().mockResolvedValue(undefined); net.reload.mockReset(); net.toast.mockReset() })
@@ -41,6 +41,17 @@ it('行の移動は確定まで送らず、キャンセルは入力を変えず�
   fireEvent.click(screen.getByText('未分類へ確定'))
   await waitFor(() => expect(net.move).toHaveBeenCalledWith(items[0], null))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+it('一覧を読み込んでいる間は確定しても送らず、読み終わってからなら送る', async () => {
+  const view = render(<Harness />)
+  fireEvent.click(screen.getByText('移す:one'))
+  view.rerender(<Harness loading />)
+  await act(async () => { fireEvent.click(screen.getByText('分類へ確定')) })
+  expect(net.move).not.toHaveBeenCalled()
+  view.rerender(<Harness />)
+  await act(async () => { fireEvent.click(screen.getByText('分類へ確定')) })
+  await waitFor(() => expect(net.move).toHaveBeenCalledWith(items[0], 'folder'))
 })
 
 it('まとめ移動は失敗した行だけを再送し、二重確定を止める', async () => {
