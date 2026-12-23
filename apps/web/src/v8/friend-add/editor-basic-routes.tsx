@@ -282,7 +282,7 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
         {visibleRoutes.length === 0 ? (
           <p className={styles.cardDesc}>条件に合う流入リンクはありません。名前を変えて探してください。</p>
         ) : null}</>}
-        <div className={styles.routeFoot}>
+        {!allRoutes || narrow ? <div className={styles.routeFoot}>
           {canEdit && !allRoutes ? (
             <Button href="/inflow-links" variant="text">
               <Plus size={16} aria-hidden="true" />流入リンクを新しく発行する
@@ -290,8 +290,8 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
           ) : null}
           {narrow ? <Button type="button" variant="text" onClick={() => setConditionsDialogOpen(true)}>対象をしぼる <OptionalBadge /></Button> : null}
           <span className={styles.spacer} aria-hidden="true" />
-          <span className={styles.countNote}>{allRoutes ? ALL_ROUTES_SHORT_LABEL : selectedCount > 0 ? `${selectedCount}つ選んでいます` : '選んでいません'}</span>
-        </div>
+          {allRoutes ? null : <span className={styles.countNote}>{selectedCount > 0 ? `${selectedCount}つ選んでいます` : '選んでいません'}</span>}
+        </div> : null}
         {routeError ? <p id="fa-routes-error" className={styles.fieldError} role="alert">{routeError}</p> : null}
         {!narrow ? (
           <div className={styles.narrowBox} aria-label="対象をしぼる" role="group">
