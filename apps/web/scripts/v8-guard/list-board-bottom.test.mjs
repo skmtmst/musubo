@@ -44,13 +44,14 @@ import EmptyList from './src/components/shared/empty-list';
 import FolderPanel from './src/components/shared/folder-panel';
 import Pagination from './src/components/shared/pagination';
 const noop=()=>{};
-function Toolbar(){return <ListToolbarFrame>
+function Toolbar(){const extras=globalThis.fixture.extras;return <><ListToolbarFrame>
   <ListToolbarRow as="form" onSubmit={e=>e.preventDefault()}>
     <ListToolbarSearchSlot><SearchField aria-label="名前・LINE名・タグ・メモで探す" value="" onChange={noop} onClear={noop} placeholder="名前・LINE名・タグ・メモで探す"/></ListToolbarSearchSlot>
     <Select aria-label="タグで絞り込む" size="content" value="" valuePrefix="タグ" onChange={noop} options={[{value:'',label:'タグ：すべて'}]}/>
     <FilterPopover open={false} onClose={noop} label="絞り込み" trigger={<FilterChip selected={false} showCheck={false} aria-haspopup="dialog" aria-expanded={false} onChange={noop}>絞り込み</FilterChip>}><span/></FilterPopover>
   </ListToolbarRow>
   <ListToolbarRow>
+    {extras?<span data-fixture-selected style={{fontSize:12,fontWeight:600,whiteSpace:'nowrap'}}>2 件選択中</span>:null}
     <ListToolbarEnd>
       <FavoriteFiltersMenu groups={[{id:'response',heading:'状態',items:[{id:'u',label:'未対応',selected:false,onSelect:noop}]}]}/>
       <PageSizeSelect label={null} options={[10,20,50]} value={20} onChange={noop}/>
@@ -58,7 +59,10 @@ function Toolbar(){return <ListToolbarFrame>
       <RowMenu appearance="box" label="一覧のほかの操作" items={[{id:'export',label:'表示中をCSVで書き出す',onSelect:noop}]}/>
     </ListToolbarEnd>
   </ListToolbarRow>
-</ListToolbarFrame>}
+</ListToolbarFrame>
+{extras?<div data-fixture-applied style={{display:'flex',gap:8,alignItems:'center'}}><span>行動スコア：10 点以上</span><button type="button" style={{marginLeft:'auto'}}>この条件を外す</button></div>:null}
+{extras?<p data-fixture-failed className="text-caption">絞り込みの選択肢を読み込めませんでした。<button type="button">もう一度読み込む</button></p>:null}
+</>}
 function Table({rows}){return <DataTable aria-label="一覧"><thead><TableHeadRow><Th>名前</Th><Th>状態</Th></TableHeadRow></thead><tbody>{Array.from({length:rows},(_,i)=><Tr key={i}><Td>見本 {i+1}</Td><Td>有効</Td></Tr>)}</tbody></DataTable>}
 function Fixture(){
   const {folders,state,rows}=globalThis.fixture;
@@ -208,5 +212,41 @@ test('窓を開く［絞り込み］は隣の選ぶ欄と同じ角、条件を�
     await page.addStyleTag({ content: '[data-part="filter-chip"]{border-radius:999px!important}' })
     const broken = await corners()
     assert.notEqual(broken.trigger, broken.select, '窓を開く札を丸く戻した故障を検出する')
+  } finally { await browser.close() }
+})
+
+test('道具の段の外の帯（絞り込み中・読めなかった知らせ）は全幅で1段ずつ並び、選択中の件数は隣の操作の真ん中', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    const facts = () => page.evaluate(() => {
+      const region = document.querySelector('[data-template-region="toolbar"]')
+      const frame = region.querySelector(':scope > [data-shared-part="list-toolbar"]')
+      const applied = region.querySelector('[data-fixture-applied]'), failed = region.querySelector('[data-fixture-failed]')
+      const selected = region.querySelector('[data-fixture-selected]')
+      const r = e => e.getBoundingClientRect()
+      const inner = r(region).width - parseFloat(getComputedStyle(region).paddingLeft) - parseFloat(getComputedStyle(region).paddingRight)
+      const neighbor = [...frame.querySelectorAll('button, [data-choice-field]')].map(r).filter(x => x.height > 20).sort((a, b) => Math.abs(a.top - r(selected).top) - Math.abs(b.top - r(selected).top))[0]
+      const mid = x => (x.top + x.bottom) / 2
+      return {
+        inner: Math.round(inner), applied: Math.round(r(applied).width), failed: Math.round(r(failed).width),
+        gapFrame: Math.round(r(applied).top - r(frame).bottom), gapFailed: Math.round(r(failed).top - r(applied).bottom),
+        selectedOffset: Math.round(Math.abs(mid(r(selected)) - mid(neighbor))),
+      }
+    })
+    for (const width of [1440, 1152]) {
+      await mount(page, width, 900, { folders: false, state: 'ready', rows: 3, extras: true })
+      const f = await facts()
+      const label = `${width} ${JSON.stringify(f)}`
+      assert.ok(Math.abs(f.applied - f.inner) <= 1 && Math.abs(f.failed - f.inner) <= 1, `帯が全幅にならない ${label}`)
+      assert.ok(f.gapFrame >= 12 && f.gapFailed >= 12, `帯が道具の段や隣の帯にくっつく・重なる ${label}`)
+      assert.ok(f.selectedOffset <= 2, `選択中の件数が隣の操作の真ん中からずれる ${label}`)
+    }
+    // 故障の検出：帯を全幅にする型の決まりを外すと縮んで横に並ぶ。
+    await mount(page, 1440, 900, { folders: false, state: 'ready', rows: 3, extras: true })
+    await page.addStyleTag({ content: '[data-template-region="toolbar"] > :is(div, p):not([data-shared-part]){flex:0 1 auto!important}' })
+    await paint(page)
+    const broken = await facts()
+    assert.ok(broken.applied < broken.inner - 1, '帯を全幅にする決まりを外した故障を検出する')
   } finally { await browser.close() }
 })

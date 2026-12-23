@@ -778,6 +778,9 @@
 :global(:root) .listBody .toolbar > :global([data-design-part='notice']) { flex: 1 0 100%; margin-block: 0; }
 :global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([data-design-part='notice']),
 :global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([role='status']) { flex: 1 0 100%; }
+/* 道具の段の外に置いた帯（絞り込み中・選択肢を読めなかった知らせなど）は、道具の段の下に1段ずつ全幅で縦に並べ、段の間は12。 */
+:global(:root) .listBody .toolbar:has(> :global([data-shared-part='list-toolbar'])):not([data-toolbar-row-gap]):not([data-notice-spacing]):not(:has(> [data-template-region='notice'], > :global([data-kpi-strip]))) { row-gap: var(--space-12); }
+:global(:root) .listBody .toolbar:has(> :global([data-shared-part='list-toolbar'])) > :is(div, p, section):not(:global([data-shared-part='list-toolbar'])):not(:empty) { flex: 1 0 100%; min-width: 0; margin-block: 0; }
 
 /* 入力不足の理由は対応するボタンの下に置く。 */
 .heading :global([data-heading-action]) { display: inline-flex; flex-direction: column; align-items: flex-end; }
