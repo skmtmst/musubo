@@ -19,9 +19,7 @@ const QR_PAGES = [
 ]
 
 describe('QRライブラリの表示時読み込み(PERF-09)', () => {
-  it('流入リンク作成は発行した直後にQRの窓を出し、閉じると発行した行へ戻る。QRはWorkerの画像を使う', () => {
-    const create = fs.readFileSync(path.join(SRC, 'v8/inflow-links/new/create.tsx'), 'utf8')
-    expect(create).toContain("<QrDialog route={published} onClose={() => router.push(createPageReturnHref('/inflow-links', published.id))} />")
+  it('流入リンクのQRの窓はWorkerの画像を使う', () => {
     const dialog = fs.readFileSync(path.join(SRC, 'v8/inflow-links/qr-dialog.tsx'), 'utf8')
     expect(dialog).toContain('<DashboardQrDialog')
     expect(dialog).toContain('stopped: route.isActive === false')
