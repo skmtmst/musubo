@@ -362,6 +362,19 @@ describe('操作の失敗', () => {
     expect(document.body.textContent).not.toContain('Internal Server Error')
   })
 
+  test('まとめて再開の返事を待つ間に書けなくなったら、止まった知らせだけを出し、失敗の知らせは重ねない', async () => {
+    let release!: (value: unknown) => void
+    update.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    await mount()
+    selectRow('会員更新リマインド')
+    fireEvent.click(await screen.findByRole('button', { name: '再開' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('s-unfiled', { isActive: true }))
+    act(() => rememberStaffIdentity({ id: 'scenario-viewer', role: 'viewer', permissionKeys: [] } as unknown as StaffMember))
+    await act(async () => { release({ success: true, data: {} }) })
+    expect(await screen.findByText(/1件は終わりました。残り0件はしていません。/)).toBeTruthy()
+    expect(screen.queryByText(/件を保存しました。残りは本人・権限/)).toBeNull()
+  })
+
   test('まとめて停止に失敗したら日本語で知らせる', async () => {
     bulkStop.mockRejectedValue(new Error('offline'))
     await mount()

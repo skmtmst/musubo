@@ -589,8 +589,10 @@ export default function ScenariosListV8() {
           if (!canWriteHere('publish')) throw new BulkRunStopped()
           const res = await api.scenarios.update(row.id, { isActive: next })
           if (!res.success) throw new Error(res.error)
-        }, { since, ownStopNotice: true, stopOnFailure: true, applies: row => row.isActive !== next && selectedIdsRef.current.has(row.id) })
-        if (!out || out.interrupted) { toggleFailure = stoppedMessage(out?.succeeded.length ?? 0, ids.length); throw new Error(toggleFailure) }
+        }, { since, stopOnFailure: true, applies: row => row.isActive !== next && selectedIdsRef.current.has(row.id) })
+        if (!out) { toggleFailure = stoppedMessage(0, ids.length); throw new Error(toggleFailure) }
+        /* 途中で止まったら、止まった知らせは仕組みが出す（店が変わっても届く）。失敗の知らせは重ねず、一覧を読み直す。 */
+        if (out.interrupted) return
         const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}。` : ''
         if (out.failed.length > 0) {
           for (const { cause } of out.failed) saveErrors.capture(cause)

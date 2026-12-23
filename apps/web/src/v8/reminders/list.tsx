@@ -399,12 +399,13 @@ export default function RemindersListV8() {
     if (bulkRunner.blocked) return false
     stopLock.current = true; setStopBusy(true); setStopError('')
     try {
+      /* 止まった知らせは仕組みが出す（店が変わって窓が閉じても、切り替える前の店の名前で届く）。 */
       const out = await bulkRunner.each(remaining, async (row) => {
         if (!moveAllowed.current) throw new BulkRunStopped()
         const response = await api.reminders.update(row.id, { isActive: false })
         if (!response.success) throw new Error(response.error)
         attempt.done.add(row.id)
-      }, { applies: stoppable, stopOnFailure: true, ownStopNotice: true })
+      }, { applies: stoppable, stopOnFailure: true })
       if (!out || !current()) return
       if (out.interrupted) { setStopError(`${formatNumber(ids.length)} 件中 ${formatNumber(attempt.done.size)} 件を保存しました。残りは本人・権限・LINEアカウントが変わったため送っていません。`); return false }
       const missingNote = out.missing.length ? `${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}。` : ''
@@ -658,7 +659,9 @@ export default function RemindersListV8() {
           const res = await api.reminders.update(row.id, { isActive: next })
           if (!res.success) throw new Error(res.error)
         }, { applies: row => statusKeyOf(row) === (next ? 'stopped' : 'active') && selectedIdsRef.current.has(row.id) })
-        if (!out || out.interrupted) throw new Error('stopped')
+        if (!out) throw new Error('stopped')
+        /* 途中で止まったら、止まった知らせは仕組みが出す。失敗の知らせは重ねず、一覧を読み直す。 */
+        if (out.interrupted) return
         for (const { cause } of out.failed) saveErrors.capture(cause)
         if (out.failed.length > 0) throw new Error(`${formatNumber(out.failed.length)}件の保存に失敗しました`)
         if (out.missing.length) notifyToast(`${formatNumber(out.missing.length)} 件は${BULK_MISSING_REASON}でした。ほかは${next ? '再開' : '一時停止'}しました。`, { tone: 'info' })
