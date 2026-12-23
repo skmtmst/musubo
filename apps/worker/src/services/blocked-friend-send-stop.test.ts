@@ -11,6 +11,7 @@ import { runActionRows, type ScenarioActionRow } from '../features/scenarios/sce
 import { runWebinarTriggerActions } from '../features/webinars/webinar-action-runner.js';
 import { isBlockedForSend } from './blocked-friend-send-stop.js';
 import { handleCarouselTap } from './carousel-tap.js';
+import { COUPON_DELIVERY_MESSAGE, CouponDeliveryBlockedError } from './coupon-delivery-error.js';
 import { fireEvent } from './event-bus.js';
 import { executeIncomingWebhookActions } from './incoming-webhook-actions.js';
 
@@ -334,4 +335,28 @@ test.each([
   const log = db.raw.prepare('SELECT status,actions_result FROM automation_logs').get() as { status: string; actions_result: string };
   expect(log.status).toBe('success');
   expect(log.actions_result.includes(NOT_SENT)).toBe(sent === 0);
+});
+
+test('古い自動化は、クーポンの停止を失敗、ブロック中を送らなかったとして分けて残す', async () => {
+  line.pushMessage.mockImplementation(async () => { throw new CouponDeliveryBlockedError(); });
+  db.raw.prepare(`INSERT INTO automations(id,line_account_id,name,event_type,conditions,actions,is_active) VALUES('old','a','古い案内','friend_add','{}',?,1)`)
+    .run(JSON.stringify(SEND_THEN_TAG));
+  const fire = async () => {
+    await fireEvent(db.db, 'friend_add', { friendId: 'f' }, 'token', 'a');
+    const log = db.raw.prepare('SELECT status,actions_result FROM automation_logs ORDER BY rowid DESC LIMIT 1').get() as { status: string; actions_result: string };
+    return { status: log.status, send: JSON.parse(log.actions_result)[0] };
+  };
+  expect(await fire()).toEqual({ status: 'partial', send: { action: 'send_message', success: false, error: COUPON_DELIVERY_MESSAGE } });
+  block();
+  expect(await fire()).toEqual({ status: 'success', send: { action: 'send_message', success: true, notSent: NOT_SENT } });
+  expect(line.pushMessage).toHaveBeenCalledTimes(1);
+  expect(tagged()).toBe(true);
+});
+
+test('自動化は、クーポンの停止を失敗として残し、送信の枠を閉じる', async () => {
+  line.pushMessage.mockImplementation(async () => { throw new CouponDeliveryBlockedError(); });
+  await run(await start());
+  expect(steps()[0]).toMatchObject({ status: 'failed', error_code: 'coupon_not_deliverable', error_message: COUPON_DELIVERY_MESSAGE });
+  expect(openReservations()).toBe(0);
+  expect(logs()).toBe(0);
 });
