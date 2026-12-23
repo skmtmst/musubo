@@ -134,6 +134,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   const { leaveTarget, confirmLeave, cancelLeave, guarded } = useUnsavedGuard({ dirty, busy: saving || duplicating || makeupEditState.busy })
 
   const [tags, setTags] = useState<Array<{ id: string; name: string }>>([])
+  const [tagsStatus, setTagsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
 
   async function duplicateSaved() {
     if (!eventId || !canDuplicate || saving || duplicating || loading) return
@@ -165,13 +166,21 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
   // R23横展開: 候補はこのイベントのアカウントだけ。切替で取り直す。
   useEffect(() => {
     let cancelled = false
+    setTagsStatus('loading')
     void api.tags
       .list(accountId ? { accountId } : undefined)
       .then((res) => {
-        if (!cancelled && res.success) setTags(res.data.map((t) => ({ id: t.id, name: t.name })))
+        if (cancelled) return
+        if (res.success) {
+          setTags(res.data.map((t) => ({ id: t.id, name: t.name })))
+          setTagsStatus('ready')
+        } else {
+          setTagsStatus('error')
+        }
       })
       .catch(() => {
-        // タグが取れなくてもフォームは使える。公開対象が「友だち全員」だけになる。
+        // タグが取れなくてもフォームは使える。欄には読み込めなかったことを出す。
+        if (!cancelled) setTagsStatus('error')
       })
     return () => {
       cancelled = true
@@ -413,7 +422,7 @@ export default function EventForm({ accountId, eventId, beforeSave }: EventFormP
         }} />
       </> : null} /> : null}
     {tab === 'slots' ? <SlotsTab accountId={accountId} eventId={eventId} slots={slots} setSlots={setSlots} operationAccounts={eventOperationAccounts(savedDraft, accountId)} /> : null}
-    {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} reservationUrls={reservationUrls} eventExamples={eventExamples} /> : null}
+    {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} tagsStatus={tagsStatus} reservationUrls={reservationUrls} eventExamples={eventExamples} /> : null}
     {beforeSave}
     {tab !== 'slots' ? <StickyBar destructive={tab === 'overview' && eventId && canDelete ? <Button variant="text" textTone="danger" onClick={() => { setDeleteError(''); setDeleteOpen(true) }} disabled={saving}>削除する</Button> : undefined} status={tab === 'overview'
       /* 変更のときは左端に［削除する］が入り幅が足りないので、説明の文は出さない（ボタンの名前で分かる）。 */
@@ -995,19 +1004,21 @@ function PublishTab({
   draft,
   update,
   tags,
+  tagsStatus,
   reservationUrls,
   eventExamples,
 }: {
   draft: EventDetail
   update: <K extends keyof EventDetail>(k: K, v: EventDetail[K]) => void
   tags: Array<{ id: string; name: string }>
+  tagsStatus: 'loading' | 'ready' | 'error'
   reservationUrls: React.ReactNode
   eventExamples: ReturnType<typeof eventExamplesForStyle>
 }) {
   // R23横展開(m18hと同じ形): 新しい候補にない公開対象タグは外して知らせる。
   const [tagPruned, setTagPruned] = useState(false)
   useEffect(() => {
-    if (tags.length === 0 || draft.visible_tag_id == null) return
+    if (tagsStatus !== 'ready' || tags.length === 0 || draft.visible_tag_id == null) return
     if (!tags.some((t) => t.id === draft.visible_tag_id)) {
       update('visible_tag_id', null)
       setTagPruned(true)
@@ -1026,7 +1037,7 @@ function PublishTab({
         description={<>ON: 定員に達したあとも申込を受け、待ちとして記録する<br />OFF: 定員に達したら締め切る<br />待ちの人は予約の件数に入りません。空きが出たら待ちの先頭へ自動で案内が送られ、本人が期限内に承諾すると確定します。申込者の画面から手動で次の方へ案内することもできます。</>}>キャンセル待ちを受ける</ToggleField>
       {tagPruned ? <Notice tone="warn" message="選んでいたタグは、今のアカウントにないため外しました。選び直してください。" onClose={() => setTagPruned(false)} /> : null}
       <Field label="公開対象" htmlFor="ev-visible-tag" note="絞ると、タグを持たない人にはイベントが存在しないものとして扱われます。URL を直接開いても表示されません。">
-        <SaveErrorField names={["visible_tag_id"]}><EntitySelect kind="tag" aria-label="公開対象" id="ev-visible-tag" value={draft.visible_tag_id ?? ''} onChange={(value) => update('visible_tag_id', value === '' ? null : value)}
+        <SaveErrorField names={["visible_tag_id"]}><EntitySelect kind="tag" aria-label="公開対象" id="ev-visible-tag" candidatesStatus={tagsStatus} value={draft.visible_tag_id ?? ''} onChange={(value) => update('visible_tag_id', value === '' ? null : value)}
           options={[{ value: '', label: '友だち全員' }, ...tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: `${tag.name} を持つ人だけ` }))]} /></SaveErrorField>
       </Field>
       <Field label="申込の締め切り" htmlFor="ev-entry-cutoff">
