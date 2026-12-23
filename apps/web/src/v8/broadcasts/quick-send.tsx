@@ -452,7 +452,7 @@ export default function QuickSendV8({
 
 
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy || draftSaving}>キャンセル</Button>
-          <Button type="button" variant="secondary" onClick={() => void handleSaveDraft()} disabled={busy || draftSaving || pending} lockedReason={editReason} busy={draftSaving} busyLabel="保存しています…">
+          <Button type="button" variant="secondary" onClick={() => void handleSaveDraft()} disabled={busy || draftSaving || pending} lockedReason={editReason} busy={draftSaving} busyLabel="保存中…">
             下書き保存
           </Button>
           <Button type="button" variant="primary" onClick={handleProceed} disabled={missingInputs.length === 0 && !canSend} lockedReason={operationReason} disabledReason={missingInputs.length === 0 && !operationReason && access.known ? sendDisabledReason : undefined} busy={busy} busyLabel="送っています…">
