@@ -89,13 +89,8 @@ export default function RegisterRouteDialog({ pools, scenarios, templates, tags,
   const picker = { size: 'full' as const, clearable: true, placeholder: '— 設定なし —', className: 'w-full' }
   return (
     <SaveErrorScope errors={saveErrors}><EditorSurface surface={surface} open title="流入元を作る" busy={saving} error={error || undefined} onCancel={onClose}
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose} disabled={saving}>キャンセル</Button>
-          <Button variant="primary" onClick={() => save()} disabled={saving} busy={saving}
-            missingInput={{ reason: missingInputsReason([{ label: '流入元の名前', value: form.name }, { label: 'URLに出る識別子', value: form.refCode }, { label: '渡すクーポン', value: !form.couponEnabled || Boolean(form.couponAssetId) }]), onPress: () => { validate() } }}>作る</Button>
-        </div>
-      }>
+      confirmLabel="作る" onConfirm={() => save()}
+      confirmMissingInput={{ reason: missingInputsReason([{ label: '流入元の名前', value: form.name }, { label: 'URLに出る識別子', value: form.refCode }, { label: '渡すクーポン', value: !form.couponEnabled || Boolean(form.couponAssetId) }]), onPress: () => { validate() } }}>
       <div className="space-y-3">
         <Field label="フォルダ" note="同じ協力会社や媒体を同じフォルダ名にすると、一覧でまとめて管理できます。空欄のまま保存すると未分類になります。">
           <SaveErrorField names={['genre', 'form.genre']}><TextField list="referral-genre-options" value={form.genre ?? ''} maxLength={80} placeholder="例：SNS（空欄なら未分類）"
