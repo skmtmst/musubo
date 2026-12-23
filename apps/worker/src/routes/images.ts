@@ -17,6 +17,8 @@ import { builtinFileScan, checkKeyGate, checkMediaGate } from '../services/file-
 import { isWebinarSource, privateImageKey, privateImageSignatureValid, publicDeliveryContentType, publicImageKey } from '../services/image-access.js';
 import { imageDimensions } from '../features/media/media-metadata/index.js';
 import { fail } from '../lib/fail.js';
+import { jstNow } from '@line-crm/db';
+import { findMediaReferences } from '../features/media/media-reference-guard.js';
 const images = new Hono<Env>();
 
 // 汎用画像の管理口は所有者をR2の記録から読む。未記録の古い画像は操作しない。
@@ -289,7 +291,30 @@ images.delete('/api/images/:key', requireRole('owner', 'admin', 'staff'), async 
   try {
     const key = c.req.param('key');
     if (key.startsWith('hq-templates/')) return c.json({success:false,error:'統括のファイルは統括の削除操作から外してください'},403);
-    if (!await ownedImage(c, key)) return fail(c, 404, 'IMAGE_NOT_FOUND');
+    const object = await ownedImage(c, key);
+    if (!object) return fail(c, 404, 'IMAGE_NOT_FOUND');
+    /*
+     * 上げた画像の住所は、来店スタンプ・自動応答・イベント・シナリオなどの本文に
+     * そのまま入る。登録メディアと違い台帳が無いので、使用元を全部見てから消す。
+     * 確かめてから消すまでの短い間に保存された使用先は拾えない（残る隙間）。
+     */
+    const accountId = object.customMetadata?.lineAccountId || null;
+    const found = await findMediaReferences(c.env.DB, { tokens: [key], mediaId: null, accountId, includeCovered: true });
+    if (found.skippedTables.length > 0 || found.usages.length > 0) {
+      const verified = found.skippedTables.length === 0;
+      const checkedAt = jstNow();
+      const data = {
+        usageCount: found.usages.length,
+        references: found.usages.map(row => ({ kind: row.refKind, name: row.name, href: row.href, state: row.state, scannedAt: checkedAt })),
+        checkedAt,
+        verified,
+        canDelete: false,
+        recommendedAction: 'review_references' as const,
+      };
+      return c.json(verified
+        ? { success: false, code: 'media_delete_blocked', error: `この画像は ${data.usageCount} か所で使われています。先に使用先から外してください。`, data }
+        : { success: false, code: 'media_delete_unverified', error: '使用先を確かめられなかったため削除できません。使用先を読み直してから、もう一度お試しください。', data }, 409);
+    }
     await c.env.IMAGES.delete(key);
     return c.json({ success: true, data: null });
   } catch (err) {

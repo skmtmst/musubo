@@ -308,3 +308,51 @@ describe('登録メディアの削除：確かめられない時と競合', () =
     expect(r2Calls.indexOf('r2.delete')).toBeGreaterThan(lastDb);
   });
 });
+
+describe('汎用の画像の削除（DELETE /api/images/:key）', () => {
+  it('使っていなければ消せる（対照）', async () => {
+    const res = await deleteImage();
+    expect(res.status).toBe(200);
+    expect(deletedKeys).toEqual([FLAT_KEY]);
+  });
+
+  it.each([
+    ['visit_stamp_card', () => {
+      run(`INSERT INTO visit_stamp_cards (id, tenant_id, name, settings_json) VALUES ('vc-1',?,'スタンプ',?)`, DEFAULT_TENANT_ID, JSON.stringify({ backgroundUrl: FLAT_URL }));
+      run(`INSERT INTO visit_stamp_card_accounts (card_id, line_account_id) VALUES ('vc-1','acc-1')`);
+    }],
+    ['auto_reply', () => {
+      run(`INSERT INTO auto_replies (id, keyword, match_type, response_type, response_content, line_account_id)
+        VALUES ('ar-1','画像','exact','image',?,'acc-1')`, JSON.stringify({ originalContentUrl: FLAT_URL }));
+    }],
+    ['event', () => run(`INSERT INTO events (id, name, og_image_url, line_account_id) VALUES ('ev-1','イベント',?,'acc-1')`, FLAT_URL)],
+    ['scenario_step', () => {
+      run(`INSERT INTO scenarios (id, name, trigger_type, line_account_id) VALUES ('sc-1','シナリオ','manual','acc-1')`);
+      run(`INSERT INTO scenario_steps (id, scenario_id, step_order, message_type, message_content) VALUES ('ss-1','sc-1',0,'image',?)`,
+        JSON.stringify({ originalContentUrl: FLAT_URL }).replaceAll('/', '\\/'));
+    }],
+    ['line_account', () => run(`UPDATE line_accounts SET icon_url = ? WHERE id = 'acc-1'`, FLAT_URL)],
+    ['nen_column', () => run(`INSERT INTO nen_columns (id, slug, title, article_url, image_url, line_account_id, created_at, updated_at) VALUES ('nc-1','col','コラム','https://example.com/a',?,'acc-1','2026-12-01','2026-12-01')`, FLAT_URL)],
+    ['booking_staff', () => run(`INSERT INTO staff (id, line_account_id, name, display_name, profile_image_url) VALUES ('stf-1','acc-1','山田','山田',?)`, FLAT_URL)],
+  ])('%s で使っていれば 409 で消さない', async (kind, seed) => {
+    seed();
+    await expectBlocked(await deleteImage(), kind);
+  });
+
+  it('同じ店のほかのアカウントで使っていても止め、名前は見せない', async () => {
+    run(`INSERT INTO events (id, name, image_url, line_account_id) VALUES ('ev-2','秘密のイベント',?,'acc-2')`, FLAT_URL);
+    const res = await deleteImage();
+    expect(res.status).toBe(409);
+    const text = await res.text();
+    expect(JSON.parse(text)).toMatchObject({ data: { references: [{ kind: 'event', name: null, href: null, state: 'unavailable' }] } });
+    expect(text).not.toContain('秘密のイベント');
+    expect(deletedKeys).toEqual([]);
+  });
+
+  it('ほかの店の画像は 404 のまま触らない', async () => {
+    imageTenant = 'tenant-B';
+    const res = await deleteImage();
+    expect(res.status).toBe(404);
+    expect(deletedKeys).toEqual([]);
+  });
+});
