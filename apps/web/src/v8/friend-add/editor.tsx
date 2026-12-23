@@ -226,7 +226,8 @@ function FriendAddEditor({ ruleId, inFlightTargets }: { ruleId?: string; inFligh
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: hasUnsavedChanges, busy: saving || enabling || duplicating, subject: '追加時の動きへの変更' })
 
   const validateStep = (target: Step) => {
-    const skipsScenario = rule.friendKind === 'returning' && definition.returningMode === 'none'
+    const hasInlineText = definition.messageType === 'text' && definition.messageText.trim().length > 0
+    const skipsScenario = (rule.friendKind === 'returning' && definition.returningMode === 'none') || hasInlineText
     const scenarioProblem = !definition.scenarioId && !skipsScenario
       ? '実際に配信するシナリオを決めてください。'
       : ''

@@ -27,9 +27,9 @@ it('選んだ友だち情報を同じ実名の札で表示し、2項目を区別
   net.fields.mockResolvedValue({ success: true, data: [{ fieldKey: 'pet_name', name: 'ペットの名前' }, { fieldKey: 'pet_breed', name: 'ペットの種類' }] })
   net.vars.mockResolvedValue({ success: true, data: [{ varKey: 'business_hours', name: '営業時間' }] })
   const { container } = render(<Host />)
-  await waitFor(() => expect((screen.getByRole('button', { name: '項目を選ぶ', exact: true }) as HTMLButtonElement).disabled).toBe(false))
+  await waitFor(() => expect((screen.getByRole('button', { name: '差し込む', exact: true }) as HTMLButtonElement).disabled).toBe(false))
   for (const label of ['ペットの名前', 'ペットの種類']) {
-    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: '差し込む', exact: true }))
     fireEvent.click(await screen.findByRole('button', { name: `${label}を差し込む` }))
   }
   const editor = screen.getByRole('textbox', { name: '返す文' })

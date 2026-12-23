@@ -74,7 +74,7 @@ describe('EvVO5 開始のきっかけの6種', () => {
       expect(tile.textContent, label).toContain(notReady.has(label) ? 'まだ使えません' : label === '友だち追加' ? '設定済み' : '足せます')
     }
     expect(screen.getAllByText('まだ使えません')).toHaveLength(4)
-    expect(screen.getByText('フォーム回答・予約確定・手動開始・API・Webhook をきっかけにする口は、まだ繋がっていません。繋がると、ここから足せるようになります。')).toBeTruthy()
+    expect(screen.queryByText(/きっかけにする口は、まだ繋がっていません/)).toBeNull()
   })
 })
 

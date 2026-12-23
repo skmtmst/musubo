@@ -88,7 +88,7 @@ describe('実際の統括編集とパンくずの所有', () => {
     await screen.findByRole('heading', { name: `${kind}を作る` })
     expect(crumbs?.find((item) => item.href === '/templates')).toBeUndefined()
     expect(crumbs?.find((item) => item.href === '/hq/templates')?.onSelect).toBeTypeOf('function')
-    fireEvent.change(screen.getByPlaceholderText(kind === '質問' ? '例：継続の意思をうかがう' : '例：夏の定番5点'), { target: { value: '案内' } })
+    fireEvent.change(kind === '質問' ? screen.getByLabelText('テンプレート名') : screen.getByPlaceholderText('例：夏の定番5点'), { target: { value: '案内' } })
     fireEvent.change(screen.getByLabelText(kind === '質問' ? /^質問文/ : /本文（/), { target: { value: 'どちらにしますか？' } })
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await screen.findByRole('dialog', { name: '保存しました。アカウントに配りますか？' })

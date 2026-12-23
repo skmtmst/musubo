@@ -8,6 +8,8 @@ import { ArrowRight, Check, ClipboardList, Link2, Plus, Workflow } from 'lucide-
 import type { TagGroup } from '@line-crm/shared'
 import { api, type TagDefinition } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
+import { useAccountStyle } from '@/hooks/use-account-style'
+import { tagNamePlaceholderForStyle } from '@/lib/style-examples'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
 import Button from '@/components/shared/button'
@@ -58,6 +60,8 @@ function TagCreate() {
   const router = useRouter()
   const params = useSearchParams()
   const { selectedAccountId } = useAccount()
+  const { data: accountStyle } = useAccountStyle(selectedAccountId)
+  const tagNamePlaceholder = tagNamePlaceholderForStyle(accountStyle?.style)
   const staffRole = useStaffRole()
   const canEditFolders = canManageRole(staffRole)
   const copyId = params.get('copy') ?? ''
@@ -264,7 +268,7 @@ function TagCreate() {
               aria-describedby={nameError ? 'tag-name-error' : undefined}
               value={name}
               maxLength={80}
-              placeholder="例：定期購入者"
+              placeholder={tagNamePlaceholder}
               aria-required="true"
               onChange={(event) => { setName(event.target.value); setNameError('') }}
             /></SaveErrorField>

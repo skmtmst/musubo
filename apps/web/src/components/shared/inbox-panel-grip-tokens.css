@@ -1,0 +1,5 @@
+:root {
+  --tpl-inbox-grip-w: 32px;               /* 会話の右端のつまみの幅（押せる広さ） */
+  --tpl-inbox-grip-h: 64px;
+  --tpl-inbox-grip-top: 16px;
+}

@@ -526,3 +526,12 @@ describe('発行の3回押しの組み合わせ', () => {
     }
   })
 })
+
+it('見分けるための文字の欄に半角英数字・ハイフンの説明が最初から表示される', async () => {
+  await mount()
+  const refInput = document.getElementById('ir-ref') as HTMLInputElement
+  expect(refInput).not.toBeNull()
+  const field = refInput.closest('[class]')?.parentElement?.parentElement ?? host
+  expect(field.textContent).toContain('半角英数字')
+  expect(field.textContent).toContain('ハイフン')
+})

@@ -1,6 +1,7 @@
 'use client'
 
 import Button from '@/components/shared/button'
+import { FieldError } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
 import { Loader } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
@@ -18,13 +19,14 @@ type Guide = { left: number; top: number; width: number; height: number }
  * 左に入れた画像と枠、右に大きさの説明と［この範囲で使う］［選び直す］。枠の比は形に合わせて固定し、
  * 枠の中に今の形のボタンの区切りを白い線で重ねる。作っている間は画像の上に処理中を重ね、ボタンは押せない。
  */
-export function ImageCropPanel({ crop, dims, guides, label, disabled }: {
+export function ImageCropPanel({ crop, dims, guides, label, disabled, error }: {
   crop: ImageCrop
   dims: { width: number; height: number }
   guides: Guide[]
   /** タブがあるとき、どのタブの画像か。 */
   label?: string
   disabled?: boolean
+  error?: string | null
 }) {
   const source = crop.open
   const drag = useRef<{ kind: 'move' | CropCorner; x: number; y: number; rect: CropRect } | null>(null)
@@ -69,7 +71,12 @@ export function ImageCropPanel({ crop, dims, guides, label, disabled }: {
   }
 
   return (
-    <div ref={row} className={styles.cropRow} data-testid="rich-menu-image-crop">
+    <div
+      ref={row}
+      className={error ? `${styles.cropRow} ${styles.cropRowError}` : styles.cropRow}
+      data-testid="rich-menu-image-crop"
+      data-invalid={error ? 'true' : undefined}
+    >
       <div className={styles.cropStage} style={{ width: source.size.w * scale, height: source.size.h * scale }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- 手元の blob を枠と同じ座標で重ねるため素の img を使う */}
         <img className={styles.cropImage} src={source.url} alt={label ? `${label}に入れた画像` : '入れた画像'} draggable={false} />
@@ -111,8 +118,9 @@ export function ImageCropPanel({ crop, dims, guides, label, disabled }: {
         </p>
         <p className={styles.cropSideHint}>白い線がボタンの区切りです</p>
         {crop.stretchProblem ? <Notice tone="danger" message={crop.stretchProblem} /> : null}
+        <FieldError id={`rich-menu-crop-error-${source.index}`}>{error}</FieldError>
         <div className={styles.cropButtons}>
-          <Button type="button" variant="primary" fullWidth disabled={locked || Boolean(crop.stretchProblem)} onClick={() => void crop.use()}>この範囲で使う</Button>
+          <Button type="button" variant="primary" fullWidth disabled={locked || Boolean(crop.stretchProblem)} data-crop-confirm="true" onClick={() => void crop.use()}>この範囲で使う</Button>
           <Button type="button" fullWidth disabled={locked} onClick={() => crop.repick(source.index)}>{crop.stretchProblem ? '別の画像を選ぶ' : '選び直す'}</Button>
         </div>
       </div>

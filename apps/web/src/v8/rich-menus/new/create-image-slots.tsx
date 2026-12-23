@@ -81,6 +81,7 @@ type RenderSingleImageSlotContext = {
   busy: boolean
   clearPendingImage: (index: number) => void
   crop: ImageCrop
+  cropError?: string | null
   guidesFor: (index: number) => Guide[]
   host: RichMenuCreateHost | undefined
   setImageGuideOpen: Dispatch<SetStateAction<boolean>>
@@ -90,7 +91,7 @@ type RenderSingleImageSlotContext = {
   slotImage: (index: number) => { src: string; name: string; dims: { w: number; h: number; } | null; kb: number | null; removable: boolean; } | null
 }
 
-export function renderSingleImageSlot({ accountId, busy, clearPendingImage, crop, guidesFor, host, setImageGuideOpen, setImagePickTarget, setMediaPickerOpen, size, slotImage }: RenderSingleImageSlotContext) {
+export function renderSingleImageSlot({ accountId, busy, clearPendingImage, crop, cropError, guidesFor, host, setImageGuideOpen, setImagePickTarget, setMediaPickerOpen, size, slotImage }: RenderSingleImageSlotContext) {
     const dims = RICH_MENU_DIMENSIONS[size]
     const image = slotImage(0)
     const imageOk = image?.dims ? image.dims.w === dims.width && image.dims.h === dims.height : null
@@ -104,7 +105,7 @@ export function renderSingleImageSlot({ accountId, busy, clearPendingImage, crop
     if (crop.open?.index === 0) {
       return (
         <>
-          <ImageCropPanel crop={crop} dims={dims} guides={guidesFor(0)} disabled={!canEdit} />
+          <ImageCropPanel crop={crop} dims={dims} guides={guidesFor(0)} disabled={!canEdit} error={cropError} />
           {guideLink}
         </>
       )
@@ -211,7 +212,7 @@ export function renderTabSlot({ accountId, busy, clearPendingImage, crop, group,
   }
 
 /** タブがあるときの「使う範囲を選ぶ」。タブの枠の並びの下に、カードの幅で出す。 */
-export function renderTabCropPanel({ busy, crop, guidesFor, size, tabLabel }: { busy: boolean; crop: ImageCrop; guidesFor: (index: number) => Guide[]; size: 'large' | 'compact'; tabLabel: (index: number) => string }) {
+export function renderTabCropPanel({ busy, crop, cropError, guidesFor, size, tabLabel }: { busy: boolean; crop: ImageCrop; cropError?: string | null; guidesFor: (index: number) => Guide[]; size: 'large' | 'compact'; tabLabel: (index: number) => string }) {
   if (!crop.open) return null
-  return <ImageCropPanel crop={crop} dims={RICH_MENU_DIMENSIONS[size] ?? RICH_MENU_DIMENSIONS.large} guides={guidesFor(crop.open.index)} label={tabLabel(crop.open.index)} disabled={busy} />
+  return <ImageCropPanel crop={crop} dims={RICH_MENU_DIMENSIONS[size] ?? RICH_MENU_DIMENSIONS.large} guides={guidesFor(crop.open.index)} label={tabLabel(crop.open.index)} disabled={busy} error={cropError} />
 }

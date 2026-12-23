@@ -621,6 +621,12 @@
   flex-wrap: wrap;
 }
 
+.cropRowError {
+  padding: 12px;
+  border: 1.5px solid var(--color-danger);
+  border-radius: var(--radius-card);
+}
+
 .cropStage {
   position: relative;
   flex-shrink: 0;

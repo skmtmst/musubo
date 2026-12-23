@@ -61,7 +61,11 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
     chatId: selectedChatId, friendId, selectedAccountId, conversationAccountId, surface: showSchedulePanel ? 'chat_schedule' : 'chat', canEdit: canInsertTemplate,
     busy: Boolean(sending || scheduling || scheduleStale), target: showSchedulePanel ? scheduleTextRef : textareaRef, value: messageContent, onValueChange: setMessageContent, maxLength: MESSAGE_MAX_LENGTH,
   })
-  const templateLockReason = usePermissionLockReason(canInsertTemplate)
+  const rawTemplateLockReason = usePermissionLockReason(canInsertTemplate)
+  const templateLockReason = typeof staffRole === 'string' ? rawTemplateLockReason : undefined
+  const busySending = Boolean(sending || scheduling)
+  const busyToolTitle = busySending ? '送信中です。完了してから操作してください。' : undefined
+  const insertLockReason = !canInsertTemplate ? templateLockReason : interpolation.lockedReason
   return (<InboxComposer
     data-inbox-v4="composer"
     data-drop-over={!showMemoEditor && dropOver ? '' : undefined}
@@ -133,6 +137,9 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
           variant="secondary"
           size={'compact'}
           type="button"
+          lockedReason={templateLockReason}
+          disabled={busySending}
+          title={busyToolTitle}
           onClick={() => setShowTemplatePicker(true)}>
           <FileText aria-hidden="true" size={16} />
           テンプレートを選択
@@ -147,7 +154,16 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
           {(<Settings2 aria-hidden="true" size={16} />)}
           送信の設定
         </InboxToolButton>
-
+        <InterpolationPicker
+          triggerVariant="inbox-tool"
+          catalog={interpolation.catalog}
+          scopeKey={interpolation.scopeKey}
+          onInsert={interpolation.insert}
+          lockedReason={insertLockReason}
+          disabled={busySending || !canInsertTemplate}
+          title={busyToolTitle}
+          canChangeNow={interpolation.canChangeNow}
+        />
 
         {/* ★V8 B-6：［添付］の道具はやめ、入力欄の左下のクリップから選ぶ（M0393「7. 添付」）。v7 は今までの［画像］。 */}
         {(null)}
@@ -297,7 +313,6 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
         tokenNames={tokenNames}
         extraTokens={[...CHAT_INSERT_TOKENS, ...interpolation.tokens]}
         markUnknown />
-      <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} onInsert={interpolation.insert} lockedReason={interpolation.lockedReason} disabled={sending || scheduling || !canInsertTemplate} canChangeNow={interpolation.canChangeNow} />
       <InboxResolvedText preview={preview} content={messageContent} tokenNames={tokenNames} extraTokens={interpolation.tokens} scope={selectedChatId} />
 
       <InboxDraftCount

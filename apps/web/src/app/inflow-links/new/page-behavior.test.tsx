@@ -198,7 +198,8 @@ describe('友だち追加URLの新規作成(実React)', () => {
 
     await setValue(byId('ir-ref'), 'audit-sample')
 
-    expect(host.textContent).not.toContain('半角英数字')
+    // 欄の下の説明（使える文字）はいつも出る。消えるのは誤りの文だけ。
+    expect(host.textContent).not.toContain('半角英数字・_・ハイフンで1〜64文字にしてください')
     expect(host.textContent).toContain('/r/audit-sample')
     expect(api.create).not.toHaveBeenCalled()
   })

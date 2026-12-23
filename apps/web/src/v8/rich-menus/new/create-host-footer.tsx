@@ -7,22 +7,25 @@ const UNKNOWN_SIZE = 'メニューのサイズを確認できないため'
 const RETRY = '。画面を読み直すか新しく作り直してください'
 
 /** 統括のリッチメニュー作成の下の帯（キャンセル・下書きを保存・配る／次へ）。サイズが分からない間は保存も配布も止める。 */
-export function HqRichMenuFooterActions({ host, publishStep, busy, saving, sizeKnown, nextText, onSave, onNext }: {
+export function HqRichMenuFooterActions({ host, publishStep, busy, cropPending = false, saving, sizeKnown, nextText, onSave, onNext }: {
   host: RichMenuCreateHost
   publishStep: boolean
   busy: boolean
+  /** 画像の範囲を確定している間は、未確定の画像が抜けたまま保存・終了しないよう下書き保存とキャンセルを止める。 */
+  cropPending?: boolean
   saving: boolean
   sizeKnown: boolean
   nextText: string
   onSave: (distribute: boolean) => void
   onNext: () => void
 }) {
-  const saveBlocked = busy || !host.canOperate || !sizeKnown
+  const draftBlocked = busy || cropPending
+  const saveBlocked = draftBlocked || !host.canOperate || !sizeKnown
   const saveButton = (
     <Button
       type="button"
       disabled={saveBlocked}
-      title={!sizeKnown ? `${UNKNOWN_SIZE}保存できません${RETRY}` : undefined}
+      title={!sizeKnown ? `${UNKNOWN_SIZE}保存できません${RETRY}` : cropPending ? '画像の範囲を決めてください' : undefined}
       busy={publishStep ? saving || host.busy : saving}
       busyLabel="保存中…"
       onClick={() => onSave(false)}
@@ -32,7 +35,7 @@ export function HqRichMenuFooterActions({ host, publishStep, busy, saving, sizeK
   )
   return (
     <>
-      <Button type="button" onClick={host.onCancel} disabled={busy}>キャンセル</Button>
+      <Button type="button" onClick={host.onCancel} disabled={draftBlocked}>キャンセル</Button>
       {saveButton}
       {publishStep ? (
         <Button

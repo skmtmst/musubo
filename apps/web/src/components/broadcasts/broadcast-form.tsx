@@ -319,7 +319,7 @@ export default function BroadcastForm({
   )
   const [testHistory, setTestHistory] = useState<TestSendView[]>([])
   const [previewConfirmed, setPreviewConfirmed] = useState(visualQaAugustCampaign)
-  const { error, setError, setValidationError, resolveValidationError } = useBroadcastFormError()
+  const { error, isValidationError, validationProblem, setError, setValidationError, resolveValidationError } = useBroadcastFormError()
 
   /*
    * 二者承認（m12a / 設計 A-1・A-4）。確認の窓を開いたときに境目と
@@ -826,7 +826,7 @@ export default function BroadcastForm({
   })
   /** 検査で落ちたとき。メッセージの段の不備は欄で知らせて移り、ほかの段は帯（［〇〇へ移動］つき）。 */
   const rejectValidation = (validationError: string) => {
-    if (validationStep() === 'message' && fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return }
+    if (validationStep() === 'message' && fields.submit().length > 0) { setValidationError('保存できません。赤い枠の欄を確認してください。', validationError); return }
     if (validationError === validate()) setValidationError(validationError)
     else setError(validationError)
   }
@@ -1186,7 +1186,9 @@ export default function BroadcastForm({
     resolveValidationError(liveValidationProblem)
   }, [liveValidationProblem, resolveValidationError])
   const validationMoveStep: 'basic' | 'audience' | 'message' | null =
-    currentStep && error && error === liveValidationProblem ? validationStep() : null
+    currentStep && error && ((isValidationError && validationProblem === liveValidationProblem) || error === liveValidationProblem)
+      ? validationStep()
+      : null
   /*
    * 段を移動したあと、直す欄へ焦点を移す。押した位置（下部追従バー）に
    * 取り残されると、キーボードだけの操作では修正欄へたどり着けない。
