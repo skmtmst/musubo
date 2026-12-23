@@ -366,7 +366,7 @@ describe('V8 メッセージを作る・編集', () => {
     await flush()
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('{{name}}')
     expect(screen.getByText('8 / 5,000')).toBeTruthy()
-    expect(screen.getByText('文字数は差し込み記号を含みます。実際の文字数は受け取る人ごとに変わります。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '文字数の数え方' })).toBeTruthy()
   })
 
   it('本文の文字数は絵文字を1文字と数える（Worker と同じ数え方）', async () => {
