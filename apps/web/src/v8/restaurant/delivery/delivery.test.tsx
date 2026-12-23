@@ -835,6 +835,39 @@ describe('Uberの接続と未完成の操作を分ける', () => {
     await waitFor(() => expect(fixture.bulkSoldOut).toHaveBeenCalledWith('account-1', ['other'], true, { expectedStoreId: 'store-1', expectedItems: [{ id: 'other', version: 1, target: 'menu-other' }] }))
   })
 
+  it('品切れのまとめて操作は、今見えていて選んだ商品だけを送り、絞り込みで隠れた選択は送らない', async () => {
+    const tofu = { ...menuItem('tofu', '豆腐ハンバーグ'), services: [{ service: 'demaecan', label: '出前館' }] }
+    const curry = { ...menuItem('curry', 'カレー弁当'), services: [{ service: 'demaecan', label: '出前館' }] }
+    fixture.menuItems.mockResolvedValue({ success: true, store: { id: 'store-1', name: '架空店' }, items: [tofu, curry] })
+    fixture.bulkSoldOut.mockResolvedValue({ updated: ['curry'], failed: [] })
+    at('/restaurant-test/delivery?view=sold-out')
+    render(<DeliveryPage />)
+    fireEvent.click(await screen.findByLabelText('豆腐ハンバーグを選ぶ'))
+    fireEvent.change(screen.getByRole('searchbox', { name: '商品名で探す' }), { target: { value: 'カレー' } })
+    await waitFor(() => expect(screen.queryByText('豆腐ハンバーグ')).toBeNull())
+    fireEvent.click(screen.getByLabelText('カレー弁当を選ぶ'))
+    fireEvent.click(screen.getByRole('button', { name: '選んだ商品を品切れにする' }))
+    await waitFor(() => expect(fixture.bulkSoldOut).toHaveBeenCalledTimes(1))
+    expect(fixture.bulkSoldOut).toHaveBeenCalledWith('account-1', ['curry'], true, { expectedStoreId: 'store-1', expectedItems: [{ id: 'curry', version: 1, target: 'menu-curry' }] })
+  })
+
+  it('品切れのまとめて操作を続けて2回押しても、送るのは1回だけ', async () => {
+    const curry = { ...menuItem('curry', 'カレー弁当'), services: [{ service: 'demaecan', label: '出前館' }] }
+    fixture.menuItems.mockResolvedValue({ success: true, store: { id: 'store-1', name: '架空店' }, items: [curry] })
+    let release: (value: { updated: string[]; failed: string[] }) => void = () => {}
+    fixture.bulkSoldOut.mockImplementation(() => new Promise(resolve => { release = resolve }))
+    at('/restaurant-test/delivery?view=sold-out')
+    render(<DeliveryPage />)
+    fireEvent.click(await screen.findByLabelText('カレー弁当を選ぶ'))
+    const button = screen.getByRole('button', { name: '選んだ商品を品切れにする' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(fixture.bulkSoldOut).toHaveBeenCalledTimes(1))
+    release({ updated: ['curry'], failed: [] })
+    await waitFor(() => expect(screen.getByText('1品を品切れにしました。')).toBeTruthy())
+    expect(fixture.bulkSoldOut).toHaveBeenCalledTimes(1)
+  })
+
   it('商品の個別変更も表示した版と接続先を送る', async () => {
     const other = { ...menuItem('other', '他社だけの商品'), services: [{ service: 'demaecan', label: '出前館' }] }
     fixture.menuItems.mockResolvedValue({ success: true, store: { id: 'store-1', name: '架空店' }, items: [other] })
