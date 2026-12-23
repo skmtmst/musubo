@@ -197,7 +197,7 @@ describe('#699 タグ付与後の副作用の工程別台帳', () => {
     ]);
     const byStep = Object.fromEntries(rows.map((r) => [r.step_key, r]));
     expect(byStep.scenario_enroll.status).toBe('failed');
-    expect(byStep.scenario_enroll.last_error).toMatch(/enroll outage/);
+    expect(byStep.scenario_enroll.last_error).toBe('シナリオ登録の途中でエラーが起きました');
     // 落ちたのはシナリオ登録だけ。ほかの工程は巻き添えにせず済ませる。
     expect(byStep.mileage.status).toBe('completed');
     expect(byStep.event_tag_change.status).toBe('completed');
@@ -346,7 +346,7 @@ describe('#699 タグ付与後の副作用の工程別台帳', () => {
     const reopened = ledger(raw).find((r) => r.step_key === 'event_tag_change')!;
     expect(reopened.status).toBe('pending');
     expect(reopened.attempt_count).toBe(1);
-    expect(reopened.last_error).toMatch(/d1 read failed/);
+    expect(reopened.last_error).toBe('タグ変化イベントの発火の途中でエラーが起きました');
 
     await retryFriendTagSideEffects(db, 'friend-1', 'tag-1');
     expect(counts(raw).tagChangeScores).toBe(1); // 同じ付与の再開は安定IDで二重加点しない
@@ -448,7 +448,7 @@ describe('#699 タグ付与後の副作用の工程別台帳', () => {
     const row = ledger(raw).find((r) => r.step_key === 'scenario_enroll')!;
     expect(row.status).toBe('failed');
     expect(row.attempt_count).toBe(FRIEND_TAG_SIDE_EFFECT_MAX_ATTEMPTS);
-    expect(row.last_error).toMatch(/enroll outage/);
+    expect(row.last_error).toBe('シナリオ登録の途中でエラーが起きました');
 
     expect(await countStuckFriendTagSideEffectRuns(db)).toBe(1);
     // 上限に達して止まった時点で1件だけ出る。毎回の失敗では出さない。
@@ -460,6 +460,26 @@ describe('#699 タグ付与後の副作用の工程別台帳', () => {
     });
   });
 
+  test('例外の文は台帳・お知らせ・記録のどこにも出さず、決まった理由だけを残す', async () => {
+    const { db, raw } = await setup();
+    // 前の版が残した生の例外の文。記録の更新だけが落ちても、お知らせへ写さない。
+    startEnrollOutage(raw);
+    await expect(attachTagAndFireSideEffects(db, 'friend-1', 'tag-1')).rejects.toThrow();
+    raw.exec(`UPDATE friend_tag_side_effect_runs SET last_error = '顧客の本文 old', attempt_count = ${FRIEND_TAG_SIDE_EFFECT_MAX_ATTEMPTS - 1}
+       WHERE step_key = 'scenario_enroll'`);
+    raw.exec(`DROP TRIGGER t_enroll_outage;
+      CREATE TRIGGER t_enroll_outage BEFORE INSERT ON friend_scenarios BEGIN SELECT RAISE(ABORT, '顧客の本文 new'); END;
+      CREATE TRIGGER t_ledger_outage BEFORE UPDATE OF last_error ON friend_tag_side_effect_runs BEGIN SELECT RAISE(ABORT, '台帳 outage'); END`);
+    await attachTagAndFireSideEffects(db, 'friend-1', 'tag-1');
+    // 状態は走行中のまま残り、上限に達しているので止まった扱いになる。
+    const notices = stuckNotices(raw);
+    expect(notices).toHaveLength(1);
+    expect(notices[0].body).toContain('理由: シナリオ登録の途中でエラーが起きました');
+    expect(JSON.parse(notices[0].metadata!).lastError).toBe('シナリオ登録の途中でエラーが起きました');
+    expect(JSON.stringify([notices, errorSpy.mock.calls])).not.toMatch(/顧客の本文|outage/);
+    expect(errorSpy.mock.calls.map((call) => String(call[0])).join('\n')).toContain('"failureKind":"error"');
+  });
+
   test('タグを外して付け直すと、工程は新しい付与としてすべて開き直る', async () => {
     const { db, raw } = await setup();
     startEnrollOutage(raw);
@@ -468,9 +488,7 @@ describe('#699 タグ付与後の副作用の工程別台帳', () => {
     endEnrollOutage(raw);
     const first = ledger(raw);
     const firstAssignedAt = first[0].assigned_at;
-    expect(first.find((r) => r.step_key === 'scenario_enroll')!.last_error).toMatch(
-      /enroll outage/,
-    );
+    expect(first.find((r) => r.step_key === 'scenario_enroll')!.last_error).toBe('シナリオ登録の途中でエラーが起きました');
 
     raw.prepare(`DELETE FROM friend_tags WHERE friend_id = 'friend-1'`).run();
     raw.prepare(`DELETE FROM friend_scenarios WHERE friend_id = 'friend-1'`).run();
