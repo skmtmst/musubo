@@ -21,7 +21,7 @@ const ACCEPTED_TYPES = ['image/png', 'image/jpeg']
 
 /**
  * 画像を入れてから決まるまで（入れる→真ん中の範囲で自動で決める→リッチメニュー用の画像にする→決まった）の状態。
- * 直したい人だけ［範囲を調整する］で範囲を選ぶ形（open）を開く。画像を作っている間は working。
+ * 範囲を変えたい人だけ［範囲を調整する］で範囲を選ぶ形（open）を開く。画像を作っている間は working。
  */
 export function useImageCrop({ dims, onCommit, onError, onRepick }: Options) {
   const ratio = dims.width / dims.height

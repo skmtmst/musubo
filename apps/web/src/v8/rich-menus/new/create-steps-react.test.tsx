@@ -553,7 +553,7 @@ it('統括の画像ファイルも再読込後に残す', async () => {
   const input = host.querySelector('input[type="file"]') as HTMLInputElement
   await act(async () => { fireEvent.change(input, { target:{ files:[file] } }) })
   await settle()
-  // 入れた画像は真ん中の範囲で自動で決まり、範囲を選ぶ形は開かない。直したい人だけ［範囲を調整する］から開く。
+  // 入れた画像は真ん中の範囲で自動で決まり、範囲を選ぶ形は開かない。範囲を変えたい人だけ［範囲を調整する］から開く。
   expect(screen.queryByTestId('rich-menu-image-crop')).toBeNull()
   await act(async () => { fireEvent.click(screen.getAllByRole('button', { name:'範囲を調整する' })[0]!) })
   await settle()
