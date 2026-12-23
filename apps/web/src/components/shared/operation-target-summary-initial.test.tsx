@@ -83,3 +83,26 @@ it('ID が一致しないときは別の選択中アカウントの名前で穴�
   expect(region.queryByText('別の店')).toBeNull()
   expect(region.getByText('名前を確認できません')).toBeTruthy()
 })
+
+it('選択中の名前と一覧の名前が違うときは一覧の名前を出し、選択中の名前は一覧に無いときだけ使う', async () => {
+  await loadAdminVersionDetail()
+  state.accountCtx = {
+    selectedAccountId: 'account-a',
+    selectedAccount: { id: 'account-a', name: 'account-a' },
+    accounts: [{ id: 'account-a', name: '本店' }],
+  }
+  render(<OperationTargetSummary accounts={[{ id: 'account-a' }]} />)
+  const region = within(screen.getByRole('region', { name: '操作の対象' }))
+  expect(region.getByText('本店')).toBeTruthy()
+  expect(region.queryByText('account-a')).toBeNull()
+  cleanup()
+
+  state.accountCtx = {
+    selectedAccountId: 'acc-new',
+    selectedAccount: { id: 'acc-new', name: '新しい店' },
+    accounts: [{ id: 'acc-other', name: '別の店' }],
+  }
+  render(<OperationTargetSummary accounts={[{ id: 'acc-new' }]} />)
+  expect(within(screen.getByRole('region', { name: '操作の対象' })).getByText('新しい店')).toBeTruthy()
+  expect(state.loadLineAccounts).not.toHaveBeenCalled()
+})
