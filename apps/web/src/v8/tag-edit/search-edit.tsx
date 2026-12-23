@@ -261,10 +261,11 @@ function ConditionControls({
             kind="friend_field" aria-label="友だち情報の項目"
             value={condition.key ?? ''}
             disabled={referenceErrors.fields}
+            candidatesStatus={referenceErrors.fields ? 'error' : 'ready'}
             onChange={(key) => onChange({ ...condition, key })}
             options={optionsWithCurrent(
               fields.map((field) => ({ ...entityOptionMetadata(field), value: field.fieldKey, label: field.name })),
-              condition.key ?? '',
+              referenceErrors.fields ? condition.key ?? '' : '',
               '選択済みの友だち情報',
               referenceErrors.fields ? '友だち情報を読み込めませんでした' : fields.length ? '友だち情報を選ぶ' : '友だち情報がありません',
             )}
@@ -304,10 +305,11 @@ function ConditionControls({
           aria-label="対応マーク"
           value={rawValue}
           disabled={referenceErrors.marks}
+          candidatesStatus={referenceErrors.marks ? 'error' : 'ready'}
           onChange={(value) => onChange({ ...condition, value })}
           options={optionsWithCurrent(
             marks.map((mark) => ({ ...entityOptionMetadata(mark), value: mark.id, label: mark.name })),
-            rawValue,
+            referenceErrors.marks ? rawValue : '',
             '選択済みの対応マーク',
             referenceErrors.marks ? '対応マークを読み込めませんでした' : marks.length ? '対応マークを選ぶ' : '対応マークがありません',
           )}
@@ -364,10 +366,11 @@ function ConditionControls({
             aria-label="回答フォーム"
             value={rawValue}
             disabled={referenceErrors.forms}
+            candidatesStatus={referenceErrors.forms ? 'error' : 'ready'}
             onChange={(value) => onChange({ ...condition, value })}
             options={optionsWithCurrent(
               forms.map((form) => ({ ...entityOptionMetadata(form), value: form.id, label: form.name })),
-              rawValue,
+              referenceErrors.forms ? rawValue : '',
               '選択済みの回答フォーム',
               referenceErrors.forms ? '回答フォームを読み込めませんでした' : 'すべての回答フォーム',
             )}
