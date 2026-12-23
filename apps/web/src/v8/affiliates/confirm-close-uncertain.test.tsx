@@ -173,6 +173,15 @@ it('確定の後に親の一覧が読む時も、送る前に始まった読み�
   await waitFor(() => expect(parentRead).toHaveBeenCalledTimes(1))
 })
 
+it('確定の窓は、1件ずつの確定で起きることだけを書く', async () => {
+  await openConfirm()
+  const text = screen.getByRole('dialog').textContent ?? ''
+  expect(text).toContain('確定すると、この金額で固定されます。')
+  expect(text).toContain('1件ずつ確定した分は、振込用CSVに入りません。')
+  expect(text).toContain('「支払明細を発行しました。確定額: ¥1,000」と、明細を開くリンクを送ります。')
+  expect(text).not.toMatch(/振込用のデータに入ります|お振込みします/)
+})
+
 it('本人が押した読み直しも、取得中の古い読み取りに相乗りしない', async () => {
   server.confirm = () => { server.left = { amount: 0, conversionCount: 0 }; return lost() }
   fireEvent.click(await openConfirm())

@@ -408,7 +408,7 @@ export function AffiliatePaymentConfirmDialog({
   if (!target) return null
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={title} description="確定すると金額が固定され、振込用のデータに入ります。" onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。振込用CSVを書き出して銀行で処理してください。</p>}>
+    <SaveErrorScope errors={saveErrors}><Dialog open title={title} description="確定すると、この金額で固定されます。" onCancel={onClose} busy={busy} error={invalidSession ? undefined : error || undefined} designNode="GqFTV" designWidth={960} footer={(<DialogActions leadingAction={<p className="min-w-0 flex-1 text-xs text-ink-faint">振込そのものはここでは行いません。1件ずつ確定した分は、振込用CSVに入りません。</p>}>
 
           <>
             <Button type="button" onClick={onClose} disabled={busy} className="gap-1.5"><X size={16} />キャンセル</Button>
@@ -510,7 +510,7 @@ export function AffiliatePaymentConfirmDialog({
             <SaveErrorField names={["issueStatement","issue_statement"]}><Checkbox
               checked={issueStatement}
               onCheckedChange={setIssueStatement}
-              description={`内訳が入った明細を作り、「${dateLabel(preview.paymentDate)} に ${yen(preview.amount)} をお振込みします」と届きます。`}
+              description={`明細を作り、「支払明細を発行しました。確定額: ${yen(preview.amount)}」と、明細を開くリンクを送ります。`}
             >支払明細を作成して、この方のLINEに知らせる</Checkbox></SaveErrorField>
           </div>
         </div>
