@@ -66,13 +66,15 @@ export function sqlSourceFiles(root: string): string[] {
 
 export const readSource = (root: string, file: string) => readFileSync(join(root, file), 'utf8');
 
-/** 変数の模様がある行のうち、許した行と数・順・中の文字が合わないファイル。余った許可も出す。 */
-export function unexpectedVariablePatterns(root: string, allowed: Record<string, string[]>): Record<string, string[]> {
-  return Object.fromEntries([...new Set([...sqlSourceFiles(root), ...Object.keys(allowed)])].flatMap((file) => {
-    const source = readSource(root, file), rows = source.split('\n'), expected = allowed[file] ?? [];
-    const lines = variablePatternLines(source).map((line) => rows[line - 1]!.trim());
-    return lines.length === expected.length && lines.every((line, index) => line.includes(expected[index]!)) ? [] : [[file, lines]];
-  }));
+/** 変数の模様がある行が、許した行と数・順・中の文字で合わないファイルと、その行番号。余った許可も出す。 */
+export function unexpectedVariablePatterns(root: string, allowed: Record<string, string[]>): Record<string, number[]> {
+  const found: Record<string, number[]> = {};
+  for (const file of new Set([...sqlSourceFiles(root), ...Object.keys(allowed)])) {
+    const source = readSource(root, file), lines = variablePatternLines(source), expected = allowed[file] ?? [];
+    const rows = source.split('\n');
+    if (lines.length !== expected.length || lines.some((line, index) => !rows[line - 1]!.includes(expected[index]!))) found[file] = lines;
+  }
+  return found;
 }
 
 /** 出来上がりの DB を作る SQL から、上限を超える固定の模様を持つ表・索引・トリガー・ビューの名前を集める。 */

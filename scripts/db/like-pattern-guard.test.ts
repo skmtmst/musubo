@@ -17,7 +17,7 @@ const BOUNDED: Record<string, { lines: string[]; reason: string }> = {
   'apps/worker/src/features/scenarios/scenario-question.ts': { lines: ['AND content LIKE ?'], reason: '質問の押下 sq:v:<UUID>:%（最大43）' },
   'apps/worker/src/routes/ec-commerce.ts': { lines: ["lower(${expr}) LIKE '%${needle}%'"], reason: '定期便の状態を見分けるコード内の固定の言葉（最大8バイト）' },
   // 安全だから残すのではない。文字の行が無い統括では LIKE が評価されず、確かめないまま削除まで進む。
-  // codex/kenta-hq-image-stop-1223 が入ると LIKE ごと無くなり、この行が余って赤になる。その時に外す。
+  // 取り消しで画像を消さなくなれば LIKE ごと無くなり、この行が余って赤になる。その時に除く。
   'apps/worker/src/routes/hq-templates.ts': { lines: ['FROM hq_template_versions v,json_tree', 'FROM hq_broadcast_runs r,json_tree'], reason: '画像の URL。別の枝で直す' },
   'apps/worker/src/services/getting-started-first-message.ts': { lines: ['AND key LIKE ? AND json_valid(value)'], reason: '設定キーの固定の接頭辞' },
   'packages/db/src/ops-support-templates.ts': { lines: ['.bind(`${FOLDER_PREFIX}%`)', '.bind(`${TEMPLATE_PREFIX}%`)'], reason: '設定キーの固定の接頭辞' },
