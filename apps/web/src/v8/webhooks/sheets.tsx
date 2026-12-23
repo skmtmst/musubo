@@ -227,6 +227,7 @@ export default function WebhooksSheetsV8() {
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
       boardId="DxAAA"
+      contentSurface="board"
       headingSize="regular"
       title="外部連携"
       help={WEBHOOKS_DESCRIPTION}
