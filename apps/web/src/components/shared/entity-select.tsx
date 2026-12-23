@@ -104,7 +104,7 @@ export default function EntitySelect(props: EntitySelectProps) {
   const errorId = `${useId()}-error`
   const previewAccountName = props.accountId === undefined || props.accountId === account?.selectedAccountId ? account?.selectedAccount?.name : undefined
   const heads = splitOptionHeads(options, props.label)
-  const items = options.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, disabled: option.disabled, locked: option.locked,
+  const items = options.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, pill: option.value === '' || isAllOption(option) ? undefined : option.pill, disabled: option.disabled, locked: option.locked,
     folderId: option.folderId, ...(option.folderIds !== undefined ? { folderIds: option.folderIds } : {}), content: option.content, meta: option.description ?? option.hint }))
   const localFolders: EntityPickerFolder[] = [...new Map([
     ...options.flatMap((option) => option.folders ?? []),

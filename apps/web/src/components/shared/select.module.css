@@ -118,6 +118,7 @@
 /* V8 正本HTMLの実寸。管理画面には適用しない。 */
 :root .trigger:not([data-choice-field]) { border: 0; outline: 1px solid var(--color-control-border); outline-offset: -1px; padding: 0 var(--tpl-select-inset); gap: var(--tpl-select-gap); box-shadow: var(--control-shadow); font-family: var(--font-sans); }
 :root .value { font-size: 13px; font-weight: 500; line-height: 20px; }
+:root .value[data-has-pill] { display: inline-flex; align-items: center; gap: var(--space-4); }
 :root .chevron { width: var(--polish-icon-control); height: var(--polish-icon-control); }
 :root .trigger:not([data-choice-field]):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: var(--polish-focus-offset); }
 :root .invalid .trigger:not([data-choice-field]) { outline-color: var(--color-danger); }
