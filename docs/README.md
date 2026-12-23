@@ -2207,7 +2207,7 @@
 
 - [12/16 の列車cの反映履歴](release-log/unreleased/555-kenta-train-1216c.md) — 反映履歴、確認 2026-12-16。
 
-- [かんたんに送る・友だち追加URL・リッチメニューの画像の使いやすさの反映履歴](release-log/unreleased/0000-kenta-usability-b.md) — 反映履歴、確認 2026-12-23。
+- [かんたんに送る・友だち追加URL・リッチメニューの画像の使いやすさの反映履歴](release-log/unreleased/673-kenta-usability-b.md) — 反映履歴、確認 2026-12-23。
 
 - [はじめにやることのリンクの読み上げ名を直した反映履歴](release-log/unreleased/545-claude-first-steps-link-name.md) — 反映履歴、確認 2026-12-16。
 
