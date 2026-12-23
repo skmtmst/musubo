@@ -646,12 +646,12 @@ describe('V8 クーポン・リサーチを作る', () => {
     expect(assetsCreate.mock.calls[0][0].payload.discount).toEqual({ mode: 'percent', percent: 20 })
     expect(JSON.stringify(assetsCreate.mock.calls[0][0].payload)).not.toMatch(/amountYen|beforeYen|afterYen/)
   })
-  it('クーポン：期間が無ければ保存の口を呼ばない', async () => {
+  it('クーポン：期間が無ければ公開の口を呼ばない', async () => {
     await mount('kind=coupon')
     expect(document.querySelector('[data-design-node="S6FEuB"]')).toBeTruthy()
     type(screen.getByLabelText('クーポン名'), '夏の20%オフ')
     type(screen.getByLabelText('円引きの金額'), '500')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
     await flush()
     expect(assetsCreate).not.toHaveBeenCalled()
     /* ：帯ではなく、開始・終了の欄の真下に理由を出し、開始の欄へ移る。 */

@@ -457,6 +457,8 @@ describe('一括配信を作る（BBRDb：店の一斉配信と同じ5段＋送�
     await waitFor(() => expect(hq.create).toHaveBeenCalled())
     const input = hq.create.mock.calls[0][0]
     expect(JSON.parse(input.messageBubblesJson)).toEqual([expect.objectContaining({ type: 'coupon', content: expect.objectContaining({ assetId: 'as-1', assetName: '冬の10%オフ' }) })])
+    // 下書き・未公開のクーポンは候補に出さない（公開した版だけを読む）。
+    expect(assets).toHaveBeenCalledWith(expect.objectContaining({ deliverable: true }))
     expect(input.messageType).not.toBe('text')
   })
 

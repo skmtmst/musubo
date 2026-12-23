@@ -615,7 +615,7 @@ export default function BroadcastForm({
       templateLoadGenerationRef.current.isCurrent(requestGeneration)
       && (selectedAccountIdRef.current ?? undefined) === requestAccountId
     Promise.all([
-      api.broadcastMessageAssets.list({ accountId: requestAccountId }),
+      api.broadcastMessageAssets.list({ accountId: requestAccountId, deliverable: true }),
       // #645 差し戻し: 選んでいるアカウントを必ず渡す。口の主文は公開版だけが返り、
       // 未公開・他アカウントは候補にしない。初回引用の検索も同じ候補から行う。
       api.templates.list(undefined, requestAccountId),
@@ -1391,7 +1391,7 @@ export default function BroadcastForm({
         {!correctionDraft&&<BroadcastAudienceStep {...{ audienceDisplayCount, audienceNotice, condition, excludeTagId, exclusionNote, onRetryTags, openConditionDialog, preflight, preflightStatus, runPreflight, scenarioId, scenarios, scenariosStatus, selectedAccountId, setCondition, setExcludeTagId, setScenarioId, setTagId, setTargetMode, shows, tagId, tags, tagsStatus, targetMode }} />}
         <div className={shows('message') ? 'contents' : 'hidden'}>{messageVisited && <>
         <SenderSelect layout="field" accountId={selectedAccountId} value={senderId} onChange={setSenderId} onResolved={setSenderInfo} preservedSender={editingDraft?.senderId&&editingDraft.sender?{id:editingDraft.senderId,...editingDraft.sender}:null} />
-        <BroadcastMessageStep correction={!!correctionDraft} {...{ ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }} />
+        <BroadcastMessageStep correction={!!correctionDraft} assetsStatus={templateCandidatesStatus === 'idle' ? 'loading' : templateCandidatesStatus} {...{ ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }} />
         {showTemplatePicker && (
           <EntityPickerDialog key={selectedAccountId ?? ''} title="テンプレートを選ぶ" searchPlaceholder="テンプレート名・本文で探す"
             folders={[...templateFolders, ...(assetFolderData.folders ?? []).map(folder => ({ ...folder, id: `asset-folder:${folder.id}` }))]} foldersFailed={assetFolderData.failed} busy={composerBusy} error={templateApplyError}

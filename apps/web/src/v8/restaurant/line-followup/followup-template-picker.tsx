@@ -29,7 +29,7 @@ export function FollowupTemplatePicker({accountId,storeName,onCancel,onPick}:{ac
   return()=>{selectSeq.current+=1}
  },[accountId])
  useEffect(()=>{let live=true;setLoading(true);setLoadError('');setSelectError('');const requestAccount=accountId;const timer=setTimeout(()=>{
-  Promise.all([api.templates.listPage({accountId:requestAccount,q:query,page,limit:100}),api.broadcastMessageAssets.list({accountId:requestAccount})]).then(([messages,media])=>{
+  Promise.all([api.templates.listPage({accountId:requestAccount,q:query,page,limit:100}),api.broadcastMessageAssets.list({accountId:requestAccount,deliverable:true})]).then(([messages,media])=>{
    if(!live||accountRef.current!==requestAccount)return
    if(!messages.success||!media.success||!Array.isArray(messages.data?.items)||!Array.isArray(media.data)){setLoadError('テンプレートを読み込めませんでした。もう一度お試しください。');return}
    setLoaded({accountId:requestAccount,templates:filterSendableTemplates(messages.data.items,requestAccount),assets:media.data.filter(item=>item.lineAccountId===requestAccount&&!item.couponStoppedAt),total:messages.data.total})
