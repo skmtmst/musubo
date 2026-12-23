@@ -57,6 +57,14 @@ describe('再送の窓の範囲', () => {
     expect(fixture.retryScope).toHaveBeenCalledTimes(1)
   })
 
+  it.each([[0, 0], [2, 1]])('公開されていないクーポンの人が %d 人の時、内訳の行は %d 行', async (coupon, lines) => {
+    const value = snapshot()
+    fixture.retryScope.mockResolvedValue(ok({ ...value, retryBreakdown: { ...value.retryBreakdown, coupon } }))
+    renderDialog()
+    await screen.findByText('混み合いで届かなかった 3人')
+    expect(screen.queryAllByText(/クーポンが公開されておらず/).map((line) => line.textContent)).toEqual(lines ? ['クーポンが公開されておらず送らなかった 2人'] : [])
+  })
+
   it('範囲を読めなかった時は送らず、理由を出す', async () => {
     fixture.retryScope.mockRejectedValue(new Error('network'))
     renderDialog()
