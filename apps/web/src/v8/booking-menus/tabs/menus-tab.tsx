@@ -392,13 +392,12 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                     kind: 'handle',
                     /* 動かせない時（閲覧のみ・検索中・保存中）はつまみを出さず、理由を title と読み上げで言う。 */
                     handle: <ReorderHandle
+                      look="icon"
                       label={menu.name}
                       ariaLabel={`「${menu.name}」を並び替える（ドラッグ・↑↓キー）`}
                       {...reorder.handle(menu.id)}
                       {...reorder.handleProps(menu.id)}
-                    >
-                      <span aria-hidden="true">⠿</span>
-                    </ReorderHandle>,
+                    />,
                     number: formatNumber(orderIndex + 1),
                   }}
                 />

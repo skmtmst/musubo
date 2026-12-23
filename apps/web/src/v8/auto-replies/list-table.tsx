@@ -153,7 +153,8 @@ export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSe
                   checked: allOnPageSelected,
                   indeterminate: !allOnPageSelected && selectedCount > 0,
                   onCheckedChange: () => toggleAllOnPage(),
-                  unavailableReason: canEdit ? null : lockedReason ?? '閲覧のみのため選べません',
+                  unavailableReason: canEdit ? null : lockedReason ?? null,
+                  disabled: !canEdit && !lockedReason,
                 }} />
               {tableHeadCells}
             </TableHeadRow>
@@ -185,7 +186,7 @@ export function renderAutoReplyList({ activeAccountName, tokenNames, allOnPageSe
                 >
                   <ListLeadCell
                     ordered
-                    selection={{ label: `${name}を選択`, checked: selectedIds.has(r.id), onCheckedChange: () => toggleOne(r.id), unavailableReason: canEdit ? null : lockedReason ?? '閲覧のみのため選べません' }}
+                    selection={{ label: `${name}を選択`, checked: selectedIds.has(r.id), onCheckedChange: () => toggleOne(r.id), unavailableReason: canEdit ? null : lockedReason ?? null, disabled: !canEdit && !lockedReason }}
                     draggable={canEdit && !reorderBusy && sortKey === 'priority'}
                     onDragStart={() => { if (canRunList()) setDragId(r.id) }}
                     onDragEnd={() => setDragId(null)}
