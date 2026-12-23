@@ -75,16 +75,11 @@ interface ActiveBulkRunEntry {
   storeId: string
 }
 
-interface PersistedBulkNoticeEntry {
-  notice: DeliveryNoticeState
-  fromMockedRun: boolean
-}
-
 let runtimeVersion = 0
 const runtimeListeners = new Set<() => void>()
 const inFlightOrdersMap = new Map<symbol, InFlightOrderEntry>()
 const activeBulkRunsMap = new Map<symbol, ActiveBulkRunEntry>()
-const persistedBulkNoticesMap = new Map<string, PersistedBulkNoticeEntry>()
+const persistedBulkNoticesMap = new Map<string, { notice: DeliveryNoticeState; hasUnconfirmed: boolean }>()
 
 function emitRuntimeChange(): void {
   runtimeVersion += 1
@@ -100,11 +95,6 @@ function subscribeRuntime(listener: () => void): () => void {
 
 function getRuntimeSnapshot(): number {
   return runtimeVersion
-}
-
-function isAcceptMockReset(): boolean {
-  const fn = restaurantDeliveryApi.accept as unknown as { mock?: { calls?: unknown[] } }
-  return Array.isArray(fn?.mock?.calls) && fn.mock.calls.length === 0
 }
 
 export function claimDeliveryOrderInFlight(entry: Omit<InFlightOrderEntry, 'token'>): symbol {
@@ -160,11 +150,14 @@ function hasAnySingleInFlightForStore(accountId: string, storeId: string): boole
   return false
 }
 
-export function setPersistedDeliveryBulkNotice(accountId: string, notice: DeliveryNoticeState): void {
-  const fn = restaurantDeliveryApi.accept as unknown as { mock?: { calls?: unknown[] } }
-  const fromMockedRun = Array.isArray(fn?.mock?.calls)
-  persistedBulkNoticesMap.set(accountId, { notice, fromMockedRun })
+export function setPersistedDeliveryBulkNotice(accountId: string, notice: DeliveryNoticeState, hasUnconfirmed = false): void {
+  persistedBulkNoticesMap.set(accountId, { notice, hasUnconfirmed })
   emitRuntimeChange()
+}
+
+export function hasPersistedUnconfirmedDeliveryBulkNotice(accountId: string | null): boolean {
+  if (!accountId) return false
+  return persistedBulkNoticesMap.get(accountId)?.hasUnconfirmed === true
 }
 
 export function clearPersistedDeliveryBulkNotice(accountId: string | null): void {
@@ -183,19 +176,8 @@ export function resetDeliveryBulkRuntimeForTest(): void {
 
 export function usePersistedDeliveryBulkNotice(accountId: string | null): DeliveryNoticeState | null {
   useSyncExternalStore(subscribeRuntime, getRuntimeSnapshot, getRuntimeSnapshot)
-  useEffect(() => {
-    if (!accountId) return
-    const entry = persistedBulkNoticesMap.get(accountId)
-    if (entry?.fromMockedRun && isAcceptMockReset()) {
-      persistedBulkNoticesMap.delete(accountId)
-      emitRuntimeChange()
-    }
-  }, [accountId])
   if (!accountId) return null
-  const entry = persistedBulkNoticesMap.get(accountId)
-  if (!entry) return null
-  if (entry.fromMockedRun && isAcceptMockReset()) return null
-  return entry.notice
+  return persistedBulkNoticesMap.get(accountId)?.notice ?? null
 }
 
 const EMPTY_ORDERS: DeliveryOrderSummary[] = []
@@ -807,7 +789,9 @@ export function useDeliveryBulkAccept({
     }
 
     const bulkRunToken = claimBulkRun(state.accountId, state.storeId)
-    clearPersistedDeliveryBulkNotice(state.accountId)
+    if (!hasPersistedUnconfirmedDeliveryBulkNotice(state.accountId)) {
+      clearPersistedDeliveryBulkNotice(state.accountId)
+    }
     if (mountedRef.current) {
       setConfirmState((prev) => (prev && prev.ticket === state.ticket ? { ...prev, executingTargets: targetsToRun } : prev))
       liveRef.current.setNotice(null)
@@ -1023,7 +1007,7 @@ export function useDeliveryBulkAccept({
        * 別の店舗や別の画面へ移ってから戻ってきた時も、画面上の帯で必ず結果を確認できる。
        */
       if (built.hasNonSuccess || reloadFailed || !directlyShowingOrdersBoard) {
-        setPersistedDeliveryBulkNotice(state.accountId, built.notice)
+        setPersistedDeliveryBulkNotice(state.accountId, built.notice, unconfirmed.length > 0)
       }
 
       if (!directlyShowingOrdersBoard) {

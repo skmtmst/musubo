@@ -58,6 +58,7 @@ import { intakeActionReason, intakeContextReason, intakeOperationReason, type In
 import {
   claimDeliveryOrderInFlight,
   clearPersistedDeliveryBulkNotice,
+  hasPersistedUnconfirmedDeliveryBulkNotice,
   isDeliveryOrderInFlight,
   releaseDeliveryOrderInFlight,
   useDeliveryBulkAccept,
@@ -158,7 +159,9 @@ function DeliveryInner() {
   const notice = localNotice ?? persistedBulkNotice
   const setNotice = useCallback((next: DeliveryNoticeState | null) => {
     setLocalNotice(next)
-    if (next !== null) clearPersistedDeliveryBulkNotice(liveQueryRef.current.selectedAccountId)
+    if (next !== null && !hasPersistedUnconfirmedDeliveryBulkNotice(liveQueryRef.current.selectedAccountId)) {
+      clearPersistedDeliveryBulkNotice(liveQueryRef.current.selectedAccountId)
+    }
   }, [])
   useEffect(() => {
     setLocalNotice(null)
@@ -340,14 +343,14 @@ function DeliveryInner() {
         ) {
           return await (followActiveReload() ?? Promise.resolve(null))
         }
-        if (silent) return null
+        if (silent && latestLoadedRef.current !== null) return null
         latestLoadedRef.current = null
         setData(null)
         setDataAccountId(null)
         setError(ordersErrorText(err))
         return null
       } finally {
-        if (!silent && requestId === ordersRequestId.current) setLoading(false)
+        if (requestId === ordersRequestId.current) setLoading(false)
       }
     }
     const promise = run()
@@ -542,10 +545,12 @@ function DeliveryInner() {
     fallback: string,
   ) => {
     const id = order.id
-    if (bulkAcceptState.isCurrentStoreBusy() || isDeliveryOrderInFlight(id, selectedAccountId)) {
-      if (bulkAcceptState.isCurrentStoreBusy()) {
-        setNotice({ tone: 'warn', text: 'まとめて受け付けを実行中です。終わってから操作してください。' })
-      }
+    if (bulkAcceptState.isCurrentStoreBusy()) {
+      setNotice({ tone: 'warn', text: 'まとめて受け付けを実行中です。終わってから操作してください。' })
+      return
+    }
+    if (isDeliveryOrderInFlight(id, selectedAccountId)) {
+      setNotice({ tone: 'warn', text: 'この注文を送信中です。終わってから操作してください。' })
       return
     }
     if (bulkAcceptState.selectionDisabledReason) {
@@ -568,7 +573,9 @@ function DeliveryInner() {
     })
     setBusyOrderId(id)
     setDetailBusy(true)
-    clearPersistedDeliveryBulkNotice(selectedAccountId)
+    if (!hasPersistedUnconfirmedDeliveryBulkNotice(selectedAccountId)) {
+      clearPersistedDeliveryBulkNotice(selectedAccountId)
+    }
     setNotice(null)
     try {
       await action(selectedAccountId, id, order.version)
@@ -629,8 +636,12 @@ function DeliveryInner() {
       || !order
       || (order.service === 'ubereats' && !uberOrderActionsEnabled)
     ) return
-    if (bulkAcceptState.isCurrentStoreBusy() || isDeliveryOrderInFlight(order.id, selectedAccountId)) {
+    if (bulkAcceptState.isCurrentStoreBusy()) {
       setCancelError('まとめて受け付けを実行中です。終わってから操作してください。')
+      return
+    }
+    if (isDeliveryOrderInFlight(order.id, selectedAccountId)) {
+      setCancelError('この注文を送信中です。終わってから操作してください。')
       return
     }
     if (bulkAcceptState.selectionDisabledReason) {
@@ -1019,20 +1030,33 @@ function DeliveryInner() {
 
       <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
 
-      {notice ? (
+      {persistedBulkNotice ? (
         <Notice
           ref={noticeRef}
-          tone={notice.tone}
+          tone={persistedBulkNotice.tone}
           density="compact"
-          heading={notice.heading}
+          heading={persistedBulkNotice.heading}
           onClose={() => {
-            setLocalNotice(null)
             clearPersistedDeliveryBulkNotice(selectedAccountId)
           }}
         >
-          {notice.text}
+          {persistedBulkNotice.text}
         </Notice>
-      ) : bulkAcceptState.selectionDisabledReason && !loading && !accountLoading ? (
+      ) : null}
+
+      {localNotice ? (
+        <Notice
+          ref={persistedBulkNotice ? undefined : noticeRef}
+          tone={localNotice.tone}
+          density="compact"
+          heading={localNotice.heading}
+          onClose={() => {
+            setLocalNotice(null)
+          }}
+        >
+          {localNotice.text}
+        </Notice>
+      ) : !persistedBulkNotice && bulkAcceptState.selectionDisabledReason && !loading && !accountLoading ? (
         <Notice tone="warn" density="compact">
           {`${bulkAcceptState.selectionDisabledReason}。`}
         </Notice>
