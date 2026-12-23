@@ -361,67 +361,6 @@ export async function itemsForOrders(
   return byOrder;
 }
 
-export async function upsertIntake(
-  c: Context<Env>,
-  store: StoreContext,
-  service: DeliveryService,
-  input:
-    | { intake: 'stopped'; stopUntil: number; requestedBy: string; now: number; expectedVersion?: number }
-    | { intake: 'open'; now: number },
-): Promise<boolean | void> {
-  const db = dbFor(c.env, store.id);
-  if (input.intake === 'stopped' && input.expectedVersion !== undefined) {
-    const result = await db.prepare(`INSERT INTO rt_delivery_service_states
-      (account_id, store_id, service, intake_status, stop_until, stop_requested_at, stop_requested_by, created_at, updated_at)
-      SELECT ?, ?, ?, 'stopped', ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS
-      (SELECT 1 FROM rt_delivery_service_states WHERE store_id = ? AND service = ? AND version = ?)
-      ON CONFLICT(store_id, service) DO UPDATE SET intake_status = 'stopped', stop_until = excluded.stop_until,
-        stop_requested_at = excluded.stop_requested_at, stop_requested_by = excluded.stop_requested_by,
-        version = rt_delivery_service_states.version + 1, updated_at = excluded.updated_at
-      WHERE rt_delivery_service_states.version = ?`)
-      .bind(store.lineAccountId, store.id, service, input.stopUntil, input.now, input.requestedBy, input.now, input.now, input.expectedVersion, store.id, service, input.expectedVersion, input.expectedVersion).run();
-    return (result.meta?.changes ?? 0) === 1;
-  }
-  if (input.intake === 'stopped') {
-    await db
-      .prepare(
-        `INSERT INTO rt_delivery_service_states
-           (account_id, store_id, service, intake_status, stop_until,
-            stop_requested_at, stop_requested_by, created_at, updated_at)
-         VALUES (?, ?, ?, 'stopped', ?, ?, ?, ?, ?)
-         ON CONFLICT(store_id, service) DO UPDATE SET
-           intake_status = 'stopped', stop_until = excluded.stop_until,
-           stop_requested_at = excluded.stop_requested_at,
-           stop_requested_by = excluded.stop_requested_by,
-           version = version + 1, updated_at = excluded.updated_at`,
-      )
-      .bind(
-        store.lineAccountId,
-        store.id,
-        service,
-        input.stopUntil,
-        input.now,
-        input.requestedBy,
-        input.now,
-        input.now,
-      )
-      .run();
-    return;
-  }
-  await db
-    .prepare(
-      `INSERT INTO rt_delivery_service_states
-         (account_id, store_id, service, intake_status, resumed_at, created_at, updated_at)
-       VALUES (?, ?, ?, 'open', ?, ?, ?)
-       ON CONFLICT(store_id, service) DO UPDATE SET
-         intake_status = 'open', stop_until = NULL,
-         resumed_at = excluded.resumed_at,
-         version = version + 1, updated_at = excluded.updated_at`,
-    )
-    .bind(store.lineAccountId, store.id, service, input.now, input.now, input.now)
-    .run();
-}
-
 export async function orderFor(
   c: Context<Env>,
   store: StoreContext,

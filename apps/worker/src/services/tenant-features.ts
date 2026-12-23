@@ -86,6 +86,20 @@ export async function restaurantDeliveryAllowed(c: Context<Env>, accountId: stri
   return mode === 'legacy' || (mode === 'account' && restaurantChoiceRequired(c.env));
 }
 
+/**
+ * 定期処理（担当者のいない場面）から、そのアカウントで配達の受付を扱ってよいか。画面の入口（restaurantDeliveryAllowed）と同じ決まり。
+ * アカウントの統括は line_accounts から読む。
+ */
+export async function restaurantDeliveryAllowedForAccount(env: Env['Bindings'], accountId: string): Promise<boolean> {
+  if (!restaurantTestEnabled(env)) return false;
+  const db = dbFor(env);
+  const account = await db.prepare('SELECT tenant_id FROM line_accounts WHERE id = ?').bind(accountId).first<{ tenant_id: string | null }>();
+  if (!account) return false;
+  const choiceRequired = restaurantChoiceRequired(env);
+  const mode = await readRestaurantAccessMode(db, account.tenant_id ?? DEFAULT_TENANT_ID, accountId, choiceRequired);
+  return mode === 'legacy' || (mode === 'account' && choiceRequired);
+}
+
 /** お客さまの画面で、新しい予約とキャンセル待ちを受けてよい店か。登録済みの予約の確認・取消には使わない。 */
 export async function restaurantOpenForCustomers(env: Env['Bindings'], accountId: string): Promise<boolean> {
   if (!restaurantTestEnabled(env)) return false;

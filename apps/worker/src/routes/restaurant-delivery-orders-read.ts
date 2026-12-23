@@ -13,7 +13,7 @@ import type { DeliveryOrderStatus } from '../services/restaurant-delivery.js';
 import type { DeliveryService } from '../services/delivery-service-types.js';
 import { pendingResultsFor } from '../services/restaurant-delivery-unconfirmed.js';
 import { ORDER_STATUS_LABELS, isoOrNull, deliveryStore, serviceStates, cookingCountFor, itemsForOrders } from './restaurant-delivery-common.js';
-import { resumeExpiredIntake } from './restaurant-delivery-intake-auto-resume.js';
+import { syncOnListRead } from './restaurant-delivery-intake.js';
 
 export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void {
   // ---------- D-1 `kDQHr` 受注一覧 ----------
@@ -172,10 +172,8 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           >(),
       ]);
 
-      // 停止の期限が過ぎていたら、一覧を読んだこの時点で受付中へ戻す（D-6の約束）。閲覧専用では外部送信・状態更新を起こさない。
-      const states = c.get('staff')?.readOnly
-        ? loadedStates
-        : await resumeExpiredIntake(c, store, loadedStates, now);
+      // 停止の期限が過ぎた・落ちた送信が残ったサービスは、一覧を読んだこの時点でそろえる（D-6の約束）。閲覧専用では外部送信・状態更新を起こさない。
+      const { states, sync } = await syncOnListRead(c, store, loadedStates, now);
 
       const todaySummary = summarizeDay(todayRows.results);
       const yesterdaySummary = summarizeDay(yesterdayRows.results);
@@ -259,6 +257,8 @@ export function registerDeliveryOrderReads(restaurantDelivery: Hono<Env>): void 
           } : {}),
           intakeStatus: state.intake_status,
           stopUntil: isoOrNull(state.stop_until),
+          // 相手の受付の状態とそろっているか。confirmed・sending（確認中）・needs_check（相手の画面でも確かめてほしい）。
+          ...(sync.has(state.service) ? { sync: sync.get(state.service)!.sync } : {}),
           todayCount: todaySummary.byService.get(state.service)?.count ?? 0,
           todayAmount: todaySummary.byService.get(state.service)?.amount ?? 0,
         }))),

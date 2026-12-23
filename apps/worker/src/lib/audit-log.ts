@@ -195,6 +195,7 @@ export type AuditAction =
   | 'restaurant.delivery.menu.resume'
   | 'restaurant.delivery.intake.stop'
   | 'restaurant.delivery.intake.resume'
+  | 'restaurant.delivery.intake.check_confirmed'
   | 'restaurant.media_email_import.stop'
   | 'restaurant.media_email_import.resume'
   | 'restaurant.media_email_import.held_expired'

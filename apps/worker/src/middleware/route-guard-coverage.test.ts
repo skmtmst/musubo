@@ -797,6 +797,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/ops/support/tickets/:id/reply',
     'POST /api/recipes',
     'POST /api/recipes/:id/clone',
+    'POST /api/restaurant-test/delivery/intake/check-confirmed',
     'POST /api/restaurant-test/delivery/intake/resume',
     'POST /api/restaurant-test/delivery/intake/stop',
     'POST /api/restaurant-test/delivery/menu-items/bulk-sold-out',

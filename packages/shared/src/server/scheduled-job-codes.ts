@@ -64,6 +64,7 @@ export const SCHEDULED_JOB_CODES = Object.freeze({
   'rich menu daily reconcile': 'rich_menu_daily_reconcile',
   'support email sync': 'support_email_sync',
   'restaurant hold expiry': 'restaurant_hold_expiry',
+  'restaurant delivery intake sync': 'restaurant_delivery_intake_sync',
   'google business resync': 'google_business_resync',
   'friend field reminders': 'friend_field_reminders',
   'action score inactivity': 'action_score_inactivity',

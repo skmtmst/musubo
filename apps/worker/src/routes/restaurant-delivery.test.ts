@@ -886,13 +886,14 @@ describe('取り消せない操作（受入条件4）', () => {
     const state = data.services.find((item) => item.service === 'demaecan')!;
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       deliveryCalls.push({ url: String(input), init });
-      testDb.raw.prepare(`INSERT INTO rt_delivery_service_states (account_id, store_id, service, connection_status, intake_status, created_at, updated_at) VALUES ('account-2', 'store-shibuya', 'demaecan', 'connected', 'open', 1, 1)`).run();
+      testDb.raw.prepare(`INSERT OR IGNORE INTO rt_delivery_service_states (account_id, store_id, service, connection_status, intake_status, created_at, updated_at) VALUES ('account-2', 'store-shibuya', 'demaecan', 'connected', 'open', 1, 1)`).run();
       return new Response('{}', { status: 200 });
     }));
     const response = await call('/api/restaurant-test/delivery/intake/stop', { body: { preset: '30m', services: ['demaecan'], expectedStoreId: 'store-shibuya', expectedStates: [state] }, confirm: INTAKE_STOP_CONFIRM_TOKEN });
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: 'STALE_INTAKE', states: [{ service: 'demaecan', version: 1, intakeStatus: 'open' }] });
-    expect(deliveryCalls).toHaveLength(1);
+    expect(await response.json()).toMatchObject({ code: 'STALE_INTAKE', states: [{ service: 'demaecan', version: 1, intakeStatus: 'open' }], sync: { demaecan: 'confirmed' } });
+    // 届いた停止は今の状態（受付中）と違うので、送った処理がその場で受付中をもう一度送ってそろえる。
+    expect(deliveryCalls.map((call) => new URL(call.url).pathname)).toEqual(['/intake/stop', '/intake/resume']);
   });
   it('受付送信の直前に版が変わったら外部へ送らない', async () => {
     const preview = await call('/api/restaurant-test/delivery/orders');

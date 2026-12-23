@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { restaurantDelivery } from './restaurant-delivery.js';
-import { autoResumeDelaySeconds } from './restaurant-delivery-intake-auto-resume.js';
+import { intakeRetrySeconds as autoResumeDelaySeconds } from '../services/restaurant-delivery-intake-sync.js';
 import { deliveryIntegrationFailures } from '../services/operations-health-delivery.js';
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
@@ -354,5 +354,72 @@ describe('知らせ', () => {
     expect(resumeCalls).toHaveLength(5);
     const totals = await deliveryIntegrationFailures(testDb.db, 'account-2', new Date(t * 1000).toISOString());
     expect(totals).toMatchObject({ failingCount: 1, maxFailures: 1 });
+  });
+});
+
+
+describe('独立: 自動再開と手動停止の競合', () => {
+  it('遅れて相手に適用された再開の後も、手動の停止を相手とDBの両方で保つ', async () => {
+    await stop('demaecan');
+    let remote: 'open' | 'stopped' = 'stopped';
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const stops: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/intake/resume')) {
+        resumeCalls.push(url); await gate; remote = 'open';
+      } else if (url.endsWith('/intake/stop')) {
+        stops.push(url); remote = 'stopped';
+      }
+      return ok();
+    }));
+    const tasks: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
+    at(EXPIRES);
+    expect((await readList(ctx)).demaecan).toBe('stopped');
+    await vi.waitFor(() => expect(resumeCalls).toHaveLength(1));
+    at(EXPIRES + 5);
+    await stop('demaecan', '60m');
+    expect(stops).toHaveLength(1);
+    release();
+    await Promise.all(tasks);
+    // 後続の読み直しで補正する作りも許す。
+    await readList();
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES + 5 + 3600 });
+    expect(remote).toBe('stopped');
+  });
+
+  it('手動再開が失敗した秒でも自動再開の送る権利は1つだけ', async () => {
+    await stop('demaecan');
+    at(EXPIRES);
+    respond = busy;
+    expect((await post('/intake/resume', {services:['demaecan']})).status).not.toBe(200);
+    expect(resumeCalls).toHaveLength(1);
+    const tasks: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
+    await Promise.all([readList(ctx),readList(ctx)]);
+    await Promise.all(tasks);
+    expect(resumeCalls.length).toBeLessThanOrEqual(2);
+    await readList();
+    expect(resumeCalls.length).toBeLessThanOrEqual(2);
+  });
+
+  it('同じ秒に止め直すと古い自動再開の成功で期限が消えない', async () => {
+    await stop('demaecan');
+    at(EXPIRES);
+    respond = busy;
+    expect((await post('/intake/resume', {services:['demaecan']})).status).not.toBe(200);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    respond = async () => { await gate; return ok(); };
+    const tasks: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {} } as unknown as ExecutionContext;
+    await readList(ctx);
+    await vi.waitFor(() => expect(resumeCalls).toHaveLength(2));
+    await stop('demaecan', '60m');
+    release();
+    await Promise.all(tasks);
+    expect(state('demaecan')).toMatchObject({ intake_status: 'stopped', stop_until: EXPIRES+3600 });
   });
 });
